@@ -5,6 +5,7 @@ Run: python3 -m unittest discover -s scripts/ci -p 'test_deploy_site_workflow.py
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import subprocess
@@ -654,6 +655,87 @@ class ImportDataServiceUserTest(unittest.TestCase):
     def test_prod_snapshot_for_dev_runs_as_the_db_owner(self) -> None:
         text = (ROOT / ".github/workflows/pipeline.yml").read_text(encoding="utf-8")
         self.assertIn('sudo -n -u \\"\\$(stat -c %U /opt/presenter/presenter.db)\\" python3', text)
+
+
+
+CHECK_SCRIPT = ROOT / "scripts/deploy/check_local_https.sh"
+
+
+class LocalHttpsCheckTest(unittest.TestCase):
+    """#1011: the opt-in check of 443 after a deploy."""
+
+    def test_it_runs_in_a_job_of_its_own_that_prba_does_not_wait_for(self) -> None:
+        jobs = load(DEPLOY)["jobs"]
+        check = jobs["verify-https"]
+        self.assertEqual(check["needs"], "deploy")
+        self.assertIn("vars.SNV_TLS_CHECK_ADDRESS", check["if"])
+        self.assertNotIn("verify-https", jobs["deploy-prba"]["needs"])
+        pp = load(RELEASE)["jobs"]["verify-https-pp"]
+        self.assertEqual(pp["needs"], "deploy-pp")
+        self.assertIn("vars.PP_TLS_CHECK_ADDRESS", pp["if"])
+        names = [s.get("name", "") for s in site_steps()]
+        self.assertFalse([n for n in names if n.startswith("Verify local HTTPS")])
+        for job in (check, pp):
+            self.assertNotIn("secrets.", str(job))
+            run = "\n".join(str(step.get("run", "")) for step in job["steps"])
+            self.assertIn("scripts/deploy/check_local_https.sh", run)
+
+    def test_any_state_a_tablet_cannot_use_fails_wherever_it_is_listed(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            bin_dir, calls = Path(folder), Path(folder) / "calls"
+            tools = {
+                "curl": f'echo "$@" >> {calls}; [ -n "$ANSWER" ] || exit 60; echo "$ANSWER"',
+                "sleep": ":",
+            }
+            for tool, body in tools.items():
+                (bin_dir / tool).write_text(f"#!/bin/bash\n{body}\n", encoding="utf-8")
+                (bin_dir / tool).chmod(0o755)
+
+            def run(tls_name: str, address: str, answer: str = "") -> subprocess.CompletedProcess[str]:
+                calls.write_text("", encoding="utf-8")
+                env = {"PATH": f"{bin_dir}:{os.environ['PATH']}", "TLS_NAME": tls_name,
+                       "TLS_ADDRESS": address, "ANSWER": answer}
+                return subprocess.run(["bash", str(CHECK_SCRIPT)], env=env, stdin=subprocess.DEVNULL,
+                                      capture_output=True, text=True, check=False)
+
+            def health(state: str, states: list[str]) -> str:
+                return json.dumps({"status": "ok", "https": {"state": state, "states": states}})
+
+            self.assertEqual(run("app.example.org", "").returncode, 0, "no address: nothing to check")
+            self.assertEqual(calls.read_text(encoding="utf-8"), "")
+            done = run("", "10.0.0.5")
+            self.assertEqual(done.returncode, 1, "HTTPS off while the router entry exists")
+            for tls_name, address in (("app.example.org", "10.0.0.5; reboot"), ("a'b", "10.0.0.5")):
+                self.assertEqual(run(tls_name, address).returncode, 1)
+                self.assertEqual(calls.read_text(encoding="utf-8"), "")
+
+            done = run("app.example.org", "10.0.0.5", health("serving", []))
+            self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+            asked = calls.read_text(encoding="utf-8").splitlines()
+            self.assertEqual([line.split()[-1] for line in asked],
+                             ["https://app.example.org/healthz", "https://app.example.org/ui/tablet"])
+            for line in asked:
+                self.assertIn("--resolve app.example.org:443:10.0.0.5", line)
+                self.assertIn("--fail", line)
+                for unchecked in (" -k", "--insecure", "-sSk"):
+                    self.assertNotIn(unchecked, line)
+            for states in (["certificateExpiring"], ["renewalHeld"], ["taskFailed"],
+                           ["taskFailed", "certificateExpiring", "renewalHeld"]):
+                done = run("app.example.org", "10.0.0.5", health(states[0], states))
+                self.assertEqual(done.returncode, 0, states)
+                self.assertIn("::warning::local HTTPS works, but needs a person", done.stdout)
+            for states in (["chainNotTrusted"], ["certificateNotValid"], ["anything new"],
+                           ["certificateExpiring", "chainNotTrusted"],
+                           ["taskFailed", "renewalHeld", "notListening"]):
+                done = run("app.example.org", "10.0.0.5", health(states[0], states))
+                self.assertEqual(done.returncode, 1, states)
+            # A server without the list (older than this check) does not pass.
+            old = json.dumps({"https": {"state": "certificateExpiring"}})
+            self.assertEqual(run("app.example.org", "10.0.0.5", old).returncode, 1)
+            done = run("app.example.org", "10.0.0.5")
+            self.assertEqual(done.returncode, 1, "no valid certificate (curl exits 60)")
+            self.assertIn("does not answer with a valid certificate", done.stdout)
+            self.assertEqual(len(calls.read_text(encoding="utf-8").splitlines()), 30)
 
 
 if __name__ == "__main__":
