@@ -28,6 +28,7 @@ pub(super) struct SyncGenerations {
     layout: Rc<Cell<u32>>,
     stage: Rc<Cell<u32>>,
     text_mode: Rc<Cell<u32>>,
+    suggestions: Rc<Cell<u32>>,
 }
 
 fn bump(counter: &Cell<u32>) {
@@ -90,6 +91,10 @@ fn apply_event(ctx: &AppContext, gens: &SyncGenerations, event: LiveEvent) {
             ctx.active_bible_broadcast.set(None);
             ctx.active_bible_slide.set(None);
         }
+        LiveEvent::BibleSuggestions { items } => {
+            bump(&gens.suggestions);
+            ctx.bible_suggestions.set(items);
+        }
         LiveEvent::BibleSlidesChanged { .. } => {
             ctx.bible_presentations_version.update(|v| *v += 1);
         }
@@ -129,6 +134,7 @@ fn resync(ctx: AppContext, gens: SyncGenerations, reconnected: bool) {
         let layout_at = gens.layout.get();
         let stage_at = gens.stage.get();
         let text_mode_at = gens.text_mode.get();
+        let suggestions_at = gens.suggestions.get();
         // Every open Prepared list and the console's section re-read theirs.
         ctx.bible_presentations_version.update(|v| *v += 1);
         let slide = crate::api::bible::get_active_slide_output().await;
@@ -137,6 +143,11 @@ fn resync(ctx: AppContext, gens: SyncGenerations, reconnected: bool) {
             if let (Ok(slide), Ok(broadcast)) = (slide, broadcast) {
                 ctx.active_bible_slide.set(slide);
                 ctx.active_bible_broadcast.set(broadcast);
+            }
+        }
+        if let Ok(items) = crate::api::bible::suggestions().await {
+            if gens.suggestions.get() == suggestions_at {
+                ctx.bible_suggestions.set(items);
             }
         }
         if let Ok(resp) = crate::api::stage::get_layout().await {

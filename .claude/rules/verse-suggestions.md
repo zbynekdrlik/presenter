@@ -1,0 +1,56 @@
+---
+paths:
+  - "crates/presenter-core/src/listen/detect/**"
+  - "crates/presenter-server/src/state/bible_suggestions.rs"
+  - "crates/presenter-server/src/state/bible_suggestions/**"
+  - "crates/presenter-ui/src/pages/bible_console/suggested.rs"
+  - "crates/presenter-ui/src/state/bible_console_suggested.rs"
+  - "tests/e2e/bible-suggestions.spec.ts"
+  - "tests/e2e/fixtures/listen/soniox-verse.jsonl"
+---
+
+# Verse suggestions from the mics (#852 C4 v1, spec §7.1–§7.4, §22.8)
+
+- **Pure detector, core `listen/detect/`:** `lex` → `spoken_numbers` → `mask_translations` → book phrase
+  (`books.rs`) → chapter/verse part (`spec.rs`) → resolver `resolve` against a structure. Numbers are chosen
+  PER WORD, never per mic: English cardinals ("one hundred nineteen"; a unit never takes a teen, so "three
+  sixteen" = 3, 16), first/second/third as book ordinals, Slovak cardinals + ordinals 1–199 in every
+  case/gender (stem + ending tables; `sté` is excluded — folded `ste` = "you are").
+- **Books = the A resolver's table only** (`resolver::parse` + `names_table::BOOK_KEYS` for the exactness
+  check — the resolver keeps ONE candidate per book, its best form, so "Mark" arrives as a Prefix of the
+  Slovak "Marka"; never a second name table). Speech is not typing: the phrase must equal a key, ≥ 3
+  letters, not in `COMMON_WORD_KEYS` ("mal", "sám", "nám", "súd", "kráľ", "king" …) unless an ordinal
+  precedes it. Translation names ("King James", NKJV/NIV/ESV/NLT, "Amplified (classic)", "the Message")
+  become ONE `Barrier` token: never a book, and a number never crosses it (§22.8 "2 King James. 1:2.").
+- **Between a book and its first number only keywords and commas** ("John is the one" is no
+  reference); after the chapter up to 3 loose words before a VERSE keyword. Bare `<book> <n> <n>` =
+  chapter + verse. A book without a chapter ("the book of Acts") = no card, but it seeds the mic's memory.
+- **Per-mic memory, 2 min** (`MEMORY_WINDOW_SECS`): "verse five" / "piaty verš" / "chapter four" read the
+  mic's last book + chapter, LOW confidence; another mic never borrows it.
+- **Which numbering:** `sk`/`cs` sentences resolve against the MAIN translation; every other language
+  (and an untagged sentence) against eng-kjv; an impossible chapter/verse drops. §7.3: a KJV-read reference
+  whose chapter's verse count differs in the main translation (or is missing there) carries
+  `numberingMayDiffer` → the card's "číslovanie sa môže líšiť". The card's book name is the main
+  translation's.
+- **The list (core `suggestions.rs`):** newest first, ≤ 10, a card lives 180 s after its passage was LAST
+  heard; an overlapping passage refreshes its card (same id); another mic within 20 s = `high`. A passage
+  on the wall today is marked `alreadyShown` (at add time from "Táto bohoslužba", and by
+  `record_shown_verse` → `mark_suggestions_shown`), never repeated.
+- **Server (`state/bible_suggestions.rs`):** ONE task from `start_listen` (never validate mode) subscribes
+  to the transcript hub (a lag = resubscribe, missed sentences are not detected) and ticks the expiry every
+  5 s. Structures cached (`StructureCache`, re-read on a main-translation change or after 10 min; no main
+  stored → the first installed `slk-*`). Every detection = one INFO `presenter::listen::suggest` "verse
+  reference heard" (mic, code/chapter/verses, confidence, `heard` quoted). Every change publishes
+  `LiveEvent::BibleSuggestions { items }` (FULL list); `GET /bible/suggestions` = the same list.
+- **Wire (shared with T3's interpreter Bible area):** `/live/ws` frame
+  `{"type":"bible_suggestions","items":[SuggestionDto…]}`, items newest first → `items[0]` is the latest
+  detected reference. `SuggestionDto` (camelCase): `id, bookCode, bookNumber, book, chapter, verseStart?,
+  verseEnd?, label, translationCode, confidence (low|medium|high), heard, micIds[], micLabel, language?,
+  numberingMayDiffer, alreadyShown, detectedAt, expiresAt`.
+- **UI "Návrhy AI" (`pages/bible_console/suggested.rs`):** `AppContext::bible_suggestions` (event + the
+  operator resync's `GET /bible/suggestions`, generation-guarded). Hidden while empty and while the field
+  has text; a tap = a `Picked` with the card's `translationCode` as `main` (like a "Táto bohoslužba" chip,
+  `rebase` renames it) — PREVIEW only; only ZOBRAZIŤ sends; auto-show stays OFF. Desktop `order: 6` under
+  the bar, before "Táto bohoslužba".
+- **E2E (`bible-suggestions.spec.ts`):** its own server + fake Soniox with `soniox-verse.jsonl`, the real
+  VBAN sender; asserts no `/bible/trigger*` POST before ZOBRAZIŤ and exactly one after.

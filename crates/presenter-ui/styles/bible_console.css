@@ -431,6 +431,55 @@ body.operator.operator--bible[data-shell="phone"] .bible__tab-panel {
   color: #ffffff;
 }
 
+/* "Návrhy AI" (#852 C4): verses heard from the mics; a tap previews. */
+.console-suggested {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.console-suggested__heading {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: #fbbf24;
+}
+.console-suggested .console-row {
+  flex-wrap: wrap;
+  min-width: 0;
+  max-width: 100%;
+  border-left: 3px solid #fbbf24;
+}
+.console-suggested .console-row[data-confidence="low"] {
+  border-left-color: #64748b;
+}
+.console-suggested .console-row[data-confidence="high"] {
+  border-left-color: #22c55e;
+}
+.console-suggested .console-row[aria-pressed="true"] {
+  background: #3b82f6;
+  color: #ffffff;
+}
+.console-suggested .console-row__detail,
+.console-suggestion__note {
+  flex: 1 1 100%;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+.console-suggestion__note {
+  color: #fbbf24;
+}
+.console-suggestion__mark {
+  font-size: 12px;
+  color: #94a3b8;
+}
+.console-suggestion--shown {
+  opacity: 0.7;
+}
+
 /* "Pripravené kazateľom" (#851 H1) */
 .console-prepared {
   display: flex;
@@ -629,6 +678,9 @@ body.operator:not([data-shell="phone"]) .console-results {
 }
 body.operator:not([data-shell="phone"]) .console-text-results {
   order: 5;
+}
+body.operator:not([data-shell="phone"]) .console-suggested {
+  order: 6; /* under the bar, before "Táto bohoslužba": a card never moves Zobraziť */
 }
 body.operator:not([data-shell="phone"]) .console-shown {
   order: 6; /* under the bar: a chip that appears after a show never moves Zobraziť */

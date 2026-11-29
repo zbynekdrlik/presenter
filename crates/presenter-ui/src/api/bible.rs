@@ -183,6 +183,13 @@ pub async fn shown_today() -> Result<Vec<ShownVerse>, ApiError> {
     get_json("/bible/shown-today").await
 }
 
+/// #852 C4: the verse suggestions heard from the mics, newest first.
+/// Server endpoint: GET /bible/suggestions
+pub async fn suggestions(
+) -> Result<Vec<presenter_core::listen::detect::suggestions::SuggestionDto>, ApiError> {
+    get_json("/bible/suggestions").await
+}
+
 /// Clear the current Bible broadcast. Server endpoint: POST /bible/clear
 pub async fn clear_broadcast() -> Result<(), ApiError> {
     post_no_content("/bible/clear", &serde_json::json!({})).await
