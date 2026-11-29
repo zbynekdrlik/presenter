@@ -92,6 +92,10 @@ clips. Arena has no instance id (every Arena answers `{"name": "Arena"}`), so
   `notify_siblings_changed` uses `try_send` and falls back to a spawned
   `send` on a full queue: `set_hosts` holds the hosts lock every push needs,
   so it must never wait on a busy worker for this.
+  `RefreshConfig` follows the same rule (#1009): it is sent after the hosts
+  lock is released, in a task that holds `host_changes` until it arrived, so
+  two saves stay in order and a lost HTTP client loses nothing. A removed
+  worker gets `Shutdown` with `try_send` and is aborted.
 - **Keep the order in `set_hosts`:** rebuild the table FIRST, then stop /
   refresh / notify / spawn. A worker spawned or refreshed before the rebuild
   checks against the old sibling set. `debug_assert!(port_claims.contains(id))`
