@@ -341,14 +341,16 @@ async fn malformed_tap_fields_are_refused_and_change_nothing() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn concurrent_taps_end_with_the_newest_one_on_the_wall_and_in_the_events() {
-    for _ in 0..20 {
-        let wall = Wall::new().await;
+    // One database, a new page (its taps start again) and revision per round.
+    let wall = Wall::new().await;
+    for round in 0..20 {
+        let page = format!("page-round-{round}");
         let seen = wall.revision().await;
         let mut rx = wall.state.live_hub().subscribe();
         let taps = [(0, 1), (1, 2), (0, 3), (1, 4), (0, 5), (2, 6)];
         let sent = taps.iter().rev().map(|(slide, seq)| {
             let (state, uri) = (wall.state.clone(), wall.trigger_uri(*slide));
-            let body = tap_body(PAGE, *seq, seen).to_string();
+            let body = tap_body(&page, *seq, seen).to_string();
             tokio::spawn(async move { call(&state, Method::POST, &uri, Some(body)).await })
         });
         for answer in futures_util::future::join_all(sent).await {
