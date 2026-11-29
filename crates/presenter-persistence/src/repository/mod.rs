@@ -11,6 +11,8 @@ mod library_sync_tests;
 mod library_trash_tests;
 mod listen_transcript;
 mod playlist;
+#[cfg(test)]
+mod pool_tests;
 mod presentation;
 #[cfg(test)]
 mod presentation_atomicity_tests;
