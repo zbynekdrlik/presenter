@@ -49,9 +49,12 @@ const WHILE_HELD: i64 = 7 * DAY;
 /// When the held one replaces a served one that is about to end. An hour
 /// leaves room for a device whose clock is ahead.
 const TAKE_OVER: i64 = 60 * MINUTE;
-/// A stored wait beyond this comes from a wrong clock and is ignored (the CA's
-/// longest limit refills within it).
+/// The longest wait after a failure (the CA's longest limit refills within it).
 const LONGEST_WAIT: i64 = 7 * DAY;
+/// A stored wait further away than this comes from a wrong clock and is
+/// ignored. Longer than any wait the code stores (at most [`LONGEST_WAIT`] and
+/// [`WHILE_HELD`]), so a small step of the clock back never skips one.
+const CLOCK_ERROR: i64 = 8 * DAY;
 
 /// The wait after `failures` failed attempts in a row (at least 1).
 fn retry_delay(failures: u32, counted_by_ca: bool) -> i64 {
@@ -580,7 +583,7 @@ impl Keeper {
 
 /// The stored wait, ignored when only a wrong clock explains it.
 fn not_before(attempts: &Attempts, now: i64) -> i64 {
-    if attempts.not_before > now + LONGEST_WAIT {
+    if attempts.not_before > now + CLOCK_ERROR {
         return now;
     }
     attempts.not_before

@@ -172,10 +172,11 @@ fn a_wait_from_a_wrong_clock_is_ignored() {
     };
     assert_eq!(not_before(&attempts(5000), 1000), 5000);
     assert_eq!(
-        not_before(&attempts(1000 + LONGEST_WAIT), 1000),
-        1000 + LONGEST_WAIT
+        not_before(&attempts(1000 + CLOCK_ERROR), 1000),
+        1000 + CLOCK_ERROR
     );
-    assert_eq!(not_before(&attempts(1001 + LONGEST_WAIT), 1000), 1000);
+    assert_eq!(not_before(&attempts(1001 + CLOCK_ERROR), 1000), 1000);
+    assert!(CLOCK_ERROR > LONGEST_WAIT.max(WHILE_HELD).max(AFTER_SUCCESS));
 }
 
 #[tokio::test]
