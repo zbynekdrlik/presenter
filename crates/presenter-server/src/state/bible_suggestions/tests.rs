@@ -155,3 +155,83 @@ async fn a_sentence_without_a_reference_publishes_nothing() {
         .await;
     assert!(state.bible_suggestions().is_empty());
 }
+
+/// A sermon's slide of John 3:16 on the wall (`BibleShowSource::Sermon`: the
+/// preacher's prepared cut, never recorded in "Táto bohoslužba").
+async fn show_sermon_slide(state: &AppState) {
+    use super::super::bible::BibleSlideReferenceMetadata;
+    use super::super::bible_show_log::{BibleShowOrigin, BibleShowSource};
+    let output = presenter_core::BibleSlideOutput::new(
+        "Lebo tak Boh miloval svet",
+        "Ján 3:16 (SEB)",
+        "",
+        "",
+        Utc::now(),
+    );
+    let metadata = BibleSlideReferenceMetadata {
+        translation_code: Some("slk-seb".to_string()),
+        book: Some("Ján".to_string()),
+        book_code: Some("JHN".to_string()),
+        book_number: Some(43),
+        chapter: Some(3),
+        verse_start: Some(16),
+        verse_end: Some(16),
+    };
+    state
+        .trigger_bible_slide_output(
+            output,
+            metadata,
+            BibleShowOrigin::internal(BibleShowSource::Sermon),
+        )
+        .await;
+}
+
+/// SNV 29.11.2026: the operator put the preacher's slide of Hosea 4:6 on the
+/// wall, the preacher read it 7 s later, and the card came without "už bolo
+/// na stene" (spec §7.2: a passage already on the wall is marked).
+#[tokio::test]
+async fn a_sermon_slide_already_on_the_wall_marks_the_card_heard_after_it() {
+    let state = seb_and_kjv().await;
+    let mut detector = Detector::new();
+    let mut cache = StructureCache::default();
+    show_sermon_slide(&state).await;
+    let sentence = TranscriptSentence {
+        id: 1,
+        mic_id: "dante-mic-1".to_string(),
+        text: "Čítame Ján 3,16.".to_string(),
+        start_ms: 0,
+        end_ms: 1_000,
+        closed_at: Utc::now(),
+        language: Some("sk".to_string()),
+    };
+    state
+        .suggest_from_sentence(&mut detector, &mut cache, &sentence)
+        .await;
+    let items = state.bible_suggestions();
+    assert_eq!(items.len(), 1, "{items:?}");
+    assert!(items[0].already_shown, "{items:?}");
+    // "Táto bohoslužba" still leaves the sermon's slide out.
+    assert!(state.shown_verses_today().await.is_empty());
+}
+
+#[tokio::test]
+async fn a_sermon_slide_shown_after_the_card_marks_it() {
+    let state = seb_and_kjv().await;
+    let mut detector = Detector::new();
+    let mut cache = StructureCache::default();
+    let sentence = TranscriptSentence {
+        id: 1,
+        mic_id: "dante-mic-1".to_string(),
+        text: "Čítame Ján 3,16.".to_string(),
+        start_ms: 0,
+        end_ms: 1_000,
+        closed_at: Utc::now(),
+        language: Some("sk".to_string()),
+    };
+    state
+        .suggest_from_sentence(&mut detector, &mut cache, &sentence)
+        .await;
+    assert!(!state.bible_suggestions()[0].already_shown);
+    show_sermon_slide(&state).await;
+    assert!(state.bible_suggestions()[0].already_shown);
+}
