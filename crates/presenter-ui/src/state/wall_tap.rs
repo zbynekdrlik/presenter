@@ -8,7 +8,7 @@
 //! answers prove; when an answer proves that another device's change is
 //! newer, the tap has lost. WHEN a live event arrives says nothing.
 
-use super::server_clock::{Asked, Heard, PageTime, ServerClock, CLOCK_SLACK_MS};
+use super::server_clock::{Asked, Heard, PageTime, ServerClock, CLOCK_SLACK_MS, DRIFT};
 use presenter_core::bible::wall_tap::{
     TapAnswer, TapOutcome, TapRefusal, TapReport, WallState, WallTap, MAX_REPORTED_ATTEMPTS,
     MAX_REPORTED_MS, TAP_LIFETIME_MS,
@@ -187,9 +187,11 @@ impl Pending {
         now.at_most_since(self.tapped_at)
     }
 
-    /// What a message stamped `server_now`, received `now`, proves.
+    /// What a message stamped `server_now`, received `now`, proves. The age
+    /// may be short by the drift.
     fn raise_after(&mut self, server_now: u64, now: PageTime) {
-        let proven = server_now as f64 - self.age(now) - CLOCK_SLACK_MS;
+        let age = self.age(now) * (1.0 + DRIFT);
+        let proven = server_now as f64 - age - CLOCK_SLACK_MS;
         self.after = self.after.max(proven.floor() as i64);
     }
 
@@ -476,7 +478,8 @@ impl WallTaps {
         // the tap was at least as old as when the attempt left the page.
         let sent = pending.sent(number).map(|(sent, _)| *sent);
         if let Some(sent) = sent {
-            let age = sent.at_least_since(pending.tapped_at);
+            // It may be long by the drift.
+            let age = sent.at_least_since(pending.tapped_at) * (1.0 - DRIFT);
             let before = answer.now as f64 + 1.0 + CLOCK_SLACK_MS - age;
             pending.before = pending.before.min(before);
         }

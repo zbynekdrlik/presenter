@@ -21,8 +21,13 @@
 pub const CLOCK_SLACK_MS: f64 = 5.0;
 
 /// Two clocks may run apart by at most this share (0.1 %; real ones stay
-/// below 0.02 %).
-const DRIFT: f64 = 0.001;
+/// below 0.02 %). Every time the page measures is counted with it, in the
+/// direction that claims less.
+///
+/// What the proofs need: the server's clock runs while it serves (the server
+/// host never sleeps; a sleeping TABLET is allowed for), and the page's
+/// clocks stay within this share of it while they run.
+pub const DRIFT: f64 = 0.001;
 
 /// The page's time, from two clocks: `performance.now()` may stand still
 /// while the tablet sleeps, `Date.now()` may be set.
