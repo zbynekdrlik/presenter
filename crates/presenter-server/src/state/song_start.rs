@@ -3,33 +3,65 @@
 //! to the stage, and why a late answer never overwrites the operator. WHEN a
 //! note is decided is `osc::song_start`.
 //!
+//! The stage belongs to whoever showed the slide. A song change clears only
+//! what AbleSet's notes showed, never the operator's.
+//!
 //! Everything here that changes the stage runs under `stage_trigger_lock`, so
 //! a note, a click, a song change and a broadcast never interleave.
 
+use std::future::Future;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use presenter_core::{PresentationId, SlideId, StageState};
+use anyhow::Context;
+use presenter_core::{PresentationId, SlideId, StageDisplaySlide, StageState};
 use tokio::sync::watch;
 use tokio::time::Instant;
+use tracing::Instrument;
 
+use super::stage::StageResolution;
 use super::AppState;
-use crate::ableset::{AbleSetBridge, SongObservation};
+use crate::ableset::{AbleSetBridge, ReadPace, SongObservation, STEADY};
 
-/// A song change this soon after a note (or a manual selection) may be the
-/// late report of a song that had already started.
+/// A song change this soon after a note may be the late report of a song that
+/// had already started.
 pub(crate) const LATE_CHANGE_WINDOW: Duration = Duration::from_secs(4);
 
-/// Who put the current slide on the stage.
+/// `app_settings` key of the stage's owner, so it survives a restart.
+const STAGE_DRIVER_KEY: &str = "feature.stage.driver";
+
+/// Who put the current slide on the stage. The broom does not change it.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 enum StageDriver {
-    /// A server start: the stage state comes from the database.
+    /// No owner was ever saved (the first start with this version).
     #[default]
     Unknown,
     /// An AbleSet note, or the clear of an AbleSet song change.
     AbleSet,
-    /// The operator, the tablet, Companion, an AI tool or the broom.
-    Manual(Instant),
+    /// The operator, the tablet, Companion or an AI tool.
+    Manual,
+}
+
+impl StageDriver {
+    const ABLESET: &'static str = "ableset";
+    const MANUAL: &'static str = "manual";
+
+    fn parse(value: &str) -> Self {
+        match value {
+            Self::ABLESET => Self::AbleSet,
+            Self::MANUAL => Self::Manual,
+            _ => Self::Unknown,
+        }
+    }
+
+    /// What is saved; `Unknown` never is.
+    fn saved(self) -> Option<&'static str> {
+        match self {
+            Self::Unknown => None,
+            Self::AbleSet => Some(Self::ABLESET),
+            Self::Manual => Some(Self::MANUAL),
+        }
+    }
 }
 
 /// AbleSet's song the stage was last settled for.
@@ -39,15 +71,60 @@ struct SettledSong {
     presentation: Option<PresentationId>,
 }
 
+/// The two slides a stage state shows. Equal = neither was edited, deleted or
+/// moved.
+#[derive(Debug, Clone, PartialEq)]
+struct ShownSlides {
+    current: (Option<SlideId>, Option<StageDisplaySlide>),
+    next: (Option<SlideId>, Option<StageDisplaySlide>),
+}
+
+impl ShownSlides {
+    fn of(resolution: StageResolution) -> Self {
+        Self {
+            current: (resolution.current_slide_id, resolution.current),
+            next: (resolution.next_slide_id, resolution.next),
+        }
+    }
+}
+
+/// What a song change cleared. AbleSet can name another song for a moment in
+/// the middle of one (A → B → A); then this comes back.
+#[derive(Debug, Clone)]
+struct ClearedSlide {
+    /// AbleSet's id of the song the slide belongs to.
+    song_id: String,
+    at: Instant,
+    state: StageState,
+    shown: ShownSlides,
+    /// What the stage was cleared to. Anything else there now = not restored.
+    cleared_to: StageState,
+}
+
+impl ClearedSlide {
+    /// AbleSet names the slide's song again, soon enough for the song between
+    /// to have been no real one, and nothing else changed the stage. A song
+    /// named for [`STEADY`] is real, and coming back from it a new start.
+    fn is_back(&self, song_id: &str, stage: Option<&StageState>, now: Instant) -> bool {
+        self.song_id == song_id
+            && now.saturating_duration_since(self.at) < STEADY
+            && stage == Some(&self.cleared_to)
+    }
+}
+
 #[derive(Debug, Default)]
 struct Gate {
     /// A song start waits for AbleSet: the stage shows no song.
     undecided: bool,
-    /// Manual stage actions so far. A note remembers the number it arrived
-    /// at; it is older than the operator's choice once the number moved.
-    manual_actions: u64,
+    /// What the operator did so far; a note remembers it (see [`NoteStamp`]).
+    manual: NoteStamp,
     driver: StageDriver,
+    /// The owner in the database.
+    saved_driver: StageDriver,
+    /// Not moved on while a song start is undecided: what was left before the
+    /// wait decides what the stage may show after it.
     settled: Option<SettledSong>,
+    cleared: Option<ClearedSlide>,
 }
 
 /// Shared by every clone of the [`AppState`]; never held across an await.
@@ -62,6 +139,35 @@ impl SongStartGate {
     pub(super) fn undecided(&self) -> bool {
         self.lock().undecided
     }
+
+    /// The operator chose a stage layout, also the one that is already on.
+    /// Call it with the layout write lock held.
+    pub(super) fn layout_chosen(&self) {
+        self.lock().manual.layouts += 1;
+    }
+
+    /// The operator chose a layout after `seen` ([`NoteStamp::layouts`]). Call
+    /// it with the layout write lock held.
+    pub(super) fn layout_newer_than(&self, seen: u64) -> bool {
+        self.lock().manual.layouts != seen
+    }
+}
+
+/// How often the operator had acted when a note arrived. A counter that moved
+/// since means the operator's choice is newer than the note.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct NoteStamp {
+    /// Slides chosen, and the broom: an older note shows nothing.
+    actions: u64,
+    /// Layouts chosen: an older note shows its slide, but the slide's layout
+    /// marker is not applied.
+    layouts: u64,
+}
+
+impl NoteStamp {
+    pub(super) fn layouts(&self) -> u64 {
+        self.layouts
+    }
 }
 
 /// Where a stage trigger comes from.
@@ -73,8 +179,7 @@ pub(super) enum StageTrigger {
 /// What an AbleSet note was resolved from.
 #[derive(Debug, Clone)]
 pub(crate) struct NoteOrigin {
-    /// [`AppState::manual_stage_actions`] when the note arrived.
-    pub(crate) manual_actions: u64,
+    pub(crate) stamp: NoteStamp,
     /// AbleSet's id of the song the note was resolved to.
     pub(crate) song_id: Option<String>,
 }
@@ -89,6 +194,8 @@ pub(crate) enum NoteOutcome {
     SongMoved,
     /// Presenter has no slide for AbleSet's song.
     NoSong,
+    /// It could not be shown (logged on its own).
+    Failed,
 }
 
 impl AppState {
@@ -100,28 +207,42 @@ impl AppState {
         self.ableset_bridge.subscribe_song_observations()
     }
 
-    /// Read AbleSet's song now and often for `duration`.
-    pub(crate) fn request_ableset_reads(&self, duration: Duration) {
-        self.ableset_bridge.request_reads(duration);
+    /// Read AbleSet's song now; a read that is already running is restarted.
+    pub(crate) fn read_ableset_now(&self) {
+        self.ableset_bridge.read_now();
     }
 
-    pub(crate) fn manual_stage_actions(&self) -> u64 {
-        self.song_start.lock().manual_actions
+    pub(crate) fn set_ableset_read_pace(&self, pace: ReadPace) {
+        self.ableset_bridge.set_read_pace(pace);
+    }
+
+    /// A slide note arrived: what it remembers of the operator. From here on
+    /// the stage is the note's matter, so nothing cleared before comes back.
+    pub(crate) fn ableset_note_arrived(&self) -> NoteStamp {
+        let mut gate = self.song_start.lock();
+        gate.cleared = None;
+        gate.manual
     }
 
     /// A song start waits for AbleSet: show no song until it is decided. Not
-    /// when the operator chose a slide after the note, and, while AbleSet
-    /// names no song, not over a slide that AbleSet did not put there.
+    /// when the operator chose a slide after the note, and not over a slide
+    /// AbleSet did not put there unless Presenter has AbleSet's song `prefix`:
+    /// otherwise the note may well show nothing.
     pub(crate) async fn hold_stage_for_song_start(
         &self,
-        manual_actions: u64,
-        song_known: bool,
+        stamp: NoteStamp,
+        prefix: Option<&str>,
     ) -> anyhow::Result<()> {
+        // Looked up before the lock; a slide shown meanwhile is seen below.
+        let presenter_has_song = match prefix {
+            Some(prefix) => self.find_ableset_presentation(prefix).await?.is_some(),
+            None => false,
+        };
         let _trigger_guard = self.stage_trigger_lock.lock().await;
         {
             let mut gate = self.song_start.lock();
-            let wanted = song_known || gate.driver == StageDriver::AbleSet;
-            if gate.undecided || !wanted || gate.manual_actions != manual_actions {
+            let wanted = presenter_has_song || gate.driver == StageDriver::AbleSet;
+            if gate.undecided || !wanted || gate.manual.actions != stamp.actions {
                 return Ok(());
             }
             gate.undecided = true;
@@ -155,16 +276,26 @@ impl AppState {
         next_slide_id: Option<SlideId>,
         origin: NoteOrigin,
     ) -> anyhow::Result<NoteOutcome> {
-        let trigger = StageTrigger::AbleSet(origin);
-        self.trigger_stage(
-            presentation_id,
-            current_slide_id,
+        let state = StageState::new(
+            Some(presentation_id),
+            Some(current_slide_id),
             next_slide_id,
             None,
-            None,
-            trigger,
-        )
-        .await
+        );
+        self.trigger_stage(presentation_id, state, StageTrigger::AbleSet(origin))
+            .await
+    }
+
+    /// Run a stage change to its end even when the request that asked for it
+    /// is cancelled (the client went away): stopped between the change and its
+    /// broadcast, it would leave the displays on something else.
+    pub(super) async fn finish_stage_change<T: Send + 'static>(
+        &self,
+        change: impl Future<Output = anyhow::Result<T>> + Send + 'static,
+    ) -> anyhow::Result<T> {
+        tokio::spawn(change.in_current_span())
+            .await
+            .context("the stage change ended unexpectedly")?
     }
 
     /// Why this trigger must not be shown. Call it with the trigger lock held.
@@ -172,24 +303,93 @@ impl AppState {
         let StageTrigger::AbleSet(origin) = trigger else {
             return None;
         };
-        if self.manual_stage_actions() != origin.manual_actions {
+        if self.song_start.lock().manual.actions != origin.stamp.actions {
             return Some(NoteOutcome::ManualNewer);
         }
         (self.song_observation().song_id != origin.song_id).then_some(NoteOutcome::SongMoved)
     }
 
-    /// A stage state was stored for this trigger: it ends the wait of a song
-    /// start. Call it with the trigger lock held.
-    pub(super) fn note_stage_driver(&self, trigger: &StageTrigger) {
-        let mut gate = self.song_start.lock();
-        gate.undecided = false;
-        gate.driver = match trigger {
-            StageTrigger::Manual => {
-                gate.manual_actions += 1;
-                StageDriver::Manual(Instant::now())
-            }
+    /// Store the stage state of a trigger and who owns it now; it ends the
+    /// wait of a song start. Call it with the trigger lock held.
+    ///
+    /// The operator's ownership is saved BEFORE the slide and AbleSet's after
+    /// it, so a server that dies in between keeps a slide rather than clear
+    /// one of the operator's.
+    pub(super) async fn store_trigger(
+        &self,
+        state: &StageState,
+        trigger: &StageTrigger,
+    ) -> anyhow::Result<()> {
+        let driver = match trigger {
+            StageTrigger::Manual => StageDriver::Manual,
             StageTrigger::AbleSet(_) => StageDriver::AbleSet,
         };
+        if driver == StageDriver::Manual {
+            self.save_stage_driver(driver).await;
+        }
+        self.repository.upsert_stage_state(state).await?;
+        {
+            let mut gate = self.song_start.lock();
+            gate.undecided = false;
+            gate.cleared = None;
+            gate.driver = driver;
+            match trigger {
+                StageTrigger::Manual => gate.manual.actions += 1,
+                // The song changes of a wait were not settled; this ends it.
+                StageTrigger::AbleSet(origin) => {
+                    gate.settled = origin.song_id.clone().map(|id| SettledSong {
+                        id,
+                        presentation: state.presentation_id,
+                    });
+                }
+            }
+        }
+        self.save_stage_driver(driver).await;
+        Ok(())
+    }
+
+    /// The broom: a manual action that ends the wait and is newer than every
+    /// note so far, but the stage keeps its owner. Call it with the trigger
+    /// lock held, after the state was stored. `true` = it ended a wait, whose
+    /// song changes are still to be settled.
+    pub(super) fn note_stage_swept(&self) -> bool {
+        let mut gate = self.song_start.lock();
+        gate.cleared = None;
+        gate.manual.actions += 1;
+        std::mem::take(&mut gate.undecided)
+    }
+
+    /// Save the owner when it changed. Never fails the trigger: only the first
+    /// song change after a restart would go by it, and the next trigger tries
+    /// again.
+    async fn save_stage_driver(&self, driver: StageDriver) {
+        let Some(value) = driver.saved() else { return };
+        if self.song_start.lock().saved_driver == driver {
+            return;
+        }
+        match self
+            .repository
+            .set_app_setting(STAGE_DRIVER_KEY, value)
+            .await
+        {
+            Ok(()) => self.song_start.lock().saved_driver = driver,
+            Err(err) => tracing::warn!(?err, "failed to save who owns the stage"),
+        }
+    }
+
+    /// Who owned the stage when the server stopped. Call it at startup, before
+    /// AbleSet is read. A pure read.
+    pub(super) async fn load_stage_driver(&self) {
+        match self.repository.get_app_setting(STAGE_DRIVER_KEY).await {
+            Ok(value) => {
+                let driver = value.as_deref().map(StageDriver::parse);
+                let driver = driver.unwrap_or_default();
+                let mut gate = self.song_start.lock();
+                gate.driver = driver;
+                gate.saved_driver = driver;
+            }
+            Err(err) => tracing::warn!(?err, "failed to read who owns the stage"),
+        }
     }
 
     /// Spawn the background task that settles the stage whenever AbleSet
@@ -217,64 +417,185 @@ impl AppState {
         self.broadcast_stage_snapshots_locked().await
     }
 
-    /// Clear the previous song's slide after a song change: the stored stage
-    /// state becomes "the new song, no slide yet" (no song at all when
-    /// Presenter does not have it), so every reader agrees. A manual selection
-    /// stays when it is another song than the one AbleSet left, or a slide too
-    /// young to have known about the change. Call it with the trigger lock held.
-    async fn settle_stage_for_song(&self) -> anyhow::Result<()> {
+    /// Bring the stage in line with AbleSet's song: clear the slide the notes
+    /// showed for the previous one, or bring it back when the song between was
+    /// named only for a moment. Never the operator's slide. With no saved
+    /// owner, the stage counts as AbleSet's only when it shows exactly the
+    /// song AbleSet left. Call it with the trigger lock held.
+    ///
+    /// Cleared = "the new song, no slide yet" in the stored state (no song at
+    /// all when Presenter does not have it), so every reader agrees.
+    pub(super) async fn settle_stage_for_song(&self) -> anyhow::Result<()> {
         let observation = self.song_observation();
         let Some(song_id) = observation.song_id.clone() else {
             return Ok(()); // AbleSet names no song: nothing to settle for.
         };
+        if self.song_start.undecided() {
+            return Ok(()); // The end of the wait settles it.
+        }
         let presentation = match &observation.song {
             Some(song) => self.find_ableset_presentation(&song.prefix).await?,
             None => None,
         };
-        let stage_state = self.repository.get_stage_state().await?;
-        let shows_slide = stage_state
-            .as_ref()
-            .is_some_and(|state| state.current_slide_id.is_some());
-        let on_stage = stage_state.and_then(|state| state.presentation_id);
+        let stage = self.repository.get_stage_state().await?;
 
-        let (undecided, driver, left) = {
+        let now = Instant::now();
+        let (driver, left, cleared) = {
             let mut gate = self.song_start.lock();
-            let settled = SettledSong {
-                id: song_id,
+            let left = gate.settled.take().filter(|left| left.id != song_id);
+            gate.settled = Some(SettledSong {
+                id: song_id.clone(),
                 presentation,
-            };
-            let previous = gate.settled.replace(settled.clone());
-            let left = previous
-                .filter(|previous| previous.id != settled.id)
-                .and_then(|previous| previous.presentation);
-            (gate.undecided, gate.driver, left)
+            });
+            (gate.driver, left, gate.cleared.clone())
         };
-        if undecided || on_stage.is_none() || on_stage == presentation {
+        let back = cleared
+            .as_ref()
+            .filter(|cleared| cleared.is_back(&song_id, stage.as_ref(), now));
+        if let Some(back) = back {
+            return self.restore_cleared_slide(back, presentation).await;
+        }
+
+        let Some(stage) = stage else { return Ok(()) };
+        if stage.presentation_id.is_none() || stage.presentation_id == presentation {
             return Ok(());
         }
-        let showed_left_song = left.is_some() && on_stage == left;
-        let clear = match driver {
+        let shows_left_song = left
+            .as_ref()
+            .is_some_and(|left| left.presentation == stage.presentation_id);
+        let is_ablesets = match driver {
             StageDriver::AbleSet => true,
-            StageDriver::Unknown => showed_left_song,
-            // A swept stage holds no slide to protect.
-            StageDriver::Manual(at) => {
-                showed_left_song && (!shows_slide || at.elapsed() >= LATE_CHANGE_WINDOW)
-            }
+            StageDriver::Manual => false,
+            StageDriver::Unknown => shows_left_song,
         };
-        if !clear {
+        if !is_ablesets {
             return Ok(());
         }
-        let cleared = match presentation {
+        let cleared_to = match presentation {
             Some(id) => StageState::new(Some(id), None, None, None),
             None => StageState::cleared(),
         };
-        self.repository.upsert_stage_state(&cleared).await?;
-        self.song_start.lock().driver = StageDriver::AbleSet;
+        // Several songs in a moment (A → B → C → A): A's slide is still the
+        // one to bring back, from the moment it was cleared.
+        let cleared = match cleared {
+            Some(first) if stage.current_slide_id.is_none() => Some(ClearedSlide {
+                cleared_to: cleared_to.clone(),
+                ..first
+            }),
+            _ => match left.filter(|_| shows_left_song) {
+                Some(left) => self.shown_slides(&stage).await?.map(|shown| ClearedSlide {
+                    song_id: left.id,
+                    at: now,
+                    state: stage,
+                    shown,
+                    cleared_to: cleared_to.clone(),
+                }),
+                None => None,
+            },
+        };
+        self.repository.upsert_stage_state(&cleared_to).await?;
+        {
+            let mut gate = self.song_start.lock();
+            gate.driver = StageDriver::AbleSet;
+            gate.cleared = cleared;
+        }
+        self.save_stage_driver(StageDriver::AbleSet).await;
         tracing::debug!(
             target: "presenter::song_start",
             prefix = %observation.prefix(),
             "stage cleared for the new AbleSet song"
         );
         Ok(())
+    }
+
+    /// The slides `state` shows, `None` when it shows none.
+    async fn shown_slides(&self, state: &StageState) -> anyhow::Result<Option<ShownSlides>> {
+        if state.current_slide_id.is_none() {
+            return Ok(None);
+        }
+        let resolution = self.resolve_stage_from_state(state).await?;
+        Ok(resolution.map(ShownSlides::of))
+    }
+
+    /// AbleSet is back on the song of `cleared`: show its slide again, unless
+    /// it or the one after it was edited or deleted meanwhile.
+    async fn restore_cleared_slide(
+        &self,
+        cleared: &ClearedSlide,
+        presentation: Option<PresentationId>,
+    ) -> anyhow::Result<()> {
+        let unchanged = self.shown_slides(&cleared.state).await?.as_ref() == Some(&cleared.shown);
+        let state = match presentation {
+            _ if unchanged => cleared.state.clone(),
+            // Changed or deleted: the song without a slide.
+            Some(id) => StageState::new(Some(id), None, None, None),
+            None => StageState::cleared(),
+        };
+        self.repository.upsert_stage_state(&state).await?;
+        self.song_start.lock().cleared = None;
+        tracing::info!(
+            target: "presenter::song_start",
+            restored = unchanged,
+            away_ms = cleared.at.elapsed().as_millis() as u64,
+            "AbleSet named another song for a moment"
+        );
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn cleared(at: Instant) -> ClearedSlide {
+        let song = PresentationId::new();
+        let slide = SlideId::new();
+        ClearedSlide {
+            song_id: "a".to_string(),
+            at,
+            state: StageState::new(Some(song), Some(slide), None, None),
+            shown: ShownSlides {
+                current: (Some(slide), None),
+                next: (None, None),
+            },
+            cleared_to: StageState::cleared(),
+        }
+    }
+
+    #[tokio::test]
+    async fn a_cleared_slide_is_back_only_before_the_other_song_is_steady() {
+        let at = Instant::now();
+        let cleared = cleared(at);
+        let stage = cleared.cleared_to.clone();
+        let ms = Duration::from_millis;
+        for (after, back) in [(0, true), (1499, true), (1500, false), (60_000, false)] {
+            let now = at + ms(after);
+            assert_eq!(
+                cleared.is_back("a", Some(&stage), now),
+                back,
+                "after {after} ms"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_cleared_slide_is_back_only_for_its_song_on_the_cleared_stage() {
+        let at = Instant::now();
+        let cleared = cleared(at);
+        let stage = cleared.cleared_to.clone();
+        let other = StageState::new(Some(PresentationId::new()), None, None, None);
+        assert!(!cleared.is_back("b", Some(&stage), at));
+        assert!(!cleared.is_back("a", Some(&other), at));
+        assert!(!cleared.is_back("a", None, at));
+    }
+
+    #[test]
+    fn the_saved_owner_reads_back_and_unknown_is_never_saved() {
+        for driver in [StageDriver::AbleSet, StageDriver::Manual] {
+            let value = driver.saved().unwrap_or_default();
+            assert_eq!(StageDriver::parse(value), driver);
+        }
+        assert_eq!(StageDriver::Unknown.saved(), None);
+        assert_eq!(StageDriver::parse("something else"), StageDriver::Unknown);
     }
 }

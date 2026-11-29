@@ -10,38 +10,51 @@ use std::time::Duration;
 
 use tokio::time::Instant;
 
-use crate::ableset::SongObservation;
-use crate::state::song_start::LATE_CHANGE_WINDOW;
+use crate::ableset::{ReadPace, SongObservation, STEADY};
+use crate::state::song_start::{NoteStamp, LATE_CHANGE_WINDOW};
 
 /// How long AbleSet must keep naming the same song before the note counts as
 /// a restart of it. Also how young a song change before the note must be to
 /// count as THIS note's song: one that stands longer may be only parked there
 /// while another song is started (29.11, 10:02:31: parked on 077, 085 played).
 ///
-/// 1.5 s: in the 17 221 notes of 16.–29.11 no text slide came sooner than
-/// 2.4 s after a first slide (and no next song sooner than 2 s), so the wait
-/// delays the singers' name at most, never a text.
-pub(super) const SETTLE: Duration = Duration::from_millis(1500);
+/// 1.5 s is a compromise, not a measurement: AbleSet's own delay is unknown.
+/// In the notes of 16.–29.11 no SECOND slide came sooner than 2.4 s after a
+/// first one, but 91 % of the first notes there are four songs that cycle by
+/// themselves, so they say little about real services. The cost is real: a
+/// first slide WITH text (songs 069 and 153) and the layout its marker
+/// switches to come that much later after a restart or from a parked song.
+/// They cannot be let through early: until AbleSet answers, a first note can
+/// belong to any song. The log of `presenter::song_start` has the real delay.
+pub(super) const SETTLE: Duration = STEADY;
 
-/// The longest wait after the last first-slide note, for an AbleSet that
+/// The longest wait after the LAST first-slide note, for an AbleSet that
 /// answers slowly (a request times out after 2 s).
 pub(super) const MAX_WAIT: Duration = Duration::from_millis(2500);
+
+/// The longest wait after the FIRST one, however many follow: two that overlap
+/// still get a whole [`SETTLE`] each and a slow read. At either limit the
+/// latest song AbleSet named is used, which is the last known one when no
+/// read since the last first-slide note succeeded; a late change corrects it.
+pub(super) const MAX_TOTAL: Duration = Duration::from_secs(4);
 
 /// Notes kept during a wait; a real song sends a handful.
 const MAX_WAITING_NOTES: usize = 64;
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct Note {
     pub(super) velocity: u8,
     pub(super) index: usize,
     pub(super) received: Instant,
-    /// `AppState::manual_stage_actions` when it arrived.
-    pub(super) manual_actions: u64,
+    /// What the operator had done when it arrived.
+    pub(super) stamp: NoteStamp,
 }
 
 /// A song start that waits for AbleSet, with every note since it, in order.
 #[derive(Debug)]
 pub(super) struct Waiting {
+    /// The first first-slide note.
+    first: Instant,
     /// The last first-slide note.
     started: Instant,
     /// First-slide notes in this wait. With more than one, the first song
@@ -50,12 +63,14 @@ pub(super) struct Waiting {
     notes: Vec<Note>,
 }
 
-/// A start that was decided without any sign of a change: the song AbleSet
-/// named all along. A late change corrects it.
-#[derive(Debug)]
+/// A first-slide note that was shown for the song AbleSet named at the time,
+/// without any sign of a change. A late change resolves it again.
+#[derive(Debug, Clone, PartialEq, Eq)]
 struct Assumed {
     note: Note,
+    /// A change away from this song is the late one.
     song_id: Option<String>,
+    /// The song on the stage, for the log.
     prefix: String,
 }
 
@@ -65,6 +80,9 @@ pub(super) enum Reason {
     SongChanged,
     /// AbleSet kept naming the same song.
     SameSong,
+    /// The longest wait is over and AbleSet's song has not been steady for
+    /// [`SETTLE`]: the one it names now.
+    Unsettled,
     /// AbleSet did not answer in time: the last known song.
     Unconfirmed,
 }
@@ -76,10 +94,20 @@ pub(super) enum Decision {
     Decide(Reason),
 }
 
+/// A first-slide note to resolve again. How that ends goes back through one
+/// of the `correction_*` methods, or it is dropped.
 #[derive(Debug)]
-pub(super) struct Correction {
-    pub(super) note: Note,
-    pub(super) from: String,
+pub(super) struct Correction(Assumed);
+
+impl Correction {
+    pub(super) fn note(&self) -> &Note {
+        &self.0.note
+    }
+
+    /// The song it was shown for.
+    pub(super) fn from(&self) -> &str {
+        &self.0.prefix
+    }
 }
 
 #[derive(Debug, Default)]
@@ -94,6 +122,16 @@ pub(super) struct SongStart {
 impl SongStart {
     pub(super) fn is_waiting(&self) -> bool {
         self.waiting.is_some()
+    }
+
+    /// How often AbleSet must be read now: often only while a start waits,
+    /// and without the back-off while one can still be corrected.
+    pub(super) fn read_pace(&self) -> ReadPace {
+        match (&self.waiting, &self.assumed) {
+            (Some(waiting), _) => ReadPace::Waiting(waiting.deadline()),
+            (None, Some(assumed)) => ReadPace::Watching(assumed.note.received + LATE_CHANGE_WINDOW),
+            (None, None) => ReadPace::Normal,
+        }
     }
 
     /// An AbleSet read can still change something.
@@ -112,6 +150,7 @@ impl SongStart {
             self.assumed = None;
         }
         let waiting = self.waiting.get_or_insert_with(|| Waiting {
+            first: note.received,
             started: note.received,
             starts: 0,
             notes: Vec::new(),
@@ -147,14 +186,18 @@ impl SongStart {
         if observation.read_since(waiting.started) && self.follows_a_change(observation) {
             return decide(Reason::SongChanged);
         }
-        let deadline = waiting.started + MAX_WAIT;
+        let deadline = waiting.deadline();
         let steady_from = match observation.song_since {
             Some(since) if waiting.starts > 1 => since.max(waiting.started),
             _ => waiting.started,
         };
         let settled = (steady_from + SETTLE).min(deadline);
-        if observation.read_since(settled) {
+        let steady = settled == steady_from + SETTLE;
+        if steady && observation.read_since(settled) {
             return decide(Reason::SameSong);
+        }
+        if now >= deadline && observation.read_since(waiting.started) {
+            return decide(Reason::Unsettled);
         }
         if now >= deadline || (now >= settled && !observation.ok) {
             return decide(Reason::Unconfirmed);
@@ -221,10 +264,46 @@ impl SongStart {
         if !changed {
             return None;
         }
-        self.assumed.take().map(|assumed| Correction {
-            note: assumed.note,
-            from: assumed.prefix,
-        })
+        self.assumed.take().map(Correction)
+    }
+
+    /// It could not be shown (a database error, or AbleSet moved on
+    /// meanwhile): the next read tries again, for the song of that time.
+    pub(super) fn correction_again(&mut self, correction: Correction) {
+        self.assumed = Some(correction.0);
+    }
+
+    /// Presenter has no slide for the song of `observation`: that song is
+    /// done with, the next change still counts.
+    pub(super) fn correction_without_song(
+        &mut self,
+        correction: Correction,
+        observation: &SongObservation,
+    ) {
+        self.assumed = Some(Assumed {
+            song_id: observation.song_id.clone(),
+            ..correction.0
+        });
+    }
+
+    /// It was shown for the song of `observation`. That may have been a
+    /// moment's wrong song, so a further change corrects it again.
+    pub(super) fn correction_shown(
+        &mut self,
+        correction: Correction,
+        observation: &SongObservation,
+    ) {
+        self.assumed = Some(Assumed {
+            note: correction.0.note,
+            song_id: observation.song_id.clone(),
+            prefix: observation.prefix().to_string(),
+        });
+    }
+}
+
+impl Waiting {
+    fn deadline(&self) -> Instant {
+        (self.started + MAX_WAIT).min(self.first + MAX_TOTAL)
     }
 }
 
@@ -242,7 +321,7 @@ mod tests {
             velocity: index as u8 + 1,
             index,
             received,
-            manual_actions: 0,
+            stamp: NoteStamp::default(),
         }
     }
 
@@ -415,7 +494,7 @@ mod tests {
             let correction = start.take_correction(&other, at(t0, now));
             assert_eq!(correction.is_some(), corrected, "{reason:?} at {now} ms");
             assert_eq!(
-                correction.map(|c| c.from).unwrap_or_default(),
+                correction.as_ref().map_or("", Correction::from),
                 if corrected { "a" } else { "" }
             );
             // Once at most.
@@ -433,5 +512,177 @@ mod tests {
         let other = read("b", Some(at(t0, 1500)), at(t0, 1490), true);
         assert!(start.take_correction(&other, at(t0, 1500)).is_none());
         assert!(start.is_waiting());
+    }
+
+    /// The exact edges of the wait. `rig` tests only check what is shown.
+    #[tokio::test]
+    async fn the_wait_ends_exactly_at_settle() {
+        let t0 = base();
+        for asked in [0, 1, 1499] {
+            let start = started(t0);
+            let same = read("a", None, at(t0, asked), true);
+            for now in [asked, 1499, 1500, 2499] {
+                assert!(
+                    matches!(
+                        start.decide(&same, at(t0, now)),
+                        Some(Decision::WaitUntil(_))
+                    ),
+                    "asked {asked} ms, now {now} ms"
+                );
+            }
+        }
+        let start = started(t0);
+        let same = read("a", None, at(t0, 1500), true);
+        assert_eq!(
+            start.decide(&same, at(t0, 1500)),
+            Some(Decision::Decide(Reason::SameSong))
+        );
+    }
+
+    /// A change is found up to the last moment of the wait, however late.
+    #[tokio::test]
+    async fn a_change_decides_at_any_moment_of_the_wait() {
+        let t0 = base();
+        for seen in [0, 1, 700, 1100, 1499, 1500, 2499] {
+            let start = started(t0);
+            let changed = read("b", Some(at(t0, seen)), at(t0, seen), true);
+            assert_eq!(
+                start.decide(&changed, at(t0, seen)),
+                Some(Decision::Decide(Reason::SongChanged)),
+                "seen {seen} ms after the note"
+            );
+        }
+    }
+
+    /// How old a change before the note may be: exactly `SETTLE`.
+    #[tokio::test]
+    async fn a_change_before_the_note_counts_up_to_settle() {
+        let t0 = base();
+        for (age, counts) in [(0, true), (1499, true), (1500, true), (1501, false)] {
+            let start = started(t0);
+            let since = Some(t0 - Duration::from_millis(age));
+            let observation = read("b", since, t0, true);
+            assert_eq!(start.follows_a_change(&observation), counts, "{age} ms");
+        }
+    }
+
+    #[tokio::test]
+    async fn first_notes_that_keep_coming_are_decided_four_seconds_after_the_first() {
+        let t0 = base();
+        let mut start = started(t0);
+        for later in [1300, 2600, 3900] {
+            start.push(note(0, at(t0, later)));
+        }
+        // Read after every note, but never steady for long enough.
+        let answered = read("a", None, at(t0, 3990), true);
+        assert_eq!(
+            start.decide(&answered, at(t0, 3999)),
+            Some(Decision::WaitUntil(at(t0, 4000)))
+        );
+        assert_eq!(
+            start.decide(&answered, at(t0, 4000)),
+            Some(Decision::Decide(Reason::Unsettled))
+        );
+        // No read since the last note: the last known song.
+        let silent = read("a", None, at(t0, 3000), true);
+        assert!(matches!(
+            start.decide(&silent, at(t0, 3999)),
+            Some(Decision::WaitUntil(_))
+        ));
+        assert_eq!(
+            start.decide(&silent, at(t0, 4000)),
+            Some(Decision::Decide(Reason::Unconfirmed))
+        );
+    }
+
+    /// A read asked at the cap is no proof of a song that only just changed.
+    #[tokio::test]
+    async fn at_the_cap_a_song_is_only_same_when_it_was_steady() {
+        let t0 = base();
+        let mut start = started(t0);
+        start.push(note(0, at(t0, 2400)));
+        let fresh = read("b", Some(at(t0, 3500)), at(t0, 4000), true);
+        assert_eq!(
+            start.decide(&fresh, at(t0, 4010)),
+            Some(Decision::Decide(Reason::Unsettled))
+        );
+        // Steady since the last note, the cap changes nothing.
+        let steady = read("b", Some(at(t0, 2000)), at(t0, 3900), true);
+        assert_eq!(
+            start.decide(&steady, at(t0, 3920)),
+            Some(Decision::Decide(Reason::SameSong))
+        );
+    }
+
+    #[tokio::test]
+    async fn ableset_is_read_often_only_during_a_wait() {
+        let t0 = base();
+        let mut start = SongStart::default();
+        assert_eq!(start.read_pace(), ReadPace::Normal);
+        start.push(note(0, t0));
+        assert_eq!(start.read_pace(), ReadPace::Waiting(at(t0, 2500)));
+        start.push(note(0, at(t0, 2000)));
+        assert_eq!(start.read_pace(), ReadPace::Waiting(at(t0, 4000)));
+
+        // Decided by a change: nothing is left to watch for.
+        let same = read("a", None, at(t0, 1500), true);
+        let notes = start.take_waiting();
+        start.decided(Reason::SongChanged, &notes, &same);
+        assert_eq!(start.read_pace(), ReadPace::Normal);
+        // Assumed: watched for the late change, and only so long.
+        start.decided(Reason::SameSong, &[note(0, t0)], &same);
+        assert_eq!(start.read_pace(), ReadPace::Watching(at(t0, 4000)));
+        start.forget_assumed();
+        assert_eq!(start.read_pace(), ReadPace::Normal);
+    }
+
+    /// An assumed start of `a` that AbleSet's change to `b` corrects.
+    fn correcting(t0: Instant) -> (SongStart, SongObservation, Correction) {
+        let mut start = SongStart::default();
+        let same = read("a", None, at(t0, 1500), true);
+        start.decided(Reason::SameSong, &[note(0, t0)], &same);
+        let changed = read("b", Some(at(t0, 1800)), at(t0, 1790), true);
+        let correction = start.take_correction(&changed, at(t0, 1800)).unwrap();
+        assert!(!start.watches_ableset());
+        (start, changed, correction)
+    }
+
+    #[tokio::test]
+    async fn a_correction_that_could_not_be_shown_comes_again_until_its_time_is_over() {
+        let t0 = base();
+        let (mut start, changed, correction) = correcting(t0);
+        start.correction_again(correction);
+        let again = start.take_correction(&changed, at(t0, 2050)).unwrap();
+        assert_eq!((again.from(), again.note().index), ("a", 0));
+        // For whatever song AbleSet names then.
+        start.correction_again(again);
+        let moved = read("c", Some(at(t0, 2300)), at(t0, 2290), true);
+        let again = start.take_correction(&moved, at(t0, 4000)).unwrap();
+        start.correction_again(again);
+        assert!(start.take_correction(&moved, at(t0, 4001)).is_none());
+        assert!(!start.watches_ableset());
+    }
+
+    #[tokio::test]
+    async fn a_song_presenter_lacks_does_not_use_up_the_correction() {
+        let t0 = base();
+        let (mut start, lacking, correction) = correcting(t0);
+        start.correction_without_song(correction, &lacking);
+        assert!(start.take_correction(&lacking, at(t0, 2050)).is_none());
+        let next = read("c", Some(at(t0, 2300)), at(t0, 2290), true);
+        let correction = start.take_correction(&next, at(t0, 2300)).unwrap();
+        assert_eq!(correction.from(), "a", "the stage still shows a");
+    }
+
+    /// A → B → A around a correction: B was only a moment's song.
+    #[tokio::test]
+    async fn a_shown_correction_is_itself_corrected_by_a_further_change() {
+        let t0 = base();
+        let (mut start, changed, correction) = correcting(t0);
+        start.correction_shown(correction, &changed);
+        assert!(start.take_correction(&changed, at(t0, 2000)).is_none());
+        let back = read("a", None, at(t0, 2100), true);
+        let correction = start.take_correction(&back, at(t0, 2110)).unwrap();
+        assert_eq!(correction.from(), "b");
     }
 }

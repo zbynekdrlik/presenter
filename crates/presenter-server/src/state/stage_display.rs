@@ -27,6 +27,16 @@ pub(crate) enum StageLayoutRefusal {
     UnknownCode(String),
 }
 
+/// Who changes the stage layout (#1010).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum LayoutChange {
+    /// Chosen by hand: operator, API, Companion. Publishes the snapshot.
+    Manual,
+    /// A slide's layout marker (#515), skipped when a layout was chosen by
+    /// hand since `layouts_seen`. The trigger publishes the snapshot itself.
+    Marker { layouts_seen: Option<u64> },
+}
+
 /// `app_settings` key under which the operator-selected stage layout code is
 /// persisted so it survives a server restart/deploy (issue #384). Stored via
 /// the same generic k/v mechanism as the Companion feature flags
@@ -129,29 +139,33 @@ impl AppState {
             .ok_or_else(|| StageLayoutRefusal::UnknownCode(code.to_string()).into())
     }
 
+    /// Every way to choose a layout by hand comes through here (operator and
+    /// API over HTTP, Companion). Also choosing the current one is a choice:
+    /// an older first-slide note must not undo it (#1010).
     pub async fn set_stage_layout_code(&self, code: &str) -> anyhow::Result<StageDisplayLayout> {
-        self.switch_stage_layout(code, true).await
+        self.switch_stage_layout(code, LayoutChange::Manual).await
     }
 
-    /// Switch the stage layout. `publish_snapshots = false` skips the
-    /// full-context snapshot broadcast for callers that immediately broadcast
-    /// a fresh resolution themselves (the per-slide marker path inside
-    /// `update_stage_state`, #515) — otherwise every marker-driven switch
+    /// Switch the stage layout. A marker skips the
+    /// full-context snapshot broadcast because the trigger broadcasts
+    /// a fresh resolution right after it (#515) — otherwise every marker-driven switch
     /// would fan the full snapshot to every /live/ws client twice. The
     /// `LiveEvent::StageLayout` publish and the api-layout snapshot publish
     /// always happen (the resolution broadcast skips the api layout).
     pub(super) async fn switch_stage_layout(
         &self,
         code: &str,
-        publish_snapshots: bool,
+        change: LayoutChange,
     ) -> anyhow::Result<StageDisplayLayout> {
         let layout = Self::validate_operator_selectable(code)?;
+        let publish_snapshots = change == LayoutChange::Manual;
 
         // Fast path: skip the DB read below entirely when the layout is
         // already selected (the common "click the same layout again" case).
-        // The authoritative no-op check under the write-lock guard further
-        // down is unchanged.
-        if self.stage_layout_code().await == layout.code {
+        // The authoritative no-op check is under the write lock; a manual
+        // choice still has to be counted there (#1010).
+        let already_selected = self.stage_layout_code().await == layout.code;
+        if already_selected && !publish_snapshots {
             return Ok(layout);
         }
 
@@ -172,13 +186,27 @@ impl AppState {
         // snapshot, only for THIS switch to then overwrite it with the
         // stale, pre-built one. `persist_and_broadcast_switch` re-derives a
         // FRESH context via `broadcast_stage_snapshots()` instead.
-        let needs_snapshot_broadcast = self
-            .context_for_pending_switch(&layout, publish_snapshots)
-            .await?
-            .is_some();
+        //
+        // When the layout is already selected there is normally nothing to
+        // broadcast; if a marker switches it away before the write lock, the
+        // switch back broadcasts without a probe.
+        let needs_snapshot_broadcast = already_selected
+            || self
+                .context_for_pending_switch(&layout, publish_snapshots)
+                .await?
+                .is_some();
 
         let previous = {
             let mut guard = self.stage_layout.write().await;
+            // Counted and compared under the write lock, so a choice and a
+            // marker can never pass each other.
+            match change {
+                LayoutChange::Manual => self.song_start.layout_chosen(),
+                LayoutChange::Marker {
+                    layouts_seen: Some(seen),
+                } if self.song_start.layout_newer_than(seen) => return Ok(layout),
+                LayoutChange::Marker { .. } => {}
+            }
             if *guard == layout.code {
                 return Ok(layout);
             }

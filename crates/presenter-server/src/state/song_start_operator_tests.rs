@@ -224,6 +224,36 @@ async fn a_first_note_after_a_song_named_for_a_moment_still_waits() {
     );
 }
 
+/// The same after a start that waited: its song changes are settled then.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_song_named_for_a_moment_does_not_cost_the_text_after_a_waited_start() {
+    let rig = Rig::playing_alpha().await;
+    rig.note(0).await;
+    rig.ableset.set_active_after(BETA, ms(300));
+    rig.wait_for_slide(1, 0).await;
+    rig.note(2).await;
+    rig.wait_for_slide(1, 2).await;
+    rig.ableset.script(&[GAMMA]);
+    rig.ableset.script_done().await;
+    rig.wait_for_slide(1, 2).await;
+    assert_eq!(current_text(&stage_now(&rig).await), "beta verse two");
+}
+
+/// A restart decided without a change, then a moment's wrong song corrects
+/// it. Back on the right song, so is the stage.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_correction_to_a_song_named_for_a_moment_is_itself_corrected() {
+    let rig = Rig::playing_alpha().await;
+    let sent = rig.note(0).await;
+    rig.wait_for_slide(0, 0).await;
+    rig.ableset.script(&[BETA]);
+    rig.ableset.script_done().await;
+    rig.wait_for_slide(0, 0).await;
+    tokio::time::sleep(ms(300)).await;
+    assert_eq!(rig.slides_since(sent), [(0, 0), (1, 0), (0, 0)]);
+    assert_eq!(mixed_frames(&rig.frames_since(sent)), NONE);
+}
+
 // ─── The operator's slide and a song change ───
 
 /// Whatever its age, with its own name and its place in the playlist. No

@@ -59,6 +59,7 @@ mod tests {
             active_entry_index: None,
             upcoming_groups: Vec::new(),
             text_mode: None,
+            song_start_pending: false,
         };
         let event = LiveEvent::Stage { snapshot };
         let json = serde_json::to_string(&event).expect("serialize");
@@ -342,6 +343,7 @@ mod tests {
             active_entry_index: None,
             upcoming_groups: Vec::new(),
             text_mode: None,
+            song_start_pending: false,
         };
         let json = serde_json::to_string(&snapshot).expect("serialize");
         let result: StageDisplaySnapshot = serde_json::from_str(&json).expect("deserialize");

@@ -13,8 +13,8 @@ use tracing::{debug, info, warn};
 
 mod song_watch;
 
-pub(crate) use song_watch::SongObservation;
-use song_watch::{SongWatch, FAST_POLL_INTERVAL};
+use song_watch::SongWatch;
+pub(crate) use song_watch::{ReadPace, SongObservation, STEADY};
 
 const SETLIST_ENDPOINT: &str = "/api/setlist";
 const POLL_INTERVAL_MS: u64 = 250;
@@ -285,9 +285,13 @@ impl AbleSetBridge {
         self.inner.watch.subscribe()
     }
 
-    /// Read the active song now, and often for `duration` (#1010).
-    pub(crate) fn request_reads(&self, duration: Duration) {
-        self.inner.watch.request_reads(duration);
+    /// Read the active song now (#1010); a running read is restarted.
+    pub(crate) fn read_now(&self) {
+        self.inner.watch.read_now();
+    }
+
+    pub(crate) fn set_read_pace(&self, pace: ReadPace) {
+        self.inner.watch.set_pace(pace);
     }
 
     /// Full tracked AbleSet setlist as `(prefix, name)` pairs, valid-prefix
@@ -683,16 +687,6 @@ fn update_active_song_status(
     }
 }
 
-/// The pause before the next scheduled read: short while a song start is
-/// undecided (#1010), the normal cadence or the #735 back-off otherwise.
-fn poll_pause(watch: &SongWatch, consecutive_failures: u32) -> Duration {
-    if watch.is_fast() {
-        FAST_POLL_INTERVAL
-    } else {
-        ableset_backoff_interval(consecutive_failures)
-    }
-}
-
 /// One read, with the time it was asked. A request for a fresh read restarts a
 /// read that is already running: its answer may be older than the request.
 async fn read_setlist(
@@ -730,10 +724,16 @@ async fn run_tracker(
     let mut consecutive_failures: u32 = 0;
 
     loop {
+        // #1010: a song start sets its own pace; else the normal cadence or
+        // the #735 back-off.
+        let pause = inner
+            .watch
+            .paced_interval()
+            .unwrap_or_else(|| ableset_backoff_interval(consecutive_failures));
         tokio::select! {
             _ = &mut shutdown => break,
             () = inner.watch.read_requested() => {}
-            () = tokio::time::sleep(poll_pause(&inner.watch, consecutive_failures)) => {}
+            () = tokio::time::sleep(pause) => {}
         }
         let (requested_at, result) = tokio::select! {
             _ = &mut shutdown => break,
@@ -786,7 +786,7 @@ async fn run_tracker(
                 inner.watch.failed(requested_at);
                 // The quick reads of a song start must not push the back-off
                 // of the normal cadence to its cap.
-                let counted = consecutive_failures == 0 || !inner.watch.is_fast();
+                let counted = consecutive_failures == 0 || inner.watch.paced_interval().is_none();
                 if counted {
                     consecutive_failures = consecutive_failures.saturating_add(1);
                 }

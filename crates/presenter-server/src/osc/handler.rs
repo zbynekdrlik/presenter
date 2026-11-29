@@ -15,14 +15,14 @@ use tokio::{
 };
 use tracing::{debug, info, warn};
 
-use crate::ableset::SongObservation;
+use crate::ableset::{ReadPace, SongObservation};
 use crate::log_budget::LogBudget;
 use crate::state::ableset::AbleSetResolution;
-use crate::state::song_start::{NoteOrigin, NoteOutcome};
+use crate::state::song_start::{NoteOrigin, NoteOutcome, NoteStamp};
 use crate::state::AppState;
 
 use super::parser::{extract_note_velocity, Extracted};
-use super::song_start::{Correction, Decision, Note, Reason, SongStart, MAX_WAIT};
+use super::song_start::{Correction, Decision, Note, Reason, SongStart};
 use super::OscBridgeInner;
 
 pub(super) const DEDUPE_WINDOW: Duration = Duration::from_millis(75);
@@ -197,6 +197,39 @@ pub(super) async fn store_partial_event(
     }
 }
 
+/// Ends the wait of a song start if the listener does not get to: it
+/// panicked, or its task was stopped. Nobody else would, and the stage would
+/// stay empty.
+struct WaitGuard(Option<AppState>);
+
+impl Drop for WaitGuard {
+    fn drop(&mut self) {
+        let Some(app_state) = self.0.take() else {
+            return;
+        };
+        if std::thread::panicking() {
+            warn!("the osc listener panicked; ending its wait");
+        } else {
+            debug!("the osc listener was stopped; ending its wait");
+        }
+        app_state.set_ableset_read_pace(ReadPace::Normal);
+        if let Ok(runtime) = tokio::runtime::Handle::try_current() {
+            runtime.spawn(async move { end_wait(&app_state).await });
+        }
+    }
+}
+
+/// The notes that still wait are dropped with the listener; the empty stage of
+/// their wait must not stay.
+async fn end_wait(app_state: &AppState) {
+    if let Err(err) = app_state.end_song_start_wait().await {
+        warn!(
+            ?err,
+            "failed to restore the stage when the osc listener stopped"
+        );
+    }
+}
+
 pub(super) async fn run_listener(
     socket: UdpSocket,
     mut shutdown: oneshot::Receiver<()>,
@@ -204,11 +237,13 @@ pub(super) async fn run_listener(
     inner: Arc<OscBridgeInner>,
     config: ListenerConfig,
 ) {
+    let mut guard = WaitGuard(Some(app_state.clone()));
     let mut session = Session::default();
     let accumulator = Arc::new(Mutex::new(HashMap::<String, PendingPair>::new()));
     let mut ableset = app_state.subscribe_song_observations();
     let mut buf = vec![0u8; 4096];
     loop {
+        app_state.set_ableset_read_pace(session.song_start.read_pace());
         // A waiting song start is looked at after every AbleSet read and at
         // the latest at this time; the loop itself never waits for it (#1010).
         let wake = session
@@ -250,14 +285,9 @@ pub(super) async fn run_listener(
         }
     }
 
-    // Notes that still wait are dropped with the listener, the empty stage
-    // of their wait must not stay.
-    if let Err(err) = app_state.end_song_start_wait().await {
-        warn!(
-            ?err,
-            "failed to restore the stage when the osc listener stopped"
-        );
-    }
+    app_state.set_ableset_read_pace(ReadPace::Normal);
+    end_wait(&app_state).await;
+    guard.0 = None;
     let mut status = inner.status.write().await;
     status.listening = false;
 }
@@ -358,6 +388,12 @@ async fn trigger_slide(
     let observation = app_state.song_observation();
     if !observation.enabled {
         debug!("AbleSet integration is off; skipping OSC trigger");
+        // #655 F16: warned about once and recorded, with the last known song.
+        if let Some(song) = &observation.song {
+            app_state
+                .resolve_ableset_presentation_detailed(&song.prefix)
+                .await?;
+        }
         return Ok(());
     }
     let Some(index) = compute_index(velocity, config.velocity_mode) else {
@@ -367,22 +403,35 @@ async fn trigger_slide(
         velocity,
         index,
         received: Instant::now(),
-        manual_actions: app_state.manual_stage_actions(),
+        stamp: NoteStamp::default(),
     };
     if session.is_duplicate(&note, &observation) {
         return Ok(());
     }
+    let note = Note {
+        stamp: app_state.ableset_note_arrived(),
+        ..note
+    };
     session.log_note(&note, &observation);
 
     if index == 0 {
+        // Only the first note of a wait restarts a running read: notes that
+        // came faster than AbleSet answers would never let one finish. The
+        // quick reads after it are asked after a later note anyway. The pace
+        // comes first: a read that fails at once would else be followed by the
+        // back-off of an outage.
+        let starts_a_wait = !session.song_start.is_waiting();
         session.song_start.push(note);
-        app_state.request_ableset_reads(MAX_WAIT);
+        app_state.set_ableset_read_pace(session.song_start.read_pace());
+        if starts_a_wait {
+            app_state.read_ableset_now();
+        }
         if session.song_start.follows_a_change(&observation) {
             return Ok(());
         }
-        let song_known = observation.song.is_some();
+        let prefix = observation.song.as_ref().map(|song| song.prefix.as_str());
         return app_state
-            .hold_stage_for_song_start(note.manual_actions, song_known)
+            .hold_stage_for_song_start(note.stamp, prefix)
             .await;
     }
     if session.song_start.is_waiting() {
@@ -434,21 +483,29 @@ async fn decide_start(
 ) -> anyhow::Result<()> {
     let notes = session.song_start.take_waiting();
     let shown = show_start(&notes, observation, app_state, session).await;
-    if matches!(shown, Ok((NoteOutcome::SongMoved, _))) {
+    if matches!(&shown, Ok(shown) if shown.outcome == NoteOutcome::SongMoved) {
         session.song_start.restore(notes);
         return Ok(());
     }
     // Whatever happened: the stage must not stay empty for a wait that is over.
     let ended = app_state.end_song_start_wait().await;
-    let (outcome, target) = shown?;
-    if let Some(target) = &target {
+    let shown = shown?;
+    if let Some(target) = &shown.target {
         let observation = &target.observation;
         session.song_start.decided(reason, &notes, observation);
     }
     if let Some(first) = notes.first() {
-        session.log_decision(reason, outcome, target.as_ref(), first);
+        session.log_decision(reason, shown.outcome, shown.target.as_ref(), first);
     }
-    ended
+    shown.failed.map_or(ended, Err)
+}
+
+/// What became of the notes of a decided start.
+struct ShownStart {
+    outcome: NoteOutcome,
+    target: Option<Target>,
+    /// The last note that failed; the others were shown all the same.
+    failed: Option<anyhow::Error>,
 }
 
 async fn show_start(
@@ -456,48 +513,86 @@ async fn show_start(
     observation: SongObservation,
     app_state: &AppState,
     session: &mut Session,
-) -> anyhow::Result<(NoteOutcome, Option<Target>)> {
-    let Some(target) = resolve_song(app_state, observation).await? else {
-        return Ok((NoteOutcome::NoSong, None));
+) -> anyhow::Result<ShownStart> {
+    let mut start = ShownStart {
+        outcome: NoteOutcome::NoSong,
+        target: None,
+        failed: None,
     };
-    let mut outcome = NoteOutcome::ManualNewer;
+    let Some(target) = resolve_song(app_state, observation).await? else {
+        return Ok(start);
+    };
+    let mut shown_any = false;
     for note in notes {
-        match show_note(note, &target, app_state, session).await? {
-            NoteOutcome::SongMoved => return Ok((NoteOutcome::SongMoved, None)),
-            NoteOutcome::ManualNewer => {}
-            shown => outcome = shown,
+        match show_note(note, &target, app_state, session).await {
+            Ok(NoteOutcome::SongMoved) => {
+                start.outcome = NoteOutcome::SongMoved;
+                return Ok(start);
+            }
+            Ok(outcome) => {
+                shown_any |= outcome == NoteOutcome::Shown;
+                start.outcome = outcome;
+            }
+            Err(err) => {
+                warn!(?err, index = note.index, "a waiting OSC note failed");
+                start.failed = Some(err);
+                start.outcome = NoteOutcome::Failed;
+            }
         }
     }
-    Ok((outcome, Some(target)))
+    if shown_any {
+        start.outcome = NoteOutcome::Shown;
+    }
+    start.target = Some(target);
+    Ok(start)
 }
 
 /// AbleSet reported the song change only after the wait: resolve the same
-/// first-slide note again, for the new song.
+/// first-slide note again, for the new song. Only a newer choice of the
+/// operator drops it; whatever else goes wrong, the next read tries again.
 async fn correct_start(
     correction: Correction,
     observation: SongObservation,
     app_state: &AppState,
     session: &mut Session,
 ) -> anyhow::Result<()> {
-    let Some(target) = resolve_song(app_state, observation).await? else {
-        return Ok(());
+    let target = match resolve_song(app_state, observation.clone()).await {
+        Ok(Some(target)) => target,
+        Ok(None) => {
+            let song_start = &mut session.song_start;
+            song_start.correction_without_song(correction, &observation);
+            return Ok(());
+        }
+        Err(err) => {
+            session.song_start.correction_again(correction);
+            return Err(err);
+        }
     };
-    let note = correction.note;
-    let outcome = show_note(&note, &target, app_state, session).await?;
-    let (from, to) = (&correction.from, &target.prefix);
-    let since_note_ms = elapsed_ms(note.received);
-    if outcome == NoteOutcome::Shown {
-        info!(
-            target: SONG_START_LOG,
-            from = %from, to = %to, since_note_ms,
-            "AbleSet song start correction applied"
-        );
-    } else {
-        info!(
+    let outcome = match show_note(correction.note(), &target, app_state, session).await {
+        Ok(outcome) => outcome,
+        Err(err) => {
+            session.song_start.correction_again(correction);
+            return Err(err);
+        }
+    };
+    let since_note_ms = elapsed_ms(correction.note().received);
+    let (from, to) = (correction.from().to_string(), &target.prefix);
+    match outcome {
+        NoteOutcome::Shown => {
+            info!(
+                target: SONG_START_LOG,
+                from = %from, to = %to, since_note_ms,
+                "AbleSet song start correction applied"
+            );
+            let song_start = &mut session.song_start;
+            song_start.correction_shown(correction, &target.observation);
+        }
+        NoteOutcome::SongMoved => session.song_start.correction_again(correction),
+        NoteOutcome::ManualNewer | NoteOutcome::NoSong | NoteOutcome::Failed => info!(
             target: SONG_START_LOG,
             from = %from, to = %to, since_note_ms, ?outcome,
             "AbleSet song start correction dropped"
-        );
+        ),
     }
     Ok(())
 }
@@ -573,7 +668,7 @@ async fn show_note(
     };
     let next_id = target.slides.get(index + 1).map(|slide| slide.id);
     let origin = NoteOrigin {
-        manual_actions: note.manual_actions,
+        stamp: note.stamp,
         song_id: target.observation.song_id.clone(),
     };
     let outcome = app_state

@@ -537,6 +537,7 @@ impl AppState {
         }
 
         Self::apply_osc_settings(&state, &osc_bridge).await?;
+        state.load_stage_driver().await; // #1010: before AbleSet's first song
         Self::apply_ableset_settings(&state, &ableset_bridge).await?;
 
         // Settle the stage for AbleSet's new song whenever it changes (#1010).

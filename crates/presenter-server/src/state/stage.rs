@@ -375,6 +375,7 @@ pub(crate) fn build_stage_snapshot(
         context.resolution.upcoming_groups.clone(),
     );
     snapshot.active_entry_index = context.resolution.active_entry_index;
+    snapshot.song_start_pending = context.resolution.undecided;
     snapshot
 }
 
