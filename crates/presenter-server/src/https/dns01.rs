@@ -153,9 +153,10 @@ impl Cloudflare {
     }
 }
 
-/// Who a record belongs to: the certificate's name on this host.
-pub(super) fn site_id(name: &str, _host: &str) -> String {
-    name.to_string()
+/// Who a record belongs to: the certificate's name on this host. Two hosts
+/// that were given the same name never remove each other's records.
+pub(super) fn site_id(name: &str, host: &str) -> String {
+    format!("{name} on {host}")
 }
 
 /// Our records' comment for `site`. Cloudflare Free takes 100 characters and a
