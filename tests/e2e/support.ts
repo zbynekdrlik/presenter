@@ -263,6 +263,8 @@ export type MockAbleSetHandle = {
   setSetlist: (songs: MockAbleSetSong[], activeId: string) => void;
   /** #1010: AbleSet now reports this song of the setlist as the active one. */
   setActiveId: (id: string) => void;
+  /** #1010: only the NEXT answer names this song as the active one. */
+  nameOnce: (id: string) => void;
   /**
    * #1010: how long an answer takes. It describes the moment its request
    * ARRIVED, so a slow answer is as stale as it can be.
@@ -674,6 +676,7 @@ export async function startMockAbleSet(): Promise<MockAbleSetHandle> {
   let activeOrder: number | undefined = 5;
   let setlist: MockAbleSetSong[] | undefined;
   let latencyMs = 0;
+  let onceId: string | undefined;
 
   const server = http.createServer((req, res) => {
     const { method, url } = req;
@@ -683,7 +686,7 @@ export async function startMockAbleSet(): Promise<MockAbleSetHandle> {
     }
     if (method === "GET" && url.startsWith("/api/setlist")) {
       const payload = {
-        activeSongId: activeId,
+        activeSongId: onceId ?? activeId,
         songs: setlist
           ? setlist.map((song, order) => ({
               id: song.id,
@@ -699,6 +702,7 @@ export async function startMockAbleSet(): Promise<MockAbleSetHandle> {
               },
             ],
       };
+      onceId = undefined;
       const body = JSON.stringify(payload);
       const answer = () => {
         res.writeHead(200, { "content-type": "application/json" });
@@ -732,6 +736,9 @@ export async function startMockAbleSet(): Promise<MockAbleSetHandle> {
     },
     setActiveId: (id) => {
       activeId = id;
+    },
+    nameOnce: (id) => {
+      onceId = id;
     },
     setLatency: (ms) => {
       latencyMs = ms;

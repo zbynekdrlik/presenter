@@ -25,7 +25,9 @@ import {
 const ALPHA = "901 Alpha Song";
 const BETA = "902 Beta Song";
 const GAMMA = "903 Gamma Song";
-const SETLIST = [ALPHA, BETA, GAMMA].map((name) => ({ id: name, name }));
+/** In AbleSet's setlist, but not in Presenter. */
+const FOREIGN = "950 Foreign Song";
+const SETLIST = [ALPHA, BETA, GAMMA, FOREIGN].map((name) => ({ id: name, name }));
 const WORDS = ["alpha", "beta", "gamma"];
 
 /** The six boxes of worship-snv, as the display shows them (lower case). */
@@ -39,6 +41,8 @@ type StageBoxes = {
 };
 
 type Recorded = StageBoxes & { source: "page" | "wire" };
+
+const LIBRARY = "_E2E Song Start #1010";
 
 let server: ServerHandle | undefined;
 let ableSet: MockAbleSetHandle | undefined;
@@ -67,8 +71,7 @@ test.beforeAll(async ({}, testInfo) => {
   ableSet = await startMockAbleSet();
   ableSet.setSetlist(SETLIST, ALPHA);
 
-  const libraryName = "_E2E Song Start #1010";
-  const library = await api("/libraries", "POST", { name: libraryName });
+  const library = await api("/libraries", "POST", { name: LIBRARY });
   for (const [i, name] of [ALPHA, BETA, GAMMA].entries()) {
     const word = WORDS[i];
     // The shape of the six songs of 29.11: slide 0 has no text, only the
@@ -97,7 +100,7 @@ test.beforeAll(async ({}, testInfo) => {
     host: "127.0.0.1",
     httpPort: ableSet.port,
     oscPort,
-    libraryName,
+    libraryName: LIBRARY,
     songPrefixLength: 3,
   });
   // Production's mode: velocity 1 is the first slide.
@@ -257,17 +260,23 @@ class Stage {
   }
 
   /** Forget everything recorded so far, except the state on the display. */
-  async mark() {
+  async mark(pageMark?: number) {
     this.wire = [];
-    this.pageMark = await this.page.evaluate(() => (window as any).__songStartStates.length);
+    this.pageMark =
+      pageMark ?? (await this.page.evaluate(() => (window as any).__songStartStates.length));
+  }
+
+  /** Every state of the page since the last [`mark`]. */
+  recordedPage(): Promise<StageBoxes[]> {
+    return this.page.evaluate(
+      (from) => (window as any).__songStartStates.slice(from),
+      this.pageMark,
+    );
   }
 
   /** Every state since the last [`mark`], on the page and on the wire. */
   async recorded(): Promise<Recorded[]> {
-    const states: StageBoxes[] = await this.page.evaluate(
-      (from) => (window as any).__songStartStates.slice(from),
-      this.pageMark,
-    );
+    const states = await this.recordedPage();
     expect(states.length, "the page recorder saw the song start").toBeGreaterThan(0);
     expect(this.wire.length, "the wire recorder saw the song start").toBeGreaterThan(0);
     return [...states.map((state) => ({ ...state, source: "page" as const })), ...this.wire];
@@ -311,7 +320,9 @@ function songsIn(state: StageBoxes): string[] {
 function isMixed(state: StageBoxes): boolean {
   const songs = songsIn(state);
   if (songs.length > 1) return true;
-  if (state.nextSong === "") return false;
+  if (state.nextSong === "" || state.nextSong.includes("foreign")) {
+    return state.nextSong !== "" && songs[0] !== "gamma";
+  }
   const next = WORDS.findIndex((word) => state.nextSong.includes(word));
   return songs[0] === undefined || WORDS.indexOf(songs[0]) !== next - 1;
 }
@@ -319,7 +330,9 @@ function isMixed(state: StageBoxes): boolean {
 const ofOtherSongs = (states: Recorded[], allowed: string) =>
   states.filter((state) => songsIn(state).some((song) => song !== allowed));
 
-for (const delay of [0, 120, 350, 700, 1100]) {
+// 700 ms leaves 0.8 s of the 1.5 s wait for a slow runner; its exact edge is
+// pinned by the pure tests of `osc/song_start.rs`.
+for (const delay of [0, 120, 350, 700]) {
   test(`a first note ${delay} ms before AbleSet's song change shows only the new song`, async ({
     page,
   }) => {
@@ -441,4 +454,211 @@ test("a slide the operator clicks during a song start stays, under its own name"
   expect(ofOtherSongs(states, "gamma")).toEqual([]);
   expect(states.filter(isMixed)).toEqual([]);
   expect(stage.console).toEqual([]);
+});
+
+test("a song AbleSet names for a moment does not cost the text on the stage", async ({ page }) => {
+  const stage = await Stage.playingAlpha(page);
+
+  ableSet!.nameOnce(BETA);
+  // The stage was cleared for Beta, then Alpha's line is back.
+  await expect
+    .poll(async () => (await stage.recorded()).some((state) => state.song.includes("beta")))
+    .toBe(true);
+  await stage.expectBoxes({
+    song: ALPHA,
+    text: "alpha second line",
+    nextText: "alpha third line",
+  });
+  await page.waitForTimeout(700);
+  await stage.expectBoxes({ text: "alpha second line" });
+
+  const states = await stage.recorded();
+  expect(states.filter(isMixed)).toEqual([]);
+  expect(stage.console).toEqual([]);
+});
+
+test("a first note of a song Presenter lacks never blanks the operator's slide", async ({
+  page,
+}) => {
+  const stage = await Stage.playingAlpha(page);
+  const gamma = presentationIds.gamma;
+  await api("/stage/state", "POST", {
+    presentationId: gamma.id,
+    currentSlideId: gamma.slides[1],
+    nextSlideId: gamma.slides[2],
+  });
+  await stage.expectBoxes({ song: "Gamma Song", text: "gamma first line" });
+  ableSet!.setActiveId(FOREIGN);
+  await expect
+    .poll(async () => (await api("/integrations/ableset/status")).lastSong?.prefix)
+    .toBe("950");
+  // Nothing may change from here on, so record the display from this state.
+  await recordPage(page);
+  await stage.mark(0);
+
+  await sendNote(0);
+  await page.waitForTimeout(2500);
+
+  const states = await stage.recordedPage();
+  expect(states.length).toBeGreaterThan(0);
+  expect(states.filter((state) => state.text !== "gamma first line")).toEqual([]);
+  expect(stage.console).toEqual([]);
+});
+
+test("a layout chosen during a song start stays, and the first slide still shows", async ({
+  page,
+}) => {
+  const stage = await Stage.playingAlpha(page);
+  const { id, slides } = presentationIds.beta;
+  const marker = `/presentations/${id}/slides/${slides[0]}/stage-layout`;
+  await api(marker, "PUT", { layoutCode: "worship-snv" });
+  try {
+    await sendNote(0);
+    await page.waitForTimeout(300);
+    await api("/stage/layout", "POST", { code: "preach" });
+    ableSet!.setActiveId(BETA);
+    await expect
+      .poll(async () => (await api("/stage/snapshot")).currentSlideId)
+      .toBe(slides[0]);
+    await page.waitForTimeout(500);
+    await expect(page.locator("body")).toHaveAttribute("data-layout-code", "preach");
+    expect((await api("/stage/layout")).code).toBe("preach");
+    expect(stage.console).toEqual([]);
+  } finally {
+    await api(marker, "PUT", { layoutCode: null });
+    await api("/stage/layout", "POST", { code: "worship-snv" });
+  }
+});
+
+/** The operator on Piesne in Live mode, and every slide it sends. */
+async function openOperator(page: Page) {
+  const console: string[] = [];
+  page.on("console", (msg) => {
+    if (msg.type() === "error" || msg.type() === "warning") {
+      console.push(`[${msg.type()}] ${msg.text()}`);
+    }
+  });
+  page.on("pageerror", (err) => console.push(`[pageerror] ${err.message}`));
+  const sent: string[] = [];
+  page.on("request", (request) => {
+    if (request.method() === "POST" && new URL(request.url()).pathname === "/stage/state") {
+      sent.push(request.postDataJSON().currentSlideId);
+    }
+  });
+  // The last stage frame this page's own socket delivered (not the preview's).
+  const stage: { pending: boolean; slide: string | null } = { pending: false, slide: null };
+  page.on("websocket", (ws) => {
+    if (ws.url().includes("preview")) return;
+    ws.on("framereceived", (frame) => {
+      let message: any;
+      try {
+        message = JSON.parse(String(frame.payload));
+      } catch {
+        return; // not a JSON frame
+      }
+      if (message.type !== "stage") return;
+      stage.slide = message.snapshot.currentSlideId ?? null;
+      stage.pending = message.snapshot.songName === undefined && stage.slide === null;
+    });
+  });
+  await page.goto(new URL("/ui/operator", baseURL).toString(), { waitUntil: "domcontentloaded" });
+  await page.waitForSelector('body[data-wasm-ready="true"]', { timeout: 30_000 });
+  const worship = page.locator('[data-view-panel="worship"]');
+  await worship
+    .locator('[data-role="library-item"]', { hasText: LIBRARY })
+    .first()
+    .click();
+  await expect(page.locator("body")).toHaveAttribute("data-mode", "live");
+  const open = async (song: "alpha" | "beta" | "gamma") => {
+    const name = { alpha: ALPHA, beta: BETA, gamma: GAMMA }[song];
+    await worship.locator('[data-role="presentation-item"]', { hasText: name }).click();
+    const first = presentationIds[song].slides[0];
+    await expect(worship.locator(`[data-slide-id="${first}"]`)).toBeVisible();
+  };
+  const press = async (key: "ArrowRight" | "ArrowLeft") => {
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await page.keyboard.press(key);
+  };
+  return { console, sent, stage, open, press, worship };
+}
+
+test("the arrow keys never start a song by accident from an emptied stage, and still start one the operator opened", async ({
+  page,
+}) => {
+  ableSet!.setLatency(0);
+  ableSet!.setActiveId(ALPHA);
+  await expect
+    .poll(async () => (await api("/integrations/ableset/status")).lastSong?.prefix)
+    .toBe("901");
+  await api("/integrations/ableset/follow", "POST", { enabled: true });
+  try {
+    const operator = await openOperator(page);
+    await operator.open("alpha");
+    const slidesOf = (song: string) => presentationIds[song].slides;
+    await expect(page.locator('[data-role="ableset-follow"]')).toHaveAttribute("data-state", "on");
+    await sendNote(2);
+    await expect.poll(() => operator.stage.slide).toBe(slidesOf("alpha")[2]);
+
+    // AbleSet moves on: the stage is cleared and Follow opens Beta.
+    ableSet!.setActiveId(BETA);
+    await expect(
+      operator.worship.locator(`[data-slide-id="${slidesOf("beta")[0]}"]`),
+    ).toBeVisible();
+    await expect.poll(() => operator.stage.slide).toBe(null);
+    await operator.press("ArrowRight");
+    await operator.press("ArrowLeft");
+    await page.waitForTimeout(500);
+    expect(operator.sent, "an arrow started the song Follow opened").toEqual([]);
+    expect((await api("/stage/snapshot")).currentSlideId ?? null).toBe(null);
+
+    // The wanted use: open a song and press → on the empty stage, then go on.
+    await operator.open("gamma");
+    await operator.press("ArrowLeft");
+    await operator.press("ArrowRight");
+    await expect.poll(() => operator.sent).toEqual([slidesOf("gamma")[0]]);
+    await expect.poll(() => operator.stage.slide).toBe(slidesOf("gamma")[0]);
+    await operator.press("ArrowRight");
+    await expect
+      .poll(() => operator.sent)
+      .toEqual([slidesOf("gamma")[0], slidesOf("gamma")[1]]);
+    await expect.poll(() => operator.stage.slide).toBe(slidesOf("gamma")[1]);
+
+    // Swept in the middle of the song: → must not jump back to its start.
+    await api("/stage/clear", "POST");
+    await expect.poll(() => operator.stage.slide).toBe(null);
+    await operator.press("ArrowRight");
+    await operator.press("ArrowLeft");
+    await page.waitForTimeout(500);
+    expect(operator.sent.length, "an arrow restarted a swept song").toBe(2);
+    expect(operator.console).toEqual([]);
+  } finally {
+    await api("/integrations/ableset/follow", "POST", { enabled: false });
+  }
+});
+
+test("the arrow keys do nothing while a song start is undecided", async ({ page }) => {
+  ableSet!.setLatency(0);
+  ableSet!.setActiveId(ALPHA);
+  await expect
+    .poll(async () => (await api("/integrations/ableset/status")).lastSong?.prefix)
+    .toBe("901");
+  const operator = await openOperator(page);
+  await sendNote(2);
+  await expect.poll(() => operator.stage.slide).toBe(presentationIds.alpha.slides[2]);
+  // Opened to be started: only the undecided stage may hold the arrow back.
+  await operator.open("gamma");
+  // The longest wait, so the keys surely land inside it.
+  ableSet!.setLatency(5000);
+  try {
+    await sendNote(0);
+    await expect.poll(() => operator.stage.pending).toBe(true);
+    await operator.press("ArrowRight");
+    await operator.press("ArrowLeft");
+    await page.waitForTimeout(400);
+    expect(operator.stage.pending, "the keys came inside the wait").toBe(true);
+    expect(operator.sent, "an arrow sent a slide during a song start").toEqual([]);
+    expect(operator.console).toEqual([]);
+  } finally {
+    ableSet!.setLatency(0);
+  }
 });
