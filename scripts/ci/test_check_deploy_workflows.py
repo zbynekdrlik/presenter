@@ -703,7 +703,8 @@ TLS_STEP = r"""
               [ -z "$ACME_DIRECTORY" ] || printf 'PRESENTER_ACME_DIRECTORY=%s\n' "$ACME_DIRECTORY"
               [ -z "$ACME_CONTACT" ] || printf 'PRESENTER_ACME_CONTACT=%s\n' "$ACME_CONTACT"
               [ -z "$ACME_DNS_TOKEN" ] || printf 'PRESENTER_ACME_DNS_TOKEN=%s\n' "$ACME_DNS_TOKEN"
-            } | ssh deploy-target "sudo sh -c 'umask 077 && rm -f $SECRET_FILE && cat > $SECRET_FILE'"
+              echo "# end of tls.env"
+            } | ssh deploy-target "sudo sh -c 'umask 077; new=$SECRET_FILE.new; trap \"rm -f \$new\" EXIT; trap \"exit 1\" HUP INT TERM; rm -f \$new; cat > \$new && test \"\$(tail -n 1 \$new)\" = \"# end of tls.env\" && mv -f \$new $SECRET_FILE'"
             [ -n "$ACME_DNS_TOKEN" ] || echo "::warning::PRESENTER_ACME_DNS_TOKEN is not set: local HTTPS gets and renews no certificate"
             echo "Local HTTPS for $TLS_NAME written to $SECRET_FILE (0600 root-only): token=${ACME_DNS_TOKEN:+set}"
           else
@@ -743,12 +744,16 @@ class TlsEnvTest(unittest.TestCase):
 
     def test_every_unsafe_edit_of_the_run_is_flagged(self) -> None:
         edits = {
-            "no umask": ("umask 077 && rm", "rm"),
-            "an old file keeps its mode": ("rm -f $SECRET_FILE && cat", "cat"),
+            "no umask": ("umask 077; new", "new"),
+            "an old file keeps its mode": ("rm -f \\$new; cat", "cat"),
+            "a cut-off file is used": ("test \\\"\\$(tail -n 1 \\$new)\\\" = \\\"# end of tls.env\\\" && mv", "mv"),
+            "no last line": ('              echo "# end of tls.env"\n', ""),
+            "not replaced at once": ("cat > \\$new &&", "cat > $SECRET_FILE &&"),
+            "left behind on failure": ("trap \\\"rm -f \\$new\\\" EXIT; ", ""),
             "not removed when off": ('"sudo rm -f $SECRET_FILE"', '"true"'),
             "token echoed": ("token=${ACME_DNS_TOKEN:+set}", "token=$ACME_DNS_TOKEN"),
             "token teed to the log": ("} | ssh deploy-target", "} | tee /dev/stderr | ssh deploy-target"),
-            "token in the remote argv": ("cat > $SECRET_FILE'\"", "echo $ACME_DNS_TOKEN > $SECRET_FILE'\""),
+            "token in the remote argv": ("cat > \\$new &&", "echo $ACME_DNS_TOKEN > \\$new &&"),
             "token not checked": ('case "$ACME_DNS_TOKEN" in', 'case "x" in'),
             "name not checked": ('case "$TLS_NAME" in', 'case "x" in'),
             "a missing token fails": ('|| echo "::warning::', '|| exit 1; echo "::warning::'),

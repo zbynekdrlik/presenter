@@ -76,8 +76,8 @@ until that swap step, ``<deploy dir>/ingest_bibles`` and
    of ``deploy-site.yml``, which must be there, before the service start, and
    EXACTLY the canonical one (``TLS_STEP_ENV`` + ``TLS_STEP_RUN``, only on a
    hardware site). Same shape comparison and the same reasons as 7: 0600
-   ``tls.env`` under ``umask 077`` through ``printf`` into ssh stdin, the file
-   REMOVED without a ``tls_name``, a missing secret never fails the deploy,
+   ``tls.env`` under ``umask 077`` through ``printf`` into ssh stdin, replaced
+   only by a complete new file, REMOVED without a ``tls_name``, a missing secret never fails the deploy,
    the token never echoed or in an argv. No other workflow (the dev deploy
    included), job key or workflow key may carry it.
 
@@ -181,7 +181,8 @@ printf 'PRESENTER_TLS_NAME=%s\n' "$TLS_NAME"
 [ -z "$ACME_DIRECTORY" ] || printf 'PRESENTER_ACME_DIRECTORY=%s\n' "$ACME_DIRECTORY"
 [ -z "$ACME_CONTACT" ] || printf 'PRESENTER_ACME_CONTACT=%s\n' "$ACME_CONTACT"
 [ -z "$ACME_DNS_TOKEN" ] || printf 'PRESENTER_ACME_DNS_TOKEN=%s\n' "$ACME_DNS_TOKEN"
-} | ssh deploy-target "sudo sh -c 'umask 077 && rm -f $SECRET_FILE && cat > $SECRET_FILE'"
+echo "# end of tls.env"
+} | ssh deploy-target "sudo sh -c 'umask 077; new=$SECRET_FILE.new; trap \"rm -f \$new\" EXIT; trap \"exit 1\" HUP INT TERM; rm -f \$new; cat > \$new && test \"\$(tail -n 1 \$new)\" = \"# end of tls.env\" && mv -f \$new $SECRET_FILE'"
 [ -n "$ACME_DNS_TOKEN" ] || echo "::warning::PRESENTER_ACME_DNS_TOKEN is not set: local HTTPS gets and renews no certificate"
 echo "Local HTTPS for $TLS_NAME written to $SECRET_FILE (0600 root-only): token=${ACME_DNS_TOKEN:+set}"
 else

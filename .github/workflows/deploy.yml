@@ -160,6 +160,7 @@ jobs:
       # #1011: local HTTPS on 443, off while the repository variable SNV_TLS_NAME is unset.
       tls_name: ${{ vars.SNV_TLS_NAME }}
       acme_directory: ${{ vars.SNV_ACME_DIRECTORY }}
+      tls_check_address: ${{ vars.SNV_TLS_CHECK_ADDRESS }}
       # #538: SNV's stage TVs open SNV itself; #555: SNV pulls songs from PP over tailscale.
       stage_url: ${{ vars.PROD_STAGE_URL || 'http://10.77.9.205/stage' }}
       sync_peer_url: http://100.101.72.101
