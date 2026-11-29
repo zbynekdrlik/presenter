@@ -18,7 +18,11 @@ before the push (one CI cycle is ~25 min).
   without them every spec fails "Command failed (1): … refresh-dev-data.sh").
 - **To test a change:** `bash scripts/build-ui.sh` (needs `trunk`, `esbuild`,
   `wasm-opt` from binaryen, `brotli`, `pigz` — the npm `esbuild` / `binaryen`
-  packages in a scratch dir on `PATH` work, `brotli pigz` via apt), then
+  packages in a scratch dir on `PATH` work — on dev2 a scratch `bin/` with
+  symlinks to trunk's own `~/.cache/trunk/wasm-opt-version_123/bin/wasm-opt` and
+  any `node_modules/@esbuild/linux-x64/bin/esbuild` is enough, nothing to
+  install; `brotli pigz` via apt; a cold worktree's `build-ui.sh` takes ~18 min
+  on a loaded dev2), then
   `cargo build --release -p presenter-server -p presenter-importer --features
   presenter-server/mock-integrations,presenter-server/test-helpers`. The server
   embeds `crates/presenter-ui/dist`: edit UI sources only before the build or
@@ -60,3 +64,7 @@ before the push (one CI cycle is ~25 min).
   `npx playwright test --shard=N/3 --grep-invert "@synthetic-ndi" --list`. A
   `tap()` with no own timeout waits the whole 180 s test limit when another
   element covers its centre (CI fonts can be a few px wider than local ones).
+- **`refresh-dev-data.sh` refuses `import_propresenter` older than the importer sources (#559)** — a
+  `git merge` rewrites source mtimes after your release build. When the importer itself did not change
+  (`git diff --stat <base> HEAD -- crates/presenter-importer` empty), `touch target/release/import_propresenter
+  target/release/ingest_bibles` before the run (#852 C4).

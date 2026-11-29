@@ -80,6 +80,8 @@ impl CompanionVariableState {
             }
             // #852: šepkár tips are for the interpreter page, not Companion.
             crate::live::LiveEvent::InterpreterTips { .. } => false,
+            // #852 C4: verse suggestions are for the operator's console.
+            crate::live::LiveEvent::BibleSuggestions { .. } => false,
         }
     }
 

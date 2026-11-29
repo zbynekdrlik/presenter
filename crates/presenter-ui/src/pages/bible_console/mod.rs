@@ -13,6 +13,7 @@ mod preview;
 mod results;
 mod shown_today;
 mod stepping;
+mod suggested;
 mod text_search;
 mod translation_bar;
 
@@ -41,6 +42,7 @@ use prepared::PreparedSection;
 use preview::ConsolePreview;
 use results::ConsoleResults;
 use shown_today::ShownTodaySection;
+use suggested::SuggestedSection;
 use text_search::TextSearch;
 use translation_bar::TranslationBar;
 
@@ -262,6 +264,7 @@ pub fn BibleConsole() -> impl IntoView {
             <TextSearch console=console />
             <PreparedSection console=console />
             <ConsolePreview console=console />
+            <SuggestedSection console=console />
             <ShownTodaySection console=console />
             <ConsoleActions console=console />
         </section>

@@ -6,8 +6,10 @@
 //! `/listen/ws` wire ([`ws`]) and the Soniox context terms ([`context`]).
 //! #999: the guests' live translation wire ([`guest`]).
 //! #852 T2: a mic's spoken language from its transcript ([`language`]).
+//! #852 C4: spoken Bible references → verse suggestions ([`detect`]).
 
 pub mod context;
+pub mod detect;
 pub mod guest;
 pub mod language;
 pub mod mics;
