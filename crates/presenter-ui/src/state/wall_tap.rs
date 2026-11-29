@@ -36,6 +36,12 @@ const RETRY_PAUSES_MS: [u32; 3] = [250, 500, 1_000];
 /// More than one answer is needed only when the first one was slow.
 const MAX_ASKS: u32 = 3;
 
+/// How often a switch to a newer server gives a tap its asks back. Two cover
+/// two restarts during one tap; more happen only when two server processes
+/// answer one address (outside the assumption, `server_clock.rs`), and then
+/// the tap goes on with the pauses of a lost attempt.
+const MAX_SWITCHES: u32 = 2;
+
 /// How many sent taps are remembered for their live events.
 const REMEMBERED_TAPS: usize = 8;
 
@@ -177,6 +183,7 @@ struct Pending {
     followed: u32,
     lost: usize,
     asks: u32,
+    switches: u32,
     report: Option<TapReport>,
 }
 
@@ -268,6 +275,7 @@ impl WallTaps {
             followed: 0,
             lost: 0,
             asks: 0,
+            switches: 0,
             report: self.report.clone(),
         });
         self.last_seq
@@ -448,7 +456,10 @@ impl WallTaps {
                 pending.server_id = server_id.to_string();
                 pending.after = i64::MIN;
                 pending.before = f64::INFINITY;
-                pending.asks = 0;
+                pending.switches += 1;
+                if pending.switches <= MAX_SWITCHES {
+                    pending.asks = 0;
+                }
             }
             self.changed_at = 0;
             self.other_changed_at = 0;
