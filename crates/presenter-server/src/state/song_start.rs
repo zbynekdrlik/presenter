@@ -589,6 +589,39 @@ mod tests {
         assert!(!cleared.is_back("a", None, at));
     }
 
+    /// The note took the slide back (`ableset_note_arrived`) while the restore
+    /// was reading: the song comes back without it.
+    #[tokio::test]
+    async fn a_note_during_a_restore_keeps_the_old_slide_away() {
+        let state = AppState::in_memory().await.unwrap();
+        super::super::seed_sample_library(&state).await.unwrap();
+        let libraries = state.repository.fetch_libraries().await.unwrap();
+        let song = libraries
+            .iter()
+            .flat_map(|library| &library.presentations)
+            .find(|song| song.slides.len() > 1)
+            .unwrap();
+        let before = StageState::new(Some(song.id), Some(song.slides[1].id), None, None);
+        let cleared = ClearedSlide {
+            state: before.clone(),
+            shown: state.shown_slides(&before).await.unwrap().unwrap(),
+            ..cleared(Instant::now())
+        };
+        for note_arrived in [false, true] {
+            state.song_start.lock().cleared = Some(cleared.clone());
+            if note_arrived {
+                state.ableset_note_arrived();
+            }
+            state
+                .restore_cleared_slide(&cleared, Some(song.id))
+                .await
+                .unwrap();
+            let stage = state.repository.get_stage_state().await.unwrap().unwrap();
+            assert_eq!(stage.presentation_id, Some(song.id));
+            assert_eq!(stage.current_slide_id.is_none(), note_arrived);
+        }
+    }
+
     #[test]
     fn the_saved_owner_reads_back_and_unknown_is_never_saved() {
         for driver in [StageDriver::AbleSet, StageDriver::Manual] {
