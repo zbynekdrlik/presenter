@@ -89,6 +89,68 @@ no login. No token and no valid cookie (the LAN address, another origin) = nobod
 | `PRESENTER_ACCESS_CERTS_URL` | `https://<team>/cdn-cgi/access/certs` | Key URL override (tests). |
 | `PRESENTER_ACCESS_DEVICE_KEY_FILE` | `access-device.key` next to the sqlite file | The 32-byte cookie key (hex, 0600, created on first start). **Deleting it and restarting forgets every remembered device.** An in-memory DB uses a key that lives until the restart. |
 
+### Local HTTPS (#1011)
+
+The main app can also be served over HTTPS on 443 for one public name, so a device
+on the church network reaches the server directly. The server gets and renews the
+certificate itself (Let's Encrypt, DNS-01 through the Cloudflare API). Port 80 and
+the tunnel stay as they are, and no failure here touches them: it is logged
+(`presenter::https`) and shown on `/healthz` under `https`. Activation, checks and
+rollback: `cloudflare-tunnel-setup.md`.
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `PRESENTER_TLS_NAME` | unset | The one public name 443 answers. **Unset → no local HTTPS at all** (no listener, no file, no request, no `https` key on `/healthz`). Never the guests' name (`PRESENTER_GUEST_HOST`). Ignored in validate mode. |
+| `PRESENTER_TLS_PORT` | `443` | The port. A taken port is retried every minute. |
+| `PRESENTER_TLS_DIR` | `tls` next to the sqlite file | The data folder. Each CA and name get their own 0700 sub-folder (for example `tls/acme-v02.api.letsencrypt.org/<name>/`) with `certificate.pem` (the key and the chain in one file), `held.pem` (a new certificate that is held back), `account.json` (the ACME account key; an unusable one is put aside as `account.json.refused`), `attempts.json` and `renewal-info.json` (when the CA may be asked), all 0600. |
+| `PRESENTER_ACME_DNS_TOKEN` | unset | The Cloudflare API token: Zone Read + DNS Edit on ONE zone. Production uses the direct challenge, so that is the zone of the public name. (If `_acme-challenge.<name>` were a public CNAME, it would be the zone of its target: the server follows it without a setting.) The server only adds its challenge TXT record and only removes its own. Never logged or shown. Unset → a stored certificate is served, but none is obtained or renewed (one WARN when one is due). |
+| `PRESENTER_ACME_CONTACT` | unset | Optional e-mail address for a new ACME account. Never logged or shown. |
+| `PRESENTER_ACME_DIRECTORY` | Let's Encrypt, production | The ACME directory URL, complete and without characters that need escaping. `https`, or `http` on loopback for a test CA. A certificate from any CA except Let's Encrypt's staging and a loopback one must lead to ISRG Root X1 (iOS 12.5), see `renewalHeld`. Let's Encrypt staging for a trial: `https://acme-staging-v02.api.letsencrypt.org/directory`. |
+
+A value that cannot be used turns local HTTPS off with a reason on `/healthz`
+(`"state": "misconfigured"`).
+
+`https` on `/healthz` (the states and what to do: `cloudflare-tunnel-setup.md`,
+"What to watch"):
+
+- `ok` (true or false) and `problem` (text or null): for a monitor. `problem` lists
+  everything that is wrong, file problems included.
+- `state`: `serving`, or the worst problem: `taskFailed`, `misconfigured`,
+  `noCertificate`, `notListening`, `certificateNotValid`, `certificateExpiring`,
+  `chainNotTrusted` or `renewalHeld`. `states`: every one of them, the worst first
+  (empty while serving). A check must read the whole list.
+- `checkedAt`: the certificate task's last look (every 6 hours at most).
+- `certificate`: its end, the days left, and the root the devices must trust.
+- `held`: a new certificate that is held back, and why, or null.
+- `renewal`: when the next one is due, the failures in a row, the last error and
+  the next attempt. `listenError` and `storeError`: port and file problems.
+
+`status` on `/healthz` stays `ok` whatever `https` says: port 80 works without it.
+
+Outgoing requests (only with a name and a token): the ACME directory,
+`api.cloudflare.com`, and the public resolvers `cloudflare-dns.com` and
+`dns.google` (DNS over HTTPS, never the machine's own resolver).
+
+#### The file `tls.env`
+
+Deployed sites get these values from the 0600 root-only `/etc/presenter/tls.env`
+(`EnvironmentFile=-` in `presenter.service`). The "Configure local HTTPS" step of
+`deploy-site.yml` writes it on SNV and PP, and only when the site's repository
+variable is set. Otherwise the step removes the file, and the token reaches no
+host. PRBA and dev have none. A new file replaces the old one only when it has
+arrived complete (its last line is `# end of tls.env`).
+
+| GitHub setting | Becomes |
+| --- | --- |
+| variable `SNV_TLS_NAME` / `PP_TLS_NAME` | `PRESENTER_TLS_NAME` (unset = off; PP stays unset until SNV is proven) |
+| variable `SNV_ACME_DIRECTORY` / `PP_ACME_DIRECTORY` | `PRESENTER_ACME_DIRECTORY` (optional) |
+| variable `SNV_TLS_CHECK_ADDRESS` / `PP_TLS_CHECK_ADDRESS` | nothing on the host: the address at which the job `verify-https` (`verify-https-pp`) checks local HTTPS from the runner after the deploy. Set it once the router entry exists (unset = no check). |
+| variable `PRESENTER_ACME_CONTACT` | `PRESENTER_ACME_CONTACT` (optional) |
+| secret `PRESENTER_ACME_DNS_TOKEN` | the same name; missing → a warning, never a failed deploy |
+
+`scripts/ci/check_deploy_workflows.py` (invariant 8) fails CI when the step differs
+from its canonical text or the secret appears anywhere else.
+
 ### Stream playback — Google Drive folders (#843)
 
 A stream **playback** element plays a Google Drive folder's photos and videos
@@ -420,7 +482,8 @@ GitHub Actions repository variables:
 The deploy workflows also read the variables `AI_MODEL` (`ai.env`, #761) and
 `LISTEN_SONIOX_MODEL` (`listen.env`, #852 C3-8), and the secrets
 `OPENROUTER_API_KEY` and `LISTEN_SONIOX_API_KEY` (each optional: unset = that
-service off, never a failed deploy).
+service off, never a failed deploy). Local HTTPS has its own list, see
+"The file `tls.env`" above (#1011).
 
 ## Related
 

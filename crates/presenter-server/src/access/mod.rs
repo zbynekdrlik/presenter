@@ -73,7 +73,8 @@ pub(crate) struct RequestFacts<'a> {
     /// The socket peer is loopback (`cloudflared`) or unknown (tests): only then
     /// can a token have come from Cloudflare.
     pub(crate) from_tunnel: bool,
-    /// The browser reached the site over https (`X-Forwarded-Proto: https`).
+    /// The browser reached the site over https (the tunnel's
+    /// `X-Forwarded-Proto: https`, or the local HTTPS listener).
     pub(crate) https: bool,
     /// Unix seconds.
     pub(crate) now: i64,

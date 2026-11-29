@@ -62,6 +62,16 @@ on:
         type: string
         required: false
         default: ""
+      tls_name:
+        description: "#1011: the one public name the app is also served under over local HTTPS on 443 (PRESENTER_TLS_NAME); empty = no local HTTPS"
+        type: string
+        required: false
+        default: ""
+      acme_directory:
+        description: "#1011: the ACME directory URL (PRESENTER_ACME_DIRECTORY); empty = Let's Encrypt production, its staging URL for a trial"
+        type: string
+        required: false
+        default: ""
       stage_url:
         description: "#538: the URL the site's stage TVs open (PRESENTER_ANDROID_STAGE_URL); a hardware site needs one"
         type: string
@@ -629,6 +639,45 @@ jobs:
           else
             ssh deploy-target "sudo rm -f $SECRET_FILE 2>/dev/null || true"
             echo "No listening key set — transcription and guest translation have no key; any stale $SECRET_FILE removed"
+          fi
+          ssh deploy-target "sudo systemctl daemon-reload"
+
+      # #1011: local HTTPS → 0600 root-only EnvironmentFile `tls.env` (the committed unit reads
+      # it as `EnvironmentFile=-`), the same shape as the steps above: printf builtin over ssh
+      # stdin, `umask 077`, the token never in an argv and never echoed. No `tls_name` (the
+      # site's repository variable is unset) → the file is REMOVED and the server is as before.
+      # A name without the secret is fine too: a stored certificate is served, none is renewed.
+      # Each value becomes a line of a root-written file, so each is limited to its characters.
+      # The file is replaced only as a whole: `cat` also succeeds when the connection drops, so
+      # the last line must have arrived before the new file takes the old one's place.
+      - name: Configure local HTTPS
+        if: ${{ inputs.hardware }}
+        env:
+          TLS_NAME: ${{ inputs.tls_name }}
+          ACME_DIRECTORY: ${{ inputs.acme_directory }}
+          ACME_CONTACT: ${{ vars.PRESENTER_ACME_CONTACT }}
+          ACME_DNS_TOKEN: ${{ secrets.PRESENTER_ACME_DNS_TOKEN }}
+        run: |
+          set -euo pipefail
+          SECRET_FILE=${{ env.ETC_DIR }}/tls.env
+          if [ -n "$TLS_NAME" ]; then
+            case "$TLS_NAME" in *[!a-z0-9.-]*) echo "::error::tls_name must be a lowercase host name"; exit 1 ;; esac
+            case "$ACME_DIRECTORY" in *[!A-Za-z0-9:/._-]*) echo "::error::acme_directory must be a plain URL"; exit 1 ;; esac
+            case "$ACME_CONTACT" in *[!A-Za-z0-9@.+_-]*) echo "::error::PRESENTER_ACME_CONTACT must be one e-mail address"; exit 1 ;; esac
+            case "$ACME_DNS_TOKEN" in *[!A-Za-z0-9_-]*) echo "::error::PRESENTER_ACME_DNS_TOKEN holds a character no token has"; exit 1 ;; esac
+            ssh deploy-target "sudo install -d -m 755 ${{ env.ETC_DIR }}"
+            {
+              printf 'PRESENTER_TLS_NAME=%s\n' "$TLS_NAME"
+              [ -z "$ACME_DIRECTORY" ] || printf 'PRESENTER_ACME_DIRECTORY=%s\n' "$ACME_DIRECTORY"
+              [ -z "$ACME_CONTACT" ] || printf 'PRESENTER_ACME_CONTACT=%s\n' "$ACME_CONTACT"
+              [ -z "$ACME_DNS_TOKEN" ] || printf 'PRESENTER_ACME_DNS_TOKEN=%s\n' "$ACME_DNS_TOKEN"
+              echo "# end of tls.env"
+            } | ssh deploy-target "sudo sh -c 'umask 077; new=$SECRET_FILE.new; trap \"rm -f \$new\" EXIT; trap \"exit 1\" HUP INT TERM; rm -f \$new; cat > \$new && test \"\$(tail -n 1 \$new)\" = \"# end of tls.env\" && mv -f \$new $SECRET_FILE'"
+            [ -n "$ACME_DNS_TOKEN" ] || echo "::warning::PRESENTER_ACME_DNS_TOKEN is not set: local HTTPS gets and renews no certificate"
+            echo "Local HTTPS for $TLS_NAME written to $SECRET_FILE (0600 root-only): token=${ACME_DNS_TOKEN:+set}"
+          else
+            ssh deploy-target "sudo rm -f $SECRET_FILE"
+            echo "No local HTTPS on this site; any stale $SECRET_FILE removed"
           fi
           ssh deploy-target "sudo systemctl daemon-reload"
 

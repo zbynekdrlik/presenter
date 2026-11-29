@@ -426,6 +426,13 @@ export async function startTestServer(
     PRESENTER_LISTEN_GUEST_MIC: process.env.PRESENTER_LISTEN_GUEST_MIC ?? "",
     PRESENTER_GUEST_HOST: process.env.PRESENTER_GUEST_HOST ?? "",
     PRESENTER_GUEST_PORT: process.env.PRESENTER_GUEST_PORT ?? "",
+    // #1011: no local HTTPS unless a spec asks for it, NEVER a DNS token, and
+    // a dead loopback as the certificate authority, so no spec ever reaches
+    // Let's Encrypt or Cloudflare.
+    PRESENTER_TLS_NAME: process.env.PRESENTER_TLS_NAME ?? "",
+    PRESENTER_ACME_DNS_TOKEN: "",
+    PRESENTER_ACME_DIRECTORY:
+      process.env.PRESENTER_ACME_DIRECTORY ?? "http://127.0.0.1:9/directory",
     RUST_LOG:
       process.env.RUST_LOG ?? "presenter_server=info,tower_http=warn,sqlx=warn",
   };

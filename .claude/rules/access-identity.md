@@ -18,7 +18,9 @@ paths:
   `/cdn-cgi/access/certs`, `aud` = the site's app AUD(s), `iss` = `https://<team>`, `exp`/`nbf`. The bare
   `Cf-Access-Authenticated-User-Email` header is ignored (a LAN client could send it). A token counts only
   from a loopback peer or no peer (`integrations::is_tunnel_peer`, the #793 rule, shared with
-  `extract_client_ip`). `alg` must be RS256 with a `kid` (HS256 / none / kid-less refused, tested).
+  `extract_client_ip`), and never on the local HTTPS listener (#1011, `DirectHttps`: the guard there also
+  removes every proxy header). The cookie is host-only, so a device that logged in through the tunnel is
+  known under the same name over local HTTPS. `alg` must be RS256 with a `kid` (HS256 / none / kid-less refused, tested).
 - **Keys** (`KeyTiming`, ONE fetch at a time under `fetching`): a cached `kid` answers at once, a stale
   cache (> 1 h) refreshes in a background task; an UNCACHED `kid` (first start, rotation) waits for the
   fetch in flight or starts one, so a first login is never "nobody" while keys load (a bookmark would land

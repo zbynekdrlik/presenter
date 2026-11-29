@@ -681,5 +681,134 @@ class ListenEnvTest(unittest.TestCase):
         self.assertIn("exactly the keys", found[0])
 
 
+TLS_STEP = r"""
+      - name: Configure local HTTPS
+        if: ${{ inputs.hardware }}
+        env:
+          TLS_NAME: ${{ inputs.tls_name }}
+          ACME_DIRECTORY: ${{ inputs.acme_directory }}
+          ACME_CONTACT: ${{ vars.PRESENTER_ACME_CONTACT }}
+          ACME_DNS_TOKEN: ${{ secrets.PRESENTER_ACME_DNS_TOKEN }}
+        run: |
+          set -euo pipefail
+          SECRET_FILE=${{ env.ETC_DIR }}/tls.env
+          if [ -n "$TLS_NAME" ]; then
+            case "$TLS_NAME" in *[!a-z0-9.-]*) echo "::error::tls_name must be a lowercase host name"; exit 1 ;; esac
+            case "$ACME_DIRECTORY" in *[!A-Za-z0-9:/._-]*) echo "::error::acme_directory must be a plain URL"; exit 1 ;; esac
+            case "$ACME_CONTACT" in *[!A-Za-z0-9@.+_-]*) echo "::error::PRESENTER_ACME_CONTACT must be one e-mail address"; exit 1 ;; esac
+            case "$ACME_DNS_TOKEN" in *[!A-Za-z0-9_-]*) echo "::error::PRESENTER_ACME_DNS_TOKEN holds a character no token has"; exit 1 ;; esac
+            ssh deploy-target "sudo install -d -m 755 ${{ env.ETC_DIR }}"
+            {
+              printf 'PRESENTER_TLS_NAME=%s\n' "$TLS_NAME"
+              [ -z "$ACME_DIRECTORY" ] || printf 'PRESENTER_ACME_DIRECTORY=%s\n' "$ACME_DIRECTORY"
+              [ -z "$ACME_CONTACT" ] || printf 'PRESENTER_ACME_CONTACT=%s\n' "$ACME_CONTACT"
+              [ -z "$ACME_DNS_TOKEN" ] || printf 'PRESENTER_ACME_DNS_TOKEN=%s\n' "$ACME_DNS_TOKEN"
+              echo "# end of tls.env"
+            } | ssh deploy-target "sudo sh -c 'umask 077; new=$SECRET_FILE.new; trap \"rm -f \$new\" EXIT; trap \"exit 1\" HUP INT TERM; rm -f \$new; cat > \$new && test \"\$(tail -n 1 \$new)\" = \"# end of tls.env\" && mv -f \$new $SECRET_FILE'"
+            [ -n "$ACME_DNS_TOKEN" ] || echo "::warning::PRESENTER_ACME_DNS_TOKEN is not set: local HTTPS gets and renews no certificate"
+            echo "Local HTTPS for $TLS_NAME written to $SECRET_FILE (0600 root-only): token=${ACME_DNS_TOKEN:+set}"
+          else
+            ssh deploy-target "sudo rm -f $SECRET_FILE"
+            echo "No local HTTPS on this site; any stale $SECRET_FILE removed"
+          fi
+          ssh deploy-target "sudo systemctl daemon-reload"
+"""
+
+
+class TlsEnvTest(unittest.TestCase):
+    """#1011: the DNS token of the local HTTPS certificate reaches only the one
+    canonical step of deploy-site.yml, before the service start."""
+
+    BEFORE = SAFE_SETUP + LISTEN_STEP
+
+    def _messages(self, steps: str, workflow: str = ".github/workflows/deploy-site.yml", change=None) -> list[str]:
+        document = yaml.safe_load(_normalize(steps))
+        if change:
+            change(document)
+        return [v.message for v in cdw.check_workflow(workflow, document)]
+
+    def test_the_canonical_step_before_the_start_passes(self) -> None:
+        self.assertEqual(self._messages(self.BEFORE + TLS_STEP + START_STEP), [])
+
+    def test_it_belongs_before_the_start_of_the_site_deploy_only(self) -> None:
+        late = self._messages(self.BEFORE + START_STEP + TLS_STEP)
+        self.assertEqual(len(late), 1, late)
+        self.assertIn("AFTER the service start", late[0])
+        missing = self._messages(self.BEFORE + START_STEP)
+        self.assertEqual(len(missing), 1, missing)
+        self.assertIn("has no `Configure local HTTPS` step", missing[0])
+        self.assertEqual(self._messages(self.BEFORE + START_STEP, "pipeline.yml"), [])
+        other = self._messages(self.BEFORE + TLS_STEP + START_STEP, "pipeline.yml")
+        self.assertEqual(len(other), 1, other)
+        self.assertIn("belongs only in", other[0])
+
+    def test_every_unsafe_edit_of_the_run_is_flagged(self) -> None:
+        edits = {
+            "no umask": ("umask 077; new", "new"),
+            "an old file keeps its mode": ("rm -f \\$new; cat", "cat"),
+            "a cut-off file is used": ("test \\\"\\$(tail -n 1 \\$new)\\\" = \\\"# end of tls.env\\\" && mv", "mv"),
+            "no last line": ('              echo "# end of tls.env"\n', ""),
+            "not replaced at once": ("cat > \\$new &&", "cat > $SECRET_FILE &&"),
+            "left behind on failure": ("trap \\\"rm -f \\$new\\\" EXIT; ", ""),
+            "not removed when off": ('"sudo rm -f $SECRET_FILE"', '"true"'),
+            "token echoed": ("token=${ACME_DNS_TOKEN:+set}", "token=$ACME_DNS_TOKEN"),
+            "token teed to the log": ("} | ssh deploy-target", "} | tee /dev/stderr | ssh deploy-target"),
+            "token in the remote argv": ("cat > \\$new &&", "echo $ACME_DNS_TOKEN > \\$new &&"),
+            "token not checked": ('case "$ACME_DNS_TOKEN" in', 'case "x" in'),
+            "name not checked": ('case "$TLS_NAME" in', 'case "x" in'),
+            "a missing token fails": ('|| echo "::warning::', '|| exit 1; echo "::warning::'),
+            "xtrace": ("set -euo pipefail", "set -euxo pipefail"),
+        }
+        for label, (old, new) in edits.items():
+            with self.subTest(edit=label):
+                step = TLS_STEP.replace(old, new, 1)
+                self.assertNotEqual(step, TLS_STEP, "the edit must change the step")
+                found = self._messages(self.BEFORE + step + START_STEP)
+                self.assertEqual(len(found), 1, found)
+                self.assertIn("differs from the canonical step", found[0])
+
+    def test_other_keys_or_env_are_flagged(self) -> None:
+        for old, new, expected in (
+            ("        if: ${{ inputs.hardware }}\n", "", "must have exactly the keys"),
+            ("inputs.hardware", "always()", "must have exactly the keys"),
+            ("        run: |", "        shell: bash -x {0}\n        run: |", "must have exactly the keys"),
+            ("          TLS_NAME:", "          K: ${{ secrets.PRESENTER_ACME_DNS_TOKEN }}\n          TLS_NAME:", "`env` must be exactly"),
+            ("${{ inputs.tls_name }}", "${{ vars.SNV_TLS_NAME }}", "`env` must be exactly"),
+        ):
+            with self.subTest(new=new):
+                step = TLS_STEP.replace(old, new, 1)
+                self.assertNotEqual(step, TLS_STEP)
+                found = self._messages(self.BEFORE + step + START_STEP)
+                self.assertTrue(any(expected in message for message in found), found)
+
+    def test_the_token_anywhere_else_is_flagged(self) -> None:
+        for spelling in (
+            "${{ secrets.PRESENTER_ACME_DNS_TOKEN }}",
+            "${{ secrets.presenter_acme_dns_token }}",
+            "${{ secrets['PRESENTER_ACME_DNS_TOKEN'] }}",
+        ):
+            leak = f"""
+      - name: Leak
+        run: echo "{spelling}" > /tmp/k
+"""
+            set_job = lambda document: document["jobs"]["deploy"].update(env={"K": spelling})
+            set_workflow = lambda document: document.update(env={"K": spelling})
+            steps = self.BEFORE + TLS_STEP
+            for expected, text, change in (
+                ("belongs only in", steps + leak + START_STEP, None),
+                ("the job's own keys", steps + START_STEP, set_job),
+                ("workflow-level keys", steps + START_STEP, set_workflow),
+            ):
+                with self.subTest(spelling=spelling, expected=expected):
+                    found = self._messages(text, change=change)
+                    self.assertEqual(len(found), 1, found)
+                    self.assertIn(expected, found[0])
+
+    def test_a_tracing_shell_is_flagged(self) -> None:
+        trace = lambda document: document["jobs"]["deploy"].update(env={"SHELLOPTS": "xtrace"})
+        found = self._messages(self.BEFORE + TLS_STEP + START_STEP, change=trace)
+        self.assertTrue(any("(#1011)" in message and "traced" in message for message in found), found)
+
+
 if __name__ == "__main__":
     unittest.main()

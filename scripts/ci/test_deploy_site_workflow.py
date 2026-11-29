@@ -5,7 +5,11 @@ Run: python3 -m unittest discover -s scripts/ci -p 'test_deploy_site_workflow.py
 
 from __future__ import annotations
 
+import json
+import os
 import re
+import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -18,7 +22,7 @@ RELEASE = ROOT / ".github/workflows/release.yml"
 
 # The SNV deploy job's steps before #918 (deploy.yml at d0381c73), in order, plus
 # "Ensure the service user" (#929), "Enforce EEE off on wired NICs (rig PC)" (#988)
-# and "Configure listening transcription" (#852 C3-8).
+# "Configure listening transcription" (#852 C3-8) and "Configure local HTTPS" (#1011).
 SNV_STEPS = [
     "Check out the private Bible modules (#859)",
     "Download build artifacts",
@@ -40,6 +44,7 @@ SNV_STEPS = [
     "Configure AI backend",
     "Enforce EEE off on wired NICs (rig PC)",
     "Configure listening transcription",
+    "Configure local HTTPS",
     "Swap staged binaries and restart service",
     "Verify deployment",
     "Post-deploy smoke test",
@@ -58,6 +63,7 @@ HARDWARE_STEPS = [
     "Ensure GStreamer + VA-API are installed",
     "Configure TURN credentials",
     "Enforce EEE off on wired NICs (rig PC)",
+    "Configure local HTTPS",
     "NDI fan-out self-heal (#768)",
     "Deploy Companion module",
 ]
@@ -162,6 +168,11 @@ def run_of(name: str) -> str:
 
 def code_lines(text: str) -> str:
     return "\n".join(l for l in text.splitlines() if not l.strip().startswith("#"))
+
+
+def unit_values_lines(text: str) -> list[str]:
+    """The unit's setting lines (no comments)."""
+    return [l for l in text.splitlines() if l and not l.startswith("#")]
 
 
 def unit_values(text: str, key: str) -> list[str]:
@@ -339,6 +350,152 @@ class PpReleaseTest(unittest.TestCase):
         self.assertIs(inputs["vaapi_required"], False)
         self.assertNotIn("vaapi_required", call_inputs("deploy"))
 
+    def test_local_https_is_off_unless_the_sites_variable_is_set(self) -> None:
+        """#1011: SNV and PP each have their own variable; PRBA and dev have none."""
+        declared = load(SITE)[True]["workflow_call"]["inputs"]
+        for name in ("tls_name", "acme_directory"):
+            self.assertIs(declared[name]["required"], False)
+            self.assertEqual(declared[name]["default"], "")
+        self.assertEqual(call_inputs("deploy")["tls_name"], "${{ vars.SNV_TLS_NAME }}")
+        self.assertEqual(pp_inputs()["tls_name"], "${{ vars.PP_TLS_NAME }}")
+        self.assertNotIn("tls_name", call_inputs("deploy-prba"))
+        units = ROOT / "scripts/deploy"
+        unit = (units / "presenter.service").read_text(encoding="utf-8")
+        self.assertIn("EnvironmentFile=-/etc/presenter/tls.env", unit_values_lines(unit))
+        for other in ("presenter-prba.service", "presenter-dev.service"):
+            self.assertNotIn("tls.env", (units / other).read_text(encoding="utf-8"))
+
+    def test_the_local_https_step_really_writes_or_removes_the_file(self) -> None:
+        """#1011: run the step with a fake `ssh` that runs the remote command here."""
+        script = run_of("Configure local HTTPS")
+        token = "t" * 24
+        name = {"TLS_NAME": "app.example.org"}
+        secret = {"ACME_DNS_TOKEN": token}
+        with tempfile.TemporaryDirectory() as folder:
+            etc = Path(folder) / "etc"
+            env_file = etc / "tls.env"
+            bin_dir = Path(folder) / "bin"
+            bin_dir.mkdir()
+            for tool, body in {"ssh": 'shift; exec bash -c "$*"', "sudo": 'exec "$@"', "systemctl": ":"}.items():
+                (bin_dir / tool).write_text(f"#!/bin/bash\n{body}\n", encoding="utf-8")
+                (bin_dir / tool).chmod(0o755)
+
+            def run(values: dict[str, str]) -> subprocess.CompletedProcess[str]:
+                empty = dict.fromkeys(step("Configure local HTTPS")["env"], "")
+                env = {"PATH": f"{bin_dir}:{os.environ['PATH']}", **empty, **values}
+                return subprocess.run(
+                    ["bash", "-c", script.replace("${{ env.ETC_DIR }}", str(etc))],
+                    env=env, capture_output=True, text=True, check=False,
+                )
+
+            etc.mkdir()
+            env_file.write_text("old", encoding="utf-8")
+            env_file.chmod(0o644)
+            done = run({**name, **secret, "ACME_CONTACT": "admin@example.org"})
+            self.assertEqual(done.returncode, 0, done.stderr)
+            self.assertNotIn(token, done.stdout + done.stderr)
+            self.assertEqual(env_file.stat().st_mode & 0o777, 0o600)
+            self.assertEqual(env_file.read_text(encoding="utf-8").splitlines(), [
+                "PRESENTER_TLS_NAME=app.example.org",
+                "PRESENTER_ACME_CONTACT=admin@example.org",
+                f"PRESENTER_ACME_DNS_TOKEN={token}",
+                "# end of tls.env",
+            ])
+            self.assertEqual([f.name for f in etc.iterdir()], ["tls.env"])
+            done = run(name)
+            self.assertEqual(done.returncode, 0, "a missing token never fails the deploy")
+            self.assertIn("::warning::PRESENTER_ACME_DNS_TOKEN is not set", done.stdout)
+            self.assertEqual(env_file.read_text(encoding="utf-8"), "PRESENTER_TLS_NAME=app.example.org\n# end of tls.env\n")
+            for bad in ({"TLS_NAME": "a.org\nEVIL=1"}, {**name, "ACME_DNS_TOKEN": f"{token}\nEVIL=1"},
+                        {**name, "ACME_CONTACT": "a@b.c d"}, {**name, "ACME_DIRECTORY": "https://x/\nEVIL=1"}):
+                done = run(bad)
+                self.assertEqual(done.returncode, 1, bad)
+                self.assertNotIn(token, done.stdout + done.stderr)
+            self.assertEqual(env_file.read_text(encoding="utf-8"), "PRESENTER_TLS_NAME=app.example.org\n# end of tls.env\n")
+            self.assertEqual(run(secret).returncode, 0)
+            self.assertFalse(env_file.exists(), "no name: off, whatever the secret is")
+            self.assertEqual(run({}).returncode, 0, "nothing to remove is fine")
+
+    def test_the_token_reaches_no_host_while_local_https_is_off(self) -> None:
+        """#1011, the state today: the secret is set, no *_TLS_NAME variable is."""
+        token = "t" * 24
+        with tempfile.TemporaryDirectory() as folder:
+            etc, bin_dir, sent = Path(folder) / "etc", Path(folder) / "bin", Path(folder) / "sent"
+            etc.mkdir()
+            bin_dir.mkdir()
+            tools = {
+                # Everything that goes to the host: the command and its input.
+                "ssh": f'echo "$@" >> {sent}; shift; tee -a {sent} | bash -c "$*"',
+                "scp": f'echo "scp $*" >> {sent}',
+                "sudo": 'exec "$@"',
+                "systemctl": ":",
+            }
+            for tool, body in tools.items():
+                (bin_dir / tool).write_text(f"#!/bin/bash\n{body}\n", encoding="utf-8")
+                (bin_dir / tool).chmod(0o755)
+            optional = {
+                "ACME_DIRECTORY": "https://ca.example.org/directory",
+                "ACME_CONTACT": "admin@example.org",
+            }
+            for old_file in (None, f"PRESENTER_ACME_DNS_TOKEN={token}\n"):
+                for others in ({}, optional):
+                    with self.subTest(old_file=bool(old_file), others=bool(others)):
+                        sent.write_text("", encoding="utf-8")
+                        if old_file:
+                            (etc / "tls.env").write_text(old_file, encoding="utf-8")
+                        env = {
+                            **dict.fromkeys(step("Configure local HTTPS")["env"], ""),
+                            **others,
+                            "PATH": f"{bin_dir}:{os.environ['PATH']}",
+                            "ACME_DNS_TOKEN": token,
+                        }
+                        script = run_of("Configure local HTTPS").replace("${{ env.ETC_DIR }}", str(etc))
+                        done = subprocess.run(
+                            ["bash", "-c", script], env=env, stdin=subprocess.DEVNULL,
+                            capture_output=True, text=True, check=False,
+                        )
+                        self.assertEqual(done.returncode, 0, done.stderr)
+                        self.assertNotIn(token, sent.read_text(encoding="utf-8"))
+                        self.assertNotIn(token, done.stdout + done.stderr)
+                        self.assertIn("rm -f", sent.read_text(encoding="utf-8"))
+                        self.assertEqual(list(etc.iterdir()), [], "no file on the host")
+
+    def test_a_cut_off_tls_env_never_replaces_the_good_one(self) -> None:
+        """#1011: the connection drops while the file is sent (`cat` still exits 0)."""
+        script = run_of("Configure local HTTPS")
+        token = "t" * 24
+        good = "PRESENTER_TLS_NAME=old.example.org\n"
+        with tempfile.TemporaryDirectory() as folder:
+            etc, bin_dir = Path(folder) / "etc", Path(folder) / "bin"
+            etc.mkdir()
+            bin_dir.mkdir()
+            (etc / "tls.env").write_text(good, encoding="utf-8")
+            tools = {"sudo": 'exec "$@"', "systemctl": ":"}
+            for tool, body in tools.items():
+                (bin_dir / tool).write_text(f"#!/bin/bash\n{body}\n", encoding="utf-8")
+                (bin_dir / tool).chmod(0o755)
+            whole = len(f"PRESENTER_TLS_NAME=app.example.org\nPRESENTER_ACME_DNS_TOKEN={token}\n")
+            # Nothing, inside the first line, at the end of a line, and all of the settings.
+            for size in (0, 10, whole - 30, whole - 26, whole - 1, whole):
+                ssh = f'#!/bin/bash\nshift\nif [[ "$*" == *cat* ]]; then head -c {size} | bash -c "$*"; else bash -c "$*"; fi\n'
+                (bin_dir / "ssh").write_text(ssh, encoding="utf-8")
+                (bin_dir / "ssh").chmod(0o755)
+                env = {
+                    **dict.fromkeys(step("Configure local HTTPS")["env"], ""),
+                    "PATH": f"{bin_dir}:{os.environ['PATH']}",
+                    "TLS_NAME": "app.example.org",
+                    "ACME_DNS_TOKEN": token,
+                }
+                with self.subTest(size=size):
+                    done = subprocess.run(
+                        ["bash", "-c", script.replace("${{ env.ETC_DIR }}", str(etc))],
+                        env=env, capture_output=True, text=True, check=False,
+                    )
+                    self.assertNotEqual(done.returncode, 0, "the deploy stops")
+                    self.assertEqual((etc / "tls.env").read_text(encoding="utf-8"), good)
+                    self.assertEqual([f.name for f in etc.iterdir()], ["tls.env"], "nothing left behind")
+                    self.assertNotIn(token, done.stdout + done.stderr)
+
     def test_pp_gets_the_guest_listener(self) -> None:
         inputs = pp_inputs()
         self.assertEqual(inputs["guest_port"], "8099")
@@ -365,7 +522,9 @@ class PpReleaseTest(unittest.TestCase):
 
     def test_release_has_no_deploy_steps_of_its_own(self) -> None:
         jobs = load(RELEASE)["jobs"]
-        self.assertEqual(set(jobs), {"build-release", "deploy-pp"})
+        # #1011: the 443 check is a job of its own, and it deploys nothing.
+        self.assertEqual(set(jobs), {"build-release", "deploy-pp", "verify-https-pp"})
+        self.assertNotIn("deploy-target", str(jobs["verify-https-pp"]))
         pp = jobs["deploy-pp"]
         self.assertEqual(pp["uses"], "./.github/workflows/deploy-site.yml")
         self.assertEqual(pp["needs"], "build-release")
@@ -438,6 +597,87 @@ class ImportDataServiceUserTest(unittest.TestCase):
     def test_prod_snapshot_for_dev_runs_as_the_db_owner(self) -> None:
         text = (ROOT / ".github/workflows/pipeline.yml").read_text(encoding="utf-8")
         self.assertIn('sudo -n -u \\"\\$(stat -c %U /opt/presenter/presenter.db)\\" python3', text)
+
+
+
+CHECK_SCRIPT = ROOT / "scripts/deploy/check_local_https.sh"
+
+
+class LocalHttpsCheckTest(unittest.TestCase):
+    """#1011: the opt-in check of 443 after a deploy."""
+
+    def test_it_runs_in_a_job_of_its_own_that_prba_does_not_wait_for(self) -> None:
+        jobs = load(DEPLOY)["jobs"]
+        check = jobs["verify-https"]
+        self.assertEqual(check["needs"], "deploy")
+        self.assertIn("vars.SNV_TLS_CHECK_ADDRESS", check["if"])
+        self.assertNotIn("verify-https", jobs["deploy-prba"]["needs"])
+        pp = load(RELEASE)["jobs"]["verify-https-pp"]
+        self.assertEqual(pp["needs"], "deploy-pp")
+        self.assertIn("vars.PP_TLS_CHECK_ADDRESS", pp["if"])
+        names = [s.get("name", "") for s in site_steps()]
+        self.assertFalse([n for n in names if n.startswith("Verify local HTTPS")])
+        for job in (check, pp):
+            self.assertNotIn("secrets.", str(job))
+            run = "\n".join(str(step.get("run", "")) for step in job["steps"])
+            self.assertIn("scripts/deploy/check_local_https.sh", run)
+
+    def test_any_state_a_tablet_cannot_use_fails_wherever_it_is_listed(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            bin_dir, calls = Path(folder), Path(folder) / "calls"
+            tools = {
+                "curl": f'echo "$@" >> {calls}; [ -n "$ANSWER" ] || exit 60; echo "$ANSWER"',
+                "sleep": ":",
+            }
+            for tool, body in tools.items():
+                (bin_dir / tool).write_text(f"#!/bin/bash\n{body}\n", encoding="utf-8")
+                (bin_dir / tool).chmod(0o755)
+
+            def run(tls_name: str, address: str, answer: str = "") -> subprocess.CompletedProcess[str]:
+                calls.write_text("", encoding="utf-8")
+                env = {"PATH": f"{bin_dir}:{os.environ['PATH']}", "TLS_NAME": tls_name,
+                       "TLS_ADDRESS": address, "ANSWER": answer}
+                return subprocess.run(["bash", str(CHECK_SCRIPT)], env=env, stdin=subprocess.DEVNULL,
+                                      capture_output=True, text=True, check=False)
+
+            def health(state: str, states: list[str]) -> str:
+                return json.dumps({"status": "ok", "https": {"state": state, "states": states}})
+
+            self.assertEqual(run("app.example.org", "").returncode, 0, "no address: nothing to check")
+            self.assertEqual(calls.read_text(encoding="utf-8"), "")
+            done = run("", "10.0.0.5")
+            self.assertEqual(done.returncode, 1, "HTTPS off while the router entry exists")
+            for tls_name, address in (("app.example.org", "10.0.0.5; reboot"), ("a'b", "10.0.0.5")):
+                self.assertEqual(run(tls_name, address).returncode, 1)
+                self.assertEqual(calls.read_text(encoding="utf-8"), "")
+
+            done = run("app.example.org", "10.0.0.5", health("serving", []))
+            self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+            asked = calls.read_text(encoding="utf-8").splitlines()
+            self.assertEqual([line.split()[-1] for line in asked],
+                             ["https://app.example.org/healthz", "https://app.example.org/ui/tablet"])
+            for line in asked:
+                self.assertIn("--resolve app.example.org:443:10.0.0.5", line)
+                self.assertIn("--fail", line)
+                for unchecked in (" -k", "--insecure", "-sSk"):
+                    self.assertNotIn(unchecked, line)
+            for states in (["certificateExpiring"], ["renewalHeld"], ["taskFailed"],
+                           ["taskFailed", "certificateExpiring", "renewalHeld"]):
+                done = run("app.example.org", "10.0.0.5", health(states[0], states))
+                self.assertEqual(done.returncode, 0, states)
+                self.assertIn("::warning::local HTTPS works, but needs a person", done.stdout)
+            for states in (["chainNotTrusted"], ["certificateNotValid"], ["anything new"],
+                           ["certificateExpiring", "chainNotTrusted"],
+                           ["taskFailed", "renewalHeld", "notListening"]):
+                done = run("app.example.org", "10.0.0.5", health(states[0], states))
+                self.assertEqual(done.returncode, 1, states)
+            # A server without the list (older than this check) does not pass.
+            old = json.dumps({"https": {"state": "certificateExpiring"}})
+            self.assertEqual(run("app.example.org", "10.0.0.5", old).returncode, 1)
+            done = run("app.example.org", "10.0.0.5")
+            self.assertEqual(done.returncode, 1, "no valid certificate (curl exits 60)")
+            self.assertIn("does not answer with a valid certificate", done.stdout)
+            self.assertEqual(len(calls.read_text(encoding="utf-8").splitlines()), 30)
 
 
 if __name__ == "__main__":
