@@ -4,6 +4,7 @@ pub mod bible_console_prepared;
 pub mod bible_console_search;
 pub mod bible_console_shown;
 pub mod bible_console_step;
+pub mod bible_console_suggested;
 pub mod bible_grid;
 pub mod bible_translations;
 pub mod global_keys;
@@ -165,6 +166,10 @@ pub struct AppContext {
     pub playlists_loading: RwSignal<bool>,
     /// Bumped when a BibleSlidesChanged event arrives, so Bible page can re-fetch
     pub bible_presentations_version: RwSignal<u64>,
+    /// #852 C4: the verse suggestions heard from the mics (`BibleSuggestions`
+    /// events, `GET /bible/suggestions` on every connect), newest first.
+    pub bible_suggestions:
+        RwSignal<Vec<presenter_core::listen::detect::suggestions::SuggestionDto>>,
 }
 
 impl AppContext {
@@ -215,6 +220,7 @@ impl AppContext {
             libraries_loading: RwSignal::new(false),
             playlists_loading: RwSignal::new(false),
             bible_presentations_version: RwSignal::new(0),
+            bible_suggestions: RwSignal::new(Vec::new()),
         }
     }
 

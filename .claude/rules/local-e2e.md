@@ -64,3 +64,7 @@ before the push (one CI cycle is ~25 min).
   `npx playwright test --shard=N/3 --grep-invert "@synthetic-ndi" --list`. A
   `tap()` with no own timeout waits the whole 180 s test limit when another
   element covers its centre (CI fonts can be a few px wider than local ones).
+- **`refresh-dev-data.sh` refuses `import_propresenter` older than the importer sources (#559)** — a
+  `git merge` rewrites source mtimes after your release build. When the importer itself did not change
+  (`git diff --stat <base> HEAD -- crates/presenter-importer` empty), `touch target/release/import_propresenter
+  target/release/ingest_bibles` before the run (#852 C4).

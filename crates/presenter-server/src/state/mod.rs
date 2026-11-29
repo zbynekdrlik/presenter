@@ -41,6 +41,7 @@ mod bible_manager;
 pub(crate) mod bible_show_log;
 pub(crate) mod bible_shown;
 pub(crate) mod bible_source;
+pub(crate) mod bible_suggestions;
 mod broadcasting;
 mod cache_manager;
 mod companion;

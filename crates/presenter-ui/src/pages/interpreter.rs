@@ -16,7 +16,8 @@
 //!
 //! Data: the main live hub through the per-event `ws::passive` socket
 //! (`InterpreterTips` = the full active list, `BibleSlide` / `BibleCleared`
-//! = the wall) and `GET /interpreter/tips` + `GET /bible/active-slide` on
+//! = the wall, `BibleSuggestions` = the newest detected reference for the
+//! Bible area, #852 C4) and `GET /interpreter/tips` + `GET /bible/active-slide` on
 //! load and after every (re)connect (the hub never replays).
 
 use crate::components::interpreter::{
@@ -24,6 +25,7 @@ use crate::components::interpreter::{
     TranscriptModel, TvLayout,
 };
 use crate::components::version_label::VersionLabel;
+use crate::state::bible_console_suggested::{newest_for_interpreter, HearingKey};
 use crate::state::interpreter::InterpreterLayout;
 use crate::state::interpreter_view::{can_step, parse_text_scale, step_text_scale, TEXT_SCALE_KEY};
 use crate::state::session;
@@ -44,10 +46,19 @@ pub fn InterpreterPage() -> impl IntoView {
         InterpreterLayout::from_param(crate::utils::window::url_param("layout").as_deref());
     let model = TipsModel::new();
     let bible = BibleAreaModel::new();
+    // #852 C4: the newest detected reference, once per hearing.
+    let last_hearing = StoredValue::new(None::<HearingKey>);
     let on_event: LiveEventHandler = Rc::new(move |event| match event {
         LiveEvent::InterpreterTips { tips, .. } => model.apply_live(tips),
         LiveEvent::BibleSlide { output } => bible.apply_wall(output),
         LiveEvent::BibleCleared => bible.wall_cleared(),
+        LiveEvent::BibleSuggestions { items } => {
+            let last = last_hearing.get_value();
+            if let Some((key, reference, text, note)) = newest_for_interpreter(&items, last) {
+                last_hearing.set_value(Some(key));
+                bible.show_detected(reference, text, note);
+            }
+        }
         _ => {}
     });
     let ws = use_passive_websocket("interpreter", on_event);
@@ -56,6 +67,20 @@ pub fn InterpreterPage() -> impl IntoView {
         let _ = ws.connects.get();
         model.resync();
         bible.resync();
+        // #852 C4: a card heard before this page (or while it was away) is
+        // no new hearing: seed the key, show nothing. A live event that came
+        // with a newer hearing keeps its own.
+        leptos::task::spawn_local(async move {
+            if let Ok(items) = crate::api::bible::suggestions().await {
+                if let Some(first) = items.first() {
+                    let _ = last_hearing.try_update_value(|last| {
+                        if last.is_none_or(|(_, at)| first.detected_at > at) {
+                            *last = Some((first.id, first.detected_at));
+                        }
+                    });
+                }
+            }
+        });
     });
     let scale = RwSignal::new(parse_text_scale(
         session::get_persistent(TEXT_SCALE_KEY).as_deref(),

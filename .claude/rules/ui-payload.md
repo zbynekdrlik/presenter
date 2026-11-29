@@ -42,6 +42,9 @@ paths:
 - **Size budget:** `check_ui_size_budget.py` in the build job counts raw, brotli and gzip;
   `ui_size_budget.json` is the first measurement + 5 %. Raising it is a reviewed edit with the
   measured numbers in the commit body.
+  A raise is a local DELTA measured with the SAME wasm-opt as the base it is added to (dev2 has trunk's
+  `~/.cache/trunk/wasm-opt-version_123` and an npm binaryen 132; the two differ by ~17 kB raw on the same
+  wasm) — #852 C4 measured both: name the version in the commit.
 - **Timing:** `@perf-phone` never runs per PR: `chromium` excludes it and its own `perf-phone`
   project exists only with `PERF_BASE_URL` set. `--retries=0`, a retry could pass a missed budget.
   `ui-perf.yml` measures a running instance on demand: after a payload or console release, SNV

@@ -17,6 +17,7 @@ use std::sync::Arc;
 
 use super::bible_shown::ShownToday;
 use crate::bible_remote::NltClient;
+use presenter_core::listen::detect::suggestions::SuggestionList;
 use presenter_core::{BibleBroadcast, BibleSlideOutput};
 use tokio::sync::{Mutex, RwLock};
 
@@ -32,6 +33,9 @@ pub(crate) struct BibleManager {
     pub(crate) slide_output: Arc<RwLock<Option<BibleSlideOutput>>>,
     /// #850 B2d: "Táto bohoslužba", the verses shown on the wall today.
     pub(crate) shown_today: Arc<RwLock<ShownToday>>,
+    /// #852 C4: the verse suggestions heard from the mics (std mutex, never
+    /// held across an `.await`).
+    pub(crate) suggestions: Arc<std::sync::Mutex<SuggestionList>>,
     /// #826: the NLT API client (with its in-memory verse cache), shared by
     /// every clone — see `state/bible_source.rs`.
     pub(crate) nlt: Arc<NltClient>,
@@ -53,10 +57,18 @@ impl BibleManager {
             broadcast: Arc::new(RwLock::new(None)),
             slide_output: Arc::new(RwLock::new(None)),
             shown_today: Arc::new(RwLock::new(ShownToday::default())),
+            suggestions: Arc::new(std::sync::Mutex::new(SuggestionList::new())),
             nlt: Arc::new(NltClient::from_env()),
             preferences_write: Arc::new(Mutex::new(())),
             #[cfg(test)]
             ingestion_override: None,
         }
+    }
+
+    /// The suggestion list; a poisoned lock is taken as it is.
+    pub(crate) fn suggestions_lock(&self) -> std::sync::MutexGuard<'_, SuggestionList> {
+        self.suggestions
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 }
