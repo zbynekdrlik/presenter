@@ -843,3 +843,5 @@ fn numbered_verse_text(range: &[presenter_core::BiblePassage]) -> String {
 mod legacy_wall_tests;
 #[cfg(test)]
 mod trigger_tests;
+#[cfg(test)]
+mod wall_tap_tests;
