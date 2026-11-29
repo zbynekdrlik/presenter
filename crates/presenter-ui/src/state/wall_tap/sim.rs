@@ -6,11 +6,16 @@
 use super::{
     AttemptEnd, Confirms, Step, TapAction, WallNews, WallTaps, ATTEMPT_PATIENCE_MS, TAP_LIFETIME,
 };
-use crate::state::server_clock::{PageTime, CLOCK_SLACK_MS};
+use crate::state::server_clock::{Asked, PageTime, CLOCK_SLACK_MS};
 use presenter_core::bible::wall_order::{TapVerdict, WallOrder};
 use presenter_core::bible::wall_tap::{TapAnswer, WallState, WallTap};
 
 const PAGE: &str = "page-a1b2c3d4";
+/// The page gives up a read of the wall after this long (`READ_LIMIT_MS`).
+const READ_LIMIT: f64 = 8_000.0;
+/// The shortest and the longest pause between two reads the page makes
+/// because it is in doubt (`wall_sender.rs`).
+const READ_PAUSE: (f64, f64) = (1_000.0, 8_000.0);
 /// The server has been up for an hour when the simulation starts.
 const UPTIME: f64 = 3_600_000.0;
 
@@ -72,6 +77,13 @@ enum Event {
     Finish(u64, u32, AttemptEnd),
     OtherChange(Option<f64>),
     News(WallState),
+    /// The page reads the wall: when it opens, after a reconnect, and (with
+    /// the pause after it) while it is in doubt.
+    Read(Option<f64>),
+    ReadArrives(Asked, f64),
+    ReadAnswer(Asked, WallState),
+    /// The pause after a read made in doubt is over.
+    ReadAgain(f64),
     Stop,
     Start,
 }
@@ -87,6 +99,9 @@ impl Event {
                 | Self::Deadline(_)
                 | Self::Finish(..)
                 | Self::News(_)
+                | Self::Read(_)
+                | Self::ReadAnswer(..)
+                | Self::ReadAgain(_)
         )
     }
 }
@@ -99,6 +114,11 @@ pub struct Sim {
     started_at: f64,
     page: WallTaps,
     link: Box<dyn FnMut(f64) -> Link>,
+    read_link: Box<dyn FnMut(f64) -> Link>,
+    /// A read made in doubt, or the pause after it, is still going on.
+    reading: bool,
+    /// The page cannot hear what was sent before it opened.
+    opened: f64,
     sleep: Option<(f64, f64)>,
     finished: Vec<(u64, u32)>,
     pub wall: Option<String>,
@@ -117,6 +137,9 @@ impl Sim {
             started_at: -UPTIME,
             page: WallTaps::new(PAGE.to_string()),
             link: Box::new(|_| link(10.0, 10.0)),
+            read_link: Box::new(|_| link(10.0, 10.0)),
+            reading: false,
+            opened: 0.0,
             sleep: None,
             finished: Vec::new(),
             wall: None,
@@ -135,6 +158,22 @@ impl Sim {
 
     pub fn link(&mut self, link: impl FnMut(f64) -> Link + 'static) {
         self.link = Box::new(link);
+    }
+
+    /// The same for the reads of the wall.
+    pub fn read_link(&mut self, link: impl FnMut(f64) -> Link + 'static) {
+        self.read_link = Box::new(link);
+    }
+
+    /// The page opens at `at` and reads the wall.
+    pub fn open(&mut self, at: f64) {
+        self.opened = at;
+        self.queue.push((at, Event::Read(None)));
+    }
+
+    /// The page reads the wall at `at` (its socket has reconnected).
+    pub fn read(&mut self, at: f64) {
+        self.queue.push((at, Event::Read(None)));
     }
 
     pub fn tap(&mut self, slide: &str, at: f64) {
@@ -175,6 +214,7 @@ impl Sim {
             }
             self.now = at;
             self.play(event);
+            self.ask_in_doubt();
             self.check_the_proof();
         }
     }
@@ -296,16 +336,30 @@ impl Sim {
                     tap: None,
                     server: self.starts,
                 });
-                if let Some(delay) = news {
+                if let Some(delay) = news.filter(|_| self.now >= self.opened) {
                     self.after(delay, Event::News(wall));
                 }
             }
             Event::News(wall) => {
                 let news = self.page.wall_news(&wall, self.page_time());
                 self.hear(&wall, &news);
-                let last = self.taps.last().map_or(0, |tap| tap.seq);
-                let step = self.page.check(self.page_time());
-                self.follow(last, step);
+            }
+            Event::ReadAnswer(asked, wall) => {
+                let news = self.page.wall_read(&wall, &asked, self.page_time());
+                self.hear(&wall, &news);
+            }
+            Event::Read(pause) => self.read_wall(pause),
+            Event::ReadArrives(asked, down) => {
+                if self.order.is_some() {
+                    let wall = self.wall_state(self.now);
+                    self.after(down, Event::ReadAnswer(asked, wall));
+                }
+            }
+            Event::ReadAgain(pause) => {
+                self.reading = self.page.in_doubt();
+                if self.reading {
+                    self.read_wall(Some(pause));
+                }
             }
             Event::Stop => {
                 self.order = None;
@@ -315,14 +369,49 @@ impl Sim {
                 self.starts += 1;
                 self.started_at = self.now;
                 self.order = Some(WallOrder::new(self.server_id()));
-                let wall = self.wall_state(self.now);
-                self.after(500.0, Event::News(wall));
+                // The page's socket reconnects.
+                self.after(480.0, Event::Read(None));
             }
+        }
+    }
+
+    /// Like `WallSender::settle`: one read at a time, with growing pauses.
+    fn ask_in_doubt(&mut self) {
+        if self.page.in_doubt() && !self.reading {
+            self.reading = true;
+            self.read_wall(Some(READ_PAUSE.0));
+        }
+    }
+
+    /// `pause`: the read was made in doubt, so this pause follows its end.
+    fn read_wall(&mut self, pause: Option<f64>) {
+        if self.now < self.opened {
+            return;
+        }
+        let asked = self.page.asking();
+        let Link { up, down } = (self.read_link)(self.now);
+        let mut end = READ_LIMIT;
+        if let (Some(up), Some(down)) = (up, down) {
+            if up + down <= READ_LIMIT {
+                self.after(up, Event::ReadArrives(asked, down));
+                end = up + down;
+            }
+        }
+        if let Some(pause) = pause {
+            let next = (pause * 2.0).min(READ_PAUSE.1);
+            self.after(end + pause, Event::ReadAgain(next));
         }
     }
 
     /// The live event of the page's own tap confirms it like an answer.
     fn hear(&mut self, wall: &WallState, news: &WallNews) {
+        self.show(wall, news);
+        let last = self.taps.last().map_or(0, |tap| tap.seq);
+        let step = self.page.check(self.page_time());
+        self.follow(last, step);
+    }
+
+    fn show(&mut self, wall: &WallState, news: &WallNews) {
         let WallNews::Own { confirms, .. } = news else {
             return;
         };

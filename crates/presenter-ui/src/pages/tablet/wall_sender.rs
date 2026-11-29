@@ -56,11 +56,15 @@ impl WallSender {
         leptos::task::spawn_local(async move { self.watch_deadline(&ctx, seq).await });
     }
 
-    /// The wall changed (the live event, or a read of it).
+    /// The wall changed (the live event).
     pub fn wall_changed(self, ctx: &TabletContext, wall: &WallState) {
         let news = self
             .taps
             .try_update_value(|taps| taps.wall_news(wall, page_time()));
+        self.show_news(ctx, news);
+    }
+
+    fn show_news(self, ctx: &TabletContext, news: Option<WallNews>) {
         match news {
             Some(WallNews::Own { action, confirms }) => {
                 if confirms == Confirms::Pending {
@@ -88,9 +92,15 @@ impl WallSender {
     /// Learn the server's clock and newest change: when the page opens and
     /// after a reconnect.
     pub async fn read_wall(self, ctx: &TabletContext) {
+        let Some(asked) = self.taps.try_with_value(WallTaps::asking) else {
+            return;
+        };
         // A failed read costs the next tap one more round trip.
         if let Ok(wall) = bible::get_wall(super::READ_LIMIT_MS).await {
-            self.wall_changed(ctx, &wall);
+            let news = self
+                .taps
+                .try_update_value(|taps| taps.wall_read(&wall, &asked, page_time()));
+            self.show_news(ctx, news);
         }
     }
 

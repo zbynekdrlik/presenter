@@ -8,7 +8,7 @@
 //! answers prove; when an answer proves that another device's change is
 //! newer, the tap has lost. WHEN a live event arrives says nothing.
 
-use super::server_clock::{Heard, PageTime, ServerClock, CLOCK_SLACK_MS};
+use super::server_clock::{Asked, Heard, PageTime, ServerClock, CLOCK_SLACK_MS};
 use presenter_core::bible::wall_tap::{
     TapAnswer, TapOutcome, TapRefusal, TapReport, WallState, WallTap, MAX_REPORTED_ATTEMPTS,
     MAX_REPORTED_MS, TAP_LIFETIME_MS,
@@ -150,8 +150,9 @@ struct Pending {
     before: f64,
     /// It may be older than a change the page knew of when its server ended.
     lost_with_server: bool,
-    /// When each attempt was sent; attempt 1 is the first.
-    sent: Vec<PageTime>,
+    /// When each attempt was sent and what the page knew then; attempt 1
+    /// is the first.
+    sent: Vec<(PageTime, Asked)>,
     /// The newest attempt that another one already follows.
     followed: u32,
     lost: usize,
@@ -172,6 +173,12 @@ impl Pending {
     fn raise_after(&mut self, server_now: u64, now: PageTime) {
         let proven = server_now as f64 - self.age(now) - CLOCK_SLACK_MS;
         self.after = self.after.max(proven.floor() as i64);
+    }
+
+    /// When attempt `number` was sent and what the page knew then.
+    fn sent(&self, number: u32) -> Option<&(PageTime, Asked)> {
+        let index = number.checked_sub(1)?;
+        self.sent.get(usize::try_from(index).ok()?)
     }
 
     /// Follow attempt `number` with the next one, once.
@@ -249,12 +256,13 @@ impl WallTaps {
     /// was already sent.
     pub fn attempt(&mut self, seq: u64, after: u32, now: PageTime) -> Option<Attempt> {
         let page_id = self.page_id.clone();
+        let asked = self.clock.asking();
         let pending = self.pending.as_mut().filter(|tap| tap.seq == seq)?;
         let left = TAP_LIFETIME - pending.age(now);
         if left <= 0.0 || pending.lost_with_server || pending.attempts() != after {
             return None;
         }
-        pending.sent.push(now);
+        pending.sent.push((now, asked));
         Some(Attempt {
             number: pending.attempts(),
             action: pending.action.clone(),
@@ -283,14 +291,17 @@ impl WallTaps {
 
     /// The end of attempt `number` of tap `seq`.
     pub fn finish(&mut self, seq: u64, number: u32, end: AttemptEnd, now: PageTime) -> Step {
-        if self.pending.as_ref().is_none_or(|tap| tap.seq != seq) {
+        let Some(pending) = self.pending.as_ref().filter(|tap| tap.seq == seq) else {
             return Step::Nothing;
-        }
+        };
         match end {
-            AttemptEnd::Answered(answer) => match self.hear(&answer.server_id, answer.now, now) {
-                Heard::Old => self.lost(number, now),
-                Heard::Same | Heard::New => self.answered(number, &answer, now),
-            },
+            AttemptEnd::Answered(answer) => {
+                let asked = pending.sent(number).map(|(_, asked)| asked.clone());
+                match self.hear(&answer.server_id, answer.now, now, asked.as_ref()) {
+                    Heard::Old => self.lost(number, now),
+                    Heard::Same | Heard::New => self.answered(number, &answer, now),
+                }
+            }
             AttemptEnd::Rejected(message) => {
                 self.fail(TapOutcome::Failed, TapFailure::Rejected(message), now)
             }
@@ -319,10 +330,28 @@ impl WallTaps {
         Some((TAP_LIFETIME - pending.age(now)).max(0.0).ceil() as u32)
     }
 
-    /// A wall state from the server: the live event, or the read at the start
-    /// and after a reconnect. What counts is the time IN it.
+    /// For a read of the wall that the page sends now.
+    pub fn asking(&self) -> Asked {
+        self.clock.asking()
+    }
+
+    /// The page must read the wall to learn which server runs.
+    pub fn in_doubt(&self) -> bool {
+        self.clock.in_doubt()
+    }
+
+    /// The wall state of a live event. What counts is the time IN it.
     pub fn wall_news(&mut self, wall: &WallState, now: PageTime) -> WallNews {
-        let heard = self.hear(&wall.server_id, wall.now, now);
+        self.wall_state(wall, now, None)
+    }
+
+    /// The answer to a read of the wall.
+    pub fn wall_read(&mut self, wall: &WallState, asked: &Asked, now: PageTime) -> WallNews {
+        self.wall_state(wall, now, Some(asked))
+    }
+
+    fn wall_state(&mut self, wall: &WallState, now: PageTime, asked: Option<&Asked>) -> WallNews {
+        let heard = self.hear(&wall.server_id, wall.now, now, asked);
         if heard == Heard::Old {
             return WallNews::Old;
         }
@@ -373,8 +402,14 @@ impl WallTaps {
         }
     }
 
-    fn hear(&mut self, server_id: &str, server_now: u64, now: PageTime) -> Heard {
-        let heard = self.clock.hear(server_id, server_now, now);
+    fn hear(
+        &mut self,
+        server_id: &str,
+        server_now: u64,
+        now: PageTime,
+        asked: Option<&Asked>,
+    ) -> Heard {
+        let heard = self.clock.hear(server_id, server_now, now, asked);
         if heard == Heard::New {
             if let Some(pending) = self.pending.as_mut() {
                 // Nobody knows the old server's changes any more. The page
@@ -414,9 +449,7 @@ impl WallTaps {
         };
         // The server answered after this attempt was sent, so at that time
         // the tap was at least as old as when the attempt left the page.
-        let sent = number
-            .checked_sub(1)
-            .and_then(|n| pending.sent.get(n as usize));
+        let sent = pending.sent(number).map(|(sent, _)| *sent);
         if let Some(sent) = sent {
             let age = sent.at_least_since(pending.tapped_at);
             let before = answer.now as f64 + 1.0 + CLOCK_SLACK_MS - age;

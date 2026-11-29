@@ -397,7 +397,8 @@ fn a_restart_is_no_change_by_another_device_and_moves_the_tap_over() {
         server_id: "server-2".to_string(),
         ..wall(40, 0, None)
     };
-    assert_eq!(taps.wall_news(&news, at(1_500.0)), WallNews::OtherDevice);
+    let read = taps.wall_read(&news, &taps.asking(), at(1_500.0));
+    assert_eq!(read, WallNews::OtherDevice);
     assert_eq!(taps.check(at(1_500.0)), Step::Nothing);
     let sent = taps.attempt(seq, 1, at(1_500.0)).expect("a retry");
     assert_eq!(sent.tap.server_id, "server-2");
@@ -408,7 +409,7 @@ fn a_restart_is_no_change_by_another_device_and_moves_the_tap_over() {
         server_id: "server-3".to_string(),
         ..wall(10, 0, None)
     };
-    taps.wall_news(&news, at(2_000.0));
+    taps.wall_read(&news, &taps.asking(), at(2_000.0));
     assert_eq!(taps.check(at(2_000.0)), Step::Nothing);
     // A late message from before the restarts changes nothing.
     let late = taps.wall_news(&wall(101_500, 101_400, None), at(2_010.0));
@@ -428,7 +429,7 @@ fn a_restart_ends_a_tap_that_may_be_older_than_a_change_the_page_knew() {
         server_id: "server-2".to_string(),
         ..wall(40, 0, None)
     };
-    taps.wall_news(&news, at(3_000.0));
+    taps.wall_read(&news, &taps.asking(), at(3_000.0));
     assert_eq!(taps.attempt(seq, 1, at(3_000.0)), None);
     let step = taps.check(at(3_000.0));
     assert_eq!(step, failed(show("a"), TapFailure::OtherDevice));

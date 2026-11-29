@@ -61,6 +61,12 @@ pub enum Heard {
     Old,
 }
 
+/// What the page knew when it SENT a request; its answer is heard with it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Asked {
+    server_id: String,
+}
+
 #[derive(Debug, Default)]
 pub struct ServerClock {
     server_id: String,
@@ -75,8 +81,27 @@ impl ServerClock {
         &self.server_id
     }
 
-    /// A message stamped `now` arrived at `at`.
-    pub fn hear(&mut self, server_id: &str, now: u64, at: PageTime) -> Heard {
+    /// For a request the page sends now.
+    pub fn asking(&self) -> Asked {
+        Asked {
+            server_id: self.server_id.clone(),
+        }
+    }
+
+    /// Another server has been heard, and it is not known which one runs.
+    pub fn in_doubt(&self) -> bool {
+        false
+    }
+
+    /// A message stamped `now` arrived at `at`. `_asked`: it answers this
+    /// request; `None`: the server sent it on its own (a live event).
+    pub fn hear(
+        &mut self,
+        server_id: &str,
+        now: u64,
+        at: PageTime,
+        _asked: Option<&Asked>,
+    ) -> Heard {
         if self.earlier_servers.iter().any(|id| id == server_id) {
             return Heard::Old;
         }
@@ -135,7 +160,7 @@ mod tests {
     fn the_bound_grows_slower_than_any_real_clock_and_never_starts_ahead() {
         let mut clock = ServerClock::default();
         assert_eq!(clock.at_least(at(0.0, 0.0)), None);
-        assert_eq!(clock.hear("server-1", 700, at(0.0, 0.0)), Heard::New);
+        assert_eq!(clock.hear("server-1", 700, at(0.0, 0.0), None), Heard::New);
         assert_eq!(clock.at_least(at(0.0, 0.0)), Some(700.0));
         assert_eq!(clock.at_least(at(5.0, 5.0)), Some(700.0));
         assert_eq!(clock.at_least(at(1_000.0, 1_000.0)), Some(1_694.0));
@@ -146,24 +171,25 @@ mod tests {
     #[test]
     fn a_late_message_never_replaces_a_better_bound() {
         let mut clock = ServerClock::default();
-        clock.hear("server-1", 1_000, at(0.0, 0.0));
+        clock.hear("server-1", 1_000, at(0.0, 0.0), None);
         // Stamped 1 500 but ten seconds on its way: the page knows better.
         let now = at(10_500.0, 10_500.0);
-        assert_eq!(clock.hear("server-1", 1_500, now), Heard::Same);
+        assert_eq!(clock.hear("server-1", 1_500, now, None), Heard::Same);
         assert_eq!(clock.at_least(now), Some(1_000.0 + 10_489.5 - 5.0));
-        assert_eq!(clock.hear("server-1", 11_600, now), Heard::Same);
+        assert_eq!(clock.hear("server-1", 11_600, now, None), Heard::Same);
         assert_eq!(clock.at_least(now), Some(11_600.0));
     }
 
     #[test]
     fn a_restart_starts_again_and_late_messages_from_before_it_are_old() {
         let mut clock = ServerClock::default();
-        clock.hear("server-1", 900_000, at(0.0, 0.0));
+        clock.hear("server-1", 900_000, at(0.0, 0.0), None);
         let now = at(100.0, 100.0);
-        assert_eq!(clock.hear("server-2", 40, now), Heard::New);
+        let asked = clock.asking();
+        assert_eq!(clock.hear("server-2", 40, now, Some(&asked)), Heard::New);
         assert_eq!(clock.server_id(), "server-2");
         assert_eq!(clock.at_least(now), Some(40.0));
-        assert_eq!(clock.hear("server-1", 900_100, now), Heard::Old);
+        assert_eq!(clock.hear("server-1", 900_100, now, None), Heard::Old);
         assert_eq!(clock.server_id(), "server-2");
         assert_eq!(clock.at_least(now), Some(40.0));
     }
@@ -172,7 +198,8 @@ mod tests {
     fn only_a_few_earlier_servers_are_remembered() {
         let mut clock = ServerClock::default();
         for n in 0..50 {
-            let heard = clock.hear(&format!("server-{n}"), 1, at(0.0, 0.0));
+            let asked = clock.asking();
+            let heard = clock.hear(&format!("server-{n}"), 1, at(0.0, 0.0), Some(&asked));
             assert_eq!(heard, Heard::New, "{n}");
         }
         assert_eq!(clock.earlier_servers.len(), REMEMBERED_SERVERS);
