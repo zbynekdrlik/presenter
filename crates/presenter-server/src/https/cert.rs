@@ -162,8 +162,9 @@ impl ResolvesServerCert for CertSlot {
 }
 
 /// TLS 1.2 + 1.3 with rustls's default suites (ECDHE with AES-GCM or ChaCha20,
-/// which iOS 12 speaks). HTTP/1.1 only: our WebSocket routes are GET upgrades,
-/// which HTTP/2 does not have.
+/// which iOS 12 speaks). ALPN offers only HTTP/1.1: our WebSocket routes are
+/// GET upgrades, which HTTP/2 does not have. A client may skip ALPN, so `guard`
+/// refuses HTTP/2 too.
 pub(super) fn server_config(slot: Arc<CertSlot>) -> Result<Arc<ServerConfig>, rustls::Error> {
     let mut config = ServerConfig::builder_with_provider(Arc::new(default_provider()))
         .with_safe_default_protocol_versions()?

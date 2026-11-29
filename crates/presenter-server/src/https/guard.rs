@@ -1,6 +1,8 @@
 //! What the local HTTPS listener accepts (#1011): the outermost layer of its
 //! router. Port 80 never runs it (the tunnel's origin stays as it was).
 //!
+//! - No HTTP/2, else 505. ALPN offers only HTTP/1.1, but a client that skips
+//!   ALPN could still use HTTP/2, which our WebSocket routes do not know.
 //! - Only requests for the configured name (exactly one `Host`, any port),
 //!   else 421. The TLS handshake has already refused every other SNI; together
 //!   they stop DNS rebinding.
@@ -16,7 +18,7 @@ use std::sync::Arc;
 
 use axum::extract::{Request, State};
 use axum::http::header::{HOST, ORIGIN, UPGRADE};
-use axum::http::{HeaderMap, Method, StatusCode};
+use axum::http::{HeaderMap, Method, StatusCode, Version};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::Router;
@@ -47,6 +49,9 @@ async fn check(State(name): State<Arc<str>>, mut request: Request, next: Next) -
 }
 
 fn allowed(request: &Request, name: &str) -> Result<(), (StatusCode, &'static str)> {
+    if request.version() > Version::HTTP_11 {
+        return Err((StatusCode::HTTP_VERSION_NOT_SUPPORTED, "HTTP/1.1 only"));
+    }
     let misdirected = (StatusCode::MISDIRECTED_REQUEST, "unknown host name");
     let host = single(request.headers(), &HOST).ok_or(misdirected)?;
     let target = request.uri().authority();
