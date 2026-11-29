@@ -36,11 +36,27 @@ let dir: string;
 test.beforeAll(async ({}, testInfo) => {
   const config = deriveTestConfig(testInfo);
   baseURL = config.baseURL;
-  const port = await freePort();
-  httpsURL = `https://${NAME}:${port}`;
   dir = mkdtempSync(path.join(os.tmpdir(), "presenter-https-"));
   makeCertificates();
   await refreshDevData(config.dbUrl);
+  // Another program can take the free port before the server does. The server
+  // then says so on /healthz: start it again with another port.
+  for (let attempt = 1; ; attempt++) {
+    const port = await freePort();
+    httpsURL = `https://${NAME}:${port}`;
+    serverHandle = await startWithPort(port, config);
+    const https = await settled();
+    if (!https.listenError) return;
+    await stopServer(serverHandle);
+    serverHandle = undefined;
+    if (attempt === 3) throw new Error(`no HTTPS port after 3 tries: ${https.listenError}`);
+  }
+});
+
+async function startWithPort(
+  port: number,
+  config: ReturnType<typeof deriveTestConfig>,
+): Promise<ServerHandle> {
   const env = {
     PRESENTER_TLS_NAME: NAME,
     PRESENTER_TLS_PORT: String(port),
@@ -49,11 +65,23 @@ test.beforeAll(async ({}, testInfo) => {
   };
   Object.assign(process.env, env);
   try {
-    serverHandle = await startTestServer(config.port, config.dbUrl, config.oscPort);
+    return await startTestServer(config.port, config.dbUrl, config.oscPort);
   } finally {
     for (const name of Object.keys(env)) delete process.env[name];
   }
-});
+}
+
+/** `/healthz`'s `https` once the port is open or could not be opened. */
+async function settled(): Promise<{ state: string; listenError: string | null }> {
+  let https = { state: "", listenError: null as string | null };
+  await expect
+    .poll(async () => {
+      https = (await (await fetch(`${baseURL}/healthz`)).json()).https;
+      return https.state === "serving" || https.listenError !== null;
+    })
+    .toBe(true);
+  return https;
+}
 
 test.afterAll(async () => {
   await stopServer(serverHandle);

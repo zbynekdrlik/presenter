@@ -3,6 +3,8 @@
 //! and the modes in which it must not run.
 
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
 use std::time::Duration;
 
 use axum::body::Body;
@@ -35,9 +37,20 @@ struct Site {
     plain: Router,
 }
 
-async fn free_addr() -> SocketAddr {
-    let free = tokio::net::TcpListener::bind("127.0.0.1:0").await;
-    free.and_then(|socket| socket.local_addr()).expect("addr")
+/// A port that is ours from now on (no other test can take it) and refuses
+/// connections until the listener opens it.
+fn reserved_port() -> (SocketAddr, Open) {
+    let socket = tokio::net::TcpSocket::new_v4().expect("socket");
+    let any = SocketAddr::from(([127, 0, 0, 1], 0));
+    socket.bind(any).expect("bind");
+    let addr = socket.local_addr().expect("addr");
+    let socket = Mutex::new(Some(socket));
+    let open = move || {
+        let socket = socket.lock().expect("lock").take();
+        let socket = socket.ok_or_else(|| std::io::Error::other("already open"))?;
+        socket.listen(128)?.into_std()
+    };
+    (addr, Box::new(open))
 }
 
 async fn main_router() -> Router {
@@ -48,12 +61,16 @@ async fn main_router() -> Router {
 
 /// The listener on a free port, not yet with a certificate.
 async fn waiting_site() -> Site {
-    let addr = free_addr().await;
+    let (addr, open) = reserved_port();
+    site_on(addr, open).await
+}
+
+async fn site_on(addr: SocketAddr, open: Open) -> Site {
     let status = HttpsStatus::new(NAME, addr.port());
     let plain = main_router().await.layer(Extension(status.clone()));
     let slot = CertSlot::new(NAME);
     let listener = Listener {
-        addr,
+        open,
         app: plain.clone(),
         name: NAME.into(),
         slot: slot.clone(),
@@ -352,8 +369,17 @@ async fn a_login_never_counts_here_but_a_remembered_device_does() {
 
 #[tokio::test]
 async fn a_taken_port_shows_never_touches_port_80_and_is_taken_over_later() {
-    let site = waiting_site().await;
-    let other = std::net::TcpListener::bind(site.addr).expect("take the port");
+    // Another program has the port: a real bind fails while `taken` is set.
+    // After that its socket is handed over, so no other test can get it.
+    let other = TcpListener::bind(("127.0.0.1", 0)).expect("bind");
+    let addr = other.local_addr().expect("addr");
+    let taken = std::sync::Arc::new(AtomicBool::new(true));
+    let still_taken = taken.clone();
+    let open = move || match still_taken.load(Ordering::SeqCst) {
+        true => TcpListener::bind(addr),
+        false => other.try_clone(),
+    };
+    let site = site_on(addr, Box::new(open)).await;
     site.renew(90);
     site.wait_for("notListening").await;
     let mut error = Value::Null;
@@ -368,15 +394,14 @@ async fn a_taken_port_shows_never_touches_port_80_and_is_taken_over_later() {
     }
     let error = error.as_str().unwrap_or("").to_string();
     assert!(error.contains("Address already in use"), "{error}");
-    drop(other);
+    taken.store(false, Ordering::SeqCst);
     site.wait_for("serving").await;
     assert_eq!(site.https("GET /healthz").await.0, 200);
 }
 
-fn raw(directory: &str, dir: PathBuf, port: u16) -> RawEnv {
+fn raw(directory: &str, dir: PathBuf) -> RawEnv {
     RawEnv {
         name: Some(NAME.into()),
-        port: Some(port.to_string()),
         dir: Some(dir.into()),
         token: Some(TOKEN.into()),
         directory: Some(directory.into()),
@@ -390,8 +415,7 @@ async fn from_the_settings_to_a_served_certificate_and_again_without_any_network
     let api = FakeCloudflare::new(&dns, &["example.org"]);
     let (ca, directory) = FakeCa::start(&dns).await;
     let dir = tempfile::tempdir().expect("dir");
-    let port = free_addr().await.port();
-    let raw_env = raw(&directory, dir.path().to_path_buf(), port);
+    let raw_env = raw(&directory, dir.path().to_path_buf());
     let https = Https::from_raw(StartupMode::Normal, &raw_env, "").expect("on");
     let app = with_status(main_router().await, Some(&https));
     let config = https.config.clone().expect("good settings");
@@ -407,8 +431,8 @@ async fn from_the_settings_to_a_served_certificate_and_again_without_any_network
     };
     let client = AcmeClient::new(&config, http, Box::new(cloudflare), resolvers)
         .with_waits(waits, Duration::from_secs(20));
-    let addr = SocketAddr::from(([127, 0, 0, 1], port));
-    start(&config, addr, app, https.status.clone(), Some(client));
+    let (addr, open) = reserved_port();
+    start(&config, open, app, https.status.clone(), Some(client));
     wait_for(&https.status, "serving").await;
     let trust = TlsClient::trusting(&ca.with(|ca| ca.test_ca.pem.clone()));
     let first = trust.connect(addr, NAME).await.expect("a handshake");
@@ -416,15 +440,15 @@ async fn from_the_settings_to_a_served_certificate_and_again_without_any_network
     // Another process on the same folder, when nothing outside answers: the
     // directory is only its folder's name here, the CA behind it is not asked.
     let asked = ca.with(|ca| ca.requests.len());
-    let port = free_addr().await.port();
-    let mut raw_env = raw(&directory, dir.path().to_path_buf(), port);
+    let mut raw_env = raw(&directory, dir.path().to_path_buf());
     raw_env.token = None;
     let again = Https::from_raw(StartupMode::Normal, &raw_env, "").expect("on");
     let status = again.status.clone();
     let app = with_status(main_router().await, Some(&again));
-    spawn(Some(again), addr.ip(), app);
+    let config = again.config.clone().expect("good settings");
+    let (addr, open) = reserved_port();
+    start(&config, open, app, status.clone(), super::client(&config));
     wait_for(&status, "serving").await;
-    let addr = SocketAddr::new(addr.ip(), port);
     let second = trust.connect(addr, NAME).await.expect("a handshake");
     assert_eq!(served_end(&first), served_end(&second));
     assert_eq!(ca.with(|ca| ca.requests.len()), asked);
@@ -433,7 +457,7 @@ async fn from_the_settings_to_a_served_certificate_and_again_without_any_network
 #[tokio::test]
 async fn the_schema_probe_and_an_unset_name_start_nothing() {
     let dir = tempfile::tempdir().expect("dir");
-    let mut raw_env = raw("http://127.0.0.1:9/dir", dir.path().join("tls"), 443);
+    let mut raw_env = raw("http://127.0.0.1:9/dir", dir.path().join("tls"));
     let probe = Https::from_raw(StartupMode::Validate, &raw_env, "");
     assert!(probe.is_none(), "no listener, no client, no status");
     raw_env.name = None;
@@ -454,7 +478,7 @@ async fn the_schema_probe_and_an_unset_name_start_nothing() {
 
 #[tokio::test]
 async fn a_bad_setting_is_on_healthz_and_port_80_goes_on() {
-    let mut raw_env = raw("http://127.0.0.1:9/dir", "/nowhere".into(), 443);
+    let mut raw_env = raw("http://127.0.0.1:9/dir", "/nowhere".into());
     raw_env.name = Some("10.0.0.5".into());
     let https = Https::from_raw(StartupMode::Normal, &raw_env, "").expect("on");
     let app = with_status(main_router().await, Some(&https));

@@ -25,8 +25,11 @@ const KEEPALIVE_IDLE: Duration = Duration::from_secs(60);
 const KEEPALIVE_INTERVAL: Duration = Duration::from_secs(20);
 const KEEPALIVE_PROBES: u32 = 3;
 
+/// Opens the listening socket, on every try.
+pub(super) type Open = Box<dyn Fn() -> io::Result<TcpListener> + Send + Sync>;
+
 pub(super) struct Listener {
-    pub(super) addr: SocketAddr,
+    pub(super) open: Open,
     /// The main app; the guard is added here, so it cannot be left out.
     pub(super) app: Router,
     pub(super) name: String,
@@ -49,11 +52,11 @@ impl Listener {
             failures += 1;
             if should_log_event(failures) {
                 tracing::error!(
-                    target: LOG_TARGET, addr = %self.addr, %error, failures,
+                    target: LOG_TARGET, name = %self.name, %error, failures,
                     "no HTTPS (port 80 is not affected): trying again"
                 );
             } else {
-                tracing::debug!(target: LOG_TARGET, addr = %self.addr, %error, failures, "still no HTTPS");
+                tracing::debug!(target: LOG_TARGET, name = %self.name, %error, failures, "still no HTTPS");
             }
             tokio::time::sleep(self.bind_retry).await;
         }
@@ -61,7 +64,7 @@ impl Listener {
 
     async fn serve_once(&self, failures: &mut u64) -> io::Result<()> {
         let tls = server_config(Arc::clone(&self.slot)).map_err(io::Error::other)?;
-        let socket = TcpListener::bind(self.addr)?;
+        let socket = (self.open)()?;
         let addr = socket.local_addr()?;
         let tcp = TcpSocketConfig::new().nodelay(true).keepalive(
             TcpKeepaliveConfig::new()

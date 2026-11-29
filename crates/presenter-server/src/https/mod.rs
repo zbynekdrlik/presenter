@@ -30,7 +30,7 @@ mod test_support;
 #[cfg(test)]
 mod tests;
 
-use std::net::{IpAddr, SocketAddr};
+use std::net::{IpAddr, SocketAddr, TcpListener};
 
 use axum::{Extension, Router};
 
@@ -42,7 +42,7 @@ use acme::AcmeClient;
 use cert::CertSlot;
 use config::{HttpsConfig, RawEnv};
 use keeper::Keeper;
-use listener::Listener;
+use listener::{Listener, Open};
 use store::Store;
 
 pub(crate) const LOG_TARGET: &str = "presenter::https";
@@ -100,13 +100,9 @@ pub fn spawn(https: Option<Https>, ip: IpAddr, app: Router) {
         return;
     };
     let client = client(&config);
-    start(
-        &config,
-        SocketAddr::new(ip, config.port),
-        app,
-        status,
-        client,
-    );
+    let addr = SocketAddr::new(ip, config.port);
+    let open = Box::new(move || TcpListener::bind(addr));
+    start(&config, open, app, status, client);
 }
 
 /// The ACME client; `None` without a DNS token (the stored certificate is
@@ -128,7 +124,7 @@ fn client(config: &HttpsConfig) -> Option<AcmeClient> {
 
 fn start(
     config: &HttpsConfig,
-    addr: SocketAddr,
+    open: Open,
     app: Router,
     status: HttpsStatus,
     client: Option<AcmeClient>,
@@ -148,7 +144,7 @@ fn start(
         secrets,
     );
     let listener = Listener {
-        addr,
+        open,
         app,
         name: config.name.clone(),
         slot,
