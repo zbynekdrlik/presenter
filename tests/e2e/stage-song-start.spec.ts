@@ -319,7 +319,7 @@ function isMixed(state: StageBoxes): boolean {
 const ofOtherSongs = (states: Recorded[], allowed: string) =>
   states.filter((state) => songsIn(state).some((song) => song !== allowed));
 
-for (const delay of [0, 120, 350, 700]) {
+for (const delay of [0, 120, 350, 700, 1100]) {
   test(`a first note ${delay} ms before AbleSet's song change shows only the new song`, async ({
     page,
   }) => {
@@ -429,7 +429,7 @@ test("a slide the operator clicks during a song start stays, under its own name"
   await expect
     .poll(async () => (await api("/integrations/ableset/status")).lastSong?.prefix)
     .toBe("902");
-  await page.waitForTimeout(1500);
+  await page.waitForTimeout(2500);
 
   await stage.expectBoxes({
     song: "Gamma Song",

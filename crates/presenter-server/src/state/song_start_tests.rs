@@ -409,7 +409,7 @@ fn ms(value: u64) -> Duration {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_start_note_before_the_song_change_never_shows_the_previous_song() {
-    for delay in [0, 60, 200, 400, 700] {
+    for delay in [0, 60, 200, 400, 700, 1100] {
         let rig = Rig::playing_alpha().await;
         let sent = rig.note(0).await;
         rig.ableset.set_active_after(BETA, ms(delay));
@@ -509,13 +509,14 @@ async fn a_start_note_reads_ableset_at_once_after_an_outage() {
     );
 }
 
-/// AbleSet stood on the next song of the setlist, but another one is started.
+/// AbleSet stood on one song and another one is started: 29.11, 10:02:31 —
+/// parked on 077 (not played since 9:05), 085 was started.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn starting_another_song_than_the_parked_one_never_shows_the_parked_one() {
     let rig = Rig::playing_alpha().await;
     rig.ableset.set_active(BETA);
     rig.wait_for_song("085").await;
-    tokio::time::sleep(ms(1300)).await;
+    tokio::time::sleep(ms(1800)).await;
 
     let sent = rig.note(0).await;
     rig.ableset.set_active_after(GAMMA, ms(500));
@@ -556,7 +557,7 @@ async fn a_change_after_the_wait_is_corrected_without_a_mixed_frame() {
     let corrected = rig.wait_for_slide(1, 0).await;
     tokio::time::sleep(ms(300)).await;
 
-    assert!(wrong - sent >= ms(900), "waited only {:?}", wrong - sent);
+    assert!(wrong - sent >= ms(1400), "waited only {:?}", wrong - sent);
     assert!(corrected - changed < ms(800), "{:?}", corrected - changed);
     let frames = rig.frames_since(sent);
     assert_eq!(mixed_frames(&frames), NONE);
@@ -625,7 +626,7 @@ async fn a_song_without_a_number_never_shows_the_previous_song() {
         .await;
     let sent = rig.note(0).await;
     rig.note(1).await;
-    tokio::time::sleep(ms(1600)).await;
+    tokio::time::sleep(ms(2200)).await;
 
     let frames = rig.frames_since(sent);
     assert_eq!(frames_of_other_songs(&frames, "no song at all"), NONE);
@@ -639,14 +640,14 @@ async fn a_restart_of_the_same_song_shows_its_first_slide() {
     let rig = Rig::playing_alpha().await;
     let sent = rig.note(0).await;
     let shown = rig.wait_for_slide(0, 0).await;
-    assert!(shown - sent < ms(1800), "took {:?}", shown - sent);
+    assert!(shown - sent < ms(2300), "took {:?}", shown - sent);
     rig.note(1).await;
     rig.wait_for_slide(0, 1).await;
     // And once more.
     let again = rig.note(0).await;
     let shown = rig.wait_for_slide(0, 0).await;
 
-    assert!(shown - again < ms(1800), "took {:?}", shown - again);
+    assert!(shown - again < ms(2300), "took {:?}", shown - again);
     assert_eq!(rig.slides_since(sent), [(0, 0), (0, 1), (0, 0)]);
     assert_eq!(mixed_frames(&rig.frames_since(sent)), NONE);
 }
@@ -678,7 +679,7 @@ async fn the_same_song_twice_in_a_row_starts_again() {
     rig.ableset.set_active_after("alpha-again", ms(300));
     let shown = rig.wait_for_slide(0, 0).await;
 
-    assert!(shown - sent < ms(1500), "took {:?}", shown - sent);
+    assert!(shown - sent < ms(1300), "took {:?}", shown - sent);
     assert_eq!(rig.slides_since(sent), [(0, 0)]);
     let frames = rig.frames_since(sent);
     assert_eq!(frames_of_other_songs(&frames, "alpha"), NONE);
@@ -695,7 +696,7 @@ async fn with_ableset_down_the_last_known_song_still_follows_the_notes() {
     assert!(shown - sent < ms(250), "took {:?}", shown - sent);
     let restart = rig.note(0).await;
     let shown = rig.wait_for_slide(0, 0).await;
-    assert!(shown - restart < ms(1800), "took {:?}", shown - restart);
+    assert!(shown - restart < ms(2300), "took {:?}", shown - restart);
     rig.note(1).await;
     rig.wait_for_slide(0, 1).await;
     assert_eq!(mixed_frames(&rig.frames_since(sent)), NONE);
@@ -723,7 +724,7 @@ async fn an_operator_click_during_the_wait_is_never_overwritten() {
     rig.click(2, 1).await;
     rig.wait_for_slide(2, 1).await;
     rig.wait_for_song("085").await;
-    tokio::time::sleep(ms(1800)).await;
+    tokio::time::sleep(ms(2500)).await;
 
     assert_eq!(rig.slides_since(clicked), [(2, 1)]);
     let frames = rig.frames_since(clicked);
@@ -801,7 +802,7 @@ async fn the_broom_during_the_wait_is_never_overwritten() {
     let swept = Instant::now();
     rig.state.clear_stage().await.unwrap();
     rig.wait_for_song("085").await;
-    tokio::time::sleep(ms(1500)).await;
+    tokio::time::sleep(ms(2500)).await;
 
     assert_eq!(rig.slides_since(swept), []);
     assert_eq!(mixed_frames(&rig.frames_since(swept)), NONE);
@@ -846,7 +847,7 @@ async fn the_log_times_the_note_the_change_and_the_correction() {
     assert_eq!(corrections[0].field("to"), Some("085"));
     let elapsed = corrections[0].field("since_note_ms").unwrap_or_default();
     let elapsed: u64 = elapsed.parse().unwrap();
-    assert!((900..4000).contains(&elapsed), "{elapsed} ms");
+    assert!((1400..4000).contains(&elapsed), "{elapsed} ms");
 }
 
 #[tokio::test]
