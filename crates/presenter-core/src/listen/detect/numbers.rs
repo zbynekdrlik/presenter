@@ -307,6 +307,7 @@ pub(super) fn spoken_numbers(tokens: Vec<Token>) -> Vec<Token> {
                     kind: Kind::Num {
                         value: spoken.value,
                         ordinal: spoken.ordinal,
+                        digits: false,
                     },
                     start: tokens[index].start,
                     end: tokens[last].end,

@@ -34,8 +34,16 @@ pub fn heard_line(item: &SuggestionDto) -> String {
 /// renders again.
 pub fn suggestion_key(item: &SuggestionDto) -> String {
     format!(
-        "{}:{}:{:?}:{}:{}:{}",
-        item.id, item.label, item.confidence, item.heard, item.already_shown, item.mic_label
+        "{}:{}:{:?}:{}:{}:{}:{}:{:?}-{:?}",
+        item.id,
+        item.label,
+        item.confidence,
+        item.heard,
+        item.already_shown,
+        item.mic_label,
+        item.numbering_may_differ,
+        item.verse_start,
+        item.verse_end
     )
 }
 

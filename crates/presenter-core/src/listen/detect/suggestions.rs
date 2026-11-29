@@ -83,6 +83,13 @@ fn mics_label(mic_ids: &[String]) -> String {
         .join(" + ")
 }
 
+fn segment_of(detection: &Detection) -> Segment {
+    match (detection.verse_start, detection.verse_end) {
+        (Some(first), last) => Segment::verses(detection.chapter, first, last.unwrap_or(first)),
+        (None, _) => Segment::whole(detection.chapter),
+    }
+}
+
 /// What adding a detection did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Added {
@@ -123,6 +130,11 @@ impl SuggestionList {
             } else {
                 item.confidence.max(detection.confidence)
             };
+            // The newest hearing names the passage ("John 3:16" then
+            // "John 3:16-18" = the card now reads 3:16-18).
+            item.verse_start = detection.verse_start;
+            item.verse_end = detection.verse_end;
+            item.label = segment_label(&item.book, &segment_of(detection));
             item.heard = detection.heard.clone();
             item.numbering_may_differ |= detection.numbering_may_differ;
             item.already_shown |= shown;
@@ -131,10 +143,7 @@ impl SuggestionList {
             self.items.insert(0, item);
             return Added::Refreshed;
         }
-        let segment = match (detection.verse_start, detection.verse_end) {
-            (Some(first), last) => Segment::verses(detection.chapter, first, last.unwrap_or(first)),
-            (None, _) => Segment::whole(detection.chapter),
-        };
+        let segment = segment_of(detection);
         let id = self.next_id.max(1);
         self.next_id = id + 1;
         self.items.insert(

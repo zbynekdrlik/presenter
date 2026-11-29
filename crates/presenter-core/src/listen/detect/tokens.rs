@@ -12,8 +12,13 @@ pub(super) enum Kind {
     /// A word, folded (`Korinťanom` → `korintanom`).
     Word(String),
     /// A number; `ordinal` = said or written as an ordinal (`tretia`,
-    /// `first`, `1.` before a word), which can number a book.
-    Num { value: u16, ordinal: bool },
+    /// `first`, `1.` before a word), which can number a book; `digits` =
+    /// written as digits by the ASR (a spoken "two" is not).
+    Num {
+        value: u16,
+        ordinal: bool,
+        digits: bool,
+    },
     /// `:` between a chapter and a verse.
     Colon,
     /// `,` (Slovak `3,16`, or a pause).
@@ -84,7 +89,11 @@ pub(super) fn lex(text: &str) -> Vec<Token> {
                 end += 1;
             }
             tokens.push(Token {
-                kind: Kind::Num { value, ordinal },
+                kind: Kind::Num {
+                    value,
+                    ordinal,
+                    digits: true,
+                },
                 start,
                 end,
             });

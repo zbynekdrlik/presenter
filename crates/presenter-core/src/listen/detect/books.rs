@@ -48,11 +48,14 @@ pub(super) struct FoundBook {
 /// an optional ordinal (`1`, `first`, `prvom`) and 1–4 words.
 pub(super) fn book_at(tokens: &[Token], index: usize) -> Option<FoundBook> {
     let (ordinal, words_from) = match tokens.get(index)?.kind {
-        Kind::Num { value, ordinal } if (1..=3).contains(&value) => {
+        Kind::Num {
+            value,
+            ordinal,
+            digits,
+        } if (1..=3).contains(&value) => {
             // A digit numbers a book only right before its name; a spoken
             // cardinal ("one Corinthians") never does.
-            let digit = !ordinal && is_digit_token(tokens, index);
-            if !(ordinal || digit) {
+            if !(ordinal || digits) {
                 return None;
             }
             (Some(value), index + 1)
@@ -82,12 +85,6 @@ pub(super) fn book_at(tokens: &[Token], index: usize) -> Option<FoundBook> {
             query,
         })
     })
-}
-
-fn is_digit_token(tokens: &[Token], index: usize) -> bool {
-    tokens
-        .get(index)
-        .is_some_and(|t| matches!(t.kind, Kind::Num { .. }) && t.end - t.start <= 2)
 }
 
 fn accepted(query: &ParsedQuery, has_ordinal: bool) -> bool {

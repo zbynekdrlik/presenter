@@ -263,17 +263,18 @@ fn show_origin(
     }
 }
 
-/// "Táto bohoslužba" (#850 B2d): the verses shown today, newest first.
-#[instrument(skip_all)]
 /// #852 C4: the verse suggestions heard from the mics, newest first (the
 /// console reads it on mount and on every reconnect; changes come as
 /// `LiveEvent::BibleSuggestions`).
+#[instrument(skip_all)]
 pub(crate) async fn get_suggestions(
     State(state): State<AppState>,
 ) -> Json<Vec<presenter_core::listen::detect::suggestions::SuggestionDto>> {
     Json(state.bible_suggestions())
 }
 
+/// "Táto bohoslužba" (#850 B2d): the verses shown today, newest first.
+#[instrument(skip_all)]
 pub(crate) async fn get_shown_today(State(state): State<AppState>) -> Json<Vec<ShownVerse>> {
     Json(state.shown_verses_today().await)
 }

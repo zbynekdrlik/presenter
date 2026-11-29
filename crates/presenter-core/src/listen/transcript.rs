@@ -79,10 +79,22 @@ pub struct AssemblyOutput {
 }
 
 /// `text` ends a sentence: `. ! ? …`, then optional closing quotes / `)`.
+/// A `.` right after a standalone number of 1–3 digits is a Slovak ordinal
+/// ("28. verš", "2. Korinťanom", #852 C4), not the end: closing there split
+/// a Bible reference in two.
 pub fn ends_sentence(text: &str) -> bool {
-    text.trim_end()
-        .trim_end_matches(['”', '"', '’', '\'', ')'])
-        .ends_with(['.', '!', '?', '…'])
+    let core = text.trim_end().trim_end_matches(['”', '"', '’', '\'', ')']);
+    core.ends_with(['.', '!', '?', '…']) && !ends_with_ordinal_dot(core)
+}
+
+/// `… 28.` / `2.`: a standalone 1–3 digit number and its dot.
+fn ends_with_ordinal_dot(text: &str) -> bool {
+    let Some(before) = text.strip_suffix('.') else {
+        return false;
+    };
+    let number = before.trim_end_matches(|c: char| c.is_ascii_digit());
+    let digits = before.len() - number.len();
+    (1..=3).contains(&digits) && (number.is_empty() || number.ends_with(char::is_whitespace))
 }
 
 /// `text` opens with punctuation that belongs to the word before it.

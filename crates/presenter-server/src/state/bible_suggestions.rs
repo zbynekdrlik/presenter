@@ -29,6 +29,10 @@ const ENGLISH_CODE: &str = "eng-kjv";
 const EXPIRY_TICK: Duration = Duration::from_secs(5);
 /// A structure is read again after this (a re-import changes it).
 const STRUCTURE_TTL: Duration = Duration::from_secs(600);
+/// The main translation preference is checked at most this often.
+const PREFERENCE_CHECK: Duration = Duration::from_secs(30);
+/// The pause before a detection pass that stopped is started again.
+const RESTART_PAUSE: Duration = Duration::from_secs(5);
 
 /// The structures the detector resolves against, read from the database.
 #[derive(Default)]
@@ -37,12 +41,21 @@ pub(crate) struct StructureCache {
     main: Versification,
     english: Versification,
     read_at: Option<Instant>,
+    /// The last time the main translation preference was read.
+    checked_at: Option<Instant>,
 }
 
 impl StructureCache {
     /// Read again when the main translation changed or the copy is old; a
     /// failed read keeps the old copy (WARN).
     async fn refresh(&mut self, state: &AppState) {
+        if self
+            .checked_at
+            .is_some_and(|at| at.elapsed() < PREFERENCE_CHECK)
+        {
+            return;
+        }
+        self.checked_at = Some(Instant::now());
         let main_code = match main_translation(state).await {
             Ok(code) => code,
             Err(err) => {
@@ -173,35 +186,58 @@ impl AppState {
 
     /// The detection task: every closed sentence of every mic, and the
     /// expiry tick. A reader that falls behind the hub subscribes again
-    /// (the sentences it missed are not detected).
+    /// (the sentences it missed are not detected). Supervised: a panic in
+    /// one pass is logged and the pass starts again after a pause, so one bad
+    /// sentence never ends detection for the rest of the service.
     pub(crate) fn spawn_bible_suggestions_task(&self) {
         let state = self.clone();
         tokio::spawn(async move {
-            let hub = state.listen_transcripts();
-            let mut detector = Detector::new();
-            let mut cache = StructureCache::default();
-            let mut ticker = interval(EXPIRY_TICK);
-            ticker.set_missed_tick_behavior(MissedTickBehavior::Delay);
+            let mut restarts: u32 = 0;
             loop {
-                let (_snapshot, mut rx) = hub.subscribe();
-                loop {
-                    tokio::select! {
-                        message = rx.recv() => match message {
-                            Ok(ListenWsMessage::Sentence { sentence }) => {
-                                state.suggest_from_sentence(&mut detector, &mut cache, &sentence).await;
-                            }
-                            Ok(_) => {}
-                            Err(RecvError::Lagged(missed)) => {
-                                tracing::warn!(target: TARGET, missed, "verse detection fell behind the transcript");
-                                break;
-                            }
-                            Err(RecvError::Closed) => return,
-                        },
-                        _ = ticker.tick() => state.expire_suggestions(),
+                let pass = tokio::spawn(state.clone().run_bible_suggestions());
+                match pass.await {
+                    Ok(()) => return,
+                    Err(err) => {
+                        restarts = restarts.saturating_add(1);
+                        tracing::warn!(
+                            target: TARGET,
+                            error = %err,
+                            restarts,
+                            "verse detection stopped unexpectedly — starting it again"
+                        );
+                        tokio::time::sleep(RESTART_PAUSE).await;
                     }
                 }
             }
         });
+    }
+
+    /// One pass of the detection loop; returns when the hub closes.
+    async fn run_bible_suggestions(self) {
+        let hub = self.listen_transcripts();
+        let mut detector = Detector::new();
+        let mut cache = StructureCache::default();
+        let mut ticker = interval(EXPIRY_TICK);
+        ticker.set_missed_tick_behavior(MissedTickBehavior::Delay);
+        loop {
+            let (_snapshot, mut rx) = hub.subscribe();
+            loop {
+                tokio::select! {
+                    message = rx.recv() => match message {
+                        Ok(ListenWsMessage::Sentence { sentence }) => {
+                            self.suggest_from_sentence(&mut detector, &mut cache, &sentence).await;
+                        }
+                        Ok(_) => {}
+                        Err(RecvError::Lagged(missed)) => {
+                            tracing::warn!(target: TARGET, missed, "verse detection fell behind the transcript");
+                            break;
+                        }
+                        Err(RecvError::Closed) => return,
+                    },
+                    _ = ticker.tick() => self.expire_suggestions(),
+                }
+            }
+        }
     }
 }
 

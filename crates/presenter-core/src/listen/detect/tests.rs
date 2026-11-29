@@ -282,7 +282,7 @@ fn a_kjv_numbered_chapter_that_differs_in_the_main_translation_is_flagged() {
     // The same words in Slovak speech resolve against the main translation:
     // that verse does not exist there, so nothing.
     let slovak = Detector::new().detect(&sentence("dante-mic-1", &text, Some("sk"), 0), structures);
-    assert!(slovak.iter().all(|d| !d.numbering_may_differ), "{slovak:?}");
+    assert!(slovak.is_empty(), "{slovak:?}");
 }
 
 fn detection(
@@ -438,4 +438,48 @@ fn a_suggestion_has_the_shared_camel_case_shape() {
     assert_eq!(value["alreadyShown"], false);
     assert_eq!(value["translationCode"], "slk-seb");
     assert!(value["expiresAt"].is_string());
+}
+
+#[test]
+fn a_remembered_book_without_a_chapter_takes_no_relative_verse() {
+    let (main, english) = (seb(), kjv());
+    let structures = Structures {
+        main: &main,
+        english: &english,
+    };
+    let mut detector = Detector::new();
+    let book = detector.detect(
+        &sentence("guest", "Turn to the book of Acts.", Some("en"), 0),
+        structures,
+    );
+    assert!(book.is_empty(), "{book:?}");
+    let song = detector.detect(
+        &sentence(
+            "guest",
+            "Let's sing the second verse again.",
+            Some("en"),
+            10,
+        ),
+        structures,
+    );
+    assert!(song.is_empty(), "{song:?}");
+}
+
+#[test]
+fn a_refreshed_card_takes_the_newest_verses() {
+    let mut list = SuggestionList::new();
+    list.add(
+        &detection("guest", "JHN", 3, Some((16, 16)), 0),
+        "slk-seb",
+        false,
+    );
+    list.add(
+        &detection("guest", "JHN", 3, Some((16, 18)), 5),
+        "slk-seb",
+        false,
+    );
+    let items = list.items();
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].label, "Ján 3:16-18");
+    assert_eq!(items[0].verse_end, Some(18));
 }

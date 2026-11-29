@@ -95,9 +95,18 @@ pub(super) fn spec_at(tokens: &[Token], from: usize) -> Option<Spec> {
     while index < limit {
         let token = &tokens[index];
         let next = match token.kind {
-            Kind::Num { value, ordinal } => {
+            Kind::Num {
+                value,
+                ordinal,
+                digits,
+            } => {
+                // `3:16-4:2` crosses a chapter: the reference is its start.
+                let cross_chapter = parse.wants_end
+                    && tokens
+                        .get(index + 1)
+                        .is_some_and(|next| next.kind == Kind::Colon);
                 let (role, used_after) = role_of(tokens, index, ordinal);
-                if !parse.number(value, role) {
+                if cross_chapter || !parse.number(value, role, digits) {
                     break;
                 }
                 index + 1 + usize::from(used_after)
@@ -106,9 +115,15 @@ pub(super) fn spec_at(tokens: &[Token], from: usize) -> Option<Spec> {
                 if parse.chapter.is_none() || parse.start.is_some() {
                     break;
                 }
+                parse.keyed = true;
                 index + 1
             }
-            Kind::Comma => index + 1,
+            Kind::Comma => {
+                if parse.chapter.is_some() && parse.start.is_none() {
+                    parse.keyed = true;
+                }
+                index + 1
+            }
             Kind::Range => {
                 if parse.start.is_none() || parse.end.is_some() {
                     break;
@@ -138,7 +153,8 @@ pub(super) fn spec_at(tokens: &[Token], from: usize) -> Option<Spec> {
             break;
         }
     }
-    parse.finish()
+    let after = tokens.get(parse.used_to).map(|token| &token.kind);
+    parse.finish(after)
 }
 
 #[derive(Default)]
@@ -150,11 +166,18 @@ struct Parse {
     /// Non-keyword words skipped since the chapter.
     loose: usize,
     used_to: usize,
+    /// A keyword, `:` or `,` said what a number is.
+    keyed: bool,
+    /// The chapter was a spoken number ("two"), not ASR digits.
+    chapter_spoken: bool,
 }
 
 impl Parse {
     /// Take a number; `false` = it belongs to something else, stop.
-    fn number(&mut self, value: u16, role: Option<Role>) -> bool {
+    fn number(&mut self, value: u16, role: Option<Role>, digits: bool) -> bool {
+        if role.is_some() {
+            self.keyed = true;
+        }
         if self.wants_end {
             if role == Some(Role::Chapter) {
                 return false;
@@ -182,6 +205,7 @@ impl Parse {
                 }
                 if self.chapter.is_none() && self.start.is_none() {
                     self.chapter = Some(value);
+                    self.chapter_spoken = !digits;
                 } else if self.start.is_none() && self.chapter.is_some() {
                     self.start = Some(value);
                 } else {
@@ -193,8 +217,22 @@ impl Parse {
         true
     }
 
-    fn finish(self) -> Option<Spec> {
+    /// `after` = the token after the last number used.
+    fn finish(self, after: Option<&Kind>) -> Option<Spec> {
         if self.chapter.is_none() && self.start.is_none() {
+            return None;
+        }
+        if !self.keyed && self.start.is_none() && self.chapter_spoken {
+            // "Ján dva roky", "Mark one thing", "John two weeks ago": a name
+            // and a spoken number before a word are everyday speech. A spoken
+            // chapter alone counts only at a pause ("Psalm one hundred nineteen.").
+            let pause = matches!(after, None | Some(Kind::Stop | Kind::Comma | Kind::Barrier));
+            if !pause {
+                return None;
+            }
+        }
+        if !self.keyed && self.start.is_some() && matches!(after, Some(Kind::Num { .. })) {
+            // "Numbers one two three four": counting, not chapter + verse.
             return None;
         }
         let verses = self.start.map(|first| {

@@ -99,12 +99,14 @@ impl AppState {
         origin: &BibleShowOrigin,
     ) {
         if let Some(verse) = ShownVerse::of_show(broadcast, origin) {
-            self.mark_suggestions_shown(&verse);
             self.bible
                 .shown_today
                 .write()
                 .await
-                .record(local_today(), verse);
+                .record(local_today(), verse.clone());
+            // After the record: a detection that reads the list meanwhile
+            // finds the verse there, or its card is marked here.
+            self.mark_suggestions_shown(&verse);
         }
     }
 

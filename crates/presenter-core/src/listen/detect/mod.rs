@@ -324,18 +324,25 @@ fn heard_around(text: &str, (start, end): (usize, usize)) -> String {
         to = end + at + c.len_utf8();
         taken += 1;
     }
-    // Whole words only.
+    // Whole words only; a space may be wider than a byte (U+00A0, U+2009).
     if from > 0 {
-        if let Some(space) = text[from..start].find(char::is_whitespace) {
-            from += space + 1;
+        if let Some((at, space)) = text[from..start]
+            .char_indices()
+            .find(|(_, c)| c.is_whitespace())
+        {
+            from += at + space.len_utf8();
         }
     }
     if to < text_len {
-        if let Some(space) = text[end..to].rfind(char::is_whitespace) {
-            to = end + space;
+        if let Some((at, _)) = text[end..to]
+            .char_indices()
+            .rev()
+            .find(|(_, c)| c.is_whitespace())
+        {
+            to = end + at;
         }
     }
-    let core = text[from..to].trim();
+    let core = text.get(from..to).unwrap_or(text).trim();
     let lead = if from > 0 { "…" } else { "" };
     let tail = if to < text_len { "…" } else { "" };
     format!("{lead}{core}{tail}")
@@ -349,7 +356,7 @@ pub(crate) fn debug_tokens(text: &str) -> Vec<String> {
         .into_iter()
         .map(|token| match token.kind {
             Kind::Word(word) => word,
-            Kind::Num { value, ordinal } => {
+            Kind::Num { value, ordinal, .. } => {
                 if ordinal {
                     format!("#{value}.")
                 } else {
