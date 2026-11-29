@@ -48,6 +48,12 @@ async fn world() -> World {
 impl World {
     /// A keeper as after a process start (its stored certificate loaded).
     fn keeper(&self) -> Keeper {
+        let mut keeper = self.unloaded();
+        keeper.load();
+        keeper
+    }
+
+    fn unloaded(&self) -> Keeper {
         let http = http_client(&self.config.directory).expect("client");
         let token = Secret::new(TOKEN);
         let cloudflare = Cloudflare::at(http.clone(), &self.cloudflare_url, token.clone(), NAME);
@@ -59,7 +65,7 @@ impl World {
         };
         let client = AcmeClient::new(&self.config, http, Box::new(cloudflare), doh)
             .with_waits(waits, Duration::from_secs(20));
-        loaded(&self.config.dir, Some(client), vec![token])
+        unloaded(&self.config.dir, Some(client), vec![token])
     }
 
     fn store(&self) -> Store {
@@ -76,9 +82,13 @@ impl World {
     }
 }
 
-fn loaded(dir: &Path, client: Option<AcmeClient>, secrets: Vec<Secret>) -> Keeper {
+fn unloaded(dir: &Path, client: Option<AcmeClient>, secrets: Vec<Secret>) -> Keeper {
     let (slot, status) = (CertSlot::new(NAME), HttpsStatus::new(NAME, 443));
-    let mut keeper = Keeper::new(NAME, Store::new(dir), slot, status, client, secrets);
+    Keeper::new(NAME, Store::new(dir), slot, status, client, secrets)
+}
+
+fn loaded(dir: &Path, client: Option<AcmeClient>, secrets: Vec<Secret>) -> Keeper {
+    let mut keeper = unloaded(dir, client, secrets);
     keeper.load();
     keeper
 }
@@ -637,7 +647,7 @@ async fn a_deactivated_account_is_replaced_but_not_for_any_unauthorized() {
 
 /// `keeper`, which trusts only the root in `pem`, as after a process start.
 fn trusting(world: &World, pem: &str) -> Keeper {
-    let mut keeper = world.keeper().with_trust(Some(Trust::root(pem)));
+    let mut keeper = world.unloaded().with_trust(Some(Trust::root(pem)));
     keeper.load();
     keeper
 }

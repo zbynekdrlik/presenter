@@ -351,8 +351,8 @@ async fn a_huge_retry_after_never_overflows_the_clock() {
         });
         let asked = world.client.renewal_window(&id).await.expect("asked");
         assert!(asked.is_some(), "{wait}");
-        let failure = world.failure().await;
-        assert!(failure.counted_by_ca, "{failure:?}");
+        // The order's own polls read the header too.
+        world.client.obtain(None).await.expect("certificate");
     }
 }
 
