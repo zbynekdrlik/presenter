@@ -370,3 +370,87 @@ async fn what_a_failed_cleanup_logs_is_redacted_and_bounded() {
     assert!(error.contains("bad <hidden> xxx"), "{error}");
     assert!(error.len() <= 500, "{} bytes", error.len());
 }
+
+/// Production's token can change every record of the zone (#1011: the direct
+/// challenge), so this pins what the code does with it.
+#[tokio::test]
+async fn only_our_own_challenge_record_is_ever_made_or_removed() {
+    use axum::http::Method;
+    use serde_json::json;
+    let world = world(&["example.org"]).await;
+    // The marker of this site, of another presenter site, and of fohmixer.
+    let zone = world.client.dns.find_zone(CHALLENGE).await;
+    let zone = zone.expect("ok").expect("zone");
+    let leftover = world.client.dns.publish(&zone, CHALLENGE, "leftover");
+    leftover.await.expect("as after a crash");
+    let ours = world.api.records()[0].clone();
+    let marker = ours["comment"].as_str().expect("marker").to_string();
+    let other_site = Cloudflare::at(
+        reqwest::Client::new(),
+        "http://127.0.0.1:9",
+        Secret::new(TOKEN),
+        "other.example.org",
+    );
+    let other_marker = other_site.marker().to_string();
+    assert_ne!(marker, other_marker);
+
+    let record = |kind: &str, name: &str, comment: serde_json::Value| json!({ "type": kind, "name": name, "content": "\"keep\"", "comment": comment });
+    let elsewhere = "_acme-challenge.mixer.example.org";
+    for look_alike in [
+        // The same name and type, but not ours.
+        record("TXT", CHALLENGE, json!(null)),
+        record("TXT", CHALLENGE, json!("")),
+        record("TXT", CHALLENGE, json!(other_marker)),
+        record("TXT", CHALLENGE, json!(format!("{marker} "))),
+        record("TXT", CHALLENGE, json!(format!("x{marker}"))),
+        record("TXT", CHALLENGE, json!(marker.to_uppercase())),
+        record(
+            "TXT",
+            CHALLENGE,
+            json!("fohmixer-hub ACME DNS-01 (removed after the check)"),
+        ),
+        // Our marker, but another type or name.
+        record("CNAME", CHALLENGE, json!(marker)),
+        record("TXT", elsewhere, json!(marker)),
+        record("TXT", &format!("x.{CHALLENGE}"), json!(marker)),
+        record("TXT", &format!("x{CHALLENGE}"), json!(marker)),
+        record("TXT", NAME, json!(marker)),
+        record("TXT", "example.org", json!(marker)),
+        // The rest of the zone.
+        record("CNAME", NAME, json!(null)),
+        record("A", "example.org", json!(null)),
+    ] {
+        world.api.add_record(look_alike);
+    }
+    let kept = |records: Vec<serde_json::Value>| -> Vec<_> {
+        records
+            .into_iter()
+            .filter(|record| record["id"] != ours["id"])
+            .collect()
+    };
+    let before = kept(world.api.records());
+    assert_eq!(before.len(), 15);
+    world.api.ignore_filters();
+
+    world.client.obtain(None).await.expect("certificate");
+    world.ca.with(|ca| ca.refuse_checks = true);
+    world.ca.forget_accounts();
+    world.failure().await;
+    world.failure().await;
+
+    assert_eq!(kept(world.api.records()), before, "not one was touched");
+    assert_eq!(world.api.records().len(), 15, "and none of ours is left");
+    let records = "/zones/zone-id-of-example.org/dns_records";
+    for (method, path) in world.api.requests() {
+        let allowed = match method {
+            Method::GET => path == "/zones" || path == records,
+            Method::POST => path == records,
+            Method::DELETE => {
+                let id = path.strip_prefix(&format!("{records}/"));
+                id.is_some_and(|id| before.iter().all(|kept| kept["id"] != id))
+            }
+            _ => false,
+        };
+        assert!(allowed, "{method} {path}");
+    }
+}

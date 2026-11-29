@@ -4,8 +4,10 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
-use axum::extract::{Path, Query, State};
+use axum::extract::{Path, Query, Request, State};
 use axum::http::{HeaderMap, Method, StatusCode, Uri};
+use axum::middleware::{self, Next};
+use axum::response::Response;
 use axum::routing::{delete, get};
 use axum::{Json, Router};
 use serde_json::{json, Value};
@@ -25,6 +27,8 @@ struct Api {
     zone_status: String,
     records: BTreeMap<String, Value>,
     calls: Vec<String>,
+    /// Every request's method and path, also of one no route takes.
+    requests: Vec<(Method, String)>,
     ignore_filters: bool,
     /// Method → the answer of every call with it.
     failing: BTreeMap<String, (u16, String)>,
@@ -56,6 +60,7 @@ impl FakeCloudflare {
             zone_status: "active".into(),
             records: BTreeMap::new(),
             calls: Vec::new(),
+            requests: Vec::new(),
             ignore_filters: false,
             failing: BTreeMap::new(),
             lose_post_replies: false,
@@ -69,6 +74,27 @@ impl FakeCloudflare {
 
     pub(in crate::https) fn calls(&self) -> Vec<String> {
         self.with(|api| api.calls.clone())
+    }
+
+    pub(in crate::https) fn requests(&self) -> Vec<(Method, String)> {
+        self.with(|api| api.requests.clone())
+    }
+
+    /// All records of the zone, as they are.
+    pub(in crate::https) fn records(&self) -> Vec<Value> {
+        self.with(|api| api.records.values().cloned().collect())
+    }
+
+    /// Any record: its id.
+    pub(in crate::https) fn add_record(&self, record: Value) -> String {
+        self.with(|api| {
+            api.next_id += 1;
+            let id = format!("record-id-{}", api.next_id);
+            let mut record = record;
+            record["id"] = json!(id);
+            api.records.insert(id.clone(), record);
+            id
+        })
     }
 
     pub(in crate::https) fn set_zone_status(&self, status: &str) {
@@ -102,7 +128,8 @@ impl FakeCloudflare {
             .route("/zones", get(zones))
             .route("/zones/{zone}/dns_records", get(list).post(add))
             .route("/zones/{zone}/dns_records/{id}", delete(remove))
-            .with_state(self.clone());
+            .with_state(self.clone())
+            .layer(middleware::from_fn_with_state(self.clone(), note_request));
         format!("http://{}", super::serve(app).await)
     }
 
@@ -134,6 +161,12 @@ impl Api {
         self.dns.set_txt(&id, name, value);
         id
     }
+}
+
+async fn note_request(State(api): State<FakeCloudflare>, request: Request, next: Next) -> Response {
+    let seen = (request.method().clone(), request.uri().path().to_string());
+    api.with(|api| api.requests.push(seen));
+    next.run(request).await
 }
 
 type Asked = Query<BTreeMap<String, String>>;

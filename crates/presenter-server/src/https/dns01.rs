@@ -110,6 +110,11 @@ impl Cloudflare {
         }
     }
 
+    #[cfg(test)]
+    pub(super) fn marker(&self) -> &str {
+        &self.comment
+    }
+
     /// One call; `what` names it in an error (the path holds ids).
     async fn call<T: DeserializeOwned>(
         &self,
