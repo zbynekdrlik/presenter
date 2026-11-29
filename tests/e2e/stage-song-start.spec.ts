@@ -417,6 +417,7 @@ test("a slide the operator clicks during a song start stays, under its own name"
 
   await sendNote(0);
   await page.waitForTimeout(200);
+  await stage.mark();
   const gamma = presentationIds.gamma;
   await api("/stage/state", "POST", {
     presentationId: gamma.id,
@@ -424,7 +425,6 @@ test("a slide the operator clicks during a song start stays, under its own name"
     nextSlideId: gamma.slides[2],
   });
   await stage.expectBoxes({ song: "Gamma Song", text: "gamma first line", nextSong: "" });
-  await stage.mark();
   ableSet!.setActiveId(BETA);
   await expect
     .poll(async () => (await api("/integrations/ableset/status")).lastSong?.prefix)
