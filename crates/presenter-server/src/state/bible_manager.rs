@@ -12,9 +12,17 @@
 //! module docs) is unchanged. `clear_bible_broadcast` still acquires `broadcast`
 //! and `slide_output` in two separate scoped blocks (one lock held at a time),
 //! exactly as before.
+//!
+//! #1009: `wall_order` is the one lock held ACROSS those two, the live events
+//! and the Resolume hand-over, so a tap's check and its change are one step and
+//! every output sees the changes in the same order. It is always taken FIRST:
+//! nothing that holds another lock may wait for it.
+
+pub(crate) mod wall_order;
 
 use std::sync::Arc;
 
+use self::wall_order::WallOrder;
 use super::bible_shown::ShownToday;
 use crate::bible_remote::NltClient;
 use presenter_core::listen::detect::suggestions::SuggestionList;
@@ -31,6 +39,8 @@ pub(crate) struct BibleManager {
     pub(crate) broadcast: Arc<RwLock<Option<BibleBroadcast>>>,
     /// Single-source-of-truth Bible slide output.
     pub(crate) slide_output: Arc<RwLock<Option<BibleSlideOutput>>>,
+    /// #1009: the order of the wall's changes, held while one is made.
+    pub(crate) wall_order: Arc<Mutex<WallOrder>>,
     /// #850 B2d: "Táto bohoslužba", the verses shown on the wall today.
     pub(crate) shown_today: Arc<RwLock<ShownToday>>,
     /// #852 C4: the verse suggestions heard from the mics (std mutex, never
@@ -48,6 +58,11 @@ pub(crate) struct BibleManager {
     pub(crate) ingestion_override: Option<Arc<dyn super::seed::TestBibleIngestion + Send + Sync>>,
 }
 
+/// Higher than every revision handed out before a restart.
+fn first_revision() -> u64 {
+    u64::try_from(chrono::Utc::now().timestamp_millis()).unwrap_or(1)
+}
+
 impl BibleManager {
     /// Build a fresh manager with empty broadcast/slide-output state.
     /// Mirrors the previous inline initialisation in
@@ -56,6 +71,7 @@ impl BibleManager {
         Self {
             broadcast: Arc::new(RwLock::new(None)),
             slide_output: Arc::new(RwLock::new(None)),
+            wall_order: Arc::new(Mutex::new(WallOrder::starting_at(first_revision()))),
             shown_today: Arc::new(RwLock::new(ShownToday::default())),
             suggestions: Arc::new(std::sync::Mutex::new(SuggestionList::new())),
             nlt: Arc::new(NltClient::from_env()),
