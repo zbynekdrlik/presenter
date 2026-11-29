@@ -35,11 +35,19 @@ test.describe.configure({ timeout: 180_000, retries: 0 });
 const MEDIAN_BUDGET_MS = 300;
 const SWITCH_BUDGET_MS = 1_000;
 const SWITCHES = 15;
+const BURSTS = 3;
+const BURST_TAPS = 4;
 const CPU_SLOWDOWN = 4;
 
-/** Must match state/wall_tap.rs: one attempt's limit and the first pause. */
-const ATTEMPT_TIMEOUT_MS = 2_000;
-const FIRST_PAUSE_MS = 250;
+/** Must match state/wall_tap.rs. */
+const ATTEMPT_PATIENCE_MS = 2_000;
+const TAP_LIFETIME_MS = 10_000;
+
+/**
+ * A person sees another device's change and then taps. It takes longer than
+ * the margins of the page's proof (a few ms), which a test can undercut.
+ */
+const PERSON_REACTS_MS = 500;
 
 const MOCK_RESOLUME = "http://127.0.0.1:8091";
 const TRIGGER = "**/bible/presentations/*/slides/*/trigger";
@@ -92,15 +100,26 @@ type Rig = {
   sermon: Sermon;
   errors: string[];
   card: (n: number) => Locator;
-  /** Tablet sockets, newest last; `deaf` ones pass no more frames on. */
+  /**
+   * Tablet sockets, newest last. A `deaf` one passes only heartbeats on (a
+   * silent one is replaced by the app after 5 s, in the middle of a test);
+   * what it did not pass on is in `kept`, for `flush`.
+   */
   sockets: WebSocketRoute[];
   deaf: Set<WebSocketRoute>;
+  /** Deliver everything a deaf socket kept, late. */
+  flush: (ws: WebSocketRoute) => void;
   /** The newest socket has delivered a frame (the hub beats every 1.5 s). */
   liveFrame: () => Promise<void>;
 };
 
 /** A tablet (touch) with the sermon open and a stage display, both live. */
-async function withRig(browser: Browser, count: number, run: (rig: Rig) => Promise<void>) {
+async function withRig(
+  browser: Browser,
+  count: number,
+  run: (rig: Rig) => Promise<void>,
+  beforeLoad: (tablet: Page) => Promise<void> = async () => {},
+) {
   const contexts: BrowserContext[] = [];
   const open = async (options: Parameters<Browser["newContext"]>[0]) => {
     const context = await browser.newContext({ baseURL, ...options });
@@ -126,6 +145,11 @@ async function withRig(browser: Browser, count: number, run: (rig: Rig) => Promi
 
     const sockets: WebSocketRoute[] = [];
     const deaf = new Set<WebSocketRoute>();
+    const kept = new Map<WebSocketRoute, (string | Buffer)[]>();
+    const flush = (ws: WebSocketRoute) => {
+      for (const message of kept.get(ws) ?? []) ws.send(message);
+      kept.delete(ws);
+    };
     const heard = new Set<WebSocketRoute>();
     const liveFrame = () =>
       expect.poll(() => heard.has(sockets[sockets.length - 1]), { timeout: 20_000 }).toBe(true);
@@ -133,7 +157,11 @@ async function withRig(browser: Browser, count: number, run: (rig: Rig) => Promi
       sockets.push(ws);
       const upstream = ws.connectToServer();
       upstream.onMessage((message) => {
-        if (deaf.has(ws)) return;
+        const isHeartbeat = message.toString().includes('"type":"heartbeat"');
+        if (deaf.has(ws) && !isHeartbeat) {
+          kept.set(ws, [...(kept.get(ws) ?? []), message]);
+          return;
+        }
         ws.send(message);
         heard.add(ws);
       });
@@ -142,6 +170,7 @@ async function withRig(browser: Browser, count: number, run: (rig: Rig) => Promi
     await stage.goto("/stage");
     await stage.waitForFunction(() => window.__presenterStageConnectionState === "connected");
     await expect(stage.locator("body")).toHaveAttribute("data-layout-code", "bible");
+    await beforeLoad(tablet);
     await tablet.goto("/ui/tablet");
     await tablet.locator(`[data-presentation-id="${sermon.id}"]`).tap();
     await expect(tablet.locator('[data-role="tablet-slide"]')).toHaveCount(count);
@@ -153,11 +182,32 @@ async function withRig(browser: Browser, count: number, run: (rig: Rig) => Promi
     await liveFrame();
 
     const card = (n: number) => tablet.locator(`[data-slide-id="${sermon.slides[n]}"]`);
-    await run({ tablet, stage, request, sermon, errors, card, sockets, deaf, liveFrame });
+    await run({
+      tablet,
+      stage,
+      request,
+      sermon,
+      errors,
+      card,
+      sockets,
+      deaf,
+      flush,
+      liveFrame,
+    });
     expect(errors).toEqual([]);
   } finally {
     for (const context of contexts) await context.close();
   }
+}
+
+/** Another device shows a verse, and a person has had time to see it. */
+async function operatorShows(request: APIRequestContext, stage: Page, text: string) {
+  const shown = await request.post("/bible/trigger-slide", {
+    data: { mainText: text, mainReference: "Ján 1:1" },
+  });
+  expect(shown.ok()).toBeTruthy();
+  await expect(verse(stage)).toHaveText(text);
+  await stage.waitForTimeout(PERSON_REACTS_MS);
 }
 
 const verse = (stage: Page) => stage.locator(".stage__bible-text");
@@ -313,18 +363,66 @@ const median = (values: number[]) => {
   return sorted.length % 2 === 1 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
 };
 
+type Measured = { onStage: number; inResolume: number };
+
+/**
+ * From the newest tap to slide `n` on /stage and in Resolume; `null` when the
+ * machine itself froze meanwhile (by the witness alone, never by the time).
+ */
+async function measure(rig: Rig, n: number, witness: Witness): Promise<Measured | null> {
+  const { tablet, stage, request, sermon, card } = rig;
+  const text = sermon.texts[n];
+  // Generous on purpose: a slow switch must be measured, not time out.
+  const paintedAt = (await (
+    await stage.waitForFunction((wanted) => {
+      const { __painted } = window as unknown as { __painted: Record<string, number> };
+      return Number.isFinite(__painted[wanted]) ? __painted[wanted] : false;
+    }, text)
+  ).jsonValue()) as number;
+  await expectOnWall(card(n));
+  const tappedAt = await tablet.evaluate(
+    () => (window as unknown as { __tappedAt: number }).__tappedAt,
+  );
+  await expect.poll(async () => shownInResolume(await resolumeLog(request), text)).not.toBeNull();
+  const connectedAt = shownInResolume(await resolumeLog(request), text) ?? Infinity;
+  if (await witness.frozeBetween(tappedAt, Math.max(paintedAt, connectedAt))) return null;
+  return { onStage: paintedAt - tappedAt, inResolume: connectedAt - tappedAt };
+}
+
+/** Hold the measurements to the budget; returns them as one line. */
+function checkTheBudget(what: string, measured: Measured[], atLeast: number): string {
+  expect(measured.length).toBeGreaterThanOrEqual(atLeast);
+  const lines = (["onStage", "inResolume"] as const).map((where) => {
+    const times = measured.map((one) => one[where]);
+    const rounded = times.map((time) => Math.round(time)).join(" ");
+    return { times, line: `${where} ms ${rounded} (median ${Math.round(median(times))})` };
+  });
+  const summary = `${what}: ${lines.map(({ line }) => line).join(", ")}`;
+  console.log(`[verse-switch] ${summary}`);
+  for (const { times } of lines) {
+    expect(Math.min(...times), summary).toBeGreaterThan(0);
+    expect(median(times), summary).toBeLessThanOrEqual(MEDIAN_BUDGET_MS);
+    expect(Math.max(...times), summary).toBeLessThan(SWITCH_BUDGET_MS);
+  }
+  return summary;
+}
+
 test("every verse switch is on /stage and in Resolume within the budget", async ({
   browser,
 }, testInfo) => {
-  // Up to a third more switches may replace ones the machine froze in.
-  const spare = Math.ceil(SWITCHES / 3);
-  await withRig(browser, SWITCHES + spare, async ({ tablet, stage, request, sermon, card }) => {
+  // Up to a third more switches, and one more burst, may replace ones the
+  // machine froze in.
+  const switches = SWITCHES + Math.ceil(SWITCHES / 3);
+  const slides = switches + (BURSTS + 1) * BURST_TAPS;
+  await withRig(browser, slides, async (rig) => {
+    const { tablet, stage, request, card } = rig;
     const host = await request.post("/integrations/resolume/hosts", {
       data: { label: "Verse switch", host: "127.0.0.1", port: 8091, isEnabled: true },
     });
     expect(host.ok()).toBeTruthy();
     const { id: hostId } = (await host.json()) as { id: string };
     const witness = new Witness();
+    const noVerdict = "no verdict: the machine itself froze too often; this is not a pass";
     try {
       await expect
         .poll(async () =>
@@ -338,53 +436,29 @@ test("every verse switch is on /stage and in Resolume within the budget", async 
       await watchStage(stage);
       await watchTaps(tablet);
 
-      const onStage: number[] = [];
-      const inResolume: number[] = [];
-      let frozen = 0;
-      for (let n = 0; onStage.length < SWITCHES; n += 1) {
-        expect(
-          n,
-          `no verdict: the machine itself froze during ${frozen} switches; this is not a pass`,
-        ).toBeLessThan(sermon.texts.length);
-        const text = sermon.texts[n];
+      const single: Measured[] = [];
+      for (let n = 0; single.length < SWITCHES; n += 1) {
+        expect(n, noVerdict).toBeLessThan(switches);
         await card(n).tap();
-        // Generous on purpose: a slow switch must be measured, not time out.
-        const paintedAt = (await (
-          await stage.waitForFunction((wanted) => {
-            const { __painted } = window as unknown as { __painted: Record<string, number> };
-            return Number.isFinite(__painted[wanted]) ? __painted[wanted] : false;
-          }, text)
-        ).jsonValue()) as number;
-        await expectOnWall(card(n));
-        const tappedAt = await tablet.evaluate(
-          () => (window as unknown as { __tappedAt: number }).__tappedAt,
-        );
-        await expect
-          .poll(async () => shownInResolume(await resolumeLog(request), text))
-          .not.toBeNull();
-        const connectedAt = shownInResolume(await resolumeLog(request), text) ?? Infinity;
-        const end = Math.max(paintedAt, connectedAt);
-        // By the witness alone, never by the measured time.
-        if (await witness.frozeBetween(tappedAt, end)) {
-          frozen += 1;
-          continue;
-        }
-        onStage.push(paintedAt - tappedAt);
-        inResolume.push(connectedAt - tappedAt);
+        const one = await measure(rig, n, witness);
+        if (one) single.push(one);
       }
 
-      const round = (values: number[]) => values.map((value) => Math.round(value));
-      const summary =
-        `stage ms ${round(onStage).join(" ")} (median ${Math.round(median(onStage))}), ` +
-        `Resolume ms ${round(inResolume).join(" ")} (median ${Math.round(median(inResolume))}), ` +
-        `${frozen} switches replaced`;
-      console.log(`[verse-switch] ${summary}`);
-      testInfo.annotations.push({ type: "verse-switch", description: summary });
-      for (const measured of [onStage, inResolume]) {
-        expect(measured.length).toBeGreaterThanOrEqual(10);
-        expect(Math.min(...measured), summary).toBeGreaterThan(0);
-        expect(median(measured), summary).toBeLessThanOrEqual(MEDIAN_BUDGET_MS);
-        expect(Math.max(...measured), summary).toBeLessThan(SWITCH_BUDGET_MS);
+      // Someone looks for the right verse: quick taps, only the last counts.
+      const bursts: Measured[] = [];
+      for (let n = switches; bursts.length < BURSTS; n += BURST_TAPS) {
+        expect(n, noVerdict).toBeLessThan(slides);
+        const last = n + BURST_TAPS - 1;
+        for (let tap = n; tap <= last; tap += 1) await card(tap).tap();
+        const one = await measure(rig, last, witness);
+        if (one) bursts.push(one);
+      }
+
+      for (const summary of [
+        checkTheBudget("switches", single, SWITCHES),
+        checkTheBudget("last of a burst", bursts, BURSTS),
+      ]) {
+        testInfo.annotations.push({ type: "verse-switch", description: summary });
       }
     } finally {
       await witness.stop();
@@ -393,14 +467,13 @@ test("every verse switch is on /stage and in Resolume within the budget", async 
   });
 });
 
-test("a tap is pending at once; a hung first request is dropped and sent again", async ({
+test("a tap is pending at once; a hung first request is followed and dropped", async ({
   browser,
 }) => {
   await withRig(browser, 2, async ({ tablet, stage, request, sermon, card }) => {
     const held = await holdFirst(tablet, TRIGGER, 1);
-    const cancelled = tablet.waitForEvent("requestfailed", (sent) =>
-      sent.url().includes("/trigger"),
-    );
+    const cancelled: string[] = [];
+    tablet.on("requestfailed", (sent) => cancelled.push(sent.url()));
     const started = Date.now();
     await card(0).tap();
 
@@ -408,12 +481,13 @@ test("a tap is pending at once; a hung first request is dropped and sent again",
     await expect(card(0)).not.toHaveClass(/is-active/);
     expect(await wallText(request)).toBeNull();
 
-    await cancelled;
     await expect(verse(stage)).toHaveText(sermon.texts[0]);
     const took = Date.now() - started;
-    expect(took).toBeGreaterThanOrEqual(ATTEMPT_TIMEOUT_MS);
-    expect(took).toBeLessThan(ATTEMPT_TIMEOUT_MS + FIRST_PAUSE_MS + 2_000);
+    expect(took).toBeGreaterThanOrEqual(ATTEMPT_PATIENCE_MS);
+    expect(took).toBeLessThan(2 * ATTEMPT_PATIENCE_MS);
     await expectOnWall(card(0));
+    // The second one was confirmed, so nobody waits for the first any more.
+    await expect.poll(() => cancelled).toEqual([held[0].request().url()]);
     await expect(toast(tablet)).toHaveText("Slide triggered");
 
     // The first request gets through after all: nothing happens twice.
@@ -500,10 +574,7 @@ test("another device's change beats a tap that was still on its way", async ({ b
     // A verse from another device takes the mark from the tablet's card.
     await card(0).tap();
     await expectOnWall(card(0));
-    await request.post("/bible/trigger-slide", {
-      data: { mainText: "Od operátora", mainReference: "Ján 1:1" },
-    });
-    await expect(verse(stage)).toHaveText("Od operátora");
+    await operatorShows(request, stage, "Od operátora");
     await expect(card(0)).not.toHaveClass(/is-active/);
 
     // A tap made after it applies at once.
@@ -525,10 +596,7 @@ test("taps work while the live socket is down, and the reconnect catches up", as
     await expectOnWall(card(0));
 
     // It misses another device's show; the next tap still needs one touch.
-    await request.post("/bible/trigger-slide", {
-      data: { mainText: "Od operátora", mainReference: "Ján 1:1" },
-    });
-    await expect(verse(stage)).toHaveText("Od operátora");
+    await operatorShows(request, stage, "Od operátora");
     await card(1).tap();
     await expect(verse(stage)).toHaveText(sermon.texts[1]);
     await expectOnWall(card(1));
@@ -559,21 +627,41 @@ test("taps work while the live socket is down, and the reconnect catches up", as
 
 test("a tap without any answer ends as a failure that stays visible", async ({ browser }) => {
   await withRig(browser, 2, async ({ tablet, stage, request, sermon, card }) => {
-    const held = await holdFirst(tablet, TRIGGER, 4);
+    const held = await holdFirst(tablet, TRIGGER, Infinity);
+    let cancelled = 0;
+    let mostOpen = 0;
+    tablet.on("request", () => {
+      mostOpen = Math.max(mostOpen, held.length - cancelled);
+    });
+    tablet.on("requestfailed", () => {
+      cancelled += 1;
+    });
+    const started = Date.now();
     await card(0).tap();
     await expect(card(0)).toHaveClass(/is-failed/);
-    expect(held.length).toBe(4);
+    const took = Date.now() - started;
+    expect(took).toBeGreaterThanOrEqual(TAP_LIFETIME_MS);
+    expect(took).toBeLessThan(TAP_LIFETIME_MS + ATTEMPT_PATIENCE_MS);
+    // At 0, 2, 4, 6 and 8 s, each listened to for 4 s. A browser has six
+    // connections to a server over plain http.
+    expect(held.length).toBe(5);
+    expect(mostOpen).toBeLessThanOrEqual(3);
     await expect(card(0)).not.toHaveClass(/is-active|is-pending/);
     await expect(toast(tablet)).toHaveAttribute("data-visible", "true");
     await expect(toast(tablet)).toHaveAttribute("data-variant", "error");
     await expect(toast(tablet)).toContainText("Not shown");
 
-    // Longer than a normal message stays (2.5 s).
+    // Longer than a normal message stays (2.5 s), and nothing more is sent.
     await tablet.waitForTimeout(4_000);
     await expect(toast(tablet)).toHaveAttribute("data-visible", "true");
     await expect(card(0)).toHaveClass(/is-failed/);
+    expect(held.length).toBe(5);
+    expect(await wallText(request)).toBeNull();
+    // One of them gets through after all: the server refuses it.
+    await deliverLate(request, held[0]);
     expect(await wallText(request)).toBeNull();
 
+    await tablet.unroute(TRIGGER);
     await card(1).tap();
     await expect(verse(stage)).toHaveText(sermon.texts[1]);
     await expectOnWall(card(1));
@@ -601,12 +689,13 @@ test("the next tap carries the previous tap's time and attempts", async ({ brows
 
     expect(bodies.length).toBe(3);
     const [first, retry, second] = bodies as {
-      tap: { pageId: string; seq: number; wallRevision: number };
+      tap: { pageId: string; seq: number; serverId: string; tappedAfter: number };
       previousTap?: { seq: number; roundTripMs: number; attempts: number; outcome: string };
     }[];
     expect(retry).toEqual(first);
     expect(first.previousTap).toBeUndefined();
-    expect(first.tap.wallRevision, "read when the page loaded").toBeGreaterThan(0);
+    expect(first.tap.serverId, "read when the page loaded").not.toBe("");
+    expect(first.tap.tappedAfter).toBeGreaterThan(0);
     expect(second.tap.pageId).toBe(first.tap.pageId);
     expect(second.tap.seq).toBeGreaterThan(first.tap.seq);
     expect(second.previousTap).toMatchObject({
@@ -615,8 +704,8 @@ test("the next tap carries the previous tap's time and attempts", async ({ brows
       outcome: "confirmed",
     });
     const measured = second.previousTap?.roundTripMs ?? 0;
-    expect(measured).toBeGreaterThanOrEqual(ATTEMPT_TIMEOUT_MS);
-    expect(measured).toBeLessThan(ATTEMPT_TIMEOUT_MS + FIRST_PAUSE_MS + 2_000);
+    expect(measured).toBeGreaterThanOrEqual(ATTEMPT_PATIENCE_MS);
+    expect(measured).toBeLessThan(2 * ATTEMPT_PATIENCE_MS);
 
     // A new page load is a new page for the server.
     await tablet.reload();
@@ -625,6 +714,197 @@ test("the next tap carries the previous tap's time and attempts", async ({ brows
     await expect(verse(stage)).toHaveText(sermon.texts[0]);
     const reloaded = bodies[3] as typeof first;
     expect(reloaded.tap.pageId).not.toBe(first.tap.pageId);
+  });
+});
+
+test("a newer tap wins when the event of an older change arrives after it", async ({
+  browser,
+}) => {
+  await withRig(browser, 1, async (rig) => {
+    const { tablet, stage, request, sermon, card, sockets, deaf, flush } = rig;
+    const stalled = sockets[sockets.length - 1];
+    deaf.add(stalled);
+    await operatorShows(request, stage, "Od operátora");
+    // The stalled socket delivers it between the tap and its answer.
+    await tablet.route(TRIGGER, async (route) => {
+      flush(stalled);
+      await tablet.waitForTimeout(100);
+      await route.continue();
+    });
+    await card(0).tap();
+    await expect(verse(stage)).toHaveText(sermon.texts[0]);
+    await expectOnWall(card(0));
+    await expect(toast(tablet)).toHaveText("Slide triggered");
+  });
+});
+
+test("a newer tap wins after a missed change and a lost first attempt", async ({ browser }) => {
+  await withRig(browser, 1, async (rig) => {
+    const { tablet, stage, request, sermon, card, sockets, deaf } = rig;
+    deaf.add(sockets[sockets.length - 1]);
+    await operatorShows(request, stage, "Od operátora");
+    await holdFirst(tablet, TRIGGER, 1);
+    await card(0).tap();
+    await expect(verse(stage)).toHaveText(sermon.texts[0]);
+    await expectOnWall(card(0));
+    await expect(toast(tablet)).toHaveText("Slide triggered");
+  });
+});
+
+/** Answer every trigger only `ms` after the server did. */
+async function delayAnswers(tablet: Page, ms: number): Promise<{ answers: () => number }> {
+  let answers = 0;
+  await tablet.route(TRIGGER, async (route) => {
+    const response = await route.fetch();
+    await new Promise((resolve) => setTimeout(resolve, ms));
+    answers += 1;
+    // The tap may have ended meanwhile, and with it this request.
+    await route.fulfill({ response }).catch(() => {});
+  });
+  return { answers: () => answers };
+}
+
+test("the first tap of a page that knows nothing yet wins over slow answers", async ({
+  browser,
+}) => {
+  await withRig(
+    browser,
+    1,
+    async ({ tablet, stage, sermon, card }) => {
+      await delayAnswers(tablet, 1_100);
+      await card(0).tap();
+      await expect(verse(stage)).toHaveText(sermon.texts[0]);
+      await expectOnWall(card(0));
+      await expect(toast(tablet)).toHaveText("Slide triggered");
+    },
+    // The read of the wall at the start of the page never comes back.
+    async (tablet) => tablet.route("**/bible/wall", () => {}),
+  );
+});
+
+test("answers slightly slower than the next attempt are no failure", async ({ browser }) => {
+  await withRig(browser, 1, async (rig) => {
+    const { tablet, stage, request, sermon, card, sockets, deaf } = rig;
+    // Without live events only an answer can confirm the tap.
+    deaf.add(sockets[sockets.length - 1]);
+    await delayAnswers(tablet, ATTEMPT_PATIENCE_MS + 300);
+    const started = Date.now();
+    await card(0).tap();
+    await expect(verse(stage)).toHaveText(sermon.texts[0]);
+    const shown = await (await request.get("/bible/active")).json();
+    await expectOnWall(card(0));
+    expect(Date.now() - started).toBeLessThan(2 * ATTEMPT_PATIENCE_MS);
+    await expect(toast(tablet)).toHaveText("Slide triggered");
+    await tablet.waitForTimeout(ATTEMPT_PATIENCE_MS);
+    await expectOnWall(card(0));
+    // The second attempt did not show it again.
+    expect(await (await request.get("/bible/active")).json()).toEqual(shown);
+  });
+});
+
+test("a late event takes back a failure that was none", async ({ browser }) => {
+  await withRig(browser, 1, async (rig) => {
+    const { tablet, stage, sermon, card, sockets, deaf, flush } = rig;
+    const stalled = sockets[sockets.length - 1];
+    deaf.add(stalled);
+    // The server shows the verse, but no answer ever comes back.
+    await tablet.route(TRIGGER, async (route) => {
+      await route.fetch();
+    });
+    await card(0).tap();
+    await expect(verse(stage)).toHaveText(sermon.texts[0]);
+    await expect(card(0)).toHaveClass(/is-failed/);
+    await expect(toast(tablet)).toContainText("Not shown");
+
+    flush(stalled);
+    await expectOnWall(card(0));
+    await expect(toast(tablet)).toHaveText("Slide triggered");
+    await expect(toast(tablet)).toHaveAttribute("data-variant", "success");
+  });
+});
+
+test("a tap is never sent after the tablet slept past its deadline", async ({ browser }) => {
+  await withRig(
+    browser,
+    2,
+    async ({ tablet, stage, request, sermon, card }) => {
+      const held = await holdFirst(tablet, TRIGGER, 1);
+      await card(0).tap();
+      await expect(card(0)).toHaveClass(/is-pending/);
+      await expect.poll(() => held.length).toBe(1);
+      let sent = 0;
+      tablet.on("request", (request) => {
+        if (request.url().includes("/trigger")) sent += 1;
+      });
+
+      // Like a closed lid: every timer that was due fires at once.
+      await tablet.clock.fastForward(TAP_LIFETIME_MS + 1_000);
+      await tablet.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+
+      await expect(card(0)).toHaveClass(/is-failed/);
+      await expect(toast(tablet)).toContainText("Not shown");
+      await stage.waitForTimeout(1_000);
+      expect(sent).toBe(0);
+      expect(await wallText(request)).toBeNull();
+
+      await card(1).tap();
+      await expect(verse(stage)).toHaveText(sermon.texts[1]);
+      await expectOnWall(card(1));
+    },
+    async (tablet) => tablet.clock.install(),
+  );
+});
+
+test("a restarted server shows the tap and is not another device", async ({
+  browser,
+}, testInfo) => {
+  const config = deriveTestConfig(testInfo);
+  // While the server is down, whatever the tablet sends waits (a refused
+  // connection would be an error in its console); the tap is sent first.
+  let up: Promise<void> = Promise.resolve();
+  await withRig(browser, 2, async (rig) => {
+    const { tablet, stage, request, sermon, card, sockets, deaf } = rig;
+    await card(0).tap();
+    await expect(verse(stage)).toHaveText(sermon.texts[0]);
+    await expectOnWall(card(0));
+    const before = (await (await request.get("/bible/wall")).json()) as { serverId: string };
+    await stage.goto("about:blank");
+
+    let started = () => {};
+    up = new Promise((resolve) => {
+      started = resolve;
+    });
+    await tablet.route("**/*", async (route) => {
+      await up;
+      // A read that reached its own limit meanwhile is already cancelled.
+      await route.continue().catch(() => {});
+    });
+    // The page hears nothing from the new server before its tap.
+    deaf.add(sockets[sockets.length - 1]);
+    await tablet.routeWebSocket(/\/live\/ws/, () => {});
+    await stopServer(server);
+    server = await startTestServer(config.port, config.dbUrl, config.oscPort);
+    const after = (await (await request.get("/bible/wall")).json()) as {
+      serverId: string;
+      changedAt: number;
+    };
+    expect(after.serverId).not.toBe(before.serverId);
+    expect(after.changedAt, "the wall starts empty").toBe(0);
+    expect(await wallText(request)).toBeNull();
+
+    const taps: { serverId: string }[] = [];
+    tablet.on("request", (sent) => {
+      if (sent.url().includes("/trigger")) taps.push(sent.postDataJSON().tap);
+    });
+    await card(1).tap();
+    await expect(card(1)).toHaveClass(/is-pending/);
+    started();
+
+    await expect.poll(() => wallText(request)).toBe(sermon.texts[1]);
+    await expectOnWall(card(1));
+    await expect(card(0)).not.toHaveClass(/is-active/);
+    await expect(toast(tablet)).toHaveText("Slide triggered");
+    expect(taps.map((tap) => tap.serverId)).toEqual([before.serverId, after.serverId]);
   });
 });
 
