@@ -192,7 +192,25 @@ jobs:
       # #1011: prepared but off: PP_TLS_NAME stays unset until SNV is proven.
       tls_name: ${{ vars.PP_TLS_NAME }}
       acme_directory: ${{ vars.PP_ACME_DIRECTORY }}
-      tls_check_address: ${{ vars.PP_TLS_CHECK_ADDRESS }}
       # #470/#538: PP's stage TV opens PP; #555: PP pulls songs from SNV over tailscale.
       stage_url: ${{ vars.PP_STAGE_URL || 'http://10.77.8.205/stage' }}
       sync_peer_url: http://100.122.204.47
+
+  # #1011: local HTTPS as a church device gets it, from the runner (another machine on the
+  # LAN): opt-in once the router entry exists. A job of its own, so a failure here never
+  # stops a later site's deploy.
+  verify-https-pp:
+    name: Verify local HTTPS on PP (#1011)
+    needs: deploy-pp
+    if: ${{ vars.PP_TLS_CHECK_ADDRESS != '' }}
+    runs-on: self-hosted
+    permissions:
+      contents: read
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify local HTTPS
+        env:
+          TLS_NAME: ${{ vars.PP_TLS_NAME }}
+          TLS_ADDRESS: ${{ vars.PP_TLS_CHECK_ADDRESS }}
+        run: bash scripts/deploy/check_local_https.sh

@@ -72,11 +72,6 @@ on:
         type: string
         required: false
         default: ""
-      tls_check_address:
-        description: "#1011: the site's LAN address, set only while the church router's entry for tls_name exists: the last step then checks local HTTPS there; empty = no check"
-        type: string
-        required: false
-        default: ""
       stage_url:
         description: "#538: the URL the site's stage TVs open (PRESENTER_ANDROID_STAGE_URL); a hardware site needs one"
         type: string
@@ -1063,45 +1058,3 @@ jobs:
             exit 1
           fi
           echo "Running RUST_LOG matches the unit: $expected"
-
-      # #1011: local HTTPS as a church device gets it: the real name at the LAN address, with the
-      # certificate checked (never `-k`). Opt-in by its own variable, which is set only once the
-      # router entry exists, so it never blocks the first certificate. It is the LAST step: it
-      # skips no other step of this deploy. To deploy a repair without it, delete the variable.
-      # curl's own roots are newer than an old iPad's, so the server's own state counts too.
-      - name: Verify local HTTPS (skipped if its variable is unset)
-        if: ${{ inputs.hardware }}
-        env:
-          TLS_NAME: ${{ inputs.tls_name }}
-          TLS_ADDRESS: ${{ inputs.tls_check_address }}
-        run: |
-          set -euo pipefail
-          if [ -z "$TLS_ADDRESS" ]; then
-            echo "No local HTTPS check (its variable is unset)"
-            exit 0
-          fi
-          case "$TLS_ADDRESS" in *[!0-9.]*) echo "::error::tls_check_address must be an IPv4 address"; exit 1 ;; esac
-          case "$TLS_NAME" in
-            '') echo "::error::local HTTPS is off, but its check is on: while the router entry exists, church devices cannot open the app"; exit 1 ;;
-            *[!a-z0-9.-]*) echo "::error::tls_name must be a lowercase host name"; exit 1 ;;
-          esac
-          get() {
-            ssh -n deploy-target "curl -sS --fail --noproxy '*' --max-time 10 --resolve '$TLS_NAME:443:$TLS_ADDRESS' 'https://$TLS_NAME$1'"
-          }
-          HEALTH=""
-          for _ in $(seq 1 30); do
-            if HEALTH=$(get /healthz); then break; fi
-            HEALTH=""
-            sleep 2
-          done
-          if [ -z "$HEALTH" ]; then
-            echo "::error::local HTTPS does not answer with a valid certificate: if it cannot be repaired now, do the rollback in docs/cloudflare-tunnel-setup.md (the router entry first)"
-            exit 1
-          fi
-          get /ui/tablet > /dev/null
-          STATE=$(python3 -c 'import json, sys; print(json.load(sys.stdin)["https"]["state"])' <<< "$HEALTH")
-          case "$STATE" in
-            serving) echo "Local HTTPS: serving, with a valid certificate" ;;
-            certificateExpiring | renewalHeld | taskFailed) echo "::warning::local HTTPS works, but needs a person: $STATE (see https.problem on /healthz)" ;;
-            *) echo "::error::local HTTPS answers, but its state is $STATE (see https.problem on /healthz)"; exit 1 ;;
-          esac
