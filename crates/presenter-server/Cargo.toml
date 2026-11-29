@@ -70,6 +70,17 @@ rtrb = "0.3"
 # client of the #471 test), with rustls + the webpki root set (reqwest's).
 tokio-tungstenite = { version = "0.29", features = ["rustls-tls-webpki-roots"] }
 qrcode = { version = "0.14", default-features = false, features = ["svg"] }
+# #1011: local HTTPS. The listener is axum-server's rustls acceptor (0.9: it
+# reports failed TLS handshakes); rustls on ring, TLS 1.2 + 1.3 (both already
+# in the lock through reqwest / tungstenite, never a second crypto library).
+axum-server = { version = "0.9.2", default-features = false, features = ["tls-rustls-no-provider"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+# #1011: the ACME protocol (Let's Encrypt), over our reqwest client (its own
+# hyper client has no time-outs and pulls in a second TLS stack); rcgen = the
+# key + CSR, time + x509-parser = the renewal information (RFC 9773).
+instant-acme = { version = "0.8.5", default-features = false, features = ["ring", "rcgen", "time", "x509-parser"] }
+# #1011: a certificate's names, validity and issuer.
+x509-parser = "0.18"
 
 [features]
 default = []
@@ -119,4 +130,10 @@ wiremock = "0.6"
 tempfile = "3.10"
 # #915: test Access keys are generated at runtime, never committed.
 rsa = { version = "0.9", features = ["getrandom"] }
+# #1011: the fake CA signs real CSRs (rcgen) and checks every JWS (ring); the
+# TLS client of the HTTPS tests trusts only that CA and names the host by SNI.
+rcgen = { version = "0.14", default-features = false, features = ["pem", "ring", "x509-parser"] }
+ring = "0.17"
+time = "0.3"
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
 

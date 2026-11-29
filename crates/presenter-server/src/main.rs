@@ -3,6 +3,7 @@
 
 use anyhow::Context;
 use presenter_server::config::ServerConfig;
+use presenter_server::https;
 use presenter_server::router::build_router;
 use presenter_server::state::AppState;
 use std::net::SocketAddr;
@@ -47,6 +48,8 @@ async fn main() -> anyhow::Result<()> {
     let config = ServerConfig::load()?;
     let startup_mode = config.startup_mode;
     let addr: SocketAddr = SocketAddr::from(([0, 0, 0, 0], config.http.port));
+    // #1011: local HTTPS, off unless a name is set (always off in validate mode).
+    let https = https::Https::from_env(startup_mode, &config.database.url);
     // #771: in validate (schema-probe) mode, `from_config` runs migrations +
     // opens the DB but starts no integrations. Any error here is therefore a
     // DB/migration failure — emit a STABLE, greppable marker so the deploy
@@ -81,7 +84,7 @@ async fn main() -> anyhow::Result<()> {
     // #830/#778: re-derive stored font weights, then warm verdicts (background).
     state.spawn_stream_font_startup();
 
-    let app = build_router(state.clone());
+    let app = https::with_status(build_router(state.clone()), https.as_ref());
 
     let listener = TcpListener::bind(addr)
         .await
@@ -125,6 +128,9 @@ async fn main() -> anyhow::Result<()> {
     // guest page (never in validate mode). Its failure never stops the app.
     if startup_mode.starts_integrations() {
         spawn_guest_listener(&state, addr).await;
+        // #1011: the same MAIN router on 443, in its own tasks: nothing that
+        // fails there stops or delays this port.
+        https::spawn(https, addr.ip(), app.clone());
     }
     serve_with_peer_addr(listener, app).await
 }

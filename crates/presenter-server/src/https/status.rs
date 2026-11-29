@@ -1,0 +1,204 @@
+//! What `/healthz` says about the local HTTPS listener (#1011): a failure there
+//! never touches port 80, so this is where it shows. No secret ever gets here
+//! (the errors pass through `redact` first).
+
+use std::sync::{Arc, Mutex, PoisonError};
+
+use chrono::{DateTime, SecondsFormat};
+use serde_json::{json, Value};
+
+use super::cert::CertInfo;
+
+const DAY_SECS: i64 = 24 * 60 * 60;
+
+/// The state shared by the listener, the certificate keeper and `/healthz`.
+#[derive(Clone)]
+pub struct HttpsStatus(Arc<Mutex<Inner>>);
+
+#[derive(Default)]
+struct Inner {
+    name: Option<String>,
+    port: Option<u16>,
+    /// Why HTTPS is off although a name is set.
+    misconfigured: Option<String>,
+    listening: bool,
+    listen_error: Option<String>,
+    certificate: Option<CertInfo>,
+    /// A problem with the stored files.
+    store_error: Option<String>,
+    renewal: Renewal,
+}
+
+/// The certificate keeper's side.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(super) struct Renewal {
+    pub(super) has_token: bool,
+    pub(super) failures: u32,
+    pub(super) last_error: Option<String>,
+    /// Unix seconds: when the current certificate is due.
+    pub(super) due_at: Option<i64>,
+    /// Unix seconds: the earliest next attempt, while one is due.
+    pub(super) next_attempt_at: Option<i64>,
+}
+
+impl HttpsStatus {
+    pub(super) fn new(name: &str, port: u16) -> Self {
+        Self(Arc::new(Mutex::new(Inner {
+            name: Some(name.to_string()),
+            port: Some(port),
+            ..Inner::default()
+        })))
+    }
+
+    pub(super) fn misconfigured(reason: &str) -> Self {
+        Self(Arc::new(Mutex::new(Inner {
+            misconfigured: Some(reason.to_string()),
+            ..Inner::default()
+        })))
+    }
+
+    fn update(&self, change: impl FnOnce(&mut Inner)) {
+        change(&mut self.0.lock().unwrap_or_else(PoisonError::into_inner));
+    }
+
+    /// `Ok` = listening; `Err` = why not.
+    pub(super) fn set_listening(&self, result: Result<(), String>) {
+        self.update(|inner| {
+            inner.listening = result.is_ok();
+            inner.listen_error = result.err();
+        });
+    }
+
+    pub(super) fn set_certificate(&self, info: CertInfo) {
+        self.update(|inner| inner.certificate = Some(info));
+    }
+
+    pub(super) fn set_store_error(&self, error: Option<String>) {
+        self.update(|inner| inner.store_error = error);
+    }
+
+    pub(super) fn set_renewal(&self, renewal: Renewal) {
+        self.update(|inner| inner.renewal = renewal);
+    }
+
+    /// The `https` object of `/healthz` at `now` (Unix seconds).
+    pub(crate) fn to_json(&self, now: i64) -> Value {
+        let inner = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(reason) = &inner.misconfigured {
+            return json!({ "state": "misconfigured", "error": reason });
+        }
+        let certificate = inner.certificate.as_ref().map(|info| {
+            json!({
+                "notAfter": rfc3339(info.not_after),
+                "daysLeft": (info.not_after - now).div_euclid(DAY_SECS),
+                "root": info.root,
+            })
+        });
+        json!({
+            "state": inner.state(now),
+            "name": inner.name,
+            "port": inner.port,
+            "listenError": inner.listen_error,
+            "certificate": certificate,
+            "storeError": inner.store_error,
+            "renewal": {
+                "hasToken": inner.renewal.has_token,
+                "failures": inner.renewal.failures,
+                "lastError": inner.renewal.last_error,
+                "dueAt": inner.renewal.due_at.and_then(rfc3339),
+                "nextAttemptAt": inner.renewal.next_attempt_at.and_then(rfc3339),
+            },
+        })
+    }
+}
+
+impl Inner {
+    fn state(&self, now: i64) -> &'static str {
+        match &self.certificate {
+            None => "noCertificate",
+            Some(_) if !self.listening => "notListening",
+            Some(info) if now >= info.not_after || now < info.not_before => "certificateNotValid",
+            Some(_) => "serving",
+        }
+    }
+}
+
+fn rfc3339(unix: i64) -> Option<String> {
+    DateTime::from_timestamp(unix, 0).map(|at| at.to_rfc3339_opts(SecondsFormat::Secs, true))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const NOW: i64 = 1_800_000_000;
+
+    fn info() -> CertInfo {
+        CertInfo {
+            not_before: NOW - DAY_SECS,
+            not_after: NOW + 10 * DAY_SECS + 5,
+            root: "ISRG Root X1".into(),
+        }
+    }
+
+    #[test]
+    fn the_state_goes_from_no_certificate_to_serving_to_expired() {
+        let status = HttpsStatus::new("app.example.org", 443);
+        let state = |now| status.to_json(now)["state"].clone();
+        assert_eq!(state(NOW), "noCertificate");
+        assert_eq!(status.to_json(NOW)["certificate"], Value::Null);
+        status.set_certificate(info());
+        assert_eq!(state(NOW), "notListening");
+        status.set_listening(Err("address in use".into()));
+        assert_eq!(state(NOW), "notListening");
+        assert_eq!(status.to_json(NOW)["listenError"], "address in use");
+        status.set_listening(Ok(()));
+        let body = status.to_json(NOW);
+        assert_eq!(body["state"], "serving");
+        assert_eq!(body["listenError"], Value::Null);
+        assert_eq!(body["name"], "app.example.org");
+        assert_eq!(body["port"], 443);
+        assert_eq!(
+            body["certificate"],
+            json!({ "notAfter": "2027-01-25T08:00:05Z", "daysLeft": 10, "root": "ISRG Root X1" })
+        );
+        assert_eq!(state(NOW + 11 * DAY_SECS), "certificateNotValid");
+        assert_eq!(
+            status.to_json(NOW + 11 * DAY_SECS)["certificate"]["daysLeft"],
+            -1
+        );
+        assert_eq!(state(NOW - 2 * DAY_SECS), "certificateNotValid");
+    }
+
+    #[test]
+    fn the_renewal_and_the_store_problem_show() {
+        let status = HttpsStatus::new("app.example.org", 443);
+        status.set_store_error(Some("broken".into()));
+        status.set_renewal(Renewal {
+            has_token: true,
+            failures: 2,
+            last_error: Some("why".into()),
+            due_at: Some(NOW),
+            next_attempt_at: Some(NOW + 60),
+        });
+        let body = status.to_json(NOW);
+        assert_eq!(body["storeError"], "broken");
+        assert_eq!(
+            body["renewal"],
+            json!({
+                "hasToken": true, "failures": 2, "lastError": "why",
+                "dueAt": "2027-01-15T08:00:00Z", "nextAttemptAt": "2027-01-15T08:01:00Z",
+            })
+        );
+        status.set_store_error(None);
+        assert_eq!(status.to_json(NOW)["storeError"], Value::Null);
+    }
+
+    #[test]
+    fn a_bad_setting_shows_its_reason_only() {
+        assert_eq!(
+            HttpsStatus::misconfigured("the port").to_json(NOW),
+            json!({ "state": "misconfigured", "error": "the port" })
+        );
+    }
+}
