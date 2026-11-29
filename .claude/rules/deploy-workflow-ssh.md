@@ -74,6 +74,11 @@ the PREVIOUS job's alias — SNV prod (10.77.9.205). Harmless only because auth 
   is a "service deploy" by `systemctl enable ${{ env.SERVICE_NAME }}`: keep that `enable … && start`
   shape in a new deploy job, or it is not checked.
 
+- **The `PRESENTER_ACME_DNS_TOKEN` secret lives in one step only** (invariant 8, #1011): "Configure
+  local HTTPS" of deploy-site.yml (`if: inputs.hardware`, before the start), equal to `TLS_STEP_ENV` /
+  `TLS_STEP_RUN` in the checker. It writes the 0600 `tls.env` only when the site's `tls_name` is set, and
+  removes the file otherwise. `test_deploy_site_workflow.py` runs the real script with a fake `ssh`.
+
 ## One reusable site deploy (#918)
 
 - **deploy.yml only CALLS `deploy-site.yml` (`workflow_call`) once per site**: SNV (`hardware: true`,
