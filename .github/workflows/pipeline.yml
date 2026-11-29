@@ -1871,6 +1871,9 @@ jobs:
           echo "URL: http://10.77.8.134:8080"
           ssh deploy-target "systemctl status ${{ env.SERVICE_NAME }} --no-pager" || true
 
+      # #1009: a running tunnel whose token did not change is left alone (the reinstall on every
+      # deploy cut the public hostname for 90 s during the 2026-11-29 service). The token goes
+      # over ssh stdin in front of the script, never into an ssh argument.
       - name: Install & configure cloudflared (skipped if vars unset)
         if: ${{ vars.CLOUDFLARED_TUNNEL_ID_DEV != '' && vars.CLOUDFLARED_HOSTNAME_DEV != '' }}
         env:
@@ -1881,16 +1884,10 @@ jobs:
             echo "::error::CLOUDFLARED_CREDS_DEV secret is empty. Register the tunnel token in repo settings."
             exit 1
           fi
-          ssh deploy-target "set -euo pipefail
-            if ! command -v cloudflared >/dev/null 2>&1; then
-              wget -q https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64.deb -O /tmp/cf.deb
-              sudo dpkg -i /tmp/cf.deb
-              rm /tmp/cf.deb
-            fi
-            sudo cloudflared service uninstall 2>/dev/null || true
-            sudo cloudflared service install ${TUNNEL_TOKEN}
-            sudo systemctl enable --now cloudflared
-          "
+          {
+            printf 'CLOUDFLARED_TOKEN=%q\n' "$TUNNEL_TOKEN"
+            cat scripts/deploy/ensure_cloudflared.sh
+          } | ssh deploy-target "sudo bash -s -- service"
 
   # The Companion module is NOT deployed from here (#850): Companion runs only on the
   # production hosts, so a dev push restarted the operators' Companion on SNV and PP.

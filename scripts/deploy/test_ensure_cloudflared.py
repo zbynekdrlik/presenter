@@ -271,6 +271,13 @@ class ServiceTunnelTests(HostModel):
             self.assertNotEqual(result.returncode, 0)
             self.assert_untouched(pid)
 
+    def test_a_trailing_newline_in_the_secret_is_the_same_token(self) -> None:
+        self.install(OLD)
+        pid = self.pid()
+        result = self.deploy(f"$'{OLD}\\n'")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assert_untouched(pid)
+
     def test_a_comment_with_another_token_is_not_a_conflict(self) -> None:
         self.install(OLD, drop_in=f"# was --token {OTHER}\n{HTTP2.format(OLD)}")
         pid = self.pid()

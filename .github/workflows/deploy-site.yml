@@ -887,6 +887,9 @@ jobs:
 
       # SNV (vars/secret suffix PROD) and PP (#1004, suffix PP) — each its own tunnel token,
       # chosen in the shell by the site name (never another site's token as a fallback).
+      # #1009: a running tunnel whose token did not change is left alone (the reinstall on every
+      # deploy cut the public hostname for 90 s during the 2026-11-29 service). The token goes
+      # over ssh stdin in front of the script, never into an ssh argument.
       - name: Install & configure cloudflared (skipped if vars unset)
         if: ${{ inputs.site == 'SNV' && vars.CLOUDFLARED_TUNNEL_ID_PROD != '' && vars.CLOUDFLARED_HOSTNAME_PROD != '' || inputs.site == 'PP' && vars.CLOUDFLARED_TUNNEL_ID_PP != '' && vars.CLOUDFLARED_HOSTNAME_PP != '' }}
         env:
@@ -905,21 +908,16 @@ jobs:
             echo "::error::$SECRET_NAME secret is empty. Register the tunnel token in repo settings."
             exit 1
           fi
-          ssh deploy-target "set -euo pipefail
-            if ! command -v cloudflared >/dev/null 2>&1; then
-              wget -q https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64.deb -O /tmp/cf.deb
-              sudo dpkg -i /tmp/cf.deb
-              rm /tmp/cf.deb
-            fi
-            sudo cloudflared service uninstall 2>/dev/null || true
-            sudo cloudflared service install ${TUNNEL_TOKEN}
-            sudo systemctl enable --now cloudflared
-          "
+          {
+            printf 'CLOUDFLARED_TOKEN=%q\n' "$TUNNEL_TOKEN"
+            cat scripts/deploy/ensure_cloudflared.sh
+          } | ssh deploy-target "sudo bash -s -- service"
 
       # #918: PRBA's public tunnel (prba.newlevel.media, no Access app). Its own unit, never
       # `cloudflared service install`: that installs THE `cloudflared.service` and would replace
       # any other tunnel on the host. The token reaches the host over ssh stdin into a 0600
       # root-only EnvironmentFile (cloudflared reads TUNNEL_TOKEN from the environment).
+      # #1009: restarted only when the token or the unit changed, or it is not running.
       - name: Configure the PRBA tunnel (skipped if vars unset)
         if: ${{ inputs.site == 'PRBA' && vars.CLOUDFLARED_TUNNEL_ID_PRBA != '' && vars.CLOUDFLARED_HOSTNAME_PRBA != '' }}
         env:
@@ -930,21 +928,11 @@ jobs:
             echo "::error::CLOUDFLARED_CREDS_PRBA secret is empty. Register the tunnel token in repo settings."
             exit 1
           fi
-          ssh deploy-target "command -v cloudflared >/dev/null" || {
-            echo "::error::cloudflared is not installed on ${{ inputs.site }}"
-            exit 1
-          }
-          printf 'TUNNEL_TOKEN=%s\n' "$TUNNEL_TOKEN" |
-            ssh deploy-target "sudo install -d -m 755 ${{ env.ETC_DIR }} && sudo sh -c 'umask 077 && cat > ${{ env.ETC_DIR }}/cloudflared.env'"
           scp -i ~/.ssh/id_deploy scripts/deploy/cloudflared-prba.service deploy-target:/tmp/cloudflared-prba.service
-          ssh deploy-target "set -euo pipefail
-            sudo sed -i \"s#^ExecStart=.*#ExecStart=\$(command -v cloudflared) tunnel --no-autoupdate run#\" /tmp/cloudflared-prba.service
-            sudo cp /tmp/cloudflared-prba.service /etc/systemd/system/
-            sudo systemctl daemon-reload
-            sudo systemctl enable cloudflared-prba
-            sudo systemctl restart cloudflared-prba
-            sleep 3
-            systemctl is-active --quiet cloudflared-prba"
+          {
+            printf 'CLOUDFLARED_TOKEN=%q\n' "$TUNNEL_TOKEN"
+            cat scripts/deploy/ensure_cloudflared.sh
+          } | ssh deploy-target "sudo bash -s -- prba ${{ env.ETC_DIR }} /tmp/cloudflared-prba.service"
 
       # #851 D1: AFTER the swap and the /healthz wait, never before. Until the
       # swap ${{ env.DEPLOY_DIR }}/ingest_bibles is the PREVIOUS release's binary
