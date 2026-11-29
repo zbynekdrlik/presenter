@@ -338,8 +338,29 @@ body.tablet {
   box-shadow: 0 14px 30px rgba(56, 189, 248, 0.38);
 }
 
-.tablet-slide.is-loading {
-  opacity: 0.6;
+/* #1009: tapped and sent, not confirmed yet. Amber and dashed, so it can't be
+   taken for the solid blue "on the wall". No transition: it must show at once. */
+.tablet-slide.is-pending,
+.tablet-slide.is-failed {
+  transition: none;
+}
+
+.tablet-slide.is-pending {
+  border: 1px dashed #fbbf24;
+  box-shadow: 0 0 0 3px rgba(251, 191, 36, 0.55);
+}
+
+.tablet-slide.is-failed {
+  border-color: #f87171;
+  box-shadow: 0 0 0 3px rgba(248, 113, 113, 0.7);
+}
+
+.tablet-clear-btn.is-pending {
+  box-shadow: 0 0 0 3px rgba(251, 191, 36, 0.75);
+}
+
+.tablet-clear-btn.is-failed {
+  box-shadow: 0 0 0 3px #f8fafc;
 }
 
 /* Reference header - now at top, bigger and prominent */
@@ -432,6 +453,11 @@ body.tablet {
 .tablet-toast[data-visible="true"] {
   opacity: 1;
   transform: translateY(0);
+}
+
+/* #1009: a failure must not look like "Slide triggered". */
+.tablet-toast[data-variant="error"] {
+  background: #7f1d1d;
 }
 
 /* --- Timer bar --- */

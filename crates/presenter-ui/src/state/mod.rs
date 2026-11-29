@@ -33,6 +33,7 @@ pub mod study_word;
 pub mod tablet;
 pub mod ui_usage;
 pub mod view_nav;
+pub mod wall_tap;
 
 use leptos::prelude::*;
 use presenter_core::{

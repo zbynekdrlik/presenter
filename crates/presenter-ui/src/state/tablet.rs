@@ -5,6 +5,7 @@ use wasm_bindgen::{JsCast, UnwrapThrowExt};
 
 use crate::api::bible::{BiblePresentationSummary, BibleSlideDto};
 use crate::state::session;
+use crate::state::wall_tap::TapAction;
 
 const DEFAULT_SCALE: u32 = 100;
 const SCALE_KEY: &str = "tablet-scale";
@@ -23,6 +24,10 @@ pub struct TabletContext {
     pub toast_variant: RwSignal<String>,
     pub toast_timer_handle: RwSignal<Option<i32>>,
     pub active_slide_id: RwSignal<Option<String>>,
+    /// #1009: tapped, not confirmed yet. Never a sign of what is on the wall.
+    pub pending_tap: RwSignal<Option<TapAction>>,
+    /// #1009: the last tap when it failed; kept until the next tap.
+    pub failed_tap: RwSignal<Option<TapAction>>,
     pub ws_connected: RwSignal<bool>,
     pub timers: RwSignal<Option<TimersOverview>>,
 }
@@ -48,6 +53,8 @@ impl TabletContext {
             slides_cache: RwSignal::new(HashMap::new()),
             active_broadcast: RwSignal::new(None),
             active_slide_id: RwSignal::new(None),
+            pending_tap: RwSignal::new(None),
+            failed_tap: RwSignal::new(None),
             sidebar_open: RwSignal::new(true),
             text_scale: RwSignal::new(saved_scale),
             toast_message: RwSignal::new(None),
@@ -58,15 +65,25 @@ impl TabletContext {
         }
     }
 
-    pub fn show_toast(&self, msg: &str, variant: &str) {
-        // Cancel previous timer
+    /// Show a message until [`Self::hide_toast`] or the next one (#1009).
+    pub fn show_lasting_toast(&self, msg: &str, variant: &str) {
+        self.hide_toast();
+        self.toast_variant.set(variant.to_string());
+        self.toast_message.set(Some(msg.to_string()));
+    }
+
+    pub fn hide_toast(&self) {
         if let Some(handle) = self.toast_timer_handle.get_untracked() {
             let window = web_sys::window().expect_throw("no window");
             window.clear_timeout_with_handle(handle);
+            self.toast_timer_handle.set(None);
         }
+        self.toast_message.set(None);
+    }
 
-        self.toast_variant.set(variant.to_string());
-        self.toast_message.set(Some(msg.to_string()));
+    /// Show a message for 2.5 s.
+    pub fn show_toast(&self, msg: &str, variant: &str) {
+        self.show_lasting_toast(msg, variant);
 
         let toast = self.toast_message;
         let timer_handle_sig = self.toast_timer_handle;

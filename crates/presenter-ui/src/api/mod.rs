@@ -4,6 +4,7 @@ pub mod bookmarks;
 pub mod guest;
 pub mod interpreter_tips;
 pub mod libraries;
+pub mod limited;
 pub mod listen;
 pub mod ndi;
 pub mod network;

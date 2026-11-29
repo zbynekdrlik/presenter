@@ -7,17 +7,25 @@ use crate::api::sermons;
 use crate::components::info_popover::InfoPopover;
 use crate::components::version_label::VersionLabel;
 use crate::state::tablet::TabletContext;
+use crate::state::wall_tap::TapAction;
 use crate::ws;
 
 mod sermon_select;
 mod slide_list;
+mod wall_sender;
 use slide_list::SlideList;
+use wall_sender::WallSender;
+
+/// The refresh's time limit (#1009): shorter than its 10 s poll.
+const REFRESH_LIMIT_MS: u32 = 8_000;
 
 /// Tablet page — touch-optimized Bible viewer with slide triggering.
 #[component]
 pub fn TabletPage() -> impl IntoView {
     let ctx = TabletContext::new();
     provide_context(ctx.clone());
+    let wall = WallSender::new();
+    provide_context(wall);
 
     // Set body class for tablet CSS
     if let Some(body) = crate::utils::window::document_body() {
@@ -50,6 +58,7 @@ pub fn TabletPage() -> impl IntoView {
                 ctx.active_broadcast.set(None);
                 ctx.active_slide_id.set(None);
             }
+            LiveEvent::BibleWall { wall: changed } => wall.wall_changed(&ctx, &changed),
             LiveEvent::BibleSlidesChanged { presentation_id } => {
                 ctx.slides_cache.update(|cache| {
                     cache.remove(&presentation_id);
@@ -82,13 +91,17 @@ pub fn TabletPage() -> impl IntoView {
                 let ctx = ctx.clone();
                 let bible_events = bible_events.clone();
                 leptos::task::spawn_local(async move {
-                    resync_tablet(&ctx, &bible_events).await;
+                    resync_tablet(&ctx, wall, &bible_events).await;
                 });
             }
         });
     }
 
     // Initial data loading
+    {
+        let ctx = ctx.clone();
+        leptos::task::spawn_local(async move { wall.read_wall(&ctx).await });
+    }
     {
         let ctx = ctx.clone();
         leptos::task::spawn_local(async move {
@@ -278,6 +291,7 @@ fn TabletTimerBar() -> impl IntoView {
 #[component]
 fn TabletHeader() -> impl IntoView {
     let ctx = use_ctx!(TabletContext);
+    let wall = use_ctx!(WallSender);
     let text_scale = ctx.text_scale;
 
     let on_scale_input = {
@@ -298,28 +312,17 @@ fn TabletHeader() -> impl IntoView {
 
     let on_clear = {
         let ctx = ctx.clone();
-        move |_| {
-            let ctx = ctx.clone();
-            leptos::task::spawn_local(async move {
-                match bible::clear_broadcast().await {
-                    Ok(()) => {
-                        ctx.active_broadcast.set(None);
-                        ctx.active_slide_id.set(None);
-                        ctx.show_toast("Bible cleared", "success");
-                    }
-                    Err(e) => {
-                        ctx.show_toast(&format!("Clear failed: {e}"), "error");
-                    }
-                }
-            });
-        }
+        move |_| wall.tap(&ctx, TapAction::Clear)
     };
+    let (pending_tap, failed_tap) = (ctx.pending_tap, ctx.failed_tap);
 
     view! {
         <header class="tablet-header">
             <h1>"Bible Tablet"</h1>
             <div class="tablet-header__actions">
                 <button type="button" class="tablet-clear-btn"
+                    class:is-pending=move || pending_tap.get() == Some(TapAction::Clear)
+                    class:is-failed=move || failed_tap.get() == Some(TapAction::Clear)
                     data-role="clear-bible"
                     on:click=on_clear
                 >"Clear"</button>
@@ -573,26 +576,27 @@ async fn load_presentation_slides(ctx: &TabletContext, presentation_id: &str) {
     }
 }
 
-pub(super) async fn trigger_slide(ctx: &TabletContext, slide: &BibleSlideDto) {
-    let Some(pres_id) = ctx.current_presentation_id.get_untracked() else {
+fn trigger_slide(ctx: &TabletContext, wall: WallSender, slide_id: &str) {
+    let Some(presentation_id) = ctx.current_presentation_id.get_untracked() else {
         ctx.show_toast("No presentation selected", "error");
         return;
     };
-    match bible::trigger_presentation_slide(&pres_id, &slide.id).await {
-        Ok(_) => {
-            ctx.active_slide_id.set(Some(slide.id.clone()));
-            ctx.show_toast("Slide triggered", "success");
-        }
-        Err(e) => {
-            ctx.show_toast(&format!("Failed to trigger slide: {e}"), "error");
-        }
-    }
+    let slide_id = slide_id.to_string();
+    wall.tap(
+        ctx,
+        TapAction::Show {
+            presentation_id,
+            slide_id,
+        },
+    );
 }
 
 /// What a socket gap may have hidden (#850 B1d): the passage on the wall (a
 /// live event during the read is newer, so the answer is dropped), a missed
 /// clear's card mark, and any slide edit: no cached slides are trusted.
-async fn resync_tablet(ctx: &TabletContext, bible_events: &std::cell::Cell<u32>) {
+async fn resync_tablet(ctx: &TabletContext, wall: WallSender, bible_events: &std::cell::Cell<u32>) {
+    // The revision first: what is read after it is at least that new.
+    wall.read_wall(ctx).await;
     let events_at = bible_events.get();
     if let Ok(broadcast) = bible::get_broadcast().await {
         if bible_events.get() == events_at {
@@ -609,8 +613,20 @@ async fn resync_tablet(ctx: &TabletContext, bible_events: &std::cell::Cell<u32>)
     refresh_presentations(ctx).await;
 }
 
+/// One refresh at a time (#1009): on a stalled connection the poll and every
+/// wake-up used to add one more hung request in front of the next tap.
 async fn refresh_presentations(ctx: &TabletContext) {
-    let Ok(fresh) = bible::list_presentations().await else {
+    thread_local! {
+        static RUNNING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    }
+    if !RUNNING.replace(true) {
+        read_presentations(ctx).await;
+        RUNNING.set(false);
+    }
+}
+
+async fn read_presentations(ctx: &TabletContext) {
+    let Ok(fresh) = bible::list_presentations_within(REFRESH_LIMIT_MS).await else {
         return;
     };
 
@@ -657,9 +673,12 @@ async fn refresh_presentations(ctx: &TabletContext) {
     // If current presentation slides were invalidated, reload
     if let Some(ref cid) = current_id {
         if !ctx.slides_cache.get_untracked().contains_key(cid) {
+            // Its own task: this read has no time limit.
             let ctx = ctx.clone();
             let cid = cid.clone();
-            load_presentation_slides(&ctx, &cid).await;
+            leptos::task::spawn_local(async move {
+                load_presentation_slides(&ctx, &cid).await;
+            });
         }
     }
 }

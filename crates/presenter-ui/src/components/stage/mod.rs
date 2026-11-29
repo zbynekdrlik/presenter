@@ -17,7 +17,7 @@ mod ndi_profile;
 mod ndi_reload_guard;
 mod ndi_session_stats;
 pub mod ndi_video;
-mod ndi_watchdog;
+pub(crate) mod ndi_watchdog;
 pub mod preach_layout;
 pub mod status_bar;
 pub mod timer_layout;
