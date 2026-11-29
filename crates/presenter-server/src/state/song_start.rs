@@ -199,18 +199,13 @@ impl AppState {
         let mut rx = ableset_bridge.subscribe_song_changes();
         let app = self.clone();
         tokio::spawn(async move {
-            loop {
-                match rx.recv().await {
-                    // Lagged: changes were missed, the latest song still counts.
-                    Ok(()) | Err(RecvError::Lagged(_)) => {
-                        if let Err(err) = app.on_ableset_song_change().await {
-                            tracing::warn!(
-                                ?err,
-                                "failed to update the stage after an AbleSet song change"
-                            );
-                        }
-                    }
-                    Err(RecvError::Closed) => break,
+            // Lagged: changes were missed, the latest song still counts.
+            while let Ok(()) | Err(RecvError::Lagged(_)) = rx.recv().await {
+                if let Err(err) = app.on_ableset_song_change().await {
+                    tracing::warn!(
+                        ?err,
+                        "failed to update the stage after an AbleSet song change"
+                    );
                 }
             }
         });
