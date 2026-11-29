@@ -524,10 +524,13 @@ impl AppState {
         cleared: &ClearedSlide,
         presentation: Option<PresentationId>,
     ) -> anyhow::Result<()> {
-        let unchanged = self.shown_slides(&cleared.state).await?.as_ref() == Some(&cleared.shown);
+        let shown = self.shown_slides(&cleared.state).await?;
+        // A note that arrived during that read took the slide back.
+        let unchanged =
+            shown.as_ref() == Some(&cleared.shown) && self.song_start.lock().cleared.is_some();
         let state = match presentation {
             _ if unchanged => cleared.state.clone(),
-            // Changed or deleted: the song without a slide.
+            // Changed, deleted or taken back: the song without a slide.
             Some(id) => StageState::new(Some(id), None, None, None),
             None => StageState::cleared(),
         };
