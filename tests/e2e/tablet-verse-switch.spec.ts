@@ -998,9 +998,11 @@ test("live events of other servers make the page read the wall, not too often", 
 test("an older server's answers are final: shown once, never sent again", async ({
   browser,
 }) => {
-  await withRig(browser, 1, async ({ tablet, stage, request, sermon, card }) => {
+  await withRig(browser, 1, async ({ tablet, stage, request, sermon, card, sockets, deaf }) => {
     // After a rollback the server knows no tap fields: it shows at once and
-    // answers {"success":true,...} to a show and 204 to a Clear.
+    // answers {"success":true,...} to a show and 204 to a Clear. It sends no
+    // bible_wall events either.
+    deaf.add(sockets[sockets.length - 1]);
     const sent: string[] = [];
     for (const url of [TRIGGER, "**/bible/clear"]) {
       await tablet.route(url, async (route) => {
