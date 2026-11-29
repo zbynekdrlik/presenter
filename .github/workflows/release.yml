@@ -189,6 +189,9 @@ jobs:
       # guests' public hostname (QR page only), a repository variable — unset = port only.
       guest_port: "8099"
       guest_host: ${{ vars.PP_GUEST_HOST }}
+      # #1011: prepared but off: PP_TLS_NAME stays unset until SNV is proven.
+      tls_name: ${{ vars.PP_TLS_NAME }}
+      acme_directory: ${{ vars.PP_ACME_DIRECTORY }}
       # #470/#538: PP's stage TV opens PP; #555: PP pulls songs from SNV over tailscale.
       stage_url: ${{ vars.PP_STAGE_URL || 'http://10.77.8.205/stage' }}
       sync_peer_url: http://100.122.204.47

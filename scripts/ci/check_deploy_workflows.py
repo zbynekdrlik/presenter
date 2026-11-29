@@ -71,6 +71,16 @@ until that swap step, ``<deploy dir>/ingest_bibles`` and
    starts the service another way is not checked, so deploy jobs keep the
    shared ``enable … && start`` shape.
 
+8. The ``PRESENTER_ACME_DNS_TOKEN`` secret (#1011, the DNS token of the local
+   HTTPS certificate) appears in ONE place: the step "Configure local HTTPS"
+   of ``deploy-site.yml``, which must be there, before the service start, and
+   EXACTLY the canonical one (``TLS_STEP_ENV`` + ``TLS_STEP_RUN``, only on a
+   hardware site). Same shape comparison and the same reasons as 7: 0600
+   ``tls.env`` under ``umask 077`` through ``printf`` into ssh stdin, the file
+   REMOVED without a ``tls_name``, a missing secret never fails the deploy,
+   the token never echoed or in an argv. No other workflow (the dev deploy
+   included), job key or workflow key may carry it.
+
 Usage: check_deploy_workflows.py [WORKFLOW.yml ...]
        (default: every .github/workflows/*.yml)
 Exit 0 when clean, 1 on any violation (each printed as a GitHub ::error::).
@@ -80,6 +90,7 @@ from __future__ import annotations
 
 import fnmatch
 import glob
+import os
 import re
 import sys
 from dataclasses import dataclass
@@ -140,6 +151,42 @@ echo "Listening keys written to $SECRET_FILE (0600 root-only): soniox=${LISTEN_S
 else
 ssh deploy-target "sudo rm -f $SECRET_FILE 2>/dev/null || true"
 echo "No listening key set — transcription and guest translation have no key; any stale $SECRET_FILE removed"
+fi
+ssh deploy-target "sudo systemctl daemon-reload"
+"""
+# #1011: the local HTTPS settings and the DNS token. `toJSON(secrets)` is
+# already refused everywhere by LISTEN_SECRET_RE.
+TLS_WORKFLOW = "deploy-site.yml"
+TLS_STEP_NAME = "Configure local HTTPS"
+TLS_STEP_IF = "${{ inputs.hardware }}"
+TLS_REFERENCE = "secrets.PRESENTER_ACME_DNS_TOKEN"
+TLS_REFERENCE_RE = re.compile(r"secrets\s*(?:\.\s*|\[\s*['\"])PRESENTER_ACME_DNS_TOKEN\b", re.IGNORECASE)
+TLS_STEP_ENV = {
+    "TLS_NAME": "${{ inputs.tls_name }}",
+    "ACME_DIRECTORY": "${{ inputs.acme_directory }}",
+    "ACME_CONTACT": "${{ vars.PRESENTER_ACME_CONTACT }}",
+    "ACME_DNS_TOKEN": "${{ secrets.PRESENTER_ACME_DNS_TOKEN }}",
+}
+TLS_STEP_RUN = r"""
+set -euo pipefail
+SECRET_FILE=<ETC>/tls.env
+if [ -n "$TLS_NAME" ]; then
+case "$TLS_NAME" in *[!a-z0-9.-]*) echo "::error::tls_name must be a lowercase host name"; exit 1 ;; esac
+case "$ACME_DIRECTORY" in *[!A-Za-z0-9:/._-]*) echo "::error::acme_directory must be a plain URL"; exit 1 ;; esac
+case "$ACME_CONTACT" in *[!A-Za-z0-9@.+_-]*) echo "::error::PRESENTER_ACME_CONTACT must be one e-mail address"; exit 1 ;; esac
+case "$ACME_DNS_TOKEN" in *[!A-Za-z0-9_-]*) echo "::error::PRESENTER_ACME_DNS_TOKEN holds a character no token has"; exit 1 ;; esac
+ssh deploy-target "sudo install -d -m 755 <ETC>"
+{
+printf 'PRESENTER_TLS_NAME=%s\n' "$TLS_NAME"
+[ -z "$ACME_DIRECTORY" ] || printf 'PRESENTER_ACME_DIRECTORY=%s\n' "$ACME_DIRECTORY"
+[ -z "$ACME_CONTACT" ] || printf 'PRESENTER_ACME_CONTACT=%s\n' "$ACME_CONTACT"
+[ -z "$ACME_DNS_TOKEN" ] || printf 'PRESENTER_ACME_DNS_TOKEN=%s\n' "$ACME_DNS_TOKEN"
+} | ssh deploy-target "sudo sh -c 'umask 077 && rm -f $SECRET_FILE && cat > $SECRET_FILE'"
+[ -n "$ACME_DNS_TOKEN" ] || echo "::warning::PRESENTER_ACME_DNS_TOKEN is not set: local HTTPS gets and renews no certificate"
+echo "Local HTTPS for $TLS_NAME written to $SECRET_FILE (0600 root-only): token=${ACME_DNS_TOKEN:+set}"
+else
+ssh deploy-target "sudo rm -f $SECRET_FILE"
+echo "No local HTTPS on this site; any stale $SECRET_FILE removed"
 fi
 ssh deploy-target "sudo systemctl daemon-reload"
 """
@@ -477,15 +524,15 @@ def _listen_step_problem(step: dict[str, Any]) -> str | None:
     return None
 
 
-def _carries_secret(value: Any) -> bool:
-    """Does this YAML value reach a listening secret (any spelling GitHub accepts)?
+def _carries_secret(value: Any, secret: re.Pattern[str] = LISTEN_SECRET_RE) -> bool:
+    """Does this YAML value reach the secret (any spelling GitHub accepts)?
     Every key and scalar is searched as its own text (a `repr` would escape the
     quotes of `secrets['…']`)."""
     if isinstance(value, dict):
-        return any(_carries_secret(key) or _carries_secret(item) for key, item in value.items())
+        return any(_carries_secret(key, secret) or _carries_secret(item, secret) for key, item in value.items())
     if isinstance(value, list):
-        return any(_carries_secret(item) for item in value)
-    return bool(LISTEN_SECRET_RE.search(str(value)))
+        return any(_carries_secret(item, secret) for item in value)
+    return bool(secret.search(str(value)))
 
 
 def _trace_settings(where: str, holder: dict[str, Any]) -> list[str]:
@@ -528,11 +575,54 @@ def check_listen_env(workflow: str, job: str, spec: dict[str, Any], document: di
     return violations
 
 
+def _tls_step_problem(workflow: str, step: dict[str, Any]) -> str | None:
+    """Why a step that carries the DNS token is not the canonical one."""
+    if os.path.basename(workflow) != TLS_WORKFLOW or step.get("name") != TLS_STEP_NAME:
+        return f"carries `{TLS_REFERENCE}`, but the token belongs only in the `{TLS_STEP_NAME}` step of {TLS_WORKFLOW}"
+    if set(step) != {"name", "if", "env", "run"} or step["if"] != TLS_STEP_IF:
+        return f"must have exactly the keys `name`, `if: {TLS_STEP_IF}`, `env`, `run`"
+    if {str(name): str(value) for name, value in (step.get("env") or {}).items()} != TLS_STEP_ENV:
+        return f"`env` must be exactly {TLS_STEP_ENV}"
+    lines, _ = _normalized_run(step.get("run", ""))
+    if lines != _normalized_run(TLS_STEP_RUN)[0]:
+        return "differs from the canonical step (TLS_STEP_RUN in check_deploy_workflows.py): change both together, in review"
+    return None
+
+
+def check_tls_env(workflow: str, job: str, spec: dict[str, Any], document: dict[Any, Any]) -> list[Violation]:
+    """Invariant 8: the DNS token reaches only the canonical step that writes
+    `tls.env`, before the service start (#1011)."""
+    steps = [step for step in spec.get("steps") or [] if isinstance(step, dict)]
+    start = next((i for i, step in enumerate(steps) if SERVICE_DEPLOY_RE.search(_script(step))), None)
+    carriers = [i for i, step in enumerate(steps) if _carries_secret(step, TLS_REFERENCE_RE)]
+    violations: list[Violation] = []
+
+    def flag(where: str, message: str) -> None:
+        violations.append(Violation(workflow, job, where, f"{message} (#1011)"))
+
+    if _carries_secret({key: value for key, value in spec.items() if key != "steps"}, TLS_REFERENCE_RE):
+        flag("job", f"the job's own keys carry `{TLS_REFERENCE}`: every step would see the token")
+    for index in carriers:
+        problem = _tls_step_problem(workflow, steps[index])
+        if problem:
+            flag(_step_name(steps[index], index), problem)
+        if start is not None and index > start:
+            flag(_step_name(steps[index], index), "writes `tls.env` AFTER the service start: the started service never reads it")
+    traces = _trace_settings("job", spec) + _trace_settings("workflow", document)
+    if carriers and traces:
+        flag(TLS_STEP_NAME, f"handles the token under {', '.join(traces)}: a traced or replaced shell prints it")
+    if os.path.basename(workflow) == TLS_WORKFLOW and start is not None and not carriers:
+        flag(_step_name(steps[start], start), f"has no `{TLS_STEP_NAME}` step: switching local HTTPS off would leave its settings on the host")
+    return violations
+
+
 def check_workflow_secret(workflow: str, document: dict[Any, Any]) -> list[Violation]:
     """Invariant 7: the listening secrets never sit in workflow-level keys."""
     outside_jobs = {key: value for key, value in document.items() if key != "jobs"}
     if _carries_secret(outside_jobs):
         return [Violation(workflow, "workflow", "env", f"workflow-level keys carry the `{LISTEN_SECRET}` secret — every job would see the key (#852 C3-8)")]
+    if _carries_secret(outside_jobs, TLS_REFERENCE_RE):
+        return [Violation(workflow, "workflow", "env", f"workflow-level keys carry `{TLS_REFERENCE}`: every job would see the token (#1011)")]
     return []
 
 
@@ -548,6 +638,7 @@ def check_workflow(path: str, document: Any) -> list[Violation]:
             violations.extend(check_staged_tools(path, str(job), spec))
             violations.extend(check_runner_image(path, str(job), spec))
             violations.extend(check_listen_env(path, str(job), spec, document))
+            violations.extend(check_tls_env(path, str(job), spec, document))
             if on_dev_push:
                 violations.extend(check_companion_deploys(path, str(job), spec))
     return violations
@@ -565,7 +656,7 @@ def main(argv: list[str]) -> int:
     for violation in violations:
         print(violation.render())
     if violations:
-        print(f"{len(violations)} deploy-workflow safety violation(s) (#795, #851 D1, #852 C3-8)", file=sys.stderr)
+        print(f"{len(violations)} deploy-workflow safety violation(s) (#795, #851 D1, #852 C3-8, #1011)", file=sys.stderr)
         return 1
     print(f"deploy-workflow SSH safety OK ({len(paths)} workflow file(s) checked)")
     return 0

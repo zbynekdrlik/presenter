@@ -5,7 +5,10 @@ Run: python3 -m unittest discover -s scripts/ci -p 'test_deploy_site_workflow.py
 
 from __future__ import annotations
 
+import os
 import re
+import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -18,7 +21,7 @@ RELEASE = ROOT / ".github/workflows/release.yml"
 
 # The SNV deploy job's steps before #918 (deploy.yml at d0381c73), in order, plus
 # "Ensure the service user" (#929), "Enforce EEE off on wired NICs (rig PC)" (#988)
-# and "Configure listening transcription" (#852 C3-8).
+# "Configure listening transcription" (#852 C3-8) and "Configure local HTTPS" (#1011).
 SNV_STEPS = [
     "Check out the private Bible modules (#859)",
     "Download build artifacts",
@@ -40,6 +43,7 @@ SNV_STEPS = [
     "Configure AI backend",
     "Enforce EEE off on wired NICs (rig PC)",
     "Configure listening transcription",
+    "Configure local HTTPS",
     "Swap staged binaries and restart service",
     "Verify deployment",
     "Post-deploy smoke test",
@@ -58,6 +62,7 @@ HARDWARE_STEPS = [
     "Ensure GStreamer + VA-API are installed",
     "Configure TURN credentials",
     "Enforce EEE off on wired NICs (rig PC)",
+    "Configure local HTTPS",
     "NDI fan-out self-heal (#768)",
     "Deploy Companion module",
 ]
@@ -162,6 +167,11 @@ def run_of(name: str) -> str:
 
 def code_lines(text: str) -> str:
     return "\n".join(l for l in text.splitlines() if not l.strip().startswith("#"))
+
+
+def unit_values_lines(text: str) -> list[str]:
+    """The unit's setting lines (no comments)."""
+    return [l for l in text.splitlines() if l and not l.startswith("#")]
 
 
 def unit_values(text: str, key: str) -> list[str]:
@@ -338,6 +348,70 @@ class PpReleaseTest(unittest.TestCase):
         # GPU-less: the VA-API encoder is a warning there, never a failed release.
         self.assertIs(inputs["vaapi_required"], False)
         self.assertNotIn("vaapi_required", call_inputs("deploy"))
+
+    def test_local_https_is_off_unless_the_sites_variable_is_set(self) -> None:
+        """#1011: SNV and PP each have their own variable; PRBA and dev have none."""
+        declared = load(SITE)[True]["workflow_call"]["inputs"]
+        for name in ("tls_name", "acme_directory"):
+            self.assertIs(declared[name]["required"], False)
+            self.assertEqual(declared[name]["default"], "")
+        self.assertEqual(call_inputs("deploy")["tls_name"], "${{ vars.SNV_TLS_NAME }}")
+        self.assertEqual(pp_inputs()["tls_name"], "${{ vars.PP_TLS_NAME }}")
+        self.assertNotIn("tls_name", call_inputs("deploy-prba"))
+        units = ROOT / "scripts/deploy"
+        unit = (units / "presenter.service").read_text(encoding="utf-8")
+        self.assertIn("EnvironmentFile=-/etc/presenter/tls.env", unit_values_lines(unit))
+        for other in ("presenter-prba.service", "presenter-dev.service"):
+            self.assertNotIn("tls.env", (units / other).read_text(encoding="utf-8"))
+
+    def test_the_local_https_step_really_writes_or_removes_the_file(self) -> None:
+        """#1011: run the step with a fake `ssh` that runs the remote command here."""
+        script = run_of("Configure local HTTPS")
+        token = "t" * 24
+        name = {"TLS_NAME": "app.example.org"}
+        secret = {"ACME_DNS_TOKEN": token}
+        with tempfile.TemporaryDirectory() as folder:
+            etc = Path(folder) / "etc"
+            env_file = etc / "tls.env"
+            bin_dir = Path(folder) / "bin"
+            bin_dir.mkdir()
+            for tool, body in {"ssh": 'shift; exec bash -c "$*"', "sudo": 'exec "$@"', "systemctl": ":"}.items():
+                (bin_dir / tool).write_text(f"#!/bin/bash\n{body}\n", encoding="utf-8")
+                (bin_dir / tool).chmod(0o755)
+
+            def run(values: dict[str, str]) -> subprocess.CompletedProcess[str]:
+                empty = dict.fromkeys(step("Configure local HTTPS")["env"], "")
+                env = {"PATH": f"{bin_dir}:{os.environ['PATH']}", **empty, **values}
+                return subprocess.run(
+                    ["bash", "-c", script.replace("${{ env.ETC_DIR }}", str(etc))],
+                    env=env, capture_output=True, text=True, check=False,
+                )
+
+            etc.mkdir()
+            env_file.write_text("old", encoding="utf-8")
+            env_file.chmod(0o644)
+            done = run({**name, **secret, "ACME_CONTACT": "admin@example.org"})
+            self.assertEqual(done.returncode, 0, done.stderr)
+            self.assertNotIn(token, done.stdout + done.stderr)
+            self.assertEqual(env_file.stat().st_mode & 0o777, 0o600)
+            self.assertEqual(env_file.read_text(encoding="utf-8").splitlines(), [
+                "PRESENTER_TLS_NAME=app.example.org",
+                "PRESENTER_ACME_CONTACT=admin@example.org",
+                f"PRESENTER_ACME_DNS_TOKEN={token}",
+            ])
+            done = run(name)
+            self.assertEqual(done.returncode, 0, "a missing token never fails the deploy")
+            self.assertIn("::warning::PRESENTER_ACME_DNS_TOKEN is not set", done.stdout)
+            self.assertEqual(env_file.read_text(encoding="utf-8"), "PRESENTER_TLS_NAME=app.example.org\n")
+            for bad in ({"TLS_NAME": "a.org\nEVIL=1"}, {**name, "ACME_DNS_TOKEN": f"{token}\nEVIL=1"},
+                        {**name, "ACME_CONTACT": "a@b.c d"}, {**name, "ACME_DIRECTORY": "https://x/\nEVIL=1"}):
+                done = run(bad)
+                self.assertEqual(done.returncode, 1, bad)
+                self.assertNotIn(token, done.stdout + done.stderr)
+            self.assertEqual(env_file.read_text(encoding="utf-8"), "PRESENTER_TLS_NAME=app.example.org\n")
+            self.assertEqual(run(secret).returncode, 0)
+            self.assertFalse(env_file.exists(), "no name: off, whatever the secret is")
+            self.assertEqual(run({}).returncode, 0, "nothing to remove is fine")
 
     def test_pp_gets_the_guest_listener(self) -> None:
         inputs = pp_inputs()
