@@ -43,6 +43,8 @@ mod provisional_mapping;
 mod provisional_mapping_tests;
 #[cfg(test)]
 mod provisional_schedule_tests;
+#[cfg(test)]
+mod set_hosts_queue_tests;
 mod types;
 
 use anyhow::anyhow;
