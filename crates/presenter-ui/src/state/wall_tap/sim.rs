@@ -119,6 +119,10 @@ pub struct Sim {
     /// The page cannot hear what was sent before it opened.
     opened: f64,
     sleep: Option<(f64, f64)>,
+    /// The page's clocks run at this rate of true time (0.1 % either way at
+    /// most), and the wall clock is set by these amounts at these times.
+    rate: f64,
+    wall_set: Vec<(f64, f64)>,
     finished: Vec<(u64, u32)>,
     pub wall: Option<String>,
     pub taps: Vec<Tap>,
@@ -142,6 +146,8 @@ impl Sim {
             reading: false,
             opened: 0.0,
             sleep: None,
+            rate: 1.0,
+            wall_set: Vec::new(),
             finished: Vec::new(),
             wall: None,
             taps: Vec::new(),
@@ -207,6 +213,17 @@ impl Sim {
         self.sleep = Some((from, to));
     }
 
+    /// The page's clocks run `rate` times as fast as true time.
+    pub fn drift(&mut self, rate: f64) {
+        assert!((rate - 1.0).abs() <= 0.001, "{rate}");
+        self.rate = rate;
+    }
+
+    /// Someone sets the tablet's clock (`Date.now()`) by `by` at `at`.
+    pub fn set_wall_clock(&mut self, at: f64, by: f64) {
+        self.wall_set.push((at, by));
+    }
+
     pub fn run(&mut self) {
         while let Some(next) = self.take_next() {
             let (at, event) = next;
@@ -266,14 +283,21 @@ impl Sim {
         self.queue.push((self.now + ms, event));
     }
 
-    /// The page's clock: it stands still while the tablet sleeps.
+    /// The page's clocks: the monotonic one stands still while the tablet
+    /// sleeps, the wall clock may be set; both may drift.
     fn page_time(&self) -> PageTime {
         let slept = self
             .sleep
             .map_or(0.0, |(from, to)| (self.now.min(to) - from).max(0.0));
+        let set: f64 = self
+            .wall_set
+            .iter()
+            .filter(|(at, _)| *at <= self.now)
+            .map(|(_, by)| by)
+            .sum();
         PageTime {
-            monotonic: 5_000.0 + self.now - slept,
-            wall: 1.8e12 + self.now,
+            monotonic: 5_000.0 + (self.now - slept) * self.rate,
+            wall: 1.8e12 + self.now * self.rate + set,
         }
     }
 

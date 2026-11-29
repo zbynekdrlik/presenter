@@ -1,6 +1,7 @@
 //! The state machine on its own; `scenarios.rs` has it with the real server.
 
 use super::*;
+use presenter_core::bible::wall_order::{TapVerdict, WallOrder};
 use presenter_core::bible::wall_tap::TapSource;
 
 const PAGE: &str = "page-a1b2c3d4";
@@ -281,6 +282,41 @@ fn an_answer_that_proves_the_tap_older_ends_it() {
     let end = refused(TapRefusal::NotNewest, 160_020, 159_677);
     let step = taps.finish(seq, 2, end, at(60_400.0));
     assert_eq!(step, failed(show("a"), TapFailure::OtherDevice));
+}
+
+/// The second review's case: the page's clock 0.1 % slow (the limit), the
+/// tap at server time 100 000, another device's change 1 ms later. A message
+/// 9.9 s later must not prove the tap newer than that change.
+#[test]
+fn a_slow_page_clock_never_makes_a_tap_newer_than_it_is() {
+    let mut order = WallOrder::new(SERVER.to_string());
+    let mut taps = WallTaps::new(PAGE.to_string());
+    let seq = taps.begin(show("a"), at(0.0));
+    let change = order.record(None, 100_001).changed_at;
+    let page = 9_900.0 * (1.0 - 0.001);
+    taps.wall_news(&order.state(109_900), at(page));
+    let sent = taps.attempt(seq, 0, at(page)).expect("an attempt");
+    assert!(
+        sent.tap.tapped_after < change as i64,
+        "{}",
+        sent.tap.tapped_after
+    );
+    assert!(order.judge(&sent.tap, 109_900) != TapVerdict::Apply);
+}
+
+/// The other bound: the page's clock 0.1 % fast. Another device's change
+/// 1 ms before the tap must not prove the tap older.
+#[test]
+fn a_fast_page_clock_never_makes_a_tap_older_than_it_is() {
+    let mut taps = taps();
+    // At page time 0 the server's clock is at 100 000: the tap.
+    let seq = taps.begin(show("a"), at(0.0));
+    let page = 9_000.0 * (1.0 + 0.001);
+    taps.attempt(seq, 0, at(page));
+    let end = refused(TapRefusal::NotNewest, 109_000, 99_999);
+    assert_eq!(taps.finish(seq, 1, end, at(page)), send(1, 0));
+    let (_, _, _, before) = taps.proven().expect("still waiting");
+    assert!(before >= 100_000.0, "{before}");
 }
 
 #[test]

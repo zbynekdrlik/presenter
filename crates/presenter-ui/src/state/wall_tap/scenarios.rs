@@ -145,6 +145,30 @@ fn a_change_between_the_refusal_and_the_second_send_wins() {
 }
 
 #[test]
+fn clocks_at_the_drift_limit_never_let_an_older_tap_win() {
+    for rate in [0.999, 1.001] {
+        for set in [-3_600_000.0, 0.0, 3_600_000.0] {
+            // Another device's change 1 ms before or after the tap; the first
+            // attempt is lost, the next ones go out 9 s later.
+            for gap in [-1.0, 1.0] {
+                let mut sim = Sim::new();
+                sim.drift(rate);
+                sim.set_wall_clock(500.0, set);
+                sim.tap("a", 1_000.0);
+                sim.other_clear(1_000.0 + gap, None);
+                sim.link(|t| if t < 9_900.0 { LOST } else { link(5.0, 5.0) });
+                sim.run();
+                let what = format!("rate {rate}, set {set}, gap {gap}");
+                if gap > 0.0 {
+                    assert_eq!(sim.wall, None, "{what}");
+                }
+                assert_ne!(only(&sim).end, End::Waiting, "{what}");
+            }
+        }
+    }
+}
+
+#[test]
 fn a_tap_made_before_a_newer_change_stays_refused_after_the_tablet_sleeps() {
     let mut sim = Sim::new();
     sim.tap("a", 1_000.0);
@@ -405,6 +429,12 @@ fn random_timeline(seed: u64) -> (Sim, Random) {
     if random.one_in(4) {
         let from = 100.0 + random.below(20_000);
         sim.sleep(from, from + random.below(20_000));
+    }
+    // Clocks within the limit, and a clock that is set either way.
+    sim.drift(1.0 + (random.below(2_001) - 1_000.0) / 1_000_000.0);
+    if random.one_in(4) {
+        let by = random.below(7_200_000) - 3_600_000.0;
+        sim.set_wall_clock(random.below(25_000), by);
     }
     sim.link(random_link(seed));
     (sim, random)
