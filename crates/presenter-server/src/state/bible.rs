@@ -736,7 +736,7 @@ impl AppState {
     /// Make a wall change; the caller holds the order's lock (#1009). A show
     /// is logged, stored (`/bible/active-slide` + `/bible/active`), published
     /// (`Bible` + `BibleSlide`) and sent to Resolume; a Clear likewise
-    /// (`BibleCleared`). `BibleWall` follows with the new revision.
+    /// (`BibleCleared`). `BibleWall` follows with the time of the change.
     async fn change_wall(
         &self,
         order: &mut WallOrder,
@@ -760,7 +760,7 @@ impl AppState {
                 None
             }
         };
-        let wall = order.record(source);
+        let wall = order.record(source, self.bible.uptime_ms());
         self.live_hub
             .publish(LiveEvent::BibleWall { wall: wall.clone() });
         self.resolume_registry

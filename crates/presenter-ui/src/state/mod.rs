@@ -17,6 +17,7 @@ pub mod operator;
 pub mod phone_shell;
 pub mod sermon_edit;
 pub mod sermon_list;
+pub mod server_clock;
 pub mod session;
 pub mod slide_columns;
 pub mod song_load;

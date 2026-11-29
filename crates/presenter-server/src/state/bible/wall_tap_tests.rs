@@ -7,7 +7,7 @@ use crate::router::build_router;
 use crate::tracing_capture::{quoted, Capture};
 use axum::body::{to_bytes, Body};
 use axum::http::{Method, Request, StatusCode};
-use presenter_core::bible::wall_tap::{TapSource, WallState};
+use presenter_core::bible::wall_tap::{TapSource, WallState, TAP_LIFETIME_MS};
 use serde_json::{json, Value};
 use std::time::Duration;
 use tokio::sync::broadcast::{error::TryRecvError, Receiver};
@@ -35,6 +35,13 @@ async fn call(
         status,
         serde_json::from_slice(&bytes).unwrap_or(Value::Null),
     )
+}
+
+/// What a page knows: this start of the server and a time on its clock.
+#[derive(Debug, Clone, Copy)]
+struct Seen {
+    server: uuid::Uuid,
+    now: i64,
 }
 
 /// A server with one prepared presentation of the slides A, B and C.
@@ -84,17 +91,16 @@ impl Wall {
         call(&self.state, Method::POST, uri, Some(body.to_string())).await
     }
 
-    async fn tap(&self, slide: usize, page: &str, seq: u64, revision: u64) -> Value {
+    async fn tap(&self, slide: usize, page: &str, seq: u64, seen: Seen) -> Value {
         let (status, answer) = self
-            .post(&self.trigger_uri(slide), tap_body(page, seq, revision))
+            .post(&self.trigger_uri(slide), tap_body(page, seq, seen))
             .await;
         assert_eq!(status, StatusCode::OK);
         answer
     }
 
-    async fn tap_clear(&self, page: &str, seq: u64, revision: u64) -> (StatusCode, Value) {
-        self.post("/bible/clear", tap_body(page, seq, revision))
-            .await
+    async fn tap_clear(&self, page: &str, seq: u64, seen: Seen) -> (StatusCode, Value) {
+        self.post("/bible/clear", tap_body(page, seq, seen)).await
     }
 
     /// The operator, Companion, an older cached page: no tap fields.
@@ -109,10 +115,19 @@ impl Wall {
         assert_eq!(status, StatusCode::NO_CONTENT);
     }
 
-    /// What a page learns when it loads or reconnects.
-    async fn revision(&self) -> u64 {
-        let (_, wall) = call(&self.state, Method::GET, "/bible/wall", None).await;
-        wall["revision"].as_u64().unwrap_or_default()
+    async fn state_now(&self) -> Value {
+        call(&self.state, Method::GET, "/bible/wall", None).await.1
+    }
+
+    /// What a page learns when it loads or reconnects. A tap with it was
+    /// made after everything so far and before everything from now on.
+    async fn seen(&self) -> Seen {
+        let wall = self.state_now().await;
+        let server = wall["serverId"].as_str().and_then(|id| id.parse().ok());
+        Seen {
+            server: server.expect("a server id"),
+            now: wall["now"].as_i64().expect("the server's time"),
+        }
     }
 
     async fn text(&self) -> Option<String> {
@@ -121,8 +136,11 @@ impl Wall {
     }
 }
 
-fn tap_body(page: &str, seq: u64, revision: u64) -> Value {
-    json!({ "tap": { "pageId": page, "seq": seq, "wallRevision": revision } })
+fn tap_body(page: &str, seq: u64, seen: Seen) -> Value {
+    json!({ "tap": {
+        "pageId": page, "seq": seq,
+        "serverId": seen.server, "tappedAfter": seen.now,
+    } })
 }
 
 fn events(rx: &mut Receiver<LiveEvent>) -> Vec<LiveEvent> {
@@ -144,7 +162,7 @@ fn shows(events: &[LiveEvent]) -> usize {
 #[tokio::test]
 async fn an_older_tap_arriving_late_never_replaces_a_newer_one() {
     let wall = Wall::new().await;
-    let seen = wall.revision().await;
+    let seen = wall.seen().await;
     let newest = wall.tap(1, PAGE, 2, seen).await;
     let mut rx = wall.state.live_hub().subscribe();
 
@@ -160,13 +178,13 @@ async fn an_older_tap_arriving_late_never_replaces_a_newer_one() {
     assert_eq!(newest["applied"], true);
     assert_eq!(late["applied"], false);
     assert_eq!(late["refusal"], "superseded");
-    assert_eq!(late["wallRevision"], newest["wallRevision"]);
+    assert_eq!(late["changedAt"], newest["changedAt"]);
 }
 
 #[tokio::test]
-async fn quick_taps_of_one_page_all_apply_without_a_new_revision() {
+async fn quick_taps_of_one_page_all_apply_with_what_it_knew_before_them() {
     let wall = Wall::new().await;
-    let seen = wall.revision().await;
+    let seen = wall.seen().await;
     for (seq, text) in [(1, "A"), (2, "B"), (3, "C")] {
         let answer = wall.tap(seq as usize - 1, PAGE, seq, seen).await;
         assert_eq!(wall.text().await.as_deref(), Some(text));
@@ -177,7 +195,7 @@ async fn quick_taps_of_one_page_all_apply_without_a_new_revision() {
 #[tokio::test]
 async fn a_retry_of_the_newest_tap_is_confirmed_but_shown_once() {
     let wall = Wall::new().await;
-    let seen = wall.revision().await;
+    let seen = wall.seen().await;
     let mut rx = wall.state.live_hub().subscribe();
 
     let first = wall.tap(0, PAGE, 1, seen).await;
@@ -185,19 +203,20 @@ async fn a_retry_of_the_newest_tap_is_confirmed_but_shown_once() {
 
     assert_eq!(shows(&events(&mut rx)), 1);
     assert_eq!(first["applied"], true);
-    assert_eq!(retry, first);
+    assert_eq!(retry["applied"], true);
+    assert_eq!(retry["changedAt"], first["changedAt"]);
 }
 
 #[tokio::test]
 async fn a_retry_never_brings_back_what_another_device_changed() {
     let wall = Wall::new().await;
-    let seen = wall.revision().await;
+    let seen = wall.seen().await;
     wall.tap(0, PAGE, 1, seen).await;
     wall.plain_clear().await;
 
-    // The answer was lost and the page knows the newest revision by now.
-    for revision in [seen, wall.revision().await] {
-        let retry = wall.tap(0, PAGE, 1, revision).await;
+    // The answer was lost and the page knows the newest change by now.
+    for seen in [seen, wall.seen().await] {
+        let retry = wall.tap(0, PAGE, 1, seen).await;
         assert_eq!(wall.text().await, None);
         assert_eq!(retry["applied"], false, "it is not on the wall any more");
         assert_eq!(retry["refusal"], "superseded");
@@ -207,7 +226,7 @@ async fn a_retry_never_brings_back_what_another_device_changed() {
 #[tokio::test]
 async fn a_tap_before_the_pages_own_clear_never_brings_the_verse_back() {
     let wall = Wall::new().await;
-    let seen = wall.revision().await;
+    let seen = wall.seen().await;
     wall.tap(0, PAGE, 1, seen).await;
 
     let (status, cleared) = wall.tap_clear(PAGE, 3, seen).await;
@@ -224,7 +243,7 @@ async fn a_tap_before_the_pages_own_clear_never_brings_the_verse_back() {
 #[tokio::test]
 async fn a_late_clear_never_wipes_a_newer_verse() {
     let wall = Wall::new().await;
-    let seen = wall.revision().await;
+    let seen = wall.seen().await;
     wall.tap(0, PAGE, 2, seen).await;
 
     let (status, late) = wall.tap_clear(PAGE, 1, seen).await;
@@ -235,63 +254,97 @@ async fn a_late_clear_never_wipes_a_newer_verse() {
     wall.plain_show(2).await;
     let (_, late) = wall.tap_clear(PAGE, 3, seen).await;
     assert_eq!(wall.text().await.as_deref(), Some("C"));
-    assert_eq!(late["refusal"], "wallChanged");
+    assert_eq!(late["refusal"], "notNewest");
 }
 
 #[tokio::test]
 async fn another_devices_clear_beats_a_tap_made_before_it() {
     let wall = Wall::new().await;
-    let seen = wall.revision().await;
+    let seen = wall.seen().await;
     wall.tap(0, PAGE, 1, seen).await;
     wall.plain_clear().await;
 
     let late = wall.tap(1, PAGE, 2, seen).await;
 
     assert_eq!(wall.text().await, None, "the late tap brought a verse back");
-    assert_eq!(late["refusal"], "wallChanged");
-    assert_eq!(late["wallRevision"], wall.revision().await);
+    assert_eq!(late["refusal"], "notNewest");
+    assert_eq!(late["otherChangedAt"], wall.state_now().await["changedAt"]);
+    assert!(late["otherChangedAt"].as_i64() > Some(seen.now));
 }
 
 #[tokio::test]
 async fn another_devices_show_beats_a_tap_made_before_it() {
     let wall = Wall::new().await;
-    let seen = wall.revision().await;
+    let seen = wall.seen().await;
     wall.plain_show(2).await;
     let late = wall.tap(0, PAGE, 1, seen).await;
     assert_eq!(wall.text().await.as_deref(), Some("C"));
-    assert_eq!(late["refusal"], "wallChanged");
+    assert_eq!(late["refusal"], "notNewest");
 
     // A second tablet is another device too.
-    let seen = wall.revision().await;
+    let seen = wall.seen().await;
     let other = wall.tap(1, "page-other-tablet", 1, seen).await;
     assert_eq!(other["applied"], true);
     let late = wall.tap(0, PAGE, 2, seen).await;
     assert_eq!(wall.text().await.as_deref(), Some("B"));
-    assert_eq!(late["refusal"], "wallChanged");
+    assert_eq!(late["refusal"], "notNewest");
 
-    // Sent again with the revision the refusal carried, the tap applies.
-    let revision = late["wallRevision"].as_u64().unwrap();
-    let again = wall.tap(0, PAGE, 2, revision).await;
+    // Proven newer than the change the refusal named, the tap applies.
+    let now = late["otherChangedAt"].as_i64().unwrap();
+    let seen = Seen { now, ..seen };
+    let again = wall.tap(0, PAGE, 2, seen).await;
     assert_eq!(again["applied"], true);
     assert_eq!(wall.text().await.as_deref(), Some("A"));
 }
 
 #[tokio::test]
-async fn a_tap_that_knows_no_revision_or_an_impossible_one_is_refused() {
+async fn a_tap_for_no_server_or_another_start_of_it_is_refused() {
     let wall = Wall::new().await;
-    let newest = wall.revision().await;
-    for revision in [0, newest + 1] {
-        let answer = wall.tap(0, PAGE, 1, revision).await;
+    let seen = wall.seen().await;
+    let other = uuid::Uuid::new_v4().to_string();
+    for server in ["", other.as_str()] {
+        let mut body = tap_body(PAGE, 1, seen);
+        body["tap"]["serverId"] = json!(server);
+        let (status, answer) = wall.post(&wall.trigger_uri(0), body).await;
+        assert_eq!(status, StatusCode::OK);
         assert_eq!(wall.text().await, None);
-        assert_eq!(answer["refusal"], "wallChanged");
-        assert_eq!(answer["wallRevision"], newest);
+        assert_eq!(answer["refusal"], "otherServer");
+        // Everything the page needs to send it again.
+        assert_eq!(answer["serverId"], json!(seen.server));
+        assert!(answer["now"].as_i64() >= Some(seen.now));
+        assert_eq!(answer["otherChangedAt"], 0);
     }
+    // Each start has its own id.
+    assert_ne!(Wall::new().await.seen().await.server, seen.server);
+}
+
+#[tokio::test]
+async fn a_request_that_was_on_its_way_for_too_long_is_refused() {
+    let wall = Wall::new().await;
+    let seen = wall.seen().await;
+    let sent = Seen {
+        now: seen.now - TAP_LIFETIME_MS - 1,
+        ..seen
+    };
+    let answer = wall.tap(0, PAGE, 1, sent).await;
+    assert_eq!(wall.text().await, None);
+    assert_eq!(answer["refusal"], "expired");
+    let (_, answer) = wall.tap_clear(PAGE, 2, sent).await;
+    assert_eq!(answer["refusal"], "expired");
+
+    // Young enough, with the same numbers otherwise.
+    let sent = Seen {
+        now: seen.now - 10,
+        ..seen
+    };
+    assert_eq!(wall.tap(0, PAGE, 3, sent).await["applied"], true);
+    assert_eq!(wall.text().await.as_deref(), Some("A"));
 }
 
 #[tokio::test]
 async fn requests_without_tap_fields_behave_as_before() {
     let wall = Wall::new().await;
-    let seen = wall.revision().await;
+    let seen = wall.seen().await;
     wall.tap(0, PAGE, 9, seen).await;
 
     let shown = wall.plain_show(1).await;
@@ -321,13 +374,16 @@ async fn requests_without_tap_fields_behave_as_before() {
 #[tokio::test]
 async fn malformed_tap_fields_are_refused_and_change_nothing() {
     let wall = Wall::new().await;
-    let seen = wall.revision().await;
+    let seen = wall.seen().await;
     for tap in [
-        json!({ "seq": 1, "wallRevision": seen }),
-        json!({ "pageId": PAGE, "wallRevision": seen }),
-        json!({ "pageId": "x", "seq": 1, "wallRevision": seen }),
-        json!({ "pageId": PAGE, "seq": 0, "wallRevision": seen }),
-        json!({ "pageId": PAGE, "seq": -1, "wallRevision": seen }),
+        json!({ "seq": 1, "serverId": seen.server, "tappedAfter": seen.now }),
+        json!({ "pageId": PAGE, "serverId": seen.server, "tappedAfter": seen.now }),
+        json!({ "pageId": "x", "seq": 1, "serverId": seen.server }),
+        json!({ "pageId": PAGE, "seq": 0, "serverId": seen.server }),
+        json!({ "pageId": PAGE, "seq": -1, "serverId": seen.server }),
+        json!({ "pageId": PAGE, "seq": 1, "serverId": "x\" y=\"1" }),
+        json!({ "pageId": PAGE, "seq": 1, "serverId": seen.server, "tappedAfter": "now" }),
+        json!({ "pageId": PAGE, "seq": 1, "tappedAfter": i64::MIN }),
         json!("tap"),
     ] {
         let body = json!({ "tap": tap });
@@ -341,11 +397,11 @@ async fn malformed_tap_fields_are_refused_and_change_nothing() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn concurrent_taps_end_with_the_newest_one_on_the_wall_and_in_the_events() {
-    // One database, a new page (its taps start again) and revision per round.
+    // One database, a new page (its taps start again) per round.
     let wall = Wall::new().await;
     for round in 0..20 {
         let page = format!("page-round-{round}");
-        let seen = wall.revision().await;
+        let seen = wall.seen().await;
         let mut rx = wall.state.live_hub().subscribe();
         let taps = [(0, 1), (1, 2), (0, 3), (1, 4), (0, 5), (2, 6)];
         let sent = taps.iter().rev().map(|(slide, seq)| {
@@ -370,7 +426,7 @@ async fn concurrent_taps_end_with_the_newest_one_on_the_wall_and_in_the_events()
 #[tokio::test]
 async fn a_request_the_tablet_aborted_is_never_half_applied() {
     let wall = Wall::new().await;
-    let seen = wall.revision().await;
+    let seen = wall.seen().await;
     let mut rx = wall.state.live_hub().subscribe();
 
     // Hold the wall in the middle of the show; the time limit drops the
@@ -395,13 +451,13 @@ async fn a_request_the_tablet_aborted_is_never_half_applied() {
 }
 
 #[tokio::test]
-async fn every_wall_change_publishes_its_revision_and_its_tap() {
+async fn every_wall_change_publishes_its_time_and_its_tap() {
     let wall = Wall::new().await;
-    let seen = wall.revision().await;
+    let seen = wall.seen().await;
     let mut rx = wall.state.live_hub().subscribe();
     wall.tap(0, PAGE, 1, seen).await;
     wall.plain_show(1).await;
-    wall.tap_clear(PAGE, 2, wall.revision().await).await;
+    wall.tap_clear(PAGE, 2, wall.seen().await).await;
 
     let source = |seq| {
         Some(TapSource {
@@ -418,15 +474,18 @@ async fn every_wall_change_publishes_its_revision_and_its_tap() {
         .collect();
     let sources: Vec<_> = walls.iter().map(|wall| wall.source.clone()).collect();
     assert_eq!(sources, [source(1), None, source(2)]);
-    assert!(walls.windows(2).all(|w| w[0].revision < w[1].revision));
-    let (_, newest) = call(&wall.state, Method::GET, "/bible/wall", None).await;
+    assert!(walls.windows(2).all(|w| w[0].changed_at < w[1].changed_at));
+    assert!(walls.iter().all(|wall| wall.now >= wall.changed_at));
+    let mut newest = wall.state_now().await;
+    assert!(newest["now"].as_u64() >= Some(walls[2].now));
+    newest["now"] = json!(walls[2].now);
     assert_eq!(newest, serde_json::to_value(&walls[2]).unwrap());
 }
 
 #[tokio::test]
 async fn an_applied_tap_logs_the_previous_taps_measurement_once() {
     let wall = Wall::new().await;
-    let seen = wall.revision().await;
+    let seen = wall.seen().await;
     let capture = Capture::install();
     let mut body = tap_body(PAGE, 5, seen);
     body["previousTap"] =
@@ -449,7 +508,7 @@ async fn an_applied_tap_logs_the_previous_taps_measurement_once() {
 #[tokio::test]
 async fn an_impossible_measurement_is_dropped_and_the_verse_is_shown() {
     let wall = Wall::new().await;
-    let seen = wall.revision().await;
+    let seen = wall.seen().await;
     let capture = Capture::install();
     let good = json!({ "seq": 1, "roundTripMs": 10, "attempts": 1, "outcome": "failed" });
     let bad = [

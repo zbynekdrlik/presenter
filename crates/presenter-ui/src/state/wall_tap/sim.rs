@@ -3,8 +3,11 @@
 //! server restart, a sleeping tablet. `scenarios.rs` says what must happen;
 //! this file only plays it and knows the true time of everything.
 
-use super::{Attempt, Step, TapAction, WallTaps, ATTEMPT_TIMEOUT_MS};
-use presenter_core::bible::wall_order::{applied, TapVerdict, WallOrder};
+use super::{
+    AttemptEnd, Confirms, Step, TapAction, WallNews, WallTaps, ATTEMPT_PATIENCE_MS, TAP_LIFETIME,
+};
+use crate::state::server_clock::{PageTime, CLOCK_SLACK_MS};
+use presenter_core::bible::wall_order::{TapVerdict, WallOrder};
 use presenter_core::bible::wall_tap::{TapAnswer, WallState, WallTap};
 
 const PAGE: &str = "page-a1b2c3d4";
@@ -52,16 +55,21 @@ pub struct Tap {
 pub struct Change {
     pub at: f64,
     pub tap: Option<u64>,
+    /// On which start of the server.
+    pub server: u64,
 }
 
 #[derive(Debug, Clone)]
 enum Event {
     Tap(TapAction),
-    Send(u64),
+    /// Send the attempt after this one.
+    Send(u64, u32),
+    Overdue(u64, u32),
+    Deadline(u64),
     /// The request reaches the server.
     Arrive(u64, u32, TapAction, WallTap, Option<f64>),
     /// Its end reaches the page (the first one counts).
-    Finish(u64, u32, Attempt),
+    Finish(u64, u32, AttemptEnd),
     OtherChange(Option<f64>),
     News(WallState),
     Stop,
@@ -73,7 +81,12 @@ impl Event {
     fn is_on_the_page(&self) -> bool {
         matches!(
             self,
-            Self::Tap(_) | Self::Send(_) | Self::Finish(..) | Self::News(_)
+            Self::Tap(_)
+                | Self::Send(..)
+                | Self::Overdue(..)
+                | Self::Deadline(_)
+                | Self::Finish(..)
+                | Self::News(_)
         )
     }
 }
@@ -83,10 +96,10 @@ pub struct Sim {
     queue: Vec<(f64, Event)>,
     order: Option<WallOrder>,
     starts: u64,
+    started_at: f64,
     page: WallTaps,
     link: Box<dyn FnMut(f64) -> Link>,
     sleep: Option<(f64, f64)>,
-    attempts: u32,
     finished: Vec<(u64, u32)>,
     pub wall: Option<String>,
     pub taps: Vec<Tap>,
@@ -99,12 +112,12 @@ impl Sim {
         Self {
             now: 0.0,
             queue: Vec::new(),
-            order: Some(WallOrder::starting_at(1_000)),
+            order: Some(WallOrder::new("server-1".to_string())),
             starts: 1,
+            started_at: -UPTIME,
             page: WallTaps::new(PAGE.to_string()),
             link: Box::new(|_| link(10.0, 10.0)),
             sleep: None,
-            attempts: 0,
             finished: Vec::new(),
             wall: None,
             taps: Vec::new(),
@@ -162,7 +175,31 @@ impl Sim {
             }
             self.now = at;
             self.play(event);
+            self.check_the_proof();
         }
+    }
+
+    /// The simulation knows when the tap was really made. Whatever the
+    /// network and the clocks did, that is between the page's two bounds
+    /// (a few changes in one millisecond move the server's time ahead).
+    fn check_the_proof(&self) {
+        let Some((seq, server_id, after, before)) = self.page.proven() else {
+            return;
+        };
+        let tap = self.taps.iter().find(|tap| tap.seq == seq);
+        let (Some(tap), true) = (tap, server_id == self.server_id()) else {
+            return;
+        };
+        let truth = tap.at - self.started_at;
+        assert!(
+            after as f64 <= truth + CLOCK_SLACK_MS && truth <= before,
+            "at {}: tap {seq} was made at {truth}, not in {after}..={before}",
+            self.now
+        );
+    }
+
+    fn server_id(&self) -> String {
+        format!("server-{}", self.starts)
     }
 
     /// The first of the earliest events (equal times keep their order).
@@ -181,16 +218,24 @@ impl Sim {
     }
 
     /// The page's clock: it stands still while the tablet sleeps.
-    fn page_time(&self) -> f64 {
+    fn page_time(&self) -> PageTime {
         let slept = self
             .sleep
             .map_or(0.0, |(from, to)| (self.now.min(to) - from).max(0.0));
-        UPTIME + self.now - slept
+        PageTime {
+            monotonic: 5_000.0 + self.now - slept,
+            wall: 1.8e12 + self.now,
+        }
     }
 
-    fn wall_state(&self, _at: f64) -> WallState {
+    /// The server's own clock, in whole milliseconds.
+    fn uptime(&self, at: f64) -> u64 {
+        (at - self.started_at) as u64
+    }
+
+    fn wall_state(&self, at: f64) -> WallState {
         match &self.order {
-            Some(order) => order.newest().clone(),
+            Some(order) => order.state(self.uptime(at)),
             None => unreachable!("the server is down"),
         }
     }
@@ -211,9 +256,20 @@ impl Sim {
                     end: End::Waiting,
                     ended_at: f64::INFINITY,
                 });
-                self.after(0.0, Event::Send(seq));
+                self.after(0.0, Event::Send(seq, 0));
+                self.after(TAP_LIFETIME, Event::Deadline(seq));
             }
-            Event::Send(seq) => self.send(seq),
+            Event::Send(seq, after) => self.send(seq, after),
+            Event::Overdue(seq, number) => {
+                let step = self.page.overdue(seq, number, self.page_time());
+                self.follow(seq, step);
+            }
+            Event::Deadline(seq) => {
+                if self.page.time_left(seq, self.page_time()).is_some() {
+                    let step = self.page.check(self.page_time());
+                    self.follow(seq, step);
+                }
+            }
             Event::Arrive(seq, number, action, tap, down) => {
                 let attempt = self.serve(&action, &tap);
                 if let Some(down) = down {
@@ -225,25 +281,31 @@ impl Sim {
                     return;
                 }
                 self.finished.push((seq, number));
-                let step = self.page.finish(seq, attempt, self.page_time());
+                let step = self.page.finish(seq, number, attempt, self.page_time());
                 self.follow(seq, step);
             }
             Event::OtherChange(news) => {
+                let uptime = self.uptime(self.now);
                 let Some(order) = &mut self.order else {
                     return;
                 };
-                let wall = order.record(None);
+                let wall = order.record(None, uptime);
                 self.wall = None;
                 self.changes.push(Change {
                     at: self.now,
                     tap: None,
+                    server: self.starts,
                 });
                 if let Some(delay) = news {
                     self.after(delay, Event::News(wall));
                 }
             }
             Event::News(wall) => {
-                self.page.wall_news(&wall, self.page_time());
+                let news = self.page.wall_news(&wall, self.page_time());
+                self.hear(&wall, &news);
+                let last = self.taps.last().map_or(0, |tap| tap.seq);
+                let step = self.page.check(self.page_time());
+                self.follow(last, step);
             }
             Event::Stop => {
                 self.order = None;
@@ -251,51 +313,71 @@ impl Sim {
             }
             Event::Start => {
                 self.starts += 1;
-                self.order = Some(WallOrder::starting_at(self.starts * 1_000_000));
+                self.started_at = self.now;
+                self.order = Some(WallOrder::new(self.server_id()));
                 let wall = self.wall_state(self.now);
                 self.after(500.0, Event::News(wall));
             }
         }
     }
 
-    fn send(&mut self, seq: u64) {
-        let Some((action, tap, _)) = self.page.attempt(seq) else {
+    /// The live event of the page's own tap confirms it like an answer.
+    fn hear(&mut self, wall: &WallState, news: &WallNews) {
+        let WallNews::Own { confirms, .. } = news else {
             return;
         };
-        self.attempts += 1;
-        let number = self.attempts;
-        let Link { up, down } = (self.link)(self.now);
-        if let Some(up) = up {
-            self.after(up, Event::Arrive(seq, number, action, tap, down));
+        if *confirms == Confirms::Nothing {
+            return;
         }
-        let limit = f64::from(ATTEMPT_TIMEOUT_MS);
-        self.after(limit, Event::Finish(seq, number, Attempt::Lost));
+        let seq = wall.source.as_ref().map(|source| source.seq);
+        if let Some(tap) = self.taps.iter_mut().find(|tap| Some(tap.seq) == seq) {
+            tap.end = End::Shown;
+            tap.ended_at = self.now;
+        }
     }
 
-    fn serve(&mut self, action: &TapAction, tap: &WallTap) -> Attempt {
-        let Some(order) = &mut self.order else {
-            return Attempt::Lost;
+    fn send(&mut self, seq: u64, after: u32) {
+        let Some(attempt) = self.page.attempt(seq, after, self.page_time()) else {
+            return;
         };
-        let answer: TapAnswer = match order.judge(tap) {
+        let number = attempt.number;
+        let Link { up, down } = (self.link)(self.now);
+        if let Some(up) = up {
+            let (action, tap) = (attempt.action, attempt.tap);
+            self.after(up, Event::Arrive(seq, number, action, tap, down));
+        }
+        let limit = f64::from(attempt.limit_ms);
+        self.after(limit, Event::Finish(seq, number, AttemptEnd::Lost));
+        let patience = f64::from(ATTEMPT_PATIENCE_MS);
+        self.after(patience, Event::Overdue(seq, number));
+    }
+
+    fn serve(&mut self, action: &TapAction, tap: &WallTap) -> AttemptEnd {
+        let uptime = self.uptime(self.now);
+        let Some(order) = &mut self.order else {
+            return AttemptEnd::Lost;
+        };
+        let answer: TapAnswer = match order.judge(tap, uptime) {
             TapVerdict::Answer(answer) => answer,
             TapVerdict::Apply => {
-                let wall = order.record(Some(tap.source()));
+                order.record(Some(tap.source()), uptime);
                 self.wall = action.slide_id().map(str::to_string);
                 self.changes.push(Change {
                     at: self.now,
                     tap: Some(tap.seq),
+                    server: self.starts,
                 });
-                applied(wall.revision)
+                order.applied(tap, uptime)
             }
         };
-        Attempt::Answered(answer)
+        AttemptEnd::Answered(answer)
     }
 
     fn follow(&mut self, seq: u64, step: Step) {
         let end = match step {
-            Step::Stale => return,
-            Step::SendAfter(pause) => {
-                self.after(f64::from(pause), Event::Send(seq));
+            Step::Nothing => return,
+            Step::Send { after, wait_ms } => {
+                self.after(f64::from(wait_ms), Event::Send(seq, after));
                 return;
             }
             Step::Confirmed { .. } => End::Shown,

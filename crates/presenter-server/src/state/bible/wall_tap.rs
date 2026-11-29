@@ -7,7 +7,7 @@ use super::{BibleSlideReferenceMetadata, WallChange};
 use crate::state::bible_show_log::BibleShowOrigin;
 use crate::state::AppState;
 use anyhow::Context;
-use presenter_core::bible::wall_order::{applied, TapVerdict};
+use presenter_core::bible::wall_order::TapVerdict;
 use presenter_core::bible::wall_tap::{TapAnswer, TapReport, WallState, WallTap};
 use presenter_core::BibleSlideOutput;
 use tracing::Instrument;
@@ -23,7 +23,8 @@ pub(crate) struct TappedRequest {
 impl AppState {
     /// The wall's newest change (`GET /bible/wall`).
     pub(crate) async fn bible_wall(&self) -> WallState {
-        self.bible.wall_order.lock().await.newest().clone()
+        let order = self.bible.wall_order.lock().await;
+        order.state(self.bible.uptime_ms())
     }
 
     /// `trigger_bible_slide_output` for a tap: only when it is the newest.
@@ -59,12 +60,13 @@ impl AppState {
         let state = self.clone();
         let task = async move {
             let mut order = state.bible.wall_order.lock().await;
-            match order.judge(&request.tap) {
+            // Read under the lock: a tap that waited for it is older by then.
+            match order.judge(&request.tap, state.bible.uptime_ms()) {
                 TapVerdict::Apply => {
                     log_previous_tap(&request);
                     let source = Some(request.tap.source());
-                    let wall = state.change_wall(&mut order, change, source).await;
-                    applied(wall.revision)
+                    state.change_wall(&mut order, change, source).await;
+                    order.applied(&request.tap, state.bible.uptime_ms())
                 }
                 TapVerdict::Answer(answer) => {
                     log_unapplied_tap(&request, &answer);

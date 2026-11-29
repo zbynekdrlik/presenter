@@ -163,6 +163,11 @@ pub async fn get_broadcast() -> Result<Option<BibleBroadcast>, ApiError> {
     get_json("/bible/active").await
 }
 
+/// [`get_broadcast`] with a time limit (#1009: the tablet's resync).
+pub async fn get_broadcast_within(limit_ms: u32) -> Result<Option<BibleBroadcast>, ApiError> {
+    get_json_within("/bible/active", limit_ms).await
+}
+
 pub async fn get_active_slide_output() -> Result<Option<BibleSlideOutput>, ApiError> {
     get_json("/bible/active-slide").await
 }

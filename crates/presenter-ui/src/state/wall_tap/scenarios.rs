@@ -1,7 +1,7 @@
 //! What must happen on the wall (#1009 review). Each scenario plays the real
 //! server ordering against the real page logic (`sim.rs`).
 
-use super::sim::{link, End, Link, Sim, LOST};
+use super::sim::{link, Change, End, Link, Sim, LOST};
 
 /// A tap lives this long; after it nothing may bring its verse up.
 const LIFETIME: f64 = 10_000.0;
@@ -303,57 +303,99 @@ fn random_link(seed: u64) -> impl FnMut(f64) -> Link {
     }
 }
 
+/// Taps, other devices' changes and a sleep at random times.
+fn random_timeline(seed: u64) -> (Sim, Random) {
+    let mut random = Random(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
+    let mut sim = if random.one_in(4) {
+        Sim::new_page()
+    } else {
+        Sim::new()
+    };
+    for n in 0..(1 + random.next() % 4) {
+        let at = 100.0 + random.below(20_000);
+        sim.tap(&format!("{n}"), at);
+    }
+    for _ in 0..(random.next() % 4) {
+        let news = (!random.one_in(3)).then(|| random.below(4_000));
+        sim.other_clear(100.0 + random.below(25_000), news);
+    }
+    if random.one_in(4) {
+        let from = 100.0 + random.below(20_000);
+        sim.sleep(from, from + random.below(20_000));
+    }
+    sim.link(random_link(seed));
+    (sim, random)
+}
+
+/// No tap was applied too late, nor after a newer change on the same start of
+/// the server, and each one has ended. How many were applied and refused.
+fn check_the_rules(seed: u64, sim: &Sim) -> (usize, usize) {
+    let mut applied = 0;
+    for (n, change) in sim.changes.iter().enumerate() {
+        let Some(seq) = change.tap else { continue };
+        let tap = sim.taps.iter().find(|tap| tap.seq == seq);
+        let tap = tap.unwrap_or_else(|| panic!("seed {seed}: no tap {seq}"));
+        applied += 1;
+        assert!(
+            change.at - tap.at <= LIFETIME,
+            "seed {seed}: tap {} applied {} ms after it",
+            tap.name,
+            change.at - tap.at
+        );
+        let same_server = |earlier: &&Change| earlier.server == change.server;
+        for earlier in sim.changes[..n].iter().filter(same_server) {
+            let newer = match earlier.tap {
+                None => earlier.at > tap.at,
+                Some(other) => other >= seq,
+            };
+            assert!(!newer, "seed {seed}: tap {} beat {earlier:?}", tap.name);
+        }
+    }
+    let mut refused = 0;
+    for tap in &sim.taps {
+        assert_ne!(tap.end, End::Waiting, "seed {seed}: {tap:?}");
+        refused += usize::from(tap.end == End::NotShown);
+    }
+    (applied, refused)
+}
+
 #[test]
 fn no_random_timeline_lets_an_older_tap_win_or_a_tap_apply_too_late() {
     let (mut shown, mut refused) = (0, 0);
     for seed in 1..=3_000_u64 {
-        let mut random = Random(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
-        let mut sim = if random.one_in(4) {
-            Sim::new_page()
-        } else {
-            Sim::new()
-        };
-        for n in 0..(1 + random.next() % 4) {
-            let at = 100.0 + random.below(20_000);
-            sim.tap(&format!("{n}"), at);
-        }
-        for _ in 0..(random.next() % 4) {
-            let news = (!random.one_in(3)).then(|| random.below(4_000));
-            sim.other_clear(100.0 + random.below(25_000), news);
-        }
-        if random.one_in(4) {
-            let from = 100.0 + random.below(20_000);
-            sim.sleep(from, from + random.below(20_000));
-        }
-        sim.link(random_link(seed));
+        let (mut sim, _) = random_timeline(seed);
         sim.run();
-
-        for (n, change) in sim.changes.iter().enumerate() {
-            let Some(seq) = change.tap else { continue };
-            let tap = sim.taps.iter().find(|tap| tap.seq == seq);
-            let tap = tap.unwrap_or_else(|| panic!("seed {seed}: no tap {seq}"));
-            shown += 1;
-            assert!(
-                change.at - tap.at <= LIFETIME,
-                "seed {seed}: tap {} applied {} ms after it",
-                tap.name,
-                change.at - tap.at
-            );
-            for earlier in &sim.changes[..n] {
-                let newer = match earlier.tap {
-                    None => earlier.at > tap.at,
-                    Some(other) => other >= seq,
-                };
-                assert!(!newer, "seed {seed}: tap {} beat {earlier:?}", tap.name);
-            }
-        }
-        for tap in &sim.taps {
-            assert_ne!(tap.end, End::Waiting, "seed {seed}: {tap:?}");
-            refused += usize::from(tap.end == End::NotShown);
-        }
+        let (applied, not_shown) = check_the_rules(seed, &sim);
+        shown += applied;
+        refused += not_shown;
     }
     // The timelines must exercise both outcomes.
     assert!(shown > 500 && refused > 500, "{shown} / {refused}");
+}
+
+/// What nobody knows any more after a restart is the one exception: a newer
+/// change on the old server the page never heard of. So the order is checked
+/// on each start of the server; the 10 s and the page's proof always hold.
+#[test]
+fn restarts_at_random_times_keep_the_rules_on_each_start_of_the_server() {
+    let (mut shown, mut on_a_new_server) = (0, 0);
+    for seed in 1..=3_000_u64 {
+        let (mut sim, mut random) = random_timeline(seed);
+        let mut at = 100.0 + random.below(15_000);
+        for _ in 0..(1 + random.next() % 2) {
+            let started = at + 50.0 + random.below(4_000);
+            sim.restart(at, started);
+            at = started + 50.0 + random.below(8_000);
+        }
+        sim.run();
+        shown += check_the_rules(seed, &sim).0;
+        let after_a_restart = |change: &&Change| change.tap.is_some() && change.server > 1;
+        on_a_new_server += sim.changes.iter().filter(after_a_restart).count();
+    }
+    assert!(
+        shown > 500 && on_a_new_server > 500,
+        "{shown} / {on_a_new_server}"
+    );
 }
 
 #[test]

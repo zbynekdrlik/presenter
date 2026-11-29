@@ -16,8 +16,9 @@ mod wall_sender;
 use slide_list::SlideList;
 use wall_sender::WallSender;
 
-/// The refresh's time limit (#1009): shorter than its 10 s poll.
-const REFRESH_LIMIT_MS: u32 = 8_000;
+/// The time limit of every read that can repeat (#1009), so none stays
+/// open on a stalled connection. Shorter than the 10 s poll.
+const READ_LIMIT_MS: u32 = 8_000;
 
 /// Tablet page — touch-optimized Bible viewer with slide triggering.
 #[component]
@@ -151,6 +152,9 @@ pub fn TabletPage() -> impl IntoView {
         let closure = wasm_bindgen::closure::Closure::wrap(Box::new(move || {
             let document = crate::utils::window::document();
             if !document.hidden() {
+                // #1009: a tap whose deadline passed while the page was
+                // hidden ends now, before anything else of it is sent.
+                wall.check(&ctx);
                 let ctx = ctx.clone();
                 leptos::task::spawn_local(async move {
                     refresh_presentations(&ctx).await;
@@ -559,7 +563,7 @@ async fn load_presentation_slides(ctx: &TabletContext, presentation_id: &str) {
     // Clear stale slides so the UI shows the correct state while fetching
     ctx.slides.set(Vec::new());
 
-    let answer = bible::get_presentation(presentation_id).await;
+    let answer = bible::get_presentation_within(presentation_id, READ_LIMIT_MS).await;
     if !sermon_select::is_newest_slide_read(mine) {
         return;
     }
@@ -598,7 +602,7 @@ async fn resync_tablet(ctx: &TabletContext, wall: WallSender, bible_events: &std
     // The revision first: what is read after it is at least that new.
     wall.read_wall(ctx).await;
     let events_at = bible_events.get();
-    if let Ok(broadcast) = bible::get_broadcast().await {
+    if let Ok(broadcast) = bible::get_broadcast_within(READ_LIMIT_MS).await {
         if bible_events.get() == events_at {
             if broadcast.is_none() {
                 ctx.active_slide_id.set(None);
@@ -626,9 +630,10 @@ async fn refresh_presentations(ctx: &TabletContext) {
 }
 
 async fn read_presentations(ctx: &TabletContext) {
-    let Ok(fresh) = bible::list_presentations_within(REFRESH_LIMIT_MS).await else {
+    let Ok(fresh) = bible::list_presentations_within(READ_LIMIT_MS).await else {
         return;
     };
+    read_missing_slides(ctx);
 
     let old = ctx.presentations.get_untracked();
     sermon_select::refresh_open_sermon(ctx, &fresh).await;
@@ -673,13 +678,26 @@ async fn read_presentations(ctx: &TabletContext) {
     // If current presentation slides were invalidated, reload
     if let Some(ref cid) = current_id {
         if !ctx.slides_cache.get_untracked().contains_key(cid) {
-            // Its own task: this read has no time limit.
-            let ctx = ctx.clone();
-            let cid = cid.clone();
-            leptos::task::spawn_local(async move {
-                load_presentation_slides(&ctx, &cid).await;
-            });
+            load_presentation_slides(ctx, cid).await;
         }
+    }
+}
+
+/// A read of the open presentation that timed out is repeated here: tapping
+/// the open presentation again does not read it (#1009).
+fn read_missing_slides(ctx: &TabletContext) {
+    let Some(id) = ctx.current_presentation_id.get_untracked() else {
+        return;
+    };
+    let missing = ctx.slides.with_untracked(Vec::is_empty)
+        && ctx
+            .slides_cache
+            .with_untracked(|cache| !cache.contains_key(&id));
+    if missing {
+        let ctx = ctx.clone();
+        leptos::task::spawn_local(async move {
+            load_presentation_slides(&ctx, &id).await;
+        });
     }
 }
 

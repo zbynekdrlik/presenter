@@ -1,0 +1,180 @@
+//! What the page can PROVE about the server's clock (#1009), without ever
+//! comparing the two devices' clocks.
+//!
+//! A message the server stamped `now` proves one thing when it arrives: the
+//! server's clock is at least `now`. How long it was on its way is unknown,
+//! so this is a lower bound, and everything built on it stays one. A message
+//! that was late only makes the bound weaker, never wrong.
+
+use std::collections::VecDeque;
+
+/// Off by this much at most: both clocks tick in whole milliseconds, and a
+/// few changes in the same millisecond move the server's a little ahead.
+pub const CLOCK_SLACK_MS: f64 = 5.0;
+
+/// Two clocks may run apart by at most this share (0.1 %; real ones stay
+/// below 0.02 %).
+const DRIFT: f64 = 0.001;
+
+/// The server starts a page remembers, so a late message from an earlier one
+/// is not taken for yet another restart.
+const REMEMBERED_SERVERS: usize = 8;
+
+/// The page's time, from two clocks: `performance.now()` may stand still
+/// while the tablet sleeps, `Date.now()` may be set.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PageTime {
+    pub monotonic: f64,
+    pub wall: f64,
+}
+
+impl PageTime {
+    /// Both elapsed times; which one is right is unknown.
+    fn since(self, earlier: Self) -> (f64, f64) {
+        (
+            (self.monotonic - earlier.monotonic).max(0.0),
+            (self.wall - earlier.wall).max(0.0),
+        )
+    }
+
+    /// The shorter one: where too much time would claim too much.
+    pub fn at_least_since(self, earlier: Self) -> f64 {
+        let (monotonic, wall) = self.since(earlier);
+        monotonic.min(wall)
+    }
+
+    /// The longer one: a tap's age, where too little would claim too much.
+    pub fn at_most_since(self, earlier: Self) -> f64 {
+        let (monotonic, wall) = self.since(earlier);
+        monotonic.max(wall)
+    }
+}
+
+/// Which server start a message came from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Heard {
+    /// The one the page knows.
+    Same,
+    /// One it has never heard from (a restart, or the first message).
+    New,
+    /// One from before a restart: its message is late and means nothing now.
+    Old,
+}
+
+#[derive(Debug, Default)]
+pub struct ServerClock {
+    server_id: String,
+    /// A server time and when the page received it.
+    stamp: Option<(u64, PageTime)>,
+    earlier_servers: VecDeque<String>,
+}
+
+impl ServerClock {
+    /// Empty until the first message.
+    pub fn server_id(&self) -> &str {
+        &self.server_id
+    }
+
+    /// A message stamped `now` arrived at `at`.
+    pub fn hear(&mut self, server_id: &str, now: u64, at: PageTime) -> Heard {
+        if self.earlier_servers.iter().any(|id| id == server_id) {
+            return Heard::Old;
+        }
+        if server_id == self.server_id && self.stamp.is_some() {
+            // The better bound stays: a message may have been late.
+            if self.at_least(at).is_none_or(|known| now as f64 >= known) {
+                self.stamp = Some((now, at));
+            }
+            return Heard::Same;
+        }
+        if self.stamp.is_some() {
+            if self.earlier_servers.len() == REMEMBERED_SERVERS {
+                self.earlier_servers.pop_front();
+            }
+            self.earlier_servers.push_back(self.server_id.clone());
+        }
+        self.server_id = server_id.to_string();
+        self.stamp = Some((now, at));
+        Heard::New
+    }
+
+    /// A time the server's clock has certainly reached at `at`; `None`
+    /// before the first message.
+    pub fn at_least(&self, at: PageTime) -> Option<f64> {
+        let (now, heard_at) = self.stamp?;
+        let elapsed = at.at_least_since(heard_at) * (1.0 - DRIFT) - CLOCK_SLACK_MS;
+        Some(now as f64 + elapsed.max(0.0))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn at(monotonic: f64, wall: f64) -> PageTime {
+        PageTime { monotonic, wall }
+    }
+
+    #[test]
+    fn a_stopped_or_a_set_clock_only_weakens_the_bound() {
+        let start = at(1_000.0, 50_000.0);
+        // Slept for 60 s: only the wall clock went on.
+        let woke = at(1_100.0, 110_000.0);
+        assert_eq!(woke.at_least_since(start), 100.0);
+        assert_eq!(woke.at_most_since(start), 60_000.0);
+        // Set back by an hour, and forward by one.
+        let back = at(1_100.0, 50_100.0 - 3_600_000.0);
+        assert_eq!(back.at_least_since(start), 0.0);
+        assert_eq!(back.at_most_since(start), 100.0);
+        let forward = at(1_100.0, 50_100.0 + 3_600_000.0);
+        assert_eq!(forward.at_least_since(start), 100.0);
+        assert_eq!(forward.at_most_since(start), 3_600_100.0);
+    }
+
+    #[test]
+    fn the_bound_grows_slower_than_any_real_clock_and_never_starts_ahead() {
+        let mut clock = ServerClock::default();
+        assert_eq!(clock.at_least(at(0.0, 0.0)), None);
+        assert_eq!(clock.hear("server-1", 700, at(0.0, 0.0)), Heard::New);
+        assert_eq!(clock.at_least(at(0.0, 0.0)), Some(700.0));
+        assert_eq!(clock.at_least(at(5.0, 5.0)), Some(700.0));
+        assert_eq!(clock.at_least(at(1_000.0, 1_000.0)), Some(1_694.0));
+        let hour = clock.at_least(at(3_600_000.0, 3_600_000.0));
+        assert_eq!(hour, Some(700.0 + 3_596_400.0 - 5.0));
+    }
+
+    #[test]
+    fn a_late_message_never_replaces_a_better_bound() {
+        let mut clock = ServerClock::default();
+        clock.hear("server-1", 1_000, at(0.0, 0.0));
+        // Stamped 1 500 but ten seconds on its way: the page knows better.
+        let now = at(10_500.0, 10_500.0);
+        assert_eq!(clock.hear("server-1", 1_500, now), Heard::Same);
+        assert_eq!(clock.at_least(now), Some(1_000.0 + 10_489.5 - 5.0));
+        assert_eq!(clock.hear("server-1", 11_600, now), Heard::Same);
+        assert_eq!(clock.at_least(now), Some(11_600.0));
+    }
+
+    #[test]
+    fn a_restart_starts_again_and_late_messages_from_before_it_are_old() {
+        let mut clock = ServerClock::default();
+        clock.hear("server-1", 900_000, at(0.0, 0.0));
+        let now = at(100.0, 100.0);
+        assert_eq!(clock.hear("server-2", 40, now), Heard::New);
+        assert_eq!(clock.server_id(), "server-2");
+        assert_eq!(clock.at_least(now), Some(40.0));
+        assert_eq!(clock.hear("server-1", 900_100, now), Heard::Old);
+        assert_eq!(clock.server_id(), "server-2");
+        assert_eq!(clock.at_least(now), Some(40.0));
+    }
+
+    #[test]
+    fn only_a_few_earlier_servers_are_remembered() {
+        let mut clock = ServerClock::default();
+        for n in 0..50 {
+            let heard = clock.hear(&format!("server-{n}"), 1, at(0.0, 0.0));
+            assert_eq!(heard, Heard::New, "{n}");
+        }
+        assert_eq!(clock.earlier_servers.len(), REMEMBERED_SERVERS);
+    }
+}

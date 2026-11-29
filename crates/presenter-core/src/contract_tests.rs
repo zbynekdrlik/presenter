@@ -161,7 +161,7 @@ mod tests {
 
     #[test]
     fn live_event_bible_wall_roundtrip() {
-        let json = r#"{"type":"bible_wall","wall":{"revision":12,"source":{"pageId":"a1b2c3d4","seq":3}}}"#;
+        let json = r#"{"type":"bible_wall","wall":{"serverId":"server-1","now":13,"changedAt":12,"source":{"pageId":"a1b2c3d4","seq":3}}}"#;
         let event: LiveEvent = serde_json::from_str(json).expect("deserialize");
         assert_eq!(serde_json::to_string(&event).expect("serialize"), json);
     }

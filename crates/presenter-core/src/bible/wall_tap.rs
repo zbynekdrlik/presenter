@@ -1,17 +1,30 @@
 //! The wire of an ordered wall change (#1009): what the Bible tablet sends
 //! with a tap and what the server answers. The newest tap wins, whatever
-//! order the requests arrive in; no device clock is ever compared.
+//! order the requests arrive in (the rules: [`super::wall_order`]).
+//!
+//! Every time is the server's own clock, milliseconds since its start, and
+//! only means something together with `server_id` (new for every start).
 
 use serde::{Deserialize, Serialize};
 
+/// How long after the tap its change may still be made. The page and the
+/// server both hold it, each by its own clock.
+pub const TAP_LIFETIME_MS: i64 = 10_000;
 /// The longest measured time the server takes (10 minutes).
 pub const MAX_REPORTED_MS: u32 = 600_000;
 /// The highest attempt count the server takes.
 pub const MAX_REPORTED_ATTEMPTS: u32 = 20;
-/// The highest sequence number (exact in a JavaScript number too).
-pub const MAX_TAP_SEQ: u64 = (1 << 53) - 1;
+/// The highest sequence number or time (exact in a JavaScript number too).
+pub const MAX_TAP_NUMBER: u64 = (1 << 53) - 1;
 
-const PAGE_ID_LENGTHS: std::ops::RangeInclusive<usize> = 8..=40;
+const ID_LENGTHS: std::ops::RangeInclusive<usize> = 8..=40;
+
+fn is_id(id: &str) -> bool {
+    ID_LENGTHS.contains(&id.len())
+        && id
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+}
 
 /// One tap: a slide to show, or Clear. Sent as `tap` in the request body.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -21,21 +34,22 @@ pub struct WallTap {
     pub page_id: String,
     /// Increases with every tap of the page; a retry keeps its tap's number.
     pub seq: u64,
-    /// The newest wall revision the page knew when it was tapped (0: none).
+    /// The server start `tapped_after` is about; empty: none known yet.
     #[serde(default)]
-    pub wall_revision: u64,
+    pub server_id: String,
+    /// A server time the tap is PROVEN to come after: a lower bound, never an
+    /// estimate. Negative: possibly before this start of the server.
+    #[serde(default)]
+    pub tapped_after: i64,
 }
 
 impl WallTap {
-    /// Are the id and the number ones a page can send?
+    /// Are these values a page can send?
     pub fn is_valid(&self) -> bool {
-        PAGE_ID_LENGTHS.contains(&self.page_id.len())
-            && self
-                .page_id
-                .bytes()
-                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
-            && (1..=MAX_TAP_SEQ).contains(&self.seq)
-            && self.wall_revision <= MAX_TAP_SEQ
+        is_id(&self.page_id)
+            && (1..=MAX_TAP_NUMBER).contains(&self.seq)
+            && (self.server_id.is_empty() || is_id(&self.server_id))
+            && self.tapped_after.unsigned_abs() <= MAX_TAP_NUMBER
     }
 
     pub fn source(&self) -> TapSource {
@@ -58,9 +72,12 @@ pub struct TapSource {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WallState {
-    /// Increases with every show and clear. An opaque number: it counts
-    /// nothing and is no time.
-    pub revision: u64,
+    pub server_id: String,
+    /// The server's time when it said this.
+    pub now: u64,
+    /// When the newest change was made; each change has its own, higher
+    /// time. 0: none since the server started.
+    pub changed_at: u64,
     /// The tap that made the change; `None` for every other source.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<TapSource>,
@@ -74,7 +91,7 @@ pub enum TapOutcome {
     Confirmed,
     /// The server refused it.
     Refused,
-    /// No answer after the last attempt, or an error.
+    /// No answer before its deadline, or an error.
     Failed,
     /// A newer tap replaced it before it was confirmed.
     Replaced,
@@ -119,10 +136,14 @@ impl TapReport {
 #[serde(rename_all = "camelCase")]
 pub enum TapRefusal {
     /// The page already made a newer change, or this very tap was applied
-    /// and something else has changed the wall since. Never send it again.
+    /// and something else has changed the wall since. Final.
     Superseded,
-    /// Another device changed the wall after the revision the tap knew.
-    WallChanged,
+    /// It is not proven newer than `other_changed_at`.
+    NotNewest,
+    /// It is not proven young enough.
+    Expired,
+    /// It is for another start of the server (or for none).
+    OtherServer,
 }
 
 /// The answer to a request that carried a tap. Always HTTP 200: losing
@@ -134,8 +155,13 @@ pub struct TapAnswer {
     pub applied: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub refusal: Option<TapRefusal>,
-    /// The wall's newest revision (the tap's own one when applied).
-    pub wall_revision: u64,
+    pub server_id: String,
+    /// The server's time when it answered.
+    pub now: u64,
+    /// The newest change (the tap's own one when applied).
+    pub changed_at: u64,
+    /// The newest change by anyone but this page. 0: none since the start.
+    pub other_changed_at: u64,
 }
 
 #[cfg(test)]
@@ -146,14 +172,15 @@ mod tests {
         WallTap {
             page_id: page_id.to_string(),
             seq,
-            wall_revision: 7,
+            server_id: "server-1".to_string(),
+            tapped_after: 7,
         }
     }
 
     #[test]
     fn only_a_short_plain_page_id_and_a_positive_number_are_valid() {
         assert!(tap("a1b2c3d4", 1).is_valid());
-        assert!(tap("a1b2c3d4-e5f6", MAX_TAP_SEQ).is_valid());
+        assert!(tap("a1b2c3d4-e5f6", MAX_TAP_NUMBER).is_valid());
         for page_id in [
             "",
             "a1b2c3d",
@@ -166,10 +193,26 @@ mod tests {
         assert!(tap(&"a".repeat(40), 1).is_valid());
         assert!(!tap(&"a".repeat(41), 1).is_valid());
         assert!(!tap("a1b2c3d4", 0).is_valid());
-        assert!(!tap("a1b2c3d4", MAX_TAP_SEQ + 1).is_valid());
-        let mut future = tap("a1b2c3d4", 1);
-        future.wall_revision = MAX_TAP_SEQ + 1;
-        assert!(!future.is_valid());
+        assert!(!tap("a1b2c3d4", MAX_TAP_NUMBER + 1).is_valid());
+    }
+
+    #[test]
+    fn the_server_id_is_empty_or_an_id_and_the_time_may_be_before_the_start() {
+        for (server_id, valid) in [
+            ("", true),
+            ("server-1", true),
+            ("x", false),
+            ("a\nb", false),
+        ] {
+            let mut tap = tap("a1b2c3d4", 1);
+            tap.server_id = server_id.to_string();
+            assert_eq!(tap.is_valid(), valid, "{server_id:?}");
+        }
+        for (tapped_after, valid) in [(-10_000, true), (1 << 52, true), (i64::MIN, false)] {
+            let mut tap = tap("a1b2c3d4", 1);
+            tap.tapped_after = tapped_after;
+            assert_eq!(tap.is_valid(), valid, "{tapped_after}");
+        }
     }
 
     #[test]
@@ -193,26 +236,33 @@ mod tests {
     #[test]
     fn the_wire_is_camel_case_and_leaves_out_what_is_absent() {
         let wall = WallState {
-            revision: 9,
+            server_id: "server-1".to_string(),
+            now: 10,
+            changed_at: 9,
             source: None,
         };
         assert_eq!(
             serde_json::to_value(&wall).ok(),
-            Some(serde_json::json!({ "revision": 9 }))
+            Some(serde_json::json!({ "serverId": "server-1", "now": 10, "changedAt": 9 }))
         );
         let answer = TapAnswer {
             applied: false,
-            refusal: Some(TapRefusal::WallChanged),
-            wall_revision: 9,
+            refusal: Some(TapRefusal::NotNewest),
+            server_id: "server-1".to_string(),
+            now: 10,
+            changed_at: 9,
+            other_changed_at: 8,
         };
         assert_eq!(
             serde_json::to_value(&answer).ok(),
             Some(serde_json::json!({
-                "applied": false, "refusal": "wallChanged", "wallRevision": 9
+                "applied": false, "refusal": "notNewest", "serverId": "server-1",
+                "now": 10, "changedAt": 9, "otherChangedAt": 8
             }))
         );
         let sent = r#"{"pageId":"a1b2c3d4","seq":3}"#;
         let tap: Option<WallTap> = serde_json::from_str(sent).ok();
-        assert_eq!(tap.map(|tap| (tap.seq, tap.wall_revision)), Some((3, 0)));
+        let read = tap.map(|tap| (tap.seq, tap.server_id, tap.tapped_after));
+        assert_eq!(read, Some((3, String::new(), 0)));
     }
 }

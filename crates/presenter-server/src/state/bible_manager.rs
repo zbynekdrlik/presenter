@@ -19,6 +19,7 @@
 //! nothing that holds another lock may wait for it.
 
 use std::sync::Arc;
+use std::time::Instant;
 
 use super::bible_shown::ShownToday;
 use crate::bible_remote::NltClient;
@@ -26,6 +27,7 @@ use presenter_core::bible::wall_order::WallOrder;
 use presenter_core::listen::detect::suggestions::SuggestionList;
 use presenter_core::{BibleBroadcast, BibleSlideOutput};
 use tokio::sync::{Mutex, RwLock};
+use uuid::Uuid;
 
 /// Owns the Bible broadcast / slide-output state.
 ///
@@ -39,6 +41,8 @@ pub(crate) struct BibleManager {
     pub(crate) slide_output: Arc<RwLock<Option<BibleSlideOutput>>>,
     /// #1009: the order of the wall's changes, held while one is made.
     pub(crate) wall_order: Arc<Mutex<WallOrder>>,
+    /// #1009: the start of the server's clock the order is kept in.
+    started: Instant,
     /// #850 B2d: "Táto bohoslužba", the verses shown on the wall today.
     pub(crate) shown_today: Arc<RwLock<ShownToday>>,
     /// #852 C4: the verse suggestions heard from the mics (std mutex, never
@@ -56,11 +60,6 @@ pub(crate) struct BibleManager {
     pub(crate) ingestion_override: Option<Arc<dyn super::seed::TestBibleIngestion + Send + Sync>>,
 }
 
-/// Higher than every revision handed out before a restart.
-fn first_revision() -> u64 {
-    u64::try_from(chrono::Utc::now().timestamp_millis()).unwrap_or(1)
-}
-
 impl BibleManager {
     /// Build a fresh manager with empty broadcast/slide-output state.
     /// Mirrors the previous inline initialisation in
@@ -69,7 +68,10 @@ impl BibleManager {
         Self {
             broadcast: Arc::new(RwLock::new(None)),
             slide_output: Arc::new(RwLock::new(None)),
-            wall_order: Arc::new(Mutex::new(WallOrder::starting_at(first_revision()))),
+            // The id is new for every start, so nothing sent to an earlier
+            // one applies here, and a restart is no change of the wall.
+            wall_order: Arc::new(Mutex::new(WallOrder::new(Uuid::new_v4().to_string()))),
+            started: Instant::now(),
             shown_today: Arc::new(RwLock::new(ShownToday::default())),
             suggestions: Arc::new(std::sync::Mutex::new(SuggestionList::new())),
             nlt: Arc::new(NltClient::from_env()),
@@ -77,6 +79,11 @@ impl BibleManager {
             #[cfg(test)]
             ingestion_override: None,
         }
+    }
+
+    /// The server's own clock (#1009): monotonic, so nobody can set it.
+    pub(crate) fn uptime_ms(&self) -> u64 {
+        u64::try_from(self.started.elapsed().as_millis()).unwrap_or(u64::MAX)
     }
 
     /// The suggestion list; a poisoned lock is taken as it is.

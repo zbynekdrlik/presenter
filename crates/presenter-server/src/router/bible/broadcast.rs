@@ -281,7 +281,8 @@ fn client_ip(
     super::super::integrations::extract_client_ip(headers, peer)
 }
 
-/// #1009: the wall's newest revision, for a page that orders its taps.
+/// #1009: the server's time and the wall's newest change, for a page that
+/// orders its taps.
 #[instrument(skip_all)]
 pub(crate) async fn get_bible_wall(
     State(state): State<AppState>,

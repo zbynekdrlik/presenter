@@ -677,10 +677,10 @@ async fn trigger_bible_passage_publishes_event_and_state() {
         }
         other => panic!("expected the wall output, got {other:?}"),
     }
-    // #1009: every wall change ends with its revision.
+    // #1009: every wall change ends with its time.
     match rx.recv().await.unwrap() {
         LiveEvent::BibleWall { wall } => assert_eq!(wall.source, None),
-        other => panic!("expected the wall revision, got {other:?}"),
+        other => panic!("expected the time of the change, got {other:?}"),
     }
 
     state.clear_bible_broadcast().await;
