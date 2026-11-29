@@ -3,6 +3,7 @@
 //!
 //! - `certificate.pem`: the key AND its chain in ONE file, so a crash can never
 //!   leave the key of one certificate next to the chain of another;
+//! - `held.pem`: the same for a new certificate that is held back (`keeper`);
 //! - `account.json`: the ACME account with its key;
 //! - `account.json.refused`: the last account that could not be used;
 //! - `attempts.json`: when the CA may be asked for a certificate next;
@@ -27,6 +28,7 @@ use super::cert::Certificate;
 use super::LOG_TARGET;
 
 const CERTIFICATE_FILE: &str = "certificate.pem";
+const HELD_FILE: &str = "held.pem";
 const ACCOUNT_FILE: &str = "account.json";
 const REFUSED_ACCOUNT_FILE: &str = "account.json.refused";
 const ATTEMPTS_FILE: &str = "attempts.json";
@@ -110,12 +112,41 @@ impl Store {
     /// The stored certificate for `name`: `Ok(None)` = there is none, `Err` = a
     /// file that must not be served (unreadable, broken, another name).
     pub(super) fn certificate(&self, name: &str) -> Result<Option<Certificate>, String> {
-        match self.read_private(CERTIFICATE_FILE) {
+        self.parse_certificate(CERTIFICATE_FILE, "the stored certificate", name)
+    }
+
+    /// The certificate that is held back; as [`Store::certificate`].
+    pub(super) fn held(&self, name: &str) -> Result<Option<Certificate>, String> {
+        self.parse_certificate(HELD_FILE, "the held certificate", name)
+    }
+
+    fn parse_certificate(
+        &self,
+        file: &str,
+        what: &str,
+        name: &str,
+    ) -> Result<Option<Certificate>, String> {
+        match self.read_private(file) {
             Ok(None) => Ok(None),
             Ok(Some(text)) => Certificate::parse(text, name)
                 .map(Some)
-                .map_err(|reason| format!("the stored certificate is not usable: {reason}")),
-            Err(err) => Err(format!("the stored certificate cannot be read: {err}")),
+                .map_err(|reason| format!("{what} is not usable: {reason}")),
+            Err(err) => Err(format!("{what} cannot be read: {err}")),
+        }
+    }
+
+    pub(super) fn save_held(&self, certificate: &Certificate) -> io::Result<()> {
+        self.write(HELD_FILE, certificate.pem().as_bytes())
+    }
+
+    /// Remove the held one, if there is one.
+    pub(super) fn remove_held(&self) -> io::Result<()> {
+        match std::fs::remove_file(self.dir.join(HELD_FILE)) {
+            Err(err) if err.kind() != io::ErrorKind::NotFound => Err(err),
+            _ => {
+                self.note_open(HELD_FILE, None);
+                Ok(())
+            }
         }
     }
 
@@ -477,6 +508,7 @@ mod tests {
         assert!(store.set_account_aside().expect("the next day"));
         let kept = std::fs::read_to_string(&refused).expect("the latest");
         assert_eq!(kept, "second");
+        age(25);
         assert!(store.set_account_aside().is_err(), "there is none");
     }
 }

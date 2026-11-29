@@ -48,6 +48,7 @@ use keeper::Keeper;
 use listener::{Listener, Open};
 use store::Store;
 use supervise::Supervisor;
+use trust::Trust;
 
 pub(crate) const LOG_TARGET: &str = "presenter::https";
 
@@ -142,6 +143,7 @@ fn start(
     let store = Store::new(&config.dir);
     let (keeper, listener) = (supervisor("certificate task"), supervisor("listener"));
     let (name, secrets) = (config.name.clone(), config.secrets());
+    let trust = Trust::for_directory(&config.directory);
     let (keeper_slot, keeper_status) = (slot.clone(), status.clone());
     let make_keeper = move || {
         Keeper::new(
@@ -152,6 +154,7 @@ fn start(
             client.clone(),
             secrets.clone(),
         )
+        .with_trust(trust.clone())
         .run()
     };
     tokio::spawn(keeper.run(make_keeper, |_| {}));

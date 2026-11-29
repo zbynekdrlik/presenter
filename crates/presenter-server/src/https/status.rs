@@ -24,6 +24,10 @@ struct Inner {
     listening: bool,
     listen_error: Option<String>,
     certificate: Option<CertInfo>,
+    /// Why old devices do not trust the served chain.
+    chain_error: Option<String>,
+    /// A new certificate that is held back, and why.
+    held: Option<(CertInfo, String)>,
     /// Why a task last stopped, and when (Unix seconds).
     task_failure: Option<(String, i64)>,
     /// A problem with the stored files.
@@ -75,6 +79,13 @@ impl HttpsStatus {
         self.update(|inner| inner.certificate = Some(info));
     }
 
+    pub(super) fn set_chain(&self, error: Option<String>, held: Option<(CertInfo, String)>) {
+        self.update(|inner| {
+            inner.chain_error = error;
+            inner.held = held;
+        });
+    }
+
     /// Shown for a day, also after the task runs again: it may be a loop.
     pub(super) fn set_task_failure(&self, why: &str, now: i64) {
         self.update(|inner| inner.task_failure = Some((why.to_string(), now)));
@@ -124,6 +135,11 @@ impl HttpsStatus {
             "port": inner.port,
             "listenError": inner.listen_error,
             "certificate": certificate,
+            "held": inner.held.as_ref().map(|(info, reason)| json!({
+                "notAfter": rfc3339(info.not_after),
+                "root": info.root,
+                "reason": reason,
+            })),
             "storeError": inner.store_error,
             "renewal": {
                 "hasToken": inner.renewal.has_token,
@@ -158,6 +174,12 @@ impl Inner {
             problems.push(("certificateNotValid", last_error()));
         } else if now >= info.warn_at(self.renewal.due_at) {
             problems.push(("certificateExpiring", last_error()));
+        }
+        if let Some(error) = &self.chain_error {
+            problems.push(("chainNotTrusted", Some(error.clone())));
+        }
+        if let Some((_, reason)) = &self.held {
+            problems.push(("renewalHeld", Some(reason.clone())));
         }
         problems
     }

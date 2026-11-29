@@ -8,6 +8,14 @@
 //! - A failed attempt waits as Let's Encrypt recommends once the CA counted it
 //!   (1, 10, 100 min, then a day, and never less than its `Retry-After`), or
 //!   1, 10, 60 min when the CA counted nothing (DNS, the network).
+//! - **Held back:** in production a new chain must lead to ISRG Root X1, the
+//!   only root iOS 12.5 trusts (`trust`). One that does not is kept in
+//!   `held.pem`, and the served one stays while it is valid and trusted. The
+//!   CA is asked again once a week. [`TAKE_OVER`] before the served one ends,
+//!   the held one takes over: an expired certificate fails on every device,
+//!   an untrusted one only on the old ones. Without a valid trusted one
+//!   (the first certificate, a broken file) the new one is served at once.
+//!   Either way an ERROR a day and `/healthz` say so.
 //! - The wait is on disk BEFORE the attempt, so no restart shortens it, and
 //!   when it cannot be written there is no attempt. The limit this protects is
 //!   5 certificates for the same name in 7 days.
@@ -35,6 +43,12 @@ const DAY: i64 = 24 * 60 * MINUTE;
 const INTERRUPTED: &str = "the attempt was interrupted";
 /// No second certificate sooner than this after one was obtained.
 const AFTER_SUCCESS: i64 = DAY;
+/// While a new one is held back, the CA is asked again after this: its chain
+/// may have changed back (its limit is 5 for one name in 7 days).
+const WHILE_HELD: i64 = 7 * DAY;
+/// When the held one replaces a served one that is about to end. An hour
+/// leaves room for a device whose clock is ahead.
+const TAKE_OVER: i64 = 60 * MINUTE;
 /// A stored wait beyond this comes from a wrong clock and is ignored (the CA's
 /// longest limit refills within it).
 const LONGEST_WAIT: i64 = 7 * DAY;
@@ -104,6 +118,12 @@ pub(super) struct Keeper {
     current: Option<Certificate>,
     /// A new certificate that could not be stored: served, stored later.
     unsaved: bool,
+    /// A new one that old devices would not trust, and why.
+    held: Option<(Certificate, String)>,
+    /// The held one could not be stored yet.
+    held_unsaved: bool,
+    /// Unix seconds of the last ERROR about an untrusted chain.
+    chain_logged: Option<i64>,
     ari: Ari,
     no_token_logged: bool,
     /// Unix seconds of the last ERROR about the certificate's end.
@@ -132,6 +152,9 @@ impl Keeper {
             trust: None,
             current: None,
             unsaved: false,
+            held: None,
+            held_unsaved: false,
+            chain_logged: None,
             ari: Ari::default(),
             no_token_logged: false,
             expiry_logged: None,
@@ -173,6 +196,20 @@ impl Keeper {
                 self.certificate_error = Some(error);
             }
         }
+        match self.store.held(&self.name) {
+            Ok(None) => {}
+            Ok(Some(held)) => {
+                let now = Utc::now().timestamp();
+                let reason = self.check(&held, now).err().unwrap_or_default();
+                self.held = Some((held, reason));
+                self.release_held(now);
+            }
+            Err(error) => {
+                tracing::warn!(target: LOG_TARGET, %error, "a held certificate is left alone");
+                self.certificate_error.get_or_insert(error);
+            }
+        }
+        self.show_chain(Utc::now().timestamp());
         // A crash here can only be seen by the next process.
         if let Ok(attempts) = self.store.attempts() {
             if attempts.last_error.as_deref() == Some(INTERRUPTED) {
@@ -212,8 +249,107 @@ impl Keeper {
         self.current = Some(certificate);
     }
 
-    /// Do what is due at `now` (Unix seconds): the seconds until the next look.
+    /// Whether old devices trust this chain (nothing is checked for a CA whose
+    /// certificates no device trusts anyway).
+    fn check(&self, certificate: &Certificate, now: i64) -> Result<(), String> {
+        match &self.trust {
+            Some(trust) => trust
+                .verify(certificate, &self.name, now)
+                .map_err(|why| format!("the chain does not lead to ISRG Root X1: {why}")),
+            None => Ok(()),
+        }
+    }
+
+    /// Whether the served one is worth keeping instead of an untrusted one.
+    fn current_is_good(&self, now: i64) -> bool {
+        self.current.as_ref().is_some_and(|current| {
+            let info = &current.info;
+            (info.not_before..info.not_after - TAKE_OVER).contains(&now)
+                && self.check(current, now).is_ok()
+        })
+    }
+
+    /// Serve the held one when it is trusted now, or when there is nothing
+    /// better left; forget it once it has expired.
+    fn release_held(&mut self, now: i64) {
+        let Some((held, _)) = &self.held else {
+            return;
+        };
+        if now >= held.info.not_after {
+            self.drop_held();
+        } else if self.check(held, now).is_ok() || !self.current_is_good(now) {
+            let held = held.clone();
+            tracing::warn!(
+                target: LOG_TARGET, name = %self.name, root = %held.info.root,
+                not_after = held.info.not_after, "the held certificate is served from now on"
+            );
+            self.replace(held);
+        }
+    }
+
+    fn drop_held(&mut self) {
+        self.held = None;
+        self.held_unsaved = false;
+        if let Err(error) = self.store.remove_held() {
+            tracing::warn!(target: LOG_TARGET, %error, "the held certificate's file could not be removed");
+        }
+    }
+
+    /// Serve and store `certificate`, the new current one. The held one is
+    /// removed only once this one is stored: it may be the same one.
+    fn replace(&mut self, certificate: Certificate) {
+        self.serve(certificate);
+        self.unsaved = true;
+        self.save_unsaved();
+        if self.unsaved {
+            self.held = None;
+        } else {
+            self.drop_held();
+        }
+    }
+
+    /// Put the chain's state on `/healthz`, and log a problem once a day.
+    fn show_chain(&mut self, now: i64) {
+        let current = self.current.as_ref();
+        let error = current.and_then(|current| self.check(current, now).err());
+        let held = self
+            .held
+            .as_ref()
+            .map(|(held, reason)| (held.info.clone(), reason.clone()));
+        if error.is_none() && held.is_none() {
+            self.chain_logged = None;
+        } else if once_a_day(&mut self.chain_logged, now) {
+            match (&error, &held) {
+                (Some(reason), _) => {
+                    tracing::error!(target: LOG_TARGET, name = %self.name, reason, "old devices do not trust the served chain");
+                }
+                (None, held) => {
+                    let reason = held.as_ref().map(|(_, reason)| reason.as_str());
+                    tracing::error!(
+                        target: LOG_TARGET, name = %self.name, reason,
+                        "the new certificate is held back: old devices would not trust it (the old one is still served)"
+                    );
+                }
+            }
+        }
+        self.status.set_chain(error, held);
+    }
+
+    /// Do what is due at `now` (Unix seconds): the seconds until the next look,
+    /// never later than the moment a held certificate takes over.
     pub(super) async fn step(&mut self, now: i64) -> i64 {
+        self.release_held(now);
+        self.show_chain(now);
+        let wait = self.renew_when_due(now).await;
+        let take_over = self
+            .held
+            .as_ref()
+            .and(self.current.as_ref())
+            .map(|current| current.info.not_after - TAKE_OVER - now);
+        take_over.map_or(wait, |take_over| wait.min(take_over.max(1)))
+    }
+
+    async fn renew_when_due(&mut self, now: i64) -> i64 {
         self.save_unsaved();
         self.ask_ari(now).await;
         self.warn_of_expiry(now);
@@ -281,7 +417,11 @@ impl Keeper {
         // Every second retry leaves out the certificate it renews: a CA that
         // cannot place it must not block the renewal for good.
         let replaces = (before.failures % 2 == 0)
-            .then(|| self.current.as_ref().and_then(Certificate::ari_id))
+            .then(|| {
+                // The held one has already replaced the served one at the CA.
+                let held = self.held.as_ref().map(|(held, _)| held);
+                held.or(self.current.as_ref()).and_then(Certificate::ari_id)
+            })
             .flatten();
         let started = std::time::Instant::now();
         let result = client.obtain(replaces).await;
@@ -291,11 +431,10 @@ impl Keeper {
                 attempts = Attempts {
                     failures: 0,
                     ca_failures: 0,
-                    not_before: now + AFTER_SUCCESS,
+                    not_before: now + self.obtained(certificate, now),
                     last_error: None,
                     last_success: Some(now),
                 };
-                self.obtained(certificate);
                 CHECK_EVERY
             }
             Err(failure) => {
@@ -322,19 +461,47 @@ impl Keeper {
         wait.min(CHECK_EVERY)
     }
 
-    fn obtained(&mut self, certificate: Certificate) {
-        tracing::info!(
-            target: LOG_TARGET, name = %self.name, root = %certificate.info.root,
-            not_after = certificate.info.not_after, "a new certificate is served"
-        );
-        self.serve(certificate);
-        self.unsaved = true;
-        self.save_unsaved();
+    /// Serve a new certificate, or hold it back: the seconds until the CA may
+    /// be asked again.
+    fn obtained(&mut self, certificate: Certificate, now: i64) -> i64 {
+        let checked = self.check(&certificate, now);
+        let wait = match checked {
+            Err(reason) if self.current_is_good(now) => {
+                self.held = Some((certificate, reason));
+                self.held_unsaved = true;
+                self.save_unsaved();
+                WHILE_HELD
+            }
+            _ => {
+                tracing::info!(
+                    target: LOG_TARGET, name = %self.name, root = %certificate.info.root,
+                    not_after = certificate.info.not_after, "a new certificate is served"
+                );
+                self.replace(certificate);
+                AFTER_SUCCESS
+            }
+        };
+        self.show_chain(now);
+        wait
     }
 
-    /// Store the new certificate. Until that works it is served from memory
-    /// (and never ordered again: the next attempt is at least a day away).
+    /// Store what could not be stored yet. Until that works it is kept in
+    /// memory (and never ordered again: the next attempt is a day away).
     fn save_unsaved(&mut self) {
+        if let Some((held, _)) = self.held.as_ref().filter(|_| self.held_unsaved) {
+            match self.store.save_held(held) {
+                Ok(()) => {
+                    self.held_unsaved = false;
+                    self.certificate_error = None;
+                }
+                Err(error) => {
+                    tracing::error!(target: LOG_TARGET, %error, "the held certificate could not be stored");
+                    self.certificate_error =
+                        Some(format!("the held certificate could not be stored: {error}"));
+                }
+            }
+            self.show_store();
+        }
         let Some(certificate) = self.current.as_ref().filter(|_| self.unsaved) else {
             return;
         };
