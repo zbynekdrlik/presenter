@@ -130,7 +130,7 @@ async function fillTip(
 const row = (page: Page, text: string) =>
   page.locator('[data-role="sepkar-row"]').filter({ hasText: text });
 
-test("an empty tablet says so, the TV layout is not guessed, the version shows", async ({
+test("an empty tablet says so, the TV layout shows a new tip without controls, the version shows", async ({
   browser,
 }) => {
   const interp = await openInterpreter(browser);
@@ -146,7 +146,14 @@ test("an empty tablet says so, the TV layout is not guessed, the version shows",
   await page.goto("/ui/interpreter?layout=tv");
   await page.waitForSelector('body[data-wasm-ready="true"]');
   await expect(page.locator('[data-role="interpreter"]')).toHaveAttribute("data-layout", "tv");
-  await expect(page.locator('[data-role="interpreter-tv-pending"]')).toBeVisible();
+  // #852 C5b (spec §8.3): the TV is the real layout now, no buttons on it
+  const tv = page.locator('[data-role="interpreter-tv"]');
+  await expect(tv).toBeVisible();
+  await apiTip(page, { senderName: "Televízor", sourceTerm: "redemption", targetTerm: "vykúpenie" });
+  await expect(page.locator('[data-role="interpreter-tv-tip"]')).toContainText(
+    "redemption → vykúpenie",
+  );
+  await expect(page.locator('[data-role="interpreter"] button')).toHaveCount(0);
   expect(interp.errors).toEqual([]);
   await interp.context.close();
 });

@@ -6,6 +6,7 @@ import {
   REPO_ROOT,
   PHONE_390,
   TABLET_1180,
+  assertMinTapTarget,
   assertNoHorizontalOverflow,
   attachConsoleErrorCollector,
   deriveTestConfig,
@@ -322,6 +323,133 @@ test("the interpreter reads the guest live, through an outage, and can look back
   await owner.locator('[data-role="listen-session-off"]').click();
   await expect.poll(async () => (await transcription(owner)).mode).toBe("off");
   expect(fake.pings).toBe(0);
+  await owner.context().close();
+  await tablet.context().close();
+  expect(errors).toEqual([]);
+});
+
+// #852 C5a (spec §8.2 / §8.4): ⏸ Pauza freezes the column while sentences
+// keep arriving ("N nové"), ▶ jumps back; A+ grows every text and is kept per
+// device; the verse on the wall shows in the Bible area; the numbers and
+// names of the last sentences show in their strip; the TV layout reads the
+// same data without a single control.
+test("the interpreter pauses, scales the text, shows the wall verse and the numbers", async ({
+  browser,
+}) => {
+  const errors: string[] = [];
+  const owner = await openPage(browser, { viewport: { width: 1400, height: 900 } }, "/ui/settings", errors);
+  const setting = { enabled: true, guestMic: "guest", dailyCapMinutes: 30 };
+  expect((await owner.request.put(url("/listen/transcription"), { data: setting })).ok()).toBe(true);
+  expect((await owner.request.put(url("/listen/session"), { data: { mode: "on" } })).ok()).toBe(true);
+  const tablet = await openPage(browser, TABLET_1180, "/ui/interpreter", errors);
+  const column = tablet.locator('[data-role="transcript"]');
+  const sentences = column.locator('[data-role="transcript-sentence"]');
+  const sender = startSender(await vbanPort(owner), 170);
+  try {
+    await expect.poll(async () => sentences.count(), { timeout: 40_000 }).toBeGreaterThan(3);
+
+    // the numbers and names of the newest sentences (fixture: "the book of
+    // James", "the twelve tribes")
+    const numbers = tablet.locator('[data-role="interpreter-numbers-items"]');
+    await expect(numbers).toContainText("James");
+    await expect(numbers).toContainText("12");
+
+    // ⏸ Pauza: the view stays, the new sentences are counted
+    const pause = column.locator('[data-role="transcript-pause"]');
+    await expect(pause).toHaveText("⏸ Pauza");
+    await pause.tap();
+    await expect(pause).toHaveAttribute("aria-pressed", "true");
+    await expect(pause).toHaveText("▶ Naživo");
+    const frozen = await sentences.count();
+    const lastFrozen = await sentences.last().getAttribute("data-id");
+    const live = column.locator('[data-role="transcript-live"]');
+    await expect(live).toHaveText(/^▼ Naživo · ([2-9]|\d{2,}) nové$/, { timeout: 30_000 });
+    expect(await sentences.count()).toBe(frozen);
+    expect(await sentences.last().getAttribute("data-id")).toBe(lastFrozen);
+    // listening never stopped
+    expect((await transcription(owner)).mics.map((m) => m.state)).toContain("streaming");
+
+    // ▶ jumps back to the live end
+    await pause.tap();
+    await expect(pause).toHaveAttribute("aria-pressed", "false");
+    await expect(live).toHaveCount(0);
+    await expect.poll(async () => sentences.count()).toBeGreaterThan(frozen);
+    const list = column.locator('[data-role="transcript-list"]');
+    await expect
+      .poll(async () => list.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight))
+      .toBeLessThanOrEqual(24);
+
+    // A+ grows the text; the choice survives a reload (per device)
+    const fontPx = async () =>
+      sentences.first().evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
+    const before = await fontPx();
+    await tablet.locator('[data-role="interpreter-text-larger"]').tap();
+    await expect.poll(fontPx).toBeGreaterThan(before);
+    const larger = await fontPx();
+    await tablet.reload();
+    await tablet.waitForSelector('body[data-wasm-ready="true"]', { timeout: 30_000 });
+    await expect(tablet.locator('[data-role="interpreter"]')).toHaveAttribute("data-scale", "1.15");
+    await expect.poll(fontPx).toBe(larger);
+    await tablet.locator('[data-role="interpreter-text-smaller"]').tap();
+    await expect.poll(fontPx).toBe(before);
+
+    // the verse on the wall: reference + text in the Bible area
+    const wallText = "Ale v tomto všetkom slávne víťazíme skrze toho, ktorý si nás zamiloval.";
+    const shown = await owner.request.post(url("/bible/trigger-slide"), {
+      data: { mainText: wallText, mainReference: "Rimanom 8:37 (SEB)" },
+    });
+    expect(shown.ok()).toBe(true);
+    const bible = tablet.locator('[data-role="interpreter-bible"]');
+    await expect(bible.locator('[data-role="interpreter-bible-reference"]')).toHaveText(
+      "Rimanom 8:37 (SEB)",
+    );
+    await expect(bible.locator('[data-role="interpreter-bible-text"]')).toHaveText(wallText);
+    await expect(bible).toHaveAttribute("data-source", "wall");
+    await assertNoHorizontalOverflow(tablet);
+    const controls = tablet.locator(
+      '[data-role="transcript-pause"], [data-role="interpreter-text-larger"], [data-role="interpreter-text-smaller"]',
+    );
+    await assertMinTapTarget(controls, 44);
+
+    // portrait: tips on top, transcript, the Bible area at the bottom
+    await tablet.setViewportSize({ width: 820, height: 1180 });
+    const tipsBox = await tablet.locator('[data-role="interpreter-tips"]').boundingBox();
+    const columnBox = await column.boundingBox();
+    const bibleBox = await bible.boundingBox();
+    expect(tipsBox && columnBox && bibleBox).toBeTruthy();
+    if (tipsBox && columnBox && bibleBox) {
+      expect(tipsBox.y).toBeLessThan(columnBox.y);
+      expect(columnBox.y + columnBox.height).toBeLessThanOrEqual(bibleBox.y + 1);
+    }
+    await assertNoHorizontalOverflow(tablet);
+    // the tips fold into a strip there, and unfold again
+    const fold = tablet.locator('[data-role="interpreter-tips-collapse"]');
+    await assertMinTapTarget(fold.or(controls), 44);
+    const tipsArea = tablet.locator('[data-role="interpreter-tips"]');
+    const openHeight = (await tipsArea.boundingBox())?.height ?? 0;
+    await fold.tap();
+    await expect(tipsArea).toHaveAttribute("data-collapsed", "true");
+    await expect
+      .poll(async () => (await tipsArea.boundingBox())?.height ?? 0)
+      .toBeLessThan(openHeight);
+    await fold.tap();
+    await expect(tipsArea).toHaveAttribute("data-collapsed", "false");
+
+    // the TV reads the same: sentences, the verse, no control at all
+    const tv = await openPage(browser, { viewport: { width: 1920, height: 1080 } }, "/ui/interpreter?layout=tv", errors);
+    await expect(tv.locator('[data-role="interpreter-tv-sentence"]').first()).toBeVisible();
+    await expect(tv.locator('[data-role="interpreter-bible-reference"]')).toHaveText("Rimanom 8:37 (SEB)");
+    await expect(tv.locator('[data-role="interpreter"] button')).toHaveCount(0);
+    await tv.context().close();
+
+    // a cleared wall keeps the verse for the interpreter
+    expect((await owner.request.post(url("/bible/clear"), { data: {} })).ok()).toBe(true);
+    await expect(bible).toHaveAttribute("data-source", "wall-cleared");
+    await expect(bible.locator('[data-role="interpreter-bible-text"]')).toHaveText(wallText);
+  } finally {
+    await stopSender(sender);
+  }
+  expect((await owner.request.put(url("/listen/session"), { data: { mode: "off" } })).ok()).toBe(true);
   await owner.context().close();
   await tablet.context().close();
   expect(errors).toEqual([]);

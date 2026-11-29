@@ -65,7 +65,7 @@ body.interpreter *::after {
   border-radius: 8px;
   background: #7f1d1d;
   color: #fee2e2;
-  font-size: 18px;
+  font-size: calc(18px * var(--interpreter-scale, 1));
 }
 
 .interpreter-transcript__list {
@@ -137,7 +137,7 @@ body.interpreter *::after {
 
 .interpreter-tips__title {
   margin: 0;
-  font-size: 16px;
+  font-size: calc(16px * var(--interpreter-scale, 1));
   letter-spacing: 0.08em;
   color: #94a3b8;
 }
@@ -216,7 +216,7 @@ body.interpreter *::after {
 
 .interpreter-tip__meta {
   grid-column: 1;
-  font-size: 14px;
+  font-size: calc(14px * var(--interpreter-scale, 1));
   color: #94a3b8;
 }
 
@@ -235,7 +235,7 @@ body.interpreter *::after {
 
 .interpreter-tips__empty {
   margin: 16px 0 0;
-  font-size: 18px;
+  font-size: calc(18px * var(--interpreter-scale, 1));
   color: #94a3b8;
 }
 
@@ -276,12 +276,263 @@ body.interpreter *::after {
   font-weight: 700;
 }
 
-.interpreter__tv-pending {
+/* #852 C5a: the column header with ⏸ Pauza (spec §8.2). */
+.interpreter-transcript__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.interpreter-transcript__title,
+.interpreter-bible__title,
+.interpreter-numbers__title {
+  margin: 0;
+  font-size: calc(16px * var(--interpreter-scale, 1));
+  letter-spacing: 0.08em;
+  color: #94a3b8;
+}
+
+.interpreter-transcript__pause,
+.interpreter__scale-button {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0 16px;
+  border-radius: 8px;
+  border: 1px solid #475569;
+  background: #1e293b;
+  color: #f8fafc;
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.interpreter-transcript__pause[aria-pressed="true"] {
+  background: #92400e;
+  border-color: #f59e0b;
+}
+
+.interpreter__scale-button:disabled {
+  opacity: 0.4;
+}
+
+.interpreter__scale {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.interpreter__scale + .interpreter__version {
+  margin-left: 12px;
+}
+
+/* #852 C5a: the Bible area (spec §8.4) — the wall's verse, auto-fit by
+   length (--interpreter-bible-px, 22–28 px) times A−/A+. */
+.interpreter-bible {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex: none;
+  max-height: 45%;
+  min-height: 0;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: #111c33;
+  border: 1px solid #1e3a8a;
+}
+
+.interpreter-bible__reference {
+  margin: 0;
+  font-size: calc(26px * var(--interpreter-scale, 1));
+  font-weight: 800;
+  color: #fde68a;
+}
+
+.interpreter-bible__text {
+  margin: 0;
+  min-height: 0;
+  overflow-y: auto;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  font-size: calc(var(--interpreter-bible-px, 24px) * var(--interpreter-scale, 1));
+  line-height: 1.35;
+}
+
+/* #852 C5a: "Čísla a mená". */
+.interpreter-numbers {
+  flex: none;
+  padding-top: 8px;
+  border-top: 1px solid #1e293b;
+}
+
+.interpreter-numbers__items {
+  margin: 4px 0 0;
+  font-size: calc(24px * var(--interpreter-scale, 1));
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+/* Tablet portrait (820×1180, spec §8.2): tips on top, the transcript in the
+   middle, the Bible area and the numbers at the bottom. */
+@media (orientation: portrait) and (min-width: 701px) {
+  .interpreter__grid[data-transcript="present"] {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr) auto auto;
+    grid-template-areas: "tips" "transcript" "bible" "numbers";
+  }
+
+  .interpreter__grid[data-transcript="present"] .interpreter__side {
+    display: contents;
+  }
+
+  .interpreter__grid[data-transcript="present"] .interpreter-tips {
+    grid-area: tips;
+    max-height: 26vh;
+    padding: 12px 12px 0;
+  }
+
+  .interpreter__grid[data-transcript="present"] .interpreter-bible {
+    grid-area: bible;
+    max-height: 30vh;
+    margin: 0 12px 8px;
+  }
+
+  .interpreter__grid[data-transcript="present"] .interpreter-numbers {
+    grid-area: numbers;
+    margin: 0 12px 8px;
+  }
+
+  .interpreter__grid[data-transcript="present"] .interpreter-transcript {
+    border-right: none;
+  }
+
+  /* the tips fold into a strip (▸ + their count) */
+  .interpreter__grid[data-transcript="present"] .interpreter-tips__collapse {
+    display: inline-flex;
+  }
+
+  .interpreter__grid[data-transcript="present"] .interpreter-tips[data-collapsed="true"] > :not(header) {
+    display: none;
+  }
+
+  .interpreter__grid[data-transcript="present"] .interpreter-tips[data-collapsed="true"] {
+    padding-bottom: 8px;
+    border-bottom: 1px solid #1e293b;
+  }
+}
+
+/* Shown only on the portrait tablet (above). */
+.interpreter-tips__collapse {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  min-width: 44px;
+  border-radius: 8px;
+  border: 1px solid #475569;
+  background: #1e293b;
+  color: #f8fafc;
+  font-size: 20px;
+}
+
+.interpreter-tips__title {
+  flex: 1;
+}
+
+.interpreter-bible__note {
+  margin: 0;
+  font-size: calc(16px * var(--interpreter-scale, 1));
+  color: #fbbf24;
+}
+
+/* #852 C5b: ?layout=tv (spec §8.3) — read from 2–3 m, no controls. */
+.interpreter-tv {
   display: grid;
-  place-items: center;
-  padding: 24px;
-  font-size: 28px;
-  text-align: center;
+  grid-template-columns: minmax(0, 62fr) minmax(0, 38fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-areas: "tips side" "transcript side";
+  min-height: 0;
+  overflow: hidden;
+}
+
+.interpreter-tv__tips {
+  grid-area: tips;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.interpreter-tv__tip {
+  display: flex;
+  align-items: baseline;
+  gap: 24px;
+  padding: 12px 24px;
+  border-bottom: 1px solid #1e293b;
+  font-size: calc(40px * var(--interpreter-scale, 1));
+}
+
+.interpreter-tv__tip-label {
+  color: #fde68a;
+  font-weight: 800;
+}
+
+.interpreter-tv__tip-text {
+  flex: 1;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.interpreter-tv__tip-meta {
+  font-size: 0.6em;
+  color: #94a3b8;
+}
+
+.interpreter-tv__transcript {
+  grid-area: transcript;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  min-height: 0;
+  overflow: hidden;
+  padding: 16px 24px;
+}
+
+.interpreter-tv__sentence {
+  margin: 0 0 16px;
+  font-size: calc(52px * var(--interpreter-scale, 1));
+  line-height: 1.25;
+  color: #94a3b8;
+  overflow-wrap: anywhere;
+}
+
+.interpreter-tv__sentence:nth-last-child(-n + 2),
+.interpreter-tv__tail {
+  color: #f8fafc;
+}
+
+.interpreter-tv__partial {
+  color: #cbd5e1;
+  font-style: italic;
+}
+
+.interpreter-tv__side {
+  grid-area: side;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 16px;
+  border-left: 1px solid #1e293b;
+}
+
+.interpreter-tv .interpreter-bible {
+  max-height: 100%;
+}
+
+.interpreter-tv .interpreter-bible__reference {
+  font-size: calc(44px * var(--interpreter-scale, 1));
+}
+
+.interpreter-tv .interpreter-bible__text {
+  font-size: calc(var(--interpreter-bible-px, 24px) * 1.5 * var(--interpreter-scale, 1));
 }
 
 .interpreter__status {
