@@ -3,8 +3,14 @@ set -euo pipefail
 # Make a host's Cloudflare tunnel run with the configured token (#1009).
 #   * A running tunnel whose token did not change is LEFT ALONE. Every deploy used to
 #     reinstall it; on 2026-11-29 the stop hung for 90 s and cut the public hostname.
-#   * A change that fails for any reason is UNDONE: the files go back, the old tunnel is
-#     started again, and the deploy still fails.
+#   * A change that fails for any reason is UNDONE: the files go back, the tunnel is left
+#     as it was (running, or being restarted by systemd, is started again), and the deploy
+#     still fails.
+#   * A tunnel systemd is restarting (`activating`, after a lost connection) with the
+#     configured token is never reinstalled: the script waits for it, or starts it, and
+#     leaves it retrying.
+#   * One run at a time: a root-only lock, taken before any state is read and held until
+#     the end, the way back included.
 #
 # Runs as root ON the host. The token arrives as the first line of bash's stdin, followed by
 # this script (deploy-site.yml, pipeline.yml), so it is in no ssh argument:
@@ -36,6 +42,11 @@ set -euo pipefail
 # A token is never printed, and only `cloudflared service install` gets it as an argument
 # (the only way to install). Everything else is done by bash builtins. The copies for the
 # way back are root-only in /run (memory) and are always removed.
+#
+# The commands' own output goes to a root-only log on the host ($LOG_FILE), never to the
+# deploy's connection: when that is lost, a command writing to it would die of SIGPIPE
+# (cloudflared is written in Go, which does not keep an inherited "ignore SIGPIPE"). Only
+# this script's own lines go to the deploy as well, and losing them stops nothing.
 
 # Overridable only by scripts/deploy/test_ensure_cloudflared.py, never in a deploy.
 SYSTEMD_DIR="${SYSTEMD_DIR:-/etc/systemd/system}"
@@ -43,6 +54,12 @@ PROC_DIR="${PROC_DIR:-/proc}"
 TOKEN_FILE="${TOKEN_FILE:-/etc/cloudflared/token}" # cloudflared's own, see `tokenPath`
 BACKUP_PARENT="${BACKUP_PARENT:-/run}"
 SETTLE_SECONDS="${SETTLE_SECONDS:-3}"
+LOCK_FILE="${LOCK_FILE:-/run/ensure-cloudflared.lock}"
+# A stop has hung for 90 s (2026-11-29); a run waits for the one before it that long and more.
+LOCK_WAIT_SECONDS="${LOCK_WAIT_SECONDS:-180}"
+LOG_FILE="${LOG_FILE:-/var/log/ensure-cloudflared.log}"
+# The units restart after 5 s and give a start 15 s.
+ACTIVATING_WAIT_SECONDS="${ACTIVATING_WAIT_SECONDS:-25}"
 
 umask 077
 BACKUP_DIR=""
@@ -56,13 +73,26 @@ trap cleanup EXIT
 
 # Output must never end the script: when the deploy's connection is lost, nobody reads it.
 trap '' PIPE
+# Until main() opens the log, fd 3 and 4 are the deploy's output itself.
+exec 3>&1 4>&2
+LOCK_FD=""
 say() {
+  echo "$1" >&3 || true
   echo "$1" || true
 }
 
 complain() {
-  echo "::error::$1" >&2 || true
+  echo "::error::$1" >&4 || true
+  echo "::error::$1" || true
 }
+
+# The commands that can leave a process behind (a package script, a helper) get neither
+# the deploy's output nor the lock: a process that outlived the run would hold them. They
+# run only after main() has taken the lock.
+systemctl() { command systemctl "$@" 3>&- 4>&- {LOCK_FD}>&-; }
+cloudflared() { command cloudflared "$@" 3>&- 4>&- {LOCK_FD}>&-; }
+dpkg() { command dpkg "$@" 3>&- 4>&- {LOCK_FD}>&-; }
+wget() { command wget "$@" 3>&- 4>&- {LOCK_FD}>&-; }
 
 fail() {
   complain "$1"
@@ -77,6 +107,7 @@ is_token() {
   local json
   [[ "$1" =~ ^[A-Za-z0-9+/]+={0,2}$ ]] && ((${#1} % 4 == 0)) || return 1
   json=$(printf '%s' "$1" | base64 -d 2>/dev/null | tr -d '\0') || return 1
+  json=${json//'\/'/'/'} # JSON may escape "/" (the secret is base64)
   [[ "$json" =~ ^[[:space:]]*\{[^{}]*\}[[:space:]]*$ ]] || return 1
   [[ "$json" =~ \"a\"[[:space:]]*:[[:space:]]*\"[^\"]+\" ]] || return 1
   [[ "$json" =~ \"t\"[[:space:]]*:[[:space:]]*\"[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}\" ]] || return 1
@@ -152,22 +183,33 @@ next_source() {
 
 # Did unit $1's process start after the last change of file $2, so that it read what is
 # in it now? A file's ctime moves with every change and cannot be set back. The start is
-# known twice: as the clock showed it then, and counted back from now by the monotonic
-# clock. They differ when the clock was set in between, and a change after the start then
+# known twice: as the clock showed it then (systemd), and counted back from now with the
+# kernel's start time of the process (/proc/<pid>/stat field 22, in clock ticks since boot,
+# like /proc/uptime: both go on while the host sleeps; systemd's Monotonic stamps do not).
+# The two differ when the clock was set in between, and a change after the start then
 # carries a time after at least one of them. So the file must be older than BOTH.
+# The limit: a clock set BACK after the start, by more than the time between the change
+# and the start, makes a healthy tunnel look stale. It is restarted once, and then fine.
 read_by_the_process() {
-  local shown recorded monotonic now uptime changed counted
-  shown=$(systemctl show -p ExecMainStartTimestamp --value --timestamp=us+utc "$1")
-  monotonic=$(systemctl show -p ExecMainStartTimestampMonotonic --value "$1")
-  if ! [[ "$shown" == *UTC && "$monotonic" =~ ^[1-9][0-9]*$ ]]; then
-    fail "cannot tell when $1 was started (systemd 247 or newer is needed): nothing was changed"
+  local unit="$1" pid shown recorded stat fields tick start uptime now changed counted
+  pid=$(systemctl show -p MainPID --value "$unit")
+  shown=$(systemctl show -p ExecMainStartTimestamp --value --timestamp=us+utc "$unit")
+  if ! [[ "$shown" == *UTC && "$pid" =~ ^[1-9][0-9]*$ ]]; then
+    fail "cannot tell when $unit was started (systemd 247 or newer is needed): nothing was changed"
   fi
   recorded=$(date -d "$shown" +%s%6N)
+  # Gone by now: then it did not read anything.
+  { stat=$(<"$PROC_DIR/$pid/stat"); } 2>/dev/null || return 1
+  # The command name is in brackets and may hold spaces and brackets itself.
+  read -r -a fields <<<"${stat##*) }"
+  start=${fields[19]:-} # field 22; the fields after the name start at 3
+  tick=$(getconf CLK_TCK)
+  [[ "$start" =~ ^[0-9]+$ && "$tick" =~ ^[1-9][0-9]*$ ]] || return 1
+  read -r uptime _ <"$PROC_DIR/uptime"
   now=$(date +%s%6N)
-  read -r uptime _ </proc/uptime
-  counted=$((now - (10#${uptime/./}0000 - monotonic)))
-  # /proc/uptime counts in 10 ms.
-  counted=$((counted - 20000))
+  counted=$((now - (10#${uptime%.*} * 1000000 + 10#${uptime#*.} * 10000) + start * 1000000 / tick))
+  # Both are cut down to whole ticks (/proc/uptime to 10 ms): two of them earlier.
+  counted=$((counted - 2 * 1000000 / tick))
   changed=$(stat -c '%.6Z' "$2")
   changed=${changed/./}
   ((changed < recorded && changed < counted))
@@ -191,6 +233,30 @@ leave_alone() {
   # `enable` without --now changes the boot links only, never the running tunnel.
   systemctl is-enabled --quiet "$1" || systemctl enable "$1"
   say "$1: token unchanged and the tunnel is running, left alone"
+}
+
+state_of() {
+  systemctl is-active "$1" 2>/dev/null || true
+}
+
+# Unit $1 will start with the configured token, and systemd is restarting it (it lost its
+# connection): it is never reinstalled. Wait for it, or start it, and leave it retrying.
+# Returns 1 when it is not restarting, or runs with another token after all.
+wait_for_the_restart() {
+  local unit="$1" deadline
+  [ "$(state_of "$unit")" = activating ] || return 1
+  say "$unit: systemd is restarting it, waiting for it (at most ${ACTIVATING_WAIT_SECONDS} s)"
+  deadline=$((SECONDS + ACTIVATING_WAIT_SECONDS))
+  while [ "$(state_of "$unit")" = activating ] && ((SECONDS < deadline)); do
+    sleep 0.2
+  done
+  [ "$(state_of "$unit")" = active ] || systemctl start "$unit" || true
+  if [ "$(state_of "$unit")" = active ]; then
+    uses_the_token "$unit" || return 1
+    leave_alone "$unit"
+    return 0
+  fi
+  fail "$unit starts with the configured token but cannot connect. Nothing was changed, and systemd keeps trying to start it: check the host's connection, then 'systemctl status $unit' on it."
 }
 
 # ── Changing it, and the way back ────────────────────────────────────────────
@@ -217,7 +283,8 @@ write_file() {
 # change <unit> <function> <file>...: run the function; if it fails, put every file back
 # (removing the ones that were not there) and start the old tunnel again.
 change() {
-  local unit="$1" apply="$2" files active="" enabled="" timer="" n status=0 back=0
+  local unit="$1" apply="$2" files state wanted="" enabled="" timer_enabled="" timer="" n
+  local status=0 back=0 timer_unit=cloudflared-update.timer
   shift 2
   files=("$@")
 
@@ -229,9 +296,16 @@ change() {
   for n in "${!files[@]}"; do
     [ ! -e "${files[n]}" ] || cp -a -- "${files[n]}" "$BACKUP_DIR/$n"
   done
-  systemctl is-active --quiet "$unit" && active=yes
+  # Running, or being restarted by systemd: both are started again on the way back. So is
+  # an enabled one that failed, and it is left retrying if that start fails.
+  state=$(state_of "$unit")
   systemctl is-enabled --quiet "$unit" && enabled=yes
-  systemctl is-active --quiet cloudflared-update.timer && timer=yes
+  case "$state" in
+    active | activating | reloading) wanted=yes ;;
+    failed) wanted="$enabled" ;;
+  esac
+  systemctl is-enabled --quiet "$timer_unit" && timer_enabled=yes
+  systemctl is-active --quiet "$timer_unit" && timer=yes
 
   # A subshell, and not in a condition: that would switch `set -e` off inside it.
   set +e
@@ -263,15 +337,25 @@ change() {
   else
     systemctl disable "$unit" 2>/dev/null || true
   fi
+  if [ -n "$timer_enabled" ]; then
+    systemctl enable "$timer_unit" || say "$timer_unit was not enabled again"
+  else
+    systemctl disable "$timer_unit" 2>/dev/null || true
+  fi
   if [ -n "$timer" ]; then
-    systemctl start cloudflared-update.timer || say "cloudflared-update.timer was not started"
+    systemctl start "$timer_unit" || say "$timer_unit was not started again"
+  else
+    systemctl stop "$timer_unit" 2>/dev/null || true
   fi
   [ "$back" -eq 0 ] || complain "$unit: not every file could be put back: ${files[*]}"
-  if [ -z "$active" ]; then
+  if [ -z "$wanted" ]; then
     fail "$unit could not be started with the configured token. The change was undone; the tunnel was not running before either."
   fi
   if systemctl restart "$unit" && systemctl is-active --quiet "$unit"; then
     fail "$unit could not be started with the configured token (is it revoked?). The change was undone and the old tunnel is running again."
+  fi
+  if [ "$(state_of "$unit")" = activating ]; then
+    fail "$unit could not be started with the configured token. The change was undone, but the old tunnel is NOT running yet: systemd keeps trying to start it. Check the host's connection, then 'systemctl status $unit' on it."
   fi
   fail "$unit could not be started with the configured token. The change was undone, but the old tunnel is NOT running: the public hostname is down. Check the host's connection, then 'systemctl status $unit' on it."
 }
@@ -342,9 +426,16 @@ ensure_service() {
     STALE_DROP_INS+=("$conf")
   done
 
-  if [ ${#STALE_DROP_INS[@]} -eq 0 ] && uses_the_token "$unit"; then
-    leave_alone "$unit"
-    return
+  if [ ${#STALE_DROP_INS[@]} -eq 0 ]; then
+    if uses_the_token "$unit"; then
+      leave_alone "$unit"
+      return
+    fi
+    source=$(next_source "$unit")
+    if [ -n "$source" ] && [ "$(token_of "$source")" = "$CLOUDFLARED_TOKEN" ] &&
+      wait_for_the_restart "$unit"; then
+      return
+    fi
   fi
   say "$unit: the token changed or the tunnel is missing / not running, installing it"
   change "$unit" apply_service "$unit_file" "$SYSTEMD_DIR/cloudflared-update.service" \
@@ -379,11 +470,14 @@ ensure_prba() {
   # unit was written: an earlier change may have stopped before its restart.
   if [ -f "$PRBA_ENV_FILE" ] && [ -f "$PRBA_UNIT_FILE" ] &&
     [ "$(<"$PRBA_ENV_FILE")" = "TUNNEL_TOKEN=$CLOUDFLARED_TOKEN" ] &&
-    [ "$(<"$PRBA_UNIT_FILE")" = "$PRBA_UNIT" ] &&
-    uses_the_token "$unit" && read_by_the_process "$unit" "$PRBA_UNIT_FILE"; then
+    [ "$(<"$PRBA_UNIT_FILE")" = "$PRBA_UNIT" ]; then
     chmod 600 "$PRBA_ENV_FILE"
-    leave_alone "$unit"
-    return
+    if uses_the_token "$unit" && read_by_the_process "$unit" "$PRBA_UNIT_FILE"; then
+      leave_alone "$unit"
+      return
+    fi
+    # A restart by systemd reads both files again.
+    wait_for_the_restart "$unit" && return
   fi
   say "$unit: the token or the unit changed, or the tunnel is not running, restarting it"
   change "$unit" apply_prba "$PRBA_ENV_FILE" "$PRBA_UNIT_FILE"
@@ -395,6 +489,12 @@ main() {
   CLOUDFLARED_TOKEN="${CLOUDFLARED_TOKEN%"${CLOUDFLARED_TOKEN##*[![:space:]]}"}"
   is_token "$CLOUDFLARED_TOKEN" ||
     fail "the tunnel token is empty, truncated or malformed: nothing was changed"
+  # The commands' output from here on: see the top.
+  exec >>"$LOG_FILE" 2>&1
+  say "── $(date -u +%FT%TZ) ensure_cloudflared.sh ${1:-}"
+  exec {LOCK_FD}>>"$LOCK_FILE"
+  flock -w "$LOCK_WAIT_SECONDS" "$LOCK_FD" ||
+    fail "another deploy is changing the tunnel on this host (it holds $LOCK_FILE) for more than $LOCK_WAIT_SECONDS s: nothing was changed. Run the deploy again once it has ended."
   case "${1:-}" in
     service) ensure_service ;;
     prba) ensure_prba "${2:?etc dir}" "${3:?unit file}" ;;
