@@ -148,7 +148,14 @@ def state(unit):
     return "failed" if (run / f"{unit}.failed").exists() else "inactive"
 
 for pending in run.glob("*.restarting"):
-    if time.time() >= float(pending.read_text()):
+    due = pending.read_text()
+    if due.startswith("calls:"):
+        # Due after this many more calls of systemctl: a restart at any moment.
+        left = int(due.removeprefix("calls:")) - (name == "systemctl")
+        pending.write_text(f"calls:{left}")
+        if left <= 0:
+            start(pending.name.removesuffix(".restarting"))
+    elif time.time() >= float(due):
         start(pending.name.removesuffix(".restarting"))
 
 def times(unit):
@@ -347,11 +354,13 @@ class HostModel(unittest.TestCase):
         )
         return result.stdout.strip()
 
-    def restarting(self, *, after: float = 3600.0) -> None:
-        """The tunnel lost its connection: systemd restarts it after RestartSec."""
+    def restarting(self, *, after: float = 3600.0, calls: int | None = None) -> None:
+        """The tunnel lost its connection: systemd restarts it after RestartSec (or after
+        `calls` more systemctl calls)."""
         run = self.root / "run"
         (run / self.unit).unlink()
-        (run / f"{self.unit}.restarting").write_text(str(time.time() + after))
+        due = f"calls:{calls}" if calls is not None else str(time.time() + after)
+        (run / f"{self.unit}.restarting").write_text(due)
 
     def deploy_ok(self, token: str, *args: str) -> None:
         result = self.deploy(token, *args)
@@ -611,6 +620,18 @@ class ServiceTests:
         self.assertEqual(self.loaded(), OLD)
         touched = [c for c in self.calls() if " service " in c or " stop" in c]
         self.assertEqual(touched, [])
+
+    def test_a_restart_that_ends_while_the_script_looks_is_no_reason_to_reinstall(self) -> None:
+        """systemd may finish the restart between any two of the script's checks."""
+        for calls in range(1, 9):
+            with self.subTest(calls=calls):
+                self.setUp()
+                self.install(OLD)
+                self.restarting(calls=calls)
+                self.deploy_ok(OLD)
+                self.assertEqual((self.state(), self.loaded()), ("active", OLD))
+                touched = [c for c in self.calls() if " service " in c or " stop" in c]
+                self.assertEqual(touched, [])
 
     def test_a_tunnel_that_cannot_connect_is_left_retrying(self) -> None:
         self.install(OLD)
@@ -916,6 +937,18 @@ class PrbaTunnelTests(HostModel):
         self.deploy_ok(OLD, *self.args())
         self.assertEqual((self.state(), self.loaded()), ("active", OLD))
         self.assertEqual([c for c in self.calls() if "restart" in c or " stop" in c], [])
+
+    def test_a_restart_that_ends_while_the_script_looks_is_no_reason_to_restart(self) -> None:
+        for calls in range(1, 9):
+            with self.subTest(calls=calls):
+                self.setUp()
+                self.deploy_ok(OLD, *self.args())
+                self.restarting(calls=calls)
+                self.clear_calls()
+                self.deploy_ok(OLD, *self.args())
+                self.assertEqual((self.state(), self.loaded()), ("active", OLD))
+                restarts = [c for c in self.calls() if "restart" in c or " stop" in c]
+                self.assertEqual(restarts, [])
 
     def test_a_failed_change_leaves_a_restarting_tunnel_restarting(self) -> None:
         self.deploy_ok(OLD, *self.args())
