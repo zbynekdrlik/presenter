@@ -114,6 +114,7 @@ pub fn SearchResults() -> impl IntoView {
             // the song loads like a song-list click (#515 seq guard, #556 F6
             // retry, still-selected check, back to the shown song on failure).
             ctx.follow_pending.set_value(None);
+            crate::state::song_opened(ctx.song_to_start, ctx.follow_stage, &pid);
             ctx.selected_presentation_id.set(Some(pid.clone()));
             crate::state::session::set("currentPresentationId", &pid);
             let load = crate::state::song_load::SongLoad {

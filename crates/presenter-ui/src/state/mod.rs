@@ -120,6 +120,8 @@ pub struct AppContext {
     /// a click that cannot be shown restores, even when another click is
     /// still loading.
     pub shown_entry_index: StoredValue<Option<u32>>,
+    /// The song → may start from an empty stage (#1010).
+    pub song_to_start: StoredValue<arrow_step::SongToStart>,
     /// The AbleSet Follow open in flight, if any (#853).
     pub follow_pending: StoredValue<Option<FollowPending>>,
     /// The last stage snapshot Follow acts on: every frame except a
@@ -192,6 +194,7 @@ impl AppContext {
             selected_playlist: RwSignal::new(None),
             selected_entry_index: RwSignal::new(None),
             shown_entry_index: StoredValue::new(None),
+            song_to_start: StoredValue::new(arrow_step::SongToStart::default()),
             follow_pending: StoredValue::new(None),
             follow_stage: StoredValue::new(None),
             follow_landing: StoredValue::new(None),
@@ -241,6 +244,22 @@ pub fn show_toast_on(
 ) {
     toast_variant.set(variant.to_string());
     toast.set(Some(msg.to_string()));
+}
+
+/// The operator opened `song` (#1010): → may start it. Takes the two values
+/// (`AppContext::song_to_start`, `follow_stage`) because the click closures
+/// cannot capture the whole context.
+pub fn song_opened(
+    song_to_start: StoredValue<arrow_step::SongToStart>,
+    follow_stage: StoredValue<Option<StageDisplaySnapshot>>,
+    song: &str,
+) {
+    let on_stage = follow_stage.with_value(|stage| {
+        let stage = stage.as_ref()?;
+        stage.current_slide_id?;
+        stage.presentation_id.map(|id| id.to_string())
+    });
+    song_to_start.update_value(|to_start| to_start.opened(song, on_stage.as_deref()));
 }
 
 impl Default for AppContext {
