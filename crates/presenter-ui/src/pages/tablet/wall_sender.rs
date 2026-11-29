@@ -25,11 +25,17 @@ fn page_time() -> PageTime {
     }
 }
 
+/// While the page is in doubt which server runs, it reads the wall once, then
+/// after 1, 2, 4 and 8 s (the last pause repeats) until it knows.
+const SETTLE_PAUSES_MS: [u32; 4] = [1_000, 2_000, 4_000, 8_000];
+
 /// The page's taps and their open requests. The page never unmounts.
 #[derive(Clone, Copy)]
 pub struct WallSender {
     taps: StoredValue<WallTaps>,
     requests: StoredValue<Vec<AbortController>, LocalStorage>,
+    /// The reads made in doubt are running.
+    settling: StoredValue<bool>,
 }
 
 impl WallSender {
@@ -38,6 +44,7 @@ impl WallSender {
         Self {
             taps: StoredValue::new(WallTaps::new(page_id)),
             requests: StoredValue::new_local(Vec::new()),
+            settling: StoredValue::new(false),
         }
     }
 
@@ -65,6 +72,7 @@ impl WallSender {
     }
 
     fn show_news(self, ctx: &TabletContext, news: Option<WallNews>) {
+        self.settle(ctx);
         match news {
             Some(WallNews::Own { action, confirms }) => {
                 if confirms == Confirms::Pending {
@@ -102,6 +110,28 @@ impl WallSender {
                 .try_update_value(|taps| taps.wall_read(&wall, &asked, page_time()));
             self.show_news(ctx, news);
         }
+    }
+
+    /// A message of another server put the page in doubt: read the wall
+    /// until it knows which one runs, one read at a time. Taps go on.
+    fn settle(self, ctx: &TabletContext) {
+        let in_doubt = self.taps.with_value(WallTaps::in_doubt);
+        if !in_doubt || self.settling.get_value() {
+            return;
+        }
+        self.settling.set_value(true);
+        let ctx = ctx.clone();
+        leptos::task::spawn_local(async move {
+            for n in 0.. {
+                if !self.taps.with_value(WallTaps::in_doubt) {
+                    break;
+                }
+                self.read_wall(&ctx).await;
+                let pause = SETTLE_PAUSES_MS[n.min(SETTLE_PAUSES_MS.len() - 1)];
+                TimeoutFuture::new(pause).await;
+            }
+            self.settling.set_value(false);
+        });
     }
 
     /// End a tap whose deadline has passed: time may have gone by unnoticed.
@@ -153,6 +183,7 @@ impl WallSender {
             let step = self
                 .taps
                 .try_update_value(|taps| taps.finish(seq, number, end, page_time()));
+            self.settle(&ctx);
             self.follow_tap(&ctx, seq, step);
         });
     }

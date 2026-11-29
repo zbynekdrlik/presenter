@@ -282,12 +282,12 @@ fn client_ip(
 }
 
 /// #1009: the server's time and the wall's newest change, for a page that
-/// orders its taps.
+/// orders its taps. `no-store`: the answer tells the tablet which server runs
+/// now, so it must never come from a cache.
 #[instrument(skip_all)]
-pub(crate) async fn get_bible_wall(
-    State(state): State<AppState>,
-) -> Json<presenter_core::bible::wall_tap::WallState> {
-    Json(state.bible_wall().await)
+pub(crate) async fn get_bible_wall(State(state): State<AppState>) -> Response {
+    let no_store = [(axum::http::header::CACHE_CONTROL, "no-store")];
+    (no_store, Json(state.bible_wall().await)).into_response()
 }
 
 /// #852 C4: the verse suggestions heard from the mics, newest first (the

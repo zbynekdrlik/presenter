@@ -5,8 +5,16 @@
 //! server's clock is at least `now`. How long it was on its way is unknown,
 //! so this is a lower bound, and everything built on it stays one. A message
 //! that was late only makes the bound weaker, never wrong.
-
-use std::collections::VecDeque;
+//!
+//! Which server runs (second review of #1009): one presenter process serves
+//! at a time. An ANSWER to a request sent while the page knew server K came
+//! from a server that ran after K had sent its message, so if it is another
+//! one, that one is newer. Only such an answer switches the server, and only
+//! while K is still the one the page knows. Anything else from another server
+//! (a live event, an answer to a request sent before a switch) is late or
+//! unproven: it changes nothing and puts the page in doubt, which a read of
+//! the wall sent after it settles. Arrival order and wall clocks prove
+//! nothing and are never used.
 
 /// Off by this much at most: both clocks tick in whole milliseconds, and a
 /// few changes in the same millisecond move the server's a little ahead.
@@ -15,10 +23,6 @@ pub const CLOCK_SLACK_MS: f64 = 5.0;
 /// Two clocks may run apart by at most this share (0.1 %; real ones stay
 /// below 0.02 %).
 const DRIFT: f64 = 0.001;
-
-/// The server starts a page remembers, so a late message from an earlier one
-/// is not taken for yet another restart.
-const REMEMBERED_SERVERS: usize = 8;
 
 /// The page's time, from two clocks: `performance.now()` may stand still
 /// while the tablet sleeps, `Date.now()` may be set.
@@ -55,9 +59,10 @@ impl PageTime {
 pub enum Heard {
     /// The one the page knows.
     Same,
-    /// One it has never heard from (a restart, or the first message).
+    /// A newer one (a restart), or the first message.
     New,
-    /// One from before a restart: its message is late and means nothing now.
+    /// Another one that is not proven newer: late, or not known yet. Its
+    /// message means nothing now.
     Old,
 }
 
@@ -65,6 +70,8 @@ pub enum Heard {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Asked {
     server_id: String,
+    /// How many messages of other servers the page had heard then.
+    doubts: u64,
 }
 
 #[derive(Debug, Default)]
@@ -72,7 +79,10 @@ pub struct ServerClock {
     server_id: String,
     /// A server time and when the page received it.
     stamp: Option<(u64, PageTime)>,
-    earlier_servers: VecDeque<String>,
+    /// Messages of other servers heard so far, and the newest of them that a
+    /// read has not settled yet (0: none).
+    doubts: u64,
+    unsettled: u64,
 }
 
 impl ServerClock {
@@ -85,12 +95,13 @@ impl ServerClock {
     pub fn asking(&self) -> Asked {
         Asked {
             server_id: self.server_id.clone(),
+            doubts: self.doubts,
         }
     }
 
     /// Another server has been heard, and it is not known which one runs.
     pub fn in_doubt(&self) -> bool {
-        false
+        self.unsettled > 0
     }
 
     /// A message stamped `now` arrived at `at`. `_asked`: it answers this
@@ -100,23 +111,33 @@ impl ServerClock {
         server_id: &str,
         now: u64,
         at: PageTime,
-        _asked: Option<&Asked>,
+        asked: Option<&Asked>,
     ) -> Heard {
-        if self.earlier_servers.iter().any(|id| id == server_id) {
-            return Heard::Old;
-        }
-        if server_id == self.server_id && self.stamp.is_some() {
+        // Whatever the known server answers to a request sent after a doubt
+        // proves that it still runs: the other one was older.
+        let current = asked.filter(|asked| asked.server_id == self.server_id);
+        if self.stamp.is_some() && server_id == self.server_id {
+            if current.is_some_and(|asked| asked.doubts >= self.unsettled) {
+                self.unsettled = 0;
+            }
             // The better bound stays: a message may have been late.
             if self.at_least(at).is_none_or(|known| now as f64 >= known) {
                 self.stamp = Some((now, at));
             }
             return Heard::Same;
         }
-        if self.stamp.is_some() {
-            if self.earlier_servers.len() == REMEMBERED_SERVERS {
-                self.earlier_servers.pop_front();
-            }
-            self.earlier_servers.push_back(self.server_id.clone());
+        if self.stamp.is_some() && current.is_none() {
+            self.doubts += 1;
+            self.unsettled = self.doubts;
+            return Heard::Old;
+        }
+        // The first message, or the answer of a newer server.
+        if current.is_some_and(|asked| asked.doubts < self.unsettled) {
+            // The messages heard since it was sent may be newer still.
+            self.doubts += 1;
+            self.unsettled = self.doubts;
+        } else {
+            self.unsettled = 0;
         }
         self.server_id = server_id.to_string();
         self.stamp = Some((now, at));
