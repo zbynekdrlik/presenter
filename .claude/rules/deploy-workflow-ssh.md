@@ -6,6 +6,7 @@ paths:
   - ".github/workflows/release.yml"
   - ".github/workflows/import-data.yml"
   - "scripts/ci/check_deploy_workflows.py"
+  - "scripts/deploy/ensure_cloudflared.sh"
 ---
 
 # Deploy workflow SSH alias safety (#795)
@@ -73,6 +74,24 @@ the PREVIOUS job's alias — SNV prod (10.77.9.205). Harmless only because auth 
   and argv leaks (round-2 review); change the canonical text and the three workflows together. A job
   is a "service deploy" by `systemctl enable ${{ env.SERVICE_NAME }}`: keep that `enable … && start`
   shape in a new deploy job, or it is not checked.
+
+- **A deploy never restarts a running tunnel whose token did not change** (invariant 8, #1009). On
+  2026-11-29 the unconditional `cloudflared service uninstall` + `install` hung for 90 s and cut the
+  public hostname during the service. Only `scripts/deploy/ensure_cloudflared.sh` touches a tunnel:
+  - It leaves the tunnel alone when it is active and BOTH the running process (`/proc/<pid>`
+    arguments, else environment) and the next start (systemd's merged `ExecStart`, else
+    `Environment`, so after the drop-ins) use the configured token. Never compare the unit file: the
+    SNV drop-in replaces `ExecStart` (`--protocol http2`) and carries the token itself.
+  - Token changed: a drop-in that repeats the INSTALLED unit's token gets the new one in place and
+    keeps everything else. A drop-in with any other token stops the step before anything is
+    touched and is named; fix the drop-in or the secret on purpose. A drop-in is never deleted.
+  - The token and the script go through ssh stdin into `sudo bash -s`; the token is in no ssh
+    argument and no log. `cloudflared service install` still gets it as an argument (no other way).
+  - PRBA had the same defect (`systemctl restart` on every deploy), so it uses the same script
+    (`prba` mode, its own unit and EnvironmentFile): restarted only for a new token or unit, or when
+    it is not running.
+  - Tests: `python3 -m unittest discover -s scripts/deploy -p 'test_ensure_cloudflared.py'` (a host
+    model in place of `systemctl` / `cloudflared`).
 
 ## One reusable site deploy (#918)
 
