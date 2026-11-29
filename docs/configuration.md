@@ -117,7 +117,9 @@ A value that cannot be used turns local HTTPS off with a reason on `/healthz`
   everything that is wrong, file problems included.
 - `state`: `serving`, or the worst problem: `taskFailed`, `misconfigured`,
   `noCertificate`, `notListening`, `certificateNotValid`, `certificateExpiring`,
-  `chainNotTrusted` or `renewalHeld`.
+  `chainNotTrusted` or `renewalHeld`. `states`: every one of them, the worst first
+  (empty while serving). A check must read the whole list.
+- `checkedAt`: the certificate task's last look (every 6 hours at most).
 - `certificate`: its end, the days left, and the root the devices must trust.
 - `held`: a new certificate that is held back, and why, or null.
 - `renewal`: when the next one is due, the failures in a row, the last error and
@@ -142,7 +144,7 @@ arrived complete (its last line is `# end of tls.env`).
 | --- | --- |
 | variable `SNV_TLS_NAME` / `PP_TLS_NAME` | `PRESENTER_TLS_NAME` (unset = off; PP stays unset until SNV is proven) |
 | variable `SNV_ACME_DIRECTORY` / `PP_ACME_DIRECTORY` | `PRESENTER_ACME_DIRECTORY` (optional) |
-| variable `SNV_TLS_CHECK_ADDRESS` / `PP_TLS_CHECK_ADDRESS` | nothing on the host: the LAN address at which the deploy's last step checks local HTTPS. Set it once the router entry exists (unset = no check). |
+| variable `SNV_TLS_CHECK_ADDRESS` / `PP_TLS_CHECK_ADDRESS` | nothing on the host: the address at which the job `verify-https` (`verify-https-pp`) checks local HTTPS from the runner after the deploy. Set it once the router entry exists (unset = no check). |
 | variable `PRESENTER_ACME_CONTACT` | `PRESENTER_ACME_CONTACT` (optional) |
 | secret `PRESENTER_ACME_DNS_TOKEN` | the same name; missing → a warning, never a failed deploy |
 

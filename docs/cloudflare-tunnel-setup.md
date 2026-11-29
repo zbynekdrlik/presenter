@@ -104,8 +104,9 @@ Production uses the **direct** challenge: the server writes the TXT record
 `_acme-challenge.NAME` in the zone of NAME. The token has Zone Read and DNS Edit on
 that one zone, so it could change every record there. The code only adds that TXT
 record and only removes records with that exact name, the type TXT and this site's
-own marker (the comment); it never updates a record. Tests pin this. SNV and PP
-have different markers, so they never remove each other's records.
+own marker (the comment); it never updates a record. Tests pin this. The marker
+holds the name and the host, so SNV and PP (or two hosts given the same name by
+mistake) never remove each other's records.
 
 The server also supports a delegated challenge (`_acme-challenge.NAME` is a public
 CNAME into another zone that the token can edit). It needs a separate zone, which
@@ -162,8 +163,9 @@ set, a deploy sends the token to no host. **airuleset owns the token.**
    curl -sS -o /dev/null -w '%{http_code}\n' http://LAN_IP/ui/tablet                            # 200, as before
    ```
 
-   Never add `-k`: the certificate check is the point. Also open the app from
-   outside the church and check that the Access login and the tunnel still work.
+   Never add `-k`: the certificate check is the point. Run these from **another
+   machine**: only then is the host's firewall part of the test. Also open the app
+   from outside the church and check that the Access login and the tunnel still work.
 6. **Router entry.** Ask the router's owner (presenter never changes a router) for
    a **CNAME from NAME to a local-only name** that has one A record with LAN_IP,
    **both with a TTL of 60 seconds** (a rollback has to wait that long). Never an A
@@ -177,11 +179,13 @@ set, a deploy sends the token to no host. **airuleset owns the token.**
    dig @RESOLVER NAME        # the TTLs of the CNAME and of its target: 60 or less
    ```
 8. **Switch on the deploy's check:** set the variable `SNV_TLS_CHECK_ADDRESS` =
-   LAN_IP. From now on the last step of every SNV deploy asks for the real name at
-   that address, with the certificate checked. It runs after everything else of
-   that deploy. A failure does not undo the deploy, but PRBA's deploy, which comes
-   after SNV's, does not run. To deploy a repair without the check, delete the
-   variable and set it again afterwards.
+   LAN_IP. From now on the job `verify-https` runs after every SNV deploy, on the
+   runner (another machine on the SNV LAN): the real name at that address, with the
+   certificate checked. It fails when `https.states` lists anything a tablet cannot
+   use, wherever it is in the list. It never undoes the deploy and never stops
+   PRBA's. For PP (`PP_TLS_CHECK_ADDRESS`, job `verify-https-pp`) the address must be
+   one of PP's that the runner reaches (its tailscale address): then the check does
+   not cover PP's firewall, so step 5 stays the only test of it there.
 9. **Check the real devices**, above all the iPad with iOS 12.5. Only the device
    can prove that it accepts this chain, that its Home Screen app uses the LAN
    address, and that it keeps its remembered login (`presenter_device`).
@@ -257,9 +261,12 @@ looks the same.
 would not trust (no way to ISRG Root X1). The server goes on serving the old
 certificate, keeps the new one in `held.pem` and asks the CA again once a week.
 
-- If no good chain comes, the held one takes over **one hour before the old one
+- If no good chain comes, the held one is served **one hour before the old one
   ends**: an expired certificate would fail on every device, the new one fails
-  only on old ones. `/healthz` then says `chainNotTrusted`.
+  only on old ones. `/healthz` then says `chainNotTrusted`. It is served from
+  memory only: `certificate.pem` keeps the trusted one, and if the clock was wrong
+  (also the case for a clock far behind), the trusted one is served again as soon
+  as the clock is right. Both are also ordered again every week.
 - So the old iPad has until then. Replace it or do the rollback before that hour.
 - When no device needs X1 any more, the held one can be used at once: stop the
   service, rename `held.pem` to `certificate.pem` and start it. The state is then

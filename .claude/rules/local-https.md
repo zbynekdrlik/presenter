@@ -60,8 +60,16 @@ tunnel. Runbook (activation, checks, ROLLBACK): `docs/cloudflare-tunnel-setup.md
 - **A new chain without X1 is held back** (`held.pem`, `renewalHeld`) while the served one is valid AND
   trusted. The CA is asked again after 7 days (`WHILE_HELD`), with the held one as `replaces`. It takes
   over `TAKE_OVER` (1 h) before the served one ends: expired fails everywhere, untrusted only on old
-  devices. With no valid trusted one, the new one is served at once (`chainNotTrusted`). `held.pem` is
-  removed only after `certificate.pem` is stored.
+  devices. That swap (and one for a wrong clock: the served one outside its time) is in MEMORY only
+  (`serving_held`): an untrusted chain never overwrites a trusted `certificate.pem`, and the trusted one is
+  served again once the clock puts it inside its time. Only with no trusted one stored is the new one
+  stored and served at once (`chainNotTrusted`), and ordered again every week. Every successful save of a
+  certificate with nothing held removes `held.pem`.
+- **A stored wait over `CLOCK_ERROR` (8 days) counts as a wrong clock.** It must stay longer than every
+  wait the code stores (`LONGEST_WAIT`, `WHILE_HELD`, the `Retry-After` cap; a test pins it).
+- **The directory answer is checked strictly** (`CaHttp`, the GET of the directory URL): a plain JSON
+  object with a usable newNonce. serde reads instant-acme's directory from an array too and skips a field
+  `serde_json::Value` cannot hold (`1e999`); both reached its `.expect`.
 - **Expiry:** `certificateExpiring` from `CertInfo::warn_at` (due + 1/18 of the lifetime; the latest due
   date leaves 1/6, so at least 1/9 is left), with one ERROR a day. **Nobody receives it yet:** airuleset's
   watchdog job 47 reads only `.ai.connected` and its text is about the AI. Never put it into `.ai`.
@@ -128,10 +136,14 @@ tunnel. Runbook (activation, checks, ROLLBACK): `docs/cloudflare-tunnel-setup.md
   `TLS_STEP_RUN` together). It depends on the site's repository variable (`SNV_TLS_NAME`, `PP_TLS_NAME`).
   Without it the file is removed, and the token reaches no host (tested with the secret set). The file
   is replaced only when its last line has arrived: `cat` also succeeds on a dropped connection.
-- "Verify local HTTPS" is the LAST step and opt-in (`SNV_TLS_CHECK_ADDRESS` / `PP_TLS_CHECK_ADDRESS`, set
-  once the router entry exists): the real name at the LAN address, never `-k`. It also fails when local
-  HTTPS is off. A failure of SNV's stops PRBA's deploy, which comes after it.
-  `test_deploy_site_workflow.py` runs both real scripts with a fake `ssh`.
+- The 443 check is `scripts/deploy/check_local_https.sh`, run by the jobs `verify-https` (deploy.yml) and
+  `verify-https-pp` (release.yml) on the runner, opt-in (`SNV_TLS_CHECK_ADDRESS` / `PP_TLS_CHECK_ADDRESS`,
+  set once the router entry exists): the real name at that address, never `-k`. It fails on any state in
+  `https.states` a tablet cannot use (all but `certificateExpiring`, `renewalHeld`, `taskFailed`), on a
+  missing list, and when local HTTPS is off. A job of its own: no other deploy waits for it.
+  `test_deploy_site_workflow.py` runs the real scripts with a fake `ssh` / `curl`.
+- **The challenge record's marker** is a hash of `<name> on <host name>`: two hosts never remove each
+  other's records, even with the same name.
 
 ## Tests
 
