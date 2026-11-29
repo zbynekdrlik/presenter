@@ -111,7 +111,8 @@ the PREVIOUS job's alias — SNV prod (10.77.9.205). Harmless only because auth 
     state is read and held to the end, the way back included; a run waits 180 s, then fails and
     names the lock. The commands that can leave a process behind (`systemctl`, `cloudflared`,
     `dpkg`, `wget`) get neither the lock nor the deploy's connection.
-  - **The commands' output goes to the root-only `/var/log/ensure-cloudflared.log`**, only the
+  - **The commands' output goes to the root-only `/var/log/ensure-cloudflared.log`** (cut to its
+    newest 2000 lines at the start of every run, under the lock), only the
     script's own lines also to the deploy. Ignoring SIGPIPE protects the script, NOT cloudflared:
     Go dies on a write to a closed stdout/stderr whatever was ignored, so `service install` would
     die half way when the deploy's connection was lost. Signals cannot stop the script half way.

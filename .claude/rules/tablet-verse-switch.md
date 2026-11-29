@@ -85,7 +85,8 @@ with another device's.
   time, 1 / 2 / 4 / 8 s apart, `WallSender::settle`). A read sent before the doubt settles only
   what was heard before it was sent. Never order servers by arrival, by their `now` or by a wall
   clock. A tap needs no read: its request names K, the new server refuses it, that answer is the
-  proof. `/bible/wall` is `no-store`. Assumed: two presenter processes never serve one address at
+  proof. At most two switches give one tap its asks back (`MAX_SWITCHES`): two processes on one
+  address, outside the assumption, cost pauses, not a request per round trip. `/bible/wall` is `no-store`. Assumed: two presenter processes never serve one address at
   once (the deploys stop the old one first, the validation run has its own port).
 - **A restart is not another device's change.** The new server refuses the old id, so nothing sent
   to the old one can apply; the page works out the bound on the new clock and sends the tap again.
