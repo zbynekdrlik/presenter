@@ -31,6 +31,8 @@ const EXPIRY_TICK: Duration = Duration::from_secs(5);
 const STRUCTURE_TTL: Duration = Duration::from_secs(600);
 /// The main translation preference is checked at most this often.
 const PREFERENCE_CHECK: Duration = Duration::from_secs(30);
+/// Verses a suggestion carries the text of (the interpreter's Bible area).
+const MAX_TEXT_VERSES: u16 = 12;
 /// The pause before a detection pass that stopped is started again.
 const RESTART_PAUSE: Duration = Duration::from_secs(5);
 
@@ -166,15 +168,51 @@ impl AppState {
             return;
         }
         let shown = self.shown_verses_today().await;
+        let mut texts = Vec::with_capacity(detections.len());
+        for detection in &detections {
+            texts.push(self.suggestion_text(&main_code, detection).await);
+        }
         {
             let mut list = self.bible.suggestions_lock();
-            for detection in &detections {
+            for (detection, text) in detections.iter().zip(texts) {
                 let on_wall = shown.iter().any(|verse| was_shown(verse, detection));
-                let added = list.add(detection, &main_code, on_wall);
+                let added = list.add(detection, &main_code, text, on_wall);
                 log_detection(detection, on_wall, added);
             }
         }
         self.publish_suggestions();
+    }
+
+    /// The verses' text in the main translation, joined; empty for a whole
+    /// chapter, more than [`MAX_TEXT_VERSES`] verses, or a failed read (DEBUG).
+    async fn suggestion_text(&self, main_code: &str, detection: &Detection) -> String {
+        let Some((first, last)) = detection.verse_start.zip(detection.verse_end) else {
+            return String::new();
+        };
+        if last.saturating_sub(first) >= MAX_TEXT_VERSES {
+            return String::new();
+        }
+        let read = self
+            .bible_passage_range(
+                main_code,
+                &detection.book.name,
+                Some(&detection.book.code),
+                detection.chapter,
+                first,
+                last,
+            )
+            .await;
+        match read {
+            Ok(passages) => passages
+                .iter()
+                .map(|passage| passage.text.trim())
+                .collect::<Vec<_>>()
+                .join(" "),
+            Err(err) => {
+                tracing::debug!(target: TARGET, error = %err, "suggested verses cannot be read");
+                String::new()
+            }
+        }
     }
 
     fn expire_suggestions(&self) {

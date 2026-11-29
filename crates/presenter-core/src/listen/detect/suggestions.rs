@@ -34,6 +34,10 @@ pub struct SuggestionDto {
     pub verse_end: Option<u16>,
     /// `Ján 3:16`, `Matúš 5:13-16`, `Žalm 119`.
     pub label: String,
+    /// The verses' text in the main translation (same code/chapter/verse,
+    /// spec §7.3 v1); empty for a whole chapter or a long range.
+    #[serde(default)]
+    pub text: String,
     /// The main translation the label names (the console previews in its own).
     pub translation_code: String,
     pub confidence: Confidence,
@@ -113,9 +117,15 @@ impl SuggestionList {
     }
 
     /// Put a detection on the list. `translation_code` = the main
-    /// translation its book name comes from; `shown` = the passage was on
-    /// the wall today.
-    pub fn add(&mut self, detection: &Detection, translation_code: &str, shown: bool) -> Added {
+    /// translation its book name comes from; `text` = the verses' text there
+    /// (empty when not read); `shown` = the passage was on the wall today.
+    pub fn add(
+        &mut self,
+        detection: &Detection,
+        translation_code: &str,
+        text: String,
+        shown: bool,
+    ) -> Added {
         let expires_at = detection.at + Duration::seconds(SUGGESTION_TTL_SECS);
         if let Some(position) = self.items.iter().position(|item| item.overlaps(detection)) {
             let mut item = self.items.remove(position);
@@ -135,6 +145,7 @@ impl SuggestionList {
             item.verse_start = detection.verse_start;
             item.verse_end = detection.verse_end;
             item.label = segment_label(&item.book, &segment_of(detection));
+            item.text = text;
             item.heard = detection.heard.clone();
             item.numbering_may_differ |= detection.numbering_may_differ;
             item.already_shown |= shown;
@@ -157,6 +168,7 @@ impl SuggestionList {
                 verse_start: detection.verse_start,
                 verse_end: detection.verse_end,
                 label: segment_label(&detection.book.name, &segment),
+                text,
                 translation_code: translation_code.to_string(),
                 confidence: detection.confidence,
                 heard: detection.heard.clone(),

@@ -317,6 +317,7 @@ fn the_list_refreshes_a_passage_fuses_two_mics_and_expires_after_three_minutes()
         list.add(
             &detection("dante-mic-1", "JHN", 3, Some((16, 16)), 0),
             "slk-seb",
+            String::new(),
             false
         ),
         Added::New
@@ -329,6 +330,7 @@ fn the_list_refreshes_a_passage_fuses_two_mics_and_expires_after_three_minutes()
         list.add(
             &detection("dante-mic-2", "JHN", 3, Some((16, 17)), 10),
             "slk-seb",
+            String::new(),
             false
         ),
         Added::Refreshed
@@ -342,6 +344,7 @@ fn the_list_refreshes_a_passage_fuses_two_mics_and_expires_after_three_minutes()
     list.add(
         &detection("dante-mic-1", "JHN", 4, None, 20),
         "slk-seb",
+        String::new(),
         false,
     );
     assert_eq!(list.items()[0].label, "Ján 4");
@@ -362,11 +365,13 @@ fn a_late_second_mic_is_no_fusion() {
     list.add(
         &detection("dante-mic-1", "JHN", 3, Some((16, 16)), 0),
         "slk-seb",
+        String::new(),
         false,
     );
     list.add(
         &detection("dante-mic-2", "JHN", 3, Some((16, 16)), 21),
         "slk-seb",
+        String::new(),
         false,
     );
     assert_eq!(list.items()[0].confidence, Confidence::Medium);
@@ -378,6 +383,7 @@ fn a_passage_on_the_wall_is_marked_not_repeated() {
     list.add(
         &detection("guest", "JHN", 3, Some((16, 16)), 0),
         "slk-seb",
+        String::new(),
         false,
     );
     assert!(list.mark_shown("JHN", 3, 15, 17));
@@ -387,6 +393,7 @@ fn a_passage_on_the_wall_is_marked_not_repeated() {
     list.add(
         &detection("guest", "JHN", 3, Some((16, 16)), 30),
         "slk-seb",
+        String::new(),
         false,
     );
     assert_eq!(list.items().len(), 1);
@@ -395,6 +402,7 @@ fn a_passage_on_the_wall_is_marked_not_repeated() {
     list.add(
         &detection("guest", "JHN", 5, Some((1, 1)), 40),
         "slk-seb",
+        String::new(),
         true,
     );
     assert!(list.items()[0].already_shown);
@@ -407,6 +415,7 @@ fn the_list_keeps_the_newest_cards_only() {
         list.add(
             &detection("guest", "JHN", chapter, None, i64::from(chapter)),
             "slk-seb",
+            String::new(),
             false,
         );
     }
@@ -427,6 +436,7 @@ fn a_suggestion_has_the_shared_camel_case_shape() {
     list.add(
         &detection("dante-mic-1", "JHN", 3, Some((16, 16)), 0),
         "slk-seb",
+        String::new(),
         false,
     );
     let value = serde_json::to_value(&list.items()[0]).unwrap();
@@ -471,11 +481,13 @@ fn a_refreshed_card_takes_the_newest_verses() {
     list.add(
         &detection("guest", "JHN", 3, Some((16, 16)), 0),
         "slk-seb",
+        String::new(),
         false,
     );
     list.add(
         &detection("guest", "JHN", 3, Some((16, 18)), 5),
         "slk-seb",
+        String::new(),
         false,
     );
     let items = list.items();

@@ -8,10 +8,11 @@
 //!    `GET /bible/active-slide` on load and after every (re)connect (the hub
 //!    never replays; an answer that a live event overtook is dropped, an
 //!    empty answer means the wall was cleared meanwhile);
-//! 2. the latest DETECTED reference — [`BibleAreaModel::show_detected`], the
-//!    seam the verse detection (#852 C4, lane T4) plugs into once it exposes
-//!    its event; it brings the resolved reference, the main-translation text
-//!    and the §7.3 numbering warning when it applies.
+//! 2. the latest DETECTED reference — [`BibleAreaModel::show_detected`], fed
+//!    by the page from `LiveEvent::BibleSuggestions` (#852 C4: the newest
+//!    card, once per hearing — `state::bible_console_suggested::newest_for_interpreter`)
+//!    with the resolved reference, the main-translation text and the §7.3
+//!    numbering warning when it applies.
 //!
 //! A verse stays until replaced or 5 min (a 10 s tick re-checks); a cleared
 //! wall keeps its verse but lets a detected reference replace it.

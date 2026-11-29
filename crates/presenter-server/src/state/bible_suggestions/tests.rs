@@ -90,6 +90,8 @@ async fn a_sentence_on_the_hub_becomes_a_suggestion_card() {
     assert_eq!(card.book_code, "JHN");
     assert_eq!(card.label, "Ján 3:16");
     assert_eq!(card.translation_code, "slk-seb");
+    // The main translation's text of the verse rides along (the interpreter).
+    assert_eq!(card.text, "Ján 3:16");
     assert_eq!(card.mic_label, "mic 1");
     assert_eq!(card.confidence, Confidence::Medium);
     assert!(card.heard.contains("John three sixteen"), "{}", card.heard);
@@ -118,6 +120,7 @@ async fn a_slovak_sentence_reads_the_main_translation_and_a_show_marks_it() {
     let items = next_suggestions(&mut live).await;
     assert_eq!(items.len(), 1);
     assert_eq!(items[0].label, "Ján 3:16-18");
+    assert_eq!(items[0].text, "Ján 3:16 Ján 3:17 Ján 3:18");
     assert_eq!(items[0].mic_label, "mic 2");
     state.mark_suggestions_shown(&ShownVerse {
         label: "Ján 3:17".to_string(),
