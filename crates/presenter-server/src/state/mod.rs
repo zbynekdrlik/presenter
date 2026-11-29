@@ -60,6 +60,8 @@ mod presentations;
 mod seed;
 pub(crate) mod sermons;
 mod slide_stage_layout;
+#[cfg(test)]
+mod song_start_tests;
 // `pub` (not `pub(crate)`): the #680 `ai_eval` Layer-1 scorer reuses the REAL
 // `compose_bible_items_into_slides`/`BibleItem`/`ComposedBibleSlide` (all
 // pure, no `AppState`/DB) from a separate crate root — see `slides.rs`'s own
