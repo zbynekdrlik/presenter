@@ -4,10 +4,10 @@
 //! recorded but not shown; its retry would then be confirmed.
 
 use super::{BibleSlideReferenceMetadata, WallChange};
-use crate::state::bible_manager::wall_order::{applied, TapVerdict};
 use crate::state::bible_show_log::BibleShowOrigin;
 use crate::state::AppState;
 use anyhow::Context;
+use presenter_core::bible::wall_order::{applied, TapVerdict};
 use presenter_core::bible::wall_tap::{TapAnswer, TapReport, WallState, WallTap};
 use presenter_core::BibleSlideOutput;
 use tracing::Instrument;

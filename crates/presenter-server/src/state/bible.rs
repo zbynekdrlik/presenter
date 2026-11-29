@@ -1,7 +1,6 @@
 //! Bible search, broadcast, and ingestion methods for [`AppState`].
 
 use super::bible_labels::{legacy_slide_output, TriggerSecondary};
-use super::bible_manager::wall_order::WallOrder;
 use super::bible_show_log::{log_bible_show, BibleShowOrigin};
 use super::sermons::SermonOrigin;
 use super::AppState;
@@ -10,6 +9,7 @@ use crate::live::LiveEvent;
 use crate::resolume::BibleUpdate;
 use chrono::Utc;
 use presenter_bible::BibleImportSummary;
+use presenter_core::bible::wall_order::WallOrder;
 use presenter_core::bible::wall_tap::{TapSource, WallState};
 use presenter_core::{
     slide::BibleSlideMetadata, BibleBroadcast, BiblePreferences, BiblePresentation,

@@ -18,13 +18,11 @@
 //! every output sees the changes in the same order. It is always taken FIRST:
 //! nothing that holds another lock may wait for it.
 
-pub(crate) mod wall_order;
-
 use std::sync::Arc;
 
-use self::wall_order::WallOrder;
 use super::bible_shown::ShownToday;
 use crate::bible_remote::NltClient;
+use presenter_core::bible::wall_order::WallOrder;
 use presenter_core::listen::detect::suggestions::SuggestionList;
 use presenter_core::{BibleBroadcast, BibleSlideOutput};
 use tokio::sync::{Mutex, RwLock};

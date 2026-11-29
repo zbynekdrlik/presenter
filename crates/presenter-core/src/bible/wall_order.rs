@@ -1,7 +1,8 @@
 //! The order of the wall's changes (#1009): which tap may still change it.
 //!
 //! Two rules, checked together with the wall update under one lock
-//! (`BibleManager::wall_order`):
+//! (the server's `BibleManager::wall_order`). It is pure, and it is here and
+//! not in the server, so the tablet's host tests run against the real one:
 //! 1. A page's own taps are ordered by their number.
 //! 2. Against everyone else: every change gets a higher revision, and a tap
 //!    made before another source's newest change (it did not know that
@@ -11,7 +12,7 @@
 //! No device clock is involved. The first revision is the server's own start
 //! time only so that it is higher than the ones handed out before a restart.
 
-use presenter_core::bible::wall_tap::{TapAnswer, TapRefusal, TapSource, WallState, WallTap};
+use super::wall_tap::{TapAnswer, TapRefusal, TapSource, WallState, WallTap};
 use std::collections::VecDeque;
 
 /// How many pages' newest taps are remembered. Only an APPLIED tap takes a
@@ -28,7 +29,7 @@ struct Page {
 }
 
 #[derive(Debug)]
-pub(crate) struct WallOrder {
+pub struct WallOrder {
     newest: WallState,
     /// The newest revision NOT made by the source of `newest`.
     other_revision: u64,
@@ -38,14 +39,14 @@ pub(crate) struct WallOrder {
 
 /// What to do with a tap.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum TapVerdict {
+pub enum TapVerdict {
     Apply,
     /// Already on the wall (a retry) or refused: answer, change nothing.
     Answer(TapAnswer),
 }
 
 impl WallOrder {
-    pub(crate) fn starting_at(revision: u64) -> Self {
+    pub fn starting_at(revision: u64) -> Self {
         Self {
             newest: WallState {
                 revision,
@@ -56,11 +57,11 @@ impl WallOrder {
         }
     }
 
-    pub(crate) fn newest(&self) -> &WallState {
+    pub fn newest(&self) -> &WallState {
         &self.newest
     }
 
-    pub(crate) fn judge(&self, tap: &WallTap) -> TapVerdict {
+    pub fn judge(&self, tap: &WallTap) -> TapVerdict {
         if let Some(page) = self.pages.iter().find(|page| page.id == tap.page_id) {
             if tap.seq < page.newest_seq {
                 return self.refuse(TapRefusal::Superseded);
@@ -83,7 +84,7 @@ impl WallOrder {
     }
 
     /// Record a change that is being made now; returns the new newest one.
-    pub(crate) fn record(&mut self, source: Option<TapSource>) -> WallState {
+    pub fn record(&mut self, source: Option<TapSource>) -> WallState {
         if page_of(source.as_ref()) != page_of(self.newest.source.as_ref()) {
             self.other_revision = self.newest.revision;
         }
@@ -121,7 +122,7 @@ impl WallOrder {
 }
 
 /// The answer to the tap that made `wall_revision`.
-pub(crate) fn applied(wall_revision: u64) -> TapAnswer {
+pub fn applied(wall_revision: u64) -> TapAnswer {
     TapAnswer {
         applied: true,
         refusal: None,
