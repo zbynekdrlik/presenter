@@ -10,6 +10,8 @@ pub mod bible_translations;
 pub mod global_keys;
 pub mod guest;
 pub mod interpreter;
+pub mod interpreter_strip;
+pub mod interpreter_view;
 pub mod keyboard_inset;
 pub mod operator;
 pub mod phone_shell;

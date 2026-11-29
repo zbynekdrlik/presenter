@@ -1,23 +1,32 @@
 //! Interpreter display `/ui/interpreter` (#852 spec §8). Its own page, NOT a
 //! stage layout: it never follows the global layout, so the preacher's
-//! `preach` timer keeps working. `?layout=tablet` (default) is S1b;
-//! `?layout=tv` arrives with unit C5b.
+//! `preach` timer keeps working. `?layout=tablet` (default) and `?layout=tv`
+//! (spec §8.3, no controls) share the models and the sockets.
 //!
 //! The tablet layout is a grid with a slot per area (§8.2): transcript
 //! (left), side column (tips, Bible, numbers and names) and the status bar.
 //! Areas render only when they have data, so while no guest transcript runs
-//! the tips area is the whole page (§8.1, §9.6) — `data-transcript="absent"`.
-//! C3-9 fills the transcript column (62 %, the tips keep 38 %) from
-//! `GET /listen/ws` (`ws::listen`, a snapshot on every (re)connect); C5a adds
-//! the SK rows and the Bible area without moving the tips.
+//! the side column is the whole page (§8.1, §9.6) — `data-transcript="absent"`.
+//! The transcript column (62 %, the side keeps 38 %) reads `GET /listen/ws`
+//! (`ws::listen`, a snapshot on every (re)connect); C5a adds its ⏸ Pauza, the
+//! Bible area, the "Čísla a mená" strip and A− / A+ (every text size times
+//! `--interpreter-scale`, per device in localStorage — `state::session`
+//! never throws, so the page works without storage). The EN / EN+SK / SK
+//! toggle waits for a Slovak suggestion in the data (spec §22.10).
 //!
 //! Data: the main live hub through the per-event `ws::passive` socket
-//! (`InterpreterTips` = the full active list) and `GET /interpreter/tips` on
+//! (`InterpreterTips` = the full active list, `BibleSlide` / `BibleCleared`
+//! = the wall) and `GET /interpreter/tips` + `GET /bible/active-slide` on
 //! load and after every (re)connect (the hub never replays).
 
-use crate::components::interpreter::{TipsArea, TipsModel, TranscriptColumn, TranscriptModel};
+use crate::components::interpreter::{
+    BibleArea, BibleAreaModel, NumbersStrip, TipsArea, TipsModel, TranscriptColumn,
+    TranscriptModel, TvLayout,
+};
 use crate::components::version_label::VersionLabel;
 use crate::state::interpreter::InterpreterLayout;
+use crate::state::interpreter_view::{can_step, parse_text_scale, step_text_scale, TEXT_SCALE_KEY};
+use crate::state::session;
 use crate::ws::listen::use_listen_websocket;
 use crate::ws::passive::{
     use_passive_websocket, LiveEventHandler, PassiveWsHandle, PassiveWsState,
@@ -34,32 +43,41 @@ pub fn InterpreterPage() -> impl IntoView {
     let layout =
         InterpreterLayout::from_param(crate::utils::window::url_param("layout").as_deref());
     let model = TipsModel::new();
-    let on_event: LiveEventHandler = Rc::new(move |event| {
-        if let LiveEvent::InterpreterTips { tips, .. } = event {
-            model.apply_live(tips);
-        }
+    let bible = BibleAreaModel::new();
+    let on_event: LiveEventHandler = Rc::new(move |event| match event {
+        LiveEvent::InterpreterTips { tips, .. } => model.apply_live(tips),
+        LiveEvent::BibleSlide { output } => bible.apply_wall(output),
+        LiveEvent::BibleCleared => bible.wall_cleared(),
+        _ => {}
     });
     let ws = use_passive_websocket("interpreter", on_event);
     // Resync on load (connects = 0) and after every (re)connect.
     Effect::new(move |_| {
         let _ = ws.connects.get();
         model.resync();
+        bible.resync();
     });
+    let scale = RwSignal::new(parse_text_scale(
+        session::get_persistent(TEXT_SCALE_KEY).as_deref(),
+    ));
     view! {
-        <div class="interpreter__root" data-role="interpreter" data-layout=layout.as_str()>
+        <div class="interpreter__root" data-role="interpreter" data-layout=layout.as_str()
+            data-scale=move || scale.get().to_string()
+            style=move || format!("--interpreter-scale: {}", scale.get())>
             {match layout {
-                InterpreterLayout::Tablet => view! { <TabletLayout model=model /> }.into_any(),
-                InterpreterLayout::Tv => view! { <TvLayoutPending /> }.into_any(),
+                InterpreterLayout::Tablet => view! { <TabletLayout model=model bible=bible /> }.into_any(),
+                InterpreterLayout::Tv => view! { <TvLayout tips=model bible=bible /> }.into_any(),
             }}
-            <StatusBar ws=ws />
+            <StatusBar ws=ws scale=scale controls=layout == InterpreterLayout::Tablet />
         </div>
     }
 }
 
 /// Spec §8.2: the EN transcript (62 %) once it has something to show, then
-/// the side column (38 %; the whole page while `data-transcript="absent"`).
+/// the side column (38 %; the whole page while `data-transcript="absent"`):
+/// tips, the Bible area, the numbers and names.
 #[component]
-fn TabletLayout(model: TipsModel) -> impl IntoView {
+fn TabletLayout(model: TipsModel, bible: BibleAreaModel) -> impl IntoView {
     let transcript = TranscriptModel::new();
     let listen_ws = use_listen_websocket(Rc::new(move |message| transcript.apply(message)));
     let present = transcript.present();
@@ -71,26 +89,25 @@ fn TabletLayout(model: TipsModel) -> impl IntoView {
             </Show>
             <aside class="interpreter__side" data-role="interpreter-side">
                 <TipsArea model=model />
+                <BibleArea model=bible />
+                <NumbersStrip transcript=transcript />
             </aside>
         </main>
     }
 }
 
-/// `?layout=tv` is unit C5b (spec §16); until then the page says so
-/// instead of guessing a layout for a stage TV.
-#[component]
-fn TvLayoutPending() -> impl IntoView {
-    view! {
-        <main class="interpreter__tv-pending" data-role="interpreter-tv-pending">
-            <p>"Rozloženie pre televízor pripravujeme. Na tablete otvor /ui/interpreter."</p>
-        </main>
-    }
+/// A− / A+: one step of `TEXT_SCALES`, stored per device (a blocked storage
+/// only loses the memory, never the change).
+fn change_scale(scale: RwSignal<f64>, up: bool) {
+    let next = step_text_scale(scale.get_untracked(), up);
+    scale.set(next);
+    session::set_persistent(TEXT_SCALE_KEY, &next.to_string());
 }
 
-/// Connection dot + version (spec §8.2 bottom bar; C5a adds the mic, ASR and
-/// type controls).
+/// Connection dot, A− / A+ (tablet only) and the version (spec §8.2 bottom
+/// bar; the TV keeps the dot small, §8.3).
 #[component]
-fn StatusBar(ws: PassiveWsHandle) -> impl IntoView {
+fn StatusBar(ws: PassiveWsHandle, scale: RwSignal<f64>, controls: bool) -> impl IntoView {
     let label = move || match ws.state.get() {
         PassiveWsState::Connected => "spojenie OK",
         PassiveWsState::Connecting => "pripájam…",
@@ -104,6 +121,16 @@ fn StatusBar(ws: PassiveWsHandle) -> impl IntoView {
                 data-ws=move || ws.state.get().as_str()
             ></span>
             <span>{label}</span>
+            <Show when=move || controls>
+                <span class="interpreter__scale">
+                    <button type="button" class="interpreter__scale-button" data-role="interpreter-text-smaller"
+                        aria-label="Menšie písmo" prop:disabled=move || !can_step(scale.get(), false)
+                        on:click=move |_| change_scale(scale, false)>"A−"</button>
+                    <button type="button" class="interpreter__scale-button" data-role="interpreter-text-larger"
+                        aria-label="Väčšie písmo" prop:disabled=move || !can_step(scale.get(), true)
+                        on:click=move |_| change_scale(scale, true)>"A+"</button>
+                </span>
+            </Show>
             <span class="interpreter__version"><VersionLabel /></span>
         </footer>
     }

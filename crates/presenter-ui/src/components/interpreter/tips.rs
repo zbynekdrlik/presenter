@@ -88,6 +88,11 @@ impl TipsModel {
         self.ready.set(true);
     }
 
+    /// The shown list (newest first), for the TV layout.
+    pub fn active(self) -> ReadSignal<Vec<TipDto>> {
+        self.tips.read_only()
+    }
+
     /// A live `InterpreterTips` list: newer than any resync in flight.
     pub fn apply_live(self, list: Vec<TipDto>) {
         self.guard.update_value(FetchGuard::note_newer);
@@ -247,14 +252,36 @@ impl Default for TipsModel {
 pub fn TipsArea(model: TipsModel) -> impl IntoView {
     let tips = move || model.tips.get();
     let empty = move || model.ready.get() && model.tips.with(Vec::is_empty);
+    // Portrait tablet (spec §8.2): the tips are a strip the interpreter can
+    // fold; the button only shows there (CSS), the list stays mounted.
+    let collapsed = RwSignal::new(false);
     view! {
         <section
             class="interpreter-tips"
             data-role="interpreter-tips"
             data-ready=move || model.ready.get().to_string()
+            data-collapsed=move || collapsed.get().to_string()
         >
             <header class="interpreter-tips__header">
-                <h2 class="interpreter-tips__title">"TIPY OD ŠEPKÁRA"</h2>
+                <button
+                    type="button"
+                    class="interpreter-tips__collapse"
+                    data-role="interpreter-tips-collapse"
+                    aria-expanded=move || (!collapsed.get()).to_string()
+                    aria-label="Zbaliť alebo rozbaliť tipy"
+                    on:click=move |_| collapsed.update(|c| *c = !*c)
+                >
+                    {move || if collapsed.get() { "▸" } else { "▾" }}
+                </button>
+                <h2 class="interpreter-tips__title">
+                    "TIPY OD ŠEPKÁRA"
+                    <span class="interpreter-tips__count" data-role="interpreter-tips-count">
+                        {move || {
+                            let n = model.tips.with(Vec::len);
+                            if collapsed.get() && n > 0 { format!(" · {n}") } else { String::new() }
+                        }}
+                    </span>
+                </h2>
                 <button
                     type="button"
                     class="interpreter-tips__clear"
