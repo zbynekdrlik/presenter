@@ -249,6 +249,11 @@ impl Keeper {
         self.current = Some(certificate);
     }
 
+    /// The certificate that is served now.
+    pub(super) fn served(&self) -> Option<&Certificate> {
+        self.current.as_ref()
+    }
+
     /// Whether old devices trust this chain (nothing is checked for a CA whose
     /// certificates no device trusts anyway).
     fn check(&self, certificate: &Certificate, now: i64) -> Result<(), String> {

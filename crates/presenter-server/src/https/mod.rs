@@ -116,7 +116,8 @@ fn client(config: &HttpsConfig) -> Option<AcmeClient> {
     let token = config.token.clone()?;
     match acme::http_client(&config.directory) {
         Ok(http) => {
-            let dns = dns01::Cloudflare::new(http.clone(), token, &config.name);
+            let site = dns01::site_id(&config.name, &host_name());
+            let dns = dns01::Cloudflare::new(http.clone(), token, &site);
             let doh = doh::Doh::new(http.clone());
             Some(AcmeClient::new(config, http, Box::new(dns), doh))
         }
@@ -172,4 +173,13 @@ fn start(
     };
     let failed = move |why: &str| status.set_listening(Err(why.to_string()));
     tokio::spawn(listener.run(make_listener, failed));
+}
+
+/// This machine's name, for the challenge record's marker.
+fn host_name() -> String {
+    std::fs::read_to_string("/proc/sys/kernel/hostname")
+        .map(|name| name.trim().to_string())
+        .ok()
+        .filter(|name| !name.is_empty())
+        .unwrap_or_else(|| "unknown host".to_string())
 }

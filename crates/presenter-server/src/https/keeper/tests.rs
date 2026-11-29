@@ -99,7 +99,7 @@ impl Keeper {
     }
 
     fn end(&self) -> Option<i64> {
-        self.current.as_ref().map(|current| current.info.not_after)
+        self.served().map(|served| served.info.not_after)
     }
 }
 
@@ -801,4 +801,109 @@ async fn a_held_one_replaces_a_stored_one_that_cannot_be_used() {
     let restarted = trusting(&world, &good);
     assert!(restarted.end().is_some(), "HTTPS goes on");
     assert_eq!(served_state(&restarted, now()), "chainNotTrusted");
+}
+
+#[test]
+fn a_clock_step_back_never_skips_a_stored_wait() {
+    let attempts = |not_before| Attempts {
+        not_before,
+        ..Attempts::default()
+    };
+    // The longest wait the code stores, seen from a clock an hour behind.
+    let stored = 1000 + WHILE_HELD + 3600;
+    assert_eq!(not_before(&attempts(stored), 1000), stored);
+}
+
+#[tokio::test]
+async fn the_last_check_is_on_healthz() {
+    let world = world().await;
+    let mut keeper = world.keeper();
+    assert_eq!(keeper.health(now())["checkedAt"], Value::Null);
+    let at = now();
+    keeper.step(at).await;
+    let shown = keeper.health(at)["checkedAt"].clone();
+    let expected = chrono::DateTime::from_timestamp(at, 0).expect("time");
+    let expected = expected.to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+    assert_eq!(shown, json!(expected));
+}
+
+/// A keeper that serves a trusted certificate and holds back an untrusted one;
+/// the CA that signed the trusted one.
+async fn holding(world: &World, good: &str) -> (Keeper, i64, i64, TestCa) {
+    let mut keeper = trusting(world, good);
+    keeper.step(now()).await;
+    let first = keeper.end().expect("first");
+    let due = keeper.current.as_ref().expect("first").info.backstop();
+    let original = world.ca.with(|ca| {
+        ca.days = 100;
+        std::mem::replace(&mut ca.test_ca, TestCa::new())
+    });
+    keeper.step(due).await;
+    assert_eq!(keeper.end(), Some(first));
+    assert!(keeper.health(due)["held"].is_object());
+    (keeper, first, due, original)
+}
+
+#[tokio::test]
+async fn a_wrong_clock_never_overwrites_the_trusted_certificate() {
+    let world = world().await;
+    let good = ca_pem(&world);
+    let (mut keeper, first, _, _) = holding(&world, &good).await;
+    let stored = || {
+        let stored = world.store().certificate(NAME).expect("ok").expect("file");
+        stored.info.not_after
+    };
+    // No order during this test.
+    world
+        .store()
+        .save_attempts(&Attempts {
+            not_before: first + DAY,
+            ..Attempts::default()
+        })
+        .expect("wait");
+    world.ca.with(|ca| ca.hang_orders = true);
+    for wrong in [now() - 400 * DAY, first - 1800] {
+        keeper.step(wrong).await;
+        assert!(keeper.end() > Some(first), "the held one is served");
+        assert_eq!(stored(), first, "the trusted file stays");
+        assert_eq!(served_state(&keeper, wrong), "chainNotTrusted");
+        keeper.step(now()).await;
+        assert_eq!(keeper.end(), Some(first), "back once the clock is right");
+        assert_eq!(served_state(&keeper, now()), "renewalHeld");
+    }
+    assert_eq!(trusting(&world, &good).end(), Some(first));
+}
+
+#[tokio::test]
+async fn an_untrusted_certificate_in_use_is_ordered_again_each_week() {
+    let world = world().await;
+    let nobody = TestCa::new().pem;
+    let mut keeper = trusting(&world, &nobody);
+    let start = now();
+    keeper.step(start).await;
+    assert_eq!(world.orders(), 1);
+    keeper.step(start + 6 * DAY).await;
+    assert_eq!(world.orders(), 1, "a week between orders");
+    keeper.step(start + WHILE_HELD + 60).await;
+    assert_eq!(world.orders(), 2, "not only at the normal renewal");
+}
+
+#[tokio::test]
+async fn a_good_certificate_saved_late_removes_the_held_one_for_good() {
+    let world = world().await;
+    let good = ca_pem(&world);
+    let (mut keeper, first, due, original) = holding(&world, &good).await;
+    // The CA signs with the trusted CA again, but the first save fails.
+    world.ca.with(|ca| ca.test_ca = original);
+    let blocker = world.config.dir.join(".certificate.pem.new");
+    std::fs::create_dir_all(&blocker).expect("block the write");
+    let later = due + WHILE_HELD + 60;
+    keeper.step(later).await;
+    assert!(keeper.end() > Some(first), "the good one is served");
+    std::fs::remove_dir(&blocker).expect("unblock");
+    keeper.step(later + 60).await;
+    assert!(!world.config.dir.join("held.pem").exists());
+    let restarted = trusting(&world, &good);
+    assert_eq!(restarted.health(now())["held"], Value::Null);
+    assert_eq!(served_state(&restarted, now()), "serving");
 }

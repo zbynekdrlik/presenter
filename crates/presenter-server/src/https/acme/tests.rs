@@ -454,3 +454,42 @@ async fn only_our_own_challenge_record_is_ever_made_or_removed() {
         assert!(allowed, "{method} {path}");
     }
 }
+
+#[tokio::test]
+async fn a_directory_answer_of_another_shape_is_an_error_never_a_panic() {
+    let world = world(&["example.org"]).await;
+    let b = world.ca.base();
+    let bad = "http://bad host/nonce";
+    for body in [
+        // serde reads a struct from an array too.
+        format!(r#"["{bad}","{b}/new-account","{b}/new-order",null,null,null,null]"#),
+        // A number serde_json::Value cannot hold, in a field nobody reads.
+        format!(
+            r#"{{"newNonce":"{bad}","newAccount":"{b}/new-account","newOrder":"{b}/new-order","x":1e999}}"#
+        ),
+    ] {
+        world.ca.with(|ca| ca.directory_body = Some(body.clone()));
+        let failure = world.failure().await;
+        assert!(!failure.counted_by_ca, "{body}: {failure:?}");
+        assert!(failure.reason.contains("directory"), "{body}: {failure:?}");
+    }
+    assert!(world.posts().is_empty());
+}
+
+#[tokio::test]
+async fn a_broken_account_is_put_aside_with_a_warning_that_never_shows_it() {
+    let world = world(&["example.org"]).await;
+    let dir = world.dir.path().join("ca");
+    std::fs::create_dir_all(&dir).expect("dir");
+    let secret = "k".repeat(24);
+    let broken = format!(r#"{{"id":"x","key_pkcs8":"{secret}","directory":"broken"}}"#);
+    std::fs::write(dir.join("account.json"), broken).expect("write");
+    let capture = crate::tracing_capture::Capture::install();
+    world.client.obtain(None).await.expect("a new account");
+    let warned = capture.events_with_message("was put aside");
+    assert_eq!(warned.len(), 1, "{warned:?}");
+    assert_eq!(warned[0].level, tracing::Level::WARN);
+    assert!(dir.join("account.json.refused").exists());
+    let all = format!("{:?}", capture.events(LOG_TARGET));
+    assert!(!all.contains(&secret), "{all}");
+}

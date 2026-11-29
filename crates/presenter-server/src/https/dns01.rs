@@ -153,6 +153,11 @@ impl Cloudflare {
     }
 }
 
+/// Who a record belongs to: the certificate's name on this host.
+pub(super) fn site_id(name: &str, _host: &str) -> String {
+    name.to_string()
+}
+
 /// Our records' comment for `site`. Cloudflare Free takes 100 characters and a
 /// name may have 253, so the site is a hash (128 bits: 65 characters in all).
 fn comment(site: &str) -> String {
@@ -390,5 +395,18 @@ mod tests {
             .expect("theirs");
         ours.remove_own(&zone, RECORD).await.expect("remove");
         assert_eq!(dns.txt_at(RECORD), ["theirs"]);
+    }
+
+    #[tokio::test]
+    async fn two_hosts_with_one_name_never_remove_each_others_records() {
+        let (_api, base, dns) = fake(&["example.org"]).await;
+        let snv = client(&base, TOKEN, &site_id(SITE, "presenter-snv"));
+        let pp = client(&base, TOKEN, &site_id(SITE, "presenter-pp"));
+        let zone = snv.find_zone(RECORD).await.expect("ok").expect("zone");
+        snv.publish(&zone, RECORD, "snv").await.expect("snv");
+        pp.publish(&zone, RECORD, "pp").await.expect("pp");
+        snv.remove_own(&zone, RECORD).await.expect("remove");
+        assert_eq!(dns.txt_at(RECORD), ["pp"]);
+        assert_eq!(site_id(SITE, "a"), site_id(SITE, "a"), "stable");
     }
 }

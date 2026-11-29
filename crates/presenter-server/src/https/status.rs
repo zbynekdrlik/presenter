@@ -323,4 +323,25 @@ mod tests {
         assert_eq!(bad["ok"], false);
         assert_eq!(bad["problem"], "misconfigured: the port");
     }
+
+    #[test]
+    fn every_state_is_listed_not_only_the_worst() {
+        let status = HttpsStatus::new("app.example.org", 443);
+        status.set_listening(Ok(()));
+        status.set_certificate(info());
+        assert_eq!(status.to_json(NOW)["states"], json!([]), "serving");
+        status.set_renewal(Renewal {
+            due_at: Some(NOW - 9 * DAY_SECS),
+            ..Renewal::default()
+        });
+        status.set_chain(Some("no X1".into()), None);
+        let body = status.to_json(NOW);
+        assert_eq!(body["state"], "certificateExpiring");
+        assert_eq!(
+            body["states"],
+            json!(["certificateExpiring", "chainNotTrusted"])
+        );
+        let bad = HttpsStatus::misconfigured("the port").to_json(NOW);
+        assert_eq!(bad["states"], json!(["misconfigured"]));
+    }
 }

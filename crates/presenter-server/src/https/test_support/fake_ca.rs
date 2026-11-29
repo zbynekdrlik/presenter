@@ -41,6 +41,8 @@ pub(in crate::https) struct Ca {
     pub(in crate::https) window: Option<(String, String)>,
     /// Whether the directory names the renewal information at all.
     pub(in crate::https) has_ari: bool,
+    /// The directory's whole answer, as it is sent.
+    pub(in crate::https) directory_body: Option<String>,
     /// Another newNonce URL in the directory.
     pub(in crate::https) new_nonce: Option<String>,
     /// `Retry-After` on every answer.
@@ -84,6 +86,7 @@ impl FakeCa {
             window: None,
             has_ari: true,
             new_nonce: None,
+            directory_body: None,
             retry_after: None,
             hang_ari: false,
             deactivated: BTreeSet::new(),
@@ -104,6 +107,10 @@ impl FakeCa {
         let base = format!("http://{}", super::serve(app).await);
         ca.with(|ca| ca.base.clone_from(&base));
         (ca, format!("{base}/directory"))
+    }
+
+    pub(in crate::https) fn base(&self) -> String {
+        self.with(|ca| ca.base.clone())
     }
 
     pub(in crate::https) fn with<T>(&self, change: impl FnOnce(&mut Ca) -> T) -> T {
@@ -357,9 +364,13 @@ fn created(location: String, body: Value) -> Response {
     (StatusCode::CREATED, [("location", location)], Json(body)).into_response()
 }
 
-async fn directory(State(ca): State<FakeCa>) -> Json<Value> {
+async fn directory(State(ca): State<FakeCa>) -> Response {
     ca.with(|ca| {
         ca.requests.push("GET directory".into());
+        if let Some(body) = &ca.directory_body {
+            let json = [("content-type", "application/json")];
+            return (json, body.clone()).into_response();
+        }
         let url = |path: &str| format!("{}/{path}", ca.base);
         let mut body = json!({
             "newNonce": url("new-nonce"),
@@ -372,7 +383,7 @@ async fn directory(State(ca): State<FakeCa>) -> Json<Value> {
         if let Some(new_nonce) = &ca.new_nonce {
             body["newNonce"] = json!(new_nonce);
         }
-        Json(body)
+        Json(body).into_response()
     })
 }
 
