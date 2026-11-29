@@ -78,7 +78,8 @@ fn several_changes_before_the_tap_do_not_stop_it() {
 
 #[test]
 fn a_refusal_never_makes_the_page_forget_what_it_knows() {
-    let mut sim = Sim::new();
+    // A page that has not heard from the server yet, so the tap is refused.
+    let mut sim = Sim::new_page();
     // The first change is not known, the second one's event overtakes the
     // refusal of the tap between them. The tap loses (it is older).
     sim.other_clear(1_000.0, None);
@@ -128,7 +129,8 @@ fn an_older_tap_never_beats_a_newer_change() {
 
 #[test]
 fn a_change_between_the_refusal_and_the_second_send_wins() {
-    let mut sim = Sim::new();
+    // A page that has not heard from the server yet, so the tap is refused.
+    let mut sim = Sim::new_page();
     sim.other_clear(1_000.0, None);
     sim.tap("a", 5_000.0);
     sim.link(|_| link(100.0, 100.0));
