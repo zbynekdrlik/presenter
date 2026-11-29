@@ -336,6 +336,41 @@ fn a_tap_that_can_be_proven_neither_is_asked_about_three_times_and_refused() {
     assert_eq!(step, failed(show("a"), TapFailure::OtherDevice));
 }
 
+/// Outside the documented assumption: two server processes answer one
+/// address in turn. Every answer then "proves" a newer server; a tap must
+/// still send only a few requests, not one per round trip for 10 s.
+#[test]
+fn servers_that_answer_in_turn_never_make_a_tap_send_without_pause() {
+    let mut taps = taps();
+    let seq = taps.begin(show("a"), at(0.0));
+    let (mut now, mut after, mut sent) = (0.0, 0, 0);
+    while let Some(attempt) = taps.attempt(seq, after, at(now)) {
+        sent += 1;
+        now += 20.0;
+        let server_id = if sent % 2 == 1 { "server-2" } else { SERVER };
+        let answer = TapAnswer {
+            applied: false,
+            refusal: Some(TapRefusal::OtherServer),
+            server_id: server_id.to_string(),
+            now: 200_000 + now as u64,
+            changed_at: 0,
+            other_changed_at: 0,
+        };
+        let end = AttemptEnd::Answered(answer);
+        match taps.finish(seq, attempt.number, end, at(now)) {
+            Step::Send {
+                after: next,
+                wait_ms,
+            } => {
+                after = next;
+                now += f64::from(wait_ms);
+            }
+            _ => break,
+        }
+    }
+    assert!(sent <= 20, "{sent} requests in {now} ms");
+}
+
 #[test]
 fn superseded_is_final() {
     let mut taps = taps();
