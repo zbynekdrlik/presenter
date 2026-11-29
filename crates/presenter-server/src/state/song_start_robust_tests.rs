@@ -132,6 +132,8 @@ async fn a_click_or_broom_cancelled_anywhere_never_leaves_the_stage_empty() {
     rig.note(2).await;
     rig.wait_for_slide(0, 2).await;
     for polls in 1..=24 {
+        // Past the duplicate window of the round before.
+        tokio::time::sleep(ms(90)).await;
         rig.note(0).await;
         rig.wait_for("the empty stage of the wait", |frame| {
             frame.song_name.is_none() && frame.current.is_none()

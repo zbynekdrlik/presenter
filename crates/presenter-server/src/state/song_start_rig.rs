@@ -494,6 +494,8 @@ pub(super) fn mixed(frame: &StageDisplaySnapshot) -> bool {
         None => false,
         Some(GAMMA) => !songs.contains("beta"),
         Some(BETA | ALPHA) => !songs.contains("alpha"),
+        // Some tests add it at the end of the setlist.
+        Some("200 Foreign") => !songs.contains("gamma"),
         Some(_) => true,
     }
 }
