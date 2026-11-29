@@ -372,7 +372,14 @@ impl Keeper {
             .current
             .as_ref()
             .map(|current| due_at(&current.info, self.ari.chosen));
-        let start = due.unwrap_or(now).max(not_before(&attempts, now));
+        // An untrusted one in use is ordered again every week (the waits keep
+        // it to that), not only when it is due.
+        let untrusted = self
+            .current
+            .as_ref()
+            .is_some_and(|current| self.check(current, now).is_err());
+        let earliest = if untrusted { now } else { due.unwrap_or(now) };
+        let start = earliest.max(not_before(&attempts, now));
         self.show(&attempts, due, (due.unwrap_or(now) <= now).then_some(start));
         if self.client.is_none() {
             if due.is_none_or(|due| due <= now) && !self.no_token_logged {
@@ -486,8 +493,13 @@ impl Keeper {
                     target: LOG_TARGET, name = %self.name, root = %certificate.info.root,
                     not_after = certificate.info.not_after, "a new certificate is served"
                 );
+                let trusted = self.check(&certificate, now).is_ok();
                 self.replace(certificate);
-                AFTER_SUCCESS
+                if trusted {
+                    AFTER_SUCCESS
+                } else {
+                    WHILE_HELD
+                }
             }
         };
         self.show_chain(now);
