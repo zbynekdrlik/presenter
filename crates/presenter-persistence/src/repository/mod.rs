@@ -98,8 +98,13 @@ use presenter_core::{
 use presenter_migration::{Migrator, MigratorTrait};
 use sea_orm::Statement;
 use sea_orm::{
-    sea_query::OnConflict, ConnectionTrait, Database, DatabaseConnection, EntityTrait, Schema, Set,
-    TransactionTrait,
+    sea_query::OnConflict,
+    sqlx::{
+        sqlite::{SqliteConnectOptions, SqlitePoolOptions},
+        ConnectOptions as _,
+    },
+    ConnectOptions, ConnectionTrait, Database, DatabaseConnection, EntityTrait, Schema, Set,
+    SqlxSqliteConnector, TransactionTrait,
 };
 use std::fmt::Debug;
 use tracing::instrument;
@@ -135,11 +140,32 @@ impl Repository {
         Ok(Self { db })
     }
 
+    /// The database of the tests and the AI eval.
+    ///
+    /// Its pool has no lifetime and no idle timeout, so sqlx starts no
+    /// maintenance task: in sqlx 0.8.6 that task can spin for good and hang a
+    /// multi-threaded runtime (#1010, see `pool_tests.rs`; fixed upstream in
+    /// 0.9.1). Closing its only connection would also drop the database.
+    /// sea-orm's own options cannot turn the two off, so the pool is made
+    /// here; everything else is what `Database::connect` sets.
     #[instrument(skip_all)]
     pub async fn connect_in_memory() -> anyhow::Result<Self> {
-        let db = Database::connect("sqlite::memory:?cache=shared")
+        let defaults = ConnectOptions::new("sqlite::memory:?cache=shared");
+        let (slow_level, slow_threshold) = defaults.get_sqlx_slow_statements_logging_settings();
+        let options = defaults
+            .get_url()
+            .parse::<SqliteConnectOptions>()
+            .context("failed to parse the in-memory sqlite url")?
+            .log_statements(defaults.get_sqlx_logging_level())
+            .log_slow_statements(slow_level, slow_threshold);
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .max_lifetime(None)
+            .idle_timeout(None)
+            .connect_with(options)
             .await
             .context("failed to start in-memory sqlite")?;
+        let db = SqlxSqliteConnector::from_sqlx_sqlite_pool(pool);
         Self::apply_sqlite_pragmas(&db).await?;
         Self::migrate(&db).await?;
         Ok(Self { db })
