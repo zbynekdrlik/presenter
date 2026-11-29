@@ -3,6 +3,9 @@
 
 use super::sim::{link, Change, End, Link, Sim, LOST};
 
+/// From here on the link of the random restarts is good again.
+const CALM: f64 = 45_000.0;
+
 /// A tap lives this long; after it nothing may bring its verse up.
 const LIFETIME: f64 = 10_000.0;
 
@@ -213,6 +216,86 @@ fn a_request_for_the_old_server_never_applies_on_the_new_one() {
     assert_eq!(shown, [sim.taps[1].seq]);
 }
 
+// ── A late message of an earlier server (second review, A) ────────────────
+
+/// The page knows the running server again, and a new tap works at once.
+fn check_a_new_tap(sim: &mut Sim, what: &str) {
+    sim.tap("new", 60_000.0);
+    sim.run();
+    let tap = sim.taps.last().expect("the new tap");
+    assert!(sim.knows_the_server(), "{what}");
+    assert_eq!(sim.wall.as_deref(), Some("new"), "{what}");
+    assert_eq!(tap.end, End::Shown, "{what}");
+    let took = tap.ended_at - tap.at;
+    assert!(took <= 100.0, "{what}: {took} ms");
+}
+
+#[test]
+fn a_late_read_from_before_a_restart_does_not_bring_the_old_server_back() {
+    // The page opens before the restart, the answer takes 5 s.
+    let mut sim = Sim::new_page();
+    sim.open(1_000.0);
+    sim.read_link(|t| link(10.0, if t < 1_500.0 { 5_000.0 } else { 10.0 }));
+    sim.restart(1_500.0, 2_000.0);
+    check_a_new_tap(&mut sim, "one restart");
+}
+
+#[test]
+fn a_late_read_from_between_two_restarts_does_not_replace_the_newest_server() {
+    // Server 2 answers the read after the first reconnect, 5 s late.
+    let mut sim = Sim::new();
+    sim.restart(1_000.0, 1_500.0);
+    sim.read_link(|t| link(10.0, if t < 2_500.0 { 5_000.0 } else { 10.0 }));
+    sim.restart(2_500.0, 3_000.0);
+    check_a_new_tap(&mut sim, "two restarts");
+}
+
+#[test]
+fn a_late_event_from_between_two_restarts_does_not_replace_the_newest_server() {
+    for delay in [100.0, 1_000.0, 7_000.0] {
+        let mut sim = Sim::new();
+        sim.restart(1_000.0, 1_100.0);
+        sim.other_clear(1_200.0, Some(delay));
+        sim.restart(1_300.0, 1_400.0);
+        check_a_new_tap(&mut sim, &format!("an event {delay} ms late"));
+    }
+}
+
+#[test]
+fn the_server_may_be_replaced_while_the_page_asks_which_one_runs() {
+    // The event of server 2 makes the page ask. Server 2 answers, 900 ms on
+    // its way back; server 3 starts in between, and the reconnect read fails.
+    let mut sim = Sim::new();
+    sim.restart(1_000.0, 1_100.0);
+    sim.other_clear(1_200.0, Some(10.0));
+    sim.restart(1_300.0, 1_400.0);
+    sim.other_clear(1_500.0, Some(10.0));
+    sim.read_link(|t| match t {
+        t if t < 1_300.0 => link(10.0, 900.0),
+        t if t < 2_000.0 => LOST,
+        _ => link(10.0, 10.0),
+    });
+    check_a_new_tap(&mut sim, "replaced while the read was on its way");
+}
+
+#[test]
+fn a_tap_waiting_during_two_restarts_is_shown_by_the_newest_server() {
+    let mut sim = Sim::new();
+    sim.restart(1_000.0, 1_500.0);
+    sim.tap("a", 1_600.0);
+    // The first answer comes from server 2, after it has been replaced.
+    let mut attempt = 0;
+    sim.link(move |_| {
+        attempt += 1;
+        link(10.0, if attempt == 1 { 1_500.0 } else { 10.0 })
+    });
+    sim.restart(1_700.0, 2_200.0);
+    sim.run();
+    assert_eq!(sim.wall.as_deref(), Some("a"));
+    assert_eq!(only(&sim).end, End::Shown);
+    assert!(sim.knows_the_server());
+}
+
 // ── Finding 3: one absolute deadline ───────────────────────────────────────
 
 #[test]
@@ -396,6 +479,38 @@ fn restarts_at_random_times_keep_the_rules_on_each_start_of_the_server() {
         shown > 500 && on_a_new_server > 500,
         "{shown} / {on_a_new_server}"
     );
+}
+
+/// Pages that open at any time, up to three restarts, and messages of any
+/// server up to 15 s late. After that the page knows the running server, and
+/// a tap needs two requests at most.
+#[test]
+fn a_tap_works_after_any_restarts_and_late_messages() {
+    let mut late = 0;
+    for seed in 1..=3_000_u64 {
+        let (mut sim, mut random) = random_timeline(seed);
+        if random.one_in(2) {
+            sim.open(random.below(20_000));
+        }
+        let mut at = 100.0 + random.below(15_000);
+        for _ in 0..(1 + random.next() % 3) {
+            let started = at + 50.0 + random.below(2_000);
+            sim.restart(at, started);
+            sim.other_clear(started + random.below(500), Some(random.below(15_000)));
+            at = started + 50.0 + random.below(4_000);
+        }
+        for _ in 0..(random.next() % 4) {
+            sim.read(random.below(30_000));
+        }
+        let (mut taps, mut reads) = (random_link(seed), random_link(seed ^ 0xA5A5));
+        sim.link(move |t| if t < CALM { taps(t) } else { link(10.0, 10.0) });
+        sim.read_link(move |t| if t < CALM { reads(t) } else { link(10.0, 10.0) });
+        check_a_new_tap(&mut sim, &format!("seed {seed}"));
+        check_the_rules(seed, &sim);
+        late += sim.late;
+    }
+    // Messages of earlier servers must really come late.
+    assert!(late > 500, "{late}");
 }
 
 #[test]

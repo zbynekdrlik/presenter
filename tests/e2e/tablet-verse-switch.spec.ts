@@ -111,6 +111,10 @@ type Rig = {
   flush: (ws: WebSocketRoute) => void;
   /** The newest socket has delivered a frame (the hub beats every 1.5 s). */
   liveFrame: () => Promise<void>;
+  /** The tablet gets the next live event of this type. */
+  nextEvent: (type: string) => Promise<void>;
+  /** How many reads of the wall the tablet has sent. */
+  wallReads: () => number;
 };
 
 /** A tablet (touch) with the sermon open and a stage display, both live. */
@@ -150,6 +154,17 @@ async function withRig(
       for (const message of kept.get(ws) ?? []) ws.send(message);
       kept.delete(ws);
     };
+    let wallReads = 0;
+    tablet.on("request", (sent) => {
+      if (new URL(sent.url()).pathname === "/bible/wall") wallReads += 1;
+    });
+    let passedOn: (type: string) => void = () => {};
+    const nextEvent = (type: string) =>
+      new Promise<void>((resolve) => {
+        passedOn = (passed) => {
+          if (passed === type) resolve();
+        };
+      });
     const heard = new Set<WebSocketRoute>();
     const liveFrame = () =>
       expect.poll(() => heard.has(sockets[sockets.length - 1]), { timeout: 20_000 }).toBe(true);
@@ -164,6 +179,7 @@ async function withRig(
         }
         ws.send(message);
         heard.add(ws);
+        passedOn((JSON.parse(message.toString()) as { type: string }).type);
       });
     });
 
@@ -193,6 +209,8 @@ async function withRig(
       deaf,
       flush,
       liveFrame,
+      nextEvent,
+      wallReads: () => wallReads,
     });
     expect(errors).toEqual([]);
   } finally {
@@ -905,6 +923,75 @@ test("a restarted server shows the tap and is not another device", async ({
     await expect(card(0)).not.toHaveClass(/is-active/);
     await expect(toast(tablet)).toHaveText("Slide triggered");
     expect(taps.map((tap) => tap.serverId)).toEqual([before.serverId, after.serverId]);
+  });
+});
+
+/** The wall of another start of the server, up for longer than this one. */
+const otherStart = (n: number) => ({
+  serverId: `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`,
+  now: 900_000_000,
+  changedAt: 899_000_000,
+});
+
+/** A new tap is on the wall, and its first or second request put it there. */
+async function expectTapWorks({ tablet, stage, sermon, card }: Rig, n: number) {
+  let requests = 0;
+  tablet.on("request", (sent) => {
+    if (sent.url().includes("/trigger")) requests += 1;
+  });
+  await card(n).tap();
+  await expect(verse(stage)).toHaveText(sermon.texts[n], { timeout: 1_500 });
+  await expectOnWall(card(n));
+  await expect(toast(tablet)).toHaveText("Slide triggered");
+  expect(requests).toBeLessThanOrEqual(2);
+}
+
+test("a late answer from before a restart does not stop the taps", async ({ browser }) => {
+  let firstRead: Route[] = [];
+  await withRig(
+    browser,
+    1,
+    async (rig) => {
+      const { tablet, stage, request } = rig;
+      expect(firstRead).toHaveLength(1);
+      // The running server's live event overtakes the old server's answer.
+      const event = rig.nextEvent("bible_wall");
+      await operatorShows(request, stage, "Iné zariadenie");
+      await event;
+      const read = tablet.waitForResponse("**/bible/wall");
+      await firstRead[0].fulfill({ json: otherStart(1) });
+      await read;
+      // The page reads the wall again by itself, with no tap.
+      await expect.poll(() => rig.wallReads()).toBeGreaterThan(1);
+      await expectTapWorks(rig, 0);
+    },
+    async (tablet) => {
+      firstRead = await holdFirst(tablet, "**/bible/wall", 1);
+    },
+  );
+});
+
+test("live events of other servers make the page read the wall, not too often", async ({
+  browser,
+}) => {
+  await withRig(browser, 1, async (rig) => {
+    const { tablet, sockets, card } = rig;
+    // The reads get no answer, so the page stays in doubt.
+    const held: Route[] = [];
+    await tablet.route("**/bible/wall", (route) => {
+      held.push(route);
+    });
+    const socket = sockets[sockets.length - 1];
+    for (let n = 1; n <= 20; n += 1) {
+      const wall = otherStart(n);
+      socket.send(JSON.stringify({ type: "bible_wall", wall }));
+    }
+    await expect.poll(() => held.length).toBe(1);
+    await tablet.waitForTimeout(500);
+    expect(held, "one read at a time").toHaveLength(1);
+    await expect(card(0)).not.toHaveClass(/is-active/);
+    // A tap does not wait for it.
+    await expectTapWorks(rig, 0);
   });
 });
 

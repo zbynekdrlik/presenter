@@ -297,6 +297,16 @@ async fn another_devices_show_beats_a_tap_made_before_it() {
     assert_eq!(wall.text().await.as_deref(), Some("A"));
 }
 
+/// The answer proves which server runs now, so it must never be an old copy.
+#[tokio::test]
+async fn the_wall_is_never_read_from_a_cache() {
+    let state = AppState::in_memory().await.unwrap();
+    let request = Request::get("/bible/wall").body(Body::empty()).unwrap();
+    let response = build_router(state).oneshot(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.headers()["cache-control"], "no-store");
+}
+
 #[tokio::test]
 async fn a_tap_for_no_server_or_another_start_of_it_is_refused() {
     let wall = Wall::new().await;

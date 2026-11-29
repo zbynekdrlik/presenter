@@ -195,13 +195,83 @@ mod tests {
     }
 
     #[test]
-    fn only_a_few_earlier_servers_are_remembered() {
+    fn any_number_of_restarts_is_followed_by_answers() {
         let mut clock = ServerClock::default();
         for n in 0..50 {
-            let asked = clock.asking();
-            let heard = clock.hear(&format!("server-{n}"), 1, at(0.0, 0.0), Some(&asked));
-            assert_eq!(heard, Heard::New, "{n}");
+            let (asked, id) = (clock.asking(), format!("server-{n}"));
+            let heard = clock.hear(&id, 1, at(0.0, 0.0), Some(&asked));
+            assert_eq!((heard, clock.server_id()), (Heard::New, id.as_str()));
         }
-        assert_eq!(clock.earlier_servers.len(), REMEMBERED_SERVERS);
+        assert!(!clock.in_doubt());
+    }
+
+    #[test]
+    fn the_overtaken_answer_of_an_old_server_changes_nothing() {
+        let now = at(0.0, 0.0);
+        let mut clock = ServerClock::default();
+        // The page opens and reads the wall. A restart; the new server's
+        // live event is there first.
+        let first_read = clock.asking();
+        assert_eq!(clock.hear("new", 100, now, None), Heard::New);
+        let late = clock.hear("old", 900_000, now, Some(&first_read));
+        assert_eq!((late, clock.server_id()), (Heard::Old, "new"));
+        assert_eq!(clock.at_least(now), Some(100.0));
+        assert_eq!(clock.hear("new", 200, now, None), Heard::Same);
+    }
+
+    #[test]
+    fn a_server_between_two_restarts_never_replaces_a_newer_one() {
+        let now = at(0.0, 0.0);
+        let mut clock = ServerClock::default();
+        clock.hear("server-1", 900_000, now, None);
+        // Both reads left while the page knew server 1; the second one was
+        // answered by server 3 and is there first.
+        let (first, second) = (clock.asking(), clock.asking());
+        assert_eq!(clock.hear("server-3", 10, now, Some(&second)), Heard::New);
+        assert_eq!(clock.hear("server-2", 500, now, Some(&first)), Heard::Old);
+        assert_eq!(clock.server_id(), "server-3");
+        // A read from after that shows which one runs.
+        assert!(clock.in_doubt());
+        let asked = clock.asking();
+        let heard = clock.hear("server-3", 600, now, Some(&asked));
+        assert_eq!((heard, clock.in_doubt()), (Heard::Same, false));
+    }
+
+    #[test]
+    fn a_live_event_never_changes_the_server_but_asks_for_a_read() {
+        let now = at(0.0, 0.0);
+        let mut clock = ServerClock::default();
+        // Whatever comes first counts: here a late event of the old server.
+        assert_eq!(clock.hear("old", 900_000, now, None), Heard::New);
+        assert!(!clock.in_doubt());
+        assert_eq!(clock.hear("new", 100, now, None), Heard::Old);
+        assert_eq!((clock.server_id(), clock.in_doubt()), ("old", true));
+        // Another event of the known server proves nothing either.
+        assert_eq!(clock.hear("old", 900_100, now, None), Heard::Same);
+        assert!(clock.in_doubt());
+
+        let asked = clock.asking();
+        assert_eq!(clock.hear("new", 200, now, Some(&asked)), Heard::New);
+        assert_eq!((clock.server_id(), clock.in_doubt()), ("new", false));
+        let late = clock.hear("old", 900_200, now, Some(&asked));
+        assert_eq!((late, clock.server_id()), (Heard::Old, "new"));
+    }
+
+    #[test]
+    fn a_read_sent_before_the_doubt_does_not_settle_it() {
+        let now = at(0.0, 0.0);
+        // The server is replaced while the read is on its way: its answer is
+        // newer than what the page knew, the event's sender newer still.
+        for answer in ["server-1", "server-2"] {
+            let mut clock = ServerClock::default();
+            clock.hear("server-1", 900_000, now, None);
+            let read = clock.asking();
+            assert_eq!(clock.hear("server-3", 10, now, None), Heard::Old);
+            clock.hear(answer, 900_100, now, Some(&read));
+            assert_eq!((clock.server_id(), clock.in_doubt()), (answer, true));
+            let read = clock.asking();
+            assert_eq!(clock.hear("server-3", 90, now, Some(&read)), Heard::New);
+            assert!(!clock.in_doubt());
+        }
     }
 }
