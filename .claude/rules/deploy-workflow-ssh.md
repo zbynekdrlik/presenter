@@ -78,20 +78,42 @@ the PREVIOUS job's alias — SNV prod (10.77.9.205). Harmless only because auth 
 - **A deploy never restarts a running tunnel whose token did not change** (invariant 8, #1009). On
   2026-11-29 the unconditional `cloudflared service uninstall` + `install` hung for 90 s and cut the
   public hostname during the service. Only `scripts/deploy/ensure_cloudflared.sh` touches a tunnel:
-  - It leaves the tunnel alone when it is active and BOTH the running process (`/proc/<pid>`
-    arguments, else environment) and the next start (systemd's merged `ExecStart`, else
-    `Environment`, so after the drop-ins) use the configured token. Never compare the unit file: the
-    SNV drop-in replaces `ExecStart` (`--protocol http2`) and carries the token itself.
-  - Token changed: a drop-in that repeats the INSTALLED unit's token gets the new one in place and
-    keeps everything else. A drop-in with any other token stops the step before anything is
-    touched and is named; fix the drop-in or the secret on purpose. A drop-in is never deleted.
+  - It leaves the tunnel alone when it is active and BOTH the running process (`/proc/<pid>`) and
+    the next start (systemd's merged `ExecStart` + `Environment`, so after the drop-ins) use the
+    configured token. Never compare the unit file: the SNV drop-in replaces `ExecStart`
+    (`--protocol http2`) and carries the token itself.
+  - **Two formats.** Since 2026.7.2 `cloudflared service install` writes `/etc/cloudflared/token`
+    (0600) and starts with `--token-file`; before that the unit has `--token`. `service uninstall`
+    deletes that file. The script reads a token in cloudflared's own order: `--token` /
+    `TUNNEL_TOKEN`, else `--token-file` / `TUNNEL_TOKEN_FILE`.
+  - **A file with the right token does not prove that the process read it.** It must be unchanged
+    since the process started: its ctime is before the start systemd recorded AND before the one
+    counted back by the monotonic clock (so a clock set after boot cannot fake it).
+  - **The token's structure is checked first** (base64 of a JSON object with `a`, `t`, `s`): a
+    truncated one changes nothing.
+  - **Every change can be undone.** Root-only copies of the unit, the update units, the drop-ins and
+    the token file are in `/run` while it runs and are always removed. On any failure the files go
+    back, the old tunnel is started, the deploy FAILS, and the message says what happened ("running
+    again" / "NOT running" / "was not running before"). Signals and a lost SSH connection
+    (SIGPIPE) cannot stop it half way.
+  - **A revoked but well-formed token** is noticed because the units are `Type=notify` and
+    cloudflared is "ready" only once it is connected. PRBA's own unit must stay `notify`; with
+    `simple` it counted as started without a connection.
+  - Token changed: a drop-in that repeats the INSTALLED token gets the new one in place and keeps
+    everything else. A drop-in with any other token, or with a token file of its own, stops the
+    step before anything is touched and is named. A drop-in is never deleted.
+  - PRBA had the same defect (`systemctl restart` on every deploy), so it uses the same script
+    (`prba` mode, its own unit and EnvironmentFile). It restarts only for a new token or unit, when
+    it is not running, or when the unit was written after its process started (a change that
+    stopped before its restart).
   - The token and the script go through ssh stdin into `sudo bash -s`; the token is in no ssh
     argument and no log. `cloudflared service install` still gets it as an argument (no other way).
-  - PRBA had the same defect (`systemctl restart` on every deploy), so it uses the same script
-    (`prba` mode, its own unit and EnvironmentFile): restarted only for a new token or unit, or when
-    it is not running.
+  - **Only the exact approved steps may hold a tunnel token** (`TUNNEL_STEPS` in the checker: name,
+    `if`, `env`, `run` and nothing else; change a step and its copy together). The secret is in no
+    other step, job key or workflow key, and nothing traces or replaces the shell around it.
   - Tests: `python3 -m unittest discover -s scripts/deploy -p 'test_ensure_cloudflared.py'` (a host
-    model in place of `systemctl` / `cloudflared`).
+    model in place of `systemctl` / `cloudflared`, both formats; extend the model from
+    cloudflared's source, never from memory).
 
 ## One reusable site deploy (#918)
 
