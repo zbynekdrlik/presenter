@@ -232,3 +232,6 @@ Plan: `docs/superpowers/plans/2026-11-14-listen-c3-soniox.md`. Provider facts, m
   back-off (≤ 26 s). The no-key warning is pinned in `settings-listen.spec.ts` (its server has no key; a second
   server per file would fight over the mock Resolume port 8091). Payload: the lane added raw +146 kB / br +23.5 kB
   / gz +39 kB (local delta) — check `ui_size_budget.json` headroom before growing this UI.
+- **The transcription switch is per site and starts OFF:** a deployed key is not enough (PP had the key but
+  `setting.enabled=false` until 29.11.2026, so no transcript and no verse cards). After a site's first listen release
+  read `transcription.setting` on `GET /listen/status` and one voiced mic `streaming`; it persists across restarts.
