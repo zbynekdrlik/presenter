@@ -413,6 +413,42 @@ class PpReleaseTest(unittest.TestCase):
             self.assertFalse(env_file.exists(), "no name: off, whatever the secret is")
             self.assertEqual(run({}).returncode, 0, "nothing to remove is fine")
 
+    def test_a_cut_off_tls_env_never_replaces_the_good_one(self) -> None:
+        """#1011: the connection drops while the file is sent (`cat` still exits 0)."""
+        script = run_of("Configure local HTTPS")
+        token = "t" * 24
+        good = "PRESENTER_TLS_NAME=old.example.org\n"
+        with tempfile.TemporaryDirectory() as folder:
+            etc, bin_dir = Path(folder) / "etc", Path(folder) / "bin"
+            etc.mkdir()
+            bin_dir.mkdir()
+            (etc / "tls.env").write_text(good, encoding="utf-8")
+            tools = {"sudo": 'exec "$@"', "systemctl": ":"}
+            for tool, body in tools.items():
+                (bin_dir / tool).write_text(f"#!/bin/bash\n{body}\n", encoding="utf-8")
+                (bin_dir / tool).chmod(0o755)
+            whole = len(f"PRESENTER_TLS_NAME=app.example.org\nPRESENTER_ACME_DNS_TOKEN={token}\n")
+            # Nothing, inside the first line, at the end of a line, and all of the settings.
+            for size in (0, 10, whole - 30, whole - 26, whole - 1, whole):
+                ssh = f'#!/bin/bash\nshift\nif [[ "$*" == *cat* ]]; then head -c {size} | bash -c "$*"; else bash -c "$*"; fi\n'
+                (bin_dir / "ssh").write_text(ssh, encoding="utf-8")
+                (bin_dir / "ssh").chmod(0o755)
+                env = {
+                    **dict.fromkeys(step("Configure local HTTPS")["env"], ""),
+                    "PATH": f"{bin_dir}:{os.environ['PATH']}",
+                    "TLS_NAME": "app.example.org",
+                    "ACME_DNS_TOKEN": token,
+                }
+                with self.subTest(size=size):
+                    done = subprocess.run(
+                        ["bash", "-c", script.replace("${{ env.ETC_DIR }}", str(etc))],
+                        env=env, capture_output=True, text=True, check=False,
+                    )
+                    self.assertNotEqual(done.returncode, 0, "the deploy stops")
+                    self.assertEqual((etc / "tls.env").read_text(encoding="utf-8"), good)
+                    self.assertEqual([f.name for f in etc.iterdir()], ["tls.env"], "nothing left behind")
+                    self.assertNotIn(token, done.stdout + done.stderr)
+
     def test_pp_gets_the_guest_listener(self) -> None:
         inputs = pp_inputs()
         self.assertEqual(inputs["guest_port"], "8099")
