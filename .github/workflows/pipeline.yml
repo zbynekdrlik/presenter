@@ -530,6 +530,12 @@ jobs:
           python3 -m unittest discover -s ops/cloudflare -p 'test_presenter_access.py' -v
           python3 -m unittest discover -s ops/cloudflare -p 'test_egress_sync.py' -v
 
+      # #1011: the LAN DNS check (hand-built DNS messages, a resolver on loopback).
+      - name: Test LAN DNS check (#1011)
+        run: |
+          set -euo pipefail
+          python3 -m unittest discover -s scripts/ops -p 'test_check_lan_dns.py' -v
+
       # #850 A1a: the Bible resolver's book-name table is generated from
       # data/bible-book-names/ — a stale committed table fails here.
       - name: Check generated Bible book-name table (#850)
@@ -865,6 +871,12 @@ jobs:
         # #999: the Firefox playback proof starts a private null-sink PulseAudio
         # (the hosted image has no sound server; a missing binary fails the test).
         run: sudo apt-get install -y --no-install-recommends pulseaudio
+
+      - name: Install the NSS tools
+        # #1011: local-https.spec.ts makes a CA for its run and adds it to a
+        # certificate store of its own (certutil), so Chromium checks the
+        # server's certificate for real (a missing tool fails the spec).
+        run: sudo apt-get install -y --no-install-recommends libnss3-tools
 
       - name: Run Playwright tests
         # Exclude @synthetic-ndi — those need a live NDI source + GPU encoder
