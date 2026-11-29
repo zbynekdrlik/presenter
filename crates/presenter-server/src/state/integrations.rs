@@ -802,6 +802,9 @@ enum ReconnectAction {
 }
 
 #[cfg(test)]
+mod resolume_save_tests;
+
+#[cfg(test)]
 mod tests {
     use super::{ndi_status_for_start_error, PipelineStartError};
     use crate::state::ndi_control::{NdiCall, NdiManagerHandle, StartOutcome};

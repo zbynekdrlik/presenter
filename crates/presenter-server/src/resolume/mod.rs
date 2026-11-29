@@ -353,6 +353,19 @@ impl ResolumeRegistry {
         }
     }
 
+    /// What another save holds while its configurations are delivered.
+    #[cfg(test)]
+    pub(crate) async fn hold_host_changes(&self) -> tokio::sync::OwnedMutexGuard<()> {
+        self.host_changes.clone().lock_owned().await
+    }
+
+    /// The hosts the workers are configured with.
+    #[cfg(test)]
+    pub(crate) async fn configured_hosts(&self) -> Vec<ResolumeHost> {
+        let hosts = self.hosts.read().await;
+        hosts.values().map(|entry| entry.config.clone()).collect()
+    }
+
     /// Everything that needs the hosts lock and never waits for a worker;
     /// returns the configurations that still have to be sent.
     async fn apply_hosts(
