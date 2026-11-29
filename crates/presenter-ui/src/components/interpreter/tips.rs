@@ -88,6 +88,11 @@ impl TipsModel {
         self.ready.set(true);
     }
 
+    /// The shown list (newest first), for the TV layout.
+    pub fn active(self) -> ReadSignal<Vec<TipDto>> {
+        self.tips.read_only()
+    }
+
     /// A live `InterpreterTips` list: newer than any resync in flight.
     pub fn apply_live(self, list: Vec<TipDto>) {
         self.guard.update_value(FetchGuard::note_newer);

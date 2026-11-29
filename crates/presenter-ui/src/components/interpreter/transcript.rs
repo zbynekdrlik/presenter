@@ -7,7 +7,9 @@
 //! sentence: its final words normal, the live (non-final) rest lighter. The
 //! column follows the bottom while the reader is there; scrolling up pauses it
 //! and shows "▼ Naživo · N nové" (N = sentences closed since), a tap jumps
-//! back. A banner says when the transcript cannot come (C-S7) or the socket is
+//! back. The ⏸ Pauza button (C5a) freezes what the column shows while the
+//! events keep arriving (counted the same way); ▶ or "Naživo" jumps back.
+//! Pausing never stops listening. A banner says when the transcript cannot come (C-S7) or the socket is
 //! down. The column shows only once there is something to show — a sentence, a
 //! live tail, or a reason worth a banner — so a service without a foreign
 //! speaker keeps the tips area full width (`data-transcript="absent"`; the
@@ -167,6 +169,31 @@ fn live_button_text(unseen: usize) -> String {
     }
 }
 
+/// The pause button's text: ⏸ to freeze, ▶ to go back to the live end.
+fn pause_button_text(paused: bool) -> &'static str {
+    if paused {
+        "▶ Naživo"
+    } else {
+        "⏸ Pauza"
+    }
+}
+
+/// The newest closed sentences and the open one.
+pub type NewestParts = (Vec<TranscriptSentence>, Option<TranscriptTail>);
+
+/// What a paused column keeps showing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Frozen {
+    sentences: Vec<TranscriptSentence>,
+    tail: Option<TranscriptTail>,
+}
+
+/// The texts of the newest `count` sentences (oldest first).
+fn newest_texts(sentences: &[TranscriptSentence], count: usize) -> Vec<String> {
+    let start = sentences.len().saturating_sub(count);
+    sentences[start..].iter().map(|s| s.text.clone()).collect()
+}
+
 /// The server's token of a state (`data-state`).
 fn state_token(state: TranscriptionState) -> Option<String> {
     serde_json::to_value(state)
@@ -182,8 +209,10 @@ pub struct TranscriptModel {
     sessions: RwSignal<Vec<MicTranscription>>,
     /// The reader is at the bottom: new text scrolls into view.
     following: RwSignal<bool>,
-    /// Sentences closed while the reader looked back.
+    /// Sentences closed while the reader looked back (or paused).
     unseen: RwSignal<usize>,
+    /// ⏸ Pauza: the column shows this instead of the live list.
+    frozen: RwSignal<Option<Frozen>>,
 }
 
 impl TranscriptModel {
@@ -194,6 +223,7 @@ impl TranscriptModel {
             sessions: RwSignal::new(Vec::new()),
             following: RwSignal::new(true),
             unseen: RwSignal::new(0),
+            frozen: RwSignal::new(None),
         }
     }
 
@@ -221,6 +251,42 @@ impl TranscriptModel {
                 self.sessions.update(|s| apply_session(s, session));
             }
         }
+    }
+
+    /// The texts of the newest `count` closed sentences (the "Čísla a mená"
+    /// strip reads them; a pause never freezes them).
+    pub fn newest_texts(self, count: usize) -> Memo<Vec<String>> {
+        Memo::new(move |_| self.sentences.with(|s| newest_texts(s, count)))
+    }
+
+    /// The newest `count` closed sentences and the open one (TV layout).
+    pub fn newest(self, count: usize) -> Memo<NewestParts> {
+        Memo::new(move |_| {
+            let sentences = self.sentences.with(|s| {
+                let start = s.len().saturating_sub(count);
+                s[start..].to_vec()
+            });
+            (sentences, self.tails.with(|t| newest_tail(t).cloned()))
+        })
+    }
+
+    fn paused(self) -> bool {
+        self.frozen.with(Option::is_some)
+    }
+
+    /// ⏸ Pauza: freeze the view; the events go on into the model.
+    fn pause(self) {
+        let sentences = self.sentences.get_untracked();
+        let tail = self.tails.with_untracked(|t| newest_tail(t).cloned());
+        self.following.set(false);
+        self.frozen.set(Some(Frozen { sentences, tail }));
+    }
+
+    /// ▶ / "Naživo": back to the live end (the caller scrolls).
+    fn resume(self) {
+        self.frozen.set(None);
+        self.following.set(true);
+        self.unseen.set(0);
     }
 
     /// `data-transcript`: the column has something to show.
@@ -254,11 +320,20 @@ pub fn TranscriptColumn(model: TranscriptModel, ws: ReadSignal<PassiveWsState>) 
     let list = NodeRef::<leptos::html::Div>::new();
     let session = Memo::new(move |_| model.sessions.with(|s| current_session(s).cloned()));
     let banner = Memo::new(move |_| session.with(|s| shown_banner(s.as_ref(), ws.get())));
-    let tail = Memo::new(move |_| model.tails.with(|t| newest_tail(t).cloned()));
+    let live_tail = Memo::new(move |_| model.tails.with(|t| newest_tail(t).cloned()));
+    // ⏸ Pauza shows what was there when it was pressed.
+    let tail = Memo::new(move |_| match model.frozen.get() {
+        Some(frozen) => frozen.tail,
+        None => live_tail.get(),
+    });
+    let shown = Memo::new(move |_| match model.frozen.get() {
+        Some(frozen) => frozen.sentences,
+        None => model.sentences.get(),
+    });
     // New text while following: scroll it into view once it is rendered —
     // unless the reader scrolled up between the change and the frame.
     Effect::new(move |_| {
-        model.sentences.track();
+        shown.track();
         tail.track();
         if model.following.get_untracked() {
             request_animation_frame(move || {
@@ -272,6 +347,9 @@ pub fn TranscriptColumn(model: TranscriptModel, ws: ReadSignal<PassiveWsState>) 
         }
     });
     let on_scroll = move |_| {
+        if model.frozen.with_untracked(Option::is_some) {
+            return; // paused: only ▶ / "Naživo" go back
+        }
         if let Some(el) = list.get_untracked() {
             let bottom = at_bottom(&el);
             if bottom != model.following.get_untracked() {
@@ -282,24 +360,43 @@ pub fn TranscriptColumn(model: TranscriptModel, ws: ReadSignal<PassiveWsState>) 
             }
         }
     };
-    let jump = move |_| {
-        model.following.set(true);
-        model.unseen.set(0);
+    let jump = move || {
+        model.resume();
         if let Some(el) = list.get_untracked() {
             scroll_to_bottom(&el);
+        }
+        // after a pause the live list renders first: reach its bottom then
+        request_animation_frame(move || {
+            if let Some(el) = list.get_untracked() {
+                scroll_to_bottom(&el);
+            }
+        });
+    };
+    let toggle_pause = move |_| {
+        if model.frozen.with_untracked(Option::is_some) {
+            jump();
+        } else {
+            model.pause();
         }
     };
     view! {
         <section class="interpreter-transcript" data-role="transcript"
             data-ws=move || ws.get().as_str()
             data-state=move || session.with(|s| s.as_ref().and_then(|s| state_token(s.state)))>
+            <header class="interpreter-transcript__header">
+                <h2 class="interpreter-transcript__title">"PREPIS"</h2>
+                <button type="button" class="interpreter-transcript__pause" data-role="transcript-pause"
+                    aria-pressed=move || if model.paused() { "true" } else { "false" }
+                    on:click=toggle_pause>{move || pause_button_text(model.paused())}</button>
+            </header>
             <Show when=move || banner.with(Option::is_some)>
                 <p class="interpreter-transcript__banner" data-role="transcript-banner" role="status">
                     {move || banner.get().unwrap_or_default()}
                 </p>
             </Show>
-            <div class="interpreter-transcript__list" data-role="transcript-list" node_ref=list on:scroll=on_scroll>
-                <For each=move || model.sentences.get() key=|sentence| sentence.id let:sentence>
+            <div class="interpreter-transcript__list" data-role="transcript-list" node_ref=list on:scroll=on_scroll
+                data-paused=move || if model.paused() { "true" } else { "false" }>
+                <For each=move || shown.get() key=|sentence| sentence.id let:sentence>
                     <p class="interpreter-transcript__sentence" data-role="transcript-sentence"
                         data-id=sentence.id.to_string()>{sentence.text}</p>
                 </For>
@@ -314,7 +411,7 @@ pub fn TranscriptColumn(model: TranscriptModel, ws: ReadSignal<PassiveWsState>) 
             </div>
             <Show when=move || !model.following.get()>
                 <button type="button" class="interpreter-transcript__live" data-role="transcript-live"
-                    on:click=jump>{move || live_button_text(model.unseen.get())}</button>
+                    on:click=move |_| jump()>{move || live_button_text(model.unseen.get())}</button>
             </Show>
         </section>
     }
@@ -396,6 +493,15 @@ mod tests {
         assert_eq!(unseen_after(2, false), 3);
         assert_eq!(live_button_text(0), "▼ Naživo");
         assert_eq!(live_button_text(3), "▼ Naživo · 3 nové");
+    }
+
+    #[test]
+    fn the_pause_button_names_what_a_tap_does_and_the_strip_reads_the_newest() {
+        assert_eq!(pause_button_text(false), "⏸ Pauza");
+        assert_eq!(pause_button_text(true), "▶ Naživo");
+        let held: Vec<TranscriptSentence> = (1..=5).map(sentence).collect();
+        assert_eq!(newest_texts(&held, 2), ["Sentence 4.", "Sentence 5."]);
+        assert_eq!(newest_texts(&held[..1], 3), ["Sentence 1."]);
     }
 
     #[test]

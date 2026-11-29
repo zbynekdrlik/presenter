@@ -12,6 +12,9 @@ paths:
   - "crates/presenter-ui/src/components/interpreter/**"
   - "crates/presenter-ui/src/ws/passive.rs"
   - "crates/presenter-ui/src/state/interpreter.rs"
+  - "crates/presenter-ui/src/state/interpreter_view.rs"
+  - "crates/presenter-ui/src/state/interpreter_strip.rs"
+  - "tests/e2e/listen-transcript.spec.ts"
   - "crates/presenter-ui/styles/interpreter.css"
   - "crates/presenter-ui/styles/sepkar.css"
   - "tests/e2e/interpreter-tips.spec.ts"
@@ -81,9 +84,24 @@ paths:
   coalesces) and never the stage socket (it registers a stage display).
 - **Resync** = `GET /interpreter/tips` on load and on every `connects` change; `FetchGuard` lets only
   the newest fetch land and drops it when a live list or an own write arrived meanwhile.
-- **The interpreter page is not a stage layout.** `?layout=tv` shows a notice until C5b. Areas render
-  only with data: `data-transcript="absent"` makes the side column the whole page; C5a adds its slots
-  to `TabletLayout`, never a second page.
+- **The interpreter page is not a stage layout.** Areas render only with data:
+  `data-transcript="absent"` makes the side column the whole page; every area is a slot of
+  `TabletLayout`, never a second page. `?layout=tv` (`components/interpreter/tv.rs`, spec §8.3) shares
+  the page's models and sockets: newest 2 tips younger than 5 min (`interpreter_view::tv_tips`, a
+  TV-side filter), the last 3 sentences + the open one, the Bible area — and NO button (pinned).
+- **C5a (#852 lane T3):** ⏸ Pauza = `TranscriptModel::frozen` (a copy of the list + tail shown while
+  the model keeps applying events and counting "N nové"; scrolling is ignored while paused; ▶ /
+  "Naživo" resume and scroll after the next frame). A− / A+ = `--interpreter-scale` on the root from
+  `interpreter_view::TEXT_SCALES`, stored per device through `state::session::*_persistent` (never
+  throws); every font size of the page reads `calc(<px> * var(--interpreter-scale, 1))`. Bible area
+  (`bible_area.rs`): the wall's `BibleSlide` (main translation text from the server's DB read) +
+  `GET /bible/active-slide` on load / reconnect (`FetchGuard`), 5 min from arrival, a `BibleCleared`
+  keeps the verse but lets a detected reference replace it (`takes_place`). **The detected-reference
+  seam is `BibleAreaModel::show_detected(reference, text)`** — the verse detection (T4) calls it with
+  the resolved label and its main-translation text; nothing else is wired. "Čísla a mená" =
+  `interpreter_strip::numbers_and_names` over the newest 3 closed sentences (digits, English number
+  words → digits, capitalised non-initial words). The EN / EN+SK / SK toggle is NOT built: no Slovak
+  suggestion exists in the data yet (spec §22.10).
 - **Tips area:** keyed `<For>` by id (tips are immutable). Highlight = `data-new` fixed at mount + a
   CSS animation (no timer). Swipe = pointer events with `touch-action: pan-y`; the card captures the
   pointer so a mouse drag that leaves it still ends, but NEVER on a press that starts on ✕ (capture
