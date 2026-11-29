@@ -77,7 +77,7 @@ async fn site_on(addr: SocketAddr, open: Open) -> Site {
         status: status.clone(),
         bind_retry: Duration::from_millis(50),
     };
-    tokio::spawn(listener.run());
+    tokio::spawn(async move { listener.run().await });
     Site {
         addr,
         slot,

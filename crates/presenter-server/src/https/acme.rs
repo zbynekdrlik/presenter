@@ -97,6 +97,7 @@ impl Failure {
 }
 
 /// Everything one attempt needs.
+#[derive(Clone)]
 pub(super) struct AcmeClient {
     name: String,
     directory: String,
@@ -104,7 +105,7 @@ pub(super) struct AcmeClient {
     /// Hidden in every log line.
     secrets: Vec<Secret>,
     http: reqwest::Client,
-    dns: Box<dyn Dns01>,
+    dns: Arc<dyn Dns01>,
     doh: Doh,
     store: Store,
     propagation: Propagation,
@@ -126,7 +127,7 @@ impl AcmeClient {
             contact: config.contact.clone(),
             secrets: config.secrets(),
             http,
-            dns,
+            dns: Arc::from(dns),
             doh,
             store: Store::new(&config.dir),
             propagation: Propagation::default(),

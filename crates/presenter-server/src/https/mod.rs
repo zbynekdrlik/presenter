@@ -25,6 +25,7 @@ mod keeper;
 mod listener;
 mod status;
 mod store;
+mod supervise;
 #[cfg(test)]
 mod test_support;
 #[cfg(test)]
@@ -32,6 +33,7 @@ mod tests;
 mod trust;
 
 use std::net::{IpAddr, SocketAddr, TcpListener};
+use std::sync::Arc;
 
 use axum::{Extension, Router};
 
@@ -45,6 +47,7 @@ use config::{HttpsConfig, RawEnv};
 use keeper::Keeper;
 use listener::{Listener, Open};
 use store::Store;
+use supervise::Supervisor;
 
 pub(crate) const LOG_TARGET: &str = "presenter::https";
 
@@ -131,22 +134,39 @@ fn start(
     client: Option<AcmeClient>,
 ) {
     let slot = CertSlot::new(&config.name);
-    let keeper = Keeper::new(
-        &config.name,
-        Store::new(&config.dir),
-        slot.clone(),
-        status.clone(),
-        client,
-        config.secrets(),
-    );
-    let listener = Listener {
+    let supervisor = |task| Supervisor {
+        task,
+        status: status.clone(),
+        secrets: config.secrets(),
+    };
+    let store = Store::new(&config.dir);
+    let (keeper, listener) = (supervisor("certificate task"), supervisor("listener"));
+    let (name, secrets) = (config.name.clone(), config.secrets());
+    let (keeper_slot, keeper_status) = (slot.clone(), status.clone());
+    let make_keeper = move || {
+        Keeper::new(
+            &name,
+            store.clone(),
+            keeper_slot.clone(),
+            keeper_status.clone(),
+            client.clone(),
+            secrets.clone(),
+        )
+        .run()
+    };
+    tokio::spawn(keeper.run(make_keeper, |_| {}));
+    let https = Arc::new(Listener {
         open,
         app,
         name: config.name.clone(),
         slot,
-        status,
+        status: status.clone(),
         bind_retry: listener::BIND_RETRY,
+    });
+    let make_listener = move || {
+        let https = https.clone();
+        async move { https.run().await }
     };
-    tokio::spawn(keeper.run());
-    tokio::spawn(listener.run());
+    let failed = move |why: &str| status.set_listening(Err(why.to_string()));
+    tokio::spawn(listener.run(make_listener, failed));
 }

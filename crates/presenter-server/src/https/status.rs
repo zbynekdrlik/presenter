@@ -24,6 +24,8 @@ struct Inner {
     listening: bool,
     listen_error: Option<String>,
     certificate: Option<CertInfo>,
+    /// Why a task last stopped, and when (Unix seconds).
+    task_failure: Option<(String, i64)>,
     /// A problem with the stored files.
     store_error: Option<String>,
     renewal: Renewal,
@@ -71,6 +73,11 @@ impl HttpsStatus {
 
     pub(super) fn set_certificate(&self, info: CertInfo) {
         self.update(|inner| inner.certificate = Some(info));
+    }
+
+    /// Shown for a day, also after the task runs again: it may be a loop.
+    pub(super) fn set_task_failure(&self, why: &str, now: i64) {
+        self.update(|inner| inner.task_failure = Some((why.to_string(), now)));
     }
 
     pub(super) fn set_store_error(&self, error: Option<String>) {
@@ -134,6 +141,11 @@ impl Inner {
     /// another. Each is a state with its detail.
     fn problems(&self, now: i64) -> Vec<(&'static str, Option<String>)> {
         let mut problems = Vec::new();
+        if let Some((why, at)) = &self.task_failure {
+            if now < at + DAY_SECS {
+                problems.push(("taskFailed", Some(why.clone())));
+            }
+        }
         let last_error = || self.renewal.last_error.clone();
         let Some(info) = &self.certificate else {
             problems.push(("noCertificate", last_error()));

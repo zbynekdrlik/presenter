@@ -40,7 +40,7 @@ pub(super) struct Listener {
 
 impl Listener {
     /// Serve for the life of the process.
-    pub(super) async fn run(self) {
+    pub(super) async fn run(&self) {
         self.slot.ready().await;
         let mut failures = 0u64;
         loop {
