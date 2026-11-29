@@ -114,6 +114,12 @@ pub enum LiveEvent {
     BibleSuggestions {
         items: Vec<crate::listen::detect::suggestions::SuggestionDto>,
     },
+    /// #1009: the wall's newest change, right after its `Bible` + `BibleSlide`
+    /// or `BibleCleared`: the new revision and the tap that made it (`None`
+    /// for every other source). The tablet orders its taps with it.
+    BibleWall {
+        wall: crate::bible::wall_tap::WallState,
+    },
 }
 
 /// Messages sent from a WebSocket client to the server.
