@@ -9,10 +9,12 @@
 //! Every file is 0600 from its creation and replaced whole (a temporary file,
 //! `fsync`, rename, `fsync` of the folder).
 
+use std::collections::BTreeMap;
 use std::fs::{DirBuilder, File, OpenOptions, Permissions};
 use std::io::{self, Write};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use instant_acme::AccountCredentials;
 use serde::de::DeserializeOwned;
@@ -50,6 +52,9 @@ pub(super) struct Store {
     dir: PathBuf,
     /// Closes a file to 0600 (a test makes it fail, as for another owner).
     close: fn(&Path) -> io::Result<()>,
+    /// Files that stay open to other users (by name), for `/healthz`. Shared by
+    /// the clones of this store.
+    open_files: Arc<Mutex<BTreeMap<String, String>>>,
 }
 
 fn close(path: &Path) -> io::Result<()> {
@@ -61,6 +66,7 @@ impl Store {
         Self {
             dir: dir.to_path_buf(),
             close,
+            open_files: Arc::default(),
         }
     }
 
@@ -130,8 +136,62 @@ impl Store {
         }
     }
 
+    /// The files whose mode needs a person, in words.
+    pub(super) fn open_files(&self) -> Option<String> {
+        let open = self
+            .open_files
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let open: Vec<&str> = open.values().map(String::as_str).collect();
+        (!open.is_empty()).then(|| open.join("; "))
+    }
+
+    /// Note (or clear) that `file` stays open: logged once, until it is closed.
+    fn note_open(&self, file: &str, problem: Option<String>) {
+        let mut open = self
+            .open_files
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let Some(problem) = problem else {
+            open.remove(file);
+            return;
+        };
+        if open.insert(file.to_string(), problem.clone()).is_none() {
+            tracing::error!(
+                target: LOG_TARGET,
+                dir = %self.dir.display(),
+                problem,
+                "a private file is open to other users and cannot be closed: \
+                 it is used, its owner and mode need a person"
+            );
+        }
+    }
+
+    /// Close `file` to 0600 when other users could open it. `Some` = it could
+    /// not be closed (it has another owner, as after `sudo cp`).
+    fn still_open(&self, file: &str) -> Option<String> {
+        let path = self.dir.join(file);
+        let mode = match mode_of(&path) {
+            Ok(mode) if mode & 0o077 == 0 => return None,
+            Ok(mode) => mode,
+            Err(err) => return Some(format!("the mode of {file} cannot be read: {err}")),
+        };
+        match (self.close)(&path) {
+            Ok(()) => {
+                tracing::warn!(
+                    target: LOG_TARGET,
+                    path = %path.display(),
+                    "a private file was open to other users: closed to 0600"
+                );
+                None
+            }
+            Err(err) => Some(format!("{file} has mode {mode:04o}, not 0600: {err}")),
+        }
+    }
+
     /// A file's text (`None` = no such file). One that other users could open
-    /// is closed to 0600 and logged.
+    /// is closed to 0600. A file that can be read is used even when that fails:
+    /// refusing it would take the app away and close nothing.
     fn read_private(&self, file: &str) -> io::Result<Option<String>> {
         let path = self.dir.join(file);
         let text = match std::fs::read_to_string(&path) {
@@ -139,14 +199,7 @@ impl Store {
             Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(None),
             Err(err) => return Err(err),
         };
-        if mode_of(&path)? & 0o077 != 0 {
-            tracing::warn!(
-                target: LOG_TARGET,
-                path = %path.display(),
-                "a private file was open to other users: closing it to 0600"
-            );
-            (self.close)(&path)?;
-        }
+        self.note_open(file, self.still_open(file));
         Ok(Some(text))
     }
 
@@ -167,6 +220,7 @@ impl Store {
         handle.write_all(bytes)?;
         handle.sync_all()?;
         std::fs::rename(&temporary, self.dir.join(file))?;
+        self.note_open(file, None);
         File::open(&self.dir)?.sync_all()
     }
 }

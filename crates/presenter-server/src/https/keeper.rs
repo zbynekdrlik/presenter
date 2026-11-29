@@ -168,15 +168,24 @@ impl Keeper {
             Err(error) => {
                 tracing::warn!(target: LOG_TARGET, name = %self.name, %error, "no stored certificate is served");
                 self.certificate_error = Some(error);
-                self.show_store();
             }
         }
+        self.show_store();
     }
 
     fn show_store(&self) {
-        let error = self.certificate_error.as_ref();
+        let account = self.client.as_ref().and_then(AcmeClient::open_files);
+        let problems: Vec<String> = [
+            self.certificate_error.clone(),
+            self.attempts_error.clone(),
+            self.store.open_files(),
+            account,
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
         self.status
-            .set_store_error(error.or(self.attempts_error.as_ref()).cloned());
+            .set_store_error((!problems.is_empty()).then(|| problems.join("; ")));
     }
 
     fn serve(&mut self, certificate: Certificate) {
@@ -194,6 +203,7 @@ impl Keeper {
             Ok(attempts) => attempts,
             Err(error) => return self.no_store(&error),
         };
+        self.show_store();
         // Without a certificate one is due right away.
         let due = self
             .current

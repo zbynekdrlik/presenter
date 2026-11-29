@@ -337,6 +337,11 @@ impl AcmeClient {
         }
     }
 
+    /// Files of the account that stay open to other users.
+    pub(super) fn open_files(&self) -> Option<String> {
+        self.store.open_files()
+    }
+
     fn builder(&self) -> AccountBuilder {
         Account::builder_with_http(Box::new(CaHttp {
             http: self.http.clone(),
