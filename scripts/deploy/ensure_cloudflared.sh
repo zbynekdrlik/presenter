@@ -241,18 +241,23 @@ state_of() {
 
 # Unit $1 will start with the configured token, and systemd is restarting it (it lost its
 # connection): it is never reinstalled. Wait for it, or start it, and leave it retrying.
-# Returns 1 when it is not restarting, or runs with another token after all.
+# $2 is the check that it runs as it should (the same as before the wait). Returns 1 when it
+# is not restarting, or runs otherwise after all.
 wait_for_the_restart() {
-  local unit="$1" deadline
-  [ "$(state_of "$unit")" = activating ] || return 1
-  say "$unit: systemd is restarting it, waiting for it (at most ${ACTIVATING_WAIT_SECONDS} s)"
+  local unit="$1" runs_as_it_should="$2" deadline
+  # The restart may have ended since the last look.
+  case "$(state_of "$unit")" in
+    active) ;;
+    activating) say "$unit: systemd is restarting it, waiting for it (at most ${ACTIVATING_WAIT_SECONDS} s)" ;;
+    *) return 1 ;;
+  esac
   deadline=$((SECONDS + ACTIVATING_WAIT_SECONDS))
   while [ "$(state_of "$unit")" = activating ] && ((SECONDS < deadline)); do
     sleep 0.2
   done
   [ "$(state_of "$unit")" = active ] || systemctl start "$unit" || true
   if [ "$(state_of "$unit")" = active ]; then
-    uses_the_token "$unit" || return 1
+    "$runs_as_it_should" "$unit" || return 1
     leave_alone "$unit"
     return 0
   fi
@@ -433,7 +438,7 @@ ensure_service() {
     fi
     source=$(next_source "$unit")
     if [ -n "$source" ] && [ "$(token_of "$source")" = "$CLOUDFLARED_TOKEN" ] &&
-      wait_for_the_restart "$unit"; then
+      wait_for_the_restart "$unit" uses_the_token; then
       return
     fi
   fi
@@ -458,6 +463,12 @@ apply_prba() {
   check_the_change cloudflared-prba
 }
 
+# The process must also have started after the unit was written: an earlier change may have
+# stopped before its restart.
+prba_runs_as_it_should() {
+  uses_the_token "$1" && read_by_the_process "$1" "$PRBA_UNIT_FILE"
+}
+
 ensure_prba() {
   local unit=cloudflared-prba etc_dir="$1" source="$2" bin
   bin=$(command -v cloudflared) || fail "cloudflared is not installed on this host, nothing was changed"
@@ -466,18 +477,17 @@ ensure_prba() {
   PRBA_UNIT=$(sed "s#^ExecStart=.*#ExecStart=$bin tunnel --no-autoupdate run#" "$source")
   install -d -m 755 "$etc_dir"
 
-  # Both files must be what they should be, and the process must have started after the
-  # unit was written: an earlier change may have stopped before its restart.
+  # Both files must be what they should be (`prba_runs_as_it_should`).
   if [ -f "$PRBA_ENV_FILE" ] && [ -f "$PRBA_UNIT_FILE" ] &&
     [ "$(<"$PRBA_ENV_FILE")" = "TUNNEL_TOKEN=$CLOUDFLARED_TOKEN" ] &&
     [ "$(<"$PRBA_UNIT_FILE")" = "$PRBA_UNIT" ]; then
     chmod 600 "$PRBA_ENV_FILE"
-    if uses_the_token "$unit" && read_by_the_process "$unit" "$PRBA_UNIT_FILE"; then
+    if prba_runs_as_it_should "$unit"; then
       leave_alone "$unit"
       return
     fi
     # A restart by systemd reads both files again.
-    wait_for_the_restart "$unit" && return
+    wait_for_the_restart "$unit" prba_runs_as_it_should && return
   fi
   say "$unit: the token or the unit changed, or the tunnel is not running, restarting it"
   change "$unit" apply_prba "$PRBA_ENV_FILE" "$PRBA_UNIT_FILE"
