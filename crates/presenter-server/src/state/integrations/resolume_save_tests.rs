@@ -66,10 +66,11 @@ async fn configured(state: &AppState) -> Vec<(ResolumeHostId, u16)> {
     sorted(state.resolume_registry.configured_hosts().await)
 }
 
-/// The registry has what the database has, in time.
-async fn wait_until_configured(state: &AppState, what: &str) {
+/// The database has changed from `before` and the registry has what the
+/// database has, in time.
+async fn wait_until_configured(state: &AppState, before: &[(ResolumeHostId, u16)], what: &str) {
     let deadline = tokio::time::Instant::now() + WAIT_BOUND;
-    while configured(state).await != saved(state).await {
+    while saved(state).await == before || configured(state).await != saved(state).await {
         assert!(
             tokio::time::Instant::now() < deadline,
             "{what}: the save was lost"
@@ -89,8 +90,8 @@ async fn a_save_whose_client_went_away_is_still_applied() {
         // The client disconnects: axum drops the handler's future.
         saving.abort();
         drop(busy);
-        wait_until_configured(&state, &format!("{kind:?}")).await;
         let before = vec![(id, 1)];
+        wait_until_configured(&state, &before, &format!("{kind:?}")).await;
         assert_ne!(saved(&state).await, before, "{kind:?}: never written");
     }
 }
