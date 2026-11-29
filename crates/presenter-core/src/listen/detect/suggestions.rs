@@ -142,9 +142,12 @@ impl SuggestionList {
             };
             // The newest hearing names the passage ("John 3:16" then
             // "John 3:16-18" = the card now reads 3:16-18).
-            item.verse_start = detection.verse_start;
-            item.verse_end = detection.verse_end;
-            item.label = segment_label(&item.book, &segment_of(detection));
+            // A relative "verse 17" (low) inside "3:16-18" keeps the range.
+            if detection.confidence != Confidence::Low {
+                item.verse_start = detection.verse_start;
+                item.verse_end = detection.verse_end;
+                item.label = segment_label(&item.book, &segment_of(detection));
+            }
             item.text = text;
             item.heard = detection.heard.clone();
             item.numbering_may_differ |= detection.numbering_may_differ;

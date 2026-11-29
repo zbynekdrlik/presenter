@@ -78,12 +78,12 @@ pub(super) fn lex(text: &str) -> Vec<Token> {
                 end = at + d.len_utf8();
                 chars.next();
             }
-            // `1. Korinťanom`, `16. verš`: a digit, a dot, a space, a letter.
+            // `16. verš`, `13. kapitola`: a digit, a dot, a space, a LOWER-case
+            // letter. Before a capital ("3. Verse 16", "2. Korinťanom") the
+            // dot stays a Stop; `books::book_at` reads `2.` + a book across it.
             let ordinal = text[end..].starts_with('.')
                 && text[end + 1..].starts_with(char::is_whitespace)
-                && text[end + 1..]
-                    .trim_start()
-                    .starts_with(char::is_alphabetic);
+                && text[end + 1..].trim_start().starts_with(char::is_lowercase);
             if ordinal {
                 chars.next();
                 end += 1;

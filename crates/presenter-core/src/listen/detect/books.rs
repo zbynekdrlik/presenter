@@ -58,7 +58,12 @@ pub(super) fn book_at(tokens: &[Token], index: usize) -> Option<FoundBook> {
             if !(ordinal || digits) {
                 return None;
             }
-            (Some(value), index + 1)
+            // `2. Korinťanom`: the dot right after the digit is the ordinal's.
+            let num_end = tokens[index].end;
+            let dotted = tokens
+                .get(index + 1)
+                .is_some_and(|dot| dot.kind == Kind::Stop && dot.start == num_end);
+            (Some(value), index + 1 + usize::from(dotted && digits))
         }
         Kind::Word(_) => (None, index),
         _ => return None,

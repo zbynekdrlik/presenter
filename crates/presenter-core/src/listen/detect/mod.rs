@@ -95,10 +95,34 @@ struct Memory {
     at: DateTime<Utc>,
 }
 
+/// A sentence that ended with a standalone number and its dot, kept to be
+/// read with the mic's next one.
+#[derive(Debug, Clone)]
+struct Carried {
+    text: String,
+    at: DateTime<Utc>,
+}
+
 /// The per-mic state of the detection.
 #[derive(Debug, Default)]
 pub struct Detector {
     memory: BTreeMap<String, Memory>,
+    carried: BTreeMap<String, Carried>,
+}
+
+/// A carried sentence is joined to the next one only within this.
+pub const CARRY_WINDOW_SECS: i64 = 10;
+
+/// `… 2.` / `… 28.`: a standalone 1–3 digit number and its dot — maybe a
+/// Slovak ordinal cut off from its word ("2. Korinťanom", "28. verš") by
+/// the transcript's sentence end.
+fn ends_with_number_dot(text: &str) -> bool {
+    let Some(before) = text.trim_end().strip_suffix('.') else {
+        return false;
+    };
+    let number = before.trim_end_matches(|c: char| c.is_ascii_digit());
+    let digits = before.len() - number.len();
+    (1..=3).contains(&digits) && (number.is_empty() || number.ends_with(char::is_whitespace))
 }
 
 impl Detector {
@@ -112,6 +136,8 @@ impl Detector {
         sentence: &HeardSentence,
         structures: Structures<'_>,
     ) -> Vec<Detection> {
+        let (joined, boundary) = self.join_carried(sentence);
+        let sentence = &joined;
         let tokens = mask_translations(numbers::spoken_numbers(lex(&sentence.text)));
         let slovak = is_slovak(sentence.language.as_deref());
         let structure = if slovak || structures.english.books().is_empty() {
@@ -141,11 +167,45 @@ impl Detector {
         }
         found
             .into_iter()
+            // A reference wholly inside the carried part was heard with it.
+            .filter(|hit| hit.span.1 > boundary)
             .filter_map(|mut hit| {
                 finish(&mut hit, structures, structure, slovak)?;
                 Some(hit.into_detection(sentence))
             })
             .collect()
+    }
+
+    /// The sentence, after the mic's carried one when that ended with "N."
+    /// less than [`CARRY_WINDOW_SECS`] before; this one is carried when it
+    /// ends that way itself. A reference the carried part held is heard
+    /// again only when it runs into this sentence.
+    /// The second value = the byte where this sentence starts in the text.
+    fn join_carried(&mut self, sentence: &HeardSentence) -> (HeardSentence, usize) {
+        let carried = self
+            .carried
+            .remove(&sentence.mic_id)
+            .filter(|c| sentence.at - c.at <= Duration::seconds(CARRY_WINDOW_SECS));
+        if ends_with_number_dot(&sentence.text) {
+            self.carried.insert(
+                sentence.mic_id.clone(),
+                Carried {
+                    text: sentence.text.clone(),
+                    at: sentence.at,
+                },
+            );
+        }
+        match carried {
+            Some(carried) => {
+                let head = carried.text.trim_end();
+                let joined = HeardSentence {
+                    text: format!("{head} {}", sentence.text.trim_start()),
+                    ..sentence.clone()
+                };
+                (joined, head.len() + 1)
+            }
+            None => (sentence.clone(), 0),
+        }
     }
 
     /// A book and maybe its chapter/verse; the token index to go on from.

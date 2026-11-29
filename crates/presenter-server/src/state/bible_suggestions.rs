@@ -33,8 +33,17 @@ const STRUCTURE_TTL: Duration = Duration::from_secs(600);
 const PREFERENCE_CHECK: Duration = Duration::from_secs(30);
 /// Verses a suggestion carries the text of (the interpreter's Bible area).
 const MAX_TEXT_VERSES: u16 = 12;
-/// The pause before a detection pass that stopped is started again.
+/// The pause before a detection pass that stopped is started again, doubled
+/// per restart up to [`RESTART_PAUSE_MAX`].
 const RESTART_PAUSE: Duration = Duration::from_secs(5);
+const RESTART_PAUSE_MAX: Duration = Duration::from_secs(300);
+
+fn restart_pause(restarts: u32) -> Duration {
+    let doublings = restarts.saturating_sub(1).min(16);
+    RESTART_PAUSE
+        .saturating_mul(1 << doublings)
+        .min(RESTART_PAUSE_MAX)
+}
 
 /// The structures the detector resolves against, read from the database.
 #[derive(Default)]
@@ -167,11 +176,13 @@ impl AppState {
         if detections.is_empty() {
             return;
         }
-        let shown = self.shown_verses_today().await;
         let mut texts = Vec::with_capacity(detections.len());
         for detection in &detections {
             texts.push(self.suggestion_text(&main_code, detection).await);
         }
+        // After the reads: a show recorded meanwhile is found here (one
+        // recorded after this read marks the card itself).
+        let shown = self.shown_verses_today().await;
         {
             let mut list = self.bible.suggestions_lock();
             for (detection, text) in detections.iter().zip(texts) {
@@ -237,13 +248,17 @@ impl AppState {
                     Ok(()) => return,
                     Err(err) => {
                         restarts = restarts.saturating_add(1);
-                        tracing::warn!(
-                            target: TARGET,
-                            error = %err,
-                            restarts,
-                            "verse detection stopped unexpectedly — starting it again"
-                        );
-                        tokio::time::sleep(RESTART_PAUSE).await;
+                        // #484: a pass that panics every time logs on power-of-two
+                        // restarts only, and waits longer each time (5 s … 5 min).
+                        if restarts.is_power_of_two() {
+                            tracing::warn!(
+                                target: TARGET,
+                                error = %err,
+                                restarts,
+                                "verse detection stopped unexpectedly — starting it again"
+                            );
+                        }
+                        tokio::time::sleep(restart_pause(restarts)).await;
                     }
                 }
             }

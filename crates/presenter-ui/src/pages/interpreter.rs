@@ -67,6 +67,20 @@ pub fn InterpreterPage() -> impl IntoView {
         let _ = ws.connects.get();
         model.resync();
         bible.resync();
+        // #852 C4: a card heard before this page (or while it was away) is
+        // no new hearing: seed the key, show nothing. A live event that came
+        // with a newer hearing keeps its own.
+        leptos::task::spawn_local(async move {
+            if let Ok(items) = crate::api::bible::suggestions().await {
+                if let Some(first) = items.first() {
+                    let _ = last_hearing.try_update_value(|last| {
+                        if last.is_none_or(|(_, at)| first.detected_at > at) {
+                            *last = Some((first.id, first.detected_at));
+                        }
+                    });
+                }
+            }
+        });
     });
     let scale = RwSignal::new(parse_text_scale(
         session::get_persistent(TEXT_SCALE_KEY).as_deref(),

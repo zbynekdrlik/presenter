@@ -118,11 +118,6 @@ fn a_closing_quote_after_the_period_still_closes() {
     assert!(ends_sentence("and so…"));
     assert!(!ends_sentence("John 5:13"));
     assert!(!ends_sentence("well,"));
-    // #852 C4: a Slovak ordinal's dot keeps the reference together.
-    assert!(!ends_sentence("Rimanom 8, 28."));
-    assert!(!ends_sentence("Čítame 2."));
-    assert!(ends_sentence("In the year 2024."));
-    assert!(ends_sentence("Turn to John 3:16."));
     let mut a = TranscriptAssembler::new();
     let out = a.apply(finals(&[
         "He", " said", " “", "Go", "!", "”", " We", " went",

@@ -495,3 +495,99 @@ fn a_refreshed_card_takes_the_newest_verses() {
     assert_eq!(items[0].label, "Ján 3:16-18");
     assert_eq!(items[0].verse_end, Some(18));
 }
+
+#[test]
+fn a_sentence_cut_after_a_number_dot_is_read_with_the_next_one() {
+    let (main, english) = (seb(), kjv());
+    let structures = Structures {
+        main: &main,
+        english: &english,
+    };
+    let mut detector = Detector::new();
+    // The assembler closes at "2." — the book comes in the next sentence.
+    let first = detector.detect(
+        &sentence("dante-mic-1", "Čítame 2.", Some("sk"), 0),
+        structures,
+    );
+    assert!(first.is_empty(), "{first:?}");
+    let next = detector.detect(
+        &sentence("dante-mic-1", "Korinťanom 5, 17.", Some("sk"), 2),
+        structures,
+    );
+    assert_eq!(next.iter().map(short).collect::<Vec<_>>(), ["2CO 5:17"]);
+    // "28." then "verš.": the card comes at once, and again with its keyword.
+    let verse = detector.detect(
+        &sentence("dante-mic-1", "Rimanom 8, 28.", Some("sk"), 10),
+        structures,
+    );
+    assert_eq!(verse.iter().map(short).collect::<Vec<_>>(), ["ROM 8:28"]);
+    let keyword = detector.detect(
+        &sentence("dante-mic-1", "verš.", Some("sk"), 11),
+        structures,
+    );
+    assert_eq!(keyword.iter().map(short).collect::<Vec<_>>(), ["ROM 8:28"]);
+    // Another mic, or too late, is never joined.
+    let other = detector.detect(
+        &sentence("dante-mic-2", "Čítame 1.", Some("sk"), 20),
+        structures,
+    );
+    assert!(other.is_empty());
+    let late = detector.detect(
+        &sentence(
+            "dante-mic-2",
+            "Korinťanom 5, 17.",
+            Some("sk"),
+            20 + CARRY_WINDOW_SECS + 1,
+        ),
+        structures,
+    );
+    // Too late: read alone, exactly as a fresh detector reads it — never as
+    // the carried "1." would make it.
+    let alone = Detector::new().detect(
+        &sentence("x", "Korinťanom 5, 17.", Some("sk"), 0),
+        structures,
+    );
+    assert_eq!(
+        late.iter().map(short).collect::<Vec<_>>(),
+        alone.iter().map(short).collect::<Vec<_>>()
+    );
+    assert_ne!(late.iter().map(short).collect::<Vec<_>>(), ["1CO 5:17"]);
+}
+
+#[test]
+fn a_chapter_then_a_capital_verse_sentence_keeps_both() {
+    let (main, english) = (seb(), kjv());
+    let structures = Structures {
+        main: &main,
+        english: &english,
+    };
+    let mut detector = Detector::new();
+    let chapter = detector.detect(
+        &sentence("guest", "Turn to John 3.", Some("en"), 0),
+        structures,
+    );
+    assert_eq!(chapter.iter().map(short).collect::<Vec<_>>(), ["JHN 3"]);
+    let verse = detector.detect(
+        &sentence("guest", "Verse 16 says it.", Some("en"), 2),
+        structures,
+    );
+    // Joined with the carried "…John 3." the verse reads as JHN 3 again and
+    // the relative "Verse 16" of the same mic.
+    let got: Vec<String> = verse.iter().map(short).collect();
+    assert!(got.contains(&"JHN 3:16".to_string()), "{got:?}");
+}
+
+#[test]
+fn a_low_hearing_inside_a_range_keeps_the_range() {
+    let mut list = SuggestionList::new();
+    list.add(
+        &detection("guest", "JHN", 3, Some((16, 18)), 0),
+        "slk-seb",
+        String::new(),
+        false,
+    );
+    let mut low = detection("guest", "JHN", 3, Some((17, 17)), 5);
+    low.confidence = Confidence::Low;
+    list.add(&low, "slk-seb", String::new(), false);
+    assert_eq!(list.items()[0].label, "Ján 3:16-18");
+}
