@@ -47,6 +47,12 @@ impl ShownVerse {
         if matches!(origin.source, BibleShowSource::Sermon) {
             return None;
         }
+        Self::of_broadcast(broadcast)
+    }
+
+    /// The passage on the wall, whatever showed it (a sermon's slide too):
+    /// what a verse suggestion compares with (spec §7.2).
+    pub(super) fn of_broadcast(broadcast: &BibleBroadcast) -> Option<Self> {
         let reference = &broadcast.passage.reference;
         let book = canonical_book(&reference.book, reference.book_code.as_deref())?;
         Some(Self {
@@ -103,9 +109,12 @@ impl AppState {
                 .shown_today
                 .write()
                 .await
-                .record(local_today(), verse.clone());
-            // After the record: a detection that reads the list meanwhile
-            // finds the verse there, or its card is marked here.
+                .record(local_today(), verse);
+        }
+        // After the record: a detection that reads the list meanwhile finds
+        // the verse there, or its card is marked here. A sermon's slide is
+        // not in the list but it is on the wall, so its card is marked too.
+        if let Some(verse) = ShownVerse::of_broadcast(broadcast) {
             self.mark_suggestions_shown(&verse);
         }
     }
