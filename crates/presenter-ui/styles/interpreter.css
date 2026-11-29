@@ -65,7 +65,7 @@ body.interpreter *::after {
   border-radius: 8px;
   background: #7f1d1d;
   color: #fee2e2;
-  font-size: 18px;
+  font-size: calc(18px * var(--interpreter-scale, 1));
 }
 
 .interpreter-transcript__list {
@@ -137,7 +137,7 @@ body.interpreter *::after {
 
 .interpreter-tips__title {
   margin: 0;
-  font-size: 16px;
+  font-size: calc(16px * var(--interpreter-scale, 1));
   letter-spacing: 0.08em;
   color: #94a3b8;
 }
@@ -216,7 +216,7 @@ body.interpreter *::after {
 
 .interpreter-tip__meta {
   grid-column: 1;
-  font-size: 14px;
+  font-size: calc(14px * var(--interpreter-scale, 1));
   color: #94a3b8;
 }
 
@@ -235,7 +235,7 @@ body.interpreter *::after {
 
 .interpreter-tips__empty {
   margin: 16px 0 0;
-  font-size: 18px;
+  font-size: calc(18px * var(--interpreter-scale, 1));
   color: #94a3b8;
 }
 
@@ -404,6 +404,44 @@ body.interpreter *::after {
   .interpreter__grid[data-transcript="present"] .interpreter-transcript {
     border-right: none;
   }
+
+  /* the tips fold into a strip (▸ + their count) */
+  .interpreter__grid[data-transcript="present"] .interpreter-tips__collapse {
+    display: inline-flex;
+  }
+
+  .interpreter__grid[data-transcript="present"] .interpreter-tips[data-collapsed="true"] > :not(header) {
+    display: none;
+  }
+
+  .interpreter__grid[data-transcript="present"] .interpreter-tips[data-collapsed="true"] {
+    padding-bottom: 8px;
+    border-bottom: 1px solid #1e293b;
+  }
+}
+
+/* Shown only on the portrait tablet (above). */
+.interpreter-tips__collapse {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  min-width: 44px;
+  border-radius: 8px;
+  border: 1px solid #475569;
+  background: #1e293b;
+  color: #f8fafc;
+  font-size: 20px;
+}
+
+.interpreter-tips__title {
+  flex: 1;
+}
+
+.interpreter-bible__note {
+  margin: 0;
+  font-size: calc(16px * var(--interpreter-scale, 1));
+  color: #fbbf24;
 }
 
 /* #852 C5b: ?layout=tv (spec §8.3) — read from 2–3 m, no controls. */

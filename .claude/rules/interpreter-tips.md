@@ -93,15 +93,22 @@ paths:
   the model keeps applying events and counting "N nové"; scrolling is ignored while paused; ▶ /
   "Naživo" resume and scroll after the next frame). A− / A+ = `--interpreter-scale` on the root from
   `interpreter_view::TEXT_SCALES`, stored per device through `state::session::*_persistent` (never
-  throws); every font size of the page reads `calc(<px> * var(--interpreter-scale, 1))`. Bible area
-  (`bible_area.rs`): the wall's `BibleSlide` (main translation text from the server's DB read) +
-  `GET /bible/active-slide` on load / reconnect (`FetchGuard`), 5 min from arrival, a `BibleCleared`
-  keeps the verse but lets a detected reference replace it (`takes_place`). **The detected-reference
-  seam is `BibleAreaModel::show_detected(reference, text)`** — the verse detection (T4) calls it with
-  the resolved label and its main-translation text; nothing else is wired. "Čísla a mená" =
-  `interpreter_strip::numbers_and_names` over the newest 3 closed sentences (digits, English number
-  words → digits, capitalised non-initial words). The EN / EN+SK / SK toggle is NOT built: no Slovak
-  suggestion exists in the data yet (spec §22.10).
+  throws); every TEXT size reads `calc(<px> * var(--interpreter-scale, 1))`, the controls (buttons,
+  status bar) keep theirs. Bible area (`bible_area.rs`): the wall's `BibleSlide` (main translation
+  text from the server's DB read) + `GET /bible/active-slide` on load / reconnect (`FetchGuard`; an
+  empty answer = a clear missed while away → `demote_wall`), 5 min from arrival (a read-back is
+  "shown" at its `triggered_at`, so an old wall verse never takes the place; tablet vs server clock
+  skew shortens or lengthens that, accepted), a `BibleCleared` keeps the verse but lets a detected
+  reference replace it (`takes_place`). **The detected-reference seam is
+  `BibleAreaModel::show_detected(reference, text, note)`** — the verse detection (T4) calls it with
+  the resolved label, its main-translation text and the §7.3 "číslovanie sa môže líšiť" line when
+  it applies; nothing else is wired. "Čísla a mená" = `interpreter_strip::numbers_and_names` over
+  the newest 3 closed sentences (digits, English number words → digits, a lone "one" only after a
+  reference word or a name, capitalised words that are not the sentence's first word). Portrait
+  tablet: `display: contents` on the side column puts tips / transcript / Bible / numbers in one grid,
+  the tips fold with `interpreter-tips-collapse` (shown only there). The TV shows 2 closed sentences +
+  the open one. The EN / EN+SK / SK toggle is NOT built: no Slovak suggestion exists in the data yet
+  (spec §22.10).
 - **Tips area:** keyed `<For>` by id (tips are immutable). Highlight = `data-new` fixed at mount + a
   CSS animation (no timer). Swipe = pointer events with `touch-action: pan-y`; the card captures the
   pointer so a mouse drag that leaves it still ends, but NEVER on a press that starts on ✕ (capture

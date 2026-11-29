@@ -6,6 +6,7 @@ import {
   REPO_ROOT,
   PHONE_390,
   TABLET_1180,
+  assertMinTapTarget,
   assertNoHorizontalOverflow,
   attachConsoleErrorCollector,
   deriveTestConfig,
@@ -362,7 +363,7 @@ test("the interpreter pauses, scales the text, shows the wall verse and the numb
     const frozen = await sentences.count();
     const lastFrozen = await sentences.last().getAttribute("data-id");
     const live = column.locator('[data-role="transcript-live"]');
-    await expect(live).toHaveText(/^▼ Naživo · [2-9]\d* nové$/, { timeout: 30_000 });
+    await expect(live).toHaveText(/^▼ Naživo · ([2-9]|\d{2,}) nové$/, { timeout: 30_000 });
     expect(await sentences.count()).toBe(frozen);
     expect(await sentences.last().getAttribute("data-id")).toBe(lastFrozen);
     // listening never stopped
@@ -405,6 +406,10 @@ test("the interpreter pauses, scales the text, shows the wall verse and the numb
     await expect(bible.locator('[data-role="interpreter-bible-text"]')).toHaveText(wallText);
     await expect(bible).toHaveAttribute("data-source", "wall");
     await assertNoHorizontalOverflow(tablet);
+    const controls = tablet.locator(
+      '[data-role="transcript-pause"], [data-role="interpreter-text-larger"], [data-role="interpreter-text-smaller"]',
+    );
+    await assertMinTapTarget(controls, 44);
 
     // portrait: tips on top, transcript, the Bible area at the bottom
     await tablet.setViewportSize({ width: 820, height: 1180 });
@@ -417,6 +422,18 @@ test("the interpreter pauses, scales the text, shows the wall verse and the numb
       expect(columnBox.y + columnBox.height).toBeLessThanOrEqual(bibleBox.y + 1);
     }
     await assertNoHorizontalOverflow(tablet);
+    // the tips fold into a strip there, and unfold again
+    const fold = tablet.locator('[data-role="interpreter-tips-collapse"]');
+    await assertMinTapTarget(fold.or(controls), 44);
+    const tipsArea = tablet.locator('[data-role="interpreter-tips"]');
+    const openHeight = (await tipsArea.boundingBox())?.height ?? 0;
+    await fold.tap();
+    await expect(tipsArea).toHaveAttribute("data-collapsed", "true");
+    await expect
+      .poll(async () => (await tipsArea.boundingBox())?.height ?? 0)
+      .toBeLessThan(openHeight);
+    await fold.tap();
+    await expect(tipsArea).toHaveAttribute("data-collapsed", "false");
 
     // the TV reads the same: sentences, the verse, no control at all
     const tv = await openPage(browser, { viewport: { width: 1920, height: 1080 } }, "/ui/interpreter?layout=tv", errors);

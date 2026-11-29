@@ -6,10 +6,12 @@
 //! 1. the verse ON THE WALL — `BibleSlide` (its `main_text` / `main_reference`
 //!    are the main translation read from the DB by the server), and
 //!    `GET /bible/active-slide` on load and after every (re)connect (the hub
-//!    never replays; an answer that a live event overtook is dropped);
+//!    never replays; an answer that a live event overtook is dropped, an
+//!    empty answer means the wall was cleared meanwhile);
 //! 2. the latest DETECTED reference — [`BibleAreaModel::show_detected`], the
 //!    seam the verse detection (#852 C4, lane T4) plugs into once it exposes
-//!    its event; it brings the resolved reference + main-translation text.
+//!    its event; it brings the resolved reference, the main-translation text
+//!    and the §7.3 numbering warning when it applies.
 //!
 //! A verse stays until replaced or 5 min (a 10 s tick re-checks); a cleared
 //! wall keeps its verse but lets a detected reference replace it.
@@ -17,13 +19,28 @@
 use crate::api;
 use crate::state::interpreter::FetchGuard;
 use crate::state::interpreter_view::{
-    bible_text_px, fetched_shown_at, takes_place, verse_is_current, BibleAreaVerse, VerseSource,
+    bible_text_px, demote_wall, fetched_shown_at, takes_place, verse_is_current, BibleAreaVerse,
+    VerseSource,
 };
 use gloo_timers::callback::Interval;
 use leptos::prelude::*;
 use presenter_core::BibleSlideOutput;
 
 const TICK_MS: u32 = 10_000;
+
+/// Keep `clock` at the client time (ms), refreshed every 10 s while the
+/// calling component lives (the interval is cancelled on its cleanup).
+pub(super) fn run_clock(clock: RwSignal<f64>) {
+    let tick = Interval::new(TICK_MS, move || {
+        let _ = clock.try_set(js_sys::Date::now());
+    });
+    let tick = StoredValue::new_local(Some(tick));
+    on_cleanup(move || {
+        if let Some(tick) = tick.try_update_value(Option::take).flatten() {
+            tick.cancel();
+        }
+    });
+}
 
 /// Client state of the Bible area. `Copy` (signals only).
 #[derive(Clone, Copy)]
@@ -48,7 +65,7 @@ impl BibleAreaModel {
         self.now_ms.set(now);
         let takes = self
             .verse
-            .with_untracked(|held| takes_place(held.as_ref(), verse.source, now));
+            .with_untracked(|held| takes_place(held.as_ref(), &verse, now));
         if takes {
             self.verse.set(Some(verse));
         }
@@ -66,22 +83,20 @@ impl BibleAreaModel {
     /// detected reference.
     pub fn wall_cleared(self) {
         self.guard.update_value(FetchGuard::note_newer);
-        self.verse.update(|held| {
-            if let Some(verse) = held.as_mut().filter(|v| v.source == VerseSource::Wall) {
-                verse.source = VerseSource::WallCleared;
-            }
-        });
+        self.verse.update(demote_wall);
     }
 
     /// THE SEAM for the detected reference (#852 C4 / lane T4): call it with
-    /// the resolved reference label ("Rimanom 8:37 (SEB)") and its text in
-    /// the wall's main translation. It shows unless a verse is on the wall.
-    pub fn show_detected(self, reference: String, text: String) {
+    /// the resolved reference label ("Rimanom 8:37 (SEB)"), its text in the
+    /// wall's main translation and, when the chapter's numbering differs
+    /// (spec §7.3), the warning line. It shows unless a verse is on the wall.
+    pub fn show_detected(self, reference: String, text: String, note: Option<String>) {
         self.offer(BibleAreaVerse {
             reference,
             text,
             source: VerseSource::Detected,
             shown_at_ms: js_sys::Date::now(),
+            note,
         });
     }
 
@@ -92,29 +107,34 @@ impl BibleAreaModel {
             .try_update_value(FetchGuard::begin)
             .unwrap_or_default();
         leptos::task::spawn_local(async move {
-            match api::bible::get_active_slide_output().await {
-                Ok(Some(output)) => {
-                    if self.guard.with_value(|guard| guard.accepts(ticket)) {
-                        let now = js_sys::Date::now();
-                        let at =
-                            fetched_shown_at(output.triggered_at.timestamp_millis() as f64, now);
-                        let same = self.verse.with_untracked(|held| {
-                            held.as_ref().is_some_and(|v| {
-                                v.source == VerseSource::Wall
-                                    && v.reference == output.main_reference
-                            })
-                        });
-                        if !same {
-                            if let Some(verse) = wall_verse(&output, at) {
-                                self.offer(verse);
-                            }
-                        }
-                    }
-                }
-                Ok(None) => {}
+            let answer = api::bible::get_active_slide_output().await;
+            if !self.guard.with_value(|guard| guard.accepts(ticket)) {
+                return;
+            }
+            match answer {
+                Ok(Some(output)) => self.apply_read_back(&output),
+                // nothing on the wall: a clear this page missed while away
+                Ok(None) => self.verse.update(demote_wall),
                 Err(err) => leptos::logging::log!("interpreter: active slide read failed: {err}"),
             }
         });
+    }
+
+    /// The wall as read back: shown at its own `triggered_at` (an old one
+    /// never takes the place), the verse already held is left alone.
+    fn apply_read_back(self, output: &BibleSlideOutput) {
+        let now = js_sys::Date::now();
+        let at = fetched_shown_at(output.triggered_at.timestamp_millis() as f64, now);
+        let held = self.verse.with_untracked(|held| {
+            held.as_ref().is_some_and(|v| {
+                v.source == VerseSource::Wall && v.reference == output.main_reference.trim()
+            })
+        });
+        if !held {
+            if let Some(verse) = wall_verse(output, at) {
+                self.offer(verse);
+            }
+        }
     }
 
     /// The verse to show now, if any.
@@ -141,22 +161,16 @@ fn wall_verse(output: &BibleSlideOutput, shown_at_ms: f64) -> Option<BibleAreaVe
         text: text.to_string(),
         source: VerseSource::Wall,
         shown_at_ms,
+        note: None,
     })
 }
 
 /// The area itself; renders only while a verse is current (spec §8.1).
 #[component]
 pub fn BibleArea(model: BibleAreaModel) -> impl IntoView {
-    let tick = Interval::new(TICK_MS, move || {
-        let _ = model.now_ms.try_set(js_sys::Date::now());
-    });
-    let tick = StoredValue::new_local(Some(tick));
-    on_cleanup(move || {
-        if let Some(tick) = tick.try_update_value(Option::take).flatten() {
-            tick.cancel();
-        }
-    });
+    run_clock(model.now_ms);
     let current = model.current();
+    let note = Memo::new(move |_| current.with(|v| v.as_ref().and_then(|v| v.note.clone())));
     view! {
         <Show when=move || current.with(Option::is_some)>
             <section class="interpreter-bible" data-role="interpreter-bible"
@@ -172,6 +186,11 @@ pub fn BibleArea(model: BibleAreaModel) -> impl IntoView {
                     })>
                     {move || current.with(|v| v.as_ref().map(|v| v.text.clone()).unwrap_or_default())}
                 </p>
+                <Show when=move || note.with(Option::is_some)>
+                    <p class="interpreter-bible__note" data-role="interpreter-bible-note">
+                        {move || note.get().unwrap_or_default()}
+                    </p>
+                </Show>
             </section>
         </Show>
     }

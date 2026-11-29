@@ -38,28 +38,43 @@ fn sentence_items(sentence: &str) -> Vec<String> {
     let words: Vec<&str> = sentence.split_whitespace().collect();
     let mut items = Vec::new();
     let mut number = NumberWords::default();
-    for (index, raw) in words.iter().enumerate() {
+    // the word before the current one: a lone "one" is a number only after
+    // a reference word or a name ("Romans one", "verse one")
+    let mut previous: Option<&str> = None;
+    let mut first = true;
+    for raw in &words {
         let word = trim_punctuation(raw);
         if word.is_empty() {
             continue;
         }
         let lower = word.to_lowercase();
+        if number.is_idle() {
+            number.context = previous.is_some_and(|p| is_reference_context(p, first));
+        }
         if let Some(finished) = number.push(&lower) {
             items.extend(finished);
             if ends_a_phrase(raw) {
                 items.extend(number.take());
             }
-            continue;
+        } else {
+            items.extend(number.take());
+            let digits = word.chars().any(|c| c.is_ascii_digit());
+            if digits || (previous.is_some() && is_name(word)) {
+                items.push(word.to_string());
+            }
         }
-        items.extend(number.take());
-        if word.chars().any(|c| c.is_ascii_digit()) {
-            items.push(word.to_string());
-        } else if index > 0 && is_name(word) {
-            items.push(word.to_string());
-        }
+        first = previous.is_none();
+        previous = Some(word);
     }
     items.extend(number.take());
     items
+}
+
+/// `word` (the one before a number) makes a lone "one" a number: a reference
+/// word, or a name that is not the sentence's first word.
+fn is_reference_context(word: &str, was_first: bool) -> bool {
+    const REFERENCE: [&str; 6] = ["chapter", "chapters", "verse", "verses", "psalm", "number"];
+    REFERENCE.contains(&word.to_lowercase().as_str()) || (!was_first && is_name(word))
 }
 
 /// A comma, a full stop … after a word ends a spoken number ("eight, verse").
@@ -81,20 +96,31 @@ fn is_name(word: &str) -> bool {
 
 /// A run of English number words being read: "thirty-seven" = 37, "two
 /// hundred and five" = 205.
+/// A lone "one" / "zero" ("no one", "one of them", "One day") is a number
+/// only after a reference word or a name ([`is_reference_context`]).
 #[derive(Debug, Default)]
 struct NumberWords {
     total: u64,
     current: u64,
-    words: usize,
+    /// Number parts read ("thirty-seven" is two).
+    parts: usize,
+    /// Every part so far was "one" / "zero".
+    only_ones: bool,
+    /// The word before the run makes a lone "one" a number.
+    context: bool,
 }
 
 impl NumberWords {
+    fn is_idle(&self) -> bool {
+        self.parts == 0
+    }
+
     /// Take `word` into the number: `None` when it is no number word, else
     /// the number it finished first, if any ("one two" is two numbers, while
     /// "thirty seven" and "two hundred and five" are one).
     fn push(&mut self, word: &str) -> Option<Option<String>> {
         if word == "and" {
-            return (self.words > 0).then_some(None);
+            return (self.parts > 0).then_some(None);
         }
         let values: Option<Vec<NumberWord>> = word.split('-').map(number_word).collect();
         let values = values?;
@@ -103,18 +129,26 @@ impl NumberWords {
             match value {
                 NumberWord::Small(n) => {
                     if !self.continues_with(n) {
+                        let context = self.context;
                         finished = self.take();
+                        self.context = context;
                     }
-                    self.current += n;
+                    self.only_ones = (self.parts == 0 || self.only_ones) && n <= 1;
+                    self.current = self.current.saturating_add(n);
                 }
-                NumberWord::Hundred => self.current = self.current.max(1) * 100,
+                NumberWord::Hundred => {
+                    self.only_ones = false;
+                    self.current = self.current.max(1).saturating_mul(100);
+                }
                 NumberWord::Scale(n) => {
-                    self.total += self.current.max(1) * n;
+                    self.only_ones = false;
+                    let scaled = self.current.max(1).saturating_mul(n);
+                    self.total = self.total.saturating_add(scaled);
                     self.current = 0;
                 }
             }
+            self.parts += 1;
         }
-        self.words += 1;
         Some(finished)
     }
 
@@ -122,14 +156,15 @@ impl NumberWords {
     /// hundred / thousand, or a bare ten ("thirty" + "seven").
     fn continues_with(&self, n: u64) -> bool {
         let last_two = self.current % 100;
-        self.words == 0
+        self.parts == 0
             || (last_two == 0 && (self.current > 0 || self.total > 0))
             || (last_two >= 20 && last_two % 10 == 0 && n < 10)
     }
 
     fn take(&mut self) -> Option<String> {
         let read = std::mem::take(self);
-        (read.words > 0).then(|| (read.total + read.current).to_string())
+        let lone_one = read.parts == 1 && read.only_ones && !read.context;
+        (read.parts > 0 && !lone_one).then(|| read.total.saturating_add(read.current).to_string())
     }
 }
 
@@ -204,6 +239,33 @@ mod tests {
             numbers_and_names(&["About three thousand were added, John 3:16 says."]),
             ["3000", "John", "3:16"]
         );
+    }
+
+    #[test]
+    fn a_lone_one_is_a_number_only_after_a_reference_word_or_a_name() {
+        let none: Vec<String> = Vec::new();
+        assert_eq!(numbers_and_names(&["One day he came."]), none);
+        assert_eq!(numbers_and_names(&["Not one of them stayed."]), none);
+        assert_eq!(numbers_and_names(&["There is no one like him."]), none);
+        assert_eq!(
+            numbers_and_names(&["Open Romans one, verse one."]),
+            ["Romans", "1"],
+            "the second 1 is the same item"
+        );
+        assert_eq!(numbers_and_names(&["Read chapter one now."]), ["1"]);
+        assert_eq!(
+            numbers_and_names(&["Verse one-two."]),
+            ["1", "2"],
+            "hyphen parts never add up to 3"
+        );
+        assert_eq!(numbers_and_names(&["Verse twenty-one."]), ["21"]);
+        assert_eq!(
+            numbers_and_names(&["— Peter said it."]),
+            Vec::<String>::new(),
+            "the first WORD starts the sentence, a dash is no word"
+        );
+        let huge = "a hundred hundred hundred hundred hundred hundred hundred hundred hundred hundred hundred.";
+        assert_eq!(numbers_and_names(&[huge]), [u64::MAX.to_string()]);
     }
 
     #[test]

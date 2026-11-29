@@ -78,6 +78,18 @@ pub struct BibleAreaVerse {
     pub source: VerseSource,
     /// Client clock (ms) of when it arrived; the 5 min run from here.
     pub shown_at_ms: f64,
+    /// A line under the text, e.g. the §7.3 numbering warning of a detected
+    /// reference ("číslovanie sa môže líšiť"); `None` for a wall verse.
+    pub note: Option<String>,
+}
+
+/// The wall was cleared (`BibleCleared`, or `GET /bible/active-slide`
+/// answering nothing after a reconnect): its verse stays, but no longer
+/// beats a detected reference.
+pub fn demote_wall(held: &mut Option<BibleAreaVerse>) {
+    if let Some(verse) = held.as_mut().filter(|v| v.source == VerseSource::Wall) {
+        verse.source = VerseSource::WallCleared;
+    }
 }
 
 /// The verse still shows at `now_ms`.
@@ -88,8 +100,17 @@ pub fn verse_is_current(verse: &BibleAreaVerse, now_ms: f64) -> bool {
 /// `incoming` replaces `current`: a wall verse always does; a detected one
 /// only where no verse is on the wall now (nothing, an expired verse, a
 /// cleared wall's verse or an earlier detection).
-pub fn takes_place(current: Option<&BibleAreaVerse>, incoming: VerseSource, now_ms: f64) -> bool {
-    match (incoming, current) {
+/// An incoming verse already past its 5 min (a wall verse read back after a
+/// reconnect, shown long ago) never takes the place.
+pub fn takes_place(
+    current: Option<&BibleAreaVerse>,
+    incoming: &BibleAreaVerse,
+    now_ms: f64,
+) -> bool {
+    if !verse_is_current(incoming, now_ms) {
+        return false;
+    }
+    match (incoming.source, current) {
         (VerseSource::Wall | VerseSource::WallCleared, _) | (_, None) => true,
         (VerseSource::Detected, Some(held)) => {
             held.source != VerseSource::Wall || !verse_is_current(held, now_ms)
@@ -125,8 +146,8 @@ pub fn bible_text_px(chars: usize) -> f64 {
 pub const TV_TIP_MAX_AGE_MS: f64 = 5.0 * 60.0 * 1_000.0;
 /// Tips on the TV at most.
 pub const TV_TIPS: usize = 2;
-/// Closed sentences on the TV.
-pub const TV_SENTENCES: usize = 3;
+/// Closed sentences on the TV (+ the open one = spec §8.3 "last 2–3").
+pub const TV_SENTENCES: usize = 2;
 
 /// The TV's tips: the newest [`TV_TIPS`] of the active list (newest first,
 /// as the server sends it) sent less than five minutes ago.
@@ -180,6 +201,7 @@ mod tests {
             text: "Ale v tomto všetkom slávne víťazíme.".into(),
             source,
             shown_at_ms,
+            note: None,
         }
     }
 
@@ -211,22 +233,52 @@ mod tests {
     #[test]
     fn the_wall_beats_a_detected_reference_until_it_is_cleared_or_old() {
         let wall = verse(VerseSource::Wall, 1_000.0);
-        assert!(takes_place(None, VerseSource::Detected, 2_000.0));
-        assert!(!takes_place(Some(&wall), VerseSource::Detected, 2_000.0));
+        let heard = verse(VerseSource::Detected, 2_000.0);
+        assert!(takes_place(None, &heard, 2_000.0));
+        assert!(!takes_place(Some(&wall), &heard, 2_000.0));
+        let late = verse(VerseSource::Detected, 1_000.0 + BIBLE_AREA_TTL_MS);
         assert!(
-            takes_place(
-                Some(&wall),
-                VerseSource::Detected,
-                1_000.0 + BIBLE_AREA_TTL_MS
-            ),
+            takes_place(Some(&wall), &late, 1_000.0 + BIBLE_AREA_TTL_MS),
             "after five minutes the wall verse is gone"
         );
         let cleared = verse(VerseSource::WallCleared, 1_000.0);
-        assert!(takes_place(Some(&cleared), VerseSource::Detected, 2_000.0));
+        assert!(takes_place(Some(&cleared), &heard, 2_000.0));
         let detected = verse(VerseSource::Detected, 1_000.0);
-        assert!(takes_place(Some(&detected), VerseSource::Detected, 2_000.0));
-        assert!(takes_place(Some(&detected), VerseSource::Wall, 2_000.0));
-        assert!(takes_place(Some(&wall), VerseSource::Wall, 2_000.0));
+        assert!(takes_place(Some(&detected), &heard, 2_000.0));
+        let new_wall = verse(VerseSource::Wall, 2_000.0);
+        assert!(takes_place(Some(&detected), &new_wall, 2_000.0));
+        assert!(takes_place(Some(&wall), &new_wall, 2_000.0));
+    }
+
+    #[test]
+    fn an_old_wall_verse_read_back_never_replaces_a_current_one() {
+        let now = 10.0 * BIBLE_AREA_TTL_MS;
+        let detected = verse(VerseSource::Detected, now - 1_000.0);
+        let read_back = verse(VerseSource::Wall, now - 2.0 * BIBLE_AREA_TTL_MS);
+        assert!(!takes_place(Some(&detected), &read_back, now));
+        assert!(
+            !takes_place(None, &read_back, now),
+            "nor fills an empty area"
+        );
+    }
+
+    #[test]
+    fn a_cleared_wall_demotes_only_a_wall_verse() {
+        let mut held = Some(verse(VerseSource::Wall, 1_000.0));
+        demote_wall(&mut held);
+        assert_eq!(
+            held.as_ref().map(|v| v.source),
+            Some(VerseSource::WallCleared)
+        );
+        let mut detected = Some(verse(VerseSource::Detected, 1_000.0));
+        demote_wall(&mut detected);
+        assert_eq!(
+            detected.as_ref().map(|v| v.source),
+            Some(VerseSource::Detected)
+        );
+        let mut empty = None;
+        demote_wall(&mut empty);
+        assert!(empty.is_none());
     }
 
     #[test]

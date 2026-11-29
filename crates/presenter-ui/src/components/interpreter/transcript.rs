@@ -188,6 +188,16 @@ struct Frozen {
     tail: Option<TranscriptTail>,
 }
 
+/// Sentences of a (re)connect snapshot newer than every one held: they
+/// count as "N nové" for a reader looking back or paused.
+fn added_since(held: &[TranscriptSentence], snapshot: &[TranscriptSentence]) -> usize {
+    let last = held.last().map(|s| s.id);
+    snapshot
+        .iter()
+        .filter(|s| last.is_none_or(|last| s.id > last))
+        .count()
+}
+
 /// The texts of the newest `count` sentences (oldest first).
 fn newest_texts(sentences: &[TranscriptSentence], count: usize) -> Vec<String> {
     let start = sentences.len().saturating_sub(count);
@@ -232,6 +242,12 @@ impl TranscriptModel {
         match message {
             ListenWsMessage::Snapshot { snapshot } => {
                 let (sentences, tails, sessions) = snapshot_parts(snapshot);
+                if !self.following.get_untracked() {
+                    let added = self
+                        .sentences
+                        .with_untracked(|held| added_since(held, &sentences));
+                    self.unseen.update(|n| *n += added);
+                }
                 self.sentences.set(sentences);
                 self.tails.set(tails);
                 self.sessions.set(sessions);
@@ -346,9 +362,10 @@ pub fn TranscriptColumn(model: TranscriptModel, ws: ReadSignal<PassiveWsState>) 
             });
         }
     });
+    let settling = StoredValue::new(false);
     let on_scroll = move |_| {
-        if model.frozen.with_untracked(Option::is_some) {
-            return; // paused: only ▶ / "Naživo" go back
+        if model.frozen.with_untracked(Option::is_some) || settling.get_value() {
+            return; // paused (only ▶ / "Naživo" go back) or resuming
         }
         if let Some(el) = list.get_untracked() {
             let bottom = at_bottom(&el);
@@ -361,15 +378,23 @@ pub fn TranscriptColumn(model: TranscriptModel, ws: ReadSignal<PassiveWsState>) 
         }
     };
     let jump = move || {
+        let was_paused = model.frozen.with_untracked(Option::is_some);
         model.resume();
-        if let Some(el) = list.get_untracked() {
-            scroll_to_bottom(&el);
+        if !was_paused {
+            if let Some(el) = list.get_untracked() {
+                scroll_to_bottom(&el);
+            }
+            return;
         }
-        // after a pause the live list renders first: reach its bottom then
+        // After a pause the live list renders first: scroll once it has, and
+        // ignore the scroll events of the frozen list in between (they would
+        // read "not at the bottom" and stop the follow again).
+        settling.set_value(true);
         request_animation_frame(move || {
             if let Some(el) = list.get_untracked() {
                 scroll_to_bottom(&el);
             }
+            let _ = settling.try_update_value(|s| *s = false);
         });
     };
     let toggle_pause = move |_| {
@@ -502,6 +527,9 @@ mod tests {
         let held: Vec<TranscriptSentence> = (1..=5).map(sentence).collect();
         assert_eq!(newest_texts(&held, 2), ["Sentence 4.", "Sentence 5."]);
         assert_eq!(newest_texts(&held[..1], 3), ["Sentence 1."]);
+        let snapshot: Vec<TranscriptSentence> = (3..=8).map(sentence).collect();
+        assert_eq!(added_since(&held, &snapshot), 3, "6, 7, 8 came while away");
+        assert_eq!(added_since(&[], &snapshot), 6);
     }
 
     #[test]
