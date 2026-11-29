@@ -169,6 +169,13 @@ if not unit.endswith(".timer"):
 if name == "systemctl":
     verb = next(a for a in args if not a.startswith("-"))
     if verb == "show":
+        if "MainPID" in args and flag("exits-after-one-look"):
+            # The process ends between the script's first and second look at it.
+            looks = root / "mainpid-looks"
+            looks.write_text(str(int(looks.read_text() or 0) + 1) if looks.exists() else "1")
+            if int(looks.read_text()) == 2:
+                (run / unit).unlink(missing_ok=True)
+                (root / "exits-after-one-look").unlink()
         found, when = merged(unit), times(unit)
         merged_exec = ""
         if found["ExecStart"]:
@@ -307,6 +314,7 @@ class HostModel(unittest.TestCase):
             LOCK_WAIT_SECONDS="10",
             LOG_FILE=str(self.root / "log" / "ensure-cloudflared.log"),
             ACTIVATING_WAIT_SECONDS="2",
+            LOG_KEEP_LINES="100",
         )
 
     def host(self, *command: str) -> None:
@@ -687,6 +695,19 @@ class ServiceTests:
                 )
                 self.assertEqual(timer, (enabled, active))
 
+    def test_the_log_on_the_host_stays_bounded(self) -> None:
+        log = self.root / "log" / "ensure-cloudflared.log"
+        log.write_text("".join(f"old line {n}\n" for n in range(5_000)))
+        log.chmod(0o600)
+        self.install(OLD)
+        self.deploy_ok(OLD)
+        lines = log.read_text().splitlines()
+        self.assertLessEqual(len(lines), 200)
+        self.assertIn("old line 4999", lines, "the newest lines are kept")
+        self.assertNotIn("old line 0", lines)
+        self.assertIn("unchanged", lines[-1])
+        self.assertEqual(log.stat().st_mode & 0o777, 0o600)
+
     def test_the_tunnel_is_left_alone_on_a_host_that_has_slept(self) -> None:
         """systemd's monotonic clock stops while the host sleeps, the kernel's boot time
         does not."""
@@ -832,6 +853,15 @@ class TokenFileTests(ServiceTests, HostModel):
         self.clear_calls()
         self.deploy_ok(OLD)
         self.assert_untouched(pid)
+
+    def test_a_process_that_ends_while_it_is_checked_is_started_again(self) -> None:
+        """Not 'systemd 247 or newer is needed': it simply has no process any more."""
+        self.install(OLD)
+        self.flag("exits-after-one-look")
+        self.deploy_ok(OLD)
+        self.assertNotIn("247", self.output)
+        self.assertIn("ended while it was checked", self.output)
+        self.assertEqual(self.loaded(), OLD)
 
     def test_an_outdated_or_missing_file_for_the_next_start_is_repaired(self) -> None:
         self.install(NEW)
