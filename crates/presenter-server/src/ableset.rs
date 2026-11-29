@@ -7,8 +7,14 @@ use std::{future::Future, pin::Pin, sync::Arc, time::Duration};
 use tokio::{
     sync::{oneshot, Mutex, RwLock},
     task::JoinHandle,
+    time::Instant,
 };
 use tracing::{debug, info, warn};
+
+mod song_watch;
+
+pub(crate) use song_watch::SongObservation;
+use song_watch::{SongWatch, FAST_POLL_INTERVAL};
 
 const SETLIST_ENDPOINT: &str = "/api/setlist";
 const POLL_INTERVAL_MS: u64 = 250;
@@ -46,6 +52,9 @@ struct AbleSetInner {
     /// `spawn_ableset_setlist_change_refresh` subscribes to this to keep the
     /// #601 mismatch report from freezing at boot.
     setlist_changed_tx: tokio::sync::broadcast::Sender<()>,
+    /// #1010: what the last read said about the active song, and when it was
+    /// asked; fresh reads on request.
+    watch: SongWatch,
 }
 
 struct AbleSetStatusInner {
@@ -60,6 +69,43 @@ struct AbleSetStatusInner {
     setlist_songs: Vec<SetlistCachedSong>,
     last_error: Option<String>,
     follow_enabled: bool,
+}
+
+/// AbleSet's active song and the one after it, read in one step (#1010): two
+/// reads could name the next song of another song. With what identifies the
+/// song in Presenter.
+pub(crate) struct StageSongNames {
+    pub(crate) name: String,
+    pub(crate) next_name: Option<String>,
+    pub(crate) prefix: String,
+    pub(crate) library_name: String,
+    pub(crate) song_prefix_length: u8,
+}
+
+impl AbleSetStatusInner {
+    fn song_snapshot(&self) -> Option<AbleSetSongSnapshot> {
+        self.last_song.as_ref().map(|song| {
+            AbleSetSongSnapshot::new(
+                song.name.clone(),
+                song.prefix.clone(),
+                song.index,
+                Some(song.last_seen_at),
+            )
+        })
+    }
+
+    fn next_song_name(&self) -> Option<String> {
+        let last_song = self.last_song.as_ref()?;
+        let active_idx = self
+            .setlist_songs
+            .iter()
+            .position(|s| s.id == last_song.id)?;
+        // Find the next entry in the active setlist (skip songs not in tonight's set)
+        self.setlist_songs[active_idx + 1..]
+            .iter()
+            .find(|s| !s.skipped)
+            .map(|s| s.name.clone())
+    }
 }
 
 struct SongState {
@@ -155,6 +201,7 @@ impl AbleSetBridge {
                 tracker: Mutex::new(None),
                 song_changed_tx: tokio::sync::broadcast::channel(16).0,
                 setlist_changed_tx: tokio::sync::broadcast::channel(16).0,
+                watch: SongWatch::new(),
             }),
         }
     }
@@ -186,12 +233,14 @@ impl AbleSetBridge {
             status.last_error = None;
             if !settings.enabled {
                 status.tracking = false;
-                status.last_song = None;
                 status.follow_enabled = false;
             }
         }
 
         self.stop_tracker().await;
+        // The old tracker is gone: its song may be another host's.
+        self.inner.status.write().await.last_song = None;
+        self.inner.watch.reset(settings.enabled);
 
         if !settings.enabled {
             return Ok(());
@@ -209,15 +258,36 @@ impl AbleSetBridge {
     }
 
     pub async fn song_snapshot(&self) -> Option<AbleSetSongSnapshot> {
+        self.inner.status.read().await.song_snapshot()
+    }
+
+    /// The names of the active song and the next one, `None` without an
+    /// active song that has a number.
+    pub(crate) async fn stage_song_names(&self) -> Option<StageSongNames> {
         let status = self.inner.status.read().await;
-        status.last_song.as_ref().map(|song| {
-            AbleSetSongSnapshot::new(
-                song.name.clone(),
-                song.prefix.clone(),
-                song.index,
-                Some(song.last_seen_at),
-            )
+        let song = status.last_song.as_ref()?;
+        Some(StageSongNames {
+            name: song.name.clone(),
+            next_name: status.next_song_name(),
+            prefix: song.prefix.clone(),
+            library_name: status.library_name.clone(),
+            song_prefix_length: status.song_prefix_length,
         })
+    }
+
+    pub(crate) fn song_observation(&self) -> SongObservation {
+        self.inner.watch.latest()
+    }
+
+    pub(crate) fn subscribe_song_observations(
+        &self,
+    ) -> tokio::sync::watch::Receiver<SongObservation> {
+        self.inner.watch.subscribe()
+    }
+
+    /// Read the active song now, and often for `duration` (#1010).
+    pub(crate) fn request_reads(&self, duration: Duration) {
+        self.inner.watch.request_reads(duration);
     }
 
     /// Full tracked AbleSet setlist as `(prefix, name)` pairs, valid-prefix
@@ -239,18 +309,9 @@ impl AbleSetBridge {
             .collect()
     }
 
+    #[cfg(test)]
     pub async fn next_song_name(&self) -> Option<String> {
-        let status = self.inner.status.read().await;
-        let last_song = status.last_song.as_ref()?;
-        let active_idx = status
-            .setlist_songs
-            .iter()
-            .position(|s| s.id == last_song.id)?;
-        // Find the next entry in the active setlist (skip songs not in tonight's set)
-        status.setlist_songs[active_idx + 1..]
-            .iter()
-            .find(|s| !s.skipped)
-            .map(|s| s.name.clone())
+        self.inner.status.read().await.next_song_name()
     }
 
     pub async fn status_snapshot(&self) -> AbleSetStatusSnapshot {
@@ -264,14 +325,7 @@ impl AbleSetBridge {
             osc_port: status.osc_port,
             library_name: status.library_name.clone(),
             song_prefix_length: status.song_prefix_length,
-            last_song: status.last_song.as_ref().map(|song| {
-                AbleSetSongSnapshot::new(
-                    song.name.clone(),
-                    song.prefix.clone(),
-                    song.index,
-                    Some(song.last_seen_at),
-                )
-            }),
+            last_song: status.song_snapshot(),
             last_error: status.last_error.clone(),
             // Cache enrichment is the router-level status handler's job (#600).
             // The bridge does not own the library cache, so it leaves these
@@ -561,17 +615,35 @@ fn log_ableset_recovery(host: &str, consecutive_failures: u32) {
     }
 }
 
+/// #735: exponential backoff (via `consecutive_failures` feeding
+/// `ableset_backoff_interval`) stops hammering a dead host; the WARN is
+/// power-of-two-gated so a host down for N ticks logs ~log2(N)+1 lines, not N.
+/// A failure that did not count towards the streak is DEBUG.
+fn log_ableset_failure(err: &anyhow::Error, host: &str, consecutive_failures: u32, counted: bool) {
+    if counted && should_log_ableset_failure(consecutive_failures) {
+        warn!(
+            ?err,
+            host = %host,
+            consecutive_failures,
+            "AbleSet setlist poll failing — backing off (#735)"
+        );
+    } else {
+        debug!(?err, "ableset fetch failed");
+    }
+}
+
 /// Update `status.last_song` / `status.last_error` from the setlist's active
-/// song. Extracted verbatim from `run_tracker`'s `Ok(Some(..))` arm to keep that
-/// function under the fn-length cap; behavior is unchanged.
+/// song. An active song without a number (or one the setlist does not list) is
+/// NO song: keeping the previous one would show its slides for this song's
+/// notes (#1010).
 fn update_active_song_status(
     status: &mut AbleSetStatusInner,
     setlist: &SetlistResponse,
     song_prefix_length: u8,
 ) {
+    status.last_error = None;
     let Some(active_id) = &setlist.active_song_id else {
         status.last_song = None;
-        status.last_error = None;
         return;
     };
     let mut found = false;
@@ -596,7 +668,6 @@ fn update_active_song_status(
                     index,
                     last_seen_at: Utc::now(),
                 });
-                status.last_error = None;
                 found = true;
             } else {
                 status.last_error = Some(format!(
@@ -607,8 +678,35 @@ fn update_active_song_status(
             break;
         }
     }
-    if !found && status.last_error.is_none() {
+    if !found {
         status.last_song = None;
+    }
+}
+
+/// The pause before the next scheduled read: short while a song start is
+/// undecided (#1010), the normal cadence or the #735 back-off otherwise.
+fn poll_pause(watch: &SongWatch, consecutive_failures: u32) -> Duration {
+    if watch.is_fast() {
+        FAST_POLL_INTERVAL
+    } else {
+        ableset_backoff_interval(consecutive_failures)
+    }
+}
+
+/// One read, with the time it was asked. A request for a fresh read restarts a
+/// read that is already running: its answer may be older than the request.
+async fn read_setlist(
+    watch: &SongWatch,
+    client: &Client,
+    host: &str,
+    http_port: u16,
+) -> (Instant, anyhow::Result<Option<SetlistResponse>>) {
+    loop {
+        let requested_at = Instant::now();
+        tokio::select! {
+            () = watch.read_requested() => {}
+            result = fetch_setlist(client, host, http_port) => return (requested_at, result),
+        }
     }
 }
 
@@ -633,67 +731,66 @@ async fn run_tracker(
 
     loop {
         tokio::select! {
-            _ = &mut shutdown => {
-                break;
-            }
-            _ = tokio::time::sleep(ableset_backoff_interval(consecutive_failures)) => {
-                match fetch_setlist(&client, &host, http_port).await {
-                    Ok(Some(setlist)) => {
-                        log_ableset_recovery(&host, consecutive_failures);
-                        consecutive_failures = 0;
-                        let new_active_id = setlist.active_song_id.clone();
-                        let song_changed = new_active_id != prev_active_id;
-                        let mut status = inner.status.write().await;
-                        // #655 F1/F17: fingerprint-compares the setlist LIST itself
-                        // (independent of the active song) and rebuilds
-                        // status.setlist_songs on a real change — see
-                        // refresh_setlist_songs's doc comment for the full "why".
-                        let (list_changed, new_fingerprint) =
-                            refresh_setlist_songs(&mut status, &setlist, prev_setlist_fingerprint);
-                        update_active_song_status(&mut status, &setlist, song_prefix_length);
-                        drop(status);
-                        if list_changed {
-                            prev_setlist_fingerprint = Some(new_fingerprint);
-                            let _ = inner.setlist_changed_tx.send(());
-                        }
-                        if song_changed {
-                            prev_active_id = new_active_id;
-                            let _ = inner.song_changed_tx.send(());
-                        }
-                    }
-                    Ok(None) => {
-                        log_ableset_recovery(&host, consecutive_failures);
-                        consecutive_failures = 0;
-                        let mut status = inner.status.write().await;
-                        status.last_song = None;
-                        status.setlist_songs.clear();
-                        status.last_error = None;
-                        drop(status);
-                        if prev_setlist_fingerprint.take().is_some() {
-                            let _ = inner.setlist_changed_tx.send(());
-                        }
-                    }
-                    Err(err) => {
-                        // #735: exponential backoff (via `consecutive_failures`
-                        // feeding `ableset_backoff_interval`) stops hammering a
-                        // dead host; the WARN is power-of-two-gated so a host
-                        // down for N ticks logs ~log2(N)+1 lines, not N.
-                        consecutive_failures = consecutive_failures.saturating_add(1);
-                        let mut status = inner.status.write().await;
-                        status.last_error = Some(err.to_string());
-                        drop(status);
-                        if should_log_ableset_failure(consecutive_failures) {
-                            warn!(
-                                ?err,
-                                host = %host,
-                                consecutive_failures,
-                                "AbleSet setlist poll failing — backing off (#735)"
-                            );
-                        } else {
-                            debug!(?err, "ableset fetch failed");
-                        }
-                    }
+            _ = &mut shutdown => break,
+            () = inner.watch.read_requested() => {}
+            () = tokio::time::sleep(poll_pause(&inner.watch, consecutive_failures)) => {}
+        }
+        let (requested_at, result) = tokio::select! {
+            _ = &mut shutdown => break,
+            read = read_setlist(&inner.watch, &client, &host, http_port) => read,
+        };
+        match result {
+            Ok(Some(setlist)) => {
+                log_ableset_recovery(&host, consecutive_failures);
+                consecutive_failures = 0;
+                let new_active_id = setlist.active_song_id.clone();
+                let song_changed = new_active_id != prev_active_id;
+                let mut status = inner.status.write().await;
+                // #655 F1/F17: fingerprint-compares the setlist LIST itself
+                // (independent of the active song) and rebuilds
+                // status.setlist_songs on a real change — see
+                // refresh_setlist_songs's doc comment for the full "why".
+                let (list_changed, new_fingerprint) =
+                    refresh_setlist_songs(&mut status, &setlist, prev_setlist_fingerprint);
+                update_active_song_status(&mut status, &setlist, song_prefix_length);
+                let song = status.song_snapshot();
+                drop(status);
+                // Before the change signal: whoever hears it reads this.
+                inner
+                    .watch
+                    .succeeded(requested_at, new_active_id.clone(), song);
+                if list_changed {
+                    prev_setlist_fingerprint = Some(new_fingerprint);
+                    let _ = inner.setlist_changed_tx.send(());
                 }
+                if song_changed {
+                    prev_active_id = new_active_id;
+                    let _ = inner.song_changed_tx.send(());
+                }
+            }
+            Ok(None) => {
+                log_ableset_recovery(&host, consecutive_failures);
+                consecutive_failures = 0;
+                let mut status = inner.status.write().await;
+                status.last_song = None;
+                status.setlist_songs.clear();
+                status.last_error = None;
+                drop(status);
+                inner.watch.succeeded(requested_at, None, None);
+                if prev_setlist_fingerprint.take().is_some() {
+                    let _ = inner.setlist_changed_tx.send(());
+                }
+            }
+            Err(err) => {
+                inner.status.write().await.last_error = Some(err.to_string());
+                inner.watch.failed(requested_at);
+                // The quick reads of a song start must not push the back-off
+                // of the normal cadence to its cap.
+                let counted = consecutive_failures == 0 || !inner.watch.is_fast();
+                if counted {
+                    consecutive_failures = consecutive_failures.saturating_add(1);
+                }
+                log_ableset_failure(&err, &host, consecutive_failures, counted);
             }
         }
     }

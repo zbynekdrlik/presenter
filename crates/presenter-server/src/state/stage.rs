@@ -44,9 +44,21 @@ pub(crate) struct StageResolution {
     pub(crate) active_entry_index: Option<u32>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) upcoming_groups: Vec<presenter_core::UpcomingGroup>,
+    /// #1010: a song start waits for AbleSet — no song at all, so no name may
+    /// be filled in either.
+    #[serde(skip)]
+    pub(crate) undecided: bool,
 }
 
 impl StageResolution {
+    /// The stage while it is undecided which song starts (#1010).
+    pub(crate) fn undecided() -> Self {
+        Self {
+            undecided: true,
+            ..Self::cleared()
+        }
+    }
+
     pub(crate) fn cleared() -> Self {
         Self {
             presentation_id: None,
@@ -65,6 +77,7 @@ impl StageResolution {
             playlist_entries: None,
             active_entry_index: None,
             upcoming_groups: Vec::new(),
+            undecided: false,
         }
     }
 }
@@ -119,6 +132,7 @@ pub(crate) fn stage_resolution_from_presentation(
             playlist_entries: None,
             active_entry_index: None,
             upcoming_groups: Vec::new(),
+            undecided: false,
         };
     }
 
@@ -157,6 +171,7 @@ pub(crate) fn stage_resolution_from_presentation(
         playlist_entries: None,
         active_entry_index: None,
         upcoming_groups: resolved.upcoming_groups,
+        undecided: false,
     }
 }
 
@@ -195,6 +210,7 @@ pub(crate) fn blanked_stage_resolution(
         playlist_entries: None,
         active_entry_index: None,
         upcoming_groups: upcoming_distinct_groups(group_names, 4, None),
+        undecided: false,
     }
 }
 
@@ -612,6 +628,7 @@ mod tests {
                 playlist_entries: None,
                 active_entry_index: None,
                 upcoming_groups: Vec::new(),
+                undecided: false,
             },
             latency_ms: None,
         }

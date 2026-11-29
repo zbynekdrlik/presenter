@@ -4,6 +4,7 @@
 //! file-size cap. Behaviour is unchanged — these are the same `impl AppState`
 //! methods, only relocated.
 
+use super::song_start::{NoteOutcome, StageTrigger};
 use super::stage::{
     build_stage_playlist_entries, stage_resolution_from_presentation, StageResolution,
 };
@@ -14,6 +15,9 @@ use std::time::Instant;
 use uuid::Uuid;
 
 impl AppState {
+    /// A MANUAL trigger (operator, tablet, Companion, AI tool): it ends the
+    /// wait of a song start and cancels every older AbleSet note (#1010).
+    /// AbleSet notes use `show_ableset_slide`.
     pub async fn update_stage_state(
         &self,
         presentation_id: PresentationId,
@@ -22,6 +26,27 @@ impl AppState {
         playlist_id: Option<PlaylistId>,
         entry_index: Option<u32>,
     ) -> anyhow::Result<()> {
+        self.trigger_stage(
+            presentation_id,
+            current_slide_id,
+            next_slide_id,
+            playlist_id,
+            entry_index,
+            StageTrigger::Manual,
+        )
+        .await?;
+        Ok(())
+    }
+
+    pub(super) async fn trigger_stage(
+        &self,
+        presentation_id: PresentationId,
+        current_slide_id: SlideId,
+        next_slide_id: Option<SlideId>,
+        playlist_id: Option<PlaylistId>,
+        entry_index: Option<u32>,
+        trigger: StageTrigger,
+    ) -> anyhow::Result<NoteOutcome> {
         let correlation_id = Uuid::new_v4();
         let start = Instant::now();
 
@@ -42,27 +67,16 @@ impl AppState {
         // the established convention used by `paste_slides`/`reorder_slides`
         // (422), not a bare `anyhow!` that fell through to 500 (or, before
         // this fix, was blanket-mapped to 400 at the router).
-        if !presentation
-            .slides
-            .iter()
-            .any(|slide| slide.id == current_slide_id)
-        {
+        let has_slide = |id: SlideId| presentation.slides.iter().any(|slide| slide.id == id);
+        if !has_slide(current_slide_id) {
             return Err(
                 RepositoryError::TargetNotFound("current slide not found in presentation").into(),
             );
         }
-
-        if let Some(next_slide_id) = next_slide_id {
-            if !presentation
-                .slides
-                .iter()
-                .any(|slide| slide.id == next_slide_id)
-            {
-                return Err(RepositoryError::TargetNotFound(
-                    "next slide not found in presentation",
-                )
-                .into());
-            }
+        if next_slide_id.is_some_and(|id| !has_slide(id)) {
+            return Err(
+                RepositoryError::TargetNotFound("next slide not found in presentation").into(),
+            );
         }
         let t_validate_ms = validate_start.elapsed().as_secs_f64() * 1000.0;
 
@@ -79,9 +93,13 @@ impl AppState {
         // could interleave state-write / marker-switch / broadcast so the
         // stage ends on the LOSING trigger's layout or snapshot.
         let _trigger_guard = self.stage_trigger_lock.lock().await;
+        if let Some(refused) = self.refuse_trigger(&trigger) {
+            return Ok(refused);
+        }
 
         let db_start = Instant::now();
         self.repository.upsert_stage_state(&stage_state).await?;
+        self.note_stage_driver(&trigger);
         let t_db_write_ms = db_start.elapsed().as_secs_f64() * 1000.0;
 
         // #515: a slide carrying a stage-layout marker switches the stage
@@ -132,7 +150,7 @@ impl AppState {
             "stage handler timing"
         );
 
-        Ok(())
+        Ok(NoteOutcome::Shown)
     }
 
     /// #566: the operator's broom acts like triggering an EMPTY slide — it
@@ -142,7 +160,10 @@ impl AppState {
     /// remain the full reset it used to be: persisting a dangling
     /// presentation_id would make a reconnecting stage client fall back to
     /// `resolve_default_stage` and show a DIFFERENT song's first slide.
+    ///
+    /// A manual action like a click (#1010): it ends the wait of a song start.
     pub async fn clear_stage(&self) -> anyhow::Result<()> {
+        let _trigger_guard = self.stage_trigger_lock.lock().await;
         let blanked = match self.repository.get_stage_state().await? {
             Some(prior) if prior.presentation_id.is_some() => {
                 StageState::new(prior.presentation_id, None, None, prior.playlist_id)
@@ -160,6 +181,7 @@ impl AppState {
         self.repository
             .upsert_stage_state(&state_to_persist)
             .await?;
+        self.note_stage_driver(&StageTrigger::Manual);
         self.broadcast_stage_resolution(resolution, None).await?;
         Ok(())
     }
@@ -175,6 +197,8 @@ impl AppState {
         presentation_id: PresentationId,
         slides: &[Slide],
     ) -> anyhow::Result<()> {
+        // Read, change, write: a trigger in between would be undone (#1010).
+        let _trigger_guard = self.stage_trigger_lock.lock().await;
         let Some(mut state) = self.repository.get_stage_state().await? else {
             return Ok(());
         };
