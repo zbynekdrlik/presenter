@@ -46,7 +46,10 @@ paths:
   `{"type":"bible_suggestions","items":[SuggestionDto…]}`, items newest first → `items[0]` is the latest
   detected reference. `SuggestionDto` (camelCase): `id, bookCode, bookNumber, book, chapter, verseStart?,
   verseEnd?, label, translationCode, confidence (low|medium|high), heard, micIds[], micLabel, language?,
-  numberingMayDiffer, alreadyShown, detectedAt, expiresAt`.
+  numberingMayDiffer, alreadyShown, detectedAt, expiresAt, text` (`text` = the verses in the main
+  translation, ≤ 12 verses, empty for a chapter; read by the server before the list lock). The interpreter
+  page feeds the newest card into T3's `BibleAreaModel::show_detected` ONCE per hearing
+  (`newest_for_interpreter`, key = id + `detectedAt`: a republish after an expiry or a show is no new hearing).
 - **UI "Návrhy AI" (`pages/bible_console/suggested.rs`):** `AppContext::bible_suggestions` (event + the
   operator resync's `GET /bible/suggestions`, generation-guarded). Hidden while empty and while the field
   has text; a tap = a `Picked` with the card's `translationCode` as `main` (like a "Táto bohoslužba" chip,
@@ -54,3 +57,12 @@ paths:
   the bar, before "Táto bohoslužba".
 - **E2E (`bible-suggestions.spec.ts`):** its own server + fake Soniox with `soniox-verse.jsonl`, the real
   VBAN sender; asserts no `/bible/trigger*` POST before ZOBRAZIŤ and exactly one after.
+- **False positives are the main risk (review of the lane):** a spoken chapter ALONE before a word is
+  speech ("Ján dva roky", "Mark one thing", "John two weeks ago") — it counts only at a pause (stop, comma,
+  end, translation name) or with a keyword / `:` / `,`; a bare pair followed by another number is counting
+  ("Numbers one two three four"). ASR digits keep counting before a word ("John 10 10 says"). `heard_around`
+  cuts only at char boundaries (a U+00A0 before the reference once panicked the task). The task is
+  supervised (a panicked pass restarts after 5 s, WARN).
+- **Transcript sentence end (core `transcript.rs::ends_sentence`):** a `.` after a standalone 1–3 digit
+  number is a Slovak ordinal ("28. verš", "2. Korinťanom"), not a sentence end — closing there split a
+  reference and read "Korinťanom 5" as 1 Corinthians.
