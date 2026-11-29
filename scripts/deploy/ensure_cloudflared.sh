@@ -58,6 +58,8 @@ LOCK_FILE="${LOCK_FILE:-/run/ensure-cloudflared.lock}"
 # A stop has hung for 90 s (2026-11-29); a run waits for the one before it that long and more.
 LOCK_WAIT_SECONDS="${LOCK_WAIT_SECONDS:-180}"
 LOG_FILE="${LOG_FILE:-/var/log/ensure-cloudflared.log}"
+# The log keeps the newest lines only (cut at the start of every run).
+LOG_KEEP_LINES="${LOG_KEEP_LINES:-2000}"
 # The units restart after 5 s and give a start 15 s.
 ACTIVATING_WAIT_SECONDS="${ACTIVATING_WAIT_SECONDS:-25}"
 
@@ -193,8 +195,12 @@ next_source() {
 read_by_the_process() {
   local unit="$1" pid shown recorded stat fields tick start uptime now changed counted
   pid=$(systemctl show -p MainPID --value "$unit")
+  if ! [[ "$pid" =~ ^[1-9][0-9]*$ ]]; then
+    say "$unit: its process ended while it was checked"
+    return 1
+  fi
   shown=$(systemctl show -p ExecMainStartTimestamp --value --timestamp=us+utc "$unit")
-  if ! [[ "$shown" == *UTC && "$pid" =~ ^[1-9][0-9]*$ ]]; then
+  if [[ "$shown" != *UTC ]]; then
     fail "cannot tell when $unit was started (systemd 247 or newer is needed): nothing was changed"
   fi
   recorded=$(date -d "$shown" +%s%6N)
@@ -499,12 +505,15 @@ main() {
   CLOUDFLARED_TOKEN="${CLOUDFLARED_TOKEN%"${CLOUDFLARED_TOKEN##*[![:space:]]}"}"
   is_token "$CLOUDFLARED_TOKEN" ||
     fail "the tunnel token is empty, truncated or malformed: nothing was changed"
-  # The commands' output from here on: see the top.
-  exec >>"$LOG_FILE" 2>&1
-  say "── $(date -u +%FT%TZ) ensure_cloudflared.sh ${1:-}"
   exec {LOCK_FD}>>"$LOCK_FILE"
   flock -w "$LOCK_WAIT_SECONDS" "$LOCK_FD" ||
     fail "another deploy is changing the tunnel on this host (it holds $LOCK_FILE) for more than $LOCK_WAIT_SECONDS s: nothing was changed. Run the deploy again once it has ended."
+  # The commands' output from here on (see the top), in a log cut to its newest lines.
+  if [ -f "$LOG_FILE" ] && (($(wc -l <"$LOG_FILE") > LOG_KEEP_LINES)); then
+    tail -n "$LOG_KEEP_LINES" -- "$LOG_FILE" >"$LOG_FILE.new" && mv -f -- "$LOG_FILE.new" "$LOG_FILE"
+  fi
+  exec >>"$LOG_FILE" 2>&1
+  say "── $(date -u +%FT%TZ) ensure_cloudflared.sh ${1:-}"
   case "${1:-}" in
     service) ensure_service ;;
     prba) ensure_prba "${2:?etc dir}" "${3:?unit file}" ;;
