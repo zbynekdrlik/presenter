@@ -129,6 +129,9 @@ pub struct Sim {
     pub changes: Vec<Change>,
     /// How many wall states came from a server that had ended.
     pub late: u32,
+    /// The attempts still listened to, and the most of one tap at once.
+    open: Vec<(u64, u32)>,
+    pub most_open: usize,
 }
 
 impl Sim {
@@ -153,6 +156,8 @@ impl Sim {
             taps: Vec::new(),
             changes: Vec::new(),
             late: 0,
+            open: Vec::new(),
+            most_open: 0,
         }
     }
 
@@ -360,6 +365,7 @@ impl Sim {
                     return;
                 }
                 self.finished.push((seq, number));
+                self.open.retain(|open| *open != (seq, number));
                 let step = self.page.finish(seq, number, attempt, self.page_time());
                 self.follow(seq, step);
             }
@@ -468,6 +474,9 @@ impl Sim {
             return;
         };
         let number = attempt.number;
+        self.open.push((seq, number));
+        let open = self.open.iter().filter(|(open, _)| *open == seq).count();
+        self.most_open = self.most_open.max(open);
         let Link { up, down } = (self.link)(self.now);
         if let Some(up) = up {
             let (action, tap) = (attempt.action, attempt.tap);

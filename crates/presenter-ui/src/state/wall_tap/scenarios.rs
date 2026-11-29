@@ -465,6 +465,11 @@ fn check_the_rules(seed: u64, sim: &Sim) -> (usize, usize) {
             assert!(!newer, "seed {seed}: tap {} beat {earlier:?}", tap.name);
         }
     }
+    assert!(
+        sim.most_open <= 3,
+        "seed {seed}: {} attempts open",
+        sim.most_open
+    );
     let mut refused = 0;
     for tap in &sim.taps {
         assert_ne!(tap.end, End::Waiting, "seed {seed}: {tap:?}");

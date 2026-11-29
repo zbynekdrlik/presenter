@@ -24,7 +24,9 @@ pub const TAP_LIFETIME: f64 = TAP_LIFETIME_MS as f64;
 pub const ATTEMPT_PATIENCE_MS: u32 = 2_000;
 
 /// How long an attempt is listened to. A link slightly slower than the
-/// patience is no failure, and at most two requests are open at once.
+/// patience is no failure. At most three attempts of a tap are open at once:
+/// two for a slow link, and one sent again at once after an answer
+/// (`MAX_ASKS`); the simulation checks it.
 pub const ATTEMPT_LIMIT_MS: u32 = 2 * ATTEMPT_PATIENCE_MS;
 
 /// The pauses after a lost attempt; the last one repeats.
