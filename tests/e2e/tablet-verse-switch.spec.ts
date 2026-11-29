@@ -632,29 +632,32 @@ test("a stalled list refresh never piles up requests in front of a tap", async (
   await withRig(browser, 1, async ({ tablet, stage, sermon, card }) => {
     // Over plain http a browser has six connections per server: six hung
     // refreshes and no tap can leave the tablet.
-    let hanging = 0;
+    // Counted as they happen: between two refreshes the tablet may have none
+    // for a few milliseconds only, which a poll of the state would miss.
+    let started = 0;
+    let ended = 0;
     let most = 0;
-    const isRefresh = (url: string) => new URL(url).pathname === "/bible/presentations";
     await tablet.route("**/bible/presentations", () => {
-      hanging += 1;
-      most = Math.max(most, hanging);
+      started += 1;
+      most = Math.max(most, started - ended);
     });
     tablet.on("requestfailed", (sent) => {
-      if (isRefresh(sent.url())) hanging -= 1;
+      if (new URL(sent.url()).pathname === "/bible/presentations") ended += 1;
     });
     // A tablet that is picked up again and again refreshes every time.
     for (let n = 0; n < 8; n += 1) {
       await tablet.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
     }
-    await expect.poll(() => most).toBeGreaterThan(0);
+    await expect.poll(() => started).toBeGreaterThan(0);
     await tablet.waitForTimeout(500);
     expect(most).toBe(1);
 
     await card(0).tap();
     await expect(verse(stage)).toHaveText(sermon.texts[0]);
     // The hung one has its own limit, so the refresh works again later.
-    await expect.poll(() => hanging, { timeout: 15_000 }).toBe(0);
+    await expect.poll(() => ended, { timeout: 15_000 }).toBeGreaterThan(0);
     await tablet.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
-    await expect.poll(() => hanging).toBe(1);
+    await expect.poll(() => started).toBeGreaterThan(1);
+    expect(most).toBe(1);
   });
 });
