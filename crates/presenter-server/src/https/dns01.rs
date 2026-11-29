@@ -12,6 +12,7 @@ use reqwest::Method;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
+use sha2::{Digest, Sha256};
 
 use super::config::Secret;
 use super::doh::http_error;
@@ -61,7 +62,7 @@ pub(super) struct Cloudflare {
     http: reqwest::Client,
     base: String,
     token: Secret,
-    /// The comment on our records. It names the site: two sites may share a
+    /// The comment on our records. It tells the sites apart: two may share a
     /// challenge zone, and neither may remove the other's record.
     comment: String,
 }
@@ -105,7 +106,7 @@ impl Cloudflare {
             http,
             base: base.to_string(),
             token,
-            comment: format!("presenter ACME DNS-01 for {site} (removed after the check)"),
+            comment: comment(site),
         }
     }
 
@@ -145,6 +146,14 @@ impl Cloudflare {
         serde_json::from_value(reply.result)
             .map_err(|_| failed("an answer of an unknown shape".to_string()))
     }
+}
+
+/// Our records' comment for `site`. Cloudflare Free takes 100 characters and a
+/// name may have 253, so the site is a hash (128 bits: 65 characters in all).
+fn comment(site: &str) -> String {
+    let hash = Sha256::digest(site.to_ascii_lowercase());
+    let hash: String = hash.iter().take(16).map(|b| format!("{b:02x}")).collect();
+    format!("presenter ACME DNS-01, site hash {hash}")
 }
 
 /// The zones `name` may belong to, the longest first, down to two labels. A
