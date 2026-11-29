@@ -214,6 +214,7 @@ async fn a_first_note_after_a_song_named_for_a_moment_still_waits() {
     let rig = Rig::playing_alpha().await;
     rig.ableset.script(&[BETA]);
     rig.ableset.script_done().await;
+    rig.wait_for_slide(0, 2).await;
     let sent = rig.note(0).await;
     rig.ableset.set_active_after(GAMMA, ms(500));
     rig.wait_for_slide(2, 0).await;
@@ -337,8 +338,13 @@ async fn the_previous_songs_text_never_returns_after_a_wait_without_a_slide() {
         let rig = if known_owner {
             Rig::playing_alpha().await
         } else {
-            // A server start that cannot know who showed the slide.
+            // A server start that cannot know who showed the slide. The
+            // broadcast of its first AbleSet song is no part of the scenario.
             let rig = Rig::start().await;
+            rig.wait_for("AbleSet's first song", |frame| {
+                frame.song_name.as_deref() == Some(ALPHA)
+            })
+            .await;
             let alpha = &rig.songs[0];
             let state = StageState::new(Some(alpha.id), Some(alpha.slides[2].id), None, None);
             rig.state

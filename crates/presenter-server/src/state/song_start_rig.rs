@@ -351,6 +351,9 @@ impl Rig {
     }
 
     /// Wait until the LAST published frame satisfies `check`; when it came.
+    /// Every broadcast publishes the camera-crew frame and then the one of the
+    /// displays' layout: only that one ends the wait, or the second could
+    /// still arrive after the test's next step began.
     pub(super) async fn wait_for(
         &self,
         what: &str,
@@ -360,7 +363,7 @@ impl Rig {
         loop {
             let last = self.frames.lock().unwrap().last().cloned();
             if let Some((at, frame)) = &last {
-                if check(frame) {
+                if frame.layout.code != "camera-crew" && check(frame) {
                     return *at;
                 }
             }

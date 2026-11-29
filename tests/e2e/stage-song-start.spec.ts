@@ -48,6 +48,7 @@ let server: ServerHandle | undefined;
 let ableSet: MockAbleSetHandle | undefined;
 let baseURL = "";
 let oscPort = 0;
+let libraryId = "";
 const presentationIds: Record<string, { id: string; slides: string[] }> = {};
 
 test.describe.configure({ timeout: 180_000 });
@@ -72,6 +73,7 @@ test.beforeAll(async ({}, testInfo) => {
   ableSet.setSetlist(SETLIST, ALPHA);
 
   const library = await api("/libraries", "POST", { name: LIBRARY });
+  libraryId = library.id;
   for (const [i, name] of [ALPHA, BETA, GAMMA].entries()) {
     const word = WORDS[i];
     // The shape of the six songs of 29.11: slide 0 has no text, only the
@@ -462,7 +464,7 @@ test("a song AbleSet names for a moment does not cost the text on the stage", as
   ableSet!.nameOnce(BETA);
   // The stage was cleared for Beta, then Alpha's line is back.
   await expect
-    .poll(async () => (await stage.recorded()).some((state) => state.song.includes("beta")))
+    .poll(async () => (await stage.recordedPage()).some((state) => state.song.includes("beta")))
     .toBe(true);
   await stage.expectBoxes({
     song: ALPHA,
@@ -492,6 +494,8 @@ test("a first note of a song Presenter lacks never blanks the operator's slide",
   await expect
     .poll(async () => (await api("/integrations/ableset/status")).lastSong?.prefix)
     .toBe("950");
+  // A change this recent would decide the note at once, without any wait.
+  await page.waitForTimeout(1800);
   // Nothing may change from here on, so record the display from this state.
   await recordPage(page);
   await stage.mark(0);
@@ -564,9 +568,10 @@ async function openOperator(page: Page) {
   await page.goto(new URL("/ui/operator", baseURL).toString(), { waitUntil: "domcontentloaded" });
   await page.waitForSelector('body[data-wasm-ready="true"]', { timeout: 30_000 });
   const worship = page.locator('[data-view-panel="worship"]');
-  await worship
-    .locator('[data-role="library-item"]', { hasText: LIBRARY })
-    .first()
+  // Only favourites are listed outside this dialog.
+  await page.locator('[data-role="library-more"]').click();
+  await page
+    .locator(`[data-role="library-row"][data-library-id="${libraryId}"] .operator__list-button`)
     .click();
   await expect(page.locator("body")).toHaveAttribute("data-mode", "live");
   const open = async (song: "alpha" | "beta" | "gamma") => {
@@ -655,8 +660,8 @@ test("the arrow keys do nothing while a song start is undecided", async ({ page 
     await operator.press("ArrowRight");
     await operator.press("ArrowLeft");
     await page.waitForTimeout(400);
-    expect(operator.stage.pending, "the keys came inside the wait").toBe(true);
     expect(operator.sent, "an arrow sent a slide during a song start").toEqual([]);
+    expect(operator.stage.pending, "the keys came inside the wait").toBe(true);
     expect(operator.console).toEqual([]);
   } finally {
     ableSet!.setLatency(0);
