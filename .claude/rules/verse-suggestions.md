@@ -34,8 +34,8 @@ paths:
   translation's.
 - **The list (core `suggestions.rs`):** newest first, ≤ 10, a card lives 180 s after its passage was LAST
   heard; an overlapping passage refreshes its card (same id); another mic within 20 s = `high`. A passage
-  on the wall today is marked `alreadyShown` (at add time from "Táto bohoslužba", and by
-  `record_shown_verse` → `mark_suggestions_shown`), never repeated.
+  on the wall today is marked `alreadyShown` (at add time from "Táto bohoslužba" AND the passage on the wall now — a sermon slide is never in that list —, and by
+  `record_shown_verse` → `mark_suggestions_shown` for EVERY show, a sermon slide too: `ShownVerse::of_broadcast`, SNV 29.11 Hosea 4:6), never repeated.
 - **Server (`state/bible_suggestions.rs`):** ONE task from `start_listen` (never validate mode) subscribes
   to the transcript hub (a lag = resubscribe, missed sentences are not detected) and ticks the expiry every
   5 s. Structures cached (`StructureCache`, re-read on a main-translation change or after 10 min; no main

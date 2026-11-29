@@ -182,7 +182,10 @@ impl AppState {
         }
         // After the reads: a show recorded meanwhile is found here (one
         // recorded after this read marks the card itself).
-        let shown = self.shown_verses_today().await;
+        let mut shown = self.shown_verses_today().await;
+        // The wall itself: a sermon's slide is never in "Táto bohoslužba".
+        let on_wall = self.bible.broadcast.read().await.clone();
+        shown.extend(on_wall.as_ref().and_then(ShownVerse::of_broadcast));
         {
             let mut list = self.bible.suggestions_lock();
             for (detection, text) in detections.iter().zip(texts) {
