@@ -49,8 +49,9 @@ with another device's.
 - **A proof, not an estimate** (`server_clock.rs`): a message stamped `r` that arrives proves the
   server's clock is at least `r`. So the page knows a lower bound `tappedAfter` for its tap:
   - before the tap: `r` + (time since it arrived) less 0.1 % drift and 5 ms, never below `r`;
-  - from every message after the tap: `r` − (age of the tap when it arrived) − 5 ms.
-  The higher one counts. A late message only makes it weaker. WHEN an event arrives says nothing:
+  - from every message after the tap: `r` − (age of the tap when it arrived) × 1.001 − 5 ms.
+  The higher one counts. Every measured time is counted with the 0.1 % drift in the direction
+  that claims less (`DRIFT`), the bound "made at the latest" of a refusal too. A late message only makes it weaker. WHEN an event arrives says nothing:
   never count arrivals, never use a "fresh enough" limit (both lost correct taps, see the
   scenarios).
 - **The server applies a tap (`WallOrder::judge`, pure, in presenter-core) only if:** it is for this
@@ -69,7 +70,23 @@ with another device's.
   tap just before it, so the wall stays as it is and the tablet says so; a second tap works at once.
 - **`performance.now()` may stop in sleep, `Date.now()` may be set.** Time since a message = the
   SMALLER elapsed time, the age of a tap = the LARGER one (`PageTime`). Both only weaken the proof.
-  Not covered: the tablet sleeps AND its clock is set back by as much within the 10 s.
+  A clock set back takes away the time since the page last heard the server, so its next tap may
+  be refused (not provable newer); the one after works.
+- **What the proof needs** (stated in `server_clock.rs`): the server's clock runs while it serves
+  (the server host never sleeps; a sleeping tablet is fine), and the page's clocks stay within
+  0.1 % of it while they run. Not covered: the tablet sleeps AND its clock is set back within one
+  tap (no clock measured the time). The simulation keeps to these limits and checks the proof
+  after every event.
+- **Which server runs: only an ANSWER switches** (`ServerClock::hear`). One presenter process
+  serves at a time. An answer to a request sent while the page knew server K, from another server,
+  comes from a newer one; it switches the page, but only while K is still the server it knows.
+  Anything else from another server (a live event, an answer overtaken by a switch) changes
+  nothing: it puts the page in doubt, and reads of `/bible/wall` sent AFTER it settle it (one at a
+  time, 1 / 2 / 4 / 8 s apart, `WallSender::settle`). A read sent before the doubt settles only
+  what was heard before it was sent. Never order servers by arrival, by their `now` or by a wall
+  clock. A tap needs no read: its request names K, the new server refuses it, that answer is the
+  proof. `/bible/wall` is `no-store`. Assumed: two presenter processes never serve one address at
+  once (the deploys stop the old one first, the validation run has its own port).
 - **A restart is not another device's change.** The new server refuses the old id, so nothing sent
   to the old one can apply; the page works out the bound on the new clock and sends the tap again.
   The wall starts empty, so the tap is shown unless someone changed it since the start. The one
@@ -83,13 +100,17 @@ with another device's.
   across the store, the live events and the Resolume hand-over: show, Clear, tapped or not. A path
   around it breaks the order AND lets a late tap win. It is taken first; nothing that holds another
   lock may wait for it, and **nothing under it may wait for a device**: `set_hosts` once held the
-  Resolume hosts lock while it waited for a full queue, which stopped every verse change. It now
-  sends the new configurations after that lock, in a task under `host_changes`, which no push takes.
+  Resolume hosts lock while it waited for a full queue, which stopped every verse change. A save
+  of the hosts is now ONE spawned task under `host_changes`, which no push takes
+  (`ResolumeRegistry::change_hosts`, `resolume-port-drift.md`).
 - **A tapped change runs in its own task (`change_wall_if_newest`).** An abort makes hyper drop the
   handler: a tap recorded but not shown would be confirmed on its retry. The clock is read under
   the lock.
 - **Memory:** 64 pages, and only an APPLIED tap takes a place, so a page is forgotten only after 64
   others changed the wall and its late taps fail the "anyone else" rule.
+- **An older server's answer is final** (after a rollback): exactly `{"success":true,…}` (200) to a
+  show and an empty 204 to a Clear mean "shown, order not checked": confirmed, never sent again.
+  The rollback steps say to reload open tablets.
 - **No `tap` in the body = the old behaviour**, whatever else is in it (operator, Companion, cached
   pages): always applied, same answer. A malformed `tap` is a 400; a malformed `previousTap` is only
   dropped. **A refusal is HTTP 200** (`applied: false`): a 4xx puts an error in the console.
@@ -101,8 +122,9 @@ with another device's.
 - **Every decision is in `state/wall_tap.rs`** (no browser types, every time is a parameter);
   `pages/tablet/wall_sender.rs` only owns the requests and the timers.
 - **Change the rules only with `wall_tap/scenarios.rs`**: it runs the REAL server order against the
-  REAL page in simulated time (delays, lost messages, restarts, sleep), 8 000 random timelines
-  included, and after every event `sim.rs` checks that the tap was really made between the page's
+  REAL page in simulated time (delays, lost messages, restarts, sleep, clock drift, a set
+  wall clock, pages that open at any time, late messages of earlier servers), 11 000 random
+  timelines included, and after every event `sim.rs` checks that the tap was really made between the page's
   two bounds. A new rule needs its scenario first. `cargo test --lib -- wall_tap server_clock` in
   `crates/presenter-ui`.
 - **One absolute deadline: 10 s from the tap** (`TAP_LIFETIME_MS`, the same for the server, which
@@ -110,8 +132,9 @@ with another device's.
   by a timer and when the page becomes visible. A timer is never trusted to be on time.
 - **Attempts:** the next one goes out after 2 s without an answer (the server needs 0–3 ms, a good
   link far under 300 ms: 2 s is "stalled"), or after a lost one with pauses of 250 / 500 / 1000 /
-  1000 … ms. Each is listened to for 4 s, so a link just over 2 s is no false failure and only about
-  two requests are open at once. Do not raise these to make a stall "work". The spec repeats
+  1000 … ms. Each is listened to for 4 s, so a link just over 2 s is no false failure. At most
+  three attempts of a tap are open at once (two for a slow link, one sent again at once after an
+  answer); the simulation checks it. Do not raise these to make a stall "work". The spec repeats
   2 s and 10 s.
 - **The limit is a race against a timer, not the abort** (`api/limited.rs`): Safari stops an aborted
   fetch only since 12.1 (iOS 12.2); 11.1–12.0 have an `AbortController` that stops nothing. Never

@@ -8,6 +8,7 @@ paths:
   - "crates/presenter-server/src/resolume/mod.rs"
   - "crates/presenter-server/src/resolume/driver.rs"
   - "crates/presenter-server/src/resolume/mapping_refresh.rs"
+  - "crates/presenter-server/src/state/integrations.rs"
 ---
 
 # Resolume port drift — never onto a port another host on the same machine owns (#813); tests use verified-free consecutive ports
@@ -93,9 +94,18 @@ clips. Arena has no instance id (every Arena answers `{"name": "Arena"}`), so
   `send` on a full queue: `set_hosts` holds the hosts lock every push needs,
   so it must never wait on a busy worker for this.
   `RefreshConfig` follows the same rule (#1009): it is sent after the hosts
-  lock is released, in a task that holds `host_changes` until it arrived, so
-  two saves stay in order and a lost HTTP client loses nothing. A removed
-  worker gets `Shutdown` with `try_send` and is aborted.
+  lock is released. A removed worker gets `Shutdown` with `try_send` and is
+  aborted.
+- **A save of the hosts is ONE task** (`ResolumeRegistry::change_hosts`,
+  #1009 second review): the database write, the read of the list, the update
+  and the delivery run in order under `host_changes`, in a spawned task. So a
+  client that disconnects loses nothing (its future is dropped, the task is
+  not), and a list is never applied after a newer one (each list is read
+  under the lock, after its own write). Every save goes through
+  `AppState::change_resolume_hosts`: create, update, delete and the startup
+  sync; a new endpoint that writes hosts must too. No push takes
+  `host_changes`, so verse changes never wait for a save. The port-drift
+  writer only persists an adopted port and never applies a list.
 - **Keep the order in `set_hosts`:** rebuild the table FIRST, then stop /
   refresh / notify / spawn. A worker spawned or refreshed before the rebuild
   checks against the old sibling set. `debug_assert!(port_claims.contains(id))`

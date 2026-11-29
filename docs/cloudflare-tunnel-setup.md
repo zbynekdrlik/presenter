@@ -68,7 +68,7 @@ Optional override: set `PRESENTER_LOCAL_PUBLIC_IP` in the service env to force a
 ## Deploy + verify
 
 1. Trigger a deploy (push to dev / merge to main / create a GitHub Release for PP).
-2. The "Install & configure cloudflared" step activates the tunnel. Later deploys leave it running as long as its token is the same (#1009, `scripts/deploy/ensure_cloudflared.sh`). When you change a token, change the repository secret: the next deploy installs it and puts it into a drop-in that carries the old one. A drop-in with a token of its own stops the step. If the new token does not work (truncated, revoked), the step fails and the old tunnel keeps running or is started again.
+2. The "Install & configure cloudflared" step activates the tunnel. Later deploys leave it running as long as its token is the same (#1009, `scripts/deploy/ensure_cloudflared.sh`). When you change a token, change the repository secret: the next deploy installs it and puts it into a drop-in that carries the old one. A drop-in with a token of its own stops the step. If the new token does not work (truncated, revoked), the step fails and the old tunnel keeps running or is started again (one systemd was still restarting is left retrying). Two deploys never change a tunnel at once (a lock on the host), and what `cloudflared` and `systemctl` print is in `/var/log/ensure-cloudflared.log` on the host (root only), not in the deploy log.
 3. From an external network (phone on cellular, not LAN), open `https://presenter-dev.newlevel.media` — page loads, "Add to home screen" installs the PWA as standalone.
 4. On the church LAN WiFi, reload the tablet — indicator should flip to `LAN`.
 
