@@ -177,6 +177,26 @@ test("a guest picks a language on a phone and hears the translation with its tex
     await page.locator('[data-role="guest-original-toggle"]').check();
     await expect(original).toBeVisible();
     await assertNoHorizontalOverflow(page);
+    // A sermon's worth of text (PP 29.11.2026: it ran off the screen and
+    // could not be scrolled): the transcript stays on the screen and scrolls.
+    const box = await transcript.evaluate((el) => {
+      for (let i = 0; i < 80; i += 1) {
+        const p = document.createElement("p");
+        p.textContent = `Line ${i} of a long sermon translated for the guests.`;
+        el.appendChild(p);
+      }
+      el.scrollTop = el.scrollHeight;
+      const rect = el.getBoundingClientRect();
+      return {
+        bottom: rect.bottom,
+        viewport: window.innerHeight,
+        scrolls: el.scrollHeight > el.clientHeight,
+        atEnd: el.scrollTop + el.clientHeight >= el.scrollHeight - 2,
+      };
+    });
+    expect(box.bottom).toBeLessThanOrEqual(box.viewport);
+    expect(box.scrolls).toBe(true);
+    expect(box.atEnd).toBe(true);
   } finally {
     await stopSender(sender);
   }
