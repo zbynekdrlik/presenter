@@ -54,6 +54,7 @@ use presenter_core::{BibleSlideOutput, ResolumeHost, ResolumeHostId};
 use presenter_persistence::{Repository, ResolumePushAuditEntry};
 use reqwest::Client;
 use serde::Serialize;
+use std::future::Future;
 use std::{
     collections::HashMap,
     sync::{Arc, OnceLock},
@@ -329,28 +330,44 @@ impl ResolumeRegistry {
 
     /// Start, reconfigure and stop the host workers. Returns once every
     /// worker has its new configuration in its queue.
-    ///
-    /// #1009: the hosts lock, which every push needs, is never held while
-    /// this waits for a worker's full queue: a show or Clear waits for
-    /// that lock while it holds the wall's order. The waiting is done by a
-    /// task, so a caller that goes away cannot lose a configuration.
     pub async fn set_hosts(&self, hosts: Vec<ResolumeHost>) {
-        let changes = self.host_changes.clone().lock_owned().await;
-        let refreshes = self.apply_hosts(hosts).await;
-        if refreshes.is_empty() {
-            return;
+        let set = self.change_hosts(|| async move { Ok(((), hosts)) }).await;
+        if let Err(err) = set {
+            error!(?err, "resolume host configurations were not delivered");
         }
-        let delivered = tokio::spawn(async move {
+    }
+
+    /// #1009: one save of the host list as ONE task, in order under
+    /// `host_changes`: `save` (the database write and the read of the list
+    /// after it), the update, and the delivery to the workers. It is
+    /// spawned, so a caller that goes away (a client that disconnects)
+    /// stops none of it, and a list is never applied after a newer one. A
+    /// refused save (`Err`) changes nothing.
+    ///
+    /// The hosts lock, which every push needs, is never held while this
+    /// waits for a worker's full queue: a show or Clear waits for that lock
+    /// while it holds the wall's order. No push takes `host_changes`.
+    pub async fn change_hosts<T, F, Fut>(&self, save: F) -> anyhow::Result<T>
+    where
+        F: FnOnce() -> Fut + Send + 'static,
+        Fut: Future<Output = anyhow::Result<(T, Vec<ResolumeHost>)>> + Send + 'static,
+        T: Send + 'static,
+    {
+        let registry = self.clone();
+        let task = tokio::spawn(async move {
+            let changes = registry.host_changes.clone().lock_owned().await;
+            let (saved, hosts) = save().await?;
+            let refreshes = registry.apply_hosts(hosts).await;
             let sends = refreshes.into_iter().map(|(command_tx, host)| async move {
                 // Closed: the worker has ended, nobody needs it.
                 let _ = command_tx.send(HostCommand::RefreshConfig(host)).await;
             });
             join_all(sends).await;
             drop(changes);
+            Ok(saved)
         });
-        if let Err(err) = delivered.await {
-            error!(?err, "resolume host configurations were not delivered");
-        }
+        task.await
+            .map_err(|err| anyhow::anyhow!("the resolume host save ended early: {err}"))?
     }
 
     /// What another save holds while its configurations are delivered.

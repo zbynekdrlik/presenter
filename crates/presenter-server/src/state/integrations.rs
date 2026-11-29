@@ -243,12 +243,13 @@ impl AppState {
         source: presenter_persistence::SettingsAuditSource,
         actor: &str,
     ) -> anyhow::Result<ResolumeHost> {
-        let host = self
-            .repository
-            .create_resolume_host(&draft, source, actor)
-            .await?;
-        self.sync_resolume_hosts().await?;
-        Ok(host)
+        let actor = actor.to_string();
+        self.change_resolume_hosts(move |repository| async move {
+            repository
+                .create_resolume_host(&draft, source, &actor)
+                .await
+        })
+        .await
     }
 
     pub async fn update_resolume_host(
@@ -258,12 +259,13 @@ impl AppState {
         source: presenter_persistence::SettingsAuditSource,
         actor: &str,
     ) -> anyhow::Result<ResolumeHost> {
-        let host = self
-            .repository
-            .update_resolume_host(id, &draft, source, actor)
-            .await?;
-        self.sync_resolume_hosts().await?;
-        Ok(host)
+        let actor = actor.to_string();
+        self.change_resolume_hosts(move |repository| async move {
+            repository
+                .update_resolume_host(id, &draft, source, &actor)
+                .await
+        })
+        .await
     }
 
     pub async fn delete_resolume_host(
@@ -272,22 +274,37 @@ impl AppState {
         source: presenter_persistence::SettingsAuditSource,
         actor: &str,
     ) -> anyhow::Result<()> {
-        self.repository
-            .delete_resolume_host(id, source, actor)
-            .await?;
-        self.sync_resolume_hosts().await
+        let actor = actor.to_string();
+        self.change_resolume_hosts(move |repository| async move {
+            repository.delete_resolume_host(id, source, &actor).await
+        })
+        .await
     }
 
     pub(super) async fn sync_resolume_hosts(&self) -> anyhow::Result<()> {
+        self.change_resolume_hosts(|_| async { Ok(()) }).await
+    }
+
+    /// #1009: `write`, the read of the list after it and the update of the
+    /// workers, as one ordered task (`ResolumeRegistry::change_hosts`).
+    async fn change_resolume_hosts<T, F, Fut>(&self, write: F) -> anyhow::Result<T>
+    where
+        F: FnOnce(presenter_persistence::Repository) -> Fut + Send + 'static,
+        Fut: std::future::Future<Output = anyhow::Result<T>> + Send + 'static,
+        T: Send + 'static,
+    {
         // #483: wire the DB-backed per-push audit writer before any host worker
         // is spawned, so each push persists a `resolume_push_audit` row and the
-        // cross-host perceived-latency line is emitted. Idempotent — only the
+        // cross-host perceived-latency line is emitted. Idempotent: only the
         // first call spawns the writer task.
         self.resolume_registry
             .attach_audit_writer(self.repository.clone());
-        let hosts = self.repository.list_resolume_hosts().await?;
-        self.resolume_registry.set_hosts(hosts).await;
-        Ok(())
+        let repository = self.repository.clone();
+        let save = move || async move {
+            let saved = write(repository.clone()).await?;
+            Ok((saved, repository.list_resolume_hosts().await?))
+        };
+        self.resolume_registry.change_hosts(save).await
     }
 
     // Android stage methods
