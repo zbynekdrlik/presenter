@@ -426,13 +426,14 @@ fn random_timeline(seed: u64) -> (Sim, Random) {
         let news = (!random.one_in(3)).then(|| random.below(4_000));
         sim.other_clear(100.0 + random.below(25_000), news);
     }
+    // Clocks within the limit, and either a sleep or a wall clock that is
+    // set either way. Both at once is beyond what two clocks can tell
+    // (`server_clock.rs`).
+    sim.drift(1.0 + (random.below(2_001) - 1_000.0) / 1_000_000.0);
     if random.one_in(4) {
         let from = 100.0 + random.below(20_000);
         sim.sleep(from, from + random.below(20_000));
-    }
-    // Clocks within the limit, and a clock that is set either way.
-    sim.drift(1.0 + (random.below(2_001) - 1_000.0) / 1_000_000.0);
-    if random.one_in(4) {
+    } else if random.one_in(3) {
         let by = random.below(7_200_000) - 3_600_000.0;
         sim.set_wall_clock(random.below(25_000), by);
     }
@@ -535,6 +536,11 @@ fn a_tap_works_after_any_restarts_and_late_messages() {
         let (mut taps, mut reads) = (random_link(seed), random_link(seed ^ 0xA5A5));
         sim.link(move |t| if t < CALM { taps(t) } else { link(10.0, 10.0) });
         sim.read_link(move |t| if t < CALM { reads(t) } else { link(10.0, 10.0) });
+        // A clock set back took away the time since the page last heard the
+        // server: its first tap may be refused (it cannot be proven newer).
+        if sim.wall_clock_set_back() {
+            sim.tap("first", 59_000.0);
+        }
         check_a_new_tap(&mut sim, &format!("seed {seed}"));
         check_the_rules(seed, &sim);
         late += sim.late;

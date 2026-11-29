@@ -263,7 +263,8 @@ fn an_answer_that_proves_the_tap_newer_sends_it_again_at_once() {
     let step = taps.finish(seq, 1, end, at(60_040.0));
     assert_eq!(step, send(1, 0));
     let again = taps.attempt(seq, 1, at(60_040.0)).expect("sent again");
-    assert_eq!(again.tap.tapped_after, 160_030 - 40 - 5);
+    // The age counts 0.1 % longer (the drift), rounded down.
+    assert_eq!(again.tap.tapped_after, 160_030 - 40 - 5 - 1);
     assert!(again.tap.tapped_after >= 159_961);
 }
 
@@ -357,7 +358,7 @@ fn an_old_bound_expires_but_the_answer_proves_the_tap_young() {
     let end = refused(TapRefusal::Expired, (server_now + 20) as u64, 90_000);
     assert_eq!(taps.finish(seq, 1, end, at(now + 40.0)), send(1, 0));
     let again = taps.attempt(seq, 1, at(now + 40.0)).expect("sent again");
-    assert_eq!(again.tap.tapped_after, server_now + 20 - 40 - 5);
+    assert_eq!(again.tap.tapped_after, server_now + 20 - 40 - 5 - 1);
 }
 
 #[test]
@@ -462,7 +463,7 @@ fn a_restart_is_no_change_by_another_device_and_moves_the_tap_over() {
     assert_eq!(taps.check(at(1_500.0)), Step::Nothing);
     let sent = taps.attempt(seq, 1, at(1_500.0)).expect("a retry");
     assert_eq!(sent.tap.server_id, "server-2");
-    assert_eq!(sent.tap.tapped_after, 40 - 500 - 5);
+    assert_eq!(sent.tap.tapped_after, 40 - 500 - 5 - 1);
 
     // Again, before any answer. Nobody else changed anything in between.
     let news = WallState {

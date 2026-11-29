@@ -215,13 +215,19 @@ impl Sim {
 
     /// The page's clocks run `rate` times as fast as true time.
     pub fn drift(&mut self, rate: f64) {
-        assert!((rate - 1.0).abs() <= 0.001, "{rate}");
+        assert!((rate - 1.0).abs() <= 0.001 + 1e-12, "{rate}");
         self.rate = rate;
     }
 
     /// Someone sets the tablet's clock (`Date.now()`) by `by` at `at`.
     pub fn set_wall_clock(&mut self, at: f64, by: f64) {
         self.wall_set.push((at, by));
+    }
+
+    /// The wall clock was set back: from then on the page has no measure
+    /// of how much time passed until it hears the server again.
+    pub fn wall_clock_set_back(&self) -> bool {
+        self.wall_set.iter().any(|(_, by)| *by < 0.0)
     }
 
     pub fn run(&mut self) {
