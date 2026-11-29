@@ -242,16 +242,19 @@ fn a_request_for_the_old_server_never_applies_on_the_new_one() {
 
 // ── A late message of an earlier server (second review, A) ────────────────
 
-/// The page knows the running server again, and a new tap works at once.
-fn check_a_new_tap(sim: &mut Sim, what: &str) {
+/// A new tap at 60 s: does the page know the running server again, and was
+/// the tap shown at once? `Err` says what went wrong.
+fn a_new_tap(sim: &mut Sim) -> Result<(), String> {
     sim.tap("new", 60_000.0);
     sim.run();
-    let tap = sim.taps.last().expect("the new tap");
-    assert!(sim.knows_the_server(), "{what}");
-    assert_eq!(sim.wall.as_deref(), Some("new"), "{what}");
-    assert_eq!(tap.end, End::Shown, "{what}");
+    let tap = sim.taps.last().ok_or("no tap")?;
     let took = tap.ended_at - tap.at;
-    assert!(took <= 100.0, "{what}: {took} ms");
+    match (sim.knows_the_server(), sim.wall.as_deref(), &tap.end) {
+        (true, Some("new"), End::Shown) if took <= 100.0 => Ok(()),
+        (knows, wall, end) => Err(format!(
+            "knows the server: {knows}, wall {wall:?}, tap {end:?} after {took} ms"
+        )),
+    }
 }
 
 #[test]
@@ -261,7 +264,7 @@ fn a_late_read_from_before_a_restart_does_not_bring_the_old_server_back() {
     sim.open(1_000.0);
     sim.read_link(|t| link(10.0, if t < 1_500.0 { 5_000.0 } else { 10.0 }));
     sim.restart(1_500.0, 2_000.0);
-    check_a_new_tap(&mut sim, "one restart");
+    assert_eq!(a_new_tap(&mut sim), Ok(()), "one restart");
 }
 
 #[test]
@@ -271,7 +274,7 @@ fn a_late_read_from_between_two_restarts_does_not_replace_the_newest_server() {
     sim.restart(1_000.0, 1_500.0);
     sim.read_link(|t| link(10.0, if t < 2_500.0 { 5_000.0 } else { 10.0 }));
     sim.restart(2_500.0, 3_000.0);
-    check_a_new_tap(&mut sim, "two restarts");
+    assert_eq!(a_new_tap(&mut sim), Ok(()), "two restarts");
 }
 
 #[test]
@@ -281,7 +284,7 @@ fn a_late_event_from_between_two_restarts_does_not_replace_the_newest_server() {
         sim.restart(1_000.0, 1_100.0);
         sim.other_clear(1_200.0, Some(delay));
         sim.restart(1_300.0, 1_400.0);
-        check_a_new_tap(&mut sim, &format!("an event {delay} ms late"));
+        assert_eq!(a_new_tap(&mut sim), Ok(()), "an event {delay} ms late");
     }
 }
 
@@ -299,7 +302,11 @@ fn the_server_may_be_replaced_while_the_page_asks_which_one_runs() {
         t if t < 2_000.0 => LOST,
         _ => link(10.0, 10.0),
     });
-    check_a_new_tap(&mut sim, "replaced while the read was on its way");
+    assert_eq!(
+        a_new_tap(&mut sim),
+        Ok(()),
+        "replaced while the read was on its way"
+    );
 }
 
 #[test]
@@ -546,7 +553,7 @@ fn a_tap_works_after_any_restarts_and_late_messages() {
         if sim.wall_clock_set_back() {
             sim.tap("first", 59_000.0);
         }
-        check_a_new_tap(&mut sim, &format!("seed {seed}"));
+        assert_eq!(a_new_tap(&mut sim), Ok(()), "seed {seed}");
         check_the_rules(seed, &sim);
         late += sim.late;
     }
