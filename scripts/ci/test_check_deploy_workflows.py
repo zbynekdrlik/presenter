@@ -788,7 +788,9 @@ class TunnelRestartTest(unittest.TestCase):
                     document = yaml.safe_load(_normalize(TUNNEL_STEP))
                     put(document, spelling)
                     found = [v.message for v in cdw.check_workflow("wf.yml", document)]
-                    self.assertTrue(any("CLOUDFLARED_CREDS" in m for m in found), found)
+                    # `toJSON(secrets)` is invariant 7's: it forbids it everywhere.
+                    wanted = "_API_KEY" if "toJSON" in spelling else "CLOUDFLARED_CREDS"
+                    self.assertTrue(any(wanted in m for m in found), found)
 
     def test_a_tracing_shell_around_the_tunnel_step_is_flagged(self) -> None:
         for where, key, value in (

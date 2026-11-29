@@ -76,9 +76,13 @@ until that swap step, ``<deploy dir>/ingest_bibles`` and
    the public hostname during the service. Only
    ``scripts/deploy/ensure_cloudflared.sh`` does it, and only when the token
    changed or the tunnel is not running. A step that carries a
-   ``CLOUDFLARED_CREDS*`` secret pipes the token and that script into
-   ``sudo bash -s`` over ssh stdin, and uses the token nowhere else (no ssh
-   argument, no echo, no ``set -x``).
+   ``CLOUDFLARED_CREDS*`` secret is EXACTLY one of the approved ones
+   (``TUNNEL_STEPS`` below: name, ``if``, ``env`` and ``run``, nothing else):
+   the token and that script go into ``sudo bash -s`` over ssh stdin. As in
+   invariant 7 this compares shapes on purpose: a token leaks in more ways
+   than a pattern can list (``printenv``, ``declare -p``, a tracing shell).
+   The secret is in no other step, job key or workflow key, and nothing
+   around the step traces or replaces its shell.
 
 Usage: check_deploy_workflows.py [WORKFLOW.yml ...]
        (default: every .github/workflows/*.yml)
@@ -162,20 +166,61 @@ TUNNEL_TOUCH_RE = re.compile(
     r"|\bservice\s+cloudflared\S*\s+(?:stop|restart|reload|force-reload)\b"
     r"|\b(?:pkill|killall)\b[^\n;&|]*\bcloudflared"
 )
-TUNNEL_SECRET_RE = re.compile(r"CLOUDFLARED_CREDS", re.IGNORECASE)
-# The one way a token leaves a step, compared after the indentation is removed.
-TUNNEL_PIPE_RE = re.compile(
-    r"^\{\nprintf 'CLOUDFLARED_TOKEN=%q\\n' \"\$TUNNEL_TOKEN\"\n"
-    r"cat scripts/deploy/ensure_cloudflared\.sh\n"
-    r"\} \| ssh deploy-target \"sudo bash -s -- (?:service|prba \$\{\{ env\.ETC_DIR \}\} /tmp/cloudflared-prba\.service)\"$",
-    re.MULTILINE,
-)
-# What else a step may do with a token: pick the site's own, refuse an empty one.
-TUNNEL_TOKEN_USE_RE = re.compile(
-    r'^(?:SNV|PP)\) TUNNEL_TOKEN="\$TOKEN_(?:PROD|PP)"; SECRET_NAME=\w+ ;;$|^if \[ -z "\$TUNNEL_TOKEN" \]; then$',
-    re.MULTILINE,
-)
-XTRACE_RE = re.compile(r"\bset\s+(?:-\w+\s+)*-\w*x|\bset\s+-o\s+xtrace|\bbash\s+-\w*x")
+# Any spelling GitHub accepts. `toJSON(secrets)`, which holds them all, is
+# already forbidden everywhere by invariant 7.
+TUNNEL_SECRET_RE = re.compile(r"secrets\s*(?:\.\s*|\[\s*['\"])CLOUDFLARED_CREDS", re.IGNORECASE)
+_INSTALL_NAME = "Install & configure cloudflared (skipped if vars unset)"
+_EMPTY_CHECK = """if [ -z "$TUNNEL_TOKEN" ]; then
+echo "::error::<SECRET> secret is empty. Register the tunnel token in repo settings."
+exit 1
+fi
+"""
+_PIPE = """{
+printf 'CLOUDFLARED_TOKEN=%q\\n' "$TUNNEL_TOKEN"
+cat scripts/deploy/ensure_cloudflared.sh
+} | ssh deploy-target "sudo bash -s -- <ARGS>"
+"""
+# The only steps that may hold a tunnel token: deploy-site.yml's two and
+# pipeline.yml's. `run` is compared line by line without the indentation;
+# change a step and its copy here together, in review.
+TUNNEL_STEPS: list[dict[str, Any]] = [
+    {
+        "name": _INSTALL_NAME,
+        "if": "${{ inputs.site == 'SNV' && vars.CLOUDFLARED_TUNNEL_ID_PROD != '' && vars.CLOUDFLARED_HOSTNAME_PROD != ''"
+        " || inputs.site == 'PP' && vars.CLOUDFLARED_TUNNEL_ID_PP != '' && vars.CLOUDFLARED_HOSTNAME_PP != '' }}",
+        "env": {
+            "SITE_NAME": "${{ inputs.site }}",
+            "TOKEN_PROD": "${{ inputs.site == 'SNV' && secrets.CLOUDFLARED_CREDS_PROD || '' }}",
+            "TOKEN_PP": "${{ inputs.site == 'PP' && secrets.CLOUDFLARED_CREDS_PP || '' }}",
+        },
+        "run": """set -euo pipefail
+case "$SITE_NAME" in
+SNV) TUNNEL_TOKEN="$TOKEN_PROD"; SECRET_NAME=CLOUDFLARED_CREDS_PROD ;;
+PP) TUNNEL_TOKEN="$TOKEN_PP"; SECRET_NAME=CLOUDFLARED_CREDS_PP ;;
+*) echo "::error::no cloudflared service tunnel for site $SITE_NAME"; exit 1 ;;
+esac
+"""
+        + _EMPTY_CHECK.replace("<SECRET>", "$SECRET_NAME")
+        + _PIPE.replace("<ARGS>", "service"),
+    },
+    {
+        "name": "Configure the PRBA tunnel (skipped if vars unset)",
+        "if": "${{ inputs.site == 'PRBA' && vars.CLOUDFLARED_TUNNEL_ID_PRBA != '' && vars.CLOUDFLARED_HOSTNAME_PRBA != '' }}",
+        "env": {"TUNNEL_TOKEN": "${{ secrets.CLOUDFLARED_CREDS_PRBA }}"},
+        "run": "set -euo pipefail\n"
+        + _EMPTY_CHECK.replace("<SECRET>", "CLOUDFLARED_CREDS_PRBA")
+        + "scp -i ~/.ssh/id_deploy scripts/deploy/cloudflared-prba.service deploy-target:/tmp/cloudflared-prba.service\n"
+        + _PIPE.replace("<ARGS>", "prba ${{ env.ETC_DIR }} /tmp/cloudflared-prba.service"),
+    },
+    {
+        "name": _INSTALL_NAME,
+        "if": "${{ vars.CLOUDFLARED_TUNNEL_ID_DEV != '' && vars.CLOUDFLARED_HOSTNAME_DEV != '' }}",
+        "env": {"TUNNEL_TOKEN": "${{ secrets.CLOUDFLARED_CREDS_DEV }}"},
+        "run": "set -euo pipefail\n"
+        + _EMPTY_CHECK.replace("<SECRET>", "CLOUDFLARED_CREDS_DEV")
+        + _PIPE.replace("<ARGS>", "service"),
+    },
+]
 
 # Words that run a LATER word as the command:
 # wrapper -> (options that take an argument, positional words before the command).
@@ -508,15 +553,15 @@ def _listen_step_problem(step: dict[str, Any]) -> str | None:
     return None
 
 
-def _carries_secret(value: Any) -> bool:
-    """Does this YAML value reach a listening secret (any spelling GitHub accepts)?
+def _carries_secret(value: Any, secret: re.Pattern[str] = LISTEN_SECRET_RE) -> bool:
+    """Does this YAML value reach the secret (any spelling GitHub accepts)?
     Every key and scalar is searched as its own text (a `repr` would escape the
     quotes of `secrets['…']`)."""
     if isinstance(value, dict):
-        return any(_carries_secret(key) or _carries_secret(item) for key, item in value.items())
+        return any(_carries_secret(key, secret) or _carries_secret(item, secret) for key, item in value.items())
     if isinstance(value, list):
-        return any(_carries_secret(item) for item in value)
-    return bool(LISTEN_SECRET_RE.search(str(value)))
+        return any(_carries_secret(item, secret) for item in value)
+    return bool(secret.search(str(value)))
 
 
 def _trace_settings(where: str, holder: dict[str, Any]) -> list[str]:
@@ -567,36 +612,46 @@ def check_workflow_secret(workflow: str, document: dict[Any, Any]) -> list[Viola
     return []
 
 
-def _tunnel_step_problem(script: str) -> str | None:
-    """Why a step that carries a tunnel token may leak it or skip the script."""
-    lines = "\n".join(line.strip() for line in script.splitlines() if line.strip())
-    if not TUNNEL_PIPE_RE.search(lines):
-        return "does not pipe the token and scripts/deploy/ensure_cloudflared.sh into `sudo bash -s` the one allowed way (TUNNEL_PIPE_RE)"
-    rest = TUNNEL_TOKEN_USE_RE.sub("", TUNNEL_PIPE_RE.sub("", lines))
-    if re.search(r"TUNNEL_TOKEN|TOKEN_(?:PROD|PP)\b", rest):
-        return "uses the token outside the pipe into ensure_cloudflared.sh"
-    if XTRACE_RE.search(lines):
-        return "traces its commands, and with them the token"
-    return None
+def _without_indentation(step: dict[str, Any]) -> dict[str, Any]:
+    """The step with only the indentation of its `run` removed: trailing
+    whitespace and blank lines stay, both can change what the shell reads."""
+    lines = [line.lstrip() for line in str(step.get("run", "")).strip("\n").splitlines()]
+    return {**step, "run": lines}
 
 
-def check_tunnels(workflow: str, job: str, spec: dict[str, Any]) -> list[Violation]:
-    """Invariant 8: only ensure_cloudflared.sh touches a tunnel (#1009)."""
+def check_tunnels(workflow: str, job: str, spec: dict[str, Any], document: dict[Any, Any]) -> list[Violation]:
+    """Invariant 8: only ensure_cloudflared.sh touches a tunnel, and only the
+    approved steps hold its token (#1009)."""
     violations: list[Violation] = []
+    approved = [_without_indentation(step) for step in TUNNEL_STEPS]
+    carriers: list[str] = []
     for index, step in enumerate(spec.get("steps") or []):
         if not isinstance(step, dict):
             continue
-        script = _script(step)
         name = _step_name(step, index)
-        if TUNNEL_TOUCH_RE.search(script):
+        carries = _carries_secret(step, TUNNEL_SECRET_RE)
+        if carries:
+            carriers.append(name)
+        if TUNNEL_TOUCH_RE.search(_script(step)):
             violations.append(Violation(workflow, job, name, "reinstalls, restarts or stops a Cloudflare tunnel on every run, which cuts the public hostname (90 s on 2026-11-29) — use scripts/deploy/ensure_cloudflared.sh, which leaves a running tunnel with an unchanged token alone (#1009)"))
-            continue
-        in_script = re.search(r"secrets\W+CLOUDFLARED_CREDS", script, re.IGNORECASE)
-        if in_script or TUNNEL_SECRET_RE.search(str(step.get("env", ""))):
-            problem = _tunnel_step_problem(script)
-            if problem:
-                violations.append(Violation(workflow, job, name, f"carries a `CLOUDFLARED_CREDS` secret and {problem} (#1009)"))
+        elif carries and _without_indentation(step) not in approved:
+            violations.append(Violation(workflow, job, name, "carries a `CLOUDFLARED_CREDS` secret but is not exactly one of the approved steps (TUNNEL_STEPS in check_deploy_workflows.py: name, if, env, run and nothing else) — change both together, in review (#1009)"))
+    outside_steps = {key: value for key, value in spec.items() if key != "steps"}
+    if _carries_secret(outside_steps, TUNNEL_SECRET_RE):
+        violations.append(Violation(workflow, job, "job", "the job's own keys carry a `CLOUDFLARED_CREDS` secret — every step would see the token (#1009)"))
+    if carriers:
+        traces = _trace_settings("job", spec) + _trace_settings("workflow", document)
+        if traces:
+            violations.append(Violation(workflow, job, carriers[0], f"runs a tunnel token step under {', '.join(traces)} — a traced or replaced shell prints the token (#1009)"))
     return violations
+
+
+def check_workflow_tunnel_secret(workflow: str, document: dict[Any, Any]) -> list[Violation]:
+    """Invariant 8: a tunnel token never sits in workflow-level keys."""
+    outside_jobs = {key: value for key, value in document.items() if key != "jobs"}
+    if _carries_secret(outside_jobs, TUNNEL_SECRET_RE):
+        return [Violation(workflow, "workflow", "env", "workflow-level keys carry a `CLOUDFLARED_CREDS` secret — every job would see the token (#1009)")]
+    return []
 
 
 def check_workflow(path: str, document: Any) -> list[Violation]:
@@ -605,12 +660,13 @@ def check_workflow(path: str, document: Any) -> list[Violation]:
     jobs = document.get("jobs") or {}
     on_dev_push = _runs_on_dev_push(document)
     violations: list[Violation] = check_workflow_secret(path, document)
+    violations.extend(check_workflow_tunnel_secret(path, document))
     for job, spec in jobs.items():
         if isinstance(spec, dict):
             violations.extend(check_job(path, str(job), spec))
             violations.extend(check_staged_tools(path, str(job), spec))
             violations.extend(check_runner_image(path, str(job), spec))
-            violations.extend(check_tunnels(path, str(job), spec))
+            violations.extend(check_tunnels(path, str(job), spec, document))
             violations.extend(check_listen_env(path, str(job), spec, document))
             if on_dev_push:
                 violations.extend(check_companion_deploys(path, str(job), spec))
