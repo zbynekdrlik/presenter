@@ -285,6 +285,10 @@ impl WallTaps {
 }
 
 #[cfg(test)]
+mod scenarios;
+#[cfg(test)]
+mod sim;
+#[cfg(test)]
 mod tests {
     use super::*;
     use presenter_core::bible::wall_tap::TapSource;
