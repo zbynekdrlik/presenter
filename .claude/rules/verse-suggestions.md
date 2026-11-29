@@ -63,6 +63,10 @@ paths:
   ("Numbers one two three four"). ASR digits keep counting before a word ("John 10 10 says"). `heard_around`
   cuts only at char boundaries (a U+00A0 before the reference once panicked the task). The task is
   supervised (a panicked pass restarts after 5 s, WARN).
-- **Transcript sentence end (core `transcript.rs::ends_sentence`):** a `.` after a standalone 1–3 digit
-  number is a Slovak ordinal ("28. verš", "2. Korinťanom"), not a sentence end — closing there split a
-  reference and read "Korinťanom 5" as 1 Corinthians.
+- **A sentence cut after "N." (the assembler closes at every `.`, keep it so: a card must not wait for
+  the next sentence):** the detector carries a sentence ending with a standalone 1–3 digit number + dot per
+  mic and reads it with that mic's next sentence within 10 s (`CARRY_WINDOW_SECS`), keeping only references
+  that run into the new sentence ("Čítame 2." + "Korinťanom 5, 17." = 2 Kor, never 1 Kor). In the lexer
+  "N." is an ordinal only before a LOWER-case word ("28. verš"); before a capital the dot stays a Stop and
+  `book_at` reads a digit + adjacent dot as the book's ordinal ("2. Korinťanom"), so "John 3. Verse 16"
+  keeps JHN 3 and the relative 3:16.
