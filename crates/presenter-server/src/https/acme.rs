@@ -384,6 +384,7 @@ impl AcmeClient {
         Account::builder_with_http(Box::new(CaHttp {
             http: self.http.clone(),
             retry_after: Arc::clone(&self.retry_after),
+            directory: self.directory.clone(),
         }))
     }
 }
@@ -440,6 +441,8 @@ async fn refusal(order: &mut Order) -> String {
 struct CaHttp {
     http: reqwest::Client,
     retry_after: Arc<AtomicU64>,
+    /// The directory URL: its answer is checked strictly.
+    directory: String,
 }
 
 impl HttpClient for CaHttp {
@@ -448,9 +451,12 @@ impl HttpClient for CaHttp {
         request: Request<BodyWrapper<Bytes>>,
     ) -> Pin<Box<dyn Future<Output = Result<BytesResponse, instant_acme::Error>> + Send>> {
         let (http, retry_after) = (self.http.clone(), Arc::clone(&self.retry_after));
+        let directory = self.directory.parse::<axum::http::Uri>().ok();
         Box::pin(async move {
             let other = |err| instant_acme::Error::Other(http_error(err).into());
             let (parts, body) = request.into_parts();
+            let is_directory =
+                parts.method == axum::http::Method::GET && Some(&parts.uri) == directory.as_ref();
             let body = axum::body::to_bytes(axum::body::Body::new(body), usize::MAX)
                 .await
                 .map_err(|err| instant_acme::Error::Other(err.into()))?;
@@ -475,7 +481,11 @@ impl HttpClient for CaHttp {
                 }
             }
             let body = response.bytes().await.map_err(other)?;
-            check_directory(&body).map_err(|why| instant_acme::Error::Other(why.into()))?;
+            let checked = match is_directory {
+                true => check_directory(&body),
+                false => check_other(&body),
+            };
+            checked.map_err(|why| instant_acme::Error::Other(why.into()))?;
             let mut answer = Response::new(());
             *answer.status_mut() = status;
             *answer.headers_mut() = headers;
@@ -488,16 +498,29 @@ impl HttpClient for CaHttp {
     }
 }
 
-/// Refuse a directory answer (the one with a newNonce) that holds a URL
-/// instant-acme cannot use; every other answer passes.
+/// The directory answer: only a plain JSON object with a newNonce, every URL
+/// in it usable. serde reads instant-acme's directory from an array too, and
+/// skips a field `serde_json::Value` cannot hold (`1e999`): both would reach its
+/// `.expect` on the newNonce URL (a panic, which aborts the server).
 fn check_directory(body: &[u8]) -> Result<(), String> {
-    let Ok(Value::Object(answer)) = serde_json::from_slice(body) else {
-        return Ok(());
-    };
-    if !answer.contains_key("newNonce") {
-        return Ok(());
+    let answer: serde_json::Map<String, Value> = serde_json::from_slice(body)
+        .map_err(|_| "the CA's directory is not a plain JSON object".to_string())?;
+    if !answer.get("newNonce").is_some_and(Value::is_string) {
+        return Err("the CA's directory has no newNonce URL".to_string());
     }
-    for (key, value) in &answer {
+    check_urls(&answer)
+}
+
+/// Any other answer that looks like a directory is checked the same way.
+fn check_other(body: &[u8]) -> Result<(), String> {
+    match serde_json::from_slice(body) {
+        Ok(Value::Object(answer)) if answer.contains_key("newNonce") => check_urls(&answer),
+        _ => Ok(()),
+    }
+}
+
+fn check_urls(answer: &serde_json::Map<String, Value>) -> Result<(), String> {
+    for (key, value) in answer {
         if value.as_str().is_some_and(|url| !is_request_url(url)) {
             return Err(format!("the CA's directory has an unusable {key} URL"));
         }
