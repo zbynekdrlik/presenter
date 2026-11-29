@@ -18,6 +18,7 @@ pub mod operator;
 pub mod phone_shell;
 pub mod sermon_edit;
 pub mod sermon_list;
+pub mod server_clock;
 pub mod session;
 pub mod slide_columns;
 pub mod song_load;
@@ -34,6 +35,7 @@ pub mod study_word;
 pub mod tablet;
 pub mod ui_usage;
 pub mod view_nav;
+pub mod wall_tap;
 
 use leptos::prelude::*;
 use presenter_core::{

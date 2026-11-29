@@ -4,7 +4,10 @@ Wants=network-online.target
 After=network-online.target
 
 [Service]
-Type=simple
+# Started only once it is connected (cloudflared reports "ready" then), so a deploy notices a
+# revoked token (#1009). The same values as cloudflared's own unit.
+Type=notify
+TimeoutStartSec=15
 # The token (TUNNEL_TOKEN=...) is written by deploy-site.yml, 0600 root-only — never committed.
 EnvironmentFile=/etc/presenter-prba/cloudflared.env
 # deploy-site.yml rewrites this line to the host's cloudflared path.

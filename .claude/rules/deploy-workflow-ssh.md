@@ -6,6 +6,7 @@ paths:
   - ".github/workflows/release.yml"
   - ".github/workflows/import-data.yml"
   - "scripts/ci/check_deploy_workflows.py"
+  - "scripts/deploy/ensure_cloudflared.sh"
 ---
 
 # Deploy workflow SSH alias safety (#795)
@@ -78,6 +79,65 @@ the PREVIOUS job's alias — SNV prod (10.77.9.205). Harmless only because auth 
   local HTTPS" of deploy-site.yml (`if: inputs.hardware`, before the start), equal to `TLS_STEP_ENV` /
   `TLS_STEP_RUN` in the checker. It writes the 0600 `tls.env` only when the site's `tls_name` is set, and
   removes the file otherwise. `test_deploy_site_workflow.py` runs the real script with a fake `ssh`.
+- **A deploy never restarts a running tunnel whose token did not change** (invariant 9, #1009). On
+  2026-11-29 the unconditional `cloudflared service uninstall` + `install` hung for 90 s and cut the
+  public hostname during the service. Only `scripts/deploy/ensure_cloudflared.sh` touches a tunnel:
+  - It leaves the tunnel alone when it is active and BOTH the running process (`/proc/<pid>`) and
+    the next start (systemd's merged `ExecStart` + `Environment`, so after the drop-ins) use the
+    configured token. Never compare the unit file: the SNV drop-in replaces `ExecStart`
+    (`--protocol http2`) and carries the token itself.
+  - **Two formats.** Since 2026.7.2 `cloudflared service install` writes `/etc/cloudflared/token`
+    (0600) and starts with `--token-file`; before that the unit has `--token`. `service uninstall`
+    deletes that file. The script reads a token in cloudflared's own order: `--token` /
+    `TUNNEL_TOKEN`, else `--token-file` / `TUNNEL_TOKEN_FILE`.
+  - **A file with the right token does not prove that the process read it.** It must be unchanged
+    since the process started: its ctime is before the start systemd recorded AND before the one
+    counted back from now with the kernel's start time of the process (`/proc/<pid>/stat` field 22,
+    clock ticks since boot, read after the LAST `) ` because the name may hold brackets; two ticks
+    of margin), so a clock set after boot cannot fake it. Never systemd's `…Monotonic` stamp: it
+    leaves out the time the host slept, `/proc/uptime` does not (a slept host restarted its tunnel
+    on every deploy). The limit: a clock set BACK after the start, by more than the time between the
+    file's change and the start, restarts a healthy tunnel once.
+  - **The token's structure is checked first** (base64 of a JSON object with `a`, `t`, `s`; JSON may
+    write `/` as `\/`): a truncated one changes nothing.
+  - **Every change can be undone.** Root-only copies of the unit, the update units, the drop-ins and
+    the token file are in `/run` while it runs and are always removed. On any failure the files go
+    back, the update timer is enabled and running as before, and the tunnel is put back as it was:
+    running OR being restarted by systemd (`activating`) is started again, and so is an enabled one
+    that had failed; one that cannot connect is left retrying (`Restart=on-failure`). The deploy
+    FAILS and the message says what happened ("running again" / "NOT running yet: systemd keeps
+    trying" / "NOT running" / "was not running before"). `systemctl is-active --quiet` alone counts
+    `activating` as stopped: read the state word.
+  - **A tunnel systemd is restarting is never reinstalled** when its next start uses the configured
+    token: the script waits for it (25 s: `RestartSec=5` + `TimeoutStartSec=15`) or starts it, and
+    fails without changing anything when it cannot connect.
+  - **One run at a time:** a root-only `flock` on `/run/ensure-cloudflared.lock`, taken before any
+    state is read and held to the end, the way back included; a run waits 180 s, then fails and
+    names the lock. The commands that can leave a process behind (`systemctl`, `cloudflared`,
+    `dpkg`, `wget`) get neither the lock nor the deploy's connection.
+  - **The commands' output goes to the root-only `/var/log/ensure-cloudflared.log`** (cut to its
+    newest 2000 lines at the start of every run, under the lock), only the
+    script's own lines also to the deploy. Ignoring SIGPIPE protects the script, NOT cloudflared:
+    Go dies on a write to a closed stdout/stderr whatever was ignored, so `service install` would
+    die half way when the deploy's connection was lost. Signals cannot stop the script half way.
+  - **A revoked but well-formed token** is noticed because the units are `Type=notify` and
+    cloudflared is "ready" only once it is connected. PRBA's own unit must stay `notify`; with
+    `simple` it counted as started without a connection.
+  - Token changed: a drop-in that repeats the INSTALLED token gets the new one in place and keeps
+    everything else. A drop-in with any other token, or with a token file of its own, stops the
+    step before anything is touched and is named. A drop-in is never deleted.
+  - PRBA had the same defect (`systemctl restart` on every deploy), so it uses the same script
+    (`prba` mode, its own unit and EnvironmentFile). It restarts only for a new token or unit, when
+    it is not running, or when the unit was written after its process started (a change that
+    stopped before its restart).
+  - The token and the script go through ssh stdin into `sudo bash -s`; the token is in no ssh
+    argument and no log. `cloudflared service install` still gets it as an argument (no other way).
+  - **Only the exact approved steps may hold a tunnel token** (`TUNNEL_STEPS` in the checker: name,
+    `if`, `env`, `run` and nothing else; change a step and its copy together). The secret is in no
+    other step, job key or workflow key, and nothing traces or replaces the shell around it.
+  - Tests: `python3 -m unittest discover -s scripts/deploy -p 'test_ensure_cloudflared.py'` (a host
+    model in place of `systemctl` / `cloudflared`, both formats; extend the model from
+    cloudflared's source, never from memory).
 
 ## One reusable site deploy (#918)
 

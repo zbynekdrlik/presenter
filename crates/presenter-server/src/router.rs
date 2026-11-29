@@ -161,6 +161,7 @@ pub fn build_router(state: AppState) -> Router {
             "/bible/trigger-slide",
             post(bible::broadcast::trigger_bible_slide),
         )
+        .route("/bible/wall", get(bible::broadcast::get_bible_wall))
         .route(
             "/bible/clear",
             post(bible::broadcast::clear_bible_broadcast),

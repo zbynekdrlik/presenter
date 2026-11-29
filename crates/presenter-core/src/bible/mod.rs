@@ -9,6 +9,8 @@ mod search_order;
 pub mod sermon;
 mod study_sources;
 mod translation;
+pub mod wall_order;
+pub mod wall_tap;
 
 pub use book_scope::BookScope;
 pub use canonical::{

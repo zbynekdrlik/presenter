@@ -1,4 +1,7 @@
+use super::limited::get_json_within;
 use super::{get_json, post_json, post_json_detail, post_json_refusal, post_no_content, ApiError};
+use crate::state::wall_tap::TapAction;
+use presenter_core::bible::wall_tap::{TapReport, WallState, WallTap};
 use presenter_core::bible::SearchOrder;
 use presenter_core::{
     BibleBroadcast, BiblePreferences, BiblePreferencesDraft, BibleSlideOutput, BibleTranslation,
@@ -160,6 +163,11 @@ pub async fn get_broadcast() -> Result<Option<BibleBroadcast>, ApiError> {
     get_json("/bible/active").await
 }
 
+/// [`get_broadcast`] with a time limit (#1009: the tablet's resync).
+pub async fn get_broadcast_within(limit_ms: u32) -> Result<Option<BibleBroadcast>, ApiError> {
+    get_json_within("/bible/active", limit_ms).await
+}
+
 pub async fn get_active_slide_output() -> Result<Option<BibleSlideOutput>, ApiError> {
     get_json("/bible/active-slide").await
 }
@@ -188,6 +196,37 @@ pub async fn shown_today() -> Result<Vec<ShownVerse>, ApiError> {
 pub async fn suggestions(
 ) -> Result<Vec<presenter_core::listen::detect::suggestions::SuggestionDto>, ApiError> {
     get_json("/bible/suggestions").await
+}
+
+/// The wall's newest change (#1009). Server endpoint: GET /bible/wall
+pub async fn get_wall(limit_ms: u32) -> Result<WallState, ApiError> {
+    get_json_within("/bible/wall", limit_ms).await
+}
+
+/// Where a tap is sent: the prepared slide's trigger, or Clear.
+pub fn tap_path(action: &TapAction) -> String {
+    match action {
+        TapAction::Show {
+            presentation_id,
+            slide_id,
+        } => format!("/bible/presentations/{presentation_id}/slides/{slide_id}/trigger"),
+        TapAction::Clear => "/bible/clear".to_string(),
+    }
+}
+
+/// The body of a tap's request.
+pub fn tap_body(tap: &WallTap, previous: Option<&TapReport>) -> serde_json::Result<String> {
+    #[derive(Serialize)]
+    #[serde(rename_all = "camelCase")]
+    struct TapBody<'a> {
+        tap: &'a WallTap,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        previous_tap: Option<&'a TapReport>,
+    }
+    serde_json::to_string(&TapBody {
+        tap,
+        previous_tap: previous,
+    })
 }
 
 /// Clear the current Bible broadcast. Server endpoint: POST /bible/clear
@@ -414,6 +453,13 @@ pub async fn list_presentations() -> Result<Vec<BiblePresentationSummary>, ApiEr
     get_json("/bible/presentations").await
 }
 
+/// [`list_presentations`] with a time limit (#1009: the tablet's poll).
+pub async fn list_presentations_within(
+    limit_ms: u32,
+) -> Result<Vec<BiblePresentationSummary>, ApiError> {
+    get_json_within("/bible/presentations", limit_ms).await
+}
+
 /// The archived presentations, most recently archived first (#874).
 /// Server: GET /bible/presentations?archived=true
 pub async fn list_archived_presentations() -> Result<Vec<BiblePresentationSummary>, ApiError> {
@@ -456,6 +502,14 @@ pub async fn create_presentation(name: &str) -> Result<BiblePresentationDetail, 
 /// Get a Bible presentation by ID. Server: GET /bible/presentations/{id}
 pub async fn get_presentation(id: &str) -> Result<BiblePresentationDetail, ApiError> {
     get_json(&format!("/bible/presentations/{id}")).await
+}
+
+/// [`get_presentation`] with a time limit (#1009: the tablet's poll).
+pub async fn get_presentation_within(
+    id: &str,
+    limit_ms: u32,
+) -> Result<BiblePresentationDetail, ApiError> {
+    get_json_within(&format!("/bible/presentations/{id}"), limit_ms).await
 }
 
 /// Rename a Bible presentation. Server: PATCH /bible/presentations/{id}
