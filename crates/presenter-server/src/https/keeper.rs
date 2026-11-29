@@ -303,17 +303,15 @@ impl Keeper {
         }
     }
 
-    /// Serve and store `certificate`, the new current one. The held one is
-    /// removed only once this one is stored: it may be the same one.
+    /// Serve and store `certificate`, the new current one. A held one is
+    /// over: its file goes once this one is stored (it may be the same one).
     fn replace(&mut self, certificate: Certificate) {
+        self.held = None;
+        self.held_unsaved = false;
+        self.serving_held = false;
         self.serve(certificate);
         self.unsaved = true;
         self.save_unsaved();
-        if self.unsaved {
-            self.held = None;
-        } else {
-            self.drop_held();
-        }
     }
 
     /// Put the chain's state on `/healthz`, and log a problem once a day.
@@ -530,6 +528,12 @@ impl Keeper {
             Ok(()) => {
                 self.unsaved = false;
                 self.certificate_error = None;
+                // Saved: whatever was held before is over, also after a restart.
+                if self.held.is_none() {
+                    if let Err(error) = self.store.remove_held() {
+                        tracing::warn!(target: LOG_TARGET, %error, "the held certificate's file could not be removed");
+                    }
+                }
             }
             Err(error) => {
                 tracing::error!(target: LOG_TARGET, %error, "the new certificate is served but could not be stored");
