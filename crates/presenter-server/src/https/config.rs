@@ -48,7 +48,8 @@ pub(crate) struct HttpsConfig {
     /// The one public name 443 answers (lower case).
     pub(crate) name: String,
     pub(crate) port: u16,
-    /// The folder of this CA directory's account, certificate and attempts.
+    /// The folder of the files for this CA directory AND this name: a new name
+    /// neither waits for the old name's certificate nor touches its files.
     pub(crate) dir: PathBuf,
     pub(crate) token: Option<Secret>,
     /// An e-mail address, so it never shows either.
@@ -135,12 +136,12 @@ fn parse_enabled(name: String, raw: &RawEnv, db_url: &str) -> Result<HttpsConfig
     let base = base_dir(raw.dir.clone(), db_url)
         .ok_or_else(|| format!("{DIR_VAR} is needed: the database is not a file"))?;
     Ok(HttpsConfig {
-        name,
         port,
-        dir: base.join(folder),
+        dir: base.join(folder).join(&name),
         token,
         contact,
         directory: directory.to_string(),
+        name,
     })
 }
 
@@ -252,7 +253,7 @@ mod tests {
         assert_eq!(config.directory, DEFAULT_DIRECTORY);
         assert_eq!(
             config.dir,
-            PathBuf::from("/opt/site/tls/acme-v02.api.letsencrypt.org")
+            PathBuf::from("/opt/site/tls/acme-v02.api.letsencrypt.org/app.example.org")
         );
         assert_eq!((config.token, config.contact), (None, None));
     }
@@ -265,12 +266,18 @@ mod tests {
         env.directory = Some("https://acme-staging-v02.api.letsencrypt.org/directory".into());
         assert_eq!(
             dir(&env),
-            PathBuf::from("/data/x/acme-staging-v02.api.letsencrypt.org")
+            PathBuf::from("/data/x/acme-staging-v02.api.letsencrypt.org/app.example.org")
         );
         env.directory = Some("http://127.0.0.1:14000/dir".into());
-        assert_eq!(dir(&env), PathBuf::from("/data/x/127.0.0.1_14000"));
+        assert_eq!(
+            dir(&env),
+            PathBuf::from("/data/x/127.0.0.1_14000/app.example.org")
+        );
         env.directory = Some("http://[::1]:14000/dir".into());
-        assert_eq!(dir(&env), PathBuf::from("/data/x/___1__14000"));
+        assert_eq!(
+            dir(&env),
+            PathBuf::from("/data/x/___1__14000/app.example.org")
+        );
     }
 
     #[test]

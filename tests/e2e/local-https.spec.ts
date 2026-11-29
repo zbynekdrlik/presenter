@@ -100,7 +100,7 @@ async function freePort(): Promise<number> {
 
 /**
  * In `dir`: a CA, its certificate for NAME where the server keeps its own
- * (`tls/<the directory's host_port>/certificate.pem`, key first), and the home
+ * (`tls/<the directory's host_port>/<NAME>/certificate.pem`, key first), and the home
  * folder of a browser that trusts the CA.
  */
 function makeCertificates(): void {
@@ -120,7 +120,7 @@ function makeCertificates(): void {
     ...["-CAcreateserial", "-days", "30", "-extfile", "leaf.ext", "-out", "leaf.pem"],
   );
   const read = (file: string) => readFileSync(path.join(dir, file), "utf8");
-  const store = path.join(dir, "tls", "127.0.0.1_9");
+  const store = path.join(dir, "tls", "127.0.0.1_9", NAME);
   mkdirSync(store, { recursive: true, mode: 0o700 });
   writeFileSync(
     path.join(store, "certificate.pem"),

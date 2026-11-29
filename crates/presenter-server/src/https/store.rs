@@ -1,5 +1,5 @@
 //! The files of the local HTTPS listener (#1011), in one private (0700) folder
-//! per CA directory:
+//! per CA directory and name:
 //!
 //! - `certificate.pem`: the key AND its chain in ONE file, so a crash can never
 //!   leave the key of one certificate next to the chain of another;
