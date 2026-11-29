@@ -49,6 +49,7 @@ mod types;
 
 use anyhow::anyhow;
 use chrono::{DateTime, Utc};
+use futures_util::future::join_all;
 use presenter_core::{BibleSlideOutput, ResolumeHost, ResolumeHostId};
 use presenter_persistence::{Repository, ResolumePushAuditEntry};
 use reqwest::Client;
@@ -58,7 +59,7 @@ use std::{
     sync::{Arc, OnceLock},
     time::{Duration, Instant},
 };
-use tokio::sync::{mpsc, RwLock};
+use tokio::sync::{mpsc, Mutex, RwLock};
 use tokio::task::JoinHandle;
 use tracing::{error, warn};
 use uuid::Uuid;
@@ -219,6 +220,10 @@ pub(crate) struct PortDriftEvent {
 pub struct ResolumeRegistry {
     client: Client,
     hosts: Arc<RwLock<HashMap<ResolumeHostId, HostEntry>>>,
+    /// #1009: one `set_hosts` at a time, until its workers have their new
+    /// configurations, so two saves reach a worker in order. No push
+    /// ever takes it, unlike `hosts`.
+    host_changes: Arc<Mutex<()>>,
     /// Non-blocking sink for per-push audit rows (#483). Set once via
     /// [`ResolumeRegistry::attach_audit_writer`] (the registry is constructed
     /// before the DB-backed writer is available, then the writer is attached
@@ -291,6 +296,7 @@ impl ResolumeRegistry {
         Ok(Self {
             client,
             hosts: Arc::new(RwLock::new(HashMap::new())),
+            host_changes: Arc::new(Mutex::new(())),
             audit_tx: Arc::new(OnceLock::new()),
             port_drift_tx: Arc::new(OnceLock::new()),
             port_claims: PortClaims::default(),
@@ -321,7 +327,39 @@ impl ResolumeRegistry {
         }
     }
 
+    /// Start, reconfigure and stop the host workers. Returns once every
+    /// worker has its new configuration in its queue.
+    ///
+    /// #1009: the hosts lock, which every push needs, is never held while
+    /// this waits for a worker's full queue: a show or Clear waits for
+    /// that lock while it holds the wall's order. The waiting is done by a
+    /// task, so a caller that goes away cannot lose a configuration.
     pub async fn set_hosts(&self, hosts: Vec<ResolumeHost>) {
+        let changes = self.host_changes.clone().lock_owned().await;
+        let refreshes = self.apply_hosts(hosts).await;
+        if refreshes.is_empty() {
+            return;
+        }
+        let delivered = tokio::spawn(async move {
+            let sends = refreshes.into_iter().map(|(command_tx, host)| async move {
+                // Closed: the worker has ended, nobody needs it.
+                let _ = command_tx.send(HostCommand::RefreshConfig(host)).await;
+            });
+            join_all(sends).await;
+            drop(changes);
+        });
+        if let Err(err) = delivered.await {
+            error!(?err, "resolume host configurations were not delivered");
+        }
+    }
+
+    /// Everything that needs the hosts lock and never waits for a worker;
+    /// returns the configurations that still have to be sent.
+    async fn apply_hosts(
+        &self,
+        hosts: Vec<ResolumeHost>,
+    ) -> Vec<(mpsc::Sender<HostCommand>, ResolumeHost)> {
+        let mut refreshes = Vec::new();
         let mut guard = self.hosts.write().await;
         let mut desired: HashMap<ResolumeHostId, ResolumeHost> =
             hosts.into_iter().map(|host| (host.id, host)).collect();
@@ -342,7 +380,8 @@ impl ResolumeRegistry {
         for id in existing_ids {
             if !desired.contains_key(&id) {
                 if let Some(entry) = guard.remove(&id) {
-                    let _ = entry.command_tx.send(HostCommand::Shutdown).await;
+                    // Never waits: the abort ends it, whatever is in its queue.
+                    let _ = entry.command_tx.try_send(HostCommand::Shutdown);
                     entry.handle.abort();
                 }
             }
@@ -357,10 +396,7 @@ impl ResolumeRegistry {
                             self.port_claims.contains(id),
                             "#813: the port claims are rebuilt before RefreshConfig"
                         );
-                        let _ = entry
-                            .command_tx
-                            .send(HostCommand::RefreshConfig(host.clone()))
-                            .await;
+                        refreshes.push((entry.command_tx.clone(), host.clone()));
                         entry.config = host;
                         continue;
                     }
@@ -378,6 +414,7 @@ impl ResolumeRegistry {
                 }
             }
         }
+        refreshes
     }
 
     /// #813: `PortClaims::rebuild` did not keep these persisted active ports:
