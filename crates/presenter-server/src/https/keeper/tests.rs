@@ -617,7 +617,8 @@ async fn an_unusable_or_deactivated_account_is_replaced_once_a_day_at_most() {
 
     // Again on the same day: no third account, and the way out is named.
     world.ca.deactivate_accounts();
-    let again = keeper.current.as_ref().expect("second").info.backstop();
+    // Past the day without orders after the second certificate.
+    let again = due + 2 * DAY;
     for look in 0..4 {
         keeper.step(again + look * 2 * 3600).await;
     }
