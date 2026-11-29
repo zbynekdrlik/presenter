@@ -35,6 +35,24 @@ pub(super) struct CertInfo {
     pub(super) root: String,
 }
 
+impl CertInfo {
+    pub(super) fn lifetime(&self) -> i64 {
+        self.not_after - self.not_before
+    }
+
+    /// When it is due without the CA's suggestion: a third is left.
+    pub(super) fn backstop(&self) -> i64 {
+        self.not_after - self.lifetime() / 3
+    }
+
+    /// From when an unrenewed certificate needs a person: an eighteenth of its
+    /// lifetime after it was due (5 days of 90, 2.5 of 45). It is due with a
+    /// sixth left at the latest, so at least a ninth is left then.
+    pub(super) fn warn_at(&self, due: Option<i64>) -> i64 {
+        due.unwrap_or_else(|| self.backstop()) + self.lifetime() / 18
+    }
+}
+
 impl fmt::Debug for Certificate {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Certificate")

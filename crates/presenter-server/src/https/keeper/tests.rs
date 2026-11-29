@@ -207,7 +207,7 @@ async fn a_due_certificate_is_renewed_and_names_the_old_one() {
     let start = now();
     keeper.step(start).await;
     let first = keeper.end().expect("first");
-    let due = backstop(&keeper.current.as_ref().expect("first").info);
+    let due = keeper.current.as_ref().expect("first").info.backstop();
     assert_eq!(keeper.step(due - 100).await, 100, "back when it is due");
     assert_eq!(world.orders(), 1);
     world.ca.with(|ca| ca.days = 100);
@@ -226,7 +226,7 @@ async fn a_failed_renewal_keeps_what_is_served_and_leaves_out_replaces_next_time
     let mut keeper = world.keeper();
     keeper.step(now()).await;
     let served = keeper.end();
-    let due = backstop(&keeper.current.as_ref().expect("first").info);
+    let due = keeper.current.as_ref().expect("first").info.backstop();
     world.refuse(409, "alreadyReplaced", None);
     assert!(about(keeper.step(due).await, 60));
     assert_eq!(keeper.end(), served);
@@ -462,7 +462,7 @@ async fn without_a_token_the_stored_certificate_is_served_and_nobody_is_asked() 
             .count()
     };
     assert_eq!(warnings(), 0, "nothing is due");
-    let due = backstop(&certificate.info);
+    let due = certificate.info.backstop();
     for look in 0..3 {
         assert_eq!(keeper.step(due + look).await, CHECK_EVERY);
     }
@@ -521,7 +521,7 @@ async fn an_unrenewed_certificate_is_an_error_once_a_day() {
         };
         events.iter().filter(is_error).count()
     };
-    let due = backstop(&certificate.info);
+    let due = certificate.info.backstop();
     keeper.step(due + DAY).await;
     assert_eq!(errors(), 0, "a renewal still has time");
     let warn = due + 6 * DAY;
@@ -594,7 +594,7 @@ fn change_account(world: &World, field: &str, value: &str) {
 async fn due_for_renewal(world: &World) -> (Keeper, i64) {
     let mut keeper = world.keeper();
     keeper.step(now()).await;
-    let due = backstop(&keeper.current.as_ref().expect("first").info);
+    let due = keeper.current.as_ref().expect("first").info.backstop();
     (keeper, due)
 }
 
@@ -617,7 +617,7 @@ async fn an_unusable_or_deactivated_account_is_replaced_once_a_day_at_most() {
 
     // Again on the same day: no third account, and the way out is named.
     world.ca.deactivate_accounts();
-    let again = backstop(&keeper.current.as_ref().expect("second").info);
+    let again = keeper.current.as_ref().expect("second").info.backstop();
     for look in 0..4 {
         keeper.step(again + look * 2 * 3600).await;
     }
@@ -669,7 +669,7 @@ async fn a_new_chain_old_devices_would_refuse_is_held_back_and_kept() {
     let mut keeper = trusting(&world, &good);
     keeper.step(now()).await;
     let first = keeper.end().expect("first");
-    let due = backstop(&keeper.current.as_ref().expect("first").info);
+    let due = keeper.current.as_ref().expect("first").info.backstop();
     assert_eq!(served_state(&keeper, due), "serving");
 
     let capture = crate::tracing_capture::Capture::install();
@@ -714,7 +714,7 @@ async fn a_good_chain_after_a_held_one_is_served_and_ends_it() {
     let mut keeper = trusting(&world, &good);
     keeper.step(now()).await;
     let first = keeper.end().expect("first");
-    let due = backstop(&keeper.current.as_ref().expect("first").info);
+    let due = keeper.current.as_ref().expect("first").info.backstop();
     let other = world.ca.with(|ca| {
         ca.days = 100;
         std::mem::replace(&mut ca.test_ca, TestCa::new())
@@ -739,7 +739,7 @@ async fn a_held_chain_takes_over_in_the_last_hour() {
     let mut keeper = trusting(&world, &good);
     keeper.step(now()).await;
     let first = keeper.end().expect("first");
-    let due = backstop(&keeper.current.as_ref().expect("first").info);
+    let due = keeper.current.as_ref().expect("first").info.backstop();
     world.ca.with(|ca| {
         ca.test_ca = TestCa::new();
         ca.days = 100;
@@ -775,7 +775,7 @@ async fn without_a_trusted_one_to_keep_the_new_chain_is_served_and_shown() {
     let first = keeper.end().expect("the first one is served");
     assert_eq!(served_state(&keeper, now()), "chainNotTrusted");
     assert_eq!(keeper.health(now())["ok"], false);
-    let due = backstop(&keeper.current.as_ref().expect("first").info);
+    let due = keeper.current.as_ref().expect("first").info.backstop();
     world.ca.with(|ca| ca.days = 100);
     keeper.step(due).await;
     assert!(keeper.end() > Some(first), "nothing trusted is lost");
@@ -790,7 +790,7 @@ async fn a_held_one_replaces_a_stored_one_that_cannot_be_used() {
     let good = ca_pem(&world);
     let mut keeper = trusting(&world, &good);
     keeper.step(now()).await;
-    let due = backstop(&keeper.current.as_ref().expect("first").info);
+    let due = keeper.current.as_ref().expect("first").info.backstop();
     world.ca.with(|ca| {
         ca.test_ca = TestCa::new();
         ca.days = 100;

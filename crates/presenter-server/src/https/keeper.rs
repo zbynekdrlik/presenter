@@ -64,16 +64,11 @@ fn wait_after(failure: &Failure, attempts: &Attempts) -> i64 {
     retry_delay(failures, failure.counted_by_ca).max(asked)
 }
 
-/// When the certificate is due without the CA's suggestion.
-fn backstop(info: &CertInfo) -> i64 {
-    info.not_after - (info.not_after - info.not_before) / 3
-}
-
 /// When it is due: the chosen moment of the CA's window, never later than with
 /// a sixth of the lifetime left (a window may be wrong, or old).
 fn due_at(info: &CertInfo, suggested: Option<i64>) -> i64 {
-    let latest = info.not_after - (info.not_after - info.not_before) / 6;
-    suggested.map_or_else(|| backstop(info), |at| at.min(latest))
+    let latest = info.not_after - info.lifetime() / 6;
+    suggested.map_or_else(|| info.backstop(), |at| at.min(latest))
 }
 
 /// A uniformly random moment of the window (RFC 9773 section 4.2).
@@ -111,6 +106,8 @@ pub(super) struct Keeper {
     unsaved: bool,
     ari: Ari,
     no_token_logged: bool,
+    /// Unix seconds of the last ERROR about the certificate's end.
+    expiry_logged: Option<i64>,
     /// Problems with the stored files, for `/healthz`.
     certificate_error: Option<String>,
     attempts_error: Option<String>,
@@ -137,6 +134,7 @@ impl Keeper {
             unsaved: false,
             ari: Ari::default(),
             no_token_logged: false,
+            expiry_logged: None,
             certificate_error: None,
             attempts_error: None,
         }
@@ -218,6 +216,7 @@ impl Keeper {
     pub(super) async fn step(&mut self, now: i64) -> i64 {
         self.save_unsaved();
         self.ask_ari(now).await;
+        self.warn_of_expiry(now);
         let attempts = match self.store.attempts() {
             Ok(attempts) => attempts,
             Err(error) => return self.no_store(&error),
@@ -244,6 +243,22 @@ impl Keeper {
             return (start - now).min(CHECK_EVERY);
         }
         self.attempt(attempts, now).await
+    }
+
+    /// One ERROR a day while the served certificate should have been renewed.
+    fn warn_of_expiry(&mut self, now: i64) {
+        let Some(info) = self.current.as_ref().map(|current| &current.info) else {
+            return;
+        };
+        let due = due_at(info, self.ari.chosen);
+        if now < info.warn_at(Some(due)) || !once_a_day(&mut self.expiry_logged, now) {
+            return;
+        }
+        tracing::error!(
+            target: LOG_TARGET, name = %self.name, not_after = info.not_after,
+            days_left = (info.not_after - now).div_euclid(DAY),
+            "the served certificate expires soon (or has expired) and was not renewed"
+        );
     }
 
     async fn attempt(&mut self, before: Attempts, now: i64) -> i64 {
@@ -396,6 +411,15 @@ fn not_before(attempts: &Attempts, now: i64) -> i64 {
         return now;
     }
     attempts.not_before
+}
+
+/// Whether a line that is logged once a day is due; notes it when it is.
+fn once_a_day(last: &mut Option<i64>, now: i64) -> bool {
+    if last.is_some_and(|at| (0..DAY).contains(&(now - at))) {
+        return false;
+    }
+    *last = Some(now);
+    true
 }
 
 /// The same reason again is a WARN only on the #484 power-of-two gate.

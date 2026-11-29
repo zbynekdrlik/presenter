@@ -85,7 +85,12 @@ impl HttpsStatus {
     pub(crate) fn to_json(&self, now: i64) -> Value {
         let inner = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(reason) = &inner.misconfigured {
-            return json!({ "state": "misconfigured", "error": reason });
+            return json!({
+                "state": "misconfigured",
+                "ok": false,
+                "problem": format!("misconfigured: {reason}"),
+                "error": reason,
+            });
         }
         let certificate = inner.certificate.as_ref().map(|info| {
             json!({
@@ -94,8 +99,20 @@ impl HttpsStatus {
                 "root": info.root,
             })
         });
+        let problems = inner.problems(now);
+        let texts: Vec<String> = problems
+            .iter()
+            .map(|(state, detail)| match detail {
+                Some(detail) => format!("{state}: {detail}"),
+                None => (*state).to_string(),
+            })
+            .chain(inner.store_error.clone())
+            .collect();
         json!({
-            "state": inner.state(now),
+            "state": problems.first().map_or("serving", |(state, _)| *state),
+            // For a monitor: whether a person is needed, and why.
+            "ok": texts.is_empty(),
+            "problem": (!texts.is_empty()).then(|| texts.join("; ")),
             "name": inner.name,
             "port": inner.port,
             "listenError": inner.listen_error,
@@ -113,13 +130,24 @@ impl HttpsStatus {
 }
 
 impl Inner {
-    fn state(&self, now: i64) -> &'static str {
-        match &self.certificate {
-            None => "noCertificate",
-            Some(_) if !self.listening => "notListening",
-            Some(info) if now >= info.not_after || now < info.not_before => "certificateNotValid",
-            Some(_) => "serving",
+    /// Everything that is wrong, the worst first: one problem never hides
+    /// another. Each is a state with its detail.
+    fn problems(&self, now: i64) -> Vec<(&'static str, Option<String>)> {
+        let mut problems = Vec::new();
+        let last_error = || self.renewal.last_error.clone();
+        let Some(info) = &self.certificate else {
+            problems.push(("noCertificate", last_error()));
+            return problems;
+        };
+        if !self.listening {
+            problems.push(("notListening", self.listen_error.clone()));
         }
+        if now >= info.not_after || now < info.not_before {
+            problems.push(("certificateNotValid", last_error()));
+        } else if now >= info.warn_at(self.renewal.due_at) {
+            problems.push(("certificateExpiring", last_error()));
+        }
+        problems
     }
 }
 
@@ -198,7 +226,10 @@ mod tests {
     fn a_bad_setting_shows_its_reason_only() {
         assert_eq!(
             HttpsStatus::misconfigured("the port").to_json(NOW),
-            json!({ "state": "misconfigured", "error": "the port" })
+            json!({
+                "state": "misconfigured", "ok": false,
+                "problem": "misconfigured: the port", "error": "the port",
+            })
         );
     }
 
