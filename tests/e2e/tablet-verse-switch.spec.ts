@@ -785,11 +785,19 @@ async function delayAnswers(tablet: Page, ms: number): Promise<{ answers: () => 
 test("the first tap of a page that knows nothing yet wins over slow answers", async ({
   browser,
 }) => {
+  const answerDelay = 1_100;
   await withRig(
     browser,
     1,
-    async ({ tablet, stage, sermon, card }) => {
-      await delayAnswers(tablet, 1_100);
+    async ({ tablet, stage, request, sermon, card, sockets, deaf }) => {
+      await delayAnswers(tablet, answerDelay);
+      // The last change before the tap is one the page never hears of. A tap
+      // within one slow answer of it cannot be proven newer and is refused
+      // (the documented limit), so it is made here, as fast as any setup
+      // can be, and the tap comes later than an answer takes.
+      deaf.add(sockets[sockets.length - 1]);
+      expect((await request.post("/bible/clear")).ok()).toBeTruthy();
+      await tablet.waitForTimeout(answerDelay + PERSON_REACTS_MS);
       await card(0).tap();
       await expect(verse(stage)).toHaveText(sermon.texts[0]);
       await expectOnWall(card(0));
