@@ -995,6 +995,33 @@ test("live events of other servers make the page read the wall, not too often", 
   });
 });
 
+test("an older server's answers are final: shown once, never sent again", async ({
+  browser,
+}) => {
+  await withRig(browser, 1, async ({ tablet, stage, request, sermon, card }) => {
+    // After a rollback the server knows no tap fields: it shows at once and
+    // answers {"success":true,...} to a show and 204 to a Clear.
+    const sent: string[] = [];
+    for (const url of [TRIGGER, "**/bible/clear"]) {
+      await tablet.route(url, async (route) => {
+        sent.push(new URL(route.request().url()).pathname);
+        const { tap: _tap, previousTap: _previous, ...rest } = route.request().postDataJSON();
+        await route.continue({ postData: JSON.stringify(rest) });
+      });
+    }
+    await card(0).tap();
+    await expect(verse(stage)).toHaveText(sermon.texts[0]);
+    await expectOnWall(card(0));
+    await expect(toast(tablet)).toHaveText("Slide triggered");
+    await tablet.locator('[data-role="clear-bible"]').tap();
+    await expect.poll(() => wallText(request)).toBeNull();
+    await expect(toast(tablet)).toHaveText("Bible cleared");
+    await expect(card(0)).not.toHaveClass(/is-active|is-pending|is-failed/);
+    await tablet.waitForTimeout(ATTEMPT_PATIENCE_MS + 500);
+    expect(sent).toHaveLength(2);
+  });
+});
+
 test("a stalled list refresh never piles up requests in front of a tap", async ({ browser }) => {
   await withRig(browser, 1, async ({ tablet, stage, sermon, card }) => {
     // Over plain http a browser has six connections per server: six hung

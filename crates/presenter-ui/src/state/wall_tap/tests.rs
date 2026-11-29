@@ -353,6 +353,30 @@ fn a_response_is_an_answer_a_final_error_or_worth_a_retry() {
     }
 }
 
+/// After a rollback the server is older than the page: a show answers
+/// `{"success":true,…}`, a Clear 204. It was shown, its order unchecked.
+#[test]
+fn an_older_servers_answer_is_final_and_never_sent_again() {
+    let old_show = r#"{"success":true,"output":{"mainText":"A"}}"#;
+    for (action, status, body) in [(show("a"), 200, old_show), (TapAction::Clear, 204, "")] {
+        let mut taps = taps();
+        let seq = taps.begin(action.clone(), at(0.0));
+        taps.attempt(seq, 0, at(0.0));
+        let end = AttemptEnd::of_response(status, body);
+        let confirmed = Step::Confirmed {
+            action: action.clone(),
+            on_wall: true,
+        };
+        assert_eq!(taps.finish(seq, 1, end, at(20.0)), confirmed, "{status}");
+        assert_eq!(taps.pending(), None);
+        assert_eq!(taps.attempt(seq, 1, at(20.0)), None, "sent once");
+    }
+    // Nothing else is taken for it.
+    for (status, body) in [(200, r#"{"success":false}"#), (200, "{}"), (204, "{}")] {
+        assert_eq!(AttemptEnd::of_response(status, body), AttemptEnd::Lost);
+    }
+}
+
 #[test]
 fn an_applied_tap_is_not_on_the_wall_when_a_newer_change_is_known() {
     let mut taps = taps();
