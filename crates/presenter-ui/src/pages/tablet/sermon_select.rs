@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 
 use leptos::prelude::*;
 
-use crate::api::bible::{get_presentation, BiblePresentationSummary, BibleSlideDto};
+use crate::api::bible::{get_presentation_within, BiblePresentationSummary, BibleSlideDto};
 use crate::state::tablet::TabletContext;
 
 /// Today's sermon if there is one in the list, else the first presentation.
@@ -49,7 +49,7 @@ pub(super) fn is_newest_slide_read(ticket: u32) -> bool {
 /// The live event's reload of the open presentation.
 pub(super) async fn reload_open_slides(ctx: &TabletContext, id: &str) {
     let mine = next_slide_read();
-    let Ok(detail) = get_presentation(id).await else {
+    let Ok(detail) = get_presentation_within(id, super::READ_LIMIT_MS).await else {
         return;
     };
     if !is_newest_slide_read(mine) {
@@ -75,7 +75,7 @@ pub(super) async fn refresh_open_sermon(ctx: &TabletContext, fresh: &[BiblePrese
         return;
     }
     let mine = next_slide_read();
-    let Ok(detail) = get_presentation(&id).await else {
+    let Ok(detail) = get_presentation_within(&id, super::READ_LIMIT_MS).await else {
         return;
     };
     if !is_newest_slide_read(mine) {

@@ -5,6 +5,7 @@
 //! marked layout exactly like `POST /stage/layout` does (persist + broadcast
 //! over /live/ws). Slides without a marker leave the layout untouched.
 
+use super::stage_display::LayoutChange;
 use super::AppState;
 use presenter_core::{PresentationId, SlideId};
 use presenter_persistence::RepositoryError;
@@ -84,7 +85,14 @@ impl AppState {
     /// `POST /stage/layout` (persist + `LiveEvent::StageLayout` + snapshot
     /// broadcast). A stale marker (layout removed in a later release) must
     /// NEVER fail the slide trigger: log and continue.
-    pub(super) async fn apply_slide_stage_layout_marker(&self, slide_id: SlideId) {
+    ///
+    /// `layouts_seen` (#1010): the number of layouts the operator had chosen
+    /// when the slide was asked for. A newer choice wins over the marker.
+    pub(super) async fn apply_slide_stage_layout_marker(
+        &self,
+        slide_id: SlideId,
+        layouts_seen: Option<u64>,
+    ) {
         let code = match self.repository.get_slide_stage_layout(slide_id).await {
             Ok(Some(code)) => code,
             Ok(None) => return,
@@ -101,10 +109,21 @@ impl AppState {
         if self.stage_layout_code().await == code {
             return;
         }
-        // publish_snapshots = false: update_stage_state broadcasts the fresh
+        // A marker publishes no snapshots: the trigger broadcasts the fresh
         // resolution right after this call, so the full-context snapshot fan-
         // out inside the switch would reach every /live/ws client twice.
-        match self.switch_stage_layout(&code, false).await {
+        let change = LayoutChange::Marker { layouts_seen };
+        let switched = self.switch_stage_layout(&code, change).await;
+        if switched.is_ok() && self.stage_layout_code().await != code {
+            tracing::info!(
+                target: "presenter::stage::slide_layout",
+                slide_id = %slide_id,
+                layout_code = %code,
+                "slide marker skipped — a newer layout was chosen"
+            );
+            return;
+        }
+        match switched {
             Ok(layout) => {
                 tracing::info!(
                     target: "presenter::stage::slide_layout",

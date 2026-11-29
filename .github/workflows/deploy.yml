@@ -157,9 +157,29 @@ jobs:
       # the guests' public hostname (QR page only), a repository variable.
       guest_port: "8099"
       guest_host: ${{ vars.SNV_GUEST_HOST }}
+      # #1011: local HTTPS on 443, off while the repository variable SNV_TLS_NAME is unset.
+      tls_name: ${{ vars.SNV_TLS_NAME }}
+      acme_directory: ${{ vars.SNV_ACME_DIRECTORY }}
       # #538: SNV's stage TVs open SNV itself; #555: SNV pulls songs from PP over tailscale.
       stage_url: ${{ vars.PROD_STAGE_URL || 'http://10.77.9.205/stage' }}
       sync_peer_url: http://100.101.72.101
+
+  # #1011: local HTTPS as a church device gets it, from the runner (another machine on the
+  # LAN): opt-in once the router entry exists. A job of its own, so a failure here never
+  # stops a later site's deploy.
+  verify-https:
+    name: Verify local HTTPS on SNV (#1011)
+    needs: deploy
+    if: ${{ vars.SNV_TLS_CHECK_ADDRESS != '' }}
+    runs-on: self-hosted
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify local HTTPS
+        env:
+          TLS_NAME: ${{ vars.SNV_TLS_NAME }}
+          TLS_ADDRESS: ${{ vars.SNV_TLS_CHECK_ADDRESS }}
+        run: bash scripts/deploy/check_local_https.sh
 
   # PRBA (#918): hosted on dev1 (tailscale) until PRBA has its own PC. Its data came from a
   # one-time seed of SNV (scripts/ops/seed_prba_from_snv.sh); afterwards PRBA edits its own,

@@ -9,6 +9,8 @@ use crate::live::LiveEvent;
 use crate::resolume::BibleUpdate;
 use chrono::Utc;
 use presenter_bible::BibleImportSummary;
+use presenter_core::bible::wall_order::WallOrder;
+use presenter_core::bible::wall_tap::{TapSource, WallState};
 use presenter_core::{
     slide::BibleSlideMetadata, BibleBroadcast, BiblePreferences, BiblePresentation,
     BiblePresentationId, BiblePresentationSlide, BiblePresentationSummary, BibleReference,
@@ -17,6 +19,18 @@ use presenter_core::{
 use presenter_importer::bible::BibleIngestionService;
 use presenter_persistence::RepositoryError;
 use std::collections::HashMap;
+
+pub(crate) mod wall_tap;
+
+/// What a wall change does.
+enum WallChange {
+    Show {
+        output: BibleSlideOutput,
+        broadcast: Box<BibleBroadcast>,
+        origin: BibleShowOrigin,
+    },
+    Clear,
+}
 
 /// Optional text overrides for triggered Bible slides (when the user edits text in the UI).
 #[derive(Debug, Default)]
@@ -702,17 +716,66 @@ impl AppState {
         self.show_bible_on_wall(output, broadcast, &origin).await;
     }
 
-    /// The one wall path of every Bible show (#850 A2b): logs the show,
-    /// stores the output (`/bible/active-slide`) and the broadcast
-    /// (`/bible/active`), publishes `Bible` + `BibleSlide` and sends the
-    /// output to Resolume.
+    /// The one wall path of every Bible show (#850 A2b) that is not a tap:
+    /// always applied.
     async fn show_bible_on_wall(
         &self,
         output: BibleSlideOutput,
         broadcast: BibleBroadcast,
         origin: &BibleShowOrigin,
     ) {
-        log_bible_show(origin, &output);
+        let change = WallChange::Show {
+            output,
+            broadcast: Box::new(broadcast),
+            origin: origin.clone(),
+        };
+        let mut order = self.bible.wall_order.lock().await;
+        self.change_wall(&mut order, change, None).await;
+    }
+
+    /// Make a wall change; the caller holds the order's lock (#1009). A show
+    /// is logged, stored (`/bible/active-slide` + `/bible/active`), published
+    /// (`Bible` + `BibleSlide`) and sent to Resolume; a Clear likewise
+    /// (`BibleCleared`). `BibleWall` follows with the time of the change.
+    async fn change_wall(
+        &self,
+        order: &mut WallOrder,
+        change: WallChange,
+        source: Option<TapSource>,
+    ) -> WallState {
+        let output = match change {
+            WallChange::Show {
+                output,
+                broadcast,
+                origin,
+            } => {
+                self.store_and_publish_show(&output, *broadcast, &origin)
+                    .await;
+                Some(output)
+            }
+            WallChange::Clear => {
+                *self.bible.broadcast.write().await = None;
+                *self.bible.slide_output.write().await = None;
+                self.live_hub.publish(LiveEvent::BibleCleared);
+                None
+            }
+        };
+        let wall = order.record(source, self.bible.uptime_ms());
+        self.live_hub
+            .publish(LiveEvent::BibleWall { wall: wall.clone() });
+        self.resolume_registry
+            .bible_update(BibleUpdate::from_slide_output(output))
+            .await;
+        wall
+    }
+
+    async fn store_and_publish_show(
+        &self,
+        output: &BibleSlideOutput,
+        broadcast: BibleBroadcast,
+        origin: &BibleShowOrigin,
+    ) {
+        log_bible_show(origin, output);
         self.record_shown_verse(&broadcast, origin).await;
         {
             let mut guard = self.bible.slide_output.write().await;
@@ -726,9 +789,6 @@ impl AppState {
         self.live_hub.publish(LiveEvent::BibleSlide {
             output: output.clone(),
         });
-        self.resolume_registry
-            .bible_update(BibleUpdate::from_slide_output(Some(output)))
-            .await;
     }
 
     /// Get the current active Bible slide output.
@@ -738,18 +798,8 @@ impl AppState {
     }
 
     pub async fn clear_bible_broadcast(&self) {
-        {
-            let mut guard = self.bible.broadcast.write().await;
-            *guard = None;
-        }
-        {
-            let mut guard = self.bible.slide_output.write().await;
-            *guard = None;
-        }
-        self.live_hub.publish(LiveEvent::BibleCleared);
-        self.resolume_registry
-            .bible_update(BibleUpdate::from_slide_output(None))
-            .await;
+        let mut order = self.bible.wall_order.lock().await;
+        self.change_wall(&mut order, WallChange::Clear, None).await;
     }
 
     // Bible ingestion
@@ -843,3 +893,5 @@ fn numbered_verse_text(range: &[presenter_core::BiblePassage]) -> String {
 mod legacy_wall_tests;
 #[cfg(test)]
 mod trigger_tests;
+#[cfg(test)]
+mod wall_tap_tests;

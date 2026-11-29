@@ -193,3 +193,6 @@ engine: "FINDING R2" (`gemini-3.5-live-translate-preview`, 3.2–3.6 s phrase-en
   every other server a dead Gemini URL, NO key, no guest port and no guest host.
 - Deploy: the Gemini key rides the SAME "Configure listening transcription" step as Soniox
   (invariant 7's canonical text in `scripts/ci/check_deploy_workflows.py`; both secrets, one file).
+- **Guest page layout:** the root `html` is `overflow: hidden`, so `.guest` needs a fixed `height: 100dvh` (never only
+  `min-height`): otherwise the `flex: 1` transcript grows below the screen and neither scrolls nor follows (PP
+  29.11.2026). The phone test in `guest-translate.spec.ts` adds 80 lines and checks the box stays on the screen.

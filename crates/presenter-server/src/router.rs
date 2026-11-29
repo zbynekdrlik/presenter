@@ -161,6 +161,7 @@ pub fn build_router(state: AppState) -> Router {
             "/bible/trigger-slide",
             post(bible::broadcast::trigger_bible_slide),
         )
+        .route("/bible/wall", get(bible::broadcast::get_bible_wall))
         .route(
             "/bible/clear",
             post(bible::broadcast::clear_bible_broadcast),
@@ -507,7 +508,10 @@ pub const BUILD_CHANNEL: &str = match option_env!("PRESENTER_BUILD_CHANNEL") {
     None => "dev",
 };
 
-async fn health(State(state): State<AppState>) -> impl IntoResponse {
+async fn health(
+    State(state): State<AppState>,
+    https: Option<Extension<crate::https::HttpsStatus>>,
+) -> impl IntoResponse {
     // #333 item 7: include NDI pipeline state per source so dashboards
     // detect activation failures within seconds (instead of inferring from
     // operator-reported 'red error' status). Field is always an array —
@@ -552,18 +556,21 @@ async fn health(State(state): State<AppState>) -> impl IntoResponse {
         ai_health::render_ai_health(&state, state.ai_health_cache()).await
     };
 
-    (
-        StatusCode::OK,
-        Json(serde_json::json!({
-            "status": "ok",
-            "version": VERSION,
-            "channel": BUILD_CHANNEL,
-            "ndi_pipelines": ndi_pipelines,
-            "ndi_pipelines_busy": ndi_pipelines_busy,
-            "ndi_parked": ndi_parked,
-            "ai": ai,
-        })),
-    )
+    let mut body = serde_json::json!({
+        "status": "ok",
+        "version": VERSION,
+        "channel": BUILD_CHANNEL,
+        "ndi_pipelines": ndi_pipelines,
+        "ndi_pipelines_busy": ndi_pipelines_busy,
+        "ndi_parked": ndi_parked,
+        "ai": ai,
+    });
+    // #1011: only where local HTTPS is set up. It never changes `status`: port
+    // 80 works without it.
+    if let Some(Extension(https)) = https {
+        body["https"] = https.to_json(chrono::Utc::now().timestamp());
+    }
+    (StatusCode::OK, Json(body))
 }
 
 // request structs moved to feature modules

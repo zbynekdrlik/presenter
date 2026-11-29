@@ -255,8 +255,25 @@ export type MockAbleSetHandle = {
   port: number;
   /** update the active song name returned by the mock */
   setActiveSong: (name: string, id?: string, order?: number) => void;
+  /**
+   * #1010: serve a whole setlist and make `activeId` the active song. From
+   * then on `setActiveId` moves AbleSet through it; `setActiveSong` goes back
+   * to the one-song setlist.
+   */
+  setSetlist: (songs: MockAbleSetSong[], activeId: string) => void;
+  /** #1010: AbleSet now reports this song of the setlist as the active one. */
+  setActiveId: (id: string) => void;
+  /** #1010: only the NEXT answer names this song as the active one. */
+  nameOnce: (id: string) => void;
+  /**
+   * #1010: how long an answer takes. It describes the moment its request
+   * ARRIVED, so a slow answer is as stale as it can be.
+   */
+  setLatency: (ms: number) => void;
   close: () => Promise<void>;
 };
+
+export type MockAbleSetSong = { id: string; name: string };
 
 export type TestConfig = {
   workerIndex: number;
@@ -426,6 +443,13 @@ export async function startTestServer(
     PRESENTER_LISTEN_GUEST_MIC: process.env.PRESENTER_LISTEN_GUEST_MIC ?? "",
     PRESENTER_GUEST_HOST: process.env.PRESENTER_GUEST_HOST ?? "",
     PRESENTER_GUEST_PORT: process.env.PRESENTER_GUEST_PORT ?? "",
+    // #1011: no local HTTPS unless a spec asks for it, NEVER a DNS token, and
+    // a dead loopback as the certificate authority, so no spec ever reaches
+    // Let's Encrypt or Cloudflare.
+    PRESENTER_TLS_NAME: process.env.PRESENTER_TLS_NAME ?? "",
+    PRESENTER_ACME_DNS_TOKEN: "",
+    PRESENTER_ACME_DIRECTORY:
+      process.env.PRESENTER_ACME_DIRECTORY ?? "http://127.0.0.1:9/directory",
     RUST_LOG:
       process.env.RUST_LOG ?? "presenter_server=info,tower_http=warn,sqlx=warn",
   };
@@ -657,6 +681,9 @@ export async function startMockAbleSet(): Promise<MockAbleSetHandle> {
   let activeId = "song-1";
   let activeName = "148 Vrat ma spat";
   let activeOrder: number | undefined = 5;
+  let setlist: MockAbleSetSong[] | undefined;
+  let latencyMs = 0;
+  let onceId: string | undefined;
 
   const server = http.createServer((req, res) => {
     const { method, url } = req;
@@ -665,19 +692,31 @@ export async function startMockAbleSet(): Promise<MockAbleSetHandle> {
       return res.end("bad request");
     }
     if (method === "GET" && url.startsWith("/api/setlist")) {
-      res.writeHead(200, { "content-type": "application/json" });
       const payload = {
-        activeSongId: activeId,
-        songs: [
-          {
-            id: activeId,
-            meta: { name: activeName, raw: activeName },
-            internalMeta:
-              activeOrder != null ? { order: activeOrder } : undefined,
-          },
-        ],
+        activeSongId: onceId ?? activeId,
+        songs: setlist
+          ? setlist.map((song, order) => ({
+              id: song.id,
+              meta: { name: song.name, raw: song.name },
+              internalMeta: { order },
+            }))
+          : [
+              {
+                id: activeId,
+                meta: { name: activeName, raw: activeName },
+                internalMeta:
+                  activeOrder != null ? { order: activeOrder } : undefined,
+              },
+            ],
       };
-      res.end(JSON.stringify(payload));
+      onceId = undefined;
+      const body = JSON.stringify(payload);
+      const answer = () => {
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(body);
+      };
+      if (latencyMs > 0) setTimeout(answer, latencyMs);
+      else answer();
       return;
     }
     res.statusCode = 404;
@@ -696,6 +735,20 @@ export async function startMockAbleSet(): Promise<MockAbleSetHandle> {
       activeName = name;
       activeId = id;
       activeOrder = order;
+      setlist = undefined;
+    },
+    setSetlist: (songs, id) => {
+      setlist = songs;
+      activeId = id;
+    },
+    setActiveId: (id) => {
+      activeId = id;
+    },
+    nameOnce: (id) => {
+      onceId = id;
+    },
+    setLatency: (ms) => {
+      latencyMs = ms;
     },
     close: () =>
       new Promise<void>((resolve, reject) => {

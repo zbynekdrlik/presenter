@@ -6,7 +6,8 @@
 //! remembered-device cookie, else nobody (the shared list). A token counts only
 //! from a loopback peer (`cloudflared` on the same box) or with no peer at all
 //! (tests) — the #793 `extract_client_ip` rule — because a LAN client could send
-//! the header itself. The bare `Cf-Access-Authenticated-User-Email` header is
+//! the header itself. A request on the local HTTPS listener (#1011) never counts
+//! as the tunnel's, whatever its peer. The bare `Cf-Access-Authenticated-User-Email` header is
 //! never read: nothing proves that Cloudflare set it.
 
 use std::net::SocketAddr;
@@ -60,11 +61,16 @@ async fn resolve_identity(
         .extensions()
         .get::<ConnectInfo<SocketAddr>>()
         .map(|ConnectInfo(addr)| *addr);
-    let from_tunnel = super::integrations::is_tunnel_peer(peer);
+    // #1011: the local HTTPS listener has no proxy in front of it.
+    let direct_https = request
+        .extensions()
+        .get::<crate::https::DirectHttps>()
+        .is_some();
+    let from_tunnel = !direct_https && super::integrations::is_tunnel_peer(peer);
     let facts = RequestFacts {
         headers: request.headers(),
         from_tunnel,
-        https: from_tunnel && forwarded_https(request.headers()),
+        https: direct_https || (from_tunnel && forwarded_https(request.headers())),
         now: chrono::Utc::now().timestamp(),
     };
     let resolution = state.access_identity().resolve(facts).await;

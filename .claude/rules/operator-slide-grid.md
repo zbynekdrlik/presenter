@@ -76,6 +76,11 @@ paths:
   dispatches). On Biblia they step the verse console's preview, elsewhere
   they do nothing: an arrow pressed while reading a verse once changed the
   song on the wall. A new window-wide key goes into that one table.
+  What they send is `state::arrow_step::arrow_target` (#1010, rules in
+  `song-start.md`): from an EMPTY stage only → starts a song, and only one the
+  operator opened that the stage has not shown since (`AppContext::song_to_start`:
+  `song_opened` on a list or search click; ended by the song on the stage or a
+  Follow open). A new way to open a song by hand must call `song_opened`.
 - **In Edit mode a stage change never moves the operator's place (#853).**
   AbleSet advances the stage every few seconds during a rehearsal; on SNV an
   operator editing slides on the FOH PC saw "the page refresh and jump to the

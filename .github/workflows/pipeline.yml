@@ -499,6 +499,7 @@ jobs:
           python3 -m unittest discover -s scripts/ci -p 'test_deploy_site_workflow.py' -v
           python3 -m unittest discover -s scripts/deploy -p 'test_require_seeded_db.py' -v
           python3 -m unittest discover -s scripts/deploy -p 'test_ensure_service_user.py' -v
+          python3 -m unittest discover -s scripts/deploy -p 'test_ensure_cloudflared.py' -v
           python3 -m unittest discover -s scripts/ops -p 'test_prba_seed_clean.py' -v
 
       # Regression test for #802: the E2E harness (startTestServer,
@@ -529,6 +530,12 @@ jobs:
           set -euo pipefail
           python3 -m unittest discover -s ops/cloudflare -p 'test_presenter_access.py' -v
           python3 -m unittest discover -s ops/cloudflare -p 'test_egress_sync.py' -v
+
+      # #1011: the LAN DNS check (hand-built DNS messages, a resolver on loopback).
+      - name: Test LAN DNS check (#1011)
+        run: |
+          set -euo pipefail
+          python3 -m unittest discover -s scripts/ops -p 'test_check_lan_dns.py' -v
 
       # #850 A1a: the Bible resolver's book-name table is generated from
       # data/bible-book-names/ — a stale committed table fails here.
@@ -865,6 +872,12 @@ jobs:
         # #999: the Firefox playback proof starts a private null-sink PulseAudio
         # (the hosted image has no sound server; a missing binary fails the test).
         run: sudo apt-get install -y --no-install-recommends pulseaudio
+
+      - name: Install the NSS tools
+        # #1011: local-https.spec.ts makes a CA for its run and adds it to a
+        # certificate store of its own (certutil), so Chromium checks the
+        # server's certificate for real (a missing tool fails the spec).
+        run: sudo apt-get install -y --no-install-recommends libnss3-tools
 
       - name: Run Playwright tests
         # Exclude @synthetic-ndi — those need a live NDI source + GPU encoder
@@ -1870,6 +1883,9 @@ jobs:
           echo "URL: http://10.77.8.134:8080"
           ssh deploy-target "systemctl status ${{ env.SERVICE_NAME }} --no-pager" || true
 
+      # #1009: a running tunnel whose token did not change is left alone (the reinstall on every
+      # deploy cut the public hostname for 90 s during the 2026-11-29 service). The token goes
+      # over ssh stdin in front of the script, never into an ssh argument.
       - name: Install & configure cloudflared (skipped if vars unset)
         if: ${{ vars.CLOUDFLARED_TUNNEL_ID_DEV != '' && vars.CLOUDFLARED_HOSTNAME_DEV != '' }}
         env:
@@ -1880,16 +1896,10 @@ jobs:
             echo "::error::CLOUDFLARED_CREDS_DEV secret is empty. Register the tunnel token in repo settings."
             exit 1
           fi
-          ssh deploy-target "set -euo pipefail
-            if ! command -v cloudflared >/dev/null 2>&1; then
-              wget -q https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64.deb -O /tmp/cf.deb
-              sudo dpkg -i /tmp/cf.deb
-              rm /tmp/cf.deb
-            fi
-            sudo cloudflared service uninstall 2>/dev/null || true
-            sudo cloudflared service install ${TUNNEL_TOKEN}
-            sudo systemctl enable --now cloudflared
-          "
+          {
+            printf 'CLOUDFLARED_TOKEN=%q\n' "$TUNNEL_TOKEN"
+            cat scripts/deploy/ensure_cloudflared.sh
+          } | ssh deploy-target "sudo bash -s -- service"
 
   # The Companion module is NOT deployed from here (#850): Companion runs only on the
   # production hosts, so a dev push restarted the operators' Companion on SNV and PP.

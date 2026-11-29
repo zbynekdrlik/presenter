@@ -9,9 +9,11 @@
 
 use leptos::prelude::*;
 
+use super::wall_sender::WallSender;
 use super::{html_escape_multiline, is_slide_active, trigger_slide};
 use crate::api::bible::BibleSlideDto;
 use crate::state::tablet::TabletContext;
+use crate::state::wall_tap::TapAction;
 
 /// #693: per-row striping metadata derived once from the ordered slide list.
 /// Kept SEPARATE from slide content so a pure text edit (same ids, same
@@ -125,7 +127,7 @@ fn TabletSlideCard(slide_id: String, row_meta: Memo<Vec<SlideRowMeta>>) -> impl 
     let slides = ctx.slides;
     let active_broadcast = ctx.active_broadcast;
     let active_slide_id = ctx.active_slide_id;
-    let is_loading = RwSignal::new(false);
+    let wall = use_ctx!(WallSender);
 
     // #693: EVERY mutable value is read reactively by id (see `slide_field` /
     // `row_flag`) so a live content edit patches this card in place instead of
@@ -152,19 +154,16 @@ fn TabletSlideCard(slide_id: String, row_meta: Memo<Vec<SlideRowMeta>>) -> impl 
     let on_click = {
         let ctx = ctx.clone();
         let id = slide_id.clone();
-        move |_| {
-            let Some(slide) = ctx.slides.get_untracked().into_iter().find(|s| s.id == id) else {
-                return;
-            };
-            let ctx = ctx.clone();
-            let loading = is_loading;
-            loading.set(true);
-            leptos::task::spawn_local(async move {
-                trigger_slide(&ctx, &slide).await;
-                loading.set(false);
-            });
-        }
+        move |_| trigger_slide(&ctx, wall, &id)
     };
+
+    // #1009: pending / failed are about the TAP. Only `is-active` says what
+    // is on the wall, and only the server sets it.
+    let is_tap = |tap: RwSignal<Option<TapAction>>, id: String| {
+        move || tap.with(|tap| tap.as_ref().and_then(TapAction::slide_id) == Some(id.as_str()))
+    };
+    let is_pending = is_tap(ctx.pending_tap, slide_id.clone());
+    let is_failed = is_tap(ctx.failed_tap, slide_id.clone());
 
     let ref_view = move || {
         let value = main_ref();
@@ -190,7 +189,8 @@ fn TabletSlideCard(slide_id: String, row_meta: Memo<Vec<SlideRowMeta>>) -> impl 
             class:tablet-slide--dark=is_dark
             class:tablet-slide--group-start=is_group_start
             class:is-active=is_active
-            class:is-loading=move || is_loading.get()
+            class:is-pending=is_pending
+            class:is-failed=is_failed
             data-role="tablet-slide"
             data-slide-id=slide_id
             on:click=on_click

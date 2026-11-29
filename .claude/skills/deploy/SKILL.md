@@ -341,7 +341,10 @@ Re-enable = restore the drop-in + restart. All other features keep running.
 Download the previous release tarball (`gh release download v<PREV> -p '*'`), extract
 `presenter-server`, then on the host: stop service → replace `/opt/presenter/presenter-server`
 → start → verify `/healthz` shows the OLD version and `/ui/operator` works. New-schema
-columns are ignored by the old binary; songs edited meanwhile keep working.
+columns are ignored by the old binary; songs edited meanwhile keep working. **Reload every
+open Bible tablet** (#1009): a newer page takes the older server's answers as "shown, order
+not checked", so taps work, but the order between devices is checked again only after a
+reload.
 
 **Tier 1.5 — git revert (clean, slower ~40 min).** `git revert -m 1 <merge-sha>` on a
 dev branch → PR → CI → merge → auto-deploy. Use when the regression is real but not

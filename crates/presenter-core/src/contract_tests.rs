@@ -59,6 +59,7 @@ mod tests {
             active_entry_index: None,
             upcoming_groups: Vec::new(),
             text_mode: None,
+            song_start_pending: false,
         };
         let event = LiveEvent::Stage { snapshot };
         let json = serde_json::to_string(&event).expect("serialize");
@@ -157,6 +158,13 @@ mod tests {
         let json = serde_json::to_string(&event).expect("serialize");
         assert!(json.contains(r#""type":"bible_cleared""#));
         let _: LiveEvent = serde_json::from_str(&json).expect("deserialize");
+    }
+
+    #[test]
+    fn live_event_bible_wall_roundtrip() {
+        let json = r#"{"type":"bible_wall","wall":{"serverId":"server-1","now":13,"changedAt":12,"source":{"pageId":"a1b2c3d4","seq":3}}}"#;
+        let event: LiveEvent = serde_json::from_str(json).expect("deserialize");
+        assert_eq!(serde_json::to_string(&event).expect("serialize"), json);
     }
 
     #[test]
@@ -342,6 +350,7 @@ mod tests {
             active_entry_index: None,
             upcoming_groups: Vec::new(),
             text_mode: None,
+            song_start_pending: false,
         };
         let json = serde_json::to_string(&snapshot).expect("serialize");
         let result: StageDisplaySnapshot = serde_json::from_str(&json).expect("deserialize");

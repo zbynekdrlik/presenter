@@ -4,8 +4,10 @@
 //! pattern as `router/integrations/`.
 
 use anyhow::Context;
+use axum::body::Bytes;
 use axum::extract::{ConnectInfo, Path, State};
 use axum::http::{HeaderMap, StatusCode};
+use axum::response::{IntoResponse, Response};
 use axum::{Extension, Json};
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
@@ -13,6 +15,7 @@ use std::net::SocketAddr;
 use tracing::instrument;
 
 use super::super::AppError;
+use super::tapped::read_tap;
 use crate::state::bible_show_log::{client_device, BibleShowOrigin, BibleShowSource};
 use crate::state::bible_shown::ShownVerse;
 use crate::state::AppState;
@@ -190,7 +193,8 @@ pub(crate) async fn trigger_presentation_slide(
     headers: HeaderMap,
     connect_info: Option<Extension<ConnectInfo<SocketAddr>>>,
     axum::extract::Path((presentation_id, slide_id)): Path<(String, String)>,
-) -> Result<Json<BibleTriggerSlideResponse>, AppError> {
+    body: Bytes,
+) -> Result<Response, AppError> {
     use crate::state::bible::BibleSlideReferenceMetadata;
 
     let pres_uuid = presentation_id
@@ -239,13 +243,20 @@ pub(crate) async fn trigger_presentation_slide(
         BibleShowSource::Prepared
     };
     let origin = show_origin(source, &headers, connect_info);
+    if let Some(request) = read_tap(&body, origin.client_ip.clone())? {
+        let answer = state
+            .show_tapped_slide(output, reference_metadata, origin, request)
+            .await?;
+        return Ok(Json(answer).into_response());
+    }
     state
         .trigger_bible_slide_output(output.clone(), reference_metadata, origin)
         .await;
     Ok(Json(BibleTriggerSlideResponse {
         success: true,
         output,
-    }))
+    })
+    .into_response())
 }
 
 /// Who asked for a show (#850 §8): the endpoint's source and the client IP by
@@ -255,12 +266,28 @@ fn show_origin(
     headers: &HeaderMap,
     connect_info: Option<Extension<ConnectInfo<SocketAddr>>>,
 ) -> BibleShowOrigin {
-    let peer = connect_info.map(|Extension(ConnectInfo(addr))| addr);
     BibleShowOrigin {
         source,
         device: None,
-        client_ip: super::super::integrations::extract_client_ip(headers, peer),
+        client_ip: client_ip(headers, connect_info),
     }
+}
+
+fn client_ip(
+    headers: &HeaderMap,
+    connect_info: Option<Extension<ConnectInfo<SocketAddr>>>,
+) -> String {
+    let peer = connect_info.map(|Extension(ConnectInfo(addr))| addr);
+    super::super::integrations::extract_client_ip(headers, peer)
+}
+
+/// #1009: the server's time and the wall's newest change, for a page that
+/// orders its taps. `no-store`: the answer tells the tablet which server runs
+/// now, so it must never come from a cache.
+#[instrument(skip_all)]
+pub(crate) async fn get_bible_wall(State(state): State<AppState>) -> Response {
+    let no_store = [(axum::http::header::CACHE_CONTROL, "no-store")];
+    (no_store, Json(state.bible_wall().await)).into_response()
 }
 
 /// #852 C4: the verse suggestions heard from the mics, newest first (the
@@ -282,9 +309,16 @@ pub(crate) async fn get_shown_today(State(state): State<AppState>) -> Json<Vec<S
 #[instrument(skip_all)]
 pub(crate) async fn clear_bible_broadcast(
     State(state): State<AppState>,
-) -> Result<StatusCode, AppError> {
+    headers: HeaderMap,
+    connect_info: Option<Extension<ConnectInfo<SocketAddr>>>,
+    body: Bytes,
+) -> Result<Response, AppError> {
+    if let Some(request) = read_tap(&body, client_ip(&headers, connect_info))? {
+        let answer = state.clear_tapped_wall(request).await?;
+        return Ok(Json(answer).into_response());
+    }
     state.clear_bible_broadcast().await;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(StatusCode::NO_CONTENT.into_response())
 }
 
 #[instrument(skip_all)]

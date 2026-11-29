@@ -86,8 +86,10 @@ mod bible_remote;
 mod companion;
 pub mod config;
 mod drive;
+pub mod https;
 mod listen;
 mod live;
+mod log_budget;
 #[cfg(feature = "mock-integrations")]
 pub mod mock_integrations;
 mod osc;
