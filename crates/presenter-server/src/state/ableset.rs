@@ -8,8 +8,9 @@ use std::sync::atomic::Ordering;
 use tracing::{info, warn};
 
 use super::ableset_ack::AckMap;
+use super::stage::StageResolution;
 use super::AppState;
-use crate::ableset::AbleSetStatusSnapshot;
+use crate::ableset::{AbleSetStatusSnapshot, StageSongNames};
 
 /// Maximum number of recent resolution attempts retained in the ring buffer
 /// (#600). Enough to cover a typical worship set (15-20 songs) while bounding
@@ -409,6 +410,54 @@ impl AppState {
             Some(id) => AbleSetResolution::Resolved(id),
             None => AbleSetResolution::NoMatch,
         })
+    }
+
+    /// The presentation of AbleSet's song `prefix`. Unlike
+    /// [`Self::resolve_ableset_presentation_detailed`] this is no note, so a
+    /// miss is neither recorded nor logged.
+    pub(super) async fn find_ableset_presentation(
+        &self,
+        prefix: &str,
+    ) -> anyhow::Result<Option<PresentationId>> {
+        let settings = self.ableset_bridge.status_snapshot().await;
+        self.ensure_ableset_cache(&settings).await?;
+        let cache = self.caches.ableset.read().await;
+        Ok(cache
+            .entries
+            .get(&prefix.trim().to_ascii_lowercase())
+            .copied())
+    }
+
+    /// Whether `resolution` shows AbleSet's song `names` (#1010) — only then
+    /// may AbleSet's names label it. No DB read: this runs for every stage
+    /// snapshot. The cache answers with the exact presentation (two songs can
+    /// share a number); while it is empty (just invalidated), the number and
+    /// the library answer.
+    pub(super) async fn shows_ableset_song(
+        &self,
+        resolution: &StageResolution,
+        names: &StageSongNames,
+    ) -> bool {
+        let Some(presentation_id) = resolution.presentation_id else {
+            return true; // Nothing else is on the stage.
+        };
+        let prefix = names.prefix.trim().to_ascii_lowercase();
+        let length = names.song_prefix_length;
+        {
+            let cache = self.caches.ableset.read().await;
+            if cache.matches(&names.library_name, length) && !cache.entries.is_empty() {
+                return cache.entries.get(&prefix) == Some(&presentation_id);
+            }
+        }
+        let shown_prefix = resolution
+            .presentation_name
+            .as_deref()
+            .and_then(|name| extract_song_prefix(name, length));
+        let same_library = resolution
+            .library_name
+            .as_deref()
+            .is_some_and(|name| name.eq_ignore_ascii_case(&names.library_name));
+        same_library && shown_prefix.is_some_and(|shown| shown == prefix)
     }
 
     async fn ensure_ableset_cache(&self, settings: &AbleSetStatusSnapshot) -> anyhow::Result<()> {

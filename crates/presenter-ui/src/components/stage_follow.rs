@@ -23,6 +23,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use leptos::prelude::*;
 use presenter_core::{is_api_stage_layout, AbleSetStatusSnapshot, StageDisplaySnapshot};
 
+use crate::state::arrow_step::StageSlide;
 use crate::state::{is_still_selected, AppContext, FollowPending};
 
 static NEXT_OPEN_TOKEN: AtomicU64 = AtomicU64::new(1);
@@ -83,7 +84,26 @@ fn answer_ends_open(open: &FollowPending, token: u64, request: u32, succeeded: b
 pub(crate) fn remember_stage(ctx: &AppContext, snapshot: &StageDisplaySnapshot) {
     if !is_songless_api_frame(snapshot) {
         ctx.follow_stage.set_value(Some(snapshot.clone()));
+        if let (Some(song), Some(_)) = (snapshot.presentation_id, snapshot.current_slide_id) {
+            ctx.song_to_start
+                .update_value(|to_start| to_start.on_stage(&song.to_string()));
+        }
     }
+}
+
+/// The stage the arrow keys step from: the operator's last stage frame, but
+/// never a songplayer push to an API layout, which has no slide (#1010).
+pub(crate) fn arrow_stage(ctx: &AppContext) -> StageSlide {
+    let shown = ctx
+        .stage_snapshot
+        .with_untracked(|snapshot| match snapshot.as_ref() {
+            Some(push) if is_songless_api_frame(push) => None,
+            shown => Some(StageSlide::of(shown)),
+        });
+    shown.unwrap_or_else(|| {
+        ctx.follow_stage
+            .with_value(|stage| StageSlide::of(stage.as_ref()))
+    })
 }
 
 /// Follow's stage until the first live frame, at page load: the camera-crew
@@ -259,6 +279,8 @@ fn fetch_stage_song(ctx: &AppContext, token: u64, request: u32, pres_id: String)
         ) {
             return;
         }
+        ctx.song_to_start
+            .update_value(crate::state::arrow_step::SongToStart::followed);
         ctx.selected_presentation_id.set(Some(pres_id.clone()));
         crate::state::session::set("currentPresentationId", &pres_id);
         ctx.selected_entry_index.set(open.entry_index);

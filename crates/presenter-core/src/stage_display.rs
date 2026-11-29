@@ -211,6 +211,11 @@ pub struct StageDisplaySnapshot {
     /// from the JSON then, so non-api payloads are unchanged.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub text_mode: Option<StageTextMode>,
+    /// A song start waits for AbleSet (#1010): which song plays is not known,
+    /// so the snapshot carries no song. Absent from the JSON otherwise. The
+    /// operator's arrow keys do nothing meanwhile.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub song_start_pending: bool,
 }
 
 impl From<&DomainSlide> for StageDisplaySlide {
@@ -331,6 +336,7 @@ impl StageDisplaySnapshot {
             active_entry_index: None,
             upcoming_groups,
             text_mode: None,
+            song_start_pending: false,
         }
     }
 }

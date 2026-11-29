@@ -60,6 +60,15 @@ mod presentations;
 mod seed;
 pub(crate) mod sermons;
 mod slide_stage_layout;
+pub(crate) mod song_start;
+#[cfg(test)]
+mod song_start_operator_tests;
+#[cfg(test)]
+mod song_start_rig;
+#[cfg(test)]
+mod song_start_robust_tests;
+#[cfg(test)]
+mod song_start_tests;
 // `pub` (not `pub(crate)`): the #680 `ai_eval` Layer-1 scorer reuses the REAL
 // `compose_bible_items_into_slides`/`BibleItem`/`ComposedBibleSlide` (all
 // pure, no `AppState`/DB) from a separate crate root — see `slides.rs`'s own
@@ -153,8 +162,13 @@ pub struct AppState {
     /// write, the per-slide layout-marker switch (#515) and the resolution
     /// broadcast of one trigger can never interleave with another trigger's
     /// (concurrent sources: operator HTTP, tablet, Companion, OSC, AI tools).
-    /// Only `update_stage_state` locks it — no nesting, no deadlock.
+    /// Everything else that changes the stage state or re-reads it to publish
+    /// it takes the same lock (#1010); a holder publishes through
+    /// `broadcast_stage_snapshots_locked` / `broadcast_stage_resolution`, never
+    /// through `broadcast_stage_snapshots` (not re-entrant).
     stage_trigger_lock: Arc<tokio::sync::Mutex<()>>,
+    /// #1010: a song start that waits for AbleSet, and who drives the stage.
+    song_start: song_start::SongStartGate,
     /// Serializes `activate_video_source` (#745 item a) so two concurrent
     /// activations cannot interleave their `stop_other_pipelines` reaps
     /// independently of the DB "last write wins" order — which would leave the
@@ -384,6 +398,7 @@ impl AppState {
             stage_layout: Arc::new(RwLock::new(default_layout)),
             stage_text_mode: stage_text_mode::StageTextModeCell::new(),
             stage_trigger_lock: Arc::new(tokio::sync::Mutex::new(())),
+            song_start: song_start::SongStartGate::default(),
             activation_lock: Arc::new(tokio::sync::Mutex::new(())),
             osc_bridge,
             ableset_bridge,
@@ -522,9 +537,10 @@ impl AppState {
         }
 
         Self::apply_osc_settings(&state, &osc_bridge).await?;
+        state.load_stage_driver().await; // #1010: before AbleSet's first song
         Self::apply_ableset_settings(&state, &ableset_bridge).await?;
 
-        // Re-broadcast stage snapshots whenever AbleSet switches songs.
+        // Settle the stage for AbleSet's new song whenever it changes (#1010).
         state.spawn_ableset_rebroadcast(&ableset_bridge);
         // Refresh the AbleSet mismatch report whenever AbleSet's tracked
         // setlist changes, not only on boot/ack (#655 F2).
@@ -611,30 +627,6 @@ impl AppState {
                  See #333 item 6."
             );
         }
-    }
-
-    /// Spawn the background task that re-broadcasts stage snapshots whenever
-    /// AbleSet switches songs. Extracted from `from_config` to keep that
-    /// constructor under the function-length cap.
-    fn spawn_ableset_rebroadcast(&self, ableset_bridge: &AbleSetBridge) {
-        let mut rx = ableset_bridge.subscribe_song_changes();
-        let app = self.clone();
-        tokio::spawn(async move {
-            loop {
-                match rx.recv().await {
-                    Ok(()) => {
-                        if let Err(err) = app.broadcast_stage_snapshots().await {
-                            tracing::warn!(
-                                ?err,
-                                "failed to broadcast stage after AbleSet song change"
-                            );
-                        }
-                    }
-                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
-                    Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
-                }
-            }
-        });
     }
 
     /// Debounce window for the setlist-changed-triggered cache refresh (#655

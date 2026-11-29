@@ -3,7 +3,8 @@ use std::time::Instant;
 
 use chrono::Utc;
 use presenter_core::{
-    StageDisplayLayout, StageDisplaySnapshot, StageState, DEFAULT_STAGE_LAYOUT_CODE,
+    StageDisplayLayout, StageDisplaySnapshot, StagePlaylistEntry, StageState,
+    DEFAULT_STAGE_LAYOUT_CODE,
 };
 use uuid::Uuid;
 
@@ -14,6 +15,14 @@ use super::stage::{
 use super::AppState;
 use crate::live::LiveEvent;
 use crate::resolume::StageUpdate;
+
+/// What a stage snapshot is built from.
+enum StageSource {
+    /// A song start waits for AbleSet: no song.
+    Undecided,
+    /// The stored stage state.
+    Stored(Option<StageState>),
+}
 
 impl AppState {
     pub(super) fn publish_stage_update(&self, snapshot: StageDisplaySnapshot) {
@@ -28,8 +37,18 @@ impl AppState {
             .min_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal))
     }
 
+    /// Re-read the stage and publish it. Serialized with the triggers (#1010):
+    /// a snapshot built before a trigger must never be published after it.
     pub(super) async fn broadcast_stage_snapshots(&self) -> anyhow::Result<()> {
-        let Some(context) = self.build_stage_context().await? else {
+        let _trigger_guard = self.stage_trigger_lock.lock().await;
+        self.broadcast_stage_snapshots_locked().await
+    }
+
+    /// [`Self::broadcast_stage_snapshots`] for a caller that holds
+    /// `stage_trigger_lock`.
+    pub(super) async fn broadcast_stage_snapshots_locked(&self) -> anyhow::Result<()> {
+        let source = self.read_stage_source_locked().await?;
+        let Some(context) = self.build_context_from(source).await? else {
             return Ok(());
         };
         self.publish_stage_context(&context).await?;
@@ -157,15 +176,31 @@ impl AppState {
         Ok(())
     }
 
-    /// Populates AbleSet song names on a stage context if not already set.
+    /// Populates the song names on a stage context if not already set.
+    ///
+    /// A snapshot describes ONE song (#1010): AbleSet's names label the stage
+    /// only while it shows AbleSet's song (or nothing). Any other slide keeps
+    /// its own presentation's name, and its next song comes from its playlist.
     pub(super) async fn enrich_stage_context(&self, context: &StageContext) -> StageContext {
         let mut context = context.clone();
+        if context.resolution.undecided {
+            return context;
+        }
+        let names = match self.ableset_bridge.stage_song_names().await {
+            Some(names) if self.shows_ableset_song(&context.resolution, &names).await => {
+                Some(names)
+            }
+            _ => None,
+        };
+        let (name, next_name) = names.map_or((None, None), |n| (Some(n.name), n.next_name));
         if context.resolution.override_song_name.is_none() {
-            context.resolution.override_song_name = self.resolve_current_song_name().await;
+            context.resolution.override_song_name = name;
         }
         if context.resolution.next_song_name.is_none() {
-            context.resolution.next_song_name =
-                self.resolve_next_song_name(&context.resolution).await;
+            context.resolution.next_song_name = match next_name {
+                Some(next_name) => Some(next_name),
+                None => self.next_playlist_song_name(&context.resolution).await,
+            };
         }
         // Resolve group colors
         if let Some(ref mut slide) = context.resolution.current {
@@ -185,26 +220,18 @@ impl AppState {
         context
     }
 
-    async fn resolve_current_song_name(&self) -> Option<String> {
-        let snapshot = self.ableset_bridge.song_snapshot().await?;
-        Some(snapshot.name.clone())
-    }
-
-    pub(super) async fn resolve_next_song_name(
-        &self,
-        resolution: &StageResolution,
-    ) -> Option<String> {
-        // Try AbleSet first
-        if let Some(name) = self.ableset_bridge.next_song_name().await {
-            return Some(name);
-        }
-
-        // Fall back to playlist: find next presentation after current
+    /// The presentation after the current one in the stage's playlist.
+    async fn next_playlist_song_name(&self, resolution: &StageResolution) -> Option<String> {
         let current_id = resolution.presentation_id?;
         let entries = resolution.playlist_entries.as_ref()?;
-        let current_idx = entries
-            .iter()
-            .position(|e| e.presentation_id == Some(current_id))?;
+        let is_current = |entry: &StagePlaylistEntry| entry.presentation_id == Some(current_id);
+        // A repeated song: the occurrence that was triggered (#496), not the
+        // first one.
+        let current_idx = resolution
+            .active_entry_index
+            .map(|index| index as usize)
+            .filter(|index| entries.get(*index).is_some_and(is_current))
+            .or_else(|| entries.iter().position(is_current))?;
         let next_entry = entries.get(current_idx + 1)?;
         if next_entry.entry_type != "presentation" {
             return None;
@@ -224,24 +251,46 @@ impl AppState {
         }
     }
 
+    /// What the stage shows now. The stored state and the wait of a song
+    /// start are read together under `stage_trigger_lock` (#1010): read one
+    /// after the other, a slide from before a wait could be shown as if the
+    /// wait had ended with it. Only that one-row read is under the lock.
     pub(super) async fn build_stage_context(&self) -> anyhow::Result<Option<StageContext>> {
+        let source = {
+            let _trigger_guard = self.stage_trigger_lock.lock().await;
+            self.read_stage_source_locked().await?
+        };
+        self.build_context_from(source).await
+    }
+
+    async fn read_stage_source_locked(&self) -> anyhow::Result<StageSource> {
+        if self.song_start.undecided() {
+            return Ok(StageSource::Undecided);
+        }
+        Ok(StageSource::Stored(
+            self.repository.get_stage_state().await?,
+        ))
+    }
+
+    async fn build_context_from(
+        &self,
+        source: StageSource,
+    ) -> anyhow::Result<Option<StageContext>> {
         let now = Utc::now();
         let timers_state = self.load_or_init_timers(now).await?;
         let overview = timers_state.overview(now);
-        let stage_state = self.repository.get_stage_state().await?;
 
-        let resolution = if let Some(state) = stage_state {
-            match self.resolve_stage_from_state(&state).await? {
+        let stored = match source {
+            StageSource::Undecided => Some(StageResolution::undecided()),
+            StageSource::Stored(Some(state)) => self.resolve_stage_from_state(&state).await?,
+            StageSource::Stored(None) => None,
+        };
+        let resolution = match stored {
+            Some(resolution) => resolution,
+            None => match self.resolve_default_stage().await? {
                 Some(resolution) => resolution,
-                None => match self.resolve_default_stage().await? {
-                    Some(resolution) => resolution,
-                    None => return Ok(None),
-                },
-            }
-        } else if let Some(resolution) = self.resolve_default_stage().await? {
-            resolution
-        } else {
-            return Ok(None);
+                None => return Ok(None),
+            },
         };
 
         let latency_ms = self.sample_resolume_latency().await;

@@ -1,5 +1,6 @@
 mod handler;
 mod parser;
+mod song_start;
 
 use std::{future::Future, pin::Pin, sync::Arc};
 
@@ -207,6 +208,15 @@ impl OscBridge {
         status.listening = true;
         status.last_error = None;
         Ok(())
+    }
+
+    /// End the listener task where it stands, as a panic would: its locals are
+    /// dropped, nothing after its loop runs (#1010).
+    #[cfg(test)]
+    pub(crate) async fn abort_listener_for_tests(&self) {
+        if let Some(listener) = self.inner.listener.lock().await.as_ref() {
+            listener.handle.abort();
+        }
     }
 
     async fn stop_listener(&self) {

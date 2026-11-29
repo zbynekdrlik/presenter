@@ -1168,3 +1168,20 @@ async fn bible_trigger_reads_a_short_code_and_any_form_of_the_book() {
     let shown = state.active_bible_slide_output().await.unwrap();
     assert!(shown.main_reference.starts_with("Hebrejom 11:1"));
 }
+
+/// #1010: a layout chosen on Companion is a choice by hand, also when it is
+/// the current one, so an older first-slide note does not undo it.
+#[tokio::test]
+async fn a_layout_chosen_on_companion_is_newer_than_the_notes_before_it() {
+    let state = AppState::in_memory().await.unwrap();
+    let mut variables = CompanionVariableState::default();
+    for code in ["timer", "timer"] {
+        let before = state.ableset_note_arrived();
+        let payload = json!({ "code": code });
+        handle_command(&state, &mut variables, "stage.layout", payload)
+            .await
+            .unwrap();
+        assert_eq!(state.stage_layout_code().await, code);
+        assert_ne!(state.ableset_note_arrived(), before);
+    }
+}

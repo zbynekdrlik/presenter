@@ -23,6 +23,7 @@ use crate::components::version_label::VersionLabel;
 use crate::pages::ai::AiPage;
 use crate::pages::bible::BiblePage;
 use crate::pages::settings::SettingsPage;
+use crate::state::arrow_step::arrow_target;
 use crate::state::global_keys::{global_key, GlobalKey, KeyFocus, KeyScope};
 use crate::state::operator::OperatorState;
 use crate::state::AppContext;
@@ -596,7 +597,6 @@ fn setup_popstate_listener(ctx: AppContext, op: OperatorState) {
 }
 
 fn navigate_slides(ctx: &AppContext, forward: bool) {
-    let snapshot = ctx.stage_snapshot.get_untracked();
     let pres = ctx.selected_presentation.get_untracked();
     let playlist_id = ctx.selected_playlist_id.get_untracked();
     // #496: keep targeting the same playlist occurrence as the operator
@@ -605,36 +605,16 @@ fn navigate_slides(ctx: &AppContext, forward: bool) {
 
     let Some(presentation) = pres else { return };
     let slides = &presentation.slides;
-    if slides.is_empty() {
-        return;
-    }
-
-    let current_slide_id = snapshot
-        .as_ref()
-        .and_then(|s| s.current_slide_id.as_ref().map(|id| id.to_string()));
     let pres_id = presentation.id.to_string();
+    let slide_ids: Vec<String> = slides.iter().map(|s| s.id.to_string()).collect();
+    let stage = crate::components::stage_follow::arrow_stage(ctx);
+    let may_start = ctx
+        .song_to_start
+        .with_value(|to_start| to_start.may_start(&pres_id));
 
-    let current_idx = current_slide_id
-        .as_ref()
-        .and_then(|cid| slides.iter().position(|s| s.id.to_string() == *cid));
-
-    let next_idx = if forward {
-        match current_idx {
-            Some(i) if i + 1 < slides.len() => Some(i + 1),
-            Some(_) => None, // at end
-            None => Some(0), // no current, go to first
-        }
-    } else {
-        match current_idx {
-            Some(i) if i > 0 => Some(i - 1),
-            Some(_) => None, // at start
-            None => Some(0),
-        }
-    };
-
-    if let Some(idx) = next_idx {
-        let slide_id = slides[idx].id.to_string();
-        let next_slide_id = slides.get(idx + 1).map(|s| s.id.to_string());
+    if let Some(idx) = arrow_target(forward, &slide_ids, &stage, may_start) {
+        let slide_id = slide_ids[idx].clone();
+        let next_slide_id = slide_ids.get(idx + 1).cloned();
 
         leptos::task::spawn_local(async move {
             let _ = crate::api::stage::update_state(&crate::api::stage::StageStateRequest {
