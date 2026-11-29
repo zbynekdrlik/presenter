@@ -56,6 +56,17 @@ pub(crate) struct HttpsConfig {
     pub(crate) directory: String,
 }
 
+impl HttpsConfig {
+    /// What must never be logged, stored with an error, or shown.
+    pub(crate) fn secrets(&self) -> Vec<Secret> {
+        [&self.token, &self.contact]
+            .into_iter()
+            .flatten()
+            .cloned()
+            .collect()
+    }
+}
+
 /// The raw values, so the parsing is tested without the process environment.
 #[derive(Clone, Default)]
 pub(crate) struct RawEnv {

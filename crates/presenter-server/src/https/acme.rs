@@ -94,6 +94,8 @@ pub(super) struct AcmeClient {
     name: String,
     directory: String,
     contact: Option<Secret>,
+    /// Hidden in every log line.
+    secrets: Vec<Secret>,
     http: reqwest::Client,
     dns: Box<dyn Dns01>,
     doh: Doh,
@@ -115,6 +117,7 @@ impl AcmeClient {
             name: config.name.clone(),
             directory: config.directory.clone(),
             contact: config.contact.clone(),
+            secrets: config.secrets(),
             http,
             dns,
             doh,
@@ -157,6 +160,7 @@ impl AcmeClient {
         // order has no list of its own: so remove by looking.
         let removed = timeout(CLEANUP_LIMIT, self.dns.remove_own(&zone, &record)).await;
         if let Err(error) = removed.unwrap_or_else(|_| Err("it took too long".to_string())) {
+            let error = redact(&error, &self.secrets);
             tracing::warn!(target: LOG_TARGET, %record, %error, "our challenge record stays until the next attempt");
         }
         let cut_off = || Err(Failure::at_ca("the order did not end in time".to_string()));

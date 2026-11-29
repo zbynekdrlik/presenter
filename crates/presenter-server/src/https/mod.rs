@@ -131,18 +131,13 @@ fn start(
     client: Option<AcmeClient>,
 ) {
     let slot = CertSlot::new(&config.name);
-    let secrets = [&config.token, &config.contact]
-        .into_iter()
-        .flatten()
-        .cloned()
-        .collect();
     let keeper = Keeper::new(
         &config.name,
         Store::new(&config.dir),
         slot.clone(),
         status.clone(),
         client,
-        secrets,
+        config.secrets(),
     );
     let listener = Listener {
         open,

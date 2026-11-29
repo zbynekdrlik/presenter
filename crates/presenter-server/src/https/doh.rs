@@ -15,6 +15,8 @@ use std::time::Duration;
 
 use serde::Deserialize;
 
+use super::acme::redact;
+
 /// Follows the CNAMEs.
 const FOLLOW_URL: &str = "https://cloudflare-dns.com/dns-query";
 /// Looks for the challenge record.
@@ -213,9 +215,11 @@ impl Propagation {
         if answered {
             return Err(format!("public DNS does not show the TXT record at {name}"));
         }
+        // A resolver's answer may be quoted in it, whatever its length.
+        let error = redact(last_error.as_deref().unwrap_or("-"), &[]);
         tracing::warn!(
             target: super::LOG_TARGET,
-            error = last_error.as_deref().unwrap_or("-"),
+            %error,
             "the challenge record could not be looked up: asking the CA anyway"
         );
         Ok(())
