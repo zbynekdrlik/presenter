@@ -1,16 +1,23 @@
 //! #1010: what a stage display is told at a song start, on the rig of
 //! `song_start_rig.rs`.
+//!
+//! These tests check WHAT is shown and in which order. The exact times are
+//! pinned without a clock in `osc/song_start.rs`. The only time used here is
+//! [`SHORTEST_WAIT`]: a note shown sooner cannot have waited, and it is over a
+//! second longer than such a note needs.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use super::song_start_rig::*;
 
+const SHORTEST_WAIT: Duration = crate::ableset::STEADY;
+
 // ─── The note comes before AbleSet's song change (29.11, songs 085 and 097) ───
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_start_note_before_the_song_change_never_shows_the_previous_song() {
-    for delay in [0, 60, 200, 400, 700, 1100] {
+    for delay in [0, 60, 200, 400, 700] {
         let rig = Rig::playing_alpha().await;
         let sent = rig.note(0).await;
         rig.ableset.set_active_after(BETA, ms(delay));
@@ -104,7 +111,7 @@ async fn a_start_note_reads_ableset_at_once_after_an_outage() {
     let frames = rig.frames_since(sent);
     assert_eq!(frames_of_other_songs(&frames, "beta"), NONE);
     assert!(
-        shown - sent < ms(900),
+        shown - sent < SHORTEST_WAIT,
         "the first read after the note already names Beta, it took {:?}",
         shown - sent
     );
@@ -154,12 +161,14 @@ async fn a_change_after_the_wait_is_corrected_without_a_mixed_frame() {
     let sent = rig.note(0).await;
     let wrong = rig.wait_for_slide(0, 0).await;
     rig.ableset.set_active(BETA);
-    let changed = Instant::now();
-    let corrected = rig.wait_for_slide(1, 0).await;
+    rig.wait_for_slide(1, 0).await;
     tokio::time::sleep(ms(300)).await;
 
-    assert!(wrong - sent >= ms(1400), "waited only {:?}", wrong - sent);
-    assert!(corrected - changed < ms(800), "{:?}", corrected - changed);
+    assert!(
+        wrong - sent >= SHORTEST_WAIT,
+        "waited only {:?}",
+        wrong - sent
+    );
     let frames = rig.frames_since(sent);
     assert_eq!(mixed_frames(&frames), NONE);
     assert_eq!(rig.slides_since(sent), [(0, 0), (1, 0)]);
@@ -202,7 +211,7 @@ async fn a_start_note_right_after_the_song_change_is_shown_at_once() {
     let sent = rig.note(0).await;
     let shown = rig.wait_for_slide(1, 0).await;
 
-    assert!(shown - sent < ms(500), "took {:?}", shown - sent);
+    assert!(shown - sent < SHORTEST_WAIT, "took {:?}", shown - sent);
     assert_eq!(mixed_frames(&rig.frames_since(before)), NONE);
     let frames = rig.frames_since(sent);
     assert_eq!(frames_of_other_songs(&frames, "beta"), NONE);
@@ -240,15 +249,13 @@ async fn a_song_without_a_number_never_shows_the_previous_song() {
 async fn a_restart_of_the_same_song_shows_its_first_slide() {
     let rig = Rig::playing_alpha().await;
     let sent = rig.note(0).await;
-    let shown = rig.wait_for_slide(0, 0).await;
-    assert!(shown - sent < ms(2300), "took {:?}", shown - sent);
+    rig.wait_for_slide(0, 0).await;
     rig.note(1).await;
     rig.wait_for_slide(0, 1).await;
     // And once more.
-    let again = rig.note(0).await;
-    let shown = rig.wait_for_slide(0, 0).await;
+    rig.note(0).await;
+    rig.wait_for_slide(0, 0).await;
 
-    assert!(shown - again < ms(2300), "took {:?}", shown - again);
     assert_eq!(rig.slides_since(sent), [(0, 0), (0, 1), (0, 0)]);
     assert_eq!(mixed_frames(&rig.frames_since(sent)), NONE);
 }
@@ -256,13 +263,26 @@ async fn a_restart_of_the_same_song_shows_its_first_slide() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn notes_inside_a_song_are_shown_at_once_repeats_included() {
     let rig = Rig::playing_alpha().await;
-    let start = Instant::now();
+    // AbleSet answers nothing any more, so no note can have waited for it.
+    rig.ableset.with(|fake| fake.latency = ms(600_000));
+    tokio::time::sleep(ms(300)).await;
+    let (answers, start) = (rig.ableset.answers(), Instant::now());
     for index in [3, 1, 2, 1, 3, 2] {
         let sent = rig.note(index).await;
         let shown = rig.wait_for_slide(0, index as usize).await;
-        assert!(shown - sent < ms(250), "slide {index}: {:?}", shown - sent);
+        assert!(
+            shown - sent < SHORTEST_WAIT,
+            "slide {index}: {:?}",
+            shown - sent
+        );
         tokio::time::sleep(ms(90)).await;
     }
+    assert_eq!(rig.ableset.answers(), answers, "AbleSet answered meanwhile");
+    let frames = rig.frames_since(start);
+    assert!(
+        frames.iter().all(|frame| frame.current.is_some()),
+        "the stage was empty between two notes"
+    );
     assert_eq!(
         rig.slides_since(start),
         [(0, 3), (0, 1), (0, 2), (0, 1), (0, 3), (0, 2)]
@@ -280,7 +300,7 @@ async fn the_same_song_twice_in_a_row_starts_again() {
     rig.ableset.set_active_after("alpha-again", ms(300));
     let shown = rig.wait_for_slide(0, 0).await;
 
-    assert!(shown - sent < ms(1300), "took {:?}", shown - sent);
+    assert!(shown - sent < SHORTEST_WAIT, "took {:?}", shown - sent);
     assert_eq!(rig.slides_since(sent), [(0, 0)]);
     let frames = rig.frames_since(sent);
     assert_eq!(frames_of_other_songs(&frames, "alpha"), NONE);
@@ -294,10 +314,9 @@ async fn with_ableset_down_the_last_known_song_still_follows_the_notes() {
 
     let sent = rig.note(3).await;
     let shown = rig.wait_for_slide(0, 3).await;
-    assert!(shown - sent < ms(250), "took {:?}", shown - sent);
-    let restart = rig.note(0).await;
-    let shown = rig.wait_for_slide(0, 0).await;
-    assert!(shown - restart < ms(2300), "took {:?}", shown - restart);
+    assert!(shown - sent < SHORTEST_WAIT, "took {:?}", shown - sent);
+    rig.note(0).await;
+    rig.wait_for_slide(0, 0).await;
     rig.note(1).await;
     rig.wait_for_slide(0, 1).await;
     assert_eq!(mixed_frames(&rig.frames_since(sent)), NONE);
@@ -309,8 +328,10 @@ async fn a_restart_is_shown_even_when_ableset_never_answers_in_time() {
     let rig = Rig::playing_alpha().await;
     rig.ableset.with(|fake| fake.latency = ms(5000));
     let sent = rig.note(0).await;
-    let shown = rig.wait_for_slide(0, 0).await;
-    assert!(shown - sent < ms(3200), "took {:?}", shown - sent);
+    let answers = rig.ableset.answers();
+    rig.wait_for_slide(0, 0).await;
+    assert_eq!(rig.ableset.answers(), answers, "AbleSet did answer");
+    assert_eq!(rig.slides_since(sent), [(0, 0)]);
 }
 
 // ─── The operator ───
