@@ -60,7 +60,8 @@ tunnel. Runbook (activation, checks, ROLLBACK): `docs/cloudflare-tunnel-setup.md
 - **A new chain without X1 is held back** (`held.pem`, `renewalHeld`) while the served one is valid AND
   trusted. The CA is asked again after 7 days (`WHILE_HELD`), with the held one as `replaces`. It takes
   over `TAKE_OVER` (1 h) before the served one ends: expired fails everywhere, untrusted only on old
-  devices. That swap (and one for a wrong clock: the served one outside its time) is in MEMORY only
+  devices. That swap (also for a clock ahead; a clock BEFORE the trusted one's start is always wrong, so
+  it never swaps) is in MEMORY only
   (`serving_held`): an untrusted chain never overwrites a trusted `certificate.pem`, and the trusted one is
   served again once the clock puts it inside its time. Only with no trusted one stored is the new one
   stored and served at once (`chainNotTrusted`), and ordered again every week. Every successful save of a

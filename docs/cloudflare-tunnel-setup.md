@@ -265,8 +265,9 @@ certificate, keeps the new one in `held.pem` and asks the CA again once a week.
   ends**: an expired certificate would fail on every device, the new one fails
   only on old ones. `/healthz` then says `chainNotTrusted`. It is served from
   memory only: `certificate.pem` keeps the trusted one, and if the clock was wrong
-  (also the case for a clock far behind), the trusted one is served again as soon
-  as the clock is right. Both are also ordered again every week.
+  (ahead), the trusted one is served again as soon as the clock is right. A clock
+  BEHIND never swaps: the trusted one stays served. Both are also ordered again
+  every week.
 - So the old iPad has until then. Replace it or do the rollback before that hour.
 - When no device needs X1 any more, the held one can be used at once: stop the
   service, rename `held.pem` to `certificate.pem` and start it. The state is then

@@ -283,12 +283,13 @@ impl Keeper {
             .is_some_and(|current| self.check(current, now).is_ok())
     }
 
-    /// Whether the stored one may be served at `now`.
+    /// Whether the stored one may be served at `now`: until `TAKE_OVER` before
+    /// its end. A clock before its start can only be wrong (it was valid when
+    /// it came), so the trusted one stays for that.
     fn current_in_time(&self, now: i64) -> bool {
-        self.current.as_ref().is_some_and(|current| {
-            let info = &current.info;
-            (info.not_before..info.not_after - TAKE_OVER).contains(&now)
-        })
+        self.current
+            .as_ref()
+            .is_some_and(|current| now < current.info.not_after - TAKE_OVER)
     }
 
     /// Decide between the stored and the held one at `now`. A trusted held one
@@ -390,16 +391,11 @@ impl Keeper {
         self.release_held(now);
         self.show_chain(now);
         let wait = self.renew_when_due(now).await;
-        // A look at the moment the held one takes over (or the stored one
-        // becomes valid again, after a wrong clock).
+        // A look at the moment the held one takes over.
         let current = self.held.as_ref().and(self.current.as_ref());
-        let change = current.and_then(|current| {
-            let info = &current.info;
-            [info.not_before - now, info.not_after - TAKE_OVER - now]
-                .into_iter()
-                .filter(|seconds| *seconds > 0)
-                .min()
-        });
+        let change = current
+            .map(|current| current.info.not_after - TAKE_OVER - now)
+            .filter(|seconds| *seconds > 0);
         change.map_or(wait, |change| wait.min(change))
     }
 
