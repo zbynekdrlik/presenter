@@ -681,5 +681,87 @@ class ListenEnvTest(unittest.TestCase):
         self.assertIn("exactly the keys", found[0])
 
 
+TUNNEL_STEP = """
+      - name: Install & configure cloudflared
+        env:
+          TUNNEL_TOKEN: ${{ secrets.CLOUDFLARED_CREDS_DEV }}
+        run: |
+          set -euo pipefail
+          if [ -z "$TUNNEL_TOKEN" ]; then
+            echo "::error::CLOUDFLARED_CREDS_DEV secret is empty."
+            exit 1
+          fi
+          {
+            printf 'CLOUDFLARED_TOKEN=%q\\n' "$TUNNEL_TOKEN"
+            cat scripts/deploy/ensure_cloudflared.sh
+          } | ssh deploy-target "sudo bash -s -- service"
+"""
+
+
+class TunnelRestartTest(unittest.TestCase):
+    """Invariant 8 (#1009): a deploy never restarts a tunnel by itself."""
+
+    def test_the_ensure_script_step_passes(self) -> None:
+        self.assertEqual(_violations(TUNNEL_STEP), [])
+
+    def test_an_unconditional_reinstall_or_restart_is_flagged(self) -> None:
+        for command in (
+            "sudo cloudflared service uninstall 2>/dev/null || true",
+            "sudo /usr/bin/cloudflared service install ${TOKEN}",
+            "sudo cloudflared \\\n              service uninstall",
+            "sudo systemctl restart cloudflared",
+            "sudo systemctl --no-block restart cloudflared-prba.service",
+            "sudo systemctl stop presenter cloudflared",
+            "sudo systemctl disable --now cloudflared",
+            "sudo service cloudflared restart",
+            "sudo pkill cloudflared",
+        ):
+            with self.subTest(command=command):
+                step = f"""
+      - name: Tunnel
+        run: |
+          ssh deploy-target "set -euo pipefail
+              {command}"
+"""
+                found = [v.message for v in _violations(step)]
+                self.assertEqual(len(found), 1, found)
+                self.assertIn("ensure_cloudflared.sh", found[0])
+
+    def test_reading_the_tunnel_state_is_allowed(self) -> None:
+        step = """
+      - name: Tunnel state
+        run: ssh deploy-target "systemctl is-active cloudflared && systemctl enable presenter"
+"""
+        self.assertEqual(_violations(step), [])
+
+    def test_a_tunnel_token_used_any_other_way_is_flagged(self) -> None:
+        pipe = 'ssh deploy-target "sudo bash -s -- service"'
+        for label, (old, new) in {
+            "in the ssh argv": (pipe, 'ssh deploy-target "sudo bash -s -- service ${TUNNEL_TOKEN}"'),
+            "echoed": ("exit 1", 'exit 1; fi; if true; then echo "$TUNNEL_TOKEN"'),
+            "traced": ("set -euo pipefail", "set -euxo pipefail"),
+            "kept in a file": ("| ssh deploy-target", "| tee /tmp/t | ssh deploy-target"),
+            "without the script": ("ensure_cloudflared.sh", "other.sh"),
+        }.items():
+            with self.subTest(label):
+                self.assertIn(old, TUNNEL_STEP)
+                found = [v.message for v in _violations(TUNNEL_STEP.replace(old, new))]
+                self.assertEqual(len(found), 1, found)
+                self.assertIn("CLOUDFLARED_CREDS", found[0])
+
+    def test_every_real_tunnel_step_uses_the_script(self) -> None:
+        root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", ".github", "workflows")
+        carriers = []
+        for name in ("deploy-site.yml", "pipeline.yml"):
+            with open(os.path.join(root, name), encoding="utf-8") as handle:
+                document = yaml.safe_load(handle)
+            for job in document["jobs"].values():
+                for step in job.get("steps") or []:
+                    if "CLOUDFLARED_CREDS" in str(step.get("env", "")):
+                        carriers.append(step["name"])
+                        self.assertIn("scripts/deploy/ensure_cloudflared.sh", step["run"])
+        self.assertEqual(len(carriers), 3, carriers)
+
+
 if __name__ == "__main__":
     unittest.main()
