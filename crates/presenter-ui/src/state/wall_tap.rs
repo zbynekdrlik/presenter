@@ -61,6 +61,9 @@ impl TapAction {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AttemptEnd {
     Answered(TapAnswer),
+    /// An older server (after a rollback) has shown it without checking the
+    /// order: it is final.
+    Unordered,
     /// An error a retry cannot change (a 4xx: the slide is gone).
     Rejected(String),
     /// Nothing is known: the time limit, no network, a 5xx, an unreadable body.
@@ -71,13 +74,28 @@ impl AttemptEnd {
     /// What an HTTP response says about the tap.
     pub fn of_response(status: u16, body: &str) -> Self {
         match status {
-            200..=299 => serde_json::from_str(body).map_or(Self::Lost, Self::Answered),
+            200..=299 => match serde_json::from_str(body) {
+                Ok(answer) => Self::Answered(answer),
+                Err(_) if is_older_servers_answer(status, body) => Self::Unordered,
+                Err(_) => Self::Lost,
+            },
             // 408, 425, 429: "try again". The rest of the 4xx stays as it is.
             400..=499 if !matches!(status, 408 | 425 | 429) => {
                 Self::Rejected(format!("HTTP {status}"))
             }
             _ => Self::Lost,
         }
+    }
+}
+
+/// Exactly what a server without tap fields answers: `{"success":true,…}` to
+/// a show, an empty 204 to a Clear.
+fn is_older_servers_answer(status: u16, body: &str) -> bool {
+    match status {
+        204 => body.is_empty(),
+        200 => serde_json::from_str::<serde_json::Value>(body)
+            .is_ok_and(|answer| answer.get("success") == Some(&serde_json::Value::Bool(true))),
+        _ => false,
     }
 }
 
@@ -302,6 +320,13 @@ impl WallTaps {
                     Heard::Same | Heard::New => self.answered(number, &answer, now),
                 }
             }
+            AttemptEnd::Unordered => match self.end_pending(TapOutcome::Confirmed, now) {
+                Some(action) => Step::Confirmed {
+                    action,
+                    on_wall: true,
+                },
+                None => Step::Nothing,
+            },
             AttemptEnd::Rejected(message) => {
                 self.fail(TapOutcome::Failed, TapFailure::Rejected(message), now)
             }
