@@ -125,6 +125,9 @@ pub(super) struct Keeper {
     held: Option<(Certificate, String)>,
     /// The held one could not be stored yet.
     held_unsaved: bool,
+    /// The held one is served, from memory: the trusted one is outside its
+    /// time (its end is near, or the clock is wrong). Its file stays.
+    serving_held: bool,
     /// Unix seconds of the last ERROR about an untrusted chain.
     chain_logged: Option<i64>,
     ari: Ari,
@@ -157,6 +160,7 @@ impl Keeper {
             unsaved: false,
             held: None,
             held_unsaved: false,
+            serving_held: false,
             chain_logged: None,
             ari: Ari::default(),
             no_token_logged: false,
@@ -254,7 +258,10 @@ impl Keeper {
 
     /// The certificate that is served now.
     pub(super) fn served(&self) -> Option<&Certificate> {
-        self.current.as_ref()
+        match (&self.held, self.serving_held) {
+            (Some((held, _)), true) => Some(held),
+            _ => self.current.as_ref(),
+        }
     }
 
     /// Whether old devices trust this chain (nothing is checked for a CA whose
@@ -268,34 +275,68 @@ impl Keeper {
         }
     }
 
-    /// Whether the served one is worth keeping instead of an untrusted one.
-    fn current_is_good(&self, now: i64) -> bool {
+    /// Whether the stored one is trusted: then it is never overwritten by an
+    /// untrusted one, whatever the clock says.
+    fn current_is_trusted(&self, now: i64) -> bool {
+        self.current
+            .as_ref()
+            .is_some_and(|current| self.check(current, now).is_ok())
+    }
+
+    /// Whether the stored one may be served at `now`.
+    fn current_in_time(&self, now: i64) -> bool {
         self.current.as_ref().is_some_and(|current| {
             let info = &current.info;
             (info.not_before..info.not_after - TAKE_OVER).contains(&now)
-                && self.check(current, now).is_ok()
         })
     }
 
-    /// Serve the held one when it is trusted now, or when there is nothing
-    /// better left; forget it once it has expired.
+    /// Decide between the stored and the held one at `now`. A trusted held one
+    /// replaces the stored one; so does an untrusted one when the stored one is
+    /// not trusted either. Otherwise the held one is served FROM MEMORY only
+    /// while the stored one is outside its time, and the stored one again as
+    /// soon as it is inside: a wrong clock never replaces a trusted file.
     fn release_held(&mut self, now: i64) {
         let Some((held, _)) = &self.held else {
             return;
         };
         if now >= held.info.not_after {
             self.drop_held();
-        } else if self.check(held, now).is_ok() || !self.current_is_good(now) {
+        } else if self.check(held, now).is_ok() || !self.current_is_trusted(now) {
             let held = held.clone();
             tracing::warn!(
                 target: LOG_TARGET, name = %self.name, root = %held.info.root,
                 not_after = held.info.not_after, "the held certificate is served from now on"
             );
             self.replace(held);
+        } else {
+            self.serve_held(!self.current_in_time(now));
         }
     }
 
+    /// Serve the held one (`true`) or the stored one, in memory only.
+    fn serve_held(&mut self, held: bool) {
+        if held == self.serving_held {
+            return;
+        }
+        self.serving_held = held;
+        let Some(served) = self.served().cloned() else {
+            return;
+        };
+        if held {
+            tracing::warn!(
+                target: LOG_TARGET, name = %self.name, not_after = served.info.not_after,
+                "the trusted certificate is outside its time: the held one is served (not stored)"
+            );
+        } else {
+            tracing::info!(target: LOG_TARGET, name = %self.name, "the trusted certificate is served again");
+        }
+        self.slot.set(&served);
+        self.status.set_certificate(served.info.clone());
+    }
+
     fn drop_held(&mut self) {
+        self.serve_held(false);
         self.held = None;
         self.held_unsaved = false;
         if let Err(error) = self.store.remove_held() {
@@ -316,11 +357,12 @@ impl Keeper {
 
     /// Put the chain's state on `/healthz`, and log a problem once a day.
     fn show_chain(&mut self, now: i64) {
-        let current = self.current.as_ref();
-        let error = current.and_then(|current| self.check(current, now).err());
+        let served = self.served();
+        let error = served.and_then(|served| self.check(served, now).err());
         let held = self
             .held
             .as_ref()
+            .filter(|_| !self.serving_held)
             .map(|(held, reason)| (held.info.clone(), reason.clone()));
         if error.is_none() && held.is_none() {
             self.chain_logged = None;
@@ -348,12 +390,17 @@ impl Keeper {
         self.release_held(now);
         self.show_chain(now);
         let wait = self.renew_when_due(now).await;
-        let take_over = self
-            .held
-            .as_ref()
-            .and(self.current.as_ref())
-            .map(|current| current.info.not_after - TAKE_OVER - now);
-        take_over.map_or(wait, |take_over| wait.min(take_over.max(1)))
+        // A look at the moment the held one takes over (or the stored one
+        // becomes valid again, after a wrong clock).
+        let current = self.held.as_ref().and(self.current.as_ref());
+        let change = current.and_then(|current| {
+            let info = &current.info;
+            [info.not_before - now, info.not_after - TAKE_OVER - now]
+                .into_iter()
+                .filter(|seconds| *seconds > 0)
+                .min()
+        });
+        change.map_or(wait, |change| wait.min(change))
     }
 
     async fn renew_when_due(&mut self, now: i64) -> i64 {
@@ -480,10 +527,12 @@ impl Keeper {
     fn obtained(&mut self, certificate: Certificate, now: i64) -> i64 {
         let checked = self.check(&certificate, now);
         let wait = match checked {
-            Err(reason) if self.current_is_good(now) => {
+            Err(reason) if self.current_is_trusted(now) => {
+                self.serve_held(false);
                 self.held = Some((certificate, reason));
                 self.held_unsaved = true;
                 self.save_unsaved();
+                self.release_held(now);
                 WHILE_HELD
             }
             _ => {

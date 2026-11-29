@@ -765,7 +765,10 @@ async fn a_held_chain_takes_over_in_the_last_hour() {
     );
     assert_eq!(served_state(&keeper, now()), "chainNotTrusted");
     assert_eq!(keeper.health(now())["held"], Value::Null);
-    assert_eq!(trusting(&world, &good).end(), keeper.end(), "stored too");
+    // Served from memory: a restart at the right time serves the trusted one.
+    let stored = world.store().certificate(NAME).expect("ok").expect("file");
+    assert_eq!(stored.info.not_after, first, "the trusted file stays");
+    assert_eq!(trusting(&world, &good).end(), Some(first));
 }
 
 #[tokio::test]
@@ -867,7 +870,13 @@ async fn a_wrong_clock_never_overwrites_the_trusted_certificate() {
         keeper.step(wrong).await;
         assert!(keeper.end() > Some(first), "the held one is served");
         assert_eq!(stored(), first, "the trusted file stays");
-        assert_eq!(served_state(&keeper, wrong), "chainNotTrusted");
+        let states = keeper.health(wrong)["states"].clone();
+        assert!(
+            states
+                .as_array()
+                .is_some_and(|states| states.contains(&json!("chainNotTrusted"))),
+            "{states}"
+        );
         keeper.step(now()).await;
         assert_eq!(keeper.end(), Some(first), "back once the clock is right");
         assert_eq!(served_state(&keeper, now()), "renewalHeld");
