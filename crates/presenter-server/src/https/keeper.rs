@@ -22,7 +22,7 @@ use super::acme::{redact, AcmeClient, Failure};
 use super::cert::{CertInfo, CertSlot, Certificate};
 use super::config::Secret;
 use super::status::{HttpsStatus, Renewal};
-use super::store::{Attempts, Store};
+use super::store::{Ari, Attempts, Store};
 use super::trust::Trust;
 use super::LOG_TARGET;
 use crate::listen::should_log_event;
@@ -31,6 +31,8 @@ use crate::listen::should_log_event;
 pub(super) const CHECK_EVERY: i64 = 6 * 60 * 60;
 const MINUTE: i64 = 60;
 const DAY: i64 = 24 * 60 * MINUTE;
+/// What an attempt leaves when its process ends in the middle.
+const INTERRUPTED: &str = "the attempt was interrupted";
 /// No second certificate sooner than this after one was obtained.
 const AFTER_SUCCESS: i64 = DAY;
 /// A stored wait beyond this comes from a wrong clock and is ignored (the CA's
@@ -81,13 +83,16 @@ fn pick(window: &SuggestedWindow, random: u64) -> i64 {
     start + i64::try_from(random % (length + 1)).unwrap_or(0)
 }
 
-/// The CA's suggestion for one certificate. A window keeps its chosen moment
-/// until the CA changes the window.
-#[derive(Default)]
-struct Ari {
-    checked_at: Option<i64>,
-    window: Option<(i64, i64)>,
-    chosen: Option<i64>,
+impl Ari {
+    /// Note the CA's window; a new one gets a random moment.
+    fn note(&mut self, window: &SuggestedWindow) {
+        let bounds = (window.start.unix_timestamp(), window.end.unix_timestamp());
+        let mut random = [0u8; 8];
+        if self.window != Some(bounds) && getrandom::getrandom(&mut random).is_ok() {
+            self.chosen = Some(pick(window, u64::from_le_bytes(random)));
+            self.window = Some(bounds);
+        }
+    }
 }
 
 pub(super) struct Keeper {
@@ -170,6 +175,15 @@ impl Keeper {
                 self.certificate_error = Some(error);
             }
         }
+        // A crash here can only be seen by the next process.
+        if let Ok(attempts) = self.store.attempts() {
+            if attempts.last_error.as_deref() == Some(INTERRUPTED) {
+                tracing::error!(
+                    target: LOG_TARGET, failures = attempts.failures,
+                    "the process ended during the last certificate attempt (a restart or a crash)"
+                );
+            }
+        }
         self.show_store();
     }
 
@@ -191,8 +205,13 @@ impl Keeper {
     fn serve(&mut self, certificate: Certificate) {
         self.slot.set(&certificate);
         self.status.set_certificate(certificate.info.clone());
+        let id = certificate.ari_id().map(|id| id.to_string());
+        let stored = self.store.ari().unwrap_or_default();
+        self.ari = match id.is_some() && stored.certificate == id {
+            true => stored,
+            false => Ari::default(),
+        };
         self.current = Some(certificate);
-        self.ari = Ari::default();
     }
 
     /// Do what is due at `now` (Unix seconds): the seconds until the next look.
@@ -233,7 +252,7 @@ impl Keeper {
             failures,
             ca_failures: before.ca_failures.saturating_add(1),
             not_before: now + retry_delay(before.ca_failures.saturating_add(1), true),
-            last_error: Some("the attempt was interrupted".to_string()),
+            last_error: Some(INTERRUPTED.to_string()),
             last_success: before.last_success,
         };
         if let Err(error) = self.store.save_attempts(&attempts) {
@@ -326,6 +345,8 @@ impl Keeper {
         60 * MINUTE
     }
 
+    /// Ask the CA when it suggests the renewal. The question is stored first
+    /// (see [`Ari`]); when that fails, the CA is not asked.
     async fn ask_ari(&mut self, now: i64) {
         let (Some(client), Some(current)) = (&self.client, &self.current) else {
             return;
@@ -337,24 +358,24 @@ impl Keeper {
         let Some(id) = current.ari_id() else {
             return;
         };
+        self.ari.certificate = Some(id.to_string());
         self.ari.checked_at = Some(now);
+        if let Err(error) = self.store.save_ari(&self.ari) {
+            tracing::warn!(target: LOG_TARGET, %error, "the CA is not asked for its renewal window: the question cannot be stored");
+            return;
+        }
         match client.renewal_window(&id).await {
-            Ok(None) => {}
-            Ok(Some(window)) => {
-                let bounds = (window.start.unix_timestamp(), window.end.unix_timestamp());
-                if self.ari.window != Some(bounds) {
-                    let mut random = [0u8; 8];
-                    if getrandom::getrandom(&mut random).is_ok() {
-                        self.ari.chosen = Some(pick(&window, u64::from_le_bytes(random)));
-                        self.ari.window = Some(bounds);
-                    }
-                }
-                tracing::debug!(target: LOG_TARGET, start = bounds.0, end = bounds.1, chosen = self.ari.chosen, "the CA's renewal window");
-            }
+            Ok(None) => return,
+            Ok(Some(window)) => self.ari.note(&window),
             Err(error) => {
                 let error = redact(&error, &self.secrets);
                 tracing::debug!(target: LOG_TARGET, %error, "no renewal information from the CA");
+                return;
             }
+        }
+        tracing::debug!(target: LOG_TARGET, window = ?self.ari.window, chosen = self.ari.chosen, "the CA's renewal window");
+        if let Err(error) = self.store.save_ari(&self.ari) {
+            tracing::warn!(target: LOG_TARGET, %error, "the CA's renewal window could not be stored");
         }
     }
 

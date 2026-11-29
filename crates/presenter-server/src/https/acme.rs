@@ -12,20 +12,22 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
-use axum::http::{Request, Response};
+use axum::http::header::RETRY_AFTER;
+use axum::http::{HeaderValue, Request, Response};
 use bytes::Bytes;
 use instant_acme::{
     Account, AccountBuilder, AuthorizationStatus, BodyWrapper, BytesResponse,
     CertificateIdentifier, ChallengeType, HttpClient, Identifier, NewAccount, NewOrder, Order,
     OrderStatus, RetryPolicy, SuggestedWindow,
 };
+use serde_json::Value;
 use tokio::time::timeout;
 
 use super::cert::Certificate;
-use super::config::{is_loopback_http, HttpsConfig, Secret};
+use super::config::{is_loopback_http, is_request_url, HttpsConfig, Secret};
 use super::dns01::{Dns01, Zone};
 use super::doh::{http_error, Doh, Propagation};
-use super::store::Store;
+use super::store::{Store, StoredAccount};
 use super::LOG_TARGET;
 
 /// The longest one HTTP request to the CA, Cloudflare or a resolver may take.
@@ -37,7 +39,12 @@ const ORDER_LIMIT: Duration = Duration::from_secs(15 * 60);
 /// The removal of our records after the order.
 const CLEANUP_LIMIT: Duration = Duration::from_secs(120);
 
+/// The longest `Retry-After` passed on: instant-acme adds it to the clock,
+/// and a huge one overflows (a panic).
+const LONGEST_RETRY_AFTER: u64 = 7 * 24 * 60 * 60;
+
 const ACCOUNT_GONE: &str = "urn:ietf:params:acme:error:accountDoesNotExist";
+const UNAUTHORIZED: &str = "urn:ietf:params:acme:error:unauthorized";
 
 /// The HTTP client of everything here.
 pub(super) fn http_client(directory: &str) -> Result<reqwest::Client, String> {
@@ -228,20 +235,32 @@ impl AcmeClient {
             .map_err(|err| self.refused(&err))
     }
 
-    /// A refused order; an account the CA no longer knows is forgotten, so the
-    /// next attempt makes a new one.
+    /// A refused order. An account that can never work again is put aside, so
+    /// the next attempt makes a new one; any other refusal leaves it alone.
     fn refused(&self, err: &instant_acme::Error) -> Failure {
-        if problem_type(err) == Some(ACCOUNT_GONE) {
-            match self.store.remove_account() {
-                Ok(()) => {
-                    tracing::warn!(target: LOG_TARGET, "the CA does not know our account: the next attempt makes a new one");
-                }
-                Err(error) => {
-                    tracing::warn!(target: LOG_TARGET, %error, "the refused account could not be removed");
-                }
+        let mut failure = Failure::acme("making the order", err, false);
+        if account_is_lost(err) {
+            if let Err(why) = self.replace_account() {
+                failure.reason = format!("{}; {why}", failure.reason);
             }
         }
-        Failure::acme("making the order", err, false)
+        failure
+    }
+
+    /// Put the account aside; `Err` = it stays, and what a person can do.
+    fn replace_account(&self) -> Result<(), String> {
+        match self.store.set_account_aside() {
+            Ok(true) => {
+                tracing::warn!(target: LOG_TARGET, "the ACME account cannot be used and was put aside: a new one is made");
+                Ok(())
+            }
+            Ok(false) => Err(
+                "another account was put aside in the last 24 h, so account.json stays \
+                 (see the runbook)"
+                    .to_string(),
+            ),
+            Err(err) => Err(format!("account.json could not be put aside: {err}")),
+        }
     }
 
     async fn authorize(&self, order: &mut Order, zone: &Zone, record: &str) -> Result<(), Failure> {
@@ -290,12 +309,18 @@ impl AcmeClient {
     /// The stored account, else a new one (stored at once).
     async fn account(&self) -> Result<Account, Failure> {
         let disk = |err: std::io::Error| Failure::before_ca(format!("the ACME account: {err}"));
-        if let Some(credentials) = self.store.account().map_err(disk)? {
-            return self
-                .builder()
-                .from_credentials(credentials)
-                .await
-                .map_err(|err| Failure::acme("opening the ACME account", &err, false));
+        match self.store.account(&self.directory).map_err(disk)? {
+            StoredAccount::Missing => {}
+            StoredAccount::Unusable => self.replace_account().map_err(|why| {
+                Failure::before_ca(format!("the stored ACME account cannot be used; {why}"))
+            })?,
+            StoredAccount::Usable(credentials) => {
+                return self
+                    .builder()
+                    .from_credentials(*credentials)
+                    .await
+                    .map_err(|err| self.unopened(&err));
+            }
         }
         let contact = self
             .contact
@@ -317,17 +342,29 @@ impl AcmeClient {
         Ok(account)
     }
 
+    fn unopened(&self, err: &instant_acme::Error) -> Failure {
+        let mut failure = Failure::acme("opening the ACME account", err, false);
+        // The key in the file is no key.
+        if matches!(err, instant_acme::Error::KeyRejected) {
+            if let Err(why) = self.replace_account() {
+                failure.reason = format!("{}; {why}", failure.reason);
+            }
+        }
+        failure
+    }
+
     /// When the CA suggests to renew `certificate` (RFC 9773). `Ok(None)` = not
     /// known: no account yet, or the CA has no such information.
     pub(super) async fn renewal_window(
         &self,
         certificate: &CertificateIdentifier<'_>,
     ) -> Result<Option<SuggestedWindow>, String> {
-        let Some(credentials) = self.store.account().map_err(|err| err.to_string())? else {
+        let account = self.store.account(&self.directory);
+        let StoredAccount::Usable(credentials) = account.map_err(|err| err.to_string())? else {
             return Ok(None);
         };
         let asked = async {
-            let account = self.builder().from_credentials(credentials).await?;
+            let account = self.builder().from_credentials(*credentials).await?;
             account.renewal_info(certificate).await
         };
         match asked.await {
@@ -362,10 +399,23 @@ pub(super) fn redact(text: &str, secrets: &[Secret]) -> String {
         .collect()
 }
 
-fn problem_type(err: &instant_acme::Error) -> Option<&str> {
-    match err {
-        instant_acme::Error::Api(problem) => problem.r#type.as_deref(),
-        _ => None,
+/// Whether the account can never be used again: unknown to the CA, or
+/// deactivated. Let's Encrypt says the latter only in the text of an
+/// `unauthorized` (boulder `wfe2/verify.go`: `Account is not valid, has status
+/// "deactivated"`). Any other `unauthorized` is about the request. A REVOKED
+/// account is the CA's own decision, so it is left to a person.
+fn account_is_lost(err: &instant_acme::Error) -> bool {
+    let instant_acme::Error::Api(problem) = err else {
+        return false;
+    };
+    let says_deactivated = || {
+        let detail = problem.detail.as_deref().unwrap_or("");
+        detail.contains("Account is not valid") && detail.contains("deactivated")
+    };
+    match problem.r#type.as_deref() {
+        Some(ACCOUNT_GONE) => true,
+        Some(UNAUTHORIZED) => says_deactivated(),
+        _ => false,
     }
 }
 
@@ -384,7 +434,8 @@ async fn refusal(order: &mut Order) -> String {
 }
 
 /// `instant-acme` over our reqwest client, which has time limits. It also keeps
-/// the `Retry-After` of an error answer, which `instant-acme` drops.
+/// the `Retry-After` of an error answer, which `instant-acme` drops, and
+/// refuses or limits what `instant-acme` would panic on.
 struct CaHttp {
     http: reqwest::Client,
     retry_after: Arc<AtomicU64>,
@@ -410,26 +461,47 @@ impl HttpClient for CaHttp {
                 .await
                 .map_err(other)?;
             let status = response.status();
-            let headers = response.headers().clone();
-            if status.is_client_error() || status.is_server_error() {
-                let wait = headers
-                    .get("retry-after")
-                    .and_then(|value| value.to_str().ok())
-                    .and_then(|value| retry_after_secs(value, chrono::Utc::now().timestamp()));
-                if let Some(wait) = wait {
+            let mut headers = response.headers().clone();
+            let wait = headers
+                .get(RETRY_AFTER)
+                .and_then(|value| value.to_str().ok())
+                .and_then(|value| retry_after_secs(value, chrono::Utc::now().timestamp()));
+            if let Some(wait) = wait {
+                let wait = wait.min(LONGEST_RETRY_AFTER);
+                headers.insert(RETRY_AFTER, HeaderValue::from(wait));
+                if status.is_client_error() || status.is_server_error() {
                     retry_after.store(wait, Ordering::Relaxed);
                 }
             }
+            let body = response.bytes().await.map_err(other)?;
+            check_directory(&body).map_err(|why| instant_acme::Error::Other(why.into()))?;
             let mut answer = Response::new(());
             *answer.status_mut() = status;
             *answer.headers_mut() = headers;
             let (parts, ()) = answer.into_parts();
             Ok(BytesResponse {
                 parts,
-                body: Box::new(response.bytes().await.map_err(other)?),
+                body: Box::new(body),
             })
         })
     }
+}
+
+/// Refuse a directory answer (the one with a newNonce) that holds a URL
+/// instant-acme cannot use; every other answer passes.
+fn check_directory(body: &[u8]) -> Result<(), String> {
+    let Ok(Value::Object(answer)) = serde_json::from_slice(body) else {
+        return Ok(());
+    };
+    if !answer.contains_key("newNonce") {
+        return Ok(());
+    }
+    for (key, value) in &answer {
+        if value.as_str().is_some_and(|url| !is_request_url(url)) {
+            return Err(format!("the CA's directory has an unusable {key} URL"));
+        }
+    }
+    Ok(())
 }
 
 /// `Retry-After` (seconds or an HTTP date) as seconds from `now`.

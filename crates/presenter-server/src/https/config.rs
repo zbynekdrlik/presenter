@@ -7,6 +7,8 @@ use std::fmt;
 use std::net::IpAddr;
 use std::path::PathBuf;
 
+use axum::http::Uri;
+
 use crate::listen::translate::config::{bare_host, GUEST_HOST_VAR};
 
 pub(crate) const NAME_VAR: &str = "PRESENTER_TLS_NAME";
@@ -178,6 +180,18 @@ fn is_email(text: &str) -> bool {
             .is_some_and(|(user, host)| !user.is_empty() && is_public_name(host))
 }
 
+/// Whether `text` is, as it stands, an absolute URL that instant-acme can use.
+/// It PANICS on one it cannot (release builds: `panic = "abort"`, so the whole
+/// server would end), and `reqwest::Url` silently repairs what `http::Uri`
+/// refuses. So every URL that reaches instant-acme is checked with its own type.
+pub(crate) fn is_request_url(text: &str) -> bool {
+    is_visible_ascii(text)
+        && text.parse::<Uri>().is_ok_and(|uri| {
+            matches!(uri.scheme_str(), Some("https" | "http"))
+                && uri.host().is_some_and(|host| !host.is_empty())
+        })
+}
+
 /// Whether `directory` is plain http on this machine (a test CA).
 pub(crate) fn is_loopback_http(directory: &str) -> bool {
     reqwest::Url::parse(directory).is_ok_and(|url| {
@@ -193,6 +207,9 @@ pub(crate) fn is_loopback_http(directory: &str) -> bool {
 /// staging account or certificate is never taken for a production one.
 /// `None` = a URL that must not be used (plain http off this machine).
 fn directory_folder(directory: &str) -> Option<String> {
+    if !is_request_url(directory) {
+        return None;
+    }
     let url = reqwest::Url::parse(directory).ok()?;
     if url.scheme() != "https" && !is_loopback_http(directory) {
         return None;

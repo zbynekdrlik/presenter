@@ -252,7 +252,8 @@ async fn one_account_is_kept_and_a_forgotten_one_is_replaced() {
         failure.reason.contains("accountDoesNotExist"),
         "{failure:?}"
     );
-    assert!(world.client.store.account().expect("readable").is_none());
+    let account = world.client.store.account(&world.client.directory);
+    assert!(matches!(account, Ok(StoredAccount::Missing)));
     world.client.obtain(None).await.expect("a new account");
     assert_eq!(accounts(), 2);
 }

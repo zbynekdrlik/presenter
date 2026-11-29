@@ -4,7 +4,9 @@
 //! - `certificate.pem`: the key AND its chain in ONE file, so a crash can never
 //!   leave the key of one certificate next to the chain of another;
 //! - `account.json`: the ACME account with its key;
-//! - `attempts.json`: when the CA may be asked next (no secret in it).
+//! - `account.json.refused`: the last account that could not be used;
+//! - `attempts.json`: when the CA may be asked for a certificate next;
+//! - `renewal-info.json`: when it suggests the renewal.
 //!
 //! Every file is 0600 from its creation and replaced whole (a temporary file,
 //! `fsync`, rename, `fsync` of the folder).
@@ -15,6 +17,7 @@ use std::io::{self, Write};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, SystemTime};
 
 use instant_acme::AccountCredentials;
 use serde::de::DeserializeOwned;
@@ -25,7 +28,10 @@ use super::LOG_TARGET;
 
 const CERTIFICATE_FILE: &str = "certificate.pem";
 const ACCOUNT_FILE: &str = "account.json";
+const REFUSED_ACCOUNT_FILE: &str = "account.json.refused";
 const ATTEMPTS_FILE: &str = "attempts.json";
+const ARI_FILE: &str = "renewal-info.json";
+const ONE_REPLACEMENT_IN: Duration = Duration::from_secs(24 * 60 * 60);
 const FILE_MODE: u32 = 0o600;
 const DIR_MODE: u32 = 0o700;
 
@@ -45,6 +51,30 @@ pub(super) struct Attempts {
     pub(super) last_error: Option<String>,
     /// Unix seconds of the last certificate obtained.
     pub(super) last_success: Option<i64>,
+}
+
+/// The stored ACME account.
+pub(super) enum StoredAccount {
+    Missing,
+    /// Broken, or of another CA directory.
+    Unusable,
+    Usable(Box<AccountCredentials>),
+}
+
+/// The CA's suggestion when to renew one certificate (RFC 9773). It is stored
+/// BEFORE each question to the CA: a question that ends the process is then
+/// not repeated by the next one.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub(super) struct Ari {
+    /// The certificate's id; another one starts anew.
+    pub(super) certificate: Option<String>,
+    /// Unix seconds of the last question.
+    pub(super) checked_at: Option<i64>,
+    /// The window (Unix seconds) and the moment chosen in it: it keeps its
+    /// moment until the CA changes the window.
+    pub(super) window: Option<(i64, i64)>,
+    pub(super) chosen: Option<i64>,
 }
 
 #[derive(Clone, Debug)]
@@ -93,18 +123,52 @@ impl Store {
         self.write(CERTIFICATE_FILE, certificate.pem().as_bytes())
     }
 
-    /// The ACME account; `None` when there is none, or none that parses.
-    pub(super) fn account(&self) -> io::Result<Option<AccountCredentials>> {
-        self.read_json(ACCOUNT_FILE)
+    /// The ACME account of the CA at `directory`.
+    pub(super) fn account(&self, directory: &str) -> io::Result<StoredAccount> {
+        let Some(text) = self.read_private(ACCOUNT_FILE)? else {
+            return Ok(StoredAccount::Missing);
+        };
+        Ok(
+            parse_account(&text, directory).map_or(StoredAccount::Unusable, |account| {
+                StoredAccount::Usable(Box::new(account))
+            }),
+        )
     }
 
     pub(super) fn save_account(&self, account: &AccountCredentials) -> io::Result<()> {
         self.write(ACCOUNT_FILE, &serde_json::to_vec(account)?)
     }
 
-    /// Forget an account the CA no longer knows.
-    pub(super) fn remove_account(&self) -> io::Result<()> {
-        std::fs::remove_file(self.dir.join(ACCOUNT_FILE))
+    /// Put an account that cannot be used aside, so that the next one is new.
+    /// At most once a day (the CA limits new accounts): `false` = not now. The
+    /// file is kept for a person; its time says when it was put aside.
+    pub(super) fn set_account_aside(&self) -> io::Result<bool> {
+        let refused = self.dir.join(REFUSED_ACCOUNT_FILE);
+        let now = SystemTime::now();
+        match std::fs::metadata(&refused).and_then(|meta| meta.modified()) {
+            // A time in the future (a clock set back) counts by its distance.
+            Ok(at) if distance(at, now) < ONE_REPLACEMENT_IN => return Ok(false),
+            Err(err) if err.kind() != io::ErrorKind::NotFound => return Err(err),
+            _ => {}
+        }
+        let account = self.dir.join(ACCOUNT_FILE);
+        // The time first: without it the next one would not wait.
+        File::options()
+            .write(true)
+            .open(&account)?
+            .set_modified(now)?;
+        std::fs::rename(&account, &refused)?;
+        File::open(&self.dir)?.sync_all()?;
+        Ok(true)
+    }
+
+    /// What is known of the CA's renewal window.
+    pub(super) fn ari(&self) -> io::Result<Ari> {
+        Ok(self.read_json(ARI_FILE)?.unwrap_or_default())
+    }
+
+    pub(super) fn save_ari(&self, ari: &Ari) -> io::Result<()> {
+        self.write(ARI_FILE, &serde_json::to_vec(ari)?)
     }
 
     pub(super) fn attempts(&self) -> io::Result<Attempts> {
@@ -115,8 +179,7 @@ impl Store {
         self.write(ATTEMPTS_FILE, &serde_json::to_vec(attempts)?)
     }
 
-    /// A file that does not parse counts as missing. Serde's own text is never
-    /// logged: it can quote a value, and one of them is the account's key.
+    /// A file that does not parse counts as missing.
     fn read_json<T: DeserializeOwned>(&self, file: &str) -> io::Result<Option<T>> {
         let Some(text) = self.read_private(file)? else {
             return Ok(None);
@@ -223,6 +286,23 @@ impl Store {
         self.note_open(file, None);
         File::open(&self.dir)?.sync_all()
     }
+}
+
+/// The account in `text`, only when its directory is exactly `directory`:
+/// instant-acme uses the stored one, and panics on a bad one. Nothing of the
+/// text is logged, it holds the account's key.
+fn parse_account(text: &str, directory: &str) -> Option<AccountCredentials> {
+    let account: serde_json::Value = serde_json::from_str(text).ok()?;
+    let ours = account.get("directory").and_then(|stored| stored.as_str()) == Some(directory);
+    // Old libraries stored the CA's URLs instead; ours never does.
+    if !ours || account.get("urls").is_some() {
+        return None;
+    }
+    serde_json::from_str(text).ok()
+}
+
+fn distance(a: SystemTime, b: SystemTime) -> Duration {
+    a.duration_since(b).unwrap_or_else(|err| err.duration())
 }
 
 /// Create `dir` (and its parents) 0700; an existing `dir` is closed to 0700.
@@ -351,10 +431,11 @@ mod tests {
     }
 
     #[test]
-    fn a_broken_account_is_logged_without_its_content() {
+    fn a_broken_account_is_unusable_and_never_in_the_log() {
         let capture = crate::tracing_capture::Capture::install();
         let (_dir, store) = store();
-        assert!(store.account().expect("none").is_none());
+        let account = || store.account("https://ca.example.org/dir").expect("read");
+        assert!(matches!(account(), StoredAccount::Missing));
         private_dir(&store.dir).expect("dir");
         let secret = "k".repeat(24);
         std::fs::write(
@@ -362,14 +443,40 @@ mod tests {
             format!(r#"{{"id":"x","key_pkcs8":{{"{secret}":1}}}}"#),
         )
         .expect("write");
-        assert!(store.account().expect("broken").is_none());
+        // Open to others, so that reading it also logs something.
+        let path = store.dir.join(ACCOUNT_FILE);
+        std::fs::set_permissions(&path, Permissions::from_mode(0o644)).expect("mode");
+        assert!(matches!(account(), StoredAccount::Unusable));
         let events = capture.events(LOG_TARGET);
-        assert!(
-            events
-                .iter()
-                .any(|event| format!("{event:?}").contains("does not parse")),
-            "{events:?}"
-        );
+        assert!(!events.is_empty());
         assert!(!format!("{events:?}").contains(&secret));
+    }
+
+    #[test]
+    fn an_account_is_put_aside_once_a_day_and_kept() {
+        let (_dir, store) = store();
+        private_dir(&store.dir).expect("dir");
+        let (account, refused) = (
+            store.dir.join(ACCOUNT_FILE),
+            store.dir.join(REFUSED_ACCOUNT_FILE),
+        );
+        std::fs::write(&account, "first").expect("write");
+        assert!(store.set_account_aside().expect("first"));
+        assert!(!account.exists());
+        std::fs::write(&account, "second").expect("write");
+        assert!(!store.set_account_aside().expect("same day"));
+        assert_eq!(std::fs::read_to_string(&account).expect("kept"), "second");
+        let age = |hours: u64| {
+            let at = SystemTime::now() - Duration::from_secs(hours * 3600);
+            let file = File::options().write(true).open(&refused).expect("open");
+            file.set_modified(at).expect("time");
+        };
+        age(23);
+        assert!(!store.set_account_aside().expect("23 hours"));
+        age(25);
+        assert!(store.set_account_aside().expect("the next day"));
+        let kept = std::fs::read_to_string(&refused).expect("the latest");
+        assert_eq!(kept, "second");
+        assert!(store.set_account_aside().is_err(), "there is none");
     }
 }
