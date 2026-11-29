@@ -681,14 +681,16 @@ class ListenEnvTest(unittest.TestCase):
         self.assertIn("exactly the keys", found[0])
 
 
+# pipeline.yml's step, word for word (the checker allows exactly the real ones).
 TUNNEL_STEP = """
-      - name: Install & configure cloudflared
+      - name: Install & configure cloudflared (skipped if vars unset)
+        if: ${{ vars.CLOUDFLARED_TUNNEL_ID_DEV != '' && vars.CLOUDFLARED_HOSTNAME_DEV != '' }}
         env:
           TUNNEL_TOKEN: ${{ secrets.CLOUDFLARED_CREDS_DEV }}
         run: |
           set -euo pipefail
           if [ -z "$TUNNEL_TOKEN" ]; then
-            echo "::error::CLOUDFLARED_CREDS_DEV secret is empty."
+            echo "::error::CLOUDFLARED_CREDS_DEV secret is empty. Register the tunnel token in repo settings."
             exit 1
           fi
           {
@@ -734,7 +736,7 @@ class TunnelRestartTest(unittest.TestCase):
 """
         self.assertEqual(_violations(step), [])
 
-    def test_a_tunnel_token_used_any_other_way_is_flagged(self) -> None:
+    def test_any_edit_of_the_tunnel_step_is_flagged(self) -> None:
         pipe = 'ssh deploy-target "sudo bash -s -- service"'
         for label, (old, new) in {
             "in the ssh argv": (pipe, 'ssh deploy-target "sudo bash -s -- service ${TUNNEL_TOKEN}"'),
@@ -742,12 +744,66 @@ class TunnelRestartTest(unittest.TestCase):
             "traced": ("set -euo pipefail", "set -euxo pipefail"),
             "kept in a file": ("| ssh deploy-target", "| tee /tmp/t | ssh deploy-target"),
             "without the script": ("ensure_cloudflared.sh", "other.sh"),
+            "printenv first": ("          {\n", "          printenv\n          {\n"),
+            "printenv by name": ("          {\n", "          printenv TUNNEL_TOKEN | rev\n          {\n"),
+            "env first": ("          {\n", "          env\n          {\n"),
+            "declare first": ("          {\n", "          declare -p\n          {\n"),
+            "/proc first": ("          {\n", "          cat /proc/self/environ\n          {\n"),
+            "after the pipe": (pipe, pipe + "\n          set"),
+            "a tracing shell": ("        run: |", "        shell: bash -x {0}\n        run: |"),
+            "a second secret": ("        run: |", "          MORE: ${{ secrets.OTHER }}\n        run: |"),
+            "under another name": ("TUNNEL_TOKEN: $", "T: $"),
+            "another site's secret": ("secrets.CLOUDFLARED_CREDS_DEV", "secrets.CLOUDFLARED_CREDS_PROD"),
+            "allowed to fail": ("        env:", "        continue-on-error: true\n        env:"),
+            "in another folder": ("        env:", "        working-directory: /tmp\n        env:"),
         }.items():
             with self.subTest(label):
                 self.assertIn(old, TUNNEL_STEP)
-                found = [v.message for v in _violations(TUNNEL_STEP.replace(old, new))]
+                found = [v.message for v in _violations(TUNNEL_STEP.replace(old, new, 1))]
                 self.assertEqual(len(found), 1, found)
                 self.assertIn("CLOUDFLARED_CREDS", found[0])
+
+    def test_the_secret_reaches_no_other_step_job_or_workflow_key(self) -> None:
+        for spelling in (
+            "${{ secrets.CLOUDFLARED_CREDS_PROD }}",
+            "${{ secrets['CLOUDFLARED_CREDS_PP'] }}",
+            "${{ Secrets.cloudflared_creds_prba }}",
+            "${{ toJSON(secrets) }}",
+        ):
+            holders = {
+                "workflow env": lambda d, v: d.update(env={"T": v}),
+                "job env": lambda d, v: d["jobs"]["deploy"].update(env={"T": v}),
+                "job container": lambda d, v: d["jobs"]["deploy"].update(
+                    container={"image": "x", "env": {"T": v}}
+                ),
+                "another step": lambda d, v: d["jobs"]["deploy"]["steps"].append(
+                    {"name": "x", "run": "true", "with": {"token": v}}
+                ),
+                "a script": lambda d, v: d["jobs"]["deploy"]["steps"].append(
+                    {"name": "x", "run": f"echo {v} | wc -c"}
+                ),
+            }
+            for label, put in holders.items():
+                with self.subTest(holder=label, spelling=spelling):
+                    document = yaml.safe_load(_normalize(TUNNEL_STEP))
+                    put(document, spelling)
+                    found = [v.message for v in cdw.check_workflow("wf.yml", document)]
+                    self.assertTrue(any("CLOUDFLARED_CREDS" in m for m in found), found)
+
+    def test_a_tracing_shell_around_the_tunnel_step_is_flagged(self) -> None:
+        for where, key, value in (
+            ("job", "defaults", {"run": {"shell": "bash -x {0}"}}),
+            ("job", "env", {"SHELLOPTS": "xtrace"}),
+            ("workflow", "defaults", {"run": {"shell": "bash -x {0}"}}),
+            ("workflow", "env", {"BASH_ENV": "/tmp/trace.sh"}),
+        ):
+            with self.subTest(where=where, key=key):
+                document = yaml.safe_load(_normalize(TUNNEL_STEP))
+                holder = document["jobs"]["deploy"] if where == "job" else document
+                holder[key] = value
+                found = [v.message for v in cdw.check_workflow("wf.yml", document)]
+                self.assertEqual(len(found), 1, found)
+                self.assertIn("traced or replaced shell", found[0])
 
     def test_every_real_tunnel_step_uses_the_script(self) -> None:
         root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", ".github", "workflows")
