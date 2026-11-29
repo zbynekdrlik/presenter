@@ -866,7 +866,8 @@ async fn a_wrong_clock_never_overwrites_the_trusted_certificate() {
         })
         .expect("wait");
     world.ca.with(|ca| ca.hang_orders = true);
-    for wrong in [now() - 400 * DAY, first - 1800] {
+    // A clock ahead, into the last hour (a clock behind: the next test).
+    for wrong in [first - 1800] {
         keeper.step(wrong).await;
         assert!(keeper.end() > Some(first), "the held one is served");
         assert_eq!(stored(), first, "the trusted file stays");
@@ -916,4 +917,33 @@ async fn a_good_certificate_saved_late_removes_the_held_one_for_good() {
     let restarted = trusting(&world, &good);
     assert_eq!(restarted.health(now())["held"], Value::Null);
     assert_eq!(served_state(&restarted, now()), "serving");
+}
+
+#[tokio::test]
+async fn a_clock_before_the_trusted_certificates_start_keeps_it_served() {
+    // Only a wrong clock is before its start (it was valid when it came), so
+    // the held, untrusted one must never be served for it.
+    let world = world().await;
+    let good = ca_pem(&world);
+    let (mut keeper, first, _, _) = holding(&world, &good).await;
+    world
+        .store()
+        .save_attempts(&Attempts {
+            not_before: first + DAY,
+            ..Attempts::default()
+        })
+        .expect("wait");
+    world.ca.with(|ca| ca.hang_orders = true);
+    let behind = now() - 400 * DAY;
+    keeper.step(behind).await;
+    assert_eq!(keeper.end(), Some(first), "the trusted one is served");
+    let states = keeper.health(behind)["states"].clone();
+    assert!(
+        states
+            .as_array()
+            .is_some_and(|states| !states.contains(&json!("chainNotTrusted"))),
+        "{states}"
+    );
+    let stored = world.store().certificate(NAME).expect("ok").expect("file");
+    assert_eq!(stored.info.not_after, first);
 }
