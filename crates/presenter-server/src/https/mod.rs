@@ -29,6 +29,7 @@ mod store;
 mod test_support;
 #[cfg(test)]
 mod tests;
+mod trust;
 
 use std::net::{IpAddr, SocketAddr, TcpListener};
 

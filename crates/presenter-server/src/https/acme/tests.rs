@@ -16,7 +16,7 @@ struct World {
     api: FakeCloudflare,
     ca: FakeCa,
     client: AcmeClient,
-    _dir: tempfile::TempDir,
+    dir: tempfile::TempDir,
 }
 
 /// Everything, with a token that sees only `zones`.
@@ -58,7 +58,7 @@ async fn world_limited(zones: &[&str], order_limit: Duration) -> World {
         api,
         ca,
         client,
-        _dir: dir,
+        dir,
     }
 }
 
@@ -306,4 +306,66 @@ fn what_is_shown_has_no_secret_no_line_break_and_an_end() {
         "{shown}"
     );
     assert_eq!(shown.chars().count(), 400);
+}
+
+#[tokio::test]
+async fn a_bad_url_from_the_ca_is_an_error_never_a_panic() {
+    let world = world(&["example.org"]).await;
+    for bad in ["http://bad host/nonce", "", "no url", "https:///nonce"] {
+        world.ca.with(|ca| ca.new_nonce = Some(bad.into()));
+        let failure = world.failure().await;
+        assert!(!failure.counted_by_ca, "{bad:?}: {failure:?}");
+        assert!(failure.reason.contains("newNonce"), "{bad:?}: {failure:?}");
+    }
+    assert!(world.posts().is_empty());
+}
+
+#[tokio::test]
+async fn a_bad_directory_in_the_stored_account_is_never_used() {
+    let world = world(&["example.org"]).await;
+    world.client.obtain(None).await.expect("first");
+    let path = world.dir.path().join("ca").join("account.json");
+    let text = std::fs::read_to_string(&path).expect("account");
+    let mut account: serde_json::Value = serde_json::from_str(&text).expect("JSON");
+    account["directory"] = "https:///bad directory".into();
+    std::fs::write(&path, account.to_string()).expect("write");
+    let id = world.client.obtain(None).await;
+    let id = id.ok().and_then(|certificate| certificate.ari_id());
+    if let Some(id) = id {
+        assert!(world.client.renewal_window(&id).await.is_err(), "404");
+    }
+    // Recovered, now or at the next attempt.
+    world.client.obtain(None).await.expect("a good account");
+}
+
+#[tokio::test]
+async fn a_huge_retry_after_never_overflows_the_clock() {
+    let world = world(&["example.org"]).await;
+    let first = world.client.obtain(None).await.expect("first");
+    let id = first.ari_id().expect("id");
+    let window = ("2027-01-15T08:00:00Z", "2027-01-17T08:00:00Z");
+    for wait in ["18446744073709551615", "9999999999999999"] {
+        world.ca.with(|ca| {
+            ca.window = Some((window.0.into(), window.1.into()));
+            ca.retry_after = Some(wait);
+        });
+        let asked = world.client.renewal_window(&id).await.expect("asked");
+        assert!(asked.is_some(), "{wait}");
+        let failure = world.failure().await;
+        assert!(failure.counted_by_ca, "{failure:?}");
+    }
+}
+
+#[tokio::test]
+async fn what_a_failed_cleanup_logs_is_redacted_and_bounded() {
+    let world = world(&["example.org"]).await;
+    let capture = crate::tracing_capture::Capture::install();
+    let text = format!("bad {TOKEN}\n{}", "x".repeat(5000));
+    world.api.fail("DELETE", 500, &text);
+    world.client.obtain(None).await.expect("certificate");
+    let events = capture.events_with_message("our challenge record stays");
+    let error = events.first().and_then(|event| event.field("error"));
+    let error = error.expect("logged").to_string();
+    assert!(error.contains("bad <hidden> xxx"), "{error}");
+    assert!(error.len() <= 500, "{} bytes", error.len());
 }

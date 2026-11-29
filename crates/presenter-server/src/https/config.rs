@@ -333,4 +333,33 @@ mod tests {
         assert!(!shown.contains("admin@"), "{shown}");
         assert!(shown.contains("<set>"), "{shown}");
     }
+
+    #[test]
+    fn a_directory_the_acme_library_cannot_take_is_refused_not_repaired() {
+        // `reqwest::Url` repairs each of these; instant-acme gets the raw text
+        // and panics on it.
+        for directory in [
+            "https:ca.example.org/directory",
+            "https:/ca.example.org/directory",
+            "https:///ca.example.org/directory",
+            "https://ca.example.org/a directory",
+            "https://ca.example.org/\u{e9}directory",
+            "https:\\\\ca.example.org\\directory",
+            "http:127.0.0.1:14000/directory",
+        ] {
+            let mut env = raw("app.example.org");
+            env.directory = Some(directory.into());
+            let parsed = parse(&env, DB).expect("enabled");
+            let reason = parsed.expect_err(directory);
+            assert!(reason.starts_with(DIRECTORY_VAR), "{reason}");
+        }
+    }
+
+    #[test]
+    fn each_name_has_its_own_files_and_waits() {
+        let dir = |name: &str| parse(&raw(name), DB).expect("on").expect("ok").dir;
+        assert_ne!(dir("app.example.org"), dir("new.example.org"));
+        assert_eq!(dir("app.example.org"), dir("APP.example.org"));
+        assert!(dir("new.example.org").ends_with("new.example.org"));
+    }
 }

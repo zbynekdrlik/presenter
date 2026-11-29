@@ -48,19 +48,33 @@ pub(super) struct Attempts {
 #[derive(Clone, Debug)]
 pub(super) struct Store {
     dir: PathBuf,
+    /// Closes a file to 0600 (a test makes it fail, as for another owner).
+    close: fn(&Path) -> io::Result<()>,
+}
+
+fn close(path: &Path) -> io::Result<()> {
+    std::fs::set_permissions(path, Permissions::from_mode(FILE_MODE))
 }
 
 impl Store {
     pub(super) fn new(dir: &Path) -> Self {
         Self {
             dir: dir.to_path_buf(),
+            close,
         }
+    }
+
+    /// As for a file of another owner: its mode cannot be changed.
+    #[cfg(test)]
+    pub(super) fn of_another_owner(mut self) -> Self {
+        self.close = |_| Err(io::Error::from(io::ErrorKind::PermissionDenied));
+        self
     }
 
     /// The stored certificate for `name`: `Ok(None)` = there is none, `Err` = a
     /// file that must not be served (unreadable, broken, another name).
     pub(super) fn certificate(&self, name: &str) -> Result<Option<Certificate>, String> {
-        match read_private(&self.dir.join(CERTIFICATE_FILE)) {
+        match self.read_private(CERTIFICATE_FILE) {
             Ok(None) => Ok(None),
             Ok(Some(text)) => Certificate::parse(text, name)
                 .map(Some)
@@ -98,7 +112,7 @@ impl Store {
     /// A file that does not parse counts as missing. Serde's own text is never
     /// logged: it can quote a value, and one of them is the account's key.
     fn read_json<T: DeserializeOwned>(&self, file: &str) -> io::Result<Option<T>> {
-        let Some(text) = read_private(&self.dir.join(file))? else {
+        let Some(text) = self.read_private(file)? else {
             return Ok(None);
         };
         match serde_json::from_str(&text) {
@@ -114,6 +128,26 @@ impl Store {
                 Ok(None)
             }
         }
+    }
+
+    /// A file's text (`None` = no such file). One that other users could open
+    /// is closed to 0600 and logged.
+    fn read_private(&self, file: &str) -> io::Result<Option<String>> {
+        let path = self.dir.join(file);
+        let text = match std::fs::read_to_string(&path) {
+            Ok(text) => text,
+            Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(err) => return Err(err),
+        };
+        if mode_of(&path)? & 0o077 != 0 {
+            tracing::warn!(
+                target: LOG_TARGET,
+                path = %path.display(),
+                "a private file was open to other users: closing it to 0600"
+            );
+            (self.close)(&path)?;
+        }
+        Ok(Some(text))
     }
 
     fn write(&self, file: &str, bytes: &[u8]) -> io::Result<()> {
@@ -147,25 +181,6 @@ fn private_dir(dir: &Path) -> io::Result<()> {
         std::fs::set_permissions(dir, Permissions::from_mode(DIR_MODE))?;
     }
     Ok(())
-}
-
-/// A file's text (`None` = no such file). One that other users could open is
-/// closed to 0600 and logged.
-fn read_private(path: &Path) -> io::Result<Option<String>> {
-    let text = match std::fs::read_to_string(path) {
-        Ok(text) => text,
-        Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(None),
-        Err(err) => return Err(err),
-    };
-    if mode_of(path)? & 0o077 != 0 {
-        tracing::warn!(
-            target: LOG_TARGET,
-            path = %path.display(),
-            "a private file was open to other users: closing it to 0600"
-        );
-        std::fs::set_permissions(path, Permissions::from_mode(FILE_MODE))?;
-    }
-    Ok(Some(text))
 }
 
 fn mode_of(path: &Path) -> io::Result<u32> {

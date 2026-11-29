@@ -3935,6 +3935,7 @@ dependencies = [
  "dlink",
  "futures-util",
  "getrandom 0.2.17",
+ "h2",
  "hmac",
  "include_dir",
  "instant-acme",

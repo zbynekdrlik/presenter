@@ -136,4 +136,6 @@ rcgen = { version = "0.14", default-features = false, features = ["pem", "ring",
 ring = "0.17"
 time = "0.3"
 tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+# #1011: an HTTP/2 client that skips ALPN (hyper's own h2).
+h2 = "0.4"
 

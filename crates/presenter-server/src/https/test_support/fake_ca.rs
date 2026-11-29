@@ -41,6 +41,12 @@ pub(in crate::https) struct Ca {
     pub(in crate::https) window: Option<(String, String)>,
     /// Whether the directory names the renewal information at all.
     pub(in crate::https) has_ari: bool,
+    /// Another newNonce URL in the directory.
+    pub(in crate::https) new_nonce: Option<String>,
+    /// `Retry-After` on every answer.
+    pub(in crate::https) retry_after: Option<&'static str>,
+    /// The renewal information never gets an answer.
+    pub(in crate::https) hang_ari: bool,
     /// Every request, without the base URL.
     pub(in crate::https) requests: Vec<String>,
     pub(in crate::https) new_accounts: Vec<Value>,
@@ -48,6 +54,7 @@ pub(in crate::https) struct Ca {
     pub(in crate::https) orders: Vec<Value>,
     /// Account URL → its public key and the key's thumbprint.
     accounts: BTreeMap<String, (Vec<u8>, String)>,
+    deactivated: BTreeSet<String>,
     nonces: BTreeSet<String>,
     next: u64,
     by_id: BTreeMap<u64, OrderState>,
@@ -76,6 +83,10 @@ impl FakeCa {
             hang_orders: false,
             window: None,
             has_ari: true,
+            new_nonce: None,
+            retry_after: None,
+            hang_ari: false,
+            deactivated: BTreeSet::new(),
             requests: Vec::new(),
             new_accounts: Vec::new(),
             orders: Vec::new(),
@@ -97,6 +108,11 @@ impl FakeCa {
 
     pub(in crate::https) fn with<T>(&self, change: impl FnOnce(&mut Ca) -> T) -> T {
         change(&mut self.0.lock().expect("ca"))
+    }
+
+    /// The accounts of today answer as Let's Encrypt's deactivated ones do.
+    pub(in crate::https) fn deactivate_accounts(&self) {
+        self.with(|ca| ca.deactivated = ca.accounts.keys().cloned().collect());
     }
 
     pub(in crate::https) fn forget_accounts(&self) {
@@ -202,6 +218,12 @@ impl Ca {
             .remove(protected["nonce"].as_str().unwrap_or(""))
         {
             return Err((400, "badNonce", "unknown or used nonce".into()));
+        }
+        if let Some(kid) = protected["kid"].as_str() {
+            if self.deactivated.contains(kid) {
+                let why = "Account is not valid, has status \"deactivated\"";
+                return Err((403, "unauthorized", why.into()));
+            }
         }
         let (account, key, jwk) = match protected["kid"].as_str() {
             Some(kid) => match self.accounts.get(kid) {
@@ -347,6 +369,9 @@ async fn directory(State(ca): State<FakeCa>) -> Json<Value> {
         if ca.has_ari {
             body["renewalInfo"] = json!(url("ari"));
         }
+        if let Some(new_nonce) = &ca.new_nonce {
+            body["newNonce"] = json!(new_nonce);
+        }
         Json(body)
     })
 }
@@ -357,13 +382,17 @@ async fn new_nonce(State(ca): State<FakeCa>) -> Response {
 }
 
 async fn renewal_info(State(ca): State<FakeCa>, Path(id): Path<String>) -> Response {
+    ca.with(|ca| ca.requests.push("GET ari".into()));
+    if ca.with(|ca| ca.hang_ari) {
+        std::future::pending::<()>().await;
+    }
     ca.with(|ca| {
         assert!(id.contains('.'), "<key id>.<serial>: {id}");
-        ca.requests.push("GET ari".into());
         match &ca.window {
             Some((start, end)) => {
                 let body = json!({ "suggestedWindow": { "start": start, "end": end } });
-                ([("retry-after", "21600")], Json(body)).into_response()
+                let wait = ca.retry_after.unwrap_or("21600");
+                ([("retry-after", wait)], Json(body)).into_response()
             }
             None => problem(404, "malformed", "no such certificate"),
         }
@@ -385,6 +414,10 @@ async fn signed(State(ca): State<FakeCa>, Path(path): Path<String>, body: Bytes)
         };
         let nonce = ca.nonce();
         response.headers_mut().insert("replay-nonce", nonce);
+        if let Some(wait) = ca.retry_after {
+            let wait = HeaderValue::from_static(wait);
+            response.headers_mut().insert("retry-after", wait);
+        }
         response
     })
 }

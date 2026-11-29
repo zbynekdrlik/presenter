@@ -201,4 +201,61 @@ mod tests {
             json!({ "state": "misconfigured", "error": "the port" })
         );
     }
+
+    #[test]
+    fn a_certificate_that_should_have_been_renewed_is_expiring() {
+        let status = HttpsStatus::new("app.example.org", 443);
+        status.set_listening(Ok(()));
+        let state = |now| status.to_json(now)["state"].clone();
+        for (days, due, warn) in [(90, 60, 65), (45, 30, 32), (90, 75, 80), (90, 1, 6)] {
+            status.set_certificate(CertInfo {
+                not_before: NOW,
+                not_after: NOW + days * DAY_SECS,
+                root: String::new(),
+            });
+            status.set_renewal(Renewal {
+                due_at: Some(NOW + due * DAY_SECS),
+                ..Renewal::default()
+            });
+            assert_eq!(state(NOW + due * DAY_SECS), "serving", "{days} {due}");
+            let warn = NOW + warn * DAY_SECS;
+            assert_eq!(state(warn - DAY_SECS / 2 - 1), "serving", "{days} {due}");
+            assert_eq!(
+                state(warn + DAY_SECS),
+                "certificateExpiring",
+                "{days} {due}"
+            );
+            let end = NOW + days * DAY_SECS;
+            assert_eq!(state(end - 1), "certificateExpiring");
+            assert_eq!(state(end), "certificateNotValid");
+        }
+    }
+
+    #[test]
+    fn one_field_says_whether_a_person_is_needed_and_why() {
+        let status = HttpsStatus::new("app.example.org", 443);
+        let body = status.to_json(NOW);
+        assert_eq!(body["ok"], false);
+        assert_eq!(body["problem"], "noCertificate");
+        status.set_certificate(info());
+        status.set_listening(Err("address in use".into()));
+        let body = status.to_json(NOW);
+        assert_eq!(body["problem"], "notListening: address in use");
+        status.set_listening(Ok(()));
+        let body = status.to_json(NOW);
+        assert_eq!(
+            (&body["ok"], &body["problem"]),
+            (&json!(true), &Value::Null)
+        );
+        status.set_store_error(Some("its mode".into()));
+        let body = status.to_json(NOW);
+        assert_eq!(
+            (&body["ok"], &body["state"]),
+            (&json!(false), &json!("serving"))
+        );
+        assert_eq!(body["problem"], "its mode");
+        let bad = HttpsStatus::misconfigured("the port").to_json(NOW);
+        assert_eq!(bad["ok"], false);
+        assert_eq!(bad["problem"], "misconfigured: the port");
+    }
 }

@@ -358,4 +358,23 @@ mod tests {
         let odd = odd.find_zone("example.org").await.expect_err("odd");
         assert!(odd.ends_with("an answer of an unknown shape"), "{odd}");
     }
+
+    #[tokio::test]
+    async fn the_longest_names_fit_cloudflares_comment_and_stay_apart() {
+        let (_api, base, dns) = fake(&["example.org"]).await;
+        let long = |first: char| {
+            let label = first.to_string().repeat(60);
+            format!("{label}.{label}.{label}.{label}.example.org")
+        };
+        let ours = client(&base, TOKEN, &long('a'));
+        let theirs = client(&base, TOKEN, &long('b'));
+        let zone = ours.find_zone(RECORD).await.expect("ok").expect("zone");
+        ours.publish(&zone, RECORD, "ours").await.expect("ours");
+        theirs
+            .publish(&zone, RECORD, "theirs")
+            .await
+            .expect("theirs");
+        ours.remove_own(&zone, RECORD).await.expect("remove");
+        assert_eq!(dns.txt_at(RECORD), ["theirs"]);
+    }
 }

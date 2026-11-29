@@ -23,6 +23,7 @@ use super::cert::{CertInfo, CertSlot, Certificate};
 use super::config::Secret;
 use super::status::{HttpsStatus, Renewal};
 use super::store::{Attempts, Store};
+use super::trust::Trust;
 use super::LOG_TARGET;
 use crate::listen::should_log_event;
 
@@ -98,6 +99,8 @@ pub(super) struct Keeper {
     client: Option<AcmeClient>,
     /// Hidden in every error.
     secrets: Vec<Secret>,
+    /// The root a new chain must lead to (`None` = not checked).
+    trust: Option<Trust>,
     current: Option<Certificate>,
     /// A new certificate that could not be stored: served, stored later.
     unsaved: bool,
@@ -124,6 +127,7 @@ impl Keeper {
             status,
             client,
             secrets,
+            trust: None,
             current: None,
             unsaved: false,
             ari: Ari::default(),
@@ -131,6 +135,12 @@ impl Keeper {
             certificate_error: None,
             attempts_error: None,
         }
+    }
+
+    /// Hold back a new chain that does not lead to this root.
+    pub(super) fn with_trust(mut self, trust: Option<Trust>) -> Self {
+        self.trust = trust;
+        self
     }
 
     pub(super) async fn run(mut self) {

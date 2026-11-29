@@ -490,3 +490,64 @@ async fn a_bad_setting_is_on_healthz_and_port_80_goes_on() {
     assert_eq!(body["https"]["state"], "misconfigured");
     spawn(Some(https), IpAddr::from([127, 0, 0, 1]), app);
 }
+
+/// A DNS provider with a bug.
+struct Panics;
+
+#[async_trait::async_trait]
+impl dns01::Dns01 for Panics {
+    async fn find_zone(&self, _record: &str) -> Result<Option<dns01::Zone>, String> {
+        panic!("a bug with {TOKEN}")
+    }
+    async fn publish(&self, _: &dns01::Zone, _: &str, _: &str) -> Result<(), String> {
+        Ok(())
+    }
+    async fn remove_own(&self, _: &dns01::Zone, _: &str) -> Result<(), String> {
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn a_task_that_panics_is_logged_shown_and_does_not_touch_the_listener() {
+    let dns = FakeDns::default();
+    let dir = tempfile::tempdir().expect("dir");
+    let raw_env = raw("http://127.0.0.1:9/dir", dir.path().to_path_buf());
+    let https = Https::from_raw(StartupMode::Normal, &raw_env, "").expect("on");
+    let config = https.config.clone().expect("good settings");
+    let http = acme::http_client(&config.directory).expect("client");
+    let (follow, check) = dns.start().await;
+    let resolvers = doh::Doh::at(http.clone(), &follow, &check);
+    let client = AcmeClient::new(&config, http, Box::new(Panics), resolvers);
+    let (_addr, open) = reserved_port();
+    let capture = crate::tracing_capture::Capture::install();
+    let app = with_status(main_router().await, Some(&https));
+    start(&config, open, app, https.status.clone(), Some(client));
+    wait_for(&https.status, "taskFailed").await;
+    let health = https.status.to_json(now());
+    let problem = health["problem"].as_str().unwrap_or("").to_string();
+    assert!(problem.contains("a bug with <hidden>"), "{problem}");
+    let logged = capture.events_with_message("stopped");
+    assert!(!logged.is_empty(), "logged as an ERROR");
+    assert!(!format!("{logged:?}").contains(TOKEN));
+}
+
+#[tokio::test]
+async fn http_2_is_refused_also_from_a_client_that_names_no_protocol() {
+    let site = site().await;
+    // No ALPN: the server cannot refuse HTTP/2 in the handshake.
+    let stream = site.connect().await;
+    let (send, connection) = h2::client::handshake(stream).await.expect("preface");
+    tokio::spawn(connection);
+    let mut send = send.ready().await.expect("settings");
+    for host in [false, true] {
+        let mut request = Request::builder()
+            .version(axum::http::Version::HTTP_2)
+            .uri(format!("https://{NAME}/healthz"));
+        if host {
+            request = request.header("host", NAME);
+        }
+        let request = request.body(()).expect("request");
+        let (answer, _) = send.send_request(request, true).expect("send");
+        assert_eq!(answer.await.expect("answer").status(), 505, "host: {host}");
+    }
+}

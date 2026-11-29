@@ -462,3 +462,332 @@ async fn without_a_token_the_stored_certificate_is_served_and_nobody_is_asked() 
     assert_eq!(renewal["nextAttemptAt"], Value::Null);
     assert_eq!(store.attempts().expect("none"), Attempts::default());
 }
+
+#[tokio::test]
+async fn a_restart_never_repeats_a_renewal_question_to_the_ca() {
+    let world = world().await;
+    let asked = || {
+        world
+            .ca
+            .with(|ca| ca.requests.iter().filter(|r| *r == "GET ari").count())
+    };
+    let start = now();
+    let mut keeper = world.keeper();
+    keeper.step(start).await;
+    // The process dies while the CA is asked (a panic there ends the process).
+    world.ca.with(|ca| ca.hang_ari = true);
+    let killed = tokio::time::timeout(Duration::from_millis(500), keeper.step(start + 60)).await;
+    assert!(killed.is_err(), "still waiting for the CA");
+    assert_eq!(asked(), 1);
+    world.ca.with(|ca| {
+        ca.hang_ari = false;
+        ca.window = Some(("2027-01-15T08:00:00Z".into(), "2027-01-17T08:00:00Z".into()));
+    });
+    world.keeper().step(start + 120).await;
+    assert_eq!(asked(), 1, "the wait was stored before the question");
+    let mut later = world.keeper();
+    later.step(start + 60 + CHECK_EVERY).await;
+    assert_eq!(asked(), 2);
+    assert!(later.ari.chosen.is_some());
+    let mut again = world.keeper();
+    again.step(start + 120 + CHECK_EVERY).await;
+    assert_eq!(asked(), 2);
+    assert_eq!(again.ari.chosen, later.ari.chosen, "the moment is kept too");
+}
+
+#[tokio::test]
+async fn an_unrenewed_certificate_is_an_error_once_a_day() {
+    let dir = tempfile::tempdir().expect("dir");
+    let pem = TestCa::new().leaf(&[NAME], now(), now() + 90 * DAY);
+    let certificate = Certificate::parse(pem, NAME).expect("good");
+    let store = Store::new(dir.path());
+    store.save_certificate(&certificate).expect("save");
+    let capture = crate::tracing_capture::Capture::install();
+    let mut keeper = loaded(dir.path(), None, Vec::new());
+    let errors = || {
+        let events = capture.events_with_message("expires soon");
+        let is_error = |event: &&crate::tracing_capture::Captured| {
+            event.level == tracing::Level::ERROR && event.target == LOG_TARGET
+        };
+        events.iter().filter(is_error).count()
+    };
+    let due = backstop(&certificate.info);
+    keeper.step(due + DAY).await;
+    assert_eq!(errors(), 0, "a renewal still has time");
+    let warn = due + 6 * DAY;
+    for look in 0..12 {
+        keeper.step(warn + look * CHECK_EVERY).await;
+    }
+    assert_eq!(errors(), 3, "three days, three lines");
+    // Also when the attempts' file cannot be used.
+    std::fs::create_dir(dir.path().join("attempts.json")).expect("block");
+    keeper.step(warn + 4 * DAY).await;
+    assert_eq!(errors(), 4);
+}
+
+#[tokio::test]
+async fn a_usable_certificate_whose_mode_cannot_change_is_served_and_shown() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().expect("dir");
+    let pem = TestCa::new().leaf(&[NAME], now() - DAY, now() + 80 * DAY);
+    let certificate = Certificate::parse(pem, NAME).expect("good");
+    Store::new(dir.path())
+        .save_certificate(&certificate)
+        .expect("save");
+    let path = dir.path().join("certificate.pem");
+    let open = || {
+        let mode = std::fs::Permissions::from_mode(0o644);
+        std::fs::set_permissions(&path, mode).expect("as after `sudo cp`");
+    };
+    open();
+    let capture = crate::tracing_capture::Capture::install();
+    let start = || {
+        let mut keeper = Keeper::new(
+            NAME,
+            Store::new(dir.path()).of_another_owner(),
+            CertSlot::new(NAME),
+            HttpsStatus::new(NAME, 443),
+            None,
+            Vec::new(),
+        );
+        keeper.load();
+        keeper
+    };
+    let mut keeper = start();
+    assert_eq!(keeper.end(), Some(certificate.info.not_after), "served");
+    keeper.step(now()).await;
+    let health = keeper.health(now());
+    let error = health["storeError"].as_str().unwrap_or("").to_string();
+    assert!(
+        error.contains("certificate.pem") && error.contains("0644"),
+        "{error}"
+    );
+    let logged = capture.events_with_message("cannot be closed");
+    assert_eq!(logged.len(), 1, "{logged:?}");
+    assert_eq!(logged[0].level, tracing::Level::ERROR);
+    // Readable is not enough: it must also be a certificate with its key.
+    std::fs::write(&path, "garbage").expect("write");
+    open();
+    assert_eq!(start().end(), None);
+}
+
+/// Put a new value into the stored account.
+fn change_account(world: &World, field: &str, value: &str) {
+    let path = world.config.dir.join("account.json");
+    let text = std::fs::read_to_string(&path).expect("account");
+    let mut account: Value = serde_json::from_str(&text).expect("JSON");
+    account[field] = value.into();
+    std::fs::write(&path, account.to_string()).expect("write");
+}
+
+/// A keeper whose first certificate is due, and when.
+async fn due_for_renewal(world: &World) -> (Keeper, i64) {
+    let mut keeper = world.keeper();
+    keeper.step(now()).await;
+    let due = backstop(&keeper.current.as_ref().expect("first").info);
+    (keeper, due)
+}
+
+#[tokio::test]
+async fn an_unusable_or_deactivated_account_is_replaced_once_a_day_at_most() {
+    let world = world().await;
+    let (mut keeper, due) = due_for_renewal(&world).await;
+    let accounts = || world.ca.with(|ca| ca.new_accounts.len());
+    change_account(&world, "key_pkcs8", "AAAA");
+    keeper.step(due).await;
+    assert_eq!(
+        (accounts(), world.orders()),
+        (1, 1),
+        "set aside, not yet new"
+    );
+    keeper.step(due + 70).await;
+    assert_eq!((accounts(), world.orders()), (2, 2), "a new account works");
+    let aside = world.config.dir.join("account.json.refused");
+    assert!(aside.exists(), "kept for a person");
+
+    // Again on the same day: no third account, and the way out is named.
+    world.ca.deactivate_accounts();
+    let again = backstop(&keeper.current.as_ref().expect("second").info);
+    for look in 0..4 {
+        keeper.step(again + look * 2 * 3600).await;
+    }
+    assert_eq!(accounts(), 2);
+    let error = keeper.health(again)["renewal"]["lastError"].clone();
+    let error = error.as_str().unwrap_or("").to_string();
+    assert!(error.contains("deactivated"), "{error}");
+    assert!(error.contains("account.json"), "what to do: {error}");
+}
+
+#[tokio::test]
+async fn a_deactivated_account_is_replaced_but_not_for_any_unauthorized() {
+    let world = world().await;
+    let (mut keeper, due) = due_for_renewal(&world).await;
+    let accounts = || world.ca.with(|ca| ca.new_accounts.len());
+    world.refuse(403, "unauthorized", None);
+    keeper.step(due).await;
+    keeper.step(due + 70).await;
+    assert_eq!((accounts(), world.orders()), (1, 3), "the account is fine");
+    world.ca.with(|ca| ca.refuse_orders = None);
+    world.ca.deactivate_accounts();
+    keeper.step(due + 1000).await;
+    keeper.step(due + 1000 + 2 * DAY).await;
+    assert_eq!(accounts(), 2);
+    assert_eq!(keeper.health(due)["renewal"]["failures"], 0);
+}
+
+/// `keeper`, which trusts only the root in `pem`, as after a process start.
+fn trusting(world: &World, pem: &str) -> Keeper {
+    let mut keeper = world.keeper().with_trust(Some(Trust::root(pem)));
+    keeper.load();
+    keeper
+}
+
+fn ca_pem(world: &World) -> String {
+    world.ca.with(|ca| ca.test_ca.pem.clone())
+}
+
+fn served_state(keeper: &Keeper, now: i64) -> String {
+    keeper.status.set_listening(Ok(()));
+    let state = keeper.health(now)["state"].clone();
+    state.as_str().unwrap_or("").to_string()
+}
+
+#[tokio::test]
+async fn a_new_chain_old_devices_would_refuse_is_held_back_and_kept() {
+    let world = world().await;
+    let good = ca_pem(&world);
+    let mut keeper = trusting(&world, &good);
+    keeper.step(now()).await;
+    let first = keeper.end().expect("first");
+    let due = backstop(&keeper.current.as_ref().expect("first").info);
+    assert_eq!(served_state(&keeper, due), "serving");
+
+    let capture = crate::tracing_capture::Capture::install();
+    world.ca.with(|ca| {
+        ca.test_ca = TestCa::new();
+        ca.days = 100;
+    });
+    keeper.step(due).await;
+    assert_eq!(world.orders(), 2);
+    assert_eq!(keeper.end(), Some(first), "the old chain is still served");
+    assert_eq!(served_state(&keeper, due), "renewalHeld");
+    let health = keeper.health(due);
+    assert_eq!(health["ok"], false);
+    assert!(health["held"]["notAfter"].is_string(), "{health}");
+    assert!(health["held"]["reason"].is_string(), "{health}");
+    assert_eq!(capture.events_with_message("held back").len(), 1);
+
+    // It is stored by itself, so a restart neither serves nor loses it, and it
+    // is not ordered again and again.
+    let stored = world.store().certificate(NAME).expect("ok").expect("file");
+    assert_eq!(stored.info.not_after, first);
+    let mut restarted = trusting(&world, &good);
+    assert_eq!(restarted.end(), Some(first));
+    assert_eq!(served_state(&restarted, due), "renewalHeld");
+    for day in 1..7 {
+        restarted.step(due + day * DAY).await;
+    }
+    assert_eq!(world.orders(), 2, "one a week at most");
+    restarted.step(due + 7 * DAY + 60).await;
+    assert_eq!(
+        world.orders(),
+        3,
+        "asked again: the CA may have changed back"
+    );
+    assert_eq!(restarted.end(), Some(first));
+}
+
+#[tokio::test]
+async fn a_good_chain_after_a_held_one_is_served_and_ends_it() {
+    let world = world().await;
+    let good = ca_pem(&world);
+    let mut keeper = trusting(&world, &good);
+    keeper.step(now()).await;
+    let first = keeper.end().expect("first");
+    let due = backstop(&keeper.current.as_ref().expect("first").info);
+    let other = world.ca.with(|ca| {
+        ca.days = 100;
+        std::mem::replace(&mut ca.test_ca, TestCa::new())
+    });
+    keeper.step(due).await;
+    assert_eq!(keeper.end(), Some(first));
+    world.ca.with(|ca| ca.test_ca = other);
+    let later = due + 7 * DAY + 60;
+    keeper.step(later).await;
+    assert!(keeper.end() > Some(first));
+    assert_eq!(served_state(&keeper, now()), "serving");
+    assert_eq!(keeper.health(now())["held"], Value::Null);
+    let restarted = trusting(&world, &good);
+    assert_eq!(restarted.end(), keeper.end());
+    assert_eq!(restarted.health(now())["held"], Value::Null);
+}
+
+#[tokio::test]
+async fn a_held_chain_takes_over_in_the_last_hour() {
+    let world = world().await;
+    let good = ca_pem(&world);
+    let mut keeper = trusting(&world, &good);
+    keeper.step(now()).await;
+    let first = keeper.end().expect("first");
+    let due = backstop(&keeper.current.as_ref().expect("first").info);
+    world.ca.with(|ca| {
+        ca.test_ca = TestCa::new();
+        ca.days = 100;
+    });
+    keeper.step(due).await;
+    world.ca.with(|ca| ca.hang_orders = true);
+    // The next look is never later than the moment of the change.
+    world
+        .store()
+        .save_attempts(&Attempts {
+            not_before: first,
+            ..Attempts::default()
+        })
+        .expect("wait");
+    assert_eq!(keeper.step(first - 2 * 3600).await, 3600);
+    assert_eq!(keeper.end(), Some(first));
+    keeper.step(first - 3600).await;
+    assert!(
+        keeper.end() > Some(first),
+        "untrusted by few beats expired for all"
+    );
+    assert_eq!(served_state(&keeper, now()), "chainNotTrusted");
+    assert_eq!(keeper.health(now())["held"], Value::Null);
+    assert_eq!(trusting(&world, &good).end(), keeper.end(), "stored too");
+}
+
+#[tokio::test]
+async fn without_a_trusted_one_to_keep_the_new_chain_is_served_and_shown() {
+    let world = world().await;
+    let nobody = TestCa::new().pem;
+    let mut keeper = trusting(&world, &nobody);
+    keeper.step(now()).await;
+    let first = keeper.end().expect("the first one is served");
+    assert_eq!(served_state(&keeper, now()), "chainNotTrusted");
+    assert_eq!(keeper.health(now())["ok"], false);
+    let due = backstop(&keeper.current.as_ref().expect("first").info);
+    world.ca.with(|ca| ca.days = 100);
+    keeper.step(due).await;
+    assert!(keeper.end() > Some(first), "nothing trusted is lost");
+    assert_eq!(keeper.health(now())["held"], Value::Null);
+    let restarted = trusting(&world, &nobody);
+    assert_eq!(served_state(&restarted, now()), "chainNotTrusted");
+}
+
+#[tokio::test]
+async fn a_held_one_replaces_a_stored_one_that_cannot_be_used() {
+    let world = world().await;
+    let good = ca_pem(&world);
+    let mut keeper = trusting(&world, &good);
+    keeper.step(now()).await;
+    let due = backstop(&keeper.current.as_ref().expect("first").info);
+    world.ca.with(|ca| {
+        ca.test_ca = TestCa::new();
+        ca.days = 100;
+    });
+    keeper.step(due).await;
+    std::fs::write(world.config.dir.join("certificate.pem"), "broken").expect("break");
+    let restarted = trusting(&world, &good);
+    assert!(restarted.end().is_some(), "HTTPS goes on");
+    assert_eq!(served_state(&restarted, now()), "chainNotTrusted");
+}

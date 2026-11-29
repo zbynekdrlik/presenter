@@ -67,6 +67,11 @@ impl Certificate {
         &self.pem
     }
 
+    /// The certificates, the leaf first.
+    pub(super) fn chain(&self) -> &[CertificateDer<'static>] {
+        &self.key.cert
+    }
+
     /// Its id for the CA's renewal information (RFC 9773); `None` without an
     /// authority key id.
     pub(super) fn ari_id(&self) -> Option<CertificateIdentifier<'static>> {
@@ -76,7 +81,7 @@ impl Certificate {
     }
 }
 
-fn cert_info(chain: &[CertificateDer<'_>], name: &str) -> Result<CertInfo, String> {
+pub(super) fn cert_info(chain: &[CertificateDer<'_>], name: &str) -> Result<CertInfo, String> {
     let (Some(leaf), Some(last)) = (chain.first(), chain.last()) else {
         return Err("there is no certificate".to_string());
     };

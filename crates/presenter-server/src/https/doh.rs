@@ -358,4 +358,27 @@ mod tests {
         assert_eq!(wait.wait(&doh, FROM, "v1").await, Ok(()));
         assert_eq!(dns.asked_check(), 7, "one look is enough");
     }
+
+    #[tokio::test]
+    async fn what_a_resolver_answers_is_bounded_in_the_log() {
+        let body = format!(r#"{{"Status":"{}"}}"#, "x".repeat(5000));
+        let app = axum::Router::new().route("/", axum::routing::get(move || async move { body }));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await;
+        let listener = listener.expect("bind");
+        let url = format!("http://{}/", listener.local_addr().expect("addr"));
+        tokio::spawn(async move { axum::serve(listener, app).await });
+        let capture = crate::tracing_capture::Capture::install();
+        let wait = Propagation {
+            first: Duration::ZERO,
+            every: Duration::ZERO,
+            looks: 1,
+        };
+        let doh = Doh::at(reqwest::Client::new(), &url, &url);
+        assert_eq!(wait.wait(&doh, FROM, "v1").await, Ok(()));
+        let events = capture.events_with_message("could not be looked up");
+        let error = events.first().and_then(|event| event.field("error"));
+        let error = error.expect("logged");
+        assert!(error.contains("failed"), "{error}");
+        assert!(error.len() <= 500, "{} bytes", error.len());
+    }
 }

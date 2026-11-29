@@ -190,6 +190,10 @@ async fn add(
         return answer;
     }
     assert_eq!((&body["type"], &body["ttl"]), (&json!("TXT"), &json!(60)));
+    // Cloudflare's limit for a record's comment on the Free plan.
+    if body["comment"].as_str().unwrap_or("").len() > 100 {
+        return refused(400, 1004, "DNS Validation Error: comment too long");
+    }
     let name = body["name"].as_str().expect("name");
     let zone = zone.strip_prefix("zone-id-of-").expect("a zone id");
     assert!(
