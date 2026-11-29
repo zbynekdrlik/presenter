@@ -14,36 +14,7 @@ use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 async fn main() -> anyhow::Result<()> {
     setup_tracing();
 
-    // Initialize GStreamer + register Rust plugins (webrtcsink, webrtchttp, ndisrc).
-    // Startup logs loudly on missing pieces but does NOT crash the server —
-    // the hard fail-loudly gate lives at pipeline-build time
-    // (presenter_ndi::pipeline::NdiPipeline::build returns Err when no HW
-    // H264 encoder is registered). That way the server still serves non-NDI
-    // features even if encoder drivers are broken on the host.
-    if let Err(e) = presenter_ndi::init() {
-        tracing::error!("GStreamer init failed: {e:#}. NDI WebRTC disabled.");
-    } else {
-        match presenter_ndi::hw_h264_encoder() {
-            Some(name) => {
-                tracing::info!("NDI WebRTC encoder: {name}");
-            }
-            None => {
-                // #540: say WHY there is no encoder. The old message only ever
-                // advised installing driver packages — on PP every package was
-                // installed and the real cause was that the service could not open
-                // /dev/dri/renderD128 (no render-group grant), so the `va` plugin
-                // registered nothing. Report the host's actual render-node state.
-                let access = presenter_ndi::gpu::render_node_access();
-                tracing::warn!(
-                    render_node = presenter_ndi::gpu::RENDER_NODE,
-                    ?access,
-                    "no hardware H264 encoder (vah264enc / nvh264enc) registered — \
-                     NDI WebRTC pipeline build will fail at activation. {}",
-                    presenter_ndi::gpu::missing_encoder_hint(access)
-                );
-            }
-        }
-    }
+    init_ndi();
 
     let config = ServerConfig::load()?;
     let startup_mode = config.startup_mode;
@@ -133,6 +104,40 @@ async fn main() -> anyhow::Result<()> {
         https::spawn(https, addr.ip(), app.clone());
     }
     serve_with_peer_addr(listener, app).await
+}
+
+/// GStreamer and the hardware encoder. Nothing here stops the server.
+fn init_ndi() {
+    // Initialize GStreamer + register Rust plugins (webrtcsink, webrtchttp, ndisrc).
+    // Startup logs loudly on missing pieces but does NOT crash the server —
+    // the hard fail-loudly gate lives at pipeline-build time
+    // (presenter_ndi::pipeline::NdiPipeline::build returns Err when no HW
+    // H264 encoder is registered). That way the server still serves non-NDI
+    // features even if encoder drivers are broken on the host.
+    if let Err(e) = presenter_ndi::init() {
+        tracing::error!("GStreamer init failed: {e:#}. NDI WebRTC disabled.");
+    } else {
+        match presenter_ndi::hw_h264_encoder() {
+            Some(name) => {
+                tracing::info!("NDI WebRTC encoder: {name}");
+            }
+            None => {
+                // #540: say WHY there is no encoder. The old message only ever
+                // advised installing driver packages — on PP every package was
+                // installed and the real cause was that the service could not open
+                // /dev/dri/renderD128 (no render-group grant), so the `va` plugin
+                // registered nothing. Report the host's actual render-node state.
+                let access = presenter_ndi::gpu::render_node_access();
+                tracing::warn!(
+                    render_node = presenter_ndi::gpu::RENDER_NODE,
+                    ?access,
+                    "no hardware H264 encoder (vah264enc / nvh264enc) registered — \
+                     NDI WebRTC pipeline build will fail at activation. {}",
+                    presenter_ndi::gpu::missing_encoder_hint(access)
+                );
+            }
+        }
+    }
 }
 
 /// Binds `PRESENTER_GUEST_PORT` (same interface as the main port) and serves
