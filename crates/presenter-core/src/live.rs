@@ -107,6 +107,13 @@ pub enum LiveEvent {
         service_date: String,
         tips: Vec<crate::interpreter_tips::TipDto>,
     },
+    /// #852 C4 verse suggestions: the FULL current list (newest first, at
+    /// most `MAX_SUGGESTIONS`), published after every detection that changed
+    /// it, an expiry and a show that marked a card. Full-list semantics like
+    /// `InterpreterTips`: the latest event is the whole state.
+    BibleSuggestions {
+        items: Vec<crate::listen::detect::suggestions::SuggestionDto>,
+    },
 }
 
 /// Messages sent from a WebSocket client to the server.

@@ -31,7 +31,7 @@ use crate::bible::resolver::{resolve, BookRef, ParsedQuery, RawSpec, Resolution,
 
 use self::books::{book_at, FoundBook};
 use self::spec::{spec_at, starts_relative, Spec};
-use self::tokens::{lex, mask_translations, Kind, Token};
+use self::tokens::{lex, mask_translations, Token};
 
 /// How long a mic's last book + chapter carries a relative reference.
 pub const MEMORY_WINDOW_SECS: i64 = 120;
@@ -344,6 +344,7 @@ fn heard_around(text: &str, (start, end): (usize, usize)) -> String {
 /// Every token kind a test may want to name.
 #[cfg(test)]
 pub(crate) fn debug_tokens(text: &str) -> Vec<String> {
+    use self::tokens::Kind;
     mask_translations(numbers::spoken_numbers(lex(text)))
         .into_iter()
         .map(|token| match token.kind {

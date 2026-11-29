@@ -152,6 +152,7 @@ pub fn build_router(state: AppState) -> Router {
             get(bible::broadcast::get_active_bible_slide_output),
         )
         .route("/bible/shown-today", get(bible::broadcast::get_shown_today))
+        .route("/bible/suggestions", get(bible::broadcast::get_suggestions))
         .route(
             "/bible/trigger",
             post(bible::broadcast::trigger_bible_broadcast),

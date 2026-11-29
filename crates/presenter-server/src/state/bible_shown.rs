@@ -99,6 +99,7 @@ impl AppState {
         origin: &BibleShowOrigin,
     ) {
         if let Some(verse) = ShownVerse::of_show(broadcast, origin) {
+            self.mark_suggestions_shown(&verse);
             self.bible
                 .shown_today
                 .write()
