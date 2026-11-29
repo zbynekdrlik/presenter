@@ -102,18 +102,28 @@ rollback: `cloudflare-tunnel-setup.md`.
 | --- | --- | --- |
 | `PRESENTER_TLS_NAME` | unset | The one public name 443 answers. **Unset → no local HTTPS at all** (no listener, no file, no request, no `https` key on `/healthz`). Never the guests' name (`PRESENTER_GUEST_HOST`). Ignored in validate mode. |
 | `PRESENTER_TLS_PORT` | `443` | The port. A taken port is retried every minute. |
-| `PRESENTER_TLS_DIR` | `tls` next to the sqlite file | The data folder. Each CA gets its own 0700 sub-folder (for example `tls/acme-v02.api.letsencrypt.org/`) with `certificate.pem` (the key and the chain in one file), `account.json` (the ACME account key) and `attempts.json` (when the CA may be asked next), all 0600. |
-| `PRESENTER_ACME_DNS_TOKEN` | unset | The Cloudflare API token: Zone Read + DNS Edit on ONE zone. That is the zone of the public name or, when `_acme-challenge.<name>` is a public CNAME, the zone of its target; the server follows the CNAME itself, so there is no setting for it. Never logged or shown. Unset → a stored certificate is served, but none is obtained or renewed (one WARN when one is due). |
+| `PRESENTER_TLS_DIR` | `tls` next to the sqlite file | The data folder. Each CA and name get their own 0700 sub-folder (for example `tls/acme-v02.api.letsencrypt.org/<name>/`) with `certificate.pem` (the key and the chain in one file), `held.pem` (a new certificate that is held back), `account.json` (the ACME account key; an unusable one is put aside as `account.json.refused`), `attempts.json` and `renewal-info.json` (when the CA may be asked), all 0600. |
+| `PRESENTER_ACME_DNS_TOKEN` | unset | The Cloudflare API token: Zone Read + DNS Edit on ONE zone. Production uses the direct challenge, so that is the zone of the public name. (If `_acme-challenge.<name>` were a public CNAME, it would be the zone of its target: the server follows it without a setting.) The server only adds its challenge TXT record and only removes its own. Never logged or shown. Unset → a stored certificate is served, but none is obtained or renewed (one WARN when one is due). |
 | `PRESENTER_ACME_CONTACT` | unset | Optional e-mail address for a new ACME account. Never logged or shown. |
-| `PRESENTER_ACME_DIRECTORY` | Let's Encrypt, production | The ACME directory URL. `https`, or `http` on loopback for a test CA. Let's Encrypt staging for a trial: `https://acme-staging-v02.api.letsencrypt.org/directory`. |
+| `PRESENTER_ACME_DIRECTORY` | Let's Encrypt, production | The ACME directory URL, complete and without characters that need escaping. `https`, or `http` on loopback for a test CA. A certificate from any CA except Let's Encrypt's staging and a loopback one must lead to ISRG Root X1 (iOS 12.5), see `renewalHeld`. Let's Encrypt staging for a trial: `https://acme-staging-v02.api.letsencrypt.org/directory`. |
 
 A value that cannot be used turns local HTTPS off with a reason on `/healthz`
-(`"state": "misconfigured"`). Otherwise `https.state` is `noCertificate`,
-`notListening` (`listenError` says why), `certificateNotValid` (expired, or not
-valid yet) or `serving`. `certificate` shows the end, the days left and the root
-the devices must trust. `renewal` shows when the next certificate is due, the
-failures in a row, the last error and the next attempt. `storeError` shows a
-problem with the files.
+(`"state": "misconfigured"`).
+
+`https` on `/healthz` (the states and what to do: `cloudflare-tunnel-setup.md`,
+"What to watch"):
+
+- `ok` (true or false) and `problem` (text or null): for a monitor. `problem` lists
+  everything that is wrong, file problems included.
+- `state`: `serving`, or the worst problem: `taskFailed`, `misconfigured`,
+  `noCertificate`, `notListening`, `certificateNotValid`, `certificateExpiring`,
+  `chainNotTrusted` or `renewalHeld`.
+- `certificate`: its end, the days left, and the root the devices must trust.
+- `held`: a new certificate that is held back, and why, or null.
+- `renewal`: when the next one is due, the failures in a row, the last error and
+  the next attempt. `listenError` and `storeError`: port and file problems.
+
+`status` on `/healthz` stays `ok` whatever `https` says: port 80 works without it.
 
 Outgoing requests (only with a name and a token): the ACME directory,
 `api.cloudflare.com`, and the public resolvers `cloudflare-dns.com` and
@@ -124,12 +134,15 @@ Outgoing requests (only with a name and a token): the ACME directory,
 Deployed sites get these values from the 0600 root-only `/etc/presenter/tls.env`
 (`EnvironmentFile=-` in `presenter.service`). The "Configure local HTTPS" step of
 `deploy-site.yml` writes it on SNV and PP, and only when the site's repository
-variable is set. Otherwise the step removes the file. PRBA and dev have none.
+variable is set. Otherwise the step removes the file, and the token reaches no
+host. PRBA and dev have none. A new file replaces the old one only when it has
+arrived complete (its last line is `# end of tls.env`).
 
 | GitHub setting | Becomes |
 | --- | --- |
 | variable `SNV_TLS_NAME` / `PP_TLS_NAME` | `PRESENTER_TLS_NAME` (unset = off; PP stays unset until SNV is proven) |
 | variable `SNV_ACME_DIRECTORY` / `PP_ACME_DIRECTORY` | `PRESENTER_ACME_DIRECTORY` (optional) |
+| variable `SNV_TLS_CHECK_ADDRESS` / `PP_TLS_CHECK_ADDRESS` | nothing on the host: the LAN address at which the deploy's last step checks local HTTPS. Set it once the router entry exists (unset = no check). |
 | variable `PRESENTER_ACME_CONTACT` | `PRESENTER_ACME_CONTACT` (optional) |
 | secret `PRESENTER_ACME_DNS_TOKEN` | the same name; missing → a warning, never a failed deploy |
 

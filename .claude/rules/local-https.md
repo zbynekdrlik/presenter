@@ -31,7 +31,20 @@ tunnel. Runbook (activation, checks, ROLLBACK): `docs/cloudflare-tunnel-setup.md
   `access_identity` never counts the request as the tunnel's, not even from loopback. A new proxy header
   the app starts to read must be in that list. Port 80 keeps its #793 rule; never run the guard there.
 - **A write or a WebSocket upgrade with another site's `Origin` is a 403.** No `Origin` (curl) is fine.
-- **HTTP/1.1 only (ALPN).** The WebSocket routes are `get` upgrades, which HTTP/2 does not have.
+- **HTTP/1.1 only.** The WebSocket routes are `get` upgrades, which HTTP/2 does not have. ALPN offers
+  only HTTP/1.1, but a client may skip ALPN and still send HTTP/2, so `guard` refuses it first (505).
+- **A panic is never local.** Release builds use `panic = "abort"`: a panic in any task ends the whole
+  server, port 80 too. `supervise.rs` (log, `taskFailed`, restart after 1 min to 1 h) works only where a
+  panic unwinds (tests, dev). What protects production: (1) every URL that reaches instant-acme is checked
+  by `config::is_request_url` with its own type, `http::Uri` (it `.expect()`s; `reqwest::Url` silently
+  repairs what `http::Uri` refuses): the directory setting, the directory in `account.json` (it must be the
+  configured one), and the URLs in the CA's directory answer (`CaHttp`); (2) `Retry-After` is cut to 7
+  days (instant-acme adds it to the clock); (3) a wait is stored BEFORE every question to the CA, the ARI
+  one included (`renewal-info.json`). When instant-acme is upgraded, look for new `expect` / `unwrap` /
+  time arithmetic on what the CA sends.
+- **`/healthz` lists every problem** (`Inner::problems`, the worst first; `state` is the first one). A new
+  problem goes there, so `https.ok` / `https.problem` (for a monitor) have it too. They never change the
+  top-level `status`.
 - **The listener binds only once there is a certificate** (a client is refused at once instead of waiting).
   A taken port is retried every minute. The power-of-two gate applies to its log and to failed handshakes
   (WARN `an HTTPS connection was not accepted`, with the peer and the reason: the first place to look
@@ -39,10 +52,19 @@ tunnel. Runbook (activation, checks, ROLLBACK): `docs/cloudflare-tunnel-setup.md
 
 ## The certificate
 
-- **Take the CA's DEFAULT chain, never an alternate.** iOS 12.5 trusts ISRG Root X1 (iOS 10+), not X2
-  (iOS 16+). Let's Encrypt's default ECDSA chain ends at X1; its shorter alternates do not.
-  `/healthz` `https.certificate.root` shows the issuer of the last certificate sent: it must say
-  `ISRG Root X1` in production.
+- **Take the CA's DEFAULT chain, never an alternate, and check it.** iOS 12.5 trusts ISRG Root X1
+  (iOS 10+), not X2 (iOS 16+). Let's Encrypt's default ECDSA chain ends at X1; its shorter alternates do
+  not. `trust.rs` verifies the signatures up to the PINNED X1 (a test pins its SHA-256), never a name.
+  Only Let's Encrypt's staging host and a loopback CA go without the check. There is no setting for it,
+  and their files are in folders of their own. Fixtures: Let's Encrypt's public chains of 29.11.2026.
+- **A new chain without X1 is held back** (`held.pem`, `renewalHeld`) while the served one is valid AND
+  trusted. The CA is asked again after 7 days (`WHILE_HELD`), with the held one as `replaces`. It takes
+  over `TAKE_OVER` (1 h) before the served one ends: expired fails everywhere, untrusted only on old
+  devices. With no valid trusted one, the new one is served at once (`chainNotTrusted`). `held.pem` is
+  removed only after `certificate.pem` is stored.
+- **Expiry:** `certificateExpiring` from `CertInfo::warn_at` (due + 1/18 of the lifetime; the latest due
+  date leaves 1/6, so at least 1/9 is left), with one ERROR a day. **Nobody receives it yet:** airuleset's
+  watchdog job 47 reads only `.ai.connected` and its text is about the AI. Never put it into `.ai`.
 - **When it is renewed is never a fixed number of days** (lifetimes are getting shorter). It is a random
   moment of the CA's ARI window (RFC 9773, asked every 6 h), at the latest with a sixth of the lifetime
   left. Without ARI: when a third is left. The order names the old certificate (`replaces`); every second
@@ -55,12 +77,24 @@ tunnel. Runbook (activation, checks, ROLLBACK): `docs/cloudflare-tunnel-setup.md
   hand: stop the service, delete `attempts.json`, start it.
 - **A certificate that cannot be stored is still served**, and the save is retried. It is never ordered
   again for that.
-- **Files** (`<tls dir>/<CA host>/`, 0700): `certificate.pem` (key AND chain in one file, so the pair
-  always matches), `account.json`, `attempts.json`, all 0600 and replaced whole. Every CA directory has
-  its own folder, so a staging certificate is never served as the production one.
+- **The account** is replaced only when it can never work again: a broken file or key, another directory,
+  unknown to the CA, or deactivated (Let's Encrypt says this only in the text of an `unauthorized`). Any
+  other `unauthorized`, and a revoked account, leave it alone. It is put aside as `account.json.refused`,
+  at most once in 24 h (the file's time), because the CA limits new accounts.
+- **A file whose mode cannot be changed** (another owner, after `sudo cp`) is used when it can be read,
+  with one ERROR and `storeError`. One that cannot be read or parsed, or whose key does not match, never is.
+- **Files** (`<tls dir>/<CA host>/<name>/`, 0700): `certificate.pem` (key AND chain in one file, so the
+  pair always matches), `held.pem`, `account.json` (`.refused`), `attempts.json`, `renewal-info.json`, all
+  0600 and replaced whole. Every CA directory and every name have their own folder: a staging certificate
+  is never served as the production one, and a new name does not wait for the old one's certificate.
+  Never delete `attempts.json` in code.
 
 ## The challenge record (DNS-01)
 
+- **Production is direct** (airuleset#1412: there is no separate zone), so the token can change every
+  record of the zone. The code only adds `_acme-challenge.<name>` as a TXT record and only removes its
+  own; it never updates one. Pinned by `only_our_own_challenge_record_is_ever_made_or_removed`, whose
+  fake zone is full of look-alikes: a new kind of call fails it. airuleset owns the token.
 - **Direct and delegated use the same code, without a setting.** `Doh::follow` finds where
   `_acme-challenge.<name>` ends. Zone search, record, visibility check and cleanup all use that end. At
   most 8 CNAMEs; a loop, an empty target or a failed lookup is an error, never "direct". An end without
@@ -70,12 +104,15 @@ tunnel. Runbook (activation, checks, ROLLBACK): `docs/cloudflare-tunnel-setup.md
 - **Two resolvers on purpose.** Cloudflare's follows the CNAMEs; Google's looks for the TXT record, for
   the first time 30 s after the write. Asking the checking resolver earlier can make it remember "no
   such name" and hide the record. Never use one for both, never shorten the 30 s.
-- **Only our own records are removed:** same name, type TXT, and our comment, which names the site (two
-  sites may share one challenge zone). All three are checked in our code, not only in the API filter. The
-  removal runs after EVERY order (failed and cut off too) and before the next one.
+- **Only our own records are removed:** same name, type TXT, and our comment, which holds a hash of the
+  site's name (SNV and PP share the zone; Cloudflare Free takes 100 characters, a name may have 253). All
+  three are checked in our code, not only in the API filter. The removal runs after EVERY order (failed
+  and cut off too) and before the next one.
 - `Dns01` is the provider trait (`Cloudflare` is the only one). Token: Zone Read + DNS Edit on the one
   zone. Errors name the zone and the record, never an id or the token; `redact` also removes the token
-  and the contact from whatever the CA or Cloudflare says, before it is logged, stored or shown.
+  and the contact from whatever the CA, Cloudflare or a resolver says, and cuts it to 400 characters,
+  before it is logged, stored or shown. EVERY log line with such a text needs it (one did not, and showed
+  the token).
 - `instant-acme` runs over OUR reqwest client (`CaHttp`): its own client has no time-outs, and it drops
   the `Retry-After` of an error answer. Plain `http://` is allowed only for a loopback CA directory.
 
@@ -89,8 +126,12 @@ tunnel. Runbook (activation, checks, ROLLBACK): `docs/cloudflare-tunnel-setup.md
 - `tls.env` (0600) is written by the "Configure local HTTPS" step of deploy-site.yml and nowhere else
   (invariant 8 of `check_deploy_workflows.py`, a shape comparison like invariant 7: change the step and
   `TLS_STEP_RUN` together). It depends on the site's repository variable (`SNV_TLS_NAME`, `PP_TLS_NAME`).
-  Without it the file is removed, whatever the secret is. `test_deploy_site_workflow.py` runs the real
-  script with a fake `ssh`.
+  Without it the file is removed, and the token reaches no host (tested with the secret set). The file
+  is replaced only when its last line has arrived: `cat` also succeeds on a dropped connection.
+- "Verify local HTTPS" is the LAST step and opt-in (`SNV_TLS_CHECK_ADDRESS` / `PP_TLS_CHECK_ADDRESS`, set
+  once the router entry exists): the real name at the LAN address, never `-k`. It also fails when local
+  HTTPS is off. A failure of SNV's stops PRBA's deploy, which comes after it.
+  `test_deploy_site_workflow.py` runs both real scripts with a fake `ssh`.
 
 ## Tests
 
@@ -98,6 +139,9 @@ tunnel. Runbook (activation, checks, ROLLBACK): `docs/cloudflare-tunnel-setup.md
   signatures, nonces and the TXT record as a CA would, and really signs the CSR), `fake_cloudflare`,
   `fake_dns`. Never point a test at a real service, and never give an E2E server a DNS token
   (`support.ts` forces an empty one and a dead directory).
+- **Never pick a free port and open it later** (another test takes it in between). A listener test gets a
+  socket that is already bound (`reserved_port`, through `Listener::open`). The E2E starts its server again
+  on another port when `/healthz` reports a `listenError`.
 - The keeper's tests call `step(now)` with their own time; no test sleeps for a wait. What is served is
   proven with a TLS handshake (`TlsClient` trusts only the test CA), never by a flag alone.
 - `local-https.spec.ts` keeps the certificate checks on: its own CA goes into an NSS database in a fake
