@@ -17,6 +17,7 @@ use presenter_core::{
 use presenter_persistence::SettingsAuditSource;
 use rosc::{encoder, OscMessage, OscPacket, OscType};
 use tokio::net::{TcpListener, UdpSocket};
+use tokio::sync::broadcast::error::RecvError;
 
 use super::AppState;
 use crate::live::LiveEvent;
@@ -145,6 +146,7 @@ struct Rig {
     osc: UdpSocket,
     osc_target: SocketAddr,
     frames: Arc<Mutex<Vec<(Instant, StageDisplaySnapshot)>>>,
+    recorder: tokio::task::JoinHandle<()>,
     songs: Vec<Presentation>,
 }
 
@@ -177,10 +179,16 @@ impl Rig {
         let frames = Arc::new(Mutex::new(Vec::new()));
         let mut rx = state.live_hub.subscribe();
         let sink = frames.clone();
-        tokio::spawn(async move {
-            while let Ok(event) = rx.recv().await {
-                if let LiveEvent::Stage { snapshot } = event {
-                    sink.lock().unwrap().push((Instant::now(), snapshot));
+        let recorder = tokio::spawn(async move {
+            loop {
+                match rx.recv().await {
+                    Ok(LiveEvent::Stage { snapshot }) => {
+                        sink.lock().unwrap().push((Instant::now(), snapshot));
+                    }
+                    Ok(_) => {}
+                    Err(RecvError::Closed) => break,
+                    // A missed frame could be the wrong one.
+                    Err(RecvError::Lagged(missed)) => panic!("{missed} frames missed"),
                 }
             }
         });
@@ -207,6 +215,7 @@ impl Rig {
             osc,
             osc_target,
             frames,
+            recorder,
             songs,
         };
         rig.wait_for_song("077").await;
@@ -254,6 +263,7 @@ impl Rig {
     }
 
     fn frames_since(&self, since: Instant) -> Vec<StageDisplaySnapshot> {
+        assert!(!self.recorder.is_finished(), "the recorder stopped");
         let frames = self.frames.lock().unwrap();
         frames
             .iter()
@@ -806,6 +816,62 @@ async fn the_broom_during_the_wait_is_never_overwritten() {
 
     assert_eq!(rig.slides_since(swept), []);
     assert_eq!(mixed_frames(&rig.frames_since(swept)), NONE);
+}
+
+/// A swept stage holds no slide to protect: the next song's name comes at
+/// once, as it always did, however soon after the broom AbleSet moves on.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_swept_stage_takes_the_next_songs_name_at_once() {
+    let rig = Rig::playing_alpha().await;
+    let swept = Instant::now();
+    rig.state.clear_stage().await.unwrap();
+    rig.ableset.set_active(BETA);
+    rig.wait_for("Beta's name on the swept stage", |frame| {
+        frame.song_name.as_deref() == Some(BETA)
+    })
+    .await;
+
+    let frames = rig.frames_since(swept);
+    assert_eq!(mixed_frames(&frames), NONE);
+    assert!(frames.iter().all(|frame| frame.current.is_none()));
+}
+
+/// Broadcasts that re-read the stage (timers, edits) run next to the clicks
+/// and notes. None may publish what it read before a newer slide was shown.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_background_broadcast_never_brings_back_an_older_slide() {
+    let rig = Rig::playing_alpha().await;
+    let start = Instant::now();
+    let running = Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let broadcasts: Vec<_> = (0..4)
+        .map(|_| {
+            let (state, running) = (rig.state.clone(), running.clone());
+            tokio::spawn(async move {
+                while running.load(std::sync::atomic::Ordering::SeqCst) {
+                    state.broadcast_stage_snapshots().await.unwrap();
+                    tokio::time::sleep(ms(1)).await;
+                }
+            })
+        })
+        .collect();
+    let mut clicked = vec![(0, 2)];
+    for round in 0..60 {
+        let place = (round % 3, 1 + round % 2);
+        rig.click(place.0, place.1).await;
+        clicked.push(place);
+    }
+    running.store(false, std::sync::atomic::Ordering::SeqCst);
+    for task in broadcasts {
+        task.await.unwrap();
+    }
+    rig.wait_for_slide(2, 2).await;
+
+    let mut shown = rig.slides_since(start);
+    if shown.first() != clicked.first() {
+        shown.insert(0, clicked[0]);
+    }
+    assert_eq!(shown, clicked, "an older slide came back");
+    assert_eq!(mixed_frames(&rig.frames_since(start)), NONE);
 }
 
 // ─── The log ───
