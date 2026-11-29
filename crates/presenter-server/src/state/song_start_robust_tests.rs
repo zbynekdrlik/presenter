@@ -120,18 +120,17 @@ async fn a_correction_is_not_used_up_by_a_song_presenter_lacks() {
 
 // ─── The stage never stays empty by accident ───
 
-/// A request can be dropped at any await (the client went away). Whatever it
-/// had changed by then must be on the displays.
+/// A request can be dropped at any await (the client went away). Dropped
+/// after its write but before its broadcast, the displays kept the empty stage
+/// of the wait while the stage was the click's or the broom's.
+///
+/// The drop point is made exact: the test holds the stage layout lock, which
+/// the broadcast needs right after the write and nothing before it does,
+/// waits until the write is in the database, drops the request, then lets go.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_click_or_broom_cancelled_anywhere_never_leaves_the_stage_empty() {
-    // A file like in production: sqlx may close the connection of a cancelled
-    // query, and an in-memory database is gone with its only connection.
-    let file = tempfile::NamedTempFile::new().unwrap();
-    let url = format!("sqlite://{}?mode=rwc", file.path().display());
-    let rig = Rig::on_database(&url, None).await;
-    rig.note(2).await;
-    rig.wait_for_slide(0, 2).await;
-    for polls in 1..=24 {
+async fn a_click_or_broom_dropped_between_its_write_and_its_broadcast_still_reaches_the_displays() {
+    let rig = Rig::playing_alpha().await;
+    for click in [true, false] {
         // Past the duplicate window of the round before.
         tokio::time::sleep(ms(90)).await;
         rig.note(0).await;
@@ -139,23 +138,38 @@ async fn a_click_or_broom_cancelled_anywhere_never_leaves_the_stage_empty() {
             frame.song_name.is_none() && frame.current.is_none()
         })
         .await;
-        {
-            let gamma = &rig.songs[2];
-            let slide = gamma.slides[1].id;
-            let mut request = if polls % 2 == 0 {
-                rig.state
-                    .update_stage_state(gamma.id, slide, None, None, None)
-                    .boxed()
+        let gamma = &rig.songs[2];
+        let slide = gamma.slides[1].id;
+        let written = |state: Option<presenter_core::StageState>| {
+            let state = state.unwrap_or_else(presenter_core::StageState::cleared);
+            if click {
+                state.current_slide_id == Some(slide)
             } else {
-                rig.state.clear_stage().boxed()
-            };
-            for _ in 0..polls / 2 + 1 {
-                if futures_util::poll!(&mut request).is_ready() {
-                    break;
-                }
-                tokio::time::sleep(std::time::Duration::from_micros(400)).await;
+                state.current_slide_id.is_none()
             }
+        };
+
+        let held = rig.state.stage_layout.write().await;
+        let mut request = if click {
+            rig.state
+                .update_stage_state(gamma.id, slide, None, None, None)
+                .boxed()
+        } else {
+            rig.state.clear_stage().boxed()
+        };
+        let in_database = async {
+            while !written(rig.state.repository.get_stage_state().await.unwrap()) {
+                tokio::time::sleep(ms(2)).await;
+            }
+        };
+        tokio::select! {
+            done = &mut request => panic!("click {click}: ended before its broadcast: {done:?}"),
+            () = in_database => {}
+            () = tokio::time::sleep(ms(3000)) => panic!("click {click}: never written"),
         }
+        drop(request);
+        drop(held);
+
         // What a new display reads and what the old ones were told agree.
         let deadline = Instant::now() + ms(1000);
         loop {
@@ -168,7 +182,7 @@ async fn a_click_or_broom_cancelled_anywhere_never_leaves_the_stage_empty() {
             }
             assert!(
                 Instant::now() < deadline,
-                "cancelled after {polls}: displays show {told:?}, the stage is {read:?}"
+                "click {click}: displays show {told:?}, the stage is {read:?}"
             );
             tokio::time::sleep(ms(20)).await;
         }
