@@ -41,7 +41,7 @@ OLD, NEW, NEXT, OTHER, REVOKED = (
 TOKENS = (OLD, NEW, NEXT, OTHER, REVOKED)
 
 STUB = r'''#!/usr/bin/env python3
-import base64, json, os, shlex, sys, time
+import base64, json, math, os, shlex, signal, subprocess, sys, time
 from datetime import datetime, timezone
 from pathlib import Path
 root = Path(os.environ["HOST_MODEL"])
@@ -50,21 +50,31 @@ token_file = Path(os.environ["TOKEN_FILE"])
 name, args = Path(sys.argv[0]).name, sys.argv[1:]
 shown = ["<TOKEN>" if len(a) > 60 else a for a in args]
 with (root / "calls.log").open("a") as log:
-    log.write(" ".join([name, *shown]) + "\n")
+    log.write(" ".join([os.environ.get("RUN_TAG", "") + name, *shown]).strip() + "\n")
+    # No command the script starts may hold its lock.
+    lock = os.environ.get("LOCK_FILE", "")
+    for fd in os.listdir("/proc/self/fd"):
+        try:
+            if lock and os.readlink(f"/proc/self/fd/{fd}") == lock:
+                log.write(f"LOCK INHERITED by {name}\n")
+        except OSError:
+            pass
+# A restart systemd has scheduled is due by now (the auto-restart, `Restart=on-failure`).
+RESTART_SEC = 0.3
 
 def flag(which):
     return (root / which).exists()
 
 def merged(unit):
     """The unit's properties after its drop-ins, and its EnvironmentFile lines."""
-    found = {"ExecStart": "", "Type": "simple", "env": [], "file_env": []}
+    found = {"ExecStart": "", "Type": "simple", "Restart": "no", "env": [], "file_env": []}
     path = units / unit
     if not path.exists():
         return found
     for conf in [path, *sorted((units / f"{unit}.d").glob("*.conf"))]:
         for line in conf.read_text().splitlines():
             key, _, value = line.partition("=")
-            if key in ("ExecStart", "Type"):
+            if key in ("ExecStart", "Type", "Restart"):
                 found[key] = value
             elif key == "Environment":
                 found["env"].append(value.strip('"'))
@@ -92,26 +102,54 @@ def connects(token):
     return bool(token) and token not in revoked and not flag("no-connection")
 
 def start(unit):
+    """A start job: running, or (Type=notify, no connection) failed, and then restarted by
+    systemd after RestartSec while `Restart=on-failure` says so."""
     found = merged(unit)
     if not found["ExecStart"]:
         sys.exit(1)
     argv, env = shlex.split(found["ExecStart"]), found["env"] + found["file_env"]
     token = token_at_start(argv, env)
+    (run / f"{unit}.failed").unlink(missing_ok=True)
+    (run / f"{unit}.restarting").unlink(missing_ok=True)
     if found["Type"] == "notify" and not connects(token):
-        sys.exit(1)  # systemd gives up after TimeoutStartSec
+        # systemd gives up after TimeoutStartSec
+        if found["Restart"] == "on-failure":
+            (run / f"{unit}.restarting").write_text(str(time.time() + RESTART_SEC))
+        else:
+            (run / f"{unit}.failed").touch()
+        return False
     time.sleep(0.15)  # enabling and reloading take longer than this
-    pid = str(4000 + len(list(proc.iterdir())))
+    pid = str(4000 + len([p for p in proc.iterdir() if p.is_dir()]))
     (proc / pid).mkdir()
     (proc / pid / "cmdline").write_text("".join(f"{a}\0" for a in argv))
     (proc / pid / "environ").write_text("".join(f"{e}\0" for e in env))
     (proc / pid / "loaded").write_text(token)
     skew = float((root / "skew").read_text()) if flag("skew") else 0.0
-    (proc / pid / "times").write_text(json.dumps(
-        [time.time() + skew, time.clock_gettime(time.CLOCK_BOOTTIME)]))
+    slept = float((root / "slept").read_text()) if flag("slept") else 0.0
+    boot = time.clock_gettime(time.CLOCK_BOOTTIME)
+    # systemd's Monotonic stamps leave out the time the host slept; the kernel's start
+    # time (field 22, in clock ticks since boot) and /proc/uptime include it.
+    (proc / pid / "times").write_text(json.dumps([time.time() + skew, boot - slept]))
+    ticks = math.floor(boot * os.sysconf("SC_CLK_TCK"))
+    rest = ["S", "1"] + ["0"] * 17 + [str(ticks), "0"]
+    (proc / pid / "stat").write_text(f"{pid} (cloud flared) (x) " + " ".join(rest) + "\n")
     (run / unit).write_text(pid)
+    return True
 
 def stop(unit):
-    (run / unit).unlink(missing_ok=True)
+    for part in (unit, f"{unit}.restarting", f"{unit}.failed"):
+        (run / part).unlink(missing_ok=True)
+
+def state(unit):
+    if (run / unit).exists():
+        return "active"
+    if (run / f"{unit}.restarting").exists():
+        return "activating"
+    return "failed" if (run / f"{unit}.failed").exists() else "inactive"
+
+for pending in run.glob("*.restarting"):
+    if time.time() >= float(pending.read_text()):
+        start(pending.name.removesuffix(".restarting"))
 
 def times(unit):
     if not (run / unit).exists():
@@ -140,34 +178,54 @@ if name == "systemctl":
             "ExecMainStartTimestampMonotonic": str(int(when[1] * 1e6)) if when else "0",
         }[args[args.index("-p") + 1]])
     elif verb == "is-active":
-        sys.exit(0 if (run / unit).exists() else 3)
+        now = state(unit)
+        if "--quiet" not in args:
+            print(now)
+        sys.exit(0 if now == "active" else 3)
+    elif verb == "reset-failed":
+        (run / f"{unit}.failed").unlink(missing_ok=True)
     elif verb == "is-enabled":
         sys.exit(0 if (root / f"enabled-{unit}").exists() else 1)
     elif verb in ("enable", "disable"):
         link = root / f"enabled-{unit}"
         link.touch() if verb == "enable" else link.unlink(missing_ok=True)
         if "--now" in args and verb == "enable" and not (run / unit).exists():
-            start(unit)
+            sys.exit(0 if start(unit) else 1)
     elif verb in ("start", "restart") and unit.endswith(".timer"):
         (run / unit).write_text("0")
     elif verb == "start":
         if not (run / unit).exists():
-            start(unit)
+            sys.exit(0 if start(unit) else 1)
     elif verb == "restart":
-        stop(unit)
-        start(unit)
+        (run / unit).unlink(missing_ok=True)
+        sys.exit(0 if start(unit) else 1)
     elif verb == "stop":
+        if flag("slow-stop"):
+            time.sleep(1.5)
         stop(unit)
 elif args[:2] == ["service", "uninstall"]:
+    if flag("slow-stop"):
+        time.sleep(1.5)
     stop(unit)
     installed = (units / unit).exists()
     for part in (unit, "cloudflared-update.service", "cloudflared-update.timer"):
         (units / part).unlink(missing_ok=True)
         stop(part)
     token_file.unlink(missing_ok=True)
-    (root / f"enabled-{unit}").unlink(missing_ok=True)
+    for part in (unit, "cloudflared-update.timer"):
+        (root / f"enabled-{part}").unlink(missing_ok=True)
     sys.exit(0 if installed else 1)
 elif args[:2] == ["service", "install"]:
+    # cloudflared logs as it goes; Go dies of SIGPIPE on a closed stdout or stderr, whatever
+    # the parent ignored.
+    try:
+        print("Installing cloudflared as a service", file=sys.stderr, flush=True)
+    except BrokenPipeError:
+        signal.signal(signal.SIGPIPE, signal.SIG_DFL)
+        os.kill(os.getpid(), signal.SIGPIPE)
+    if flag("leaves-a-child"):
+        # A helper that outlives the install, with everything it had open.
+        subprocess.Popen(["sleep", "3"], close_fds=False, start_new_session=True)
     token = args[2]
     try:
         json.loads(base64.b64decode(token, validate=True))
@@ -182,14 +240,16 @@ elif args[:2] == ["service", "install"]:
         token_file.chmod(0o600)
         tail = f"run --token-file {token_file}"
     (units / unit).write_text(
-        f"[Service]\nType=notify\nExecStart=/usr/bin/cloudflared --no-autoupdate tunnel {tail}\n")
+        f"[Service]\nType=notify\nRestart=on-failure\n"
+        f"ExecStart=/usr/bin/cloudflared --no-autoupdate tunnel {tail}\n")
     (units / "cloudflared-update.timer").write_text("[Timer]\nOnCalendar=daily\n")
     if flag("install-fails"):
         token_file.unlink(missing_ok=True)
         sys.exit("error generating service template")
     (root / f"enabled-{unit}").touch()
+    (root / "enabled-cloudflared-update.timer").touch()
     (run / "cloudflared-update.timer").write_text("0")
-    start(unit)
+    sys.exit(0 if start(unit) else 1)
 '''
 
 HTTP2 = (
@@ -205,8 +265,10 @@ class HostModel(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
-        for name in ("systemd", "proc", "run", "bin", "etc", "backups", "tmp"):
+        for name in ("systemd", "proc", "run", "bin", "etc", "backups", "tmp", "log"):
             (self.root / name).mkdir()
+        # The host's own clock since boot.
+        (self.root / "proc" / "uptime").symlink_to("/proc/uptime")
         for name in ("systemctl", "cloudflared"):
             stub = self.root / "bin" / name
             stub.write_text(STUB)
@@ -234,6 +296,10 @@ class HostModel(unittest.TestCase):
             BACKUP_PARENT=str(self.root / "backups"),
             TMPDIR=str(self.root / "tmp"),
             SETTLE_SECONDS="0",
+            LOCK_FILE=str(self.root / "run" / "ensure-cloudflared.lock"),
+            LOCK_WAIT_SECONDS="10",
+            LOG_FILE=str(self.root / "log" / "ensure-cloudflared.log"),
+            ACTIVATING_WAIT_SECONDS="2",
         )
 
     def host(self, *command: str) -> None:
@@ -261,10 +327,31 @@ class HostModel(unittest.TestCase):
             capture_output=True, text=True, check=False, env=self.env(),
         )
         self.output = result.stdout + result.stderr
-        for secret in TOKENS:
-            self.assertNotIn(secret, self.output, "a token reached the log")
-        self.assert_no_copies()
+        self.check_the_run()
         return result
+
+    def check_the_run(self) -> None:
+        log = self.root / "log" / "ensure-cloudflared.log"
+        for secret in TOKENS:
+            self.assertNotIn(secret, self.output, "a token reached the output")
+            if log.exists():
+                self.assertNotIn(secret, log.read_text(), "a token reached the log")
+        self.assertNotIn("LOCK INHERITED", "\n".join(self.calls()))
+        self.assert_no_copies()
+
+    def state(self) -> str:
+        """What `systemctl is-active` says about the tunnel."""
+        result = subprocess.run(
+            [str(self.root / "bin" / "systemctl"), "is-active", self.unit],
+            env=self.env(), capture_output=True, text=True, check=False,
+        )
+        return result.stdout.strip()
+
+    def restarting(self, *, after: float = 3600.0) -> None:
+        """The tunnel lost its connection: systemd restarts it after RestartSec."""
+        run = self.root / "run"
+        (run / self.unit).unlink()
+        (run / f"{self.unit}.restarting").write_text(str(time.time() + after))
 
     def deploy_ok(self, token: str, *args: str) -> None:
         result = self.deploy(token, *args)
@@ -284,6 +371,18 @@ class HostModel(unittest.TestCase):
                 self.assertIn(path.suffix, (".service", ".timer", ".conf", ".env", ""), path)
                 if path.suffix == "":
                     self.assertEqual(path, self.token_file)
+
+    def start_deploy(self, token: str, tag: str) -> subprocess.Popen[str]:
+        """A deploy that runs on while the test goes on; its calls carry `tag`."""
+        run = subprocess.Popen(
+            ["bash", "-s", "--", "service"], stdin=subprocess.PIPE,
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, text=True,
+            env=dict(self.env(), RUN_TAG=tag),
+        )
+        assert run.stdin is not None
+        run.stdin.write(f"CLOUDFLARED_TOKEN={token}\n{SCRIPT.read_text()}")
+        run.stdin.close()
+        return run
 
     def pid(self) -> str:
         path = self.root / "run" / self.unit
@@ -305,11 +404,16 @@ class HostModel(unittest.TestCase):
     def files(self) -> dict[str, tuple[str, int]]:
         """Every file of the tunnel with its content and mode."""
         paths = [*self.systemd.rglob("*"), *(self.root / "etc").rglob("*")]
-        return {
+        found = {
             str(path): (path.read_text(), path.stat().st_mode & 0o777)
             for path in paths
             if path.is_file()
         }
+        # Which units are enabled (systemd's links).
+        for unit in (self.unit, "cloudflared-update.timer"):
+            if (self.root / f"enabled-{unit}").exists():
+                found[f"enabled {unit}"] = ("", 0)
+        return found
 
     def assert_untouched(self, pid: str) -> None:
         self.assertEqual(self.pid(), pid, "the tunnel was restarted")
@@ -429,6 +533,15 @@ class ServiceTests:
         self.deploy_ok(OLD)
         self.assert_untouched(pid)
 
+    def test_a_token_whose_json_escapes_the_slash_is_valid(self) -> None:
+        """JSON may write `/` as `\\/`; cloudflared (Go's encoding/json) reads both."""
+        secret = base64.b64encode(bytes([255] * 32)).decode()
+        assert "/" in secret
+        parts = f'{{"a":"{"0" * 32}","t":"6ff42ae2-765d-4adf-8112-31c55c1551ef","s":"{secret}"}}'
+        token = base64.b64encode(parts.replace("/", "\\/").encode()).decode()
+        self.deploy_ok(token)
+        self.assertEqual(self.loaded(), token)
+
     def test_a_trailing_newline_in_the_secret_is_the_same_token(self) -> None:
         self.install(OLD)
         pid = self.pid()
@@ -489,8 +602,127 @@ class ServiceTests:
         self.deploy_ok(OLD)
         self.assert_untouched(pid)
 
+    def test_a_tunnel_systemd_is_restarting_is_not_reinstalled(self) -> None:
+        """Its connection dropped: systemd starts it again after RestartSec."""
+        self.install(OLD)
+        self.restarting(after=0.5)
+        self.deploy_ok(OLD)
+        self.assertEqual(self.state(), "active")
+        self.assertEqual(self.loaded(), OLD)
+        touched = [c for c in self.calls() if " service " in c or " stop" in c]
+        self.assertEqual(touched, [])
+
+    def test_a_tunnel_that_cannot_connect_is_left_retrying(self) -> None:
+        self.install(OLD)
+        self.flag("no-connection")
+        self.restarting()
+        files = self.files()
+        self.deploy_fails(OLD)
+        self.assertIn("keeps trying", self.output)
+        self.assertEqual(self.state(), "activating")
+        self.assertEqual(self.files(), files)
+        touched = [c for c in self.calls() if " service " in c or " stop" in c]
+        self.assertEqual(touched, [])
+
+    def test_a_failed_change_leaves_a_restarting_tunnel_restarting(self) -> None:
+        self.install(OLD)
+        self.flag("no-connection")
+        self.restarting()
+        files = self.files()
+        self.deploy_fails(NEW)
+        self.assertEqual(self.files(), files)
+        self.assertEqual(self.state(), "activating", self.output)
+        self.assertIn("keeps trying", self.output)
+        # It connects as soon as it can.
+        self.flag("no-connection", on=False)
+        time.sleep(0.4)
+        self.assertEqual(self.state(), "active")
+        self.assertEqual(self.loaded(), OLD)
+
+    def test_a_failed_change_starts_an_enabled_tunnel_that_had_failed(self) -> None:
+        self.install(OLD)
+        run = self.root / "run"
+        (run / self.unit).unlink()
+        (run / f"{self.unit}.failed").touch()
+        files = self.files()
+        self.deploy_fails(REVOKED)
+        self.assertIn("old tunnel is running again", self.output)
+        self.assertEqual((self.state(), self.loaded()), ("active", OLD))
+        self.assertEqual(self.files(), files)
+
+    def test_the_update_timer_is_put_back_as_it_was(self) -> None:
+        for enabled, active in ((True, True), (True, False), (False, True), (False, False)):
+            with self.subTest(enabled=enabled, active=active):
+                self.setUp()
+                self.install(OLD)
+                if not enabled:
+                    (self.root / "enabled-cloudflared-update.timer").unlink()
+                if not active:
+                    (self.root / "run" / "cloudflared-update.timer").unlink()
+                self.deploy_fails(REVOKED)
+                timer = (
+                    (self.root / "enabled-cloudflared-update.timer").exists(),
+                    (self.root / "run" / "cloudflared-update.timer").exists(),
+                )
+                self.assertEqual(timer, (enabled, active))
+
+    def test_the_tunnel_is_left_alone_on_a_host_that_has_slept(self) -> None:
+        """systemd's monotonic clock stops while the host sleeps, the kernel's boot time
+        does not."""
+        self.install(OLD)
+        (self.root / "slept").write_text("3600")
+        self.host("systemctl", "restart", "cloudflared")
+        pid = self.pid()
+        for _ in range(2):
+            self.clear_calls()
+            self.deploy_ok(OLD)
+            self.assert_untouched(pid)
+
+    def test_overlapping_deploys_change_the_tunnel_one_after_the_other(self) -> None:
+        self.install(OLD, drop_in=HTTP2.format(OLD))
+        self.flag("slow-stop")
+        first = self.start_deploy(NEW, "a ")
+        time.sleep(0.5)
+        second = self.start_deploy(NEW, "b ")
+        self.assertEqual((first.wait(), second.wait()), (0, 0))
+        tags = [c[:2] for c in self.calls() if c[:2] in ("a ", "b ")]
+        self.assertEqual(tags, sorted(tags), "the second run started before the first ended")
+        self.assertEqual(self.loaded(), NEW)
+        self.assertEqual(self.drop_in.read_text(), HTTP2.format(NEW))
+
+    def test_a_deploy_waits_a_bounded_time_for_the_lock(self) -> None:
+        self.install(OLD)
+        pid, files = self.pid(), self.files()
+        self.flag("slow-stop")
+        first = self.start_deploy(REVOKED, "a ")
+        time.sleep(0.5)
+        env = dict(self.env(), LOCK_WAIT_SECONDS="0.5", RUN_TAG="b ")
+        result = subprocess.run(
+            ["bash", "-s", "--", "service"],
+            input=f"CLOUDFLARED_TOKEN={NEW}\n{SCRIPT.read_text()}",
+            capture_output=True, text=True, check=False, env=env,
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("another deploy is changing the tunnel", result.stdout + result.stderr)
+        self.assertNotEqual(first.wait(), 0)
+        self.assertEqual([c for c in self.calls() if c.startswith("b ")], [])
+        self.assertEqual((self.loaded(), self.files()), (OLD, files))
+        self.assertNotEqual(self.pid(), pid)
+
+    def test_the_lock_ends_with_the_run_whatever_it_started(self) -> None:
+        self.install(OLD)
+        self.flag("leaves-a-child")
+        started = time.monotonic()
+        self.deploy_ok(NEW)
+        self.assertLess(time.monotonic() - started, 2.5, "a child kept the output open")
+        free = subprocess.run(
+            ["flock", "-n", self.env()["LOCK_FILE"], "true"], check=False
+        )
+        self.assertEqual(free.returncode, 0, "a child kept the lock")
+
     def test_the_change_goes_on_when_the_deploys_connection_is_lost(self) -> None:
-        """Nobody reads the output any more: it must not stop the change half way."""
+        """Nobody reads the output any more: it must not stop the change half way, nor
+        any command it runs (cloudflared, written in Go, dies on a closed pipe)."""
         self.install(OLD, drop_in=HTTP2.format(OLD))
         reader, writer = os.pipe()
         os.close(reader)
@@ -607,7 +839,8 @@ class PrbaTunnelTests(HostModel):
         self.env_file = self.etc / "cloudflared.env"
         self.source = self.root / "cloudflared-prba.service"
         self.source.write_text(
-            f"[Service]\nType=notify\nEnvironmentFile={self.env_file}\nExecStart=/usr/bin/x\n"
+            f"[Service]\nType=notify\nRestart=on-failure\nEnvironmentFile={self.env_file}\n"
+            "ExecStart=/usr/bin/x\n"
         )
 
     def args(self) -> tuple[str, str, str]:
@@ -675,6 +908,51 @@ class PrbaTunnelTests(HostModel):
         self.deploy_fails(REVOKED, *self.args())
         self.assertIn("was not running before", self.output)
         self.assertEqual(self.files(), {})
+
+    def test_a_tunnel_systemd_is_restarting_is_not_restarted_again(self) -> None:
+        self.deploy_ok(OLD, *self.args())
+        self.restarting(after=0.5)
+        self.clear_calls()
+        self.deploy_ok(OLD, *self.args())
+        self.assertEqual((self.state(), self.loaded()), ("active", OLD))
+        self.assertEqual([c for c in self.calls() if "restart" in c or " stop" in c], [])
+
+    def test_a_failed_change_leaves_a_restarting_tunnel_restarting(self) -> None:
+        self.deploy_ok(OLD, *self.args())
+        self.flag("no-connection")
+        self.restarting()
+        self.deploy_fails(NEW, *self.args())
+        self.assertEqual(self.state(), "activating", self.output)
+        self.assertEqual(self.env_file.read_text(), f"TUNNEL_TOKEN={OLD}\n")
+
+    def test_the_tunnel_is_left_alone_on_a_host_that_has_slept(self) -> None:
+        (self.root / "slept").write_text("3600")
+        self.deploy_ok(OLD, *self.args())
+        pid = self.pid()
+        self.clear_calls()
+        self.deploy_ok(OLD, *self.args())
+        self.assert_untouched(pid)
+
+    def test_overlapping_deploys_change_the_tunnel_one_after_the_other(self) -> None:
+        self.deploy_ok(OLD, *self.args())
+        self.flag("slow-stop")
+        self.clear_calls()
+        runs = []
+        for tag in ("a ", "b "):
+            run = subprocess.Popen(
+                ["bash", "-s", "--", *self.args()], stdin=subprocess.PIPE,
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, text=True,
+                env=dict(self.env(), RUN_TAG=tag),
+            )
+            assert run.stdin is not None
+            run.stdin.write(f"CLOUDFLARED_TOKEN={NEW}\n{SCRIPT.read_text()}")
+            run.stdin.close()
+            runs.append(run)
+            time.sleep(0.5)
+        self.assertEqual([run.wait() for run in runs], [0, 0])
+        tags = [c[:2] for c in self.calls() if c[:2] in ("a ", "b ")]
+        self.assertEqual(tags, sorted(tags))
+        self.assertEqual(self.loaded(), NEW)
 
     def test_it_never_installs_the_shared_service(self) -> None:
         self.deploy_ok(OLD, *self.args())
