@@ -30,6 +30,8 @@ struct Inner {
     held: Option<(CertInfo, String)>,
     /// Why a task last stopped, and when (Unix seconds).
     task_failure: Option<(String, i64)>,
+    /// Unix seconds of the certificate task's last look.
+    checked_at: Option<i64>,
     /// A problem with the stored files.
     store_error: Option<String>,
     renewal: Renewal,
@@ -87,6 +89,10 @@ impl HttpsStatus {
     }
 
     /// Shown for a day, also after the task runs again: it may be a loop.
+    pub(super) fn set_checked(&self, now: i64) {
+        self.update(|inner| inner.checked_at = Some(now));
+    }
+
     pub(super) fn set_task_failure(&self, why: &str, now: i64) {
         self.update(|inner| inner.task_failure = Some((why.to_string(), now)));
     }
@@ -105,6 +111,7 @@ impl HttpsStatus {
         if let Some(reason) = &inner.misconfigured {
             return json!({
                 "state": "misconfigured",
+                "states": ["misconfigured"],
                 "ok": false,
                 "problem": format!("misconfigured: {reason}"),
                 "error": reason,
@@ -128,6 +135,9 @@ impl HttpsStatus {
             .collect();
         json!({
             "state": problems.first().map_or("serving", |(state, _)| *state),
+            // Every problem, the worst first: a check must read all of them.
+            "states": problems.iter().map(|(state, _)| *state).collect::<Vec<_>>(),
+            "checkedAt": inner.checked_at.and_then(rfc3339),
             // For a monitor: whether a person is needed, and why.
             "ok": texts.is_empty(),
             "problem": (!texts.is_empty()).then(|| texts.join("; ")),
@@ -261,7 +271,7 @@ mod tests {
         assert_eq!(
             HttpsStatus::misconfigured("the port").to_json(NOW),
             json!({
-                "state": "misconfigured", "ok": false,
+                "state": "misconfigured", "states": ["misconfigured"], "ok": false,
                 "problem": "misconfigured: the port", "error": "the port",
             })
         );

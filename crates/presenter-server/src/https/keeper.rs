@@ -343,6 +343,7 @@ impl Keeper {
     /// Do what is due at `now` (Unix seconds): the seconds until the next look,
     /// never later than the moment a held certificate takes over.
     pub(super) async fn step(&mut self, now: i64) -> i64 {
+        self.status.set_checked(now);
         self.release_held(now);
         self.show_chain(now);
         let wait = self.renew_when_due(now).await;
