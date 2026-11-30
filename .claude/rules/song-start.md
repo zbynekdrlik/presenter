@@ -125,8 +125,9 @@ within `SETTLE` of its change counts as the one that starts.
   in-memory database is gone with its only connection.
 - `stage-song-start.spec.ts`: one live frame updates the boxes in several DOM writes, so it reads
   them in a NEW task after the mutation, plus one read per animation frame and every wire frame.
-- **The in-memory pool starts no sqlx maintenance task** (`pool_tests.rs`). In sqlx 0.8.6 `num_idle`
+- **No pool of ours starts the sqlx maintenance task** (`pool_tests.rs`, #1010, #1012). In sqlx 0.8.6 `num_idle`
   can wrap to `usize::MAX`, then that task spins without an await and every acquire times out:
   multi-threaded tests hung. Never "fix" such a hang with a longer timeout. sea-orm 1.1 cannot turn
-  the two timers off, so `connect_in_memory` makes its pool with sqlx's options. Fixed upstream in
-  sqlx 0.9.1 (launchbadge/sqlx#4289), which needs sea-orm 2. The production pool is unchanged.
+  the two timers off, so `connect` (a file) and `connect_in_memory` share `Repository::sqlite_pool`,
+  made with sqlx's options. Never open a pool with `Database::connect` in production code. Fixed
+  upstream in sqlx 0.9.1 (launchbadge/sqlx#4289), which needs sea-orm 2.
