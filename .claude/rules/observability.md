@@ -47,6 +47,9 @@ paths:
   a person's POST / PUT / DELETE (create, edit, remove a host / display / presentation), and those stay
   logged. `RequestOnResponse` skips its line when `span.is_disabled()`. A new timer-polled route
   belongs in one of those two fns (+ the unit test); a route a person triggers never does.
+- **`POST /listen/providers/check` is logged (#852 C7a):** a deploy asks once, so it is never in the quiet
+  lists. Its results are on `presenter::listen::providers`: INFO for `ok` / `notConfigured`, WARN for
+  `rejected` / `unreachable`.
 - **A silent WHEP poll has a span but no response line (`is_silent_whep_poll`).** With an NDI
   broadcaster silent, every NDI stage display's reconnect loop POSTs `/ndi/whep/{source_id}` every 5 s
   and gets 204 (~720 lines/h per display). The status is unknown when the span opens, so the decision
@@ -104,6 +107,3 @@ paths:
 `journalctl --since` cannot parse systemd's `ActiveEnterTimestamp` text (`Mon 2026-11-30 13:05:30 CET`).
 It prints one error line, so a count of panics in it reads 0 and proves nothing. Convert the time first
 (`date -d "$start" '+%F %T'`) and print the number of lines searched next to every "0 found".
-- **`POST /listen/providers/check` is logged (#852 C7a):** a deploy asks once, so it is never in the quiet
-  lists. Its results are on `presenter::listen::providers`: INFO for `ok` / `notConfigured`, WARN for
-  `rejected` / `unreachable`.

@@ -143,6 +143,9 @@ the local HTTPS check.
 - One check runs at a time. Callers meanwhile get its result, and any result
   (good or bad) is reused for 60 s.
 - Main port only: the guest listener answers 404. Validate mode answers 503 and
-  contacts nobody. E2E has no keys, and its URLs are dead loopbacks.
+  contacts nobody. By default E2E has no keys and its URLs are dead loopbacks. A
+  spec that needs a provider uses a local fake and a test key.
+- The Soniox context is the one a session starting now would get. If the
+  database has not answered after 2 s, the check uses the fixed terms (WARN).
 - Logs on `presenter::listen::providers`: INFO for `ok` / `notConfigured`, WARN
   for `rejected` / `unreachable`, never the key.

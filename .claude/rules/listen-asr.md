@@ -254,8 +254,9 @@ Plan: `docs/superpowers/plans/2026-11-14-listen-c3-soniox.md`. Provider facts, m
     `SonioxEnv::start_message`, and both read the context with `read_context`.
   - **Isolation:** its own connections and `SegmentTimes`, no meter. Each call spawns a task and the
     first one holds the result's lock for the whole check, so an HTTP client that goes away neither
-    stops it nor lets the next call open more connections. Any result is reused for 60 s. Validate
-    mode = 503, no connect.
+    stops it nor lets the next call open more connections. Any result is reused for 60 s. Nothing
+    under that lock may wait without a limit: the context read gets 2 s inside the provider's 10 s,
+    then the fixed terms (WARN). Validate mode = 503, no connect.
   - **Text:** the key is removed BEFORE the text is cut to 200 characters, always on one line. The deploy
-    script makes it one line again (it must never start a workflow command) and is the job's LAST step,
+    script makes it one line again and breaks up `##[` (no workflow command, old or new), and is the job's LAST step,
     so a refused key skips no other step of that site.

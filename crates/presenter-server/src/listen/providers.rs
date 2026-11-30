@@ -30,7 +30,7 @@ use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
 
-use presenter_core::listen::context::ContextTerms;
+use presenter_core::listen::context::{context_terms, ContextInputs, ContextTerms};
 use serde::Serialize;
 use tokio::sync::{mpsc, Mutex};
 use tokio::task::{AbortHandle, JoinError};
@@ -48,6 +48,9 @@ use super::translate::wire::{self as gemini_wire, CloseClass};
 const TARGET: &str = "presenter::listen::providers";
 /// The longest check of one provider; both run at the same time.
 const CHECK_TIMEOUT: Duration = Duration::from_secs(10);
+/// The longest wait for the Soniox context (a busy database): part of the
+/// check's limit, and never reported as Soniox not answering.
+const CONTEXT_TIMEOUT: Duration = Duration::from_secs(2);
 /// A result (good or bad) answers the calls of this long after it.
 const REUSE: Duration = Duration::from_secs(60);
 /// The offered language the Gemini setup names.
@@ -132,7 +135,8 @@ impl ProviderChecks {
     }
 
     /// The result of the check running now, of one in the last [`REUSE`], or
-    /// of a new one. `context` = the Soniox context, read only for a new one.
+    /// of a new one. `context` = the Soniox context, read only for a new one
+    /// with a Soniox key.
     pub(crate) async fn check(
         &self,
         context: impl Future<Output = ContextTerms> + Send + 'static,
@@ -149,7 +153,6 @@ impl Inner {
             tracing::info!(target: TARGET, age_ms = millis(at.elapsed()), "provider check asked again, the last result is reused");
             return report.clone();
         }
-        let context = context.await;
         let (soniox, gemini) = tokio::join!(
             finish(
                 "soniox",
@@ -208,11 +211,18 @@ async fn finish(
 async fn check_soniox(
     env: &SonioxEnv,
     connector: &Arc<dyn Connector>,
-    context: ContextTerms,
+    context: impl Future<Output = ContextTerms>,
 ) -> Answer {
     let req = match soniox_conn::request(env) {
         Ok(req) => req,
         Err(error) => return no_request(&error, |status| soniox_class(status_class(status))),
+    };
+    let context = match tokio::time::timeout(CONTEXT_TIMEOUT, context).await {
+        Ok(context) => context,
+        Err(_) => {
+            tracing::warn!(target: TARGET, limit_ms = millis(CONTEXT_TIMEOUT), "today's references and tips were not read in time — the check sends the fixed terms only");
+            context_terms(&ContextInputs::default())
+        }
     };
     let (reports_tx, mut reports) = mpsc::channel(EVENTS);
     let (commands, abort) =

@@ -993,7 +993,7 @@ jobs:
       # writes wait at most one translation (~1.9 s on SNV's N100, 8.2 s for
       # all five; an unchanged digest skips the translation). Placed after the
       # smoke test, the AI check, the NDI self-heal and cloudflared so an
-      # import failure never skips them; the RUST_LOG check stays last.
+      # import failure never skips them; only Companion and the last two checks follow.
       - name: Import Bible translations
         run: |
           ssh deploy-target << 'REMOTE_SCRIPT'

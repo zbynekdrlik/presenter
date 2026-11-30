@@ -24,8 +24,8 @@ import sys
 
 PROVIDERS = ("soniox", "gemini")
 RESULTS = ("ok", "notConfigured", "rejected", "unreachable")
-# The server needs at most 10 s, and as long again when it first has to wait for
-# another caller's check.
+# The server needs at most 10 s: both providers are checked side by side, and a
+# caller that waits for another one's check takes that result.
 CURL_SECONDS = 30
 SSH_SECONDS = 60
 
@@ -35,8 +35,10 @@ class CheckError(Exception):
 
 
 def one_line(text: object) -> str:
-    """Text from outside as one line, so it can never start a workflow command."""
-    return " ".join("".join(c if c.isprintable() else " " for c in str(text)).split())
+    """Text from outside as one line that holds no workflow command: `::` counts only at the
+    start of a line, the old `##[command]` form anywhere in it."""
+    line = " ".join("".join(c if c.isprintable() else " " for c in str(text)).split())
+    return line.replace("##[", "# #[")
 
 
 def annotate(level: str, text: str) -> None:
