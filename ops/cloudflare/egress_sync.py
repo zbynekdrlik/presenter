@@ -95,6 +95,7 @@ def write_config(path: str, config: dict[str, Any]) -> None:
 def sync(path: str, probe: Probe, reconcile: Reconcile) -> int:
     with open(path, encoding="utf-8") as handle:
         config = json.load(handle)
+    before = config
     changed = []
     for site in config["sites"]:
         target = site.get("egress_ssh")
@@ -118,10 +119,19 @@ def sync(path: str, probe: Probe, reconcile: Reconcile) -> int:
         return 0
     presenter_access.validate_config(config)
     write_config(path, config)
-    if reconcile(["--config", path, "--apply"]) != 0:
-        print("::error::applying the new bypass failed")
-        return 1
-    return reconcile(["--config", path])
+    done = False
+    try:
+        if reconcile(["--config", path, "--apply"]) != 0:
+            print("::error::applying the new bypass failed")
+            return 1
+        code = reconcile(["--config", path])
+        done = code == 0
+        return code
+    finally:
+        # With the new address saved, every later run would read "unchanged"
+        # and never try again: put the old one back, the next run retries.
+        if not done:
+            write_config(path, before)
 
 
 def main(argv: list[str] | None = None) -> int:
