@@ -341,8 +341,9 @@ test("on a phone turned sideways the cost lines cover nothing and can be reached
   await expect(page.locator('[data-role="guest-cost-device"]')).toHaveText("This device's share today: about US$0.04");
   await expect(page.locator('[data-role="guest-transcript"]')).toContainText("Sentence 19.");
   await expectCostBelowTheTranscript(page);
-  // the short screen scrolls to them
-  await page.locator('[data-role="guest-cost"]').scrollIntoViewIfNeeded();
+  // the short screen scrolls to them (to its end: scrollIntoViewIfNeeded
+  // stops with the box on the edge, 0.4 px of it cut off)
+  await page.locator('[data-role="guest-page"]').evaluate((el) => el.scrollTo(0, el.scrollHeight));
   await expect(page.locator('[data-role="guest-cost"]')).toBeInViewport({ ratio: 1 });
   await expectCostBelowTheTranscript(page);
 
