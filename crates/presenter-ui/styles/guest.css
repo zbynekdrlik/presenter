@@ -111,6 +111,13 @@ body:not([data-original="true"]) .guest__original { display: none; }
 .guest__empty { margin: 0; color: var(--guest-muted); font-size: 16px; }
 .guest__cost { color: var(--guest-muted); font-size: 13px; line-height: 1.4; }
 .guest__cost p { margin: 0; }
+/* Too short for everything (a phone turned sideways): the parts keep their
+   height and the page scrolls, so nothing is drawn over the transcript or
+   the cost lines (#999 C1). The tallest phone layout needs about 550 px. */
+@media (max-height: 560px) {
+  .guest__player { flex: none; }
+  .guest__transcript { flex: none; height: 160px; }
+}
 .guest__foot { padding: 10px 0; color: var(--guest-muted); font-size: 12px; text-align: center; }
 
 .guest-qr {
