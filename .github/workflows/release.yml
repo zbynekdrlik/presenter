@@ -189,6 +189,8 @@ jobs:
       # guests' public hostname (QR page only), a repository variable — unset = port only.
       guest_port: "8099"
       guest_host: ${{ vars.PP_GUEST_HOST }}
+      # #1017: SNV's device is `presenter-listen`; the two sites can meet on one Dante network.
+      dante_name: presenter-listen-pp
       # #1011: prepared but off: PP_TLS_NAME stays unset until SNV is proven.
       tls_name: ${{ vars.PP_TLS_NAME }}
       acme_directory: ${{ vars.PP_ACME_DIRECTORY }}
