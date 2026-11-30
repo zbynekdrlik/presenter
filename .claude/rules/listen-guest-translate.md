@@ -92,9 +92,10 @@ engine: "FINDING R2" (`gemini-3.5-live-translate-preview`, 3.2–3.6 s phrase-en
 - Daily cap: `DAILY_CAP_MINUTES` = 480 audio minutes SENT per local day over every language
   (`DayMeter`, in memory — a restart starts the count again), charged only when a frame really goes
   out (`deliver`, 20 ms per chunk), never for one dropped from `pending`.
-- **Cost (#999 C1, `stats.rs`):** the prices are constants there with source and date (the hour,
-  `HOUR_USD_CENTS` = 220, follows from them); a new model or price list changes them. Nano-dollars in
-  integers. `on_message` counts EVERY connection's usage before its "is it still mine" check (a
+- **Cost (#999 C1, `stats.rs`):** the prices are constants in core `listen::guest` with source and date
+  (the hour the page shows, `HOUR_USD_CENTS` = 220, follows from them); a new model or price list
+  changes them. Integers only: the meter adds up nano-dollars, the wire and the page use whole
+  micro-dollars in `u32`. `on_message` counts EVERY connection's usage before its "is it still mine" check (a
   draining one costs too). `CostMeter` = the listener COUNT and the running share under ONE lock (never
   a second counter: a cost between a join's count and its starting share would be lost): each cost /
   the listeners of that moment, the rest of the division goes into the next one; a listener's part =
@@ -181,9 +182,12 @@ engine: "FINDING R2" (`gemini-3.5-live-translate-preview`, 3.2–3.6 s phrase-en
   stable web-sys), re-taken on `visibilitychange`, released on Stop / refusal / `stopped`; every
   Play and Stop bumps `Listening::start`, so a slow start of an earlier Play drops what it made.
 - **Cost lines (#999 C1, owner 30.11: the guest should see it is not free), under the transcript, above
-  the footer:** `guest-cost-hour` ("Live translation is not free: this language costs about US$2.20 an
-  hour.", once the server sent a `cost`) and `guest-cost-device` ("This device's share today: about
-  US$0.04"; also right after a reload). USD, marked approximate, no payment request, no link. The hour
+  the footer:** one `data-role=guest-cost` text of two lines ("Live translation is not free: this language costs about US$2.20 an
+  hour.", once the server sent a `cost`; and "This device's share today: about
+  US$0.04"; also right after a reload). The numbers live in
+  `Listening`, the text in ONE `RwSignal<String>`: a new signal type or a second text closure grows the
+  WASM, and on 30.11.2026 the gzip budget had 1.2 kB left (C1, measured as a local delta: two signals
+  +2890 B gzip, this version +2230 B; the brotli delta moved by 3 kB between builds of the same feature). USD, marked approximate, no payment request, no link. The hour
   carries the message: with many listeners a share is only cents. `DayCost` (`state/guest.rs`, stored
   as `presenter:guest-cost`) adds only what is new on this connection (`hello` resets the base) to the
   larger of the page's and the stored amount, so two tabs add up and blocked storage still works; a

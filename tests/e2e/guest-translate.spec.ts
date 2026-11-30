@@ -219,10 +219,13 @@ test("a guest picks a language on a phone and hears the translation with its tex
   expect(errors).toEqual([]);
 });
 
+/** The line with the language's price (the cost lines' first). */
+const HOUR_COST = "Live translation is not free: this language costs about US$2.20 an hour.";
+
 /** This device's amount in US dollars; null while the line shows none. */
 async function deviceCost(page: Page): Promise<number | null> {
-  const line = (await page.locator('[data-role="guest-cost-device"]').textContent()) ?? "";
-  const amount = /^This device's share today: about US\$(\d+\.\d{2})$/.exec(line);
+  const lines = (await page.locator('[data-role="guest-cost"]').textContent()) ?? "";
+  const amount = /^This device's share today: about US\$(\d+\.\d{2})$/m.exec(lines);
   return amount ? Number(amount[1]) : null;
 }
 
@@ -245,16 +248,13 @@ async function expectCostBelowTheTranscript(page: Page) {
 test("the page shows what the translation costs this device and keeps it over a reload", async ({ browser }, testInfo) => {
   const errors: string[] = [];
   const page = await openPage(browser, PHONE_390, `${guestURL}?lang=pl`, errors);
-  const hour = page.locator('[data-role="guest-cost-hour"]');
-  const device = page.locator('[data-role="guest-cost-device"]');
-  await expect(hour).toHaveText("");
-  await expect(device).toHaveText("");
+  const lines = page.locator('[data-role="guest-cost"]');
+  await expect(lines).toHaveText("");
 
   await page.locator('[data-role="guest-play"]').tap();
-  await expect(hour).toBeVisible();
-  await expect(hour).toHaveText("Live translation is not free: this language costs about US$2.20 an hour.");
   // the preacher is quiet: nothing was sent, so nothing costs yet
-  await expect(device).toHaveText("This device's share today: about US$0.00");
+  await expect(lines).toHaveText(`${HOUR_COST} This device's share today: about US$0.00`);
+  await expect(lines).toBeVisible();
 
   const sender = startSender(await vbanPort(page), 90);
   try {
@@ -282,7 +282,7 @@ test("the page shows what the translation costs this device and keeps it over a 
   expect(await deviceCost(page)).toBe(spent);
   // the amount stays when the next connection starts at 0 on the server
   await page.locator('[data-role="guest-play"]').tap();
-  await expect(hour).toBeVisible();
+  await expect(lines).toContainText(HOUR_COST);
   expect(await deviceCost(page)).toBeGreaterThanOrEqual(spent);
 
   await page.context().close();
@@ -314,8 +314,7 @@ test("an unknown message is skipped and a server without costs shows none", asyn
   await page.locator('[data-role="guest-play"]').tap();
   await expect(page.locator('[data-role="guest-transcript"]')).toContainText("Still here");
   await expect(page.locator('[data-role="guest-state"]')).toHaveAttribute("data-state", "live");
-  await expect(page.locator('[data-role="guest-cost-hour"]')).toHaveText("");
-  await expect(page.locator('[data-role="guest-cost-device"]')).toHaveText("");
+  await expect(page.locator('[data-role="guest-cost"]')).toHaveText("");
   expect(connections, "the stream was never reopened").toBe(1);
 
   await context.close();
@@ -329,7 +328,7 @@ test("on a phone turned sideways the cost lines cover nothing and can be reached
   attachConsoleErrorCollector(page, errors);
   await page.routeWebSocket(/\/listen\/guest\/ws/, (ws) => {
     ws.send(JSON.stringify({ type: "hello", language: "en", name: "English", sampleRate: 24_000 }));
-    ws.send(JSON.stringify({ type: "cost", shareNanoUsd: 36_750_000, hourUsdCents: 220 }));
+    ws.send(JSON.stringify({ type: "cost", shareMicroUsd: 36_750 }));
     for (let i = 0; i < 20; i += 1) {
       ws.send(JSON.stringify({ type: "text", text: `Sentence ${i}. ` }));
       ws.send(JSON.stringify({ type: "turn" }));
@@ -338,7 +337,7 @@ test("on a phone turned sideways the cost lines cover nothing and can be reached
   await page.goto(`${guestURL}?lang=en`);
   await page.waitForSelector('body[data-wasm-ready="true"]', { timeout: 30_000 });
   await page.locator('[data-role="guest-play"]').tap();
-  await expect(page.locator('[data-role="guest-cost-device"]')).toHaveText("This device's share today: about US$0.04");
+  await expect(page.locator('[data-role="guest-cost"]')).toContainText("This device's share today: about US$0.04");
   await expect(page.locator('[data-role="guest-transcript"]')).toContainText("Sentence 19.");
   await expectCostBelowTheTranscript(page);
   // the short screen scrolls to them (to its end: scrollIntoViewIfNeeded
@@ -361,7 +360,7 @@ test("on a small phone the footer covers no cost line", async ({ browser }) => {
     for (const message of [
       { type: "hello", language: "uk", name: "Ukrainian (Українська)", sampleRate: 24_000 },
       { type: "state", session: { state: "waiting" } },
-      { type: "cost", shareNanoUsd: 1, hourUsdCents: 220 },
+      { type: "cost", shareMicroUsd: 1 },
       ...Array.from({ length: 20 }, (_, i) => ({ type: "text", text: `Sentence ${i} of a long paragraph. ` })),
     ]) {
       ws.send(JSON.stringify(message));
@@ -370,7 +369,7 @@ test("on a small phone the footer covers no cost line", async ({ browser }) => {
   await page.goto(`${guestURL}?lang=uk`);
   await page.waitForSelector('body[data-wasm-ready="true"]', { timeout: 30_000 });
   await page.locator('[data-role="guest-play"]').tap();
-  await expect(page.locator('[data-role="guest-cost-device"]')).toHaveText(
+  await expect(page.locator('[data-role="guest-cost"]')).toContainText(
     "This device's share today: under US$0.01 (approximate)",
   );
   await expect(page.locator('[data-role="guest-transcript"]')).toContainText("Sentence 19");
@@ -389,17 +388,17 @@ test("a tab that comes back the next day shows no amount of the day before", asy
   await page.clock.setFixedTime(new Date(2026, 10, 30, 22, 0));
   await page.routeWebSocket(/\/listen\/guest\/ws/, (ws) => {
     ws.send(JSON.stringify({ type: "hello", language: "en", name: "English", sampleRate: 24_000 }));
-    ws.send(JSON.stringify({ type: "cost", shareNanoUsd: 50_000_000, hourUsdCents: 220 }));
+    ws.send(JSON.stringify({ type: "cost", shareMicroUsd: 50_000 }));
   });
   await page.goto(`${guestURL}?lang=en`);
   await page.waitForSelector('body[data-wasm-ready="true"]', { timeout: 30_000 });
   await page.locator('[data-role="guest-play"]').tap();
-  const device = page.locator('[data-role="guest-cost-device"]');
-  await expect(device).toHaveText("This device's share today: about US$0.05");
+  const device = page.locator('[data-role="guest-cost"]');
+  await expect(device).toContainText("This device's share today: about US$0.05");
   await page.locator('[data-role="guest-play"]').tap();
   await page.clock.setFixedTime(new Date(2026, 11, 1, 8, 0));
   await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
-  await expect(device).toHaveText("This device's share today: about US$0.00");
+  await expect(device).toContainText("This device's share today: about US$0.00");
 
   await context.close();
   expect(errors).toEqual([]);
@@ -415,23 +414,23 @@ test("a reconnect adds its new share to the day's amount", async ({ browser }) =
   let connections = 0;
   await page.routeWebSocket(/\/listen\/guest\/ws/, (ws) => {
     connections += 1;
-    const cost = (shareNanoUsd: number) =>
-      ws.send(JSON.stringify({ type: "cost", shareNanoUsd, hourUsdCents: 220 }));
+    const cost = (shareMicroUsd: number) =>
+      ws.send(JSON.stringify({ type: "cost", shareMicroUsd }));
     ws.send(JSON.stringify({ type: "hello", language: "en", name: "English", sampleRate: 24_000 }));
     cost(0);
     if (connections === 1) {
-      cost(60_000_000);
-      cost(100_000_000);
+      cost(60_000);
+      cost(100_000);
       void ws.close({ code: 1001, reason: "restart" });
     } else {
-      cost(50_000_000);
+      cost(50_000);
     }
   });
   await page.goto(`${guestURL}?lang=en`);
   await page.waitForSelector('body[data-wasm-ready="true"]', { timeout: 30_000 });
   await page.locator('[data-role="guest-play"]').tap();
   // 0.10 from the first connection (60 then 100 in all, not 160) + 0.05
-  await expect(page.locator('[data-role="guest-cost-device"]')).toHaveText(
+  await expect(page.locator('[data-role="guest-cost"]')).toContainText(
     "This device's share today: about US$0.15",
   );
   expect(connections).toBe(2);

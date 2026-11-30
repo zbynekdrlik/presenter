@@ -12,7 +12,7 @@
 //! The stream (core `listen::guest::GuestWsMessage`): ONE `hello`, the
 //! session's `state` (again on every change), then the translated speech as
 //! BINARY s16le 24 kHz chunks and the text as `text` / `original` / `turn`
-//! messages, and `cost` (#999 C1: this guest's part and the hourly price)
+//! messages, and `cost` (#999 C1: this guest's part)
 //! after the first `state`, then on a change, at most every [`COST_EVERY`];
 //! a refusal is one `refused` message and a close. A WS Ping every [`KEEPALIVE`] keeps Cloudflare's idle
 //! cut away; a client silent for two intervals is dropped.
@@ -31,7 +31,6 @@ use tokio::sync::broadcast::error::RecvError;
 use tokio::time::{Instant, MissedTickBehavior};
 
 use super::integrations::extract_client_ip;
-use crate::listen::translate::stats::HOUR_USD_CENTS;
 use crate::listen::translate::wire::OUTPUT_RATE;
 use crate::listen::translate::{GuestPacket, Listener, TARGET};
 use crate::live::{close_frame_reason, WsEndReason};
@@ -268,11 +267,8 @@ fn text(message: &GuestWsMessage) -> Message {
     Message::text(serde_json::to_string(message).unwrap_or_default())
 }
 
-fn cost_message(share_nano_usd: u64) -> Message {
-    text(&GuestWsMessage::Cost {
-        share_nano_usd,
-        hour_usd_cents: HOUR_USD_CENTS,
-    })
+fn cost_message(share_micro_usd: u32) -> Message {
+    text(&GuestWsMessage::Cost { share_micro_usd })
 }
 
 fn packet_message(packet: GuestPacket) -> Message {
@@ -304,7 +300,7 @@ async fn forward(
     {
         return WsEndReason::SendFailed(err.to_string());
     }
-    let mut cost_sent = listener.cost_nano_usd();
+    let mut cost_sent = listener.cost_micro_usd();
     if let Err(err) = socket.send(cost_message(cost_sent)).await {
         return WsEndReason::SendFailed(err.to_string());
     }
@@ -352,7 +348,7 @@ async fn forward(
                 Some(Ok(_)) => last_heard = Instant::now(),
             },
             _ = cost_tick.tick() => {
-                let cost = listener.cost_nano_usd();
+                let cost = listener.cost_micro_usd();
                 if cost != cost_sent {
                     if let Err(err) = socket.send(cost_message(cost)).await {
                         return WsEndReason::SendFailed(err.to_string());

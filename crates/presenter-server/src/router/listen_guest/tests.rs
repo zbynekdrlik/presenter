@@ -152,15 +152,11 @@ async fn a_guest_gets_hello_state_speech_and_text() {
     assert_eq!(list["available"], true);
 }
 
-/// The next `cost` message's share (every one carries the same hourly price).
-async fn next_cost(client: &mut Client) -> (u64, u32) {
+/// The next `cost` message's share.
+async fn next_cost(client: &mut Client) -> u32 {
     loop {
-        if let GuestWsMessage::Cost {
-            share_nano_usd,
-            hour_usd_cents,
-        } = next_text(client).await
-        {
-            return (share_nano_usd, hour_usd_cents);
+        if let GuestWsMessage::Cost { share_micro_usd } = next_text(client).await {
+            return share_micro_usd;
         }
     }
 }
@@ -182,10 +178,7 @@ async fn each_guest_gets_its_part_of_the_cost_at_the_start_and_on_a_change() {
     ));
     assert_eq!(
         next_text(&mut first).await,
-        GuestWsMessage::Cost {
-            share_nano_usd: 0,
-            hour_usd_cents: 220
-        }
+        GuestWsMessage::Cost { share_micro_usd: 0 }
     );
     // nothing costs yet: no second cost message
     let mut quiet = Vec::new();
@@ -202,7 +195,8 @@ async fn each_guest_gets_its_part_of_the_cost_at_the_start_and_on_a_change() {
         "{quiet:?}"
     );
 
-    let second = cost_nano_usd(SECOND);
+    let second = cost_nano_usd(SECOND); // 612 500 nano-dollars
+    let micro = |nano: u64| u32::try_from(nano / 1_000).unwrap();
     let chunks = state.listen_service().chunk_sender("dante-mic-1");
     let speak_a_second = || async {
         for _ in 0..50 {
@@ -211,13 +205,13 @@ async fn each_guest_gets_its_part_of_the_cost_at_the_start_and_on_a_change() {
         }
     };
     speak_a_second().await;
-    assert_eq!(next_cost(&mut first).await, (second, 220));
+    assert_eq!(next_cost(&mut first).await, micro(second));
 
     let mut other = connect(addr, "en").await;
-    assert_eq!(next_cost(&mut other).await, (0, 220), "its own start");
+    assert_eq!(next_cost(&mut other).await, 0, "its own start");
     speak_a_second().await;
-    assert_eq!(next_cost(&mut other).await, (second / 2, 220));
-    assert_eq!(next_cost(&mut first).await, (second + second / 2, 220));
+    assert_eq!(next_cost(&mut other).await, micro(second / 2));
+    assert_eq!(next_cost(&mut first).await, micro(second + second / 2));
 }
 
 #[tokio::test]

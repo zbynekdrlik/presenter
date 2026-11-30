@@ -99,6 +99,11 @@ impl Listener {
     pub(crate) fn cost_nano_usd(&self) -> u64 {
         self.cost.part_since(self.cost_start)
     }
+
+    /// The same in whole millionths of a dollar (the wire's unit).
+    pub(crate) fn cost_micro_usd(&self) -> u32 {
+        u32::try_from(self.cost_nano_usd() / 1_000).unwrap_or(u32::MAX)
+    }
 }
 
 struct ListenerGuard {

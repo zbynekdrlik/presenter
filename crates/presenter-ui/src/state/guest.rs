@@ -4,7 +4,9 @@
 //! (#999 C1) and the texts of every state and
 //! refusal — English: the page is for foreigners (owner, 27.11). The page (`pages::guest`) only wires these to the DOM.
 
-use presenter_core::listen::guest::{GuestRefusal, GuestSessionState, GuestStopReason};
+use presenter_core::listen::guest::{
+    GuestRefusal, GuestSessionState, GuestStopReason, HOUR_USD_CENTS,
+};
 
 /// A new paragraph after this long without text (the preacher paused).
 pub const PARAGRAPH_GAP_MS: f64 = 2_500.0;
@@ -166,33 +168,34 @@ pub fn refusal_text(reason: GuestRefusal) -> &'static str {
 }
 
 /// What the translation cost this device on one local day (#999 C1): the
-/// parts of all its connections added up, kept in `localStorage`.
+/// parts of all its connections added up, kept in `localStorage`. In
+/// millionths of a dollar, `u32` (≤ US$4294) like the wire.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct DayCost {
     /// The local date as a number (`20261130`).
     pub day: u32,
-    pub nano_usd: u64,
+    pub micro_usd: u32,
 }
 
 impl DayCost {
-    /// The stored form: `20261130 36750000`.
+    /// The stored form: `20261130 36750`.
     pub fn encode(self) -> String {
-        format!("{} {}", self.day, self.nano_usd)
+        format!("{} {}", self.day, self.micro_usd)
     }
 
     /// Anything else stored reads as nothing.
     pub fn decode(stored: &str) -> Option<Self> {
-        let (day, nano_usd) = stored.split_once(' ')?;
+        let (day, micro_usd) = stored.split_once(' ')?;
         Some(Self {
             day: day.parse().ok()?,
-            nano_usd: nano_usd.parse().ok()?,
+            micro_usd: micro_usd.parse().ok()?,
         })
     }
 
     /// The amount of `day`: another day's amount is nothing.
-    pub fn on(self, day: u32) -> u64 {
+    pub fn on(self, day: u32) -> u32 {
         if self.day == day {
-            self.nano_usd
+            self.micro_usd
         } else {
             0
         }
@@ -201,38 +204,50 @@ impl DayCost {
     /// `added` more on `day`, on top of the larger of this page's amount and
     /// the stored one: another tab of this device adds to the same stored
     /// amount, and without storage the page's own amount goes on.
-    pub fn plus(self, stored: Option<Self>, day: u32, added: u64) -> Self {
+    pub fn plus(self, stored: Option<Self>, day: u32, added: u32) -> Self {
         let so_far = self.on(day).max(stored.unwrap_or_default().on(day));
         Self {
             day,
-            nano_usd: so_far.saturating_add(added),
+            micro_usd: so_far.saturating_add(added),
         }
     }
 }
 
-const NANO_USD_PER_CENT: u64 = 10_000_000;
+const MICRO_USD_PER_CENT: u32 = 10_000;
 
-fn usd(cents: u64) -> String {
+fn usd(cents: u32) -> String {
     format!("US${}.{:02}", cents / 100, cents % 100)
 }
 
 /// The line that says the translation costs money, with the language's hour.
-pub fn hour_cost_text(cents: u32) -> String {
+fn hour_cost_text() -> String {
     format!(
         "Live translation is not free: this language costs about {} an hour.",
-        usd(u64::from(cents))
+        usd(HOUR_USD_CENTS)
     )
 }
 
 /// The line with this device's part of it today.
-pub fn device_cost_text(nano_usd: u64) -> String {
-    let amount = if nano_usd > 0 && nano_usd < NANO_USD_PER_CENT {
+fn device_cost_text(micro_usd: u32) -> String {
+    let amount = if micro_usd > 0 && micro_usd < MICRO_USD_PER_CENT {
         format!("under {} (approximate)", usd(1))
     } else {
-        let cents = nano_usd.saturating_add(NANO_USD_PER_CENT / 2) / NANO_USD_PER_CENT;
+        let cents = micro_usd.saturating_add(MICRO_USD_PER_CENT / 2) / MICRO_USD_PER_CENT;
         format!("about {}", usd(cents))
     };
     format!("This device's share today: {amount}")
+}
+
+/// Both lines once the server sent a cost (`charged`); before that only this
+/// device's, when the day already has an amount (a reload).
+pub fn cost_text(charged: bool, micro_usd: u32) -> String {
+    if charged {
+        hour_cost_text() + "\n" + &device_cost_text(micro_usd)
+    } else if micro_usd > 0 {
+        device_cost_text(micro_usd)
+    } else {
+        String::new()
+    }
 }
 
 /// The reconnect pause after `failures` closed sockets: 1, 2, 4, 8, 10 s.
@@ -311,7 +326,7 @@ mod tests {
             first,
             DayCost {
                 day: today,
-                nano_usd: 0
+                micro_usd: 0
             }
         );
         let grown = first.plus(Some(first), today, 100);
@@ -323,7 +338,7 @@ mod tests {
         // another tab stored more meanwhile: this tab adds on top of it
         let other_tab = Some(DayCost {
             day: today,
-            nano_usd: 500,
+            micro_usd: 500,
         });
         assert_eq!(reloaded.plus(other_tab, today, 10).on(today), 510);
         // storage blocked, or a write that failed: the page goes on alone
@@ -333,7 +348,7 @@ mod tests {
         assert_eq!(reloaded.on(tomorrow), 0);
         let next_day = reloaded.plus(stored, tomorrow, 7);
         assert_eq!((next_day.on(tomorrow), next_day.on(today)), (7, 0));
-        assert_eq!(next_day.plus(None, tomorrow, u64::MAX).nano_usd, u64::MAX);
+        assert_eq!(next_day.plus(None, tomorrow, u32::MAX).micro_usd, u32::MAX);
     }
 
     #[test]
@@ -346,26 +361,32 @@ mod tests {
     #[test]
     fn the_cost_lines_are_marked_approximate_and_in_us_dollars() {
         assert_eq!(
-            hour_cost_text(220),
+            hour_cost_text(),
             "Live translation is not free: this language costs about US$2.20 an hour."
         );
-        for (nano_usd, amount) in [
+        for (micro_usd, amount) in [
             (0, "about US$0.00"),
             (1, "under US$0.01 (approximate)"),
-            (9_999_999, "under US$0.01 (approximate)"),
-            (10_000_000, "about US$0.01"),
-            (36_750_000, "about US$0.04"),
-            (1_234_000_000, "about US$1.23"),
-            (12_005_000_000, "about US$12.01"),
+            (9_999, "under US$0.01 (approximate)"),
+            (10_000, "about US$0.01"),
+            (36_750, "about US$0.04"),
+            (1_234_000, "about US$1.23"),
+            (12_005_000, "about US$12.01"),
         ] {
             assert_eq!(
-                device_cost_text(nano_usd),
+                device_cost_text(micro_usd),
                 format!("This device's share today: {amount}")
             );
         }
         assert!(
-            device_cost_text(u64::MAX).contains("US$"),
+            device_cost_text(u32::MAX).contains("US$"),
             "never overflows"
+        );
+        assert_eq!(cost_text(false, 0), "", "a server without costs");
+        assert_eq!(cost_text(false, 36_750), device_cost_text(36_750));
+        assert_eq!(
+            cost_text(true, 0),
+            format!("{}\n{}", hour_cost_text(), device_cost_text(0))
         );
     }
 

@@ -9,6 +9,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use chrono::NaiveDate;
+use presenter_core::listen::guest::{INPUT_NANO_USD_PER_TOKEN, OUTPUT_NANO_USD_PER_TOKEN};
 
 use super::wire::Usage;
 use super::TARGET;
@@ -56,20 +57,6 @@ impl DayMeter {
         }
     }
 }
-
-/// Google's prices of `gemini-3.5-live-translate-preview`, read on
-/// aistudio.google.com/docs/pricing on 30.11.2026: $3.50 in and $21.00 out
-/// per 1M audio tokens, 25 tokens per second of audio. Another model
-/// (`PRESENTER_LISTEN_GEMINI_MODEL`) or a new price list changes them here.
-const INPUT_NANO_USD_PER_TOKEN: u64 = 3_500;
-const OUTPUT_NANO_USD_PER_TOKEN: u64 = 21_000;
-const AUDIO_TOKENS_PER_SECOND: u64 = 25;
-const NANO_USD_PER_CENT: u64 = 10_000_000;
-
-/// What one language costs per hour of speech, in US cents (about $2.20).
-pub const HOUR_USD_CENTS: u32 =
-    (3_600 * AUDIO_TOKENS_PER_SECOND * (INPUT_NANO_USD_PER_TOKEN + OUTPUT_NANO_USD_PER_TOKEN)
-        / NANO_USD_PER_CENT) as u32;
 
 /// The price of the tokens, in billionths of a dollar. Every token counts as
 /// audio, the only modality the C1 probe saw.
@@ -346,7 +333,7 @@ mod tests {
         assert_eq!(cost_nano_usd(IN_AND_OUT), 612_500, "one second");
         // Google: "approximately $0.0368 per minute"
         assert_eq!(60 * cost_nano_usd(IN_AND_OUT), 36_750_000);
-        assert_eq!(HOUR_USD_CENTS, 220);
+        assert_eq!(presenter_core::listen::guest::HOUR_USD_CENTS, 220);
         let one = |input_tokens, output_tokens| {
             cost_nano_usd(Usage {
                 input_tokens,
