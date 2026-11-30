@@ -62,6 +62,11 @@ on:
         type: string
         required: false
         default: ""
+      dante_name:
+        description: "#1017: the name of the site's Dante listening device (PRESENTER_LISTEN_DANTE_NAME); empty = the app's default, presenter-listen"
+        type: string
+        required: false
+        default: ""
       tls_name:
         description: "#1011: the one public name the app is also served under over local HTTPS on 443 (PRESENTER_TLS_NAME); empty = no local HTTPS"
         type: string
@@ -452,6 +457,7 @@ jobs:
           # as a command under passwordless sudo.
           STAGE_URL: ${{ inputs.stage_url }}
           SYNC_PEER_URL: ${{ inputs.sync_peer_url }}
+          DANTE_NAME: ${{ inputs.dante_name }}
           # #915: the site's Cloudflare Access app, so the server verifies the login token.
           ACCESS_TEAM_DOMAIN: newlevelchurch.cloudflareaccess.com
           ACCESS_AUD: ${{ inputs.access_aud }}
@@ -513,7 +519,21 @@ jobs:
             ssh deploy-target "sudo tee /etc/systemd/system/${{ env.SERVICE_NAME }}.service.d/dante-subnet.conf >/dev/null && sudo systemctl daemon-reload"
           # #852: the Dante VLAN interface the in-process Dante device (dlink) uses for a
           # Dante listening mic. No device starts while no Dante mic is configured.
-          printf '[Service]\nEnvironment=PRESENTER_LISTEN_DANTE_IFACE=enp2s0.70\n' |
+          # #1017: SNV and PP can meet on one Dante network, so PP's device has its own name. It is
+          # checked as a Dante name (1 to 31 of A-Z a-z 0-9 -, no - at an end): any other
+          # character could change the drop-in. The device's own state file (name,
+          # subscriptions) is never touched.
+          if [ -n "$DANTE_NAME" ]; then
+            case "$DANTE_NAME" in
+              -* | *- | *[!ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-]*)
+                echo "::error::dante_name must be 1 to 31 of A-Z a-z 0-9 - (no - at an end)"; exit 1 ;;
+            esac
+            if [ "${#DANTE_NAME}" -gt 31 ]; then echo "::error::dante_name is longer than 31 characters"; exit 1; fi
+          fi
+          {
+            printf '[Service]\nEnvironment=PRESENTER_LISTEN_DANTE_IFACE=enp2s0.70\n'
+            [ -z "$DANTE_NAME" ] || printf 'Environment=PRESENTER_LISTEN_DANTE_NAME=%s\n' "$DANTE_NAME"
+          } |
             ssh deploy-target "sudo tee /etc/systemd/system/${{ env.SERVICE_NAME }}.service.d/dante-listen.conf >/dev/null && sudo systemctl daemon-reload"
           printf '[Service]\nEnvironment=PRESENTER_ANDROID_STAGE_URL=%s\n' "$STAGE_URL" |
             ssh deploy-target "sudo tee /etc/systemd/system/${{ env.SERVICE_NAME }}.service.d/stage-url.conf >/dev/null && sudo systemctl daemon-reload"
