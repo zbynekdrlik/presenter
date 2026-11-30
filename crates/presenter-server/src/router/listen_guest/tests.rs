@@ -347,11 +347,19 @@ async fn the_guest_listener_serves_only_the_guest_surface() {
             "{path}"
         );
     }
+    // #852 C7a: the provider check is on the main port only
+    use tower::ServiceExt;
+    let check = axum::http::Request::post("/listen/providers/check")
+        .body(axum::body::Body::empty())
+        .unwrap();
+    assert_eq!(
+        app.clone().oneshot(check).await.unwrap().status(),
+        StatusCode::NOT_FOUND
+    );
     // a write is never answered either (only GET routes exist)
     let post = axum::http::Request::post("/listen/mics")
         .body(axum::body::Body::from("[]"))
         .unwrap();
-    use tower::ServiceExt;
     assert_ne!(
         app.clone().oneshot(post).await.unwrap().status(),
         StatusCode::OK

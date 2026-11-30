@@ -29,8 +29,11 @@ paths:
 - `desired_apps()` / `plan()` are pure and unit-tested in `test_presenter_access.py` (CI `quality` job).
 - **A site's bypass IP drifts when its ISP changes the address (#977):** PP's address changed
   (18.11.2026) and every PP device got the e-mail + PIN page. `egress_sync.py`
-  (dev2 user timer `presenter-access-egress.timer`, hourly, units in `ops/cloudflare/systemd/`)
+  (dev2 user timer `presenter-access-egress.timer`, every 3 min, units in `ops/cloudflare/systemd/`)
   asks two IP services over `ssh <site egress_ssh>`; both must agree on a public IPv4, then it
   rewrites the site's `bypass_ips` (atomic, 0600), applies and dry-runs. A site without
-  `egress_ssh` (PRBA) is skipped; an unreachable box keeps its bypass. Check a site by hand:
+  `egress_ssh` (PRBA) is skipped; an unreachable box keeps its bypass. A failed update puts the old
+  address back in the config, so the next run tries again (a saved new one reads "unchanged").
+  The SNV kit moves between networks: on 30.11.2026 the hourly timer missed its return and the
+  whole SNV LAN got the login. Check a site by hand:
   `ssh <box> curl -s https://api.ipify.org` vs the config. Logs: `journalctl --user -u presenter-access-egress`.

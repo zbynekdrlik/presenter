@@ -965,6 +965,34 @@ async fn validate_startup_mode_never_starts_the_vban_receiver() {
     );
 }
 
+/// #852 C7a: the schema probe boot never contacts a listening provider.
+#[tokio::test]
+async fn validate_startup_mode_never_checks_the_listening_providers() {
+    use tower::ServiceExt;
+
+    let tmp = tempfile::NamedTempFile::new().expect("temp file");
+    let url = format!("sqlite://{}?mode=rwc", tmp.path().display());
+    let mut config = config_for_db(url);
+    config.startup_mode = crate::state::StartupMode::Validate;
+    let state = AppState::from_config(config)
+        .await
+        .expect("from_config (validate)");
+    let (checks, connects) = crate::listen::providers::tests::refused_checks();
+    state.listen.set_providers(checks);
+    let request = axum::http::Request::post("/listen/providers/check")
+        .body(axum::body::Body::empty())
+        .expect("request");
+    let response = crate::router::build_router(state)
+        .oneshot(request)
+        .await
+        .expect("response");
+    assert_eq!(
+        response.status(),
+        axum::http::StatusCode::SERVICE_UNAVAILABLE
+    );
+    assert_eq!(connects.load(std::sync::atomic::Ordering::SeqCst), 0);
+}
+
 /// Regression for issue #384: the selected stage layout MUST survive a server
 /// restart. Before the fix `set_stage_layout_code` only wrote the in-memory
 /// `RwLock`, so every `presenter.service` restart silently reset the layout to

@@ -23,12 +23,15 @@
 //! mic's Soniox session runs; its rows, meter and state live in the service.
 //! The transcript's 7-day store (#852 C3-persist, [`transcript_store`]): one
 //! writer fed by the hub, seeded into the hub at startup.
+//! The live check of both cloud providers (#852 C7a, [`providers`]) opens its
+//! own short connections, only when a deploy asks for it.
 
 mod asr;
 mod dante;
 pub(crate) mod health;
 mod mic_chain;
 mod minute_summary;
+pub(crate) mod providers;
 mod pulpit;
 pub(crate) mod recorder;
 mod recording_file;
@@ -58,6 +61,7 @@ use tokio::sync::{broadcast, watch};
 use tokio::time::Instant;
 
 use self::health::ListenHealth;
+use self::providers::ProviderChecks;
 use self::recorder::RecorderEnv;
 use self::soniox::config::SonioxEnv;
 use self::soniox::session::SonioxAsr;
@@ -125,6 +129,9 @@ struct Inner {
     transcription_started: AtomicBool,
     /// The guests' live translation sessions (#999).
     guest: Mutex<GuestTranslate>,
+    /// The live check of both providers (#852 C7a); it never touches a
+    /// running session.
+    providers: Mutex<ProviderChecks>,
     /// Each transcribed mic's spoken language from its own transcript
     /// (#852 T2): the transcription writes it, `pulpit` ranks by it.
     spoken: watch::Sender<BTreeMap<String, SpokenLanguage>>,
@@ -154,6 +161,8 @@ impl ListenService {
         let (spoken, _) = watch::channel(BTreeMap::new());
         let soniox = SonioxEnv::from_env();
         let transcription = Transcription::new(&soniox);
+        let guest = GuestTranslate::production();
+        let providers = ProviderChecks::production(soniox.clone(), guest.env().clone());
         Self {
             inner: Arc::new(Inner {
                 config,
@@ -170,7 +179,8 @@ impl ListenService {
                 soniox,
                 transcription,
                 transcription_started: AtomicBool::new(false),
-                guest: Mutex::new(GuestTranslate::production()),
+                guest: Mutex::new(guest),
+                providers: Mutex::new(providers),
                 spoken,
             }),
         }
@@ -245,6 +255,25 @@ impl ListenService {
             .guest
             .lock()
             .unwrap_or_else(PoisonError::into_inner) = guest;
+    }
+
+    /// The live check of both providers (#852 C7a): the same one on every call.
+    pub(crate) fn providers(&self) -> ProviderChecks {
+        self.inner
+            .providers
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    /// Point the provider check at test fakes.
+    #[cfg(test)]
+    pub(crate) fn set_providers(&self, providers: ProviderChecks) {
+        *self
+            .inner
+            .providers
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = providers;
     }
 
     /// A mic's spoken language as its transcript shows it (#852 T2; the

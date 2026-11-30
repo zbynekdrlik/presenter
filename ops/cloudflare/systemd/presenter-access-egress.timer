@@ -1,12 +1,13 @@
-# #977: hourly; a changed PP/SNV address costs at most one hour of login prompts on site.
+# #977, #1011: every 3 minutes; a changed address, or a site that is back after a move, costs a
+# few minutes of login prompts on site (hourly: up to an hour, SNV 30.11.2026). An unchanged run
+# asks two address services per site over ssh and calls Cloudflare for nothing.
 [Unit]
-Description=Hourly Presenter Access egress check (#977)
+Description=Presenter Access egress check, every 3 minutes (#977)
 
 [Timer]
 OnBootSec=5min
-OnUnitActiveSec=1h
-RandomizedDelaySec=2min
-Persistent=true
+OnUnitInactiveSec=3min
+AccuracySec=10s
 
 [Install]
 WantedBy=timers.target

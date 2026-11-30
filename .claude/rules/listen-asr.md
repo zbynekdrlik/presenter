@@ -2,6 +2,11 @@
 paths:
   - "crates/presenter-server/src/listen/soniox/**"
   - "crates/presenter-server/src/listen/asr.rs"
+  - "crates/presenter-server/src/listen/providers.rs"
+  - "crates/presenter-server/src/listen/providers/**"
+  - ".github/workflows/check-listen-providers.yml"
+  - "scripts/deploy/check_listen_providers.py"
+  - "scripts/deploy/test_check_listen_providers.py"
   - "crates/presenter-server/src/listen/transcription/**"
   - "crates/presenter-server/src/listen/transcript_hub.rs"
   - "crates/presenter-server/src/listen/transcript_hub/**"
@@ -235,3 +240,26 @@ Plan: `docs/superpowers/plans/2026-11-14-listen-c3-soniox.md`. Provider facts, m
 - **The transcription switch is per site and starts OFF:** a deployed key is not enough (PP had the key but
   `setting.enabled=false` until 29.11.2026, so no transcript and no verse cards). After a site's first listen release
   read `transcription.setting` on `GET /listen/status` and one voiced mic `streaming`; it persists across restarts.
+- **Live provider check (#852 C7a, `listen/providers.rs`, `POST /listen/providers/check`, main port only;
+  full facts in `docs/listen-providers.md` "Live gate"):** one connection per provider through the
+  sessions' own `conn` / `wire` code, never audio, 10 s each, side by side.
+  - **What is a pass:** Soniox answers an accepted config + end with **400 `invalid_request` "No audio
+    received."**, never `finished`. `SonioxError::is_no_audio` is that one exact answer; `classify` alone
+    would call it a bad request. Never count the upgrade (it succeeds with a bad key) or the empty first
+    response (a bad sample rate gets one). Gemini's pass is `setupComplete`.
+  - **`ok` never proves a balance:** no probe ran on an empty account, and the recorded 402 came from
+    Soniox's text-to-speech socket. Never write that the check sees an empty balance.
+  - **One set of classes:** `ErrorClass::stop_reason` and both `classify_status` decide for the sessions
+    AND the check (stops a session = `rejected`, retried = `unreachable`). The check's only addition is
+    Gemini's 402 / `names_empty_balance`; the general 1011 quota stays `unreachable`. Both send
+    `SonioxEnv::start_message`, and both read the context with `read_context`.
+  - **Isolation:** its own connections and `SegmentTimes`, no meter. Each call spawns a task and the
+    first one holds the result's lock for the whole check, so an HTTP client that goes away neither
+    stops it nor lets the next call open more connections. Any result is reused for 60 s. Nothing
+    under that lock may wait without a limit: the context read gets 2 s inside the provider's 10 s,
+    then the fixed terms (WARN). Validate mode = 503, no connect.
+  - **Text:** the key is removed BEFORE the text is cut to 200 characters, always on one line. The deploy
+    script makes it one line again and breaks up `##[` (no workflow command, old or new).
+  - **Where it runs:** in a job of its own per site (`check-listen-providers.yml`) that no job needs. A
+    refused key fails no deploy, and re-running only that job deploys nothing (`deploy-workflow-ssh.md`,
+    invariant 10).

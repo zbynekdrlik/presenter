@@ -4,6 +4,7 @@ paths:
   - ".github/workflows/deploy-site.yml"
   - ".github/workflows/pipeline.yml"
   - ".github/workflows/release.yml"
+  - ".github/workflows/check-listen-providers.yml"
   - ".github/workflows/import-data.yml"
   - "scripts/ci/check_deploy_workflows.py"
   - "scripts/deploy/ensure_cloudflared.sh"
@@ -75,6 +76,24 @@ the PREVIOUS job's alias — SNV prod (10.77.9.205). Harmless only because auth 
   is a "service deploy" by `systemctl enable ${{ env.SERVICE_NAME }}`: keep that `enable … && start`
   shape in a new deploy job, or it is not checked.
 
+- **The provider check is a job of its own per site** (invariant 10, #852 C7a): `check-providers`,
+  `check-providers-prba` (deploy.yml) and `check-providers-pp` (release.yml) call the one
+  `check-listen-providers.yml`. As a deploy-site.yml step, a refused provider key would fail SNV's
+  deploy job and skip PRBA's deploy and `verify-https`, and a re-run would deploy again. Re-run ONLY
+  the check job (`gh run rerun --job <job id>`): "Re-run all jobs" deploys again, and "Re-run failed
+  jobs" also runs any deploy that failed.
+  - Each job needs ONLY its own site's deploy, has no `if`, and **no job may need it**. A new site
+    deploy needs its own check job.
+  - Host, user and port repeat the deploy job's values, and the checker compares them. Plain values
+    need no output of the deploy job, so an empty or masked one can never reach the check. The site's
+    own SSH key is the only secret passed.
+  - Call both workflows as `./.github/workflows/…`. The checker also recognises `$/…` and
+    `owner/repo/…@ref`, and refuses them. The shared workflow's steps equal `PROVIDER_STEPS`: change
+    both together.
+  - **Its SSH never touches `~/.ssh`:** the `provider-check` alias, key and `known_hosts` are in the
+    job's `RUNNER_TEMP`, used with `ssh -F`. It can neither break another job's `deploy-target` nor use
+    an old one. The alias comes before the key scan all the same. This job gets
+    no provider key.
 - **The `PRESENTER_ACME_DNS_TOKEN` secret lives in one step only** (invariant 8, #1011): "Configure
   local HTTPS" of deploy-site.yml (`if: inputs.hardware`, before the start), equal to `TLS_STEP_ENV` /
   `TLS_STEP_RUN` in the checker. It writes the 0600 `tls.env` only when the site's `tls_name` is set, and

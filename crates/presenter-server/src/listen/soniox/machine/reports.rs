@@ -3,7 +3,7 @@
 
 use presenter_core::listen::transcript::AsrToken;
 
-use super::super::wire::{classify, classify_close, to_tokens, ErrorClass, SonioxError};
+use super::super::wire::{classify, classify_close, classify_status, to_tokens, ErrorClass};
 use super::*;
 
 impl SonioxCore {
@@ -63,7 +63,8 @@ impl SonioxCore {
         live.audio_since_response_ms = 0;
         let offset_ms = live.offset_ms;
         if let Some(error) = &resp.error {
-            self.on_error(classify(error), describe(error), at, out);
+            let text = format!("Soniox chyba {}", error.describe());
+            self.on_error(classify(error), text, at, out);
             return;
         }
         self.backoff_step = 0;
@@ -172,13 +173,7 @@ impl SonioxCore {
         if !matches!(self.phase, Phase::Connecting { id, .. } if id == conn) {
             return;
         }
-        let class = status.map_or(ErrorClass::Unknown, |code| {
-            classify(&SonioxError {
-                code: Some(code),
-                kind: None,
-                message: String::new(),
-            })
-        });
+        let class = classify_status(status);
         let error = format!("pripojenie k Soniox zlyhalo \"{error}\"");
         self.on_error(class, error, at, out);
     }
@@ -194,15 +189,12 @@ impl SonioxCore {
             self.finish(None, None, at, out);
             return;
         }
-        match class {
-            ErrorClass::Auth => self.finish(Some(OffReason::Auth), Some(error), at, out),
-            ErrorClass::Payment => self.finish(Some(OffReason::Payment), Some(error), at, out),
-            ErrorClass::BadRequest => self.finish(Some(OffReason::Refused), Some(error), at, out),
-            ErrorClass::TooLong => self.lose(at, Retry::Now, Some(error), out),
-            ErrorClass::Timeout
-            | ErrorClass::RateLimited
-            | ErrorClass::Server
-            | ErrorClass::Unknown => self.lose(at, Retry::Backoff, Some(error), out),
+        match class.stop_reason() {
+            Some(reason) => self.finish(Some(reason), Some(error), at, out),
+            None if class == ErrorClass::TooLong => {
+                self.lose(at, Retry::Now, Some(error), out);
+            }
+            None => self.lose(at, Retry::Backoff, Some(error), out),
         }
     }
 
@@ -218,12 +210,4 @@ impl SonioxCore {
         }
         true
     }
-}
-
-fn describe(error: &SonioxError) -> String {
-    let code = error
-        .code
-        .map_or_else(|| "-".to_string(), |code| code.to_string());
-    let kind = error.kind.as_deref().unwrap_or("-");
-    format!("Soniox chyba {code} {kind} \"{}\"", error.message)
 }
