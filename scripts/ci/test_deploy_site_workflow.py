@@ -443,6 +443,8 @@ class ProviderCheckJobTest(unittest.TestCase):
                 f"userknownhostsfile {ssh_dir}/known_hosts", "stricthostkeychecking true", "batchmode yes",
             ):
                 self.assertIn(line, read)
+            # `ssh -G` prints this path the same without quotes, but ssh would split it at the space.
+            self.assertIn(f'    UserKnownHostsFile "{ssh_dir}/known_hosts"', (ssh_dir / "config").read_text(encoding="utf-8"))
             done = run(check["run"])
             self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
             self.assertEqual(args.read_text(encoding="utf-8").splitlines()[:3], ["-F", config, "provider-check"])

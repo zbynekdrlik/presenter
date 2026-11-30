@@ -976,9 +976,38 @@ class ProviderCheckTest(unittest.TestCase):
         )
         self.assertIn(f"outside {cdw.PROVIDER_WORKFLOW}", self.flagged("deploy-site.yml", document))
 
+    def test_every_other_way_to_run_the_check_is_flagged(self) -> None:
+        for run in (
+            "cd scripts/deploy && python3 -m check_listen_providers config host 80",
+            'ssh deploy-target "curl -X POST http://localhost:80/listen/providers/check"',
+        ):
+            with self.subTest(run=run):
+                document = _real("deploy-site.yml")
+                document["jobs"]["deploy"]["steps"].append({"name": "Check", "run": run})
+                self.assertIn(f"outside {cdw.PROVIDER_WORKFLOW}", self.flagged("deploy-site.yml", document))
+
     def test_its_unit_tests_may_run_anywhere(self) -> None:
-        step = {"run": "python3 -m unittest discover -s scripts/deploy -p 'test_check_listen_providers.py' -v"}
-        self.assertEqual(self.flagged("pipeline.yml", {"jobs": {"quality": {"steps": [step]}}}), "")
+        for run in (
+            "python3 -m unittest discover -s scripts/deploy -p 'test_check_listen_providers.py' -v",
+            "cd scripts/deploy && python3 -m unittest test_check_listen_providers",
+        ):
+            self.assertEqual(self.flagged("pipeline.yml", {"jobs": {"quality": {"steps": [{"run": run}]}}}), "")
+
+    def test_every_spelling_of_a_call_is_seen(self) -> None:
+        """GitHub also accepts `$/…` and `owner/repo/…@ref`: one spelling, so nothing slips by."""
+        for prefix, ref in (("$/", ""), ("zbynekdrlik/presenter/", "@main")):
+            for old in ("deploy-site.yml", cdw.PROVIDER_WORKFLOW):
+                with self.subTest(prefix=prefix, old=old):
+                    document = _real("deploy.yml")
+                    for spec in document["jobs"].values():
+                        if str(spec.get("uses", "")).endswith(old):
+                            spec["uses"] = f"{prefix}.github/workflows/{old}{ref}"
+                    self.assertIn("must be written", self.flagged("deploy.yml", document))
+                    document["jobs"]["deploy-prba"]["needs"] = ["build", "deploy", "check-providers"]
+                    self.assertIn("a failed provider check would skip it", self.flagged("deploy.yml", document))
+            document = _real("deploy.yml")
+            document["jobs"]["deploy-new"] = {**document["jobs"]["deploy"], "uses": f"{prefix}.github/workflows/deploy-site.yml{ref}"}
+            self.assertIn("[deploy-new] job: has 0 provider checks", self.flagged("deploy.yml", document))
 
     def test_every_wrong_relation_is_flagged(self) -> None:
         def change(job: str, **keys: object):
@@ -1002,9 +1031,10 @@ class ProviderCheckTest(unittest.TestCase):
                 lambda jobs: jobs.update(again=copy.deepcopy(jobs["check-providers"])),
                 change("check-providers-prba", needs="deploy"),
             ],
-            "without a condition": [
+            "only name, needs, uses, with and secrets": [
                 change("check-providers", **{"if": "${{ always() }}"}),
                 change("check-providers", **{"continue-on-error": True}),
+                change("check-providers", concurrency="deploy"),
             ],
             "with the values of the job": [
                 change("check-providers", **{"with": other_site}),
@@ -1048,35 +1078,48 @@ class ProviderCheckTest(unittest.TestCase):
         def step(index: int, **keys: object):
             return lambda document: document["jobs"]["check"]["steps"][index].update(keys)
 
+        def env(index: int, **values: str):
+            return lambda document: document["jobs"]["check"]["steps"][index]["env"].update(values)
+
+        def added(line: str):
+            return run(1, "umask 077", f"umask 077\n{line}")
+
         cases = {
-            "before ssh-keyscan": [move_the_alias],
-            "the runner's shared SSH files": [
-                run(1, "umask 077", "umask 077\nrm -f ~/.ssh/config"),
-                run(1, "umask 077", 'umask 077\ncat "$SSH_DIR/config" >> "$HOME/.ssh/config"'),
-                run(1, "umask 077", "umask 077\nssh deploy-target true"),
-                run(1, "umask 077", "umask 077\nif ssh provider-check true; then :; fi"),
-            ],
-            "the job's own files": [
+            "not exactly the approved ones": [
+                move_the_alias,
+                added("rm -f ~/.ssh/config"),
+                added('cat "$SSH_DIR/config" >> "$HOME/.ssh/config"'),
+                added("ssh deploy-target true"),
+                added("/usr/bin/ssh other true"),
+                added("set -x"),
+                added('echo "$DEPLOY_SSH_KEY"'),
+                added('SSH_DIR="/tmp/shared"'),
+                run(1, "umask 077", ""),
                 run(1, "$RUNNER_TEMP/", "/tmp/"),
-                run(1, "umask 077", 'umask 077\nSSH_DIR="/tmp/shared"'),
-            ],
-            "`Host provider-check`": [
                 run(1, "Host provider-check", "Host *"),
+                run(1, "HostName $DEPLOY_HOST", "HostName 192.0.2.1"),
+                run(1, "StrictHostKeyChecking yes", "StrictHostKeyChecking no"),
+                run(1, 'UserKnownHostsFile "$SSH_DIR/known_hosts"', ""),
                 run(1, 'cat > "$SSH_DIR/config"', 'cat >> "$SSH_DIR/config"'),
-            ],
-            "name, env and run": [
+                run(1, "Cannot verify host.\"\nexit 1", "Cannot verify host.\"\nexit 0"),
                 run(2, "provider-check-ssh/config", "other/config"),
+                env(1, DEPLOY_HOST="192.0.2.1"),
+                env(1, SHELLOPTS="xtrace"),
+                env(2, HTTP_PORT="80"),
+                step(0, **{"with": {"ref": "main"}}),
+                step(1, id="other"),
+                step(1, **{"continue-on-error": True}),
                 step(2, **{"if": "always()"}),
                 step(2, **{"continue-on-error": True}),
-            ],
-            "must have exactly name, id": [step(1, id="other"), step(1, **{"continue-on-error": True})],
-            "checkout of the run's commit": [
-                step(0, **{"with": {"ref": "main"}}),
                 lambda document: document["jobs"]["check"]["steps"].append({"run": "true"}),
+                lambda document: document["jobs"]["check"]["steps"].pop(),
             ],
             "must run on self-hosted": [job(**{"runs-on": "ubuntu-24.04"}), job(permissions={"contents": "write"})],
             "the workflow's only job": [job(**{"if": "always()"}), lambda document: document["jobs"].update(more={"steps": []})],
-            "prints the key": [lambda document: document.update(env={"SHELLOPTS": "xtrace"})],
+            "only name, on and jobs": [
+                lambda document: document.update(env={"SHELLOPTS": "xtrace"}),
+                lambda document: document.update(concurrency={"group": "deploy", "cancel-in-progress": True}),
+            ],
         }
         for message, edits in cases.items():
             for number, edit in enumerate(edits):
