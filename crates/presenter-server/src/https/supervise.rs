@@ -2,11 +2,13 @@
 //! shown on `/healthz`, and started again after a growing delay. The keeper
 //! starts from its STORED waits, so no crash loop can get past the CA's limits.
 //!
-//! This works only where a panic unwinds (tests, dev builds). Release builds
-//! use `panic = "abort"`: there a panic ends the whole server, port 80 too, and
-//! systemd starts it again. So what could make instant-acme panic is refused
-//! before it gets there (`config::is_request_url`, `acme::CaHttp`), and a wait
-//! is stored before every question to the CA.
+//! Each run is spawned [`contained`]: in a release build the panic hook
+//! (`crate::panic_policy`) lets a panic here unwind into the run's
+//! `JoinHandle` instead of ending the server, so port 80 never notices. A
+//! task a run spawns itself is not contained (a panic there still ends the
+//! server), so what could make instant-acme panic is still refused before it
+//! gets there (`config::is_request_url`, `acme::CaHttp`), and a wait is stored
+//! before every question to the CA.
 
 use std::any::Any;
 use std::future::Future;
@@ -16,6 +18,7 @@ use super::acme::redact;
 use super::config::Secret;
 use super::status::HttpsStatus;
 use super::LOG_TARGET;
+use crate::panic_policy::contained;
 
 const FIRST_DELAY: Duration = Duration::from_secs(60);
 const LONGEST_DELAY: Duration = Duration::from_secs(60 * 60);
@@ -37,7 +40,7 @@ impl Supervisor {
         let mut delay = FIRST_DELAY;
         let mut runs = 1u32;
         loop {
-            let why = match tokio::spawn(make()).await {
+            let why = match tokio::spawn(contained(make())).await {
                 Ok(()) => "it ended".to_string(),
                 Err(err) => match err.try_into_panic() {
                     Ok(panic) => format!("a bug: {}", panic_text(panic.as_ref())),

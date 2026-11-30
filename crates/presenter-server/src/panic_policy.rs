@@ -1,22 +1,68 @@
 //! What a panic does in this server (#1011).
 //!
-//! RED stage: models today's release build (`panic = "abort"`): every panic
-//! ends the process, wherever it happens.
+//! Release builds unwind (`.cargo/config.toml`), but only so that a panic in
+//! a CONTAINED task can be caught: [`install`]'s hook logs every panic as an
+//! ERROR, then
+//! - inside [`contained`] (today: the two supervised HTTPS tasks,
+//!   `https::supervise`) lets it unwind into that task's `JoinHandle`, whose
+//!   supervisor shows it on `/healthz` and starts the task again;
+//! - anywhere else ends the process with `abort`, as `panic = "abort"` did:
+//!   systemd starts the server again. No other task can die silently.
+//!
+//! A task opts in only when its supervisor really notices its death and
+//! nothing it shares can be left half-changed by the unwind.
 
 use std::future::Future;
+use std::panic::PanicHookInfo;
+
+const LOG_TARGET: &str = "presenter::panic";
+
+tokio::task_local! {
+    /// Set while a contained task is polled.
+    static CONTAINED: ();
+}
 
 /// Install the process-wide panic hook. Called first thing in `main`.
 pub fn install() {
     let default = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
+        let place = info
+            .location()
+            .map_or_else(|| "-".to_string(), ToString::to_string);
+        let thread = std::thread::current();
+        let thread = thread.name().unwrap_or("-");
+        if is_contained() {
+            // The text may hold a secret: the supervisor logs it redacted.
+            tracing::error!(
+                target: LOG_TARGET, %place, thread,
+                "a panic in a contained task: only that task stops, its supervisor restarts it"
+            );
+            return;
+        }
+        tracing::error!(
+            target: LOG_TARGET, %place, thread, text = panic_text(info),
+            "a panic: the server ends here and systemd starts it again"
+        );
         default(info);
         std::process::abort();
     }));
 }
 
-/// Run `future` as a contained task.
-pub(crate) fn contained<F: Future>(future: F) -> F {
-    future
+/// Run `future` so that a panic inside it stays in its task (see the module
+/// doc). A task it spawns is NOT contained.
+pub(crate) fn contained<F: Future>(future: F) -> impl Future<Output = F::Output> {
+    CONTAINED.scope((), future)
+}
+
+fn is_contained() -> bool {
+    CONTAINED.try_with(|()| ()).is_ok()
+}
+
+fn panic_text<'a>(info: &'a PanicHookInfo<'_>) -> &'a str {
+    let payload = info.payload();
+    let text = payload.downcast_ref::<String>().map(String::as_str);
+    text.or_else(|| payload.downcast_ref::<&str>().copied())
+        .unwrap_or("no text")
 }
 
 /// Runs one `#[test]` again in a child process, where it can install the

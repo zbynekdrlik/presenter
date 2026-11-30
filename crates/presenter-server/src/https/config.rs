@@ -181,8 +181,9 @@ fn is_email(text: &str) -> bool {
 }
 
 /// Whether `text` is, as it stands, an absolute URL that instant-acme can use.
-/// It PANICS on one it cannot (release builds: `panic = "abort"`, so the whole
-/// server would end), and `reqwest::Url` silently repairs what `http::Uri`
+/// It PANICS on one it cannot (contained to the certificate task, #1011, but a
+/// panic in a task it spawns would end the whole server), and `reqwest::Url`
+/// silently repairs what `http::Uri`
 /// refuses. So every URL that reaches instant-acme is checked with its own type.
 pub(crate) fn is_request_url(text: &str) -> bool {
     is_visible_ascii(text)

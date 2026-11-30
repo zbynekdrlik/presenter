@@ -33,9 +33,16 @@ tunnel. Runbook (activation, checks, ROLLBACK): `docs/cloudflare-tunnel-setup.md
 - **A write or a WebSocket upgrade with another site's `Origin` is a 403.** No `Origin` (curl) is fine.
 - **HTTP/1.1 only.** The WebSocket routes are `get` upgrades, which HTTP/2 does not have. ALPN offers
   only HTTP/1.1, but a client may skip ALPN and still send HTTP/2, so `guard` refuses it first (505).
-- **A panic is never local.** Release builds use `panic = "abort"`: a panic in any task ends the whole
-  server, port 80 too. `supervise.rs` (log, `taskFailed`, restart after 1 min to 1 h) works only where a
-  panic unwinds (tests, dev). What protects production: (1) every URL that reaches instant-acme is checked
+- **A panic stays in the HTTPS task, and only there** (#1011, `panic_policy.rs`). Release builds unwind;
+  the hook `panic_policy::install` (first thing in `main`) logs every panic as an ERROR
+  (`presenter::panic`) and lets it unwind ONLY inside `contained()` — the runs `supervise.rs` spawns (the
+  certificate task, the listener) — where the supervisor logs it redacted, shows `taskFailed` and restarts
+  it after 1 min to 1 h. Everywhere else the hook aborts, as `panic = "abort"` did: a task a run spawns
+  itself, axum_server's per-connection tasks (TLS handshake, handlers on 443) and the whole rest of the
+  server still end the process (systemd restarts it). The hook never logs a contained panic's text (it may
+  hold the token). Tested with the real hook in a child process (`panic_policy::child`). Never set the
+  release profile back to `abort` while the CA exchange runs in-process. Still, a panic in an uncontained
+  part ends port 80, so the guards stay: (1) every URL that reaches instant-acme is checked
   by `config::is_request_url` with its own type, `http::Uri` (it `.expect()`s; `reqwest::Url` silently
   repairs what `http::Uri` refuses): the directory setting, the directory in `account.json` (it must be the
   configured one), and the URLs in the CA's directory answer (`CaHttp`); (2) `Retry-After` is cut to 7
