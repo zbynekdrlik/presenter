@@ -103,7 +103,7 @@ use sea_orm::{
         sqlite::{SqliteConnectOptions, SqlitePoolOptions},
         ConnectOptions as _,
     },
-    ConnectOptions, ConnectionTrait, Database, DatabaseConnection, EntityTrait, Schema, Set,
+    ConnectOptions, ConnectionTrait, DatabaseConnection, EntityTrait, Schema, Set,
     SqlxSqliteConnector, TransactionTrait,
 };
 use std::fmt::Debug;
@@ -130,9 +130,10 @@ impl DatabaseSettings {
 }
 
 impl Repository {
+    /// The database of the service and the importers (a sqlite file).
     #[instrument(skip_all)]
     pub async fn connect(settings: &DatabaseSettings) -> anyhow::Result<Self> {
-        let db = Database::connect(settings.url.as_str())
+        let db = Self::sqlite_pool(settings.url.as_str())
             .await
             .with_context(|| format!("failed to connect to database at {}", settings.url))?;
         Self::apply_sqlite_pragmas(&db).await?;
@@ -140,35 +141,44 @@ impl Repository {
         Ok(Self { db })
     }
 
-    /// The database of the tests and the AI eval.
-    ///
-    /// Its pool has no lifetime and no idle timeout, so sqlx starts no
-    /// maintenance task: in sqlx 0.8.6 that task can spin for good and hang a
-    /// multi-threaded runtime (#1010, see `pool_tests.rs`; fixed upstream in
-    /// 0.9.1). Closing its only connection would also drop the database.
-    /// sea-orm's own options cannot turn the two off, so the pool is made
-    /// here; everything else is what `Database::connect` sets.
+    /// The database of the tests and the AI eval. Closing its only
+    /// connection would also drop the database, which no timer does here.
     #[instrument(skip_all)]
     pub async fn connect_in_memory() -> anyhow::Result<Self> {
-        let defaults = ConnectOptions::new("sqlite::memory:?cache=shared");
+        let db = Self::sqlite_pool("sqlite::memory:?cache=shared")
+            .await
+            .context("failed to start in-memory sqlite")?;
+        Self::apply_sqlite_pragmas(&db).await?;
+        Self::migrate(&db).await?;
+        Ok(Self { db })
+    }
+
+    /// Every pool of ours: one connection with no lifetime and no idle
+    /// timeout, so sqlx starts no maintenance task. In sqlx 0.8.6 that task
+    /// can spin for good and pin a worker thread (#1010, #1012, see
+    /// `pool_tests.rs`; fixed upstream in 0.9.1, which needs sea-orm 2).
+    /// sea-orm's own options cannot turn the two off, so the pool is made
+    /// here; everything else is what `Database::connect` sets for sqlite.
+    async fn sqlite_pool(url: &str) -> anyhow::Result<DatabaseConnection> {
+        let defaults = ConnectOptions::new(url);
         let (slow_level, slow_threshold) = defaults.get_sqlx_slow_statements_logging_settings();
-        let options = defaults
+        let mut options = defaults
             .get_url()
             .parse::<SqliteConnectOptions>()
-            .context("failed to parse the in-memory sqlite url")?
-            .log_statements(defaults.get_sqlx_logging_level())
-            .log_slow_statements(slow_level, slow_threshold);
+            .context("failed to parse the sqlite url")?
+            .log_statements(defaults.get_sqlx_logging_level());
+        // As sea-orm does: its default slow level is Off, which keeps sqlx's
+        // own slow-statement WARN (1 s) instead of silencing it.
+        if slow_level.to_level().is_some() {
+            options = options.log_slow_statements(slow_level, slow_threshold);
+        }
         let pool = SqlitePoolOptions::new()
             .max_connections(1)
             .max_lifetime(None)
             .idle_timeout(None)
             .connect_with(options)
-            .await
-            .context("failed to start in-memory sqlite")?;
-        let db = SqlxSqliteConnector::from_sqlx_sqlite_pool(pool);
-        Self::apply_sqlite_pragmas(&db).await?;
-        Self::migrate(&db).await?;
-        Ok(Self { db })
+            .await?;
+        Ok(SqlxSqliteConnector::from_sqlx_sqlite_pool(pool))
     }
 
     async fn migrate(db: &DatabaseConnection) -> anyhow::Result<()> {
