@@ -157,6 +157,8 @@ jobs:
       # the guests' public hostname (QR page only), a repository variable.
       guest_port: "8099"
       guest_host: ${{ vars.SNV_GUEST_HOST }}
+      # #1019: every Dante device name carries its site (owner 30.11); PP is presenter-listen-pp.
+      dante_name: presenter-listen-snv
       # #1011: local HTTPS on 443, off while the repository variable SNV_TLS_NAME is unset.
       tls_name: ${{ vars.SNV_TLS_NAME }}
       acme_directory: ${{ vars.SNV_ACME_DIRECTORY }}
