@@ -56,6 +56,14 @@ engine: "FINDING R2" (`gemini-3.5-live-translate-preview`, 3.2–3.6 s phrase-en
   exceeded your current quota"** right after the setup (6 at once did; 4 languages is our cap) →
   `Retry`, the back-off.
 
+- **`usageMetadata` (#999 FINDING C1, raw probe 30.11.2026, 100 s sent, one resumption):** an INCREMENT
+  per message, about one per second of audio SENT (25 in + 25 out tokens, the first of a connection
+  50 + 50), only the `AUDIO` modality, next to an empty `serverContent`: add them up. It starts afresh
+  on a resumed connection (nothing carried over). Up to ~1 s per connection stays unreported. 60 s with
+  nothing sent = 60 s of output audio and NO tokens, no catch-up later. Token counts, NOT an invoice:
+  whether Google bills that output is unproven, and so are long sessions and an overlapping `goAway`.
+  Read leniently (`read_usage`): an odd count never loses the message's speech.
+
 ## The session (`listen/translate/session.rs`, `mod.rs`)
 
 - ONE session per ACTIVE language shared by every listener (`GuestTranslate::join`); the first
@@ -68,7 +76,7 @@ engine: "FINDING R2" (`gemini-3.5-live-translate-preview`, 3.2–3.6 s phrase-en
   `ListenService::has_source`) — PRBA, CI; dev names a VBAN mic (PP has `pulpit` from its first release with #1004).
 - Audio goes out only while the mic is voiced: a chunk > −50 dBFS opens the gate, `HANGOVER` 2 s of
   quiet closes it, the last 1 s (`PRE_ROLL_CHUNKS` = 50) is sent with every onset. A silent mic = no
-  messages = no cost. Chunks before a connection is ready wait in `pending` (≤ 5 s = 250, oldest
+  messages = no reported tokens (FINDING C1). Chunks before a connection is ready wait in `pending` (≤ 5 s = 250, oldest
   dropped); `CHUNK_MS` = 20 is what `sent_ms` and the cap count per chunk sent. The gate judges
   each 20 ms chunk on its own (#999 comment "FINDING L6e": on 17 min of sermon audio no extra gate
   opens vs 100 ms frames, onsets seen 60–80 ms sooner; a rolling 100 ms window gained less);
@@ -84,6 +92,17 @@ engine: "FINDING R2" (`gemini-3.5-live-translate-preview`, 3.2–3.6 s phrase-en
 - Daily cap: `DAILY_CAP_MINUTES` = 480 audio minutes SENT per local day over every language
   (`DayMeter`, in memory — a restart starts the count again), charged only when a frame really goes
   out (`deliver`, 20 ms per chunk), never for one dropped from `pending`.
+- **Cost (#999 C1, `stats.rs`):** the prices are constants there with source and date (the hour,
+  `HOUR_USD_CENTS` = 220, follows from them); a new model or price list changes them. Nano-dollars in
+  integers. `on_message` counts EVERY connection's usage before its "is it still mine" check (a
+  draining one costs too). `CostMeter` = the listener COUNT and the running share under ONE lock (never
+  a second counter: a cost between a join's count and its starting share would be lost): each cost /
+  the listeners of that moment, the rest of the division goes into the next one; a listener's part =
+  the share now − at its join; with nobody connected (linger) it belongs to no device. The daily cap
+  still counts sent audio only. `GuestWsMessage::Cost` goes out after the first `state`, then on a
+  change every `COST_EVERY` (5 s; 300 ms in tests), so a device misses up to its last 5 s, and a
+  half-open socket counts as a listener until the keepalive drops it. The minute summary logs
+  `input_tokens` / `output_tokens` (compare them with the invoice).
 - `MAX_LISTENERS` = 300 over every language (`busy`); no per-IP cap — every guest on the church Wi-Fi
   shares one public address. A linger timer carries the entry's `epoch` (bumped by every join), so a
   leave → rejoin → leave ends the session 60 s after the LAST leave. Reached → the language stops
@@ -161,6 +180,16 @@ engine: "FINDING R2" (`gemini-3.5-live-translate-preview`, 3.2–3.6 s phrase-en
   150 ms start (a 250 ms chunk always exceeds it, so it costs nothing). Screen Wake Lock via `navigator.wakeLock` (Reflect; not in
   stable web-sys), re-taken on `visibilitychange`, released on Stop / refusal / `stopped`; every
   Play and Stop bumps `Listening::start`, so a slow start of an earlier Play drops what it made.
+- **Cost lines (#999 C1, owner 30.11: the guest should see it is not free), under the transcript, above
+  the footer:** `guest-cost-hour` ("Live translation is not free: this language costs about US$2.20 an
+  hour.", once the server sent a `cost`) and `guest-cost-device` ("This device's share today: about
+  US$0.04"; also right after a reload). USD, marked approximate, no payment request, no link. The hour
+  carries the message: with many listeners a share is only cents. `DayCost` (`state/guest.rs`, stored
+  as `presenter:guest-cost`) adds only what is new on this connection (`hello` resets the base) to the
+  larger of the page's and the stored amount, so two tabs add up and blocked storage still works; a
+  new local day starts at 0. Version mismatch: an unknown message type is logged with `console.log`
+  and skipped, never a reconnect (old page, new server); without `cost` nothing is shown (new page,
+  old server). Never turn that parse error into a console error or a closed stream.
 - E2E hooks: `body[data-guest-chunks]` (speech frames received), `body[data-guest-played]` (samples
   the worklet played), `[data-role=guest-state][data-state]` (`idle` / `connecting` / `waiting` /
   `live` / `reconnecting` / `stopped` / `refused`).

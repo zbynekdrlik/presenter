@@ -218,6 +218,103 @@ test("a guest picks a language on a phone and hears the translation with its tex
   expect(errors).toEqual([]);
 });
 
+/** This device's amount in US dollars; null while the line shows none. */
+async function deviceCost(page: Page): Promise<number | null> {
+  const line = (await page.locator('[data-role="guest-cost-device"]').textContent()) ?? "";
+  const amount = /^This device's share today: about US\$(\d+\.\d{2})$/.exec(line);
+  return amount ? Number(amount[1]) : null;
+}
+
+// #999 C1 (owner 30.11.2026): the guest sees that the translation costs money.
+test("the page shows what the translation costs this device and keeps it over a reload", async ({ browser }, testInfo) => {
+  const errors: string[] = [];
+  const page = await openPage(browser, PHONE_390, `${guestURL}?lang=pl`, errors);
+  const hour = page.locator('[data-role="guest-cost-hour"]');
+  const device = page.locator('[data-role="guest-cost-device"]');
+  await expect(hour).toHaveText("");
+  await expect(device).toHaveText("");
+
+  await page.locator('[data-role="guest-play"]').tap();
+  await expect(hour).toBeVisible();
+  await expect(hour).toHaveText("Live translation is not free: this language costs about US$2.20 an hour.");
+  // the preacher is quiet: nothing was sent, so nothing costs yet
+  await expect(device).toHaveText("This device's share today: about US$0.00");
+
+  const sender = startSender(await vbanPort(page), 90);
+  try {
+    await expect.poll(() => deviceCost(page), { timeout: 30_000 }).toBeGreaterThan(0);
+    const first = (await deviceCost(page)) ?? 0;
+    await expect.poll(() => deviceCost(page), { timeout: 30_000 }).toBeGreaterThan(first);
+
+    // calm and in the way of nothing: below the transcript, above the footer
+    await expect(page.locator('[data-role="guest-transcript"]')).toContainText("Word5");
+    const box = async (role: string) => {
+      const found = await page.locator(`[data-role="${role}"]`).boundingBox();
+      if (!found) throw new Error(`${role} is not on the screen`);
+      return found;
+    };
+    const cost = await box("guest-cost");
+    const transcript = await box("guest-transcript");
+    const foot = await box("guest-version");
+    expect(cost.y).toBeGreaterThanOrEqual(transcript.y + transcript.height);
+    expect(foot.y).toBeGreaterThanOrEqual(cost.y + cost.height);
+    expect(foot.y + foot.height).toBeLessThanOrEqual(PHONE_390.viewport.height);
+    await assertNoHorizontalOverflow(page);
+    await page.screenshot({ path: testInfo.outputPath("guest-cost-390.png") });
+  } finally {
+    await stopSender(sender);
+  }
+
+  // Stop keeps the amount; a reload shows it before anything is played
+  await page.locator('[data-role="guest-play"]').tap();
+  await expect(page.locator('[data-role="guest-state"]')).toHaveAttribute("data-state", "idle");
+  const spent = (await deviceCost(page)) ?? 0;
+  expect(spent).toBeGreaterThan(0);
+  await page.reload();
+  await page.waitForSelector('body[data-wasm-ready="true"]', { timeout: 30_000 });
+  expect(await deviceCost(page)).toBe(spent);
+  // a new connection starts at 0 on the server and adds to the day's sum
+  await page.locator('[data-role="guest-play"]').tap();
+  await expect(hour).toBeVisible();
+  expect(await deviceCost(page)).toBeGreaterThanOrEqual(spent);
+
+  await page.context().close();
+  expect(errors).toEqual([]);
+});
+
+// Both ways of a version mismatch (#999 C1): a server that never sends `cost`,
+// and one that sends a type this page does not know (what a page from before
+// C1 sees). The stream goes on, nothing is shown, the console stays clean.
+test("an unknown message is skipped and a server without costs shows none", async ({ browser }) => {
+  const errors: string[] = [];
+  const context = await browser.newContext({ ...PHONE_390 });
+  const page = await context.newPage();
+  attachConsoleErrorCollector(page, errors);
+  let connections = 0;
+  await page.routeWebSocket(/\/listen\/guest\/ws/, (ws) => {
+    connections += 1;
+    for (const message of [
+      { type: "hello", language: "en", name: "English", sampleRate: 24_000 },
+      { type: "fromALaterServer", amount: 5 },
+      { type: "state", session: { state: "live" } },
+      { type: "text", text: "Still here" },
+    ]) {
+      ws.send(JSON.stringify(message));
+    }
+  });
+  await page.goto(`${guestURL}?lang=en`);
+  await page.waitForSelector('body[data-wasm-ready="true"]', { timeout: 30_000 });
+  await page.locator('[data-role="guest-play"]').tap();
+  await expect(page.locator('[data-role="guest-transcript"]')).toContainText("Still here");
+  await expect(page.locator('[data-role="guest-state"]')).toHaveAttribute("data-state", "live");
+  await expect(page.locator('[data-role="guest-cost-hour"]')).toHaveText("");
+  await expect(page.locator('[data-role="guest-cost-device"]')).toHaveText("");
+  expect(connections, "the stream was never reopened").toBe(1);
+
+  await context.close();
+  expect(errors).toEqual([]);
+});
+
 /** A private PulseAudio with one null sink: the runner has no sound server, and a
  * browser without one never renders audio (Firefox's AudioContext never resumes).
  * A missing `pulseaudio` fails the test — never a skip. */

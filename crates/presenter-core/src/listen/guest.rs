@@ -48,7 +48,9 @@ pub enum GuestStopReason {
 #[serde(tag = "state", rename_all = "camelCase")]
 pub enum GuestSessionState {
     Connecting,
-    /// Ready, the preacher is quiet: nothing is sent, nothing costs.
+    /// Ready, the preacher is quiet: nothing is sent, and Gemini reports no
+    /// tokens for the silence it streams (#999 FINDING C1: token counts,
+    /// not an invoice).
     Waiting,
     /// Ready, the preacher speaks.
     Live,
@@ -100,6 +102,17 @@ pub enum GuestWsMessage {
     Original { text: String },
     /// The model ended a turn.
     Turn,
+    /// What the translation costs (#999 C1), after the first `State`, then
+    /// on a change, at most every 5 s. Approximate, in USD as Google bills.
+    Cost {
+        /// This connection's part of the language's cost so far (it starts
+        /// at 0 again with every connection), in billionths of a dollar.
+        #[serde(rename = "shareNanoUsd")]
+        share_nano_usd: u64,
+        /// The language's price per hour, in US cents.
+        #[serde(rename = "hourUsdCents")]
+        hour_usd_cents: u32,
+    },
     /// Nobody can listen to this language now; the socket closes.
     Refused { reason: GuestRefusal },
 }
@@ -210,9 +223,18 @@ mod tests {
             .unwrap(),
             serde_json::json!({"type":"refused","reason":"noSource"})
         );
+        let cost = GuestWsMessage::Cost {
+            share_nano_usd: 36_750_000,
+            hour_usd_cents: 220,
+        };
+        assert_eq!(
+            serde_json::to_value(&cost).unwrap(),
+            serde_json::json!({"type":"cost","shareNanoUsd":36_750_000,"hourUsdCents":220})
+        );
         for message in [
             hello,
             stopped,
+            cost,
             GuestWsMessage::Text {
                 text: " they".into(),
             },
@@ -225,6 +247,9 @@ mod tests {
                 message
             );
         }
+        // An unknown type is an error the page logs and skips: a page from
+        // before `cost` (#999 C1) reads the new message the same way.
+        assert!(serde_json::from_str::<GuestWsMessage>(r#"{"type":"fromALaterServer"}"#).is_err());
         assert!(GuestSessionState::Live.is_ready());
         assert!(GuestSessionState::Waiting.is_ready());
         assert!(!GuestSessionState::Reconnecting.is_ready());

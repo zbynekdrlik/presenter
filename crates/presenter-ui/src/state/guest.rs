@@ -1,6 +1,7 @@
 //! The guest translation page's pure half (#999 L3), host-tested: the speech
 //! frames (s16le → f32, a linear rate change when the phone's audio runs at
-//! another rate), the transcript's paragraphs and the texts of every state and
+//! another rate), the transcript's paragraphs, this device's cost of the day
+//! (#999 C1) and the texts of every state and
 //! refusal — English: the page is for foreigners (owner, 27.11). The page (`pages::guest`) only wires these to the DOM.
 
 use presenter_core::listen::guest::{GuestRefusal, GuestSessionState, GuestStopReason};
@@ -164,6 +165,76 @@ pub fn refusal_text(reason: GuestRefusal) -> &'static str {
     }
 }
 
+/// What the translation cost this device on one local day (#999 C1): the
+/// parts of all its connections added up, kept in `localStorage`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct DayCost {
+    /// The local date as a number (`20261130`).
+    pub day: u32,
+    pub nano_usd: u64,
+}
+
+impl DayCost {
+    /// The stored form: `20261130 36750000`.
+    pub fn encode(self) -> String {
+        format!("{} {}", self.day, self.nano_usd)
+    }
+
+    /// Anything else stored reads as nothing.
+    pub fn decode(stored: &str) -> Option<Self> {
+        let (day, nano_usd) = stored.split_once(' ')?;
+        Some(Self {
+            day: day.parse().ok()?,
+            nano_usd: nano_usd.parse().ok()?,
+        })
+    }
+
+    /// The amount of `day`: another day's amount is nothing.
+    pub fn on(self, day: u32) -> u64 {
+        if self.day == day {
+            self.nano_usd
+        } else {
+            0
+        }
+    }
+
+    /// `added` more on `day`, on top of the larger of this page's amount and
+    /// the stored one: another tab of this device adds to the same stored
+    /// amount, and without storage the page's own amount goes on.
+    pub fn plus(self, stored: Option<Self>, day: u32, added: u64) -> Self {
+        let so_far = self.on(day).max(stored.unwrap_or_default().on(day));
+        Self {
+            day,
+            nano_usd: so_far.saturating_add(added),
+        }
+    }
+}
+
+const NANO_USD_PER_CENT: u64 = 10_000_000;
+
+fn usd(cents: u64) -> String {
+    format!("US${}.{:02}", cents / 100, cents % 100)
+}
+
+/// The line that says the translation costs money, with the language's hour.
+pub fn hour_cost_text(cents: u32) -> String {
+    format!(
+        "Live translation is not free: this language costs about {} an hour.",
+        usd(u64::from(cents))
+    )
+}
+
+/// The line with this device's part of it today.
+pub fn device_cost_text(nano_usd: u64) -> String {
+    let amount = if nano_usd > 0 && nano_usd < NANO_USD_PER_CENT {
+        format!("under {} (approximate)", usd(1))
+    } else {
+        let cents = nano_usd.saturating_add(NANO_USD_PER_CENT / 2) / NANO_USD_PER_CENT;
+        format!("about {}", usd(cents))
+    };
+    format!("This device's share today: {amount}")
+}
+
 /// The reconnect pause after `failures` closed sockets: 1, 2, 4, 8, 10 s.
 pub fn reconnect_delay_ms(failures: u32) -> u32 {
     let shift = failures.saturating_sub(1).min(4);
@@ -230,6 +301,72 @@ mod tests {
             t.push_text(" x", 10_000.0 * (i as f64 + 1.0));
         }
         assert_eq!(t.paragraphs.len(), MAX_PARAGRAPHS);
+    }
+
+    #[test]
+    fn the_days_cost_adds_up_and_a_new_day_starts_at_zero() {
+        let (today, tomorrow) = (20_261_130, 20_261_201);
+        let first = DayCost::default().plus(None, today, 0);
+        assert_eq!(
+            first,
+            DayCost {
+                day: today,
+                nano_usd: 0
+            }
+        );
+        let grown = first.plus(Some(first), today, 100);
+        // a reload: the page starts from what is stored
+        let stored = DayCost::decode(&grown.encode());
+        assert_eq!(stored, Some(grown));
+        let reloaded = stored.unwrap_or_default().plus(stored, today, 50);
+        assert_eq!(reloaded.on(today), 150);
+        // another tab stored more meanwhile: this tab adds on top of it
+        let other_tab = Some(DayCost {
+            day: today,
+            nano_usd: 500,
+        });
+        assert_eq!(reloaded.plus(other_tab, today, 10).on(today), 510);
+        // storage blocked, or a write that failed: the page goes on alone
+        assert_eq!(reloaded.plus(None, today, 10).on(today), 160);
+        assert_eq!(reloaded.plus(stored, today, 10).on(today), 160);
+        // midnight
+        assert_eq!(reloaded.on(tomorrow), 0);
+        let next_day = reloaded.plus(stored, tomorrow, 7);
+        assert_eq!((next_day.on(tomorrow), next_day.on(today)), (7, 0));
+        assert_eq!(next_day.plus(None, tomorrow, u64::MAX).nano_usd, u64::MAX);
+    }
+
+    #[test]
+    fn a_damaged_stored_cost_reads_as_nothing() {
+        for stored in ["", "20261130", "20261130 x", "x 5", "20261130 -5", "1 2 3"] {
+            assert_eq!(DayCost::decode(stored), None, "{stored:?}");
+        }
+    }
+
+    #[test]
+    fn the_cost_lines_are_marked_approximate_and_in_us_dollars() {
+        assert_eq!(
+            hour_cost_text(220),
+            "Live translation is not free: this language costs about US$2.20 an hour."
+        );
+        for (nano_usd, amount) in [
+            (0, "about US$0.00"),
+            (1, "under US$0.01 (approximate)"),
+            (9_999_999, "under US$0.01 (approximate)"),
+            (10_000_000, "about US$0.01"),
+            (36_750_000, "about US$0.04"),
+            (1_234_000_000, "about US$1.23"),
+            (12_005_000_000, "about US$12.01"),
+        ] {
+            assert_eq!(
+                device_cost_text(nano_usd),
+                format!("This device's share today: {amount}")
+            );
+        }
+        assert!(
+            device_cost_text(u64::MAX).contains("US$"),
+            "never overflows"
+        );
     }
 
     #[test]

@@ -3,8 +3,8 @@
 
 use std::time::Duration;
 
-use super::stats::{DayMeter, DAILY_CAP_MINUTES};
-use super::test_fake::{guest, today, FakeGemini, Script, LATE_MARK};
+use super::stats::{cost_nano_usd, DayMeter, DAILY_CAP_MINUTES};
+use super::test_fake::{guest, today, FakeGemini, Script, LATE_MARK, SECOND};
 use super::*;
 use crate::listen::{ListenService, MicChunk};
 
@@ -673,4 +673,100 @@ async fn the_default_source_pulpit_translates_whichever_handheld_speaks() {
     );
     assert_eq!(*listener.state.borrow(), SessionState::Live);
     assert_eq!(audio_count(&drain(&mut listener)), 5);
+}
+
+/// #999 C1: the language's cost follows Gemini's reported tokens, and each
+/// second of it is split between the guests connected at that moment.
+#[tokio::test(start_paused = true)]
+async fn the_cost_is_split_between_the_guests_and_silence_costs_nothing() {
+    let second = cost_nano_usd(SECOND);
+    let fake = FakeGemini::new(vec![]);
+    let listen = listen_with_source();
+    let service = guest(&fake, Some("test-key-not-real"), DayMeter::default());
+    let first = service.join(&listen, "en").expect("first");
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    feed(&listen, true, 20).await;
+    assert_eq!(first.cost_nano_usd(), 2 * second, "alone: the whole cost");
+
+    let other = service.join(&listen, "en").expect("second");
+    assert_eq!(other.cost_nano_usd(), 0, "nothing from before the join");
+    feed(&listen, true, 20).await;
+    assert_eq!(other.cost_nano_usd(), second);
+    assert_eq!(first.cost_nano_usd(), 3 * second);
+    let left_with = other.cost_nano_usd();
+    drop(other);
+    feed(&listen, true, 10).await;
+    assert_eq!(first.cost_nano_usd(), 4 * second);
+    assert_eq!(
+        first.cost_nano_usd() + left_with,
+        5 * second,
+        "the parts add up to the 5 s heard"
+    );
+
+    // 2 s of hangover are still sent, the rest of the silence is not
+    feed(&listen, false, 20).await;
+    let quiet = first.cost_nano_usd();
+    assert_eq!(quiet, 6 * second);
+    feed(&listen, false, 50).await;
+    assert_eq!(
+        first.cost_nano_usd(),
+        quiet,
+        "nothing sent, nothing reported"
+    );
+
+    // another language's cost is its own
+    let german = service.join(&listen, "de").expect("German");
+    assert_eq!(german.cost_nano_usd(), 0);
+    drop(first);
+    feed(&listen, true, 10).await; // English lingers with nobody connected
+    let again = service.join(&listen, "en").expect("rejoin in the linger");
+    assert_eq!(again.cost_nano_usd(), 0, "the linger belongs to no device");
+}
+
+/// #999 C1: the tokens of a connection that only drains (its speech is even
+/// dropped) count, and a resumption counts nothing twice.
+#[tokio::test(start_paused = true)]
+async fn a_resumed_session_adds_up_every_connections_tokens_once() {
+    let second = cost_nano_usd(SECOND);
+    let fake = FakeGemini::new(vec![Script {
+        go_away_after: Some(12),
+        late_speech_after_go_away: Some(Duration::from_millis(1_500)),
+        ..Script::default()
+    }]);
+    let listen = listen_with_source();
+    let service = guest(&fake, Some("test-key-not-real"), DayMeter::default());
+    let listener = service.join(&listen, "en").expect("joined");
+    feed(&listen, true, 40).await;
+    let samples = fake.audio_samples();
+    assert_eq!(samples.len(), 2, "one resumption");
+    let reported: usize = samples.iter().map(|heard| heard / 16_000).sum();
+    assert!(samples.iter().all(|heard| *heard >= 16_000), "{samples:?}");
+    assert_eq!(
+        listener.cost_nano_usd(),
+        (reported as u64 + 1) * second,
+        "both connections' seconds, and the draining one's late second"
+    );
+}
+
+/// #999 C1: an ended connection keeps its cost, the next one only adds.
+#[tokio::test(start_paused = true)]
+async fn a_reconnect_keeps_the_cost_and_never_counts_it_twice() {
+    let second = cost_nano_usd(SECOND);
+    let fake = FakeGemini::new(vec![Script {
+        close_after: Some((10, 1011, "Internal error")),
+        ..Script::default()
+    }]);
+    let listen = listen_with_source();
+    let service = guest(&fake, Some("test-key-not-real"), DayMeter::default());
+    let listener = service.join(&listen, "en").expect("joined");
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    feed(&listen, true, 10).await;
+    assert_eq!(listener.cost_nano_usd(), second);
+    tokio::time::sleep(Duration::from_millis(1_500)).await;
+    assert_eq!(fake.connects(), 2, "reopened after the back-off");
+    assert_eq!(listener.cost_nano_usd(), second, "a connect adds nothing");
+    feed(&listen, true, 20).await;
+    let reported: usize = fake.audio_samples().iter().map(|h| h / 16_000).sum();
+    assert!(reported >= 3, "{:?}", fake.audio_samples());
+    assert_eq!(listener.cost_nano_usd(), reported as u64 * second);
 }

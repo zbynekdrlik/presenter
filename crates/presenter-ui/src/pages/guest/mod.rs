@@ -4,7 +4,8 @@
 //! no login. Screen 1 lists the languages in their own names (`?lang=xx` keeps
 //! the pick over a reload); screen 2 has ONE big Play — the tap that unlocks
 //! audio on iOS — the session's state, the transcript and the optional Slovak
-//! original. While playing, a screen wake lock keeps the phone awake.
+//! original, with what the translation costs under the text (#999 C1).
+//! While playing, a screen wake lock keeps the phone awake.
 //! The UI copy is English (owner, 27.11: the page is for foreigners), the
 //! language names are their own.
 //! `/ui/guest-qr` (a normal host) is the operator's QR code of it (`qr.rs`).
@@ -25,11 +26,16 @@ use wasm_bindgen::prelude::*;
 use wasm_bindgen::JsCast;
 
 use self::audio::{AudioOut, PlayerReport};
-use crate::state::guest::{refusal_text, state_text, Transcript};
+use crate::state::guest::{
+    device_cost_text, hour_cost_text, refusal_text, state_text, DayCost, Transcript,
+};
+use crate::state::session::{get_persistent, set_persistent};
 use crate::ws::guest::{GuestFrame, GuestStream};
 
 /// The server's speech rate until its `hello` says otherwise.
 const DEFAULT_RATE: u32 = 24_000;
+/// `localStorage`: this device's cost of the day ([`DayCost`]).
+const COST_KEY: &str = "guest-cost";
 
 /// What runs while the guest listens (not reactive: browser objects).
 #[derive(Default)]
@@ -39,6 +45,8 @@ struct Listening {
     wake_lock: Option<JsValue>,
     rate: u32,
     chunks: u64,
+    /// This connection's part of the cost already added to the day.
+    counted_nano_usd: u64,
     /// Bumped by every Play and Stop: an audio / wake-lock start that
     /// finishes after a newer Play or a Stop drops what it made.
     start: u64,
@@ -61,6 +69,10 @@ struct Page {
     refused: RwSignal<Option<GuestRefusal>>,
     audio_failed: RwSignal<bool>,
     transcript: RwSignal<Transcript>,
+    /// This device's cost of the day (kept over a reload).
+    cost: RwSignal<DayCost>,
+    /// The language's price per hour, once the server said it.
+    hour_cents: RwSignal<Option<u32>>,
 }
 
 fn set_body(name: &str, value: &str) {
@@ -71,6 +83,16 @@ fn set_body(name: &str, value: &str) {
 
 fn now_ms() -> f64 {
     js_sys::Date::now()
+}
+
+/// The local date as [`DayCost::day`].
+fn today() -> u32 {
+    let now = js_sys::Date::new_0();
+    now.get_full_year() * 10_000 + (now.get_month() + 1) * 100 + now.get_date()
+}
+
+fn stored_cost() -> Option<DayCost> {
+    get_persistent(COST_KEY).and_then(|stored| DayCost::decode(&stored))
 }
 
 /// The offered languages and whether the box can translate now.
@@ -109,6 +131,8 @@ pub fn GuestPage() -> impl IntoView {
         refused: RwSignal::new(None),
         audio_failed: RwSignal::new(false),
         transcript: RwSignal::new(Transcript::default()),
+        cost: RwSignal::new(stored_cost().unwrap_or_default()),
+        hour_cents: RwSignal::new(None),
     };
     let listening = Rc::new(RefCell::new(Listening::default()));
     watch_visibility(page, Rc::clone(&listening));
@@ -201,6 +225,10 @@ pub fn GuestPage() -> impl IntoView {
                         </label>
                     </div>
                     <TranscriptView transcript=page.transcript />
+                    <div class="guest__cost" data-role="guest-cost">
+                        <p data-role="guest-cost-hour">{move || page.hour_cents.get().map(hour_cost_text)}</p>
+                        <p data-role="guest-cost-device">{move || device_cost(page)}</p>
+                    </div>
                 </section>
             </Show>
             <footer class="guest__foot" data-role="guest-version">
@@ -251,6 +279,13 @@ fn status_line(page: Page) -> (&'static str, &'static str) {
         Some(state) => state_text(&state),
         None => ("connecting", "Connecting…"),
     }
+}
+
+/// This device's line: shown once the server sent a cost, or when the day
+/// already has an amount (after a reload). A server without it: nothing.
+fn device_cost(page: Page) -> Option<String> {
+    let amount = page.cost.get().on(today());
+    (amount > 0 || page.hour_cents.get().is_some()).then(|| device_cost_text(amount))
 }
 
 /// Play: the audio context in the tap itself, then the stream.
@@ -351,7 +386,27 @@ fn on_frame(page: Page, listening: &Rc<RefCell<Listening>>, frame: GuestFrame) {
 
 fn on_message(page: Page, listening: &Rc<RefCell<Listening>>, message: GuestWsMessage) {
     match message {
-        GuestWsMessage::Hello { sample_rate, .. } => listening.borrow_mut().rate = sample_rate,
+        GuestWsMessage::Hello { sample_rate, .. } => {
+            let mut state = listening.borrow_mut();
+            state.rate = sample_rate;
+            // Every connection's part starts at 0.
+            state.counted_nano_usd = 0;
+        }
+        GuestWsMessage::Cost {
+            share_nano_usd,
+            hour_usd_cents,
+        } => {
+            let counted =
+                std::mem::replace(&mut listening.borrow_mut().counted_nano_usd, share_nano_usd);
+            let added = share_nano_usd.saturating_sub(counted);
+            let cost = page
+                .cost
+                .get_untracked()
+                .plus(stored_cost(), today(), added);
+            set_persistent(COST_KEY, &cost.encode());
+            page.cost.set(cost);
+            page.hour_cents.set(Some(hour_usd_cents));
+        }
         GuestWsMessage::State { session } => {
             // A language stopped for good: the screen may sleep again.
             if matches!(session, GuestSessionState::Stopped { .. }) {

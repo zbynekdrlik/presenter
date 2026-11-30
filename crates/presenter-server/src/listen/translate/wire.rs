@@ -5,7 +5,8 @@
 //! in `modelTurn.parts[].inlineData`, `outputTranscription` = the guest's
 //! text, `inputTranscription` = the Slovak original, `turnComplete`),
 //! `sessionResumptionUpdate` (a new handle about every second), `goAway`
-//! (the connection ends soon) and `usageMetadata`.
+//! (the connection ends soon) and `usageMetadata` (the tokens since the
+//! previous one, [`Usage`]).
 //!
 //! A refusal is a CLOSE after the upgrade, never an HTTP status: 1007 = the
 //! key, 1008 = an unknown model or the 120 s idle cut ("client inactivity").
@@ -56,6 +57,17 @@ pub fn audio_message(pcm: &[i16]) -> String {
     .to_string()
 }
 
+/// The tokens of one `usageMetadata` (#999 FINDING C1): an INCREMENT, about
+/// one per second of audio sent (25 in + 25 out, only the `AUDIO` modality,
+/// the first of a connection 50 + 50). It starts afresh on a resumed
+/// connection, and no tokens come for the silence streamed while nothing
+/// is sent. Add every one up.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct Usage {
+    pub input_tokens: u64,
+    pub output_tokens: u64,
+}
+
 /// What one server message carries (everything optional; several can come
 /// in one message).
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
@@ -72,6 +84,7 @@ pub struct ServerMessage {
     pub handle: Option<String>,
     /// `goAway.timeLeft` (e.g. "10s"): the connection ends soon.
     pub go_away: Option<String>,
+    pub usage: Option<Usage>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -89,6 +102,8 @@ struct Raw {
     server_content: Option<RawContent>,
     session_resumption_update: Option<RawResumption>,
     go_away: Option<RawGoAway>,
+    /// Read leniently: an odd count must never lose a message's speech.
+    usage_metadata: Option<serde_json::Value>,
 }
 
 #[derive(Deserialize, Default)]
@@ -186,7 +201,18 @@ pub fn parse_server(bytes: &[u8]) -> Result<ServerMessage, WireError> {
         }
     }
     message.go_away = raw.go_away.map(|g| g.time_left);
+    message.usage = raw.usage_metadata.as_ref().and_then(read_usage);
     Ok(message)
+}
+
+/// The increment's tokens; `None` when it counts none.
+fn read_usage(raw: &serde_json::Value) -> Option<Usage> {
+    let count = |field: &str| raw[field].as_u64().unwrap_or(0);
+    let usage = Usage {
+        input_tokens: count("promptTokenCount"),
+        output_tokens: count("responseTokenCount"),
+    };
+    (usage != Usage::default()).then_some(usage)
 }
 
 /// How a connection that closed is treated.
@@ -300,6 +326,33 @@ mod tests {
         let empty = parse_server(br#"{"serverContent":{},"usageMetadata":{"totalTokenCount":5}}"#)
             .expect("ok");
         assert_eq!(empty, ServerMessage::default());
+    }
+
+    #[test]
+    fn usage_is_read_as_the_c1_probe_saw_it_and_never_loses_the_speech() {
+        let parsed = parse_server(
+            br#"{"serverContent":{},"usageMetadata":{"promptTokenCount":25,"responseTokenCount":50,"totalTokenCount":75,"promptTokensDetails":[{"modality":"AUDIO","tokenCount":25}],"responseTokensDetails":[{"modality":"AUDIO","tokenCount":50}]}}"#,
+        )
+        .expect("ok");
+        assert_eq!(
+            parsed.usage,
+            Some(Usage {
+                input_tokens: 25,
+                output_tokens: 50
+            })
+        );
+        for odd in [
+            r#"{"promptTokenCount":"x","responseTokenCount":-5}"#,
+            r#"[1]"#,
+            "null",
+        ] {
+            let message = format!(
+                r#"{{"serverContent":{{"modelTurn":{{"parts":[{{"inlineData":{{"mimeType":"audio/pcm;rate=24000","data":"AQA="}}}}]}}}},"usageMetadata":{odd}}}"#
+            );
+            let parsed = parse_server(message.as_bytes()).expect("still read");
+            assert_eq!(parsed.audio, vec![vec![1, 0]], "{odd}");
+            assert_eq!(parsed.usage, None, "{odd}");
+        }
     }
 
     #[test]

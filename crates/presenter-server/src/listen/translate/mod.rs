@@ -30,7 +30,7 @@ use tokio::sync::{broadcast, watch};
 
 use self::config::GeminiEnv;
 use self::session::{SessionDeps, SessionIo};
-use self::stats::{DayMeter, SegmentTimes};
+use self::stats::{CostMeter, DayMeter, SegmentTimes};
 use super::soniox::conn::TlsConnector;
 use super::ListenService;
 
@@ -88,7 +88,17 @@ pub(crate) struct Listener {
     pub(crate) state: watch::Receiver<SessionState>,
     /// The session's segment timings (a guest's send is recorded here).
     pub(crate) times: SegmentTimes,
+    cost: CostMeter,
+    /// The session's running share when this guest joined.
+    cost_start: u64,
     _guard: ListenerGuard,
+}
+
+impl Listener {
+    /// This guest's part of the language's cost so far (#999 C1).
+    pub(crate) fn cost_nano_usd(&self) -> u64 {
+        self.cost.part_since(self.cost_start)
+    }
 }
 
 struct ListenerGuard {
@@ -108,7 +118,8 @@ struct Entry {
     out: broadcast::Sender<GuestPacket>,
     state: watch::Receiver<SessionState>,
     stop: watch::Sender<bool>,
-    listeners: Arc<AtomicUsize>,
+    /// The listeners' count and their parts of the cost.
+    cost: CostMeter,
     /// Bumped by every join, so a linger timer armed before a rejoin never
     /// ends the session the rejoined guest keeps alive.
     epoch: Arc<AtomicU64>,
@@ -205,19 +216,16 @@ impl GuestTranslate {
     pub(crate) fn join(&self, listen: &ListenService, code: &str) -> Result<Listener, Refusal> {
         let language = Language::find(code).ok_or(Refusal::UnknownLanguage)?;
         let mut sessions = self.sessions();
-        let total: usize = sessions
-            .values()
-            .map(|entry| entry.listeners.load(Ordering::SeqCst))
-            .sum();
+        let total: usize = sessions.values().map(|entry| entry.cost.listeners()).sum();
         if total >= MAX_LISTENERS {
             tracing::warn!(target: TARGET, language = language.code, listeners = total, "guest refused — the listener cap is reached");
             return Err(Refusal::Busy);
         }
         if let Some(entry) = sessions.get(language.code) {
             entry.epoch.fetch_add(1, Ordering::SeqCst);
-            let count = entry.listeners.fetch_add(1, Ordering::SeqCst) + 1;
-            tracing::info!(target: TARGET, language = language.code, listeners = count, "guest joined a running translation");
-            return Ok(self.listener(language, entry));
+            let listener = self.listener(language, entry);
+            tracing::info!(target: TARGET, language = language.code, listeners = entry.cost.listeners(), "guest joined a running translation");
+            return Ok(listener);
         }
         if let Some(refusal) = self.box_refusal(listen) {
             tracing::info!(target: TARGET, language = language.code, refusal = ?refusal, "guest refused");
@@ -231,38 +239,42 @@ impl GuestTranslate {
         let (out, _) = broadcast::channel(PACKET_CAPACITY);
         let (state_tx, state) = watch::channel(SessionState::Connecting);
         let (stop, stop_rx) = watch::channel(false);
-        let listeners = Arc::new(AtomicUsize::new(1));
+        let cost = CostMeter::default();
         let times = SegmentTimes::default();
         let io = SessionIo {
             chunks: listen.subscribe_chunks(&self.inner.deps.env.source_mic),
             out: out.clone(),
             state: state_tx,
             stop: stop_rx,
-            listeners: Arc::clone(&listeners),
+            cost: cost.clone(),
             times: times.clone(),
         };
-        tokio::spawn(session::run(language, self.inner.deps.clone(), io));
         let entry = Entry {
             generation,
             out,
             state,
             stop,
-            listeners,
+            cost,
             epoch: Arc::new(AtomicU64::new(0)),
             times,
         };
         let listener = self.listener(language, &entry);
+        tokio::spawn(session::run(language, self.inner.deps.clone(), io));
         sessions.insert(language.code, entry);
         tracing::info!(target: TARGET, language = language.code, active = sessions.len(), "first guest — translation session starting");
         Ok(listener)
     }
 
+    /// Counts a guest in.
     fn listener(&self, language: Language, entry: &Entry) -> Listener {
+        let cost_start = entry.cost.join();
         Listener {
             language,
             packets: entry.out.subscribe(),
             state: entry.state.clone(),
             times: entry.times.clone(),
+            cost: entry.cost.clone(),
+            cost_start,
             _guard: ListenerGuard {
                 service: self.clone(),
                 code: language.code,
@@ -277,10 +289,7 @@ impl GuestTranslate {
         let Some(entry) = sessions.get(code).filter(|e| e.generation == generation) else {
             return;
         };
-        let left = entry
-            .listeners
-            .fetch_sub(1, Ordering::SeqCst)
-            .saturating_sub(1);
+        let left = entry.cost.leave();
         tracing::info!(target: TARGET, language = code, listeners = left, "guest left");
         if left == 0 {
             let service = self.clone();
@@ -297,7 +306,7 @@ impl GuestTranslate {
         let empty = sessions.get(code).is_some_and(|e| {
             e.generation == generation
                 && e.epoch.load(Ordering::SeqCst) == epoch
-                && e.listeners.load(Ordering::SeqCst) == 0
+                && e.cost.listeners() == 0
         });
         if empty {
             if let Some(entry) = sessions.remove(code) {

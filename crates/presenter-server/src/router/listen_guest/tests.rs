@@ -4,8 +4,8 @@
 //! speech / text, refusals, the language list and the operator's QR code.
 
 use super::*;
-use crate::listen::translate::stats::DayMeter;
-use crate::listen::translate::test_fake::{guest, FakeGemini};
+use crate::listen::translate::stats::{cost_nano_usd, DayMeter};
+use crate::listen::translate::test_fake::{guest, FakeGemini, SECOND};
 use crate::router::build_router;
 use futures_util::StreamExt;
 use presenter_core::listen::guest::{GuestRefusal, GuestSessionState};
@@ -150,6 +150,74 @@ async fn a_guest_gets_hello_state_speech_and_text() {
         .unwrap();
     assert_eq!(list["active"], serde_json::json!(["de"]));
     assert_eq!(list["available"], true);
+}
+
+/// The next `cost` message's share (every one carries the same hourly price).
+async fn next_cost(client: &mut Client) -> (u64, u32) {
+    loop {
+        if let GuestWsMessage::Cost {
+            share_nano_usd,
+            hour_usd_cents,
+        } = next_text(client).await
+        {
+            return (share_nano_usd, hour_usd_cents);
+        }
+    }
+}
+
+/// #999 C1: the cost comes after the first state, then only when it changed;
+/// a second guest shares what comes after its join.
+#[tokio::test]
+async fn each_guest_gets_its_part_of_the_cost_at_the_start_and_on_a_change() {
+    let fake = FakeGemini::new(vec![]);
+    let (addr, state) = serve(&fake, Some("test-key-not-real"), true).await;
+    let mut first = connect(addr, "en").await;
+    assert!(matches!(
+        next_text(&mut first).await,
+        GuestWsMessage::Hello { .. }
+    ));
+    assert!(matches!(
+        next_text(&mut first).await,
+        GuestWsMessage::State { .. }
+    ));
+    assert_eq!(
+        next_text(&mut first).await,
+        GuestWsMessage::Cost {
+            share_nano_usd: 0,
+            hour_usd_cents: 220
+        }
+    );
+    // nothing costs yet: no second cost message
+    let mut quiet = Vec::new();
+    let end = tokio::time::Instant::now() + 4 * COST_EVERY;
+    while let Ok(Some(Ok(frame))) = tokio::time::timeout_at(end, first.next()).await {
+        if let WsMessage::Text(text) = frame {
+            quiet.push(serde_json::from_str::<GuestWsMessage>(&text).unwrap());
+        }
+    }
+    assert!(
+        !quiet
+            .iter()
+            .any(|m| matches!(m, GuestWsMessage::Cost { .. })),
+        "{quiet:?}"
+    );
+
+    let second = cost_nano_usd(SECOND);
+    let chunks = state.listen_service().chunk_sender("dante-mic-1");
+    let speak_a_second = || async {
+        for _ in 0..50 {
+            let _ = chunks.send(voiced_chunk());
+            tokio::time::sleep(Duration::from_millis(2)).await;
+        }
+    };
+    speak_a_second().await;
+    assert_eq!(next_cost(&mut first).await, (second, 220));
+
+    let mut other = connect(addr, "en").await;
+    assert_eq!(next_cost(&mut other).await, (0, 220), "its own start");
+    speak_a_second().await;
+    assert_eq!(next_cost(&mut other).await, (second / 2, 220));
+    assert_eq!(next_cost(&mut first).await, (second + second / 2, 220));
 }
 
 #[tokio::test]
