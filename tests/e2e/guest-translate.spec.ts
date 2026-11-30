@@ -351,6 +351,60 @@ test("on a phone turned sideways the cost lines cover nothing and can be reached
   expect(errors).toEqual([]);
 });
 
+// The smallest phone: every line above the footer wraps (review of C1).
+test("on a small phone the footer covers no cost line", async ({ browser }) => {
+  const errors: string[] = [];
+  const context = await browser.newContext({ ...PHONE_390, viewport: { width: 320, height: 568 } });
+  const page = await context.newPage();
+  attachConsoleErrorCollector(page, errors);
+  await page.routeWebSocket(/\/listen\/guest\/ws/, (ws) => {
+    for (const message of [
+      { type: "hello", language: "uk", name: "Ukrainian (Українська)", sampleRate: 24_000 },
+      { type: "state", session: { state: "waiting" } },
+      { type: "cost", shareNanoUsd: 1, hourUsdCents: 220 },
+      ...Array.from({ length: 20 }, (_, i) => ({ type: "text", text: `Sentence ${i} of a long paragraph. ` })),
+    ]) {
+      ws.send(JSON.stringify(message));
+    }
+  });
+  await page.goto(`${guestURL}?lang=uk`);
+  await page.waitForSelector('body[data-wasm-ready="true"]', { timeout: 30_000 });
+  await page.locator('[data-role="guest-play"]').tap();
+  await expect(page.locator('[data-role="guest-cost-device"]')).toHaveText(
+    "This device's share today: under US$0.01 (approximate)",
+  );
+  await expect(page.locator('[data-role="guest-transcript"]')).toContainText("Sentence 19");
+  await expectCostBelowTheTranscript(page);
+  await assertNoHorizontalOverflow(page);
+
+  await context.close();
+  expect(errors).toEqual([]);
+});
+
+test("a tab that comes back the next day shows no amount of the day before", async ({ browser }) => {
+  const errors: string[] = [];
+  const context = await browser.newContext({ ...PHONE_390 });
+  const page = await context.newPage();
+  attachConsoleErrorCollector(page, errors);
+  await page.clock.setFixedTime(new Date(2026, 10, 30, 22, 0));
+  await page.routeWebSocket(/\/listen\/guest\/ws/, (ws) => {
+    ws.send(JSON.stringify({ type: "hello", language: "en", name: "English", sampleRate: 24_000 }));
+    ws.send(JSON.stringify({ type: "cost", shareNanoUsd: 50_000_000, hourUsdCents: 220 }));
+  });
+  await page.goto(`${guestURL}?lang=en`);
+  await page.waitForSelector('body[data-wasm-ready="true"]', { timeout: 30_000 });
+  await page.locator('[data-role="guest-play"]').tap();
+  const device = page.locator('[data-role="guest-cost-device"]');
+  await expect(device).toHaveText("This device's share today: about US$0.05");
+  await page.locator('[data-role="guest-play"]').tap();
+  await page.clock.setFixedTime(new Date(2026, 11, 1, 8, 0));
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await expect(device).toHaveText("This device's share today: about US$0.00");
+
+  await context.close();
+  expect(errors).toEqual([]);
+});
+
 /** A private PulseAudio with one null sink: the runner has no sound server, and a
  * browser without one never renders audio (Firefox's AudioContext never resumes).
  * A missing `pulseaudio` fails the test — never a skip. */
