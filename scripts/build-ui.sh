@@ -72,11 +72,13 @@ python3 "$PROJECT_ROOT/scripts/ci/bundle_ui_css.py" dist
 # mutable globals (the Safari 12 target of .cargo/config.toml); wasm-opt
 # validates the module against that feature set, so a post-MVP instruction
 # fails the build here instead of breaking iOS 12 at runtime.
-echo "==> Optimizing WASM (wasm-opt -Oz, MVP features)..."
+# --converge repeats the passes until the module stops shrinking: measured
+# with binaryen 123 it takes 0.9 % off the gzip size (#999 C1).
+echo "==> Optimizing WASM (wasm-opt -Oz --converge, MVP features)..."
 command -v wasm-opt >/dev/null || { echo "ERROR: wasm-opt (binaryen) is not installed" >&2; exit 1; }
 wasm-opt --version
 for wasm in dist/*.wasm; do
-  wasm-opt -Oz --mvp-features --enable-mutable-globals "$wasm" -o "$wasm.opt"
+  wasm-opt -Oz --converge --mvp-features --enable-mutable-globals "$wasm" -o "$wasm.opt"
   mv "$wasm.opt" "$wasm"
 done
 
