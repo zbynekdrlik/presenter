@@ -280,7 +280,7 @@ test("the page shows what the translation costs this device and keeps it over a 
   await page.reload();
   await page.waitForSelector('body[data-wasm-ready="true"]', { timeout: 30_000 });
   expect(await deviceCost(page)).toBe(spent);
-  // a new connection starts at 0 on the server and adds to the day's sum
+  // the amount stays when the next connection starts at 0 on the server
   await page.locator('[data-role="guest-play"]').tap();
   await expect(hour).toBeVisible();
   expect(await deviceCost(page)).toBeGreaterThanOrEqual(spent);
@@ -400,6 +400,41 @@ test("a tab that comes back the next day shows no amount of the day before", asy
   await page.clock.setFixedTime(new Date(2026, 11, 1, 8, 0));
   await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
   await expect(device).toHaveText("This device's share today: about US$0.00");
+
+  await context.close();
+  expect(errors).toEqual([]);
+});
+
+// Every connection's share starts at 0 on the server: the page adds it on top
+// of the day, also when the socket drops without a reload (review of C1).
+test("a reconnect adds its new share to the day's amount", async ({ browser }) => {
+  const errors: string[] = [];
+  const context = await browser.newContext({ ...PHONE_390 });
+  const page = await context.newPage();
+  attachConsoleErrorCollector(page, errors);
+  let connections = 0;
+  await page.routeWebSocket(/\/listen\/guest\/ws/, (ws) => {
+    connections += 1;
+    const cost = (shareNanoUsd: number) =>
+      ws.send(JSON.stringify({ type: "cost", shareNanoUsd, hourUsdCents: 220 }));
+    ws.send(JSON.stringify({ type: "hello", language: "en", name: "English", sampleRate: 24_000 }));
+    cost(0);
+    if (connections === 1) {
+      cost(60_000_000);
+      cost(100_000_000);
+      void ws.close({ code: 1001, reason: "restart" });
+    } else {
+      cost(50_000_000);
+    }
+  });
+  await page.goto(`${guestURL}?lang=en`);
+  await page.waitForSelector('body[data-wasm-ready="true"]', { timeout: 30_000 });
+  await page.locator('[data-role="guest-play"]').tap();
+  // 0.10 from the first connection (60 then 100 in all, not 160) + 0.05
+  await expect(page.locator('[data-role="guest-cost-device"]')).toHaveText(
+    "This device's share today: about US$0.15",
+  );
+  expect(connections).toBe(2);
 
   await context.close();
   expect(errors).toEqual([]);

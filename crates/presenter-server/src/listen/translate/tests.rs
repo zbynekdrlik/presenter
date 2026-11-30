@@ -720,7 +720,12 @@ async fn the_cost_is_split_between_the_guests_and_silence_costs_nothing() {
     drop(first);
     feed(&listen, true, 10).await; // English lingers with nobody connected
     let again = service.join(&listen, "en").expect("rejoin in the linger");
-    assert_eq!(again.cost_nano_usd(), 0, "the linger belongs to no device");
+    feed(&listen, true, 10).await;
+    assert_eq!(
+        again.cost_nano_usd(),
+        second,
+        "only its own second: the linger belongs to no device"
+    );
 }
 
 /// #999 C1: the tokens of a connection that only drains (its speech is even

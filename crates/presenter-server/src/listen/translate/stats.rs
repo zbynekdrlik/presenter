@@ -379,7 +379,8 @@ mod tests {
         assert_eq!(meter.leave(), 0);
         meter.add(1_000); // the linger
         let again = meter.join();
-        assert_eq!(meter.part_since(again), 0);
+        meter.add(10);
+        assert_eq!(meter.part_since(again), 10, "nothing of the linger");
         assert_eq!((meter.leave(), meter.leave()), (0, 0));
         assert_eq!(meter.listeners(), 0);
     }
