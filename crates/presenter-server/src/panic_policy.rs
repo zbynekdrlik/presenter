@@ -11,6 +11,10 @@
 //!
 //! A task opts in only when its supervisor really notices its death and
 //! nothing it shares can be left half-changed by the unwind.
+//!
+//! The hook logs through `tracing` before it aborts: a tracing layer must
+//! tolerate being entered again from the hook (a panic inside a layer that
+//! holds a non-reentrant lock would hang instead of ending the server).
 
 use std::future::Future;
 use std::panic::PanicHookInfo;
@@ -22,7 +26,8 @@ tokio::task_local! {
     static CONTAINED: ();
 }
 
-/// Install the process-wide panic hook. Called first thing in `main`.
+/// Install the process-wide panic hook. Called in `main` right after tracing
+/// is set up.
 pub fn install() {
     let default = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
@@ -73,9 +78,10 @@ pub(crate) mod child {
 
     const VAR: &str = "PRESENTER_PANIC_POLICY_CHILD";
 
-    /// Whether this process is such a child.
-    pub(crate) fn is_child() -> bool {
-        std::env::var_os(VAR).is_some()
+    /// Whether this process is the child running the test `path` (a stray
+    /// variable never turns a whole test run into a child).
+    pub(crate) fn is_child(path: &str) -> bool {
+        std::env::var(VAR).is_ok_and(|value| value == path)
     }
 
     /// Run the test `path` (without the crate name) alone in a child.
@@ -83,7 +89,7 @@ pub(crate) mod child {
         let exe = std::env::current_exe().expect("the test binary");
         Command::new(exe)
             .args([path, "--exact", "--nocapture", "--test-threads=1"])
-            .env(VAR, "1")
+            .env(VAR, path)
             .output()
             .expect("the child test process")
     }
@@ -95,6 +101,13 @@ pub(crate) mod child {
             .with_ansi(false)
             .init();
     }
+
+    /// Wait the way a real task does before it panics (instant-acme: after
+    /// network awaits, maybe on another worker thread).
+    pub(crate) async fn after_awaits() {
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        tokio::task::yield_now().await;
+    }
 }
 
 #[cfg(test)]
@@ -103,6 +116,11 @@ mod tests {
     use std::os::unix::process::ExitStatusExt;
 
     const SIGABRT: i32 = 6;
+    const OUTSIDE: &str =
+        "panic_policy::tests::a_panic_outside_a_contained_task_still_ends_the_server";
+    const INSIDE: &str =
+        "panic_policy::tests::a_panic_inside_a_contained_task_reaches_its_join_handle";
+    const NESTED: &str = "panic_policy::tests::a_task_spawned_by_a_contained_task_is_not_contained";
 
     /// `panic = …` of the `[profile.release]` section of a cargo config.
     fn release_panic(config: &str) -> Option<String> {
@@ -132,24 +150,22 @@ mod tests {
         assert_eq!(release_panic(&ui).as_deref(), Some("abort"));
     }
 
-    #[test]
-    fn a_panic_outside_a_contained_task_still_ends_the_server() {
-        if child::is_child() {
+    // Multi-thread runtimes like the server's: a task can move between the
+    // worker threads across its awaits.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_panic_outside_a_contained_task_still_ends_the_server() {
+        if child::is_child(OUTSIDE) {
             child::log_to_stdout();
             install();
-            let runtime = tokio::runtime::Builder::new_multi_thread()
-                .worker_threads(2)
-                .enable_all()
-                .build()
-                .expect("runtime");
-            let joined =
-                runtime.block_on(async { tokio::spawn(async { panic!("an NDI loop bug") }).await });
+            let joined = tokio::spawn(async {
+                child::after_awaits().await;
+                panic!("an NDI loop bug")
+            })
+            .await;
             println!("SURVIVED {}", joined.is_err());
             return;
         }
-        let out = child::run(
-            "panic_policy::tests::a_panic_outside_a_contained_task_still_ends_the_server",
-        );
+        let out = child::run(OUTSIDE);
         let stdout = String::from_utf8_lossy(&out.stdout);
         let stderr = String::from_utf8_lossy(&out.stderr);
         assert_eq!(out.status.signal(), Some(SIGABRT), "{stdout}\n{stderr}");
@@ -161,26 +177,21 @@ mod tests {
         assert!(stdout.contains("an NDI loop bug"), "{stdout}");
     }
 
-    #[test]
-    fn a_panic_inside_a_contained_task_reaches_its_join_handle() {
-        if child::is_child() {
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_panic_inside_a_contained_task_reaches_its_join_handle() {
+        if child::is_child(INSIDE) {
             child::log_to_stdout();
             install();
-            let runtime = tokio::runtime::Builder::new_multi_thread()
-                .worker_threads(2)
-                .enable_all()
-                .build()
-                .expect("runtime");
-            let joined = runtime.block_on(async {
-                tokio::spawn(contained(async { panic!("a renewal bug") })).await
-            });
+            let joined = tokio::spawn(contained(async {
+                child::after_awaits().await;
+                panic!("a renewal bug")
+            }))
+            .await;
             let panicked = joined.is_err_and(|error| error.is_panic());
             println!("SURVIVED panicked={panicked}");
             return;
         }
-        let out = child::run(
-            "panic_policy::tests::a_panic_inside_a_contained_task_reaches_its_join_handle",
-        );
+        let out = child::run(INSIDE);
         let stdout = String::from_utf8_lossy(&out.stdout);
         let stderr = String::from_utf8_lossy(&out.stderr);
         assert!(out.status.success(), "{:?}\n{stdout}\n{stderr}", out.status);
@@ -189,5 +200,26 @@ mod tests {
             stdout.contains("presenter::panic"),
             "an ERROR line: {stdout}"
         );
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_task_spawned_by_a_contained_task_is_not_contained() {
+        if child::is_child(NESTED) {
+            child::log_to_stdout();
+            install();
+            let joined = tokio::spawn(contained(async {
+                child::after_awaits().await;
+                tokio::spawn(async { panic!("a bug in a spawned helper") }).await
+            }))
+            .await;
+            println!("SURVIVED {}", joined.is_err());
+            return;
+        }
+        let out = child::run(NESTED);
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.signal(), Some(SIGABRT), "{stdout}\n{stderr}");
+        assert!(!stdout.contains("SURVIVED"), "{stdout}");
+        assert!(stdout.contains("a bug in a spawned helper"), "{stdout}");
     }
 }

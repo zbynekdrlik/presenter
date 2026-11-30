@@ -2,6 +2,8 @@
 paths:
   - "crates/presenter-server/src/https/**"
   - "crates/presenter-server/src/main.rs"
+  - "crates/presenter-server/src/panic_policy.rs"
+  - ".cargo/config.toml"
   - "scripts/ops/check_lan_dns.py"
   - "scripts/ops/test_check_lan_dns.py"
   - "tests/e2e/local-https.spec.ts"
@@ -34,7 +36,7 @@ tunnel. Runbook (activation, checks, ROLLBACK): `docs/cloudflare-tunnel-setup.md
 - **HTTP/1.1 only.** The WebSocket routes are `get` upgrades, which HTTP/2 does not have. ALPN offers
   only HTTP/1.1, but a client may skip ALPN and still send HTTP/2, so `guard` refuses it first (505).
 - **A panic stays in the HTTPS task, and only there** (#1011, `panic_policy.rs`). Release builds unwind;
-  the hook `panic_policy::install` (first thing in `main`) logs every panic as an ERROR
+  the hook `panic_policy::install` (in `main`, right after `setup_tracing()`) logs every panic as an ERROR
   (`presenter::panic`) and lets it unwind ONLY inside `contained()` — the runs `supervise.rs` spawns (the
   certificate task, the listener) — where the supervisor logs it redacted, shows `taskFailed` and restarts
   it after 1 min to 1 h. Everywhere else the hook aborts, as `panic = "abort"` did: a task a run spawns

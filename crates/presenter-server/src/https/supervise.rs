@@ -126,15 +126,14 @@ mod tests {
 
     /// The release build's real hook, in a child process: a panic in the
     /// certificate task (instant-acme) ends only that task.
-    #[test]
-    fn a_panic_in_the_certificate_task_leaves_port_80_serving_and_shows_on_healthz() {
-        if child::is_child() {
-            run_certificate_task_panic();
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_panic_in_the_certificate_task_leaves_port_80_serving_and_shows_on_healthz() {
+        const PATH: &str = "https::supervise::tests::a_panic_in_the_certificate_task_leaves_port_80_serving_and_shows_on_healthz";
+        if child::is_child(PATH) {
+            run_certificate_task_panic().await;
             return;
         }
-        let out = child::run(
-            "https::supervise::tests::a_panic_in_the_certificate_task_leaves_port_80_serving_and_shows_on_healthz",
-        );
+        let out = child::run(PATH);
         let stdout = String::from_utf8_lossy(&out.stdout);
         let stderr = String::from_utf8_lossy(&out.stderr);
         assert!(out.status.success(), "{:?}\n{stdout}\n{stderr}", out.status);
@@ -163,43 +162,39 @@ mod tests {
 
     /// The child side: a port-80 stand-in, then a supervised certificate task
     /// that panics with the DNS token in its text.
-    fn run_certificate_task_panic() {
+    async fn run_certificate_task_panic() {
         child::log_to_stdout();
         crate::panic_policy::install();
-        let runtime = tokio::runtime::Builder::new_multi_thread()
-            .worker_threads(2)
-            .enable_all()
-            .build()
-            .expect("runtime");
-        runtime.block_on(async {
-            let port_80 = tokio::net::TcpListener::bind("127.0.0.1:0")
-                .await
-                .expect("bind");
-            let addr = port_80.local_addr().expect("addr");
-            let app =
-                axum::Router::new().route("/", axum::routing::get(|| async { "port 80 answers" }));
-            tokio::spawn(async move { axum::serve(port_80, app).await });
-            let status = HttpsStatus::new("app.example.org", 443);
-            let supervisor = Supervisor {
-                task: "certificate task",
-                status: status.clone(),
-                secrets: vec![Secret::new("tttt")],
-            };
-            let make = || async { panic!("instant-acme bug tttt") };
-            tokio::spawn(supervisor.run(make, |_| {}));
-            let deadline = Instant::now() + Duration::from_secs(10);
-            let mut healthz = status.to_json(chrono::Utc::now().timestamp());
-            while healthz["state"] != "taskFailed" && Instant::now() < deadline {
-                tokio::time::sleep(Duration::from_millis(10)).await;
-                healthz = status.to_json(chrono::Utc::now().timestamp());
-            }
-            println!("STATE {}", healthz["state"].as_str().unwrap_or("-"));
-            println!("PROBLEM {}", healthz["problem"].as_str().unwrap_or("-"));
-            let answer = reqwest::get(format!("http://{addr}/"))
-                .await
-                .expect("port 80");
-            let code = answer.status().as_u16();
-            println!("PORT80 {code} {}", answer.text().await.expect("body"));
-        });
+        let port_80 = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind");
+        let addr = port_80.local_addr().expect("addr");
+        let app =
+            axum::Router::new().route("/", axum::routing::get(|| async { "port 80 answers" }));
+        tokio::spawn(async move { axum::serve(port_80, app).await });
+        let status = HttpsStatus::new("app.example.org", 443);
+        let supervisor = Supervisor {
+            task: "certificate task",
+            status: status.clone(),
+            secrets: vec![Secret::new("tttt")],
+        };
+        let make = || async {
+            child::after_awaits().await;
+            panic!("instant-acme bug tttt")
+        };
+        tokio::spawn(supervisor.run(make, |_| {}));
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let mut healthz = status.to_json(chrono::Utc::now().timestamp());
+        while healthz["state"] != "taskFailed" && Instant::now() < deadline {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+            healthz = status.to_json(chrono::Utc::now().timestamp());
+        }
+        println!("STATE {}", healthz["state"].as_str().unwrap_or("-"));
+        println!("PROBLEM {}", healthz["problem"].as_str().unwrap_or("-"));
+        let answer = reqwest::get(format!("http://{addr}/"))
+            .await
+            .expect("port 80");
+        let code = answer.status().as_u16();
+        println!("PORT80 {code} {}", answer.text().await.expect("body"));
     }
 }
