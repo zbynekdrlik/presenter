@@ -317,3 +317,11 @@ per 20 lines is a warning. Run 44702639646 lost a cycle on four wire tests writt
 helpers pure (`encode` / `decode` returning values) and assert in the test itself; run
 `./scripts/dev/quality-check.sh --strict --against origin/main < /dev/null` before the push — the
 Tier-0 scripts alone (fn-length, line count, no-panic) do not run this check.
+
+## `quality-check.sh` can hang without output: an `rg` without a path reads stdin
+
+Without a path, `rg` searches stdin when stdin is a pipe or socket, as it is under an agent's shell,
+and waits forever on one that never closes (30.11.2026: the "playwright show-report" check, 10 min,
+empty log). Run `scripts/dev/quality-check.sh --strict --against origin/main </dev/null` (about 10 s).
+A run much longer than that is stuck, not slow: look at its child processes. Never chain `git push`
+behind it with `;`: a failed gate must stop the push.
