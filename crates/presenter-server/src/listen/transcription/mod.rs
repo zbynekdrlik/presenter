@@ -80,6 +80,22 @@ pub(crate) trait TranscriptionStore: Send + Sync {
     async fn save_usage(&self, row: UsageRow) -> anyhow::Result<()>;
 }
 
+/// Today's references and tips for the Soniox context (fixed terms only when
+/// they cannot be read): a starting session and the provider check (#852 C7a)
+/// read it the same way.
+pub(crate) async fn read_context(
+    store: &dyn TranscriptionStore,
+    today: NaiveDate,
+) -> ContextInputs {
+    match store.context_inputs(today).await {
+        Ok(inputs) => inputs,
+        Err(err) => {
+            tracing::warn!(target: ASR_TARGET, error = %err, "today's references and tips cannot be read — the context carries the fixed terms only");
+            ContextInputs::default()
+        }
+    }
+}
+
 /// What the supervisor runs with.
 pub(crate) struct TranscriptionDeps {
     pub(crate) asr: Arc<dyn StreamingAsr>,
@@ -505,7 +521,7 @@ impl Supervisor {
             if !starting.is_empty() {
                 // One read for every mic that starts now (a decision's answer
                 // waits for it, `decided_on`).
-                let inputs = self.context_inputs(today).await;
+                let inputs = read_context(self.deps.store.as_ref(), today).await;
                 for mic in starting {
                     self.start(mic.clone(), &inputs, &published, key.clone());
                 }
@@ -531,18 +547,6 @@ impl Supervisor {
         if self.last_key.as_ref() != Some(key) {
             self.retries.clear();
             self.last_key = Some(key.clone());
-        }
-    }
-
-    /// Today's references and tips for the context (fixed terms only when
-    /// they cannot be read).
-    async fn context_inputs(&self, today: NaiveDate) -> ContextInputs {
-        match self.deps.store.context_inputs(today).await {
-            Ok(inputs) => inputs,
-            Err(err) => {
-                tracing::warn!(target: ASR_TARGET, error = %err, "today's references and tips cannot be read — the context carries the fixed terms only");
-                ContextInputs::default()
-            }
         }
     }
 

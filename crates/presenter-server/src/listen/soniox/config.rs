@@ -7,7 +7,9 @@
 //! 0 included, turns it on, clamped to 500–3000 ms). An empty or
 //! whitespace-only value counts as unset. `Debug` never prints the key.
 
-use super::wire::{DEFAULT_MODEL, DEFAULT_URL};
+use presenter_core::listen::context::ContextTerms;
+
+use super::wire::{config_message, SonioxConfig, DEFAULT_MODEL, DEFAULT_URL};
 
 pub const KEY_VAR: &str = "PRESENTER_LISTEN_SONIOX_API_KEY";
 pub const MODEL_VAR: &str = "PRESENTER_LISTEN_SONIOX_MODEL";
@@ -54,6 +56,16 @@ impl SonioxEnv {
             model: read(MODEL_VAR).unwrap_or_else(|| DEFAULT_MODEL.to_string()),
             endpoint_delay_ms,
         }
+    }
+
+    /// The start message of a connection: the one the sessions and the
+    /// provider check (#852 C7a) both send.
+    pub fn start_message(&self, context: ContextTerms) -> String {
+        config_message(&SonioxConfig {
+            model: self.model.clone(),
+            context,
+            endpoint_delay_ms: self.endpoint_delay_ms,
+        })
     }
 }
 

@@ -6,6 +6,7 @@ Run: python3 -m unittest discover -s scripts/ci -p 'test_check_deploy_workflows.
 
 from __future__ import annotations
 
+import copy
 import os
 import sys
 import unittest
@@ -948,6 +949,184 @@ class TunnelRestartTest(unittest.TestCase):
                         carriers.append(step["name"])
                         self.assertIn("scripts/deploy/ensure_cloudflared.sh", step["run"])
         self.assertEqual(len(carriers), 3, carriers)
+
+
+WORKFLOWS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", ".github", "workflows")
+
+
+def _real(name: str) -> dict:
+    with open(os.path.join(WORKFLOWS, name), encoding="utf-8") as handle:
+        return yaml.safe_load(handle)
+
+
+class ProviderCheckTest(unittest.TestCase):
+    """#852 C7a: the provider check is a job of its own per site, and nothing needs it."""
+
+    def flagged(self, name: str, document: dict) -> str:
+        return "\n".join(v.render() for v in cdw.check_workflow(f".github/workflows/{name}", document))
+
+    def test_the_real_calls_and_the_shared_workflow_pass(self) -> None:
+        for name in ("deploy.yml", "release.yml", cdw.PROVIDER_WORKFLOW):
+            self.assertEqual(self.flagged(name, _real(name)), "", name)
+
+    def test_a_check_inside_a_deploy_job_is_flagged(self) -> None:
+        document = _real("deploy-site.yml")
+        document["jobs"]["deploy"]["steps"].append(
+            {"name": "Check", "run": "python3 scripts/deploy/check_listen_providers.py deploy-target 80"}
+        )
+        self.assertIn(f"outside {cdw.PROVIDER_WORKFLOW}", self.flagged("deploy-site.yml", document))
+
+    def test_every_other_way_to_run_the_check_is_flagged(self) -> None:
+        for run in (
+            "cd scripts/deploy && python3 -m check_listen_providers config host 80",
+            'ssh deploy-target "curl -X POST http://localhost:80/listen/providers/check"',
+        ):
+            with self.subTest(run=run):
+                document = _real("deploy-site.yml")
+                document["jobs"]["deploy"]["steps"].append({"name": "Check", "run": run})
+                self.assertIn(f"outside {cdw.PROVIDER_WORKFLOW}", self.flagged("deploy-site.yml", document))
+
+    def test_its_unit_tests_may_run_anywhere(self) -> None:
+        for run in (
+            "python3 -m unittest discover -s scripts/deploy -p 'test_check_listen_providers.py' -v",
+            "cd scripts/deploy && python3 -m unittest test_check_listen_providers",
+        ):
+            self.assertEqual(self.flagged("pipeline.yml", {"jobs": {"quality": {"steps": [{"run": run}]}}}), "")
+
+    def test_every_spelling_of_a_call_is_seen(self) -> None:
+        """GitHub also accepts `$/…` and `owner/repo/…@ref`: one spelling, so nothing slips by."""
+        for prefix, ref in (("$/", ""), ("zbynekdrlik/presenter/", "@main")):
+            for old in ("deploy-site.yml", cdw.PROVIDER_WORKFLOW):
+                with self.subTest(prefix=prefix, old=old):
+                    document = _real("deploy.yml")
+                    for spec in document["jobs"].values():
+                        if str(spec.get("uses", "")).endswith(old):
+                            spec["uses"] = f"{prefix}.github/workflows/{old}{ref}"
+                    self.assertIn("must be written", self.flagged("deploy.yml", document))
+                    document["jobs"]["deploy-prba"]["needs"] = ["build", "deploy", "check-providers"]
+                    self.assertIn("a failed provider check would skip it", self.flagged("deploy.yml", document))
+            document = _real("deploy.yml")
+            document["jobs"]["deploy-new"] = {**document["jobs"]["deploy"], "uses": f"{prefix}.github/workflows/deploy-site.yml{ref}"}
+            self.assertIn("[deploy-new] job: has 0 provider checks", self.flagged("deploy.yml", document))
+
+    def test_every_wrong_relation_is_flagged(self) -> None:
+        def change(job: str, **keys: object):
+            return lambda jobs: jobs[job].update(keys)
+
+        other_site = {"deploy_host": "100.104.8.125", "deploy_user": "presenter-prba", "http_port": "8081"}
+        cases = {
+            "a failed provider check would skip it": [
+                change("deploy-prba", needs=["build", "deploy", "check-providers"]),
+                change("verify-https", needs="check-providers"),
+                change("check-providers-prba", needs=["deploy-prba", "check-providers"]),
+            ],
+            "must need exactly one job": [
+                change("check-providers", needs=["deploy", "deploy-prba"]),
+                change("check-providers", needs="build"),
+                change("check-providers", needs=[]),
+                lambda jobs: jobs["check-providers"].pop("needs"),
+            ],
+            "must have exactly one": [
+                lambda jobs: jobs.pop("check-providers-prba"),
+                lambda jobs: jobs.update(again=copy.deepcopy(jobs["check-providers"])),
+                change("check-providers-prba", needs="deploy"),
+            ],
+            "only name, needs, uses, with and secrets": [
+                change("check-providers", **{"if": "${{ always() }}"}),
+                change("check-providers", **{"continue-on-error": True}),
+                change("check-providers", concurrency="deploy"),
+            ],
+            "with the values of the job": [
+                change("check-providers", **{"with": other_site}),
+                lambda jobs: jobs["check-providers"]["with"].update(http_port="8080"),
+                lambda jobs: jobs["check-providers"]["with"].update(site="SNV"),
+                lambda jobs: jobs["deploy"]["with"].update(deploy_host="192.0.2.1"),
+            ],
+            "the site's own secrets.DEPLOY_SSH_KEY": [
+                change("check-providers", secrets="inherit"),
+                change("check-providers", secrets={"deploy_ssh_key": "${{ secrets.DEPLOY_SSH_KEY_PP }}"}),
+            ],
+        }
+        for message, edits in cases.items():
+            for number, edit in enumerate(edits):
+                with self.subTest(message=message, number=number):
+                    document = _real("deploy.yml")
+                    edit(document["jobs"])
+                    self.assertIn(message, self.flagged("deploy.yml", document))
+
+    def test_pp_uses_its_own_key(self) -> None:
+        document = _real("release.yml")
+        document["jobs"]["check-providers-pp"]["secrets"] = {"deploy_ssh_key": "${{ secrets.DEPLOY_SSH_KEY }}"}
+        self.assertIn("the site's own secrets.DEPLOY_SSH_KEY_PP", self.flagged("release.yml", document))
+
+    def test_every_unsafe_edit_of_the_shared_workflow_is_flagged(self) -> None:
+        def run(index: int, old: str, new: str):
+            def edit(document: dict) -> None:
+                step = document["jobs"]["check"]["steps"][index]
+                self.assertIn(old, step["run"])
+                step["run"] = step["run"].replace(old, new)
+
+            return edit
+
+        def move_the_alias(document: dict) -> None:
+            step = document["jobs"]["check"]["steps"][1]
+            step["run"] = 'ssh-keyscan "$DEPLOY_HOST"\n' + step["run"]
+
+        def job(**keys: object):
+            return lambda document: document["jobs"]["check"].update(keys)
+
+        def step(index: int, **keys: object):
+            return lambda document: document["jobs"]["check"]["steps"][index].update(keys)
+
+        def env(index: int, **values: str):
+            return lambda document: document["jobs"]["check"]["steps"][index]["env"].update(values)
+
+        def added(line: str):
+            return run(1, "umask 077", f"umask 077\n{line}")
+
+        cases = {
+            "not exactly the approved ones": [
+                move_the_alias,
+                added("rm -f ~/.ssh/config"),
+                added('cat "$SSH_DIR/config" >> "$HOME/.ssh/config"'),
+                added("ssh deploy-target true"),
+                added("/usr/bin/ssh other true"),
+                added("set -x"),
+                added('echo "$DEPLOY_SSH_KEY"'),
+                added('SSH_DIR="/tmp/shared"'),
+                run(1, "umask 077", ""),
+                run(1, "$RUNNER_TEMP/", "/tmp/"),
+                run(1, "Host provider-check", "Host *"),
+                run(1, "HostName $DEPLOY_HOST", "HostName 192.0.2.1"),
+                run(1, "StrictHostKeyChecking yes", "StrictHostKeyChecking no"),
+                run(1, 'UserKnownHostsFile "$SSH_DIR/known_hosts"', ""),
+                run(1, 'cat > "$SSH_DIR/config"', 'cat >> "$SSH_DIR/config"'),
+                run(1, "Cannot verify host.\"\nexit 1", "Cannot verify host.\"\nexit 0"),
+                run(2, "provider-check-ssh/config", "other/config"),
+                env(1, DEPLOY_HOST="192.0.2.1"),
+                env(1, SHELLOPTS="xtrace"),
+                env(2, HTTP_PORT="80"),
+                step(0, **{"with": {"ref": "main"}}),
+                step(1, id="other"),
+                step(1, **{"continue-on-error": True}),
+                step(2, **{"if": "always()"}),
+                step(2, **{"continue-on-error": True}),
+                lambda document: document["jobs"]["check"]["steps"].append({"run": "true"}),
+                lambda document: document["jobs"]["check"]["steps"].pop(),
+            ],
+            "must run on self-hosted": [job(**{"runs-on": "ubuntu-24.04"}), job(permissions={"contents": "write"})],
+            "the workflow's only job": [job(**{"if": "always()"}), lambda document: document["jobs"].update(more={"steps": []})],
+            "only name, on and jobs": [
+                lambda document: document.update(env={"SHELLOPTS": "xtrace"}),
+                lambda document: document.update(concurrency={"group": "deploy", "cancel-in-progress": True}),
+            ],
+        }
+        for message, edits in cases.items():
+            for number, edit in enumerate(edits):
+                with self.subTest(message=message, number=number):
+                    document = _real(cdw.PROVIDER_WORKFLOW)
+                    edit(document)
+                    self.assertIn(message, self.flagged(cdw.PROVIDER_WORKFLOW, document))
 
 
 if __name__ == "__main__":

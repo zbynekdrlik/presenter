@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -19,6 +20,7 @@ ROOT = Path(__file__).resolve().parents[2]
 SITE = ROOT / ".github/workflows/deploy-site.yml"
 DEPLOY = ROOT / ".github/workflows/deploy.yml"
 RELEASE = ROOT / ".github/workflows/release.yml"
+PROVIDERS = ROOT / ".github/workflows/check-listen-providers.yml"
 
 # The SNV deploy job's steps before #918 (deploy.yml at d0381c73), in order, plus
 # "Ensure the service user" (#929), "Enforce EEE off on wired NICs (rig PC)" (#988)
@@ -333,6 +335,131 @@ class ServiceUserTest(unittest.TestCase):
         self.assertIn("exit 1", run[run.index("PID_USER"):])
 
 
+class ProviderCheckJobTest(unittest.TestCase):
+    """#852 C7a: the provider check is a job of its own per site, outside every deploy."""
+
+    JOBS = (
+        ("check-providers", "deploy", DEPLOY, "DEPLOY_SSH_KEY"),
+        ("check-providers-prba", "deploy-prba", DEPLOY, "DEPLOY_SSH_KEY"),
+        ("check-providers-pp", "deploy-pp", RELEASE, "DEPLOY_SSH_KEY_PP"),
+    )
+
+    def test_it_needs_only_its_sites_deploy_and_nothing_needs_it(self) -> None:
+        for check, deploy, workflow, _key in self.JOBS:
+            jobs = load(workflow)["jobs"]
+            self.assertIn(check, jobs)
+            self.assertEqual(jobs[check]["needs"], deploy)
+            self.assertNotIn("if", jobs[check])
+            for name, spec in jobs.items():
+                needs = spec.get("needs", [])
+                self.assertNotIn(check, [needs] if isinstance(needs, str) else needs, name)
+        deploys = load(DEPLOY)["jobs"]
+        self.assertEqual(deploys["deploy-prba"]["needs"], ["build", "deploy"])
+        self.assertEqual(deploys["verify-https"]["needs"], "deploy")
+        self.assertEqual(load(RELEASE)["jobs"]["verify-https-pp"]["needs"], "deploy-pp")
+
+    def test_it_uses_the_deploys_host_user_port_and_key(self) -> None:
+        for check, deploy, workflow, key in self.JOBS:
+            spec = load(workflow)["jobs"][check]
+            self.assertEqual(spec["uses"], "./.github/workflows/check-listen-providers.yml")
+            site = call_inputs(deploy, workflow)
+            self.assertEqual(spec["with"], {k: site[k] for k in ("deploy_host", "deploy_user", "http_port")})
+            self.assertEqual(spec["secrets"], {"deploy_ssh_key": "${{ secrets." + key + " }}"})
+
+    def test_the_site_deploy_has_no_provider_check(self) -> None:
+        self.assertNotIn("check_listen_providers", SITE.read_text(encoding="utf-8"))
+
+    def test_the_shared_workflow_declares_what_its_steps_use(self) -> None:
+        shared = load(PROVIDERS)
+        call = shared[True]["workflow_call"]
+        self.assertEqual(
+            call["inputs"],
+            {name: {"type": "string", "required": True} for name in ("deploy_host", "deploy_user", "http_port")},
+        )
+        self.assertEqual(call["secrets"], {"deploy_ssh_key": {"required": True}})
+        self.assertEqual(set(shared[True]), {"workflow_call"})
+        _checkout, setup, check = shared["jobs"]["check"]["steps"]
+        self.assertEqual(setup["env"], {
+            "DEPLOY_HOST": "${{ inputs.deploy_host }}",
+            "DEPLOY_USER": "${{ inputs.deploy_user }}",
+            "DEPLOY_SSH_KEY": "${{ secrets.deploy_ssh_key }}",
+        })
+        self.assertEqual(check["env"], {"HTTP_PORT": "${{ inputs.http_port }}"})
+
+    def test_the_real_steps_use_only_the_jobs_own_ssh_files(self) -> None:
+        """Run both steps with a fake `ssh-keyscan` / `ssh`; the real `ssh -G` reads the config."""
+        _checkout, setup, check = load(PROVIDERS)["jobs"]["check"]["steps"]
+        key = "-----BEGIN DUMMY KEY-----\nnot-a-real-key\n-----END DUMMY KEY-----"
+        real_ssh = shutil.which("ssh")
+        self.assertIsNotNone(real_ssh, "the OpenSSH client is needed")
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            bin_dir, home, temp, args = root / "bin", root / "home", root / "runner temp", root / "args"
+            for made in (bin_dir, home / ".ssh", temp):
+                made.mkdir(parents=True)
+            shared = {"config": "Host deploy-target\n    HostName 192.0.2.99\n", "id_deploy": "other", "known_hosts": "old"}
+            for name, text in shared.items():
+                (home / ".ssh" / name).write_text(text, encoding="utf-8")
+            answer = json.dumps({name: {"result": "ok", "model": "m", "error": None} for name in ("soniox", "gemini")})
+            tools = {
+                "ssh-keyscan": '[ -z "${SCAN_FAILS:-}" ] || exit 1\necho "${!#} ssh-ed25519 AAAA"',
+                "sleep": ":",
+                "ssh": f"printf '%s\\n' \"$@\" > '{args}'\necho '{answer}'",
+            }
+            for tool, body in tools.items():
+                (bin_dir / tool).write_text(f"#!/bin/bash\n{body}\n", encoding="utf-8")
+                (bin_dir / tool).chmod(0o755)
+
+            def run(script: str, **values: str) -> subprocess.CompletedProcess[str]:
+                env = {
+                    "PATH": f"{bin_dir}:{os.environ['PATH']}", "HOME": str(home), "RUNNER_TEMP": str(temp),
+                    "DEPLOY_HOST": "192.0.2.7", "DEPLOY_USER": "site-user", "DEPLOY_SSH_KEY": key, "HTTP_PORT": "8081",
+                    **values,
+                }
+                return subprocess.run(
+                    ["bash", "-e", "-c", script], cwd=ROOT, env=env, capture_output=True, text=True, check=False
+                )
+
+            ssh_dir = temp / "provider-check-ssh"
+            # No key scan: the step fails, and the alias already names this site.
+            done = run(setup["run"], SCAN_FAILS="1", DEPLOY_HOST="192.0.2.8")
+            self.assertEqual(done.returncode, 1, done.stdout)
+            self.assertIn("::error::ssh-keyscan failed", done.stdout)
+            self.assertIn("HostName 192.0.2.8\n", (ssh_dir / "config").read_text(encoding="utf-8"))
+            # The next site replaces every file of the failed one.
+            done = run(setup["run"])
+            self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+            self.assertNotIn("not-a-real-key", done.stdout + done.stderr)
+            self.assertEqual((ssh_dir / "id").read_text(encoding="utf-8"), key + "\n")
+            self.assertEqual((ssh_dir / "known_hosts").read_text(encoding="utf-8"), "192.0.2.7 ssh-ed25519 AAAA\n")
+            for made in ssh_dir.iterdir():
+                self.assertEqual(made.stat().st_mode & 0o077, 0, made)
+            config = str(ssh_dir / "config")
+            read = subprocess.run(
+                [str(real_ssh), "-G", "-F", config, "provider-check"], capture_output=True, text=True, check=True
+            ).stdout.splitlines()
+            for line in (
+                "hostname 192.0.2.7", "user site-user", f"identityfile {ssh_dir}/id", "identitiesonly yes",
+                f"userknownhostsfile {ssh_dir}/known_hosts", "stricthostkeychecking true", "batchmode yes",
+            ):
+                self.assertIn(line, read)
+            # `ssh -G` prints this path the same without quotes, but ssh would split it at the space.
+            self.assertIn(f'    UserKnownHostsFile "{ssh_dir}/known_hosts"', (ssh_dir / "config").read_text(encoding="utf-8"))
+            done = run(check["run"])
+            self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+            self.assertEqual(args.read_text(encoding="utf-8").splitlines()[:3], ["-F", config, "provider-check"])
+            self.assertIn("http://localhost:8081/listen/providers/check", args.read_text(encoding="utf-8"))
+            for bad in (
+                {"DEPLOY_SSH_KEY": ""}, {"DEPLOY_HOST": ""}, {"DEPLOY_HOST": "-oProxyCommand=x"},
+                {"DEPLOY_HOST": "a\n    ProxyCommand x"}, {"DEPLOY_USER": ""}, {"DEPLOY_USER": "a b"},
+            ):
+                done = run(setup["run"], **bad)
+                self.assertEqual(done.returncode, 1, bad)
+                self.assertIn("::error::", done.stdout)
+            left = {f.name: f.read_text(encoding="utf-8") for f in (home / ".ssh").iterdir()}
+            self.assertEqual(left, shared, "the runner's shared SSH files are never touched")
+
+
 class PpReleaseTest(unittest.TestCase):
     """#1004: release.yml deploys PP through the same reusable site deploy as SNV."""
 
@@ -522,8 +649,8 @@ class PpReleaseTest(unittest.TestCase):
 
     def test_release_has_no_deploy_steps_of_its_own(self) -> None:
         jobs = load(RELEASE)["jobs"]
-        # #1011: the 443 check is a job of its own, and it deploys nothing.
-        self.assertEqual(set(jobs), {"build-release", "deploy-pp", "verify-https-pp"})
+        # #1011 / #852 C7a: the 443 and provider checks are jobs of their own that deploy nothing.
+        self.assertEqual(set(jobs), {"build-release", "deploy-pp", "verify-https-pp", "check-providers-pp"})
         self.assertNotIn("deploy-target", str(jobs["verify-https-pp"]))
         pp = jobs["deploy-pp"]
         self.assertEqual(pp["uses"], "./.github/workflows/deploy-site.yml")

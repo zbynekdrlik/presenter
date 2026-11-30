@@ -10,6 +10,7 @@
 
 use presenter_core::listen::context::ContextTerms;
 use presenter_core::listen::transcript::AsrToken;
+use presenter_core::listen::transcription::OffReason;
 use serde::{Deserialize, Serialize};
 
 pub const DEFAULT_URL: &str = "wss://stt-rt.soniox.com/transcribe-websocket";
@@ -174,6 +175,44 @@ pub enum ErrorClass {
     Unknown,
 }
 
+impl ErrorClass {
+    /// Why a session stops without a retry: a person must fix it. `None` =
+    /// the session tries again (the provider check reports that as
+    /// unreachable, #852 C7a).
+    pub fn stop_reason(self) -> Option<OffReason> {
+        match self {
+            Self::Auth => Some(OffReason::Auth),
+            Self::Payment => Some(OffReason::Payment),
+            Self::BadRequest => Some(OffReason::Refused),
+            Self::Timeout | Self::TooLong | Self::RateLimited | Self::Server | Self::Unknown => {
+                None
+            }
+        }
+    }
+}
+
+impl SonioxError {
+    /// Soniox's answer to a start that was ended with no audio: in the raw
+    /// probe (#852 FINDING C7a) it came only after Soniox had accepted the
+    /// key, the model and the sample rate, so the provider check takes it as
+    /// a pass. Any other 400 is a refusal, a reworded message too. It says
+    /// NOTHING about the account's balance (see `listen::providers`).
+    pub fn is_no_audio(&self) -> bool {
+        self.code == Some(400)
+            && self.kind.as_deref() == Some("invalid_request")
+            && self.message == "No audio received."
+    }
+
+    /// `<code> <type> "<message>"`, a dash for a missing part.
+    pub fn describe(&self) -> String {
+        let code = self
+            .code
+            .map_or_else(|| "-".to_string(), |code| code.to_string());
+        let kind = self.kind.as_deref().unwrap_or("-");
+        format!("{code} {kind} \"{}\"", self.message)
+    }
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum WireError {
     #[error("invalid Soniox response: {0}")]
@@ -223,6 +262,12 @@ pub fn classify(e: &SonioxError) -> ErrorClass {
         Some(class) if class != ErrorClass::Unknown => class,
         _ => e.kind.as_deref().map_or(ErrorClass::Unknown, class_of_kind),
     }
+}
+
+/// The class of a failed connect (`status` = the HTTP status of a refused
+/// upgrade; none = the network).
+pub fn classify_status(status: Option<u16>) -> ErrorClass {
+    status.map_or(ErrorClass::Unknown, class_of_code)
 }
 
 /// The class of a WebSocket close that came without an error response: an

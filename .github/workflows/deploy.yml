@@ -181,6 +181,20 @@ jobs:
           TLS_ADDRESS: ${{ vars.SNV_TLS_CHECK_ADDRESS }}
         run: bash scripts/deploy/check_local_https.sh
 
+  # #852 C7a: Soniox and Gemini, asked by the running SNV version. Nothing may need this job: a
+  # refused provider key must not skip PRBA's deploy or verify-https. Re-running only it deploys nothing.
+  # Host, user and port are the deploy job's values (check_deploy_workflows.py, invariant 10).
+  check-providers:
+    name: Listening providers on SNV (#852)
+    needs: deploy
+    uses: ./.github/workflows/check-listen-providers.yml
+    with:
+      deploy_host: 10.77.9.205
+      deploy_user: newlevel
+      http_port: "80"
+    secrets:
+      deploy_ssh_key: ${{ secrets.DEPLOY_SSH_KEY }}
+
   # PRBA (#918): hosted on dev1 (tailscale) until PRBA has its own PC. Its data came from a
   # one-time seed of SNV (scripts/ops/seed_prba_from_snv.sh); afterwards PRBA edits its own,
   # so no SNV song file reaches it (library_sync: false).
@@ -203,3 +217,15 @@ jobs:
       library_sync: false
       # #915: Access app 106ddefe (prba.newlevel.media).
       access_aud: 56005920a399ec50258c51d17904d5fd59ae5c9d946621f03c93b579a1194b87
+
+  # #852 C7a: the same check on PRBA. Nothing may need this job.
+  check-providers-prba:
+    name: Listening providers on PRBA (#852)
+    needs: deploy-prba
+    uses: ./.github/workflows/check-listen-providers.yml
+    with:
+      deploy_host: 100.104.8.125
+      deploy_user: presenter-prba
+      http_port: "8081"
+    secrets:
+      deploy_ssh_key: ${{ secrets.DEPLOY_SSH_KEY }}

@@ -13,6 +13,7 @@
 
 use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine as _;
+use presenter_core::listen::guest::GuestStopReason;
 use serde::Deserialize;
 
 /// The output rate the model documents and the probes saw.
@@ -232,6 +233,28 @@ pub fn classify_close(code: Option<u16>, reason: &str) -> CloseClass {
         Some(1007 | 1008) => CloseClass::Fatal,
         _ => CloseClass::Retry,
     }
+}
+
+/// Why a failed connect stops a session (`status` = the HTTP status of a
+/// refused upgrade); `None` = back off and retry.
+pub fn classify_status(status: Option<u16>) -> Option<GuestStopReason> {
+    match status {
+        Some(401 | 403) => Some(GuestStopReason::Key),
+        Some(400 | 404) => Some(GuestStopReason::Model),
+        _ => None,
+    }
+}
+
+/// Whether the reason of a close says outright that the prepaid credit is
+/// used up: Google's documented wording (with HTTP 402; read 30.11.2026).
+/// Its Live WebSocket has never been seen to answer that. The general "You
+/// exceeded your current quota" (also the limit of parallel sessions, #999)
+/// does not say it. Only the provider check (#852 C7a) asks; a session still
+/// retries.
+pub fn names_empty_balance(reason: &str) -> bool {
+    reason
+        .to_ascii_lowercase()
+        .contains("prepayment credits are depleted")
 }
 
 #[cfg(test)]

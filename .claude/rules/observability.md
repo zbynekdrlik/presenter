@@ -47,6 +47,9 @@ paths:
   a person's POST / PUT / DELETE (create, edit, remove a host / display / presentation), and those stay
   logged. `RequestOnResponse` skips its line when `span.is_disabled()`. A new timer-polled route
   belongs in one of those two fns (+ the unit test); a route a person triggers never does.
+- **`POST /listen/providers/check` is logged (#852 C7a):** a deploy asks once, so it is never in the quiet
+  lists. Its results are on `presenter::listen::providers`: INFO for `ok` / `notConfigured`, WARN for
+  `rejected` / `unreachable`.
 - **A silent WHEP poll has a span but no response line (`is_silent_whep_poll`).** With an NDI
   broadcaster silent, every NDI stage display's reconnect loop POSTs `/ndi/whep/{source_id}` every 5 s
   and gets 204 (~720 lines/h per display). The status is unknown when the span opens, so the decision
