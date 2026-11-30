@@ -62,7 +62,13 @@ opt-level = 2  # Optimize dependencies even in dev
 opt-level = 3
 lto = "thin"
 codegen-units = 1
-panic = "abort"
+# #1011: unwind, but `presenter_server::panic_policy` aborts on every panic
+# outside a CONTAINED task (the supervised HTTPS tasks), exactly as "abort"
+# did. Unwinding exists only so that a panic in the certificate task (ACME)
+# ends that task, not port 80. Never "abort" again without moving that task
+# out of the process. The WASM UI sets its own "abort"
+# (crates/presenter-ui/.cargo/config.toml).
+panic = "unwind"
 strip = "symbols"
 
 [profile.test]

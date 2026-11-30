@@ -20,12 +20,15 @@ incremental = false
 # #850 B1c: a phone downloads this, so size beats speed. HERE and not in this
 # crate's Cargo.toml: a config [profile] beats a manifest [profile], so the
 # root .cargo/config.toml (opt-level 3, thin LTO), which merges into this build
-# by directory ancestry, would silently win over the manifest. panic = "abort"
-# and strip = "symbols" still come from the root config.
+# by directory ancestry, would silently win over the manifest. strip = "symbols"
+# still comes from the root config.
 [profile.release]
 opt-level = "z"
 lto = true
 codegen-units = 1
+# #1011: the server unwinds (root config); the WASM UI never does (size, and
+# std is built with panic_abort above).
+panic = "abort"
 
 [env]
 # #594: like the root .cargo/config.toml, this [env] entry is INERT for
