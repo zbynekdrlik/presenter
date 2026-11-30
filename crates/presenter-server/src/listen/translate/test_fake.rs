@@ -7,7 +7,9 @@
 //! moment its first sample arrives with 100 ms of 24 kHz audio (speech level,
 //! or the model's near-silence for the units a [`Script::quiet`] range names),
 //! a text fragment and a new resumption handle (#999 L6e: the session sends
-//! 20 ms chunks, the scenarios keep their 100 ms numbers).
+//! 20 ms chunks, the scenarios keep their 100 ms numbers). Every full second
+//! heard is reported as [`SECOND`] of tokens, as the C1 probe saw it, and the
+//! late speech of a replaced connection as one second more.
 
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -30,6 +32,7 @@ use tokio_tungstenite::tungstenite::protocol::{CloseFrame, Message};
 use super::config::GeminiEnv;
 use super::session::SessionDeps;
 use super::stats::DayMeter;
+use super::wire::Usage;
 use super::GuestTranslate;
 use crate::listen::soniox::conn::{handshake, ConnectError, Connector, WsStream};
 
@@ -68,6 +71,19 @@ pub(crate) struct FakeGemini {
     audio: Mutex<Vec<usize>>,
     /// Every audio message: its samples and when it arrived.
     messages: Mutex<Vec<(usize, tokio::time::Instant)>>,
+}
+
+/// What one second of audio sent is reported as (#999 FINDING C1).
+pub(crate) const SECOND: Usage = Usage {
+    input_tokens: 25,
+    output_tokens: 25,
+};
+
+fn usage() -> Message {
+    let usage = serde_json::json!({"serverContent": {}, "usageMetadata": {
+        "promptTokenCount": SECOND.input_tokens,
+        "responseTokenCount": SECOND.output_tokens}});
+    Message::binary(usage.to_string().into_bytes())
 }
 
 /// One 100 ms unit of 16 kHz input.
@@ -185,6 +201,9 @@ async fn serve(fake: Arc<FakeGemini>, conn: usize, io: DuplexStream, script: Scr
                         return;
                     }
                 }
+                if ws.send(usage()).await.is_err() {
+                    return;
+                }
                 continue;
             }
         };
@@ -224,7 +243,8 @@ async fn serve(fake: Arc<FakeGemini>, conn: usize, io: DuplexStream, script: Scr
     }
 }
 
-/// The script's reaction to `n` units fully heard: a `goAway`, a close.
+/// The reaction to `n` units fully heard: the second's tokens, then what the
+/// script says, a `goAway` or a close.
 /// `false` = the connection ends.
 async fn unit_heard(
     ws: &mut tokio_tungstenite::WebSocketStream<DuplexStream>,
@@ -232,6 +252,10 @@ async fn unit_heard(
     n: usize,
     late_at: &mut Option<tokio::time::Instant>,
 ) -> bool {
+    let deaf = script.deaf_after.is_some_and(|after| n > after);
+    if n % 10 == 0 && !deaf && ws.send(usage()).await.is_err() {
+        return false;
+    }
     if script.go_away_after == Some(n) {
         let away = serde_json::json!({"goAway": {"timeLeft": "10s"}});
         let _ = ws

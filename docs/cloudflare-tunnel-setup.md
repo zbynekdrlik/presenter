@@ -28,13 +28,13 @@ Create three tunnels + CNAMEs, one per instance:
 
 ```bash
 cloudflared tunnel create presenter-dev
-cloudflared tunnel route dns presenter-dev presenter-dev.newlevel.media
+cloudflared tunnel route dns presenter-dev DEV_NAME
 
 cloudflared tunnel create presenter-prod
-cloudflared tunnel route dns presenter-prod presenter.newlevel.media
+cloudflared tunnel route dns presenter-prod SNV_NAME
 
 cloudflared tunnel create presenter-pp
-cloudflared tunnel route dns presenter-pp presenter-pp.newlevel.media
+cloudflared tunnel route dns presenter-pp PP_NAME
 ```
 
 Each `cloudflared tunnel create` prints a Tunnel ID (UUID) and writes `~/.cloudflared/<tunnel-id>.json`. Keep both — you'll paste them into GitHub below.
@@ -54,7 +54,7 @@ For each environment in the repository (Settings → Environments → Dev / Prod
 | Name | Value |
 |------|-------|
 | `CLOUDFLARED_TUNNEL_ID_DEV` / `_PROD` / `_PP` | The Tunnel ID UUID printed by `cloudflared tunnel create` |
-| `CLOUDFLARED_HOSTNAME_DEV` / `_PROD` / `_PP` | `presenter-dev.newlevel.media` / `presenter.newlevel.media` / `presenter-pp.newlevel.media` |
+| `CLOUDFLARED_HOSTNAME_DEV` / `_PROD` / `_PP` | each site's public name (`DEV_NAME` / `SNV_NAME` / `PP_NAME`). These variables are the only source: never take a name from an old document |
 | `CLOUDFLARED_BACKEND_PORT_DEV` / `_PROD` / `_PP` | `8080` for dev, `80` for prod and PP |
 
 ## Public IP detection (automatic)
@@ -69,7 +69,7 @@ Optional override: set `PRESENTER_LOCAL_PUBLIC_IP` in the service env to force a
 
 1. Trigger a deploy (push to dev / merge to main / create a GitHub Release for PP).
 2. The "Install & configure cloudflared" step activates the tunnel. Later deploys leave it running as long as its token is the same (#1009, `scripts/deploy/ensure_cloudflared.sh`). When you change a token, change the repository secret: the next deploy installs it and puts it into a drop-in that carries the old one. A drop-in with a token of its own stops the step. If the new token does not work (truncated, revoked), the step fails and the old tunnel keeps running or is started again (one systemd was still restarting is left retrying). Two deploys never change a tunnel at once (a lock on the host), and what `cloudflared` and `systemctl` print is in `/var/log/ensure-cloudflared.log` on the host (root only), not in the deploy log.
-3. From an external network (phone on cellular, not LAN), open `https://presenter-dev.newlevel.media` — page loads, "Add to home screen" installs the PWA as standalone.
+3. From an external network (phone on cellular, not LAN), open `https://DEV_NAME` — page loads, "Add to home screen" installs the PWA as standalone.
 4. On the church LAN WiFi, reload the tablet — indicator should flip to `LAN`.
 
 ## Local HTTPS on the church network (#1011)
@@ -95,7 +95,7 @@ Each of these cuts off every device that uses the name at church. Do steps 1 to 
 of the rollback first.
 
 The settings are described in `configuration.md` ("Local HTTPS"). In the commands,
-`NAME` is the public name, `LAN_IP` the server's LAN address and `RESOLVER` the
+`NAME` is the public name (the site's `CLOUDFLARED_HOSTNAME_*` variable), `LAN_IP` the server's LAN address and `RESOLVER` the
 router's. Pass the real values when you run them; never commit them.
 
 ### The DNS token
@@ -374,7 +374,7 @@ The value must match what Cloudflare sees. Verify by checking `curl -s ifconfig.
 
 **Cert error in browser**
 
-The tunnel terminates HTTPS at Cloudflare's edge. If the browser shows a cert error, the request is not actually reaching Cloudflare — verify DNS. `dig presenter-dev.newlevel.media` should return a Cloudflare IP. At a church with local HTTPS (#1011, above) the name leads to the server instead: look at `https` on the server's `/healthz`.
+The tunnel terminates HTTPS at Cloudflare's edge. If the browser shows a cert error, the request is not actually reaching Cloudflare — verify DNS. `dig DEV_NAME` should return a Cloudflare IP. At a church with local HTTPS (#1011, above) the name leads to the server instead: look at `https` on the server's `/healthz`.
 
 ## Notes
 

@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# Nothing here reads stdin. An rg without a path would search an inherited pipe
+# and wait forever on one that never closes; on /dev/null it searches the tree.
+exec </dev/null
+
 # Quality & Architecture checks aligned with Issue #41 (2025 Baseline)
 # Usage: scripts/dev/quality-check.sh [--strict] [--json]
 

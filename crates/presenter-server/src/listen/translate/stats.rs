@@ -1,14 +1,17 @@
 //! What a guest translation costs and how it performs (#999 L1): the daily
 //! minute cap shared by every language ([`DayMeter`]), one session's
 //! per-minute summary ([`MinuteStats`], the R2 metrics: listeners, the
-//! first-voiced latency after the preacher starts again, stalls) and our own
-//! delay around the model ([`SegmentTimes`], #999 L6a).
+//! first-voiced latency after the preacher starts again, stalls), our own
+//! delay around the model ([`SegmentTimes`], #999 L6a) and one language's
+//! cost split between its listeners ([`CostMeter`], #999 C1).
 
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use chrono::NaiveDate;
+use presenter_core::listen::guest::{INPUT_NANO_USD_PER_TOKEN, OUTPUT_NANO_USD_PER_TOKEN};
 
+use super::wire::Usage;
 use super::TARGET;
 
 /// Audio minutes sent to Gemini per local day, summed over every language
@@ -52,6 +55,78 @@ impl DayMeter {
         } else {
             0
         }
+    }
+}
+
+/// The price of the tokens, in billionths of a dollar. Every token counts as
+/// audio, the only modality the C1 probe saw.
+pub fn cost_nano_usd(usage: Usage) -> u64 {
+    let input = usage.input_tokens.saturating_mul(INPUT_NANO_USD_PER_TOKEN);
+    let output = usage
+        .output_tokens
+        .saturating_mul(OUTPUT_NANO_USD_PER_TOKEN);
+    input.saturating_add(output)
+}
+
+/// One language session's cost, split between its listeners (#999 C1), and
+/// their count: both under ONE lock, so no cost falls between a listener's
+/// join and its starting point. Each cost is divided by the listeners
+/// connected at that moment and added to a running share; a listener's part
+/// is that share now minus the share at its join. The parts add up to the
+/// cost (the rest of a division goes into the next one); a cost with nobody
+/// connected (the linger) belongs to no device.
+#[derive(Clone, Default)]
+pub struct CostMeter {
+    inner: Arc<Mutex<CostShare>>,
+}
+
+#[derive(Default)]
+struct CostShare {
+    listeners: usize,
+    /// What ONE listener connected since the start would have paid.
+    share_nano_usd: u64,
+    rest_nano_usd: u64,
+}
+
+impl CostMeter {
+    fn lock(&self) -> std::sync::MutexGuard<'_, CostShare> {
+        self.inner.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Counts a listener in; its starting point for
+    /// [`CostMeter::part_since`].
+    pub fn join(&self) -> u64 {
+        let mut share = self.lock();
+        share.listeners += 1;
+        share.share_nano_usd
+    }
+
+    /// Counts a listener out: the listeners left.
+    pub fn leave(&self) -> usize {
+        let mut share = self.lock();
+        share.listeners = share.listeners.saturating_sub(1);
+        share.listeners
+    }
+
+    pub fn listeners(&self) -> usize {
+        self.lock().listeners
+    }
+
+    /// Splits a new cost between the listeners connected now.
+    pub fn add(&self, cost_nano_usd: u64) {
+        let mut share = self.lock();
+        let Ok(listeners @ 1..) = u64::try_from(share.listeners) else {
+            share.rest_nano_usd = 0;
+            return;
+        };
+        let cost = share.rest_nano_usd.saturating_add(cost_nano_usd);
+        share.share_nano_usd = share.share_nano_usd.saturating_add(cost / listeners);
+        share.rest_nano_usd = cost % listeners;
+    }
+
+    /// The part of a listener that joined at `start`.
+    pub fn part_since(&self, start: u64) -> u64 {
+        self.lock().share_nano_usd.saturating_sub(start)
     }
 }
 
@@ -162,6 +237,9 @@ pub struct MinuteStats {
     pub dropped_chunks: u64,
     /// A replaced connection's speech dropped because the new one already spoke.
     pub overlap_dropped_ms: u64,
+    /// The tokens Gemini reported (#999 C1, to compare with the invoice).
+    pub input_tokens: u64,
+    pub output_tokens: u64,
 }
 
 /// No translated audio this long while the preacher speaks = a stall (the
@@ -183,6 +261,8 @@ impl MinuteStats {
             || self.stalls > 0
             || self.reconnects > 0
             || self.dropped_chunks > 0
+            || self.input_tokens > 0
+            || self.output_tokens > 0
         {
             let mut latencies = self.first_voiced_ms.clone();
             latencies.sort_unstable();
@@ -204,6 +284,8 @@ impl MinuteStats {
                 reconnects = self.reconnects,
                 dropped_chunks = self.dropped_chunks,
                 overlap_dropped_ms = self.overlap_dropped_ms,
+                input_tokens = self.input_tokens,
+                output_tokens = self.output_tokens,
                 to_gemini_chunks = segments.to_gemini.count(),
                 to_gemini_us_median = segments.to_gemini.median(),
                 to_gemini_us_max = segments.to_gemini.max(),
@@ -239,6 +321,66 @@ mod tests {
         assert!(meter.spend(day(28), 100));
         assert_eq!(meter.minutes(day(28)), 0);
         assert_eq!(meter.minutes(day(27)), 0, "only today's count is kept");
+    }
+
+    const IN_AND_OUT: Usage = Usage {
+        input_tokens: 25,
+        output_tokens: 25,
+    };
+
+    #[test]
+    fn the_prices_match_googles_per_minute_figure() {
+        assert_eq!(cost_nano_usd(IN_AND_OUT), 612_500, "one second");
+        // Google: "approximately $0.0368 per minute"
+        assert_eq!(60 * cost_nano_usd(IN_AND_OUT), 36_750_000);
+        assert_eq!(presenter_core::listen::guest::HOUR_USD_CENTS, 220);
+        let one = |input_tokens, output_tokens| {
+            cost_nano_usd(Usage {
+                input_tokens,
+                output_tokens,
+            })
+        };
+        assert_eq!(one(1_000_000, 0), 3_500_000_000);
+        assert_eq!(one(0, 1_000_000), 21_000_000_000);
+        assert_eq!(one(u64::MAX, u64::MAX), u64::MAX, "never overflows");
+    }
+
+    #[test]
+    fn every_cost_is_split_between_the_listeners_of_that_moment() {
+        let meter = CostMeter::default();
+        meter.add(500); // nobody connected: no device pays it
+        let first = meter.join();
+        assert_eq!((meter.listeners(), meter.part_since(first)), (1, 0));
+        meter.add(100);
+        let second = meter.join();
+        assert_eq!(meter.listeners(), 2);
+        assert_eq!(meter.part_since(second), 0, "nothing from before the join");
+        meter.add(60);
+        let first_part = meter.part_since(first);
+        assert_eq!((first_part, meter.part_since(second)), (130, 30));
+        assert_eq!(meter.leave(), 1);
+        meter.add(10);
+        let second_part = meter.part_since(second);
+        assert_eq!(second_part, 40, "alone again: the whole cost");
+        assert_eq!(first_part + second_part, 100 + 60 + 10);
+        assert_eq!(meter.leave(), 0);
+        meter.add(1_000); // the linger
+        let again = meter.join();
+        meter.add(10);
+        assert_eq!(meter.part_since(again), 10, "nothing of the linger");
+        assert_eq!((meter.leave(), meter.leave()), (0, 0));
+        assert_eq!(meter.listeners(), 0);
+    }
+
+    #[test]
+    fn the_rest_of_a_division_is_not_lost() {
+        let meter = CostMeter::default();
+        let starts = [meter.join(), meter.join(), meter.join()];
+        for _ in 0..30 {
+            meter.add(100);
+        }
+        let parts: u64 = starts.iter().map(|start| meter.part_since(*start)).sum();
+        assert_eq!(parts, 3_000, "the parts add up to the whole cost");
     }
 
     #[test]

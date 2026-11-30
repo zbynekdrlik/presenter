@@ -317,3 +317,11 @@ per 20 lines is a warning. Run 44702639646 lost a cycle on four wire tests writt
 helpers pure (`encode` / `decode` returning values) and assert in the test itself; run
 `./scripts/dev/quality-check.sh --strict --against origin/main < /dev/null` before the push — the
 Tier-0 scripts alone (fn-length, line count, no-panic) do not run this check.
+
+## An `rg` without a path reads an inherited stdin
+
+When stdin is a pipe or socket (as under an agent's shell), `rg` without a path searches it and waits
+forever if it never closes: on 30.11.2026 `quality-check.sh` hung for 10 min with an empty log. The
+script now starts with `exec </dev/null` (`test_quality_check_stdin.py`). In any other script give `rg`
+a path. The gate takes about 10 s: a run much longer than that is stuck, so look at its child
+processes. Never chain `git push` behind it with `;`: a failed gate must stop the push.

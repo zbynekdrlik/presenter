@@ -512,6 +512,12 @@ jobs:
           set -euo pipefail
           python3 -m unittest discover -s scripts/ci -p 'test_no_local_cargo_fallback.py' -v
 
+      # quality-check.sh hung on a stdin that never closes (an rg without a path).
+      - name: Test that quality-check.sh never reads its stdin
+        run: |
+          set -euo pipefail
+          python3 -m unittest discover -s scripts/ci -p 'test_quality_check_stdin.py' -v
+
       # #850 B1c: the UI size budget checker (the build job runs it on the dist).
       - name: Test UI size budget checker (#850)
         run: |

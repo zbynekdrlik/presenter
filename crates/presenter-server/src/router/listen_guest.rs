@@ -12,7 +12,9 @@
 //! The stream (core `listen::guest::GuestWsMessage`): ONE `hello`, the
 //! session's `state` (again on every change), then the translated speech as
 //! BINARY s16le 24 kHz chunks and the text as `text` / `original` / `turn`
-//! messages; a refusal is one `refused` message and a close. A WS Ping every [`KEEPALIVE`] keeps Cloudflare's idle
+//! messages, and `cost` (#999 C1: this guest's part)
+//! after the first `state`, then on a change, at most every [`COST_EVERY`];
+//! a refusal is one `refused` message and a close. A WS Ping every [`KEEPALIVE`] keeps Cloudflare's idle
 //! cut away; a client silent for two intervals is dropped.
 
 use std::net::SocketAddr;
@@ -45,6 +47,11 @@ const _: () = assert!(KEEPALIVE_PRODUCTION.as_secs() * 2 < 100);
 const KEEPALIVE: Duration = KEEPALIVE_PRODUCTION;
 #[cfg(test)]
 const KEEPALIVE: Duration = Duration::from_secs(1);
+/// The shortest time between two `cost` messages to one guest (#999 C1).
+#[cfg(not(test))]
+const COST_EVERY: Duration = Duration::from_secs(5);
+#[cfg(test)]
+const COST_EVERY: Duration = Duration::from_millis(300);
 /// Revalidated on every load, so a deploy reaches every guest at once.
 const NO_CACHE: &str = "no-cache";
 
@@ -260,6 +267,10 @@ fn text(message: &GuestWsMessage) -> Message {
     Message::text(serde_json::to_string(message).unwrap_or_default())
 }
 
+fn cost_message(share_micro_usd: u32) -> Message {
+    text(&GuestWsMessage::Cost { share_micro_usd })
+}
+
 fn packet_message(packet: GuestPacket) -> Message {
     match packet {
         GuestPacket::Audio(pcm, _) => Message::Binary(pcm.to_vec().into()),
@@ -289,6 +300,12 @@ async fn forward(
     {
         return WsEndReason::SendFailed(err.to_string());
     }
+    let mut cost_sent = listener.cost_micro_usd();
+    if let Err(err) = socket.send(cost_message(cost_sent)).await {
+        return WsEndReason::SendFailed(err.to_string());
+    }
+    let mut cost_tick = tokio::time::interval_at(Instant::now() + COST_EVERY, COST_EVERY);
+    cost_tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
     let mut last_heard = Instant::now();
     let mut keepalive = tokio::time::interval_at(last_heard + KEEPALIVE, KEEPALIVE);
     keepalive.set_missed_tick_behavior(MissedTickBehavior::Delay);
@@ -330,6 +347,15 @@ async fn forward(
                 Some(Ok(Message::Close(frame))) => return close_frame_reason(frame),
                 Some(Ok(_)) => last_heard = Instant::now(),
             },
+            _ = cost_tick.tick() => {
+                let cost = listener.cost_micro_usd();
+                if cost != cost_sent {
+                    if let Err(err) = socket.send(cost_message(cost)).await {
+                        return WsEndReason::SendFailed(err.to_string());
+                    }
+                    cost_sent = cost;
+                }
+            }
             _ = keepalive.tick() => {
                 if last_heard.elapsed() >= 2 * KEEPALIVE {
                     return WsEndReason::ClientSilent;

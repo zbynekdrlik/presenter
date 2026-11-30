@@ -8,6 +8,7 @@ import path from "node:path";
 import {
   REPO_ROOT,
   PHONE_390,
+  PHONE_LANDSCAPE,
   assertNoHorizontalOverflow,
   attachConsoleErrorCollector,
   deriveTestConfig,
@@ -215,6 +216,226 @@ test("a guest picks a language on a phone and hears the translation with its tex
   await expect(languages.filter({ hasText: "English" })).toHaveAttribute("data-active", "true");
 
   await page.context().close();
+  expect(errors).toEqual([]);
+});
+
+/** The line with the language's price (the cost lines' first). */
+const HOUR_COST = "Live translation is not free: this language costs about US$2.20 an hour.";
+
+/** This device's amount in US dollars; null while the line shows none. */
+async function deviceCost(page: Page): Promise<number | null> {
+  const lines = (await page.locator('[data-role="guest-cost"]').textContent()) ?? "";
+  const amount = /^This device's share today: about US\$(\d+\.\d{2})$/m.exec(lines);
+  return amount ? Number(amount[1]) : null;
+}
+
+/** The cost lines cover nothing: below the transcript, above the footer. */
+async function expectCostBelowTheTranscript(page: Page) {
+  const box = async (role: string) => {
+    const found = await page.locator(`[data-role="${role}"]`).boundingBox();
+    if (!found) throw new Error(`${role} is not on the page`);
+    return found;
+  };
+  const cost = await box("guest-cost");
+  const transcript = await box("guest-transcript");
+  expect(cost.height).toBeGreaterThan(0);
+  expect(cost.y).toBeGreaterThanOrEqual(transcript.y + transcript.height);
+  expect((await box("guest-version")).y).toBeGreaterThanOrEqual(cost.y + cost.height);
+  return cost;
+}
+
+// #999 C1 (owner 30.11.2026): the guest sees that the translation costs money.
+test("the page shows what the translation costs this device and keeps it over a reload", async ({ browser }, testInfo) => {
+  const errors: string[] = [];
+  const page = await openPage(browser, PHONE_390, `${guestURL}?lang=pl`, errors);
+  const lines = page.locator('[data-role="guest-cost"]');
+  await expect(lines).toHaveText("");
+
+  await page.locator('[data-role="guest-play"]').tap();
+  // the preacher is quiet: nothing was sent, so nothing costs yet
+  await expect(lines).toHaveText(`${HOUR_COST} This device's share today: about US$0.00`);
+  await expect(lines).toBeVisible();
+
+  const sender = startSender(await vbanPort(page), 90);
+  try {
+    await expect.poll(() => deviceCost(page), { timeout: 30_000 }).toBeGreaterThan(0);
+    const first = (await deviceCost(page)) ?? 0;
+    await expect.poll(() => deviceCost(page), { timeout: 30_000 }).toBeGreaterThan(first);
+
+    // in the way of nothing, and on the screen
+    await expect(page.locator('[data-role="guest-transcript"]')).toContainText("Word5");
+    const cost = await expectCostBelowTheTranscript(page);
+    expect(cost.y + cost.height).toBeLessThanOrEqual(PHONE_390.viewport.height);
+    await assertNoHorizontalOverflow(page);
+    await page.screenshot({ path: testInfo.outputPath("guest-cost-390.png") });
+  } finally {
+    await stopSender(sender);
+  }
+
+  // Stop keeps the amount; a reload shows it before anything is played
+  await page.locator('[data-role="guest-play"]').tap();
+  await expect(page.locator('[data-role="guest-state"]')).toHaveAttribute("data-state", "idle");
+  const spent = (await deviceCost(page)) ?? 0;
+  expect(spent).toBeGreaterThan(0);
+  await page.reload();
+  await page.waitForSelector('body[data-wasm-ready="true"]', { timeout: 30_000 });
+  expect(await deviceCost(page)).toBe(spent);
+  // the amount stays when the next connection starts at 0 on the server
+  await page.locator('[data-role="guest-play"]').tap();
+  await expect(lines).toContainText(HOUR_COST);
+  expect(await deviceCost(page)).toBeGreaterThanOrEqual(spent);
+
+  await page.context().close();
+  expect(errors).toEqual([]);
+});
+
+// Both ways of a version mismatch (#999 C1): a server that never sends `cost`,
+// and one that sends a type this page does not know (what a page from before
+// C1 sees). The stream goes on, nothing is shown, the console stays clean.
+test("an unknown message is skipped and a server without costs shows none", async ({ browser }) => {
+  const errors: string[] = [];
+  const context = await browser.newContext({ ...PHONE_390 });
+  const page = await context.newPage();
+  attachConsoleErrorCollector(page, errors);
+  let connections = 0;
+  await page.routeWebSocket(/\/listen\/guest\/ws/, (ws) => {
+    connections += 1;
+    for (const message of [
+      { type: "hello", language: "en", name: "English", sampleRate: 24_000 },
+      { type: "fromALaterServer", amount: 5 },
+      { type: "state", session: { state: "live" } },
+      { type: "text", text: "Still here" },
+    ]) {
+      ws.send(JSON.stringify(message));
+    }
+  });
+  await page.goto(`${guestURL}?lang=en`);
+  await page.waitForSelector('body[data-wasm-ready="true"]', { timeout: 30_000 });
+  await page.locator('[data-role="guest-play"]').tap();
+  await expect(page.locator('[data-role="guest-transcript"]')).toContainText("Still here");
+  await expect(page.locator('[data-role="guest-state"]')).toHaveAttribute("data-state", "live");
+  await expect(page.locator('[data-role="guest-cost"]')).toHaveText("");
+  expect(connections, "the stream was never reopened").toBe(1);
+
+  await context.close();
+  expect(errors).toEqual([]);
+});
+
+test("on a phone turned sideways the cost lines cover nothing and can be reached", async ({ browser }) => {
+  const errors: string[] = [];
+  const context = await browser.newContext({ ...PHONE_LANDSCAPE });
+  const page = await context.newPage();
+  attachConsoleErrorCollector(page, errors);
+  await page.routeWebSocket(/\/listen\/guest\/ws/, (ws) => {
+    ws.send(JSON.stringify({ type: "hello", language: "en", name: "English", sampleRate: 24_000 }));
+    ws.send(JSON.stringify({ type: "cost", shareMicroUsd: 36_750 }));
+    for (let i = 0; i < 20; i += 1) {
+      ws.send(JSON.stringify({ type: "text", text: `Sentence ${i}. ` }));
+      ws.send(JSON.stringify({ type: "turn" }));
+    }
+  });
+  await page.goto(`${guestURL}?lang=en`);
+  await page.waitForSelector('body[data-wasm-ready="true"]', { timeout: 30_000 });
+  await page.locator('[data-role="guest-play"]').tap();
+  await expect(page.locator('[data-role="guest-cost"]')).toContainText("This device's share today: about US$0.04");
+  await expect(page.locator('[data-role="guest-transcript"]')).toContainText("Sentence 19.");
+  await expectCostBelowTheTranscript(page);
+  // the short screen scrolls to them (to its end: scrollIntoViewIfNeeded
+  // stops with the box on the edge, 0.4 px of it cut off)
+  await page.locator('[data-role="guest-page"]').evaluate((el) => el.scrollTo(0, el.scrollHeight));
+  await expect(page.locator('[data-role="guest-cost"]')).toBeInViewport({ ratio: 1 });
+  await expectCostBelowTheTranscript(page);
+
+  await context.close();
+  expect(errors).toEqual([]);
+});
+
+// The smallest phone: every line above the footer wraps (review of C1).
+test("on a small phone the footer covers no cost line", async ({ browser }) => {
+  const errors: string[] = [];
+  const context = await browser.newContext({ ...PHONE_390, viewport: { width: 320, height: 568 } });
+  const page = await context.newPage();
+  attachConsoleErrorCollector(page, errors);
+  await page.routeWebSocket(/\/listen\/guest\/ws/, (ws) => {
+    for (const message of [
+      { type: "hello", language: "uk", name: "Ukrainian (Українська)", sampleRate: 24_000 },
+      { type: "state", session: { state: "waiting" } },
+      { type: "cost", shareMicroUsd: 1 },
+      ...Array.from({ length: 20 }, (_, i) => ({ type: "text", text: `Sentence ${i} of a long paragraph. ` })),
+    ]) {
+      ws.send(JSON.stringify(message));
+    }
+  });
+  await page.goto(`${guestURL}?lang=uk`);
+  await page.waitForSelector('body[data-wasm-ready="true"]', { timeout: 30_000 });
+  await page.locator('[data-role="guest-play"]').tap();
+  await expect(page.locator('[data-role="guest-cost"]')).toContainText(
+    "This device's share today: under US$0.01 (approximate)",
+  );
+  await expect(page.locator('[data-role="guest-transcript"]')).toContainText("Sentence 19");
+  await expectCostBelowTheTranscript(page);
+  await assertNoHorizontalOverflow(page);
+
+  await context.close();
+  expect(errors).toEqual([]);
+});
+
+test("a tab that comes back the next day shows no amount of the day before", async ({ browser }) => {
+  const errors: string[] = [];
+  const context = await browser.newContext({ ...PHONE_390 });
+  const page = await context.newPage();
+  attachConsoleErrorCollector(page, errors);
+  await page.clock.setFixedTime(new Date(2026, 10, 30, 22, 0));
+  await page.routeWebSocket(/\/listen\/guest\/ws/, (ws) => {
+    ws.send(JSON.stringify({ type: "hello", language: "en", name: "English", sampleRate: 24_000 }));
+    ws.send(JSON.stringify({ type: "cost", shareMicroUsd: 50_000 }));
+  });
+  await page.goto(`${guestURL}?lang=en`);
+  await page.waitForSelector('body[data-wasm-ready="true"]', { timeout: 30_000 });
+  await page.locator('[data-role="guest-play"]').tap();
+  const device = page.locator('[data-role="guest-cost"]');
+  await expect(device).toContainText("This device's share today: about US$0.05");
+  await page.locator('[data-role="guest-play"]').tap();
+  await page.clock.setFixedTime(new Date(2026, 11, 1, 8, 0));
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await expect(device).toContainText("This device's share today: about US$0.00");
+
+  await context.close();
+  expect(errors).toEqual([]);
+});
+
+// Every connection's share starts at 0 on the server: the page adds it on top
+// of the day, also when the socket drops without a reload (review of C1).
+test("a reconnect adds its new share to the day's amount", async ({ browser }) => {
+  const errors: string[] = [];
+  const context = await browser.newContext({ ...PHONE_390 });
+  const page = await context.newPage();
+  attachConsoleErrorCollector(page, errors);
+  let connections = 0;
+  await page.routeWebSocket(/\/listen\/guest\/ws/, (ws) => {
+    connections += 1;
+    const cost = (shareMicroUsd: number) =>
+      ws.send(JSON.stringify({ type: "cost", shareMicroUsd }));
+    ws.send(JSON.stringify({ type: "hello", language: "en", name: "English", sampleRate: 24_000 }));
+    cost(0);
+    if (connections === 1) {
+      cost(60_000);
+      cost(100_000);
+      void ws.close({ code: 1001, reason: "restart" });
+    } else {
+      cost(50_000);
+    }
+  });
+  await page.goto(`${guestURL}?lang=en`);
+  await page.waitForSelector('body[data-wasm-ready="true"]', { timeout: 30_000 });
+  await page.locator('[data-role="guest-play"]').tap();
+  // 0.10 from the first connection (60 then 100 in all, not 160) + 0.05
+  await expect(page.locator('[data-role="guest-cost"]')).toContainText(
+    "This device's share today: about US$0.15",
+  );
+  expect(connections).toBe(2);
+
+  await context.close();
   expect(errors).toEqual([]);
 });
 

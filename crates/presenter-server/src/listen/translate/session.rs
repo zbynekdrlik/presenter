@@ -17,7 +17,6 @@
 //! day's minute cap, stops the session for good (the listeners are told).
 
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -29,7 +28,7 @@ use tokio::time::{Instant, MissedTickBehavior};
 
 use super::config::GeminiEnv;
 use super::conn::{self, ConnEvent, Outgoing};
-use super::stats::{DayMeter, MinuteStats, SegmentTimes, STALL_AFTER};
+use super::stats::{cost_nano_usd, CostMeter, DayMeter, MinuteStats, SegmentTimes, STALL_AFTER};
 use super::wire::{audio_message, classify_close, setup_message, CloseClass, ServerMessage};
 use super::{GuestPacket, Language, SessionState, StopReason, TARGET};
 use crate::listen::soniox::conn::Connector;
@@ -93,7 +92,8 @@ pub struct SessionIo {
     pub out: broadcast::Sender<GuestPacket>,
     pub state: watch::Sender<SessionState>,
     pub stop: watch::Receiver<bool>,
-    pub listeners: Arc<AtomicUsize>,
+    /// The listeners' count and their parts of the cost.
+    pub cost: CostMeter,
     pub times: SegmentTimes,
 }
 
@@ -121,7 +121,7 @@ struct Session {
     deps: SessionDeps,
     io_out: broadcast::Sender<GuestPacket>,
     state: watch::Sender<SessionState>,
-    listeners: Arc<AtomicUsize>,
+    cost: CostMeter,
     events_tx: mpsc::Sender<ConnEvent>,
     times: SegmentTimes,
     next_id: u32,
@@ -160,11 +160,11 @@ pub async fn run(language: Language, deps: SessionDeps, io: SessionIo) {
         out,
         state,
         mut stop,
-        listeners,
+        cost,
         times,
     } = io;
     let (events_tx, mut events) = mpsc::channel(256);
-    let mut session = Session::new(language, deps, out, state, listeners, events_tx, times);
+    let mut session = Session::new(language, deps, out, state, cost, events_tx, times);
     tracing::info!(target: TARGET, language = language.code, model = session.deps.env.model.as_str(), source_mic = session.deps.env.source_mic.as_str(), "guest translation session started");
     session.connect();
     let mut tick = tokio::time::interval(Duration::from_secs(1));
@@ -246,7 +246,7 @@ impl Session {
         deps: SessionDeps,
         io_out: broadcast::Sender<GuestPacket>,
         state: watch::Sender<SessionState>,
-        listeners: Arc<AtomicUsize>,
+        cost: CostMeter,
         events_tx: mpsc::Sender<ConnEvent>,
         times: SegmentTimes,
     ) -> Self {
@@ -255,7 +255,7 @@ impl Session {
             deps,
             io_out,
             state,
-            listeners,
+            cost,
             events_tx,
             times,
             next_id: 0,
@@ -500,6 +500,13 @@ impl Session {
     }
 
     fn on_message(&mut self, id: u32, message: ServerMessage, received: Instant) {
+        // Every connection's tokens are real cost, also those of one that is
+        // draining or already replaced (#999 C1).
+        if let Some(usage) = message.usage {
+            self.stats.input_tokens += usage.input_tokens;
+            self.stats.output_tokens += usage.output_tokens;
+            self.cost.add(cost_nano_usd(usage));
+        }
         let from_current = self.is(self.current.as_ref(), id);
         let from_next = self.is(self.next.as_ref(), id);
         let from_draining = self
@@ -763,7 +770,7 @@ impl Session {
     }
 
     fn summary(&mut self) {
-        let listeners = self.listeners.load(Ordering::SeqCst);
+        let listeners = self.cost.listeners();
         let connected = self.current.as_ref().is_some_and(|conn| conn.ready);
         let segments = self.times.take();
         self.stats

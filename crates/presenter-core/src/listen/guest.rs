@@ -31,6 +31,22 @@ pub fn guest_language(code: &str) -> Option<(&'static str, &'static str)> {
     GUEST_LANGUAGES.iter().copied().find(|(c, _)| *c == code)
 }
 
+/// Google's prices of `gemini-3.5-live-translate-preview` in billionths of a
+/// dollar, read on aistudio.google.com/docs/pricing on 30.11.2026: $3.50 in
+/// and $21.00 out per 1M audio tokens, 25 tokens per second of audio. The one
+/// place for them (#999 C1): the server's meter and the page's hourly price.
+/// Another model (`PRESENTER_LISTEN_GEMINI_MODEL`) or a new price list changes
+/// them here.
+pub const INPUT_NANO_USD_PER_TOKEN: u64 = 3_500;
+pub const OUTPUT_NANO_USD_PER_TOKEN: u64 = 21_000;
+const AUDIO_TOKENS_PER_SECOND: u64 = 25;
+const NANO_USD_PER_CENT: u64 = 10_000_000;
+
+/// What one language costs per hour of speech, in US cents (about $2.20).
+pub const HOUR_USD_CENTS: u32 =
+    (3_600 * AUDIO_TOKENS_PER_SECOND * (INPUT_NANO_USD_PER_TOKEN + OUTPUT_NANO_USD_PER_TOKEN)
+        / NANO_USD_PER_CENT) as u32;
+
 /// Why a language's session stopped for good.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -48,7 +64,9 @@ pub enum GuestStopReason {
 #[serde(tag = "state", rename_all = "camelCase")]
 pub enum GuestSessionState {
     Connecting,
-    /// Ready, the preacher is quiet: nothing is sent, nothing costs.
+    /// Ready, the preacher is quiet: nothing is sent, and Gemini reports no
+    /// tokens for the silence it streams (#999 FINDING C1: token counts,
+    /// not an invoice).
     Waiting,
     /// Ready, the preacher speaks.
     Live,
@@ -100,6 +118,14 @@ pub enum GuestWsMessage {
     Original { text: String },
     /// The model ended a turn.
     Turn,
+    /// What the translation costs (#999 C1), after the first `State`, then
+    /// on a change, at most every 5 s. Approximate, in USD as Google bills.
+    Cost {
+        /// This connection's part of the language's cost so far (it starts
+        /// at 0 again with every connection), in millionths of a dollar.
+        #[serde(rename = "shareMicroUsd")]
+        share_micro_usd: u32,
+    },
     /// Nobody can listen to this language now; the socket closes.
     Refused { reason: GuestRefusal },
 }
@@ -210,9 +236,17 @@ mod tests {
             .unwrap(),
             serde_json::json!({"type":"refused","reason":"noSource"})
         );
+        let cost = GuestWsMessage::Cost {
+            share_micro_usd: 36_750,
+        };
+        assert_eq!(
+            serde_json::to_value(&cost).unwrap(),
+            serde_json::json!({"type":"cost","shareMicroUsd":36_750})
+        );
         for message in [
             hello,
             stopped,
+            cost,
             GuestWsMessage::Text {
                 text: " they".into(),
             },
@@ -225,6 +259,9 @@ mod tests {
                 message
             );
         }
+        // An unknown type is an error the page logs and skips: a page from
+        // before `cost` (#999 C1) reads the new message the same way.
+        assert!(serde_json::from_str::<GuestWsMessage>(r#"{"type":"fromALaterServer"}"#).is_err());
         assert!(GuestSessionState::Live.is_ready());
         assert!(GuestSessionState::Waiting.is_ready());
         assert!(!GuestSessionState::Reconnecting.is_ready());

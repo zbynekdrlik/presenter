@@ -98,3 +98,9 @@ paths:
   The console's shows log `source="console"` and the device (`BibleShowSource::of_trigger_slide`,
   `client_device`). Check after a release:
   `journalctl -u presenter --since '-10 min' | grep -E 'presenter::bible::(show|lookup)'`.
+
+## Searching a service's journal from its start time
+
+`journalctl --since` cannot parse systemd's `ActiveEnterTimestamp` text (`Mon 2026-11-30 13:05:30 CET`).
+It prints one error line, so a count of panics in it reads 0 and proves nothing. Convert the time first
+(`date -d "$start" '+%F %T'`) and print the number of lines searched next to every "0 found".

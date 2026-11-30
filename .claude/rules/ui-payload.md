@@ -39,6 +39,10 @@ paths:
 - **Chrome offers brotli only on HTTPS and on loopback.** A phone on the LAN (plain http) gets the
   gzip sibling, the public host gets brotli, the E2E server (127.0.0.1) gets brotli. A LAN answer
   of `gzip` is correct, not a bug; `curl -H 'Accept-Encoding: br'` proves the `.br` branch.
+- **`wasm-opt -Oz --converge`** (#999 C1): measured on dev2 (binaryen 123, both settings on one trunk
+  wasm) raw 6 422 386 → 6 415 357, gzip 2 095 926 → 2 076 667, 19 s more; CI's binaryen is another version. Never
+  `--low-memory-unused` (another 13 kB of gzip): it assumes addresses below 1024 are unused, which
+  Rust does not promise.
 - **Size budget:** `check_ui_size_budget.py` in the build job counts raw, brotli and gzip;
   `ui_size_budget.json` is the first measurement + 5 %. Raising it is a reviewed edit with the
   measured numbers in the commit body.

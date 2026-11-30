@@ -9,7 +9,9 @@
 // `setupComplete` after the setup; for every audio message 100 ms of 24 kHz
 // s16le speech (a 440 Hz tone), the text fragment `Word<n> ` and a new
 // resumption handle; every 5th message also an `inputTranscription`
-// (`slovo<n> `, the Slovak original).
+// (`slovo<n> `, the Slovak original); every 50th (1 s of audio) also a
+// `usageMetadata` increment, as the #999 C1 probe saw it, with 40 times its
+// 25 + 25 tokens, so that the page's amount moves by whole cents in a test.
 
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -23,6 +25,9 @@ export type FakeGemini = {
   audioMessages: number;
   stop(): Promise<void>;
 };
+
+/** The tokens of one usage increment, in and out (US$0.0245 at Google's prices). */
+const USAGE_TOKENS = 1_000;
 
 /** 100 ms of a 440 Hz tone at 24 kHz, s16le, base64. */
 function speechChunk(): string {
@@ -61,6 +66,18 @@ export async function startFakeGemini(): Promise<FakeGemini> {
       send({ serverContent: { outputTranscription: { text: `Word${n} ` } } });
       if (n % 5 === 0) send({ serverContent: { inputTranscription: { text: `slovo${n} ` } } });
       send({ sessionResumptionUpdate: { newHandle: `h-${n}`, resumable: true } });
+      if (n % 50 === 0) {
+        send({
+          serverContent: {},
+          usageMetadata: {
+            promptTokenCount: USAGE_TOKENS,
+            responseTokenCount: USAGE_TOKENS,
+            totalTokenCount: 2 * USAGE_TOKENS,
+            promptTokensDetails: [{ modality: "AUDIO", tokenCount: USAGE_TOKENS }],
+            responseTokensDetails: [{ modality: "AUDIO", tokenCount: USAGE_TOKENS }],
+          },
+        });
+      }
     });
   });
 
