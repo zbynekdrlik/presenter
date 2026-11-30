@@ -93,6 +93,7 @@ mod log_budget;
 #[cfg(feature = "mock-integrations")]
 pub mod mock_integrations;
 mod osc;
+pub mod panic_policy;
 mod playback;
 mod resolume;
 pub mod router;
