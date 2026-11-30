@@ -118,6 +118,29 @@ class Sync(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertEqual(len(self.calls), 1)
 
+    def test_an_update_that_did_not_go_through_is_tried_again_by_the_next_run(self):
+        answers = {"u@a": ["81.2.69.160"] * 2, "u@b": ["151.101.1.69"] * 2}
+
+        def raising(args):
+            raise OSError("Cloudflare does not answer")
+
+        def check_fails(args):
+            return 0 if "--apply" in args else 1
+
+        for broken in (lambda args: 1, check_fails, raising):
+            with redirect_stdout(io.StringIO()):
+                try:
+                    self.assertEqual(es.sync(self.path, lambda t: answers[t], broken), 1)
+                except OSError:
+                    pass
+            # The old address stays saved: a saved new one would read "unchanged" for good.
+            self.assertEqual(self.saved(), CONFIG)
+            self.assertEqual(stat.S_IMODE(os.stat(self.path).st_mode), 0o600)
+        self.calls.clear()
+        code, _ = self.run_sync(answers)
+        self.assertEqual(code, 0)
+        self.assertEqual(self.calls, [["--config", self.path, "--apply"], ["--config", self.path]])
+
 
 if __name__ == "__main__":
     unittest.main()
