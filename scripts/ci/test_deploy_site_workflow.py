@@ -647,8 +647,8 @@ class PpReleaseTest(unittest.TestCase):
 
     def test_release_has_no_deploy_steps_of_its_own(self) -> None:
         jobs = load(RELEASE)["jobs"]
-        # #1011: the 443 check is a job of its own, and it deploys nothing.
-        self.assertEqual(set(jobs), {"build-release", "deploy-pp", "verify-https-pp"})
+        # #1011 / #852 C7a: the 443 and provider checks are jobs of their own that deploy nothing.
+        self.assertEqual(set(jobs), {"build-release", "deploy-pp", "verify-https-pp", "check-providers-pp"})
         self.assertNotIn("deploy-target", str(jobs["verify-https-pp"]))
         pp = jobs["deploy-pp"]
         self.assertEqual(pp["uses"], "./.github/workflows/deploy-site.yml")

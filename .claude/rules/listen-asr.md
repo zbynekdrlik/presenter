@@ -4,6 +4,7 @@ paths:
   - "crates/presenter-server/src/listen/asr.rs"
   - "crates/presenter-server/src/listen/providers.rs"
   - "crates/presenter-server/src/listen/providers/**"
+  - ".github/workflows/check-listen-providers.yml"
   - "scripts/deploy/check_listen_providers.py"
   - "scripts/deploy/test_check_listen_providers.py"
   - "crates/presenter-server/src/listen/transcription/**"
@@ -258,5 +259,6 @@ Plan: `docs/superpowers/plans/2026-11-14-listen-c3-soniox.md`. Provider facts, m
     under that lock may wait without a limit: the context read gets 2 s inside the provider's 10 s,
     then the fixed terms (WARN). Validate mode = 503, no connect.
   - **Text:** the key is removed BEFORE the text is cut to 200 characters, always on one line. The deploy
-    script makes it one line again and breaks up `##[` (no workflow command, old or new), and is the job's LAST step,
-    so a refused key skips no other step of that site.
+    script makes it one line again and breaks up `##[` (no workflow command, old or new).
+  - **Where it runs:** in a job of its own per site (`check-listen-providers.yml`) that no job needs. A
+    refused key fails no deploy, and a re-run deploys nothing (`deploy-workflow-ssh.md`, invariant 10).

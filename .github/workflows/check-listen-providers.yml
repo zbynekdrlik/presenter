@@ -1,0 +1,82 @@
+name: Check listening providers
+
+# #852 C7a: the live check of Soniox and Gemini on ONE site, called by deploy.yml (SNV, PRBA) and
+# release.yml (PP) as a job of its own after that site's deploy, which no other job needs. The
+# running version makes one short connection per provider, so a bad key or a removed model shows
+# here and not during a service. A failure (`rejected`, or no readable answer) makes the run red
+# but skips no deploy and no HTTPS check, and re-running this job deploys and restarts nothing.
+# Invariant 10 of scripts/ci/check_deploy_workflows.py pins these steps and the calls.
+on:
+  workflow_call:
+    inputs:
+      # The same values as the site's deploy job.
+      deploy_host:
+        type: string
+        required: true
+      deploy_user:
+        type: string
+        required: true
+      http_port:
+        type: string
+        required: true
+    secrets:
+      # The site's own deploy key, named by the caller: never another site's as a fallback.
+      deploy_ssh_key:
+        required: true
+
+jobs:
+  check:
+    name: Check the listening providers
+    runs-on: self-hosted
+    permissions:
+      contents: read
+    timeout-minutes: 5
+    steps:
+      # No `ref`: the run's own commit, the one its deploy checked out (on a re-run too).
+      - uses: actions/checkout@v4
+
+      # #795: ~/.ssh is shared by every job on the runner. This job never reads or writes it: its
+      # alias, key and known_hosts are in RUNNER_TEMP (emptied before and after each job), so it can
+      # neither break another job's `deploy-target` nor use an old one. The alias comes before the
+      # key scan all the same: after a failed scan it can only name this site.
+      - name: Set up SSH for the check
+        id: ssh_setup
+        env:
+          DEPLOY_HOST: ${{ inputs.deploy_host }}
+          DEPLOY_USER: ${{ inputs.deploy_user }}
+          DEPLOY_SSH_KEY: ${{ secrets.deploy_ssh_key }}
+        run: |
+          set -euo pipefail
+          umask 077
+          case "$DEPLOY_HOST" in '' | [!A-Za-z0-9]* | *[!A-Za-z0-9.-]*) echo "::error::bad deploy_host"; exit 1 ;; esac
+          case "$DEPLOY_USER" in '' | [!a-z]* | *[!a-z0-9-]*) echo "::error::bad deploy_user"; exit 1 ;; esac
+          if [ -z "$DEPLOY_SSH_KEY" ]; then echo "::error::the deploy SSH key of $DEPLOY_HOST is empty"; exit 1; fi
+          SSH_DIR="$RUNNER_TEMP/provider-check-ssh"
+          rm -rf "$SSH_DIR"
+          mkdir "$SSH_DIR"
+          cat > "$SSH_DIR/config" <<EOF
+          Host provider-check
+              HostName $DEPLOY_HOST
+              User $DEPLOY_USER
+              IdentityFile "$SSH_DIR/id"
+              IdentitiesOnly yes
+              UserKnownHostsFile "$SSH_DIR/known_hosts"
+              StrictHostKeyChecking yes
+              BatchMode yes
+              ConnectTimeout 10
+          EOF
+          printf '%s\n' "$DEPLOY_SSH_KEY" > "$SSH_DIR/id"
+          for attempt in 1 2 3 4 5; do
+            if ssh-keyscan -T 5 "$DEPLOY_HOST" > "$SSH_DIR/known_hosts" 2>/dev/null && [ -s "$SSH_DIR/known_hosts" ]; then
+              exit 0
+            fi
+            echo "ssh-keyscan attempt $attempt/5 failed, retrying in 3s..."
+            sleep 3
+          done
+          echo "::error::ssh-keyscan failed after 5 attempts. Cannot verify host."
+          exit 1
+
+      - name: Check the listening providers
+        env:
+          HTTP_PORT: ${{ inputs.http_port }}
+        run: python3 scripts/deploy/check_listen_providers.py "$RUNNER_TEMP/provider-check-ssh/config" provider-check "$HTTP_PORT"

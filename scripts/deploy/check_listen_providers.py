@@ -1,19 +1,23 @@
 #!/usr/bin/env python3
-"""The deploys' live check of the listening providers (#852 C7a).
+"""The live check of one site's listening providers after its deploy (#852 C7a).
 
-Usage: check_listen_providers.py <ssh host> <http port>
+Usage: check_listen_providers.py <ssh config file> <ssh host> <http port>
 
-Asks the new version on the host (POST /listen/providers/check). It makes one
+Run by check-listen-providers.yml, a job of its own per site: a failure makes the
+run red, but it fails no deploy job and skips no other job, and a re-run deploys
+and restarts nothing. The SSH config file is that job's own, never the shared
+~/.ssh/config (#795).
+
+Asks the running version on the host (POST /listen/providers/check). It makes one
 short connection per provider that has a key, with its own settings and no
-audio, so no key is needed here. Then, for each provider:
+audio, so no provider key is needed here. Then, for each provider:
   ok             a line (it does NOT prove that the account has a balance)
   notConfigured  a notice: the site has no key
-  rejected       an error, and the job fails: a person must fix the key, the
+  rejected       an error, and the check fails: a person must fix the key, the
                  model, the balance or the request
   unreachable    an error without a failure (the #760 rule): the network, a
                  timeout, a limit or a provider fault
-A missing or unreadable answer fails the job. Nothing is ever rolled back: the
-new version already runs.
+A missing or unreadable answer fails the check.
 """
 
 from __future__ import annotations
@@ -45,7 +49,7 @@ def annotate(level: str, text: str) -> None:
     print(f"::{level}::{one_line(text).replace('%', '%25')}")
 
 
-def ask(host: str, port: int) -> str:
+def ask(config: str, host: str, port: int) -> str:
     """The server's answer, asked on the host itself."""
     curl = (
         f"curl -sS --fail --noproxy '*' --max-time {CURL_SECONDS} "
@@ -53,7 +57,7 @@ def ask(host: str, port: int) -> str:
     )
     try:
         done = subprocess.run(
-            ["ssh", host, curl],
+            ["ssh", "-F", config, host, curl],
             stdin=subprocess.DEVNULL,
             capture_output=True,
             encoding="utf-8",
@@ -107,19 +111,20 @@ def show(report: dict[str, dict]) -> bool:
                 rejected = True
                 annotate(
                     "error",
-                    f"{what}: REJECTED, a person must fix it (the new version runs, nothing is rolled back): {said}",
+                    f"{what}: REJECTED, a person must fix it (the deploy is done, nothing is rolled back): {said}",
                 )
             case _:
-                annotate("error", f"{what}: unreachable, not failing the deploy (#760): {said}")
+                annotate("error", f"{what}: unreachable, not failing the check (#760): {said}")
     return rejected
 
 
 def main(args: list[str]) -> int:
-    if len(args) != 2 or args[0].startswith("-") or not (args[1].isascii() and args[1].isdigit()):
-        print("usage: check_listen_providers.py <ssh host> <http port>", file=sys.stderr)
+    if len(args) != 3 or not args[0] or args[1].startswith("-") or not (args[2].isascii() and args[2].isdigit()):
+        print("usage: check_listen_providers.py <ssh config file> <ssh host> <http port>", file=sys.stderr)
         return 2
+    config, host, port = args
     try:
-        report = read(ask(args[0], int(args[1])))
+        report = read(ask(config, host, int(port)))
     except CheckError as error:
         annotate("error", f"The listening providers could not be checked: {error}")
         return 1

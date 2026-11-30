@@ -4,6 +4,7 @@ paths:
   - ".github/workflows/deploy-site.yml"
   - ".github/workflows/pipeline.yml"
   - ".github/workflows/release.yml"
+  - ".github/workflows/check-listen-providers.yml"
   - ".github/workflows/import-data.yml"
   - "scripts/ci/check_deploy_workflows.py"
   - "scripts/deploy/ensure_cloudflared.sh"
@@ -75,11 +76,18 @@ the PREVIOUS job's alias — SNV prod (10.77.9.205). Harmless only because auth 
   is a "service deploy" by `systemctl enable ${{ env.SERVICE_NAME }}`: keep that `enable … && start`
   shape in a new deploy job, or it is not checked.
 
-- **"Check the listening providers (#852)" is the LAST step of deploy-site.yml** (#852 C7a): after the
-  health check and after everything else, so a refused provider key fails the job but skips no other
-  step of that site (`test_deploy_site_workflow.py` pins it). On SNV the failed job still skips the
-  jobs that need it (PRBA's deploy, `verify-https`). It runs `check_listen_providers.py` on the runner,
-  which asks the host itself over ssh, so no provider key is ever on the runner.
+- **The provider check is a job of its own per site** (invariant 10, #852 C7a): `check-providers`,
+  `check-providers-prba` (deploy.yml) and `check-providers-pp` (release.yml) call the one
+  `check-listen-providers.yml`. As a deploy-site.yml step, a refused provider key would fail SNV's
+  deploy job and skip PRBA's deploy and `verify-https`, and a re-run would deploy again.
+  - Each job needs ONLY its own site's deploy, has no `if`, and **no job may need it**. A new site
+    deploy needs its own check job.
+  - Host, user and port repeat the deploy job's values, and the checker fails when they differ. They
+    are not outputs of the deploy: GitHub's docs disagree on whether a called workflow can return its
+    own inputs, and only a real deploy could show it. The site's own SSH key is the only secret passed.
+  - **Its SSH never touches `~/.ssh`:** the `provider-check` alias, key and `known_hosts` are in the
+    job's `RUNNER_TEMP`, used with `ssh -F`. It can neither break another job's `deploy-target` nor use
+    an old one. The alias comes before the key scan all the same. No provider key is on the runner.
 - **The `PRESENTER_ACME_DNS_TOKEN` secret lives in one step only** (invariant 8, #1011): "Configure
   local HTTPS" of deploy-site.yml (`if: inputs.hardware`, before the start), equal to `TLS_STEP_ENV` /
   `TLS_STEP_RUN` in the checker. It writes the 0600 `tls.env` only when the site's `tls_name` is set, and

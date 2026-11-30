@@ -16,7 +16,7 @@ still unverified. Spec: `docs/superpowers/specs/2026-10-14-sermon-listening-inte
 | Code | server `listen/soniox/` (wire, machine, connection, session), `listen/asr.rs` (the `StreamingAsr` trait), `listen/transcription/` (supervisor) |
 | What is sent | the guest microphone only (`listen.transcription.guestMic`), 16 kHz mono `pcm_s16le`, only while the switch is on, a session runs and the guest speaks |
 | Price | $0.12 per streamed hour; the daily cap (Settings, default 240 min) counts connected time |
-| Live gate | after every SNV, PRBA and PP deploy ("Live gate" below, #852 C7a); it does not prove that the account has a balance |
+| Live gate | a separate job after every SNV, PRBA and PP deploy ("Live gate" below, #852 C7a); it does not prove that the account has a balance |
 
 ### Config sent (the measured one, spec §22.3)
 
@@ -79,10 +79,18 @@ basis of the 15 s stall rule).
 ## Live gate (#852 C7a)
 
 Soniox connects only when a mic is voiced and Gemini only when a guest listens,
-so a bad key or a removed model would otherwise show only during a service. The
-last step of every SNV, PRBA and PP deploy, "Check the listening providers
-(#852)" (`scripts/deploy/check_listen_providers.py`), asks the new version on
-the host: `POST /listen/providers/check`. The dev deploy has no such step.
+so a bad key or a removed model would otherwise show only during a service. So
+after its deploy, each site (SNV, PRBA, PP) has a job of its own: `check-providers`
+and `check-providers-prba` in deploy.yml, `check-providers-pp` in release.yml.
+All three call `check-listen-providers.yml`, whose script
+(`scripts/deploy/check_listen_providers.py`) asks the running version on the
+host: `POST /listen/providers/check`. The dev deploy has no such job.
+
+Each job needs only its own site's deploy, and no job needs it. So a failed check
+makes the run red, but it **fails no deploy job** and skips nothing: not PRBA's
+deploy, not an HTTPS check. After the cause is fixed, **re-run the failed job**:
+it deploys and restarts nothing and asks the version running then. A new key or
+model reaches a site only with its next deploy, so in that case deploy first.
 
 The server (`listen/providers.rs`) makes one short connection per provider that
 has a key, with the same URL, key, model, start message and error classes as
@@ -93,16 +101,13 @@ the sessions, and sends **no audio**:
  "gemini": {"result": "rejected", "model": "…", "error": "closed 1007 \"API key not valid. …\""}}
 ```
 
-| Result | Meaning | Deploy |
+| Result | Meaning | Check job |
 |---|---|---|
 | `ok` | the provider accepted the start (**not** that the account has a balance) | passes |
 | `notConfigured` | no key on this site, nothing was opened | a notice |
-| `rejected` | the key, model, balance or our request was refused | **fails**, after the new version already runs; nothing is rolled back |
+| `rejected` | the key, model, balance or our request was refused | **fails**; the deploy is done, nothing is rolled back |
 | `unreachable` | network, timeout (10 s), rate limit or quota, provider fault | an `::error::`, does not fail (#760) |
 | no or unreadable answer | | fails |
-
-On SNV a failure also stops the jobs that need that deploy: PRBA's deploy and
-the local HTTPS check.
 
 ### What each provider answers (raw probe 30.11.2026, #852 "FINDING C7a")
 

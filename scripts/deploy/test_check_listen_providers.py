@@ -81,7 +81,7 @@ class CheckListenProvidersTest(unittest.TestCase):
         for report in (self.report(refused, down), self.report(down, refused)):
             result = self.run_script(report)
             self.assertEqual(result.returncode, 1)
-            self.assertIn('REJECTED, a person must fix it (the new version runs, nothing is rolled back): 401', result.stdout)
+            self.assertIn('REJECTED, a person must fix it (the deploy is done, nothing is rolled back): 401', result.stdout)
             self.assertIn("unreachable", result.stdout)
 
     def test_no_answer_fails_and_names_the_reason(self) -> None:
