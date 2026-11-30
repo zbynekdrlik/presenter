@@ -501,7 +501,7 @@ async fn a_check_during_running_sessions_changes_neither_their_state_nor_their_m
     }));
     let meter = DayMeter::default();
     let translate = guest(&fake, Some(KEY), meter.clone());
-    let listener = translate.join(&listen, "en").ok().expect("joined");
+    let listener = translate.join(&listen, "en").expect("joined");
     listen.set_guest(translate);
     listen.set_providers(checks(
         SonioxConnector(Arc::clone(&mock)),
