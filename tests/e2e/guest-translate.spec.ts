@@ -8,6 +8,7 @@ import path from "node:path";
 import {
   REPO_ROOT,
   PHONE_390,
+  PHONE_LANDSCAPE,
   assertNoHorizontalOverflow,
   attachConsoleErrorCollector,
   deriveTestConfig,
@@ -225,6 +226,21 @@ async function deviceCost(page: Page): Promise<number | null> {
   return amount ? Number(amount[1]) : null;
 }
 
+/** The cost lines cover nothing: below the transcript, above the footer. */
+async function expectCostBelowTheTranscript(page: Page) {
+  const box = async (role: string) => {
+    const found = await page.locator(`[data-role="${role}"]`).boundingBox();
+    if (!found) throw new Error(`${role} is not on the page`);
+    return found;
+  };
+  const cost = await box("guest-cost");
+  const transcript = await box("guest-transcript");
+  expect(cost.height).toBeGreaterThan(0);
+  expect(cost.y).toBeGreaterThanOrEqual(transcript.y + transcript.height);
+  expect((await box("guest-version")).y).toBeGreaterThanOrEqual(cost.y + cost.height);
+  return cost;
+}
+
 // #999 C1 (owner 30.11.2026): the guest sees that the translation costs money.
 test("the page shows what the translation costs this device and keeps it over a reload", async ({ browser }, testInfo) => {
   const errors: string[] = [];
@@ -246,19 +262,10 @@ test("the page shows what the translation costs this device and keeps it over a 
     const first = (await deviceCost(page)) ?? 0;
     await expect.poll(() => deviceCost(page), { timeout: 30_000 }).toBeGreaterThan(first);
 
-    // calm and in the way of nothing: below the transcript, above the footer
+    // in the way of nothing, and on the screen
     await expect(page.locator('[data-role="guest-transcript"]')).toContainText("Word5");
-    const box = async (role: string) => {
-      const found = await page.locator(`[data-role="${role}"]`).boundingBox();
-      if (!found) throw new Error(`${role} is not on the screen`);
-      return found;
-    };
-    const cost = await box("guest-cost");
-    const transcript = await box("guest-transcript");
-    const foot = await box("guest-version");
-    expect(cost.y).toBeGreaterThanOrEqual(transcript.y + transcript.height);
-    expect(foot.y).toBeGreaterThanOrEqual(cost.y + cost.height);
-    expect(foot.y + foot.height).toBeLessThanOrEqual(PHONE_390.viewport.height);
+    const cost = await expectCostBelowTheTranscript(page);
+    expect(cost.y + cost.height).toBeLessThanOrEqual(PHONE_390.viewport.height);
     await assertNoHorizontalOverflow(page);
     await page.screenshot({ path: testInfo.outputPath("guest-cost-390.png") });
   } finally {
@@ -310,6 +317,34 @@ test("an unknown message is skipped and a server without costs shows none", asyn
   await expect(page.locator('[data-role="guest-cost-hour"]')).toHaveText("");
   await expect(page.locator('[data-role="guest-cost-device"]')).toHaveText("");
   expect(connections, "the stream was never reopened").toBe(1);
+
+  await context.close();
+  expect(errors).toEqual([]);
+});
+
+test("on a phone turned sideways the cost lines cover nothing and can be reached", async ({ browser }) => {
+  const errors: string[] = [];
+  const context = await browser.newContext({ ...PHONE_LANDSCAPE });
+  const page = await context.newPage();
+  attachConsoleErrorCollector(page, errors);
+  await page.routeWebSocket(/\/listen\/guest\/ws/, (ws) => {
+    ws.send(JSON.stringify({ type: "hello", language: "en", name: "English", sampleRate: 24_000 }));
+    ws.send(JSON.stringify({ type: "cost", shareNanoUsd: 36_750_000, hourUsdCents: 220 }));
+    for (let i = 0; i < 20; i += 1) {
+      ws.send(JSON.stringify({ type: "text", text: `Sentence ${i}. ` }));
+      ws.send(JSON.stringify({ type: "turn" }));
+    }
+  });
+  await page.goto(`${guestURL}?lang=en`);
+  await page.waitForSelector('body[data-wasm-ready="true"]', { timeout: 30_000 });
+  await page.locator('[data-role="guest-play"]').tap();
+  await expect(page.locator('[data-role="guest-cost-device"]')).toHaveText("This device's share today: about US$0.04");
+  await expect(page.locator('[data-role="guest-transcript"]')).toContainText("Sentence 19.");
+  await expectCostBelowTheTranscript(page);
+  // the short screen scrolls to them
+  await page.locator('[data-role="guest-cost"]').scrollIntoViewIfNeeded();
+  await expect(page.locator('[data-role="guest-cost"]')).toBeInViewport({ ratio: 1 });
+  await expectCostBelowTheTranscript(page);
 
   await context.close();
   expect(errors).toEqual([]);
