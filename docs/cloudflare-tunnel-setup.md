@@ -249,8 +249,13 @@ The server logs one ERROR a day for it, and one for an untrusted or held chain.
 dev2) reads only `.ai` and can only say that the AI is disconnected. Until
 airuleset has added `https.ok` and `https.problem`, a person has to look.
 
-**Release builds and crashes:** a panic ends the whole server, port 80 too, and
-systemd starts it again (`panic = "abort"`). What is known to make the ACME library
+**Release builds and crashes:** a panic in the certificate task or the HTTPS
+listener task ends only that task (#1011): the journal has an ERROR from
+`presenter::panic` and one from `presenter::https` (`a task of the local HTTPS
+stopped (port 80 is not affected)`), `/healthz` shows `https.state` `taskFailed`
+for a day, and the task starts again after 1 min, doubling up to 1 h. A panic
+anywhere else (also in a single HTTPS connection) still ends the whole server,
+port 80 too, and systemd starts it again. What is known to make the ACME library
 panic is refused before it gets there. A wait is stored before every question to
 the CA, so a crash cannot repeat at once. After a crash in the middle of an order,
 the journal has `the process ended during the last certificate attempt`, and

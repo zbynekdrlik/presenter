@@ -13,6 +13,9 @@ use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     setup_tracing();
+    // #1011: every panic is an ERROR line; outside a contained task (the
+    // supervised HTTPS tasks) it still ends the server, as `panic = "abort"` did.
+    presenter_server::panic_policy::install();
 
     init_ndi();
 
