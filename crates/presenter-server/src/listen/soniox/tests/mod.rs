@@ -4,7 +4,7 @@
 //! the 15 s stall are exact without waiting.
 
 mod conn;
-mod mock;
+pub(crate) mod mock;
 mod session;
 
 use std::sync::{Arc, Mutex};
@@ -21,14 +21,14 @@ use super::wire::DEFAULT_MODEL;
 use crate::listen::asr::{AsrEvent, AsrInput, AsrSessionConfig, StreamingAsr};
 use crate::listen::MicFrame;
 
-pub(super) const KEY: &str = "test-key-not-real";
+pub(crate) const KEY: &str = "test-key-not-real";
 /// Speech and room noise as the mic chain reports them.
 pub(super) const VOICED: f32 = -20.0;
 pub(super) const QUIET: f32 = -80.0;
 /// The third sample of every test frame: checks the byte order.
 pub(super) const MARKER: i16 = 0x1234;
 
-pub(super) fn env(key: Option<&str>) -> SonioxEnv {
+pub(crate) fn env(key: Option<&str>) -> SonioxEnv {
     SonioxEnv {
         url: "ws://127.0.0.1:9/transcribe-websocket".to_string(),
         key: key.map(str::to_string),

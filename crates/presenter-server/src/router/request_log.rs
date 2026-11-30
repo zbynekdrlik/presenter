@@ -388,12 +388,17 @@ mod tests {
             "/settings/features",
             "/listen/recorder",
             "/listen/mics/guest",
+            "/listen/providers/check",
         ] {
             assert!(
                 !is_quiet_request(&Method::GET, path),
                 "GET {path} must be logged"
             );
         }
+        assert!(
+            !is_quiet_request(&Method::POST, "/listen/providers/check"),
+            "the provider check (#852 C7a) is logged"
+        );
         assert!(is_quiet_request(&Method::POST, "/ndi/client-stats"));
         assert!(is_quiet_request(&Method::GET, "/healthz"));
         assert!(is_quiet_request(&Method::GET, "/ui-pkg/presenter_ui.js"));

@@ -169,6 +169,31 @@ async fn status_reports_key_state_without_the_key() {
 }
 
 #[tokio::test]
+async fn the_provider_check_answers_on_the_main_port_by_post_only() {
+    let state = AppState::in_memory().await.unwrap();
+    let (checks, connects) = crate::listen::providers::tests::refused_checks();
+    state.listen.set_providers(checks);
+    let app = build_router(state);
+    let uri = "/listen/providers/check";
+    let refused = |model: &str| json!({"result": "rejected", "model": model, "error": "the provider refused the upgrade with HTTP 401"});
+    for _ in 0..2 {
+        let (status, body) = send(&app, Method::POST, uri, Value::Null).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(
+            body,
+            json!({"soniox": refused("stt-rt-v6"), "gemini": refused("gemini-test-translate")})
+        );
+        assert_eq!(
+            connects.load(std::sync::atomic::Ordering::SeqCst),
+            2,
+            "one per provider, then reused"
+        );
+    }
+    let (status, _) = send(&app, Method::GET, uri, Value::Null).await;
+    assert_eq!(status, StatusCode::METHOD_NOT_ALLOWED);
+}
+
+#[tokio::test]
 async fn the_context_reads_todays_sermon_references_and_active_tip_terms() {
     let state = AppState::in_memory().await.unwrap();
     let today = state.listen.today();

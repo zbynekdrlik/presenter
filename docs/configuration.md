@@ -302,6 +302,10 @@ way from the canonical text kept in the checker (`LISTEN_STEP_ENV` /
 other step or in a job-level `env`. An edit of the step is made in the checker
 and the three workflows together.
 
+The last step of every SNV, PRBA and PP deploy checks these keys and models live
+(`POST /listen/providers/check`, #852 C7a; not a balance): "Live gate" in
+`docs/listen-providers.md`.
+
 The dev deploy copies prod's database and then deletes the rows
 `listen.transcription`, `listen.session` and `listen.usage` (with
 `listen.recorder`): a dev server never inherits prod's switch, start override or

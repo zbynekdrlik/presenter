@@ -5,13 +5,16 @@
 //! C3-7: `PUT /listen/transcription` (the paid switch, guest mic, daily cap;
 //! 422 with the Slovak rule) and `PUT /listen/session` (today's choice
 //! `on` / `off` / `auto`); both answer with `ListenStatus.transcription`.
+//! C7a: `POST /listen/providers/check`, the deploys' live check of the two cloud
+//! providers (never on the guest listener; 503 in validate mode).
 
 use super::integrations::extract_actor;
 use super::AppError;
+use crate::listen::providers::ProvidersReport;
 use crate::state::AppState;
 use axum::extract::State;
-use axum::http::HeaderMap;
-use axum::routing::{get, put};
+use axum::http::{HeaderMap, StatusCode};
+use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use presenter_core::listen::mics::{MicConfig, MicsValidationError};
 use presenter_core::listen::recorder::{RecorderSetting, RecorderToggle};
@@ -31,6 +34,7 @@ pub fn router() -> Router<AppState> {
         .route("/listen/ws", get(super::listen_ws::listen_websocket))
         .route("/listen/transcription", put(put_transcription))
         .route("/listen/session", put(put_session))
+        .route("/listen/providers/check", post(check_providers))
 }
 
 /// `PUT /listen/session` body.
@@ -38,6 +42,17 @@ pub fn router() -> Router<AppState> {
 #[serde(rename_all = "camelCase")]
 struct SessionChoice {
     mode: SessionMode,
+}
+
+#[instrument(skip_all)]
+async fn check_providers(State(state): State<AppState>) -> Result<Json<ProvidersReport>, AppError> {
+    let report = state.check_listen_providers().await?;
+    report.map(Json).ok_or_else(|| {
+        AppError::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            anyhow::anyhow!("v režime validate sa poskytovatelia nekontrolujú"),
+        )
+    })
 }
 
 #[instrument(skip_all)]
@@ -118,7 +133,7 @@ mod tests {
     use super::*;
     use crate::router::build_router;
     use axum::body::Body;
-    use axum::http::{Method, Request, StatusCode};
+    use axum::http::{Method, Request};
     use presenter_core::audio::vban::VbanSampleType;
     use presenter_core::audio::vban_encode::{tone, VbanEncoder};
     use presenter_core::listen::mics::LISTEN_MICS_KEY;

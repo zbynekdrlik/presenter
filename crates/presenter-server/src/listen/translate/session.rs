@@ -29,7 +29,9 @@ use tokio::time::{Instant, MissedTickBehavior};
 use super::config::GeminiEnv;
 use super::conn::{self, ConnEvent, Outgoing};
 use super::stats::{cost_nano_usd, CostMeter, DayMeter, MinuteStats, SegmentTimes, STALL_AFTER};
-use super::wire::{audio_message, classify_close, setup_message, CloseClass, ServerMessage};
+use super::wire::{
+    audio_message, classify_close, classify_status, setup_message, CloseClass, ServerMessage,
+};
 use super::{GuestPacket, Language, SessionState, StopReason, TARGET};
 use crate::listen::soniox::conn::Connector;
 use crate::listen::{should_log_event, MicChunk};
@@ -707,10 +709,9 @@ impl Session {
             return;
         }
         self.current = None;
-        match status {
-            Some(401 | 403) => self.stop(StopReason::Key),
-            Some(400 | 404) => self.stop(StopReason::Model),
-            _ => {
+        match classify_status(status) {
+            Some(reason) => self.stop(reason),
+            None => {
                 tracing::warn!(target: TARGET, language = self.language.code, conn = id, status, error, "Gemini connection failed");
                 self.schedule_retry();
             }

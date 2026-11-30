@@ -12,7 +12,7 @@
 //! `listen::guest`.
 
 pub(crate) mod config;
-mod conn;
+pub(crate) mod conn;
 pub(crate) mod session;
 pub(crate) mod stats;
 #[cfg(test)]
@@ -160,6 +160,11 @@ impl GuestTranslate {
             meter: DayMeter::default(),
             today: local_today,
         })
+    }
+
+    /// The settings the sessions run with (the provider check, #852 C7a).
+    pub(crate) fn env(&self) -> &GeminiEnv {
+        &self.inner.deps.env
     }
 
     /// The guests' public hostname (`PRESENTER_GUEST_HOST`, the QR page only).

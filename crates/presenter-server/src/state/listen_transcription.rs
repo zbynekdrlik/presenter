@@ -12,7 +12,7 @@
 
 use async_trait::async_trait;
 use chrono::NaiveDate;
-use presenter_core::listen::context::{reference_term, ContextInputs};
+use presenter_core::listen::context::{context_terms, reference_term, ContextInputs};
 use presenter_core::listen::transcription::{
     next_override, validate_transcription_change, SessionMode, SessionOverride,
     TranscriptionSetting, TranscriptionStatus, UsageRow, SESSION_KEY, TRANSCRIPTION_KEY, USAGE_KEY,
@@ -22,7 +22,8 @@ use serde::de::DeserializeOwned;
 
 use super::interpreter_tips::TipScope;
 use super::AppState;
-use crate::listen::transcription::{TranscriptionStore, ASR_TARGET};
+use crate::listen::providers::ProvidersReport;
+use crate::listen::transcription::{read_context, TranscriptionStore, ASR_TARGET};
 
 impl AppState {
     /// A stored row; absent or corrupt (WARN) = `None`.
@@ -144,6 +145,19 @@ impl AppState {
         drop(save);
         self.listen.transcription_decided_on(generation).await;
         Ok(self.listen_status().transcription)
+    }
+
+    /// `POST /listen/providers/check` (#852 C7a), with the Soniox context a
+    /// session starting now would get. `None` in validate mode: the
+    /// schema probe never contacts a provider.
+    pub(crate) async fn check_listen_providers(&self) -> anyhow::Result<Option<ProvidersReport>> {
+        if !self.startup_mode().starts_integrations() {
+            return Ok(None);
+        }
+        let state = self.clone();
+        let today = self.listen.today();
+        let context = async move { context_terms(&read_context(&state, today).await) };
+        Ok(Some(self.listen.providers().check(context).await?))
     }
 
     /// The references of today's sermons, in sermon and item order.

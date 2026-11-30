@@ -10,5 +10,5 @@ pub(crate) mod conn;
 pub(crate) mod machine;
 pub(crate) mod session;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 pub(crate) mod wire;

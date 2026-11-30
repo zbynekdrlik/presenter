@@ -22,7 +22,7 @@ use tokio::task::AbortHandle;
 use super::config::SonioxEnv;
 use super::conn::{self, ConnCommand, Connector, TlsConnector};
 use super::machine::{Action, ConnectKind, Input, MachineConfig, Report, SonioxCore};
-use super::wire::{config_message, redact, SonioxConfig};
+use super::wire::redact;
 use crate::listen::asr::{
     AsrEvent, AsrInput, AsrSession, AsrSessionConfig, StreamingAsr, EVENT_CAPACITY, INPUT_CAPACITY,
 };
@@ -250,11 +250,7 @@ impl Driver {
             req,
             self.reports_tx.clone(),
         );
-        let config = config_message(&SonioxConfig {
-            model: self.env.model.clone(),
-            context: self.cfg.context.clone(),
-            endpoint_delay_ms: self.env.endpoint_delay_ms,
-        });
+        let config = self.env.start_message(self.cfg.context.clone());
         // An unbounded send fails only once the task ended; its report
         // tells the machine.
         let _ = commands.send(ConnCommand::Config(config));

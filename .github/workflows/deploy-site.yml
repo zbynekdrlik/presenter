@@ -1025,9 +1025,9 @@ jobs:
 
       # #850 O1: a systemd drop-in (or an EnvironmentFile) that sets RUST_LOG replaces the unit's
       # value — the old SNV ableset-debug.conf hid the request log and let every SQL statement
-      # through. The RUNNING process must carry the committed unit's RUST_LOG. It is the job's
-      # LAST step on purpose: a mismatch must never skip the smoke test, the AI check, the NDI
-      # self-heal or cloudflared (the #675 ordering lesson).
+      # through. The RUNNING process must carry the committed unit's RUST_LOG. It runs after
+      # everything the site needs on purpose: a mismatch must never skip the smoke test, the AI
+      # check, the NDI self-heal or cloudflared (the #675 ordering lesson).
       - name: Verify effective RUST_LOG (#850 O1)
         run: |
           set -euo pipefail
@@ -1046,3 +1046,11 @@ jobs:
             exit 1
           fi
           echo "Running RUST_LOG matches the unit: $expected"
+
+      # #852 C7a: one short connection per listening provider (Soniox, Gemini), made by the new
+      # version itself, so a bad key or a removed model shows here and not during a service.
+      # `rejected` fails the job, `unreachable` is an ::error:: without a failure (the #760 rule),
+      # a missing answer fails; nothing is rolled back. It is the job's LAST step on purpose: a
+      # refused key must never skip another step of this site.
+      - name: Check the listening providers (#852)
+        run: python3 scripts/deploy/check_listen_providers.py deploy-target ${{ env.HTTP_PORT }}

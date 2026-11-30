@@ -22,7 +22,8 @@ RELEASE = ROOT / ".github/workflows/release.yml"
 
 # The SNV deploy job's steps before #918 (deploy.yml at d0381c73), in order, plus
 # "Ensure the service user" (#929), "Enforce EEE off on wired NICs (rig PC)" (#988)
-# "Configure listening transcription" (#852 C3-8) and "Configure local HTTPS" (#1011).
+# "Configure listening transcription" (#852 C3-8), "Configure local HTTPS" (#1011) and
+# "Check the listening providers (#852)" (C7a).
 SNV_STEPS = [
     "Check out the private Bible modules (#859)",
     "Download build artifacts",
@@ -55,6 +56,7 @@ SNV_STEPS = [
     "Import Bible translations",
     "Deploy Companion module",
     "Verify effective RUST_LOG (#850 O1)",
+    "Check the listening providers (#852)",
 ]
 
 HARDWARE_STEPS = [
@@ -132,6 +134,20 @@ class DeploySiteWorkflowTest(unittest.TestCase):
         self.assertIn("Require the seeded database", names)
         self.assertLess(names.index("Require the seeded database"), names.index("Backup database"))
         self.assertIn("Configure the PRBA tunnel (skipped if vars unset)", names)
+
+    def test_every_site_checks_the_listening_providers_last(self) -> None:
+        """#852 C7a: after the health check, and last, so a refused key skips no other step."""
+        name = "Check the listening providers (#852)"
+        for job, workflow in (("deploy", DEPLOY), ("deploy-prba", DEPLOY), ("deploy-pp", RELEASE)):
+            names = self.names_for(job, workflow)
+            self.assertEqual(names[-1], name, job)
+            self.assertIn("Verify deployment", names)
+        check = step(name)
+        self.assertEqual(set(check), {"name", "run"})
+        self.assertEqual(
+            check["run"],
+            "python3 scripts/deploy/check_listen_providers.py deploy-target ${{ env.HTTP_PORT }}",
+        )
 
     def test_prba_runs_after_snv(self) -> None:
         needs = load(DEPLOY)["jobs"]["deploy-prba"]["needs"]

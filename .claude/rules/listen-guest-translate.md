@@ -52,6 +52,9 @@ engine: "FINDING R2" (`gemini-3.5-live-translate-preview`, 3.2–3.6 s phrase-en
   `PRESENTER_LISTEN_GEMINI_CONTEXT`) took "Newlevel Church" from 0/36 to 36/36 on Slovak TTS clips and
   removed "veríme" → "in Rome" and "zbor" → "choir" (#999 comment "FINDING L6c"). It also improves the
   INPUT transcription. Keep only public facts in it (the repo is public).
+- The deploys' provider check (#852 C7a, `listen/providers.rs`) opens one extra connection, without
+  audio, outside the registry and the meters. It shares `wire::classify_status` / `classify_close` with
+  the session; its rules are in `listen-asr.md`. The guest listener answers 404 to its route.
 - Parallel sessions on one key: past the account's concurrency quota the server closes **1011 "You
   exceeded your current quota"** right after the setup (6 at once did; 4 languages is our cap) →
   `Retry`, the back-off.

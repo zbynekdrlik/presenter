@@ -75,6 +75,11 @@ the PREVIOUS job's alias — SNV prod (10.77.9.205). Harmless only because auth 
   is a "service deploy" by `systemctl enable ${{ env.SERVICE_NAME }}`: keep that `enable … && start`
   shape in a new deploy job, or it is not checked.
 
+- **"Check the listening providers (#852)" is the LAST step of deploy-site.yml** (#852 C7a): after the
+  health check and after everything else, so a refused provider key fails the job but skips no other
+  step of that site (`test_deploy_site_workflow.py` pins it). On SNV the failed job still skips the
+  jobs that need it (PRBA's deploy, `verify-https`). It runs `check_listen_providers.py` on the runner,
+  which asks the host itself over ssh, so no provider key is ever on the runner.
 - **The `PRESENTER_ACME_DNS_TOKEN` secret lives in one step only** (invariant 8, #1011): "Configure
   local HTTPS" of deploy-site.yml (`if: inputs.hardware`, before the start), equal to `TLS_STEP_ENV` /
   `TLS_STEP_RUN` in the checker. It writes the 0600 `tls.env` only when the site's `tls_name` is set, and

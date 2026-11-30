@@ -104,3 +104,6 @@ paths:
 `journalctl --since` cannot parse systemd's `ActiveEnterTimestamp` text (`Mon 2026-11-30 13:05:30 CET`).
 It prints one error line, so a count of panics in it reads 0 and proves nothing. Convert the time first
 (`date -d "$start" '+%F %T'`) and print the number of lines searched next to every "0 found".
+- **`POST /listen/providers/check` is logged (#852 C7a):** a deploy asks once, so it is never in the quiet
+  lists. Its results are on `presenter::listen::providers`: INFO for `ok` / `notConfigured`, WARN for
+  `rejected` / `unreachable`.
