@@ -261,4 +261,5 @@ Plan: `docs/superpowers/plans/2026-11-14-listen-c3-soniox.md`. Provider facts, m
   - **Text:** the key is removed BEFORE the text is cut to 200 characters, always on one line. The deploy
     script makes it one line again and breaks up `##[` (no workflow command, old or new).
   - **Where it runs:** in a job of its own per site (`check-listen-providers.yml`) that no job needs. A
-    refused key fails no deploy, and a re-run deploys nothing (`deploy-workflow-ssh.md`, invariant 10).
+    refused key fails no deploy, and re-running only that job deploys nothing (`deploy-workflow-ssh.md`,
+    invariant 10).

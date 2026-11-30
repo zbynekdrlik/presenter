@@ -4,7 +4,7 @@ name: Check listening providers
 # release.yml (PP) as a job of its own after that site's deploy, which no other job needs. The
 # running version makes one short connection per provider, so a bad key or a removed model shows
 # here and not during a service. A failure (`rejected`, or no readable answer) makes the run red
-# but skips no deploy and no HTTPS check, and re-running this job deploys and restarts nothing.
+# but skips no deploy and no HTTPS check, and re-running only this job deploys and restarts nothing.
 # Invariant 10 of scripts/ci/check_deploy_workflows.py pins these steps and the calls.
 on:
   workflow_call:

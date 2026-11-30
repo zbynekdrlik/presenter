@@ -215,8 +215,8 @@ jobs:
           TLS_ADDRESS: ${{ vars.PP_TLS_CHECK_ADDRESS }}
         run: bash scripts/deploy/check_local_https.sh
 
-  # #852 C7a: Soniox and Gemini, asked by the running PP version. Nothing may need this job, and a
-  # re-run deploys nothing. Host, user and port are the deploy job's values
+  # #852 C7a: Soniox and Gemini, asked by the running PP version. Nothing may need this job, and
+  # re-running only it deploys nothing. Host, user and port are the deploy job's values
   # (check_deploy_workflows.py, invariant 10).
   check-providers-pp:
     name: Listening providers on PP (#852)

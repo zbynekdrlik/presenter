@@ -1,5 +1,5 @@
-//! The live check of the two listening providers (#852 C7a), run by the
-//! deploys (`POST /listen/providers/check`, `scripts/deploy/
+//! The live check of the two listening providers (#852 C7a), run after each
+//! site's deploy (`POST /listen/providers/check`, `scripts/deploy/
 //! check_listen_providers.py`): Soniox connects only when a mic is voiced and
 //! Gemini only when a guest listens, so without it a bad key or a removed
 //! model would show only during a service.
@@ -48,8 +48,9 @@ use super::translate::wire::{self as gemini_wire, CloseClass};
 const TARGET: &str = "presenter::listen::providers";
 /// The longest check of one provider; both run at the same time.
 const CHECK_TIMEOUT: Duration = Duration::from_secs(10);
-/// The longest wait for the Soniox context (a busy database): part of the
-/// check's limit, and never reported as Soniox not answering.
+/// The longest wait for the Soniox context (a busy database), then the fixed
+/// terms are sent. It is part of [`CHECK_TIMEOUT`], so Soniox may then have
+/// only 8 s to answer.
 const CONTEXT_TIMEOUT: Duration = Duration::from_secs(2);
 /// A result (good or bad) answers the calls of this long after it.
 const REUSE: Duration = Duration::from_secs(60);

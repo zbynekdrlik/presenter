@@ -182,7 +182,7 @@ jobs:
         run: bash scripts/deploy/check_local_https.sh
 
   # #852 C7a: Soniox and Gemini, asked by the running SNV version. Nothing may need this job: a
-  # refused provider key must not skip PRBA's deploy or verify-https. A re-run deploys nothing.
+  # refused provider key must not skip PRBA's deploy or verify-https. Re-running only it deploys nothing.
   # Host, user and port are the deploy job's values (check_deploy_workflows.py, invariant 10).
   check-providers:
     name: Listening providers on SNV (#852)

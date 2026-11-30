@@ -88,9 +88,15 @@ host: `POST /listen/providers/check`. The dev deploy has no such job.
 
 Each job needs only its own site's deploy, and no job needs it. So a failed check
 makes the run red, but it **fails no deploy job** and skips nothing: not PRBA's
-deploy, not an HTTPS check. After the cause is fixed, **re-run the failed job**:
-it deploys and restarts nothing and asks the version running then. A new key or
-model reaches a site only with its next deploy, so in that case deploy first.
+deploy, not an HTTPS check.
+
+After the cause is fixed, **re-run only the check job** (its own re-run button, or
+`gh run rerun --job <job id>`). That deploys and restarts nothing, and it asks the
+version running then. "Re-run all jobs" deploys again, and "Re-run failed jobs"
+also runs any deploy that failed. Do it when no Deploy run is running or waiting:
+it is not known whether a re-run joins that queue, where it could cancel a waiting
+deploy. A new key or model reaches a site only with its next deploy, so in that
+case deploy first.
 
 The server (`listen/providers.rs`) makes one short connection per provider that
 has a key, with the same URL, key, model, start message and error classes as

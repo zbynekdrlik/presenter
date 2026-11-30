@@ -5,8 +5,8 @@
 //! C3-7: `PUT /listen/transcription` (the paid switch, guest mic, daily cap;
 //! 422 with the Slovak rule) and `PUT /listen/session` (today's choice
 //! `on` / `off` / `auto`); both answer with `ListenStatus.transcription`.
-//! C7a: `POST /listen/providers/check`, the deploys' live check of the two cloud
-//! providers (never on the guest listener; 503 in validate mode).
+//! C7a: `POST /listen/providers/check`, the live check of the two cloud providers
+//! after a deploy (never on the guest listener; 503 in validate mode).
 
 use super::integrations::extract_actor;
 use super::AppError;

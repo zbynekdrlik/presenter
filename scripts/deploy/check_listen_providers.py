@@ -4,8 +4,8 @@
 Usage: check_listen_providers.py <ssh config file> <ssh host> <http port>
 
 Run by check-listen-providers.yml, a job of its own per site: a failure makes the
-run red, but it fails no deploy job and skips no other job, and a re-run deploys
-and restarts nothing. The SSH config file is that job's own, never the shared
+run red, but it fails no deploy job and skips no other job, and re-running only
+that job deploys and restarts nothing. The SSH config file is that job's own, never the shared
 ~/.ssh/config (#795).
 
 Asks the running version on the host (POST /listen/providers/check). It makes one
