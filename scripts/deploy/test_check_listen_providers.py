@@ -32,7 +32,7 @@ class CheckListenProvidersTest(unittest.TestCase):
         ssh.chmod(0o755)
 
     def run_script(
-        self, stdout: str | bytes, code: int = 0, stderr: str = "", args: tuple[str, ...] = ("deploy-target", "8081")
+        self, stdout: str | bytes, code: int = 0, stderr: str = "", args: tuple[str, ...] = ("/own/config", "provider-check", "8081")
     ) -> subprocess.CompletedProcess[str]:
         data = stdout if isinstance(stdout, bytes) else stdout.encode()
         (self.dir / "stdout").write_bytes(data)
@@ -55,8 +55,8 @@ class CheckListenProvidersTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertNotIn("::", result.stdout)
         self.assertEqual(result.stdout.count("does not prove a balance"), 2)
-        host, command = (self.dir / "args").read_text(encoding="utf-8").splitlines()
-        self.assertEqual(host, "deploy-target")
+        *ssh_args, command = (self.dir / "args").read_text(encoding="utf-8").splitlines()
+        self.assertEqual(ssh_args, ["-F", "/own/config", "provider-check"])
         self.assertIn("-X POST http://localhost:8081/listen/providers/check", command)
         self.assertIn("--fail", command)
         self.assertIn("--max-time 30", command)
@@ -144,7 +144,13 @@ class CheckListenProvidersTest(unittest.TestCase):
             self.assertNotIn("##[", result.stdout)
 
     def test_wrong_arguments_are_refused(self) -> None:
-        for args in ((), ("deploy-target",), ("deploy-target", "80; id"), ("-oProxyCommand=id", "80")):
+        for args in (
+            (),
+            ("provider-check", "80"),
+            ("", "provider-check", "80"),
+            ("/own/config", "provider-check", "80; id"),
+            ("/own/config", "-oProxyCommand=id", "80"),
+        ):
             with self.subTest(args=args):
                 self.assertEqual(self.run_script(self.report(), args=args).returncode, 2)
                 self.assertFalse((self.dir / "args").exists())

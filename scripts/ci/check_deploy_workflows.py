@@ -93,6 +93,19 @@ until that swap step, ``<deploy dir>/ingest_bibles`` and
    The secret is in no other step, job key or workflow key, and nothing
    around the step traces or replaces its shell.
 
+10. The live check of the listening providers (#852 C7a,
+   ``check_listen_providers.py``) runs only in the reusable workflow
+   ``check-listen-providers.yml``, never in a deploy job: a refused provider
+   key must not skip another site's deploy or an HTTPS check, and a re-run
+   must deploy nothing. Every job that calls ``deploy-site.yml`` has exactly
+   one job that calls it: that one ``needs`` only the deploy job, has no
+   condition, takes the same host, user and port and the site's own SSH key,
+   and no job needs it. The workflow itself (its one job: checkout of the
+   run's commit, SSH setup, check) never touches the runner's shared
+   ``~/.ssh`` or ``deploy-target``: its ``provider-check`` alias, key and
+   ``known_hosts`` are in the job's own ``RUNNER_TEMP``, the alias written
+   before the key scan (#795).
+
 Usage: check_deploy_workflows.py [WORKFLOW.yml ...]
        (default: every .github/workflows/*.yml)
 Exit 0 when clean, 1 on any violation (each printed as a GitHub ::error::).
@@ -268,6 +281,21 @@ esac
         + _PIPE.replace("<ARGS>", "service"),
     },
 ]
+
+# #852 C7a: the live check of the listening providers, a job of its own.
+SITE_USES = "./.github/workflows/deploy-site.yml"
+PROVIDER_WORKFLOW = "check-listen-providers.yml"
+PROVIDER_USES = f"./.github/workflows/{PROVIDER_WORKFLOW}"
+PROVIDER_SCRIPT_RE = re.compile(r"(?<!\w)check_listen_providers\.py\b")
+PROVIDER_INPUTS = ("deploy_host", "deploy_user", "http_port")
+PROVIDER_CHECKOUT = {"uses": "actions/checkout@v4"}
+PROVIDER_SSH_DIR = 'SSH_DIR="$RUNNER_TEMP/provider-check-ssh"'
+PROVIDER_ALIAS_RE = re.compile(r'cat\s+>\s*"\$SSH_DIR/config"[^\n]*\n\s*Host\s+provider-check\s*$', re.MULTILINE)
+PROVIDER_RUN = (
+    'python3 scripts/deploy/check_listen_providers.py "$RUNNER_TEMP/provider-check-ssh/config" provider-check "$HTTP_PORT"'
+)
+# The shared SSH files, the deploys' alias, or an ssh that does not name its config.
+SHARED_SSH_RE = re.compile(r"\.ssh\b|\bdeploy-target\b|(?<![\w./-])(?:ssh|scp|sftp|rsync)\s")
 
 # Words that run a LATER word as the command:
 # wrapper -> (options that take an argument, positional words before the command).
@@ -744,6 +772,90 @@ def check_workflow_tunnel_secret(workflow: str, document: dict[Any, Any]) -> lis
     return []
 
 
+def _needs(spec: dict[str, Any]) -> list[str]:
+    needs = spec.get("needs") or []
+    return [needs] if isinstance(needs, str) else [str(need) for need in needs]
+
+
+def _provider_call_problems(check: dict[str, Any], sites: dict[str, dict[str, Any]]) -> list[str]:
+    """What is wrong with one call of the provider check workflow."""
+    problems: list[str] = []
+    extra = set(check) - {"name", "needs", "uses", "with", "secrets"}
+    if extra:
+        problems.append(f"has the keys {sorted(extra)}: it runs after every deploy of its site, without a condition")
+    needs = _needs(check)
+    if len(needs) != 1 or needs[0] not in sites:
+        return [*problems, f"needs {needs}: it must need exactly one job, the deploy of its own site"]
+    site = sites[needs[0]].get("with") or {}
+    if check.get("with") != {name: site.get(name) for name in PROVIDER_INPUTS}:
+        problems.append(f"its `with` must be exactly {', '.join(PROVIDER_INPUTS)} with the values of the job `{needs[0]}`")
+    key = "DEPLOY_SSH_KEY_PP" if site.get("site") == "PP" else "DEPLOY_SSH_KEY"
+    if check.get("secrets") != {"deploy_ssh_key": f"${{{{ secrets.{key} }}}}"}:
+        problems.append(f"its only secret must be deploy_ssh_key = the site's own secrets.{key}")
+    return problems
+
+
+def check_provider_calls(workflow: str, jobs: dict[Any, Any]) -> list[Violation]:
+    """Invariant 10: one provider check per site deploy, and nothing needs it."""
+    specs = {str(job): spec for job, spec in jobs.items() if isinstance(spec, dict)}
+    sites = {job: spec for job, spec in specs.items() if spec.get("uses") == SITE_USES}
+    checks = {job: spec for job, spec in specs.items() if spec.get("uses") == PROVIDER_USES}
+    found = [(job, problem) for job, spec in checks.items() for problem in _provider_call_problems(spec, sites)]
+    for job, spec in specs.items():
+        needed = sorted(set(_needs(spec)) & set(checks))
+        if needed:
+            found.append((job, f"needs {needed}: a failed provider check would skip it"))
+    for site in sites:
+        count = sum(site in _needs(spec) for spec in checks.values())
+        if count != 1:
+            found.append((site, f"has {count} provider checks ({PROVIDER_USES}), it must have exactly one"))
+    return [Violation(workflow, job, "job", f"{problem} (#852 C7a)") for job, problem in found]
+
+
+def _provider_setup_problems(step: dict[str, Any]) -> list[str]:
+    problems: list[str] = []
+    script = _script(step)
+    if set(step) != {"name", "id", "env", "run"} or step.get("id") != "ssh_setup":
+        problems.append("must have exactly name, id (ssh_setup), env and run")
+    if PROVIDER_SSH_DIR not in script.splitlines() or script.count("SSH_DIR=") != 1:
+        problems.append(f"must set {PROVIDER_SSH_DIR} once: the job's own files, not the runner's shared ones")
+    alias = PROVIDER_ALIAS_RE.search(script)
+    keyscan = KEYSCAN_RE.search(script)
+    if alias is None:
+        problems.append('must write the `Host provider-check` alias with `cat > "$SSH_DIR/config"`')
+    elif keyscan is None or keyscan.start() < alias.start():
+        problems.append("must write the alias before ssh-keyscan (#795)")
+    return problems
+
+
+def check_provider_steps(workflow: str, job: str, spec: dict[str, Any], document: dict[Any, Any]) -> list[Violation]:
+    """Invariant 10: where the provider check runs, and how it uses SSH."""
+    steps = [step for step in spec.get("steps") or [] if isinstance(step, dict)]
+    if os.path.basename(workflow) != PROVIDER_WORKFLOW:
+        return [
+            Violation(workflow, job, _step_name(step, index), f"runs check_listen_providers.py outside {PROVIDER_WORKFLOW}: a refused provider key would fail this job and skip the jobs that need it (#852 C7a)")
+            for index, step in enumerate(steps)
+            if PROVIDER_SCRIPT_RE.search(_script(step))
+        ]
+    found: list[tuple[str, str]] = []
+    if len(document.get("jobs") or {}) != 1 or set(spec) != {"name", "runs-on", "permissions", "timeout-minutes", "steps"}:
+        found.append(("job", "must be the workflow's only job, with name, runs-on, permissions, timeout-minutes and steps"))
+    if spec.get("runs-on") != "self-hosted" or spec.get("permissions") != {"contents": "read"}:
+        found.append(("job", "must run on self-hosted, like the deploys, with contents: read only"))
+    found.extend(("job", f"runs under {trace}: a traced or replaced shell prints the key") for trace in _trace_settings("job", spec) + _trace_settings("workflow", document))
+    if len(steps) != 3 or steps[0] != PROVIDER_CHECKOUT:
+        found.append(("steps", f"must be the checkout of the run's commit ({PROVIDER_CHECKOUT}), the SSH setup and the check"))
+        return [Violation(workflow, job, name, f"{problem} (#852 C7a)") for name, problem in found]
+    setup, check = steps[1], steps[2]
+    found.extend((_step_name(setup, 1), problem) for problem in _provider_setup_problems(setup))
+    if set(check) != {"name", "env", "run"} or str(check["run"]).strip() != PROVIDER_RUN:
+        found.append((_step_name(check, 2), f"must have exactly name, env and run, and run: {PROVIDER_RUN}"))
+    for index, step in enumerate(steps):
+        if SHARED_SSH_RE.search(_script(step)):
+            found.append((_step_name(step, index), "touches the runner's shared SSH files or `deploy-target`, or runs ssh itself: another job's alias could be broken or used (#795)"))
+    return [Violation(workflow, job, name, f"{problem} (#852 C7a)") for name, problem in found]
+
+
 def check_workflow(path: str, document: Any) -> list[Violation]:
     if not isinstance(document, dict):
         return []
@@ -751,8 +863,10 @@ def check_workflow(path: str, document: Any) -> list[Violation]:
     on_dev_push = _runs_on_dev_push(document)
     violations: list[Violation] = check_workflow_secret(path, document)
     violations.extend(check_workflow_tunnel_secret(path, document))
+    violations.extend(check_provider_calls(path, jobs))
     for job, spec in jobs.items():
         if isinstance(spec, dict):
+            violations.extend(check_provider_steps(path, str(job), spec, document))
             violations.extend(check_job(path, str(job), spec))
             violations.extend(check_staged_tools(path, str(job), spec))
             violations.extend(check_runner_image(path, str(job), spec))
