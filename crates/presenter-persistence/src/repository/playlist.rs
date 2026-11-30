@@ -4,8 +4,8 @@ use crate::entities::{
 use chrono::Utc;
 use presenter_core::{playlist::PlaylistEntryKind, Playlist, PlaylistId, PresentationId};
 use sea_orm::{
-    sea_query::Expr, sea_query::OnConflict, ColumnTrait, ConnectionTrait, EntityTrait,
-    PaginatorTrait, QueryFilter, QueryOrder, Set, TransactionTrait,
+    sea_query::Expr, sea_query::OnConflict, ColumnTrait, ConnectionTrait, DbErr, EntityTrait,
+    PaginatorTrait, QueryFilter, QueryOrder, Set, SqlErr, TransactionTrait,
 };
 use std::collections::{HashMap, HashSet};
 use tracing::instrument;
@@ -13,6 +13,20 @@ use uuid::Uuid;
 
 use super::util::{parse_uuid, to_domain_playlist, to_domain_playlist_entry, RepositoryError};
 use super::Repository;
+
+/// Two playlists never share a name (`idx_playlists_name_unique`): a 409.
+const PLAYLIST_NAME_TAKEN: &str = "Playlist s týmto názvom už existuje";
+
+/// The database itself refuses a taken name, so no other request can take it
+/// between a check and the write.
+fn name_taken(err: DbErr) -> anyhow::Error {
+    match err.sql_err() {
+        Some(SqlErr::UniqueConstraintViolation(_)) => {
+            RepositoryError::Conflict(PLAYLIST_NAME_TAKEN).into()
+        }
+        _ => err.into(),
+    }
+}
 
 impl Repository {
     #[instrument(skip_all)]
@@ -53,7 +67,10 @@ impl Repository {
             name: Set(name.to_string()),
             created_at: Set(Utc::now().into()),
         };
-        playlist::Entity::insert(active).exec(&self.db).await?;
+        playlist::Entity::insert(active)
+            .exec(&self.db)
+            .await
+            .map_err(name_taken)?;
         if show_in_dashboard {
             self.set_playlist_favorite_internal(playlist_id, true)
                 .await?;
@@ -69,7 +86,8 @@ impl Repository {
             .col_expr(playlist::Column::Name, Expr::value(name))
             .filter(playlist::Column::Id.eq(playlist_id.to_string()))
             .exec(&self.db)
-            .await?;
+            .await
+            .map_err(name_taken)?;
         Ok(())
     }
 
