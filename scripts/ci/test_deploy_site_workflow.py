@@ -637,6 +637,53 @@ class PpReleaseTest(unittest.TestCase):
         self.assertIn("Environment=DANTE_SUBNET=10.77.7.0/24", hardware_part)
         self.assertIn("Environment=PRESENTER_LISTEN_DANTE_IFACE=enp2s0.70", hardware_part)
 
+    def test_only_pp_names_its_dante_device(self) -> None:
+        """#1017: SNV and PP can meet on one Dante network, so their names must differ."""
+        self.assertEqual(pp_inputs().get("dante_name"), "presenter-listen-pp")
+        for job in ("deploy", "deploy-prba"):
+            self.assertNotIn("dante_name", call_inputs(job))
+        self.assertEqual(load(SITE)[True]["workflow_call"]["inputs"]["dante_name"]["default"], "")
+        self.assertEqual(step("Deploy systemd service")["env"]["DANTE_NAME"], "${{ inputs.dante_name }}")
+        # The device's own state file (its name, its subscriptions) is never touched.
+        for text in (SITE, DEPLOY, RELEASE):
+            self.assertNotIn("dante-listen.toml", text.read_text(encoding="utf-8"))
+
+    def test_the_dante_dropin_holds_the_interface_and_a_valid_name_only(self) -> None:
+        run = run_of("Deploy systemd service")
+        start = run.index("# #852: the Dante VLAN interface")
+        script = run[start:run.index("printf '[Service]\\nEnvironment=PRESENTER_ANDROID_STAGE_URL")]
+        script = script.replace("${{ env.SERVICE_NAME }}", "presenter")
+        self.assertNotIn("${{", script)
+        iface = "[Service]\nEnvironment=PRESENTER_LISTEN_DANTE_IFACE=enp2s0.70\n"
+        with tempfile.TemporaryDirectory() as folder:
+            fake = Path(folder, "ssh")
+            fake.write_text('#!/bin/sh\nprintf %s "$2" > "$OUT.cmd"\ncat > "$OUT"\n', encoding="utf-8")
+            fake.chmod(0o755)
+            out = Path(folder, "dropin")
+
+            def write(name: str) -> subprocess.CompletedProcess[str]:
+                out.unlink(missing_ok=True)
+                env = {"PATH": f"{folder}:{os.environ['PATH']}", "OUT": str(out), "DANTE_NAME": name}
+                return subprocess.run(["bash", "-c", "set -euo pipefail\n" + script], env=env,
+                                      stdin=subprocess.DEVNULL, capture_output=True, text=True, check=False)
+
+            for name, expected in (
+                ("", iface),
+                ("presenter-listen-pp", iface + "Environment=PRESENTER_LISTEN_DANTE_NAME=presenter-listen-pp\n"),
+                ("a" * 31, iface + f"Environment=PRESENTER_LISTEN_DANTE_NAME={'a' * 31}\n"),
+            ):
+                done = write(name)
+                self.assertEqual(done.returncode, 0, (name, done.stderr))
+                self.assertEqual(out.read_text(encoding="utf-8"), expected)
+                command = Path(f"{out}.cmd").read_text(encoding="utf-8")
+                self.assertIn("/etc/systemd/system/presenter.service.d/dante-listen.conf", command)
+                self.assertNotIn("presenter-listen-pp", command, "a value never reaches the remote command")
+            for name in ("a" * 32, "a b", "a\nExecStart=/bin/x", "a_b", "á", 'a"b', "%n", "$(id)", "-a", "a-"):
+                done = write(name)
+                self.assertNotEqual(done.returncode, 0, name)
+                self.assertIn("::error::dante_name", done.stdout)
+                self.assertFalse(out.exists(), "nothing is written")
+
     def test_every_hardware_site_names_its_stage_and_sync_urls(self) -> None:
         for inputs in (call_inputs("deploy"), pp_inputs()):
             self.assertTrue(str(inputs["stage_url"]).startswith("${{ vars."), inputs["site"])
