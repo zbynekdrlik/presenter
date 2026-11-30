@@ -637,11 +637,11 @@ class PpReleaseTest(unittest.TestCase):
         self.assertIn("Environment=DANTE_SUBNET=10.77.7.0/24", hardware_part)
         self.assertIn("Environment=PRESENTER_LISTEN_DANTE_IFACE=enp2s0.70", hardware_part)
 
-    def test_only_pp_names_its_dante_device(self) -> None:
-        """#1017: SNV and PP can meet on one Dante network, so their names must differ."""
+    def test_each_hardware_site_names_its_dante_device_after_itself(self) -> None:
+        """#1017, #1019: SNV and PP meet on one Dante network; every name carries its site (owner 30.11)."""
         self.assertEqual(pp_inputs().get("dante_name"), "presenter-listen-pp")
-        for job in ("deploy", "deploy-prba"):
-            self.assertNotIn("dante_name", call_inputs(job))
+        self.assertEqual(call_inputs("deploy").get("dante_name"), "presenter-listen-snv")
+        self.assertNotIn("dante_name", call_inputs("deploy-prba"), "PRBA has no Dante device")
         self.assertEqual(load(SITE)[True]["workflow_call"]["inputs"]["dante_name"]["default"], "")
         self.assertEqual(step("Deploy systemd service")["env"]["DANTE_NAME"], "${{ inputs.dante_name }}")
         # The device's own state file (its name, its subscriptions) is never touched.
