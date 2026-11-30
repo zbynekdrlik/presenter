@@ -131,6 +131,18 @@ class CheckListenProvidersTest(unittest.TestCase):
             self.assertEqual(len(commands), 1, result.stdout)
             self.assertNotIn("%0A", result.stdout)
 
+    def test_text_from_outside_never_holds_the_old_command_form(self) -> None:
+        """The runner also reads `##[command]` in the middle of a line."""
+        text = "bad ##[error]forged ####[warning]x"
+        refused = {"result": "rejected", "model": text, "error": text}
+        for result in (
+            self.run_script(self.report(refused, {**OK, "model": text})),
+            self.run_script(text),
+            self.run_script("", code=1, stderr=text),
+        ):
+            self.assertIn("forged", result.stdout)
+            self.assertNotIn("##[", result.stdout)
+
     def test_wrong_arguments_are_refused(self) -> None:
         for args in ((), ("deploy-target",), ("deploy-target", "80; id"), ("-oProxyCommand=id", "80")):
             with self.subTest(args=args):

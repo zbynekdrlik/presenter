@@ -1,5 +1,6 @@
 //! The provider check (#852 C7a) against the scripted Soniox and Gemini
-//! servers, with the answers the raw probe saw (FINDING C7a). The paused clock
+//! servers. The accepted, bad key and bad model answers are the raw probe's
+//! (FINDING C7a); the other cases say where theirs come from. The paused clock
 //! makes the 10 s limit and the 60 s reuse exact.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -98,6 +99,18 @@ pub(crate) fn refused_checks() -> (ProviderChecks, Arc<AtomicUsize>) {
     (checks(count(), count(), Some(KEY)), connects)
 }
 
+/// A check both scripted providers accept, and the start message Soniox got
+/// (the endpoint's context test).
+pub(crate) fn accepted_checks() -> (ProviderChecks, impl Fn() -> String) {
+    let mock = MockSoniox::new(vec![accepted()]);
+    let checks = checks(
+        SonioxConnector(Arc::clone(&mock)),
+        GeminiConnector(FakeGemini::new(vec![])),
+        Some(KEY),
+    );
+    (checks, move || mock.texts(0)[0].1.clone())
+}
+
 /// The check of both providers against these connectors.
 fn checks(
     soniox: impl Connector + 'static,
@@ -178,14 +191,18 @@ async fn an_accepted_start_is_ok_on_both_and_no_audio_is_sent() {
 
 #[tokio::test(start_paused = true)]
 async fn soniox_refusals_are_rejected_with_its_own_words() {
-    // the answers of the raw probe; the 402 has the recorded fields (27.11.2026,
+    // the raw probe's answers in full; the 402 has the recorded fields (27.11.2026,
     // from the text-to-speech socket), so it only proves how such an answer is read
     for (code, kind, message) in [
-        (401, "unauthenticated", "Incorrect API key provided."),
+        (
+            401,
+            "unauthenticated",
+            "Incorrect API key provided. You can get an API key at https://console.soniox.com",
+        ),
         (
             400,
             "model_not_available",
-            "The requested model is not available.",
+            "The requested model is not available. See https://soniox.com/docs/stt/models for the list of supported models.",
         ),
         (
             402,
@@ -269,7 +286,7 @@ async fn gemini_closes_are_read_by_what_they_say() {
         ),
         (
             1008,
-            "models/x is not found for API version v1beta",
+            "models/gemini-dummy-not-real is not found for API version v1beta, or is not supported for bidiGenerateContent. Call ModelSe",
             Outcome::Rejected,
         ),
         // the recorded limit of parallel sessions: it names no balance
@@ -444,6 +461,43 @@ async fn one_check_at_a_time_and_its_result_is_reused_for_60_seconds() {
     assert_eq!((mock.connects(), fake.connects()), (2, 2));
 }
 
+fn context_read_without_a_key() -> ContextTerms {
+    panic!("the context was read without a key")
+}
+
+/// A busy database must neither hold the check (and every caller waiting for
+/// it) nor be reported as a provider that does not answer.
+#[tokio::test(start_paused = true)]
+async fn a_context_that_is_never_read_leaves_the_fixed_terms() {
+    let capture = Capture::install();
+    let mock = MockSoniox::new(vec![accepted()]);
+    let stuck = checks(
+        SonioxConnector(Arc::clone(&mock)),
+        GeminiConnector(FakeGemini::new(vec![])),
+        Some(KEY),
+    );
+    let never = std::future::pending::<ContextTerms>();
+    let report = tokio::time::timeout(CHECK_TIMEOUT, stuck.check(never))
+        .await
+        .expect("answered within the limit of one provider")
+        .unwrap();
+    assert_eq!(report.soniox.result, Outcome::Ok);
+    assert_eq!(report.gemini.result, Outcome::Ok);
+    let fixed = presenter_core::listen::context::context_terms(&ContextInputs::default());
+    assert_eq!(
+        mock.texts(0)[0].1,
+        soniox_env(Some(KEY)).start_message(fixed)
+    );
+    assert_eq!(capture.events_with_message("fixed terms only").len(), 1);
+    // without a Soniox key the context is not even read
+    let no_key = checks(Hang, Hang, None);
+    let report = no_key
+        .check(async { context_read_without_a_key() })
+        .await
+        .expect("the check did not panic");
+    assert_eq!(report.soniox.result, Outcome::NotConfigured);
+}
+
 struct NoStore;
 
 #[async_trait]
@@ -512,6 +566,11 @@ async fn a_check_during_running_sessions_changes_neither_their_state_nor_their_m
     speak(&listen, 12).await;
     tokio::time::sleep(Duration::from_millis(50)).await;
 
+    // `DayMeter` shows whole minutes: one more chunk (20 ms) now shows
+    let sent_ms = 20 * fake.messages().len() as u64;
+    assert_eq!(sent_ms, 1_200);
+    assert!(meter.spend(today(), 60_000 - sent_ms - 1));
+
     let snapshot = || {
         let listened: usize = mock.audio(0).iter().map(|(_, bytes)| bytes.len()).sum();
         (
@@ -529,6 +588,7 @@ async fn a_check_during_running_sessions_changes_neither_their_state_nor_their_m
     assert_eq!(before.2, SessionState::Live);
     assert!(before.3 > 0, "the session has a cost: {}", before.3);
     assert!(before.4 > 0, "the session timed its chunks");
+    assert_eq!(before.6 .0, 0, "1 ms below the first minute");
     assert_eq!((mock.connects(), fake.connects()), (1, 1));
 
     let report = listen.providers().check(async { context() }).await.unwrap();
@@ -545,6 +605,7 @@ async fn a_check_during_running_sessions_changes_neither_their_state_nor_their_m
     assert_eq!(after.2, SessionState::Live);
     assert_eq!(after.6 .1 - before.6 .1, 5 * 3_200, "Soniox heard 500 ms");
     assert_eq!(after.5 - before.5, 25, "Gemini heard 25 chunks");
+    assert_eq!(after.6 .0, 1, "the cap counts the session's own chunks");
     assert!(mock.audio(1).is_empty());
     assert_eq!(fake.audio_samples()[1], 0);
     assert_eq!((mock.connects(), fake.connects()), (2, 2));
