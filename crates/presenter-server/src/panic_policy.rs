@@ -96,7 +96,8 @@ mod tests {
                 .enable_all()
                 .build()
                 .expect("runtime");
-            let joined = runtime.block_on(tokio::spawn(async { panic!("an NDI loop bug") }));
+            let joined =
+                runtime.block_on(async { tokio::spawn(async { panic!("an NDI loop bug") }).await });
             println!("SURVIVED {}", joined.is_err());
             return;
         }
@@ -124,8 +125,9 @@ mod tests {
                 .enable_all()
                 .build()
                 .expect("runtime");
-            let joined =
-                runtime.block_on(tokio::spawn(contained(async { panic!("a renewal bug") })));
+            let joined = runtime.block_on(async {
+                tokio::spawn(contained(async { panic!("a renewal bug") })).await
+            });
             let panicked = joined.is_err_and(|error| error.is_panic());
             println!("SURVIVED panicked={panicked}");
             return;
