@@ -55,7 +55,10 @@
   font-size: 14px;
 }
 .guest__language:disabled { opacity: 0.45; }
-.guest__player { display: flex; flex-direction: column; flex: 1; min-height: 0; gap: 12px; }
+/* The player never shrinks below its parts: on a screen too short for them
+   the page scrolls, so nothing is drawn over the transcript or the cost
+   lines (#999 C1). The transcript counts as 160 px there, never as its text. */
+.guest__player { display: flex; flex-direction: column; flex: 1 0 auto; gap: 12px; }
 .guest__controls { display: flex; align-items: center; gap: 14px; }
 .guest__play {
   flex: none;
@@ -94,7 +97,7 @@
 }
 .guest__small input { width: 20px; height: 20px; }
 .guest__transcript {
-  flex: 1;
+  flex: 1 0 160px;
   min-height: 160px;
   overflow-y: auto;
   padding: 12px 14px;
@@ -111,13 +114,6 @@ body:not([data-original="true"]) .guest__original { display: none; }
 .guest__empty { margin: 0; color: var(--guest-muted); font-size: 16px; }
 .guest__cost { color: var(--guest-muted); font-size: 13px; line-height: 1.4; }
 .guest__cost p { margin: 0; }
-/* Too short for everything (a phone turned sideways): the parts keep their
-   height and the page scrolls, so nothing is drawn over the transcript or
-   the cost lines (#999 C1). The tallest phone layout needs about 550 px. */
-@media (max-height: 560px) {
-  .guest__player { flex: none; }
-  .guest__transcript { flex: none; height: 160px; }
-}
 .guest__foot { padding: 10px 0; color: var(--guest-muted); font-size: 12px; text-align: center; }
 
 .guest-qr {

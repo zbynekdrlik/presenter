@@ -431,11 +431,15 @@ fn on_message(page: Page, listening: &Rc<RefCell<Listening>>, message: GuestWsMe
 }
 
 /// The phone woke up again: resume the audio and take the wake lock again
-/// (a browser releases it when the page is hidden).
+/// (a browser releases it when the page is hidden). The cost line is read
+/// again, playing or not: it may be another day.
 fn watch_visibility(page: Page, listening: Rc<RefCell<Listening>>) {
     let document = crate::utils::window::document();
     let on_change = Closure::<dyn FnMut()>::new(move || {
         let visible = !crate::utils::window::document().hidden();
+        if visible {
+            page.cost.notify();
+        }
         if !visible || !page.playing.get_untracked() {
             return;
         }

@@ -187,7 +187,8 @@ engine: "FINDING R2" (`gemini-3.5-live-translate-preview`, 3.2–3.6 s phrase-en
   carries the message: with many listeners a share is only cents. `DayCost` (`state/guest.rs`, stored
   as `presenter:guest-cost`) adds only what is new on this connection (`hello` resets the base) to the
   larger of the page's and the stored amount, so two tabs add up and blocked storage still works; a
-  new local day starts at 0. Version mismatch: an unknown message type is logged with `console.log`
+  new local day starts at 0 (a page that becomes visible again reads the date again; one left visible
+  over midnight changes with its next `cost`). Version mismatch: an unknown message type is logged with `console.log`
   and skipped, never a reconnect (old page, new server); without `cost` nothing is shown (new page,
   old server). Never turn that parse error into a console error or a closed stream.
 - E2E hooks: `body[data-guest-chunks]` (speech frames received), `body[data-guest-played]` (samples
@@ -225,3 +226,7 @@ engine: "FINDING R2" (`gemini-3.5-live-translate-preview`, 3.2–3.6 s phrase-en
 - **Guest page layout:** the root `html` is `overflow: hidden`, so `.guest` needs a fixed `height: 100dvh` (never only
   `min-height`): otherwise the `flex: 1` transcript grows below the screen and neither scrolls nor follows (PP
   29.11.2026). The phone test in `guest-translate.spec.ts` adds 80 lines and checks the box stays on the screen.
+  On a screen too short for everything (sideways, 320x568) `.guest` scrolls (#999 C1): the player never
+  shrinks (`flex: 1 0 auto`) and the transcript's flex BASIS is a fixed `160px`. With an `auto` basis it
+  grows to its text (the PP bug), with a shrinking player the footer covers the cost lines. No
+  screen-height media query: the needed height depends on how the text wraps.
