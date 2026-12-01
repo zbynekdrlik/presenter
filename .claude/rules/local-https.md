@@ -81,8 +81,9 @@ tunnel. Runbook (activation, checks, ROLLBACK): `docs/cloudflare-tunnel-setup.md
   object with a usable newNonce. serde reads instant-acme's directory from an array too and skips a field
   `serde_json::Value` cannot hold (`1e999`); both reached its `.expect`.
 - **Expiry:** `certificateExpiring` from `CertInfo::warn_at` (due + 1/18 of the lifetime; the latest due
-  date leaves 1/6, so at least 1/9 is left), with one ERROR a day. **Nobody receives it yet:** airuleset's
-  watchdog job 47 reads only `.ai.connected` and its text is about the AI. Never put it into `.ai`.
+  date leaves 1/6, so at least 1/9 is left), with one ERROR a day. Nobody is told, on purpose
+  (owner 1.12.2026, airuleset#1414: our web UIs run unattended like fohmixer; there is no probe,
+  alarm or ticket). The state lives on `/healthz` and in the journal. Never put it into `.ai`.
 - **When it is renewed is never a fixed number of days** (lifetimes are getting shorter). It is a random
   moment of the CA's ARI window (RFC 9773, asked every 6 h), at the latest with a sixth of the lifetime
   left. Without ARI: when a third is left. The order names the old certificate (`replaces`); every second
