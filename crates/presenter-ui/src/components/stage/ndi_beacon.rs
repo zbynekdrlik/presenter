@@ -131,7 +131,9 @@ pub(super) struct InboundVideoStats {
     fps: Option<f64>,
     pub(super) jitter_buffer_ms: Option<f64>,
     freeze_count: Option<f64>,
-    frames_dropped: Option<f64>,
+    pub(super) frames_dropped: Option<f64>,
+    /// `framesReceived` (#1021: the half-rate monitor's expected rate).
+    pub(super) frames_received: Option<f64>,
     codec: Option<String>,
     // #509 (T0) device-capability probe: the field T4's true server→display
     // metric would read, plus the inbound-rtp report's OWN Unix-epoch timestamp
@@ -173,6 +175,7 @@ pub(super) fn extract_inbound_video(report: &JsValue) -> InboundVideoStats {
                 jb_emitted = get("jitterBufferEmittedCount").as_f64();
                 out.freeze_count = get("freezeCount").as_f64();
                 out.frames_dropped = get("framesDropped").as_f64();
+                out.frames_received = get("framesReceived").as_f64();
                 codec_id = get("codecId").as_string();
                 out.estimated_playout = get("estimatedPlayoutTimestamp").as_f64();
                 out.report_ts = get("timestamp").as_f64();
@@ -288,7 +291,11 @@ async fn post_client_stats(
         "clockRttMs": clock_offset.map(|(_, r)| r),
     })
     .to_string();
+    post_beacon_body(body).await;
+}
 
+/// POST one JSON body to `/ndi/client-stats`. Fire-and-forget; errors ignored.
+async fn post_beacon_body(body: String) {
     let init = leptos::web_sys::RequestInit::new();
     init.set_method("POST");
     init.set_body(&JsValue::from_str(&body));
@@ -304,6 +311,23 @@ async fn post_client_stats(
     if let Some(window) = leptos::web_sys::window() {
         let _ = JsFuture::from(window.fetch_with_request(&request)).await;
     }
+}
+
+/// #1021: tell the server this display restarts a half-rate WHEP session, so
+/// the journal shows each such reconnect (one WARN line server-side, keyed by
+/// `reconnectReason`). Fire-and-forget, like every beacon.
+pub(super) fn post_reconnect_report(source_id: &str, inbound: &InboundVideoStats, reason: &str) {
+    let body = serde_json::json!({
+        "sourceId": source_id,
+        "displayId": display_id(),
+        "profile": profile_mode_name(profile_mode_is_compat()),
+        "framesDecoded": inbound.frames_decoded,
+        "framesDropped": inbound.frames_dropped,
+        "framesReceived": inbound.frames_received,
+        "reconnectReason": reason,
+    })
+    .to_string();
+    spawn_local(post_beacon_body(body));
 }
 
 #[cfg(test)]

@@ -202,6 +202,27 @@ pub(crate) struct NdiClientStatsBeacon {
     /// (typically hardware-accelerated). `None` when unsupported by the
     /// WebView.
     pub power_efficient_decoder: Option<bool>,
+    /// (#1021, interim) Set ONLY on the one report a display sends when it
+    /// restarts a half-rate WHEP session (receives ~30 fps, decodes ~15,
+    /// drops the rest): why, with the rates and the reconnect count. Logged
+    /// as its own WARN line instead of the ordinary INFO beacon.
+    pub reconnect_reason: Option<String>,
+}
+
+/// #1021: ONE WARN line per half-rate WHEP session a display restarted, so the
+/// journal shows every such reconnect (`grep 'half-rate WHEP'`).
+fn log_half_rate_reconnect(beacon: &NdiClientStatsBeacon, reason: &str) {
+    tracing::warn!(
+        display_id = beacon.display_id.as_deref(),
+        source_id = %beacon.source_id,
+        profile = beacon.profile.as_deref(),
+        screen = beacon.screen.as_deref(),
+        frames_decoded = ?beacon.frames_decoded,
+        frames_dropped = ?beacon.frames_dropped,
+        frames_received = ?beacon.frames_received,
+        reconnect_reason = reason,
+        "NDI stage display restarts a half-rate WHEP session (#1021)"
+    );
 }
 
 /// Classification of a display's `estimatedPlayoutTimestamp` for the #509 (T0)
@@ -275,6 +296,10 @@ pub(crate) fn classify_playout(
 /// answerable from data (fps, jitter buffer, freezes per display).
 #[instrument(skip_all)]
 pub(crate) async fn ndi_client_stats(Json(beacon): Json<NdiClientStatsBeacon>) -> StatusCode {
+    if let Some(reason) = beacon.reconnect_reason.as_deref() {
+        log_half_rate_reconnect(&beacon, reason);
+        return StatusCode::NO_CONTENT;
+    }
     let playout_class =
         classify_playout(beacon.estimated_playout_timestamp, beacon.report_timestamp).as_str();
     tracing::info!(
@@ -620,6 +645,38 @@ mod tests {
     /// manager attached depending on whether libndi is loadable on the host.
     async fn fresh_state() -> AppState {
         AppState::in_memory().await.expect("in-memory AppState")
+    }
+
+    /// #1021: a stage display that restarts a half-rate WHEP session says so
+    /// in ONE WARN line carrying the reason, not in the ordinary INFO beacon.
+    #[tokio::test]
+    async fn a_half_rate_reconnect_beacon_is_one_warn_line_with_its_reason() {
+        let capture = crate::tracing_capture::Capture::install();
+        let reason = "half-rate decode: 16.0 of 30.0 fps decoded, 47% dropped, reconnect 1 of 3";
+        let body = serde_json::json!({
+            "sourceId": "src-1",
+            "displayId": "77197a44edaa52e9",
+            "framesDecoded": 400.0,
+            "framesDropped": 350.0,
+            "reconnectReason": reason,
+        });
+        let beacon: NdiClientStatsBeacon =
+            serde_json::from_value(body).expect("reconnect beacon parses");
+        assert_eq!(beacon.reconnect_reason.as_deref(), Some(reason));
+        assert_eq!(ndi_client_stats(Json(beacon)).await, StatusCode::NO_CONTENT);
+
+        let warns = capture.events_with_message("restarts a half-rate WHEP session");
+        assert_eq!(warns.len(), 1, "{warns:?}");
+        assert_eq!(warns[0].level, tracing::Level::WARN);
+        let quoted = crate::tracing_capture::quoted(reason);
+        assert_eq!(warns[0].field("reconnect_reason"), Some(quoted.as_str()));
+        assert_eq!(warns[0].field("frames_dropped"), Some("Some(350.0)"));
+        assert!(
+            capture
+                .events_with_message("client stats beacon")
+                .is_empty(),
+            "a reconnect report is not an ordinary beacon"
+        );
     }
 
     #[test]
