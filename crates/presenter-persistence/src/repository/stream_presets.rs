@@ -22,8 +22,8 @@ use crate::entities::{
 };
 use chrono::Utc;
 use presenter_core::stream::{
-    preset_name, SceneKind, StreamPresetRef, StreamPresetSummary, StreamSceneDef,
-    STREAM_PRESET_NAME_MAX,
+    preset_name, SceneKind, StreamElementProps, StreamPresetRef, StreamPresetSummary,
+    StreamSceneDef, STREAM_PRESET_NAME_MAX,
 };
 use sea_orm::{
     sea_query::Expr, ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, IntoActiveModel,
@@ -224,7 +224,12 @@ impl Repository {
             name: Set(scene.name.clone()),
             kind: Set(scene.kind.clone()),
             position: Set(scene.position),
-            is_active: Set(scene.is_active),
+            // Live state only travels with the copy in the preset on air.
+            is_active: Set(if preset.is_active != 0 {
+                scene.is_active
+            } else {
+                0
+            }),
             transition_ms: Set(scene.transition_ms),
             preset_id: Set(Some(preset.id)),
             created_at: Set(now.into()),
@@ -240,7 +245,9 @@ impl Repository {
         if preset.is_active != 0 {
             Self::move_live_state(&txn, &scene, copy.id).await?;
         }
-        Self::bump_config_revision(&txn, scene.output_id).await?;
+        if preset.is_active != 0 {
+            Self::bump_config_revision(&txn, scene.output_id).await?;
+        }
         let slug = Self::output_by_id(&txn, scene.output_id).await?.slug;
         let elements = Self::elements_for_scene(&txn, copy.id).await?;
         let def = Self::scene_def_in(&txn, copy, elements, preset.id, Some(scene.id)).await?;
@@ -266,6 +273,14 @@ impl Repository {
         let txn = self.db.begin().await?;
         let preset = Self::preset_by_id(&txn, preset_id, false).await?;
         let (reference, copy) = Self::preset_reference(&txn, preset.id, scene_id).await?;
+        let users = Self::other_presets_linking(&txn, &[copy.id], preset.id).await?;
+        if !users.is_empty() {
+            return Err(RepositoryError::ConflictDetail(format!(
+                "the copy is still shared by: {}",
+                users.join(", ")
+            ))
+            .into());
+        }
         let origin_id = reference
             .forked_from_scene_id
             .ok_or(RepositoryError::Conflict(
@@ -299,7 +314,9 @@ impl Repository {
             Self::move_live_state(&txn, &copy, origin.id).await?;
         }
         Self::delete_scene_rows(&txn, copy.id).await?;
-        Self::bump_config_revision(&txn, copy.output_id).await?;
+        if preset.is_active != 0 {
+            Self::bump_config_revision(&txn, copy.output_id).await?;
+        }
         let slug = Self::output_by_id(&txn, copy.output_id).await?.slug;
         txn.commit().await?;
         tracing::info!(
@@ -335,7 +352,9 @@ impl Repository {
         if preset.is_active != 0 {
             Self::clear_live_state(&txn, &scene).await?;
         }
-        Self::bump_config_revision(&txn, scene.output_id).await?;
+        if preset.is_active != 0 {
+            Self::bump_config_revision(&txn, scene.output_id).await?;
+        }
         let slug = Self::output_by_id(&txn, scene.output_id).await?.slug;
         txn.commit().await?;
         tracing::info!(
@@ -344,6 +363,18 @@ impl Repository {
             "stream scene unlinked"
         );
         Ok(slug)
+    }
+
+    /// The props of EVERY stream element, whatever preset its scene is in
+    /// (the playback mirror keeps the folders of presets not on air). An
+    /// unreadable row is skipped like in a def.
+    pub async fn all_stream_element_props(&self) -> anyhow::Result<Vec<StreamElementProps>> {
+        Ok(stream_element::Entity::find()
+            .all(&self.db)
+            .await?
+            .into_iter()
+            .filter_map(|e| serde_json::from_str::<StreamElementProps>(&e.props).ok())
+            .collect())
     }
 
     // ---- Helpers shared with `stream.rs` ----------------------------------
@@ -469,6 +500,31 @@ impl Repository {
             }
         }
         Ok(())
+    }
+
+    /// For each of `scenes`, the names of the presets other than `preset_id`
+    /// that show it.
+    pub(super) async fn linked_elsewhere<C: ConnectionTrait>(
+        conn: &C,
+        scenes: &[i32],
+        preset_id: i32,
+        names: &HashMap<i32, String>,
+    ) -> anyhow::Result<HashMap<i32, Vec<String>>> {
+        let mut out: HashMap<i32, Vec<String>> = HashMap::new();
+        let references = stream_preset_scene::Entity::find()
+            .filter(stream_preset_scene::Column::SceneId.is_in(scenes.to_vec()))
+            .filter(stream_preset_scene::Column::PresetId.ne(preset_id))
+            .order_by_asc(stream_preset_scene::Column::PresetId)
+            .all(conn)
+            .await?;
+        for reference in references {
+            if let Some(name) = names.get(&reference.preset_id) {
+                out.entry(reference.scene_id)
+                    .or_default()
+                    .push(name.clone());
+            }
+        }
+        Ok(out)
     }
 
     /// The presets that show a scene.

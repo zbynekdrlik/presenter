@@ -106,6 +106,12 @@ function card(page: Page, id: number) {
   return page.locator(`[data-role="stream-editor"] [data-role="stream-scene"][data-scene-id="${id}"]`);
 }
 
+/** Pick the preset to edit and wait until its def is on screen. */
+async function editPreset(page: Page, id: number) {
+  await page.locator('[data-role="stream-preset-select"]').selectOption(String(id));
+  await expect(page.locator('[data-role="stream-editor"]')).toHaveAttribute("data-preset-id", String(id));
+}
+
 function selectedPresetText(page: Page) {
   return page.locator('[data-role="stream-preset-select"] option:checked');
 }
@@ -149,6 +155,8 @@ test("a preset links scenes, a fork is independent, a switch changes every outpu
   await page.locator('[data-role="stream-preset-name-save"]').click();
   await expect(selectedPresetText(page)).toHaveText("Koncert");
   await expect(page.locator('[data-role="stream-preset-state"]')).toHaveAttribute("data-live", "false");
+  const created = (await listPresets(request)).find((p) => p.name === "Koncert");
+  await expect(page.locator('[data-role="stream-editor"]')).toHaveAttribute("data-preset-id", String(created?.id));
   const koncert = (await listPresets(request)).find((p) => p.name === "Koncert");
   expect(koncert?.isActive).toBe(false);
   expect((await listPresets(request)).find((p) => p.isActive)?.id).toBe(owner!.id);
@@ -163,10 +171,20 @@ test("a preset links scenes, a fork is independent, a switch changes every outpu
   expect((await def(request, PRE, koncert!.id)).scenes.map((s) => s.id)).toEqual([preScene]);
 
   // --- Improve the scene in its owner: the linked preset shows it. ---
-  await page.locator('[data-role="stream-preset-select"]').selectOption(String(owner!.id));
+  await editPreset(page, owner!.id);
   await expect(card(page, preScene).locator('[data-role="stream-scene-shared"]')).toHaveCount(0);
+  const beforeImprovement = await prePage
+    .locator(`[data-role="stream-scene"][data-scene-id="${preScene}"]`)
+    .elementHandle();
   await renameScene(page, preScene, "Úvod pre v2");
-  await page.locator('[data-role="stream-preset-select"]').selectOption(String(koncert!.id));
+  // A change to a scene on air reaches the OBS page (it rebuilds the layer).
+  await expect.poll(() => beforeImprovement!.evaluate((el) => el.isConnected)).toBe(false);
+  await expect(prePage.locator(`[data-role="stream-scene"][data-scene-id="${preScene}"]`)).toHaveCount(1);
+  // The very node on air now: a rebuild (a blink) would replace it.
+  const onAir = await prePage
+    .locator(`[data-role="stream-scene"][data-scene-id="${preScene}"]`)
+    .elementHandle();
+  await editPreset(page, koncert!.id);
   await expect(card(page, preScene).locator('[data-role="stream-scene-name"]')).toHaveText("Úvod pre v2");
   await expect(card(page, preScene).locator('[data-role="stream-scene-shared"]')).toHaveCount(1);
 
@@ -181,8 +199,9 @@ test("a preset links scenes, a fork is independent, a switch changes every outpu
   await renameScene(page, preCopy, "Úvod koncert");
   expect((await def(request, PRE)).scenes.map((s) => s.name)).toEqual(["Úvod pre v2"]);
   expect((await def(request, PRE, koncert!.id)).scenes.map((s) => s.name)).toEqual(["Úvod koncert"]);
-  // Nothing on air changed.
+  // Nothing on air changed: the same node is still on the OBS page.
   await expect(prePage.locator(`[data-role="stream-scene"][data-scene-id="${preScene}"]`)).toHaveCount(1);
+  expect(await onAir!.evaluate((el) => el.isConnected)).toBe(true);
 
   // The post output too gets an own copy in the concert preset.
   await page.locator('[data-role="stream-output-select"]').selectOption(POST);
@@ -217,6 +236,52 @@ test("a preset links scenes, a fork is independent, a switch changes every outpu
   await expect(card(page, postCopy).locator('[data-role="stream-activate"]')).toBeEnabled();
   // The active preset cannot be deleted.
   await expect(page.locator('[data-role="stream-preset-delete"]')).toBeDisabled();
+
+  expect(errors).toEqual([]);
+});
+
+test("unlink, own copy back to shared, and deleting a preset", async ({ page, request }) => {
+  const errors: string[] = [];
+  attachEditorConsoleCollector(page, errors);
+  const slug = "e2e1022-ref";
+  const scene = await seedOutput(request, slug, "Referencia");
+  await openEditor(page, slug);
+  await page.locator('[data-role="stream-preset-new"]').click();
+  await page.locator('[data-role="stream-preset-name"]').fill("Skúška");
+  await page.locator('[data-role="stream-preset-name-save"]').click();
+  await expect(selectedPresetText(page)).toHaveText("Skúška");
+  const trial = (await listPresets(request)).find((p) => p.name === "Skúška");
+  await expect(page.locator('[data-role="stream-editor"]')).toHaveAttribute("data-preset-id", String(trial?.id));
+
+  // Own copy, then „Znova zdieľať“ (asks) brings the shared scene back.
+  await card(page, scene).locator('[data-role="stream-scene-fork"]').click();
+  await expect
+    .poll(async () => (await def(request, slug, trial!.id)).scenes[0]?.forkedFromSceneId)
+    .toBe(scene);
+  const copy = (await def(request, slug, trial!.id)).scenes[0].id;
+  page.once("dialog", (dialog) => void dialog.accept());
+  await card(page, copy).locator('[data-role="stream-scene-reshare"]').click();
+  await expect(card(page, scene).locator('[data-role="stream-scene-shared"]')).toHaveCount(1);
+  expect((await def(request, slug, trial!.id)).scenes.map((s) => s.id)).toEqual([scene]);
+
+  // „Odobrať z predvoľby“ (asks) drops it here only.
+  page.once("dialog", (dialog) => void dialog.accept());
+  await card(page, scene).locator('[data-role="stream-scene-unlink"]').click();
+  await expect(card(page, scene)).toHaveCount(0);
+  expect((await def(request, slug, trial!.id)).scenes).toEqual([]);
+  expect((await def(request, slug)).scenes.map((s) => s.id)).toEqual([scene]);
+
+  // Delete the preset (asks): gone from the bar, the live one is edited again.
+  let asked = "";
+  page.once("dialog", (dialog) => {
+    asked = dialog.message();
+    void dialog.accept();
+  });
+  await page.locator('[data-role="stream-preset-delete"]').click();
+  await expect.poll(() => asked).toContain("Skúška");
+  await expect(page.locator('[data-role="stream-preset-select"] option', { hasText: "Skúška" })).toHaveCount(0);
+  await expect(page.locator('[data-role="stream-preset-state"]')).toHaveAttribute("data-live", "true");
+  expect((await listPresets(request)).some((p) => p.name === "Skúška")).toBe(false);
 
   expect(errors).toEqual([]);
 });

@@ -538,6 +538,10 @@ pub struct StreamSceneDef {
     /// can be shared again ("znova zdieľať").
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub forked_from_scene_id: Option<i64>,
+    /// #1022: for an OWN scene, the other presets that link it (deleting it
+    /// removes it there too).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub shared_with: Vec<String>,
 }
 
 /// The full output definition served by `GET /stream/api/outputs/{slug}/def`
@@ -1676,6 +1680,7 @@ mod tests {
             elements: Vec::new(),
             shared_from: None,
             forked_from_scene_id: None,
+            shared_with: Vec::new(),
         }
     }
 

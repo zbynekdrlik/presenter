@@ -143,7 +143,11 @@ pub fn StreamEditorPage() -> impl IntoView {
                     .get_untracked()
                     .map(|d| d.config_revision)
                     .unwrap_or(0);
-                if output == ctx.output_slug.get_untracked() && config_revision > current {
+                // #1022: a write in a preset that is not on air does not bump
+                // the revision (the OBS pages must not rebuild), so an editor
+                // of such a preset refetches on every change of its output.
+                let stale = config_revision > current || !ctx.editing_live_untracked();
+                if output == ctx.output_slug.get_untracked() && stale {
                     ctx.refresh();
                 }
             }

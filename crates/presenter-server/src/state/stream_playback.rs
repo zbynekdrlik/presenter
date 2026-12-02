@@ -214,36 +214,27 @@ impl AppState {
         }
     }
 
-    /// The Drive folders named by playback elements of every output (one per
-    /// id; a `resourcekey` from any element naming it is kept). `complete` is
-    /// `false` when an output's def could not be read — the pass then prunes
-    /// nothing, so a DB hiccup never deletes a mirror.
+    /// The Drive folders named by playback elements of every scene, in every
+    /// preset (#1022: a preset that is not on air keeps its mirror, so a
+    /// switch plays at once). One per id; a `resourcekey` from any element
+    /// naming it is kept. `complete` is `false` when the elements could not be
+    /// read — the pass then prunes nothing, so a DB hiccup never deletes a
+    /// mirror.
     async fn referenced_playback_folders(&self) -> (Vec<DriveFolder>, bool) {
-        let outputs = match self.repository.list_stream_outputs().await {
-            Ok(outputs) => outputs,
+        let elements = match self.repository.all_stream_element_props().await {
+            Ok(elements) => elements,
             Err(err) => {
-                tracing::warn!(error = %err, "playback: cannot list stream outputs");
+                tracing::warn!(error = %err, "playback: cannot read the stream elements");
                 return (Vec::new(), false);
             }
         };
-        let mut complete = true;
         let mut folders: Vec<DriveFolder> = Vec::new();
-        for output in outputs {
-            let def = match self.repository.load_output_def(&output.slug).await {
-                Ok(def) => def,
-                Err(err) => {
-                    tracing::warn!(output = %output.slug, error = %err, "playback: cannot read an output def");
-                    complete = false;
-                    continue;
-                }
-            };
-            for element in def.scenes.iter().flat_map(|s| &s.elements) {
-                if let StreamElementProps::Playback { source_url, .. } = &element.props {
-                    add_folder(&mut folders, source_url);
-                }
+        for props in &elements {
+            if let StreamElementProps::Playback { source_url, .. } = props {
+                add_folder(&mut folders, source_url);
             }
         }
-        (folders, complete)
+        (folders, true)
     }
 
     /// The playlist of `folder` as cached right now (files missing on disk are

@@ -56,6 +56,19 @@ pub fn preset_label(preset: &StreamPresetSummary) -> String {
     }
 }
 
+/// The delete question of an own scene; one that other presets link names
+/// them, because it disappears there too.
+pub fn delete_scene_question(shared_with: &[String]) -> String {
+    if shared_with.is_empty() {
+        "Zmazať túto scénu?".to_string()
+    } else {
+        format!(
+            "Zmazať túto scénu? Zmizne aj z predvolieb, ktoré ju zdieľajú: {}.",
+            shared_with.join(", ")
+        )
+    }
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct CreatePresetReq {
@@ -475,5 +488,14 @@ mod tests {
         );
         assert_eq!(preset_label(&preset(1, "SNV", true)), "SNV (naživo)");
         assert_eq!(preset_label(&preset(2, "PP", false)), "PP");
+    }
+
+    #[test]
+    fn deleting_a_shared_scene_names_the_presets_that_lose_it() {
+        assert_eq!(delete_scene_question(&[]), "Zmazať túto scénu?");
+        assert_eq!(
+            delete_scene_question(&["PP".to_string(), "Koncert".to_string()]),
+            "Zmazať túto scénu? Zmizne aj z predvolieb, ktoré ju zdieľajú: PP, Koncert."
+        );
     }
 }

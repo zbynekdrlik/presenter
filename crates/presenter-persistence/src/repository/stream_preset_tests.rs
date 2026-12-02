@@ -334,3 +334,103 @@ async fn migration_moves_existing_scenes_into_the_default_preset_keeping_the_loo
     assert_eq!(presets.len(), 1);
     assert!(presets[0].is_active);
 }
+
+async fn rev(repo: &super::Repository, slug: &str) -> u64 {
+    repo.get_stream_show_state(slug)
+        .await
+        .unwrap()
+        .config_revision
+}
+
+#[tokio::test]
+async fn writes_in_a_preset_not_on_air_leave_the_live_revision_alone() {
+    let repo = repo().await;
+    let snv = repo.active_stream_preset().await.unwrap();
+    repo.create_stream_output("p-rev", "Rev").await.unwrap();
+    let base = repo
+        .create_stream_scene("p-rev", "pre", SceneKind::Base)
+        .await
+        .unwrap();
+    let overlay = repo
+        .create_stream_scene("p-rev", "logo", SceneKind::Overlay)
+        .await
+        .unwrap();
+    repo.set_overlay_active("p-rev", overlay.id, true)
+        .await
+        .unwrap();
+    let pp = repo.create_stream_preset("PP", Some(snv.id)).await.unwrap();
+    let start = rev(&repo, "p-rev").await;
+
+    // Fork + element edit + own scene + reorder in PP: nothing for the OBS page.
+    let (copy, _) = repo.fork_stream_scene(pp.id, overlay.id).await.unwrap();
+    repo.create_stream_element(copy.id, color("#abcdef"))
+        .await
+        .unwrap();
+    let own = repo
+        .create_stream_scene_in("p-rev", "pp-only", SceneKind::Base, Some(pp.id))
+        .await
+        .unwrap();
+    repo.set_scene_order_in("p-rev", Some(pp.id), vec![own.id, base.id, copy.id])
+        .await
+        .unwrap();
+    assert_eq!(rev(&repo, "p-rev").await, start);
+    // The copy of an overlay that is on air is not on air itself.
+    let state = repo.get_stream_show_state("p-rev").await.unwrap();
+    assert_eq!(state.active_overlay_ids, vec![overlay.id]);
+    // An edit of a scene the live preset shows still bumps.
+    repo.create_stream_element(base.id, color("#000000"))
+        .await
+        .unwrap();
+    assert_eq!(rev(&repo, "p-rev").await, start + 1);
+    // Every element is listed, whatever preset its scene is in.
+    let all = repo.all_stream_element_props().await.unwrap();
+    assert!(
+        all.contains(&color("#abcdef")),
+        "PP's own element is listed"
+    );
+    assert!(all.contains(&color("#000000")));
+}
+
+#[tokio::test]
+async fn shared_scenes_guard_names_reshare_and_report_who_links_them() {
+    let repo = repo().await;
+    let snv = repo.active_stream_preset().await.unwrap();
+    repo.create_stream_output("p-guard", "Guard").await.unwrap();
+    let pre = repo
+        .create_stream_scene("p-guard", "pre", SceneKind::Base)
+        .await
+        .unwrap();
+    let pp = repo.create_stream_preset("PP", Some(snv.id)).await.unwrap();
+    let own = repo
+        .create_stream_scene_in("p-guard", "pp-intro", SceneKind::Base, Some(pp.id))
+        .await
+        .unwrap();
+    // Renaming SNV's scene to a name PP already shows is refused.
+    assert!(conflict_of(repo.rename_stream_scene(pre.id, "PP-INTRO").await).await);
+    // SNV's scene says which preset links it.
+    let def = repo.load_output_def("p-guard").await.unwrap();
+    assert_eq!(def.scenes[0].shared_with, vec!["PP".to_string()]);
+    let pp_def = repo
+        .load_output_def_for("p-guard", Some(pp.id))
+        .await
+        .unwrap();
+    assert!(pp_def.scenes.iter().all(|s| s.shared_with.is_empty()));
+
+    // A copy that a third preset links cannot be dropped by "znova zdieľať".
+    let (copy, _) = repo.fork_stream_scene(pp.id, pre.id).await.unwrap();
+    let third = repo
+        .create_stream_preset("Tretí", Some(pp.id))
+        .await
+        .unwrap();
+    assert!(conflict_of(repo.reshare_stream_scene(pp.id, copy.id).await).await);
+    repo.unlink_stream_scene(third.id, copy.id).await.unwrap();
+    repo.reshare_stream_scene(pp.id, copy.id).await.unwrap();
+    let names: Vec<String> = names(
+        &repo
+            .load_output_def_for("p-guard", Some(pp.id))
+            .await
+            .unwrap(),
+    );
+    assert_eq!(names, vec!["pre", "pp-intro"]);
+    assert!(own.shared_from.is_none());
+}

@@ -232,7 +232,9 @@ impl Repository {
         }
         .insert(&txn)
         .await?;
-        Self::bump_config_revision(&txn, output.id).await?;
+        if preset.is_active != 0 {
+            Self::bump_config_revision(&txn, output.id).await?;
+        }
         txn.commit().await?;
         scene_def_from_model(inserted, Vec::new())
     }
@@ -255,7 +257,7 @@ impl Repository {
         active.name = Set(trimmed);
         active.updated_at = Set(Utc::now().into());
         let updated = active.update(&txn).await?;
-        Self::bump_config_revision(&txn, output_id).await?;
+        Self::bump_if_shown(&txn, output_id, updated.id).await?;
         let elements = Self::elements_for_scene(&txn, updated.id).await?;
         txn.commit().await?;
         scene_def_from_model(updated, elements)
@@ -277,7 +279,7 @@ impl Repository {
         active.transition_ms = Set(transition_ms.map(|v| v as i32));
         active.updated_at = Set(Utc::now().into());
         let updated = active.update(&txn).await?;
-        Self::bump_config_revision(&txn, output_id).await?;
+        Self::bump_if_shown(&txn, output_id, updated.id).await?;
         let elements = Self::elements_for_scene(&txn, updated.id).await?;
         txn.commit().await?;
         scene_def_from_model(updated, elements)
@@ -288,6 +290,9 @@ impl Repository {
         let txn = self.db.begin().await?;
         let scene = Self::scene_by_id(&txn, scene_id).await?;
         let output_id = scene.output_id;
+        let shown = Self::active_scene_ids(&txn, output_id)
+            .await?
+            .contains(&scene.id);
         let output = Self::output_by_id(&txn, output_id).await?;
         // Deleting the active BASE scene clears the output's activation.
         if output.active_scene_id == Some(scene.id) {
@@ -299,7 +304,9 @@ impl Repository {
         // With its elements and every preset's reference (#1022: an own scene
         // deleted in its owner leaves every preset that linked it).
         Self::delete_scene_rows(&txn, scene.id).await?;
-        Self::bump_config_revision(&txn, output_id).await?;
+        if shown {
+            Self::bump_config_revision(&txn, output_id).await?;
+        }
         txn.commit().await?;
         Ok(())
     }
@@ -343,7 +350,9 @@ impl Repository {
             active.position = Set(position);
             active.update(&txn).await?;
         }
-        Self::bump_config_revision(&txn, output.id).await?;
+        if preset.is_active != 0 {
+            Self::bump_config_revision(&txn, output.id).await?;
+        }
         txn.commit().await?;
         Ok(())
     }
@@ -377,7 +386,7 @@ impl Repository {
         }
         .insert(&txn)
         .await?;
-        Self::bump_config_revision(&txn, output_id).await?;
+        Self::bump_if_shown(&txn, output_id, scene.id).await?;
         txn.commit().await?;
         Ok(StreamElementDef {
             id: inserted.id as i64,
@@ -412,7 +421,7 @@ impl Repository {
         active.updated_at = Set(Utc::now().into());
         active.update(&txn).await?;
         let output_id = Self::scene_output_id(&txn, scene_id).await?;
-        Self::bump_config_revision(&txn, output_id).await?;
+        Self::bump_if_shown(&txn, output_id, scene_id).await?;
         txn.commit().await?;
         Ok(StreamElementDef {
             id: element_id_i32 as i64,
@@ -429,7 +438,7 @@ impl Repository {
         stream_element::Entity::delete_by_id(element.id)
             .exec(&txn)
             .await?;
-        Self::bump_config_revision(&txn, output_id).await?;
+        Self::bump_if_shown(&txn, output_id, element.scene_id).await?;
         txn.commit().await?;
         Ok(())
     }
@@ -461,7 +470,7 @@ impl Repository {
             active.updated_at = Set(Utc::now().into());
             active.update(&txn).await?;
         }
-        Self::bump_config_revision(&txn, scene.output_id).await?;
+        Self::bump_if_shown(&txn, scene.output_id, scene.id).await?;
         txn.commit().await?;
         Ok(())
     }
@@ -588,6 +597,8 @@ impl Repository {
                 .then(ra.position.cmp(&rb.position))
                 .then(a.id.cmp(&b.id))
         });
+        let ids: Vec<i32> = shown.iter().map(|(_, s)| s.id).collect();
+        let mut elsewhere = Self::linked_elsewhere(&self.db, &ids, preset.id, &owners).await?;
         let mut active_scene_id = output.active_scene_id.map(|v| v as i64);
         if !live {
             active_scene_id = None;
@@ -596,6 +607,11 @@ impl Repository {
         for (reference, scene) in shown {
             let elements = Self::elements_for_scene(&self.db, scene.id).await?;
             let shared = super::stream_presets::shared_from(&scene, preset.id, &owners);
+            let shared_with = if shared.is_none() {
+                elsewhere.remove(&scene.id).unwrap_or_default()
+            } else {
+                Vec::new()
+            };
             let remembered = reference.remembered_active != 0;
             match scene_def_from_model(scene, elements) {
                 Ok(mut def) => {
@@ -606,6 +622,7 @@ impl Repository {
                         }
                     }
                     def.shared_from = shared;
+                    def.shared_with = shared_with;
                     def.forked_from_scene_id = reference.forked_from_scene_id.map(i64::from);
                     scenes.push(def)
                 }
@@ -767,6 +784,23 @@ impl Repository {
             .collect())
     }
 
+    /// #1022: bump only when the scene is one the ACTIVE preset shows — a
+    /// write in a preset that is not on air never makes the OBS pages rebuild
+    /// (refetch at the same revision = no visible change).
+    pub(super) async fn bump_if_shown<C: ConnectionTrait>(
+        conn: &C,
+        output_id: i32,
+        scene_id: i32,
+    ) -> anyhow::Result<()> {
+        if Self::active_scene_ids(conn, output_id)
+            .await?
+            .contains(&scene_id)
+        {
+            Self::bump_config_revision(conn, output_id).await?;
+        }
+        Ok(())
+    }
+
     /// Bump `config_revision` on the output (every CONFIG write). NOT called on
     /// activation writes.
     pub(super) async fn bump_config_revision<C: ConnectionTrait>(
@@ -869,6 +903,7 @@ pub(super) fn scene_def_from_model(
         elements,
         shared_from: None,
         forked_from_scene_id: None,
+        shared_with: Vec::new(),
     })
 }
 

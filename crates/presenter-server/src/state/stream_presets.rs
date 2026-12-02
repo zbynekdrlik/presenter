@@ -55,7 +55,7 @@ impl AppState {
         let slugs = self.repository.switch_stream_preset(preset_id).await?;
         for slug in &slugs {
             self.stream_config_write_notify(slug).await?;
-            self.stream_republish_state(slug).await?;
+            self.publish_stream_state(slug).await?;
         }
         if !slugs.is_empty() {
             self.publish_presets_changed().await?;
@@ -73,7 +73,7 @@ impl AppState {
             .fork_stream_scene(preset_id, scene_id)
             .await?;
         self.stream_config_write_notify(&slug).await?;
-        self.stream_republish_state(&slug).await?;
+        self.publish_stream_state(&slug).await?;
         Ok(scene)
     }
 
@@ -87,7 +87,7 @@ impl AppState {
             .reshare_stream_scene(preset_id, scene_id)
             .await?;
         self.stream_config_write_notify(&slug).await?;
-        self.stream_republish_state(&slug).await?;
+        self.publish_stream_state(&slug).await?;
         Ok(())
     }
 
@@ -101,7 +101,7 @@ impl AppState {
             .unlink_stream_scene(preset_id, scene_id)
             .await?;
         self.stream_config_write_notify(&slug).await?;
-        self.stream_republish_state(&slug).await?;
+        self.publish_stream_state(&slug).await?;
         Ok(())
     }
 }

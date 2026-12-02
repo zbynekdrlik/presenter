@@ -103,6 +103,11 @@ struct ReorderReq {
     preset_id: Option<i64>,
 }
 
+#[derive(Serialize)]
+struct ElementOrderReq {
+    ids: Vec<i64>,
+}
+
 /// LAYER-level (kind-level) transition PATCH body (#752). Exactly one field is
 /// `Some` per call — the other is skipped so the server leaves it unchanged.
 #[derive(Serialize)]
@@ -242,9 +247,12 @@ impl StreamEditorCtx {
             Ok(def) => {
                 // #787 reopen: a refetch started before a newer write must not
                 // roll the def back; a def at least this new is already there.
-                if !self
-                    .def
-                    .with_untracked(|cur| def_sync::should_install(cur.as_ref(), &def))
+                // #1022: a preset that is not on air keeps its revision on a
+                // write, so the revision orders nothing there.
+                if self.editing_live_untracked()
+                    && !self
+                        .def
+                        .with_untracked(|cur| def_sync::should_install(cur.as_ref(), &def))
                 {
                     leptos::logging::log!(
                         "stream editor: dropping stale def revision {} for {slug:?}",
@@ -335,8 +343,20 @@ impl StreamEditorCtx {
 
     /// Delete a scene (native confirm dialog first), then refetch the def.
     pub fn delete_scene(self, id: i64) {
+        // #1022: a scene other presets link disappears there too — say where.
+        let shared_with = self
+            .def
+            .get_untracked()
+            .and_then(|d| {
+                d.scenes
+                    .iter()
+                    .find(|s| s.id == id)
+                    .map(|s| s.shared_with.clone())
+            })
+            .unwrap_or_default();
+        let question = preset_bar::delete_scene_question(&shared_with);
         let confirmed = crate::utils::window::window()
-            .confirm_with_message("Zmazať túto scénu?")
+            .confirm_with_message(&question)
             .unwrap_or(false);
         if !confirmed {
             return;
@@ -605,10 +625,7 @@ impl StreamEditorCtx {
         };
         ids.swap(pos, target);
         leptos::task::spawn_local(async move {
-            let req = ReorderReq {
-                ids,
-                preset_id: None,
-            };
+            let req = ElementOrderReq { ids };
             match crate::api::put_no_content(&elements_order_path(scene_id), &req).await {
                 Ok(()) => self.refresh(),
                 Err(e) => self.show_toast(&format!("Zmena poradia prvku zlyhala: {e}"), "error"),

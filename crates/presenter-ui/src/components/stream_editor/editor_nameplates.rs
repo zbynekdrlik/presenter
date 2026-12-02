@@ -254,6 +254,7 @@ mod tests {
                 .collect(),
             shared_from: None,
             forked_from_scene_id: None,
+            shared_with: Vec::new(),
         }
     }
 

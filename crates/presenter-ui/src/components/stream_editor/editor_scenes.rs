@@ -24,7 +24,15 @@ pub fn EditorScenes(ctx: StreamEditorCtx) -> impl IntoView {
             when=has_def
             fallback=|| view! { <p class="stream-editor__loading" data-role="stream-loading">"Načítavam…"</p> }
         >
-            <div class="stream-editor__body" data-role="stream-editor">
+            // #1022: `data-preset-id` = the preset whose def is shown (the
+            // settle signal after a preset pick).
+            <div
+                class="stream-editor__body"
+                data-role="stream-editor"
+                data-preset-id=move || {
+                    ctx.def.get().and_then(|d| d.preset_id).map(|id| id.to_string()).unwrap_or_default()
+                }
+            >
                 <super::preset_bar::PresetBar ctx=ctx />
                 <OverlayRow ctx=ctx />
                 <BaseColumns ctx=ctx />

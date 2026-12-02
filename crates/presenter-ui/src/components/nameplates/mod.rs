@@ -635,6 +635,7 @@ mod tests {
                 elements,
                 shared_from: None,
                 forked_from_scene_id: None,
+                shared_with: Vec::new(),
             }],
             preset_id: None,
         }

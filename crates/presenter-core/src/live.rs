@@ -100,7 +100,7 @@ pub enum LiveEvent {
     },
     /// #1022: the preset list or the active preset changed (create / rename /
     /// delete / switch). The editor reloads its preset bar, Companion its
-    /// catalog + `stream_preset` variable. A switch ALSO publishes
+    /// catalog. A switch ALSO publishes
     /// `StreamConfigChanged` + `StreamState` for every output.
     StreamPresetsChanged {
         active_preset_id: Option<i64>,
