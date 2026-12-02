@@ -185,3 +185,73 @@ test("the longest verse at the owner's limit of 300 gives parts of at most 300",
 
   expect(consoleMessages).toEqual([]);
 });
+
+/** Send the console's previewed slide to the wall; return the wall's references. */
+async function showPreview(page: Page): Promise<{ main: string; secondary: string }> {
+  const before = await page.request.get(new URL("/bible/active-slide", baseURL).toString());
+  const previous = before.ok() ? JSON.stringify(await before.json()) : "";
+  await page.locator('[data-role="console-show"]').click();
+  let active: { mainReference?: string; secondaryReference?: string } = {};
+  await expect
+    .poll(async () => {
+      const res = await page.request.get(new URL("/bible/active-slide", baseURL).toString());
+      if (!res.ok()) return "";
+      const body = await res.json();
+      active = body ?? {};
+      return JSON.stringify(body);
+    })
+    .not.toBe(previous);
+  return { main: active.mainReference ?? "", secondary: active.secondaryReference ?? "" };
+}
+
+// #1028: a whole chapter typed without a verse ("1jn 1") previews and shows
+// a slide whose reference names the verses ON it, never the whole chapter
+// (the SNV bug: "Nehemiáš 4:1-23" for verse 14); an explicit passage keeps
+// its start-end on every slide. Read on /stage too.
+test("a whole chapter shows each verse with its own reference, on the wall and on /stage", async ({
+  page,
+  context,
+}) => {
+  const consoleMessages = collectConsoleMessages(page);
+  await setCharacterLimit(2000);
+  await loadPassage(page, "1jn 1");
+
+  const root = page.locator('[data-role="bible-console"]');
+  const reference = await root.getAttribute("data-preview-reference");
+  expect(reference).toMatch(/ 1:1(-\d+)? \(SEB\)$/);
+  expect(reference).not.toMatch(/ 1:1-10 \(SEB\)$/);
+
+  const shown = await showPreview(page);
+  expect(shown.main).toBe(reference);
+  expect(shown.secondary).toMatch(/ 1:1(-\d+)? \(KJV\)$/);
+  expect(shown.secondary).not.toMatch(/1:1-10/);
+
+  await page.request.post(new URL("/stage/layout", baseURL).toString(), {
+    data: { code: "bible" },
+  });
+  const stage = await context.newPage();
+  try {
+    await stage.goto(new URL("/stage", baseURL).toString());
+    await stage.waitForSelector('body[data-wasm-ready="true"]', { timeout: 30_000 });
+    await expect(stage.locator(".stage__bible-reference")).toHaveText(shown.main);
+  } finally {
+    await page.request.post(new URL("/stage/layout", baseURL).toString(), {
+      data: { code: "worship-snv" },
+    });
+    await stage.close();
+  }
+
+  expect(consoleMessages).toEqual([]);
+});
+
+test("an explicit passage keeps its start-end reference", async ({ page }) => {
+  const consoleMessages = collectConsoleMessages(page);
+  await setCharacterLimit(2000);
+  await loadPassage(page, "1jn 1:1-3");
+
+  const shown = await showPreview(page);
+  expect(shown.main).toMatch(/ 1:1-3 \(SEB\)$/);
+  expect(shown.secondary).toMatch(/ 1:1-3 \(KJV\)$/);
+
+  expect(consoleMessages).toEqual([]);
+});

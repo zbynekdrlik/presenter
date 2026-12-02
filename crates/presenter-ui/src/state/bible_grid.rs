@@ -185,6 +185,26 @@ mod tests {
         );
     }
 
+    /// #1028: a whole chapter's slides name their own verses ("Ján 3:1",
+    /// "Ján 3:2-3"); the title still names everything the grid holds.
+    #[test]
+    fn title_spans_the_slides_when_each_names_its_own_verses() {
+        let slides = [
+            slide("Ján 3:1 (SEB)", "", Some(meta("slk-seb", &[(1, 1)]))),
+            slide(
+                "Ján 3:2-3 (SEB)",
+                "",
+                Some(meta("slk-seb", &[(2, 2), (3, 3)])),
+            ),
+            slide("Ján 3:4a (SEB)", "", Some(meta("slk-seb", &[(4, 4)]))),
+            slide("Ján 3:4b (SEB)", "", Some(meta("slk-seb", &[(4, 4)]))),
+        ];
+        assert_eq!(
+            passage_title(&slides, Some("slk-seb"), None).as_deref(),
+            Some("Ján 3:1-4 · SEB")
+        );
+    }
+
     #[test]
     fn title_leaves_out_a_secondary_without_text() {
         let slides = [slide(

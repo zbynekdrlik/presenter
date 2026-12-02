@@ -16,6 +16,8 @@ mod lookup_tests;
 mod presentation_order_tests;
 pub(super) mod presentations;
 pub(super) mod resolve;
+#[cfg(test)]
+mod resolve_reference_tests;
 pub(super) mod sermons;
 pub(super) mod study;
 mod tapped;
