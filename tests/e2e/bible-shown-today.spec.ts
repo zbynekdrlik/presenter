@@ -198,7 +198,9 @@ test("a tap on the chip of the verse being previewed goes back to its first part
   const preview = page.locator('[data-role="console-preview"]');
   const chip = chips(page).filter({ hasText: "Matúš 5:3-4" });
   await chip.tap();
-  await expect(preview).toHaveAttribute("data-slide-count", "2");
+  // At 40 characters each verse is two parts (#1026: the limit is a hard maximum):
+  // 3a, 3b, 4a, 4b.
+  await expect(preview).toHaveAttribute("data-slide-count", "4");
   await expect(preview).toHaveAttribute("data-slide-index", "1");
   await page.locator('[data-role="console-show"]').tap();
   await expect(preview).toHaveAttribute("data-slide-index", "2");
