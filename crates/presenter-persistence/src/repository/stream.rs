@@ -621,6 +621,9 @@ impl Repository {
                             active_scene_id = active_scene_id.or(Some(def.id));
                         }
                     }
+                    // The preset's own order (its reference), never the
+                    // scene row's: a reorder writes only the references.
+                    def.position = reference.position;
                     def.shared_from = shared;
                     def.shared_with = shared_with;
                     def.forked_from_scene_id = reference.forked_from_scene_id.map(i64::from);
