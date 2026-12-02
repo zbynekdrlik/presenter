@@ -434,3 +434,27 @@ async fn shared_scenes_guard_names_reshare_and_report_who_links_them() {
     assert_eq!(names, vec!["pre", "pp-intro"]);
     assert!(own.shared_from.is_none());
 }
+
+/// The def's `position` is the preset's own order (the reference), so a
+/// reorder shows in it (CI run 46934860416: `stream-editor.spec.ts` read the
+/// old scene column and saw no move).
+#[tokio::test]
+async fn the_def_position_is_the_presets_order() {
+    let repo = repo().await;
+    repo.create_stream_output("p-pos", "Pos").await.unwrap();
+    let a = repo
+        .create_stream_scene("p-pos", "a", SceneKind::Base)
+        .await
+        .unwrap();
+    let b = repo
+        .create_stream_scene("p-pos", "b", SceneKind::Base)
+        .await
+        .unwrap();
+    repo.set_scene_order("p-pos", vec![b.id, a.id])
+        .await
+        .unwrap();
+    let def = repo.load_output_def("p-pos").await.unwrap();
+    let pos = |id: i64| def.scenes.iter().find(|s| s.id == id).map(|s| s.position);
+    assert_eq!(pos(b.id), Some(0));
+    assert_eq!(pos(a.id), Some(1));
+}
