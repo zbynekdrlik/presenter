@@ -171,9 +171,18 @@ async fn sermon_slides_obey_the_828_limits() {
     // 2 + 3 SEB lines fit 100 chars; their KJV lines (126) do not: the longer decides.
     assert_eq!(main_only.slide_counts, [2]);
     assert_eq!(with_kjv.slide_counts, [3]);
-    // A lone verse longer than the limit stays one whole slide.
-    assert_eq!(narrow.slide_counts, [3]);
-    assert_eq!(narrow.slides[0].main.value().chars().count(), 71);
+    // #1026: the limit is a hard maximum — verse 1 (71 characters) does not
+    // fit 60, so it is split into two parts (1a, 1b) of at most 60.
+    assert_eq!(narrow.slide_counts, [4]);
+    assert!(narrow.slides[0].main.value().starts_with("1a. "));
+    assert!(narrow.slides[1].main.value().starts_with("1b. "));
+    for slide in &narrow.slides {
+        assert!(
+            slide.main.value().chars().count() <= 60,
+            "{}",
+            slide.main.value()
+        );
+    }
 }
 
 #[tokio::test]
@@ -336,14 +345,15 @@ async fn a_new_character_limit_regenerates_future_sermons_only() {
     };
     let future_now = fetch(future).await;
     assert_eq!(future_now.sermon.revision, 2);
-    assert_eq!(future_now.items[0].slide_count, 3);
+    // #1026: verse 1 (71 characters) is split into two parts at 60.
+    assert_eq!(future_now.items[0].slide_count, 4);
     let future_slides = state
         .bible_presentation_detail(future)
         .await
         .expect("detail")
         .expect("presentation")
         .slides;
-    assert_eq!(future_slides.len(), 3);
+    assert_eq!(future_slides.len(), 4);
     assert_eq!(fetch(past).await.sermon.revision, 1);
     let mut changed = Vec::new();
     while let Ok(event) = events.try_recv() {
@@ -365,7 +375,7 @@ async fn a_new_character_limit_regenerates_future_sermons_only() {
         Some(quoted("system").as_str())
     );
     assert_eq!(writes[0].field("author"), Some(quoted("-").as_str()));
-    assert_eq!(writes[0].field("slides"), Some("3"));
+    assert_eq!(writes[0].field("slides"), Some("4"));
 
     set_limit(&state, 60).await;
     assert_eq!(

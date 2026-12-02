@@ -860,10 +860,10 @@ fn labelled_composer_puts_the_given_labels_on_every_slide() {
     };
 
     let slides =
-        compose_bible_slides_labelled(&seb, Some(&kjv), &passages, &HashMap::new(), 40, labels)
+        compose_bible_slides_labelled(&seb, Some(&kjv), &passages, &HashMap::new(), 50, labels)
             .expect("compose");
 
-    assert_eq!(slides.len(), 2, "40 chars hold one verse per slide");
+    assert_eq!(slides.len(), 2, "50 chars hold one verse per slide");
     for slide in &slides {
         assert_eq!(slide.content.stage.value(), "Hebrejom 11:1a, 3 (SEB)");
         let meta = bible(slide);
