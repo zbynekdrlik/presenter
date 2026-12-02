@@ -65,13 +65,13 @@ impl ValidationRule {
                  An empty slide is not allowed."
             }
             Self::MainExceedsCharacterLimit => {
-                "Slide main text exceeds the character limit. The server composes \
-                 slides from your verse items automatically. A LONE whole verse \
-                 over the limit is accepted as-is (autofit shrinks it) — do NOT \
-                 split a single verse. This error means the slide over-packed \
-                 MULTIPLE distinct verses, or an emphasis/title slide is too long. \
-                 Recovery: submit each verse as its own item and let the server \
-                 pack them, or shorten the emphasis/title text."
+                "Slide main text exceeds the character limit, a hard maximum. The \
+                 server composes slides from your verse items automatically and \
+                 splits a verse that is too long into parts (16a, 16b, ...) itself \
+                 — do NOT split a verse. This error means an emphasis/title slide \
+                 is too long or the items were not one verse per item. Recovery: \
+                 submit each verse as its own item and let the server pack and \
+                 split them, or shorten the emphasis/title text."
             }
         }
     }
@@ -119,13 +119,13 @@ impl ValidationError {
             obj["limit"] = serde_json::json!(limit);
             if self.rule == ValidationRule::MainExceedsCharacterLimit {
                 let with_limit = format!(
-                    "Slide main text exceeds the character limit ({limit} characters). \
-                     The server composes slides from your verse items automatically. A LONE \
-                     whole verse over the limit is accepted as-is (autofit shrinks it) — do \
-                     NOT split a single verse. This error means the slide over-packed MULTIPLE \
-                     distinct verses, or an emphasis/title slide is too long. Recovery: submit \
-                     each verse as its own item and let the server pack them, or shorten the \
-                     emphasis/title text."
+                    "Slide main text exceeds the character limit ({limit} characters), a \
+                     hard maximum. The server composes slides from your verse items \
+                     automatically and splits a verse that is too long into parts (16a, \
+                     16b, ...) itself — do NOT split a verse. This error means an \
+                     emphasis/title slide is too long or the items were not one verse per \
+                     item. Recovery: submit each verse as its own item and let the server \
+                     pack and split them, or shorten the emphasis/title text."
                 );
                 obj["expected"] = serde_json::json!(with_limit);
             }
@@ -140,13 +140,15 @@ impl ValidationError {
 // than the old single-range/uppercase-only `REFERENCE_RE` regex that rejected
 // them and looped the agent. Its component regexes are defined just below.
 
-// Rule 2 regex: multi-line mode, match any line starting with "N. ".
+// Rule 2 regex: multi-line mode, match any line starting with "N. " — or
+// "Na. " / "Nb. ", the part of a verse the composer split (#1026).
 //
 // `Regex::new(...).ok()` yields `None` only if this literal regex is malformed —
 // a programmer bug which the unit tests in this module catch immediately
 // (callers fail closed on `None`). It is effectively unreachable in production
 // because the pattern is a compile-time constant.
-static VERSE_PREFIX_RE: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"(?m)^\d+\. ").ok());
+static VERSE_PREFIX_RE: LazyLock<Option<Regex>> =
+    LazyLock::new(|| Regex::new(r"(?m)^\d+[a-z]*\. ").ok());
 
 // --- #784 reference NORMALISATION regexes ---
 //
@@ -294,22 +296,6 @@ pub fn normalize_reference(reference: &str) -> Result<String, ValidationError> {
     Ok(result)
 }
 
-/// True when `main` is a single whole verse on a verse slide — i.e. it has a
-/// non-empty `main_reference` (so it is a verse, not an emphasis/title slide)
-/// and exactly ONE line begins with a verse-number prefix (`\d+\. `). Such a
-/// slide is kept whole even when it exceeds the character limit (issue #394);
-/// autofit shrinks it for display. Two or more verse-prefixed lines means the
-/// slide over-packs multiple verses, which is still a genuine packing error.
-fn is_lone_whole_verse(main: &str, main_reference: &str) -> bool {
-    if main_reference.is_empty() {
-        return false;
-    }
-    let Some(re) = VERSE_PREFIX_RE.as_ref() else {
-        return false;
-    };
-    main.lines().filter(|line| re.is_match(line)).count() == 1
-}
-
 /// Validate a single bible slide's `main` and `main_reference` strings.
 ///
 /// Rules:
@@ -339,16 +325,12 @@ pub fn validate_bible_slide(
     // Rule 5 — length check (applies to every slide, including emphasis).
     // Cheap and common; fail fast before running any regex.
     //
-    // Issue #394 exception: a LONE whole verse over the limit is NOT a packing
-    // error — display autofit shrinks it. A verse slide (non-empty reference)
-    // whose `main` is a single verse-number-prefixed line is accepted even when
-    // it exceeds the limit. Multi-verse slides over the limit are still a real
-    // over-packing error (the composer should have flushed before overflow),
-    // and oversized emphasis/title slides (no reference) are still rejected.
+    // The limit is a HARD maximum (#1026, reverses the #394 lone-verse
+    // exception): the composer splits a verse that does not fit into parts,
+    // so every composed slide fits and anything over the limit is an error.
     // Characters, never bytes (#828): the composer packs by `chars()`, and a
     // Slovak diacritic is one character but two UTF-8 bytes.
-    if main.chars().count() > character_limit as usize && !is_lone_whole_verse(main, main_reference)
-    {
+    if main.chars().count() > character_limit as usize {
         return Err(ValidationError::new_with_limit(
             ValidationRule::MainExceedsCharacterLimit,
             main.to_string(),
@@ -689,8 +671,7 @@ mod tests {
 
     #[test]
     fn length_rule_accepts_multi_verse_slide_at_exactly_limit() {
-        // A MULTI-verse slide (is_lone_whole_verse is false, so it does NOT take
-        // the #394 lone-verse exception) sitting EXACTLY at the limit must be
+        // A MULTI-verse slide sitting EXACTLY at the limit must be
         // ACCEPTED — the rule rejects only main.len() STRICTLY GREATER than the
         // limit. This pins the boundary at `>` (not `>=`): "1. " (3) + 156 a's +
         // "\n2. " (4) + 157 b's = 320 bytes, two verse-prefixed lines.
@@ -700,27 +681,46 @@ mod tests {
     }
 
     #[test]
-    fn length_rule_accepts_lone_verse_one_char_over_limit() {
-        // Issue #394: even one char over the limit, a LONE whole verse is kept
-        // whole and accepted (autofit shrinks it) — it is never rejected, which
-        // is what previously forced the LLM to split the verse mid-text.
+    fn length_rule_rejects_lone_verse_one_char_over_limit() {
+        // #1026 (reverses #394): the limit is a HARD maximum. The composer
+        // splits a verse that does not fit, so even a lone verse one character
+        // over the limit is a packing error.
         let main = format!("1. {}", "a".repeat(318));
         assert_eq!(main.len(), 321);
-        assert!(validate_bible_slide(&main, "Ján 1:1 (SEB)", 320).is_ok());
+        let err = validate_bible_slide(&main, "Ján 1:1 (SEB)", 320).unwrap_err();
+        assert_eq!(err.rule, ValidationRule::MainExceedsCharacterLimit);
     }
 
     #[test]
-    fn length_rule_accepts_lone_oversized_verse() {
-        // Issue #394: a single whole verse over the limit is autofit's job
-        // (display shrink), NOT a packing error. The slide has exactly ONE
-        // verse-number-prefixed line, so it must be ACCEPTED rather than
-        // rejected with MainExceedsCharacterLimit — otherwise the LLM retry
-        // loop is forced to split the verse mid-text.
+    fn length_rule_rejects_lone_oversized_verse() {
         let main = format!("1. {}", "a".repeat(1000));
-        assert!(
-            validate_bible_slide(&main, "Ján 1:1 (SEB)", 320).is_ok(),
-            "a lone whole verse over the limit must be accepted, not rejected"
+        let err = validate_bible_slide(&main, "Ján 1:1 (SEB)", 320).unwrap_err();
+        assert_eq!(err.rule, ValidationRule::MainExceedsCharacterLimit);
+    }
+
+    #[test]
+    fn a_split_verse_part_prefix_counts_as_a_verse_number() {
+        // #1026: the composer labels the parts of a split verse "16a. ",
+        // "16b. ", … — the validator must accept every composer output (#784).
+        for main in ["16a. Lebo tak Boh miloval svet,", "16b. že dal svojho Syna"] {
+            assert_eq!(
+                validate_bible_slide(main, "Ján 3:16 (SEB)", 320),
+                Ok("Ján 3:16 (SEB)".to_string()),
+                "{main}"
+            );
+        }
+    }
+
+    #[test]
+    fn length_error_tells_the_model_the_server_splits_a_long_verse() {
+        let err = ValidationError::new_with_limit(
+            ValidationRule::MainExceedsCharacterLimit,
+            "a".repeat(400),
+            320,
         );
+        let expected = err.to_json()["expected"].as_str().unwrap().to_string();
+        assert!(!expected.contains("autofit"), "{expected}");
+        assert!(expected.contains("16a"), "{expected}");
     }
 
     #[test]

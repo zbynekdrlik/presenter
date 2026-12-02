@@ -181,18 +181,43 @@ fn stored_lines(
     let (true, Some(book)) = (same_translation, book) else {
         return Ok(());
     };
-    for line in slide.secondary.value().lines() {
-        let Some((verse, text)) = line.split_once(". ") else {
-            continue;
+    for line in stored_verse_lines(slide.secondary.value()) {
+        let key = (code.to_string(), chapter, line.verse);
+        // #1026: a split verse's later parts continue the part already read.
+        let text = match stored.get(&key) {
+            Some(earlier) if line.continues => format!("{} {}", earlier.text, line.text),
+            _ => line.text,
         };
-        let Ok(verse) = verse.parse::<u16>() else {
-            continue;
-        };
-        let reference = BibleReference::new_with_code(book, code, number, chapter, verse, verse)?;
-        let passage = BiblePassage::new(reference, translation.clone(), text.to_string());
-        stored.insert((code.to_string(), chapter, verse), passage);
+        let reference =
+            BibleReference::new_with_code(book, code, number, chapter, line.verse, line.verse)?;
+        stored.insert(key, BiblePassage::new(reference, translation.clone(), text));
     }
     Ok(())
+}
+
+/// One `"{verse}. {text}"` line of a stored slide text.
+#[derive(Debug, PartialEq, Eq)]
+struct StoredLine {
+    verse: u16,
+    text: String,
+    /// `16b. `, `16c. `, ...: a later part of a verse split over the limit
+    /// (#1026), continuing the part before it.
+    continues: bool,
+}
+
+fn stored_verse_lines(text: &str) -> Vec<StoredLine> {
+    text.lines()
+        .filter_map(|line| {
+            let (label, body) = line.split_once(". ")?;
+            let digits = label.trim_end_matches(|c: char| c.is_ascii_lowercase());
+            let verse = digits.parse::<u16>().ok()?;
+            Some(StoredLine {
+                verse,
+                text: body.to_string(),
+                continues: digits.len() < label.len() && label != format!("{digits}a"),
+            })
+        })
+        .collect()
 }
 
 fn item_slides(
@@ -342,5 +367,39 @@ fn presentation_slide(item_id: Uuid, n: usize, slide: Slide) -> BiblePresentatio
         secondary: slide.content.translation,
         secondary_reference,
         metadata: bible,
+    }
+}
+
+#[cfg(test)]
+mod stored_line_tests {
+    use super::{stored_verse_lines, StoredLine};
+
+    fn line(verse: u16, text: &str, continues: bool) -> StoredLine {
+        StoredLine {
+            verse,
+            text: text.to_string(),
+            continues,
+        }
+    }
+
+    #[test]
+    fn plain_verse_lines_are_read_one_per_verse() {
+        assert_eq!(
+            stored_verse_lines("1. First.\n2. Second."),
+            vec![line(1, "First.", false), line(2, "Second.", false)]
+        );
+        assert_eq!(stored_verse_lines("x. no verse\nnot a line"), Vec::new());
+    }
+
+    #[test]
+    fn a_later_part_of_a_split_verse_continues_the_verse() {
+        assert_eq!(
+            stored_verse_lines("16a. For God so loved"),
+            vec![line(16, "For God so loved", false)]
+        );
+        assert_eq!(
+            stored_verse_lines("16b. the world."),
+            vec![line(16, "the world.", true)]
+        );
     }
 }

@@ -14,6 +14,7 @@ use tracing::instrument;
 
 use super::super::AppError;
 use crate::state::bible_show_log::client_device;
+use crate::state::slides::ReferenceScope;
 use crate::state::AppState;
 
 /// The typed text in a lookup line is cut here: it is client input.
@@ -170,16 +171,24 @@ pub(crate) async fn resolve_bible_slides(
         let prefs = state.get_bible_preferences().await?;
         prefs.character_limit
     };
+    // #1028: without an end verse (a whole chapter, "neh 4") each slide names
+    // the verses on it, so a shown verse never reads "Nehemiáš 4:1-23"; an
+    // explicit start + end keeps that passage's label on every slide.
+    let scope = if payload.verse_end.is_some() {
+        ReferenceScope::Passage
+    } else {
+        ReferenceScope::EachSlide
+    };
     let generated = state
-        .generate_bible_slides(
+        .generate_bible_slides_scoped(
             main_translation_code,
             payload.secondary_translation.as_deref(),
             book,
             book_code,
             payload.chapter,
-            payload.verse_start,
-            verse_end,
+            (payload.verse_start, verse_end),
             character_limit,
+            scope,
         )
         .await?;
     let slide_dtos: Vec<BibleSlideDto> = generated

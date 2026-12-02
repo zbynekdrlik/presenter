@@ -435,15 +435,15 @@ how many slides they become.
    split passages into several presentations to get correct references.
 
 8. If a single verse is longer than the character limit on its own
-   (rare), DO NOTHING SPECIAL — submit it as one normal verse item. A lone
-   whole verse over the limit is accepted whole on its own slide and shrunk
-   to fit by display autofit; it is NOT an error and you must NOT split it
-   across items. If you do supply several continuation items that share the
-   same verse number, the server merges them back into ONE whole verse on a
-   single slide (a verse is never split mid-text). So
-   main_exceeds_character_limit only ever means a slide over-packed MULTIPLE
-   distinct verses, or an emphasis/title slide is too long — keep verses as
-   separate items (let the server pack them) or shorten the emphasis text.
+   (rare), DO NOTHING SPECIAL — submit it as one normal verse item. The
+   limit is a hard maximum: the server splits such a verse itself into
+   parts that each fit, one slide per part, labelled 16a, 16b, 16c, ...
+   You must NOT split it across items. If you do supply several
+   continuation items that share the same verse number, the server merges
+   them back into ONE verse first and then splits it the same way. So
+   main_exceeds_character_limit only ever means an emphasis/title slide is
+   too long or the verses were not one per item — keep verses as separate
+   items (let the server pack them) or shorten the emphasis text.
 
 9. The server validates composed slides and returns a rule-keyed JSON
    error on failure (rules: main_exceeds_character_limit,
@@ -1283,11 +1283,17 @@ mod tests {
             "system prompt still says same-number items are emitted as separate slides (pre-#394)"
         );
 
-        // New behavior must be described: lone oversized verse accepted whole.
+        // #1026: the limit is a hard maximum — the server splits a lone
+        // oversized verse into parts (16a, 16b); the prompt must say so and
+        // must no longer promise a whole over-limit slide shrunk by autofit.
         let lower = prompt.to_lowercase();
         assert!(
-            lower.contains("accepted whole") || lower.contains("kept whole"),
-            "system prompt must state a lone oversized verse is accepted/kept whole (post-#394)"
+            !lower.contains("accepted whole") && !lower.contains("autofit"),
+            "system prompt still says a lone oversized verse is kept whole (pre-#1026)"
+        );
+        assert!(
+            prompt.contains("16a"),
+            "system prompt must state the server splits a long verse into 16a, 16b, ... (#1026)"
         );
         // And same-number continuation items merge into one whole verse.
         assert!(

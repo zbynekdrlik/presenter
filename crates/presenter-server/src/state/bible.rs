@@ -108,6 +108,8 @@ impl AppState {
             .await
     }
 
+    /// The slides of a passage, every slide labelled with the whole passage
+    /// (`ReferenceScope::Passage`).
     pub async fn generate_bible_slides(
         &self,
         main_translation_code: &str,
@@ -118,6 +120,33 @@ impl AppState {
         verse_start: u16,
         verse_end: u16,
         character_limit: u32,
+    ) -> anyhow::Result<GeneratedBibleSlides> {
+        self.generate_bible_slides_scoped(
+            main_translation_code,
+            secondary_translation_code,
+            book,
+            book_code,
+            chapter,
+            (verse_start, verse_end),
+            character_limit,
+            super::slides::ReferenceScope::Passage,
+        )
+        .await
+    }
+
+    /// The slides of `verses` of a chapter; `scope` says which verses each
+    /// slide's reference names (#1028: a whole chapter loaded without an end
+    /// verse names the verses ON each slide).
+    pub(crate) async fn generate_bible_slides_scoped(
+        &self,
+        main_translation_code: &str,
+        secondary_translation_code: Option<&str>,
+        book: &str,
+        book_code: Option<&str>,
+        chapter: u16,
+        (verse_start, verse_end): (u16, u16),
+        character_limit: u32,
+        scope: super::slides::ReferenceScope,
     ) -> anyhow::Result<GeneratedBibleSlides> {
         let translations = self.list_bible_translations().await?;
         let main_translation = translations
@@ -164,14 +193,14 @@ impl AppState {
             None => (HashMap::new(), None),
         };
 
-        let slides = super::slides::compose_bible_slides(
+        let slides = super::slides::compose_bible_slides_scoped(
             &main_translation,
             secondary_translation.as_ref(),
             &main_passages,
             &secondary_lookup,
             character_limit,
-            verse_start,
-            verse_end,
+            (verse_start, verse_end),
+            scope,
         )?;
 
         Ok(GeneratedBibleSlides {
