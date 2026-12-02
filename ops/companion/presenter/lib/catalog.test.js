@@ -15,6 +15,7 @@ const {
   stageLayoutChoices,
   streamOutputChoices,
   streamSceneChoices,
+  streamPresetChoices,
 } = require("./catalog");
 const { WS_OPEN, loadPresenterModule } = require("./test-support");
 
@@ -106,9 +107,10 @@ describe("catalog — pure choice builders", () => {
     assert.deepEqual(catalog, {
       layouts: [{ code: "timer", name: "timer" }],
       stream: [{ slug: "stream", name: "Stream", scenes: [{ name: "Verse", kind: "overlay" }] }],
+      presets: [],
     });
-    assert.deepEqual(normaliseCatalog(undefined), { layouts: [], stream: [] });
-    assert.deepEqual(normaliseCatalog("nope"), { layouts: [], stream: [] });
+    assert.deepEqual(normaliseCatalog(undefined), { layouts: [], stream: [], presets: [] });
+    assert.deepEqual(normaliseCatalog("nope"), { layouts: [], stream: [], presets: [] });
   });
 
   test("streamOutputChoices: default output before a catalog, slugs (name + slug label) after", () => {
@@ -300,5 +302,56 @@ describe("index.js adapter — catalog-driven dropdowns", () => {
     assert.equal(overlay.callback({ options: { scene: "Verse" } }), true);
     assert.equal(overlay.callback({ options: { scene: "Menovka" } }), false);
     assert.equal(scene.callback({ options: { scene: "CHVALY" } }), true);
+  });
+});
+
+// #1022: the composition-preset switch action takes its choices from the
+// catalog's `presets` and sends `{preset}` by name.
+describe("stream_preset_switch — catalog presets", () => {
+  test("normaliseCatalog keeps preset names; an older server sends none", () => {
+    const withPresets = normaliseCatalog({
+      presets: [{ name: " SNV ", active: true }, { name: "" }, { name: "PP" }],
+    });
+    assert.deepEqual(withPresets.presets, [
+      { name: "SNV", active: true },
+      { name: "PP", active: false },
+    ]);
+    assert.deepEqual(streamPresetChoices(withPresets), [
+      { id: "SNV", label: "SNV" },
+      { id: "PP", label: "PP" },
+    ]);
+    assert.deepEqual(normaliseCatalog({}).presets, []);
+    assert.deepEqual(streamPresetChoices(null), []);
+  });
+
+  test("the action offers the catalog's presets and sends the chosen name", () => {
+    const instance = newInstance();
+    const before = option(instance.actionDefinitions, "stream_preset_switch", "preset");
+    assert.equal(before.allowCustom, true);
+    assert.deepEqual(before.choices, []);
+    instance._handleMessage({ ...CATALOG_MESSAGE, presets: [{ name: "SNV", active: true }, { name: "PP" }] });
+    const after = option(instance.actionDefinitions, "stream_preset_switch", "preset");
+    assert.deepEqual(after.choices, [
+      { id: "SNV", label: "SNV" },
+      { id: "PP", label: "PP" },
+    ]);
+    assert.deepEqual(press(instance, "stream_preset_switch", { preset: " PP " }), {
+      type: "command",
+      command: "stream_preset_switch",
+      payload: { preset: "PP" },
+    });
+    // A typed name not in the catalog is passed through (allowCustom).
+    assert.deepEqual(press(instance, "stream_preset_switch", { preset: "Vianočný koncert" }).payload, {
+      preset: "Vianočný koncert",
+    });
+  });
+
+  test("an empty preset name sends nothing", () => {
+    const instance = newInstance();
+    const sent = [];
+    instance.ws = { readyState: WS_OPEN, send: (raw) => sent.push(raw) };
+    instance.log = () => {};
+    instance.actionDefinitions.stream_preset_switch.callback({ options: { preset: " " } });
+    assert.equal(sent.length, 0);
   });
 });

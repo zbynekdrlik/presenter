@@ -41,6 +41,7 @@ const {
   stageLayoutChoices,
   streamOutputChoices,
   streamSceneChoices,
+  streamPresetChoices,
 } = require("./lib/catalog");
 
 const VARIABLE_DEFINITIONS = [
@@ -110,6 +111,10 @@ const COMMANDS = [
   { id: "stream_overlay_off", label: "Stream: overlay off (by name)" },
   { id: "stream_overlay_toggle", label: "Stream: overlay toggle (by name)" },
   { id: "stream_clear", label: "Stream: clear base + all overlays" },
+  {
+    id: "stream_preset_switch",
+    label: "Stream: switch composition preset (every output)",
+  },
   { id: "stream_nameplate_show", label: "Stream: show nameplate (menovka)" },
   { id: "stream_nameplate_song", label: "Stream: show song nameplate" },
   { id: "stream_nameplate_toggle", label: "Stream: toggle nameplate (menovka)" },
@@ -142,6 +147,7 @@ class PresenterInstance extends InstanceBase {
       outputs: streamOutputChoices(this.catalog, DEFAULT_OUTPUT),
       baseScenes: streamSceneChoices(this.catalog, "base"),
       overlayScenes: streamSceneChoices(this.catalog, "overlay"),
+      presets: streamPresetChoices(this.catalog),
     };
   }
 

@@ -166,7 +166,8 @@ set, a deploy sends the token to no host. **airuleset owns the token.**
    Never add `-k`: the certificate check is the point. Run these from **another
    machine**: only then is the host's firewall part of the test. Also open the app
    from outside the church and check that the Access login and the tunnel still work.
-6. **Router entry.** Ask the router's owner (presenter never changes a router) for
+6. **Router entry.** Ask airuleset, which confirms it with the owner and passes it to
+   the router's owner (presenter never changes a router, owner 1.12.2026). The request is
    a **CNAME from NAME to a local-only name** that has one A record with LAN_IP,
    **both with a TTL of 60 seconds** (a rollback has to wait that long). Never an A
    record for NAME itself: AAAA and HTTPS (type 65) questions would still go out,
@@ -245,9 +246,11 @@ The server logs one ERROR a day for it, and one for an untrusted or held chain.
 
 **A file problem** (`storeError`) also makes `ok` false, but not the state.
 
-**Who is told:** today nobody. The existing alert (airuleset's watchdog job 47, on
-dev2) reads only `.ai` and can only say that the AI is disconnected. Until
-airuleset has added `https.ok` and `https.problem`, a person has to look.
+**Who is told:** nobody, on purpose (owner ruling 1.12.2026, airuleset#1414). Our
+web UIs run unattended, the same way as fohmixer: the server renews its own
+certificate, and its state is on `/healthz` and in the journal. There is no
+external probe, alarm, ticket or message. Anyone who looks at the server sees
+`https` on `/healthz`.
 
 **Release builds and crashes:** a panic in the certificate task or the HTTPS
 listener task ends only that task (#1011): the journal has an ERROR from

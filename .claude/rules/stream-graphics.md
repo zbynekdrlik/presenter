@@ -655,3 +655,26 @@ A release check on SNV/PP stays read-only (v0.4.314):
   (`stream-scene-edit`, UI only). Read `stream-add-element-playback`, but never click an add
   button there: it creates an element on the operator's scene.
 
+
+## Composition presets (#1022) — scenes are owned by ONE preset, linked by others
+- Tables: `stream_presets` (one `is_active`), `stream_scenes.preset_id` = the OWNER, `stream_preset_scenes`
+  = what a preset SHOWS (own + linked): `position` (the preset's own order), `remembered_active` (its
+  look when switched away), `forked_from_scene_id` ("znova zdieľať"). Repository: `repository/stream_presets.rs`
+  + the `_in` / `_for` variants in `stream.rs` (`create_stream_scene_in`, `set_scene_order_in`,
+  `load_output_def_for(slug, preset)`); the plain names mean "the ACTIVE preset" (Companion, OBS page).
+- Live state never moved: `stream_outputs.active_scene_id` + `stream_scenes.is_active` belong to the
+  ACTIVE preset. `scene_in_output` refuses (422) a scene the active preset does not show, so nothing
+  outside it can go on air. A switch writes the outgoing preset's live look into `remembered_active`,
+  applies the incoming one's (nothing remembered → the output is cleared) and bumps EVERY output.
+- **A write in a preset that is not on air must not bump `config_revision`** (`bump_if_shown`, and
+  `preset.is_active` checks in create / reorder / fork / reshare / unlink): a bump makes every OBS page
+  of that output rebuild its layers = a visible blink on air. The editor of an off-air preset therefore
+  refetches on EVERY `StreamConfigChanged` of its output (`stream_editor.rs`) and installs any def it
+  fetched (`reload_def` skips `should_install` when not live: the revision orders nothing there).
+- Anything that scans "all elements" (the playback mirror) reads `all_stream_element_props`, never the
+  per-output defs: those list only the active preset, and an off-air preset's folder would be pruned.
+- A new preset references the scenes its source SHOWS, so a chain always links the owning scene. A
+  scene name is unique per output WITHIN each preset that shows it (`ensure_scene_name_free`); a fork
+  keeps the name (it replaces the link in its preset).
+- Seeded test DBs already hold scenes / elements (the timer output seed): never count ALL elements in
+  a repository test, look for your own.

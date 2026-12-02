@@ -53,6 +53,29 @@ pub(super) struct CatalogOutput {
 pub(super) struct CompanionCatalog {
     pub(super) layouts: Vec<CatalogLayout>,
     pub(super) stream: Vec<CatalogOutput>,
+    /// #1022: the composition presets the `stream_preset_switch` command
+    /// addresses by name.
+    pub(super) presets: Vec<CatalogPreset>,
+}
+
+/// One composition preset (#1022): its name + whether every output shows it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub(super) struct CatalogPreset {
+    pub(super) name: String,
+    pub(super) active: bool,
+}
+
+async fn resolve_presets(state: &AppState) -> anyhow::Result<Vec<CatalogPreset>> {
+    Ok(state
+        .repository()
+        .list_stream_presets()
+        .await?
+        .into_iter()
+        .map(|p| CatalogPreset {
+            name: p.name,
+            active: p.is_active,
+        })
+        .collect())
 }
 
 /// The layouts the `stage.layout` command ACCEPTS — the operator-selectable
@@ -103,6 +126,7 @@ pub(super) async fn resolve_catalog(state: &AppState) -> anyhow::Result<Companio
     Ok(CompanionCatalog {
         layouts: catalog_layouts(),
         stream: resolve_stream_catalog(state).await?,
+        presets: resolve_presets(state).await?,
     })
 }
 
@@ -117,6 +141,7 @@ pub(super) async fn initial_catalog(state: &AppState) -> CompanionCatalog {
             CompanionCatalog {
                 layouts: catalog_layouts(),
                 stream: Vec::new(),
+                presets: Vec::new(),
             }
         }
     }

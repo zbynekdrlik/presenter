@@ -126,6 +126,7 @@ async fn catalog_message_carries_layouts_and_stream_scenes() {
     let message = serde_json::to_value(OutgoingMessage::Catalog {
         layouts: catalog.layouts,
         stream: catalog.stream,
+        presets: catalog.presets,
     })
     .unwrap();
 
@@ -163,6 +164,7 @@ fn apply_catalog_reports_only_content_changes() {
                 },
             ],
         }],
+        presets: Vec::new(),
     };
     let mut variables = CompanionVariableState::default();
     assert!(variables.apply_catalog(catalog("Verse")), "first catalog");
@@ -222,6 +224,63 @@ async fn refresh_catalog_resends_only_when_outputs_or_scenes_change() {
     assert!(refresh_catalog(&state, &mut variables).await);
     let stored = serde_json::to_value(variables.catalog()).unwrap();
     assert_eq!(scenes_of(&stored, "t814-refresh")[0].0, "Chvály");
+}
+
+/// #1022: the catalog lists the presets (name + active), a new preset re-sends
+/// it, and `stream_preset_switch` switches every output by preset NAME.
+#[tokio::test]
+async fn presets_are_in_the_catalog_and_switch_by_name() {
+    let (state, _dir) = isolated_state(false).await;
+    let (base, _overlay) = seed_output(&state, "t1022-cat").await;
+    let mut variables = CompanionVariableState::default();
+    variables.apply_catalog(initial_catalog(&state).await);
+    let stored = serde_json::to_value(variables.catalog()).unwrap();
+    assert_eq!(stored["presets"][0]["name"], "Predvolený");
+    assert_eq!(stored["presets"][0]["active"], true);
+
+    let first = state.repository().active_stream_preset().await.unwrap();
+    state
+        .stream_create_preset("Vianočný koncert", Some(first.id))
+        .await
+        .unwrap();
+    assert!(refresh_catalog(&state, &mut variables).await);
+    let stored = serde_json::to_value(variables.catalog()).unwrap();
+    assert_eq!(stored["presets"][1]["name"], "Vianočný koncert");
+
+    let command = match super::protocol::parse_command(
+        "stream_preset_switch",
+        serde_json::json!({ "preset": " vianočný KONCERT " }),
+    ) {
+        Ok(CompanionCommand::Stream(command)) => command,
+        _ => panic!("expected a stream command"),
+    };
+    super::stream::execute_stream_command(&state, command)
+        .await
+        .unwrap();
+    let active = state.repository().active_stream_preset().await.unwrap();
+    assert_eq!(active.name, "Vianočný koncert");
+    // The linked base scene is the same scene (nothing remembered → cleared).
+    let def = state
+        .repository()
+        .load_output_def("t1022-cat")
+        .await
+        .unwrap();
+    assert!(def.scenes.iter().any(|s| s.id == base));
+    assert!(super::protocol::parse_command(
+        "stream_preset_switch",
+        serde_json::json!({ "preset": "  " })
+    )
+    .is_err());
+    let unknown = match super::protocol::parse_command(
+        "stream_preset_switch",
+        serde_json::json!({ "preset": "Neexistuje" }),
+    ) {
+        Ok(CompanionCommand::Stream(command)) => command,
+        _ => panic!("expected a stream command"),
+    };
+    assert!(super::stream::execute_stream_command(&state, unknown)
+        .await
+        .is_err());
 }
 
 /// The next JSON text frame from the companion socket (non-text frames skipped).

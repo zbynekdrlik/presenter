@@ -25,6 +25,7 @@ mod stream_fonts;
 mod stream_nameplates;
 mod stream_page;
 mod stream_playback;
+mod stream_presets;
 mod study_pwa;
 mod sync;
 mod tablet_pwa;
@@ -461,6 +462,8 @@ pub fn build_router(state: AppState) -> Router {
         .merge(listen::router())
         // Stream-graphics REST API (/stream/api/*) — epic #718 PR-3 (#707).
         .merge(stream::router())
+        // #1022: composition presets (/stream/api/presets*).
+        .merge(stream_presets::router())
         // #779: lower-third nameplate list + show-state (/stream/api/*). Static
         // prefixes, collision-free with `/stream/{slug}` (reserved `api` slug).
         .merge(stream_nameplates::router())
@@ -824,6 +827,8 @@ mod presentations_copy_tests;
 mod presentations_paste_tests;
 #[cfg(test)]
 mod presentations_slide_edit_tests;
+#[cfg(test)]
+mod stream_presets_tests;
 #[cfg(test)]
 mod stream_tests;
 #[cfg(test)]

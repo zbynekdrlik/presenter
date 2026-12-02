@@ -633,7 +633,11 @@ mod tests {
                 is_active: true,
                 transition_ms: None,
                 elements,
+                shared_from: None,
+                forked_from_scene_id: None,
+                shared_with: Vec::new(),
             }],
+            preset_id: None,
         }
     }
 

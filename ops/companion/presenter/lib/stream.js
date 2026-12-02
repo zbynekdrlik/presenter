@@ -16,6 +16,8 @@
  *   stream_overlay_off      { scene, output? }   overlay off
  *   stream_overlay_toggle   { scene, output? }   overlay toggle
  *   stream_clear            { output? }          base clear + ALL overlays off
+ *   stream_preset_switch    { preset }           #1022: every output shows that
+ *                                                composition preset (by name)
  *
  * Graceful degrade: an older server that predates #711 replies with a
  * non-fatal `{ type: "error", message: "unknown command: stream_*" }`, which
@@ -38,6 +40,7 @@ const STREAM_COMMAND_IDS = [
   "stream_overlay_off",
   "stream_overlay_toggle",
   "stream_clear",
+  "stream_preset_switch",
 ];
 
 // Commands that require a scene NAME (base activate + overlay on/off/toggle).
@@ -102,6 +105,26 @@ function sceneOption(choices, label) {
 }
 
 /**
+ * #1022 the `preset` option: a dropdown of preset NAMES from the catalog (the
+ * server matches them case-insensitively), `allowCustom` so a typed name works
+ * before the first catalog.
+ *
+ * @param {Array<{id: string, label: string}>} [choices]
+ * @returns {object}
+ */
+function presetOption(choices) {
+  const list = Array.isArray(choices) ? choices : [];
+  return {
+    type: "dropdown",
+    id: "preset",
+    label: "Preset (matched case-insensitively)",
+    default: list.length > 0 ? list[0].id : "",
+    choices: list,
+    allowCustom: true,
+  };
+}
+
+/**
  * Companion action option fields for a stream command.
  * Scene-required commands get a `scene` + `output` dropdown — base scenes for
  * `stream_scene_set`, overlay scenes for the overlay actions; the clear
@@ -120,6 +143,9 @@ function streamActionOptions(commandId, choices) {
   }
   if (SCENE_REQUIRED.has(commandId)) {
     return [sceneOption(c.overlayScenes, "Overlay scene"), outputOption(c.outputs)];
+  }
+  if (commandId === "stream_preset_switch") {
+    return [presetOption(c.presets)];
   }
   return [outputOption(c.outputs)];
 }
@@ -144,6 +170,13 @@ function buildStreamPayload(commandId, options) {
     return { error: `not a stream command: ${commandId}` };
   }
   const opts = options || {};
+  if (commandId === "stream_preset_switch") {
+    const preset = typeof opts.preset === "string" ? opts.preset.trim() : "";
+    if (preset === "") {
+      return { error: `${commandId}: preset name is required` };
+    }
+    return { payload: { preset } };
+  }
   const rawOutput = typeof opts.output === "string" ? opts.output.trim() : "";
   const output = rawOutput !== "" ? rawOutput : DEFAULT_OUTPUT;
 

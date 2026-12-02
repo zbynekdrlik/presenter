@@ -90,6 +90,8 @@ pub fn StreamEditorPage() -> impl IntoView {
         selection: StoredValue::new(
             crate::components::stream_editor::selection_intent::SelectionIntent::default(),
         ),
+        presets: RwSignal::new(Vec::new()),
+        preset: RwSignal::new(None),
     };
 
     // #829: the URL names the tab on screen from the start (a tab restored from
@@ -100,6 +102,8 @@ pub fn StreamEditorPage() -> impl IntoView {
     ctx.refresh();
     // #785: load the output list for the header switcher.
     ctx.reload_outputs();
+    // #1022: the composition presets (the edited one defaults to the live one).
+    ctx.reload_presets();
     // #778: load uploaded fonts (the picker's extra families) and inject the
     // generated @font-face stylesheet so picker previews render in-face.
     ctx.reload_fonts();
@@ -118,7 +122,9 @@ pub fn StreamEditorPage() -> impl IntoView {
                 active_scene_id,
                 active_overlay_ids,
                 config_revision,
-            } if output == ctx.output_slug.get_untracked() => {
+            } if output == ctx.output_slug.get_untracked() && ctx.editing_live_untracked() => {
+                // #1022: live show state belongs to the preset on air; an
+                // edited preset that is not on air shows what it remembers.
                 ctx.active.set(StreamShowState {
                     active_scene_id,
                     active_overlay_ids,
@@ -137,10 +143,16 @@ pub fn StreamEditorPage() -> impl IntoView {
                     .get_untracked()
                     .map(|d| d.config_revision)
                     .unwrap_or(0);
-                if output == ctx.output_slug.get_untracked() && config_revision > current {
+                // #1022: a write in a preset that is not on air does not bump
+                // the revision (the OBS pages must not rebuild), so an editor
+                // of such a preset refetches on every change of its output.
+                let stale = config_revision > current || !ctx.editing_live_untracked();
+                if output == ctx.output_slug.get_untracked() && stale {
                     ctx.refresh();
                 }
             }
+            // #1022: a preset created / renamed / deleted / switched elsewhere.
+            LiveEvent::StreamPresetsChanged { .. } => ctx.reload_presets(),
             // #779: a plate on/off air (highlight), the plate list changed
             // (refetch), the live song (the "Pieseň" row): the shared store.
             other => ctx.plates.apply_event(&other),
@@ -151,6 +163,7 @@ pub fn StreamEditorPage() -> impl IntoView {
         if live.connects.get() > 1 {
             ctx.refresh();
             ctx.reload_outputs();
+            ctx.reload_presets();
             ctx.plates.load();
         }
     });

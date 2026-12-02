@@ -24,7 +24,13 @@ use presenter_core::{StreamElementDef, StreamOutputDef};
 pub fn should_install(current: Option<&StreamOutputDef>, incoming: &StreamOutputDef) -> bool {
     match current {
         None => true,
-        Some(cur) if cur.slug != incoming.slug || cur.id != incoming.id => true,
+        Some(cur)
+            if cur.slug != incoming.slug
+                || cur.id != incoming.id
+                || cur.preset_id != incoming.preset_id =>
+        {
+            true
+        }
         Some(cur) => incoming.config_revision >= cur.config_revision,
     }
 }
@@ -75,8 +81,23 @@ mod tests {
                 is_active: false,
                 transition_ms: None,
                 elements: vec![element(100), element(101)],
+                shared_from: None,
+                forked_from_scene_id: None,
+                shared_with: Vec::new(),
             }],
+            preset_id: None,
         }
+    }
+
+    #[test]
+    fn another_preset_of_the_same_output_always_installs() {
+        let mut current = def("stream", 5);
+        current.preset_id = Some(1);
+        let mut other = def("stream", 2);
+        other.preset_id = Some(2);
+        assert!(should_install(Some(&current), &other));
+        other.preset_id = Some(1);
+        assert!(!should_install(Some(&current), &other));
     }
 
     #[test]

@@ -3,6 +3,7 @@ paths:
   - "crates/presenter-ui/src/pages/stream_editor.rs"
   - "crates/presenter-ui/src/components/stream_editor/**"
   - "tests/e2e/stream-editor*.spec.ts"
+  - "tests/e2e/stream-presets.spec.ts"
   - "crates/presenter-ui/styles/controls.css"
   - "crates/presenter-ui/styles/stream_editor.css"
   - "tests/e2e/operator-labels-h4.spec.ts"
@@ -581,3 +582,17 @@ cut starts at `STREAM_DEFAULT_FADE_MS`.
 - E2E (`stream-playback.spec.ts`, editor test): invalid / file link → inline hint and no status;
   folder link → status; Save → props in the def; status reaches `synced` with
   "2 fotky / 1 video"; Obnoviť → the mock serves one more listing.
+
+## Preset bar (#1022, `preset_bar.rs`)
+- `ctx.preset` = the preset being EDITED (never what is on air), `ctx.presets` the list
+  (`StreamPresetsChanged` reloads it). Picking a preset goes through the dirty-draft guard, clears
+  `def` and refetches `def?preset=<id>`; `data-preset-id` on `[data-role="stream-editor"]` is the
+  E2E settle signal after a pick.
+- Only „Prepnúť všetky výstupy" (confirm) puts a preset on air. While the edited preset is not on air
+  the „Naživo" toggles and „Vyčistiť" are disabled, `StreamState` events are NOT applied to `active`
+  (the def shows the preset's remembered look), and scene create / reorder send `presetId`.
+- A linked scene (`sharedFrom`) shows „zdieľaná z …" and offers „Upraviť samostatne" / „Odobrať z
+  predvoľby" instead of rename / „Upraviť prvky" / delete; an own copy (`forkedFromSceneId`) also
+  „Znova zdieľať". Deleting an own scene names the presets that link it (`sharedWith`).
+- E2E `stream-presets.spec.ts`: an edit in an off-air preset must leave the OBS page's scene NODE
+  connected (a rebuild = blink); an edit of a scene on air disconnects it (proof the OBS page followed).
