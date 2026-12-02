@@ -10,7 +10,20 @@
 //! never a profile-mode flip.
 //!
 //! Pure, clock-free decision core (host-tested) — `classify_interval`,
-//! `HalfRateDetector`, `HalfRateBudget`, `reconnect_reason`.
+//! `HalfRateDetector`, `HalfRateBudget`, `reconnect_reason` — and the
+//! clock-wired `start_half_rate_monitor` (a `getStats()` sampler, WASM/E2E
+//! only), the same split as `frames_are_stale` / `refresh_frames_live_staleness`.
+
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+
+use leptos::wasm_bindgen::{closure::Closure, JsCast};
+use leptos::web_sys::RtcPeerConnection;
+use wasm_bindgen_futures::{spawn_local, JsFuture};
+
+use super::ndi_beacon::{extract_inbound_video, post_reconnect_report};
+use super::ndi_frame_stats::FrameStats;
+use super::ndi_watchdog::now_ms;
 
 /// Cumulative inbound-rtp video counters from ONE `getStats()` sample.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -79,49 +92,257 @@ pub(crate) const MAX_RECONNECTS: u32 = 3;
 pub(crate) const BACKOFF_MS: [f64; MAX_RECONNECTS as usize] = [0.0, 30_000.0, 120_000.0];
 /// A session good for this long refills the budget.
 pub(crate) const RESET_AFTER_GOOD_MS: f64 = 5.0 * 60_000.0;
+/// `getStats()` sample cadence of the monitor (a throttled TV timer only
+/// stretches the window, it never shortens it).
+const SAMPLE_INTERVAL_MS: i32 = 2_000;
 
 /// Classify the interval `prev → now`. Pure.
-pub(crate) fn classify_interval(_prev: &DecodeCounters, _now: &DecodeCounters) -> Interval {
-    Interval::Good
+pub(crate) fn classify_interval(prev: &DecodeCounters, now: &DecodeCounters) -> Interval {
+    let dt_ms = now.at_ms - prev.at_ms;
+    let decoded = now.frames_decoded - prev.frames_decoded;
+    let dropped = now.frames_dropped - prev.frames_dropped;
+    if dt_ms < MIN_INTERVAL_MS || decoded < 0.0 || dropped < 0.0 {
+        return Interval::Unknown;
+    }
+    let secs = dt_ms / 1000.0;
+    let offered = decoded + dropped;
+    let received = match (prev.frames_received, now.frames_received) {
+        (Some(a), Some(b)) if b >= a => b - a,
+        _ => 0.0,
+    };
+    let expected_fps = offered.max(received) / secs;
+    if offered <= 0.0 || expected_fps < MIN_EXPECTED_FPS {
+        return Interval::Unknown;
+    }
+    let rates = IntervalRates {
+        decoded_fps: decoded / secs,
+        expected_fps,
+        drop_share: dropped / offered,
+    };
+    if rates.decoded_fps < MAX_DECODE_RATIO * expected_fps && rates.drop_share >= MIN_DROP_SHARE {
+        Interval::HalfRate(rates)
+    } else {
+        Interval::Good
+    }
 }
 
 /// Per-WHEP-session detector: fed one `getStats()` sample at a time.
 #[derive(Debug, Default)]
-pub(crate) struct HalfRateDetector {}
+pub(crate) struct HalfRateDetector {
+    /// The previous judged-phase sample (the start of the next interval).
+    prev: Option<DecodeCounters>,
+    /// The sample the current unbroken half-rate run started at.
+    bad_start: Option<DecodeCounters>,
+    /// When the current unbroken good run started.
+    good_since: Option<f64>,
+}
 
 impl HalfRateDetector {
     /// `first_frame_at` = `now_ms()` of the session's first presented frame,
     /// `None` before one.
     pub(crate) fn observe(
         &mut self,
-        _sample: DecodeCounters,
-        _first_frame_at: Option<f64>,
+        sample: DecodeCounters,
+        first_frame_at: Option<f64>,
     ) -> Verdict {
-        Verdict::Settling
+        let settled = first_frame_at.is_some_and(|first| sample.at_ms - first >= SETTLE_MS);
+        if !settled {
+            *self = Self::default();
+            return Verdict::Settling;
+        }
+        let Some(prev) = self.prev.replace(sample) else {
+            return Verdict::Settling;
+        };
+        match classify_interval(&prev, &sample) {
+            Interval::Good => {
+                self.bad_start = None;
+                let since = *self.good_since.get_or_insert(prev.at_ms);
+                Verdict::Good {
+                    good_for_ms: sample.at_ms - since,
+                }
+            }
+            Interval::HalfRate(_) => {
+                self.good_since = None;
+                let start = *self.bad_start.get_or_insert(prev);
+                let bad_for_ms = sample.at_ms - start.at_ms;
+                match classify_interval(&start, &sample) {
+                    Interval::HalfRate(rates) if bad_for_ms >= BAD_WINDOW_MS => {
+                        Verdict::HalfRate(rates)
+                    }
+                    _ => Verdict::Watching { bad_for_ms },
+                }
+            }
+            Interval::Unknown => {
+                self.bad_start = None;
+                self.good_since = None;
+                Verdict::Unknown
+            }
+        }
     }
 }
 
 /// Half-rate reconnect budget of one `<NdiVideo>` mount (survives reconnects).
 #[derive(Debug, Default)]
-pub(crate) struct HalfRateBudget {}
+pub(crate) struct HalfRateBudget {
+    used: u32,
+    last_at: Option<f64>,
+}
 
 impl HalfRateBudget {
     pub(crate) fn used(&self) -> u32 {
-        0
+        self.used
     }
 
-    pub(crate) fn may_reconnect(&self, _now_ms: f64) -> bool {
-        false
+    /// Budget left AND the back-off since the previous one has passed.
+    pub(crate) fn may_reconnect(&self, now_ms: f64) -> bool {
+        let Some(wait) = BACKOFF_MS.get(self.used as usize) else {
+            return false;
+        };
+        self.last_at.is_none_or(|at| now_ms - at >= *wait)
     }
 
-    pub(crate) fn record(&mut self, _now_ms: f64) {}
+    pub(crate) fn record(&mut self, now_ms: f64) {
+        self.used = self.used.saturating_add(1).min(MAX_RECONNECTS);
+        self.last_at = Some(now_ms);
+    }
 
-    pub(crate) fn note_good(&mut self, _good_for_ms: f64) {}
+    /// A session that has been good for `good_for_ms` refills the budget once
+    /// that reaches `RESET_AFTER_GOOD_MS`.
+    pub(crate) fn note_good(&mut self, good_for_ms: f64) {
+        if good_for_ms >= RESET_AFTER_GOOD_MS {
+            *self = Self::default();
+        }
+    }
 }
 
 /// The reason string the journal shows for the `n`-th reconnect.
-pub(crate) fn reconnect_reason(_rates: &IntervalRates, _n: u32) -> String {
-    String::new()
+pub(crate) fn reconnect_reason(rates: &IntervalRates, n: u32) -> String {
+    format!(
+        "half-rate decode: {:.1} of {:.1} fps decoded, {:.0}% dropped, reconnect {n} of {MAX_RECONNECTS}",
+        rates.decoded_fps,
+        rates.expected_fps,
+        rates.drop_share * 100.0
+    )
+}
+
+/// What the monitor shares with its sampling task.
+struct Monitor<F> {
+    pc: RtcPeerConnection,
+    source_id: String,
+    stats: Rc<FrameStats>,
+    active: Rc<Cell<bool>>,
+    budget: Rc<RefCell<HalfRateBudget>>,
+    on_failure: Rc<F>,
+    detector: RefCell<HalfRateDetector>,
+    in_flight: Cell<bool>,
+    /// The "budget refuses, keep playing" line is logged once per session.
+    refusal_logged: Cell<bool>,
+}
+
+impl<F: Fn() + 'static> Monitor<F> {
+    /// One `getStats()` sample, judged and acted on.
+    async fn sample(&self) {
+        let report = JsFuture::from(self.pc.get_stats()).await;
+        self.in_flight.set(false);
+        let Ok(report) = report else { return };
+        if !self.active.get() {
+            return;
+        }
+        let inbound = extract_inbound_video(&report);
+        let (Some(frames_decoded), Some(frames_dropped)) =
+            (inbound.frames_decoded, inbound.frames_dropped)
+        else {
+            return;
+        };
+        let now = now_ms();
+        let first_frame_at =
+            (self.stats.frames_presented.get() > 0).then(|| self.stats.first_frame_at.get());
+        let sample = DecodeCounters {
+            at_ms: now,
+            frames_decoded,
+            frames_dropped,
+            frames_received: inbound.frames_received,
+        };
+        let verdict = self.detector.borrow_mut().observe(sample, first_frame_at);
+        match verdict {
+            Verdict::Good { good_for_ms } => self.budget.borrow_mut().note_good(good_for_ms),
+            Verdict::HalfRate(rates) => self.restart_session(now, &rates, &inbound),
+            Verdict::Settling | Verdict::Watching { .. } | Verdict::Unknown => {}
+        }
+    }
+
+    /// Start a new WHEP session (the watchdog's own reconnect), if the budget
+    /// allows; otherwise keep playing.
+    fn restart_session(
+        &self,
+        now: f64,
+        rates: &IntervalRates,
+        inbound: &super::ndi_beacon::InboundVideoStats,
+    ) {
+        let mut budget = self.budget.borrow_mut();
+        if !budget.may_reconnect(now) {
+            if !self.refusal_logged.replace(true) {
+                leptos::logging::warn!(
+                    "watchdog: half-rate decode ({:.1} of {:.1} fps), no reconnect now ({} of {MAX_RECONNECTS} used) — keep playing (#1021)",
+                    rates.decoded_fps,
+                    rates.expected_fps,
+                    budget.used()
+                );
+            }
+            return;
+        }
+        budget.record(now);
+        let reason = reconnect_reason(rates, budget.used());
+        drop(budget);
+        leptos::logging::warn!("watchdog: {reason} — new WHEP session (#1021)");
+        post_reconnect_report(&self.source_id, inbound, &reason);
+        self.active.set(false);
+        (self.on_failure)();
+    }
+}
+
+/// Start the ~2 s half-rate monitor for one WHEP session. Returns the
+/// `setInterval` handle (or `-1`), cleared by `Watchdog::stop()` like the
+/// health ticker. Shares the session's `active` gate: it acts at most once,
+/// through the same `on_failure` as the frame watchdog.
+pub(crate) fn start_half_rate_monitor<F: Fn() + 'static>(
+    pc: &RtcPeerConnection,
+    source_id: &str,
+    stats: &Rc<FrameStats>,
+    active: &Rc<Cell<bool>>,
+    budget: &Rc<RefCell<HalfRateBudget>>,
+    on_failure: Rc<F>,
+) -> i32 {
+    let monitor = Rc::new(Monitor {
+        pc: pc.clone(),
+        source_id: source_id.to_string(),
+        stats: Rc::clone(stats),
+        active: Rc::clone(active),
+        budget: Rc::clone(budget),
+        on_failure,
+        detector: RefCell::new(HalfRateDetector::default()),
+        in_flight: Cell::new(false),
+        refusal_logged: Cell::new(false),
+    });
+    let cb = Closure::<dyn FnMut()>::new(move || {
+        if !monitor.active.get() || monitor.in_flight.replace(true) {
+            return;
+        }
+        let monitor = Rc::clone(&monitor);
+        spawn_local(async move { monitor.sample().await });
+    });
+    let handle = leptos::web_sys::window()
+        .and_then(|window| {
+            window
+                .set_interval_with_callback_and_timeout_and_arguments_0(
+                    cb.as_ref().unchecked_ref(),
+                    SAMPLE_INTERVAL_MS,
+                )
+                .ok()
+        })
+        .unwrap_or(-1);
+    cb.forget();
+    handle
 }
 
 #[cfg(test)]

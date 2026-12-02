@@ -227,6 +227,12 @@ pub fn NdiVideo(source_id: String, #[prop(optional)] class: Option<&'static str>
             // healthy (see should_reset_backoff).
             let backoff_step: BackoffStep = std::rc::Rc::new(std::cell::Cell::new(0));
 
+            // #1021 (interim): the half-rate reconnect budget of this mount,
+            // shared by every session so the restarts stay bounded.
+            let half_rate_budget = std::rc::Rc::new(std::cell::RefCell::new(
+                super::ndi_half_rate::HalfRateBudget::default(),
+            ));
+
             // #502: fetch the Cloudflare TURN ICE servers for this page and
             // reuse them across reconnects (no re-mint per reconnect). The minted
             // credential has a 24h TTL, so on a long-lived stage display refresh
@@ -282,6 +288,7 @@ pub fn NdiVideo(source_id: String, #[prop(optional)] class: Option<&'static str>
                             &source_id,
                             session_id,
                             &escalation,
+                            &half_rate_budget,
                             stage_signal_setters.clone(),
                             move || flag.set(true),
                         );

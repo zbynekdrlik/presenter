@@ -13,7 +13,7 @@
 //! TV WebViews); a 1s ticker evaluates the stall and profile-fallback rules
 //! against those counters and paces the stats beacons.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use leptos::wasm_bindgen::{closure::Closure, JsCast, JsValue};
@@ -22,6 +22,7 @@ use wasm_bindgen_futures::spawn_local;
 
 use super::ndi_clock_offset::{self, ClockOffsetEstimator};
 use super::ndi_frame_stats::{start_rvfc_frame_observer, FrameStats, StageSignalSetters};
+use super::ndi_half_rate::{start_half_rate_monitor, HalfRateBudget};
 use super::ndi_health_ticker::start_health_ticker;
 use super::ndi_session_stats;
 
@@ -290,6 +291,9 @@ pub(crate) struct Watchdog {
     /// (#768 D6), cleared on `stop()`/drop alongside the health ticker. `-1`
     /// when this session had no resource URL to derive a session id from.
     session_stats_handle: i32,
+    /// `setInterval` handle for the ~2s half-rate monitor (#1021), cleared on
+    /// `stop()`/drop alongside the health ticker.
+    half_rate_handle: i32,
 }
 
 impl Watchdog {
@@ -356,6 +360,7 @@ impl Watchdog {
         source_id: &str,
         session_id: Option<&str>,
         escalation: &Rc<ReloadEscalation>,
+        half_rate_budget: &Rc<RefCell<HalfRateBudget>>,
         setters: StageSignalSetters,
         on_failure: F,
     ) -> Self {
@@ -365,41 +370,7 @@ impl Watchdog {
         install_ice_failure_listener(pc, Rc::clone(&active), Rc::clone(&on_failure));
 
         let stats = FrameStats::new(now_ms());
-        // #500: a freshly-installed session has NOT decoded a frame yet, and its
-        // per-session `stats.frames_live` cell starts false. Reset the shared
-        // page signal to match, so a stale `true` left by a prior (now-torn-down)
-        // session can never survive into a connect-but-never-decode session and
-        // wrongly hide the neutral cover. The first presented frame re-marks it
-        // true; on a healthy mid-stream reconnect the status is `connected`
-        // (no cover) so this never flashes the cover.
-        if let Some(setter) = &setters.frames_live {
-            setter(false);
-        }
-        // #523 (review follow-up): a freshly-installed session hasn't decoded a
-        // frame yet, so any server→display ms figure still on screen belongs to
-        // the prior (torn-down) session. Clear it for the SAME reason
-        // `frames_live` is cleared above — the first presented frame's
-        // `update_video_latency` call repopulates it honestly within ~1s. (This
-        // reset was missing before #523 added the analogous one for
-        // `dropped_frames` below; both readouts now clear consistently on
-        // every reconnect instead of only one of the two.)
-        if let Some(setter) = &setters.video_latency {
-            setter(None);
-        }
-        // #523: a freshly-installed session hasn't posted a beacon yet, so any
-        // dropped/freeze count still on screen is from the prior (torn-down)
-        // session. Clear it rather than show a stale figure — the next beacon
-        // (up to ~15s away) repopulates it honestly.
-        if let Some(setter) = &setters.dropped_frames {
-            setter(None);
-        }
-        // #532: a freshly-installed session hasn't classified a recent window
-        // yet, so any health verdict still on screen belongs to the prior
-        // (torn-down) session. Clear it — the next beacon (up to ~15s away)
-        // repopulates it honestly, same reasoning as `dropped_frames` above.
-        if let Some(setter) = &setters.stage_health {
-            setter(None);
-        }
+        reset_session_readouts(&setters);
         // #510/#512: the browser<->server pipeline-clock offset estimator. Created
         // BEFORE the frame observer so the observer can read its current (offset,
         // RTT) each presented frame — the RTT/2 network-transit term of the TRUE
@@ -431,6 +402,16 @@ impl Watchdog {
         // TV WebView timer throttling the same way. Feeds the SAME estimator the
         // observer reads, so the RTT it measures becomes the latency's network term.
         ndi_clock_offset::start(video, &active, &clock_offset_estimator, &setters);
+        // #1021 (interim): a connected session decoding at ~half rate with a
+        // high drop share gets a new WHEP session, bounded by the mount's budget.
+        let half_rate_handle = start_half_rate_monitor(
+            pc,
+            source_id,
+            &stats,
+            &active,
+            half_rate_budget,
+            Rc::clone(&on_failure),
+        );
         let health_ticker_handle = start_health_ticker(
             video,
             pc,
@@ -447,20 +428,15 @@ impl Watchdog {
         // session has a resource URL (→ session id). It reads the SAME
         // `stats` non-destructively and shares the `active` gate + handle
         // teardown as the health ticker.
-        let session_stats_handle = match session_id {
-            Some(sid) => ndi_session_stats::start_session_stats_reporter(
-                pc,
-                sid.to_string(),
-                &stats,
-                &active,
-            ),
-            None => -1,
-        };
+        let session_stats_handle = session_id.map_or(-1, |sid| {
+            ndi_session_stats::start_session_stats_reporter(pc, sid.to_string(), &stats, &active)
+        });
 
         Self {
             active,
             health_ticker_handle,
             session_stats_handle,
+            half_rate_handle,
         }
     }
 
@@ -476,6 +452,7 @@ impl Watchdog {
             // #768 D6: stop the per-session stats reporter too (harmless no-op
             // on a -1 / already-cleared handle).
             window.clear_interval_with_handle(self.session_stats_handle);
+            window.clear_interval_with_handle(self.half_rate_handle);
         }
     }
 }
@@ -487,6 +464,47 @@ impl Drop for Watchdog {
     /// would fire a spurious full-page reload after the stage is deactivated.
     fn drop(&mut self) {
         self.stop();
+    }
+}
+
+/// Clear every stage readout a torn-down session left behind (#500, #523,
+/// #532): a freshly-installed session has not decoded a frame nor posted a
+/// beacon yet, so the first frame / next beacon repopulates them honestly.
+fn reset_session_readouts(setters: &StageSignalSetters) {
+    // #500: a freshly-installed session has NOT decoded a frame yet, and its
+    // per-session `stats.frames_live` cell starts false. Reset the shared
+    // page signal to match, so a stale `true` left by a prior (now-torn-down)
+    // session can never survive into a connect-but-never-decode session and
+    // wrongly hide the neutral cover. The first presented frame re-marks it
+    // true; on a healthy mid-stream reconnect the status is `connected`
+    // (no cover) so this never flashes the cover.
+    if let Some(setter) = &setters.frames_live {
+        setter(false);
+    }
+    // #523 (review follow-up): a freshly-installed session hasn't decoded a
+    // frame yet, so any server→display ms figure still on screen belongs to
+    // the prior (torn-down) session. Clear it for the SAME reason
+    // `frames_live` is cleared above — the first presented frame's
+    // `update_video_latency` call repopulates it honestly within ~1s. (This
+    // reset was missing before #523 added the analogous one for
+    // `dropped_frames` below; both readouts now clear consistently on
+    // every reconnect instead of only one of the two.)
+    if let Some(setter) = &setters.video_latency {
+        setter(None);
+    }
+    // #523: a freshly-installed session hasn't posted a beacon yet, so any
+    // dropped/freeze count still on screen is from the prior (torn-down)
+    // session. Clear it rather than show a stale figure — the next beacon
+    // (up to ~15s away) repopulates it honestly.
+    if let Some(setter) = &setters.dropped_frames {
+        setter(None);
+    }
+    // #532: a freshly-installed session hasn't classified a recent window
+    // yet, so any health verdict still on screen belongs to the prior
+    // (torn-down) session. Clear it — the next beacon (up to ~15s away)
+    // repopulates it honestly, same reasoning as `dropped_frames` above.
+    if let Some(setter) = &setters.stage_health {
+        setter(None);
     }
 }
 
