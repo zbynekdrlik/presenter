@@ -7,7 +7,7 @@ use presenter_core::slide::{BibleSlideMetadata, BibleSlideVerseRef, SlideMetadat
 use presenter_core::{BiblePassage, BibleTranslation, Slide, SlideContent, SlideGroup, SlideText};
 use std::collections::{BTreeSet, HashMap};
 
-use super::verse_split::split_verse;
+use super::verse_split::{part_letter, split_verse};
 
 /// Typed input for the AI-facing bible composer. A stream of these is
 /// produced by the LLM after it edits DB verses against the sermon text,
@@ -376,12 +376,14 @@ fn secondary_book_name<'a>(
         .map(|p| p.reference.book.as_str())
 }
 
-/// The slide being built: its main and translation lines and verse spans.
+/// The slide being built: its main and translation lines, verse spans, and
+/// — for one part of a split verse (#1026) — the part's index.
 #[derive(Default)]
 struct SlideDraft {
     main: String,
     translation: String,
     verses: Vec<(u16, u16)>,
+    part: Option<usize>,
 }
 
 impl SlideDraft {
@@ -418,6 +420,53 @@ fn push_line(text: &mut String, line: &str) {
     text.push_str(line);
 }
 
+/// Which verses a live slide's reference names (#1028).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ReferenceScope {
+    /// The whole requested passage on every slide (`Ján 3:16-18`): an
+    /// explicit start and end verse, the AI tools, the legacy paths.
+    Passage,
+    /// The verses ON each slide (`Nehemiáš 4:14`, `4:14a` for a split part):
+    /// a whole chapter loaded without an end verse, so a shown verse never
+    /// names the whole chapter.
+    EachSlide,
+}
+
+/// The book names and translation codes a per-slide reference is built from
+/// (`ReferenceScope::EachSlide`).
+struct EachSlideLabels {
+    main_book: String,
+    main_code: String,
+    /// The secondary translation's own book name and code (#824); `None`
+    /// without secondary text.
+    translation: Option<(String, String)>,
+}
+
+impl EachSlideLabels {
+    /// `(main, translation)` labels naming exactly the verses of `draft`.
+    fn labels(&self, chapter: u16, draft: &SlideDraft) -> (String, Option<String>) {
+        let start = draft.verses.first().map_or(0, |verses| verses.0);
+        let end = draft.verses.last().map_or(start, |verses| verses.1);
+        let suffix = match draft.part {
+            Some(index) => format!("{start}{}", part_letter(index)),
+            None if end > start => format!("{start}-{end}"),
+            None => start.to_string(),
+        };
+        let label = |book: &str, code: &str| {
+            format!(
+                "{book} {chapter}:{suffix} ({})",
+                translation_short_code(code)
+            )
+        };
+        (
+            label(&self.main_book, &self.main_code),
+            self.translation
+                .as_ref()
+                .map(|(book, code)| label(book, code)),
+        )
+    }
+}
+
 /// Everything the live slides of one passage share besides their text.
 struct BibleSlideFrame<'a> {
     main_translation: &'a BibleTranslation,
@@ -428,6 +477,8 @@ struct BibleSlideFrame<'a> {
     chapter: u16,
     reference_label: String,
     translation_reference_label: Option<String>,
+    /// `Some` = every slide names its own verses (#1028).
+    each_slide: Option<EachSlideLabels>,
 }
 
 impl BibleSlideFrame<'_> {
@@ -436,11 +487,18 @@ impl BibleSlideFrame<'_> {
         if draft.main.trim().is_empty() {
             return Ok(());
         }
+        let (reference_label, translation_reference_label) = match &self.each_slide {
+            Some(each) => each.labels(self.chapter, &draft),
+            None => (
+                self.reference_label.clone(),
+                self.translation_reference_label.clone(),
+            ),
+        };
         let content = SlideContent::new(
             SlideText::new(&draft.main)?,
             SlideText::new(&draft.translation)?,
-            SlideText::new(&self.reference_label)?,
-            Some(SlideGroup::new(&self.reference_label)),
+            SlideText::new(&reference_label)?,
+            Some(SlideGroup::new(&reference_label)),
         );
         let metadata = SlideMetadata::new().with_bible(BibleSlideMetadata {
             translation_code: self.main_translation.code.clone(),
@@ -454,8 +512,8 @@ impl BibleSlideFrame<'_> {
                 .iter()
                 .map(|(s, e)| BibleSlideVerseRef::new(*s, *e))
                 .collect(),
-            main_reference_label: Some(self.reference_label.clone()),
-            translation_reference_label: self.translation_reference_label.clone(),
+            main_reference_label: Some(reference_label),
+            translation_reference_label,
         });
         slides.push(Slide::new(slides.len() as u32, content).with_metadata(Some(metadata)));
         Ok(())
@@ -471,6 +529,9 @@ pub(crate) struct SlideLabels {
     pub(crate) translation: Option<String>,
 }
 
+/// The live composer labelling every slide with the whole passage
+/// (`ReferenceScope::Passage`); the host tests' shorthand.
+#[cfg(test)]
 pub(crate) fn compose_bible_slides(
     main_translation: &BibleTranslation,
     secondary_translation: Option<&BibleTranslation>,
@@ -480,10 +541,33 @@ pub(crate) fn compose_bible_slides(
     full_verse_start: u16,
     full_verse_end: u16,
 ) -> anyhow::Result<Vec<Slide>> {
+    compose_bible_slides_scoped(
+        main_translation,
+        secondary_translation,
+        main_passages,
+        secondary_lookup,
+        character_limit,
+        (full_verse_start, full_verse_end),
+        ReferenceScope::Passage,
+    )
+}
+
+/// The live composer; `scope` says which verses each slide's reference
+/// names (#1028).
+pub(crate) fn compose_bible_slides_scoped(
+    main_translation: &BibleTranslation,
+    secondary_translation: Option<&BibleTranslation>,
+    main_passages: &[BiblePassage],
+    secondary_lookup: &HashMap<u16, BiblePassage>,
+    character_limit: u32,
+    (full_verse_start, full_verse_end): (u16, u16),
+    scope: ReferenceScope,
+) -> anyhow::Result<Vec<Slide>> {
     let Some(first) = main_passages.first() else {
         return Ok(Vec::new());
     };
     let chapter = first.reference.chapter;
+    let secondary_book = secondary_book_name(main_passages, secondary_lookup);
 
     // The full reference label appears on all slides (includes translation
     // code). A secondary translation gets its own label.
@@ -495,24 +579,25 @@ pub(crate) fn compose_bible_slides(
             full_verse_end,
             &main_translation.code,
         ),
-        translation: secondary_translation.and_then(|t| {
-            let secondary_book = secondary_book_name(main_passages, secondary_lookup)?;
-            Some(build_reference_label(
-                secondary_book,
-                chapter,
-                full_verse_start,
-                full_verse_end,
-                &t.code,
-            ))
+        translation: secondary_translation.zip(secondary_book).map(|(t, book)| {
+            build_reference_label(book, chapter, full_verse_start, full_verse_end, &t.code)
         }),
     };
-    compose_bible_slides_labelled(
+    let each_slide = (scope == ReferenceScope::EachSlide).then(|| EachSlideLabels {
+        main_book: first.reference.book.clone(),
+        main_code: main_translation.code.clone(),
+        translation: secondary_translation
+            .zip(secondary_book)
+            .map(|(t, book)| (book.to_string(), t.code.clone())),
+    });
+    compose_passage(
         main_translation,
         secondary_translation,
         main_passages,
         secondary_lookup,
         character_limit,
         labels,
+        each_slide,
     )
 }
 
@@ -530,6 +615,28 @@ pub(crate) fn compose_bible_slides_labelled(
     character_limit: u32,
     labels: SlideLabels,
 ) -> anyhow::Result<Vec<Slide>> {
+    compose_passage(
+        main_translation,
+        secondary_translation,
+        main_passages,
+        secondary_lookup,
+        character_limit,
+        labels,
+        None,
+    )
+}
+
+/// The #828 loop behind both live entry points; `each_slide` = per-slide
+/// references (#1028) instead of `labels` on every slide.
+fn compose_passage(
+    main_translation: &BibleTranslation,
+    secondary_translation: Option<&BibleTranslation>,
+    main_passages: &[BiblePassage],
+    secondary_lookup: &HashMap<u16, BiblePassage>,
+    character_limit: u32,
+    labels: SlideLabels,
+    each_slide: Option<EachSlideLabels>,
+) -> anyhow::Result<Vec<Slide>> {
     let Some(first) = main_passages.first() else {
         return Ok(Vec::new());
     };
@@ -542,6 +649,7 @@ pub(crate) fn compose_bible_slides_labelled(
         chapter: first.reference.chapter,
         reference_label: labels.main,
         translation_reference_label: labels.translation,
+        each_slide,
     };
 
     let limit = character_limit as usize;
@@ -559,8 +667,12 @@ pub(crate) fn compose_bible_slides_labelled(
         if SlideDraft::default().would_exceed(&main_line, translation_line.as_deref(), limit) {
             frame.push_slide(&mut slides, std::mem::take(&mut draft))?;
             let translation = secondary.map(|sec| sec.text.as_str());
-            for part in split_verse(u32::from(verse), &passage.text, translation, limit) {
-                let mut part_draft = SlideDraft::default();
+            let parts = split_verse(u32::from(verse), &passage.text, translation, limit);
+            for (index, part) in parts.into_iter().enumerate() {
+                let mut part_draft = SlideDraft {
+                    part: Some(index),
+                    ..SlideDraft::default()
+                };
                 part_draft.push(&part.main, part.translation.as_deref(), span);
                 frame.push_slide(&mut slides, part_draft)?;
             }

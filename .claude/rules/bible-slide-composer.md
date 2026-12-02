@@ -3,6 +3,8 @@ paths:
   - "crates/presenter-server/src/state/slides/compose.rs"
   - "crates/presenter-server/src/state/slides/tests.rs"
   - "crates/presenter-server/src/state/slides/verse_split.rs"
+  - "crates/presenter-server/src/router/bible/resolve.rs"
+  - "crates/presenter-ui/src/state/bible_grid.rs"
   - "crates/presenter-server/src/ai/bible_validator.rs"
   - "crates/presenter-server/src/state/bible.rs"
   - "crates/presenter-server/src/state/bible_labels.rs"
@@ -64,6 +66,22 @@ server, so the badge and the split always agree (since #1026 a composed card is
 never over the limit; `data-over` is left for an edited or legacy slide).
 `tests/e2e/bible-slide-char-count.spec.ts` pins the split on the cards (1 Ján
 1:1-3 at 50, Ester 8:9 at 300).
+
+## Which verses a slide's reference names (#1028)
+
+Owner, 2.12.2026: no end verse entered -> the reference names only the verse(s) ON the slide; an
+explicit start + end -> that passage's start-end. `ReferenceScope` (compose.rs) carries it:
+`/bible/resolve` WITHOUT `verseEnd` (the console's whole chapter, "neh 4") composes with
+`EachSlide` (`AppState::generate_bible_slides_scoped` -> `compose_bible_slides_scoped`):
+each slide's main AND secondary label is built from its own `draft.verses` (`4:14`, `4:1-2`,
+a split part `4:3a` via `SlideDraft::part`). Everything else (an explicit range, the AI tools,
+sermons, legacy paths) is `Passage`: the whole range on every slide (#292). The bug it fixes:
+SNV showed verse 14 of a chapter preview as "Nehemiáš 4:1-23 (ROH)" — since the #850 console
+(4bafbba3) a chapter loads with verse 1 and no end, while the old inputs mirrored the start verse
+into the end (#702), so a lone verse never carried a chapter label. The grid title
+(`state::bible_grid::passage_title`) spans the slides' metadata when their references differ.
+Pinned by `router/bible/resolve_reference_tests.rs` and the last two tests of
+`bible-slide-char-count.spec.ts` (wall + `/stage`).
 
 ## The secondary reference names the SECONDARY book (#824)
 

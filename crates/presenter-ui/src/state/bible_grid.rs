@@ -18,17 +18,22 @@ pub fn without_translation_code(reference: &str) -> &str {
     }
 }
 
-/// The title of the loaded passage: "Ján 3:16-18 · SEB + KJV". Every live
-/// slide carries the whole passage's reference, so the first one names it.
-/// The secondary code is named only when the slides carry its text (an
-/// unavailable NLT loads main-only, #826). `None` for an empty grid.
+/// The title of the loaded passage: "Ján 3:16-18 · SEB + KJV". A passage's
+/// slides carry its whole reference, so the first one names it; a whole
+/// chapter's slides name their own verses (#1028), and then the title spans
+/// them from their metadata ("Ján 3:1-36"). The secondary code is named
+/// only when the slides carry its text (an unavailable NLT loads main-only,
+/// #826). `None` for an empty grid.
 pub fn passage_title(
     slides: &[BibleSlideDto],
     main: Option<&str>,
     secondary: Option<&str>,
 ) -> Option<String> {
     let first = slides.first()?;
-    let reference = without_translation_code(&first.bible_main_reference);
+    let spanning = spanning_label(slides);
+    let reference = spanning
+        .as_deref()
+        .unwrap_or_else(|| without_translation_code(&first.bible_main_reference));
     let main = first
         .metadata
         .as_ref()
@@ -53,6 +58,33 @@ pub fn passage_title(
         (false, true) => reference.to_string(),
         (true, _) => codes,
     })
+}
+
+/// The verses of all the slides together, when they do not share one reference
+/// (#1028: a whole chapter's slides each name their own verses).
+fn spanning_label(slides: &[BibleSlideDto]) -> Option<String> {
+    let first = slides.first()?;
+    if slides
+        .iter()
+        .all(|slide| slide.bible_main_reference == first.bible_main_reference)
+    {
+        return None;
+    }
+    let metas: Vec<&BibleSlideMetaBible> = slides
+        .iter()
+        .filter_map(|slide| slide.metadata.as_ref().and_then(|m| m.bible.as_ref()))
+        .collect();
+    let first_meta = *metas.first()?;
+    let ranges: Vec<(u16, u16)> = metas
+        .iter()
+        .flat_map(|meta| meta.verses.iter().map(|v| (v.start, v.end)))
+        .collect();
+    let mut all = first_meta.clone();
+    all.verses = merge_runs(&ranges)
+        .into_iter()
+        .map(|(start, end)| crate::api::bible::BibleSlideVerseRefDto { start, end })
+        .collect();
+    verse_label_from_meta(&all)
 }
 
 /// The verses one card holds: "Ján 3:16", "Ján 3:16-17", "Ján 3:16, 18".
