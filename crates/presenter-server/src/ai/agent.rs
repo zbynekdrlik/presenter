@@ -1283,11 +1283,17 @@ mod tests {
             "system prompt still says same-number items are emitted as separate slides (pre-#394)"
         );
 
-        // New behavior must be described: lone oversized verse accepted whole.
+        // #1026: the limit is a hard maximum — the server splits a lone
+        // oversized verse into parts (16a, 16b); the prompt must say so and
+        // must no longer promise a whole over-limit slide shrunk by autofit.
         let lower = prompt.to_lowercase();
         assert!(
-            lower.contains("accepted whole") || lower.contains("kept whole"),
-            "system prompt must state a lone oversized verse is accepted/kept whole (post-#394)"
+            !lower.contains("accepted whole") && !lower.contains("autofit"),
+            "system prompt still says a lone oversized verse is kept whole (pre-#1026)"
+        );
+        assert!(
+            prompt.contains("16a"),
+            "system prompt must state the server splits a long verse into 16a, 16b, ... (#1026)"
         );
         // And same-number continuation items merge into one whole verse.
         assert!(

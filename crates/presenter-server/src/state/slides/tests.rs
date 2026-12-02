@@ -325,11 +325,11 @@ fn compose_bible_slides_counts_diacritics_as_one_character() {
     assert_eq!(slides[0].content.main.value(), joined);
 }
 
-/// #828 (#394/#434 behaviour kept): a verse longer than the limit on its own
-/// stays one whole slide — never cut mid-verse — and the next verse starts a
-/// new slide.
+/// #1026 (reverses #434): a verse longer than the limit on its own is split
+/// into parts that each fit (the translation into the same number), and the
+/// next verse starts a new slide.
 #[test]
-fn compose_bible_slides_keeps_a_lone_oversized_verse_whole() {
+fn compose_bible_slides_splits_a_lone_oversized_verse() {
     let long_verse = "Toto je veľmi dlhý verš, ktorý sám prekročí limit.";
     let passages = vec![
         test_passage("1 Ján", 1, 1, long_verse),
@@ -348,13 +348,21 @@ fn compose_bible_slides_keeps_a_lone_oversized_verse_whole() {
     )
     .unwrap();
 
+    let texts = slide_texts(&slides);
+    let last = texts.last().cloned().unwrap();
     assert_eq!(
-        slide_texts(&slides),
-        vec![
-            (format!("1. {long_verse}"), "1. Short.".to_string()),
-            ("2. Krátky.".to_string(), "2. Also short.".to_string()),
-        ]
+        last,
+        ("2. Krátky.".to_string(), "2. Also short.".to_string())
     );
+    let parts = &texts[..texts.len() - 1];
+    assert_eq!(parts.len(), 4, "{texts:?}");
+    for (main, translation) in parts {
+        assert!(main.chars().count() <= 20, "{main}");
+        assert!(translation.chars().count() <= 20, "{translation}");
+    }
+    let mains: Vec<String> = parts.iter().map(|(main, _)| main.clone()).collect();
+    assert_eq!(part_letters(&mains), vec!["1a", "1b", "1c", "1d"]);
+    assert_eq!(part_bodies(&mains), long_verse);
 }
 
 // --- compose_bible_items_into_slides tests ---
@@ -544,96 +552,81 @@ fn compose_items_empty_returns_empty() {
 }
 
 #[test]
-fn compose_items_single_verse_longer_than_limit_kept_whole_on_own_slide() {
-    // Limit 20; verse line is much longer. A lone oversized verse is kept
-    // WHOLE on its own slide — it is never split mid-verse, and the
-    // validator now ACCEPTS it (display shrink / autofit handles oversize),
-    // so no oversized-slide error is emitted downstream (issue #394).
+fn compose_items_single_verse_longer_than_limit_is_split_into_parts() {
+    // #1026 (reverses #394's "kept whole"): limit 30, the verse line is 46
+    // characters. It is split at the word boundary nearest the even cut into
+    // two parts, each within the limit, labelled 1a / 1b.
     let items = vec![verse(1, "Na počiatku bolo Slovo a Slovo bolo u Boha.")];
-    let slides = compose_bible_items_into_slides(&items, 20);
-    assert_eq!(slides.len(), 1);
-    // The full verse text is intact on the single slide — nothing dropped.
-    assert_eq!(
-        slides[0].main,
-        "1. Na počiatku bolo Slovo a Slovo bolo u Boha."
-    );
-    assert!(slides[0].main.len() > 20);
-    assert_eq!(slides[0].main_reference, "Ján 1:1 (SEB)");
-}
-
-#[test]
-fn compose_items_same_verse_number_split_is_merged_whole_not_split_mid_verse() {
-    // Issue #394: the LLM's oversized-single-verse recovery path may emit
-    // ONE logical verse as several consecutive `Verse` items that share the
-    // SAME verse number (it broke the verse text apart). The composer must
-    // merge those back into one slide rather than flushing mid-verse into
-    // two slides. Low limit (30) would, with the buggy packer, force a
-    // mid-verse flush after the first fragment — that is the bug.
-    let items = vec![
-        verse(1, "Na počiatku bolo Slovo"),
-        verse(1, "a Slovo bolo u Boha a Boh bol to Slovo."),
-    ];
-    let slides = compose_bible_items_into_slides(&items, 30);
-    // Whole verse 1 lands on ONE slide — never split across two.
-    assert_eq!(
-        slides.len(),
-        1,
-        "a single verse must never be split mid-verse across slides"
-    );
-    assert_eq!(
-        slides[0].main,
-        "1. Na počiatku bolo Slovo a Slovo bolo u Boha a Boh bol to Slovo."
-    );
-    assert_eq!(slides[0].main_reference, "Ján 1:1 (SEB)");
-}
-
-#[test]
-fn compose_items_same_number_merge_then_next_verse_overflows_to_own_slide() {
-    // Two fragments of verse 1 merge into one (oversized) slide; verse 2 is a
-    // separate verse and overflows to its own slide. The whole-verse rule for
-    // verse 1 must not bleed verse 2's text onto the same line.
-    let items = vec![
-        verse(1, "Na počiatku bolo Slovo"),
-        verse(1, "a Slovo bolo u Boha a Boh bol to Slovo."),
-        verse(2, "Ono bolo na počiatku u Boha."),
-    ];
     let slides = compose_bible_items_into_slides(&items, 30);
     assert_eq!(slides.len(), 2);
-    assert_eq!(
-        slides[0].main,
-        "1. Na počiatku bolo Slovo a Slovo bolo u Boha a Boh bol to Slovo."
-    );
-    assert_eq!(slides[1].main, "2. Ono bolo na počiatku u Boha.");
-    // Both slides share the full group range (verses 1-2).
-    assert_eq!(slides[0].main_reference, "Ján 1:1-2 (SEB)");
-    assert_eq!(slides[1].main_reference, "Ján 1:1-2 (SEB)");
+    assert_eq!(slides[0].main, "1a. Na počiatku bolo Slovo");
+    assert_eq!(slides[1].main, "1b. a Slovo bolo u Boha.");
+    assert_eq!(slides[0].main_reference, "Ján 1:1 (SEB)");
+    assert_eq!(slides[1].main_reference, "Ján 1:1 (SEB)");
 }
 
 #[test]
-fn compose_items_same_number_fragment_after_earlier_verse_moves_growing_verse_to_own_slide() {
-    // Issue #394 edge (from code review): verse 1 and verse 2 first pack onto
-    // one slide; then a verse-2 continuation fragment arrives that would push
-    // the slide over the limit. The growing verse 2 must move to its OWN slide
-    // kept WHOLE — never an oversized two-verse slide (which the validator would
-    // reject). So: slide 0 = verse 1 alone, slide 1 = whole verse 2.
+fn compose_items_same_verse_number_fragments_merge_then_split_evenly() {
+    // Issue #394: the LLM may emit ONE logical verse as several consecutive
+    // `Verse` items sharing the SAME verse number. They are merged back into
+    // one verse first; #1026 then splits that verse into the smallest number
+    // of parts that each fit (3 here), never cutting a word.
+    let items = vec![
+        verse(1, "Na počiatku bolo Slovo"),
+        verse(1, "a Slovo bolo u Boha a Boh bol to Slovo."),
+    ];
+    let slides = compose_bible_items_into_slides(&items, 30);
+    let mains: Vec<String> = slides.iter().map(|s| s.main.clone()).collect();
+    assert_eq!(part_letters(&mains), vec!["1a", "1b", "1c"]);
+    assert_eq!(
+        part_bodies(&mains),
+        "Na počiatku bolo Slovo a Slovo bolo u Boha a Boh bol to Slovo."
+    );
+    for main in &mains {
+        assert!(main.chars().count() <= 30, "{main}");
+    }
+    assert!(slides.iter().all(|s| s.main_reference == "Ján 1:1 (SEB)"));
+}
+
+#[test]
+fn compose_items_split_verse_never_shares_a_slide_with_the_next_verse() {
+    let items = vec![
+        verse(1, "Na počiatku bolo Slovo"),
+        verse(1, "a Slovo bolo u Boha a Boh bol to Slovo."),
+        verse(2, "Ono bolo u Boha."),
+    ];
+    let slides = compose_bible_items_into_slides(&items, 30);
+    let last = slides.last().unwrap();
+    assert_eq!(last.main, "2. Ono bolo u Boha.");
+    for slide in &slides[..slides.len() - 1] {
+        assert!(slide.main.starts_with('1'), "{}", slide.main);
+        assert_eq!(slide.main.lines().count(), 1);
+        assert!(slide.main.chars().count() <= 30, "{}", slide.main);
+    }
+    assert!(slides.iter().all(|s| s.main_reference == "Ján 1:1-2 (SEB)"));
+}
+
+#[test]
+fn compose_items_same_number_fragment_after_earlier_verse_moves_growing_verse_to_own_slides() {
+    // Verse 1 and verse 2 first pack onto one slide; a verse-2 continuation
+    // fragment then pushes it over the limit. Verse 1 flushes alone and the
+    // grown verse 2 is split into parts of its own (#1026), each <= limit.
     let items = vec![
         verse(1, "short one"),
         verse(2, "bbb"),
         verse(2, "this is a long continuation fragment that makes it big"),
     ];
     let slides = compose_bible_items_into_slides(&items, 30);
-    assert_eq!(slides.len(), 2);
     assert_eq!(slides[0].main, "1. short one");
+    let rest: Vec<String> = slides[1..].iter().map(|s| s.main.clone()).collect();
+    assert_eq!(part_letters(&rest), vec!["2a", "2b", "2c"]);
     assert_eq!(
-        slides[1].main,
-        "2. bbb this is a long continuation fragment that makes it big"
+        part_bodies(&rest),
+        "bbb this is a long continuation fragment that makes it big"
     );
-    // Each slide is a single verse-prefixed line — the validator accepts both
-    // (slide 1 is a lone oversized whole verse).
-    assert_eq!(slides[0].main.lines().count(), 1);
-    assert_eq!(slides[1].main.lines().count(), 1);
-    assert_eq!(slides[0].main_reference, "Ján 1:1-2 (SEB)");
-    assert_eq!(slides[1].main_reference, "Ján 1:1-2 (SEB)");
+    for main in &rest {
+        assert!(main.chars().count() <= 30, "{main}");
+    }
 }
 
 #[test]
@@ -892,7 +885,7 @@ fn labelled_composer_puts_the_given_labels_on_every_slide() {
 }
 
 #[test]
-fn labelled_composer_splits_by_the_longer_text_and_keeps_a_lone_verse_whole() {
+fn labelled_composer_splits_by_the_longer_text_and_splits_a_lone_oversized_verse() {
     let seb = test_translation("slk-seb");
     let kjv = test_translation("eng-kjv");
     let passages = vec![
@@ -914,13 +907,18 @@ fn labelled_composer_splits_by_the_longer_text_and_keeps_a_lone_verse_whole() {
     let split = compose_bible_slides_labelled(&seb, Some(&kjv), &passages, &lookup, 60, labels())
         .expect("compose");
     let lone =
-        compose_bible_slides_labelled(&seb, None, &passages[..1], &HashMap::new(), 5, labels())
+        compose_bible_slides_labelled(&seb, None, &passages[..1], &HashMap::new(), 12, labels())
             .expect("compose");
 
     // The SEB lines fit 60 chars together, the KJV lines (102) do not.
     assert_eq!(split.len(), 2);
-    assert_eq!(lone.len(), 1);
-    assert_eq!(lone[0].content.main.value(), "2. Krátky verš.");
+    // #1026: "2. Krátky verš." (15) is over 12, so it is split into two parts
+    // that keep the caller's label.
+    let mains: Vec<&str> = lone.iter().map(|s| s.content.main.value()).collect();
+    assert_eq!(mains, vec!["2a. Krátky", "2b. verš."]);
+    assert!(lone
+        .iter()
+        .all(|s| bible(s).main_reference_label.as_deref() == Some("Hebrejom 11:2-3 (SEB)")));
 }
 
 // --- #939: separate passages of one chapter stay separate ---
@@ -994,4 +992,224 @@ fn a_reference_is_never_a_verse_by_verse_list() {
     let slides = compose_bible_items_into_slides(&items, 320);
     let references: Vec<&str> = slides.iter().map(|s| s.main_reference.as_str()).collect();
     assert_eq!(references, vec!["Ján 3:5-7 (SEB)", "Ján 3:16-17 (SEB)"]);
+}
+
+// --- #1026: the character limit is a HARD maximum — a verse that does not fit
+// is split into the smallest number of parts that each fit ---
+
+/// The `16a`-style labels of split verse lines ("16a. text" → "16a").
+fn part_letters(lines: &[String]) -> Vec<String> {
+    lines
+        .iter()
+        .map(|line| {
+            line.split_once(". ")
+                .map(|(label, _)| label.to_string())
+                .unwrap_or_default()
+        })
+        .collect()
+}
+
+/// The texts of split verse lines joined back with one space: equal to the
+/// verse when no word was cut and nothing was dropped.
+fn part_bodies(lines: &[String]) -> String {
+    lines
+        .iter()
+        .filter_map(|line| line.split_once(". ").map(|(_, body)| body))
+        .filter(|body| !body.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// KJV John 3:16 (public domain), 141 characters.
+const JOHN_3_16: &str = "For God so loved the world, that he gave his only begotten Son, \
+that whosoever believeth in him should not perish, but have everlasting life.";
+
+fn kjv_passage(verse: u16, text: &str) -> BiblePassage {
+    BiblePassage::new(
+        BibleReference::new("John", 3, verse, verse).unwrap(),
+        test_translation("eng-kjv"),
+        text.to_string(),
+    )
+}
+
+fn compose_kjv(passages: &[BiblePassage], limit: u32) -> Vec<presenter_core::Slide> {
+    let first = passages[0].reference.verse_start;
+    let last = passages[passages.len() - 1].reference.verse_end;
+    compose_bible_slides(
+        &test_translation("eng-kjv"),
+        None,
+        passages,
+        &HashMap::new(),
+        limit,
+        first,
+        last,
+    )
+    .unwrap()
+}
+
+fn mains_of(slides: &[presenter_core::Slide]) -> Vec<String> {
+    slides
+        .iter()
+        .map(|slide| slide.content.main.value().to_string())
+        .collect()
+}
+
+#[test]
+fn a_verse_about_twice_the_limit_is_split_into_two_parts_within_the_limit() {
+    let line_chars = format!("16. {JOHN_3_16}").chars().count();
+    assert_eq!(line_chars, 145);
+    let slides = compose_kjv(&[kjv_passage(16, JOHN_3_16)], 80);
+
+    let mains = mains_of(&slides);
+    assert_eq!(part_letters(&mains), vec!["16a", "16b"]);
+    for main in &mains {
+        assert!(main.chars().count() <= 80, "{main}");
+    }
+    assert_eq!(part_bodies(&mains), JOHN_3_16);
+    // Each part keeps its verse number in the slide data.
+    for slide in &slides {
+        assert_eq!(bible(slide).verses.len(), 1);
+        assert_eq!(bible(slide).verses[0].start, 16);
+        assert_eq!(bible(slide).verses[0].end, 16);
+    }
+}
+
+#[test]
+fn a_verse_about_two_and_a_half_times_the_limit_is_split_into_three_parts() {
+    // 145 / 58 = 2.5: two halves (~75 characters) do not fit, three thirds do.
+    let slides = compose_kjv(&[kjv_passage(16, JOHN_3_16)], 58);
+
+    let mains = mains_of(&slides);
+    assert_eq!(part_letters(&mains), vec!["16a", "16b", "16c"]);
+    for main in &mains {
+        assert!(main.chars().count() <= 58, "{main}");
+    }
+    assert_eq!(part_bodies(&mains), JOHN_3_16);
+}
+
+#[test]
+fn the_translation_is_split_into_the_same_number_of_parts() {
+    // The Slovak line fits the limit, its KJV translation does not: the LONGER
+    // text decides, and BOTH are split into the same two parts.
+    let main = "Lebo tak Boh miloval svet.";
+    let passages = vec![test_passage("Ján", 3, 16, main)];
+    let mut lookup = HashMap::new();
+    lookup.insert(16, kjv_passage(16, JOHN_3_16));
+
+    let slides = compose_bible_slides(
+        &test_translation("slk-seb"),
+        Some(&test_translation("eng-kjv")),
+        &passages,
+        &lookup,
+        80,
+        16,
+        16,
+    )
+    .unwrap();
+
+    let texts = slide_texts(&slides);
+    assert_eq!(texts.len(), 2, "{texts:?}");
+    let mains: Vec<String> = texts.iter().map(|(m, _)| m.clone()).collect();
+    let translations: Vec<String> = texts.iter().map(|(_, t)| t.clone()).collect();
+    assert_eq!(part_letters(&mains), vec!["16a", "16b"]);
+    assert_eq!(part_letters(&translations), vec!["16a", "16b"]);
+    assert_eq!(part_bodies(&mains), main);
+    assert_eq!(part_bodies(&translations), JOHN_3_16);
+    for text in mains.iter().chain(&translations) {
+        assert!(text.chars().count() <= 80, "{text}");
+    }
+}
+
+#[test]
+fn a_split_verse_has_slides_of_its_own_and_packing_continues_after_it() {
+    let passages = vec![
+        kjv_passage(15, "That whosoever believeth."),
+        kjv_passage(16, JOHN_3_16),
+        kjv_passage(17, "For God sent not his Son."),
+        kjv_passage(18, "He that believeth is not condemned."),
+    ];
+    let slides = compose_kjv(&passages, 80);
+
+    let mains = mains_of(&slides);
+    assert_eq!(mains.len(), 4, "{mains:?}");
+    assert_eq!(mains[0], "15. That whosoever believeth.");
+    assert_eq!(part_letters(&mains[1..3]), vec!["16a", "16b"]);
+    assert_eq!(
+        mains[3],
+        "17. For God sent not his Son.\n18. He that believeth is not condemned."
+    );
+    for main in &mains {
+        assert!(main.chars().count() <= 80, "{main}");
+    }
+}
+
+#[test]
+fn packing_whole_verses_up_to_the_limit_is_unchanged() {
+    let passages = vec![
+        kjv_passage(1, "aaaa"),
+        kjv_passage(2, "bbbb"),
+        kjv_passage(3, "cccc"),
+    ];
+    // "1. aaaa\n2. bbbb" = 15 characters: two verses fit 15, the third does not.
+    let slides = compose_kjv(&passages, 15);
+    assert_eq!(
+        mains_of(&slides),
+        vec!["1. aaaa\n2. bbbb".to_string(), "3. cccc".to_string()]
+    );
+}
+
+#[test]
+fn a_split_prefers_a_clause_end_near_the_even_cut() {
+    // The nearest word boundary to the middle is after "epsilon" (31 of 57),
+    // but "delta," (23) ends a clause close enough to the even cut.
+    let text = "alpha beta gamma delta, epsilon zeta eta theta iota kappa";
+    let slides = compose_kjv(&[kjv_passage(1, text)], 45);
+    assert_eq!(
+        mains_of(&slides),
+        vec![
+            "1a. alpha beta gamma delta,".to_string(),
+            "1b. epsilon zeta eta theta iota kappa".to_string(),
+        ]
+    );
+}
+
+#[test]
+fn a_split_never_cuts_inside_a_word() {
+    let slides = compose_kjv(&[kjv_passage(16, JOHN_3_16)], 50);
+    let mains = mains_of(&slides);
+    assert!(mains.len() >= 3, "{mains:?}");
+    let words: Vec<&str> = JOHN_3_16.split_whitespace().collect();
+    for main in &mains {
+        assert!(main.chars().count() <= 50, "{main}");
+        let (_, body) = main.split_once(". ").unwrap();
+        for word in body.split_whitespace() {
+            assert!(words.contains(&word), "{word} is not a whole word");
+        }
+    }
+    assert_eq!(part_bodies(&mains), JOHN_3_16);
+}
+
+#[test]
+fn compose_items_split_parts_count_diacritics_as_one_character() {
+    // 23 characters of "ľ" words — far more bytes than the limit of 16, yet
+    // only one split is needed when counted in characters.
+    let items = vec![verse(1, "ľľľľľ ľľľľľ ľľľľľ ľľľľľ")];
+    let slides = compose_bible_items_into_slides(&items, 16);
+    let mains: Vec<String> = slides.iter().map(|s| s.main.clone()).collect();
+    assert_eq!(mains, vec!["1a. ľľľľľ ľľľľľ", "1b. ľľľľľ ľľľľľ"]);
+}
+
+#[test]
+fn compose_items_a_word_longer_than_the_limit_is_still_cut_to_fit() {
+    // The hard maximum holds even for a single 400-character "word": the
+    // last resort cuts it by characters (a word cut only when no word
+    // boundary can make the parts fit).
+    let items = vec![verse(1, &"a".repeat(400))];
+    let slides = compose_bible_items_into_slides(&items, 320);
+    assert_eq!(slides.len(), 2);
+    for slide in &slides {
+        assert!(slide.main.chars().count() <= 320, "{}", slide.main.len());
+    }
+    let mains: Vec<String> = slides.iter().map(|s| s.main.clone()).collect();
+    assert_eq!(part_letters(&mains), vec!["1a", "1b"]);
 }

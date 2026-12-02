@@ -4,9 +4,12 @@
  * count is over the Bible character limit.
  *
  * Like an operator: SEB main + KJV secondary, load 1 Ján 1:1-3. With a high
- * limit every badge equals the characters of its text and is not "over";
- * with a 50-character limit each verse is longer than the limit on its own,
- * so the badges flag it.
+ * limit every badge equals the characters of its text and is not "over".
+ *
+ * #1026: the limit is a HARD maximum. A verse longer than the limit on its
+ * own is split into parts (`1a. `, `1b. `, …, main and translation into the
+ * same number), so with a 50-character limit no card is over it, and Ester
+ * 8:9 (the longest verse) at the owner's 300 gives parts of at most 300.
  */
 
 import { test, expect, type Locator, type Page } from "@playwright/test";
@@ -58,8 +61,8 @@ function collectConsoleMessages(page: Page): string[] {
   return messages;
 }
 
-/** Open the Bible page, pick SEB + KJV and look 1 Ján 1:1-3 up in the console. */
-async function loadFirstJohn(page: Page): Promise<void> {
+/** Open the Bible page, pick SEB + KJV and look `query` up in the console. */
+async function loadPassage(page: Page, query: string): Promise<void> {
   await page.goto(new URL("/ui/operator/bible", baseURL).toString(), {
     waitUntil: "domcontentloaded",
   });
@@ -77,7 +80,37 @@ async function loadFirstJohn(page: Page): Promise<void> {
   );
   await button("secondary", "eng-kjv").click();
   await expect(button("secondary", "eng-kjv")).toHaveAttribute("aria-pressed", "true");
-  await selectPassage(page, "1jn 1:1-3");
+  await selectPassage(page, query);
+}
+
+async function loadFirstJohn(page: Page): Promise<void> {
+  await loadPassage(page, "1jn 1:1-3");
+}
+
+/**
+ * Every card's main and translation text is within `limit` characters, its
+ * badges say so, and the texts carry the `<verse><letter>. ` part labels.
+ * Returns the part labels of the main texts, in card order.
+ */
+async function expectCardsWithin(page: Page, limit: number): Promise<string[]> {
+  const cards = page.locator('[data-view-panel="bible"] [data-role="slide-card"]');
+  const count = await cards.count();
+  const labels: string[] = [];
+  for (let index = 0; index < count; index += 1) {
+    const card = cards.nth(index);
+    for (const field of ["main", "translation"] as const) {
+      const text = card.locator(`.operator__slide-text--${field}`);
+      // A translation part can be empty (fewer words than parts): no text, no badge.
+      if (field === "translation" && (await text.count()) === 0) continue;
+      expect(await charCount(text)).toBeLessThanOrEqual(limit);
+      await expect(
+        card.locator(`[data-role="slide-char-count"][data-field="${field}"]`),
+      ).toHaveAttribute("data-over", "false");
+    }
+    const main = (await card.locator(".operator__slide-text--main").textContent()) ?? "";
+    labels.push(main.split(". ")[0]);
+  }
+  return labels;
 }
 
 /** Characters (Unicode scalar values, like Rust `chars().count()`). */
@@ -117,24 +150,38 @@ test("each slide card shows the character count of its main and translation text
   expect(consoleMessages).toEqual([]);
 });
 
-test("a count over the character limit is flagged", async ({ page }) => {
+test("a verse longer than the character limit is split into parts within it", async ({
+  page,
+}) => {
   const consoleMessages = collectConsoleMessages(page);
-  // Every verse of 1 John 1:1-3 is longer than 50 characters on its own, so
-  // each one stays a whole slide (never cut) and is over the limit.
+  // Every verse of 1 John 1:1-3 is longer than 50 characters on its own:
+  // each is split (#1026), and no card is over the limit any more.
   await setCharacterLimit(50);
   await loadFirstJohn(page);
 
-  const cards = page.locator('[data-role="slide-card"]');
-  await expect(cards).toHaveCount(3);
-  const card = cards.first();
-  const mainBadge = card.locator(
-    '[data-role="slide-char-count"][data-field="main"]',
-  );
-  await expect(mainBadge).toHaveAttribute("data-over", "true");
-  await expect(
-    card.locator('[data-role="slide-char-count"][data-field="translation"]'),
-  ).toHaveAttribute("data-over", "true");
-  expect(Number(await mainBadge.textContent())).toBeGreaterThan(50);
+  const cards = page.locator('[data-view-panel="bible"] [data-role="slide-card"]');
+  await expect.poll(async () => cards.count()).toBeGreaterThan(3);
+  const labels = await expectCardsWithin(page, 50);
+  expect(labels.slice(0, 2)).toEqual(["1a", "1b"]);
+  for (const label of labels) {
+    expect(label).toMatch(/^[1-3][a-z]+$/);
+  }
+
+  expect(consoleMessages).toEqual([]);
+});
+
+test("the longest verse at the owner's limit of 300 gives parts of at most 300", async ({
+  page,
+}) => {
+  const consoleMessages = collectConsoleMessages(page);
+  await setCharacterLimit(300);
+  await loadPassage(page, "est 8:9");
+
+  const cards = page.locator('[data-view-panel="bible"] [data-role="slide-card"]');
+  await expect.poll(async () => cards.count()).toBeGreaterThan(1);
+  const labels = await expectCardsWithin(page, 300);
+  expect(labels[0]).toBe("9a");
+  expect(labels.every((label) => /^9[a-z]$/.test(label))).toBe(true);
 
   expect(consoleMessages).toEqual([]);
 });

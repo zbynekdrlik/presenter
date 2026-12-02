@@ -700,27 +700,46 @@ mod tests {
     }
 
     #[test]
-    fn length_rule_accepts_lone_verse_one_char_over_limit() {
-        // Issue #394: even one char over the limit, a LONE whole verse is kept
-        // whole and accepted (autofit shrinks it) — it is never rejected, which
-        // is what previously forced the LLM to split the verse mid-text.
+    fn length_rule_rejects_lone_verse_one_char_over_limit() {
+        // #1026 (reverses #394): the limit is a HARD maximum. The composer
+        // splits a verse that does not fit, so even a lone verse one character
+        // over the limit is a packing error.
         let main = format!("1. {}", "a".repeat(318));
         assert_eq!(main.len(), 321);
-        assert!(validate_bible_slide(&main, "Ján 1:1 (SEB)", 320).is_ok());
+        let err = validate_bible_slide(&main, "Ján 1:1 (SEB)", 320).unwrap_err();
+        assert_eq!(err.rule, ValidationRule::MainExceedsCharacterLimit);
     }
 
     #[test]
-    fn length_rule_accepts_lone_oversized_verse() {
-        // Issue #394: a single whole verse over the limit is autofit's job
-        // (display shrink), NOT a packing error. The slide has exactly ONE
-        // verse-number-prefixed line, so it must be ACCEPTED rather than
-        // rejected with MainExceedsCharacterLimit — otherwise the LLM retry
-        // loop is forced to split the verse mid-text.
+    fn length_rule_rejects_lone_oversized_verse() {
         let main = format!("1. {}", "a".repeat(1000));
-        assert!(
-            validate_bible_slide(&main, "Ján 1:1 (SEB)", 320).is_ok(),
-            "a lone whole verse over the limit must be accepted, not rejected"
+        let err = validate_bible_slide(&main, "Ján 1:1 (SEB)", 320).unwrap_err();
+        assert_eq!(err.rule, ValidationRule::MainExceedsCharacterLimit);
+    }
+
+    #[test]
+    fn a_split_verse_part_prefix_counts_as_a_verse_number() {
+        // #1026: the composer labels the parts of a split verse "16a. ",
+        // "16b. ", … — the validator must accept every composer output (#784).
+        for main in ["16a. Lebo tak Boh miloval svet,", "16b. že dal svojho Syna"] {
+            assert_eq!(
+                validate_bible_slide(main, "Ján 3:16 (SEB)", 320),
+                Ok("Ján 3:16 (SEB)".to_string()),
+                "{main}"
+            );
+        }
+    }
+
+    #[test]
+    fn length_error_tells_the_model_the_server_splits_a_long_verse() {
+        let err = ValidationError::new_with_limit(
+            ValidationRule::MainExceedsCharacterLimit,
+            "a".repeat(400),
+            320,
         );
+        let expected = err.to_json()["expected"].as_str().unwrap().to_string();
+        assert!(!expected.contains("autofit"), "{expected}");
+        assert!(expected.contains("16a"), "{expected}");
     }
 
     #[test]
