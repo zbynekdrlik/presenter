@@ -98,6 +98,13 @@ pub enum LiveEvent {
     StreamNameplatesChanged {
         output: String,
     },
+    /// #1022: the preset list or the active preset changed (create / rename /
+    /// delete / switch). The editor reloads its preset bar, Companion its
+    /// catalog + `stream_preset` variable. A switch ALSO publishes
+    /// `StreamConfigChanged` + `StreamState` for every output.
+    StreamPresetsChanged {
+        active_preset_id: Option<i64>,
+    },
     /// #852 šepkár tips: the FULL active list for the interpreter page (newest
     /// first, at most `TIP_LIVE_LIST_CAP`), published after every create /
     /// dismiss / restore / dismiss-all and when midnight or the 4 h window

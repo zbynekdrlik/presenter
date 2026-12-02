@@ -633,7 +633,10 @@ mod tests {
                 is_active: true,
                 transition_ms: None,
                 elements,
+                shared_from: None,
+                forked_from_scene_id: None,
             }],
+            preset_id: None,
         }
     }
 

@@ -16,7 +16,7 @@
 
 use super::util::RepositoryError;
 use super::Repository;
-use crate::entities::{stream_element, stream_output, stream_scene};
+use crate::entities::{stream_element, stream_output, stream_preset_scene, stream_scene};
 use chrono::Utc;
 use presenter_core::stream::{
     validate_props, validate_scene_name, validate_slug, SceneKind, StreamElementDef,
@@ -180,19 +180,33 @@ impl Repository {
 
     // ---- Scene CRUD -------------------------------------------------------
 
-    #[instrument(skip_all)]
+    /// Create a scene in the ACTIVE preset (Companion / older clients).
     pub async fn create_stream_scene(
         &self,
         slug: &str,
         name: &str,
         kind: SceneKind,
     ) -> anyhow::Result<StreamSceneDef> {
+        self.create_stream_scene_in(slug, name, kind, None).await
+    }
+
+    /// Create a scene owned by (and shown in) `preset` (`None` = the active
+    /// preset, #1022).
+    #[instrument(skip_all)]
+    pub async fn create_stream_scene_in(
+        &self,
+        slug: &str,
+        name: &str,
+        kind: SceneKind,
+        preset: Option<i64>,
+    ) -> anyhow::Result<StreamSceneDef> {
         validate_scene_name(name).map_err(|e| RepositoryError::Invalid(e.to_string()))?;
         let trimmed = name.trim().to_string();
         let txn = self.db.begin().await?;
         let output = Self::output_by_slug(&txn, slug).await?;
-        Self::ensure_scene_name_unique(&txn, output.id, &trimmed, None).await?;
-        let position = Self::next_scene_position(&txn, output.id, kind).await?;
+        let preset = Self::resolve_preset(&txn, preset).await?;
+        Self::ensure_scene_name_free(&txn, &[preset.id], output.id, &trimmed, None).await?;
+        let position = Self::next_reference_position(&txn, preset.id, output.id, kind).await?;
         let now = Utc::now();
         let inserted = stream_scene::ActiveModel {
             id: NotSet,
@@ -202,8 +216,19 @@ impl Repository {
             position: Set(position),
             is_active: Set(0),
             transition_ms: Set(None),
+            preset_id: Set(Some(preset.id)),
             created_at: Set(now.into()),
             updated_at: Set(now.into()),
+        }
+        .insert(&txn)
+        .await?;
+        stream_preset_scene::ActiveModel {
+            id: NotSet,
+            preset_id: Set(preset.id),
+            scene_id: Set(inserted.id),
+            position: Set(position),
+            remembered_active: Set(0),
+            forked_from_scene_id: Set(None),
         }
         .insert(&txn)
         .await?;
@@ -222,7 +247,9 @@ impl Repository {
         let trimmed = name.trim().to_string();
         let txn = self.db.begin().await?;
         let scene = Self::scene_by_id(&txn, scene_id).await?;
-        Self::ensure_scene_name_unique(&txn, scene.output_id, &trimmed, Some(scene.id)).await?;
+        let presets = Self::presets_showing(&txn, scene.id).await?;
+        Self::ensure_scene_name_free(&txn, &presets, scene.output_id, &trimmed, Some(scene.id))
+            .await?;
         let output_id = scene.output_id;
         let mut active = scene.into_active_model();
         active.name = Set(trimmed);
@@ -269,10 +296,9 @@ impl Repository {
             active.updated_at = Set(Utc::now().into());
             active.update(&txn).await?;
         }
-        // FK ON DELETE CASCADE removes this scene's elements.
-        stream_scene::Entity::delete_by_id(scene.id)
-            .exec(&txn)
-            .await?;
+        // With its elements and every preset's reference (#1022: an own scene
+        // deleted in its owner leaves every preset that linked it).
+        Self::delete_scene_rows(&txn, scene.id).await?;
         Self::bump_config_revision(&txn, output_id).await?;
         txn.commit().await?;
         Ok(())
@@ -281,21 +307,31 @@ impl Repository {
     /// Rewrite scene L→R order. `ids` MUST be exactly the output's full scene
     /// set (no dupes, no extras, none missing); positions are rewritten per
     /// kind in the order the ids appear.
-    #[instrument(skip_all)]
     pub async fn set_scene_order(&self, slug: &str, ids: Vec<i64>) -> anyhow::Result<()> {
+        self.set_scene_order_in(slug, None, ids).await
+    }
+
+    /// [`Self::set_scene_order`] within one preset (`None` = active, #1022):
+    /// `ids` is the full set of scenes that preset shows on the output; the
+    /// order is the preset's own (its references), shared scenes included.
+    #[instrument(skip_all)]
+    pub async fn set_scene_order_in(
+        &self,
+        slug: &str,
+        preset: Option<i64>,
+        ids: Vec<i64>,
+    ) -> anyhow::Result<()> {
         let txn = self.db.begin().await?;
         let output = Self::output_by_slug(&txn, slug).await?;
-        let scenes = stream_scene::Entity::find()
-            .filter(stream_scene::Column::OutputId.eq(output.id))
-            .all(&txn)
-            .await?;
-        let existing: HashSet<i64> = scenes.iter().map(|s| s.id as i64).collect();
+        let preset = Self::resolve_preset(&txn, preset).await?;
+        let shown = Self::preset_scenes(&txn, preset.id, Some(output.id)).await?;
+        let existing: HashSet<i64> = shown.iter().map(|(_, s)| s.id as i64).collect();
         Self::validate_order_set(&existing, &ids, "scene")?;
-        let by_id: HashMap<i64, &stream_scene::Model> =
-            scenes.iter().map(|s| (s.id as i64, s)).collect();
+        let by_id: HashMap<i64, &(stream_preset_scene::Model, stream_scene::Model)> =
+            shown.iter().map(|pair| (pair.1.id as i64, pair)).collect();
         let (mut base_pos, mut overlay_pos) = (0i32, 0i32);
         for id in &ids {
-            let Some(scene) = by_id.get(id).copied() else {
+            let Some((reference, scene)) = by_id.get(id).copied() else {
                 continue;
             };
             let position = match SceneKind::from_db(&scene.kind) {
@@ -303,9 +339,8 @@ impl Repository {
                 Some(SceneKind::Overlay) => next_index(&mut overlay_pos),
                 None => continue,
             };
-            let mut active = scene.clone().into_active_model();
+            let mut active = reference.clone().into_active_model();
             active.position = Set(position);
-            active.updated_at = Set(Utc::now().into());
             active.update(&txn).await?;
         }
         Self::bump_config_revision(&txn, output.id).await?;
@@ -503,7 +538,9 @@ impl Repository {
     /// The persisted activation snapshot for cold OBS load / server restart.
     pub async fn get_stream_show_state(&self, slug: &str) -> anyhow::Result<StreamShowState> {
         let output = Self::output_by_slug(&self.db, slug).await?;
+        let shown = Self::active_scene_ids(&self.db, output.id).await?;
         let overlays = stream_scene::Entity::find()
+            .filter(stream_scene::Column::Id.is_in(shown))
             .filter(stream_scene::Column::OutputId.eq(output.id))
             .filter(stream_scene::Column::Kind.eq(SceneKind::Overlay.as_str()))
             .filter(stream_scene::Column::IsActive.eq(1))
@@ -525,22 +562,53 @@ impl Repository {
     /// z_order. An element whose stored props JSON fails to parse is SKIPPED
     /// (warned) — never a whole-def failure.
     pub async fn load_output_def(&self, slug: &str) -> anyhow::Result<StreamOutputDef> {
+        self.load_output_def_for(slug, None).await
+    }
+
+    /// The def as `preset` shows it (`None` = the active preset, #1022). For
+    /// an inactive preset the activation is the one it remembers (what a
+    /// switch would put on air), never the live one.
+    pub async fn load_output_def_for(
+        &self,
+        slug: &str,
+        preset: Option<i64>,
+    ) -> anyhow::Result<StreamOutputDef> {
         let output = Self::output_by_slug(&self.db, slug).await?;
-        let mut scene_models = stream_scene::Entity::find()
-            .filter(stream_scene::Column::OutputId.eq(output.id))
-            .all(&self.db)
-            .await?;
-        scene_models.sort_by(|a, b| {
+        let preset = Self::resolve_preset(&self.db, preset).await?;
+        let live = preset.is_active != 0;
+        let owners: HashMap<i32, String> = Self::all_presets(&self.db)
+            .await?
+            .into_iter()
+            .map(|p| (p.id, p.name))
+            .collect();
+        let mut shown = Self::preset_scenes(&self.db, preset.id, Some(output.id)).await?;
+        shown.sort_by(|(ra, a), (rb, b)| {
             kind_rank(&a.kind)
                 .cmp(&kind_rank(&b.kind))
-                .then(a.position.cmp(&b.position))
+                .then(ra.position.cmp(&rb.position))
                 .then(a.id.cmp(&b.id))
         });
-        let mut scenes = Vec::with_capacity(scene_models.len());
-        for scene in scene_models {
+        let mut active_scene_id = output.active_scene_id.map(|v| v as i64);
+        if !live {
+            active_scene_id = None;
+        }
+        let mut scenes = Vec::with_capacity(shown.len());
+        for (reference, scene) in shown {
             let elements = Self::elements_for_scene(&self.db, scene.id).await?;
+            let shared = super::stream_presets::shared_from(&scene, preset.id, &owners);
+            let remembered = reference.remembered_active != 0;
             match scene_def_from_model(scene, elements) {
-                Ok(def) => scenes.push(def),
+                Ok(mut def) => {
+                    if !live {
+                        def.is_active = remembered && def.kind == SceneKind::Overlay;
+                        if remembered && def.kind == SceneKind::Base {
+                            active_scene_id = active_scene_id.or(Some(def.id));
+                        }
+                    }
+                    def.shared_from = shared;
+                    def.forked_from_scene_id = reference.forked_from_scene_id.map(i64::from);
+                    scenes.push(def)
+                }
                 Err(error) => {
                     tracing::warn!(%error, "skipping stream scene with unrecognized kind")
                 }
@@ -553,9 +621,10 @@ impl Repository {
             default_transition_ms: output.default_transition_ms.max(0) as u32,
             base_transition_ms: output.base_transition_ms.map(|v| v.max(0) as u32),
             overlay_transition_ms: output.overlay_transition_ms.map(|v| v.max(0) as u32),
-            active_scene_id: output.active_scene_id.map(|v| v as i64),
+            active_scene_id,
             config_revision: output.config_revision.max(0) as u64,
             scenes,
+            preset_id: Some(i64::from(preset.id)),
         })
     }
 
@@ -583,7 +652,7 @@ impl Repository {
 
     // ---- Private helpers --------------------------------------------------
 
-    async fn output_by_slug<C: ConnectionTrait>(
+    pub(super) async fn output_by_slug<C: ConnectionTrait>(
         conn: &C,
         slug: &str,
     ) -> anyhow::Result<stream_output::Model> {
@@ -595,7 +664,7 @@ impl Repository {
         Ok(model)
     }
 
-    async fn output_by_id<C: ConnectionTrait>(
+    pub(super) async fn output_by_id<C: ConnectionTrait>(
         conn: &C,
         output_id: i32,
     ) -> anyhow::Result<stream_output::Model> {
@@ -642,6 +711,15 @@ impl Repository {
             )
             .into());
         }
+        // #1022: only the active preset's scenes can go on air.
+        if !Self::active_scene_ids(conn, output_id)
+            .await?
+            .contains(&scene.id)
+        {
+            return Err(
+                RepositoryError::Invalid("scene is not in the active preset".to_string()).into(),
+            );
+        }
         Ok(scene)
     }
 
@@ -662,41 +740,6 @@ impl Repository {
         Ok(Self::scene_by_id(conn, scene_id as i64).await?.output_id)
     }
 
-    async fn ensure_scene_name_unique<C: ConnectionTrait>(
-        conn: &C,
-        output_id: i32,
-        name: &str,
-        exclude_scene_id: Option<i32>,
-    ) -> anyhow::Result<()> {
-        let scenes = stream_scene::Entity::find()
-            .filter(stream_scene::Column::OutputId.eq(output_id))
-            .all(conn)
-            .await?;
-        let target = name.to_lowercase();
-        let clash = scenes
-            .iter()
-            .any(|s| Some(s.id) != exclude_scene_id && s.name.to_lowercase() == target);
-        if clash {
-            return Err(
-                RepositoryError::Conflict("scene name already exists in this output").into(),
-            );
-        }
-        Ok(())
-    }
-
-    async fn next_scene_position<C: ConnectionTrait>(
-        conn: &C,
-        output_id: i32,
-        kind: SceneKind,
-    ) -> anyhow::Result<i32> {
-        let scenes = stream_scene::Entity::find()
-            .filter(stream_scene::Column::OutputId.eq(output_id))
-            .filter(stream_scene::Column::Kind.eq(kind.as_str()))
-            .all(conn)
-            .await?;
-        Ok(scenes.iter().map(|s| s.position).max().unwrap_or(-1) + 1)
-    }
-
     async fn next_element_z_order<C: ConnectionTrait>(
         conn: &C,
         scene_id: i32,
@@ -708,7 +751,7 @@ impl Repository {
         Ok(elements.iter().map(|e| e.z_order).max().unwrap_or(-1) + 1)
     }
 
-    async fn elements_for_scene<C: ConnectionTrait>(
+    pub(super) async fn elements_for_scene<C: ConnectionTrait>(
         conn: &C,
         scene_id: i32,
     ) -> anyhow::Result<Vec<StreamElementDef>> {
@@ -726,7 +769,7 @@ impl Repository {
 
     /// Bump `config_revision` on the output (every CONFIG write). NOT called on
     /// activation writes.
-    async fn bump_config_revision<C: ConnectionTrait>(
+    pub(super) async fn bump_config_revision<C: ConnectionTrait>(
         conn: &C,
         output_id: i32,
     ) -> anyhow::Result<()> {
@@ -809,7 +852,7 @@ fn output_summary_from_model(model: stream_output::Model) -> StreamOutputSummary
     }
 }
 
-fn scene_def_from_model(
+pub(super) fn scene_def_from_model(
     model: stream_scene::Model,
     elements: Vec<StreamElementDef>,
 ) -> anyhow::Result<StreamSceneDef> {
@@ -824,6 +867,8 @@ fn scene_def_from_model(
         is_active: model.is_active != 0,
         transition_ms: model.transition_ms.map(|v| v as u32),
         elements,
+        shared_from: None,
+        forked_from_scene_id: None,
     })
 }
 

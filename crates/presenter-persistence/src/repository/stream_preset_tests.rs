@@ -1,0 +1,336 @@
+//! #1022 composition presets: linked scenes, fork / reshare / unlink, switch
+//! and the migration's default preset. One isolated DB per test (`repo()`).
+
+use super::stream_tests::{frame, repo};
+use super::RepositoryError;
+use presenter_core::stream::{SceneKind, StreamElementProps};
+
+fn color(hex: &str) -> StreamElementProps {
+    StreamElementProps::Color {
+        color: hex.to_string(),
+        frame: frame(),
+        opacity: 1.0,
+    }
+}
+
+fn names(def: &presenter_core::StreamOutputDef) -> Vec<String> {
+    def.scenes.iter().map(|s| s.name.clone()).collect()
+}
+
+async fn conflict_of(result: anyhow::Result<impl Sized>) -> bool {
+    matches!(
+        result
+            .err()
+            .and_then(|e| e.downcast::<RepositoryError>().ok()),
+        Some(RepositoryError::Conflict(_) | RepositoryError::ConflictDetail(_))
+    )
+}
+
+#[tokio::test]
+async fn migration_seeds_one_active_default_preset() {
+    let repo = repo().await;
+    let presets = repo.list_stream_presets().await.unwrap();
+    assert_eq!(presets.len(), 1);
+    assert_eq!(presets[0].name, "Predvolený");
+    assert!(presets[0].is_active);
+    // A scene created without a preset lands in the active one.
+    repo.create_stream_output("p-seed", "Seed").await.unwrap();
+    repo.create_stream_scene("p-seed", "Úvod", SceneKind::Base)
+        .await
+        .unwrap();
+    let def = repo.load_output_def("p-seed").await.unwrap();
+    assert_eq!(def.preset_id, Some(presets[0].id));
+    assert_eq!(names(&def), vec!["Úvod"]);
+    assert!(def.scenes[0].shared_from.is_none());
+}
+
+#[tokio::test]
+async fn new_preset_links_every_scene_and_activates_nothing() {
+    let repo = repo().await;
+    let snv = repo.active_stream_preset().await.unwrap();
+    repo.create_stream_output("p-link", "Link").await.unwrap();
+    let base = repo
+        .create_stream_scene("p-link", "pre", SceneKind::Base)
+        .await
+        .unwrap();
+    let overlay = repo
+        .create_stream_scene("p-link", "logo", SceneKind::Overlay)
+        .await
+        .unwrap();
+    repo.set_active_scene("p-link", Some(base.id))
+        .await
+        .unwrap();
+    repo.set_overlay_active("p-link", overlay.id, true)
+        .await
+        .unwrap();
+    let before = repo.get_stream_show_state("p-link").await.unwrap();
+
+    let pp = repo.create_stream_preset("PP", Some(snv.id)).await.unwrap();
+    assert!(!pp.is_active);
+    assert_eq!(repo.active_stream_preset().await.unwrap().id, snv.id);
+    assert_eq!(repo.get_stream_show_state("p-link").await.unwrap(), before);
+
+    let linked = repo
+        .load_output_def_for("p-link", Some(pp.id))
+        .await
+        .unwrap();
+    assert_eq!(
+        linked.scenes.iter().map(|s| s.id).collect::<Vec<_>>(),
+        vec![base.id, overlay.id]
+    );
+    assert!(linked
+        .scenes
+        .iter()
+        .all(|s| s.shared_from.as_ref().map(|o| o.name.as_str()) == Some("Predvolený")));
+    // It remembers the source's current look.
+    assert_eq!(linked.active_scene_id, Some(base.id));
+    assert!(linked.scenes[1].is_active);
+
+    // Improving the scene in its owner improves it in the linked preset.
+    repo.create_stream_element(base.id, color("#ff0000"))
+        .await
+        .unwrap();
+    let linked = repo
+        .load_output_def_for("p-link", Some(pp.id))
+        .await
+        .unwrap();
+    assert_eq!(linked.scenes[0].elements.len(), 1);
+}
+
+#[tokio::test]
+async fn fork_makes_an_independent_copy_and_reshare_links_back() {
+    let repo = repo().await;
+    let snv = repo.active_stream_preset().await.unwrap();
+    repo.create_stream_output("p-fork", "Fork").await.unwrap();
+    let base = repo
+        .create_stream_scene("p-fork", "účet", SceneKind::Base)
+        .await
+        .unwrap();
+    repo.create_stream_element(base.id, color("#112233"))
+        .await
+        .unwrap();
+    let xmas = repo
+        .create_stream_preset("Vianočný koncert", Some(snv.id))
+        .await
+        .unwrap();
+
+    let (copy, slug) = repo.fork_stream_scene(xmas.id, base.id).await.unwrap();
+    assert_eq!(slug, "p-fork");
+    assert_ne!(copy.id, base.id);
+    assert_eq!(copy.name, "účet");
+    assert_eq!(copy.forked_from_scene_id, Some(base.id));
+    assert!(copy.shared_from.is_none());
+    assert_eq!(copy.elements.len(), 1);
+    // Editing the copy leaves the owner's scene unchanged.
+    repo.update_stream_element(copy.elements[0].id, color("#445566"))
+        .await
+        .unwrap();
+    let owner = repo.load_output_def("p-fork").await.unwrap();
+    assert_eq!(owner.scenes[0].elements[0].props, color("#112233"));
+    let own = repo
+        .load_output_def_for("p-fork", Some(xmas.id))
+        .await
+        .unwrap();
+    assert_eq!(own.scenes[0].elements[0].props, color("#445566"));
+    // Forking an own scene is refused.
+    assert!(repo.fork_stream_scene(xmas.id, copy.id).await.is_err());
+
+    let slug = repo.reshare_stream_scene(xmas.id, copy.id).await.unwrap();
+    assert_eq!(slug, "p-fork");
+    let back = repo
+        .load_output_def_for("p-fork", Some(xmas.id))
+        .await
+        .unwrap();
+    assert_eq!(back.scenes[0].id, base.id);
+    assert!(back.scenes[0].shared_from.is_some());
+    assert!(repo.load_output_def("p-fork").await.unwrap().scenes.len() == 1);
+}
+
+#[tokio::test]
+async fn switch_changes_every_output_and_remembers_each_presets_look() {
+    let repo = repo().await;
+    let snv = repo.active_stream_preset().await.unwrap();
+    repo.create_stream_output("p-sw-a", "A").await.unwrap();
+    repo.create_stream_output("p-sw-b", "B").await.unwrap();
+    let a_snv = repo
+        .create_stream_scene("p-sw-a", "a-snv", SceneKind::Base)
+        .await
+        .unwrap();
+    let b_snv = repo
+        .create_stream_scene("p-sw-b", "b-snv", SceneKind::Base)
+        .await
+        .unwrap();
+    repo.set_active_scene("p-sw-a", Some(a_snv.id))
+        .await
+        .unwrap();
+    repo.set_active_scene("p-sw-b", Some(b_snv.id))
+        .await
+        .unwrap();
+    let pp = repo.create_stream_preset("PP", Some(snv.id)).await.unwrap();
+    let (a_pp, _) = repo.fork_stream_scene(pp.id, a_snv.id).await.unwrap();
+    repo.rename_stream_scene(a_pp.id, "a-pp").await.unwrap();
+    let rev_before = repo
+        .get_stream_show_state("p-sw-b")
+        .await
+        .unwrap()
+        .config_revision;
+
+    // Activation of a scene outside the active preset is refused.
+    assert!(repo
+        .set_active_scene("p-sw-a", Some(a_pp.id))
+        .await
+        .is_err());
+
+    let slugs = repo.switch_stream_preset(pp.id).await.unwrap();
+    assert!(slugs.contains(&"p-sw-a".to_string()) && slugs.contains(&"p-sw-b".to_string()));
+    let a = repo.load_output_def("p-sw-a").await.unwrap();
+    assert_eq!(a.active_scene_id, Some(a_pp.id));
+    assert_eq!(names(&a), vec!["a-pp"]);
+    let b = repo.get_stream_show_state("p-sw-b").await.unwrap();
+    assert_eq!(
+        b.active_scene_id,
+        Some(b_snv.id),
+        "linked scene stays on air"
+    );
+    assert!(b.config_revision > rev_before);
+
+    // Change PP's look, switch back: SNV's own look returns, PP's is kept.
+    repo.set_active_scene("p-sw-b", None).await.unwrap();
+    repo.switch_stream_preset(snv.id).await.unwrap();
+    assert_eq!(
+        repo.get_stream_show_state("p-sw-a")
+            .await
+            .unwrap()
+            .active_scene_id,
+        Some(a_snv.id)
+    );
+    assert_eq!(
+        repo.get_stream_show_state("p-sw-b")
+            .await
+            .unwrap()
+            .active_scene_id,
+        Some(b_snv.id)
+    );
+    let pp_b = repo
+        .load_output_def_for("p-sw-b", Some(pp.id))
+        .await
+        .unwrap();
+    assert_eq!(pp_b.active_scene_id, None);
+    // Switching to the active preset changes nothing.
+    assert!(repo.switch_stream_preset(snv.id).await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn delete_and_unlink_rules() {
+    let repo = repo().await;
+    let snv = repo.active_stream_preset().await.unwrap();
+    repo.create_stream_output("p-del", "Del").await.unwrap();
+    let shared = repo
+        .create_stream_scene("p-del", "pre", SceneKind::Base)
+        .await
+        .unwrap();
+    let pp = repo.create_stream_preset("PP", Some(snv.id)).await.unwrap();
+    let own = repo
+        .create_stream_scene_in("p-del", "pre-pp", SceneKind::Base, Some(pp.id))
+        .await
+        .unwrap();
+    // A name is free per preset: SNV may get "pre-pp" too.
+    repo.create_stream_scene("p-del", "pre-pp", SceneKind::Base)
+        .await
+        .unwrap();
+    // …but not twice in one preset.
+    assert!(
+        conflict_of(
+            repo.create_stream_scene_in("p-del", "PRE", SceneKind::Base, Some(pp.id))
+                .await
+        )
+        .await
+    );
+
+    assert!(conflict_of(repo.delete_stream_preset(snv.id).await).await);
+    let three = repo
+        .create_stream_preset("Tretí", Some(pp.id))
+        .await
+        .unwrap();
+    // PP's own scene is linked by "Tretí": PP cannot go yet.
+    assert!(conflict_of(repo.delete_stream_preset(pp.id).await).await);
+    let third = repo
+        .load_output_def_for("p-del", Some(three.id))
+        .await
+        .unwrap();
+    let owner_of = |name: &str| {
+        third
+            .scenes
+            .iter()
+            .find(|s| s.name == name)
+            .and_then(|s| s.shared_from.clone())
+            .map(|o| o.name)
+    };
+    // A chain links to the OWNING scene, never to a link.
+    assert_eq!(owner_of("pre").as_deref(), Some("Predvolený"));
+    assert_eq!(owner_of("pre-pp").as_deref(), Some("PP"));
+
+    repo.delete_stream_preset(three.id).await.unwrap();
+    repo.unlink_stream_scene(pp.id, shared.id).await.unwrap();
+    assert!(repo.unlink_stream_scene(pp.id, own.id).await.is_err());
+    let pp_def = repo
+        .load_output_def_for("p-del", Some(pp.id))
+        .await
+        .unwrap();
+    assert_eq!(names(&pp_def), vec!["pre-pp"]);
+    // Unlinking never touched the owner.
+    assert!(names(&repo.load_output_def("p-del").await.unwrap()).contains(&"pre".to_string()));
+    repo.delete_stream_preset(pp.id).await.unwrap();
+    assert_eq!(repo.list_stream_presets().await.unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn preset_names_are_checked() {
+    let repo = repo().await;
+    assert!(repo.create_stream_preset("  ", None).await.is_err());
+    assert!(conflict_of(repo.create_stream_preset("predvolený", None).await).await);
+    let empty = repo.create_stream_preset("Prázdny", None).await.unwrap();
+    let renamed = repo.rename_stream_preset(empty.id, "SNV").await.unwrap();
+    assert_eq!(renamed.name, "SNV");
+    assert!(conflict_of(repo.rename_stream_preset(empty.id, "Predvolený").await).await);
+}
+
+#[tokio::test]
+async fn migration_moves_existing_scenes_into_the_default_preset_keeping_the_look() {
+    use presenter_migration::{Migrator, MigratorTrait};
+    use sea_orm::{ConnectOptions, ConnectionTrait, Database};
+    let mut opts = ConnectOptions::new("sqlite::memory:");
+    opts.max_connections(1).min_connections(1);
+    let db = Database::connect(opts).await.unwrap();
+    db.execute_unprepared("PRAGMA foreign_keys = ON")
+        .await
+        .unwrap();
+    let all = Migrator::migrations().len() as u32;
+    Migrator::up(&db, Some(all - 1)).await.unwrap();
+    let ts = "2026-12-01T00:00:00+00:00";
+    db.execute_unprepared(&format!(
+        "INSERT INTO stream_outputs (slug, name, created_at, updated_at) \
+         VALUES ('pre', 'Pre', '{ts}', '{ts}'); \
+         INSERT INTO stream_scenes (output_id, name, kind, position, is_active, created_at, updated_at) \
+         VALUES ((SELECT id FROM stream_outputs WHERE slug='pre'), 'pre-pp', 'base', 1, 0, '{ts}', '{ts}'), \
+         ((SELECT id FROM stream_outputs WHERE slug='pre'), 'pre-snv', 'base', 0, 0, '{ts}', '{ts}'), \
+         ((SELECT id FROM stream_outputs WHERE slug='pre'), 'logo', 'overlay', 0, 1, '{ts}', '{ts}'); \
+         UPDATE stream_outputs SET active_scene_id = \
+         (SELECT id FROM stream_scenes WHERE name='pre-pp') WHERE slug='pre';"
+    ))
+    .await
+    .unwrap();
+    Migrator::up(&db, None).await.unwrap();
+    let repo = super::Repository { db };
+    let def = repo.load_output_def("pre").await.unwrap();
+    assert_eq!(names(&def), vec!["pre-snv", "pre-pp", "logo"]);
+    let state = repo.get_stream_show_state("pre").await.unwrap();
+    assert_eq!(
+        state.active_scene_id,
+        def.scenes.iter().find(|s| s.name == "pre-pp").map(|s| s.id)
+    );
+    assert_eq!(state.active_overlay_ids.len(), 1);
+    let presets = repo.list_stream_presets().await.unwrap();
+    assert_eq!(presets.len(), 1);
+    assert!(presets[0].is_active);
+}

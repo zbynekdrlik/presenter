@@ -75,7 +75,10 @@ mod tests {
                 is_active: false,
                 transition_ms: None,
                 elements: vec![element(100), element(101)],
+                shared_from: None,
+                forked_from_scene_id: None,
             }],
+            preset_id: None,
         }
     }
 

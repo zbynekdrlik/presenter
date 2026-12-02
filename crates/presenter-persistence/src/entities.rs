@@ -697,6 +697,9 @@ pub mod slide_stage_layout {
 /// #852 šepkár tips — its own file (`entities/interpreter_tip.rs`) because this
 /// file sits near the 1000-line gate.
 pub mod interpreter_tip;
+
+mod stream_preset_entities;
+pub use stream_preset_entities::{stream_preset, stream_preset_scene};
 /// #852 C3-persist: the guest transcript store (`entities/listen_transcript.rs`).
 pub mod listen_transcript;
 
@@ -766,6 +769,9 @@ pub mod stream_scene {
         pub position: i32,
         pub is_active: i32,
         pub transition_ms: Option<i32>,
+        /// #1022: the preset that owns the scene (`None` only before the
+        /// presets migration ran).
+        pub preset_id: Option<i32>,
         pub created_at: DateTimeWithTimeZone,
         pub updated_at: DateTimeWithTimeZone,
     }
@@ -989,6 +995,7 @@ mod stream_entities_roundtrip_tests {
             position: Set(0),
             is_active: Set(0),
             transition_ms: Set(None),
+            preset_id: Set(None),
             created_at: Set(ts()),
             updated_at: Set(ts()),
         }

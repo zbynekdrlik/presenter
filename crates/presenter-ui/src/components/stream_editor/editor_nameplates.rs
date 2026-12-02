@@ -33,6 +33,8 @@ impl StreamEditorCtx {
             let scene_req = super::CreateSceneReq {
                 name: "Menovky".to_string(),
                 kind: SceneKind::Overlay,
+                // #1022: it goes on air at once, so into the preset on air.
+                preset_id: None,
             };
             let scene =
                 match crate::api::post_json::<_, StreamSceneDef>(&scenes_path(&slug), &scene_req)
@@ -250,6 +252,8 @@ mod tests {
                     props: default_element_props(k),
                 })
                 .collect(),
+            shared_from: None,
+            forked_from_scene_id: None,
         }
     }
 
@@ -264,6 +268,7 @@ mod tests {
             active_scene_id: None,
             config_revision: 1,
             scenes,
+            preset_id: None,
         }
     }
 

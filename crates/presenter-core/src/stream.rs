@@ -20,6 +20,7 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 mod playback;
+mod preset;
 mod slug;
 mod song_plate;
 pub use playback::{
@@ -28,6 +29,7 @@ pub use playback::{
     STREAM_PLAYBACK_DEFAULT_IMAGE_SECONDS, STREAM_PLAYBACK_IMAGE_SECONDS_MAX,
     STREAM_PLAYBACK_IMAGE_SECONDS_MIN,
 };
+pub use preset::{preset_name, StreamPresetRef, StreamPresetSummary, STREAM_PRESET_NAME_MAX};
 pub use slug::slug_from_name;
 pub use song_plate::song_plate_title;
 
@@ -528,6 +530,14 @@ pub struct StreamSceneDef {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub transition_ms: Option<u32>,
     pub elements: Vec<StreamElementDef>,
+    /// #1022: set when the scene is LINKED into the def's preset from the
+    /// preset that owns it (read-only there; edited in the owner).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shared_from: Option<StreamPresetRef>,
+    /// #1022: an own copy made by "upraviť samostatne" from this scene id — it
+    /// can be shared again ("znova zdieľať").
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub forked_from_scene_id: Option<i64>,
 }
 
 /// The full output definition served by `GET /stream/api/outputs/{slug}/def`
@@ -551,6 +561,10 @@ pub struct StreamOutputDef {
     pub active_scene_id: Option<i64>,
     pub config_revision: u64,
     pub scenes: Vec<StreamSceneDef>,
+    /// #1022: the preset whose scenes this def lists (the active one unless
+    /// asked for another). `None` from an older server.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preset_id: Option<i64>,
 }
 
 impl StreamOutputDef {
@@ -1660,6 +1674,8 @@ mod tests {
             is_active: false,
             transition_ms,
             elements: Vec::new(),
+            shared_from: None,
+            forked_from_scene_id: None,
         }
     }
 
@@ -1678,6 +1694,7 @@ mod tests {
             active_scene_id: None,
             config_revision: 0,
             scenes: Vec::new(),
+            preset_id: None,
         }
     }
 
