@@ -27,7 +27,7 @@ const KJV: [&str; 3] = [
 ];
 
 async fn seed(state: &AppState, code: &str, book: &str, texts: &[&str]) {
-    let translation = BibleTranslation::new(code, &code.to_uppercase(), "test");
+    let translation = BibleTranslation::new(code, code.to_uppercase(), "test");
     let passages = texts
         .iter()
         .enumerate()
