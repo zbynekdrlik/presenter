@@ -213,7 +213,10 @@ test("a whole chapter shows each verse with its own reference, on the wall and o
   context,
 }) => {
   const consoleMessages = collectConsoleMessages(page);
-  await setCharacterLimit(2000);
+  // The chapter must take several slides: at 2000 the whole of 1 Ján 1 (KJV
+  // 1211 characters) is ONE slide, whose own verses ARE 1:1-10. At 400 the
+  // first slide holds 1:1-2 (KJV 165 + 161), no verse is split.
+  await setCharacterLimit(400);
   await loadPassage(page, "1jn 1");
 
   const root = page.locator('[data-role="bible-console"]');
