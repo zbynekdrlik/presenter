@@ -1029,7 +1029,6 @@ mod stream_entities_roundtrip_tests {
         .insert(&db)
         .await
         .expect("insert asset");
-
         // Round-trip: select each back and assert the values persisted.
         let got_output = stream_output::Entity::find_by_id(output.id)
             .one(&db)

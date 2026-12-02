@@ -12,8 +12,9 @@ fn color(hex: &str) -> Value {
            "frame": {"xPct": 0.0, "yPct": 0.0, "wPct": 100.0, "hPct": 100.0}})
 }
 
-#[tokio::test]
-async fn preset_lifecycle_over_http() {
+/// The seeded preset, an output `h-pre` with one scene (one element) and a
+/// preset "PP" made from the seeded one. Returns `(app, seeded, scene, pp)`.
+async fn seed() -> (axum::Router, i64, i64, i64) {
     let app = build_router(AppState::in_memory().await.unwrap());
     let (s, _) = req(
         &app,
@@ -63,7 +64,12 @@ async fn preset_lifecycle_over_http() {
     assert_eq!(def["presetId"], pp_id);
     assert_eq!(def["scenes"][0]["id"], scene_id);
     assert_eq!(def["scenes"][0]["sharedFrom"]["name"], "Predvolený");
+    (app, snv, scene_id, pp_id)
+}
 
+#[tokio::test]
+async fn a_scene_created_in_a_preset_stays_there_and_cannot_go_on_air() {
+    let (app, _snv, _scene, pp_id) = seed().await;
     // A scene created in PP belongs to PP only.
     let (s, own) = req(
         &app,
@@ -84,7 +90,18 @@ async fn preset_lifecycle_over_http() {
     )
     .await;
     assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+}
 
+#[tokio::test]
+async fn fork_edit_reorder_and_switch_over_http() {
+    let (app, _snv, scene_id, pp_id) = seed().await;
+    let (_, own) = req(
+        &app,
+        Method::POST,
+        "/stream/api/outputs/h-pre/scenes",
+        Some(json!({"name": "pre-pp", "kind": "base", "presetId": pp_id})),
+    )
+    .await;
     // Fork, edit the copy: the owner keeps its element.
     let (s, copy) = req(
         &app,
@@ -139,16 +156,36 @@ async fn preset_lifecycle_over_http() {
         .map(|s| s["name"].as_str().unwrap_or_default())
         .collect();
     assert_eq!(names, vec!["pre-pp", "pre-snv"]);
+}
 
-    // Refusals.
+#[tokio::test]
+async fn preset_refusals_over_http() {
+    let (app, snv, _scene, _pp) = seed().await;
+    // The active preset cannot be deleted; an unused inactive one can.
     let (s, _) = req(
         &app,
         Method::DELETE,
-        &format!("/stream/api/presets/{pp_id}"),
+        &format!("/stream/api/presets/{snv}"),
         None,
     )
     .await;
     assert_eq!(s, StatusCode::CONFLICT);
+    let (s, spare) = req(
+        &app,
+        Method::POST,
+        "/stream/api/presets",
+        Some(json!({"name": "Navyše"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    let (s, _) = req(
+        &app,
+        Method::DELETE,
+        &format!("/stream/api/presets/{}", spare["id"]),
+        None,
+    )
+    .await;
+    assert_eq!(s, StatusCode::NO_CONTENT);
     let (s, _) = req(
         &app,
         Method::POST,
