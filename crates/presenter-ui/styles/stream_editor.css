@@ -798,6 +798,62 @@ html[data-stream-editor="true"] {
   font-family: ui-monospace, monospace;
 }
 
+/* #1022: composition presets — the bar at the top of the Scény tab. */
+.stream-editor__presets {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.75rem;
+  margin-bottom: 1rem;
+  background: #1e293b;
+  border: 1px solid #334155;
+  border-radius: 8px;
+}
+
+.stream-editor__preset-select {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.stream-editor__preset-select select {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.stream-editor__preset-state {
+  color: #cbd5e1;
+  font-size: 0.875rem;
+}
+
+.stream-editor__preset-state[data-live="true"] {
+  color: #4ade80;
+}
+
+.stream-editor__preset-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  flex-basis: 100%;
+}
+
+.stream-editor__preset-form input {
+  flex: 1 1 12rem;
+  min-width: 0;
+}
+
+.stream-editor__scene-shared {
+  display: inline-block;
+  padding: 0.125rem 0.5rem;
+  border-radius: 999px;
+  background: #334155;
+  color: #e2e8f0;
+  font-size: 0.75rem;
+}
+
 /* #829: phone width — tighter gutters, and the element panel / scene preview
  * drop their 20rem minimum, so the tabs and an open scene fit 320 px.
  * Kept LAST so it overrides the base rules above. */

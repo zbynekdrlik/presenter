@@ -32,6 +32,7 @@ mod output_switch;
 pub mod percent_input;
 pub mod playback_fields;
 pub mod playback_status;
+pub mod preset_bar;
 pub mod prop_error;
 pub mod props_access;
 pub mod selection_intent;
@@ -41,13 +42,13 @@ pub mod transition_choice;
 use leptos::prelude::*;
 use presenter_core::{
     Frame, SceneKind, StreamElementDef, StreamElementProps, StreamFont, StreamOutputDef,
-    StreamOutputSummary, StreamSceneDef, StreamShowState,
+    StreamOutputSummary, StreamPresetSummary, StreamSceneDef, StreamShowState,
 };
 use serde::Serialize;
 
 use self::editor_tabs::EditorTab;
 use self::output_paths::{
-    active_scene_path, def_path, output_path, overlay_path, scenes_order_path, scenes_path,
+    active_scene_path, output_path, overlay_path, scenes_order_path, scenes_path,
 };
 use self::prop_error::PropError;
 use self::props_access::with_frame_mut;
@@ -82,6 +83,9 @@ struct SetOverlayReq {
 struct CreateSceneReq {
     name: String,
     kind: SceneKind,
+    /// #1022: the preset being edited owns the new scene.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    preset_id: Option<i64>,
 }
 
 #[derive(Serialize)]
@@ -94,6 +98,9 @@ struct RenameSceneReq {
 #[serde(rename_all = "camelCase")]
 struct ReorderReq {
     ids: Vec<i64>,
+    /// #1022: the order is the edited preset's own.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    preset_id: Option<i64>,
 }
 
 /// LAYER-level (kind-level) transition PATCH body (#752). Exactly one field is
@@ -183,6 +190,12 @@ pub struct StreamEditorCtx {
     /// change bumps it; an async action that selects on completion
     /// (`add_element`) applies its selection only if its ticket is still current.
     pub selection: StoredValue<SelectionIntent>,
+    /// #1022: every composition preset (`GET /stream/api/presets`).
+    pub presets: RwSignal<Vec<StreamPresetSummary>>,
+    /// #1022: the preset whose scenes the editor shows and edits (`None`
+    /// until the list loaded = the active one). Never what is on air: only
+    /// „Prepnúť“ switches the outputs (`preset_bar.rs`).
+    pub preset: RwSignal<Option<i64>>,
 }
 
 impl StreamEditorCtx {
@@ -212,11 +225,14 @@ impl StreamEditorCtx {
     /// switched output meanwhile — the follow-up must then not run).
     async fn reload_def(self) -> bool {
         let slug = self.output_slug.get_untracked();
-        let result = crate::api::get_json::<StreamOutputDef>(&def_path(&slug)).await;
+        let preset = self.preset.get_untracked();
+        let result =
+            crate::api::get_json::<StreamOutputDef>(&preset_bar::def_path_for(&slug, preset)).await;
         // #787: the operator may have switched output while this fetch was in
         // flight — never install (or complain about) another output's def.
+        // #1022: the same for a switch of the edited preset.
         let current = self.output_slug.get_untracked();
-        if current != slug {
+        if current != slug || self.preset.get_untracked() != preset {
             leptos::logging::log!(
                 "stream editor: dropping def response for {slug:?} (now editing {current:?})"
             );
@@ -304,6 +320,7 @@ impl StreamEditorCtx {
             let req = CreateSceneReq {
                 name: trimmed,
                 kind,
+                preset_id: self.preset.get_untracked(),
             };
             let path = scenes_path(&self.output_slug.get_untracked());
             match crate::api::post_json::<_, StreamSceneDef>(&path, &req).await {
@@ -389,7 +406,10 @@ impl StreamEditorCtx {
         let mut ids = base;
         ids.extend(overlay);
         leptos::task::spawn_local(async move {
-            let req = ReorderReq { ids };
+            let req = ReorderReq {
+                ids,
+                preset_id: self.preset.get_untracked(),
+            };
             let path = scenes_order_path(&self.output_slug.get_untracked());
             match crate::api::put_no_content(&path, &req).await {
                 Ok(()) => self.refresh(),
@@ -585,7 +605,10 @@ impl StreamEditorCtx {
         };
         ids.swap(pos, target);
         leptos::task::spawn_local(async move {
-            let req = ReorderReq { ids };
+            let req = ReorderReq {
+                ids,
+                preset_id: None,
+            };
             match crate::api::put_no_content(&elements_order_path(scene_id), &req).await {
                 Ok(()) => self.refresh(),
                 Err(e) => self.show_toast(&format!("Zmena poradia prvku zlyhala: {e}"), "error"),

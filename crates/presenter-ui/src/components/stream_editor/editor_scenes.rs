@@ -25,6 +25,7 @@ pub fn EditorScenes(ctx: StreamEditorCtx) -> impl IntoView {
             fallback=|| view! { <p class="stream-editor__loading" data-role="stream-loading">"Načítavam…"</p> }
         >
             <div class="stream-editor__body" data-role="stream-editor">
+                <super::preset_bar::PresetBar ctx=ctx />
                 <OverlayRow ctx=ctx />
                 <BaseColumns ctx=ctx />
                 <AddSceneForm ctx=ctx />
@@ -68,6 +69,7 @@ fn BaseColumns(ctx: StreamEditorCtx) -> impl IntoView {
                     type="button"
                     class="ui-button"
                     data-role="stream-clear-base"
+                    prop:disabled=move || !ctx.editing_live()
                     on:click=move |_| ctx.activate_base(None)
                 >
                     "Vyčistiť (transparentné)"
@@ -107,7 +109,8 @@ fn BaseColumn(ctx: StreamEditorCtx, id: i64) -> impl IntoView {
                 data-role="stream-activate"
                 data-state=move || if is_active() { "on" } else { "off" }
                 aria-pressed=move || is_active().to_string()
-                title="Pustiť túto scénu na výstup"
+                title=live_title(ctx, "Pustiť túto scénu na výstup")
+                prop:disabled=move || !ctx.editing_live()
                 on:click=move |_| ctx.activate_base(Some(id))
             >
                 "Naživo"
@@ -142,7 +145,8 @@ fn OverlayChip(ctx: StreamEditorCtx, id: i64) -> impl IntoView {
                 data-role="stream-overlay-toggle"
                 data-state=move || if is_active() { "on" } else { "off" }
                 aria-pressed=move || is_active().to_string()
-                title="Zapnúť alebo vypnúť túto prekryvnú scénu na výstupe"
+                title=live_title(ctx, "Zapnúť alebo vypnúť túto prekryvnú scénu na výstupe")
+                prop:disabled=move || !ctx.editing_live()
                 on:click=move |_| {
                     let now = ctx.active.get_untracked().active_overlay_ids.contains(&id);
                     ctx.toggle_overlay(id, !now);
@@ -183,14 +187,16 @@ fn SceneHead(ctx: StreamEditorCtx, id: i64) -> impl IntoView {
                 when=move || editing.get()
                 fallback=move || view! {
                     <span class="stream-editor__scene-name" data-role="stream-scene-name">{name}</span>
-                    <button
-                        type="button"
-                        class="ui-button"
-                        data-role="stream-scene-rename"
-                        on:click=start
-                    >
-                        "Premenovať"
-                    </button>
+                    <Show when=move || shared_from(ctx, id).is_none()>
+                        <button
+                            type="button"
+                            class="ui-button"
+                            data-role="stream-scene-rename"
+                            on:click=start
+                        >
+                            "Premenovať"
+                        </button>
+                    </Show>
                 }
             >
                 <input
@@ -219,6 +225,12 @@ fn SceneHead(ctx: StreamEditorCtx, id: i64) -> impl IntoView {
             <span class="stream-editor__scene-count" data-role="stream-scene-element-count">
                 {move || element_count_text(count())}
             </span>
+            // #1022: a scene linked from the preset that owns it is edited there.
+            <Show when=move || shared_from(ctx, id).is_some()>
+                <span class="stream-editor__scene-shared" data-role="stream-scene-shared">
+                    {move || format!("zdieľaná z {}", shared_from(ctx, id).unwrap_or_default())}
+                </span>
+            </Show>
         </div>
     }
 }
@@ -227,16 +239,54 @@ fn SceneHead(ctx: StreamEditorCtx, id: i64) -> impl IntoView {
 /// base + overlay.
 #[component]
 fn SceneControls(ctx: StreamEditorCtx, id: i64) -> impl IntoView {
+    let linked = move || shared_from(ctx, id).is_some();
+    let forked = move || {
+        ctx.def
+            .get()
+            .and_then(|d| {
+                d.scenes
+                    .iter()
+                    .find(|s| s.id == id)
+                    .map(|s| s.forked_from_scene_id.is_some())
+            })
+            .unwrap_or(false)
+    };
     view! {
-        <button
-            type="button"
-            class="ui-button ui-button--primary"
-            data-role="stream-scene-edit"
-            title="Upraviť prvky scény"
-            on:click=move |_| ctx.select_scene(id)
+        <Show
+            when=linked
+            fallback=move || view! {
+                <button
+                    type="button"
+                    class="ui-button ui-button--primary"
+                    data-role="stream-scene-edit"
+                    title="Upraviť prvky scény"
+                    on:click=move |_| ctx.select_scene(id)
+                >
+                    "Upraviť prvky"
+                </button>
+            }
         >
-            "Upraviť prvky"
-        </button>
+            <button
+                type="button"
+                class="ui-button ui-button--primary"
+                data-role="stream-scene-fork"
+                title="Vytvoriť vlastnú kópiu, ktorú upravíte len v tejto predvoľbe"
+                on:click=move |_| ctx.fork_scene(id)
+            >
+                "Upraviť samostatne"
+            </button>
+        </Show>
+        <Show when=forked>
+            <button
+                type="button"
+                class="ui-button"
+                data-role="stream-scene-reshare"
+                title="Zahodiť vlastnú kópiu a znova použiť zdieľanú scénu"
+                on:click=move |_| ctx.reshare_scene(id)
+            >
+                "Znova zdieľať"
+            </button>
+        </Show>
         <button
             type="button"
             class="ui-button"
@@ -255,14 +305,50 @@ fn SceneControls(ctx: StreamEditorCtx, id: i64) -> impl IntoView {
         >
             "→"
         </button>
-        <button
-            type="button"
-            class="ui-button ui-button--danger"
-            data-role="stream-scene-delete"
-            on:click=move |_| ctx.delete_scene(id)
+        <Show
+            when=linked
+            fallback=move || view! {
+                <button
+                    type="button"
+                    class="ui-button ui-button--danger"
+                    data-role="stream-scene-delete"
+                    on:click=move |_| ctx.delete_scene(id)
+                >
+                    "Zmazať"
+                </button>
+            }
         >
-            "Zmazať"
-        </button>
+            <button
+                type="button"
+                class="ui-button ui-button--danger"
+                data-role="stream-scene-unlink"
+                on:click=move |_| ctx.unlink_scene(id)
+            >
+                "Odobrať z predvoľby"
+            </button>
+        </Show>
+    }
+}
+
+/// #1022: the owner preset's name of a scene LINKED into the edited preset.
+fn shared_from(ctx: StreamEditorCtx, id: i64) -> Option<String> {
+    ctx.def.get().and_then(|d| {
+        d.scenes
+            .iter()
+            .find(|s| s.id == id)
+            .and_then(|s| s.shared_from.as_ref().map(|o| o.name.clone()))
+    })
+}
+
+/// A live control's tooltip: the edited preset may not be on air (#1022), then
+/// the control is disabled and says why.
+fn live_title(ctx: StreamEditorCtx, text: &'static str) -> impl Fn() -> &'static str + Copy {
+    move || {
+        if ctx.editing_live() {
+            text
+        } else {
+            "Táto predvoľba nie je naživo — najprv ju prepnite"
+        }
     }
 }
 
