@@ -78,6 +78,9 @@ impl CompanionVariableState {
                 // this sync path.
                 false
             }
+            // #1022: the preset list re-resolves the module catalog in the
+            // live loop (`protocol::handle_live_event`); no variable here.
+            crate::live::LiveEvent::StreamPresetsChanged { .. } => false,
             // #852: šepkár tips are for the interpreter page, not Companion.
             crate::live::LiveEvent::InterpreterTips { .. } => false,
             // #852 C4: verse suggestions are for the operator's console.

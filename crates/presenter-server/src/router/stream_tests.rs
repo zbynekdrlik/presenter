@@ -13,7 +13,12 @@ use serde_json::{json, Value};
 use tower::ServiceExt;
 
 /// Send one request; return `(status, json_body)` (Null body when empty).
-async fn req(app: &Router, method: Method, uri: &str, body: Option<Value>) -> (StatusCode, Value) {
+pub(super) async fn req(
+    app: &Router,
+    method: Method,
+    uri: &str,
+    body: Option<Value>,
+) -> (StatusCode, Value) {
     let builder = Request::builder().method(method).uri(uri);
     let request = match body {
         Some(b) => builder

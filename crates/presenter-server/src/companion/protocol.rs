@@ -572,6 +572,7 @@ pub(super) async fn send_catalog(
         OutgoingMessage::Catalog {
             layouts: catalog.layouts,
             stream: catalog.stream,
+            presets: catalog.presets,
         },
     )
     .await
@@ -605,9 +606,13 @@ pub(super) async fn handle_live_event(
         }
         return Ok(());
     }
-    if matches!(event, LiveEvent::StreamConfigChanged { .. }) {
+    if matches!(
+        event,
+        LiveEvent::StreamConfigChanged { .. } | LiveEvent::StreamPresetsChanged { .. }
+    ) {
         // #814: a stream config write may add/rename/remove an output or scene
-        // — re-send the catalog only when its content actually changed.
+        // (#1022: or a preset) — re-send the catalog only when its content
+        // actually changed.
         if super::catalog::refresh_catalog(state, variables).await {
             send_catalog(sender, variables).await?;
         }
@@ -693,6 +698,8 @@ pub(super) enum OutgoingMessage {
     Catalog {
         layouts: Vec<super::catalog::CatalogLayout>,
         stream: Vec<super::catalog::CatalogOutput>,
+        /// #1022: the composition presets `[{name, active}]`.
+        presets: Vec<super::catalog::CatalogPreset>,
     },
     Error {
         message: String,

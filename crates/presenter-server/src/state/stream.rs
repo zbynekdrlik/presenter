@@ -120,6 +120,15 @@ impl AppState {
         self.publish_stream_state(slug).await
     }
 
+    /// Re-read and broadcast an output's show-state after a write that moved
+    /// it without an activation call (a preset switch / fork, #1022).
+    pub(crate) async fn stream_republish_state(
+        &self,
+        slug: &str,
+    ) -> anyhow::Result<StreamShowState> {
+        self.publish_stream_state(slug).await
+    }
+
     /// Refresh the cache from the DB and broadcast the current show-state.
     async fn publish_stream_state(&self, slug: &str) -> anyhow::Result<StreamShowState> {
         let state = self.stream.refresh(&self.repository, slug).await?;

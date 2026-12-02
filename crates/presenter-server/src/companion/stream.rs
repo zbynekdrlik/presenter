@@ -92,6 +92,17 @@ pub(super) enum StreamCommand {
     // press time against the SAME list the `nameplate_slot_<n>_*` label
     // variables come from (`companion/nameplate_slot.rs`).
     NameplateSlot(super::nameplate_slot::SlotPress),
+    /// #1022: every output shows this composition preset (by NAME,
+    /// case-insensitive, like scenes).
+    PresetSwitch {
+        preset: String,
+    },
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PresetPayload {
+    preset: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -205,6 +216,15 @@ pub(super) fn parse_stream_command(name: &str, payload: Value) -> Result<Compani
         "stream_nameplate_slot" => {
             StreamCommand::NameplateSlot(super::nameplate_slot::parse_slot_press(name, payload)?)
         }
+        "stream_preset_switch" => {
+            let data: PresetPayload = serde_json::from_value(payload)
+                .map_err(|err| format!("invalid {name} payload: {err}"))?;
+            let preset = data.preset.trim().to_string();
+            if preset.is_empty() {
+                return Err(format!("{name}: preset name is required"));
+            }
+            StreamCommand::PresetSwitch { preset }
+        }
         other => return Err(format!("unknown command: {other}")),
     };
     Ok(CompanionCommand::Stream(command))
@@ -231,6 +251,20 @@ fn nameplate_fields(name: &str, payload: Value) -> Result<NameplateFields, Strin
         name: plate_name,
         song: data.song,
     })
+}
+
+/// A preset NAME → its id (case-insensitive, `to_lowercase`: Slovak names).
+async fn resolve_preset_id(state: &AppState, name: &str) -> Result<i64, String> {
+    let target = name.to_lowercase();
+    state
+        .repository()
+        .list_stream_presets()
+        .await
+        .map_err(activation_error)?
+        .into_iter()
+        .find(|p| p.name.to_lowercase() == target)
+        .map(|p| p.id)
+        .ok_or_else(|| format!("stream preset not found: {name}"))
 }
 
 pub(super) fn activation_error(err: anyhow::Error) -> String {
@@ -283,6 +317,13 @@ pub(super) async fn execute_stream_command(
         StreamCommand::Clear { output } => {
             state
                 .stream_clear(&output)
+                .await
+                .map_err(activation_error)?;
+        }
+        StreamCommand::PresetSwitch { preset } => {
+            let preset_id = resolve_preset_id(state, &preset).await?;
+            state
+                .stream_switch_preset(preset_id)
                 .await
                 .map_err(activation_error)?;
         }

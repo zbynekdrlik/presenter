@@ -88,7 +88,31 @@ function normaliseCatalog(msg) {
   return {
     layouts: normaliseLayouts(source.layouts),
     stream: normaliseOutputs(source.stream),
+    presets: normalisePresets(source.presets),
   };
+}
+
+// #1022: composition presets `[{name, active}]`; an older server sends none.
+function normalisePresets(raw) {
+  const presets = [];
+  for (const entry of Array.isArray(raw) ? raw : []) {
+    const name = cleanString(entry && entry.name);
+    if (name === "") continue;
+    presets.push({ name, active: entry.active === true });
+  }
+  return presets;
+}
+
+/**
+ * #1022 `stream_preset_switch` dropdown choices: the catalog's preset names
+ * (id = the name the command sends); empty before a catalog.
+ *
+ * @param {object|null} catalog A normalised catalog.
+ * @returns {Array<{id: string, label: string}>}
+ */
+function streamPresetChoices(catalog) {
+  const presets = catalog && Array.isArray(catalog.presets) ? catalog.presets : [];
+  return presets.map((preset) => ({ id: preset.name, label: preset.name }));
 }
 
 /**
@@ -178,4 +202,5 @@ module.exports = {
   stageLayoutChoices,
   streamOutputChoices,
   streamSceneChoices,
+  streamPresetChoices,
 };

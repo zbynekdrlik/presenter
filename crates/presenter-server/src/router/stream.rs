@@ -19,7 +19,7 @@
 use super::AppError;
 use crate::state::AppState;
 use axum::{
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::StatusCode,
     routing::{get, patch, post, put},
     Json, Router,
@@ -107,6 +107,9 @@ pub(super) struct PatchOutputRequest {
 pub(super) struct CreateSceneRequest {
     name: String,
     kind: SceneKind,
+    /// #1022: the preset that owns the new scene; absent = the active one.
+    #[serde(default)]
+    preset_id: Option<i64>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -125,6 +128,16 @@ pub(super) struct PatchSceneRequest {
 #[serde(rename_all = "camelCase")]
 pub(super) struct ReorderScenesRequest {
     ids: Vec<i64>,
+    /// #1022: the preset whose order this is; absent = the active one.
+    #[serde(default)]
+    preset_id: Option<i64>,
+}
+
+/// `GET …/def?preset=<id>` (#1022): the def as that preset shows it.
+#[derive(Debug, Deserialize)]
+pub(super) struct DefQuery {
+    #[serde(default)]
+    preset: Option<i64>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -243,8 +256,14 @@ pub(super) async fn delete_output(
 pub(super) async fn get_output_def(
     State(state): State<AppState>,
     Path(slug): Path<String>,
+    Query(query): Query<DefQuery>,
 ) -> Result<Json<StreamOutputDef>, AppError> {
-    Ok(Json(state.repository().load_output_def(&slug).await?))
+    Ok(Json(
+        state
+            .repository()
+            .load_output_def_for(&slug, query.preset)
+            .await?,
+    ))
 }
 
 // ---- Scene handlers -------------------------------------------------------
@@ -257,7 +276,7 @@ pub(super) async fn create_scene(
 ) -> Result<Json<StreamSceneDef>, AppError> {
     let scene = state
         .repository()
-        .create_stream_scene(&slug, &req.name, req.kind)
+        .create_stream_scene_in(&slug, &req.name, req.kind, req.preset_id)
         .await?;
     state.stream_config_write_notify(&slug).await?;
     Ok(Json(scene))
@@ -306,7 +325,10 @@ pub(super) async fn reorder_scenes(
     Path(slug): Path<String>,
     Json(req): Json<ReorderScenesRequest>,
 ) -> Result<StatusCode, AppError> {
-    state.repository().set_scene_order(&slug, req.ids).await?;
+    state
+        .repository()
+        .set_scene_order_in(&slug, req.preset_id, req.ids)
+        .await?;
     state.stream_config_write_notify(&slug).await?;
     Ok(StatusCode::NO_CONTENT)
 }
