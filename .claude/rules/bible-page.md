@@ -17,9 +17,13 @@ paths:
 ## The Live tab IS the verse console (#850 B2c)
 
 `BibleLiveTab` mounts only `<BibleConsole/>` (rules in `bible-console.md`), on a phone and a
-desktop alike. Gone in B2c, never bring them back: the book filter / book list, the chapter and
-verse fields (#825 range hint, `state/bible_range.rs`, `pages/bible_reference.rs`), the load
-button, the 300 ms auto-load, the history list, the two translation `<select>`s (the console's
+desktop alike. Gone in B2c: the book filter / book list, the chapter and verse fields (#825
+range hint, `state/bible_range.rs`, `pages/bible_reference.rs`) — never resurrect THAT code. The
+owner reversed the "no selectors" part on 2.12.2026 (#1025: "stale by som tam chcel mat tie
+selektory ze kniha kapitol zaciatocny vers a konciaci vers"): the console now always shows four
+selectors built on ITS OWN model (`pages/bible_console/selectors.rs`, pure half
+`state/bible_console_pick.rs`; rules in `bible-console.md`), never a `BibleState` selected
+book / chapter / verse. Still gone: the load button, the 300 ms auto-load, the history list, the two translation `<select>`s (the console's
 translation bar replaced them), the header verse search and its results branch
 (`AppContext.bible_search_*`). `BibleState` keeps only what the console, the grid and the Prepared
 tab read: no selected book / chapter / verse, no `classic_loads` / `console_takes` /

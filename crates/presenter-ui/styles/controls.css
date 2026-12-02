@@ -15,7 +15,8 @@
      header's look (header.css): 32 px controls inside the 40 px row
    - fields: every text / number / url field, select and textarea inside
      `.settings-layout`, `.stream-editor` or the operator's Menovky
-     (`.nameplates-view`, the same plate list as the editor's)
+     (`.nameplates-view`, the same plate list as the editor's) and the verse
+     console's passage selectors (`.console-pick`, #1025)
 
    Sizes: the ONE desktop rule at the end gives every button, select and field
    at least 40 px (H3's rule, extended here from the operator pages to
@@ -128,7 +129,7 @@
 
 /* ── Fields ── */
 
-:where(.settings-layout, .stream-editor, .nameplates-view)
+:where(.settings-layout, .stream-editor, .nameplates-view, .console-pick)
   :is(input[type="text"], input[type="number"], input[type="url"], input[type="search"], input:not([type]), select, textarea) {
   box-sizing: border-box;
   padding: 0.45rem 0.6rem;
@@ -141,14 +142,14 @@
   min-width: 0;
 }
 
-:where(.settings-layout, .stream-editor, .nameplates-view)
+:where(.settings-layout, .stream-editor, .nameplates-view, .console-pick)
   :is(input[type="text"], input[type="number"], input[type="url"], input[type="search"], input:not([type]), select, textarea):focus {
   outline: none;
   border-color: #3b82f6;
   box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.18);
 }
 
-:where(.settings-layout, .stream-editor, .nameplates-view)
+:where(.settings-layout, .stream-editor, .nameplates-view, .console-pick)
   :is(input, select, textarea):disabled {
   opacity: 0.55;
   cursor: not-allowed;

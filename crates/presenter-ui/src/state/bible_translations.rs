@@ -183,6 +183,57 @@ pub fn offered_as_main(code: &str, selected_main: Option<&str>) -> bool {
     !REMOTE.contains(&code) || selected_main == Some(code)
 }
 
+/// Where the ▾ list of every translation goes (#1027): `position: fixed`
+/// under its row, or above it when there is more room there, never past the
+/// viewport; a list taller than the room scrolls inside itself.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PopoverPlace {
+    pub left: f64,
+    pub width: f64,
+    /// The list's top edge (it opens downwards) …
+    pub top: Option<f64>,
+    /// … or its bottom edge's distance from the viewport's bottom (upwards).
+    pub bottom: Option<f64>,
+    pub max_height: f64,
+}
+
+/// The gap between the row and the list, and the list and the viewport edge.
+const POPOVER_GAP: f64 = 4.0;
+const POPOVER_MARGIN: f64 = 8.0;
+/// The tallest list (the #921 look) and the room below that is always enough.
+const POPOVER_MAX: f64 = 420.0;
+const POPOVER_ENOUGH: f64 = 240.0;
+
+/// The list's place for a row at `top..bottom` (viewport pixels), `left` +
+/// `width` wide, in a viewport `viewport` pixels tall.
+pub fn popover_place(left: f64, width: f64, top: f64, bottom: f64, viewport: f64) -> PopoverPlace {
+    let below = (viewport - bottom - POPOVER_GAP - POPOVER_MARGIN).max(0.0);
+    let above = (top - POPOVER_GAP - POPOVER_MARGIN).max(0.0);
+    let down = below >= POPOVER_ENOUGH || below >= above;
+    PopoverPlace {
+        left,
+        width,
+        top: down.then_some(bottom + POPOVER_GAP),
+        bottom: (!down).then_some(viewport - top + POPOVER_GAP),
+        max_height: if down { below } else { above }.min(POPOVER_MAX),
+    }
+}
+
+impl PopoverPlace {
+    /// The inline style of the list.
+    pub fn style(&self) -> String {
+        let edge = match (self.top, self.bottom) {
+            (Some(top), _) => format!("top:{top:.0}px"),
+            (None, Some(bottom)) => format!("bottom:{bottom:.0}px"),
+            (None, None) => String::new(),
+        };
+        format!(
+            "left:{:.0}px;width:{:.0}px;{edge};max-height:{:.0}px",
+            self.left, self.width, self.max_height
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -350,5 +401,35 @@ mod tests {
         assert_eq!(console_chip_cap(true, true), 2);
         assert_eq!(console_chip_cap(false, false), 4);
         assert_eq!(console_chip_cap(false, true), 3);
+    }
+
+    #[test]
+    fn the_list_opens_below_its_row_and_never_past_the_viewport() {
+        // Desktop 1280x720: the main row ends at 280 px, 428 px are left.
+        let place = popover_place(8.0, 344.0, 240.0, 280.0, 720.0);
+        assert_eq!((place.top, place.bottom), (Some(284.0), None));
+        assert_eq!(place.max_height, 420.0);
+        assert_eq!(
+            place.style(),
+            "left:8px;width:344px;top:284px;max-height:420px"
+        );
+        // A short room below that still holds a usable list: it stays below
+        // and scrolls inside itself.
+        let short = popover_place(8.0, 344.0, 300.0, 340.0, 620.0);
+        assert_eq!(short.top, Some(344.0));
+        assert_eq!(short.max_height, 268.0);
+        assert!(short.top.unwrap_or(0.0) + short.max_height <= 620.0 - POPOVER_MARGIN);
+    }
+
+    #[test]
+    fn the_list_opens_above_a_row_near_the_bottom() {
+        // A row 100 px above the bottom of a 740 px phone: more room above.
+        let place = popover_place(12.0, 336.0, 600.0, 640.0, 740.0);
+        assert_eq!((place.top, place.bottom), (None, Some(144.0)));
+        assert_eq!(place.max_height, 420.0);
+        assert!(place.style().contains("bottom:144px"));
+        // Never a negative height, whatever the measurement.
+        let squeezed = popover_place(0.0, 100.0, 2.0, 30.0, 32.0);
+        assert!(squeezed.max_height >= 0.0);
     }
 }

@@ -20,6 +20,7 @@ import {
   PHONE_360,
   PHONE_390,
   refreshDevData,
+  selectPassage,
   startTestServer,
   stopServer,
   type ServerHandle,
@@ -233,6 +234,113 @@ for (const [name, profile, cap] of [
         );
       }
       await assertRowsFit(page);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  });
+}
+
+/**
+ * #1027 (owner 2.12.2026): "preview prekryje biblie na spodku a teda neviem
+ * ich vybrat". With a preview showing, every option of an open ▾ list is the
+ * topmost element at its centre (nothing below the bar covers or clips it),
+ * the list stays inside the viewport and scrolls inside itself, and a real
+ * tap on the LAST option (no scrolling of the page first) selects it.
+ */
+async function assertListOnTop(page: Page, kind: "main" | "secondary"): Promise<void> {
+  const list = page.locator(`[data-role="translation-list"][data-kind="${kind}"]`);
+  await expect(list).toBeVisible();
+  const report = await page.evaluate((kind) => {
+    const list = document.querySelector<HTMLElement>(
+      `[data-role="translation-list"][data-kind="${kind}"]`,
+    );
+    const pane = list?.closest<HTMLElement>(".console-translations__popover");
+    if (!list || !pane) return { error: "no list / popover" };
+    const box = pane.getBoundingClientRect();
+    const covered: string[] = [];
+    const check = () => {
+      const view = pane.getBoundingClientRect();
+      for (const option of list.querySelectorAll<HTMLElement>('[data-role="translation-option"]')) {
+        const r = option.getBoundingClientRect();
+        const x = r.left + r.width / 2;
+        const y = r.top + r.height / 2;
+        // Only what the list's own scroll area shows: an option scrolled away
+        // (or cut at its edge) inside the list is judged after the scroll below.
+        const shownTop = view.top + pane.clientTop;
+        const shownBottom = shownTop + pane.clientHeight;
+        if (y <= shownTop + 2 || y >= shownBottom - 2) continue;
+        const top = document.elementFromPoint(x, y);
+        if (!top || !option.contains(top)) {
+          covered.push(`${option.dataset.translation} under ${top?.className || "nothing"}`);
+        }
+      }
+    };
+    check();
+    pane.scrollTop = pane.scrollHeight;
+    check();
+    pane.scrollTop = 0;
+    return {
+      covered: [...new Set(covered)],
+      top: box.top,
+      bottom: box.bottom,
+      viewport: window.innerHeight,
+    };
+  }, kind);
+  expect(report.error).toBeUndefined();
+  expect(report.covered, `${kind}: options covered`).toEqual([]);
+  expect(report.top ?? -1, `${kind}: list above the viewport`).toBeGreaterThanOrEqual(0);
+  expect(report.bottom ?? Infinity, `${kind}: list past the viewport`).toBeLessThanOrEqual(
+    report.viewport ?? 0,
+  );
+}
+
+/** Taps the last option where it is drawn (after scrolling the LIST, never the page). */
+async function tapLastOption(page: Page, kind: "main" | "secondary", phone: boolean) {
+  const options = page.locator(
+    `[data-role="translation-list"][data-kind="${kind}"] [data-role="translation-option"]`,
+  );
+  const last = options.last();
+  const code = await last.getAttribute("data-translation");
+  const point = await last.evaluate((el) => {
+    const pane = el.closest<HTMLElement>(".console-translations__popover");
+    if (pane) pane.scrollTop = pane.scrollHeight;
+    const r = el.getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  });
+  if (phone) await page.touchscreen.tap(point.x, point.y);
+  else await page.mouse.click(point.x, point.y);
+  return code ?? "";
+}
+
+for (const [name, profile] of [
+  ["360", PHONE_360],
+  ["390", PHONE_390],
+  ["desktop 1280x720", { viewport: { width: 1280, height: 720 } }],
+  ["desktop 1024", DESKTOP_NARROW],
+] as const) {
+  test(`${name}: an open ▾ list lies over the preview, its last translation can be tapped`, async ({
+    browser,
+  }) => {
+    const phone = profile === PHONE_360 || profile === PHONE_390;
+    const { context, page, errors } = await openConsole(browser, profile);
+    try {
+      await selectPassage(page, "jan 3 16");
+      // No second translation yet: only a tap that lands on the list can set one
+      // (a tap on the backdrop closes the list too).
+      await row(page, "secondary").locator('[data-translation=""]').click();
+      for (const kind of ["main", "secondary"] as const) {
+        await menu(page, kind).click();
+        await assertListOnTop(page, kind);
+        const code = await tapLastOption(page, kind, phone);
+        expect(code).not.toBe("");
+        expect(code).not.toBe(kind === "main" ? "slk-seb" : "");
+        await expect(page.locator(`[data-role="translation-list"][data-kind="${kind}"]`)).toHaveCount(0);
+        await expect(row(page, kind).locator(`[data-translation="${code}"]`)).toHaveAttribute(
+          "aria-pressed",
+          "true",
+        );
+      }
       expect(errors).toEqual([]);
     } finally {
       await context.close();

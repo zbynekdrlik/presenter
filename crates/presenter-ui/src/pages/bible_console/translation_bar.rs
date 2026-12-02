@@ -11,6 +11,7 @@
 //! selected one in the last place when it is not preferred, and a ▾ that opens
 //! the list of every installed translation (`components::translation_list`).
 
+use leptos::portal::Portal;
 use leptos::prelude::*;
 use presenter_core::bible::sermon::translation_short_code;
 use wasm_bindgen::closure::Closure;
@@ -19,8 +20,8 @@ use wasm_bindgen::JsCast;
 use crate::components::translation_list::TranslationList;
 use crate::state::bible::BibleState;
 use crate::state::bible_translations::{
-    console_chip_cap, offered_as_main, row_chips, translation_groups, translation_name,
-    TranslationRow as Row,
+    console_chip_cap, offered_as_main, popover_place, row_chips, translation_groups,
+    translation_name, PopoverPlace, TranslationRow as Row,
 };
 use crate::state::AppContext;
 
@@ -108,23 +109,34 @@ fn ListCloser(open: RwSignal<Option<Row>>) -> impl IntoView {
                 open.set(None);
             }
         });
+    // The list is placed for the viewport it opened in (#1027): a turned phone
+    // or a resized window closes it rather than leave it beside nothing.
+    let on_resize = Closure::<dyn Fn()>::new(move || open.set(None));
     let window = crate::utils::window::window();
     let _ = window.add_event_listener_with_callback_and_bool(
         "keydown",
         on_key.as_ref().unchecked_ref(),
         true,
     );
-    let listener = StoredValue::new_local(on_key);
+    let _ = window.add_event_listener_with_callback("resize", on_resize.as_ref().unchecked_ref());
+    let listener = StoredValue::new_local((on_key, on_resize));
     on_cleanup(move || {
-        listener.with_value(|on_key| {
-            let _ = crate::utils::window::window().remove_event_listener_with_callback_and_bool(
+        listener.with_value(|(on_key, on_resize)| {
+            let window = crate::utils::window::window();
+            let _ = window.remove_event_listener_with_callback_and_bool(
                 "keydown",
                 on_key.as_ref().unchecked_ref(),
                 true,
             );
+            let _ = window
+                .remove_event_listener_with_callback("resize", on_resize.as_ref().unchecked_ref());
         });
     });
-    view! { <div class="console-translations__backdrop" on:click=move |_| open.set(None)></div> }
+    view! {
+        <Portal>
+            <div class="console-translations__backdrop" on:click=move |_| open.set(None)></div>
+        </Portal>
+    }
 }
 
 /// The chips of one row, its ▾ and (while open) its list.
@@ -158,6 +170,8 @@ fn RowChips(row: Row, open: RwSignal<Option<Row>>) -> impl IntoView {
         selected.set(Some(code));
         open.set(None);
     });
+    // Where the open list goes, measured from the row at the ▾ press.
+    let place = RwSignal::new(None::<PopoverPlace>);
 
     view! {
         <For
@@ -177,22 +191,56 @@ fn RowChips(row: Row, open: RwSignal<Option<Row>>) -> impl IntoView {
             aria-label="Všetky preklady"
             aria-haspopup="dialog"
             aria-expanded=move || if is_open() { "true" } else { "false" }
-            on:click=move |_| open.update(|o| *o = if *o == Some(row) { None } else { Some(row) })
+            on:click=move |ev| {
+                place.set(measure(&ev));
+                open.update(|o| *o = if *o == Some(row) { None } else { Some(row) });
+            }
         >
             "\u{25BE}"
         </button>
         <Show when=is_open>
-            <div class="console-translations__popover" role="dialog" aria-label="Všetky preklady">
-                <TranslationList
-                    groups=groups
-                    translations=translations
-                    selected=selected
-                    kind=row.kind()
-                    on_pick=on_pick
-                />
-            </div>
+            // #1027: on <body>, so the Biblia column cannot clip it and
+            // nothing drawn after the bar covers it (styles/bible_console.css).
+            <Portal>
+                <div
+                    class="console-translations__popover"
+                    role="dialog"
+                    aria-label="Všetky preklady"
+                    style=move || place.get().map(|p| p.style()).unwrap_or_default()
+                >
+                    <TranslationList
+                        groups=groups
+                        translations=translations
+                        selected=selected
+                        kind=row.kind()
+                        on_pick=on_pick
+                    />
+                </div>
+            </Portal>
         </Show>
     }
+}
+
+/// The list's place beside the row of the pressed ▾ (viewport pixels).
+fn measure(ev: &web_sys::MouseEvent) -> Option<PopoverPlace> {
+    let button = ev.current_target()?.dyn_into::<web_sys::Element>().ok()?;
+    let row = button
+        .closest(".console-translations__row")
+        .ok()
+        .flatten()
+        .unwrap_or(button);
+    let rect = row.get_bounding_client_rect();
+    let viewport = crate::utils::window::window()
+        .inner_height()
+        .ok()
+        .and_then(|h| h.as_f64())?;
+    Some(popover_place(
+        rect.left(),
+        rect.width(),
+        rect.top(),
+        rect.bottom(),
+        viewport,
+    ))
 }
 
 /// One translation chip; `selected` is the main or the secondary signal. The
