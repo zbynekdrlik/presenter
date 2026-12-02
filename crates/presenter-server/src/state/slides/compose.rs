@@ -7,6 +7,8 @@ use presenter_core::slide::{BibleSlideMetadata, BibleSlideVerseRef, SlideMetadat
 use presenter_core::{BiblePassage, BibleTranslation, Slide, SlideContent, SlideGroup, SlideText};
 use std::collections::{BTreeSet, HashMap};
 
+use super::verse_split::split_verse;
+
 /// Typed input for the AI-facing bible composer. A stream of these is
 /// produced by the LLM after it edits DB verses against the sermon text,
 /// and the server composes slides out of the stream respecting the
@@ -134,11 +136,11 @@ fn split_passages(items: &[BibleItem]) -> (Vec<Option<usize>>, Vec<Passage>) {
 /// flush. Emphasis items and a new passage (translation/book/chapter change or
 /// a gap in the verse numbers, #939) force a slide break.
 ///
-/// A verse is NEVER split mid-text (issue #394): consecutive `Verse` items that
-/// share the same verse number are merged back into one whole verse, and a lone
-/// verse longer than `character_limit` is kept WHOLE on its own slide — the
-/// validator accepts such a lone oversized verse (autofit shrinks it for
-/// display) rather than rejecting it.
+/// Consecutive `Verse` items that share the same verse number are merged back
+/// into one whole verse first (issue #394). The limit is then a HARD maximum
+/// (#1026): a verse whose line does not fit on its own is split into the
+/// fewest parts that do (`1a. `, `1b. `, … — `verse_split`), each a slide of
+/// its own, so every composed slide passes the validator's length rule.
 pub fn compose_bible_items_into_slides(
     items: &[BibleItem],
     character_limit: u32,
@@ -152,7 +154,10 @@ pub fn compose_bible_items_into_slides(
     let (passage_of_item, passages) = split_passages(items);
 
     // Accumulator for the current verse slide.
-    let mut acc = VerseAccumulator::default();
+    let mut acc = VerseAccumulator {
+        limit,
+        ..VerseAccumulator::default()
+    };
 
     for (item, passage) in items.iter().zip(passage_of_item) {
         match item {
@@ -212,20 +217,21 @@ pub fn compose_bible_items_into_slides(
 
 /// Mutable accumulator for the verses being packed onto the current slide.
 /// `group` is the index (into the pass-1 passages) of the in-progress slide's
-/// passage.
+/// passage; `limit` the character limit a flushed lone verse is split to.
 #[derive(Default)]
 struct VerseAccumulator {
     lines: Vec<String>,
     numbers: Vec<u32>,
     group: Option<usize>,
+    limit: usize,
 }
 
 impl VerseAccumulator {
     /// True when appending `new_line_len` chars as a NEW line would push the
     /// joined slide past `limit` AND there is already content to flush. A lone
-    /// verse (empty accumulator) is NEVER reported as overflowing — it is kept
-    /// whole on its own slide even when it alone exceeds the limit (issue #394;
-    /// the validator accepts a lone oversized verse, autofit shrinks it).
+    /// verse (empty accumulator) is never reported as overflowing: it may still
+    /// grow by same-number fragments (#394), and `flush` splits it into parts
+    /// when it alone exceeds the limit (#1026).
     fn would_overflow(&self, new_line_len: usize, limit: usize) -> bool {
         if self.lines.is_empty() {
             return false;
@@ -308,14 +314,33 @@ impl VerseAccumulator {
             self.lines.clear();
             return;
         }
-        let main = self.lines.join("\n");
         let reference = Self::group_reference(group, passages);
-        slides.push(ComposedBibleSlide {
-            main,
-            main_reference: reference,
-        });
+        for main in self.slide_texts() {
+            slides.push(ComposedBibleSlide {
+                main,
+                main_reference: reference.clone(),
+            });
+        }
         self.lines.clear();
         self.numbers.clear();
+    }
+
+    /// The texts of the accumulated slide: the joined lines, or — for a lone
+    /// verse longer than the limit — the lines of its split parts (#1026).
+    fn slide_texts(&self) -> Vec<String> {
+        let main = self.lines.join("\n");
+        let (Some(number), 1) = (self.numbers.first(), self.numbers.len()) else {
+            return vec![main];
+        };
+        if main.chars().count() <= self.limit {
+            return vec![main];
+        }
+        let prefix = format!("{number}. ");
+        let text = main.strip_prefix(&prefix).unwrap_or(&main);
+        split_verse(*number, text, None, self.limit)
+            .into_iter()
+            .map(|part| part.main)
+            .collect()
     }
 }
 
@@ -493,8 +518,10 @@ pub(crate) fn compose_bible_slides(
 
 /// The live composer with the caller's labels (#851 P3): one line
 /// `"{verse}. {text}"` per passage, a new slide when the LONGER of the main and
-/// the translation text would pass `character_limit` characters (#828), a lone
-/// oversized verse kept whole (#434).
+/// the translation text would pass `character_limit` characters (#828). The
+/// limit is a hard maximum (#1026, reverses #434): a verse that does not fit
+/// on its own is split into the fewest parts that do (`16a. `, `16b. `, …,
+/// main and translation into the same number), each a slide of its own.
 pub(crate) fn compose_bible_slides_labelled(
     main_translation: &BibleTranslation,
     secondary_translation: Option<&BibleTranslation>,
@@ -522,19 +549,27 @@ pub(crate) fn compose_bible_slides_labelled(
     let mut draft = SlideDraft::default();
     for passage in main_passages {
         let verse = passage.reference.verse_start;
+        let span = (verse, passage.reference.verse_end);
+        let secondary = secondary_lookup.get(&verse);
         let main_line = format!("{verse}. {}", passage.text);
-        let translation_line = secondary_lookup
-            .get(&verse)
-            .map(|sec| format!("{}. {}", sec.reference.verse_start, sec.text));
-        // A lone verse longer than the limit stays one whole slide (#434).
+        let translation_line =
+            secondary.map(|sec| format!("{}. {}", sec.reference.verse_start, sec.text));
+        // #1026: a verse that does not fit on its own gets slides of its own,
+        // one per part; packing continues after its last part.
+        if SlideDraft::default().would_exceed(&main_line, translation_line.as_deref(), limit) {
+            frame.push_slide(&mut slides, std::mem::take(&mut draft))?;
+            let translation = secondary.map(|sec| sec.text.as_str());
+            for part in split_verse(u32::from(verse), &passage.text, translation, limit) {
+                let mut part_draft = SlideDraft::default();
+                part_draft.push(&part.main, part.translation.as_deref(), span);
+                frame.push_slide(&mut slides, part_draft)?;
+            }
+            continue;
+        }
         if !draft.is_empty() && draft.would_exceed(&main_line, translation_line.as_deref(), limit) {
             frame.push_slide(&mut slides, std::mem::take(&mut draft))?;
         }
-        draft.push(
-            &main_line,
-            translation_line.as_deref(),
-            (verse, passage.reference.verse_end),
-        );
+        draft.push(&main_line, translation_line.as_deref(), span);
     }
     frame.push_slide(&mut slides, draft)?;
 

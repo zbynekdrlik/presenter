@@ -2,6 +2,8 @@
 paths:
   - "crates/presenter-server/src/state/slides/compose.rs"
   - "crates/presenter-server/src/state/slides/tests.rs"
+  - "crates/presenter-server/src/state/slides/verse_split.rs"
+  - "crates/presenter-server/src/ai/bible_validator.rs"
   - "crates/presenter-server/src/state/bible.rs"
   - "crates/presenter-server/src/state/bible_labels.rs"
   - "crates/presenter-server/src/state/bible/legacy_wall_tests.rs"
@@ -17,21 +19,51 @@ paths:
 main NOR the translation accumulator would exceed `character_limit`
 (`SlideDraft::would_exceed`). Count with `chars().count()`, never `.len()`:
 `.len()` is UTF-8 bytes, so every Slovak diacritic used to count twice and an
-English secondary line was never measured at all. A lone verse longer than the
-limit still stays ONE whole slide (#434): the split happens only when the draft
-is non-empty. The slide construction lives in `BibleSlideFrame::push_slide`;
-keep `compose_bible_slides` a thin loop (it sat at 115/120 lines before #828).
+English secondary line was never measured at all. The slide construction lives
+in `BibleSlideFrame::push_slide`; keep `compose_bible_slides` a thin loop (it
+sat at 115/120 lines before #828).
 
-The AI item composer (`VerseAccumulator`, main text only — AI slides carry no
-translation) and the bible validator's length rule count `chars()` too; move
-them TOGETHER, or the composer packs a slide the validator rejects and the
-agent loops (#784).
+## The limit is a HARD maximum — a verse that does not fit is split (#1026)
+
+Owner, 2.12.2026 (reverses #434 "a lone oversized verse stays whole"): as many
+whole verses as fit go on a slide; a verse whose line does not fit on its own is
+split into the SMALLEST number of parts N (2, then 3, …) where every part fits —
+main AND translation into the same N, each part of both ≤ limit in `chars()`.
+One pure module, `state/slides/verse_split.rs` (`split_verse`), used by both
+composers; never a second splitter.
+
+- Part lines are `"{verse}{letter}. {text}"` — `16a. `, `16b. `, … (`part_letter`,
+  `z` → `aa`); each part keeps its verse number in the slide data
+  (`BibleSlideVerseRef` 16–16) and the passage's label (#292: every slide of a
+  passage shows the same reference).
+- Cuts: word boundaries near `k/N` of the joined length; a clause end
+  (`. ; : , ! ?`) within a quarter part of the even cut wins, otherwise the
+  nearest boundary; if the clause-end cut does not fit, the plain nearest is
+  tried before N grows. Only a single word longer than the limit is ever cut
+  inside (`split_by_characters`, the last resort that keeps the maximum hard).
+- A split verse never shares a slide: the draft is flushed, its parts each get a
+  slide, packing continues after the last part. A translation with fewer words
+  than parts gets empty lines; a main part with no word shows `…` (an empty main
+  would drop the slide with its translation).
+- The sermon outage fallback (`state/sermons/generate.rs::stored_verse_lines`)
+  reads `16a. ` / `16b. ` lines back as ONE verse (parts joined with a space).
+
+The AI item composer (`VerseAccumulator::slide_texts`, main text only — AI slides
+carry no translation) splits a lone over-limit verse at flush, AFTER #394 merged
+same-number fragments; the bible validator's length rule has NO lone-verse
+exception any more and its verse prefix accepts `16a. `. Move the composers and
+the validator TOGETHER, or the composer emits a slide the validator rejects and
+the agent loops (#784). The system prompt (rule 8) tells the model the server
+splits a long verse itself.
 
 The operator card shows the same count: `slide_body_view` renders a
 `data-role="slide-char-count"` badge per text (`data-field="main|translation"`,
 `data-over="true"` above `BibleState.character_limit`), computed by the
 host-tested `state::bible::slide_char_count` — the same `chars()` rule as the
-server, so the badge and the split always agree.
+server, so the badge and the split always agree (since #1026 a composed card is
+never over the limit; `data-over` is left for an edited or legacy slide).
+`tests/e2e/bible-slide-char-count.spec.ts` pins the split on the cards (1 Ján
+1:1-3 at 50, Ester 8:9 at 300).
 
 ## The secondary reference names the SECONDARY book (#824)
 

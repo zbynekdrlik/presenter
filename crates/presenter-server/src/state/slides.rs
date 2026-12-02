@@ -8,6 +8,7 @@
 
 mod compose;
 mod edit_ops;
+mod verse_split;
 
 // `pub use` (not `pub(crate) use`) for exactly the three items the #680
 // `ai_eval` Layer-1 scorer replays a captured `create_bible_presentation`

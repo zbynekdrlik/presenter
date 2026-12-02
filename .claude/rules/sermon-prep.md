@@ -95,7 +95,7 @@ paths:
 
 - Each item: `render_item` → one `BiblePassage` per kept verse (stored book name and code,
   rendered text) → `compose_bible_slides_labelled` with `item_label(...)`, so #828 holds
-  unchanged (LONGER of main/secondary in `chars()`, a lone oversized verse stays whole). An
+  unchanged (LONGER of main/secondary in `chars()`; since #1026 a verse over the limit is split into `16a. `/`16b. ` parts). An
   all-struck item produces 0 slides.
 - **Slide ids are `Uuid::new_v5(item_id, "slide/{n}")`** (`stable_slide_id`): unchanged items keep
   their ids across every regeneration, so a tablet/console selection survives an edit elsewhere;
