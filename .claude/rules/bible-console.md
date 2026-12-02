@@ -6,6 +6,7 @@ paths:
   - "crates/presenter-ui/src/state/keyboard_inset.rs"
   - "crates/presenter-ui/styles/bible_console.css"
   - "tests/e2e/bible-console.spec.ts"
+  - "tests/e2e/bible-translation-bar.spec.ts"
 ---
 
 # The verse console (#850 B2)
@@ -122,6 +123,17 @@ fails. The B2a/B2b reconciliation with the old inputs (`classic_loads`, `console
   preklad" / "Druhý preklad" as row headings on a desktop. It writes the same `BibleState`
   signals as the selects, so #701 holds: localStorage per browser + the server default. "žiadny"
   cannot clear the server default (`BiblePreferencesDraft` reads None as "keep").
+- **The open ▾ list lives on `<body>` (#1027, owner 2.12.2026: "preview prekryje biblie na
+  spodku"):** the popover and its backdrop go through leptos' `Portal`, because the Biblia column
+  scrolls and CLIPS (desktop: the list ended under the wall preview) and the content after the bar
+  sits in other stacking contexts (phone: backdrop + tab bar covered the last options). The list is
+  `position: fixed` beside its row, placed at the ▾ press by `state::bible_translations::
+  popover_place` (below the row, or above it when there is more room there, `max-height` = the
+  room left, ≤ 420 px; it scrolls inside itself); a window `resize` closes it. Never put it back
+  inside the column with a bigger z-index: no z-index escapes an `overflow` clip. Specs find it by
+  `[data-role="translation-list"][data-kind=…]`, never as a descendant of the console. Pinned by
+  `bible-translation-bar.spec.ts` (every option is `elementFromPoint`'s top at its centre, the
+  last one taken by a real tap, phone + desktop, a preview showing).
 - **Preferované preklady** (Biblia → Nastavenie, `pages/bible_preferred.rs`): one checkbox per
   translation and row (`preferred-translation`, data-kind + data-translation); a tick appends, an
   untick removes, saved at once as `BiblePreferencesDraft::preferred_main|secondary` (`Some` =
