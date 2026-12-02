@@ -186,6 +186,43 @@
   cursor: pointer;
 }
 
+/* ── Kniha · kapitola · od verša · do verša (#1025): one line under the
+   field on a phone and a desktop. The selects take the shared field look
+   (controls.css); the phone shell's coarse-pointer rule gives them 16 px. ── */
+.console-pick {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+.console-pick__field {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.console-pick__label {
+  color: #94a3b8;
+  font-size: 0.65rem;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.console-pick__select {
+  width: 100%;
+  min-height: 44px;
+}
+body.operator:not([data-shell="phone"]) .console-pick {
+  order: 1;
+}
+body.operator:not([data-shell="phone"]) .console-pick__label {
+  font-size: 12px;
+  letter-spacing: normal;
+}
+body.operator:not([data-shell="phone"]) .console-pick__select {
+  min-height: 40px;
+}
+
 /* ── Rows, chips, hint ── */
 .console-results {
   display: flex;

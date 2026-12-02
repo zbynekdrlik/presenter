@@ -6,6 +6,7 @@ paths:
   - "crates/presenter-ui/src/state/keyboard_inset.rs"
   - "crates/presenter-ui/styles/bible_console.css"
   - "tests/e2e/bible-console.spec.ts"
+  - "tests/e2e/bible-console-selectors.spec.ts"
   - "tests/e2e/bible-translation-bar.spec.ts"
 ---
 
@@ -38,6 +39,24 @@ paths:
   the selects and the header verse search). On a desktop the field takes the focus whenever
   Biblia's Live tab becomes the shown page (`field.rs`, deferred like #819); never on a phone.
   Desktop layout and order: `bible-page.md` (mockup v3).
+- **Kniha · kapitola · od verša · do verša (#1025, owner ruling 2.12.2026, reverses B2c's "never
+  bring them back"):** four `<select>`s right under the field, always on screen
+  (`pages/bible_console/selectors.rs`, pure half `state::bible_console_pick`, host-tested over the
+  SEB structure fixture). They show `selector_source`: right after a show (`after_show`) the verse
+  ON THE WALL (`on_air_target` re-reads `active_bible_slide`'s reference with the resolver, so a
+  Companion / AI show fills them too), else the preview target (never a prepared sermon slide),
+  else the wall. Options come from the main translation's `Versification` (books in canonical
+  order, chapters with verses, the end list starts at the start verse). A change
+  (`apply_change`: book → its 1:1, chapter → verse 1, a start past the end moves the end) is a
+  `Picked` for the CURRENT input, clears `prepared` / `after_show` / `at_end` and so only moves
+  the PREVIEW; the wall changes on ZOBRAZIŤ. Refused while a show is on its way (as ◀ / ▶). Each
+  `<option>` carries `prop:selected` (the #827 async-list rule), a "—" placeholder while there is
+  no passage (chapter / verses disabled then). Field look = controls.css (`.console-pick` is in
+  its `:where` list); 16 px under a coarse pointer from phone_shell.css; desktop `order: 1` (with
+  the field, before the translation rows). `bible-console-selectors.spec.ts` (phone 360 / 390,
+  desktop 1280; plus a legacy `/bible/trigger` filling an idle console). GUI usage when built
+  (SNV, 30 days): the console is used almost only on the desktop (`console-field` 27 desktop / 1
+  phone), so the four sit in one line under the field on both.
 - **iOS autocorrect** is set with `set_attribute` (tachys 0.1.9 has no typed `autocorrect`).
 - **E2E idioms:** a failed request is a malformed 200 (`not-json`); a race holds the request with
   `page.route` and releases it after the competing input is confirmed; a request is never
