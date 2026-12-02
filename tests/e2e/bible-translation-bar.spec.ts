@@ -265,7 +265,11 @@ async function assertListOnTop(page: Page, kind: "main" | "secondary"): Promise<
         const r = option.getBoundingClientRect();
         const x = r.left + r.width / 2;
         const y = r.top + r.height / 2;
-        if (y < view.top || y > view.bottom) continue; // scrolled away inside the list
+        // Only what the list's own scroll area shows: an option scrolled away
+        // (or cut at its edge) inside the list is judged after the scroll below.
+        const shownTop = view.top + pane.clientTop;
+        const shownBottom = shownTop + pane.clientHeight;
+        if (y <= shownTop + 2 || y >= shownBottom - 2) continue;
         const top = document.elementFromPoint(x, y);
         if (!top || !option.contains(top)) {
           covered.push(`${option.dataset.translation} under ${top?.className || "nothing"}`);
