@@ -462,14 +462,25 @@ async function hubSentenceIds(page: Page, mic: string): Promise<number[]> {
     (mic) =>
       new Promise<number[]>((resolve, reject) => {
         const socket = new WebSocket(`ws://${location.host}/listen/ws`);
+        let settled = false;
+        const fail = (why: string) => {
+          if (settled) return;
+          settled = true;
+          socket.close();
+          reject(new Error(`/listen/ws ${why} before its snapshot`));
+        };
+        const timer = setTimeout(() => fail("sent nothing for 5 s"), 5_000);
         socket.onmessage = (event) => {
           const message = JSON.parse(String(event.data));
-          if (message.type !== "snapshot") return;
+          if (message.type !== "snapshot" || settled) return;
+          settled = true;
+          clearTimeout(timer);
           socket.close();
           const sentences: { id: number; micId: string }[] = message.snapshot.sentences;
           resolve(sentences.filter((s) => s.micId === mic).map((s) => s.id));
         };
-        socket.onerror = () => reject(new Error("/listen/ws failed"));
+        socket.onerror = () => fail("failed");
+        socket.onclose = () => fail("closed");
       }),
     mic,
   );
@@ -479,8 +490,10 @@ async function hubSentenceIds(page: Page, mic: string): Promise<number[]> {
 // speaker speaks a foreign language — the mic decides, never a sentence's own
 // tag. Soniox tags some of the Slovak interpreter's words `en` (here: every
 // capitalised word, so each sentence STARTS `en`); those sentences reach the
-// hub but never the column. Once the same mic is known to speak a foreign
-// language, its text — the earlier sentences too — shows.
+// hub but never the column. The mic is configured `en` (the interpreter took
+// the guest's handheld), so "slovak" can only come from its transcript. Once
+// the same mic is known to speak a foreign language, its text — the earlier
+// sentences too — shows.
 test("the interpreter's column shows only a mic that speaks a foreign language", async ({
   browser,
 }) => {
@@ -492,7 +505,7 @@ test("the interpreter's column shows only a mic that speaks a foreign language",
     streamName: stream,
     senderIp: null,
     channel: "left",
-    language: "sk",
+    language: "en",
     role: "interpreter",
   };
   const owner = await openPage(browser, { viewport: { width: 1400, height: 900 } }, "/ui/settings", errors);
@@ -508,13 +521,20 @@ test("the interpreter's column shows only a mic that speaks a foreign language",
     (await transcription(owner)).mics.find((m) => m.micId === "interp")?.spokenLanguage ?? null;
   const sender = startSender(await vbanPort(owner), 170, stream);
   try {
+    // its transcript makes the `en` mic Slovak, and the sentences go on
+    await expect.poll(spoken, { timeout: 40_000 }).toBe("slovak");
     await expect
       .poll(async () => (await hubSentenceIds(tablet, "interp")).length, { timeout: 40_000 })
       .toBeGreaterThan(2);
-    expect(await spoken()).toBe("slovak");
     const hidden = await hubSentenceIds(tablet, "interp");
     // the sentences start with an `en`-tagged word, the mic is Slovak: none shows
+    await expect(sentences).toHaveCount(0);
     await expect(grid).toHaveAttribute("data-transcript", "absent");
+    // still none while more of them arrive
+    const seen = hidden.length;
+    await expect
+      .poll(async () => (await hubSentenceIds(tablet, "interp")).length, { timeout: 20_000 })
+      .toBeGreaterThan(seen);
     await expect(sentences).toHaveCount(0);
 
     // the speaker on this mic turns out to speak English

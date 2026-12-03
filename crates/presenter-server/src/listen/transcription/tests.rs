@@ -1057,7 +1057,11 @@ async fn a_mics_final_token_language_becomes_its_spoken_language() {
 
 /// Each shown mic's spoken language in the status, in the shown order.
 fn shown_languages(rig: &Rig) -> Vec<(String, Option<SpokenLanguage>)> {
-    let status = rig.listen.transcription().status(day());
+    shown_languages_on(rig, day())
+}
+
+fn shown_languages_on(rig: &Rig, on: NaiveDate) -> Vec<(String, Option<SpokenLanguage>)> {
+    let status = rig.listen.transcription().status(on);
     status
         .mics
         .into_iter()
@@ -1104,17 +1108,36 @@ async fn the_session_carries_each_mics_spoken_language_and_is_sent_on_a_change()
             "{expected:?} reached /listen/ws: {sent:?}"
         );
     }
-    // the transcription is stopped for today: the languages are forgotten and
-    // the configured one is all that is left (the guest mic is `en`)
+    // review of #1031: the cap or "off today" mid-sermon stops the sessions
+    // (pulpit forgets the languages), but the column keeps the text it
+    // showed: a mic keeps the language it was known to speak today
     rig.listen
         .transcription()
         .set_override(choice(SessionMode::Off));
     wait(2).await;
-    let languages = shown_languages(&rig);
+    assert!(rig.listen.spoken_languages().borrow().is_empty());
+    assert_eq!(
+        shown_languages(&rig),
+        [
+            ("dante-mic-1".to_string(), foreign),
+            ("dante-mic-2".to_string(), slovak),
+            ("dante-mic-3".to_string(), None),
+            ("dante-mic-4".to_string(), None),
+            ("guest".to_string(), slovak),
+        ],
+        "stopping the transcription forgets nobody shown today"
+    );
+    // the next day starts from the configured languages (the guest mic: en)
+    *rig.now.lock().unwrap() = "2026-11-23T08:00:00".parse().unwrap();
+    wait(2).await;
+    let languages = shown_languages_on(&rig, day().succ_opt().unwrap());
     assert_eq!(languages.last(), Some(&("guest".to_string(), foreign)));
-    assert!(languages[..4]
-        .iter()
-        .all(|(_, language)| language.is_none()));
+    assert!(
+        languages[..4]
+            .iter()
+            .all(|(_, language)| language.is_none()),
+        "yesterday's speakers are forgotten: {languages:?}"
+    );
 }
 
 #[tokio::test(start_paused = true)]
