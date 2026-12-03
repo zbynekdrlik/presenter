@@ -44,7 +44,9 @@ pub(super) fn item_ranges(
                 verse_end: verse.end,
             };
             match ranges.last_mut() {
-                Some(last) if continues(last, &next) => last.verse_end = next.verse_end,
+                Some(last) if continues(last, &next) => {
+                    last.verse_end = last.verse_end.max(next.verse_end);
+                }
                 _ => ranges.push(next),
             }
         }
@@ -52,15 +54,18 @@ pub(super) fn item_ranges(
     Ok(ranges)
 }
 
-/// `next` extends `last` into one item: same place, the very next verse, and the
+/// `next` extends `last` into one item: same place, starting inside `last` or
+/// at its very next verse — the parts of a split verse (#1026: 16a, 16b) carry
+/// the same verse, so a range `last` already covers adds nothing — and the
 /// merged item stays within `MAX_ITEM_VERSES`.
 fn continues(last: &ItemRange, next: &ItemRange) -> bool {
     last.translation.eq_ignore_ascii_case(&next.translation)
         && last.book_code.eq_ignore_ascii_case(&next.book_code)
         && last.chapter == next.chapter
-        && next.verse_start == last.verse_end.saturating_add(1)
         && next.verse_end >= next.verse_start
-        && next.verse_end - last.verse_start < MAX_ITEM_VERSES
+        && next.verse_start >= last.verse_start
+        && next.verse_start <= last.verse_end.saturating_add(1)
+        && next.verse_end.max(last.verse_end) - last.verse_start < MAX_ITEM_VERSES
 }
 
 impl AppState {
