@@ -87,12 +87,35 @@ fn spanning_label(slides: &[BibleSlideDto]) -> Option<String> {
     verse_label_from_meta(&all)
 }
 
-/// The verses one card holds: "Ján 3:16", "Ján 3:16-17", "Ján 3:16, 18".
+/// The verses one card holds: "Ján 3:16", "Ján 3:16-17", "Ján 3:16, 18",
+/// "Ján 3:4a" for one part of a split verse (#1026).
 /// From the slide's metadata; without it, its reference minus the code.
 pub fn slide_verse_label(slide: &BibleSlideDto) -> String {
     let meta = slide.metadata.as_ref().and_then(|m| m.bible.as_ref());
-    meta.and_then(verse_label_from_meta)
-        .unwrap_or_else(|| without_translation_code(&slide.bible_main_reference).to_string())
+    let label = meta.and_then(verse_label_from_meta);
+    match (
+        label,
+        meta.and_then(|meta| split_part_letters(meta, &slide.bible_main)),
+    ) {
+        (Some(label), Some(letters)) => format!("{label}{letters}"),
+        (Some(label), None) => label,
+        (None, _) => without_translation_code(&slide.bible_main_reference).to_string(),
+    }
+}
+
+/// The part letters ("a", "b", "aa") of a slide holding one part of a split
+/// verse: the slide holds exactly one verse and its text is the composer's
+/// part line `"{verse}{letters}. …"` (#1026). `None` for anything else.
+fn split_part_letters<'a>(meta: &BibleSlideMetaBible, main: &'a str) -> Option<&'a str> {
+    let [verse] = meta.verses.as_slice() else {
+        return None;
+    };
+    if verse.start != verse.end {
+        return None;
+    }
+    let rest = main.trim_start().strip_prefix(&verse.start.to_string())?;
+    let (letters, _) = rest.split_once(". ")?;
+    (!letters.is_empty() && letters.chars().all(|c| c.is_ascii_lowercase())).then_some(letters)
 }
 
 fn verse_label_from_meta(meta: &BibleSlideMetaBible) -> Option<String> {
