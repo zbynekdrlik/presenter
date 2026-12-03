@@ -1,8 +1,11 @@
 //! The interpreter's EN column (#852 C3-9, spec §8.2, plan Decision 15): the
 //! guest's live transcript from `GET /listen/ws`. Since #852 T1 every handheld
-//! is transcribed with its language: the column keeps only the words NOT in
-//! Slovak ([`for_the_interpreter`]) — the original speaker, never the
-//! pastor's or the interpreter's own Slovak. Closed sentences
+//! is transcribed; the column shows only the text of a mic whose SPEAKER
+//! speaks a foreign language ([`for_the_interpreter`], #1031: the mic's
+//! `spokenLanguage` on its session decides, never a sentence's own tag, which
+//! Soniox flips in real time) — the original speaker, never the pastor's or
+//! the interpreter's own Slovak. Every sentence and tail is kept, so a mic
+//! known later to be foreign shows its earlier text too. Closed sentences
 //! newest at the bottom (older ones dimmed, the newest 300 kept), then the open
 //! sentence: its final words normal, the live (non-final) rest lighter. The
 //! column follows the bottom while the reader is there; scrolling up pauses it
@@ -45,33 +48,62 @@ type Parts = (
     Vec<MicTranscription>,
 );
 
-/// A text in this language is for the interpreter: anything but Slovak (a
-/// Slovak speaker tagged Czech counts as Slovak, core `SpokenLanguage`); an
-/// untagged one is kept (an older server, or no language identification).
-fn for_the_interpreter(language: Option<&str>) -> bool {
-    language.is_none_or(|code| SpokenLanguage::from_code(code) != SpokenLanguage::Slovak)
+/// The mic's text is for the interpreter (#1031): its session says its
+/// speaker speaks a foreign language. A mic of unknown language (too few
+/// words yet, a Dante mic with no transcript, an older server) or with no
+/// session shows nothing.
+fn mic_is_foreign(sessions: &[MicTranscription], mic_id: &str) -> bool {
+    sessions
+        .iter()
+        .any(|s| s.mic_id == mic_id && s.spoken_language == Some(SpokenLanguage::Foreign))
+}
+
+/// The held sentences the column shows: those of a foreign mic, in order.
+fn for_the_interpreter(
+    sentences: &[TranscriptSentence],
+    sessions: &[MicTranscription],
+) -> Vec<TranscriptSentence> {
+    sentences
+        .iter()
+        .filter(|s| mic_is_foreign(sessions, &s.mic_id))
+        .cloned()
+        .collect()
+}
+
+/// The newest `count` shown sentences (oldest first), read from the end.
+fn newest_shown(
+    sentences: &[TranscriptSentence],
+    sessions: &[MicTranscription],
+    count: usize,
+) -> Vec<TranscriptSentence> {
+    let mut newest: Vec<TranscriptSentence> = sentences
+        .iter()
+        .rev()
+        .filter(|s| mic_is_foreign(sessions, &s.mic_id))
+        .take(count)
+        .cloned()
+        .collect();
+    newest.reverse();
+    newest
 }
 
 fn snapshot_parts(snapshot: TranscriptSnapshot) -> Parts {
-    let mut sentences: Vec<TranscriptSentence> = snapshot
-        .sentences
-        .into_iter()
-        .filter(|s| for_the_interpreter(s.language.as_deref()))
-        .collect();
+    let mut sentences = snapshot.sentences;
     sentences.sort_by_key(|s| s.id);
     let cut = sentences.len().saturating_sub(MAX_SENTENCES);
     let tails = snapshot
         .tails
         .into_iter()
-        .filter(|tail| !tail_is_empty(tail) && for_the_interpreter(tail.language.as_deref()))
+        .filter(|tail| !tail_is_empty(tail))
         .collect();
     (sentences.split_off(cut), tails, snapshot.sessions)
 }
 
-/// Append a sentence newer than every one held (a repeat, an older one or a
-/// Slovak one is ignored → `false`); the oldest goes past [`MAX_SENTENCES`].
+/// Append a sentence newer than every one held, whatever its mic (a repeat
+/// or an older one is ignored → `false`); the oldest goes past
+/// [`MAX_SENTENCES`].
 fn push_sentence(sentences: &mut Vec<TranscriptSentence>, sentence: TranscriptSentence) -> bool {
-    if !is_newer(sentences, &sentence) || !for_the_interpreter(sentence.language.as_deref()) {
+    if !is_newer(sentences, &sentence) {
         return false;
     }
     sentences.push(sentence);
@@ -86,19 +118,25 @@ fn is_newer(sentences: &[TranscriptSentence], sentence: &TranscriptSentence) -> 
 }
 
 /// The "N nové" count after a sentence arrived: counted only while the reader
-/// looks back.
-fn unseen_after(unseen: usize, following: bool) -> usize {
-    if following {
+/// looks back, and only for a sentence the column shows.
+fn unseen_after(
+    unseen: usize,
+    following: bool,
+    sessions: &[MicTranscription],
+    sentence: &TranscriptSentence,
+) -> usize {
+    if following || !mic_is_foreign(sessions, &sentence.mic_id) {
         unseen
     } else {
         unseen + 1
     }
 }
 
-/// A mic's tail replaces its previous one; an empty or a Slovak one clears it.
+/// A mic's tail replaces its previous one (whatever its mic); an empty one
+/// clears it.
 fn apply_tail(tails: &mut Vec<TranscriptTail>, tail: TranscriptTail) {
     tails.retain(|t| t.mic_id != tail.mic_id);
-    if !tail_is_empty(&tail) && for_the_interpreter(tail.language.as_deref()) {
+    if !tail_is_empty(&tail) {
         tails.push(tail);
     }
 }
@@ -119,9 +157,16 @@ fn current_session(sessions: &[MicTranscription]) -> Option<&MicTranscription> {
         .or_else(|| sessions.last())
 }
 
-/// The open sentence shown under the closed ones: the newest non-empty tail.
-fn newest_tail(tails: &[TranscriptTail]) -> Option<&TranscriptTail> {
-    tails.iter().max_by_key(|tail| tail.updated_at)
+/// The open sentence shown under the closed ones: the newest non-empty tail
+/// of a foreign mic.
+fn newest_tail<'a>(
+    tails: &'a [TranscriptTail],
+    sessions: &[MicTranscription],
+) -> Option<&'a TranscriptTail> {
+    tails
+        .iter()
+        .filter(|tail| mic_is_foreign(sessions, &tail.mic_id))
+        .max_by_key(|tail| tail.updated_at)
 }
 
 /// The column shows once it has text or a reason worth a banner — never for
@@ -188,20 +233,30 @@ struct Frozen {
     tail: Option<TranscriptTail>,
 }
 
-/// Sentences of a (re)connect snapshot newer than every one held: they
+/// Shown sentences of a (re)connect snapshot newer than every one held: they
 /// count as "N nové" for a reader looking back or paused.
-fn added_since(held: &[TranscriptSentence], snapshot: &[TranscriptSentence]) -> usize {
+fn added_since(
+    held: &[TranscriptSentence],
+    snapshot: &[TranscriptSentence],
+    sessions: &[MicTranscription],
+) -> usize {
     let last = held.last().map(|s| s.id);
     snapshot
         .iter()
-        .filter(|s| last.is_none_or(|last| s.id > last))
+        .filter(|s| last.is_none_or(|last| s.id > last) && mic_is_foreign(sessions, &s.mic_id))
         .count()
 }
 
-/// The texts of the newest `count` sentences (oldest first).
-fn newest_texts(sentences: &[TranscriptSentence], count: usize) -> Vec<String> {
-    let start = sentences.len().saturating_sub(count);
-    sentences[start..].iter().map(|s| s.text.clone()).collect()
+/// The texts of the newest `count` shown sentences (oldest first).
+fn newest_texts(
+    sentences: &[TranscriptSentence],
+    sessions: &[MicTranscription],
+    count: usize,
+) -> Vec<String> {
+    newest_shown(sentences, sessions, count)
+        .into_iter()
+        .map(|s| s.text)
+        .collect()
 }
 
 /// The server's token of a state (`data-state`).
@@ -245,7 +300,7 @@ impl TranscriptModel {
                 if !self.following.get_untracked() {
                     let added = self
                         .sentences
-                        .with_untracked(|held| added_since(held, &sentences));
+                        .with_untracked(|held| added_since(held, &sentences, &sessions));
                     self.unseen.update(|n| *n += added);
                 }
                 self.sentences.set(sentences);
@@ -253,13 +308,17 @@ impl TranscriptModel {
                 self.sessions.set(sessions);
             }
             ListenWsMessage::Sentence { sentence } => {
-                let shown = for_the_interpreter(sentence.language.as_deref());
-                if shown && self.sentences.with_untracked(|s| is_newer(s, &sentence)) {
+                if self.sentences.with_untracked(|s| is_newer(s, &sentence)) {
+                    let following = self.following.get_untracked();
+                    let unseen = self.sessions.with_untracked(|sessions| {
+                        unseen_after(self.unseen.get_untracked(), following, sessions, &sentence)
+                    });
                     self.sentences.update(|s| {
                         push_sentence(s, sentence);
                     });
-                    let following = self.following.get_untracked();
-                    self.unseen.update(|n| *n = unseen_after(*n, following));
+                    if unseen != self.unseen.get_untracked() {
+                        self.unseen.set(unseen);
+                    }
                 }
             }
             ListenWsMessage::Tail { tail } => self.tails.update(|t| apply_tail(t, tail)),
@@ -269,21 +328,35 @@ impl TranscriptModel {
         }
     }
 
-    /// The texts of the newest `count` closed sentences (the "Čísla a mená"
+    /// The texts of the newest `count` shown sentences (the "Čísla a mená"
     /// strip reads them; a pause never freezes them).
     pub fn newest_texts(self, count: usize) -> Memo<Vec<String>> {
-        Memo::new(move |_| self.sentences.with(|s| newest_texts(s, count)))
+        Memo::new(move |_| {
+            self.sessions
+                .with(|m| self.sentences.with(|s| newest_texts(s, m, count)))
+        })
     }
 
-    /// The newest `count` closed sentences and the open one (TV layout).
+    /// The newest `count` shown sentences and the open one (TV layout).
     pub fn newest(self, count: usize) -> Memo<NewestParts> {
         Memo::new(move |_| {
-            let sentences = self.sentences.with(|s| {
-                let start = s.len().saturating_sub(count);
-                s[start..].to_vec()
-            });
-            (sentences, self.tails.with(|t| newest_tail(t).cloned()))
+            self.sessions.with(|m| {
+                let sentences = self.sentences.with(|s| newest_shown(s, m, count));
+                (sentences, self.tails.with(|t| newest_tail(t, m).cloned()))
+            })
         })
+    }
+
+    /// The sentences the column shows now (live, not paused).
+    fn shown_sentences(self) -> Vec<TranscriptSentence> {
+        self.sessions
+            .with(|m| self.sentences.with(|s| for_the_interpreter(s, m)))
+    }
+
+    /// The open sentence the column shows now.
+    fn shown_tail(self) -> Option<TranscriptTail> {
+        self.sessions
+            .with(|m| self.tails.with(|t| newest_tail(t, m).cloned()))
     }
 
     fn paused(self) -> bool {
@@ -292,8 +365,12 @@ impl TranscriptModel {
 
     /// ⏸ Pauza: freeze the view; the events go on into the model.
     fn pause(self) {
-        let sentences = self.sentences.get_untracked();
-        let tail = self.tails.with_untracked(|t| newest_tail(t).cloned());
+        let (sentences, tail) = self.sessions.with_untracked(|m| {
+            (
+                self.sentences.with_untracked(|s| for_the_interpreter(s, m)),
+                self.tails.with_untracked(|t| newest_tail(t, m).cloned()),
+            )
+        });
         self.following.set(false);
         self.frozen.set(Some(Frozen { sentences, tail }));
     }
@@ -308,10 +385,13 @@ impl TranscriptModel {
     /// `data-transcript`: the column has something to show.
     pub fn present(self) -> Memo<bool> {
         Memo::new(move |_| {
-            let has_sentences = self.sentences.with(|s| !s.is_empty());
-            let has_tail = self.tails.with(|t| !t.is_empty());
-            self.sessions
-                .with(|s| shows(has_sentences, has_tail, current_session(s)))
+            self.sessions.with(|m| {
+                let has_sentences = self
+                    .sentences
+                    .with(|s| s.iter().any(|s| mic_is_foreign(m, &s.mic_id)));
+                let has_tail = self.tails.with(|t| newest_tail(t, m).is_some());
+                shows(has_sentences, has_tail, current_session(m))
+            })
         })
     }
 }
@@ -336,7 +416,7 @@ pub fn TranscriptColumn(model: TranscriptModel, ws: ReadSignal<PassiveWsState>) 
     let list = NodeRef::<leptos::html::Div>::new();
     let session = Memo::new(move |_| model.sessions.with(|s| current_session(s).cloned()));
     let banner = Memo::new(move |_| session.with(|s| shown_banner(s.as_ref(), ws.get())));
-    let live_tail = Memo::new(move |_| model.tails.with(|t| newest_tail(t).cloned()));
+    let live_tail = Memo::new(move |_| model.shown_tail());
     // ⏸ Pauza shows what was there when it was pressed.
     let tail = Memo::new(move |_| match model.frozen.get() {
         Some(frozen) => frozen.tail,
@@ -344,7 +424,7 @@ pub fn TranscriptColumn(model: TranscriptModel, ws: ReadSignal<PassiveWsState>) 
     });
     let shown = Memo::new(move |_| match model.frozen.get() {
         Some(frozen) => frozen.sentences,
-        None => model.sentences.get(),
+        None => model.shown_sentences(),
     });
     // New text while following: scroll it into view once it is rendered —
     // unless the reader scrolled up between the change and the frame.

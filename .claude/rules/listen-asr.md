@@ -225,8 +225,15 @@ Plan: `docs/superpowers/plans/2026-11-14-listen-c3-soniox.md`. Provider facts, m
   the old setting); a refused PUT toasts and restores the controls from the stored setting. With no mic to
   transcribe (no handheld, no guest mic) the status has no `MicTranscription`: the section derives the
   reason (Disabled / NoGuestMic) and the cap from the setting; with several, its line is the most active
-  mic's with every mic's minutes and cost (#852 T1). The interpreter column keeps only text NOT in Slovak
-  (`for_the_interpreter`: sentence / tail `language`, `cs` = Slovak, untagged kept) and opens only with
+  mic's with every mic's minutes and cost (#852 T1). The interpreter column shows only the text of a mic whose SPEAKER
+  speaks a foreign language (#1031, owner 3.12.2026): the mic decides, never a sentence's / tail's own
+  `language` (Soniox's real-time tags flip — the interpreter's words flashed in and vanished). Each
+  session carries `spokenLanguage` (`"foreign"` / `"slovak"`, `#[serde(default)]`): the transcript's
+  `LanguageWindow` language, else the mic's configured one — ONE rule, core `language::mic_language`,
+  shared with `pulpit`; the supervisor's `show()` fills it on every reconcile (1 s tick) and the hub
+  re-sends a session when it changes. The page keeps every sentence and tail and shows a mic's only
+  while its session says foreign (unknown / no session = hidden; its earlier text appears once
+  foreign); "N nové", the numbers strip and the TV read the same filter. The column opens only with
   text or a banner — a session that merely runs (every service since T1) opens nothing. The `/listen/ws` client is NOT `ws::passive` (that one drops a socket silent for 5 s;
   `/listen/ws` is quiet outside a sermon, only server pings the page never sees) but shares its back-off,
   `Generation` and `watch_long_hide`; its read loop checks the generation every 500 ms. The column changes its

@@ -24,6 +24,7 @@ use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+use crate::listen::language::SpokenLanguage;
 use crate::listen::mics::MicConfig;
 
 /// The `app_settings` key of [`TranscriptionSetting`].
@@ -110,6 +111,11 @@ pub struct MicTranscription {
     pub latency_last_ms: Option<u32>,
     pub latency_p50_ms: Option<u32>,
     pub latency_p90_ms: Option<u32>,
+    /// The mic's spoken language (#1031): its transcript's, else its
+    /// configured one; `None` = not known yet. The interpreter's column shows
+    /// only a foreign mic's text. Absent from an older server.
+    #[serde(default)]
+    pub spoken_language: Option<SpokenLanguage>,
 }
 
 impl OffReason {

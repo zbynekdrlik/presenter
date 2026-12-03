@@ -35,7 +35,7 @@ use std::time::Duration;
 
 use futures_util::future::select_all;
 use presenter_core::audio::level::{is_voiced, rms_dbfs, SILENCE_DBFS};
-use presenter_core::listen::language::SpokenLanguage;
+use presenter_core::listen::language::{mic_language, SpokenLanguage};
 use presenter_core::listen::mics::{MicConfig, MicLanguage, PULPIT_MIC_ID};
 use tokio::sync::broadcast::{self, error::RecvError};
 use tokio::sync::watch;
@@ -150,8 +150,8 @@ struct Input {
     id: String,
     last_voiced: Option<Instant>,
     levels: VecDeque<f32>,
-    /// From the mic's configured language (the Dante mics: `off` = `None`).
-    configured: Option<SpokenLanguage>,
+    /// The mic's configured language (the Dante mics: `off` = unknown).
+    configured: MicLanguage,
     /// From its transcript (#852 T2); wins over `configured`.
     detected: Option<SpokenLanguage>,
     /// Its last [`ONSET_BUFFER_CHUNKS`] chunks while it is not forwarded, and
@@ -166,7 +166,7 @@ impl Input {
             id: mic.id.clone(),
             last_voiced: None,
             levels: VecDeque::with_capacity(LEVEL_WINDOW_CHUNKS),
-            configured: spoken_language(mic.language),
+            configured: mic.language,
             detected: None,
             held: VecDeque::with_capacity(ONSET_BUFFER_CHUNKS),
         }
@@ -176,7 +176,7 @@ impl Input {
         MicView {
             voiced_ago: self.last_voiced.map(|at| now.saturating_duration_since(at)),
             recent_dbfs: self.levels.iter().copied().fold(SILENCE_DBFS, f32::max),
-            language: self.detected.or(self.configured),
+            language: mic_language(self.detected, self.configured),
         }
     }
 
@@ -194,16 +194,6 @@ impl Input {
             .skip(start)
             .map(|(chunk, _)| chunk)
             .collect()
-    }
-}
-
-/// The policy's language of a mic's configured language (the fixed Dante
-/// mics are `off` = unknown until their transcript shows one).
-fn spoken_language(language: MicLanguage) -> Option<SpokenLanguage> {
-    match language {
-        MicLanguage::Sk => Some(SpokenLanguage::Slovak),
-        MicLanguage::En => Some(SpokenLanguage::Foreign),
-        MicLanguage::Off => None,
     }
 }
 

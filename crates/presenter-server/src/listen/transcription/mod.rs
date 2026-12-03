@@ -28,7 +28,8 @@ use async_trait::async_trait;
 use chrono::NaiveDate;
 use futures_util::future::{join_all, select_all};
 use presenter_core::listen::context::{context_terms, ContextInputs};
-use presenter_core::listen::mics::MicConfig;
+use presenter_core::listen::language::{mic_language, SpokenLanguage};
+use presenter_core::listen::mics::{MicConfig, MicLanguage};
 use presenter_core::listen::transcription::{
     cap_ms, cost_usd, start_decision, today_mode, transcribed_mics, MicTranscription, OffReason,
     SessionOverride, StartInputs, TranscriptionSetting, TranscriptionState, TranscriptionStatus,
@@ -112,6 +113,8 @@ struct SessionView {
     reason: Option<OffReason>,
     error: Option<String>,
     cap_ms: u64,
+    /// The mic's spoken language (#1031), set by every `show`.
+    spoken_language: Option<SpokenLanguage>,
 }
 
 struct View {
@@ -275,6 +278,7 @@ fn session_status(view: &View, guest: &SessionView) -> MicTranscription {
         latency_last_ms: latency.last,
         latency_p50_ms: latency.p50,
         latency_p90_ms: latency.p90,
+        spoken_language: guest.spoken_language,
     }
 }
 
@@ -366,6 +370,29 @@ struct Supervisor {
     shown: Vec<String>,
 }
 
+/// Each shown mic's spoken language (#1031): its transcript's, else its
+/// configured one — the `pulpit` rule ([`mic_language`]). Read on every
+/// `show` (each reconcile, the 1 s tick included), so a language the mic task
+/// learnt reaches `/listen/ws` within a tick.
+fn spoken_languages(
+    shown: &[String],
+    published: &[MicConfig],
+    listen: &ListenService,
+) -> BTreeMap<String, Option<SpokenLanguage>> {
+    let detected = listen.spoken_languages().borrow().clone();
+    shown
+        .iter()
+        .map(|mic| {
+            let language = published
+                .iter()
+                .find(|m| &m.id == mic)
+                .map_or(MicLanguage::Off, |m| m.language);
+            let spoken = mic_language(detected.get(mic).copied(), language);
+            (mic.clone(), spoken)
+        })
+        .collect()
+}
+
 /// A mic's shown state: its running session's (with today's cap), else the
 /// block, else off with the decision's reason (`waiting` = a retry's pause).
 fn shown_session(
@@ -387,6 +414,7 @@ fn shown_session(
             reason: Some(*reason),
             error: error.clone(),
             cap_ms: cap,
+            spoken_language: None,
         },
         (None, None) => SessionView {
             mic_id: mic.to_string(),
@@ -394,6 +422,7 @@ fn shown_session(
             reason: off,
             error: None,
             cap_ms: cap,
+            spoken_language: None,
         },
     }
 }
@@ -579,6 +608,7 @@ impl Supervisor {
                 reason: None,
                 error: None,
                 cap_ms: 0,
+                spoken_language: None,
             };
             match view.session_mut(&mic) {
                 Some(shown) => *shown = armed,
@@ -698,6 +728,7 @@ impl Supervisor {
             .map(|(mic, b)| (mic, (b.reason, b.error.clone())))
             .collect();
         let now = Instant::now();
+        let languages = spoken_languages(&shown, published, &self.listen);
         transcription.with_view(|view| {
             let mut previous = std::mem::take(&mut view.sessions);
             view.sessions = shown
@@ -711,7 +742,10 @@ impl Supervisor {
                         && self.retries.get(mic).is_some_and(|r| r.backing_off(now)))
                     .then_some(TranscriptionState::Reconnecting);
                     let block = blocked.as_ref().or_else(|| mic_blocks.get(mic));
-                    shown_session(mic, live, block, off, waiting, cap)
+                    SessionView {
+                        spoken_language: languages.get(mic).copied().flatten(),
+                        ..shown_session(mic, live, block, off, waiting, cap)
+                    }
                 })
                 .collect();
         });
