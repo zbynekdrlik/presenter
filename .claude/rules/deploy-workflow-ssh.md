@@ -164,6 +164,11 @@ the PREVIOUS job's alias — SNV prod (10.77.9.205). Harmless only because auth 
   `library_sync: true`), then PRBA on dev1 (`needs: [build, deploy]`, `hardware: false`,
   `library_sync: false`). Every SNV path/port/service is an input (`/opt/presenter`, `80`,
   `presenter`, `/etc/presenter`), so a step edit lands in `deploy-site.yml`, never deploy.yml.
+- **PRBA deploys even when SNV failed (#1030):** `deploy-prba` keeps `needs: [build, deploy]` (SNV
+  first on the one runner) with `if: ${{ !cancelled() && needs.build.result == 'success' }}` — an
+  offline SNV PC never keeps PRBA on the old version (PRBA's own deploy validates its schema). Pinned
+  by `test_prba_deploys_even_when_the_snv_deploy_failed`. `check-providers-prba` keeps no `if:`
+  (invariant 10), so on such a run GitHub may skip it (its `success()` sees SNV's failure upstream).
 - **release.yml (PP) CALLS it too (#1004)**: job `deploy-pp` = site `PP`, `hardware: true`,
   `library_sync: true`, `service_user: presenter`, `vaapi_required: false` (GPU-less: vah264enc
   missing is a `::warning::`), guest port 8099 + `vars.PP_GUEST_HOST`, `stage_url` /
