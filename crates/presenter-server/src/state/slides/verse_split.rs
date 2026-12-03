@@ -260,14 +260,61 @@ mod tests {
         );
     }
 
+    /// Below a part label's width no hard maximum exists; the fallback still
+    /// keeps the verse's text whole and in order, in a bounded number of parts.
     #[test]
     fn character_fallback_never_loops_on_a_tiny_limit() {
         let parts = split_verse(1, "abcdef", None, 2);
-        assert_eq!(parts.len(), 6);
+        assert!(parts.len() >= 2, "{parts:?}");
         let text: String = parts
             .iter()
             .map(|part| part.main.split_once(". ").map_or("", |(_, t)| t))
             .collect();
         assert_eq!(text, "abcdef");
+    }
+
+    /// #1026 review: a limit shorter than the `16a. ` label (the Prepared page
+    /// accepts 1..4000) must not give one slide per character.
+    #[test]
+    fn a_limit_below_the_label_keeps_the_part_count_bounded() {
+        let long_word = "x".repeat(2000);
+        let parts = split_verse(16, &long_word, None, 3);
+        assert!(parts.len() <= 2000 / 10 + 1, "{} parts", parts.len());
+        let words = "slovo ".repeat(60);
+        for limit in 1..=4 {
+            let parts = split_verse(16, words.trim(), Some(words.trim()), limit);
+            assert!(parts.len() <= 360 / 10 + 1, "{limit}: {}", parts.len());
+            assert!(parts.len() >= 2);
+        }
+    }
+
+    /// #1026 review: the character fallback never emits a part without text,
+    /// and main and translation keep the same number of parts.
+    #[test]
+    fn the_character_fallback_never_emits_an_empty_part() {
+        let main = "abcdefghij";
+        let translation = "t".repeat(60);
+        let parts = split_verse(1, main, Some(&translation), 14);
+        assert!(parts.len() >= 2, "{parts:?}");
+        for part in &parts {
+            let text = part.main.split_once(". ").map_or("", |(_, t)| t);
+            assert!(!text.trim().is_empty() && text != "…", "{parts:?}");
+            let line = part.translation.as_deref().unwrap_or_default();
+            assert!(
+                !line.split_once(". ").map_or("", |(_, t)| t).is_empty(),
+                "{parts:?}"
+            );
+        }
+        let joined: String = parts
+            .iter()
+            .map(|part| part.main.split_once(". ").map_or("", |(_, t)| t))
+            .collect();
+        assert_eq!(joined, main);
+        // A chunk boundary on a space never leaves a whitespace-only part.
+        let spaced = split_verse(1, "ab cd", None, 2);
+        for part in &spaced {
+            let text = part.main.split_once(". ").map_or("", |(_, t)| t);
+            assert!(!text.trim().is_empty() && text != "…", "{spaced:?}");
+        }
     }
 }
