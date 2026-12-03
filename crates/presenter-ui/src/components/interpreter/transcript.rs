@@ -514,8 +514,13 @@ mod tests {
 
     #[test]
     fn only_a_reader_looking_back_counts_new_sentences() {
-        assert_eq!(unseen_after(0, true), 0, "following: nothing to count");
-        assert_eq!(unseen_after(2, false), 3);
+        let guest = [speaking("guest", Some(SpokenLanguage::Foreign))];
+        assert_eq!(
+            unseen_after(0, true, &guest, &sentence(1)),
+            0,
+            "following: nothing to count"
+        );
+        assert_eq!(unseen_after(2, false, &guest, &sentence(1)), 3);
         assert_eq!(live_button_text(0), "▼ Naživo");
         assert_eq!(live_button_text(3), "▼ Naživo · 3 nové");
     }
@@ -525,26 +530,35 @@ mod tests {
         assert_eq!(pause_button_text(false), "⏸ Pauza");
         assert_eq!(pause_button_text(true), "▶ Naživo");
         let held: Vec<TranscriptSentence> = (1..=5).map(sentence).collect();
-        assert_eq!(newest_texts(&held, 2), ["Sentence 4.", "Sentence 5."]);
-        assert_eq!(newest_texts(&held[..1], 3), ["Sentence 1."]);
+        let guest = [speaking("guest", Some(SpokenLanguage::Foreign))];
+        assert_eq!(
+            newest_texts(&held, &guest, 2),
+            ["Sentence 4.", "Sentence 5."]
+        );
+        assert_eq!(newest_texts(&held[..1], &guest, 3), ["Sentence 1."]);
         let snapshot: Vec<TranscriptSentence> = (3..=8).map(sentence).collect();
-        assert_eq!(added_since(&held, &snapshot), 3, "6, 7, 8 came while away");
-        assert_eq!(added_since(&[], &snapshot), 6);
+        assert_eq!(
+            added_since(&held, &snapshot, &guest),
+            3,
+            "6, 7, 8 came while away"
+        );
+        assert_eq!(added_since(&[], &snapshot, &guest), 6);
     }
 
     #[test]
     fn a_tail_replaces_its_mics_tail_and_an_empty_one_clears_it() {
+        let guest = [speaking("guest", Some(SpokenLanguage::Foreign))];
         let mut tails = Vec::new();
         apply_tail(&mut tails, tail("For God", " so lo", 1));
         apply_tail(&mut tails, tail("For God so", " loved", 2));
         assert_eq!(
-            newest_tail(&tails).map(|t| t.partial_text.as_str()),
+            newest_tail(&tails, &guest).map(|t| t.partial_text.as_str()),
             Some(" loved")
         );
         assert_eq!(tails.len(), 1);
         apply_tail(&mut tails, tail("", "", 3));
         assert_eq!(
-            newest_tail(&tails),
+            newest_tail(&tails, &guest),
             None,
             "an empty tail clears the open sentence"
         );
@@ -572,43 +586,133 @@ mod tests {
         assert!(shows(false, true, None));
     }
 
+    /// A mic's running session with its spoken language (#1031).
+    fn speaking(mic: &str, language: Option<SpokenLanguage>) -> MicTranscription {
+        MicTranscription {
+            mic_id: mic.into(),
+            state: TranscriptionState::Streaming,
+            spoken_language: language,
+            ..MicTranscription::default()
+        }
+    }
+
+    fn from(mut sentence: TranscriptSentence, mic: &str, language: &str) -> TranscriptSentence {
+        sentence.mic_id = mic.into();
+        sentence.language = Some(language.into());
+        sentence
+    }
+
+    fn ids(sentences: &[TranscriptSentence]) -> Vec<u64> {
+        sentences.iter().map(|s| s.id).collect()
+    }
+
     #[test]
-    fn only_words_not_in_slovak_reach_the_column() {
-        assert!(for_the_interpreter(Some("en")));
-        assert!(for_the_interpreter(None), "untagged text is kept");
-        assert!(!for_the_interpreter(Some("sk")));
-        assert!(!for_the_interpreter(Some("cs")), "Czech-tagged Slovak too");
-
-        let mut held = Vec::new();
-        let mut slovak = sentence(2);
-        slovak.language = Some("sk".into());
-        assert!(push_sentence(&mut held, sentence(1)));
-        assert!(
-            !push_sentence(&mut held, slovak.clone()),
-            "the interpreter's own words"
+    fn the_mic_decides_never_a_sentences_own_tag() {
+        // #1031: the guest speaks on dante-mic-1, his Slovak interpreter on
+        // dante-mic-2; Soniox tags some of the interpreter's words `en`.
+        let sessions = vec![
+            speaking("dante-mic-1", Some(SpokenLanguage::Foreign)),
+            speaking("dante-mic-2", Some(SpokenLanguage::Slovak)),
+        ];
+        let held = vec![
+            from(sentence(1), "dante-mic-1", "en"),
+            from(sentence(2), "dante-mic-2", "en"),
+            from(sentence(3), "dante-mic-2", "sk"),
+            from(sentence(4), "dante-mic-1", "sk"),
+        ];
+        assert_eq!(
+            ids(&for_the_interpreter(&held, &sessions)),
+            [1, 4],
+            "the guest's mic in full, nothing of the interpreter's"
         );
-        assert!(push_sentence(&mut held, sentence(3)));
-        let ids: Vec<u64> = held.iter().map(|s| s.id).collect();
-        assert_eq!(ids, [1, 3]);
+        assert!(mic_is_foreign(&sessions, "dante-mic-1"));
+        assert!(!mic_is_foreign(&sessions, "dante-mic-2"));
+        assert!(!mic_is_foreign(&sessions, "guest"), "a mic with no session");
 
-        let mut tails = vec![tail("Grace", " and", 1)];
         let mut slovak_tail = tail("Milosť", " a", 2);
-        slovak_tail.language = Some("sk".into());
         slovak_tail.mic_id = "dante-mic-2".into();
-        apply_tail(&mut tails, slovak_tail.clone());
-        assert_eq!(tails.len(), 1, "a Slovak tail is never shown");
-        slovak_tail.mic_id = "guest".into();
-        apply_tail(&mut tails, slovak_tail);
-        assert!(tails.is_empty(), "and it clears that mic's earlier tail");
+        slovak_tail.language = Some("en".into());
+        let mut guest_tail = tail("Grace", " and", 1);
+        guest_tail.mic_id = "dante-mic-1".into();
+        let tails = vec![guest_tail, slovak_tail];
+        assert_eq!(
+            newest_tail(&tails, &sessions).map(|t| t.final_text.as_str()),
+            Some("Grace"),
+            "the interpreter's newer `en`-tagged tail never shows"
+        );
+        assert_eq!(
+            newest_texts(&held, &sessions, 3),
+            ["Sentence 1.", "Sentence 4."]
+        );
+    }
+
+    #[test]
+    fn every_sentence_and_tail_is_kept_so_a_mic_known_later_shows_its_text() {
+        let mut held = Vec::new();
+        assert!(push_sentence(
+            &mut held,
+            from(sentence(1), "dante-mic-1", "sk")
+        ));
+        assert!(push_sentence(
+            &mut held,
+            from(sentence(2), "dante-mic-1", "en")
+        ));
+        let mut tails = Vec::new();
+        let mut open = tail("Grace", " and", 3);
+        open.mic_id = "dante-mic-1".into();
+        open.language = Some("sk".into());
+        apply_tail(&mut tails, open);
+        assert_eq!(tails.len(), 1, "a Slovak-tagged tail is kept too");
+
+        let unknown = vec![speaking("dante-mic-1", None)];
+        assert!(
+            for_the_interpreter(&held, &unknown).is_empty(),
+            "unknown: hidden"
+        );
+        assert!(newest_tail(&tails, &unknown).is_none());
+
+        let known = vec![speaking("dante-mic-1", Some(SpokenLanguage::Foreign))];
+        assert_eq!(
+            ids(&for_the_interpreter(&held, &known)),
+            [1, 2],
+            "once foreign, its earlier sentences appear"
+        );
+        assert!(newest_tail(&tails, &known).is_some());
 
         let snapshot = TranscriptSnapshot {
-            sentences: vec![sentence(4), slovak],
+            sentences: vec![
+                from(sentence(5), "dante-mic-2", "sk"),
+                from(sentence(4), "dante-mic-1", "en"),
+            ],
             tails: Vec::new(),
             sessions: Vec::new(),
         };
         let (sentences, _, _) = snapshot_parts(snapshot);
-        let ids: Vec<u64> = sentences.iter().map(|s| s.id).collect();
-        assert_eq!(ids, [4], "the snapshot is filtered the same way");
+        assert_eq!(
+            ids(&sentences),
+            [4, 5],
+            "the snapshot keeps every mic's text"
+        );
+    }
+
+    #[test]
+    fn only_a_foreign_mics_sentence_counts_as_new() {
+        let sessions = vec![
+            speaking("dante-mic-1", Some(SpokenLanguage::Foreign)),
+            speaking("dante-mic-2", Some(SpokenLanguage::Slovak)),
+        ];
+        let guest = from(sentence(1), "dante-mic-1", "en");
+        let interpreter = from(sentence(2), "dante-mic-2", "en");
+        assert_eq!(unseen_after(0, false, &sessions, &guest), 1);
+        assert_eq!(unseen_after(1, false, &sessions, &interpreter), 1);
+        assert_eq!(unseen_after(1, true, &sessions, &guest), 1, "following");
+        let held = vec![guest.clone()];
+        let snapshot = vec![guest, interpreter, from(sentence(3), "dante-mic-1", "en")];
+        assert_eq!(
+            added_since(&held, &snapshot, &sessions),
+            1,
+            "only the guest's 3"
+        );
     }
 
     #[test]

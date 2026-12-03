@@ -57,6 +57,7 @@ pub enum ListenWsMessage {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::listen::language::SpokenLanguage;
     use crate::listen::transcription::{OffReason, TranscriptionState};
     use chrono::TimeZone;
     use serde_json::{json, Value};
@@ -104,6 +105,7 @@ mod tests {
             latency_last_ms: Some(640),
             latency_p50_ms: Some(700),
             latency_p90_ms: None,
+            spoken_language: Some(SpokenLanguage::Foreign),
         }
     }
 
@@ -122,7 +124,7 @@ mod tests {
                "error": "Služba prepisu nedostupná", "audioMsToday": 120000,
                "connectedMsToday": 180000, "capMs": 14400000, "costUsdToday": 0.006,
                "connections": 2, "reconnects": 1, "latencyLastMs": 640, "latencyP50Ms": 700,
-               "latencyP90Ms": null})
+               "latencyP90Ms": null, "spokenLanguage": "foreign"})
     }
 
     fn encode(message: &ListenWsMessage) -> Value {
@@ -201,6 +203,24 @@ mod tests {
         let value = serde_json::to_value(&off).unwrap();
         assert_eq!(value["state"], "off");
         assert_eq!(value["reason"], "noKey");
+    }
+
+    #[test]
+    fn a_session_names_its_mics_spoken_language_and_an_older_one_none() {
+        let mut older = session_json();
+        let _removed = older.as_object_mut().unwrap().remove("spokenLanguage");
+        let decoded: MicTranscription = serde_json::from_value(older).unwrap();
+        assert_eq!(decoded.spoken_language, None, "an older server sends none");
+        let slovak = MicTranscription {
+            spoken_language: Some(SpokenLanguage::Slovak),
+            ..MicTranscription::default()
+        };
+        let value = serde_json::to_value(&slovak).unwrap();
+        assert_eq!(value["spokenLanguage"], "slovak");
+        assert_eq!(
+            serde_json::to_value(MicTranscription::default()).unwrap()["spokenLanguage"],
+            Value::Null
+        );
     }
 
     #[test]

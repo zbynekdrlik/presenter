@@ -3,6 +3,7 @@
 
 use super::*;
 use chrono::TimeZone;
+use presenter_core::listen::language::SpokenLanguage;
 use presenter_core::listen::transcription::TranscriptionState;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Barrier;
@@ -123,6 +124,38 @@ fn session_messages_only_on_a_visible_change() {
         vec![streaming],
         "the snapshot carries the newest counters"
     );
+}
+
+#[test]
+fn a_session_is_sent_again_when_its_mics_spoken_language_changes() {
+    // #1031: the interpreter's column shows only a foreign-speaking mic, so a
+    // mic's language must reach the page as soon as it is known or changes.
+    let hub = TranscriptHub::new();
+    let (_, mut rx) = hub.subscribe();
+    let mut streaming = session(TranscriptionState::Streaming, 0);
+    hub.set_session(streaming.clone());
+    streaming.spoken_language = Some(SpokenLanguage::Foreign);
+    hub.set_session(streaming.clone());
+    hub.set_session(streaming.clone());
+    streaming.spoken_language = Some(SpokenLanguage::Slovak);
+    hub.set_session(streaming.clone());
+    let languages: Vec<Option<SpokenLanguage>> = drain(&mut rx)
+        .into_iter()
+        .filter_map(|message| match message {
+            ListenWsMessage::Session { session } => Some(session.spoken_language),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        languages,
+        [
+            None,
+            Some(SpokenLanguage::Foreign),
+            Some(SpokenLanguage::Slovak)
+        ],
+        "sent on each change of the language, never twice for the same"
+    );
+    assert_eq!(hub.snapshot().sessions, vec![streaming]);
 }
 
 #[tokio::test(start_paused = true)]
