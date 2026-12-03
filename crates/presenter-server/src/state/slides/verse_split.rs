@@ -162,46 +162,63 @@ fn ends_clause(word: &str) -> bool {
     word.ends_with(['.', ';', ':', ',', '!', '?'])
 }
 
+/// The fewest characters of text a part of the character fallback carries.
+/// Below it no part could fit anyway (a limit shorter than the `16a. ` label —
+/// the Prepared page accepts 1..4000), so the part count stays bounded by the
+/// verse length / `MIN_PART_TEXT` instead of one slide per character.
+const MIN_PART_TEXT: usize = 10;
+
 /// The last resort: a word longer than the limit. Cut both texts into the
-/// fewest even character chunks that fit.
+/// fewest even character chunks that fit, at most one chunk per
+/// `MIN_PART_TEXT` characters (then the limit is not reachable at all).
 fn split_by_characters(
     verse: u32,
     main: &str,
     translation: Option<&str>,
     limit: usize,
 ) -> Vec<VersePart> {
-    let main_chars: Vec<char> = main.chars().collect();
-    let translation_chars: Option<Vec<char>> = translation.map(|text| text.chars().collect());
-    let longest = main_chars
+    let main_units = text_units(main);
+    let translation_units = translation.map(text_units);
+    let longest = main_units
         .len()
-        .max(translation_chars.as_ref().map_or(0, Vec::len));
+        .max(translation_units.as_ref().map_or(0, Vec::len));
+    let most_parts = longest.div_ceil(MIN_PART_TEXT).max(2);
     let mut n = 2usize;
     loop {
-        let chunk = |chars: &[char], index: usize| -> String {
-            let size = chars.len().div_ceil(n);
-            let start = (index * size).min(chars.len());
-            let end = ((index + 1) * size).min(chars.len());
-            chars[start..end]
-                .iter()
-                .collect::<String>()
-                .trim()
-                .to_string()
-        };
         let parts: Vec<VersePart> = (0..n)
             .map(|index| VersePart {
-                main: main_part_line(verse, index, &chunk(&main_chars, index)),
-                translation: translation_chars
+                main: main_part_line(verse, index, &chunk(&main_units, n, index)),
+                translation: translation_units
                     .as_ref()
-                    .map(|chars| part_line(verse, index, &chunk(chars, index))),
+                    .map(|units| part_line(verse, index, &chunk(units, n, index))),
             })
             .collect();
-        // n == longest = one character per part: nothing smaller exists, so
-        // return it even when the limit is smaller than a label.
-        if parts_fit(&parts, limit) || n >= longest {
+        if parts_fit(&parts, limit) || n >= most_parts {
             return parts;
         }
         n += 1;
     }
+}
+
+/// The text as units of one visible character each, a following space kept
+/// with the character before it: a chunk of units is never whitespace only.
+fn text_units(text: &str) -> Vec<String> {
+    let mut units: Vec<String> = Vec::new();
+    for word in text.split_whitespace() {
+        if let Some(last) = units.last_mut() {
+            last.push(' ');
+        }
+        units.extend(word.chars().map(String::from));
+    }
+    units
+}
+
+/// Chunk `index` of `units` cut into `n` even chunks: sizes differ by at most
+/// one, so no chunk is empty while there are at least `n` units.
+fn chunk(units: &[String], n: usize, index: usize) -> String {
+    let start = units.len() * index / n;
+    let end = units.len() * (index + 1) / n;
+    units[start..end].concat().trim().to_string()
 }
 
 #[cfg(test)]

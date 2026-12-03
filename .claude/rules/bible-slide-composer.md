@@ -43,10 +43,18 @@ composers; never a second splitter.
   nearest boundary; if the clause-end cut does not fit, the plain nearest is
   tried before N grows. Only a single word longer than the limit is ever cut
   inside (`split_by_characters`, the last resort that keeps the maximum hard).
+  Its chunks are even (sizes differ by ≤ 1, a space kept with the character
+  before it), so no part is empty or whitespace only, and it makes at most
+  `len / MIN_PART_TEXT` (10) parts: a limit below the `16a. ` label (the
+  Prepared page accepts 1..4000) never gives one slide per character.
 - A split verse never shares a slide: the draft is flushed, its parts each get a
   slide, packing continues after the last part. A translation with fewer words
   than parts gets empty lines; a main part with no word shows `…` (an empty main
   would drop the slide with its translation).
+- The console's "add to sermon" (`state/sermons/append.rs::item_ranges`) counts
+  the parts of a split verse once: a range starting inside the last item merges
+  into it. A card caption names its part (`Ján 3:4a`,
+  `state::bible_grid::slide_verse_label`, from the `4a. ` line prefix).
 - The sermon outage fallback (`state/sermons/generate.rs::stored_verse_lines`)
   reads `16a. ` / `16b. ` lines back as ONE verse (parts joined with a space).
 
