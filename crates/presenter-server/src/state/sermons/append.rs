@@ -170,6 +170,27 @@ mod tests {
         );
     }
 
+    /// #1026: the parts of a split verse (16a, 16b) carry the same verse; they
+    /// are one verse of the sermon, never the verse twice.
+    #[test]
+    fn the_parts_of_a_split_verse_are_one_verse_of_the_item() {
+        let ranges = item_ranges(&[
+            slide("slk-seb", 11, &[(15, 15)]),
+            slide("slk-seb", 11, &[(16, 16)]),
+            slide("slk-seb", 11, &[(16, 16)]),
+            slide("slk-seb", 11, &[(17, 17)]),
+        ])
+        .expect("ranges");
+        assert_eq!(spans(&ranges), vec![("slk-seb".to_string(), 11, 15, 17)]);
+        let covered = item_ranges(&[
+            slide("slk-seb", 11, &[(1, 5)]),
+            slide("slk-seb", 11, &[(3, 4)]),
+            slide("slk-seb", 11, &[(4, 7)]),
+        ])
+        .expect("ranges");
+        assert_eq!(spans(&covered), vec![("slk-seb".to_string(), 11, 1, 7)]);
+    }
+
     #[test]
     fn a_merge_never_passes_sixty_verses() {
         let ranges = item_ranges(&[
