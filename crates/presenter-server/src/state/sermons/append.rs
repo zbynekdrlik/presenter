@@ -44,7 +44,9 @@ pub(super) fn item_ranges(
                 verse_end: verse.end,
             };
             match ranges.last_mut() {
-                Some(last) if continues(last, &next) => last.verse_end = next.verse_end,
+                Some(last) if continues(last, &next) => {
+                    last.verse_end = last.verse_end.max(next.verse_end);
+                }
                 _ => ranges.push(next),
             }
         }
@@ -52,15 +54,18 @@ pub(super) fn item_ranges(
     Ok(ranges)
 }
 
-/// `next` extends `last` into one item: same place, the very next verse, and the
+/// `next` extends `last` into one item: same place, starting inside `last` or
+/// at its very next verse — the parts of a split verse (#1026: 16a, 16b) carry
+/// the same verse, so a range `last` already covers adds nothing — and the
 /// merged item stays within `MAX_ITEM_VERSES`.
 fn continues(last: &ItemRange, next: &ItemRange) -> bool {
     last.translation.eq_ignore_ascii_case(&next.translation)
         && last.book_code.eq_ignore_ascii_case(&next.book_code)
         && last.chapter == next.chapter
-        && next.verse_start == last.verse_end.saturating_add(1)
         && next.verse_end >= next.verse_start
-        && next.verse_end - last.verse_start < MAX_ITEM_VERSES
+        && next.verse_start >= last.verse_start
+        && next.verse_start <= last.verse_end.saturating_add(1)
+        && next.verse_end.max(last.verse_end) - last.verse_start < MAX_ITEM_VERSES
 }
 
 impl AppState {
@@ -168,6 +173,27 @@ mod tests {
                 ("eng-kjv".to_string(), 12, 5, 5),
             ]
         );
+    }
+
+    /// #1026: the parts of a split verse (16a, 16b) carry the same verse; they
+    /// are one verse of the sermon, never the verse twice.
+    #[test]
+    fn the_parts_of_a_split_verse_are_one_verse_of_the_item() {
+        let ranges = item_ranges(&[
+            slide("slk-seb", 11, &[(15, 15)]),
+            slide("slk-seb", 11, &[(16, 16)]),
+            slide("slk-seb", 11, &[(16, 16)]),
+            slide("slk-seb", 11, &[(17, 17)]),
+        ])
+        .expect("ranges");
+        assert_eq!(spans(&ranges), vec![("slk-seb".to_string(), 11, 15, 17)]);
+        let covered = item_ranges(&[
+            slide("slk-seb", 11, &[(1, 5)]),
+            slide("slk-seb", 11, &[(3, 4)]),
+            slide("slk-seb", 11, &[(4, 7)]),
+        ])
+        .expect("ranges");
+        assert_eq!(spans(&covered), vec![("slk-seb".to_string(), 11, 1, 7)]);
     }
 
     #[test]

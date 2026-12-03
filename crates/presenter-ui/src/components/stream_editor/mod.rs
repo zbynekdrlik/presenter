@@ -237,7 +237,10 @@ impl StreamEditorCtx {
         // flight — never install (or complain about) another output's def.
         // #1022: the same for a switch of the edited preset.
         let current = self.output_slug.get_untracked();
-        if current != slug || self.preset.get_untracked() != preset {
+        let same_preset = self.presets.with_untracked(|list| {
+            preset_bar::same_preset_def(preset, self.preset.get_untracked(), list)
+        });
+        if current != slug || !same_preset {
             leptos::logging::log!(
                 "stream editor: dropping def response for {slug:?} (now editing {current:?})"
             );

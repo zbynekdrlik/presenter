@@ -596,3 +596,7 @@ cut starts at `STREAM_DEFAULT_FADE_MS`.
   „Znova zdieľať". Deleting an own scene names the presets that link it (`sharedWith`).
 - E2E `stream-presets.spec.ts`: an edit in an off-air preset must leave the OBS page's scene NODE
   connected (a rebuild = blink); an edit of a scene on air disconnects it (proof the OBS page followed).
+- `None` (before the list) and the active preset's id are the SAME def (`same_preset_def`): the
+  first preset list must not refetch, and a def read for `None` stays valid once the id is known.
+  Otherwise a list landing before the outputs list reads `gone/def?preset=N` for a missing output
+  (the #827 fallback test's third 404; E2E holds the outputs list to force that order).

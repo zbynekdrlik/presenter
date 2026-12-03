@@ -183,8 +183,8 @@ fn compose_validated_slides(
     // and a well-formed reference is NORMALISED instead of rejected — the PP
     // loop that ended in a 120 s timeout. A remaining Err is still a genuine
     // malformation: with a correct composer a MainExceedsCharacterLimit here
-    // signals a real packing regression (a lone oversized verse is accepted
-    // whole, autofit shrinks it — issue #394), and a bold-marker / verse-prefix
+    // signals a real packing regression (the composer splits a verse over the
+    // limit into parts that fit — #1026), and a bold-marker / verse-prefix
     // failure is a real content bug.
     for (idx, slide) in composed.iter_mut().enumerate() {
         match validate_bible_slide(&slide.main, &slide.main_reference, default_char_limit) {
@@ -196,9 +196,8 @@ fn compose_validated_slides(
         }
     }
 
-    // SlideText::new only fails at ~4000 chars. A lone oversized verse can
-    // exceed default_char_limit (issue #394 — the validator accepts it), but
-    // the longest real Bible verse (~530 chars) is far below the ~4000
+    // SlideText::new only fails at ~4000 chars. Composed slides stay within
+    // default_char_limit (a long verse is split, #1026), far below the ~4000
     // SlideText cap, so this is unreachable in practice. Propagate the error
     // anyway so a future limit/content change does not silently drop slide
     // content through an unwrap_or fallback.

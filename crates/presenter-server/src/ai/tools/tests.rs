@@ -62,14 +62,13 @@ async fn create_presentation_in_non_bible_library_has_no_metadata() {
 }
 
 #[tokio::test]
-async fn create_bible_presentation_accepts_lone_oversized_verse_whole() {
-    // Issue #394: a single whole verse longer than the character limit is
-    // kept WHOLE on its own slide and ACCEPTED — display autofit handles the
-    // shrink. It must NOT be rejected with MainExceedsCharacterLimit (which
-    // forced the LLM to split the verse mid-text), and the full verse text
-    // must persist intact.
+async fn create_bible_presentation_splits_a_lone_oversized_verse_into_parts() {
+    // #1026 (reverses #394): the character limit is a HARD maximum. A single
+    // verse longer than the limit is split by the server into parts that each
+    // fit (labelled 1a, 1b, ...) and ACCEPTED — never rejected, never one
+    // over-full slide. No word is cut and nothing is dropped.
     let state = AppState::in_memory().await.unwrap();
-    let long_text = "a".repeat(400);
+    let long_text = vec!["slovo"; 80].join(" ");
     let args = json!({
         "name": "Length Test",
         "items": [
@@ -90,11 +89,10 @@ async fn create_bible_presentation_accepts_lone_oversized_verse_whole() {
     let parsed: Value = serde_json::from_str(&body).unwrap();
     assert!(
         parsed.get("error").is_none(),
-        "lone oversized verse must be accepted, got error: {parsed}"
+        "a long verse must be split and accepted, got error: {parsed}"
     );
-    assert_eq!(parsed["slide_count"].as_u64().unwrap(), 1);
+    assert_eq!(parsed["slide_count"].as_u64().unwrap(), 2);
 
-    // The persisted slide carries the full verse text — nothing split off.
     let pres_id_str = parsed["id"].as_str().unwrap();
     let pres_id = BiblePresentationId::from_uuid(Uuid::parse_str(pres_id_str).unwrap());
     let pres = state
@@ -102,9 +100,16 @@ async fn create_bible_presentation_accepts_lone_oversized_verse_whole() {
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(pres.slides.len(), 1);
-    assert_eq!(pres.slides[0].main.value(), format!("1. {long_text}"));
-    assert_eq!(pres.slides[0].main_reference, "Ján 1:1 (SEB)");
+    assert_eq!(pres.slides.len(), 2);
+    let mut bodies = Vec::new();
+    for (slide, label) in pres.slides.iter().zip(["1a. ", "1b. "]) {
+        let main = slide.main.value();
+        assert!(main.chars().count() <= 320, "{main}");
+        assert!(main.starts_with(label), "{main}");
+        bodies.push(main.trim_start_matches(label).to_string());
+        assert_eq!(slide.main_reference, "Ján 1:1 (SEB)");
+    }
+    assert_eq!(bodies.join(" "), long_text);
 }
 
 #[tokio::test]

@@ -2,8 +2,9 @@
 //! first, shared by every device (`AppContext::bible_suggestions`, fed by
 //! `LiveEvent::BibleSuggestions` and re-read on every connect). A tap only
 //! PREVIEWS in the console's main translation; only ZOBRAZIŤ sends to the
-//! wall — nothing is ever shown by itself. Hidden while empty and while the
-//! field has text, like "Táto bohoslužba".
+//! wall — nothing is ever shown by itself. Hidden only while empty: the
+//! operator is typing a verse exactly when the hint helps (#1024, owner
+//! 2.12.2026), so text in the field never hides it.
 
 use leptos::prelude::*;
 use presenter_core::listen::detect::suggestions::SuggestionDto;
@@ -19,7 +20,7 @@ use crate::state::AppContext;
 pub(super) fn SuggestedSection(console: Console) -> impl IntoView {
     let c = console;
     let items = use_ctx!(AppContext).bible_suggestions;
-    let visible = move || c.input.with(String::is_empty) && items.with(|i| !i.is_empty());
+    let visible = move || items.with(|i| !i.is_empty());
     view! {
         <Show when=visible>
             <section class="console-suggested" data-role="console-suggested">

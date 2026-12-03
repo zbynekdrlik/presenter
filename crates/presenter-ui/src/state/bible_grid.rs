@@ -18,17 +18,22 @@ pub fn without_translation_code(reference: &str) -> &str {
     }
 }
 
-/// The title of the loaded passage: "Ján 3:16-18 · SEB + KJV". Every live
-/// slide carries the whole passage's reference, so the first one names it.
-/// The secondary code is named only when the slides carry its text (an
-/// unavailable NLT loads main-only, #826). `None` for an empty grid.
+/// The title of the loaded passage: "Ján 3:16-18 · SEB + KJV". A passage's
+/// slides carry its whole reference, so the first one names it; a whole
+/// chapter's slides name their own verses (#1028), and then the title spans
+/// them from their metadata ("Ján 3:1-36"). The secondary code is named
+/// only when the slides carry its text (an unavailable NLT loads main-only,
+/// #826). `None` for an empty grid.
 pub fn passage_title(
     slides: &[BibleSlideDto],
     main: Option<&str>,
     secondary: Option<&str>,
 ) -> Option<String> {
     let first = slides.first()?;
-    let reference = without_translation_code(&first.bible_main_reference);
+    let spanning = spanning_label(slides);
+    let reference = spanning
+        .as_deref()
+        .unwrap_or_else(|| without_translation_code(&first.bible_main_reference));
     let main = first
         .metadata
         .as_ref()
@@ -55,12 +60,62 @@ pub fn passage_title(
     })
 }
 
-/// The verses one card holds: "Ján 3:16", "Ján 3:16-17", "Ján 3:16, 18".
+/// The verses of all the slides together, when they do not share one reference
+/// (#1028: a whole chapter's slides each name their own verses).
+fn spanning_label(slides: &[BibleSlideDto]) -> Option<String> {
+    let first = slides.first()?;
+    if slides
+        .iter()
+        .all(|slide| slide.bible_main_reference == first.bible_main_reference)
+    {
+        return None;
+    }
+    let metas: Vec<&BibleSlideMetaBible> = slides
+        .iter()
+        .filter_map(|slide| slide.metadata.as_ref().and_then(|m| m.bible.as_ref()))
+        .collect();
+    let first_meta = *metas.first()?;
+    let ranges: Vec<(u16, u16)> = metas
+        .iter()
+        .flat_map(|meta| meta.verses.iter().map(|v| (v.start, v.end)))
+        .collect();
+    let mut all = first_meta.clone();
+    all.verses = merge_runs(&ranges)
+        .into_iter()
+        .map(|(start, end)| crate::api::bible::BibleSlideVerseRefDto { start, end })
+        .collect();
+    verse_label_from_meta(&all)
+}
+
+/// The verses one card holds: "Ján 3:16", "Ján 3:16-17", "Ján 3:16, 18",
+/// "Ján 3:4a" for one part of a split verse (#1026).
 /// From the slide's metadata; without it, its reference minus the code.
 pub fn slide_verse_label(slide: &BibleSlideDto) -> String {
     let meta = slide.metadata.as_ref().and_then(|m| m.bible.as_ref());
-    meta.and_then(verse_label_from_meta)
-        .unwrap_or_else(|| without_translation_code(&slide.bible_main_reference).to_string())
+    let label = meta.and_then(verse_label_from_meta);
+    match (
+        label,
+        meta.and_then(|meta| split_part_letters(meta, &slide.bible_main)),
+    ) {
+        (Some(label), Some(letters)) => format!("{label}{letters}"),
+        (Some(label), None) => label,
+        (None, _) => without_translation_code(&slide.bible_main_reference).to_string(),
+    }
+}
+
+/// The part letters ("a", "b", "aa") of a slide holding one part of a split
+/// verse: the slide holds exactly one verse and its text is the composer's
+/// part line `"{verse}{letters}. …"` (#1026). `None` for anything else.
+fn split_part_letters<'a>(meta: &BibleSlideMetaBible, main: &'a str) -> Option<&'a str> {
+    let [verse] = meta.verses.as_slice() else {
+        return None;
+    };
+    if verse.start != verse.end {
+        return None;
+    }
+    let rest = main.trim_start().strip_prefix(&verse.start.to_string())?;
+    let (letters, _) = rest.split_once(". ")?;
+    (!letters.is_empty() && letters.chars().all(|c| c.is_ascii_lowercase())).then_some(letters)
 }
 
 fn verse_label_from_meta(meta: &BibleSlideMetaBible) -> Option<String> {
@@ -185,6 +240,26 @@ mod tests {
         );
     }
 
+    /// #1028: a whole chapter's slides name their own verses ("Ján 3:1",
+    /// "Ján 3:2-3"); the title still names everything the grid holds.
+    #[test]
+    fn title_spans_the_slides_when_each_names_its_own_verses() {
+        let slides = [
+            slide("Ján 3:1 (SEB)", "", Some(meta("slk-seb", &[(1, 1)]))),
+            slide(
+                "Ján 3:2-3 (SEB)",
+                "",
+                Some(meta("slk-seb", &[(2, 2), (3, 3)])),
+            ),
+            slide("Ján 3:4a (SEB)", "", Some(meta("slk-seb", &[(4, 4)]))),
+            slide("Ján 3:4b (SEB)", "", Some(meta("slk-seb", &[(4, 4)]))),
+        ];
+        assert_eq!(
+            passage_title(&slides, Some("slk-seb"), None).as_deref(),
+            Some("Ján 3:1-4 · SEB")
+        );
+    }
+
     #[test]
     fn title_leaves_out_a_secondary_without_text() {
         let slides = [slide(
@@ -250,6 +325,28 @@ mod tests {
             Some(meta("slk-seb", &[(16, 16), (17, 17), (19, 20)])),
         );
         assert_eq!(slide_verse_label(&gap), "Ján 3:16-17, 19-20");
+    }
+
+    /// #1026: both cards of a split verse name their part ("3:4a", "3:4b"),
+    /// whichever reference the passage carries.
+    #[test]
+    fn caption_of_a_split_verse_names_its_part() {
+        let mut first = slide("Ján 3:1-8 (SEB)", "", Some(meta("slk-seb", &[(4, 4)])));
+        first.bible_main = "4a. Nikodém mu povedal:".into();
+        let mut second = slide("Ján 3:1-8 (SEB)", "", Some(meta("slk-seb", &[(4, 4)])));
+        second.bible_main = "4b. Ako sa môže človek narodiť?".into();
+        assert_eq!(slide_caption(2, &first), "3 · Ján 3:4a");
+        assert_eq!(slide_caption(3, &second), "4 · Ján 3:4b");
+        let mut many = slide("Ján 3:4 (SEB)", "", Some(meta("slk-seb", &[(4, 4)])));
+        many.bible_main = "4aa. koniec".into();
+        assert_eq!(slide_verse_label(&many), "Ján 3:4aa");
+        // A whole verse, or a letter that is not a part prefix, stays plain.
+        let mut whole = slide("Ján 3:4 (SEB)", "", Some(meta("slk-seb", &[(4, 4)])));
+        whole.bible_main = "4. Nikodém mu povedal".into();
+        assert_eq!(slide_verse_label(&whole), "Ján 3:4");
+        let mut other = slide("Ján 3:4 (SEB)", "", Some(meta("slk-seb", &[(4, 4)])));
+        other.bible_main = "5a. iný verš".into();
+        assert_eq!(slide_verse_label(&other), "Ján 3:4");
     }
 
     #[test]

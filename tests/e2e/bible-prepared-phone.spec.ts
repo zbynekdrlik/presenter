@@ -47,9 +47,13 @@ const json = async <T>(path: string, method = "GET", body?: unknown): Promise<T>
   return (await response.json()) as T;
 };
 
-/** SNV's shape: a sermon holding 1Sa 4:1-11 (SEB) = 11 slides, under a list of other presentations. */
+/**
+ * SNV's shape: a sermon holding 1Sa 4:1-11 (SEB) = 14 slides, under a list of other presentations.
+ * The limit is a hard maximum (#1026, owner 2.12.2026: a verse that does not fit is split), so
+ * verses 3, 4 and 10 (over 150 characters) are two slides each: 11 verses + 3 parts.
+ */
 async function snvLikeData(): Promise<string> {
-  // SNV's limit splits 1Sa 4:1-11 into one slide per verse.
+  // SNV's limit: one slide per verse, a verse over it in parts (#1026).
   const prefs = await fetch(`${baseURL}/bible/preferences`, {
     method: "PUT",
     headers: { "content-type": "application/json" },
@@ -73,8 +77,10 @@ async function snvLikeData(): Promise<string> {
     verseStart: 1,
     verseEnd: 11,
   });
-  const detail = await json<{ slides: unknown[] }>(`/bible/sermons/${id}`);
-  expect(detail.slides).toHaveLength(11);
+  const detail = await json<{ slides: { mainText: string }[] }>(`/bible/sermons/${id}`);
+  expect(detail.slides.map((slide) => slide.mainText.split(" ")[0])).toEqual([
+    "1.", "2.", "3a.", "3b.", "4a.", "4b.", "5.", "6.", "7.", "8.", "9.", "10a.", "10b.", "11.",
+  ]);
   return id;
 }
 
@@ -114,7 +120,7 @@ async function openSermon(browser: Browser, id: string) {
   const opened = await openPhoneOperator(browser);
   await opened.page.locator('[data-role="bible-tab"][data-tab="prepared"]').tap();
   await opened.page.locator(`[data-role="presentation-card"][data-presentation-id="${id}"]`).tap();
-  await expect(role(opened.page, "sermon-slide-card")).toHaveCount(11);
+  await expect(role(opened.page, "sermon-slide-card")).toHaveCount(14);
   return opened;
 }
 

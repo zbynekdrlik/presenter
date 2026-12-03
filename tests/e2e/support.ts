@@ -26,7 +26,8 @@ export async function openView(page: Page, view: string): Promise<void> {
  * Look a passage up the way an operator does since #850 B2c: type it into the
  * verse console on Biblia's Live tab (any spelling the resolver reads, e.g.
  * "jan 1", "zid 11 1", "Ján 3:16-18"), then wait until the console's preview
- * is ready for it and its slides are in the grid. The console is the only
+ * is ready for it and its slides are in the grid (on screen on a desktop; a
+ * phone hides the grid on the Live tab). The console is the only
  * way in (the book list and the chapter / verse fields are gone).
  */
 export async function selectPassage(page: Page, query: string): Promise<void> {
@@ -34,9 +35,14 @@ export async function selectPassage(page: Page, query: string): Promise<void> {
   await expect(root).toHaveAttribute("data-books-translation", /.+/, { timeout: 30_000 });
   await root.locator('[data-role="console-field"]').fill(query);
   await expect(root).toHaveAttribute("data-preview-ready", "true");
-  await expect(
-    page.locator('[data-view-panel="bible"] [data-role="slide-card"]').first(),
-  ).toBeVisible();
+  const card = page.locator('[data-view-panel="bible"] [data-role="slide-card"]').first();
+  // A phone's Live tab IS the console: the slide grid is hidden there by design
+  // (#850 B2c, bible_console.css "Phone shell"), its cards are only in the DOM.
+  if ((await page.locator("body").getAttribute("data-shell")) === "phone") {
+    await expect(card).toBeAttached();
+  } else {
+    await expect(card).toBeVisible();
+  }
 }
 
 /** The desktop header menus (#875 H1): `pages` (Stránky), `screens` (Obrazovky), `connections` (Pripojenia). */

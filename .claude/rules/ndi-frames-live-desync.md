@@ -7,6 +7,7 @@ paths:
   - "crates/presenter-ui/src/components/stage/ndi_video.rs"
   - "crates/presenter-ui/src/components/stage/ndi_session_stats.rs"
   - "crates/presenter-ui/src/components/stage/ndi_watchdog.rs"
+  - "crates/presenter-ui/src/components/stage/ndi_half_rate.rs"
 ---
 
 # `ndi_frames_live` — the per-session Cell vs shared-signal desync (#757, #732, #500)
@@ -87,3 +88,17 @@ every refusal except `SessionNotFound` is 503), seam `clone_active_pipelines` te
 held bare map. The wiring (one POST per session, then silence) is pinned by the 404-routed Test 8b
 in `ndi-webrtc-synthetic.spec.ts`; the reporter also re-checks `gone` after the `getStats` await,
 right before the POST.
+
+## Half-rate session restart (#1021, interim — root cause still open)
+
+Some WHEP sessions on the PP Sharp TV (Android 11 WebView) receive ~30 fps but decode ~16 and drop
+the rest; a new session is usually fine. `ndi_half_rate.rs` samples `getStats()` every ~2 s per
+session (its own interval, cleared by `Watchdog::stop` like the ticker). Pure core: after the first
+presented frame + 5 s settle, an UNBROKEN 10 s run of intervals with decoded < 70 % of the expected
+rate (max of `framesReceived` and decoded + dropped per second) AND >= 30 % dropped (offered
+>= 10 fps; a stall or trickle is not judged) trips it. It then reconnects through the SAME
+`on_failure` as the frame watchdog (no page reload, never a profile flip), at most 3 times per
+`<NdiVideo>` mount with 0 / 30 / 120 s back-off; a session good for 5 min refills the budget. Each
+restart POSTs `reconnectReason` to `/ndi/client-stats`, which the server logs as ONE WARN line
+`NDI stage display restarts a half-rate WHEP session (#1021)` instead of the INFO beacon. Remove it
+when #1021's root cause is fixed.

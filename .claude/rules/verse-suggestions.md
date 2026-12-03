@@ -6,6 +6,7 @@ paths:
   - "crates/presenter-ui/src/pages/bible_console/suggested.rs"
   - "crates/presenter-ui/src/state/bible_console_suggested.rs"
   - "tests/e2e/bible-suggestions.spec.ts"
+  - "tests/e2e/bible-suggestions-typing.spec.ts"
   - "tests/e2e/fixtures/listen/soniox-verse.jsonl"
 ---
 
@@ -51,8 +52,9 @@ paths:
   page feeds the newest card into T3's `BibleAreaModel::show_detected` ONCE per hearing
   (`newest_for_interpreter`, key = id + `detectedAt`: a republish after an expiry or a show is no new hearing).
 - **UI "Návrhy AI" (`pages/bible_console/suggested.rs`):** `AppContext::bible_suggestions` (event + the
-  operator resync's `GET /bible/suggestions`, generation-guarded). Hidden while empty and while the field
-  has text; a tap = a `Picked` with the card's `translationCode` as `main` (like a "Táto bohoslužba" chip,
+  operator resync's `GET /bible/suggestions`, generation-guarded). Hidden only while empty — NEVER
+  because the field has text (#1024, owner 2.12.2026: he types a verse exactly when the hint helps;
+  `bible-suggestions-typing.spec.ts`, list routed in); a tap = a `Picked` with the card's `translationCode` as `main` (like a "Táto bohoslužba" chip,
   `rebase` renames it) — PREVIEW only; only ZOBRAZIŤ sends; auto-show stays OFF. Desktop `order: 6` under
   the bar, before "Táto bohoslužba".
 - **E2E (`bible-suggestions.spec.ts`):** its own server + fake Soniox with `soniox-verse.jsonl`, the real

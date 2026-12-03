@@ -114,19 +114,31 @@
   font-size: 1rem;
   color: #94a3b8;
 }
+/* #1027: the open list and its backdrop are portalled to <body>
+   (`translation_bar.rs`), out of the Biblia column, which scrolls and clips
+   (desktop: the list ended under the wall preview), and out of every stacking
+   context below the bar (phone: the backdrop and the tab bar covered the last
+   options). On <body> they take the overlay ladder's place under the modals
+   (1200+, bible.css / operator.css) and over the phone tab bar (50). The list
+   is `fixed` beside its row (`state::bible_translations::popover_place`
+   writes left / width / top or bottom / max-height inline) and scrolls inside
+   itself when it is taller than the room left in the viewport. No `inset`:
+   Safari 12. */
 .console-translations__backdrop {
   position: fixed;
-  inset: 0;
-  z-index: 40;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 1100;
+  touch-action: none;
 }
 .console-translations__popover {
-  position: absolute;
-  top: calc(100% + 4px);
-  left: 0;
-  right: 0;
-  z-index: 41;
-  max-height: min(55vh, 420px);
+  position: fixed;
+  z-index: 1101;
+  box-sizing: border-box;
   overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
   overscroll-behavior: contain;
   border: 1px solid #334155;
   border-radius: 10px;
@@ -172,6 +184,43 @@
   color: #94a3b8;
   font-size: 1rem;
   cursor: pointer;
+}
+
+/* ── Kniha · kapitola · od verša · do verša (#1025): one line under the
+   field on a phone and a desktop. The selects take the shared field look
+   (controls.css); the phone shell's coarse-pointer rule gives them 16 px. ── */
+.console-pick {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+.console-pick__field {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.console-pick__label {
+  color: #94a3b8;
+  font-size: 0.65rem;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.console-pick__select {
+  width: 100%;
+  min-height: 44px;
+}
+body.operator:not([data-shell="phone"]) .console-pick {
+  order: 1;
+}
+body.operator:not([data-shell="phone"]) .console-pick__label {
+  font-size: 12px;
+  letter-spacing: normal;
+}
+body.operator:not([data-shell="phone"]) .console-pick__select {
+  min-height: 40px;
 }
 
 /* ── Rows, chips, hint ── */

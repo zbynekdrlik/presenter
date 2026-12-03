@@ -13,6 +13,8 @@
  *  - A remembered output that no longer exists: the editor switches to the
  *    first listed output and records it (URL + localStorage), so the select
  *    and the editor agree.
+ *  - #1022: a preset list that lands before the outputs list never reads the
+ *    missing output's def again for the active preset's id.
  *  - #871: an output switch drops the previous output's plates and plate on
  *    air at once, while the new output's plate list is still on its way.
  *  - #871: a plate text whose save failed on the network (kept in the field
@@ -217,6 +219,58 @@ test("#827 a remembered output that no longer exists falls back to the first lis
   ).toBeTruthy();
   // Re-checked last, so a late third refusal still fails the test.
   expect(staleNotFound, "exactly the def + plate-list refusals").toHaveLength(2);
+  expect(errors, `editor console: ${errors.join(" | ")}`).toEqual([]);
+});
+
+test("#1022 a preset list landing before the outputs list never reads a missing output's preset def", async ({
+  page,
+}) => {
+  // The race behind the #827 fallback test's third 404 (CI 2026-12-03): the
+  // preset list answered before the outputs list, the editor moved from "the
+  // active preset" (None) to that same preset's id and read the def again —
+  // for the output that does not exist (`gone/def?preset=N`). Here the outputs
+  // list is held until the preset list has landed, so the order is certain.
+  const GONE = "gone-1022";
+  const errors: string[] = [];
+  const staleNotFound: string[] = [];
+  page.on("console", (msg) => {
+    const type = msg.type();
+    if (type !== "error" && type !== "warning") return;
+    const url = msg.location()?.url ?? "";
+    if (msg.text().includes("Failed to load resource") && url.includes(`/stream/api/outputs/${GONE}/`)) {
+      staleNotFound.push(url);
+      return;
+    }
+    errors.push(`[${type}] ${msg.text()}`);
+  });
+  page.on("pageerror", (err) => errors.push(`[pageerror] ${err.message}`));
+
+  const first = (await listOutputs(page))[0].slug;
+  let presetsLanded!: () => void;
+  const presetsDone = new Promise<void>((resolve) => (presetsLanded = resolve));
+  page.on("requestfinished", (req) => {
+    if (new URL(req.url()).pathname === "/stream/api/presets") presetsLanded();
+  });
+  await page.route("**/stream/api/outputs", async (route) => {
+    await presetsDone;
+    await new Promise((r) => setTimeout(r, 300));
+    await route.continue();
+  });
+
+  await page.goto(`${baseURL}/ui/stream?output=${GONE}`);
+  await page.waitForSelector('body[data-wasm-ready="true"]', { timeout: 30_000 });
+  await expect
+    .poll(() => new URL(page.url()).searchParams.get("output"), { timeout: 15_000 })
+    .toBe(first);
+  await expect(page.locator('[data-role="stream-editor"]')).toBeVisible({ timeout: 15_000 });
+  await page.unroute("**/stream/api/outputs");
+  // A refetch on the preset list fires when that list lands, 300 ms before
+  // the outputs list is even released, so it has answered by now.
+
+  expect(
+    staleNotFound.filter((url) => url.includes("preset=")),
+    `no preset def read for the missing output: ${staleNotFound.join(" | ")}`,
+  ).toEqual([]);
   expect(errors, `editor console: ${errors.join(" | ")}`).toEqual([]);
 });
 

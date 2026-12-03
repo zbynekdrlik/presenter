@@ -3,7 +3,9 @@
 //! browser), a preview that loads while typing, and ZOBRAZIŤ — the only
 //! control that sends to the wall. Phone and desktop share it: it is the
 //! whole Live tab (the old book / chapter / verse inputs and the header
-//! verse search went in B2c), and the only full-text verse search.
+//! verse search went in B2c), and the only full-text verse search. Since
+//! #1025 four selectors under the field (`selectors.rs`) adjust the previewed
+//! or just-shown passage without retyping it.
 
 mod actions;
 mod field;
@@ -11,6 +13,7 @@ mod on_air;
 mod prepared;
 mod preview;
 mod results;
+mod selectors;
 mod shown_today;
 mod stepping;
 mod suggested;
@@ -41,6 +44,7 @@ use on_air::OnAirStrip;
 use prepared::PreparedSection;
 use preview::ConsolePreview;
 use results::ConsoleResults;
+use selectors::PassageSelectors;
 use shown_today::ShownTodaySection;
 use suggested::SuggestedSection;
 use text_search::TextSearch;
@@ -260,6 +264,7 @@ pub fn BibleConsole() -> impl IntoView {
             <OnAirStrip />
             <TranslationBar />
             <ConsoleField console=console />
+            <PassageSelectors console=console />
             <ConsoleResults console=console />
             <TextSearch console=console />
             <PreparedSection console=console />

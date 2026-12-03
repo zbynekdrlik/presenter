@@ -47,6 +47,17 @@ pub fn preset_to_edit(current: Option<i64>, presets: &[StreamPresetSummary]) -> 
         .map(|p| p.id)
 }
 
+/// Whether a def read for `fetched` shows the preset `now` (both `None` = the
+/// active preset, so `None` and the active preset's id are the same def).
+pub fn same_preset_def(
+    fetched: Option<i64>,
+    now: Option<i64>,
+    presets: &[StreamPresetSummary],
+) -> bool {
+    let active = presets.iter().find(|p| p.is_active).map(|p| p.id);
+    fetched.or(active) == now.or(active)
+}
+
 /// The option text of a preset: its name, marked when it is on air.
 pub fn preset_label(preset: &StreamPresetSummary) -> String {
     if preset.is_active {
@@ -119,10 +130,15 @@ impl StreamEditorCtx {
                     self.presets.set(list);
                     if next != current {
                         self.preset.set(next);
-                        if current.is_some() {
-                            self.def.set(None);
+                        // The first list names the active preset the editor
+                        // already shows (`None`): that def stays, nothing is
+                        // read again — also not for an output that is gone.
+                        if !same_preset_def(current, next, &self.presets.get_untracked()) {
+                            if current.is_some() {
+                                self.def.set(None);
+                            }
+                            self.refresh();
                         }
-                        self.refresh();
                     }
                 }
                 Err(e) => self.show_toast(&format!("Načítanie predvolieb zlyhalo: {e}"), "error"),
@@ -467,6 +483,19 @@ mod tests {
             is_active: active,
             position: id as i32,
         }
+    }
+
+    #[test]
+    fn the_active_preset_and_none_are_the_same_def() {
+        let list = [preset(1, "SNV", true), preset(2, "PP", false)];
+        assert!(same_preset_def(None, Some(1), &list));
+        assert!(same_preset_def(Some(1), None, &list));
+        assert!(same_preset_def(Some(2), Some(2), &list));
+        assert!(!same_preset_def(None, Some(2), &list));
+        assert!(!same_preset_def(Some(1), Some(2), &list));
+        // No list yet: only the same id is the same def.
+        assert!(same_preset_def(None, None, &[]));
+        assert!(!same_preset_def(None, Some(1), &[]));
     }
 
     #[test]

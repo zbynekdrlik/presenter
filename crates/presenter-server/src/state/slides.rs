@@ -8,6 +8,7 @@
 
 mod compose;
 mod edit_ops;
+mod verse_split;
 
 // `pub use` (not `pub(crate) use`) for exactly the three items the #680
 // `ai_eval` Layer-1 scorer replays a captured `create_bible_presentation`
@@ -15,8 +16,12 @@ mod edit_ops;
 // see that binary's `scorer` module. `compose_bible_slides`/
 // `PasteSlidesError` are NOT used there and stay `pub(crate)` — minimal
 // widening only, per the #680 design comment's own enumerated surface.
+#[cfg(test)]
+pub(crate) use compose::compose_bible_slides;
 pub use compose::{compose_bible_items_into_slides, BibleItem, ComposedBibleSlide};
-pub(crate) use compose::{compose_bible_slides, compose_bible_slides_labelled, SlideLabels};
+pub(crate) use compose::{
+    compose_bible_slides_labelled, compose_bible_slides_scoped, ReferenceScope, SlideLabels,
+};
 pub(crate) use edit_ops::PasteSlidesError;
 
 #[cfg(test)]
