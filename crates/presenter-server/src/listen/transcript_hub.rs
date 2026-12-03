@@ -8,8 +8,9 @@
 //! again (a fresh snapshot). Tails are coalesced to one message per
 //! [`TAIL_MIN_INTERVAL`] per mic; the hub sends the last one itself when the
 //! window ends. `session` messages go out only when state / reason / error
-//! or the mic's spoken language (#1031) change. Owned by `ListenService`; no `LiveEvent` (the stage and operator
-//! sockets never see transcript traffic). The lock is a std mutex, never held
+//! or the mic's spoken language (#1031) change. Owned by `ListenService`;
+//! no `LiveEvent` (the stage and operator sockets never see transcript
+//! traffic). The lock is a std mutex, never held
 //! across an `.await`. #852 C3-persist: every closed sentence is also offered
 //! to the store's writer (`transcript_store`, a `try_send` that never waits),
 //! and the hub is seeded at startup with today's stored sentences.

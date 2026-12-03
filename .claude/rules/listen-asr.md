@@ -231,9 +231,18 @@ Plan: `docs/superpowers/plans/2026-11-14-listen-c3-soniox.md`. Provider facts, m
   session carries `spokenLanguage` (`"foreign"` / `"slovak"`, `#[serde(default)]`): the transcript's
   `LanguageWindow` language, else the mic's configured one — ONE rule, core `language::mic_language`,
   shared with `pulpit`; the supervisor's `show()` fills it on every reconcile (1 s tick) and the hub
-  re-sends a session when it changes. The page keeps every sentence and tail and shows a mic's only
-  while its session says foreign (unknown / no session = hidden; its earlier text appears once
-  foreign); "N nové", the numbers strip and the TV read the same filter. The column opens only with
+  re-sends a session when it changes. The transcript language the session carries is what the mic
+  was known to speak TODAY (`transcription/languages.rs::KnownLanguages`): `pulpit`'s map forgets a
+  mic whose session stops (the cap, "off today"), the column must not lose text it showed mid-sermon;
+  a mic no longer shown and every mic at a new day are forgotten. Known limit (a design question for
+  #852 T2, not this rule): a running mic task's `LanguageWindow` keeps the last speaker's language
+  across services, so a new speaker's first ~10 words can show / hide until the window turns. The
+  page keeps every sentence and tail and shows a mic's only while its session says foreign (unknown /
+  no session = hidden; its earlier text appears once foreign, inside the history by id — "N nové"
+  counts only sentences arriving while shown); "N nové", the numbers strip and the TV read the same
+  filter; the 300-sentence cap counts every mic's sentences. E2E: no Dante device, so only the ONE
+  guest mic is transcribed — two-mic cases live in the server / UI unit tests; `fake-soniox.ts`'s
+  `tag(text)` sets each token's `language` (reset to `en` in `beforeEach`). The column opens only with
   text or a banner — a session that merely runs (every service since T1) opens nothing. The `/listen/ws` client is NOT `ws::passive` (that one drops a socket silent for 5 s;
   `/listen/ws` is quiet outside a sermon, only server pings the page never sees) but shares its back-off,
   `Generation` and `watch_long_hide`; its read loop checks the generation every 500 ms. The column changes its

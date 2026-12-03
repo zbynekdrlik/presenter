@@ -168,7 +168,8 @@ the PREVIOUS job's alias — SNV prod (10.77.9.205). Harmless only because auth 
   first on the one runner) with `if: ${{ !cancelled() && needs.build.result == 'success' }}` — an
   offline SNV PC never keeps PRBA on the old version (PRBA's own deploy validates its schema). Pinned
   by `test_prba_deploys_even_when_the_snv_deploy_failed`. `check-providers-prba` keeps no `if:`
-  (invariant 10), so on such a run GitHub may skip it (its `success()` sees SNV's failure upstream).
+  (invariant 10), so on such a run GitHub skips it (its default `success()` counts SNV's failure
+  upstream); the provider check is no deploy gate, re-run that job alone once SNV is back.
 - **release.yml (PP) CALLS it too (#1004)**: job `deploy-pp` = site `PP`, `hardware: true`,
   `library_sync: true`, `service_user: presenter`, `vaapi_required: false` (GPU-less: vah264enc
   missing is a `::warning::`), guest port 8099 + `vars.PP_GUEST_HOST`, `stage_url` /
