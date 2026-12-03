@@ -427,16 +427,18 @@ pub fn TranscriptColumn(model: TranscriptModel, ws: ReadSignal<PassiveWsState>) 
         None => model.shown_sentences(),
     });
     // New text while following: scroll it into view once it is rendered —
-    // unless the reader scrolled up between the change and the frame.
+    // unless the reader scrolled up between the change and the frame. The
+    // column can be gone by then (#1031: it unmounts when the only mic with
+    // text turns out to be Slovak), so the frame reads through `try_`.
     Effect::new(move |_| {
         shown.track();
         tail.track();
         if model.following.get_untracked() {
             request_animation_frame(move || {
-                if !model.following.get_untracked() {
+                if model.following.try_get_untracked() != Some(true) {
                     return;
                 }
-                if let Some(el) = list.get_untracked() {
+                if let Some(el) = list.try_get_untracked().flatten() {
                     scroll_to_bottom(&el);
                 }
             });
@@ -471,7 +473,7 @@ pub fn TranscriptColumn(model: TranscriptModel, ws: ReadSignal<PassiveWsState>) 
         // read "not at the bottom" and stop the follow again).
         settling.set_value(true);
         request_animation_frame(move || {
-            if let Some(el) = list.get_untracked() {
+            if let Some(el) = list.try_get_untracked().flatten() {
                 scroll_to_bottom(&el);
             }
             let _ = settling.try_update_value(|s| *s = false);

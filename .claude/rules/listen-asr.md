@@ -240,7 +240,10 @@ Plan: `docs/superpowers/plans/2026-11-14-listen-c3-soniox.md`. Provider facts, m
   page keeps every sentence and tail and shows a mic's only while its session says foreign (unknown /
   no session = hidden; its earlier text appears once foreign, inside the history by id — "N nové"
   counts only sentences arriving while shown); "N nové", the numbers strip and the TV read the same
-  filter; the 300-sentence cap counts every mic's sentences. E2E: no Dante device, so only the ONE
+  filter; the 300-sentence cap counts every mic's sentences. The column now really UNMOUNTS (the page's
+  `<Show when=present>`) when its only mic with text turns out Slovak: a `request_animation_frame` /
+  timer closure of the column reads its `NodeRef` and signals through `try_` (run 47089011128: a
+  disposed `NodeRef` read panicked "Tried to access a reactive value that has already been disposed"). E2E: no Dante device, so only the ONE
   guest mic is transcribed — two-mic cases live in the server / UI unit tests; `fake-soniox.ts`'s
   `tag(text)` sets each token's `language` (reset to `en` in `beforeEach`). The column opens only with
   text or a banner — a session that merely runs (every service since T1) opens nothing. The `/listen/ws` client is NOT `ws::passive` (that one drops a socket silent for 5 s;
