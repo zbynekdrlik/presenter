@@ -17,6 +17,7 @@ use presenter_core::listen::transcription::{
     next_override, MicUsage, OffReason, SessionMode, SessionOverride, TranscriptionSetting,
     TranscriptionState, UsageRow,
 };
+use presenter_core::listen::ws::ListenWsMessage;
 use tokio::sync::mpsc;
 
 use super::{TranscriptionDeps, TranscriptionStore};
@@ -1052,6 +1053,91 @@ async fn a_mics_final_token_language_becomes_its_spoken_language() {
     let changes = capture.events_with_message("mic language changed");
     assert_eq!(changes.len(), 3);
     assert_eq!(changes[2].field("from"), Some("\"foreign\""));
+}
+
+/// Each shown mic's spoken language in the status, in the shown order.
+fn shown_languages(rig: &Rig) -> Vec<(String, Option<SpokenLanguage>)> {
+    shown_languages_on(rig, day())
+}
+
+fn shown_languages_on(rig: &Rig, on: NaiveDate) -> Vec<(String, Option<SpokenLanguage>)> {
+    let status = rig.listen.transcription().status(on);
+    status
+        .mics
+        .into_iter()
+        .map(|m| (m.mic_id, m.spoken_language))
+        .collect()
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_session_carries_each_mics_spoken_language_and_is_sent_on_a_change() {
+    // #1031: the transcript language wins, else the mic's configured one
+    // (the `pulpit` rule); a Dante mic with neither is unknown.
+    let rig = handheld_rig(on(240)).await;
+    let (_, mut rx) = rig.listen.transcripts().subscribe();
+    words(&rig, "dante-mic-1", "en", 8).await;
+    words(&rig, "dante-mic-2", "sk", 8).await;
+    words(&rig, "guest", "sk", 8).await;
+    wait(1).await;
+    let foreign = Some(SpokenLanguage::Foreign);
+    let slovak = Some(SpokenLanguage::Slovak);
+    assert_eq!(
+        shown_languages(&rig),
+        [
+            ("dante-mic-1".to_string(), foreign),
+            ("dante-mic-2".to_string(), slovak),
+            ("dante-mic-3".to_string(), None),
+            ("dante-mic-4".to_string(), None),
+            ("guest".to_string(), slovak),
+        ],
+        "the transcript's language beats the guest mic's configured `en`"
+    );
+    let mut sent: Vec<(String, Option<SpokenLanguage>)> = Vec::new();
+    while let Ok(message) = rx.try_recv() {
+        if let ListenWsMessage::Session { session } = message {
+            sent.push((session.mic_id, session.spoken_language));
+        }
+    }
+    for expected in [
+        ("dante-mic-1".to_string(), foreign),
+        ("dante-mic-2".to_string(), slovak),
+        ("guest".to_string(), slovak),
+    ] {
+        assert!(
+            sent.contains(&expected),
+            "{expected:?} reached /listen/ws: {sent:?}"
+        );
+    }
+    // review of #1031: the cap or "off today" mid-sermon stops the sessions
+    // (pulpit forgets the languages), but the column keeps the text it
+    // showed: a mic keeps the language it was known to speak today
+    rig.listen
+        .transcription()
+        .set_override(choice(SessionMode::Off));
+    wait(2).await;
+    assert!(rig.listen.spoken_languages().borrow().is_empty());
+    assert_eq!(
+        shown_languages(&rig),
+        [
+            ("dante-mic-1".to_string(), foreign),
+            ("dante-mic-2".to_string(), slovak),
+            ("dante-mic-3".to_string(), None),
+            ("dante-mic-4".to_string(), None),
+            ("guest".to_string(), slovak),
+        ],
+        "stopping the transcription forgets nobody shown today"
+    );
+    // the next day starts from the configured languages (the guest mic: en)
+    *rig.now.lock().unwrap() = "2026-11-23T08:00:00".parse().unwrap();
+    wait(2).await;
+    let languages = shown_languages_on(&rig, day().succ_opt().unwrap());
+    assert_eq!(languages.last(), Some(&("guest".to_string(), foreign)));
+    assert!(
+        languages[..4]
+            .iter()
+            .all(|(_, language)| language.is_none()),
+        "yesterday's speakers are forgotten: {languages:?}"
+    );
 }
 
 #[tokio::test(start_paused = true)]

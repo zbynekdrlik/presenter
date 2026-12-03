@@ -103,6 +103,29 @@ def runs_for(step: dict, inputs: dict[str, object]) -> bool:
     raise AssertionError(f"unknown if: {cond}")
 
 
+def job_if_holds(cond: str, results: dict[str, str], cancelled: bool) -> bool:
+    """A job-level `if:` of the shapes the deploy workflows use: `${{ }}` around
+    `&&`-joined `!cancelled()` / `needs.<job>.result == '<result>'` terms. An
+    empty condition is GitHub's default `success()` (every needed job
+    succeeded); any other shape fails the test so the evaluator grows with it.
+    """
+    text = cond.strip()
+    if text.startswith("${{") and text.endswith("}}"):
+        text = text[3:-2].strip()
+    if not text:
+        return not cancelled and all(result == "success" for result in results.values())
+    holds = True
+    for term in (part.strip() for part in text.split("&&")):
+        if term == "!cancelled()":
+            holds = holds and not cancelled
+            continue
+        match = re.fullmatch(r"needs\.([\w-]+)\.result == '(\w+)'", term)
+        if not match:
+            raise AssertionError(f"unknown job condition term: {term}")
+        holds = holds and results[match.group(1)] == match.group(2)
+    return holds
+
+
 def call_inputs(job: str, workflow: Path = DEPLOY) -> dict[str, object]:
     return load(workflow)["jobs"][job]["with"]
 
@@ -138,6 +161,25 @@ class DeploySiteWorkflowTest(unittest.TestCase):
     def test_prba_runs_after_snv(self) -> None:
         needs = load(DEPLOY)["jobs"]["deploy-prba"]["needs"]
         self.assertIn("deploy", needs)
+
+    def test_prba_deploys_even_when_the_snv_deploy_failed(self) -> None:
+        """#1030: an offline SNV PC must not keep PRBA on the old version.
+
+        PRBA still waits for SNV (one self-hosted runner, SNV first), but its
+        own deploy validates PRBA's schema itself, so only a failed BUILD or a
+        cancelled run stops it.
+        """
+        job = load(DEPLOY)["jobs"]["deploy-prba"]
+        self.assertEqual(job["needs"], ["build", "deploy"])
+        cond = str(job.get("if", ""))
+
+        def runs(build: str, deploy: str, cancelled: bool = False) -> bool:
+            return job_if_holds(cond, {"build": build, "deploy": deploy}, cancelled)
+
+        self.assertTrue(runs("success", "success"))
+        self.assertTrue(runs("success", "failure"), "SNV failed: PRBA still deploys")
+        self.assertFalse(runs("failure", "skipped"), "no build, nothing to deploy")
+        self.assertFalse(runs("success", "failure", cancelled=True), "a cancelled run stops")
 
     def test_prba_call_has_no_devices_and_no_song_sync(self) -> None:
         inputs = call_inputs("deploy-prba")

@@ -14,9 +14,10 @@
 // sentences. Token times are set by the fake to the connection's own audio ms (a
 // real Soniox stream's times are per connection). `{"type":"finalize"}` turns the
 // pending non-final tokens final and adds `<fin>`; an empty TEXT frame ends the
-// stream with `{"finished": true}` and a close. `kill()` drops every socket and
-// stops listening (an outage: connects are refused); `restart()` listens on the
-// same port again.
+// stream with `{"finished": true}` and a close. `tag` sets each token's
+// `language` (#1031: an interpreter's Slovak with `en`-tagged sentence starts).
+// `kill()` drops every socket and stops listening (an outage: connects are
+// refused); `restart()` listens on the same port again.
 
 import { readFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
@@ -40,6 +41,8 @@ export type FakeSoniox = {
   controls: string[];
   /** Pings the CLIENT sent (must stay 0). */
   pings: number;
+  /** The `language` each token is tagged with (default: every token `en`). */
+  tag: (text: string) => string;
   connections: number;
   /** Audio received since the last (re)start, in ms. */
   audioMs(): number;
@@ -78,6 +81,7 @@ export async function startFakeSoniox(fixtureFile: string): Promise<FakeSoniox> 
     configs: [],
     controls: [],
     pings: 0,
+    tag: () => "en",
     connections: 0,
     audioMs: () => Math.floor(audioBytesTotal / BYTES_PER_MS),
     kill,
@@ -97,7 +101,7 @@ export async function startFakeSoniox(fixtureFile: string): Promise<FakeSoniox> 
       end_ms: ms,
       confidence: 0.98,
       is_final: token.is_final === true,
-      language: "en",
+      language: fake.tag(token.text),
     }));
     conn.socket.send(
       JSON.stringify({ tokens: timed, final_audio_proc_ms: ms, total_audio_proc_ms: ms, ...extra }),

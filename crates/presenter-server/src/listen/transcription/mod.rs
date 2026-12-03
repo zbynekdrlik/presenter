@@ -15,6 +15,7 @@
 //! the meter and each mic's state for `GET /listen/status`; its std mutex is
 //! never held across an `.await`.
 
+mod languages;
 mod meter;
 mod mic;
 #[cfg(test)]
@@ -28,6 +29,7 @@ use async_trait::async_trait;
 use chrono::NaiveDate;
 use futures_util::future::{join_all, select_all};
 use presenter_core::listen::context::{context_terms, ContextInputs};
+use presenter_core::listen::language::SpokenLanguage;
 use presenter_core::listen::mics::MicConfig;
 use presenter_core::listen::transcription::{
     cap_ms, cost_usd, start_decision, today_mode, transcribed_mics, MicTranscription, OffReason,
@@ -37,6 +39,7 @@ use presenter_core::listen::transcription::{
 use tokio::sync::watch;
 use tokio::time::{interval, Instant, MissedTickBehavior};
 
+use self::languages::KnownLanguages;
 use self::meter::Meter;
 use self::mic::MicTask;
 use super::asr::{AsrSessionConfig, StreamingAsr};
@@ -112,6 +115,8 @@ struct SessionView {
     reason: Option<OffReason>,
     error: Option<String>,
     cap_ms: u64,
+    /// The mic's spoken language (#1031), set by every `show`.
+    spoken_language: Option<SpokenLanguage>,
 }
 
 struct View {
@@ -275,6 +280,7 @@ fn session_status(view: &View, guest: &SessionView) -> MicTranscription {
         latency_last_ms: latency.last,
         latency_p50_ms: latency.p50,
         latency_p90_ms: latency.p90,
+        spoken_language: guest.spoken_language,
     }
 }
 
@@ -364,6 +370,8 @@ struct Supervisor {
     save_failures: u64,
     /// The mics whose state the hub shows (one no longer shown is sent off).
     shown: Vec<String>,
+    /// What each shown mic was known to speak today (#1031).
+    languages: KnownLanguages,
 }
 
 /// A mic's shown state: its running session's (with today's cap), else the
@@ -387,6 +395,7 @@ fn shown_session(
             reason: Some(*reason),
             error: error.clone(),
             cap_ms: cap,
+            spoken_language: None,
         },
         (None, None) => SessionView {
             mic_id: mic.to_string(),
@@ -394,6 +403,7 @@ fn shown_session(
             reason: off,
             error: None,
             cap_ms: cap,
+            spoken_language: None,
         },
     }
 }
@@ -420,6 +430,7 @@ pub(crate) async fn supervise(listen: ListenService, deps: TranscriptionDeps) {
         last_saved: Instant::now(),
         save_failures: 0,
         shown: Vec::new(),
+        languages: KnownLanguages::default(),
     };
     loop {
         let wake = tokio::select! {
@@ -573,12 +584,16 @@ impl Supervisor {
             context,
         });
         self.listen.transcription().with_view(|view| {
+            // the mic task may publish before the next `show`: keep the
+            // language the column shows (#1031)
+            let spoken_language = view.session_mut(&mic).and_then(|s| s.spoken_language);
             let armed = SessionView {
                 mic_id: mic.clone(),
                 state: TranscriptionState::Armed,
                 reason: None,
                 error: None,
                 cap_ms: 0,
+                spoken_language,
             };
             match view.session_mut(&mic) {
                 Some(shown) => *shown = armed,
@@ -698,6 +713,8 @@ impl Supervisor {
             .map(|(mic, b)| (mic, (b.reason, b.error.clone())))
             .collect();
         let now = Instant::now();
+        let detected = self.listen.spoken_languages().borrow().clone();
+        let languages = self.languages.resolve(today, &shown, published, &detected);
         transcription.with_view(|view| {
             let mut previous = std::mem::take(&mut view.sessions);
             view.sessions = shown
@@ -711,7 +728,10 @@ impl Supervisor {
                         && self.retries.get(mic).is_some_and(|r| r.backing_off(now)))
                     .then_some(TranscriptionState::Reconnecting);
                     let block = blocked.as_ref().or_else(|| mic_blocks.get(mic));
-                    shown_session(mic, live, block, off, waiting, cap)
+                    SessionView {
+                        spoken_language: languages.get(mic).copied().flatten(),
+                        ..shown_session(mic, live, block, off, waiting, cap)
+                    }
                 })
                 .collect();
         });

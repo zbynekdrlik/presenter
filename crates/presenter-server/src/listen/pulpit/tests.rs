@@ -278,10 +278,11 @@ fn a_mic_configured_slovak_or_english_carries_that_language() {
     configured[0].language = MicLanguage::Sk;
     configured[1].language = MicLanguage::En;
     let selector = Selector::new(&configured);
+    let now = Instant::now();
     let languages: Vec<Option<SpokenLanguage>> = selector
         .inputs
         .iter()
-        .map(|input| input.configured)
+        .map(|input| input.view(now).language)
         .collect();
     assert_eq!(
         languages,

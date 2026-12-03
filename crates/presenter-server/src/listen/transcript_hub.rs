@@ -8,8 +8,9 @@
 //! again (a fresh snapshot). Tails are coalesced to one message per
 //! [`TAIL_MIN_INTERVAL`] per mic; the hub sends the last one itself when the
 //! window ends. `session` messages go out only when state / reason / error
-//! change. Owned by `ListenService`; no `LiveEvent` (the stage and operator
-//! sockets never see transcript traffic). The lock is a std mutex, never held
+//! or the mic's spoken language (#1031) change. Owned by `ListenService`;
+//! no `LiveEvent` (the stage and operator sockets never see transcript
+//! traffic). The lock is a std mutex, never held
 //! across an `.await`. #852 C3-persist: every closed sentence is also offered
 //! to the store's writer (`transcript_store`, a `try_send` that never waits),
 //! and the hub is seeded at startup with today's stored sentences.
@@ -188,12 +189,23 @@ impl TranscriptHub {
     }
 
     /// Store a mic's session state; send it only when state / reason / error
-    /// changed (the counters change every second and ride in the snapshot).
+    /// or the spoken language changed (the counters change every second and ride in the snapshot).
     pub(crate) fn set_session(&self, session: MicTranscription) {
         let mut state = self.shared.lock();
+        // #1031: the spoken language decides what the interpreter's column
+        // shows, so a change of it alone is visible too.
         let visible = state.sessions.get(&session.mic_id).is_none_or(|stored| {
-            (stored.state, stored.reason, &stored.error)
-                != (session.state, session.reason, &session.error)
+            (
+                stored.state,
+                stored.reason,
+                &stored.error,
+                stored.spoken_language,
+            ) != (
+                session.state,
+                session.reason,
+                &session.error,
+                session.spoken_language,
+            )
         });
         let _previous = state
             .sessions

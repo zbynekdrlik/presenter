@@ -202,7 +202,11 @@ jobs:
   # so no SNV song file reaches it (library_sync: false).
   deploy-prba:
     name: Deploy PRBA
+    # #1030: after SNV (one self-hosted runner, SNV first), but a failed SNV
+    # deploy (an offline PC) never keeps PRBA on the old version: PRBA's own
+    # deploy validates its schema itself. Only a failed build or a cancel stops it.
     needs: [build, deploy]
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
     uses: ./.github/workflows/deploy-site.yml
     secrets: inherit
     with:
