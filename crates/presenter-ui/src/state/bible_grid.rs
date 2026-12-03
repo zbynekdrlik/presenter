@@ -304,6 +304,28 @@ mod tests {
         assert_eq!(slide_verse_label(&gap), "Ján 3:16-17, 19-20");
     }
 
+    /// #1026: both cards of a split verse name their part ("3:4a", "3:4b"),
+    /// whichever reference the passage carries.
+    #[test]
+    fn caption_of_a_split_verse_names_its_part() {
+        let mut first = slide("Ján 3:1-8 (SEB)", "", Some(meta("slk-seb", &[(4, 4)])));
+        first.bible_main = "4a. Nikodém mu povedal:".into();
+        let mut second = slide("Ján 3:1-8 (SEB)", "", Some(meta("slk-seb", &[(4, 4)])));
+        second.bible_main = "4b. Ako sa môže človek narodiť?".into();
+        assert_eq!(slide_caption(2, &first), "3 · Ján 3:4a");
+        assert_eq!(slide_caption(3, &second), "4 · Ján 3:4b");
+        let mut many = slide("Ján 3:4 (SEB)", "", Some(meta("slk-seb", &[(4, 4)])));
+        many.bible_main = "4aa. koniec".into();
+        assert_eq!(slide_verse_label(&many), "Ján 3:4aa");
+        // A whole verse, or a letter that is not a part prefix, stays plain.
+        let mut whole = slide("Ján 3:4 (SEB)", "", Some(meta("slk-seb", &[(4, 4)])));
+        whole.bible_main = "4. Nikodém mu povedal".into();
+        assert_eq!(slide_verse_label(&whole), "Ján 3:4");
+        let mut other = slide("Ján 3:4 (SEB)", "", Some(meta("slk-seb", &[(4, 4)])));
+        other.bible_main = "5a. iný verš".into();
+        assert_eq!(slide_verse_label(&other), "Ján 3:4");
+    }
+
     #[test]
     fn caption_of_a_slide_without_any_reference_is_its_number() {
         assert_eq!(slide_caption(1, &slide("", "", None)), "2");
