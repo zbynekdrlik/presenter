@@ -16,7 +16,7 @@ import {
   TABLET_1180,
   type ServerHandle,
 } from "./support";
-import { dropDeliberateNlt503, expectChapter, finish, openStudy, verse, verseNumber } from "./study-support";
+import { dropDeliberateNlt503, expectChapter, finish, openStudy, verse, openVerseSheet, verseNumber } from "./study-support";
 
 test.describe.configure({ timeout: 180_000 });
 
@@ -55,7 +55,7 @@ async function expectAligned(page: Page, codes: string[], verse: number): Promis
 test("the bar opens a phone's verse across the favourites, each row labelled", async ({ browser }) => {
   const opened = await openStudy(browser, baseURL, PHONE_390);
   const { page } = opened;
-  await verseNumber(page, 3).tap();
+  await openVerseSheet(page, 3);
   await page.locator('[data-role="verse-compare"]').tap();
 
   await expect(page).toHaveURL(/view=compare/);

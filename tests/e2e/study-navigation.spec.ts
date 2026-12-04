@@ -27,6 +27,7 @@ import {
   scrollToVerse,
   settled,
   verse,
+  openVerseSheet,
   verseNumber,
 } from "./study-support";
 
@@ -105,7 +106,7 @@ test("a short or steep drag turns nothing", async ({ browser }) => {
 test("verse numbers select, extend, and Back clears", async ({ browser }) => {
   const opened = await openStudy(browser, baseURL, PHONE_390);
   const { page } = opened;
-  await verseNumber(page, 1).tap();
+  await openVerseSheet(page, 1);
   await expect(verse(page, 1)).toHaveAttribute("data-selected", "true");
   await expect(actions(page)).toContainText("Hebrejom 11:1 (SEB)");
   await expect(page).toHaveURL(/v=1&s=akcie/);
@@ -126,10 +127,10 @@ test("verse numbers select, extend, and Back clears", async ({ browser }) => {
 test("the sheet's ✕ closes it and only its own verse deselects", async ({ browser }) => {
   const opened = await openStudy(browser, baseURL, PHONE_390);
   const { page } = opened;
-  await verseNumber(page, 2).tap();
+  await openVerseSheet(page, 2);
   await actions(page).locator('[data-role="study-sheet-close"]').tap();
   await expect(actions(page)).toHaveCount(0);
-  await verseNumber(page, 2).tap();
+  await openVerseSheet(page, 2);
   await expect(actions(page)).toBeVisible();
   await verseNumber(page, 2).tap();
   await expect(actions(page)).toHaveCount(0);
@@ -139,7 +140,7 @@ test("the sheet's ✕ closes it and only its own verse deselects", async ({ brow
 test("the sheet offers only what works today", async ({ browser }) => {
   const opened = await openStudy(browser, baseURL, PHONE_390);
   const { page } = opened;
-  await verseNumber(page, 1).tap();
+  await openVerseSheet(page, 1);
   // #936: the range row's − / + sit above the actions; the actions are the list.
   // #996: Kopírovať first; the bookmark is added in the Záložky sheet.
   await expect(actions(page).locator(".study-sheet__actions button")).toHaveText([
@@ -167,7 +168,7 @@ test("Kopírovať copies the text with its reference over plain http", async ({ 
   });
   // #996: the button names the count once more than one verse is selected, like "Pridať do kázne".
   const copy = page.locator('[data-role="verse-copy"]');
-  await verseNumber(page, 1).tap();
+  await openVerseSheet(page, 1);
   await expect(copy).toHaveText("Kopírovať");
   await verseNumber(page, 3).tap();
   await expect(actions(page)).toContainText("Hebrejom 11:1-3 (SEB)");
@@ -220,13 +221,13 @@ test("Back returns to the place the reader had scrolled to", async ({ browser })
 test("a closed sheet lights no ▶ and a chapter step leaves no sheet behind", async ({ browser }) => {
   const opened = await openStudy(browser, baseURL, PHONE_390);
   const { page } = opened;
-  await verseNumber(page, 1).tap();
+  await openVerseSheet(page, 1);
   await page.goBack();
   await expect(actions(page)).toHaveCount(0);
   await expect(forward(page)).toBeDisabled();
 
   // The sheet covers the bar on a phone; a swipe on the text still turns.
-  await verseNumber(page, 1).tap();
+  await openVerseSheet(page, 1);
   await dragAboveSheet(page, -120);
   await expectChapter(page, "slk-seb:HEB.12");
   await expect(actions(page)).toHaveCount(0);
@@ -490,7 +491,7 @@ for (const [name, profile] of [
   test(`every sheet fits a phone: ${name}`, async ({ browser }) => {
     const opened = await openStudy(browser, baseURL, profile);
     const { page } = opened;
-    await verseNumber(page, 1).tap();
+    await openVerseSheet(page, 1);
     await expect(actions(page)).toBeVisible();
     await assertNoHorizontalOverflow(page);
     await assertMinTapTarget(page.locator('[data-role="verse-copy"]'), 44);
@@ -508,7 +509,7 @@ for (const [name, profile] of [
 test("a highlight on a closed sheet's step makes it no second row", async ({ browser }) => {
   const opened = await openStudy(browser, baseURL, PHONE_390);
   const { page } = opened;
-  await verseNumber(page, 1).tap();
+  await openVerseSheet(page, 1);
   await dragAboveSheet(page, -120);
   await expectChapter(page, "slk-seb:HEB.12");
   await page.goBack();

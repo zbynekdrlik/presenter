@@ -19,7 +19,7 @@ import {
   stopServer,
   type ServerHandle,
 } from "./support";
-import { expectChapter, finish, openStudy, verse, verseNumber, type OpenedStudy } from "./study-support";
+import { expectChapter, finish, openStudy, openVerseSheet, verse, type OpenedStudy } from "./study-support";
 
 test.describe.configure({ timeout: 180_000 });
 
@@ -150,7 +150,7 @@ for (const [label, profile, touch] of PROFILES) {
     await expect(sheet(page)).toHaveCount(0);
 
     // The verse sheet has no bookmark button any more (#996).
-    await press(verseNumber(page, 3), touch);
+    await openVerseSheet(page, 3);
     await expect(page.locator('[data-role="verse-actions"]')).toBeVisible();
     await expect(page.locator('[data-role="verse-save-bookmark"], [data-role="verse-save-bookmark-folder"]')).toHaveCount(0);
     await page.goBack();

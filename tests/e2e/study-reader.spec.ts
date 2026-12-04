@@ -26,6 +26,7 @@ import {
   gateRoute,
   landed,
   openStudy,
+  openVerseSheet,
   pickTranslation,
   scrollToVerse,
   settled,
@@ -112,6 +113,28 @@ test("switching back and forth keeps the same verse at the top (owner, 2026-11-0
     await expect.poll(() => verseOffset(page, 20), { message: code }).toBeGreaterThanOrEqual(0);
     await expect.poll(() => verseOffset(page, 20), { message: code }).toBeLessThanOrEqual(16);
   }
+  await finish(opened);
+});
+
+test("a short tap on a verse number selects, a long press opens the sheet (#1035)", async ({ browser }) => {
+  const opened = await openStudy(browser, baseURL, PHONE_390);
+  const { page } = opened;
+  const sheet = page.locator('[data-role="verse-actions"]');
+  await verseNumber(page, 3).tap();
+  await expect(verse(page, 3)).toHaveAttribute("data-selected", "true");
+  await expect(page).toHaveURL(/[?&]v=3(&|$)/);
+  await expect(sheet).toHaveCount(0);
+  // A second tap lets go.
+  await verseNumber(page, 3).tap();
+  await expect(verse(page, 3)).toHaveAttribute("data-selected", "false");
+  await expect(page).not.toHaveURL(/[?&]v=/);
+  await expect(sheet).toHaveCount(0);
+  // A long press opens the sheet for that verse; a short tap then extends the range.
+  await openVerseSheet(page, 3);
+  await expect(verse(page, 3)).toHaveAttribute("data-selected", "true");
+  await verseNumber(page, 4).tap();
+  await expect(verse(page, 4)).toHaveAttribute("data-selected", "true");
+  await expect(sheet).toBeVisible();
   await finish(opened);
 });
 
@@ -497,7 +520,7 @@ test("a wide screen keeps the text column at 720 px and docks a sheet beside it"
   const opened = await openStudy(browser, baseURL, { viewport: { width: 1280, height: 800 } });
   const { page } = opened;
   await assertNoHorizontalOverflow(page);
-  await page.locator('[data-role="study-verse-number"]').first().click();
+  await openVerseSheet(page, 1);
   const sheet = page.locator('[data-role="verse-actions"]');
   await expect(sheet).toBeVisible();
   const box = await sheet.boundingBox();

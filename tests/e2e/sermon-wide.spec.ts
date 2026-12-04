@@ -12,7 +12,7 @@ import {
   stopServer,
   type ServerHandle,
 } from "./support";
-import { expectChapter, field, finish, openStudy, verseNumber } from "./study-support";
+import { expectChapter, field, finish, openStudy, openVerseSheet, verseNumber } from "./study-support";
 
 test.describe.configure({ timeout: 180_000 });
 
@@ -83,7 +83,7 @@ test("the sermon sits beside the last place, and a verse goes across", async ({ 
   const pane = await role(page, "study-sermon-pane").boundingBox();
   expect(reader && pane && reader.x + reader.width <= pane.x).toBeTruthy();
 
-  await verseNumber(page, 1).click();
+  await openVerseSheet(page, 1);
   await role(page, "verse-add-to-sermon").click();
   // #936: even with the sermon beside the text, the sheet asks.
   await page.locator(`[data-role="add-to-sermon-row"][data-sermon-id="${id}"]`).click();
@@ -92,7 +92,7 @@ test("the sermon sits beside the last place, and a verse goes across", async ({ 
   await expect(item).toHaveAttribute("data-label", "Hebrejom 11:1 (SEB)");
   await expect(item).toBeVisible();
 
-  await verseNumber(page, 2).click();
+  await openVerseSheet(page, 2);
   await expect(role(page, "study-sermon-pane")).toBeVisible();
   const sheet = await role(page, "verse-actions").boundingBox();
   const side = await role(page, "study-sermon-pane").boundingBox();

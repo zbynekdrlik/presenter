@@ -17,7 +17,7 @@ import {
   TABLET_1180,
   type ServerHandle,
 } from "./support";
-import { expectChapter, finish, openStudy, verse, verseNumber } from "./study-support";
+import { LONG_PRESS_MS, expectChapter, finish, openStudy, verse, openVerseSheet, verseNumber } from "./study-support";
 
 test.describe.configure({ timeout: 180_000 });
 
@@ -115,8 +115,8 @@ for (const [label, profile] of [
       [14, (lineBox?.y ?? 0) + lineHeight * 1.5] as const,
     );
     expect(under).toBe(true);
-    // A tap on the number opens the verse sheet; it is never also a text tap (that would close it).
-    await number.tap();
+    // A long press on the number opens the verse sheet; it is never also a text tap (that would close it).
+    await number.click({ delay: LONG_PRESS_MS });
     await expect(page.locator('[data-role="verse-actions"]')).toBeVisible();
     await expect(verse(page, 4)).toHaveAttribute("data-selected", "true");
     await finish(opened);
@@ -160,7 +160,7 @@ test("Záložky adds the highlighted verse in one tap, once on a double tap; the
   await page.locator('[data-role="study-next-chapter"]').tap();
   await expectChapter(page, "slk-seb:HEB.12");
   // #996: the verse sheet starts with Kopírovať, no bookmark button.
-  await verseNumber(page, 6).tap();
+  await openVerseSheet(page, 6);
   const actions = page.locator('[data-role="verse-actions"] .study-sheet__actions button');
   await expect(actions.first()).toHaveAttribute("data-role", "verse-copy");
   await expect(page.locator('[data-role="verse-save-bookmark"]')).toHaveCount(0);
