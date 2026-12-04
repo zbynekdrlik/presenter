@@ -38,6 +38,13 @@ export const verse = (page: Page, number: number): Locator =>
   page.locator(`[data-role="study-verse"][data-verse="${number}"]`);
 export const verseNumber = (page: Page, number: number): Locator =>
   verse(page, number).locator('[data-role="study-verse-number"]');
+/** A long press (>= 500 ms, #1035): the verse number's sheet opens only on a hold. */
+export const LONG_PRESS_MS = 700;
+/** Hold verse `number`'s number until the verse sheet opens. A short tap only selects. */
+export async function openVerseSheet(page: Page, number: number): Promise<void> {
+  await verseNumber(page, number).click({ delay: LONG_PRESS_MS });
+  await expect(page.locator('[data-role="verse-actions"]')).toBeVisible();
+}
 export const favourite = (page: Page, code: string): Locator =>
   page.locator(`[data-role="study-fav"][data-translation="${code}"]`);
 

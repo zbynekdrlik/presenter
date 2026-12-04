@@ -6,6 +6,7 @@
 use leptos::prelude::*;
 use presenter_core::bible::resolver::Step;
 
+use super::long_press::LongPress;
 use super::markup_view::{NumbersChip, VerseBody};
 use super::scroll::{save_on_scroll, ScrollPlan};
 use super::swipe::SwipeTracker;
@@ -50,6 +51,9 @@ pub(super) fn chapter_settled(s: Study) -> bool {
         })
 }
 
+/// A tap on a verse number. With the verse sheet open it grows or shrinks the
+/// selection; otherwise it only selects the verse like a tap on its text
+/// (owner 2026-12-04, #1035): the sheet opens on a long press (`open_verse_sheet`).
 fn on_verse_tap(s: Study, verse: u16) {
     if !chapter_settled_untracked(s) {
         return;
@@ -61,19 +65,47 @@ fn on_verse_tap(s: Study, verse: u16) {
             None => nav::close_sheet(s),
         }
     } else {
-        nav::open_sheet(
-            s,
-            route
-                .with_verses(Some((verse, verse)))
-                .with_sheet(Some(StudySheet::Actions)),
-        );
+        on_text_tap(s, verse, false);
     }
+}
+
+thread_local! {
+    /// Set when a long press opened the sheet: where the finger or mouse is
+    /// released (over the opened sheet's backdrop) the browser sends the
+    /// `click` to the verse's text, and that is no tap. Cleared by the next press.
+    static LONG_PRESS_OPENED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// A long press on a verse number opens the verse sheet: for the highlighted
+/// range when the pressed verse is inside it, else for that verse alone.
+fn open_verse_sheet(s: Study, verse: u16) {
+    if !chapter_settled_untracked(s) {
+        return;
+    }
+    let route = s.route.get_untracked();
+    if route.sheet == Some(StudySheet::Actions) {
+        return;
+    }
+    let range = match route.verses {
+        Some((from, to)) if (from..=to).contains(&verse) => (from, to),
+        _ => (verse, verse),
+    };
+    LONG_PRESS_OPENED.set(true);
+    nav::open_sheet(
+        s,
+        route
+            .with_verses(Some(range))
+            .with_sheet(Some(StudySheet::Actions)),
+    );
 }
 
 /// A tap on a verse's text highlights it, so the eye knows where it is (owner,
 /// 2026-11-06); a second tap lets go. No history entry: it is the same place.
 /// With the verse sheet open the tap grows the selection like the number.
 fn on_text_tap(s: Study, verse: u16, on_word: bool) {
+    if LONG_PRESS_OPENED.replace(false) {
+        return;
+    }
     if !chapter_settled_untracked(s) {
         return;
     }
@@ -99,10 +131,12 @@ pub(super) fn chapter_settled_untracked(s: Study) -> bool {
     leptos::prelude::untrack(|| chapter_settled(s))
 }
 
-/// The verse's number at the start of its line (#932), a control (T3): it
-/// opens the verse sheet and is never also a tap on the text around it.
+/// The verse's number at the start of its line (#932), a control (T3): a tap
+/// selects the verse, a long press (>= 500 ms, #1035) opens the verse sheet,
+/// and it is never also a tap on the text around it.
 #[component]
 fn VerseNumber(s: Study, number: u16, settled: Memo<bool>) -> impl IntoView {
+    let press = LongPress::new();
     view! {
         <button
             type="button"
@@ -110,8 +144,16 @@ fn VerseNumber(s: Study, number: u16, settled: Memo<bool>) -> impl IntoView {
             data-role="study-verse-number"
             aria-label=format!("Verš {number}")
             disabled=move || !settled.get()
+            on:pointerdown=move |ev| press.begin(&ev, move || open_verse_sheet(s, number))
+            on:pointermove=move |ev| press.moved(&ev)
+            on:pointerup=move |_| press.cancel()
+            on:pointercancel=move |_| press.cancel()
+            on:contextmenu=move |ev| press.context_menu(&ev, move || open_verse_sheet(s, number))
             on:click=move |ev| {
                 ev.stop_propagation();
+                if press.take_fired() {
+                    return;
+                }
                 on_verse_tap(s, number);
             }
         >
@@ -185,7 +227,10 @@ pub(super) fn Reader(s: Study) -> impl IntoView {
             data-role="study-scroll"
             node_ref=s.scroller
             use:save_on_scroll=(s, save_ticket)
-            on:pointerdown=move |ev| swipe.update_value(|held| held.down(&ev))
+            on:pointerdown=move |ev| {
+                LONG_PRESS_OPENED.set(false);
+                swipe.update_value(|held| held.down(&ev));
+            }
             on:pointerup=move |ev| {
                 if let Some(dir) = swipe.try_update_value(|held| held.up(&ev)).flatten() {
                     turn(s, dir);

@@ -13,7 +13,7 @@ import {
   stopServer,
   type ServerHandle,
 } from "./support";
-import { field, finish, openStudy, verseNumber } from "./study-support";
+import { field, finish, openStudy, openVerseSheet, verseNumber } from "./study-support";
 
 test.describe.configure({ timeout: 180_000 });
 
@@ -78,7 +78,7 @@ const addVerse = async (id: string, verseStart: number, verseEnd: number) => {
 test("a verse goes from the reader to a new sermon and is cut into a truthful slide", async ({ browser }) => {
   const opened = await openStudy(browser, baseURL, PHONE_390);
   const { page } = opened;
-  await verseNumber(page, 1).tap();
+  await openVerseSheet(page, 1);
   await role(page, "verse-add-to-sermon").tap();
 
   await expect(role(page, "add-to-sermon")).toBeVisible();
@@ -137,7 +137,7 @@ test("a selected range goes into a new sermon as one item, and the next add asks
     }, older);
   });
   const { page } = opened;
-  await verseNumber(page, 1).tap();
+  await openVerseSheet(page, 1);
   const range = role(page, "verse-range");
   await expect(range).toBeVisible();
   await expect(role(page, "verse-range-count")).toHaveText("1 verš");
@@ -182,7 +182,7 @@ test("a selected range goes into a new sermon as one item, and the next add asks
   expect((await sermonOf(older)).items).toHaveLength(1);
 
   // The next add asks again; the new sermon is now the one marked.
-  await verseNumber(page, 12).tap();
+  await openVerseSheet(page, 12);
   await role(page, "verse-add-to-sermon").tap();
   await expect(sheet).toBeVisible();
   await expect(addRow(page, id)).toContainText("naposledy");
@@ -197,7 +197,7 @@ test("a sermon deleted while the sheet is open: the tap says so and its row goes
   const gone = await newSermon("Zmazaná medzitým");
   const opened = await openStudy(browser, baseURL, PHONE_390);
   const { page } = opened;
-  await verseNumber(page, 2).tap();
+  await openVerseSheet(page, 2);
   await role(page, "verse-add-to-sermon").tap();
   await expect(addRow(page, gone)).toBeVisible();
   const deleted = await fetch(`${baseURL}/bible/sermons/${gone}`, { method: "DELETE" });
@@ -275,7 +275,7 @@ test("the last sermon is only marked in the sheet, never chosen, and Späť take
     }, id);
   });
   const { page } = opened;
-  await verseNumber(page, 2).tap();
+  await openVerseSheet(page, 2);
   await role(page, "verse-add-to-sermon").tap();
   // #936 (owner 2026-11-12): "Musí mi vždy dať na výber" — nothing is added
   // before the preacher picks.
@@ -548,7 +548,7 @@ test("Späť on an added verse reaches the open editor", async ({ browser }) => 
     }, id);
   });
   const { page } = opened;
-  await verseNumber(page, 2).tap();
+  await openVerseSheet(page, 2);
   await role(page, "verse-add-to-sermon").tap();
   await addRow(page, id).tap();
   await expect(role(page, "study-notice-undo")).toBeVisible();

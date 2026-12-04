@@ -28,6 +28,7 @@ import {
   settled,
   verse,
   verseOffset,
+  openVerseSheet,
 } from "./study-support";
 
 test.describe.configure({ timeout: 180_000 });
@@ -577,7 +578,7 @@ test("a copy of a tagged verse stays the plain text", async ({ browser }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await role(page, "study-numbers").tap();
   await expect(word(page, 1, 2).locator('[data-role="study-strongs-badge"]')).toBeVisible();
-  await verse(page, 1).locator('[data-role="study-verse-number"]').tap();
+  await openVerseSheet(page, 1);
   await role(page, "verse-copy").tap();
   await expect(role(page, "study-notice")).toHaveText("Skopírované");
   const copied = await page.evaluate(() => navigator.clipboard.readText());

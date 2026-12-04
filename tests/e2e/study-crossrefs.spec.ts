@@ -13,7 +13,7 @@ import {
   stopServer,
   type ServerHandle,
 } from "./support";
-import { expectChapter, finish, openStudy, verse, verseNumber } from "./study-support";
+import { expectChapter, finish, openStudy, verse, openVerseSheet, verseNumber } from "./study-support";
 
 test.describe.configure({ timeout: 180_000 });
 
@@ -36,7 +36,7 @@ const JOHN_3 = "/ui/study?t=slk-seb&p=JHN.3";
 const items = (page: Page): Locator => page.locator('[data-role="crossref-item"]');
 
 async function openReferences(page: Page, verse: number): Promise<void> {
-  await verseNumber(page, verse).tap();
+  await openVerseSheet(page, verse);
   await expect(page.locator('[data-role="verse-crossrefs"]')).toHaveText(/Odkazy \(\d+\)/);
   await page.locator('[data-role="verse-crossrefs"]').tap();
   await expect(items(page).first()).toBeVisible();
@@ -118,7 +118,7 @@ test("a failed list says why and retries inline", async ({ browser }) => {
     failed = true;
     await route.fulfill({ status: 200, contentType: "application/json", body: "not-json" });
   });
-  await verseNumber(page, 16).tap();
+  await openVerseSheet(page, 16);
   await page.locator('[data-role="verse-crossrefs"]').tap();
   const card = page.locator('[data-role="crossref-error"]');
   await expect(card).toContainText("Nepodarilo sa načítať");
