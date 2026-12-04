@@ -25,7 +25,7 @@ pub const CONTEXT_VAR: &str = "PRESENTER_LISTEN_GEMINI_CONTEXT";
 /// Gemini Live's WebSocket (`BidiGenerateContent`, API v1beta).
 pub const DEFAULT_URL: &str = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent";
 /// FINDING R2 (#999): the only Gemini model that translates continuously.
-pub const DEFAULT_MODEL: &str = "gemini-3.5-live-translate-preview";
+pub const DEFAULT_MODEL: &str = "gemini-4-live-translate";
 /// `pulpit` (#852 28.11): whichever handheld speaks — the preacher, a guest
 /// or his interpreter — with no switch to set; Gemini detects the language.
 pub const DEFAULT_SOURCE_MIC: &str = presenter_core::listen::mics::PULPIT_MIC_ID;
@@ -141,7 +141,7 @@ mod tests {
         assert!(defaults
             .url
             .starts_with("wss://generativelanguage.googleapis.com/ws/"));
-        assert_eq!(defaults.model, "gemini-3.5-live-translate-preview");
+        assert_eq!(defaults.model, "gemini-4-live-translate");
         assert_eq!(defaults.key, None);
         assert_eq!(defaults.source_mic, "pulpit");
 

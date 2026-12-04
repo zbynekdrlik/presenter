@@ -71,7 +71,7 @@ basis of the 15 s stall rule).
 | | |
 |---|---|
 | Provider | Google Gemini Live API (WebSocket `BidiGenerateContent`, v1beta) |
-| Model | `gemini-3.5-live-translate-preview` (`PRESENTER_LISTEN_GEMINI_MODEL`; a preview id churns) |
+| Model | `gemini-4-live-translate` (`PRESENTER_LISTEN_GEMINI_MODEL`; a preview id churns) |
 | Credential | GitHub secret `LISTEN_GEMINI_API_KEY` → the same deploy step and `listen.env` → `PRESENTER_LISTEN_GEMINI_API_KEY`. Sent only as `x-goog-api-key` on the upgrade request. |
 | Code | server `listen/translate/`; wire, prices and measurements: `.claude/rules/listen-guest-translate.md` |
 | Live gate | the same one, below; it does not prove a balance either |

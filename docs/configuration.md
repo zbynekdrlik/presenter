@@ -263,7 +263,7 @@ plays the sermon translated into the guest's language. Read once at startup; an 
 | Variable | Default | Purpose |
 | -------- | ------- | ------- |
 | `PRESENTER_LISTEN_GEMINI_API_KEY` | unset | The Gemini API key, sent only as the `x-goog-api-key` header of the WebSocket upgrade. Unset → guests are refused ("Translation is not set up here"). Deployed from `listen.env`. |
-| `PRESENTER_LISTEN_GEMINI_MODEL` | `gemini-3.5-live-translate-preview` | The Live Translate model id. |
+| `PRESENTER_LISTEN_GEMINI_MODEL` | `gemini-4-live-translate` | The Live Translate model id. |
 | `PRESENTER_LISTEN_GEMINI_URL` | Gemini Live `BidiGenerateContent` (v1beta) | Tests point it at a fake; the E2E harness defaults it to `ws://127.0.0.1:9` with no key. |
 | `PRESENTER_LISTEN_GEMINI_CONTEXT` | the built-in church context | The setup's `systemInstruction` — the translation context the model gets (glossary, terminology, register). The default says it is a live sermon at "Newlevel Church" (also written "New Level Church") and that the name stays "Newlevel Church" in every language; another site sets its own text (a systemd drop-in). Proven on Slovak speech (#999 L6c): without it the model writes "New Level Church", once "New Level Chair", and translates "zbor" as a choir. |
 | `PRESENTER_LISTEN_GUEST_MIC` | `pulpit` | The mic whose 20 ms chunks are translated. `pulpit` (#852) forwards exactly one voiced Dante handheld at a time — it stays on the one speaking until it has been quiet 2 s, then takes the loudest other voiced one; never a mix (a guest and his interpreter on two handhelds). It exists whenever the box has Dante mics; a box without Dante names a mic id (dev: a VBAN mic). |
@@ -287,7 +287,7 @@ Actions variables — a line pair per key that is set:
 PRESENTER_LISTEN_SONIOX_API_KEY=<LISTEN_SONIOX_API_KEY secret>
 PRESENTER_LISTEN_SONIOX_MODEL=<LISTEN_SONIOX_MODEL variable, default stt-rt-v6>
 PRESENTER_LISTEN_GEMINI_API_KEY=<LISTEN_GEMINI_API_KEY secret>
-PRESENTER_LISTEN_GEMINI_MODEL=<LISTEN_GEMINI_MODEL variable, default gemini-3.5-live-translate-preview>
+PRESENTER_LISTEN_GEMINI_MODEL=<LISTEN_GEMINI_MODEL variable, default gemini-4-live-translate>
 ```
 
 The units (`presenter.service`, `presenter-dev.service`, `presenter-prba.service`)
