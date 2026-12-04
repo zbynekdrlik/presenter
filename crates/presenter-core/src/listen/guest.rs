@@ -31,8 +31,8 @@ pub fn guest_language(code: &str) -> Option<(&'static str, &'static str)> {
     GUEST_LANGUAGES.iter().copied().find(|(c, _)| *c == code)
 }
 
-/// Google's prices of `gemini-3.5-live-translate-preview` in billionths of a
-/// dollar, read on aistudio.google.com/docs/pricing on 30.11.2026: $3.50 in
+/// Google's prices of `gemini-4-live-translate` (same as 3.5) in billionths of a
+/// dollar, read on aistudio.google.com/docs/pricing on 30.11.2026 (gemini-4 checked 4.12.2026): $3.50 in
 /// and $21.00 out per 1M audio tokens, 25 tokens per second of audio. The one
 /// place for them (#999 C1): the server's meter and the page's hourly price.
 /// Another model (`PRESENTER_LISTEN_GEMINI_MODEL`) or a new price list changes

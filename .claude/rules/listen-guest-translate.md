@@ -21,7 +21,7 @@ paths:
 A guest who does not understand Slovak opens the guests' own hostname (SNV: `listen.newlevel.media`,
 ROZHODNUTÉ 27.11 — never a path like `/poslech`) on their own phone, picks a language and hears the
 sermon translated live, with the text on screen. Design: #999 comment "DESIGN D1";
-engine: "FINDING R2" (`gemini-3.5-live-translate-preview`, 3.2–3.6 s phrase-end lag EN/DE).
+engine: "FINDING R2" (`gemini-3.5-live-translate-preview`, 3.2–3.6 s phrase-end lag EN/DE); since R3 (#1033, 4.12.2026) `gemini-4-live-translate` — better quality in EN/DE/HU, start ~1.7 s, HU keeps speaking through pauses (+1–2 s content lag).
 
 ## The wire (raw probes 2026-11-27, no SDK — `listen/translate/wire.rs`)
 
