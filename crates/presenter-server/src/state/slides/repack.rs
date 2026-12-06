@@ -27,7 +27,7 @@ use std::collections::{HashMap, HashSet};
 
 use super::compose::SlideDraft;
 use super::verse_split::{part_letter, split_verse};
-use super::verse_text::{metadata_verse_numbers, read_verse_text, VerseSegment};
+use super::verse_text::{metadata_verse_numbers, read_verse_text, KnownVerses, VerseSegment};
 
 /// The result of re-packing one presentation's slides.
 #[derive(Debug, Clone, PartialEq)]
@@ -179,7 +179,7 @@ fn read_verse_slide(slide: &BiblePresentationSlide) -> Option<Vec<(VerseLine, Op
     if main.trim().is_empty() {
         return None;
     }
-    let lines: Vec<VerseLine> = read_verse_text(main, &metadata_verses(slide))?
+    let lines: Vec<VerseLine> = read_verse_text(main, KnownVerses::Exact(&metadata_verses(slide)))?
         .into_iter()
         .map(VerseLine::from)
         .collect();
@@ -198,7 +198,7 @@ fn read_verse_slide(slide: &BiblePresentationSlide) -> Option<Vec<(VerseLine, Op
     let secondary_lines = if secondary.trim().is_empty() {
         Vec::new()
     } else {
-        read_verse_text(secondary, &numbers)?
+        read_verse_text(secondary, KnownVerses::MaySkip(&numbers))?
     };
     for parsed in secondary_lines {
         if translations

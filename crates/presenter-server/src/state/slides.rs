@@ -26,7 +26,9 @@ pub(crate) use compose::{
 };
 pub(crate) use edit_ops::PasteSlidesError;
 pub(crate) use repack::repack_bible_slides;
-pub(crate) use verse_text::{metadata_verse_numbers, read_verse_text, VERSE_SEPARATOR};
+pub(crate) use verse_text::{
+    metadata_verse_numbers, read_verse_text, KnownVerses, VERSE_SEPARATOR,
+};
 
 #[cfg(test)]
 mod repack_tests;

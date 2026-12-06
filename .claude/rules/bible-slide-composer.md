@@ -40,19 +40,20 @@ was a blank line). One constant `state/slides/verse_text.rs::VERSE_SEPARATOR`. T
 one character exactly like the newline did, so no slide split changed
 (`separator_tests.rs::the_space_counts_like_the_newline_did_so_the_splits_stay`).
 
-Reading a slide text back goes through ONE parser, `verse_text::read_verse_text(text, expected)`
+Reading a slide text back goes through ONE parser, `verse_text::read_verse_text(text, known)`
 (re-pack, the sermon outage fallback `stored_verse_lines`): a text with `\n` is the old format
-(one verse per line, blank lines skipped); otherwise the markers ` N. ` are searched in verse
-order. With `expected` (the slide's metadata verses via `metadata_verse_numbers`; the main text's
-numbers for the translation) naming the first verse, ONLY its later numbers are markers, whichever
-comes first in the text (a sermon's struck verse, a translation's missing verse is stepped over);
-a list that does not name the first verse is stale and ignored → `N+1`. A part (`16a. `) is always
-alone. NEVER a bare `\d+\. ` split: "v 12. mesiaci" inside a verse is text. Where the next verse's
-number also stands inside the verse before it, the occurrence after punctuation wins
-(`… prišli. 12. Na`), else the earliest — the words are identical either way, only the boundary
-moves (`a_number_with_a_dot_inside_a_verse_keeps_every_word`). A re-pack rewrites old newline
-slides with spaces; stored slides are NOT converted otherwise (a re-pack runs after a limit
-change, a sermon regenerates on its next write).
+(one verse per line, blank lines skipped); otherwise the markers ` N. ` are searched in verse order
+by `KnownVerses`: a MAIN text = `Exact(metadata_verse_numbers)` — only the list's NEXT number is a
+marker (a sermon's struck verse 2 or a later "13. " inside verse 11 is text); if it is not in the
+text the list is stale and the rest reads `N+1`. A TRANSLATION = `MaySkip(main numbers)` — the
+list's later numbers in list order, the nearest one present wins (a translation may lack a verse).
+`Unknown` (no metadata, or a list not naming the first verse) = `N+1`. A part (`16a. `) is always
+alone. NEVER a bare `\d+\. ` split. Where the next number also stands inside the verse before it,
+the occurrence after punctuation wins (`… prišli. 12. Na`), else the earliest — the words are
+identical either way, only the boundary moves (`a_number_with_a_dot_inside_a_verse_keeps_every_word`,
+`a_later_verse_number_inside_a_verse_keeps_the_real_next_verse`). A re-pack rewrites old newline
+slides with spaces; stored slides are NOT converted otherwise (a re-pack runs after a limit change,
+a sermon regenerates on its next write).
 
 ## The limit is a HARD maximum — a verse that does not fit is split (#1026)
 

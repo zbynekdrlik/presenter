@@ -245,3 +245,32 @@ fn a_number_with_a_dot_inside_a_verse_keeps_every_word() {
         assert_eq!(mains(&back.slides), vec![main], "limit {limit}");
     }
 }
+
+#[test]
+fn a_later_verse_number_inside_a_verse_keeps_the_real_next_verse() {
+    // Review of f89e3c42: "13. " inside verse 11 must not swallow verse 12.
+    let slides = vec![stored(
+        "11. In the 13. year he came. 12. b 13. c",
+        "",
+        &[11, 12, 13],
+    )];
+    let repacked = repack_bible_slides(&slides, 30);
+    assert_eq!(
+        mains(&repacked.slides),
+        vec!["11. In the 13. year he came.", "12. b 13. c"]
+    );
+    let verses: Vec<Vec<u16>> = repacked
+        .slides
+        .iter()
+        .map(|s| {
+            s.metadata
+                .as_ref()
+                .unwrap()
+                .verses
+                .iter()
+                .map(|v| v.start)
+                .collect()
+        })
+        .collect();
+    assert_eq!(verses, vec![vec![11], vec![12, 13]]);
+}

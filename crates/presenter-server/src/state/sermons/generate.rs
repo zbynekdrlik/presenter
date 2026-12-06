@@ -22,7 +22,8 @@ use presenter_persistence::{SermonItemRecord, SermonRecord};
 use uuid::Uuid;
 
 use super::super::slides::{
-    compose_bible_slides_labelled, metadata_verse_numbers, read_verse_text, SlideLabels,
+    compose_bible_slides_labelled, metadata_verse_numbers, read_verse_text, KnownVerses,
+    SlideLabels,
 };
 use super::super::AppState;
 
@@ -208,13 +209,14 @@ struct StoredLine {
     continues: bool,
 }
 
-/// The verses of a stored slide text: one per line (before #1039) or joined
-/// by one space, read in the order of `verses` (the slide's metadata) so a
-/// number with a dot inside a verse never starts one (`read_verse_text`).
+/// The verses of a stored slide's TRANSLATION text: one per line (before
+/// #1039) or joined by one space, read in the order of `verses` (the slide's
+/// metadata; a translation may lack one of them) so a number with a dot
+/// inside a verse never starts one (`read_verse_text`).
 /// A text that is not verses throughout reads as none: the server writes
 /// these slides itself, so that is no stored sermon line.
 fn stored_verse_lines(text: &str, verses: &[u32]) -> Vec<StoredLine> {
-    read_verse_text(text, verses)
+    read_verse_text(text, KnownVerses::MaySkip(verses))
         .unwrap_or_default()
         .into_iter()
         .filter_map(|segment| {
