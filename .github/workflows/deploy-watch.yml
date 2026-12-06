@@ -1,0 +1,50 @@
+name: Deploy watch
+
+# #1038: every site deploy.yml deploys (SNV, PRBA) runs main's version, or someone is told.
+# On 2026-12-04 SNV's deploy failed because the rig was packed (no answer to ssh-keyscan);
+# nothing retried it, nothing reported it, and SNV ran v0.4.414 at a service two days later.
+# scripts/ci/deploy_watch.py reads each site's /healthz version: a site that answers with an
+# older version gets deploy.yml dispatched on main (at most 3 times per main commit, never
+# while a Deploy run is queued or running); a site that is behind, ahead or offline after a
+# failed deploy gets ONE open issue "Deploy watch: <SITE> is not on main's version", which
+# the watch closes itself once the site runs main's version.
+# NEVER PP: PP is deployed only by a GitHub Release the owner asks for (release.yml); the
+# watch only ever dispatches deploy.yml, whose sites are SNV and PRBA.
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  # A failed Deploy on main is reported within a minute, not at the next tick.
+  workflow_run:
+    workflows: [Deploy]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-watch
+  cancel-in-progress: false
+
+permissions:
+  actions: write
+  issues: write
+  contents: read
+
+jobs:
+  watch:
+    name: Sites on main's version
+    # The one runner that reaches SNV on the LAN and PRBA over tailscale. No SSH, no secret.
+    runs-on: self-hosted
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+
+      - name: Compare each site with main and redeploy or report
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 scripts/ci/deploy_watch.py --cargo-toml Cargo.toml \
+            --main-sha "$(git rev-parse HEAD)" --commit-time "$(git log -1 --format=%ct)"

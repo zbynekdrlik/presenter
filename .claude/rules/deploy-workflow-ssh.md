@@ -8,6 +8,8 @@ paths:
   - ".github/workflows/import-data.yml"
   - "scripts/ci/check_deploy_workflows.py"
   - "scripts/deploy/ensure_cloudflared.sh"
+  - ".github/workflows/deploy-watch.yml"
+  - "scripts/ci/deploy_watch.py"
 ---
 
 # Deploy workflow SSH alias safety (#795)
@@ -214,3 +216,33 @@ the PREVIOUS job's alias — SNV prod (10.77.9.205). Harmless only because auth 
   for dev runs as the DB file's OWNER (`sudo -n -u "$(stat -c %U …)"`) — never as root (a -wal/-shm
   created by root locks the service out) and never as newlevel (no write on the -shm). A command
   run via `sudo -u` starts with `cd /` (the deploy user's home may be closed to the service user).
+
+## Deploy watch (#1038)
+
+- **`deploy-watch.yml` (every 15 min + after every Deploy run on main + by hand, self-hosted runner)
+  runs `scripts/ci/deploy_watch.py`**: each site of `SITES` (SNV, PRBA = exactly deploy.yml's
+  `deploy` / `deploy-prba`, pinned by `test_deploy_watch.py`) is read at `/healthz` and compared
+  with main's `[workspace.package].version`. Why: 2026-12-04 SNV's deploy failed on an offline
+  (packed) rig and SNV ran an old build at the next service with nobody told.
+- **Answers with an older version → `deploy.yml` dispatched on `main`**, never while a Deploy run is
+  queued / running or main's commit has no Deploy run yet (waited for at most 30 min after the
+  commit: a dropped push event or `[skip ci]` must not hide a stale site), at most 3
+  bot dispatches per main commit (then reported "retry limit"). Main's version but the last deploy of
+  main's commit failed for the site (a commit that kept the version) counts as behind too.
+  **Newer than main → reported, never redeployed** (a redeploy would be a rollback). `deploy.yml`
+  redeploys and restarts EVERY site, so while any site is `ahead` / `unknown-version` a behind site's
+  dispatch is HELD and reported (`behind-held`): it would roll the other site back.
+  **No answer → reported only when the latest finished Deploy run of main's commit did not deploy
+  the site** (an offline site that was deployed is just switched off); the first tick that gets an
+  answer redeploys it.
+- **NEVER PP.** PP is deployed only by a GitHub Release the owner asks for; the watch's only action
+  is `POST …/workflows/deploy.yml/dispatches {"ref":"main"}`. Adding a site to deploy.yml means
+  adding it to `SITES` (the test fails otherwise); never add release.yml's PP.
+- **Report = ONE open issue per site, `Deploy watch: <SITE> is not on main's version`** (created by
+  `github-actions[bot]`), commented only when the state changes (the state key sits in a
+  `<!-- deploy-watch-state: … -->` marker of the body), closed by the watch once the site runs main's
+  version (an offline site whose deploy succeeded closes only a `behind` / `offline-failed` report).
+  `/healthz` text reaches a `::warning::` and the issue only when it is `[0-9A-Za-z.+_-]{1,40}`. Don't close it by hand while the site is still behind: the next tick reopens a new one.
+- A site behind/offline is NOT a failure of the watch (exit 0 + `::warning::`); an error of the
+  watch itself (GitHub API, Cargo.toml) is (exit 1). Local check without writes:
+  `GH_TOKEN=$(gh auth token) GITHUB_REPOSITORY=zbynekdrlik/presenter python3 scripts/ci/deploy_watch.py --cargo-toml Cargo.toml --main-sha $(git rev-parse origin/main) --commit-time $(git log -1 --format=%ct origin/main) --dry-run`.
