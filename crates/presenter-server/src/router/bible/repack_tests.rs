@@ -123,7 +123,7 @@ async fn repack_changes_active_plain_presentations_only() {
     assert_eq!(reported[0]["changed"], true);
     assert_eq!(
         mains(&state, plain).await,
-        ["1. Prvý verš.\n2. Druhý verš.\n3. Tretí verš."]
+        ["1. Prvý verš. 2. Druhý verš. 3. Tretí verš."]
     );
     let untouched = ["1. Prvý verš.", "2. Druhý verš.", "3. Tretí verš."];
     assert_eq!(mains(&state, archived).await, untouched);

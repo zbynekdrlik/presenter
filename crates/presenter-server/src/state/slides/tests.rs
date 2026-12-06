@@ -306,7 +306,7 @@ fn compose_bible_slides_counts_diacritics_as_one_character() {
         test_passage("1 Ján", 1, 1, "čšžťďňľôäáé"),
         test_passage("1 Ján", 1, 2, "ČŠŽŤĎŇĽÔÄÁÉ"),
     ];
-    let joined = format!("1. {}\n2. {}", passages[0].text, passages[1].text);
+    let joined = format!("1. {} 2. {}", passages[0].text, passages[1].text);
     assert_eq!(joined.chars().count(), 29);
     assert!(joined.len() > 30, "the bytes must exceed the limit");
 
@@ -430,7 +430,7 @@ fn compose_items_second_verse_exactly_at_limit_stays_on_one_slide() {
     let items = vec![verse(1, "aaaaaa"), verse(2, "bbbbbbb")];
     let slides = compose_bible_items_into_slides(&items, 20);
     assert_eq!(slides.len(), 1, "prospective == limit must NOT overflow");
-    assert_eq!(slides[0].main, "1. aaaaaa\n2. bbbbbbb");
+    assert_eq!(slides[0].main, "1. aaaaaa 2. bbbbbbb");
 }
 
 #[test]
@@ -452,7 +452,7 @@ fn compose_items_counts_diacritics_as_one_character() {
     let items = vec![verse(1, "čšžťďňľôäáé"), verse(2, "ČŠŽŤĎŇĽÔÄÁÉ")];
     let slides = compose_bible_items_into_slides(&items, 30);
     assert_eq!(slides.len(), 1);
-    assert_eq!(slides[0].main, "1. čšžťďňľôäáé\n2. ČŠŽŤĎŇĽÔÄÁÉ");
+    assert_eq!(slides[0].main, "1. čšžťďňľôäáé 2. ČŠŽŤĎŇĽÔÄÁÉ");
 }
 
 #[test]
@@ -636,7 +636,7 @@ fn compose_items_same_number_fragment_that_still_fits_stays_with_earlier_verse()
     let items = vec![verse(1, "alpha"), verse(2, "beta"), verse(2, "gamma")];
     let slides = compose_bible_items_into_slides(&items, 320);
     assert_eq!(slides.len(), 1);
-    assert_eq!(slides[0].main, "1. alpha\n2. beta gamma");
+    assert_eq!(slides[0].main, "1. alpha 2. beta gamma");
     assert_eq!(slides[0].main_reference, "Ján 1:1-2 (SEB)");
 }
 
@@ -647,7 +647,7 @@ fn compose_items_merge_fragment_exactly_at_limit_stays_on_one_slide() {
     // = 8, lines = 2). A verse-2 fragment of 10 chars gives prospective =
     // 8 + (2-1) + 1 + 10 = 20 == limit → does NOT overflow → all three stay on
     // ONE slide. Kills the `+`/`-` arithmetic and `> -> >=` mutants on
-    // would_overflow_merge. Final main = "1. a\n2. b cccccccccc" (20 bytes).
+    // would_overflow_merge. Final main = "1. a 2. b cccccccccc" (20 bytes).
     let items = vec![verse(1, "a"), verse(2, "b"), verse(2, "cccccccccc")];
     let slides = compose_bible_items_into_slides(&items, 20);
     assert_eq!(
@@ -655,7 +655,7 @@ fn compose_items_merge_fragment_exactly_at_limit_stays_on_one_slide() {
         1,
         "merge prospective == limit must NOT overflow"
     );
-    assert_eq!(slides[0].main, "1. a\n2. b cccccccccc");
+    assert_eq!(slides[0].main, "1. a 2. b cccccccccc");
     assert_eq!(slides[0].main.len(), 20);
 }
 
@@ -1136,7 +1136,7 @@ fn a_split_verse_has_slides_of_its_own_and_packing_continues_after_it() {
     assert_eq!(part_letters(&mains[1..3]), vec!["16a", "16b"]);
     assert_eq!(
         mains[3],
-        "17. For God sent not his Son.\n18. He that believeth is not condemned."
+        "17. For God sent not his Son. 18. He that believeth is not condemned."
     );
     for main in &mains {
         assert!(main.chars().count() <= 80, "{main}");
@@ -1150,11 +1150,11 @@ fn packing_whole_verses_up_to_the_limit_is_unchanged() {
         kjv_passage(2, "bbbb"),
         kjv_passage(3, "cccc"),
     ];
-    // "1. aaaa\n2. bbbb" = 15 characters: two verses fit 15, the third does not.
+    // "1. aaaa 2. bbbb" = 15 characters (#1039: one space between verses): two verses fit 15, the third does not.
     let slides = compose_kjv(&passages, 15);
     assert_eq!(
         mains_of(&slides),
-        vec!["1. aaaa\n2. bbbb".to_string(), "3. cccc".to_string()]
+        vec!["1. aaaa 2. bbbb".to_string(), "3. cccc".to_string()]
     );
 }
 

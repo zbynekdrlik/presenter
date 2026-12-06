@@ -152,7 +152,7 @@ test("a changed character limit can be applied to the saved presentations", asyn
     "Prezentácie upravené na limit 200: zmenené",
   );
   await expect(repack).toHaveCount(0);
-  expect(await slideMains(id)).toEqual([VERSES.join("\n")]);
+  expect(await slideMains(id)).toEqual([VERSES.join(" ")]);
 
   await page.locator('[data-role="bible-tab"][data-tab="prepared"]').click();
   const card = page.locator(

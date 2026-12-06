@@ -200,12 +200,12 @@ async fn the_secondary_line_has_the_full_kept_verses_and_its_own_book() {
     assert_eq!(slide.main_reference, "Hebrejom 11:1a, 3 (SEB)");
     assert_eq!(
         slide.main.value(),
-        "1. Viera je zárukou toho, v čo dúfame\n3. Vierou poznávame, že svety vznikli Božím slovom."
+        "1. Viera je zárukou toho, v čo dúfame 3. Vierou poznávame, že svety vznikli Božím slovom."
     );
     assert_eq!(slide.secondary_reference, "Hebrews 11:1, 3 (KJV)");
     assert_eq!(
         slide.secondary.value(),
-        format!("1. {}\n3. {}", KJV[0], KJV[2])
+        format!("1. {} 3. {}", KJV[0], KJV[2])
     );
 }
 
@@ -1099,7 +1099,7 @@ async fn an_outage_keeps_the_secondary_line_stored_earlier() {
     assert_eq!(generated.warnings, Vec::<String>::new());
     assert_eq!(
         generated.slides[0].secondary.value(),
-        format!("1. {}\n2. {}", KJV[0], KJV[1])
+        format!("1. {} 2. {}", KJV[0], KJV[1])
     );
     assert_eq!(
         generated.slides[0].secondary_reference,
