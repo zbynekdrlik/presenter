@@ -25,6 +25,7 @@ pub use study_sources::{CrossReference, LexiconEntry, StudySource};
 pub use translation::{
     BibleBookChapterSummary, BibleBroadcast, BibleIngestionBatch, BibleIngestionError,
     BiblePassage, BiblePreferences, BiblePreferencesDraft, BibleSlideOutput, BibleTranslation,
+    CHARACTER_LIMIT_RANGE,
 };
 
 #[cfg(test)]

@@ -106,11 +106,16 @@ async function openSettings(page: Page): Promise<void> {
   await page.locator('[data-role="bible-tab"][data-tab="settings"]').click();
 }
 
+/** Save `limit` and wait until the save task has FINISHED (`data-saves`
+ * counts finished saves, after the re-pack offer is decided). */
 async function saveLimit(page: Page, limit: number): Promise<void> {
+  const group = page.locator('[data-bible-panel="settings"] [data-saves]');
+  const before = Number(await group.getAttribute("data-saves"));
   const field = page.locator('[data-role="char-limit"]');
   await field.fill(String(limit));
   await field.dispatchEvent("change");
   await page.locator('[data-role="save-preferences"]').click();
+  await expect(group).toHaveAttribute("data-saves", String(before + 1));
   await expect(page.locator('[data-role="toast"]')).toContainText(
     "Nastavenie uložené",
   );
@@ -137,6 +142,10 @@ test("a changed character limit can be applied to the saved presentations", asyn
   await expect(repack).toHaveText(`Použiť aj na prezentácie (${count})`);
   expect(await slideMains(id)).toEqual(VERSES);
 
+  // A limit typed but not saved: the button still applies the SAVED one.
+  const field = page.locator('[data-role="char-limit"]');
+  await field.fill("30");
+  await field.dispatchEvent("change");
   await repack.click();
 
   await expect(page.locator('[data-role="toast"]')).toContainText(

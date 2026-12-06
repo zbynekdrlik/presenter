@@ -19,10 +19,10 @@
 
 use presenter_core::slide::{BibleSlideMetadata, BibleSlideVerseRef};
 use presenter_core::{BiblePresentationSlide, BibleSlideId, SlideText};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use super::compose::SlideDraft;
-use super::verse_split::split_verse;
+use super::verse_split::{part_letter, split_verse};
 
 /// The result of re-packing one presentation's slides.
 #[derive(Debug, Clone, PartialEq)]
@@ -54,6 +54,8 @@ struct PackedSlide {
     main: String,
     translation: String,
     verses: Vec<(u16, u16)>,
+    /// The letter of a split verse's part (`a`, `b`, …).
+    part: Option<String>,
 }
 
 /// Re-pack `slides` (one presentation, in order) to `character_limit`.
@@ -77,7 +79,8 @@ pub(crate) fn repack_bible_slides(
             out.extend(run.iter().cloned());
         } else {
             changed = true;
-            out.extend(rebuild_slides(run, packed));
+            let per_slide = names_own_verses(slides, index, run_end);
+            out.extend(rebuild_slides(run, packed, per_slide));
         }
         index = run_end;
     }
@@ -141,13 +144,27 @@ fn read_verse_slide(slide: &BiblePresentationSlide) -> Option<Vec<(VerseLine, Op
         .split('\n')
         .map(parse_verse_line)
         .collect::<Option<_>>()?;
+    // A label twice on one slide (an operator paste) would pair a
+    // translation with the wrong line or drop one: keep such a slide as is.
+    let mut keys = HashSet::new();
+    if !lines
+        .iter()
+        .all(|l| keys.insert((l.number, l.letter.as_str())))
+    {
+        return None;
+    }
     let mut translations: HashMap<(u32, String), String> = HashMap::new();
     for line in slide.secondary.value().split('\n') {
         if line.trim().is_empty() {
             continue;
         }
         let parsed = parse_verse_line(line)?;
-        translations.insert((parsed.number, parsed.letter), parsed.text);
+        if translations
+            .insert((parsed.number, parsed.letter), parsed.text)
+            .is_some()
+        {
+            return None;
+        }
     }
     let known = translations
         .keys()
@@ -228,10 +245,13 @@ fn pack_passage(run: &[BiblePresentationSlide], limit: usize) -> Vec<PackedSlide
                 verse.translation.as_deref(),
                 limit,
             );
-            for part in parts {
+            for (index, part) in parts.into_iter().enumerate() {
                 let mut part_draft = SlideDraft::default();
                 part_draft.push(&part.main, part.translation.as_deref(), (span, span));
                 flush(&mut packed, &mut part_draft);
+                if let Some(slide) = packed.last_mut() {
+                    slide.part = Some(part_letter(index));
+                }
             }
             continue;
         }
@@ -253,6 +273,7 @@ fn flush(packed: &mut Vec<PackedSlide>, draft: &mut SlideDraft) {
         main: draft.main,
         translation: draft.translation,
         verses: draft.verses,
+        part: None,
     });
 }
 
@@ -264,10 +285,14 @@ fn same_texts(run: &[BiblePresentationSlide], packed: &[PackedSlide]) -> bool {
 }
 
 /// The passage's new slides: the references and the metadata of its first
-/// slide (with each slide's own verses), the old ids reused in order.
+/// slide (with each slide's own verses), the old ids reused in order. With
+/// `per_slide` (a whole-chapter preview saved slide by slide, #1028) each
+/// new slide's labels name its own verses (`4:14`, `4:14a`), never the
+/// verses of the slide it was split from.
 fn rebuild_slides(
     run: &[BiblePresentationSlide],
     packed: Vec<PackedSlide>,
+    per_slide: bool,
 ) -> Vec<BiblePresentationSlide> {
     let Some(template) = run.first() else {
         return Vec::new();
@@ -275,29 +300,115 @@ fn rebuild_slides(
     packed
         .into_iter()
         .enumerate()
-        .map(|(index, slide)| BiblePresentationSlide {
-            id: run.get(index).map_or_else(BibleSlideId::new, |old| old.id),
-            order: 0,
-            // Stored words re-packed, not new text: a packed slide is within
-            // the limit (≤ 4000, the Prepared page), so it never trips the cap.
-            main: SlideText::from_stored_unchecked(slide.main),
-            main_reference: template.main_reference.clone(),
-            secondary: SlideText::from_stored_unchecked(slide.translation),
-            secondary_reference: template.secondary_reference.clone(),
-            metadata: template
-                .metadata
-                .as_ref()
-                .map(|metadata| with_verses(metadata, &slide.verses)),
+        .map(|(index, slide)| {
+            let suffix = per_slide.then(|| packed_suffix(&slide));
+            let label = |label: &str| match &suffix {
+                Some(suffix) => with_suffix(label, suffix),
+                None => label.to_string(),
+            };
+            BiblePresentationSlide {
+                id: run.get(index).map_or_else(BibleSlideId::new, |old| old.id),
+                order: 0,
+                main_reference: label(&template.main_reference),
+                secondary_reference: label(&template.secondary_reference),
+                metadata: template
+                    .metadata
+                    .as_ref()
+                    .map(|metadata| BibleSlideMetadata {
+                        verses: slide
+                            .verses
+                            .iter()
+                            .map(|(start, end)| BibleSlideVerseRef::new(*start, *end))
+                            .collect(),
+                        main_reference_label: metadata.main_reference_label.as_deref().map(label),
+                        translation_reference_label: metadata
+                            .translation_reference_label
+                            .as_deref()
+                            .map(label),
+                        ..metadata.clone()
+                    }),
+                // Stored words re-packed, not new text: a packed slide is
+                // within the limit (≤ 4000, the Prepared page).
+                main: SlideText::from_stored_unchecked(slide.main),
+                secondary: SlideText::from_stored_unchecked(slide.translation),
+            }
         })
         .collect()
 }
 
-fn with_verses(metadata: &BibleSlideMetadata, verses: &[(u16, u16)]) -> BibleSlideMetadata {
-    BibleSlideMetadata {
-        verses: verses
-            .iter()
-            .map(|(start, end)| BibleSlideVerseRef::new(*start, *end))
-            .collect(),
-        ..metadata.clone()
+/// The verse part of a reference label: `"Nehemiáš 4:14-16 (ROH)"` → `14-16`.
+fn label_suffix(label: &str) -> Option<&str> {
+    let colon = label.rfind(':')?;
+    let end = label[colon..].find(" (").map_or(label.len(), |i| colon + i);
+    Some(&label[colon + 1..end])
+}
+
+/// `label` naming `suffix` instead of its own verses; unchanged when it has
+/// no `chapter:verses` part.
+fn with_suffix(label: &str, suffix: &str) -> String {
+    match (label.rfind(':'), label_suffix(label)) {
+        (Some(colon), Some(old)) => {
+            let rest = &label[colon + 1 + old.len()..];
+            format!("{}{suffix}{rest}", &label[..=colon])
+        }
+        _ => label.to_string(),
     }
+}
+
+/// The verses a packed slide names: `14`, `14-16`, `14a`.
+fn packed_suffix(slide: &PackedSlide) -> String {
+    let start = slide.verses.first().map_or(0, |v| v.0);
+    let end = slide.verses.last().map_or(start, |v| v.1);
+    match &slide.part {
+        Some(letter) => format!("{start}{letter}"),
+        None if end > start => format!("{start}-{end}"),
+        None => start.to_string(),
+    }
+}
+
+/// Whether the run `start..end` is one slide of a passage saved slide by
+/// slide with per-slide labels (#1028, a whole chapter without an end
+/// verse): its label names exactly its own verses, and a neighbouring verse
+/// slide of the same book, chapter and translation carries another label.
+fn names_own_verses(slides: &[BiblePresentationSlide], start: usize, end: usize) -> bool {
+    let Some(run) = slides.get(start..end) else {
+        return false;
+    };
+    let (Some(first), Some(lines)) = (run.first(), run_lines(run)) else {
+        return false;
+    };
+    let Some(metadata) = &first.metadata else {
+        return false;
+    };
+    if label_suffix(&first.main_reference) != Some(lines.as_str()) {
+        return false;
+    }
+    let same_place = |other: &BiblePresentationSlide| {
+        other.main_reference != first.main_reference
+            && read_verse_slide(other).is_some()
+            && other.metadata.as_ref().is_some_and(|m| {
+                m.book == metadata.book
+                    && m.chapter == metadata.chapter
+                    && m.translation_code == metadata.translation_code
+            })
+    };
+    let before = start.checked_sub(1).and_then(|i| slides.get(i));
+    before.is_some_and(same_place) || slides.get(end).is_some_and(same_place)
+}
+
+/// The verses the run's lines name, like a per-slide label: `14`, `14-16`,
+/// `14a` (one part line).
+fn run_lines(run: &[BiblePresentationSlide]) -> Option<String> {
+    let lines: Vec<VerseLine> = run
+        .iter()
+        .filter_map(read_verse_slide)
+        .flatten()
+        .map(|(line, _)| line)
+        .collect();
+    let (first, last) = (lines.first()?, lines.last()?);
+    Some(match (lines.len(), first.number == last.number) {
+        (1, _) => format!("{}{}", first.number, first.letter),
+        (_, true) => first.number.to_string(),
+        _ => format!("{}-{}", first.number, last.number),
+    })
 }

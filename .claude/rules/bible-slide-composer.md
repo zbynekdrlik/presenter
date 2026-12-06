@@ -147,22 +147,31 @@ sermon labels).
 
 Owner 6.12.2026: after changing the limit, "Použiť aj na prezentácie (N)" in the Bible Settings tab
 (`data-role="repack-presentations"`, shown only after a save that CHANGED the limit: the save reads
-the stored limit first) calls `POST /bible/presentations/repack` (`{characterLimit}` optional, else
-the saved one; 1..4000 else 422). `state/bible_repack.rs` walks the ACTIVE list
-(`list_bible_presentation_summaries`, so archived are skipped) minus sermons (`sermon_date`, they
-regenerate themselves), stores a changed one through `replace_bible_presentation_slides` (one txn,
-`BibleSlidesChanged`), one INFO `presenter::bible::prepared` "bible presentation re-packed" per
-presentation. The pure half `state/slides/repack.rs` reuses the composer's `SlideDraft` (made
-`pub(super)`) and `split_verse` — never a third packing rule:
+the stored limit first; the offer carries the SAVED limit, never the field's unsaved value; the
+form group's `data-saves` counts finished saves = the E2E settle marker) calls
+`POST /bible/presentations/repack` (`{characterLimit}` optional, else the saved one; outside
+`presenter_core::bible::CHARACTER_LIMIT_RANGE` (also the UI field's clamp) = 422).
+`state/bible_repack.rs` walks the ACTIVE list (`list_bible_presentation_summaries`, so archived are
+skipped) minus sermons (`sermon_date`, they regenerate themselves), stores a changed one through
+`replace_bible_presentation_slides` (one txn, `BibleSlidesChanged`; a presentation deleted meanwhile
+= `NotFound` is left out, an edit racing the read-write window is overwritten — accepted), one INFO
+`presenter::bible::prepared` "bible presentation re-packed" per presentation. The pure half
+`state/slides/repack.rs` reuses the composer's `SlideDraft` (made `pub(super)`) and `split_verse` —
+never a third packing rule:
 
 - a passage = consecutive slides with the SAME main + secondary reference whose every line is a
-  verse line (`16. ` / `16a. `); anything else (emphasis, free text, a mixed slide) is kept and
-  ends the passage. A whole-chapter preview saved with per-slide references (#1028) therefore
-  never merges across slides — accepted, same as the owner's hand script.
+  verse line (`16. ` / `16a. `); anything else (emphasis, free text, a mixed slide, a label twice
+  on one slide — main or translation) is kept and ends the passage. A whole-chapter preview saved
+  with per-slide references (#1028) therefore never merges across slides.
 - `Na.`/`Nb.` parts are joined back (only lettered parts of the same number, the `…` filler of an
   empty main part dropped), translation lines are matched by number + letter (a translation line
-  without its main line = not a verse slide).
+  without its main line = not a verse slide). A run that STARTS at a part (`16b` without `16a`)
+  comes back as `16. …` (no word lost, the letter is).
 - an unchanged passage keeps its slides byte for byte (ids too); a changed one reuses the old ids in
-  order, the first slide's references + metadata with each slide's own `verses`.
+  order, the first slide's references + metadata with each slide's own `verses`. Labels stay the
+  passage's (#292) unless the run is a per-slide one (`names_own_verses`: its label's verse part
+  equals its own lines AND a neighbouring verse slide of the same book / chapter / translation has
+  another label) — then each new slide names its own verses (`4:14`, `4:14a`) in the main,
+  secondary and metadata labels, so a split never brings the #1028 bug back.
 - `repack_tests.rs` pins word identity + ≤ limit at 7 limits and the round trip
   (limit → 1000 → limit gives the same slides).

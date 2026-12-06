@@ -5,6 +5,7 @@
 //! transaction (`replace_bible_presentation_slides`) and publishes
 //! `BibleSlidesChanged`; the slide on the wall is not re-shown.
 
+use presenter_persistence::RepositoryError;
 use serde::Serialize;
 use tracing::info;
 
@@ -31,16 +32,14 @@ pub(crate) struct RepackReport {
 }
 
 impl AppState {
-    /// Re-pack the active plain presentations to `character_limit`
-    /// (the saved limit when `None`).
+    /// Re-pack the active plain presentations to `limit` (the caller checks
+    /// it). A presentation deleted meanwhile is left out; an operator edit
+    /// landing between the read and the write of one presentation is
+    /// overwritten (accepted: a deliberate one-click action, seconds long).
     pub(crate) async fn repack_bible_presentations(
         &self,
-        character_limit: Option<u32>,
+        limit: u32,
     ) -> anyhow::Result<RepackReport> {
-        let limit = match character_limit {
-            Some(limit) => limit,
-            None => self.get_bible_preferences().await?.character_limit,
-        };
         let summaries = self.repository.list_bible_presentation_summaries().await?;
         let mut presentations = Vec::new();
         for summary in summaries.into_iter().filter(|s| s.sermon_date.is_none()) {
@@ -48,18 +47,26 @@ impl AppState {
             else {
                 continue; // deleted meanwhile
             };
+            let slides_before = presentation.slides.len();
             let repacked = repack_bible_slides(&presentation.slides, limit);
             let slides_after = repacked.slides.len();
             if repacked.changed {
-                self.replace_bible_presentation_slides(presentation.id, repacked.slides)
-                    .await?;
+                let stored = self
+                    .replace_bible_presentation_slides(presentation.id, repacked.slides)
+                    .await;
+                if let Err(err) = stored {
+                    if is_not_found(&err) {
+                        continue; // deleted between the read and the write
+                    }
+                    return Err(err);
+                }
             }
             info!(
                 target: "presenter::bible::prepared",
                 presentation_id = %presentation.id,
                 name = %presentation.name,
                 character_limit = limit,
-                slides_before = presentation.slides.len(),
+                slides_before,
                 slides_after,
                 changed = repacked.changed,
                 "bible presentation re-packed"
@@ -67,7 +74,7 @@ impl AppState {
             presentations.push(RepackedPresentation {
                 id: presentation.id.to_string(),
                 name: presentation.name,
-                slides_before: presentation.slides.len(),
+                slides_before,
                 slides_after,
                 changed: repacked.changed,
             });
@@ -77,4 +84,11 @@ impl AppState {
             presentations,
         })
     }
+}
+
+fn is_not_found(err: &anyhow::Error) -> bool {
+    matches!(
+        err.downcast_ref::<RepositoryError>(),
+        Some(RepositoryError::NotFound(_))
+    )
 }

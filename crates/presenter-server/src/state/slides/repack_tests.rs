@@ -321,3 +321,90 @@ fn the_words_never_change_at_any_limit() {
         );
     }
 }
+
+#[test]
+fn a_label_twice_on_one_slide_keeps_the_slide_as_it_is() {
+    let pasted = slide("1. Prvý.", "1. First.\n1. Again first.", REF);
+    let doubled = slide("2. Druhý.\n2. Ešte raz.", "", REF);
+    let slides = vec![slide("3. Tretí.", "", REF), pasted.clone(), doubled.clone()];
+
+    let repacked = repack_bible_slides(&slides, 500);
+
+    assert!(!repacked.changed, "{:?}", mains(&repacked.slides));
+    assert_eq!(repacked.slides[1], pasted);
+    assert_eq!(repacked.slides[2], doubled);
+}
+
+#[test]
+fn a_per_slide_label_names_each_new_slides_own_verses() {
+    // A whole chapter saved from the console: every slide labels its own
+    // verses (#1028). Splitting 14-15 must not label both parts "4:14-15".
+    let mut first = slide(
+        "14. Štrnásty verš.\n15. Pätnásty verš.",
+        "",
+        "Neh 4:14-15 (ROH)",
+    );
+    first.metadata = Some(BibleSlideMetadata {
+        main_reference_label: Some("Neh 4:14-15 (ROH)".to_string()),
+        translation_reference_label: None,
+        ..metadata(&[14, 15])
+    });
+    let mut next = slide("16. Šestnásty.", "", "Neh 4:16 (ROH)");
+    next.metadata = Some(metadata(&[16]));
+    let slides = vec![first, next.clone()];
+
+    let repacked = repack_bible_slides(&slides, 20);
+
+    assert!(repacked.changed);
+    let references: Vec<&str> = repacked
+        .slides
+        .iter()
+        .map(|s| s.main_reference.as_str())
+        .collect();
+    assert_eq!(
+        references,
+        ["Neh 4:14 (ROH)", "Neh 4:15 (ROH)", "Neh 4:16 (ROH)"]
+    );
+    assert_eq!(
+        repacked.slides[1]
+            .metadata
+            .as_ref()
+            .unwrap()
+            .main_reference_label
+            .as_deref(),
+        Some("Neh 4:15 (ROH)")
+    );
+    assert_eq!(repacked.slides[2], next);
+}
+
+#[test]
+fn a_split_part_of_a_per_slide_passage_names_its_letter() {
+    let long = "16. Lebo Boh tak miloval svet, že svojho jednorodeného Syna dal.";
+    let mut lone = slide(long, "", "Ján 3:16 (SEB)");
+    lone.metadata = Some(metadata(&[16]));
+    let mut next = slide("17. Boh neposlal Syna.", "", "Ján 3:17 (SEB)");
+    next.metadata = Some(metadata(&[17]));
+
+    let repacked = repack_bible_slides(&[lone, next], 40);
+
+    let references: Vec<&str> = repacked
+        .slides
+        .iter()
+        .map(|s| s.main_reference.as_str())
+        .collect();
+    assert_eq!(
+        references,
+        ["Ján 3:16a (SEB)", "Ján 3:16b (SEB)", "Ján 3:17 (SEB)"]
+    );
+}
+
+#[test]
+fn a_passage_wide_label_stays_on_every_new_slide() {
+    // One explicit range (#292): every slide shows the whole passage.
+    let slides = vec![slide("1. Prvý verš.\n2. Druhý verš.", "", REF)];
+
+    let repacked = repack_bible_slides(&slides, 15);
+
+    assert_eq!(repacked.slides.len(), 2);
+    assert!(repacked.slides.iter().all(|s| s.main_reference == REF));
+}
