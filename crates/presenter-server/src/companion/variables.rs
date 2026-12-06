@@ -85,6 +85,8 @@ impl CompanionVariableState {
             crate::live::LiveEvent::InterpreterTips { .. } => false,
             // #852 C4: verse suggestions are for the operator's console.
             crate::live::LiveEvent::BibleSuggestions { .. } => false,
+            // #1042: the guest's places are for the interpreter page.
+            crate::live::LiveEvent::InterpreterPlaces { .. } => false,
             // #1009: the time of a wall change orders the tablet's taps.
             crate::live::LiveEvent::BibleWall { .. } => false,
         }

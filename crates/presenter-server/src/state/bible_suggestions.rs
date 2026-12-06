@@ -57,9 +57,22 @@ pub(crate) struct StructureCache {
 }
 
 impl StructureCache {
+    /// The main translation's code and the structures to resolve against;
+    /// `None` until a main translation is known (#1042 shares the cache).
+    pub(crate) fn structures(&self) -> Option<(&str, Structures<'_>)> {
+        let code = self.main_code.as_deref()?;
+        Some((
+            code,
+            Structures {
+                main: &self.main,
+                english: &self.english,
+            },
+        ))
+    }
+
     /// Read again when the main translation changed or the copy is old; a
     /// failed read keeps the old copy (WARN).
-    async fn refresh(&mut self, state: &AppState) {
+    pub(crate) async fn refresh(&mut self, state: &AppState) {
         if self
             .checked_at
             .is_some_and(|at| at.elapsed() < PREFERENCE_CHECK)
