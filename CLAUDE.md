@@ -155,6 +155,7 @@ Runner management commands (status, restart, re-register) live in the ci skill â
 | `deploy.yml`            | Push to `main`             | Build on GH runner, deploy to production via SSH          |
 | `release.yml`           | GitHub Release published   | Build release, upload tarball, deploy to companion-pp.lan |
 | `security-schedule.yml` | Weekly (Sunday) + manual   | Scheduled vulnerability scanning                          |
+| `deploy-watch.yml`      | Every 15 min + after Deploy + manual | #1038: SNV/PRBA `/healthz` version vs main â†’ redeploy (deploy.yml) or report issue; never PP |
 | `import-data.yml`       | Manual (workflow_dispatch) | Re-import ProPresenter/Bible data                         |
 | `mutation-full.yml`     | Manual (workflow_dispatch) | On-demand full-tree mutation sweep (`/mutation-sweep`)    |
 | `ndi-latency.yml`       | Manual (workflow_dispatch) | On-demand NDI glass-to-glass latency guard on a quiet box (#386) |

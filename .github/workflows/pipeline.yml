@@ -497,6 +497,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 -m unittest discover -s scripts/ci -p 'test_deploy_site_workflow.py' -v
+          python3 -m unittest discover -s scripts/ci -p 'test_deploy_watch.py' -v
           python3 -m unittest discover -s scripts/deploy -p 'test_require_seeded_db.py' -v
           python3 -m unittest discover -s scripts/deploy -p 'test_ensure_service_user.py' -v
           python3 -m unittest discover -s scripts/deploy -p 'test_ensure_cloudflared.py' -v
