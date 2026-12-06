@@ -1,0 +1,428 @@
+<!doctype html>
+<html lang="sk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Návrhy AI pre operátora v1</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,400;7..72,500;7..72,650&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* House look of docs/mockups: a light reading column, the operator app in its own dark palette.
+   Desktop drawn at 1280 x 720 and scaled; phones in a wrapping strip (phone shell, #850 B1). */
+:root {
+  --bg: #f5f6f8; --surface: #ffffff; --ink: #17202e; --muted: #5a6577; --line: #dde1e8;
+  --accent: #2f5d8a; --accent-soft: #e4ecf5; --bad: #b42318; --bad-soft: #fdecea; --good: #1f7a3a; --good-soft: #e6f4ea;
+  --app-bg: #0f172a; --app-panel: #1e293b; --app-panel2: #273449; --app-line: #334155;
+  --app-ink: #e2e8f0; --app-muted: #94a3b8; --app-blue: #3b82f6; --app-live: #dc2626; --app-live-soft: #3b1418; --app-ok: #22c55e; --app-amber: #fbbf24;
+  --display: "Literata", Georgia, serif;
+  --body: "IBM Plex Sans", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { --bg: #11161f; --surface: #182030; --ink: #e6eaf1; --muted: #9aa5b6; --line: #2a3446; --accent: #8fb5dc; --accent-soft: #1f2d42; --bad: #f19a90; --bad-soft: #3a1d1b; --good: #8fd3a3; --good-soft: #17301f; color-scheme: dark; }
+}
+:root[data-theme="dark"] { --bg: #11161f; --surface: #182030; --ink: #e6eaf1; --muted: #9aa5b6; --line: #2a3446; --accent: #8fb5dc; --accent-soft: #1f2d42; --bad: #f19a90; --bad-soft: #3a1d1b; --good: #8fd3a3; --good-soft: #17301f; color-scheme: dark; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--body); font-size: 16px; line-height: 1.6; padding-inline: 16px; padding-block: 0 64px; }
+.wrap { max-width: 1240px; margin: 0 auto; display: flex; flex-direction: column; gap: 40px; }
+.col { max-width: 760px; display: flex; flex-direction: column; gap: 12px; }
+header.top { padding-block: 40px 0; display: flex; flex-direction: column; gap: 12px; max-width: 780px; }
+.eyebrow { font-size: 13px; color: var(--muted); font-weight: 600; }
+h1 { font-family: var(--display); font-weight: 650; font-size: clamp(30px, 6vw, 44px); line-height: 1.12; margin: 0; text-wrap: balance; }
+h2 { font-family: var(--display); font-weight: 650; font-size: 26px; line-height: 1.2; margin: 0; text-wrap: balance; }
+p { margin: 0; max-width: 70ch; }
+.lede { font-size: 18px; }
+.status { display: inline-flex; font-size: 13px; font-weight: 600; color: var(--accent); background: var(--accent-soft); border-radius: 999px; padding: 4px 12px; width: fit-content; }
+ul.plain { margin: 0; padding-left: 22px; display: flex; flex-direction: column; gap: 6px; max-width: 70ch; }
+.vs { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; max-width: 780px; }
+.num { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; }
+.num b { display: block; font-family: var(--display); font-size: 26px; line-height: 1.2; }
+.num span { font-size: 14px; color: var(--muted); }
+
+.shot { margin: 0; display: flex; flex-direction: column; gap: 10px; }
+.shot figcaption { font-size: 14px; color: var(--muted); max-width: 85ch; }
+.shot figcaption b { color: var(--ink); }
+.scaler { width: 100%; overflow: hidden; border-radius: 14px; border: 1px solid var(--line); background: var(--app-bg); }
+
+/* ---------- desktop operator (1280 x 720) ---------- */
+.app { width: 1280px; height: 720px; transform-origin: top left; background: var(--app-bg); color: var(--app-ink); font-family: var(--body); font-size: 14px; line-height: 1.35; display: grid; grid-template-rows: 40px minmax(0, 1fr); }
+.thin { display: flex; align-items: center; gap: 6px; padding: 0 8px; border-bottom: 1px solid var(--app-line); background: #0b1222; }
+.mini { height: 32px; padding: 0 14px; border-radius: 8px; display: inline-flex; align-items: center; color: var(--app-muted); font-size: 14px; font-weight: 500; }
+.mini.on { background: var(--app-panel2); color: #fff; box-shadow: inset 0 -2px 0 var(--app-blue); }
+.menu { height: 32px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--app-line); display: inline-flex; align-items: center; gap: 6px; font-size: 13px; white-space: nowrap; }
+.menu small { color: var(--app-muted); font-size: 10px; }
+.grow { flex: 1; }
+.seg { display: inline-flex; background: var(--app-panel); border: 1px solid var(--app-line); border-radius: 10px; padding: 2px; }
+.seg span { height: 28px; padding: 0 10px; border-radius: 7px; display: inline-flex; align-items: center; font-size: 13px; color: var(--app-muted); }
+.seg span.live { background: var(--app-live); color: #fff; }
+.body2 { display: grid; grid-template-columns: 430px minmax(0, 1fr); min-height: 0; }
+.console { border-right: 1px solid var(--app-line); padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; min-height: 0; overflow: hidden; }
+.trs { display: flex; gap: 6px; }
+.trs span { flex: 1; height: 34px; border-radius: 8px; border: 1px solid var(--app-line); display: flex; align-items: center; justify-content: center; font-size: 13px; }
+.trs span.on { background: var(--app-blue); border-color: var(--app-blue); color: #fff; }
+.trs span.on2 { background: #1e3a5f; border-color: var(--app-blue); color: #cfe2ff; }
+.ref-field { height: 48px; border-radius: 12px; background: var(--app-panel); border: 2px solid var(--app-blue); display: flex; align-items: center; padding: 0 14px; font-size: 17px; color: var(--app-muted); }
+.sels { display: grid; grid-template-columns: 2fr 1fr 1fr 1fr; gap: 6px; }
+.sels span { height: 34px; border-radius: 8px; background: var(--app-panel); border: 1px solid var(--app-line); display: flex; align-items: center; justify-content: space-between; padding: 0 8px; font-size: 13px; }
+.sels span small { color: var(--app-muted); }
+.nav2 { display: grid; grid-template-columns: 48px 1fr 48px; gap: 8px; }
+.nav2 span { height: 46px; border-radius: 10px; border: 1px solid var(--app-line); display: flex; align-items: center; justify-content: center; font-size: 15px; }
+.nav2 .show { background: var(--app-blue); border-color: var(--app-blue); color: #fff; font-weight: 600; font-size: 16px; }
+
+/* Návrhy AI section */
+.sug { display: flex; flex-direction: column; gap: 6px; min-height: 0; }
+.sug-head { display: flex; align-items: center; gap: 8px; }
+.sug-head h3 { margin: 0; font-size: 13px; font-weight: 700; letter-spacing: .04em; color: var(--app-amber); }
+.sug-head .count { font-size: 12px; color: var(--app-muted); }
+.switch { margin-left: auto; display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--app-ink); white-space: nowrap; }
+.knob { width: 40px; height: 22px; border-radius: 999px; background: var(--app-ok); position: relative; flex: none; }
+.knob::after { content: ""; position: absolute; top: 3px; left: 21px; width: 16px; height: 16px; border-radius: 50%; background: #fff; }
+.knob.off { background: #475569; }
+.knob.off::after { left: 3px; }
+.explain { font-size: 12px; color: var(--app-muted); line-height: 1.4; }
+.explain b { color: var(--app-ink); font-weight: 600; }
+.list { display: flex; flex-direction: column; gap: 6px; overflow: hidden; min-height: 0; }
+.s { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 3px 10px; background: var(--app-panel); border-radius: 10px; padding: 8px 10px; border-left: 3px solid var(--app-amber); }
+.s.high { border-left-color: var(--app-ok); }
+.s.low { border-left-color: #64748b; }
+.s.sel { background: #1d3a5f; box-shadow: inset 0 0 0 1.5px var(--app-blue); }
+.s.shown { opacity: .65; }
+.s .lbl { font-weight: 600; font-size: 15px; display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.src { font-weight: 500; font-size: 11.5px; padding: 1px 7px; border-radius: 6px; background: #0f172a; border: 1px solid var(--app-line); color: var(--app-muted); }
+.src.guest { color: #fde68a; border-color: #a16207; }
+.src.interp { color: #a5f3fc; border-color: #0e7490; }
+.src.preacher { color: #c4b5fd; border-color: #6d28d9; }
+.when { font-weight: 400; font-size: 12px; color: var(--app-muted); }
+.mark { font-weight: 400; font-size: 11.5px; color: var(--app-muted); }
+.s .go { grid-row: 1 / 3; grid-column: 2; align-self: center; height: 34px; padding: 0 12px; border-radius: 8px; background: var(--app-blue); color: #fff; font-weight: 600; font-size: 13px; display: inline-flex; align-items: center; }
+.s.shown .go { background: transparent; border: 1px solid var(--app-line); color: var(--app-ink); }
+.pv { grid-column: 1 / -1; font-family: var(--display); font-size: 13.5px; line-height: 1.45; color: #cbd5e1; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.pv sup { font-family: var(--body); font-size: 10px; color: #93c5fd; font-weight: 600; margin-right: 3px; }
+.heard { grid-column: 1 / -1; font-size: 11.5px; color: var(--app-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.note { color: var(--app-amber); }
+.older { font-size: 12px; color: var(--app-muted); text-align: center; padding: 4px; border: 1px dashed var(--app-line); border-radius: 8px; }
+.off-box { background: var(--app-panel); border: 1px dashed var(--app-line); border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--app-muted); }
+.off-box b { color: var(--app-ink); }
+.off-box .row { display: flex; gap: 8px; align-items: center; justify-content: space-between; }
+.off-box .on-btn { border: 1px solid var(--app-line); border-radius: 8px; padding: 4px 12px; color: var(--app-ink); white-space: nowrap; }
+.below h4 { margin: 4px 0 4px; font-size: 13px; color: var(--app-muted); font-weight: 600; }
+.chips { display: flex; gap: 6px; flex-wrap: wrap; }
+.chip { background: #1e3a5f; color: #cfe2ff; border-radius: 999px; padding: 4px 10px; font-size: 12px; }
+
+/* right: the passage preview (slide grid) */
+.work { display: flex; flex-direction: column; min-height: 0; }
+.worktop { display: flex; justify-content: space-between; align-items: center; padding: 10px 14px 0; }
+.worktop b { font-size: 17px; }
+.worktop small { color: var(--app-muted); font-size: 13px; }
+.slides { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; padding: 10px 14px; align-content: start; }
+.slide { aspect-ratio: 16 / 9; border-radius: 10px; background: var(--app-panel); border: 1px solid var(--app-line); padding: 10px; display: flex; flex-direction: column; justify-content: space-between; font-size: 13px; font-family: var(--display); line-height: 1.4; }
+.slide.pick { border: 2px solid var(--app-blue); }
+.slide small { color: var(--app-muted); font-size: 11px; font-family: var(--body); }
+.onwall { margin: 0 14px; padding: 7px 10px; border-radius: 10px; background: var(--app-live-soft); border: 1px solid var(--app-live); color: #fecaca; font-size: 13px; }
+.onwall b { color: #fff; }
+
+/* ---------- phones ---------- */
+.phones { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 22px; align-items: start; }
+.phone-fig { margin: 0; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.phone-fig figcaption { font-size: 13.5px; color: var(--muted); line-height: 1.5; }
+.phone-fig figcaption b { color: var(--ink); }
+.phone { width: 100%; max-width: 300px; aspect-ratio: 390 / 800; background: var(--app-bg); color: var(--app-ink); border-radius: 30px; border: 8px solid #05080f; display: flex; flex-direction: column; overflow: hidden; font-family: var(--body); font-size: 12px; line-height: 1.35; }
+.ph-head { display: flex; justify-content: space-between; align-items: center; padding: 10px 12px 6px; }
+.ph-head b { font-size: 14px; }
+.ph-head .dotx { display: inline-flex; align-items: center; gap: 5px; color: var(--app-muted); font-size: 11px; }
+.ph-head .dotx::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--app-ok); }
+.ph-more { color: var(--app-muted); font-size: 11px; border: 1px solid var(--app-line); border-radius: 8px; padding: 3px 8px; }
+.ph-wall { margin: 0 12px; padding: 6px 10px; border-radius: 10px; background: var(--app-panel); color: var(--app-muted); font-size: 11px; }
+.ph-wall.live { background: var(--app-live-soft); color: #fecaca; border: 1px solid var(--app-live); }
+.ph-wall.live b { color: #fff; }
+.ph-field { margin: 8px 12px 4px; background: var(--app-panel); border: 1.5px solid var(--app-line); border-radius: 12px; padding: 9px 12px; font-size: 14px; color: var(--app-muted); }
+.ph-body { flex: 1; padding: 4px 12px; display: flex; flex-direction: column; gap: 6px; overflow: hidden; min-height: 0; }
+.phone .sug-head h3 { font-size: 11.5px; }
+.phone .switch { font-size: 11px; gap: 6px; }
+.phone .knob { width: 34px; height: 19px; }
+.phone .knob::after { width: 13px; height: 13px; left: 18px; }
+.phone .knob.off::after { left: 3px; }
+.phone .explain { font-size: 10.5px; }
+.phone .s { padding: 7px 8px; gap: 2px 8px; }
+.phone .s .lbl { font-size: 13px; gap: 5px; }
+.phone .src, .phone .when, .phone .mark { font-size: 10px; }
+.phone .pv { font-size: 12px; }
+.phone .s .go { height: 30px; padding: 0 9px; font-size: 11.5px; }
+.phone .heard { font-size: 10px; }
+.phone .off-box { font-size: 11.5px; padding: 8px 10px; }
+.phone .chip { font-size: 10.5px; padding: 3px 8px; }
+.ph-card { background: var(--app-panel2); border-radius: 12px; padding: 10px; display: flex; flex-direction: column; gap: 6px; }
+.ph-card .r { font-family: var(--display); font-size: 15px; font-weight: 650; }
+.ph-card .t { font-family: var(--display); font-size: 13px; line-height: 1.45; }
+.ph-card .t sup { font-family: var(--body); font-size: 9.5px; color: #93c5fd; font-weight: 600; margin-right: 3px; }
+.ph-card .t2 { font-size: 11.5px; color: #9cc3ff; font-style: italic; border-top: 1px solid var(--app-line); padding-top: 6px; }
+.ph-bar { display: grid; grid-template-columns: 1fr 1.6fr 1fr; gap: 6px; padding: 8px 12px; }
+.ph-bar span { border-radius: 12px; padding: 11px 4px; text-align: center; font-weight: 600; font-size: 12px; background: var(--app-panel); border: 1px solid var(--app-line); }
+.ph-bar .go { background: var(--app-blue); border-color: var(--app-blue); color: #fff; font-size: 13.5px; }
+.ph-tabs { display: grid; grid-template-columns: repeat(5, 1fr); border-top: 1px solid var(--app-line); background: #0b1222; }
+.ph-tabs span { text-align: center; padding: 9px 2px 12px; font-size: 10px; color: var(--app-muted); }
+.ph-tabs span.on { color: #fff; font-weight: 600; box-shadow: inset 0 2px 0 var(--app-blue); }
+
+.qs { display: flex; flex-direction: column; gap: 12px; max-width: 780px; }
+.q { background: var(--surface); border: 1px solid var(--line); border-left: 4px solid #c58a00; border-radius: 10px; padding: 12px 16px; display: flex; flex-direction: column; gap: 6px; }
+.tag { font-size: 12px; font-weight: 600; border-radius: 999px; padding: 2px 10px; width: fit-content; color: #8a5a00; background: #fdf0d0; }
+.q b { font-size: 17px; }
+.q ul { margin: 0; padding-left: 20px; font-size: 15px; display: flex; flex-direction: column; gap: 4px; }
+footer { font-size: 13px; color: var(--muted); border-top: 1px solid var(--line); padding-top: 16px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <span class="eyebrow">Presenter · návrh k #1043 · Biblia na konzole operátora · v1</span>
+  <h1>Každý návrh verša ukazuje svoj text a odkiaľ prišiel; operátor si tipy môže úplne vypnúť</h1>
+  <p class="lede">Pozeráš na kartu Biblia u operátora. „Návrhy AI“ pod tlačidlom Zobraziť už nie sú jedna karta, ale <b>história</b>: každý návrh má prvé verše textu, kto ho povedal (hosť, tlmočník, kazateľ) a kedy. Vedľa nadpisu je prepínač <b>AI tipy: zapnuté / vypnuté</b>, ktorý si nastavuje každý operátor sám.</p>
+  <span class="status">Na schválenie · nič z toho ešte nie je naprogramované · otvorené voľby sú na konci</span>
+</header>
+
+<section class="col">
+  <h2>Prečo prepínač</h2>
+  <p>V nedeľu 6. 12. (slovenská bohoslužba, verše pripravené dopredu) sa kazateľov mikrofón prepisoval 151 minút. Výsledok: 6 návrhov, všetky už boli v pripravených prezentáciách. Prepis stojí peniaze a minúty z denného limitu, ktorý 2. 12. utrhol kázeň hosťa.</p>
+</section>
+<div class="vs">
+  <div class="num"><b>151 min</b><span>prepisu 6. 12. len kvôli tipom</span></div>
+  <div class="num"><b>6 → 0</b><span>návrhov, ktoré operátor naozaj potreboval</span></div>
+  <div class="num"><b>0 min</b><span>s vypnutými tipmi a bez tlmočníka</span></div>
+</div>
+
+<section class="col">
+  <h2>1 · Počítač: história návrhov s textom</h2>
+  <p>Ťuknutie na návrh ho dá do náhľadu vpravo (ako dnes, nič nejde na stenu). Modré „Zobraziť“ priamo na karte pošle verš na stenu jedným ťuknutím, keď je operátor istý už z textu na karte. Najnovší je hore; staršie ako 30 minút sa zbalia do riadka.</p>
+</section>
+<figure class="shot">
+  <div class="scaler"><div class="app" role="img" aria-label="Maketa: konzola Biblie na počítači, pod tlačidlom Zobraziť zoznam štyroch návrhov AI s textom a zdrojom, prepínač AI tipy zapnutý, vpravo náhľad vybraného Lukáša 24:38">
+    <div class="thin">
+      <span class="mini">Piesne</span><span class="mini on">Biblia</span>
+      <span class="menu">Stránky <small>▾</small></span><span class="menu">Obrazovky <small>▾</small></span><span class="menu">Pripojenia <small>▾</small></span>
+      <span class="grow"></span>
+      <span class="seg"><span class="live">Naživo</span><span>Úprava</span></span>
+    </div>
+    <div class="body2">
+      <section class="console">
+        <div class="trs"><span class="on">SEB</span><span>ROH</span><span>SEVP</span><span>KJV</span><span class="on2">+ NLT</span></div>
+        <div class="ref-field">Odkaz alebo slová…</div>
+        <div class="sels"><span>Lukáš <small>▾</small></span><span>24 <small>▾</small></span><span>od 38 <small>▾</small></span><span>do 49 <small>▾</small></span></div>
+        <div class="nav2"><span>◀</span><span class="show">Zobraziť</span><span>▶</span></div>
+        <div class="sug">
+          <div class="sug-head"><h3>Návrhy AI</h3><span class="count">5</span><span class="switch">AI tipy: zapnuté <i class="knob"></i></span></div>
+          <div class="explain">Prepis beží pre teba a pre tlmočníka. Vypnuté = kvôli tvojim tipom sa nič neprepisuje.</div>
+          <div class="list">
+            <div class="s high sel">
+              <span class="lbl">Lukáš 24:38-49 <span class="src guest">hosť</span><span class="when">pred 20 s</span></span>
+              <span class="go">Zobraziť</span>
+              <span class="pv"><sup>38</sup>On im povedal: „Prečo ste vystrašení a prečo sa vo vašich srdciach vynárajú pochybnosti? <sup>39</sup>Pozrite sa na moje ruky a nohy, veď som to ja…</span>
+              <span class="heard">počul som: „Luke chapter 24, from verse 38“ · hosť čítal z NIV</span>
+            </div>
+            <div class="s">
+              <span class="lbl">Rimanom 5:8 <span class="src interp">tlmočník</span><span class="when">pred 1 min</span></span>
+              <span class="go">Zobraziť</span>
+              <span class="pv"><sup>8</sup>Boh však dokazuje svoju lásku k nám tým, že Kristus zomrel za nás, keď sme boli ešte hriešnici.</span>
+              <span class="heard">počul som: „Rimanom piata, ôsmy verš“</span>
+            </div>
+            <div class="s shown">
+              <span class="lbl">Rimanom 8:28 <span class="src guest">hosť</span><span class="when">pred 4 min</span><span class="mark">už bolo na stene</span></span>
+              <span class="go">Znova</span>
+              <span class="pv"><sup>28</sup>Vieme, že tým, čo milujú Boha, všetko slúži na dobré, tým, čo sú povolaní podľa jeho rozhodnutia.</span>
+            </div>
+            <div class="s low">
+              <span class="lbl">Ján 3:16 <span class="src guest">hosť</span><span class="when">pred 8 min</span></span>
+              <span class="go">Zobraziť</span>
+              <span class="pv"><sup>16</sup>Veď Boh tak miloval svet, že dal svojho jednorodeného Syna, aby nezahynul nik, kto v neho verí, ale mal večný život.</span>
+              <span class="heard"><span class="note">číslovanie sa môže líšiť</span> · „John three sixteen“</span>
+            </div>
+            <div class="older">Staršie návrhy (1) ▾</div>
+          </div>
+        </div>
+      </section>
+      <section class="work">
+        <div class="worktop"><b>Lukáš 24:38-49 <small>· náhľad z návrhu, ešte nie na stene</small></b><small>SEB + NLT</small></div>
+        <div class="slides">
+          <div class="slide pick"><span>38 On im povedal: „Prečo ste vystrašení a prečo sa vo vašich srdciach vynárajú pochybnosti?</span><small>1 · 24:38</small></div>
+          <div class="slide"><span>39 Pozrite sa na moje ruky a nohy, veď som to ja. Dotknite sa ma a presvedčte sa…</span><small>2 · 24:39</small></div>
+          <div class="slide"><span>40 Keď to povedal, ukázal im ruky a nohy. 41 Keďže od radosti ešte stále neverili…</span><small>3 · 24:40-41</small></div>
+          <div class="slide"><span>42 Podali mu kus pečenej ryby. 43 Vzal ho a pred nimi jedol.</span><small>4 · 24:42-43</small></div>
+          <div class="slide"><span>44 Potom im povedal: „Toto sú moje slová, ktoré som vám hovoril…</span><small>5 · 24:44</small></div>
+          <div class="slide"><span>45 Vtedy im otvoril myseľ, aby rozumeli Písmam,</span><small>6 · 24:45</small></div>
+        </div>
+        <div class="onwall">Na stene: <b>Rimanom 8:28</b> · SEB + NLT</div>
+      </section>
+    </div>
+  </div></div>
+  <figcaption><b>Farba okraja</b> ostáva ako dnes: zelená = istý návrh, žltá = pravdepodobný, sivá = neistý. <b>Zdroj</b> má vlastnú farbu: hosť žltý, tlmočník tyrkysový, kazateľ fialový. Návrh, ktorý už bol na stene, je stlmený a jeho tlačidlo znie „Znova“. Text na karte je vždy v hlavnom preklade operátora (tu SEB), aj keď hosť čítal z NIV.</figcaption>
+</figure>
+
+<section class="col">
+  <h2>2 · Počítač: tipy vypnuté</h2>
+  <p>Celá sekcia sa zmení na jeden tichý riadok. Zoznam zmizne, aby nemiatol; zapnúť sa dá jedným ťuknutím. Pod ním vidno, či prepis aj tak beží kvôli niekomu inému.</p>
+</section>
+<figure class="shot">
+  <div class="scaler"><div class="app" style="height:440px" role="img" aria-label="Maketa: konzola Biblie s vypnutými tipmi, namiesto zoznamu jeden riadok s vysvetlením a tlačidlom Zapnúť">
+    <div class="thin">
+      <span class="mini">Piesne</span><span class="mini on">Biblia</span>
+      <span class="menu">Stránky <small>▾</small></span><span class="menu">Obrazovky <small>▾</small></span><span class="menu">Pripojenia <small>▾</small></span>
+      <span class="grow"></span>
+      <span class="seg"><span class="live">Naživo</span><span>Úprava</span></span>
+    </div>
+    <div class="body2">
+      <section class="console">
+        <div class="trs"><span class="on">SEB</span><span>ROH</span><span>SEVP</span><span>KJV</span><span class="on2">+ NLT</span></div>
+        <div class="ref-field">Odkaz alebo slová…</div>
+        <div class="nav2"><span>◀</span><span class="show">Zobraziť</span><span>▶</span></div>
+        <div class="off-box">
+          <div class="row"><span><b>Návrhy AI</b> · AI tipy: vypnuté</span><span class="switch"><span class="on-btn">Zapnúť</span><i class="knob off"></i></span></div>
+          <span>Vypnuté = kvôli tvojim tipom sa nič neprepisuje a nič sa neplatí.</span>
+          <span>Prepis teraz nebeží (žiadny operátor nemá tipy zapnuté, tlmočník nie je otvorený).</span>
+        </div>
+        <div class="below">
+          <h4>Pripravené kazateľom</h4>
+          <div class="chips"><span class="chip">Žalm 23:1-4</span><span class="chip">Izaiáš 40:31</span><span class="chip">Filipanom 4:13</span><span class="chip">Rimanom 8:28</span></div>
+          <h4>Táto bohoslužba</h4>
+          <div class="chips"><span class="chip">Žalm 23:1</span></div>
+        </div>
+      </section>
+      <section class="work">
+        <div class="worktop"><b>Žalm 23:1-4</b><small>SEB + NLT</small></div>
+        <div class="slides">
+          <div class="slide pick"><span>1 Pán je môj pastier, nebudem mať nedostatok.</span><small>1 · 23:1</small></div>
+          <div class="slide"><span>2 Na zelených pašienkach ma necháva odpočívať…</span><small>2 · 23:2</small></div>
+          <div class="slide"><span>3 Moju dušu osviežuje…</span><small>3 · 23:3</small></div>
+        </div>
+      </section>
+    </div>
+  </div></div>
+  <figcaption><b>Slovenská bohoslužba s pripravenými veršami.</b> Operátor má tipy vypnuté, tlmočník nie je otvorený, preto prepis vôbec nebeží. Keby bol tlmočník otvorený, posledný riadok by znel „Prepis beží len pre tlmočníka“ a tento operátor by aj tak nevidel žiadne návrhy.</figcaption>
+</figure>
+
+<section class="col">
+  <h2>3 · Telefón</h2>
+  <p>Konzolu používajú operátori aj z telefónu (#850). Návrhy sú pod poľom, ťuknutie dá náhľad do veľkej karty a ZOBRAZIŤ ostáva v dosahu palca. Prepínač je rovnaký ako na počítači.</p>
+</section>
+<div class="phones">
+  <figure class="phone-fig">
+    <div class="phone" role="img" aria-label="Maketa telefónu: zoznam návrhov AI s textom, prepínač zapnutý">
+      <div class="ph-head"><b>Presenter</b><span class="dotx">pripojené</span><span class="ph-more">Viac</span></div>
+      <div class="ph-wall live">Na stene: <b>Rimanom 8:28</b></div>
+      <div class="ph-field">Odkaz alebo slová…</div>
+      <div class="ph-body">
+        <div class="sug-head"><h3>Návrhy AI</h3><span class="switch">zapnuté <i class="knob"></i></span></div>
+        <div class="s high">
+          <span class="lbl">Lukáš 24:38-49 <span class="src guest">hosť</span><span class="when">20 s</span></span>
+          <span class="go">Zobraziť</span>
+          <span class="pv"><sup>38</sup>On im povedal: „Prečo ste vystrašení a prečo sa vo vašich srdciach vynárajú pochybnosti?</span>
+        </div>
+        <div class="s">
+          <span class="lbl">Rimanom 5:8 <span class="src interp">tlmočník</span><span class="when">1 min</span></span>
+          <span class="go">Zobraziť</span>
+          <span class="pv"><sup>8</sup>Boh však dokazuje svoju lásku k nám tým, že Kristus zomrel za nás…</span>
+        </div>
+        <div class="s shown">
+          <span class="lbl">Rimanom 8:28 <span class="src guest">hosť</span><span class="when">4 min</span></span>
+          <span class="go">Znova</span>
+          <span class="pv"><sup>28</sup>Vieme, že tým, čo milujú Boha, všetko slúži na dobré…</span>
+        </div>
+      </div>
+      <div class="ph-bar"><span>◀</span><span class="go">ZOBRAZIŤ</span><span>▶</span></div>
+      <div class="ph-tabs"><span>Piesne</span><span class="on">Biblia</span><span>Časovače</span><span>AI</span><span>Nastav.</span></div>
+    </div>
+    <figcaption><b>Zoznam.</b> Karty sú vyššie ako dnes, lebo nesú text. Vidno tri najnovšie, ďalšie sa odscrollujú.</figcaption>
+  </figure>
+  <figure class="phone-fig">
+    <div class="phone" role="img" aria-label="Maketa telefónu: po ťuknutí na návrh veľký náhľad Lukáš 24:38 s anglickým prekladom pod ním">
+      <div class="ph-head"><b>Presenter</b><span class="dotx">pripojené</span><span class="ph-more">Viac</span></div>
+      <div class="ph-wall live">Na stene: <b>Rimanom 8:28</b></div>
+      <div class="ph-field">Odkaz alebo slová…</div>
+      <div class="ph-body">
+        <div class="ph-card">
+          <span class="r">Lukáš 24:38 <span class="src guest">hosť · 20 s</span></span>
+          <span class="t"><sup>38</sup>On im povedal: „Prečo ste vystrašení a prečo sa vo vašich srdciach vynárajú pochybnosti?</span>
+          <span class="t2">“Why are you troubled, and why are your hearts filled with doubt?”</span>
+        </div>
+        <div class="heard" style="font-size:10.5px">počul som: „Luke chapter 24, from verse 38“ · NIV</div>
+        <div class="sug-head"><h3>Ďalšie návrhy</h3></div>
+        <div class="s"><span class="lbl">Rimanom 5:8 <span class="src interp">tlmočník</span><span class="when">1 min</span></span><span class="go">Zobraziť</span></div>
+      </div>
+      <div class="ph-bar"><span>◀ 24:37</span><span class="go">ZOBRAZIŤ</span><span>24:39 ▶</span></div>
+      <div class="ph-tabs"><span>Piesne</span><span class="on">Biblia</span><span>Časovače</span><span>AI</span><span>Nastav.</span></div>
+    </div>
+    <figcaption><b>Náhľad.</b> Ťuknutie na kartu ukáže celý verš (aj s prekladom pod ním), šípky listujú vo verši ako dnes. Na stenu ide až po ZOBRAZIŤ.</figcaption>
+  </figure>
+  <figure class="phone-fig">
+    <div class="phone" role="img" aria-label="Maketa telefónu: tipy vypnuté, jeden riadok s vysvetlením, pod ním pripravené verše">
+      <div class="ph-head"><b>Presenter</b><span class="dotx">pripojené</span><span class="ph-more">Viac</span></div>
+      <div class="ph-wall">Na stene: nič</div>
+      <div class="ph-field">Odkaz alebo slová…</div>
+      <div class="ph-body">
+        <div class="off-box">
+          <div class="row"><b>AI tipy: vypnuté</b><span class="switch"><i class="knob off"></i></span></div>
+          <span>Kvôli tvojim tipom sa nič neprepisuje.</span>
+        </div>
+        <div class="below">
+          <h4 style="font-size:11px">Pripravené kazateľom</h4>
+          <div class="chips"><span class="chip">Žalm 23:1-4</span><span class="chip">Izaiáš 40:31</span><span class="chip">Filipanom 4:13</span></div>
+          <h4 style="font-size:11px">Táto bohoslužba</h4>
+          <div class="chips"><span class="chip">Žalm 23:1</span></div>
+        </div>
+      </div>
+      <div class="ph-bar"><span>◀</span><span class="go">ZOBRAZIŤ</span><span>▶</span></div>
+      <div class="ph-tabs"><span>Piesne</span><span class="on">Biblia</span><span>Časovače</span><span>AI</span><span>Nastav.</span></div>
+    </div>
+    <figcaption><b>Vypnuté.</b> Pripravené verše sa posunú vyššie, na miesto, kde boli návrhy.</figcaption>
+  </figure>
+</div>
+
+<section class="col">
+  <h2>Pravidlá, ktoré z toho plynú</h2>
+  <ul class="plain">
+    <li>Prepínač patrí operátorovi (tomuto prehliadaču), nie celému Presenteru: jeden operátor môže mať tipy zapnuté a druhý vypnuté.</li>
+    <li>Prepis beží len vtedy, keď ho niekto potrebuje: je otvorená obrazovka tlmočníka alebo aspoň jeden operátor má tipy zapnuté. Inak sa mikrofóny neprepisujú vôbec. Denný limit ostáva.</li>
+    <li>Na stenu nikdy nič nejde samo; vždy až po Zobraziť operátora.</li>
+    <li>História drží návrhy tejto bohoslužby (dnes len posledné 3 minúty), najnovšie hore.</li>
+  </ul>
+</section>
+
+<section class="col"><h2>Otvorené voľby</h2></section>
+<div class="qs">
+  <div class="q">
+    <span class="tag">Otvorená voľba 1</span>
+    <b>Ako je prepínač nastavený, keď operátor otvorí Presenter prvýkrát?</b>
+    <ul>
+      <li><b>Vypnuté</b>; operátor si tipy zapne, keď káže hosť alebo verše nie sú pripravené (odporúčam: nič sa neminie omylom).</li>
+      <li>Zapnuté, ako doteraz.</li>
+    </ul>
+  </div>
+  <div class="q">
+    <span class="tag">Otvorená voľba 2</span>
+    <b>Má byť „Zobraziť“ priamo na karte návrhu?</b>
+    <ul>
+      <li><b>Áno</b>, jedno ťuknutie po kontrole textu na karte (na obrázku; odporúčam).</li>
+      <li>Nie, ťuknutie dá vždy najprv náhľad a na stenu ide až veľké Zobraziť pod poľom (dvojité ťuknutie, ale menšia šanca omylu).</li>
+    </ul>
+  </div>
+</div>
+
+<footer>Návrh k #1043 (časť #852). Ukážkové slovenské verše sú priblížené podľa SEB a slúžia len na makete; v aplikácii sa text načíta z Biblie v Presenteri.</footer>
+</div>
+<script>
+(function () {
+  function fit() {
+    document.querySelectorAll('.scaler').forEach(function (s) {
+      var app = s.querySelector('.app');
+      if (!app) return;
+      var k = s.clientWidth / 1280;
+      app.style.transform = 'scale(' + k + ')';
+      s.style.height = (app.offsetHeight * k) + 'px';
+    });
+  }
+  window.addEventListener('resize', fit);
+  if (document.fonts && document.fonts.ready) { document.fonts.ready.then(fit); }
+  fit();
+})();
+</script>
+</body>
+</html>
