@@ -40,7 +40,7 @@ use presenter_core::listen::transcription::{
 use tokio::sync::watch;
 use tokio::time::{interval, Instant, MissedTickBehavior};
 
-use self::guest_choice::{GuestChoice, Observed};
+use self::guest_choice::{mark_guest, GuestChoice};
 use self::languages::KnownLanguages;
 use self::meter::Meter;
 use self::mic::MicTask;
@@ -418,27 +418,6 @@ fn shown_session(
     }
 }
 
-/// Feed the shown mics to the guest-mic choice and mark the chosen one
-/// (#1031 round 2): only a streaming mic's time is judged.
-fn mark_guest(transcription: &Transcription, guest: &mut GuestChoice, today: NaiveDate) {
-    let observed: Vec<Observed> = transcription.with_view(|view| {
-        view.sessions
-            .iter()
-            .map(|s| Observed {
-                mic_id: s.mic_id.clone(),
-                language: s.spoken_language,
-                streaming: s.state == TranscriptionState::Streaming,
-            })
-            .collect()
-    });
-    let chosen = guest.observe(today, &observed);
-    transcription.with_view(|view| {
-        for session in &mut view.sessions {
-            session.guest = chosen.as_deref() == Some(session.mic_id.as_str());
-        }
-    });
-}
-
 /// Run the supervisor for the life of the process (never in validate mode;
 /// the service it holds owns the watches it waits on).
 pub(crate) async fn supervise(listen: ListenService, deps: TranscriptionDeps) {
@@ -770,8 +749,12 @@ impl Supervisor {
                 })
                 .collect();
         });
-        mark_guest(transcription, &mut self.guest, today);
-        for mic in &shown {
+        // the guest mic first: on a switch the page sees the new guest before
+        // the old one is cleared, never a moment without one (#1031)
+        let guest = mark_guest(transcription, &mut self.guest, today);
+        let (first, rest): (Vec<&String>, Vec<&String>) =
+            shown.iter().partition(|mic| guest.as_ref() == Some(*mic));
+        for mic in first.into_iter().chain(rest) {
             transcription.publish_mic(&hub, mic);
         }
         self.shown = shown;

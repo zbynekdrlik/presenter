@@ -209,3 +209,24 @@ fn a_reset_forgets_the_choice_and_what_was_observed() {
         "a fresh minute is needed again"
     );
 }
+
+#[test]
+fn a_few_slovak_words_after_a_long_pause_never_let_the_guest_go() {
+    // review of #1031 round 2: the guest pauses 4 min (a video), someone says
+    // one Slovak sentence into his handheld, then he preaches on
+    let chosen = replay(900, |second| {
+        let mic_2 = match second {
+            0..300 => (Some(Foreign), true),
+            300..540 => (Some(Foreign), false),
+            540..545 => (Some(Slovak), true),
+            545..560 => (Some(Slovak), false),
+            _ => (Some(Foreign), true),
+        };
+        [(Some(Slovak), false), mic_2]
+    });
+    assert_eq!(chosen[299].as_deref(), Some(MIC_2));
+    assert!(
+        chosen[300..].iter().all(|c| c.as_deref() == Some(MIC_2)),
+        "a pause and a few words decide nothing"
+    );
+}

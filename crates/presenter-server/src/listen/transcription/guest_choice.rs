@@ -7,15 +7,16 @@
 use chrono::NaiveDate;
 use presenter_core::listen::guest_mic::{GuestMicChoice, MicSample};
 use presenter_core::listen::language::SpokenLanguage;
+use presenter_core::listen::transcription::TranscriptionState;
 use tokio::time::Instant;
 
-use super::ASR_TARGET;
+use super::{Transcription, ASR_TARGET};
 
 /// One shown mic as `show` saw it.
-pub(super) struct Observed {
-    pub(super) mic_id: String,
-    pub(super) language: Option<SpokenLanguage>,
-    pub(super) streaming: bool,
+struct Observed {
+    mic_id: String,
+    language: Option<SpokenLanguage>,
+    streaming: bool,
 }
 
 /// The supervisor's guest-mic choice.
@@ -37,7 +38,7 @@ impl Default for GuestChoice {
 
 impl GuestChoice {
     /// Observe the shown mics now; the mic the column follows.
-    pub(super) fn observe(&mut self, today: NaiveDate, shown: &[Observed]) -> Option<String> {
+    fn observe(&mut self, today: NaiveDate, shown: &[Observed]) -> Option<String> {
         if self.day != Some(today) {
             if let Some(mic) = self.choice.chosen() {
                 tracing::info!(target: ASR_TARGET, from = mic, to = "none", why = "a new day", "guest mic changed");
@@ -64,4 +65,30 @@ impl GuestChoice {
         }
         self.choice.chosen().map(str::to_owned)
     }
+}
+
+/// Feed the shown mics to the guest-mic choice and mark the chosen one
+/// (#1031 round 2): only a streaming mic's time is judged. The chosen mic.
+pub(super) fn mark_guest(
+    transcription: &Transcription,
+    guest: &mut GuestChoice,
+    today: NaiveDate,
+) -> Option<String> {
+    let observed: Vec<Observed> = transcription.with_view(|view| {
+        view.sessions
+            .iter()
+            .map(|s| Observed {
+                mic_id: s.mic_id.clone(),
+                language: s.spoken_language,
+                streaming: s.state == TranscriptionState::Streaming,
+            })
+            .collect()
+    });
+    let chosen = guest.observe(today, &observed);
+    transcription.with_view(|view| {
+        for session in &mut view.sessions {
+            session.guest = chosen.as_deref() == Some(session.mic_id.as_str());
+        }
+    });
+    chosen
 }

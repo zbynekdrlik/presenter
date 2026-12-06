@@ -18,6 +18,7 @@ use presenter_core::listen::transcription::{
     TranscriptionState, UsageRow,
 };
 use presenter_core::listen::ws::ListenWsMessage;
+use tokio::sync::broadcast::error::TryRecvError;
 use tokio::sync::mpsc;
 
 use super::{TranscriptionDeps, TranscriptionStore};
@@ -1241,8 +1242,12 @@ async fn the_steady_foreign_mic_is_published_as_the_guest_and_a_flipping_one_nev
     let rig = handheld_rig(on(240)).await;
     streaming(&rig, "dante-mic-1").await;
     streaming(&rig, "dante-mic-2").await;
-    let (_, mut rx) = rig.listen.transcripts().subscribe();
+    let mut rx = None;
     for second in 0..120_u64 {
+        if second == 40 {
+            // before the choice (≥ 60 s streamed), well inside the hub's buffer
+            rx = Some(rig.listen.transcripts().subscribe().1);
+        }
         words(&rig, "dante-mic-2", "en", 2).await;
         let language = if second % 7 < 3 { "en" } else { "sk" };
         words(&rig, "dante-mic-1", language, 30).await;
@@ -1259,12 +1264,16 @@ async fn the_steady_foreign_mic_is_published_as_the_guest_and_a_flipping_one_nev
     let changes = capture.events_with_message("guest mic changed");
     assert_eq!(changes.len(), 1, "one line per change: {changes:?}");
     assert_eq!(changes[0].field("to"), Some("\"dante-mic-2\""));
+    let mut rx = rx.expect("subscribed at 40 s");
     let mut sent_guest = Vec::new();
-    while let Ok(message) = rx.try_recv() {
-        if let ListenWsMessage::Session { session } = message {
-            if session.guest {
+    loop {
+        match rx.try_recv() {
+            Ok(ListenWsMessage::Session { session }) if session.guest => {
                 sent_guest.push(session.mic_id);
             }
+            Ok(_) => {}
+            Err(TryRecvError::Lagged(missed)) => panic!("the reader lagged by {missed}"),
+            Err(_) => break,
         }
     }
     assert!(

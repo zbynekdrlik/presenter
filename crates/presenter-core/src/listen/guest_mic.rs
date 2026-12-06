@@ -19,10 +19,11 @@
 //!   [`QUALIFY_CHANGES`] language changes, none in the last
 //!   [`SETTLED_MS`], and foreign now. Among several, the most foreign wins,
 //!   then the first in the given order.
-//! - **Stay**: the chosen mic stays while it is shown and either was not
-//!   streaming in the window (a pause in the sermon) or is foreign ≥
-//!   [`STAY_FOREIGN`] with at most [`STAY_CHANGES`] changes. A chosen mic that
-//!   streamed nothing in the window gives way to a mic that qualifies.
+//! - **Stay**: the chosen mic stays while it is shown and either streamed
+//!   less than [`MIN_STAY_OBSERVED_MS`] in the window (a pause in the sermon:
+//!   a few words after it decide nothing) or is foreign ≥ [`STAY_FOREIGN`]
+//!   with at most [`STAY_CHANGES`] changes. A chosen mic in such a pause
+//!   gives way to a mic that qualifies.
 //!
 //! Pure: no clock, no I/O; the transcription supervisor owns one, resets it
 //! at a new day and logs the [`GuestMicChange`]s.
@@ -41,6 +42,9 @@ pub const SETTLED_MS: u64 = 60_000;
 pub const QUALIFY_FOREIGN: f64 = 0.85;
 /// Language changes in the window a mic may have and still be chosen.
 pub const QUALIFY_CHANGES: usize = 2;
+/// Streaming time in the window below which the chosen mic is judged to be
+/// pausing, never let go for what it said.
+pub const MIN_STAY_OBSERVED_MS: u64 = 30_000;
 /// Share of the streaming time the chosen mic must stay foreign.
 pub const STAY_FOREIGN: f64 = 0.5;
 /// Language changes in the window the chosen mic may have and stay.
@@ -150,7 +154,7 @@ impl GuestMicChoice {
             .and_then(|mic| mics.iter().find(|s| s.mic_id == mic))
             .map(|sample| (sample.mic_id, self.judge(sample.mic_id, at_ms)));
         if let Some((mic, judgement)) = current {
-            if judgement.observed_ms > 0 && stays(judgement) {
+            if !pausing(judgement) && stays(judgement) {
                 return Some(mic.to_string());
             }
         }
@@ -168,7 +172,7 @@ impl GuestMicChoice {
         match (best, current) {
             (Some((mic, _)), _) => Some(mic.to_string()),
             // a pause in the sermon keeps the guest's mic
-            (None, Some((mic, judgement))) if judgement.observed_ms == 0 => Some(mic.to_string()),
+            (None, Some((mic, judgement))) if pausing(judgement) => Some(mic.to_string()),
             (None, _) => None,
         }
     }
@@ -237,6 +241,10 @@ fn qualifies(sample: &MicSample<'_>, judgement: Judgement, at_ms: u64) -> bool {
         && judgement
             .last_change_ms
             .is_none_or(|at| at_ms.saturating_sub(at) >= SETTLED_MS)
+}
+
+fn pausing(judgement: Judgement) -> bool {
+    judgement.observed_ms < MIN_STAY_OBSERVED_MS
 }
 
 fn stays(judgement: Judgement) -> bool {

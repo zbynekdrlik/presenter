@@ -64,9 +64,14 @@ fn mic_is_foreign(sessions: &[MicTranscription], mic_id: &str) -> bool {
 
 /// The mic the column follows (#1031 round 2): the guest preacher's, chosen
 /// by the server (`guest` on its session); `None` from an older server or
-/// while no mic qualifies.
+/// while no mic qualifies. On a switch the server sends the new guest first,
+/// so for a moment two sessions say so: the newest received (last) wins.
 fn guest_mic(sessions: &[MicTranscription]) -> Option<&str> {
-    sessions.iter().find(|s| s.guest).map(|s| s.mic_id.as_str())
+    sessions
+        .iter()
+        .rev()
+        .find(|s| s.guest)
+        .map(|s| s.mic_id.as_str())
 }
 
 /// A text of `mic_id` tagged `language` is for the interpreter. With a
@@ -1019,6 +1024,19 @@ mod tests {
         assert!(
             newest_tail(&[untagged], &sessions).is_some(),
             "a tail with no tag yet shows"
+        );
+        let mut switching = sessions.clone();
+        apply_session(
+            &mut switching,
+            MicTranscription {
+                guest: true,
+                ..speaking("dante-mic-3", Some(SpokenLanguage::Foreign))
+            },
+        );
+        assert_eq!(
+            guest_mic(&switching),
+            Some("dante-mic-3"),
+            "the new guest, sent before the old one is cleared, wins"
         );
         assert_eq!(unseen_after(0, false, &sessions, &held[1]), 0);
         assert_eq!(unseen_after(0, false, &sessions, &held[0]), 1);
