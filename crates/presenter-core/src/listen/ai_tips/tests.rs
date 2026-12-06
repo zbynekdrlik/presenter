@@ -1,4 +1,5 @@
 use super::*;
+use crate::listen::transcription::OffReason;
 use serde_json::json;
 
 fn day(d: u32) -> NaiveDate {
@@ -91,10 +92,11 @@ fn the_wire_shapes_are_camel_case() {
         interpreter_screens: 1,
         needed: true,
         active: false,
+        reason: Some(OffReason::CapReached),
     };
     assert_eq!(
         serde_json::to_value(&demand).unwrap(),
-        json!({"day": "2026-12-06", "tipsOperators": ["operator-a1"], "interpreterScreens": 1, "needed": true, "active": false})
+        json!({"day": "2026-12-06", "tipsOperators": ["operator-a1"], "interpreterScreens": 1, "needed": true, "active": false, "reason": "capReached"})
     );
     assert!(demand.tips_on("operator-a1"));
     assert!(!demand.tips_on("operator-b2"));

@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use chrono::NaiveDate;
 use presenter_core::listen::ai_tips::{tips_operators, AiTipsRow, TranscriptionDemand};
+use presenter_core::listen::transcription::OffReason;
 use tokio::sync::watch;
 use tokio::time::Instant;
 
@@ -65,7 +66,8 @@ impl Transcription {
         self.demand.view.borrow().clone()
     }
 
-    /// The interpreter screens open now.
+    /// The interpreter screens open now (tests read the guard's effect).
+    #[cfg(test)]
     pub(crate) fn screens(&self) -> Screens {
         *self.demand.screens.borrow()
     }
@@ -125,7 +127,20 @@ pub(super) fn needed(
         tips_operators,
         interpreter_screens: screens.open,
         active: false,
+        reason: None,
     }
+}
+
+/// The view after the decision: runs when nothing stops it; else why not
+/// (the decision's reason, else the provider's block).
+pub(super) fn decided(
+    mut view: TranscriptionDemand,
+    off: Option<OffReason>,
+    blocked: Option<OffReason>,
+) -> TranscriptionDemand {
+    view.reason = off.or(blocked);
+    view.active = view.reason.is_none();
+    view
 }
 
 /// Publish the view when it changed; INFO on every change.

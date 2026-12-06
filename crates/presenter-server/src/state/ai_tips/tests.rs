@@ -1,6 +1,7 @@
 //! #1043: the AI-tips endpoints through the real router — the row, the
-//! audit, the 422s, the startup read, and a `/listen/ws` reader counted as an
-//! interpreter screen.
+//! audit, the 422s, the startup read — and the interpreter-screen guard a
+//! `/listen/ws` reader holds (the socket wiring itself is pinned by
+//! `listen-transcript.spec.ts`).
 
 use super::*;
 use crate::router::build_router;
@@ -90,6 +91,32 @@ async fn a_switch_is_stored_for_today_audited_and_a_bad_id_refused() {
     let (status, body) = send(&app, Method::GET, Value::Null).await;
     assert_eq!(status, StatusCode::OK);
     assert!(body.get("tipsOperators").is_some(), "{body}");
+}
+
+#[tokio::test]
+async fn the_33rd_operator_is_refused_and_stores_nothing() {
+    let state = AppState::in_memory().await.unwrap();
+    let app = build_router(state.clone());
+    for n in 0..presenter_core::listen::ai_tips::MAX_TIPS_OPERATORS {
+        let (status, _) = send(
+            &app,
+            Method::PUT,
+            json!({"operatorId": format!("operator-{n:03}"), "enabled": true}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "operator {n}");
+    }
+    let (status, body) = send(
+        &app,
+        Method::PUT,
+        json!({"operatorId": "operator-one-more", "enabled": true}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(body.to_string().contains("priveľa operátorov"), "{body}");
+    let rows = state.listen.transcription().rows().ai_tips.unwrap();
+    assert_eq!(rows.operators.len(), 32);
+    assert!(!rows.operators.contains("operator-one-more"));
 }
 
 #[tokio::test]

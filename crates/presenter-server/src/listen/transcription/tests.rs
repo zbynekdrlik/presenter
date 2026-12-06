@@ -174,6 +174,18 @@ fn rig_with(
     asr: FakeAsr,
     inputs: ContextInputs,
 ) -> Rig {
+    rig_built(setting, usage, key, asr, inputs, true)
+}
+
+/// `screen`: an interpreter screen is open from the start (#1043).
+fn rig_built(
+    setting: TranscriptionSetting,
+    usage: Option<UsageRow>,
+    key: bool,
+    asr: FakeAsr,
+    inputs: ContextInputs,
+    screen: bool,
+) -> Rig {
     let listen = ListenService::new();
     let now = Arc::new(Mutex::new(
         format!("{DAY}T10:00:00").parse::<NaiveDateTime>().unwrap(),
@@ -187,7 +199,7 @@ fn rig_with(
     listen.apply(mics());
     listen.transcription().load(setting, None);
     listen.transcription().load_usage(usage, day());
-    let screen = Some(ScreenGuard::open(listen.clone()));
+    let screen = screen.then(|| ScreenGuard::open(listen.clone()));
     let asr = Arc::new(asr);
     let store = Arc::new(FakeStore {
         inputs,
@@ -1292,9 +1304,14 @@ async fn the_steady_foreign_mic_is_published_as_the_guest_and_a_flipping_one_nev
 
 /// A rig nobody needs yet: no interpreter screen, no operator's tips (#1043).
 fn demand_rig() -> Rig {
-    let mut rig = rig(on(240));
-    rig.screen = None;
-    rig
+    rig_built(
+        on(240),
+        None,
+        true,
+        FakeAsr::default(),
+        ContextInputs::default(),
+        false,
+    )
 }
 
 fn tips_on(on: NaiveDate) -> AiTipsRow {
@@ -1387,6 +1404,7 @@ async fn an_on_choice_still_needs_someone_and_todays_stop_is_the_reason_shown() 
     let generation = transcription.set_override(choice(SessionMode::On));
     transcription.decided_on(generation).await;
     assert_eq!(rig.asr.opens(), 0, "`on` is past the cap, never for nobody");
+    assert_eq!(transcription.demand().reason, Some(OffReason::NoDemand));
     assert_eq!(
         rig.guest(),
         (TranscriptionState::Off, Some(OffReason::NoDemand))

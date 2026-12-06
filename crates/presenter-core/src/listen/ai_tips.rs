@@ -19,6 +19,7 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::listen::language::SpokenLanguage;
+use crate::listen::transcription::OffReason;
 
 /// The `app_settings` key of [`AiTipsRow`].
 pub const AI_TIPS_KEY: &str = "listen.aiTips";
@@ -62,6 +63,9 @@ pub struct TranscriptionDemand {
     /// The transcription is allowed to run now (needed, and nothing else —
     /// the switch, the key, the cap — stops it).
     pub active: bool,
+    /// Why it is not allowed to run (`None` while `active`); the operator's
+    /// line says it in Slovak.
+    pub reason: Option<OffReason>,
 }
 
 impl TranscriptionDemand {

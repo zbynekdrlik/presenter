@@ -505,7 +505,7 @@ impl Supervisor {
         let rows = transcription.rows();
         let published = self.listen.mics();
         let screens = *transcription.demand.screens.borrow();
-        let mut demand = demand::needed(&rows, screens, today, Instant::now());
+        let demand = demand::needed(&rows, screens, today, Instant::now());
         let decision = transcription.with_view(|view| {
             view.meter.roll(today);
             start_decision(&StartInputs {
@@ -563,8 +563,8 @@ impl Supervisor {
             }
         }
         self.show(&rows, off, &published, today);
-        demand.active = off.is_none() && self.blocked.is_none();
-        demand::publish(&self.listen.transcription().demand, demand);
+        let view = demand::decided(demand, off, self.blocked.as_ref().map(|b| b.reason));
+        demand::publish(&self.listen.transcription().demand, view);
         self.save_usage(false).await;
         let _previous = self
             .listen

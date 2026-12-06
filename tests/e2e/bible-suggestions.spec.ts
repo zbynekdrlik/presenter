@@ -169,6 +169,9 @@ test("a reference the guest says becomes a card; a tap previews and only Zobrazi
         return t.mics.map((m: { reason: string | null }) => m.reason);
       })
       .toEqual(["noDemand"]);
+    // A negative check needs a window: voiced audio connects within ~1 s
+    // (lazy connect on the first voiced frame), so 4 s with no connection
+    // proves the gate held.
     await page.waitForTimeout(4_000);
     expect(fake.connections).toBe(0);
 

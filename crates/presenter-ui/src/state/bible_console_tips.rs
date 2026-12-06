@@ -32,8 +32,10 @@ pub fn demand_line(demand: &TranscriptionDemand, me: &str) -> String {
     let interpreter = demand.interpreter_screens > 0;
     if mine {
         if !demand.active {
-            return "Prepis teraz nebeží — je vypnutý v Nastaveniach alebo minul denný limit."
-                .to_string();
+            return match demand.reason {
+                Some(reason) => format!("Prepis teraz nebeží — {}.", reason.slovak()),
+                None => "Prepis teraz nebeží.".to_string(),
+            };
         }
         let whom = if interpreter {
             "pre teba a pre tlmočníka"
@@ -111,6 +113,7 @@ mod tests {
             interpreter_screens: screens,
             needed,
             active,
+            reason: None,
         }
     }
 
@@ -151,9 +154,17 @@ mod tests {
             demand_line(&demand(&["me-123456"], 0, true, true), "me-123456")
                 .starts_with("Prepis beží pre teba.")
         );
-        assert!(
-            demand_line(&demand(&["me-123456"], 0, true, false), "me-123456")
-                .starts_with("Prepis teraz nebeží")
+        assert_eq!(
+            demand_line(&demand(&["me-123456"], 0, true, false), "me-123456"),
+            "Prepis teraz nebeží."
+        );
+        let capped = TranscriptionDemand {
+            reason: Some(presenter_core::listen::transcription::OffReason::CapReached),
+            ..demand(&["me-123456"], 0, true, false)
+        };
+        assert_eq!(
+            demand_line(&capped, "me-123456"),
+            "Prepis teraz nebeží — Denný limit prepisu dosiahnutý."
         );
         let off_nobody = demand_line(&demand(&[], 0, false, false), "me-123456");
         assert!(off_nobody.ends_with(

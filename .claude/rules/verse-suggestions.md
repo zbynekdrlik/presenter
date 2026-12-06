@@ -81,7 +81,7 @@ paths:
   after the server's local midnight without a write; ≤ 32 operators, id 8–64 `[A-Za-z0-9-]`, else 422).
   `GET|PUT /bible/suggestions/tips` (`router/ai_tips.rs`, `state/ai_tips.rs`: save lock, audit row,
   INFO `AI tips switched`, the answer after the supervisor decided). The view
-  `TranscriptionDemand {day, tipsOperators, interpreterScreens, needed, active}` rides
+  `TranscriptionDemand {day, tipsOperators, interpreterScreens, needed, active, reason}` rides
   `LiveEvent::TranscriptionDemand` (one forwarding task from `start_listen`) and the operator resync;
   the line under the switch is `demand_line`. The dev deploy deletes `listen.aiTips`.
 - **False positives are the main risk (review of the lane):** a spoken chapter ALONE before a word is
