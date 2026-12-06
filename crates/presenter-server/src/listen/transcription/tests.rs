@@ -1223,3 +1223,52 @@ async fn every_mic_stops_within_one_five_second_wait() {
         );
     }
 }
+
+async fn streaming(rig: &Rig, mic: &str) {
+    let events = rig.asr.events(rig.session_of(mic));
+    let state = TranscriptionState::Streaming;
+    events
+        .send(AsrEvent::State { state, error: None })
+        .await
+        .unwrap();
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_steady_foreign_mic_is_published_as_the_guest_and_a_flipping_one_never() {
+    // #1031 round 2: the guest preaches English on mic 2; the interpreter's
+    // mic 1 hears him too, so its language flips every 3-4 s
+    let capture = Capture::install();
+    let rig = handheld_rig(on(240)).await;
+    streaming(&rig, "dante-mic-1").await;
+    streaming(&rig, "dante-mic-2").await;
+    let (_, mut rx) = rig.listen.transcripts().subscribe();
+    for second in 0..120_u64 {
+        words(&rig, "dante-mic-2", "en", 2).await;
+        let language = if second % 7 < 3 { "en" } else { "sk" };
+        words(&rig, "dante-mic-1", language, 30).await;
+        tokio::time::sleep(Duration::from_millis(980)).await;
+    }
+    let status = rig.listen.transcription().status(day());
+    let guests: Vec<&str> = status
+        .mics
+        .iter()
+        .filter(|m| m.guest)
+        .map(|m| m.mic_id.as_str())
+        .collect();
+    assert_eq!(guests, ["dante-mic-2"]);
+    let changes = capture.events_with_message("guest mic changed");
+    assert_eq!(changes.len(), 1, "one line per change: {changes:?}");
+    assert_eq!(changes[0].field("to"), Some("\"dante-mic-2\""));
+    let mut sent_guest = Vec::new();
+    while let Ok(message) = rx.try_recv() {
+        if let ListenWsMessage::Session { session } = message {
+            if session.guest {
+                sent_guest.push(session.mic_id);
+            }
+        }
+    }
+    assert!(
+        !sent_guest.is_empty() && sent_guest.iter().all(|mic| mic == "dante-mic-2"),
+        "the choice reaches /listen/ws: {sent_guest:?}"
+    );
+}

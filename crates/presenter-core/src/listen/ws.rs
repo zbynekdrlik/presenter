@@ -106,6 +106,7 @@ mod tests {
             latency_p50_ms: Some(700),
             latency_p90_ms: None,
             spoken_language: Some(SpokenLanguage::Foreign),
+            guest: true,
         }
     }
 
@@ -124,7 +125,8 @@ mod tests {
                "error": "Služba prepisu nedostupná", "audioMsToday": 120000,
                "connectedMsToday": 180000, "capMs": 14400000, "costUsdToday": 0.006,
                "connections": 2, "reconnects": 1, "latencyLastMs": 640, "latencyP50Ms": 700,
-               "latencyP90Ms": null, "spokenLanguage": "foreign"})
+               "latencyP90Ms": null, "spokenLanguage": "foreign",
+               "guest": true})
     }
 
     fn encode(message: &ListenWsMessage) -> Value {
@@ -220,6 +222,19 @@ mod tests {
         assert_eq!(
             serde_json::to_value(MicTranscription::default()).unwrap()["spokenLanguage"],
             Value::Null
+        );
+    }
+
+    #[test]
+    fn a_session_says_whether_the_column_follows_its_mic_and_an_older_one_no() {
+        // #1031 round 2: `guest` = the mic chosen as the guest preacher's
+        let mut older = session_json();
+        let _removed = older.as_object_mut().unwrap().remove("guest");
+        let decoded: MicTranscription = serde_json::from_value(older).unwrap();
+        assert!(!decoded.guest, "an older server chooses no guest mic");
+        assert_eq!(
+            serde_json::to_value(MicTranscription::default()).unwrap()["guest"],
+            Value::Bool(false)
         );
     }
 
