@@ -483,10 +483,7 @@ async fn select(
     let mut selector = Selector::new(mics);
     let _changed = selector.set_detected(&spoken.borrow_and_update());
     let mut guest = service.guest_mic();
-    let chosen = guest.borrow_and_update().clone();
-    if selector.set_guest(chosen.as_deref()) {
-        log_guest(chosen.as_deref());
-    }
+    follow_guest(&mut selector, &mut guest);
     let mut log = SwitchLog::new(Instant::now());
     let mut lagged = vec![0u64; mics.len()];
     let mut minute = interval(SWITCH_LOG_WINDOW);
@@ -564,16 +561,13 @@ fn follow_languages(selector: &mut Selector, spoken: &mut SpokenRx) {
 }
 
 /// Take the transcription's new guest choice (logged when it names one of
-/// the inputs or clears one: the forwarded mic follows it).
+/// the inputs or clears one: the forwarded mic follows it). Also run once at
+/// the start of a selection, so a restart says which guest it begins with.
 fn follow_guest(selector: &mut Selector, guest: &mut GuestRx) {
     let chosen = guest.borrow_and_update().clone();
     if selector.set_guest(chosen.as_deref()) {
-        log_guest(chosen.as_deref());
+        info!(target: MIC_TARGET, mic = PULPIT_MIC_ID, guest = chosen.as_deref().unwrap_or("none"), "pulpit follows the guest mic");
     }
-}
-
-fn log_guest(guest: Option<&str>) {
-    info!(target: MIC_TARGET, mic = PULPIT_MIC_ID, guest = guest.unwrap_or("none"), "pulpit follows the guest mic");
 }
 
 /// To every reader of `pulpit`; never waits.
