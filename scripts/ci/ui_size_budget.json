@@ -1,5 +1,5 @@
 {
-  "wasm_raw_bytes": 6545000,
-  "wasm_br_bytes": 1512000,
-  "wasm_gz_bytes": 2122000
+  "wasm_raw_bytes": 6607000,
+  "wasm_br_bytes": 1519600,
+  "wasm_gz_bytes": 2136000
 }
