@@ -312,7 +312,7 @@ fn detection(
 }
 
 #[test]
-fn the_list_refreshes_a_passage_fuses_two_mics_and_expires_after_three_minutes() {
+fn the_list_refreshes_a_passage_fuses_two_mics_and_expires_after_its_lifetime() {
     let mut list = SuggestionList::new();
     assert_eq!(
         list.add(
@@ -350,7 +350,8 @@ fn the_list_refreshes_a_passage_fuses_two_mics_and_expires_after_three_minutes()
     );
     assert_eq!(list.items()[0].label, "Ján 4");
     assert_eq!(list.items()[0].id, 2);
-    // Three minutes after the last hearing, a card goes.
+    // A service's history: 3 h after the last hearing a card goes (#1043).
+    assert_eq!(SUGGESTION_TTL_SECS_FOR_TEST, 3 * 3600);
     assert!(!list.expire(at(10 + SUGGESTION_TTL_SECS_FOR_TEST - 1)));
     assert!(list.expire(at(10 + SUGGESTION_TTL_SECS_FOR_TEST)));
     assert_eq!(list.items().len(), 1);
@@ -412,7 +413,9 @@ fn a_passage_on_the_wall_is_marked_not_repeated() {
 #[test]
 fn the_list_keeps_the_newest_cards_only() {
     let mut list = SuggestionList::new();
-    for chapter in 1..=12 {
+    let last = u16::try_from(MAX_SUGGESTIONS).unwrap() + 2;
+    assert_eq!(MAX_SUGGESTIONS, 30, "a service's history (#1043)");
+    for chapter in 1..=last {
         list.add(
             &detection("guest", "JHN", chapter, None, i64::from(chapter)),
             "slk-seb",
@@ -422,7 +425,45 @@ fn the_list_keeps_the_newest_cards_only() {
     }
     let items = list.items();
     assert_eq!(items.len(), MAX_SUGGESTIONS);
-    assert_eq!(items[0].chapter, 12);
+    assert_eq!(items[0].chapter, last);
+    assert_eq!(items[MAX_SUGGESTIONS - 1].chapter, 3, "the two oldest went");
+}
+
+#[test]
+fn the_newest_card_takes_a_known_speaker_and_keeps_it_when_unknown() {
+    use crate::listen::ai_tips::Speaker;
+    let mut list = SuggestionList::new();
+    list.set_newest_speaker(Some(Speaker::Guest));
+    assert!(list.is_empty(), "no card, nothing to name");
+    list.add(
+        &detection("dante-mic-1", "JHN", 3, Some((16, 16)), 0),
+        "slk-seb",
+        String::new(),
+        false,
+    );
+    assert_eq!(list.items()[0].speaker, None);
+    list.set_newest_speaker(Some(Speaker::Guest));
+    list.add(
+        &detection("dante-mic-2", "ROM", 8, Some((28, 28)), 5),
+        "slk-seb",
+        String::new(),
+        false,
+    );
+    list.set_newest_speaker(Some(Speaker::Interpreter));
+    assert_eq!(list.items()[0].speaker, Some(Speaker::Interpreter));
+    assert_eq!(list.items()[1].speaker, Some(Speaker::Guest));
+    // John 3:16 heard again by an unknown speaker: refreshed, still the guest's.
+    list.add(
+        &detection("dante-mic-3", "JHN", 3, Some((16, 16)), 60),
+        "slk-seb",
+        String::new(),
+        false,
+    );
+    list.set_newest_speaker(None);
+    assert_eq!(list.items()[0].label, "Ján 3:16");
+    assert_eq!(list.items()[0].speaker, Some(Speaker::Guest));
+    let value = serde_json::to_value(&list.items()[0]).unwrap();
+    assert_eq!(value["speaker"], "guest");
 }
 
 #[test]

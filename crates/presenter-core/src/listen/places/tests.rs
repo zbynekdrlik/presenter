@@ -333,7 +333,7 @@ fn a_growing_tail_is_no_change_and_two_mics_show_one_place_once() {
         MAIN,
     );
     let first = heard("guest", JOHN, 3, Some((16, 16)), 10);
-    assert!(places.set_open("guest", &[first.clone()], MAIN));
+    assert!(places.set_open("guest", std::slice::from_ref(&first), MAIN));
     let longer = Detection {
         heard: "…John 3:16 for God so loved…".to_string(),
         at: at(11),

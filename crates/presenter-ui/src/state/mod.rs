@@ -7,6 +7,7 @@ pub mod bible_console_search;
 pub mod bible_console_shown;
 pub mod bible_console_step;
 pub mod bible_console_suggested;
+pub mod bible_console_tips;
 pub mod bible_grid;
 pub mod bible_translations;
 pub mod global_keys;
@@ -177,6 +178,10 @@ pub struct AppContext {
     /// events, `GET /bible/suggestions` on every connect), newest first.
     pub bible_suggestions:
         RwSignal<Vec<presenter_core::listen::detect::suggestions::SuggestionDto>>,
+    /// #1043: who needs the transcript (`TranscriptionDemand` events,
+    /// `GET /bible/suggestions/tips` on every connect); this browser's AI-tips
+    /// switch = its operator id in `tips_operators`.
+    pub transcription_demand: RwSignal<presenter_core::listen::ai_tips::TranscriptionDemand>,
 }
 
 impl AppContext {
@@ -229,6 +234,7 @@ impl AppContext {
             playlists_loading: RwSignal::new(false),
             bible_presentations_version: RwSignal::new(0),
             bible_suggestions: RwSignal::new(Vec::new()),
+            transcription_demand: RwSignal::new(Default::default()),
         }
     }
 

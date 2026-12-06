@@ -198,6 +198,20 @@ pub async fn suggestions(
     get_json("/bible/suggestions").await
 }
 
+/// #1043: who needs the transcript (the AI-tips switches, the interpreter
+/// screens). Server endpoint: GET /bible/suggestions/tips
+pub async fn ai_tips() -> Result<presenter_core::listen::ai_tips::TranscriptionDemand, ApiError> {
+    get_json("/bible/suggestions/tips").await
+}
+
+/// #1043: switch this operator's AI tips (422 = the Slovak rule).
+/// Server endpoint: PUT /bible/suggestions/tips
+pub async fn set_ai_tips(
+    switch: &presenter_core::listen::ai_tips::AiTipsSwitch,
+) -> Result<presenter_core::listen::ai_tips::TranscriptionDemand, ApiError> {
+    super::put_json_refusal("/bible/suggestions/tips", switch).await
+}
+
 /// The wall's newest change (#1009). Server endpoint: GET /bible/wall
 pub async fn get_wall(limit_ms: u32) -> Result<WallState, ApiError> {
     get_json_within("/bible/wall", limit_ms).await

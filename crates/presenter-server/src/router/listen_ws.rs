@@ -8,7 +8,9 @@
 //! 100 s idle cut); a client that sent no frame — not even the automatic
 //! pong — for two keepalive intervals is a half-open socket and is dropped. Connect /
 //! disconnect / resync log on `presenter::listen::ws` with the client IP of
-//! the #793 rule and the end reason of `/live/ws` ([`WsEndReason`]).
+//! the #793 rule and the end reason of `/live/ws` ([`WsEndReason`]). Every
+//! reader is an open interpreter screen (the tablet or its TV) for the
+//! transcription's demand gate while it is connected (#1043).
 
 use std::net::SocketAddr;
 use std::time::Duration;
@@ -48,7 +50,11 @@ pub(super) async fn listen_websocket(
     let peer = connect_info.map(|Extension(ConnectInfo(addr))| addr);
     let client_ip = extract_client_ip(&headers, peer);
     let hub = state.listen_transcripts();
-    ws.on_upgrade(move |socket| serve_reader(hub, socket, client_ip, peer))
+    ws.on_upgrade(move |socket| async move {
+        // Counted from the upgrade to the end: the transcript runs for it.
+        let _screen = state.open_interpreter_screen();
+        serve_reader(hub, socket, client_ip, peer).await;
+    })
 }
 
 async fn serve_reader(

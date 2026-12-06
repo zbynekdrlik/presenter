@@ -12,6 +12,7 @@
 
 use async_trait::async_trait;
 use chrono::NaiveDate;
+use presenter_core::listen::ai_tips::{AiTipsRow, AI_TIPS_KEY};
 use presenter_core::listen::context::{context_terms, reference_term, ContextInputs};
 use presenter_core::listen::transcription::{
     next_override, validate_transcription_change, SessionMode, SessionOverride,
@@ -42,7 +43,8 @@ impl AppState {
             .ok()
     }
 
-    /// Load the three rows into the service (the caller holds the save lock).
+    /// Load the three rows and the operators' AI tips (#1043) into the service
+    /// (the caller holds the save lock).
     pub(super) async fn load_transcription_rows(&self) {
         let setting = self
             .transcription_row::<TranscriptionSetting>(TRANSCRIPTION_KEY)
@@ -50,8 +52,10 @@ impl AppState {
             .unwrap_or_default();
         let over = self.transcription_row::<SessionOverride>(SESSION_KEY).await;
         let usage = self.transcription_row::<UsageRow>(USAGE_KEY).await;
+        let tips = self.transcription_row::<AiTipsRow>(AI_TIPS_KEY).await;
         let transcription = self.listen.transcription();
         transcription.load(setting, over);
+        let _generation = transcription.set_ai_tips(tips);
         transcription.load_usage(usage, self.listen.today());
     }
 
