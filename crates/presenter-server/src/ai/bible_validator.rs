@@ -49,9 +49,10 @@ impl ValidationRule {
                  Correct: \"Židom 4:13 (SEB)\" or \"Židom 4:13\"."
             }
             Self::MissingVerseNumberPrefix => {
-                "Verse slides must start each verse line with its verse \
-                 number: \"13. A nieto tvora...\". Multi-verse slides use \
-                 one line per verse, each with its number."
+                "Verse slides must start each verse with its verse \
+                 number: \"13. A nieto tvora...\". On a multi-verse slide \
+                 the verses continue in one text separated by one space, \
+                 each with its number: \"13. ... 14. ...\"."
             }
             Self::UnprocessedBoldMarkers => {
                 "Strip ## markers from slide text. ##word## inside a verse \

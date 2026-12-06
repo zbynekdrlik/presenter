@@ -39,13 +39,14 @@ impl RenderedItem {
         self.verses.is_empty()
     }
 
-    /// `"1. text\n2. text"`: the slides' line format.
+    /// `"1. text 2. text"`: the slides' verse format — the verses continue in
+    /// one text separated by ONE space, never a newline (#1039 ROZHODNUTÉ).
     pub fn numbered_text(&self) -> String {
         self.verses
             .iter()
             .map(|verse| format!("{}. {}", verse.verse, verse.text))
             .collect::<Vec<_>>()
-            .join("\n")
+            .join(" ")
     }
 }
 

@@ -194,7 +194,7 @@ paths:
 - Prod's three early sermons (before #937) carry the NLT as secondary, so its paths stay a normal case. Lookups run
   concurrently over the item's FULL range (stable remote cache key), kept verses are filtered after.
 - An outage never takes a stored line: `stored_secondary` reads the sermon's slides back
-  (`"{verse}. {text}"` lines, book from the stored label) and fills what the lookup lost; the
+  (`"{verse}. {text}"` verses via `slides::read_verse_text`, space-joined since #1039, one per line before; book from the stored label) and fills what the lookup lost; the
   warning stays only when a kept verse is still missing. The server's own pass
   (`origin.is_system()`) then refuses to store: a person's write stores what it has, and
   `SermonDetail.secondaryMissing` carries the state across a reload and to other devices.

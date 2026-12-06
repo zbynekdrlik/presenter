@@ -908,14 +908,15 @@ fn secondary_book_code(reference: &BibleReference) -> Option<String> {
         .map(|book| book.code.to_string())
 }
 
-/// Verses as `"N. text"` paragraphs separated by a blank line — the legacy
-/// trigger's multi-verse text.
+/// Verses as `"N. text"` continuing in one text, separated by one space
+/// (#1039 ROZHODNUTÉ: never a newline) — the legacy trigger's multi-verse
+/// text.
 fn numbered_verse_text(range: &[presenter_core::BiblePassage]) -> String {
     range
         .iter()
         .map(|entry| format!("{}. {}", entry.reference.verse_start, entry.text))
         .collect::<Vec<_>>()
-        .join("\n\n")
+        .join(super::slides::VERSE_SEPARATOR)
 }
 
 #[cfg(test)]

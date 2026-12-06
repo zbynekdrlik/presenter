@@ -29,6 +29,28 @@ English secondary line was never measured at all. The slide construction lives
 in `BibleSlideFrame::push_slide`; keep `compose_bible_slides` a thin loop (it
 sat at 115/120 lines before #828).
 
+## Verses on one slide: ONE space, never a newline (#1039)
+
+Owner ROZHODNUTÉ 6.12.2026 ("defaultne to tak ma byt", reverses the old `\n`-joined lines):
+consecutive verses of one slide continue in the same text separated by ONE space —
+`38. text 39. text` — in the main AND the translation text, everywhere: both composers
+(`push_line`, `VerseAccumulator`), the re-pack, the sermon `render_item` text
+(`RenderedItem::numbered_text`) and the legacy `/bible/trigger` text (`numbered_verse_text`,
+was a blank line). One constant `state/slides/verse_text.rs::VERSE_SEPARATOR`. The space counts
+one character exactly like the newline did, so no slide split changed
+(`separator_tests.rs::the_space_counts_like_the_newline_did_so_the_splits_stay`).
+
+Reading a slide text back goes through ONE parser, `verse_text::read_verse_text(text, expected)`
+(re-pack, the sermon outage fallback `stored_verse_lines`): a text with `\n` is the old format
+(one verse per line, blank lines skipped); otherwise the markers ` N. ` are searched in verse
+order — `N+1` first, then the next of `expected` (the slide's metadata verses; the main text's
+numbers for the translation), never past the last expected verse, a part (`16a. `) is always
+alone. NEVER a bare `\d+\. ` split: "v 12. mesiaci" inside a verse is text. A number equal to the
+NEXT verse number inside the verse before it stays ambiguous (the earliest is taken): the words are
+identical either way, only the verse boundary moves
+(`a_number_with_a_dot_inside_a_verse_keeps_every_word`). A re-pack rewrites old newline slides
+with spaces.
+
 ## The limit is a HARD maximum — a verse that does not fit is split (#1026)
 
 Owner, 2.12.2026 (reverses #434 "a lone oversized verse stays whole"): as many
@@ -138,7 +160,7 @@ Pinned by `router/bible/resolve_reference_tests.rs` and the last two tests of
 `compose_bible_slides_labelled(main, secondary, passages, lookup, limit, SlideLabels { main,
 translation })`, which holds the whole #828 loop. A sermon item passes its computed label
 ("Hebrejom 11:1a (SEB)") and the secondary book's plain-number label; the line format stays
-`"{verse}. {text}"` (the integer verse prefixes the line, the label carries the letter). A new
+`"{verse}. {text}"` (the integer verse prefixes the verse, the label carries the letter). A new
 caller with its own labels calls the labelled form; never fork the loop. "(SEB)" comes from
 `presenter_core::bible::sermon::translation_short_code` (one copy for the composer and the
 sermon labels).

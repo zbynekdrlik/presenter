@@ -10,10 +10,14 @@
 //!   ends the run.
 //! - The parts of a split verse (`16a. `, `16b. `, …) are joined back into one
 //!   verse (the `…` placeholder of an empty part dropped), then the verses are
-//!   packed with the composer's rule (`SlideDraft`: `\n`-joined lines, counted
-//!   in `chars()`, main AND translation ≤ limit) and a verse longer than the
+//!   packed with the composer's rule (`SlideDraft`: verses joined by one
+//!   space (#1039), counted in `chars()`, main AND translation ≤ limit) and a verse longer than the
 //!   limit is split again by `verse_split::split_verse` — main and translation
 //!   into the same number of parts.
+//! - A slide is read back by `verse_text::read_verse_text`: the old format
+//!   (one verse per line) and the running text (`38. … 39. …`, #1039), whose
+//!   markers are found in verse order (the slide's metadata verses), never by
+//!   a bare number pattern. A re-pack writes the running text.
 //! - The words never change (the operator's edits such as capitals stay); a
 //!   passage whose texts come out the same keeps its slides untouched.
 
@@ -23,6 +27,7 @@ use std::collections::{HashMap, HashSet};
 
 use super::compose::SlideDraft;
 use super::verse_split::{part_letter, split_verse};
+use super::verse_text::{read_verse_text, VerseSegment};
 
 /// The result of re-packing one presentation's slides.
 #[derive(Debug, Clone, PartialEq)]
@@ -145,29 +150,31 @@ fn next_part_letter(letter: &str) -> Option<String> {
 /// More parts than any limit the Prepared page accepts can produce.
 const MAX_PARTS: usize = 1000;
 
-/// `16. text` / `16a. text` → its number, letter and text; `None` for any
-/// other line.
-fn parse_verse_line(line: &str) -> Option<VerseLine> {
-    let digits_end = line
-        .char_indices()
-        .find(|(_, c)| !c.is_ascii_digit())
-        .map_or(line.len(), |(i, _)| i);
-    if digits_end == 0 {
-        return None;
+impl From<VerseSegment> for VerseLine {
+    fn from(segment: VerseSegment) -> Self {
+        Self {
+            number: segment.number,
+            letter: segment.letter,
+            text: segment.text,
+        }
     }
-    let number: u32 = line[..digits_end].parse().ok()?;
-    let rest = &line[digits_end..];
-    let letters_end = rest
-        .char_indices()
-        .find(|(_, c)| !c.is_ascii_lowercase())
-        .map_or(rest.len(), |(i, _)| i);
-    let letter = &rest[..letters_end];
-    let text = rest[letters_end..].strip_prefix(". ")?;
-    Some(VerseLine {
-        number,
-        letter: letter.to_string(),
-        text: text.to_string(),
-    })
+}
+
+/// The verse numbers the slide's metadata says it holds, in order (empty
+/// without metadata): they tell the verse markers from a number with a dot
+/// inside a verse (#1039).
+fn metadata_verses(slide: &BiblePresentationSlide) -> Vec<u32> {
+    slide
+        .metadata
+        .as_ref()
+        .map(|metadata| {
+            metadata
+                .verses
+                .iter()
+                .flat_map(|verse| u32::from(verse.start)..=u32::from(verse.end.max(verse.start)))
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 /// The verse lines of a slide with their translation, or `None` when the
@@ -178,10 +185,10 @@ fn read_verse_slide(slide: &BiblePresentationSlide) -> Option<Vec<(VerseLine, Op
     if main.trim().is_empty() {
         return None;
     }
-    let lines: Vec<VerseLine> = main
-        .split('\n')
-        .map(parse_verse_line)
-        .collect::<Option<_>>()?;
+    let lines: Vec<VerseLine> = read_verse_text(main, &metadata_verses(slide))?
+        .into_iter()
+        .map(VerseLine::from)
+        .collect();
     // A label twice on one slide (an operator paste) would pair a
     // translation with the wrong line or drop one: keep such a slide as is.
     let mut keys = HashSet::new();
@@ -191,12 +198,15 @@ fn read_verse_slide(slide: &BiblePresentationSlide) -> Option<Vec<(VerseLine, Op
     {
         return None;
     }
+    let numbers: Vec<u32> = lines.iter().map(|line| line.number).collect();
     let mut translations: HashMap<(u32, String), String> = HashMap::new();
-    for line in slide.secondary.value().split('\n') {
-        if line.trim().is_empty() {
-            continue;
-        }
-        let parsed = parse_verse_line(line)?;
+    let secondary = slide.secondary.value();
+    let secondary_lines = if secondary.trim().is_empty() {
+        Vec::new()
+    } else {
+        read_verse_text(secondary, &numbers)?
+    };
+    for parsed in secondary_lines {
         if translations
             .insert((parsed.number, parsed.letter), parsed.text)
             .is_some()
