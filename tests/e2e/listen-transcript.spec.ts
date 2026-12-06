@@ -188,13 +188,17 @@ test("the owner switches the guest transcription on in Settings", async ({ brows
   expect(status.keyConfigured).toBe(true);
   expect(status.model).toBe("stt-rt-v6");
 
-  // auto runs at every service (#852 T1): armed, it connects on the first
-  // voiced frame; the three choices show today's mode
+  // #1043: nobody needs the transcript yet (no interpreter screen, no
+  // operator's AI tips), so nothing runs and the line says why
   const line = section.locator('[data-role="listen-transcription-line"]');
-  await expect(section.locator('[data-role="listen-transcription-state"]')).toHaveAttribute(
-    "data-state",
-    "armed",
-  );
+  const state = section.locator('[data-role="listen-transcription-state"]');
+  await expect(line).toContainText("Prepis nikto nepotrebuje");
+  await expect(state).toHaveAttribute("data-state", "off");
+  // an interpreter screen opens: auto runs at every service (#852 T1), armed,
+  // it connects on the first voiced frame; the three choices show today's mode
+  const interpreter = await openPage(browser, TABLET_1180, "/ui/interpreter", errors);
+  await expect(state).toHaveAttribute("data-state", "armed");
+  await expect.poll(async () => (await transcription(page)).mics.map((m) => m.state)).toEqual(["armed"]);
   await expect(line).toContainText("/ 30 min dnes");
   const auto = section.locator('[data-role="listen-session-auto"]');
   await expect(auto).toHaveAttribute("aria-pressed", "true");
@@ -224,6 +228,7 @@ test("the owner switches the guest transcription on in Settings", async ({ brows
   });
   expect(fit.scrollWidth).toBeLessThanOrEqual(fit.clientWidth);
 
+  await interpreter.context().close();
   await page.context().close();
   await phone.context().close();
   expect(errors).toEqual([]);
@@ -337,10 +342,11 @@ test("the interpreter reads the guest live, through an outage, and can look back
 
 // #852 C5a (spec §8.2 / §8.4): ⏸ Pauza freezes the column while sentences
 // keep arriving ("N nové"), ▶ jumps back; A+ grows every text and is kept per
-// device; the verse on the wall shows in the Bible area; the numbers and
-// names of the last sentences show in their strip; the TV layout reads the
-// same data without a single control.
-test("the interpreter pauses, scales the text, shows the wall verse and the numbers", async ({
+// device; the verse on the wall is NOT shown (#1042, ROZHODNUTÉ 6.12.2026:
+// the interpreter never sees the wall); the numbers and names of the last
+// sentences show in their strip; the TV layout reads the same data without a
+// single control.
+test("the interpreter pauses, scales the text, never sees the wall and shows the numbers", async ({
   browser,
 }) => {
   const errors: string[] = [];
@@ -400,33 +406,33 @@ test("the interpreter pauses, scales the text, shows the wall verse and the numb
     await tablet.locator('[data-role="interpreter-text-smaller"]').tap();
     await expect.poll(fontPx).toBe(before);
 
-    // the verse on the wall: reference + text in the Bible area
+    // the verse on the wall never reaches the interpreter (#1042)
     const wallText = "Ale v tomto všetkom slávne víťazíme skrze toho, ktorý si nás zamiloval.";
     const shown = await owner.request.post(url("/bible/trigger-slide"), {
       data: { mainText: wallText, mainReference: "Rimanom 8:37 (SEB)" },
     });
     expect(shown.ok()).toBe(true);
-    const bible = tablet.locator('[data-role="interpreter-bible"]');
-    await expect(bible.locator('[data-role="interpreter-bible-reference"]')).toHaveText(
-      "Rimanom 8:37 (SEB)",
-    );
-    await expect(bible.locator('[data-role="interpreter-bible-text"]')).toHaveText(wallText);
-    await expect(bible).toHaveAttribute("data-source", "wall");
+    await expect
+      .poll(async () => JSON.stringify(await (await owner.request.get(url("/bible/active-slide"))).json()))
+      .toContain(wallText);
+    await tablet.waitForTimeout(500);
+    await expect(tablet.locator("body")).not.toContainText(wallText);
+    await expect(tablet.locator("body")).not.toContainText("Rimanom 8:37");
     await assertNoHorizontalOverflow(tablet);
     const controls = tablet.locator(
       '[data-role="transcript-pause"], [data-role="interpreter-text-larger"], [data-role="interpreter-text-smaller"]',
     );
     await assertMinTapTarget(controls, 44);
 
-    // portrait: tips on top, transcript, the Bible area at the bottom
+    // portrait: tips on top, transcript, the numbers at the bottom
     await tablet.setViewportSize({ width: 820, height: 1180 });
     const tipsBox = await tablet.locator('[data-role="interpreter-tips"]').boundingBox();
     const columnBox = await column.boundingBox();
-    const bibleBox = await bible.boundingBox();
-    expect(tipsBox && columnBox && bibleBox).toBeTruthy();
-    if (tipsBox && columnBox && bibleBox) {
+    const numbersBox = await tablet.locator('[data-role="interpreter-numbers"]').boundingBox();
+    expect(tipsBox && columnBox && numbersBox).toBeTruthy();
+    if (tipsBox && columnBox && numbersBox) {
       expect(tipsBox.y).toBeLessThan(columnBox.y);
-      expect(columnBox.y + columnBox.height).toBeLessThanOrEqual(bibleBox.y + 1);
+      expect(columnBox.y + columnBox.height).toBeLessThanOrEqual(numbersBox.y + 1);
     }
     await assertNoHorizontalOverflow(tablet);
     // the tips fold into a strip there, and unfold again
@@ -445,14 +451,11 @@ test("the interpreter pauses, scales the text, shows the wall verse and the numb
     // the TV reads the same: sentences, the verse, no control at all
     const tv = await openPage(browser, { viewport: { width: 1920, height: 1080 } }, "/ui/interpreter?layout=tv", errors);
     await expect(tv.locator('[data-role="interpreter-tv-sentence"]').first()).toBeVisible();
-    await expect(tv.locator('[data-role="interpreter-bible-reference"]')).toHaveText("Rimanom 8:37 (SEB)");
+    await expect(tv.locator("body")).not.toContainText(wallText);
     await expect(tv.locator('[data-role="interpreter"] button')).toHaveCount(0);
     await tv.context().close();
 
-    // a cleared wall keeps the verse for the interpreter
     expect((await owner.request.post(url("/bible/clear"), { data: {} })).ok()).toBe(true);
-    await expect(bible).toHaveAttribute("data-source", "wall-cleared");
-    await expect(bible.locator('[data-role="interpreter-bible-text"]')).toHaveText(wallText);
   } finally {
     await stopSender(sender);
   }

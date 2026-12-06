@@ -1,6 +1,7 @@
 //! The operator's verse suggestions (#852 C4, spec §7.2, §7.4): what the
-//! console's "Návrhy AI" shows, newest first. A card lives
-//! [`SUGGESTION_TTL_SECS`]; the same passage heard again refreshes its card
+//! console's "Návrhy AI" shows, newest first: the HISTORY of one service
+//! (#1043, owner 6.12.2026). A card lives [`SUGGESTION_TTL_SECS`] (3 h) after
+//! its passage was last heard; the same passage heard again refreshes its card
 //! (never a second one), and from ANOTHER mic within [`FUSION_SECS`] it is
 //! high confidence. A passage already on the wall today is marked, not
 //! repeated. The wire shape ([`SuggestionDto`]) rides on
@@ -11,13 +12,15 @@ use serde::{Deserialize, Serialize};
 
 use super::{Confidence, Detection};
 use crate::bible::resolver::{segment_label, Segment};
+use crate::listen::ai_tips::Speaker;
 
-/// A card's life after the last time its passage was heard.
-pub const SUGGESTION_TTL_SECS: i64 = 180;
+/// A card's life after the last time its passage was heard: one service
+/// (#1043, a history instead of a 3-min hint).
+pub const SUGGESTION_TTL_SECS: i64 = 3 * 3600;
 /// Two mics naming one passage within this = one high-confidence card.
 pub const FUSION_SECS: i64 = 20;
-/// Cards kept at most.
-pub const MAX_SUGGESTIONS: usize = 10;
+/// Cards kept at most (#1043: a service's history).
+pub const MAX_SUGGESTIONS: usize = 30;
 
 /// One suggestion card (camelCase JSON).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -54,6 +57,10 @@ pub struct SuggestionDto {
     pub already_shown: bool,
     pub detected_at: DateTime<Utc>,
     pub expires_at: DateTime<Utc>,
+    /// Who said it at its newest hearing (#1043; `None` = not known, absent
+    /// from an older server).
+    #[serde(default)]
+    pub speaker: Option<Speaker>,
 }
 
 impl SuggestionDto {
@@ -182,10 +189,20 @@ impl SuggestionList {
                 already_shown: shown,
                 detected_at: detection.at,
                 expires_at,
+                speaker: None,
             },
         );
         self.items.truncate(MAX_SUGGESTIONS);
         Added::New
+    }
+
+    /// The speaker of the card the last [`Self::add`] put on top (a new or a
+    /// refreshed one: `add` always leaves it first); a known speaker
+    /// replaces the old one, an unknown one keeps it.
+    pub fn set_newest_speaker(&mut self, speaker: Option<Speaker>) {
+        if let (Some(first), Some(speaker)) = (self.items.first_mut(), speaker) {
+            first.speaker = Some(speaker);
+        }
     }
 
     /// Drop the expired cards; `true` when one went.

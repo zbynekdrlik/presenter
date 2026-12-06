@@ -135,6 +135,9 @@ struct Inner {
     /// Each transcribed mic's spoken language from its own transcript
     /// (#852 T2): the transcription writes it, `pulpit` ranks by it.
     spoken: watch::Sender<BTreeMap<String, SpokenLanguage>>,
+    /// The guest preacher's mic the transcription chose (#1031 round 2):
+    /// `pulpit` forwards only it while it is set (#999, owner 6.12.2026).
+    guest_mic: watch::Sender<Option<String>>,
 }
 
 /// Where the published mic list comes from (#933).
@@ -159,6 +162,7 @@ impl ListenService {
         let (recorder, _) = watch::channel(None);
         let (recorder_cleared, _) = watch::channel(None);
         let (spoken, _) = watch::channel(BTreeMap::new());
+        let (guest_mic, _) = watch::channel(None);
         let soniox = SonioxEnv::from_env();
         let transcription = Transcription::new(&soniox);
         let guest = GuestTranslate::production();
@@ -182,6 +186,7 @@ impl ListenService {
                 guest: Mutex::new(guest),
                 providers: Mutex::new(providers),
                 spoken,
+                guest_mic,
             }),
         }
     }
@@ -297,6 +302,23 @@ impl ListenService {
     /// Every mic's spoken language, told on each change (`pulpit`).
     pub(crate) fn spoken_languages(&self) -> watch::Receiver<BTreeMap<String, SpokenLanguage>> {
         self.inner.spoken.subscribe()
+    }
+
+    /// The guest preacher's mic as the transcription chose it (`None` = no
+    /// guest). `true` when it changed.
+    pub(crate) fn set_guest_mic(&self, mic_id: Option<&str>) -> bool {
+        self.inner.guest_mic.send_if_modified(|guest| {
+            if guest.as_deref() == mic_id {
+                return false;
+            }
+            *guest = mic_id.map(str::to_string);
+            true
+        })
+    }
+
+    /// The chosen guest mic, told on each change (`pulpit`).
+    pub(crate) fn guest_mic(&self) -> watch::Receiver<Option<String>> {
+        self.inner.guest_mic.subscribe()
     }
 
     /// The transcription rows, meter and per-mic state (#852 C3-7, T1).

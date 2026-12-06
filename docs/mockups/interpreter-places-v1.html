@@ -1,0 +1,388 @@
+<!doctype html>
+<html lang="sk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Miesta pre tlmočníka v1</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,400;7..72,500;7..72,650&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* House look of docs/mockups: a light reading column, the app drawn in its own dark palette.
+   The interpreter page (/ui/interpreter) is a tablet at 1280 x 800 landscape, drawn at that size and scaled. */
+:root {
+  --bg: #f5f6f8; --surface: #ffffff; --ink: #17202e; --muted: #5a6577; --line: #dde1e8;
+  --accent: #2f5d8a; --accent-soft: #e4ecf5; --bad: #b42318; --bad-soft: #fdecea; --good: #1f7a3a; --good-soft: #e6f4ea;
+  --app-bg: #0b1220; --app-panel: #1e293b; --app-panel2: #273449; --app-line: #334155;
+  --app-ink: #f8fafc; --app-muted: #94a3b8; --app-blue: #3b82f6; --app-live: #dc2626; --app-ok: #22c55e; --app-amber: #fbbf24;
+  /* the interpreter's OWN reading: teal, never the wall's red */
+  --own: #2dd4bf; --own-soft: #0f2f2c; --own-ink: #ccfbf1;
+  --display: "Literata", Georgia, serif;
+  --body: "IBM Plex Sans", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { --bg: #11161f; --surface: #182030; --ink: #e6eaf1; --muted: #9aa5b6; --line: #2a3446; --accent: #8fb5dc; --accent-soft: #1f2d42; --bad: #f19a90; --bad-soft: #3a1d1b; --good: #8fd3a3; --good-soft: #17301f; color-scheme: dark; }
+}
+:root[data-theme="dark"] { --bg: #11161f; --surface: #182030; --ink: #e6eaf1; --muted: #9aa5b6; --line: #2a3446; --accent: #8fb5dc; --accent-soft: #1f2d42; --bad: #f19a90; --bad-soft: #3a1d1b; --good: #8fd3a3; --good-soft: #17301f; color-scheme: dark; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--body); font-size: 16px; line-height: 1.6; padding-inline: 16px; padding-block: 0 64px; }
+.wrap { max-width: 1240px; margin: 0 auto; display: flex; flex-direction: column; gap: 40px; }
+.col { max-width: 760px; display: flex; flex-direction: column; gap: 12px; }
+header.top { padding-block: 40px 0; display: flex; flex-direction: column; gap: 12px; max-width: 780px; }
+.eyebrow { font-size: 13px; color: var(--muted); font-weight: 600; }
+h1 { font-family: var(--display); font-weight: 650; font-size: clamp(30px, 6vw, 44px); line-height: 1.12; margin: 0; text-wrap: balance; }
+h2 { font-family: var(--display); font-weight: 650; font-size: 26px; line-height: 1.2; margin: 0; text-wrap: balance; }
+p { margin: 0; max-width: 70ch; }
+.lede { font-size: 18px; }
+.status { display: inline-flex; font-size: 13px; font-weight: 600; color: var(--accent); background: var(--accent-soft); border-radius: 999px; padding: 4px 12px; width: fit-content; }
+ul.plain { margin: 0; padding-left: 22px; display: flex; flex-direction: column; gap: 6px; max-width: 70ch; }
+.pairs { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; }
+.card p, .card li { font-size: 15px; }
+.tag { font-size: 12px; font-weight: 600; border-radius: 999px; padding: 2px 10px; width: fit-content; }
+.tag.bad { color: var(--bad); background: var(--bad-soft); }
+.tag.good { color: var(--good); background: var(--good-soft); }
+
+.shot { margin: 0; display: flex; flex-direction: column; gap: 10px; }
+.shot figcaption { font-size: 14px; color: var(--muted); max-width: 85ch; }
+.shot figcaption b { color: var(--ink); }
+.scaler { width: 100%; overflow: hidden; border-radius: 14px; border: 1px solid var(--line); background: var(--app-bg); }
+
+/* ---------- the app (tablet 1280 x 800) ---------- */
+.app { width: 1280px; height: 800px; transform-origin: top left; background: var(--app-bg); color: var(--app-ink); font-family: var(--body); font-size: 15px; line-height: 1.4; display: grid; grid-template-rows: minmax(0, 1fr) 40px; }
+.grid { display: grid; grid-template-columns: minmax(0, 58fr) minmax(0, 42fr); min-height: 0; }
+.status-bar { border-top: 1px solid #1e293b; display: flex; align-items: center; gap: 18px; padding: 0 16px; font-size: 13px; color: var(--app-muted); }
+.status-bar .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--app-ok); display: inline-block; margin-right: 6px; }
+.status-bar .grow { flex: 1; }
+.ab { display: inline-flex; gap: 4px; }
+.ab span { border: 1px solid var(--app-line); border-radius: 7px; padding: 2px 9px; color: var(--app-ink); }
+
+/* transcript, as today (#852 C3-9) */
+.tx { border-right: 1px solid #1e293b; padding: 14px 18px; display: flex; flex-direction: column; gap: 10px; min-height: 0; overflow: hidden; }
+.tx-head { display: flex; justify-content: space-between; align-items: center; }
+.tx-head h3 { margin: 0; font-size: 13px; letter-spacing: .06em; color: var(--app-muted); font-weight: 600; }
+.tx-head .who { font-size: 12px; color: var(--app-muted); border: 1px solid var(--app-line); border-radius: 999px; padding: 2px 10px; }
+.pause { border: 1px solid var(--app-line); border-radius: 8px; padding: 4px 12px; font-size: 13px; }
+.sent { font-size: 21px; line-height: 1.5; color: #cbd5e1; margin: 0; max-width: none; }
+.sent.old { color: #64748b; }
+.sent mark { background: transparent; color: var(--app-ink); box-shadow: inset 0 -3px 0 var(--own); padding: 0 1px; }
+.sent .partial { color: #64748b; font-style: italic; }
+
+/* side column */
+.side { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+.places { padding: 14px 16px 10px; display: flex; flex-direction: column; gap: 8px; }
+.side-h { display: flex; justify-content: space-between; align-items: baseline; }
+.side-h h3 { margin: 0; font-size: 17px; font-weight: 600; }
+.side-h small { color: var(--app-muted); font-size: 12px; }
+.place { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 10px; align-items: center; background: var(--app-panel); border-radius: 12px; padding: 10px 12px; border-left: 4px solid transparent; }
+.place.new { border-left-color: var(--app-amber); background: #2a2614; }
+.place.reading { border-left-color: var(--own); background: var(--own-soft); }
+.place .ref { font-family: var(--display); font-size: 22px; font-weight: 650; line-height: 1.15; }
+.place .when { font-size: 13px; color: var(--app-muted); text-align: right; white-space: nowrap; }
+.place .heard { grid-column: 1 / -1; font-size: 13px; color: var(--app-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.place .read { grid-row: 1 / 3; grid-column: 2; align-self: center; border: 1px solid var(--app-line); border-radius: 10px; padding: 8px 14px; font-weight: 600; font-size: 14px; background: #0f172a; }
+.place.reading .read { border-color: var(--own); color: var(--own-ink); }
+.tr-tag { display: inline-block; font-family: var(--body); font-size: 12px; font-weight: 600; vertical-align: 4px; margin-left: 8px; padding: 1px 8px; border-radius: 6px; background: #1e3a5f; color: #cfe2ff; border: 1px solid #3b82f6; }
+.tr-none { font-size: 12px; color: #64748b; vertical-align: 4px; margin-left: 8px; font-family: var(--body); font-weight: 400; }
+.place.dim { opacity: .6; }
+.place.dim .ref { font-size: 18px; }
+.tips { margin-top: auto; border-top: 1px solid #1e293b; padding: 12px 16px; display: flex; flex-direction: column; gap: 6px; }
+.tips h3 { margin: 0; font-size: 13px; color: var(--app-muted); font-weight: 600; }
+.tip { background: var(--app-panel); border-radius: 10px; padding: 8px 12px; font-size: 15px; }
+.numbers { padding: 10px 16px; border-top: 1px solid #1e293b; font-size: 14px; color: var(--app-muted); display: flex; gap: 8px; flex-wrap: wrap; }
+.numbers span { background: var(--app-panel); border-radius: 8px; padding: 3px 10px; color: var(--app-ink); }
+
+/* the passage reader: his own view */
+.reader { display: flex; flex-direction: column; min-height: 0; border: 3px solid var(--own); border-radius: 0; background: #08201e; }
+.own-cue { background: var(--own); color: #042f2a; font-weight: 600; font-size: 14px; padding: 7px 14px; display: flex; justify-content: space-between; align-items: center; }
+.own-cue small { font-weight: 500; font-size: 12px; }
+.r-head { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-bottom: 1px solid #134e4a; }
+.r-head .back { border: 1px solid #134e4a; border-radius: 10px; padding: 7px 12px; font-size: 14px; white-space: nowrap; }
+.r-head .title { flex: 1; font-family: var(--display); font-size: 22px; font-weight: 650; line-height: 1.1; }
+.r-head .title small { display: block; font-family: var(--body); font-size: 12px; color: #5eead4; font-weight: 500; margin-top: 2px; }
+.r-head .trs { display: flex; gap: 4px; }
+.r-head .trs span { border: 1px solid #134e4a; border-radius: 7px; padding: 3px 8px; font-size: 12px; color: #99f6e4; }
+.r-head .trs span.on { background: var(--own); color: #042f2a; border-color: var(--own); font-weight: 600; }
+.r-body { flex: 1; min-height: 0; overflow: hidden; padding: 6px 18px 0; position: relative; font-family: var(--display); font-size: 19px; line-height: 1.55; color: #cbd5e1; }
+.r-body p { max-width: none; margin: 0 0 6px; }
+.r-body sup { font-family: var(--body); font-size: 12px; color: #5eead4; font-weight: 600; margin-right: 5px; vertical-align: 5px; }
+.r-body .hl { background: #134e4a; color: #f0fdfa; border-radius: 6px; padding: 2px 8px; margin-inline: -8px; box-shadow: inset 3px 0 0 var(--own); }
+.r-body .ctx { color: #7d8ba1; }
+.fade-top, .fade-bot { position: absolute; left: 0; right: 0; height: 26px; pointer-events: none; }
+.fade-top { top: 0; background: linear-gradient(#08201e, transparent); }
+.fade-bot { bottom: 0; background: linear-gradient(transparent, #08201e); }
+.scroll-hint { position: absolute; right: 8px; top: 12px; bottom: 12px; width: 5px; border-radius: 3px; background: #134e4a; }
+.scroll-hint i { position: absolute; left: 0; right: 0; top: 38%; height: 30%; border-radius: 3px; background: var(--own); }
+.r-foot { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; padding: 10px 14px; border-top: 1px solid #134e4a; }
+.r-foot span { height: 46px; border-radius: 10px; border: 1px solid #134e4a; display: flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 600; color: var(--own-ink); }
+.r-foot span.mid { color: #99f6e4; font-weight: 500; }
+
+/* the new-place badge: arrives without moving him */
+.toast-new { margin: 8px 14px 4px; display: flex; align-items: center; gap: 10px; background: #2a2614; border: 1px solid #a16207; color: #fde68a; border-radius: 10px; padding: 7px 10px; font-size: 14px; }
+.toast-new b { color: #fff; font-family: var(--display); font-size: 16px; }
+.toast-new .go { margin-left: auto; border: 1px solid #a16207; border-radius: 8px; padding: 3px 10px; font-size: 13px; }
+.pulse { width: 10px; height: 10px; border-radius: 50%; background: var(--app-amber); flex: none; animation: pulse 1.6s ease-out 3; }
+@keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(251,191,36,.7); } 100% { box-shadow: 0 0 0 10px rgba(251,191,36,0); } }
+@media (prefers-reduced-motion: reduce) { .pulse { animation: none; } }
+
+/* ---------- phones ---------- */
+.phones { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 22px; align-items: start; }
+.phone-fig { margin: 0; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.phone-fig figcaption { font-size: 13.5px; color: var(--muted); line-height: 1.5; }
+.phone-fig figcaption b { color: var(--ink); }
+.phone { width: 100%; max-width: 310px; aspect-ratio: 390 / 800; background: var(--app-bg); color: var(--app-ink); border-radius: 30px; border: 8px solid #05080f; display: flex; flex-direction: column; overflow: hidden; font-family: var(--body); font-size: 12px; line-height: 1.35; }
+.p-tx { padding: 10px 12px 6px; display: flex; flex-direction: column; gap: 5px; border-bottom: 1px solid #1e293b; }
+.p-tx .sent { font-size: 13.5px; }
+.p-tx .tx-head h3 { font-size: 10.5px; }
+.p-places { padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; flex: 1; min-height: 0; overflow: hidden; }
+.p-places .side-h h3 { font-size: 14px; }
+.p-places .place { padding: 7px 9px; border-radius: 10px; }
+.p-places .place .ref { font-size: 16px; }
+.p-places .place .read { padding: 6px 10px; font-size: 12px; }
+.p-places .place .heard, .p-places .place .when { font-size: 10.5px; }
+.p-places .tr-tag { font-size: 10px; padding: 0 6px; margin-left: 5px; vertical-align: 2px; }
+.p-places .tr-none { font-size: 10px; margin-left: 5px; vertical-align: 2px; }
+.p-strip { padding: 6px 12px 10px; font-size: 11px; color: var(--app-muted); border-top: 1px solid #1e293b; display: flex; justify-content: space-between; }
+.phone .reader { flex: 1; border-width: 0; border-top: 3px solid var(--own); }
+.phone .own-cue { font-size: 11.5px; padding: 5px 10px; }
+.phone .r-head { padding: 7px 10px; gap: 6px; }
+.phone .r-head .back { padding: 5px 8px; font-size: 11.5px; }
+.phone .r-head .title { font-size: 17px; }
+.phone .r-head .title small { font-size: 10px; }
+.phone .r-body { font-size: 14px; padding: 4px 14px 0; }
+.phone .r-body sup { font-size: 9.5px; vertical-align: 3px; }
+.phone .r-foot { padding: 7px 10px; gap: 6px; }
+.phone .r-foot span { height: 38px; font-size: 11.5px; }
+.phone .toast-new { margin: 6px 10px 2px; font-size: 11.5px; padding: 5px 8px; }
+.phone .toast-new b { font-size: 13px; }
+.phone .toast-new .go { font-size: 11px; padding: 2px 7px; }
+.p-mini-tx { padding: 6px 12px; border-bottom: 1px solid #1e293b; font-size: 12px; color: #94a3b8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* open questions */
+.qs { display: flex; flex-direction: column; gap: 12px; max-width: 780px; }
+.q { background: var(--surface); border: 1px solid var(--line); border-left: 4px solid #c58a00; border-radius: 10px; padding: 12px 16px; display: flex; flex-direction: column; gap: 6px; }
+.q .tag { color: #8a5a00; background: #fdf0d0; }
+.q b { font-size: 17px; }
+.q ul { margin: 0; padding-left: 20px; font-size: 15px; display: flex; flex-direction: column; gap: 4px; }
+footer { font-size: 13px; color: var(--muted); border-top: 1px solid var(--line); padding-top: 16px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <span class="eyebrow">Presenter · návrh k #1042 · obrazovka tlmočníka · v1</span>
+  <h1>Miesto, ktoré povedal hosť, má tlmočník pred očami do sekundy a môže si ho prečítať celé</h1>
+  <p class="lede">Pozeráš na tablet tlmočníka počas kázne hosťa. Vľavo ostáva anglický prepis hosťa ako dnes. Vpravo pribudnú <b>miesta z Biblie, ktoré povedal hosť</b>, najnovšie hore. Ťuknutím si tlmočník otvorí celý úryvok po slovensky iba pre seba; čo operátor prepína na stene, ho nijako neruší.</p>
+  <span class="status">Na schválenie · nič z toho ešte nie je naprogramované · otvorené voľby sú na konci</span>
+</header>
+
+<section class="col">
+  <h2>Čo bolo v stredu zle a čo sa mení</h2>
+</section>
+<div class="pairs">
+  <div class="card"><span class="tag bad">Streda 2. 12.</span><p>Miesta prichádzali z oboch mikrofónov, aj z toho, čo povedal sám tlmočník (a mohol sa pomýliť).</p><span class="tag good">Nový návrh</span><p>Len z mikrofónu hosťa. Čo povie tlmočník po slovensky, sa do zoznamu nedostane.</p></div>
+  <div class="card"><span class="tag bad">Streda 2. 12.</span><p>Vždy len jedno posledné miesto; keď hosť povedal ďalšie, predošlé zmizlo.</p><span class="tag good">Nový návrh</span><p>Zoznam posledných miest (aspoň 3), každé s časom a s prekladom, ktorý hosť pomenoval (napr. NIV).</p></div>
+  <div class="card"><span class="tag bad">Streda 2. 12.</span><p>Jeden verš, ktorý menil operátor zo steny. Tlmočník si ho nemohol posunúť ani prepnúť.</p><span class="tag good">Nový návrh</span><p>Vlastné čítanie: celý úryvok, posúvanie hore a dole, predošlá a ďalšia kapitola. Stena doň nikdy nezasiahne.</p></div>
+</div>
+
+<section class="col">
+  <h2>1 · Hosť práve povedal miesto</h2>
+  <p>Hosť povedal „Luke chapter 24, from verse 38, I'm reading from the NIV“. Miesto sa objaví hore v zozname so žltým okrajom a slovom „teraz“. Staršie miesta sa posunú nižšie, nič nezmizne. Pod zoznamom ostávajú tipy šepkára a čísla a mená ako dnes.</p>
+</section>
+<figure class="shot">
+  <div class="scaler"><div class="app" role="img" aria-label="Maketa: tablet tlmočníka, vľavo anglický prepis hosťa, vpravo zoznam štyroch miest z Biblie, najnovšie Lukáš 24:38-49 s prekladom NIV">
+    <div class="grid">
+      <section class="tx">
+        <div class="tx-head"><h3>PREPIS</h3><span class="who">hosť · angličtina</span><span class="pause">⏸ Pauza</span></div>
+        <p class="sent old">Paul writes in <mark>Romans 8:28</mark> that in all things God works for the good of those who love him.</p>
+        <p class="sent old">Not some things. All things. Even the night you think nobody sees.</p>
+        <p class="sent">So the disciples are hiding in that room, and they are scared to death.</p>
+        <p class="sent">Turn with me to <mark>Luke chapter 24, from verse 38</mark>, I'm reading from the NIV.</p>
+        <p class="sent">He said to them, why are you troubled, and why do doubts rise in your minds? <span class="partial">Look at my hands and my feet…</span></p>
+      </section>
+      <aside class="side">
+        <div class="places">
+          <div class="side-h"><h3>Miesta od hosťa</h3><small>najnovšie hore</small></div>
+          <div class="place new">
+            <span class="ref">Lukáš 24:38-49<span class="tr-tag">NIV</span></span>
+            <span class="read">Čítať</span>
+            <span class="heard">teraz · „Luke chapter 24, from verse 38“</span>
+          </div>
+          <div class="place">
+            <span class="ref">Rimanom 8:28<span class="tr-none">preklad nepovedal</span></span>
+            <span class="read">Čítať</span>
+            <span class="heard">pred 2 min · „Paul writes in Romans 8:28“</span>
+          </div>
+          <div class="place">
+            <span class="ref">Ján 3:16-17<span class="tr-tag">King James</span></span>
+            <span class="read">Čítať</span>
+            <span class="heard">pred 6 min · „John 3:16 in the King James“</span>
+          </div>
+          <div class="place dim">
+            <span class="ref">Izaiáš 40:31</span>
+            <span class="read">Čítať</span>
+            <span class="heard">pred 11 min · „Isaiah forty thirty-one“</span>
+          </div>
+        </div>
+        <div class="tips">
+          <h3>Tipy šepkára</h3>
+          <div class="tip">„Emmaus“ → Emauzy</div>
+        </div>
+        <div class="numbers"><span>24</span><span>38</span><span>Emauzy</span><span>Jeruzalem</span></div>
+      </aside>
+    </div>
+    <div class="status-bar"><span><i class="dot"></i>pripojené</span><span>prepis hosťa beží</span><span class="grow"></span><span class="ab"><span>A−</span><span>A+</span></span><span>v0.4.x</span></div>
+  </div></div>
+  <figcaption><b>Tablet 1280 × 800 na šírku.</b> Miesto sa zapíše v okamihu, keď ho prepis rozpozná, bez čakania na koniec vety (cieľ: do 1 s od vyslovenia; zmeriame). V prepise je miesto podčiarknuté, aby tlmočník videl, odkiaľ prišlo. Štvrté a ďalšie miesta sú stlmené a dajú sa posunúť nižšie.</figcaption>
+</figure>
+
+<section class="col">
+  <h2>2 · Tlmočník si miesto otvorí</h2>
+  <p>Ťukne „Čítať“. Pravý stĺpec sa zmení na <b>jeho vlastné čítanie</b>: celá okolitá pasáž v slovenčine (SEB), citované verše zvýraznené, pred nimi a za nimi kontext. Celý panel má tyrkysový rám a hore pás „Len pre teba · na stene sa nič nemení“, aby sa nikdy nepomýlil so stenou (tá je v Presenteri červená). Prepis hosťa vľavo beží ďalej.</p>
+</section>
+<figure class="shot">
+  <div class="scaler"><div class="app" role="img" aria-label="Maketa: vpravo otvorené vlastné čítanie Lukáš 24 v SEB, verše 38 až 49 zvýraznené, tyrkysový rám s nápisom Len pre teba, hore žltá správa o novom mieste Rimanom 5:8">
+    <div class="grid">
+      <section class="tx">
+        <div class="tx-head"><h3>PREPIS</h3><span class="who">hosť · angličtina</span><span class="pause">⏸ Pauza</span></div>
+        <p class="sent old">Turn with me to <mark>Luke chapter 24, from verse 38</mark>, I'm reading from the NIV.</p>
+        <p class="sent old">He said to them, why are you troubled, and why do doubts rise in your minds?</p>
+        <p class="sent">Look at my hands and my feet. It is I myself! Touch me and see.</p>
+        <p class="sent">And you know what? <mark>Romans 5:8</mark> says God demonstrates his own love for us in this…</p>
+        <p class="sent"><span class="partial">while we were still sinners, Christ died…</span></p>
+      </section>
+      <aside class="reader">
+        <div class="own-cue"><span>Len pre teba · na stene sa nič nemení</span><small>operátor ťa neprepne</small></div>
+        <div class="toast-new"><i class="pulse"></i><span>Nové miesto: <b>Rimanom 5:8</b></span><span class="go">Otvoriť</span></div>
+        <div class="r-head">
+          <span class="back">‹ Miesta</span>
+          <span class="title">Lukáš 24<small>citované 38-49 · hosť čítal z NIV</small></span>
+          <span class="trs"><span class="on">SEB</span><span>ROH</span><span>NIV</span></span>
+        </div>
+        <div class="r-body">
+          <div class="scroll-hint"><i></i></div>
+          <p class="ctx"><sup>36</sup>Kým o tom hovorili, on sám sa postavil medzi nich a povedal im: „Pokoj vám!“ <sup>37</sup>Zľakli sa a vystrašili, lebo si mysleli, že vidia ducha.</p>
+          <p class="hl"><sup>38</sup>On im povedal: „Prečo ste vystrašení a prečo sa vo vašich srdciach vynárajú pochybnosti? <sup>39</sup>Pozrite sa na moje ruky a nohy, veď som to ja. Dotknite sa ma a presvedčte sa, lebo duch nemá mäso a kosti, ako vidíte, že mám ja.“ <sup>40</sup>Keď to povedal, ukázal im ruky a nohy. <sup>41</sup>Keďže od radosti ešte stále neverili a čudovali sa, spýtal sa ich: „Máte tu niečo na jedenie?“ <sup>42</sup>Podali mu kus pečenej ryby. <sup>43</sup>Vzal ho a pred nimi jedol.</p>
+          <p class="hl"><sup>44</sup>Potom im povedal: „Toto sú moje slová, ktoré som vám hovoril, keď som bol ešte s vami: Muselo sa splniť všetko, čo je o mne napísané v Mojžišovom zákone, u Prorokov a v Žalmoch.“</p>
+          <div class="fade-bot"></div>
+        </div>
+        <div class="r-foot"><span>◀ Lukáš 23</span><span class="mid">verš 44 z 53</span><span>Ján 1 ▶</span></div>
+      </aside>
+    </div>
+    <div class="status-bar"><span><i class="dot"></i>pripojené</span><span>prepis hosťa beží</span><span class="grow"></span><span class="ab"><span>A−</span><span>A+</span></span><span>v0.4.x</span></div>
+  </div></div>
+  <figcaption><b>Posúva sa prstom</b> ako bežná stránka, celá kapitola je načítaná. Dole skok na predošlú a ďalšiu kapitolu (cez hranicu knihy tiež). <b>Nové miesto ho nevytrhne:</b> hosť medzitým povedal Rimanom 5:8, a tak sa hore objaví len žltá správa s tlačidlom „Otvoriť“. Čítanie Lukáša ostáva presne tam, kde bolo. Správa ostane, kým ju neťukne alebo sa nevráti na zoznam. Preklad si môže prepnúť len pre seba; NIV je tu len ak ho Presenter má.</figcaption>
+</figure>
+
+<section class="col">
+  <h2>3 · Telefón na výšku</h2>
+  <p>Ak tlmočník nemá tablet, rovnaká stránka na telefóne dá prepis hore a miesta pod neho. Otvorené čítanie zaberie celú obrazovku okrem jedného riadka s poslednou vetou hosťa, aby nestratil niť.</p>
+</section>
+<div class="phones">
+  <figure class="phone-fig">
+    <div class="phone" role="img" aria-label="Maketa telefónu: hore prepis hosťa, dole tri miesta z Biblie s prekladom">
+      <div class="p-tx">
+        <div class="tx-head"><h3>PREPIS · hosť</h3><span class="pause" style="font-size:10.5px;padding:2px 8px">⏸</span></div>
+        <p class="sent old">Paul writes in <mark>Romans 8:28</mark> that in all things God works for the good.</p>
+        <p class="sent">Turn with me to <mark>Luke chapter 24, from verse 38</mark>, I'm reading from the NIV.</p>
+        <p class="sent"><span class="partial">He said to them, why are you…</span></p>
+      </div>
+      <div class="p-places">
+        <div class="side-h"><h3>Miesta od hosťa</h3></div>
+        <div class="place new"><span class="ref">Lukáš 24:38-49<span class="tr-tag">NIV</span></span><span class="read">Čítať</span><span class="heard">teraz · „Luke chapter 24“</span></div>
+        <div class="place"><span class="ref">Rimanom 8:28</span><span class="read">Čítať</span><span class="heard">pred 2 min · preklad nepovedal</span></div>
+        <div class="place"><span class="ref">Ján 3:16-17<span class="tr-tag">KJV</span></span><span class="read">Čítať</span><span class="heard">pred 6 min</span></div>
+      </div>
+      <div class="p-strip"><span>Tipy šepkára (1) ▾</span><span>A− A+</span></div>
+    </div>
+    <figcaption><b>Zoznam.</b> Tri posledné miesta sú vidieť vždy; ďalšie sa dajú odscrollovať. Tipy šepkára sa zbalia do jedného riadka dole.</figcaption>
+  </figure>
+  <figure class="phone-fig">
+    <div class="phone" role="img" aria-label="Maketa telefónu: vlastné čítanie Lukáš 24 cez celú obrazovku, hore jeden riadok prepisu a správa o novom mieste">
+      <div class="p-mini-tx">„…Romans 5:8 says God demonstrates his own love…“</div>
+      <div class="reader">
+        <div class="own-cue"><span>Len pre teba · nie na stene</span></div>
+        <div class="toast-new"><i class="pulse"></i><span>Nové: <b>Rimanom 5:8</b></span><span class="go">Otvoriť</span></div>
+        <div class="r-head"><span class="back">‹</span><span class="title">Lukáš 24<small>citované 38-49 · NIV</small></span><span class="trs"><span class="on">SEB</span></span></div>
+        <div class="r-body">
+          <p class="ctx"><sup>37</sup>Zľakli sa a vystrašili, lebo si mysleli, že vidia ducha.</p>
+          <p class="hl"><sup>38</sup>On im povedal: „Prečo ste vystrašení a prečo sa vo vašich srdciach vynárajú pochybnosti? <sup>39</sup>Pozrite sa na moje ruky a nohy, veď som to ja. Dotknite sa ma a presvedčte sa, lebo duch nemá mäso a kosti, ako vidíte, že mám ja.“ <sup>40</sup>Keď to povedal, ukázal im ruky a nohy.</p>
+          <div class="fade-bot"></div>
+        </div>
+        <div class="r-foot"><span>◀ 23</span><span class="mid">38 / 53</span><span>Ján 1 ▶</span></div>
+      </div>
+    </div>
+    <figcaption><b>Čítanie.</b> Rovnaký tyrkysový pás ako na tablete. Šípka ‹ vráti na zoznam. Riadok úplne hore stále ukazuje poslednú vetu hosťa.</figcaption>
+  </figure>
+  <figure class="phone-fig">
+    <div class="phone" role="img" aria-label="Maketa telefónu: zoznam miest po prečítaní, Lukáš označený ako čítaný, nové miesto Rimanom 5:8 hore">
+      <div class="p-tx">
+        <div class="tx-head"><h3>PREPIS · hosť</h3></div>
+        <p class="sent"><mark>Romans 5:8</mark> says God demonstrates his own love for us in this…</p>
+      </div>
+      <div class="p-places">
+        <div class="side-h"><h3>Miesta od hosťa</h3></div>
+        <div class="place new"><span class="ref">Rimanom 5:8</span><span class="read">Čítať</span><span class="heard">pred 40 s · preklad nepovedal</span></div>
+        <div class="place reading"><span class="ref">Lukáš 24:38-49<span class="tr-tag">NIV</span></span><span class="read">Späť</span><span class="heard">pred 3 min · čítal si pri verši 40</span></div>
+        <div class="place"><span class="ref">Rimanom 8:28</span><span class="read">Čítať</span><span class="heard">pred 5 min</span></div>
+        <div class="place dim"><span class="ref">Ján 3:16-17</span><span class="read">Čítať</span><span class="heard">pred 9 min</span></div>
+      </div>
+      <div class="p-strip"><span>Tipy šepkára (1) ▾</span><span>A− A+</span></div>
+    </div>
+    <figcaption><b>Späť na zoznam.</b> Miesto, ktoré čítal, je tyrkysové a „Späť“ ho vráti presne na verš, kde skončil.</figcaption>
+  </figure>
+</div>
+
+<section class="col">
+  <h2>Pravidlá, ktoré z toho plynú</h2>
+  <ul class="plain">
+    <li>Miesta pochádzajú iba z mikrofónu hosťa (ten, ktorý vyberie pravidlo z #1031). Slovenčina tlmočníka sa ignoruje.</li>
+    <li>Ak hosť pomenuje preklad (NIV, King James, ESV, NLT…), zapíše sa k miestu. Ak nie, stojí tam „preklad nepovedal“.</li>
+    <li>To isté miesto povedané znova sa nepridá druhýkrát, len sa posunie hore s novým časom.</li>
+    <li>Čítanie je stav tohto zariadenia. Stena, operátor ani nové miesto ho nezmenia; zmení ho len ťuknutie tlmočníka.</li>
+    <li>Číslovanie veršov sa v anglickom a slovenskom preklade občas líši; vtedy sa pri mieste ukáže „číslovanie sa môže líšiť“, ako dnes na konzole.</li>
+  </ul>
+</section>
+
+<section class="col"><h2>Otvorené voľby</h2></section>
+<div class="qs">
+  <div class="q">
+    <span class="tag">Otvorená voľba 1</span>
+    <b>Kam sa otvorí čítanie na tablete?</b>
+    <ul>
+      <li><b>Namiesto pravého stĺpca</b>, prepis hosťa ostáva vľavo (na obrázku; odporúčam).</li>
+      <li>Cez celú obrazovku s jedným riadkom prepisu hore, ako na telefóne (väčšie písmo, ale prepis zmizne).</li>
+    </ul>
+  </div>
+  <div class="q">
+    <span class="tag">Otvorená voľba 2</span>
+    <b>Má tlmočník vidieť aj to, čo je práve na stene?</b>
+    <ul>
+      <li><b>Nie</b>, iba miesta od hosťa a jeho čítanie (odporúčam; stena ho v stredu len mýlila).</li>
+      <li>Áno, ako jeden malý sivý riadok „Na stene: …“ v spodnej lište, nikdy nie v čítaní.</li>
+    </ul>
+  </div>
+</div>
+
+<footer>Návrh k #1042 (časť #852). Ukážkové slovenské verše sú priblížené podľa SEB a slúžia len na makete; v aplikácii sa text načíta z Biblie v Presenteri.</footer>
+</div>
+<script>
+(function () {
+  function fit() {
+    document.querySelectorAll('.scaler').forEach(function (s) {
+      var app = s.querySelector('.app');
+      if (!app) return;
+      var k = s.clientWidth / 1280;
+      app.style.transform = 'scale(' + k + ')';
+      s.style.height = (app.offsetHeight * k) + 'px';
+    });
+  }
+  window.addEventListener('resize', fit);
+  if (document.fonts && document.fonts.ready) { document.fonts.ready.then(fit); }
+  fit();
+})();
+</script>
+</body>
+</html>

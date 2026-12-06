@@ -8,6 +8,8 @@ paths:
   - "scripts/deploy/check_listen_providers.py"
   - "scripts/deploy/test_check_listen_providers.py"
   - "crates/presenter-server/src/listen/transcription/**"
+  - "crates/presenter-core/src/listen/ai_tips.rs"
+  - "crates/presenter-server/src/state/ai_tips.rs"
   - "crates/presenter-server/src/listen/transcript_hub.rs"
   - "crates/presenter-server/src/listen/transcript_hub/**"
   - "crates/presenter-server/src/listen/transcript_store.rs"
@@ -76,6 +78,16 @@ Plan: `docs/superpowers/plans/2026-11-14-listen-c3-soniox.md`. Provider facts, m
   ranks by it over the mic's configured language. INFO `mic language changed` (mic, from, to) on a
   change only; a mic keeps its last language across sessions.
 - **Cost:** the daily cap counts CONNECTED time (not voiced time); no voice = no connection.
+- **Demand gate (#1043, owner 6.12.2026):** the sessions run only while someone needs them —
+  `StartInputs.needed`, checked LAST in `start_decision` (`OffReason::NoDemand`, after the cap and
+  today's choice; `on` also needs it, it only means "past the cap"). Needed = an interpreter screen
+  (every `/listen/ws` reader holds a `transcription::demand::ScreenGuard` for its life; the last one
+  closing lingers `INTERPRETER_LINGER` = 60 s so a reload never restarts sessions) OR an operator's
+  AI tips on today (`Rows.ai_tips`, the `listen.aiTips` row; verse-suggestions.md). The supervisor
+  wakes on a screens change, publishes the demand view on every change (INFO `transcription demand
+  changed`), the midnight reset included. Supervisor tests hold a `ScreenGuard` in the `Rig`
+  (`demand_rig` = `rig_built(.., false)` opens none: DROPPING a rig's guard starts the 60 s linger, so the
+  rig still "needs" the transcript for a minute); `NoDemand` is no interpreter banner.
 - **The mock seam:** tests never reach Soniox — the scripted server `listen/soniox/tests/mock.rs`
   (`Connector` over `tokio::io::duplex`), a fake `StreamingAsr` for the supervisor, and in E2E
   `tests/e2e/support.ts` points `PRESENTER_LISTEN_SONIOX_URL` at the dead loopback `ws://127.0.0.1:9`
@@ -240,7 +252,7 @@ Plan: `docs/superpowers/plans/2026-11-14-listen-c3-soniox.md`. Provider facts, m
   page keeps every sentence and tail and shows a mic's only while its session says foreign (unknown /
   no session = hidden; its earlier text appears once foreign, inside the history by id — "N nové"
   counts only sentences arriving while shown); "N nové", the numbers strip and the TV read the same
-  filter; the 300-sentence cap counts every mic's sentences. **One guest mic (#1031 round 2, 2.12 data: the interpreter's handheld hears the guest, its language flipped 1135× in 102 min, foreign 44 %):** the per-mic language alone made the whole interpreter mic blink. The supervisor's `show()` feeds core `listen/guest_mic.rs::GuestMicChoice` (owned by `transcription/guest_choice.rs`, reset each day, INFO `guest mic changed` from / to) with each shown mic's language, counting only `streaming` time (a silent handheld keeps an old speaker's language and must never win). Qualify over 3 min: ≥ 60 s streamed, ≥ 85 % foreign, ≤ 2 language changes, none in the last 60 s, foreign now; the chosen mic stays while shown and ≥ 50 % foreign with ≤ 6 changes, judged only once it streamed ≥ 30 s in the window (less = a pause: a few words after a video decide nothing; a pausing mic yields to one that qualifies). On a switch the server publishes the new guest's session FIRST and the page takes the newest received `guest` (`rev().find`), so it never sees a moment without one. The chosen mic's session carries `guest: true` (`#[serde(default)]`, in the hub's change gate); the page (`shows_text`) then shows ONLY that mic and hides its sentences / tails tagged `sk`/`cs` (untagged shows; a sentence's tag is its FIRST token's — a guest sentence whose first word Soniox tagged `sk` is hidden, an accepted limit); with no guest the per-mic rule above applies (the first ~2.5 min of a sermon that follows Slovak on the same mic). `pulpit` still ranks by the raw per-mic language (#999). E2E: a fresh mic id per test, ~70 s until chosen. The column now really UNMOUNTS (the page's
+  filter; the 300-sentence cap counts every mic's sentences. **One guest mic (#1031 round 2, 2.12 data: the interpreter's handheld hears the guest, its language flipped 1135× in 102 min, foreign 44 %):** the per-mic language alone made the whole interpreter mic blink. The supervisor's `show()` feeds core `listen/guest_mic.rs::GuestMicChoice` (owned by `transcription/guest_choice.rs`, reset each day, INFO `guest mic changed` from / to) with each shown mic's language, counting only `streaming` time (a silent handheld keeps an old speaker's language and must never win). Qualify over 3 min: ≥ 60 s streamed, ≥ 85 % foreign, ≤ 2 language changes, none in the last 60 s, foreign now; the chosen mic stays while shown and ≥ 50 % foreign with ≤ 6 changes, judged only once it streamed ≥ 30 s in the window (less = a pause: a few words after a video decide nothing; a pausing mic yields to one that qualifies). On a switch the server publishes the new guest's session FIRST and the page takes the newest received `guest` (`rev().find`), so it never sees a moment without one. The chosen mic's session carries `guest: true` (`#[serde(default)]`, in the hub's change gate); the page (`shows_text`) then shows ONLY that mic and hides its sentences / tails tagged `sk`/`cs` (untagged shows; a sentence's tag is its FIRST token's — a guest sentence whose first word Soniox tagged `sk` is hidden, an accepted limit); with no guest the per-mic rule above applies (the first ~2.5 min of a sermon that follows Slovak on the same mic). `pulpit` follows the same choice (#999, below; `ListenService::set_guest_mic` from `show()`). E2E: a fresh mic id per test, ~70 s until chosen. The column now really UNMOUNTS (the page's
   `<Show when=present>`) when its only mic with text turns out Slovak: a `request_animation_frame` /
   timer closure of the column reads its `NodeRef` and signals through `try_` (run 47089011128: a
   disposed `NodeRef` read panicked "Tried to access a reactive value that has already been disposed"). E2E: no Dante device, so only the ONE

@@ -46,6 +46,9 @@ export type FakeSoniox = {
   connections: number;
   /** Audio received since the last (re)start, in ms. */
   audioMs(): number;
+  /** Every response sent: when (`Date.now()`) and its tokens' text joined
+   *  (#1042: the latency of a place is measured from here). */
+  sent: { at: number; text: string }[];
   kill(): Promise<void>;
   restart(): Promise<void>;
   stop(): Promise<void>;
@@ -84,6 +87,7 @@ export async function startFakeSoniox(fixtureFile: string): Promise<FakeSoniox> 
     tag: () => "en",
     connections: 0,
     audioMs: () => Math.floor(audioBytesTotal / BYTES_PER_MS),
+    sent: [],
     kill,
     restart,
     stop,
@@ -106,6 +110,7 @@ export async function startFakeSoniox(fixtureFile: string): Promise<FakeSoniox> 
     conn.socket.send(
       JSON.stringify({ tokens: timed, final_audio_proc_ms: ms, total_audio_proc_ms: ms, ...extra }),
     );
+    fake.sent.push({ at: Date.now(), text: tokens.map((token) => token.text).join("") });
   }
 
   function onAudio(conn: Connection, bytes: number): void {

@@ -230,3 +230,70 @@ fn a_few_slovak_words_after_a_long_pause_never_let_the_guest_go() {
         "a pause and a few words decide nothing"
     );
 }
+
+fn session(mic: &str, language: Option<SpokenLanguage>, guest: bool) -> MicTranscription {
+    MicTranscription {
+        mic_id: mic.to_string(),
+        spoken_language: language,
+        guest,
+        ..MicTranscription::default()
+    }
+}
+
+use crate::listen::transcription::MicTranscription;
+
+/// #1031 / #1042: the ONE rule for the guest's text (the column and the
+/// interpreter's Bible places).
+#[test]
+fn the_interpreter_hears_the_chosen_guest_without_its_slovak_bleed() {
+    let sessions = [
+        session(MIC_1, Some(Foreign), true),
+        session(MIC_2, Some(Foreign), false),
+    ];
+    assert!(interpreter_hears(&sessions, MIC_1, Some("en")));
+    assert!(
+        interpreter_hears(&sessions, MIC_1, None),
+        "an untagged text counts"
+    );
+    assert!(
+        !interpreter_hears(&sessions, MIC_1, Some("sk")),
+        "the interpreter's bleed"
+    );
+    assert!(!interpreter_hears(&sessions, MIC_1, Some("cs")));
+    assert!(
+        !interpreter_hears(&sessions, MIC_2, Some("en")),
+        "only the chosen guest, even another foreign mic"
+    );
+    // a switch: the new guest is sent first, the newest received wins
+    let switching = [
+        session(MIC_1, Some(Foreign), true),
+        session(MIC_2, Some(Foreign), true),
+    ];
+    assert!(interpreter_hears(&switching, MIC_2, Some("en")));
+    assert!(!interpreter_hears(&switching, MIC_1, Some("en")));
+}
+
+#[test]
+fn without_a_chosen_guest_a_foreign_speaking_mic_is_heard() {
+    let sessions = [
+        session(MIC_1, Some(Foreign), false),
+        session(MIC_2, Some(Slovak), false),
+    ];
+    assert!(
+        interpreter_hears(&sessions, MIC_1, Some("sk")),
+        "the mic decides, not the tag"
+    );
+    assert!(
+        !interpreter_hears(&sessions, MIC_2, Some("en")),
+        "the interpreter's own mic"
+    );
+    assert!(
+        !interpreter_hears(&sessions, "guest", Some("en")),
+        "a mic with no session"
+    );
+    let unknown = [session(MIC_1, None, false)];
+    assert!(
+        !interpreter_hears(&unknown, MIC_1, Some("en")),
+        "an unknown speaker"
+    );
+}

@@ -30,11 +30,11 @@ pub fn heard_line(item: &SuggestionDto) -> String {
     format!("počul som: „{}“ ({})", item.heard, item.mic_label)
 }
 
-/// The card's key: a refreshed card (new words heard, now shown, fused)
-/// renders again.
+/// The card's key: a refreshed card (new words heard, now shown, fused, a
+/// new text, speaker or hearing time, #1043) renders again.
 pub fn suggestion_key(item: &SuggestionDto) -> String {
     format!(
-        "{}:{}:{:?}:{}:{}:{}:{}:{:?}-{:?}",
+        "{}:{}:{:?}:{}:{}:{}:{}:{:?}-{:?}:{:?}:{}:{}",
         item.id,
         item.label,
         item.confidence,
@@ -43,36 +43,11 @@ pub fn suggestion_key(item: &SuggestionDto) -> String {
         item.mic_label,
         item.numbering_may_differ,
         item.verse_start,
-        item.verse_end
+        item.verse_end,
+        item.speaker,
+        item.text,
+        item.detected_at.timestamp_millis()
     )
-}
-
-/// What identifies one hearing of a card: a republished list (an expiry, a
-/// show that marked it) must not show the same hearing again.
-pub type HearingKey = (u64, chrono::DateTime<chrono::Utc>);
-
-/// The interpreter's Bible area (#852 T3 seam `show_detected`): the newest
-/// card when it is a NEW hearing since `last`, as (reference with the
-/// translation's short code, text in the main translation, the §7.3 note).
-pub fn newest_for_interpreter(
-    items: &[SuggestionDto],
-    last: Option<HearingKey>,
-) -> Option<(HearingKey, String, String, Option<String>)> {
-    let newest = items.first()?;
-    let key = (newest.id, newest.detected_at);
-    if last == Some(key) {
-        return None;
-    }
-    let short = presenter_core::bible::sermon::translation_short_code(&newest.translation_code);
-    let note = newest
-        .numbering_may_differ
-        .then(|| NUMBERING_NOTE.to_string());
-    Some((
-        key,
-        format!("{} ({short})", newest.label),
-        newest.text.clone(),
-        note,
-    ))
 }
 
 #[cfg(test)]
@@ -106,6 +81,7 @@ mod tests {
             already_shown: false,
             detected_at: at,
             expires_at: at,
+            speaker: None,
         }
     }
 
@@ -134,28 +110,28 @@ mod tests {
     }
 
     #[test]
-    fn the_interpreter_gets_each_new_hearing_once_with_its_note() {
-        let mut card = item(Some((16, 16)));
-        let (key, reference, text, note) = newest_for_interpreter(&[card.clone()], None).unwrap();
-        assert_eq!(reference, "Ján 3:16 (SEB)");
-        assert_eq!(text, "Lebo tak Boh miloval svet");
-        assert_eq!(note, None);
-        // The same hearing republished (marked shown, an expiry): nothing.
-        card.already_shown = true;
-        assert!(newest_for_interpreter(&[card.clone()], Some(key)).is_none());
-        // Heard again, now with differing numbering: shown again, with the note.
-        card.detected_at += chrono::Duration::seconds(5);
-        card.numbering_may_differ = true;
-        let (_, _, _, note) = newest_for_interpreter(&[card], Some(key)).unwrap();
-        assert_eq!(note.as_deref(), Some(NUMBERING_NOTE));
-        assert!(newest_for_interpreter(&[], None).is_none());
-    }
-
-    #[test]
     fn a_card_shown_since_has_another_key() {
         let before = item(Some((16, 16)));
         let mut after = before.clone();
         after.already_shown = true;
         assert_ne!(suggestion_key(&before), suggestion_key(&after));
+    }
+
+    #[test]
+    fn a_new_hearing_text_or_speaker_renders_the_card_again() {
+        let before = item(Some((16, 16)));
+        let mut heard_again = before.clone();
+        heard_again.detected_at = before.detected_at + chrono::Duration::seconds(90);
+        assert_ne!(
+            suggestion_key(&before),
+            suggestion_key(&heard_again),
+            "its 'pred N min' must restart (#1043)"
+        );
+        let mut named = before.clone();
+        named.speaker = Some(presenter_core::listen::ai_tips::Speaker::Guest);
+        assert_ne!(suggestion_key(&before), suggestion_key(&named));
+        let mut read = before.clone();
+        read.text = "Iný text verša".into();
+        assert_ne!(suggestion_key(&before), suggestion_key(&read));
     }
 }

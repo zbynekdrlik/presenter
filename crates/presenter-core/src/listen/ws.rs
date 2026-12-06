@@ -264,6 +264,7 @@ mod tests {
             (OffReason::Payment, "payment"),
             (OffReason::Refused, "refused"),
             (OffReason::TooManyConnections, "tooManyConnections"),
+            (OffReason::NoDemand, "noDemand"),
         ];
         for (reason, name) in reasons {
             assert_eq!(serde_json::to_value(reason).unwrap(), name);

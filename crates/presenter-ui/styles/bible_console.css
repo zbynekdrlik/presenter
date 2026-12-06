@@ -528,7 +528,6 @@ body.operator.operator--bible[data-shell="phone"] .bible__tab-panel {
 .console-suggestion--shown {
   opacity: 0.7;
 }
-
 /* "Pripravené kazateľom" (#851 H1) */
 .console-prepared {
   display: flex;

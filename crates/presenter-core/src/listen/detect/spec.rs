@@ -143,7 +143,7 @@ pub(super) fn spec_at(tokens: &[Token], from: usize) -> Option<Spec> {
                 }
                 index + 1
             }
-            Kind::Stop | Kind::Barrier => break,
+            Kind::Stop | Kind::Barrier(_) => break,
         };
         if matches!(token.kind, Kind::Num { .. }) {
             parse.used_to = next;
@@ -226,7 +226,10 @@ impl Parse {
             // "Ján dva roky", "Mark one thing", "John two weeks ago": a name
             // and a spoken number before a word are everyday speech. A spoken
             // chapter alone counts only at a pause ("Psalm one hundred nineteen.").
-            let pause = matches!(after, None | Some(Kind::Stop | Kind::Comma | Kind::Barrier));
+            let pause = matches!(
+                after,
+                None | Some(Kind::Stop | Kind::Comma | Kind::Barrier(_))
+            );
             if !pause {
                 return None;
             }

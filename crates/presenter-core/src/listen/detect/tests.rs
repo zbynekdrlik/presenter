@@ -306,12 +306,13 @@ fn detection(
         heard: format!("heard at {seconds}"),
         language: Some("en".to_string()),
         numbering_may_differ: false,
+        translation: None,
         at: at(seconds),
     }
 }
 
 #[test]
-fn the_list_refreshes_a_passage_fuses_two_mics_and_expires_after_three_minutes() {
+fn the_list_refreshes_a_passage_fuses_two_mics_and_expires_after_its_lifetime() {
     let mut list = SuggestionList::new();
     assert_eq!(
         list.add(
@@ -349,7 +350,8 @@ fn the_list_refreshes_a_passage_fuses_two_mics_and_expires_after_three_minutes()
     );
     assert_eq!(list.items()[0].label, "Ján 4");
     assert_eq!(list.items()[0].id, 2);
-    // Three minutes after the last hearing, a card goes.
+    // A service's history: 3 h after the last hearing a card goes (#1043).
+    assert_eq!(SUGGESTION_TTL_SECS_FOR_TEST, 3 * 3600);
     assert!(!list.expire(at(10 + SUGGESTION_TTL_SECS_FOR_TEST - 1)));
     assert!(list.expire(at(10 + SUGGESTION_TTL_SECS_FOR_TEST)));
     assert_eq!(list.items().len(), 1);
@@ -411,7 +413,9 @@ fn a_passage_on_the_wall_is_marked_not_repeated() {
 #[test]
 fn the_list_keeps_the_newest_cards_only() {
     let mut list = SuggestionList::new();
-    for chapter in 1..=12 {
+    let last = u16::try_from(MAX_SUGGESTIONS).unwrap() + 2;
+    assert_eq!(MAX_SUGGESTIONS, 30, "a service's history (#1043)");
+    for chapter in 1..=last {
         list.add(
             &detection("guest", "JHN", chapter, None, i64::from(chapter)),
             "slk-seb",
@@ -421,7 +425,45 @@ fn the_list_keeps_the_newest_cards_only() {
     }
     let items = list.items();
     assert_eq!(items.len(), MAX_SUGGESTIONS);
-    assert_eq!(items[0].chapter, 12);
+    assert_eq!(items[0].chapter, last);
+    assert_eq!(items[MAX_SUGGESTIONS - 1].chapter, 3, "the two oldest went");
+}
+
+#[test]
+fn the_newest_card_takes_a_known_speaker_and_keeps_it_when_unknown() {
+    use crate::listen::ai_tips::Speaker;
+    let mut list = SuggestionList::new();
+    list.set_newest_speaker(Some(Speaker::Guest));
+    assert!(list.is_empty(), "no card, nothing to name");
+    list.add(
+        &detection("dante-mic-1", "JHN", 3, Some((16, 16)), 0),
+        "slk-seb",
+        String::new(),
+        false,
+    );
+    assert_eq!(list.items()[0].speaker, None);
+    list.set_newest_speaker(Some(Speaker::Guest));
+    list.add(
+        &detection("dante-mic-2", "ROM", 8, Some((28, 28)), 5),
+        "slk-seb",
+        String::new(),
+        false,
+    );
+    list.set_newest_speaker(Some(Speaker::Interpreter));
+    assert_eq!(list.items()[0].speaker, Some(Speaker::Interpreter));
+    assert_eq!(list.items()[1].speaker, Some(Speaker::Guest));
+    // John 3:16 heard again by an unknown speaker: refreshed, still the guest's.
+    list.add(
+        &detection("dante-mic-3", "JHN", 3, Some((16, 16)), 60),
+        "slk-seb",
+        String::new(),
+        false,
+    );
+    list.set_newest_speaker(None);
+    assert_eq!(list.items()[0].label, "Ján 3:16");
+    assert_eq!(list.items()[0].speaker, Some(Speaker::Guest));
+    let value = serde_json::to_value(&list.items()[0]).unwrap();
+    assert_eq!(value["speaker"], "guest");
 }
 
 #[test]
@@ -590,4 +632,102 @@ fn a_low_hearing_inside_a_range_keeps_the_range() {
     low.confidence = Confidence::Low;
     list.add(&low, "slk-seb", String::new(), false);
     assert_eq!(list.items()[0].label, "Ján 3:16-18");
+}
+
+fn english_detect(detector: &mut Detector, text: &str) -> Vec<Detection> {
+    let (main, english) = (seb(), kjv());
+    let structures = Structures {
+        main: &main,
+        english: &english,
+    };
+    detector.detect(&sentence("guest", text, Some("en"), 0), structures)
+}
+
+#[test]
+fn the_translation_named_after_a_reference_rides_on_it() {
+    let found = english_detect(
+        &mut Detector::new(),
+        "Turn with me to Luke chapter 24, from verse 38, I'm reading from the NIV.",
+    );
+    assert_eq!(found.iter().map(short).collect::<Vec<_>>(), ["LUK 24:38"]);
+    assert_eq!(found[0].translation.as_deref(), Some("NIV"));
+}
+
+#[test]
+fn each_reference_takes_the_translation_next_to_it_never_past_another() {
+    let found = english_detect(
+        &mut Detector::new(),
+        "In the King James, John 3:16 says it, and Romans 8:28 in the NIV, then Psalm 23:1.",
+    );
+    let got: Vec<(String, Option<String>)> = found
+        .iter()
+        .map(|d| (short(d), d.translation.clone()))
+        .collect();
+    assert_eq!(
+        got,
+        [
+            ("JHN 3:16".to_string(), Some("KJV".to_string())),
+            ("ROM 8:28".to_string(), Some("NIV".to_string())),
+            ("PSA 23:1".to_string(), None),
+        ]
+    );
+    let plain = english_detect(
+        &mut Detector::new(),
+        "Paul writes in Romans 8:28 that all things work.",
+    );
+    assert_eq!(plain.len(), 1);
+    assert_eq!(plain[0].translation, None, "no translation was named");
+}
+
+#[test]
+fn a_sentence_naming_only_a_translation_is_read_on_its_own() {
+    assert_eq!(
+        named_translation("I'm reading from the New King James."),
+        Some("NKJV")
+    );
+    assert_eq!(
+        named_translation("This is the Message translation."),
+        Some("MSG")
+    );
+    assert_eq!(
+        named_translation("He said to them, peace be with you."),
+        None
+    );
+}
+
+#[test]
+fn a_probe_on_a_copy_leaves_the_real_memory_alone() {
+    let mut detector = Detector::new();
+    let mut probe = detector.clone();
+    assert_eq!(english_detect(&mut probe, "Open John 3").len(), 1);
+    assert!(
+        english_detect(&mut detector, "verse sixteen").is_empty(),
+        "only the probe heard John 3"
+    );
+    let relative = english_detect(&mut probe, "verse sixteen");
+    assert_eq!(relative.iter().map(short).collect::<Vec<_>>(), ["JHN 3:16"]);
+}
+
+/// Review of #1042: "the message", "amplified" and "amp" are everyday words;
+/// they name a translation only with "in / from the …" or "… translation".
+#[test]
+fn an_everyday_word_names_no_translation() {
+    let plain = english_detect(&mut Detector::new(), "The message of John 3:16 is love.");
+    assert_eq!(plain.iter().map(short).collect::<Vec<_>>(), ["JHN 3:16"]);
+    assert_eq!(plain[0].translation, None);
+    assert_eq!(named_translation("He said: the message is clear."), None);
+    assert_eq!(named_translation("Turn up the amp a little."), None);
+    let named = english_detect(
+        &mut Detector::new(),
+        "In the Message, John 3:16 reads like this.",
+    );
+    assert_eq!(named[0].translation.as_deref(), Some("MSG"));
+    assert_eq!(
+        named_translation("I'm reading from the Amplified."),
+        Some("AMP")
+    );
+    assert_eq!(
+        named_translation("The Amplified Bible says it."),
+        Some("AMP")
+    );
 }

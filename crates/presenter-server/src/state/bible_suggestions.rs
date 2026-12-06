@@ -5,13 +5,16 @@
 //! keeps the core `SuggestionList` (in memory, shared by every device, like
 //! "Táto bohoslužba"). Each change publishes `LiveEvent::BibleSuggestions`
 //! with the FULL list; `GET /bible/suggestions` reads it (a console mounting
-//! or reconnecting). A card expires 3 min after its passage was last heard;
-//! a passage shown on the wall is marked, never repeated. Every detection is
+//! or reconnecting). A card expires 3 h after its passage was last heard (a
+//! service's history, #1043) and names its speaker (hosť / tlmočník /
+//! kazateľ, from the transcription's guest mic and the mic's language); a
+//! passage shown on the wall is marked, never repeated. Every detection is
 //! one INFO line on `presenter::listen::suggest` (mic, heard text, label).
 
 use std::time::{Duration, Instant};
 
 use presenter_core::bible::resolver::Versification;
+use presenter_core::listen::ai_tips::{speaker_of, Speaker};
 use presenter_core::listen::detect::suggestions::SuggestionDto;
 use presenter_core::listen::detect::{Detection, Detector, HeardSentence, Structures};
 use presenter_core::listen::ws::{ListenWsMessage, TranscriptSentence};
@@ -57,9 +60,22 @@ pub(crate) struct StructureCache {
 }
 
 impl StructureCache {
+    /// The main translation's code and the structures to resolve against;
+    /// `None` until a main translation is known (#1042 shares the cache).
+    pub(crate) fn structures(&self) -> Option<(&str, Structures<'_>)> {
+        let code = self.main_code.as_deref()?;
+        Some((
+            code,
+            Structures {
+                main: &self.main,
+                english: &self.english,
+            },
+        ))
+    }
+
     /// Read again when the main translation changed or the copy is old; a
     /// failed read keeps the old copy (WARN).
-    async fn refresh(&mut self, state: &AppState) {
+    pub(crate) async fn refresh(&mut self, state: &AppState) {
         if self
             .checked_at
             .is_some_and(|at| at.elapsed() < PREFERENCE_CHECK)
@@ -186,15 +202,26 @@ impl AppState {
         // The wall itself: a sermon's slide is never in "Táto bohoslužba".
         let on_wall = self.bible.broadcast.read().await.clone();
         shown.extend(on_wall.as_ref().and_then(ShownVerse::of_broadcast));
+        let speaker = self.speaker_of_mic(&sentence.mic_id);
         {
             let mut list = self.bible.suggestions_lock();
             for (detection, text) in detections.iter().zip(texts) {
                 let on_wall = shown.iter().any(|verse| was_shown(verse, detection));
                 let added = list.add(detection, &main_code, text, on_wall);
+                list.set_newest_speaker(speaker);
                 log_detection(detection, on_wall, added);
             }
         }
         self.publish_suggestions();
+    }
+
+    /// Who speaks on `mic` now (#1043): the transcription's guest mic and
+    /// the mic's spoken language; `None` while not known.
+    fn speaker_of_mic(&self, mic: &str) -> Option<Speaker> {
+        let status = self.listen.transcription().status(self.listen.today());
+        let guest_exists = status.mics.iter().any(|m| m.guest);
+        let shown = status.mics.iter().find(|m| m.mic_id == mic)?;
+        speaker_of(shown.guest, guest_exists, shown.spoken_language)
     }
 
     /// The verses' text in the main translation, joined; empty for a whole

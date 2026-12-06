@@ -307,9 +307,9 @@ live (`POST /listen/providers/check`, #852 C7a; not a balance): "Live gate" in
 `docs/listen-providers.md`.
 
 The dev deploy copies prod's database and then deletes the rows
-`listen.transcription`, `listen.session` and `listen.usage` (with
-`listen.recorder`): a dev server never inherits prod's switch, start override or
-daily meter.
+`listen.transcription`, `listen.session`, `listen.usage` and `listen.aiTips`
+(with `listen.recorder`): a dev server never inherits prod's switch, start
+override, daily meter or the operators' AI-tips switches (#1043).
 
 ### NDI on a site with a Dante network (#925)
 

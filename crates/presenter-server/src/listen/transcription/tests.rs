@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use chrono::{NaiveDate, NaiveDateTime, Utc};
+use presenter_core::listen::ai_tips::AiTipsRow;
 use presenter_core::listen::context::ContextInputs;
 use presenter_core::listen::language::SpokenLanguage;
 use presenter_core::listen::mics::MicConfig;
@@ -21,6 +22,7 @@ use presenter_core::listen::ws::ListenWsMessage;
 use tokio::sync::broadcast::error::TryRecvError;
 use tokio::sync::mpsc;
 
+use super::demand::{ScreenGuard, INTERPRETER_LINGER};
 use super::{TranscriptionDeps, TranscriptionStore};
 use crate::listen::asr::{
     AsrEvent, AsrInput, AsrSession, AsrSessionConfig, StreamingAsr, EVENT_CAPACITY, INPUT_CAPACITY,
@@ -128,6 +130,10 @@ struct Rig {
     asr: Arc<FakeAsr>,
     store: Arc<FakeStore>,
     now: Arc<Mutex<NaiveDateTime>>,
+    /// An interpreter screen open for the rig's life: someone needs the
+    /// transcript, so these tests see the gates before the demand gate
+    /// (#1043; `demand_rig` has none).
+    screen: Option<ScreenGuard>,
 }
 
 fn mics() -> Vec<MicConfig> {
@@ -168,6 +174,18 @@ fn rig_with(
     asr: FakeAsr,
     inputs: ContextInputs,
 ) -> Rig {
+    rig_built(setting, usage, key, asr, inputs, true)
+}
+
+/// `screen`: an interpreter screen is open from the start (#1043).
+fn rig_built(
+    setting: TranscriptionSetting,
+    usage: Option<UsageRow>,
+    key: bool,
+    asr: FakeAsr,
+    inputs: ContextInputs,
+    screen: bool,
+) -> Rig {
     let listen = ListenService::new();
     let now = Arc::new(Mutex::new(
         format!("{DAY}T10:00:00").parse::<NaiveDateTime>().unwrap(),
@@ -181,6 +199,7 @@ fn rig_with(
     listen.apply(mics());
     listen.transcription().load(setting, None);
     listen.transcription().load_usage(usage, day());
+    let screen = screen.then(|| ScreenGuard::open(listen.clone()));
     let asr = Arc::new(asr);
     let store = Arc::new(FakeStore {
         inputs,
@@ -197,6 +216,7 @@ fn rig_with(
         asr,
         store,
         now,
+        screen,
     }
 }
 
@@ -1261,6 +1281,11 @@ async fn the_steady_foreign_mic_is_published_as_the_guest_and_a_flipping_one_nev
         .map(|m| m.mic_id.as_str())
         .collect();
     assert_eq!(guests, ["dante-mic-2"]);
+    assert_eq!(
+        rig.listen.guest_mic().borrow().as_deref(),
+        Some("dante-mic-2"),
+        "pulpit is told the guest too (#999)"
+    );
     let changes = capture.events_with_message("guest mic changed");
     assert_eq!(changes.len(), 1, "one line per change: {changes:?}");
     assert_eq!(changes[0].field("to"), Some("\"dante-mic-2\""));
@@ -1279,5 +1304,121 @@ async fn the_steady_foreign_mic_is_published_as_the_guest_and_a_flipping_one_nev
     assert!(
         !sent_guest.is_empty() && sent_guest.iter().all(|mic| mic == "dante-mic-2"),
         "the choice reaches /listen/ws: {sent_guest:?}"
+    );
+}
+
+/// A rig nobody needs yet: no interpreter screen, no operator's tips (#1043).
+fn demand_rig() -> Rig {
+    rig_built(
+        on(240),
+        None,
+        true,
+        FakeAsr::default(),
+        ContextInputs::default(),
+        false,
+    )
+}
+
+fn tips_on(on: NaiveDate) -> AiTipsRow {
+    AiTipsRow {
+        day: on,
+        operators: ["operator-a1".to_string()].into(),
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn nothing_runs_while_nobody_needs_it_and_an_interpreter_screen_starts_it() {
+    let capture = Capture::install();
+    let mut rig = demand_rig();
+    wait(3).await;
+    assert_eq!(rig.asr.opens(), 0, "no interpreter, no operator's tips");
+    assert_eq!(
+        rig.guest(),
+        (TranscriptionState::Off, Some(OffReason::NoDemand))
+    );
+    let view = rig.listen.transcription().demand();
+    assert!(!view.needed && !view.active);
+    assert_eq!(view.day, Some(day()));
+    rig.screen = Some(ScreenGuard::open(rig.listen.clone()));
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert_eq!(
+        rig.asr.opens(),
+        1,
+        "the screen wakes the supervisor at once"
+    );
+    let view = rig.listen.transcription().demand();
+    assert_eq!(view.interpreter_screens, 1);
+    assert!(view.needed && view.active);
+    // The screen closes (a reload): the sessions linger, then stop.
+    rig.screen = None;
+    wait(INTERPRETER_LINGER.as_secs() - 5).await;
+    assert!(!rig.asr.closed(0), "a reload never stops the transcription");
+    assert_eq!(rig.listen.transcription().demand().interpreter_screens, 0);
+    wait(6).await;
+    assert!(rig.asr.closed(0), "a minute after the last screen it stops");
+    assert_eq!(
+        rig.guest(),
+        (TranscriptionState::Off, Some(OffReason::NoDemand))
+    );
+    assert!(!rig.listen.transcription().demand().needed);
+    let changes = capture.events_with_message("transcription demand changed");
+    assert!(changes.len() >= 3, "{changes:?}");
+    assert_eq!(
+        changes.last().and_then(|e| e.field("needed")),
+        Some("false")
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_operators_tips_run_it_until_switched_off_or_midnight() {
+    let rig = demand_rig();
+    let transcription = rig.listen.transcription();
+    let generation = transcription.set_ai_tips(Some(tips_on(day())));
+    transcription.decided_on(generation).await;
+    assert_eq!(rig.asr.opens(), 1);
+    assert_eq!(
+        transcription.demand().tips_operators,
+        vec!["operator-a1".to_string()]
+    );
+    // Switched off: stops at once (no linger for an operator's choice).
+    let generation = transcription.set_ai_tips(Some(AiTipsRow {
+        day: day(),
+        operators: Default::default(),
+    }));
+    transcription.decided_on(generation).await;
+    assert!(rig.asr.closed(0));
+    // On again, then the night: every switch is off without a write.
+    let generation = transcription.set_ai_tips(Some(tips_on(day())));
+    transcription.decided_on(generation).await;
+    assert_eq!(rig.asr.opens(), 2);
+    let mut changes = transcription.demand_changes();
+    *rig.now.lock().unwrap() = "2026-11-23T00:00:01".parse().unwrap();
+    wait(2).await;
+    assert!(rig.asr.closed(1), "the row names yesterday: nobody's tips");
+    assert!(changes.has_changed().unwrap(), "the reset is published");
+    let view = changes.borrow_and_update().clone();
+    assert!(view.tips_operators.is_empty());
+    assert_eq!(view.day, Some("2026-11-23".parse().unwrap()));
+    assert!(!view.needed);
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_on_choice_still_needs_someone_and_todays_stop_is_the_reason_shown() {
+    let rig = demand_rig();
+    let transcription = rig.listen.transcription();
+    let generation = transcription.set_override(choice(SessionMode::On));
+    transcription.decided_on(generation).await;
+    assert_eq!(rig.asr.opens(), 0, "`on` is past the cap, never for nobody");
+    assert_eq!(transcription.demand().reason, Some(OffReason::NoDemand));
+    assert_eq!(
+        rig.guest(),
+        (TranscriptionState::Off, Some(OffReason::NoDemand))
+    );
+    let generation = transcription.set_override(choice(SessionMode::Off));
+    transcription.decided_on(generation).await;
+    assert_eq!(
+        rig.guest(),
+        (TranscriptionState::Off, Some(OffReason::OverrideOff)),
+        "today's stop is the reason the Settings show"
     );
 }

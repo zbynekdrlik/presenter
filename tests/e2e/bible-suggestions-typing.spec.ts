@@ -5,6 +5,10 @@
  * connect), so no mic and no fake Soniox are needed here; the hearing itself
  * is pinned by `bible-suggestions.spec.ts`. A tap with text in the field still
  * only PREVIEWS; only ZOBRAZIŤ sends. Phone and desktop.
+ *
+ * #1043: the cards show only while THIS operator's "AI tipy" switch is on
+ * (off by default), so each page switches it on first through the real
+ * switch; a card heard more than 30 min ago folds under "Staršie návrhy".
  */
 import {
   test,
@@ -50,8 +54,8 @@ test.beforeEach(async ({ request }) => {
 });
 
 /** One card "Ján 3:16" the way the server lists it (`SuggestionDto`). */
-function suggestion(): Record<string, unknown> {
-  const now = new Date();
+function suggestion(minutesAgo = 0): Record<string, unknown> {
+  const now = new Date(Date.now() - minutesAgo * 60_000);
   return {
     id: 1,
     bookCode: "JHN",
@@ -71,7 +75,25 @@ function suggestion(): Record<string, unknown> {
     numberingMayDiffer: false,
     alreadyShown: false,
     detectedAt: now.toISOString(),
-    expiresAt: new Date(now.getTime() + 180_000).toISOString(),
+    expiresAt: new Date(now.getTime() + 3 * 3_600_000).toISOString(),
+    speaker: "guest",
+  };
+}
+
+/** A second card heard 40 min ago: "Rimanom 8:28". */
+function olderSuggestion(): Record<string, unknown> {
+  return {
+    ...suggestion(40),
+    id: 2,
+    bookCode: "ROM",
+    bookNumber: 45,
+    book: "Rimanom",
+    chapter: 8,
+    verseStart: 28,
+    verseEnd: 28,
+    label: "Rimanom 8:28",
+    text: "Vieme, že tým, čo milujú Boha, všetko slúži na dobré",
+    speaker: "interpreter",
   };
 }
 
@@ -84,7 +106,7 @@ async function openConsole(browser: Browser, profile: BrowserContextOptions) {
   attachConsoleErrorCollector(page, errors);
   await page.route(
     (url) => url.pathname === "/bible/suggestions",
-    (route) => route.fulfill({ json: [suggestion()] }),
+    (route) => route.fulfill({ json: [suggestion(), olderSuggestion()] }),
   );
   await page.goto("/ui/operator/bible");
   await page.waitForSelector('body[data-wasm-ready="true"]', { timeout: 30_000 });
@@ -92,6 +114,12 @@ async function openConsole(browser: Browser, profile: BrowserContextOptions) {
     "data-books-translation",
     "slk-seb",
   );
+  // #1043: this operator's switch starts off — no card until it is on.
+  const tips = page.locator('[data-role="console-ai-tips"]');
+  await expect(tips).toHaveAttribute("data-state", "off");
+  await expect(page.locator('[data-role="console-suggestion"]')).toHaveCount(0);
+  await tips.click();
+  await expect(tips).toHaveAttribute("data-state", "on");
   return { context, page, errors };
 }
 
@@ -152,4 +180,56 @@ for (const [name, profile] of [
       await context.close();
     }
   });
+}
+
+test("desktop: a card heard over 30 min ago folds under Staršie návrhy, the switch stays per browser", async ({
+  browser,
+  request,
+}) => {
+  const { context, page, errors } = await openConsole(browser, DESKTOP);
+  try {
+    const recent = page.locator('[data-role="console-suggested"] > [data-role="console-suggestion"]');
+    await expect(recent).toHaveCount(1);
+    await expect(recent.locator('[data-role="console-suggestion-source"]')).toHaveText("hosť");
+    await expect(recent.locator('[data-role="console-suggestion-text"]')).toHaveText(
+      "Lebo tak Boh miloval svet",
+    );
+    const older = page.locator('[data-role="console-suggested-older"]');
+    await expect(older.locator("summary")).toHaveText("Staršie návrhy (1)");
+    const folded = older.locator('[data-role="console-suggestion"]');
+    await expect(folded).toBeHidden();
+    await older.locator("summary").click();
+    await expect(folded).toBeVisible();
+    await expect(folded.locator(".console-row__label")).toHaveText("Rimanom 8:28");
+    await expect(folded.locator('[data-role="console-suggestion-source"]')).toHaveText("tlmočník");
+    await expect(folded.locator('[data-role="console-suggestion-when"]')).toHaveText("pred 40 min");
+
+    // Another browser is another operator: its switch is still off.
+    const other = await openSecond(browser, errors);
+    try {
+      await expect(other.locator('[data-role="console-ai-tips"]')).toHaveAttribute("data-state", "off");
+      await expect(other.locator('[data-role="console-suggestion"]')).toHaveCount(0);
+    } finally {
+      await other.context().close();
+    }
+    const demand = await (await request.get(new URL("/bible/suggestions/tips", baseURL).toString())).json();
+    expect(demand.tipsOperators.length).toBeGreaterThanOrEqual(1);
+    expect(errors).toEqual([]);
+  } finally {
+    await context.close();
+  }
+});
+
+/** A second operator's browser on the same console, switch untouched. */
+async function openSecond(browser: Browser, errors: string[]) {
+  const context = await browser.newContext({ ...DESKTOP, baseURL });
+  const page = await context.newPage();
+  attachConsoleErrorCollector(page, errors);
+  await page.route(
+    (url) => url.pathname === "/bible/suggestions",
+    (route) => route.fulfill({ json: [suggestion()] }),
+  );
+  await page.goto("/ui/operator/bible");
+  await page.waitForSelector('body[data-wasm-ready="true"]', { timeout: 30_000 });
+  return page;
 }

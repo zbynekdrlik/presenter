@@ -32,6 +32,7 @@ fn inputs<'a>(setting: &'a TranscriptionSetting, published: &'a [MicConfig]) -> 
         today: day(15),
         over: None,
         connected_ms_today: 0,
+        needed: true,
     }
 }
 
@@ -136,6 +137,47 @@ fn the_decision_checks_switch_mic_key_cap_then_override_in_that_order() {
         start_decision(&case).is_ok(),
         "automatic runs at every service — no Kázeň layout gate (#852 T1)"
     );
+}
+
+#[test]
+fn nobody_needing_the_transcript_stops_it_last_and_also_for_on() {
+    let published = fixed_dante_mics();
+    let all_on = enabled();
+    let unwanted = StartInputs {
+        needed: false,
+        ..inputs(&all_on, &published)
+    };
+    assert_eq!(start_decision(&unwanted), Err(OffReason::NoDemand));
+    let on_today = over(15, SessionMode::On, 60);
+    let forced = StartInputs {
+        over: Some(&on_today),
+        ..unwanted
+    };
+    assert_eq!(
+        start_decision(&forced),
+        Err(OffReason::NoDemand),
+        "`on` only runs past the cap, never for nobody (#1043)"
+    );
+    let off_today = over(15, SessionMode::Off, 0);
+    let stopped = StartInputs {
+        over: Some(&off_today),
+        ..unwanted
+    };
+    assert_eq!(
+        start_decision(&stopped),
+        Err(OffReason::OverrideOff),
+        "today's stop is the more fundamental reason"
+    );
+    let capped = StartInputs {
+        connected_ms_today: u64::MAX,
+        ..unwanted
+    };
+    assert_eq!(start_decision(&capped), Err(OffReason::CapReached));
+    let needed = StartInputs {
+        needed: true,
+        ..forced
+    };
+    assert!(start_decision(&needed).is_ok());
 }
 
 #[test]
@@ -372,6 +414,7 @@ fn every_off_reason_has_its_own_slovak_line() {
         OffReason::Payment,
         OffReason::Refused,
         OffReason::TooManyConnections,
+        OffReason::NoDemand,
     ];
     let lines: std::collections::HashSet<_> = all.iter().map(OffReason::slovak).collect();
     assert_eq!(lines.len(), all.len());
