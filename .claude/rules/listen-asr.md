@@ -86,7 +86,8 @@ Plan: `docs/superpowers/plans/2026-11-14-listen-c3-soniox.md`. Provider facts, m
   AI tips on today (`Rows.ai_tips`, the `listen.aiTips` row; verse-suggestions.md). The supervisor
   wakes on a screens change, publishes the demand view on every change (INFO `transcription demand
   changed`), the midnight reset included. Supervisor tests hold a `ScreenGuard` in the `Rig`
-  (`demand_rig` has none); `NoDemand` is no interpreter banner.
+  (`demand_rig` = `rig_built(.., false)` opens none: DROPPING a rig's guard starts the 60 s linger, so the
+  rig still "needs" the transcript for a minute); `NoDemand` is no interpreter banner.
 - **The mock seam:** tests never reach Soniox — the scripted server `listen/soniox/tests/mock.rs`
   (`Connector` over `tokio::io::duplex`), a fake `StreamingAsr` for the supervisor, and in E2E
   `tests/e2e/support.ts` points `PRESENTER_LISTEN_SONIOX_URL` at the dead loopback `ws://127.0.0.1:9`
