@@ -34,6 +34,36 @@ pub async fn load_chapter(
     get_json_detail(&chapter_path(translation, book_code, chapter)).await
 }
 
+/// A chapter next to another (`prev` / `next` of the answer).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChapterPlace {
+    pub book_code: String,
+    pub chapter: u16,
+}
+
+/// A chapter with its neighbours, across book bounds (the interpreter's
+/// reader, #1042): the same answer as [`load_chapter`], more of it read.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReaderChapter {
+    pub book: String,
+    pub verses: Vec<StudyVerse>,
+    #[serde(default)]
+    pub prev: Option<ChapterPlace>,
+    #[serde(default)]
+    pub next: Option<ChapterPlace>,
+}
+
+/// [`load_chapter`] for a reader that also walks to the next chapter.
+pub async fn load_reader_chapter(
+    translation: &str,
+    book_code: &str,
+    chapter: u16,
+) -> Result<ReaderChapter, ApiError> {
+    get_json_detail(&chapter_path(translation, book_code, chapter)).await
+}
+
 fn chapter_path(translation: &str, book_code: &str, chapter: u16) -> String {
     format!(
         "/bible/study/chapter?translation={}&book_code={}&chapter={chapter}",

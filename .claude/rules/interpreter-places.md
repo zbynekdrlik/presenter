@@ -1,0 +1,53 @@
+---
+paths:
+  - "crates/presenter-core/src/listen/places.rs"
+  - "crates/presenter-core/src/listen/places/**"
+  - "crates/presenter-core/src/listen/guest_mic.rs"
+  - "crates/presenter-server/src/state/interpreter_places.rs"
+  - "crates/presenter-server/src/state/interpreter_places/**"
+  - "crates/presenter-ui/src/components/interpreter/places.rs"
+  - "crates/presenter-ui/src/components/interpreter/reader.rs"
+  - "crates/presenter-ui/src/state/interpreter_places.rs"
+  - "crates/presenter-ui/src/pages/interpreter.rs"
+  - "tests/e2e/interpreter-places.spec.ts"
+  - "tests/e2e/fixtures/listen/soniox-places.jsonl"
+---
+
+# The interpreter's Bible places and his own reader (#1042)
+
+Owner 6.12.2026 + ROZHODNUTÉ (mockup v1 @47aeea92): the interpreter needs the places the GUEST
+names, extremely fast, with a history and the translation named, and a reader of his OWN in the
+right column. He never sees the wall.
+
+- **Whose speech:** core `guest_mic::interpreter_hears(sessions, mic, language)` is the ONE rule,
+  shared with the transcript column (`transcript.rs::shows_text` calls it): the chosen guest mic
+  (`guest` on its session, the last received wins) without its `sk`/`cs`-tagged text, else a mic
+  whose speaker is foreign. Never a second copy of the rule.
+- **Separate from the operator's suggestions** (`state/bible_suggestions.rs`, #1043's area): its own
+  task `state/interpreter_places.rs` on the transcript hub, its own `Detector` and `StructureCache`,
+  its own list (core `places::GuestPlaces`), its own event `LiveEvent::InterpreterPlaces { items }`
+  (FULL list) and `GET /interpreter/places`. Never feed the interpreter from `BibleSuggestions`.
+- **Latency = detect on the TAIL:** every `tail` (final + partial text) is probed on a CLONE of the
+  detector (`Detector: Clone`), so the real per-mic memory / carry only ever sees closed sentences;
+  `GuestPlaces::set_open` replaces the mic's open places each tail, `settle` swaps them for the
+  closed sentence's. An open place keeps the id (and first time) of the place it repeats; publish
+  only when `items()` changed. Budget: tail → event < 250 ms (server test), guest's words sent →
+  place on the tablet ≤ 1 s (`interpreter-places.spec.ts`, fake Soniox `sent[]` log, 25 ms poll).
+- **The list:** newest first, ≤ 20, 4 h life; the same place (book + chapter, overlapping verses or
+  a whole chapter) moves up with the new time and keeps its id. Translation: the detector's
+  `Detection::translation` (the nearest name AFTER the reference before the next reference, else
+  the nearest before it — a name taken as "after" is never also the next one's "before";
+  `tokens::Kind::Barrier(label)` carries the short label), or a later sentence of that mic naming one
+  alone within 20 s (`name_translation`).
+- **UI (`components/interpreter/{places,reader}.rs`, pure half `state/interpreter_places.rs`):** the
+  list renders only with places; ≥ 3 in full, older dimmed; the newest has a yellow edge for 60 s,
+  the place he read last is teal with "Späť". The reader replaces the side column
+  (`data-reading="true"` hides list / tips / numbers, they stay MOUNTED); its state is the device's
+  (`PlacesModel::reading`), nothing else moves it. Chapter = `GET /bible/study/chapter`
+  (`api::study::load_reader_chapter`, `prev`/`next` across books); settle marker
+  `interpreter-reader-text[data-loaded-for="<code>:<BOOK>.<ch>"][data-state]`, only the newest read
+  lands; landing = scroll the verse's `offsetTop` in a rAF (`try_` reads). A newer settled place = the
+  yellow bar "Nové miesto … Otvoriť", never a jump; "‹ Miesta" stores the verse at the top for Späť.
+- **No wall:** the page reads no `BibleSlide` / `BibleCleared` / `/bible/active-slide`; the E2E
+  asserts no wall request from the tablet and that a wall show never appears on it.
+- **Not built yet:** the transcript underline of the heard reference (mockup screen 1).

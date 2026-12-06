@@ -1,10 +1,11 @@
 //! `?layout=tv` (#852 spec §8.3): the stage TV read from 2–3 m. No controls,
 //! no scroll: the newest 2 tips younger than 5 min in a strip on top, the
 //! last 2 closed sentences + the open one in big type, the Bible area on the
-//! right. Same models and sockets as the tablet.
+//! right: the newest places the guest named (#1042; never the wall). Same
+//! models and sockets as the tablet.
 
-use super::bible_area::run_clock;
-use crate::components::interpreter::{BibleArea, BibleAreaModel, TipsModel, TranscriptModel};
+use super::places::run_clock;
+use crate::components::interpreter::{PlacesModel, TipsModel, TranscriptModel, TvPlaces};
 use crate::state::interpreter::{tip_meta, tip_pair};
 use crate::state::interpreter_view::{tv_tips, TV_SENTENCES};
 use crate::ws::listen::use_listen_websocket;
@@ -12,7 +13,7 @@ use leptos::prelude::*;
 use std::rc::Rc;
 
 #[component]
-pub fn TvLayout(tips: TipsModel, bible: BibleAreaModel) -> impl IntoView {
+pub fn TvLayout(tips: TipsModel, places: PlacesModel) -> impl IntoView {
     let transcript = TranscriptModel::new();
     let _listen_ws = use_listen_websocket(Rc::new(move |message| transcript.apply(message)));
     let newest = transcript.newest(TV_SENTENCES);
@@ -47,7 +48,7 @@ pub fn TvLayout(tips: TipsModel, bible: BibleAreaModel) -> impl IntoView {
                 </Show>
             </section>
             <aside class="interpreter-tv__side">
-                <BibleArea model=bible />
+                <TvPlaces model=places />
             </aside>
         </main>
     }

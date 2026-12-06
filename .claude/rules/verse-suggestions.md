@@ -43,14 +43,12 @@ paths:
   stored → the first installed `slk-*`). Every detection = one INFO `presenter::listen::suggest` "verse
   reference heard" (mic, code/chapter/verses, confidence, `heard` quoted). Every change publishes
   `LiveEvent::BibleSuggestions { items }` (FULL list); `GET /bible/suggestions` = the same list.
-- **Wire (shared with T3's interpreter Bible area):** `/live/ws` frame
+- **Wire (the operator's console only — the interpreter has its own places since #1042, `interpreter-places.md`):** `/live/ws` frame
   `{"type":"bible_suggestions","items":[SuggestionDto…]}`, items newest first → `items[0]` is the latest
   detected reference. `SuggestionDto` (camelCase): `id, bookCode, bookNumber, book, chapter, verseStart?,
   verseEnd?, label, translationCode, confidence (low|medium|high), heard, micIds[], micLabel, language?,
   numberingMayDiffer, alreadyShown, detectedAt, expiresAt, text` (`text` = the verses in the main
-  translation, ≤ 12 verses, empty for a chapter; read by the server before the list lock). The interpreter
-  page feeds the newest card into T3's `BibleAreaModel::show_detected` ONCE per hearing
-  (`newest_for_interpreter`, key = id + `detectedAt`: a republish after an expiry or a show is no new hearing).
+  translation, ≤ 12 verses, empty for a chapter; read by the server before the list lock).
 - **UI "Návrhy AI" (`pages/bible_console/suggested.rs`):** `AppContext::bible_suggestions` (event + the
   operator resync's `GET /bible/suggestions`, generation-guarded). Hidden only while empty — NEVER
   because the field has text (#1024, owner 2.12.2026: he types a verse exactly when the hint helps;
