@@ -33,6 +33,7 @@ mod ableset_mismatch;
 mod api_stage;
 pub(crate) use api_stage::ApiStageState;
 pub(crate) use bible_repack::RepackReport;
+mod ai_tips;
 mod background_tasks;
 pub(crate) mod bible;
 mod bible_archive;

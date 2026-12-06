@@ -7,6 +7,11 @@
  * trigger request); only ZOBRAZIŤ puts it on the wall, after which the card
  * is marked "už bolo na stene". Auto-show is off: nothing reaches the wall by
  * itself. Its own server (the list and the fake are per file).
+ *
+ * #1043: the operator's "AI tipy" switch starts OFF — with no interpreter
+ * screen open nothing is transcribed (the fake gets no connection) while the
+ * guest speaks; the switch turns the transcription on, the card then carries
+ * the speaker, when, and the passage's text; switching off stops it again.
  */
 import { test, expect, type Browser, type Page, type Request } from "@playwright/test";
 import { spawn, type ChildProcess } from "node:child_process";
@@ -136,8 +141,18 @@ test("a reference the guest says becomes a card; a tap previews and only Zobrazi
   expect((await request.put(url("/listen/session"), { data: { mode: "on" } })).ok()).toBe(true);
 
   const page = await openConsole(browser, errors);
-  // Nothing heard yet: the section is hidden.
-  await expect(page.locator('[data-role="console-suggested"]')).toHaveCount(0);
+  // #1043: the switch is this operator's, OFF by default; nothing is
+  // transcribed for anybody and the quiet line says so.
+  const section = page.locator('[data-role="console-suggested"]');
+  const tips = page.locator('[data-role="console-ai-tips"]');
+  const tipsLine = page.locator('[data-role="console-ai-tips-line"]');
+  await expect(section).toHaveAttribute("data-tips", "off");
+  await expect(tips).toHaveAttribute("data-state", "off");
+  await expect(tips).toHaveText("AI tipy: vypnuté");
+  await expect(tipsLine).toContainText(
+    "Prepis teraz nebeží (žiadny operátor nemá tipy zapnuté, tlmočník nie je otvorený).",
+  );
+  await expect(page.locator('[data-role="console-suggestion"]')).toHaveCount(0);
   const triggers: Request[] = [];
   page.on("request", (req) => {
     if (req.method() === "POST" && new URL(req.url()).pathname.startsWith("/bible/trigger")) {
@@ -147,13 +162,46 @@ test("a reference the guest says becomes a card; a tap previews and only Zobrazi
 
   const sender = startSender(await vbanPort(page), 170);
   try {
+    // The guest speaks, but nobody needs the transcript: no connection.
+    await expect
+      .poll(async () => {
+        const t = (await (await request.get(url("/listen/status"))).json()).transcription;
+        return t.mics.map((m: { reason: string | null }) => m.reason);
+      })
+      .toEqual(["noDemand"]);
+    // A negative check needs a window: voiced audio connects within ~1 s
+    // (lazy connect on the first voiced frame), so 4 s with no connection
+    // proves the gate held.
+    await page.waitForTimeout(4_000);
+    expect(fake.connections).toBe(0);
+
+    // The operator switches the tips on: the server stores today's switch and
+    // the transcription starts.
+    await tips.click();
+    await expect(tips).toHaveAttribute("data-state", "on");
+    await expect(tips).toHaveText("AI tipy: zapnuté");
+    await expect(section).toHaveAttribute("data-tips", "on");
+    await expect(tipsLine).toContainText("Prepis beží pre teba.");
+    const demand = await (await request.get(url("/bible/suggestions/tips"))).json();
+    expect(demand.tipsOperators).toHaveLength(1);
+    expect(demand.needed).toBe(true);
+
     const card = page.locator('[data-role="console-suggestion"]').first();
     await expect(card).toBeVisible({ timeout: 60_000 });
     await expect(page.locator('[data-role="console-suggested"]')).toContainText("Návrhy AI");
     await expect(card.locator(".console-row__label")).toHaveText("Ján 3:16");
     await expect(card.locator('[data-role="console-suggestion-heard"]')).toHaveText(
-      "počul som: „Turn with me to John three sixteen.“ (guest)",
+      "počul som: „Turn with me to John three sixteen.“",
     );
+    // #1043: who said it, when, and the passage itself to check it by.
+    await expect(card.locator('[data-role="console-suggestion-source"]')).toHaveText("hosť");
+    await expect(card.locator('[data-role="console-suggestion-source"]')).toHaveAttribute(
+      "data-source",
+      "guest",
+    );
+    await expect(card.locator('[data-role="console-suggestion-when"]')).toHaveText(/^pred \d+ (s|min)$/);
+    await expect(card.locator('[data-role="console-suggestion-text"]')).toContainText("svet");
+    expect(fake.connections).toBeGreaterThan(0);
     await expect(card).toHaveAttribute("data-already-shown", "false");
     // Auto-show is off: the wall is untouched by the detection.
     const wall = await (await request.get(url("/bible/active-slide"))).json();
@@ -186,6 +234,18 @@ test("a reference the guest says becomes a card; a tap previews and only Zobrazi
     const listed = await (await request.get(url("/bible/suggestions"))).json();
     expect(listed[0].bookCode).toBe("JHN");
     expect(listed[0].alreadyShown).toBe(true);
+    expect(listed[0].speaker).toBe("guest");
+
+    // Off again: the list goes, the transcription stops for nobody.
+    await tips.click();
+    await expect(tips).toHaveAttribute("data-state", "off");
+    await expect(page.locator('[data-role="console-suggestion"]')).toHaveCount(0);
+    await expect
+      .poll(async () => {
+        const t = (await (await request.get(url("/listen/status"))).json()).transcription;
+        return t.mics.map((m: { state: string; reason: string | null }) => `${m.state}:${m.reason}`);
+      })
+      .toEqual(["off:noDemand"]);
   } finally {
     await stopSender(sender);
   }

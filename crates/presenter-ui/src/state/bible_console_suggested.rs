@@ -30,11 +30,11 @@ pub fn heard_line(item: &SuggestionDto) -> String {
     format!("počul som: „{}“ ({})", item.heard, item.mic_label)
 }
 
-/// The card's key: a refreshed card (new words heard, now shown, fused)
-/// renders again.
+/// The card's key: a refreshed card (new words heard, now shown, fused, a
+/// new text, speaker or hearing time, #1043) renders again.
 pub fn suggestion_key(item: &SuggestionDto) -> String {
     format!(
-        "{}:{}:{:?}:{}:{}:{}:{}:{:?}-{:?}",
+        "{}:{}:{:?}:{}:{}:{}:{}:{:?}-{:?}:{:?}:{}:{}",
         item.id,
         item.label,
         item.confidence,
@@ -43,7 +43,10 @@ pub fn suggestion_key(item: &SuggestionDto) -> String {
         item.mic_label,
         item.numbering_may_differ,
         item.verse_start,
-        item.verse_end
+        item.verse_end,
+        item.speaker,
+        item.text,
+        item.detected_at.timestamp_millis()
     )
 }
 
@@ -106,6 +109,7 @@ mod tests {
             already_shown: false,
             detected_at: at,
             expires_at: at,
+            speaker: None,
         }
     }
 
@@ -157,5 +161,23 @@ mod tests {
         let mut after = before.clone();
         after.already_shown = true;
         assert_ne!(suggestion_key(&before), suggestion_key(&after));
+    }
+
+    #[test]
+    fn a_new_hearing_text_or_speaker_renders_the_card_again() {
+        let before = item(Some((16, 16)));
+        let mut heard_again = before.clone();
+        heard_again.detected_at = before.detected_at + chrono::Duration::seconds(90);
+        assert_ne!(
+            suggestion_key(&before),
+            suggestion_key(&heard_again),
+            "its 'pred N min' must restart (#1043)"
+        );
+        let mut named = before.clone();
+        named.speaker = Some(presenter_core::listen::ai_tips::Speaker::Guest);
+        assert_ne!(suggestion_key(&before), suggestion_key(&named));
+        let mut read = before.clone();
+        read.text = "Iný text verša".into();
+        assert_ne!(suggestion_key(&before), suggestion_key(&read));
     }
 }

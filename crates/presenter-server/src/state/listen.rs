@@ -318,6 +318,8 @@ impl AppState {
             let _first = self
                 .listen
                 .start_transcription(std::sync::Arc::new(self.clone()));
+            // #1043: who needs the transcript → `LiveEvent::TranscriptionDemand`.
+            self.spawn_demand_publisher();
             // #852 C4: every closed sentence of every mic → verse suggestions.
             self.spawn_bible_suggestions_task();
         }
