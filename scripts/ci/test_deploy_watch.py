@@ -95,6 +95,7 @@ def run(run_id, *, event="push", status="completed", bot=False, created="2026-12
         "event": event,
         "status": status,
         "created_at": created,
+        "actor": {"login": login},
         "triggering_actor": {"login": login},
         "html_url": f"https://github.com/o/r/actions/runs/{run_id}",
     }
@@ -251,6 +252,19 @@ class CollectRunsTest(unittest.TestCase):
         )
         self.assertEqual(dw.collect_runs(gh, SHA).site_jobs["SNV"], "success")
 
+    def test_a_persons_rerun_of_a_bot_dispatch_still_counts_as_the_bots(self):
+        rerun = run(2, event="workflow_dispatch", bot=True)
+        rerun["triggering_actor"] = {"login": "zbynekdrlik"}
+        gh = FakeGitHub(runs=[run(1), rerun], jobs={2: jobs()})
+        self.assertEqual(dw.collect_runs(gh, SHA).bot_dispatches, 1)
+
+    def test_a_missing_push_run_is_waited_for_only_30_minutes(self):
+        gh = FakeGitHub()
+        self.assertFalse(dw.collect_runs(gh, SHA, commit_age_seconds=60).has_run)
+        self.assertTrue(dw.collect_runs(gh, SHA, commit_age_seconds=dw.PUSH_RUN_GRACE_SECONDS + 1).has_run)
+        dw.run_watch(gh, MAIN, SHA, probes(SNV="0.4.414", PRBA=MAIN), commit_age_seconds=3600)
+        self.assertEqual(gh.dispatches, 1)
+
     def test_a_queued_run_of_any_commit_counts_as_active(self):
         gh = FakeGitHub(runs=[run(1)], active=[{"status": "queued", "head_sha": "x"}], jobs={1: jobs()})
         self.assertTrue(dw.collect_runs(gh, SHA).deploy_active)
@@ -320,6 +334,14 @@ class RunWatchTest(unittest.TestCase):
         dw.run_watch(gh, MAIN, SHA, probes(SNV="0.5.0", PRBA=MAIN))
         dw.run_watch(gh, MAIN, SHA, probes(SNV=None, PRBA=MAIN))
         self.assertTrue(gh.issues[title(SNV)]["open"])
+
+    def test_an_offline_deployed_site_closes_a_held_report(self):
+        gh = FakeGitHub(runs=[run(1)], jobs={1: jobs("failure", "success")})
+        dw.run_watch(gh, MAIN, SHA, probes(SNV="0.4.414", PRBA="0.5.0"))
+        self.assertIn("behind-held", gh.issues[title(SNV)]["body"])
+        gh.finish(1, "success", "success")
+        dw.run_watch(gh, MAIN, SHA, probes(SNV=None, PRBA="0.5.0"))
+        self.assertFalse(gh.issues[title(SNV)]["open"])
 
     def test_an_unsafe_healthz_version_never_reaches_the_report(self):
         body = json.dumps({"version": "1.0.0\n::error::x @someone -->"}).encode()

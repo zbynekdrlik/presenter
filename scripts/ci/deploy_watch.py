@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Deploy watch (#1038): every site deploy.yml deploys runs main's version, or someone is told.
 
-Usage: deploy_watch.py --cargo-toml Cargo.toml --main-sha <sha> [--dry-run]
+Usage: deploy_watch.py --cargo-toml Cargo.toml --main-sha <sha> --commit-time <unix> [--dry-run]
 
 Run by deploy-watch.yml on the self-hosted runner (the one machine that reaches SNV
 on the LAN and PRBA over tailscale): every 15 min, after every Deploy run on main,
@@ -40,6 +40,7 @@ import json
 import os
 import re
 import sys
+import time
 import tomllib
 import urllib.error
 import urllib.request
@@ -67,6 +68,9 @@ DEPLOY_REF = "main"
 MAX_BOT_DISPATCHES = 3
 BOT_LOGIN = "github-actions[bot]"
 HEALTHZ_SECONDS = 10
+# How long a main commit may go without its push Deploy run before the watch stops waiting
+# for it (a dropped push event, `[skip ci]` in the merge title).
+PUSH_RUN_GRACE_SECONDS = 30 * 60
 REPORT_TITLE = "Deploy watch: {site} is not on main's version"
 ACTIVE_STATUSES = frozenset({"queued", "in_progress", "waiting", "requested", "pending"})
 STATE_MARKER = re.compile(r"<!-- deploy-watch-state: (.*?) -->")
@@ -188,7 +192,10 @@ def decide(site: Site, main_version: str, seen: Probe, runs: Runs) -> Verdict:
     why = (
         f"runs v{seen.version}, main is v{main_version}"
         if live < main
-        else f"runs v{seen.version} = main's version, but the last deploy of main's commit ended `{job}`"
+        else (
+            f"runs v{seen.version} = main's version, but its job in the last deploy of main's commit ended "
+            f"`{job}` (perhaps a run started for another site)"
+        )
     )
     if runs.bot_dispatches >= MAX_BOT_DISPATCHES:
         return Verdict(
@@ -235,7 +242,7 @@ def _decide_offline(site: Site, main_version: str, seen: Probe, runs: Runs) -> V
         return Verdict(
             "offline-deployed",
             close=True,
-            close_states=("offline-failed", "behind"),
+            close_states=("offline-failed", "behind", "behind-held"),
             message=f"{site.name} does not answer now ({seen.error}), but its deploy of main's v{main_version} succeeded.",
         )
     if job is None and (runs.deploy_active or not runs.has_run):
@@ -270,7 +277,7 @@ class GitHub(Protocol):
     def close_issue(self, number: int) -> None: ...
 
 
-def collect_runs(gh: GitHub, main_sha: str) -> Runs:
+def collect_runs(gh: GitHub, main_sha: str, commit_age_seconds: float = 0) -> Runs:
     runs = gh.deploy_runs(main_sha)
     active = any(run.get("status") in ACTIVE_STATUSES for run in gh.active_deploy_runs())
     active = active or any(run.get("status") in ACTIVE_STATUSES for run in runs)
@@ -278,11 +285,12 @@ def collect_runs(gh: GitHub, main_sha: str) -> Runs:
         1
         for run in runs
         if run.get("event") == "workflow_dispatch"
-        and (run.get("triggering_actor") or run.get("actor") or {}).get("login") == BOT_LOGIN
+        # `actor` = who started the run first; a person's re-run changes only triggering_actor.
+        and (run.get("actor") or {}).get("login") == BOT_LOGIN
     )
     finished = [run for run in runs if run.get("status") == "completed"]
     if not finished:
-        return Runs(active, bot, has_run=bool(runs))
+        return Runs(active, bot, has_run=bool(runs) or commit_age_seconds > PUSH_RUN_GRACE_SECONDS)
     # A re-run keeps its created_at: the latest START decides which result is current.
     latest = max(finished, key=lambda run: (run.get("run_started_at") or run.get("created_at") or "", run.get("id") or 0))
     jobs = {job.get("name"): job.get("conclusion") or "none" for job in gh.run_jobs(latest["id"])}
@@ -329,8 +337,15 @@ def sync_report(gh: GitHub, site: Site, verdict: Verdict, runs: Runs) -> None:
         gh.comment(issue.number, verdict.message)
 
 
-def run_watch(gh: GitHub, main_version: str, main_sha: str, probe_site=probe, dry_run: bool = False) -> list[Verdict]:
-    runs = collect_runs(gh, main_sha)
+def run_watch(
+    gh: GitHub,
+    main_version: str,
+    main_sha: str,
+    probe_site=probe,
+    dry_run: bool = False,
+    commit_age_seconds: float = 0,
+) -> list[Verdict]:
+    runs = collect_runs(gh, main_sha, commit_age_seconds)
     decided = []
     for site in SITES:
         seen = probe_site(site.healthz_url)
@@ -418,6 +433,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--cargo-toml", type=Path, required=True)
     parser.add_argument("--main-sha", required=True)
+    parser.add_argument("--commit-time", type=int, required=True, help="unix time of main's commit")
     parser.add_argument("--dry-run", action="store_true", help="decide and print, change nothing")
     args = parser.parse_args(argv)
     if not re.fullmatch(r"[0-9a-f]{40}", args.main_sha):
@@ -431,7 +447,8 @@ def main(argv: list[str] | None = None) -> int:
     gh = GitHubRest(os.environ.get("GITHUB_API_URL", "https://api.github.com"), repo, token)
     try:
         main_version = read_main_version(args.cargo_toml)
-        run_watch(gh, main_version, args.main_sha, dry_run=args.dry_run)
+        age = time.time() - args.commit_time
+        run_watch(gh, main_version, args.main_sha, dry_run=args.dry_run, commit_age_seconds=age)
     except WatchError as err:
         print(f"::error::deploy watch: {err}")
         return 1

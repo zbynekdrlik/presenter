@@ -46,4 +46,5 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          python3 scripts/ci/deploy_watch.py --cargo-toml Cargo.toml --main-sha "$(git rev-parse HEAD)"
+          python3 scripts/ci/deploy_watch.py --cargo-toml Cargo.toml \
+            --main-sha "$(git rev-parse HEAD)" --commit-time "$(git log -1 --format=%ct)"

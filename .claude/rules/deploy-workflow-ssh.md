@@ -225,7 +225,8 @@ the PREVIOUS job's alias — SNV prod (10.77.9.205). Harmless only because auth 
   with main's `[workspace.package].version`. Why: 2026-12-04 SNV's deploy failed on an offline
   (packed) rig and SNV ran an old build at the next service with nobody told.
 - **Answers with an older version → `deploy.yml` dispatched on `main`**, never while a Deploy run is
-  queued / running or main's commit has no Deploy run yet (the push run is about to appear), at most 3
+  queued / running or main's commit has no Deploy run yet (waited for at most 30 min after the
+  commit: a dropped push event or `[skip ci]` must not hide a stale site), at most 3
   bot dispatches per main commit (then reported "retry limit"). Main's version but the last deploy of
   main's commit failed for the site (a commit that kept the version) counts as behind too.
   **Newer than main → reported, never redeployed** (a redeploy would be a rollback). `deploy.yml`
@@ -244,4 +245,4 @@ the PREVIOUS job's alias — SNV prod (10.77.9.205). Harmless only because auth 
   `/healthz` text reaches a `::warning::` and the issue only when it is `[0-9A-Za-z.+_-]{1,40}`. Don't close it by hand while the site is still behind: the next tick reopens a new one.
 - A site behind/offline is NOT a failure of the watch (exit 0 + `::warning::`); an error of the
   watch itself (GitHub API, Cargo.toml) is (exit 1). Local check without writes:
-  `GH_TOKEN=$(gh auth token) GITHUB_REPOSITORY=zbynekdrlik/presenter python3 scripts/ci/deploy_watch.py --cargo-toml Cargo.toml --main-sha $(git rev-parse origin/main) --dry-run`.
+  `GH_TOKEN=$(gh auth token) GITHUB_REPOSITORY=zbynekdrlik/presenter python3 scripts/ci/deploy_watch.py --cargo-toml Cargo.toml --main-sha $(git rev-parse origin/main) --commit-time $(git log -1 --format=%ct origin/main) --dry-run`.
