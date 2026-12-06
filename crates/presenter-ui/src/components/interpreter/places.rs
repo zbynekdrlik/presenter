@@ -129,6 +129,8 @@ impl Default for PlacesModel {
 }
 
 /// The list of places; renders only once there is a place (spec §8.1).
+/// Keyed by the place's content: a row is rebuilt only when what it shows
+/// changed, never on the 10 s clock (a tap across a rebuild would be lost).
 #[component]
 pub fn PlacesList(model: PlacesModel) -> impl IntoView {
     run_clock(model.now_ms);
@@ -140,21 +142,29 @@ pub fn PlacesList(model: PlacesModel) -> impl IntoView {
                     <small class="interpreter-places__hint">"najnovšie hore"</small>
                 </header>
                 <ol class="interpreter-places__list" data-role="interpreter-places-list">
-                    {move || {
-                        let now = model.now_ms.get();
-                        let reading = model.reading.get();
-                        model
-                            .items
-                            .get()
-                            .into_iter()
-                            .enumerate()
-                            .map(|(index, place)| place_row(model, index, place, now, reading.as_ref()))
-                            .collect_view()
-                    }}
+                    <For each=move || model.items.get() key=row_key let:place>
+                        <PlaceRow model=model place=place />
+                    </For>
                 </ol>
             </section>
         </Show>
     }
+}
+
+/// What a row shows (its position, the clock and the reading are reactive
+/// inside it).
+type RowKey = (u64, String, Option<String>, String, bool, bool, i64);
+
+fn row_key(place: &PlaceDto) -> RowKey {
+    (
+        place.id,
+        place.label.clone(),
+        place.translation.clone(),
+        place.heard.clone(),
+        place.numbering_may_differ,
+        place.open,
+        place.heard_at.timestamp_millis(),
+    )
 }
 
 fn row_state(index: usize, place: &PlaceDto, now: f64, reading: Option<&Reading>) -> &'static str {
@@ -183,28 +193,28 @@ fn heard_line(place: &PlaceDto, reading: Option<&Reading>) -> String {
     line
 }
 
-fn place_row(
-    model: PlacesModel,
-    index: usize,
-    place: PlaceDto,
-    now: f64,
-    reading: Option<&Reading>,
-) -> impl IntoView {
-    let state = row_state(index, &place, now, reading);
-    let action = if state == "reading" {
-        "Späť"
-    } else {
-        "Čítať"
-    };
-    let translation = named_translation(&place);
-    let heard = heard_line(&place, reading);
-    let when = heard_ago(place.heard_at.timestamp_millis() as f64, now);
+#[component]
+fn PlaceRow(model: PlacesModel, place: PlaceDto) -> impl IntoView {
     let id = place.id;
-    let label = place.label.clone();
-    let is_open = place.open.to_string();
+    let heard_at = place.heard_at.timestamp_millis() as f64;
+    let index = Memo::new(move |_| {
+        model
+            .items
+            .with(|items| items.iter().position(|p| p.id == id))
+            .unwrap_or(0)
+    });
+    let place = StoredValue::new(place);
+    let state = Memo::new(move |_| {
+        let reading = model.reading.get();
+        let now = model.now_ms.get();
+        place.with_value(|p| row_state(index.get(), p, now, reading.as_ref()))
+    });
+    let translation = place.with_value(named_translation);
+    let label = place.with_value(|p| p.label.clone());
+    let is_open = place.with_value(|p| p.open.to_string());
     view! {
         <li class="interpreter-place" data-role="interpreter-place" data-place-id=id.to_string()
-            data-state=state data-open=is_open>
+            data-state=move || state.get() data-open=is_open>
             <p class="interpreter-place__ref">
                 <span data-role="interpreter-place-label">{label}</span>
                 {match translation {
@@ -216,10 +226,19 @@ fn place_row(
                     }.into_any(),
                 }}
             </p>
-            <span class="interpreter-place__when" data-role="interpreter-place-when">{when}</span>
+            <span class="interpreter-place__when" data-role="interpreter-place-when">
+                {move || heard_ago(heard_at, model.now_ms.get())}
+            </span>
             <button type="button" class="interpreter-place__read" data-role="interpreter-place-read"
-                on:click=move |_| model.open_place(&place)>{action}</button>
-            <p class="interpreter-place__heard" data-role="interpreter-place-heard">{heard}</p>
+                on:click=move |_| place.with_value(|p| model.open_place(p))>
+                {move || if state.get() == "reading" { "Späť" } else { "Čítať" }}
+            </button>
+            <p class="interpreter-place__heard" data-role="interpreter-place-heard">
+                {move || {
+                    let reading = model.reading.get();
+                    place.with_value(|p| heard_line(p, reading.as_ref()))
+                }}
+            </p>
         </li>
     }
 }

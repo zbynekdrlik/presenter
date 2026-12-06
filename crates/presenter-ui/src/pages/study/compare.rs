@@ -181,6 +181,8 @@ async fn fetch(s: Study, place: ChapterPlace, key: String) {
         Err(err) if is_not_found(&err) => CompareCell::Ready(ChapterText {
             book: String::new(),
             verses: Vec::new(),
+            prev: None,
+            next: None,
         }),
         Err(err) => CompareCell::Failed(study_error(&err)),
     };

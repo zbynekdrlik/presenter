@@ -171,7 +171,34 @@ const TRANSLATION_NAMES: &[(&[&str], &str)] = &[
     (&["tpt"], "TPT"),
 ];
 
-/// Replace every translation name by one [`Kind::Barrier`].
+/// Names that are also everyday words ("the message of the cross", "an
+/// amplified voice"): still a barrier, but a LABEL only when the words around
+/// say it is a translation (review of #1042) — see [`names_a_translation`].
+const EVERYDAY_NAMES: &[&[&str]] = &[&["the", "message"], &["amplified"], &["amp"]];
+/// A word right before the name (past one "the") that makes it a translation.
+const BEFORE_A_TRANSLATION: &[&str] = &["in", "from", "per", "using"];
+/// A word right after the name that makes it a translation.
+const AFTER_A_TRANSLATION: &[&str] = &["translation", "version", "bible", "paraphrase", "classic"];
+
+/// An everyday-word name at `index..end` names a translation here: "in the
+/// Message", "from the Amplified", "the Message translation".
+fn names_a_translation(tokens: &[Token], index: usize, end: usize) -> bool {
+    let mut before = index.checked_sub(1).and_then(|at| tokens.get(at));
+    if before.and_then(Token::word) == Some("the") {
+        before = index.checked_sub(2).and_then(|at| tokens.get(at));
+    }
+    let before = before
+        .and_then(Token::word)
+        .is_some_and(|word| BEFORE_A_TRANSLATION.contains(&word));
+    let after = tokens
+        .get(end)
+        .and_then(Token::word)
+        .is_some_and(|word| AFTER_A_TRANSLATION.contains(&word));
+    before || after
+}
+
+/// Replace every translation name by one [`Kind::Barrier`] carrying its
+/// label (an empty label: an everyday word, see [`EVERYDAY_NAMES`]).
 pub(super) fn mask_translations(tokens: Vec<Token>) -> Vec<Token> {
     let mut out = Vec::with_capacity(tokens.len());
     let mut index = 0;
@@ -187,6 +214,12 @@ pub(super) fn mask_translations(tokens: Vec<Token>) -> Vec<Token> {
         match matched {
             Some((name, label)) => {
                 let last = index + name.len() - 1;
+                let everyday = EVERYDAY_NAMES.contains(name);
+                let label = if everyday && !names_a_translation(&tokens, index, last + 1) {
+                    ""
+                } else {
+                    label
+                };
                 out.push(Token {
                     kind: Kind::Barrier(label),
                     start: tokens[index].start,

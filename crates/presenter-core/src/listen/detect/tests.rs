@@ -666,3 +666,27 @@ fn a_probe_on_a_copy_leaves_the_real_memory_alone() {
     let relative = english_detect(&mut probe, "verse sixteen");
     assert_eq!(relative.iter().map(short).collect::<Vec<_>>(), ["JHN 3:16"]);
 }
+
+/// Review of #1042: "the message", "amplified" and "amp" are everyday words;
+/// they name a translation only with "in / from the …" or "… translation".
+#[test]
+fn an_everyday_word_names_no_translation() {
+    let plain = english_detect(&mut Detector::new(), "The message of John 3:16 is love.");
+    assert_eq!(plain.iter().map(short).collect::<Vec<_>>(), ["JHN 3:16"]);
+    assert_eq!(plain[0].translation, None);
+    assert_eq!(named_translation("He said: the message is clear."), None);
+    assert_eq!(named_translation("Turn up the amp a little."), None);
+    let named = english_detect(
+        &mut Detector::new(),
+        "In the Message, John 3:16 reads like this.",
+    );
+    assert_eq!(named[0].translation.as_deref(), Some("MSG"));
+    assert_eq!(
+        named_translation("I'm reading from the Amplified."),
+        Some("AMP")
+    );
+    assert_eq!(
+        named_translation("The Amplified Bible says it."),
+        Some("AMP")
+    );
+}

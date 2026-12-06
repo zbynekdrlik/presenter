@@ -203,7 +203,11 @@ test("the interpreter sees the guest's places at once and reads them on his own"
       data: { mainText: "Lebo tak Boh miloval svet.", mainReference: "Ján 3:16 (SEB)" },
     });
     expect(shown.ok()).toBe(true);
-    await sleep(1_500);
+    // the wall really changed (the server says so) before the absence is read
+    await expect
+      .poll(async () => JSON.stringify(await (await owner.request.get(url("/bible/active-slide"))).json()))
+      .toContain("Lebo tak Boh miloval svet.");
+    await sleep(500);
     await expect(text).toHaveAttribute("data-loaded-for", /:LUK\.24$/);
     await expect(tablet.locator("body")).not.toContainText("Lebo tak Boh miloval svet.");
 

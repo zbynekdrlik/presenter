@@ -117,12 +117,17 @@ impl GuestPlaces {
         id
     }
 
-    /// The place a detection repeats: an open one of its mic, else a settled one.
-    fn known(&self, detection: &Detection) -> Option<&PlaceDto> {
+    /// The place a detection repeats: an open one of its mic, else a settled
+    /// one — never one already `claimed` by another detection of the same
+    /// sentence ("Luke 24 … verse 38 … verse 44": the chapter is refined
+    /// by 38 only, 44 is a place of its own).
+    fn known(&self, detection: &Detection, claimed: &[u64]) -> Option<PlaceDto> {
+        let free = |p: &&PlaceDto| !claimed.contains(&p.id) && p.is_same_place(detection);
         self.open
             .get(&detection.mic_id)
-            .and_then(|open| open.iter().find(|p| p.is_same_place(detection)))
-            .or_else(|| self.settled.iter().find(|p| p.is_same_place(detection)))
+            .and_then(|open| open.iter().find(free))
+            .or_else(|| self.settled.iter().find(free))
+            .cloned()
     }
 
     fn place(
@@ -143,6 +148,14 @@ impl GuestPlaces {
             .translation
             .clone()
             .or_else(|| reuse.and_then(|known| known.translation.clone()));
+        // An open repeat keeps the words it was first shown with: a tail that
+        // only grew is no change (no event to every live socket).
+        let heard = match reuse {
+            Some(known) if open && known.open && known.label == label_of(detection) => {
+                known.heard.clone()
+            }
+            _ => detection.heard.clone(),
+        };
         PlaceDto {
             id,
             book_code: detection.book.code.clone(),
@@ -154,7 +167,7 @@ impl GuestPlaces {
             label: label_of(detection),
             translation_code: translation_code.to_string(),
             translation,
-            heard: detection.heard.clone(),
+            heard,
             mic_id: detection.mic_id.clone(),
             numbering_may_differ: detection.numbering_may_differ,
             heard_at,
@@ -172,11 +185,15 @@ impl GuestPlaces {
         translation_code: &str,
     ) -> bool {
         let before = self.items();
-        let mut open = Vec::with_capacity(detections.len());
-        for detection in detections.iter().rev() {
-            let known = self.known(detection).cloned();
+        let mut open: Vec<PlaceDto> = Vec::with_capacity(detections.len());
+        // ids in the order said (a known chapter is refined by its first
+        // verse, as `settle` does), shown newest first
+        for detection in detections {
+            let claimed: Vec<u64> = open.iter().map(|p| p.id).collect();
+            let known = self.known(detection, &claimed);
             open.push(self.place(detection, translation_code, true, known.as_ref()));
         }
+        open.reverse();
         if open.is_empty() {
             let _gone = self.open.remove(mic);
         } else {
@@ -189,9 +206,11 @@ impl GuestPlaces {
     /// open places go, these settle on top. `true` when the list changed.
     pub fn settle(&mut self, mic: &str, detections: &[Detection], translation_code: &str) -> bool {
         let before = self.items();
+        let mut claimed = Vec::with_capacity(detections.len());
         for detection in detections {
-            let known = self.known(detection).cloned();
+            let known = self.known(detection, &claimed);
             let place = self.place(detection, translation_code, false, known.as_ref());
+            claimed.push(place.id);
             self.settled.retain(|held| held.id != place.id);
             self.settled.insert(0, place);
         }
@@ -201,8 +220,8 @@ impl GuestPlaces {
     }
 
     /// A sentence of `mic` named a translation and no place: it names the
-    /// mic's newest place without one heard at most
-    /// [`LATE_TRANSLATION_SECS`] before. `true` when a place took it.
+    /// mic's newest place, when that one has none yet and was heard at most
+    /// [`LATE_TRANSLATION_SECS`] before. `true` when the place took it.
     pub fn name_translation(&mut self, mic: &str, label: &str, at: DateTime<Utc>) -> bool {
         let Some(place) = self.settled.iter_mut().find(|p| p.mic_id == mic) else {
             return false;
@@ -228,8 +247,14 @@ impl GuestPlaces {
     /// then the settled ones they do not repeat.
     pub fn items(&self) -> Vec<PlaceDto> {
         let mut open: Vec<PlaceDto> = self.open.values().flatten().cloned().collect();
-        open.sort_by(|a, b| b.heard_at.cmp(&a.heard_at));
-        let mut items = open;
+        open.sort_by_key(|place| std::cmp::Reverse(place.heard_at));
+        // Two mics repeating one place: the newest shows it once.
+        let mut items: Vec<PlaceDto> = Vec::with_capacity(open.len() + self.settled.len());
+        for place in open {
+            if !items.iter().any(|held| held.id == place.id) {
+                items.push(place);
+            }
+        }
         let shown: Vec<u64> = items.iter().map(|p| p.id).collect();
         items.extend(
             self.settled

@@ -16,9 +16,10 @@
 
 use super::places::PlacesModel;
 use crate::api;
-use crate::api::study::{ChapterPlace, ReaderChapter};
+use crate::api::study::{ChapterPlace, ChapterText};
 use crate::state::interpreter_places::{
-    new_place_banner, newest_key, reader_subtitle, translation_chip, verse_at_top, Reading,
+    main_first, new_place_banner, newest_key, reader_subtitle, translation_chip, verse_at_top,
+    Reading,
 };
 use leptos::html::Div;
 use leptos::prelude::*;
@@ -31,7 +32,7 @@ const LAND_GAP_PX: i32 = 8;
 #[derive(Debug, Clone, PartialEq)]
 enum Chapter {
     Loading,
-    Ready(ReaderChapter),
+    Ready(ChapterText),
     /// The translation has no such chapter (an empty answer).
     Missing,
     Failed(String),
@@ -113,12 +114,9 @@ impl ReaderView {
         self.loaded_for.set(key.clone());
         self.chapter.set(Chapter::Loading);
         leptos::task::spawn_local(async move {
-            let answer = api::study::load_reader_chapter(
-                &reading.translation,
-                &reading.book_code,
-                reading.chapter,
-            )
-            .await;
+            let answer =
+                api::study::load_chapter(&reading.translation, &reading.book_code, reading.chapter)
+                    .await;
             if self.pending.try_get_value().as_deref() != Some(key.as_str()) {
                 return;
             }
@@ -165,14 +163,17 @@ pub fn PlaceReader(model: PlacesModel) -> impl IntoView {
         }
     });
     // A new key (place, chapter, translation) reads its chapter.
-    Effect::new(move |previous: Option<Option<Reading>>| {
+    // A new target (chapter, translation, verse to land on) reads / lands;
+    // "‹ Miesta" storing `left_at` is none.
+    Effect::new(move |previous: Option<Option<(String, Option<u16>)>>| {
         let reading = model.reading.get();
-        if let Some(reading) = reading.clone() {
-            if previous.flatten().as_ref() != Some(&reading) {
+        let target = reading.as_ref().map(Reading::target);
+        if let Some(reading) = reading {
+            if previous.flatten() != target {
                 view_state.load(reading);
             }
         }
-        reading
+        target
     });
     let back = move |_| model.close(view_state.verse_in_view());
     view! {
@@ -264,8 +265,12 @@ fn TranslationChips(model: PlacesModel, view_state: ReaderView) -> impl IntoView
     view! {
         <div class="interpreter-reader__translations" data-role="interpreter-reader-translations">
             {move || {
-                let current = model.reading.get().map(|r| r.translation).unwrap_or_default();
-                view_state.translations.get().into_iter().map(|t| {
+                let (current, main) = model
+                    .reading
+                    .get()
+                    .map(|r| (r.translation, r.main_translation))
+                    .unwrap_or_default();
+                main_first(view_state.translations.get(), &main).into_iter().map(|t| {
                     let code = t.code.clone();
                     let on = code == current;
                     view! {

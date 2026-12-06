@@ -170,15 +170,19 @@ impl Detector {
             }
             index += 1;
         }
-        name_translations(&tokens, &mut found);
-        found
+        let mut kept: Vec<Hit> = found
             .into_iter()
             // A reference wholly inside the carried part was heard with it.
             .filter(|hit| hit.span.1 > boundary)
             .filter_map(|mut hit| {
                 finish(&mut hit, structures, structure, slovak)?;
-                Some(hit.into_detection(sentence))
+                Some(hit)
             })
+            .collect();
+        // Only the references kept take a translation's name.
+        name_translations(&tokens, &mut kept);
+        kept.into_iter()
+            .map(|hit| hit.into_detection(sentence))
             .collect()
     }
 
@@ -352,7 +356,10 @@ fn translation_names(tokens: &[Token]) -> Vec<(usize, usize, &'static str)> {
     tokens
         .iter()
         .filter_map(|token| match token.kind {
-            self::tokens::Kind::Barrier(label) => Some((token.start, token.end, label)),
+            // an everyday word ("the message of …") names nothing
+            self::tokens::Kind::Barrier(label) if !label.is_empty() => {
+                Some((token.start, token.end, label))
+            }
             _ => None,
         })
         .collect()

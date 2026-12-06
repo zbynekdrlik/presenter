@@ -6,6 +6,7 @@
 
 use presenter_core::bible::sermon::translation_short_code;
 use presenter_core::listen::places::PlaceDto;
+use presenter_core::BibleTranslation;
 
 /// Places always in view on the list; older ones are dimmed below them.
 pub const PLACES_IN_VIEW: usize = 3;
@@ -84,6 +85,8 @@ pub struct Reading {
     pub chapter: u16,
     /// The translation HE reads in (the main one until he switches).
     pub translation: String,
+    /// The server's main translation (the place's label is named in it).
+    pub main_translation: String,
     /// The verse to bring into view when the chapter is on screen.
     pub land_on: Option<u16>,
     /// The verse at the top when he left (for "Späť").
@@ -103,6 +106,7 @@ impl Reading {
             book_code: place.book_code.clone(),
             chapter: place.chapter,
             translation: place.translation_code.clone(),
+            main_translation: place.translation_code.clone(),
             land_on: cited.map(|(first, _)| first),
             left_at: None,
         }
@@ -144,10 +148,26 @@ impl Reading {
                 .is_some_and(|(first, last)| (first..=last).contains(&verse))
     }
 
+    /// What makes the reader read or land again: the chapter and the verse
+    /// to land on (`left_at` alone — "‹ Miesta" — moves nothing).
+    pub fn target(&self) -> (String, Option<u16>) {
+        (self.key(), self.land_on)
+    }
+
     /// The chapter key the settle marker carries: `slk-seb:LUK.24`.
     pub fn key(&self) -> String {
         format!("{}:{}.{}", self.translation, self.book_code, self.chapter)
     }
+}
+
+/// The installed translations for his chips: the main one first, the rest
+/// in the server's order.
+pub fn main_first(mut translations: Vec<BibleTranslation>, main: &str) -> Vec<BibleTranslation> {
+    if let Some(at) = translations.iter().position(|t| t.code == main) {
+        let first = translations.remove(at);
+        translations.insert(0, first);
+    }
+    translations
 }
 
 /// The newest place, while he reads something else, when it is new since he
@@ -303,6 +323,37 @@ mod tests {
             "iná kapitola ako citovaná"
         );
         assert_eq!(translation_chip("slk-seb"), "SEB");
+    }
+
+    #[test]
+    fn the_main_translation_comes_first_and_left_at_alone_moves_nothing() {
+        let codes =
+            |list: Vec<BibleTranslation>| list.into_iter().map(|t| t.code).collect::<Vec<_>>();
+        let list = vec![
+            BibleTranslation::new("eng-kjv", "KJV", "en"),
+            BibleTranslation::new("slk-seb", "SEB", "sk"),
+            BibleTranslation::new("slk-roh", "ROH", "sk"),
+        ];
+        assert_eq!(
+            codes(main_first(list.clone(), "slk-seb")),
+            ["slk-seb", "eng-kjv", "slk-roh"]
+        );
+        assert_eq!(
+            codes(main_first(list, "xxx")),
+            ["eng-kjv", "slk-seb", "slk-roh"]
+        );
+        let reading = Reading::open(&place(7, "Lukáš 24:38", Some((38, 38)), 0));
+        assert_eq!(reading.main_translation, "slk-seb");
+        let left = Reading {
+            left_at: Some(44),
+            ..reading.clone()
+        };
+        assert_eq!(
+            left.target(),
+            reading.target(),
+            "going back to the list reads nothing"
+        );
+        assert_ne!(reading.at_chapter("LUK", 23).target(), reading.target());
     }
 
     #[test]

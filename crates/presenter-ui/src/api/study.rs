@@ -16,12 +16,26 @@ const CACHED_CHAPTERS: usize = 30;
 /// The most cross-references the server answers for a verse.
 const MAX_CROSS_REFERENCES: u32 = 500;
 
+/// A chapter next to another (`prev` / `next` of the answer).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChapterPlace {
+    pub book_code: String,
+    pub chapter: u16,
+}
+
 /// One chapter of one translation, as the reader shows it.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct ChapterText {
     /// The name this translation gives the book.
     pub book: String,
     pub verses: Vec<StudyVerse>,
+    /// The chapters before and after, across book bounds (the interpreter's
+    /// reader walks them, #1042; the study page has its own structures).
+    #[serde(default)]
+    pub prev: Option<ChapterPlace>,
+    #[serde(default)]
+    pub next: Option<ChapterPlace>,
 }
 
 /// Every verse of a chapter. An empty `verses` = this translation does not
@@ -31,36 +45,6 @@ pub async fn load_chapter(
     book_code: &str,
     chapter: u16,
 ) -> Result<ChapterText, ApiError> {
-    get_json_detail(&chapter_path(translation, book_code, chapter)).await
-}
-
-/// A chapter next to another (`prev` / `next` of the answer).
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ChapterPlace {
-    pub book_code: String,
-    pub chapter: u16,
-}
-
-/// A chapter with its neighbours, across book bounds (the interpreter's
-/// reader, #1042): the same answer as [`load_chapter`], more of it read.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ReaderChapter {
-    pub book: String,
-    pub verses: Vec<StudyVerse>,
-    #[serde(default)]
-    pub prev: Option<ChapterPlace>,
-    #[serde(default)]
-    pub next: Option<ChapterPlace>,
-}
-
-/// [`load_chapter`] for a reader that also walks to the next chapter.
-pub async fn load_reader_chapter(
-    translation: &str,
-    book_code: &str,
-    chapter: u16,
-) -> Result<ReaderChapter, ApiError> {
     get_json_detail(&chapter_path(translation, book_code, chapter)).await
 }
 
@@ -298,6 +282,8 @@ mod tests {
         let text = ChapterText {
             book: "Ján".to_string(),
             verses: Vec::new(),
+            prev: None,
+            next: None,
         };
         for chapter in 0..30 {
             cache.put(format!("k{chapter}"), text.clone());
@@ -314,6 +300,8 @@ mod tests {
         let text = |book: &str| ChapterText {
             book: book.to_string(),
             verses: Vec::new(),
+            prev: None,
+            next: None,
         };
         cache.put("k".to_string(), text("a"));
         cache.put("k".to_string(), text("b"));

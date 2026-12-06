@@ -44,10 +44,25 @@ right column. He never sees the wall.
   the place he read last is teal with "Späť". The reader replaces the side column
   (`data-reading="true"` hides list / tips / numbers, they stay MOUNTED); its state is the device's
   (`PlacesModel::reading`), nothing else moves it. Chapter = `GET /bible/study/chapter`
-  (`api::study::load_reader_chapter`, `prev`/`next` across books); settle marker
+  (`api::study::load_chapter`, whose `ChapterText` carries `prev`/`next` across books); settle marker
   `interpreter-reader-text[data-loaded-for="<code>:<BOOK>.<ch>"][data-state]`, only the newest read
   lands; landing = scroll the verse's `offsetTop` in a rAF (`try_` reads). A newer settled place = the
   yellow bar "Nové miesto … Otvoriť", never a jump; "‹ Miesta" stores the verse at the top for Späť.
 - **No wall:** the page reads no `BibleSlide` / `BibleCleared` / `/bible/active-slide`; the E2E
   asserts no wall request from the tablet and that a wall show never appears on it.
-- **Not built yet:** the transcript underline of the heard reference (mockup screen 1).
+- **While he reads, the tips and numbers are hidden too** (mockup v1 screen 2: the reader is the
+  whole side column); they stay mounted, so nothing is lost and they are back on "‹ Miesta".
+- **Translation names that are everyday words** ("the message", "amplified", "amp",
+  `tokens::EVERYDAY_NAMES`) stay a barrier but carry a label only with "in / from / per / using
+  (the) …" before or "translation / version / Bible / paraphrase / classic" after — "the message of
+  John 3:16" is no MSG. Only references that survive the carry filter and `finish` take a name.
+- **One detection = one place:** within one sentence a known place is claimed once ("Luke 24" then
+  "verse 38 … verse 44" = 24:38 refines the chapter, 24:44 is new); ids are given in the order said.
+  An open place keeps the words it was first shown with while its label stays (a growing tail is no
+  event to every `/live/ws` client); the list is a `<For>` keyed by what a row shows, its position,
+  clock and "reading" state reactive inside the row.
+- **The 1 s E2E bound is the owner's budget, kept per-PR on purpose:** the path has no GPU / encoder
+  work (unlike the #386 NDI latency check). If shared-runner load ever false-reds it, move that
+  assertion to an on-demand workflow like `ndi-latency.yml` — never raise the bound.
+- **Not built yet:** the transcript underline of the heard reference (mockup screen 1) — an open
+  `- [ ]` line on #1042.

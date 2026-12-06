@@ -277,3 +277,83 @@ fn a_place_serialises_in_camel_case() {
     let back: PlaceDto = serde_json::from_value(value).unwrap();
     assert_eq!(back, places.items()[0]);
 }
+
+fn ids(places: &GuestPlaces) -> Vec<u64> {
+    places.items().iter().map(|p| p.id).collect()
+}
+
+fn unique(ids: &[u64]) -> bool {
+    let mut seen = ids.to_vec();
+    seen.sort_unstable();
+    seen.dedup();
+    seen.len() == ids.len()
+}
+
+/// Review of the lane (🔴): "Luke 24" on the list, then one sentence names
+/// verse 38 AND verse 44 — both are kept, each with its own id.
+#[test]
+fn two_verses_of_a_known_chapter_in_one_sentence_are_two_places() {
+    let mut places = GuestPlaces::new();
+    places.settle("guest", &[heard("guest", LUKE, 24, None, 0)], MAIN);
+    let chapter = places.items()[0].id;
+    let both = [
+        heard("guest", LUKE, 24, Some((38, 38)), 10),
+        heard("guest", LUKE, 24, Some((44, 44)), 10),
+    ];
+    // the open sentence: two rows, never one id twice
+    assert!(places.set_open("guest", &both, MAIN));
+    assert_eq!(labels(&places), ["Lukáš 24:44", "Lukáš 24:38"]);
+    assert!(unique(&ids(&places)), "{:?}", ids(&places));
+    // closed: both settle, the chapter refined into 24:38 (its id)
+    assert!(places.settle("guest", &both, MAIN));
+    assert_eq!(labels(&places), ["Lukáš 24:44", "Lukáš 24:38"]);
+    assert!(unique(&ids(&places)));
+    assert_eq!(places.items()[1].id, chapter);
+    // a settled range named again verse by verse: two places too
+    let mut range = GuestPlaces::new();
+    range.settle("guest", &[heard("guest", JOHN, 3, Some((16, 18)), 0)], MAIN);
+    range.settle(
+        "guest",
+        &[
+            heard("guest", JOHN, 3, Some((16, 16)), 5),
+            heard("guest", JOHN, 3, Some((18, 18)), 5),
+        ],
+        MAIN,
+    );
+    assert_eq!(labels(&range), ["Ján 3:18", "Ján 3:16"]);
+    assert!(unique(&ids(&range)));
+}
+
+#[test]
+fn a_growing_tail_is_no_change_and_two_mics_show_one_place_once() {
+    let mut places = GuestPlaces::new();
+    places.settle(
+        "guest",
+        &[heard("guest", ROMANS, 8, Some((28, 28)), 0)],
+        MAIN,
+    );
+    let first = heard("guest", JOHN, 3, Some((16, 16)), 10);
+    assert!(places.set_open("guest", &[first.clone()], MAIN));
+    let longer = Detection {
+        heard: "…John 3:16 for God so loved…".to_string(),
+        at: at(11),
+        ..first
+    };
+    assert!(
+        !places.set_open("guest", &[longer], MAIN),
+        "only the heard words grew: no event"
+    );
+    // two foreign mics repeat Romans 8:28 at once: one row
+    places.set_open(
+        "guest",
+        &[heard("guest", ROMANS, 8, Some((28, 28)), 12)],
+        MAIN,
+    );
+    places.set_open(
+        "other",
+        &[heard("other", ROMANS, 8, Some((28, 28)), 13)],
+        MAIN,
+    );
+    assert!(unique(&ids(&places)), "{:?}", ids(&places));
+    assert_eq!(labels(&places), ["Rimanom 8:28"]);
+}

@@ -407,7 +407,10 @@ test("the interpreter pauses, scales the text, never sees the wall and shows the
       data: { mainText: wallText, mainReference: "Rimanom 8:37 (SEB)" },
     });
     expect(shown.ok()).toBe(true);
-    await tablet.waitForTimeout(1_500);
+    await expect
+      .poll(async () => JSON.stringify(await (await owner.request.get(url("/bible/active-slide"))).json()))
+      .toContain(wallText);
+    await tablet.waitForTimeout(500);
     await expect(tablet.locator("body")).not.toContainText(wallText);
     await expect(tablet.locator("body")).not.toContainText("Rimanom 8:37");
     await assertNoHorizontalOverflow(tablet);
