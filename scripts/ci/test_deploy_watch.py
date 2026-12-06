@@ -54,7 +54,14 @@ class FakeGitHub:
         return self.jobs.get(run_id, [])
 
     def dispatch_deploy(self):
+        # Like GitHub: the dispatch creates a run of main's commit, started by the bot.
         self.dispatches += 1
+        created = f"2026-12-05T{self.dispatches:02d}:00:00Z"
+        self.runs.append(run(100 + self.dispatches, event="workflow_dispatch", status="in_progress", bot=True, created=created))
+
+    def finish(self, run_id, snv, prba):
+        next(r for r in self.runs if r["id"] == run_id)["status"] = "completed"
+        self.jobs[run_id] = jobs(snv, prba)
 
     def find_issue(self, title):
         issue = self.issues.get(title)
@@ -205,6 +212,15 @@ class DecideTest(unittest.TestCase):
         verdict = dw.decide(SNV, MAIN, dw.Probe(None, "timed out"), dw.Runs(False, 0, {"SNV": "success"}))
         self.assertEqual((verdict.state, verdict.report, verdict.close), ("offline-deployed", False, True))
 
+    def test_same_version_after_a_failed_deploy_of_main_is_redeployed(self):
+        verdict = dw.decide(SNV, MAIN, dw.Probe(MAIN), dw.Runs(False, 0, {"SNV": "failure"}))
+        self.assertEqual((verdict.state, verdict.dispatch, verdict.close), ("behind", True, False))
+
+    def test_no_deploy_run_yet_for_main_waits_for_the_push_run(self):
+        runs = dw.Runs(False, 0, has_run=False)
+        self.assertEqual(dw.decide(SNV, MAIN, dw.Probe("0.4.414"), runs).state, "deploying")
+        self.assertEqual(dw.decide(SNV, MAIN, dw.Probe(None, "timed out"), runs).state, "deploying")
+
     def test_bad_main_version_is_an_error_of_the_watch(self):
         with self.assertRaises(dw.WatchError):
             dw.decide(SNV, "main", dw.Probe(MAIN), dw.Runs(False, 0))
@@ -225,6 +241,15 @@ class CollectRunsTest(unittest.TestCase):
         self.assertFalse(runs.deploy_active)
         self.assertEqual(runs.site_jobs, {"SNV": "success", "PRBA": "success"})
         self.assertTrue(runs.latest_run_url.endswith("/3"))
+
+    def test_a_rerun_of_an_older_run_counts_by_its_start(self):
+        rerun = run(1, created="2026-12-04T14:00:00Z")
+        rerun["run_started_at"] = "2026-12-06T07:00:00Z"  # "Re-run failed jobs" keeps created_at
+        gh = FakeGitHub(
+            runs=[rerun, run(2, event="workflow_dispatch", bot=True, created="2026-12-05T10:00:00Z")],
+            jobs={1: jobs("success", "success"), 2: jobs("failure", "success")},
+        )
+        self.assertEqual(dw.collect_runs(gh, SHA).site_jobs["SNV"], "success")
 
     def test_a_queued_run_of_any_commit_counts_as_active(self):
         gh = FakeGitHub(runs=[run(1)], active=[{"status": "queued", "head_sha": "x"}], jobs={1: jobs()})
@@ -254,13 +279,56 @@ class RunWatchTest(unittest.TestCase):
         self.assertEqual(len(gh.comments), 1)
         self.assertIn("dispatched", gh.comments[0][1])
         # The dispatched run is running: no second dispatch.
-        gh.runs.append(run(2, event="workflow_dispatch", status="in_progress", bot=True))
         dw.run_watch(gh, MAIN, SHA, probes(SNV="0.4.414", PRBA=MAIN))
         self.assertEqual(gh.dispatches, 1)
         # It landed: the issue is closed.
+        gh.finish(101, "success", "success")
         dw.run_watch(gh, MAIN, SHA, probes(SNV=MAIN, PRBA=MAIN))
         self.assertFalse(gh.issues[title(SNV)]["open"])
         self.assertEqual(len(gh.closed), 1)
+
+    def test_a_behind_site_is_not_dispatched_while_the_other_runs_a_newer_version(self):
+        gh = FakeGitHub(runs=[run(1)], jobs={1: jobs("failure", "success")})
+        verdicts = dw.run_watch(gh, MAIN, SHA, probes(SNV="0.4.414", PRBA="0.5.0"))
+        self.assertEqual([v.state for v in verdicts], ["behind-held", "ahead"])
+        self.assertEqual(gh.dispatches, 0)
+        self.assertIn("NOT redeployed", gh.issues[title(SNV)]["body"])
+
+    def test_only_a_behind_site_dispatches(self):
+        for snv, prba in (("0.5.0", MAIN), (None, MAIN), ("x y", MAIN)):
+            gh = FakeGitHub(runs=[run(1)], jobs={1: jobs("failure", "success")})
+            dw.run_watch(gh, MAIN, SHA, probes(SNV=snv, PRBA=prba))
+            self.assertEqual(gh.dispatches, 0, snv)
+        gh = FakeGitHub(runs=[run(1), *[run(i, event="workflow_dispatch", bot=True) for i in (2, 3, 4)]],
+                        jobs={4: jobs("failure", "success")})
+        verdicts = dw.run_watch(gh, MAIN, SHA, probes(SNV="0.4.414", PRBA=MAIN))
+        self.assertEqual((verdicts[0].state, gh.dispatches), ("retry-limit", 0))
+
+    def test_a_new_attempt_adds_exactly_one_comment(self):
+        gh = FakeGitHub(runs=[run(1)], jobs={1: jobs("failure", "success")})
+        dw.run_watch(gh, MAIN, SHA, probes(SNV="0.4.414", PRBA=MAIN))
+        self.assertEqual(gh.comments, [])
+        gh.finish(101, "failure", "success")  # the host dropped again during the deploy
+        dw.run_watch(gh, MAIN, SHA, probes(SNV="0.4.414", PRBA=MAIN))
+        dw.run_watch(gh, MAIN, SHA, probes(SNV="0.4.414", PRBA=MAIN))  # attempt 2 is running
+        self.assertEqual(len(gh.comments), 1)
+        self.assertIn("attempt 2", gh.comments[0][1])
+        self.assertEqual(gh.dispatches, 2)
+
+    def test_an_offline_deployed_site_keeps_an_ahead_report_open(self):
+        gh = FakeGitHub(runs=[run(1)], jobs={1: jobs("success", "success")})
+        dw.run_watch(gh, MAIN, SHA, probes(SNV="0.5.0", PRBA=MAIN))
+        dw.run_watch(gh, MAIN, SHA, probes(SNV=None, PRBA=MAIN))
+        self.assertTrue(gh.issues[title(SNV)]["open"])
+
+    def test_an_unsafe_healthz_version_never_reaches_the_report(self):
+        body = json.dumps({"version": "1.0.0\n::error::x @someone -->"}).encode()
+        with HealthzServer(200, body) as server:
+            seen = dw.probe(server.url, timeout=5)
+        verdict = dw.decide(SNV, MAIN, seen, dw.Runs(False, 0))
+        self.assertEqual(verdict.state, "unknown-version")
+        for bad in ("\n", "::", "@", "-->"):
+            self.assertNotIn(bad, verdict.message + verdict.key)
 
     def test_all_current_changes_nothing(self):
         gh = FakeGitHub(runs=[run(1)], jobs={1: jobs("success", "success")})
@@ -352,6 +420,54 @@ class GitHubRestTest(unittest.TestCase):
             server.shutdown()
             server.server_close()
         self.assertEqual(seen, [("/repos/o/r/actions/workflows/deploy.yml/dispatches", {"ref": "main"}, "Bearer tok")])
+
+    def test_issue_and_run_request_shapes(self):
+        seen = []
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def _reply(self, payload):
+                body = json.dumps(payload).encode()
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def do_GET(self):  # noqa: N802
+                seen.append(("GET", self.path, None))
+                if "/issues" in self.path:
+                    self._reply([
+                        {"number": 5, "title": "x", "body": "", "pull_request": {}},
+                        {"number": 7, "title": dw.REPORT_TITLE.format(site="SNV"), "body": "b"},
+                    ])
+                else:
+                    self._reply({"workflow_runs": [{"id": 1}], "jobs": [{"name": "j"}]})
+
+            def do_PATCH(self):  # noqa: N802
+                length = int(self.headers["Content-Length"])
+                seen.append(("PATCH", self.path, json.loads(self.rfile.read(length))))
+                self._reply({})
+
+            def log_message(self, *args):
+                pass
+
+        server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            gh = dw.GitHubRest(f"http://127.0.0.1:{server.server_port}", "o/r", "tok")
+            self.assertEqual(gh.find_issue(dw.REPORT_TITLE.format(site="SNV")), dw.Issue(7, "b"))
+            self.assertEqual(gh.deploy_runs(SHA), [{"id": 1}])
+            self.assertEqual(gh.run_jobs(1), [{"name": "j"}])
+            gh.close_issue(7)
+        finally:
+            server.shutdown()
+            server.server_close()
+        self.assertEqual(seen, [
+            ("GET", "/repos/o/r/issues?state=open&creator=github-actions%5Bbot%5D&per_page=100", None),
+            ("GET", f"/repos/o/r/actions/workflows/deploy.yml/runs?head_sha={SHA}&per_page=100", None),
+            ("GET", "/repos/o/r/actions/runs/1/jobs?per_page=100", None),
+            ("PATCH", "/repos/o/r/issues/7", {"state": "closed", "state_reason": "completed"}),
+        ])
 
     def test_api_error_is_an_error_of_the_watch(self):
         with HealthzServer(403, b'{"message":"Resource not accessible"}') as server:

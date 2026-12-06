@@ -14,9 +14,12 @@ a GitHub Release the owner asks for) the running version is read from /healthz a
 compared with main's [workspace.package].version:
 
   current   the site runs main's version: its report issue (if any) is closed
-  behind    the site answers with an older version: deploy.yml is dispatched on main
-            (unless a Deploy run is queued / running, or the watch already
-            dispatched MAX_BOT_DISPATCHES runs for this main commit)
+  behind    the site answers with an older version (or with main's version while the
+            last deploy of main's commit failed for it): deploy.yml is dispatched on
+            main (unless a Deploy run is queued / running or not created yet, or the
+            watch already dispatched MAX_BOT_DISPATCHES runs for this main commit).
+            deploy.yml redeploys EVERY site, so the dispatch is held (and reported)
+            while another site is `ahead` / `unknown-version`.
   ahead     the site runs a NEWER version: reported, never redeployed (that would
             overwrite newer bytes with older ones)
   offline   no answer: reported only when the last finished Deploy run of main's
@@ -68,6 +71,7 @@ REPORT_TITLE = "Deploy watch: {site} is not on main's version"
 ACTIVE_STATUSES = frozenset({"queued", "in_progress", "waiting", "requested", "pending"})
 STATE_MARKER = re.compile(r"<!-- deploy-watch-state: (.*?) -->")
 VERSION = re.compile(r"^(\d+)\.(\d+)\.(\d+)$")
+SAFE_TEXT = re.compile(r"[0-9A-Za-z.+_-]{1,40}")
 
 
 class WatchError(Exception):
@@ -106,11 +110,16 @@ def probe(url: str, timeout: float = HEALTHZ_SECONDS) -> Probe:
     except urllib.error.HTTPError as err:
         return Probe(None, f"HTTP {err.code}")
     except (urllib.error.URLError, OSError, ValueError) as err:
-        return Probe(None, f"{type(err).__name__}: {err}")
+        return Probe(None, _safe(f"{type(err).__name__}: {err}", 120))
     version = payload.get("version") if isinstance(payload, dict) else None
     if not isinstance(version, str):
         return Probe(None, "no version in /healthz")
-    return Probe(version)
+    # The text goes into a workflow command and an issue body: never a newline, `::`, `@` or `-->`.
+    return Probe(version if SAFE_TEXT.fullmatch(version) else "(unreadable)")
+
+
+def _safe(text: str, limit: int) -> str:
+    return re.sub(r"[^0-9A-Za-z .,:/_()'-]", "?", text).replace("::", ": ").replace("--", "- ")[:limit]
 
 
 @dataclass(frozen=True)
@@ -123,6 +132,9 @@ class Runs:
     # name; a site missing here had no such run (or no such job in it).
     site_jobs: dict[str, str] = field(default_factory=dict)
     latest_run_url: str | None = None
+    # False right after a push to main, before GitHub created its Deploy run (that run
+    # comes: never dispatch a duplicate then).
+    has_run: bool = True
 
 
 @dataclass(frozen=True)
@@ -131,8 +143,15 @@ class Verdict:
     dispatch: bool = False
     report: bool = False
     close: bool = False
+    # When set, `close` closes only a report whose stored state is one of these.
+    close_states: tuple[str, ...] | None = None
     key: str = ""
     message: str = ""
+
+
+# A site in one of these states must not be overwritten by a deploy.yml dispatch, which
+# deploys EVERY site of deploy.yml (review of #1038: a rollback of the other site).
+HOLDS_DISPATCH = frozenset({"ahead", "unknown-version"})
 
 
 def decide(site: Site, main_version: str, seen: Probe, runs: Runs) -> Verdict:
@@ -147,10 +166,8 @@ def decide(site: Site, main_version: str, seen: Probe, runs: Runs) -> Verdict:
             "unknown-version",
             report=True,
             key=f"unknown-version {seen.version} {main_version}",
-            message=f"{site.name} answers with version {seen.version!r}, which is not X.Y.Z; main is v{main_version}.",
+            message=f"{site.name} answers with version {seen.version}, which is not X.Y.Z; main is v{main_version}.",
         )
-    if live == main:
-        return Verdict("current", close=True, message=f"{site.name} now runs v{main_version}, main's version.")
     if live > main:
         return Verdict(
             "ahead",
@@ -161,17 +178,26 @@ def decide(site: Site, main_version: str, seen: Probe, runs: Runs) -> Verdict:
                 "that would overwrite newer bytes with older ones. A person decides."
             ),
         )
-    if runs.deploy_active:
+    job = runs.site_jobs.get(site.name)
+    if live == main and job in (None, "success"):
+        return Verdict("current", close=True, message=f"{site.name} now runs v{main_version}, main's version.")
+    if runs.deploy_active or not runs.has_run:
         return Verdict("deploying", message=f"{site.name} runs v{seen.version}; a Deploy run is on its way.")
+    # Behind, or main's version string but the last deploy of main's commit failed for this
+    # site (a commit that kept the version): either way main's bytes are not there.
+    why = (
+        f"runs v{seen.version}, main is v{main_version}"
+        if live < main
+        else f"runs v{seen.version} = main's version, but the last deploy of main's commit ended `{job}`"
+    )
     if runs.bot_dispatches >= MAX_BOT_DISPATCHES:
         return Verdict(
             "retry-limit",
             report=True,
             key=f"retry-limit {seen.version} {main_version}",
             message=(
-                f"{site.name} answers but runs v{seen.version}, main is v{main_version}, and the watch already "
-                f"dispatched {runs.bot_dispatches} deploys of this commit. No more retries: the deploy itself "
-                "fails, a person must look at the last run."
+                f"{site.name} answers but {why}, and the watch already dispatched {runs.bot_dispatches} deploys "
+                "of this commit. No more retries: the deploy itself fails, a person must look at the last run."
             ),
         )
     attempt = runs.bot_dispatches + 1
@@ -181,8 +207,22 @@ def decide(site: Site, main_version: str, seen: Probe, runs: Runs) -> Verdict:
         report=True,
         key=f"behind {seen.version} {main_version} attempt {attempt}",
         message=(
-            f"{site.name} answers again but runs v{seen.version}, main is v{main_version}: "
-            f"deploy.yml dispatched on main (attempt {attempt}/{MAX_BOT_DISPATCHES})."
+            f"{site.name} answers again but {why}: deploy.yml dispatched on main "
+            f"(attempt {attempt}/{MAX_BOT_DISPATCHES}; it redeploys every deploy.yml site)."
+        ),
+    )
+
+
+def hold_dispatch(verdict: Verdict, blockers: list[str]) -> Verdict:
+    """A behind site whose dispatch would overwrite a site that runs a newer / unknown version."""
+    return Verdict(
+        "behind-held",
+        report=True,
+        key=verdict.key.replace("behind", "behind-held", 1),
+        message=(
+            verdict.message.split(": deploy.yml dispatched")[0]
+            + f". NOT redeployed: deploy.yml also deploys {', '.join(blockers)}, which runs a newer or "
+            "unknown version (a redeploy would roll it back). A person decides."
         ),
     )
 
@@ -190,13 +230,15 @@ def decide(site: Site, main_version: str, seen: Probe, runs: Runs) -> Verdict:
 def _decide_offline(site: Site, main_version: str, seen: Probe, runs: Runs) -> Verdict:
     job = runs.site_jobs.get(site.name)
     if job == "success":
-        # Deployed main's commit, then switched off (a packed rig): nothing to redeploy.
+        # Deployed main's commit, then switched off (a packed rig): nothing to redeploy. Only a
+        # report about a failed / missing deploy is closed; `ahead` or `retry-limit` still stands.
         return Verdict(
             "offline-deployed",
             close=True,
+            close_states=("offline-failed", "behind"),
             message=f"{site.name} does not answer now ({seen.error}), but its deploy of main's v{main_version} succeeded.",
         )
-    if job is None and runs.deploy_active:
+    if job is None and (runs.deploy_active or not runs.has_run):
         return Verdict("deploying", message=f"{site.name} does not answer ({seen.error}); a Deploy run is on its way.")
     result = f"its deploy job ended `{job}`" if job else "no finished Deploy run deployed it"
     return Verdict(
@@ -240,8 +282,9 @@ def collect_runs(gh: GitHub, main_sha: str) -> Runs:
     )
     finished = [run for run in runs if run.get("status") == "completed"]
     if not finished:
-        return Runs(active, bot)
-    latest = max(finished, key=lambda run: (run.get("created_at") or "", run.get("id") or 0))
+        return Runs(active, bot, has_run=bool(runs))
+    # A re-run keeps its created_at: the latest START decides which result is current.
+    latest = max(finished, key=lambda run: (run.get("run_started_at") or run.get("created_at") or "", run.get("id") or 0))
     jobs = {job.get("name"): job.get("conclusion") or "none" for job in gh.run_jobs(latest["id"])}
     site_jobs = {site.name: jobs[site.deploy_job] for site in SITES if site.deploy_job in jobs}
     return Runs(active, bot, site_jobs, latest.get("html_url"))
@@ -270,7 +313,9 @@ def sync_report(gh: GitHub, site: Site, verdict: Verdict, runs: Runs) -> None:
         return
     issue = gh.find_issue(title)
     if verdict.close:
-        if issue is not None:
+        stored = STATE_MARKER.search(issue.body or "") if issue is not None else None
+        stored_state = stored[1].split(" ")[0] if stored else None
+        if issue is not None and (verdict.close_states is None or stored_state in verdict.close_states):
             gh.comment(issue.number, verdict.message + " Closing.")
             gh.close_issue(issue.number)
         return
@@ -286,10 +331,15 @@ def sync_report(gh: GitHub, site: Site, verdict: Verdict, runs: Runs) -> None:
 
 def run_watch(gh: GitHub, main_version: str, main_sha: str, probe_site=probe, dry_run: bool = False) -> list[Verdict]:
     runs = collect_runs(gh, main_sha)
-    verdicts = []
+    decided = []
     for site in SITES:
         seen = probe_site(site.healthz_url)
-        verdict = decide(site, main_version, seen, runs)
+        decided.append((site, seen, decide(site, main_version, seen, runs)))
+    blockers = [site.name for site, _, verdict in decided if verdict.state in HOLDS_DISPATCH]
+    verdicts = []
+    for site, seen, verdict in decided:
+        if verdict.dispatch and blockers:
+            verdict = hold_dispatch(verdict, blockers)
         print(f"{site.name}: {verdict.state} (live {seen.version or seen.error}, main {main_version}) {verdict.message}")
         if verdict.report:
             print(f"::warning title=Deploy watch {site.name}::{verdict.message}")
@@ -344,6 +394,7 @@ class GitHubRest:
         self._call("POST", f"/actions/workflows/{DEPLOY_WORKFLOW}/dispatches", {"ref": DEPLOY_REF})
 
     def find_issue(self, title: str) -> Issue | None:
+        # One page: the bot opens at most one issue per site, plus the odd other bot issue.
         found = self._call("GET", "/issues?state=open&creator=github-actions%5Bbot%5D&per_page=100")
         for item in found:
             if "pull_request" not in item and item.get("title") == title:

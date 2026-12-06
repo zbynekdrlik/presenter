@@ -225,8 +225,12 @@ the PREVIOUS job's alias — SNV prod (10.77.9.205). Harmless only because auth 
   with main's `[workspace.package].version`. Why: 2026-12-04 SNV's deploy failed on an offline
   (packed) rig and SNV ran an old build at the next service with nobody told.
 - **Answers with an older version → `deploy.yml` dispatched on `main`**, never while a Deploy run is
-  queued / running, at most 3 bot dispatches per main commit (then reported "retry limit").
-  **Newer than main → reported, never redeployed** (a redeploy would be a rollback).
+  queued / running or main's commit has no Deploy run yet (the push run is about to appear), at most 3
+  bot dispatches per main commit (then reported "retry limit"). Main's version but the last deploy of
+  main's commit failed for the site (a commit that kept the version) counts as behind too.
+  **Newer than main → reported, never redeployed** (a redeploy would be a rollback). `deploy.yml`
+  redeploys and restarts EVERY site, so while any site is `ahead` / `unknown-version` a behind site's
+  dispatch is HELD and reported (`behind-held`): it would roll the other site back.
   **No answer → reported only when the latest finished Deploy run of main's commit did not deploy
   the site** (an offline site that was deployed is just switched off); the first tick that gets an
   answer redeploys it.
@@ -236,7 +240,8 @@ the PREVIOUS job's alias — SNV prod (10.77.9.205). Harmless only because auth 
 - **Report = ONE open issue per site, `Deploy watch: <SITE> is not on main's version`** (created by
   `github-actions[bot]`), commented only when the state changes (the state key sits in a
   `<!-- deploy-watch-state: … -->` marker of the body), closed by the watch once the site runs main's
-  version. Don't close it by hand while the site is still behind: the next tick reopens a new one.
+  version (an offline site whose deploy succeeded closes only a `behind` / `offline-failed` report).
+  `/healthz` text reaches a `::warning::` and the issue only when it is `[0-9A-Za-z.+_-]{1,40}`. Don't close it by hand while the site is still behind: the next tick reopens a new one.
 - A site behind/offline is NOT a failure of the watch (exit 0 + `::warning::`); an error of the
   watch itself (GitHub API, Cargo.toml) is (exit 1). Local check without writes:
   `GH_TOKEN=$(gh auth token) GITHUB_REPOSITORY=zbynekdrlik/presenter python3 scripts/ci/deploy_watch.py --cargo-toml Cargo.toml --main-sha $(git rev-parse origin/main) --dry-run`.
