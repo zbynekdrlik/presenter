@@ -99,13 +99,51 @@ fn passage_end(slides: &[BiblePresentationSlide], start: usize) -> Option<usize>
     while let Some(next) = slides.get(end) {
         let same_reference = next.main_reference == first.main_reference
             && next.secondary_reference == first.secondary_reference;
-        if !same_reference || read_verse_slide(next).is_none() {
+        let continues = same_reference
+            || slides
+                .get(end - 1)
+                .is_some_and(|prev| continues_split_verse(prev, next));
+        if !continues || read_verse_slide(next).is_none() {
             break;
         }
         end += 1;
     }
     Some(end)
 }
+
+/// Whether `next` holds the next part of the verse `prev` ends with (`3a` →
+/// `3b`) in the same book, chapter and translation. A whole-chapter preview
+/// labels each part on its own (`4:3a`, `4:3b`, #1028), so the parts of one
+/// verse belong to one run whatever their labels: joined back and split
+/// again, they come out unchanged at an unchanged limit.
+fn continues_split_verse(prev: &BiblePresentationSlide, next: &BiblePresentationSlide) -> bool {
+    let last = read_verse_slide(prev).and_then(|lines| lines.into_iter().last());
+    let first = read_verse_slide(next).and_then(|lines| lines.into_iter().next());
+    let (Some((last, _)), Some((first, _))) = (last, first) else {
+        return false;
+    };
+    let same_place = match (&prev.metadata, &next.metadata) {
+        (Some(a), Some(b)) => {
+            a.book == b.book && a.chapter == b.chapter && a.translation_code == b.translation_code
+        }
+        (None, None) => true,
+        _ => false,
+    };
+    same_place
+        && !last.letter.is_empty()
+        && first.number == last.number
+        && next_part_letter(&last.letter).as_deref() == Some(first.letter.as_str())
+}
+
+/// The letter after `letter` (`a` → `b`, `z` → `aa`); `None` for no letter.
+fn next_part_letter(letter: &str) -> Option<String> {
+    (0..MAX_PARTS)
+        .position(|index| part_letter(index) == letter)
+        .map(|index| part_letter(index + 1))
+}
+
+/// More parts than any limit the Prepared page accepts can produce.
+const MAX_PARTS: usize = 1000;
 
 /// `16. text` / `16a. text` → its number, letter and text; `None` for any
 /// other line.
@@ -366,14 +404,27 @@ fn packed_suffix(slide: &PackedSlide) -> String {
     }
 }
 
-/// Whether the run `start..end` is one slide of a passage saved slide by
-/// slide with per-slide labels (#1028, a whole chapter without an end
-/// verse): its label names exactly its own verses, and a neighbouring verse
-/// slide of the same book, chapter and translation carries another label.
+/// Whether the run `start..end` comes from a passage saved slide by slide
+/// with per-slide labels (#1028, a whole chapter without an end verse):
+/// either the parts of one verse under their own labels (`4:3a`, `4:3b`), or
+/// ONE slide whose label names exactly its own verses next to a verse slide
+/// of the same book, chapter and translation with another label. A run of
+/// several slides under one label is a passage label (#292) and stays. A
+/// single-slide explicit range next to a same-chapter neighbour cannot be
+/// told apart and is labelled per slide too (accepted).
 fn names_own_verses(slides: &[BiblePresentationSlide], start: usize, end: usize) -> bool {
     let Some(run) = slides.get(start..end) else {
         return false;
     };
+    if run.iter().any(|slide| {
+        run.first()
+            .is_some_and(|f| f.main_reference != slide.main_reference)
+    }) {
+        return true; // the parts of one verse, each under its own label
+    }
+    if run.len() != 1 {
+        return false;
+    }
     let (Some(first), Some(lines)) = (run.first(), run_lines(run)) else {
         return false;
     };

@@ -408,3 +408,48 @@ fn a_passage_wide_label_stays_on_every_new_slide() {
     assert_eq!(repacked.slides.len(), 2);
     assert!(repacked.slides.iter().all(|s| s.main_reference == REF));
 }
+
+#[test]
+fn a_passage_label_over_several_slides_stays_next_to_a_same_chapter_passage() {
+    // Ján 3:1-3 over two slides, next to Ján 3:5 of the same chapter: a
+    // passage label (#292), every new slide keeps it.
+    let reference = "Ján 3:1-3 (SEB)";
+    let slides = vec![
+        slide("1. Prvý verš.\n2. Druhý verš.", "", reference),
+        slide("3. Tretí verš.", "", reference),
+        slide("5. Piaty verš.", "", "Ján 3:5 (SEB)"),
+    ];
+
+    let repacked = repack_bible_slides(&slides, 15);
+
+    assert!(repacked.changed);
+    let references: Vec<&str> = repacked
+        .slides
+        .iter()
+        .map(|s| s.main_reference.as_str())
+        .collect();
+    assert_eq!(
+        references,
+        [reference, reference, reference, "Ján 3:5 (SEB)"]
+    );
+}
+
+#[test]
+fn a_per_slide_split_verse_is_stable_at_the_same_limit() {
+    let long = "16. Lebo Boh tak miloval svet, že svojho jednorodeného Syna dal.";
+    let mut lone = slide(long, "", "Ján 3:16 (SEB)");
+    lone.metadata = Some(metadata(&[16]));
+    let mut next = slide("17. Boh neposlal Syna.", "", "Ján 3:17 (SEB)");
+    next.metadata = Some(metadata(&[17]));
+    let split = repack_bible_slides(&[lone, next], 40);
+    assert_eq!(split.slides.len(), 3);
+
+    let again = repack_bible_slides(&split.slides, 40);
+    assert!(!again.changed, "{:?}", mains(&again.slides));
+    assert_eq!(again.slides, split.slides);
+
+    // A bigger limit joins the parts back under the verse's own label.
+    let joined = repack_bible_slides(&split.slides, 200);
+    assert_eq!(joined.slides[0].main.value(), long);
+    assert_eq!(joined.slides[0].main_reference, "Ján 3:16 (SEB)");
+}

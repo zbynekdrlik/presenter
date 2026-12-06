@@ -56,7 +56,12 @@ impl AppState {
                     .await;
                 if let Err(err) = stored {
                     if is_not_found(&err) {
-                        continue; // deleted between the read and the write
+                        info!(
+                            target: "presenter::bible::prepared",
+                            presentation_id = %presentation.id,
+                            "bible presentation deleted during the re-pack, skipped"
+                        );
+                        continue;
                     }
                     return Err(err);
                 }

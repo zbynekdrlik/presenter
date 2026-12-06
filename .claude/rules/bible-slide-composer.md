@@ -169,9 +169,15 @@ never a third packing rule:
   comes back as `16. …` (no word lost, the letter is).
 - an unchanged passage keeps its slides byte for byte (ids too); a changed one reuses the old ids in
   order, the first slide's references + metadata with each slide's own `verses`. Labels stay the
-  passage's (#292) unless the run is a per-slide one (`names_own_verses`: its label's verse part
-  equals its own lines AND a neighbouring verse slide of the same book / chapter / translation has
-  another label) — then each new slide names its own verses (`4:14`, `4:14a`) in the main,
-  secondary and metadata labels, so a split never brings the #1028 bug back.
+  passage's (#292) unless the run is a per-slide one (`names_own_verses`: ONE slide whose label's
+  verse part equals its own lines next to a verse slide of the same book / chapter / translation
+  with another label, or the parts of one verse under their own labels) — then each new slide
+  names its own verses (`4:14`, `4:14a`) in the main, secondary and metadata labels, so a split
+  never brings the #1028 bug back. A run of several slides under one label is always a passage
+  label. A single-slide explicit range next to a same-chapter neighbour looks the same as a
+  per-slide one and gets part labels (`3:16a`) — accepted, nothing stored tells the scope.
+- the parts of one verse (`3a` → `3b`, same book / chapter / translation) stay in ONE run even
+  under different labels (`continues_split_verse`), so a second press at the same limit changes
+  nothing (`a_per_slide_split_verse_is_stable_at_the_same_limit`).
 - `repack_tests.rs` pins word identity + ≤ limit at 7 limits and the round trip
   (limit → 1000 → limit gives the same slides).
