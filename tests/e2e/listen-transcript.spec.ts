@@ -91,7 +91,13 @@ type Transcription = {
   model: string;
   setting: { enabled: boolean; guestMic: string | null; dailyCapMinutes: number };
   mode: string;
-  mics: { micId: string; state: string; reason: string | null; spokenLanguage?: string | null }[];
+  mics: {
+    micId: string;
+    state: string;
+    reason: string | null;
+    spokenLanguage?: string | null;
+    guest?: boolean;
+  }[];
 };
 
 async function transcription(page: Page): Promise<Transcription> {
@@ -545,6 +551,103 @@ test("the interpreter's column shows only a mic that speaks a foreign language",
     // its earlier sentences show too, newest at the bottom
     const earliest = tablet.locator(`[data-role="transcript-sentence"][data-id="${hidden[0]}"]`);
     await expect(earliest).toHaveCount(1);
+  } finally {
+    await stopSender(sender);
+  }
+  expect((await owner.request.put(url("/listen/session"), { data: { mode: "off" } })).ok()).toBe(true);
+  await owner.context().close();
+  await tablet.context().close();
+  expect(errors).toEqual([]);
+});
+
+/** The mic's sentences in the hub's snapshot: id, text and language tag. */
+async function hubSentences(page: Page, mic: string): Promise<{ id: number; text: string; language: string | null }[]> {
+  return page.evaluate(
+    (mic) =>
+      new Promise<{ id: number; text: string; language: string | null }[]>((resolve, reject) => {
+        const socket = new WebSocket(`ws://${location.host}/listen/ws`);
+        const timer = setTimeout(() => {
+          socket.close();
+          reject(new Error("/listen/ws sent no snapshot for 5 s"));
+        }, 5_000);
+        socket.onmessage = (event) => {
+          const message = JSON.parse(String(event.data));
+          if (message.type !== "snapshot") return;
+          clearTimeout(timer);
+          socket.close();
+          const sentences: {
+            id: number;
+            micId: string;
+            text: string;
+            language: string | null;
+          }[] = message.snapshot.sentences;
+          resolve(
+            sentences.filter((s) => s.micId === mic).map((s) => ({ id: s.id, text: s.text, language: s.language })),
+          );
+        };
+        socket.onerror = () => {
+          clearTimeout(timer);
+          reject(new Error("/listen/ws failed before its snapshot"));
+        };
+      }),
+    mic,
+  );
+}
+
+// #1031 round 2 (2.12.2026 data): the server chooses ONE guest mic — foreign
+// for a long, settled stretch — and the column then follows only that mic and
+// hides its sentences tagged Slovak (the interpreter heard on the guest's
+// handheld).
+test("once the guest's mic is chosen, its Slovak-tagged sentences stay hidden", async ({ browser }) => {
+  test.setTimeout(300_000);
+  const errors: string[] = [];
+  const stream = "E2E_VISITOR";
+  const visitor = {
+    id: "visitor",
+    name: "Hosť kazateľ (test)",
+    streamName: stream,
+    senderIp: null,
+    channel: "left",
+    language: "en",
+    role: "guest",
+  };
+  const owner = await openPage(browser, { viewport: { width: 1400, height: 900 } }, "/ui/settings", errors);
+  expect((await owner.request.put(url("/listen/mics"), { data: [visitor] })).ok()).toBe(true);
+  const setting = { enabled: true, guestMic: "visitor", dailyCapMinutes: 30 };
+  expect((await owner.request.put(url("/listen/transcription"), { data: setting })).ok()).toBe(true);
+  expect((await owner.request.put(url("/listen/session"), { data: { mode: "on" } })).ok()).toBe(true);
+  const tablet = await openPage(browser, TABLET_1180, "/ui/interpreter", errors);
+  const sentences = tablet.locator('[data-role="transcript"] [data-role="transcript-sentence"]');
+  const chosen = async () => (await transcription(owner)).mics.find((m) => m.micId === "visitor")?.guest ?? null;
+  const sender = startSender(await vbanPort(owner), 280, stream);
+  try {
+    // English all along: shown at once by the per-mic rule, not yet chosen
+    await expect(sentences.filter({ hasText: FIRST_SENTENCE }).first()).toBeVisible({ timeout: 40_000 });
+    expect(await chosen()).toBe(false);
+    // a settled minute of streaming English makes it the guest's mic
+    await expect.poll(chosen, { timeout: 150_000, intervals: [2_000] }).toBe(true);
+
+    // the interpreter now bleeds into it: "He wrote to the twelve tribes." is Slovak
+    fake.tag = (text) => (/^\s*(He|wrote|twelve|tribes)\b/.test(text) ? "sk" : "en");
+    const bleed = async () =>
+      (await hubSentences(tablet, "visitor")).filter((s) => s.language === "sk").map((s) => s.id);
+    await expect.poll(async () => (await bleed()).length, { timeout: 30_000 }).toBeGreaterThan(1);
+    const after = Math.max(...(await bleed()));
+    // the guest's own sentences go on showing, newer than the bleed
+    await expect
+      .poll(
+        async () =>
+          Math.max(...(await sentences.evaluateAll((els) => els.map((el) => Number(el.getAttribute("data-id")))))),
+        {
+          timeout: 30_000,
+        },
+      )
+      .toBeGreaterThan(after);
+    for (const id of await bleed()) {
+      await expect(tablet.locator(`[data-role="transcript-sentence"][data-id="${id}"]`)).toHaveCount(0);
+    }
+    // the bleed never turned the mic Slovak: it stays the guest's
+    expect(await chosen()).toBe(true);
   } finally {
     await stopSender(sender);
   }
