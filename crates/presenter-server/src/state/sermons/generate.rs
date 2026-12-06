@@ -21,7 +21,9 @@ use presenter_core::{
 use presenter_persistence::{SermonItemRecord, SermonRecord};
 use uuid::Uuid;
 
-use super::super::slides::{compose_bible_slides_labelled, read_verse_text, SlideLabels};
+use super::super::slides::{
+    compose_bible_slides_labelled, metadata_verse_numbers, read_verse_text, SlideLabels,
+};
 use super::super::AppState;
 
 /// The slides of a whole sermon, in item order.
@@ -181,11 +183,7 @@ fn stored_lines(
     let (true, Some(book)) = (same_translation, book) else {
         return Ok(());
     };
-    let verses: Vec<u32> = meta
-        .verses
-        .iter()
-        .flat_map(|verse| u32::from(verse.start)..=u32::from(verse.end.max(verse.start)))
-        .collect();
+    let verses = metadata_verse_numbers(meta);
     for line in stored_verse_lines(slide.secondary.value(), &verses) {
         let key = (code.to_string(), chapter, line.verse);
         // #1026: a split verse's later parts continue the part already read.
@@ -213,6 +211,8 @@ struct StoredLine {
 /// The verses of a stored slide text: one per line (before #1039) or joined
 /// by one space, read in the order of `verses` (the slide's metadata) so a
 /// number with a dot inside a verse never starts one (`read_verse_text`).
+/// A text that is not verses throughout reads as none: the server writes
+/// these slides itself, so that is no stored sermon line.
 fn stored_verse_lines(text: &str, verses: &[u32]) -> Vec<StoredLine> {
     read_verse_text(text, verses)
         .unwrap_or_default()
@@ -404,12 +404,13 @@ mod stored_line_tests {
     #[test]
     fn space_joined_verses_are_read_in_the_order_of_the_slide_verses() {
         // #1039: one space between verses; verse 2 is struck from the item,
-        // the slide's metadata names 1 and 3.
+        // the slide's metadata names 1 and 3; the "3. " after punctuation
+        // starts verse 3, the one after a word is text.
         assert_eq!(
             stored_verse_lines("1. Faith is 3. the substance. 3. Through faith.", &[1, 3]),
             vec![
-                line(1, "Faith is", false),
-                line(3, "the substance. 3. Through faith.", false)
+                line(1, "Faith is 3. the substance.", false),
+                line(3, "Through faith.", false)
             ]
         );
     }

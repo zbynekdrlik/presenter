@@ -223,6 +223,11 @@ fn a_number_with_a_dot_inside_a_verse_keeps_every_word() {
     // verse 12 is no verse at all (the slide holds 11-12).
     let main = "11. V 12. mesiaci prišli. 12. Na 13. deň odišli.";
     let slides = vec![stored(main, "", &[11, 12])];
+    // The marker after punctuation starts verse 12 (verse_text.rs).
+    assert_eq!(
+        mains(&repack_bible_slides(&slides, 30).slides),
+        vec!["11. V 12. mesiaci prišli.", "12. Na 13. deň odišli."]
+    );
     // Limits where every word fits a part line: below that the character
     // splitter cuts inside a word (#1026), which no word comparison survives.
     for limit in [20, 26, 30, 49, 320] {

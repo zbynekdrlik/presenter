@@ -27,7 +27,7 @@ use std::collections::{HashMap, HashSet};
 
 use super::compose::SlideDraft;
 use super::verse_split::{part_letter, split_verse};
-use super::verse_text::{read_verse_text, VerseSegment};
+use super::verse_text::{metadata_verse_numbers, read_verse_text, VerseSegment};
 
 /// The result of re-packing one presentation's slides.
 #[derive(Debug, Clone, PartialEq)]
@@ -167,13 +167,7 @@ fn metadata_verses(slide: &BiblePresentationSlide) -> Vec<u32> {
     slide
         .metadata
         .as_ref()
-        .map(|metadata| {
-            metadata
-                .verses
-                .iter()
-                .flat_map(|verse| u32::from(verse.start)..=u32::from(verse.end.max(verse.start)))
-                .collect()
-        })
+        .map(metadata_verse_numbers)
         .unwrap_or_default()
 }
 

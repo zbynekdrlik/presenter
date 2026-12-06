@@ -7,13 +7,18 @@
 //!
 //! A number with a dot can stand inside a verse ("v 12. mesiaci"), so a
 //! running text is never split on a bare `\d+\. ` pattern. The markers are
-//! searched in verse order: after verse N comes N + 1, or — where the caller
-//! knows the slide's verses (its metadata, the main text's numbers for the
-//! translation) — the next of those, so a verse missing from a translation or
-//! struck from a sermon is stepped over. When the caller knows the verses, no
-//! marker past the last of them is read. A number that equals the next verse
-//! number inside the text before it stays ambiguous: the earliest one is
-//! taken. The words are the same either way; only where one verse ends moves.
+//! searched in verse order. Where the caller knows the slide's verses (its
+//! metadata; the main text's numbers for the translation) and the text starts
+//! with one of them, ONLY those are markers (whichever of the later ones
+//! comes first) — a verse struck from a sermon or missing from a translation
+//! is stepped over, and no number outside the list ever ends a verse.
+//! Otherwise after verse N comes N + 1. A number that equals the next verse
+//! number inside the text before it is ambiguous: an occurrence after
+//! punctuation (`… prišli. 12. Na`) wins over one after a word
+//! (`v 12. mesiaci`), else the earliest. The words are the same either way;
+//! only where one verse ends can move.
+
+use presenter_core::slide::BibleSlideMetadata;
 
 /// The separator between two verses on one slide (#1039).
 pub(crate) const VERSE_SEPARATOR: &str = " ";
@@ -45,15 +50,15 @@ pub(crate) fn read_verse_text(text: &str, expected: &[u32]) -> Option<Vec<VerseS
         // A part of a split verse is always alone on its slide.
         return Some(vec![first]);
     }
-    let known = expected.contains(&first.number);
-    let last_known = expected.iter().copied().max().filter(|_| known);
+    // A list that does not name the first verse is stale: not used.
+    let known: &[u32] = if expected.contains(&first.number) {
+        expected
+    } else {
+        &[]
+    };
     let mut segments = vec![first];
-    loop {
-        let Some(current) = segments.last_mut() else {
-            break;
-        };
-        let Some((at, number, marker_len)) =
-            next_marker(&current.text, current.number, expected, last_known)
+    while let Some(current) = segments.last_mut() {
+        let Some((at, number, marker_len)) = next_marker(&current.text, current.number, known)
         else {
             break;
         };
@@ -70,23 +75,51 @@ pub(crate) fn read_verse_text(text: &str, expected: &[u32]) -> Option<Vec<VerseS
 
 /// Where the next verse starts in `text` (the verse `previous`'s text and all
 /// after it): the byte index of its ` N. ` marker, its number and the
-/// marker's length. Tries `previous + 1` first, then the later expected
-/// numbers in order; never a number past `last_known`.
-fn next_marker(
-    text: &str,
-    previous: u32,
-    expected: &[u32],
-    last_known: Option<u32>,
-) -> Option<(usize, u32, usize)> {
-    let following = previous.checked_add(1)?;
-    let gaps = expected.iter().copied().filter(|n| *n > following);
-    std::iter::once(following)
-        .chain(gaps)
-        .filter(|n| last_known.is_none_or(|last| *n <= last))
-        .find_map(|number| {
+/// marker's length. With a `known` list: whichever of its numbers after
+/// `previous` comes first in the text (a translation without verse 2 goes
+/// on at verse 3, even if verse 3 says "2. "); without: `previous + 1`.
+fn next_marker(text: &str, previous: u32, known: &[u32]) -> Option<(usize, u32, usize)> {
+    let candidates: Vec<u32> = if known.is_empty() {
+        vec![previous.checked_add(1)?]
+    } else {
+        known.iter().copied().filter(|n| *n > previous).collect()
+    };
+    candidates
+        .into_iter()
+        .filter_map(|number| {
             let marker = format!("{VERSE_SEPARATOR}{number}. ");
-            text.find(&marker).map(|at| (at, number, marker.len()))
+            marker_position(text, &marker).map(|at| (at, number, marker.len()))
         })
+        .min_by_key(|(at, _, _)| *at)
+}
+
+/// The occurrence of `marker` that most likely starts a verse: the first one
+/// right after punctuation (a verse usually ends with it, `… prišli. 12. `),
+/// else the first one at all (`v 12. mesiaci` reads as text only when a
+/// better one follows).
+fn marker_position(text: &str, marker: &str) -> Option<usize> {
+    let mut first = None;
+    for (at, _) in text.match_indices(marker) {
+        let after_punctuation = text[..at]
+            .chars()
+            .next_back()
+            .is_some_and(|c| !c.is_alphanumeric());
+        if after_punctuation {
+            return Some(at);
+        }
+        first.get_or_insert(at);
+    }
+    first
+}
+
+/// The verse numbers a slide's metadata names, in order (`14-16` → 14, 15,
+/// 16): the `expected` list of `read_verse_text`.
+pub(crate) fn metadata_verse_numbers(metadata: &BibleSlideMetadata) -> Vec<u32> {
+    metadata
+        .verses
+        .iter()
+        .flat_map(|verse| u32::from(verse.start)..=u32::from(verse.end.max(verse.start)))
+        .collect()
 }
 
 /// `16. text` / `16a. text` at the start of `text`; `None` otherwise.
@@ -154,6 +187,44 @@ mod tests {
         assert_eq!(
             read("11. V 12. mesiaci.", &[]),
             vec![seg(11, "", "V"), seg(12, "", "mesiaci.")]
+        );
+    }
+
+    #[test]
+    fn a_number_outside_the_known_verses_is_text() {
+        // Verse 2 is struck from the sermon: "2. " inside verse 1 is text.
+        assert_eq!(
+            read("1. In the 2. year 3. x", &[1, 3]),
+            vec![seg(1, "", "In the 2. year"), seg(3, "", "x")]
+        );
+        // The translation lacks verse 2: verse 3's "2. " is text too.
+        assert_eq!(
+            read("1. a 3. b 2. c 4. d", &[1, 2, 3, 4]),
+            vec![seg(1, "", "a"), seg(3, "", "b 2. c"), seg(4, "", "d")]
+        );
+    }
+
+    #[test]
+    fn a_marker_after_punctuation_wins_over_one_after_a_word() {
+        assert_eq!(
+            read("11. V 12. mesiaci prišli. 12. Na 13. deň.", &[11, 12]),
+            vec![
+                seg(11, "", "V 12. mesiaci prišli."),
+                seg(12, "", "Na 13. deň.")
+            ]
+        );
+        // Only after words: the earliest.
+        assert_eq!(
+            read("11. a 12. b 12. c", &[11, 12]),
+            vec![seg(11, "", "a"), seg(12, "", "b 12. c")]
+        );
+    }
+
+    #[test]
+    fn a_stale_list_is_not_used() {
+        assert_eq!(
+            read("5. a 6. b 9. c", &[1, 9]),
+            vec![seg(5, "", "a"), seg(6, "", "b 9. c")]
         );
     }
 

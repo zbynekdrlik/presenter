@@ -617,8 +617,9 @@ pub(crate) fn compose_bible_slides_scoped(
 }
 
 /// The live composer with the caller's labels (#851 P3): one
-/// `"{verse}. {text}"` per passage, joined by one space (#1039), a new slide when the LONGER of the main and
-/// the translation text would pass `character_limit` characters (#828). The
+/// `"{verse}. {text}"` per passage, joined by one space (#1039), a new slide
+/// when the LONGER of the main and the translation text would pass
+/// `character_limit` characters (#828). The
 /// limit is a hard maximum (#1026, reverses #434): a verse that does not fit
 /// on its own is split into the fewest parts that do (`16a. `, `16b. `, …,
 /// main and translation into the same number), each a slide of its own.
