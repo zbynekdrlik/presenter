@@ -591,7 +591,11 @@ fn a_guest_silent_past_the_release_lets_another_speaker_through_until_he_speaks_
     let release = GUEST_RELEASE.as_millis() as u64;
     let pastor = labelled(-10.0, Some(SpokenLanguage::Slovak));
     assert_eq!(
-        decide(Some(1), Some(1), &[pastor.clone(), view(Some(release), -60.0)]),
+        decide(
+            Some(1),
+            Some(1),
+            &[pastor.clone(), view(Some(release), -60.0)]
+        ),
         Decision::Stay,
         "exactly the release: still the guest's pause"
     );
@@ -608,7 +612,11 @@ fn a_guest_silent_past_the_release_lets_another_speaker_through_until_he_speaks_
         "a silent guest never silences the pastor"
     );
     assert_eq!(
-        decide(Some(0), Some(1), &[pastor.clone(), view(None, SILENCE_DBFS)]),
+        decide(
+            Some(0),
+            Some(1),
+            &[pastor.clone(), view(None, SILENCE_DBFS)]
+        ),
         Decision::Stay,
         "a guest pulpit never heard is no reason to leave a voiced mic"
     );

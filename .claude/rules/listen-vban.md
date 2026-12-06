@@ -306,7 +306,7 @@ paths:
   switched mic` (from, to, reason), ≤ 20 lines/min, the rest one summary line on the minute tick;
   a lagging input WARNs per input on power-of-two lag events. `pulpit` is NOT in the mic
   list (no status row, no recorder writer: the handhelds are recorded); `ListenService::has_source`
-  knows it while a Dante mic is published; the id is reserved (`ReservedId`).
+  knows it while a Dante mic is published; the id is reserved (`ReservedId`). **Guest first (#999, owner 6.12.2026: the guests hear the guest preacher, never his interpreter; 2.12 = 264 switches):** `decide` wraps `choose` — while the transcription's sticky guest mic (`ListenService::guest_mic`, a `watch` the supervisor's `show()` writes from `mark_guest`, #1031 round 2) is one of the inputs AND spoke within `GUEST_RELEASE` (30 s, far above an interpreter's turn), it alone is forwarded (taken at once, reason `the guest preacher's mic was chosen`, kept through every pause); a guest silent longer (sermon over, the pastor on another handheld) or never heard, or none, = `choose`. INFO `pulpit follows the guest mic` on a change. Test fixture: `replay_sermon` (2.12 shape).
 - **Dante latency (dstack#381):** `dlink_config` sets `receive_buffer_ns(RECEIVE_BUFFER_NS)` = 4 ms, so with dlink's
   default 1 ms network latency the device advertises P = 5 ms (dlink's default buffer: 12.35 ms at 96 kHz). History:
   5 ms ran 21.–23.11.2026, rolled back after 463 late packets (dlink 0.6.178's false late counts, dstack v0.6.210 #477);
