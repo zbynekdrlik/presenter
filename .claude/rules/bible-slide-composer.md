@@ -3,6 +3,10 @@ paths:
   - "crates/presenter-server/src/state/slides/compose.rs"
   - "crates/presenter-server/src/state/slides/tests.rs"
   - "crates/presenter-server/src/state/slides/verse_split.rs"
+  - "crates/presenter-server/src/state/slides/repack.rs"
+  - "crates/presenter-server/src/state/slides/repack_tests.rs"
+  - "crates/presenter-server/src/state/bible_repack.rs"
+  - "crates/presenter-ui/src/pages/bible_prepared.rs"
   - "crates/presenter-server/src/router/bible/resolve.rs"
   - "crates/presenter-ui/src/state/bible_grid.rs"
   - "crates/presenter-server/src/ai/bible_validator.rs"
@@ -138,3 +142,27 @@ translation })`, which holds the whole #828 loop. A sermon item passes its compu
 caller with its own labels calls the labelled form; never fork the loop. "(SEB)" comes from
 `presenter_core::bible::sermon::translation_short_code` (one copy for the composer and the
 sermon labels).
+
+## Re-pack saved presentations to a new limit (#1039)
+
+Owner 6.12.2026: after changing the limit, "Použiť aj na prezentácie (N)" in the Bible Settings tab
+(`data-role="repack-presentations"`, shown only after a save that CHANGED the limit: the save reads
+the stored limit first) calls `POST /bible/presentations/repack` (`{characterLimit}` optional, else
+the saved one; 1..4000 else 422). `state/bible_repack.rs` walks the ACTIVE list
+(`list_bible_presentation_summaries`, so archived are skipped) minus sermons (`sermon_date`, they
+regenerate themselves), stores a changed one through `replace_bible_presentation_slides` (one txn,
+`BibleSlidesChanged`), one INFO `presenter::bible::prepared` "bible presentation re-packed" per
+presentation. The pure half `state/slides/repack.rs` reuses the composer's `SlideDraft` (made
+`pub(super)`) and `split_verse` — never a third packing rule:
+
+- a passage = consecutive slides with the SAME main + secondary reference whose every line is a
+  verse line (`16. ` / `16a. `); anything else (emphasis, free text, a mixed slide) is kept and
+  ends the passage. A whole-chapter preview saved with per-slide references (#1028) therefore
+  never merges across slides — accepted, same as the owner's hand script.
+- `Na.`/`Nb.` parts are joined back (only lettered parts of the same number, the `…` filler of an
+  empty main part dropped), translation lines are matched by number + letter (a translation line
+  without its main line = not a verse slide).
+- an unchanged passage keeps its slides byte for byte (ids too); a changed one reuses the old ids in
+  order, the first slide's references + metadata with each slide's own `verses`.
+- `repack_tests.rs` pins word identity + ≤ limit at 7 limits and the round trip
+  (limit → 1000 → limit gives the same slides).
