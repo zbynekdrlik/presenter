@@ -4,7 +4,11 @@
 //! speaks a foreign language ([`for_the_interpreter`], #1031: the mic's
 //! `spokenLanguage` on its session decides, never a sentence's own tag, which
 //! Soniox flips in real time) — the original speaker, never the pastor's or
-//! the interpreter's own Slovak. Every sentence and tail is kept, so a mic
+//! the interpreter's own Slovak. Since #1031 round 2 the server chooses ONE
+//! mic, the guest preacher's (`guest` on its session, a sticky choice that a
+//! mic flipping between languages never gets); then the column shows only
+//! that mic and hides its sentences / tails tagged Slovak ([`shows_text`]).
+//! Every sentence and tail is kept, so a mic
 //! known later to be foreign shows its earlier text too. Closed sentences
 //! newest at the bottom (older ones dimmed, the newest 300 kept), then the open
 //! sentence: its final words normal, the live (non-final) rest lighter. The
@@ -58,14 +62,40 @@ fn mic_is_foreign(sessions: &[MicTranscription], mic_id: &str) -> bool {
         .any(|s| s.mic_id == mic_id && s.spoken_language == Some(SpokenLanguage::Foreign))
 }
 
-/// The held sentences the column shows: those of a foreign mic, in order.
+/// The mic the column follows (#1031 round 2): the guest preacher's, chosen
+/// by the server (`guest` on its session); `None` from an older server or
+/// while no mic qualifies.
+fn guest_mic(sessions: &[MicTranscription]) -> Option<&str> {
+    sessions.iter().find(|s| s.guest).map(|s| s.mic_id.as_str())
+}
+
+/// A text of `mic_id` tagged `language` is for the interpreter. With a
+/// guest mic: only that mic's, and never one tagged Slovak (the interpreter
+/// heard on the guest's handheld; an untagged one shows). Without one: the
+/// shipped per-mic rule ([`mic_is_foreign`]).
+fn shows_text(sessions: &[MicTranscription], mic_id: &str, language: Option<&str>) -> bool {
+    match guest_mic(sessions) {
+        Some(guest) => {
+            guest == mic_id
+                && language
+                    .is_none_or(|code| SpokenLanguage::from_code(code) == SpokenLanguage::Foreign)
+        }
+        None => mic_is_foreign(sessions, mic_id),
+    }
+}
+
+fn shows_sentence(sessions: &[MicTranscription], sentence: &TranscriptSentence) -> bool {
+    shows_text(sessions, &sentence.mic_id, sentence.language.as_deref())
+}
+
+/// The held sentences the column shows (see [`shows_text`]), in order.
 fn for_the_interpreter(
     sentences: &[TranscriptSentence],
     sessions: &[MicTranscription],
 ) -> Vec<TranscriptSentence> {
     sentences
         .iter()
-        .filter(|s| mic_is_foreign(sessions, &s.mic_id))
+        .filter(|s| shows_sentence(sessions, s))
         .cloned()
         .collect()
 }
@@ -79,7 +109,7 @@ fn newest_shown(
     let mut newest: Vec<TranscriptSentence> = sentences
         .iter()
         .rev()
-        .filter(|s| mic_is_foreign(sessions, &s.mic_id))
+        .filter(|s| shows_sentence(sessions, s))
         .take(count)
         .cloned()
         .collect();
@@ -125,7 +155,7 @@ fn unseen_after(
     sessions: &[MicTranscription],
     sentence: &TranscriptSentence,
 ) -> usize {
-    if following || !mic_is_foreign(sessions, &sentence.mic_id) {
+    if following || !shows_sentence(sessions, sentence) {
         unseen
     } else {
         unseen + 1
@@ -165,7 +195,7 @@ fn newest_tail<'a>(
 ) -> Option<&'a TranscriptTail> {
     tails
         .iter()
-        .filter(|tail| mic_is_foreign(sessions, &tail.mic_id))
+        .filter(|tail| shows_text(sessions, &tail.mic_id, tail.language.as_deref()))
         .max_by_key(|tail| tail.updated_at)
 }
 
@@ -243,7 +273,7 @@ fn added_since(
     let last = held.last().map(|s| s.id);
     snapshot
         .iter()
-        .filter(|s| last.is_none_or(|last| s.id > last) && mic_is_foreign(sessions, &s.mic_id))
+        .filter(|s| last.is_none_or(|last| s.id > last) && shows_sentence(sessions, s))
         .count()
 }
 
@@ -388,7 +418,7 @@ impl TranscriptModel {
             self.sessions.with(|m| {
                 let has_sentences = self
                     .sentences
-                    .with(|s| s.iter().any(|s| mic_is_foreign(m, &s.mic_id)));
+                    .with(|s| s.iter().any(|s| shows_sentence(m, s)));
                 let has_tail = self.tails.with(|t| newest_tail(t, m).is_some());
                 shows(has_sentences, has_tail, current_session(m))
             })
