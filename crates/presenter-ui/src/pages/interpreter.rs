@@ -15,17 +15,18 @@
 //! toggle waits for a Slovak suggestion in the data (spec §22.10).
 //!
 //! Data: the main live hub through the per-event `ws::passive` socket
-//! (`InterpreterTips` = the full active list, `BibleSlide` / `BibleCleared`
-//! = the wall, `BibleSuggestions` = the newest detected reference for the
-//! Bible area, #852 C4) and `GET /interpreter/tips` + `GET /bible/active-slide` on
-//! load and after every (re)connect (the hub never replays).
+//! (`InterpreterTips` = the full active list, `InterpreterPlaces` = the
+//! Bible places the GUEST named, #1042) and `GET /interpreter/tips` +
+//! `GET /interpreter/places` on load and after every (re)connect (the hub
+//! never replays). The page never follows the wall (ROZHODNUTÉ 6.12.2026):
+//! no `BibleSlide` / `BibleCleared` is read here, and what he reads in the
+//! side column is his own (`components/interpreter/reader.rs`).
 
 use crate::components::interpreter::{
-    BibleArea, BibleAreaModel, NumbersStrip, TipsArea, TipsModel, TranscriptColumn,
+    NumbersStrip, PlaceReader, PlacesList, PlacesModel, TipsArea, TipsModel, TranscriptColumn,
     TranscriptModel, TvLayout,
 };
 use crate::components::version_label::VersionLabel;
-use crate::state::bible_console_suggested::{newest_for_interpreter, HearingKey};
 use crate::state::interpreter::InterpreterLayout;
 use crate::state::interpreter_view::{can_step, parse_text_scale, step_text_scale, TEXT_SCALE_KEY};
 use crate::state::session;
@@ -45,20 +46,10 @@ pub fn InterpreterPage() -> impl IntoView {
     let layout =
         InterpreterLayout::from_param(crate::utils::window::url_param("layout").as_deref());
     let model = TipsModel::new();
-    let bible = BibleAreaModel::new();
-    // #852 C4: the newest detected reference, once per hearing.
-    let last_hearing = StoredValue::new(None::<HearingKey>);
+    let places = PlacesModel::new();
     let on_event: LiveEventHandler = Rc::new(move |event| match event {
         LiveEvent::InterpreterTips { tips, .. } => model.apply_live(tips),
-        LiveEvent::BibleSlide { output } => bible.apply_wall(output),
-        LiveEvent::BibleCleared => bible.wall_cleared(),
-        LiveEvent::BibleSuggestions { items } => {
-            let last = last_hearing.get_value();
-            if let Some((key, reference, text, note)) = newest_for_interpreter(&items, last) {
-                last_hearing.set_value(Some(key));
-                bible.show_detected(reference, text, note);
-            }
-        }
+        LiveEvent::InterpreterPlaces { items } => places.apply_live(items),
         _ => {}
     });
     let ws = use_passive_websocket("interpreter", on_event);
@@ -66,21 +57,7 @@ pub fn InterpreterPage() -> impl IntoView {
     Effect::new(move |_| {
         let _ = ws.connects.get();
         model.resync();
-        bible.resync();
-        // #852 C4: a card heard before this page (or while it was away) is
-        // no new hearing: seed the key, show nothing. A live event that came
-        // with a newer hearing keeps its own.
-        leptos::task::spawn_local(async move {
-            if let Ok(items) = crate::api::bible::suggestions().await {
-                if let Some(first) = items.first() {
-                    let _ = last_hearing.try_update_value(|last| {
-                        if last.is_none_or(|(_, at)| first.detected_at > at) {
-                            *last = Some((first.id, first.detected_at));
-                        }
-                    });
-                }
-            }
-        });
+        places.resync();
     });
     let scale = RwSignal::new(parse_text_scale(
         session::get_persistent(TEXT_SCALE_KEY).as_deref(),
@@ -90,8 +67,8 @@ pub fn InterpreterPage() -> impl IntoView {
             data-scale=move || scale.get().to_string()
             style=move || format!("--interpreter-scale: {}", scale.get())>
             {match layout {
-                InterpreterLayout::Tablet => view! { <TabletLayout model=model bible=bible /> }.into_any(),
-                InterpreterLayout::Tv => view! { <TvLayout tips=model bible=bible /> }.into_any(),
+                InterpreterLayout::Tablet => view! { <TabletLayout model=model places=places /> }.into_any(),
+                InterpreterLayout::Tv => view! { <TvLayout tips=model places=places /> }.into_any(),
             }}
             <StatusBar ws=ws scale=scale controls=layout == InterpreterLayout::Tablet />
         </div>
@@ -100,22 +77,29 @@ pub fn InterpreterPage() -> impl IntoView {
 
 /// Spec §8.2: the EN transcript (62 %) once it has something to show, then
 /// the side column (38 %; the whole page while `data-transcript="absent"`):
-/// tips, the Bible area, the numbers and names.
+/// the guest's places, tips, the numbers and names — or, while he reads a
+/// place (#1042, mockup v1 screen 2), HIS reader in their stead. The list
+/// and the tips stay mounted underneath (hidden), so nothing they hold is lost.
 #[component]
-fn TabletLayout(model: TipsModel, bible: BibleAreaModel) -> impl IntoView {
+fn TabletLayout(model: TipsModel, places: PlacesModel) -> impl IntoView {
     let transcript = TranscriptModel::new();
     let listen_ws = use_listen_websocket(Rc::new(move |message| transcript.apply(message)));
     let present = transcript.present();
+    let reading = places.reading_open();
     view! {
         <main class="interpreter__grid" data-role="interpreter-grid"
             data-transcript=move || if present.get() { "present" } else { "absent" }>
             <Show when=move || present.get()>
                 <TranscriptColumn model=transcript ws=listen_ws />
             </Show>
-            <aside class="interpreter__side" data-role="interpreter-side">
+            <aside class="interpreter__side" data-role="interpreter-side"
+                data-reading=move || reading.get().to_string()>
+                <PlacesList model=places />
                 <TipsArea model=model />
-                <BibleArea model=bible />
                 <NumbersStrip transcript=transcript />
+                <Show when=move || reading.get()>
+                    <PlaceReader model=places />
+                </Show>
             </aside>
         </main>
     }

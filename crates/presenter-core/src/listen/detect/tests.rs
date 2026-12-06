@@ -306,6 +306,7 @@ fn detection(
         heard: format!("heard at {seconds}"),
         language: Some("en".to_string()),
         numbering_may_differ: false,
+        translation: None,
         at: at(seconds),
     }
 }
@@ -631,4 +632,102 @@ fn a_low_hearing_inside_a_range_keeps_the_range() {
     low.confidence = Confidence::Low;
     list.add(&low, "slk-seb", String::new(), false);
     assert_eq!(list.items()[0].label, "Ján 3:16-18");
+}
+
+fn english_detect(detector: &mut Detector, text: &str) -> Vec<Detection> {
+    let (main, english) = (seb(), kjv());
+    let structures = Structures {
+        main: &main,
+        english: &english,
+    };
+    detector.detect(&sentence("guest", text, Some("en"), 0), structures)
+}
+
+#[test]
+fn the_translation_named_after_a_reference_rides_on_it() {
+    let found = english_detect(
+        &mut Detector::new(),
+        "Turn with me to Luke chapter 24, from verse 38, I'm reading from the NIV.",
+    );
+    assert_eq!(found.iter().map(short).collect::<Vec<_>>(), ["LUK 24:38"]);
+    assert_eq!(found[0].translation.as_deref(), Some("NIV"));
+}
+
+#[test]
+fn each_reference_takes_the_translation_next_to_it_never_past_another() {
+    let found = english_detect(
+        &mut Detector::new(),
+        "In the King James, John 3:16 says it, and Romans 8:28 in the NIV, then Psalm 23:1.",
+    );
+    let got: Vec<(String, Option<String>)> = found
+        .iter()
+        .map(|d| (short(d), d.translation.clone()))
+        .collect();
+    assert_eq!(
+        got,
+        [
+            ("JHN 3:16".to_string(), Some("KJV".to_string())),
+            ("ROM 8:28".to_string(), Some("NIV".to_string())),
+            ("PSA 23:1".to_string(), None),
+        ]
+    );
+    let plain = english_detect(
+        &mut Detector::new(),
+        "Paul writes in Romans 8:28 that all things work.",
+    );
+    assert_eq!(plain.len(), 1);
+    assert_eq!(plain[0].translation, None, "no translation was named");
+}
+
+#[test]
+fn a_sentence_naming_only_a_translation_is_read_on_its_own() {
+    assert_eq!(
+        named_translation("I'm reading from the New King James."),
+        Some("NKJV")
+    );
+    assert_eq!(
+        named_translation("This is the Message translation."),
+        Some("MSG")
+    );
+    assert_eq!(
+        named_translation("He said to them, peace be with you."),
+        None
+    );
+}
+
+#[test]
+fn a_probe_on_a_copy_leaves_the_real_memory_alone() {
+    let mut detector = Detector::new();
+    let mut probe = detector.clone();
+    assert_eq!(english_detect(&mut probe, "Open John 3").len(), 1);
+    assert!(
+        english_detect(&mut detector, "verse sixteen").is_empty(),
+        "only the probe heard John 3"
+    );
+    let relative = english_detect(&mut probe, "verse sixteen");
+    assert_eq!(relative.iter().map(short).collect::<Vec<_>>(), ["JHN 3:16"]);
+}
+
+/// Review of #1042: "the message", "amplified" and "amp" are everyday words;
+/// they name a translation only with "in / from the …" or "… translation".
+#[test]
+fn an_everyday_word_names_no_translation() {
+    let plain = english_detect(&mut Detector::new(), "The message of John 3:16 is love.");
+    assert_eq!(plain.iter().map(short).collect::<Vec<_>>(), ["JHN 3:16"]);
+    assert_eq!(plain[0].translation, None);
+    assert_eq!(named_translation("He said: the message is clear."), None);
+    assert_eq!(named_translation("Turn up the amp a little."), None);
+    let named = english_detect(
+        &mut Detector::new(),
+        "In the Message, John 3:16 reads like this.",
+    );
+    assert_eq!(named[0].translation.as_deref(), Some("MSG"));
+    assert_eq!(
+        named_translation("I'm reading from the Amplified."),
+        Some("AMP")
+    );
+    assert_eq!(
+        named_translation("The Amplified Bible says it."),
+        Some("AMP")
+    );
 }

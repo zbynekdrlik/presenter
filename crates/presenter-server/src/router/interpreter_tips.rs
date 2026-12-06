@@ -1,7 +1,8 @@
 //! Šepkár tips REST API (#852 spec §9.4), merged with one
 //! `.merge(interpreter_tips::router())` in `router.rs`:
 //! `GET|POST /interpreter/tips`, `POST /interpreter/tips/dismiss-all`,
-//! `POST /interpreter/tips/{id}/dismiss`, `POST /interpreter/tips/{id}/restore`.
+//! `POST /interpreter/tips/{id}/dismiss`, `POST /interpreter/tips/{id}/restore`;
+//! and `GET /interpreter/places` (#1042, the guest's Bible places).
 //!
 //! Repository refusals (unknown id 404, another day's restore 409) map
 //! through the central `From<anyhow::Error> for AppError`; the state-layer
@@ -31,6 +32,17 @@ pub fn router() -> Router<AppState> {
         .route("/interpreter/tips/dismiss-all", post(dismiss_all))
         .route("/interpreter/tips/{id}/dismiss", post(dismiss_tip))
         .route("/interpreter/tips/{id}/restore", post(restore_tip))
+        // #1042: the Bible places the guest named (the interpreter page reads
+        // it on load and on every reconnect; live: `InterpreterPlaces`).
+        .route("/interpreter/places", get(list_places))
+}
+
+/// `GET /interpreter/places`: the guest's places, newest first.
+#[instrument(skip(state))]
+async fn list_places(
+    State(state): State<AppState>,
+) -> Json<Vec<presenter_core::listen::places::PlaceDto>> {
+    Json(state.interpreter_places())
 }
 
 #[derive(Debug, Default, Deserialize)]

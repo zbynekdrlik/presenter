@@ -52,14 +52,12 @@ paths:
   `ai_tips::speaker_of` over the transcription status (the mic's `guest` flag, whether any mic is the
   guest's, the mic's spoken language), set on the card `add` just put first (`set_newest_speaker`; an
   unknown speaker keeps the card's old one).
-- **Wire (shared with T3's interpreter Bible area):** `/live/ws` frame
+- **Wire (the operator's console only — the interpreter has its own places since #1042, `interpreter-places.md`):** `/live/ws` frame
   `{"type":"bible_suggestions","items":[SuggestionDto…]}`, items newest first → `items[0]` is the latest
   detected reference. `SuggestionDto` (camelCase): `id, bookCode, bookNumber, book, chapter, verseStart?,
   verseEnd?, label, translationCode, confidence (low|medium|high), heard, micIds[], micLabel, language?,
   numberingMayDiffer, alreadyShown, detectedAt, expiresAt, text` (`text` = the verses in the main
-  translation, ≤ 12 verses, empty for a chapter; read by the server before the list lock). The interpreter
-  page feeds the newest card into T3's `BibleAreaModel::show_detected` ONCE per hearing
-  (`newest_for_interpreter`, key = id + `detectedAt`: a republish after an expiry or a show is no new hearing).
+  translation, ≤ 12 verses, empty for a chapter; read by the server before the list lock).
 - **UI "Návrhy AI" (`pages/bible_console/suggested.rs`, #1043 mockup v1):** `AppContext::bible_suggestions`
   (event + the operator resync's `GET /bible/suggestions`, generation-guarded). The section is always
   on screen: it carries this operator's "AI tipy" switch (a `ui-toggle`, `console-ai-tips`). The cards

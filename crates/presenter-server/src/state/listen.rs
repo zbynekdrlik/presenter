@@ -322,6 +322,8 @@ impl AppState {
             self.spawn_demand_publisher();
             // #852 C4: every closed sentence of every mic → verse suggestions.
             self.spawn_bible_suggestions_task();
+            // #1042: the guest's speech → the interpreter's Bible places.
+            self.spawn_interpreter_places_task();
         }
         started
     }

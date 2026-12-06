@@ -251,5 +251,29 @@ fn stays(judgement: Judgement) -> bool {
     judgement.foreign_share() >= STAY_FOREIGN && judgement.changes <= STAY_CHANGES
 }
 
+/// The text of `mic_id` tagged `language` is the guest's — what the
+/// interpreter's column shows AND where his Bible places come from (#1031,
+/// #1042: one rule, never two). With a chosen guest mic (`guest` on its
+/// session; on a switch the newest received, i.e. the last, wins): only
+/// that mic's, and never a text tagged Slovak (the interpreter heard on the
+/// guest's handheld; an untagged one counts). Without one: a mic whose
+/// speaker speaks a foreign language (`spokenLanguage`); unknown = no.
+pub fn interpreter_hears(
+    sessions: &[crate::listen::transcription::MicTranscription],
+    mic_id: &str,
+    language: Option<&str>,
+) -> bool {
+    match sessions.iter().rev().find(|s| s.guest) {
+        Some(guest) => {
+            guest.mic_id == mic_id
+                && language
+                    .is_none_or(|code| SpokenLanguage::from_code(code) == SpokenLanguage::Foreign)
+        }
+        None => sessions
+            .iter()
+            .any(|s| s.mic_id == mic_id && s.spoken_language == Some(SpokenLanguage::Foreign)),
+    }
+}
+
 #[cfg(test)]
 mod tests;

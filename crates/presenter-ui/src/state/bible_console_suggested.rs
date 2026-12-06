@@ -50,34 +50,6 @@ pub fn suggestion_key(item: &SuggestionDto) -> String {
     )
 }
 
-/// What identifies one hearing of a card: a republished list (an expiry, a
-/// show that marked it) must not show the same hearing again.
-pub type HearingKey = (u64, chrono::DateTime<chrono::Utc>);
-
-/// The interpreter's Bible area (#852 T3 seam `show_detected`): the newest
-/// card when it is a NEW hearing since `last`, as (reference with the
-/// translation's short code, text in the main translation, the §7.3 note).
-pub fn newest_for_interpreter(
-    items: &[SuggestionDto],
-    last: Option<HearingKey>,
-) -> Option<(HearingKey, String, String, Option<String>)> {
-    let newest = items.first()?;
-    let key = (newest.id, newest.detected_at);
-    if last == Some(key) {
-        return None;
-    }
-    let short = presenter_core::bible::sermon::translation_short_code(&newest.translation_code);
-    let note = newest
-        .numbering_may_differ
-        .then(|| NUMBERING_NOTE.to_string());
-    Some((
-        key,
-        format!("{} ({short})", newest.label),
-        newest.text.clone(),
-        note,
-    ))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -135,24 +107,6 @@ mod tests {
             heard_line(&item(Some((16, 16)))),
             "počul som: „…turn with me to John three sixteen…“ (mic 1)"
         );
-    }
-
-    #[test]
-    fn the_interpreter_gets_each_new_hearing_once_with_its_note() {
-        let mut card = item(Some((16, 16)));
-        let (key, reference, text, note) = newest_for_interpreter(&[card.clone()], None).unwrap();
-        assert_eq!(reference, "Ján 3:16 (SEB)");
-        assert_eq!(text, "Lebo tak Boh miloval svet");
-        assert_eq!(note, None);
-        // The same hearing republished (marked shown, an expiry): nothing.
-        card.already_shown = true;
-        assert!(newest_for_interpreter(&[card.clone()], Some(key)).is_none());
-        // Heard again, now with differing numbering: shown again, with the note.
-        card.detected_at += chrono::Duration::seconds(5);
-        card.numbering_may_differ = true;
-        let (_, _, _, note) = newest_for_interpreter(&[card], Some(key)).unwrap();
-        assert_eq!(note.as_deref(), Some(NUMBERING_NOTE));
-        assert!(newest_for_interpreter(&[], None).is_none());
     }
 
     #[test]

@@ -29,8 +29,9 @@ pub(super) enum Kind {
     /// belongs to a book before it.
     Stop,
     /// A translation's name (`King James`): neither a book nor a number
-    /// around it belongs to a reference.
-    Barrier,
+    /// around it belongs to a reference. Carries its short label (`KJV`,
+    /// #1042: the interpreter's place shows which translation was read).
+    Barrier(&'static str),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -143,37 +144,66 @@ fn is_mark(c: char) -> bool {
 
 /// Translation names (spec §22.8): "King James", "Amplified (classic)",
 /// NKJV / NIV / ESV / NLT / "the Message" — never a book, never a number's
-/// book. Each entry is a run of folded words; the longest match wins.
-const TRANSLATION_NAMES: &[&[&str]] = &[
-    &["new", "king", "james", "version"],
-    &["new", "king", "james"],
-    &["king", "james", "version"],
-    &["king", "james"],
-    &["amplified", "classic"],
-    &["amplified", "bible"],
-    &["amplified"],
-    &["new", "international", "version"],
-    &["english", "standard", "version"],
-    &["new", "living", "translation"],
-    &["new", "american", "standard"],
-    &["the", "message"],
-    &["passion", "translation"],
-    &["nkjv"],
-    &["kjv"],
-    &["niv"],
-    &["esv"],
-    &["nlt"],
-    &["nasb"],
-    &["amp"],
-    &["tpt"],
+/// book. Each entry is a run of folded words and the short label the
+/// interpreter's place shows (#1042); the longest match wins (the list is
+/// ordered longest first within a family).
+const TRANSLATION_NAMES: &[(&[&str], &str)] = &[
+    (&["new", "king", "james", "version"], "NKJV"),
+    (&["new", "king", "james"], "NKJV"),
+    (&["king", "james", "version"], "KJV"),
+    (&["king", "james"], "KJV"),
+    (&["amplified", "classic"], "AMPC"),
+    (&["amplified", "bible"], "AMP"),
+    (&["amplified"], "AMP"),
+    (&["new", "international", "version"], "NIV"),
+    (&["english", "standard", "version"], "ESV"),
+    (&["new", "living", "translation"], "NLT"),
+    (&["new", "american", "standard"], "NASB"),
+    (&["the", "message"], "MSG"),
+    (&["passion", "translation"], "TPT"),
+    (&["nkjv"], "NKJV"),
+    (&["kjv"], "KJV"),
+    (&["niv"], "NIV"),
+    (&["esv"], "ESV"),
+    (&["nlt"], "NLT"),
+    (&["nasb"], "NASB"),
+    (&["amp"], "AMP"),
+    (&["tpt"], "TPT"),
 ];
 
-/// Replace every translation name by one [`Kind::Barrier`].
+/// Names that are also everyday words ("the message of the cross", "an
+/// amplified voice"): still a barrier, but a LABEL only when the words around
+/// say it is a translation (review of #1042) — see [`names_a_translation`].
+const EVERYDAY_NAMES: &[&[&str]] = &[&["the", "message"], &["amplified"], &["amp"]];
+/// A word right before the name (past one "the") that makes it a translation.
+const BEFORE_A_TRANSLATION: &[&str] = &["in", "from", "per", "using"];
+/// A word right after the name that makes it a translation.
+const AFTER_A_TRANSLATION: &[&str] = &["translation", "version", "bible", "paraphrase", "classic"];
+
+/// An everyday-word name at `index..end` names a translation here: "in the
+/// Message", "from the Amplified", "the Message translation".
+fn names_a_translation(tokens: &[Token], index: usize, end: usize) -> bool {
+    let mut before = index.checked_sub(1).and_then(|at| tokens.get(at));
+    if before.and_then(Token::word) == Some("the") {
+        before = index.checked_sub(2).and_then(|at| tokens.get(at));
+    }
+    let before = before
+        .and_then(Token::word)
+        .is_some_and(|word| BEFORE_A_TRANSLATION.contains(&word));
+    let after = tokens
+        .get(end)
+        .and_then(Token::word)
+        .is_some_and(|word| AFTER_A_TRANSLATION.contains(&word));
+    before || after
+}
+
+/// Replace every translation name by one [`Kind::Barrier`] carrying its
+/// label (an empty label: an everyday word, see [`EVERYDAY_NAMES`]).
 pub(super) fn mask_translations(tokens: Vec<Token>) -> Vec<Token> {
     let mut out = Vec::with_capacity(tokens.len());
     let mut index = 0;
     while index < tokens.len() {
-        let matched = TRANSLATION_NAMES.iter().find(|name| {
+        let matched = TRANSLATION_NAMES.iter().find(|(name, _)| {
             name.iter().enumerate().all(|(offset, want)| {
                 tokens
                     .get(index + offset)
@@ -182,10 +212,16 @@ pub(super) fn mask_translations(tokens: Vec<Token>) -> Vec<Token> {
             })
         });
         match matched {
-            Some(name) => {
+            Some((name, label)) => {
                 let last = index + name.len() - 1;
+                let everyday = EVERYDAY_NAMES.contains(name);
+                let label = if everyday && !names_a_translation(&tokens, index, last + 1) {
+                    ""
+                } else {
+                    label
+                };
                 out.push(Token {
-                    kind: Kind::Barrier,
+                    kind: Kind::Barrier(label),
                     start: tokens[index].start,
                     end: tokens[last].end,
                 });

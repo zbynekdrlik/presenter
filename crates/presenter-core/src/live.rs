@@ -121,6 +121,13 @@ pub enum LiveEvent {
     BibleSuggestions {
         items: Vec<crate::listen::detect::suggestions::SuggestionDto>,
     },
+    /// #1042: the Bible places the GUEST named, for the interpreter's screen
+    /// — the FULL list (newest first, at most `MAX_PLACES`), published on
+    /// every change (a new or refined place, an open sentence's guess, a
+    /// translation named, an expiry). Full-list semantics.
+    InterpreterPlaces {
+        items: Vec<crate::listen::places::PlaceDto>,
+    },
     /// #1043: who needs the live transcript — the operators with AI tips on
     /// today, the open interpreter screens, and whether it runs. Published
     /// on every change, the midnight reset of every switch included.

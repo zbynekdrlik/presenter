@@ -16,12 +16,26 @@ const CACHED_CHAPTERS: usize = 30;
 /// The most cross-references the server answers for a verse.
 const MAX_CROSS_REFERENCES: u32 = 500;
 
+/// A chapter next to another (`prev` / `next` of the answer).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChapterPlace {
+    pub book_code: String,
+    pub chapter: u16,
+}
+
 /// One chapter of one translation, as the reader shows it.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct ChapterText {
     /// The name this translation gives the book.
     pub book: String,
     pub verses: Vec<StudyVerse>,
+    /// The chapters before and after, across book bounds (the interpreter's
+    /// reader walks them, #1042; the study page has its own structures).
+    #[serde(default)]
+    pub prev: Option<ChapterPlace>,
+    #[serde(default)]
+    pub next: Option<ChapterPlace>,
 }
 
 /// Every verse of a chapter. An empty `verses` = this translation does not
@@ -268,6 +282,8 @@ mod tests {
         let text = ChapterText {
             book: "Ján".to_string(),
             verses: Vec::new(),
+            prev: None,
+            next: None,
         };
         for chapter in 0..30 {
             cache.put(format!("k{chapter}"), text.clone());
@@ -284,6 +300,8 @@ mod tests {
         let text = |book: &str| ChapterText {
             book: book.to_string(),
             verses: Vec::new(),
+            prev: None,
+            next: None,
         };
         cache.put("k".to_string(), text("a"));
         cache.put("k".to_string(), text("b"));

@@ -88,24 +88,16 @@ paths:
   `data-transcript="absent"` makes the side column the whole page; every area is a slot of
   `TabletLayout`, never a second page. `?layout=tv` (`components/interpreter/tv.rs`, spec §8.3) shares
   the page's models and sockets: newest 2 tips younger than 5 min (`interpreter_view::tv_tips`, a
-  TV-side filter), the last 3 sentences + the open one, the Bible area — and NO button (pinned).
+  TV-side filter), the last 3 sentences + the open one, the guest's newest places (#1042) — and NO button (pinned).
 - **C5a (#852 lane T3):** ⏸ Pauza = `TranscriptModel::frozen` (a copy of the list + tail shown while
   the model keeps applying events and counting "N nové"; scrolling is ignored while paused; ▶ /
   "Naživo" resume and scroll after the next frame). A− / A+ = `--interpreter-scale` on the root from
   `interpreter_view::TEXT_SCALES`, stored per device through `state::session::*_persistent` (never
   throws); every TEXT size reads `calc(<px> * var(--interpreter-scale, 1))`, the controls (buttons,
-  status bar) keep theirs. Bible area (`bible_area.rs`): the wall's `BibleSlide` (main translation
-  text from the server's DB read) + `GET /bible/active-slide` on load / reconnect (`FetchGuard`; an
-  empty answer = a clear missed while away → `demote_wall`), 5 min from arrival (a read-back is
-  "shown" at its `triggered_at`, so an old wall verse never takes the place; tablet vs server clock
-  skew shortens or lengthens that, accepted), a `BibleCleared` keeps the verse but lets a detected
-  reference replace it (`takes_place`). **The detected-reference seam is
-  `BibleAreaModel::show_detected(reference, text, note)`** — the verse detection (T4) calls it with
-  the resolved label, its main-translation text and the §7.3 "číslovanie sa môže líšiť" line when
-  it applies; nothing else is wired. "Čísla a mená" = `interpreter_strip::numbers_and_names` over
+  status bar) keep theirs. The wall-driven Bible area (`bible_area.rs`, `show_detected`) is GONE (#1042: the interpreter never sees the wall); the side column's Bible part is the guest's places + his own reader (`.claude/rules/interpreter-places.md`). "Čísla a mená" = `interpreter_strip::numbers_and_names` over
   the newest 3 closed sentences (digits, English number words → digits, a lone "one" only after a
   reference word or a name, capitalised words that are not the sentence's first word). Portrait
-  tablet: `display: contents` on the side column puts tips / transcript / Bible / numbers in one grid,
+  tablet: `display: contents` on the side column puts tips / transcript / places (or the reader) / numbers in one grid,
   the tips fold with `interpreter-tips-collapse` (shown only there). The TV shows 2 closed sentences +
   the open one. The EN / EN+SK / SK toggle is NOT built: no Slovak suggestion exists in the data yet
   (spec §22.10).

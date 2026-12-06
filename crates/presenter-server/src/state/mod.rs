@@ -50,6 +50,7 @@ mod cache_manager;
 mod companion;
 mod companion_manager;
 mod integrations;
+pub(crate) mod interpreter_places;
 pub(crate) mod interpreter_tips;
 mod listen;
 mod listen_transcription;
@@ -247,6 +248,8 @@ pub struct AppState {
     playback: crate::playback::PlaybackSync,
     /// #852: šepkár tips — clock, rate limiter, last published list.
     interpreter_tips: interpreter_tips::InterpreterTipsState,
+    /// #1042: the Bible places the guest named, for the interpreter.
+    interpreter_places: interpreter_places::SharedPlaces,
     /// #852 C1a: the VBAN microphones (`listen.mics`) + `/listen/status`.
     listen: crate::listen::ListenService,
     /// #771: how this process booted. In [`StartupMode::Validate`] the
@@ -429,6 +432,7 @@ impl AppState {
             stream_font_rederive_lock: Arc::new(tokio::sync::Mutex::new(())),
             playback: crate::playback::PlaybackSync::new(),
             interpreter_tips: interpreter_tips::InterpreterTipsState::new(),
+            interpreter_places: interpreter_places::SharedPlaces::default(),
             listen: crate::listen::ListenService::new(),
             startup_mode,
         };

@@ -84,6 +84,10 @@ pub struct Detection {
     /// §7.3: read in KJV numbering and the main translation's chapter has
     /// another verse count (or no such chapter / verse).
     pub numbering_may_differ: bool,
+    /// The translation named with it in the same sentence (`NIV`, `KJV`;
+    /// #1042): the nearest name after the reference, else before it — never
+    /// one past another reference.
+    pub translation: Option<String>,
     pub at: DateTime<Utc>,
 }
 
@@ -103,8 +107,9 @@ struct Carried {
     at: DateTime<Utc>,
 }
 
-/// The per-mic state of the detection.
-#[derive(Debug, Default)]
+/// The per-mic state of the detection. `Clone`: an open sentence is probed
+/// on a copy, so the real memory and carry see only closed sentences (#1042).
+#[derive(Debug, Default, Clone)]
 pub struct Detector {
     memory: BTreeMap<String, Memory>,
     carried: BTreeMap<String, Carried>,
@@ -165,14 +170,19 @@ impl Detector {
             }
             index += 1;
         }
-        found
+        let mut kept: Vec<Hit> = found
             .into_iter()
             // A reference wholly inside the carried part was heard with it.
             .filter(|hit| hit.span.1 > boundary)
             .filter_map(|mut hit| {
                 finish(&mut hit, structures, structure, slovak)?;
-                Some(hit.into_detection(sentence))
+                Some(hit)
             })
+            .collect();
+        // Only the references kept take a translation's name.
+        name_translations(&tokens, &mut kept);
+        kept.into_iter()
+            .map(|hit| hit.into_detection(sentence))
             .collect()
     }
 
@@ -285,6 +295,7 @@ struct Hit {
     /// Byte span in the sentence.
     span: (usize, usize),
     numbering_may_differ: bool,
+    translation: Option<&'static str>,
 }
 
 impl Hit {
@@ -299,6 +310,7 @@ impl Hit {
             heard: heard_around(&sentence.text, self.span),
             language: sentence.language.clone(),
             numbering_may_differ: self.numbering_may_differ,
+            translation: self.translation.map(str::to_string),
             at: sentence.at,
         }
     }
@@ -335,7 +347,71 @@ fn bind(book: &ParsedQuery, spec: Spec, structure: &Versification) -> Option<Hit
         confidence: Confidence::Medium,
         span: (0, 0),
         numbering_may_differ: false,
+        translation: None,
     })
+}
+
+/// The translation names of a sentence with their byte spans, in order.
+fn translation_names(tokens: &[Token]) -> Vec<(usize, usize, &'static str)> {
+    tokens
+        .iter()
+        .filter_map(|token| match token.kind {
+            // an everyday word ("the message of …") names nothing
+            self::tokens::Kind::Barrier(label) if !label.is_empty() => {
+                Some((token.start, token.end, label))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// Give each hit (in the order said) the translation named next to it: the
+/// first name after it and before the next hit, else the last name before it
+/// and after the previous hit (#1042: "Luke 24:38, I'm reading from the NIV",
+/// "in the King James, John 3:16").
+fn name_translations(tokens: &[Token], hits: &mut [Hit]) {
+    let names = translation_names(tokens);
+    if names.is_empty() {
+        return;
+    }
+    let spans: Vec<(usize, usize)> = hits.iter().map(|hit| hit.span).collect();
+    // First the name after each reference; a name taken that way is never
+    // also the name BEFORE the next one.
+    let after: Vec<Option<usize>> = spans
+        .iter()
+        .enumerate()
+        .map(|(index, span)| {
+            let next_start = spans.get(index + 1).map_or(usize::MAX, |next| next.0);
+            names
+                .iter()
+                .position(|(start, _, _)| *start >= span.1 && *start < next_start)
+        })
+        .collect();
+    for (index, hit) in hits.iter_mut().enumerate() {
+        let previous_end = index
+            .checked_sub(1)
+            .and_then(|before| spans.get(before))
+            .map_or(0, |span| span.1);
+        let before = names
+            .iter()
+            .enumerate()
+            .rev()
+            .find(|(name, (start, end, _))| {
+                *end <= hit.span.0 && *start >= previous_end && !after.contains(&Some(*name))
+            });
+        let chosen = after[index]
+            .and_then(|name| names.get(name))
+            .or(before.map(|(_, name)| name));
+        hit.translation = chosen.map(|(_, _, label)| *label);
+    }
+}
+
+/// The first translation named in a text (`"I'm reading from the NIV."` →
+/// `NIV`); a sentence that names one without a reference (#1042).
+pub fn named_translation(text: &str) -> Option<&'static str> {
+    translation_names(&mask_translations(numbers::spoken_numbers(lex(text))))
+        .first()
+        .map(|(_, _, label)| *label)
 }
 
 /// The main translation's name for the book and the §7.3 numbering check;
@@ -427,7 +503,7 @@ pub(crate) fn debug_tokens(text: &str) -> Vec<String> {
             Kind::Comma => ",".into(),
             Kind::Range => "-".into(),
             Kind::Stop => "|".into(),
-            Kind::Barrier => "<tr>".into(),
+            Kind::Barrier(_) => "<tr>".into(),
         })
         .collect()
 }

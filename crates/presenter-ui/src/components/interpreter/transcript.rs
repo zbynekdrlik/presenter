@@ -31,7 +31,6 @@
 
 use crate::ws::passive::PassiveWsState;
 use leptos::prelude::*;
-use presenter_core::listen::language::SpokenLanguage;
 use presenter_core::listen::transcription::{MicTranscription, OffReason, TranscriptionState};
 use presenter_core::listen::ws::{
     ListenWsMessage, TranscriptSentence, TranscriptSnapshot, TranscriptTail,
@@ -52,41 +51,12 @@ type Parts = (
     Vec<MicTranscription>,
 );
 
-/// The mic's text is for the interpreter (#1031): its session says its
-/// speaker speaks a foreign language. A mic of unknown language (too few
-/// words yet, a Dante mic with no transcript, an older server) or with no
-/// session shows nothing.
-fn mic_is_foreign(sessions: &[MicTranscription], mic_id: &str) -> bool {
-    sessions
-        .iter()
-        .any(|s| s.mic_id == mic_id && s.spoken_language == Some(SpokenLanguage::Foreign))
-}
-
-/// The mic the column follows (#1031 round 2): the guest preacher's, chosen
-/// by the server (`guest` on its session); `None` from an older server or
-/// while no mic qualifies. On a switch the server sends the new guest first,
-/// so for a moment two sessions say so: the newest received (last) wins.
-fn guest_mic(sessions: &[MicTranscription]) -> Option<&str> {
-    sessions
-        .iter()
-        .rev()
-        .find(|s| s.guest)
-        .map(|s| s.mic_id.as_str())
-}
-
-/// A text of `mic_id` tagged `language` is for the interpreter. With a
-/// guest mic: only that mic's, and never one tagged Slovak (the interpreter
-/// heard on the guest's handheld; an untagged one shows). Without one: the
-/// shipped per-mic rule ([`mic_is_foreign`]).
+/// A text of `mic_id` tagged `language` is for the interpreter: the ONE
+/// rule in core (`guest_mic::interpreter_hears`, #1031), shared with the
+/// server's Bible places (#1042) — the guest's chosen mic without its
+/// Slovak-tagged text, else a mic whose speaker speaks a foreign language.
 fn shows_text(sessions: &[MicTranscription], mic_id: &str, language: Option<&str>) -> bool {
-    match guest_mic(sessions) {
-        Some(guest) => {
-            guest == mic_id
-                && language
-                    .is_none_or(|code| SpokenLanguage::from_code(code) == SpokenLanguage::Foreign)
-        }
-        None => mic_is_foreign(sessions, mic_id),
-    }
+    presenter_core::listen::guest_mic::interpreter_hears(sessions, mic_id, language)
 }
 
 fn shows_sentence(sessions: &[MicTranscription], sentence: &TranscriptSentence) -> bool {
@@ -564,6 +534,7 @@ mod tests {
     use super::*;
     use chrono::{DateTime, TimeZone, Utc};
     use presenter_core::listen::guest_mic::{GuestMicChoice, MicSample};
+    use presenter_core::listen::language::SpokenLanguage;
 
     fn at(second: u32) -> DateTime<Utc> {
         Utc.with_ymd_and_hms(2026, 11, 22, 9, 30, second)
@@ -743,9 +714,12 @@ mod tests {
             [1, 4],
             "the guest's mic in full, nothing of the interpreter's"
         );
-        assert!(mic_is_foreign(&sessions, "dante-mic-1"));
-        assert!(!mic_is_foreign(&sessions, "dante-mic-2"));
-        assert!(!mic_is_foreign(&sessions, "guest"), "a mic with no session");
+        assert!(shows_text(&sessions, "dante-mic-1", None));
+        assert!(!shows_text(&sessions, "dante-mic-2", None));
+        assert!(
+            !shows_text(&sessions, "guest", None),
+            "a mic with no session"
+        );
 
         let mut slovak_tail = tail("Milosť", " a", 2);
         slovak_tail.mic_id = "dante-mic-2".into();
@@ -1033,9 +1007,8 @@ mod tests {
                 ..speaking("dante-mic-3", Some(SpokenLanguage::Foreign))
             },
         );
-        assert_eq!(
-            guest_mic(&switching),
-            Some("dante-mic-3"),
+        assert!(
+            shows_text(&switching, "dante-mic-3", None),
             "the new guest, sent before the old one is cleared, wins"
         );
         assert_eq!(unseen_after(0, false, &sessions, &held[1]), 0);

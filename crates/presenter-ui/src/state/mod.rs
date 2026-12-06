@@ -13,6 +13,7 @@ pub mod bible_translations;
 pub mod global_keys;
 pub mod guest;
 pub mod interpreter;
+pub mod interpreter_places;
 pub mod interpreter_strip;
 pub mod interpreter_view;
 pub mod keyboard_inset;
