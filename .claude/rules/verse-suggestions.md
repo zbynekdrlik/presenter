@@ -5,6 +5,11 @@ paths:
   - "crates/presenter-server/src/state/bible_suggestions/**"
   - "crates/presenter-ui/src/pages/bible_console/suggested.rs"
   - "crates/presenter-ui/src/state/bible_console_suggested.rs"
+  - "crates/presenter-ui/src/state/bible_console_tips.rs"
+  - "crates/presenter-ui/styles/bible_suggestions.css"
+  - "crates/presenter-core/src/listen/ai_tips.rs"
+  - "crates/presenter-server/src/state/ai_tips.rs"
+  - "crates/presenter-server/src/router/ai_tips.rs"
   - "tests/e2e/bible-suggestions.spec.ts"
   - "tests/e2e/bible-suggestions-typing.spec.ts"
   - "tests/e2e/fixtures/listen/soniox-verse.jsonl"
@@ -33,8 +38,8 @@ paths:
   whose chapter's verse count differs in the main translation (or is missing there) carries
   `numberingMayDiffer` → the card's "číslovanie sa môže líšiť". The card's book name is the main
   translation's.
-- **The list (core `suggestions.rs`):** newest first, ≤ 10, a card lives 180 s after its passage was LAST
-  heard; an overlapping passage refreshes its card (same id); another mic within 20 s = `high`. A passage
+- **The list (core `suggestions.rs`):** a service's HISTORY (#1043): newest first, ≤ 30, a card lives 3 h
+  after its passage was LAST heard; an overlapping passage refreshes its card (same id); another mic within 20 s = `high`. A passage
   on the wall today is marked `alreadyShown` (at add time from "Táto bohoslužba" AND the passage on the wall now — a sermon slide is never in that list —, and by
   `record_shown_verse` → `mark_suggestions_shown` for EVERY show, a sermon slide too: `ShownVerse::of_broadcast`, SNV 29.11 Hosea 4:6), never repeated.
 - **Server (`state/bible_suggestions.rs`):** ONE task from `start_listen` (never validate mode) subscribes
@@ -42,7 +47,11 @@ paths:
   5 s. Structures cached (`StructureCache`, re-read on a main-translation change or after 10 min; no main
   stored → the first installed `slk-*`). Every detection = one INFO `presenter::listen::suggest` "verse
   reference heard" (mic, code/chapter/verses, confidence, `heard` quoted). Every change publishes
-  `LiveEvent::BibleSuggestions { items }` (FULL list); `GET /bible/suggestions` = the same list.
+  `LiveEvent::BibleSuggestions { items }` (FULL list); `GET /bible/suggestions` = the same list. Each
+  detection names its speaker (`speaker`: guest / interpreter / preacher, `#[serde(default)]`): core
+  `ai_tips::speaker_of` over the transcription status (the mic's `guest` flag, whether any mic is the
+  guest's, the mic's spoken language), set on the card `add` just put first (`set_newest_speaker`; an
+  unknown speaker keeps the card's old one).
 - **Wire (shared with T3's interpreter Bible area):** `/live/ws` frame
   `{"type":"bible_suggestions","items":[SuggestionDto…]}`, items newest first → `items[0]` is the latest
   detected reference. `SuggestionDto` (camelCase): `id, bookCode, bookNumber, book, chapter, verseStart?,
@@ -51,14 +60,30 @@ paths:
   translation, ≤ 12 verses, empty for a chapter; read by the server before the list lock). The interpreter
   page feeds the newest card into T3's `BibleAreaModel::show_detected` ONCE per hearing
   (`newest_for_interpreter`, key = id + `detectedAt`: a republish after an expiry or a show is no new hearing).
-- **UI "Návrhy AI" (`pages/bible_console/suggested.rs`):** `AppContext::bible_suggestions` (event + the
-  operator resync's `GET /bible/suggestions`, generation-guarded). Hidden only while empty — NEVER
-  because the field has text (#1024, owner 2.12.2026: he types a verse exactly when the hint helps;
-  `bible-suggestions-typing.spec.ts`, list routed in); a tap = a `Picked` with the card's `translationCode` as `main` (like a "Táto bohoslužba" chip,
+- **UI "Návrhy AI" (`pages/bible_console/suggested.rs`, #1043 mockup v1):** `AppContext::bible_suggestions`
+  (event + the operator resync's `GET /bible/suggestions`, generation-guarded). The section is always
+  on screen: it carries this operator's "AI tipy" switch (a `ui-toggle`, `console-ai-tips`). The cards
+  show only while the switch is ON — NEVER hidden because the field has text (#1024, owner 2.12.2026:
+  he types a verse exactly when the hint helps; `bible-suggestions-typing.spec.ts`, list routed in,
+  switch clicked on first). A card = label, speaker chip (`console-suggestion-source`, else the mic),
+  "pred N s/min/h" (a 15 s clock), the passage text (2 lines, `console-suggestion-text`), "už bolo na
+  stene", the heard line; cards heard > 30 min ago fold under `<details>` "Staršie návrhy (N)"
+  (`state/bible_console_tips.rs`, pure); a tap = a `Picked` with the card's `translationCode` as `main` (like a "Táto bohoslužba" chip,
   `rebase` renames it) — PREVIEW only; only ZOBRAZIŤ sends; auto-show stays OFF. Desktop `order: 6` under
   the bar, before "Táto bohoslužba".
 - **E2E (`bible-suggestions.spec.ts`):** its own server + fake Soniox with `soniox-verse.jsonl`, the real
-  VBAN sender; asserts no `/bible/trigger*` POST before ZOBRAZIŤ and exactly one after.
+  VBAN sender; asserts no `/bible/trigger*` POST before ZOBRAZIŤ and exactly one after, and (#1043) no
+  fake connection while the switch is off, the card's speaker / time / text once on, `off:noDemand` after
+  switching off.
+- **AI tipy switch (#1043, owner 6.12.2026 "v noci resetovať na vypnuté"):** per operator = per browser
+  (`presenter.aiTips.operator` in localStorage, a v4 uuid), default OFF. Server row `listen.aiTips`
+  `{day, operators}` (core `ai_tips.rs`: an id counts only while `day == today`, so EVERY switch is off
+  after the server's local midnight without a write; ≤ 32 operators, id 8–64 `[A-Za-z0-9-]`, else 422).
+  `GET|PUT /bible/suggestions/tips` (`router/ai_tips.rs`, `state/ai_tips.rs`: save lock, audit row,
+  INFO `AI tips switched`, the answer after the supervisor decided). The view
+  `TranscriptionDemand {day, tipsOperators, interpreterScreens, needed, active}` rides
+  `LiveEvent::TranscriptionDemand` (one forwarding task from `start_listen`) and the operator resync;
+  the line under the switch is `demand_line`. The dev deploy deletes `listen.aiTips`.
 - **False positives are the main risk (review of the lane):** a spoken chapter ALONE before a word is
   speech ("Ján dva roky", "Mark one thing", "John two weeks ago") — it counts only at a pause (stop, comma,
   end, translation name) or with a keyword / `:` / `,`; a bare pair followed by another number is counting

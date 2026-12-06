@@ -188,13 +188,17 @@ test("the owner switches the guest transcription on in Settings", async ({ brows
   expect(status.keyConfigured).toBe(true);
   expect(status.model).toBe("stt-rt-v6");
 
-  // auto runs at every service (#852 T1): armed, it connects on the first
-  // voiced frame; the three choices show today's mode
+  // #1043: nobody needs the transcript yet (no interpreter screen, no
+  // operator's AI tips), so nothing runs and the line says why
   const line = section.locator('[data-role="listen-transcription-line"]');
-  await expect(section.locator('[data-role="listen-transcription-state"]')).toHaveAttribute(
-    "data-state",
-    "armed",
-  );
+  const state = section.locator('[data-role="listen-transcription-state"]');
+  await expect(line).toContainText("Prepis nikto nepotrebuje");
+  await expect(state).toHaveAttribute("data-state", "off");
+  // an interpreter screen opens: auto runs at every service (#852 T1), armed,
+  // it connects on the first voiced frame; the three choices show today's mode
+  const interpreter = await openPage(browser, TABLET_1180, "/ui/interpreter", errors);
+  await expect(state).toHaveAttribute("data-state", "armed");
+  await expect.poll(async () => (await transcription(page)).mics.map((m) => m.state)).toEqual(["armed"]);
   await expect(line).toContainText("/ 30 min dnes");
   const auto = section.locator('[data-role="listen-session-auto"]');
   await expect(auto).toHaveAttribute("aria-pressed", "true");
@@ -224,6 +228,7 @@ test("the owner switches the guest transcription on in Settings", async ({ brows
   });
   expect(fit.scrollWidth).toBeLessThanOrEqual(fit.clientWidth);
 
+  await interpreter.context().close();
   await page.context().close();
   await phone.context().close();
   expect(errors).toEqual([]);

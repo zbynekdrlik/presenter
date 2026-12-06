@@ -30,11 +30,11 @@ pub fn heard_line(item: &SuggestionDto) -> String {
     format!("počul som: „{}“ ({})", item.heard, item.mic_label)
 }
 
-/// The card's key: a refreshed card (new words heard, now shown, fused)
-/// renders again.
+/// The card's key: a refreshed card (new words heard, now shown, fused, a
+/// new text or speaker, #1043) renders again.
 pub fn suggestion_key(item: &SuggestionDto) -> String {
     format!(
-        "{}:{}:{:?}:{}:{}:{}:{}:{:?}-{:?}",
+        "{}:{}:{:?}:{}:{}:{}:{}:{:?}-{:?}:{:?}:{}",
         item.id,
         item.label,
         item.confidence,
@@ -43,7 +43,9 @@ pub fn suggestion_key(item: &SuggestionDto) -> String {
         item.mic_label,
         item.numbering_may_differ,
         item.verse_start,
-        item.verse_end
+        item.verse_end,
+        item.speaker,
+        item.text
     )
 }
 
@@ -106,6 +108,7 @@ mod tests {
             already_shown: false,
             detected_at: at,
             expires_at: at,
+            speaker: None,
         }
     }
 
