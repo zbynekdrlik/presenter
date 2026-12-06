@@ -116,6 +116,11 @@ pub struct MicTranscription {
     /// only a foreign mic's text. Absent from an older server.
     #[serde(default)]
     pub spoken_language: Option<SpokenLanguage>,
+    /// The interpreter's column follows this mic: the guest preacher's,
+    /// chosen by [`crate::listen::guest_mic::GuestMicChoice`] (#1031 round
+    /// 2). At most one session says so; `false` from an older server.
+    #[serde(default)]
+    pub guest: bool,
 }
 
 impl OffReason {

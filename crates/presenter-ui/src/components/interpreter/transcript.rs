@@ -4,7 +4,11 @@
 //! speaks a foreign language ([`for_the_interpreter`], #1031: the mic's
 //! `spokenLanguage` on its session decides, never a sentence's own tag, which
 //! Soniox flips in real time) — the original speaker, never the pastor's or
-//! the interpreter's own Slovak. Every sentence and tail is kept, so a mic
+//! the interpreter's own Slovak. Since #1031 round 2 the server chooses ONE
+//! mic, the guest preacher's (`guest` on its session, a sticky choice that a
+//! mic flipping between languages never gets); then the column shows only
+//! that mic and hides its sentences / tails tagged Slovak ([`shows_text`]).
+//! Every sentence and tail is kept, so a mic
 //! known later to be foreign shows its earlier text too. Closed sentences
 //! newest at the bottom (older ones dimmed, the newest 300 kept), then the open
 //! sentence: its final words normal, the live (non-final) rest lighter. The
@@ -58,14 +62,45 @@ fn mic_is_foreign(sessions: &[MicTranscription], mic_id: &str) -> bool {
         .any(|s| s.mic_id == mic_id && s.spoken_language == Some(SpokenLanguage::Foreign))
 }
 
-/// The held sentences the column shows: those of a foreign mic, in order.
+/// The mic the column follows (#1031 round 2): the guest preacher's, chosen
+/// by the server (`guest` on its session); `None` from an older server or
+/// while no mic qualifies. On a switch the server sends the new guest first,
+/// so for a moment two sessions say so: the newest received (last) wins.
+fn guest_mic(sessions: &[MicTranscription]) -> Option<&str> {
+    sessions
+        .iter()
+        .rev()
+        .find(|s| s.guest)
+        .map(|s| s.mic_id.as_str())
+}
+
+/// A text of `mic_id` tagged `language` is for the interpreter. With a
+/// guest mic: only that mic's, and never one tagged Slovak (the interpreter
+/// heard on the guest's handheld; an untagged one shows). Without one: the
+/// shipped per-mic rule ([`mic_is_foreign`]).
+fn shows_text(sessions: &[MicTranscription], mic_id: &str, language: Option<&str>) -> bool {
+    match guest_mic(sessions) {
+        Some(guest) => {
+            guest == mic_id
+                && language
+                    .is_none_or(|code| SpokenLanguage::from_code(code) == SpokenLanguage::Foreign)
+        }
+        None => mic_is_foreign(sessions, mic_id),
+    }
+}
+
+fn shows_sentence(sessions: &[MicTranscription], sentence: &TranscriptSentence) -> bool {
+    shows_text(sessions, &sentence.mic_id, sentence.language.as_deref())
+}
+
+/// The held sentences the column shows (see [`shows_text`]), in order.
 fn for_the_interpreter(
     sentences: &[TranscriptSentence],
     sessions: &[MicTranscription],
 ) -> Vec<TranscriptSentence> {
     sentences
         .iter()
-        .filter(|s| mic_is_foreign(sessions, &s.mic_id))
+        .filter(|s| shows_sentence(sessions, s))
         .cloned()
         .collect()
 }
@@ -79,7 +114,7 @@ fn newest_shown(
     let mut newest: Vec<TranscriptSentence> = sentences
         .iter()
         .rev()
-        .filter(|s| mic_is_foreign(sessions, &s.mic_id))
+        .filter(|s| shows_sentence(sessions, s))
         .take(count)
         .cloned()
         .collect();
@@ -125,7 +160,7 @@ fn unseen_after(
     sessions: &[MicTranscription],
     sentence: &TranscriptSentence,
 ) -> usize {
-    if following || !mic_is_foreign(sessions, &sentence.mic_id) {
+    if following || !shows_sentence(sessions, sentence) {
         unseen
     } else {
         unseen + 1
@@ -165,7 +200,7 @@ fn newest_tail<'a>(
 ) -> Option<&'a TranscriptTail> {
     tails
         .iter()
-        .filter(|tail| mic_is_foreign(sessions, &tail.mic_id))
+        .filter(|tail| shows_text(sessions, &tail.mic_id, tail.language.as_deref()))
         .max_by_key(|tail| tail.updated_at)
 }
 
@@ -243,7 +278,7 @@ fn added_since(
     let last = held.last().map(|s| s.id);
     snapshot
         .iter()
-        .filter(|s| last.is_none_or(|last| s.id > last) && mic_is_foreign(sessions, &s.mic_id))
+        .filter(|s| last.is_none_or(|last| s.id > last) && shows_sentence(sessions, s))
         .count()
 }
 
@@ -388,7 +423,7 @@ impl TranscriptModel {
             self.sessions.with(|m| {
                 let has_sentences = self
                     .sentences
-                    .with(|s| s.iter().any(|s| mic_is_foreign(m, &s.mic_id)));
+                    .with(|s| s.iter().any(|s| shows_sentence(m, s)));
                 let has_tail = self.tails.with(|t| newest_tail(t, m).is_some());
                 shows(has_sentences, has_tail, current_session(m))
             })
@@ -528,6 +563,7 @@ pub fn TranscriptColumn(model: TranscriptModel, ws: ReadSignal<PassiveWsState>) 
 mod tests {
     use super::*;
     use chrono::{DateTime, TimeZone, Utc};
+    use presenter_core::listen::guest_mic::{GuestMicChoice, MicSample};
 
     fn at(second: u32) -> DateTime<Utc> {
         Utc.with_ymd_and_hms(2026, 11, 22, 9, 30, second)
@@ -857,5 +893,152 @@ mod tests {
             state_token(TranscriptionState::Reconnecting).as_deref(),
             Some("reconnecting")
         );
+    }
+
+    /// The sessions the server publishes for the two handhelds at one moment:
+    /// each mic's language, and `guest` on the mic the choice follows.
+    fn published(choice: &GuestMicChoice, interpreter: SpokenLanguage) -> Vec<MicTranscription> {
+        [
+            ("dante-mic-1", interpreter),
+            ("dante-mic-2", SpokenLanguage::Foreign),
+        ]
+        .into_iter()
+        .map(|(mic, language)| MicTranscription {
+            guest: choice.chosen() == Some(mic),
+            ..speaking(mic, Some(language))
+        })
+        .collect()
+    }
+
+    #[test]
+    fn on_a_2_12_like_service_the_column_never_shows_the_interpreters_mic() {
+        // #1031 round 2 (comment 7457953197): the guest preaches English on
+        // mic 2; the interpreter's mic 1 hears him too, so its language flips
+        // every 3-4 s (foreign 3 s, Slovak 4 s) and it closes the guest's
+        // sentences in `en` and its own in `sk`; now and then the
+        // interpreter bleeds into mic 2 as an `sk` sentence.
+        let mut choice = GuestMicChoice::default();
+        let mut held = Vec::new();
+        let mut id = 0;
+        let mut close = |held: &mut Vec<TranscriptSentence>, mic: &str, language: &str| {
+            id += 1;
+            push_sentence(held, from(sentence(id), mic, language));
+        };
+        let mut shipped_rule_showed_mic_1 = false;
+        for second in 0..900_u64 {
+            let interpreter = if second % 7 < 3 {
+                SpokenLanguage::Foreign
+            } else {
+                SpokenLanguage::Slovak
+            };
+            let samples = [
+                MicSample {
+                    mic_id: "dante-mic-1",
+                    language: Some(interpreter),
+                    streaming: true,
+                },
+                MicSample {
+                    mic_id: "dante-mic-2",
+                    language: Some(SpokenLanguage::Foreign),
+                    streaming: true,
+                },
+            ];
+            let _change = choice.observe(second * 1_000, &samples);
+            if second % 2 == 0 {
+                close(&mut held, "dante-mic-2", "en");
+            }
+            if second % 7 == 2 {
+                close(&mut held, "dante-mic-1", "en");
+            }
+            if second % 7 == 5 {
+                close(&mut held, "dante-mic-1", "sk");
+            }
+            if second % 30 == 29 {
+                close(&mut held, "dante-mic-2", "sk");
+            }
+            let sessions = published(&choice, interpreter);
+            let shown = for_the_interpreter(&held, &sessions);
+            if choice.chosen().is_none() {
+                shipped_rule_showed_mic_1 |= shown.iter().any(|s| s.mic_id == "dante-mic-1");
+                continue;
+            }
+            assert!(
+                shown
+                    .iter()
+                    .all(|s| s.mic_id == "dante-mic-2" && s.language.as_deref() == Some("en")),
+                "second {second}: only the guest's own sentences"
+            );
+            assert!(!shown.is_empty());
+            assert_eq!(
+                newest_texts(&held, &sessions, 3).len(),
+                3,
+                "the strip and the TV read the same filter"
+            );
+        }
+        assert_eq!(choice.chosen(), Some("dante-mic-2"));
+        assert!(
+            shipped_rule_showed_mic_1,
+            "until a guest is known the shipped per-mic rule applies: the flipping mic blinks"
+        );
+    }
+
+    #[test]
+    fn inside_the_guests_mic_a_slovak_tagged_tail_or_sentence_is_hidden() {
+        let sessions = vec![
+            MicTranscription {
+                guest: true,
+                ..speaking("dante-mic-2", Some(SpokenLanguage::Foreign))
+            },
+            speaking("dante-mic-1", Some(SpokenLanguage::Foreign)),
+        ];
+        let held = vec![
+            from(sentence(1), "dante-mic-2", "en"),
+            from(sentence(2), "dante-mic-2", "sk"),
+            from(sentence(3), "dante-mic-1", "en"),
+            from(sentence(4), "dante-mic-2", "cs"),
+        ];
+        assert_eq!(
+            ids(&for_the_interpreter(&held, &sessions)),
+            [1],
+            "the guest's English only: no bleed of the interpreter, no other mic"
+        );
+        let mut bleed = tail("Pamätajte", " na", 3);
+        bleed.mic_id = "dante-mic-2".into();
+        bleed.language = Some("sk".into());
+        let mut other = tail("Remember", " the", 4);
+        other.mic_id = "dante-mic-1".into();
+        other.language = Some("en".into());
+        let mut guest = tail("Remember", " the", 2);
+        guest.mic_id = "dante-mic-2".into();
+        guest.language = Some("en".into());
+        let tails = vec![guest, bleed.clone(), other];
+        assert_eq!(
+            newest_tail(&tails, &sessions).map(|t| t.updated_at),
+            Some(at(2)),
+            "the guest's own tail, never the newer bleed or another mic's"
+        );
+        let untagged = TranscriptTail {
+            language: None,
+            ..bleed
+        };
+        assert!(
+            newest_tail(&[untagged], &sessions).is_some(),
+            "a tail with no tag yet shows"
+        );
+        let mut switching = sessions.clone();
+        apply_session(
+            &mut switching,
+            MicTranscription {
+                guest: true,
+                ..speaking("dante-mic-3", Some(SpokenLanguage::Foreign))
+            },
+        );
+        assert_eq!(
+            guest_mic(&switching),
+            Some("dante-mic-3"),
+            "the new guest, sent before the old one is cleared, wins"
+        );
+        assert_eq!(unseen_after(0, false, &sessions, &held[1]), 0);
+        assert_eq!(unseen_after(0, false, &sessions, &held[0]), 1);
     }
 }

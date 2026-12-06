@@ -189,7 +189,7 @@ impl TranscriptHub {
     }
 
     /// Store a mic's session state; send it only when state / reason / error
-    /// or the spoken language changed (the counters change every second and ride in the snapshot).
+    /// the spoken language or the guest mic changed (the counters change every second and ride in the snapshot).
     pub(crate) fn set_session(&self, session: MicTranscription) {
         let mut state = self.shared.lock();
         // #1031: the spoken language decides what the interpreter's column
@@ -200,11 +200,13 @@ impl TranscriptHub {
                 stored.reason,
                 &stored.error,
                 stored.spoken_language,
+                stored.guest,
             ) != (
                 session.state,
                 session.reason,
                 &session.error,
                 session.spoken_language,
+                session.guest,
             )
         });
         let _previous = state

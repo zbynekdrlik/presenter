@@ -15,6 +15,7 @@
 //! the meter and each mic's state for `GET /listen/status`; its std mutex is
 //! never held across an `.await`.
 
+mod guest_choice;
 mod languages;
 mod meter;
 mod mic;
@@ -39,6 +40,7 @@ use presenter_core::listen::transcription::{
 use tokio::sync::watch;
 use tokio::time::{interval, Instant, MissedTickBehavior};
 
+use self::guest_choice::{mark_guest, GuestChoice};
 use self::languages::KnownLanguages;
 use self::meter::Meter;
 use self::mic::MicTask;
@@ -117,6 +119,9 @@ struct SessionView {
     cap_ms: u64,
     /// The mic's spoken language (#1031), set by every `show`.
     spoken_language: Option<SpokenLanguage>,
+    /// The interpreter's column follows this mic (#1031 round 2), set by
+    /// every `show`.
+    guest: bool,
 }
 
 struct View {
@@ -281,6 +286,7 @@ fn session_status(view: &View, guest: &SessionView) -> MicTranscription {
         latency_p50_ms: latency.p50,
         latency_p90_ms: latency.p90,
         spoken_language: guest.spoken_language,
+        guest: guest.guest,
     }
 }
 
@@ -372,6 +378,8 @@ struct Supervisor {
     shown: Vec<String>,
     /// What each shown mic was known to speak today (#1031).
     languages: KnownLanguages,
+    /// The guest preacher's mic the interpreter's column follows (#1031).
+    guest: GuestChoice,
 }
 
 /// A mic's shown state: its running session's (with today's cap), else the
@@ -396,6 +404,7 @@ fn shown_session(
             error: error.clone(),
             cap_ms: cap,
             spoken_language: None,
+            guest: false,
         },
         (None, None) => SessionView {
             mic_id: mic.to_string(),
@@ -404,6 +413,7 @@ fn shown_session(
             error: None,
             cap_ms: cap,
             spoken_language: None,
+            guest: false,
         },
     }
 }
@@ -431,6 +441,7 @@ pub(crate) async fn supervise(listen: ListenService, deps: TranscriptionDeps) {
         save_failures: 0,
         shown: Vec::new(),
         languages: KnownLanguages::default(),
+        guest: GuestChoice::default(),
     };
     loop {
         let wake = tokio::select! {
@@ -585,8 +596,10 @@ impl Supervisor {
         });
         self.listen.transcription().with_view(|view| {
             // the mic task may publish before the next `show`: keep the
-            // language the column shows (#1031)
-            let spoken_language = view.session_mut(&mic).and_then(|s| s.spoken_language);
+            // language and the guest mic the column shows (#1031)
+            let (spoken_language, guest) = view
+                .session_mut(&mic)
+                .map_or((None, false), |s| (s.spoken_language, s.guest));
             let armed = SessionView {
                 mic_id: mic.clone(),
                 state: TranscriptionState::Armed,
@@ -594,6 +607,7 @@ impl Supervisor {
                 error: None,
                 cap_ms: 0,
                 spoken_language,
+                guest,
             };
             match view.session_mut(&mic) {
                 Some(shown) => *shown = armed,
@@ -735,7 +749,12 @@ impl Supervisor {
                 })
                 .collect();
         });
-        for mic in &shown {
+        // the guest mic first: on a switch the page sees the new guest before
+        // the old one is cleared, never a moment without one (#1031)
+        let guest = mark_guest(transcription, &mut self.guest, today);
+        let (first, rest): (Vec<&String>, Vec<&String>) =
+            shown.iter().partition(|mic| guest.as_ref() == Some(*mic));
+        for mic in first.into_iter().chain(rest) {
             transcription.publish_mic(&hub, mic);
         }
         self.shown = shown;
