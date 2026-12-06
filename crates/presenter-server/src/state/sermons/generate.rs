@@ -21,7 +21,10 @@ use presenter_core::{
 use presenter_persistence::{SermonItemRecord, SermonRecord};
 use uuid::Uuid;
 
-use super::super::slides::{compose_bible_slides_labelled, SlideLabels};
+use super::super::slides::{
+    compose_bible_slides_labelled, metadata_verse_numbers, read_verse_text, KnownVerses,
+    SlideLabels,
+};
 use super::super::AppState;
 
 /// The slides of a whole sermon, in item order.
@@ -181,7 +184,8 @@ fn stored_lines(
     let (true, Some(book)) = (same_translation, book) else {
         return Ok(());
     };
-    for line in stored_verse_lines(slide.secondary.value()) {
+    let verses = metadata_verse_numbers(meta);
+    for line in stored_verse_lines(slide.secondary.value(), &verses) {
         let key = (code.to_string(), chapter, line.verse);
         // #1026: a split verse's later parts continue the part already read.
         let text = match stored.get(&key) {
@@ -195,7 +199,7 @@ fn stored_lines(
     Ok(())
 }
 
-/// One `"{verse}. {text}"` line of a stored slide text.
+/// One `"{verse}. {text}"` verse of a stored slide text.
 #[derive(Debug, PartialEq, Eq)]
 struct StoredLine {
     verse: u16,
@@ -205,16 +209,21 @@ struct StoredLine {
     continues: bool,
 }
 
-fn stored_verse_lines(text: &str) -> Vec<StoredLine> {
-    text.lines()
-        .filter_map(|line| {
-            let (label, body) = line.split_once(". ")?;
-            let digits = label.trim_end_matches(|c: char| c.is_ascii_lowercase());
-            let verse = digits.parse::<u16>().ok()?;
+/// The verses of a stored slide's TRANSLATION text: one per line (before
+/// #1039) or joined by one space, read in the order of `verses` (the slide's
+/// metadata; a translation may lack one of them) so a number with a dot
+/// inside a verse never starts one (`read_verse_text`).
+/// A text that is not verses throughout reads as none: the server writes
+/// these slides itself, so that is no stored sermon line.
+fn stored_verse_lines(text: &str, verses: &[u32]) -> Vec<StoredLine> {
+    read_verse_text(text, KnownVerses::MaySkip(verses))
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|segment| {
             Some(StoredLine {
-                verse,
-                text: body.to_string(),
-                continues: digits.len() < label.len() && label != format!("{digits}a"),
+                verse: u16::try_from(segment.number).ok()?,
+                continues: !segment.letter.is_empty() && segment.letter != "a",
+                text: segment.text,
             })
         })
         .collect()
@@ -385,20 +394,37 @@ mod stored_line_tests {
     #[test]
     fn plain_verse_lines_are_read_one_per_verse() {
         assert_eq!(
-            stored_verse_lines("1. First.\n2. Second."),
+            stored_verse_lines("1. First.\n2. Second.", &[]),
             vec![line(1, "First.", false), line(2, "Second.", false)]
         );
-        assert_eq!(stored_verse_lines("x. no verse\nnot a line"), Vec::new());
+        assert_eq!(
+            stored_verse_lines("x. no verse\nnot a line", &[]),
+            Vec::new()
+        );
+    }
+
+    #[test]
+    fn space_joined_verses_are_read_in_the_order_of_the_slide_verses() {
+        // #1039: one space between verses; verse 2 is struck from the item,
+        // the slide's metadata names 1 and 3; the "3. " after punctuation
+        // starts verse 3, the one after a word is text.
+        assert_eq!(
+            stored_verse_lines("1. Faith is 3. the substance. 3. Through faith.", &[1, 3]),
+            vec![
+                line(1, "Faith is 3. the substance.", false),
+                line(3, "Through faith.", false)
+            ]
+        );
     }
 
     #[test]
     fn a_later_part_of_a_split_verse_continues_the_verse() {
         assert_eq!(
-            stored_verse_lines("16a. For God so loved"),
+            stored_verse_lines("16a. For God so loved", &[]),
             vec![line(16, "For God so loved", false)]
         );
         assert_eq!(
-            stored_verse_lines("16b. the world."),
+            stored_verse_lines("16b. the world.", &[]),
             vec![line(16, "the world.", true)]
         );
     }

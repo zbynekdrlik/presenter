@@ -75,6 +75,9 @@ pub const DEFAULT_PREFERRED_SECONDARY: [&str; 2] = ["eng-nlt", "eng-kjv"];
 /// A preferred list keeps at most this many codes: the bar shows 3–4 of
 /// them, every translation is in its ▾ list anyway.
 pub const MAX_PREFERRED_TRANSLATIONS: usize = 12;
+/// The Bible character limits the operator can set (the Settings tab's
+/// field) and a re-pack accepts (#1039): one copy for the UI and the server.
+pub const CHARACTER_LIMIT_RANGE: std::ops::RangeInclusive<u32> = 1..=4000;
 /// A translation code longer than this is no code (`slk-sevp` is 8).
 const MAX_TRANSLATION_CODE_LEN: usize = 64;
 

@@ -215,9 +215,10 @@ async fn seb_main_with_nlt_secondary_names_the_book_in_english_with_nlt() {
         "{translation_text}"
     );
     assert!(
-        translation_text.contains("\n3. We proclaim to you what we ourselves"),
+        translation_text.contains(" 3. We proclaim to you what we ourselves"),
         "{translation_text}"
     );
+    assert!(!translation_text.contains('\n'), "{translation_text}");
     server.verify().await;
 }
 
@@ -430,7 +431,8 @@ async fn legacy_trigger_reads_the_nlt_as_main_translation() {
     assert!(broadcast
         .passage
         .text
-        .contains("\n\n2. This one who is life itself"));
+        .contains(" 2. This one who is life itself"));
+    assert!(!broadcast.passage.text.contains('\n'));
     server.verify().await;
 }
 

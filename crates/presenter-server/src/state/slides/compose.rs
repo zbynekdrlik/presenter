@@ -8,6 +8,7 @@ use presenter_core::{BiblePassage, BibleTranslation, Slide, SlideContent, SlideG
 use std::collections::{BTreeSet, HashMap};
 
 use super::verse_split::{part_letter, split_verse};
+use super::verse_text::VERSE_SEPARATOR;
 
 /// Typed input for the AI-facing bible composer. A stream of these is
 /// produced by the LLM after it edits DB verses against the sermon text,
@@ -237,8 +238,9 @@ impl VerseAccumulator {
             return false;
         }
         let existing_len: usize = self.lines.iter().map(|line| line.chars().count()).sum();
-        // joined existing lines = existing_len + (len - 1) separators; adding a
-        // "\n" + new line = + 1 + new_line_len -> existing_len + len + new_line_len.
+        // joined existing verses = existing_len + (len - 1) one-character
+        // separators (#1039: one space); adding a separator + the new verse =
+        // + 1 + new_line_len -> existing_len + len + new_line_len.
         let prospective = existing_len + self.lines.len() + new_line_len;
         prospective > limit
     }
@@ -279,7 +281,7 @@ impl VerseAccumulator {
         };
         let last_line = self.lines.pop().unwrap_or_default();
         let last_number = self.numbers.pop();
-        let main = self.lines.join("\n");
+        let main = self.lines.join(VERSE_SEPARATOR);
         slides.push(ComposedBibleSlide {
             main,
             main_reference: Self::group_reference(group, passages),
@@ -328,7 +330,7 @@ impl VerseAccumulator {
     /// The texts of the accumulated slide: the joined lines, or — for a lone
     /// verse longer than the limit — the lines of its split parts (#1026).
     fn slide_texts(&self) -> Vec<String> {
-        let main = self.lines.join("\n");
+        let main = self.lines.join(VERSE_SEPARATOR);
         let (Some(number), 1) = (self.numbers.first(), self.numbers.len()) else {
             return vec![main];
         };
@@ -379,26 +381,36 @@ fn secondary_book_name<'a>(
 /// The slide being built: its main and translation lines, verse spans, and
 /// — for one part of a split verse (#1026) — the part's index.
 #[derive(Default)]
-struct SlideDraft {
-    main: String,
-    translation: String,
-    verses: Vec<(u16, u16)>,
+pub(super) struct SlideDraft {
+    pub(super) main: String,
+    pub(super) translation: String,
+    pub(super) verses: Vec<(u16, u16)>,
     part: Option<usize>,
 }
 
 impl SlideDraft {
-    fn is_empty(&self) -> bool {
+    pub(super) fn is_empty(&self) -> bool {
         self.main.is_empty()
     }
 
     /// Whether adding this verse would push the main OR the translation text
     /// over `limit` characters (#828: whichever translation is longer decides).
-    fn would_exceed(&self, main_line: &str, translation_line: Option<&str>, limit: usize) -> bool {
+    pub(super) fn would_exceed(
+        &self,
+        main_line: &str,
+        translation_line: Option<&str>,
+        limit: usize,
+    ) -> bool {
         joined_chars(&self.main, main_line) > limit
             || translation_line.is_some_and(|line| joined_chars(&self.translation, line) > limit)
     }
 
-    fn push(&mut self, main_line: &str, translation_line: Option<&str>, verse: (u16, u16)) {
+    pub(super) fn push(
+        &mut self,
+        main_line: &str,
+        translation_line: Option<&str>,
+        verse: (u16, u16),
+    ) {
         push_line(&mut self.main, main_line);
         if let Some(line) = translation_line {
             push_line(&mut self.translation, line);
@@ -408,14 +420,17 @@ impl SlideDraft {
 }
 
 /// Characters (never bytes: a Slovak diacritic is one) of `text` once `line`
-/// is appended on a new line.
+/// is appended after the verse separator (one space, #1039).
 fn joined_chars(text: &str, line: &str) -> usize {
     text.chars().count() + usize::from(!text.is_empty()) + line.chars().count()
 }
 
+/// Append the verse `line` to `text`: #1039 ROZHODNUTÉ (owner 6.12.2026),
+/// the verses of one slide continue in the same text separated by ONE space,
+/// never a newline.
 fn push_line(text: &mut String, line: &str) {
     if !text.is_empty() {
-        text.push('\n');
+        text.push_str(VERSE_SEPARATOR);
     }
     text.push_str(line);
 }
@@ -601,9 +616,10 @@ pub(crate) fn compose_bible_slides_scoped(
     )
 }
 
-/// The live composer with the caller's labels (#851 P3): one line
-/// `"{verse}. {text}"` per passage, a new slide when the LONGER of the main and
-/// the translation text would pass `character_limit` characters (#828). The
+/// The live composer with the caller's labels (#851 P3): one
+/// `"{verse}. {text}"` per passage, joined by one space (#1039), a new slide
+/// when the LONGER of the main and the translation text would pass
+/// `character_limit` characters (#828). The
 /// limit is a hard maximum (#1026, reverses #434): a verse that does not fit
 /// on its own is split into the fewest parts that do (`16a. `, `16b. `, …,
 /// main and translation into the same number), each a slide of its own.

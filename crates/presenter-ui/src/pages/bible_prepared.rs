@@ -7,6 +7,7 @@ use crate::pages::bible_prepared_list::{
 };
 use crate::state::bible::BibleState;
 use crate::state::AppContext;
+use presenter_core::bible::CHARACTER_LIMIT_RANGE;
 
 // ---------------------------------------------------------------------------
 // Prepared tab
@@ -223,6 +224,11 @@ pub(super) fn BibleSettingsTab() -> impl IntoView {
     let ctx = use_ctx!(AppContext);
     let bible_tab = bs.bible_tab;
     let character_limit = bs.character_limit;
+    // #1039: the re-pack offered after a save that changed the limit — the
+    // SAVED limit and how many presentations it covers.
+    let repack_offer: RwSignal<Option<RepackOffer>> = RwSignal::new(None);
+    // Finished saves, the settle marker the E2E waits for (`data-saves`).
+    let saves_done = RwSignal::new(0u32);
 
     let on_char_limit_change = move |ev: web_sys::Event| {
         let target = ev
@@ -230,7 +236,8 @@ pub(super) fn BibleSettingsTab() -> impl IntoView {
             .and_then(|t| t.dyn_into::<web_sys::HtmlInputElement>().ok());
         if let Some(input) = target {
             if let Ok(val) = input.value().parse::<u32>() {
-                character_limit.set(val.clamp(1, 4000));
+                character_limit
+                    .set(val.clamp(*CHARACTER_LIMIT_RANGE.start(), *CHARACTER_LIMIT_RANGE.end()));
             }
         }
     };
@@ -252,16 +259,26 @@ pub(super) fn BibleSettingsTab() -> impl IntoView {
             };
 
             leptos::task::spawn_local(async move {
+                // #1039: the limit stored before this save, to offer the
+                // re-pack only when the save changed it.
+                let previous = bible::get_preferences()
+                    .await
+                    .ok()
+                    .map(|p| p.character_limit);
                 match bible::update_preferences(&draft).await {
                     Ok(()) => {
-                        toast_variant.set("success".to_string());
-                        toast_message.set(Some("Nastavenie uložené".to_string()));
+                        let _ = toast_variant.try_set("success".to_string());
+                        let _ = toast_message.try_set(Some("Nastavenie uložené".to_string()));
+                        if previous != Some(limit) {
+                            offer_repack(repack_offer, limit).await;
+                        }
                     }
                     Err(e) => {
-                        toast_variant.set("error".to_string());
-                        toast_message.set(Some(format!("Uloženie zlyhalo: {e}")));
+                        let _ = toast_variant.try_set("error".to_string());
+                        let _ = toast_message.try_set(Some(format!("Uloženie zlyhalo: {e}")));
                     }
                 }
+                let _ = saves_done.try_update(|n| *n += 1);
             });
         }
     };
@@ -272,7 +289,7 @@ pub(super) fn BibleSettingsTab() -> impl IntoView {
             data-bible-panel="settings"
             data-visible=move || if bible_tab.get() == "settings" { "true" } else { "false" }
         >
-            <div class="operator__form-group">
+            <div class="operator__form-group" data-saves=move || saves_done.get().to_string()>
                 <label class="operator__field">
                     <span>"Limit znakov na snímku"</span>
                     <input
@@ -290,8 +307,86 @@ pub(super) fn BibleSettingsTab() -> impl IntoView {
                     data-role="save-preferences"
                     on:click=on_save
                 >"Uložiť nastavenie"</button>
+                <RepackPresentationsButton offer=repack_offer />
             </div>
             <crate::pages::bible_preferred::PreferredTranslations />
         </div>
+    }
+}
+
+/// #1039: the re-pack the button offers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct RepackOffer {
+    /// The limit that was SAVED (the field may hold an unsaved one since).
+    limit: u32,
+    /// Active presentations that are not sermons.
+    count: usize,
+}
+
+/// #1039: count the presentations a re-pack covers (active, not sermons) and
+/// offer the button for the saved `limit` when there is any.
+async fn offer_repack(offer: RwSignal<Option<RepackOffer>>, limit: u32) {
+    let count = bible::list_presentations()
+        .await
+        .map(|list| list.iter().filter(|p| p.sermon_date.is_none()).count())
+        .unwrap_or(0);
+    let _ = offer.try_set((count > 0).then_some(RepackOffer { limit, count }));
+}
+
+/// #1039: "Použiť aj na prezentácie (N)" — re-packs the saved presentations to
+/// the new character limit; shown only after a save that changed the limit,
+/// never automatic.
+#[component]
+fn RepackPresentationsButton(offer: RwSignal<Option<RepackOffer>>) -> impl IntoView {
+    let bs = use_ctx!(BibleState);
+    let ctx = use_ctx!(AppContext);
+    let busy = RwSignal::new(false);
+    let on_click = move |_| {
+        let Some(RepackOffer { limit, .. }) = offer.get_untracked() else {
+            return;
+        };
+        if busy.get_untracked() {
+            return;
+        }
+        busy.set(true);
+        let toast_message = ctx.toast_message;
+        let toast_variant = ctx.toast_variant;
+        leptos::task::spawn_local(async move {
+            match bible::repack_presentations(limit).await {
+                Ok(report) => {
+                    let changed = report.presentations.iter().filter(|p| p.changed).count();
+                    let _ = toast_variant.try_set("success".to_string());
+                    let _ = toast_message.try_set(Some(format!(
+                        "Prezentácie upravené na limit {}: zmenené {changed} z {}",
+                        report.character_limit,
+                        report.presentations.len()
+                    )));
+                    let _ = offer.try_set(None);
+                    reload_presentation_lists(bs).await;
+                }
+                Err(e) => {
+                    let _ = toast_variant.try_set("error".to_string());
+                    let _ = toast_message.try_set(Some(e.user_text("Úprava prezentácií")));
+                }
+            }
+            let _ = busy.try_set(false);
+        });
+    };
+    view! {
+        <Show when=move || offer.get().is_some()>
+            <button
+                type="button"
+                class="operator__list-action"
+                data-role="repack-presentations"
+                title="Prerozdelí verše uložených prezentácií podľa uloženého limitu znakov (archív a kázne sa nemenia)"
+                prop:disabled=move || busy.get()
+                on:click=on_click
+            >
+                {move || format!(
+                    "Použiť aj na prezentácie ({})",
+                    offer.get().map_or(0, |offer| offer.count)
+                )}
+            </button>
+        </Show>
     }
 }

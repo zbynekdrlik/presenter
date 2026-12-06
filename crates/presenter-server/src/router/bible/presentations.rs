@@ -7,6 +7,7 @@ use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::Json;
 use chrono::NaiveDate;
+use presenter_core::bible::CHARACTER_LIMIT_RANGE;
 use presenter_core::slide::SlideMetadata;
 use presenter_core::{
     BiblePresentation, BiblePresentationId, BiblePresentationSlide, BibleSlideId, SlideText,
@@ -233,6 +234,39 @@ pub(crate) async fn restore_bible_presentation_handler(
         .restore_bible_presentation(BiblePresentationId::from_uuid(id))
         .await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Request body of `POST /bible/presentations/repack` (#1039).
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct RepackBiblePresentationsRequest {
+    /// The limit to pack to; the saved one when absent.
+    #[serde(default)]
+    character_limit: Option<u32>,
+}
+
+/// POST /bible/presentations/repack — re-pack every active plain Bible
+/// presentation to the character limit (#1039; the saved one when the body
+/// names none); archived ones and sermons are skipped. Answers each
+/// presentation's slide count before and after. A limit outside
+/// `CHARACTER_LIMIT_RANGE` (also a saved one) is 422.
+#[instrument(skip_all)]
+pub(crate) async fn repack_bible_presentations_handler(
+    State(state): State<AppState>,
+    payload: Option<Json<RepackBiblePresentationsRequest>>,
+) -> Result<Json<crate::state::RepackReport>, AppError> {
+    let limit = match payload.and_then(|Json(body)| body.character_limit) {
+        Some(limit) => limit,
+        None => state.get_bible_preferences().await?.character_limit,
+    };
+    if !CHARACTER_LIMIT_RANGE.contains(&limit) {
+        return Err(AppError::unprocessable(format!(
+            "characterLimit must be between {} and {}",
+            CHARACTER_LIMIT_RANGE.start(),
+            CHARACTER_LIMIT_RANGE.end()
+        )));
+    }
+    Ok(Json(state.repack_bible_presentations(limit).await?))
 }
 
 /// Request body for updating a single Bible slide's text and references.

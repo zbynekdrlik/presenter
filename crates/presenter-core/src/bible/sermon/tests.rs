@@ -427,3 +427,15 @@ fn an_item_with_a_kept_token_is_not_empty() {
 
     assert!(!item.is_empty());
 }
+
+/// #1039 ROZHODNUTÉ (owner 6.12.2026): the verses of a slide continue in one
+/// text separated by ONE space, never a newline.
+#[test]
+fn numbered_text_joins_verses_with_one_space() {
+    let item = render_item(
+        &source(&[(1, "Prvý verš."), (2, "Druhý verš.")]),
+        &ItemEdits::default(),
+    );
+    assert_eq!(item.numbered_text(), "1. Prvý verš. 2. Druhý verš.");
+    assert!(!item.numbered_text().contains('\n'));
+}

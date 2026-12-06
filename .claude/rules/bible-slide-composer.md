@@ -3,6 +3,10 @@ paths:
   - "crates/presenter-server/src/state/slides/compose.rs"
   - "crates/presenter-server/src/state/slides/tests.rs"
   - "crates/presenter-server/src/state/slides/verse_split.rs"
+  - "crates/presenter-server/src/state/slides/repack.rs"
+  - "crates/presenter-server/src/state/slides/repack_tests.rs"
+  - "crates/presenter-server/src/state/bible_repack.rs"
+  - "crates/presenter-ui/src/pages/bible_prepared.rs"
   - "crates/presenter-server/src/router/bible/resolve.rs"
   - "crates/presenter-ui/src/state/bible_grid.rs"
   - "crates/presenter-server/src/ai/bible_validator.rs"
@@ -24,6 +28,32 @@ main NOR the translation accumulator would exceed `character_limit`
 English secondary line was never measured at all. The slide construction lives
 in `BibleSlideFrame::push_slide`; keep `compose_bible_slides` a thin loop (it
 sat at 115/120 lines before #828).
+
+## Verses on one slide: ONE space, never a newline (#1039)
+
+Owner ROZHODNUTÉ 6.12.2026 ("defaultne to tak ma byt", reverses the old `\n`-joined lines):
+consecutive verses of one slide continue in the same text separated by ONE space —
+`38. text 39. text` — in the main AND the translation text, everywhere: both composers
+(`push_line`, `VerseAccumulator`), the re-pack, the sermon `render_item` text
+(`RenderedItem::numbered_text`) and the legacy `/bible/trigger` text (`numbered_verse_text`,
+was a blank line). One constant `state/slides/verse_text.rs::VERSE_SEPARATOR`. The space counts
+one character exactly like the newline did, so no slide split changed
+(`separator_tests.rs::the_space_counts_like_the_newline_did_so_the_splits_stay`).
+
+Reading a slide text back goes through ONE parser, `verse_text::read_verse_text(text, known)`
+(re-pack, the sermon outage fallback `stored_verse_lines`): a text with `\n` is the old format
+(one verse per line, blank lines skipped); otherwise the markers ` N. ` are searched in verse order
+by `KnownVerses`: a MAIN text = `Exact(metadata_verse_numbers)` — only the list's NEXT number is a
+marker (a sermon's struck verse 2 or a later "13. " inside verse 11 is text); if it is not in the
+text the list is stale and the rest reads `N+1`. A TRANSLATION = `MaySkip(main numbers)` — the
+list's later numbers in list order, the nearest one present wins (a translation may lack a verse).
+`Unknown` (no metadata, or a list not naming the first verse) = `N+1`. A part (`16a. `) is always
+alone. NEVER a bare `\d+\. ` split. Where the next number also stands inside the verse before it,
+the occurrence after punctuation wins (`… prišli. 12. Na`), else the earliest — the words are
+identical either way, only the boundary moves (`a_number_with_a_dot_inside_a_verse_keeps_every_word`,
+`a_later_verse_number_inside_a_verse_keeps_the_real_next_verse`). A re-pack rewrites old newline
+slides with spaces; stored slides are NOT converted otherwise (a re-pack runs after a limit change,
+a sermon regenerates on its next write).
 
 ## The limit is a HARD maximum — a verse that does not fit is split (#1026)
 
@@ -134,7 +164,46 @@ Pinned by `router/bible/resolve_reference_tests.rs` and the last two tests of
 `compose_bible_slides_labelled(main, secondary, passages, lookup, limit, SlideLabels { main,
 translation })`, which holds the whole #828 loop. A sermon item passes its computed label
 ("Hebrejom 11:1a (SEB)") and the secondary book's plain-number label; the line format stays
-`"{verse}. {text}"` (the integer verse prefixes the line, the label carries the letter). A new
+`"{verse}. {text}"` (the integer verse prefixes the verse, the label carries the letter). A new
 caller with its own labels calls the labelled form; never fork the loop. "(SEB)" comes from
 `presenter_core::bible::sermon::translation_short_code` (one copy for the composer and the
 sermon labels).
+
+## Re-pack saved presentations to a new limit (#1039)
+
+Owner 6.12.2026: after changing the limit, "Použiť aj na prezentácie (N)" in the Bible Settings tab
+(`data-role="repack-presentations"`, shown only after a save that CHANGED the limit: the save reads
+the stored limit first; the offer carries the SAVED limit, never the field's unsaved value; the
+form group's `data-saves` counts finished saves = the E2E settle marker) calls
+`POST /bible/presentations/repack` (`{characterLimit}` optional, else the saved one; outside
+`presenter_core::bible::CHARACTER_LIMIT_RANGE` (also the UI field's clamp) = 422).
+`state/bible_repack.rs` walks the ACTIVE list (`list_bible_presentation_summaries`, so archived are
+skipped) minus sermons (`sermon_date`, they regenerate themselves), stores a changed one through
+`replace_bible_presentation_slides` (one txn, `BibleSlidesChanged`; a presentation deleted meanwhile
+= `NotFound` is left out, an edit racing the read-write window is overwritten — accepted), one INFO
+`presenter::bible::prepared` "bible presentation re-packed" per presentation. The pure half
+`state/slides/repack.rs` reuses the composer's `SlideDraft` (made `pub(super)`) and `split_verse` —
+never a third packing rule:
+
+- a passage = consecutive slides with the SAME main + secondary reference whose every line is a
+  verse line (`16. ` / `16a. `); anything else (emphasis, free text, a mixed slide, a label twice
+  on one slide — main or translation) is kept and ends the passage. A whole-chapter preview saved
+  with per-slide references (#1028) therefore never merges across slides.
+- `Na.`/`Nb.` parts are joined back (only lettered parts of the same number, the `…` filler of an
+  empty main part dropped), translation lines are matched by number + letter (a translation line
+  without its main line = not a verse slide). A run that STARTS at a part (`16b` without `16a`)
+  comes back as `16. …` (no word lost, the letter is).
+- an unchanged passage keeps its slides byte for byte (ids too); a changed one reuses the old ids in
+  order, the first slide's references + metadata with each slide's own `verses`. Labels stay the
+  passage's (#292) unless the run is a per-slide one (`names_own_verses`: ONE slide whose label's
+  verse part equals its own lines next to a verse slide of the same book / chapter / translation
+  with another label, or the parts of one verse under their own labels) — then each new slide
+  names its own verses (`4:14`, `4:14a`) in the main, secondary and metadata labels, so a split
+  never brings the #1028 bug back. A run of several slides under one label is always a passage
+  label. A single-slide explicit range next to a same-chapter neighbour looks the same as a
+  per-slide one and gets part labels (`3:16a`) — accepted, nothing stored tells the scope.
+- the parts of one verse (`3a` → `3b`, same book / chapter / translation) stay in ONE run even
+  under different labels (`continues_split_verse`), so a second press at the same limit changes
+  nothing (`a_per_slide_split_verse_is_stable_at_the_same_limit`).
+- `repack_tests.rs` pins word identity + ≤ limit at 7 limits and the round trip
+  (limit → 1000 → limit gives the same slides).
