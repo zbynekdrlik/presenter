@@ -13,8 +13,9 @@
 //! restart loop. A session that ends by itself is retried per mic after its
 //! own back-off. [`Transcription`] (owned by `ListenService`) holds the rows,
 //! the meter and each mic's state for `GET /listen/status`; its std mutex is
-//! never held across an `.await`.
+//! never held across an `.await`. #1043: only while someone needs it (`demand`).
 
+pub(crate) mod demand;
 mod guest_choice;
 mod languages;
 mod meter;
@@ -29,6 +30,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use chrono::NaiveDate;
 use futures_util::future::{join_all, select_all};
+use presenter_core::listen::ai_tips::AiTipsRow;
 use presenter_core::listen::context::{context_terms, ContextInputs};
 use presenter_core::listen::language::SpokenLanguage;
 use presenter_core::listen::mics::MicConfig;
@@ -40,6 +42,7 @@ use presenter_core::listen::transcription::{
 use tokio::sync::watch;
 use tokio::time::{interval, Instant, MissedTickBehavior};
 
+use self::demand::DemandState;
 use self::guest_choice::{mark_guest, GuestChoice};
 use self::languages::KnownLanguages;
 use self::meter::Meter;
@@ -72,6 +75,8 @@ pub(crate) struct Rows {
     pub(crate) choice: u64,
     /// Counts every change; the supervisor reports the one it decided on.
     pub(crate) generation: u64,
+    /// The operators' AI tips (`listen.aiTips`, #1043).
+    pub(crate) ai_tips: Option<AiTipsRow>,
 }
 
 /// What the supervisor reads from and writes to the database.
@@ -144,6 +149,8 @@ pub(crate) struct Transcription {
     /// The rows generation the supervisor last decided on.
     decided: watch::Sender<u64>,
     view: Mutex<View>,
+    /// Who needs the transcript (#1043).
+    demand: DemandState,
 }
 
 impl Transcription {
@@ -159,6 +166,7 @@ impl Transcription {
                 meter: Meter::new(None, NaiveDate::MIN),
                 sessions: Vec::new(),
             }),
+            demand: DemandState::new(),
         }
     }
 
@@ -427,6 +435,7 @@ pub(crate) async fn supervise(listen: ListenService, deps: TranscriptionDeps) {
     });
     let mut rows = listen.transcription().rows.subscribe();
     let mut mics = listen.config_receiver();
+    let mut screens = listen.transcription().demand.screens.subscribe();
     let mut tick = interval(TICK);
     tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
     let mut sup = Supervisor {
@@ -450,6 +459,7 @@ pub(crate) async fn supervise(listen: ListenService, deps: TranscriptionDeps) {
             // The senders live in the service the supervisor holds: never closed.
             _ = rows.changed() => Wake::Check,
             _ = mics.changed() => Wake::Check,
+            _ = screens.changed() => Wake::Check,
             _ = tick.tick() => Wake::Check,
         };
         if let Wake::Finished(mic, joined) = wake {
@@ -494,6 +504,8 @@ impl Supervisor {
         let today = self.listen.today();
         let rows = transcription.rows();
         let published = self.listen.mics();
+        let screens = *transcription.demand.screens.borrow();
+        let mut demand = demand::needed(&rows, screens, today, Instant::now());
         let decision = transcription.with_view(|view| {
             view.meter.roll(today);
             start_decision(&StartInputs {
@@ -503,6 +515,7 @@ impl Supervisor {
                 today,
                 over: rows.over.as_ref(),
                 connected_ms_today: view.meter.connected_total(),
+                needed: demand.needed,
             })
         });
         let off = decision.as_ref().err().copied();
@@ -550,6 +563,8 @@ impl Supervisor {
             }
         }
         self.show(&rows, off, &published, today);
+        demand.active = off.is_none() && self.blocked.is_none();
+        demand::publish(&self.listen.transcription().demand, demand);
         self.save_usage(false).await;
         let _previous = self
             .listen

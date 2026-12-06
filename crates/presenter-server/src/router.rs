@@ -2,6 +2,7 @@ mod access_identity;
 mod ai;
 mod ai_env;
 mod ai_health;
+mod ai_tips;
 mod api_stage;
 mod bible;
 mod features;
@@ -158,6 +159,10 @@ pub fn build_router(state: AppState) -> Router {
         )
         .route("/bible/shown-today", get(bible::broadcast::get_shown_today))
         .route("/bible/suggestions", get(bible::broadcast::get_suggestions))
+        .route(
+            "/bible/suggestions/tips",
+            get(ai_tips::get_tips).put(ai_tips::put_tips),
+        )
         .route(
             "/bible/trigger",
             post(bible::broadcast::trigger_bible_broadcast),

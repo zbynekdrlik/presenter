@@ -8,6 +8,8 @@ paths:
   - "scripts/deploy/check_listen_providers.py"
   - "scripts/deploy/test_check_listen_providers.py"
   - "crates/presenter-server/src/listen/transcription/**"
+  - "crates/presenter-core/src/listen/ai_tips.rs"
+  - "crates/presenter-server/src/state/ai_tips.rs"
   - "crates/presenter-server/src/listen/transcript_hub.rs"
   - "crates/presenter-server/src/listen/transcript_hub/**"
   - "crates/presenter-server/src/listen/transcript_store.rs"
@@ -76,6 +78,15 @@ Plan: `docs/superpowers/plans/2026-11-14-listen-c3-soniox.md`. Provider facts, m
   ranks by it over the mic's configured language. INFO `mic language changed` (mic, from, to) on a
   change only; a mic keeps its last language across sessions.
 - **Cost:** the daily cap counts CONNECTED time (not voiced time); no voice = no connection.
+- **Demand gate (#1043, owner 6.12.2026):** the sessions run only while someone needs them —
+  `StartInputs.needed`, checked LAST in `start_decision` (`OffReason::NoDemand`, after the cap and
+  today's choice; `on` also needs it, it only means "past the cap"). Needed = an interpreter screen
+  (every `/listen/ws` reader holds a `transcription::demand::ScreenGuard` for its life; the last one
+  closing lingers `INTERPRETER_LINGER` = 60 s so a reload never restarts sessions) OR an operator's
+  AI tips on today (`Rows.ai_tips`, the `listen.aiTips` row; verse-suggestions.md). The supervisor
+  wakes on a screens change, publishes the demand view on every change (INFO `transcription demand
+  changed`), the midnight reset included. Supervisor tests hold a `ScreenGuard` in the `Rig`
+  (`demand_rig` has none); `NoDemand` is no interpreter banner.
 - **The mock seam:** tests never reach Soniox — the scripted server `listen/soniox/tests/mock.rs`
   (`Connector` over `tokio::io::duplex`), a fake `StreamingAsr` for the supervisor, and in E2E
   `tests/e2e/support.ts` points `PRESENTER_LISTEN_SONIOX_URL` at the dead loopback `ws://127.0.0.1:9`

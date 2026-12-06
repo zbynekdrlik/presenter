@@ -91,6 +91,9 @@ pub enum OffReason {
     Refused,
     /// More than 20 connections in 10 minutes.
     TooManyConnections,
+    /// Nobody needs the transcript now (#1043): no interpreter screen is
+    /// open and no operator has AI tips on today.
+    NoDemand,
 }
 
 /// One mic's transcription as `GET /listen/status` and `/listen/ws` show it.
@@ -137,6 +140,9 @@ impl OffReason {
             Self::Payment => "Prepis vypnutý — problém s účtom služby",
             Self::Refused => "Prepis vypnutý — služba odmietla požiadavku",
             Self::TooManyConnections => "Prepis zastavený — príliš veľa pripojení za 10 minút",
+            Self::NoDemand => {
+                "Prepis nikto nepotrebuje (tlmočník nie je otvorený, AI tipy sú vypnuté)"
+            }
         }
     }
 }
@@ -231,6 +237,9 @@ pub struct StartInputs<'a> {
     pub over: Option<&'a SessionOverride>,
     /// Every transcribed mic's connected time today (ONE cap for all).
     pub connected_ms_today: u64,
+    /// Someone needs the transcript now (#1043): an interpreter screen is
+    /// open or an operator has AI tips on today.
+    pub needed: bool,
 }
 
 /// The mics a session runs for (#852 T1): every published Dante mic in
@@ -254,7 +263,8 @@ pub fn transcribed_mics(setting: &TranscriptionSetting, published: &[MicConfig])
 /// Decision 9, #852 T1): the switch, a mic to transcribe (none: the chosen
 /// guest mic is missing, or none is chosen), a key, today's cap over all
 /// mics, today's choice (`off` stops; `on` and `auto` run — each session
-/// connects only while its mic is voiced).
+/// connects only while its mic is voiced), and last whether anybody needs
+/// the transcript (#1043: `on` also needs it — it only means "past the cap").
 pub fn start_decision(i: &StartInputs) -> Result<Vec<String>, OffReason> {
     if !i.setting.enabled {
         return Err(OffReason::Disabled);
@@ -275,6 +285,7 @@ pub fn start_decision(i: &StartInputs) -> Result<Vec<String>, OffReason> {
     }
     match today_mode(i.over, i.today) {
         SessionMode::Off => Err(OffReason::OverrideOff),
+        SessionMode::On | SessionMode::Auto if !i.needed => Err(OffReason::NoDemand),
         SessionMode::On | SessionMode::Auto => Ok(mics),
     }
 }

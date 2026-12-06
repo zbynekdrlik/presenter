@@ -1480,7 +1480,8 @@ jobs:
           # (`listen.session`) and its daily meter (`listen.usage`). No row = off
           # and a fresh meter, so a dev server never starts a paid Soniox session
           # because prod's switch was on, and never eats into prod's daily cap.
-          sqlite3 /opt/presenter-dev/presenter.db "UPDATE resolume_hosts SET host='127.0.0.1', port=8091, label=REPLACE(label, ' (mock)', '') || ' (mock)'; UPDATE ableset_settings SET host='127.0.0.1', http_port=39042; DELETE FROM android_stage_displays; DELETE FROM video_sources; DELETE FROM app_settings WHERE key IN ('listen.recorder','listen.transcription','listen.session','listen.usage');"
+          # #1043: prod's operators' AI-tips switches (`listen.aiTips`) go too.
+          sqlite3 /opt/presenter-dev/presenter.db "UPDATE resolume_hosts SET host='127.0.0.1', port=8091, label=REPLACE(label, ' (mock)', '') || ' (mock)'; UPDATE ableset_settings SET host='127.0.0.1', http_port=39042; DELETE FROM android_stage_displays; DELETE FROM video_sources; DELETE FROM app_settings WHERE key IN ('listen.recorder','listen.transcription','listen.session','listen.usage','listen.aiTips');"
           echo "Integration tables redirected to localhost mock endpoints; listen.recorder + listen transcription rows cleared"
           REMOTE_SCRIPT
 

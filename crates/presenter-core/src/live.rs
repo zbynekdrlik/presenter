@@ -121,6 +121,12 @@ pub enum LiveEvent {
     BibleSuggestions {
         items: Vec<crate::listen::detect::suggestions::SuggestionDto>,
     },
+    /// #1043: who needs the live transcript — the operators with AI tips on
+    /// today, the open interpreter screens, and whether it runs. Published
+    /// on every change, the midnight reset of every switch included.
+    TranscriptionDemand {
+        demand: crate::listen::ai_tips::TranscriptionDemand,
+    },
     /// #1009: the wall's newest change, right after its `Bible` + `BibleSlide`
     /// or `BibleCleared`: when it was made, by the server's own clock, and
     /// the tap that made it (`None` for every other source). The tablet
