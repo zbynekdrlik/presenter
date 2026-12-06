@@ -18,6 +18,7 @@ use crate::listen::soniox::tests::mock::{
     DuplexConnector as SonioxConnector, Frame, MockSoniox, Step,
 };
 use crate::listen::soniox::tests::{env as soniox_env, KEY};
+use crate::listen::transcription::demand::ScreenGuard;
 use crate::listen::transcription::{TranscriptionDeps, TranscriptionStore};
 use crate::listen::translate::stats::DayMeter;
 use crate::listen::translate::test_fake::{
@@ -544,6 +545,8 @@ async fn a_check_during_running_sessions_changes_neither_their_state_nor_their_m
         },
         None,
     );
+    // #1043: transcription runs only while someone needs it
+    let _screen = ScreenGuard::open(listen.clone());
     assert!(listen.start_transcription_with(TranscriptionDeps {
         asr: Arc::new(SonioxAsr::new(
             soniox_env(Some(KEY)),
