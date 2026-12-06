@@ -116,6 +116,10 @@ pub fn build_router(state: AppState) -> Router {
                 .delete(bible::presentations::delete_bible_presentation_handler),
         )
         .route(
+            "/bible/presentations/repack",
+            post(bible::presentations::repack_bible_presentations_handler),
+        )
+        .route(
             "/bible/presentations/order",
             put(bible::presentations::reorder_bible_presentations_handler),
         )

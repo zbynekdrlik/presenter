@@ -15,6 +15,8 @@ mod lookup_tests;
 #[cfg(test)]
 mod presentation_order_tests;
 pub(super) mod presentations;
+#[cfg(test)]
+mod repack_tests;
 pub(super) mod resolve;
 #[cfg(test)]
 mod resolve_reference_tests;

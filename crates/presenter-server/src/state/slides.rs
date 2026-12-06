@@ -8,6 +8,7 @@
 
 mod compose;
 mod edit_ops;
+mod repack;
 mod verse_split;
 
 // `pub use` (not `pub(crate) use`) for exactly the three items the #680
@@ -23,6 +24,9 @@ pub(crate) use compose::{
     compose_bible_slides_labelled, compose_bible_slides_scoped, ReferenceScope, SlideLabels,
 };
 pub(crate) use edit_ops::PasteSlidesError;
+pub(crate) use repack::repack_bible_slides;
 
+#[cfg(test)]
+mod repack_tests;
 #[cfg(test)]
 mod tests;

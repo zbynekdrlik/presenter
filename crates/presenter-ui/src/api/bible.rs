@@ -494,6 +494,34 @@ pub async fn restore_presentation(id: &str) -> Result<(), ApiError> {
     .await
 }
 
+/// One presentation's result of a re-pack (#1039).
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RepackedPresentationDto {
+    pub name: String,
+    pub slides_before: usize,
+    pub slides_after: usize,
+    pub changed: bool,
+}
+
+/// The result of `POST /bible/presentations/repack` (#1039).
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RepackReportDto {
+    pub character_limit: u32,
+    pub presentations: Vec<RepackedPresentationDto>,
+}
+
+/// Re-pack every active plain presentation to `character_limit` (#1039;
+/// archived ones and sermons are skipped). Server: POST /bible/presentations/repack
+pub async fn repack_presentations(character_limit: u32) -> Result<RepackReportDto, ApiError> {
+    post_json_detail(
+        "/bible/presentations/repack",
+        &serde_json::json!({ "characterLimit": character_limit }),
+    )
+    .await
+}
+
 /// Create a new Bible presentation. Server: POST /bible/presentations
 pub async fn create_presentation(name: &str) -> Result<BiblePresentationDetail, ApiError> {
     post_json("/bible/presentations", &serde_json::json!({ "name": name })).await

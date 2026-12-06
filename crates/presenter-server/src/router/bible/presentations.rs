@@ -235,6 +235,32 @@ pub(crate) async fn restore_bible_presentation_handler(
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// Request body of `POST /bible/presentations/repack` (#1039).
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct RepackBiblePresentationsRequest {
+    /// The limit to pack to; the saved one when absent.
+    #[serde(default)]
+    character_limit: Option<u32>,
+}
+
+/// POST /bible/presentations/repack — re-pack every active plain Bible
+/// presentation to the character limit (#1039); archived ones and sermons are
+/// skipped. Answers each presentation's slide count before and after.
+#[instrument(skip_all)]
+pub(crate) async fn repack_bible_presentations_handler(
+    State(state): State<AppState>,
+    payload: Option<Json<RepackBiblePresentationsRequest>>,
+) -> Result<Json<crate::state::RepackReport>, AppError> {
+    let limit = payload.and_then(|Json(body)| body.character_limit);
+    if limit.is_some_and(|limit| !(1..=4000).contains(&limit)) {
+        return Err(AppError::unprocessable(
+            "characterLimit must be between 1 and 4000",
+        ));
+    }
+    Ok(Json(state.repack_bible_presentations(limit).await?))
+}
+
 /// Request body for updating a single Bible slide's text and references.
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]

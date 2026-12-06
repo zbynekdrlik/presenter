@@ -223,6 +223,9 @@ pub(super) fn BibleSettingsTab() -> impl IntoView {
     let ctx = use_ctx!(AppContext);
     let bible_tab = bs.bible_tab;
     let character_limit = bs.character_limit;
+    // #1039: how many presentations a re-pack would cover, offered after a
+    // save that changed the limit.
+    let repack_offer: RwSignal<Option<usize>> = RwSignal::new(None);
 
     let on_char_limit_change = move |ev: web_sys::Event| {
         let target = ev
@@ -252,10 +255,19 @@ pub(super) fn BibleSettingsTab() -> impl IntoView {
             };
 
             leptos::task::spawn_local(async move {
+                // #1039: the limit stored before this save, to offer the
+                // re-pack only when the save changed it.
+                let previous = bible::get_preferences()
+                    .await
+                    .ok()
+                    .map(|p| p.character_limit);
                 match bible::update_preferences(&draft).await {
                     Ok(()) => {
                         toast_variant.set("success".to_string());
                         toast_message.set(Some("Nastavenie uložené".to_string()));
+                        if previous != Some(limit) {
+                            offer_repack(repack_offer).await;
+                        }
                     }
                     Err(e) => {
                         toast_variant.set("error".to_string());
@@ -290,8 +302,72 @@ pub(super) fn BibleSettingsTab() -> impl IntoView {
                     data-role="save-preferences"
                     on:click=on_save
                 >"Uložiť nastavenie"</button>
+                <RepackPresentationsButton offer=repack_offer />
             </div>
             <crate::pages::bible_preferred::PreferredTranslations />
         </div>
+    }
+}
+
+/// #1039: count the presentations a re-pack covers (active, not sermons) and
+/// offer the button when there is any.
+async fn offer_repack(offer: RwSignal<Option<usize>>) {
+    let count = bible::list_presentations()
+        .await
+        .map(|list| list.iter().filter(|p| p.sermon_date.is_none()).count())
+        .unwrap_or(0);
+    offer.set((count > 0).then_some(count));
+}
+
+/// #1039: "Použiť aj na prezentácie (N)" — re-packs the saved presentations to
+/// the new character limit; shown only after a save that changed the limit,
+/// never automatic.
+#[component]
+fn RepackPresentationsButton(offer: RwSignal<Option<usize>>) -> impl IntoView {
+    let bs = use_ctx!(BibleState);
+    let ctx = use_ctx!(AppContext);
+    let busy = RwSignal::new(false);
+    let on_click = move |_| {
+        if busy.get_untracked() {
+            return;
+        }
+        busy.set(true);
+        let limit = bs.character_limit.get_untracked();
+        let toast_message = ctx.toast_message;
+        let toast_variant = ctx.toast_variant;
+        leptos::task::spawn_local(async move {
+            match bible::repack_presentations(limit).await {
+                Ok(report) => {
+                    let changed = report.presentations.iter().filter(|p| p.changed).count();
+                    toast_variant.set("success".to_string());
+                    toast_message.set(Some(format!(
+                        "Prezentácie upravené na limit {}: zmenené {changed} z {}",
+                        report.character_limit,
+                        report.presentations.len()
+                    )));
+                    offer.set(None);
+                    reload_presentation_lists(bs).await;
+                }
+                Err(e) => {
+                    toast_variant.set("error".to_string());
+                    toast_message.set(Some(e.user_text("Úprava prezentácií")));
+                }
+            }
+            busy.set(false);
+        });
+    };
+    view! {
+        <Show when=move || offer.get().is_some()>
+            <button
+                type="button"
+                class="operator__list-action"
+                data-role="repack-presentations"
+                title="Rozdelí verše uložených prezentácií podľa nového limitu znakov (archív a kázne sa nemenia)"
+                prop:disabled=move || busy.get()
+                on:click=on_click
+            >
+                {move || format!("Použiť aj na prezentácie ({})", offer.get().unwrap_or(0))}
+            </button>
+        </Show>
     }
 }

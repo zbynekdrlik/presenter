@@ -379,26 +379,36 @@ fn secondary_book_name<'a>(
 /// The slide being built: its main and translation lines, verse spans, and
 /// — for one part of a split verse (#1026) — the part's index.
 #[derive(Default)]
-struct SlideDraft {
-    main: String,
-    translation: String,
-    verses: Vec<(u16, u16)>,
+pub(super) struct SlideDraft {
+    pub(super) main: String,
+    pub(super) translation: String,
+    pub(super) verses: Vec<(u16, u16)>,
     part: Option<usize>,
 }
 
 impl SlideDraft {
-    fn is_empty(&self) -> bool {
+    pub(super) fn is_empty(&self) -> bool {
         self.main.is_empty()
     }
 
     /// Whether adding this verse would push the main OR the translation text
     /// over `limit` characters (#828: whichever translation is longer decides).
-    fn would_exceed(&self, main_line: &str, translation_line: Option<&str>, limit: usize) -> bool {
+    pub(super) fn would_exceed(
+        &self,
+        main_line: &str,
+        translation_line: Option<&str>,
+        limit: usize,
+    ) -> bool {
         joined_chars(&self.main, main_line) > limit
             || translation_line.is_some_and(|line| joined_chars(&self.translation, line) > limit)
     }
 
-    fn push(&mut self, main_line: &str, translation_line: Option<&str>, verse: (u16, u16)) {
+    pub(super) fn push(
+        &mut self,
+        main_line: &str,
+        translation_line: Option<&str>,
+        verse: (u16, u16),
+    ) {
         push_line(&mut self.main, main_line);
         if let Some(line) = translation_line {
             push_line(&mut self.translation, line);
