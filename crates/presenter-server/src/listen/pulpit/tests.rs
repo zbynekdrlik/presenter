@@ -584,6 +584,44 @@ fn a_chosen_guest_is_taken_at_once_and_a_cleared_one_restores_the_rule() {
     assert!(selector.set_guest(None), "cleared");
 }
 
+#[test]
+fn a_guest_silent_past_the_release_lets_another_speaker_through_until_he_speaks_again() {
+    // after the sermon the guest's mic stays chosen (a pause keeps it,
+    // #1031) while the pastor speaks Slovak on another handheld
+    let release = GUEST_RELEASE.as_millis() as u64;
+    let pastor = labelled(-10.0, Some(SpokenLanguage::Slovak));
+    assert_eq!(
+        decide(Some(1), Some(1), &[pastor.clone(), view(Some(release), -60.0)]),
+        Decision::Stay,
+        "exactly the release: still the guest's pause"
+    );
+    assert_eq!(
+        decide(
+            Some(1),
+            Some(1),
+            &[pastor.clone(), view(Some(release + 1), -60.0)]
+        ),
+        Decision::Switch {
+            to: 0,
+            reason: SwitchReason::CurrentQuiet
+        },
+        "a silent guest never silences the pastor"
+    );
+    assert_eq!(
+        decide(Some(0), Some(1), &[pastor.clone(), view(None, SILENCE_DBFS)]),
+        Decision::Stay,
+        "a guest pulpit never heard is no reason to leave a voiced mic"
+    );
+    assert_eq!(
+        decide(Some(0), Some(1), &[pastor, view(Some(0), -20.0)]),
+        Decision::Switch {
+            to: 1,
+            reason: SwitchReason::GuestChosen
+        },
+        "the guest speaks again: back to him at once"
+    );
+}
+
 /// The supervisor's guest choice reaches the running `pulpit` task: the
 /// guest pauses 5 s while the interpreter speaks, and pulpit stays on him.
 #[tokio::test(start_paused = true)]
@@ -595,6 +633,8 @@ async fn the_running_pulpit_follows_the_published_guest_mic() {
     tokio::spawn(supervise(listen.clone()));
     tokio::time::sleep(MS(1)).await;
     send_for(&listen, "dante-mic-1", 12_000, 5).await;
+    // the guest speaks while the interpreter is still in its hangover
+    send_for(&listen, "dante-mic-2", 8_000, 5).await;
     assert!(listen.set_guest_mic(Some("dante-mic-2")));
     assert!(!listen.set_guest_mic(Some("dante-mic-2")), "unchanged");
     tokio::time::sleep(MS(1)).await;
