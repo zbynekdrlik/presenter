@@ -8,6 +8,7 @@
 //! #852 T2: a mic's spoken language from its transcript ([`language`]).
 //! #1031: the guest preacher's mic for the interpreter's column ([`guest_mic`]).
 //! #852 C4: spoken Bible references → verse suggestions ([`detect`]).
+//! #1042: the places the guest named, for the interpreter ([`places`]).
 
 pub mod context;
 pub mod detect;
@@ -15,6 +16,7 @@ pub mod guest;
 pub mod guest_mic;
 pub mod language;
 pub mod mics;
+pub mod places;
 pub mod recorder;
 pub mod status;
 pub mod transcript;
