@@ -484,3 +484,146 @@ async fn the_running_pulpit_ranks_by_the_published_transcript_language() {
         capture.events_with_message("pulpit ranks the Dante mics by their transcript language");
     assert!(!ranked.is_empty());
 }
+
+/// One 20 ms step of a synthetic 2.12 sermon (#999 comment 7457953599): the
+/// guest preaches on mic 2 in sentences of 4 s and the interpreter
+/// interprets each on mic 1 for 3.5 s in the guest's pause — each is quiet
+/// past the 2 s hangover while the other speaks. `(mic 1, mic 2)` amplitudes.
+fn sermon_step(step: u32) -> (i16, i16) {
+    if (step * 20) % 7_500 < 4_000 {
+        (0, 8_000)
+    } else {
+        (12_000, 0)
+    }
+}
+
+/// Replay `minutes` of [`sermon_step`] while mic 1's transcript language
+/// flips every 7 s (#1031: the interpreter's handheld hears the guest).
+fn replay_sermon(
+    selector: &mut Selector,
+    minutes: u32,
+) -> Vec<(Option<String>, String, SwitchReason)> {
+    let t0 = Instant::now();
+    let mut switches = Vec::new();
+    for step in 0..minutes * 3_000 {
+        if step % 350 == 0 {
+            let interpreter = if (step / 350) % 2 == 0 {
+                SpokenLanguage::Foreign
+            } else {
+                SpokenLanguage::Slovak
+            };
+            let spoken = BTreeMap::from([
+                ("dante-mic-1".to_string(), interpreter),
+                ("dante-mic-2".to_string(), SpokenLanguage::Foreign),
+            ]);
+            let _changed = selector.set_detected(&spoken);
+        }
+        let at = t0 + MS(20) * step;
+        let (interpreter, guest) = sermon_step(step);
+        switches.extend(selector.push(0, chunk(interpreter), at).switch);
+        switches.extend(selector.push(1, chunk(guest), at).switch);
+    }
+    switches
+}
+
+#[test]
+fn without_a_guest_the_2_12_sermon_flips_pulpit_between_guest_and_interpreter() {
+    // the fixture has the shape of the 264 switches (today's rule, no guest)
+    let mut selector = Selector::new(&mics(2));
+    let switches = replay_sermon(&mut selector, 10);
+    let to_interpreter = switches
+        .iter()
+        .filter(|(_, to, _)| to == "dante-mic-1")
+        .count();
+    assert!(
+        to_interpreter > 20,
+        "{to_interpreter} switches to the interpreter in 10 min"
+    );
+}
+
+#[test]
+fn with_the_guest_chosen_pulpit_forwards_only_the_guest_through_the_2_12_sermon() {
+    // #999 ROZHODNUTÉ 2026-12-06: the guests hear the guest preacher's mic
+    let mut selector = Selector::new(&mics(2));
+    assert!(selector.set_guest(Some("dante-mic-2")));
+    assert!(!selector.set_guest(Some("dante-mic-2")), "unchanged");
+    let switches = replay_sermon(&mut selector, 10);
+    assert_eq!(
+        switches,
+        [(None, "dante-mic-2".to_string(), SwitchReason::GuestChosen)],
+        "one switch to the guest, never to the interpreter"
+    );
+    assert_eq!(selector.current(), Some("dante-mic-2"));
+}
+
+#[test]
+fn a_chosen_guest_is_taken_at_once_and_a_cleared_one_restores_the_rule() {
+    let interpreter = labelled(-10.0, Some(SpokenLanguage::Slovak));
+    let quiet_guest = view(Some(5_000), -60.0);
+    let views = [interpreter, quiet_guest];
+    assert_eq!(
+        decide(Some(0), Some(1), &views),
+        Decision::Switch {
+            to: 1,
+            reason: SwitchReason::GuestChosen
+        },
+        "the interpreter speaking does not hold the guest back"
+    );
+    assert_eq!(decide(Some(1), Some(1), &views), Decision::Stay);
+    assert_eq!(
+        decide(Some(1), None, &views),
+        choose(Some(1), &views),
+        "no guest: today's rule"
+    );
+    let mut selector = Selector::new(&mics(2));
+    assert!(
+        !selector.set_guest(Some("dante-mic-9")),
+        "a guest that is no Dante input is no guest here"
+    );
+    assert!(selector.set_guest(Some("dante-mic-1")));
+    assert!(selector.set_guest(None), "cleared");
+}
+
+/// The supervisor's guest choice reaches the running `pulpit` task: the
+/// guest pauses 5 s while the interpreter speaks, and pulpit stays on him.
+#[tokio::test(start_paused = true)]
+async fn the_running_pulpit_follows_the_published_guest_mic() {
+    let capture = Capture::install();
+    let listen = ListenService::new();
+    listen.set_dante_mics(true);
+    let mut pulpit = listen.subscribe_chunks(PULPIT_MIC_ID);
+    tokio::spawn(supervise(listen.clone()));
+    tokio::time::sleep(MS(1)).await;
+    send_for(&listen, "dante-mic-1", 12_000, 5).await;
+    assert!(listen.set_guest_mic(Some("dante-mic-2")));
+    assert!(!listen.set_guest_mic(Some("dante-mic-2")), "unchanged");
+    tokio::time::sleep(MS(1)).await;
+    for _ in 0..250 {
+        let _ = listen.chunk_sender("dante-mic-1").send(chunk(12_000));
+        let _ = listen.chunk_sender("dante-mic-2").send(chunk(0));
+        tokio::time::sleep(MS(20)).await;
+    }
+    let forwarded = drain(&mut pulpit);
+    assert!(
+        forwarded.iter().rev().take(200).all(|c| c[0] == 0),
+        "the guest's mic, not the interpreter's"
+    );
+    let switches = capture.events_with_message("pulpit switched mic");
+    let to: Vec<_> = switches
+        .iter()
+        .map(|e| (e.field("to"), e.field("reason")))
+        .collect();
+    assert_eq!(
+        to,
+        [
+            (Some("\"dante-mic-1\""), Some("\"first voiced mic\"")),
+            (
+                Some("\"dante-mic-2\""),
+                Some("\"the guest preacher's mic was chosen\"")
+            )
+        ]
+    );
+    let follows = capture.events_with_message("pulpit follows the guest mic");
+    assert_eq!(follows.len(), 1);
+    assert_eq!(follows[0].field("guest"), Some("\"dante-mic-2\""));
+}

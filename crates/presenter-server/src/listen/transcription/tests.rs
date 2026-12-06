@@ -1281,6 +1281,11 @@ async fn the_steady_foreign_mic_is_published_as_the_guest_and_a_flipping_one_nev
         .map(|m| m.mic_id.as_str())
         .collect();
     assert_eq!(guests, ["dante-mic-2"]);
+    assert_eq!(
+        rig.listen.guest_mic().borrow().as_deref(),
+        Some("dante-mic-2"),
+        "pulpit is told the guest too (#999)"
+    );
     let changes = capture.events_with_message("guest mic changed");
     assert_eq!(changes.len(), 1, "one line per change: {changes:?}");
     assert_eq!(changes[0].field("to"), Some("\"dante-mic-2\""));
