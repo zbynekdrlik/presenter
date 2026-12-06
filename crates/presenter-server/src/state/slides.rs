@@ -29,4 +29,6 @@ pub(crate) use repack::repack_bible_slides;
 #[cfg(test)]
 mod repack_tests;
 #[cfg(test)]
+mod separator_tests;
+#[cfg(test)]
 mod tests;
