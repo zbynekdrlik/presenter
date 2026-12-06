@@ -562,14 +562,17 @@ fn a_chosen_guest_is_taken_at_once_and_a_cleared_one_restores_the_rule() {
     let quiet_guest = view(Some(5_000), -60.0);
     let views = [interpreter, quiet_guest];
     assert_eq!(
-        decide(Some(0), Some(1), &views),
+        decide(Some(0), Some(Guest::chosen(1)), &views),
         Decision::Switch {
             to: 1,
             reason: SwitchReason::GuestChosen
         },
         "the interpreter speaking does not hold the guest back"
     );
-    assert_eq!(decide(Some(1), Some(1), &views), Decision::Stay);
+    assert_eq!(
+        decide(Some(1), Some(Guest::chosen(1)), &views),
+        Decision::Stay
+    );
     assert_eq!(
         decide(Some(1), None, &views),
         choose(Some(1), &views),
@@ -590,10 +593,15 @@ fn a_guest_silent_past_the_release_lets_another_speaker_through_until_he_speaks_
     // #1031) while the pastor speaks Slovak on another handheld
     let release = GUEST_RELEASE.as_millis() as u64;
     let pastor = labelled(-10.0, Some(SpokenLanguage::Slovak));
+    let chosen = Some(Guest::chosen(1));
+    let released = Some(Guest {
+        index: 1,
+        released: true,
+    });
     assert_eq!(
         decide(
             Some(1),
-            Some(1),
+            chosen,
             &[pastor.clone(), view(Some(release), -60.0)]
         ),
         Decision::Stay,
@@ -602,7 +610,7 @@ fn a_guest_silent_past_the_release_lets_another_speaker_through_until_he_speaks_
     assert_eq!(
         decide(
             Some(1),
-            Some(1),
+            chosen,
             &[pastor.clone(), view(Some(release + 1), -60.0)]
         ),
         Decision::Switch {
@@ -612,21 +620,72 @@ fn a_guest_silent_past_the_release_lets_another_speaker_through_until_he_speaks_
         "a silent guest never silences the pastor"
     );
     assert_eq!(
-        decide(
-            Some(0),
-            Some(1),
-            &[pastor.clone(), view(None, SILENCE_DBFS)]
-        ),
+        decide(Some(0), chosen, &[pastor.clone(), view(None, SILENCE_DBFS)]),
         Decision::Stay,
         "a guest pulpit never heard is no reason to leave a voiced mic"
     );
     assert_eq!(
-        decide(Some(0), Some(1), &[pastor, view(Some(0), -20.0)]),
+        decide(Some(0), released, &[pastor.clone(), view(Some(0), -20.0)]),
+        Decision::Stay,
+        "his handheld picking the pastor up (quieter) never cuts the pastor off"
+    );
+    assert_eq!(
+        decide(Some(0), released, &[pastor.clone(), view(Some(0), -6.0)]),
         Decision::Switch {
             to: 1,
             reason: SwitchReason::GuestChosen
         },
         "the guest speaks again: back to him at once"
+    );
+    let quiet_pastor = view(Some(release), -60.0);
+    assert_eq!(
+        decide(Some(0), released, &[quiet_pastor, view(Some(0), -40.0)]),
+        Decision::Switch {
+            to: 1,
+            reason: SwitchReason::GuestChosen
+        },
+        "nobody else speaks: the guest at any level"
+    );
+}
+
+/// The selector releases the guest after his silence and takes him back
+/// only for his own speech (review of the #999 lane).
+#[test]
+fn the_selector_releases_a_silent_guest_and_ignores_his_mics_pickup() {
+    let mut selector = Selector::new(&mics(2));
+    assert!(selector.set_guest(Some("dante-mic-2")));
+    let t0 = Instant::now();
+    let mut at = t0;
+    let mut step = |selector: &mut Selector, pastor: i16, guest: i16| {
+        at += MS(20);
+        let mut switches = Vec::new();
+        switches.extend(selector.push(0, chunk(pastor), at).switch);
+        switches.extend(selector.push(1, chunk(guest), at).switch);
+        switches
+    };
+    let mut log = step(&mut selector, 0, 8_000);
+    // the sermon ends: the pastor speaks, the guest is silent for 31 s
+    for _ in 0..1_550 {
+        log.extend(step(&mut selector, 12_000, 0));
+    }
+    // the guest's handheld picks the pastor up for a second, quieter
+    for _ in 0..50 {
+        log.extend(step(&mut selector, 12_000, 1_000));
+    }
+    assert_eq!(selector.current(), Some("dante-mic-1"), "{log:?}");
+    // the guest himself speaks, louder on his own mic
+    log.extend(step(&mut selector, 3_000, 16_000));
+    let reasons: Vec<_> = log
+        .iter()
+        .map(|(_, to, reason)| (to.as_str(), *reason))
+        .collect();
+    assert_eq!(
+        reasons,
+        [
+            ("dante-mic-2", SwitchReason::GuestChosen),
+            ("dante-mic-1", SwitchReason::CurrentQuiet),
+            ("dante-mic-2", SwitchReason::GuestChosen)
+        ]
     );
 }
 
@@ -671,7 +730,10 @@ async fn the_running_pulpit_follows_the_published_guest_mic() {
             )
         ]
     );
+    // a new day clears the choice: pulpit is told, and says so
+    assert!(listen.set_guest_mic(None));
+    tokio::time::sleep(MS(1)).await;
     let follows = capture.events_with_message("pulpit follows the guest mic");
-    assert_eq!(follows.len(), 1);
-    assert_eq!(follows[0].field("guest"), Some("\"dante-mic-2\""));
+    let guests: Vec<_> = follows.iter().map(|e| e.field("guest")).collect();
+    assert_eq!(guests, [Some("\"dante-mic-2\""), Some("\"none\"")]);
 }
