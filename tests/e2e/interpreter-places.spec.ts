@@ -22,8 +22,9 @@ import { watchWallRequests } from "./study-support";
 // a history, the translation he named, and a reader of the interpreter's
 // OWN in the right column that the wall never drives. A scripted fake
 // Soniox (tests/e2e/fake-soniox.ts) plays `soniox-places.jsonl` in a loop:
-// "Luke chapter 24, from verse 38, I'm reading from the NIV." / "Romans
-// 8:28" / "John 3:16 in the King James". The real VBAN sender plays a
+// "Luke chapter 24, from verse 38, I'm reading from the NIV." / "Mark
+// 10:45" / "John 3:16 in the King James" (the E2E main translation, the
+// Milosť sample, has only the four gospels: a place it lacks is dropped). The real VBAN sender plays a
 // voiced tone as the guest's mic (configured `en`: its speaker is foreign).
 //
 // Latency (the owner's "extremely low latency"): from the moment the fake
@@ -166,9 +167,9 @@ test("the interpreter sees the guest's places at once and reads them on his own"
     });
     // a history: three places, newest on top, each with its translation (or none)
     await expect.poll(async () => places.count(), { timeout: 30_000 }).toBeGreaterThanOrEqual(3);
-    const romans = places.filter({ has: tablet.locator('[data-role="interpreter-place-label"]', { hasText: /8:28$/ }) });
+    const mark = places.filter({ has: tablet.locator('[data-role="interpreter-place-label"]', { hasText: /10:45$/ }) });
     const john = places.filter({ has: tablet.locator('[data-role="interpreter-place-label"]', { hasText: /3:16$/ }) });
-    await expect(romans.locator('[data-role="interpreter-place-no-translation"]')).toHaveText("preklad nepovedal");
+    await expect(mark.locator('[data-role="interpreter-place-no-translation"]')).toHaveText("preklad nepovedal");
     await expect(john.locator('[data-role="interpreter-place-translation"]')).toHaveText("KJV");
     await expect(places.first().locator('[data-role="interpreter-place-when"]')).toHaveText("teraz");
     await assertMinTapTarget(tablet.locator('[data-role="interpreter-place-read"]'), 44);
