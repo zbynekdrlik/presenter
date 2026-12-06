@@ -14,6 +14,14 @@
 //! transcript shows (#852 T2: the dominant token language of its last final
 //! words, `ListenService::spoken_languages`), else its configured language.
 //!
+//! [`decide`] puts the transcription's sticky guest choice first (#999, owner
+//! 6.12.2026; `ListenService::guest_mic`, written by the supervisor from core
+//! `GuestMicChoice`, #1031 round 2): the interpreter's handheld hears the
+//! guest, so the per-mic language flips and the rule above flipped `pulpit`
+//! 264 times in the 2.12 sermon. While the guest's mic spoke within
+//! [`GUEST_RELEASE`] it alone is forwarded; a guest silent longer (the sermon
+//! ended) or none chosen leaves [`choose`] in charge.
+//!
 //! [`supervise`] (started by `ListenService::start`) subscribes the 20 ms
 //! chunk channel of every published Dante mic, judges each chunk the moment it
 //! arrives (`rms_dbfs` > `VOICED_DBFS`, the one voicing rule) and forwards the
@@ -52,6 +60,12 @@ pub(crate) const CANDIDATE_WINDOW: Duration = Duration::from_millis(100);
 pub(crate) const LEVEL_WINDOW_CHUNKS: usize = 10;
 /// Chunks per frame (5 × 20 ms = 100 ms, the resampler's own cut).
 const CHUNKS_PER_FRAME: usize = 5;
+/// How long the chosen guest's mic may be silent and still be the only one
+/// forwarded (#999): far longer than an interpreter's turn in his pause, so
+/// pulpit never flips to the interpreter; once past it (the sermon ended, the
+/// pastor speaks on another handheld) the rule without a guest applies until
+/// the guest speaks again.
+pub(crate) const GUEST_RELEASE: Duration = Duration::from_secs(30);
 /// Switch lines logged per minute; the rest are counted into one summary.
 pub(crate) const SWITCH_LINES_PER_MINUTE: u32 = 20;
 const SWITCH_LOG_WINDOW: Duration = Duration::from_secs(60);
@@ -64,6 +78,7 @@ pub(crate) const SWITCH_PRE_ROLL_CHUNKS: usize = 10;
 
 type ConfigRx = watch::Receiver<Arc<Vec<MicConfig>>>;
 type SpokenRx = watch::Receiver<BTreeMap<String, SpokenLanguage>>;
+type GuestRx = watch::Receiver<Option<String>>;
 
 /// What the policy knows about one mic now.
 #[derive(Debug, Clone, PartialEq)]
@@ -82,6 +97,8 @@ pub(crate) enum SwitchReason {
     First,
     /// The forwarded mic was quiet past the hangover.
     CurrentQuiet,
+    /// The transcription chose this mic as the guest preacher's (#999).
+    GuestChosen,
 }
 
 impl SwitchReason {
@@ -89,6 +106,7 @@ impl SwitchReason {
         match self {
             Self::First => "first voiced mic",
             Self::CurrentQuiet => "the forwarded mic went quiet",
+            Self::GuestChosen => "the guest preacher's mic was chosen",
         }
     }
 }
@@ -131,6 +149,64 @@ pub(crate) fn choose(current: Option<usize>, mics: &[MicView]) -> Decision {
                 SwitchReason::First
             },
         },
+    }
+}
+
+/// The chosen guest's input as the policy sees it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Guest {
+    pub(crate) index: usize,
+    /// `pulpit` left him after [`GUEST_RELEASE`] of silence: he is taken
+    /// back only by speech of his own, never by a blip his mic picked up.
+    pub(crate) released: bool,
+}
+
+impl Guest {
+    /// A guest just chosen: taken at once.
+    pub(crate) fn chosen(index: usize) -> Self {
+        Self {
+            index,
+            released: false,
+        }
+    }
+}
+
+/// The rule with the transcription's guest choice (#999, owner 6.12.2026:
+/// the guests hear the guest preacher, never his interpreter): while the
+/// guest's mic spoke within [`GUEST_RELEASE`] it is the only one forwarded —
+/// taken at once, kept through every pause. Otherwise (no guest, a guest
+/// silent past the release or never heard) [`choose`]; a released guest
+/// comes back once he speaks now at least as loud as the forwarded speaker
+/// (a handheld near the PA picks the pastor up quieter), or by [`choose`].
+pub(crate) fn decide(current: Option<usize>, guest: Option<Guest>, mics: &[MicView]) -> Decision {
+    let Some((guest, view)) = guest.and_then(|g| Some((g, mics.get(g.index)?))) else {
+        return choose(current, mics);
+    };
+    let spoke_within = |limit: Duration| view.voiced_ago.is_some_and(|ago| ago <= limit);
+    if current == Some(guest.index) {
+        return if spoke_within(GUEST_RELEASE) {
+            Decision::Stay
+        } else {
+            choose(current, mics)
+        };
+    }
+    let take = if guest.released {
+        let current_mic = current.and_then(|index| mics.get(index));
+        spoke_within(CANDIDATE_WINDOW)
+            && current_mic.is_none_or(|mic| {
+                !mic.voiced_ago.is_some_and(|ago| ago <= HANGOVER)
+                    || view.recent_dbfs >= mic.recent_dbfs
+            })
+    } else {
+        spoke_within(GUEST_RELEASE)
+    };
+    if take {
+        Decision::Switch {
+            to: guest.index,
+            reason: SwitchReason::GuestChosen,
+        }
+    } else {
+        choose(current, mics)
     }
 }
 
@@ -202,6 +278,8 @@ impl Input {
 pub(crate) struct Selector {
     inputs: Vec<Input>,
     current: Option<usize>,
+    /// The chosen guest's input (#999); `None` = no guest among the inputs.
+    guest: Option<Guest>,
     frame: Vec<i16>,
     frame_chunks: usize,
 }
@@ -225,6 +303,7 @@ impl Selector {
         Self {
             inputs: mics.iter().map(Input::new).collect(),
             current: None,
+            guest: None,
             frame: Vec::with_capacity(CHUNKS_PER_FRAME * 320),
             frame_chunks: 0,
         }
@@ -263,8 +342,9 @@ impl Selector {
             input.held.push_back((chunk, voiced));
         }
         let views: Vec<MicView> = self.inputs.iter().map(|input| input.view(now)).collect();
-        if let Decision::Switch { to, reason } = choose(self.current, &views) {
+        if let Decision::Switch { to, reason } = decide(self.current, self.guest, &views) {
             let from = self.current().map(str::to_string);
+            self.mark_release(self.current, to);
             self.current = Some(to);
             if let Some(input) = self.inputs.get_mut(to) {
                 out.chunks.extend(input.take_onset());
@@ -280,6 +360,28 @@ impl Selector {
             }
         }
         out
+    }
+
+    /// The transcription's chosen guest mic (`None` = none, or not one of the
+    /// inputs); `true` when it changed.
+    pub(crate) fn set_guest(&mut self, mic_id: Option<&str>) -> bool {
+        let index = mic_id.and_then(|id| self.inputs.iter().position(|input| input.id == id));
+        if self.guest.map(|guest| guest.index) == index {
+            return false;
+        }
+        self.guest = index.map(Guest::chosen);
+        true
+    }
+
+    /// Leaving the guest's mic releases him; reaching it takes him again.
+    fn mark_release(&mut self, from: Option<usize>, to: usize) {
+        if let Some(guest) = self.guest.as_mut() {
+            if to == guest.index {
+                guest.released = false;
+            } else if from == Some(guest.index) {
+                guest.released = true;
+            }
+        }
     }
 
     /// Every input's language from its transcript (`None` = not known, the
@@ -380,6 +482,8 @@ async fn select(
     let mut spoken = service.spoken_languages();
     let mut selector = Selector::new(mics);
     let _changed = selector.set_detected(&spoken.borrow_and_update());
+    let mut guest = service.guest_mic();
+    follow_guest(&mut selector, &mut guest);
     let mut log = SwitchLog::new(Instant::now());
     let mut lagged = vec![0u64; mics.len()];
     let mut minute = interval(SWITCH_LOG_WINDOW);
@@ -404,6 +508,13 @@ async fn select(
                 // the sender lives in the service: never closed
                 if changed.is_ok() {
                     follow_languages(&mut selector, &mut spoken);
+                }
+                continue;
+            }
+            changed = guest.changed() => {
+                // the sender lives in the service: never closed
+                if changed.is_ok() {
+                    follow_guest(&mut selector, &mut guest);
                 }
                 continue;
             }
@@ -446,6 +557,16 @@ fn follow_languages(selector: &mut Selector, spoken: &mut SpokenRx) {
             .map(|(mic, language)| (mic.clone(), language.as_str()))
             .collect();
         info!(target: MIC_TARGET, mic = PULPIT_MIC_ID, languages = ?ranked, "pulpit ranks the Dante mics by their transcript language");
+    }
+}
+
+/// Take the transcription's new guest choice (logged when it names one of
+/// the inputs or clears one: the forwarded mic follows it). Also run once at
+/// the start of a selection, so a restart says which guest it begins with.
+fn follow_guest(selector: &mut Selector, guest: &mut GuestRx) {
+    let chosen = guest.borrow_and_update().clone();
+    if selector.set_guest(chosen.as_deref()) {
+        info!(target: MIC_TARGET, mic = PULPIT_MIC_ID, guest = chosen.as_deref().unwrap_or("none"), "pulpit follows the guest mic");
     }
 }
 

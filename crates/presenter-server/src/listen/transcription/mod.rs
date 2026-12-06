@@ -767,6 +767,7 @@ impl Supervisor {
         // the guest mic first: on a switch the page sees the new guest before
         // the old one is cleared, never a moment without one (#1031)
         let guest = mark_guest(transcription, &mut self.guest, today);
+        let _pulpit_follows = self.listen.set_guest_mic(guest.as_deref()); // #999
         let (first, rest): (Vec<&String>, Vec<&String>) =
             shown.iter().partition(|mic| guest.as_ref() == Some(*mic));
         for mic in first.into_iter().chain(rest) {
