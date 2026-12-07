@@ -35,6 +35,7 @@ fn heard(
         verse_end: verses.map(|v| v.1),
         confidence: Confidence::Medium,
         heard: format!("heard at {seconds}"),
+        said: format!("said at {seconds}"),
         language: Some("en".to_string()),
         numbering_may_differ: false,
         translation: None,
@@ -336,6 +337,7 @@ fn a_growing_tail_is_no_change_and_two_mics_show_one_place_once() {
     assert!(places.set_open("guest", std::slice::from_ref(&first), MAIN));
     let longer = Detection {
         heard: "…John 3:16 for God so loved…".to_string(),
+        said: "John 3:16".to_string(),
         at: at(11),
         ..first
     };
@@ -356,4 +358,53 @@ fn a_growing_tail_is_no_change_and_two_mics_show_one_place_once() {
     );
     assert!(unique(&ids(&places)), "{:?}", ids(&places));
     assert_eq!(labels(&places), ["Rimanom 8:28"]);
+}
+
+#[test]
+fn a_place_keeps_every_closed_wording_and_an_open_sentence_adds_none() {
+    let mut places = GuestPlaces::new();
+    let chapter = Detection {
+        said: "Luke chapter 24".to_string(),
+        ..heard("guest", LUKE, 24, None, 0)
+    };
+    places.settle("guest", &[chapter], MAIN);
+    assert_eq!(places.items()[0].said, ["Luke chapter 24"]);
+    // the tail of the next sentence: no new words while it may still change
+    let open = Detection {
+        said: "verse thirty".to_string(),
+        ..heard("guest", LUKE, 24, Some((30, 30)), 4)
+    };
+    places.set_open("guest", &[open], MAIN);
+    assert_eq!(places.items()[0].said, ["Luke chapter 24"]);
+    // it closes: the refinement keeps the first words and adds its own
+    let verse = Detection {
+        said: "verse 38".to_string(),
+        ..heard("guest", LUKE, 24, Some((38, 38)), 5)
+    };
+    assert!(places.settle("guest", std::slice::from_ref(&verse), MAIN));
+    let items = places.items();
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].said, ["Luke chapter 24", "verse 38"]);
+    // the same words again stay once and move last; at most MAX_SAID kept
+    places.settle("guest", std::slice::from_ref(&verse), MAIN);
+    for (n, words) in ["Luke 24:38", "Luke 24, 38", "verse 38", "Luke twenty-four"]
+        .into_iter()
+        .enumerate()
+    {
+        let again = Detection {
+            said: words.to_string(),
+            ..heard("guest", LUKE, 24, Some((38, 38)), 10 + n as i64)
+        };
+        places.settle("guest", &[again], MAIN);
+    }
+    assert_eq!(
+        places.items()[0].said,
+        ["Luke 24:38", "Luke 24, 38", "verse 38", "Luke twenty-four"]
+    );
+    assert_eq!(places.items()[0].said.len(), MAX_SAID);
+    // an older server's list without the field still reads
+    let mut json = serde_json::to_value(&places.items()[0]).unwrap();
+    json.as_object_mut().unwrap().remove("said");
+    let old: PlaceDto = serde_json::from_value(json).unwrap();
+    assert!(old.said.is_empty());
 }

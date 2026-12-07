@@ -28,6 +28,7 @@ use crate::components::interpreter::{
 };
 use crate::components::version_label::VersionLabel;
 use crate::state::interpreter::InterpreterLayout;
+use crate::state::interpreter_places::place_words;
 use crate::state::interpreter_view::{can_step, parse_text_scale, step_text_scale, TEXT_SCALE_KEY};
 use crate::state::session;
 use crate::ws::listen::use_listen_websocket;
@@ -86,11 +87,13 @@ fn TabletLayout(model: TipsModel, places: PlacesModel) -> impl IntoView {
     let listen_ws = use_listen_websocket(Rc::new(move |message| transcript.apply(message)));
     let present = transcript.present();
     let reading = places.reading_open();
+    let items = places.items();
+    let words = Memo::new(move |_| items.with(|items| place_words(items)));
     view! {
         <main class="interpreter__grid" data-role="interpreter-grid"
             data-transcript=move || if present.get() { "present" } else { "absent" }>
             <Show when=move || present.get()>
-                <TranscriptColumn model=transcript ws=listen_ws />
+                <TranscriptColumn model=transcript ws=listen_ws places=words />
             </Show>
             <aside class="interpreter__side" data-role="interpreter-side"
                 data-reading=move || reading.get().to_string()>

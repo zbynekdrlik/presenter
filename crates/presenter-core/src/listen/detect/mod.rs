@@ -80,6 +80,10 @@ pub struct Detection {
     /// The words around the reference, as transcribed (`…turn with me to
     /// John 3:16…`).
     pub heard: String,
+    /// The reference's own words as transcribed (`Luke chapter 24, from
+    /// verse 38`; #1042): what the interpreter's transcript underlines. Only
+    /// the part in this sentence when a carried "N." sentence was joined.
+    pub said: String,
     pub language: Option<String>,
     /// §7.3: read in KJV numbering and the main translation's chapter has
     /// another verse count (or no such chapter / verse).
@@ -182,7 +186,7 @@ impl Detector {
         // Only the references kept take a translation's name.
         name_translations(&tokens, &mut kept);
         kept.into_iter()
-            .map(|hit| hit.into_detection(sentence))
+            .map(|hit| hit.into_detection(sentence, boundary))
             .collect()
     }
 
@@ -299,7 +303,14 @@ struct Hit {
 }
 
 impl Hit {
-    fn into_detection(self, sentence: &HeardSentence) -> Detection {
+    fn into_detection(self, sentence: &HeardSentence, boundary: usize) -> Detection {
+        let (start, end) = self.span;
+        let said = sentence
+            .text
+            .get(start.max(boundary)..end)
+            .unwrap_or_default()
+            .trim()
+            .to_string();
         Detection {
             mic_id: sentence.mic_id.clone(),
             book: self.book,
@@ -308,6 +319,7 @@ impl Hit {
             verse_end: self.verses.map(|(_, last)| last),
             confidence: self.confidence,
             heard: heard_around(&sentence.text, self.span),
+            said,
             language: sentence.language.clone(),
             numbering_may_differ: self.numbering_may_differ,
             translation: self.translation.map(str::to_string),
