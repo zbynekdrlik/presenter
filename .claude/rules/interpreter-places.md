@@ -9,6 +9,7 @@ paths:
   - "crates/presenter-ui/src/components/interpreter/reader.rs"
   - "crates/presenter-ui/src/state/interpreter_places.rs"
   - "crates/presenter-ui/src/pages/interpreter.rs"
+  - "crates/presenter-ui/src/components/interpreter/transcript.rs"
   - "tests/e2e/interpreter-places.spec.ts"
   - "tests/e2e/fixtures/listen/soniox-places.jsonl"
 ---
@@ -64,5 +65,11 @@ right column. He never sees the wall.
 - **The 1 s E2E bound is the owner's budget, kept per-PR on purpose:** the path has no GPU / encoder
   work (unlike the #386 NDI latency check). If shared-runner load ever false-reds it, move that
   assertion to an on-demand workflow like `ndi-latency.yml` — never raise the bound.
-- **Not built yet:** the transcript underline of the heard reference (mockup screen 1) — an open
-  `- [ ]` line on #1042.
+- **Transcript underline (mockup v1 screen 1):** `Detection::said` = the reference's own words
+  (`text[span]` of the detector's existing span, clamped to THIS sentence after a carried "N."),
+  carried on `PlaceDto::said` (`#[serde(default)]`; an open repeat keeps it with `heard`). The column
+  cuts each sentence and the tail's FINAL words with the pure `mark_runs(text, mic, place_words(items))`
+  (`state/interpreter_places.rs`: every exact occurrence of a place's words on ITS mic, overlaps
+  merged) into `<mark data-role="transcript-place">` (teal inset underline, no background). Marks
+  follow the places list (an expired place loses its mark, a refined one marks its newest words).
+  No second detection path, no sentence ids on the wire; no tap on the mark (the mockup has none).
