@@ -165,7 +165,10 @@ tunnel. Runbook (activation, checks, ROLLBACK): `docs/cloudflare-tunnel-setup.md
 - **Never pick a free port and open it later** (another test takes it in between). A listener test gets a
   socket that is already bound (`reserved_port`, through `Listener::open`). The E2E starts its server again
   on another port when `/healthz` reports a `listenError`.
-- The keeper's tests call `step(now)` with their own time; no test sleeps for a wait. What is served is
+- The keeper's tests call `step(now)` with their own time; no test sleeps for a wait. A step returns at
+  most `CHECK_EVERY`, so N failed attempts are N `fail_once` calls (step until `renewal.failures` grows),
+  never N steps. A failed renewal is no `https.states` entry and never changes `status` (pinned by
+  `a_failing_renewal_is_a_gated_warn_on_healthz_and_port_80_stays_ok`, with the #484 WARN gate). What is served is
   proven with a TLS handshake (`TlsClient` trusts only the test CA), never by a flag alone.
 - `local-https.spec.ts` keeps the certificate checks on: its own CA goes into an NSS database in a fake
   `HOME` (`certutil` from `libnss3-tools`), and `--host-resolver-rules` maps the name inside the browser.
