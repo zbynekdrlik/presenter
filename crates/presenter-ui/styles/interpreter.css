@@ -91,6 +91,15 @@ body.interpreter *::after {
   color: #f8fafc;
 }
 
+/* #1042 (mockup v1 screen 1): the words that named a guest's place, underlined
+   in his reading teal, so he sees where the place on the list came from. */
+.interpreter-transcript__place {
+  background: transparent;
+  color: inherit;
+  box-shadow: inset 0 -3px 0 #2dd4bf;
+  padding: 0 1px;
+}
+
 /* The live (not yet final) words: lighter, never as strong as the final ones. */
 .interpreter-transcript__partial {
   color: #cbd5e1;

@@ -9,6 +9,7 @@ paths:
   - "crates/presenter-ui/src/components/interpreter/reader.rs"
   - "crates/presenter-ui/src/state/interpreter_places.rs"
   - "crates/presenter-ui/src/pages/interpreter.rs"
+  - "crates/presenter-ui/src/components/interpreter/transcript.rs"
   - "tests/e2e/interpreter-places.spec.ts"
   - "tests/e2e/fixtures/listen/soniox-places.jsonl"
 ---
@@ -64,5 +65,15 @@ right column. He never sees the wall.
 - **The 1 s E2E bound is the owner's budget, kept per-PR on purpose:** the path has no GPU / encoder
   work (unlike the #386 NDI latency check). If shared-runner load ever false-reds it, move that
   assertion to an on-demand workflow like `ndi-latency.yml` — never raise the bound.
-- **Not built yet:** the transcript underline of the heard reference (mockup screen 1) — an open
-  `- [ ]` line on #1042.
+- **Transcript underline (mockup v1 screen 1):** `Detection::said` = the reference's own words
+  (`text[span]` of the detector's existing span, clamped to THIS sentence after a carried "N.").
+  `PlaceDto::said` (`#[serde(default)]`) = the wordings of every CLOSED sentence that named the place
+  (≤ `MAX_SAID` = 4, once each, newest last), so "Luke chapter 24." + "verse 38" keeps both
+  underlined; an open sentence adds none (its words may still change, and a tail stays no event).
+  The column cuts each CLOSED sentence with the pure `mark_runs(text, mic, place_words(items))`
+  (`state/interpreter_places.rs`: every exact occurrence of a wording on ITS mic, overlaps merged,
+  blank words ignored) into `<mark data-role="transcript-place">` (teal inset underline, no
+  background); the open tail is never marked (mockup: the partial words are plain). Known limit: a
+  relative wording ("verse 38") is underlined wherever that mic says it again while the place lives
+  (4 h). Marks follow the places list (an expired place loses its marks). No second detection path,
+  no sentence ids on the wire; no tap on the mark (the mockup has none).
