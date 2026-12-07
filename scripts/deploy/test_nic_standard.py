@@ -17,6 +17,7 @@ import os
 import stat
 import sys
 import tempfile
+import time
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
@@ -30,7 +31,9 @@ HERE = Path(__file__).resolve().parent
 FAKE_CHECKER = r'''
 import json, os, sys
 state = json.load(open(os.environ["NICSTD_STATE"]))
-std = json.load(open(sys.argv[sys.argv.index("--standard") + 1]))
+at = sys.argv.index("--standard")
+std = json.load(open(sys.argv[at + 1]))
+named = sys.argv[at + 2:]
 if std.get("broken"):
     print("FAIL  /x/nic-standard.json: unknown key(s) typo")
     sys.exit(2)
@@ -39,10 +42,15 @@ for line in std.get("extra_lines", []):
     print(line)
 failed = 0
 for iface, keys in std["want"].items():
+    if named and iface not in named:
+        continue
     operstate = open(os.path.join(os.environ["NICSTD_SYSFS"], iface, "operstate")).read().strip()
-    if operstate != "up":
+    if operstate != "up" and not named:
         print(f"SKIP  {iface}  pci 10ec:8168 is {operstate}")
         continue
+    print(f"--    {iface}  RTL8168 (rtl8168-linux)")
+    if operstate != "up":
+        print(f"INFO  {iface}  link:speed  expected=1000Mb/s  actual=no link  (no carrier)")
     for key, expected in keys.items():
         if key.endswith("power/control"):
             node = os.path.join(os.environ["NICSTD_SYSFS"], iface, "device", "power", "control")
@@ -58,6 +66,20 @@ sys.exit(1 if failed else 0)
 
 FAKE_ETHTOOL = r'''#!/usr/bin/env python3
 import json, os, sys
+RELINK = """
+import os, sys, time
+base, stays_down = sys.argv[1], sys.argv[2]
+def edge(state):
+    path = os.path.join(base, "carrier_changes")
+    count = int(open(path).read()) + 1
+    open(os.path.join(base, "operstate"), "w").write(state)
+    open(path, "w").write(str(count))
+time.sleep(0.15)
+edge("down")
+if not stays_down:
+    time.sleep(0.5)
+    edge("up")
+"""
 args = sys.argv[1:]
 with open(os.environ["NICSTD_LOG"], "a") as log:
     log.write(json.dumps(args) + "\n")
@@ -76,14 +98,15 @@ for name, value in zip(rest[0::2], rest[1::2]):
         nic[f"{family}:{name}"] = value
 json.dump(state, open(path, "w"))
 if flag in ("--set-eee", "-A", "-s"):
-    # A renegotiation: the link is down for a moment, then up again
-    # (never, when the test says the link stays down).
-    node = os.path.join(os.environ["NICSTD_SYSFS"], iface, "operstate")
-    open(node, "w").write("down\n")
-    if not os.environ.get("NICSTD_LINK_STAYS_DOWN"):
-        import subprocess
-        subprocess.Popen([sys.executable, "-c", "import sys, time; time.sleep(0.6); open(sys.argv[1], 'w').write('up')", node],
-                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    # A renegotiation: ethtool returns, the link drops a moment later and comes
+    # back up (never, when the test says the link stays down); carrier_changes
+    # counts both edges, as the kernel's does.
+    import subprocess
+    base = os.path.join(os.environ["NICSTD_SYSFS"], iface)
+    subprocess.Popen(
+        [sys.executable, "-c", RELINK, base, "1" if os.environ.get("NICSTD_LINK_STAYS_DOWN") else ""],
+        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True,
+    )
 '''
 
 
@@ -103,6 +126,7 @@ class Rig:
             node = self.sysfs / iface / "device" / "power"
             node.mkdir(parents=True)
             (self.sysfs / iface / "operstate").write_text("up\n")
+            (self.sysfs / iface / "carrier_changes").write_text("4\n")
             (node / "control").write_text(state.get(iface, {}).get("pci:power/control", "auto") + "\n")
         self.checker = self.dir / "checker.py"
         self.checker.write_text(FAKE_CHECKER)
@@ -211,11 +235,14 @@ class ApplyTest(unittest.TestCase):
         self.assertNotIn(["-A", "enp2s0", "rx", "off"], rig.calls())
         self.assertIn(f"WROTE  {eth} --set-eee enp2s0 eee off", out)
         after = out.split("== after", 1)[1]
-        # The renegotiated links were up again before the second run, so it
-        # judged every value instead of SKIPping the NICs.
+        # The renegotiated links dropped AFTER ethtool returned and were up
+        # again before the second run, which judged every value with a link.
         self.assertIn("PASS  enp2s0  ring:rx", after)
         self.assertIn("PASS  enp1s0  pause:rx", after)
         self.assertNotIn("SKIP", after)
+        self.assertNotIn("actual=no link", after)
+        # Three renegotiations of enp2s0 (EEE, pause, autoneg): two edges each.
+        self.assertEqual((rig.sysfs / "enp2s0" / "carrier_changes").read_text(), "10")
         self.assertNotIn("::error::", out)
 
     def test_a_link_that_stays_down_is_never_passed_unjudged(self):
@@ -223,10 +250,34 @@ class ApplyTest(unittest.TestCase):
         os.environ["NICSTD_LINK_STAYS_DOWN"] = "1"
         code, out = rig.apply(link_wait_s=1.0)
         self.assertEqual(code, 1, out)
-        self.assertIn("SKIP  enp2s0", out.split("== after", 1)[1])
-        self.assertIn("::error::enp2s0 not up again within 1 s: its values were not judged", out)
+        after = out.split("== after", 1)[1]
+        # Named in the second run, the down NIC is still judged, never SKIPped.
+        self.assertNotIn("SKIP", after)
+        self.assertIn("PASS  enp2s0  pause:tx", after)
+        self.assertIn("actual=no link", after)
+        self.assertIn("::error::enp2s0 not up again within 1 s after its renegotiation", out)
 
-    def test_one_call_per_option_and_nic_each_value_once(self):
+    def test_a_write_that_does_not_renegotiate_waits_for_nothing(self):
+        rig = Rig(self, {"enp2s0": {"ring:rx": "256"}}, {"enp2s0": {"ring:rx": "4096"}})
+        started = time.monotonic()
+        code, out = rig.apply(link_wait_s=30.0)
+        self.assertLess(time.monotonic() - started, 10.0)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(rig.calls(), [["-G", "enp2s0", "rx", "256"]])
+
+    def test_the_nics_judged_first_are_named_in_the_second_run(self):
+        text = "\n".join(
+            [
+                "--    every wired NIC: Energy-Efficient Ethernet off on every wired NIC (eee)",
+                "--    enp2s0  RTL8168 (rtl8168-linux)",
+                "FAIL  enp3s0  pci 10ec:8126: no standard for this Realtek chip on Linux",
+                "SKIP  enp1s0  pci 10ec:8168 is down",
+                "--    enp2s0  RTL8168 (rtl8168-linux)",
+            ]
+        )
+        self.assertEqual(ns.judged_nics(text), ["enp2s0", "enp3s0"])
+
+    def test_each_value_once_pause_in_one_call(self):
         def w(*argv):
             return ns.Write(("ethtool", *argv))
 
@@ -240,6 +291,8 @@ class ApplyTest(unittest.TestCase):
                 w("-A", "enp2s0", "tx", "off"),
                 w("-A", "enp1s0", "rx", "off"),
                 power,
+                w("-G", "enp2s0", "rx", "256"),
+                w("-G", "enp2s0", "tx", "256"),
             ]
         )
         self.assertEqual(
@@ -249,6 +302,9 @@ class ApplyTest(unittest.TestCase):
                 w("-A", "enp2s0", "rx", "off", "tx", "off"),
                 power,
                 w("-A", "enp1s0", "rx", "off"),
+                # A refused ring value must not take the other one down with it.
+                w("-G", "enp2s0", "rx", "256"),
+                w("-G", "enp2s0", "tx", "256"),
             ],
         )
 
@@ -432,6 +488,10 @@ class RepoPinTest(unittest.TestCase):
         self.assertIn(exec_line, early.splitlines())
         # EEE and pause off before the uplink's first negotiation (#988).
         self.assertIn("Before=network-pre.target network.target presenter.service", early)
+        # No default dependencies: after basic.target it would sit in a loop with
+        # cloud-init (Before=sysinit.target, after networkd-wait-online).
+        self.assertIn("DefaultDependencies=no", early)
+        self.assertIn("Conflicts=shutdown.target", early)
         self.assertIn("TimeoutStartSec=", early)
 
 

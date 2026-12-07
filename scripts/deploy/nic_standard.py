@@ -48,6 +48,13 @@ LINK_POLL_S = 0.5
 FAIL_LINE = re.compile(
     r"^FAIL {2}(?P<iface>\S+) {2}(?P<key>\S+) {2}expected=(?P<expected>.*?) {2}actual=(?P<actual>.*?)(?: {2}\(.*\))?$"
 )
+# The checker's header of a NIC judged against its entry, `--    <if>  <chip> (<id>)`
+# (the every-NIC rules' headers read `--    every wired NIC: ...`, one space), and
+# its line for a Realtek NIC without an entry.
+JUDGED_LINE = re.compile(r"^-- {4}(?P<iface>\S+) {2}\S")
+NO_ENTRY_LINE = re.compile(r"^FAIL {2}(?P<iface>\S+) {2}(?:pci|usb) \S+: no standard ")
+# The ethtool writes that renegotiate the link.
+RENEGOTIATES = ("--set-eee", "-A", "-s")
 # A Linux interface name (IFNAMSIZ 16 with the NUL) and an ethtool parameter name.
 IFACE = re.compile(r"^[A-Za-z0-9_.:-]{1,15}$")
 PARAM = re.compile(r"^[a-z0-9][a-z0-9-]*$")
@@ -176,26 +183,24 @@ def plan_write(fail: Fail, sysfs: str = SYSFS_NET, ethtool: str = "ethtool") -> 
 
 
 def merge(writes: list[Write]) -> list[Write]:
-    """One ethtool call per (option, NIC), its pairs in order, a repeated one
-    once: the checker lists `eee:status` under the every-NIC rule AND the
-    chip's entry, and `-A <if> rx off tx off` renegotiates the link once,
-    not twice. A sysfs write stays as it is, once."""
+    """Every write once (the checker lists `eee:status` under the every-NIC
+    rule AND the chip's entry), and pause rx + tx of one NIC in ONE `-A` call
+    (one renegotiation, not two). Rings, coalescing and offloads stay one
+    call per value, so a value the driver refuses names itself and never
+    takes the others down with it."""
     out: list[Write] = []
-    pairs_of: dict[tuple[str, ...], list[str]] = {}
     for w in writes:
-        if not w.argv:
-            if w not in out:
-                out.append(w)
+        if w in out:
             continue
-        head, pairs = w.argv[:3], w.argv[3:]
-        if head not in pairs_of:
-            pairs_of[head] = []
-            out.append(Write(head))
-        have = pairs_of[head]
-        for i in range(0, len(pairs), 2):
-            if pairs[i] not in have[0::2]:
-                have.extend(pairs[i : i + 2])
-    return [Write(w.argv + tuple(pairs_of[w.argv])) if w.argv else w for w in out]
+        head = w.argv[:3]
+        if w.argv and w.argv[1] == "-A":
+            at = next((i for i, o in enumerate(out) if o.argv[:3] == head), None)
+            if at is not None:
+                if w.argv[3] not in out[at].argv[3::2]:
+                    out[at] = Write(out[at].argv + w.argv[3:])
+                continue
+        out.append(w)
+    return out
 
 
 def perform(write: Write) -> bool:
@@ -221,12 +226,12 @@ def perform(write: Write) -> bool:
     return True
 
 
-def run_checker(checker: Path, standard: Path) -> tuple[int, str]:
+def run_checker(checker: Path, standard: Path, ifaces: list[str] | None = None) -> tuple[int, str]:
     """The checker's exit status and its lines; a checker that cannot run or
     hangs counts as an unreadable standard (2)."""
     try:
         r = subprocess.run(
-            [sys.executable, "-I", str(checker), "--standard", str(standard)],
+            [sys.executable, "-I", str(checker), "--standard", str(standard), *(ifaces or [])],
             capture_output=True,
             text=True,
             check=False,
@@ -237,31 +242,48 @@ def run_checker(checker: Path, standard: Path) -> tuple[int, str]:
     return r.returncode, r.stdout + r.stderr
 
 
-def up_nics(sysfs: str) -> set[str]:
-    """The interfaces whose operstate is `up`."""
-    up = set()
-    for iface in sorted(os.listdir(sysfs)):
-        try:
-            state = Path(sysfs, iface, "operstate").read_text(encoding="ascii").strip()
-        except OSError:
-            continue
-        if state == "up":
-            up.add(iface)
-    return up
+def judged_nics(text: str) -> list[str]:
+    """The Realtek NICs the checker judged against an entry (`--    <if>  <chip> (<id>)`)
+    or failed for having none (`FAIL  <if>  pci <id>: no standard ...`)."""
+    out = []
+    for line in text.splitlines():
+        m = JUDGED_LINE.match(line) or NO_ENTRY_LINE.match(line)
+        if m and IFACE.match(m["iface"]) and m["iface"] not in out:
+            out.append(m["iface"])
+    return out
 
 
-def wait_for_links(want: set[str], sysfs: str, wait_s: float) -> set[str]:
-    """Wait (bounded) until every NIC of `want` is up again after the writes
-    (EEE, pause and autoneg renegotiate the link): the checker judges a chip
-    entry only on a NIC that is up, so a second run during the
-    renegotiation would SKIP it and pass without judging it. Returns the
-    NICs still not up when the time is over."""
+def _read(path: Path) -> str | None:
+    try:
+        return path.read_text(encoding="ascii").strip()
+    except OSError:
+        return None
+
+
+def link_state(iface: str, sysfs: str) -> tuple[str | None, str | None]:
+    """(operstate, carrier_changes) of a NIC."""
+    base = Path(sysfs, iface)
+    return _read(base / "operstate"), _read(base / "carrier_changes")
+
+
+def wait_for_links(before: dict[str, tuple[str | None, str | None]], sysfs: str, wait_s: float) -> set[str]:
+    """After a write that renegotiates a link (EEE, pause, autoneg), wait
+    (bounded) until each such NIC that was up has gone through its
+    renegotiation (carrier_changes moved; the drop comes a moment after
+    ethtool returns) and is up again, so the second run judges the
+    negotiated link. A link that never drops (nothing to renegotiate)
+    passes at the deadline when it is up. Returns the NICs not up then."""
+    pending = {i for i, (state, _) in before.items() if state == "up"}
     deadline = time.monotonic() + wait_s
-    missing = want - up_nics(sysfs)
-    while missing and time.monotonic() < deadline:
+    while pending:
+        for iface in sorted(pending):
+            state, changes = link_state(iface, sysfs)
+            if state == "up" and changes != before[iface][1]:
+                pending.discard(iface)
+        if not pending or time.monotonic() >= deadline:
+            break
         time.sleep(LINK_POLL_S)
-        missing = want - up_nics(sysfs)
-    return missing
+    return {i for i in pending if link_state(i, sysfs)[0] != "up"}
 
 
 def apply(
@@ -280,7 +302,6 @@ def apply(
     if code != 1:
         print(f"::error::the NIC standard could not be read (checker exit {code}): nothing written")
         return 2
-    was_up = up_nics(sysfs)
     writes = []
     for fail in parse_fails(text):
         write = plan_write(fail, sysfs, ethtool)
@@ -288,15 +309,25 @@ def apply(
             print(f"NO-WRITER  {fail.iface}  {fail.key}  expected={'|'.join(fail.expected)}  (left to the checker's verdict)")
         else:
             writes.append(write)
+    # The link state of each NIC before its first renegotiating write that
+    # went through (a refused write renegotiates nothing to wait for).
+    before: dict[str, tuple[str | None, str | None]] = {}
     for write in merge(writes):
+        relink = write.argv[2] if write.argv and write.argv[1] in RENEGOTIATES else None
+        state = link_state(relink, sysfs) if relink and relink not in before else None
         if perform(write):
             print(f"WROTE  {write.describe()}")
-    down = wait_for_links(was_up, sysfs, link_wait_s) if writes else set()
-    code, text = run_checker(checker, standard)
+            if state is not None:
+                before[relink] = state
+    down = wait_for_links(before, sysfs, link_wait_s)
+    # The NICs judged the first time are NAMED now: the checker judges a named
+    # NIC even when its link is down, never SKIPs it (the eee / every_nic rules
+    # still cover every wired NIC).
+    code, text = run_checker(checker, standard, judged_nics(text))
     print("== after")
     print(text, end="")
     if down:
-        print(f"::error::{', '.join(sorted(down))} not up again within {link_wait_s:g} s: its values were not judged")
+        print(f"::error::{', '.join(sorted(down))} not up again within {link_wait_s:g} s after its renegotiation")
         return 2 if code == 2 else 1
     if code == 0:
         return 0
