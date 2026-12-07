@@ -609,7 +609,8 @@ jobs:
       # fetched at the tag in scripts/deploy/nic_standard_pin.json and refused unless their
       # sha256 matches the pin; nic_standard.py writes every FAILing value from the checker's
       # own expected value, runs the checker again and FAILS the step on any FAIL left. The
-      # boot unit does the same at every start. Replaces presenter-eee-off.service (#988,
+      # boot units do the same (one before the network: EEE + pause off before the first
+      # negotiation; one once the links are up). Replace presenter-eee-off.service (#988,
       # EEE only), which is disabled and removed.
       - name: Apply the dstack NIC standard (rig PC)
         if: inputs.hardware
@@ -618,7 +619,8 @@ jobs:
           NIC_DIR="$RUNNER_TEMP/nic-standard"
           rm -rf "$NIC_DIR"
           python3 -I scripts/deploy/nic_standard.py fetch --pin scripts/deploy/nic_standard_pin.json --out "$NIC_DIR"
-          cp scripts/deploy/nic_standard.py scripts/deploy/presenter-nic-standard.service "$NIC_DIR/"
+          cp scripts/deploy/nic_standard.py scripts/deploy/presenter-nic-standard.service \
+            scripts/deploy/presenter-nic-standard-early.service "$NIC_DIR/"
           ssh deploy-target "rm -rf /tmp/presenter-nic-standard && mkdir -m 700 /tmp/presenter-nic-standard"
           scp -i ~/.ssh/id_deploy "$NIC_DIR"/* deploy-target:/tmp/presenter-nic-standard/
           ssh deploy-target << 'REMOTE_SCRIPT'
@@ -629,22 +631,27 @@ jobs:
           for f in nic_standard.py nic-standard-check.py nic-standard.json; do
             sudo install -m 644 "$SRC/$f" "$LIB/$f"
           done
-          sudo install -m 644 "$SRC/presenter-nic-standard.service" /etc/systemd/system/presenter-nic-standard.service
+          UNITS="presenter-nic-standard-early.service presenter-nic-standard.service"
+          for u in $UNITS; do
+            sudo install -m 644 "$SRC/$u" "/etc/systemd/system/$u"
+          done
           rm -rf "$SRC"
           if [ -e /etc/systemd/system/presenter-eee-off.service ]; then
-            sudo systemctl disable presenter-eee-off.service
+            sudo systemctl disable --now presenter-eee-off.service
             sudo rm -f /etc/systemd/system/presenter-eee-off.service
           fi
           sudo systemctl daemon-reload
-          sudo systemctl enable presenter-nic-standard.service
+          sudo systemctl enable $UNITS
           # The step's own run prints the checker's lines into the deploy log and fails it
-          # on any FAIL; the unit's restart then proves the boot path (it writes nothing more).
+          # on any FAIL; the units' restart then proves the boot path (nothing more to write).
           sudo /usr/bin/python3 -I "$LIB/nic_standard.py" apply --checker "$LIB/nic-standard-check.py" --standard "$LIB/nic-standard.json"
-          if ! sudo systemctl restart presenter-nic-standard.service; then
-            sudo journalctl -u presenter-nic-standard.service -n 60 --no-pager
-            echo "::error::presenter-nic-standard.service failed (#1045)"
-            exit 1
-          fi
+          for u in $UNITS; do
+            if ! sudo systemctl restart "$u"; then
+              sudo journalctl -u "$u" -n 60 --no-pager
+              echo "::error::$u failed (#1045)"
+              exit 1
+            fi
+          done
           REMOTE_SCRIPT
 
       # #852 C3-8 / #999: the listening keys (Soniox transcription, Gemini guest

@@ -909,7 +909,8 @@ class NicStandardStepTest(unittest.TestCase):
         run = self.step()["run"]
         self.assertIn("nic_standard.py fetch --pin scripts/deploy/nic_standard_pin.json", run)
         self.assertIn('nic_standard.py" apply --checker', run)
-        self.assertIn("systemctl enable presenter-nic-standard.service", run)
+        self.assertIn('UNITS="presenter-nic-standard-early.service presenter-nic-standard.service"', run)
+        self.assertIn("systemctl enable $UNITS", run)
         self.assertTrue(run.startswith("set -euo pipefail"))
 
     def test_no_nic_value_is_written_by_the_workflow_itself(self) -> None:
@@ -921,6 +922,7 @@ class NicStandardStepTest(unittest.TestCase):
 
     def test_the_old_eee_only_unit_is_gone_and_removed_from_the_pc(self) -> None:
         self.assertFalse((ROOT / "ops/systemd/presenter-eee-off.service").exists())
+        self.assertIn("systemctl disable --now presenter-eee-off.service", self.step()["run"])
         self.assertIn("rm -f /etc/systemd/system/presenter-eee-off.service", self.step()["run"])
 
 

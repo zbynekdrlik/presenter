@@ -1,0 +1,19 @@
+# dstack's NIC standard before the network starts (#1045, #988): the r8169 driver
+# turns EEE on again at every boot, so the every-wired-NIC rules (EEE off, pause off)
+# are written before the Dante/NDI uplink's first negotiation. The checker SKIPs a
+# chip entry on a NIC that is still down, so the chip values are judged by
+# presenter-nic-standard.service once the links are up. Same files, same command.
+[Unit]
+Description=dstack NIC standard on wired NICs, before the network (presenter #1045)
+Wants=network-pre.target
+After=systemd-udev-settle.service
+Before=network-pre.target network.target presenter.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+TimeoutStartSec=300
+ExecStart=/usr/bin/python3 -I /usr/local/lib/presenter-nic-standard/nic_standard.py apply --checker /usr/local/lib/presenter-nic-standard/nic-standard-check.py --standard /usr/local/lib/presenter-nic-standard/nic-standard.json
+
+[Install]
+WantedBy=multi-user.target

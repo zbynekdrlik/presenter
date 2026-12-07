@@ -29,6 +29,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
@@ -36,6 +37,11 @@ from pathlib import Path
 RAW_BASE = "https://raw.githubusercontent.com"
 SYSFS_NET = "/sys/class/net"
 FETCH_TIMEOUT_S = 30
+CHECKER_TIMEOUT_S = 120
+ETHTOOL_TIMEOUT_S = 15
+# A renegotiated 1G link is back in about 3 s; 20 s covers a slow switch port.
+LINK_WAIT_S = 20.0
+LINK_POLL_S = 0.5
 
 # The checker's documented line (docs/nic-standard.md "The lines"), fields
 # separated by two spaces: `FAIL  <iface>  <key>  expected=<a|b>  actual=<x>  (<note>)`.
@@ -142,7 +148,7 @@ def _single(fail: Fail) -> str | None:
 def plan_write(fail: Fail, sysfs: str = SYSFS_NET, ethtool: str = "ethtool") -> Write | None:
     """The write that gives `fail` its standard value, or None when this
     script has no writer for the key or the value is not one value."""
-    if not IFACE.match(fail.iface):
+    if not IFACE.match(fail.iface) or fail.iface in (".", ".."):
         return None
     iface = fail.iface
     folded = tuple(e.casefold() for e in fail.expected)
@@ -169,10 +175,39 @@ def plan_write(fail: Fail, sysfs: str = SYSFS_NET, ethtool: str = "ethtool") -> 
     return None
 
 
+def merge(writes: list[Write]) -> list[Write]:
+    """One ethtool call per (option, NIC), its pairs in order, a repeated one
+    once: the checker lists `eee:status` under the every-NIC rule AND the
+    chip's entry, and `-A <if> rx off tx off` renegotiates the link once,
+    not twice. A sysfs write stays as it is, once."""
+    out: list[Write] = []
+    pairs_of: dict[tuple[str, ...], list[str]] = {}
+    for w in writes:
+        if not w.argv:
+            if w not in out:
+                out.append(w)
+            continue
+        head, pairs = w.argv[:3], w.argv[3:]
+        if head not in pairs_of:
+            pairs_of[head] = []
+            out.append(Write(head))
+        have = pairs_of[head]
+        for i in range(0, len(pairs), 2):
+            if pairs[i] not in have[0::2]:
+                have.extend(pairs[i : i + 2])
+    return [Write(w.argv + tuple(pairs_of[w.argv])) if w.argv else w for w in out]
+
+
 def perform(write: Write) -> bool:
     """Do one write; a failure is printed (the second checker run judges it)."""
     if write.argv:
-        r = subprocess.run(list(write.argv), capture_output=True, text=True, check=False)
+        try:
+            r = subprocess.run(
+                list(write.argv), capture_output=True, text=True, check=False, timeout=ETHTOOL_TIMEOUT_S
+            )
+        except (OSError, subprocess.TimeoutExpired) as e:
+            print(f"WRITE-FAILED  {write.describe()}: {e}")
+            return False
         if r.returncode != 0:
             print(f"WRITE-FAILED  {write.describe()}  exit {r.returncode}: {(r.stderr or r.stdout).strip()}")
             return False
@@ -187,16 +222,55 @@ def perform(write: Write) -> bool:
 
 
 def run_checker(checker: Path, standard: Path) -> tuple[int, str]:
-    r = subprocess.run(
-        [sys.executable, "-I", str(checker), "--standard", str(standard)],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    """The checker's exit status and its lines; a checker that cannot run or
+    hangs counts as an unreadable standard (2)."""
+    try:
+        r = subprocess.run(
+            [sys.executable, "-I", str(checker), "--standard", str(standard)],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=CHECKER_TIMEOUT_S,
+        )
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return 2, f"FAIL  the checker did not finish: {e}\n"
     return r.returncode, r.stdout + r.stderr
 
 
-def apply(checker: Path, standard: Path, sysfs: str = SYSFS_NET, ethtool: str = "ethtool") -> int:
+def up_nics(sysfs: str) -> set[str]:
+    """The interfaces whose operstate is `up`."""
+    up = set()
+    for iface in sorted(os.listdir(sysfs)):
+        try:
+            state = Path(sysfs, iface, "operstate").read_text(encoding="ascii").strip()
+        except OSError:
+            continue
+        if state == "up":
+            up.add(iface)
+    return up
+
+
+def wait_for_links(want: set[str], sysfs: str, wait_s: float) -> set[str]:
+    """Wait (bounded) until every NIC of `want` is up again after the writes
+    (EEE, pause and autoneg renegotiate the link): the checker judges a chip
+    entry only on a NIC that is up, so a second run during the
+    renegotiation would SKIP it and pass without judging it. Returns the
+    NICs still not up when the time is over."""
+    deadline = time.monotonic() + wait_s
+    missing = want - up_nics(sysfs)
+    while missing and time.monotonic() < deadline:
+        time.sleep(LINK_POLL_S)
+        missing = want - up_nics(sysfs)
+    return missing
+
+
+def apply(
+    checker: Path,
+    standard: Path,
+    sysfs: str = SYSFS_NET,
+    ethtool: str = "ethtool",
+    link_wait_s: float = LINK_WAIT_S,
+) -> int:
     code, text = run_checker(checker, standard)
     print("== before")
     print(text, end="")
@@ -206,16 +280,24 @@ def apply(checker: Path, standard: Path, sysfs: str = SYSFS_NET, ethtool: str = 
     if code != 1:
         print(f"::error::the NIC standard could not be read (checker exit {code}): nothing written")
         return 2
+    was_up = up_nics(sysfs)
+    writes = []
     for fail in parse_fails(text):
         write = plan_write(fail, sysfs, ethtool)
         if write is None:
             print(f"NO-WRITER  {fail.iface}  {fail.key}  expected={'|'.join(fail.expected)}  (left to the checker's verdict)")
-            continue
+        else:
+            writes.append(write)
+    for write in merge(writes):
         if perform(write):
-            print(f"WROTE  {fail.iface}  {fail.key}  {write.describe()}")
+            print(f"WROTE  {write.describe()}")
+    down = wait_for_links(was_up, sysfs, link_wait_s) if writes else set()
     code, text = run_checker(checker, standard)
     print("== after")
     print(text, end="")
+    if down:
+        print(f"::error::{', '.join(sorted(down))} not up again within {link_wait_s:g} s: its values were not judged")
+        return 2 if code == 2 else 1
     if code == 0:
         return 0
     print(f"::error::a NIC still FAILs dstack's NIC standard (checker exit {code})")
@@ -234,6 +316,7 @@ def main(argv: list[str] | None = None) -> int:
     a.add_argument("--standard", type=Path, required=True)
     a.add_argument("--sysfs", default=SYSFS_NET)
     a.add_argument("--ethtool", default="ethtool")
+    a.add_argument("--link-wait", type=float, default=LINK_WAIT_S, help="seconds to wait for a renegotiated link")
     args = ap.parse_args(argv)
     if args.cmd == "fetch":
         try:
@@ -242,7 +325,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"::error::{e}")
             return 1
         return 0
-    return apply(args.checker, args.standard, args.sysfs, args.ethtool)
+    return apply(args.checker, args.standard, args.sysfs, args.ethtool, args.link_wait)
 
 
 if __name__ == "__main__":

@@ -39,6 +39,10 @@ for line in std.get("extra_lines", []):
     print(line)
 failed = 0
 for iface, keys in std["want"].items():
+    operstate = open(os.path.join(os.environ["NICSTD_SYSFS"], iface, "operstate")).read().strip()
+    if operstate != "up":
+        print(f"SKIP  {iface}  pci 10ec:8168 is {operstate}")
+        continue
     for key, expected in keys.items():
         if key.endswith("power/control"):
             node = os.path.join(os.environ["NICSTD_SYSFS"], iface, "device", "power", "control")
@@ -64,12 +68,22 @@ path = os.environ["NICSTD_STATE"]
 state = json.load(open(path))
 flag, iface, rest = args[0], args[1], args[2:]
 nic = state.setdefault(iface, {})
-if flag == "--set-eee":
-    nic["eee:status"] = "disabled" if rest == ["eee", "off"] else "enabled - inactive"
-else:
-    family = {"-A": "pause", "-G": "ring", "-C": "coalesce", "-K": "feature", "-s": "link"}[flag]
-    nic[f"{family}:{rest[0]}"] = rest[1]
+family = {"--set-eee": "eee", "-A": "pause", "-G": "ring", "-C": "coalesce", "-K": "feature", "-s": "link"}[flag]
+for name, value in zip(rest[0::2], rest[1::2]):
+    if flag == "--set-eee":
+        nic["eee:status"] = "disabled" if value == "off" else "enabled - inactive"
+    else:
+        nic[f"{family}:{name}"] = value
 json.dump(state, open(path, "w"))
+if flag in ("--set-eee", "-A", "-s"):
+    # A renegotiation: the link is down for a moment, then up again
+    # (never, when the test says the link stays down).
+    node = os.path.join(os.environ["NICSTD_SYSFS"], iface, "operstate")
+    open(node, "w").write("down\n")
+    if not os.environ.get("NICSTD_LINK_STAYS_DOWN"):
+        import subprocess
+        subprocess.Popen([sys.executable, "-c", "import sys, time; time.sleep(0.6); open(sys.argv[1], 'w').write('up')", node],
+                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
 '''
 
 
@@ -88,6 +102,7 @@ class Rig:
         for iface in want:
             node = self.sysfs / iface / "device" / "power"
             node.mkdir(parents=True)
+            (self.sysfs / iface / "operstate").write_text("up\n")
             (node / "control").write_text(state.get(iface, {}).get("pci:power/control", "auto") + "\n")
         self.checker = self.dir / "checker.py"
         self.checker.write_text(FAKE_CHECKER)
@@ -97,9 +112,10 @@ class Rig:
         self.standard = self.dir / "nic-standard.json"
         self.standard.write_text(json.dumps({"version": 10, "want": want, **std_extra}))
         env = {"NICSTD_STATE": str(self.state), "NICSTD_LOG": str(self.log), "NICSTD_SYSFS": str(self.sysfs)}
-        saved = {k: os.environ.get(k) for k in [*env, "NICSTD_REFUSE"]}
+        saved = {k: os.environ.get(k) for k in [*env, "NICSTD_REFUSE", "NICSTD_LINK_STAYS_DOWN"]}
         os.environ.update(env)
         os.environ.pop("NICSTD_REFUSE", None)
+        os.environ.pop("NICSTD_LINK_STAYS_DOWN", None)
         test.addCleanup(self._restore, saved)
 
     @staticmethod
@@ -110,10 +126,10 @@ class Rig:
             else:
                 os.environ[k] = v
 
-    def apply(self) -> tuple[int, str]:
+    def apply(self, link_wait_s: float = 10.0) -> tuple[int, str]:
         out = io.StringIO()
         with redirect_stdout(out):
-            code = ns.apply(self.checker, self.standard, str(self.sysfs), str(self.ethtool))
+            code = ns.apply(self.checker, self.standard, str(self.sysfs), str(self.ethtool), link_wait_s)
         return code, out.getvalue()
 
     def calls(self) -> list[list[str]]:
@@ -193,9 +209,69 @@ class ApplyTest(unittest.TestCase):
         self.assertEqual(rig.power("enp2s0"), "on")
         # A PASSing value (pause:rx of enp2s0) is never re-written.
         self.assertNotIn(["-A", "enp2s0", "rx", "off"], rig.calls())
-        self.assertIn(f"WROTE  enp2s0  eee:status  {eth} --set-eee enp2s0 eee off", out)
-        self.assertIn("== after", out)
+        self.assertIn(f"WROTE  {eth} --set-eee enp2s0 eee off", out)
+        after = out.split("== after", 1)[1]
+        # The renegotiated links were up again before the second run, so it
+        # judged every value instead of SKIPping the NICs.
+        self.assertIn("PASS  enp2s0  ring:rx", after)
+        self.assertIn("PASS  enp1s0  pause:rx", after)
+        self.assertNotIn("SKIP", after)
         self.assertNotIn("::error::", out)
+
+    def test_a_link_that_stays_down_is_never_passed_unjudged(self):
+        rig = Rig(self, WANT, {**GOOD, "enp2s0": {**GOOD["enp2s0"], "pause:tx": "on"}})
+        os.environ["NICSTD_LINK_STAYS_DOWN"] = "1"
+        code, out = rig.apply(link_wait_s=1.0)
+        self.assertEqual(code, 1, out)
+        self.assertIn("SKIP  enp2s0", out.split("== after", 1)[1])
+        self.assertIn("::error::enp2s0 not up again within 1 s: its values were not judged", out)
+
+    def test_one_call_per_option_and_nic_each_value_once(self):
+        def w(*argv):
+            return ns.Write(("ethtool", *argv))
+
+        power = ns.Write(path="/sys/class/net/enp2s0/device/power/control", value="on")
+        merged = ns.merge(
+            [
+                w("--set-eee", "enp2s0", "eee", "off"),
+                w("-A", "enp2s0", "rx", "off"),
+                power,
+                w("--set-eee", "enp2s0", "eee", "off"),
+                w("-A", "enp2s0", "tx", "off"),
+                w("-A", "enp1s0", "rx", "off"),
+                power,
+            ]
+        )
+        self.assertEqual(
+            merged,
+            [
+                w("--set-eee", "enp2s0", "eee", "off"),
+                w("-A", "enp2s0", "rx", "off", "tx", "off"),
+                power,
+                w("-A", "enp1s0", "rx", "off"),
+            ],
+        )
+
+    def test_the_checker_listing_eee_twice_writes_it_once(self):
+        extra = ["FAIL  enp2s0  eee:status  expected=disabled|not supported  actual=enabled - inactive  (every-NIC rule)"]
+        rig = Rig(
+            self,
+            {"enp2s0": {"eee:status": "disabled|not supported", "pause:rx": "off", "pause:tx": "off"}},
+            {"enp2s0": {"eee:status": "enabled - inactive", "pause:rx": "on", "pause:tx": "on"}},
+            extra_lines=extra,
+        )
+        code, out = rig.apply()
+        self.assertEqual(code, 0, out)
+        self.assertEqual(
+            rig.calls(), [["--set-eee", "enp2s0", "eee", "off"], ["-A", "enp2s0", "rx", "off", "tx", "off"]]
+        )
+
+    def test_a_missing_ethtool_is_a_failed_write_not_a_crash(self):
+        rig = Rig(self, {"enp2s0": {"ring:rx": "256"}}, {"enp2s0": {"ring:rx": "4096"}})
+        rig.ethtool = rig.dir / "no-such-ethtool"
+        code, out = rig.apply()
+        self.assertEqual(code, 1, out)
+        self.assertIn("WRITE-FAILED", out)
 
     def test_a_value_without_one_standard_value_or_writer_is_never_guessed(self):
         want = {"rig0": {"coalesce:rx-usecs": "15|15000", "link:speed": "1000Mb/s", "eee:status": "disabled|not supported"}}
@@ -224,7 +300,7 @@ class ApplyTest(unittest.TestCase):
         self.assertIn("WRITE-FAILED", out)
         self.assertIn("Operation not supported", out)
 
-    def test_a_fail_line_without_a_value_counts_but_is_not_written(self):
+    def test_a_fail_line_without_a_value_gets_no_write(self):
         extra = ["FAIL  enp3s0  pci 10ec:8126: no standard for this Realtek chip on Linux"]
         rig = Rig(self, {"enp2s0": {"pause:rx": "off"}}, {"enp2s0": {"pause:rx": "on"}}, extra_lines=extra)
         code, out = rig.apply()
@@ -261,6 +337,8 @@ class ParseAndPlanTest(unittest.TestCase):
             return ns.plan_write(ns.Fail(iface, key, tuple(expected.split("|")), "x"), "/sys/class/net")
 
         self.assertIsNone(plan("../../etc", "pci:power/control", "on"))
+        self.assertIsNone(plan("..", "pci:power/control", "on"))
+        self.assertIsNone(plan(".", "ring:rx", "256"))
         self.assertIsNone(plan("enp2s0", "ring:rx;rm", "256"))
         self.assertIsNone(plan("enp2s0", "ring:rx", "-1"))
         self.assertIsNone(plan("enp2s0", "feature:tso", "maybe"))
@@ -348,6 +426,13 @@ class RepoPinTest(unittest.TestCase):
         )
         self.assertIn("After=network-online.target", unit)
         self.assertIn("Type=oneshot", unit)
+        self.assertIn("TimeoutStartSec=", unit)
+        early = (HERE / "presenter-nic-standard-early.service").read_text()
+        exec_line = next(line for line in unit.splitlines() if line.startswith("ExecStart="))
+        self.assertIn(exec_line, early.splitlines())
+        # EEE and pause off before the uplink's first negotiation (#988).
+        self.assertIn("Before=network-pre.target network.target presenter.service", early)
+        self.assertIn("TimeoutStartSec=", early)
 
 
 if __name__ == "__main__":
