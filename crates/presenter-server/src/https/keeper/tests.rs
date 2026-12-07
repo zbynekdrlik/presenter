@@ -331,6 +331,7 @@ async fn a_failing_renewal_is_a_gated_warn_on_healthz_and_port_80_stays_ok() {
         (&https["state"], &https["ok"]),
         (&json!("serving"), &json!(true))
     );
+    assert_eq!(https["states"], json!([]), "a renewal failure is no state");
     assert_eq!(https["renewal"]["failures"], 6);
     let error = https["renewal"]["lastError"].as_str().unwrap_or("");
     assert!(error.contains("badCSR"), "{error}");
