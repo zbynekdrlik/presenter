@@ -1,0 +1,266 @@
+<!doctype html>
+<html lang="sk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Slovenský návrh pre tlmočníka v1</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,400;7..72,500;7..72,650&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* House look of docs/mockups (same tokens as interpreter-places-v1.html).
+   The interpreter page (/ui/interpreter) is a tablet at 1280 x 800 landscape, drawn at that size and scaled. */
+:root {
+  --bg: #f5f6f8; --surface: #ffffff; --ink: #17202e; --muted: #5a6577; --line: #dde1e8;
+  --accent: #2f5d8a; --accent-soft: #e4ecf5; --bad: #b42318; --bad-soft: #fdecea; --good: #1f7a3a; --good-soft: #e6f4ea;
+  --app-bg: #0b1220; --app-panel: #1e293b; --app-line: #334155;
+  --app-ink: #f8fafc; --app-muted: #94a3b8; --app-ok: #22c55e; --app-amber: #fbbf24;
+  --sk: #a7f3d0; --sk-mark: #34d399;
+  --display: "Literata", Georgia, serif;
+  --body: "IBM Plex Sans", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { --bg: #11161f; --surface: #182030; --ink: #e6eaf1; --muted: #9aa5b6; --line: #2a3446; --accent: #8fb5dc; --accent-soft: #1f2d42; --bad: #f19a90; --bad-soft: #3a1d1b; --good: #8fd3a3; --good-soft: #17301f; color-scheme: dark; }
+}
+:root[data-theme="dark"] { --bg: #11161f; --surface: #182030; --ink: #e6eaf1; --muted: #9aa5b6; --line: #2a3446; --accent: #8fb5dc; --accent-soft: #1f2d42; --bad: #f19a90; --bad-soft: #3a1d1b; --good: #8fd3a3; --good-soft: #17301f; color-scheme: dark; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--body); font-size: 16px; line-height: 1.6; padding-inline: 16px; padding-block: 0 64px; }
+.wrap { max-width: 1240px; margin: 0 auto; display: flex; flex-direction: column; gap: 40px; }
+.col { max-width: 780px; display: flex; flex-direction: column; gap: 12px; }
+header.top { padding-block: 40px 0; display: flex; flex-direction: column; gap: 12px; max-width: 780px; }
+.eyebrow { font-size: 13px; color: var(--muted); font-weight: 600; }
+h1 { font-family: var(--display); font-weight: 650; font-size: clamp(30px, 6vw, 44px); line-height: 1.12; margin: 0; text-wrap: balance; }
+h2 { font-family: var(--display); font-weight: 650; font-size: 26px; line-height: 1.2; margin: 0; text-wrap: balance; }
+p { margin: 0; max-width: 72ch; }
+.lede { font-size: 18px; }
+ol.steps, ul.plain { margin: 0; padding-left: 22px; display: flex; flex-direction: column; gap: 6px; max-width: 72ch; }
+.status { display: inline-flex; font-size: 13px; font-weight: 600; color: var(--accent); background: var(--accent-soft); border-radius: 999px; padding: 4px 12px; width: fit-content; }
+.shot { margin: 0; display: flex; flex-direction: column; gap: 10px; }
+.shot figcaption { font-size: 14px; color: var(--muted); max-width: 90ch; }
+.shot figcaption b { color: var(--ink); }
+.scaler { width: 100%; overflow: hidden; border-radius: 14px; border: 1px solid var(--line); background: var(--app-bg); }
+
+/* engines table */
+.tablewrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+table { border-collapse: collapse; width: 100%; min-width: 640px; font-size: 15px; }
+th, td { text-align: left; vertical-align: top; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+th { font-size: 13px; color: var(--muted); font-weight: 600; }
+tr:last-child td { border-bottom: 0; }
+td b { font-weight: 600; }
+.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tag { font-size: 12px; font-weight: 600; border-radius: 999px; padding: 2px 10px; white-space: nowrap; }
+.tag.bad { color: var(--bad); background: var(--bad-soft); }
+.tag.good { color: var(--good); background: var(--good-soft); }
+
+/* sentence comparison */
+.cmp { display: flex; flex-direction: column; gap: 12px; }
+.row { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 12px 16px; display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 6px 18px; }
+.row .en { grid-column: 1 / -1; font-style: italic; color: var(--muted); }
+.row .who { font-size: 12px; font-weight: 600; color: var(--muted); display: block; }
+.row .note { grid-column: 1 / -1; font-size: 13.5px; color: var(--muted); }
+
+/* ---------- the app (tablet 1280 x 800) ---------- */
+.app { width: 1280px; height: 800px; transform-origin: top left; background: var(--app-bg); color: var(--app-ink); font-family: var(--body); font-size: 15px; line-height: 1.4; display: grid; grid-template-rows: minmax(0, 1fr) 40px; }
+.grid { display: grid; grid-template-columns: minmax(0, 62fr) minmax(0, 38fr); min-height: 0; }
+.status-bar { border-top: 1px solid #1e293b; display: flex; align-items: center; gap: 18px; padding: 0 16px; font-size: 13px; color: var(--app-muted); }
+.status-bar .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--app-ok); display: inline-block; margin-right: 6px; }
+.status-bar .grow { flex: 1; }
+.ab { display: inline-flex; gap: 4px; }
+.ab span { border: 1px solid var(--app-line); border-radius: 7px; padding: 2px 9px; color: var(--app-ink); }
+
+.tx { border-right: 1px solid #1e293b; padding: 14px 18px; display: flex; flex-direction: column; gap: 14px; min-height: 0; overflow: hidden; }
+.tx-head { display: flex; gap: 12px; align-items: center; }
+.tx-head h3 { margin: 0; font-size: 13px; letter-spacing: .06em; color: var(--app-muted); font-weight: 600; }
+.tx-head .who { font-size: 12px; color: var(--app-muted); border: 1px solid var(--app-line); border-radius: 999px; padding: 2px 10px; }
+.tx-head .grow { flex: 1; }
+.seg { display: inline-flex; border: 1px solid var(--app-line); border-radius: 9px; overflow: hidden; }
+.seg span { padding: 5px 14px; font-size: 13px; font-weight: 600; color: var(--app-muted); border-right: 1px solid var(--app-line); }
+.seg span:last-child { border-right: 0; }
+.seg span.on { background: #134e4a; color: #ecfdf5; }
+.pause { border: 1px solid var(--app-line); border-radius: 8px; padding: 4px 12px; font-size: 13px; }
+
+.pair { display: flex; flex-direction: column; gap: 3px; }
+.pair .e { font-size: 18px; line-height: 1.45; color: #94a3b8; margin: 0; max-width: none; }
+.pair .s { font-size: 22px; line-height: 1.45; color: var(--sk); margin: 0; max-width: none; padding-left: 12px; border-left: 3px solid var(--sk-mark); }
+.pair.old .e { color: #546277; }
+.pair.old .s { color: #6f9c88; border-left-color: #2f6b55; }
+.pair .s.wait { color: #64748b; font-style: italic; font-size: 16px; border-left-color: #334155; }
+.pair .e.partial { color: #64748b; font-style: italic; }
+.only-sk .s { font-size: 26px; }
+
+.side { display: flex; flex-direction: column; min-height: 0; overflow: hidden; padding: 14px 16px; gap: 10px; }
+.side h3 { margin: 0; font-size: 13px; color: var(--app-muted); font-weight: 600; letter-spacing: .04em; }
+.tip { background: var(--app-panel); border-radius: 10px; padding: 8px 12px; font-size: 16px; }
+.tip small { color: var(--app-muted); display: block; font-size: 12px; }
+.place { background: var(--app-panel); border-radius: 12px; padding: 10px 12px; border-left: 4px solid var(--app-amber); }
+.place b { font-family: var(--display); font-size: 21px; }
+.place small { display: block; color: var(--app-muted); font-size: 13px; }
+.numbers { margin-top: auto; font-size: 14px; color: var(--app-muted); display: flex; gap: 8px; flex-wrap: wrap; }
+.numbers span { background: var(--app-panel); border-radius: 8px; padding: 3px 10px; color: var(--app-ink); }
+
+footer { font-size: 13px; color: var(--muted); max-width: 90ch; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <span class="eyebrow">Presenter · stránka tlmočníka /ui/interpreter · #852 bod C6</span>
+  <h1>Slovenský návrh prekladu pod anglickou vetou</h1>
+  <p class="lede">Keď káže hosť po anglicky, tlmočník dnes na tablete vidí iba anglický prepis. Návrh pridá pod každú dopovedanú vetu jej slovenský preklad, aby tlmočník mal hotovú formuláciu, keď nevie nájsť slovo.</p>
+  <span class="status">Návrh na schválenie · nič z toho ešte nie je v aplikácii</span>
+</header>
+
+<section class="col">
+  <h2>Ako som sa k tomu dostal</h2>
+  <ol class="steps">
+    <li><b>Október:</b> v návrhu tlmočníckej pomoci (#852) bol slovenský návrh plánovaný od začiatku. Rozhodnutie o nástroji sme odložili, kým nebude hotový anglický prepis (spec §22.10).</li>
+    <li><b>November:</b> anglický prepis hosťa beží. Robí ho <b>Soniox</b> (model <code>stt-rt-v6</code>) a tlmočník ho vidí na tablete.</li>
+    <li><b>7. 12.:</b> zostal posledný otvorený bod C6, teda ktorým nástrojom prekladať do slovenčiny. Na dvoch anglických kázňach z YouTube (Marty Sloan a Jonathan Shuttlesworth, spolu 19 minút a 290 viet) som pustil oba kandidátov naraz, akoby kázal hosť naživo.</li>
+    <li>Výsledok som nevyberal ja. Slovenčinu má posúdiť človek, preto rozhodnutie čaká na teba.</li>
+  </ol>
+</section>
+
+<figure class="shot">
+  <div class="scaler"><div class="app">
+    <div class="grid">
+      <div class="tx">
+        <div class="tx-head">
+          <h3>PREPIS HOSŤA</h3><span class="who">Marty Sloan · mic 2</span>
+          <span class="grow"></span>
+          <span class="seg"><span>EN</span><span class="on">EN + SK</span><span>SK</span></span>
+          <span class="pause">⏸ Pauza</span>
+        </div>
+        <div class="pair old">
+          <p class="e">That when the culture begins to decay, you become salt.</p>
+          <p class="s">Že keď sa kultúra začne rozkladať, vy sa stanete soľou.</p>
+        </div>
+        <div class="pair old">
+          <p class="e">When the culture gets dark, you become light.</p>
+          <p class="s">Keď v kultúre nastane tma, vy sa stanete svetlom.</p>
+        </div>
+        <div class="pair">
+          <p class="e">Whatever the culture does, you do the opposite.</p>
+          <p class="s">Čokoľvek robí kultúra, vy robte presný opak.</p>
+        </div>
+        <div class="pair">
+          <p class="e">They were going into the fire, into the difficulty.</p>
+          <p class="s">Išli priamo do ohňa, do toho najťažšieho.</p>
+        </div>
+        <div class="pair">
+          <p class="e">And that's what the church is called to do.</p>
+          <p class="s wait">preklad o chvíľu…</p>
+        </div>
+        <div class="pair">
+          <p class="e partial">Now notice here, he did not say that you are</p>
+        </div>
+      </div>
+      <div class="side">
+        <h3>TIPY OD ŠEPKÁRA</h3>
+        <div class="tip">lampstand → svietnik<small>Peter · pred 1 min</small></div>
+        <h3>MIESTA V BIBLII</h3>
+        <div class="place"><b>Matúš 5:13-16</b><small>„you are the salt of the earth“</small></div>
+        <div class="numbers">Čísla a mená: <span>2001</span><span>9/11</span><span>New York</span></div>
+      </div>
+    </div>
+    <div class="status-bar"><span><span class="dot"></span>Prepis beží</span><span>Slovenský návrh: zapnutý</span><span class="grow"></span><span class="ab"><span>A−</span><span>A+</span></span></div>
+  </div></div>
+  <figcaption><b>Tablet tlmočníka, režim EN + SK.</b> Hore je anglická veta menším sivým písmom, pod ňou slovenský návrh väčším zeleným písmom so zvislou čiarou. Predposledná veta ešte čaká na preklad (A asi 1 s, B asi 2,5 s po dohovorení vety). Posledná veta sa ešte hovorí, preto nemá preklad. Prepínač EN / EN + SK / SK je vpravo hore a pamätá si ho tablet. Tipy, miesta v Biblii a čísla vpravo ostávajú, ako sú dnes. Texty sú skutočný výstup z testu (model B).</figcaption>
+</figure>
+
+<figure class="shot">
+  <div class="scaler"><div class="app">
+    <div class="grid">
+      <div class="tx only-sk">
+        <div class="tx-head">
+          <h3>PREPIS HOSŤA</h3><span class="who">Marty Sloan · mic 2</span>
+          <span class="grow"></span>
+          <span class="seg"><span>EN</span><span>EN + SK</span><span class="on">SK</span></span>
+          <span class="pause">⏸ Pauza</span>
+        </div>
+        <div class="pair old"><p class="s">Že keď sa kultúra začne rozkladať, vy sa stanete soľou.</p></div>
+        <div class="pair old"><p class="s">Keď v kultúre nastane tma, vy sa stanete svetlom.</p></div>
+        <div class="pair"><p class="s">Čokoľvek robí kultúra, vy robte presný opak.</p></div>
+        <div class="pair"><p class="s">Išli priamo do ohňa, do toho najťažšieho.</p></div>
+        <div class="pair"><p class="s wait">preklad o chvíľu…</p></div>
+      </div>
+      <div class="side">
+        <h3>TIPY OD ŠEPKÁRA</h3>
+        <div class="tip">lampstand → svietnik<small>Peter · pred 1 min</small></div>
+        <h3>MIESTA V BIBLII</h3>
+        <div class="place"><b>Matúš 5:13-16</b><small>„you are the salt of the earth“</small></div>
+      </div>
+    </div>
+    <div class="status-bar"><span><span class="dot"></span>Prepis beží</span><span>Slovenský návrh: zapnutý</span><span class="grow"></span><span class="ab"><span>A−</span><span>A+</span></span></div>
+  </div></div>
+  <figcaption><b>Režim SK:</b> iba slovenské vety, väčším písmom. Režim <b>EN</b> je stránka presne ako dnes, bez prekladu.</figcaption>
+</figure>
+
+<section class="col">
+  <h2>Dva kandidáti, konkrétne</h2>
+</section>
+<div class="tablewrap">
+  <table>
+    <thead><tr><th></th><th>A · Soniox (preklad v tom istom spojení)</th><th>B · Google Gemini 3.8 Flash</th></tr></thead>
+    <tbody>
+      <tr><td><b>Čo to je</b></td><td>Firma Soniox, model <code>stt-rt-v6</code>. Je to ten istý nástroj, ktorý už dnes robí anglický prepis. Zapne sa mu iba voľba „prekladaj do slovenčiny“ a dostane slovník 40 cirkevných výrazov.</td><td>Jazykový model Google <b>Gemini 3.8 Flash</b> (<code>google/gemini-3.8-flash</code> cez OpenRouter), ten istý, ktorý Presenter už používa na AI tipy v operátorovi. Dostane každú dopovedanú anglickú vetu, 3 predchádzajúce vety a ten istý slovník.</td></tr>
+      <tr><td><b>Oneskorenie po konci vety</b></td><td class="num">≈ 1,0 s (najviac 1,1 s)</td><td class="num">≈ 2,5 s (90 % do 3,0 s, raz 12 s)</td></tr>
+      <tr><td><b>Cena za hodinu kázne</b></td><td class="num">0 až 0,06 $ navyše</td><td class="num">0,51 $ navyše</td></tr>
+      <tr><td><b>Silné stránky</b></td><td>rýchly, stabilný, nič si nevymýšľa</td><td>prirodzená slovenčina, biblický jazyk („svietnik“, „v nebesiach“, „na to amen nedostanete“)</td></tr>
+      <tr><td><b>Slabé stránky</b></td><td><span class="tag bad">doslovný</span> preberá chyby prepisu („jarmeno“ namiesto „jarmo“, „uštipla vážka“ namiesto „uštipol jedovatý had“), „v nebi“ namiesto „v nebesiach“</td><td><span class="tag bad">občas pridá</span> „nášho zboru“, „dvojičky“, z názvu prekladu Amplified urobil „Rozšírený preklad Biblie“</td></tr>
+    </tbody>
+  </table>
+</div>
+
+<section class="col">
+  <h2>Ukážky z testu</h2>
+  <p>Všetkých 290 viet je na porovnávacej stránke z testu. Tu je výber, kde sa A a B najviac líšia.</p>
+</section>
+<div class="cmp">
+  <div class="row"><span class="en">You're not getting the name in out of me. <small>(kazateľ povedal „amen“, prepis zachytil „name in“)</small></span>
+    <div><span class="who">A · Soniox</span>Nedostávate odo mňa to meno dnu.</div>
+    <div><span class="who">B · Gemini 3.8 Flash</span>Odo mňa na to amen nedostanete.</div></div>
+  <div class="row"><span class="en">… bit by a viper …</span>
+    <div><span class="who">A · Soniox</span>… uštipla vážka …</div>
+    <div><span class="who">B · Gemini 3.8 Flash</span>… uštipol jedovatý had …</div></div>
+  <div class="row"><span class="en">Now notice here, he did not say that you are the palm trees.</span>
+    <div><span class="who">A · Soniox</span>Teraz si všimnite, nepovedal, že ste palmy.</div>
+    <div><span class="who">B · Gemini 3.8 Flash</span>Všimnite si však, že nepovedal: „Vy ste palmy.“</div></div>
+  <div class="row"><span class="en">It's your free gift from Calvary Church.</span>
+    <div><span class="who">A · Soniox</span>Je to váš bezplatný dar od Calvary Church.</div>
+    <div><span class="who">B · Gemini 3.8 Flash</span>Je to pre vás bezplatný dar od <u>nášho zboru</u> Calvary Church.</div>
+    <span class="note">B pridal „nášho zboru“, čo kazateľ nepovedal.</span></div>
+  <div class="row"><span class="en">And the tower was under attack in New York City.</span>
+    <div><span class="who">A · Soniox</span>A veža bola pod útokom v New Yorku.</div>
+    <div><span class="who">B · Gemini 3.8 Flash</span>A na <u>dvojičky</u> v New Yorku bol spáchaný útok.</div></div>
+</div>
+
+<section class="col">
+  <h2>Čo treba rozhodnúť</h2>
+  <ul class="plain">
+    <li><b>A</b>: rýchlejší a takmer zadarmo, ale doslovný.</li>
+    <li><b>B</b>: krajšia slovenčina, ale o 1,5 s neskôr a občas niečo pridá.</li>
+    <li><b>Oba</b>: na tablete sa najprv ukáže A a po chvíli ho nahradí B. Najrýchlejšia odozva aj krajší text, ale veta sa raz „prepíše“ a cena je ako pri B.</li>
+  </ul>
+</section>
+
+<footer>Návrh k #852 (bod C6), spec §22.10. Texty viet sú skutočný výstup testu zo 7. 12. 2026 (dev2), sú bez úprav.</footer>
+</div>
+<script>
+(function () {
+  function fit() {
+    document.querySelectorAll('.scaler').forEach(function (s) {
+      var app = s.querySelector('.app');
+      if (!app) return;
+      var k = s.clientWidth / 1280;
+      app.style.transform = 'scale(' + k + ')';
+      s.style.height = (app.offsetHeight * k) + 'px';
+    });
+  }
+  window.addEventListener('resize', fit);
+  if (document.fonts && document.fonts.ready) { document.fonts.ready.then(fit); }
+  fit();
+})();
+</script>
+</body>
+</html>
