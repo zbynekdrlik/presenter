@@ -1,0 +1,9 @@
+{
+  "repo": "zbynekdrlik/dstack",
+  "tag": "v0.6.253",
+  "standard_version": 10,
+  "files": {
+    "docs/nic-standard.json": "96a0043c2fcff761735754895f9b569dcbe8408e28d430176668663e02381a54",
+    "tools/linux/nic-standard-check.py": "17f724c5e3ca58f211e455122a145afc15ca0f667bd2b1caed5e702c43a36c0b"
+  }
+}

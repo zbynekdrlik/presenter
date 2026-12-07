@@ -1,0 +1,23 @@
+# dstack's NIC standard on every wired NIC of a presenter rig PC (#1045, dstack#465).
+# dstack owns the values (docs/nic-standard.json) and the verdict
+# (tools/linux/nic-standard-check.py), both fetched at the tag pinned in
+# scripts/deploy/nic_standard_pin.json and sha256-verified by the deploy
+# ("Apply the dstack NIC standard (rig PC)" in deploy-site.yml), which installs
+# them with nic_standard.py into /usr/local/lib/presenter-nic-standard/.
+# At every boot this writes the values that FAIL (EEE off, pause off, the chip
+# entry's rings, coalescing, offloads, runtime PM) and FAILs the unit when the
+# checker still FAILs (systemctl --failed shows it). Replaces
+# presenter-eee-off.service (#988), which held only the EEE rule.
+# After network-online: the checker judges a chip entry only on a NIC that is up.
+[Unit]
+Description=dstack NIC standard on wired NICs (presenter #1045)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/python3 -I /usr/local/lib/presenter-nic-standard/nic_standard.py apply --checker /usr/local/lib/presenter-nic-standard/nic-standard-check.py --standard /usr/local/lib/presenter-nic-standard/nic-standard.json
+
+[Install]
+WantedBy=multi-user.target

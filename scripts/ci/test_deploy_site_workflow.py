@@ -23,7 +23,7 @@ RELEASE = ROOT / ".github/workflows/release.yml"
 PROVIDERS = ROOT / ".github/workflows/check-listen-providers.yml"
 
 # The SNV deploy job's steps before #918 (deploy.yml at d0381c73), in order, plus
-# "Ensure the service user" (#929), "Enforce EEE off on wired NICs (rig PC)" (#988)
+# "Ensure the service user" (#929), "Apply the dstack NIC standard (rig PC)" (#988)
 # "Configure listening transcription" (#852 C3-8) and "Configure local HTTPS" (#1011).
 SNV_STEPS = [
     "Check out the private Bible modules (#859)",
@@ -44,7 +44,7 @@ SNV_STEPS = [
     "Deploy systemd service",
     "Configure TURN credentials",
     "Configure AI backend",
-    "Enforce EEE off on wired NICs (rig PC)",
+    "Apply the dstack NIC standard (rig PC)",
     "Configure listening transcription",
     "Configure local HTTPS",
     "Swap staged binaries and restart service",
@@ -64,7 +64,7 @@ HARDWARE_STEPS = [
     "Ensure NDI SDK and avahi-daemon are installed",
     "Ensure GStreamer + VA-API are installed",
     "Configure TURN credentials",
-    "Enforce EEE off on wired NICs (rig PC)",
+    "Apply the dstack NIC standard (rig PC)",
     "Configure local HTTPS",
     "NDI fan-out self-heal (#768)",
     "Deploy Companion module",
@@ -894,6 +894,34 @@ class LocalHttpsCheckTest(unittest.TestCase):
             self.assertEqual(done.returncode, 1, "no valid certificate (curl exits 60)")
             self.assertIn("does not answer with a valid certificate", done.stdout)
             self.assertEqual(len(calls.read_text(encoding="utf-8").splitlines()), 30)
+
+
+class NicStandardStepTest(unittest.TestCase):
+    """#1045: the rig PCs' NICs follow dstack's NIC standard, never a copy of its values."""
+
+    def step(self) -> dict:
+        return next(s for s in site_steps() if s.get("name") == "Apply the dstack NIC standard (rig PC)")
+
+    def test_it_runs_only_on_a_hardware_site(self) -> None:
+        self.assertEqual(self.step()["if"], "inputs.hardware")
+
+    def test_it_fetches_the_pinned_files_and_fails_on_the_checkers_verdict(self) -> None:
+        run = self.step()["run"]
+        self.assertIn("nic_standard.py fetch --pin scripts/deploy/nic_standard_pin.json", run)
+        self.assertIn('nic_standard.py" apply --checker', run)
+        self.assertIn("systemctl enable presenter-nic-standard.service", run)
+        self.assertTrue(run.startswith("set -euo pipefail"))
+
+    def test_no_nic_value_is_written_by_the_workflow_itself(self) -> None:
+        # Every value comes from the standard through nic_standard.py: the workflow
+        # holds no ethtool write of its own (the #988 copy of the EEE rule).
+        text = SITE.read_text(encoding="utf-8")
+        for write in ("--set-eee", "ethtool -A", "ethtool -G", "ethtool -C", "ethtool -K"):
+            self.assertNotIn(write, text)
+
+    def test_the_old_eee_only_unit_is_gone_and_removed_from_the_pc(self) -> None:
+        self.assertFalse((ROOT / "ops/systemd/presenter-eee-off.service").exists())
+        self.assertIn("rm -f /etc/systemd/system/presenter-eee-off.service", self.step()["run"])
 
 
 if __name__ == "__main__":
