@@ -66,10 +66,14 @@ right column. He never sees the wall.
   work (unlike the #386 NDI latency check). If shared-runner load ever false-reds it, move that
   assertion to an on-demand workflow like `ndi-latency.yml` — never raise the bound.
 - **Transcript underline (mockup v1 screen 1):** `Detection::said` = the reference's own words
-  (`text[span]` of the detector's existing span, clamped to THIS sentence after a carried "N."),
-  carried on `PlaceDto::said` (`#[serde(default)]`; an open repeat keeps it with `heard`). The column
-  cuts each sentence and the tail's FINAL words with the pure `mark_runs(text, mic, place_words(items))`
-  (`state/interpreter_places.rs`: every exact occurrence of a place's words on ITS mic, overlaps
-  merged) into `<mark data-role="transcript-place">` (teal inset underline, no background). Marks
-  follow the places list (an expired place loses its mark, a refined one marks its newest words).
-  No second detection path, no sentence ids on the wire; no tap on the mark (the mockup has none).
+  (`text[span]` of the detector's existing span, clamped to THIS sentence after a carried "N.").
+  `PlaceDto::said` (`#[serde(default)]`) = the wordings of every CLOSED sentence that named the place
+  (≤ `MAX_SAID` = 4, once each, newest last), so "Luke chapter 24." + "verse 38" keeps both
+  underlined; an open sentence adds none (its words may still change, and a tail stays no event).
+  The column cuts each CLOSED sentence with the pure `mark_runs(text, mic, place_words(items))`
+  (`state/interpreter_places.rs`: every exact occurrence of a wording on ITS mic, overlaps merged,
+  blank words ignored) into `<mark data-role="transcript-place">` (teal inset underline, no
+  background); the open tail is never marked (mockup: the partial words are plain). Known limit: a
+  relative wording ("verse 38") is underlined wherever that mic says it again while the place lives
+  (4 h). Marks follow the places list (an expired place loses its marks). No second detection path,
+  no sentence ids on the wire; no tap on the mark (the mockup has none).

@@ -190,10 +190,10 @@ test("the interpreter sees the guest's places at once and reads them on his own"
     });
     expect(look.shadow).toContain("rgb(45, 212, 191)");
     expect(look.background).toBe("rgba(0, 0, 0, 0)");
-    // a sentence naming no place has no mark
-    await expect(
-      tablet.locator('[data-role="transcript-sentence"]', { hasText: "peace be with you" }).first().locator("mark"),
-    ).toHaveCount(0);
+    // a sentence naming no place has no mark (wait until it is there)
+    const peace = tablet.locator('[data-role="transcript-sentence"]', { hasText: "peace be with you" }).first();
+    await expect(peace).toBeVisible({ timeout: 20_000 });
+    await expect(peace.locator("mark")).toHaveCount(0);
 
     // HIS reader: Luke 24 in the main translation, the cited verse marked and in view
     await luke.first().locator('[data-role="interpreter-place-read"]').tap();

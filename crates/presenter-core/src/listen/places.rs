@@ -32,6 +32,8 @@ pub const MAX_PLACES: usize = 20;
 pub const PLACE_LIFE_SECS: i64 = 4 * 60 * 60;
 /// A translation named alone names the mic's place heard this shortly before.
 pub const LATE_TRANSLATION_SECS: i64 = 20;
+/// Wordings of one place kept for the transcript underline (newest last).
+pub const MAX_SAID: usize = 4;
 
 /// One place the guest named (camelCase JSON).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -54,10 +56,12 @@ pub struct PlaceDto {
     pub translation: Option<String>,
     /// What was heard around the reference.
     pub heard: String,
-    /// The reference's own words as transcribed: the interpreter's transcript
-    /// underlines them in that mic's text (mockup v1 screen 1).
+    /// The words each CLOSED sentence named this place with, as transcribed
+    /// (`Luke chapter 24`, then `verse 38`; ≤ [`MAX_SAID`], newest last): the
+    /// interpreter's transcript underlines them in that mic's text (mockup
+    /// v1 screen 1). An open sentence adds none — its words may still change.
     #[serde(default)]
-    pub said: String,
+    pub said: Vec<String>,
     pub mic_id: String,
     /// §7.3: "číslovanie sa môže líšiť".
     pub numbering_may_differ: bool,
@@ -89,6 +93,19 @@ fn label_of(detection: &Detection) -> String {
         (None, _) => Segment::whole(detection.chapter),
     };
     segment_label(&detection.book.name, &segment)
+}
+
+/// `said` plus one more wording of the place (once, newest last, ≤ [`MAX_SAID`]).
+fn with_wording(mut said: Vec<String>, words: &str) -> Vec<String> {
+    let words = words.trim();
+    if words.is_empty() {
+        return said;
+    }
+    said.retain(|kept| kept != words);
+    said.push(words.to_string());
+    let extra = said.len().saturating_sub(MAX_SAID);
+    said.drain(..extra);
+    said
 }
 
 /// The guest's places: settled ones (closed sentences) and each mic's open
@@ -154,11 +171,17 @@ impl GuestPlaces {
             .or_else(|| reuse.and_then(|known| known.translation.clone()));
         // An open repeat keeps the words it was first shown with: a tail that
         // only grew is no change (no event to every live socket).
-        let (heard, said) = match reuse {
+        let heard = match reuse {
             Some(known) if open && known.open && known.label == label_of(detection) => {
-                (known.heard.clone(), known.said.clone())
+                known.heard.clone()
             }
-            _ => (detection.heard.clone(), detection.said.clone()),
+            _ => detection.heard.clone(),
+        };
+        let earlier = reuse.map(|known| known.said.clone()).unwrap_or_default();
+        let said = if open {
+            earlier
+        } else {
+            with_wording(earlier, &detection.said)
         };
         PlaceDto {
             id,

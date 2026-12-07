@@ -522,7 +522,7 @@ pub fn TranscriptColumn(
                 </For>
                 <Show when=move || tail.with(Option::is_some)>
                     <p class="interpreter-transcript__tail" data-role="transcript-tail">
-                        <span>{move || tail.with(|t| t.as_ref().map(|t| places.with(|w| marked_text(&t.final_text, &t.mic_id, w))))}</span>
+                        <span>{move || tail.with(|t| t.as_ref().map(|t| t.final_text.clone()).unwrap_or_default())}</span>
                         <span class="interpreter-transcript__partial" data-partial="true">
                             {move || tail.with(|t| t.as_ref().map(|t| t.partial_text.clone()).unwrap_or_default())}
                         </span>

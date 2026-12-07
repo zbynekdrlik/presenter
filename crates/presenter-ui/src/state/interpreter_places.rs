@@ -208,11 +208,12 @@ pub type PlaceWords = (String, String);
 pub fn place_words(items: &[PlaceDto]) -> Vec<PlaceWords> {
     let mut words: Vec<PlaceWords> = Vec::new();
     for place in items {
-        let said = place.said.trim();
-        if said.is_empty() || words.iter().any(|(m, s)| *m == place.mic_id && s == said) {
-            continue;
+        for said in place.said.iter().map(|said| said.trim()) {
+            if said.is_empty() || words.iter().any(|(m, s)| *m == place.mic_id && s == said) {
+                continue;
+            }
+            words.push((place.mic_id.clone(), said.to_string()));
         }
-        words.push((place.mic_id.clone(), said.to_string()));
     }
     words
 }
@@ -222,7 +223,7 @@ pub fn place_words(items: &[PlaceDto]) -> Vec<PlaceWords> {
 pub fn mark_runs(text: &str, mic: &str, words: &[PlaceWords]) -> Vec<(String, bool)> {
     let mut spans: Vec<(usize, usize)> = words
         .iter()
-        .filter(|(m, _)| m == mic)
+        .filter(|(m, said)| m == mic && !said.is_empty())
         .flat_map(|(_, said)| {
             text.match_indices(said.as_str())
                 .map(|(at, found)| (at, at + found.len()))
@@ -283,24 +284,24 @@ mod tests {
     #[test]
     fn the_transcript_underlines_the_words_of_every_place_said_on_that_mic() {
         let luke = PlaceDto {
-            said: "Luke chapter 24, from verse 38".to_string(),
+            said: vec!["Luke chapter 24".to_string(), "from verse 38".to_string()],
             ..place(1, "Lukáš 24:38", Some((38, 38)), 0)
         };
         let romans = PlaceDto {
-            said: "Romans 8:28".to_string(),
+            said: vec!["Romans 8:28".to_string(), " ".to_string()],
             ..place(2, "Rimanom 8:28", Some((28, 28)), 0)
         };
         let other_mic = PlaceDto {
-            said: "John 3:16".to_string(),
+            said: vec!["John 3:16".to_string()],
             mic_id: "interp".to_string(),
             ..place(3, "Ján 3:16", Some((16, 16)), 0)
         };
         let no_words = place(4, "Izaiáš 40:31", Some((31, 31)), 0);
         let words = place_words(&[luke.clone(), romans, other_mic, no_words, luke]);
-        assert_eq!(words.len(), 3, "once per mic and words, none without words");
+        assert_eq!(words.len(), 4, "every wording once per mic, none blank");
         let text = "Turn with me to Luke chapter 24, from verse 38, I'm reading from the NIV.";
         let runs = mark_runs(text, "guest", &words);
-        assert_eq!(marked(&runs), ["Luke chapter 24, from verse 38"]);
+        assert_eq!(marked(&runs), ["Luke chapter 24", "from verse 38"]);
         assert_eq!(
             runs.iter().map(|(t, _)| t.as_str()).collect::<String>(),
             text
@@ -315,6 +316,12 @@ mod tests {
         let plain = mark_runs("nothing here", "guest", &words);
         assert_eq!(plain, [("nothing here".to_string(), false)]);
         assert_eq!(mark_runs("", "guest", &words), [(String::new(), false)]);
+        let blank = vec![("guest".to_string(), String::new())];
+        assert_eq!(
+            mark_runs("abc", "guest", &blank),
+            [("abc".to_string(), false)],
+            "blank words mark nothing"
+        );
     }
 
     #[test]
@@ -349,7 +356,7 @@ mod tests {
             translation_code: "slk-seb".to_string(),
             translation: Some("NIV".to_string()),
             heard: "Luke chapter 24".to_string(),
-            said: String::new(),
+            said: Vec::new(),
             mic_id: "guest".to_string(),
             numbering_may_differ: false,
             heard_at: Utc.with_ymd_and_hms(2026, 12, 6, 10, 0, 0).unwrap()
