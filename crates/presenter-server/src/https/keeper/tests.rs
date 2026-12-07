@@ -248,6 +248,96 @@ async fn a_failed_renewal_keeps_what_is_served_and_leaves_out_replaces_next_time
     assert_eq!(keeper.health(due)["renewal"]["lastError"], Value::Null);
 }
 
+/// The levels of the "no new certificate" lines, in order.
+fn failure_lines(capture: &crate::tracing_capture::Capture) -> Vec<tracing::Level> {
+    capture
+        .events(LOG_TARGET)
+        .iter()
+        .filter(|event| {
+            event
+                .field("message")
+                .is_some_and(|message| message.contains("no new certificate"))
+        })
+        .map(|event| event.level)
+        .collect()
+}
+
+/// Step from `at` until one more attempt has failed; the time after it.
+async fn fail_once(keeper: &mut Keeper, mut at: i64) -> i64 {
+    let failures = |keeper: &Keeper, at| keeper.health(at)["renewal"]["failures"].as_u64();
+    let before = failures(keeper, at).unwrap_or(0);
+    for _ in 0..100 {
+        at += keeper.step(at).await;
+        if failures(keeper, at).unwrap_or(0) > before {
+            return at;
+        }
+    }
+    panic!("no attempt within 100 steps");
+}
+
+/// `GET /healthz` of the main router (port 80) carrying the keeper's status.
+async fn port_80_health(keeper: &Keeper) -> Value {
+    use axum::body::Body;
+    use axum::http::Request;
+    use tower::ServiceExt;
+    let state = crate::state::AppState::in_memory().await.expect("state");
+    let https = super::super::Https {
+        status: keeper.status.clone(),
+        config: None,
+    };
+    let app = super::super::with_status(crate::router::build_router(state), Some(&https));
+    let request = Request::builder().uri("/healthz").body(Body::empty());
+    let answer = app
+        .oneshot(request.expect("request"))
+        .await
+        .expect("answer");
+    assert_eq!(answer.status(), 200);
+    let body = axum::body::to_bytes(answer.into_body(), usize::MAX).await;
+    serde_json::from_slice(&body.expect("body")).expect("JSON")
+}
+
+#[tokio::test]
+async fn a_failing_renewal_is_a_gated_warn_on_healthz_and_port_80_stays_ok() {
+    let world = world().await;
+    let (mut keeper, due) = due_for_renewal(&world).await;
+    let served = keeper.end();
+    let capture = crate::tracing_capture::Capture::install();
+    world.refuse(409, "alreadyReplaced", None);
+    let mut at = due;
+    for _ in 0..5 {
+        at = fail_once(&mut keeper, at).await;
+    }
+    // Failures 1, 2 and 4 of the same reason are WARNs (#484), 3 and 5 DEBUG.
+    use tracing::Level;
+    const WARN: Level = Level::WARN;
+    const DEBUG: Level = Level::DEBUG;
+    let expected = [WARN, WARN, DEBUG, WARN, DEBUG];
+    assert_eq!(failure_lines(&capture), expected);
+    // Another reason is news: a WARN at once, whatever the count.
+    world.refuse(400, "badCSR", None);
+    fail_once(&mut keeper, at).await;
+    assert_eq!(failure_lines(&capture).len(), 6);
+    assert_eq!(failure_lines(&capture).last(), Some(&WARN));
+
+    // What is served stays, and the failure is on /healthz of port 80, whose
+    // own status never changes.
+    assert_eq!(keeper.end(), served);
+    // The listener is a task of its own; here it is open as on SNV.
+    keeper.status.set_listening(Ok(()));
+    let health = port_80_health(&keeper).await;
+    assert_eq!(health["status"], "ok");
+    let https = &health["https"];
+    assert_eq!(
+        (&https["state"], &https["ok"]),
+        (&json!("serving"), &json!(true))
+    );
+    assert_eq!(https["renewal"]["failures"], 6);
+    let error = https["renewal"]["lastError"].as_str().unwrap_or("");
+    assert!(error.contains("badCSR"), "{error}");
+    assert!(https["renewal"]["nextAttemptAt"].is_string(), "{https}");
+    assert!(!health.to_string().contains(TOKEN));
+}
+
 #[tokio::test]
 async fn the_cas_window_decides_and_an_urgent_one_renews_at_once() {
     let world = world().await;
