@@ -54,6 +54,10 @@ pub struct PlaceDto {
     pub translation: Option<String>,
     /// What was heard around the reference.
     pub heard: String,
+    /// The reference's own words as transcribed: the interpreter's transcript
+    /// underlines them in that mic's text (mockup v1 screen 1).
+    #[serde(default)]
+    pub said: String,
     pub mic_id: String,
     /// §7.3: "číslovanie sa môže líšiť".
     pub numbering_may_differ: bool,
@@ -150,11 +154,11 @@ impl GuestPlaces {
             .or_else(|| reuse.and_then(|known| known.translation.clone()));
         // An open repeat keeps the words it was first shown with: a tail that
         // only grew is no change (no event to every live socket).
-        let heard = match reuse {
+        let (heard, said) = match reuse {
             Some(known) if open && known.open && known.label == label_of(detection) => {
-                known.heard.clone()
+                (known.heard.clone(), known.said.clone())
             }
-            _ => detection.heard.clone(),
+            _ => (detection.heard.clone(), detection.said.clone()),
         };
         PlaceDto {
             id,
@@ -168,6 +172,7 @@ impl GuestPlaces {
             translation_code: translation_code.to_string(),
             translation,
             heard,
+            said,
             mic_id: detection.mic_id.clone(),
             numbering_may_differ: detection.numbering_may_differ,
             heard_at,

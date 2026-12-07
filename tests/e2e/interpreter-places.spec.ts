@@ -175,6 +175,26 @@ test("the interpreter sees the guest's places at once and reads them on his own"
     await assertMinTapTarget(tablet.locator('[data-role="interpreter-place-read"]'), 44);
     await assertNoHorizontalOverflow(tablet);
 
+    // mockup v1 screen 1: in the transcript the words that named each place
+    // are underlined (teal), the rest of the sentence stays plain
+    const underlined = tablet.locator('[data-role="transcript"] [data-role="transcript-place"]');
+    await expect
+      .poll(async () => underlined.allTextContents(), { timeout: 20_000 })
+      .toEqual(expect.arrayContaining(["Luke chapter 24, from verse 38", "Mark 10:45", "John 3:16"]));
+    const turn = tablet.locator('[data-role="transcript-sentence"]', { hasText: "Turn with me to" }).first();
+    await expect(turn.locator('[data-role="transcript-place"]')).toHaveText("Luke chapter 24, from verse 38");
+    await expect(turn).toContainText("Turn with me to Luke chapter 24, from verse 38, I'm reading from the NIV.");
+    const look = await underlined.first().evaluate((el) => {
+      const style = getComputedStyle(el);
+      return { shadow: style.boxShadow, background: style.backgroundColor };
+    });
+    expect(look.shadow).toContain("rgb(45, 212, 191)");
+    expect(look.background).toBe("rgba(0, 0, 0, 0)");
+    // a sentence naming no place has no mark
+    await expect(
+      tablet.locator('[data-role="transcript-sentence"]', { hasText: "peace be with you" }).first().locator("mark"),
+    ).toHaveCount(0);
+
     // HIS reader: Luke 24 in the main translation, the cited verse marked and in view
     await luke.first().locator('[data-role="interpreter-place-read"]').tap();
     const reader = tablet.locator('[data-role="interpreter-reader"]');

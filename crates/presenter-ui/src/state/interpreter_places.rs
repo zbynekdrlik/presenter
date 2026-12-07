@@ -199,10 +199,142 @@ pub fn verse_at_top(verses: &[(u16, f64)], scroll_top: f64) -> Option<u16> {
         .map(|(verse, _)| *verse)
 }
 
+/// One place's words in the transcript: (mic id, the words as transcribed).
+pub type PlaceWords = (String, String);
+
+/// The words every place was said with, per mic, once each — what the
+/// transcript underlines (mockup v1 screen 1). A list without the words (an
+/// older server) underlines nothing.
+pub fn place_words(items: &[PlaceDto]) -> Vec<PlaceWords> {
+    let mut words: Vec<PlaceWords> = Vec::new();
+    for place in items {
+        let said = place.said.trim();
+        if said.is_empty() || words.iter().any(|(m, s)| *m == place.mic_id && s == said) {
+            continue;
+        }
+        words.push((place.mic_id.clone(), said.to_string()));
+    }
+    words
+}
+
+/// `text` of `mic` cut into runs, `true` = the words of a place said on
+/// that mic (every occurrence, overlaps merged); one unmarked run without any.
+pub fn mark_runs(text: &str, mic: &str, words: &[PlaceWords]) -> Vec<(String, bool)> {
+    let mut spans: Vec<(usize, usize)> = words
+        .iter()
+        .filter(|(m, _)| m == mic)
+        .flat_map(|(_, said)| {
+            text.match_indices(said.as_str())
+                .map(|(at, found)| (at, at + found.len()))
+        })
+        .collect();
+    spans.sort_unstable();
+    let mut runs = Vec::new();
+    let mut done = 0;
+    let mut open: Option<(usize, usize)> = None;
+    for (start, end) in spans {
+        match open {
+            Some((_, last)) if start <= last => {
+                open = open.map(|(first, _)| (first, end.max(last)))
+            }
+            _ => {
+                if let Some((first, last)) = open.take() {
+                    push_runs(&mut runs, text, &mut done, first, last);
+                }
+                open = Some((start, end));
+            }
+        }
+    }
+    if let Some((first, last)) = open {
+        push_runs(&mut runs, text, &mut done, first, last);
+    }
+    if done < text.len() || runs.is_empty() {
+        runs.push((text[done..].to_string(), false));
+    }
+    runs
+}
+
+fn push_runs(
+    runs: &mut Vec<(String, bool)>,
+    text: &str,
+    done: &mut usize,
+    start: usize,
+    end: usize,
+) {
+    if start > *done {
+        runs.push((text[*done..start].to_string(), false));
+    }
+    runs.push((text[start..end].to_string(), true));
+    *done = end;
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use chrono::{TimeZone, Utc};
+
+    fn marked(runs: &[(String, bool)]) -> Vec<&str> {
+        runs.iter()
+            .filter(|(_, mark)| *mark)
+            .map(|(text, _)| text.as_str())
+            .collect()
+    }
+
+    #[test]
+    fn the_transcript_underlines_the_words_of_every_place_said_on_that_mic() {
+        let luke = PlaceDto {
+            said: "Luke chapter 24, from verse 38".to_string(),
+            ..place(1, "Lukáš 24:38", Some((38, 38)), 0)
+        };
+        let romans = PlaceDto {
+            said: "Romans 8:28".to_string(),
+            ..place(2, "Rimanom 8:28", Some((28, 28)), 0)
+        };
+        let other_mic = PlaceDto {
+            said: "John 3:16".to_string(),
+            mic_id: "interp".to_string(),
+            ..place(3, "Ján 3:16", Some((16, 16)), 0)
+        };
+        let no_words = place(4, "Izaiáš 40:31", Some((31, 31)), 0);
+        let words = place_words(&[luke.clone(), romans, other_mic, no_words, luke]);
+        assert_eq!(words.len(), 3, "once per mic and words, none without words");
+        let text = "Turn with me to Luke chapter 24, from verse 38, I'm reading from the NIV.";
+        let runs = mark_runs(text, "guest", &words);
+        assert_eq!(marked(&runs), ["Luke chapter 24, from verse 38"]);
+        assert_eq!(
+            runs.iter().map(|(t, _)| t.as_str()).collect::<String>(),
+            text
+        );
+        // every occurrence, and only the place's own mic
+        let twice = "Romans 8:28 and again Romans 8:28 and John 3:16";
+        assert_eq!(
+            marked(&mark_runs(twice, "guest", &words)),
+            ["Romans 8:28", "Romans 8:28"]
+        );
+        assert!(marked(&mark_runs(twice, "pastor", &words)).is_empty());
+        let plain = mark_runs("nothing here", "guest", &words);
+        assert_eq!(plain, [("nothing here".to_string(), false)]);
+        assert_eq!(mark_runs("", "guest", &words), [(String::new(), false)]);
+    }
+
+    #[test]
+    fn overlapping_words_make_one_mark() {
+        let words = vec![
+            ("guest".to_string(), "Luke chapter 24".to_string()),
+            ("guest".to_string(), "chapter 24, from verse 38".to_string()),
+            ("guest".to_string(), "verse 44".to_string()),
+        ];
+        let text = "Luke chapter 24, from verse 38 to verse 44 — ľúto, že…";
+        let runs = mark_runs(text, "guest", &words);
+        assert_eq!(
+            marked(&runs),
+            ["Luke chapter 24, from verse 38", "verse 44"]
+        );
+        assert_eq!(
+            runs.iter().map(|(t, _)| t.as_str()).collect::<String>(),
+            text
+        );
+    }
 
     fn place(id: u64, label: &str, verses: Option<(u16, u16)>, seconds: i64) -> PlaceDto {
         PlaceDto {
@@ -217,6 +349,7 @@ mod tests {
             translation_code: "slk-seb".to_string(),
             translation: Some("NIV".to_string()),
             heard: "Luke chapter 24".to_string(),
+            said: String::new(),
             mic_id: "guest".to_string(),
             numbering_may_differ: false,
             heard_at: Utc.with_ymd_and_hms(2026, 12, 6, 10, 0, 0).unwrap()

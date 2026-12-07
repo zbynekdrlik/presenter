@@ -35,6 +35,7 @@ fn heard(
         verse_end: verses.map(|v| v.1),
         confidence: Confidence::Medium,
         heard: format!("heard at {seconds}"),
+        said: format!("said at {seconds}"),
         language: Some("en".to_string()),
         numbering_may_differ: false,
         translation: None,
@@ -336,6 +337,7 @@ fn a_growing_tail_is_no_change_and_two_mics_show_one_place_once() {
     assert!(places.set_open("guest", std::slice::from_ref(&first), MAIN));
     let longer = Detection {
         heard: "…John 3:16 for God so loved…".to_string(),
+        said: "John 3:16".to_string(),
         at: at(11),
         ..first
     };
@@ -356,4 +358,29 @@ fn a_growing_tail_is_no_change_and_two_mics_show_one_place_once() {
     );
     assert!(unique(&ids(&places)), "{:?}", ids(&places));
     assert_eq!(labels(&places), ["Rimanom 8:28"]);
+}
+
+#[test]
+fn a_place_carries_the_words_said_and_a_refinement_its_newest_words() {
+    let mut places = GuestPlaces::new();
+    let chapter = Detection {
+        said: "Luke chapter 24".to_string(),
+        ..heard("guest", LUKE, 24, None, 0)
+    };
+    places.settle("guest", &[chapter], MAIN);
+    assert_eq!(places.items()[0].said, "Luke chapter 24");
+    let verse = Detection {
+        said: "verse 38".to_string(),
+        ..heard("guest", LUKE, 24, Some((38, 38)), 5)
+    };
+    assert!(places.settle("guest", &[verse], MAIN));
+    let items = places.items();
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].said, "verse 38");
+    assert_eq!(items[0].mic_id, "guest");
+    // an older server's list without the field still reads
+    let mut json = serde_json::to_value(&items[0]).unwrap();
+    json.as_object_mut().unwrap().remove("said");
+    let old: PlaceDto = serde_json::from_value(json).unwrap();
+    assert_eq!(old.said, "");
 }

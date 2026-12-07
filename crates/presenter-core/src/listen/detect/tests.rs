@@ -304,6 +304,7 @@ fn detection(
         verse_end: verses.map(|v| v.1),
         confidence: Confidence::Medium,
         heard: format!("heard at {seconds}"),
+        said: String::new(),
         language: Some("en".to_string()),
         numbering_may_differ: false,
         translation: None,
@@ -729,5 +730,53 @@ fn an_everyday_word_names_no_translation() {
     assert_eq!(
         named_translation("The Amplified Bible says it."),
         Some("AMP")
+    );
+}
+
+#[test]
+fn said_is_the_references_own_words_and_only_this_sentences_part_of_a_carried_one() {
+    let (main, english) = (seb(), kjv());
+    let structures = Structures {
+        main: &main,
+        english: &english,
+    };
+    let found = Detector::new().detect(
+        &sentence(
+            "guest",
+            "Turn with me to Luke chapter 24, from verse 38, I'm reading from the NIV.",
+            Some("en"),
+            0,
+        ),
+        structures,
+    );
+    assert_eq!(
+        found.iter().map(|d| d.said.as_str()).collect::<Vec<_>>(),
+        ["Luke chapter 24, from verse 38"]
+    );
+    let two = Detector::new().detect(
+        &sentence(
+            "guest",
+            "Paul writes in Romans 8:28 and John 3:16.",
+            Some("en"),
+            0,
+        ),
+        structures,
+    );
+    assert_eq!(
+        two.iter().map(|d| d.said.as_str()).collect::<Vec<_>>(),
+        ["Romans 8:28", "John 3:16"]
+    );
+    // "Čítame 2." + "Korinťanom 5, 17.": the second sentence underlines its own words.
+    let mut detector = Detector::new();
+    assert!(detector
+        .detect(&sentence("guest", "Čítame 2.", Some("sk"), 0), structures)
+        .is_empty());
+    let carried = detector.detect(
+        &sentence("guest", "Korinťanom 5, 17.", Some("sk"), 2),
+        structures,
+    );
+    assert_eq!(
+        carried.iter().map(|d| d.said.as_str()).collect::<Vec<_>>(),
+        ["Korinťanom 5, 17"]
     );
 }

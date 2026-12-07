@@ -29,6 +29,7 @@
 //! and changes them only through the pure functions below (host-tested), so a
 //! tail every ~0.2 s neither copies nor re-diffs the sentence list.
 
+use crate::state::interpreter_places::{mark_runs, PlaceWords};
 use crate::ws::passive::PassiveWsState;
 use leptos::prelude::*;
 use presenter_core::listen::transcription::{MicTranscription, OffReason, TranscriptionState};
@@ -417,7 +418,12 @@ fn scroll_to_bottom(el: &web_sys::Element) {
 
 /// The EN column (spec §8.2); `ws` is the `/listen/ws` socket's state.
 #[component]
-pub fn TranscriptColumn(model: TranscriptModel, ws: ReadSignal<PassiveWsState>) -> impl IntoView {
+pub fn TranscriptColumn(
+    model: TranscriptModel,
+    ws: ReadSignal<PassiveWsState>,
+    /// The guest's places' words, underlined where they were said (#1042).
+    places: Memo<Vec<PlaceWords>>,
+) -> impl IntoView {
     let list = NodeRef::<leptos::html::Div>::new();
     let session = Memo::new(move |_| model.sessions.with(|s| current_session(s).cloned()));
     let banner = Memo::new(move |_| session.with(|s| shown_banner(s.as_ref(), ws.get())));
@@ -510,11 +516,13 @@ pub fn TranscriptColumn(model: TranscriptModel, ws: ReadSignal<PassiveWsState>) 
                 data-paused=move || if model.paused() { "true" } else { "false" }>
                 <For each=move || shown.get() key=|sentence| sentence.id let:sentence>
                     <p class="interpreter-transcript__sentence" data-role="transcript-sentence"
-                        data-id=sentence.id.to_string()>{sentence.text}</p>
+                        data-id=sentence.id.to_string()>
+                        {move || places.with(|w| marked_text(&sentence.text, &sentence.mic_id, w))}
+                    </p>
                 </For>
                 <Show when=move || tail.with(Option::is_some)>
                     <p class="interpreter-transcript__tail" data-role="transcript-tail">
-                        <span>{move || tail.with(|t| t.as_ref().map(|t| t.final_text.clone()).unwrap_or_default())}</span>
+                        <span>{move || tail.with(|t| t.as_ref().map(|t| places.with(|w| marked_text(&t.final_text, &t.mic_id, w))))}</span>
                         <span class="interpreter-transcript__partial" data-partial="true">
                             {move || tail.with(|t| t.as_ref().map(|t| t.partial_text.clone()).unwrap_or_default())}
                         </span>
@@ -527,6 +535,23 @@ pub fn TranscriptColumn(model: TranscriptModel, ws: ReadSignal<PassiveWsState>) 
             </Show>
         </section>
     }
+}
+
+/// A transcript text with the guest's places' words in `<mark>` (mockup v1
+/// screen 1: the place is underlined where it was said).
+fn marked_text(text: &str, mic: &str, words: &[PlaceWords]) -> AnyView {
+    mark_runs(text, mic, words)
+        .into_iter()
+        .map(|(run, place)| {
+            if place {
+                view! { <mark class="interpreter-transcript__place" data-role="transcript-place">{run}</mark> }
+                    .into_any()
+            } else {
+                run.into_any()
+            }
+        })
+        .collect_view()
+        .into_any()
 }
 
 #[cfg(test)]
