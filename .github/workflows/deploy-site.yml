@@ -602,31 +602,56 @@ jobs:
           fi
           ssh deploy-target "sudo systemctl daemon-reload"
 
-      # #988: Energy-Efficient Ethernet OFF on every wired NIC of a rig PC (dstack NIC
-      # standard #465; owner 2026-11-20: "povazujem to za vazny fail ze ktory kolvek z
-      # nasich zariadeni co su v rigu ma eee povolene!!"). Installs the committed oneshot
-      # unit (ethtool --set-eee off at every boot), runs it now, then FAILS the deploy if
-      # any physical wired NIC still reports EEE enabled ("enabled - inactive" counts).
-      - name: Enforce EEE off on wired NICs (rig PC)
+      # #1045: dstack's ONE NIC standard on every wired NIC of a rig PC (dstack#465; owner
+      # 2026-11-20: "mali by sme mat jednotne funkcne nastavenia a nie ze co projekt to ine
+      # nastavenie"). dstack owns the values (docs/nic-standard.json) and the verdict
+      # (tools/linux/nic-standard-check.py); presenter only writes them. The two files are
+      # fetched at the tag in scripts/deploy/nic_standard_pin.json and refused unless their
+      # sha256 matches the pin; nic_standard.py writes every FAILing value from the checker's
+      # own expected value, runs the checker again and FAILS the step on any FAIL left. The
+      # boot units do the same (one before the network: EEE + pause off before the first
+      # negotiation; one once the links are up). Replace presenter-eee-off.service (#988,
+      # EEE only), which is disabled and removed.
+      - name: Apply the dstack NIC standard (rig PC)
         if: inputs.hardware
         run: |
           set -euo pipefail
-          scp -i ~/.ssh/id_deploy ops/systemd/presenter-eee-off.service deploy-target:/tmp/presenter-eee-off.service
+          NIC_DIR="$RUNNER_TEMP/nic-standard"
+          rm -rf "$NIC_DIR"
+          python3 -I scripts/deploy/nic_standard.py fetch --pin scripts/deploy/nic_standard_pin.json --out "$NIC_DIR"
+          cp scripts/deploy/nic_standard.py scripts/deploy/presenter-nic-standard.service \
+            scripts/deploy/presenter-nic-standard-early.service "$NIC_DIR/"
+          ssh deploy-target "rm -rf /tmp/presenter-nic-standard && mkdir -m 700 /tmp/presenter-nic-standard"
+          scp -i ~/.ssh/id_deploy "$NIC_DIR"/* deploy-target:/tmp/presenter-nic-standard/
           ssh deploy-target << 'REMOTE_SCRIPT'
           set -euo pipefail
-          sudo install -m 644 /tmp/presenter-eee-off.service /etc/systemd/system/presenter-eee-off.service
-          rm -f /tmp/presenter-eee-off.service
-          sudo systemctl daemon-reload
-          sudo systemctl enable presenter-eee-off.service
-          sudo systemctl restart presenter-eee-off.service
-          bad=0
-          for i in /sys/class/net/en*; do
-            n=$(basename "$i"); [ -e "$i/device" ] || continue
-            status=$(sudo ethtool --show-eee "$n" 2>&1 | sed -n 's/^[[:space:]]*EEE status:[[:space:]]*//p')
-            echo "$n EEE status: ${status:-not supported}"
-            case "$status" in enabled*) bad=1 ;; esac
+          SRC=/tmp/presenter-nic-standard
+          LIB=/usr/local/lib/presenter-nic-standard
+          sudo install -d -m 755 "$LIB"
+          for f in nic_standard.py nic-standard-check.py nic-standard.json; do
+            sudo install -m 644 "$SRC/$f" "$LIB/$f"
           done
-          if [ "$bad" -ne 0 ]; then echo "::error::EEE is still enabled on a wired NIC (#988)"; exit 1; fi
+          UNITS="presenter-nic-standard-early.service presenter-nic-standard.service"
+          for u in $UNITS; do
+            sudo install -m 644 "$SRC/$u" "/etc/systemd/system/$u"
+          done
+          rm -rf "$SRC"
+          if [ -e /etc/systemd/system/presenter-eee-off.service ]; then
+            sudo systemctl disable --now presenter-eee-off.service
+            sudo rm -f /etc/systemd/system/presenter-eee-off.service
+          fi
+          sudo systemctl daemon-reload
+          sudo systemctl enable $UNITS
+          # The step's own run prints the checker's lines into the deploy log and fails it
+          # on any FAIL; the units' restart then proves the boot path (nothing more to write).
+          sudo /usr/bin/python3 -I "$LIB/nic_standard.py" apply --checker "$LIB/nic-standard-check.py" --standard "$LIB/nic-standard.json"
+          for u in $UNITS; do
+            if ! sudo systemctl restart "$u"; then
+              sudo journalctl -u "$u" -n 60 --no-pager
+              echo "::error::$u failed (#1045)"
+              exit 1
+            fi
+          done
           REMOTE_SCRIPT
 
       # #852 C3-8 / #999: the listening keys (Soniox transcription, Gemini guest

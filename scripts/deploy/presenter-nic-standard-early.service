@@ -1,0 +1,26 @@
+# dstack's NIC standard before the network starts (#1045, #988): the r8169 driver
+# turns EEE on again at every boot, so the every-wired-NIC rules (EEE off, pause off)
+# are written before the Dante/NDI uplink's first negotiation. The checker SKIPs a
+# chip entry on a NIC that is still down, so the chip values are judged by
+# presenter-nic-standard.service once the links are up. Same files, same command.
+# No default dependencies: after basic.target this unit would sit in an ordering
+# loop with cloud-init (Before=sysinit.target, after networkd-wait-online), which
+# both rig PCs have installed (disabled only by a marker file).
+# udev-settle (as #988's unit had): the NICs are probed and renamed before the
+# checker reads them by name.
+[Unit]
+Description=dstack NIC standard on wired NICs, before the network (presenter #1045)
+DefaultDependencies=no
+Wants=network-pre.target systemd-udev-settle.service
+After=local-fs.target systemd-udev-trigger.service systemd-udev-settle.service
+Before=network-pre.target network.target presenter.service shutdown.target
+Conflicts=shutdown.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+TimeoutStartSec=300
+ExecStart=/usr/bin/python3 -I /usr/local/lib/presenter-nic-standard/nic_standard.py apply --checker /usr/local/lib/presenter-nic-standard/nic-standard-check.py --standard /usr/local/lib/presenter-nic-standard/nic-standard.json
+
+[Install]
+WantedBy=multi-user.target

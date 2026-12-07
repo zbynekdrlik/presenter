@@ -502,6 +502,7 @@ jobs:
           python3 -m unittest discover -s scripts/deploy -p 'test_ensure_service_user.py' -v
           python3 -m unittest discover -s scripts/deploy -p 'test_ensure_cloudflared.py' -v
           python3 -m unittest discover -s scripts/deploy -p 'test_check_listen_providers.py' -v
+          python3 -m unittest discover -s scripts/deploy -p 'test_nic_standard.py' -v
           python3 -m unittest discover -s scripts/ops -p 'test_prba_seed_clean.py' -v
 
       # Regression test for #802: the E2E harness (startTestServer,
