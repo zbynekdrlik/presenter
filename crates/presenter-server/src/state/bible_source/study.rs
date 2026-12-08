@@ -7,6 +7,11 @@
 //! KJV (`fallback_translation`): clamping it would show another verse (Joel
 //! 2:28 is 3:1 in the SEB, whose chapter 2 ends at 27). Only the KJV's own
 //! gaps (3 John 15) stay inside the chapter.
+//!
+//! The cross-references number like the KJV (#1053): the verse asked and every
+//! verse listed go through the reader's `study_places::Numbering`, so SEB Joel
+//! 4:8 asks KJV Joel 3:8 and KJV Joel 2:28 shows as SEB Joel 3:1. Only a verse
+//! with no exact counterpart falls back to the KJV.
 
 use std::collections::HashMap;
 
@@ -16,6 +21,7 @@ use presenter_core::bible::{
 };
 use presenter_persistence::StrongsVerse;
 
+use super::super::study_places::Numbering;
 use super::super::AppState;
 use crate::bible_remote::{self, STRUCTURE_TRANSLATION_CODE};
 
@@ -205,6 +211,37 @@ fn place_reference(
     })
 }
 
+/// A KJV-numbered row as the translation numbers it (#1053): KJV Joel 2:28 =
+/// SEB 3:1, KJV Ps 60:1 = SEB 60:1-3 (the title and the verse). `None` when the
+/// start has no exact counterpart (no such chapter, or a verse a join or split
+/// leaves no count to place): the caller reads the KJV then. Only the END is
+/// clamped (in the translation's numbering, so a chapter a moved boundary
+/// shifted is still the right one); with no counterpart at all it keeps the
+/// KJV's numbers, which `place_reference` keeps inside the book.
+fn renumbered(numbering: &Numbering, row: &CrossReference) -> Option<CrossReference> {
+    let number = |value: i32| u16::try_from(value).ok();
+    let code = |book: i32| Some(canonical_book_by_number(number(book)?)?.code);
+    let start = (number(row.to_chapter)?, number(row.to_verse)?);
+    let start = numbering.exact(code(row.to_book)?, start)?;
+    let end = (number(row.to_chapter_end)?, number(row.to_verse_end)?);
+    let end = code(row.to_book_end)
+        .and_then(|book| {
+            numbering
+                .exact(book, end)
+                .or_else(|| numbering.clamped(book, end))
+        })
+        .map_or(end, |found| {
+            (found.chapter, found.verse_end.unwrap_or(found.verse))
+        });
+    Some(CrossReference {
+        to_chapter: i32::from(start.chapter),
+        to_verse: i32::from(start.verse),
+        to_chapter_end: i32::from(end.0),
+        to_verse_end: i32::from(end.1),
+        ..*row
+    })
+}
+
 impl AppState {
     async fn knows_translation(&self, translation: &str) -> anyhow::Result<bool> {
         let translations = self.list_bible_translations().await?;
@@ -340,6 +377,11 @@ impl AppState {
         if !self.knows_translation(translation).await? {
             return Ok(None);
         }
+        // The table numbers like the KJV (#1053): ask with the KJV's verse.
+        let numbering = Numbering::load(self, translation).await?;
+        let (chapter, verse) = numbering.as_deref().map_or((chapter, verse), |numbering| {
+            numbering.kjv_place(canon.code, (chapter, verse))
+        });
         let rows = self
             .repository
             .bible_cross_references_from(
@@ -360,7 +402,7 @@ impl AppState {
         let mut items = Vec::with_capacity(limit.min(total));
         for row in rows.iter().take(limit) {
             match self
-                .study_crossref(translation, reader, &own, &kjv, row)
+                .study_crossref(translation, reader, (&own, numbering.as_deref()), &kjv, row)
                 .await?
             {
                 Some(item) => items.push(item),
@@ -374,7 +416,7 @@ impl AppState {
         &self,
         translation: &str,
         reader: &str,
-        own: &Structure,
+        (own, numbering): (&Structure, Option<&Numbering>),
         kjv: &Structure,
         row: &CrossReference,
     ) -> anyhow::Result<Option<StudyCrossReference>> {
@@ -384,7 +426,12 @@ impl AppState {
         else {
             return Ok(None);
         };
-        let own_place = place_reference(own, row, StartVerse::Exact);
+        // The row in the reader's numbering; none = no exact counterpart there.
+        let own_row = match numbering {
+            Some(numbering) => renumbered(numbering, row),
+            None => Some(*row),
+        };
+        let own_place = own_row.and_then(|row| place_reference(own, &row, StartVerse::Exact));
         let own_text = match &own_place {
             Some(place) => self.range_text(reader, book.code, place).await?,
             None => String::new(),

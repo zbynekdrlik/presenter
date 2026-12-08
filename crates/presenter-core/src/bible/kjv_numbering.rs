@@ -66,6 +66,15 @@ pub struct BookCounts<'a> {
     pub other: &'a [u16],
 }
 
+/// What a verse past its chapter's end on the other side becomes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Fit {
+    /// The chapter's last verse (a place chip: the right chapter at least).
+    Clamp,
+    /// No counterpart.
+    Exact,
+}
+
 /// How a stretch of chapters lines up (0-based chapter indexes).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Span {
@@ -86,7 +95,18 @@ enum Span {
 impl BookCounts<'_> {
     /// KJV `(chapter, verse)` in the other numbering; `None` for a chapter or
     /// verse the KJV does not have, or no counterpart.
-    pub fn kjv_to_other(&self, (chapter, verse): (u16, u16)) -> Option<Mapped> {
+    pub fn kjv_to_other(&self, at: (u16, u16)) -> Option<Mapped> {
+        self.kjv_to_other_fit(at, Fit::Clamp)
+    }
+
+    /// Like [`Self::kjv_to_other`], but `None` where that would clamp a verse
+    /// to its chapter (a split or join no count locates): a reader showing
+    /// the verse's text must not show a neighbour under its number (#1053).
+    pub fn kjv_to_other_exact(&self, at: (u16, u16)) -> Option<Mapped> {
+        self.kjv_to_other_fit(at, Fit::Exact)
+    }
+
+    fn kjv_to_other_fit(&self, (chapter, verse): (u16, u16), fit: Fit) -> Option<Mapped> {
         let at = usize::from(chapter).checked_sub(1)?;
         let count = *self.kjv.get(at)?;
         if verse == 0 || verse > count {
@@ -94,7 +114,7 @@ impl BookCounts<'_> {
         }
         self.spans()
             .into_iter()
-            .find_map(|span| map_span(span, self.kjv, self.other, (at, verse), true))
+            .find_map(|span| map_span(span, self.kjv, self.other, (at, verse), true, fit))
     }
 
     /// The other numbering's `(chapter, verse)` in the KJV's (the first verse
@@ -106,8 +126,15 @@ impl BookCounts<'_> {
             return None;
         }
         self.spans().into_iter().find_map(|span| {
-            map_span(span.flipped(), self.other, self.kjv, (at, verse), false)
-                .map(|found| (found.chapter, found.verse))
+            map_span(
+                span.flipped(),
+                self.other,
+                self.kjv,
+                (at, verse),
+                false,
+                Fit::Clamp,
+            )
+            .map(|found| (found.chapter, found.verse))
         })
     }
 
@@ -231,11 +258,15 @@ fn map_span(
     to: &[u16],
     (at, verse): (usize, u16),
     forward: bool,
+    fit: Fit,
 ) -> Option<Mapped> {
     match span {
         Span::Same { kjv, other } if kjv == at => {
             let count = *to.get(other)?;
             let chapter = chapter_number(other)?;
+            if verse > count && fit == Fit::Exact {
+                return None;
+            }
             (count > 0).then(|| Mapped::verse(chapter, verse.min(count)))
         }
         Span::Title { at: title, extra } if title == at => {

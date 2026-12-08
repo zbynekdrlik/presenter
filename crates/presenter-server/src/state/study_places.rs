@@ -4,7 +4,7 @@
 
 use std::sync::{Arc, OnceLock};
 
-use presenter_core::bible::kjv_numbering::BookCounts;
+use presenter_core::bible::kjv_numbering::{BookCounts, Mapped};
 use presenter_core::bible::places::{
     PlaceIndex, PlaceLanguage, PlaceMention, PlaceRecord, PlaceVerse,
 };
@@ -134,6 +134,19 @@ impl Numbering {
             },
             None => verse,
         }
+    }
+
+    /// A KJV verse as the translation numbers it, never clamped (#1053): `None`
+    /// where no count places it, so a reader showing its text falls back to the
+    /// KJV instead of a neighbour.
+    pub(crate) fn exact(&self, book_code: &str, at: (u16, u16)) -> Option<Mapped> {
+        self.counts(book_code)?.kjv_to_other_exact(at)
+    }
+
+    /// A KJV verse as the translation numbers it, clamped to its chapter where
+    /// no count places it (a range's end: the right chapter at least).
+    pub(crate) fn clamped(&self, book_code: &str, at: (u16, u16)) -> Option<Mapped> {
+        self.counts(book_code)?.kjv_to_other(at)
     }
 
     /// A verse of the translation in the KJV's numbering, the dataset's.

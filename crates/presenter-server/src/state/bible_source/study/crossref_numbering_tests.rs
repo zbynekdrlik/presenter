@@ -73,9 +73,13 @@ fn row(from: (i32, i32, i32), to: (i32, i32, i32), end: (i32, i32)) -> CrossRefe
 }
 
 async fn state(rows: &[CrossReference]) -> AppState {
+    state_with(seb(), rows).await
+}
+
+async fn state_with(seb: Vec<Book>, rows: &[CrossReference]) -> AppState {
     let state = AppState::in_memory().await.expect("state");
     seed(&state, KJV, kjv()).await;
-    seed(&state, SEB, seb()).await;
+    seed(&state, SEB, seb).await;
     let source = StudySource {
         code: "openbible-xref".to_string(),
         name: "OpenBible.info".to_string(),
@@ -208,4 +212,29 @@ async fn a_titled_psalm_target_shifts_by_the_title() {
     let first = refs(&state, SEB, ("ACT", 1, 2)).await;
     assert_eq!(shown(&first[0]), ("PSA", 60, 1, 60, 3));
     assert_eq!(first[0].label, "Psalms 60:1-3");
+}
+
+#[tokio::test]
+async fn an_end_past_a_shifted_chapter_is_clamped_in_the_translations_numbering() {
+    // A made-up SEB whose Joel 4 (= KJV Joel 3) is a verse shorter: KJV 3:18-21
+    // ends at SEB 4:20, never at "3:21" read as the SEB's own chapter 3.
+    let mut seb = seb();
+    seb[0].3 = vec![20, 27, 5, 20];
+    let state = state_with(seb, &[row((44, 1, 1), (29, 3, 18), (3, 21))]).await;
+    let items = refs(&state, SEB, ("ACT", 1, 1)).await;
+    assert_eq!(shown(&items[0]), ("JOL", 4, 18, 4, 20));
+    assert_eq!(items[0].label, "Joel 4:18-20");
+    assert_eq!(items[0].fallback_translation, None);
+}
+
+#[tokio::test]
+async fn a_start_no_count_places_reads_the_kjv_under_its_own_numbers() {
+    // The same SEB: KJV Joel 3:21 has no exact counterpart in SEB Joel 4.
+    let mut seb = seb();
+    seb[0].3 = vec![20, 27, 5, 20];
+    let state = state_with(seb, &[row((44, 1, 1), (29, 3, 21), (3, 21))]).await;
+    let items = refs(&state, SEB, ("ACT", 1, 1)).await;
+    assert_eq!(shown(&items[0]), ("JOL", 3, 21, 3, 21));
+    assert_eq!(items[0].text, "eng-kjv JOL 3:21");
+    assert_eq!(items[0].fallback_translation.as_deref(), Some(KJV));
 }

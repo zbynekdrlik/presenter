@@ -169,3 +169,33 @@ fn a_missing_chapter_on_the_other_side_has_no_counterpart() {
     assert_eq!(joel.kjv_to_other((3, 1)), None);
     assert_eq!(joel.kjv_to_other((2, 1)), at(2, 1));
 }
+
+#[test]
+fn the_exact_mapping_never_clamps_a_verse_into_its_neighbour() {
+    // A join no count locates: the other side's chapter is a verse shorter.
+    let joined = book("ACT", &[41, 30], &[40, 30]);
+    assert_eq!(joined.kjv_to_other((1, 41)), at(1, 40), "a chip clamps");
+    assert_eq!(
+        joined.kjv_to_other_exact((1, 41)),
+        None,
+        "a reader does not"
+    );
+    assert_eq!(joined.kjv_to_other_exact((1, 40)), at(1, 40));
+    assert_eq!(joined.kjv_to_other_exact((2, 30)), at(2, 30));
+    // Every shape that places a verse exactly maps as the clamping one does.
+    let joel = book("JOL", KJV_JOL, SEB_JOL);
+    assert_eq!(joel.kjv_to_other_exact((2, 28)), at(3, 1));
+    assert_eq!(joel.kjv_to_other_exact((3, 8)), at(4, 8));
+    let malachi = book("MAL", KJV_MAL, SEB_MAL);
+    assert_eq!(malachi.kjv_to_other_exact((4, 6)), at(3, 24));
+    let psalms = book("PSA", KJV_PSA, SEB_PSA);
+    assert_eq!(
+        psalms.kjv_to_other_exact((60, 1)),
+        Some(Mapped {
+            chapter: 60,
+            verse: 1,
+            verse_end: Some(3),
+        })
+    );
+    assert_eq!(psalms.kjv_to_other_exact((60, 8)), at(60, 10));
+}
