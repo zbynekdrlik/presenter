@@ -67,9 +67,11 @@ with a Leaflet map, confidence, facts, photo and the other verses. Mockup
   `PlaceIndex::mentions`, so a titled psalm's own places rank first; the ±1 chapter neighbours
   stay. `Numbering::load` is cached per translation in `CacheManager::numbering`, valid while both
   modules' import digests (`bible_translations.source_digest`) hold: a page turn reads two keys,
-  never two full verse-count scans. Another KJV-numbered dataset (the OpenBible cross-references in
-  `study_crossref`) maps through the same `Numbering`; that consumer is outside #1052 and was
-  handed to the supervisor as a follow-up candidate.
+  never two full verse-count scans. The other KJV-numbered dataset, the OpenBible cross-references
+  (`study_crossref`), maps through the same `Numbering` (#1053, `bible-study.md` read API) — but its
+  targets use `Numbering::exact` (core `kjv_to_other_exact`): `None` instead of a clamp, because a
+  reader showing a verse's TEXT must fall back to the KJV, never show a neighbour. A place chip keeps
+  the clamp (the right chapter at least). A new KJV-numbered consumer picks one of the two on that rule.
   Checking a mapping change against the real SEB / ROH: dump the mapped place verses from a
   throwaway (uncommitted) core test, read the modules in memory like the generator
   (`sqlite3.deserialize`) and count, for every MOVED verse, whether the place's stems are in the

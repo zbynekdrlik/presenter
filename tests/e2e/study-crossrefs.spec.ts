@@ -90,8 +90,9 @@ test("a reference opens its place, and Back returns to the verse", async ({ brow
   await finish(opened);
 });
 
-test("a verse this translation lacks shows the KJV and says whose text it is", async ({ browser }) => {
-  // Acts 2:17 points at Joel 2:28, which is 3:1 in the SEB.
+test("a KJV-numbered reference opens where this translation numbers it (#1053)", async ({ browser }) => {
+  // Acts 2:17 points at KJV Joel 2:28-32, which the SEB numbers Joel 3:1-5: its
+  // own text under its own numbers, never the KJV's.
   const opened = await openStudy(
     browser,
     baseURL,
@@ -101,11 +102,30 @@ test("a verse this translation lacks shows the KJV and says whose text it is", a
   );
   const { page } = opened;
   await page.locator('[data-role="crossref-more"]').tap();
-  const joel = items(page).filter({ hasText: "Joel 2:28" });
-  await expect(joel).toContainText("(KJV)");
-  await expect(joel).toContainText("pour out my spirit");
+  const joel = items(page).filter({ hasText: "Joel 3:1" });
+  await expect(joel).toHaveCount(1);
+  await expect(joel).toContainText("vylejem svojho Ducha");
+  await expect(joel).not.toContainText("(KJV)");
+  await expect(items(page).filter({ hasText: "Joel 2:28" })).toHaveCount(0);
   await joel.locator('[data-role="crossref-open"]').tap();
-  await expectChapter(page, "eng-kjv:JOL.2");
+  await expectChapter(page, "slk-seb:JOL.3");
+  await finish(opened);
+});
+
+test("a titled psalm verse lists the references of the KJV verse behind the title (#1053)", async ({
+  browser,
+}) => {
+  // SEB Ps 51:3 ("Bože, zmiluj sa") = KJV Ps 51:1, whose most voted reference is Acts 3:19.
+  const opened = await openStudy(
+    browser,
+    baseURL,
+    PHONE_390,
+    "/ui/study?t=slk-seb&p=PSA.51&v=3&s=odkazy",
+    "slk-seb:PSA.51",
+  );
+  const { page } = opened;
+  await expect(items(page).first()).toContainText("3:19");
+  await expect(items(page).first()).toContainText("Kajajte sa");
   await finish(opened);
 });
 
