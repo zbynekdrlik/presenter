@@ -12,6 +12,7 @@ use serde_json::Value;
 use tower::ServiceExt;
 
 use crate::router::build_router;
+use crate::state::study_places::Numbering;
 use crate::state::AppState;
 
 /// (book, code, number, verses per chapter).
@@ -127,8 +128,10 @@ async fn a_psalm_verse_after_the_title_shifts_by_the_title() {
     assert_eq!(psalm_60, vec![("PSA".to_string(), 60, 10, None)]);
 }
 
+/// The chapter read still marks a titled psalm's place (the place index is
+/// asked with the KJV number; which number is pinned by the next tests).
 #[tokio::test]
-async fn a_titled_psalm_verse_is_marked_through_its_kjv_number() {
+async fn a_titled_psalm_verse_still_marks_its_place() {
     let app = app().await;
     let uri = "/bible/study/chapter?translation=slk-seb&book_code=PSA&chapter=60";
     let verses = verses(&app, uri).await;
@@ -138,6 +141,44 @@ async fn a_titled_psalm_verse_is_marked_through_its_kjv_number() {
         .map(|verse| (verse["verse"].as_u64(), verse["places"][0]["id"].clone()))
         .collect();
     assert_eq!(marked, vec![(Some(10), Value::from("aa0b1d6"))]);
+}
+
+#[tokio::test]
+async fn the_seb_numbering_maps_both_ways_and_is_kept_until_a_reimport() {
+    let state = AppState::in_memory().await.expect("state");
+    seed(&state, "eng-kjv", "en", kjv()).await;
+    seed(&state, "slk-seb", "sk", seb()).await;
+    let repository = state.repository();
+    repository
+        .set_bible_source_digest("slk-seb", "one")
+        .await
+        .expect("digest");
+    let numbering = Numbering::load(&state, "slk-seb")
+        .await
+        .expect("load")
+        .expect("the SEB numbers differently");
+    // The chapter read asks the place index with these KJV numbers.
+    assert_eq!(numbering.kjv_place("JOL", (4, 8)), (3, 8));
+    assert_eq!(numbering.kjv_place("JOL", (3, 1)), (2, 28));
+    assert_eq!(numbering.kjv_place("PSA", (60, 2)), (60, 1));
+    assert_eq!(numbering.kjv_place("PSA", (60, 10)), (60, 8));
+    assert_eq!(numbering.kjv_place("GEN", (1, 1)), (1, 1), "no such book");
+
+    // The same import keeps the map; a new one (other counts) rebuilds it.
+    seed(&state, "slk-seb", "sk", kjv()).await;
+    let kept = Numbering::load(&state, "slk-seb").await.expect("load");
+    assert_eq!(kept.map(|n| n.kjv_place("JOL", (4, 8))), Some((3, 8)));
+    repository
+        .set_bible_source_digest("slk-seb", "two")
+        .await
+        .expect("digest");
+    let rebuilt = Numbering::load(&state, "slk-seb").await.expect("load");
+    assert_eq!(rebuilt.map(|n| n.kjv_place("JOL", (2, 28))), Some((2, 28)));
+
+    for none in ["eng-kjv", "eng-nlt", "", " "] {
+        let loaded = Numbering::load(&state, none).await.expect("load");
+        assert!(loaded.is_none(), "{none:?}");
+    }
 }
 
 #[tokio::test]

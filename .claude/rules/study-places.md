@@ -65,7 +65,15 @@ with a Leaflet map, confidence, facts, photo and the other verses. Mockup
   reader's translation (a `Memo`, so another verse asks nothing; a late answer for a translation no
   longer read is dropped). The chapter read maps each verse BACK to KJV numbering (`Numbering::kjv_place`) before
   `PlaceIndex::mentions`, so a titled psalm's own places rank first; the ±1 chapter neighbours
-  stay. The cross-references (`study_crossref`) are KJV-numbered too and do not map yet.
+  stay. `Numbering::load` is cached per translation in `CacheManager::numbering`, valid while both
+  modules' import digests (`bible_translations.source_digest`) hold: a page turn reads two keys,
+  never two full verse-count scans. Another KJV-numbered dataset (the OpenBible cross-references in
+  `study_crossref`) maps through the same `Numbering`; that consumer is outside #1052 and was
+  handed to the supervisor as a follow-up candidate.
+  Checking a mapping change against the real SEB / ROH: dump the mapped place verses from a
+  throwaway (uncommitted) core test, read the modules in memory like the generator
+  (`sqlite3.deserialize`) and count, for every MOVED verse, whether the place's stems are in the
+  new verse vs the KJV number (#1052: 260 vs 15). Commit only counts (the unit tests' arrays), never text.
 - **Leaflet 1.9.4 is vendored** (`crates/presenter-server/src/ui/study_map/`, the npm tarball's
   `dist/` bytes, BSD-2 licence kept) and served at `/ui/study/map/leaflet.{js,css}`; the sheet adds
   the `<script data-role="leaflet-js">` only when a map first shows, so the wasm carries none of it.

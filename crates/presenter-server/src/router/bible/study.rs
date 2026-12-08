@@ -149,7 +149,7 @@ async fn chapter(
     Ok(Json(StudyChapterDto::new(
         query.translation,
         chapter,
-        numbering.as_ref(),
+        numbering.as_deref(),
     )))
 }
 

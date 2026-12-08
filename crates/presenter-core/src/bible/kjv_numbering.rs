@@ -14,6 +14,14 @@
 //!   book's chapter counts say so: the position inside the pair is kept;
 //! - a verse split or joined inside one chapter: no count tells where, so the
 //!   verse keeps its number, clamped to the chapter.
+//!
+//! Known limits, each at most one verse off and accepted on purpose: a split in
+//! one chapter and a join in the next with equal totals reads as a moved
+//! boundary; a titled psalm that also splits a verse shifts every verse by the
+//! title AND the split. A wider lookahead (3 ↔ 3 chapters) is NOT the fix: it
+//! closed over 1 Sam 21-23 of the SEB and moved all of chapter 22 (checked over
+//! every place verse against the real SEB / Roháček: 260 moved verses land on
+//! the place, 15 did before, 2 got worse).
 
 /// The psalms the KJV gives a title (`\d` in its USFM), checked against
 /// `data/bibles/kjv.usfm.zip` by presenter-bible's corpus test. A psalm with
@@ -227,7 +235,8 @@ fn map_span(
     match span {
         Span::Same { kjv, other } if kjv == at => {
             let count = *to.get(other)?;
-            (count > 0).then(|| Mapped::verse(chapter_number(other).unwrap_or(1), verse.min(count)))
+            let chapter = chapter_number(other)?;
+            (count > 0).then(|| Mapped::verse(chapter, verse.min(count)))
         }
         Span::Title { at: title, extra } if title == at => {
             let chapter = chapter_number(at)?;

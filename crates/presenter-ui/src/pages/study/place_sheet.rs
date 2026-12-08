@@ -236,6 +236,8 @@ pub(super) fn PlaceSheet(s: Study, number: u32) -> impl IntoView {
         move |_| {
             s.retry.track();
             let asked = translation.get();
+            // Chips numbered for another translation never stay on screen.
+            loaded.set(Loaded::Loading);
             let id = id.clone();
             leptos::task::spawn_local(async move {
                 let answer = match load_place(&id, &asked).await {
