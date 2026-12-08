@@ -73,6 +73,8 @@ pub enum StudySheet {
     /// A Bible place tapped in the text (#1048): `s=miesto-a0a52ec`, the
     /// dataset's id held as its number.
     Place(u32),
+    /// The read-aloud's speed, voice and follow-on (#1051).
+    Listen,
 }
 
 impl StudySheet {
@@ -96,6 +98,7 @@ impl StudySheet {
             Self::Bookmarks(None) => "zalozky".to_string(),
             Self::Bookmarks(Some(folder)) => format!("zalozky{folder}"),
             Self::Place(number) => format!("miesto-{}", place_id(number)),
+            Self::Listen => "citanie".to_string(),
             Self::Word => return None,
         })
     }
@@ -110,6 +113,7 @@ impl StudySheet {
             "odkazy" => Some(Self::CrossRefs),
             "zalozky" => Some(Self::Bookmarks(None)),
             "preklady" => Some(Self::Translations),
+            "citanie" => Some(Self::Listen),
             other if other.starts_with("miesto-") => {
                 place_number(other.strip_prefix("miesto-")?).map(Self::Place)
             }

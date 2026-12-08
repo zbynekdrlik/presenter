@@ -7,6 +7,7 @@
 //! components only read `Study`.
 
 mod add_to_sermon;
+mod audio;
 mod bookmark_folders;
 mod bookmarks;
 mod compare;
@@ -66,6 +67,7 @@ use crate::state::study_history::StudyHistory;
 use crate::state::study_word::KEY_NUMBERS;
 
 use add_to_sermon::AddToSermonSheet;
+use audio::{ListenSheet, PlayerBar};
 use bookmarks::{BookmarkList, BookmarkWrites, BookmarksSheet};
 use compare::{CompareCell, CompareView};
 use crossrefs::{CrossRefSheet, CrossRefs};
@@ -230,6 +232,8 @@ struct Study {
     /// Scroll offsets by browser history index, for Back.
     offsets: StoredValue<HashMap<usize, i32>>,
     scroller: NodeRef<Main>,
+    /// The Bible read aloud (#1051).
+    audio: audio::Player,
 }
 
 impl Study {
@@ -598,6 +602,7 @@ pub fn StudyPage() -> impl IntoView {
         scroll_plan: StoredValue::new(saved_verse.map_or(ScrollPlan::Keep, ScrollPlan::Verse)),
         offsets: StoredValue::new(HashMap::new()),
         scroller: NodeRef::new(),
+        audio: audio::Player::new(),
     };
     if saved_verse.is_none() && s.route.with_untracked(|route| route.verses).is_some() {
         scroll::plan_for_route(s);
@@ -608,6 +613,7 @@ pub fn StudyPage() -> impl IntoView {
     crossrefs::install(s);
     word_sheet::install(s);
     strongs_view::install(s);
+    audio::install(s);
     fetch_translations(s);
 
     let place = Memo::new(move |_| s.place());
@@ -684,7 +690,10 @@ pub fn StudyPage() -> impl IntoView {
     let body = move || match view_kind.get() {
         ViewKind::Reader => view! {
             <Reader s=s />
-            <ChapterBar s=s />
+            // #1051: the player takes the chapter bar's place while it is on.
+            <Show when=move || s.audio.is_on() fallback=move || view! { <ChapterBar s=s /> }>
+                <PlayerBar s=s />
+            </Show>
         }
         .into_any(),
         ViewKind::Search => view! { <SearchResults s=s /> }.into_any(),
@@ -703,6 +712,7 @@ pub fn StudyPage() -> impl IntoView {
         Some(StudySheet::CrossRefs) => view! { <CrossRefSheet s=s /> }.into_any(),
         Some(StudySheet::Word) => view! { <WordSheet s=s /> }.into_any(),
         Some(StudySheet::Place(number)) => view! { <PlaceSheet s=s number=number /> }.into_any(),
+        Some(StudySheet::Listen) => view! { <ListenSheet s=s /> }.into_any(),
         Some(StudySheet::Bookmarks(folder)) => {
             view! { <BookmarksSheet s=s folder=folder /> }.into_any()
         }

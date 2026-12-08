@@ -2050,3 +2050,222 @@ body[data-shell="phone"] .study-scopes .study-chip {
     height: 90px;
   }
 }
+
+/* Read aloud (#1051, mockup study-audio-v1) --------------------------------- */
+
+/* The verse being read: a blue wash and a bar on the left; read verses a little dimmed. */
+.study-verse[data-reading="now"] {
+  background: rgba(59, 130, 246, 0.16);
+  box-shadow: inset 3px 0 0 var(--study-blue);
+}
+
+.study-verse[data-reading="done"] {
+  opacity: 0.62;
+}
+
+/* Under the text, in the chapter bar's place: never over the verse being read. */
+.study-player {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 12px calc(10px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--study-line);
+  background: var(--study-panel);
+}
+
+.study-player__progress {
+  position: relative;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--study-panel-2);
+}
+
+.study-player__progress i {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  border-radius: 2px;
+  background: var(--study-blue);
+}
+
+.study-player__progress b {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: #475569;
+}
+
+.study-player__meta {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--study-muted);
+}
+
+.study-player__error {
+  margin: 0;
+  font-size: 13px;
+  color: #fecaca;
+}
+
+.study-player__controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.study-player__grow {
+  flex: 1;
+}
+
+.study-player__button,
+.study-player__close,
+.study-player__pill {
+  flex: none;
+  min-width: 44px;
+  min-height: 44px;
+  border: 1px solid var(--study-line);
+  border-radius: 12px;
+  background: transparent;
+  color: var(--study-ink);
+  font: inherit;
+  font-size: 15px;
+  cursor: pointer;
+}
+
+.study-player__button--play {
+  min-width: 52px;
+  min-height: 52px;
+  border-color: var(--study-blue);
+  border-radius: 26px;
+  background: var(--study-blue);
+  color: #fff;
+  font-size: 18px;
+}
+
+.study-player__pill {
+  padding: 0 10px;
+  border-radius: 9px;
+  background: var(--study-chip);
+  color: var(--study-chip-ink);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.study-player__close {
+  color: var(--study-muted);
+}
+
+.study-player__button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+/* Tablet and desktop: one row under the text. */
+@media (min-width: 769px) {
+  .study-player {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 14px;
+    padding-inline: 24px;
+  }
+
+  .study-player__progress {
+    flex: 1 1 200px;
+    order: 2;
+  }
+
+  .study-player__meta {
+    flex-direction: column;
+    gap: 0;
+    min-width: 110px;
+    order: 1;
+  }
+
+  .study-player__controls {
+    flex: 1 1 100%;
+    order: 3;
+  }
+}
+
+@media (min-width: 1024px) {
+  .study-player__controls {
+    flex: 0 1 auto;
+    order: 0;
+  }
+}
+
+@media (orientation: landscape) and (min-width: 560px) {
+  body[data-shell="phone"] .study-player {
+    grid-column: 1 / -1;
+    grid-row: 4;
+  }
+}
+
+/* The Počúvanie sheet. */
+.study-listen {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 4px 0 8px;
+}
+
+.study-listen__label {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--study-muted);
+}
+
+.study-listen__row,
+.study-listen__voices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.study-listen__choice,
+.study-listen__voice {
+  min-width: 56px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--study-line);
+  border-radius: 9px;
+  background: transparent;
+  color: var(--study-ink);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.study-listen__choice[aria-pressed="true"],
+.study-listen__voice[aria-pressed="true"] {
+  border-color: #3b5f8f;
+  background: var(--study-chip);
+  color: var(--study-chip-ink);
+}
+
+.study-listen__toggle {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+}
+
+.study-listen__toggle input {
+  width: 22px;
+  height: 22px;
+}
+
+.study-listen__note {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--study-muted);
+}

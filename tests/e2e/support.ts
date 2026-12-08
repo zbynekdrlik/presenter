@@ -418,6 +418,10 @@ export async function startTestServer(
     // api.nlt.to. `bible-nlt-translation.spec.ts` points it at its own mock.
     PRESENTER_NLT_API_URL:
       process.env.PRESENTER_NLT_API_URL ?? "http://127.0.0.1:1",
+    // #1051: the study read-aloud (Soniox TTS) never reaches Soniox from a
+    // spec: a dead loopback unless `study-audio.spec.ts` points it at its fake.
+    PRESENTER_STUDY_TTS_URL:
+      process.env.PRESENTER_STUDY_TTS_URL ?? "http://127.0.0.1:1",
     // #843: same for Google Drive (the playback element's folder mirror):
     // listing + download hosts default to a dead loopback, so no spec ever
     // egresses to Google. `stream-playback.spec.ts` points both at its mock.
