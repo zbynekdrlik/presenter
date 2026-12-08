@@ -451,4 +451,6 @@ impl AppState {
 }
 
 #[cfg(test)]
+mod crossref_numbering_tests;
+#[cfg(test)]
 mod tests;
