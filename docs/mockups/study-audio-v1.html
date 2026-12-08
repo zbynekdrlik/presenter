@@ -1,0 +1,256 @@
+<!doctype html>
+<html lang="sk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Počúvanie Biblie v1</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,400;7..72,500;7..72,650&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+/* House look of docs/mockups; the study page (/ui/study) drawn in its own dark palette (study.css tokens). */
+:root {
+  --bg: #f5f6f8; --surface: #ffffff; --ink: #17202e; --muted: #5a6577; --line: #dde1e8;
+  --accent: #2f5d8a; --accent-soft: #e4ecf5;
+  --s-bg: #0f172a; --s-panel: #1e293b; --s-panel2: #273449; --s-line: #334155; --s-ink: #e2e8f0; --s-muted: #94a3b8;
+  --s-blue: #3b82f6; --s-chip: #1d3a5f; --s-chip-ink: #cfe2ff; --s-mark: #facc15;
+  --display: "Literata", Georgia, serif;
+  --body: "IBM Plex Sans", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { --bg: #11161f; --surface: #182030; --ink: #e6eaf1; --muted: #9aa5b6; --line: #2a3446; --accent: #8fb5dc; --accent-soft: #1f2d42; color-scheme: dark; }
+}
+:root[data-theme="dark"] { --bg: #11161f; --surface: #182030; --ink: #e6eaf1; --muted: #9aa5b6; --line: #2a3446; --accent: #8fb5dc; --accent-soft: #1f2d42; color-scheme: dark; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--body); font-size: 16px; line-height: 1.6; padding-inline: 16px; padding-block: 0 64px; }
+.wrap { max-width: 1180px; margin: 0 auto; display: flex; flex-direction: column; gap: 36px; }
+.col { max-width: 780px; display: flex; flex-direction: column; gap: 12px; }
+header.top { padding-block: 40px 0; display: flex; flex-direction: column; gap: 12px; max-width: 780px; }
+.eyebrow { font-size: 13px; color: var(--muted); font-weight: 600; }
+h1 { font-family: var(--display); font-weight: 650; font-size: clamp(30px, 6vw, 44px); line-height: 1.12; margin: 0; text-wrap: balance; }
+h2 { font-family: var(--display); font-weight: 650; font-size: 26px; line-height: 1.2; margin: 0; }
+p { margin: 0; max-width: 72ch; }
+.lede { font-size: 18px; }
+ul.plain { margin: 0; padding-left: 22px; display: flex; flex-direction: column; gap: 6px; max-width: 72ch; }
+.status { display: inline-flex; font-size: 13px; font-weight: 600; color: var(--accent); background: var(--accent-soft); border-radius: 999px; padding: 4px 12px; width: fit-content; }
+.shots { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 28px; align-items: start; }
+figure { margin: 0; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+figcaption { font-size: 14px; color: var(--muted); }
+figcaption b { color: var(--ink); }
+
+/* ---------- phone 390 x 800 ---------- */
+.phone { width: 100%; max-width: 360px; aspect-ratio: 390 / 800; background: var(--s-bg); color: var(--s-ink); border-radius: 32px; border: 8px solid #05080f; display: flex; flex-direction: column; overflow: hidden; position: relative; font-family: var(--body); }
+.head { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--s-line); flex: none; }
+.head .t { flex: 1; font-weight: 600; font-size: 15px; }
+.head .chip { background: var(--s-chip); color: var(--s-chip-ink); border-radius: 8px; padding: 2px 8px; font-size: 12px; font-weight: 600; }
+.head .ic { width: 30px; height: 30px; border-radius: 8px; border: 1px solid var(--s-line); display: grid; place-items: center; font-size: 13px; color: var(--s-muted); }
+.head .ic.on { border-color: var(--s-blue); color: #bfdbfe; background: rgba(59,130,246,.16); }
+.text { padding: 12px 14px; font-family: var(--display); font-size: 17px; line-height: 1.6; flex: 1; overflow: hidden; }
+.text p { margin: 0 0 8px; max-width: none; padding: 2px 6px; margin-inline: -6px; border-radius: 6px; }
+.text sup { font-family: var(--body); font-size: 11px; color: var(--s-muted); font-weight: 600; margin-right: 4px; vertical-align: 4px; }
+.ph { display: inline-block; height: 11px; border-radius: 6px; background: #1e293b; vertical-align: middle; }
+/* the verse being read: soft blue wash + a bar on the left; read verses dimmed a little */
+.text p.now { background: rgba(59,130,246,.16); box-shadow: inset 3px 0 0 var(--s-blue); }
+.text p.now .ph { background: #31507a; }
+.text p.done { opacity: .62; }
+.text p.sel { background: rgba(250,204,21,.13); box-shadow: inset 3px 0 0 var(--s-mark); }
+
+/* the existing verse action bar (Pridať do kázne / Porovnať / Kopírovať) with "Počúvať" added */
+.actions { flex: none; display: flex; gap: 6px; padding: 8px 10px; border-top: 1px solid var(--s-line); background: var(--s-panel); overflow: hidden; }
+.actions span { border: 1px solid var(--s-line); border-radius: 9px; padding: 6px 9px; font-size: 12.5px; font-weight: 600; white-space: nowrap; color: var(--s-ink); }
+.actions span.go { background: var(--s-blue); border-color: var(--s-blue); color: #fff; }
+
+/* the player bar: sits above the bottom edge of the reader, never covers the verse being read */
+.player { flex: none; border-top: 1px solid var(--s-line); background: var(--s-panel); padding: 8px 12px 12px; display: flex; flex-direction: column; gap: 6px; }
+.prog { height: 4px; border-radius: 2px; background: var(--s-panel2); position: relative; overflow: hidden; }
+.prog i { position: absolute; inset: 0 auto 0 0; background: var(--s-blue); border-radius: 2px; }
+.prog b { position: absolute; top: 0; bottom: 0; width: 1px; background: #475569; }
+.meta { display: flex; justify-content: space-between; font-size: 11.5px; color: var(--s-muted); }
+.ctl { display: flex; align-items: center; gap: 8px; }
+.btn { width: 40px; height: 40px; border-radius: 12px; border: 1px solid var(--s-line); display: grid; place-items: center; font-size: 14px; color: var(--s-ink); flex: none; }
+.btn.play { width: 52px; height: 52px; border-radius: 26px; background: var(--s-blue); border-color: var(--s-blue); color: #fff; font-size: 18px; }
+.pill { height: 32px; border-radius: 9px; border: 1px solid var(--s-line); padding: 0 9px; display: inline-flex; align-items: center; font-size: 12.5px; font-weight: 600; color: var(--s-chip-ink); background: var(--s-chip); white-space: nowrap; }
+.grow { flex: 1; }
+.x { width: 32px; height: 32px; border-radius: 9px; border: 1px solid var(--s-line); display: grid; place-items: center; color: var(--s-muted); font-size: 13px; flex: none; }
+
+/* settings sheet (same Sheet as the word sheet) */
+.sheet { position: absolute; left: 0; right: 0; bottom: 0; background: var(--s-panel); border-radius: 18px 18px 0 0; border-top: 1px solid var(--s-line); display: flex; flex-direction: column; box-shadow: 0 -12px 30px rgba(0,0,0,.45); padding-bottom: 14px; }
+.grab { width: 40px; height: 4px; border-radius: 2px; background: #475569; margin: 7px auto 4px; }
+.sh-h { display: flex; align-items: center; gap: 8px; padding: 2px 14px 8px; }
+.sh-h .n { flex: 1; font-family: var(--display); font-size: 21px; font-weight: 650; line-height: 1.15; }
+.sh-b { padding: 4px 14px; display: flex; flex-direction: column; gap: 12px; font-size: 13.5px; line-height: 1.45; }
+.lbl { font-size: 12px; color: var(--s-muted); font-weight: 600; }
+.seg { display: flex; gap: 6px; flex-wrap: wrap; }
+.seg span { border: 1px solid var(--s-line); border-radius: 9px; padding: 6px 11px; font-size: 13px; font-weight: 600; }
+.seg span.on { background: var(--s-chip); border-color: #3b5f8f; color: var(--s-chip-ink); }
+.voice { display: flex; align-items: center; gap: 10px; border: 1px solid var(--s-line); border-radius: 12px; padding: 8px 10px; }
+.voice.on { border-color: var(--s-blue); background: rgba(59,130,246,.10); }
+.voice .v { flex: 1; }
+.voice small { display: block; color: var(--s-muted); font-size: 11.5px; }
+.voice .smp { font-size: 12px; color: #bfdbfe; font-weight: 600; }
+.toggle { display: flex; align-items: center; gap: 10px; }
+.toggle i { width: 38px; height: 22px; border-radius: 11px; background: var(--s-blue); position: relative; flex: none; }
+.toggle i::after { content: ""; position: absolute; right: 3px; top: 3px; width: 16px; height: 16px; border-radius: 8px; background: #fff; }
+
+/* lock screen (Android Chrome, Media Session) */
+.lock { background: linear-gradient(180deg, #1f2937, #0b1020); justify-content: flex-start; align-items: center; gap: 16px; padding: 46px 16px 16px; }
+.clock { font-size: 58px; font-weight: 300; letter-spacing: -1px; color: #f1f5f9; line-height: 1; }
+.date { font-size: 14px; color: #cbd5e1; }
+.np { width: 100%; background: rgba(30,41,59,.92); border-radius: 22px; padding: 14px; display: flex; flex-direction: column; gap: 10px; margin-top: 18px; }
+.np .row { display: flex; gap: 12px; align-items: center; }
+.np .art { width: 52px; height: 52px; border-radius: 10px; background: var(--s-chip); display: grid; place-items: center; font-family: var(--display); font-weight: 650; color: var(--s-chip-ink); font-size: 15px; flex: none; }
+.np .tt { font-weight: 600; font-size: 15px; }
+.np .tt small { display: block; font-weight: 400; color: #94a3b8; font-size: 12.5px; }
+.np .ctl { justify-content: center; gap: 22px; }
+.np .btn { border: 0; font-size: 16px; }
+
+/* ---------- tablet / desktop ---------- */
+.tablet { width: 100%; aspect-ratio: 1280 / 800; max-width: 1180px; background: var(--s-bg); color: var(--s-ink); border-radius: 18px; border: 8px solid #05080f; display: flex; flex-direction: column; overflow: hidden; }
+.tablet .text { font-size: clamp(14px, 1.8vw, 21px); padding: 18px clamp(18px, 8vw, 120px); }
+.tablet .player { flex-direction: row; align-items: center; gap: 14px; padding: 10px clamp(12px, 3vw, 28px); }
+.tablet .player .prog { flex: 1; }
+.tablet .player .meta { min-width: 110px; flex-direction: column; gap: 0; }
+
+table { border-collapse: collapse; width: 100%; font-size: 15px; }
+.tablewrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+th, td { text-align: left; vertical-align: top; padding: 9px 14px; border-bottom: 1px solid var(--line); }
+th { font-size: 13px; color: var(--muted); }
+tr:last-child td { border-bottom: 0; }
+td.rec { font-weight: 600; color: var(--accent); }
+footer { font-size: 13px; color: var(--muted); max-width: 90ch; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <span class="eyebrow">Presenter · štúdium /ui/study · #1051</span>
+  <h1>Ťukni na verš a nechaj si Bibliu prečítať</h1>
+  <p class="lede">V čítaní pribudne tlačidlo Počúvať. Čítanie začne od verša, na ktorý ťukneš, a pokračuje do konca kapitoly a potom ďalšou kapitolou. Verš, ktorý sa práve číta, je zvýraznený a text sám posúva. Dole je malý prehrávač: pauza, verš späť a dopredu, rýchlosť a hlas.</p>
+  <span class="status">Návrh na schválenie · nič z toho ešte nie je v aplikácii</span>
+</header>
+
+<div class="shots">
+  <figure>
+    <div class="phone">
+      <div class="head"><span class="ic">◀</span><span class="t">2 Samuelova 8</span><span class="chip">SEB</span><span class="ic">🎧</span><span class="ic">⋯</span></div>
+      <div class="text">
+        <p class="sel"><sup>1</sup>Potom Dávid porazil Filištíncov, pokoril ich a odobral im Meteg-Ammu.</p>
+        <p><sup>2</sup><span class="ph" style="width:88%"></span> <span class="ph" style="width:60%"></span></p>
+        <p><sup>3</sup><span class="ph" style="width:92%"></span> <span class="ph" style="width:74%"></span> <span class="ph" style="width:38%"></span></p>
+        <p><sup>4</sup><span class="ph" style="width:80%"></span> <span class="ph" style="width:66%"></span></p>
+        <p><sup>5</sup><span class="ph" style="width:90%"></span> <span class="ph" style="width:52%"></span></p>
+      </div>
+      <div class="actions"><span class="go">▶ Počúvať</span><span>Pridať do kázne</span><span>Porovnať</span><span>Kopírovať</span></div>
+    </div>
+    <figcaption><b>1. Začiatok od verša.</b> Ťuknutie na verš otvorí dnešný pás akcií. Pribudne v ňom prvé tlačidlo <b>▶ Počúvať</b>. Druhá cesta: ikona slúchadiel 🎧 v hlavičke prečíta kapitolu od začiatku.</figcaption>
+  </figure>
+
+  <figure>
+    <div class="phone">
+      <div class="head"><span class="ic">◀</span><span class="t">2 Samuelova 8</span><span class="chip">SEB</span><span class="ic on">🎧</span><span class="ic">⋯</span></div>
+      <div class="text">
+        <p class="done"><sup>1</sup>Potom Dávid porazil Filištíncov, pokoril ich a odobral im Meteg-Ammu.</p>
+        <p class="now"><sup>2</sup><span class="ph" style="width:88%"></span> <span class="ph" style="width:60%"></span></p>
+        <p><sup>3</sup><span class="ph" style="width:92%"></span> <span class="ph" style="width:74%"></span> <span class="ph" style="width:38%"></span></p>
+        <p><sup>4</sup><span class="ph" style="width:80%"></span> <span class="ph" style="width:66%"></span></p>
+      </div>
+      <div class="player">
+        <div class="prog"><i style="width:14%"></i><b style="left:7%"></b><b style="left:14%"></b><b style="left:24%"></b><b style="left:33%"></b><b style="left:41%"></b></div>
+        <div class="meta"><span>verš 2 z 18</span><span>0:21 / 2:34</span></div>
+        <div class="ctl">
+          <span class="btn" title="Verš späť">⏮</span>
+          <span class="btn play" title="Pauza">❚❚</span>
+          <span class="btn" title="Verš dopredu">⏭</span>
+          <span class="grow"></span>
+          <span class="pill">1,0×</span>
+          <span class="pill">Hlas A</span>
+          <span class="x" title="Zavrieť prehrávač">✕</span>
+        </div>
+      </div>
+    </div>
+    <figcaption><b>2. Číta sa.</b> Práve čítaný verš 2 má modrý podklad s čiarou vľavo, prečítaný verš 1 je trochu stlmený. Text sa posúva sám, kým ho čitateľ neposunie prstom (potom sa posúvanie na 10 s zastaví). Ťuknutie na iný verš počas čítania skočí na ten verš. Čiarky v pruhu sú začiatky veršov.</figcaption>
+  </figure>
+
+  <figure>
+    <div class="phone">
+      <div class="head"><span class="ic">◀</span><span class="t">2 Samuelova 8</span><span class="chip">SEB</span><span class="ic on">🎧</span><span class="ic">⋯</span></div>
+      <div class="text">
+        <p class="done"><sup>1</sup>Potom Dávid porazil Filištíncov, pokoril ich a odobral im Meteg-Ammu.</p>
+        <p class="now"><sup>2</sup><span class="ph" style="width:88%"></span> <span class="ph" style="width:60%"></span></p>
+      </div>
+      <div class="sheet">
+        <div class="grab"></div>
+        <div class="sh-h"><span class="n">Počúvanie</span><span class="x">✕</span></div>
+        <div class="sh-b">
+          <div class="lbl">Rýchlosť</div>
+          <div class="seg"><span>0,8×</span><span class="on">1,0×</span><span>1,2×</span><span>1,5×</span></div>
+          <div class="lbl">Hlas pre SEB</div>
+          <div class="voice on"><span class="v"><b>Hlas A</b><small>mužský, pokojný</small></span><span class="smp">▶ ukážka</span></div>
+          <div class="voice"><span class="v"><b>Hlas B</b><small>ženský</small></span><span class="smp">▶ ukážka</span></div>
+          <div class="toggle"><i></i><span>Pokračovať ďalšou kapitolou</span></div>
+          <div class="lbl" style="font-weight:500">Číta umelý hlas (prevod textu na reč). Nahrávka sa raz pripraví a ostáva v kostole na serveri.</div>
+        </div>
+      </div>
+    </div>
+    <figcaption><b>3. Rýchlosť a hlas.</b> Ťuknutie na „1,0×“ alebo „Hlas A“ otvorí túto kartu. Hlas sa pamätá pre každý preklad zvlášť. Ak by sme mali nahrávku hercov (Slovenská biblická spoločnosť), bola by tu ako prvá voľba „Nahrávka SBS“.</figcaption>
+  </figure>
+
+  <figure>
+    <div class="phone lock">
+      <div class="clock">9:41</div>
+      <div class="date">utorok 8. decembra</div>
+      <div class="np">
+        <div class="row"><span class="art">SEB</span><span class="tt">2 Samuelova 8, verš 2<small>Presenter · štúdium</small></span></div>
+        <div class="prog"><i style="width:14%"></i></div>
+        <div class="ctl"><span class="btn">⏮</span><span class="btn play">❚❚</span><span class="btn">⏭</span></div>
+      </div>
+    </div>
+    <figcaption><b>4. Zamknutý telefón (Android).</b> Čítanie pokračuje aj so zhasnutou obrazovkou. Na zamknutej obrazovke je kniha, kapitola a verš. ⏮ ⏭ skáču po veršoch. Na starých iPadoch (iOS 12) hrá do konca kapitoly s jednoduchým ovládačom systému, bez čísla verša.</figcaption>
+  </figure>
+</div>
+
+<figure>
+  <div class="tablet">
+    <div class="head"><span class="ic">◀</span><span class="t">2 Samuelova 8</span><span class="chip">SEB</span><span class="ic on">🎧</span><span class="ic">⋯</span></div>
+    <div class="text">
+      <p class="done"><sup>1</sup>Potom Dávid porazil Filištíncov, pokoril ich a odobral im Meteg-Ammu.</p>
+      <p class="now"><sup>2</sup><span class="ph" style="width:92%"></span> <span class="ph" style="width:70%"></span> <span class="ph" style="width:40%"></span></p>
+      <p><sup>3</sup><span class="ph" style="width:85%"></span> <span class="ph" style="width:55%"></span></p>
+      <p><sup>4</sup><span class="ph" style="width:88%"></span> <span class="ph" style="width:62%"></span></p>
+      <p><sup>5</sup><span class="ph" style="width:78%"></span> <span class="ph" style="width:48%"></span></p>
+    </div>
+    <div class="player">
+      <span class="btn" title="Verš späť">⏮</span>
+      <span class="btn play" title="Pauza">❚❚</span>
+      <span class="btn" title="Verš dopredu">⏭</span>
+      <span class="meta"><span>verš 2 z 18</span><span>0:21 / 2:34</span></span>
+      <div class="prog"><i style="width:14%"></i><b style="left:7%"></b><b style="left:14%"></b><b style="left:24%"></b><b style="left:33%"></b><b style="left:41%"></b><b style="left:52%"></b><b style="left:61%"></b><b style="left:70%"></b></div>
+      <span class="pill">1,0×</span>
+      <span class="pill">Hlas A</span>
+      <span class="x" title="Zavrieť prehrávač">✕</span>
+    </div>
+  </div>
+  <figcaption><b>Tablet a počítač:</b> prehrávač je jeden riadok pod textom. Medzerník = pauza, šípky ← → = verš späť / dopredu (iba keď prehrávač beží a kurzor nie je v poli).</figcaption>
+</figure>
+
+<section class="col">
+  <h2>Odkiaľ je zvuk — tri možnosti</h2>
+  <div class="tablewrap">
+    <table>
+      <tr><th>Možnosť</th><th>Ako znie</th><th>Cena</th><th>Preklady</th></tr>
+      <tr><td class="rec">A. Umelý hlas, pripravený pri prvom vypočutí kapitoly (odporúčam)</td><td>Dobrý slovenský hlas Google Chirp 3 HD (30 hlasov na výber); verš po verši, preto zvýraznenie sedí presne</td><td>30 $ za milión znakov, 1 milión znakov mesačne zadarmo; celá SEB naraz ≈ 105–135 $, pri bežnom používaní skoro 0 $</td><td>Všetky: SEB, ROH, SEVP, SSV, KJV</td></tr>
+      <tr><td>B. Ten istý umelý hlas, celá Biblia vopred</td><td>Ako A</td><td>Celá SEB naraz ≈ 105–135 $ (Azure ≈ 60 $, slabší hlas)</td><td>Všetky</td></tr>
+      <tr><td>C. Nahrávka hercov SEB (Slovenská biblická spoločnosť + Štúdio Nádej)</td><td>Najlepšie: skutoční herci, bez hudby</td><td>10 € za MP3, ale iba na vlastnú potrebu; pre kostolný server treba písomný súhlas SBS</td><td>Iba SEB</td></tr>
+    </table>
+  </div>
+  <ul class="plain">
+    <li><b>Zvuk ani text nie je v GitHube.</b> Pripravené nahrávky ostávajú iba na serveri v kostole, rovnako ako dnes licencované preklady.</li>
+    <li><b>Starý iPad (iOS 12):</b> hrá aj so zamknutou obrazovkou, kapitola je jeden súbor. Ovládanie na zamknutej obrazovke je iba jednoduché systémové.</li>
+  </ul>
+</section>
+
+<footer>Návrh k #1051. Text verša 2 Sam 8:1 (SEB) je ten istý ako v návrhu #1048; ostatné verše sú iba sivé zástupné riadky. Mená hlasov „Hlas A / B“ sú zástupné, skutočné hlasy vyberie owner z ukážok.</footer>
+</div>
+</body>
+</html>
