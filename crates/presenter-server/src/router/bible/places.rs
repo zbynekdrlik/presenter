@@ -77,6 +77,9 @@ async fn place(Path(id): Path<String>) -> Result<Json<PlaceDetailDto>, AppError>
 }
 
 #[cfg(test)]
+mod numbering_tests;
+
+#[cfg(test)]
 mod tests {
     use axum::body::{to_bytes, Body};
     use axum::http::{Request, StatusCode};
