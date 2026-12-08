@@ -177,3 +177,43 @@ test("desktop: the sheet is a panel beside the text, its link reopens it, a vers
   await expect(sheet(page)).toHaveCount(0);
   await finish(opened);
 });
+
+// #1052: the dataset numbers like the KJV; the SEB numbers like the Hebrew. A
+// chip opens the verse as the translation being read numbers it.
+test("a verse chip opens the SEB's own number: a psalm's title, Joel 4", async ({ browser }) => {
+  const asked: string[] = [];
+  const opened = await openStudy(
+    browser,
+    baseURL,
+    DESKTOP,
+    "/ui/study?t=slk-seb&p=PSA.60&s=miesto-a3c7b44",
+    "slk-seb:PSA.60",
+    async (page) => {
+      await serveExternalImages(page, asked);
+    },
+  );
+  const { page } = opened;
+  // Aram-naharaim: KJV Ps 60:1 is the title (the SEB's 60:1-2) + its first verse.
+  await expect(sheet(page)).toHaveAttribute("data-state", "ready");
+  const chip = sheet(page).locator('[data-role="place-verse"]');
+  await expect(chip).toHaveCount(1);
+  await expect(chip).toHaveText(/ 60:1-3$/);
+  await chip.click();
+  await expect(sheet(page)).toHaveCount(0);
+  await expectChapter(page, "slk-seb:PSA.60");
+  for (const number of [1, 2, 3]) {
+    await expect(verse(page, number)).toHaveAttribute("data-selected", "true");
+  }
+  await expect(verse(page, 4)).not.toHaveAttribute("data-selected", "true");
+
+  // Šeby: its last verse, KJV Joel 3:8, is SEB Joel 4:8.
+  await page.goto("/ui/study?t=slk-seb&p=JOL.4&s=miesto-a81ab85");
+  await expect(sheet(page)).toHaveAttribute("data-state", "ready");
+  await sheet(page).locator('[data-role="place-verses-more"]').click();
+  const last = sheet(page).locator('[data-role="place-verse"]').last();
+  await expect(last).toHaveText(/ 4:8$/);
+  await last.click();
+  await expectChapter(page, "slk-seb:JOL.4");
+  await expect(verse(page, 8)).toHaveAttribute("data-selected", "true");
+  await finish(opened);
+});

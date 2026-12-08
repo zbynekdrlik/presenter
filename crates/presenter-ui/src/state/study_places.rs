@@ -2,7 +2,7 @@
 //! text is cut around the place names the server found, and the sheet's
 //! counted words. Host-tested with `cargo test --lib`.
 
-use presenter_core::bible::places::{words, PlaceMention};
+use presenter_core::bible::places::{words, PlaceMention, PlaceVerse};
 
 /// The verse chips shown before "+ N".
 pub const FIRST_PLACE_VERSES: usize = 12;
@@ -67,6 +67,26 @@ pub fn hidden_place_verses(total: usize, shown: usize) -> usize {
     total.saturating_sub(shown)
 }
 
+/// A verse chip's place: (chapter, first verse, last verse).
+pub type Spot = (u16, u16, u16);
+
+/// A place's verse as its chip opens it: one verse, or a psalm's title with
+/// its first verse (#1052, `verseEnd`). A range ending before it starts is one
+/// verse.
+pub fn place_verse_spot(verse: &PlaceVerse) -> Spot {
+    let last = verse.verse_end.unwrap_or(verse.verse).max(verse.verse);
+    (verse.chapter, verse.verse, last)
+}
+
+/// "60:8", "60:1-3".
+pub fn spot_label((chapter, first, last): Spot) -> String {
+    if last > first {
+        format!("{chapter}:{first}-{last}")
+    } else {
+        format!("{chapter}:{first}")
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -129,5 +149,25 @@ mod tests {
         assert_eq!(place_subtitle("hora", 0), "hora");
         assert_eq!(hidden_place_verses(39, FIRST_PLACE_VERSES), 27);
         assert_eq!(hidden_place_verses(3, FIRST_PLACE_VERSES), 0);
+    }
+
+    fn place_verse(chapter: u16, verse: u16, verse_end: Option<u16>) -> PlaceVerse {
+        PlaceVerse {
+            book_code: "PSA".to_string(),
+            chapter,
+            verse,
+            verse_end,
+        }
+    }
+
+    #[test]
+    fn a_chip_opens_one_verse_or_a_title_with_its_first_verse() {
+        let one = place_verse_spot(&place_verse(60, 10, None));
+        assert_eq!(one, (60, 10, 10));
+        assert_eq!(spot_label(one), "60:10");
+        let title = place_verse_spot(&place_verse(60, 1, Some(3)));
+        assert_eq!(title, (60, 1, 3));
+        assert_eq!(spot_label(title), "60:1-3");
+        assert_eq!(place_verse_spot(&place_verse(4, 8, Some(2))), (4, 8, 8));
     }
 }

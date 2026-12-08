@@ -43,10 +43,16 @@ async fn seed(state: &AppState, code: &str, language: &str, books: Vec<Book>) {
                 let reference =
                     BibleReference::new_with_code(book, book_code, number, chapter, verse, verse)
                         .expect("reference");
+                // A made-up line naming Moab at SEB Ps 60:10 (KJV 60:8).
+                let text = if book_code == "PSA" && chapter == 60 && verse == count - 4 {
+                    "Moáb je tu."
+                } else {
+                    "x"
+                };
                 passages.push(BiblePassage::new(
                     reference,
                     translation.clone(),
-                    "x".into(),
+                    text.into(),
                 ));
             }
         }
@@ -119,6 +125,19 @@ async fn a_psalm_verse_after_the_title_shifts_by_the_title() {
         .filter(|(book, chapter, _, _)| book == "PSA" && *chapter == 60)
         .collect();
     assert_eq!(psalm_60, vec![("PSA".to_string(), 60, 10, None)]);
+}
+
+#[tokio::test]
+async fn a_titled_psalm_verse_is_marked_through_its_kjv_number() {
+    let app = app().await;
+    let uri = "/bible/study/chapter?translation=slk-seb&book_code=PSA&chapter=60";
+    let verses = verses(&app, uri).await;
+    let marked: Vec<_> = verses
+        .iter()
+        .filter(|verse| verse.get("places").is_some())
+        .map(|verse| (verse["verse"].as_u64(), verse["places"][0]["id"].clone()))
+        .collect();
+    assert_eq!(marked, vec![(Some(10), Value::from("aa0b1d6"))]);
 }
 
 #[tokio::test]

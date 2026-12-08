@@ -4,8 +4,15 @@
 
 use std::sync::OnceLock;
 
-use presenter_core::bible::places::{PlaceIndex, PlaceLanguage, PlaceMention, PlaceRecord};
+use presenter_core::bible::kjv_numbering::BookCounts;
+use presenter_core::bible::places::{
+    PlaceIndex, PlaceLanguage, PlaceMention, PlaceRecord, PlaceVerse,
+};
+use presenter_core::bible::resolver::Versification;
 use tracing::{error, info};
+
+use super::AppState;
+use crate::bible_remote::{structure_source, STRUCTURE_TRANSLATION_CODE};
 
 const TABLE: &str = include_str!("../../../../data/places/places.json");
 
@@ -43,6 +50,63 @@ pub(crate) fn verse_places(
 
 pub(crate) fn place(id: &str) -> Option<&'static PlaceRecord> {
     place_index().place(id)
+}
+
+/// A translation's numbering against the KJV's, from both translations'
+/// verse counts (#1052): the place dataset numbers like the KJV.
+pub(crate) struct Numbering {
+    kjv: Versification,
+    other: Versification,
+}
+
+impl Numbering {
+    /// `None` = the translation numbers like the KJV (the KJV itself, the
+    /// NLT on its structure): nothing to map, nothing read.
+    pub(crate) async fn load(state: &AppState, translation: &str) -> anyhow::Result<Option<Self>> {
+        if structure_source(translation) == STRUCTURE_TRANSLATION_CODE {
+            return Ok(None);
+        }
+        let other = state.bible_book_chapter_summaries(translation).await?;
+        let kjv = state
+            .bible_book_chapter_summaries(STRUCTURE_TRANSLATION_CODE)
+            .await?;
+        Ok(Some(Self {
+            kjv: Versification::from_chapter_summaries(&kjv),
+            other: Versification::from_chapter_summaries(&other),
+        }))
+    }
+
+    fn counts<'a>(&'a self, book_code: &'a str) -> Option<BookCounts<'a>> {
+        Some(BookCounts {
+            book_code,
+            kjv: &self.kjv.book(book_code)?.verse_counts,
+            other: &self.other.book(book_code)?.verse_counts,
+        })
+    }
+
+    /// A dataset verse as the translation numbers it; with no counterpart (a
+    /// book or chapter the translation lacks) it keeps the KJV's number.
+    pub(crate) fn renumber(&self, verse: PlaceVerse) -> PlaceVerse {
+        let mapped = self
+            .counts(&verse.book_code)
+            .and_then(|counts| counts.kjv_to_other((verse.chapter, verse.verse)));
+        match mapped {
+            Some(found) => PlaceVerse {
+                chapter: found.chapter,
+                verse: found.verse,
+                verse_end: found.verse_end,
+                ..verse
+            },
+            None => verse,
+        }
+    }
+
+    /// A verse of the translation in the KJV's numbering, the dataset's.
+    pub(crate) fn kjv_place(&self, book_code: &str, at: (u16, u16)) -> (u16, u16) {
+        self.counts(book_code)
+            .and_then(|counts| counts.other_to_kjv(at))
+            .unwrap_or(at)
+    }
 }
 
 #[cfg(test)]

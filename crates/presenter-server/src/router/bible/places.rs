@@ -1,17 +1,19 @@
 //! `GET /bible/study/places/{id}` (#1048): one Bible place of the study reader,
 //! what its sheet shows. The marks themselves ride on `/bible/study/chapter`.
+//! `?translation=` numbers the verses as that translation does (#1052): the
+//! dataset numbers like the KJV.
 
-use axum::extract::Path;
+use axum::extract::{Path, Query, State};
 use axum::routing::get;
 use axum::{Json, Router};
 use presenter_core::bible::places::{
     parse_place_verse, PlaceFact, PlacePhoto, PlaceRecord, PlaceVerse,
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tracing::{debug, instrument};
 
 use super::super::AppError;
-use crate::state::study_places;
+use crate::state::study_places::{self, Numbering};
 use crate::state::AppState;
 
 /// What the sheet credits.
@@ -67,13 +69,36 @@ impl From<&PlaceRecord> for PlaceDetailDto {
     }
 }
 
-#[instrument]
-async fn place(Path(id): Path<String>) -> Result<Json<PlaceDetailDto>, AppError> {
+#[derive(Debug, Deserialize)]
+struct PlaceQuery {
+    /// The translation being read; none = the dataset's (KJV) numbers.
+    translation: Option<String>,
+}
+
+#[instrument(skip(state))]
+async fn place(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Query(query): Query<PlaceQuery>,
+) -> Result<Json<PlaceDetailDto>, AppError> {
     let place = study_places::place(&id).ok_or_else(|| {
         debug!(id = %id, "no such study place");
         AppError::not_found("Miesto neexistuje")
     })?;
-    Ok(Json(place.into()))
+    let mut detail = PlaceDetailDto::from(place);
+    let numbering = match query.translation.as_deref() {
+        Some(translation) => Numbering::load(&state, translation).await?,
+        None => None,
+    };
+    if let Some(numbering) = numbering {
+        detail.verses = detail
+            .verses
+            .into_iter()
+            .map(|verse| numbering.renumber(verse))
+            .collect();
+        debug!(id = %id, translation = ?query.translation, "place verses renumbered");
+    }
+    Ok(Json(detail))
 }
 
 #[cfg(test)]
@@ -88,8 +113,9 @@ mod tests {
     use super::*;
 
     async fn get_json(uri: &str) -> (StatusCode, serde_json::Value) {
-        let response = Router::new()
-            .route("/bible/study/places/{id}", get(place))
+        let state = AppState::in_memory().await.expect("state");
+        let response = routes()
+            .with_state(state)
             .oneshot(Request::get(uri).body(Body::empty()).expect("request"))
             .await
             .expect("response");

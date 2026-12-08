@@ -5,7 +5,7 @@
 use axum::extract::{Path, Query, State};
 use axum::routing::get;
 use axum::{Json, Router};
-use presenter_core::bible::places::PlaceMention;
+use presenter_core::bible::places::{PlaceLanguage, PlaceMention};
 use presenter_core::bible::{normalize_strongs, BookScope, LexiconEntry, VerseMarkup};
 use serde::{Deserialize, Serialize};
 use tracing::instrument;
@@ -14,7 +14,7 @@ use super::super::AppError;
 use crate::state::bible_source::study::{
     ChapterPlace, StudyChapter, StudyCrossReference, StudyVerse,
 };
-use crate::state::study_places::verse_places;
+use crate::state::study_places::{verse_places, Numbering};
 use crate::state::AppState;
 
 const MAX_OCCURRENCES_PAGE: u32 = 100;
@@ -74,8 +74,18 @@ struct StudyVerseDto {
 }
 
 impl StudyVerseDto {
-    fn new(translation: &str, (book, chapter): (&str, u16), verse: StudyVerse) -> Self {
-        let places = verse_places(translation, (book, chapter, verse.verse), &verse.text);
+    /// `numbering` = the translation's against the KJV's, whose numbers the
+    /// place table uses (#1052); `None` = the same numbers.
+    fn new(
+        translation: &str,
+        (book, chapter): (&str, u16),
+        numbering: Option<&Numbering>,
+        verse: StudyVerse,
+    ) -> Self {
+        let (kjv_chapter, kjv_verse) = numbering.map_or((chapter, verse.verse), |numbering| {
+            numbering.kjv_place(book, (chapter, verse.verse))
+        });
+        let places = verse_places(translation, (book, kjv_chapter, kjv_verse), &verse.text);
         Self {
             verse: verse.verse,
             text: verse.text,
@@ -100,12 +110,12 @@ struct StudyChapterDto {
 }
 
 impl StudyChapterDto {
-    fn new(translation: String, chapter: StudyChapter) -> Self {
+    fn new(translation: String, chapter: StudyChapter, numbering: Option<&Numbering>) -> Self {
         let at = (chapter.book_code.as_str(), chapter.chapter);
         let verses = chapter
             .verses
             .into_iter()
-            .map(|verse| StudyVerseDto::new(&translation, at, verse))
+            .map(|verse| StudyVerseDto::new(&translation, at, numbering, verse))
             .collect();
         Self {
             translation,
@@ -130,7 +140,17 @@ async fn chapter(
         .study_chapter(&query.translation, &query.book_code, query.chapter)
         .await?
         .ok_or_else(|| AppError::not_found("Preklad alebo kniha neexistuje"))?;
-    Ok(Json(StudyChapterDto::new(query.translation, chapter)))
+    // Only a translation with place forms needs the KJV's numbering.
+    let numbering = if PlaceLanguage::of_translation(&query.translation).is_some() {
+        Numbering::load(&state, &query.translation).await?
+    } else {
+        None
+    };
+    Ok(Json(StudyChapterDto::new(
+        query.translation,
+        chapter,
+        numbering.as_ref(),
+    )))
 }
 
 #[derive(Debug, Serialize)]

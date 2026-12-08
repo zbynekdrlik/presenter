@@ -11,6 +11,8 @@ pub use lexicon::{parse_greek_lexicon, parse_hebrew_lexicon, read_zip_member};
 mod import_fixes_tests;
 #[cfg(test)]
 mod markup_corpus_tests;
+#[cfg(test)]
+mod titled_psalms_tests;
 
 use anyhow::{anyhow, Context, Result};
 use presenter_core::bible::BibleIngestionBatch;

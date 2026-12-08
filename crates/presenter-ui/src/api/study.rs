@@ -121,8 +121,14 @@ pub struct PlaceDetail {
     pub source: String,
 }
 
-pub async fn load_place(id: &str) -> Result<PlaceDetail, ApiError> {
-    get_json_detail(&format!("/bible/study/places/{}", urlencoding::encode(id))).await
+/// The place with its verses numbered as `translation` numbers them (#1052).
+pub async fn load_place(id: &str, translation: &str) -> Result<PlaceDetail, ApiError> {
+    get_json_detail(&format!(
+        "/bible/study/places/{}?translation={}",
+        urlencoding::encode(id),
+        urlencoding::encode(translation)
+    ))
+    .await
 }
 
 /// A Strong's entry and how many KJV verses use it.
