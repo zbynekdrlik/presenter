@@ -102,13 +102,17 @@ pub struct PlaceMention {
     pub word: String,
 }
 
-/// A place's verse in the dataset's numbering.
+/// A place's verse: the dataset's (KJV) numbering, or a translation's once
+/// mapped (`kjv_numbering`, #1052).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PlaceVerse {
     pub book_code: String,
     pub chapter: u16,
     pub verse: u16,
+    /// The last verse of a range: a psalm's title with its first verse.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub verse_end: Option<u16>,
 }
 
 /// `2SA.8.1`.
@@ -121,6 +125,7 @@ pub fn parse_place_verse(raw: &str) -> Option<PlaceVerse> {
         book_code,
         chapter,
         verse,
+        verse_end: None,
     })
 }
 
@@ -418,7 +423,8 @@ mod tests {
             Some(PlaceVerse {
                 book_code: "2SA".into(),
                 chapter: 8,
-                verse: 1
+                verse: 1,
+                verse_end: None,
             })
         );
         assert_eq!(parse_place_verse("2SA.8"), None);

@@ -15,7 +15,9 @@ use super::{nav, reader, study_error, Study};
 use crate::api::sermons::is_not_found;
 use crate::api::study::{load_place, PlaceDetail};
 use crate::state::study::{place_id, place_number, StudyRoute, StudySheet};
-use crate::state::study_places::{hidden_place_verses, place_subtitle, FIRST_PLACE_VERSES};
+use crate::state::study_places::{
+    hidden_place_verses, place_subtitle, place_verse_spot, spot_label, Spot, FIRST_PLACE_VERSES,
+};
 
 const PLACE: &str = "[data-role=\"bible-place\"]";
 
@@ -70,8 +72,10 @@ pub(super) fn open_place(s: Study) -> Memo<Option<u32>> {
     })
 }
 
-/// "2 Samuelova 8:1", as the reader's translation names the book.
-fn verse_label(s: Study, translation: &str, book: &str, (chapter, verse): (u16, u16)) -> String {
+/// "2 Samuelova 8:1" (a psalm's title: "Žalmy 60:1-3"), as the reader's
+/// translation names the book. The server already numbered the verse as this
+/// translation does (#1052).
+fn verse_label(s: Study, translation: &str, book: &str, at: Spot) -> String {
     let name = s
         .structures
         .with(|map| {
@@ -80,14 +84,14 @@ fn verse_label(s: Study, translation: &str, book: &str, (chapter, verse): (u16, 
                 .map(|found| found.name.clone())
         })
         .unwrap_or_else(|| book.to_string());
-    format!("{name} {chapter}:{verse}")
+    format!("{name} {}", spot_label(at))
 }
 
-fn open_verse(s: Study, translation: &str, book: &str, (chapter, verse): (u16, u16)) {
+fn open_verse(s: Study, translation: &str, book: &str, (chapter, first, last): Spot) {
     nav::go(
         s,
-        StudyRoute::reader(translation, book, chapter).with_verses(Some((verse, verse))),
-        ScrollPlan::Verse(verse),
+        StudyRoute::reader(translation, book, chapter).with_verses(Some((first, last))),
+        ScrollPlan::Verse(first),
     );
 }
 
@@ -109,7 +113,7 @@ fn verses_view(s: Study, detail: &PlaceDetail, everything: RwSignal<bool>) -> im
             .iter()
             .take(shown)
             .map(|verse| {
-                let (book, at) = (verse.book_code.clone(), (verse.chapter, verse.verse));
+                let (book, at) = (verse.book_code.clone(), place_verse_spot(verse));
                 let label = verse_label(s, &translation, &book, at);
                 let translation = translation.clone();
                 view! {
@@ -220,19 +224,32 @@ fn detail_view(s: Study, detail: &PlaceDetail) -> impl IntoView {
 pub(super) fn PlaceSheet(s: Study, number: u32) -> impl IntoView {
     let loaded = RwSignal::new(Loaded::Loading);
     let id = place_id(number);
+    // The verses come numbered as the translation being read does (#1052):
+    // another translation asks again, another verse does not.
+    let translation = Memo::new(move |_| {
+        s.route
+            .with(|route| route.translation.clone())
+            .unwrap_or_default()
+    });
     Effect::new({
         let id = id.clone();
         move |_| {
             s.retry.track();
+            let asked = translation.get();
+            // Chips numbered for another translation never stay on screen.
+            loaded.set(Loaded::Loading);
             let id = id.clone();
             leptos::task::spawn_local(async move {
-                let answer = match load_place(&id).await {
+                let answer = match load_place(&id, &asked).await {
                     Ok(detail) => Loaded::Ready(Box::new(detail)),
                     Err(err) if is_not_found(&err) => Loaded::Missing,
                     Err(err) => Loaded::Failed(study_error(&err)),
                 };
-                // The sheet may be gone (Back during the read).
-                let _ = loaded.try_set(answer);
+                // The sheet may be gone (Back during the read), and only the
+                // translation still read may land.
+                if translation.try_get_untracked().as_deref() == Some(asked.as_str()) {
+                    let _ = loaded.try_set(answer);
+                }
             });
         }
     });

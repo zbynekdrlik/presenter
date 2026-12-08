@@ -4,8 +4,12 @@ paths:
   - "scripts/dev/test_gen_study_places.py"
   - "data/places/**"
   - "crates/presenter-core/src/bible/places.rs"
+  - "crates/presenter-core/src/bible/kjv_numbering.rs"
+  - "crates/presenter-core/src/bible/kjv_numbering/**"
+  - "crates/presenter-bible/src/titled_psalms_tests.rs"
   - "crates/presenter-server/src/state/study_places.rs"
   - "crates/presenter-server/src/router/bible/places.rs"
+  - "crates/presenter-server/src/router/bible/places/**"
   - "crates/presenter-ui/src/pages/study/place_sheet.rs"
   - "crates/presenter-ui/src/pages/study/place_map.rs"
   - "crates/presenter-ui/src/state/study_places.rs"
@@ -45,10 +49,31 @@ with a Leaflet map, confidence, facts, photo and the other verses. Mockup
   text, ever (approved design).
 - **Confidence:** the top identification's `score.time_total` ≥ 500 = "poloha istá" (the dataset
   README's high-confidence bar), else "poloha neistá" with a dashed ring on the map.
-- **Numbering:** the dataset's verse lists are KJV-numbered. The matcher tries the verse's chapter and
-  its neighbours (SEB Joel 4 = KJV Joel 3), the verse's own places first. A verse chip opens the
-  dataset's number in the reader's translation: where the numbering differs (Psalms titles, Joel,
-  Malachi) the chip lands on the KJV's verse number.
+- **Numbering (#1052):** the dataset's verse lists are KJV-numbered; the SEB numbers like the Hebrew
+  (143 chapters differ), Roháček only in titled psalms and a few splits (84). `GET
+  /bible/study/places/{id}?translation=` answers the verses in THAT translation's numbering
+  (`study_places::Numbering`, the core `kjv_numbering::BookCounts`), from both translations' verse
+  counts alone — no text, so every installed translation works and nothing licensed is read. Three
+  shapes: a titled psalm (`KJV_TITLED_PSALMS` = the KJV USFM's `\d` psalms, pinned by
+  presenter-bible's `titled_psalms_tests`) shifts by its extra verses and KJV verse 1 becomes the
+  title + first verse (`verseEnd`: Aram-naharaim, PSA.60.1 = SEB 60:1-3, chip "Žalmy 60:1-3");
+  a moved chapter boundary = 2 ↔ 2 chapters of equal totals, or 1 ↔ 2 / 2 ↔ 1 only when the book
+  has a chapter more on that side (KJV Joel 3:8 = SEB 4:8, Malachi 4 = SEB 3:19-24), position kept;
+  anything else (a split inside a chapter: 1 Sam 21, Acts 19, 3 John) keeps the number, clamped
+  — never a wider lookahead (a 3 ↔ 3 close over 1 Sam 21-23 mis-mapped all of chapter 22). No
+  `translation`, the KJV and the NLT = the dataset's numbers (no query). The sheet asks with the
+  reader's translation (a `Memo`, so another verse asks nothing; a late answer for a translation no
+  longer read is dropped). The chapter read maps each verse BACK to KJV numbering (`Numbering::kjv_place`) before
+  `PlaceIndex::mentions`, so a titled psalm's own places rank first; the ±1 chapter neighbours
+  stay. `Numbering::load` is cached per translation in `CacheManager::numbering`, valid while both
+  modules' import digests (`bible_translations.source_digest`) hold: a page turn reads two keys,
+  never two full verse-count scans. Another KJV-numbered dataset (the OpenBible cross-references in
+  `study_crossref`) maps through the same `Numbering`; that consumer is outside #1052 and was
+  handed to the supervisor as a follow-up candidate.
+  Checking a mapping change against the real SEB / ROH: dump the mapped place verses from a
+  throwaway (uncommitted) core test, read the modules in memory like the generator
+  (`sqlite3.deserialize`) and count, for every MOVED verse, whether the place's stems are in the
+  new verse vs the KJV number (#1052: 260 vs 15). Commit only counts (the unit tests' arrays), never text.
 - **Leaflet 1.9.4 is vendored** (`crates/presenter-server/src/ui/study_map/`, the npm tarball's
   `dist/` bytes, BSD-2 licence kept) and served at `/ui/study/map/leaflet.{js,css}`; the sheet adds
   the `<script data-role="leaflet-js">` only when a map first shows, so the wasm carries none of it.
