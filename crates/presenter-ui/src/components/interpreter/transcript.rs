@@ -28,14 +28,24 @@
 //! [`TranscriptModel`] holds sentences, tails and sessions in their own signals
 //! and changes them only through the pure functions below (host-tested), so a
 //! tail every ~0.2 s neither copies nor re-diffs the sentence list.
+//!
+//! Tap-a-word (#852, owner 08.12.2026): every word of a sentence and of the
+//! open sentence is a `transcript-word` span; ONE click listener on the list
+//! reads the tapped span, its position and its sentence (`data-id`, or the
+//! open sentence's `data-mic` + `data-start`) and hands a
+//! [`TappedWord`] to the page, whose right column shows that sentence's
+//! Slovak translation (`components/interpreter/words.rs`). The column itself
+//! stays English only.
 
 use crate::state::interpreter_places::{mark_runs, PlaceWords};
+use crate::state::interpreter_words::{resolve, word_runs, TapView, TappedWord};
 use crate::ws::passive::PassiveWsState;
 use leptos::prelude::*;
 use presenter_core::listen::transcription::{MicTranscription, OffReason, TranscriptionState};
 use presenter_core::listen::ws::{
     ListenWsMessage, TranscriptSentence, TranscriptSnapshot, TranscriptTail,
 };
+use wasm_bindgen::JsCast;
 
 /// Sentences kept (and in the DOM).
 pub const MAX_SENTENCES: usize = 300;
@@ -388,6 +398,13 @@ impl TranscriptModel {
         self.unseen.set(0);
     }
 
+    /// What the card shows for a tap now (#852): its sentence's translation,
+    /// followed live while the sentence is still open.
+    pub fn tap_view(self, tap: &TappedWord) -> TapView {
+        self.tails
+            .with(|t| self.sentences.with(|s| resolve(tap, s, t)))
+    }
+
     /// `data-transcript`: the column has something to show.
     pub fn present(self) -> Memo<bool> {
         Memo::new(move |_| {
@@ -423,8 +440,18 @@ pub fn TranscriptColumn(
     ws: ReadSignal<PassiveWsState>,
     /// The guest's places' words, underlined where they were said (#1042).
     places: Memo<Vec<PlaceWords>>,
+    /// A word was tapped (#852): the page shows its sentence's translation.
+    on_word: Callback<TappedWord>,
 ) -> impl IntoView {
     let list = NodeRef::<leptos::html::Div>::new();
+    let taps = StoredValue::new(0_u64);
+    let on_tap = move |event: web_sys::MouseEvent| {
+        let key = taps.get_value() + 1;
+        if let Some(tap) = tapped_word(&event, key) {
+            taps.set_value(key);
+            on_word.run(tap);
+        }
+    };
     let session = Memo::new(move |_| model.sessions.with(|s| current_session(s).cloned()));
     let banner = Memo::new(move |_| session.with(|s| shown_banner(s.as_ref(), ws.get())));
     let live_tail = Memo::new(move |_| model.shown_tail());
@@ -513,18 +540,27 @@ pub fn TranscriptColumn(
                 </p>
             </Show>
             <div class="interpreter-transcript__list" data-role="transcript-list" node_ref=list on:scroll=on_scroll
+                on:click=on_tap
                 data-paused=move || if model.paused() { "true" } else { "false" }>
-                <For each=move || shown.get() key=|sentence| sentence.id let:sentence>
-                    <p class="interpreter-transcript__sentence" data-role="transcript-sentence"
-                        data-id=sentence.id.to_string()>
-                        {move || places.with(|w| marked_text(&sentence.text, &sentence.mic_id, w))}
-                    </p>
-                </For>
+                <For each=move || shown.get() key=|sentence| sentence.id
+                    children=move |sentence: TranscriptSentence| {
+                        let id = sentence.id.to_string();
+                        let mic = sentence.mic_id.clone();
+                        view! {
+                            <p class="interpreter-transcript__sentence" data-role="transcript-sentence"
+                                data-id=id data-mic=mic>
+                                {move || places.with(|w| marked_text(&sentence.text, &sentence.mic_id, w))}
+                            </p>
+                        }
+                    }
+                />
                 <Show when=move || tail.with(Option::is_some)>
-                    <p class="interpreter-transcript__tail" data-role="transcript-tail">
-                        <span>{move || tail.with(|t| t.as_ref().map(|t| t.final_text.clone()).unwrap_or_default())}</span>
+                    <p class="interpreter-transcript__tail" data-role="transcript-tail"
+                        data-mic=move || tail.with(|t| t.as_ref().map(|t| t.mic_id.clone()))
+                        data-start=move || tail.with(|t| t.as_ref().and_then(|t| t.start_ms).map(|ms| ms.to_string()))>
+                        <span>{move || tail.with(|t| word_spans(t.as_ref().map_or("", |t| t.final_text.as_str())))}</span>
                         <span class="interpreter-transcript__partial" data-partial="true">
-                            {move || tail.with(|t| t.as_ref().map(|t| t.partial_text.clone()).unwrap_or_default())}
+                            {move || tail.with(|t| word_spans(t.as_ref().map_or("", |t| t.partial_text.as_str())))}
                         </span>
                     </p>
                 </Show>
@@ -538,13 +574,31 @@ pub fn TranscriptColumn(
 }
 
 /// A transcript text with the guest's places' words in `<mark>` (mockup v1
-/// screen 1: the place is underlined where it was said).
+/// screen 1: the place is underlined where it was said); every word a
+/// tappable span (#852).
 fn marked_text(text: &str, mic: &str, words: &[PlaceWords]) -> AnyView {
     mark_runs(text, mic, words)
         .into_iter()
         .map(|(run, place)| {
             if place {
-                view! { <mark class="interpreter-transcript__place" data-role="transcript-place">{run}</mark> }
+                view! { <mark class="interpreter-transcript__place" data-role="transcript-place">{word_spans(&run)}</mark> }
+                    .into_any()
+            } else {
+                word_spans(&run)
+            }
+        })
+        .collect_view()
+        .into_any()
+}
+
+/// `text` with every word in a `transcript-word` span (the rest plain).
+fn word_spans(text: &str) -> AnyView {
+    word_runs(text)
+        .into_iter()
+        .map(|(run, is_word)| {
+            let run = run.to_owned();
+            if is_word {
+                view! { <span class="interpreter-transcript__word" data-role="transcript-word">{run}</span> }
                     .into_any()
             } else {
                 run.into_any()
@@ -552,6 +606,33 @@ fn marked_text(text: &str, mic: &str, words: &[PlaceWords]) -> AnyView {
         })
         .collect_view()
         .into_any()
+}
+
+/// The word a click landed on, its position and its sentence; `None` when
+/// the click was not on a word.
+fn tapped_word(event: &web_sys::MouseEvent, key: u64) -> Option<TappedWord> {
+    let target = event.target()?.dyn_into::<web_sys::Element>().ok()?;
+    let word = target.closest("[data-role=transcript-word]").ok()??;
+    let holder = word
+        .closest("[data-role=transcript-sentence],[data-role=transcript-tail]")
+        .ok()??;
+    let all = holder
+        .query_selector_all("[data-role=transcript-word]")
+        .ok()?;
+    let word_node: &web_sys::Node = &word;
+    let word_index = (0..all.length())
+        .position(|i| all.item(i).is_some_and(|n| n.is_same_node(Some(word_node))))?;
+    Some(TappedWord {
+        key,
+        word: word.text_content()?,
+        word_index,
+        mic_id: holder.get_attribute("data-mic")?,
+        sentence_id: holder.get_attribute("data-id").and_then(|v| v.parse().ok()),
+        start_ms: holder
+            .get_attribute("data-start")
+            .and_then(|v| v.parse().ok()),
+        english: holder.text_content().unwrap_or_default(),
+    })
 }
 
 #[cfg(test)]
@@ -576,6 +657,7 @@ mod tests {
             end_ms: id * 1_000 + 900,
             closed_at: at(0),
             language: Some("en".into()),
+            translation: None,
         }
     }
 
@@ -586,6 +668,8 @@ mod tests {
             partial_text: partial.into(),
             updated_at: at(second),
             language: None,
+            start_ms: None,
+            translation: None,
         }
     }
 

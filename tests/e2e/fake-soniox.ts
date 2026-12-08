@@ -18,13 +18,19 @@
 // `language` (#1031: an interpreter's Slovak with `en`-tagged sentence starts).
 // `kill()` drops every socket and stops listening (an outage: connects are
 // refused); `restart()` listens on the same port again.
+//
+// Translation (#852): a fixture token with `"translation_status":
+// "translation"` is sent as Soniox sends a translated token (measured
+// 08.12.2026: always final, no times, tagged `sk`, after the final originals it
+// translates); every other token carries `translation_status: "original"` only
+// when the client asked for a translation in its config.
 
 import { readFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { WebSocketServer, type WebSocket, type RawData } from "ws";
 
-type Token = { text: string; is_final?: boolean };
+type Token = { text: string; is_final?: boolean; translation_status?: string };
 type Line = { atAudioMs: number; response: { tokens: Token[] } };
 
 /** Audio bytes per ms of 16 kHz s16le mono. */
@@ -57,6 +63,8 @@ export type FakeSoniox = {
 type Connection = {
   socket: WebSocket;
   configured: boolean;
+  /** The config asked for a translation (#852). */
+  translating: boolean;
   audioBytes: number;
   pending: Token[];
 };
@@ -99,14 +107,27 @@ export async function startFakeSoniox(fixtureFile: string): Promise<FakeSoniox> 
 
   function send(conn: Connection, tokens: Token[], extra: Record<string, unknown> = {}): void {
     const ms = Math.floor(conn.audioBytes / BYTES_PER_MS);
-    const timed = tokens.map((token) => ({
-      text: token.text,
-      start_ms: ms,
-      end_ms: ms,
-      confidence: 0.98,
-      is_final: token.is_final === true,
-      language: fake.tag(token.text),
-    }));
+    const translating = conn.translating;
+    const timed = tokens.map((token) =>
+      token.translation_status === "translation"
+        ? {
+            text: token.text,
+            confidence: 1,
+            is_final: true,
+            language: "sk",
+            translation_status: "translation",
+            source_language: "en",
+          }
+        : {
+            text: token.text,
+            start_ms: ms,
+            end_ms: ms,
+            confidence: 0.98,
+            is_final: token.is_final === true,
+            language: fake.tag(token.text),
+            ...(translating ? { translation_status: "original" } : {}),
+          },
+    );
     conn.socket.send(
       JSON.stringify({ tokens: timed, final_audio_proc_ms: ms, total_audio_proc_ms: ms, ...extra }),
     );
@@ -119,15 +140,23 @@ export async function startFakeSoniox(fixtureFile: string): Promise<FakeSoniox> 
     while (fake.audioMs() >= dueAt(nextLine)) {
       const tokens = lines[nextLine % lines.length].response.tokens;
       nextLine += 1;
-      conn.pending = tokens.filter((token) => token.is_final !== true);
-      send(conn, tokens);
+      conn.pending = tokens.filter(
+        (token) => token.is_final !== true && token.translation_status !== "translation",
+      );
+      // A stream that asked for no translation never gets one.
+      send(
+        conn,
+        conn.translating ? tokens : tokens.filter((t) => t.translation_status !== "translation"),
+      );
     }
   }
 
   function onText(conn: Connection, text: string): void {
     if (!conn.configured) {
       conn.configured = true;
-      fake.configs.push(JSON.parse(text) as Record<string, unknown>);
+      const config = JSON.parse(text) as Record<string, unknown>;
+      conn.translating = config.translation !== undefined;
+      fake.configs.push(config);
       return;
     }
     fake.controls.push(text);
@@ -150,7 +179,13 @@ export async function startFakeSoniox(fixtureFile: string): Promise<FakeSoniox> 
       fake.connections += 1;
       fake.authorizations.push(String(request.headers.authorization ?? ""));
       fake.userAgents.push(String(request.headers["user-agent"] ?? ""));
-      const conn: Connection = { socket, configured: false, audioBytes: 0, pending: [] };
+      const conn: Connection = {
+        socket,
+        configured: false,
+        translating: false,
+        audioBytes: 0,
+        pending: [],
+      };
       live.add(conn);
       socket.on("ping", () => {
         fake.pings += 1;
