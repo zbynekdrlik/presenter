@@ -120,6 +120,7 @@ fn active_model(
         closed_at: Set(sentence.closed_at.into()),
         language: Set(sentence.language.clone()),
         service_date: Set(service_date_string(row.service_date)),
+        translation: Set(sentence.translation.clone()),
     })
 }
 
@@ -142,6 +143,7 @@ fn sentence_from_model(
         text: model.text,
         closed_at: model.closed_at.with_timezone(&Utc),
         language: model.language,
+        translation: model.translation,
     })
 }
 
@@ -172,12 +174,61 @@ mod tests {
                 end_ms: id * 1000 + 900,
                 closed_at: at(u32::try_from(id % 60).expect("second")),
                 language: (id % 2 == 0).then(|| "en".to_string()),
+                translation: (id % 2 == 1).then(|| format!("Veta {id}.")),
             },
         }
     }
 
     async fn repo() -> Repository {
         Repository::connect_in_memory().await.expect("repository")
+    }
+
+    /// #852: a sentence stored before the translation column existed reads
+    /// back with no translation; the migration keeps every row.
+    #[tokio::test]
+    async fn a_row_stored_before_the_translation_column_reads_back_without_one() {
+        use presenter_migration::{Migrator, MigratorTrait};
+        use sea_orm::{ConnectOptions, Database};
+        let mut opts = ConnectOptions::new("sqlite::memory:");
+        opts.max_connections(1).min_connections(1);
+        let db = Database::connect(opts).await.expect("db");
+        let before = Migrator::migrations()
+            .iter()
+            .position(|m| m.name() == "m20261208_000001_listen_transcript_translation")
+            .expect("the translation migration") as u32;
+        Migrator::up(&db, Some(before)).await.expect("older schema");
+        db.execute_unprepared(
+            "INSERT INTO listen_transcript (mic_id, sentence_id, text, start_ms, end_ms, \
+             closed_at, language, service_date) VALUES ('guest', 5, 'Amen.', 0, 900, \
+             '2026-11-22T09:30:05+00:00', 'en', '2026-11-22')",
+        )
+        .await
+        .expect("an older row");
+        Migrator::up(&db, None)
+            .await
+            .expect("the translation column");
+        Migrator::up(&db, None).await.expect("idempotent");
+        let repo = Repository { db };
+        let read = repo
+            .newest_listen_transcript_on(date(22), 10)
+            .await
+            .expect("read");
+        assert_eq!(read.len(), 1);
+        assert_eq!(read[0].text, "Amen.");
+        assert_eq!(read[0].translation, None);
+        let translated = row(22, 7, "Grace and peace.");
+        assert_eq!(translated.sentence.translation.as_deref(), Some("Veta 7."));
+        assert_eq!(
+            repo.insert_listen_transcript(std::slice::from_ref(&translated))
+                .await
+                .expect("insert"),
+            1
+        );
+        let read = repo
+            .newest_listen_transcript_on(date(22), 10)
+            .await
+            .expect("read");
+        assert_eq!(read[1], translated.sentence, "the translation is stored");
     }
 
     #[tokio::test]

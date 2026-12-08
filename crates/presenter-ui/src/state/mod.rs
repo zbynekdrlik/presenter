@@ -16,6 +16,7 @@ pub mod interpreter;
 pub mod interpreter_places;
 pub mod interpreter_strip;
 pub mod interpreter_view;
+pub mod interpreter_words;
 pub mod keyboard_inset;
 pub mod operator;
 pub mod phone_shell;

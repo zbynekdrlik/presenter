@@ -22,6 +22,7 @@ fn closed(text: &str) -> ClosedSentence {
         end_ms: 2_000,
         closed_at: at(),
         language: Some("en".into()),
+        translation: None,
     }
 }
 
@@ -31,6 +32,7 @@ fn tail(final_text: &str, partial_text: &str) -> TailText {
         partial_text: partial_text.to_string(),
         start_ms: Some(1_000),
         language: None,
+        translation: None,
     }
 }
 
@@ -65,6 +67,45 @@ fn tail_texts(messages: &[ListenWsMessage]) -> Vec<String> {
             _ => None,
         })
         .collect()
+}
+
+/// #852 tap-a-word: the sentence's and the open sentence's translation (and
+/// the open sentence's start) reach every reader; a closed sentence clears
+/// them from the stored tail like its words.
+#[test]
+fn translations_and_the_tail_start_reach_the_readers() {
+    let hub = TranscriptHub::new();
+    let (_snapshot, mut rx) = hub.subscribe();
+    let mut open = tail("For God so", " loved");
+    open.translation = Some("Lebo Boh tak".into());
+    hub.set_tail("guest", Some(open), at());
+    let mut sentence = closed("For God so loved the world.");
+    sentence.translation = Some("Lebo tak Boh miloval svet.".into());
+    let id = hub.push_sentence("guest", sentence);
+    let messages = drain(&mut rx);
+    let sent_tail = messages.iter().find_map(|m| match m {
+        ListenWsMessage::Tail { tail } => Some(tail.clone()),
+        _ => None,
+    });
+    let sent_tail = sent_tail.expect("the tail went out");
+    assert_eq!(sent_tail.translation.as_deref(), Some("Lebo Boh tak"));
+    assert_eq!(sent_tail.start_ms, Some(1_000));
+    let sent_sentence = messages.iter().find_map(|m| match m {
+        ListenWsMessage::Sentence { sentence } => Some(sentence.clone()),
+        _ => None,
+    });
+    let sent_sentence = sent_sentence.expect("the sentence went out");
+    assert_eq!(sent_sentence.id, id);
+    assert_eq!(
+        sent_sentence.translation.as_deref(),
+        Some("Lebo tak Boh miloval svet.")
+    );
+    let snapshot = hub.snapshot();
+    assert_eq!(
+        snapshot.sentences[0].translation.as_deref(),
+        Some("Lebo tak Boh miloval svet.")
+    );
+    assert!(snapshot.tails.is_empty(), "the closed words left the tail");
 }
 
 #[test]

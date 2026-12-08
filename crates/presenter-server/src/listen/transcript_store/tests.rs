@@ -20,6 +20,7 @@ fn closed(text: &str) -> ClosedSentence {
             .single()
             .expect("time"),
         language: Some("en".to_string()),
+        translation: None,
     }
 }
 
@@ -33,6 +34,7 @@ fn sentence(id: u64, text: &str) -> TranscriptSentence {
         end_ms: closed.end_ms,
         closed_at: closed.closed_at,
         language: closed.language,
+        translation: None,
     }
 }
 

@@ -51,6 +51,7 @@ fn closed(text: &str, language: &str) -> ClosedSentence {
         end_ms: 1_000,
         closed_at: Utc::now(),
         language: Some(language.to_string()),
+        translation: None,
     }
 }
 
@@ -112,6 +113,7 @@ async fn a_slovak_sentence_reads_the_main_translation_and_a_show_marks_it() {
         end_ms: 1_000,
         closed_at: Utc::now(),
         language: Some("sk".to_string()),
+        translation: None,
     };
     let mut live = state.live_hub.subscribe();
     state
@@ -149,6 +151,7 @@ async fn a_sentence_without_a_reference_publishes_nothing() {
         end_ms: 1_000,
         closed_at: Utc::now(),
         language: Some("en".to_string()),
+        translation: None,
     };
     state
         .suggest_from_sentence(&mut detector, &mut cache, &sentence)
@@ -203,6 +206,7 @@ async fn a_sermon_slide_already_on_the_wall_marks_the_card_heard_after_it() {
         end_ms: 1_000,
         closed_at: Utc::now(),
         language: Some("sk".to_string()),
+        translation: None,
     };
     state
         .suggest_from_sentence(&mut detector, &mut cache, &sentence)
@@ -227,6 +231,7 @@ async fn a_sermon_slide_shown_after_the_card_marks_it() {
         end_ms: 1_000,
         closed_at: Utc::now(),
         language: Some("sk".to_string()),
+        translation: None,
     };
     state
         .suggest_from_sentence(&mut detector, &mut cache, &sentence)

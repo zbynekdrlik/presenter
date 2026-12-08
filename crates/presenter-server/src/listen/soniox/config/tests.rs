@@ -56,3 +56,32 @@ fn debug_never_prints_the_key() {
     assert!(unset.contains("key: \"<unset>\""), "{unset}");
     assert!(unset.contains("stt-rt-v6"), "{unset}");
 }
+
+#[test]
+fn the_translation_is_on_unless_switched_off() {
+    assert!(env(&[]).translate, "unset = on");
+    assert!(
+        env(&[(TRANSLATION_VAR, "  ")]).translate,
+        "blank = unset = on"
+    );
+    for off in ["off", "OFF", "0", "false", "No"] {
+        assert!(!env(&[(TRANSLATION_VAR, off)]).translate, "{off}");
+    }
+    for on in ["on", "1", "true", "YES"] {
+        assert!(env(&[(TRANSLATION_VAR, on)]).translate, "{on}");
+    }
+    assert!(env(&[(TRANSLATION_VAR, "maybe")]).translate, "unknown = on");
+    let message = env(&[]).start_message(ContextTerms {
+        general: Vec::new(),
+        terms: Vec::new(),
+    });
+    assert!(
+        message.contains(r#""translation":{"type":"one_way","target_language":"sk"}"#),
+        "{message}"
+    );
+    let off = env(&[(TRANSLATION_VAR, "off")]).start_message(ContextTerms {
+        general: Vec::new(),
+        terms: Vec::new(),
+    });
+    assert!(!off.contains("translation"), "{off}");
+}

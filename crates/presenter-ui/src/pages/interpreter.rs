@@ -4,15 +4,18 @@
 //! (spec §8.3, no controls) share the models and the sockets.
 //!
 //! The tablet layout is a grid with a slot per area (§8.2): transcript
-//! (left), side column (tips, Bible, numbers and names) and the status bar.
+//! (left), side column (the tapped word's sentence in Slovak, tips, Bible,
+//! numbers and names) and the status bar.
 //! Areas render only when they have data, so while no guest transcript runs
 //! the side column is the whole page (§8.1, §9.6) — `data-transcript="absent"`.
 //! The transcript column (62 %, the side keeps 38 %) reads `GET /listen/ws`
 //! (`ws::listen`, a snapshot on every (re)connect); C5a adds its ⏸ Pauza, the
 //! Bible area, the "Čísla a mená" strip and A− / A+ (every text size times
 //! `--interpreter-scale`, per device in localStorage — `state::session`
-//! never throws, so the page works without storage). The EN / EN+SK / SK
-//! toggle waits for a Slovak suggestion in the data (spec §22.10).
+//! never throws, so the page works without storage). The column stays
+//! English only (ROZHODNUTÉ 07.12.2026: no running Slovak suggestion, no
+//! EN / SK toggle); a tapped word shows its sentence's Slovak translation at
+//! the top of the side column (#852, `components/interpreter/words.rs`).
 //!
 //! Data: the main live hub through the per-event `ws::passive` socket
 //! (`InterpreterTips` = the full active list, `InterpreterPlaces` = the
@@ -24,7 +27,7 @@
 
 use crate::components::interpreter::{
     NumbersStrip, PlaceReader, PlacesList, PlacesModel, TipsArea, TipsModel, TranscriptColumn,
-    TranscriptModel, TvLayout,
+    TranscriptModel, TvLayout, WordCard, WordsModel,
 };
 use crate::components::version_label::VersionLabel;
 use crate::state::interpreter::InterpreterLayout;
@@ -78,6 +81,7 @@ pub fn InterpreterPage() -> impl IntoView {
 
 /// Spec §8.2: the EN transcript (62 %) once it has something to show, then
 /// the side column (38 %; the whole page while `data-transcript="absent"`):
+/// the sentence of the word he tapped in Slovak (#852, also while he reads),
 /// the guest's places, tips, the numbers and names — or, while he reads a
 /// place (#1042, mockup v1 screen 2), HIS reader in their stead. The list
 /// and the tips stay mounted underneath (hidden), so nothing they hold is lost.
@@ -89,14 +93,17 @@ fn TabletLayout(model: TipsModel, places: PlacesModel) -> impl IntoView {
     let reading = places.reading_open();
     let items = places.items();
     let words = Memo::new(move |_| items.with(|items| place_words(items)));
+    let tapped = WordsModel::new();
+    let on_word = Callback::new(move |tap| tapped.tap(tap));
     view! {
         <main class="interpreter__grid" data-role="interpreter-grid"
             data-transcript=move || if present.get() { "present" } else { "absent" }>
             <Show when=move || present.get()>
-                <TranscriptColumn model=transcript ws=listen_ws places=words />
+                <TranscriptColumn model=transcript ws=listen_ws places=words on_word=on_word />
             </Show>
             <aside class="interpreter__side" data-role="interpreter-side"
                 data-reading=move || reading.get().to_string()>
+                <WordCard model=tapped transcript=transcript />
                 <PlacesList model=places />
                 <TipsArea model=model />
                 <NumbersStrip transcript=transcript />

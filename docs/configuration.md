@@ -254,6 +254,7 @@ env vars; the transcription ships OFF.
 | `PRESENTER_LISTEN_SONIOX_MODEL` | `stt-rt-v6` | The real-time model id (`stt-rt-v5` is removed 2026-12-15, so a rename is a variable edit + redeploy). |
 | `PRESENTER_LISTEN_SONIOX_URL` | `wss://stt-rt.soniox.com/transcribe-websocket` | The WebSocket endpoint; `ws://` allowed. Tests point it at a mock; the E2E harness defaults it to the dead loopback `ws://127.0.0.1:9` with no key. |
 | `PRESENTER_LISTEN_SONIOX_ENDPOINT_DELAY_MS` | unset | Unset → endpoint detection OFF (the measured config). Any whole number, `0` included, turns it ON (`enable_endpoint_detection: true`) with `max_endpoint_delay_ms` clamped to 500–3000. Not a whole number → WARN, stays off. |
+| `PRESENTER_LISTEN_SONIOX_TRANSLATION` | on | #852 (owner 08.12.2026): the one-way translation into Slovak in the SAME Soniox stream (`translation: {"type": "one_way", "target_language": "sk"}`), shown when the interpreter taps a word of the English transcript (the sentence in Slovak). `off` / `0` / `false` / `no` (any case) switches it off — e.g. when it costs too much; `on` / `1` / `true` / `yes` or unset = on; any other value = on + WARN. Read at startup; not deployed (on by default where a Soniox key is). |
 
 ### Guests' live translation, Gemini Live Translate (#999)
 
