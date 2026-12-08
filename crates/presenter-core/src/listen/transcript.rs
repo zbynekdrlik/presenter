@@ -29,6 +29,11 @@
 //!   behind the newest word; usually it closes at the next word, which comes
 //!   after the translation, so nothing waits. Non-final translation tokens
 //!   (never seen) are ignored. A session without translation tokens never holds.
+//!   A spoken token Soniox will not translate (`none`) joins no segment. A
+//!   segment belongs to ONE connection: a final of another connection, or the
+//!   end of the segment's connection, ends it without its translation (the
+//!   dead connection's translation never comes; a draining connection's late
+//!   one is dropped, never put on the new connection's words).
 //!
 //! [`flush`]: TranscriptAssembler::flush
 
@@ -59,6 +64,10 @@ pub struct AsrToken {
     /// A translation token (`translation_status: "translation"`): the
     /// translation of the final originals before it (#852).
     pub is_translation: bool,
+    /// A spoken token Soniox will NOT translate (`translation_status:
+    /// "none"`, e.g. speech already in the target language): never part of a
+    /// segment, so it never waits for a translation (#852).
+    pub untranslated: bool,
 }
 
 /// One provider response.
@@ -170,6 +179,8 @@ pub struct TranscriptAssembler {
     segment_translated: bool,
     /// The session sends translations (a translation token was seen).
     translating: bool,
+    /// The connection whose originals the current segment holds.
+    segment_connection: Option<u32>,
 }
 
 impl TranscriptAssembler {
@@ -189,7 +200,7 @@ impl TranscriptAssembler {
                 continue;
             }
             if token.is_translation {
-                if token.is_final {
+                if token.is_final && self.segment_connection == Some(batch.connection) {
                     self.push_translation(&token.text);
                 }
                 continue;
@@ -233,8 +244,13 @@ impl TranscriptAssembler {
         if connection >= self.connection {
             self.clear_partial();
         }
+        let mut closed = Vec::new();
+        if self.segment_connection == Some(connection) {
+            // Its translation will never come: the waiting sentences go out.
+            self.end_segment(&mut closed);
+        }
         AssemblyOutput {
-            closed: Vec::new(),
+            closed,
             tail: self.tail_change(),
         }
     }
@@ -246,6 +262,7 @@ impl TranscriptAssembler {
         self.release_held(&mut closed);
         self.close_into(&mut closed, at, false);
         self.segment_translated = false;
+        self.segment_connection = None;
         self.clear_partial();
         self.connection = 0;
         self.last_ms = 0;
@@ -268,7 +285,11 @@ impl TranscriptAssembler {
         let other_connection = self.open.connection.is_some_and(|c| c != batch.connection)
             && !attaches_to_previous(&token.text);
         let starts_word = spaced || other_connection;
-        if self.segment_translated {
+        if self.segment_translated
+            || self
+                .segment_connection
+                .is_some_and(|c| c != batch.connection)
+        {
             self.end_segment(closed);
         }
         let token_start = session_ms(batch.offset_ms, token.start_ms).unwrap_or(self.last_ms);
@@ -305,7 +326,10 @@ impl TranscriptAssembler {
         }
         self.open.connection = Some(batch.connection);
         self.open.newest = self.open.newest.max(Some(batch.connection));
-        self.open.in_segment = true;
+        if !token.untranslated {
+            self.open.in_segment = true;
+            self.segment_connection = Some(batch.connection);
+        }
         self.open.text.push_str(text);
         self.pending_close = ends_sentence(&self.open.text);
     }
@@ -361,6 +385,7 @@ impl TranscriptAssembler {
     /// every waiting sentence goes out and a new segment begins.
     fn end_segment(&mut self, closed: &mut Vec<ClosedSentence>) {
         self.segment_translated = false;
+        self.segment_connection = None;
         self.open.in_segment = false;
         self.release_held(closed);
     }

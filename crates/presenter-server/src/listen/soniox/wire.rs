@@ -365,6 +365,7 @@ pub fn to_tokens(r: &SonioxResponse) -> Vec<AsrToken> {
             is_final: t.is_final.unwrap_or(false),
             language: t.language.clone(),
             is_translation: t.translation_status.as_deref() == Some("translation"),
+            untranslated: t.translation_status.as_deref() == Some("none"),
         })
         .collect()
 }

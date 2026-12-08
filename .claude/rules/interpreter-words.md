@@ -38,7 +38,11 @@ translation. Main 08.12: no LLM for it — Soniox's own one-way translation in t
   sentence closing while its last segment is untranslated is HELD (in order, ≤ `HELD_MAX`) until the
   segment's translation ended (the next final original, a marker, `flush`) or a word
   `HOLD_MAX_MS` (3 s session) after its end arrives. A session that never sent a translation never
-  holds. Non-final translation tokens are ignored.
+  holds. Non-final translation tokens are ignored. A spoken `translation_status: "none"` token
+  (`AsrToken::untranslated`) joins no segment, so its sentence never waits. A segment belongs to ONE
+  connection (`segment_connection`): a final of another connection or `connection_ended` of its own
+  ends it WITHOUT its translation (a dead connection's never comes; a draining connection's late
+  translation is dropped, never put on the new connection's words).
 - **Carried:** `ClosedSentence` / `TranscriptSentence.translation`, `TailText` /
   `TranscriptTail.translation` (the open sentence's so far) + `TranscriptTail.startMs` (= the closed
   sentence's `startMs`, how a tap in the tail finds its sentence later). Wire fields are
@@ -47,13 +51,16 @@ translation. Main 08.12: no LLM for it — Soniox's own one-way translation in t
   nullable, idempotent ADD COLUMN), so a restart's seed keeps them. The hub clears the stored
   tail's translation + start when the sentence closes, like its text.
 - **UI:** every word of a sentence / the tail is a `transcript-word` span (`state::interpreter_words::word_runs`:
-  starts with a letter; numbers like "3:16" are not words); ONE click listener on the list
-  (`tapped_word`) reads the span, its index, and the holder's `data-id` or `data-mic` +
-  `data-start`. The card (`components/interpreter/words.rs`, `PREKLAD VETY`, top of the side column,
+  starts with a letter; numbers like "3:16" are not words) with `data-at` = its byte offset in the
+  WHOLE sentence (a place `<mark>` or the final / live boundary may cut a word into two spans);
+  ONE click listener on the list (`tapped_word`) reads `data-at`, takes the whole word there
+  (`word_at`) and the holder's `data-id` or `data-mic` + `data-start`. Never a DOM word INDEX:
+  the spans and `word_runs` over the whole text count differently where a word is cut. The card (`components/interpreter/words.rs`, `PREKLAD VETY`, top of the side column,
   visible also while he reads, portrait grid area `words`) keeps ≤ 3 taps (`remember`), the newest
-  large; `resolve` follows a tail tap to its closed sentence by mic + start. The tapped word is
-  marked only in the ENGLISH sentence and only when the word at that index is still that word —
-  never a Slovak word. States: `done` / `open` (more may come) / `pending` ("Prekladá sa…") /
+  large; `resolve` follows a tail tap to its closed sentence by mic + start (not found yet = the
+  sentence is held for its translation → `open`, "Prekladá sa…"). The tapped word is marked only
+  in the ENGLISH sentence and only when the word starting at that offset is still that word
+  (`mark_tapped`) — never a Slovak word. States: `done` / `open` (more may come) / `pending` ("Prekladá sa…") /
   `none` ("Táto veta nemá preklad.").
 - **Tests:** assembler `listen/transcript/tests.rs` (hand-written tokens, never a sermon log),
   `wire` / `config` tests for the config, the repo's migration test, UI host tests in

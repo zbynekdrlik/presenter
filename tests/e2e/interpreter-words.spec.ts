@@ -155,10 +155,14 @@ test("tablet: a tapped word shows its sentence in Slovak, an open sentence's fil
 
   // A word of the OPEN sentence: the card follows that sentence until it is
   // closed and keeps the whole translation then.
+  // The tail re-renders with every update and is open ~1 s of each 1.8 s
+  // loop: retry the tap until the card names the word.
   const tail = column.locator('[data-role="transcript-tail"]', { hasText: "viper" });
-  await tail.locator('[data-role="transcript-word"]', { hasText: /^viper$/ }).tap({ timeout: 30_000 });
   const viper = card.locator('[data-role="interpreter-word"]').first();
-  await expect(viper.locator(".interpreter-word__en")).toHaveText("viper");
+  await expect(async () => {
+    await tail.locator('[data-role="transcript-word"]', { hasText: /^viper$/ }).tap({ timeout: 2_000 });
+    await expect(viper.locator(".interpreter-word__en")).toHaveText("viper", { timeout: 500 });
+  }).toPass({ timeout: 30_000 });
   await expect(viper.locator('[data-role="interpreter-word-sk"]')).toHaveText("Zmija neublížila Pavlovi.", {
     timeout: 20_000,
   });

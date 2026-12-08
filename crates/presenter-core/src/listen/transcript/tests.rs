@@ -18,6 +18,7 @@ fn tok(text: &str, ms: u64, is_final: bool) -> AsrToken {
         is_final,
         language: Some("en".into()),
         is_translation: false,
+        untranslated: false,
     }
 }
 
@@ -187,6 +188,7 @@ fn tr(text: &str) -> AsrToken {
         is_final: true,
         language: Some("sk".into()),
         is_translation: true,
+        untranslated: false,
     }
 }
 
@@ -316,6 +318,91 @@ fn fin_comes_after_the_translation_and_closes_with_it() {
     assert_eq!(texts(&out), vec!["Let us pray."]);
     assert_eq!(translations(&out), vec![Some("Modlime sa.")]);
     assert!(out.tail.is_none_or(|t| t.final_text.is_empty()));
+}
+
+/// At most HELD_MAX sentences wait: the oldest goes out (without the rest
+/// of its translation), the order never changes.
+#[test]
+fn at_most_held_max_sentences_wait_and_the_order_stays() {
+    let mut a = TranscriptAssembler::new();
+    let _ = a.apply(batch(1, 0, vec![fin("Yes.", 0), tr(" Áno.")]));
+    // 5 capped sentences of one untranslated segment, 10 ms per word.
+    let words: Vec<AsrToken> = (0..101)
+        .map(|i| fin(&format!(" w{i}"), 100 + i * 10))
+        .collect();
+    let out = a.apply(batch(1, 0, words));
+    assert_eq!(texts(&out).len(), 2, "\"Yes.\" and the oldest of 5 waiting");
+    assert!(out.closed[1].text.starts_with("w0 "), "{:?}", texts(&out));
+    assert_eq!(out.closed[1].translation, None);
+    let out = a.apply(batch(1, 0, vec![tr(" preklad")]));
+    assert!(out.closed.is_empty());
+    let out = a.apply(batch(1, 0, vec![fin(" next", 1_200)]));
+    let firsts: Vec<&str> = out
+        .closed
+        .iter()
+        .map(|s| s.text.split_whitespace().next().unwrap_or(""))
+        .collect();
+    assert_eq!(firsts, vec!["w20", "w40", "w60", "w80"], "in order");
+    assert!(translations(&out).iter().all(|t| *t == Some("preklad")));
+}
+
+/// A connection dies after its finals, before their translation: that
+/// translation never comes, the waiting sentence goes out at once, and the
+/// next connection's translation is never put on it.
+#[test]
+fn a_connection_end_ends_its_segment_and_a_new_connections_translation_stays_its_own() {
+    let mut a = TranscriptAssembler::new();
+    let _ = a.apply(batch(1, 0, vec![fin("Yes.", 0), tr(" Áno.")]));
+    let out = a.apply(batch(
+        1,
+        0,
+        vec![fin(" It's", 100), fin(" true.", 200), fin(" It", 300)],
+    ));
+    assert_eq!(texts(&out), vec!["Yes."], "\"It's true.\" waits");
+    let out = a.connection_ended(1);
+    assert_eq!(texts(&out), vec!["It's true."]);
+    assert_eq!(translations(&out), vec![None]);
+    let _ = a.apply(batch(2, 400, vec![fin(" stays.", 0), tr(" ostáva.")]));
+    let out = a.flush(at(3));
+    assert_eq!(texts(&out), vec!["It stays."]);
+    assert_eq!(translations(&out), vec![Some("ostáva.")]);
+}
+
+/// A draining older connection's late translation is dropped, never put on
+/// the new connection's words.
+#[test]
+fn a_draining_connections_late_translation_is_dropped() {
+    let mut a = TranscriptAssembler::new();
+    let _ = a.apply(batch(1, 0, vec![fin("Hello", 0)]));
+    let _ = a.apply(batch(2, 1_000, vec![fin(" world", 0)]));
+    let _ = a.apply(batch(1, 0, vec![tr(" Ahoj")]));
+    let out = a.flush(at(3));
+    assert_eq!(texts(&out), vec!["Hello world"]);
+    assert_eq!(translations(&out), vec![None]);
+}
+
+/// A spoken token Soniox will not translate (`none`) joins no segment: its
+/// sentence never waits.
+#[test]
+fn an_untranslated_sentence_never_waits() {
+    let mut a = TranscriptAssembler::new();
+    let _ = a.apply(batch(1, 0, vec![fin("Yes.", 0), tr(" Áno.")]));
+    let slovak = |text: &str, ms: u64| AsrToken {
+        untranslated: true,
+        language: Some("sk".into()),
+        ..fin(text, ms)
+    };
+    let out = a.apply(batch(
+        1,
+        0,
+        vec![slovak(" Amen.", 100), slovak(" Dobre", 200)],
+    ));
+    assert_eq!(
+        texts(&out),
+        vec!["Yes.", "Amen."],
+        "no wait for a translation"
+    );
+    assert_eq!(translations(&out), vec![Some("Áno."), None]);
 }
 
 #[test]
@@ -648,6 +735,7 @@ fn the_fixture_log_keeps_every_final_word_once_in_order() {
                 is_final: t["is_final"].as_bool().unwrap(),
                 language: None,
                 is_translation: false,
+                untranslated: false,
             })
             .collect();
         for t in tokens.iter().filter(|t| t.is_final && t.text != FIN_MARKER) {

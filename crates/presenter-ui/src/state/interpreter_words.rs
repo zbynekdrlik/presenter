@@ -17,9 +17,10 @@ pub const MAX_TAPS: usize = 3;
 pub struct TappedWord {
     /// Increasing per page: the `<For>` key.
     pub key: u64,
+    /// The whole word (a tapped span may be a piece of it).
     pub word: String,
-    /// Its position among the sentence's words (0-based), to mark it.
-    pub word_index: usize,
+    /// Its byte offset in the English sentence, to mark it there.
+    pub word_start: usize,
     pub mic_id: String,
     /// A closed sentence's id; `None` = a word of the open sentence.
     pub sentence_id: Option<u64>,
@@ -88,6 +89,34 @@ fn gap_len(text: &str) -> usize {
     text.len()
 }
 
+/// The word of `text` around byte `at`: its start and its text; `None`
+/// when `at` is not inside a word.
+pub fn word_at(text: &str, at: usize) -> Option<(usize, &str)> {
+    let mut start = 0;
+    for (run, is_word) in word_runs(text) {
+        let end = start + run.len();
+        if is_word && (start..end).contains(&at) {
+            return Some((start, run));
+        }
+        start = end;
+    }
+    None
+}
+
+/// `text` cut into runs with the tapped word marked (`true`) — only the word
+/// that starts at `start` AND is still `word`; nothing else is ever marked.
+pub fn mark_tapped<'a>(text: &'a str, start: usize, word: &str) -> Vec<(&'a str, bool)> {
+    let mut at = 0;
+    word_runs(text)
+        .into_iter()
+        .map(|(run, is_word)| {
+            let marked = is_word && at == start && run == word;
+            at += run.len();
+            (run, marked)
+        })
+        .collect()
+}
+
 /// The tap now: its closed sentence (by id), else the open sentence it was
 /// in (the mic's tail with the same start), else that open sentence closed
 /// since (the mic's sentence with the same start), else what was tapped.
@@ -126,10 +155,12 @@ pub fn resolve(
             return closed(sentence);
         }
     }
+    // A tail tap whose sentence the server still holds for its translation
+    // (#852: ≤ 3 s) is not "without translation" yet.
     TapView {
         english: tap.english.clone(),
         translation: None,
-        open: false,
+        open: tap.sentence_id.is_none(),
     }
 }
 
@@ -137,7 +168,7 @@ pub fn resolve(
 /// sentence tapped again moves up instead of showing twice.
 pub fn remember(taps: &mut Vec<TappedWord>, tap: TappedWord) {
     taps.retain(|t| {
-        !(t.word_index == tap.word_index
+        !(t.word_start == tap.word_start
             && t.mic_id == tap.mic_id
             && t.sentence_id == tap.sentence_id
             && t.start_ms == tap.start_ms
@@ -202,7 +233,7 @@ mod tests {
         TappedWord {
             key,
             word: word.into(),
-            word_index: 1,
+            word_start: 3,
             mic_id: "guest".into(),
             sentence_id,
             start_ms,
@@ -243,6 +274,36 @@ mod tests {
     }
 
     #[test]
+    fn the_tapped_word_is_the_whole_word_and_only_it_is_marked() {
+        let text = "the lampstand and the lamp";
+        assert_eq!(word_at(text, 4), Some((4, "lampstand")));
+        assert_eq!(
+            word_at(text, 8),
+            Some((4, "lampstand")),
+            "a piece of the word"
+        );
+        assert_eq!(word_at(text, 3), None, "a space");
+        assert_eq!(word_at(text, 99), None);
+        // The second "the" (start 18), never the first.
+        let marked: Vec<(&str, bool)> = mark_tapped(text, 18, "the")
+            .into_iter()
+            .filter(|(_, m)| *m)
+            .collect();
+        assert_eq!(marked, vec![("the", true)]);
+        let runs = mark_tapped(text, 18, "the");
+        let at: usize = runs
+            .iter()
+            .take_while(|(_, m)| !m)
+            .map(|(r, _)| r.len())
+            .sum();
+        assert_eq!(at, 18);
+        assert!(
+            mark_tapped(text, 18, "lamp").iter().all(|(_, m)| !m),
+            "the word at that place changed: nothing is marked"
+        );
+    }
+
+    #[test]
     fn a_closed_sentence_tap_shows_its_translation() {
         let sentences = [sentence(
             7,
@@ -265,6 +326,11 @@ mod tests {
             "a sentence no longer kept: what was tapped"
         );
         assert_eq!(gone.translation, None);
+        assert!(!gone.open);
+        // A tail tap whose sentence is not there yet (held for its translation).
+        let held = resolve(&tap(3, "loved", None, Some(7_000)), &sentences, &[]);
+        assert_eq!(held.translation, None);
+        assert!(held.open, "\"Prekladá sa…\", not \"no translation\"");
     }
 
     #[test]

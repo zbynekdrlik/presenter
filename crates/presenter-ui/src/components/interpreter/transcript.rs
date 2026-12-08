@@ -38,7 +38,7 @@
 //! stays English only.
 
 use crate::state::interpreter_places::{mark_runs, PlaceWords};
-use crate::state::interpreter_words::{resolve, word_runs, TapView, TappedWord};
+use crate::state::interpreter_words::{resolve, word_at, word_runs, TapView, TappedWord};
 use crate::ws::passive::PassiveWsState;
 use leptos::prelude::*;
 use presenter_core::listen::transcription::{MicTranscription, OffReason, TranscriptionState};
@@ -558,9 +558,9 @@ pub fn TranscriptColumn(
                     <p class="interpreter-transcript__tail" data-role="transcript-tail"
                         data-mic=move || tail.with(|t| t.as_ref().map(|t| t.mic_id.clone()))
                         data-start=move || tail.with(|t| t.as_ref().and_then(|t| t.start_ms).map(|ms| ms.to_string()))>
-                        <span>{move || tail.with(|t| word_spans(t.as_ref().map_or("", |t| t.final_text.as_str())))}</span>
+                        <span>{move || tail.with(|t| word_spans(t.as_ref().map_or("", |t| t.final_text.as_str()), 0))}</span>
                         <span class="interpreter-transcript__partial" data-partial="true">
-                            {move || tail.with(|t| word_spans(t.as_ref().map_or("", |t| t.partial_text.as_str())))}
+                            {move || tail.with(|t| t.as_ref().map(|t| word_spans(&t.partial_text, t.final_text.len())))}
                         </span>
                     </p>
                 </Show>
@@ -577,28 +577,37 @@ pub fn TranscriptColumn(
 /// screen 1: the place is underlined where it was said); every word a
 /// tappable span (#852).
 fn marked_text(text: &str, mic: &str, words: &[PlaceWords]) -> AnyView {
+    let mut at = 0;
     mark_runs(text, mic, words)
         .into_iter()
         .map(|(run, place)| {
+            let base = at;
+            at += run.len();
             if place {
-                view! { <mark class="interpreter-transcript__place" data-role="transcript-place">{word_spans(&run)}</mark> }
+                view! { <mark class="interpreter-transcript__place" data-role="transcript-place">{word_spans(&run, base)}</mark> }
                     .into_any()
             } else {
-                word_spans(&run)
+                word_spans(&run, base)
             }
         })
         .collect_view()
         .into_any()
 }
 
-/// `text` with every word in a `transcript-word` span (the rest plain).
-fn word_spans(text: &str) -> AnyView {
+/// `text` with every word in a `transcript-word` span (the rest plain);
+/// `data-at` = the word's byte offset in its whole sentence (`base` = where
+/// `text` starts in it), so a tap names the word exactly even where a place
+/// mark or the final / live boundary cut it.
+fn word_spans(text: &str, base: usize) -> AnyView {
+    let mut at = base;
     word_runs(text)
         .into_iter()
         .map(|(run, is_word)| {
+            let start = at;
+            at += run.len();
             let run = run.to_owned();
             if is_word {
-                view! { <span class="interpreter-transcript__word" data-role="transcript-word">{run}</span> }
+                view! { <span class="interpreter-transcript__word" data-role="transcript-word" data-at=start.to_string()>{run}</span> }
                     .into_any()
             } else {
                 run.into_any()
@@ -616,22 +625,20 @@ fn tapped_word(event: &web_sys::MouseEvent, key: u64) -> Option<TappedWord> {
     let holder = word
         .closest("[data-role=transcript-sentence],[data-role=transcript-tail]")
         .ok()??;
-    let all = holder
-        .query_selector_all("[data-role=transcript-word]")
-        .ok()?;
-    let word_node: &web_sys::Node = &word;
-    let word_index = (0..all.length())
-        .position(|i| all.item(i).is_some_and(|n| n.is_same_node(Some(word_node))))?;
+    let english = holder.text_content().unwrap_or_default();
+    let at: usize = word.get_attribute("data-at")?.parse().ok()?;
+    // The whole word around the tapped span (a span may be a piece of it).
+    let (word_start, whole) = word_at(&english, at)?;
     Some(TappedWord {
         key,
-        word: word.text_content()?,
-        word_index,
+        word: whole.to_owned(),
+        word_start,
         mic_id: holder.get_attribute("data-mic")?,
         sentence_id: holder.get_attribute("data-id").and_then(|v| v.parse().ok()),
         start_ms: holder
             .get_attribute("data-start")
             .and_then(|v| v.parse().ok()),
-        english: holder.text_content().unwrap_or_default(),
+        english,
     })
 }
 

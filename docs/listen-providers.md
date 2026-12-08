@@ -58,7 +58,10 @@ assembler (core `listen/transcript.rs`) gives each sentence the translations of
 every segment that touched it. No word alignment exists and none is guessed.
 **[unverified]** what Slovak speech gets (the probe was English only): a token
 already in the target language may come back as `none` or as a translation of
-itself; the interpreter's column never shows a Slovak mic, so either is harmless.
+itself. A `none` token joins no segment, so its sentence never waits; a
+self-translation is aligned like any other. A segment belongs to one
+connection: a reconnect or rollover ends it without its translation (a dead
+connection's translation never comes, a draining one's late one is dropped).
 **Price:** the owner's figure (08.12.2026) is about $0.18 per hour with
 translation vs $0.12 without; soniox.com/pricing says in one FAQ answer that
 translation is included and in another that it is billed by token usage. Every

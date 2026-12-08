@@ -10,7 +10,7 @@
 
 use crate::components::interpreter::TranscriptModel;
 use crate::state::interpreter_words::{
-    missing_translation_text, remember, word_runs, TapView, TappedWord,
+    mark_tapped, missing_translation_text, remember, TapView, TappedWord,
 };
 use leptos::prelude::*;
 
@@ -94,15 +94,10 @@ fn sk_text(view: &TapView) -> String {
 /// The English sentence with the tapped word in `<mark>` — only when the
 /// word at the tapped position is still that word (no guessed mark).
 fn english_with_mark(view: &TapView, tap: &TappedWord) -> AnyView {
-    let mut index = 0;
-    word_runs(&view.english)
+    mark_tapped(&view.english, tap.word_start, &tap.word)
         .into_iter()
-        .map(|(run, is_word)| {
+        .map(|(run, marked)| {
             let run = run.to_owned();
-            let marked = is_word && index == tap.word_index && run == tap.word;
-            if is_word {
-                index += 1;
-            }
             if marked {
                 view! { <mark class="interpreter-word__mark" data-role="interpreter-word-mark">{run}</mark> }
                     .into_any()
