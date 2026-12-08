@@ -12,6 +12,7 @@ pub(super) mod browse;
 pub(super) mod lookup;
 #[cfg(test)]
 mod lookup_tests;
+pub(super) mod places;
 #[cfg(test)]
 mod presentation_order_tests;
 pub(super) mod presentations;

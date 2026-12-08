@@ -4,6 +4,7 @@
 
 use std::collections::VecDeque;
 
+use presenter_core::bible::places::{PlaceFact, PlacePhoto, PlaceVerse};
 use presenter_core::bible::VerseMarkup;
 use serde::Deserialize;
 
@@ -94,6 +95,34 @@ fn crossrefs_path(translation: &str, book_code: &str, chapter: u16, verse: u16) 
         urlencoding::encode(translation),
         urlencoding::encode(book_code),
     )
+}
+
+/// A Bible place's sheet (#1048): `GET /bible/study/places/{id}`.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlaceDetail {
+    pub id: String,
+    pub name: String,
+    pub english: String,
+    pub kind: String,
+    pub facts: Vec<PlaceFact>,
+    /// `[longitude, latitude]`; none = no location known.
+    #[serde(default)]
+    pub lonlat: Option<[f64; 2]>,
+    #[serde(default)]
+    pub sure: Option<bool>,
+    #[serde(default)]
+    pub radius: Option<u32>,
+    #[serde(default)]
+    pub today: Option<String>,
+    #[serde(default)]
+    pub photo: Option<PlacePhoto>,
+    pub verses: Vec<PlaceVerse>,
+    pub source: String,
+}
+
+pub async fn load_place(id: &str) -> Result<PlaceDetail, ApiError> {
+    get_json_detail(&format!("/bible/study/places/{}", urlencoding::encode(id))).await
 }
 
 /// A Strong's entry and how many KJV verses use it.
@@ -220,7 +249,8 @@ mod tests {
             StudyVerse {
                 verse: 1,
                 text: "Viera".to_string(),
-                markup: None
+                markup: None,
+                places: Vec::new()
             }
         );
         let markup = chapter.verses[1].markup.as_ref().expect("the markup");

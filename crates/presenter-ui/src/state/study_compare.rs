@@ -107,6 +107,7 @@ mod tests {
                 verse: *verse,
                 text: String::new(),
                 markup: None,
+                places: Vec::new(),
             })
             .collect()
     }

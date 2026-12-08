@@ -23,6 +23,18 @@
       "license": "CC BY",
       "url": "https://a.openbible.info/data/cross-references.zip",
       "sha256": "045f1c5db8a331e3d2a185b44646b6ff220b72dd54669fd1976270a7351afcf4"
+    },
+    {
+      "file": "openbible-geocoding.zip",
+      "source": "OpenBible.info Bible-Geocoding-Data, commit 7eb18a5e",
+      "license": "CC BY 4.0",
+      "members": [
+        {
+          "name": "ancient.jsonl",
+          "url": "https://raw.githubusercontent.com/openbibleinfo/Bible-Geocoding-Data/7eb18a5ee62f27b9b93bd6689ea272d76dd23b8f/data/ancient.jsonl",
+          "sha256": "b8187aa4737e8517ccc090f765d2be11da4c548cd2a59d3cdcb62e952cb8c0f2"
+        }
+      ]
     }
   ]
 }

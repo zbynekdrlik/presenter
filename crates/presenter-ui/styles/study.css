@@ -1906,3 +1906,147 @@ body[data-shell="phone"] .study-scopes {
 body[data-shell="phone"] .study-scopes .study-chip {
   flex: none;
 }
+
+/* Bible places (#1048, mockup study-places-v1): a dotted orange underline on a
+   place name in the text, its sheet with the map. */
+.study-bplace {
+  cursor: pointer;
+  text-decoration: underline dotted #fb923c;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 4px;
+  border-radius: 4px;
+}
+
+.study-bplace[data-active="true"] {
+  background: rgba(251, 146, 60, 0.18);
+  box-shadow: 0 0 0 2px rgba(251, 146, 60, 0.18);
+}
+
+.study-bplace:focus-visible {
+  outline: 2px solid #fb923c;
+}
+
+.study-place {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.study-place__kind {
+  margin: -4px 0 0;
+  color: var(--study-muted);
+  font-size: 12px;
+}
+
+.study-place-map {
+  position: relative;
+  flex: none;
+  height: 160px;
+  margin: 0 -12px;
+  border-top: 1px solid var(--study-line);
+  border-bottom: 1px solid var(--study-line);
+  background: #aad3df;
+}
+
+.study-place-map__canvas {
+  width: 100%;
+  height: 100%;
+}
+
+.study-place-map__error {
+  position: absolute;
+  top: 8px;
+  left: 16px;
+  margin: 0;
+  color: #0f172a;
+}
+
+.study-place__conf {
+  align-self: flex-start;
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.study-place__conf--unsure {
+  background: #3b2a12;
+  color: #fcd34d;
+}
+
+.study-place__conf--sure {
+  background: #12341f;
+  color: #86efac;
+}
+
+.study-place__facts {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.study-place__photo {
+  display: flex;
+  gap: 10px;
+}
+
+.study-place__photo img {
+  flex: none;
+  width: 96px;
+  height: 72px;
+  border-radius: 8px;
+  background: var(--study-panel);
+  object-fit: cover;
+}
+
+.study-place__photo p {
+  margin: 0 0 4px;
+}
+
+.study-place__credit {
+  color: var(--study-muted);
+  font-size: 11px;
+}
+
+.study-place__verses {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.study-place__verse {
+  min-height: 44px;
+  padding: 3px 10px;
+  border: 1px solid var(--study-line);
+  border-radius: 8px;
+  background: var(--study-panel);
+  color: var(--study-ink);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.study-place__source {
+  margin: 0;
+  color: var(--study-muted);
+  font-size: 11px;
+}
+
+/* The map sits under the sheet's head, never over it. */
+.study-place-map .leaflet-pane,
+.study-place-map .leaflet-top,
+.study-place-map .leaflet-bottom {
+  z-index: 1;
+}
+
+@media (min-width: 1024px) {
+  .study-place-map {
+    height: 300px;
+  }
+
+  .study-place__photo img {
+    width: 130px;
+    height: 90px;
+  }
+}

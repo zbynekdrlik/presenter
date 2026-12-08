@@ -339,6 +339,7 @@ mod tests {
             verse: number,
             text: VerseMarkup(segments.clone()).plain_text(),
             markup: Some(VerseMarkup(segments)),
+            places: Vec::new(),
         }
     }
 
@@ -357,6 +358,7 @@ mod tests {
                 verse: 2,
                 text: "Plain.".to_string(),
                 markup: None,
+                places: Vec::new(),
             },
             verse(3, vec![word("hope", &["G1680"])]),
         ]
@@ -421,6 +423,7 @@ mod tests {
             verse: 1,
             text: "Viera.".to_string(),
             markup: Some(VerseMarkup(vec![MarkupSegment::note("Pozn.")])),
+            places: Vec::new(),
         }];
         assert!(!has_numbers(&plain));
     }

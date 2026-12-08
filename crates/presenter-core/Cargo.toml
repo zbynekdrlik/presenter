@@ -11,6 +11,7 @@ anyhow.workspace = true
 chrono.workspace = true
 serde.workspace = true
 serde_with.workspace = true
+serde_json.workspace = true
 thiserror.workspace = true
 uuid.workspace = true
 validator.workspace = true
@@ -26,5 +27,4 @@ test-helpers = []
 [dev-dependencies]
 insta.workspace = true
 rstest = "0.19"
-serde_json.workspace = true
 
