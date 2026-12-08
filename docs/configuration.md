@@ -251,6 +251,11 @@ env vars; the transcription ships OFF.
 | Variable | Default | Purpose |
 | -------- | ------- | ------- |
 | `PRESENTER_LISTEN_SONIOX_API_KEY` | unset | The Soniox API key, sent only as the `Authorization: Bearer` header of the WebSocket upgrade (never in a log, status or `Debug`). Unset → status "Chýba kľúč služby prepisu (Soniox)", nothing connects. Deployed instances get it from `listen.env` (below). |
+| `PRESENTER_STUDY_TTS_VOICES` | `sk:Adrian;en:Adrian;cs:Adrian` | #1051: the study read-aloud's Soniox voice per translation language (first = default). The key is `PRESENTER_LISTEN_SONIOX_API_KEY` above; unset = the study page says "Čítanie nahlas nie je nastavené". |
+| `PRESENTER_STUDY_TTS_MODEL` | `tts-rt-v2` | #1051: the Soniox TTS model. |
+| `PRESENTER_STUDY_TTS_MONTHLY_CHARS` | `1000000` | #1051: characters synthesised per calendar month at most (≈ 20 h of speech); past it the page shows the Slovak limit message, cached chapters still play. |
+| `PRESENTER_STUDY_TTS_DIR` / `PRESENTER_STUDY_TTS_CACHE_MB` | `study-audio` next to the sqlite file / unset | #1051: the chapter recordings (`<sha256>.mp3` + `.json`, `usage.json`), kept for good (paid once); a set size is an opt-in LRU cap, each eviction a WARN. Before any synthesis the site asks its `PRESENTER_SYNC_PEER_URL` for the same recording. |
+| `PRESENTER_STUDY_TTS_URL` | `https://tts-rt.soniox.com` | #1051: the Soniox TTS base (tests: a fake). |
 | `PRESENTER_LISTEN_SONIOX_MODEL` | `stt-rt-v6` | The real-time model id (`stt-rt-v5` is removed 2026-12-15, so a rename is a variable edit + redeploy). |
 | `PRESENTER_LISTEN_SONIOX_URL` | `wss://stt-rt.soniox.com/transcribe-websocket` | The WebSocket endpoint; `ws://` allowed. Tests point it at a mock; the E2E harness defaults it to the dead loopback `ws://127.0.0.1:9` with no key. |
 | `PRESENTER_LISTEN_SONIOX_ENDPOINT_DELAY_MS` | unset | Unset → endpoint detection OFF (the measured config). Any whole number, `0` included, turns it ON (`enable_endpoint_detection: true`) with `max_endpoint_delay_ms` clamped to 500–3000. Not a whole number → WARN, stays off. |

@@ -5,6 +5,7 @@
 //! - `broadcast`: current active Bible passage broadcast (legacy `/bible/active`)
 //! - `slide_output`: single-source-of-truth Bible slide output
 //! - `nlt`: the NLT API client serving the remote `eng-nlt` translation (#826)
+//! - `study_audio`: the study page's read-aloud (#1051)
 //! - `ingestion_override` (test-only): swaps the ingestion service in tests
 //!
 //! Pure relocation: the two `Arc<RwLock<_>>` handles keep their exact types, so
@@ -55,6 +56,8 @@ pub(crate) struct BibleManager {
     /// quick saves (the settings' preferred lists, the console's auto-save)
     /// never overwrite each other's fields.
     pub(crate) preferences_write: Arc<Mutex<()>>,
+    /// #1051: the Bible read aloud in the study page (Google TTS + its cache).
+    pub(crate) study_audio: Arc<crate::study_audio::StudyAudio>,
     /// Test-only ingestion override (swaps the real ingestion service).
     #[cfg(test)]
     pub(crate) ingestion_override: Option<Arc<dyn super::seed::TestBibleIngestion + Send + Sync>>,
@@ -76,6 +79,7 @@ impl BibleManager {
             suggestions: Arc::new(std::sync::Mutex::new(SuggestionList::new())),
             nlt: Arc::new(NltClient::from_env()),
             preferences_write: Arc::new(Mutex::new(())),
+            study_audio: Arc::new(crate::study_audio::StudyAudio::from_env()),
             #[cfg(test)]
             ingestion_override: None,
         }

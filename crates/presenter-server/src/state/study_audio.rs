@@ -1,0 +1,94 @@
+//! The study page's read-aloud (#1051) on `AppState`: the chapter's text comes
+//! through `bible_source` like every other study read, the NLT never (its text
+//! is never stored, so it is never synthesised either).
+
+use super::AppState;
+use crate::bible_remote;
+use crate::study_audio::{
+    AudioStatus, ChapterAudio, ChapterSource, StudyAudioError, VerseText, NO_VOICE,
+};
+
+/// Why a chapter cannot be read aloud before any synthesis: a typed refusal
+/// for the router, or a fault reading the text.
+#[derive(Debug)]
+pub(crate) enum AudioRefusal {
+    Audio(StudyAudioError),
+    /// No such translation or book.
+    NotFound,
+    Read(anyhow::Error),
+}
+
+impl From<StudyAudioError> for AudioRefusal {
+    fn from(err: StudyAudioError) -> Self {
+        Self::Audio(err)
+    }
+}
+
+impl AppState {
+    pub(crate) async fn study_audio_status(&self) -> AudioStatus {
+        self.bible.study_audio.status().await
+    }
+
+    /// A stored recording's verse starts, for the sync peer (never synthesises).
+    pub(crate) async fn study_audio_timing(
+        &self,
+        key: &str,
+    ) -> Result<Option<crate::study_audio::cache::ChapterTiming>, StudyAudioError> {
+        self.bible.study_audio.stored_timing(key).await
+    }
+
+    pub(crate) async fn study_audio_recording(
+        &self,
+        key: &str,
+    ) -> Result<Option<Vec<u8>>, StudyAudioError> {
+        self.bible.study_audio.recording(key).await
+    }
+
+    /// The recording of a chapter (synthesised now when it is not cached).
+    pub(crate) async fn study_chapter_audio(
+        &self,
+        translation: &str,
+        book_code: &str,
+        chapter: u16,
+        voice: Option<&str>,
+    ) -> Result<ChapterAudio, AudioRefusal> {
+        if bible_remote::is_remote_translation(translation) {
+            return Err(AudioRefusal::Audio(StudyAudioError::Off(format!(
+                "{NO_VOICE} (NLT sa nikdy neukladá)"
+            ))));
+        }
+        let translations = self
+            .list_bible_translations()
+            .await
+            .map_err(AudioRefusal::Read)?;
+        let Some(found) = translations.iter().find(|t| t.code == translation) else {
+            return Err(AudioRefusal::NotFound);
+        };
+        let language = found.language.clone();
+        let text = self
+            .study_chapter(translation, book_code, chapter)
+            .await
+            .map_err(AudioRefusal::Read)?
+            .ok_or(AudioRefusal::NotFound)?;
+        let source = ChapterSource {
+            translation: translation.to_string(),
+            language,
+            book_code: text.book_code,
+            chapter,
+            verses: text
+                .verses
+                .into_iter()
+                .map(|verse| VerseText {
+                    verse: verse.verse,
+                    text: verse.text,
+                })
+                .collect(),
+        };
+        Ok(self.bible.study_audio.chapter(source, voice).await?)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_test_study_audio(&mut self, audio: crate::study_audio::StudyAudio) {
+        self.bible.study_audio = std::sync::Arc::new(audio);
+    }
+}
