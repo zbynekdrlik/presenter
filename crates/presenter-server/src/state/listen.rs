@@ -457,6 +457,7 @@ mod tests {
                 end_ms: 900,
                 closed_at: chrono::Utc::now(),
                 language: Some("en".into()),
+                translation: None,
             },
         };
         state
@@ -473,6 +474,7 @@ mod tests {
             end_ms: 1_500,
             closed_at: chrono::Utc::now(),
             language: None,
+            translation: None,
         };
         assert_eq!(hub.push_sentence("guest", closed), 13);
         let day = "2026-11-22".parse().unwrap();

@@ -73,6 +73,7 @@ fn sentence(mic: &str, text: &str, language: &str) -> TranscriptSentence {
         end_ms: 1_000,
         closed_at: Utc::now(),
         language: Some(language.to_string()),
+        translation: None,
     }
 }
 
@@ -83,6 +84,8 @@ fn tail(mic: &str, final_text: &str, partial: &str) -> TranscriptTail {
         partial_text: partial.to_string(),
         updated_at: Utc::now(),
         language: Some("en".to_string()),
+        start_ms: None,
+        translation: None,
     }
 }
 
@@ -121,6 +124,7 @@ async fn the_guests_open_sentence_is_a_place_within_the_budget_and_settles() {
                     final_text: "Turn with me to John 3:1".to_string(),
                     partial_text: String::new(),
                     language: Some("en".to_string()),
+                    translation: None,
                 }),
                 Utc::now(),
             );
@@ -143,6 +147,7 @@ async fn the_guests_open_sentence_is_a_place_within_the_budget_and_settles() {
             final_text: "Turn with me to John chapter 3, from verse 16".to_string(),
             partial_text: ", I'm reading from the NIV".to_string(),
             language: Some("en".to_string()),
+            translation: None,
         }),
         Utc::now(),
     );
@@ -166,6 +171,7 @@ async fn the_guests_open_sentence_is_a_place_within_the_budget_and_settles() {
             end_ms: 3_000,
             closed_at: Utc::now(),
             language: Some("en".to_string()),
+            translation: None,
         },
     );
     let items = next_places(&mut live).await;

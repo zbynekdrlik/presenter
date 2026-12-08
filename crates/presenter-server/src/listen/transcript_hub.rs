@@ -100,6 +100,7 @@ impl TranscriptHub {
             end_ms: sentence.end_ms,
             closed_at: sentence.closed_at,
             language: sentence.language,
+            translation: sentence.translation,
         };
         if state.sentences.len() == SENTENCES_KEPT {
             let _oldest = state.sentences.pop_front();
@@ -114,6 +115,8 @@ impl TranscriptHub {
         if let Some(tail) = state.tails.get_mut(mic_id) {
             tail.final_text.clear();
             tail.partial_text.clear();
+            tail.translation = None;
+            tail.start_ms = None;
         }
         let gate = state.gates.entry(mic_id.to_string()).or_default();
         gate.pending = false;
@@ -168,6 +171,8 @@ impl TranscriptHub {
                 partial_text: tail.partial_text,
                 updated_at: at,
                 language: tail.language,
+                start_ms: tail.start_ms,
+                translation: tail.translation,
             },
         );
         let gate = state.gates.entry(mic_id.to_string()).or_default();

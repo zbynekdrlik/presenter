@@ -13,6 +13,22 @@
 //! - Token times are per connection; session ms = `offset_ms` + token ms.
 //! - A batch of a connection older than the current one (a draining rollover
 //!   connection) contributes its finals only.
+//! - **Translation (#852, Soniox one-way to Slovak):** Soniox sends the
+//!   translation as FINAL tokens (`translation_status: "translation"`) right
+//!   after the final originals they translate, run by run — measured 08.12.2026
+//!   on an English sermon: final originals and translations strictly
+//!   alternate, a translation run follows its originals in ~50 ms, `finalize`
+//!   answers the last translation before `<fin>`. So a SEGMENT = the final
+//!   originals since the last translation token, and its translation = the
+//!   translation tokens that follow them; a sentence's translation = the
+//!   translations of every segment that touched it (a segment that runs into
+//!   the next sentence gives its translation to both — alignment is per
+//!   segment, never per word). A sentence that closes while its last segment
+//!   is not translated yet is HELD until that segment's translation ended (the
+//!   next final original, a marker, [`flush`]) or its end is [`HOLD_MAX_MS`]
+//!   behind the newest word; usually it closes at the next word, which comes
+//!   after the translation, so nothing waits. Non-final translation tokens
+//!   (never seen) are ignored. A session without translation tokens never holds.
 //!
 //! [`flush`]: TranscriptAssembler::flush
 
@@ -24,6 +40,12 @@ pub const END_MARKER: &str = "<end>";
 pub const FIN_MARKER: &str = "<fin>";
 /// Songplayer's cap: a sentence closes at the next word boundary after this.
 pub const MAX_SENTENCE_WORDS: usize = 20;
+/// A closed sentence waits for its translation at most until a word this many
+/// session ms after its end arrives.
+pub const HOLD_MAX_MS: u64 = 3_000;
+/// At most this many closed sentences wait for their translation; an older
+/// one goes out without the rest of it.
+pub const HELD_MAX: usize = 4;
 
 /// One token as the provider sent it; times in ms of its connection.
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -34,7 +56,8 @@ pub struct AsrToken {
     pub confidence: f32,
     pub is_final: bool,
     pub language: Option<String>,
-    /// A translation token (`translation_status: "translation"`): ignored.
+    /// A translation token (`translation_status: "translation"`): the
+    /// translation of the final originals before it (#852).
     pub is_translation: bool,
 }
 
@@ -57,6 +80,8 @@ pub struct ClosedSentence {
     pub end_ms: u64,
     pub closed_at: DateTime<Utc>,
     pub language: Option<String>,
+    /// Its Slovak translation (#852), `None` when none came.
+    pub translation: Option<String>,
 }
 
 /// The open sentence: its final words and the live rest.
@@ -68,6 +93,8 @@ pub struct TailText {
     /// Its first tagged token's language (Soniox language identification,
     /// #852 T1): the reader can hide the Slovak interpreter's words.
     pub language: Option<String>,
+    /// The translation of its words so far (#852), `None` = none yet.
+    pub translation: Option<String>,
 }
 
 /// What one call changed.
@@ -105,6 +132,18 @@ struct OpenSentence {
     connection: Option<u32>,
     /// The newest connection with a final in this sentence.
     newest: Option<u32>,
+    /// The translation of its segments so far.
+    translation: String,
+    /// It holds originals of the segment whose translation is still due.
+    in_segment: bool,
+}
+
+/// A closed sentence waiting for the rest of its translation.
+#[derive(Debug)]
+struct Held {
+    sentence: ClosedSentence,
+    translation: String,
+    in_segment: bool,
 }
 
 /// Turns token batches into closed sentences and a live tail. One per
@@ -124,6 +163,13 @@ pub struct TranscriptAssembler {
     /// The newest session ms seen; a token without times takes it.
     last_ms: u64,
     reported: TailText,
+    /// Closed sentences waiting for their segment's translation, oldest first.
+    held: Vec<Held>,
+    /// A translation token came after the last final original: the next final
+    /// original starts a new segment.
+    segment_translated: bool,
+    /// The session sends translations (a translation token was seen).
+    translating: bool,
 }
 
 impl TranscriptAssembler {
@@ -139,7 +185,13 @@ impl TranscriptAssembler {
         let mut partial_start_ms = None;
         let mut partial_language = None;
         for token in &batch.tokens {
-            if token.is_translation || token.text.is_empty() {
+            if token.text.is_empty() {
+                continue;
+            }
+            if token.is_translation {
+                if token.is_final {
+                    self.push_translation(&token.text);
+                }
                 continue;
             }
             if token.text == END_MARKER || token.text == FIN_MARKER {
@@ -147,7 +199,8 @@ impl TranscriptAssembler {
                 // a sentence that already holds a newer connection's words.
                 let ours = self.open.newest.is_none_or(|c| c <= batch.connection);
                 if token.is_final && ours {
-                    self.close_into(&mut closed, batch.received_at);
+                    self.release_held(&mut closed);
+                    self.close_into(&mut closed, batch.received_at, false);
                 }
                 continue;
             }
@@ -190,7 +243,9 @@ impl TranscriptAssembler {
     /// connection numbering starts again.
     pub fn flush(&mut self, at: DateTime<Utc>) -> AssemblyOutput {
         let mut closed = Vec::new();
-        self.close_into(&mut closed, at);
+        self.release_held(&mut closed);
+        self.close_into(&mut closed, at, false);
+        self.segment_translated = false;
         self.clear_partial();
         self.connection = 0;
         self.last_ms = 0;
@@ -213,11 +268,16 @@ impl TranscriptAssembler {
         let other_connection = self.open.connection.is_some_and(|c| c != batch.connection)
             && !attaches_to_previous(&token.text);
         let starts_word = spaced || other_connection;
+        if self.segment_translated {
+            self.end_segment(closed);
+        }
+        let token_start = session_ms(batch.offset_ms, token.start_ms).unwrap_or(self.last_ms);
+        self.release_stale(token_start, closed);
         if !self.open.text.is_empty()
             && starts_word
             && (self.pending_close || self.open.words >= MAX_SENTENCE_WORDS)
         {
-            self.close_into(closed, batch.received_at);
+            self.close_into(closed, batch.received_at, true);
         }
         let text = if self.open.text.is_empty() {
             token.text.trim_start()
@@ -245,24 +305,83 @@ impl TranscriptAssembler {
         }
         self.open.connection = Some(batch.connection);
         self.open.newest = self.open.newest.max(Some(batch.connection));
+        self.open.in_segment = true;
         self.open.text.push_str(text);
         self.pending_close = ends_sentence(&self.open.text);
     }
 
-    fn close_into(&mut self, closed: &mut Vec<ClosedSentence>, at: DateTime<Utc>) {
+    /// Close the open sentence. `may_hold`: it waits when its last segment's
+    /// translation is still due, and behind every sentence already waiting
+    /// (the order never changes); a marker or a flush never holds.
+    fn close_into(&mut self, closed: &mut Vec<ClosedSentence>, at: DateTime<Utc>, may_hold: bool) {
         let open = std::mem::take(&mut self.open);
         self.pending_close = false;
         let text = open.text.trim_end();
         if text.is_empty() {
             return;
         }
-        closed.push(ClosedSentence {
+        let sentence = ClosedSentence {
             text: text.to_owned(),
             start_ms: open.start_ms.unwrap_or(open.end_ms),
             end_ms: open.end_ms,
             closed_at: at,
             language: open.language,
-        });
+            translation: None,
+        };
+        let due = self.translating && open.in_segment && !self.segment_translated;
+        if may_hold && (due || !self.held.is_empty()) {
+            self.held.push(Held {
+                sentence,
+                translation: open.translation,
+                in_segment: open.in_segment,
+            });
+            if self.held.len() > HELD_MAX {
+                let oldest = self.held.remove(0);
+                closed.push(finish(oldest.sentence, &oldest.translation));
+            }
+            return;
+        }
+        closed.push(finish(sentence, &open.translation));
+    }
+
+    /// A final translation token: its text belongs to every sentence holding
+    /// originals of the current segment.
+    fn push_translation(&mut self, text: &str) {
+        self.translating = true;
+        self.segment_translated = true;
+        if self.open.in_segment {
+            self.open.translation.push_str(text);
+        }
+        for held in self.held.iter_mut().filter(|h| h.in_segment) {
+            held.translation.push_str(text);
+        }
+    }
+
+    /// A final original after translation tokens: the segment is translated,
+    /// every waiting sentence goes out and a new segment begins.
+    fn end_segment(&mut self, closed: &mut Vec<ClosedSentence>) {
+        self.segment_translated = false;
+        self.open.in_segment = false;
+        self.release_held(closed);
+    }
+
+    fn release_held(&mut self, closed: &mut Vec<ClosedSentence>) {
+        for held in self.held.drain(..) {
+            closed.push(finish(held.sentence, &held.translation));
+        }
+    }
+
+    /// Waiting sentences that ended [`HOLD_MAX_MS`] before `now_ms` go out
+    /// (oldest first, so the order stays).
+    fn release_stale(&mut self, now_ms: u64, closed: &mut Vec<ClosedSentence>) {
+        let stale = self
+            .held
+            .iter()
+            .take_while(|h| h.sentence.end_ms.saturating_add(HOLD_MAX_MS) <= now_ms)
+            .count();
+        for held in self.held.drain(..stale) {
+            closed.push(finish(held.sentence, &held.translation));
+        }
     }
 
     fn clear_partial(&mut self) {
@@ -296,6 +415,7 @@ impl TranscriptAssembler {
                 .language
                 .clone()
                 .or_else(|| self.partial_language.clone()),
+            translation: translation_text(&self.open.translation),
         };
         if tail == self.reported {
             return None;
@@ -303,6 +423,17 @@ impl TranscriptAssembler {
         self.reported = tail.clone();
         Some(tail)
     }
+}
+
+/// A sentence's translation as shown: trimmed, `None` when empty.
+fn translation_text(translation: &str) -> Option<String> {
+    let text = translation.trim();
+    (!text.is_empty()).then(|| text.to_owned())
+}
+
+fn finish(mut sentence: ClosedSentence, translation: &str) -> ClosedSentence {
+    sentence.translation = translation_text(translation);
+    sentence
 }
 
 #[cfg(test)]

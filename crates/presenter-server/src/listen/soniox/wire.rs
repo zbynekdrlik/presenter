@@ -7,6 +7,14 @@
 //! appears here: it travels in the `Authorization` header of the upgrade
 //! (the config's `api_key` field is deprecated), and [`redact`] removes it
 //! from any text that is logged.
+//!
+//! Translation (#852, owner 08.12.2026: the interpreter taps an English word
+//! and reads its sentence in Slovak): `translation: {"type": "one_way",
+//! "target_language": "sk"}` (docs `stt/rt/real-time-translation` and
+//! `translation/stt-translation`, read 2026-12-08). Translated tokens carry
+//! `translation_status: "translation"` and no times; measured 08.12.2026 they
+//! are always final and follow their final originals run by run
+//! (`docs/listen-providers.md`).
 
 use presenter_core::listen::context::ContextTerms;
 use presenter_core::listen::transcript::AsrToken;
@@ -25,6 +33,8 @@ const NUM_CHANNELS: u32 = 1;
 /// stt/concepts/language-identification`, read 2026-11-28; never
 /// `language_hints_strict` — the language is what we want to learn).
 const LANGUAGE_HINTS: [&str; 2] = ["sk", "en"];
+/// The one language the transcript is translated into (#852).
+pub const TRANSLATION_TARGET: &str = "sk";
 /// Soniox's documented range of `max_endpoint_delay_ms`.
 pub const ENDPOINT_DELAY_MIN_MS: u32 = 500;
 pub const ENDPOINT_DELAY_MAX_MS: u32 = 3_000;
@@ -39,6 +49,8 @@ pub struct SonioxConfig {
     /// `None` = no endpoint detection (the measured config); `Some` turns it
     /// on with this delay, clamped to 500–3000 ms.
     pub endpoint_delay_ms: Option<u32>,
+    /// Ask for the one-way translation into [`TRANSLATION_TARGET`] (#852).
+    pub translate: bool,
 }
 
 /// Soniox's wire is snake_case (not the repo's camelCase for our own APIs).
@@ -56,6 +68,16 @@ struct ConfigJson<'a> {
     enable_endpoint_detection: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     max_endpoint_delay_ms: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    translation: Option<TranslationJson<'a>>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "snake_case")]
+struct TranslationJson<'a> {
+    #[serde(rename = "type")]
+    kind: &'a str,
+    target_language: &'a str,
 }
 
 #[derive(Serialize)]
@@ -93,6 +115,10 @@ pub fn config_message(c: &SonioxConfig) -> String {
         },
         enable_endpoint_detection: delay.map(|_| true),
         max_endpoint_delay_ms: delay,
+        translation: c.translate.then_some(TranslationJson {
+            kind: "one_way",
+            target_language: TRANSLATION_TARGET,
+        }),
     };
     // Plain strings and numbers only: serialisation cannot fail. Never fall
     // back to "" — an empty TEXT frame ENDS the stream; "{}" is refused by

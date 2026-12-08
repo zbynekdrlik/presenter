@@ -114,6 +114,75 @@ async fn tokens_come_back_as_batches_with_the_connection_offset() {
     assert_eq!(h.mock.pings(), 0);
 }
 
+/// #852 tap-a-word: a translating stream asks for the one-way translation and
+/// passes Soniox's translated tokens through (the measured shape: final
+/// originals, then their untimed final translation) — the assembler then
+/// gives the sentence its Slovak.
+#[tokio::test(start_paused = true)]
+async fn a_translating_stream_asks_for_slovak_and_passes_the_translation_on() {
+    let originals = r#"{"tokens":[
+        {"text":"Are","start_ms":100,"end_ms":200,"confidence":0.9,"is_final":true,"language":"en","translation_status":"original"},
+        {"text":" you","start_ms":200,"end_ms":300,"confidence":0.9,"is_final":true,"language":"en","translation_status":"original"},
+        {"text":" glad?","start_ms":300,"end_ms":500,"confidence":0.9,"is_final":true,"language":"en","translation_status":"original"}]}"#;
+    let translation = r#"{"tokens":[
+        {"text":" Tešíte","confidence":1,"is_final":true,"language":"sk","translation_status":"translation","source_language":"en"},
+        {"text":" sa?","confidence":1,"is_final":true,"language":"sk","translation_status":"translation","source_language":"en"}]}"#;
+    let next = r#"{"tokens":[{"text":" Amen","start_ms":600,"end_ms":800,"confidence":0.9,"is_final":true,"language":"en","translation_status":"original"}]}"#;
+    let mut env = env(Some(KEY));
+    env.translate = true;
+    let mut h = Harness::start_with(
+        env,
+        vec![vec![
+            Step::ExpectConfig,
+            Step::ExpectAudio { ms: 1000 },
+            Step::Reply(originals.replace('\n', "")),
+            Step::Reply(translation.replace('\n', "")),
+            Step::Reply(next.to_string()),
+            Step::GoSilent,
+        ]],
+    );
+    h.speak(15, VOICED).await;
+    h.wait_for(|e| matches!(e, AsrEvent::Tokens(b) if b.tokens.iter().any(|t| t.text == " Amen")))
+        .await;
+    h.stop().await;
+    h.finished().await;
+
+    let first = h.mock.log().into_iter().next().unwrap();
+    let mock::Frame::Text(config) = first.frame else {
+        panic!("the first frame is not text: {first:?}");
+    };
+    let json: serde_json::Value = serde_json::from_str(&config).unwrap();
+    assert_eq!(
+        json["translation"],
+        serde_json::json!({"type": "one_way", "target_language": "sk"})
+    );
+    let batches: Vec<_> = h
+        .events()
+        .into_iter()
+        .filter_map(|e| match e {
+            AsrEvent::Tokens(batch) => Some(batch),
+            _ => None,
+        })
+        .collect();
+    let translated: Vec<_> = batches
+        .iter()
+        .flat_map(|b| b.tokens.iter())
+        .filter(|t| t.is_translation)
+        .collect();
+    assert_eq!(translated.len(), 2);
+    assert!(translated
+        .iter()
+        .all(|t| t.is_final && t.start_ms.is_none()));
+    let mut assembler = presenter_core::listen::transcript::TranscriptAssembler::new();
+    let closed: Vec<_> = batches
+        .into_iter()
+        .flat_map(|b| assembler.apply(b).closed)
+        .collect();
+    assert_eq!(closed.len(), 1);
+    assert_eq!(closed[0].text, "Are you glad?");
+    assert_eq!(closed[0].translation.as_deref(), Some("Tešíte sa?"));
+}
+
 #[tokio::test(start_paused = true)]
 async fn finalize_after_ten_quiet_seconds_returns_fin_and_keepalives_follow() {
     let mut h = Harness::start(vec![vec![

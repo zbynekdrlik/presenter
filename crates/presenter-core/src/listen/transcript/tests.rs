@@ -63,6 +63,7 @@ fn finals_append_and_partials_replace_the_tail() {
             partial_text: "B".into(),
             start_ms: Some(960),
             language: Some("en".into()),
+            translation: None,
         })
     );
     let out = a.apply(batch(1, 0, vec![part("B", 960), part("eca", 1020)]));
@@ -176,24 +177,164 @@ fn fin_closes_the_open_sentence_and_is_never_text() {
     assert_eq!(out.tail, None);
 }
 
+/// A final Slovak translation token as Soniox sends it: no times (#852).
+fn tr(text: &str) -> AsrToken {
+    AsrToken {
+        text: text.into(),
+        start_ms: None,
+        end_ms: None,
+        confidence: 1.0,
+        is_final: true,
+        language: Some("sk".into()),
+        is_translation: true,
+    }
+}
+
+fn translations(output: &AssemblyOutput) -> Vec<Option<&str>> {
+    output
+        .closed
+        .iter()
+        .map(|s| s.translation.as_deref())
+        .collect()
+}
+
+/// The measured shape (08.12.2026): a run of final originals, then their
+/// translation, then the next originals. The sentence closes at the next
+/// word — its translation is already in, nothing waits.
 #[test]
-fn translation_tokens_are_ignored() {
+fn a_sentence_carries_the_translation_of_its_segment() {
     let mut a = TranscriptAssembler::new();
-    let mut sk = fin(" Boh", 50);
-    sk.is_translation = true;
-    sk.language = Some("sk".into());
-    let mut sk_part = part(" miluje", 150);
-    sk_part.is_translation = true;
     let out = a.apply(batch(
         1,
         0,
-        vec![fin("God", 0), sk, fin(" loves", 100), sk_part],
+        vec![fin("Are", 0), fin(" you", 100), fin(" glad?", 200)],
     ));
+    assert_eq!(out.tail.unwrap().translation, None);
+    let out = a.apply(batch(1, 0, vec![tr(" Tešíte"), tr(" sa?")]));
+    assert_eq!(
+        out.tail.unwrap().translation.as_deref(),
+        Some("Tešíte sa?"),
+        "the open sentence shows its translation so far"
+    );
+    let out = a.apply(batch(1, 0, vec![fin(" Come", 400)]));
+    assert_eq!(texts(&out), vec!["Are you glad?"]);
+    assert_eq!(translations(&out), vec![Some("Tešíte sa?")]);
     let tail = out.tail.unwrap();
-    assert_eq!(tail.final_text, "God loves");
+    assert_eq!(tail.final_text, "Come");
+    assert_eq!(tail.translation, None, "the new sentence has none yet");
+}
+
+#[test]
+fn a_sentence_of_two_segments_joins_both_translations() {
+    let mut a = TranscriptAssembler::new();
+    let mut out = AssemblyOutput::default();
+    for b in [
+        vec![fin("Are", 0), fin(" you", 100), fin(" glad", 200)],
+        vec![tr(" Tešíte"), tr(" sa,")],
+        vec![fin(" online?", 300)],
+        vec![tr(" na"), tr(" internete?")],
+        vec![fin(" Amen", 500)],
+    ] {
+        out = a.apply(batch(1, 0, b));
+    }
+    assert_eq!(texts(&out), vec!["Are you glad online?"]);
+    assert_eq!(translations(&out), vec![Some("Tešíte sa, na internete?")]);
+}
+
+/// A segment that runs from one sentence into the next gives its
+/// translation to both; the first one waits for it (it closed before).
+#[test]
+fn a_segment_across_two_sentences_translates_both_and_the_first_waits() {
+    let mut a = TranscriptAssembler::new();
+    let _ = a.apply(batch(1, 0, vec![fin("Yes.", 0), tr(" Áno.")]));
+    let out = a.apply(batch(
+        1,
+        0,
+        vec![fin(" It's", 100), fin(" true.", 200), fin(" It", 300)],
+    ));
+    assert_eq!(
+        texts(&out),
+        vec!["Yes."],
+        "\"It's true.\" waits for its translation"
+    );
+    assert_eq!(translations(&out), vec![Some("Áno.")]);
+    let out = a.apply(batch(
+        1,
+        0,
+        vec![tr(" Je"), tr(" to"), tr(" pravda."), tr(" To")],
+    ));
+    assert!(out.closed.is_empty());
+    assert_eq!(
+        out.tail.unwrap().translation.as_deref(),
+        Some("Je to pravda. To")
+    );
+    let out = a.apply(batch(1, 0, vec![fin(" stays.", 400)]));
+    assert_eq!(texts(&out), vec!["It's true."]);
+    assert_eq!(translations(&out), vec![Some("Je to pravda. To")]);
+    let _ = a.apply(batch(1, 0, vec![tr(" ostáva.")]));
+    let out = a.flush(at(3));
+    assert_eq!(texts(&out), vec!["It stays."]);
+    assert_eq!(translations(&out), vec![Some("Je to pravda. To ostáva.")]);
+}
+
+#[test]
+fn a_sentence_waits_for_its_translation_at_most_hold_max() {
+    let mut a = TranscriptAssembler::new();
+    let _ = a.apply(batch(1, 0, vec![fin("Yes.", 0), tr(" Áno.")]));
+    // Twenty-one words of one segment: the cap closes the sentence mid-segment.
+    let words: Vec<AsrToken> = (0..21).map(|i| fin(" word", 100 + i * 100)).collect();
+    let out = a.apply(batch(1, 0, words));
+    assert_eq!(texts(&out), vec!["Yes."], "the capped sentence waits");
+    // No translation ever comes for it; a word HOLD_MAX_MS after its end frees it.
+    let out = a.apply(batch(1, 0, vec![fin(" late", 2_100 + HOLD_MAX_MS)]));
+    assert_eq!(out.closed.len(), 1);
+    assert_eq!(
+        out.closed[0].text.split_whitespace().count(),
+        MAX_SENTENCE_WORDS
+    );
+    assert_eq!(translations(&out), vec![None]);
+}
+
+#[test]
+fn fin_comes_after_the_translation_and_closes_with_it() {
+    let mut a = TranscriptAssembler::new();
+    let mut fin_marker = fin(FIN_MARKER, 0);
+    fin_marker.start_ms = None;
+    fin_marker.end_ms = None;
+    let out = a.apply(batch(
+        1,
+        0,
+        vec![
+            fin("Let", 0),
+            fin(" us", 100),
+            fin(" pray.", 200),
+            tr(" Modlime"),
+            tr(" sa."),
+            fin_marker,
+        ],
+    ));
+    assert_eq!(texts(&out), vec!["Let us pray."]);
+    assert_eq!(translations(&out), vec![Some("Modlime sa.")]);
+    assert!(out.tail.is_none_or(|t| t.final_text.is_empty()));
+}
+
+#[test]
+fn non_final_translations_are_ignored_and_a_session_without_any_never_waits() {
+    let mut a = TranscriptAssembler::new();
+    let mut guess = tr(" Boh");
+    guess.is_final = false;
+    let out = a.apply(batch(1, 0, vec![fin("God", 0), guess, fin(" loves.", 100)]));
+    let tail = out.tail.unwrap();
+    assert_eq!(tail.final_text, "God loves.");
     assert_eq!(tail.partial_text, "");
-    let out = a.flush(at(2));
-    assert_eq!(out.closed[0].language.as_deref(), Some("en"));
+    assert_eq!(tail.translation, None);
+    let out = a.apply(batch(1, 0, vec![fin(" Amen", 200)]));
+    assert_eq!(
+        texts(&out),
+        vec!["God loves."],
+        "no translation seen: never held"
+    );
+    assert_eq!(translations(&out), vec![None]);
 }
 
 #[test]
@@ -214,6 +355,7 @@ fn a_connection_end_drops_its_tail_but_keeps_its_finals() {
             partial_text: String::new(),
             start_ms: Some(0),
             language: Some("en".into()),
+            translation: None,
         })
     );
     // The resend connection recreates the rest; nothing is doubled. Its

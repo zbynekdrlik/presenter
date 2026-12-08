@@ -34,6 +34,7 @@ pub(crate) fn env(key: Option<&str>) -> SonioxEnv {
         key: key.map(str::to_string),
         model: DEFAULT_MODEL.to_string(),
         endpoint_delay_ms: None,
+        translate: false,
     }
 }
 

@@ -19,6 +19,11 @@ pub struct TranscriptSentence {
     pub end_ms: u64,
     pub closed_at: DateTime<Utc>,
     pub language: Option<String>,
+    /// Its Slovak translation (#852, Soniox one-way translation), shown when
+    /// the interpreter taps one of its words; absent = none (translation off,
+    /// an older server, a sentence stored before).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub translation: Option<String>,
 }
 
 /// The open sentence of a mic: its final words and the live (non-final) rest.
@@ -32,6 +37,13 @@ pub struct TranscriptTail {
     /// The open sentence's language (#852 T1; absent from an older server).
     #[serde(default)]
     pub language: Option<String>,
+    /// The open sentence's start (session ms): the closed sentence keeps it as
+    /// its `startMs`, so a word tapped in the tail finds its sentence (#852).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start_ms: Option<u64>,
+    /// The translation of its words so far (#852).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub translation: Option<String>,
 }
 
 /// What a reader gets first: the newest sentences, every tail and every
@@ -77,6 +89,7 @@ mod tests {
             end_ms: 63_450,
             closed_at: at(),
             language: Some("en".into()),
+            translation: None,
         }
     }
 
@@ -87,7 +100,43 @@ mod tests {
             partial_text: " loved the".into(),
             updated_at: at(),
             language: Some("en".into()),
+            start_ms: None,
+            translation: None,
         }
+    }
+
+    #[test]
+    fn a_translated_sentence_and_tail_carry_it_and_an_older_one_has_none() {
+        let mut translated = sentence();
+        translated.translation = Some("Otvorte so mnou Jána 3:16.".into());
+        let value = encode(&ListenWsMessage::Sentence {
+            sentence: translated.clone(),
+        });
+        assert_eq!(
+            value["sentence"]["translation"],
+            "Otvorte so mnou Jána 3:16."
+        );
+        assert_eq!(
+            decode(value),
+            ListenWsMessage::Sentence {
+                sentence: translated
+            }
+        );
+        let mut open = tail();
+        open.start_ms = Some(61_200);
+        open.translation = Some("Lebo Boh tak".into());
+        let value = encode(&ListenWsMessage::Tail { tail: open.clone() });
+        assert_eq!(value["tail"]["startMs"], 61_200);
+        assert_eq!(value["tail"]["translation"], "Lebo Boh tak");
+        assert_eq!(decode(value), ListenWsMessage::Tail { tail: open });
+        let older = decode(json!({"type": "sentence", "sentence": sentence_json()}));
+        assert_eq!(
+            older,
+            ListenWsMessage::Sentence {
+                sentence: sentence()
+            },
+            "no translation field = none"
+        );
     }
 
     fn session() -> MicTranscription {
