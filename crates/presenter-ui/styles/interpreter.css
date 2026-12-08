@@ -100,6 +100,17 @@ body.interpreter *::after {
   padding: 0 1px;
 }
 
+/* #852 tap-a-word: every word is a tap target; the press shows where it landed. */
+.interpreter-transcript__word {
+  cursor: pointer;
+  border-radius: 4px;
+  -webkit-tap-highlight-color: rgba(129, 140, 248, 0.35);
+}
+
+.interpreter-transcript__word:active {
+  background: rgba(129, 140, 248, 0.35);
+}
+
 /* The live (not yet final) words: lighter, never as strong as the final ones. */
 .interpreter-transcript__partial {
   color: #cbd5e1;
@@ -353,8 +364,14 @@ body.interpreter *::after {
 @media (orientation: portrait) and (min-width: 701px) {
   .interpreter__grid[data-transcript="present"] {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto minmax(0, 1fr) auto auto;
-    grid-template-areas: "tips" "transcript" "places" "numbers";
+    grid-template-rows: auto minmax(0, 1fr) auto auto auto;
+    grid-template-areas: "tips" "transcript" "words" "places" "numbers";
+  }
+
+  .interpreter__grid[data-transcript="present"] .interpreter-words {
+    grid-area: words;
+    max-height: 26vh;
+    margin: 0 12px 8px;
   }
 
   .interpreter__grid[data-transcript="present"] .interpreter__side {
@@ -660,6 +677,111 @@ body.interpreter *::after {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* #852 "PREKLAD VETY": the Slovak translation of the sentence whose word he
+   tapped, at the top of the side column (also while he reads). Indigo frame:
+   neither the places' teal / yellow nor the wall's red. */
+.interpreter-words {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  max-height: 45%;
+  overflow-y: auto;
+  padding: 8px 12px 12px;
+  border: 2px solid #818cf8;
+  border-radius: 10px;
+  background: #111a33;
+}
+
+.interpreter-words__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.interpreter-words__title {
+  margin: 0;
+  font-size: calc(16px * var(--interpreter-scale, 1));
+  letter-spacing: 0.08em;
+  color: #c7d2fe;
+}
+
+.interpreter-words__clear {
+  min-height: 44px;
+  min-width: 44px;
+  border-radius: 8px;
+  border: 1px solid #475569;
+  background: #1e293b;
+  color: #f8fafc;
+  font-size: 20px;
+}
+
+.interpreter-words__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.interpreter-word p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.interpreter-word__en {
+  font-size: calc(18px * var(--interpreter-scale, 1));
+  font-weight: 700;
+  color: #c7d2fe;
+}
+
+.interpreter-word__sk {
+  font-size: calc(26px * var(--interpreter-scale, 1));
+  font-weight: 700;
+  line-height: 1.3;
+  color: #f8fafc;
+}
+
+.interpreter-word[data-state="none"] .interpreter-word__sk,
+.interpreter-word[data-state="pending"] .interpreter-word__sk {
+  color: #94a3b8;
+  font-weight: 400;
+}
+
+.interpreter-word__sentence {
+  font-size: calc(15px * var(--interpreter-scale, 1));
+  line-height: 1.35;
+  color: #94a3b8;
+}
+
+.interpreter-word__mark {
+  background: transparent;
+  color: #e0e7ff;
+  font-weight: 700;
+  box-shadow: inset 0 -2px 0 #818cf8;
+}
+
+/* Older taps: smaller and dimmed text (≥ 4.5:1 on #111a33), never opacity. */
+.interpreter-word + .interpreter-word {
+  padding-top: 8px;
+  border-top: 1px solid #1e293b;
+}
+
+.interpreter-word + .interpreter-word .interpreter-word__sk {
+  font-size: calc(18px * var(--interpreter-scale, 1));
+  color: #cbd5e1;
+}
+
+.interpreter-word + .interpreter-word .interpreter-word__en {
+  font-size: calc(15px * var(--interpreter-scale, 1));
+  color: #a5b4fc;
+}
+
+.interpreter-word + .interpreter-word .interpreter-word__sentence {
+  display: none;
 }
 
 /* While he reads, the side column is his reader; the list and the tips stay

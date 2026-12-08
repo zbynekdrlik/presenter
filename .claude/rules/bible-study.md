@@ -264,9 +264,9 @@ preparation (the sermon views are in `sermon-prep.md`).
 - **Cross-references come once, whole (`limit=500`)** when the verse sheet opens, so the button can say
   `Odkazy (N)`; ten show first, the rest is local. URL: `v=16&s=odkazy`, not the spec's `x=`: a sheet
   over the selection like the others.
-- **A row's tap and add use the translation of the text it shows** (`fallbackTranslation`): Joel 2:28
-  opens the KJV from the SEB, which has no such verse. Only the NLT stays itself. A reference across
-  chapters has no add button: a sermon passage stays in one chapter.
+- **A row's tap and add use the translation of the text it shows** (`fallbackTranslation`): a verse
+  the translation has no exact counterpart of opens the KJV. Only the NLT stays itself. A reference
+  across chapters has no add button: a sermon passage stays in one chapter.
 
 ## Word sheet and Strong's view (#851 S5, `pages/study/{markup_view,word_sheet,strongs_view}.rs`)
 
@@ -304,10 +304,20 @@ preparation (the sermon views are in `sermon-prep.md`).
   `total` follows the scope.
 - **Cross-references never call a remote API.** The NLT reads the KJV's text and says so with
   `fallbackTranslation`: ten rows would spend ten of 500 daily requests and fail whole with the API.
-- **A verse a translation lacks comes from the KJV, never clamped:** Joel 2:28 is 3:1 in the SEB, whose
-  chapter 2 ends at 27, so a clamp shows a wrong verse under a true-looking label (1,337 rows in SEB and
-  SEVP). Only the KJV's own gap keeps a place inside the chapter (3 John 15 → 14). Only a range's END is
-  clamped. A range leaving the book reads to the book's end; only the label shows the other book.
+- **Cross-references are KJV-numbered, the reader is not (#1053):** `study_crossrefs` asks with
+  `Numbering::kjv_place` (SEB Joel 4:8 → KJV 3:8, SEB Ps 51:3 → KJV 51:1, a title verse → KJV verse 1)
+  and places every target through `renumbered` (`Numbering::exact`): KJV Joel 2:28-32 = SEB "Joel 3:1-5"
+  from the SEB's own text, KJV Ps 60:1 = SEB 60:1-3 (title + verse). The UI never maps: it asks with
+  the reader's numbers and opens what the server answers. `study_places.md` has the mapping's shapes.
+  The asked verse uses the CLAMPING map on purpose: a verse past the KJV chapter's end (a split of its
+  last verse) asks that last verse's list, never an empty one.
+- **A verse with no exact counterpart comes from the KJV, never clamped:** a clamp shows a wrong verse
+  under a true-looking label (pre-#1053: 1,337 rows in SEB and SEVP). The exact mapping answers `None`
+  where the place-chip mapping would clamp (a join or split no count locates, a chapter the translation
+  lacks), and the row then reads the KJV under its KJV numbers. Only the KJV's own gap keeps a place
+  inside the chapter (3 John 15 → 14). Only a range's END is clamped (an end without an exact
+  counterpart keeps the KJV's numbers). A range leaving the book reads to the book's end; only the label
+  shows the other book. E2E: Acts 2:17 → SEB "Joel 3:1" opens `slk-seb:JOL.3`; SEB Ps 51:3 lists Acts 3:19.
 - **A chapter the translation lacks answers 200 with no verses**, `prev`/`next` still move on (Joel 4
   exists in the SEB and not in the KJV, so the KJV is no judge of what exists); 404 = unknown translation
   or book. `BookScope` is the one scope parser (`all|ot|nt|<BOOK>`).

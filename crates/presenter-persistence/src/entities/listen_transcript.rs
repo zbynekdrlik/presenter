@@ -18,6 +18,9 @@ pub struct Model {
     pub language: Option<String>,
     /// `YYYY-MM-DD`, the server's local date when the row was written.
     pub service_date: String,
+    /// The Slovak translation (#852, migration
+    /// `m20261208_000001_listen_transcript_translation`), NULL = none.
+    pub translation: Option<String>,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]

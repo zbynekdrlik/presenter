@@ -305,8 +305,12 @@ async fn migration_moves_existing_scenes_into_the_default_preset_keeping_the_loo
     db.execute_unprepared("PRAGMA foreign_keys = ON")
         .await
         .unwrap();
-    let all = Migrator::migrations().len() as u32;
-    Migrator::up(&db, Some(all - 1)).await.unwrap();
+    // Every migration BEFORE the presets one (a later migration may follow it).
+    let before = Migrator::migrations()
+        .iter()
+        .position(|m| m.name() == "m20261202_000001_stream_presets")
+        .unwrap() as u32;
+    Migrator::up(&db, Some(before)).await.unwrap();
     let ts = "2026-12-01T00:00:00+00:00";
     db.execute_unprepared(&format!(
         "INSERT INTO stream_outputs (slug, name, created_at, updated_at) \

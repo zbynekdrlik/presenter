@@ -1,5 +1,6 @@
 mod book_scope;
 mod canonical;
+pub mod kjv_numbering;
 pub mod markup;
 pub mod places;
 mod presentation;

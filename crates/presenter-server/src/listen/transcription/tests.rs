@@ -530,6 +530,7 @@ fn token(text: &str, start_ms: u64, is_final: bool) -> AsrToken {
         is_final,
         language: Some("en".to_string()),
         is_translation: false,
+        untranslated: false,
     }
 }
 

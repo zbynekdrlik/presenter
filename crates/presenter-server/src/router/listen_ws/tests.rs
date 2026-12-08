@@ -29,6 +29,7 @@ fn closed(text: &str) -> ClosedSentence {
         end_ms: 1_000,
         closed_at: at(),
         language: Some("en".into()),
+        translation: None,
     }
 }
 
@@ -92,6 +93,7 @@ async fn the_first_message_is_a_snapshot_with_the_newest_sentences() {
             partial_text: " loved".into(),
             start_ms: Some(0),
             language: None,
+            translation: None,
         }),
         at(),
     );
@@ -137,6 +139,7 @@ async fn sentences_and_tails_follow_in_order() {
         partial_text: " to".into(),
         start_ms: Some(0),
         language: None,
+        translation: None,
     };
     hub.set_tail("guest", Some(tail), at());
     let id = hub.push_sentence("guest", closed("Turn with me to John 3:16."));

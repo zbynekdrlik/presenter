@@ -1,0 +1,6 @@
+{"atAudioMs": 300, "response": {"tokens": [{"text": " He", "is_final": true}, {"text": " removed", "is_final": true}, {"text": " the", "is_final": true}, {"text": " lampstand", "is_final": true}, {"text": ".", "is_final": true}]}}
+{"atAudioMs": 400, "response": {"tokens": [{"text": " Odstránil", "translation_status": "translation"}, {"text": " svietnik.", "translation_status": "translation"}]}}
+{"atAudioMs": 900, "response": {"tokens": [{"text": " The", "is_final": true}, {"text": " viper", "is_final": true}, {"text": " did", "is_final": true}, {"text": " no", "is_final": true}, {"text": " harm"}]}}
+{"atAudioMs": 1000, "response": {"tokens": [{"text": " Zmija", "translation_status": "translation"}, {"text": " neublížila", "translation_status": "translation"}]}}
+{"atAudioMs": 1500, "response": {"tokens": [{"text": " harm", "is_final": true}, {"text": " to", "is_final": true}, {"text": " Paul", "is_final": true}, {"text": ".", "is_final": true}]}}
+{"atAudioMs": 1600, "response": {"tokens": [{"text": " Pavlovi.", "translation_status": "translation"}]}}

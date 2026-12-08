@@ -24,9 +24,49 @@ still unverified. Spec: `docs/superpowers/specs/2026-10-14-sermon-listening-inte
 `language_hints: ["en"]` (since #852 T1: `["sk", "en"]` + `enable_language_identification: true`), `context.general` (domain "Christian church sermon",
 topic "preacher reads and cites Bible books, chapters and verses"),
 `context.terms` (the 66 English book names from the resolver table, Christian
-terms, today's prepared references, today's šepkár source terms). No
-translation. Endpoint detection off unless `PRESENTER_LISTEN_SONIOX_ENDPOINT_DELAY_MS`
+terms, today's prepared references, today's šepkár source terms). Since
+#852 tap-a-word (owner 08.12.2026): `translation: {"type": "one_way",
+"target_language": "sk"}` unless `PRESENTER_LISTEN_SONIOX_TRANSLATION=off`.
+Endpoint detection off unless `PRESENTER_LISTEN_SONIOX_ENDPOINT_DELAY_MS`
 is set.
+
+### Translation into Slovak (measured 2026-12-08, #852)
+
+Docs read 2026-12-08: `docs.soniox.com/stt/rt/real-time-translation`,
+`/translation/stt-translation`, `/stt/api-reference/websocket-api`. A translated
+token carries `translation_status: "translation"`, `language: "sk"`,
+`source_language: "en"` and NO `start_ms` / `end_ms`; spoken tokens carry
+`translation_status: "original"`. The docs say only that translations "follow
+their spoken tokens" and are "not 1-to-1 mapped"; they do not say whether a
+translation token can be non-final, nor how it meets `finalize`. So it was
+measured: two live probes from dev2 (key through sudo into the child env only,
+never printed), the production config + translation, 150 s and 170 s of an
+English guest sermon at 1× real time (`~/.claude/work-products/presenter/852-soniox-translate/`,
+never committed):
+
+| Finding | Value |
+|---|---|
+| Final originals vs translations | strictly alternating runs (179 + 106 runs, never two runs of one kind in a row, no response holds both) |
+| A run = | a clause ending at `,` `.` `?` `:` (e.g. "Are you glad for all the folks" / "watching online right now?") |
+| Translation after its originals | ~50 ms (one response later) |
+| Non-final translation tokens | none (0 of 1 104 tokens in probe 1) |
+| `finalize` | the last run's translation arrives BEFORE `<fin>` |
+| Quality | e.g. "Are you glad to be in God's house today?" → "Tešíte sa, že ste dnes v Božom dome?" |
+
+So a segment = the final originals since the last translation token; the
+assembler (core `listen/transcript.rs`) gives each sentence the translations of
+every segment that touched it. No word alignment exists and none is guessed.
+**[unverified]** what Slovak speech gets (the probe was English only): a token
+already in the target language may come back as `none` or as a translation of
+itself. A `none` token joins no segment, so its sentence never waits; a
+self-translation is aligned like any other. A segment belongs to one
+connection: a reconnect or rollover ends it without its translation (a dead
+connection's translation never comes, a draining one's late one is dropped).
+**Price:** the owner's figure (08.12.2026) is about $0.18 per hour with
+translation vs $0.12 without; soniox.com/pricing says in one FAQ answer that
+translation is included and in another that it is billed by token usage. Every
+transcribed handheld carries it, so `PRESENTER_LISTEN_SONIOX_TRANSLATION=off`
+is the switch when it costs too much.
 
 ### Measured (spec §22.2, 2026-11-14, 1.0× real-time replay on dev2)
 

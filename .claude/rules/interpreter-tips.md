@@ -99,7 +99,7 @@ paths:
   reference word or a name, capitalised words that are not the sentence's first word). Portrait
   tablet: `display: contents` on the side column puts tips / transcript / places (or the reader) / numbers in one grid,
   the tips fold with `interpreter-tips-collapse` (shown only there). The TV shows 2 closed sentences +
-  the open one. The EN / EN+SK / SK toggle is NOT built: no Slovak suggestion exists in the data yet
+  the open one. The EN / EN+SK / SK toggle is NOT built and will not be (ROZHODNUTÉ 07.12.2026: the column stays English; the Slovak comes only on a tapped word, `interpreter-words.md`)
   (spec §22.10).
 - **Tips area:** keyed `<For>` by id (tips are immutable). Highlight = `data-new` fixed at mount + a
   CSS animation (no timer). Swipe = pointer events with `touch-action: pan-y`; the card captures the

@@ -49,11 +49,13 @@ Plan: `docs/superpowers/plans/2026-11-14-listen-c3-soniox.md`. Provider facts, m
 - **The key goes only in the upgrade's `Authorization: Bearer` header** — never the deprecated
   `api_key` config field, never a log, `Debug`, status or error text (C3-3 / C3-5 below).
 - **The config is the measured one** (`stt-rt-v6`, `pcm_s16le` 16 kHz mono, the `context` of spec
-  §22.3, no translation, endpoint detection OFF unless `PRESENTER_LISTEN_SONIOX_ENDPOINT_DELAY_MS` is
+  §22.3, endpoint detection OFF unless `PRESENTER_LISTEN_SONIOX_ENDPOINT_DELAY_MS` is
   set) plus, since #852 T1 (owner 28.11.2026), `language_hints: ["sk", "en"]` +
   `enable_language_identification: true` (docs `stt/concepts/language-identification`: every token
   carries `language`; never `language_hints_strict` — the language is what we learn). A change to it
-  is a measured decision (C3-10 / the owner), never a tweak.
+  is a measured decision (C3-10 / the owner), never a tweak. Since 08.12.2026 (#852 tap-a-word, the
+  main's decision, measured): `translation: {"type": "one_way", "target_language": "sk"}` unless
+  `PRESENTER_LISTEN_SONIOX_TRANSLATION=off` — its rules: `.claude/rules/interpreter-words.md`.
 - **The numbers** (`listen/soniox/machine.rs` consts, each pinned by a test): lazy connect on the first
   voiced frame (> −50 dBFS) with a 1 s pre-roll; gate after 10 s without voice → ONE `finalize`, then
   keepalives; park after 5 min gated (empty TEXT frame = end), the next voice reconnects without
