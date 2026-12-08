@@ -1,0 +1,154 @@
+/**
+ * #1048 — Bible places on `/ui/study`: a place name in a verse is marked, a tap
+ * opens its sheet (map, how sure the location is, the source line, the photo's
+ * author) at its own URL, Back closes it. The owner's example: 2 Sam 8:1,
+ * Meteg-Amma. Map tiles and the Wikimedia photo are external: they are served a
+ * blank PNG here, so the test needs no internet and the console stays clean.
+ * Nothing here reaches a wall (T11).
+ */
+import { test, expect, type BrowserContextOptions, type Page } from "@playwright/test";
+import {
+  assertNoHorizontalOverflow,
+  deriveTestConfig,
+  PHONE_390,
+  refreshDevData,
+  startTestServer,
+  stopServer,
+  type ServerHandle,
+} from "./support";
+import { expectChapter, finish, openStudy, verse } from "./study-support";
+
+test.describe.configure({ timeout: 180_000 });
+
+let serverHandle: ServerHandle | undefined;
+let baseURL = "";
+
+test.beforeAll(async ({}, testInfo) => {
+  const cfg = deriveTestConfig(testInfo);
+  baseURL = cfg.baseURL;
+  await refreshDevData(cfg.dbUrl);
+  serverHandle = await startTestServer(cfg.port, cfg.dbUrl, cfg.oscPort);
+});
+
+test.afterAll(async () => {
+  await stopServer(serverHandle);
+  serverHandle = undefined;
+});
+
+const DESKTOP: BrowserContextOptions = { viewport: { width: 1280, height: 900 } };
+const SEB_2SA_8 = "/ui/study?t=slk-seb&p=2SA.8";
+const KJV_2SA_8 = "/ui/study?t=eng-kjv&p=2SA.8";
+const METEG = "a0a52ec";
+const BLANK_PNG = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=",
+  "base64",
+);
+
+/** The map's tiles and the photo: counted, answered with a blank PNG. */
+async function serveExternalImages(page: Page, asked: string[]): Promise<void> {
+  await page.route(/^https:\/\/(server\.arcgisonline\.com|commons\.wikimedia\.org)\//, (route) => {
+    asked.push(route.request().url());
+    return route.fulfill({ status: 200, contentType: "image/png", body: BLANK_PNG });
+  });
+}
+
+const mark = (page: Page) =>
+  verse(page, 1).locator(`[data-role="bible-place"][data-place="${METEG}"]`);
+const sheet = (page: Page) => page.locator('[data-role="place-sheet"]');
+
+async function expectPlaceSheet(page: Page, asked: string[]): Promise<void> {
+  await expect(sheet(page)).toHaveAttribute("data-state", "ready");
+  await expect(sheet(page).locator(".study-sheet__title")).toHaveText("Meteg-Amma");
+  await expect(sheet(page).locator('[data-role="place-kind"]')).toHaveText(
+    "mesto · spomína sa raz",
+  );
+  const map = sheet(page).locator('[data-role="place-map"]');
+  await expect(map).toHaveAttribute("data-map-state", "ready");
+  await expect(map.locator(".leaflet-control-attribution")).toContainText("Esri");
+  await expect(map.locator(".leaflet-tooltip").first()).toContainText("Meteg-Amma?");
+  expect(asked.some((url) => url.includes("World_Shaded_Relief/MapServer/tile/"))).toBe(true);
+  await expect(sheet(page).locator('[data-role="place-confidence"]')).toHaveAttribute(
+    "data-sure",
+    "false",
+  );
+  await expect(sheet(page).locator('[data-role="place-confidence"]')).toContainText(
+    "poloha neistá",
+  );
+  await expect(sheet(page).locator('[data-role="place-facts"] li').first()).toHaveText(
+    "Iné meno pre: Gát",
+  );
+  await expect(sheet(page).locator('[data-role="place-photo-credit"]')).toHaveText(
+    "Foto: Ori~, Wikimedia Commons",
+  );
+  await expect(sheet(page).locator('[data-role="place-source"]')).toHaveText(
+    "Zdroj polohy: OpenBible.info (CC BY 4.0)",
+  );
+  await expect(sheet(page).locator('[data-role="place-verse"]')).toHaveCount(1);
+  await expect(mark(page)).toHaveAttribute("data-active", "true");
+}
+
+test("phone: tap Meteg-Ammu in 2 Sam 8:1 → its sheet with the map, Back closes it", async ({
+  browser,
+}) => {
+  const asked: string[] = [];
+  const opened = await openStudy(browser, baseURL, PHONE_390, SEB_2SA_8, "slk-seb:2SA.8", async (page) => {
+    await serveExternalImages(page, asked);
+  });
+  const { page } = opened;
+  await expect(mark(page)).toHaveText("Meteg-Ammu");
+  await expect(mark(page)).toHaveCSS("text-decoration-style", "dotted");
+
+  await mark(page).tap();
+  await expect(page).toHaveURL(new RegExp(`s=miesto-${METEG}`));
+  // Leaflet is loaded only now, as its own file, never inside the wasm.
+  await expect(page.locator('script[data-role="leaflet-js"]')).toHaveAttribute(
+    "src",
+    "/ui/study/map/leaflet.js",
+  );
+  await expectPlaceSheet(page, asked);
+  await assertNoHorizontalOverflow(page);
+
+  await page.goBack();
+  await expect(sheet(page)).toHaveCount(0);
+  await expect(page).not.toHaveURL(/s=miesto/);
+  await expect(mark(page)).not.toHaveAttribute("data-active", "true");
+  await expectChapter(page, "slk-seb:2SA.8");
+  await finish(opened);
+});
+
+test("desktop: the sheet is a panel beside the text, its link reopens it, a verse chip reads it", async ({
+  browser,
+}) => {
+  const asked: string[] = [];
+  const opened = await openStudy(
+    browser,
+    baseURL,
+    DESKTOP,
+    `${SEB_2SA_8}&s=miesto-${METEG}`,
+    "slk-seb:2SA.8",
+    async (page) => {
+      await serveExternalImages(page, asked);
+    },
+  );
+  const { page } = opened;
+  await expectPlaceSheet(page, asked);
+  const box = await sheet(page).boundingBox();
+  expect(box?.x ?? 0).toBeGreaterThan(DESKTOP.viewport!.width / 2);
+
+  // A verse naming the place opens it in the reader, the verse highlighted.
+  await sheet(page).locator('[data-role="place-verse"]').first().click();
+  await expect(sheet(page)).toHaveCount(0);
+  await expectChapter(page, "slk-seb:2SA.8");
+  await expect(verse(page, 1)).toHaveAttribute("data-selected", "true");
+
+  // The KJV marks its own spelling of the same place.
+  await page.goto(KJV_2SA_8);
+  await expectChapter(page, "eng-kjv:2SA.8");
+  await expect(mark(page)).toHaveText("Metheg-ammah");
+  await mark(page).click();
+  await expect(sheet(page)).toHaveAttribute("data-state", "ready");
+  await expect(sheet(page).locator(".study-sheet__title")).toHaveText("Meteg-Amma");
+  await sheet(page).locator('[data-role="study-sheet-close"]').click();
+  await expect(sheet(page)).toHaveCount(0);
+  await finish(opened);
+});

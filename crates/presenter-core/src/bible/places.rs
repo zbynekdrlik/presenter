@@ -1,0 +1,396 @@
+//! Bible places for the study reader (#1048): the generated table
+//! `data/places/places.json` (OpenBible.info geocoding, CC BY 4.0) and the rule
+//! that finds a place's name in a verse.
+//!
+//! The rule is the generator's (`scripts/dev/gen_study_places.py`, `find`): a
+//! Slovak stem matches at the start of a word, case-sensitive, and the rest of
+//! the word must be one of the table's `endings` (or nothing); an exact form and
+//! an English (KJV) form must be the whole word. Only the places of the verse's
+//! chapter are tried, those listing the verse itself first: a translation may
+//! number verses differently, the chapter rarely changes.
+
+use std::collections::{HashMap, HashSet};
+
+use serde::{Deserialize, Serialize};
+
+/// One fact of the dataset, put into Slovak by the generator's templates.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlaceFact {
+    pub text: String,
+    /// The identification's score reaches the dataset's "high confidence" (500).
+    pub sure: bool,
+}
+
+/// A Wikimedia Commons photo and its author.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlacePhoto {
+    pub url: String,
+    pub page: String,
+    pub credit: String,
+    #[serde(default)]
+    pub caption: String,
+}
+
+/// One place of the table.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlaceRecord {
+    /// The dataset's id, `a` + six hex digits.
+    pub id: String,
+    /// The Slovak name (the English one when no Slovak form was found).
+    pub name: String,
+    pub english: String,
+    /// "mesto", "územie", "hora", ….
+    pub kind: String,
+    #[serde(default)]
+    pub sk: Vec<String>,
+    #[serde(default)]
+    pub sk_exact: Vec<String>,
+    #[serde(default)]
+    pub en: Vec<String>,
+    /// `2SA.8.1`, the dataset's (English) numbering.
+    #[serde(default)]
+    pub verses: Vec<String>,
+    #[serde(default)]
+    pub facts: Vec<PlaceFact>,
+    /// `[longitude, latitude]` of the likeliest location.
+    #[serde(default)]
+    pub lonlat: Option<[f64; 2]>,
+    /// The likeliest location reaches "high confidence".
+    #[serde(default)]
+    pub sure: Option<bool>,
+    #[serde(default)]
+    pub radius: Option<u32>,
+    /// The modern site's name.
+    #[serde(default)]
+    pub today: Option<String>,
+    #[serde(default)]
+    pub photo: Option<PlacePhoto>,
+}
+
+#[derive(Debug, Deserialize)]
+struct PlaceTable {
+    endings: Vec<String>,
+    places: Vec<PlaceRecord>,
+}
+
+/// Which forms of a place a translation's text holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PlaceLanguage {
+    Slovak,
+    English,
+}
+
+impl PlaceLanguage {
+    /// `slk-seb` → Slovak, `eng-kjv` → English; other languages have no forms.
+    pub fn of_translation(code: &str) -> Option<Self> {
+        match code.split('-').next()? {
+            "slk" => Some(Self::Slovak),
+            "eng" => Some(Self::English),
+            _ => None,
+        }
+    }
+}
+
+/// A place named in a verse: the word as the text spells it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlaceMention {
+    pub id: String,
+    pub word: String,
+}
+
+/// A place's verse in the dataset's numbering.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlaceVerse {
+    pub book_code: String,
+    pub chapter: u16,
+    pub verse: u16,
+}
+
+/// `2SA.8.1`.
+pub fn parse_place_verse(raw: &str) -> Option<PlaceVerse> {
+    let mut parts = raw.split('.');
+    let book_code = parts.next()?.to_string();
+    let chapter = parts.next()?.parse().ok()?;
+    let verse = parts.next()?.parse().ok()?;
+    parts.next().is_none().then_some(PlaceVerse {
+        book_code,
+        chapter,
+        verse,
+    })
+}
+
+/// A chapter's places: (place, the chapter's verses that list it).
+type ChapterPlaces = Vec<(usize, HashSet<u16>)>;
+
+/// The table, indexed by chapter.
+#[derive(Debug, Default)]
+pub struct PlaceIndex {
+    endings: HashSet<String>,
+    places: Vec<PlaceRecord>,
+    by_id: HashMap<String, usize>,
+    /// (book, chapter) → (place, the chapter's verses that list it).
+    by_chapter: HashMap<(String, u16), ChapterPlaces>,
+}
+
+impl PlaceIndex {
+    pub fn parse(json: &str) -> Result<Self, serde_json::Error> {
+        let table: PlaceTable = serde_json::from_str(json)?;
+        let mut index = Self {
+            endings: table.endings.into_iter().collect(),
+            ..Self::default()
+        };
+        for (at, place) in table.places.into_iter().enumerate() {
+            let mut chapters: HashMap<(String, u16), HashSet<u16>> = HashMap::new();
+            for verse in place.verses.iter().filter_map(|raw| parse_place_verse(raw)) {
+                chapters
+                    .entry((verse.book_code, verse.chapter))
+                    .or_default()
+                    .insert(verse.verse);
+            }
+            for (key, verses) in chapters {
+                index.by_chapter.entry(key).or_default().push((at, verses));
+            }
+            index.by_id.insert(place.id.clone(), at);
+            index.places.push(place);
+        }
+        Ok(index)
+    }
+
+    pub fn len(&self) -> usize {
+        self.places.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.places.is_empty()
+    }
+
+    pub fn place(&self, id: &str) -> Option<&PlaceRecord> {
+        self.by_id.get(id).map(|&at| &self.places[at])
+    }
+
+    /// The places a verse names, each once, in the order of the text.
+    pub fn mentions(
+        &self,
+        language: PlaceLanguage,
+        (book, chapter, verse): (&str, u16, u16),
+        text: &str,
+    ) -> Vec<PlaceMention> {
+        let Some(candidates) = self.by_chapter.get(&(book.to_string(), chapter)) else {
+            return Vec::new();
+        };
+        let mut ordered: Vec<&(usize, HashSet<u16>)> = candidates.iter().collect();
+        // The places listing this very verse first, then the dataset's order.
+        ordered.sort_by_key(|(at, verses)| (!verses.contains(&verse), *at));
+        let mut found: Vec<PlaceMention> = Vec::new();
+        for word in words(text) {
+            let hit = ordered
+                .iter()
+                .map(|(at, _)| &self.places[*at])
+                .find(|place| self.names(place, language, word));
+            if let Some(place) = hit {
+                if !found.iter().any(|m| m.id == place.id && m.word == word) {
+                    found.push(PlaceMention {
+                        id: place.id.clone(),
+                        word: word.to_string(),
+                    });
+                }
+            }
+        }
+        found
+    }
+
+    fn names(&self, place: &PlaceRecord, language: PlaceLanguage, word: &str) -> bool {
+        match language {
+            PlaceLanguage::English => place.en.iter().any(|form| form == word),
+            PlaceLanguage::Slovak => {
+                place.sk_exact.iter().any(|form| form == word)
+                    || place.sk.iter().any(|stem| {
+                        word.strip_prefix(stem.as_str())
+                            .is_some_and(|rest| rest.is_empty() || self.endings.contains(rest))
+                    })
+            }
+        }
+    }
+}
+
+/// The words of a text: letters, with inner hyphens (`Meteg-Ammu`). The
+/// generator's `WORD` pattern.
+pub fn words(text: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    let mut start: Option<usize> = None;
+    let mut chars = text.char_indices().peekable();
+    while let Some((at, c)) = chars.next() {
+        let joins = c == '-'
+            && start.is_some()
+            && chars.peek().is_some_and(|(_, next)| next.is_alphabetic());
+        if c.is_alphabetic() || joins {
+            start.get_or_insert(at);
+            continue;
+        }
+        if let Some(from) = start.take() {
+            out.push(&text[from..at]);
+        }
+    }
+    if let Some(from) = start {
+        out.push(&text[from..]);
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const TABLE: &str = r#"{
+      "source": "test",
+      "endings": ["a", "u", "om", "ou"],
+      "places": [
+        {"id": "a0a52ec", "name": "Meteg-Amma", "english": "Metheg-ammah", "kind": "mesto",
+         "sk": ["Meteg-Amm", "Meteg-amm"], "skExact": [], "en": ["Metheg-ammah"],
+         "verses": ["2SA.8.1"], "facts": [{"text": "Iné meno pre: Gát", "sure": false}],
+         "lonlat": [34.84694, 31.69972], "sure": false},
+        {"id": "a18873f", "name": "Gát", "english": "Gath", "kind": "mesto",
+         "sk": [], "skExact": ["Gát", "Gátu"], "en": ["Gath"],
+         "verses": ["2SA.8.5", "1SA.17.4"]},
+        {"id": "a0000aa", "name": "Gáta", "english": "Gatha", "kind": "mesto",
+         "sk": [], "skExact": ["Gát"], "en": [], "verses": ["2SA.8.1"]}
+      ]
+    }"#;
+
+    fn index() -> PlaceIndex {
+        PlaceIndex::parse(TABLE).expect("the test table parses")
+    }
+
+    #[test]
+    fn a_declined_slovak_form_names_its_place() {
+        let found = index().mentions(
+            PlaceLanguage::Slovak,
+            ("2SA", 8, 1),
+            "Potom Dávid porazil Filištíncov, pokoril ich a odobral im Meteg-Ammu.",
+        );
+        assert_eq!(
+            found,
+            vec![PlaceMention {
+                id: "a0a52ec".into(),
+                word: "Meteg-Ammu".into()
+            }]
+        );
+    }
+
+    #[test]
+    fn the_roh_spelling_and_the_kjv_form_match_too() {
+        let index = index();
+        let roh = index.mentions(
+            PlaceLanguage::Slovak,
+            ("2SA", 8, 1),
+            "A Dávid vzal mesto Meteg-amma z ruky Filištínov.",
+        );
+        assert_eq!(roh[0].word, "Meteg-amma");
+        let kjv = index.mentions(
+            PlaceLanguage::English,
+            ("2SA", 8, 1),
+            "and David took Metheg-ammah out of the hand of the Philistines.",
+        );
+        assert_eq!(kjv[0].id, "a0a52ec");
+    }
+
+    #[test]
+    fn an_unknown_ending_or_a_lower_case_word_is_no_name() {
+        let index = index();
+        for text in ["Meteg-Ammovci", "meteg-ammu", "Meteg-Amm-x"] {
+            let found = index.mentions(PlaceLanguage::Slovak, ("2SA", 8, 1), text);
+            assert!(found.is_empty(), "{text}");
+        }
+    }
+
+    #[test]
+    fn only_the_chapters_places_are_tried() {
+        let found = index().mentions(
+            PlaceLanguage::Slovak,
+            ("2SA", 9, 1),
+            "odobral im Meteg-Ammu",
+        );
+        assert!(found.is_empty());
+    }
+
+    #[test]
+    fn a_place_listing_the_verse_wins_a_shared_form() {
+        let index = index();
+        // Verse 1 lists the other "Gát"; verse 5 lists Gath.
+        let one = index.mentions(PlaceLanguage::Slovak, ("2SA", 8, 1), "do Gát.");
+        assert_eq!(one[0].id, "a0000aa");
+        let five = index.mentions(PlaceLanguage::Slovak, ("2SA", 8, 5), "do Gát.");
+        assert_eq!(five[0].id, "a18873f");
+    }
+
+    #[test]
+    fn a_name_twice_in_a_verse_is_one_mention() {
+        let found = index().mentions(PlaceLanguage::Slovak, ("2SA", 8, 5), "Gát a Gátu a Gát");
+        assert_eq!(found.len(), 2);
+        assert_eq!(found[0].word, "Gát");
+        assert_eq!(found[1].word, "Gátu");
+    }
+
+    #[test]
+    fn languages_come_from_the_translation_code() {
+        assert_eq!(
+            PlaceLanguage::of_translation("slk-seb"),
+            Some(PlaceLanguage::Slovak)
+        );
+        assert_eq!(
+            PlaceLanguage::of_translation("eng-nlt"),
+            Some(PlaceLanguage::English)
+        );
+        assert_eq!(PlaceLanguage::of_translation("ces-csp"), None);
+    }
+
+    #[test]
+    fn words_keep_inner_hyphens_only() {
+        assert_eq!(
+            words("im Meteg-Ammu. -x a- b"),
+            vec!["im", "Meteg-Ammu", "x", "a", "b"]
+        );
+    }
+
+    #[test]
+    fn a_place_verse_parses_three_parts_only() {
+        assert_eq!(
+            parse_place_verse("2SA.8.1"),
+            Some(PlaceVerse {
+                book_code: "2SA".into(),
+                chapter: 8,
+                verse: 1
+            })
+        );
+        assert_eq!(parse_place_verse("2SA.8"), None);
+        assert_eq!(parse_place_verse("2SA.8.1.2"), None);
+    }
+
+    #[test]
+    fn the_committed_table_parses_and_finds_the_owners_example() {
+        let json = include_str!("../../../../data/places/places.json");
+        let index = PlaceIndex::parse(json).expect("data/places/places.json parses");
+        assert!(index.len() > 900, "{} places", index.len());
+        let place = index
+            .place("a0a52ec")
+            .expect("Metheg-ammah is in the table");
+        assert_eq!(place.name, "Meteg-Amma");
+        assert_eq!(place.sure, Some(false));
+        let found = index.mentions(
+            PlaceLanguage::Slovak,
+            ("2SA", 8, 1),
+            "Potom Dávid porazil Filištíncov, pokoril ich a odobral im Meteg-Ammu.",
+        );
+        assert!(
+            found
+                .iter()
+                .any(|m| m.id == "a0a52ec" && m.word == "Meteg-Ammu"),
+            "{found:?}"
+        );
+    }
+}

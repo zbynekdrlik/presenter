@@ -20,6 +20,8 @@ mod hit;
 mod long_press;
 mod markup_view;
 mod nav;
+mod place_map;
+mod place_sheet;
 mod reader;
 mod results;
 mod scroll;
@@ -71,6 +73,7 @@ use favourites::{FavouriteSheet, Favourites, TranslationsSheet};
 use field::StudyField;
 use header::StudyHeader;
 use history::HistorySheet;
+use place_sheet::PlaceSheet;
 use reader::{ChapterBar, Reader};
 use results::{fetch_search, SearchResults};
 use scroll::ScrollPlan;
@@ -699,6 +702,7 @@ pub fn StudyPage() -> impl IntoView {
         Some(StudySheet::AddToSermon) => view! { <AddToSermonSheet s=s /> }.into_any(),
         Some(StudySheet::CrossRefs) => view! { <CrossRefSheet s=s /> }.into_any(),
         Some(StudySheet::Word) => view! { <WordSheet s=s /> }.into_any(),
+        Some(StudySheet::Place(number)) => view! { <PlaceSheet s=s number=number /> }.into_any(),
         Some(StudySheet::Bookmarks(folder)) => {
             view! { <BookmarksSheet s=s folder=folder /> }.into_any()
         }

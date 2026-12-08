@@ -495,6 +495,7 @@ pub fn build_router(state: AppState) -> Router {
         // `/bible/study/identity`); static `/today` wins over `/{id}`; #915 bookmarks.
         .merge(bible::sermons::routes())
         .merge(bible::study::routes())
+        .merge(bible::places::routes())
         .merge(bible::bookmarks::routes());
     // #915: the reader of every request (Access token / remembered device),
     // inside the request log so its lines carry the request span.

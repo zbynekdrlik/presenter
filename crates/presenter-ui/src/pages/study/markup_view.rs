@@ -7,10 +7,12 @@ use leptos::prelude::*;
 use presenter_core::bible::{MarkupSegment, SegmentKind};
 use wasm_bindgen::JsCast;
 
-use super::{word_sheet, Study};
+use super::{place_sheet, word_sheet, Study};
 use crate::state::session;
-use crate::state::study::StudyVerse;
+use crate::state::study::{place_number, StudyVerse};
+use crate::state::study_places::{place_pieces, PlacePiece};
 use crate::state::study_word::{WordPlace, KEY_NUMBERS};
+use presenter_core::bible::places::PlaceMention;
 
 const WORD: &str = "[data-role=\"study-word\"]";
 const BADGE: &str = "[data-role=\"study-strongs-badge\"]";
@@ -52,18 +54,58 @@ fn text_selected() -> bool {
         .is_some_and(|selection| !selection.is_collapsed())
 }
 
+/// A verse's place names (#1048) and the place whose sheet is open.
+#[derive(Clone, Copy)]
+struct Marks<'a> {
+    places: &'a [PlaceMention],
+    open: Memo<Option<u32>>,
+}
+
+/// `text` with every place name a dotted, tappable span.
+fn marked(text: &str, marks: Marks<'_>) -> AnyView {
+    if marks.places.is_empty() {
+        return text.to_string().into_any();
+    }
+    place_pieces(text, marks.places)
+        .into_iter()
+        .map(|piece| match piece {
+            PlacePiece::Text(text) => text.to_string().into_any(),
+            PlacePiece::Place { word, id } => {
+                let number = place_number(id);
+                let open = marks.open;
+                view! {
+                    <span
+                        class="study-bplace"
+                        data-role="bible-place"
+                        data-place=id.to_string()
+                        role="button"
+                        tabindex="0"
+                        data-active=move || {
+                            (number.is_some() && open.get() == number).then_some("true")
+                        }
+                    >
+                        {word.to_string()}
+                    </span>
+                }
+                .into_any()
+            }
+        })
+        .collect_view()
+        .into_any()
+}
+
 fn word_view(
     verse: u16,
     token: usize,
     segment: &MarkupSegment,
-    numbers: bool,
+    (numbers, marks): (bool, Marks<'_>),
     active: Memo<Option<usize>>,
 ) -> AnyView {
-    let text = segment.text.clone();
+    let text = marked(&segment.text, marks);
     let printed = if segment.italic {
         view! { <i>{text}</i> }.into_any()
     } else {
-        text.into_any()
+        text
     };
     let badges = numbers.then(|| {
         segment
@@ -127,17 +169,19 @@ fn inline_view(
     verse: u16,
     token: usize,
     segment: &MarkupSegment,
-    numbers: bool,
+    (numbers, marks): (bool, Marks<'_>),
     active: Memo<Option<usize>>,
 ) -> AnyView {
     match segment.kind {
         SegmentKind::Heading => ().into_any(),
         SegmentKind::Note => view! { <Note text=segment.text.clone() /> }.into_any(),
         SegmentKind::Text if !segment.strongs.is_empty() => {
-            word_view(verse, token, segment, numbers, active)
+            word_view(verse, token, segment, (numbers, marks), active)
         }
-        SegmentKind::Text if segment.italic => view! { <i>{segment.text.clone()}</i> }.into_any(),
-        SegmentKind::Text => segment.text.clone().into_any(),
+        SegmentKind::Text if segment.italic => {
+            view! { <i>{marked(&segment.text, marks)}</i> }.into_any()
+        }
+        SegmentKind::Text => marked(&segment.text, marks),
     }
 }
 
@@ -173,21 +217,33 @@ pub(super) fn VerseBody(
         })
         .collect_view();
     let text = verse.text;
+    let places = verse.places;
+    let open = place_sheet::open_place(s);
     // A verse renders again when the chip turns: one closure per verse.
     let line = move || {
+        let marks = Marks {
+            places: &places,
+            open,
+        };
         if segments.is_empty() {
-            return text.clone().into_any();
+            return marked(&text, marks);
         }
         let numbers = s.numbers.get();
         segments
             .iter()
             .enumerate()
-            .map(|(token, segment)| inline_view(number, token, segment, numbers, active))
+            .map(|(token, segment)| inline_view(number, token, segment, (numbers, marks), active))
             .collect_view()
             .into_any()
     };
     let on_click = move |ev: web_sys::MouseEvent| {
         if text_selected() || tapped_note(&ev) {
+            return;
+        }
+        // A place name opens its sheet, never a word's or the verse's (#1048).
+        if let Some(number) = place_sheet::tapped_place(&ev) {
+            ev.stop_propagation();
+            place_sheet::open(s, number);
             return;
         }
         let word = tapped_word(s, &ev);
@@ -201,6 +257,11 @@ pub(super) fn VerseBody(
     };
     let on_key = move |ev: web_sys::KeyboardEvent| {
         if !matches!(ev.key().as_str(), "Enter" | " ") {
+            return;
+        }
+        if let Some(number) = place_sheet::tapped_place(&ev) {
+            ev.prevent_default();
+            place_sheet::open(s, number);
             return;
         }
         if let Some(word) = tapped_word(s, &ev) {

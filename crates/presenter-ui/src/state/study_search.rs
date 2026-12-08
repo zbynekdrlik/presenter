@@ -61,6 +61,7 @@ mod tests {
             verse: number,
             text: text.to_string(),
             markup: None,
+            places: Vec::new(),
         }
     }
 

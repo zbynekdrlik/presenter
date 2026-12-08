@@ -554,6 +554,12 @@ jobs:
           python3 -m unittest discover -s scripts/dev -p 'test_gen_bible_book_names.py' -v
           python3 scripts/dev/gen_bible_book_names.py --check
 
+      # #1048: the study places generator's rules, offline (no private modules here).
+      - name: Test the study places generator (#1048)
+        run: |
+          set -euo pipefail
+          python3 -m unittest discover -s scripts/dev -p 'test_gen_study_places.py' -v
+
       # Self-test for the no-panic gate (quality-check.sh section 10 ->
       # scripts/dev/no_panic_check.py). The gate's old rg pattern did not parse, so
       # it never fired and CLAUDE.md's "no unwrap/expect/panic in production code"
@@ -826,6 +832,15 @@ jobs:
           ssh-key: ${{ secrets.BIBLES_DEPLOY_KEY }}
           path: data/bibles-private
           persist-credentials: false
+
+      # #1048: the study's Bible places table is generated from the pinned
+      # OpenBible data, the KJV and the private SEB / Roháček (names only are
+      # committed, never verse text) — a stale committed table fails here.
+      - name: Check generated study places table (#1048)
+        if: matrix.shard == '1/3'
+        run: |
+          set -euo pipefail
+          python3 scripts/dev/gen_study_places.py --check
 
       - name: Install GStreamer runtime libraries
         # apt is ~1 min; a stalled mirror hung release v0.4.310 for 60 min.

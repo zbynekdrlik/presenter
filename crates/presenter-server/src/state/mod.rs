@@ -94,6 +94,7 @@ mod stream_playback;
 mod stream_presets;
 pub(crate) mod study_bookmark_folders;
 pub(crate) mod study_bookmarks;
+pub(crate) mod study_places;
 pub(crate) mod sync;
 #[cfg(test)]
 mod sync_integration_breaker_tests;

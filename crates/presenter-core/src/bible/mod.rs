@@ -1,6 +1,7 @@
 mod book_scope;
 mod canonical;
 pub mod markup;
+pub mod places;
 mod presentation;
 mod reference;
 pub mod resolver;

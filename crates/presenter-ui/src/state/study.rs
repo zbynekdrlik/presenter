@@ -5,6 +5,7 @@
 //! is in `state::study_history`.
 
 use presenter_core::bible::canonical_book_by_code;
+use presenter_core::bible::places::PlaceMention;
 use presenter_core::bible::resolver::{Step, Versification};
 use presenter_core::bible::sermon::translation_short_code;
 use presenter_core::bible::{normalize_strongs, VerseMarkup};
@@ -68,6 +69,19 @@ pub enum StudySheet {
     /// `None` = the default "Kde som skončil" (`s=zalozky`), `Some(id)` one of
     /// the reader's own (`s=zalozky<id>`).
     Bookmarks(Option<i64>),
+    /// A Bible place tapped in the text (#1048): `s=miesto-a0a52ec`, the
+    /// dataset's id held as its number.
+    Place(u32),
+}
+
+/// `a0a52ec` → its number: `a` + six hex digits, the dataset's ids.
+pub fn place_number(id: &str) -> Option<u32> {
+    let hex = id.strip_prefix('a').filter(|hex| hex.len() == 6)?;
+    u32::from_str_radix(hex, 16).ok()
+}
+
+pub fn place_id(number: u32) -> String {
+    format!("a{number:06x}")
 }
 
 impl StudySheet {
@@ -90,6 +104,7 @@ impl StudySheet {
             Self::CrossRefs => "odkazy".to_string(),
             Self::Bookmarks(None) => "zalozky".to_string(),
             Self::Bookmarks(Some(folder)) => format!("zalozky{folder}"),
+            Self::Place(number) => format!("miesto-{}", place_id(number)),
             Self::Word => return None,
         })
     }
@@ -104,6 +119,9 @@ impl StudySheet {
             "odkazy" => Some(Self::CrossRefs),
             "zalozky" => Some(Self::Bookmarks(None)),
             "preklady" => Some(Self::Translations),
+            other if other.starts_with("miesto-") => {
+                place_number(other.strip_prefix("miesto-")?).map(Self::Place)
+            }
             // `pridat` is no sheet of a URL: the passage it adds is gone.
             other if other.starts_with("zalozky") => other
                 .strip_prefix("zalozky")?
@@ -352,6 +370,12 @@ impl StudyRoute {
         let verses = verses.filter(|_| reading);
         // These sheets are about the verses: none, no sheet.
         let sheet = sheet.filter(|sheet| !sheet.needs_verses() || verses.is_some());
+        // A place sits in the text of the reader or of compare.
+        let sheet = sheet.filter(|sheet| {
+            !matches!(sheet, StudySheet::Place(_))
+                || reading
+                || matches!(view, StudyView::Compare { .. })
+        });
         // A word sits in the text of the reader or of compare.
         let word = word_number
             .zip(word_place)
@@ -951,6 +975,9 @@ pub struct StudyVerse {
     /// stays what a copy or a sermon takes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub markup: Option<VerseMarkup>,
+    /// The Bible places the verse names (#1048).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub places: Vec<PlaceMention>,
 }
 
 /// The chapter cache's key and the reader's settle marker: `slk-seb:HEB.11`.
@@ -1111,6 +1138,32 @@ mod tests {
             let route = StudyRoute::parse(query).expect(query);
             assert_eq!((route.sheet, route.word), (None, None), "{query}");
         }
+    }
+
+    #[test]
+    fn a_place_sheet_url_round_trips_in_the_reader_and_compare_only() {
+        let route =
+            StudyRoute::reader("slk-seb", "2SA", 8).with_sheet(Some(StudySheet::Place(0x0a52ec)));
+        let url = route.to_url();
+        assert_eq!(url, "/ui/study?t=slk-seb&p=2SA.8&s=miesto-a0a52ec");
+        assert_eq!(
+            StudyRoute::parse(url.trim_start_matches("/ui/study")),
+            Some(route)
+        );
+        let search =
+            StudyRoute::parse("?view=search&t=slk-seb&q=viera&s=miesto-a0a52ec").expect("a search");
+        assert_eq!(search.sheet, None);
+        for bad in [
+            "miesto-a0a52e",
+            "miesto-b0a52ec",
+            "miesto-azzzzzz",
+            "miesto-",
+        ] {
+            let parsed = StudyRoute::parse(&format!("?t=slk-seb&p=2SA.8&s={bad}"));
+            assert_eq!(parsed.map(|route| route.sheet), Some(None), "{bad}");
+        }
+        assert_eq!(place_id(0x0a52ec), "a0a52ec");
+        assert_eq!(place_number("a0a52ec"), Some(0x0a52ec));
     }
 
     #[test]

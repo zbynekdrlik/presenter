@@ -5,6 +5,7 @@
 use axum::extract::{Path, Query, State};
 use axum::routing::get;
 use axum::{Json, Router};
+use presenter_core::bible::places::PlaceMention;
 use presenter_core::bible::{normalize_strongs, BookScope, LexiconEntry, VerseMarkup};
 use serde::{Deserialize, Serialize};
 use tracing::instrument;
@@ -13,6 +14,7 @@ use super::super::AppError;
 use crate::state::bible_source::study::{
     ChapterPlace, StudyChapter, StudyCrossReference, StudyVerse,
 };
+use crate::state::study_places::verse_places;
 use crate::state::AppState;
 
 const MAX_OCCURRENCES_PAGE: u32 = 100;
@@ -66,14 +68,19 @@ struct StudyVerseDto {
     text: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     markup: Option<VerseMarkup>,
+    /// The Bible places the verse names (#1048).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    places: Vec<PlaceMention>,
 }
 
-impl From<StudyVerse> for StudyVerseDto {
-    fn from(verse: StudyVerse) -> Self {
+impl StudyVerseDto {
+    fn new(translation: &str, (book, chapter): (&str, u16), verse: StudyVerse) -> Self {
+        let places = verse_places(translation, (book, chapter, verse.verse), &verse.text);
         Self {
             verse: verse.verse,
             text: verse.text,
             markup: verse.markup,
+            places,
         }
     }
 }
@@ -94,6 +101,12 @@ struct StudyChapterDto {
 
 impl StudyChapterDto {
     fn new(translation: String, chapter: StudyChapter) -> Self {
+        let at = (chapter.book_code.as_str(), chapter.chapter);
+        let verses = chapter
+            .verses
+            .into_iter()
+            .map(|verse| StudyVerseDto::new(&translation, at, verse))
+            .collect();
         Self {
             translation,
             book_code: chapter.book_code,
@@ -103,7 +116,7 @@ impl StudyChapterDto {
             verse_count: chapter.verse_count,
             prev: chapter.prev.map(Into::into),
             next: chapter.next.map(Into::into),
-            verses: chapter.verses.into_iter().map(Into::into).collect(),
+            verses,
         }
     }
 }

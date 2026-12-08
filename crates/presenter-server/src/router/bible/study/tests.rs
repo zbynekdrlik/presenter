@@ -346,3 +346,33 @@ async fn bible_order_answers_up_to_1000_hits_and_relevance_100() {
     .await;
     assert_eq!(ranked.as_array().map(Vec::len), Some(100));
 }
+
+/// #1048: a verse carries the Bible places it names. Synthetic text, never a
+/// licensed translation's verse.
+#[tokio::test]
+async fn chapter_verses_carry_the_places_they_name() {
+    let state = AppState::in_memory().await.expect("state");
+    let translation = BibleTranslation::new("slk-test", "Test", "sk");
+    let verse = |number: u16, text: &str| {
+        let reference = BibleReference::new_with_code("2 Samuelova", "2SA", 10, 8, number, number)
+            .expect("reference");
+        BiblePassage::new(reference, translation.clone(), text.to_string())
+    };
+    let batch = BibleIngestionBatch::new(
+        translation.clone(),
+        vec![verse(1, "Kráľ vzal Meteg-Ammu."), verse(2, "Bez miesta.")],
+    )
+    .expect("batch");
+    state
+        .repository()
+        .replace_bible_translation_passages(&batch)
+        .await
+        .expect("seed");
+    let app = build_router(state);
+    let uri = "/bible/study/chapter?translation=slk-test&book_code=2SA&chapter=8";
+    let (status, body) = get(&app, uri).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["verses"][0]["places"][0]["id"], "a0a52ec");
+    assert_eq!(body["verses"][0]["places"][0]["word"], "Meteg-Ammu");
+    assert!(body["verses"][1].get("places").is_none(), "{body}");
+}

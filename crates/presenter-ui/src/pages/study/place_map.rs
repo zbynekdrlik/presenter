@@ -1,0 +1,284 @@
+//! The place sheet's map (#1048): Leaflet 1.9.4, served by the server from
+//! `/ui/study/map/` and loaded only when a place sheet first opens, so the
+//! wasm carries none of it. Tiles: Esri World_Shaded_Relief (no modern
+//! labels, max zoom 13), credited in Leaflet's attribution line.
+//!
+//! The container's `data-map-state` (`loading|ready|error`) is the spec's
+//! settle marker.
+
+use js_sys::{Array, Object, Promise, Reflect};
+use leptos::html::Div;
+use leptos::prelude::*;
+use wasm_bindgen::prelude::*;
+use wasm_bindgen_futures::JsFuture;
+
+use crate::utils::window::window;
+
+const LEAFLET_JS: &str = "/ui/study/map/leaflet.js";
+const LEAFLET_CSS: &str = "/ui/study/map/leaflet.css";
+const TILES: &str =
+    "https://server.arcgisonline.com/ArcGIS/rest/services/World_Shaded_Relief/MapServer/tile/{z}/{y}/{x}";
+const ATTRIBUTION: &str = "Mapa &copy; Esri (World Shaded Relief)";
+const MAX_ZOOM: f64 = 13.0;
+/// Jerusalem, for orientation on every other place's map.
+const JERUSALEM: (f64, f64) = (31.7767, 35.2342);
+/// An uncertain place's ring when the data gives no radius.
+const UNSURE_RADIUS_M: f64 = 6000.0;
+
+#[wasm_bindgen]
+extern "C" {
+    /// A Leaflet map.
+    type LeafletMap;
+    /// A Leaflet layer (tiles, a marker, a circle).
+    type LeafletLayer;
+
+    #[wasm_bindgen(catch, js_namespace = L, js_name = map)]
+    fn leaflet_map(element: &web_sys::HtmlElement, options: &Object)
+        -> Result<LeafletMap, JsValue>;
+    #[wasm_bindgen(method, js_name = setView)]
+    fn set_view(this: &LeafletMap, center: &Array, zoom: f64) -> LeafletMap;
+    #[wasm_bindgen(method)]
+    fn remove(this: &LeafletMap);
+
+    #[wasm_bindgen(js_namespace = L, js_name = tileLayer)]
+    fn tile_layer(url: &str, options: &Object) -> LeafletLayer;
+    #[wasm_bindgen(js_namespace = L, js_name = circleMarker)]
+    fn circle_marker(center: &Array, options: &Object) -> LeafletLayer;
+    #[wasm_bindgen(js_namespace = L, js_name = circle)]
+    fn circle(center: &Array, options: &Object) -> LeafletLayer;
+    #[wasm_bindgen(method, js_name = addTo)]
+    fn add_to(this: &LeafletLayer, map: &LeafletMap) -> LeafletLayer;
+    #[wasm_bindgen(method, js_name = bindTooltip)]
+    fn bind_tooltip(this: &LeafletLayer, text: &str, options: &Object) -> LeafletLayer;
+}
+
+/// What the map shows.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct MapPlace {
+    pub name: String,
+    pub lat: f64,
+    pub lon: f64,
+    pub sure: bool,
+    pub radius: Option<u32>,
+}
+
+fn options(pairs: &[(&str, JsValue)]) -> Object {
+    let object = Object::new();
+    for (key, value) in pairs {
+        // Setting a property on a fresh plain object cannot fail.
+        let _ = Reflect::set(&object, &JsValue::from_str(key), value);
+    }
+    object
+}
+
+fn lat_lon(lat: f64, lon: f64) -> Array {
+    Array::of2(&JsValue::from_f64(lat), &JsValue::from_f64(lon))
+}
+
+fn leaflet_loaded() -> bool {
+    Reflect::get(&window(), &JsValue::from_str("L"))
+        .map(|value| !value.is_undefined())
+        .unwrap_or(false)
+}
+
+/// The stylesheet and the script, each added to the page once.
+async fn load_leaflet() -> Result<(), String> {
+    if leaflet_loaded() {
+        return Ok(());
+    }
+    let document = window().document().ok_or("no document")?;
+    let head = document.head().ok_or("no head")?;
+    if document
+        .query_selector("link[data-role=\"leaflet-css\"]")
+        .ok()
+        .flatten()
+        .is_none()
+    {
+        let link = document.create_element("link").map_err(|_| "link")?;
+        let _ = link.set_attribute("rel", "stylesheet");
+        let _ = link.set_attribute("href", LEAFLET_CSS);
+        let _ = link.set_attribute("data-role", "leaflet-css");
+        head.append_child(&link).map_err(|_| "link")?;
+    }
+    let script = match document
+        .query_selector("script[data-role=\"leaflet-js\"]")
+        .ok()
+        .flatten()
+    {
+        Some(script) => script,
+        None => {
+            let script = document.create_element("script").map_err(|_| "script")?;
+            let _ = script.set_attribute("src", LEAFLET_JS);
+            let _ = script.set_attribute("data-role", "leaflet-js");
+            head.append_child(&script).map_err(|_| "script")?;
+            script
+        }
+    };
+    let loaded = Promise::new(&mut |resolve, reject| {
+        let _ = script.add_event_listener_with_callback("load", &resolve);
+        let _ = script.add_event_listener_with_callback("error", &reject);
+    });
+    // A script that finished between the check and the listener: no event.
+    if !leaflet_loaded() {
+        JsFuture::from(loaded)
+            .await
+            .map_err(|_| "Mapu sa nepodarilo načítať.".to_string())?;
+    }
+    if leaflet_loaded() {
+        Ok(())
+    } else {
+        Err("Mapu sa nepodarilo načítať.".to_string())
+    }
+}
+
+fn zoom_for(place: &MapPlace) -> f64 {
+    match place.radius {
+        Some(radius) if radius > 60_000 => 6.0,
+        Some(radius) if radius > 20_000 => 7.0,
+        _ if place.sure => 9.0,
+        _ => 8.0,
+    }
+}
+
+/// Jerusalem as a small dot, for orientation, near a place but not at it.
+fn orientation(map: &LeafletMap, place: &MapPlace) {
+    let (lat, lon) = JERUSALEM;
+    let far = (place.lat - lat).abs() > 0.05 || (place.lon - lon).abs() > 0.05;
+    let near = (place.lat - lat).abs() < 3.0 && (place.lon - lon).abs() < 3.0;
+    if far && near {
+        circle_marker(
+            &lat_lon(lat, lon),
+            &options(&[
+                ("radius", JsValue::from_f64(4.0)),
+                ("color", JsValue::from_str("#1e3a8a")),
+                ("fillColor", JsValue::from_str("#93c5fd")),
+                ("fillOpacity", JsValue::from_f64(1.0)),
+                ("weight", JsValue::from_f64(1.0)),
+            ]),
+        )
+        .add_to(map)
+        .bind_tooltip(
+            "Jeruzalem",
+            &options(&[
+                ("permanent", JsValue::TRUE),
+                ("direction", JsValue::from_str("right")),
+            ]),
+        );
+    }
+}
+
+fn draw(element: &web_sys::HtmlElement, place: &MapPlace) -> Result<LeafletMap, JsValue> {
+    let map = leaflet_map(
+        element,
+        &options(&[
+            ("scrollWheelZoom", JsValue::FALSE),
+            ("attributionControl", JsValue::TRUE),
+        ]),
+    )?;
+    map.set_view(&lat_lon(place.lat, place.lon), zoom_for(place));
+    tile_layer(
+        TILES,
+        &options(&[
+            ("maxZoom", JsValue::from_f64(MAX_ZOOM)),
+            ("attribution", JsValue::from_str(ATTRIBUTION)),
+        ]),
+    )
+    .add_to(&map);
+    let center = lat_lon(place.lat, place.lon);
+    let ring = place
+        .radius
+        .map(f64::from)
+        .or((!place.sure).then_some(UNSURE_RADIUS_M));
+    if let Some(radius) = ring {
+        let mut style = vec![
+            ("radius", JsValue::from_f64(radius)),
+            ("color", JsValue::from_str("#fb923c")),
+            ("weight", JsValue::from_f64(1.5)),
+            ("fillOpacity", JsValue::from_f64(0.15)),
+        ];
+        if !place.sure {
+            style.push(("dashArray", JsValue::from_str("4 4")));
+        }
+        circle(&center, &options(&style)).add_to(&map);
+    }
+    let label = if place.sure {
+        place.name.clone()
+    } else {
+        format!("{}?", place.name)
+    };
+    circle_marker(
+        &center,
+        &options(&[
+            ("radius", JsValue::from_f64(7.0)),
+            ("color", JsValue::from_str("#111111")),
+            ("fillColor", JsValue::from_str("#facc15")),
+            ("fillOpacity", JsValue::from_f64(1.0)),
+            ("weight", JsValue::from_f64(2.0)),
+        ]),
+    )
+    .add_to(&map)
+    .bind_tooltip(
+        &label,
+        &options(&[
+            ("permanent", JsValue::TRUE),
+            ("direction", JsValue::from_str("top")),
+        ]),
+    );
+    orientation(&map, place);
+    Ok(map)
+}
+
+/// The map of one place; removed with the sheet.
+#[component]
+pub(super) fn PlaceMap(place: MapPlace) -> impl IntoView {
+    let node = NodeRef::<Div>::new();
+    let state = RwSignal::new("loading");
+    let held: StoredValue<Option<LeafletMap>, LocalStorage> = StoredValue::new_local(None);
+    let error = RwSignal::new(None::<String>);
+    Effect::new(move |done: Option<bool>| {
+        if done == Some(true) {
+            return true;
+        }
+        let Some(element) = node.get() else {
+            return false;
+        };
+        let place = place.clone();
+        leptos::task::spawn_local(async move {
+            let drawn = match load_leaflet().await {
+                Ok(()) if element.is_connected() => draw(&element, &place)
+                    .map(Some)
+                    .map_err(|err| format!("Mapu sa nepodarilo zobraziť: {err:?}")),
+                Ok(()) => Ok(None),
+                Err(message) => Err(message),
+            };
+            match drawn {
+                Ok(Some(map)) => {
+                    let _ = held.try_set_value(Some(map));
+                    let _ = state.try_set("ready");
+                }
+                Ok(None) => {}
+                Err(message) => {
+                    leptos::logging::log!("study place map: {message}");
+                    let _ = error.try_set(Some(message));
+                    let _ = state.try_set("error");
+                }
+            }
+        });
+        true
+    });
+    on_cleanup(move || {
+        if let Some(Some(map)) = held.try_update_value(Option::take) {
+            map.remove();
+        }
+    });
+    view! {
+        <div class="study-place-map" data-role="place-map" data-map-state=move || state.get()>
+            <div class="study-place-map__canvas" node_ref=node></div>
+            {move || {
+                error
+                    .get()
+                    .map(|message| view! { <p class="study-place-map__error">{message}</p> })
+            }}
+        </div>
+    }
+}
