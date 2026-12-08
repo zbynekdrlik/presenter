@@ -15,6 +15,7 @@ pub use crate::state::study_field::{
     chapter_grid, preview_target, suggest, suggest_unresolved, ChapterGrid, FieldEnter,
     StudySuggest, StudyTarget,
 };
+pub use crate::state::study_places::{place_id, place_number};
 use crate::state::study_word::{normalize_scope, WordPlace, SCOPE_ALL};
 
 /// localStorage / sessionStorage keys (spec §6.1), after `presenter:`.
@@ -72,16 +73,6 @@ pub enum StudySheet {
     /// A Bible place tapped in the text (#1048): `s=miesto-a0a52ec`, the
     /// dataset's id held as its number.
     Place(u32),
-}
-
-/// `a0a52ec` → its number: `a` + six hex digits, the dataset's ids.
-pub fn place_number(id: &str) -> Option<u32> {
-    let hex = id.strip_prefix('a').filter(|hex| hex.len() == 6)?;
-    u32::from_str_radix(hex, 16).ok()
-}
-
-pub fn place_id(number: u32) -> String {
-    format!("a{number:06x}")
 }
 
 impl StudySheet {

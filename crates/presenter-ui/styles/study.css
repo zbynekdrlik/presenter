@@ -2016,7 +2016,7 @@ body[data-shell="phone"] .study-scopes .study-chip {
 }
 
 .study-place__verse {
-  min-height: 32px;
+  min-height: 44px;
   padding: 3px 10px;
   border: 1px solid var(--study-line);
   border-radius: 8px;

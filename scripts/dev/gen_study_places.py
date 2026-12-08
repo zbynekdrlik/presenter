@@ -384,6 +384,26 @@ def score(identification: dict) -> int:
     return int(identification.get("score", {}).get("time_total", 0))
 
 
+# English words that turn a modern name into an English phrase ("near the
+# mouth of the Jordan River", "Church of the Holy Sepulchre"): such a text is
+# not shown in the Slovak sheet. Transliterated Arabic / Hebrew articles
+# (es, el, ed, esh, abu, umm …) are no English words.
+ENGLISH_WORDS = frozenset(
+    "near between of the and or north south east west northeast northwest southeast "
+    "southwest northern southern eastern western mouth road from to in on at area "
+    "region around side part upper lower valley river sea city hills hill plain coast "
+    "shore site ruins probably possibly unknown lake church holy sepulchre mount "
+    "mountain mountains desert brook wilderness island gulf tower temple field well "
+    "springs spring gate pool bay range ridge plateau quarter wall".split()
+)
+
+
+def proper_name(text: str) -> bool:
+    """A place's own name (Tell es Safi, Khirbet Ai), not an English phrase."""
+    words = [w for w in re.split(r"[\s,;()]+", text) if w]
+    return bool(words) and not any(w.lower() in ENGLISH_WORDS for w in words)
+
+
 def translate(description: str, names: dict[str, str], own: tuple[str, str] = ("", "")) -> str | None:
     """A dataset description in Slovak, or None when no template fits."""
     links = TAG.findall(description)
@@ -398,9 +418,17 @@ def translate(description: str, names: dict[str, str], own: tuple[str, str] = ("
     linked = ""
     if links:
         kind, ref, text = links[0]
-        linked = names.get(ref, text) if kind == "ancient" else text
         if kind == "modern" and text == own[0]:
             linked = own[1]
+        elif kind == "ancient":
+            # An ancient place with no Slovak name would put English here.
+            if ref not in names:
+                return None
+            linked = names[ref]
+        elif proper_name(text):
+            linked = text
+        else:
+            return None
     for pattern, template in TEMPLATES:
         match = pattern.match(plain)
         if match:
@@ -508,7 +536,7 @@ def place_row(place: dict, name: str | None, stems: set, kjv: dict, names: dict)
         if radius:
             row["radius"] = int(radius)
         modern = TAG.findall(resolution.get("description", ""))
-        if modern and modern[0][0] == "modern":
+        if modern and modern[0][0] == "modern" and proper_name(modern[0][2]):
             row["today"] = modern[0][2]
         picture = photo(top)
         if picture:

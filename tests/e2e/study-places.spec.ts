@@ -8,7 +8,6 @@
  */
 import { test, expect, type BrowserContextOptions, type Page } from "@playwright/test";
 import {
-  assertNoHorizontalOverflow,
   deriveTestConfig,
   PHONE_390,
   refreshDevData,
@@ -50,6 +49,32 @@ async function serveExternalImages(page: Page, asked: string[]): Promise<void> {
     asked.push(route.request().url());
     return route.fulfill({ status: 200, contentType: "image/png", body: BLANK_PNG });
   });
+}
+
+/**
+ * `assertNoHorizontalOverflow` counts every element past the edge, and Leaflet's
+ * tiles always reach past their map (its container clips them): check the page,
+ * the sheet and the map's own box instead.
+ */
+async function expectSheetFits(page: Page): Promise<void> {
+  const report = await page.evaluate(() => {
+    const width = window.innerWidth;
+    const right = (selector: string) =>
+      document.querySelector(selector)?.getBoundingClientRect().right ?? Number.NaN;
+    const clipped = getComputedStyle(
+      document.querySelector('[data-role="place-map"] .leaflet-container') as Element,
+    ).overflow;
+    return {
+      page: Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) - width,
+      sheet: right('[data-role="place-sheet"]') - width,
+      map: right('[data-role="place-map"]') - width,
+      clipped,
+    };
+  });
+  expect(report.page, "page wider than the viewport").toBeLessThanOrEqual(0);
+  expect(report.sheet, "sheet past the right edge").toBeLessThanOrEqual(1);
+  expect(report.map, "map past the right edge").toBeLessThanOrEqual(1);
+  expect(report.clipped, "Leaflet clips its tiles").toBe("hidden");
 }
 
 const mark = (page: Page) =>
@@ -106,7 +131,7 @@ test("phone: tap Meteg-Ammu in 2 Sam 8:1 → its sheet with the map, Back closes
     "/ui/study/map/leaflet.js",
   );
   await expectPlaceSheet(page, asked);
-  await assertNoHorizontalOverflow(page);
+  await expectSheetFits(page);
 
   await page.goBack();
   await expect(sheet(page)).toHaveCount(0);

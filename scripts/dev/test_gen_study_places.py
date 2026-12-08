@@ -90,6 +90,18 @@ class FactTests(unittest.TestCase):
         for english, slovak in cases.items():
             self.assertEqual(gen.translate(english, names), slovak, english)
 
+    def test_english_phrases_and_untranslated_places_are_left_out(self):
+        self.assertTrue(gen.proper_name("Tell es Safi"))
+        self.assertTrue(gen.proper_name("Khirbet el Maqatir"))
+        self.assertFalse(gen.proper_name("near the mouth of the Jordan River"))
+        self.assertFalse(gen.proper_name("Church of the Holy Sepulchre"))
+        self.assertIsNone(gen.translate('<modern id="m1">road between A and B</modern>', {}))
+        self.assertIsNone(gen.translate('another name for <ancient id="a9">Rome</ancient>', {}))
+        self.assertEqual(
+            gen.translate('<modern id="m1">Jerusalem</modern>', {}, ("Jerusalem", "Jeruzalem")),
+            "Poloha: Jeruzalem",
+        )
+
     def test_an_unknown_template_is_left_out(self):
         self.assertIsNone(gen.translate('north of <modern id="m1">X</modern>', {}))
         self.assertIsNone(gen.translate('between <ancient id="a">A</ancient> and <ancient id="b">B</ancient>', {}))

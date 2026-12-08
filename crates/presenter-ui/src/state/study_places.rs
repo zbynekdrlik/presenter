@@ -7,6 +7,17 @@ use presenter_core::bible::places::{words, PlaceMention};
 /// The verse chips shown before "+ N".
 pub const FIRST_PLACE_VERSES: usize = 12;
 
+/// `a0a52ec` → its number: `a` + six hex digits, the dataset's ids (the
+/// place sheet's URL holds the number, so `StudySheet` stays `Copy`).
+pub fn place_number(id: &str) -> Option<u32> {
+    let hex = id.strip_prefix('a').filter(|hex| hex.len() == 6)?;
+    u32::from_str_radix(hex, 16).ok()
+}
+
+pub fn place_id(number: u32) -> String {
+    format!("a{number:06x}")
+}
+
 /// A piece of a verse's text: plain, or a place name.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PlacePiece<'a> {

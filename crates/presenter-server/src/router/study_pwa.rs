@@ -89,6 +89,27 @@ async fn service_worker() -> impl IntoResponse {
 mod tests {
     use super::*;
 
+    /// The vendored Leaflet stays the npm package's bytes (#1048): a changed
+    /// file must change these on purpose.
+    #[test]
+    fn the_vendored_leaflet_is_the_pinned_release() {
+        use sha2::{Digest, Sha256};
+        let hex = |bytes: &[u8]| {
+            Sha256::digest(bytes)
+                .iter()
+                .map(|b| format!("{b:02x}"))
+                .collect::<String>()
+        };
+        assert_eq!(
+            hex(LEAFLET_JS.as_bytes()),
+            "db49d009c841f5ca34a888c96511ae936fd9f5533e90d8b2c4d57596f4e5641a"
+        );
+        assert_eq!(
+            hex(LEAFLET_CSS.as_bytes()),
+            "a7837102824184820dfa198d1ebcd109ff6d0ff9a2672a074b9a1b4d147d04c6"
+        );
+    }
+
     #[tokio::test]
     async fn leaflet_is_served_for_the_place_sheet() {
         use axum::body::{to_bytes, Body};

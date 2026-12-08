@@ -49,7 +49,7 @@ extern "C" {
     #[wasm_bindgen(method, js_name = addTo)]
     fn add_to(this: &LeafletLayer, map: &LeafletMap) -> LeafletLayer;
     #[wasm_bindgen(method, js_name = bindTooltip)]
-    fn bind_tooltip(this: &LeafletLayer, text: &str, options: &Object) -> LeafletLayer;
+    fn bind_tooltip(this: &LeafletLayer, content: &JsValue, options: &Object) -> LeafletLayer;
 }
 
 /// What the map shows.
@@ -73,6 +73,14 @@ fn options(pairs: &[(&str, JsValue)]) -> Object {
 
 fn lat_lon(lat: f64, lon: f64) -> Array {
     Array::of2(&JsValue::from_f64(lat), &JsValue::from_f64(lon))
+}
+
+/// A tooltip's content as a text node: Leaflet writes a string as HTML.
+fn text_node(text: &str) -> JsValue {
+    window()
+        .document()
+        .map(|document| JsValue::from(document.create_text_node(text)))
+        .unwrap_or_else(|| JsValue::from_str(""))
 }
 
 fn leaflet_loaded() -> bool {
@@ -119,10 +127,10 @@ async fn load_leaflet() -> Result<(), String> {
         let _ = script.add_event_listener_with_callback("error", &reject);
     });
     // A script that finished between the check and the listener: no event.
-    if !leaflet_loaded() {
-        JsFuture::from(loaded)
-            .await
-            .map_err(|_| "Mapu sa nepodarilo načítať.".to_string())?;
+    if !leaflet_loaded() && JsFuture::from(loaded).await.is_err() {
+        // A failed script fires no event again: the next sheet adds a new one.
+        script.remove();
+        return Err("Mapu sa nepodarilo načítať.".to_string());
     }
     if leaflet_loaded() {
         Ok(())
@@ -158,7 +166,7 @@ fn orientation(map: &LeafletMap, place: &MapPlace) {
         )
         .add_to(map)
         .bind_tooltip(
-            "Jeruzalem",
+            &text_node("Jeruzalem"),
             &options(&[
                 ("permanent", JsValue::TRUE),
                 ("direction", JsValue::from_str("right")),
@@ -218,7 +226,7 @@ fn draw(element: &web_sys::HtmlElement, place: &MapPlace) -> Result<LeafletMap, 
     )
     .add_to(&map)
     .bind_tooltip(
-        &label,
+        &text_node(&label),
         &options(&[
             ("permanent", JsValue::TRUE),
             ("direction", JsValue::from_str("top")),

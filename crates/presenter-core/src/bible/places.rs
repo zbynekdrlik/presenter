@@ -180,17 +180,15 @@ impl PlaceIndex {
         (book, chapter, verse): (&str, u16, u16),
         text: &str,
     ) -> Vec<PlaceMention> {
-        let Some(candidates) = self.by_chapter.get(&(book.to_string(), chapter)) else {
+        let ordered = self.candidates(book, chapter, verse);
+        if ordered.is_empty() {
             return Vec::new();
-        };
-        let mut ordered: Vec<&(usize, HashSet<u16>)> = candidates.iter().collect();
-        // The places listing this very verse first, then the dataset's order.
-        ordered.sort_by_key(|(at, verses)| (!verses.contains(&verse), *at));
+        }
         let mut found: Vec<PlaceMention> = Vec::new();
         for word in words(text) {
             let hit = ordered
                 .iter()
-                .map(|(at, _)| &self.places[*at])
+                .map(|&at| &self.places[at])
                 .find(|place| self.names(place, language, word));
             if let Some(place) = hit {
                 if !found.iter().any(|m| m.id == place.id && m.word == word) {
@@ -202,6 +200,41 @@ impl PlaceIndex {
             }
         }
         found
+    }
+
+    /// The places to try, best first: the chapter's places listing this very
+    /// verse, the chapter's others, then the neighbouring chapters' (the
+    /// dataset numbers like the KJV: SEB's Joel 4 is its Joel 3).
+    fn candidates(&self, book: &str, chapter: u16, verse: u16) -> Vec<usize> {
+        let mut ranked: Vec<(u8, usize)> = Vec::new();
+        let near = [
+            (chapter, true),
+            (chapter.saturating_sub(1), false),
+            (chapter.saturating_add(1), false),
+        ];
+        for (at_chapter, own) in near {
+            if !own && at_chapter == chapter {
+                continue;
+            }
+            let Some(places) = self.by_chapter.get(&(book.to_string(), at_chapter)) else {
+                continue;
+            };
+            for (at, verses) in places {
+                let rank = match (own, verses.contains(&verse)) {
+                    (true, true) => 0,
+                    (true, false) => 1,
+                    (false, _) => 2,
+                };
+                ranked.push((rank, *at));
+            }
+        }
+        ranked.sort_unstable();
+        let mut seen = HashSet::new();
+        ranked
+            .into_iter()
+            .map(|(_, at)| at)
+            .filter(|at| seen.insert(*at))
+            .collect()
     }
 
     fn names(&self, place: &PlaceRecord, language: PlaceLanguage, word: &str) -> bool {
@@ -309,13 +342,34 @@ mod tests {
     }
 
     #[test]
-    fn only_the_chapters_places_are_tried() {
-        let found = index().mentions(
-            PlaceLanguage::Slovak,
-            ("2SA", 9, 1),
-            "odobral im Meteg-Ammu",
-        );
-        assert!(found.is_empty());
+    fn only_the_chapters_and_its_neighbours_places_are_tried() {
+        let index = index();
+        let text = "odobral im Meteg-Ammu";
+        // A translation numbering one chapter further still finds it.
+        let next = index.mentions(PlaceLanguage::Slovak, ("2SA", 9, 1), text);
+        assert_eq!(next.first().map(|m| m.id.as_str()), Some("a0a52ec"));
+        let before = index.mentions(PlaceLanguage::Slovak, ("2SA", 7, 1), text);
+        assert_eq!(before.len(), 1);
+        assert!(index
+            .mentions(PlaceLanguage::Slovak, ("2SA", 10, 1), text)
+            .is_empty());
+        assert!(index
+            .mentions(PlaceLanguage::Slovak, ("1SA", 8, 1), text)
+            .is_empty());
+    }
+
+    #[test]
+    fn the_chapters_own_place_beats_a_neighbours_form() {
+        // In 2SA 8 both "Gát" places are the chapter's own; verse 5 lists Gath.
+        // In 2SA 9 both are neighbours and the dataset's order decides.
+        let index = index();
+        let own = index.mentions(PlaceLanguage::Slovak, ("2SA", 8, 5), "do Gát.");
+        assert_eq!(own[0].id, "a18873f");
+        let near = index.mentions(PlaceLanguage::Slovak, ("2SA", 9, 3), "do Gát.");
+        assert_eq!(near[0].id, "a18873f");
+        // A chapter-own place beats a neighbour's: 1SA 17 lists only Gath.
+        let gath = index.mentions(PlaceLanguage::Slovak, ("1SA", 17, 4), "z Gátu");
+        assert_eq!(gath[0].id, "a18873f");
     }
 
     #[test]
