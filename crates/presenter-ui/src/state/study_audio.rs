@@ -192,12 +192,12 @@ mod tests {
             "sk".to_string(),
             vec![
                 AudioVoice {
-                    name: "sk-SK-Chirp3-HD-Kore".into(),
-                    label: "Kore".into(),
+                    name: "Adrian".into(),
+                    label: "Adrian".into(),
                 },
                 AudioVoice {
-                    name: "sk-SK-Chirp3-HD-Charon".into(),
-                    label: "Charon".into(),
+                    name: "Iris".into(),
+                    label: "Iris".into(),
                 },
             ],
         );
@@ -259,12 +259,10 @@ mod tests {
         assert_eq!(parse_speed(None), DEFAULT_SPEED);
         assert!(parse_continue(None));
         assert!(!parse_continue(Some("0")));
-        let mut stored = parse_voices(Some(
-            r#"{"slk-seb":"sk-SK-Chirp3-HD-Charon","slk-roh":"gone"}"#,
-        ));
+        let mut stored = parse_voices(Some(r#"{"slk-seb":"Iris","slk-roh":"gone"}"#));
         assert_eq!(
             chosen_voice(&config(true), "sk", &stored, "slk-seb").as_deref(),
-            Some("sk-SK-Chirp3-HD-Charon")
+            Some("Iris")
         );
         assert_eq!(chosen_voice(&config(true), "sk", &stored, "slk-roh"), None);
         stored.insert("eng-kjv".into(), "x".into());

@@ -210,6 +210,7 @@ pub(super) fn VerseActionsSheet(s: Study) -> impl IntoView {
     // An action that closes the sheet runs once: the close is a history step,
     // so a quick second tap would copy again and step back twice.
     let closing = StoredValue::new(false);
+    audio::reload_config_if_failed(s);
     let title = Signal::derive(move || selection(s).map(|(label, _)| label).unwrap_or_default());
     view! {
         <Sheet s=s role="verse-actions" title=title>

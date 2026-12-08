@@ -117,7 +117,12 @@ async fn serve_file(
 }
 
 /// The response for `path`: 200 (no / ignored range), 206 (one range) or 416.
-async fn file_response(path: &Path, mime: &str, range: Option<&str>) -> Result<Response, AppError> {
+/// Also the study read-aloud's chapter files (#1051).
+pub(super) async fn file_response(
+    path: &Path,
+    mime: &str,
+    range: Option<&str>,
+) -> Result<Response, AppError> {
     let mut file = match tokio::fs::File::open(path).await {
         Ok(file) => file,
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => {

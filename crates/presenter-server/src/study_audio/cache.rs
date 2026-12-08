@@ -100,17 +100,49 @@ impl AudioCache {
         Ok(Some(timing))
     }
 
-    /// A stored recording's bytes, marked as used.
-    pub(crate) fn recording(&self, key: &str) -> io::Result<Option<Vec<u8>>> {
+    /// A stored recording's file, marked as used.
+    pub(crate) fn recording_path(&self, key: &str) -> io::Result<Option<PathBuf>> {
         let mp3 = self.path(key, "mp3");
-        match fs::read(&mp3) {
-            Ok(bytes) => {
-                touch(&mp3)?;
-                Ok(Some(bytes))
-            }
+        match touch(&mp3) {
+            Ok(()) => Ok(Some(mp3)),
             Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(None),
             Err(err) => Err(err),
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn recording(&self, key: &str) -> io::Result<Option<Vec<u8>>> {
+        match self.recording_path(key)? {
+            Some(path) => fs::read(path).map(Some),
+            None => Ok(None),
+        }
+    }
+
+    fn verse_path(&self, key: &str) -> PathBuf {
+        self.dir.join("verses").join(format!("{key}.mp3"))
+    }
+
+    /// A verse already paid for a chapter that did not finish (#1051 review:
+    /// a retry pays only the verses still missing).
+    pub(crate) fn verse_part(&self, key: &str) -> io::Result<Option<Vec<u8>>> {
+        match fs::read(self.verse_path(key)) {
+            Ok(bytes) => Ok(Some(bytes)),
+            Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(err) => Err(err),
+        }
+    }
+
+    pub(crate) fn store_verse_part(&self, key: &str, bytes: &[u8]) -> io::Result<()> {
+        fs::create_dir_all(self.dir.join("verses"))?;
+        write_whole(&self.verse_path(key), bytes)
+    }
+
+    /// The parts of a chapter now stored whole.
+    pub(crate) fn drop_verse_parts(&self, keys: &[String]) -> io::Result<()> {
+        for key in keys {
+            remove_if_there(&self.verse_path(key))?;
+        }
+        Ok(())
     }
 
     /// Stores a chapter (each file written whole, then renamed into place),
@@ -169,9 +201,12 @@ impl AudioCache {
 
     pub(crate) fn usage(&self, month: &str) -> io::Result<Usage> {
         match fs::read_to_string(self.dir.join(USAGE_FILE)) {
-            Ok(text) => Ok(serde_json::from_str::<Usage>(&text)
-                .unwrap_or_default()
-                .of_month(month)),
+            // An unreadable count is no zero: the cap would be bypassed.
+            Ok(text) => serde_json::from_str::<Usage>(&text)
+                .map(|usage| usage.of_month(month))
+                .map_err(|err| {
+                    io::Error::new(io::ErrorKind::InvalidData, format!("usage.json: {err}"))
+                }),
             Err(err) if err.kind() == io::ErrorKind::NotFound => {
                 Ok(Usage::default().of_month(month))
             }
@@ -219,7 +254,7 @@ mod tests {
 
     fn timing() -> ChapterTiming {
         ChapterTiming {
-            voice: "sk-SK-Chirp3-HD-Kore".to_string(),
+            voice: "Adrian".to_string(),
             duration: 1.5,
             characters: 42,
             verses: vec![
@@ -331,6 +366,28 @@ mod tests {
                 characters: 0
             }
         );
+    }
+
+    #[test]
+    fn an_unreadable_count_refuses_instead_of_starting_over() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = AudioCache::new(dir.path().to_path_buf(), 0);
+        fs::write(dir.path().join(USAGE_FILE), "{broken").unwrap();
+        assert_eq!(
+            cache.usage("2026-12").unwrap_err().kind(),
+            io::ErrorKind::InvalidData
+        );
+    }
+
+    #[test]
+    fn verse_parts_wait_for_their_chapter() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = AudioCache::new(dir.path().to_path_buf(), 0);
+        assert_eq!(cache.verse_part(&key(1)).unwrap(), None);
+        cache.store_verse_part(&key(1), b"part").unwrap();
+        assert_eq!(cache.verse_part(&key(1)).unwrap().unwrap(), b"part");
+        cache.drop_verse_parts(&[key(1), key(2)]).unwrap();
+        assert_eq!(cache.verse_part(&key(1)).unwrap(), None);
     }
 
     #[test]

@@ -1,7 +1,7 @@
 //! Soniox Text-to-Speech over REST (`POST /tts`, #1051): the key in the
 //! `Authorization: Bearer` header, never a URL or a log line; the answer is the
-//! MP3 bytes themselves. A 429 (Soniox allows 100 requests a minute) is asked
-//! again after a pause, up to [`RETRIES`] times.
+//! MP3 bytes themselves. A 429 (Soniox allows 100 requests a minute), a 5xx or
+//! a network failure is asked again after a pause, up to [`RETRIES`] times.
 
 use std::time::Duration;
 
@@ -85,41 +85,77 @@ impl TtsClient {
         });
         let mut attempt = 0;
         loop {
-            let response = self
-                .http
-                .post(&self.url)
-                .bearer_auth(&self.key.0)
-                .json(&body)
-                .send()
-                .await
-                .map_err(network)?;
-            let status = response.status();
-            if status.is_success() {
-                let bytes = response.bytes().await.map_err(network)?;
-                return Ok(bytes.to_vec());
-            }
-            let wait = response
-                .headers()
-                .get(reqwest::header::RETRY_AFTER)
-                .and_then(|v| v.to_str().ok())
-                .map(str::to_string);
-            let text = response.text().await.map_err(network)?;
-            if status.as_u16() == 429 && attempt < RETRIES {
-                let pause = retry_pause(wait.as_deref(), attempt);
+            let outcome = self.ask(&body).await;
+            let retry = match &outcome {
+                Err(Attempt::Again(pause, why)) if attempt < RETRIES => {
+                    Some((retry_pause(pause.as_deref(), attempt), why.clone()))
+                }
+                _ => None,
+            };
+            if let Some((pause, why)) = retry {
                 tracing::warn!(
                     target: "presenter::study::audio",
                     attempt = attempt + 1,
                     pause_ms = pause.as_millis() as u64,
-                    "Soniox rate limit, asking again"
+                    reason = %why,
+                    "Soniox did not answer, asking again"
                 );
                 tokio::time::sleep(pause).await;
                 attempt += 1;
                 continue;
             }
-            return Err(TtsError::Status {
-                status: status.as_u16(),
-                message: soniox_message(&text),
-            });
+            return outcome.map_err(Attempt::into_error);
+        }
+    }
+
+    /// One request: the audio, or why not (and whether asking again may help).
+    async fn ask(&self, body: &serde_json::Value) -> Result<Vec<u8>, Attempt> {
+        let response = self
+            .http
+            .post(&self.url)
+            .bearer_auth(&self.key.0)
+            .json(body)
+            .send()
+            .await
+            .map_err(|err| Attempt::Again(None, network(err).to_string()))?;
+        let status = response.status();
+        if status.is_success() {
+            return response
+                .bytes()
+                .await
+                .map(|bytes| bytes.to_vec())
+                .map_err(|err| Attempt::Again(None, network(err).to_string()));
+        }
+        let wait = response
+            .headers()
+            .get(reqwest::header::RETRY_AFTER)
+            .and_then(|v| v.to_str().ok())
+            .map(str::to_string);
+        let text = response.text().await.unwrap_or_default();
+        let error = TtsError::Status {
+            status: status.as_u16(),
+            message: soniox_message(&text),
+        };
+        if status.as_u16() == 429 || status.is_server_error() {
+            Err(Attempt::Again(wait, error.to_string()))
+        } else {
+            Err(Attempt::Final(error))
+        }
+    }
+}
+
+/// One request's failure: worth asking again (rate limit, 5xx, network) or not.
+enum Attempt {
+    /// `Retry-After`, and what happened.
+    Again(Option<String>, String),
+    Final(TtsError),
+}
+
+impl Attempt {
+    fn into_error(self) -> TtsError {
+        match self {
+            Self::Final(error) => error,
+            Self::Again(_, why) => TtsError::Network(why),
         }
     }
 }

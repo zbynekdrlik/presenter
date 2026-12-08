@@ -14,21 +14,24 @@ use std::collections::BTreeMap;
 
 use leptos::prelude::*;
 use presenter_core::bible::resolver::Step;
-use presenter_core::bible::sermon::translation_short_code;
 use wasm_bindgen::closure::Closure;
 use wasm_bindgen::{JsCast, JsValue};
 use web_sys::HtmlMediaElement;
 
-use super::sheet::Sheet;
 use super::{nav, reader, scroll::ScrollPlan, ChapterPlace, Study};
 use crate::api::study_audio::{load_audio_config, load_chapter_audio, AudioConfig, ChapterAudio};
+use crate::state::global_keys::KeyFocus;
 use crate::state::session;
 use crate::state::study::{StudyRoute, StudySheet};
 use crate::state::study_audio::{
     chosen_voice, clock, parse_continue, parse_speed, parse_voices, percent, position_text,
-    speed_label, start_of, step, ticks, unavailable, verse_at, voices_for, voices_text,
-    KEY_CONTINUE, KEY_SPEED, KEY_VOICES, SPEEDS,
+    speed_label, start_of, step, ticks, unavailable, verse_at, KEY_CONTINUE, KEY_SPEED, KEY_VOICES,
 };
+
+mod listen_sheet;
+mod lock_screen;
+pub(super) use listen_sheet::ListenSheet;
+use lock_screen::{install_media_session, media_session, update_lock_screen};
 
 /// The reader's own scrolling pauses the follow for this long (mockup).
 const FOLLOW_PAUSE_MS: f64 = 10_000.0;
@@ -72,6 +75,9 @@ pub(super) struct Player {
     ticket: StoredValue<u32>,
     /// Where to start once the file's length is known.
     seek_to: StoredValue<Option<f64>>,
+    /// The verse the last start asked for: Retry and a voice change read on
+    /// from it while nothing is playing yet.
+    asked: StoredValue<u16>,
     element: StoredValue<Option<HtmlMediaElement>, LocalStorage>,
 }
 
@@ -91,6 +97,7 @@ impl Player {
             touched: StoredValue::new(f64::NEG_INFINITY),
             ticket: StoredValue::new(0),
             seek_to: StoredValue::new(None),
+            asked: StoredValue::new(1),
             element: StoredValue::new_local(None),
         }
     }
@@ -128,6 +135,9 @@ pub(super) fn touched(s: Study) {
 /// Why "Počúvať" cannot read the route's translation (`None` = it can).
 pub(super) fn listen_blocked(s: Study) -> Option<String> {
     let code = s.translation()?;
+    if !reader::chapter_settled(s) {
+        return Some("Načítavam kapitolu…".to_string());
+    }
     let language = s.translations.with(|list| {
         list.iter()
             .find(|t| t.code == code)
@@ -138,15 +148,27 @@ pub(super) fn listen_blocked(s: Study) -> Option<String> {
         .with(|config| unavailable(config.as_ref(), &code, language.as_deref()))
 }
 
-/// Once per page: the settings, the element and its listeners, the lock
-/// screen's buttons, the keys, the follow.
-pub(super) fn install(s: Study) {
+fn load_config(s: Study) {
     leptos::task::spawn_local(async move {
         let answer = load_audio_config()
             .await
             .map_err(|err| err.user_text("Čítanie nahlas"));
         s.audio.config.set(Some(answer));
     });
+}
+
+/// The verse sheet opened: a settings read that failed is asked again.
+pub(super) fn reload_config_if_failed(s: Study) {
+    if s.audio.config.with_untracked(|c| matches!(c, Some(Err(_)))) {
+        s.audio.config.set(None);
+        load_config(s);
+    }
+}
+
+/// Once per page: the settings, the element and its listeners, the lock
+/// screen's buttons, the keys, the follow.
+pub(super) fn install(s: Study) {
+    load_config(s);
     if let Some(media) = create_element(s) {
         s.audio.element.set_value(Some(media));
     }
@@ -265,6 +287,7 @@ fn start(s: Study, place: ChapterPlace, verse: u16) {
         *n = n.wrapping_add(1);
         *n
     });
+    s.audio.asked.set_value(verse);
     s.audio.track.set(Track::Preparing(place.clone()));
     s.audio.verse.set(None);
     s.audio.time.set(0.0);
@@ -356,7 +379,16 @@ fn on_ended(s: Study) {
     );
 }
 
+fn is_loaded(s: Study) -> bool {
+    s.audio
+        .track
+        .with_untracked(|track| matches!(track, Track::Ready(..)))
+}
+
 fn toggle(s: Study) {
+    if !is_loaded(s) {
+        return;
+    }
     let Some(media) = element(s) else {
         return;
     };
@@ -399,6 +431,10 @@ fn close(s: Study) {
     }
     s.audio.track.set(Track::Off);
     s.audio.verse.set(None);
+    if let Some(session) = media_session() {
+        let _ = js_sys::Reflect::set(&session, &"metadata".into(), &JsValue::NULL);
+        let _ = js_sys::Reflect::set(&session, &"playbackState".into(), &"none".into());
+    }
     if nav_sheet_is_listen(s) {
         nav::close_sheet(s);
     }
@@ -457,83 +493,31 @@ fn reading_mark_untracked(s: Study, verse: u16) -> Option<&'static str> {
     leptos::prelude::untrack(|| reading_mark(s, verse))
 }
 
-/// The lock screen's title and buttons (Media Session, where it exists: not
-/// on iOS 12).
-fn media_session() -> Option<JsValue> {
-    let navigator = web_sys::window()?.navigator();
-    let session = js_sys::Reflect::get(&navigator, &"mediaSession".into()).ok()?;
-    (!session.is_undefined() && !session.is_null()).then_some(session)
-}
-
-fn install_media_session(s: Study) {
-    let Some(session) = media_session() else {
-        return;
-    };
-    let Some(set_handler) = js_sys::Reflect::get(&session, &"setActionHandler".into())
-        .ok()
-        .and_then(|f| f.dyn_into::<js_sys::Function>().ok())
-    else {
-        return;
-    };
-    let actions: [(&str, Box<dyn Fn()>); 4] = [
-        ("play", Box::new(move || toggle(s))),
-        ("pause", Box::new(move || toggle(s))),
-        ("previoustrack", Box::new(move || step_verse(s, -1))),
-        ("nexttrack", Box::new(move || step_verse(s, 1))),
-    ];
-    for (name, action) in actions {
-        let closure = Closure::<dyn Fn()>::new(action);
-        // An action a browser does not know throws; the others still work.
-        let _ = set_handler.call2(&session, &name.into(), closure.as_ref());
-        closure.forget();
-    }
-}
-
-fn update_lock_screen(s: Study, verse: u16) {
-    let Some(session) = media_session() else {
-        return;
-    };
-    let Some(place) = s.audio.track.with_untracked(|t| t.place().cloned()) else {
-        return;
-    };
-    let book = s.chapter.with_untracked(|chapter| match chapter {
-        super::Chapter::Ready(shown, text) if *shown == place => text.book.clone(),
-        _ => place.book.clone(),
-    });
-    let init = js_sys::Object::new();
-    let set = |key: &str, value: &str| {
-        let _ = js_sys::Reflect::set(&init, &key.into(), &value.into());
-    };
-    set("title", &format!("{book} {}, verš {verse}", place.chapter));
-    set("artist", "Presenter · štúdium");
-    set("album", &translation_short_code(&place.translation));
-    let Some(constructor) = web_sys::window()
-        .and_then(|w| js_sys::Reflect::get(&w, &"MediaMetadata".into()).ok())
-        .and_then(|c| c.dyn_into::<js_sys::Function>().ok())
-    else {
-        return;
-    };
-    if let Ok(metadata) = js_sys::Reflect::construct(&constructor, &js_sys::Array::of1(&init)) {
-        let _ = js_sys::Reflect::set(&session, &"metadata".into(), &metadata);
-    }
-}
-
-/// Space = pause, ← → = a verse back / on: only while a recording is loaded
-/// and no field has the focus.
+/// Space = pause, ← → = a verse back / on: only while a recording is loaded,
+/// no sheet is open and no field has the focus (Space on a focused button is
+/// the button's).
 fn install_keys(s: Study) {
     let Some(window) = web_sys::window() else {
         return;
     };
     let closure =
         Closure::<dyn Fn(web_sys::KeyboardEvent)>::new(move |ev: web_sys::KeyboardEvent| {
-            let loaded = s
-                .audio
-                .track
-                .with_untracked(|t| matches!(t, Track::Ready(..)));
-            if !loaded || ev.ctrl_key() || ev.meta_key() || ev.alt_key() || typing() {
+            let sheet_open = s.route.with_untracked(|route| route.sheet.is_some());
+            if !is_loaded(s)
+                || sheet_open
+                || ev.ctrl_key()
+                || ev.meta_key()
+                || ev.alt_key()
+                || typing()
+            {
                 return;
             }
-            match ev.key().as_str() {
+            let key = ev.key();
+            // Space on a focused button is the button's (the global-keys rule).
+            if key == " " && crate::utils::keyboard::focus_kind() == KeyFocus::Button {
+                return;
+            }
+            match key.as_str() {
                 " " => toggle(s),
                 "ArrowLeft" => step_verse(s, -1),
                 "ArrowRight" => step_verse(s, 1),
@@ -626,7 +610,13 @@ pub(super) fn PlayerBar(s: Study) -> impl IntoView {
     };
     let retry = move |_| {
         if let Some(place) = p.track.with_untracked(|t| t.place().cloned()) {
-            start(s, place, p.verse.get_untracked().unwrap_or(1));
+            start(
+                s,
+                place,
+                p.verse
+                    .get_untracked()
+                    .unwrap_or_else(|| p.asked.get_value()),
+            );
         }
     };
     view! {
@@ -730,130 +720,5 @@ pub(super) fn PlayerBar(s: Study) -> impl IntoView {
                 </button>
             </div>
         </div>
-    }
-}
-
-fn set_speed(s: Study, speed: f64) {
-    session::set_persistent(KEY_SPEED, &speed.to_string());
-    s.audio.speed.set(speed);
-    if let Some(media) = element(s) {
-        media.set_playback_rate(speed);
-    }
-}
-
-/// Another voice: stored for the translation, and the chapter asked again from
-/// the verse being read.
-fn set_voice(s: Study, translation: String, voice: String) {
-    s.audio.voices.update(|stored| {
-        stored.insert(translation.clone(), voice);
-    });
-    session::set_persistent(KEY_VOICES, &s.audio.voices.with_untracked(voices_text));
-    let place = s.audio.track.with_untracked(|t| t.place().cloned());
-    if let Some(place) = place.filter(|place| place.translation == translation) {
-        let verse = s.audio.verse.get_untracked().unwrap_or(1);
-        start(s, place, verse);
-    }
-}
-
-/// `s=citanie`: speed, voice per translation, the next chapter (mockup 3).
-#[component]
-pub(super) fn ListenSheet(s: Study) -> impl IntoView {
-    let p = s.audio;
-    let translation = Memo::new(move |_| {
-        p.track
-            .with(|t| t.place().map(|place| place.translation.clone()))
-            .or_else(|| s.translation())
-            .unwrap_or_default()
-    });
-    let voices = move || {
-        let code = translation.get();
-        let language = s.translations.with(|list| {
-            list.iter()
-                .find(|t| t.code == code)
-                .map(|t| t.language.clone())
-        });
-        p.config.with(|config| match (config, language) {
-            (Some(Ok(config)), Some(language)) => voices_for(config, &language).to_vec(),
-            _ => Vec::new(),
-        })
-    };
-    let current = move || {
-        p.track.with(|track| match track {
-            Track::Ready(_, audio) => Some(audio.voice.clone()),
-            _ => None,
-        })
-    };
-    let title = Signal::derive(|| "Počúvanie".to_string());
-    view! {
-        <Sheet s=s role="study-listen-sheet" title=title modal=true>
-            <div class="study-listen">
-                <p class="study-listen__label">"Rýchlosť"</p>
-                <div class="study-listen__row">
-                    {SPEEDS
-                        .into_iter()
-                        .map(|speed| {
-                            view! {
-                                <button
-                                    type="button"
-                                    class="study-listen__choice"
-                                    data-role="study-listen-speed"
-                                    data-speed=speed.to_string()
-                                    aria-pressed=move || {
-                                        if (p.speed.get() - speed).abs() < 1e-9 { "true" } else { "false" }
-                                    }
-                                    on:click=move |_| set_speed(s, speed)
-                                >
-                                    {speed_label(speed)}
-                                </button>
-                            }
-                        })
-                        .collect_view()}
-                </div>
-                <p class="study-listen__label">
-                    {move || format!("Hlas pre {}", translation_short_code(&translation.get()))}
-                </p>
-                <div class="study-listen__voices">
-                    {move || {
-                        voices()
-                            .into_iter()
-                            .map(|voice| {
-                                let name = voice.name.clone();
-                                let chosen = name.clone();
-                                view! {
-                                    <button
-                                        type="button"
-                                        class="study-listen__voice"
-                                        data-role="study-listen-voice"
-                                        data-voice=voice.name.clone()
-                                        aria-pressed=move || {
-                                            if current().as_deref() == Some(chosen.as_str()) { "true" } else { "false" }
-                                        }
-                                        on:click=move |_| set_voice(s, translation.get_untracked(), name.clone())
-                                    >
-                                        {voice.label}
-                                    </button>
-                                }
-                            })
-                            .collect_view()
-                    }}
-                </div>
-                <label class="study-listen__toggle">
-                    <input
-                        type="checkbox"
-                        data-role="study-listen-continue"
-                        prop:checked=move || p.keep_going.get()
-                        on:change=move |ev| {
-                            let on = event_target_checked(&ev);
-                            session::set_persistent(KEY_CONTINUE, if on { "1" } else { "0" });
-                            p.keep_going.set(on);
-                        }
-                    />
-                    <span>"Pokračovať ďalšou kapitolou"</span>
-                </label>
-                <p class="study-listen__note">
-                    "Číta umelý hlas (prevod textu na reč). Nahrávka sa raz pripraví a ostáva v kostole na serveri."
-                </p>
-            </div>
-        </Sheet>
     }
 }

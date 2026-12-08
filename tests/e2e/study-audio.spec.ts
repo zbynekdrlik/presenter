@@ -128,23 +128,38 @@ test("phone: Počúvať reads from the tapped verse, the mark moves on, the next
 });
 
 test("desktop: ⏭, Space, a tap on a verse and the speed; a chapter asked again is not paid again", async ({ browser }) => {
-  const opened = await openStudy(browser, baseURL, DESKTOP, "/ui/study?t=eng-kjv&p=PSA.118", "eng-kjv:PSA.118");
+  const opened = await openStudy(browser, baseURL, DESKTOP, "/ui/study?t=eng-kjv&p=PSA.100", "eng-kjv:PSA.100");
   const { page } = opened;
+  // Psalm 100 (5 verses) is read here first: five requests, then never again.
   const before = asked.length;
+  await startListening(page, 1);
+  expect(asked.length - before).toBe(5);
+  await page.locator('[data-role="study-player-close"]').click();
+  await startListening(page, 2);
+  await expect(reading(page, 2)).toHaveAttribute("data-reading", "now");
+  expect(asked.length - before, "the second play pays nothing").toBe(5);
+  await page.locator('[data-role="study-player-close"]').click();
+  await page.goto("/ui/study?t=eng-kjv&p=PSA.118");
+  await page.waitForSelector('body[data-wasm-ready="true"]', { state: "attached", timeout: 30_000 });
+  await expectChapter(page, "eng-kjv:PSA.118");
   await startListening(page, 3);
-  // Psalm 118 was synthesised by the phone test (or is now): no second payment.
-  const paid = asked.length - before;
-  expect(paid === 0 || paid === 29).toBe(true);
   await expect(reading(page, 3)).toHaveAttribute("data-reading", "now");
   await expect(reading(page, 2)).toHaveAttribute("data-reading", "done");
   await page.locator('[data-role="study-player-next"]').click();
   await expect(reading(page, 4)).toHaveAttribute("data-reading", "now");
   // Space pauses (no field has the focus), again plays.
+  const toggle = page.locator('[data-role="study-player-toggle"]');
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   await page.keyboard.press("Space");
-  await expect(page.locator('[data-role="study-player-toggle"]')).toHaveAttribute("data-playing", "false");
+  await expect(toggle).toHaveAttribute("data-playing", "false");
   await page.keyboard.press("Space");
-  await expect(page.locator('[data-role="study-player-toggle"]')).toHaveAttribute("data-playing", "true");
+  await expect(toggle).toHaveAttribute("data-playing", "true");
+  // Space on the focused ▶ is the button's own press: ONE toggle, not two.
+  await toggle.focus();
+  await page.keyboard.press("Space");
+  await expect(toggle).toHaveAttribute("data-playing", "false");
+  await page.keyboard.press("Space");
+  await expect(toggle).toHaveAttribute("data-playing", "true");
   // A tap on a verse while its chapter is read reads from there.
   await verse(page, 12).locator(".study-verse__text").click();
   await expect(reading(page, 12)).toHaveAttribute("data-reading", "now");

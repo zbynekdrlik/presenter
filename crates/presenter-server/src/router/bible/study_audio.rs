@@ -12,17 +12,16 @@
 //!   for the other site (with the file above: the peer copy). Both read only
 //!   the cache: 404 when it has none, never a synthesis.
 
-use axum::body::Body;
 use axum::extract::{Path, State};
-use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
-use axum::response::{IntoResponse, Response};
+use axum::http::{header, HeaderMap, StatusCode};
+use axum::response::Response;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use tracing::instrument;
 
-use super::super::stream_playback::{parse_range, ByteRange};
+use super::super::stream_playback::file_response;
 use super::super::AppError;
 use crate::state::study_audio::AudioRefusal;
 use crate::state::AppState;
@@ -174,13 +173,13 @@ async fn file(
     let Some(key) = name.strip_suffix(".mp3") else {
         return Err(AppError::not_found("Nahrávka neexistuje"));
     };
-    let bytes = state
+    let path = state
         .study_audio_recording(key)
         .await
         .map_err(|err| AppError::new(audio_status(&err), anyhow::anyhow!(err.to_string())))?
         .ok_or_else(|| AppError::not_found("Nahrávka neexistuje"))?;
     let range = headers.get(header::RANGE).and_then(|v| v.to_str().ok());
-    Ok(ranged(bytes, range))
+    file_response(&path, "audio/mpeg", range).await
 }
 
 #[instrument(skip_all)]
@@ -194,53 +193,4 @@ async fn timing(
         .map_err(|err| AppError::new(audio_status(&err), anyhow::anyhow!(err.to_string())))?
         .map(Json)
         .ok_or_else(|| AppError::not_found("Nahrávka neexistuje"))
-}
-
-/// 200, 206 for one range, 416 past the end.
-fn ranged(bytes: Vec<u8>, range: Option<&str>) -> Response {
-    let len = bytes.len() as u64;
-    let (status, start, end) = match parse_range(range, len) {
-        ByteRange::Full => (StatusCode::OK, 0, len.saturating_sub(1)),
-        ByteRange::Partial { start, end } => (StatusCode::PARTIAL_CONTENT, start, end),
-        ByteRange::Unsatisfiable => {
-            let mut response = StatusCode::RANGE_NOT_SATISFIABLE.into_response();
-            set(
-                &mut response,
-                header::CONTENT_RANGE,
-                &format!("bytes */{len}"),
-            );
-            set(&mut response, header::ACCEPT_RANGES, "bytes");
-            return response;
-        }
-    };
-    let body = if len == 0 {
-        Vec::new()
-    } else {
-        bytes[start as usize..=end as usize].to_vec()
-    };
-    let count = body.len();
-    let mut response = (status, Body::from(body)).into_response();
-    set(&mut response, header::CONTENT_TYPE, "audio/mpeg");
-    set(&mut response, header::CONTENT_LENGTH, &count.to_string());
-    set(&mut response, header::ACCEPT_RANGES, "bytes");
-    // The key names the text and the voice: the bytes behind it never change.
-    set(
-        &mut response,
-        header::CACHE_CONTROL,
-        "private, max-age=86400",
-    );
-    if status == StatusCode::PARTIAL_CONTENT {
-        set(
-            &mut response,
-            header::CONTENT_RANGE,
-            &format!("bytes {start}-{end}/{len}"),
-        );
-    }
-    response
-}
-
-fn set(response: &mut Response, name: header::HeaderName, value: &str) {
-    if let Ok(value) = HeaderValue::from_str(value) {
-        response.headers_mut().insert(name, value);
-    }
 }

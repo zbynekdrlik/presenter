@@ -61,6 +61,19 @@ credit), voice **Adrian** for every translation (owner pick).
   (0,8 / 1,0 / 1,2 / 1,5, `study.audioSpeed`), voice per translation (`study.audioVoices`, a change
   asks the chapter again from the verse read). Media Session (lock screen title + ⏮ ⏭) where it
   exists, not on iOS 12. Keys Space / ← → only while a recording is loaded and no field has focus.
+- **Review fixes (round 1):** the synthesis runs as its own `tokio::spawn` task (a dropped request
+  still counts and stores what Soniox billed; `chapter(self: &Arc<Self>)`), every paid verse part is
+  stored at once under `verses/` (a chapter that failed half way pays only the missing verses next
+  time; the parts go once the chapter is stored), 5xx / network are asked again like a 429, the joined
+  file leads with a Xing frame + TOC (`mp3::seekable`: a browser seeks right even if Soniox's MP3
+  were VBR), an unreadable `usage.json` refuses instead of counting from 0, the peer is asked outside
+  the synthesis lock (≤ 64 MB answer). UI: Space on a focused button is the button's
+  (`utils::keyboard::focus_kind`, shared with the operator), no key while a sheet is open, the lock
+  screen's ▶ only for a loaded recording, ✕ clears its metadata, Retry / a voice change read on from
+  the verse asked, a failed settings read is asked again when the verse sheet opens.
+- **Auto-continue on a locked iPad (iOS 12):** the next chapter is a NEW file (and maybe a fresh
+  synthesis); iOS 12 may not start it with the screen locked. Accepted: no prefetch of the next
+  chapter (it could pay for a chapter nobody hears). Android Chrome continues.
 - **E2E:** `study-audio.spec.ts` (a node fake Soniox answering 30 silent MPEG-2 frames = 0.72 s per
   verse, `PRESENTER_STUDY_TTS_URL` + a fake key + a fresh `PRESENTER_STUDY_TTS_DIR`, so a retry pays
   again), `study-audio-off.spec.ts` (no key). `support.ts` defaults the URL to a dead loopback.

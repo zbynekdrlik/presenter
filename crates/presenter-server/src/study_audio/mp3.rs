@@ -95,13 +95,7 @@ fn header(bytes: &[u8]) -> Option<FrameHeader> {
 
 /// Is this frame the encoder's Xing / Info / VBRI header (no audio)?
 fn is_info_frame(frame: &[u8], header: FrameHeader) -> bool {
-    let side_info = match (header.mpeg1, header.mono) {
-        (true, true) => 17,
-        (true, false) => 32,
-        (false, true) => 9,
-        (false, false) => 17,
-    };
-    let at = 4 + if header.crc { 2 } else { 0 } + side_info;
+    let at = 4 + if header.crc { 2 } else { 0 } + side_info(header);
     let tag = |offset: usize| frame.get(offset..offset + 4);
     matches!(tag(at), Some(b"Xing" | b"Info")) || tag(36) == Some(b"VBRI")
 }
@@ -129,12 +123,22 @@ pub(crate) fn audio_frames(answer: &[u8]) -> Result<Mp3Audio, Mp3Error> {
     let mut samples = 0_u64;
     let mut sample_rate = 0_u32;
     let mut at = 0;
+    let mut resyncing = false;
     while at + 4 <= rest.len() {
         let Some(found) = header(&rest[at..]).filter(|h| at + h.length <= rest.len()) else {
             at += 1;
+            resyncing = true;
             continue;
         };
-        let frame = &rest[at..at + found.length];
+        // After skipped bytes a sync may be a chance match in the junk: only
+        // a frame followed by another frame (or the end) counts.
+        let end = at + found.length;
+        if resyncing && end != rest.len() && header(&rest[end..]).is_none() {
+            at += 1;
+            continue;
+        }
+        resyncing = false;
+        let frame = &rest[at..end];
         if !is_info_frame(frame, found) {
             if sample_rate != 0 && sample_rate != found.sample_rate {
                 return Err(Mp3Error::RateMismatch(sample_rate, found.sample_rate));
@@ -180,6 +184,72 @@ pub(crate) fn join(verses: Vec<Mp3Audio>) -> Result<(Vec<f64>, Mp3Audio), Mp3Err
         return Err(Mp3Error::NoFrames);
     }
     Ok((starts, joined))
+}
+
+/// Side-information bytes of a Layer III frame.
+fn side_info(header: FrameHeader) -> usize {
+    match (header.mpeg1, header.mono) {
+        (true, true) => 17,
+        (true, false) => 32,
+        (false, true) => 9,
+        (false, false) => 17,
+    }
+}
+
+/// Where each frame of plain joined frames starts.
+fn frame_offsets(bytes: &[u8]) -> Vec<usize> {
+    let mut offsets = Vec::new();
+    let mut at = 0;
+    while let Some(found) = bytes.get(at..).and_then(header) {
+        offsets.push(at);
+        at += found.length;
+    }
+    offsets
+}
+
+/// The joined chapter as a file a browser can seek in: a Xing header frame
+/// (frame count, byte count, a 100-entry table of contents) before the audio.
+/// Without it a browser seeks by a bitrate guess, which is only right for a
+/// constant-bitrate stream; the verse starts stay exact either way (the header
+/// carries no audio and every reader skips it).
+pub(crate) fn seekable(joined: &Mp3Audio) -> Vec<u8> {
+    let offsets = frame_offsets(&joined.bytes);
+    let Some(first) = joined.bytes.get(..4).and_then(header) else {
+        return joined.bytes.clone();
+    };
+    let side = side_info(first);
+    let payload = 4 + side + 4 + 4 + 4 + 4 + 100;
+    let (b0, b1, b2, b3) = (
+        joined.bytes[0],
+        joined.bytes[1] | 1,
+        joined.bytes[2],
+        joined.bytes[3],
+    );
+    // The smallest bitrate whose frame holds the payload (no CRC, no padding).
+    let Some((frame, length)) = (1_u8..15).find_map(|index| {
+        let candidate = [b0, b1, (index << 4) | (b2 & 0x0C), b3];
+        header(&candidate)
+            .filter(|h| h.length >= payload)
+            .map(|h| (candidate, h.length))
+    }) else {
+        return joined.bytes.clone();
+    };
+    let total = length + joined.bytes.len();
+    let mut out = Vec::with_capacity(total);
+    out.extend_from_slice(&frame);
+    out.extend(std::iter::repeat_n(0_u8, side));
+    out.extend_from_slice(b"Xing");
+    out.extend_from_slice(&7_u32.to_be_bytes());
+    out.extend_from_slice(&(offsets.len() as u32).to_be_bytes());
+    out.extend_from_slice(&(total as u32).to_be_bytes());
+    for percent in 0..100_usize {
+        let index = percent * offsets.len() / 100;
+        let byte = offsets.get(index).map_or(joined.bytes.len(), |o| *o) + length;
+        out.push(((byte * 256) / total).min(255) as u8);
+    }
+    out.resize(length, 0);
+    out.extend_from_slice(&joined.bytes);
+    out
 }
 
 /// `count` silent MPEG-2 Layer III frames, 24 kHz mono 32 kbps
@@ -272,6 +342,37 @@ mod tests {
         assert!((starts[2] - 1.8).abs() < 1e-9);
         assert!((joined.seconds() - 2.04).abs() < 1e-9);
         assert_eq!(joined.bytes.len(), 85 * 96);
+    }
+
+    #[test]
+    fn a_false_sync_in_junk_does_not_swallow_frames() {
+        // A stray sync word whose "frame" would run over the real next frame.
+        let mut answer = vec![0x00, 0xFF, 0xF3, 0x44, 0xC0, 0x01];
+        answer.extend(silent_frames(3));
+        let audio = audio_frames(&answer).unwrap();
+        assert_eq!(audio.samples, 3 * 576);
+        assert_eq!(audio.bytes, silent_frames(3));
+    }
+
+    #[test]
+    fn the_seekable_file_leads_with_a_xing_table_and_keeps_its_length() {
+        let joined = audio_frames(&silent_frames(250)).unwrap();
+        let file = seekable(&joined);
+        // MPEG-2 mono: "Xing" after 4 header + 9 side-information bytes.
+        assert_eq!(&file[13..17], b"Xing");
+        assert_eq!(u32::from_be_bytes(file[17..21].try_into().unwrap()), 7);
+        assert_eq!(u32::from_be_bytes(file[21..25].try_into().unwrap()), 250);
+        assert_eq!(
+            u32::from_be_bytes(file[25..29].try_into().unwrap()) as usize,
+            file.len()
+        );
+        let toc = &file[29..129];
+        assert!(toc.windows(2).all(|pair| pair[0] <= pair[1]));
+        assert!(toc[0] < 20 && toc[99] > 240, "{toc:?}");
+        // Every reader drops the header: the audio and its length are unchanged.
+        let read = audio_frames(&file).unwrap();
+        assert_eq!(read.samples, joined.samples);
+        assert_eq!(read.bytes, joined.bytes);
     }
 
     #[test]

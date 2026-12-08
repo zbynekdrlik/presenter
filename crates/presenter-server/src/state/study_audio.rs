@@ -40,8 +40,8 @@ impl AppState {
     pub(crate) async fn study_audio_recording(
         &self,
         key: &str,
-    ) -> Result<Option<Vec<u8>>, StudyAudioError> {
-        self.bible.study_audio.recording(key).await
+    ) -> Result<Option<std::path::PathBuf>, StudyAudioError> {
+        self.bible.study_audio.recording_path(key).await
     }
 
     /// The recording of a chapter (synthesised now when it is not cached).

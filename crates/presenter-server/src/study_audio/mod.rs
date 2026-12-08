@@ -17,17 +17,18 @@ mod client;
 pub(crate) mod config;
 pub(crate) mod mp3;
 mod peer;
+mod synth;
 #[cfg(test)]
 mod tests;
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 use std::time::Instant;
 
-use futures_util::stream::{self, StreamExt};
 use sha2::{Digest, Sha256};
 use thiserror::Error;
 
-use cache::{AudioCache, ChapterTiming, Usage, VerseStart};
+use cache::{AudioCache, ChapterTiming, Usage};
 use client::TtsClient;
 use config::{StudyAudioConfig, NOT_CONFIGURED};
 
@@ -177,16 +178,18 @@ impl StudyAudio {
         }
     }
 
-    /// The chapter's recording: from the cache, else synthesised now.
+    /// The chapter's recording: from this site's cache, else the peer's, else
+    /// synthesised now. The synthesis runs as its own task: a phone that locks
+    /// or a tunnel that times out the request never throws away verses Soniox
+    /// already billed (they are counted and stored either way).
     pub(crate) async fn chapter(
-        &self,
+        self: &Arc<Self>,
         source: ChapterSource,
         asked_voice: Option<&str>,
     ) -> Result<ChapterAudio, StudyAudioError> {
-        let client = self
-            .client
-            .as_ref()
-            .ok_or_else(|| StudyAudioError::Off(NOT_CONFIGURED.to_string()))?;
+        if self.client.is_none() {
+            return Err(StudyAudioError::Off(NOT_CONFIGURED.to_string()));
+        }
         let voice = self.voice(&source.language, asked_voice)?;
         let verses: Vec<VerseText> = source
             .verses
@@ -201,13 +204,32 @@ impl StudyAudio {
         if let Some(found) = self.cached(&key).await? {
             return Ok(found);
         }
+        // Outside the synthesis lock: a slow peer never holds up other chapters.
+        if let Some(found) = self.copy_from_peer(&source, &key).await {
+            return Ok(found);
+        }
+        let me = Arc::clone(self);
+        tokio::spawn(async move { me.fill(source, voice, verses, key).await })
+            .await
+            .map_err(|err| StudyAudioError::Store(err.to_string()))?
+    }
+
+    /// One synthesis at a time; the cache is read again under the lock, so a
+    /// second phone asking the same chapter waits and pays nothing.
+    async fn fill(
+        &self,
+        source: ChapterSource,
+        voice: String,
+        verses: Vec<VerseText>,
+        key: String,
+    ) -> Result<ChapterAudio, StudyAudioError> {
         let _turn = self.synthesis.lock().await;
         if let Some(found) = self.cached(&key).await? {
             return Ok(found);
         }
-        if let Some(found) = self.copy_from_peer(&source, &key).await {
-            return Ok(found);
-        }
+        let Some(client) = self.client.as_ref() else {
+            return Err(StudyAudioError::Off(NOT_CONFIGURED.to_string()));
+        };
         self.synthesize(client, &source, &voice, verses, key).await
     }
 
@@ -303,91 +325,6 @@ impl StudyAudio {
         }))
     }
 
-    async fn synthesize(
-        &self,
-        client: &TtsClient,
-        source: &ChapterSource,
-        voice: &str,
-        verses: Vec<VerseText>,
-        key: String,
-    ) -> Result<ChapterAudio, StudyAudioError> {
-        let started = Instant::now();
-        let characters: u64 = verses.iter().map(|v| v.text.chars().count() as u64).sum();
-        let month = Self::month();
-        let cache = self.cache.clone();
-        let usage = blocking(move || cache.usage(&month)).await?;
-        let cap = self.config.monthly_chars;
-        if usage.characters.saturating_add(characters) > cap {
-            tracing::warn!(
-                target: "presenter::study::audio",
-                translation = %source.translation,
-                book = %source.book_code,
-                chapter = source.chapter,
-                characters,
-                used = usage.characters,
-                cap,
-                outcome = "cap",
-                "chapter not synthesised: the monthly cap"
-            );
-            return Err(StudyAudioError::Cap {
-                used: usage.characters,
-                cap,
-            });
-        }
-        let results: Vec<(u64, Result<mp3::Mp3Audio, String>)> = stream::iter(verses.clone())
-            .map(|verse| async move { read_verse(client, &verse, &source.language, voice).await })
-            .buffered(PARALLEL_VERSES)
-            .collect()
-            .await;
-        let billed: u64 = results.iter().map(|(billed, _)| billed).sum();
-        self.count(usage, billed).await;
-        let outcome = finish(&verses, voice, characters, results);
-        let ms = started.elapsed().as_millis() as u64;
-        let (mp3_bytes, timing) = match outcome {
-            Ok(done) => done,
-            Err(message) => {
-                tracing::warn!(
-                    target: "presenter::study::audio",
-                    translation = %source.translation,
-                    book = %source.book_code,
-                    chapter = source.chapter,
-                    voice,
-                    characters = billed,
-                    ms,
-                    outcome = "failed",
-                    error = %message,
-                    "chapter synthesis failed"
-                );
-                return Err(StudyAudioError::Provider(message));
-            }
-        };
-        let cache = self.cache.clone();
-        let stored_key = key.clone();
-        let stored_timing = timing.clone();
-        let evicted =
-            blocking(move || cache.store(&stored_key, &mp3_bytes, &stored_timing)).await?;
-        tracing::info!(
-            target: "presenter::study::audio",
-            translation = %source.translation,
-            book = %source.book_code,
-            chapter = source.chapter,
-            voice,
-            verses = timing.verses.len(),
-            characters,
-            seconds = timing.duration,
-            ms,
-            evicted = evicted.len(),
-            outcome = "synthesised",
-            "chapter synthesised"
-        );
-        log_evicted(&evicted);
-        Ok(ChapterAudio {
-            key,
-            timing,
-            cached: false,
-        })
-    }
-
     /// Adds what Soniox billed to this month's count (a failed write is
     /// logged; the next synthesis counts from the stored value).
     async fn count(&self, usage: Usage, billed: u64) {
@@ -404,77 +341,36 @@ impl StudyAudio {
         }
     }
 
-    /// A stored recording's bytes.
-    pub(crate) async fn recording(&self, key: &str) -> Result<Option<Vec<u8>>, StudyAudioError> {
+    /// A stored recording's file (the router streams it, Range aware).
+    pub(crate) async fn recording_path(
+        &self,
+        key: &str,
+    ) -> Result<Option<std::path::PathBuf>, StudyAudioError> {
         if !cache::is_key(key) {
             return Ok(None);
         }
         let cache = self.cache.clone();
         let key = key.to_string();
+        blocking(move || cache.recording_path(&key)).await
+    }
+
+    #[cfg(test)]
+    pub(crate) async fn recording(&self, key: &str) -> Result<Option<Vec<u8>>, StudyAudioError> {
+        let cache = self.cache.clone();
+        let key = key.to_string();
         blocking(move || cache.recording(&key)).await
+    }
+
+    /// An `Arc`'d service, as `AppState` holds it.
+    #[cfg(test)]
+    pub(crate) fn shared(config: StudyAudioConfig) -> Arc<Self> {
+        Arc::new(Self::new(config))
     }
 
     #[cfg(test)]
     pub(crate) fn cache_dir(&self) -> &std::path::Path {
         self.cache.dir()
     }
-}
-
-/// One verse: its billed characters and its frames (or why not).
-async fn read_verse(
-    client: &TtsClient,
-    verse: &VerseText,
-    language: &str,
-    voice: &str,
-) -> (u64, Result<mp3::Mp3Audio, String>) {
-    let mut billed = 0;
-    let mut parts = Vec::new();
-    for part in request_parts(&verse.text, MAX_REQUEST_BYTES) {
-        match client.synthesize(&part, language, voice).await {
-            Ok(bytes) => {
-                billed += part.chars().count() as u64;
-                match mp3::audio_frames(&bytes) {
-                    Ok(audio) => parts.push(audio),
-                    Err(err) => return (billed, Err(format!("verš {}: {err}", verse.verse))),
-                }
-            }
-            Err(err) => return (billed, Err(err.to_string())),
-        }
-    }
-    (
-        billed,
-        mp3::join(parts)
-            .map(|(_, joined)| joined)
-            .map_err(|err| err.to_string()),
-    )
-}
-
-/// The joined file and its timing, or the first verse's failure.
-fn finish(
-    verses: &[VerseText],
-    voice: &str,
-    characters: u64,
-    results: Vec<(u64, Result<mp3::Mp3Audio, String>)>,
-) -> Result<(Vec<u8>, ChapterTiming), String> {
-    let audio = results
-        .into_iter()
-        .map(|(_, audio)| audio)
-        .collect::<Result<Vec<_>, _>>()?;
-    let (starts, joined) = mp3::join(audio).map_err(|err| err.to_string())?;
-    let timing = ChapterTiming {
-        voice: voice.to_string(),
-        duration: joined.seconds(),
-        characters,
-        verses: verses
-            .iter()
-            .zip(starts)
-            .map(|(verse, start)| VerseStart {
-                verse: verse.verse,
-                start,
-            })
-            .collect(),
-    };
-    Ok((joined.bytes, timing))
 }
 
 /// A paid recording left the cache: a replay pays again. Loud on purpose (the

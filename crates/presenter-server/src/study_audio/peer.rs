@@ -15,6 +15,8 @@ use super::mp3;
 const TIMING_TIMEOUT: Duration = Duration::from_secs(4);
 /// A chapter's file is a few hundred kB to a few MB.
 const FILE_TIMEOUT: Duration = Duration::from_secs(30);
+/// No chapter comes near this (Psalm 119 is a few MB): a bigger answer is no copy.
+const MAX_ANSWER_BYTES: u64 = 64 * 1024 * 1024;
 
 #[derive(Debug, PartialEq)]
 pub(crate) enum PeerAnswer {
@@ -84,6 +86,12 @@ impl PeerCache {
         }
         if !response.status().is_success() {
             return Err(format!("HTTP {}", response.status().as_u16()));
+        }
+        if response
+            .content_length()
+            .is_some_and(|len| len > MAX_ANSWER_BYTES)
+        {
+            return Err("the peer's answer is too big for a chapter".to_string());
         }
         let bytes = response
             .bytes()

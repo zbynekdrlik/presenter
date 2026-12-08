@@ -56,7 +56,7 @@ pub(crate) struct BibleManager {
     /// quick saves (the settings' preferred lists, the console's auto-save)
     /// never overwrite each other's fields.
     pub(crate) preferences_write: Arc<Mutex<()>>,
-    /// #1051: the Bible read aloud in the study page (Google TTS + its cache).
+    /// #1051: the Bible read aloud in the study page (Soniox TTS + its durable cache).
     pub(crate) study_audio: Arc<crate::study_audio::StudyAudio>,
     /// Test-only ingestion override (swaps the real ingestion service).
     #[cfg(test)]

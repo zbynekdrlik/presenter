@@ -11,9 +11,9 @@ use super::{get_json_detail, post_json_refusal, ApiError};
 /// One voice on offer for a language.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct AudioVoice {
-    /// `sk-SK-Chirp3-HD-Kore`, what the server is asked for.
+    /// `Adrian`, what the server is asked for.
     pub name: String,
-    /// `Kore`, what the page shows.
+    /// What the page shows (today the same name).
     pub label: String,
 }
 
@@ -64,7 +64,7 @@ pub async fn load_audio_config() -> Result<AudioConfig, ApiError> {
     get_json_detail("/bible/study/audio").await
 }
 
-/// A refusal (not set up, the monthly cap, Google failed) is an
+/// A refusal (not set up, the monthly cap, Soniox failed) is an
 /// [`ApiError::Refused`] carrying the server's Slovak sentence.
 pub async fn load_chapter_audio(
     translation: &str,

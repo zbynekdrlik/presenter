@@ -145,11 +145,14 @@ async fn a_chapter_answers_its_verse_starts_and_a_ranged_file() {
     assert_eq!(headers[header::CONTENT_TYPE], "audio/mpeg");
     assert_eq!(
         headers[header::CONTENT_RANGE],
-        format!("bytes 0-95/{}", 12 * 96)
+        format!("bytes 0-95/{}", 144 + 12 * 96)
     );
     let (status, bytes, _) = call(&app, Request::get(&url).body(Body::empty()).unwrap()).await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(bytes, silent_frames(12));
+    assert_eq!(
+        crate::study_audio::mp3::audio_frames(&bytes).unwrap().bytes,
+        silent_frames(12)
+    );
     let (status, ..) = call(
         &app,
         Request::get(&url)
@@ -231,4 +234,72 @@ async fn refusals_carry_the_pages_sentence() {
         let (status, ..) = call(&capped, Request::get(bad).body(Body::empty()).unwrap()).await;
         assert_eq!(status, StatusCode::NOT_FOUND, "{bad}");
     }
+}
+
+/// The real peer contract: this site's own router serves as the other site.
+#[tokio::test]
+async fn the_other_site_copies_a_chapter_from_this_router_for_nothing() {
+    let soniox = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(answer)
+        .mount(&soniox)
+        .await;
+    let there_dir = tempfile::tempdir().unwrap();
+    let there = app(Some(&soniox), there_dir.path(), 1_000).await;
+    let ask_body = json!({"translation": "eng-kjv", "bookCode": "MAT", "chapter": 1});
+    let (status, ..) = call(&there, ask(ask_body.clone())).await;
+    assert_eq!(status, StatusCode::OK);
+    let paid_there = soniox.received_requests().await.unwrap().len();
+    assert_eq!(paid_there, 2);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let peer_url = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, there).await;
+    });
+
+    let mut state = AppState::in_memory().await.expect("state");
+    let translation = BibleTranslation::new("eng-kjv", "KJV", "en");
+    let verse = |verse: u16, text: &str| {
+        let reference = BibleReference::new_with_code("Matthew", "MAT", 40, 1, verse, verse)
+            .expect("reference");
+        BiblePassage::new(reference, translation.clone(), text.to_string())
+    };
+    let batch = BibleIngestionBatch::new(
+        translation.clone(),
+        vec![verse(1, "abcd"), verse(2, "efghijkl")],
+    )
+    .expect("batch");
+    state
+        .repository()
+        .replace_bible_translation_passages(&batch)
+        .await
+        .expect("seed");
+    let mut voices = BTreeMap::new();
+    voices.insert("en".to_string(), vec!["Adrian".to_string()]);
+    let here_dir = tempfile::tempdir().unwrap();
+    state.set_test_study_audio(StudyAudio::new(StudyAudioConfig {
+        key: Some(ApiKey("test-key-not-real".to_string())),
+        model: "tts-rt-v2".to_string(),
+        voices,
+        monthly_chars: 1_000,
+        cache_bytes: 0,
+        dir: here_dir.path().to_path_buf(),
+        api_url: soniox.uri(),
+        peer_url: Some(peer_url),
+    }));
+    let here = build_router(state);
+    let (status, bytes, _) = call(&here, ask(ask_body)).await;
+    assert_eq!(
+        status,
+        StatusCode::OK,
+        "{}",
+        String::from_utf8_lossy(&bytes)
+    );
+    assert_eq!(
+        soniox.received_requests().await.unwrap().len(),
+        paid_there,
+        "the copy cost nothing"
+    );
+    let audio: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(audio["verses"][1]["verse"], 2);
 }

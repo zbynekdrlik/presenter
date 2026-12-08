@@ -87,7 +87,7 @@ async fn a_chapter_is_read_verse_by_verse_joined_and_paid_once() {
         .mount(&soniox)
         .await;
     let dir = tempfile::tempdir().unwrap();
-    let audio = StudyAudio::new(config(dir.path(), &soniox.uri(), key_credential(), 1_000));
+    let audio = StudyAudio::shared(config(dir.path(), &soniox.uri(), key_credential(), 1_000));
     let source = chapter(&[(1, "abcde"), (2, "  "), (3, "abcdefghij"), (4, "ab")]);
 
     let first = audio.chapter(source.clone(), None).await.unwrap();
@@ -104,7 +104,12 @@ async fn a_chapter_is_read_verse_by_verse_joined_and_paid_once() {
     assert_eq!(used(&audio), 17);
 
     let file = audio.recording(&first.key).await.unwrap().unwrap();
-    assert_eq!(file, silent_frames(17));
+    // The joined frames behind a Xing seek header (#1051 review: VBR-safe seeking).
+    assert_eq!(&file[13..17], b"Xing");
+    assert_eq!(
+        super::mp3::audio_frames(&file).unwrap().bytes,
+        silent_frames(17)
+    );
 
     // The second ask (another phone) comes from the cache: no request, no cost.
     let again = audio.chapter(source, None).await.unwrap();
@@ -122,7 +127,7 @@ async fn two_phones_at_once_pay_one_synthesis() {
         .mount(&soniox)
         .await;
     let dir = tempfile::tempdir().unwrap();
-    let audio = StudyAudio::new(config(dir.path(), &soniox.uri(), key_credential(), 1_000));
+    let audio = StudyAudio::shared(config(dir.path(), &soniox.uri(), key_credential(), 1_000));
     let source = chapter(&[(1, "abc"), (2, "def")]);
     let (a, b) = tokio::join!(
         audio.chapter(source.clone(), None),
@@ -143,7 +148,7 @@ async fn the_monthly_cap_refuses_before_any_request() {
         .mount(&soniox)
         .await;
     let dir = tempfile::tempdir().unwrap();
-    let audio = StudyAudio::new(config(dir.path(), &soniox.uri(), key_credential(), 20));
+    let audio = StudyAudio::shared(config(dir.path(), &soniox.uri(), key_credential(), 20));
     std::fs::write(
         dir.path().join("usage.json"),
         json!({"month": month(), "characters": 15}).to_string(),
@@ -182,7 +187,7 @@ async fn a_failed_verse_fails_the_chapter_but_what_soniox_billed_is_counted() {
         .mount(&soniox)
         .await;
     let dir = tempfile::tempdir().unwrap();
-    let audio = StudyAudio::new(config(dir.path(), &soniox.uri(), key_credential(), 1_000));
+    let audio = StudyAudio::shared(config(dir.path(), &soniox.uri(), key_credential(), 1_000));
     let failed = audio
         .chapter(chapter(&[(1, "abcd"), (2, "broken"), (3, "xy")]), None)
         .await
@@ -203,12 +208,34 @@ async fn a_failed_verse_fails_the_chapter_but_what_soniox_billed_is_counted() {
         .filter(|e| e.file_name().to_string_lossy().ends_with(".mp3"))
         .collect();
     assert!(stored.is_empty(), "nothing cached from a failed chapter");
+
+    // Asked again once Soniox answers: only the missing verse is paid.
+    soniox.reset().await;
+    Mock::given(method("POST"))
+        .respond_with(answer)
+        .mount(&soniox)
+        .await;
+    let done = audio
+        .chapter(chapter(&[(1, "abcd"), (2, "broken"), (3, "xy")]), None)
+        .await
+        .unwrap();
+    assert_eq!(done.timing.verses.len(), 3);
+    assert_eq!(
+        soniox_calls(&soniox).await,
+        1,
+        "verses 1 and 3 came from their stored parts"
+    );
+    assert_eq!(used(&audio), 12);
+    let parts = std::fs::read_dir(dir.path().join("verses"))
+        .unwrap()
+        .count();
+    assert_eq!(parts, 0, "the parts go once the chapter is stored");
 }
 
 #[tokio::test]
 async fn voices_off_and_unknown_are_refused_without_a_request() {
     let dir = tempfile::tempdir().unwrap();
-    let off = StudyAudio::new(config(dir.path(), "http://127.0.0.1:9", None, 1_000));
+    let off = StudyAudio::shared(config(dir.path(), "http://127.0.0.1:9", None, 1_000));
     assert_eq!(
         off.chapter(chapter(&[(1, "a")]), None).await.unwrap_err(),
         StudyAudioError::Off(config::NOT_CONFIGURED.to_string())
@@ -221,7 +248,7 @@ async fn voices_off_and_unknown_are_refused_without_a_request() {
     );
     assert!(status.voices.is_empty());
 
-    let on = StudyAudio::new(config(
+    let on = StudyAudio::shared(config(
         dir.path(),
         "http://127.0.0.1:9",
         key_credential(),
@@ -290,7 +317,7 @@ async fn a_rate_limit_is_asked_again() {
         .mount(&soniox)
         .await;
     let dir = tempfile::tempdir().unwrap();
-    let audio = StudyAudio::new(config(dir.path(), &soniox.uri(), key_credential(), 1_000));
+    let audio = StudyAudio::shared(config(dir.path(), &soniox.uri(), key_credential(), 1_000));
     let done = audio.chapter(chapter(&[(1, "abc")]), None).await.unwrap();
     assert_eq!(done.timing.verses.len(), 1);
     assert_eq!(soniox.received_requests().await.unwrap().len(), 2);
@@ -334,7 +361,7 @@ async fn a_chapter_the_peer_holds_is_copied_and_never_paid() {
         .mount(&soniox_there)
         .await;
     let source = chapter(&[(1, "abcde"), (2, "fgh")]);
-    let there = StudyAudio::new(config(
+    let there = StudyAudio::shared(config(
         other.path(),
         &soniox_there.uri(),
         key_credential(),
@@ -352,7 +379,7 @@ async fn a_chapter_the_peer_holds_is_copied_and_never_paid() {
     let dir = tempfile::tempdir().unwrap();
     let mut here_config = config(dir.path(), &soniox.uri(), key_credential(), 1_000);
     here_config.peer_url = Some(peer.uri());
-    let here = StudyAudio::new(here_config);
+    let here = StudyAudio::shared(here_config);
     let copied = here.chapter(source.clone(), None).await.unwrap();
     assert_eq!(copied.key, made.key, "both sites name the chapter alike");
     assert_eq!(copied.timing, made.timing);
@@ -377,7 +404,7 @@ async fn a_chapter_the_peer_lacks_is_synthesised_once() {
     let dir = tempfile::tempdir().unwrap();
     let mut with_peer = config(dir.path(), &soniox.uri(), key_credential(), 1_000);
     with_peer.peer_url = Some(peer.uri());
-    let audio = StudyAudio::new(with_peer);
+    let audio = StudyAudio::shared(with_peer);
     let source = chapter(&[(1, "abc"), (2, "def")]);
     assert!(!audio.chapter(source.clone(), None).await.unwrap().cached);
     assert_eq!(
@@ -403,7 +430,7 @@ async fn an_unreachable_or_broken_peer_falls_back_to_synthesis() {
     let dir = tempfile::tempdir().unwrap();
     let mut dead = config(dir.path(), &soniox.uri(), key_credential(), 1_000);
     dead.peer_url = Some("http://127.0.0.1:9".to_string());
-    let audio = StudyAudio::new(dead);
+    let audio = StudyAudio::shared(dead);
     audio.chapter(chapter(&[(1, "abc")]), None).await.unwrap();
     assert_eq!(soniox_calls(&soniox).await, 1);
 
@@ -423,8 +450,46 @@ async fn an_unreachable_or_broken_peer_falls_back_to_synthesis() {
     let other = tempfile::tempdir().unwrap();
     let mut broken = config(other.path(), &soniox.uri(), key_credential(), 1_000);
     broken.peer_url = Some(peer.uri());
-    let audio = StudyAudio::new(broken);
+    let audio = StudyAudio::shared(broken);
     let made = audio.chapter(source, None).await.unwrap();
     assert!((made.timing.duration - 3.0 * 0.024).abs() < 1e-9);
     assert_eq!(soniox_calls(&soniox).await, 2);
+}
+
+#[tokio::test]
+async fn a_request_dropped_half_way_still_counts_and_stores_what_was_paid() {
+    let soniox = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(move |request: &Request| {
+            answer(request).set_delay(std::time::Duration::from_millis(300))
+        })
+        .mount(&soniox)
+        .await;
+    let dir = tempfile::tempdir().unwrap();
+    let audio = StudyAudio::shared(config(dir.path(), &soniox.uri(), key_credential(), 1_000));
+    let source = chapter(&[
+        (1, "ab"),
+        (2, "cd"),
+        (3, "ef"),
+        (4, "gh"),
+        (5, "ij"),
+        (6, "kl"),
+    ]);
+    // The phone locks: the request goes away while Soniox is still answering.
+    let dropped = tokio::time::timeout(
+        std::time::Duration::from_millis(100),
+        audio.chapter(source.clone(), None),
+    )
+    .await;
+    assert!(dropped.is_err(), "the request was dropped half way");
+    // The synthesis goes on by itself: counted and stored.
+    let mut tries = 0;
+    while used(&audio) == 0 && tries < 100 {
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        tries += 1;
+    }
+    assert_eq!(used(&audio), 12);
+    let again = audio.chapter(source, None).await.unwrap();
+    assert!(again.cached);
+    assert_eq!(soniox_calls(&soniox).await, 6, "paid once");
 }
