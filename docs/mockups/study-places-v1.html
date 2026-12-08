@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="sk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Miesta v štúdiu v1</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,400;7..72,500;7..72,650&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>
+/* House look of docs/mockups; the study page (/ui/study) drawn in its own dark palette (study.css tokens). */
+:root {
+  --bg: #f5f6f8; --surface: #ffffff; --ink: #17202e; --muted: #5a6577; --line: #dde1e8;
+  --accent: #2f5d8a; --accent-soft: #e4ecf5;
+  --s-bg: #0f172a; --s-panel: #1e293b; --s-panel2: #273449; --s-line: #334155; --s-ink: #e2e8f0; --s-muted: #94a3b8;
+  --s-chip: #1d3a5f; --s-chip-ink: #cfe2ff; --s-mark: #facc15; --place: #fb923c;
+  --display: "Literata", Georgia, serif;
+  --body: "IBM Plex Sans", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { --bg: #11161f; --surface: #182030; --ink: #e6eaf1; --muted: #9aa5b6; --line: #2a3446; --accent: #8fb5dc; --accent-soft: #1f2d42; color-scheme: dark; }
+}
+:root[data-theme="dark"] { --bg: #11161f; --surface: #182030; --ink: #e6eaf1; --muted: #9aa5b6; --line: #2a3446; --accent: #8fb5dc; --accent-soft: #1f2d42; color-scheme: dark; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--body); font-size: 16px; line-height: 1.6; padding-inline: 16px; padding-block: 0 64px; }
+.wrap { max-width: 1180px; margin: 0 auto; display: flex; flex-direction: column; gap: 36px; }
+.col { max-width: 780px; display: flex; flex-direction: column; gap: 12px; }
+header.top { padding-block: 40px 0; display: flex; flex-direction: column; gap: 12px; max-width: 780px; }
+.eyebrow { font-size: 13px; color: var(--muted); font-weight: 600; }
+h1 { font-family: var(--display); font-weight: 650; font-size: clamp(30px, 6vw, 44px); line-height: 1.12; margin: 0; text-wrap: balance; }
+h2 { font-family: var(--display); font-weight: 650; font-size: 26px; line-height: 1.2; margin: 0; }
+p { margin: 0; max-width: 72ch; }
+.lede { font-size: 18px; }
+ul.plain { margin: 0; padding-left: 22px; display: flex; flex-direction: column; gap: 6px; max-width: 72ch; }
+.status { display: inline-flex; font-size: 13px; font-weight: 600; color: var(--accent); background: var(--accent-soft); border-radius: 999px; padding: 4px 12px; width: fit-content; }
+.shots { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 28px; align-items: start; }
+figure { margin: 0; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+figcaption { font-size: 14px; color: var(--muted); }
+figcaption b { color: var(--ink); }
+
+/* ---------- phone 390 x 800 ---------- */
+.phone { width: 100%; max-width: 360px; aspect-ratio: 390 / 800; background: var(--s-bg); color: var(--s-ink); border-radius: 32px; border: 8px solid #05080f; display: flex; flex-direction: column; overflow: hidden; position: relative; font-family: var(--body); }
+.head { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--s-line); }
+.head .t { flex: 1; font-weight: 600; font-size: 15px; }
+.head .chip { background: var(--s-chip); color: var(--s-chip-ink); border-radius: 8px; padding: 2px 8px; font-size: 12px; font-weight: 600; }
+.head .ic { width: 30px; height: 30px; border-radius: 8px; border: 1px solid var(--s-line); display: grid; place-items: center; font-size: 13px; color: var(--s-muted); }
+.text { padding: 12px 14px; font-family: var(--display); font-size: 17px; line-height: 1.6; flex: 1; overflow: hidden; }
+.text p { margin: 0 0 8px; max-width: none; }
+.text sup { font-family: var(--body); font-size: 11px; color: var(--s-muted); font-weight: 600; margin-right: 4px; vertical-align: 4px; }
+.ph { display: inline-block; height: 11px; border-radius: 6px; background: #1e293b; vertical-align: middle; }
+.pl { text-decoration: underline dotted var(--place); text-decoration-thickness: 2px; text-underline-offset: 4px; cursor: pointer; }
+.pl.on { background: rgba(251,146,60,.18); border-radius: 4px; box-shadow: 0 0 0 2px rgba(251,146,60,.18); }
+
+/* the place sheet: same Sheet as the word sheet, bottom half on a phone */
+.sheet { position: absolute; left: 0; right: 0; bottom: 0; height: 68%; background: var(--s-panel); border-radius: 18px 18px 0 0; border-top: 1px solid var(--s-line); display: flex; flex-direction: column; overflow: hidden; box-shadow: 0 -12px 30px rgba(0,0,0,.45); }
+.grab { width: 40px; height: 4px; border-radius: 2px; background: #475569; margin: 7px auto 4px; }
+.sh-h { display: flex; align-items: center; gap: 8px; padding: 2px 14px 8px; }
+.sh-h .n { flex: 1; font-family: var(--display); font-size: 21px; font-weight: 650; line-height: 1.15; }
+.sh-h .n small { display: block; font-family: var(--body); font-size: 12px; color: var(--s-muted); font-weight: 500; }
+.sh-h .x { width: 32px; height: 32px; border-radius: 9px; border: 1px solid var(--s-line); display: grid; place-items: center; color: var(--s-muted); }
+.map { height: 150px; flex: none; border-top: 1px solid var(--s-line); border-bottom: 1px solid var(--s-line); }
+.sh-b { padding: 10px 14px 14px; overflow: hidden; display: flex; flex-direction: column; gap: 8px; font-size: 13.5px; line-height: 1.45; }
+.sh-b p { max-width: none; }
+.conf { display: inline-flex; gap: 6px; align-items: center; font-size: 12px; font-weight: 600; border-radius: 999px; padding: 2px 10px; width: fit-content; }
+.conf.low { background: #3b2a12; color: #fcd34d; }
+.conf.high { background: #12341f; color: #86efac; }
+.row { display: flex; gap: 10px; }
+.row img { width: 86px; height: 64px; object-fit: cover; border-radius: 8px; flex: none; background: #273449; }
+.row small { color: var(--s-muted); font-size: 11px; display: block; }
+.refs { display: flex; flex-wrap: wrap; gap: 6px; }
+.refs span { background: var(--s-panel2); border: 1px solid var(--s-line); border-radius: 8px; padding: 3px 9px; font-size: 12.5px; }
+.src { font-size: 11px; color: var(--s-muted); }
+.leaflet-container { background: #aad3df; font-family: var(--body); }
+
+/* ---------- tablet / desktop: the sheet as a right panel ---------- */
+.tablet { width: 100%; aspect-ratio: 1280 / 800; max-width: 1180px; background: var(--s-bg); color: var(--s-ink); border-radius: 18px; border: 8px solid #05080f; display: grid; grid-template-columns: minmax(0, 58fr) minmax(0, 42fr); overflow: hidden; }
+.tablet .text { font-size: clamp(14px, 1.8vw, 21px); padding: 18px 26px; }
+.tablet .panel { border-left: 1px solid var(--s-line); background: var(--s-panel); display: flex; flex-direction: column; min-height: 0; }
+.tablet .map { height: 48%; }
+.tablet .sh-b { font-size: clamp(12px, 1.3vw, 15px); }
+.tablet .row img { width: 130px; height: 90px; }
+.tcol { display: flex; flex-direction: column; min-height: 0; }
+
+table { border-collapse: collapse; width: 100%; font-size: 15px; }
+.tablewrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+th, td { text-align: left; vertical-align: top; padding: 9px 14px; border-bottom: 1px solid var(--line); }
+th { font-size: 13px; color: var(--muted); }
+tr:last-child td { border-bottom: 0; }
+footer { font-size: 13px; color: var(--muted); max-width: 90ch; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <span class="eyebrow">Presenter · štúdium /ui/study · #1048</span>
+  <h1>Ťukni na miesto vo verši a uvidíš ho na mape</h1>
+  <p class="lede">Mená miest vo verši sú jemne podčiarknuté oranžovou bodkovanou čiarou. Ťuknutie otvorí kartu miesta s mapou, s tým, čo sa o mieste vie, s fotkou a so zoznamom ďalších veršov, kde sa spomína.</p>
+  <span class="status">Návrh na schválenie · nič z toho ešte nie je v aplikácii</span>
+</header>
+
+<div class="shots">
+  <figure>
+    <div class="phone">
+      <div class="head"><span class="ic">◀</span><span class="t">2 Samuelova 8</span><span class="chip">SEB</span><span class="ic">⋯</span></div>
+      <div class="text">
+        <p><sup>1</sup>Potom Dávid porazil <span class="pl">Filištíncov</span>, pokoril ich a odobral im <span class="pl on">Meteg-Ammu</span>.</p>
+        <p><sup>2</sup><span class="ph" style="width:88%"></span> <span class="ph" style="width:60%"></span></p>
+      </div>
+      <div class="sheet">
+        <div class="grab"></div>
+        <div class="sh-h"><span class="n">Meteg-Amma<small>miesto · spomína sa raz</small></span><span class="x">✕</span></div>
+        <div class="map" id="map-phone"></div>
+        <div class="sh-b">
+          <span class="conf low">● poloha neistá</span>
+          <p>Pravdepodobne iné meno pre <b>Gát</b>, filištínske mesto, alebo miesto pri ňom. Je možné, že nejde o miesto vôbec.</p>
+          <div class="row"><img alt="Tell es-Safi" src="https://commons.wikimedia.org/wiki/Special:FilePath/Cafit024.jpg?width=300"><div>Dnes <b>Tell es-Safi</b> (Izrael), pahorok so zrúcaninami Gátu.<small>Foto: Ori~, Wikimedia Commons</small></div></div>
+          <div class="refs"><span>2 Sam 8:1</span><span>Gát: 1 Sam 17:4</span><span>+ 37</span></div>
+          <span class="src">Zdroj polohy: OpenBible.info (CC BY 4.0)</span>
+        </div>
+      </div>
+    </div>
+    <figcaption><b>Telefón.</b> Ťuknutie na „Meteg-Ammu“ otvorí spodnú kartu, rovnakú, ako má dnes slovník pri slove. Mapa ukazuje navrhovanú polohu (bodka) a územie Filištíncov (oranžová plocha). Karta má vlastnú adresu, takže Späť ju zavrie a odkaz ju otvorí znova.</figcaption>
+  </figure>
+
+  <figure>
+    <div class="phone">
+      <div class="head"><span class="ic">◀</span><span class="t">2 Samuelova 8</span><span class="chip">SEB</span><span class="ic">⋯</span></div>
+      <div class="text">
+        <p><sup>1</sup>Potom Dávid porazil <span class="pl on">Filištíncov</span>, pokoril ich a odobral im <span class="pl">Meteg-Ammu</span>.</p>
+        <p><sup>2</sup><span class="ph" style="width:88%"></span> <span class="ph" style="width:60%"></span></p>
+      </div>
+      <div class="sheet">
+        <div class="grab"></div>
+        <div class="sh-h"><span class="n">Filištínsko<small>územie · Filištínci</small></span><span class="x">✕</span></div>
+        <div class="map" id="map-phone2"></div>
+        <div class="sh-b">
+          <span class="conf high">● poloha istá</span>
+          <p>Územie Filištíncov na pobreží. Na mape sú aj ich mestá Gaza, Aškelón, Ašdód, Gát a Ekrón, každé má vlastnú kartu.</p>
+          <div class="refs"><span>Ex 15:14</span><span>Sdc 10:6</span><span>1 Sam 31:9</span><span>+ 19</span></div>
+          <span class="src">Zdroj polohy: OpenBible.info (CC BY 4.0)</span>
+        </div>
+      </div>
+    </div>
+    <figcaption><b>Národ vedie na svoje územie.</b> „Filištíncov“ je národ. Ťuknutie ukáže jeho územie a päť miest. Odkaz na verš v zozname otvorí ten verš v čítaní.</figcaption>
+  </figure>
+</div>
+
+<figure>
+  <div class="tablet">
+    <div class="tcol">
+      <div class="head"><span class="ic">◀</span><span class="t">2 Samuelova 8</span><span class="chip">SEB</span><span class="ic">⋯</span></div>
+      <div class="text">
+        <p><sup>1</sup>Potom Dávid porazil <span class="pl">Filištíncov</span>, pokoril ich a odobral im <span class="pl on">Meteg-Ammu</span>.</p>
+        <p><sup>2</sup><span class="ph" style="width:92%"></span> <span class="ph" style="width:70%"></span> <span class="ph" style="width:40%"></span></p>
+        <p><sup>3</sup><span class="ph" style="width:85%"></span> <span class="ph" style="width:55%"></span></p>
+      </div>
+    </div>
+    <div class="panel">
+      <div class="sh-h" style="padding-top:12px"><span class="n">Meteg-Amma<small>miesto · spomína sa raz</small></span><span class="x">✕</span></div>
+      <div class="map" id="map-tab"></div>
+      <div class="sh-b">
+        <span class="conf low">● poloha neistá</span>
+        <p>Pravdepodobne iné meno pre <b>Gát</b>, filištínske mesto, alebo miesto pri ňom. Je možné, že nejde o miesto vôbec.</p>
+        <div class="row"><img alt="Tell es-Safi" src="https://commons.wikimedia.org/wiki/Special:FilePath/Cafit024.jpg?width=400"><div>Dnes <b>Tell es-Safi</b> (Izrael), pahorok so zrúcaninami Gátu.<small>Foto: Ori~, Wikimedia Commons</small></div></div>
+        <div class="refs"><span>2 Sam 8:1</span><span>Gát: 1 Sam 17:4</span><span>+ 37</span></div>
+        <span class="src">Zdroj polohy: OpenBible.info (CC BY 4.0)</span>
+      </div>
+    </div>
+  </div>
+  <figcaption><b>Tablet a počítač:</b> karta je panel vpravo a text ostáva celý viditeľný.</figcaption>
+</figure>
+
+<section class="col">
+  <h2>Odkiaľ sú údaje</h2>
+  <ul class="plain">
+    <li><b>Polohy a mapa:</b> voľná databáza biblických miest <b>OpenBible.info</b> (licencia CC BY 4.0). Obsahuje 1 342 miest. Pri každom je zoznam veršov, navrhované polohy s mierou istoty a fotka z Wikimedia Commons s menom autora.</li>
+    <li><b>Slovenské mená:</b> databáza je anglická, preto si pre každé miesto pripravím slovenské meno a jeho tvary (Meteg-Amma / Meteg-Ammu). Pred nasadením skontrolujem, že sa naozaj nájde vo svojich veršoch v SEB a ROH.</li>
+    <li><b>Mapa:</b> reliéf krajiny bez dnešných nápisov a hraníc. Bežná mapa by tu ukazovala hebrejské a arabské nápisy. Mená miest píšeme na mapu po slovensky sami. Mapa sa načíta z internetu, rovnako ako dnes preklad NLT.</li>
+    <li><b>„Dozvedieť sa viac“:</b> iba to, čo je v databáze, preložené do slovenčiny. Žiadny text, ktorý si vymyslí AI.</li>
+  </ul>
+</section>
+
+<footer>Návrh k #1048. Text verša 2 Sam 8:1 (SEB) je od ownera; ostatné verše sú iba sivé zástupné riadky. Poloha, územie a fotka sú skutočné údaje z OpenBible.info.</footer>
+</div>
+<script>
+(function () {
+  if (!window.L) return;
+  var tiles = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Shaded_Relief/MapServer/tile/{z}/{y}/{x}';
+  var attr = 'Esri, USGS';
+  // Philistia, a rough outline of the coastal plain for the mockup only.
+  var philistia = [[31.95, 34.70], [31.80, 34.95], [31.55, 34.92], [31.30, 34.62], [31.25, 34.35], [31.55, 34.45], [31.80, 34.60]];
+  var cities = { "Gaza": [31.504, 34.462], "Aškelón": [31.664, 34.546], "Ašdód": [31.755, 34.663], "Gát": [31.6997, 34.8469], "Ekrón": [31.778, 34.851] };
+  function map(id, center, zoom, focus) {
+    var el = document.getElementById(id); if (!el) return;
+    var m = L.map(el, { zoomControl: false, attributionControl: true, scrollWheelZoom: false }).setView(center, zoom);
+    L.tileLayer(tiles, { maxZoom: 13, attribution: attr }).addTo(m);
+    L.polygon(philistia, { color: '#fb923c', weight: 1.5, fillOpacity: focus === 'region' ? 0.28 : 0.12 }).addTo(m);
+    if (focus === 'region') {
+      Object.keys(cities).forEach(function (k) { L.circleMarker(cities[k], { radius: 4, color: '#7c2d12', fillColor: '#fb923c', fillOpacity: 1, weight: 1 }).addTo(m).bindTooltip(k, { permanent: true, direction: 'right', className: '' }); });
+    } else {
+      L.circle([31.6997, 34.8469], { radius: 6000, color: '#facc15', weight: 1.5, dashArray: '4 4', fillOpacity: 0.12 }).addTo(m);
+      L.circleMarker([31.6997, 34.8469], { radius: 7, color: '#111', fillColor: '#facc15', fillOpacity: 1, weight: 2 }).addTo(m).bindTooltip('Gát? (Tell es-Safi)', { permanent: true, direction: 'top' });
+      L.circleMarker([31.7683, 35.2137], { radius: 4, color: '#1e3a8a', fillColor: '#93c5fd', fillOpacity: 1, weight: 1 }).addTo(m).bindTooltip('Jeruzalem', { permanent: true, direction: 'right' });
+    }
+  }
+  map('map-phone', [31.72, 34.98], 8, 'place');
+  map('map-phone2', [31.62, 34.68], 8, 'region');
+  map('map-tab', [31.72, 34.98], 9, 'place');
+})();
+</script>
+</body>
+</html>
