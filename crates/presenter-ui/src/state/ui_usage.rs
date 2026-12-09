@@ -3,9 +3,12 @@
 //! the document, so a new control is covered with no code of its own, and sent
 //! in batches to `POST /ui/usage`; what gets a place on a screen, and whether a
 //! control stays, is decided from use (`.claude/rules/ui-usage.md`). The control
-//! is the nearest `[data-role]`. Only the role, the page, the shell and the kind
-//! leave the browser, never text: typing counts once per run on one field, not
-//! its keys or its words. Nothing is counted in an automated browser
+//! is the nearest `[data-role]`. ONE gesture counts once, in the kind that
+//! names it (`counted`): a button or link by its click, a choice (select,
+//! checkbox, slider, date) by its change, a text field by its typing — once per
+//! run, never its keys or its words — and a form by its submit. Only the role,
+//! the page, the shell and the kind leave the browser, never text. Nothing is
+//! counted in an automated browser
 //! (`navigator.webdriver`: every Playwright run, the post-deploy checks on the
 //! sites too). A lost batch costs a few counts and nothing else, so nothing
 //! here can fail the page.
@@ -46,9 +49,46 @@ impl Kind {
     }
 }
 
+/// What a control is, for which of its events names the gesture.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Field {
+    /// Typed into: counted by its `input`.
+    Text,
+    /// A pick or a toggle: counted by its `change` (its click and a slider's
+    /// `input` are the same gesture).
+    Choice,
+    /// A button, a link, a form or anything else: counted by `click` / `submit`.
+    Other,
+}
+
+/// `tag` = the element's upper-case tag name, `input_type` = an `<input>`'s type.
+fn field_of(tag: &str, input_type: Option<&str>) -> Field {
+    match tag {
+        "TEXTAREA" => Field::Text,
+        "SELECT" => Field::Choice,
+        "INPUT" => match input_type.unwrap_or("text").to_ascii_lowercase().as_str() {
+            "checkbox" | "radio" | "range" | "color" | "date" | "datetime-local" | "month"
+            | "time" | "week" | "file" => Field::Choice,
+            "button" | "submit" | "reset" | "image" => Field::Other,
+            _ => Field::Text,
+        },
+        _ => Field::Other,
+    }
+}
+
+/// Whether `kind` on a `field` is the one count of its gesture.
+fn counted(kind: Kind, field: Field) -> bool {
+    match field {
+        Field::Text => kind == Kind::Input,
+        Field::Choice => kind == Kind::Change,
+        Field::Other => matches!(kind, Kind::Click | Kind::Submit),
+    }
+}
+
 /// Typing counts once per run on one field: an `input` on the field that had
-/// the last one is the same run, until a `change` (the field was left or the
-/// slider let go) ends it.
+/// the last one is the same run, until the field loses the focus, a form is
+/// sent, or the field was empty again (a search cleared by the page after
+/// Enter while the focus stays).
 #[derive(Debug)]
 struct InputRun<T> {
     field: Option<T>,
@@ -59,9 +99,10 @@ impl<T: PartialEq> InputRun<T> {
         Self { field: None }
     }
 
-    /// Whether this `input` starts a run (and so counts).
-    fn starts(&mut self, field: T) -> bool {
-        if self.field.as_ref() == Some(&field) {
+    /// Whether this `input` starts a run (and so counts); `chars` = the
+    /// field's text length after it.
+    fn starts(&mut self, field: T, chars: usize) -> bool {
+        if self.field.as_ref() == Some(&field) && chars > 1 {
             return false;
         }
         self.field = Some(field);
@@ -150,19 +191,18 @@ fn count(control: Control) {
 
 fn used_control(kind: Kind, ev: &web_sys::Event) -> Option<Control> {
     let target = ev.target()?.dyn_into::<web_sys::Element>().ok()?;
-    let counts = TYPING.with(|typing| {
-        let mut typing = typing.borrow_mut();
-        match kind {
-            Kind::Input => typing.starts(target.clone()),
-            Kind::Change => {
-                typing.end();
-                true
-            }
-            Kind::Click | Kind::Submit => true,
-        }
-    });
-    if !counts {
+    if kind == Kind::Submit {
+        end_typing();
+    }
+    let input_type = target.get_attribute("type");
+    if !counted(kind, field_of(&target.tag_name(), input_type.as_deref())) {
         return None;
+    }
+    if kind == Kind::Input {
+        let chars = text_length(&target);
+        if !TYPING.with(|typing| typing.borrow_mut().starts(target.clone(), chars)) {
+            return None;
+        }
     }
     let role = target
         .closest("[data-role]")
@@ -177,6 +217,18 @@ fn used_control(kind: Kind, ev: &web_sys::Event) -> Option<Control> {
         role,
         kind,
     })
+}
+
+/// A text field's length in characters, never its text.
+fn text_length(field: &web_sys::Element) -> usize {
+    js_sys::Reflect::get(field, &JsValue::from_str("value"))
+        .ok()
+        .and_then(|value| value.as_string())
+        .map_or(0, |value| value.chars().count())
+}
+
+fn end_typing() {
+    TYPING.with(|typing| typing.borrow_mut().end());
 }
 
 /// Pages without the phone shell are desktop pages.
@@ -212,6 +264,14 @@ pub fn install() {
         );
         on_use.forget();
     }
+    // Leaving a field ends its typing run (and lets the field go).
+    let on_focusout = Closure::<dyn FnMut()>::new(end_typing);
+    let _ = document.add_event_listener_with_callback_and_bool(
+        "focusout",
+        on_focusout.as_ref().unchecked_ref(),
+        true,
+    );
+    on_focusout.forget();
 }
 
 /// `navigator.webdriver === true` (web-sys has no binding for it).
@@ -280,12 +340,44 @@ mod tests {
     #[test]
     fn typing_counts_once_per_run_on_one_field() {
         let mut run = InputRun::new();
-        assert!(run.starts("search"));
-        assert!(!run.starts("search"), "the next key of the same run");
-        assert!(run.starts("title"), "another field");
-        assert!(run.starts("search"), "back to the first field");
+        assert!(run.starts("search", 1));
+        assert!(!run.starts("search", 2), "the next key of the same run");
+        assert!(!run.starts("search", 9), "a paste into the same run");
+        assert!(run.starts("title", 4), "another field");
+        assert!(run.starts("search", 5), "back to the first field");
         run.end();
-        assert!(run.starts("search"), "a change ended the run");
+        assert!(run.starts("search", 6), "leaving the field ended the run");
+        assert!(
+            run.starts("search", 1),
+            "the field was emptied and typing starts again"
+        );
+        assert!(
+            run.starts("search", 0),
+            "a field typed empty starts again too"
+        );
+    }
+
+    #[test]
+    fn one_gesture_counts_once_in_the_kind_that_names_it() {
+        let all = |field| {
+            Kind::ALL
+                .into_iter()
+                .filter(|kind| counted(*kind, field))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(all(field_of("BUTTON", None)), [Kind::Click, Kind::Submit]);
+        assert_eq!(all(field_of("A", None)), [Kind::Click, Kind::Submit]);
+        assert_eq!(all(field_of("FORM", None)), [Kind::Click, Kind::Submit]);
+        assert_eq!(all(field_of("INPUT", None)), [Kind::Input]);
+        assert_eq!(all(field_of("INPUT", Some("search"))), [Kind::Input]);
+        assert_eq!(all(field_of("TEXTAREA", None)), [Kind::Input]);
+        assert_eq!(all(field_of("SELECT", None)), [Kind::Change]);
+        assert_eq!(all(field_of("INPUT", Some("Checkbox"))), [Kind::Change]);
+        assert_eq!(all(field_of("INPUT", Some("range"))), [Kind::Change]);
+        assert_eq!(
+            all(field_of("INPUT", Some("submit"))),
+            [Kind::Click, Kind::Submit]
+        );
     }
 
     #[test]

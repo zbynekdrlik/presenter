@@ -32,8 +32,9 @@ pub struct UiUsageControl {
     pub days: i64,
     pub first_day: String,
     pub last_day: String,
-    /// The first use (Unix ms) when it is known: `None` when the first day's
-    /// uses were counted before #1061 (day rows without a time).
+    /// The first use (Unix ms) when it is known: `None` when any of the first
+    /// day's rows was counted before #1061 (a day row without a time; a later
+    /// use that day never gives it one, so no first time is ever made up).
     pub first_ms: Option<i64>,
     /// The last use (Unix ms); `None` only when no use since #1061 has a time.
     pub last_ms: Option<i64>,
@@ -66,7 +67,8 @@ struct KindRow {
 const CONTROLS_SQL: &str = "SELECT page, shell, role, \
      CAST(SUM(count) AS INTEGER) AS count, COUNT(DISTINCT day) AS days, \
      MIN(day) AS first_day, MAX(day) AS last_day, \
-     (SELECT MIN(f.first_ms) FROM ui_usage f WHERE f.page = u.page AND f.shell = u.shell \
+     (SELECT CASE WHEN COUNT(f.first_ms) < COUNT(*) THEN NULL ELSE MIN(f.first_ms) END \
+        FROM ui_usage f WHERE f.page = u.page AND f.shell = u.shell \
         AND f.role = u.role AND f.day = MIN(u.day)) AS first_ms_on_first_day, \
      MAX(last_ms) AS last_ms \
      FROM ui_usage u WHERE day >= ? GROUP BY page, shell, role \
@@ -77,7 +79,8 @@ const KINDS_SQL: &str = "SELECT page, shell, role, kind, CAST(SUM(count) AS INTE
 
 impl Repository {
     /// Adds `rows` to `day`, used at `now_ms`, and forgets the days before
-    /// `oldest_kept`. Dates are `YYYY-MM-DD`, so they compare as text.
+    /// `oldest_kept`. Dates are `YYYY-MM-DD`, so they compare as text. A row's
+    /// first time is set by its insert only: a #913 row (no time) keeps none.
     #[instrument(skip_all)]
     pub async fn add_ui_usage(
         &self,
@@ -95,8 +98,7 @@ impl Repository {
                  VALUES (?, ?, ?, ?, ?, ?, ?, ?) \
                  ON CONFLICT (day, page, shell, role, kind) DO UPDATE SET \
                  count = count + excluded.count, \
-                 first_ms = COALESCE(first_ms, excluded.first_ms), \
-                 last_ms = excluded.last_ms",
+                 last_ms = MAX(COALESCE(last_ms, 0), excluded.last_ms)",
                 [
                     day.into(),
                     row.page.clone().into(),
@@ -257,6 +259,40 @@ mod tests {
         let rows = repo.ui_usage_summary("2026-01-01").await.unwrap();
         assert_eq!((rows[0].first_ms, rows[0].last_ms), (None, Some(2_000)));
         assert_eq!(rows[0].first_day, "2026-11-06");
+        // A use on that #913 day after the deploy, and a change: still no
+        // made-up first time; the last time moves on.
+        repo.add_ui_usage("2026-11-06", "2026-01-01", 3_000, &[press("a", "click", 1)])
+            .await
+            .unwrap();
+        repo.add_ui_usage(
+            "2026-11-06",
+            "2026-01-01",
+            4_000,
+            &[press("a", "change", 1)],
+        )
+        .await
+        .unwrap();
+        let rows = repo.ui_usage_summary("2026-01-01").await.unwrap();
+        assert_eq!(
+            (rows[0].count, rows[0].first_ms, rows[0].last_ms),
+            (4, None, Some(4_000))
+        );
+    }
+
+    #[tokio::test]
+    async fn an_earlier_clock_never_moves_the_last_use_back() {
+        let repo = repo().await;
+        repo.add_ui_usage("2026-11-07", "2026-01-01", 5_000, &[press("a", "click", 1)])
+            .await
+            .unwrap();
+        repo.add_ui_usage("2026-11-07", "2026-01-01", 4_000, &[press("a", "click", 1)])
+            .await
+            .unwrap();
+        let rows = repo.ui_usage_summary("2026-01-01").await.unwrap();
+        assert_eq!(
+            (rows[0].first_ms, rows[0].last_ms),
+            (Some(5_000), Some(5_000))
+        );
     }
 
     #[tokio::test]

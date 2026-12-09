@@ -9,7 +9,7 @@ use wasm_bindgen::JsCast;
 
 /// Portrait phones by width; landscape phones (844×390) by a coarse pointer
 /// and a short viewport — they used to fall into the desktop layout.
-pub const PHONE_SHELL_QUERY: &str = "(max-width: 768px), (pointer: coarse) and (max-height: 500px)";
+pub use presenter_core::phone_shell::PHONE_SHELL_QUERY;
 
 /// Evaluate the query now and on every change (rotation, a resized window).
 /// Safari before 14 has no `MediaQueryList.addEventListener`; the old

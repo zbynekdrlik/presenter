@@ -297,9 +297,9 @@ pub fn TimerPanel() -> impl IntoView {
                     </button>
                 </p>
                 <div class="operator__timer-buttons">
-                    <button type="button" data-command="start_preach" on:click=on_preach_start>"Spustiť"</button>
-                    <button type="button" data-command="pause_preach" on:click=on_preach_pause>"Pozastaviť"</button>
-                    <button type="button" data-command="reset_preach" on:click=on_preach_reset>"Vynulovať"</button>
+                    <button type="button" data-command="start_preach" data-role="preach-start" on:click=on_preach_start>"Spustiť"</button>
+                    <button type="button" data-command="pause_preach" data-role="preach-pause" on:click=on_preach_pause>"Pozastaviť"</button>
+                    <button type="button" data-command="reset_preach" data-role="preach-reset" on:click=on_preach_reset>"Vynulovať"</button>
                 </div>
             </div>
         </div>

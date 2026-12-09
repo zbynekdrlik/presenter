@@ -21,6 +21,7 @@ pub mod library;
 pub mod listen;
 pub mod live;
 pub mod osc;
+pub mod phone_shell;
 pub mod playlist;
 pub mod presentation;
 pub mod resolume;

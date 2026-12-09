@@ -260,6 +260,7 @@ pub fn PlaylistList() -> impl IntoView {
                                                 type="button"
                                                 class="operator__list-action operator__list-action--icon operator__list-action--menu"
                                                 data-action="playlist-edit"
+                                                data-role="playlist-edit"
                                                 data-playlist-id=id_for_edit
                                                 aria-label="Upraviť playlist"
                                                 on:click=move |ev: leptos::ev::MouseEvent| {

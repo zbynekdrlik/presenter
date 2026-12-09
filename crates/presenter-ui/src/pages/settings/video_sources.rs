@@ -409,7 +409,7 @@ pub fn VideoSourcesCard(toast: ToastHandle) -> impl IntoView {
                                             activate(id_activate.clone());
                                         }
                                     }>"Aktívny"</button>
-                                <button class="ui-button ui-button--danger"
+                                <button class="ui-button ui-button--danger" data-role="video-source-delete"
                                     on:click=move |_| delete_source(id_delete.clone())>"Odstrániť"</button>
                             </div>
                         }
@@ -484,7 +484,7 @@ pub fn VideoSourcesCard(toast: ToastHandle) -> impl IntoView {
                                 children=|name: String| view! { <option value=name.clone()></option> }
                             />
                         </datalist>
-                        <button class="ui-button" on:click=scan>"Hľadať"</button>
+                        <button class="ui-button" data-role="video-source-scan" on:click=scan>"Hľadať"</button>
                     </div>
                 </div>
                 <button class="ui-button ui-button--primary settings__add-source" data-role="video-source-add"

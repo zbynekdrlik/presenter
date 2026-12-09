@@ -158,6 +158,22 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_swap_interrupted_after_the_create_or_the_copy_is_finished_without_a_loss() {
+        for steps in [&[CREATE_NEXT][..], &[CREATE_NEXT, COPY_913_ROWS][..]] {
+            let db = db_before().await;
+            for sql in steps {
+                exec(&db, sql).await;
+            }
+            Migration
+                .up(&SchemaManager::new(&db))
+                .await
+                .expect("up finishes the swap");
+            let counts: Vec<i64> = rows(&db).await.into_iter().map(|row| row.3).collect();
+            assert_eq!(counts, vec![82, 3], "after {} step(s)", steps.len());
+        }
+    }
+
+    #[tokio::test]
     async fn a_swap_interrupted_after_the_drop_is_finished_without_a_loss() {
         let db = db_before().await;
         exec(&db, CREATE_NEXT).await;

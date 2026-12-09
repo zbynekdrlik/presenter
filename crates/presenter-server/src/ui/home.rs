@@ -100,10 +100,11 @@ fn role(href: &str) -> String {
 /// The usage log of this SSR page (#1061, `.claude/rules/ui-usage.md`): the
 /// WASM pages' rule in a few lines — a press on a `[data-role]` goes to
 /// `POST /ui/usage` by `sendBeacon` (the link then leaves the page), the shell
-/// by the WASM phone-shell query, nothing in an automated browser.
+/// by the WASM phone-shell query (`usage_script` fills it in), nothing in an
+/// automated browser.
 const USAGE_SCRIPT: &str = r#"(function () {
   if (navigator.webdriver || !navigator.sendBeacon) return;
-  var phone = "(max-width: 768px), (pointer: coarse) and (max-height: 500px)";
+  var phone = "__PHONE_SHELL_QUERY__";
   document.addEventListener("click", function (ev) {
     var control = ev.target && ev.target.closest && ev.target.closest("[data-role]");
     if (!control) return;
@@ -112,6 +113,13 @@ const USAGE_SCRIPT: &str = r#"(function () {
     navigator.sendBeacon("/ui/usage", JSON.stringify([row]));
   }, true);
 })();"#;
+
+fn usage_script() -> String {
+    USAGE_SCRIPT.replace(
+        "__PHONE_SHELL_QUERY__",
+        presenter_core::phone_shell::PHONE_SHELL_QUERY,
+    )
+}
 
 fn link(surface: &Surface, class: &'static str) -> impl IntoView {
     let (target, rel) = if surface.new_tab {
@@ -164,7 +172,7 @@ fn HomeDocument() -> impl IntoView {
                         })
                         .collect_view()}
                 </main>
-                <script>{USAGE_SCRIPT}</script>
+                <script>{usage_script()}</script>
             </body>
         </html>
     }
@@ -188,6 +196,7 @@ mod tests {
         assert_eq!(html.matches("data-role=\"home-").count(), links);
         assert!(html.contains("data-role=\"home-ui-operator-ai\""));
         // The script is served as written: no HTML escaping inside `<script>`.
-        assert!(html.contains(USAGE_SCRIPT));
+        assert!(html.contains(&usage_script()));
+        assert!(html.contains(presenter_core::phone_shell::PHONE_SHELL_QUERY));
     }
 }

@@ -11,6 +11,7 @@ import { test, expect, type Browser, type Page } from "@playwright/test";
 import {
   attachConsoleErrorCollector,
   deriveTestConfig,
+  PHONE_390,
   refreshDevData,
   startTestServer,
   stopServer,
@@ -59,15 +60,39 @@ async function usageRow(page: Page, path: string, role: string): Promise<UsageRo
   return read.rows.find((row) => row.page === path && row.role === role);
 }
 
-/** The page's controls that the log cannot name: no `[data-role]` on or above them. */
+const CONTROLS =
+  'button, a[href], input, select, textarea, summary, [role="button"], [role="tab"], [contenteditable="true"]';
+
+/**
+ * The page's controls without an id of their OWN: a control inside a row or a
+ * panel with a `data-role` would be counted as that row, so two buttons of one
+ * row could never be told apart.
+ */
 async function controlsWithoutId(page: Page): Promise<string[]> {
-  return page.evaluate(() => {
-    const controls =
-      'button, a[href], input, select, textarea, summary, [role="button"], [role="tab"], [contenteditable="true"]';
+  return page.evaluate((controls) => {
     return [...document.querySelectorAll(controls)]
-      .filter((control) => !control.closest("[data-role]"))
-      .map((control) => `${control.tagName.toLowerCase()}.${control.className} "${(control.textContent ?? "").trim().slice(0, 30)}"`);
-  });
+      .filter((control) => !control.hasAttribute("data-role"))
+      .map((control) => {
+        const text = (control.getAttribute("aria-label") ?? control.textContent ?? "").trim().slice(0, 30);
+        return `${control.tagName.toLowerCase()}.${String(control.className).split(" ")[0]} "${text}"`;
+      });
+  }, CONTROLS);
+}
+
+/** Waits until the page's controls stopped coming (lists load after the start). */
+async function controlsSettled(page: Page): Promise<void> {
+  let last = -1;
+  await expect
+    .poll(
+      async () => {
+        const now = await page.locator(CONTROLS).count();
+        const same = now === last && now > 0;
+        last = now;
+        return same;
+      },
+      { intervals: [500, 1_000, 1_000], timeout: 20_000 },
+    )
+    .toBe(true);
 }
 
 const WASM_PAGES = [
@@ -82,32 +107,36 @@ const WASM_PAGES = [
   "/ui/sepkar",
 ];
 
-async function newPage(browser: Browser, errors: string[]): Promise<Page> {
-  const context = await browser.newContext({ ...DESKTOP, baseURL });
+async function newPage(browser: Browser, errors: string[], profile: object = DESKTOP): Promise<Page> {
+  const context = await browser.newContext({ ...profile, baseURL });
   const page = await context.newPage();
   attachConsoleErrorCollector(page, errors);
   return page;
 }
 
-test("every control of every page has a control id for the usage log", async ({ browser }) => {
-  const errors: string[] = [];
-  const page = await newPage(browser, errors);
-  await page.goto("/");
-  expect(await controlsWithoutId(page), "/").toEqual([]);
-  for (const path of WASM_PAGES) {
-    await page.goto(path);
-    await page.waitForSelector('body[data-wasm-ready="true"]', { state: "attached", timeout: 30_000 });
-    // The lists (library, settings cards, scenes) arrive after the start.
-    await page.waitForTimeout(2_000);
-    expect(await controlsWithoutId(page), path).toEqual([]);
-  }
-  // Leave before the operator's pollers log a closed connection.
-  await page.goto("about:blank");
-  expect(errors).toEqual([]);
-  await page.context().close();
-});
+for (const [shell, profile] of [
+  ["desktop", DESKTOP],
+  ["phone", PHONE_390],
+] as const) {
+  test(`every control of every page has its own control id for the usage log (${shell})`, async ({ browser }) => {
+    const errors: string[] = [];
+    const page = await newPage(browser, errors, profile);
+    await page.goto("/");
+    expect(await controlsWithoutId(page), "/").toEqual([]);
+    for (const path of WASM_PAGES) {
+      await page.goto(path);
+      await page.waitForSelector('body[data-wasm-ready="true"]', { state: "attached", timeout: 30_000 });
+      await controlsSettled(page);
+      expect(await controlsWithoutId(page), path).toEqual([]);
+    }
+    // Leave before the operator's pollers log a closed connection.
+    await page.goto("about:blank");
+    expect(errors).toEqual([]);
+    await page.context().close();
+  });
+}
 
-test("a click, typing and a change show up per control with their kind, days and times", async ({ browser }) => {
+test("a click and a typing run show up per control with their kind, days and times", async ({ browser }) => {
   const opened = await openStudy(browser, baseURL, DESKTOP, undefined, undefined, asPerson);
   const { page } = opened;
   const favBefore = (await usageRow(page, "/ui/study", "study-fav"))?.kinds.click ?? 0;
@@ -118,6 +147,8 @@ test("a click, typing and a change show up per control with their kind, days and
   await field(page).click();
   await field(page).pressSequentially("viera");
   await field(page).blur();
+  await field(page).click();
+  await field(page).pressSequentially(" a");
   const sent = page.waitForRequest((request) => request.url().endsWith("/ui/usage") && request.method() === "POST");
   await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
   const batch = (await sent).postData() ?? "";
@@ -126,14 +157,39 @@ test("a click, typing and a change show up per control with their kind, days and
   await expect.poll(async () => (await usageRow(page, "/ui/study", "study-fav"))?.kinds.click ?? 0).toBe(favBefore + 1);
   const fieldRow = await usageRow(page, "/ui/study", "study-field");
   expect(fieldRow, "the field's row").toBeDefined();
-  // Five keys are ONE typing run; leaving the field is one change.
-  expect(fieldRow!.kinds.input).toBe((fieldBefore.input ?? 0) + 1);
-  expect(fieldRow!.kinds.change).toBe((fieldBefore.change ?? 0) + 1);
+  // Five keys are ONE typing run, the second visit another; the field's click
+  // and its change are the same gesture and count nothing of their own.
+  expect(fieldRow!.kinds.input).toBe((fieldBefore.input ?? 0) + 2);
+  expect(fieldRow!.kinds.click ?? 0).toBe(fieldBefore.click ?? 0);
+  expect(fieldRow!.kinds.change ?? 0).toBe(fieldBefore.change ?? 0);
   expect(fieldRow!.days).toBe(1);
   expect(fieldRow!.firstDay).toBe(fieldRow!.lastDay);
   expect(Date.parse(fieldRow!.lastAt ?? "")).toBeGreaterThan(Date.now() - 10 * 60_000);
   expect(Date.parse(fieldRow!.firstAt ?? "")).toBeLessThanOrEqual(Date.parse(fieldRow!.lastAt ?? ""));
   await finish(opened);
+});
+
+test("a pick in a select is one change", async ({ browser }) => {
+  const errors: string[] = [];
+  const page = await newPage(browser, errors);
+  await asPerson(page);
+  await page.goto("/ui/operator");
+  await page.waitForSelector('body[data-wasm-ready="true"]', { state: "attached", timeout: 30_000 });
+  const select = page.locator('[data-role="stage-layout-select"]');
+  await expect(select.locator('option[value="api-ambient"]')).toHaveCount(1, { timeout: 15_000 });
+  const before = (await usageRow(page, "/ui/operator", "stage-layout-select"))?.kinds ?? {};
+  const original = await select.inputValue();
+  await select.click();
+  await select.selectOption("api-ambient");
+  await select.selectOption(original);
+  await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
+  await expect
+    .poll(async () => (await usageRow(page, "/ui/operator", "stage-layout-select"))?.kinds.change ?? 0)
+    .toBe((before.change ?? 0) + 2);
+  expect((await usageRow(page, "/ui/operator", "stage-layout-select"))?.kinds.click ?? 0).toBe(before.click ?? 0);
+  await page.goto("about:blank");
+  expect(errors).toEqual([]);
+  await page.context().close();
 });
 
 test("an automated browser records nothing", async ({ browser }) => {
@@ -149,6 +205,13 @@ test("an automated browser records nothing", async ({ browser }) => {
   // A beacon would have left by now: the usage log sends on pagehide at once.
   await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 1_000)));
   expect(posts).toEqual([]);
+  // The home page's script too.
+  await page.goto("/");
+  await page.locator('a[data-role="home-ui-tablet"]').click();
+  await page.waitForSelector('body[data-wasm-ready="true"]', { state: "attached", timeout: 30_000 });
+  expect(posts).toEqual([]);
+  opened.wallRequests.splice(0);
+  await page.goto("about:blank");
   await finish(opened);
 });
 

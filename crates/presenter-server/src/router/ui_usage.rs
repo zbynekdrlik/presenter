@@ -73,7 +73,12 @@ fn accepted(row: UsageRow) -> Option<UiUsageCount> {
 }
 
 fn date_days_ago(days: i64) -> String {
-    (Local::now().date_naive() - Duration::days(days))
+    day_before(Local::now(), days)
+}
+
+/// The local date `days` before `now`, `YYYY-MM-DD`.
+fn day_before(now: chrono::DateTime<Local>, days: i64) -> String {
+    (now.date_naive() - Duration::days(days))
         .format("%Y-%m-%d")
         .to_string()
 }
@@ -91,12 +96,14 @@ async fn record_usage(State(state): State<AppState>, body: Bytes) -> Result<Stat
         .collect();
     debug!(rows = rows.len(), "ui usage: batch");
     if !rows.is_empty() {
+        // One clock read: the day and the time of a use always agree.
+        let now = Local::now();
         state
             .repository()
             .add_ui_usage(
-                &date_days_ago(0),
-                &date_days_ago(KEPT_DAYS),
-                Local::now().timestamp_millis(),
+                &day_before(now, 0),
+                &day_before(now, KEPT_DAYS),
+                now.timestamp_millis(),
                 &rows,
             )
             .await?;
