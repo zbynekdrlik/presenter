@@ -19,21 +19,27 @@ Owner, 2026-11-07: "mas mat inmplementovany zber pouzivania gui aby si sa spravn
   `curl -s 'http://10.77.9.205/ui/usage?days=90'` (`days` 1–400, default 30). One row per control,
   most used first: `{page, shell, role, count, days, firstDay, lastDay, firstAt, lastAt, kinds}`;
   `shell` = `phone` or `desktop`, `days` = distinct days used, `kinds` = the count per action kind
-  (`click`, `change`, `submit`, `input`), `firstAt` / `lastAt` = RFC 3339 local, the SERVER's time of
-  the batch (≤ 10 s late). `firstAt` is `null` while the first day is a #913 day row (no time before
-  09.12.2026, those rows count as `click`). Adding or removing a control is judged from these rows
-  (fleet rule airuleset#1450).
+  (`click`, `change`, `submit`, `input`), `count` = their sum = the uses (ONE gesture counts once,
+  see below), `firstAt` / `lastAt` = RFC 3339 local, the SERVER's time of the batch (≤ 10 s late).
+  `firstAt` is `null` while the first day holds a #913 day row (no time before 09.12.2026, those rows
+  count as `click`; a later use that day never invents one). Adding or removing a control is judged
+  from these rows (fleet rule airuleset#1450). Before 09.12.2026 a field's own click was counted too:
+  compare across that date with care.
 - **The phone comes first** (owner, same day): the phone rows decide, then the desktop follows.
 - **Few counts decide nothing.** Say how many there are. The owner's own words beat a thin count. The SNV request log (`journalctl -u presenter`, user agent + URI) adds what a request shows: which translations a chapter was read in, for example.
 - **What is counted:** one document listener (capture) per kind — `click`, `change`, `submit`,
-  `input` — in `state/ui_usage.rs` takes the nearest `[data-role]`, so a control needs a `data-role`
-  to count; no control has code of its own. **Every control has one:** `ui-usage.spec.ts` walks the
-  pages and fails a control with no `[data-role]` on or above it — a new page goes in its
-  `WASM_PAGES` list. Page, shell, role, kind and a count leave the browser, never text. So a
-  `data-role` never holds user text, and the server's `is_name` drops a row that does. Typing counts
-  ONCE per run on one field (`InputRun`: the next `input` on the same field is the same run until a
-  `change`), never per key. Scrolling is not counted. A row without `kind` (a page loaded before
-  #1061) is a click; an unknown kind is dropped.
+  `input` — in `state/ui_usage.rs` takes the nearest `[data-role]`; no control has code of its own.
+  **One gesture = one count** (`field_of` + `counted`): a button / link by its click, a choice
+  (`select`, checkbox, radio, range, date…) by its change only, a text field / textarea by its typing
+  only, a form by its submit. Typing counts ONCE per run (`InputRun`: a run ends on focusout, on a
+  submit, or when the field is empty again), never per key. Scrolling is not counted. A row without
+  `kind` (a page loaded before #1061) is a click; an unknown kind is dropped.
+- **Every control has its OWN `data-role`** (a button inside a `data-role` row would count as the
+  row): `ui-usage.spec.ts` walks the pages on desktop AND phone and fails any `button / a / input /
+  select / textarea / summary / [role=button|tab]` without one — a new page goes in its `WASM_PAGES`
+  list. Sheets / modals / popovers are not walked (they need a press to open): give their controls a
+  role when you add them. Page, shell, role, kind and a count leave the browser, never text, so a
+  `data-role` never holds user text, and the server's `is_name` drops a row that does.
 - **An automated browser counts nothing** (`navigator.webdriver`, every Playwright run, the
   post-deploy checks on SNV too): nothing is installed. A spec that counts plays a person with
   `page.addInitScript(() => Object.defineProperty(navigator, "webdriver", { get: () => false }))`.
@@ -44,7 +50,8 @@ Owner, 2026-11-07: "mas mat inmplementovany zber pouzivania gui aby si sa spravn
   fixed in the code on purpose (tiles never move under the thumb); re-read the counters before
   changing it. The page is SSR, not WASM: each link carries `data-role="home<path with - for />"`
   (`home-ui-operator-ai`) and an inline script (`USAGE_SCRIPT`) sends a click at once by
-  `sendBeacon` (the link leaves the page), the same phone query, webdriver excluded.
+  `sendBeacon` (the link leaves the page), the same phone query (`presenter_core::phone_shell`, shared
+  with the WASM shell), webdriver excluded.
 - **Stored per day** in `ui_usage`, key `(day, page, shell, role, kind)` + `first_ms` / `last_ms`
   (m20261209 rebuilt the #913 table, every count kept), site-local (no sync, PP keeps its own), kept
   400 days.
