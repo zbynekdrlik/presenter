@@ -473,7 +473,13 @@ mod tests {
             vec![("a6779cd", "Chóbu"), ("a69c1d4", "Damasku")],
             "{found:?}"
         );
-        assert_eq!(index.place("a69c1d4").map(|p| p.name.as_str()), Some("Damask"));
-        assert_eq!(index.place("a6779cd").map(|p| p.name.as_str()), Some("Chóba"));
+        assert_eq!(
+            index.place("a69c1d4").map(|p| p.name.as_str()),
+            Some("Damask")
+        );
+        assert_eq!(
+            index.place("a6779cd").map(|p| p.name.as_str()),
+            Some("Chóba")
+        );
     }
 }
