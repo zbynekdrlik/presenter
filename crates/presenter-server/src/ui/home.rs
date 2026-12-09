@@ -92,6 +92,27 @@ const SECTIONS: [(&str, &[Surface]); 4] = [
     ),
 ];
 
+/// The link's control id for the usage log (#1061): `home` + its path.
+fn role(href: &str) -> String {
+    format!("home{}", href.replace('/', "-"))
+}
+
+/// The usage log of this SSR page (#1061, `.claude/rules/ui-usage.md`): the
+/// WASM pages' rule in a few lines — a press on a `[data-role]` goes to
+/// `POST /ui/usage` by `sendBeacon` (the link then leaves the page), the shell
+/// by the WASM phone-shell query, nothing in an automated browser.
+const USAGE_SCRIPT: &str = r#"(function () {
+  if (navigator.webdriver || !navigator.sendBeacon) return;
+  var phone = "(max-width: 768px), (pointer: coarse) and (max-height: 500px)";
+  document.addEventListener("click", function (ev) {
+    var control = ev.target && ev.target.closest && ev.target.closest("[data-role]");
+    if (!control) return;
+    var shell = window.matchMedia && window.matchMedia(phone).matches ? "phone" : "desktop";
+    var row = { page: location.pathname, shell: shell, role: control.getAttribute("data-role"), kind: "click", count: 1 };
+    navigator.sendBeacon("/ui/usage", JSON.stringify([row]));
+  }, true);
+})();"#;
+
 fn link(surface: &Surface, class: &'static str) -> impl IntoView {
     let (target, rel) = if surface.new_tab {
         (Some("_blank"), Some("noopener"))
@@ -100,7 +121,7 @@ fn link(surface: &Surface, class: &'static str) -> impl IntoView {
     };
     view! {
         <li>
-            <a class=class href=surface.href target=target rel=rel>
+            <a class=class href=surface.href target=target rel=rel data-role=role(surface.href)>
                 <span class="home__label">{surface.label}</span>
                 <span class="home__hint">{surface.hint}</span>
             </a>
@@ -143,6 +164,7 @@ fn HomeDocument() -> impl IntoView {
                         })
                         .collect_view()}
                 </main>
+                <script>{USAGE_SCRIPT}</script>
             </body>
         </html>
     }
@@ -152,4 +174,20 @@ pub async fn render_home_ui() -> anyhow::Result<Html<String>> {
     let owner = Owner::new_root(None);
     let html = owner.with(|| view! { <HomeDocument /> }.into_view().to_html());
     Ok(Html(format!("<!DOCTYPE html>{html}")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn every_link_has_a_control_id_and_the_page_counts_its_presses() {
+        let html = render_home_ui().await.unwrap().0;
+        let links = html.matches("<a ").count();
+        assert!(links >= 12, "{links} links");
+        assert_eq!(html.matches("data-role=\"home-").count(), links);
+        assert!(html.contains("data-role=\"home-ui-operator-ai\""));
+        // The script is served as written: no HTML escaping inside `<script>`.
+        assert!(html.contains(USAGE_SCRIPT));
+    }
 }
