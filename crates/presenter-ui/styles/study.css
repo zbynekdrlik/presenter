@@ -74,9 +74,9 @@
 }
 
 .study-head__title {
-  /* Gives way to the buttons on a narrow phone (the sermon views add Biblia). */
+  /* Gives way to the switch and the two icons on a narrow phone (#1058). */
+  flex: 1 1 auto;
   display: flex;
-  gap: 0.3em;
   min-width: 0;
   overflow: hidden;
   white-space: nowrap;
@@ -84,6 +84,34 @@
   font-size: 18px;
   font-weight: 650;
   letter-spacing: 0.01em;
+}
+
+.study-head__place {
+  display: flex;
+  gap: 0.3em;
+  min-width: 0;
+  overflow: hidden;
+}
+
+/* In the reader the place is a button: the cursor goes into the field. */
+.study-head__open {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.study-head__caret {
+  flex: none;
+  color: var(--study-muted);
+  font-size: 12px;
 }
 
 /* A long book gives way, its chapter never: that is what the reader looks up. */
@@ -100,6 +128,61 @@
 .study-head__actions {
   display: flex;
   flex: none;
+  align-items: center;
+  gap: 4px;
+}
+
+/* Biblia | Kázne (#1058): always in the same place, lit where you are. */
+.study-seg {
+  display: flex;
+  padding: 2px;
+  border: 1px solid var(--study-line);
+  border-radius: 12px;
+  background: var(--study-panel);
+}
+
+.study-seg__item {
+  min-width: 54px;
+  min-height: 44px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--study-muted);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.study-seg__item[aria-pressed="true"] {
+  background: #1d3a5f;
+  color: #cfe2ff;
+}
+
+/* Záložky: the icon on a phone, the icon and its name where there is room. */
+.study-icon__label {
+  display: none;
+}
+
+/* Not on a phone on its side: the landscape row needs the room for the field. */
+@media (min-width: 769px) {
+  body:not([data-shell="phone"]) .study-icon--labelled {
+    display: flex;
+    gap: 8px;
+    width: auto;
+    padding: 0 12px;
+    font-size: 15px;
+    font-weight: 500;
+  }
+
+  body:not([data-shell="phone"]) .study-icon--labelled .study-icon__label {
+    display: inline;
+  }
+}
+
+.study-icon[data-role="study-menu"][data-open="true"] {
+  background: var(--study-panel-2);
 }
 
 .study-icon {
@@ -1251,48 +1334,138 @@ body[data-shell="phone"] .study-verse__number {
   display: block;
 }
 
-.study-sizes {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
-}
-
-.study-size {
+/* The ☰ menu (#1058): groups of rows on cards, like a phone's settings. */
+.study-menu {
   display: flex;
   flex-direction: column;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 4px;
-  min-height: 84px;
-  padding: 8px 4px;
-  border: 1px solid var(--study-line);
+  gap: 14px;
+}
+
+.study-menu__heading {
+  margin: 0 4px 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--study-muted);
+}
+
+.study-menu__card {
+  overflow: hidden;
   border-radius: 12px;
   background: var(--study-panel);
-  font-size: 14px;
+}
+
+.study-menu__row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 52px;
+  padding: 0 14px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 16px;
+  text-align: left;
+}
+
+button.study-menu__row {
   cursor: pointer;
 }
 
-.study-size__sample {
-  font-family: Georgia, "Noto Serif", serif;
-  line-height: 1;
+.study-menu__row + .study-menu__row,
+.study-menu__moves + .study-menu__row {
+  border-top: 1px solid var(--study-line);
 }
 
-.study-size[data-size="small"] .study-size__sample {
+.study-menu__row--small {
+  min-height: 46px;
+  font-size: 15px;
+}
+
+.study-menu__label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.study-menu__sub {
+  flex: none;
+  color: var(--study-muted);
+  font-size: 14px;
+}
+
+.study-menu__chev {
+  flex: none;
+  color: var(--study-muted);
+  font-size: 18px;
+}
+
+.study-menu__step {
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+  border: 1px solid var(--study-line);
+  border-radius: 10px;
+}
+
+.study-menu__step-button {
+  min-width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-family: Georgia, "Noto Serif", serif;
+  cursor: pointer;
+}
+
+.study-menu__step-button--small {
+  font-size: 14px;
+}
+
+.study-menu__step-button--large {
   font-size: 20px;
 }
 
-.study-size[data-size="medium"] .study-size__sample {
-  font-size: 26px;
+.study-menu__step-button:disabled {
+  color: #475569;
+  cursor: default;
 }
 
-.study-size[data-size="large"] .study-size__sample {
-  font-size: 32px;
+.study-menu__step-value {
+  min-width: 76px;
+  text-align: center;
+  font-size: 14px;
+  border-left: 1px solid var(--study-line);
+  border-right: 1px solid var(--study-line);
+  line-height: 44px;
 }
 
-.study-size[aria-pressed="true"] {
-  border-color: var(--study-blue);
-  background: var(--study-blue);
-  color: #fff;
+.study-menu__moves {
+  display: flex;
+  gap: 8px;
+  padding: 10px 14px;
+}
+
+.study-menu__move {
+  flex: 1;
+  min-height: 44px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--study-panel-2);
+  color: inherit;
+  font: inherit;
+  font-size: 15px;
+  cursor: pointer;
+}
+
+.study-menu__move[aria-disabled="true"],
+.study-menu__move:disabled {
+  color: #64748b;
+  cursor: default;
 }
 
 .study-notice {
@@ -1941,9 +2114,10 @@ body[data-shell="phone"] .study-scopes .study-chip {
 }
 
 .study-place-map {
+  /* #1056: 160 px showed only Beirut and Damascus on a phone, no sea. */
   position: relative;
   flex: none;
-  height: 160px;
+  height: 260px;
   margin: 0 -12px;
   border-top: 1px solid var(--study-line);
   border-bottom: 1px solid var(--study-line);
@@ -2031,6 +2205,24 @@ body[data-shell="phone"] .study-scopes .study-chip {
   margin: 0;
   color: var(--study-muted);
   font-size: 11px;
+}
+
+/* Leaflet's attribution on ONE line (#1056): wrapped, it covered the lower
+   half of a phone's map. The bottom-right corner spans the map so the line
+   can be cut with an ellipsis; "Powered by Esri" follows Leaflet's short
+   prefix and stays in view, the long source list is what gets cut. */
+.study-place-map .leaflet-bottom.leaflet-right {
+  left: 0;
+}
+
+.study-place-map .leaflet-control-attribution {
+  box-sizing: border-box;
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 10px;
+  line-height: 14px;
 }
 
 /* The map sits under the sheet's head, never over it. */

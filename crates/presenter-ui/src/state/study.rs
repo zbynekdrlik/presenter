@@ -23,6 +23,8 @@ pub const KEY_LAST: &str = "study.last";
 pub const KEY_LAST_VERSE: &str = "study.lastVerse";
 pub const KEY_FAVOURITES: &str = "study.favourites";
 pub const KEY_TEXT_SIZE: &str = "study.textSize";
+
+pub use super::study_text_size::TextSize;
 pub const KEY_HISTORY: &str = "study.history";
 pub const KEY_ACTIVE_SERMON: &str = "study.activeSermon";
 
@@ -48,9 +50,12 @@ const SWIPE_MAX_SLOPE: f64 = 0.577_350_269;
 pub enum StudySheet {
     /// The selected verses (`v`) and what can be done with them.
     Actions,
-    /// The back list (long press on ◀).
+    /// The whole back list ("Celá história" in the ☰ menu).
     History,
-    TextSize,
+    /// The ☰ menu (#1058): text size, translations, read-aloud, where you
+    /// were, the version. Opened over the current entry, never pushed: the
+    /// browser's forward list must survive for its Dopredu.
+    Menu,
     /// Which translation sits in this favourite slot (long press on a chip).
     Favourite(usize),
     /// Every installed translation, to read in one now (▾ after the chips, #921).
@@ -88,7 +93,7 @@ impl StudySheet {
         Some(match self {
             Self::Actions => "akcie".to_string(),
             Self::History => "historia".to_string(),
-            Self::TextSize => "pismo".to_string(),
+            Self::Menu => "menu".to_string(),
             Self::Favourite(slot) => format!("preklad{slot}"),
             Self::Translations => "preklady".to_string(),
             Self::AddToSermon => "pridat".to_string(),
@@ -107,7 +112,7 @@ impl StudySheet {
         match param {
             "akcie" => Some(Self::Actions),
             "historia" => Some(Self::History),
-            "pismo" => Some(Self::TextSize),
+            "menu" => Some(Self::Menu),
             "nahlad" => Some(Self::Preview),
             "poradie" => Some(Self::Reorder),
             "odkazy" => Some(Self::CrossRefs),
@@ -774,43 +779,6 @@ pub fn set_favourite(slots: &[String], slot: usize, code: &str) -> Vec<String> {
     slots
 }
 
-/// The reader's three text sizes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum TextSize {
-    Small,
-    #[default]
-    Medium,
-    Large,
-}
-
-impl TextSize {
-    pub const ALL: [Self; 3] = [Self::Small, Self::Medium, Self::Large];
-
-    pub fn parse(stored: Option<&str>) -> Self {
-        Self::ALL
-            .into_iter()
-            .find(|size| Some(size.key()) == stored)
-            .unwrap_or_default()
-    }
-
-    /// The stored value, also `data-text-size` (the CSS keys on it).
-    pub fn key(self) -> &'static str {
-        match self {
-            Self::Small => "small",
-            Self::Medium => "medium",
-            Self::Large => "large",
-        }
-    }
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Small => "Menšie",
-            Self::Medium => "Stredné",
-            Self::Large => "Väčšie",
-        }
-    }
-}
-
 // ---------------------------------------------------------------------------
 // Gestures + selection
 // ---------------------------------------------------------------------------
@@ -1022,7 +990,7 @@ mod tests {
             "/ui/study?t=eng-kjv&p=1JN.3&v=3-12",
             "/ui/study?t=slk-seb&p=HEB.11&v=1-3&s=akcie",
             "/ui/study?t=slk-seb&p=HEB.11&s=historia",
-            "/ui/study?t=slk-seb&p=HEB.11&s=pismo",
+            "/ui/study?t=slk-seb&p=HEB.11&s=menu",
             "/ui/study?t=slk-seb&p=HEB.11&s=preklad4",
             "/ui/study?view=search&t=slk-seb&q=viera+zarukou",
         ] {
@@ -1096,8 +1064,15 @@ mod tests {
     fn the_verse_sheet_needs_verses() {
         let route = StudyRoute::parse("p=HEB.11&s=akcie").expect("a route");
         assert_eq!(route.sheet, None);
-        let other = StudyRoute::parse("p=HEB.11&s=pismo").expect("a route");
-        assert_eq!(other.sheet, Some(StudySheet::TextSize));
+        let other = StudyRoute::parse("p=HEB.11&s=menu").expect("a route");
+        assert_eq!(other.sheet, Some(StudySheet::Menu));
+    }
+
+    #[test]
+    fn an_old_text_size_link_opens_no_sheet() {
+        // #1058: the text size lives in the ☰ menu, `s=pismo` is gone.
+        let route = StudyRoute::parse("p=HEB.11&s=pismo").expect("a route");
+        assert_eq!(route.sheet, None);
     }
 
     #[test]
@@ -1377,15 +1352,6 @@ mod tests {
         assert_eq!(new[2], "slk-mil");
         assert_eq!(new[0], "slk-seb");
         assert_eq!(set_favourite(&slots, 2, "slk-sevp"), slots);
-    }
-
-    #[test]
-    fn the_text_size_defaults_to_medium() {
-        assert_eq!(TextSize::parse(None), TextSize::Medium);
-        assert_eq!(TextSize::parse(Some("huge")), TextSize::Medium);
-        for size in TextSize::ALL {
-            assert_eq!(TextSize::parse(Some(size.key())), size);
-        }
     }
 
     #[test]

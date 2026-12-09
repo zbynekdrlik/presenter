@@ -120,6 +120,10 @@ pub(super) fn go(s: Study, route: StudyRoute, plan: ScrollPlan) {
         return;
     }
     scroll::remember_offset(s);
+    // A ☰ menu on the place's own entry goes in place, the place stays the
+    // row it was; a pushed one is closed below like any sheet.
+    close_replaced_menu(s);
+    let current = s.route.get_untracked();
     if current.sheet.is_some() {
         // It stays a step for Back, but it is no second row of the same place.
         // A list that started on the sheet has no other row for it.
@@ -135,17 +139,115 @@ pub(super) fn go(s: Study, route: StudyRoute, plan: ScrollPlan) {
     scroll::settle(s);
 }
 
-/// A sheet over the current place: one Back away from it.
+/// A sheet over the current place: one Back away from it. Over the ☰ menu
+/// (a menu row, or Záložky tapped with it open) the menu gives way first, so
+/// Back never reopens it: a menu on the place's entry closes in place, a
+/// pushed one is replaced by the sheet.
 pub(super) fn open_sheet(s: Study, route: StudyRoute) {
+    if s.route.with_untracked(|shown| shown.sheet) == Some(StudySheet::Menu) && !menu_replaced(s) {
+        replace_entry(s, route.clone(), entry(s, &route));
+        return;
+    }
+    close_replaced_menu(s);
     push_entry(s, route);
+}
+
+/// The ☰ menu (#1058). With places ahead (Dopredu can go somewhere) it takes
+/// the place's OWN entry, `listed` kept: a pushState would drop the browser's
+/// forward list and Dopredu would never light. Otherwise (nothing ahead, or
+/// another sheet open) it is pushed like any sheet, so the system Back closes
+/// it. A menu entry's `listed` tells the two apart: only a replaced one is
+/// listed.
+pub(super) fn open_menu(s: Study) {
+    let current = s.route.get_untracked();
+    let no_sheet = current.sheet.is_none();
+    let route = current.with_sheet(Some(StudySheet::Menu));
+    let in_place = no_sheet
+        && s.history
+            .with_untracked(|history| history.current_listed() && history.can_go_forward());
+    if in_place {
+        let mut entry = entry(s, &route);
+        entry.listed = true;
+        replace_entry(s, route, entry);
+    } else {
+        push_entry(s, route);
+    }
+}
+
+/// A place entry still holding a replaced ☰ menu (a system Back took the page
+/// away from it) shows its place, never the menu again.
+fn strip_left_menu(s: Study, route: StudyRoute) -> StudyRoute {
+    let left = route.sheet == Some(StudySheet::Menu)
+        && s.history.with_untracked(StudyHistory::current_listed);
+    if !left {
+        return route;
+    }
+    let place = route.without_sheet();
+    let mut entry = entry(s, &place);
+    entry.listed = true;
+    let url = entry.url.clone();
+    s.history.update(|history| history.replace(entry));
+    if let Some(history) = browser_history() {
+        let _ = history.replace_state_with_url(&state_value(s), "", Some(&url));
+    }
+    place
+}
+
+/// Whether the open ☰ menu sits on the place's own entry (`open_menu`).
+fn menu_replaced(s: Study) -> bool {
+    s.route.with_untracked(|route| route.sheet) == Some(StudySheet::Menu)
+        && s.history.with_untracked(StudyHistory::current_listed)
+}
+
+/// A menu on the place's own entry goes in place, the place stays the row it
+/// was; nothing of it stays in the history.
+fn close_replaced_menu(s: Study) {
+    if menu_replaced(s) {
+        let route = s.route.get_untracked().without_sheet();
+        let mut entry = entry(s, &route);
+        entry.listed = true;
+        replace_entry(s, route, entry);
+    }
+}
+
+/// ✕, ☰ and the backdrop: a replaced menu closes in place, a pushed one like
+/// any sheet.
+pub(super) fn close_menu(s: Study) {
+    if menu_replaced(s) {
+        close_replaced_menu(s);
+    } else if s.route.with_untracked(|route| route.sheet) == Some(StudySheet::Menu) {
+        close_pushed_sheet(s);
+    }
+}
+
+/// A move out of the ☰ menu by `steps` (from `back_list` / `forward_steps`,
+/// which already count a pushed menu's own entry). A replaced menu closes in
+/// place first, so the entry left behind never reopens it.
+pub(super) fn from_menu(s: Study, steps: i32) {
+    close_replaced_menu(s);
+    step_history(steps);
+}
+
+/// A sheet opened from the ☰ menu: one Back returns to the page, not the menu.
+pub(super) fn sheet_from_menu(s: Study, sheet: StudySheet) {
+    open_sheet(s, sheet_route(s, sheet));
 }
 
 /// Close the open sheet. A sheet that came with the URL has nothing behind it
 /// to go back to, so it goes in place, and the verse sheet's selection with it.
 pub(super) fn close_sheet(s: Study) {
-    if s.route.with_untracked(|route| route.sheet) == Some(StudySheet::Word) {
+    let sheet = s.route.with_untracked(|route| route.sheet);
+    if sheet == Some(StudySheet::Menu) {
+        close_menu(s);
+    } else if sheet == Some(StudySheet::Word) {
         close_word_sheet(s);
-    } else if s.history.with_untracked(|history| history.can_go_back()) {
+    } else {
+        close_pushed_sheet(s);
+    }
+}
+
+fn close_pushed_sheet(s: Study) {
+    if s.history.with_untracked(|history| history.can_go_back()) {
         back();
     } else {
         close_in_place(s);
@@ -315,6 +417,9 @@ pub(super) fn install(s: Study) {
             Some(index) => s.history.update(|history| history.moved_to(index)),
             None => start_list(s, &route),
         }
+        // The system Back / Forward left or reached a place whose entry the
+        // ☰ menu had taken (`open_menu`): the place comes back without it.
+        let route = strip_left_menu(s, route);
         let sheet_only = s
             .route
             .with_untracked(|current| current.only_sheet_differs(&route));

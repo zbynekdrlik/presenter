@@ -20,6 +20,7 @@ mod history;
 mod hit;
 mod long_press;
 mod markup_view;
+mod menu;
 mod nav;
 mod place_map;
 mod place_sheet;
@@ -39,7 +40,6 @@ mod sermons;
 mod sheet;
 mod strongs_view;
 mod swipe;
-mod text_size;
 mod verse_actions;
 mod word_sheet;
 
@@ -75,6 +75,7 @@ use favourites::{FavouriteSheet, Favourites, TranslationsSheet};
 use field::StudyField;
 use header::StudyHeader;
 use history::HistorySheet;
+use menu::MenuSheet;
 use place_sheet::PlaceSheet;
 use reader::{ChapterBar, Reader};
 use results::{fetch_search, SearchResults};
@@ -85,7 +86,6 @@ use sermon_preview::PreviewSheet;
 use sermon_reorder::ReorderSheet;
 use sermons::SermonListView;
 use strongs_view::{Occurrences, StrongsView};
-use text_size::TextSizeSheet;
 use verse_actions::VerseActionsSheet;
 use word_sheet::{LexiconEntries, WordSheet};
 
@@ -710,7 +710,7 @@ pub fn StudyPage() -> impl IntoView {
     let sheets = move || match open_sheet.get() {
         Some(StudySheet::Actions) => view! { <VerseActionsSheet s=s /> }.into_any(),
         Some(StudySheet::History) => view! { <HistorySheet s=s /> }.into_any(),
-        Some(StudySheet::TextSize) => view! { <TextSizeSheet s=s /> }.into_any(),
+        Some(StudySheet::Menu) => view! { <MenuSheet s=s /> }.into_any(),
         Some(StudySheet::Favourite(slot)) => view! { <FavouriteSheet s=s index=slot /> }.into_any(),
         Some(StudySheet::Translations) => view! { <TranslationsSheet s=s /> }.into_any(),
         Some(StudySheet::AddToSermon) => view! { <AddToSermonSheet s=s /> }.into_any(),

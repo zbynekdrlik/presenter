@@ -9,7 +9,7 @@ use super::super::Study;
 use super::{element, start, Track};
 use crate::state::session;
 use crate::state::study_audio::{
-    speed_label, voices_for, voices_text, KEY_CONTINUE, KEY_SPEED, KEY_VOICES, SPEEDS,
+    chosen_voice, speed_label, voices_for, voices_text, KEY_CONTINUE, KEY_SPEED, KEY_VOICES, SPEEDS,
 };
 
 fn set_speed(s: Study, speed: f64) {
@@ -42,6 +42,41 @@ fn set_voice(s: Study, translation: String, voice: String) {
             .get_untracked()
             .unwrap_or_else(|| s.audio.asked.get_value());
         start(s, place, verse);
+    }
+}
+
+/// The ☰ menu's "Čítanie nahlas" line (#1058): "Adrian · 1,0×" = the voice
+/// this translation reads in (the chosen one, else the first on offer, the
+/// server's default) and the speed. No voice known (settings not read yet,
+/// read-aloud not set up): the speed alone.
+pub(in crate::pages::study) fn listen_summary(s: Study) -> String {
+    let p = s.audio;
+    let speed = speed_label(p.speed.get());
+    let Some(code) = s.translation() else {
+        return speed;
+    };
+    let language = s.translations.with(|list| {
+        list.iter()
+            .find(|t| t.code == code)
+            .map(|t| t.language.clone())
+    });
+    let voice = p.config.with(|config| {
+        let (Some(Ok(config)), Some(language)) = (config, language) else {
+            return None;
+        };
+        let offered = voices_for(config, &language);
+        let name = p
+            .voices
+            .with(|stored| chosen_voice(config, &language, stored, &code))
+            .or_else(|| offered.first().map(|voice| voice.name.clone()))?;
+        offered
+            .iter()
+            .find(|voice| voice.name == name)
+            .map(|voice| voice.label.clone())
+    });
+    match voice {
+        Some(voice) => format!("{voice} \u{00B7} {speed}"),
+        None => speed,
     }
 }
 

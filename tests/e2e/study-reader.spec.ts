@@ -147,7 +147,11 @@ test("a tap on a verse's text highlights it, a second tap lets go, no sheet", as
   await expect(page.locator('[data-role="study-verse"][data-selected="true"]')).toHaveCount(1);
   await expect(page).toHaveURL(/[?&]v=3(&|$)/);
   await expect(page.locator('[data-role="verse-actions"]')).toHaveCount(0);
+  // A highlight is no history step: ◀ in the ☰ menu (#1058) stays off.
+  await page.locator('[data-role="study-menu"]').tap();
   await expect(page.locator('[data-role="history-back"]')).toHaveAttribute("aria-disabled", "true");
+  await page.locator('[data-role="study-menu"]').tap();
+  await expect(page.locator('[data-role="study-menu-sheet"]')).toHaveCount(0);
   await text(5).tap();
   await expect(verse(page, 5)).toHaveAttribute("data-selected", "true");
   await expect(verse(page, 3)).toHaveAttribute("data-selected", "false");
@@ -488,9 +492,11 @@ for (const [name, profile] of [
     await assertNoHorizontalOverflow(page);
     await assertMinFontSize(field(page), 16);
     await assertMinTapTarget(page.locator('[data-role="study-fav"]'), 44);
-    await assertMinTapTarget(page.locator('[data-role="history-back"]'), 44);
-    await assertMinTapTarget(page.locator('[data-role="history-forward"]'), 44);
-    await assertMinTapTarget(page.locator('[data-role="study-text-size"]'), 44);
+    // #1058: the header's controls; ◀ ▶ and the text size are in the ☰ menu.
+    await assertMinTapTarget(page.locator('[data-role="study-bookmarks"]'), 44);
+    await assertMinTapTarget(page.locator('[data-role="study-menu"]'), 44);
+    await assertMinTapTarget(page.locator('[data-role="study-bible"]'), 44);
+    await assertMinTapTarget(page.locator('[data-role="study-sermons"]'), 44);
     await assertMinTapTarget(page.locator(nextChapter), 44);
     await assertMinTapTarget(page.locator(previousChapter), 44);
     await assertMinTapTarget(page.locator('[data-role="study-verse-number"]').first(), 44);

@@ -59,7 +59,7 @@ const AWAY_FROM_READING: Array<[string, string]> = [
   ["strongs", "/ui/study?view=strongs&t=eng-kjv&n=G4102&scope=all"],
   ["compare", "/ui/study?view=compare&t=slk-seb&p=HEB.11.1&tt=slk-seb,eng-kjv"],
   ["sermons", "/ui/study?view=sermons"],
-  ["search + text-size sheet", "/ui/study?view=search&t=slk-seb&q=viera&s=pismo"],
+  ["search + menu", "/ui/study?view=search&t=slk-seb&q=viera&s=menu"],
   ["compare + history sheet", "/ui/study?view=compare&t=slk-seb&p=HEB.11.1&tt=slk-seb,eng-kjv&s=historia"],
 ];
 
@@ -81,10 +81,12 @@ for (const [name, path] of AWAY_FROM_READING) {
   });
 }
 
-test("the reader itself needs no Biblia and keeps its place title", async ({ browser }) => {
+test("the reader lights Biblia and keeps its place title", async ({ browser }) => {
   const opened = await openStudy(browser, baseURL, PHONE_360);
   const { page } = opened;
-  await expect(role(page, "study-bible")).toHaveCount(0);
+  // #1058: Biblia | Kázne is one switch, Biblia lit in the reader.
+  await expect(role(page, "study-bible")).toHaveAttribute("aria-pressed", "true");
+  await expect(role(page, "study-sermons")).toHaveAttribute("aria-pressed", "false");
   await expect(role(page, "study-place")).toContainText("11");
   await assertHeaderFits(page);
   await finish(opened);

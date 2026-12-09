@@ -30,7 +30,7 @@ use crate::state::study_audio::{
 
 mod listen_sheet;
 mod lock_screen;
-pub(super) use listen_sheet::ListenSheet;
+pub(super) use listen_sheet::{listen_summary, ListenSheet};
 use lock_screen::{install_media_session, media_session, update_lock_screen};
 
 /// The reader's own scrolling pauses the follow for this long (mockup).

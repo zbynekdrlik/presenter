@@ -732,8 +732,9 @@ test("the word sheet at 1024 px leaves the text where it was, other sheets still
   await role(page, "study-sheet-close").click();
   await expect(sheet(page)).toHaveCount(0);
 
-  await role(page, "study-text-size").click();
-  await expect(role(page, "study-text-sheet")).toBeVisible();
+  // #1058: the text size moved into the ☰ menu, a docked sheet like it was.
+  await role(page, "study-menu").click();
+  await expect(role(page, "study-menu-sheet")).toBeVisible();
   const padding = await role(page, "study").evaluate((el) => getComputedStyle(el).paddingRight);
   expect(parseFloat(padding)).toBeGreaterThan(300);
   await finish(opened);
