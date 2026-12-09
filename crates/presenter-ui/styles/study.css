@@ -2113,9 +2113,10 @@ body[data-shell="phone"] .study-scopes .study-chip {
 }
 
 .study-place-map {
+  /* #1056: 160 px showed only Beirut and Damascus on a phone, no sea. */
   position: relative;
   flex: none;
-  height: 160px;
+  height: 260px;
   margin: 0 -12px;
   border-top: 1px solid var(--study-line);
   border-bottom: 1px solid var(--study-line);
@@ -2203,6 +2204,23 @@ body[data-shell="phone"] .study-scopes .study-chip {
   margin: 0;
   color: var(--study-muted);
   font-size: 11px;
+}
+
+/* Leaflet's attribution on ONE line (#1056): wrapped, it covered the lower
+   half of a phone's map. The bottom-right corner spans the map so the line
+   can be cut with an ellipsis; "Powered by Esri" comes first and stays. */
+.study-place-map .leaflet-bottom.leaflet-right {
+  left: 0;
+}
+
+.study-place-map .leaflet-control-attribution {
+  box-sizing: border-box;
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 10px;
+  line-height: 14px;
 }
 
 /* The map sits under the sheet's head, never over it. */
