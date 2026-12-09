@@ -60,10 +60,19 @@ MIN_STEM = 3
 # Stems shorter than this are kept as whole-word forms only.
 MIN_FREE_STEM = 4
 SIMILARITY = 0.82
+# Consonants a name needs before its vowels may differ (Ram / Rím are too short).
+MIN_CONSONANTS = 3
+NEAR_SHAPE = 0.75
+CONSONANT_MATCH = 0.99
 # The share of a stem's chapters that must belong to the place.
 MIN_OWN_SHARE = 0.34
 # README: "An overall total of 500 or higher represents high confidence."
 HIGH_CONFIDENCE = 500
+# Places with no Slovak form at all (#1056: 203 before the c / namesake /
+# consonant rules, 92 after). The rest are names the Slovak Bibles spell too
+# far apart (Rím, Judsko, Etiópia) or plain words (Tábor, Ai): a rule change
+# that lets more slip past this floor is a regression, a lower count lowers it.
+MAX_UNNAMED = 92
 MAX_FACTS = 4
 
 LETTER = r"[^\W\d_]"
@@ -207,12 +216,23 @@ def fold(text: str) -> str:
     )
 
 
-def skeleton(name: str) -> str:
-    """A spelling-blind shape of a name, for English vs Slovak forms."""
+def skeleton(name: str, slovak: bool = False) -> str:
+    """A spelling-blind shape of a name, for English vs Slovak forms.
+
+    A ``c`` is a ``k`` or an ``s`` in English (Carmel, Damascus, Cilicia) but
+    always ``ts`` in Slovak (Micpa = Mizpah): the two languages fold it apart
+    (#1056: Damask, Karmel, Kána, Micpa were never matched)."""
     s = fold(name).replace("-", "")
-    for a, b in (("ph", "f"), ("th", "t"), ("sh", "s"), ("ch", "h"), ("ck", "k"), ("qu", "kv"),
-                 ("x", "ks"), ("w", "v"), ("y", "i"), ("j", "i"), ("z", "s"), ("c", "s"),
-                 ("q", "k")):
+    if slovak:
+        s = s.replace("ch", "h").replace("c", "s")
+    else:
+        s = re.sub(r"c(?=[eiy])", "s", s.replace("ch", "h").replace("ck", "k"))
+        s = s.replace("c", "k")
+    # A Latin / Greek ending Slovak drops or declines (Damascus = Damask,
+    # Cyprus = Cypru): Cypr stays Cyprus's, never Syria's.
+    s = re.sub(r"(?<=[^aeiou])(us|um|os)$", "", s)
+    for a, b in (("ph", "f"), ("th", "t"), ("sh", "s"), ("qu", "kv"),
+                 ("x", "ks"), ("w", "v"), ("y", "i"), ("j", "i"), ("z", "s"), ("q", "k")):
         s = s.replace(a, b)
     s = s.replace("h", "")
     s = re.sub(r"(.)\1+", r"\1", s)
@@ -239,8 +259,28 @@ def find(text: str, stem: str, exact: bool) -> list[str]:
     return found
 
 
-def similarity(a: str, b: str) -> float:
-    x, y = skeleton(a), skeleton(b)
+def similarity(slovak: str, english: str) -> float:
+    """How close a Slovak form is to an English name (1.0 = the same shape).
+
+    The same consonants in the same order (p = f) on a shape already near
+    (``NEAR_SHAPE``) count as nearly the same shape when there are at least
+    ``MIN_CONSONANTS`` of them: Slovak spells the vowels its own way (Ninive =
+    Nineveh, #1056)."""
+    x, y = skeleton(slovak, slovak=True), skeleton(english)
+    shape = shape_similarity(x, y)
+    if (shape >= NEAR_SHAPE and len(consonants(x)) >= MIN_CONSONANTS
+            and consonants(x) == consonants(y)):
+        # Just below an exact shape: a place spelled exactly so keeps the
+        # form (Gézer stays Gezer's, never Geshur's).
+        return max(shape, CONSONANT_MATCH)
+    return shape
+
+
+def consonants(shape: str) -> str:
+    return re.sub(r"[aeiou]", "", shape.replace("p", "f"))
+
+
+def shape_similarity(x: str, y: str) -> float:
     if not x or not y or x[0] != y[0]:
         return 0.0
     return difflib.SequenceMatcher(None, x, y).ratio()
@@ -270,12 +310,20 @@ class Rivals:
 
     def best(self, stem: str) -> float:
         if stem not in self.cache:
-            shape = skeleton(stem)
+            shape = skeleton(stem, slovak=True)
+            # The plain shape only: a rival's consonants alone never take a
+            # form its own place spells closer (Salamín stays Salamis's).
             self.cache[stem] = max(
-                (similarity(stem, name) for name in self.names.get(shape[:1], ())),
+                (shape_similarity(shape, skeleton(name))
+                 for name in self.names.get(shape[:1], ())),
                 default=0.0,
             )
         return self.cache[stem]
+
+
+def friendly_name(place: dict) -> str:
+    """``Ramah 3`` → ``Ramah``: the name several places share."""
+    return re.sub(r" \d+$", "", place["friendly_id"])
 
 
 def english_names(place: dict) -> list[str]:
@@ -284,7 +332,7 @@ def english_names(place: dict) -> list[str]:
     ``translation_name_counts`` also holds what a translation wrote in its
     place ("Jews", "Judah" for Jerusalem; a king's name for his land): those
     are other words, never this place's name."""
-    friendly = re.sub(r" \d+$", "", place["friendly_id"])
+    friendly = friendly_name(place)
     names = {friendly}
     for name in place.get("translation_name_counts", {}):
         if similar_names(name, friendly):
@@ -293,7 +341,8 @@ def english_names(place: dict) -> list[str]:
 
 
 def similar_names(a: str, b: str) -> bool:
-    return similarity(a, b) >= SIMILARITY
+    """Two English names of one place (the translations' spellings)."""
+    return shape_similarity(skeleton(a), skeleton(b)) >= SIMILARITY
 
 
 def place_chapters(place: dict) -> set[tuple[str, int]]:
@@ -317,11 +366,20 @@ def kjv_forms(place: dict, kjv: dict) -> list[str]:
 
 
 def slovak_forms(
-    place: dict, bibles: dict[str, dict], index: "StemIndex", rivals: Rivals
+    place: dict,
+    bibles: dict[str, dict],
+    index: "StemIndex",
+    rivals: Rivals,
+    namesakes: set | None = None,
+    per_code: dict[str, Counter] | None = None,
 ) -> tuple[Counter, set]:
     """(surface forms seen in the place's chapters, accepted (stem, exact) pairs).
 
-    A short stem would match too much: its forms are kept whole (exact)."""
+    A short stem would match too much: its forms are kept whole (exact).
+    ``namesakes``: the chapters of every place with the same name (seven
+    Ramahs, four Mizpahs): their chapters are no "elsewhere" (#1056), the
+    reader tells them apart by the verse. ``per_code`` (filled when given):
+    the surface forms per translation."""
     english = [n for n in english_names(place) if " " not in n]
     chapters = place_chapters(place)
     surfaces: Counter = Counter()
@@ -337,11 +395,15 @@ def slovak_forms(
                     hits[(form if exact else stem, exact)].add(key)
         for (stem, exact), own in sorted(hits.items()):
             everywhere = index.chapters(code, stem, exact)
-            if len(own) / max(len(everywhere), 1) < MIN_OWN_SHARE:
+            ours = everywhere & (namesakes or set()) | own
+            if len(ours) / max(len(everywhere), 1) < MIN_OWN_SHARE:
                 continue
             stems.add((stem, exact))
             for key in sorted(own):
-                surfaces.update(find(texts[key], stem, exact))
+                found = find(texts[key], stem, exact)
+                surfaces.update(found)
+                if per_code is not None:
+                    per_code.setdefault(code, Counter()).update(found)
     return surfaces, stems
 
 
@@ -467,13 +529,21 @@ def build(places: list[dict], kjv: dict, bibles: dict[str, dict], curated: dict)
     index = StemIndex(bibles)
     rivals = Rivals(places)
     named: dict[str, dict] = {}
+    namesakes: dict[str, set] = defaultdict(set)
     for place in places:
-        surfaces, stems = slovak_forms(place, bibles, index, rivals)
+        namesakes[friendly_name(place)] |= place_chapters(place)
+    for place in places:
+        per_code: dict[str, Counter] = {}
+        surfaces, stems = slovak_forms(
+            place, bibles, index, rivals, namesakes[friendly_name(place)], per_code
+        )
         override = curated.get("names", {}).get(place["friendly_id"])
         known = {stem for stem, _ in stems}
         if override and stem_of(override) not in known and override not in surfaces:
             raise GeneratorError(f"{place['friendly_id']}: curated name {override!r} is not in its verses")
-        name = override or display_name(surfaces, stems)
+        # The title is the SEB's spelling (what the reader reads), the
+        # Roháček's only for a place the SEB never names (Damask, not Damaškus).
+        name = override or title(per_code, surfaces, stems, friendly_name(place))
         named[place["id"]] = {"place": place, "name": name, "stems": stems}
     names = {pid: entry["name"] for pid, entry in named.items() if entry["name"]}
     rows = []
@@ -488,16 +558,101 @@ def build(places: list[dict], kjv: dict, bibles: dict[str, dict], curated: dict)
     }
 
 
-def display_name(surfaces: Counter, stems: set) -> str | None:
-    """The likeliest nominative the text has: the bare stem (Jeruzalem, Egypt),
-    then -a (Galilea), -ia (Samária), -o (Filištínsko), else the most frequent
-    form found."""
+def nominative(base: str, english: str, surfaces: Counter) -> str | None:
+    """A stem's nominative by the English name's ending: -ia → +ia (Samária;
+    +a after i / y: Sýri → Sýria), -a / -ah → +a (Ráma, Micpa, Chóba, Tekóa), a
+    consonant → the bare stem (Damask, Kedeš, Gát), -us / -os → +us / +os
+    unless the bare stem is in the text (Cyprus, but Efez, Týr). Any other
+    ending (Galilee, Jericho, Mamre): no rule, ``None``."""
+    tail = fold(english)
+    if tail.endswith("ia"):
+        if fold(base).endswith(("sk", "ck")):
+            return base + "o"  # Filištínsko, Macedónsko
+        return base + ("a" if fold(base)[-1:] in ("i", "y") else "ia")
+    if re.search(r"(a|ah)$", tail):
+        return base + "a"
+    ending = re.search(r"[^aeiou](us|os)$", tail)
+    if ending:
+        return base if surfaces.get(base) else base + ending.group(1)
+    if re.search(r"([^aeiouyh]|[tsckp]h)$", tail):
+        return base
+    return None
+
+
+def adjective(form: str) -> bool:
+    """Akrabímskeho, Jorkeámovho, Gibbárových, a cut stem Gedersk: a word
+    made from the name (never a land in -sko: Filištínsko; never Damask)."""
+    return bool(re.search(
+        r"(sk|ck)(ý|á|é|ej|ého|ému|ým|om|ou|ých|ými|eho|eh|i|ia)$"
+        r"|[^aeiouáéíóúýä](sk|ck)$|ov(ho|h|ých|ým|ými|ou)$",
+        form,
+    ))
+
+
+def spelled_like(form: str, english: str) -> float:
+    return difflib.SequenceMatcher(None, fold(form), fold(english)).ratio()
+
+
+def title(per_code: dict[str, Counter], surfaces: Counter, stems: set, english: str) -> str | None:
+    """The SEB's spelling (what the reader reads: Damask, not the Roháček's
+    Damašek) when the SEB names the place about as often and gives a real
+    name; else every translation's forms (one stray SEB hit — Chakmóniho for
+    Ammon, Dalmanutského — is no title)."""
+    seb = per_code.get(SLOVAK[0][0], Counter())
+    rest = sum(surfaces.values()) - sum(seb.values())
+    if seb and sum(seb.values()) * 3 >= rest:
+        name = display_name(seb, stems, english)
+        if name and not adjective(name):
+            return name
+    return display_name(surfaces, stems, english)
+
+
+def display_name(surfaces: Counter, stems: set, english: str = "") -> str | None:
+    """The place's nominative, never an inflected hit as the title (#1056:
+    "Chóbu", "Rámy", "Sýr").
+
+    When the English name's ending gives the stems' ``nominative``, the
+    candidates are those and every form the place's verses hold: the one
+    closest to the English name wins (English names are nominatives), on a
+    tie the stem's nominative, then the most frequent form — the title even
+    when only declined forms are in its verses. Otherwise the bare stem,
+    then -a, -ia, -o as found, else the most frequent form."""
     if not surfaces:
         return None
-    for stem, exact in sorted(stems, key=lambda pair: (-sum(
-            n for form, n in surfaces.items() if form.startswith(stem_of(pair[0]))), pair)):
+    ordered = sorted(stems, key=lambda pair: (-sum(
+        n for form, n in surfaces.items() if form.startswith(stem_of(pair[0]))), pair))
+    # Only stems whose forms are in the shown text (the SEB's Damask, never
+    # the Roháček's Damašk).
+    shown = [(stem, exact) for stem, exact in ordered
+             if any(form.startswith(stem_of(stem) if exact else stem) for form in surfaces)]
+    ruled = [
+        form
+        for stem, exact in shown
+        if (form := nominative(stem_of(stem) if exact else stem, english, surfaces))
+    ] if english else []
+    if ruled:
+        candidates: dict[str, int] = {form: 1 for form in surfaces if not adjective(form)}
+        candidates.update({form: 0 for form in ruled if not adjective(form)})
+        if candidates:
+            ranked = sorted(
+                candidates.items(),
+                key=lambda item: (-round(similarity(item[0], english), 6), item[1],
+                                  -surfaces.get(item[0], 0),
+                                  -round(spelled_like(item[0], english), 6), item[0]),
+            )
+            best = ranked[0][0]
+            tied = [f for f, _ in ranked if round(similarity(f, english), 6)
+                    == round(similarity(best, english), 6)]
+            # A stem cut too short (Šešach → Šeš): a form spelled clearly
+            # closer to the English name wins the tie.
+            closer = max(tied, key=lambda f: (spelled_like(f, english), -len(f)))
+            if spelled_like(closer, english) >= spelled_like(best, english) + 0.15:
+                return closer
+            return best
+    vowel = fold(english)[-1:] if english and fold(english)[-1:] in "aeiouy" else ""
+    for stem, exact in ordered:
         base = stem_of(stem) if exact else stem
-        for form in (base, base + "a", base + "ia", base + "o"):
+        for form in dict.fromkeys((base + vowel, base, base + "a", base + "ia", base + "o")):
             if surfaces.get(form):
                 return form
     return min(surfaces.items(), key=lambda item: (-item[1], item[0]))[0]
@@ -544,6 +699,11 @@ def place_row(place: dict, name: str | None, stems: set, kjv: dict, names: dict)
     return row
 
 
+def unnamed_count(table: dict) -> int:
+    """The places no Slovak word can open (never underlined in SEB / ROH)."""
+    return sum(1 for row in table["places"] if not row["sk"] and not row["skExact"])
+
+
 def render(table: dict) -> str:
     lines = ["{", f'  "source": {json.dumps(table["source"], ensure_ascii=False)},',
              f'  "endings": {json.dumps(table["endings"], ensure_ascii=False)},', '  "places": [']
@@ -561,7 +721,12 @@ def generate() -> str:
             raise GeneratorError(f"{path} missing: check out the private Bible modules (#859)")
         bibles[code] = mybible_chapters(path)
     curated = json.loads(CURATED.read_text(encoding="utf-8"))
-    return render(build(load_places(), usfm_chapters(), bibles, curated))
+    table = build(load_places(), usfm_chapters(), bibles, curated)
+    unnamed = unnamed_count(table)
+    print(f"places: {len(table['places'])}, with no Slovak form: {unnamed} (floor {MAX_UNNAMED})")
+    if unnamed > MAX_UNNAMED:
+        raise GeneratorError(f"{unnamed} places have no Slovak form, the floor is {MAX_UNNAMED}")
+    return render(table)
 
 
 def main(argv: list[str] | None = None) -> int:
