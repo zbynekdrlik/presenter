@@ -7,7 +7,7 @@ use anyhow::{bail, Context, Result};
 use presenter_core::bible::{normalize_strongs, LexiconEntry};
 use quick_xml::escape::resolve_predefined_entity;
 use quick_xml::events::{BytesStart, Event};
-use quick_xml::Reader;
+use quick_xml::{Reader, XmlVersion};
 use std::collections::HashMap;
 use std::io::{Cursor, Read};
 use unicode_normalization::UnicodeNormalization;
@@ -30,9 +30,9 @@ fn attributes(element: &BytesStart<'_>) -> Result<HashMap<String, String>> {
     let mut found = HashMap::new();
     for attribute in element.attributes() {
         let attribute = attribute.context("malformed XML attribute")?;
-        let name = String::from_utf8_lossy(attribute.key.local_name().as_ref()).into_owned();
+        let name = attribute.key.local_name().as_ref().to_owned();
         let value = attribute
-            .unescape_value()
+            .normalized_value(XmlVersion::Implicit1_0)
             .context("malformed attribute value")?;
         found.insert(name, value.into_owned());
     }
@@ -40,7 +40,7 @@ fn attributes(element: &BytesStart<'_>) -> Result<HashMap<String, String>> {
 }
 
 fn local_name(element: &BytesStart<'_>) -> Vec<u8> {
-    element.local_name().as_ref().to_vec()
+    element.local_name().as_ref().as_bytes().to_vec()
 }
 
 /// One space between words, NFC like all stored text: the Greek file writes
@@ -68,9 +68,9 @@ fn add_related(entry: &mut LexiconEntry, id: &str) {
 /// The text an event carries, entities resolved.
 fn event_text(event: &Event<'_>) -> Result<Option<String>> {
     Ok(match event {
-        Event::Text(text) => Some(text.decode().context("bad XML text")?.into_owned()),
+        Event::Text(text) => Some(text.xml10_content().into_owned()),
         Event::GeneralRef(entity) => {
-            let name = entity.decode().context("bad XML entity")?;
+            let name = entity.xml10_content();
             let Some(value) = resolve_predefined_entity(&name) else {
                 bail!("unknown XML entity &{name};");
             };
@@ -340,7 +340,7 @@ pub fn parse_hebrew_lexicon(xml: &[u8]) -> Result<Vec<LexiconEntry>> {
         match &event {
             Event::Start(element) => state.open(element, false)?,
             Event::Empty(element) => state.open(element, true)?,
-            Event::End(element) => state.close(element.local_name().as_ref())?,
+            Event::End(element) => state.close(element.local_name().as_ref().as_bytes())?,
             Event::Eof => return Ok(state.entries),
             other => {
                 if let Some(text) = event_text(other)? {
@@ -364,7 +364,7 @@ pub fn parse_greek_lexicon(xml: &[u8]) -> Result<Vec<LexiconEntry>> {
         match &event {
             Event::Start(element) => state.open(element, false)?,
             Event::Empty(element) => state.open(element, true)?,
-            Event::End(element) => state.close(element.local_name().as_ref())?,
+            Event::End(element) => state.close(element.local_name().as_ref().as_bytes())?,
             Event::Eof => return Ok(state.entries),
             other => {
                 if let Some(text) = event_text(other)? {

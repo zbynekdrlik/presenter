@@ -1717,9 +1717,9 @@ dependencies = [
 
 [[package]]
 name = "gst-plugin-ndi"
-version = "0.15.2"
+version = "0.15.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ee870b06fd3a341c916082893327ddaf617b3db0a5ba207a7a6d71d6e254e3c5"
+checksum = "d31649d4056f9aa3a7b2ddfc81ef2dc3156a214f50361e88226d2ebdf2e6a415"
 dependencies = [
  "anyhow",
  "byte-slice-cast",
@@ -4154,9 +4154,9 @@ checksum = "d68782463e408eb1e668cf6152704bd856c78c5b6417adaee3203d8f4c1fc9ec"
 
 [[package]]
 name = "quick-xml"
-version = "0.39.4"
+version = "0.42.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cdcc8dd4e2f670d309a5f0e83fe36dfdc05af317008fea29144da1a2ac858e5e"
+checksum = "41b1177fdf999d2321d3fb46ff47159d9c1fb9ad66a4879f8c50a0b504615e9b"
 dependencies = [
  "memchr",
 ]
