@@ -82,12 +82,20 @@ credit), voice **Adrian** for every translation (owner pick).
   `aria-label="Počúvať"`), FIRST in `.study-head__actions`, reader view only: a tap reads the
   chapter from verse 1 (the same `listen_from` = unlock in the tap + `start`), a tap while this
   chapter is read = `toggle` (a recording still being prepared ignores it: never asked twice),
-  `aria-pressed="true"` = the mockup's `on` (prepared or playing). Pure `header_listen()`: hidden
-  (no button) for the NLT, `enabled:false`, no voice for the language, a failed settings read;
-  shown DISABLED while the settings / translations / chapter are still coming. At ≤ 400 px the
-  header's icons narrow to 38 px and the book name ellipsizes (its chapter never) — the button never
-  gives way. E2E: visible + enabled with NO tap at 360 and 1280 px, inside the screen, verse 1
-  `data-reading=now` after the tap; `study-audio-off` asserts it is absent without a key.
+  `aria-pressed="true"` = the mockup's `on` (prepared counts as on, as does playing); a tap while
+  ANOTHER chapter is read reads this one from verse 1. Mounted ONCE with the header, `hidden` off
+  the reader — never inside a `Show` (it owns memos: the disposed panic of `bible-study.md`;
+  `.study-icon[hidden]` needs its own `display: none`, `.study-icon` is a grid). Pure
+  `header_listen()`: hidden (no button) for the NLT, `enabled:false`, no voice for the language;
+  shown DISABLED while the settings (a failed read is asked again 3× 5 s apart,
+  `audio::load_config`) / translations / chapter are still coming. At ≤ 400 px and on a phone on
+  its side the icons KEEP 44 × 44 (`study-reader` asserts it); the room comes from the header's and
+  Kázne's padding and the title (16 px at ≤ 400 px, 96 px max on its side), whose book name
+  ellipsizes (its chapter never) — the button never gives way. E2E (Psalm 18, 50 verses, so pause/resume never race
+  the end; `v=5` in the link proves verse 1): visible + enabled with NO tap at 360 px, landscape
+  and 1280 px, every header button inside the screen, title left of the actions, verse 1
+  `data-reading=now` after the tap, hidden on Kázne and back on Biblia; `study-audio-off` asserts it
+  is absent without a key.
 - **Auto-continue on a locked iPad (iOS 12):** the next chapter is a NEW file (and maybe a fresh
   synthesis); iOS 12 may not start it with the screen locked. Accepted: no prefetch of the next
   chapter (it could pay for a chapter nobody hears). Android Chrome continues.

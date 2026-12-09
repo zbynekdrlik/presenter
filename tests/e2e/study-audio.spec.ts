@@ -18,6 +18,7 @@ import {
   deriveTestConfig,
   PHONE_360,
   PHONE_390,
+  PHONE_LANDSCAPE,
   refreshDevData,
   startTestServer,
   stopServer,
@@ -185,13 +186,16 @@ test("desktop: ⏭, Space, a tap on a verse and the speed; a chapter asked again
 });
 
 // Owner bounce 09.12.2026: "nevidím žiadne tlačidlo počúvať po otvorení study linku".
-// The approved mockup's 🎧 in the header: in sight with no tap, verse 1 on a tap.
+// The approved mockup's 🎧 in the header: in sight with no tap, verse 1 on a tap
+// (even with verse 5 selected by the link). Psalm 18 has 50 verses (36 s), so
+// the pause / resume below never race the chapter's end.
 for (const [name, profile] of [
   ["phone 360", PHONE_360],
+  ["phone landscape", PHONE_LANDSCAPE],
   ["desktop", DESKTOP],
 ] as const) {
   test(`${name}: the 🎧 header button is there on load and reads the chapter from verse 1`, async ({ browser }) => {
-    const opened = await openStudy(browser, baseURL, profile, "/ui/study?t=eng-kjv&p=PSA.117", "eng-kjv:PSA.117");
+    const opened = await openStudy(browser, baseURL, profile, "/ui/study?t=eng-kjv&p=PSA.18&v=5", "eng-kjv:PSA.18");
     const { page } = opened;
     const width = profile.viewport?.width ?? 0;
     const header = page.getByRole("button", { name: "Počúvať", exact: true });
@@ -199,17 +203,28 @@ for (const [name, profile] of [
     await expect(header).toBeVisible();
     await expect(header).toBeEnabled();
     await expect(header).toHaveAttribute("aria-pressed", "false");
-    // Inside the screen, and the chapter's name still reads beside it.
+    // Inside the screen, every header button too, and the chapter's name still
+    // reads beside them, never under them.
     const box = await header.boundingBox();
     expect(box, "the button has a box").not.toBeNull();
     expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(width);
     expect(box?.width ?? 0).toBeGreaterThanOrEqual(36);
+    for (const role of ["study-sermons", "study-bookmarks", "history-back", "history-forward", "study-text-size"]) {
+      await expect(page.locator(`[data-role="${role}"]`)).toBeInViewport({ ratio: 1 });
+    }
     await expect(page.locator('[data-role="study-place"] .study-head__chapter')).toBeVisible();
-    await expect(page.locator('[data-role="study-text-size"]')).toBeInViewport();
-    await expect(page.locator('[data-role="history-back"]')).toBeInViewport();
+    const title = await page.locator('[data-role="study-place"]').boundingBox();
+    const actions = await page.locator(".study-head__actions").boundingBox();
+    expect(title?.width ?? 0, "the title keeps some room").toBeGreaterThan(40);
+    expect((title?.x ?? 0) + (title?.width ?? 0)).toBeLessThanOrEqual((actions?.x ?? 0) + 1);
+    if (name === "phone landscape") {
+      const field = await page.locator('[data-role="study-field"]').boundingBox();
+      expect(field?.width ?? 0, "the field stays usable beside the header").toBeGreaterThanOrEqual(120);
+    }
     await header.click();
     await expect(player(page)).toHaveAttribute("data-state", "ready");
     await expect(reading(page, 1)).toHaveAttribute("data-reading", "now");
+    await expect(reading(page, 5)).not.toHaveAttribute("data-reading", "now");
     await expect(header).toHaveAttribute("aria-pressed", "true");
     const toggle = page.locator('[data-role="study-player-toggle"]');
     await expect(toggle).toHaveAttribute("data-playing", "true");
@@ -219,9 +234,15 @@ for (const [name, profile] of [
     await expect(header).toHaveAttribute("aria-pressed", "false");
     await header.click();
     await expect(toggle).toHaveAttribute("data-playing", "true");
+    await expect(header).toHaveAttribute("aria-pressed", "true");
     await page.locator('[data-role="study-player-close"]').click();
     await expect(player(page)).toHaveCount(0);
     await expect(header).toHaveAttribute("aria-pressed", "false");
+    // Off the reader the button goes (hidden, never unmounted) and comes back.
+    await page.locator('[data-role="study-sermons"]').click();
+    await expect(page.locator('[data-role="study-listen-header"]')).toBeHidden();
+    await page.locator('[data-role="study-bible"]').click();
+    await expect(header).toBeVisible();
     await finish(opened);
   });
 }

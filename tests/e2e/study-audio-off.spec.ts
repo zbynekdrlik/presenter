@@ -49,7 +49,7 @@ for (const [name, profile] of [
     await expect(page.locator('[data-role="verse-copy"]')).toBeEnabled();
     await expect(page.locator('[data-role="study-player"]')).toHaveCount(0);
     // The settings answered (the hint above): no header button that cannot read.
-    await expect(page.locator('[data-role="study-listen-header"]')).toHaveCount(0);
+    await expect(page.locator('[data-role="study-listen-header"]')).toBeHidden();
     await finish(opened);
   });
 }

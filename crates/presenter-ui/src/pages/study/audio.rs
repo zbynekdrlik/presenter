@@ -151,12 +151,30 @@ pub(super) fn listen_blocked(s: Study) -> Option<String> {
         .with(|config| unavailable(config.as_ref(), &code, language.as_deref()))
 }
 
+/// A failed settings read is asked again this many times, this far apart: one
+/// network blip on load must not leave the page without Počúvať.
+const CONFIG_RETRIES: u32 = 3;
+const CONFIG_RETRY_MS: u32 = 5_000;
+
 fn load_config(s: Study) {
     leptos::task::spawn_local(async move {
-        let answer = load_audio_config()
-            .await
-            .map_err(|err| err.user_text("Čítanie nahlas"));
-        s.audio.config.set(Some(answer));
+        let mut attempt = 0;
+        loop {
+            let answer = load_audio_config()
+                .await
+                .map_err(|err| err.user_text("Čítanie nahlas"));
+            let failed = answer.is_err();
+            s.audio.config.set(Some(answer));
+            if !failed || attempt >= CONFIG_RETRIES {
+                break;
+            }
+            attempt += 1;
+            gloo_timers::future::TimeoutFuture::new(CONFIG_RETRY_MS).await;
+            // The verse sheet may have asked again meanwhile.
+            if !s.audio.config.with_untracked(|c| matches!(c, Some(Err(_)))) {
+                break;
+            }
+        }
     });
 }
 
