@@ -1,9 +1,10 @@
 /**
  * #851 S2 — moving around `/ui/study`: swipe, verse selection and Kopírovať,
- * ◀ ▶ with the long-press list, the last position, text size and favourites
- * per device.
+ * ◀ ▶ and the history list, the last position, text size and favourites
+ * per device. Since #1058 ◀ ▶, the list and the text size live in the ☰ menu
+ * (`study-menu.spec.ts` covers the menu itself).
  */
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, type Locator, type Page } from "@playwright/test";
 import {
   assertMinTapTarget,
   assertNoHorizontalOverflow,
@@ -48,8 +49,31 @@ test.afterAll(async () => {
   serverHandle = undefined;
 });
 
-const back = (page: Page) => page.locator('[data-role="history-back"]');
-const forward = (page: Page) => page.locator('[data-role="history-forward"]');
+const menuSheet = (page: Page) => page.locator('[data-role="study-menu-sheet"]');
+
+/** ◀ ▶ and the text size are in the ☰ menu (#1058): open it unless it is. */
+async function openMenu(page: Page): Promise<void> {
+  if ((await menuSheet(page).count()) === 0) {
+    await page.locator('[data-role="study-menu"]').tap();
+    await expect(menuSheet(page)).toBeVisible();
+  }
+}
+
+/** The menu's ✕: the page under it takes taps again. */
+async function closeMenu(page: Page): Promise<void> {
+  await menuSheet(page).locator('[data-role="study-sheet-close"]').tap();
+  await expect(menuSheet(page)).toHaveCount(0);
+}
+
+async function back(page: Page): Promise<Locator> {
+  await openMenu(page);
+  return menuSheet(page).locator('[data-role="history-back"]');
+}
+
+async function forward(page: Page): Promise<Locator> {
+  await openMenu(page);
+  return menuSheet(page).locator('[data-role="history-forward"]');
+}
 const actions = (page: Page) => page.locator('[data-role="verse-actions"]');
 const list = (page: Page) => page.locator('[data-role="history-list"]');
 
@@ -190,20 +214,21 @@ test("Kopírovať copies the text with its reference over plain http", async ({ 
 test("◀ ▶ step through the history; ▶ ends at the newest place", async ({ browser }) => {
   const opened = await openStudy(browser, baseURL, PHONE_390);
   const { page } = opened;
-  await expect(back(page)).toHaveAttribute("aria-disabled", "true");
-  await expect(forward(page)).toBeDisabled();
+  await expect(await back(page)).toHaveAttribute("aria-disabled", "true");
+  await expect(await forward(page)).toBeDisabled();
+  await closeMenu(page);
 
   await page.locator('[data-role="study-next-chapter"]').tap();
   await expectChapter(page, "slk-seb:HEB.12");
-  await expect(back(page)).toHaveAttribute("aria-disabled", "false");
+  await expect(await back(page)).toHaveAttribute("aria-disabled", "false");
 
-  await back(page).tap();
+  await (await back(page)).tap();
   await expectChapter(page, "slk-seb:HEB.11");
-  await expect(forward(page)).toBeEnabled();
+  await expect(await forward(page)).toBeEnabled();
 
-  await forward(page).tap();
+  await (await forward(page)).tap();
   await expectChapter(page, "slk-seb:HEB.12");
-  await expect(forward(page)).toBeDisabled();
+  await expect(await forward(page)).toBeDisabled();
   await finish(opened);
 });
 
@@ -215,7 +240,7 @@ test("Back returns to the place the reader had scrolled to", async ({ browser })
   await page.locator('[data-role="study-next-chapter"]').tap();
   await expectChapter(page, "slk-seb:HEB.12");
   await expect.poll(() => scroll.evaluate((el) => el.scrollTop)).toBe(0);
-  await back(page).tap();
+  await (await back(page)).tap();
   await expectChapter(page, "slk-seb:HEB.11");
   await expect.poll(() => scroll.evaluate((el) => el.scrollTop)).toBe(900);
   await finish(opened);
@@ -227,7 +252,8 @@ test("a closed sheet lights no ▶ and a chapter step leaves no sheet behind", a
   await openVerseSheet(page, 1);
   await page.goBack();
   await expect(actions(page)).toHaveCount(0);
-  await expect(forward(page)).toBeDisabled();
+  await expect(await forward(page)).toBeDisabled();
+  await closeMenu(page);
 
   // The sheet covers the bar on a phone; a swipe on the text still turns.
   await openVerseSheet(page, 1);
@@ -324,13 +350,11 @@ test("coming back through a link starts a new list: ◀ and ✕ never leave the 
   await page.goto("/ui/study");
   await expectChapter(page, "slk-seb:HEB.12");
 
-  await expect(back(page)).toHaveAttribute("aria-disabled", "true");
-  await back(page).dispatchEvent("click");
+  await expect(await back(page)).toHaveAttribute("aria-disabled", "true");
+  await (await back(page)).dispatchEvent("click");
   await settled(page);
   await expect(page).toHaveURL(/\/ui\/study/);
-  await page.locator('[data-role="study-text-size"]').tap();
-  await page.locator('[data-role="study-text-sheet"] [data-role="study-sheet-close"]').tap();
-  await expect(page.locator('[data-role="study-text-sheet"]')).toHaveCount(0);
+  await closeMenu(page);
   await expect(page).toHaveURL(/\/ui\/study/);
 
   // The browser's own Back to the old list leaves ◀ on the new one.
@@ -338,7 +362,7 @@ test("coming back through a link starts a new list: ◀ and ✕ never leave the 
   await page.waitForSelector('[data-role="surface-nav"]', { state: "attached" });
   await page.goBack();
   await expectChapter(page, "slk-seb:HEB.12");
-  await expect(back(page)).toHaveAttribute("aria-disabled", "true");
+  await expect(await back(page)).toHaveAttribute("aria-disabled", "true");
   // The operator polls the stage and warns when left mid-save: its noise, not this page's.
   opened.wallRequests.length = 0;
   const left = opened.errors.filter((text) => !/auto-save preferences failed/.test(text));
@@ -362,7 +386,7 @@ test("a sheet that came with the URL closes in place, without its verse", async 
   await finish(opened);
 });
 
-test("a long press on ◀ lists the places and a row goes there", async ({ browser }) => {
+test("Celá história lists the places and a row goes there", async ({ browser }) => {
   const opened = await openStudy(browser, baseURL, PHONE_390);
   const { page } = opened;
   await page.locator('[data-role="study-next-chapter"]').tap();
@@ -370,10 +394,9 @@ test("a long press on ◀ lists the places and a row goes there", async ({ brows
   await page.locator('[data-role="study-next-chapter"]').tap();
   await expectChapter(page, "slk-seb:HEB.13");
 
-  const { x, y } = await centre(page, '[data-role="history-back"]');
-  await longPress(page, x, y, async () => {
-    await expect(list(page)).toBeVisible();
-  });
+  await openMenu(page);
+  await page.locator('[data-role="study-menu-history"]').tap();
+  await expect(list(page)).toBeVisible();
   await expect(list(page).locator('[data-role="history-entry"]')).toHaveText([
     "Hebrejom 12 · SEB",
     "Hebrejom 11 · SEB",
@@ -387,12 +410,12 @@ test("a long press on ◀ lists the places and a row goes there", async ({ brows
   await finish(opened);
 });
 
-test("a tap on ◀ never opens the list", async ({ browser }) => {
+test("a tap on Späť never opens the list", async ({ browser }) => {
   const opened = await openStudy(browser, baseURL, PHONE_390);
   const { page } = opened;
   await page.locator('[data-role="study-next-chapter"]').tap();
   await expectChapter(page, "slk-seb:HEB.12");
-  await back(page).tap();
+  await (await back(page)).tap();
   await expectChapter(page, "slk-seb:HEB.11");
   await expect(list(page)).toHaveCount(0);
   await finish(opened);
@@ -401,10 +424,10 @@ test("a tap on ◀ never opens the list", async ({ browser }) => {
 test("the backdrop closes a list", async ({ browser }) => {
   const opened = await openStudy(browser, baseURL, PHONE_390);
   const { page } = opened;
-  await page.locator('[data-role="study-text-size"]').tap();
-  await expect(page.locator('[data-role="study-text-sheet"]')).toBeVisible();
+  await openMenu(page);
   await page.locator('[data-role="study-backdrop"]').tap({ position: { x: 100, y: 100 } });
-  await expect(page.locator('[data-role="study-text-sheet"]')).toHaveCount(0);
+  await expect(menuSheet(page)).toHaveCount(0);
+  await expect(page).not.toHaveURL(/[?&]s=/);
   await finish(opened);
 });
 
@@ -418,7 +441,7 @@ test("a reload and a reopen come back to the last position", async ({ browser })
   await page.reload();
   await expectChapter(page, "eng-kjv:HEB.12");
   await expect(favourite(page, "eng-kjv")).toHaveAttribute("aria-pressed", "true");
-  await expect(back(page)).toHaveAttribute("aria-disabled", "false");
+  await expect(await back(page)).toHaveAttribute("aria-disabled", "false");
 
   const scroll = page.locator('[data-role="study-scroll"]');
   await scroll.evaluate((el) => {
@@ -440,15 +463,20 @@ test("the text size has 3 steps and stays on this device", async ({ browser }) =
   const text = page.locator(".study-verse__text").first();
   const size = () => text.evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
   const medium = await size();
-  await page.locator('[data-role="study-text-size"]').tap();
-  const sheet = page.locator('[data-role="study-text-sheet"]');
-  await assertMinTapTarget(sheet.locator('[data-role="study-text-option"]'), 44);
-  await sheet.locator('[data-size="large"]').tap();
+  await openMenu(page);
+  const larger = menuSheet(page).locator('[data-role="study-text-larger"]');
+  const smaller = menuSheet(page).locator('[data-role="study-text-smaller"]');
+  await assertMinTapTarget(larger, 44);
+  await assertMinTapTarget(smaller, 44);
+  await larger.tap();
   await expect.poll(size).toBeGreaterThan(medium);
-  await expect(sheet.locator('[data-size="large"]')).toHaveAttribute("aria-pressed", "true");
-  await sheet.locator('[data-size="small"]').tap();
+  await expect(menuSheet(page).locator('[data-role="study-text-size-value"]')).toHaveText("Väčšie");
+  await smaller.tap();
+  await smaller.tap();
   await expect.poll(size).toBeLessThan(medium);
-  await sheet.locator('[data-size="large"]').tap();
+  await larger.tap();
+  await larger.tap();
+  await expect.poll(size).toBeGreaterThan(medium);
   const large = await size();
 
   await page.reload();
@@ -502,7 +530,7 @@ for (const [name, profile] of [
     await page.goBack();
     await expect(actions(page)).toHaveCount(0);
 
-    await page.locator('[data-role="study-text-size"]').tap();
+    await openMenu(page);
     await assertNoHorizontalOverflow(page);
     await expect(field(page)).toBeVisible();
     await finish(opened);
