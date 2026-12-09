@@ -453,4 +453,33 @@ mod tests {
             "{found:?}"
         );
     }
+
+    /// #1056, the owner's verse (09.12.2026): Damasku was not tappable.
+    #[test]
+    fn genesis_14_15_names_chobu_and_damask() {
+        let json = include_str!("../../../../data/places/places.json");
+        let index = PlaceIndex::parse(json).expect("data/places/places.json parses");
+        let found = index.mentions(
+            PlaceLanguage::Slovak,
+            ("GEN", 14, 15),
+            "a prenasledoval až po Chóbu, ktorá leží na sever od Damasku.",
+        );
+        let words: Vec<(&str, &str)> = found
+            .iter()
+            .map(|m| (m.id.as_str(), m.word.as_str()))
+            .collect();
+        assert_eq!(
+            words,
+            vec![("a6779cd", "Chóbu"), ("a69c1d4", "Damasku")],
+            "{found:?}"
+        );
+        assert_eq!(
+            index.place("a69c1d4").map(|p| p.name.as_str()),
+            Some("Damask")
+        );
+        assert_eq!(
+            index.place("a6779cd").map(|p| p.name.as_str()),
+            Some("Chóba")
+        );
+    }
 }

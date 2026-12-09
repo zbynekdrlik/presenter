@@ -1,7 +1,11 @@
 //! The place sheet's map (#1048): Leaflet 1.9.4, served by the server from
 //! `/ui/study/map/` and loaded only when a place sheet first opens, so the
-//! wasm carries none of it. Tiles: Esri World_Shaded_Relief (no modern
-//! labels, max zoom 13), credited in Leaflet's attribution line.
+//! wasm carries none of it. Tiles: Esri World_Topo_Map (#1056, owner
+//! 09.12.2026: the bare relief showed no sea to orient by): seas, coasts,
+//! rivers and modern names in Latin script, max zoom 13, credited in
+//! Leaflet's attribution line with the service's own sources. The view opens
+//! at zoom 7 (a wide region 6), so the Mediterranean, the Sea of Galilee and
+//! the Dead Sea are in sight around the place.
 //!
 //! The container's `data-map-state` (`loading|ready|error`) is the spec's
 //! settle marker.
@@ -17,8 +21,12 @@ use crate::utils::window::window;
 const LEAFLET_JS: &str = "/ui/study/map/leaflet.js";
 const LEAFLET_CSS: &str = "/ui/study/map/leaflet.css";
 const TILES: &str =
-    "https://server.arcgisonline.com/ArcGIS/rest/services/World_Shaded_Relief/MapServer/tile/{z}/{y}/{x}";
-const ATTRIBUTION: &str = "Mapa &copy; Esri (World Shaded Relief)";
+    "https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}";
+/// The service's `copyrightText` (`World_Topo_Map/MapServer?f=json`).
+const ATTRIBUTION: &str =
+    "Powered by Esri · Mapa &copy; Esri — Esri, HERE, Garmin, Intermap, increment P Corp., \
+GEBCO, USGS, FAO, NPS, NRCAN, GeoBase, IGN, Kadaster NL, Ordnance Survey, Esri Japan, METI, \
+Esri China (Hong Kong), &copy; OpenStreetMap contributors, GIS User Community";
 const MAX_ZOOM: f64 = 13.0;
 /// Jerusalem, for orientation on every other place's map.
 const JERUSALEM: (f64, f64) = (31.7767, 35.2342);
@@ -139,19 +147,32 @@ async fn load_leaflet() -> Result<(), String> {
     }
 }
 
+/// Zoom 7 shows ~4° of longitude on a 390 px phone: the place with the coast
+/// and the lakes around it (#1056); a region wider than 60 km gets 6.
 fn zoom_for(place: &MapPlace) -> f64 {
     match place.radius {
         Some(radius) if radius > 60_000 => 6.0,
-        Some(radius) if radius > 20_000 => 7.0,
-        _ if place.sure => 9.0,
-        _ => 8.0,
+        _ => 7.0,
     }
+}
+
+/// The smallest ring that reads around the 7 px marker.
+const MIN_RING_PX: f64 = 16.0;
+
+/// `Some(pixels)` when a ring of `radius_m` metres at `lat` and `zoom` would
+/// be drawn under `MIN_RING_PX` (the Web Mercator scale: 156 543 m per pixel
+/// at zoom 0 on the equator).
+fn ring_pixels(radius_m: f64, lat: f64, zoom: f64) -> Option<f64> {
+    let metres_per_pixel = 156_543.033_92 * lat.to_radians().cos() / 2f64.powf(zoom);
+    (radius_m / metres_per_pixel < MIN_RING_PX).then_some(MIN_RING_PX)
 }
 
 /// Jerusalem as a small dot, for orientation, near a place but not at it.
 fn orientation(map: &LeafletMap, place: &MapPlace) {
     let (lat, lon) = JERUSALEM;
-    let far = (place.lat - lat).abs() > 0.05 || (place.lon - lon).abs() > 0.05;
+    // At zoom 7 a quarter of a degree is ~20 px: nearer, the two labels
+    // would sit on each other (Emmaus, Gibeah).
+    let far = (place.lat - lat).abs() > 0.25 || (place.lon - lon).abs() > 0.25;
     let near = (place.lat - lat).abs() < 3.0 && (place.lon - lon).abs() < 3.0;
     if far && near {
         circle_marker(
@@ -198,8 +219,9 @@ fn draw(element: &web_sys::HtmlElement, place: &MapPlace) -> Result<LeafletMap, 
         .map(f64::from)
         .or((!place.sure).then_some(UNSURE_RADIUS_M));
     if let Some(radius) = ring {
+        let pixels = ring_pixels(radius, place.lat, zoom_for(place));
         let mut style = vec![
-            ("radius", JsValue::from_f64(radius)),
+            ("radius", JsValue::from_f64(pixels.unwrap_or(radius))),
             ("color", JsValue::from_str("#fb923c")),
             ("weight", JsValue::from_f64(1.5)),
             ("fillOpacity", JsValue::from_f64(0.15)),
@@ -207,7 +229,12 @@ fn draw(element: &web_sys::HtmlElement, place: &MapPlace) -> Result<LeafletMap, 
         if !place.sure {
             style.push(("dashArray", JsValue::from_str("4 4")));
         }
-        circle(&center, &options(&style)).add_to(&map);
+        // A ring a few pixels wide would hide under the marker: then it is
+        // drawn at its smallest readable size, in pixels.
+        match pixels {
+            Some(_) => circle_marker(&center, &options(&style)).add_to(&map),
+            None => circle(&center, &options(&style)).add_to(&map),
+        };
     }
     let label = if place.sure {
         place.name.clone()
@@ -288,5 +315,32 @@ pub(super) fn PlaceMap(place: MapPlace) -> impl IntoView {
                     .map(|message| view! { <p class="study-place-map__error">{message}</p> })
             }}
         </div>
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_unsure_ring_is_never_hidden_under_the_marker() {
+        // 6 km at Jerusalem's latitude, zoom 7: ~5 px, drawn at 16 px.
+        assert_eq!(ring_pixels(UNSURE_RADIUS_M, 31.78, 7.0), Some(MIN_RING_PX));
+        // A 60 km region at zoom 6 is ~40 px: drawn in metres.
+        assert_eq!(ring_pixels(60_000.0, 31.78, 6.0), None);
+    }
+
+    #[test]
+    fn the_map_opens_wide_enough_to_show_the_sea() {
+        let place = |radius| MapPlace {
+            name: "Damask".into(),
+            lat: 33.5,
+            lon: 36.3,
+            sure: true,
+            radius,
+        };
+        assert_eq!(zoom_for(&place(None)), 7.0);
+        assert_eq!(zoom_for(&place(Some(10_000))), 7.0);
+        assert_eq!(zoom_for(&place(Some(80_000))), 6.0);
     }
 }

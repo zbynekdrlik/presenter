@@ -38,6 +38,32 @@ with a Leaflet map, confidence, facts, photo and the other verses. Mockup
   case-sensitive, the rest one of the table's `endings` (or nothing); `skExact` / `en` forms whole
   words; words = letters with inner hyphens (`words()` = the generator's `WORD`). The endings list is
   written INTO the table, so the server never carries a second copy.
+- **Coverage (#1056, owner 09.12.2026: "Damask nie je možné kliknúť"):** the skeleton folds a `c`
+  by language — English `c` = k (s before e/i/y, Latin ae / oe = e: Caesarea), Slovak `c` = ts →
+  s — and drops a Latin `-us/-um/-os` from the ENGLISH name (Damascus = Damask); a Slovak form is
+  tried with and without it (Patmos) but never cut below the stem (Alúš, Arum, Chúš); a short shape
+  (≤ 3) a letter longer or shorter needs ≥ 0.9 (Kasluch is the Casluhim, never Calah); the same consonants (≥ 3, p = f) on a shape already ≥ 0.75
+  score 0.99, just under exact (Ninive = Nineveh), while `Rivals` compare the PLAIN shape only (an
+  exact spelling keeps its form: Gézer stays Gezer's, Salamín Salamis's); namesakes (seven Ramahs)
+  count each other's chapters as their own for `MIN_OWN_SHARE`. Places with no Slovak form:
+  203 → 85, `MAX_UNNAMED` (the generator refuses more, the unit test reads the table) — lower it
+  when a rule names more, never raise it to let a rule slip. A net count hides a place dropping
+  out, so `lost_places` also refuses a table where a place the COMMITTED table named in Slovak has
+  no form left (accept one only via `curated.json` `unnamedOk` + a reason). The rest are names the
+  Slovak Bibles spell far apart (Rím, Judsko, Etiópia, Kinneret: English `ch` = k is not folded),
+  plain words at a sentence start (Tábor, Ai) and a few more (Rhodes, Colossae, Aram, Ephraim).
+  Adjective stems stay underlined as the place (Kanaánsky, Karmelský, Damašský: the reader taps a
+  word about that place), but are never its title.
+- **The title is a nominative, never a declined hit (#1056: "Chóbu", "Rámy", "Sýr"):**
+  `display_name` takes, among the seen forms and each stem's `nominative` by the English ending
+  (-ia → +ia / +a after i, a stem in -sk → +o; -a/-ah → +a, a ch stem bare (Kálach); a consonant →
+  the bare stem, +ia or +a only as a word the SEB writes (`StemIndex.known`: Kedeš yes, Antioch no)
+  or +ia when the forms decline it (Antiochie → Antiochia); -um → +on / +um / bare as known; -us →
+  bare if seen else +us, -os on an -os stem stays (Samos); a vowel ending → a known form), the
+  one closest to the English name (sh read š: Šeba); an `adjective` form (incl. possessives
+  -ova/-ovu/-ovej and demonyms -ťan) is never a title — the English name then; `title` prefers the SEB's forms when the SEB names the place at least a third as often
+  as the others (Damask, not the Roháček's Damašek). The residue goes to `curated.json`
+  (Filištínsko, Dalmanutha, Sarepta).
 - **Precision before coverage:** a Slovak form is accepted only when it is close to one of the
   place's own English names (skeleton similarity ≥ 0.82), no closer to ANOTHER place's name
   (`Rivals`: Ekron's forms never land on Hebron) and at least 34 % of the chapters holding it are the
@@ -80,9 +106,16 @@ with a Leaflet map, confidence, facts, photo and the other verses. Mockup
   `dist/` bytes, BSD-2 licence kept) and served at `/ui/study/map/leaflet.{js,css}`; the sheet adds
   the `<script data-role="leaflet-js">` only when a map first shows, so the wasm carries none of it.
   The calls go through a `wasm_bindgen` extern with `js_namespace = L` (resolved at call time). A
-  failed load removes its script, so the next sheet tries again. Tiles: Esri World_Shaded_Relief,
-  `maxZoom` 13, attribution in Leaflet's control (OSM tiles were rejected: modern Hebrew / Arabic
-  labels). Tooltips get a text node, never an HTML string.
+  failed load removes its script, so the next sheet tries again. Tiles: Esri **World_Topo_Map**
+  (#1056, owner 09.12.2026: the bare World_Shaded_Relief showed "ani aké moria tam sú" — no sea to
+  orient by): seas, coasts, rivers and modern names in Latin script, `maxZoom` 13, attribution = the
+  service's own `copyrightText` (`…/World_Topo_Map/MapServer?f=json`) in Leaflet's control (OSM tiles
+  were rejected: modern Hebrew / Arabic labels). The view opens at zoom 7 (a region over 60 km: 6),
+  ~4° of longitude on a 390 px phone, so the Mediterranean / Sea of Galilee / Dead Sea are in sight.
+  A ring under 16 px at that zoom (an unsure place's 6 km) is drawn as a 16 px `circleMarker`,
+  never hidden under the marker (`ring_pixels`); the Jerusalem orientation dot shows only ≥ 0.25°
+  away (nearer, the labels overlap at zoom 7). The attribution starts "Powered by Esri" (Esri's
+  basemap attribution guideline). Tooltips get a text node, never an HTML string.
 - **Tap order in `VerseBody`:** a place name wins over a Strong's word (with Čísla on, a KJV place
   word opens the place, not the word sheet) and never also counts as a text tap.
 - **E2E (`study-places.spec.ts`):** tiles and the Wikimedia photo are answered with a blank PNG by

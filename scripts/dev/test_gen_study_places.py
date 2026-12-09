@@ -76,6 +76,110 @@ class MatchingTests(unittest.TestCase):
         self.assertIsNone(gen.display_name(Counter(), set()))
 
 
+class CoverageTests(unittest.TestCase):
+    """#1056 (owner 09.12.2026): Damask, Karmel, Kána … were never underlined,
+    and a title could be a declined hit ("Chóbu")."""
+
+    def test_a_c_is_k_or_s_in_english_but_ts_in_slovak(self):
+        for slovak, english in (("Damask", "Damascus"), ("Karmel", "Carmel"), ("Kán", "Cana"),
+                                ("Micp", "Mizpah"), ("Cilíc", "Cilicia"), ("Niniv", "Nineveh")):
+            self.assertGreaterEqual(gen.similarity(slovak, english), gen.SIMILARITY, (slovak, english))
+        # Cyprus keeps its Cypr, Syria never takes it.
+        self.assertGreater(gen.similarity("Cypr", "Cyprus"), gen.similarity("Cypr", "Syria"))
+
+    def test_review_round_spellings(self):
+        # Latin ae (Caesarea), a Slovak stem keeps its letters (Alúš), a Greek
+        # -os kept in Slovak (Patmos).
+        for slovak, english in (("Cézare", "Caesarea"), ("Alúš", "Alush"), ("Patmos", "Patmos"),
+                                ("Arum", "Arumah"), ("Chúš", "Hushah")):
+            self.assertGreaterEqual(gen.similarity(slovak, english), gen.SIMILARITY, (slovak, english))
+        # A short name a letter longer is another name: the Casluhim are not Calah.
+        self.assertLess(gen.similarity("Kasluch", "Calah"), gen.SIMILARITY)
+
+    def test_a_place_never_loses_its_slovak_forms(self):
+        before = {"places": [{"id": "a1", "name": "Cézarea", "sk": ["Cézare"], "skExact": []},
+                             {"id": "a2", "name": "X", "sk": [], "skExact": []}]}
+        after = {"places": [{"id": "a2", "name": "X", "sk": ["X"], "skExact": []}]}
+        self.assertEqual(gen.lost_places(before, after), ["a1 Cézarea"])
+        self.assertEqual(gen.lost_places(after, after), [])
+
+    def test_damask_is_found_in_its_chapter(self):
+        damascus = place("a69c1d4", "Damascus", ["GEN 14:15"])
+        hobah = place("a6779cd", "Hobah", ["GEN 14:15"])
+        bibles = {"seb": {
+            ("GEN", 14): "a prenasledoval až po Chóbu, ktorá leží na sever od Damasku.",
+            ("GEN", 15): "Eliezer z Damasku.",
+        }}
+        index = gen.StemIndex(bibles)
+        rivals = gen.Rivals([damascus, hobah])
+        _, stems = gen.slovak_forms(damascus, bibles, index, rivals)
+        self.assertEqual(stems, {("Damask", False)})
+
+    def test_namesakes_share_their_chapters(self):
+        ramah = [place(f"a{n}", f"Ramah {n}", [f"JOS {n}:1"]) for n in (1, 2, 3)]
+        bibles = {"seb": {("JOS", n): "Prišli do Rámy a do Rámu." for n in (1, 2, 3)}}
+        index = gen.StemIndex(bibles)
+        rivals = gen.Rivals(ramah)
+        everyone = set().union(*(gen.place_chapters(p) for p in ramah))
+        for each in ramah:
+            _, stems = gen.slovak_forms(each, bibles, index, rivals, everyone)
+            self.assertTrue(stems, each["friendly_id"])
+
+    def test_the_title_is_the_nominative_never_a_declined_hit(self):
+        cases = (
+            (Counter({"Chóbu": 1}), {("Chób", False)}, "Hobah", "Chóba"),
+            (Counter({"Damasku": 45, "Damask": 8}), {("Damask", False)}, "Damascus", "Damask"),
+            (Counter({"Sýrie": 9, "Sýriu": 4}), {("Sýr", False)}, "Syria", "Sýria"),
+            (Counter({"Rámy": 3, "Ráme": 2}), {("Rám", False)}, "Ramah", "Ráma"),
+            (Counter({"Kedeša": 2}), {("Kedeš", False)}, "Kedesh", "Kedeš"),
+            (Counter({"Káne": 2}), {("Kán", False)}, "Cana", "Kána"),
+            (Counter({"Filištínsko": 4, "Filištínskom": 2}), {("Filištínsk", False)},
+             "Philistia", "Filištínsko"),
+            (Counter({"Samose": 1}), {("Samos", False)}, "Samos", "Samos"),
+            (Counter({"Kálach": 2, "Kálachom": 1}), {("Kálach", False)}, "Calah", "Kálach"),
+            (Counter({"Chadrach-u": 1}), {("Chadrach-", False)}, "Hadrach", "Chadrach"),
+        )
+        for surfaces, stems, english, title in cases:
+            self.assertEqual(gen.display_name(surfaces, stems, english), title, english)
+        # A stem the SEB never writes as a word is no title (Antioch): only a
+        # nominative the text knows (Kedeš).
+        known = {"Kedeš"}.__contains__
+        self.assertEqual(
+            gen.display_name(Counter({"Kedeša": 2}), {("Kedeš", False)}, "Kedesh", known), "Kedeš"
+        )
+        # The SEB never writes "Antioch": its declined forms give Antiochia.
+        self.assertEqual(
+            gen.display_name(Counter({"Antiochie": 9, "Antiochii": 4}), {("Antioch", False)},
+                             "Antioch", lambda word: False),
+            "Antiochia",
+        )
+        # Sheba is Šeba, not Seba.
+        self.assertEqual(
+            gen.display_name(Counter({"Šebu": 1, "Sebu": 1}), {("Šeb", False), ("Seb", False)}, "Sheba"),
+            "Šeba",
+        )
+
+    def test_a_possessive_is_never_a_title(self):
+        for form in ("Abiezerova", "Nimródovu", "Gibbárových", "Azmáveťanov", "Abiezerovej"):
+            self.assertTrue(gen.adjective(form), form)
+        for form in ("Damask", "Filištínsko", "Kedeš", "Bášan"):
+            self.assertFalse(gen.adjective(form), form)
+        per_code = {"seb": Counter({"Abiezerova": 2})}
+        self.assertIsNone(gen.title(per_code, per_code["seb"], {("Abiezer", False)}, "Abiezer",
+                                    lambda word: False))
+
+    def test_the_seb_spelling_is_the_title(self):
+        per_code = {"seb": Counter({"Damasku": 45, "Damask": 8}),
+                    "roh": Counter({"Damašku": 49, "Damašek": 8})}
+        surfaces = per_code["seb"] + per_code["roh"]
+        stems = {("Damask", False), ("Damašk", False)}
+        self.assertEqual(gen.title(per_code, surfaces, stems, "Damascus"), "Damask")
+
+    def test_the_unnamed_places_stay_under_the_floor(self):
+        table = json.loads(gen.OUTPUT.read_text(encoding="utf-8"))
+        self.assertLessEqual(gen.unnamed_count(table), gen.MAX_UNNAMED)
+
+
 class FactTests(unittest.TestCase):
     def test_templates_put_the_dataset_into_slovak(self):
         names = {"a18873f": "Gát"}
@@ -132,6 +236,12 @@ class FactTests(unittest.TestCase):
 
 
 class TableTests(unittest.TestCase):
+    def test_the_committed_table_names_damask_and_chobu(self):
+        rows = {row["id"]: row for row in json.loads(gen.OUTPUT.read_text(encoding="utf-8"))["places"]}
+        self.assertEqual(rows["a69c1d4"]["name"], "Damask")
+        self.assertIn("Damask", rows["a69c1d4"]["sk"])
+        self.assertEqual(rows["a6779cd"]["name"], "Chóba")
+
     def test_the_committed_table_has_the_owners_example_and_no_verse_text(self):
         table = json.loads(gen.OUTPUT.read_text(encoding="utf-8"))
         self.assertEqual(table["endings"], gen.ENDINGS)

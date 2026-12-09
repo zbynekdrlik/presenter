@@ -2,7 +2,8 @@
  * #1048 — Bible places on `/ui/study`: a place name in a verse is marked, a tap
  * opens its sheet (map, how sure the location is, the source line, the photo's
  * author) at its own URL, Back closes it. The owner's example: 2 Sam 8:1,
- * Meteg-Amma. Map tiles and the Wikimedia photo are external: they are served a
+ * Meteg-Amma; and Gen 14:15, Chóbu and Damasku (#1056). Map tiles and the
+ * Wikimedia photo are external: they are served a
  * blank PNG here, so the test needs no internet and the console stays clean.
  * Nothing here reaches a wall (T11).
  */
@@ -91,7 +92,9 @@ async function expectPlaceSheet(page: Page, asked: string[]): Promise<void> {
   await expect(map).toHaveAttribute("data-map-state", "ready");
   await expect(map.locator(".leaflet-control-attribution")).toContainText("Esri");
   await expect(map.locator(".leaflet-tooltip").first()).toContainText("Meteg-Amma?");
-  expect(asked.some((url) => url.includes("World_Shaded_Relief/MapServer/tile/"))).toBe(true);
+  // #1056: a labelled map (seas, coasts, rivers, modern names), not a bare relief.
+  expect(asked.some((url) => url.includes("World_Topo_Map/MapServer/tile/"))).toBe(true);
+  expect(asked.some((url) => url.includes("World_Shaded_Relief"))).toBe(false);
   await expect(sheet(page).locator('[data-role="place-confidence"]')).toHaveAttribute(
     "data-sure",
     "false",
@@ -215,5 +218,45 @@ test("a verse chip opens the SEB's own number: a psalm's title, Joel 4", async (
   await last.click();
   await expectChapter(page, "slk-seb:JOL.4");
   await expect(verse(page, 8)).toHaveAttribute("data-selected", "true");
+  await finish(opened);
+});
+
+// #1056, owner 09.12.2026: "Damask nie je možné kliknúť" and the relief map
+// without seas gave no orientation.
+test("phone: Gen 14:15 → Damasku opens Damask on a labelled map that shows the sea", async ({
+  browser,
+}) => {
+  const asked: string[] = [];
+  const opened = await openStudy(
+    browser,
+    baseURL,
+    PHONE_390,
+    "/ui/study?t=slk-seb&p=GEN.14",
+    "slk-seb:GEN.14",
+    async (page) => {
+      await serveExternalImages(page, asked);
+    },
+  );
+  const { page } = opened;
+  const places = verse(page, 15).locator('[data-role="bible-place"]');
+  await expect(places).toHaveText(["Chóbu", "Damasku"]);
+  const damask = verse(page, 15).locator('[data-role="bible-place"][data-place="a69c1d4"]');
+  await damask.tap();
+  await expect(page).toHaveURL(/s=miesto-a69c1d4/);
+  await expect(sheet(page)).toHaveAttribute("data-state", "ready");
+  await expect(sheet(page).locator(".study-sheet__title")).toHaveText("Damask");
+  const map = sheet(page).locator('[data-role="place-map"]');
+  await expect(map).toHaveAttribute("data-map-state", "ready");
+  await expect(map.locator(".leaflet-control-attribution")).toContainText("Esri");
+  const tiles = asked.filter((url) => url.includes("World_Topo_Map/MapServer/tile/"));
+  expect(tiles.length, "labelled tiles asked").toBeGreaterThan(0);
+  // Zoom 7: Damascus with the coast of the Mediterranean (and Galilee) in view.
+  expect(tiles.every((url) => /\/tile\/7\//.test(url)), tiles.join(" ")).toBe(true);
+  await expectSheetFits(page);
+  // The other place of the verse keeps its own sheet, titled in the nominative.
+  await page.goBack();
+  await expect(sheet(page)).toHaveCount(0);
+  await verse(page, 15).locator('[data-role="bible-place"][data-place="a6779cd"]').tap();
+  await expect(sheet(page).locator(".study-sheet__title")).toHaveText("Chóba");
   await finish(opened);
 });

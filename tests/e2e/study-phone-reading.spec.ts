@@ -159,12 +159,12 @@ test("Záložky adds the highlighted verse in one tap, once on a double tap; the
   const before = (await bookmarks(page)).map((item) => item.id);
   await page.locator('[data-role="study-next-chapter"]').tap();
   await expectChapter(page, "slk-seb:HEB.12");
-  // #996: Kopírovať right after "▶ Počúvať" (#1051, first in the approved
-  // mockup study-audio-v1), no bookmark button.
+  // #996: the verse sheet starts with Kopírovať (the most used action on
+  // SNV), no bookmark button; "▶ Počúvať" is last (owner 09.12.2026).
   await openVerseSheet(page, 6);
   const actions = page.locator('[data-role="verse-actions"] .study-sheet__actions button');
-  await expect(actions.nth(0)).toHaveAttribute("data-role", "verse-listen");
-  await expect(actions.nth(1)).toHaveAttribute("data-role", "verse-copy");
+  await expect(actions.first()).toHaveAttribute("data-role", "verse-copy");
+  await expect(actions.last()).toHaveAttribute("data-role", "verse-listen");
   await expect(page.locator('[data-role="verse-save-bookmark"]')).toHaveCount(0);
   await page.goBack();
   await expect(page.locator('[data-role="verse-actions"]')).toHaveCount(0);
