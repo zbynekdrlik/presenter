@@ -136,40 +136,25 @@
 
 /* The 🎧 read-aloud (#1051, approved mockup): the mockup's `on` while the
    chapter on screen is read. */
-.study-icon[hidden] {
-  display: none;
-}
-
 .study-icon--listen[aria-pressed="true"] {
   background: var(--study-chip);
   color: var(--study-chip-ink);
 }
 
-/* A narrow phone (360 px) and a phone on its side: the 🎧 never gives way
-   (owner bounce 09.12.2026). The icons keep 44 × 44; the room comes from the
-   header's padding, Kázne's padding and the title, whose book name ellipsizes
-   (its chapter stays). */
+/* A narrow phone (360 px): the 🎧 never gives way (owner bounce 09.12.2026);
+   the icons narrow and the book name ellipsizes, its chapter stays. */
 @media (max-width: 400px) {
   .study-head {
-    padding-inline: 8px 0;
+    padding-inline: 12px 2px;
   }
 
-  .study-head__title {
-    font-size: 16px;
+  .study-head .study-icon {
+    width: 38px;
   }
 
   .study-head .study-icon--wide {
-    padding: 0 6px;
-  }
-}
-
-@media (orientation: landscape) and (min-width: 560px) {
-  body[data-shell="phone"] .study-head .study-icon--wide {
-    padding: 0 6px;
-  }
-
-  body[data-shell="phone"] .study-head .study-head__title {
-    max-width: 96px;
+    width: auto;
+    padding: 0 8px;
   }
 }
 

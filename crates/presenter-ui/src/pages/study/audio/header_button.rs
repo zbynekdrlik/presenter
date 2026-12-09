@@ -2,10 +2,8 @@
 //! frames 1–3 + tablet; owner bounce 09.12.2026: "nevidím žiadne tlačidlo
 //! počúvať po otvorení study linku"): in sight as soon as a chapter opens, a
 //! tap reads the chapter from verse 1, a tap while it reads pauses, again goes
-//! on; `aria-pressed` (the mockup's `on`) while this chapter is prepared or
-//! read. No button where the translation is never read (no key, the NLT, no
-//! voice). A tap while ANOTHER chapter is read reads this one from verse 1,
-//! like the verse sheet's Počúvať.
+//! on; `aria-pressed` (the mockup's `on`) while this chapter is read. No button
+//! where the translation is never read (no key, the NLT, no voice).
 
 use leptos::prelude::*;
 
@@ -48,42 +46,40 @@ fn on_tap(s: Study) {
     }
 }
 
-/// Mounted ONCE with the page's header and never swapped in or out (a `Show`
-/// around a component with its own memos panicked on a view change, see
-/// `bible-study.md`): `hidden` off the reader or where nothing can be read.
 #[component]
-pub(in super::super) fn ListenHeaderButton(s: Study, away: Memo<bool>) -> impl IntoView {
+pub(in super::super) fn ListenHeaderButton(s: Study) -> impl IntoView {
     let state = Memo::new(move |_| header_state(s));
     let pressed = Memo::new(move |_| reading_here(s) == Some(true));
     view! {
-        <button
-            type="button"
-            class="study-icon study-icon--listen"
-            data-role="study-listen-header"
-            aria-label="Počúvať"
-            title="Počúvať kapitolu od začiatku"
-            hidden=move || away.get() || state.get() == HeaderListen::Hidden
-            aria-pressed=move || if pressed.get() { "true" } else { "false" }
-            disabled=move || state.get() != HeaderListen::Ready
-            on:click=move |_| on_tap(s)
-        >
-            <svg
-                class="study-icon__svg"
-                viewBox="0 0 24 24"
-                width="22"
-                height="22"
-                aria-hidden="true"
+        <Show when=move || state.get() != HeaderListen::Hidden>
+            <button
+                type="button"
+                class="study-icon study-icon--listen"
+                data-role="study-listen-header"
+                aria-label="Počúvať"
+                title="Počúvať kapitolu od začiatku"
+                aria-pressed=move || if pressed.get() { "true" } else { "false" }
+                disabled=move || state.get() != HeaderListen::Ready
+                on:click=move |_| on_tap(s)
             >
-                <path
-                    d="M4 15v-3a8 8 0 0 1 16 0v3"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="2"
-                    stroke-linecap="round"
-                />
-                <rect x="3" y="14" width="5" height="7" rx="2" fill="currentColor" />
-                <rect x="16" y="14" width="5" height="7" rx="2" fill="currentColor" />
-            </svg>
-        </button>
+                <svg
+                    class="study-icon__svg"
+                    viewBox="0 0 24 24"
+                    width="22"
+                    height="22"
+                    aria-hidden="true"
+                >
+                    <path
+                        d="M4 15v-3a8 8 0 0 1 16 0v3"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                    />
+                    <rect x="3" y="14" width="5" height="7" rx="2" fill="currentColor" />
+                    <rect x="16" y="14" width="5" height="7" rx="2" fill="currentColor" />
+                </svg>
+            </button>
+        </Show>
     }
 }

@@ -12,10 +12,10 @@
 
 use leptos::prelude::*;
 
-use super::audio::ListenHeaderButton;
 use super::long_press::LongPress;
 use super::scroll::{saved_verse, ScrollPlan};
 use super::sermon_pane::reading_route;
+use super::audio::ListenHeaderButton;
 use super::{compare, nav, Chapter, Study};
 use crate::state::study::{StudyRoute, StudySheet, StudyView};
 
@@ -97,8 +97,9 @@ pub(super) fn StudyHeader(s: Study) -> impl IntoView {
             </h1>
             <div class="study-head__actions">
                 // The mockup's 🎧 (#1051): first, beside the chapter's name.
-                // Always mounted, hidden off the reader (no `Show`: it owns memos).
-                <ListenHeaderButton s=s away=away_from_reading />
+                <Show when=move || !away_from_reading.get()>
+                    <ListenHeaderButton s=s />
+                </Show>
                 <Show when=move || away_from_reading.get()>
                     <button
                         type="button"

@@ -157,11 +157,9 @@ pub fn unavailable(
 /// The 🎧 in the reader's header (approved mockup, owner bounce 09.12.2026).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HeaderListen {
-    /// This translation is never read here (no key, the NLT, no voice): no
-    /// button at all, no dead one.
+    /// This translation is never read here: no button at all (no dead one).
     Hidden,
-    /// The settings (or their retry after a failed read), the translations or
-    /// the chapter are still coming: shown, disabled.
+    /// The settings, the translations or the chapter are still coming: shown, disabled.
     Waiting,
     /// A tap reads the chapter from verse 1.
     Ready,
@@ -180,8 +178,8 @@ pub fn header_listen(
         return HeaderListen::Hidden;
     }
     let config = match config {
-        // A failed read is asked again (`audio::load_config`): shown, disabled.
-        None | Some(Err(_)) => return HeaderListen::Waiting,
+        None => return HeaderListen::Waiting,
+        Some(Err(_)) => return HeaderListen::Hidden,
         Some(Ok(config)) if !config.enabled => return HeaderListen::Hidden,
         Some(Ok(config)) => config,
     };
@@ -344,40 +342,18 @@ mod tests {
         let ready = header_listen(Some(&on), "slk-seb", Some("sk"), true);
         assert_eq!(ready, HeaderListen::Ready);
         // Still coming: shown, disabled.
-        assert_eq!(
-            header_listen(Some(&on), "slk-seb", Some("sk"), false),
-            HeaderListen::Waiting
-        );
-        assert_eq!(
-            header_listen(None, "slk-seb", Some("sk"), true),
-            HeaderListen::Waiting
-        );
-        assert_eq!(
-            header_listen(Some(&on), "slk-seb", None, true),
-            HeaderListen::Waiting
-        );
+        assert_eq!(header_listen(Some(&on), "slk-seb", Some("sk"), false), HeaderListen::Waiting);
+        assert_eq!(header_listen(None, "slk-seb", Some("sk"), true), HeaderListen::Waiting);
+        assert_eq!(header_listen(Some(&on), "slk-seb", None, true), HeaderListen::Waiting);
         // Never read here: no button.
-        assert_eq!(
-            header_listen(Some(&off), "slk-seb", Some("sk"), true),
-            HeaderListen::Hidden
-        );
-        // A failed settings read is asked again: the button waits, it does not go.
-        assert_eq!(
-            header_listen(Some(&failed), "slk-seb", Some("sk"), true),
-            HeaderListen::Waiting
-        );
-        assert_eq!(
-            header_listen(Some(&on), "eng-kjv", Some("en"), true),
-            HeaderListen::Hidden
-        );
+        assert_eq!(header_listen(Some(&off), "slk-seb", Some("sk"), true), HeaderListen::Hidden);
+        assert_eq!(header_listen(Some(&failed), "slk-seb", Some("sk"), true), HeaderListen::Hidden);
+        assert_eq!(header_listen(Some(&on), "eng-kjv", Some("en"), true), HeaderListen::Hidden);
         assert_eq!(
             header_listen(Some(&on), REMOTE_TRANSLATION, Some("en"), true),
             HeaderListen::Hidden
         );
-        assert_eq!(
-            header_listen(None, REMOTE_TRANSLATION, None, false),
-            HeaderListen::Hidden
-        );
+        assert_eq!(header_listen(None, REMOTE_TRANSLATION, None, false), HeaderListen::Hidden);
     }
 
     #[test]
