@@ -1,48 +1,62 @@
-//! The 48 px header: the chapter on screen, always in sight (owner, 2026-11-07,
-//! #913), ◀ ▶ step through the history, a long press on ◀ opens the list, Aa the
-//! text size, Kázne the sermon list, the bookmark icon the named bookmarks
-//! (#915). Every view that is not the reader adds Biblia, back to the last
-//! reading place in one tap, whatever sheet is open: a tab reopened there has
-//! no history (owner, 2026-11-06: "už sa neviem vrátiť k veršom"; #966,
-//! 2026-11-16: "je stale vela miest z ktorych sa neviem vratit do biblie").
-//! Where Biblia shows, the bookmark icon gives way: a 360 px header has no
-//! room for both.
+//! The header (#1058, mockup docs/mockups/study-header-v1.html, approved
+//! 09.12.2026): only what the pastor presses often — the chapter on screen
+//! (#913, a tap puts the cursor in the field), the Biblia | Kázne switch (from
+//! every view back to the verses in one tap, #966), Záložky (#915) — and ☰,
+//! the standard menu for everything rare (text size, translations, read-aloud,
+//! where you were, the version). New controls go into the menu, not here
+//! (SNV `/ui/usage`, 30 days on 09.12: Záložky 82 phone presses, Biblia 18,
+//! Kázne 14, Aa 7, ◀ 2, ▶ 1).
 
 use leptos::prelude::*;
+use wasm_bindgen::JsCast;
 
-use super::long_press::LongPress;
 use super::scroll::{saved_verse, ScrollPlan};
 use super::sermon_pane::reading_route;
 use super::{compare, nav, Chapter, Study};
 use crate::state::study::{StudyRoute, StudySheet, StudyView};
 
+/// The reader's field takes the cursor: another place is typed there.
+fn focus_field() {
+    let input = crate::utils::window::window()
+        .document()
+        .and_then(|doc| {
+            doc.query_selector("[data-role=\"study-field\"]")
+                .ok()
+                .flatten()
+        })
+        .and_then(|element| element.dyn_into::<web_sys::HtmlElement>().ok());
+    if let Some(input) = input {
+        let _ = input.focus();
+    }
+}
+
 #[component]
 pub(super) fn StudyHeader(s: Study) -> impl IntoView {
-    let press = LongPress::new();
-    let can_back = Memo::new(move |_| s.history.with(|history| history.can_go_back()));
-    let can_forward = Memo::new(move |_| s.history.with(|history| history.can_go_forward()));
-    let open_list = move || nav::open_sheet(s, nav::sheet_route(s, StudySheet::History));
+    let in_sermons = Memo::new(move |_| {
+        s.route
+            .with(|route| matches!(route.view, StudyView::Sermons | StudyView::Sermon { .. }))
+    });
+    let reading = Memo::new(move |_| {
+        s.route
+            .with(|route| matches!(route.view, StudyView::Reader { .. }))
+    });
+    let menu_open = Memo::new(move |_| s.route.with(|route| route.sheet) == Some(StudySheet::Menu));
 
-    let on_back = move |_| {
-        if !press.take_fired() && can_back.get_untracked() {
-            nav::back();
-        }
-    };
-    let on_forward = move |_| {
-        let steps = s.history.with_untracked(|history| history.forward_steps());
-        if let Some(steps) = steps {
-            nav::step_history(steps);
-        }
-    };
     let on_sermons = move |_| {
+        if s.route
+            .with_untracked(|route| route.view == StudyView::Sermons)
+        {
+            nav::close_menu(s);
+            return;
+        }
         let translation = s.route.with_untracked(|route| route.translation.clone());
         nav::go(s, StudyRoute::sermons(translation), ScrollPlan::Top);
     };
-    let away_from_reading = Memo::new(move |_| {
-        s.route
-            .with(|route| !matches!(route.view, StudyView::Reader { .. }))
-    });
     let on_bible = move |_| {
+        if reading.get_untracked() {
+            nav::close_menu(s);
+            return;
+        }
         let mut route = reading_route();
         // No place stored yet: the start route names no translation of its own.
         if route.translation.is_none() {
@@ -51,139 +65,154 @@ pub(super) fn StudyHeader(s: Study) -> impl IntoView {
         let plan = saved_verse(&route).map_or(ScrollPlan::Top, ScrollPlan::Verse);
         nav::go(s, route, plan);
     };
-    let on_press = move |ev: web_sys::PointerEvent| {
-        if can_back.get_untracked() {
-            press.begin(&ev, open_list);
+    let on_menu = move |_| {
+        if menu_open.get_untracked() {
+            nav::close_menu(s);
+        } else {
+            nav::open_menu(s);
         }
     };
 
     // What the text on screen is, so it moves with the text, not before it.
     // Compare names its verse there too: its bar holds Čítať (#915).
     let place = Memo::new(move |_| {
-        let (reading, comparing) = s.route.with(|route| {
-            (
-                matches!(route.view, StudyView::Reader { .. }),
-                matches!(route.view, StudyView::Compare { .. }),
-            )
-        });
+        let comparing = s
+            .route
+            .with(|route| matches!(route.view, StudyView::Compare { .. }));
         if comparing {
             return compare::header_place(s);
         }
         s.chapter.with(|chapter| match chapter {
-            Chapter::Ready(place, text) if reading => {
+            Chapter::Ready(place, text) if reading.get() => {
                 Some((text.book.clone(), place.chapter.to_string()))
             }
             _ => None,
         })
     });
+    let place_text = move |(book, chapter): (String, String)| {
+        view! {
+            <span class="study-head__place" data-role="study-place">
+                <span class="study-head__book">{book}</span>
+                " "
+                <span class="study-head__chapter">{chapter}</span>
+            </span>
+        }
+    };
 
     view! {
         <header class="study-head">
-            <h1 class="study-head__title" data-role="study-place">
+            <h1 class="study-head__title">
                 {move || match place.get() {
-                    Some((book, chapter)) => {
+                    // In the reader the place is the way to another one (▾).
+                    Some(shown) if reading.get() => {
                         view! {
-                            <span class="study-head__book">{book}</span>
-                            " "
-                            <span class="study-head__chapter">{chapter}</span>
+                            <button
+                                type="button"
+                                class="study-head__open"
+                                data-role="study-place-open"
+                                aria-label="Iné miesto v Biblii"
+                                on:click=move |_| {
+                                    nav::close_menu(s);
+                                    focus_field();
+                                }
+                            >
+                                {place_text(shown)}
+                                <span class="study-head__caret" aria-hidden="true">
+                                    "\u{25BE}"
+                                </span>
+                            </button>
                         }
                             .into_any()
                     }
-                    None => "Štúdium".into_any(),
+                    Some(shown) => place_text(shown).into_any(),
+                    None => {
+                        view! {
+                            <span class="study-head__place" data-role="study-place">
+                                "Štúdium"
+                            </span>
+                        }
+                            .into_any()
+                    }
                 }}
             </h1>
             <div class="study-head__actions">
-                <Show when=move || away_from_reading.get()>
+                <div class="study-seg" role="group" aria-label="Biblia alebo Kázne">
                     <button
                         type="button"
-                        class="study-icon study-icon--text study-icon--wide"
+                        class="study-seg__item"
                         data-role="study-bible"
+                        aria-pressed=move || if in_sermons.get() { "false" } else { "true" }
                         on:click=on_bible
                     >
                         "Biblia"
                     </button>
-                </Show>
-                <button
-                    type="button"
-                    class="study-icon study-icon--text study-icon--wide"
-                    data-role="study-sermons"
-                    on:click=on_sermons
-                >
-                    "Kázne"
-                </button>
-                <Show when=move || !away_from_reading.get()>
                     <button
                         type="button"
-                        class="study-icon"
-                        data-role="study-bookmarks"
-                        aria-label="Záložky"
-                        title="Záložky"
-                        on:click=move |_| {
-                            nav::open_sheet(s, nav::sheet_route(s, StudySheet::Bookmarks(None)))
-                        }
+                        class="study-seg__item"
+                        data-role="study-sermons"
+                        aria-pressed=move || if in_sermons.get() { "true" } else { "false" }
+                        on:click=on_sermons
                     >
-                        <svg
-                            class="study-icon__svg"
-                            viewBox="0 0 24 24"
-                            width="22"
-                            height="22"
-                            aria-hidden="true"
-                        >
-                            <path
-                                d="M6 3h12v18l-6-4.5L6 21z"
-                                fill="none"
-                                stroke="currentColor"
-                                stroke-width="2"
-                                stroke-linejoin="round"
-                            />
-                        </svg>
+                        "Kázne"
                     </button>
-                </Show>
+                </div>
                 <button
                     type="button"
-                    class="study-icon"
-                    data-role="history-back"
-                    aria-label="Späť, podržaním zoznam"
-                    aria-disabled=move || if can_back.get() { "false" } else { "true" }
-                    on:click=on_back
-                    on:pointerdown=on_press
-                    on:pointermove=move |ev| press.moved(&ev)
-                    on:pointerup=move |_| press.cancel()
-                    on:pointercancel=move |_| press.cancel()
-                    on:contextmenu=move |ev| {
-                        press
-                            .context_menu(
-                                &ev,
-                                || {
-                                    if can_back.get_untracked() {
-                                        open_list();
-                                    }
-                                },
-                            )
-                    }
-                >
-                    "\u{25C0}"
-                </button>
-                <button
-                    type="button"
-                    class="study-icon"
-                    data-role="history-forward"
-                    aria-label="Dopredu"
-                    disabled=move || !can_forward.get()
-                    on:click=on_forward
-                >
-                    "\u{25B6}"
-                </button>
-                <button
-                    type="button"
-                    class="study-icon study-icon--text"
-                    data-role="study-text-size"
-                    aria-label="Veľkosť písma"
+                    class="study-icon study-icon--labelled"
+                    data-role="study-bookmarks"
+                    aria-label="Záložky"
+                    title="Záložky"
                     on:click=move |_| {
-                        nav::open_sheet(s, nav::sheet_route(s, StudySheet::TextSize))
+                        nav::open_sheet(s, nav::sheet_route(s, StudySheet::Bookmarks(None)))
                     }
                 >
-                    "Aa"
+                    <svg
+                        class="study-icon__svg"
+                        viewBox="0 0 24 24"
+                        width="22"
+                        height="22"
+                        aria-hidden="true"
+                    >
+                        <path
+                            d="M6 3h12v18l-6-4.5L6 21z"
+                            fill="none"
+                            stroke="currentColor"
+                            stroke-width="2"
+                            stroke-linejoin="round"
+                        />
+                    </svg>
+                    <span class="study-icon__label">"Záložky"</span>
+                </button>
+                <button
+                    type="button"
+                    class="study-icon"
+                    data-role="study-menu"
+                    data-open=move || menu_open.get().to_string()
+                    aria-label=move || if menu_open.get() { "Zavrieť menu" } else { "Menu" }
+                    aria-expanded=move || menu_open.get().to_string()
+                    on:click=on_menu
+                >
+                    <svg
+                        class="study-icon__svg"
+                        viewBox="0 0 24 24"
+                        width="22"
+                        height="22"
+                        aria-hidden="true"
+                    >
+                        <path
+                            d=move || {
+                                if menu_open.get() {
+                                    "M6 6l12 12M18 6L6 18"
+                                } else {
+                                    "M4 7h16M4 12h16M4 17h16"
+                                }
+                            }
+                            fill="none"
+                            stroke="currentColor"
+                            stroke-width="2"
+                            stroke-linecap="round"
+                        />
+                    </svg>
                 </button>
             </div>
         </header>

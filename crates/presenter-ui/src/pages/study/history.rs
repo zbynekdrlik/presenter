@@ -1,4 +1,4 @@
-//! The back list (long press on ◀, spec §6.2): the places behind this one,
+//! The whole back list ("Celá história" in the ☰ menu, #1058; spec §6.2): the places behind this one,
 //! nearest first. A row is `history.go(-n)`.
 
 use leptos::prelude::*;

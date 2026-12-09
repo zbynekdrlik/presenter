@@ -48,9 +48,12 @@ const SWIPE_MAX_SLOPE: f64 = 0.577_350_269;
 pub enum StudySheet {
     /// The selected verses (`v`) and what can be done with them.
     Actions,
-    /// The back list (long press on ◀).
+    /// The whole back list ("Celá história" in the ☰ menu).
     History,
-    TextSize,
+    /// The ☰ menu (#1058): text size, translations, read-aloud, where you
+    /// were, the version. Opened over the current entry, never pushed: the
+    /// browser's forward list must survive for its Dopredu.
+    Menu,
     /// Which translation sits in this favourite slot (long press on a chip).
     Favourite(usize),
     /// Every installed translation, to read in one now (▾ after the chips, #921).
@@ -88,7 +91,7 @@ impl StudySheet {
         Some(match self {
             Self::Actions => "akcie".to_string(),
             Self::History => "historia".to_string(),
-            Self::TextSize => "pismo".to_string(),
+            Self::Menu => "menu".to_string(),
             Self::Favourite(slot) => format!("preklad{slot}"),
             Self::Translations => "preklady".to_string(),
             Self::AddToSermon => "pridat".to_string(),
@@ -107,7 +110,7 @@ impl StudySheet {
         match param {
             "akcie" => Some(Self::Actions),
             "historia" => Some(Self::History),
-            "pismo" => Some(Self::TextSize),
+            "menu" => Some(Self::Menu),
             "nahlad" => Some(Self::Preview),
             "poradie" => Some(Self::Reorder),
             "odkazy" => Some(Self::CrossRefs),
@@ -802,6 +805,24 @@ impl TextSize {
         }
     }
 
+    /// The step below (A− in the ☰ menu, #1058); `None` at the smallest.
+    pub fn smaller(self) -> Option<Self> {
+        match self {
+            Self::Small => None,
+            Self::Medium => Some(Self::Small),
+            Self::Large => Some(Self::Medium),
+        }
+    }
+
+    /// The step above (A+); `None` at the largest.
+    pub fn larger(self) -> Option<Self> {
+        match self {
+            Self::Small => Some(Self::Medium),
+            Self::Medium => Some(Self::Large),
+            Self::Large => None,
+        }
+    }
+
     pub fn label(self) -> &'static str {
         match self {
             Self::Small => "Menšie",
@@ -1022,7 +1043,7 @@ mod tests {
             "/ui/study?t=eng-kjv&p=1JN.3&v=3-12",
             "/ui/study?t=slk-seb&p=HEB.11&v=1-3&s=akcie",
             "/ui/study?t=slk-seb&p=HEB.11&s=historia",
-            "/ui/study?t=slk-seb&p=HEB.11&s=pismo",
+            "/ui/study?t=slk-seb&p=HEB.11&s=menu",
             "/ui/study?t=slk-seb&p=HEB.11&s=preklad4",
             "/ui/study?view=search&t=slk-seb&q=viera+zarukou",
         ] {
@@ -1096,8 +1117,15 @@ mod tests {
     fn the_verse_sheet_needs_verses() {
         let route = StudyRoute::parse("p=HEB.11&s=akcie").expect("a route");
         assert_eq!(route.sheet, None);
-        let other = StudyRoute::parse("p=HEB.11&s=pismo").expect("a route");
-        assert_eq!(other.sheet, Some(StudySheet::TextSize));
+        let other = StudyRoute::parse("p=HEB.11&s=menu").expect("a route");
+        assert_eq!(other.sheet, Some(StudySheet::Menu));
+    }
+
+    #[test]
+    fn an_old_text_size_link_opens_no_sheet() {
+        // #1058: the text size lives in the ☰ menu, `s=pismo` is gone.
+        let route = StudyRoute::parse("p=HEB.11&s=pismo").expect("a route");
+        assert_eq!(route.sheet, None);
     }
 
     #[test]
@@ -1386,6 +1414,16 @@ mod tests {
         for size in TextSize::ALL {
             assert_eq!(TextSize::parse(Some(size.key())), size);
         }
+    }
+
+    #[test]
+    fn the_menu_steps_the_text_size_one_at_a_time() {
+        assert_eq!(TextSize::Small.smaller(), None);
+        assert_eq!(TextSize::Medium.smaller(), Some(TextSize::Small));
+        assert_eq!(TextSize::Large.smaller(), Some(TextSize::Medium));
+        assert_eq!(TextSize::Small.larger(), Some(TextSize::Medium));
+        assert_eq!(TextSize::Medium.larger(), Some(TextSize::Large));
+        assert_eq!(TextSize::Large.larger(), None);
     }
 
     #[test]
