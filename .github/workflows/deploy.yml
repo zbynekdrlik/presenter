@@ -139,7 +139,7 @@ jobs:
     secrets: inherit
     with:
       site: SNV
-      deploy_host: 10.77.9.205
+      deploy_host: presenter-snv.lan
       deploy_user: newlevel
       # #929: the service's own user (dante-guard on the Dante leg keys on its uid —
       # dcontroller#64); newlevel stays only the SSH login of the deploy.
@@ -191,7 +191,7 @@ jobs:
     needs: deploy
     uses: ./.github/workflows/check-listen-providers.yml
     with:
-      deploy_host: 10.77.9.205
+      deploy_host: presenter-snv.lan
       deploy_user: newlevel
       http_port: "80"
     secrets:

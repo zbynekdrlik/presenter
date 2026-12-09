@@ -59,7 +59,7 @@ class Site:
 
 # Pinned against deploy.yml's `deploy` and `deploy-prba` jobs by test_deploy_watch.py.
 SITES = (
-    Site("SNV", "http://10.77.9.205:80/healthz", "Deploy to Production / Deploy SNV"),
+    Site("SNV", "http://presenter-snv.lan:80/healthz", "Deploy to Production / Deploy SNV"),
     Site("PRBA", "http://100.104.8.125:8081/healthz", "Deploy PRBA / Deploy PRBA"),
 )
 
