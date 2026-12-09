@@ -352,7 +352,7 @@ pub(super) fn ChapterBar(s: Study) -> impl IntoView {
     };
 
     view! {
-        <footer class="study-bar">
+        <footer class="study-bar" data-role="study-chapter-bar">
             <button
                 type="button"
                 class="study-button study-bar__step"

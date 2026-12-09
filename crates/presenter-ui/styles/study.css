@@ -2064,6 +2064,10 @@ body[data-shell="phone"] .study-scopes .study-chip {
 }
 
 /* Under the text, in the chapter bar's place: never over the verse being read. */
+.study[data-player="on"] [data-role="study-chapter-bar"] {
+  display: none;
+}
+
 .study-player {
   flex: none;
   display: flex;

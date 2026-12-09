@@ -97,7 +97,7 @@ async function startListening(page: Page, number: number): Promise<void> {
   await expect(page.locator('[data-role="verse-actions"]')).toHaveCount(0);
   await expect(player(page)).toHaveAttribute("data-state", "ready");
   // The player takes the chapter bar's place.
-  await expect(page.locator('[data-role="study-next-chapter"]')).toHaveCount(0);
+  await expect(page.locator('[data-role="study-next-chapter"]')).toBeHidden();
 }
 
 test("phone: Počúvať reads from the tapped verse, the mark moves on, the next chapter follows", async ({ browser }) => {

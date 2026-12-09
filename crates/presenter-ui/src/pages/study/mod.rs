@@ -687,13 +687,18 @@ pub fn StudyPage() -> impl IntoView {
             ViewKind::Reader | ViewKind::Search | ViewKind::Strongs
         )
     };
+    // Page-owned: the player bar mounts once per start, not on every change
+    // of its track (Preparing → Ready).
+    let player_on = Memo::new(move |_| s.audio.is_on());
     let body = move || match view_kind.get() {
         ViewKind::Reader => view! {
             <Reader s=s />
-            // #1051: the player takes the chapter bar's place while it is on.
-            <Show when=move || s.audio.is_on() fallback=move || view! { <ChapterBar s=s /> }>
-                <PlayerBar s=s />
-            </Show>
+            // #1051: the player takes the chapter bar's place while it is on
+            // (`.study[data-player]` hides the bar). The bar stays mounted: a
+            // `Show` swapping it disposed its memos under its own label effects
+            // and a view change then panicked ("already disposed").
+            <ChapterBar s=s />
+            {move || player_on.get().then(|| view! { <PlayerBar s=s /> })}
         }
         .into_any(),
         ViewKind::Search => view! { <SearchResults s=s /> }.into_any(),
@@ -731,6 +736,7 @@ pub fn StudyPage() -> impl IntoView {
             data-role="study"
             data-text-size=move || s.text_size.get().key()
             data-pane=move || s.route.with(StudyRoute::shows_pane).then_some("true")
+            data-player=move || player_on.get().then_some("on")
         >
             <StudyHeader s=s />
             <Show when=field_view>
