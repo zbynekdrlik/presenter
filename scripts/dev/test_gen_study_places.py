@@ -136,7 +136,6 @@ class CoverageTests(unittest.TestCase):
             (Counter({"Filištínsko": 4, "Filištínskom": 2}), {("Filištínsk", False)},
              "Philistia", "Filištínsko"),
             (Counter({"Samose": 1}), {("Samos", False)}, "Samos", "Samos"),
-            (Counter({"Antiochie": 9, "Antiochii": 4}), {("Antioch", False)}, "Antioch", "Antiochia"),
             (Counter({"Kálach": 2, "Kálachom": 1}), {("Kálach", False)}, "Calah", "Kálach"),
             (Counter({"Chadrach-u": 1}), {("Chadrach-", False)}, "Hadrach", "Chadrach"),
         )
@@ -147,6 +146,12 @@ class CoverageTests(unittest.TestCase):
         known = {"Kedeš"}.__contains__
         self.assertEqual(
             gen.display_name(Counter({"Kedeša": 2}), {("Kedeš", False)}, "Kedesh", known), "Kedeš"
+        )
+        # The SEB never writes "Antioch": its declined forms give Antiochia.
+        self.assertEqual(
+            gen.display_name(Counter({"Antiochie": 9, "Antiochii": 4}), {("Antioch", False)},
+                             "Antioch", lambda word: False),
+            "Antiochia",
         )
         # Sheba is Šeba, not Seba.
         self.assertEqual(
@@ -160,7 +165,8 @@ class CoverageTests(unittest.TestCase):
         for form in ("Damask", "Filištínsko", "Kedeš", "Bášan"):
             self.assertFalse(gen.adjective(form), form)
         per_code = {"seb": Counter({"Abiezerova": 2})}
-        self.assertIsNone(gen.title(per_code, per_code["seb"], {("Abiezer", False)}, "Abiezer"))
+        self.assertIsNone(gen.title(per_code, per_code["seb"], {("Abiezer", False)}, "Abiezer",
+                                    lambda word: False))
 
     def test_the_seb_spelling_is_the_title(self):
         per_code = {"seb": Counter({"Damasku": 45, "Damask": 8}),
