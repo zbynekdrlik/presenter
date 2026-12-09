@@ -1,7 +1,11 @@
 //! The place sheet's map (#1048): Leaflet 1.9.4, served by the server from
 //! `/ui/study/map/` and loaded only when a place sheet first opens, so the
-//! wasm carries none of it. Tiles: Esri World_Shaded_Relief (no modern
-//! labels, max zoom 13), credited in Leaflet's attribution line.
+//! wasm carries none of it. Tiles: Esri World_Topo_Map (#1056, owner
+//! 09.12.2026: the bare relief showed no sea to orient by): seas, coasts,
+//! rivers and modern names in Latin script, max zoom 13, credited in
+//! Leaflet's attribution line with the service's own sources. The view opens
+//! at zoom 7 (a wide region 6), so the Mediterranean, the Sea of Galilee and
+//! the Dead Sea are in sight around the place.
 //!
 //! The container's `data-map-state` (`loading|ready|error`) is the spec's
 //! settle marker.
@@ -17,8 +21,11 @@ use crate::utils::window::window;
 const LEAFLET_JS: &str = "/ui/study/map/leaflet.js";
 const LEAFLET_CSS: &str = "/ui/study/map/leaflet.css";
 const TILES: &str =
-    "https://server.arcgisonline.com/ArcGIS/rest/services/World_Shaded_Relief/MapServer/tile/{z}/{y}/{x}";
-const ATTRIBUTION: &str = "Mapa &copy; Esri (World Shaded Relief)";
+    "https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}";
+/// The service's `copyrightText` (`World_Topo_Map/MapServer?f=json`).
+const ATTRIBUTION: &str = "Mapa &copy; Esri — Esri, HERE, Garmin, Intermap, increment P Corp., \
+GEBCO, USGS, FAO, NPS, NRCAN, GeoBase, IGN, Kadaster NL, Ordnance Survey, Esri Japan, METI, \
+Esri China (Hong Kong), &copy; OpenStreetMap contributors, GIS User Community";
 const MAX_ZOOM: f64 = 13.0;
 /// Jerusalem, for orientation on every other place's map.
 const JERUSALEM: (f64, f64) = (31.7767, 35.2342);
@@ -139,12 +146,12 @@ async fn load_leaflet() -> Result<(), String> {
     }
 }
 
+/// Zoom 7 shows ~4° of longitude on a 390 px phone: the place with the coast
+/// and the lakes around it (#1056); a region wider than 60 km gets 6.
 fn zoom_for(place: &MapPlace) -> f64 {
     match place.radius {
         Some(radius) if radius > 60_000 => 6.0,
-        Some(radius) if radius > 20_000 => 7.0,
-        _ if place.sure => 9.0,
-        _ => 8.0,
+        _ => 7.0,
     }
 }
 
