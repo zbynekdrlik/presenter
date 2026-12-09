@@ -134,30 +134,6 @@
   font-size: 19px;
 }
 
-/* The 🎧 read-aloud (#1051, approved mockup): the mockup's `on` while the
-   chapter on screen is read. */
-.study-icon--listen[aria-pressed="true"] {
-  background: var(--study-chip);
-  color: var(--study-chip-ink);
-}
-
-/* A narrow phone (360 px): the 🎧 never gives way (owner bounce 09.12.2026);
-   the icons narrow and the book name ellipsizes, its chapter stays. */
-@media (max-width: 400px) {
-  .study-head {
-    padding-inline: 12px 2px;
-  }
-
-  .study-head .study-icon {
-    width: 38px;
-  }
-
-  .study-head .study-icon--wide {
-    width: auto;
-    padding: 0 8px;
-  }
-}
-
 /* Field + suggestions ------------------------------------------------------ */
 
 /* The field and the translations share a row (#913). */

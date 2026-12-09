@@ -154,47 +154,6 @@ pub fn unavailable(
     }
 }
 
-/// The 🎧 in the reader's header (approved mockup, owner bounce 09.12.2026).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum HeaderListen {
-    /// This translation is never read here: no button at all (no dead one).
-    Hidden,
-    /// The settings, the translations or the chapter are still coming: shown, disabled.
-    Waiting,
-    /// A tap reads the chapter from verse 1.
-    Ready,
-}
-
-/// What the header's 🎧 is for the translation on screen. `language`: `None`
-/// while the translations are still coming; `settled`: the chapter on screen
-/// is the one the route names.
-pub fn header_listen(
-    config: Option<&Result<AudioConfig, String>>,
-    translation: &str,
-    language: Option<&str>,
-    settled: bool,
-) -> HeaderListen {
-    if translation == REMOTE_TRANSLATION {
-        return HeaderListen::Hidden;
-    }
-    let config = match config {
-        None => return HeaderListen::Waiting,
-        Some(Err(_)) => return HeaderListen::Hidden,
-        Some(Ok(config)) if !config.enabled => return HeaderListen::Hidden,
-        Some(Ok(config)) => config,
-    };
-    let Some(language) = language else {
-        return HeaderListen::Waiting;
-    };
-    if voices_for(config, language).is_empty() {
-        HeaderListen::Hidden
-    } else if settled {
-        HeaderListen::Ready
-    } else {
-        HeaderListen::Waiting
-    }
-}
-
 /// The verse starts as percentages of the file, for the ticks of the bar.
 pub fn ticks(verses: &[VerseStart], duration: f64) -> Vec<f64> {
     if duration <= 0.0 {
@@ -332,28 +291,6 @@ mod tests {
             Some(NOT_LOADED)
         );
         assert!(unavailable(None, "slk-seb", Some("sk")).is_some());
-    }
-
-    #[test]
-    fn the_header_button_shows_only_where_it_can_read() {
-        let on = Ok(config(true));
-        let off = Ok(config(false));
-        let failed: Result<AudioConfig, String> = Err("x".into());
-        let ready = header_listen(Some(&on), "slk-seb", Some("sk"), true);
-        assert_eq!(ready, HeaderListen::Ready);
-        // Still coming: shown, disabled.
-        assert_eq!(header_listen(Some(&on), "slk-seb", Some("sk"), false), HeaderListen::Waiting);
-        assert_eq!(header_listen(None, "slk-seb", Some("sk"), true), HeaderListen::Waiting);
-        assert_eq!(header_listen(Some(&on), "slk-seb", None, true), HeaderListen::Waiting);
-        // Never read here: no button.
-        assert_eq!(header_listen(Some(&off), "slk-seb", Some("sk"), true), HeaderListen::Hidden);
-        assert_eq!(header_listen(Some(&failed), "slk-seb", Some("sk"), true), HeaderListen::Hidden);
-        assert_eq!(header_listen(Some(&on), "eng-kjv", Some("en"), true), HeaderListen::Hidden);
-        assert_eq!(
-            header_listen(Some(&on), REMOTE_TRANSLATION, Some("en"), true),
-            HeaderListen::Hidden
-        );
-        assert_eq!(header_listen(None, REMOTE_TRANSLATION, None, false), HeaderListen::Hidden);
     }
 
     #[test]

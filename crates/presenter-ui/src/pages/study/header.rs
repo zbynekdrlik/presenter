@@ -6,16 +6,13 @@
 //! no history (owner, 2026-11-06: "už sa neviem vrátiť k veršom"; #966,
 //! 2026-11-16: "je stale vela miest z ktorych sa neviem vratit do biblie").
 //! Where Biblia shows, the bookmark icon gives way: a 360 px header has no
-//! room for both. The reader adds the 🎧 read-aloud first (#1051, approved
-//! mockup): on a narrow phone the icons narrow and the book name ellipsizes,
-//! the button never gives way.
+//! room for both.
 
 use leptos::prelude::*;
 
 use super::long_press::LongPress;
 use super::scroll::{saved_verse, ScrollPlan};
 use super::sermon_pane::reading_route;
-use super::audio::ListenHeaderButton;
 use super::{compare, nav, Chapter, Study};
 use crate::state::study::{StudyRoute, StudySheet, StudyView};
 
@@ -96,10 +93,6 @@ pub(super) fn StudyHeader(s: Study) -> impl IntoView {
                 }}
             </h1>
             <div class="study-head__actions">
-                // The mockup's 🎧 (#1051): first, beside the chapter's name.
-                <Show when=move || !away_from_reading.get()>
-                    <ListenHeaderButton s=s />
-                </Show>
                 <Show when=move || away_from_reading.get()>
                     <button
                         type="button"

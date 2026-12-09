@@ -1,6 +1,5 @@
 //! The Bible read aloud (#1051, mockup `docs/mockups/study-audio-v1.html`):
-//! "▶ Počúvať" in the verse sheet starts at the selected verse, the 🎧 in the
-//! header at verse 1 (`header_button`); the player
+//! "▶ Počúvať" in the verse sheet starts at the selected verse; the player
 //! bar takes the chapter bar's place while it is on (⏮ verse, play / pause,
 //! verse ⏭, speed, voice, ✕); the verse being read is marked and kept on
 //! screen; the chapter's end goes on with the next one.
@@ -29,10 +28,8 @@ use crate::state::study_audio::{
     speed_label, start_of, step, ticks, unavailable, verse_at, KEY_CONTINUE, KEY_SPEED, KEY_VOICES,
 };
 
-mod header_button;
 mod listen_sheet;
 mod lock_screen;
-pub(super) use header_button::ListenHeaderButton;
 pub(super) use listen_sheet::ListenSheet;
 use lock_screen::{install_media_session, media_session, update_lock_screen};
 
@@ -123,11 +120,7 @@ fn element(s: Study) -> Option<HtmlMediaElement> {
 
 /// The translation's language (`sk`), from `/bible/translations`.
 fn language_of(s: Study, code: &str) -> Option<String> {
-    untrack(|| language_of_tracked(s, code))
-}
-
-fn language_of_tracked(s: Study, code: &str) -> Option<String> {
-    s.translations.with(|list| {
+    s.translations.with_untracked(|list| {
         list.iter()
             .find(|t| t.code == code)
             .map(|t| t.language.clone())
@@ -145,7 +138,11 @@ pub(super) fn listen_blocked(s: Study) -> Option<String> {
     if !reader::chapter_settled(s) {
         return Some("Načítavam kapitolu…".to_string());
     }
-    let language = language_of_tracked(s, &code);
+    let language = s.translations.with(|list| {
+        list.iter()
+            .find(|t| t.code == code)
+            .map(|t| t.language.clone())
+    });
     s.audio
         .config
         .with(|config| unavailable(config.as_ref(), &code, language.as_deref()))
@@ -267,30 +264,21 @@ fn unlock(media: &HtmlMediaElement) {
 
 /// "▶ Počúvať" in the verse sheet: from the selection's first verse.
 pub(super) fn listen_from_selection(s: Study) -> bool {
+    let Some(place) = s.place() else {
+        return false;
+    };
+    if listen_blocked(s).is_some() || !reader::chapter_settled_untracked(s) {
+        return false;
+    }
     let verse = s
         .route
         .with_untracked(|route| route.verses.map_or(1, |(start, _)| start));
-    let Some(place) = listenable_place(s) else {
-        return false;
-    };
-    nav::close_sheet(s);
-    listen_from(s, place, verse);
-    true
-}
-
-/// The chapter on screen, when "Počúvať" can read it now.
-fn listenable_place(s: Study) -> Option<ChapterPlace> {
-    let place = s.place()?;
-    let blocked = untrack(|| listen_blocked(s)).is_some();
-    (!blocked && reader::chapter_settled_untracked(s)).then_some(place)
-}
-
-/// Unlocks the element INSIDE the tap (iOS), then asks for the recording.
-fn listen_from(s: Study, place: ChapterPlace, verse: u16) {
     if let Some(media) = element(s) {
         unlock(&media);
     }
+    nav::close_sheet(s);
     start(s, place, verse);
+    true
 }
 
 /// Asks for the chapter's recording and plays it from `verse`.
