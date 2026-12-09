@@ -260,3 +260,61 @@ test("phone: Gen 14:15 → Damasku opens Damask on a labelled map that shows the
   await expect(sheet(page).locator(".study-sheet__title")).toHaveText("Chóba");
   await finish(opened);
 });
+
+// #1056 reopened, SNV v0.4.429 at 390 px: the phone map was 160 px tall and
+// Leaflet's attribution wrapped to ~6 lines over its lower half — only Beirut
+// and Damascus showed, no sea. The map is tall enough to read and the
+// attribution stays ONE line ("Powered by Esri" still in view).
+test("phone: the place map is tall enough and its attribution is one line", async ({ browser }) => {
+  const asked: string[] = [];
+  const opened = await openStudy(
+    browser,
+    baseURL,
+    PHONE_390,
+    "/ui/study?t=slk-seb&p=GEN.14",
+    "slk-seb:GEN.14",
+    async (page) => {
+      await serveExternalImages(page, asked);
+    },
+  );
+  const { page } = opened;
+  await verse(page, 15).locator('[data-role="bible-place"][data-place="a69c1d4"]').tap();
+  await expect(sheet(page)).toHaveAttribute("data-state", "ready");
+  const map = sheet(page).locator('[data-role="place-map"]');
+  await expect(map).toHaveAttribute("data-map-state", "ready");
+  const attribution = map.locator(".leaflet-control-attribution");
+  await expect(attribution).toContainText("Powered by Esri");
+  const mapBox = await map.boundingBox();
+  const textBox = await attribution.boundingBox();
+  expect(mapBox, "the map has a box").not.toBeNull();
+  expect(textBox, "the attribution has a box").not.toBeNull();
+  expect(mapBox?.height ?? 0, "map height on a 390 px phone").toBeGreaterThanOrEqual(240);
+  const share = (textBox?.height ?? 0) / (mapBox?.height ?? 1);
+  expect(share, "attribution share of the map's height").toBeLessThan(0.15);
+  // One line: no taller than its own line box.
+  const lines = await attribution.evaluate((el) => {
+    const style = getComputedStyle(el);
+    const line = parseFloat(style.lineHeight) || parseFloat(style.fontSize) * 1.4;
+    return el.getBoundingClientRect().height / line;
+  });
+  expect(lines, "attribution lines").toBeLessThan(1.6);
+  // "Powered by Esri" opens the line and is not cut off.
+  const esriVisible = await attribution.evaluate((el) => {
+    const range = document.createRange();
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    let node: Node | null;
+    while ((node = walker.nextNode())) {
+      const at = (node.textContent ?? "").indexOf("Powered by Esri");
+      if (at >= 0) {
+        range.setStart(node, at);
+        range.setEnd(node, at + "Powered by Esri".length);
+        const r = range.getBoundingClientRect();
+        const box = el.getBoundingClientRect();
+        return r.right <= box.right + 0.5 && r.left >= box.left - 0.5;
+      }
+    }
+    return false;
+  });
+  expect(esriVisible, "Powered by Esri in view").toBe(true);
+  await finish(opened);
+});
