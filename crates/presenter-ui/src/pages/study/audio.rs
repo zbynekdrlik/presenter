@@ -1,5 +1,5 @@
 //! The Bible read aloud (#1051, mockup `docs/mockups/study-audio-v1.html`):
-//! "▶ Počúvať" in the verse sheet starts at the selected verse; the player
+//! "▶ Počúvať" (last in the verse sheet) starts at the selected verse; the player
 //! bar takes the chapter bar's place while it is on (⏮ verse, play / pause,
 //! verse ⏭, speed, voice, ✕); the verse being read is marked and kept on
 //! screen; the chapter's end goes on with the next one.

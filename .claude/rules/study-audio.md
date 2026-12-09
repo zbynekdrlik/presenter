@@ -50,8 +50,13 @@ credit), voice **Adrian** for every translation (owner pick).
   `{translation, bookCode, chapter, voice?}` (a POST: a prefetch never pays),
   `GET …/file/<64 hex>.mp3` Range-aware (`stream_playback::parse_range`; Safari needs 206).
   Refusals: off/NLT 409, voice/empty 422, cap 429, Soniox 502.
-- **UI** (`pages/study/audio.rs`, pure half `state/study_audio.rs`): `VerseAction::Listen` FIRST in
-  the verse sheet; ONE page-level `<audio data-role="study-audio">`, unlocked by a 48 ms silent clip
+- **UI** (`pages/study/audio.rs`, pure half `state/study_audio.rs`): `VerseAction::Listen` LAST in
+  the verse sheet, the ONLY entry point (owner 09.12.2026: "za mna je hore uz hrozne malo miesta
+  cize ak by to bolo len cez kliknutie na vers tak je to ok … a to iste pocuvat sa dostalo na prve
+  miesto v podrzat vers menu!!!"). The mockup's 🎧 header button and its "Počúvať first" are
+  OVERRULED by the owner — never add them back. The sheet's actions are ordered by `GET /ui/usage`
+  (phone first, see `VERSE_ACTIONS`); re-read the counters before reordering, a new action goes
+  last until it has counts; ONE page-level `<audio data-role="study-audio">`, unlocked by a 48 ms silent clip
   INSIDE the tap (iOS refuses a `play()` after an await otherwise); every `play()` promise is awaited
   (an interrupted play would be an unhandled rejection in the console). The player bar replaces the
   chapter bar while on (the bar stays MOUNTED, hidden by `.study[data-player=on]` — a `Show` swap

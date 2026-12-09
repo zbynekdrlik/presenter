@@ -47,17 +47,19 @@ impl VerseAction {
     }
 }
 
-/// Kopírovať first (#996, owner 2026-11-24: "tlacitko kopirovat by malo byt
-/// vyssie"), then the SNV counters of the phone (`GET /ui/usage`, 90 days:
-/// compare 5, add to sermon 2, cross-references 1). The bookmark is added in
-/// the Záložky sheet since #996 (as in MySword), no longer here. "▶ Počúvať"
-/// comes first (#1051, the owner's approved mockup study-audio-v1).
+/// Ordered by real use: the SNV counters (`GET /ui/usage`, 30/90/400 days
+/// the same, 09.12.2026), the phone first — verse-copy 11, then
+/// verse-add-to-sermon / verse-compare / verse-crossrefs 5 each, the tie
+/// broken by the desktop (add to sermon 10, the others 0). Kopírovať first
+/// also as the owner asked (#996). "▶ Počúvať" (#1051) is new and LAST: owner
+/// 09.12.2026, "pocuvat sa dostalo na prve miesto v podrzat vers menu!!!".
+/// The bookmark is added in the Záložky sheet since #996, no longer here.
 const VERSE_ACTIONS: [VerseAction; 5] = [
-    VerseAction::Listen,
     VerseAction::Copy,
-    VerseAction::Compare,
     VerseAction::AddToSermon,
+    VerseAction::Compare,
     VerseAction::CrossRefs,
+    VerseAction::Listen,
 ];
 
 /// The selection's reference, and its text for the clipboard.
