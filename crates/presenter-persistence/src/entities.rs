@@ -254,6 +254,12 @@ pub mod android_stage_display {
         pub is_enabled: bool,
         pub created_at: DateTimeWithTimeZone,
         pub updated_at: DateTimeWithTimeZone,
+        /// #1062: the stage page identity bound to this row.
+        pub device_id: Option<String>,
+        /// #1062: where the bound display last announced itself from.
+        pub announced_host: Option<String>,
+        /// #1062: when the bound display last announced itself.
+        pub announced_at: Option<DateTimeWithTimeZone>,
     }
 
     #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]

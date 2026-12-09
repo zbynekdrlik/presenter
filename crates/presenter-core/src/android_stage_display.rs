@@ -87,6 +87,16 @@ pub struct AndroidStageDisplay {
     pub is_enabled: bool,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
+    /// #1062: the stage page identity (its persistent `client_id`) bound to
+    /// this row. `None` until the page connects from the row's host.
+    #[serde(default)]
+    pub device_id: Option<String>,
+    /// #1062: the address the bound display last announced itself from.
+    #[serde(default)]
+    pub announced_host: Option<String>,
+    /// #1062: when the bound display last announced itself.
+    #[serde(default)]
+    pub announced_at: Option<DateTime<Utc>>,
 }
 
 impl AndroidStageDisplay {
@@ -110,7 +120,23 @@ impl AndroidStageDisplay {
             is_enabled,
             created_at,
             updated_at,
+            device_id: None,
+            announced_host: None,
+            announced_at: None,
         }
+    }
+
+    /// #1062: the bound identity and the last announcement.
+    pub fn with_announce(
+        mut self,
+        device_id: Option<String>,
+        announced_host: Option<String>,
+        announced_at: Option<DateTime<Utc>>,
+    ) -> Self {
+        self.device_id = device_id;
+        self.announced_host = announced_host;
+        self.announced_at = announced_at;
+        self
     }
 }
 

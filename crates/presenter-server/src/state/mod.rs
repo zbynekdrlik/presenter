@@ -79,6 +79,7 @@ mod song_start_tests;
 // re-export comment.
 pub mod slides;
 pub(crate) mod stage;
+mod stage_announce;
 pub(crate) mod stage_display;
 mod stage_state;
 mod stage_text_mode;

@@ -263,6 +263,28 @@ impl AndroidStageRegistry {
         }
     }
 
+    /// #1062: a display's row changed without an operator (it announced a
+    /// new address): hand the worker the new config and nothing else. No
+    /// forced launch — the page that announced itself is already running; the
+    /// worker's next tick dials the new `host:port` with a fresh adb streak
+    /// (#793) and page memory (#990). Unknown id = nothing to do.
+    pub async fn refresh_display(&self, display: AndroidStageDisplay) {
+        let mut guard = self.displays.write().await;
+        let Some(entry) = guard.get_mut(&display.id) else {
+            return;
+        };
+        entry.config = display.clone();
+        if let Err(err) = entry
+            .command_tx
+            .try_send(DeviceCommand::RefreshConfig(display))
+        {
+            warn!(
+                ?err,
+                "android stage display command queue full during announce refresh"
+            );
+        }
+    }
+
     pub async fn snapshot(
         &self,
     ) -> HashMap<AndroidStageDisplayId, AndroidStageDisplayStatusSnapshot> {

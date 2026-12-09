@@ -11,6 +11,11 @@ paths:
   - "crates/presenter-server/src/stage_connections.rs"
   - "crates/presenter-server/src/android_stage.rs"
   - "crates/presenter-server/src/android_stage/**"
+  - "crates/presenter-server/src/state/stage_announce.rs"
+  - "crates/presenter-core/src/android_stage_announce.rs"
+  - "crates/presenter-persistence/src/repository/android_stage.rs"
+  - "crates/presenter-ui/src/pages/settings/android.rs"
+  - "tests/e2e/settings-android-announce.spec.ts"
   - "tests/e2e/stage-layout-sync.spec.ts"
   - "tests/e2e/stage-boot-recovery.spec.ts"
   - "crates/presenter-ui/index.html"
@@ -170,3 +175,31 @@ dark 11 h with our app foreground. Three layers, each sees a failure the others 
 - **APK** `StageActivity.onRenderProcessGone` → destroy + recreate the WebView, reload `currentUrl`
   after 3 s doubling per death to ~96 s (a renderer alive 5 min resets it), the new WebView paused
   when the activity is (versionCode 3).
+
+## 7. A stage display announces itself; its Android row follows it (#1062)
+
+PP 30.11: a TV got a new DHCP address and stayed dead until the owner edited the IP by hand — the
+launcher dials the row's stored `host`.
+
+- **Identity = the stage page's `client_id`** (`state/stage.rs::load_or_create_client_id`,
+  localStorage of the TV WebView; origin = the SERVER, so it survives the TV's own address change;
+  the APK has `domStorageEnabled`). No APK or wire change. Clearing the app's data gives a new id.
+- `live.rs::handle_stage_presence` (real clients only — a `?preview=1` page never registers)
+  calls `StageConnections::announce(id, ip)`; ONE task (`state/stage_announce.rs`) takes the
+  announcements in order, resolves every row's host at once (2 s limit, like #990) and applies the
+  pure `presenter_core::decide_announce`: bound id + same address → `Seen` (only `announced_host` /
+  `announced_at`, no audit); bound id + new IPv4 → `Move` (host := ip); an id bound nowhere + ONE row
+  whose host resolves to the ip and which is unbound or whose bound id has no live connection →
+  `Bind`; else nothing. A foreign id never moves or steals a row; a bound NAME that does not resolve
+  is left alone; IPv6 never moves.
+- Bind / Move = `settings_audit` source `display_announce`, actor `display:<client_id>`, one INFO
+  `presenter::android_stage` line (Move: from/to). A Move hands the worker the new config via
+  `AndroidStageRegistry::refresh_display` = `RefreshConfig` ONLY, never `LaunchNow` (the page that
+  announced runs; a forced launch would reload it). The next tick dials the new address with a fresh
+  #793 link streak and #990 page memory.
+- An operator save that CHANGES the host clears `device_id` (the explicit re-pair); every manual
+  create / update re-announces the live connections through the same queue, so a TV already
+  connected from the typed address binds at once. Settings row line `android-announced`.
+- E2E `settings-android-announce.spec.ts`: a node `ws` client with `X-Forwarded-For` (the server is
+  on loopback, so the #793 rule takes the header) plays a TV on another address.
+

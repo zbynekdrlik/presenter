@@ -28,7 +28,7 @@ mod repository;
 
 pub use audit::{ResolumePushAuditEntry, SettingsAuditEntry, SettingsAuditSource};
 pub use repository::{
-    sync_should_apply, BookmarkPlace, DatabaseSettings, DeletedStudyBookmark,
+    sync_should_apply, AndroidStageAnnounce, BookmarkPlace, DatabaseSettings, DeletedStudyBookmark,
     ListenTranscriptError, NewInterpreterTip, NewSermon, NewStreamAsset, NewStreamFont,
     NewTranscriptSentence, Repository, RepositoryError, SermonItemRecord, SermonRecord,
     SermonSnapshot, SermonSummary, SermonWrite, StrongsVerse, StudyBookmarkFolderRecord,

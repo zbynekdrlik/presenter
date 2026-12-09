@@ -251,9 +251,12 @@ async fn handle_stage_presence(
             connections.set_user_agent(id, user_agent.clone()).await;
             // #990: the Android keep-alive matches a display to its page by
             // this IP (`anonymous` → None: such a page proves nothing).
-            connections
-                .set_client_ip(id, client_ip.parse::<IpAddr>().ok())
-                .await;
+            let ip = client_ip.parse::<IpAddr>().ok();
+            connections.set_client_ip(id, ip).await;
+            // #1062: the Android rows learn where this display is now.
+            if let Some(ip) = ip {
+                connections.announce(id, ip);
+            }
             hub.publish(LiveEvent::StageConnection { snapshot });
             *registered_client = Some(id);
             info!(

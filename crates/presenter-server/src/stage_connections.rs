@@ -1,7 +1,7 @@
 use chrono::{DateTime, Duration, Utc};
 use presenter_core::{NdiVideoDiag, StageClientSnapshot, StageClientStatus};
 use std::{collections::HashMap, net::IpAddr, sync::Arc};
-use tokio::sync::RwLock;
+use tokio::sync::{broadcast, RwLock};
 use uuid::Uuid;
 
 /// #732: how quietly to log an UNCHANGED diagnostics snapshot. A change of
@@ -222,6 +222,16 @@ impl StageConnectionTracker {
         })
     }
 
+    /// #1062: every live (not `Disconnected`) stage connection with a known
+    /// address — the displays an Android row can be bound to right now.
+    pub fn live_clients(&self) -> Vec<(Uuid, IpAddr)> {
+        self.connections
+            .iter()
+            .filter(|(_, c)| c.status != StageClientStatus::Disconnected)
+            .filter_map(|(id, c)| c.client_ip.map(|ip| (*id, ip)))
+            .collect()
+    }
+
     /// #732: store the connecting client's userAgent (set once on presence).
     /// A `None` never overwrites a previously-recorded UA.
     pub fn set_user_agent(&mut self, id: Uuid, user_agent: Option<String>) {
@@ -331,16 +341,56 @@ impl StageConnectionTracker {
     }
 }
 
-#[derive(Clone, Default)]
+/// #1062: a real stage page (never a preview) announced itself: its
+/// persistent `client_id` connected from `ip`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StageAnnouncement {
+    pub client_id: Uuid,
+    pub ip: IpAddr,
+}
+
+/// Announcements queued for the Android rebind task; a lagging task only
+/// loses announcements that a later reconnect repeats.
+const ANNOUNCE_CHANNEL_CAPACITY: usize = 64;
+
+#[derive(Clone)]
 pub struct StageConnections {
     inner: Arc<RwLock<StageConnectionTracker>>,
+    announcements: broadcast::Sender<StageAnnouncement>,
+}
+
+impl Default for StageConnections {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl StageConnections {
     pub fn new() -> Self {
+        let (announcements, _) = broadcast::channel(ANNOUNCE_CHANNEL_CAPACITY);
         Self {
             inner: Arc::new(RwLock::new(StageConnectionTracker::new())),
+            announcements,
         }
+    }
+
+    /// #1062: tell the Android rebind task that `client_id` connected from
+    /// `ip` (called once per real stage presence).
+    pub fn announce(&self, client_id: Uuid, ip: IpAddr) {
+        let _ = self.announcements.send(StageAnnouncement {
+            client_id,
+            ip: ip.to_canonical(),
+        });
+    }
+
+    /// #1062: the announcement feed (see [`Self::announce`]).
+    pub fn announcements(&self) -> broadcast::Receiver<StageAnnouncement> {
+        self.announcements.subscribe()
+    }
+
+    /// #1062: every live stage connection with a known address.
+    pub async fn live_clients(&self) -> Vec<(Uuid, IpAddr)> {
+        self.inner.read().await.live_clients()
     }
 
     pub async fn register(

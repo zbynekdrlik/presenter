@@ -9,7 +9,7 @@ use super::Repository;
 use crate::audit::SettingsAuditSource;
 use crate::entities::android_stage_display;
 use anyhow::anyhow;
-use chrono::Utc;
+use chrono::{DateTime, Utc};
 use presenter_core::{AndroidStageDisplay, AndroidStageDisplayDraft, AndroidStageDisplayId};
 use sea_orm::{ActiveModelTrait, EntityTrait, IntoActiveModel, QueryOrder, Set, TransactionTrait};
 
@@ -43,6 +43,9 @@ impl Repository {
             is_enabled: Set(draft.is_enabled),
             created_at: Set(now.into()),
             updated_at: Set(now.into()),
+            device_id: Set(None),
+            announced_host: Set(None),
+            announced_at: Set(None),
         };
 
         let txn = self.db.begin().await?;
@@ -87,9 +90,16 @@ impl Repository {
         let before = android_stage_display_model_to_domain(existing.clone())?;
         let before_json = serde_json::to_value(&before)?;
 
+        let new_host = draft.host.trim().to_string();
+        // #1062: an operator who points the row at another address re-pairs
+        // it — the display found there binds on its next announcement.
+        let host_changed = existing.host != new_host;
         let mut model = existing.into_active_model();
+        if host_changed {
+            model.device_id = Set(None);
+        }
         model.label = Set(draft.label.trim().to_string());
-        model.host = Set(draft.host.trim().to_string());
+        model.host = Set(new_host);
         model.port = Set(draft.port as i32);
         model.launch_component = Set(draft.launch_component.trim().to_string());
         model.is_enabled = Set(draft.is_enabled);
@@ -147,5 +157,158 @@ impl Repository {
         .await?;
         txn.commit().await?;
         Ok(())
+    }
+
+    /// #1062: record one stage-display announcement on its row, in one
+    /// transaction. `bind` = the identity now bound to the row, `new_host` =
+    /// the address the row's launcher dials from now on. Either one is a
+    /// setting change and is audited under `display_announce` (actor =
+    /// `actor`); a plain announcement only refreshes `announced_host` /
+    /// `announced_at` — an observation, not a setting, so no audit line.
+    pub async fn record_android_stage_announce(
+        &self,
+        id: AndroidStageDisplayId,
+        update: &AndroidStageAnnounce,
+        actor: &str,
+    ) -> anyhow::Result<AndroidStageDisplay> {
+        let txn = self.db.begin().await?;
+        let existing = android_stage_display::Entity::find_by_id(id.to_string())
+            .one(&txn)
+            .await?
+            .ok_or(RepositoryError::NotFound("android stage display not found"))?;
+        let before = android_stage_display_model_to_domain(existing.clone())?;
+        let audited = update.bind.is_some() || update.new_host.is_some();
+
+        let mut model = existing.into_active_model();
+        model.announced_host = Set(Some(update.announced_host.clone()));
+        model.announced_at = Set(Some(update.announced_at.into()));
+        if let Some(device_id) = &update.bind {
+            model.device_id = Set(Some(device_id.clone()));
+        }
+        if let Some(host) = &update.new_host {
+            model.host = Set(host.clone());
+        }
+        if audited {
+            model.updated_at = Set(Utc::now().into());
+        }
+        let updated = model.update(&txn).await?;
+        let display = android_stage_display_model_to_domain(updated)?;
+        if audited {
+            Self::record_settings_audit_on(
+                &txn,
+                "android_stage_display",
+                &id.to_string(),
+                SettingsAuditSource::DisplayAnnounce,
+                actor,
+                Some(serde_json::to_value(&before)?),
+                serde_json::to_value(&display)?,
+            )
+            .await?;
+        }
+        txn.commit().await?;
+        Ok(display)
+    }
+}
+
+/// #1062: what one announcement writes to an Android row
+/// (see [`Repository::record_android_stage_announce`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AndroidStageAnnounce {
+    pub bind: Option<String>,
+    pub new_host: Option<String>,
+    pub announced_host: String,
+    pub announced_at: DateTime<Utc>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use presenter_migration::{Migrator, MigratorTrait};
+    use sea_orm::{ConnectOptions, ConnectionTrait, Database};
+
+    /// #1062: a row stored before the announce columns existed reads back
+    /// unbound, and the migration is idempotent.
+    #[tokio::test]
+    async fn a_row_from_before_the_announce_columns_reads_back_unbound() {
+        let mut opts = ConnectOptions::new("sqlite::memory:");
+        opts.max_connections(1).min_connections(1);
+        let db = Database::connect(opts).await.expect("db");
+        let before = Migrator::migrations()
+            .iter()
+            .position(|m| m.name() == "m20261209_000002_android_stage_announce")
+            .expect("the announce migration") as u32;
+        Migrator::up(&db, Some(before)).await.expect("older schema");
+        db.execute_unprepared("DELETE FROM android_stage_displays")
+            .await
+            .expect("clear the seed");
+        let id = AndroidStageDisplayId::new();
+        db.execute_unprepared(&format!(
+            "INSERT INTO android_stage_displays (id, label, host, port, launch_component, \
+             is_enabled, created_at, updated_at) VALUES ('{id}', 'SDPP', '10.77.8.86', 5555, \
+             'sk.newlevel.presenterstage', 1, '2026-11-30T17:41:00+00:00', \
+             '2026-11-30T17:41:00+00:00')"
+        ))
+        .await
+        .expect("an older row");
+        Migrator::up(&db, None).await.expect("the announce columns");
+        Migrator::up(&db, None).await.expect("idempotent");
+        let repo = Repository { db };
+
+        let read = repo.list_android_stage_displays().await.expect("list");
+        assert_eq!(read.len(), 1);
+        assert_eq!(read[0].host, "10.77.8.86");
+        assert_eq!(read[0].device_id, None);
+        assert_eq!(read[0].announced_at, None);
+
+        let at = Utc::now();
+        let moved = repo
+            .record_android_stage_announce(
+                id,
+                &AndroidStageAnnounce {
+                    bind: Some("tv-a".into()),
+                    new_host: Some("10.77.8.101".into()),
+                    announced_host: "10.77.8.101".into(),
+                    announced_at: at,
+                },
+                "display:tv-a",
+            )
+            .await
+            .expect("announce");
+        assert_eq!(moved.host, "10.77.8.101");
+        assert_eq!(moved.device_id.as_deref(), Some("tv-a"));
+        assert_eq!(moved.announced_host.as_deref(), Some("10.77.8.101"));
+        assert_eq!(
+            moved.announced_at.map(|t| t.timestamp_millis()),
+            Some(at.timestamp_millis())
+        );
+        let audit = repo
+            .list_settings_audit(Some("android_stage_display"), Some(&id.to_string()), None, 10)
+            .await
+            .expect("audit");
+        assert_eq!(audit.len(), 1);
+        assert_eq!(audit[0].source, SettingsAuditSource::DisplayAnnounce);
+        assert_eq!(audit[0].actor, "display:tv-a");
+    }
+
+    #[tokio::test]
+    async fn announcing_an_unknown_row_is_not_found() {
+        let repo = Repository::connect_in_memory().await.expect("repo");
+        let err = repo
+            .record_android_stage_announce(
+                AndroidStageDisplayId::new(),
+                &AndroidStageAnnounce {
+                    bind: None,
+                    new_host: None,
+                    announced_host: "10.0.0.1".into(),
+                    announced_at: Utc::now(),
+                },
+                "display:x",
+            )
+            .await
+            .expect_err("unknown row");
+        assert!(matches!(
+            err.downcast_ref::<RepositoryError>(),
+            Some(RepositoryError::NotFound(_))
+        ));
     }
 }

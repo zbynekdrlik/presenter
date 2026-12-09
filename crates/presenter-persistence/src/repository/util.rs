@@ -303,6 +303,11 @@ pub(super) fn android_stage_display_model_to_domain(
         model.is_enabled,
         created_at,
         updated_at,
+    )
+    .with_announce(
+        model.device_id,
+        model.announced_host,
+        model.announced_at.map(Into::into),
     ))
 }
 

@@ -336,6 +336,7 @@ impl AppState {
             .create_android_stage_display(&draft, source, actor)
             .await?;
         self.sync_android_stage_displays().await?;
+        self.reannounce_live_stage_clients().await; // #1062
         Ok(display)
     }
 
@@ -351,6 +352,7 @@ impl AppState {
             .update_android_stage_display(id, &draft, source, actor)
             .await?;
         self.sync_android_stage_displays().await?;
+        self.reannounce_live_stage_clients().await; // #1062
         Ok(display)
     }
 

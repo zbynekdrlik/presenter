@@ -224,6 +224,14 @@ pub struct AndroidDisplayDto {
     pub updated_at: String,
     #[serde(default)]
     pub status: Option<AndroidStatusDto>,
+    /// #1062: a stage display is bound to the row and moves it on its own.
+    #[serde(default)]
+    pub device_bound: bool,
+    /// #1062: where and when the bound display last announced itself.
+    #[serde(default)]
+    pub announced_host: Option<String>,
+    #[serde(default)]
+    pub announced_at: Option<String>,
 }
 
 #[derive(Debug, Serialize)]

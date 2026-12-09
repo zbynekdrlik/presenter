@@ -210,6 +210,7 @@ impl Repository {
                     "startup_default" => SettingsAuditSource::StartupDefault,
                     "schema_migration" => SettingsAuditSource::SchemaMigration,
                     "port_drift_discovery" => SettingsAuditSource::PortDriftDiscovery,
+                    "display_announce" => SettingsAuditSource::DisplayAnnounce,
                     other => anyhow::bail!("unknown source: {other}"),
                 };
                 Ok(crate::audit::SettingsAuditEntry {
