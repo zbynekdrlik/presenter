@@ -4,6 +4,8 @@ paths:
   - "crates/presenter-server/src/state/study_audio.rs"
   - "crates/presenter-server/src/router/bible/study_audio*.rs"
   - "crates/presenter-ui/src/pages/study/audio.rs"
+  - "crates/presenter-ui/src/pages/study/audio/**"
+  - "crates/presenter-ui/src/pages/study/header.rs"
   - "crates/presenter-ui/src/state/study_audio.rs"
   - "crates/presenter-ui/src/api/study_audio.rs"
   - "tests/e2e/study-audio*.ts"
@@ -72,6 +74,20 @@ credit), voice **Adrian** for every translation (owner pick).
   (`utils::keyboard::focus_kind`, shared with the operator), no key while a sheet is open, the lock
   screen's ▶ only for a loaded recording, ✕ clears its metadata, Retry / a voice change read on from
   the verse asked, a failed settings read is asked again when the verse sheet opens.
+- **The 🎧 in the header is part of the approved design (owner bounce 09.12.2026: "nevidím žiadne
+  tlačidlo počúvať po otvorení study linku").** v0.4.428 shipped Počúvať ONLY in the verse sheet —
+  the worker had dropped the mockup's header button on its own ("no room at 360 px"), and without
+  it there was no entry point in sight. NEVER drop an element of an approved mockup without the
+  owner; no room = make room. `audio/header_button.rs` (`data-role="study-listen-header"`,
+  `aria-label="Počúvať"`), FIRST in `.study-head__actions`, reader view only: a tap reads the
+  chapter from verse 1 (the same `listen_from` = unlock in the tap + `start`), a tap while this
+  chapter is read = `toggle` (a recording still being prepared ignores it: never asked twice),
+  `aria-pressed="true"` = the mockup's `on` (prepared or playing). Pure `header_listen()`: hidden
+  (no button) for the NLT, `enabled:false`, no voice for the language, a failed settings read;
+  shown DISABLED while the settings / translations / chapter are still coming. At ≤ 400 px the
+  header's icons narrow to 38 px and the book name ellipsizes (its chapter never) — the button never
+  gives way. E2E: visible + enabled with NO tap at 360 and 1280 px, inside the screen, verse 1
+  `data-reading=now` after the tap; `study-audio-off` asserts it is absent without a key.
 - **Auto-continue on a locked iPad (iOS 12):** the next chapter is a NEW file (and maybe a fresh
   synthesis); iOS 12 may not start it with the screen locked. Accepted: no prefetch of the next
   chapter (it could pay for a chapter nobody hears). Android Chrome continues.
