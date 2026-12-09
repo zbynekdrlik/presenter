@@ -175,7 +175,7 @@ for (const [name, profile, touch] of PROFILES) {
     await expectChapter(page, "slk-seb:HEB.13");
 
     await openMenu(page);
-    await expect(menu(page).locator('[data-role="history-entry"]')).toHaveText([
+    await expect(menu(page).locator('[data-role="history-entry"] .study-menu__label')).toHaveText([
       "Hebrejom 12 · SEB",
       "Hebrejom 11 · SEB",
     ]);
@@ -198,16 +198,18 @@ for (const [name, profile, touch] of PROFILES) {
     await expect(page).not.toHaveURL(/[?&]s=/);
 
     // Celá história = the whole list; one Back returns to the page, never the menu.
+    await press(role(page, "study-next-chapter"));
+    await expectChapter(page, "slk-seb:HEB.12");
     await openMenu(page);
     await press(role(page, "study-menu-history"));
     const list = role(page, "history-list");
     await expect(list).toBeVisible();
     await expect(menu(page)).toHaveCount(0);
-    await expect(list.locator('[data-role="history-entry"]').first()).toBeVisible();
+    await expect(list.locator('[data-role="history-entry"]')).toHaveText(["Hebrejom 11 · SEB"]);
     await page.goBack();
     await expect(list).toHaveCount(0);
     await expect(menu(page)).toHaveCount(0);
-    await expectChapter(page, "slk-seb:HEB.11");
+    await expectChapter(page, "slk-seb:HEB.12");
     await finish(opened);
   });
 
