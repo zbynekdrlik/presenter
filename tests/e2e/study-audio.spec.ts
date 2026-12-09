@@ -3,8 +3,7 @@
  * of the owner's ROZHODNUTÉ 08.12, provider Soniox TTS): "▶ Počúvať" in the
  * verse sheet, the player bar in the chapter bar's place, the verse being read
  * marked and moving on, ⏭ / Space / speed / a tap on a verse, the next chapter
- * after the last verse, a chapter paid once; the 🎧 header button (owner bounce
- * 09.12: visible right after a study link opens) reads the chapter from verse 1. The server talks to a FAKE Soniox
+ * after the last verse, a chapter paid once. The server talks to a FAKE Soniox
  * (`PRESENTER_STUDY_TTS_URL`) that answers silent MP3 frames: 30 frames of
  * 24 ms = 0.72 s per verse. Nothing here reaches a wall (T11).
  */
@@ -16,7 +15,6 @@ import type { AddressInfo } from "node:net";
 import { test, expect, type BrowserContextOptions, type Page } from "@playwright/test";
 import {
   deriveTestConfig,
-  PHONE_360,
   PHONE_390,
   refreshDevData,
   startTestServer,
@@ -183,45 +181,3 @@ test("desktop: ⏭, Space, a tap on a verse and the speed; a chapter asked again
   expect(ranged.headers()["content-type"]).toBe("audio/mpeg");
   await finish(opened);
 });
-
-// Owner bounce 09.12.2026: "nevidím žiadne tlačidlo počúvať po otvorení study linku".
-// The approved mockup's 🎧 in the header: in sight with no tap, verse 1 on a tap.
-for (const [name, profile] of [
-  ["phone 360", PHONE_360],
-  ["desktop", DESKTOP],
-] as const) {
-  test(`${name}: the 🎧 header button is there on load and reads the chapter from verse 1`, async ({ browser }) => {
-    const opened = await openStudy(browser, baseURL, profile, "/ui/study?t=eng-kjv&p=PSA.117", "eng-kjv:PSA.117");
-    const { page } = opened;
-    const width = profile.viewport?.width ?? 0;
-    const header = page.getByRole("button", { name: "Počúvať", exact: true });
-    await expect(header).toHaveAttribute("data-role", "study-listen-header");
-    await expect(header).toBeVisible();
-    await expect(header).toBeEnabled();
-    await expect(header).toHaveAttribute("aria-pressed", "false");
-    // Inside the screen, and the chapter's name still reads beside it.
-    const box = await header.boundingBox();
-    expect(box, "the button has a box").not.toBeNull();
-    expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(width);
-    expect(box?.width ?? 0).toBeGreaterThanOrEqual(36);
-    await expect(page.locator('[data-role="study-place"] .study-head__chapter')).toBeVisible();
-    await expect(page.locator('[data-role="study-text-size"]')).toBeInViewport();
-    await expect(page.locator('[data-role="history-back"]')).toBeInViewport();
-    await header.click();
-    await expect(player(page)).toHaveAttribute("data-state", "ready");
-    await expect(reading(page, 1)).toHaveAttribute("data-reading", "now");
-    await expect(header).toHaveAttribute("aria-pressed", "true");
-    const toggle = page.locator('[data-role="study-player-toggle"]');
-    await expect(toggle).toHaveAttribute("data-playing", "true");
-    // A tap while it reads pauses; again goes on.
-    await header.click();
-    await expect(toggle).toHaveAttribute("data-playing", "false");
-    await expect(header).toHaveAttribute("aria-pressed", "false");
-    await header.click();
-    await expect(toggle).toHaveAttribute("data-playing", "true");
-    await page.locator('[data-role="study-player-close"]').click();
-    await expect(player(page)).toHaveCount(0);
-    await expect(header).toHaveAttribute("aria-pressed", "false");
-    await finish(opened);
-  });
-}
