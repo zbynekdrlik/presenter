@@ -76,6 +76,65 @@ class MatchingTests(unittest.TestCase):
         self.assertIsNone(gen.display_name(Counter(), set()))
 
 
+class CoverageTests(unittest.TestCase):
+    """#1056 (owner 09.12.2026): Damask, Karmel, Kána … were never underlined,
+    and a title could be a declined hit ("Chóbu")."""
+
+    def test_a_c_is_k_or_s_in_english_but_ts_in_slovak(self):
+        for slovak, english in (("Damask", "Damascus"), ("Karmel", "Carmel"), ("Kán", "Cana"),
+                                ("Micp", "Mizpah"), ("Cilíc", "Cilicia"), ("Niniv", "Nineveh")):
+            self.assertGreaterEqual(gen.similarity(slovak, english), gen.SIMILARITY, (slovak, english))
+        # Cyprus keeps its Cypr, Syria never takes it.
+        self.assertGreater(gen.similarity("Cypr", "Cyprus"), gen.similarity("Cypr", "Syria"))
+
+    def test_damask_is_found_in_its_chapter(self):
+        damascus = place("a69c1d4", "Damascus", ["GEN 14:15"])
+        hobah = place("a6779cd", "Hobah", ["GEN 14:15"])
+        bibles = {"seb": {
+            ("GEN", 14): "a prenasledoval až po Chóbu, ktorá leží na sever od Damasku.",
+            ("GEN", 15): "Eliezer z Damasku.",
+        }}
+        index = gen.StemIndex(bibles)
+        rivals = gen.Rivals([damascus, hobah])
+        _, stems = gen.slovak_forms(damascus, bibles, index, rivals)
+        self.assertEqual(stems, {("Damask", False)})
+
+    def test_namesakes_share_their_chapters(self):
+        ramah = [place(f"a{n}", f"Ramah {n}", [f"JOS {n}:1"]) for n in (1, 2, 3)]
+        bibles = {"seb": {("JOS", n): "Prišli do Rámy a do Rámu." for n in (1, 2, 3)}}
+        index = gen.StemIndex(bibles)
+        rivals = gen.Rivals(ramah)
+        everyone = set().union(*(gen.place_chapters(p) for p in ramah))
+        for each in ramah:
+            _, stems = gen.slovak_forms(each, bibles, index, rivals, everyone)
+            self.assertTrue(stems, each["friendly_id"])
+
+    def test_the_title_is_the_nominative_never_a_declined_hit(self):
+        cases = (
+            (Counter({"Chóbu": 1}), {("Chób", False)}, "Hobah", "Chóba"),
+            (Counter({"Damasku": 45, "Damask": 8}), {("Damask", False)}, "Damascus", "Damask"),
+            (Counter({"Sýrie": 9, "Sýriu": 4}), {("Sýr", False)}, "Syria", "Sýria"),
+            (Counter({"Rámy": 3, "Ráme": 2}), {("Rám", False)}, "Ramah", "Ráma"),
+            (Counter({"Kedeša": 2}), {("Kedeš", False)}, "Kedesh", "Kedeš"),
+            (Counter({"Káne": 2}), {("Kán", False)}, "Cana", "Kána"),
+            (Counter({"Filištínsko": 4, "Filištínskom": 2}), {("Filištínsk", False)},
+             "Philistia", "Filištínsko"),
+        )
+        for surfaces, stems, english, title in cases:
+            self.assertEqual(gen.display_name(surfaces, stems, english), title, english)
+
+    def test_the_seb_spelling_is_the_title(self):
+        per_code = {"seb": Counter({"Damasku": 45, "Damask": 8}),
+                    "roh": Counter({"Damašku": 49, "Damašek": 8})}
+        surfaces = per_code["seb"] + per_code["roh"]
+        stems = {("Damask", False), ("Damašk", False)}
+        self.assertEqual(gen.title(per_code, surfaces, stems, "Damascus"), "Damask")
+
+    def test_the_unnamed_places_stay_under_the_floor(self):
+        table = json.loads(gen.OUTPUT.read_text(encoding="utf-8"))
+        self.assertLessEqual(gen.unnamed_count(table), gen.MAX_UNNAMED)
+
+
 class FactTests(unittest.TestCase):
     def test_templates_put_the_dataset_into_slovak(self):
         names = {"a18873f": "Gát"}
@@ -132,6 +191,12 @@ class FactTests(unittest.TestCase):
 
 
 class TableTests(unittest.TestCase):
+    def test_the_committed_table_names_damask_and_chobu(self):
+        rows = {row["id"]: row for row in json.loads(gen.OUTPUT.read_text(encoding="utf-8"))["places"]}
+        self.assertEqual(rows["a69c1d4"]["name"], "Damask")
+        self.assertIn("Damask", rows["a69c1d4"]["sk"])
+        self.assertEqual(rows["a6779cd"]["name"], "Chóba")
+
     def test_the_committed_table_has_the_owners_example_and_no_verse_text(self):
         table = json.loads(gen.OUTPUT.read_text(encoding="utf-8"))
         self.assertEqual(table["endings"], gen.ENDINGS)
