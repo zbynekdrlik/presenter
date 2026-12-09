@@ -163,6 +163,21 @@ struct DeviceEntry {
     handle: JoinHandle<()>,
 }
 
+impl DeviceEntry {
+    /// Hand the worker a new config (it restarts its adb streak and page
+    /// memory); the caller decides whether a launch follows.
+    fn refresh(&mut self, display: AndroidStageDisplay) {
+        let id = display.id;
+        self.config = display.clone();
+        if let Err(err) = self
+            .command_tx
+            .try_send(DeviceCommand::RefreshConfig(display))
+        {
+            debug!(%id, ?err, "android stage display command queue full during refresh");
+        }
+    }
+}
+
 #[derive(Debug)]
 enum DeviceCommand {
     RefreshConfig(AndroidStageDisplay),
@@ -244,14 +259,9 @@ impl AndroidStageRegistry {
         for (id, display) in desired.drain() {
             match guard.get_mut(&id) {
                 Some(entry) => {
-                    entry.config = display.clone();
-                    if let Err(err) = entry
-                        .command_tx
-                        .try_send(DeviceCommand::RefreshConfig(display.clone()))
-                    {
-                        debug!(%id, ?err, "android stage display command queue full during refresh");
-                    }
-                    if display.is_enabled {
+                    let launch = display.is_enabled;
+                    entry.refresh(display);
+                    if launch {
                         let _ = entry.command_tx.try_send(DeviceCommand::LaunchNow);
                     }
                 }
@@ -273,16 +283,7 @@ impl AndroidStageRegistry {
         let Some(entry) = guard.get_mut(&display.id) else {
             return;
         };
-        entry.config = display.clone();
-        if let Err(err) = entry
-            .command_tx
-            .try_send(DeviceCommand::RefreshConfig(display))
-        {
-            warn!(
-                ?err,
-                "android stage display command queue full during announce refresh"
-            );
-        }
+        entry.refresh(display);
     }
 
     pub async fn snapshot(

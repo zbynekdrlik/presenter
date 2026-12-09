@@ -33,7 +33,7 @@ pub use repository::{
     NewTranscriptSentence, Repository, RepositoryError, SermonItemRecord, SermonRecord,
     SermonSnapshot, SermonSummary, SermonWrite, StrongsVerse, StudyBookmarkFolderRecord,
     StudyBookmarkRecord, SyncApplyOutcome, SyncLibraryManifestRow, SyncManifestRow,
-    SyncPresentation, TrashedLibrary, TrashedPresentation, UiUsageCount, BOOKMARK_NOT_FOUND,
-    FOLDER_NAME_TAKEN, FOLDER_NOT_FOUND, FOLDER_ORDER_STALE, PRUNE_HORIZON, SERMON_CONFLICT,
-    SERMON_NOT_FOUND,
+    SyncPresentation, TrashedLibrary, TrashedPresentation, UiUsageCount, ANNOUNCE_STALE,
+    BOOKMARK_NOT_FOUND, FOLDER_NAME_TAKEN, FOLDER_NOT_FOUND, FOLDER_ORDER_STALE, PRUNE_HORIZON,
+    SERMON_CONFLICT, SERMON_NOT_FOUND,
 };

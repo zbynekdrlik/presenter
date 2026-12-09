@@ -161,6 +161,23 @@ fn log_stage_diag(client_ip: &str, id: Uuid, record: &DiagRecord) {
     );
 }
 
+/// Who is on the other end of a live socket: a `/stage?preview=1` mirror
+/// (#460) and whether its address is the socket's own DIRECT LAN peer (#1062:
+/// only such a page may move an Android row — behind the tunnel the address is
+/// a client-supplied header).
+#[derive(Debug, Clone, Copy)]
+struct LiveClientOrigin {
+    preview: bool,
+    direct: bool,
+}
+
+/// #1062: the socket's peer IS the client (a LAN device). A loopback peer is
+/// the tunnel's `cloudflared` and no peer is a test server: neither proves
+/// where the page is.
+fn is_direct_peer(peer: Option<SocketAddr>) -> bool {
+    peer.is_some_and(|addr| !addr.ip().to_canonical().is_loopback())
+}
+
 /// Route one parsed inbound message to its handler. Extracted from
 /// `serve_websocket` so that function stays well under the fn-length cap
 /// (#732 added the diagnostics arms).
@@ -169,7 +186,7 @@ async fn dispatch_inbound(
     hub: &LiveHub,
     connections: &StageConnections,
     client_ip: &str,
-    preview: bool,
+    origin: LiveClientOrigin,
     registered_client: &mut Option<Uuid>,
 ) {
     match inbound {
@@ -185,7 +202,7 @@ async fn dispatch_inbound(
                 hub,
                 connections,
                 client_ip,
-                preview,
+                origin,
                 registered_client,
             )
             .await;
@@ -233,10 +250,10 @@ async fn handle_stage_presence(
     hub: &LiveHub,
     connections: &StageConnections,
     client_ip: &str,
-    preview: bool,
+    origin: LiveClientOrigin,
     registered_client: &mut Option<Uuid>,
 ) {
-    if preview {
+    if origin.preview {
         debug!(
             %client_id,
             %layout_code,
@@ -253,8 +270,9 @@ async fn handle_stage_presence(
             // this IP (`anonymous` → None: such a page proves nothing).
             let ip = client_ip.parse::<IpAddr>().ok();
             connections.set_client_ip(id, ip).await;
-            // #1062: the Android rows learn where this display is now.
-            if let Some(ip) = ip {
+            // #1062: the Android rows learn where this display is now —
+            // only from a direct LAN peer, never through the tunnel.
+            if let (true, Some(ip)) = (origin.direct, ip) {
                 connections.announce(id, ip);
             }
             hub.publish(LiveEvent::StageConnection { snapshot });
@@ -383,7 +401,7 @@ async fn read_live_messages(
     hub: &LiveHub,
     connections: &StageConnections,
     client_ip: &str,
-    preview: bool,
+    origin: LiveClientOrigin,
     registered_client: &mut Option<Uuid>,
 ) -> WsEndReason {
     loop {
@@ -408,7 +426,7 @@ async fn read_live_messages(
                         hub,
                         connections,
                         client_ip,
-                        preview,
+                        origin,
                         registered_client,
                     )
                     .await;
@@ -435,6 +453,10 @@ pub async fn serve_websocket(
     // are attributable in the logs (#471). #793: `client_ip` is the real peer
     // IP (or the proxy-reported one); `peer` (ip:port) tells two sockets of the
     // same TV apart.
+    let origin = LiveClientOrigin {
+        preview,
+        direct: is_direct_peer(peer),
+    };
     let peer = peer.map_or_else(|| "-".to_string(), |addr| addr.to_string());
     info!(client_ip = %client_ip, peer = %peer, surface = %surface, preview, "live ws client connected");
     let connected_at = Instant::now();
@@ -457,7 +479,7 @@ pub async fn serve_websocket(
         &hub,
         &connections,
         &client_ip,
-        preview,
+        origin,
         &mut registered_client,
     )
     .await;
@@ -485,6 +507,17 @@ pub async fn serve_websocket(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_lan_peer_may_announce_a_display() {
+        let lan: SocketAddr = "10.77.8.86:50000".parse().unwrap();
+        let tunnel: SocketAddr = "127.0.0.1:50000".parse().unwrap();
+        let mapped_tunnel: SocketAddr = "[::ffff:127.0.0.1]:50000".parse().unwrap();
+        assert!(is_direct_peer(Some(lan)));
+        assert!(!is_direct_peer(Some(tunnel)));
+        assert!(!is_direct_peer(Some(mapped_tunnel)));
+        assert!(!is_direct_peer(None));
+    }
     use std::pin::Pin;
     use std::task::{Context, Poll};
 

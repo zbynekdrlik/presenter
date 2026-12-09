@@ -165,6 +165,9 @@ impl Repository {
     /// setting change and is audited under `display_announce` (actor =
     /// `actor`); a plain announcement only refreshes `announced_host` /
     /// `announced_at` — an observation, not a setting, so no audit line.
+    /// The row must still hold `expected_host` / `expected_device_id` (what
+    /// the decision was made on): an operator save in between wins and this
+    /// refuses with `RepositoryError::Conflict`.
     pub async fn record_android_stage_announce(
         &self,
         id: AndroidStageDisplayId,
@@ -176,6 +179,10 @@ impl Repository {
             .one(&txn)
             .await?
             .ok_or(RepositoryError::NotFound("android stage display not found"))?;
+        if existing.host != update.expected_host || existing.device_id != update.expected_device_id
+        {
+            return Err(RepositoryError::Conflict(ANNOUNCE_STALE).into());
+        }
         let before = android_stage_display_model_to_domain(existing.clone())?;
         let audited = update.bind.is_some() || update.new_host.is_some();
 
@@ -210,10 +217,16 @@ impl Repository {
     }
 }
 
+/// #1062: the row changed between the decision and the write.
+pub const ANNOUNCE_STALE: &str = "android stage display changed meanwhile";
+
 /// #1062: what one announcement writes to an Android row
 /// (see [`Repository::record_android_stage_announce`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AndroidStageAnnounce {
+    /// The row's host and binding the decision was made on.
+    pub expected_host: String,
+    pub expected_device_id: Option<String>,
     pub bind: Option<String>,
     pub new_host: Option<String>,
     pub announced_host: String,
@@ -265,6 +278,8 @@ mod tests {
             .record_android_stage_announce(
                 id,
                 &AndroidStageAnnounce {
+                    expected_host: "10.77.8.86".into(),
+                    expected_device_id: None,
                     bind: Some("tv-a".into()),
                     new_host: Some("10.77.8.101".into()),
                     announced_host: "10.77.8.101".into(),
@@ -282,7 +297,12 @@ mod tests {
             Some(at.timestamp_millis())
         );
         let audit = repo
-            .list_settings_audit(Some("android_stage_display"), Some(&id.to_string()), None, 10)
+            .list_settings_audit(
+                Some("android_stage_display"),
+                Some(&id.to_string()),
+                None,
+                10,
+            )
             .await
             .expect("audit");
         assert_eq!(audit.len(), 1);
@@ -297,6 +317,8 @@ mod tests {
             .record_android_stage_announce(
                 AndroidStageDisplayId::new(),
                 &AndroidStageAnnounce {
+                    expected_host: "10.0.0.1".into(),
+                    expected_device_id: None,
                     bind: None,
                     new_host: None,
                     announced_host: "10.0.0.1".into(),
@@ -310,5 +332,50 @@ mod tests {
             err.downcast_ref::<RepositoryError>(),
             Some(RepositoryError::NotFound(_))
         ));
+    }
+
+    #[tokio::test]
+    async fn an_announcement_decided_on_an_older_row_is_refused() {
+        let repo = Repository::connect_in_memory().await.expect("repo");
+        let display = repo
+            .create_android_stage_display(
+                &AndroidStageDisplayDraft::new("Announce stale", "10.77.8.86"),
+                SettingsAuditSource::HttpSetter,
+                "test",
+            )
+            .await
+            .expect("create");
+        // The operator typed another address after the decision was made.
+        repo.update_android_stage_display(
+            display.id,
+            &AndroidStageDisplayDraft::new("Announce stale", "10.77.8.90"),
+            SettingsAuditSource::HttpSetter,
+            "test",
+        )
+        .await
+        .expect("operator save");
+        let err = repo
+            .record_android_stage_announce(
+                display.id,
+                &AndroidStageAnnounce {
+                    expected_host: "10.77.8.86".into(),
+                    expected_device_id: None,
+                    bind: Some("tv-a".into()),
+                    new_host: None,
+                    announced_host: "10.77.8.86".into(),
+                    announced_at: Utc::now(),
+                },
+                "display:tv-a",
+            )
+            .await
+            .expect_err("stale decision");
+        assert!(matches!(
+            err.downcast_ref::<RepositoryError>(),
+            Some(RepositoryError::Conflict(ANNOUNCE_STALE))
+        ));
+        let after = repo.list_android_stage_displays().await.expect("list");
+        let row = after.iter().find(|d| d.id == display.id).expect("row");
+        assert_eq!(row.host, "10.77.8.90", "the operator's address stays");
+        assert_eq!(row.device_id, None);
     }
 }

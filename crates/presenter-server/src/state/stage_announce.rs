@@ -1,24 +1,27 @@
 //! A stage display announces itself (#1062): its Android row follows it.
 //!
-//! Every real stage page (never a preview, #460) announces its persistent
-//! `client_id` and real address on connect (`live.rs` →
-//! [`StageConnections::announce`]). One task takes the announcements one at a
-//! time, resolves every Android row's host, and applies the pure rule
-//! [`presenter_core::decide_announce`]: a bound display that connects from a
-//! new address moves its row (the launcher dials it on its next cycle), a page
-//! that connects from a row's own host binds that row, anything else changes
-//! nothing. Bind and Move are audited under `display_announce`.
+//! Every real stage page that connects DIRECTLY over the LAN (never a preview,
+//! #460, never one through the tunnel: its address would be a client-supplied
+//! header) announces its persistent `client_id` and real address on connect
+//! (`live.rs` → [`StageConnections::announce`]). One task takes the
+//! announcements one at a time, resolves every Android row's host, and applies
+//! the pure rule [`presenter_core::decide_announce`]: a bound display that
+//! connects from a new address moves its row (the launcher dials it on its next
+//! cycle), a page that connects from an unbound row's host binds that row,
+//! anything else changes nothing. Bind and Move are audited under
+//! `display_announce`.
 //!
-//! A manual create / update re-announces every live connection through the
-//! same queue, so the TV already connected from a newly typed address binds
-//! at once — and the queue keeps every write to the rows' identity serial.
+//! An operator save is not queued: the write checks that the row still holds
+//! what the decision was made on (`AndroidStageAnnounce::expected_*`), so an
+//! operator's save in between wins. Every manual create / update then
+//! re-announces the live connections through the queue, so the TV already
+//! connected from a newly typed address binds at once.
 
-use std::collections::HashSet;
 use std::net::IpAddr;
 use std::time::Duration;
 
 use presenter_core::{decide_announce, AndroidStageDisplay, AnnounceAction, AnnounceRow};
-use presenter_persistence::AndroidStageAnnounce;
+use presenter_persistence::{AndroidStageAnnounce, RepositoryError, ANNOUNCE_STALE};
 use tokio::sync::broadcast::error::RecvError;
 use tracing::{debug, info, warn};
 
@@ -50,7 +53,7 @@ impl AppState {
     }
 
     /// Re-announce every live stage connection (after an operator changed the
-    /// rows), through the same serial queue.
+    /// rows), through the announcement queue.
     pub(super) async fn reannounce_live_stage_clients(&self) {
         for (client_id, ip) in self.stage_connections.live_clients().await {
             self.stage_connections.announce(client_id, ip);
@@ -59,13 +62,24 @@ impl AppState {
 
     /// Apply one announcement; a failure is logged and changes nothing.
     pub(crate) async fn apply_stage_announcement(&self, announcement: StageAnnouncement) {
-        if let Err(err) = self.try_apply_stage_announcement(announcement).await {
-            warn!(
+        match self.try_apply_stage_announcement(announcement).await {
+            Ok(()) => {}
+            Err(err)
+                if matches!(
+                    err.downcast_ref::<RepositoryError>(),
+                    Some(RepositoryError::Conflict(ANNOUNCE_STALE))
+                ) =>
+            {
+                // An operator saved the row meanwhile; the save re-announces.
+                debug!(client_id = %announcement.client_id, ip = %announcement.ip,
+                    "stage display announcement decided on an older row, dropped (#1062)");
+            }
+            Err(err) => warn!(
                 client_id = %announcement.client_id,
                 ip = %announcement.ip,
                 ?err,
                 "stage display announcement could not be applied (#1062)"
-            );
+            ),
         }
     }
 
@@ -84,13 +98,6 @@ impl AppState {
                 .map(|display| resolve_host(&display.host, display.port)),
         )
         .await;
-        let live: HashSet<String> = self
-            .stage_connections
-            .live_clients()
-            .await
-            .into_iter()
-            .map(|(id, _)| id.to_string())
-            .collect();
         let rows: Vec<AnnounceRow<'_>> = displays
             .iter()
             .zip(&addrs)
@@ -102,7 +109,7 @@ impl AppState {
             })
             .collect();
         let client_id = announcement.client_id.to_string();
-        let action = decide_announce(&rows, &client_id, announcement.ip, |id| live.contains(id));
+        let action = decide_announce(&rows, &client_id, announcement.ip);
         self.record_stage_announce(&displays, &client_id, announcement.ip, action)
             .await
     }
@@ -119,16 +126,18 @@ impl AppState {
                 debug!(%client_id, %ip, reason, "stage display announcement changes no Android row (#1062)");
                 return Ok(());
             }
-            AnnounceAction::Seen { display } => (*display, None, None),
+            AnnounceAction::Seen { display } | AnnounceAction::Blocked { display, .. } => {
+                (*display, None, None)
+            }
             AnnounceAction::Bind { display } => (*display, Some(client_id.to_string()), None),
             AnnounceAction::Move { display, to, .. } => (*display, None, Some(to.clone())),
         };
-        let label = displays
-            .iter()
-            .find(|d| d.id == display)
-            .map(|d| d.label.clone())
-            .unwrap_or_default();
+        let Some(row) = displays.iter().find(|d| d.id == display) else {
+            return Ok(());
+        };
         let update = AndroidStageAnnounce {
+            expected_host: row.host.clone(),
+            expected_device_id: row.device_id.clone(),
             bind,
             new_host,
             announced_host: ip.to_string(),
@@ -139,30 +148,51 @@ impl AppState {
             .repository
             .record_android_stage_announce(display, &update, &actor)
             .await?;
-        match action {
-            AnnounceAction::Move { from, to, .. } => {
-                info!(
-                    target: "presenter::android_stage",
-                    display = %label,
-                    %client_id,
-                    from = %from,
-                    to = %to,
-                    "stage display announced a new address — the launcher dials it from now on (#1062)"
-                );
-                self.android_stage_registry.refresh_display(saved).await;
-            }
-            AnnounceAction::Bind { .. } => {
-                info!(
-                    target: "presenter::android_stage",
-                    display = %label,
-                    %client_id,
-                    %ip,
-                    "stage display bound to its Android row (#1062)"
-                );
-            }
-            AnnounceAction::Seen { .. } | AnnounceAction::Ignore(_) => {}
-        }
+        log_and_refresh(self, &row.label, client_id, ip, action, saved).await;
         Ok(())
+    }
+}
+
+/// The one log line of an applied announcement; a Move also hands the worker
+/// its new address.
+async fn log_and_refresh(
+    state: &AppState,
+    label: &str,
+    client_id: &str,
+    ip: IpAddr,
+    action: AnnounceAction,
+    saved: AndroidStageDisplay,
+) {
+    match action {
+        AnnounceAction::Move { from, to, .. } => {
+            info!(
+                target: "presenter::android_stage",
+                display = %label,
+                %client_id,
+                from = %from,
+                to = %to,
+                "stage display announced a new address — the launcher dials it from now on (#1062)"
+            );
+            state.android_stage_registry.refresh_display(saved).await;
+        }
+        AnnounceAction::Bind { .. } => info!(
+            target: "presenter::android_stage",
+            display = %label,
+            %client_id,
+            %ip,
+            "stage display bound to its Android row (#1062)"
+        ),
+        // Once per reconnect of that display, so it cannot flood.
+        AnnounceAction::Blocked { to, reason, .. } => warn!(
+            target: "presenter::android_stage",
+            display = %label,
+            %client_id,
+            host = %saved.host,
+            to = %to,
+            reason,
+            "stage display announced a new address its row cannot follow — edit the host by hand (#1062)"
+        ),
+        AnnounceAction::Seen { .. } | AnnounceAction::Ignore(_) => {}
     }
 }
 
@@ -392,5 +422,45 @@ mod tests {
         let got = feed.recv().await.unwrap();
         assert_eq!(got.client_id, tv);
         assert_eq!(got.ip, ip("10.1.2.3"));
+    }
+
+    #[tokio::test]
+    async fn a_move_onto_another_rows_address_keeps_the_host_and_shows_the_announcement() {
+        let (state, display) = state_with_row("10.1.2.3").await;
+        let other = state
+            .repository()
+            .create_android_stage_display(
+                &AndroidStageDisplayDraft::new("Other", "10.1.2.9"),
+                SettingsAuditSource::HttpSetter,
+                "test",
+            )
+            .await
+            .unwrap();
+        let tv = Uuid::new_v4();
+        connect(&state, tv, "10.1.2.3").await;
+        state.stage_connections.mark_disconnected(tv).await;
+
+        connect(&state, tv, "10.1.2.9").await;
+        let after = row(&state, display.id).await;
+        assert_eq!(after.host, "10.1.2.3", "two rows never dial one TV");
+        assert_eq!(after.announced_host.as_deref(), Some("10.1.2.9"));
+        assert_eq!(row(&state, other.id).await.host, "10.1.2.9");
+        assert_eq!(
+            announce_audits(&state, display.id).await,
+            1,
+            "only the binding"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_tunnel_or_loopback_address_never_binds_or_moves() {
+        let (state, display) = state_with_row("10.1.2.3").await;
+        let tv = Uuid::new_v4();
+        connect(&state, tv, "10.1.2.3").await;
+        state.stage_connections.mark_disconnected(tv).await;
+        connect(&state, tv, "127.0.0.1").await;
+        let after = row(&state, display.id).await;
+        assert_eq!(after.host, "10.1.2.3");
+        assert_eq!(after.announced_host.as_deref(), Some("10.1.2.3"));
     }
 }

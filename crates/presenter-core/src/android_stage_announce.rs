@@ -6,17 +6,20 @@
 //! `client_id` (localStorage of the TV's WebView, origin = the server, so it
 //! survives the TV's own address change) in every `StagePresence` — and the
 //! server knows the real peer address (#793/#990). This module joins the two:
-//! given one announcement (`client_id` from `ip`), it decides what happens to
-//! the Android rows. Pure: the caller resolves each row's host and says which
-//! ids have a live connection.
+//! given one announcement (`client_id` from `ip`, a DIRECT LAN peer — the
+//! server never announces a page that came through the tunnel), it decides
+//! what happens to the Android rows. Pure: the caller resolves each row's host.
 //!
 //! The rules:
-//! 1. a row BOUND to this id: same address → [`AnnounceAction::Seen`], a new
-//!    IPv4 address → [`AnnounceAction::Move`] (the row's host becomes it);
-//! 2. an id bound to NO row binds to exactly one row whose host resolves to
-//!    this address and which is unbound — or whose bound id has no live
-//!    connection (a TV whose app data was cleared got a new id) →
-//!    [`AnnounceAction::Bind`];
+//! 1. a row BOUND to this id: same address → [`AnnounceAction::Seen`]; a new
+//!    usable IPv4 address → [`AnnounceAction::Move`] (the row's host becomes
+//!    it) — only when the row's host is an IP literal (a host NAME is the
+//!    operator's own mechanism: it is never replaced by an IP) and no OTHER row
+//!    already points at the new address ([`AnnounceAction::Blocked`]);
+//! 2. an id bound to NO row binds to exactly one UNBOUND row whose host
+//!    resolves to this address → [`AnnounceAction::Bind`]. A bound row is
+//!    never re-bound by address (an off TV's old lease can go to another
+//!    device); the operator re-pairs a row by changing its host;
 //! 3. everything else is [`AnnounceAction::Ignore`]: a foreign id never moves
 //!    or steals a row.
 
@@ -47,33 +50,46 @@ pub enum AnnounceAction {
     },
     /// This id becomes the row's identity (the page connected from its host).
     Bind { display: AndroidStageDisplayId },
+    /// The bound display moved, but its row cannot follow (WARN, with why).
+    Blocked {
+        display: AndroidStageDisplayId,
+        to: String,
+        reason: &'static str,
+    },
     /// Nothing changes, with the reason (for the DEBUG line).
     Ignore(&'static str),
 }
 
 /// Decide what one announcement (`client_id` connecting from `ip`) does.
-/// `is_live` says whether an id has a live stage connection right now.
-pub fn decide_announce(
-    rows: &[AnnounceRow<'_>],
-    client_id: &str,
-    ip: IpAddr,
-    is_live: impl Fn(&str) -> bool,
-) -> AnnounceAction {
+pub fn decide_announce(rows: &[AnnounceRow<'_>], client_id: &str, ip: IpAddr) -> AnnounceAction {
     let ip = ip.to_canonical();
-    let resolves_here = |row: &AnnounceRow<'_>| {
+    let resolves_to = |row: &AnnounceRow<'_>, ip: IpAddr| {
         row.host_addrs
             .is_some_and(|addrs| addrs.iter().any(|addr| addr.to_canonical() == ip))
     };
+    if !is_usable_display_address(ip) {
+        return AnnounceAction::Ignore("not a usable display address");
+    }
     if let Some(row) = rows.iter().find(|row| row.device_id == Some(client_id)) {
-        if resolves_here(row) {
+        if resolves_to(row, ip) {
             return AnnounceAction::Seen { display: row.id };
         }
-        if row.host_addrs.is_none() && !is_ip_literal(row.host) {
-            // A name that does not resolve right now proves nothing.
-            return AnnounceAction::Ignore("bound row's host does not resolve");
+        let blocked = |reason| AnnounceAction::Blocked {
+            display: row.id,
+            to: ip.to_string(),
+            reason,
+        };
+        if !is_ip_literal(row.host) {
+            return blocked("the row's host is a name, the operator's own choice");
         }
         if !ip.is_ipv4() {
-            return AnnounceAction::Ignore("new address is not IPv4");
+            return blocked("the new address is not IPv4");
+        }
+        if rows
+            .iter()
+            .any(|other| other.id != row.id && resolves_to(other, ip))
+        {
+            return blocked("another row already points at this address");
         }
         return AnnounceAction::Move {
             display: row.id,
@@ -81,13 +97,29 @@ pub fn decide_announce(
             to: ip.to_string(),
         };
     }
-    let mut candidates = rows
-        .iter()
-        .filter(|row| resolves_here(row) && row.device_id.is_none_or(|bound| !is_live(bound)));
+    let mut candidates = rows.iter().filter(|row| resolves_to(row, ip));
     match (candidates.next(), candidates.next()) {
-        (Some(row), None) => AnnounceAction::Bind { display: row.id },
+        (Some(row), None) if row.device_id.is_none() => AnnounceAction::Bind { display: row.id },
+        (Some(_), None) => {
+            AnnounceAction::Ignore("the row at this address is bound to another display")
+        }
         (Some(_), Some(_)) => AnnounceAction::Ignore("several rows point at this address"),
-        (None, _) => AnnounceAction::Ignore("no free row points at this address"),
+        (None, _) => AnnounceAction::Ignore("no row points at this address"),
+    }
+}
+
+/// An address the launcher may dial: never loopback, unspecified, link-local,
+/// multicast or broadcast.
+fn is_usable_display_address(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v4) => {
+            !(v4.is_loopback()
+                || v4.is_unspecified()
+                || v4.is_link_local()
+                || v4.is_multicast()
+                || v4.is_broadcast())
+        }
+        IpAddr::V6(v6) => !(v6.is_loopback() || v6.is_unspecified() || v6.is_multicast()),
     }
 }
 
@@ -117,15 +149,13 @@ mod tests {
         }
     }
 
-    const NOBODY_LIVE: fn(&str) -> bool = |_| false;
-
     #[test]
     fn bound_display_from_its_own_address_is_only_seen() {
         let id = AndroidStageDisplayId::new();
         let addrs = [ip("10.77.8.86")];
         let rows = [row(id, "10.77.8.86", Some("tv-a"), &addrs)];
         assert_eq!(
-            decide_announce(&rows, "tv-a", ip("10.77.8.86"), NOBODY_LIVE),
+            decide_announce(&rows, "tv-a", ip("10.77.8.86")),
             AnnounceAction::Seen { display: id }
         );
     }
@@ -136,7 +166,7 @@ mod tests {
         let addrs = [ip("10.77.8.86")];
         let rows = [row(id, "10.77.8.86", Some("tv-a"), &addrs)];
         assert_eq!(
-            decide_announce(&rows, "tv-a", ip("10.77.8.101"), NOBODY_LIVE),
+            decide_announce(&rows, "tv-a", ip("10.77.8.101")),
             AnnounceAction::Move {
                 display: id,
                 from: "10.77.8.86".into(),
@@ -151,11 +181,11 @@ mod tests {
         let addrs = [ip("10.77.8.86")];
         let rows = [row(id, "10.77.8.86", Some("tv-a"), &addrs)];
         assert_eq!(
-            decide_announce(&rows, "tv-a", ip("::ffff:10.77.8.86"), NOBODY_LIVE),
+            decide_announce(&rows, "tv-a", ip("::ffff:10.77.8.86")),
             AnnounceAction::Seen { display: id }
         );
         assert_eq!(
-            decide_announce(&rows, "tv-a", ip("::ffff:10.77.8.9"), NOBODY_LIVE),
+            decide_announce(&rows, "tv-a", ip("::ffff:10.77.8.9")),
             AnnounceAction::Move {
                 display: id,
                 from: "10.77.8.86".into(),
@@ -171,12 +201,12 @@ mod tests {
         let rows = [row(id, "10.77.8.86", Some("tv-a"), &addrs)];
         // From another address: nothing.
         assert!(matches!(
-            decide_announce(&rows, "intruder", ip("10.77.8.50"), |_| true),
+            decide_announce(&rows, "intruder", ip("10.77.8.50")),
             AnnounceAction::Ignore(_)
         ));
-        // Even from the row's own address while the bound TV is live.
+        // Nor from the row's own address (the TV may be off, its lease reused).
         assert!(matches!(
-            decide_announce(&rows, "intruder", ip("10.77.8.86"), |_| true),
+            decide_announce(&rows, "intruder", ip("10.77.8.86")),
             AnnounceAction::Ignore(_)
         ));
     }
@@ -192,7 +222,7 @@ mod tests {
             row(id, "sd1.lan", None, &addrs),
         ];
         assert_eq!(
-            decide_announce(&rows, "tv-a", ip("10.77.8.86"), NOBODY_LIVE),
+            decide_announce(&rows, "tv-a", ip("10.77.8.86")),
             AnnounceAction::Bind { display: id }
         );
     }
@@ -203,22 +233,7 @@ mod tests {
         let addrs = [ip("10.77.8.86")];
         let rows = [row(id, "10.77.8.86", None, &addrs)];
         assert!(matches!(
-            decide_announce(&rows, "tv-a", ip("10.77.8.99"), NOBODY_LIVE),
-            AnnounceAction::Ignore(_)
-        ));
-    }
-
-    #[test]
-    fn a_new_id_from_the_rows_host_rebinds_only_when_the_old_one_is_gone() {
-        let id = AndroidStageDisplayId::new();
-        let addrs = [ip("10.77.8.86")];
-        let rows = [row(id, "10.77.8.86", Some("old"), &addrs)];
-        assert_eq!(
-            decide_announce(&rows, "new", ip("10.77.8.86"), |_| false),
-            AnnounceAction::Bind { display: id }
-        );
-        assert!(matches!(
-            decide_announce(&rows, "new", ip("10.77.8.86"), |bound| bound == "old"),
+            decide_announce(&rows, "tv-a", ip("10.77.8.99")),
             AnnounceAction::Ignore(_)
         ));
     }
@@ -231,24 +246,55 @@ mod tests {
             row(AndroidStageDisplayId::new(), "10.77.8.86", None, &addrs),
         ];
         assert!(matches!(
-            decide_announce(&rows, "tv-a", ip("10.77.8.86"), NOBODY_LIVE),
+            decide_announce(&rows, "tv-a", ip("10.77.8.86")),
             AnnounceAction::Ignore(_)
         ));
     }
 
     #[test]
-    fn a_bound_name_that_does_not_resolve_is_left_alone() {
+    fn a_move_onto_another_rows_address_is_blocked() {
         let id = AndroidStageDisplayId::new();
-        let rows = [AnnounceRow {
+        let other = AndroidStageDisplayId::new();
+        let addrs = [ip("10.77.8.86")];
+        let other_addrs = [ip("10.77.8.87")];
+        let rows = [
+            row(id, "10.77.8.86", Some("tv-a"), &addrs),
+            row(other, "10.77.8.87", Some("tv-b"), &other_addrs),
+        ];
+        assert_eq!(
+            decide_announce(&rows, "tv-a", ip("10.77.8.87")),
+            AnnounceAction::Blocked {
+                display: id,
+                to: "10.77.8.87".into(),
+                reason: "another row already points at this address",
+            }
+        );
+    }
+
+    #[test]
+    fn a_bound_row_with_a_host_name_is_never_rewritten_to_an_ip() {
+        let id = AndroidStageDisplayId::new();
+        let addrs = [ip("10.77.8.86")];
+        let named = [row(id, "sd1.lan", Some("tv-a"), &addrs)];
+        assert!(matches!(
+            decide_announce(&named, "tv-a", ip("10.77.8.101")),
+            AnnounceAction::Blocked { .. }
+        ));
+        let unresolved = [AnnounceRow {
             id,
             host: "sd1.lan",
             device_id: Some("tv-a"),
             host_addrs: None,
         }];
         assert!(matches!(
-            decide_announce(&rows, "tv-a", ip("10.77.8.101"), NOBODY_LIVE),
-            AnnounceAction::Ignore(_)
+            decide_announce(&unresolved, "tv-a", ip("10.77.8.101")),
+            AnnounceAction::Blocked { .. }
         ));
+        // A name that resolves to where the display is: only seen.
+        assert_eq!(
+            decide_announce(&named, "tv-a", ip("10.77.8.86")),
+            AnnounceAction::Seen { display: id }
+        );
     }
 
     #[test]
@@ -257,8 +303,28 @@ mod tests {
         let addrs = [ip("10.77.8.86")];
         let rows = [row(id, "10.77.8.86", Some("tv-a"), &addrs)];
         assert!(matches!(
-            decide_announce(&rows, "tv-a", ip("fd00::5"), NOBODY_LIVE),
-            AnnounceAction::Ignore(_)
+            decide_announce(&rows, "tv-a", ip("fd00::5")),
+            AnnounceAction::Blocked { .. }
         ));
+    }
+
+    #[test]
+    fn loopback_link_local_and_unspecified_addresses_change_nothing() {
+        let id = AndroidStageDisplayId::new();
+        let addrs = [ip("10.77.8.86")];
+        let rows = [row(id, "10.77.8.86", Some("tv-a"), &addrs)];
+        for bad in [
+            "127.0.0.1",
+            "0.0.0.0",
+            "169.254.3.4",
+            "::1",
+            "255.255.255.255",
+        ] {
+            assert_eq!(
+                decide_announce(&rows, "tv-a", ip(bad)),
+                AnnounceAction::Ignore("not a usable display address"),
+                "{bad}"
+            );
+        }
     }
 }
