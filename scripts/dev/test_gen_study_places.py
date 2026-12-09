@@ -87,6 +87,22 @@ class CoverageTests(unittest.TestCase):
         # Cyprus keeps its Cypr, Syria never takes it.
         self.assertGreater(gen.similarity("Cypr", "Cyprus"), gen.similarity("Cypr", "Syria"))
 
+    def test_review_round_spellings(self):
+        # Latin ae (Caesarea), a Slovak stem keeps its letters (Alúš), a Greek
+        # -os kept in Slovak (Patmos).
+        for slovak, english in (("Cézare", "Caesarea"), ("Alúš", "Alush"), ("Patmos", "Patmos"),
+                                ("Arum", "Arumah"), ("Chúš", "Hushah")):
+            self.assertGreaterEqual(gen.similarity(slovak, english), gen.SIMILARITY, (slovak, english))
+        # A short name a letter longer is another name: the Casluhim are not Calah.
+        self.assertLess(gen.similarity("Kasluch", "Calah"), gen.SIMILARITY)
+
+    def test_a_place_never_loses_its_slovak_forms(self):
+        before = {"places": [{"id": "a1", "name": "Cézarea", "sk": ["Cézare"], "skExact": []},
+                             {"id": "a2", "name": "X", "sk": [], "skExact": []}]}
+        after = {"places": [{"id": "a2", "name": "X", "sk": ["X"], "skExact": []}]}
+        self.assertEqual(gen.lost_places(before, after), ["a1 Cézarea"])
+        self.assertEqual(gen.lost_places(after, after), [])
+
     def test_damask_is_found_in_its_chapter(self):
         damascus = place("a69c1d4", "Damascus", ["GEN 14:15"])
         hobah = place("a6779cd", "Hobah", ["GEN 14:15"])
@@ -119,9 +135,32 @@ class CoverageTests(unittest.TestCase):
             (Counter({"Káne": 2}), {("Kán", False)}, "Cana", "Kána"),
             (Counter({"Filištínsko": 4, "Filištínskom": 2}), {("Filištínsk", False)},
              "Philistia", "Filištínsko"),
+            (Counter({"Samose": 1}), {("Samos", False)}, "Samos", "Samos"),
+            (Counter({"Antiochie": 9, "Antiochii": 4}), {("Antioch", False)}, "Antioch", "Antiochia"),
+            (Counter({"Kálach": 2, "Kálachom": 1}), {("Kálach", False)}, "Calah", "Kálach"),
+            (Counter({"Chadrach-u": 1}), {("Chadrach-", False)}, "Hadrach", "Chadrach"),
         )
         for surfaces, stems, english, title in cases:
             self.assertEqual(gen.display_name(surfaces, stems, english), title, english)
+        # A stem the SEB never writes as a word is no title (Antioch): only a
+        # nominative the text knows (Kedeš).
+        known = {"Kedeš"}.__contains__
+        self.assertEqual(
+            gen.display_name(Counter({"Kedeša": 2}), {("Kedeš", False)}, "Kedesh", known), "Kedeš"
+        )
+        # Sheba is Šeba, not Seba.
+        self.assertEqual(
+            gen.display_name(Counter({"Šebu": 1, "Sebu": 1}), {("Šeb", False), ("Seb", False)}, "Sheba"),
+            "Šeba",
+        )
+
+    def test_a_possessive_is_never_a_title(self):
+        for form in ("Abiezerova", "Nimródovu", "Gibbárových", "Azmáveťanov", "Abiezerovej"):
+            self.assertTrue(gen.adjective(form), form)
+        for form in ("Damask", "Filištínsko", "Kedeš", "Bášan"):
+            self.assertFalse(gen.adjective(form), form)
+        per_code = {"seb": Counter({"Abiezerova": 2})}
+        self.assertIsNone(gen.title(per_code, per_code["seb"], {("Abiezer", False)}, "Abiezer"))
 
     def test_the_seb_spelling_is_the_title(self):
         per_code = {"seb": Counter({"Damasku": 45, "Damask": 8}),
