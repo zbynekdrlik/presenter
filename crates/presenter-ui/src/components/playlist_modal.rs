@@ -242,6 +242,7 @@ pub fn PlaylistModals() -> impl IntoView {
                                         type="button"
                                         class="operator__list-action operator__list-action--icon operator__list-action--star"
                                         data-action="playlist-toggle-dashboard"
+                                        data-role="playlist-row-dashboard"
                                         attr:aria-pressed=if is_dashboard { "true" } else { "false" }
                                         on:click=move |ev: leptos::ev::MouseEvent| {
                                             ev.stop_propagation();
@@ -260,7 +261,7 @@ pub fn PlaylistModals() -> impl IntoView {
                                     >
                                         {if is_dashboard { "\u{2605}" } else { "\u{2606}" }}
                                     </button>
-                                    <button type="button" class="operator__list-button" on:click=move |_| {
+                                    <button type="button" class="operator__list-button" data-role="playlist-row-open" on:click=move |_| {
                                         on_select(id_click.clone(), name_click.clone());
                                     }>
                                         <span class="operator__list-label">{name}</span>

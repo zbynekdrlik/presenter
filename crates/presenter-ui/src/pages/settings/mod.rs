@@ -152,7 +152,7 @@ pub fn SettingsPage(#[prop(optional)] embedded: bool) -> impl IntoView {
 
                     </div>
                     <nav class="settings__header-nav">
-                        <a href="/" class="settings__link">"← Späť na rozcestník"</a>
+                        <a href="/" class="settings__link" data-role="settings-home">"← Späť na rozcestník"</a>
                         <VersionLabel />
                     </nav>
                 </header>

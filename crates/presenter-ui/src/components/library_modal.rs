@@ -272,6 +272,7 @@ pub fn LibraryModals() -> impl IntoView {
                                         type="button"
                                         class="operator__list-action operator__list-action--icon operator__list-action--star"
                                         data-action="library-toggle-favorite"
+                                        data-role="library-row-favorite"
                                         attr:aria-pressed=if is_fav { "true" } else { "false" }
                                         on:click=move |ev: leptos::ev::MouseEvent| {
                                             ev.stop_propagation();
@@ -292,7 +293,7 @@ pub fn LibraryModals() -> impl IntoView {
                                     >
                                         {if is_fav { "\u{2605}" } else { "\u{2606}" }}
                                     </button>
-                                    <button type="button" class="operator__list-button" on:click=move |_| {
+                                    <button type="button" class="operator__list-button" data-role="library-row-open" on:click=move |_| {
                                         on_select(id_click.clone(), name_click.clone());
                                     }>
                                         <span class="operator__list-label">{name}</span>

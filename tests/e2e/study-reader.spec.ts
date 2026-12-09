@@ -609,7 +609,10 @@ test("a switch during a load leaves that load's landing alone", async ({ browser
 });
 
 test("a press is counted for the phone without any text of the page (#913)", async ({ browser }) => {
-  const opened = await openStudy(browser, baseURL, PHONE_390);
+  // #1061: an automated browser counts nothing; this one plays a person.
+  const opened = await openStudy(browser, baseURL, PHONE_390, undefined, undefined, (page) =>
+    page.addInitScript(() => Object.defineProperty(navigator, "webdriver", { get: () => false })),
+  );
   const { page } = opened;
   const before = (await (await page.request.get("/ui/usage?days=7")).json()) as UsageRead;
   const pressesOf = (read: UsageRead, role: string): number =>

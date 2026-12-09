@@ -170,6 +170,7 @@ pub fn LibraryList() -> impl IntoView {
                                                 type="button"
                                                 class="operator__list-action operator__list-action--icon operator__list-action--menu"
                                                 data-action="library-edit"
+                                                data-role="library-edit"
                                                 data-library-id=id_for_edit
                                                 aria-label="Upraviť knižnicu"
                                                 on:click=move |ev: leptos::ev::MouseEvent| {
