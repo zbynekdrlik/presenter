@@ -10,7 +10,7 @@ use super::long_press::LongPress;
 use super::markup_view::{NumbersChip, VerseBody};
 use super::scroll::{save_on_scroll, ScrollPlan};
 use super::swipe::SwipeTracker;
-use super::{compare, nav, Chapter, ChapterPlace, Study};
+use super::{audio, compare, nav, Chapter, ChapterPlace, Study};
 use crate::components::version_label::VersionLabel;
 use crate::state::study::{
     extend_selection, missing_text, step_chapter, step_label, StudyRoute, StudySheet, StudyVerse,
@@ -117,6 +117,8 @@ fn on_text_tap(s: Study, verse: u16, on_word: bool) {
             }
         }
         None => {
+            // #1051: a tap while this chapter is read aloud reads from there.
+            audio::jump_to(s, verse);
             let again = route.verses == Some((verse, verse)) && !on_word;
             let verses = (!again).then_some((verse, verse));
             if route.verses != verses {
@@ -227,8 +229,10 @@ pub(super) fn Reader(s: Study) -> impl IntoView {
             data-role="study-scroll"
             node_ref=s.scroller
             use:save_on_scroll=(s, save_ticket)
+            on:wheel=move |_| audio::touched(s)
             on:pointerdown=move |ev| {
                 LONG_PRESS_OPENED.set(false);
+                audio::touched(s);
                 swipe.update_value(|held| held.down(&ev));
             }
             on:pointerup=move |ev| {
@@ -271,6 +275,7 @@ pub(super) fn Reader(s: Study) -> impl IntoView {
                                 data-role="study-verse"
                                 data-verse=number
                                 data-selected=move || if selected.get() { "true" } else { "false" }
+                                data-reading=move || audio::reading_mark(s, number)
                             >
                                 <VerseBody
                                     s=s
@@ -347,7 +352,7 @@ pub(super) fn ChapterBar(s: Study) -> impl IntoView {
     };
 
     view! {
-        <footer class="study-bar">
+        <footer class="study-bar" data-role="study-chapter-bar">
             <button
                 type="button"
                 class="study-button study-bar__step"

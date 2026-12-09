@@ -99,6 +99,7 @@ mod resolume;
 pub mod router;
 mod stage_connections;
 pub mod state;
+mod study_audio;
 #[cfg(test)]
 mod tracing_capture;
 mod turn;

@@ -23,5 +23,8 @@ pub(super) mod resolve;
 mod resolve_reference_tests;
 pub(super) mod sermons;
 pub(super) mod study;
+pub(super) mod study_audio;
+#[cfg(test)]
+mod study_audio_tests;
 mod tapped;
 pub(super) mod translations;

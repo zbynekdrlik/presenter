@@ -7,7 +7,7 @@
 use leptos::prelude::*;
 
 use super::sheet::Sheet;
-use super::{add_to_sermon, compare, crossrefs, nav, reader, Chapter, Study};
+use super::{add_to_sermon, audio, compare, crossrefs, nav, reader, Chapter, Study};
 use crate::api::sermons::SermonPassage;
 use crate::components::timer_panel::copy_to_clipboard;
 use crate::state::study::{copy_text, verse_reference};
@@ -17,6 +17,8 @@ use crate::state::study_range::{
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum VerseAction {
+    /// #1051: read aloud from the selection's first verse.
+    Listen,
     AddToSermon,
     Compare,
     CrossRefs,
@@ -26,6 +28,7 @@ enum VerseAction {
 impl VerseAction {
     fn label(self, s: Study) -> String {
         match self {
+            Self::Listen => "▶ Počúvať".to_string(),
             Self::AddToSermon => counted_label("Pridať do kázne", selected_len(s)),
             Self::Compare => "Porovnať".to_string(),
             Self::CrossRefs => crossrefs::button_label(s),
@@ -35,6 +38,7 @@ impl VerseAction {
 
     fn role(self) -> &'static str {
         match self {
+            Self::Listen => "verse-listen",
             Self::AddToSermon => "verse-add-to-sermon",
             Self::Compare => "verse-compare",
             Self::CrossRefs => "verse-crossrefs",
@@ -46,8 +50,10 @@ impl VerseAction {
 /// Kopírovať first (#996, owner 2026-11-24: "tlacitko kopirovat by malo byt
 /// vyssie"), then the SNV counters of the phone (`GET /ui/usage`, 90 days:
 /// compare 5, add to sermon 2, cross-references 1). The bookmark is added in
-/// the Záložky sheet since #996 (as in MySword), no longer here.
-const VERSE_ACTIONS: [VerseAction; 4] = [
+/// the Záložky sheet since #996 (as in MySword), no longer here. "▶ Počúvať"
+/// comes first (#1051, the owner's approved mockup study-audio-v1).
+const VERSE_ACTIONS: [VerseAction; 5] = [
+    VerseAction::Listen,
     VerseAction::Copy,
     VerseAction::Compare,
     VerseAction::AddToSermon,
@@ -166,6 +172,7 @@ fn passage(s: Study) -> Option<SermonPassage> {
 /// sheet stays on screen a moment longer and must not run it twice).
 fn run(s: Study, action: VerseAction) -> bool {
     match action {
+        VerseAction::Listen => audio::listen_from_selection(s),
         VerseAction::AddToSermon => {
             if let Some(passage) = passage(s) {
                 add_to_sermon::add(s, passage);
@@ -203,6 +210,7 @@ pub(super) fn VerseActionsSheet(s: Study) -> impl IntoView {
     // An action that closes the sheet runs once: the close is a history step,
     // so a quick second tap would copy again and step back twice.
     let closing = StoredValue::new(false);
+    audio::reload_config_if_failed(s);
     let title = Signal::derive(move || selection(s).map(|(label, _)| label).unwrap_or_default());
     view! {
         <Sheet s=s role="verse-actions" title=title>
@@ -219,6 +227,7 @@ pub(super) fn VerseActionsSheet(s: Study) -> impl IntoView {
                                 type="button"
                                 class="study-button study-button--primary"
                                 data-role=action.role()
+                                disabled=move || action == VerseAction::Listen && audio::listen_blocked(s).is_some()
                                 on:click=move |_| {
                                     if !closing.get_value() && run(s, action) {
                                         closing.set_value(true);
@@ -231,6 +240,17 @@ pub(super) fn VerseActionsSheet(s: Study) -> impl IntoView {
                     })
                     .collect_view()}
             </div>
+            // No dead button (#1051): a "▶ Počúvať" that cannot read says why.
+            {move || {
+                audio::listen_blocked(s)
+                    .map(|why| {
+                        view! {
+                            <p class="study-sheet__hint" data-role="verse-listen-why">
+                                {why}
+                            </p>
+                        }
+                    })
+            }}
         </Sheet>
     }
 }

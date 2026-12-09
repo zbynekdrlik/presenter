@@ -142,8 +142,10 @@ test("the sheet offers only what works today", async ({ browser }) => {
   const { page } = opened;
   await openVerseSheet(page, 1);
   // #936: the range row's − / + sit above the actions; the actions are the list.
-  // #996: Kopírovať first; the bookmark is added in the Záložky sheet.
+  // #996: Kopírovať right after "▶ Počúvať" (#1051, first in the approved
+  // mockup); the bookmark is added in the Záložky sheet.
   await expect(actions(page).locator(".study-sheet__actions button")).toHaveText([
+    "▶ Počúvať",
     "Kopírovať",
     "Porovnať",
     "Pridať do kázne",

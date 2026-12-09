@@ -92,6 +92,7 @@ pub(crate) mod stream_fonts;
 pub(crate) mod stream_nameplates;
 mod stream_playback;
 mod stream_presets;
+pub(crate) mod study_audio;
 pub(crate) mod study_bookmark_folders;
 pub(crate) mod study_bookmarks;
 pub(crate) mod study_places;

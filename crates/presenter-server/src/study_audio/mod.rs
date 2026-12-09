@@ -1,0 +1,442 @@
+//! The Bible read aloud in the study page (#1051, option A of the owner's
+//! ROZHODNUTÉ 08.12.2026; provider Soniox TTS, coordinator 08.12): synthesised
+//! on the first request of a chapter, VERSE BY VERSE (so each verse's start is exact),
+//! joined into ONE MP3 per chapter (iOS 12 keeps one file playing while the
+//! iPad is locked) plus the verse starts, cached next to the database.
+//!
+//! - One synthesis at a time: a second phone asking the same chapter waits and
+//!   reads the cache, so a chapter is paid once.
+//! - The monthly cap is checked before a synthesis; every verse Soniox billed
+//!   is counted, also when the chapter fails half way.
+//! - Every synthesis logs one INFO `presenter::study::audio` line (characters,
+//!   ms, outcome); a failure WARN with Soniox's message. Never the key,
+//!   never the text (licensed translations).
+
+pub(crate) mod cache;
+mod client;
+pub(crate) mod config;
+pub(crate) mod mp3;
+mod peer;
+mod synth;
+#[cfg(test)]
+mod tests;
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+use std::time::Instant;
+
+use sha2::{Digest, Sha256};
+use thiserror::Error;
+
+use cache::{AudioCache, ChapterTiming, Usage};
+use client::TtsClient;
+use config::{StudyAudioConfig, NOT_CONFIGURED};
+
+/// Verses asked at once (Soniox: 3 concurrent streams, 100 requests a minute).
+const PARALLEL_VERSES: usize = 3;
+/// A request's text at most (Soniox names no REST limit; a verse is far under).
+const MAX_REQUEST_BYTES: usize = 4800;
+pub(crate) const NO_VOICE: &str = "Pre tento preklad čítanie nahlas nie je";
+
+#[derive(Debug, Error, PartialEq, Eq)]
+pub(crate) enum StudyAudioError {
+    /// No key: the page says why.
+    #[error("{0}")]
+    Off(String),
+    #[error("{NO_VOICE}")]
+    NoVoice,
+    #[error("Tento hlas tu nie je")]
+    UnknownVoice,
+    #[error("Kapitola nemá text na čítanie")]
+    Empty,
+    #[error("Mesačný limit čítania nahlas je vyčerpaný ({used} z {cap} znakov). Už pripravené kapitoly hrajú ďalej, nové od 1. dňa ďalšieho mesiaca.")]
+    Cap { used: u64, cap: u64 },
+    #[error("Nahrávku sa nepodarilo pripraviť — {0}")]
+    Provider(String),
+    #[error("Nahrávku sa nepodarilo uložiť: {0}")]
+    Store(String),
+}
+
+/// A verse to read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct VerseText {
+    pub(crate) verse: u16,
+    pub(crate) text: String,
+}
+
+/// A chapter to read, with the language its voices come from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ChapterSource {
+    pub(crate) translation: String,
+    pub(crate) language: String,
+    pub(crate) book_code: String,
+    pub(crate) chapter: u16,
+    pub(crate) verses: Vec<VerseText>,
+}
+
+/// A recording ready to play.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct ChapterAudio {
+    pub(crate) key: String,
+    pub(crate) timing: ChapterTiming,
+    pub(crate) cached: bool,
+}
+
+/// What the page needs to know before a tap.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct AudioStatus {
+    pub(crate) enabled: bool,
+    pub(crate) reason: Option<String>,
+    pub(crate) voices: BTreeMap<String, Vec<String>>,
+    pub(crate) used: u64,
+    pub(crate) cap: u64,
+}
+
+pub(crate) struct StudyAudio {
+    config: StudyAudioConfig,
+    client: Option<TtsClient>,
+    cache: AudioCache,
+    /// The sync peer's cache, asked before any synthesis.
+    peer: Option<peer::PeerCache>,
+    synthesis: tokio::sync::Mutex<()>,
+}
+
+impl StudyAudio {
+    pub(crate) fn new(config: StudyAudioConfig) -> Self {
+        let client = config.key.clone().and_then(|key| {
+            TtsClient::new(&config.api_url, key, &config.model)
+                .map_err(|err| {
+                    tracing::warn!(target: "presenter::study::audio", error = %err, "TTS client not built");
+                })
+                .ok()
+        });
+        if client.is_some() {
+            tracing::info!(
+                target: "presenter::study::audio",
+                model = %config.model,
+                cap = config.monthly_chars,
+                dir = %config.dir.display(),
+                voices = ?config.voices,
+                "Bible read-aloud on (Soniox TTS)"
+            );
+        } else {
+            tracing::info!(
+                target: "presenter::study::audio",
+                "Bible read-aloud off: no PRESENTER_LISTEN_SONIOX_API_KEY"
+            );
+        }
+        let cache = AudioCache::new(config.dir.clone(), config.cache_bytes);
+        let peer = config.peer_url.as_deref().and_then(peer::PeerCache::new);
+        Self {
+            config,
+            client,
+            cache,
+            peer,
+            synthesis: tokio::sync::Mutex::new(()),
+        }
+    }
+
+    pub(crate) fn from_env() -> Self {
+        Self::new(StudyAudioConfig::from_env())
+    }
+
+    fn month() -> String {
+        chrono::Local::now().format("%Y-%m").to_string()
+    }
+
+    pub(crate) async fn status(&self) -> AudioStatus {
+        let cache = self.cache.clone();
+        let month = Self::month();
+        let used = blocking(move || cache.usage(&month))
+            .await
+            .map_or(0, |usage| usage.characters);
+        let enabled = self.client.is_some();
+        AudioStatus {
+            enabled,
+            reason: (!enabled).then(|| NOT_CONFIGURED.to_string()),
+            voices: if enabled {
+                self.config.voices.clone()
+            } else {
+                BTreeMap::new()
+            },
+            used,
+            cap: self.config.monthly_chars,
+        }
+    }
+
+    /// The chosen voice: the asked one if on offer, else the language's first.
+    fn voice(&self, language: &str, asked: Option<&str>) -> Result<String, StudyAudioError> {
+        let voices = self
+            .config
+            .voices
+            .get(language)
+            .ok_or(StudyAudioError::NoVoice)?;
+        match asked {
+            None => voices.first().cloned().ok_or(StudyAudioError::NoVoice),
+            Some(name) if voices.iter().any(|voice| voice == name) => Ok(name.to_string()),
+            Some(_) => Err(StudyAudioError::UnknownVoice),
+        }
+    }
+
+    /// The chapter's recording: from this site's cache, else the peer's, else
+    /// synthesised now. The synthesis runs as its own task: a phone that locks
+    /// or a tunnel that times out the request never throws away verses Soniox
+    /// already billed (they are counted and stored either way).
+    pub(crate) async fn chapter(
+        self: &Arc<Self>,
+        source: ChapterSource,
+        asked_voice: Option<&str>,
+    ) -> Result<ChapterAudio, StudyAudioError> {
+        if self.client.is_none() {
+            return Err(StudyAudioError::Off(NOT_CONFIGURED.to_string()));
+        }
+        let voice = self.voice(&source.language, asked_voice)?;
+        let verses: Vec<VerseText> = source
+            .verses
+            .iter()
+            .filter(|verse| !verse.text.trim().is_empty())
+            .cloned()
+            .collect();
+        if verses.is_empty() {
+            return Err(StudyAudioError::Empty);
+        }
+        let key = chapter_key(&source, &self.config.model, &voice, &verses);
+        if let Some(found) = self.cached(&key).await? {
+            return Ok(found);
+        }
+        // Outside the synthesis lock: a slow peer never holds up other chapters.
+        if let Some(found) = self.copy_from_peer(&source, &key).await {
+            return Ok(found);
+        }
+        let me = Arc::clone(self);
+        tokio::spawn(async move { me.fill(source, voice, verses, key).await })
+            .await
+            .map_err(|err| StudyAudioError::Store(err.to_string()))?
+    }
+
+    /// One synthesis at a time; the cache is read again under the lock, so a
+    /// second phone asking the same chapter waits and pays nothing.
+    async fn fill(
+        &self,
+        source: ChapterSource,
+        voice: String,
+        verses: Vec<VerseText>,
+        key: String,
+    ) -> Result<ChapterAudio, StudyAudioError> {
+        let _turn = self.synthesis.lock().await;
+        if let Some(found) = self.cached(&key).await? {
+            return Ok(found);
+        }
+        let Some(client) = self.client.as_ref() else {
+            return Err(StudyAudioError::Off(NOT_CONFIGURED.to_string()));
+        };
+        self.synthesize(client, &source, &voice, verses, key).await
+    }
+
+    /// The sync peer's copy of this recording, stored here; `None` = synthesise
+    /// (the peer has none, is unreachable or sent a broken copy — logged).
+    async fn copy_from_peer(&self, source: &ChapterSource, key: &str) -> Option<ChapterAudio> {
+        let peer = self.peer.as_ref()?;
+        let started = Instant::now();
+        let answer = peer.fetch(key).await;
+        let ms = started.elapsed().as_millis() as u64;
+        let (bytes, timing) = match answer {
+            peer::PeerAnswer::Hit(bytes, timing) => (bytes, timing),
+            peer::PeerAnswer::Miss => {
+                tracing::info!(
+                    target: "presenter::study::audio",
+                    peer = %peer.base(),
+                    translation = %source.translation,
+                    book = %source.book_code,
+                    chapter = source.chapter,
+                    ms,
+                    outcome = "peer-miss",
+                    "the peer has no recording of this chapter"
+                );
+                return None;
+            }
+            peer::PeerAnswer::Failed(error) => {
+                tracing::warn!(
+                    target: "presenter::study::audio",
+                    peer = %peer.base(),
+                    translation = %source.translation,
+                    book = %source.book_code,
+                    chapter = source.chapter,
+                    ms,
+                    error = %error,
+                    outcome = "peer-failed",
+                    "the peer's recording could not be read; synthesising"
+                );
+                return None;
+            }
+        };
+        let cache = self.cache.clone();
+        let stored_key = key.to_string();
+        let stored_timing = timing.clone();
+        let stored = blocking(move || cache.store(&stored_key, &bytes, &stored_timing)).await;
+        if let Err(err) = &stored {
+            tracing::warn!(target: "presenter::study::audio", error = %err, "the peer's recording not stored");
+        }
+        tracing::info!(
+            target: "presenter::study::audio",
+            peer = %peer.base(),
+            translation = %source.translation,
+            book = %source.book_code,
+            chapter = source.chapter,
+            seconds = timing.duration,
+            ms,
+            outcome = "from-peer",
+            "chapter copied from the peer, nothing paid"
+        );
+        if let Ok(evicted) = stored {
+            log_evicted(&evicted);
+        }
+        Some(ChapterAudio {
+            key: key.to_string(),
+            timing,
+            cached: true,
+        })
+    }
+
+    /// A stored recording's timing, for the peer (never synthesises).
+    pub(crate) async fn stored_timing(
+        &self,
+        key: &str,
+    ) -> Result<Option<ChapterTiming>, StudyAudioError> {
+        if !cache::is_key(key) {
+            return Ok(None);
+        }
+        let cache = self.cache.clone();
+        let key = key.to_string();
+        blocking(move || cache.timing(&key)).await
+    }
+
+    async fn cached(&self, key: &str) -> Result<Option<ChapterAudio>, StudyAudioError> {
+        let cache = self.cache.clone();
+        let owned = key.to_string();
+        let timing = blocking(move || cache.timing(&owned)).await?;
+        Ok(timing.map(|timing| {
+            tracing::debug!(target: "presenter::study::audio", key, "recording from the cache");
+            ChapterAudio {
+                key: key.to_string(),
+                timing,
+                cached: true,
+            }
+        }))
+    }
+
+    /// Adds what Soniox billed to this month's count (a failed write is
+    /// logged; the next synthesis counts from the stored value).
+    async fn count(&self, usage: Usage, billed: u64) {
+        if billed == 0 {
+            return;
+        }
+        let cache = self.cache.clone();
+        let total = Usage {
+            characters: usage.characters.saturating_add(billed),
+            ..usage
+        };
+        if let Err(err) = blocking(move || cache.save_usage(&total)).await {
+            tracing::warn!(target: "presenter::study::audio", error = %err, "monthly character count not saved");
+        }
+    }
+
+    /// A stored recording's file (the router streams it, Range aware).
+    pub(crate) async fn recording_path(
+        &self,
+        key: &str,
+    ) -> Result<Option<std::path::PathBuf>, StudyAudioError> {
+        if !cache::is_key(key) {
+            return Ok(None);
+        }
+        let cache = self.cache.clone();
+        let key = key.to_string();
+        blocking(move || cache.recording_path(&key)).await
+    }
+
+    #[cfg(test)]
+    pub(crate) async fn recording(&self, key: &str) -> Result<Option<Vec<u8>>, StudyAudioError> {
+        let cache = self.cache.clone();
+        let key = key.to_string();
+        blocking(move || cache.recording(&key)).await
+    }
+
+    /// An `Arc`'d service, as `AppState` holds it.
+    #[cfg(test)]
+    pub(crate) fn shared(config: StudyAudioConfig) -> Arc<Self> {
+        Arc::new(Self::new(config))
+    }
+
+    #[cfg(test)]
+    pub(crate) fn cache_dir(&self) -> &std::path::Path {
+        self.cache.dir()
+    }
+}
+
+/// A paid recording left the cache: a replay pays again. Loud on purpose (the
+/// cache is unbounded unless `PRESENTER_STUDY_TTS_CACHE_MB` is set).
+fn log_evicted(evicted: &[String]) {
+    for key in evicted {
+        tracing::warn!(
+            target: "presenter::study::audio",
+            key = %key,
+            "a paid recording was evicted by PRESENTER_STUDY_TTS_CACHE_MB: playing it again pays again"
+        );
+    }
+}
+
+/// The cache key: everything the recording depends on, so a corrected text or
+/// another voice or model is another file. The SAME on every site for the same
+/// stored text: the peer is asked by it.
+pub(crate) fn chapter_key(
+    source: &ChapterSource,
+    model: &str,
+    voice: &str,
+    verses: &[VerseText],
+) -> String {
+    let mut hash = Sha256::new();
+    hash.update(b"study-audio v1\n");
+    for part in [
+        source.translation.as_str(),
+        source.book_code.as_str(),
+        model,
+        voice,
+    ] {
+        hash.update(part.as_bytes());
+        hash.update(b"\n");
+    }
+    hash.update(source.chapter.to_string().as_bytes());
+    hash.update(b"\n");
+    for verse in verses {
+        hash.update(format!("{}\t{}\n", verse.verse, verse.text).as_bytes());
+    }
+    hash.finalize().iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// `text` in pieces of at most `limit` bytes, cut at a space.
+pub(crate) fn request_parts(text: &str, limit: usize) -> Vec<String> {
+    let mut parts = Vec::new();
+    let mut current = String::new();
+    for word in text.split_whitespace() {
+        if !current.is_empty() && current.len() + 1 + word.len() > limit {
+            parts.push(std::mem::take(&mut current));
+        }
+        if !current.is_empty() {
+            current.push(' ');
+        }
+        current.push_str(word);
+    }
+    if !current.is_empty() {
+        parts.push(current);
+    }
+    parts
+}
+
+async fn blocking<T: Send + 'static>(
+    work: impl FnOnce() -> std::io::Result<T> + Send + 'static,
+) -> Result<T, StudyAudioError> {
+    tokio::task::spawn_blocking(work)
+        .await
+        .map_err(|err| StudyAudioError::Store(err.to_string()))?
+        .map_err(|err| StudyAudioError::Store(err.to_string()))
+}
