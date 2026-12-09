@@ -1,6 +1,7 @@
 /**
  * #1051 — no Soniox key on the box: "▶ Počúvať" is in the verse sheet, but
- * says why it cannot read (no dead button). The NLT is never read aloud.
+ * says why it cannot read (no dead button), and the 🎧 header button is not
+ * there at all. The NLT is never read aloud.
  * Nothing here reaches a wall (T11).
  */
 import { test, expect, type BrowserContextOptions } from "@playwright/test";
@@ -47,6 +48,8 @@ for (const [name, profile] of [
     // The other actions still work as before.
     await expect(page.locator('[data-role="verse-copy"]')).toBeEnabled();
     await expect(page.locator('[data-role="study-player"]')).toHaveCount(0);
+    // The settings answered (the hint above): no header button that cannot read.
+    await expect(page.locator('[data-role="study-listen-header"]')).toHaveCount(0);
     await finish(opened);
   });
 }
