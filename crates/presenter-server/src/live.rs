@@ -273,7 +273,7 @@ async fn handle_stage_presence(
             // #1062: the Android rows learn where this display is now —
             // only from a direct LAN peer, never through the tunnel.
             if let (true, Some(ip)) = (origin.direct, ip) {
-                connections.announce(id, ip);
+                connections.announce(id, ip).await;
             }
             hub.publish(LiveEvent::StageConnection { snapshot });
             *registered_client = Some(id);
@@ -517,6 +517,35 @@ mod tests {
         assert!(!is_direct_peer(Some(tunnel)));
         assert!(!is_direct_peer(Some(mapped_tunnel)));
         assert!(!is_direct_peer(None));
+    }
+
+    /// #1062: the presence handler announces a direct LAN page and never a
+    /// tunnel one (whose address is a forwarded header).
+    #[tokio::test]
+    async fn only_a_direct_presence_is_announced() {
+        let hub = LiveHub::new();
+        let connections = StageConnections::new();
+        let mut feed = connections.announcements();
+        for (direct, id) in [(false, Uuid::new_v4()), (true, Uuid::new_v4())] {
+            let mut registered = None;
+            handle_stage_presence(
+                id.to_string(),
+                "worship-snv".into(),
+                None,
+                &hub,
+                &connections,
+                "10.77.8.86",
+                LiveClientOrigin {
+                    preview: false,
+                    direct,
+                },
+                &mut registered,
+            )
+            .await;
+            assert_eq!(registered, Some(id), "both pages register");
+            let announced = feed.try_recv().ok().map(|a| a.client_id);
+            assert_eq!(announced, direct.then_some(id), "direct = {direct}");
+        }
     }
     use std::pin::Pin;
     use std::task::{Context, Poll};

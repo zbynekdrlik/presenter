@@ -80,6 +80,10 @@ pub fn decide_announce(rows: &[AnnounceRow<'_>], client_id: &str, ip: IpAddr) ->
             reason,
         };
         if !is_ip_literal(row.host) {
+            if row.host_addrs.is_none() {
+                // A name that does not resolve right now proves nothing.
+                return AnnounceAction::Ignore("the bound row's host does not resolve");
+            }
             return blocked("the row's host is a name, the operator's own choice");
         }
         if !ip.is_ipv4() {
@@ -119,7 +123,12 @@ fn is_usable_display_address(ip: IpAddr) -> bool {
                 || v4.is_multicast()
                 || v4.is_broadcast())
         }
-        IpAddr::V6(v6) => !(v6.is_loopback() || v6.is_unspecified() || v6.is_multicast()),
+        IpAddr::V6(v6) => {
+            !(v6.is_loopback()
+                || v6.is_unspecified()
+                || v6.is_multicast()
+                || v6.is_unicast_link_local())
+        }
     }
 }
 
@@ -286,10 +295,10 @@ mod tests {
             device_id: Some("tv-a"),
             host_addrs: None,
         }];
-        assert!(matches!(
+        assert_eq!(
             decide_announce(&unresolved, "tv-a", ip("10.77.8.101")),
-            AnnounceAction::Blocked { .. }
-        ));
+            AnnounceAction::Ignore("the bound row's host does not resolve")
+        );
         // A name that resolves to where the display is: only seen.
         assert_eq!(
             decide_announce(&named, "tv-a", ip("10.77.8.86")),
@@ -318,6 +327,7 @@ mod tests {
             "0.0.0.0",
             "169.254.3.4",
             "::1",
+            "fe80::1",
             "255.255.255.255",
         ] {
             assert_eq!(

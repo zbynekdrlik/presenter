@@ -99,6 +99,10 @@ struct StageConnection {
     /// #990: the client's real IP (canonical: `::ffff:a.b.c.d` → `a.b.c.d`),
     /// so the Android keep-alive can tell which display a page runs on.
     client_ip: Option<IpAddr>,
+    /// #1062: the address this connection ANNOUNCED from — set only for a
+    /// direct LAN peer (`client_ip` of a tunnel page is a client-supplied
+    /// header and must never move an Android row).
+    announce_ip: Option<IpAddr>,
     ndi_video: Option<NdiVideoDiag>,
     last_diag_at: Option<DateTime<Utc>>,
     last_logged_key: Option<DiagLogKey>,
@@ -115,6 +119,7 @@ impl StageConnection {
             status: StageClientStatus::Connecting,
             user_agent: None,
             client_ip: None,
+            announce_ip: None,
             ndi_video: None,
             last_diag_at: None,
             last_logged_key: None,
@@ -222,13 +227,20 @@ impl StageConnectionTracker {
         })
     }
 
-    /// #1062: every live (not `Disconnected`) stage connection with a known
-    /// address — the displays an Android row can be bound to right now.
-    pub fn live_clients(&self) -> Vec<(Uuid, IpAddr)> {
+    /// #1062: remember the address a DIRECT peer announced from.
+    pub fn set_announce_ip(&mut self, id: Uuid, ip: IpAddr) {
+        if let Some(connection) = self.connections.get_mut(&id) {
+            connection.announce_ip = Some(ip.to_canonical());
+        }
+    }
+
+    /// #1062: every live (not `Disconnected`) connection that announced
+    /// itself as a direct LAN peer — what an operator save re-announces.
+    pub fn announced_live_clients(&self) -> Vec<(Uuid, IpAddr)> {
         self.connections
             .iter()
             .filter(|(_, c)| c.status != StageClientStatus::Disconnected)
-            .filter_map(|(id, c)| c.client_ip.map(|ip| (*id, ip)))
+            .filter_map(|(id, c)| c.announce_ip.map(|ip| (*id, ip)))
             .collect()
     }
 
@@ -374,9 +386,24 @@ impl StageConnections {
         }
     }
 
-    /// #1062: tell the Android rebind task that `client_id` connected from
-    /// `ip` (called once per real stage presence).
-    pub fn announce(&self, client_id: Uuid, ip: IpAddr) {
+    /// #1062: a DIRECT LAN peer's stage page `client_id` connected from
+    /// `ip` (called once per such presence, never for a tunnel page):
+    /// remember it on the connection and tell the Android rebind task.
+    pub async fn announce(&self, client_id: Uuid, ip: IpAddr) {
+        self.inner.write().await.set_announce_ip(client_id, ip);
+        self.queue_announcement(client_id, ip);
+    }
+
+    /// #1062: queue every live, directly announced connection again (after
+    /// an operator changed the rows, or a row moved and freed an address).
+    pub async fn reannounce_live(&self) {
+        let clients = self.inner.read().await.announced_live_clients();
+        for (client_id, ip) in clients {
+            self.queue_announcement(client_id, ip);
+        }
+    }
+
+    fn queue_announcement(&self, client_id: Uuid, ip: IpAddr) {
         let _ = self.announcements.send(StageAnnouncement {
             client_id,
             ip: ip.to_canonical(),
@@ -386,11 +413,6 @@ impl StageConnections {
     /// #1062: the announcement feed (see [`Self::announce`]).
     pub fn announcements(&self) -> broadcast::Receiver<StageAnnouncement> {
         self.announcements.subscribe()
-    }
-
-    /// #1062: every live stage connection with a known address.
-    pub async fn live_clients(&self) -> Vec<(Uuid, IpAddr)> {
-        self.inner.read().await.live_clients()
     }
 
     pub async fn register(

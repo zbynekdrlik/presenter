@@ -45,6 +45,7 @@ type DisplayDto = {
   host: string;
   deviceBound: boolean;
   announcedHost: string | null;
+  announcedAt: string | null;
 };
 
 /** Two distinct non-loopback IPv4 addresses of this machine. */
@@ -139,14 +140,24 @@ test('a bound stage display that comes back from a new address moves its Android
   await expect.poll(async () => (await display(page.request, id))?.announcedHost).toBe(oldAddress);
   expect((await display(page.request, id))?.deviceBound).toBe(true);
 
-  // A foreign page from the other address moves nothing.
+  // A foreign page from the other address moves nothing. The announcements
+  // are applied one at a time, so a later announcement of the TV itself
+  // (a second socket from its own address: only "seen", a new announcedAt)
+  // proves the intruder's was handled before the row is read.
+  const beforeIntruder = (await display(page.request, id))?.announcedAt;
   const intruderId = randomUUID();
   const intruder = await stageSocket(intruderId, newAddress);
   await expect.poll(async () => connectedIds(page.request)).toContain(intruderId);
+  const barrier = await stageSocket(tv, oldAddress);
+  await expect
+    .poll(async () => (await display(page.request, id))?.announcedAt)
+    .not.toBe(beforeIntruder);
   const afterIntruder = await display(page.request, id);
   expect(afterIntruder?.host).toBe(oldAddress);
   expect(afterIntruder?.announcedHost).toBe(oldAddress);
+  expect(afterIntruder?.deviceBound).toBe(true);
   await closeSocket(intruder);
+  await closeSocket(barrier);
 
   await page.goto(new URL('/ui/settings', baseURL).toString());
   await page.waitForSelector('body[data-wasm-ready="true"]', { timeout: 30_000 });

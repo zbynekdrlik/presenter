@@ -166,14 +166,19 @@ struct DeviceEntry {
 impl DeviceEntry {
     /// Hand the worker a new config (it restarts its adb streak and page
     /// memory); the caller decides whether a launch follows.
-    fn refresh(&mut self, display: AndroidStageDisplay) {
+    /// `false` when the worker's queue was full (the command is lost).
+    fn refresh(&mut self, display: AndroidStageDisplay) -> bool {
         let id = display.id;
         self.config = display.clone();
-        if let Err(err) = self
+        match self
             .command_tx
             .try_send(DeviceCommand::RefreshConfig(display))
         {
-            debug!(%id, ?err, "android stage display command queue full during refresh");
+            Ok(()) => true,
+            Err(err) => {
+                debug!(%id, ?err, "android stage display command queue full during refresh");
+                false
+            }
         }
     }
 }
@@ -260,7 +265,7 @@ impl AndroidStageRegistry {
             match guard.get_mut(&id) {
                 Some(entry) => {
                     let launch = display.is_enabled;
-                    entry.refresh(display);
+                    let _ = entry.refresh(display);
                     if launch {
                         let _ = entry.command_tx.try_send(DeviceCommand::LaunchNow);
                     }
@@ -283,7 +288,11 @@ impl AndroidStageRegistry {
         let Some(entry) = guard.get_mut(&display.id) else {
             return;
         };
-        entry.refresh(display);
+        let id = display.id;
+        if !entry.refresh(display) {
+            // The worker keeps dialling the old address until the next save.
+            warn!(%id, "android stage display missed its announced address: command queue full (#1062)");
+        }
     }
 
     pub async fn snapshot(

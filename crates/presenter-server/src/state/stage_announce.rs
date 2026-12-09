@@ -55,9 +55,7 @@ impl AppState {
     /// Re-announce every live stage connection (after an operator changed the
     /// rows), through the announcement queue.
     pub(super) async fn reannounce_live_stage_clients(&self) {
-        for (client_id, ip) in self.stage_connections.live_clients().await {
-            self.stage_connections.announce(client_id, ip);
-        }
+        self.stage_connections.reannounce_live().await;
     }
 
     /// Apply one announcement; a failure is logged and changes nothing.
@@ -174,6 +172,10 @@ async fn log_and_refresh(
                 "stage display announced a new address — the launcher dials it from now on (#1062)"
             );
             state.android_stage_registry.refresh_display(saved).await;
+            // The old address is free now: a display Blocked on it (two TVs
+            // swapped leases) gets its turn. Terminates: a Move needs a new
+            // address, and a display that is where its row says is only Seen.
+            state.reannounce_live_stage_clients().await;
         }
         AnnounceAction::Bind { .. } => info!(
             target: "presenter::android_stage",
@@ -255,6 +257,7 @@ mod tests {
         let conns = &state.stage_connections;
         conns.register(id, "worship-snv", chrono::Utc::now()).await;
         conns.set_client_ip(id, Some(ip(from))).await;
+        conns.announce(id, ip(from)).await;
         state
             .apply_stage_announcement(StageAnnouncement {
                 client_id: id,
@@ -383,16 +386,12 @@ mod tests {
     #[tokio::test]
     async fn an_operator_save_binds_the_page_already_connected_from_the_new_address() {
         let (state, display) = state_with_row("10.1.2.3").await;
-        let mut feed = state.stage_connections.announcements();
         let tv = Uuid::new_v4();
-        state
-            .stage_connections
-            .register(tv, "worship-snv", chrono::Utc::now())
-            .await;
-        state
-            .stage_connections
-            .set_client_ip(tv, Some(ip("10.1.2.8")))
-            .await;
+        let conns = &state.stage_connections;
+        conns.register(tv, "worship-snv", chrono::Utc::now()).await;
+        conns.set_client_ip(tv, Some(ip("10.1.2.8"))).await;
+        conns.announce(tv, ip("10.1.2.8")).await;
+        let mut feed = state.stage_connections.announcements();
 
         state
             .update_android_stage_display(
@@ -418,7 +417,10 @@ mod tests {
         let state = AppState::in_memory().await.unwrap();
         let mut feed = state.stage_connections.announcements();
         let tv = Uuid::new_v4();
-        state.stage_connections.announce(tv, ip("::ffff:10.1.2.3"));
+        state
+            .stage_connections
+            .announce(tv, ip("::ffff:10.1.2.3"))
+            .await;
         let got = feed.recv().await.unwrap();
         assert_eq!(got.client_id, tv);
         assert_eq!(got.ip, ip("10.1.2.3"));
@@ -462,5 +464,68 @@ mod tests {
         let after = row(&state, display.id).await;
         assert_eq!(after.host, "10.1.2.3");
         assert_eq!(after.announced_host.as_deref(), Some("10.1.2.3"));
+    }
+
+    #[tokio::test]
+    async fn a_tunnel_page_is_never_re_announced_by_an_operator_save() {
+        let (state, display) = state_with_row("10.1.2.3").await;
+        let tv = Uuid::new_v4();
+        let conns = &state.stage_connections;
+        // A tunnel page: its address (a forwarded header) is recorded for
+        // #990, but it never announced.
+        conns.register(tv, "worship-snv", chrono::Utc::now()).await;
+        conns.set_client_ip(tv, Some(ip("10.1.2.8"))).await;
+        let mut feed = state.stage_connections.announcements();
+
+        state
+            .update_android_stage_display(
+                display.id,
+                AndroidStageDisplayDraft::new("SDPP", "10.1.2.8"),
+                SettingsAuditSource::HttpSetter,
+                "test",
+            )
+            .await
+            .unwrap();
+        assert!(matches!(
+            feed.try_recv(),
+            Err(tokio::sync::broadcast::error::TryRecvError::Empty)
+        ));
+        assert_eq!(row(&state, display.id).await.device_id, None);
+    }
+
+    #[tokio::test]
+    async fn a_move_frees_its_old_address_for_a_display_blocked_on_it() {
+        let (state, a) = state_with_row("10.1.2.3").await;
+        let b = state
+            .repository()
+            .create_android_stage_display(
+                &AndroidStageDisplayDraft::new("B", "10.1.2.9"),
+                SettingsAuditSource::HttpSetter,
+                "test",
+            )
+            .await
+            .unwrap();
+        let (tv_a, tv_b) = (Uuid::new_v4(), Uuid::new_v4());
+        connect(&state, tv_a, "10.1.2.3").await;
+        connect(&state, tv_b, "10.1.2.9").await;
+        // TV B got A's old lease while row A still points there: Blocked.
+        connect(&state, tv_b, "10.1.2.3").await;
+        assert_eq!(row(&state, b.id).await.host, "10.1.2.9");
+
+        // TV A moves away; the Move re-announces, and B follows.
+        let mut feed = state.stage_connections.announcements();
+        connect(&state, tv_a, "10.1.2.7").await;
+        assert_eq!(row(&state, a.id).await.host, "10.1.2.7");
+        let mut queued = Vec::new();
+        while let Ok(next) = feed.try_recv() {
+            queued.push(next);
+        }
+        let again = queued
+            .into_iter()
+            .find(|q| q.client_id == tv_b)
+            .expect("B re-announced");
+        assert_eq!(again.ip, ip("10.1.2.3"));
+        state.apply_stage_announcement(again).await;
+        assert_eq!(row(&state, b.id).await.host, "10.1.2.3");
     }
 }
