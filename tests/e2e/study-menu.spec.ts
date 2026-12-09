@@ -79,7 +79,8 @@ for (const [name, profile, touch] of PROFILES) {
     await assertMinTapTarget(role(page, "study-bookmarks"), 44);
     await assertMinTapTarget(role(page, "study-menu"), 44);
     await assertMinTapTarget(role(page, "study-place-open"), 44);
-    await assertMinTapTarget(page.locator(".study-seg"), 44);
+    await assertMinTapTarget(role(page, "study-bible"), 44);
+    await assertMinTapTarget(role(page, "study-sermons"), 44);
     // Záložky carries its name only where there is room for it (mockup 4).
     if (touch) {
       await expect(page.locator(".study-icon__label")).toBeHidden();
@@ -210,6 +211,62 @@ for (const [name, profile, touch] of PROFILES) {
     await expect(list).toHaveCount(0);
     await expect(menu(page)).toHaveCount(0);
     await expectChapter(page, "slk-seb:HEB.12");
+    await finish(opened);
+  });
+
+  test(`${name}: the system Back closes the menu, and no place ever reopens it`, async ({
+    browser,
+  }) => {
+    const opened = await openStudy(browser, baseURL, profile);
+    const { page } = opened;
+    await press(role(page, "study-next-chapter"));
+    await expectChapter(page, "slk-seb:HEB.12");
+    // Nothing ahead: the menu is a sheet like any other, the system Back closes it.
+    await openMenu(page);
+    await page.goBack();
+    await expect(menu(page)).toHaveCount(0);
+    await expectChapter(page, "slk-seb:HEB.12");
+    await expect(page).not.toHaveURL(/[?&]s=/);
+
+    // A place ahead: the menu keeps it (Dopredu lit); the system Back leaves the
+    // place and a Forward to it shows the place, never the menu again.
+    await press(role(page, "study-next-chapter"));
+    await expectChapter(page, "slk-seb:HEB.13");
+    await openMenu(page);
+    await press(menu(page).locator('[data-role="history-back"]'));
+    await expectChapter(page, "slk-seb:HEB.12");
+    await openMenu(page);
+    await expect(menu(page).locator('[data-role="history-forward"]')).toBeEnabled();
+    await page.goBack();
+    await expectChapter(page, "slk-seb:HEB.11");
+    await expect(menu(page)).toHaveCount(0);
+    await page.goForward();
+    await expectChapter(page, "slk-seb:HEB.12");
+    await expect(menu(page)).toHaveCount(0);
+    await expect(page).not.toHaveURL(/[?&]s=/);
+    // Back on HEB.12 the list still holds both neighbours.
+    await openMenu(page);
+    await expect(menu(page).locator('[data-role="history-entry"] .study-menu__label')).toHaveText([
+      "Hebrejom 11 · SEB",
+    ]);
+    await expect(menu(page).locator('[data-role="history-forward"]')).toBeEnabled();
+    await finish(opened);
+  });
+
+  test(`${name}: a menu from a link closes in place and its place stays a row`, async ({ browser }) => {
+    const opened = await openStudy(browser, baseURL, profile, "/ui/study?t=slk-seb&p=HEB.11&s=menu");
+    const { page } = opened;
+    await expect(menu(page)).toBeVisible();
+    await press(role(page, "study-menu"));
+    await expect(menu(page)).toHaveCount(0);
+    await expect(page).toHaveURL(/\/ui\/study\?t=slk-seb&p=HEB\.11$/);
+    await press(role(page, "study-next-chapter"));
+    await expectChapter(page, "slk-seb:HEB.12");
+    await openMenu(page);
+    await expect(menu(page).locator('[data-role="history-back"]')).toHaveAttribute("aria-disabled", "false");
+    await expect(menu(page).locator('[data-role="history-entry"] .study-menu__label')).toHaveText([
+      "Hebrejom 11 · SEB",
+    ]);
     await finish(opened);
   });
 

@@ -356,6 +356,12 @@ test("coming back through a link starts a new list: ◀ and ✕ never leave the 
   await expect(page).toHaveURL(/\/ui\/study/);
   await closeMenu(page);
   await expect(page).toHaveURL(/\/ui\/study/);
+  // A sheet's ✕ on the new list's first place closes in place, never leaves.
+  await page.locator('[data-role="study-bookmarks"]').tap();
+  await expect(page.locator('[data-role="bookmarks"]')).toBeVisible();
+  await page.locator('[data-role="bookmarks"] [data-role="study-sheet-close"]').tap();
+  await expect(page.locator('[data-role="bookmarks"]')).toHaveCount(0);
+  await expect(page).toHaveURL(/\/ui\/study/);
 
   // The browser's own Back to the old list leaves ◀ on the new one.
   await page.goBack();

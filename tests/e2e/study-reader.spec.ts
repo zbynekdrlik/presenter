@@ -495,7 +495,8 @@ for (const [name, profile] of [
     // #1058: the header's controls; ◀ ▶ and the text size are in the ☰ menu.
     await assertMinTapTarget(page.locator('[data-role="study-bookmarks"]'), 44);
     await assertMinTapTarget(page.locator('[data-role="study-menu"]'), 44);
-    await assertMinTapTarget(page.locator(".study-seg"), 44);
+    await assertMinTapTarget(page.locator('[data-role="study-bible"]'), 44);
+    await assertMinTapTarget(page.locator('[data-role="study-sermons"]'), 44);
     await assertMinTapTarget(page.locator(nextChapter), 44);
     await assertMinTapTarget(page.locator(previousChapter), 44);
     await assertMinTapTarget(page.locator('[data-role="study-verse-number"]').first(), 44);

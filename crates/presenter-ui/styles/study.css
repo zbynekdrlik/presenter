@@ -143,7 +143,7 @@
 
 .study-seg__item {
   min-width: 54px;
-  min-height: 38px;
+  min-height: 44px;
   padding: 0 8px;
   border: 0;
   border-radius: 9px;
@@ -165,8 +165,9 @@
   display: none;
 }
 
+/* Not on a phone on its side: the landscape row needs the room for the field. */
 @media (min-width: 769px) {
-  .study-icon--labelled {
+  body:not([data-shell="phone"]) .study-icon--labelled {
     display: flex;
     gap: 8px;
     width: auto;
@@ -175,7 +176,7 @@
     font-weight: 500;
   }
 
-  .study-icon--labelled .study-icon__label {
+  body:not([data-shell="phone"]) .study-icon--labelled .study-icon__label {
     display: inline;
   }
 }
@@ -2208,7 +2209,8 @@ body[data-shell="phone"] .study-scopes .study-chip {
 
 /* Leaflet's attribution on ONE line (#1056): wrapped, it covered the lower
    half of a phone's map. The bottom-right corner spans the map so the line
-   can be cut with an ellipsis; "Powered by Esri" comes first and stays. */
+   can be cut with an ellipsis; "Powered by Esri" follows Leaflet's short
+   prefix and stays in view, the long source list is what gets cut. */
 .study-place-map .leaflet-bottom.leaflet-right {
   left: 0;
 }

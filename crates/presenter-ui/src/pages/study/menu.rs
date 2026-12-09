@@ -4,8 +4,9 @@
 //! nearest places, the whole list) and O aplikácii (the version). A new rare
 //! control or setting becomes a row here, never a header button.
 //!
-//! The menu sits on the current history entry (`nav::open_menu`), so every
-//! move out of it closes it in place first (`nav::from_menu`).
+//! With places ahead the menu sits on the place's own history entry
+//! (`nav::open_menu`), so Dopredu keeps them; every move out of it closes it in
+//! place first (`nav::from_menu`). Otherwise it is pushed like any sheet.
 
 use leptos::prelude::*;
 use presenter_core::bible::sermon::translation_short_code;
@@ -182,6 +183,7 @@ pub(super) fn MenuSheet(s: Study) -> impl IntoView {
                 <HistoryGroup s=s />
                 <div class="study-menu__group">
                     <div class="study-menu__card">
+                        // The mockup's › is left out: nothing opens here (no dead button).
                         <div class="study-menu__row" data-role="study-menu-about">
                             <span class="study-menu__label">"O aplikácii"</span>
                             <span class="study-menu__sub">
