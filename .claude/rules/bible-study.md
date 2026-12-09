@@ -40,26 +40,37 @@ preparation (the sermon views are in `sermon-prep.md`).
   Obrazovky surface list (those open a new tab). The page is also entered from `/`.
 - **A chapter comes from `GET /bible/study/chapter`, in ONE function** (`api/study.rs::load_chapter`).
   An empty `verses` = this translation lacks it; specs gate it with a URL regex, it has no body.
-- **Every view leads back to the verses in ONE tap, without the history (#966):** the header adds
-  `study-bible` "Biblia" on EVERY view that is not the reader (search, Strong's, compare, sermons,
-  sermon — any sheet open over them too), beside Kázne; it opens `sermon_pane::reading_route` (the
-  last reading place, its saved verse) and drops the sheet. A tab reopened there has no ◀ (owner,
-  2026-11-06; 2026-11-16: "je stale vela miest z ktorych sa neviem vratit do biblie"). Where Biblia
-  shows, the bookmark icon gives way (360 px). A new view gets this for free; `study-back-to-reading.spec.ts`
-  walks every non-reader view from a cold link — add a new view to its list.
+- **The header = ONLY the place ▾, Biblia | Kázne, Záložky, ☰ (#1058, owner-approved mockup
+  `docs/mockups/study-header-v1.html`, 09.12.2026).** Placement follows `/ui/usage` (#913): a rare
+  control or a new setting is a ROW in the ☰ menu (`pages/study/menu.rs`, `s=menu`: Čítanie = text
+  size A−/A+, Preklady, Čítanie nahlas; Kde si bol = Späť / Dopredu / two places / Celá história;
+  O aplikácii = version), never a header button, and never without the owner's OK. The place is a
+  button in the reader (`study-place-open`, focuses the field). The menu is opened and closed by
+  REPLACING the current entry (`nav::open_menu` / `close_menu`, `listed` kept): a push would cut the
+  browser's forward list and Dopredu would never light; every move out of it (`from_menu`,
+  `sheet_from_menu`, `go`, `open_sheet`) closes it in place first, so no entry keeps `s=menu`.
+  Specs reach ◀ ▶ through the menu (`study-navigation.spec.ts` `back()` / `forward()`); a tap on the
+  page after a menu assertion needs `closeMenu()` first (the backdrop takes it).
+- **Every view leads back to the verses in ONE tap, without the history (#966):** the header's
+  Biblia | Kázne switch (`study-bible` / `study-sermons`, `aria-pressed` = where you are: Kázne in the
+  sermon views, Biblia everywhere else) is on EVERY view; Biblia away from the reader opens
+  `sermon_pane::reading_route` (the last reading place, its saved verse) and drops the sheet. A tab
+  reopened there has no ◀ (owner, 2026-11-06; 2026-11-16: "je stale vela miest z ktorych sa neviem
+  vratit do biblie"). A new view gets this for free; `study-back-to-reading.spec.ts` walks every
+  non-reader view from a cold link — add a new view to its list.
   The header sits ABOVE a sheet's backdrop (`.study-head` z-index 9 > `.study-backdrop` 8): a modal
   sheet dims the page but never the header, so Biblia stays tappable (CI found the covered button, a
   `tap()` waiting out 180 s). Sheets never reach the header (phone ≤ 70/86 % from the bottom, ≥ 1024 px
   beside the text); a spec that taps the backdrop to close a sheet taps below y = 48. Strong's book row
   scrolls sideways on purpose — check the header's width, not the whole page.
 - **The URL is the state.** `state::study::StudyRoute::{parse,to_url}`; every view AND sheet has a
-  URL (`s=akcie|historia|pismo|prekladN`), so the system Back closes a sheet. `v=3-12` = the
+  URL (`s=akcie|historia|menu|prekladN`), so the system Back closes a sheet. `v=3-12` = the
   selected verses. Moves go through `pages/study/nav.rs`, never a direct `route.set`.
 - **`StudyHistory` mirrors the browser's list:** `history.state` = `<generation>:<index>`, the list's
   own id and the entry's index. A state of no list or of another one (the tab left the page and came
   back, or Back reached an older list) starts a NEW list at that entry (`nav::start_list`), so ◀ and
   a sheet's ✕, which only walk the list, can never leave the page. A sheet entry is `listed: false`:
-  a step for Back, never a row of the long-press list, never a reason to light ▶. `nav::go` closes a
+  a step for Back, never a row of the history list, never a reason to light ▶. `nav::go` closes a
   sheet in place first and the entry stays unlisted, so Back never lands on a sheet and the place
   is no second row. The list keeps 50; `base` is the browser index of `entries[0]`, and a push after
   going below it rebases there.
