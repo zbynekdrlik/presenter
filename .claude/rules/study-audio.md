@@ -54,7 +54,8 @@ credit), voice **Adrian** for every translation (owner pick).
   the verse sheet; ONE page-level `<audio data-role="study-audio">`, unlocked by a 48 ms silent clip
   INSIDE the tap (iOS refuses a `play()` after an await otherwise); every `play()` promise is awaited
   (an interrupted play would be an unhandled rejection in the console). The player bar replaces the
-  chapter bar while on; `data-reading="now|done"` on the verses of the chapter on screen; the follow
+  chapter bar while on (the bar stays MOUNTED, hidden by `.study[data-player=on]` — a `Show` swap
+  panicked on a view change, see `bible-study.md`); `data-reading="now|done"` on the verses of the chapter on screen; the follow
   scrolls only a verse off screen and pauses 10 s after a pointer/wheel on the text; a text tap while
   that chapter is read jumps there; `ended` → `nav::go` to the next chapter (if the reader is on it)
   and reads from verse 1 (toggle in `s=citanie`, stored `study.audioContinue`). Speed = `playbackRate`
