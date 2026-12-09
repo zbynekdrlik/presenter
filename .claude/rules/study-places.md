@@ -115,7 +115,11 @@ with a Leaflet map, confidence, facts, photo and the other verses. Mockup
   A ring under 16 px at that zoom (an unsure place's 6 km) is drawn as a 16 px `circleMarker`,
   never hidden under the marker (`ring_pixels`); the Jerusalem orientation dot shows only ≥ 0.25°
   away (nearer, the labels overlap at zoom 7). The attribution starts "Powered by Esri" (Esri's
-  basemap attribution guideline). Tooltips get a text node, never an HTML string.
+  basemap attribution guideline). Tooltips get a text node, never an HTML string. **Phone size (#1056, SNV 09.12):** the map is 260 px on a phone (300 px ≥ 1024 px) and Leaflet's
+  attribution stays ONE line (`.leaflet-bottom.leaflet-right { left: 0 }` gives the control a width,
+  then nowrap + ellipsis, 10 px): at 160 px with a wrapped 6-line attribution only Beirut and
+  Damascus showed. Leaflet's own "Leaflet |" prefix comes before "Powered by Esri"; the E2E checks
+  the phrase is inside the line box and the line is < 15 % of the map.
 - **Tap order in `VerseBody`:** a place name wins over a Strong's word (with Čísla on, a KJV place
   word opens the place, not the word sheet) and never also counts as a text tap.
 - **E2E (`study-places.spec.ts`):** tiles and the Wikimedia photo are answered with a blank PNG by

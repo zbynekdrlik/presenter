@@ -325,3 +325,12 @@ forever if it never closes: on 30.11.2026 `quality-check.sh` hung for 10 min wit
 script now starts with `exec </dev/null` (`test_quality_check_stdin.py`). In any other script give `rg`
 a path. The gate takes about 10 s: a run much longer than that is stuck, so look at its child
 processes. Never chain `git push` behind it with `;`: a failed gate must stop the push.
+
+## `quality-check.sh --against` checks COMMITTED files only (#1058)
+
+Its file list is `git diff --name-only "$BASE_REF"...HEAD`: a change still in the working tree is
+not checked at all, and the gate says exit 0. #1058 pushed `state/study.rs` at 1003 lines (hard
+cap 1000) after a green local run made before the code was committed, and lost a CI cycle.
+Commit first, then run the gate, then push. Also check `git show --stat HEAD` after a commit
+whose command was refused by a hook: the `git add` in the refused command never ran, so a retry
+of `git commit` alone commits only what was staged before.
