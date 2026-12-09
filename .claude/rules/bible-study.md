@@ -45,10 +45,16 @@ preparation (the sermon views are in `sermon-prep.md`).
   control or a new setting is a ROW in the ☰ menu (`pages/study/menu.rs`, `s=menu`: Čítanie = text
   size A−/A+, Preklady, Čítanie nahlas; Kde si bol = Späť / Dopredu / two places / Celá história;
   O aplikácii = version), never a header button, and never without the owner's OK. The place is a
-  button in the reader (`study-place-open`, focuses the field). The menu is opened and closed by
-  REPLACING the current entry (`nav::open_menu` / `close_menu`, `listed` kept): a push would cut the
-  browser's forward list and Dopredu would never light; every move out of it (`from_menu`,
-  `sheet_from_menu`, `go`, `open_sheet`) closes it in place first, so no entry keeps `s=menu`.
+  button in the reader (`study-place-open`, focuses the field). `nav::open_menu` has two shapes:
+  with a place AHEAD (and no other sheet) it REPLACES the place's own entry, `listed: true`, because
+  a push would cut the browser's forward list and Dopredu would never light; otherwise it is PUSHED
+  like any sheet (`listed: false`), so the system Back closes it. `listed` on a menu entry is the
+  only mark of the two (`menu_replaced`). A replaced menu closes in place before every move
+  (`from_menu`, `go`, `open_sheet`), and a popstate that lands on a listed `s=menu` entry (system
+  Back left it) strips the sheet (`strip_left_menu`), so no place reopens the menu. Usage roles:
+  the old header "Aa" is now `study-text-smaller` / `study-text-larger` (+ the row `study-text-size`),
+  the place taps split between `study-place` (text) and `study-place-open` (▾ / padding) — add them
+  up when reading `/ui/usage` across 09.12.2026.
   Specs reach ◀ ▶ through the menu (`study-navigation.spec.ts` `back()` / `forward()`); a tap on the
   page after a menu assertion needs `closeMenu()` first (the backdrop takes it).
 - **Every view leads back to the verses in ONE tap, without the history (#966):** the header's
