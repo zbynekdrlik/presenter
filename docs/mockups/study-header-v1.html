@@ -1,0 +1,351 @@
+<!doctype html>
+<html lang="sk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Hlavička štúdia v1</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,400;7..72,500;7..72,650&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+/* House look of docs/mockups; the study page (/ui/study) drawn in its own dark palette (study.css tokens). */
+:root {
+  --bg: #f5f6f8; --surface: #ffffff; --ink: #17202e; --muted: #5a6577; --line: #dde1e8;
+  --accent: #2f5d8a; --accent-soft: #e4ecf5;
+  --s-bg: #0f172a; --s-panel: #1e293b; --s-panel2: #273449; --s-line: #334155; --s-ink: #e2e8f0; --s-muted: #94a3b8;
+  --s-blue: #3b82f6; --s-chip: #1d3a5f; --s-chip-ink: #cfe2ff; --s-num: #7dabf0;
+  --display: "Literata", Georgia, serif;
+  --body: "IBM Plex Sans", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { --bg: #11161f; --surface: #182030; --ink: #e6eaf1; --muted: #9aa5b6; --line: #2a3446; --accent: #8fb5dc; --accent-soft: #1f2d42; color-scheme: dark; }
+}
+:root[data-theme="dark"] { --bg: #11161f; --surface: #182030; --ink: #e6eaf1; --muted: #9aa5b6; --line: #2a3446; --accent: #8fb5dc; --accent-soft: #1f2d42; color-scheme: dark; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--body); font-size: 16px; line-height: 1.6; padding-inline: 16px; padding-block: 0 64px; }
+.wrap { max-width: 1240px; margin: 0 auto; display: flex; flex-direction: column; gap: 40px; }
+.pair { display: flex; flex-wrap: wrap; gap: 28px 40px; align-items: flex-start; }
+.pair > figure { flex: 0 1 300px; }
+.pair > .col { flex: 1 1 520px; min-width: 0; }
+.col { max-width: 780px; display: flex; flex-direction: column; gap: 12px; }
+header.top { padding-block: 40px 0; display: flex; flex-direction: column; gap: 12px; max-width: 780px; }
+.eyebrow { font-size: 13px; color: var(--muted); font-weight: 600; }
+h1 { font-family: var(--display); font-weight: 650; font-size: clamp(30px, 6vw, 44px); line-height: 1.12; margin: 0; text-wrap: balance; }
+h2 { font-family: var(--display); font-weight: 650; font-size: 26px; line-height: 1.2; margin: 0; }
+p { margin: 0; max-width: 72ch; }
+.lede { font-size: 18px; }
+.status { display: inline-flex; font-size: 13px; font-weight: 600; color: var(--accent); background: var(--accent-soft); border-radius: 999px; padding: 4px 12px; width: fit-content; }
+.shots { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(390px, 100%), 1fr)); gap: 28px; align-items: start; }
+figure { margin: 0; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+figcaption { font-size: 14px; color: var(--muted); }
+figcaption b { color: var(--ink); }
+figcaption ul { margin: 6px 0 0; padding-left: 18px; }
+
+/* usage table */
+.tablewrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+table { border-collapse: collapse; width: 100%; font-size: 15px; }
+th, td { text-align: left; vertical-align: top; padding: 9px 14px; border-bottom: 1px solid var(--line); }
+th { font-size: 13px; color: var(--muted); font-weight: 600; }
+td.n { font-variant-numeric: tabular-nums; text-align: right; width: 70px; }
+tr:last-child td { border-bottom: 0; }
+.bar { display: inline-block; height: 8px; border-radius: 4px; background: var(--accent); vertical-align: middle; }
+td.where { color: var(--accent); font-weight: 600; }
+
+/* ---------- phone 390 x 800 ---------- */
+.phone { width: 100%; max-width: 390px; aspect-ratio: 390 / 800; background: var(--s-bg); color: var(--s-ink); border-radius: 32px; border: 8px solid #05080f; display: flex; flex-direction: column; overflow: hidden; position: relative; font-family: var(--body); }
+.phone.small { max-width: 300px; }
+
+/* today's header, drawn as it is */
+.old { display: flex; align-items: center; gap: 2px; min-height: 48px; padding: 0 2px 0 12px; flex: none; }
+.old .t { flex: 1; min-width: 0; font-weight: 600; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.old .i { min-width: 34px; height: 40px; display: grid; place-items: center; border-radius: 8px; font-size: 13px; color: var(--s-ink); }
+.old .i.w { padding: 0 7px; background: var(--s-panel); font-family: Georgia, serif; }
+.old .i.serif { font-family: Georgia, serif; }
+.old .i.off { color: #475569; }
+
+/* the new header */
+.hd { display: flex; align-items: center; gap: 4px; min-height: 52px; padding: 0 2px 0 14px; flex: none; }
+.hd .place { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 4px; min-height: 44px; font-family: var(--display); font-weight: 650; font-size: 19px; white-space: nowrap; }
+.hd .place span { overflow: hidden; text-overflow: ellipsis; }
+.hd .place .car { font-family: var(--body); font-size: 12px; color: var(--s-muted); flex: none; }
+.seg { flex: none; display: flex; padding: 3px; border-radius: 12px; background: var(--s-panel); border: 1px solid var(--s-line); }
+.seg span { min-width: 54px; height: 36px; display: grid; place-items: center; padding: 0 8px; border-radius: 9px; font-size: 14px; font-weight: 600; color: var(--s-muted); }
+.seg span.on { background: var(--s-chip); color: var(--s-chip-ink); }
+.ib { flex: none; width: 44px; height: 44px; display: grid; place-items: center; border-radius: 10px; color: var(--s-ink); }
+.ib svg { width: 22px; height: 22px; }
+.ib.open { background: var(--s-panel2); }
+.ib.lab { width: auto; padding: 0 12px; gap: 8px; display: flex; align-items: center; font-size: 15px; font-weight: 500; }
+
+/* tools row: today's field + translation chips (unchanged) */
+.tools { display: flex; gap: 6px; padding: 2px 12px 8px; flex: none; }
+.field { flex: 1; height: 46px; border-radius: 11px; border: 1.5px solid var(--s-line); background: var(--s-panel); color: var(--s-muted); display: flex; align-items: center; padding: 0 12px; font-size: 16px; }
+.fav { min-width: 44px; height: 46px; border-radius: 11px; border: 1px solid var(--s-line); background: var(--s-panel); display: grid; place-items: center; font-size: 14px; font-weight: 600; padding: 0 4px; }
+.fav.on { background: var(--s-blue); border-color: var(--s-blue); color: #fff; }
+.fav.menu { color: var(--s-muted); }
+
+.text { border-top: 1px solid var(--s-panel); padding: 14px 16px 0 0; font-family: var(--display); font-size: 18px; line-height: 1.6; flex: 1; overflow: hidden; }
+.v { display: flex; padding: 2px 0 6px; }
+.v b { flex: none; width: 40px; padding: 5px 8px 0 0; text-align: right; font-family: var(--body); font-size: 13px; font-weight: 600; color: var(--s-num); line-height: 18px; }
+.v p { flex: 1; min-width: 0; margin: 0; max-width: none; }
+.v.sel { background: rgba(59,130,246,.18); box-shadow: inset 3px 0 0 var(--s-blue); }
+.v.sel b { color: #fff; }
+.ph { display: inline-block; height: 11px; border-radius: 6px; background: #1e293b; vertical-align: middle; }
+.cbar { flex: none; display: flex; gap: 6px; padding: 8px 10px 14px; border-top: 1px solid var(--s-line); }
+.cbar span { flex: 1; height: 44px; border-radius: 10px; background: var(--s-panel); display: grid; place-items: center; font-size: 14px; color: var(--s-ink); }
+.cbar span.mid { flex: 1.2; }
+
+/* sheets (study-sheet: panel-2, 18 px top corners) */
+.dim { position: absolute; inset: 52px 0 0 0; background: rgba(2,6,23,.55); }
+.sheet { position: absolute; left: 0; right: 0; bottom: 0; max-height: calc(100% - 52px); background: var(--s-panel2); border-top: 1px solid var(--s-line); border-radius: 18px 18px 0 0; box-shadow: 0 -12px 32px rgba(2,6,23,.5); padding: 6px 0 16px; display: flex; flex-direction: column; }
+.grab { width: 40px; height: 4px; border-radius: 2px; background: #475569; margin: 4px auto 8px; }
+.sh-head { display: flex; align-items: center; padding: 0 6px 6px 18px; }
+.sh-head h3 { flex: 1; margin: 0; font-family: var(--display); font-weight: 650; font-size: 18px; }
+.sh-head .x { width: 44px; height: 44px; display: grid; place-items: center; color: var(--s-muted); font-size: 18px; }
+.grp { padding: 0 14px; }
+.grp + .grp { margin-top: 14px; }
+.sheet.menu { top: 52px; overflow: hidden; }
+.grp h4 { margin: 0 4px 6px; font-size: 13px; font-weight: 600; color: var(--s-muted); }
+.card { background: var(--s-panel); border-radius: 12px; overflow: hidden; }
+.row { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 0 14px; font-size: 16px; }
+.row + .row { border-top: 1px solid var(--s-line); }
+.row .lbl { flex: 1; min-width: 0; white-space: nowrap; }
+.row .sub { color: var(--s-muted); font-size: 14px; }
+.row .chev { color: var(--s-muted); font-size: 18px; }
+.row.small { min-height: 46px; font-size: 15px; }
+.row .when { color: var(--s-muted); font-size: 13px; }
+.step { display: flex; align-items: center; border: 1px solid var(--s-line); border-radius: 10px; overflow: hidden; }
+.step span { height: 40px; min-width: 44px; display: grid; place-items: center; font-family: Georgia, serif; }
+.step span.val { min-width: 76px; font-family: var(--body); font-size: 14px; border-inline: 1px solid var(--s-line); }
+.step span.a1 { font-size: 14px; } .step span.a2 { font-size: 20px; }
+.hist-nav { display: flex; gap: 8px; padding: 10px 14px; }
+.hist-nav span { flex: 1; height: 44px; border-radius: 10px; background: var(--s-panel2); display: grid; place-items: center; font-size: 15px; }
+.hist-nav span.off { color: #64748b; }
+.foot { margin-top: 12px; padding: 0 18px; font-size: 13px; color: var(--s-muted); }
+
+/* verse sheet */
+.hint { padding: 0 18px 8px; font-size: 14px; color: var(--s-muted); }
+.range { display: flex; gap: 8px; align-items: center; padding: 0 14px 10px; }
+.range .cnt { flex: 1; font-size: 15px; padding-left: 4px; }
+.range span.b { height: 44px; padding: 0 14px; border-radius: 10px; background: var(--s-panel); display: grid; place-items: center; font-size: 15px; }
+.prim { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; padding: 0 14px; }
+.prim span { min-height: 72px; border-radius: 12px; background: var(--s-blue); color: #fff; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; font-size: 14px; font-weight: 600; text-align: center; padding: 6px 4px; line-height: 1.2; }
+.prim svg { width: 22px; height: 22px; }
+.rare { margin: 10px 14px 0; }
+
+/* ---------- desktop 1280 ---------- */
+.desk { width: 100%; aspect-ratio: 1280 / 760; background: var(--s-bg); color: var(--s-ink); border: 8px solid #05080f; border-radius: 14px; overflow: hidden; display: flex; flex-direction: column; font-family: var(--body); position: relative; }
+.desk .hd { padding: 0 10px 0 24px; min-height: 60px; gap: 8px; }
+.desk .hd .place { font-size: 22px; }
+.desk .body { flex: 1; display: flex; min-height: 0; border-top: 1px solid var(--s-panel); }
+.desk .main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+.desk .tools { max-width: 760px; width: 100%; margin: 10px auto 0; padding: 0 16px 8px; }
+.desk .text { border-top: 0; max-width: 760px; margin: 0 auto; width: 100%; font-size: 19px; }
+.desk .cbar { max-width: 760px; width: 100%; margin: 0 auto; border-top: 0; }
+.side { width: 360px; flex: none; background: var(--s-panel2); border-left: 1px solid var(--s-line); padding-top: 10px; overflow: hidden; }
+@media (max-width: 760px) { .desk { aspect-ratio: auto; height: 640px; } .side { display: none; } }
+footer.note { font-size: 13px; color: var(--muted); max-width: 90ch; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <span class="eyebrow">Presenter · štúdium /ui/study · #1058</span>
+  <h1>Hore len to, čo pastor naozaj používa</h1>
+  <p class="lede">Hlavička ukáže miesto v Biblii, prepínač Biblia / Kázne, Záložky a ☰. Veľkosť písma, Späť / Dopredu, čítanie nahlas, preklady a verzia sa presunú do menu ☰ — tam pribudne aj všetko nové. V ponuke verša idú akcie v poradí, ako ich používaš.</p>
+  <span class="status">Návrh na schválenie · nič z toho ešte nie je v aplikácii</span>
+</header>
+
+<div class="pair">
+<section class="col">
+  <h2>Kam čo ide — podľa počítadiel za 30 dní</h2>
+  <p>Počty sú ťuknutia na SNV (telefón + počítač) z <code>GET /ui/usage</code>, 09.12.2026.</p>
+  <div class="tablewrap">
+    <table>
+      <tr><th>Ovládanie</th><th>Ťuknutia</th><th></th><th>Nové miesto</th></tr>
+      <tr><td>Záložky</td><td class="n">79</td><td><span class="bar" style="width:158px"></span></td><td class="where">hlavička</td></tr>
+      <tr><td>Biblia</td><td class="n">25</td><td><span class="bar" style="width:50px"></span></td><td class="where">hlavička (prepínač)</td></tr>
+      <tr><td>Kázne</td><td class="n">24</td><td><span class="bar" style="width:48px"></span></td><td class="where">hlavička (prepínač)</td></tr>
+      <tr><td>Aa veľkosť písma</td><td class="n">8</td><td><span class="bar" style="width:16px"></span></td><td>menu ☰</td></tr>
+      <tr><td>◀ Späť</td><td class="n">2</td><td><span class="bar" style="width:4px"></span></td><td>menu ☰ (aj systémové gesto späť)</td></tr>
+      <tr><td>▶ Dopredu</td><td class="n">1</td><td><span class="bar" style="width:2px"></span></td><td>menu ☰</td></tr>
+    </table>
+  </div>
+</section>
+  <figure>
+    <div class="phone small">
+      <div class="old"><span class="t">Rimanom 8</span><span class="i w">Kázne</span><span class="i"><svg viewBox="0 0 24 24" width="20" height="20"><path d="M6 3h12v18l-6-4.5L6 21z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg></span><span class="i">◀</span><span class="i off">▶</span><span class="i serif">Aa</span></div>
+      <div class="tools"><span class="field">Hľadať</span><span class="fav on">SEB</span><span class="fav">ROH</span><span class="fav menu">▾</span></div>
+      <div class="text">
+        <div class="v"><b>26</b><p><span class="ph" style="width:86%"></span> <span class="ph" style="width:70%"></span></p></div>
+        <div class="v"><b>27</b><p><span class="ph" style="width:90%"></span> <span class="ph" style="width:44%"></span></p></div>
+        <div class="v"><b>28</b><p><span class="ph" style="width:80%"></span> <span class="ph" style="width:62%"></span></p></div>
+      </div>
+    </div>
+    <figcaption><b>Dnes.</b> Šesť ovládaní v rade: Kázne, Záložky, ◀, ▶, Aa. Späť a Dopredu (spolu 3 ťuknutia) a Aa (8) zaberajú viac miesta než Záložky (79).</figcaption>
+  </figure>
+</div>
+
+<div class="shots">
+
+  <figure>
+    <div class="phone">
+      <div class="hd">
+        <span class="place"><span>Rimanom 8</span><span class="car">▾</span></span>
+        <span class="seg"><span class="on">Biblia</span><span>Kázne</span></span>
+        <span class="ib" title="Záložky"><svg viewBox="0 0 24 24"><path d="M6 3h12v18l-6-4.5L6 21z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg></span>
+        <span class="ib" title="Menu"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span>
+      </div>
+      <div class="tools"><span class="field">Hľadať</span><span class="fav on">SEB</span><span class="fav">ROH</span><span class="fav menu">▾</span></div>
+      <div class="text">
+        <div class="v"><b>26</b><p>Podobne aj Duch prichádza na pomoc našej slabosti.</p></div>
+        <div class="v"><b>27</b><p><span class="ph" style="width:92%"></span> <span class="ph" style="width:76%"></span> <span class="ph" style="width:40%"></span></p></div>
+        <div class="v"><b>28</b><p>Vieme, že tým, čo milujú Boha, všetko slúži na dobré.</p></div>
+        <div class="v"><b>29</b><p><span class="ph" style="width:88%"></span> <span class="ph" style="width:64%"></span></p></div>
+        <div class="v"><b>30</b><p><span class="ph" style="width:84%"></span> <span class="ph" style="width:72%"></span> <span class="ph" style="width:30%"></span></p></div>
+        <div class="v"><b>31</b><p><span class="ph" style="width:90%"></span> <span class="ph" style="width:50%"></span></p></div>
+      </div>
+      <div class="cbar"><span>◀ kap. 7</span><span class="mid">Porovnať</span><span>kap. 9 ▶</span></div>
+    </div>
+    <figcaption><b>1. Nová hlavička (telefón 390 px).</b>
+      <ul>
+        <li><b>Rimanom 8 ▾</b> — ťuknutie dá kurzor do poľa Hľadať, napíšeš iné miesto.</li>
+        <li><b>Biblia | Kázne</b> — prepínač vždy na tom istom mieste, svieti, kde práve si. Dole nie sú záložky (tab bar), lebo spodok drží pás kapitol ◀ kap. 7 · Porovnať · kap. 9 ▶ a dva pásy by zobrali text.</li>
+        <li><b>Záložky</b> a <b>☰</b> — 44 × 44 px. Riadok Hľadať + preklady a pás kapitol ostávajú ako dnes.</li>
+      </ul>
+    </figcaption>
+  </figure>
+
+  <figure>
+    <div class="phone">
+      <div class="hd">
+        <span class="place"><span>Rimanom 8</span><span class="car">▾</span></span>
+        <span class="seg"><span class="on">Biblia</span><span>Kázne</span></span>
+        <span class="ib"><svg viewBox="0 0 24 24"><path d="M6 3h12v18l-6-4.5L6 21z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg></span>
+        <span class="ib open"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span>
+      </div>
+      <div class="tools"><span class="field">Hľadať</span><span class="fav on">SEB</span><span class="fav">ROH</span><span class="fav menu">▾</span></div>
+      <div class="text"><div class="v"><b>26</b><p>Podobne aj Duch prichádza na pomoc našej slabosti.</p></div></div>
+      <div class="dim"></div>
+      <div class="sheet menu">
+        <div class="grab"></div>
+        <div class="sh-head"><h3>Menu</h3><span class="x">✕</span></div>
+        <div class="grp">
+          <h4>Čítanie</h4>
+          <div class="card">
+            <div class="row"><span class="lbl">Veľkosť písma</span><span class="step"><span class="a1">A−</span><span class="val">Stredné</span><span class="a2">A+</span></span></div>
+            <div class="row"><span class="lbl">Preklady</span><span class="sub">SEB</span><span class="chev">›</span></div>
+            <div class="row"><span class="lbl">Čítanie nahlas</span><span class="sub">Adrian · 1,0×</span><span class="chev">›</span></div>
+          </div>
+        </div>
+        <div class="grp">
+          <h4>Kde si bol</h4>
+          <div class="card">
+            <div class="hist-nav"><span>◀ Späť</span><span class="off">Dopredu ▶</span></div>
+            <div class="row small"><span class="lbl">Ján 3</span><span class="chev">›</span></div>
+            <div class="row small"><span class="lbl">Žalm 23</span><span class="chev">›</span></div>
+            <div class="row small"><span class="lbl">Celá história</span><span class="chev">›</span></div>
+          </div>
+        </div>
+        <div class="grp">
+          <div class="card"><div class="row"><span class="lbl">O aplikácii</span><span class="sub">v0.4.430</span><span class="chev">›</span></div></div>
+        </div>
+      </div>
+    </div>
+    <figcaption><b>2. Menu ☰ otvorené.</b> Spodný panel ako ostatné panely štúdia (dosiahne ho palec); ☰ sa zmení na ✕.
+      <ul>
+        <li><b>Čítanie:</b> veľkosť písma priamo tu (Menšie / Stredné / Väčšie), Preklady otvoria dnešný zoznam všetkých prekladov, Čítanie nahlas otvorí dnešné nastavenie Počúvanie (rýchlosť, hlas Adrian, ďalšia kapitola).</li>
+        <li><b>Kde si bol:</b> Späť / Dopredu a posledné dve miesta; Celá história = dnešný zoznam „Kde si bol“.</li>
+        <li><b>O aplikácii:</b> verzia. Každá nová funkcia či nastavenie pribudne ako riadok do jednej z týchto skupín, nie do hlavičky.</li>
+      </ul>
+    </figcaption>
+  </figure>
+
+  <figure>
+    <div class="phone">
+      <div class="hd">
+        <span class="place"><span>Rimanom 8</span><span class="car">▾</span></span>
+        <span class="seg"><span class="on">Biblia</span><span>Kázne</span></span>
+        <span class="ib"><svg viewBox="0 0 24 24"><path d="M6 3h12v18l-6-4.5L6 21z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg></span>
+        <span class="ib"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span>
+      </div>
+      <div class="tools"><span class="field">Hľadať</span><span class="fav on">SEB</span><span class="fav">ROH</span><span class="fav menu">▾</span></div>
+      <div class="text">
+        <div class="v"><b>27</b><p><span class="ph" style="width:92%"></span> <span class="ph" style="width:46%"></span></p></div>
+        <div class="v sel"><b>28</b><p>Vieme, že tým, čo milujú Boha, všetko slúži na dobré.</p></div>
+      </div>
+      <div class="sheet">
+        <div class="grab"></div>
+        <div class="sh-head"><h3>Rimanom 8:28</h3><span class="x">✕</span></div>
+        <p class="hint">Ťukni na ďalší verš v texte — výber sa po neho rozšíri.</p>
+        <div class="range"><span class="cnt">1 verš</span><span class="b">− verš</span><span class="b">+ verš</span></div>
+        <div class="prim">
+          <span><svg viewBox="0 0 24 24"><path d="M6 3h12v18l-6-4.5L6 21z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>Uložiť záložku</span>
+          <span><svg viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3" fill="none" stroke="currentColor" stroke-width="2"/></svg>Kopírovať</span>
+          <span><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>Pridať do kázne</span>
+        </div>
+        <div class="card rare">
+          <div class="row"><span class="lbl">Porovnať</span><span class="chev">›</span></div>
+          <div class="row"><span class="lbl">Krížové odkazy (7)</span><span class="chev">›</span></div>
+          <div class="row"><span class="lbl">▶ Počúvať</span><span class="sub">od verša 28</span></div>
+        </div>
+      </div>
+    </div>
+    <figcaption><b>3. Ponuka verša, poradie podľa používania.</b> Hore tri veľké modré tlačidlá: <b>Uložiť záložku</b> (22), <b>Kopírovať</b> (18), <b>Pridať do kázne</b> (13). Pod nimi zoznam zriedkavých: Porovnať (5), Krížové odkazy (5), <b>▶ Počúvať</b> (2) posledné. Uložiť záložku uloží vybrané verše do „Kde som skončil“ ako dnešné „Pridať záložku“ v Záložkách.</figcaption>
+  </figure>
+</div>
+
+<figure>
+  <div class="desk">
+    <div class="hd">
+      <span class="place"><span>Rimanom 8</span><span class="car">▾</span></span>
+      <span class="seg"><span class="on">Biblia</span><span>Kázne</span></span>
+      <span class="ib lab"><svg viewBox="0 0 24 24" width="20" height="20"><path d="M6 3h12v18l-6-4.5L6 21z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>Záložky</span>
+      <span class="ib open"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span>
+    </div>
+    <div class="body">
+      <div class="main">
+        <div class="tools"><span class="field">Odkaz, slová alebo G26…</span><span class="fav on">SEB</span><span class="fav">ROH</span><span class="fav">KJV</span><span class="fav menu">▾</span></div>
+        <div class="text">
+          <div class="v"><b>26</b><p>Podobne aj Duch prichádza na pomoc našej slabosti. Veď nevieme, za čo sa máme modliť, ako treba.</p></div>
+          <div class="v"><b>27</b><p><span class="ph" style="width:94%"></span> <span class="ph" style="width:58%"></span></p></div>
+          <div class="v"><b>28</b><p>Vieme, že tým, čo milujú Boha, všetko slúži na dobré, tým, čo sú povolaní podľa jeho rozhodnutia.</p></div>
+          <div class="v"><b>29</b><p><span class="ph" style="width:90%"></span> <span class="ph" style="width:82%"></span> <span class="ph" style="width:36%"></span></p></div>
+          <div class="v"><b>30</b><p><span class="ph" style="width:88%"></span> <span class="ph" style="width:66%"></span></p></div>
+          <div class="v"><b>31</b><p><span class="ph" style="width:92%"></span> <span class="ph" style="width:48%"></span></p></div>
+        </div>
+        <div class="cbar"><span>◀ kap. 7</span><span class="mid">Porovnať</span><span>kap. 9 ▶</span></div>
+      </div>
+      <aside class="side">
+        <div class="sh-head"><h3>Menu</h3><span class="x">✕</span></div>
+        <div class="grp">
+          <h4>Čítanie</h4>
+          <div class="card">
+            <div class="row"><span class="lbl">Veľkosť písma</span><span class="step"><span class="a1">A−</span><span class="val">Stredné</span><span class="a2">A+</span></span></div>
+            <div class="row"><span class="lbl">Preklady</span><span class="sub">SEB</span><span class="chev">›</span></div>
+            <div class="row"><span class="lbl">Čítanie nahlas</span><span class="sub">Adrian · 1,0×</span><span class="chev">›</span></div>
+          </div>
+        </div>
+        <div class="grp">
+          <h4>Kde si bol</h4>
+          <div class="card">
+            <div class="hist-nav"><span>◀ Späť</span><span class="off">Dopredu ▶</span></div>
+            <div class="row small"><span class="lbl">Ján 3</span><span class="chev">›</span></div>
+            <div class="row small"><span class="lbl">Žalm 23</span><span class="chev">›</span></div>
+            <div class="row small"><span class="lbl">Celá história</span><span class="chev">›</span></div>
+          </div>
+        </div>
+        <div class="grp">
+          <div class="card"><div class="row"><span class="lbl">O aplikácii</span><span class="sub">v0.4.430</span><span class="chev">›</span></div></div>
+        </div>
+      </aside>
+    </div>
+  </div>
+  <figcaption><b>4. Počítač 1280 px, menu otvorené.</b> Rovnaká hlavička: miesto vľavo, vpravo Biblia | Kázne, Záložky (tu aj s nápisom, miesta je dosť) a ☰. Menu má rovnaký obsah ako na telefóne a stojí vpravo vedľa textu ako dnešné panely na širokej obrazovke — text sa nezakryje. Ponuka verša na počítači stojí na tom istom mieste s poradím z obrázka 3.</figcaption>
+</figure>
+
+<footer class="note">Všetko na obrázkoch je to, čo aplikácia po schválení urobí presne tak: v hlavičke nič ďalšie, v menu len tieto riadky. Verzia v menu je príklad (dnes v0.4.429). V Kázňach ostáva hlavička rovnaká, svieti v nej Kázne; názov je ako dnes („Štúdium“).</footer>
+
+</div>
+</body>
+</html>
