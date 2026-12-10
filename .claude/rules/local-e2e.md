@@ -68,3 +68,7 @@ before the push (one CI cycle is ~25 min).
   `git merge` rewrites source mtimes after your release build. When the importer itself did not change
   (`git diff --stat <base> HEAD -- crates/presenter-importer` empty), `touch target/release/import_propresenter
   target/release/ingest_bibles` before the run (#852 C4).
+- **A spec that needs two of the machine's own LAN addresses (#1062 announce)**: the GitHub-hosted
+  e2e runner has one NIC, so `pipeline.yml` adds a dummy `e2e-lan0` with `192.0.2.10/32` before the
+  Playwright step. Locally, a box with one NIC needs the same three `ip` lines (sudo) or the spec
+  fails loudly — never skip it.
