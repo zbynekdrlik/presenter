@@ -35,7 +35,7 @@ use crate::components::stream::StreamContext;
 use crate::ws::stream::{self, StreamWsState, TimersReceipt};
 
 mod preview_layers;
-use preview_layers::{layer_scenes, PreviewForce};
+use preview_layers::{forced_top_overlay, layer_scenes, move_overlay_to_top, PreviewForce};
 
 /// Countdown re-derivation cadence (smooth ticking between server `Timers`
 /// pushes). 250 ms is well under one second so the displayed value never lags a
@@ -466,6 +466,11 @@ pub fn StreamOutputPage(slug: String) -> impl IntoView {
 
             if added_base {
                 sort_layers_base_first(layers);
+            }
+            // #1071: an overlay turned on live while the preview runs is pushed
+            // last; the overlay being edited stays the top layer.
+            if let Some(top) = forced_top_overlay(&force, &overlay_scenes) {
+                layers.update(|ls| move_overlay_to_top(ls, top, |l| (l.scene.id, l.leaving)));
             }
         });
     }

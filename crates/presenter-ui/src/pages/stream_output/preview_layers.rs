@@ -52,6 +52,30 @@ pub(super) fn layer_scenes(
     (base, overlays)
 }
 
+/// The overlay scene the preview forces on top (`scene=` naming an overlay),
+/// when [`layer_scenes`] put it there.
+pub(super) fn forced_top_overlay(force: &PreviewForce, overlays: &[StreamSceneDef]) -> Option<i64> {
+    let top = overlays.last()?.id;
+    (force.scene == Some(top)).then_some(top)
+}
+
+/// Move the (non-leaving) layer of scene `top` to the end of the list = the top
+/// of the stack. Untouched when it is already last, so a reconcile that changed
+/// nothing never re-inserts a DOM node. `key` reads `(scene id, leaving)`.
+pub(super) fn move_overlay_to_top<T>(
+    layers: &mut Vec<T>,
+    top: i64,
+    key: impl Fn(&T) -> (i64, bool),
+) {
+    let Some(pos) = layers.iter().position(|l| key(l) == (top, false)) else {
+        return;
+    };
+    if pos + 1 != layers.len() {
+        let layer = layers.remove(pos);
+        layers.push(layer);
+    }
+}
+
 fn scene_of_kind(def: &StreamOutputDef, id: i64, kind: SceneKind) -> Option<StreamSceneDef> {
     def.scenes
         .iter()
@@ -162,6 +186,33 @@ mod tests {
         };
         let got = layer_scenes(&snv_def(), &force, Some(11), &[]);
         assert_eq!(ids(&got), (Some(11), vec![19, 12]));
+    }
+
+    /// Review finding: an overlay turned on live while the preview of an
+    /// overlay scene runs must not cover the scene being edited.
+    #[test]
+    fn the_edited_overlay_is_moved_back_on_top() {
+        let force = PreviewForce {
+            scene: Some(12),
+            overlays: None,
+        };
+        let (_, overlays) = layer_scenes(&snv_def(), &force, Some(11), &[19]);
+        assert_eq!(forced_top_overlay(&force, &overlays), Some(12));
+        assert_eq!(
+            forced_top_overlay(&PreviewForce::default(), &overlays),
+            None
+        );
+
+        // (scene id, leaving): base 11, the edited 12, then 19 pushed later.
+        let mut layers = vec![(11, false), (12, false), (19, false)];
+        move_overlay_to_top(&mut layers, 12, |l| *l);
+        assert_eq!(layers, vec![(11, false), (19, false), (12, false)]);
+        // Already on top: nothing moves. A leaving copy is never the one moved.
+        move_overlay_to_top(&mut layers, 12, |l| *l);
+        assert_eq!(layers, vec![(11, false), (19, false), (12, false)]);
+        let mut layers = vec![(12, true), (19, false)];
+        move_overlay_to_top(&mut layers, 12, |l| *l);
+        assert_eq!(layers, vec![(12, true), (19, false)]);
     }
 
     #[test]

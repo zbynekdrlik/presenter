@@ -135,35 +135,12 @@ async fn serve_asset(
     State(state): State<AppState>,
     Path(id): Path<i64>,
 ) -> Result<Response, AppError> {
-    // Missing row → RepositoryError::NotFound → 404 (central mapping).
-    let asset = state.repository().get_stream_asset(id).await?;
-    let ext = ext_for_mime(&asset.mime)
-        .ok_or_else(|| AppError::not_found("asset has an unknown media type"))?;
-
-    let bytes = state
-        .asset_store()
-        .read(&asset.sha256, ext)
-        .await
-        .map_err(|e| AppError::internal(format!("failed to read asset bytes: {e}")))?
-        .ok_or_else(|| AppError::not_found("asset file not found"))?;
-
-    let content_type = HeaderValue::from_str(&asset.mime)
-        .unwrap_or_else(|_| HeaderValue::from_static("image/png"));
-    let mut response = (StatusCode::OK, Body::from(bytes)).into_response();
-    let headers = response.headers_mut();
-    headers.insert(header::CONTENT_TYPE, content_type);
-    headers.insert(
-        header::CACHE_CONTROL,
+    let (asset, _ext, bytes) = load_asset_bytes(&state, id).await?;
+    Ok(image_response(
+        &asset.mime,
+        bytes,
         HeaderValue::from_static("public, max-age=31536000, immutable"),
-    );
-    // Defense-in-depth for a route that streams user-uploaded bytes: even though
-    // the content-type is magic-byte-derived and restricted to image/*, tell the
-    // browser never to MIME-sniff the body.
-    headers.insert(
-        header::X_CONTENT_TYPE_OPTIONS,
-        HeaderValue::from_static("nosniff"),
-    );
-    Ok(response)
+    ))
 }
 
 /// `GET /stream/assets/{id}/download` (#1071) — the stored bytes as a file
@@ -174,6 +151,28 @@ async fn download_asset(
     State(state): State<AppState>,
     Path(id): Path<i64>,
 ) -> Result<Response, AppError> {
+    let (asset, ext, bytes) = load_asset_bytes(&state, id).await?;
+    tracing::info!(
+        asset_id = id,
+        size_bytes = bytes.len(),
+        "stream asset downloaded"
+    );
+    let disposition = HeaderValue::from_str(&attachment_disposition(&asset.original_filename, ext))
+        .unwrap_or_else(|_| HeaderValue::from_static("attachment"));
+    let mut response = image_response(&asset.mime, bytes, HeaderValue::from_static("no-cache"));
+    response
+        .headers_mut()
+        .insert(header::CONTENT_DISPOSITION, disposition);
+    Ok(response)
+}
+
+/// The asset row, its file extension and its stored bytes. Missing row →
+/// `RepositoryError::NotFound` → 404 (central mapping); an unknown media type or
+/// a missing file → 404; an unreadable file → 500.
+async fn load_asset_bytes(
+    state: &AppState,
+    id: i64,
+) -> Result<(StreamAsset, &'static str, Vec<u8>), AppError> {
     let asset = state.repository().get_stream_asset(id).await?;
     let ext = ext_for_mime(&asset.mime)
         .ok_or_else(|| AppError::not_found("asset has an unknown media type"))?;
@@ -183,46 +182,51 @@ async fn download_asset(
         .await
         .map_err(|e| AppError::internal(format!("failed to read asset bytes: {e}")))?
         .ok_or_else(|| AppError::not_found("asset file not found"))?;
-    tracing::info!(
-        asset_id = id,
-        size_bytes = bytes.len(),
-        "stream asset downloaded"
-    );
+    Ok((asset, ext, bytes))
+}
 
-    let content_type = HeaderValue::from_str(&asset.mime)
+/// A 200 with the stored image bytes, their media type and the given cache
+/// policy. Defense-in-depth for a route that streams user-uploaded bytes: even
+/// though the content-type is magic-byte-derived and restricted to image/*,
+/// the browser is told never to MIME-sniff the body.
+fn image_response(mime: &str, bytes: Vec<u8>, cache: HeaderValue) -> Response {
+    let content_type = HeaderValue::from_str(mime)
         .unwrap_or_else(|_| HeaderValue::from_static("application/octet-stream"));
-    let disposition = HeaderValue::from_str(&attachment_disposition(&asset.original_filename, ext))
-        .unwrap_or_else(|_| HeaderValue::from_static("attachment"));
     let mut response = (StatusCode::OK, Body::from(bytes)).into_response();
     let headers = response.headers_mut();
     headers.insert(header::CONTENT_TYPE, content_type);
-    headers.insert(header::CONTENT_DISPOSITION, disposition);
-    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
+    headers.insert(header::CACHE_CONTROL, cache);
     headers.insert(
         header::X_CONTENT_TYPE_OPTIONS,
         HeaderValue::from_static("nosniff"),
     );
-    Ok(response)
+    response
 }
 
 /// `Content-Disposition: attachment` for a user-supplied filename (RFC 6266):
 /// a plain-ASCII `filename` fallback (anything outside printable ASCII, a quote,
 /// a backslash or a path separator becomes `_`) plus the exact UTF-8 name in
 /// `filename*` (RFC 5987 percent-encoding), so "Účet č.1.png" keeps its
-/// diacritics in every current browser. An empty name becomes `obrazok.<ext>`.
+/// diacritics in every current browser. An empty name becomes `obrazok.<ext>`;
+/// a name whose extension is not the stored image's gets `.<ext>` appended. A
+/// `%` never reaches the fallback (some agents percent-decode `filename`).
 pub(crate) fn attachment_disposition(original: &str, ext: &str) -> String {
     // Only the last path segment: an upload from an old browser may carry a
     // full client path ("C:\\fakepath\\x.png").
     let name = original.rsplit(['/', '\\']).next().unwrap_or("").trim();
     let name = if name.is_empty() {
         format!("obrazok.{ext}")
-    } else {
+    } else if has_image_extension(name, ext) {
         name.to_string()
+    } else {
+        // The bytes are the stored image whatever the uploaded name said: a
+        // saved "x.html" or "x" must not open as something else.
+        format!("{name}.{ext}")
     };
     let fallback: String = name
         .chars()
         .map(|c| match c {
-            ' ' | '!' | '#'..='[' | ']'..='~' if c != '/' => c,
+            ' ' | '!' | '#'..='[' | ']'..='~' if c != '/' && c != '%' => c,
             _ => '_',
         })
         .collect();
@@ -235,6 +239,16 @@ pub(crate) fn attachment_disposition(original: &str, ext: &str) -> String {
         }
     }
     format!("attachment; filename=\"{fallback}\"; filename*=UTF-8''{encoded}")
+}
+
+/// Does `name` already end in the extension of the stored image (`jpg` and
+/// `jpeg` alike, any case)?
+fn has_image_extension(name: &str, ext: &str) -> bool {
+    let Some((_, have)) = name.rsplit_once('.') else {
+        return false;
+    };
+    let have = have.to_ascii_lowercase();
+    have == ext || (ext == "jpg" && have == "jpeg")
 }
 
 /// `DELETE /stream/assets/{id}` — delete the row (repository guard ⇒ `409` with

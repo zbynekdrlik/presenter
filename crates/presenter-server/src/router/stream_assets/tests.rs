@@ -422,3 +422,27 @@ fn attachment_disposition_keeps_the_header_safe() {
         "attachment; filename=\"obrazok.png\"; filename*=UTF-8''obrazok.png"
     );
 }
+
+/// Review finding (#1071): the saved file always ends in the stored image's
+/// extension, and a `%` never reaches the quoted fallback.
+#[test]
+fn attachment_disposition_forces_the_image_extension() {
+    use super::attachment_disposition;
+    assert_eq!(
+        attachment_disposition("evil.html", "png"),
+        "attachment; filename=\"evil.html.png\"; filename*=UTF-8''evil.html.png"
+    );
+    assert_eq!(
+        attachment_disposition("README", "webp"),
+        "attachment; filename=\"README.webp\"; filename*=UTF-8''README.webp"
+    );
+    // jpg and jpeg are one type, any case.
+    assert_eq!(
+        attachment_disposition("Foto.JPEG", "jpg"),
+        "attachment; filename=\"Foto.JPEG\"; filename*=UTF-8''Foto.JPEG"
+    );
+    assert_eq!(
+        attachment_disposition("100%.png", "png"),
+        "attachment; filename=\"100_.png\"; filename*=UTF-8''100%25.png"
+    );
+}

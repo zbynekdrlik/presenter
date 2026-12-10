@@ -141,6 +141,7 @@ test("the preview shows an off-air overlay scene being edited", async ({ page })
 
   // The real output (no preview) is untouched: the off-air overlay stays off.
   const output = await page.context().newPage();
+  attachEditorConsoleCollector(output, errors);
   await output.goto(`${baseURL}/stream/stream`);
   await expect(
     output.locator(`[data-role="stream-scene"][data-scene-id="${liveOverlay}"]`),
