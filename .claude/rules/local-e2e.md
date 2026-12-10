@@ -52,7 +52,11 @@ before the push (one CI cycle is ~25 min).
   untracked, not ignored, and the worktree guard refuses a shell `rm`/`unlink` of a link that
   resolves into the main checkout, so use `python3 -c "import os; os.unlink('<worktree>/node_modules')"`.
   A cold worktree needs its own release build (~25 min on a shared dev2); start `build-ui.sh` and the
-  release build in the background while the unit tests run.
+  release build in the background while the unit tests run — but NOT `cargo test --lib` in
+  `crates/presenter-ui` while its `trunk` build runs (same target dir), and not right after copying a
+  lane's UI target: both left `E0463 can't find crate for presenter_core` (#1070); fix with
+  `cargo clean -p presenter-core` in `crates/presenter-ui`, then test again. UI sources edited while
+  `build-ui.sh` runs are NOT in its dist: run it again after the edit.
 - **Warm a cold worktree from a finished lane (#1067):** `cp -a <done lane>/target target` and
   `cp -a <done lane>/crates/presenter-ui/target crates/presenter-ui/target` (11 GB, ~16 s on dev2):
   only the workspace crates rebuild, and that lane's `target/release` binary is the BASE build for a

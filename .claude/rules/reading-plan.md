@@ -118,4 +118,8 @@ the Gospel named above every passage, MIL, read aloud.
   `folder-passages[data-state]` (the texts). **Listen rule (both lists):** a translation the page
   cannot read aloud (the NLT, no key) is SKIPPED (`reading_plan::readable_items`) with the note
   `<prefix>-listen-skipped`; the button is off with its reason only when nothing is left. E2E:
-  `study-bookmark-reading.spec.ts` (fake Soniox; folders + bookmarks made over the API).
+  `study-bookmark-reading.spec.ts` (fake Soniox; folders + bookmarks made over the API). A
+  one-verse range lasts 0.72 s with the fake: never `expect(...).toHaveAttribute("data-reading")`
+  on it (Playwright's 100/250/500/1000 ms polls can miss it) — record the marks and sources with
+  ONE MutationObserver (`watch` / `watched`) and assert the sequence after the reading's end (no
+  passage marked, `data-playing=false`; `data-playing` alone is already false while preparing).
