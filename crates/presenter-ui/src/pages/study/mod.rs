@@ -15,6 +15,7 @@ mod crossrefs;
 mod favourites;
 mod field;
 mod field_recent;
+mod folder_view;
 mod header;
 mod history;
 mod hit;
@@ -22,6 +23,7 @@ mod long_press;
 mod markup_view;
 mod menu;
 mod nav;
+mod passages;
 mod place_map;
 mod place_sheet;
 mod plan;
@@ -74,6 +76,7 @@ use compare::{CompareCell, CompareView};
 use crossrefs::{CrossRefSheet, CrossRefs};
 use favourites::{FavouriteSheet, Favourites, TranslationsSheet};
 use field::StudyField;
+use folder_view::FolderView;
 use header::StudyHeader;
 use history::HistorySheet;
 use menu::MenuSheet;
@@ -548,6 +551,7 @@ enum ViewKind {
     Sermons,
     Sermon(String),
     Plan,
+    Folder(Option<i64>),
 }
 
 #[component]
@@ -683,6 +687,7 @@ pub fn StudyPage() -> impl IntoView {
             StudyView::Sermons => ViewKind::Sermons,
             StudyView::Sermon { id } => ViewKind::Sermon(id.clone()),
             StudyView::Plan { .. } => ViewKind::Plan,
+            StudyView::Folder { folder } => ViewKind::Folder(*folder),
         })
     });
     // #983: the search view carries its own translation row above the hits
@@ -716,6 +721,12 @@ pub fn StudyPage() -> impl IntoView {
         // #1067: a plan day read aloud shows the player under its passages.
         ViewKind::Plan => view! {
             <PlanView s=s />
+            {move || player_on.get().then(|| view! { <PlayerBar s=s /> })}
+        }
+        .into_any(),
+        // #1070: a bookmark folder read like a plan day, the same player.
+        ViewKind::Folder(folder) => view! {
+            <FolderView s=s folder=folder />
             {move || player_on.get().then(|| view! { <PlayerBar s=s /> })}
         }
         .into_any(),

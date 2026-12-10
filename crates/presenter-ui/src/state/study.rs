@@ -173,6 +173,11 @@ pub enum StudyView {
     Plan {
         day: Option<u16>,
     },
+    /// A bookmark folder read like a plan day (#1070): `None` = the default
+    /// folder "Kde som skončil".
+    Folder {
+        folder: Option<i64>,
+    },
 }
 
 /// Everything a study URL says.
@@ -276,6 +281,18 @@ impl StudyRoute {
         }
     }
 
+    /// A bookmark folder's reading view (#1070).
+    pub fn folder(translation: Option<String>, folder: Option<i64>) -> Self {
+        Self {
+            translation,
+            view: StudyView::Folder { folder },
+            verses: None,
+            sheet: None,
+            word: None,
+            pane: None,
+        }
+    }
+
     pub fn sermon(translation: Option<String>, id: &str) -> Self {
         Self {
             translation,
@@ -330,6 +347,7 @@ impl StudyRoute {
         let mut word_number = None;
         let mut word_place = None;
         let mut day = None;
+        let mut folder = None;
         for pair in search.trim_start_matches('?').split('&') {
             let Some((name, value)) = pair.split_once('=') else {
                 continue;
@@ -353,6 +371,7 @@ impl StudyRoute {
                 "w" => word_number = Some(value),
                 "wv" => word_place = Some(value),
                 "day" => day = value.parse().ok().filter(|day: &u16| *day > 0),
+                "folder" => folder = value.parse().ok().filter(|id: &i64| *id > 0),
                 _ => {}
             }
         }
@@ -377,6 +396,7 @@ impl StudyRoute {
             Some("sermons") => StudyView::Sermons,
             Some("sermon") => StudyView::Sermon { id: id? },
             Some("plan") => StudyView::Plan { day },
+            Some("folder") => StudyView::Folder { folder },
             None => {
                 let (book, chapter) = passage?;
                 StudyView::Reader { book, chapter }
@@ -421,6 +441,7 @@ impl StudyRoute {
             StudyView::Sermons => params.push("view=sermons".to_string()),
             StudyView::Sermon { .. } => params.push("view=sermon".to_string()),
             StudyView::Plan { .. } => params.push("view=plan".to_string()),
+            StudyView::Folder { .. } => params.push("view=folder".to_string()),
         }
         if let Some(code) = &self.translation {
             params.push(format!("t={}", urlencoding::encode(code)));
@@ -467,6 +488,9 @@ impl StudyRoute {
             StudyView::Sermons => {}
             StudyView::Sermon { id } => params.push(format!("id={}", urlencoding::encode(id))),
             StudyView::Plan { day } => params.extend(day.map(|day| format!("day={day}"))),
+            StudyView::Folder { folder } => {
+                params.extend(folder.map(|id| format!("folder={id}")));
+            }
         }
         if let Some(id) = &self.pane {
             params.push(format!("pane={}", urlencoding::encode(id)));
@@ -1619,6 +1643,34 @@ mod tests {
         }
         // A sheet about verses has none here; the place is the reader's.
         let route = StudyRoute::parse("view=plan&day=2&v=3&s=akcie").unwrap();
+        assert_eq!((route.verses, route.sheet), (None, None));
+    }
+
+    #[test]
+    fn the_folder_view_round_trips_and_drops_a_bad_id() {
+        let own = StudyRoute::folder(Some("slk-seb".to_string()), Some(7));
+        assert_eq!(own.to_url(), "/ui/study?view=folder&t=slk-seb&folder=7");
+        assert_eq!(
+            StudyRoute::parse("view=folder&t=slk-seb&folder=7"),
+            Some(own)
+        );
+        let default = StudyRoute::folder(None, None);
+        assert_eq!(default.to_url(), "/ui/study?view=folder");
+        assert_eq!(StudyRoute::parse("view=folder"), Some(default));
+        for bad in [
+            "view=folder&folder=0",
+            "view=folder&folder=x",
+            "view=folder&folder=-3",
+        ] {
+            assert_eq!(
+                StudyRoute::parse(bad).map(|route| route.view),
+                Some(StudyView::Folder { folder: None })
+            );
+        }
+        // The Záložky sheet opens over it; a verse sheet has no verses here.
+        let route = StudyRoute::parse("view=folder&folder=7&s=zalozky7").unwrap();
+        assert_eq!(route.sheet, Some(StudySheet::Bookmarks(Some(7))));
+        let route = StudyRoute::parse("view=folder&folder=7&v=3&s=akcie").unwrap();
         assert_eq!((route.verses, route.sheet), (None, None));
     }
 

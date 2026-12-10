@@ -60,6 +60,8 @@ const AWAY_FROM_READING: Array<[string, string]> = [
   ["compare", "/ui/study?view=compare&t=slk-seb&p=HEB.11.1&tt=slk-seb,eng-kjv"],
   ["sermons", "/ui/study?view=sermons"],
   ["reading plan day", "/ui/study?view=plan&t=slk-seb&day=1"],
+  // #1070: a bookmark folder read like a plan day.
+  ["bookmark folder", "/ui/study?view=folder&t=slk-seb"],
   ["search + menu", "/ui/study?view=search&t=slk-seb&q=viera&s=menu"],
   ["compare + history sheet", "/ui/study?view=compare&t=slk-seb&p=HEB.11.1&tt=slk-seb,eng-kjv&s=historia"],
 ];

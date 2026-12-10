@@ -3,15 +3,16 @@
 //! `GET /bible/study/plans/{id}` (`presenter_core::bible::reading_plan`).
 
 use chrono::{Datelike, NaiveDate, Weekday};
-use presenter_core::bible::reading_plan::{BoundDay, BoundPlan, PlanWeek};
+use presenter_core::bible::reading_plan::{BoundDay, BoundPassage, BoundPlan, PlanWeek};
 
 /// The plan the study page offers (the owner's chronological Gospels).
 pub const PLAN_ID: &str = "evanjelia-chronologicky";
 
-/// One piece of the day's read-aloud: verses of one chapter of one passage.
+/// One piece of a list's read-aloud (a plan day, a bookmark folder #1070):
+/// verses of one chapter of one passage.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PlayItem {
-    /// The passage's index in the day (its heading).
+    /// The passage's index in the list (its heading).
     pub passage: usize,
     pub translation: String,
     pub book: String,
@@ -76,10 +77,11 @@ pub fn day_summary(day: &BoundDay) -> String {
         .join(" · ")
 }
 
-/// The day read aloud in its order: each passage's verses, chapter by chapter.
-/// A passage no installed translation has is left out (the page says so).
-pub fn play_items(day: &BoundDay) -> Vec<PlayItem> {
-    day.passages
+/// Passages read aloud in their order (a plan day's, a bookmark folder's):
+/// each passage's verses, chapter by chapter. A passage no installed
+/// translation has is left out (the page says so).
+pub fn play_items(passages: &[BoundPassage]) -> Vec<PlayItem> {
+    passages
         .iter()
         .enumerate()
         .flat_map(|(index, passage)| {
@@ -99,10 +101,33 @@ pub fn play_items(day: &BoundDay) -> Vec<PlayItem> {
         .collect()
 }
 
+/// The items whose translation can be read aloud (`readable(code)`), in
+/// order (#1070: a folder mixes translations; one the page cannot read, the
+/// NLT, is skipped, never a reason to read nothing).
+pub fn readable_items(items: &[PlayItem], mut readable: impl FnMut(&str) -> bool) -> Vec<PlayItem> {
+    items
+        .iter()
+        .filter(|item| readable(&item.translation))
+        .cloned()
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use presenter_core::bible::reading_plan::{BoundPassage, PassageChapter};
+    use presenter_core::bible::reading_plan::PassageChapter;
+
+    #[test]
+    fn unreadable_translations_are_skipped_in_order() {
+        let plan = plan();
+        let mut items = play_items(&plan.days[0].passages);
+        items[1].translation = "eng-nlt".to_string();
+        let kept = readable_items(&items, |code| code != "eng-nlt");
+        assert_eq!(kept.len(), 1);
+        assert_eq!((kept[0].from, kept[0].to), (1, 5));
+        assert!(readable_items(&items, |_| false).is_empty());
+        assert_eq!(readable_items(&items, |_| true), items);
+    }
 
     fn date(day: u32) -> NaiveDate {
         NaiveDate::from_ymd_opt(2027, 1, day).unwrap()
@@ -198,11 +223,11 @@ mod tests {
     #[test]
     fn the_day_is_read_range_by_range_and_skips_what_is_missing() {
         let plan = plan();
-        let items = play_items(&plan.days[0]);
+        let items = play_items(&plan.days[0].passages);
         assert_eq!(items.len(), 2);
         assert_eq!((items[0].from, items[0].to, items[1].from), (1, 5, 9));
         assert!(items.iter().all(|item| item.passage == 0));
-        let cross = play_items(&plan.days[1]);
+        let cross = play_items(&plan.days[1].passages);
         assert_eq!(
             cross
                 .iter()

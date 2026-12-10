@@ -106,6 +106,8 @@ const WASM_PAGES = [
   // #1067: the reading plan's list and a day.
   "/ui/study?view=plan&t=slk-seb",
   "/ui/study?view=plan&t=slk-seb&day=1",
+  // #1070: a bookmark folder's reading view.
+  "/ui/study?view=folder&t=slk-seb",
   "/ui/interpreter",
   "/ui/sepkar",
 ];

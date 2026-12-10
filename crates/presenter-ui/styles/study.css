@@ -2603,3 +2603,18 @@ body[data-shell="phone"] .study-scopes .study-chip {
   font-size: 0.7em;
   font-weight: 600;
 }
+
+/* A bookmark folder read like a plan day (#1070): the passages under the
+   title keep the day view's rhythm. */
+.study-plan__passages {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* "Čítať a počúvať" in the Záložky sheet (#1070). */
+.study-bookmarks-read {
+  align-self: flex-start;
+  min-height: 44px;
+  margin: 4px 0;
+}
