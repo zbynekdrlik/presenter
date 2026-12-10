@@ -32,3 +32,7 @@ paths:
   `DefaultDependencies=no` or it loops with cloud-init.
 - Read-only live check on a rig PC (non-root writes nothing): copy the fetched pair +
   `nic_standard.py` to `/tmp`, `python3 -I nic_standard.py apply --checker … --standard …`, remove.
+- Several renegotiating writes (EEE, pause, autoneg) flap ONE link one after another: the apply wait
+  counts a NIC settled only when it is up with a moved `carrier_changes` that held still over one more
+  poll (#1062 CI caught the old "first return to up" ending mid-flap). The test fake models one link
+  (a flock per NIC holds each drop+return), never overlapping flaps.

@@ -1,0 +1,216 @@
+//! The reading plan's pure half (#1067): today's day, the labels, the order
+//! the day is read aloud in. No DOM. The plan itself is the server's
+//! `GET /bible/study/plans/{id}` (`presenter_core::bible::reading_plan`).
+
+use chrono::{Datelike, NaiveDate, Weekday};
+use presenter_core::bible::reading_plan::{BoundDay, BoundPlan, PlanWeek};
+
+/// The plan the study page offers (the owner's chronological Gospels).
+pub const PLAN_ID: &str = "evanjelia-chronologicky";
+
+/// One piece of the day's read-aloud: verses of one chapter of one passage.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlayItem {
+    /// The passage's index in the day (its heading).
+    pub passage: usize,
+    pub translation: String,
+    pub book: String,
+    pub chapter: u16,
+    pub from: u16,
+    pub to: u16,
+}
+
+/// The plan's day for `today`, when the plan covers it.
+pub fn today_day(plan: &BoundPlan, today: NaiveDate) -> Option<u16> {
+    plan.days
+        .iter()
+        .find(|day| day.date == today)
+        .map(|day| day.day)
+}
+
+pub fn find_day(plan: &BoundPlan, day: u16) -> Option<&BoundDay> {
+    plan.days.iter().find(|candidate| candidate.day == day)
+}
+
+/// The day before (`-1`) or after (`1`), if the plan has it.
+pub fn step_day(plan: &BoundPlan, day: u16, direction: i32) -> Option<u16> {
+    let next = i32::from(day) + direction;
+    let next = u16::try_from(next).ok()?;
+    find_day(plan, next).map(|found| found.day)
+}
+
+pub fn week_of(plan: &BoundPlan, day: u16) -> Option<&PlanWeek> {
+    plan.weeks
+        .iter()
+        .find(|week| (week.first_day..=week.last_day).contains(&day))
+}
+
+fn weekday(date: NaiveDate) -> &'static str {
+    match date.weekday() {
+        Weekday::Mon => "po",
+        Weekday::Tue => "ut",
+        Weekday::Wed => "st",
+        Weekday::Thu => "št",
+        Weekday::Fri => "pi",
+        Weekday::Sat => "so",
+        Weekday::Sun => "ne",
+    }
+}
+
+/// `pi 1. 1.`
+pub fn date_label(date: NaiveDate) -> String {
+    format!("{} {}. {}.", weekday(date), date.day(), date.month())
+}
+
+/// `Deň 5 · ut 5. 1.`
+pub fn day_title(day: &BoundDay) -> String {
+    format!("Deň {} · {}", day.day, date_label(day.date))
+}
+
+/// The passages of a day in one line, for the day list.
+pub fn day_summary(day: &BoundDay) -> String {
+    day.passages
+        .iter()
+        .map(|passage| passage.label.as_str())
+        .collect::<Vec<_>>()
+        .join(" · ")
+}
+
+/// The day read aloud in its order: each passage's verses, chapter by chapter.
+/// A passage no installed translation has is left out (the page says so).
+pub fn play_items(day: &BoundDay) -> Vec<PlayItem> {
+    day.passages
+        .iter()
+        .enumerate()
+        .flat_map(|(index, passage)| {
+            let place = passage.translation.clone().zip(passage.book_code.clone());
+            passage.chapters.iter().filter_map(move |range| {
+                let (translation, book) = place.clone()?;
+                Some(PlayItem {
+                    passage: index,
+                    translation,
+                    book,
+                    chapter: range.chapter,
+                    from: range.verse_start,
+                    to: range.verse_end,
+                })
+            })
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use presenter_core::bible::reading_plan::{BoundPassage, PassageChapter};
+
+    fn date(day: u32) -> NaiveDate {
+        NaiveDate::from_ymd_opt(2027, 1, day).unwrap()
+    }
+
+    fn passage(
+        label: &str,
+        translation: Option<&str>,
+        chapters: &[(u16, u16, u16)],
+    ) -> BoundPassage {
+        BoundPassage {
+            label: label.to_string(),
+            translation: translation.map(str::to_string),
+            book_code: translation.map(|_| "JHN".to_string()),
+            chapters: chapters
+                .iter()
+                .map(|&(chapter, verse_start, verse_end)| PassageChapter {
+                    chapter,
+                    verse_start,
+                    verse_end,
+                })
+                .collect(),
+        }
+    }
+
+    fn plan() -> BoundPlan {
+        BoundPlan {
+            id: PLAN_ID.to_string(),
+            title: "Evanjeliá".to_string(),
+            translation: "slk-mil".to_string(),
+            days: vec![
+                BoundDay {
+                    day: 1,
+                    date: date(1),
+                    passages: vec![
+                        passage("Ján 1:1-5, 9-14", Some("slk-mil"), &[(1, 1, 5), (1, 9, 14)]),
+                        passage("Skutky 1:3-12", None, &[]),
+                    ],
+                },
+                BoundDay {
+                    day: 2,
+                    date: date(2),
+                    passages: vec![passage(
+                        "Ján 1:19-2:3",
+                        Some("slk-mil"),
+                        &[(1, 19, 51), (2, 1, 3)],
+                    )],
+                },
+            ],
+            weeks: vec![PlanWeek {
+                week: 1,
+                first_day: 1,
+                last_day: 2,
+                speaker: "A".to_string(),
+                topic: "T".to_string(),
+            }],
+        }
+    }
+
+    #[test]
+    fn today_is_found_only_inside_the_plan() {
+        let plan = plan();
+        assert_eq!(today_day(&plan, date(2)), Some(2));
+        assert_eq!(today_day(&plan, date(3)), None);
+        assert_eq!(
+            today_day(&plan, NaiveDate::from_ymd_opt(2026, 12, 10).unwrap()),
+            None
+        );
+    }
+
+    #[test]
+    fn days_step_inside_the_plan_only() {
+        let plan = plan();
+        assert_eq!(step_day(&plan, 1, 1), Some(2));
+        assert_eq!(step_day(&plan, 2, 1), None);
+        assert_eq!(step_day(&plan, 1, -1), None);
+        assert_eq!(week_of(&plan, 2).map(|week| week.week), Some(1));
+        assert!(week_of(&plan, 9).is_none());
+    }
+
+    #[test]
+    fn labels_are_slovak() {
+        let plan = plan();
+        assert_eq!(date_label(date(1)), "pi 1. 1.");
+        assert_eq!(date_label(date(3)), "ne 3. 1.");
+        assert_eq!(day_title(&plan.days[1]), "Deň 2 · so 2. 1.");
+        assert_eq!(
+            day_summary(&plan.days[0]),
+            "Ján 1:1-5, 9-14 · Skutky 1:3-12"
+        );
+    }
+
+    #[test]
+    fn the_day_is_read_range_by_range_and_skips_what_is_missing() {
+        let plan = plan();
+        let items = play_items(&plan.days[0]);
+        assert_eq!(items.len(), 2);
+        assert_eq!((items[0].from, items[0].to, items[1].from), (1, 5, 9));
+        assert!(items.iter().all(|item| item.passage == 0));
+        let cross = play_items(&plan.days[1]);
+        assert_eq!(
+            cross
+                .iter()
+                .map(|item| (item.chapter, item.from, item.to))
+                .collect::<Vec<_>>(),
+            [(1, 19, 51), (2, 1, 3)]
+        );
+        assert_eq!(cross[0].translation, "slk-mil");
+        assert_eq!(cross[0].book, "JHN");
+    }
+}

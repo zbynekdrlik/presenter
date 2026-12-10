@@ -51,6 +51,8 @@ fn entry(s: Study, route: &StudyRoute) -> HistoryEntry {
         StudyView::Strongs { number, .. } => strongs_label(number),
         StudyView::Sermons => "Kázne".to_string(),
         StudyView::Sermon { .. } => "Kázeň".to_string(),
+        StudyView::Plan { day: Some(day) } => format!("Čítací plán · deň {day}"),
+        StudyView::Plan { day: None } => "Čítací plán".to_string(),
     };
     HistoryEntry {
         url: route.to_url(),

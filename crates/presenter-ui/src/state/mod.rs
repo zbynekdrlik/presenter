@@ -20,6 +20,7 @@ pub mod interpreter_words;
 pub mod keyboard_inset;
 pub mod operator;
 pub mod phone_shell;
+pub mod reading_plan;
 pub mod sermon_edit;
 pub mod sermon_list;
 pub mod server_clock;

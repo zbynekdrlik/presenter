@@ -103,6 +103,9 @@ const WASM_PAGES = [
   "/ui/settings",
   "/ui/stream",
   "/ui/study?t=slk-seb&p=HEB.11",
+  // #1067: the reading plan's list and a day.
+  "/ui/study?view=plan&t=slk-seb",
+  "/ui/study?view=plan&t=slk-seb&day=1",
   "/ui/interpreter",
   "/ui/sepkar",
 ];

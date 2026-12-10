@@ -2465,3 +2465,183 @@ body[data-shell="phone"] .study-scopes .study-chip {
   font-size: 12.5px;
   color: var(--study-muted);
 }
+
+/* Reading plan (#1067): the day list and a day's passages ------------------ */
+
+.study-plan {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  border-top: 1px solid #1e293b;
+  -webkit-overflow-scrolling: touch;
+}
+
+.study-plan__list,
+.study-plan__day-view {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 12px 12px 96px;
+}
+
+.study-plan__title {
+  margin: 4px 0 0;
+  font-size: 20px;
+  font-weight: 700;
+}
+
+.study-plan__note,
+.study-plan__week-topic {
+  margin: 0;
+  font-size: 14px;
+  color: var(--study-muted);
+}
+
+.study-plan__week {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.study-plan__week-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.study-plan__week-title small,
+.study-plan__day-title small {
+  margin-left: 8px;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--study-muted);
+}
+
+.study-plan__day {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 48px;
+  padding: 8px 12px;
+  border: 1px solid var(--study-line);
+  border-radius: 10px;
+  background: var(--study-panel);
+  color: var(--study-ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.study-plan__day[data-today="true"] {
+  border-color: var(--study-mark);
+  background: var(--study-chip);
+}
+
+.study-plan__day-title {
+  font-weight: 600;
+}
+
+.study-plan__day-title em {
+  margin-left: 8px;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: var(--study-mark);
+  color: #0f172a;
+  font-size: 12px;
+  font-style: normal;
+  font-weight: 700;
+}
+
+.study-plan__day-refs {
+  font-size: 13.5px;
+  color: var(--study-muted);
+}
+
+.study-plan__bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.study-plan__grow {
+  flex: 1 1 auto;
+}
+
+.study-plan__nav {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--study-line);
+  border-radius: 10px;
+  background: var(--study-panel);
+  color: var(--study-ink);
+  font: inherit;
+  cursor: pointer;
+}
+
+.study-plan__nav:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.study-plan__listen,
+.study-plan__today {
+  align-self: flex-start;
+  min-height: 44px;
+}
+
+.study-plan__passage {
+  padding: 4px 0 8px;
+  border-left: 3px solid transparent;
+  padding-left: 8px;
+}
+
+.study-plan__passage[data-reading="now"] {
+  border-left-color: var(--study-mark);
+}
+
+.study-plan__passage-title {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 10px 0 6px;
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--study-chip-ink);
+}
+
+.study-plan__tag {
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: var(--study-panel-2);
+  color: var(--study-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.study-plan__chapter {
+  margin: 8px 0 4px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--study-muted);
+}
+
+.study-plan__verse {
+  margin: 0 0 6px;
+  font-size: var(--study-text);
+  line-height: 1.5;
+}
+
+.study-plan__verse b {
+  color: var(--study-muted);
+  font-size: 0.7em;
+  font-weight: 600;
+}
