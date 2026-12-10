@@ -24,6 +24,7 @@ mod menu;
 mod nav;
 mod place_map;
 mod place_sheet;
+mod plan;
 mod reader;
 mod results;
 mod scroll;
@@ -77,6 +78,7 @@ use header::StudyHeader;
 use history::HistorySheet;
 use menu::MenuSheet;
 use place_sheet::PlaceSheet;
+use plan::{PlanState, PlanView};
 use reader::{ChapterBar, Reader};
 use results::{fetch_search, SearchResults};
 use scroll::ScrollPlan;
@@ -234,6 +236,8 @@ struct Study {
     scroller: NodeRef<Main>,
     /// The Bible read aloud (#1051).
     audio: audio::Player,
+    /// The reading plan, read once per page (#1067).
+    plan: PlanState,
 }
 
 impl Study {
@@ -543,6 +547,7 @@ enum ViewKind {
     Strongs,
     Sermons,
     Sermon(String),
+    Plan,
 }
 
 #[component]
@@ -603,6 +608,7 @@ pub fn StudyPage() -> impl IntoView {
         offsets: StoredValue::new(HashMap::new()),
         scroller: NodeRef::new(),
         audio: audio::Player::new(),
+        plan: PlanState::new(),
     };
     if saved_verse.is_none() && s.route.with_untracked(|route| route.verses).is_some() {
         scroll::plan_for_route(s);
@@ -676,6 +682,7 @@ pub fn StudyPage() -> impl IntoView {
             StudyView::Strongs { .. } => ViewKind::Strongs,
             StudyView::Sermons => ViewKind::Sermons,
             StudyView::Sermon { id } => ViewKind::Sermon(id.clone()),
+            StudyView::Plan { .. } => ViewKind::Plan,
         })
     });
     // #983: the search view carries its own translation row above the hits
@@ -706,6 +713,12 @@ pub fn StudyPage() -> impl IntoView {
         ViewKind::Strongs => view! { <StrongsView s=s /> }.into_any(),
         ViewKind::Sermons => view! { <SermonListView s=s /> }.into_any(),
         ViewKind::Sermon(id) => view! { <SermonEditor s=s id=id /> }.into_any(),
+        // #1067: a plan day read aloud shows the player under its passages.
+        ViewKind::Plan => view! {
+            <PlanView s=s />
+            {move || player_on.get().then(|| view! { <PlayerBar s=s /> })}
+        }
+        .into_any(),
     };
     let sheets = move || match open_sheet.get() {
         Some(StudySheet::Actions) => view! { <VerseActionsSheet s=s /> }.into_any(),

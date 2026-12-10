@@ -169,6 +169,10 @@ pub enum StudyView {
     Sermon {
         id: String,
     },
+    /// A reading plan (#1067): its days (`day: None`) or one day's passages.
+    Plan {
+        day: Option<u16>,
+    },
 }
 
 /// Everything a study URL says.
@@ -260,6 +264,18 @@ impl StudyRoute {
         }
     }
 
+    /// The reading plan's day list, or one day (#1067).
+    pub fn plan(translation: Option<String>, day: Option<u16>) -> Self {
+        Self {
+            translation,
+            view: StudyView::Plan { day },
+            verses: None,
+            sheet: None,
+            word: None,
+            pane: None,
+        }
+    }
+
     pub fn sermon(translation: Option<String>, id: &str) -> Self {
         Self {
             translation,
@@ -313,6 +329,7 @@ impl StudyRoute {
         let mut scope = None;
         let mut word_number = None;
         let mut word_place = None;
+        let mut day = None;
         for pair in search.trim_start_matches('?').split('&') {
             let Some((name, value)) = pair.split_once('=') else {
                 continue;
@@ -335,6 +352,7 @@ impl StudyRoute {
                 "scope" => scope = Some(normalize_scope(&value)),
                 "w" => word_number = Some(value),
                 "wv" => word_place = Some(value),
+                "day" => day = value.parse().ok().filter(|day: &u16| *day > 0),
                 _ => {}
             }
         }
@@ -358,6 +376,7 @@ impl StudyRoute {
             },
             Some("sermons") => StudyView::Sermons,
             Some("sermon") => StudyView::Sermon { id: id? },
+            Some("plan") => StudyView::Plan { day },
             None => {
                 let (book, chapter) = passage?;
                 StudyView::Reader { book, chapter }
@@ -401,6 +420,7 @@ impl StudyRoute {
             StudyView::Strongs { .. } => params.push("view=strongs".to_string()),
             StudyView::Sermons => params.push("view=sermons".to_string()),
             StudyView::Sermon { .. } => params.push("view=sermon".to_string()),
+            StudyView::Plan { .. } => params.push("view=plan".to_string()),
         }
         if let Some(code) = &self.translation {
             params.push(format!("t={}", urlencoding::encode(code)));
@@ -446,6 +466,7 @@ impl StudyRoute {
             }
             StudyView::Sermons => {}
             StudyView::Sermon { id } => params.push(format!("id={}", urlencoding::encode(id))),
+            StudyView::Plan { day } => params.extend(day.map(|day| format!("day={day}"))),
         }
         if let Some(id) = &self.pane {
             params.push(format!("pane={}", urlencoding::encode(id)));
@@ -1580,6 +1601,25 @@ mod tests {
             mark_matches("Na počiatku.", "x"),
             [("Na počiatku.".to_string(), false)]
         );
+    }
+
+    #[test]
+    fn the_plan_views_round_trip_and_drop_a_bad_day() {
+        let list = StudyRoute::plan(Some("slk-mil".to_string()), None);
+        assert_eq!(list.to_url(), "/ui/study?view=plan&t=slk-mil");
+        assert_eq!(StudyRoute::parse("view=plan&t=slk-mil"), Some(list));
+        let day = StudyRoute::plan(None, Some(5));
+        assert_eq!(day.to_url(), "/ui/study?view=plan&day=5");
+        assert_eq!(StudyRoute::parse("view=plan&day=5"), Some(day));
+        for bad in ["view=plan&day=0", "view=plan&day=x"] {
+            assert_eq!(
+                StudyRoute::parse(bad).map(|route| route.view),
+                Some(StudyView::Plan { day: None })
+            );
+        }
+        // A sheet about verses has none here; the place is the reader's.
+        let route = StudyRoute::parse("view=plan&day=2&v=3&s=akcie").unwrap();
+        assert_eq!((route.verses, route.sheet), (None, None));
     }
 
     #[test]

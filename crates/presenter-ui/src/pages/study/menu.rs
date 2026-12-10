@@ -98,6 +98,17 @@ fn ReadingGroup(s: Study) -> impl IntoView {
                     </span>
                     <span class="study-menu__chev" aria-hidden="true">"\u{203A}"</span>
                 </button>
+                // #1067: the chronological Gospels, by day (a view, not a sheet).
+                <button
+                    type="button"
+                    class="study-menu__row"
+                    data-role="study-menu-plan"
+                    on:click=move |_| super::plan::open_from_menu(s)
+                >
+                    <span class="study-menu__label">"Čítací plán"</span>
+                    <span class="study-menu__sub">"Evanjeliá chronologicky"</span>
+                    <span class="study-menu__chev" aria-hidden="true">"\u{203A}"</span>
+                </button>
             </div>
         </div>
     }

@@ -1,0 +1,212 @@
+/**
+ * #1067 — the chronological Gospels reading plan on `/ui/study` (owner's
+ * ROZHODNUTÉ 10.12.2026: Study only, by days as in his workbook, the Gospel
+ * named above every passage, MIL, read aloud). ☰ → Čítací plán opens the day
+ * list (today's day when the plan covers today); a day shows its passages in
+ * order under their headings; "▶ Počúvať deň" reads the day's verse ranges one
+ * after another over the #1051 chapter recordings — the verses between two
+ * ranges are skipped, a range of the chapter already loaded is a seek.
+ *
+ * The server talks to a FAKE Soniox (`PRESENTER_STUDY_TTS_URL`) answering
+ * silent MP3 frames: 30 frames of 24 ms = 0.72 s per verse. Nothing here
+ * reaches a wall (T11).
+ */
+import http from "node:http";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { AddressInfo } from "node:net";
+import { test, expect, type Locator, type Page } from "@playwright/test";
+import {
+  deriveTestConfig,
+  PHONE_390,
+  refreshDevData,
+  startTestServer,
+  stopServer,
+  type ServerHandle,
+} from "./support";
+import { expectChapter, finish, openStudy } from "./study-support";
+
+test.describe.configure({ timeout: 180_000 });
+
+const FAKE_KEY = "e2e-test-key-not-real";
+/** One silent MPEG-2 Layer III frame: 24 kHz mono 32 kbps, 576 samples = 24 ms. */
+const FRAME = Buffer.concat([Buffer.from([0xff, 0xf3, 0x44, 0xc0]), Buffer.alloc(92)]);
+const FRAMES_PER_VERSE = 30;
+
+const asked: Array<Record<string, unknown>> = [];
+let fake: http.Server | undefined;
+let serverHandle: ServerHandle | undefined;
+let baseURL = "";
+
+test.beforeAll(async ({}, testInfo) => {
+  fake = http.createServer((req, res) => {
+    let raw = "";
+    req.on("data", (chunk) => (raw += chunk));
+    req.on("end", () => {
+      if (req.method !== "POST" || req.url !== "/tts") {
+        res.writeHead(404);
+        res.end();
+        return;
+      }
+      asked.push(JSON.parse(raw));
+      res.writeHead(200, { "content-type": "audio/mpeg" });
+      res.end(Buffer.concat(Array(FRAMES_PER_VERSE).fill(FRAME)));
+    });
+  });
+  await new Promise<void>((resolve) => fake?.listen(0, "127.0.0.1", () => resolve()));
+  const port = (fake.address() as AddressInfo).port;
+  const cfg = deriveTestConfig(testInfo);
+  baseURL = cfg.baseURL;
+  await refreshDevData(cfg.dbUrl);
+  const saved = {
+    url: process.env.PRESENTER_STUDY_TTS_URL,
+    key: process.env.PRESENTER_LISTEN_SONIOX_API_KEY,
+    dir: process.env.PRESENTER_STUDY_TTS_DIR,
+  };
+  process.env.PRESENTER_STUDY_TTS_DIR = mkdtempSync(join(tmpdir(), "study-plan-audio-"));
+  process.env.PRESENTER_STUDY_TTS_URL = `http://127.0.0.1:${port}`;
+  process.env.PRESENTER_LISTEN_SONIOX_API_KEY = FAKE_KEY;
+  try {
+    serverHandle = await startTestServer(cfg.port, cfg.dbUrl, cfg.oscPort);
+  } finally {
+    if (saved.url === undefined) delete process.env.PRESENTER_STUDY_TTS_URL;
+    else process.env.PRESENTER_STUDY_TTS_URL = saved.url;
+    if (saved.key === undefined) delete process.env.PRESENTER_LISTEN_SONIOX_API_KEY;
+    else process.env.PRESENTER_LISTEN_SONIOX_API_KEY = saved.key;
+    if (saved.dir === undefined) delete process.env.PRESENTER_STUDY_TTS_DIR;
+    else process.env.PRESENTER_STUDY_TTS_DIR = saved.dir;
+  }
+});
+
+test.afterAll(async () => {
+  await stopServer(serverHandle);
+  serverHandle = undefined;
+  await new Promise<void>((resolve) => (fake ? fake.close(() => resolve()) : resolve()));
+});
+
+const role = (page: Page, name: string): Locator => page.locator(`[data-role="${name}"]`);
+const day = (page: Page, number: number): Locator =>
+  page.locator(`[data-role="plan-day"][data-day="${number}"]`);
+const passages = (page: Page): Locator => role(page, "plan-passage");
+
+async function openPlanFromMenu(page: Page): Promise<void> {
+  await role(page, "study-menu").tap();
+  await expect(role(page, "study-menu-sheet")).toBeVisible();
+  await role(page, "study-menu-plan").tap();
+  await expect(role(page, "study-plan")).toHaveAttribute("data-state", "ready");
+  await expect(page).toHaveURL(/view=plan/);
+  await expect(page).not.toHaveURL(/[?&]s=/);
+}
+
+test("phone: ☰ Čítací plán lists the 59 days by week; a day reads its passages in order under their Gospel", async ({
+  browser,
+}) => {
+  const opened = await openStudy(browser, baseURL, PHONE_390);
+  const { page } = opened;
+  // 10.12.2026 is before the plan (1.1.–28.2.2027): the list, nothing marked.
+  await page.clock.setFixedTime(new Date("2026-12-10T08:00:00"));
+  await openPlanFromMenu(page);
+  await expect(role(page, "plan-week")).toHaveCount(8);
+  await expect(role(page, "plan-day-open")).toHaveCount(59);
+  await expect(page.locator('[data-role="plan-day-open"][data-today="true"]')).toHaveCount(0);
+  await expect(role(page, "plan-today")).toHaveCount(0);
+  await expect(role(page, "plan-week").first()).toContainText("Adrián Šesták");
+
+  await page.locator('[data-role="plan-day-open"][data-day="1"]').tap();
+  await expect(day(page, 1)).toHaveAttribute("data-state", "ready");
+  await expect(role(page, "plan-day-title")).toHaveText("Deň 1 · pi 1. 1.");
+  await expect(role(page, "plan-passage-title")).toHaveText([
+    "Lukáš 1:1-4",
+    "Ján 1:1-5, 9-14, 16-18",
+    "Matúš 1:1-17",
+    "Lukáš 3:23-38",
+  ]);
+  // Every passage of day 1 is MIL: no translation tag.
+  await expect(role(page, "plan-passage-translation")).toHaveCount(0);
+  const luke = passages(page).nth(0).locator('[data-role="plan-verse"]');
+  await expect(luke).toHaveCount(4);
+  await expect(luke.first()).toHaveAttribute("data-verse", "1");
+  const john = passages(page).nth(1).locator('[data-role="plan-verse"]');
+  // 1-5, 9-14, 16-18: the verses between the ranges are not shown.
+  await expect(john).toHaveCount(5 + 6 + 3);
+  const numbers = await john.evaluateAll((els) => els.map((el) => el.getAttribute("data-verse")));
+  expect(numbers).toEqual(["1", "2", "3", "4", "5", "9", "10", "11", "12", "13", "14", "16", "17", "18"]);
+
+  // ◀ ▶ walk the days; day 59 reads Acts and 1 Corinthians from the SEB (MIL is the Gospels only).
+  await role(page, "plan-day-next").tap();
+  await expect(day(page, 2)).toHaveAttribute("data-state", "ready");
+  await page.goto("/ui/study?view=plan&t=slk-seb&day=59");
+  await page.waitForSelector('body[data-wasm-ready="true"]', { state: "attached", timeout: 30_000 });
+  await expect(day(page, 59)).toHaveAttribute("data-state", "ready");
+  await expect(role(page, "plan-passage-title")).toHaveCount(4);
+  await expect(role(page, "plan-passage-title").nth(0)).toContainText("1:3-12");
+  await expect(role(page, "plan-passage-title").nth(1)).toHaveText("Marek 16:19-20");
+  await expect(role(page, "plan-passage-translation")).toHaveText(["SEB", "SEB"]);
+  await expect(passages(page).nth(0).locator('[data-role="plan-verse"]')).toHaveCount(10);
+  await expect(role(page, "plan-day-next")).toBeDisabled();
+
+  // ‹ Všetky dni = the list; Biblia = back to reading.
+  await role(page, "plan-all-days").tap();
+  await expect(role(page, "plan-day-open")).toHaveCount(59);
+  await role(page, "study-bible").tap();
+  await expectChapter(page, "slk-seb:HEB.11");
+  await finish(opened);
+});
+
+test("phone: in the plan's dates ☰ Čítací plán opens today's day, the list marks it", async ({ browser }) => {
+  const opened = await openStudy(browser, baseURL, PHONE_390);
+  const { page } = opened;
+  await page.clock.setFixedTime(new Date("2027-01-05T07:30:00"));
+  await openPlanFromMenu(page);
+  await expect(day(page, 5)).toHaveAttribute("data-state", "ready");
+  await expect(page).toHaveURL(/day=5/);
+  await expect(role(page, "plan-passage-title").first()).toHaveText("Lukáš 3:19-20");
+  await role(page, "plan-all-days").tap();
+  const today = page.locator('[data-role="plan-day-open"][data-today="true"]');
+  await expect(today).toHaveCount(1);
+  await expect(today).toHaveAttribute("data-day", "5");
+  await expect(role(page, "plan-today")).toHaveText("Dnešné čítanie · deň 5");
+  await finish(opened);
+});
+
+test("phone: Počúvať deň reads the passages in order and skips the verses between ranges", async ({ browser }) => {
+  const opened = await openStudy(browser, baseURL, PHONE_390, "/ui/study?view=plan&t=slk-seb&day=1", null);
+  const { page } = opened;
+  await expect(day(page, 1)).toHaveAttribute("data-state", "ready");
+  // Every verse the player shows, in order (a MutationObserver: no polling gap).
+  await page.evaluate(() => {
+    const seen: string[] = [];
+    (window as unknown as { __planVerses: string[] }).__planVerses = seen;
+    new MutationObserver(() => {
+      const text = document.querySelector('[data-role="study-player-verse"]')?.textContent ?? "";
+      if (text && seen[seen.length - 1] !== text) seen.push(text);
+    }).observe(document.body, { subtree: true, childList: true, characterData: true });
+  });
+  const listen = role(page, "plan-listen");
+  await expect(listen).toBeEnabled();
+  await expect(role(page, "plan-listen-why")).toHaveCount(0);
+  await listen.tap();
+  await expect(role(page, "study-player")).toHaveAttribute("data-state", "ready");
+  await expect(passages(page).nth(0)).toHaveAttribute("data-reading", "now");
+  // Luke 1:1-4 (4 × 0.72 s), then John 1: 1-5, a seek to 9-14, a seek to 16-18.
+  await expect(passages(page).nth(1)).toHaveAttribute("data-reading", "now", { timeout: 30_000 });
+  await expect(passages(page).nth(0)).not.toHaveAttribute("data-reading", "now");
+  await expect(passages(page).nth(2)).toHaveAttribute("data-reading", "now", { timeout: 45_000 });
+  const seen = await page.evaluate(() => (window as unknown as { __planVerses: string[] }).__planVerses);
+  const verseOf = (text: string) => Number(/verš (\d+)/.exec(text)?.[1] ?? 0);
+  // "verš N z 80" = Luke 1, "z 51" = John 1 (MIL's verse counts).
+  const luke = seen.filter((text) => text.endsWith(" z 80")).map(verseOf);
+  const john = seen.filter((text) => text.endsWith(" z 51")).map(verseOf);
+  expect(luke).toEqual([1, 2, 3, 4]);
+  expect(john[0]).toBe(1);
+  for (const skipped of [6, 7, 8, 15]) expect(john, `John 1:${skipped} is not read`).not.toContain(skipped);
+  for (const read of [5, 9, 14, 16]) expect(john).toContain(read);
+  // MIL is Slovak: every verse Soniox was asked for is sk, the default voice.
+  expect(asked.length).toBeGreaterThanOrEqual(80 + 51);
+  for (const body of asked) expect(body).toMatchObject({ language: "sk", voice: "Adrian" });
+  await role(page, "study-player-close").tap();
+  await expect(role(page, "study-player")).toHaveCount(0);
+  await expect(passages(page).nth(2)).not.toHaveAttribute("data-reading", "now");
+  await finish(opened);
+});

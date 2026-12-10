@@ -59,6 +59,7 @@ const AWAY_FROM_READING: Array<[string, string]> = [
   ["strongs", "/ui/study?view=strongs&t=eng-kjv&n=G4102&scope=all"],
   ["compare", "/ui/study?view=compare&t=slk-seb&p=HEB.11.1&tt=slk-seb,eng-kjv"],
   ["sermons", "/ui/study?view=sermons"],
+  ["reading plan day", "/ui/study?view=plan&t=slk-seb&day=1"],
   ["search + menu", "/ui/study?view=search&t=slk-seb&q=viera&s=menu"],
   ["compare + history sheet", "/ui/study?view=compare&t=slk-seb&p=HEB.11.1&tt=slk-seb,eng-kjv&s=historia"],
 ];

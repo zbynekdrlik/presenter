@@ -30,8 +30,10 @@ use crate::state::study_audio::{
 
 mod listen_sheet;
 mod lock_screen;
+mod playlist;
 pub(super) use listen_sheet::{listen_summary, ListenSheet};
 use lock_screen::{install_media_session, media_session, update_lock_screen};
+pub(super) use playlist::{play_day, reading_passage, Playlist};
 
 /// The reader's own scrolling pauses the follow for this long (mockup).
 const FOLLOW_PAUSE_MS: f64 = 10_000.0;
@@ -79,6 +81,8 @@ pub(super) struct Player {
     /// from it while nothing is playing yet.
     asked: StoredValue<u16>,
     element: StoredValue<Option<HtmlMediaElement>, LocalStorage>,
+    /// A reading-plan day being read, range by range (#1067).
+    playlist: RwSignal<Option<Playlist>>,
 }
 
 impl Player {
@@ -99,6 +103,7 @@ impl Player {
             seek_to: StoredValue::new(None),
             asked: StoredValue::new(1),
             element: StoredValue::new_local(None),
+            playlist: RwSignal::new(None),
         }
     }
 
@@ -146,6 +151,19 @@ pub(super) fn listen_blocked(s: Study) -> Option<String> {
     s.audio
         .config
         .with(|config| unavailable(config.as_ref(), &code, language.as_deref()))
+}
+
+/// Why a translation cannot be read aloud (`None` = it can): a plan day's
+/// "▶ Počúvať deň" (#1067), which needs no chapter on screen.
+pub(super) fn translation_unavailable(s: Study, code: &str) -> Option<String> {
+    let language = s.translations.with(|list| {
+        list.iter()
+            .find(|t| t.code == code)
+            .map(|t| t.language.clone())
+    });
+    s.audio
+        .config
+        .with(|config| unavailable(config.as_ref(), code, language.as_deref()))
 }
 
 fn load_config(s: Study) {
@@ -233,6 +251,11 @@ fn create_element(s: Study) -> Option<HtmlMediaElement> {
 }
 
 fn on_time(s: Study, time: f64) {
+    // A plan day's range ended: the next one takes over (its own `on_time`),
+    // the verse after the range is never shown.
+    if playlist::on_time_reached(s, time) {
+        return;
+    }
     s.audio.time.set(time);
     let verse = s.audio.track.with_untracked(|track| match track {
         Track::Ready(_, audio) => verse_at(&audio.verses, time),
@@ -277,6 +300,8 @@ pub(super) fn listen_from_selection(s: Study) -> bool {
         unlock(&media);
     }
     nav::close_sheet(s);
+    // The chapter's own reading, not a plan day's ranges.
+    s.audio.playlist.set(None);
     start(s, place, verse);
     true
 }
@@ -344,6 +369,9 @@ fn voice_for(s: Study, translation: &str) -> Option<String> {
 /// The chapter ended: the next one, when the reader wants it and there is one.
 fn on_ended(s: Study) {
     s.audio.playing.set(false);
+    if playlist::on_ended(s) {
+        return;
+    }
     // The unlock clip's end is no chapter's end.
     let finished = s.audio.track.with_untracked(|track| match track {
         Track::Ready(place, _) => Some(place.clone()),
@@ -431,6 +459,7 @@ fn close(s: Study) {
     }
     s.audio.track.set(Track::Off);
     s.audio.verse.set(None);
+    s.audio.playlist.set(None);
     if let Some(session) = media_session() {
         let _ = js_sys::Reflect::set(&session, &"metadata".into(), &JsValue::NULL);
         let _ = js_sys::Reflect::set(&session, &"playbackState".into(), &"none".into());
