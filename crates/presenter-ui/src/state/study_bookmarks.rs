@@ -179,13 +179,22 @@ pub fn folder_passages(bookmarks: &[Bookmark]) -> Vec<BoundPassage> {
         .collect()
 }
 
-/// Names the folder being read aloud (the playlist's key): `folder:<id>`, the
-/// default folder `folder:-`.
-pub fn folder_reading_key(folder: Option<i64>) -> String {
+/// The prefix every reading key of this folder starts with: `folder:<id>:`,
+/// the default folder `folder:-:`.
+pub fn folder_key_family(folder: Option<i64>) -> String {
     match folder {
-        Some(id) => format!("folder:{id}"),
-        None => "folder:-".to_string(),
+        Some(id) => format!("folder:{id}:"),
+        None => "folder:-:".to_string(),
     }
+}
+
+/// Names the folder AS READ being read aloud (the playlist's key): its family
+/// followed by the bookmark ids in order, so a folder changed in the sheet (a
+/// delete, a move) is another list and an older reading never marks the new
+/// one.
+pub fn folder_reading_key(folder: Option<i64>, ids: &[i64]) -> String {
+    let ids: Vec<String> = ids.iter().map(i64::to_string).collect();
+    format!("{}{}", folder_key_family(folder), ids.join(","))
 }
 
 /// The folder view's title: the folder's name, the default folder's own.
@@ -254,8 +263,15 @@ mod tests {
 
     #[test]
     fn the_folder_view_words() {
-        assert_eq!(folder_reading_key(Some(5)), "folder:5");
-        assert_eq!(folder_reading_key(None), "folder:-");
+        assert_eq!(folder_reading_key(Some(5), &[9, 2]), "folder:5:9,2");
+        assert_eq!(folder_reading_key(None, &[3]), "folder:-:3");
+        assert!(folder_reading_key(Some(5), &[9]).starts_with(&folder_key_family(Some(5))));
+        // Folder 55's keys are not folder 5's.
+        assert!(!folder_reading_key(Some(55), &[9]).starts_with(&folder_key_family(Some(5))));
+        assert_ne!(
+            folder_reading_key(Some(5), &[9, 2]),
+            folder_reading_key(Some(5), &[2, 9])
+        );
         assert_eq!(folder_title(None, Some("x")), DEFAULT_FOLDER_NAME);
         assert_eq!(folder_title(Some(5), Some("Zdravie")), "Zdravie");
         assert_eq!(folder_title(Some(5), None), "Priečinok");

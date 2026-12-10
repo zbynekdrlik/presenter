@@ -191,6 +191,13 @@ fn AddHere(ui: ListUi) -> impl IntoView {
     }
 }
 
+/// A bookmark write landed (or was refused): a folder view on screen reads
+/// its folder again (#1070).
+fn edited(s: Study) {
+    s.bookmark_edits
+        .try_update(|edits| *edits = edits.wrapping_add(1));
+}
+
 /// Späť on "Zmazané …": each comes back where it stood, the lowest index first
 /// (`restore_order`), so every row lands on its old place.
 pub(super) fn undo_delete(s: Study, folder: Option<i64>, items: Vec<(Bookmark, usize)>) {
@@ -198,6 +205,7 @@ pub(super) fn undo_delete(s: Study, folder: Option<i64>, items: Vec<(Bookmark, u
         let items = restore_order(items);
         for (at, (bookmark, index)) in items.iter().enumerate() {
             let back = api::create(folder, &bookmark.name, &of(bookmark), Some(*index)).await;
+            edited(s);
             if let Err(err) = back {
                 if matches!(err, ApiError::Refused(404, _) | ApiError::Status(404, _)) {
                     // The folder itself is gone (deleted meanwhile): another
@@ -312,6 +320,7 @@ fn pump(s: Study) {
             }
             Write::Create(add) => created(s, add).await,
         }
+        edited(s);
         s.bookmark_writes
             .update_value(|writes| writes.sending = false);
         pump(s);

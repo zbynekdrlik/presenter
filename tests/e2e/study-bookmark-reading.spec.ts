@@ -140,23 +140,47 @@ async function folderWith(
   return { id: made.json.id, labels };
 }
 
-/** Every recording URL the page's `<audio>` element was given, in order (the
- * 48 ms unlock clip, a data: URL, left out). */
-async function watchSources(page: Page): Promise<void> {
+type Watched = { sources: string[]; passages: number[]; verses: string[] };
+
+/** What the reading went through, with no polling gap (a verse lasts 0.72 s
+ * here): every recording URL the `<audio>` element was given (the 48 ms
+ * unlock clip, a data: URL, left out), every passage marked as read (its
+ * index), every verse marked as read (`<passage>:<verse>`), in order. */
+async function watch(page: Page): Promise<void> {
   await page.evaluate(() => {
-    const seen: string[] = [];
-    (window as unknown as { __sources: string[] }).__sources = seen;
-    const record = () => {
-      const media = document.querySelector('[data-role="study-audio"]') as HTMLAudioElement | null;
-      const src = media?.getAttribute("src") ?? "";
-      if (src && !src.startsWith("data:") && seen[seen.length - 1] !== src) seen.push(src);
+    const seen: Watched = { sources: [], passages: [], verses: [] };
+    (window as unknown as { __read: Watched }).__read = seen;
+    const push = <T>(list: T[], item: T) => {
+      if (list[list.length - 1] !== item) list.push(item);
     };
-    new MutationObserver(record).observe(document.body, { subtree: true, attributes: true, attributeFilter: ["src"] });
+    new MutationObserver((records) => {
+      for (const record of records) {
+        const el = record.target as HTMLElement;
+        if (record.attributeName === "src" && el.getAttribute("data-role") === "study-audio") {
+          const src = el.getAttribute("src") ?? "";
+          if (src && !src.startsWith("data:")) push(seen.sources, src);
+        }
+        if (record.attributeName !== "data-reading" || el.getAttribute("data-reading") !== "now") continue;
+        const all = [...document.querySelectorAll('[data-role="folder-passage"]')];
+        const role = el.getAttribute("data-role");
+        if (role === "folder-passage") push(seen.passages, all.indexOf(el));
+        if (role === "folder-verse") {
+          const passage = all.findIndex((section) => section.contains(el));
+          push(seen.verses, `${passage}:${el.getAttribute("data-verse")}`);
+        }
+      }
+    }).observe(document.body, { subtree: true, attributes: true, attributeFilter: ["src", "data-reading"] });
   });
 }
 
-async function sources(page: Page): Promise<string[]> {
-  return page.evaluate(() => (window as unknown as { __sources: string[] }).__sources);
+async function watched(page: Page): Promise<Watched> {
+  return page.evaluate(() => (window as unknown as { __read: Watched }).__read);
+}
+
+/** The folder's reading came to its end: no passage marked, the player paused. */
+async function readToTheEnd(page: Page): Promise<void> {
+  await expect(page.locator('[data-role="folder-passage"][data-reading="now"]')).toHaveCount(0, { timeout: 90_000 });
+  await expect(role(page, "study-player-toggle")).toHaveAttribute("data-playing", "false");
 }
 
 async function openFolderFromSheet(page: Page, id: number): Promise<void> {
@@ -197,25 +221,23 @@ test("phone 390: Záložky → Čítať a počúvať shows the folder's verses u
   await assertNoHorizontalOverflow(page);
 
   // ▶ Počúvať priečinok: each verse its own server-cut file, in the folder's order.
-  await watchSources(page);
+  await watch(page);
   const listen = role(page, "folder-listen");
   await expect(listen).toBeEnabled();
   await expect(role(page, "folder-listen-why")).toHaveCount(0);
   await expect(role(page, "folder-listen-skipped")).toHaveCount(0);
   await listen.tap();
-  await expect(role(page, "study-player")).toHaveAttribute("data-state", "ready");
   await expect(passages(page).nth(0)).toHaveAttribute("data-reading", "now");
-  await expect(passages(page).nth(1)).toHaveAttribute("data-reading", "now", { timeout: 60_000 });
-  await expect(passages(page).nth(2)).toHaveAttribute("data-reading", "now", { timeout: 60_000 });
-  await expect(passages(page).nth(2).locator('[data-role="folder-verse"]')).toHaveAttribute("data-reading", "now");
-  // The last verse ends the folder: the player stops, nothing reads on.
-  await expect(role(page, "study-player-toggle")).toHaveAttribute("data-playing", "false", { timeout: 30_000 });
-  await expect(passages(page).nth(2)).not.toHaveAttribute("data-reading", "now");
-  const urls = await sources(page);
-  expect(urls).toHaveLength(3);
-  expect(urls[0]).toMatch(/\/bible\/study\/audio\/file\/[0-9a-f]{64}\.mp3\?from=3&to=3$/);
-  expect(urls[1]).toMatch(/\.mp3\?from=16&to=16$/);
-  expect(urls[2]).toMatch(/\.mp3\?from=6&to=6$/);
+  await expect(role(page, "study-player")).toBeVisible();
+  // The last verse ends the folder: nothing reads on.
+  await readToTheEnd(page);
+  const read = await watched(page);
+  expect(read.passages).toEqual([0, 1, 2]);
+  expect(read.verses).toEqual(["0:3", "1:16", "2:6"]);
+  expect(read.sources).toHaveLength(3);
+  expect(read.sources[0]).toMatch(/\/bible\/study\/audio\/file\/[0-9a-f]{64}\.mp3\?from=3&to=3$/);
+  expect(read.sources[1]).toMatch(/\.mp3\?from=16&to=16$/);
+  expect(read.sources[2]).toMatch(/\.mp3\?from=6&to=6$/);
   await expect(page).toHaveURL(new RegExp(`view=folder&.*folder=${id}`));
   await role(page, "study-player-close").tap();
 
@@ -237,17 +259,17 @@ test("phone 390: a tap on a folder verse reads the folder from it; ‹ Záložky
     ["slk-seb", "JHN", 3, 16],
   ]);
   await openFolderFromSheet(page, id);
-  await watchSources(page);
-  // Hebrews 11:6, the second place: the folder reads on from there.
-  const second = passages(page).nth(1).locator('[data-role="folder-verse"]');
-  await second.tap();
-  await expect(role(page, "study-player")).toHaveAttribute("data-state", "ready");
-  await expect(second).toHaveAttribute("data-reading", "now");
-  await expect(passages(page).nth(2)).toHaveAttribute("data-reading", "now", { timeout: 60_000 });
-  const urls = await sources(page);
-  expect(urls[0]).toMatch(/\.mp3\?from=6&to=6$/);
-  expect(urls[1]).toMatch(/\.mp3\?from=1&to=1$/);
-  expect(urls.some((url) => /from=16&to=16$/.test(url))).toBe(false);
+  await watch(page);
+  // Hebrews 11:6, the second place: the folder reads on from there, never John 3:16 above it.
+  await passages(page).nth(1).locator('[data-role="folder-verse"]').tap();
+  await expect(passages(page).nth(1)).toHaveAttribute("data-reading", "now");
+  await readToTheEnd(page);
+  const read = await watched(page);
+  expect(read.passages).toEqual([1, 2]);
+  expect(read.verses).toEqual(["1:6", "2:1"]);
+  expect(read.sources).toHaveLength(2);
+  expect(read.sources[0]).toMatch(/\.mp3\?from=6&to=6$/);
+  expect(read.sources[1]).toMatch(/\.mp3\?from=1&to=1$/);
   await role(page, "study-player-close").tap();
 
   // ‹ Záložky: the sheet on this folder over the view, no "Čítať" offered there.
@@ -296,14 +318,15 @@ test("phone 390: an empty folder offers no reading; a folder with an NLT place r
   await expect(role(page, "folder-passage-translation")).toHaveText(["NLT", "SEB"]);
   await expect(role(page, "folder-listen")).toBeEnabled();
   await expect(role(page, "folder-listen-skipped")).toBeVisible();
-  await watchSources(page);
+  await watch(page);
   await role(page, "folder-listen").tap();
-  await expect(passages(page).nth(1)).toHaveAttribute("data-reading", "now", { timeout: 30_000 });
-  await expect(passages(page).nth(0)).not.toHaveAttribute("data-reading", "now");
-  await expect(role(page, "study-player-toggle")).toHaveAttribute("data-playing", "false", { timeout: 30_000 });
-  const urls = await sources(page);
-  expect(urls).toHaveLength(1);
-  expect(urls[0]).toMatch(/\.mp3\?from=1&to=1$/);
+  await expect(passages(page).nth(1)).toHaveAttribute("data-reading", "now");
+  await readToTheEnd(page);
+  const read = await watched(page);
+  expect(read.passages).toEqual([1]);
+  expect(read.verses).toEqual(["1:1"]);
+  expect(read.sources).toHaveLength(1);
+  expect(read.sources[0]).toMatch(/\.mp3\?from=1&to=1$/);
   // The NLT's text is asked from its API (a dead loopback here): a 503.
   dropDeliberateNlt503(opened);
   await finish(opened);

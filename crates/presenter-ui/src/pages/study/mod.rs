@@ -230,6 +230,8 @@ struct Study {
     folder_reads: RwSignal<bookmark_folders::FolderReads>,
     /// Their writes, one at a time, outliving the sheet (#951).
     bookmark_writes: StoredValue<BookmarkWrites, LocalStorage>,
+    /// Bumped when a bookmark write landed (#1070: the folder view reads again).
+    bookmark_edits: RwSignal<u64>,
     /// Bumped by a retry button: asks again for the same chapter or search.
     retry: RwSignal<u32>,
     cache: StoredValue<ChapterCache>,
@@ -606,6 +608,7 @@ pub fn StudyPage() -> impl IntoView {
         bookmark_folders: RwSignal::new(None),
         folder_reads: RwSignal::new(bookmark_folders::FolderReads::default()),
         bookmark_writes: StoredValue::new_local(BookmarkWrites::default()),
+        bookmark_edits: RwSignal::new(0),
         retry: RwSignal::new(0),
         cache: StoredValue::new(ChapterCache::default()),
         scroll_plan: StoredValue::new(saved_verse.map_or(ScrollPlan::Keep, ScrollPlan::Verse)),

@@ -72,6 +72,19 @@ fn play_from(s: Study, key: String, items: Vec<PlayItem>, index: usize) -> bool 
     true
 }
 
+/// The list of the `family` (a folder, #1070) was read again and is no longer
+/// the list being read (`key`): a bookmark deleted or moved in the sheet. Its
+/// reading stops — the older list's passage indices no longer match the page.
+pub(in crate::pages::study) fn stop_if_stale(s: Study, family: &str, key: &str) {
+    let stale = s.audio.playlist.with_untracked(|list| {
+        list.as_ref()
+            .is_some_and(|list| list.key != key && list.key.starts_with(family))
+    });
+    if stale {
+        super::close(s);
+    }
+}
+
 /// The passage of the day `key` being read, for its heading's mark.
 pub(in crate::pages::study) fn reading_passage(s: Study, key: &str) -> Option<usize> {
     s.audio.playlist.with(|list| {

@@ -107,10 +107,14 @@ the Gospel named above every passage, MIL, read aloud.
   `folder-verse`, so `/ui/usage` counts each list on its own) and words. `play_items(&[BoundPassage])`;
   `study_bookmarks::folder_passages` = one passage per bookmark in the folder's (top-first) order,
   label = its place, its one verse. `StudyView::Folder { folder }` = `view=folder` (default folder) /
-  `view=folder&folder=<id>` (`pages/study/folder_view.rs`, key `folder:<id>` / `folder:-`), entry =
-  the Záložky sheet's `bookmarks-read` "▶ Čítať a počúvať" (only with rows, not while choosing, not
-  over that folder's own view); `folder-bookmarks` "‹ Záložky" opens the sheet over the view and its
-  close re-reads the folder. Settle markers `folder-view[data-state]` (the list) and
+  `view=folder&folder=<id>` (`pages/study/folder_view.rs`), entry = the Záložky sheet's
+  `bookmarks-read` "▶ Čítať a počúvať" (only with rows, not while choosing, not over that folder's
+  own view); `folder-bookmarks` "‹ Záložky" opens the sheet over the view. The folder is read again
+  when that sheet closes and when a bookmark write lands while the view is shown
+  (`Study::bookmark_edits`, bumped by the write queue and Späť); only the newest read lands. The
+  playlist key = `folder:<id>:` + the bookmark ids in order (`folder_reading_key`): a folder changed
+  in the sheet is another list, and a reading of its older version stops (`stop_if_stale`) — its
+  passage indices no longer match the page. Settle markers `folder-view[data-state]` (the list) and
   `folder-passages[data-state]` (the texts). **Listen rule (both lists):** a translation the page
   cannot read aloud (the NLT, no key) is SKIPPED (`reading_plan::readable_items`) with the note
   `<prefix>-listen-skipped`; the button is off with its reason only when nothing is left. E2E:

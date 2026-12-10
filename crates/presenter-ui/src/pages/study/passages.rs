@@ -28,6 +28,7 @@ use super::long_press::LongPress;
 use super::scroll::ScrollPlan;
 use super::{nav, study_error, Study};
 use crate::api::study::load_chapter;
+use crate::state::bible_translations::REMOTE;
 use crate::state::reading_plan::{readable_items, PlayItem};
 use crate::state::study::{chapter_key, StudyRoute, StudySheet, StudyVerse};
 
@@ -168,11 +169,13 @@ fn listenable(s: Study, items: &[PlayItem], nothing: &str) -> Result<Vec<PlayIte
     if items.is_empty() {
         return Err(nothing.to_string());
     }
-    let mut reason = None;
+    // The reason shown names what blocks the page first (no key, the settings
+    // still loading), not the NLT that is never read anyway.
+    let mut reason: Option<String> = None;
     let kept = readable_items(items, |code| {
         let why = translation_unavailable(s, code);
         let readable = why.is_none();
-        if reason.is_none() {
+        if why.is_some() && (reason.is_none() || !REMOTE.contains(&code)) {
             reason = why;
         }
         readable
@@ -318,14 +321,20 @@ struct PassagePlace {
 impl PassagePlace {
     /// The list from this verse on (inside the tap: the element unlocks here).
     fn read_from(&self, translation: &str, chapter: u16, verse: u16) {
-        if translation_unavailable(self.s, translation).is_some() {
+        // A tap that cannot read says why (no silent dead tap).
+        if let Some(why) = translation_unavailable(self.s, translation) {
+            self.s.tell(why);
             return;
         }
-        let Ok(items) = self
+        let items = match self
             .items
             .with_value(|items| listenable(self.s, items, self.copy.nothing))
-        else {
-            return;
+        {
+            Ok(items) => items,
+            Err(why) => {
+                self.s.tell(why);
+                return;
+            }
         };
         play_day_from_verse(self.s, self.key.clone(), items, self.index, chapter, verse);
     }

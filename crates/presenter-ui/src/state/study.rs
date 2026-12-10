@@ -196,13 +196,11 @@ pub struct StudyRoute {
 }
 
 impl StudyRoute {
-    pub fn reader(translation: &str, book: &str, chapter: u16) -> Self {
+    /// A view with no selection, sheet, word or pane.
+    fn of_view(translation: Option<String>, view: StudyView) -> Self {
         Self {
-            translation: Some(translation.to_string()),
-            view: StudyView::Reader {
-                book: book.to_string(),
-                chapter,
-            },
+            translation,
+            view,
             verses: None,
             sheet: None,
             word: None,
@@ -210,18 +208,20 @@ impl StudyRoute {
         }
     }
 
+    pub fn reader(translation: &str, book: &str, chapter: u16) -> Self {
+        let book = book.to_string();
+        Self::of_view(
+            Some(translation.to_string()),
+            StudyView::Reader { book, chapter },
+        )
+    }
+
     pub fn search(translation: &str, query: &str) -> Self {
-        Self {
-            translation: Some(translation.to_string()),
-            view: StudyView::Search {
-                query: query.to_string(),
-                scope: SCOPE_ALL.to_string(),
-            },
-            verses: None,
-            sheet: None,
-            word: None,
-            pane: None,
-        }
+        let (query, scope) = (query.to_string(), SCOPE_ALL.to_string());
+        Self::of_view(
+            Some(translation.to_string()),
+            StudyView::Search { query, scope },
+        )
     }
 
     pub fn compare(
@@ -229,79 +229,37 @@ impl StudyRoute {
         (book, chapter, verse): (&str, u16, u16),
         translations: Vec<String>,
     ) -> Self {
-        Self {
-            translation,
-            view: StudyView::Compare {
-                book: book.to_string(),
-                chapter,
-                verse,
-                translations,
-            },
-            verses: None,
-            sheet: None,
-            word: None,
-            pane: None,
-        }
+        let book = book.to_string();
+        let view = StudyView::Compare {
+            book,
+            chapter,
+            verse,
+            translations,
+        };
+        Self::of_view(translation, view)
     }
 
     pub fn strongs(translation: Option<String>, number: &str, scope: &str) -> Self {
-        Self {
-            translation,
-            view: StudyView::Strongs {
-                number: number.to_string(),
-                scope: scope.to_string(),
-            },
-            verses: None,
-            sheet: None,
-            word: None,
-            pane: None,
-        }
+        let (number, scope) = (number.to_string(), scope.to_string());
+        Self::of_view(translation, StudyView::Strongs { number, scope })
     }
 
     pub fn sermons(translation: Option<String>) -> Self {
-        Self {
-            translation,
-            view: StudyView::Sermons,
-            verses: None,
-            sheet: None,
-            word: None,
-            pane: None,
-        }
+        Self::of_view(translation, StudyView::Sermons)
     }
 
     /// The reading plan's day list, or one day (#1067).
     pub fn plan(translation: Option<String>, day: Option<u16>) -> Self {
-        Self {
-            translation,
-            view: StudyView::Plan { day },
-            verses: None,
-            sheet: None,
-            word: None,
-            pane: None,
-        }
+        Self::of_view(translation, StudyView::Plan { day })
     }
 
     /// A bookmark folder's reading view (#1070).
     pub fn folder(translation: Option<String>, folder: Option<i64>) -> Self {
-        Self {
-            translation,
-            view: StudyView::Folder { folder },
-            verses: None,
-            sheet: None,
-            word: None,
-            pane: None,
-        }
+        Self::of_view(translation, StudyView::Folder { folder })
     }
 
     pub fn sermon(translation: Option<String>, id: &str) -> Self {
-        Self {
-            translation,
-            view: StudyView::Sermon { id: id.to_string() },
-            verses: None,
-            sheet: None,
-            word: None,
-            pane: None,
-        }
+        Self::of_view(translation, StudyView::Sermon { id: id.to_string() })
     }
 
     pub fn with_verses(mut self, verses: Option<(u16, u16)>) -> Self {

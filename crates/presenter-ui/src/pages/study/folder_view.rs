@@ -13,15 +13,16 @@
 
 use leptos::prelude::*;
 
+use super::audio::stop_if_stale;
 use super::bookmark_folders::{folder_by_id, load_folders};
 use super::passages::{follow_reading, ListCopy, ListenButton, PassageList, Texts};
 use super::{nav, study_error, Study};
 use crate::api::bookmarks::{self as api, Bookmark};
-use crate::api::sermons::is_not_found;
+use crate::api::ApiError;
 use crate::state::reading_plan::play_items;
-use crate::state::study::StudySheet;
+use crate::state::study::{StudySheet, StudyView};
 use crate::state::study_bookmarks::{
-    folder_passages, folder_reading_key, folder_title, places_count,
+    folder_key_family, folder_passages, folder_reading_key, folder_title, places_count,
 };
 
 /// The folder view's roles (`folder-…`) and words.
@@ -38,18 +39,39 @@ enum Load {
     Failed(String),
 }
 
-/// Reads the folder's bookmarks (the server's order = the sheet's).
-fn load(folder: Option<i64>, list: RwSignal<Load>) {
-    leptos::task::spawn_local(async move {
-        let answer = api::list(folder).await;
-        let next = match answer {
-            Ok(rows) => Load::Ready(rows),
-            Err(err) if is_not_found(&err) => Load::Failed("Taký priečinok už nemáš.".to_string()),
-            Err(err) => Load::Failed(study_error(&err)),
+/// The folder's reads: only the newest one asked may land.
+#[derive(Clone, Copy)]
+struct Reads {
+    folder: Option<i64>,
+    list: RwSignal<Load>,
+    asked: StoredValue<u64>,
+}
+
+impl Reads {
+    /// Reads the folder's bookmarks (the server's order = the sheet's).
+    fn load(self) {
+        let Some(read) = self.asked.try_update_value(|asked| {
+            *asked += 1;
+            *asked
+        }) else {
+            return;
         };
-        // The view may be gone (Biblia, Back): nothing to land on.
-        let _ = list.try_set(next);
-    });
+        leptos::task::spawn_local(async move {
+            let answer = api::list(self.folder).await;
+            // The view may be gone (Biblia, Back) or a newer read asked.
+            if self.asked.try_get_value() != Some(read) {
+                return;
+            }
+            let next = match answer {
+                Ok(rows) => Load::Ready(rows),
+                Err(ApiError::Refused(404, _) | ApiError::Status(404, _)) => {
+                    Load::Failed("Taký priečinok už nemáš.".to_string())
+                }
+                Err(err) => Load::Failed(study_error(&err)),
+            };
+            let _ = self.list.try_set(next);
+        });
+    }
 }
 
 /// "‹ Záložky": the sheet on this folder, over the view (Back closes it).
@@ -58,25 +80,44 @@ fn open_sheet(s: Study, folder: Option<i64>) {
     nav::open_sheet(s, route.with_sheet(Some(StudySheet::Bookmarks(folder))));
 }
 
+/// The folder is read again when the Záložky sheet over the view closes and
+/// when a bookmark write lands while it is shown (a Späť on the page's toast,
+/// a write still queued when the sheet closed) — never once the view is left.
+fn reload_on_edits(s: Study, reads: Reads) {
+    let folder = reads.folder;
+    let shown = Memo::new(move |_| {
+        s.route.with(|route| {
+            route.view == StudyView::Folder { folder }
+                && !matches!(route.sheet, Some(StudySheet::Bookmarks(_)))
+        })
+    });
+    Effect::new(move |before: Option<(bool, u64)>| {
+        let now = (shown.get(), s.bookmark_edits.get());
+        if let Some(before) = before {
+            if now.0 && now != before {
+                reads.load();
+            }
+        }
+        now
+    });
+}
+
 #[component]
 pub(super) fn FolderView(s: Study, folder: Option<i64>) -> impl IntoView {
     let list = RwSignal::new(Load::Loading);
-    load(folder, list);
-    if folder.is_some() && s.bookmark_folders.with_untracked(Option::is_none) {
-        load_folders(s);
-    }
-    // The Záložky sheet over the view closed: what it changed shows.
-    let sheet_open = Memo::new(move |_| {
-        s.route
-            .with(|route| matches!(route.sheet, Some(StudySheet::Bookmarks(_))))
-    });
-    Effect::new(move |was_open: Option<bool>| {
-        let open = sheet_open.get();
-        if was_open == Some(true) && !open {
-            load(folder, list);
+    let reads = Reads {
+        folder,
+        list,
+        asked: StoredValue::new(0),
+    };
+    reads.load();
+    let load_names = move || {
+        if folder.is_some() && s.bookmark_folders.with_untracked(Option::is_none) {
+            load_folders(s);
         }
-        open
-    });
+    };
+    load_names();
+    reload_on_edits(s, reads);
     let title = move || {
         folder_title(
             folder,
@@ -141,7 +182,8 @@ pub(super) fn FolderView(s: Study, folder: Option<i64>) -> impl IntoView {
                                         data-role="folder-retry"
                                         on:click=move |_| {
                                             list.set(Load::Loading);
-                                            load(folder, list);
+                                            reads.load();
+                                            load_names();
                                         }
                                     >
                                         "Skúsiť znova"
@@ -165,6 +207,12 @@ pub(super) fn FolderView(s: Study, folder: Option<i64>) -> impl IntoView {
 /// The folder's places: a count, "▶ Počúvať priečinok", the passages.
 #[component]
 fn FolderBody(s: Study, folder: Option<i64>, rows: Vec<Bookmark>) -> impl IntoView {
+    let ids: Vec<i64> = rows.iter().map(|row| row.id).collect();
+    let key = folder_reading_key(folder, &ids);
+    // A reading of this folder as it was before the sheet changed it stops.
+    // Deferred: no signal is written while this view is being built.
+    let (family, current) = (folder_key_family(folder), key.clone());
+    leptos::task::spawn_local(async move { stop_if_stale(s, &family, &current) });
     if rows.is_empty() {
         return view! {
             <p class="study-plan__note" data-role="folder-empty">
@@ -175,7 +223,6 @@ fn FolderBody(s: Study, folder: Option<i64>, rows: Vec<Bookmark>) -> impl IntoVi
     }
     let passages = folder_passages(&rows);
     let texts = Texts::load(s, &passages);
-    let key = folder_reading_key(folder);
     let view_ref = NodeRef::<leptos::html::Div>::new();
     follow_reading(s, COPY, key.clone(), view_ref);
     let items = play_items(&passages);
