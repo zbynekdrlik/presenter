@@ -7,6 +7,8 @@
 //! against the translations the plan may use, in order: a passage the plan's
 //! own translation lacks (MIL holds only the Gospels) comes from the next.
 
+use std::sync::OnceLock;
+
 use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
 
@@ -110,14 +112,33 @@ pub enum PlanRefError {
     Leftover(String),
 }
 
-/// The committed plans, by id.
-pub fn committed_plan(id: &str) -> Option<ReadingPlan> {
-    let plan: ReadingPlan = serde_json::from_str(GOSPELS_PLAN).ok()?;
-    (plan.id == id).then_some(plan)
+/// The committed plans, parsed once. A plan that does not parse is an error
+/// of the build (the tests read it), never an unknown id.
+fn committed_plans() -> Result<&'static [ReadingPlan], &'static str> {
+    static PLANS: OnceLock<Result<Vec<ReadingPlan>, String>> = OnceLock::new();
+    PLANS
+        .get_or_init(|| {
+            serde_json::from_str::<ReadingPlan>(GOSPELS_PLAN)
+                .map(|plan| vec![plan])
+                .map_err(|err| err.to_string())
+        })
+        .as_ref()
+        .map(Vec::as_slice)
+        .map_err(String::as_str)
+}
+
+/// The committed plan with this id; `Ok(None)` = no such plan.
+pub fn committed_plan(id: &str) -> Result<Option<ReadingPlan>, &'static str> {
+    Ok(committed_plans()?
+        .iter()
+        .find(|plan| plan.id == id)
+        .cloned())
 }
 
 /// `Mk 10:1a` → `Mk 10:1`: the plan reads the whole verse of a half-verse
-/// reference (the label keeps the `a`).
+/// reference (the label keeps the `a`). Only a TRAILING half verse: `1:1a-5`
+/// or `1:1a, 3` stay as typed and are refused as leftover (the tests read
+/// every committed reference, so such data fails before it ships).
 fn without_half_verse(spec: &str) -> &str {
     let trimmed = spec.trim_end();
     let mut chars = trimmed.chars().rev();
@@ -128,7 +149,9 @@ fn without_half_verse(spec: &str) -> &str {
 }
 
 /// One typed reference read against one translation's structure. A plan
-/// reference is never a guess: an ambiguous reading is refused.
+/// reference is never a guess: an ambiguous reading is refused. The book is
+/// the text before the first space (`1Kor 11:23`, `Ján 1:1`): a spaced book
+/// name (`1 Kor`) would be refused, and the committed data has none.
 pub fn bind_reference(
     text: &str,
     structure: &Versification,

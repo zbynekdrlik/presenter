@@ -4,16 +4,20 @@
 //! `start` (cached on the server, never paid twice). A range ends where its
 //! last verse's successor starts (or at the file's end).
 
+use gloo_timers::callback::Timeout;
 use leptos::prelude::*;
 
 use super::super::{ChapterPlace, Study};
-use super::{element, on_time, start, start_playing, unlock, Track};
+use super::{element, on_time, start, start_playing, unlock, Track, UNLOCK_CLIP};
 use crate::api::study_audio::ChapterAudio;
 use crate::state::reading_plan::PlayItem;
 
-/// A range ends this much early: `timeupdate` fires ~4× a second, so the
-/// next verse's first syllable is not heard.
-const END_EARLY_SECONDS: f64 = 0.1;
+/// A `timeupdate` this close to the range's end moves on at once.
+const END_SLACK_SECONDS: f64 = 0.03;
+/// Closer than this (wall-clock), a timer lands on the end itself.
+const ARM_SECONDS: f64 = 0.35;
+/// The timer may fire a few ms before the element's clock reaches the end.
+const TIMER_SLACK_SECONDS: f64 = 0.06;
 
 /// The day being read: `key` names it (`<plan>:<day>`), `index` the range.
 #[derive(Debug, Clone, PartialEq)]
@@ -77,7 +81,14 @@ fn start_item(s: Study, index: usize) {
             on_time(s, at);
             start_playing(&media);
         }
-        _ => start(s, place, item.from),
+        (_, media) => {
+            // Another chapter: the one playing stops at its range, not when
+            // the next recording is ready.
+            if let Some(media) = media {
+                let _ = media.pause();
+            }
+            start(s, place, item.from);
+        }
     }
 }
 
@@ -90,34 +101,84 @@ fn end_of(audio: &ChapterAudio, to: u16) -> Option<f64> {
         .map(|verse| verse.start)
 }
 
-/// Every `timeupdate`: past the range's end, the next range (`true`).
-pub(super) fn on_time_reached(s: Study, time: f64) -> bool {
-    let ended = s.audio.playlist.with_untracked(|list| {
-        let item = list.as_ref()?.items.get(list.as_ref()?.index)?.clone();
+/// The range being read and where it stops in the file playing, when that file
+/// is the range's chapter and the range ends before the file does.
+fn current_end(s: Study) -> Option<(usize, f64)> {
+    s.audio.playlist.with_untracked(|list| {
+        let list = list.as_ref()?;
+        let item = list.items.get(list.index)?;
         s.audio.track.with_untracked(|track| match track {
-            Track::Ready(place, audio) if *place == place_of(&item) => {
-                end_of(audio, item.to).map(|end| time + END_EARLY_SECONDS >= end)
+            Track::Ready(place, audio) if *place == place_of(item) => {
+                end_of(audio, item.to).map(|end| (list.index, end))
             }
             _ => None,
         })
-    });
-    let ended = ended == Some(true);
-    if ended {
-        advance(s);
-    }
-    ended
+    })
 }
 
-/// The file ended: the next range (`true`), or no day is being read.
-pub(super) fn on_ended(s: Study) -> bool {
-    if s.audio.playlist.with_untracked(Option::is_none) {
+/// Every `timeupdate`: at the range's end the next range (`true`). Close to
+/// it, a timer lands on the end itself: `timeupdate` comes ~4× a second, so
+/// the next verse would be heard for up to a quarter second.
+pub(super) fn on_time_reached(s: Study, time: f64) -> bool {
+    let Some((index, end)) = current_end(s) else {
         return false;
+    };
+    let left = end - time;
+    if left <= END_SLACK_SECONDS {
+        advance(s);
+        return true;
     }
-    advance(s);
+    let rate = element(s).map_or(1.0, |media| media.playback_rate());
+    let wall = left / rate.max(0.1);
+    if wall < ARM_SECONDS {
+        arm(s, index, wall);
+    }
+    false
+}
+
+/// A one-shot check at the range's end (a newer one replaces it). It moves on
+/// only if that range is still the one playing and its end was reached; a
+/// pause or a seek leaves it to the next `timeupdate`.
+fn arm(s: Study, index: usize, wall: f64) {
+    let millis = (wall * 1000.0).max(0.0) as u32;
+    let timer = Timeout::new(millis, move || {
+        let Some(media) = element(s) else {
+            return;
+        };
+        let reached = current_end(s).is_some_and(|(current, end)| {
+            current == index && !media.paused() && media.current_time() + TIMER_SLACK_SECONDS >= end
+        });
+        if reached {
+            advance(s);
+        }
+    });
+    s.audio.range_timer.set_value(Some(timer));
+}
+
+/// The file ended. While a day is read this is never the reader's next-chapter
+/// continue (`true`); only the end of the range's OWN recording moves on —
+/// not the unlock clip's, not the end of a file left while the next one is
+/// prepared.
+pub(super) fn on_ended(s: Study) -> bool {
+    let Some(item) = s.audio.playlist.with_untracked(|list| {
+        list.as_ref()
+            .and_then(|list| list.items.get(list.index).cloned())
+    }) else {
+        return false;
+    };
+    let ours = s.audio.track.with_untracked(|track| match track {
+        Track::Ready(place, _) => *place == place_of(&item),
+        _ => false,
+    });
+    let unlock_clip = element(s).is_some_and(|media| media.src() == UNLOCK_CLIP);
+    if ours && !unlock_clip {
+        advance(s);
+    }
     true
 }
 
 fn advance(s: Study) {
+    s.audio.range_timer.set_value(None);
     let next = s.audio.playlist.with_untracked(|list| {
         list.as_ref()
             .map(|list| list.index + 1)

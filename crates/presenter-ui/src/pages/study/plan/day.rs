@@ -13,11 +13,11 @@ use presenter_core::bible::reading_plan::{BoundPassage, BoundPlan};
 use presenter_core::bible::sermon::translation_short_code;
 use wasm_bindgen::JsCast;
 
-use super::super::audio::{play_day, reading_passage, translation_unavailable};
+use super::super::audio::{follow_paused, play_day, reading_passage, translation_unavailable};
 use super::super::{study_error, Study};
 use super::open;
 use crate::api::study::load_chapter;
-use crate::state::reading_plan::{day_title, find_day, play_items, step_day, week_of};
+use crate::state::reading_plan::{day_title, find_day, play_items, step_day, week_of, PlayItem};
 use crate::state::study::{chapter_key, StudyVerse};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -81,21 +81,83 @@ pub(super) fn reading_key(plan: &BoundPlan, number: u16) -> String {
     format!("{}:{number}", plan.id)
 }
 
+/// ‹ Všetky dni · ◀ ▶ (the day before / after, if the plan has it).
 #[component]
-pub(super) fn PlanDayView(s: Study, plan: BoundPlan, number: u16) -> impl IntoView {
-    let Some(day) = find_day(&plan, number).cloned() else {
-        return view! {
-            <p class="study-plan__note" data-role="plan-day-missing">
-                "Taký deň plán nemá."
-            </p>
-            <button type="button" class="study-button" data-role="plan-all-days" on:click=move |_| open(s, None)>
-                "Všetky dni"
+fn DayBar(s: Study, previous: Option<u16>, next: Option<u16>) -> impl IntoView {
+    view! {
+        <nav class="study-plan__bar">
+            <button type="button" class="study-plan__nav" data-role="plan-all-days" on:click=move |_| open(s, None)>
+                "\u{2039} Všetky dni"
             </button>
+            <span class="study-plan__grow"></span>
+            <button
+                type="button"
+                class="study-plan__nav"
+                data-role="plan-day-prev"
+                aria-label="Predchádzajúci deň"
+                disabled=previous.is_none()
+                on:click=move |_| open(s, previous)
+            >
+                "\u{25C0}"
+            </button>
+            <button
+                type="button"
+                class="study-plan__nav"
+                data-role="plan-day-next"
+                aria-label="Nasledujúci deň"
+                disabled=next.is_none()
+                on:click=move |_| open(s, next)
+            >
+                "\u{25B6}"
+            </button>
+        </nav>
+    }
+}
+
+/// "▶ Počúvať deň", disabled with its reason when the day cannot be read aloud
+/// (no dead button).
+#[component]
+fn ListenButton(s: Study, key: String, items: Vec<PlayItem>) -> impl IntoView {
+    let codes: Vec<String> = items.iter().map(|item| item.translation.clone()).collect();
+    let why = move || {
+        if codes.is_empty() {
+            return Some("Tento deň sa nedá čítať nahlas".to_string());
         }
-        .into_any();
+        codes
+            .iter()
+            .find_map(|code| translation_unavailable(s, code))
     };
+    let blocked = why.clone();
+    view! {
+        <button
+            type="button"
+            class="study-button study-plan__listen"
+            data-role="plan-listen"
+            disabled=move || blocked().is_some()
+            on:click=move |_| {
+                play_day(s, key.clone(), items.clone());
+            }
+        >
+            "\u{25B6} Počúvať deň"
+        </button>
+        {move || {
+            why().map(|why| view! { <p class="study-plan__note" data-role="plan-listen-why">{why}</p> })
+        }}
+    }
+}
+
+/// The day's chapters, all asked at once; `ready` once every one answered.
+fn day_texts(
+    s: Study,
+    plan: &BoundPlan,
+    number: u16,
+) -> (
+    RwSignal<HashMap<String, Text>>,
+    Memo<&'static str>,
+    Vec<(String, String, u16)>,
+) {
     let texts = RwSignal::new(HashMap::<String, Text>::new());
-    let places = needed(&plan, number);
+    let places = needed(plan, number);
     for place in places.clone() {
         fetch(s, texts, place);
     }
@@ -121,6 +183,23 @@ pub(super) fn PlanDayView(s: Study, plan: BoundPlan, number: u16) -> impl IntoVi
             }
         })
     });
+    (texts, state, places)
+}
+
+#[component]
+pub(super) fn PlanDayView(s: Study, plan: BoundPlan, number: u16) -> impl IntoView {
+    let Some(day) = find_day(&plan, number).cloned() else {
+        return view! {
+            <p class="study-plan__note" data-role="plan-day-missing">
+                "Taký deň plán nemá."
+            </p>
+            <button type="button" class="study-button" data-role="plan-all-days" on:click=move |_| open(s, None)>
+                "Všetky dni"
+            </button>
+        }
+        .into_any();
+    };
+    let (texts, state, places) = day_texts(s, &plan, number);
     let retry = move |_| {
         for place in places.clone() {
             let key = chapter_key(&place.0, &place.1, place.2);
@@ -129,32 +208,14 @@ pub(super) fn PlanDayView(s: Study, plan: BoundPlan, number: u16) -> impl IntoVi
             }
         }
     };
-    let previous = step_day(&plan, number, -1);
-    let next = step_day(&plan, number, 1);
     let week =
         week_of(&plan, number).map(|week| format!("Týždeň {} · {}", week.week, week.speaker));
     let key = reading_key(&plan, number);
+    let plan_translation = plan.translation.clone();
+    let view_ref = NodeRef::<leptos::html::Div>::new();
+    follow_reading(s, key.clone(), view_ref);
     let title = day_title(&day);
     let items = play_items(&day);
-    let plan_translation = plan.translation.clone();
-    let listen_why = {
-        let codes: Vec<String> = items.iter().map(|item| item.translation.clone()).collect();
-        move || {
-            if codes.is_empty() {
-                return Some("Tento deň sa nedá čítať nahlas".to_string());
-            }
-            codes
-                .iter()
-                .find_map(|code| translation_unavailable(s, code))
-        }
-    };
-    let listen_why_text = listen_why.clone();
-    let listen = {
-        let key = key.clone();
-        move |_| {
-            play_day(s, key.clone(), items.clone());
-        }
-    };
     let passages = day
         .passages
         .into_iter()
@@ -167,50 +228,12 @@ pub(super) fn PlanDayView(s: Study, plan: BoundPlan, number: u16) -> impl IntoVi
             }
         })
         .collect_view();
-    follow_reading(s, key.clone());
     view! {
-        <div class="study-plan__day-view" data-role="plan-day" data-day=number data-state=state>
-            <nav class="study-plan__bar">
-                <button type="button" class="study-plan__nav" data-role="plan-all-days" on:click=move |_| open(s, None)>
-                    "\u{2039} Všetky dni"
-                </button>
-                <span class="study-plan__grow"></span>
-                <button
-                    type="button"
-                    class="study-plan__nav"
-                    data-role="plan-day-prev"
-                    aria-label="Predchádzajúci deň"
-                    disabled=previous.is_none()
-                    on:click=move |_| open(s, previous)
-                >
-                    "\u{25C0}"
-                </button>
-                <button
-                    type="button"
-                    class="study-plan__nav"
-                    data-role="plan-day-next"
-                    aria-label="Nasledujúci deň"
-                    disabled=next.is_none()
-                    on:click=move |_| open(s, next)
-                >
-                    "\u{25B6}"
-                </button>
-            </nav>
+        <div class="study-plan__day-view" data-role="plan-day" data-day=number data-state=state node_ref=view_ref>
+            <DayBar s=s previous=step_day(&plan, number, -1) next=step_day(&plan, number, 1) />
             <h1 class="study-plan__title" data-role="plan-day-title">{title}</h1>
             {week.map(|text| view! { <p class="study-plan__week-topic">{text}</p> })}
-            <button
-                type="button"
-                class="study-button study-plan__listen"
-                data-role="plan-listen"
-                disabled=move || listen_why().is_some()
-                on:click=listen
-            >
-                "\u{25B6} Počúvať deň"
-            </button>
-            {move || {
-                listen_why_text()
-                    .map(|why| view! { <p class="study-plan__note" data-role="plan-listen-why">{why}</p> })
-            }}
+            <ListenButton s=s key=key items=items />
             {move || {
                 (state.get() == "error")
                     .then(|| {
@@ -232,13 +255,18 @@ pub(super) fn PlanDayView(s: Study, plan: BoundPlan, number: u16) -> impl IntoVi
 
 /// The passage being read comes into view when it starts, unless it is on
 /// screen already (the reader may be looking further on).
-fn follow_reading(s: Study, key: String) {
+fn follow_reading(s: Study, key: String, view: NodeRef<leptos::html::Div>) {
     Effect::new(move |_| {
         let Some(index) = reading_passage(s, &key) else {
             return;
         };
-        let document = crate::utils::window::document();
-        let Ok(found) = document.query_selector_all("[data-role=\"plan-passage\"]") else {
+        if follow_paused(s) {
+            return;
+        }
+        let Some(view) = view.get_untracked() else {
+            return;
+        };
+        let Ok(found) = view.query_selector_all("[data-role=\"plan-passage\"]") else {
             return;
         };
         let Some(section) = found

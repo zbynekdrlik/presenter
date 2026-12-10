@@ -22,7 +22,9 @@ async fn plan(
     State(state): State<AppState>,
     Path(id): Path<String>,
 ) -> Result<Json<BoundPlan>, AppError> {
-    let plan = committed_plan(&id).ok_or_else(|| AppError::not_found("Plán čítania neexistuje"))?;
+    let plan = committed_plan(&id)
+        .map_err(|err| anyhow::anyhow!("committed reading plan does not parse: {err}"))?
+        .ok_or_else(|| AppError::not_found("Plán čítania neexistuje"))?;
     let mut structures = Vec::new();
     for code in plan.source_codes() {
         // A translation that is not installed has no rows: nothing binds to it.

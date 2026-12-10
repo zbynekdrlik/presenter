@@ -83,6 +83,8 @@ pub(super) struct Player {
     element: StoredValue<Option<HtmlMediaElement>, LocalStorage>,
     /// A reading-plan day being read, range by range (#1067).
     playlist: RwSignal<Option<Playlist>>,
+    /// The one-shot check that ends a plan range on time.
+    range_timer: StoredValue<Option<gloo_timers::callback::Timeout>, LocalStorage>,
 }
 
 impl Player {
@@ -104,6 +106,7 @@ impl Player {
             asked: StoredValue::new(1),
             element: StoredValue::new_local(None),
             playlist: RwSignal::new(None),
+            range_timer: StoredValue::new_local(None),
         }
     }
 
@@ -143,14 +146,12 @@ pub(super) fn listen_blocked(s: Study) -> Option<String> {
     if !reader::chapter_settled(s) {
         return Some("Načítavam kapitolu…".to_string());
     }
-    let language = s.translations.with(|list| {
-        list.iter()
-            .find(|t| t.code == code)
-            .map(|t| t.language.clone())
-    });
-    s.audio
-        .config
-        .with(|config| unavailable(config.as_ref(), &code, language.as_deref()))
+    translation_unavailable(s, &code)
+}
+
+/// The reader touched or scrolled the text lately: the follow waits.
+pub(super) fn follow_paused(s: Study) -> bool {
+    now_ms() - s.audio.touched.get_value() < FOLLOW_PAUSE_MS
 }
 
 /// Why a translation cannot be read aloud (`None` = it can): a plan day's

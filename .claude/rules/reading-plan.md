@@ -43,9 +43,18 @@ the Gospel named above every passage, MIL, read aloud.
   `plan-day[data-day][data-state=loading|ready|error]`.
 - **Day read aloud = a playlist over the #1051 player** (`audio/playlist.rs`): the day's ranges in
   order; a range in the chapter already loaded is a SEEK in its file, another chapter the usual
-  `start` (cached, never paid twice). A range ends where the next verse starts (`end_of`, 0.1 s
-  early: `timeupdate` is ~4 Hz) or at the file's end (`ended` → next range, never the reader's
-  next-chapter continue). `on_time` checks the range end FIRST, so the verse after a range is
-  never shown. "▶ Počúvať" in the verse sheet and ✕ clear the playlist.
+  `start` (cached, never paid twice). A range ends where the next verse starts (`end_of`):
+  `timeupdate` is only ~4 Hz, so within 0.35 s of the end a one-shot `Timeout` (`range_timer`)
+  lands on the end itself and re-checks the element's own clock (a pause or seek leaves it to the
+  next `timeupdate`). At the file's end `ended` moves on ONLY for the range's own recording —
+  never the 48 ms unlock clip's `ended`, never a file left while the next is prepared — and is
+  never the reader's next-chapter continue. Another chapter = the element is PAUSED first, so the
+  old file does not run on during the synthesis. `on_time` checks the range end FIRST, so the
+  verse after a range is never shown. "▶ Počúvať" in the verse sheet and ✕ clear the playlist.
+- **The plan's verses are plain `number + text`** (`plan/day.rs` `Passage`), a deliberate
+  exception to "VerseBody is the ONE verse renderer": the plan view hosts no verse / word / place
+  sheet (`StudyRoute::parse` drops them off the reader), so `VerseBody`'s taps would be dead.
+- **Follow:** the passage being read scrolls into view (scoped to the day view's node) unless it
+  is on screen or the reader touched / scrolled in the last 10 s (`audio::follow_paused`).
 - **E2E:** `study-plan.spec.ts` (fake Soniox like `study-audio.spec.ts`, `page.clock.setFixedTime`
   for "today"); the skipped verses are proven with a MutationObserver on `study-player-verse`.

@@ -85,14 +85,15 @@ fn land_on_today(s: Study) {
         return;
     };
     s.plan.open_today.set_value(false);
-    if let (Some(day), None) = (day, route_day_untracked(s)) {
+    // Only while the list is still on screen: the reader may have left it
+    // (Biblia, Back) before the plan answered.
+    let on_list = s.route.with_untracked(|route| {
+        route.sheet.is_none() && route.view == StudyView::Plan { day: None }
+    });
+    if let (Some(day), true) = (day, on_list) {
         let translation = s.route.with_untracked(|route| route.translation.clone());
         nav::replace(s, StudyRoute::plan(translation, Some(day)));
     }
-}
-
-fn route_day_untracked(s: Study) -> Option<u16> {
-    leptos::prelude::untrack(|| route_day(s))
 }
 
 fn load(s: Study) {
@@ -147,7 +148,15 @@ pub(super) fn PlanView(s: Study) -> impl IntoView {
         })
     };
     view! {
-        <main class="study-plan" data-role="study-plan" data-state=state node_ref=scroller>
+        <main
+            class="study-plan"
+            data-role="study-plan"
+            data-state=state
+            node_ref=scroller
+            // The reader's own scrolling pauses the follow of the passage read.
+            on:wheel=move |_| super::audio::touched(s)
+            on:pointerdown=move |_| super::audio::touched(s)
+        >
             {move || {
                 failure()
                     .map(|message| {

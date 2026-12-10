@@ -90,6 +90,30 @@ const day = (page: Page, number: number): Locator =>
   page.locator(`[data-role="plan-day"][data-day="${number}"]`);
 const passages = (page: Page): Locator => role(page, "plan-passage");
 
+type Watched = { seen: string[]; playedWhilePreparing: boolean };
+
+/** Every verse the player shows, in order, and whether the element ever played
+ * while the next chapter was being prepared (a MutationObserver: no polling gap). */
+async function watchPlayer(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const state: Watched = { seen: [], playedWhilePreparing: false };
+    (window as unknown as { __plan: Watched }).__plan = state;
+    new MutationObserver(() => {
+      const text = document.querySelector('[data-role="study-player-verse"]')?.textContent ?? "";
+      if (text && state.seen[state.seen.length - 1] !== text) state.seen.push(text);
+      const preparing = document.querySelector('[data-role="study-player"][data-state="preparing"]');
+      const media = document.querySelector('[data-role="study-audio"]') as HTMLAudioElement | null;
+      // The 48 ms silent unlock clip (a data: URL) plays in the tap itself, by design.
+      const recording = media !== null && !media.src.startsWith("data:");
+      if (preparing && recording && !media.paused) state.playedWhilePreparing = true;
+    }).observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true });
+  });
+}
+
+async function watched(page: Page): Promise<Watched> {
+  return page.evaluate(() => (window as unknown as { __plan: Watched }).__plan);
+}
+
 async function openPlanFromMenu(page: Page): Promise<void> {
   await role(page, "study-menu").tap();
   await expect(role(page, "study-menu-sheet")).toBeVisible();
@@ -174,15 +198,7 @@ test("phone: Počúvať deň reads the passages in order and skips the verses be
   const opened = await openStudy(browser, baseURL, PHONE_390, "/ui/study?view=plan&t=slk-seb&day=1", null);
   const { page } = opened;
   await expect(day(page, 1)).toHaveAttribute("data-state", "ready");
-  // Every verse the player shows, in order (a MutationObserver: no polling gap).
-  await page.evaluate(() => {
-    const seen: string[] = [];
-    (window as unknown as { __planVerses: string[] }).__planVerses = seen;
-    new MutationObserver(() => {
-      const text = document.querySelector('[data-role="study-player-verse"]')?.textContent ?? "";
-      if (text && seen[seen.length - 1] !== text) seen.push(text);
-    }).observe(document.body, { subtree: true, childList: true, characterData: true });
-  });
+  await watchPlayer(page);
   const listen = role(page, "plan-listen");
   await expect(listen).toBeEnabled();
   await expect(role(page, "plan-listen-why")).toHaveCount(0);
@@ -193,7 +209,9 @@ test("phone: Počúvať deň reads the passages in order and skips the verses be
   await expect(passages(page).nth(1)).toHaveAttribute("data-reading", "now", { timeout: 30_000 });
   await expect(passages(page).nth(0)).not.toHaveAttribute("data-reading", "now");
   await expect(passages(page).nth(2)).toHaveAttribute("data-reading", "now", { timeout: 45_000 });
-  const seen = await page.evaluate(() => (window as unknown as { __planVerses: string[] }).__planVerses);
+  const { seen, playedWhilePreparing } = await watched(page);
+  // Luke 1 is left at 1:4: while John 1 is prepared nothing plays.
+  expect(playedWhilePreparing).toBe(false);
   const verseOf = (text: string) => Number(/verš (\d+)/.exec(text)?.[1] ?? 0);
   // "verš N z 80" = Luke 1, "z 51" = John 1 (MIL's verse counts).
   const luke = seen.filter((text) => text.endsWith(" z 80")).map(verseOf);
@@ -208,5 +226,35 @@ test("phone: Počúvať deň reads the passages in order and skips the verses be
   await role(page, "study-player-close").tap();
   await expect(role(page, "study-player")).toHaveCount(0);
   await expect(passages(page).nth(2)).not.toHaveAttribute("data-reading", "now");
+  await finish(opened);
+});
+
+test("phone: a range that ends with its chapter goes on to the next passage, not the next chapter", async ({
+  browser,
+}) => {
+  // Day 22: Lk 7:18-35; Lk 7:36-50 (the chapter's last verse); Lk 8:1-3. At 1,5×.
+  const opened = await openStudy(browser, baseURL, PHONE_390, "/ui/study?view=plan&t=slk-seb&day=22", null, (page) =>
+    page.addInitScript(() => localStorage.setItem("study.audioSpeed", "1.5")),
+  );
+  const { page } = opened;
+  await expect(day(page, 22)).toHaveAttribute("data-state", "ready");
+  await expect(role(page, "plan-passage-title").nth(1)).toHaveText("Lukáš 7:36-50");
+  await watchPlayer(page);
+  await role(page, "plan-listen").tap();
+  await expect(passages(page).nth(1)).toHaveAttribute("data-reading", "now", { timeout: 60_000 });
+  await expect(passages(page).nth(2)).toHaveAttribute("data-reading", "now", { timeout: 60_000 });
+  // The day ends with Luke 8:3: the player stops there — the reader's
+  // next-verse / next-chapter continue never takes over.
+  await expect(role(page, "study-player-verse")).toHaveText("verš 3 z 56", { timeout: 30_000 });
+  await expect(role(page, "study-player-toggle")).toHaveAttribute("data-playing", "false", { timeout: 10_000 });
+  await expect(passages(page).nth(2)).not.toHaveAttribute("data-reading", "now");
+  await expect(page).toHaveURL(/view=plan&.*day=22/);
+  const { seen, playedWhilePreparing } = await watched(page);
+  const lukeEight = seen.filter((text) => text.endsWith(" z 56")).map((text) => Number(/verš (\d+)/.exec(text)?.[1]));
+  expect(lukeEight).toEqual([1, 2, 3]);
+  expect(playedWhilePreparing).toBe(false);
+  const lukeSeven = seen.filter((text) => text.endsWith(" z 50")).map((text) => Number(/verš (\d+)/.exec(text)?.[1]));
+  expect(lukeSeven[0]).toBe(18);
+  expect(lukeSeven).toContain(50);
   await finish(opened);
 });

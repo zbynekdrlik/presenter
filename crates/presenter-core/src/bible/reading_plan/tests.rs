@@ -52,7 +52,7 @@ fn seb() -> Versification {
 }
 
 fn plan() -> ReadingPlan {
-    committed_plan("evanjelia-chronologicky").unwrap()
+    committed_plan("evanjelia-chronologicky").unwrap().unwrap()
 }
 
 fn bound() -> BoundPlan {
@@ -231,5 +231,5 @@ fn the_bound_plan_is_camel_case_json() {
 
 #[test]
 fn an_unknown_plan_id_is_none() {
-    assert!(committed_plan("nothing").is_none());
+    assert_eq!(committed_plan("nothing"), Ok(None));
 }
