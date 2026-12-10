@@ -303,3 +303,82 @@ async fn the_other_site_copies_a_chapter_from_this_router_for_nothing() {
     let audio: Value = serde_json::from_slice(&bytes).unwrap();
     assert_eq!(audio["verses"][1]["verse"], 2);
 }
+
+/// #1067: a plan range is its own small file — exactly the frames from its
+/// first verse's start to the next verse's start (the file's end for the last
+/// verse), so the page plays it from 0 with no seek and no end detection.
+#[tokio::test]
+async fn a_verse_range_is_served_as_its_own_file_of_exactly_its_frames() {
+    let soniox = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(answer)
+        .expect(2)
+        .mount(&soniox)
+        .await;
+    let dir = tempfile::tempdir().unwrap();
+    let app = app(Some(&soniox), dir.path(), 1_000).await;
+    let (status, bytes, _) = call(
+        &app,
+        ask(json!({"translation": "eng-kjv", "bookCode": "MAT", "chapter": 1})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let audio: Value = serde_json::from_slice(&bytes).unwrap();
+    let url = audio["url"].as_str().unwrap().to_string();
+
+    // Verse 1 = 4 frames ("abcd"), verse 2 = 8 frames ("efghijkl").
+    let (status, first, headers) = call(
+        &app,
+        Request::get(format!("{url}?from=1&to=1"))
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(headers[header::CONTENT_TYPE], "audio/mpeg");
+    let read = crate::study_audio::mp3::audio_frames(&first).unwrap();
+    assert_eq!(read.bytes, silent_frames(4));
+    assert_eq!(read.samples, 4 * 576);
+
+    // The chapter's last verse runs to the file's end.
+    let (status, last, _) = call(
+        &app,
+        Request::get(format!("{url}?from=2&to=2"))
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        crate::study_audio::mp3::audio_frames(&last).unwrap().bytes,
+        silent_frames(8)
+    );
+
+    // Range-aware like the whole file (Safari asks in ranges).
+    let (status, part, headers) = call(
+        &app,
+        Request::get(format!("{url}?from=2&to=2"))
+            .header(header::RANGE, "bytes=0-9")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::PARTIAL_CONTENT);
+    assert_eq!(part, last[..10].to_vec());
+    assert_eq!(
+        headers[header::CONTENT_RANGE],
+        format!("bytes 0-9/{}", last.len())
+    );
+
+    // A verse the recording does not hold, or a reversed range: no audio.
+    for query in ["from=3&to=3", "from=2&to=1", "from=x&to=1"] {
+        let (status, ..) = call(
+            &app,
+            Request::get(format!("{url}?{query}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+        assert!(status.is_client_error(), "{query}: {status}");
+    }
+}
