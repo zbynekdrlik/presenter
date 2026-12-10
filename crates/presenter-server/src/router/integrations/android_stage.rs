@@ -29,6 +29,12 @@ pub(crate) struct AndroidStageDisplayDto {
     created_at: String,
     updated_at: String,
     status: AndroidStageDisplayStatusSnapshot,
+    /// #1062: whether a stage display is bound to this row (it follows the
+    /// display's address on its own).
+    device_bound: bool,
+    /// #1062: where and when the bound display last announced itself.
+    announced_host: Option<String>,
+    announced_at: Option<String>,
 }
 
 impl AndroidStageDisplayDto {
@@ -46,6 +52,9 @@ impl AndroidStageDisplayDto {
             created_at: display.created_at.to_rfc3339(),
             updated_at: display.updated_at.to_rfc3339(),
             status,
+            device_bound: display.device_id.is_some(),
+            announced_host: display.announced_host,
+            announced_at: display.announced_at.map(|at| at.to_rfc3339()),
         }
     }
 }

@@ -12,6 +12,7 @@
 //! - Bible has no library wrapper — there is exactly one bible per system.
 
 pub mod ableset;
+pub mod android_stage_announce;
 pub mod android_stage_display;
 pub mod audio;
 pub mod bible;
@@ -42,6 +43,7 @@ pub use ableset::{
     AbleSetSettings, AbleSetSettingsDraft, AbleSetSettingsValidationError, AbleSetSongSnapshot,
     AbleSetStatusSnapshot, AbleSetTitleMismatch,
 };
+pub use android_stage_announce::{decide_announce, AnnounceAction, AnnounceRow};
 pub use android_stage_display::{
     stage_app_install_action, AndroidStageDisplay, AndroidStageDisplayDraft,
     AndroidStageDisplayValidationError, StageAppInstallAction, DEFAULT_ADB_PORT,

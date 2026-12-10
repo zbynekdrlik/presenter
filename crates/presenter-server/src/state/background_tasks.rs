@@ -136,6 +136,9 @@ impl AppState {
         // #852 C1a: the VBAN receiver — binds only while listen.mics is non-empty.
         self.spawn_listen_task();
 
+        // #1062: stage displays announce themselves; their Android rows follow.
+        self.spawn_stage_announce_task();
+
         // NDI auto-reconnect: if a source is marked active in DB but no stream
         // is running, retry activation every 30 seconds. Handles the case where
         // the NDI source comes online after server startup.

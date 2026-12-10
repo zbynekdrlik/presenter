@@ -67,8 +67,14 @@ sys.exit(1 if failed else 0)
 FAKE_ETHTOOL = r'''#!/usr/bin/env python3
 import json, os, sys
 RELINK = """
-import os, sys, time
+import fcntl, os, sys, time
 base, stays_down = sys.argv[1], sys.argv[2]
+# One NIC has one link: renegotiations queue behind each other (the lock is
+# held for the whole drop and return), so a later write's drop comes after
+# the earlier one's return, never overlapping it (#1062 CI: overlapping
+# fakes let the wait end between two flaps).
+lock = open(os.path.join(base, "relink.lock"), "w")
+fcntl.flock(lock, fcntl.LOCK_EX)
 def edge(state):
     path = os.path.join(base, "carrier_changes")
     count = int(open(path).read()) + 1

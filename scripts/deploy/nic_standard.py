@@ -271,15 +271,21 @@ def wait_for_links(before: dict[str, tuple[str | None, str | None]], sysfs: str,
     (bounded) until each such NIC that was up has gone through its
     renegotiation (carrier_changes moved; the drop comes a moment after
     ethtool returns) and is up again, so the second run judges the
-    negotiated link. A link that never drops (nothing to renegotiate)
-    passes at the deadline when it is up. Returns the NICs not up then."""
+    negotiated link. Several renegotiating writes flap the link one after
+    another, so a NIC counts as settled only when it is up with a moved
+    carrier_changes that did not move again over one more poll. A link
+    that never drops (nothing to renegotiate) passes at the deadline when
+    it is up. Returns the NICs not up then."""
     pending = {i for i, (state, _) in before.items() if state == "up"}
+    last: dict[str, str | None] = {}
     deadline = time.monotonic() + wait_s
     while pending:
         for iface in sorted(pending):
             state, changes = link_state(iface, sysfs)
-            if state == "up" and changes != before[iface][1]:
+            moved = state == "up" and changes != before[iface][1]
+            if moved and last.get(iface) == changes:
                 pending.discard(iface)
+            last[iface] = changes if moved else None
         if not pending or time.monotonic() >= deadline:
             break
         time.sleep(LINK_POLL_S)
