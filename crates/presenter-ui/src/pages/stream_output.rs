@@ -34,6 +34,9 @@ use crate::components::stream::scene_render::SceneRender;
 use crate::components::stream::StreamContext;
 use crate::ws::stream::{self, StreamWsState, TimersReceipt};
 
+mod preview_layers;
+use preview_layers::{layer_scenes, PreviewForce};
+
 /// Countdown re-derivation cadence (smooth ticking between server `Timers`
 /// pushes). 250 ms is well under one second so the displayed value never lags a
 /// visible tick.
@@ -373,32 +376,15 @@ pub fn StreamOutputPage(slug: String) -> impl IntoView {
                 .as_ref()
                 .map(|s| s.active_overlay_ids.clone())
                 .unwrap_or_default();
-            let base_id = if preview {
-                forced_scene.or(live_base)
+            let force = if preview {
+                PreviewForce {
+                    scene: forced_scene,
+                    overlays: forced_overlays.clone(),
+                }
             } else {
-                live_base
+                PreviewForce::default()
             };
-            let overlay_ids = if preview {
-                forced_overlays.clone().unwrap_or(live_overlays)
-            } else {
-                live_overlays
-            };
-
-            let base_scene = base_id.and_then(|id| {
-                d.scenes
-                    .iter()
-                    .find(|s| s.id == id && s.kind == SceneKind::Base)
-                    .cloned()
-            });
-            let overlay_scenes: Vec<StreamSceneDef> = overlay_ids
-                .iter()
-                .filter_map(|oid| {
-                    d.scenes
-                        .iter()
-                        .find(|s| s.id == *oid && s.kind == SceneKind::Overlay)
-                        .cloned()
-                })
-                .collect();
+            let (base_scene, overlay_scenes) = layer_scenes(&d, &force, live_base, &live_overlays);
 
             // A CONFIG change (revision bump) rebuilds fresh — config edits are
             // not the smooth broadcast path; the new nodes still fade IN via
