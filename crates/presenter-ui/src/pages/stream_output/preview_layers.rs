@@ -15,17 +15,35 @@ pub(super) struct PreviewForce {
 }
 
 /// The base scene and the overlay scenes (bottom to top) to render.
+///
+/// `scene=` is resolved by the scene's KIND (#1071): a base scene replaces the
+/// live base; an overlay scene is added on TOP of the overlays (live or forced),
+/// over the live base. Before #1071 an overlay scene forced through `scene=`
+/// matched no base, so the preview of an off-air overlay showed only what was
+/// on air (the owner saw his nameplate, never the scene he edited). A forced id
+/// the def does not hold falls back to the live state.
 pub(super) fn layer_scenes(
     def: &StreamOutputDef,
     force: &PreviewForce,
     live_base: Option<i64>,
     live_overlays: &[i64],
 ) -> (Option<StreamSceneDef>, Vec<StreamSceneDef>) {
-    let base_id = force.scene.or(live_base);
-    let overlay_ids: Vec<i64> = force
+    let forced = force
+        .scene
+        .and_then(|id| def.scenes.iter().find(|s| s.id == id));
+    let mut overlay_ids: Vec<i64> = force
         .overlays
         .clone()
         .unwrap_or_else(|| live_overlays.to_vec());
+    let base_id = match forced {
+        Some(s) if s.kind == SceneKind::Base => Some(s.id),
+        Some(s) => {
+            overlay_ids.retain(|id| *id != s.id);
+            overlay_ids.push(s.id);
+            live_base
+        }
+        None => live_base,
+    };
     let base = base_id.and_then(|id| scene_of_kind(def, id, SceneKind::Base));
     let overlays = overlay_ids
         .iter()
