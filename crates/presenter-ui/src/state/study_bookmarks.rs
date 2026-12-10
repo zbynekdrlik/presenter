@@ -3,7 +3,10 @@
 //! keeps (#996), and the words of the bulk delete. No `web_sys` here, host-tested with
 //! `cargo test --lib`.
 
+use presenter_core::bible::reading_plan::{BoundPassage, PassageChapter};
 use presenter_core::bible::sermon::translation_short_code;
+
+use crate::api::bookmarks::Bookmark;
 
 use crate::state::study::{StudyRoute, StudyView};
 
@@ -157,10 +160,126 @@ pub fn open_route(translation: &str, book: &str, chapter: u16, verse: u16) -> St
     StudyRoute::reader(translation, book, chapter).with_verses(Some((verse, verse)))
 }
 
+/// A folder read like a plan day (#1070): one passage per bookmark, in the
+/// folder's own order (top-first, as the sheet shows it), headed by its place
+/// ("Hebrejom 11:4"), its one verse in its own translation.
+pub fn folder_passages(bookmarks: &[Bookmark]) -> Vec<BoundPassage> {
+    bookmarks
+        .iter()
+        .map(|bookmark| BoundPassage {
+            label: offered_name(&bookmark.book, bookmark.chapter, bookmark.verse),
+            translation: Some(bookmark.translation.clone()),
+            book_code: Some(bookmark.book_code.clone()),
+            chapters: vec![PassageChapter {
+                chapter: bookmark.chapter,
+                verse_start: bookmark.verse,
+                verse_end: bookmark.verse,
+            }],
+        })
+        .collect()
+}
+
+/// The prefix every reading key of this folder starts with: `folder:<id>:`,
+/// the default folder `folder:-:`.
+pub fn folder_key_family(folder: Option<i64>) -> String {
+    match folder {
+        Some(id) => format!("folder:{id}:"),
+        None => "folder:-:".to_string(),
+    }
+}
+
+/// Names the folder AS READ being read aloud (the playlist's key): its family
+/// followed by the bookmark ids in order, so a folder changed in the sheet (a
+/// delete, a move) is another list and an older reading never marks the new
+/// one.
+pub fn folder_reading_key(folder: Option<i64>, ids: &[i64]) -> String {
+    let ids: Vec<String> = ids.iter().map(i64::to_string).collect();
+    format!("{}{}", folder_key_family(folder), ids.join(","))
+}
+
+/// The folder view's title: the folder's name, the default folder's own.
+pub fn folder_title(folder: Option<i64>, name: Option<&str>) -> String {
+    match (folder, name) {
+        (None, _) => DEFAULT_FOLDER_NAME.to_string(),
+        (Some(_), Some(name)) => name.to_string(),
+        (Some(_), None) => "Priečinok".to_string(),
+    }
+}
+
+/// How many places the folder view lists: `3 miesta`.
+pub fn places_count(count: usize) -> String {
+    match count {
+        1 => "1 miesto".to_string(),
+        2..=4 => format!("{count} miesta"),
+        _ => format!("{count} miest"),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::state::study::StudySheet;
+
+    fn bookmark(id: i64, translation: &str, book: &str, chapter: u16, verse: u16) -> Bookmark {
+        Bookmark {
+            id,
+            name: String::new(),
+            translation: translation.to_string(),
+            book_code: "HEB".to_string(),
+            book: book.to_string(),
+            chapter,
+            verse,
+            text: None,
+        }
+    }
+
+    #[test]
+    fn a_folder_reads_its_bookmarks_in_order_one_verse_each() {
+        let rows = [
+            bookmark(7, "slk-seb", "Hebrejom", 11, 4),
+            bookmark(3, "eng-kjv", "Hebrews", 11, 1),
+        ];
+        let passages = folder_passages(&rows);
+        assert_eq!(passages.len(), 2);
+        assert_eq!(passages[0].label, "Hebrejom 11:4");
+        assert_eq!(passages[1].label, "Hebrews 11:1");
+        assert_eq!(passages[1].translation.as_deref(), Some("eng-kjv"));
+        assert_eq!(passages[0].book_code.as_deref(), Some("HEB"));
+        let range = passages[0].chapters[0];
+        assert_eq!(
+            (range.chapter, range.verse_start, range.verse_end),
+            (11, 4, 4)
+        );
+        let items = crate::state::reading_plan::play_items(&passages);
+        assert_eq!(
+            items
+                .iter()
+                .map(|item| (item.passage, item.from, item.to))
+                .collect::<Vec<_>>(),
+            [(0, 4, 4), (1, 1, 1)]
+        );
+        assert!(folder_passages(&[]).is_empty());
+    }
+
+    #[test]
+    fn the_folder_view_words() {
+        assert_eq!(folder_reading_key(Some(5), &[9, 2]), "folder:5:9,2");
+        assert_eq!(folder_reading_key(None, &[3]), "folder:-:3");
+        assert!(folder_reading_key(Some(5), &[9]).starts_with(&folder_key_family(Some(5))));
+        // Folder 55's keys are not folder 5's.
+        assert!(!folder_reading_key(Some(55), &[9]).starts_with(&folder_key_family(Some(5))));
+        assert_ne!(
+            folder_reading_key(Some(5), &[9, 2]),
+            folder_reading_key(Some(5), &[2, 9])
+        );
+        assert_eq!(folder_title(None, Some("x")), DEFAULT_FOLDER_NAME);
+        assert_eq!(folder_title(Some(5), Some("Zdravie")), "Zdravie");
+        assert_eq!(folder_title(Some(5), None), "Priečinok");
+        assert_eq!(places_count(1), "1 miesto");
+        assert_eq!(places_count(3), "3 miesta");
+        assert_eq!(places_count(5), "5 miest");
+        assert_eq!(places_count(0), "0 miest");
+    }
 
     #[test]
     fn the_add_button_names_the_place_or_waits() {

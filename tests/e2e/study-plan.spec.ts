@@ -315,6 +315,11 @@ test("phone 390: each range is its own recording from its first verse; the VERSE
   // The verse, not the whole passage: one verse marked, the range's first.
   await expect(readVerse(page)).toHaveCount(1);
   await expect(readVerse(page)).toHaveAttribute("data-verse", "18");
+  // The mark is SEEN, not only set: the verse read has its own wash, the others none
+  // (SNV 10.12.2026: the attribute was set but no style drew it).
+  const wash = (loc: Locator) => loc.evaluate((el) => getComputedStyle(el).backgroundColor);
+  expect(await wash(readVerse(page))).not.toBe("rgba(0, 0, 0, 0)");
+  expect(await wash(passages(page).nth(0).locator('[data-role="plan-verse"][data-verse="19"]'))).toBe("rgba(0, 0, 0, 0)");
   await expect(passages(page).nth(0).locator('[data-role="plan-verse"][data-reading="now"]')).toHaveCount(1);
   // Further down the long passage the verse read is scrolled into view.
   const late = passages(page).nth(0).locator('[data-role="plan-verse"][data-verse="33"]');

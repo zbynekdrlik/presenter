@@ -37,7 +37,7 @@ mod playlist;
 pub(super) use listen_sheet::{listen_summary, ListenSheet};
 use lock_screen::{install_media_session, media_session, update_lock_screen};
 pub(super) use playlist::{
-    play_day, play_day_from_verse, reading_passage, reading_verse, Playlist,
+    play_day, play_day_from_verse, reading_passage, reading_verse, stop_if_stale, Playlist,
 };
 
 /// A chapter still synthesising on the server is asked again this often.

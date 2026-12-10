@@ -53,6 +53,7 @@ fn entry(s: Study, route: &StudyRoute) -> HistoryEntry {
         StudyView::Sermon { .. } => "Kázeň".to_string(),
         StudyView::Plan { day: Some(day) } => format!("Čítací plán · deň {day}"),
         StudyView::Plan { day: None } => "Čítací plán".to_string(),
+        StudyView::Folder { .. } => "Priečinok záložiek".to_string(),
     };
     HistoryEntry {
         url: route.to_url(),

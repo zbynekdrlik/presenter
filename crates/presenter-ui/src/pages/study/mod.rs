@@ -15,6 +15,7 @@ mod crossrefs;
 mod favourites;
 mod field;
 mod field_recent;
+mod folder_view;
 mod header;
 mod history;
 mod hit;
@@ -22,6 +23,7 @@ mod long_press;
 mod markup_view;
 mod menu;
 mod nav;
+mod passages;
 mod place_map;
 mod place_sheet;
 mod plan;
@@ -74,6 +76,7 @@ use compare::{CompareCell, CompareView};
 use crossrefs::{CrossRefSheet, CrossRefs};
 use favourites::{FavouriteSheet, Favourites, TranslationsSheet};
 use field::StudyField;
+use folder_view::FolderView;
 use header::StudyHeader;
 use history::HistorySheet;
 use menu::MenuSheet;
@@ -227,6 +230,8 @@ struct Study {
     folder_reads: RwSignal<bookmark_folders::FolderReads>,
     /// Their writes, one at a time, outliving the sheet (#951).
     bookmark_writes: StoredValue<BookmarkWrites, LocalStorage>,
+    /// Bumped when a bookmark write landed (#1070: the folder view reads again).
+    bookmark_edits: RwSignal<u64>,
     /// Bumped by a retry button: asks again for the same chapter or search.
     retry: RwSignal<u32>,
     cache: StoredValue<ChapterCache>,
@@ -548,6 +553,7 @@ enum ViewKind {
     Sermons,
     Sermon(String),
     Plan,
+    Folder(Option<i64>),
 }
 
 #[component]
@@ -602,6 +608,7 @@ pub fn StudyPage() -> impl IntoView {
         bookmark_folders: RwSignal::new(None),
         folder_reads: RwSignal::new(bookmark_folders::FolderReads::default()),
         bookmark_writes: StoredValue::new_local(BookmarkWrites::default()),
+        bookmark_edits: RwSignal::new(0),
         retry: RwSignal::new(0),
         cache: StoredValue::new(ChapterCache::default()),
         scroll_plan: StoredValue::new(saved_verse.map_or(ScrollPlan::Keep, ScrollPlan::Verse)),
@@ -683,6 +690,7 @@ pub fn StudyPage() -> impl IntoView {
             StudyView::Sermons => ViewKind::Sermons,
             StudyView::Sermon { id } => ViewKind::Sermon(id.clone()),
             StudyView::Plan { .. } => ViewKind::Plan,
+            StudyView::Folder { folder } => ViewKind::Folder(*folder),
         })
     });
     // #983: the search view carries its own translation row above the hits
@@ -716,6 +724,12 @@ pub fn StudyPage() -> impl IntoView {
         // #1067: a plan day read aloud shows the player under its passages.
         ViewKind::Plan => view! {
             <PlanView s=s />
+            {move || player_on.get().then(|| view! { <PlayerBar s=s /> })}
+        }
+        .into_any(),
+        // #1070: a bookmark folder read like a plan day, the same player.
+        ViewKind::Folder(folder) => view! {
+            <FolderView s=s folder=folder />
             {move || player_on.get().then(|| view! { <PlayerBar s=s /> })}
         }
         .into_any(),

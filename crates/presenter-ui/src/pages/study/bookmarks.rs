@@ -30,7 +30,7 @@ use crate::api::bookmarks::{self as api, Bookmark, BookmarkPlace};
 use crate::api::ApiError;
 use crate::components::drag_rows;
 use crate::components::nameplates::order::{apply_order, drop_marker, reorder_to_slot};
-use crate::state::study::{StudySheet, StudyView};
+use crate::state::study::{StudyRoute, StudySheet, StudyView};
 use crate::state::study_bookmarks::{
     add_disabled_reason, add_label, added_notice, chosen_in_order, delete_label, deleted_notice,
     folder_gone, offered_name, open_route, reading_place, restore_order, toggle_chosen,
@@ -191,6 +191,13 @@ fn AddHere(ui: ListUi) -> impl IntoView {
     }
 }
 
+/// A bookmark write landed (or was refused): a folder view on screen reads
+/// its folder again (#1070).
+fn edited(s: Study) {
+    s.bookmark_edits
+        .try_update(|edits| *edits = edits.wrapping_add(1));
+}
+
 /// Späť on "Zmazané …": each comes back where it stood, the lowest index first
 /// (`restore_order`), so every row lands on its old place.
 pub(super) fn undo_delete(s: Study, folder: Option<i64>, items: Vec<(Bookmark, usize)>) {
@@ -198,6 +205,7 @@ pub(super) fn undo_delete(s: Study, folder: Option<i64>, items: Vec<(Bookmark, u
         let items = restore_order(items);
         for (at, (bookmark, index)) in items.iter().enumerate() {
             let back = api::create(folder, &bookmark.name, &of(bookmark), Some(*index)).await;
+            edited(s);
             if let Err(err) = back {
                 if matches!(err, ApiError::Refused(404, _) | ApiError::Status(404, _)) {
                     // The folder itself is gone (deleted meanwhile): another
@@ -312,6 +320,7 @@ fn pump(s: Study) {
             }
             Write::Create(add) => created(s, add).await,
         }
+        edited(s);
         s.bookmark_writes
             .update_value(|writes| writes.sending = false);
         pump(s);
@@ -643,6 +652,42 @@ fn choose_toggle(ui: ListUi) -> impl IntoView {
     }
 }
 
+/// "Čítať a počúvať" (#1070): the folder shown as a reading view, its verses
+/// in the list's order, read aloud like a plan day. Only with rows, never
+/// while choosing, and not over that folder's own view (✕ goes back there).
+#[component]
+fn ReadFolder(ui: ListUi) -> impl IntoView {
+    let s = ui.s;
+    let folder = ui.folder;
+    let offered = Memo::new(move |_| {
+        let rows = s
+            .bookmarks
+            .with(|list| matches!(list, BookmarkList::Ready(rows) if !rows.is_empty()));
+        let behind = s
+            .route
+            .with(|route| route.view == StudyView::Folder { folder });
+        rows && !behind && !ui.choosing.get()
+    });
+    let open = move |_| {
+        let translation = s.route.with_untracked(|route| route.translation.clone());
+        nav::go(s, StudyRoute::folder(translation, folder), ScrollPlan::Keep);
+    };
+    move || {
+        offered.get().then(|| {
+            view! {
+                <button
+                    type="button"
+                    class="study-button study-bookmarks-read"
+                    data-role="bookmarks-read"
+                    on:click=open
+                >
+                    "\u{25B6} Čítať a počúvať"
+                </button>
+            }
+        })
+    }
+}
+
 /// The ONE delete under the list while choosing.
 fn delete_bar(ui: ListUi) -> impl IntoView {
     let count = Memo::new(move |_| ui.chosen_now().len());
@@ -718,6 +763,7 @@ pub(super) fn BookmarksSheet(s: Study, folder: Option<i64>) -> impl IntoView {
             <FolderRow s=s folder=folder read=read />
             <AddHere ui=ui />
             <FolderMenu s=s folder=folder />
+            <ReadFolder ui=ui />
             <ListState s=s folder=folder />
             <div
                 class="study-list study-bookmarks"

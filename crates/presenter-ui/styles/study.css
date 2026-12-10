@@ -2591,8 +2591,30 @@ body[data-shell="phone"] .study-scopes .study-chip {
   line-height: 1.5;
 }
 
+/* The plan verse being read: the reader's wash and left bar (#1067). */
+.study-plan__verse[data-reading="now"] {
+  background: rgba(59, 130, 246, 0.16);
+  box-shadow: inset 3px 0 0 var(--study-blue);
+  border-radius: 4px;
+}
+
 .study-plan__verse b {
   color: var(--study-muted);
   font-size: 0.7em;
   font-weight: 600;
+}
+
+/* A bookmark folder read like a plan day (#1070): the passages under the
+   title keep the day view's rhythm. */
+.study-plan__passages {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* "Čítať a počúvať" in the Záložky sheet (#1070). */
+.study-bookmarks-read {
+  align-self: flex-start;
+  min-height: 44px;
+  margin: 4px 0;
 }

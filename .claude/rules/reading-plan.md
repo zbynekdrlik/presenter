@@ -13,6 +13,9 @@ paths:
   - "crates/presenter-server/src/study_audio/mp3.rs"
   - "crates/presenter-server/src/router/bible/study_audio.rs"
   - "tests/e2e/study-plan.spec.ts"
+  - "crates/presenter-ui/src/pages/study/passages.rs"
+  - "crates/presenter-ui/src/pages/study/folder_view.rs"
+  - "tests/e2e/study-bookmark-reading.spec.ts"
 ---
 
 # Reading plan in Study (#1067)
@@ -95,3 +98,28 @@ the Gospel named above every passage, MIL, read aloud.
   for "today"); the skipped verses are proven with a MutationObserver on `study-player-verse`, each
   range's own file with one on the `<audio>` element's `src` (`watchSources`); 390 / 360 px tests
   for the bar's fit, the verse mark + follow, the verse tap and the hold.
+- **A bookmark folder reads the same way (#1070, owner 10.12.2026: "si robim zalozky o uzdraveni do
+  priecinku health a chcel by som si tie verse citat/pocuvat").** The day's passage list is the
+  SHARED `pages/study/passages.rs` (`Texts` = the chapters via `load_chapter` + `ChapterCache`,
+  `PassageList` / `Passage` / `ListVerse` = number + text, mark + follow, tap = read from here, hold =
+  the verse sheet; `ListenButton`) — one renderer, one player; never a second one. A list is a
+  `Vec<BoundPassage>` + a playlist key; `ListCopy` gives its role prefix (`plan-verse`,
+  `folder-verse`, so `/ui/usage` counts each list on its own) and words. `play_items(&[BoundPassage])`;
+  `study_bookmarks::folder_passages` = one passage per bookmark in the folder's (top-first) order,
+  label = its place, its one verse. `StudyView::Folder { folder }` = `view=folder` (default folder) /
+  `view=folder&folder=<id>` (`pages/study/folder_view.rs`), entry = the Záložky sheet's
+  `bookmarks-read` "▶ Čítať a počúvať" (only with rows, not while choosing, not over that folder's
+  own view); `folder-bookmarks` "‹ Záložky" opens the sheet over the view. The folder is read again
+  when that sheet closes and when a bookmark write lands while the view is shown
+  (`Study::bookmark_edits`, bumped by the write queue and Späť); only the newest read lands. The
+  playlist key = `folder:<id>:` + the bookmark ids in order (`folder_reading_key`): a folder changed
+  in the sheet is another list, and a reading of its older version stops (`stop_if_stale`) — its
+  passage indices no longer match the page. Settle markers `folder-view[data-state]` (the list) and
+  `folder-passages[data-state]` (the texts). **Listen rule (both lists):** a translation the page
+  cannot read aloud (the NLT, no key) is SKIPPED (`reading_plan::readable_items`) with the note
+  `<prefix>-listen-skipped`; the button is off with its reason only when nothing is left. E2E:
+  `study-bookmark-reading.spec.ts` (fake Soniox; folders + bookmarks made over the API). A
+  one-verse range lasts 0.72 s with the fake: never `expect(...).toHaveAttribute("data-reading")`
+  on it (Playwright's 100/250/500/1000 ms polls can miss it) — record the marks and sources with
+  ONE MutationObserver (`watch` / `watched`) and assert the sequence after the reading's end (no
+  passage marked, `data-playing=false`; `data-playing` alone is already false while preparing).
