@@ -2591,6 +2591,13 @@ body[data-shell="phone"] .study-scopes .study-chip {
   line-height: 1.5;
 }
 
+/* The plan verse being read: the reader's wash and left bar (#1067). */
+.study-plan__verse[data-reading="now"] {
+  background: rgba(59, 130, 246, 0.16);
+  box-shadow: inset 3px 0 0 var(--study-blue);
+  border-radius: 4px;
+}
+
 .study-plan__verse b {
   color: var(--study-muted);
   font-size: 0.7em;
