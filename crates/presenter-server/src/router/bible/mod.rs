@@ -26,5 +26,6 @@ pub(super) mod study;
 pub(super) mod study_audio;
 #[cfg(test)]
 mod study_audio_tests;
+pub(super) mod study_plan;
 mod tapped;
 pub(super) mod translations;

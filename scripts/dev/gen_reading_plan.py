@@ -9,7 +9,7 @@ MIL text stays in the private bibles repo.
 Standard library only (no openpyxl on the boxes): an .xlsx is a zip of XML.
 
     python3 scripts/dev/gen_reading_plan.py <workbook.xlsx> <out.json> \
-        --id evanjelia-chronologicky --title "Evanjeliá chronologicky" --translation slk-mil
+        --id evanjelia-chronologicky --title "Evanjeliá chronologicky" --translation slk-mil --fallback slk-seb
 """
 
 from __future__ import annotations
@@ -130,7 +130,7 @@ def plan_weeks(rows: list[dict[str, str]], days: list[dict]) -> list[dict]:
     return weeks
 
 
-def build(path: str, plan_id: str, title: str, translation: str) -> dict:
+def build(path: str, plan_id: str, title: str, translation: str, fallbacks: list[str] | None = None) -> dict:
     with zipfile.ZipFile(path) as book:
         strings = shared_strings(book)
         days = plan_days(sheet_rows(book, "sheet1", strings))
@@ -139,6 +139,7 @@ def build(path: str, plan_id: str, title: str, translation: str) -> dict:
         "id": plan_id,
         "title": title,
         "translation": translation,
+        "fallbackTranslations": fallbacks or [],
         "days": days,
         "weeks": weeks,
     }
@@ -151,8 +152,11 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--id", required=True)
     parser.add_argument("--title", required=True)
     parser.add_argument("--translation", required=True)
+    parser.add_argument(
+        "--fallback", action="append", default=[], help="read what the translation lacks here"
+    )
     args = parser.parse_args(argv)
-    plan = build(args.workbook, args.id, args.title, args.translation)
+    plan = build(args.workbook, args.id, args.title, args.translation, args.fallback)
     with open(args.out, "w", encoding="utf-8") as handle:
         json.dump(plan, handle, ensure_ascii=False, indent=2)
         handle.write("\n")

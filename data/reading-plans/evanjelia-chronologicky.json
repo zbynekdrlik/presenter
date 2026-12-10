@@ -2,6 +2,9 @@
   "id": "evanjelia-chronologicky",
   "title": "Evanjeliá chronologicky",
   "translation": "slk-mil",
+  "fallbackTranslations": [
+    "slk-seb"
+  ],
   "days": [
     {
       "day": 1,

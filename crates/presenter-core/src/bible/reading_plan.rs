@@ -24,9 +24,21 @@ pub struct ReadingPlan {
     pub title: String,
     /// The translation the plan is read in (`slk-mil`).
     pub translation: String,
+    /// Where a passage the translation lacks is read, in order (`slk-seb`).
+    #[serde(default)]
+    pub fallback_translations: Vec<String>,
     pub days: Vec<PlanDay>,
     #[serde(default)]
     pub weeks: Vec<PlanWeek>,
+}
+
+impl ReadingPlan {
+    /// The translations a passage may come from, the plan's own first.
+    pub fn source_codes(&self) -> Vec<&str> {
+        std::iter::once(self.translation.as_str())
+            .chain(self.fallback_translations.iter().map(String::as_str))
+            .collect()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

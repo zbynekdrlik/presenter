@@ -71,7 +71,7 @@ fn ch(chapter: u16, verse_start: u16, verse_end: u16) -> PassageChapter {
 #[test]
 fn the_committed_plan_has_59_days_in_date_order_and_8_weeks() {
     let plan = plan();
-    assert_eq!(plan.translation, "slk-mil");
+    assert_eq!(plan.source_codes(), ["slk-mil", "slk-seb"]);
     assert_eq!(plan.days.len(), 59);
     assert_eq!(plan.days[0].date.to_string(), "2027-01-01");
     assert_eq!(plan.days[58].date.to_string(), "2027-02-28");
