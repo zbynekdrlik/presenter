@@ -517,7 +517,8 @@ async fn a_verse_ending_open_is_spoken_as_a_finished_sentence() {
         (6, "„Poďte,“"),
     ]);
     audio.chapter(source.clone(), None).await.unwrap();
-    let sent: Vec<String> = soniox
+    // Verses may be asked concurrently: compare the set, not the order.
+    let mut sent: Vec<String> = soniox
         .received_requests()
         .await
         .unwrap()
@@ -527,17 +528,17 @@ async fn a_verse_ending_open_is_spoken_as_a_finished_sentence() {
             body["text"].as_str().unwrap_or_default().to_string()
         })
         .collect();
-    assert_eq!(
-        sent,
-        vec![
-            "kde bolo napísané.",
-            "Duch Pána je na mne.",
-            "a povedal.",
-            "Poďte, už je všetko pripravené.",
-            "Poďte, lebo je už všetko hotové!",
-            "„Poďte.“",
-        ]
-    );
+    sent.sort();
+    let mut want = vec![
+        "kde bolo napísané.",
+        "Duch Pána je na mne.",
+        "a povedal.",
+        "Poďte, už je všetko pripravené.",
+        "Poďte, lebo je už všetko hotové!",
+        "„Poďte.“",
+    ];
+    want.sort();
+    assert_eq!(sent, want);
     assert_eq!(
         spoken_text("Poďte, už je všetko pripravené."),
         "Poďte, už je všetko pripravené."
