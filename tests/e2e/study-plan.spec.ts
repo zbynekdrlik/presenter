@@ -229,32 +229,43 @@ test("phone: Počúvať deň reads the passages in order and skips the verses be
   await finish(opened);
 });
 
-test("phone: a range that ends with its chapter goes on to the next passage, not the next chapter", async ({
+test("phone: a range that ends with its chapter goes on to the next passage; the day stops at its last verse", async ({
   browser,
 }) => {
-  // Day 22: Lk 7:18-35; Lk 7:36-50 (the chapter's last verse); Lk 8:1-3. At 1,5×.
+  // Day 22: Lk 7:18-35; Lk 7:36-50 (Luke 7's last verse); Lk 8:1-3; Mk 6:1-6;
+  // Mt 13:54-58 (Matthew 13's last verse, the day's end). At 1,5×.
   const opened = await openStudy(browser, baseURL, PHONE_390, "/ui/study?view=plan&t=slk-seb&day=22", null, (page) =>
     page.addInitScript(() => localStorage.setItem("study.audioSpeed", "1.5")),
   );
   const { page } = opened;
   await expect(day(page, 22)).toHaveAttribute("data-state", "ready");
-  await expect(role(page, "plan-passage-title").nth(1)).toHaveText("Lukáš 7:36-50");
+  await expect(role(page, "plan-passage-title")).toHaveText([
+    "Lukáš 7:18-35",
+    "Lukáš 7:36-50",
+    "Lukáš 8:1-3",
+    "Marek 6:1-6",
+    "Matúš 13:54-58",
+  ]);
   await watchPlayer(page);
   await role(page, "plan-listen").tap();
   await expect(passages(page).nth(1)).toHaveAttribute("data-reading", "now", { timeout: 60_000 });
+  // Luke 7's file ends: the next PASSAGE (Luke 8:1-3), not the reader's next chapter.
   await expect(passages(page).nth(2)).toHaveAttribute("data-reading", "now", { timeout: 60_000 });
-  // The day ends with Luke 8:3: the player stops there — the reader's
-  // next-verse / next-chapter continue never takes over.
-  await expect(role(page, "study-player-verse")).toHaveText("verš 3 z 56", { timeout: 30_000 });
+  await expect(passages(page).nth(4)).toHaveAttribute("data-reading", "now", { timeout: 60_000 });
+  // Matthew 13:58 ends its file and the day: the player stops, nothing reads on.
+  await expect(role(page, "study-player-verse")).toHaveText("verš 58 z 58", { timeout: 30_000 });
   await expect(role(page, "study-player-toggle")).toHaveAttribute("data-playing", "false", { timeout: 10_000 });
-  await expect(passages(page).nth(2)).not.toHaveAttribute("data-reading", "now");
+  await expect(passages(page).nth(4)).not.toHaveAttribute("data-reading", "now");
   await expect(page).toHaveURL(/view=plan&.*day=22/);
   const { seen, playedWhilePreparing } = await watched(page);
-  const lukeEight = seen.filter((text) => text.endsWith(" z 56")).map((text) => Number(/verš (\d+)/.exec(text)?.[1]));
-  expect(lukeEight).toEqual([1, 2, 3]);
   expect(playedWhilePreparing).toBe(false);
-  const lukeSeven = seen.filter((text) => text.endsWith(" z 50")).map((text) => Number(/verš (\d+)/.exec(text)?.[1]));
+  const verses = (suffix: string) =>
+    seen.filter((text) => text.endsWith(suffix)).map((text) => Number(/verš (\d+)/.exec(text)?.[1]));
+  const lukeSeven = verses(" z 50");
   expect(lukeSeven[0]).toBe(18);
   expect(lukeSeven).toContain(50);
+  // Luke 8 and Mark 6 both have 56 verses: Luke 8:1-3, then Mark 6 from 1 — never Luke 8:4.
+  expect(verses(" z 56").slice(0, 4)).toEqual([1, 2, 3, 1]);
+  expect(verses(" z 58")).toEqual([54, 55, 56, 57, 58]);
   await finish(opened);
 });

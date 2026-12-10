@@ -228,7 +228,11 @@ fn create_element(s: Study) -> Option<HtmlMediaElement> {
     });
     let media = audio.clone();
     listen(target, "timeupdate", move || {
-        on_time(s, media.current_time())
+        // A new file reports 0 before `loadedmetadata` seeks it: the verse
+        // asked for stays shown (and a plan range is not judged at 0).
+        if s.audio.seek_to.get_value().is_none() {
+            on_time(s, media.current_time());
+        }
     });
     listen(target, "play", move || s.audio.playing.set(true));
     listen(target, "pause", move || s.audio.playing.set(false));

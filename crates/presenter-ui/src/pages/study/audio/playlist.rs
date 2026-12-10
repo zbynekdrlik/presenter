@@ -12,12 +12,14 @@ use super::{element, on_time, start, start_playing, unlock, Track, UNLOCK_CLIP};
 use crate::api::study_audio::ChapterAudio;
 use crate::state::reading_plan::PlayItem;
 
-/// A `timeupdate` this close to the range's end moves on at once.
-const END_SLACK_SECONDS: f64 = 0.03;
+/// A `timeupdate` this close to the range's end moves on at once. Above the
+/// verse highlight's own lead (`study_audio::LEAD_SECONDS`, 0.05 s), or the
+/// next verse would be shown for a moment before the move.
+const END_SLACK_SECONDS: f64 = 0.06;
 /// Closer than this (wall-clock), a timer lands on the end itself.
 const ARM_SECONDS: f64 = 0.35;
-/// The timer may fire a few ms before the element's clock reaches the end.
-const TIMER_SLACK_SECONDS: f64 = 0.06;
+/// The timer is aimed at `end - END_SLACK` and may fire a few ms early.
+const TIMER_SLACK_SECONDS: f64 = 0.1;
 
 /// The day being read: `key` names it (`<plan>:<day>`), `index` the range.
 #[derive(Debug, Clone, PartialEq)]
@@ -129,7 +131,8 @@ pub(super) fn on_time_reached(s: Study, time: f64) -> bool {
         return true;
     }
     let rate = element(s).map_or(1.0, |media| media.playback_rate());
-    let wall = left / rate.max(0.1);
+    // Fire as early as a `timeupdate` would move on, never later.
+    let wall = (left - END_SLACK_SECONDS) / rate.max(0.1);
     if wall < ARM_SECONDS {
         arm(s, index, wall);
     }
