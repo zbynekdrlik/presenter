@@ -493,3 +493,59 @@ async fn a_request_dropped_half_way_still_counts_and_stores_what_was_paid() {
     assert!(again.cached);
     assert_eq!(soniox_calls(&soniox).await, 6, "paid once");
 }
+
+/// #1067 owner 10.12.2026: Luke 4:17 (MIL) ends "…kde bolo napísané:" and the
+/// voice went on with ~1 s of invented speech after the colon. A verse that
+/// ends open (`:` `;` `,` a dash) is spoken as a finished sentence; the text
+/// on screen is untouched, and a chapter without such a verse keeps its key
+/// (its recording is never paid again).
+#[tokio::test]
+async fn a_verse_ending_open_is_spoken_as_a_finished_sentence() {
+    let soniox = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(answer)
+        .mount(&soniox)
+        .await;
+    let dir = tempfile::tempdir().unwrap();
+    let audio = StudyAudio::shared(config(dir.path(), &soniox.uri(), key_credential(), 1_000));
+    let source = chapter(&[
+        (1, "kde bolo napísané:"),
+        (2, "Duch Pána je na mne;"),
+        (3, "a povedal,"),
+        (4, "Poďte, už je všetko pripravené."),
+        (5, "Poďte, lebo je už všetko hotové!"),
+        (6, "„Poďte,“"),
+    ]);
+    audio.chapter(source.clone(), None).await.unwrap();
+    let sent: Vec<String> = soniox
+        .received_requests()
+        .await
+        .unwrap()
+        .iter()
+        .map(|r| {
+            let body: serde_json::Value = serde_json::from_slice(&r.body).unwrap_or_default();
+            body["text"].as_str().unwrap_or_default().to_string()
+        })
+        .collect();
+    assert_eq!(
+        sent,
+        vec![
+            "kde bolo napísané.",
+            "Duch Pána je na mne.",
+            "a povedal.",
+            "Poďte, už je všetko pripravené.",
+            "Poďte, lebo je už všetko hotové!",
+            "„Poďte.“",
+        ]
+    );
+    assert_eq!(
+        spoken_text("Poďte, už je všetko pripravené."),
+        "Poďte, už je všetko pripravené."
+    );
+    let clean = chapter(&[(1, "abc.")]);
+    let raw = clean.verses.clone();
+    assert_eq!(
+        chapter_key(&clean, "tts-rt-v2", VOICE, &raw),
+        "f576ce3e947667d759dec5823fff4b827feb3179f7f21505d264f5277738c283"
+    );
+}

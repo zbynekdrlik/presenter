@@ -413,6 +413,11 @@ pub(crate) fn chapter_key(
     hash.finalize().iter().map(|b| format!("{b:02x}")).collect()
 }
 
+/// What the voice is given for a verse's `text` (#1067).
+pub(crate) fn spoken_text(text: &str) -> std::borrow::Cow<'_, str> {
+    std::borrow::Cow::Borrowed(text)
+}
+
 /// `text` in pieces of at most `limit` bytes, cut at a space.
 pub(crate) fn request_parts(text: &str, limit: usize) -> Vec<String> {
     let mut parts = Vec::new();
