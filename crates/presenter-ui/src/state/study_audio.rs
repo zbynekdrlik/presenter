@@ -71,16 +71,6 @@ pub fn position_text(verses: &[VerseStart], verse: Option<u16>) -> String {
     }
 }
 
-/// `2:34` (minutes:seconds; a negative or unknown time is 0:00).
-pub fn clock(seconds: f64) -> String {
-    let whole = if seconds.is_finite() && seconds > 0.0 {
-        seconds.floor() as u64
-    } else {
-        0
-    };
-    format!("{}:{:02}", whole / 60, whole % 60)
-}
-
 /// `1,0×`.
 pub fn speed_label(speed: f64) -> String {
     format!("{speed:.1}×").replace('.', ",")
@@ -154,25 +144,52 @@ pub fn unavailable(
     }
 }
 
-/// The verse starts as percentages of the file, for the ticks of the bar.
-pub fn ticks(verses: &[VerseStart], duration: f64) -> Vec<f64> {
-    if duration <= 0.0 {
-        return Vec::new();
-    }
+/// #1067: the length of a plan range's fade in and fade out (seconds of the
+/// speakers' clock).
+pub const FADE_SECONDS: f64 = 0.06;
+/// A range's fade out is scheduled once its end is this near (wall clock):
+/// above `timeupdate`'s ~0.25 s spacing, so one update always lands inside.
+pub const FADE_ARM_SECONDS: f64 = 0.35;
+/// A range that starts playing this near its file's start fades in.
+const FADE_IN_WITHIN_SECONDS: f64 = 0.15;
+
+/// Where the range ending with verse `to` stops in its chapter's file: the
+/// start of the next verse there is, `None` = the file's end.
+pub fn end_of(verses: &[VerseStart], to: u16) -> Option<f64> {
     verses
         .iter()
-        .skip(1)
-        .map(|verse| (verse.start / duration * 100.0).clamp(0.0, 100.0))
-        .collect()
+        .find(|verse| verse.verse > to)
+        .map(|verse| verse.start)
 }
 
-/// How far through the file, 0–100.
-pub fn percent(time: f64, duration: f64) -> f64 {
-    if duration > 0.0 && time.is_finite() {
-        (time / duration * 100.0).clamp(0.0, 100.0)
-    } else {
-        0.0
+/// The server's cut of verses `from..=to` of a chapter recording, its own MP3.
+pub fn slice_url(url: &str, from: u16, to: u16) -> String {
+    format!("{url}?from={from}&to={to}")
+}
+
+/// The verse read at `time` (the chapter's clock) inside a range ending with
+/// verse `to`: never a verse after it, even within the highlight's lead.
+pub fn verse_in_range(verses: &[VerseStart], time: f64, to: Option<u16>) -> Option<u16> {
+    match to {
+        None => verse_at(verses, time),
+        Some(to) => {
+            let held: Vec<VerseStart> = verses.iter().copied().filter(|v| v.verse <= to).collect();
+            verse_at(&held, time).or_else(|| verse_at(verses, time))
+        }
     }
+}
+
+/// Does a play starting at `time` (the file's clock) fade in? Only a range's
+/// start: a resume mid-range, or the reader's whole chapter, is at full gain.
+pub fn fade_in_needed(ranged: bool, time: f64) -> bool {
+    ranged && time < FADE_IN_WITHIN_SECONDS
+}
+
+/// The fade out of a range ending `wall` seconds after `now` (the speakers'
+/// clock): (begin, end), never before `now`.
+pub fn fade_out_window(now: f64, wall: f64) -> (f64, f64) {
+    let end = now + wall.max(0.0);
+    ((end - FADE_SECONDS).max(now), end)
 }
 
 #[cfg(test)]
@@ -245,9 +262,6 @@ mod tests {
     fn labels_read_like_the_mockup() {
         assert_eq!(position_text(&starts(), Some(2)), "verš 2 z 5");
         assert_eq!(position_text(&starts(), None), "");
-        assert_eq!(clock(154.9), "2:34");
-        assert_eq!(clock(-1.0), "0:00");
-        assert_eq!(clock(f64::NAN), "0:00");
         assert_eq!(speed_label(1.0), "1,0×");
         assert_eq!(speed_label(1.5), "1,5×");
     }
@@ -294,11 +308,41 @@ mod tests {
     }
 
     #[test]
-    fn the_bar_has_a_tick_per_verse_after_the_first() {
-        assert_eq!(ticks(&starts(), 20.0), vec![20.0, 45.0, 75.0]);
-        assert!(ticks(&starts(), 0.0).is_empty());
-        assert_eq!(percent(5.0, 20.0), 25.0);
-        assert_eq!(percent(30.0, 20.0), 100.0);
-        assert_eq!(percent(1.0, 0.0), 0.0);
+    fn a_range_ends_where_the_next_verse_starts_or_at_the_file_end() {
+        // Verse 3 has no recording of its own: a range to 2 or 3 runs to verse 4.
+        assert_eq!(end_of(&starts(), 1), Some(4.0));
+        assert_eq!(end_of(&starts(), 2), Some(9.0));
+        assert_eq!(end_of(&starts(), 3), Some(9.0));
+        assert_eq!(end_of(&starts(), 5), None);
+        assert_eq!(slice_url("/f/k.mp3", 9, 14), "/f/k.mp3?from=9&to=14");
+    }
+
+    #[test]
+    fn a_range_never_shows_the_verse_after_it() {
+        // 8.97 s is within the highlight's lead of verse 4 (9.0 s).
+        assert_eq!(verse_at(&starts(), 8.97), Some(4));
+        assert_eq!(verse_in_range(&starts(), 8.97, Some(2)), Some(2));
+        assert_eq!(verse_in_range(&starts(), 8.97, None), Some(4));
+        assert_eq!(verse_in_range(&starts(), 0.0, Some(1)), Some(1));
+    }
+
+    #[test]
+    fn a_range_fades_in_at_its_start_and_out_into_its_end() {
+        assert!(fade_in_needed(true, 0.0));
+        assert!(
+            !fade_in_needed(true, 2.0),
+            "a resume mid-range is at full gain"
+        );
+        assert!(
+            !fade_in_needed(false, 0.0),
+            "the reader's chapter never fades"
+        );
+        assert_eq!(
+            fade_out_window(10.0, 0.3),
+            (10.0 + 0.3 - FADE_SECONDS, 10.3)
+        );
+        // Already closer than the fade: it starts now and still ends with the file.
+        assert_eq!(fade_out_window(10.0, 0.02), (10.0, 10.02));
+        assert_eq!(fade_out_window(10.0, -1.0), (10.0, 10.0));
     }
 }

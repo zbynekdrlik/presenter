@@ -19,22 +19,31 @@ use wasm_bindgen::{JsCast, JsValue};
 use web_sys::HtmlMediaElement;
 
 use super::{nav, reader, scroll::ScrollPlan, ChapterPlace, Study};
-use crate::api::study_audio::{load_audio_config, load_chapter_audio, AudioConfig, ChapterAudio};
+use crate::api::study_audio::{
+    load_audio_config, load_chapter_audio, AudioConfig, ChapterAnswer, ChapterAudio,
+};
 use crate::state::global_keys::KeyFocus;
 use crate::state::session;
 use crate::state::study::{StudyRoute, StudySheet};
 use crate::state::study_audio::{
-    chosen_voice, clock, parse_continue, parse_speed, parse_voices, percent, position_text,
-    speed_label, start_of, step, ticks, unavailable, verse_at, KEY_CONTINUE, KEY_SPEED, KEY_VOICES,
+    chosen_voice, parse_continue, parse_speed, parse_voices, position_text, slice_url, start_of,
+    step, unavailable, verse_in_range, KEY_CONTINUE, KEY_SPEED, KEY_VOICES,
 };
 
+mod fade;
 mod listen_sheet;
 mod lock_screen;
 mod playlist;
 pub(super) use listen_sheet::{listen_summary, ListenSheet};
 use lock_screen::{install_media_session, media_session, update_lock_screen};
-pub(super) use playlist::{play_day, reading_passage, Playlist};
+pub(super) use playlist::{
+    play_day, play_day_from_verse, reading_passage, reading_verse, Playlist,
+};
 
+/// A chapter still synthesising on the server is asked again this often.
+const PREPARING_POLL_MS: u32 = 2_000;
+/// … for at most this long (5 min), then the bar offers ↻.
+const PREPARING_POLLS: u32 = 150;
 /// The reader's own scrolling pauses the follow for this long (mockup).
 const FOLLOW_PAUSE_MS: f64 = 10_000.0;
 /// Two silent MPEG-2 frames (48 ms): the clip that unlocks the element in a tap.
@@ -83,8 +92,13 @@ pub(super) struct Player {
     element: StoredValue<Option<HtmlMediaElement>, LocalStorage>,
     /// A reading-plan day being read, range by range (#1067).
     playlist: RwSignal<Option<Playlist>>,
-    /// The one-shot check that ends a plan range on time.
-    range_timer: StoredValue<Option<gloo_timers::callback::Timeout>, LocalStorage>,
+    /// Where the file playing starts in its chapter's recording (seconds): a
+    /// plan range is its own file, cut from the chapter (#1067); 0 otherwise.
+    offset: StoredValue<f64>,
+    /// The Web Audio gain of the plan ranges' fades (#1067), once routed.
+    fade: StoredValue<Option<fade::Fade>, LocalStorage>,
+    /// The playing range's fade out is scheduled.
+    fade_armed: StoredValue<bool>,
 }
 
 impl Player {
@@ -106,7 +120,9 @@ impl Player {
             asked: StoredValue::new(1),
             element: StoredValue::new_local(None),
             playlist: RwSignal::new(None),
-            range_timer: StoredValue::new_local(None),
+            offset: StoredValue::new(0.0),
+            fade: StoredValue::new_local(None),
+            fade_armed: StoredValue::new(false),
         }
     }
 
@@ -138,6 +154,11 @@ fn language_of(s: Study, code: &str) -> Option<String> {
 /// The reader touched the text: the follow waits.
 pub(super) fn touched(s: Study) {
     s.audio.touched.set_value(now_ms());
+}
+
+/// A tap that STARTS a reading is no reason to hold the follow.
+fn untouch(s: Study) {
+    s.audio.touched.set_value(f64::NEG_INFINITY);
 }
 
 /// Why "Počúvať" cannot read the route's translation (`None` = it can).
@@ -235,6 +256,8 @@ fn create_element(s: Study) -> Option<HtmlMediaElement> {
         }
     });
     listen(target, "play", move || s.audio.playing.set(true));
+    let media = audio.clone();
+    listen(target, "playing", move || fade::on_playing(s, &media));
     listen(target, "pause", move || s.audio.playing.set(false));
     listen(target, "ended", move || on_ended(s));
     let media = audio.clone();
@@ -255,15 +278,18 @@ fn create_element(s: Study) -> Option<HtmlMediaElement> {
     Some(audio)
 }
 
+/// `time` = the playing FILE's clock; a plan range's file starts `offset`
+/// into its chapter, so the verse is looked up at `time + offset`.
 fn on_time(s: Study, time: f64) {
-    // A plan day's range ended: the next one takes over (its own `on_time`),
-    // the verse after the range is never shown.
-    if playlist::on_time_reached(s, time) {
-        return;
+    let ranged = s.audio.playlist.with_untracked(Option::is_some);
+    if ranged {
+        playlist::on_range_time(s, time);
     }
+    let time = time + s.audio.offset.get_value();
     s.audio.time.set(time);
+    let to = if ranged { playlist::range_end(s) } else { None };
     let verse = s.audio.track.with_untracked(|track| match track {
-        Track::Ready(_, audio) => verse_at(&audio.verses, time),
+        Track::Ready(_, audio) => verse_in_range(&audio.verses, time, to),
         _ => None,
     });
     if s.audio.verse.get_untracked() != verse {
@@ -280,6 +306,14 @@ fn start_playing(media: &HtmlMediaElement) {
             let _ = wasm_bindgen_futures::JsFuture::from(promise).await;
         });
     }
+}
+
+/// Every play of a recording: a context the system suspended runs again
+/// first (#1067: once a plan day routed the element through Web Audio, a
+/// suspended context would play silence).
+fn play_now(s: Study, media: &HtmlMediaElement) {
+    fade::resume(s);
+    start_playing(media);
 }
 
 /// The element may play after an await only once a tap played it (iOS).
@@ -323,23 +357,38 @@ fn start(s: Study, place: ChapterPlace, verse: u16) {
     s.audio.time.set(0.0);
     let voice = voice_for(s, &place.translation);
     leptos::task::spawn_local(async move {
-        let answer = load_chapter_audio(
-            &place.translation,
-            &place.book,
-            place.chapter,
-            voice.as_deref(),
-        )
-        .await;
-        if s.audio.ticket.try_get_value() != ticket {
-            return;
+        for _ in 0..PREPARING_POLLS {
+            let answer = load_chapter_audio(
+                &place.translation,
+                &place.book,
+                place.chapter,
+                voice.as_deref(),
+            )
+            .await;
+            if s.audio.ticket.try_get_value() != ticket {
+                return;
+            }
+            match answer {
+                Ok(ChapterAnswer::Ready(audio)) => return play(s, place, audio, verse),
+                // #1067: still synthesising on the server — ask again soon.
+                Ok(ChapterAnswer::Preparing(_)) => {
+                    gloo_timers::future::TimeoutFuture::new(PREPARING_POLL_MS).await;
+                    if s.audio.ticket.try_get_value() != ticket {
+                        return;
+                    }
+                }
+                Err(err) => {
+                    return s
+                        .audio
+                        .track
+                        .set(Track::Failed(place, err.user_text("Čítanie nahlas")))
+                }
+            }
         }
-        match answer {
-            Ok(audio) => play(s, place, audio, verse),
-            Err(err) => s
-                .audio
-                .track
-                .set(Track::Failed(place, err.user_text("Čítanie nahlas"))),
-        }
+        s.audio.track.set(Track::Failed(
+            place,
+            "Nahrávka sa nepripravila — skús znova".to_string(),
+        ));
     });
 }
 
@@ -350,14 +399,36 @@ fn play(s: Study, place: ChapterPlace, audio: ChapterAudio, verse: u16) {
             .set(Track::Failed(place, "Prehrávač tu nie je".to_string()));
         return;
     };
-    let at = start_of(&audio.verses, verse);
-    let url = audio.url.clone();
-    s.audio.seek_to.set_value(Some(at));
+    // A plan day on a range of this chapter: the range's own file.
+    if let Some((from, to)) = playlist::range_for(s, &place) {
+        s.audio.track.set(Track::Ready(place, audio.clone()));
+        playlist::play_range(s, &audio, from, to);
+        return;
+    }
+    // #1067: from a verse, the server's cut from that verse to the chapter's
+    // end (still ONE file to the end: the lock screen and `ended` → next
+    // chapter as before), never a seek into the whole file.
+    let (url, offset) = from_verse(&audio, verse);
+    s.audio.offset.set_value(offset);
+    s.audio.seek_to.set_value(None);
     s.audio.track.set(Track::Ready(place, audio));
-    on_time(s, at);
+    on_time(s, 0.0);
     media.set_src(&url);
     media.set_playback_rate(s.audio.speed.get_untracked());
-    start_playing(&media);
+    play_now(s, &media);
+}
+
+/// The file that reads a chapter from `verse` to its end, and where it
+/// starts in the chapter: the whole file from verse 1, else the server's cut.
+fn from_verse(audio: &ChapterAudio, verse: u16) -> (String, f64) {
+    let at = start_of(&audio.verses, verse);
+    let first = audio.verses.iter().find(|v| v.verse >= verse);
+    match (first, audio.verses.last()) {
+        (Some(first), Some(last)) if at > 0.0 => {
+            (slice_url(&audio.url, first.verse, last.verse), at)
+        }
+        _ => (audio.url.clone(), 0.0),
+    }
 }
 
 fn voice_for(s: Study, translation: &str) -> Option<String> {
@@ -426,7 +497,7 @@ fn toggle(s: Study) {
         return;
     };
     if media.paused() {
-        start_playing(&media);
+        play_now(s, &media);
     } else {
         let _ = media.pause();
     }
@@ -437,23 +508,67 @@ fn step_verse(s: Study, direction: i32) {
         Track::Ready(_, audio) => step(&audio.verses, s.audio.time.get_untracked(), direction),
         _ => None,
     });
-    if let (Some(at), Some(media)) = (target, element(s)) {
-        media.set_current_time(at);
-        on_time(s, at);
+    let Some(at) = target else {
+        return;
+    };
+    seek_chapter(s, at);
+}
+
+/// Goes to `at` (the chapter's clock) in the file playing: a seek when the
+/// file holds it (full gain again), else that verse read anew — a cut file
+/// starts `offset` into its chapter.
+fn seek_chapter(s: Study, at: f64) {
+    let Some(media) = element(s) else {
+        return;
+    };
+    let offset = s.audio.offset.get_value();
+    if at + 1e-6 >= offset {
+        media.set_current_time(at - offset);
+        fade::full(s);
+        on_time(s, at - offset);
+        return;
+    }
+    let ready = s.audio.track.with_untracked(|track| match track {
+        Track::Ready(place, audio) => Some((place.clone(), audio.clone())),
+        _ => None,
+    });
+    if let Some((place, audio)) = ready {
+        let verse = crate::state::study_audio::verse_at(&audio.verses, at).unwrap_or(1);
+        s.audio.playlist.set(None);
+        play(s, place, audio, verse);
     }
 }
 
-/// A tap on a verse while its chapter is being read jumps there.
+/// A tap on a verse of the reader while the player is on (owner 10.12.2026:
+/// a tap on a verse = read from there): its chapter is read from that verse —
+/// a seek when that chapter's whole recording is playing, else the chapter
+/// from the verse (a plan day's range gives way to the reader's chapter).
 pub(super) fn jump_to(s: Study, verse: u16) {
-    let at = s.audio.track.with_untracked(|track| match track {
-        Track::Ready(place, audio) if Some(place) == s.place().as_ref() => {
-            Some(start_of(&audio.verses, verse))
-        }
-        _ => None,
+    let Some(place) = s.place() else {
+        return;
+    };
+    let (on, loaded) = s.audio.track.with_untracked(|track| match track {
+        Track::Off => (false, None),
+        Track::Ready(held, audio) if *held == place => (true, Some(audio.clone())),
+        _ => (true, None),
     });
-    if let (Some(at), Some(media)) = (at, element(s)) {
-        media.set_current_time(at);
-        on_time(s, at);
+    if !on {
+        return;
+    }
+    let ranged = s.audio.playlist.with_untracked(Option::is_some);
+    match (loaded, element(s)) {
+        (Some(audio), Some(media)) if !ranged => {
+            seek_chapter(s, start_of(&audio.verses, verse));
+            play_now(s, &media);
+        }
+        (Some(audio), Some(_)) => {
+            s.audio.playlist.set(None);
+            play(s, place, audio, verse);
+        }
+        _ => {
+            s.audio.playlist.set(None);
+            start(s, place, verse);
+        }
     }
 }
 
@@ -572,11 +687,32 @@ fn typing() -> bool {
         })
 }
 
-fn open_settings(s: Study) {
-    nav::open_sheet(s, nav::sheet_route(s, StudySheet::Listen));
+/// What the bar names (owner 10.12.2026: the passage + the verse): the
+/// recording's book in its translation's own name and the chapter.
+fn place_label(s: Study, place: &ChapterPlace) -> String {
+    let key = crate::state::study::chapter_key(&place.translation, &place.book, place.chapter);
+    let book = s
+        .cache
+        .try_update_value(|cache| cache.get(&key).map(|text| text.book.clone()))
+        .flatten()
+        .filter(|name| !name.is_empty())
+        .or_else(|| {
+            s.chapter.with_untracked(|shown| match shown {
+                super::Chapter::Ready(held, text) if held == place => Some(text.book.clone()),
+                _ => None,
+            })
+        })
+        .or_else(|| {
+            s.structures.with_untracked(|map| {
+                Some(map.get(&place.translation)?.book(&place.book)?.name.clone())
+            })
+        })
+        .unwrap_or_else(|| place.book.clone());
+    format!("{book} {}", place.chapter)
 }
 
-/// The bar under the text while the player is on (mockup 2, desktop: one row).
+/// The bar under the text while the player is on (#1067, owner 10.12.2026:
+/// only ▶/❚❚, what is read and ✕ — one row that fits a 360 px phone).
 #[component]
 pub(super) fn PlayerBar(s: Study) -> impl IntoView {
     let p = s.audio;
@@ -595,52 +731,26 @@ pub(super) fn PlayerBar(s: Study) -> impl IntoView {
             _ => None,
         })
     };
+    let place = move || {
+        let range = p.playlist.with(|list| {
+            let list = list.as_ref()?;
+            list.items.get(list.index).map(|item| (item.from, item.to))
+        });
+        p.track
+            .with(|track| track.place().cloned())
+            .map(|place| match range {
+                Some((from, to)) if from == to => format!("{}:{from}", place_label(s, &place)),
+                Some((from, to)) => format!("{}:{from}-{to}", place_label(s, &place)),
+                None => place_label(s, &place),
+            })
+            .unwrap_or_default()
+    };
     let position = move || {
         p.track.with(|track| match track {
             Track::Ready(_, audio) => position_text(&audio.verses, p.verse.get()),
-            Track::Preparing(_) => "Pripravujem nahrávku…".to_string(),
+            Track::Preparing(_) => "Pripravujem čítanie…".to_string(),
             _ => String::new(),
         })
-    };
-    let times = move || {
-        p.track.with(|track| match track {
-            Track::Ready(_, audio) => {
-                format!("{} / {}", clock(p.time.get()), clock(audio.duration))
-            }
-            _ => String::new(),
-        })
-    };
-    let fill = move || {
-        p.track.with(|track| match track {
-            Track::Ready(_, audio) => {
-                format!("width: {:.2}%", percent(p.time.get(), audio.duration))
-            }
-            _ => "width: 0%".to_string(),
-        })
-    };
-    let marks = move || {
-        p.track.with(|track| match track {
-            Track::Ready(_, audio) => ticks(&audio.verses, audio.duration),
-            _ => Vec::new(),
-        })
-    };
-    let voice_label = move || {
-        let wanted = p.track.with(|track| match track {
-            Track::Ready(_, audio) => Some(audio.voice.clone()),
-            _ => None,
-        });
-        let label = wanted.and_then(|name| {
-            p.config.with(|config| match config {
-                Some(Ok(config)) => config
-                    .voices
-                    .values()
-                    .flatten()
-                    .find(|voice| voice.name == name)
-                    .map(|voice| voice.label.clone()),
-                _ => None,
-            })
-        });
-        format!("Hlas {}", label.unwrap_or_else(|| "…".to_string()))
     };
     let retry = move |_| {
         if let Some(place) = p.track.with_untracked(|t| t.place().cloned()) {
@@ -655,19 +765,46 @@ pub(super) fn PlayerBar(s: Study) -> impl IntoView {
     };
     view! {
         <div class="study-player" data-role="study-player" data-state=state>
-            <div class="study-player__progress" aria-hidden="true">
-                <i style=fill></i>
-                {move || {
-                    marks()
-                        .into_iter()
-                        .map(|at| view! { <b style=format!("left: {at:.2}%")></b> })
-                        .collect_view()
-                }}
+            <Show
+                when=move || failure().is_none()
+                fallback=move || {
+                    view! {
+                        <button
+                            type="button"
+                            class="study-player__button study-player__button--play"
+                            data-role="study-player-retry"
+                            on:click=retry
+                        >
+                            "↻"
+                        </button>
+                    }
+                }
+            >
+                <button
+                    type="button"
+                    class="study-player__button study-player__button--play"
+                    data-role="study-player-toggle"
+                    aria-label=move || if p.playing.get() { "Pauza" } else { "Prehrať" }
+                    data-playing=move || if p.playing.get() { "true" } else { "false" }
+                    disabled=move || !loaded()
+                    on:click=move |_| toggle(s)
+                >
+                    {move || if p.playing.get() { "❚❚" } else { "▶" }}
+                </button>
+            </Show>
+            <div class="study-player__what">
+                <span class="study-player__place" data-role="study-player-place">{place}</span>
+                <span class="study-player__verse" data-role="study-player-verse">{position}</span>
             </div>
-            <div class="study-player__meta">
-                <span data-role="study-player-verse">{position}</span>
-                <span data-role="study-player-time">{times}</span>
-            </div>
+            <button
+                type="button"
+                class="study-player__close"
+                data-role="study-player-close"
+                aria-label="Zavrieť prehrávač"
+                on:click=move |_| close(s)
+            >
+                "✕"
+            </button>
             {move || {
                 failure()
                     .map(|message| {
@@ -678,81 +815,6 @@ pub(super) fn PlayerBar(s: Study) -> impl IntoView {
                         }
                     })
             }}
-            <div class="study-player__controls">
-                <button
-                    type="button"
-                    class="study-player__button"
-                    data-role="study-player-prev"
-                    aria-label="Verš späť"
-                    disabled=move || !loaded()
-                    on:click=move |_| step_verse(s, -1)
-                >
-                    "⏮"
-                </button>
-                <Show
-                    when=move || failure().is_none()
-                    fallback=move || {
-                        view! {
-                            <button
-                                type="button"
-                                class="study-player__button study-player__button--play"
-                                data-role="study-player-retry"
-                                on:click=retry
-                            >
-                                "↻"
-                            </button>
-                        }
-                    }
-                >
-                    <button
-                        type="button"
-                        class="study-player__button study-player__button--play"
-                        data-role="study-player-toggle"
-                        aria-label=move || if p.playing.get() { "Pauza" } else { "Prehrať" }
-                        data-playing=move || if p.playing.get() { "true" } else { "false" }
-                        disabled=move || !loaded()
-                        on:click=move |_| toggle(s)
-                    >
-                        {move || if p.playing.get() { "❚❚" } else { "▶" }}
-                    </button>
-                </Show>
-                <button
-                    type="button"
-                    class="study-player__button"
-                    data-role="study-player-next"
-                    aria-label="Verš dopredu"
-                    disabled=move || !loaded()
-                    on:click=move |_| step_verse(s, 1)
-                >
-                    "⏭"
-                </button>
-                <span class="study-player__grow"></span>
-                <button
-                    type="button"
-                    class="study-player__pill"
-                    data-role="study-player-speed"
-                    on:click=move |_| open_settings(s)
-                >
-                    {move || speed_label(p.speed.get())}
-                </button>
-                <button
-                    type="button"
-                    class="study-player__pill"
-                    data-role="study-player-voice"
-                    on:click=move |_| open_settings(s)
-                >
-                    {voice_label}
-                </button>
-                <button
-                    type="button"
-                    class="study-player__close"
-                    data-role="study-player-close"
-                    aria-label="Zavrieť prehrávač"
-                    on:click=move |_| close(s)
-                >
-                    "✕"
-                </button>
-            </div>
         </div>
     }
 }

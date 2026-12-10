@@ -38,7 +38,7 @@ const PARALLEL_VERSES: usize = 3;
 const MAX_REQUEST_BYTES: usize = 4800;
 pub(crate) const NO_VOICE: &str = "Pre tento preklad čítanie nahlas nie je";
 
-#[derive(Debug, Error, PartialEq, Eq)]
+#[derive(Debug, Clone, Error, PartialEq, Eq)]
 pub(crate) enum StudyAudioError {
     /// No key: the page says why.
     #[error("{0}")]
@@ -82,6 +82,66 @@ pub(crate) struct ChapterAudio {
     pub(crate) cached: bool,
 }
 
+/// What a chapter ask answers (#1067): the recording, or a synthesis still
+/// running in its own task (the page asks again). A synthesis can take 120 s,
+/// and the Cloudflare tunnel cuts a request at 100 s.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum ChapterOutcome {
+    Ready(ChapterAudio),
+    Preparing,
+}
+
+/// How long an ask waits for a synthesis before it answers "preparing".
+const ANSWER_WITHIN: std::time::Duration = std::time::Duration::from_secs(20);
+/// A failed synthesis is told to EVERY ask within this long (two phones
+/// polling the same chapter both hear it; no ask restarts a failing synthesis
+/// at the poll rate); later the chapter is simply tried again.
+const FAILURE_KEPT: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// A synthesis started by an ask, by recording key.
+#[derive(Debug, Clone)]
+enum Job {
+    Running,
+    Failed(StudyAudioError, Instant),
+}
+
+/// Marks a synthesis failed when its task ends without `end_job` (a panic,
+/// an abort at shutdown).
+struct JobGuard {
+    audio: Arc<StudyAudio>,
+    key: String,
+    ended: bool,
+}
+
+impl Drop for JobGuard {
+    fn drop(&mut self) {
+        if !self.ended {
+            tracing::warn!(target: "presenter::study::audio", key = %self.key, "synthesis task stopped early");
+            self.audio.jobs_lock().insert(
+                self.key.clone(),
+                Job::Failed(
+                    StudyAudioError::Store("príprava sa prerušila".to_string()),
+                    Instant::now(),
+                ),
+            );
+        }
+    }
+}
+
+/// A chapter past the cache and the peer: what a synthesis needs.
+struct Pending {
+    source: ChapterSource,
+    voice: String,
+    verses: Vec<VerseText>,
+    key: String,
+}
+
+/// The cache or the peer had it, or it must be synthesised.
+enum Found {
+    Ready(ChapterAudio),
+    Pending(Pending),
+}
+
 /// What the page needs to know before a tap.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct AudioStatus {
@@ -99,6 +159,10 @@ pub(crate) struct StudyAudio {
     /// The sync peer's cache, asked before any synthesis.
     peer: Option<peer::PeerCache>,
     synthesis: tokio::sync::Mutex<()>,
+    /// The syntheses asks started (#1067).
+    jobs: std::sync::Mutex<std::collections::HashMap<String, Job>>,
+    /// How long an ask waits before it answers "preparing".
+    answer_within: std::time::Duration,
 }
 
 impl StudyAudio {
@@ -133,11 +197,28 @@ impl StudyAudio {
             cache,
             peer,
             synthesis: tokio::sync::Mutex::new(()),
+            jobs: std::sync::Mutex::new(std::collections::HashMap::new()),
+            answer_within: ANSWER_WITHIN,
         }
     }
 
+    /// `PRESENTER_STUDY_TTS_ANSWER_WITHIN_MS` shortens the wait before a
+    /// "preparing" answer (the E2E specs exercise the page's asking again).
     pub(crate) fn from_env() -> Self {
-        Self::new(StudyAudioConfig::from_env())
+        let mut audio = Self::new(StudyAudioConfig::from_env());
+        if let Some(ms) = std::env::var("PRESENTER_STUDY_TTS_ANSWER_WITHIN_MS")
+            .ok()
+            .and_then(|raw| raw.trim().parse::<u64>().ok())
+        {
+            audio.answer_within = std::time::Duration::from_millis(ms);
+        }
+        audio
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_answer_within(mut self, within: std::time::Duration) -> Self {
+        self.answer_within = within;
+        self
     }
 
     fn month() -> String {
@@ -178,15 +259,119 @@ impl StudyAudio {
         }
     }
 
-    /// The chapter's recording: from this site's cache, else the peer's, else
-    /// synthesised now. The synthesis runs as its own task: a phone that locks
-    /// or a tunnel that times out the request never throws away verses Soniox
-    /// already billed (they are counted and stored either way).
+    /// The chapter's recording, waiting for a synthesis however long it takes
+    /// (the tests' path; the page asks through [`Self::ask`]).
+    #[cfg(test)]
     pub(crate) async fn chapter(
         self: &Arc<Self>,
         source: ChapterSource,
         asked_voice: Option<&str>,
     ) -> Result<ChapterAudio, StudyAudioError> {
+        let pending = match self.find(source, asked_voice).await? {
+            Found::Ready(found) => return Ok(found),
+            Found::Pending(pending) => pending,
+        };
+        let me = Arc::clone(self);
+        tokio::spawn(async move {
+            me.fill(pending.source, pending.voice, pending.verses, pending.key)
+                .await
+        })
+        .await
+        .map_err(|err| StudyAudioError::Store(err.to_string()))?
+    }
+
+    /// A chapter asked by the page (#1067): the recording from this site's
+    /// cache, else the peer's, else a synthesis in its own task. An ask waits
+    /// `answer_within` for it and then answers `Preparing`; the synthesis goes
+    /// on (and counts, and stores, whatever Soniox billed) and the next ask
+    /// finds it running, stored, or failed (told once).
+    pub(crate) async fn ask(
+        self: &Arc<Self>,
+        source: ChapterSource,
+        asked_voice: Option<&str>,
+    ) -> Result<ChapterOutcome, StudyAudioError> {
+        let pending = match self.find(source, asked_voice).await? {
+            Found::Ready(found) => return Ok(ChapterOutcome::Ready(found)),
+            Found::Pending(pending) => pending,
+        };
+        let key = pending.key.clone();
+        if let Some(earlier) = self.take_job(&key) {
+            return earlier;
+        }
+        let me = Arc::clone(self);
+        let mut task = tokio::spawn(async move {
+            // A panic or an abort never leaves the key "running" for ever.
+            let mut guard = JobGuard {
+                audio: Arc::clone(&me),
+                key: pending.key.clone(),
+                ended: false,
+            };
+            let result = me
+                .fill(pending.source, pending.voice, pending.verses, pending.key)
+                .await;
+            me.end_job(&guard.key, &result);
+            guard.ended = true;
+            result
+        });
+        match tokio::time::timeout(self.answer_within, &mut task).await {
+            // Answered here; `end_job` already left a failure for the other
+            // askers (30 s), a success in the cache.
+            Ok(joined) => joined
+                .map_err(|err| StudyAudioError::Store(err.to_string()))?
+                .map(ChapterOutcome::Ready),
+            Err(_) => {
+                tracing::info!(
+                    target: "presenter::study::audio",
+                    key = %key,
+                    "synthesis still running: the page asks again"
+                );
+                Ok(ChapterOutcome::Preparing)
+            }
+        }
+    }
+
+    fn jobs_lock(&self) -> std::sync::MutexGuard<'_, std::collections::HashMap<String, Job>> {
+        self.jobs
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// A synthesis an earlier ask started: still running (`Preparing`), or
+    /// failed lately (its error, told once). `None` = start one (marked
+    /// running here).
+    fn take_job(&self, key: &str) -> Option<Result<ChapterOutcome, StudyAudioError>> {
+        let mut jobs = self.jobs_lock();
+        // Failures nobody asked about again go.
+        jobs.retain(|_, job| !matches!(job, Job::Failed(_, at) if at.elapsed() >= FAILURE_KEPT));
+        match jobs.get(key).cloned() {
+            Some(Job::Running) => Some(Ok(ChapterOutcome::Preparing)),
+            Some(Job::Failed(err, _)) => Some(Err(err)),
+            None => {
+                jobs.insert(key.to_string(), Job::Running);
+                None
+            }
+        }
+    }
+
+    /// The synthesis ended: stored (the cache answers from now on) or failed.
+    fn end_job(&self, key: &str, result: &Result<ChapterAudio, StudyAudioError>) {
+        let mut jobs = self.jobs_lock();
+        match result {
+            Ok(_) => {
+                jobs.remove(key);
+            }
+            Err(err) => {
+                jobs.insert(key.to_string(), Job::Failed(err.clone(), Instant::now()));
+            }
+        }
+    }
+
+    /// The checks before any synthesis, then this site's cache, then the peer.
+    async fn find(
+        &self,
+        source: ChapterSource,
+        asked_voice: Option<&str>,
+    ) -> Result<Found, StudyAudioError> {
         if self.client.is_none() {
             return Err(StudyAudioError::Off(NOT_CONFIGURED.to_string()));
         }
@@ -202,16 +387,22 @@ impl StudyAudio {
         }
         let key = chapter_key(&source, &self.config.model, &voice, &verses);
         if let Some(found) = self.cached(&key).await? {
-            return Ok(found);
+            return Ok(Found::Ready(found));
         }
+        // A synthesis already running here: the peer was asked when it began.
+        let running = matches!(self.jobs_lock().get(&key), Some(Job::Running));
         // Outside the synthesis lock: a slow peer never holds up other chapters.
-        if let Some(found) = self.copy_from_peer(&source, &key).await {
-            return Ok(found);
+        if !running {
+            if let Some(found) = self.copy_from_peer(&source, &key).await {
+                return Ok(Found::Ready(found));
+            }
         }
-        let me = Arc::clone(self);
-        tokio::spawn(async move { me.fill(source, voice, verses, key).await })
-            .await
-            .map_err(|err| StudyAudioError::Store(err.to_string()))?
+        Ok(Found::Pending(Pending {
+            source,
+            voice,
+            verses,
+            key,
+        }))
     }
 
     /// One synthesis at a time; the cache is read again under the lock, so a
@@ -408,9 +599,32 @@ pub(crate) fn chapter_key(
     hash.update(source.chapter.to_string().as_bytes());
     hash.update(b"\n");
     for verse in verses {
-        hash.update(format!("{}\t{}\n", verse.verse, verse.text).as_bytes());
+        let spoken = spoken_text(&verse.text);
+        hash.update(format!("{}\t{}\n", verse.verse, spoken).as_bytes());
     }
     hash.finalize().iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// Marks that leave a sentence open: the voice goes on after them with
+/// speech that is not in the text (#1067, Luke 4:17 MIL "…napísané:").
+const OPEN_ENDINGS: [char; 6] = [':', ';', ',', '-', '\u{2013}', '\u{2014}'];
+/// Closing quotes that may follow the open mark (`„Poďte,“`).
+const CLOSING_QUOTES: [char; 6] = ['"', '\'', '\u{201C}', '\u{2019}', '\u{00BB}', '\u{2018}'];
+
+/// What the voice is given for a verse's `text` (#1067): a verse that ends
+/// open is spoken as a finished sentence (its last open mark becomes a full
+/// stop, any closing quotes kept after it). Every other verse is passed
+/// through unchanged, so its recording and chapter key stay the same.
+pub(crate) fn spoken_text(text: &str) -> std::borrow::Cow<'_, str> {
+    let trimmed = text.trim_end();
+    let body = trimmed.trim_end_matches(CLOSING_QUOTES);
+    match body.char_indices().next_back() {
+        Some((at, mark)) if OPEN_ENDINGS.contains(&mark) => {
+            let head = body[..at].trim_end();
+            std::borrow::Cow::Owned(format!("{head}.{}", &trimmed[body.len()..]))
+        }
+        _ => std::borrow::Cow::Borrowed(text),
+    }
 }
 
 /// `text` in pieces of at most `limit` bytes, cut at a space.

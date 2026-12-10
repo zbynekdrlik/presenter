@@ -11,8 +11,8 @@ use sha2::{Digest, Sha256};
 use super::cache::{ChapterTiming, VerseStart};
 use super::client::TtsClient;
 use super::{
-    blocking, log_evicted, mp3, request_parts, ChapterAudio, ChapterSource, StudyAudio,
-    StudyAudioError, VerseText, MAX_REQUEST_BYTES, PARALLEL_VERSES,
+    blocking, log_evicted, mp3, request_parts, spoken_text, ChapterAudio, ChapterSource,
+    StudyAudio, StudyAudioError, VerseText, MAX_REQUEST_BYTES, PARALLEL_VERSES,
 };
 
 /// One verse's outcome: the characters Soniox billed now, the part keys, its
@@ -149,7 +149,7 @@ impl StudyAudio {
         let mut billed = 0;
         let mut keys = Vec::new();
         let mut parts = Vec::new();
-        for text in request_parts(&verse.text, MAX_REQUEST_BYTES) {
+        for text in request_parts(&spoken_text(&verse.text), MAX_REQUEST_BYTES) {
             let key = part_key(&self.config.model, voice, language, &text);
             keys.push(key.clone());
             let cache = self.cache.clone();

@@ -127,7 +127,7 @@ test("phone: Počúvať reads from the tapped verse, the mark moves on, the next
   await finish(opened);
 });
 
-test("desktop: ⏭, Space, a tap on a verse and the speed; a chapter asked again is not paid again", async ({ browser }) => {
+test("desktop: →, Space, a tap on a verse and the speed; a chapter asked again is not paid again", async ({ browser }) => {
   const opened = await openStudy(browser, baseURL, DESKTOP, "/ui/study?t=eng-kjv&p=PSA.100", "eng-kjv:PSA.100");
   const { page } = opened;
   // Psalm 100 (5 verses) is read here first: five requests, then never again.
@@ -145,7 +145,9 @@ test("desktop: ⏭, Space, a tap on a verse and the speed; a chapter asked again
   await startListening(page, 3);
   await expect(reading(page, 3)).toHaveAttribute("data-reading", "now");
   await expect(reading(page, 2)).toHaveAttribute("data-reading", "done");
-  await page.locator('[data-role="study-player-next"]').click();
+  // #1067 (owner 10.12.2026): the bar has no ⏮ ⏭ any more; → steps a verse on.
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await page.keyboard.press("ArrowRight");
   await expect(reading(page, 4)).toHaveAttribute("data-reading", "now");
   // Space pauses (no field has the focus), again plays.
   const toggle = page.locator('[data-role="study-player-toggle"]');
@@ -163,13 +165,16 @@ test("desktop: ⏭, Space, a tap on a verse and the speed; a chapter asked again
   // A tap on a verse while its chapter is read reads from there.
   await verse(page, 12).locator(".study-verse__text").click();
   await expect(reading(page, 12)).toHaveAttribute("data-reading", "now");
-  // Speed: the pill opens the Počúvanie sheet; 1,5× is the element's rate.
-  await page.locator('[data-role="study-player-speed"]').click();
+  // Speed: no pill in the bar any more (#1067, owner 10.12.2026); ☰ → Čítanie
+  // nahlas opens the Počúvanie sheet; 1,5× is the element's rate.
+  await expect(page.locator('[data-role="study-player-speed"]')).toHaveCount(0);
+  await page.locator('[data-role="study-menu"]').click();
+  await page.locator('[data-role="study-menu-listen"]').click();
   const sheet = page.locator('[data-role="study-listen-sheet"]');
   await expect(sheet).toBeVisible();
   await expect(sheet.locator('[data-role="study-listen-voice"][data-voice="Adrian"]')).toHaveAttribute("aria-pressed", "true");
   await sheet.locator('[data-role="study-listen-speed"][data-speed="1.5"]').click();
-  await expect(page.locator('[data-role="study-player-speed"]')).toHaveText("1,5×");
+  await expect(sheet.locator('[data-role="study-listen-speed"][data-speed="1.5"]')).toHaveAttribute("aria-pressed", "true");
   const rate = await page.evaluate(
     () => (document.querySelector('[data-role="study-audio"]') as HTMLAudioElement).playbackRate,
   );

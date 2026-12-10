@@ -63,8 +63,12 @@ test.beforeAll(async ({}, testInfo) => {
     url: process.env.PRESENTER_STUDY_TTS_URL,
     key: process.env.PRESENTER_LISTEN_SONIOX_API_KEY,
     dir: process.env.PRESENTER_STUDY_TTS_DIR,
+    within: process.env.PRESENTER_STUDY_TTS_ANSWER_WITHIN_MS,
   };
   process.env.PRESENTER_STUDY_TTS_DIR = mkdtempSync(join(tmpdir(), "study-plan-audio-"));
+  // #1067: every chapter ask answers 202 "preparing" at once, so each day here
+  // also proves the page asks again until the recording is there.
+  process.env.PRESENTER_STUDY_TTS_ANSWER_WITHIN_MS = "0";
   process.env.PRESENTER_STUDY_TTS_URL = `http://127.0.0.1:${port}`;
   process.env.PRESENTER_LISTEN_SONIOX_API_KEY = FAKE_KEY;
   try {
@@ -76,6 +80,8 @@ test.beforeAll(async ({}, testInfo) => {
     else process.env.PRESENTER_LISTEN_SONIOX_API_KEY = saved.key;
     if (saved.dir === undefined) delete process.env.PRESENTER_STUDY_TTS_DIR;
     else process.env.PRESENTER_STUDY_TTS_DIR = saved.dir;
+    if (saved.within === undefined) delete process.env.PRESENTER_STUDY_TTS_ANSWER_WITHIN_MS;
+    else process.env.PRESENTER_STUDY_TTS_ANSWER_WITHIN_MS = saved.within;
   }
 });
 
@@ -267,5 +273,144 @@ test("phone: a range that ends with its chapter goes on to the next passage; the
   // Luke 8 and Mark 6 both have 56 verses: Luke 8:1-3, then Mark 6 from 1 — never Luke 8:4.
   expect(verses(" z 56").slice(0, 4)).toEqual([1, 2, 3, 1]);
   expect(verses(" z 58")).toEqual([54, 55, 56, 57, 58]);
+  await finish(opened);
+});
+
+// ---- #1067 owner bug reports 1 + 2 (10.12.2026) ---------------------------
+
+/** Every recording URL the page's `<audio>` element was given, in order (the
+ * 48 ms unlock clip, a data: URL, left out). */
+async function watchSources(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const seen: string[] = [];
+    (window as unknown as { __sources: string[] }).__sources = seen;
+    const record = () => {
+      const media = document.querySelector('[data-role="study-audio"]') as HTMLAudioElement | null;
+      const src = media?.getAttribute("src") ?? "";
+      if (src && !src.startsWith("data:") && seen[seen.length - 1] !== src) seen.push(src);
+    };
+    new MutationObserver(record).observe(document.body, { subtree: true, attributes: true, attributeFilter: ["src"] });
+  });
+}
+
+async function sources(page: Page): Promise<string[]> {
+  return page.evaluate(() => (window as unknown as { __sources: string[] }).__sources);
+}
+
+/** The plan verse marked as being read: exactly one, or none. */
+const readVerse = (page: Page): Locator => page.locator('[data-role="plan-verse"][data-reading="now"]');
+
+test("phone 390: each range is its own recording from its first verse; the VERSE read is marked and kept in view", async ({
+  browser,
+}) => {
+  // Day 22 at 1,5×: Lk 7:18-35 (18 verses, longer than a phone screen), Lk 7:36-50, …
+  const opened = await openStudy(browser, baseURL, PHONE_390, "/ui/study?view=plan&t=slk-seb&day=22", null, (page) =>
+    page.addInitScript(() => localStorage.setItem("study.audioSpeed", "1.5")),
+  );
+  const { page } = opened;
+  await expect(day(page, 22)).toHaveAttribute("data-state", "ready");
+  await watchSources(page);
+  await role(page, "plan-listen").tap();
+  await expect(role(page, "study-player")).toHaveAttribute("data-state", "ready");
+  // The verse, not the whole passage: one verse marked, the range's first.
+  await expect(readVerse(page)).toHaveCount(1);
+  await expect(readVerse(page)).toHaveAttribute("data-verse", "18");
+  await expect(passages(page).nth(0).locator('[data-role="plan-verse"][data-reading="now"]')).toHaveCount(1);
+  // Further down the long passage the verse read is scrolled into view.
+  const late = passages(page).nth(0).locator('[data-role="plan-verse"][data-verse="33"]');
+  await expect(late).toHaveAttribute("data-reading", "now", { timeout: 30_000 });
+  await expect(readVerse(page)).toHaveCount(1);
+  await expect(late).toBeInViewport();
+  await expect(passages(page).nth(1)).toHaveAttribute("data-reading", "now", { timeout: 30_000 });
+  const urls = await sources(page);
+  // No seek and no end detection: the server cuts each range as its own file.
+  expect(urls[0]).toMatch(/\/bible\/study\/audio\/file\/[0-9a-f]{64}\.mp3\?from=18&to=35$/);
+  expect(urls[1]).toMatch(/\.mp3\?from=36&to=50$/);
+  // The bar names what is read: the passage's range and the verse.
+  await expect(role(page, "study-player-place")).toHaveText("Lukáš 7:36-50");
+  // The soft fade runs through Web Audio: routed, running, at full gain mid-range.
+  await expect(role(page, "study-audio")).toHaveAttribute("data-fade", "on");
+  const fade = () =>
+    page.evaluate(() => {
+      const hook = (window as unknown as { __presenterStudyFade?: { context: AudioContext; gain: GainNode } })
+        .__presenterStudyFade;
+      return hook ? { state: hook.context.state, gain: hook.gain.gain.value } : null;
+    });
+  await expect.poll(async () => (await fade())?.gain ?? 0, { timeout: 5_000 }).toBeGreaterThan(0.9);
+  expect((await fade())?.state).toBe("running");
+  // A seek inside the range (→) keeps the gain up: no silent rest of the range.
+  await page.keyboard.press("ArrowRight");
+  await page.waitForTimeout(400);
+  expect((await fade())?.gain ?? 0).toBeGreaterThan(0.9);
+  await role(page, "study-player-close").tap();
+  await expect(readVerse(page)).toHaveCount(0);
+  await finish(opened);
+});
+
+test("phone 360 and 390: the player bar fits the screen and holds only ▶/❚❚, what is read and ✕", async ({ browser }) => {
+  const opened = await openStudy(browser, baseURL, PHONE_390, "/ui/study?view=plan&t=slk-seb&day=1", null);
+  const { page } = opened;
+  await expect(day(page, 1)).toHaveAttribute("data-state", "ready");
+  await role(page, "plan-listen").tap();
+  const bar = role(page, "study-player");
+  await expect(bar).toHaveAttribute("data-state", "ready");
+  // Owner: no speed, no voice, no skipping in the bar.
+  for (const gone of ["study-player-speed", "study-player-voice", "study-player-prev", "study-player-next"]) {
+    await expect(role(page, gone), gone).toHaveCount(0);
+  }
+  await expect(role(page, "study-player-toggle")).toBeVisible();
+  await expect(role(page, "study-player-close")).toBeVisible();
+  await expect(role(page, "study-player-place")).toHaveText("Lukáš 1:1-4");
+  for (const width of [390, 360]) {
+    await page.setViewportSize({ width, height: 844 });
+    const fits = await bar.evaluate((el, w) => {
+      const inside = [...el.querySelectorAll("button, span")].every((child) => {
+        const rect = child.getBoundingClientRect();
+        return rect.width === 0 || (rect.left >= 0 && rect.right <= w + 0.5);
+      });
+      return inside && el.scrollWidth <= el.clientWidth + 1 && document.documentElement.scrollWidth <= w;
+    }, width);
+    expect(fits, `the bar fits ${width} px`).toBe(true);
+  }
+  await finish(opened);
+});
+
+test("phone 390: a tap on a plan verse reads the day from that verse on", async ({ browser }) => {
+  const opened = await openStudy(browser, baseURL, PHONE_390, "/ui/study?view=plan&t=slk-seb&day=1", null);
+  const { page } = opened;
+  await expect(day(page, 1)).toHaveAttribute("data-state", "ready");
+  await watchSources(page);
+  // John 1:10, inside the passage's second range (9-14): nothing plays yet.
+  const ten = passages(page).nth(1).locator('[data-role="plan-verse"][data-verse="10"]');
+  await ten.tap();
+  await expect(role(page, "study-player")).toHaveAttribute("data-state", "ready");
+  await expect(ten).toHaveAttribute("data-reading", "now");
+  // The day goes on from there: John 1:16-18 next.
+  const sixteen = passages(page).nth(1).locator('[data-role="plan-verse"][data-verse="16"]');
+  await expect(sixteen).toHaveAttribute("data-reading", "now", { timeout: 30_000 });
+  const urls = await sources(page);
+  expect(urls[0]).toMatch(/\.mp3\?from=10&to=14$/);
+  expect(urls[1]).toMatch(/\.mp3\?from=16&to=18$/);
+  await role(page, "study-player-close").tap();
+  await finish(opened);
+});
+
+test("phone 390: holding a plan verse opens the verse menu as in the reader", async ({ browser }) => {
+  const opened = await openStudy(browser, baseURL, PHONE_390, "/ui/study?view=plan&t=slk-seb&day=1", null);
+  const { page } = opened;
+  await expect(day(page, 1)).toHaveAttribute("data-state", "ready");
+  await passages(page).nth(0).locator('[data-role="plan-verse"][data-verse="3"]').click({ delay: 700 });
+  await expect(page.locator('[data-role="verse-actions"]')).toBeVisible();
+  await expect(page).toHaveURL(/[?&]v=3(&|$)/);
+  await expect(page.locator('[data-role="verse-listen"]')).toBeVisible();
+  // The release after the hold is no tap: the sheet is still open a moment later.
+  await page.waitForTimeout(300);
+  await expect(page.locator('[data-role="verse-actions"]')).toBeVisible();
+  // Back closes the sheet over the reader, Back again returns to the day.
+  await page.goBack();
+  await expect(page.locator('[data-role="verse-actions"]')).toHaveCount(0);
+  await expect(page).toHaveURL(/p=LUK\.1/);
+  await page.goBack();
+  await expect(day(page, 1)).toHaveAttribute("data-state", "ready");
   await finish(opened);
 });

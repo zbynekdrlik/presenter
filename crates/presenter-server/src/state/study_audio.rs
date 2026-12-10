@@ -5,7 +5,7 @@
 use super::AppState;
 use crate::bible_remote;
 use crate::study_audio::{
-    AudioStatus, ChapterAudio, ChapterSource, StudyAudioError, VerseText, NO_VOICE,
+    AudioStatus, ChapterOutcome, ChapterSource, StudyAudioError, VerseText, NO_VOICE,
 };
 
 /// Why a chapter cannot be read aloud before any synthesis: a typed refusal
@@ -44,14 +44,15 @@ impl AppState {
         self.bible.study_audio.recording_path(key).await
     }
 
-    /// The recording of a chapter (synthesised now when it is not cached).
+    /// The recording of a chapter, or "preparing" while a synthesis runs on
+    /// in its own task (#1067: never one request past the tunnel's 100 s).
     pub(crate) async fn study_chapter_audio(
         &self,
         translation: &str,
         book_code: &str,
         chapter: u16,
         voice: Option<&str>,
-    ) -> Result<ChapterAudio, AudioRefusal> {
+    ) -> Result<ChapterOutcome, AudioRefusal> {
         if bible_remote::is_remote_translation(translation) {
             return Err(AudioRefusal::Audio(StudyAudioError::Off(format!(
                 "{NO_VOICE} (NLT sa nikdy neukladá)"
@@ -84,7 +85,7 @@ impl AppState {
                 })
                 .collect(),
         };
-        Ok(self.bible.study_audio.chapter(source, voice).await?)
+        Ok(self.bible.study_audio.ask(source, voice).await?)
     }
 
     #[cfg(test)]
