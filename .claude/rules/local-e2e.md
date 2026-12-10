@@ -53,6 +53,12 @@ before the push (one CI cycle is ~25 min).
   resolves into the main checkout, so use `python3 -c "import os; os.unlink('<worktree>/node_modules')"`.
   A cold worktree needs its own release build (~25 min on a shared dev2); start `build-ui.sh` and the
   release build in the background while the unit tests run.
+- **Warm a cold worktree from a finished lane (#1067):** `cp -a <done lane>/target target` and
+  `cp -a <done lane>/crates/presenter-ui/target crates/presenter-ui/target` (11 GB, ~16 s on dev2):
+  only the workspace crates rebuild, and that lane's `target/release` binary is the BASE build for a
+  RED run of new specs. Never wrap `build-ui.sh` in a short `timeout`: under a loaded dev2 (load
+  30+) its trunk step alone took 38 min and a 40-min timeout killed `wasm-opt`, leaving an
+  un-shrunk wasm without `.br`/`.gz` siblings (finish by running the script's last two loops by hand).
 - **Many translations without ingesting them:** `tests/e2e/extra-translations.ts`
   lists SNV's four extra translations and serves their `?translation=` reads from
   the KJV (layout / switching specs only; a verse lookup in them is not served).
