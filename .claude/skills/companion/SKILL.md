@@ -222,7 +222,7 @@ auto-reloads on file change, takes precedence over any store copy) AND pin the c
 launch Companion with `--extra-module-path /opt/companion-module-dev`.
 
 - **Deploy target is `/opt/companion-module-dev/presenter` on BOTH hosts** (SNV = prod
-  10.77.9.205, PP = companion-pp.lan). Never the store dir `…/modules/presenter` — remove any
+  presenter-snv.lan, PP = companion-pp.lan). Never the store dir `…/modules/presenter` — remove any
   stale store copy so it can't compete with the dev module.
 - **Idempotent re-pin: `ops/companion/repin-presenter-connection.py`.** Run it with Companion
   STOPPED (the deploy does stop → swap module → repin → start). It resolves the active DB from

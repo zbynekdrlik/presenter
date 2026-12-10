@@ -163,7 +163,7 @@ jobs:
       tls_name: ${{ vars.SNV_TLS_NAME }}
       acme_directory: ${{ vars.SNV_ACME_DIRECTORY }}
       # #538: SNV's stage TVs open SNV itself; #555: SNV pulls songs from PP over tailscale.
-      stage_url: ${{ vars.PROD_STAGE_URL || 'http://10.77.9.205/stage' }}
+      stage_url: ${{ vars.PROD_STAGE_URL || 'http://10.77.9.25/stage' }}
       sync_peer_url: http://100.101.72.101
 
   # #1011: local HTTPS as a church device gets it, from the runner (another machine on the

@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       base_url:
-        description: "Instance to measure (e.g. http://10.77.9.205 or http://10.77.8.134:8080)"
+        description: "Instance to measure (e.g. http://presenter-snv.lan or http://10.77.8.134:8080)"
         required: true
       budget_ms:
         description: "Budget in ms (3500 LAN, 3000 public host)"

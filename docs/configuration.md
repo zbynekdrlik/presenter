@@ -410,7 +410,7 @@ Add it in OBS: **Sources → + → Browser**, then:
 - `<output-name>` is the output **slug**. The migration seeds one output whose
   slug is `stream`, so the default URL is
   `http://<presenter-host>/stream/stream` (e.g. production
-  `http://10.77.9.205/stream/stream`, dev `http://10.77.8.134:8080/stream/stream`).
+  `http://presenter-snv.lan/stream/stream`, dev `http://10.77.8.134:8080/stream/stream`).
 - The page is **transparent** by design — no green screen, no chroma key. OBS
   composites it directly over your camera/video below it. Do NOT add a colour
   key filter.

@@ -16,7 +16,7 @@ paths:
 Owner, 2026-11-07: "mas mat inmplementovany zber pouzivania gui aby si sa spravne rozhodol co je dolezite a comu si dal dolezite misto no nikdy sa to nepouziva!!"
 
 - **Before any change of what is shown, moved, hidden or given room, read the counters from SNV and cite them in the ticket's design comment:**
-  `curl -s 'http://10.77.9.205/ui/usage?days=90'` (`days` 1–400, default 30). One row per control,
+  `curl -s 'http://presenter-snv.lan/ui/usage?days=90'` (`days` 1–400, default 30). One row per control,
   most used first: `{page, shell, role, count, days, firstDay, lastDay, firstAt, lastAt, kinds}`;
   `shell` = `phone` or `desktop`, `days` = distinct days used, `kinds` = the count per action kind
   (`click`, `change`, `submit`, `input`), `count` = their sum = the uses (ONE gesture counts once,
