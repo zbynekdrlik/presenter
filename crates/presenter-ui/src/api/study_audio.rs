@@ -108,7 +108,10 @@ mod tests {
     fn a_preparing_answer_is_not_a_recording() {
         let preparing: ChapterAnswer =
             serde_json::from_str(r#"{"preparing":true,"message":"Pripravujem čítanie…"}"#).unwrap();
-        assert_eq!(preparing, ChapterAnswer::Preparing(Preparing { preparing: true }));
+        assert_eq!(
+            preparing,
+            ChapterAnswer::Preparing(Preparing { preparing: true })
+        );
         let ready: ChapterAnswer = serde_json::from_str(
             r#"{"url":"/f.mp3","voice":"Adrian","duration":1.5,"cached":true,"verses":[{"verse":1,"start":0.0}]}"#,
         )

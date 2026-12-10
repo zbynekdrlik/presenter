@@ -12,6 +12,7 @@
 //! and opens the gain fully.
 
 use leptos::prelude::*;
+use wasm_bindgen::JsCast;
 use web_sys::{AudioContext, AudioContextState, GainNode, HtmlMediaElement};
 
 use super::super::Study;
@@ -33,17 +34,68 @@ pub(super) fn install(s: Study, media: &HtmlMediaElement) {
         return;
     };
     let _ = media.set_attribute("data-fade", "on");
+    expose(&fade);
     s.audio.fade.set_value(Some(fade));
     resume(s);
+    resume_when_visible(s);
 }
 
+/// The gain path is ready BEFORE the element is captured: a capture whose
+/// gain could not be wired would leave the element silent for good. If the
+/// source cannot reach the gain it goes straight to the speakers (no fade,
+/// never silence).
 fn build(media: &HtmlMediaElement) -> Option<Fade> {
     let context = AudioContext::new().ok()?;
-    let source = context.create_media_element_source(media).ok()?;
     let gain = context.create_gain().ok()?;
-    source.connect_with_audio_node(&gain).ok()?;
     gain.connect_with_audio_node(&context.destination()).ok()?;
+    let source = context.create_media_element_source(media).ok()?;
+    if source.connect_with_audio_node(&gain).is_err() {
+        let _ = source.connect_with_audio_node(&context.destination());
+    }
     Some(Fade { context, gain })
+}
+
+/// The context and gain on `window.__presenterStudyFade` for the E2E specs
+/// (the gain's value and the context's state; nothing else reads it).
+fn expose(fade: &Fade) {
+    let hook = js_sys::Object::new();
+    let _ = js_sys::Reflect::set(&hook, &"context".into(), fade.context.as_ref());
+    let _ = js_sys::Reflect::set(&hook, &"gain".into(), fade.gain.as_ref());
+    let _ = js_sys::Reflect::set(
+        crate::utils::window::window().as_ref(),
+        &"__presenterStudyFade".into(),
+        &hook,
+    );
+}
+
+/// The system may suspend the context while the page is hidden (a call,
+/// another app): back on screen it is asked to run again.
+fn resume_when_visible(s: Study) {
+    let document = crate::utils::window::document();
+    let handler = wasm_bindgen::closure::Closure::<dyn FnMut()>::new(move || {
+        if crate::utils::window::document().visibility_state() == web_sys::VisibilityState::Visible
+        {
+            resume(s);
+        }
+    });
+    let _ = document
+        .add_event_listener_with_callback("visibilitychange", handler.as_ref().unchecked_ref());
+    // Once per page, like the element itself.
+    handler.forget();
+}
+
+/// A seek inside a range (← →, the lock screen): full gain, the fade out
+/// scheduled again from the new place.
+pub(super) fn full(s: Study) {
+    s.audio.fade_armed.set_value(false);
+    s.audio.fade.with_value(|fade| {
+        if let Some(fade) = fade {
+            let now = fade.context.current_time();
+            let param = fade.gain.gain();
+            let _ = param.cancel_scheduled_values(now);
+            let _ = param.set_value_at_time(1.0, now);
+        }
+    });
 }
 
 /// A context the system suspended (another app's audio, a lock) is asked to

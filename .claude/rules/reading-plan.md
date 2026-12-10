@@ -70,9 +70,14 @@ the Gospel named above every passage, MIL, read aloud.
     (`fade_in_needed`), and ramps down to end with the file once `timeupdate` sees the end within
     0.35 s wall (`fade_out_window`); a resume mid-range or the reader's chapter is at full gain.
     No `AudioContext` (iOS 12 has only the prefixed one) = no fade, the audio plays as before.
-    `data-fade="on"` on `study-audio` marks a routed element. Once routed the element plays
-    through the context for the page's life: a locked iPhone may pause a Web Audio graph (not
-    verified on a device) — only after a plan day was started on that page.
+    `data-fade="on"` on `study-audio` marks a routed element, `window.__presenterStudyFade`
+    `{context, gain}` is the specs' read of it. The gain path is wired BEFORE the element is
+    captured (a capture that cannot reach the gain goes straight to the speakers, never silence);
+    every play (`play_now`) and the page coming back on screen resume a suspended context; a seek
+    inside a range (← →, lock screen) puts the gain back to 1 and re-arms the fade out
+    (`fade::full`). Once routed the element plays through the context for the page's life: a
+    locked iPhone may pause a Web Audio graph (NOT verified on a device) — only after a plan day
+    was started on that page.
   - "▶ Počúvať" in the verse sheet, a reader tap on another chapter and ✕ clear the playlist.
 - **The VERSE read is marked** (`plan-verse[data-reading=now]`, `reading_verse` = passage +
   chapter + verse, so the same verse in two passages is not both marked) and **followed**: it is

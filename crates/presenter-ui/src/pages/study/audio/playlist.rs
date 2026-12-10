@@ -10,7 +10,7 @@
 use leptos::prelude::*;
 
 use super::super::{ChapterPlace, Study};
-use super::{element, fade, on_time, start, start_playing, unlock, untouch, Track, UNLOCK_CLIP};
+use super::{element, fade, on_time, play_now, start, unlock, untouch, Track, UNLOCK_CLIP};
 use crate::api::study_audio::ChapterAudio;
 use crate::state::reading_plan::PlayItem;
 use crate::state::study_audio::{end_of, slice_url, start_of, FADE_ARM_SECONDS};
@@ -149,8 +149,7 @@ pub(super) fn play_range(s: Study, audio: &ChapterAudio, from: u16, to: u16) {
     on_time(s, 0.0);
     media.set_src(&slice_url(&audio.url, from, to));
     media.set_playback_rate(s.audio.speed.get_untracked());
-    fade::resume(s);
-    start_playing(&media);
+    play_now(s, &media);
 }
 
 /// Every `timeupdate` of a range (`time` = the range file's own clock): close

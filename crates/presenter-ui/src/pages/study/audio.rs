@@ -26,8 +26,8 @@ use crate::state::global_keys::KeyFocus;
 use crate::state::session;
 use crate::state::study::{StudyRoute, StudySheet};
 use crate::state::study_audio::{
-    chosen_voice, parse_continue, parse_speed, parse_voices, position_text, start_of, step,
-    unavailable, verse_in_range, KEY_CONTINUE, KEY_SPEED, KEY_VOICES,
+    chosen_voice, parse_continue, parse_speed, parse_voices, position_text, slice_url, start_of,
+    step, unavailable, verse_in_range, KEY_CONTINUE, KEY_SPEED, KEY_VOICES,
 };
 
 mod fade;
@@ -42,6 +42,8 @@ pub(super) use playlist::{
 
 /// A chapter still synthesising on the server is asked again this often.
 const PREPARING_POLL_MS: u32 = 2_000;
+/// … for at most this long (5 min), then the bar offers ↻.
+const PREPARING_POLLS: u32 = 150;
 /// The reader's own scrolling pauses the follow for this long (mockup).
 const FOLLOW_PAUSE_MS: f64 = 10_000.0;
 /// Two silent MPEG-2 frames (48 ms): the clip that unlocks the element in a tap.
@@ -306,6 +308,14 @@ fn start_playing(media: &HtmlMediaElement) {
     }
 }
 
+/// Every play of a recording: a context the system suspended runs again
+/// first (#1067: once a plan day routed the element through Web Audio, a
+/// suspended context would play silence).
+fn play_now(s: Study, media: &HtmlMediaElement) {
+    fade::resume(s);
+    start_playing(media);
+}
+
 /// The element may play after an await only once a tap played it (iOS).
 fn unlock(media: &HtmlMediaElement) {
     if media.src().is_empty() {
@@ -347,7 +357,7 @@ fn start(s: Study, place: ChapterPlace, verse: u16) {
     s.audio.time.set(0.0);
     let voice = voice_for(s, &place.translation);
     leptos::task::spawn_local(async move {
-        loop {
+        for _ in 0..PREPARING_POLLS {
             let answer = load_chapter_audio(
                 &place.translation,
                 &place.book,
@@ -375,6 +385,10 @@ fn start(s: Study, place: ChapterPlace, verse: u16) {
                 }
             }
         }
+        s.audio.track.set(Track::Failed(
+            place,
+            "Nahrávka sa nepripravila — skús znova".to_string(),
+        ));
     });
 }
 
@@ -391,15 +405,30 @@ fn play(s: Study, place: ChapterPlace, audio: ChapterAudio, verse: u16) {
         playlist::play_range(s, &audio, from, to);
         return;
     }
-    let at = start_of(&audio.verses, verse);
-    let url = audio.url.clone();
-    s.audio.offset.set_value(0.0);
-    s.audio.seek_to.set_value(Some(at));
+    // #1067: from a verse, the server's cut from that verse to the chapter's
+    // end (still ONE file to the end: the lock screen and `ended` → next
+    // chapter as before), never a seek into the whole file.
+    let (url, offset) = from_verse(&audio, verse);
+    s.audio.offset.set_value(offset);
+    s.audio.seek_to.set_value(None);
     s.audio.track.set(Track::Ready(place, audio));
-    on_time(s, at);
+    on_time(s, 0.0);
     media.set_src(&url);
     media.set_playback_rate(s.audio.speed.get_untracked());
-    start_playing(&media);
+    play_now(s, &media);
+}
+
+/// The file that reads a chapter from `verse` to its end, and where it
+/// starts in the chapter: the whole file from verse 1, else the server's cut.
+fn from_verse(audio: &ChapterAudio, verse: u16) -> (String, f64) {
+    let at = start_of(&audio.verses, verse);
+    let first = audio.verses.iter().find(|v| v.verse >= verse);
+    match (first, audio.verses.last()) {
+        (Some(first), Some(last)) if at > 0.0 => {
+            (slice_url(&audio.url, first.verse, last.verse), at)
+        }
+        _ => (audio.url.clone(), 0.0),
+    }
 }
 
 fn voice_for(s: Study, translation: &str) -> Option<String> {
@@ -468,7 +497,7 @@ fn toggle(s: Study) {
         return;
     };
     if media.paused() {
-        start_playing(&media);
+        play_now(s, &media);
     } else {
         let _ = media.pause();
     }
@@ -479,11 +508,34 @@ fn step_verse(s: Study, direction: i32) {
         Track::Ready(_, audio) => step(&audio.verses, s.audio.time.get_untracked(), direction),
         _ => None,
     });
-    if let (Some(at), Some(media)) = (target, element(s)) {
-        // The file's clock: a plan range's file starts `offset` into the chapter.
-        let at = (at - s.audio.offset.get_value()).max(0.0);
-        media.set_current_time(at);
-        on_time(s, at);
+    let Some(at) = target else {
+        return;
+    };
+    seek_chapter(s, at);
+}
+
+/// Goes to `at` (the chapter's clock) in the file playing: a seek when the
+/// file holds it (full gain again), else that verse read anew — a cut file
+/// starts `offset` into its chapter.
+fn seek_chapter(s: Study, at: f64) {
+    let Some(media) = element(s) else {
+        return;
+    };
+    let offset = s.audio.offset.get_value();
+    if at + 1e-6 >= offset {
+        media.set_current_time(at - offset);
+        fade::full(s);
+        on_time(s, at - offset);
+        return;
+    }
+    let ready = s.audio.track.with_untracked(|track| match track {
+        Track::Ready(place, audio) => Some((place.clone(), audio.clone())),
+        _ => None,
+    });
+    if let Some((place, audio)) = ready {
+        let verse = crate::state::study_audio::verse_at(&audio.verses, at).unwrap_or(1);
+        s.audio.playlist.set(None);
+        play(s, place, audio, verse);
     }
 }
 
@@ -506,10 +558,8 @@ pub(super) fn jump_to(s: Study, verse: u16) {
     let ranged = s.audio.playlist.with_untracked(Option::is_some);
     match (loaded, element(s)) {
         (Some(audio), Some(media)) if !ranged => {
-            let at = start_of(&audio.verses, verse);
-            media.set_current_time(at);
-            on_time(s, at);
-            start_playing(&media);
+            seek_chapter(s, start_of(&audio.verses, verse));
+            play_now(s, &media);
         }
         (Some(audio), Some(_)) => {
             s.audio.playlist.set(None);
@@ -682,9 +732,17 @@ pub(super) fn PlayerBar(s: Study) -> impl IntoView {
         })
     };
     let place = move || {
+        let range = p.playlist.with(|list| {
+            let list = list.as_ref()?;
+            list.items.get(list.index).map(|item| (item.from, item.to))
+        });
         p.track
             .with(|track| track.place().cloned())
-            .map(|place| place_label(s, &place))
+            .map(|place| match range {
+                Some((from, to)) if from == to => format!("{}:{from}", place_label(s, &place)),
+                Some((from, to)) => format!("{}:{from}-{to}", place_label(s, &place)),
+                None => place_label(s, &place),
+            })
             .unwrap_or_default()
     };
     let position = move || {
