@@ -132,6 +132,7 @@ pub fn AssetPickerButton(
                         children=move |a| {
                             let id = a.id;
                             let name = a.original_filename.clone();
+                            let name_download = name.clone();
                             let del = move |_| {
                                 leptos::task::spawn_local(async move {
                                     match crate::api::delete_detail(&format!("/stream/assets/{id}")).await {
@@ -172,6 +173,18 @@ pub fn AssetPickerButton(
                                         >
                                             "Vybrať"
                                         </button>
+                                        // #1071: the original file under its uploaded
+                                        // name (the server's Content-Disposition); a
+                                        // plain link, so it works on every browser.
+                                        <a
+                                            class="ui-button"
+                                            data-role="stream-asset-download"
+                                            href=format!("/stream/assets/{id}/download")
+                                            download=name_download.clone()
+                                            title="Stiahnuť pôvodný súbor"
+                                        >
+                                            "Stiahnuť"
+                                        </a>
                                         <button
                                             type="button"
                                             class="ui-button ui-button--danger"

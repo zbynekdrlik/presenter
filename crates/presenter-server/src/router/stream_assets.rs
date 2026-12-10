@@ -10,6 +10,8 @@
 //! - `POST   /stream/assets`      multipart upload → `StreamAsset` JSON
 //! - `GET    /stream/assets/{id}` serve bytes (immutable cache)
 //! - `DELETE /stream/assets/{id}` delete row + file (409 while referenced)
+//! - `GET    /stream/assets/{id}/download` the same bytes as an attachment
+//!   under the original filename (#1071)
 //! - `GET    /stream/api/assets`  list metadata
 
 use super::AppError;
@@ -43,6 +45,7 @@ pub(crate) fn routes() -> Router<AppState> {
             post(upload_asset).layer(DefaultBodyLimit::max(UPLOAD_BODY_LIMIT_BYTES)),
         )
         .route("/stream/assets/{id}", get(serve_asset).delete(delete_asset))
+        .route("/stream/assets/{id}/download", get(download_asset))
         .route("/stream/api/assets", get(list_assets))
 }
 
@@ -161,6 +164,77 @@ async fn serve_asset(
         HeaderValue::from_static("nosniff"),
     );
     Ok(response)
+}
+
+/// `GET /stream/assets/{id}/download` (#1071) — the stored bytes as a file
+/// download under the name it was uploaded with. A separate route, so the
+/// inline serve route keeps its forever-immutable cache contract untouched.
+#[instrument(skip_all)]
+async fn download_asset(
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+) -> Result<Response, AppError> {
+    let asset = state.repository().get_stream_asset(id).await?;
+    let ext = ext_for_mime(&asset.mime)
+        .ok_or_else(|| AppError::not_found("asset has an unknown media type"))?;
+    let bytes = state
+        .asset_store()
+        .read(&asset.sha256, ext)
+        .await
+        .map_err(|e| AppError::internal(format!("failed to read asset bytes: {e}")))?
+        .ok_or_else(|| AppError::not_found("asset file not found"))?;
+    tracing::info!(
+        asset_id = id,
+        size_bytes = bytes.len(),
+        "stream asset downloaded"
+    );
+
+    let content_type = HeaderValue::from_str(&asset.mime)
+        .unwrap_or_else(|_| HeaderValue::from_static("application/octet-stream"));
+    let disposition = HeaderValue::from_str(&attachment_disposition(&asset.original_filename, ext))
+        .unwrap_or_else(|_| HeaderValue::from_static("attachment"));
+    let mut response = (StatusCode::OK, Body::from(bytes)).into_response();
+    let headers = response.headers_mut();
+    headers.insert(header::CONTENT_TYPE, content_type);
+    headers.insert(header::CONTENT_DISPOSITION, disposition);
+    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
+    headers.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
+    Ok(response)
+}
+
+/// `Content-Disposition: attachment` for a user-supplied filename (RFC 6266):
+/// a plain-ASCII `filename` fallback (anything outside printable ASCII, a quote,
+/// a backslash or a path separator becomes `_`) plus the exact UTF-8 name in
+/// `filename*` (RFC 5987 percent-encoding), so "Účet č.1.png" keeps its
+/// diacritics in every current browser. An empty name becomes `obrazok.<ext>`.
+pub(crate) fn attachment_disposition(original: &str, ext: &str) -> String {
+    // Only the last path segment: an upload from an old browser may carry a
+    // full client path ("C:\\fakepath\\x.png").
+    let name = original.rsplit(['/', '\\']).next().unwrap_or("").trim();
+    let name = if name.is_empty() {
+        format!("obrazok.{ext}")
+    } else {
+        name.to_string()
+    };
+    let fallback: String = name
+        .chars()
+        .map(|c| match c {
+            ' ' | '!' | '#'..='[' | ']'..='~' if c != '/' => c,
+            _ => '_',
+        })
+        .collect();
+    let mut encoded = String::with_capacity(name.len() * 3);
+    for b in name.bytes() {
+        if b.is_ascii_alphanumeric() || b"!#$&+-.^_`|~".contains(&b) {
+            encoded.push(b as char);
+        } else {
+            encoded.push_str(&format!("%{b:02X}"));
+        }
+    }
+    format!("attachment; filename=\"{fallback}\"; filename*=UTF-8''{encoded}")
 }
 
 /// `DELETE /stream/assets/{id}` — delete the row (repository guard ⇒ `409` with

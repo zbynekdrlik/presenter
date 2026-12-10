@@ -348,3 +348,77 @@ async fn upload_missing_file_field_is_400() {
         .unwrap();
     assert_eq!(response.status(), StatusCode::BAD_REQUEST);
 }
+
+/// #1071: `GET /stream/assets/{id}/download` answers the stored bytes as an
+/// attachment under the name the image was uploaded with (diacritics kept in
+/// `filename*`), while the inline serve route keeps its immutable cache.
+#[tokio::test]
+async fn download_answers_the_original_file_as_an_attachment() {
+    let (state, _dir) = test_state().await;
+    let bytes = png_bytes(1071, 3);
+    let asset = upload(&state, "Účet banky.png", "image/png", &bytes).await;
+
+    let response = build_router(state.clone())
+        .oneshot(
+            Request::builder()
+                .uri(format!("/stream/assets/{}/download", asset.id))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let headers = response.headers().clone();
+    assert_eq!(headers[header::CONTENT_TYPE], "image/png");
+    assert_eq!(
+        headers[header::CONTENT_DISPOSITION],
+        "attachment; filename=\"__et banky.png\"; filename*=UTF-8''%C3%9A%C4%8Det%20banky.png"
+    );
+    assert_eq!(headers[header::X_CONTENT_TYPE_OPTIONS], "nosniff");
+    assert_eq!(body_bytes(response).await, bytes, "the original bytes");
+
+    let inline = build_router(state.clone())
+        .oneshot(
+            Request::builder()
+                .uri(format!("/stream/assets/{}", asset.id))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert!(inline.headers().get(header::CONTENT_DISPOSITION).is_none());
+}
+
+#[tokio::test]
+async fn download_of_a_missing_asset_is_404() {
+    let (state, _dir) = test_state().await;
+    let response = build_router(state.clone())
+        .oneshot(
+            Request::builder()
+                .uri("/stream/assets/987654/download")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
+}
+
+#[test]
+fn attachment_disposition_keeps_the_header_safe() {
+    use super::attachment_disposition;
+    // A quote, a backslash path and control characters never reach the quoted
+    // fallback; only the last path segment is the name.
+    assert_eq!(
+        attachment_disposition("C:\\fakepath\\a\"b\tc.jpg", "jpg"),
+        "attachment; filename=\"a_b_c.jpg\"; filename*=UTF-8''a%22b%09c.jpg"
+    );
+    assert_eq!(
+        attachment_disposition("dir/logo 2.webp", "webp"),
+        "attachment; filename=\"logo 2.webp\"; filename*=UTF-8''logo%202.webp"
+    );
+    assert_eq!(
+        attachment_disposition("  ", "png"),
+        "attachment; filename=\"obrazok.png\"; filename*=UTF-8''obrazok.png"
+    );
+}
