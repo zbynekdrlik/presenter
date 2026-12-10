@@ -207,7 +207,9 @@ existing `StreamElementProps`), shared by editor (serialize + `iframe.content_wi
 `pages/stream_output/preview_layers.rs::layer_scenes` (pure, host-tested) decides the layers:
 a BASE scene forced via `scene=` replaces the live base; an OVERLAY scene is added on TOP of
 the overlays (live, or the forced `overlays=` set) over the live base; an unknown id falls back
-to the live state. Before #1071 `scene=` was applied as a base only, so the preview of an
+to the live state. The reconcile Effect keeps that overlay the TOP layer even when another
+overlay goes live meanwhile (`forced_top_overlay` + `move_overlay_to_top`, a no-op when it is
+already last, so nothing re-inserts a DOM node). Before #1071 `scene=` was applied as a base only, so the preview of an
 off-air overlay scene (SNV 'ucet', one full-frame image) showed only what was on air — the
 owner saw his nameplate, never the scene he edited. E2E `stream-preview-overlay.spec.ts`
 (settle on the on-air overlay's layer first, then assert the edited one).
@@ -215,8 +217,10 @@ owner saw his nameplate, never the scene he edited. E2E `stream-preview-overlay.
 ## Downloading an uploaded graphic (#1071)
 `GET /stream/assets/{id}/download` = the stored bytes with `Content-Disposition: attachment`
 (`attachment_disposition`: an ASCII `filename` fallback + the exact UTF-8 name in
-`filename*`, only the last path segment, empty → `obrazok.<ext>`), `no-cache`. A separate
-route, so the inline `/stream/assets/{id}` keeps its immutable cache. The editor's image list
+`filename*`, only the last path segment, empty → `obrazok.<ext>`, a name not ending in the
+stored image's extension gets `.<ext>` appended so a saved `x.html` never opens as HTML, `%`
+never in the fallback), `no-cache`. A separate route, so the inline `/stream/assets/{id}`
+keeps its immutable cache; both share `load_asset_bytes` + `image_response`. The editor's image list
 (asset picker) has a plain `<a download>` „Stiahnuť" (`stream-asset-download`) per image.
 Dedup: the same bytes uploaded twice keep the FIRST upload's name.
 
