@@ -903,6 +903,18 @@ jobs:
         # server's certificate for real (a missing tool fails the spec).
         run: sudo apt-get install -y --no-install-recommends libnss3-tools
 
+      - name: Give the runner a second LAN address
+        # #1062: settings-android-announce.spec.ts reaches the server from two
+        # of this machine's own non-loopback addresses (a stage TV that comes
+        # back with a new DHCP lease). The hosted runner has one NIC, so a
+        # dummy interface adds a second, host-local address (TEST-NET-1, never
+        # routed off the box). The spec fails loudly when it is missing.
+        run: |
+          sudo ip link add e2e-lan0 type dummy
+          sudo ip addr add 192.0.2.10/32 dev e2e-lan0
+          sudo ip link set e2e-lan0 up
+          ip -4 -o addr show scope global
+
       - name: Run Playwright tests
         # Exclude @synthetic-ndi — those need a live NDI source + GPU encoder
         # and run on the self-hosted `e2e-ndi` lane instead (this runner has
