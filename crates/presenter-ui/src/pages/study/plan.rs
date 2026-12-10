@@ -1,0 +1,274 @@
+//! `view=plan` (#1067, owner ROZHODNUTÉ 10.12.2026): the chronological Gospels
+//! in Study only — never the console, never the wall. The day list (today
+//! marked) and one day: its passages in order, each under its Gospel's name
+//! and reference, the text in MIL (a passage MIL lacks in the SEB, tagged), and
+//! "▶ Počúvať deň", which reads the day's ranges one after another over the
+//! #1051 chapter recordings.
+//!
+//! The plan comes bound from `GET /bible/study/plans/{id}` (read once per
+//! page); the text through the ONE chapter read (`load_chapter`) and the
+//! page's `ChapterCache`.
+
+mod day;
+
+use leptos::prelude::*;
+use presenter_core::bible::reading_plan::{BoundPlan, PlanWeek};
+
+use super::scroll::ScrollPlan;
+use super::{nav, study_error, Study};
+use crate::api::study::load_reading_plan;
+use crate::state::reading_plan::{date_label, day_summary, today_day, PLAN_ID};
+use crate::state::study::{StudyRoute, StudyView};
+
+use day::PlanDayView;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum PlanLoad {
+    Idle,
+    Loading,
+    Ready(BoundPlan),
+    Failed(String),
+}
+
+/// The page's plan: `Copy`, a field of [`Study`].
+#[derive(Clone, Copy)]
+pub(super) struct PlanState {
+    load: RwSignal<PlanLoad>,
+    /// ☰ "Čítací plán" asked for today's day: the list gives way to it once
+    /// the plan is known (and covers today).
+    open_today: StoredValue<bool>,
+}
+
+impl PlanState {
+    pub(super) fn new() -> Self {
+        Self {
+            load: RwSignal::new(PlanLoad::Idle),
+            open_today: StoredValue::new(false),
+        }
+    }
+}
+
+/// Today in the phone's own time zone.
+fn today() -> chrono::NaiveDate {
+    chrono::Local::now().date_naive()
+}
+
+/// The day on the route: `None` = the list.
+fn route_day(s: Study) -> Option<u16> {
+    s.route.with(|route| match route.view {
+        StudyView::Plan { day } => day,
+        _ => None,
+    })
+}
+
+/// Opens a day (or the list) as a new place; the reader's translation rides
+/// along, so Biblia returns to it.
+fn open(s: Study, day: Option<u16>) {
+    let translation = s.route.with_untracked(|route| route.translation.clone());
+    nav::go(s, StudyRoute::plan(translation, day), ScrollPlan::Keep);
+}
+
+/// ☰ "Čítací plán": today's day while the plan covers today, else the list.
+pub(super) fn open_from_menu(s: Study) {
+    s.plan.open_today.set_value(true);
+    open(s, None);
+    land_on_today(s);
+}
+
+/// The list replaced by today's day, once, when the menu asked for it.
+fn land_on_today(s: Study) {
+    let day = s.plan.load.with_untracked(|load| match load {
+        PlanLoad::Ready(plan) => Some(today_day(plan, today())),
+        _ => None,
+    });
+    let Some(day) = day else {
+        return;
+    };
+    s.plan.open_today.set_value(false);
+    // Only while the list is still on screen: the reader may have left it
+    // (Biblia, Back) before the plan answered.
+    let on_list = s.route.with_untracked(|route| {
+        route.sheet.is_none() && route.view == StudyView::Plan { day: None }
+    });
+    if let (Some(day), true) = (day, on_list) {
+        let translation = s.route.with_untracked(|route| route.translation.clone());
+        nav::replace(s, StudyRoute::plan(translation, Some(day)));
+    }
+}
+
+fn load(s: Study) {
+    s.plan.load.set(PlanLoad::Loading);
+    leptos::task::spawn_local(async move {
+        let answer = load_reading_plan(PLAN_ID).await;
+        s.plan.load.set(match answer {
+            Ok(bound) => PlanLoad::Ready(bound),
+            Err(err) => PlanLoad::Failed(study_error(&err)),
+        });
+        if s.plan.open_today.get_value() {
+            land_on_today(s);
+        }
+    });
+}
+
+/// The whole view: the list or a day, both from the one plan read.
+#[component]
+pub(super) fn PlanView(s: Study) -> impl IntoView {
+    if s.plan
+        .load
+        .with_untracked(|load| matches!(load, PlanLoad::Idle | PlanLoad::Failed(_)))
+    {
+        load(s);
+    }
+    let day = Memo::new(move |_| route_day(s));
+    // Another day (or the list) starts at its top.
+    let scroller = NodeRef::<leptos::html::Main>::new();
+    Effect::new(move |_| {
+        day.track();
+        if let Some(main) = scroller.get_untracked() {
+            main.set_scroll_top(0);
+        }
+    });
+    let state = move || {
+        s.plan.load.with(|load| match load {
+            PlanLoad::Idle | PlanLoad::Loading => "loading",
+            PlanLoad::Failed(_) => "error",
+            PlanLoad::Ready(_) => "ready",
+        })
+    };
+    let ready = Memo::new(move |_| {
+        s.plan.load.with(|load| match load {
+            PlanLoad::Ready(plan) => Some(plan.clone()),
+            _ => None,
+        })
+    });
+    let failure = move || {
+        s.plan.load.with(|load| match load {
+            PlanLoad::Failed(message) => Some(message.clone()),
+            _ => None,
+        })
+    };
+    view! {
+        <main
+            class="study-plan"
+            data-role="study-plan"
+            data-state=state
+            node_ref=scroller
+            // The reader's own scrolling pauses the follow of the passage read.
+            on:wheel=move |_| super::audio::touched(s)
+            on:pointerdown=move |_| super::audio::touched(s)
+        >
+            {move || {
+                failure()
+                    .map(|message| {
+                        view! {
+                            <div class="study-error" role="alert" data-role="plan-error">
+                                <p>{message}</p>
+                                <button
+                                    type="button"
+                                    class="study-button"
+                                    data-role="plan-retry"
+                                    on:click=move |_| load(s)
+                                >
+                                    "Skúsiť znova"
+                                </button>
+                            </div>
+                        }
+                    })
+            }}
+            {move || match (ready.get(), day.get()) {
+                (Some(plan), Some(number)) => {
+                    view! { <PlanDayView s=s plan=plan number=number /> }.into_any()
+                }
+                (Some(plan), None) => view! { <DayList s=s plan=plan /> }.into_any(),
+                (None, _) => {
+                    view! { <p class="study-plan__note">"Načítavam plán čítania…"</p> }.into_any()
+                }
+            }}
+        </main>
+    }
+}
+
+/// The weeks of the plan with their days; a plan without weeks is one group.
+fn groups(plan: &BoundPlan) -> Vec<(Option<PlanWeek>, u16, u16)> {
+    if plan.weeks.is_empty() {
+        return vec![(None, 1, u16::MAX)];
+    }
+    plan.weeks
+        .iter()
+        .map(|week| (Some(week.clone()), week.first_day, week.last_day))
+        .collect()
+}
+
+fn day_rows(s: Study, plan: &BoundPlan, today: Option<u16>, first: u16, last: u16) -> AnyView {
+    plan.days
+        .iter()
+        .filter(|day| (first..=last).contains(&day.day))
+        .map(|day| {
+            let number = day.day;
+            let is_today = today == Some(number);
+            view! {
+                <button
+                    type="button"
+                    class="study-plan__day"
+                    data-role="plan-day-open"
+                    data-day=number
+                    data-today=is_today.then_some("true")
+                    aria-current=is_today.then_some("date")
+                    on:click=move |_| open(s, Some(number))
+                >
+                    <span class="study-plan__day-title">
+                        {format!("Deň {number}")}
+                        <small>{date_label(day.date)}</small>
+                        {is_today.then(|| view! { <em>"Dnes"</em> })}
+                    </span>
+                    <span class="study-plan__day-refs">{day_summary(day)}</span>
+                </button>
+            }
+        })
+        .collect_view()
+        .into_any()
+}
+
+#[component]
+fn DayList(s: Study, plan: BoundPlan) -> impl IntoView {
+    let today = today_day(&plan, today());
+    let sections = groups(&plan)
+        .into_iter()
+        .map(|(week, first, last)| {
+            let heading = week.map(|week| {
+                view! {
+                    <h2 class="study-plan__week-title">
+                        {format!("Týždeň {}", week.week)}
+                        <small>{week.speaker}</small>
+                    </h2>
+                    <p class="study-plan__week-topic">{week.topic}</p>
+                }
+            });
+            view! {
+                <section class="study-plan__week" data-role="plan-week">
+                    {heading}
+                    {day_rows(s, &plan, today, first, last)}
+                </section>
+            }
+        })
+        .collect_view();
+    view! {
+        <div class="study-plan__list" data-role="plan-days">
+            <h1 class="study-plan__title">{plan.title.clone()}</h1>
+            {today
+                .map(|number| {
+                    view! {
+                        <button
+                            type="button"
+                            class="study-button study-plan__today"
+                            data-role="plan-today"
+                            on:click=move |_| open(s, Some(number))
+                        >
+                            {format!("Dnešné čítanie · deň {number}")}
+                        </button>
+                    }
+                })}
+            {sections}
+        </div>
+    }
+}

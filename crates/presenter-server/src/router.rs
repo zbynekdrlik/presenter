@@ -497,6 +497,8 @@ pub fn build_router(state: AppState) -> Router {
         .merge(bible::study::routes())
         // #1051: the Bible read aloud (`/bible/study/audio*`).
         .merge(bible::study_audio::routes())
+        // #1067: the reading plans of the study page.
+        .merge(bible::study_plan::routes())
         .merge(bible::places::routes())
         .merge(bible::bookmarks::routes());
     // #915: the reader of every request (Access token / remembered device),

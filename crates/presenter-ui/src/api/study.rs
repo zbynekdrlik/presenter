@@ -49,6 +49,13 @@ pub async fn load_chapter(
     get_json_detail(&chapter_path(translation, book_code, chapter)).await
 }
 
+/// A reading plan, every passage bound to its translation (#1067).
+pub async fn load_reading_plan(
+    id: &str,
+) -> Result<presenter_core::bible::reading_plan::BoundPlan, ApiError> {
+    get_json_detail(&format!("/bible/study/plans/{}", urlencoding::encode(id))).await
+}
+
 fn chapter_path(translation: &str, book_code: &str, chapter: u16) -> String {
     format!(
         "/bible/study/chapter?translation={}&book_code={}&chapter={chapter}",
