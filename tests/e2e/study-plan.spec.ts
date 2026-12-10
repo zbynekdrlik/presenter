@@ -253,6 +253,8 @@ test("phone: a range that ends with its chapter goes on to the next passage; the
     "Matúš 13:54-58",
   ]);
   await watchPlayer(page);
+  // "Pokračovať ďalším dňom" is off by default: the day stops at its end.
+  await expect(role(page, "plan-continue")).not.toBeChecked();
   await role(page, "plan-listen").tap();
   await expect(passages(page).nth(1)).toHaveAttribute("data-reading", "now", { timeout: 60_000 });
   // Luke 7's file ends: the next PASSAGE (Luke 8:1-3), not the reader's next chapter.
@@ -417,5 +419,71 @@ test("phone 390: holding a plan verse opens the verse menu as in the reader", as
   await expect(page).toHaveURL(/p=LUK\.1/);
   await page.goBack();
   await expect(day(page, 1)).toHaveAttribute("data-state", "ready");
+  await finish(opened);
+});
+
+// ---- #1067 owner request (10.12.2026): "chcel by som mat moznost aktivovat aj
+// citanie automaticky na dalsi den" -------------------------------------------
+
+test("phone 390: with Pokračovať ďalším dňom on, the day's end opens the next day and reads it; the switch survives a reload", async ({
+  browser,
+}) => {
+  const opened = await openStudy(browser, baseURL, PHONE_390, "/ui/study?view=plan&t=slk-seb&day=22", null);
+  const { page } = opened;
+  await expect(day(page, 22)).toHaveAttribute("data-state", "ready");
+  const toggle = role(page, "plan-continue");
+  await expect(toggle).not.toBeChecked();
+  await toggle.tap();
+  await expect(toggle).toBeChecked();
+  // Per browser: a reload keeps it on.
+  await page.reload();
+  await expect(day(page, 22)).toHaveAttribute("data-state", "ready");
+  await expect(role(page, "plan-continue")).toBeChecked();
+  // The toggle fits a 390 px phone.
+  const box = await role(page, "plan-continue").evaluate((el) => el.closest("label")?.getBoundingClientRect().right ?? 0);
+  expect(box).toBeLessThanOrEqual(390);
+  await watchSources(page);
+  // The day's LAST verse (Matthew 13:58): one verse, then day 23 without a tap.
+  await passages(page).nth(4).locator('[data-role="plan-verse"][data-verse="58"]').tap();
+  await expect(role(page, "study-player")).toHaveAttribute("data-state", "ready");
+  await expect(page).toHaveURL(/view=plan&.*day=23/, { timeout: 30_000 });
+  await expect(day(page, 23)).toHaveAttribute("data-state", "ready");
+  // Day 23 = Mt 9:35-11:1: its first range is Matthew 9:35-38, its own file.
+  await expect.poll(async () => (await sources(page)).length, { timeout: 60_000 }).toBeGreaterThanOrEqual(2);
+  const urls = await sources(page);
+  expect(urls[0]).toMatch(/\.mp3\?from=58&to=58$/);
+  expect(urls[1]).toMatch(/\.mp3\?from=35&to=38$/);
+  await expect(role(page, "study-player-place")).toHaveText(/^Matúš 9/);
+  // It plays: through the same Web Audio fade, the context running.
+  await expect(role(page, "study-player-toggle")).toHaveAttribute("data-playing", "true");
+  await expect(role(page, "study-audio")).toHaveAttribute("data-fade", "on");
+  const context = await page.evaluate(
+    () =>
+      (window as unknown as { __presenterStudyFade?: { context: AudioContext } }).__presenterStudyFade?.context.state ??
+      null,
+  );
+  expect(context).toBe("running");
+  // ◀ goes back to day 22, as after the day's own ▶.
+  await role(page, "study-player-close").tap();
+  await expect(role(page, "study-player")).toHaveCount(0);
+  await page.goBack();
+  await expect(day(page, 22)).toHaveAttribute("data-state", "ready");
+  await finish(opened);
+});
+
+test("phone 390: the plan's last day stops at its end even with Pokračovať ďalším dňom on", async ({ browser }) => {
+  const opened = await openStudy(browser, baseURL, PHONE_390, "/ui/study?view=plan&t=slk-seb&day=59", null);
+  const { page } = opened;
+  await expect(day(page, 59)).toHaveAttribute("data-state", "ready");
+  await role(page, "plan-continue").tap();
+  await expect(role(page, "plan-continue")).toBeChecked();
+  await watchSources(page);
+  // Day 59 ends with 1 Kor 15:5-8 (from the SEB): its last verse, then nothing.
+  await passages(page).nth(3).locator('[data-role="plan-verse"][data-verse="8"]').tap();
+  await expect(role(page, "study-player")).toHaveAttribute("data-state", "ready");
+  await expect(role(page, "study-player-verse")).toHaveText(/^verš 8 z /);
+  await expect(role(page, "study-player-toggle")).toHaveAttribute("data-playing", "false", { timeout: 15_000 });
+  await expect(page).toHaveURL(/view=plan&.*day=59/);
+  expect(await sources(page)).toHaveLength(1);
   await finish(opened);
 });

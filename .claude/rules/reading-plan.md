@@ -82,6 +82,19 @@ the Gospel named above every passage, MIL, read aloud.
     locked iPhone may pause a Web Audio graph (NOT verified on a device) — only after a plan day
     was started on that page.
   - "▶ Počúvať" in the verse sheet, a reader tap on another chapter and ✕ clear the playlist.
+  - **"Pokračovať ďalším dňom" (owner 10.12.2026: "chcel by som mat moznost aktivovat aj citanie
+    automaticky na dalsi den")** = the `plan-continue` checkbox under "▶ Počúvať deň", on the plan
+    DAY only, per browser (localStorage `study.planContinue`, `"1"` = on, OFF by default — then the
+    day stops at its end exactly as before; never the reader's `study.audioContinue`). `Playlist`
+    carries `plan_day` (set by the day's `ListenButton` / verse tap through the optional
+    `plan_day` prop; a bookmark folder passes none and never chains). At the day's end
+    (`advance`, no next range) `plan::continue_after` → `reading_plan::next_listen_day` (switch
+    off / the plan's last day = `None` = stop) → the next day's readable items (`listenable`)
+    start from their first range under `<plan>:<N+1>` through the same `play_day` — no new tap:
+    the element is unlocked and the fade routed by the first tap (`fade::install` is idempotent,
+    `play_now` resumes the context). The page moves to `view=plan&day=N+1` (`nav::go`, Back
+    returns to day N) only while day N is the view on screen; a reader opened by a verse hold is
+    not pulled away, the bar reads on.
 - **The VERSE read is marked** (`plan-verse[data-reading=now]`, `reading_verse` = passage +
   chapter + verse, so the same verse in two passages is not both marked) and **followed**: it is
   scrolled into the middle of `study-plan` when off screen, unless the reader touched / scrolled
@@ -97,7 +110,7 @@ the Gospel named above every passage, MIL, read aloud.
 - **E2E:** `study-plan.spec.ts` (fake Soniox like `study-audio.spec.ts`, `page.clock.setFixedTime`
   for "today"); the skipped verses are proven with a MutationObserver on `study-player-verse`, each
   range's own file with one on the `<audio>` element's `src` (`watchSources`); 390 / 360 px tests
-  for the bar's fit, the verse mark + follow, the verse tap and the hold.
+  for the bar's fit, the verse mark + follow, the verse tap and the hold; the next-day chain (a tap on day 22's last verse → day 23's first range, the switch kept over a reload) and the last day's stop.
 - **A bookmark folder reads the same way (#1070, owner 10.12.2026: "si robim zalozky o uzdraveni do
   priecinku health a chcel by som si tie verse citat/pocuvat").** The day's passage list is the
   SHARED `pages/study/passages.rs` (`Texts` = the chapters via `load_chapter` + `ChapterCache`,

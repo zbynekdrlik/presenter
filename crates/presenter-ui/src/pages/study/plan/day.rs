@@ -13,7 +13,7 @@ use presenter_core::bible::reading_plan::BoundPlan;
 
 use super::super::passages::{follow_reading, ListCopy, ListenButton, PassageList, Texts};
 use super::super::Study;
-use super::open;
+use super::{open, set_continue_days};
 use crate::state::reading_plan::{day_title, find_day, play_items, step_day, week_of};
 
 /// The plan day's roles (`plan-…`) and words.
@@ -61,6 +61,23 @@ fn DayBar(s: Study, previous: Option<u16>, next: Option<u16>) -> impl IntoView {
     }
 }
 
+/// "Pokračovať ďalším dňom" under "▶ Počúvať deň" (owner 10.12.2026): on =
+/// the day read aloud goes on with the next one; per browser, off by default.
+#[component]
+fn ContinueSwitch(s: Study) -> impl IntoView {
+    view! {
+        <label class="study-listen__toggle study-plan__continue">
+            <input
+                type="checkbox"
+                data-role="plan-continue"
+                prop:checked=move || s.plan.continue_days.get()
+                on:change=move |ev| set_continue_days(s, event_target_checked(&ev))
+            />
+            <span>"Pokračovať ďalším dňom"</span>
+        </label>
+    }
+}
+
 #[component]
 pub(super) fn PlanDayView(s: Study, plan: BoundPlan, number: u16) -> impl IntoView {
     let Some(day) = find_day(&plan, number).cloned() else {
@@ -88,7 +105,8 @@ pub(super) fn PlanDayView(s: Study, plan: BoundPlan, number: u16) -> impl IntoVi
             <DayBar s=s previous=step_day(&plan, number, -1) next=step_day(&plan, number, 1) />
             <h1 class="study-plan__title" data-role="plan-day-title">{title}</h1>
             {week.map(|text| view! { <p class="study-plan__week-topic">{text}</p> })}
-            <ListenButton s=s copy=COPY key=key.clone() items=items.clone() />
+            <ListenButton s=s copy=COPY key=key.clone() items=items.clone() plan_day=number />
+            <ContinueSwitch s=s />
             {move || {
                 (state.get() == "error")
                     .then(|| {
@@ -110,6 +128,7 @@ pub(super) fn PlanDayView(s: Study, plan: BoundPlan, number: u16) -> impl IntoVi
                 items=items
                 texts=texts
                 home=Some(plan.translation.clone())
+                plan_day=number
             />
         </div>
     }

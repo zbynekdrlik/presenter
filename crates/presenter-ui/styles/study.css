@@ -2548,6 +2548,12 @@ body[data-shell="phone"] .study-scopes .study-chip {
   min-height: 44px;
 }
 
+/* "Pokračovať ďalším dňom" under the listen button (#1067). */
+.study-plan__continue {
+  align-self: flex-start;
+  font-size: 15px;
+}
+
 .study-plan__passage {
   padding: 4px 0 8px;
   border-left: 3px solid transparent;
