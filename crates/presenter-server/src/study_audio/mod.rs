@@ -408,14 +408,32 @@ pub(crate) fn chapter_key(
     hash.update(source.chapter.to_string().as_bytes());
     hash.update(b"\n");
     for verse in verses {
-        hash.update(format!("{}\t{}\n", verse.verse, verse.text).as_bytes());
+        let spoken = spoken_text(&verse.text);
+        hash.update(format!("{}\t{}\n", verse.verse, spoken).as_bytes());
     }
     hash.finalize().iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// What the voice is given for a verse's `text` (#1067).
+/// Marks that leave a sentence open: the voice goes on after them with
+/// speech that is not in the text (#1067, Luke 4:17 MIL "…napísané:").
+const OPEN_ENDINGS: [char; 6] = [':', ';', ',', '-', '\u{2013}', '\u{2014}'];
+/// Closing quotes that may follow the open mark (`„Poďte,“`).
+const CLOSING_QUOTES: [char; 6] = ['"', '\'', '\u{201C}', '\u{2019}', '\u{00BB}', '\u{2018}'];
+
+/// What the voice is given for a verse's `text` (#1067): a verse that ends
+/// open is spoken as a finished sentence (its last open mark becomes a full
+/// stop, any closing quotes kept after it). Every other verse is passed
+/// through unchanged, so its recording and chapter key stay the same.
 pub(crate) fn spoken_text(text: &str) -> std::borrow::Cow<'_, str> {
-    std::borrow::Cow::Borrowed(text)
+    let trimmed = text.trim_end();
+    let body = trimmed.trim_end_matches(CLOSING_QUOTES);
+    match body.char_indices().next_back() {
+        Some((at, mark)) if OPEN_ENDINGS.contains(&mark) => {
+            let head = body[..at].trim_end();
+            std::borrow::Cow::Owned(format!("{head}.{}", &trimmed[body.len()..]))
+        }
+        _ => std::borrow::Cow::Borrowed(text),
+    }
 }
 
 /// `text` in pieces of at most `limit` bytes, cut at a space.
