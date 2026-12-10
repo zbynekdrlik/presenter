@@ -17,7 +17,11 @@ use presenter_core::bible::reading_plan::{BoundPlan, PlanWeek};
 use super::scroll::ScrollPlan;
 use super::{nav, study_error, Study};
 use crate::api::study::load_reading_plan;
-use crate::state::reading_plan::{date_label, day_summary, today_day, PLAN_ID};
+use crate::state::reading_plan::{
+    date_label, day_summary, find_day, next_listen_day, parse_plan_continue, play_items, today_day,
+    KEY_PLAN_CONTINUE, PLAN_ID,
+};
+use crate::state::session;
 use crate::state::study::{StudyRoute, StudyView};
 
 use day::PlanDayView;
@@ -37,6 +41,9 @@ pub(super) struct PlanState {
     /// ☰ "Čítací plán" asked for today's day: the list gives way to it once
     /// the plan is known (and covers today).
     open_today: StoredValue<bool>,
+    /// "Pokračovať ďalším dňom": a day read aloud goes on with the next
+    /// (owner 10.12.2026), per browser (`KEY_PLAN_CONTINUE`), off by default.
+    continue_days: RwSignal<bool>,
 }
 
 impl PlanState {
@@ -44,8 +51,57 @@ impl PlanState {
         Self {
             load: RwSignal::new(PlanLoad::Idle),
             open_today: StoredValue::new(false),
+            continue_days: RwSignal::new(parse_plan_continue(
+                session::get_persistent(KEY_PLAN_CONTINUE).as_deref(),
+            )),
         }
     }
+}
+
+/// The switch turned on or off: kept for this browser.
+fn set_continue_days(s: Study, on: bool) {
+    session::set_persistent(KEY_PLAN_CONTINUE, if on { "1" } else { "0" });
+    s.plan.continue_days.set(on);
+}
+
+/// The day `day` read aloud ended (#1067, owner 10.12.2026: "chcel by som mat
+/// moznost aktivovat aj citanie automaticky na dalsi den"). With the switch on
+/// the plan's next day is read from its first range — the element was unlocked
+/// and the fade routed by the tap that started the first day, so no new tap is
+/// needed. The page goes to that day (as ▶ does) only while the ended day is
+/// the view on screen with no sheet over it: a reader opened by a verse hold,
+/// a menu or a sheet is not pulled away (the bar reads on).
+/// `false` = nothing goes on (switch off, the plan's last day, nothing of the
+/// next day can be read aloud).
+pub(super) fn continue_after(s: Study, day: u16) -> bool {
+    let enabled = s.plan.continue_days.get_untracked();
+    let next = s.plan.load.with_untracked(|load| {
+        let PlanLoad::Ready(plan) = load else {
+            return None;
+        };
+        let next = next_listen_day(plan, day, enabled)?;
+        let found = find_day(plan, next)?;
+        Some((
+            day::reading_key(plan, next),
+            next,
+            play_items(&found.passages),
+        ))
+    });
+    let Some((key, next, items)) = next else {
+        return false;
+    };
+    let Ok(items) = super::passages::listenable(s, &items, "") else {
+        return false;
+    };
+    // Only the bare day: a sheet or the ☰ menu open over it stays open (a
+    // move would close it under the reader's finger).
+    let on_day = s.route.with_untracked(|route| {
+        route.sheet.is_none() && route.view == StudyView::Plan { day: Some(day) }
+    });
+    if on_day {
+        open(s, Some(next));
+    }
+    super::audio::play_day(s, key, items, Some(next))
 }
 
 /// Today in the phone's own time zone.

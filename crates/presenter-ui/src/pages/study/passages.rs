@@ -165,7 +165,11 @@ fn fetch(s: Study, texts: RwSignal<HashMap<String, Text>>, place: Place) {
 
 /// The items the page can read aloud: a translation it cannot read (the NLT,
 /// no key) is left out; `Err` = the reason when nothing is left.
-fn listenable(s: Study, items: &[PlayItem], nothing: &str) -> Result<Vec<PlayItem>, String> {
+pub(super) fn listenable(
+    s: Study,
+    items: &[PlayItem],
+    nothing: &str,
+) -> Result<Vec<PlayItem>, String> {
     if items.is_empty() {
         return Err(nothing.to_string());
     }
@@ -189,12 +193,14 @@ fn listenable(s: Study, items: &[PlayItem], nothing: &str) -> Result<Vec<PlayIte
 
 /// "▶ Počúvať …", off with its reason when nothing of the list can be read
 /// aloud (no dead button); a note when some passages are left out.
+/// `plan_day` = the reading-plan day the list is (none for a folder).
 #[component]
 pub(super) fn ListenButton(
     s: Study,
     copy: ListCopy,
     key: String,
     items: Vec<PlayItem>,
+    #[prop(optional)] plan_day: Option<u16>,
 ) -> impl IntoView {
     let items = StoredValue::new(items);
     let readable = move || items.with_value(|items| listenable(s, items, copy.nothing));
@@ -211,7 +217,7 @@ pub(super) fn ListenButton(
             disabled=move || blocked().is_err()
             on:click=move |_| {
                 if let Ok(kept) = readable() {
-                    play_day(s, key.clone(), kept);
+                    play_day(s, key.clone(), kept, plan_day);
                 }
             }
         >
@@ -316,6 +322,8 @@ struct PassagePlace {
     key: String,
     index: usize,
     items: StoredValue<Vec<PlayItem>>,
+    /// The reading-plan day the list is (none for a folder).
+    plan_day: Option<u16>,
 }
 
 impl PassagePlace {
@@ -336,7 +344,15 @@ impl PassagePlace {
                 return;
             }
         };
-        play_day_from_verse(self.s, self.key.clone(), items, self.index, chapter, verse);
+        play_day_from_verse(
+            self.s,
+            self.key.clone(),
+            items,
+            self.index,
+            chapter,
+            verse,
+            self.plan_day,
+        );
     }
 }
 
@@ -477,7 +493,8 @@ fn Passage(
 }
 
 /// The passages in order. `key` names the list being read aloud (the
-/// playlist's), `items` its ranges (`reading_plan::play_items`).
+/// playlist's), `items` its ranges (`reading_plan::play_items`), `plan_day`
+/// the reading-plan day it is (none for a folder: it never goes on).
 #[component]
 pub(super) fn PassageList(
     s: Study,
@@ -487,6 +504,7 @@ pub(super) fn PassageList(
     items: Vec<PlayItem>,
     texts: Texts,
     home: Option<String>,
+    #[prop(optional)] plan_day: Option<u16>,
 ) -> impl IntoView {
     let items = StoredValue::new(items);
     passages
@@ -499,6 +517,7 @@ pub(super) fn PassageList(
                 key: key.clone(),
                 index,
                 items,
+                plan_day,
             };
             view! { <Passage passage=passage texts=texts home=home.clone() place=place /> }
         })

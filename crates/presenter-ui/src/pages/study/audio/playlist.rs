@@ -16,11 +16,14 @@ use crate::state::reading_plan::PlayItem;
 use crate::state::study_audio::{end_of, slice_url, start_of, FADE_ARM_SECONDS};
 
 /// The day being read: `key` names it (`<plan>:<day>`), `index` the range.
+/// `plan_day` = the reading-plan day it is (a bookmark folder has none): only
+/// a plan day may go on with the next one at its end.
 #[derive(Debug, Clone, PartialEq)]
 pub(in crate::pages::study) struct Playlist {
     pub key: String,
     pub items: Vec<PlayItem>,
     pub index: usize,
+    pub plan_day: Option<u16>,
 }
 
 fn place_of(item: &PlayItem) -> ChapterPlace {
@@ -32,9 +35,15 @@ fn place_of(item: &PlayItem) -> ChapterPlace {
 }
 
 /// "▶ Počúvať deň": inside the tap (the element is unlocked here), from the
-/// day's first range. `false` = nothing of the day can be read.
-pub(in crate::pages::study) fn play_day(s: Study, key: String, items: Vec<PlayItem>) -> bool {
-    play_from(s, key, items, 0)
+/// day's first range. `false` = nothing of the day can be read. Also the next
+/// plan day once a day ended (the element is unlocked by then, #1067).
+pub(in crate::pages::study) fn play_day(
+    s: Study,
+    key: String,
+    items: Vec<PlayItem>,
+    plan_day: Option<u16>,
+) -> bool {
+    play_from(s, key, items, 0, plan_day)
 }
 
 /// A tap on a plan verse (owner 10.12.2026): the day is read from THAT verse
@@ -47,6 +56,7 @@ pub(in crate::pages::study) fn play_day_from_verse(
     passage: usize,
     chapter: u16,
     verse: u16,
+    plan_day: Option<u16>,
 ) -> bool {
     let Some(index) = items.iter().position(|item| {
         item.passage == passage && item.chapter == chapter && (item.from..=item.to).contains(&verse)
@@ -54,10 +64,16 @@ pub(in crate::pages::study) fn play_day_from_verse(
         return false;
     };
     items[index].from = verse;
-    play_from(s, key, items, index)
+    play_from(s, key, items, index, plan_day)
 }
 
-fn play_from(s: Study, key: String, items: Vec<PlayItem>, index: usize) -> bool {
+fn play_from(
+    s: Study,
+    key: String,
+    items: Vec<PlayItem>,
+    index: usize,
+    plan_day: Option<u16>,
+) -> bool {
     if items.get(index).is_none() {
         return false;
     }
@@ -67,7 +83,12 @@ fn play_from(s: Study, key: String, items: Vec<PlayItem>, index: usize) -> bool 
     }
     // The tap that started the day is no reason to hold the follow.
     untouch(s);
-    s.audio.playlist.set(Some(Playlist { key, items, index }));
+    s.audio.playlist.set(Some(Playlist {
+        key,
+        items,
+        index,
+        plan_day,
+    }));
     start_item(s, index);
     true
 }
@@ -242,6 +263,15 @@ fn advance(s: Study) {
             start_item(s, index);
         }
         None => {
+            // A plan day with "Pokračovať ďalším dňom" on goes on with the
+            // next day (owner 10.12.2026); the plan's last day stops.
+            let day = s
+                .audio
+                .playlist
+                .with_untracked(|list| list.as_ref().and_then(|list| list.plan_day));
+            if day.is_some_and(|day| super::super::plan::continue_after(s, day)) {
+                return;
+            }
             // The day is read: stop here, the bar stays for a replay.
             s.audio.playlist.set(None);
             if let Some(media) = element(s) {

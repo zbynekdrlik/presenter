@@ -8,6 +8,24 @@ use presenter_core::bible::reading_plan::{BoundDay, BoundPassage, BoundPlan, Pla
 /// The plan the study page offers (the owner's chronological Gospels).
 pub const PLAN_ID: &str = "evanjelia-chronologicky";
 
+/// localStorage: a day read aloud goes on with the next day (owner 10.12.2026).
+pub const KEY_PLAN_CONTINUE: &str = "study.planContinue";
+
+/// The stored switch: on only when it was turned on (`"1"`), off by default —
+/// a day read aloud stops at its end unless the reader asked for more.
+pub fn parse_plan_continue(stored: Option<&str>) -> bool {
+    stored == Some("1")
+}
+
+/// The day read aloud after `day` ends: the next day of the plan while the
+/// switch is on; `None` = the reading stops (switch off, the plan's last day).
+pub fn next_listen_day(plan: &BoundPlan, day: u16, enabled: bool) -> Option<u16> {
+    if !enabled {
+        return None;
+    }
+    step_day(plan, day, 1)
+}
+
 /// One piece of a list's read-aloud (a plan day, a bookmark folder #1070):
 /// verses of one chapter of one passage.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -206,6 +224,23 @@ mod tests {
         assert_eq!(step_day(&plan, 1, -1), None);
         assert_eq!(week_of(&plan, 2).map(|week| week.week), Some(1));
         assert!(week_of(&plan, 9).is_none());
+    }
+
+    #[test]
+    fn a_day_goes_on_with_the_next_only_when_switched_on_and_not_past_the_last() {
+        let plan = plan();
+        assert_eq!(next_listen_day(&plan, 1, true), Some(2));
+        assert_eq!(next_listen_day(&plan, 1, false), None);
+        assert_eq!(next_listen_day(&plan, 2, true), None, "the last day stops");
+        assert_eq!(next_listen_day(&plan, 9, true), None, "no such day");
+    }
+
+    #[test]
+    fn the_continue_switch_is_off_unless_turned_on() {
+        assert!(parse_plan_continue(Some("1")));
+        assert!(!parse_plan_continue(Some("0")));
+        assert!(!parse_plan_continue(None));
+        assert!(!parse_plan_continue(Some("true")));
     }
 
     #[test]
