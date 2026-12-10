@@ -11,10 +11,12 @@
 use leptos::prelude::*;
 use presenter_core::bible::reading_plan::BoundPlan;
 
-use super::super::passages::{follow_reading, ListCopy, ListenButton, PassageList, Texts};
+use super::super::passages::{
+    follow_reading, listenable, ListCopy, ListenButton, PassageList, Texts,
+};
 use super::super::Study;
 use super::{open, set_continue_days};
-use crate::state::reading_plan::{day_title, find_day, play_items, step_day, week_of};
+use crate::state::reading_plan::{day_title, find_day, play_items, step_day, week_of, PlayItem};
 
 /// The plan day's roles (`plan-…`) and words.
 const COPY: ListCopy = ListCopy {
@@ -63,13 +65,18 @@ fn DayBar(s: Study, previous: Option<u16>, next: Option<u16>) -> impl IntoView {
 
 /// "Pokračovať ďalším dňom" under "▶ Počúvať deň" (owner 10.12.2026): on =
 /// the day read aloud goes on with the next one; per browser, off by default.
+/// Off like the listen button while nothing of the day can be read aloud (no
+/// dead control).
 #[component]
-fn ContinueSwitch(s: Study) -> impl IntoView {
+fn ContinueSwitch(s: Study, items: Vec<PlayItem>) -> impl IntoView {
+    let items = StoredValue::new(items);
+    let blocked = move || items.with_value(|items| listenable(s, items, "").is_err());
     view! {
         <label class="study-listen__toggle study-plan__continue">
             <input
                 type="checkbox"
                 data-role="plan-continue"
+                disabled=blocked
                 prop:checked=move || s.plan.continue_days.get()
                 on:change=move |ev| set_continue_days(s, event_target_checked(&ev))
             />
@@ -106,7 +113,7 @@ pub(super) fn PlanDayView(s: Study, plan: BoundPlan, number: u16) -> impl IntoVi
             <h1 class="study-plan__title" data-role="plan-day-title">{title}</h1>
             {week.map(|text| view! { <p class="study-plan__week-topic">{text}</p> })}
             <ListenButton s=s copy=COPY key=key.clone() items=items.clone() plan_day=number />
-            <ContinueSwitch s=s />
+            <ContinueSwitch s=s items=items.clone() />
             {move || {
                 (state.get() == "error")
                     .then(|| {

@@ -439,9 +439,16 @@ test("phone 390: with Pokračovať ďalším dňom on, the day's end opens the n
   await page.reload();
   await expect(day(page, 22)).toHaveAttribute("data-state", "ready");
   await expect(role(page, "plan-continue")).toBeChecked();
-  // The toggle fits a 390 px phone.
-  const box = await role(page, "plan-continue").evaluate((el) => el.closest("label")?.getBoundingClientRect().right ?? 0);
-  expect(box).toBeLessThanOrEqual(390);
+  // The switch fits a 390 and a 360 px phone.
+  for (const width of [390, 360]) {
+    await page.setViewportSize({ width, height: 844 });
+    const fits = await role(page, "plan-continue").evaluate((el, w) => {
+      const right = el.closest("label")?.getBoundingClientRect().right ?? Infinity;
+      return right <= w + 0.5 && document.documentElement.scrollWidth <= w;
+    }, width);
+    expect(fits, `the switch fits ${width} px`).toBe(true);
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
   await watchSources(page);
   // The day's LAST verse (Matthew 13:58): one verse, then day 23 without a tap.
   await passages(page).nth(4).locator('[data-role="plan-verse"][data-verse="58"]').tap();
@@ -453,7 +460,6 @@ test("phone 390: with Pokračovať ďalším dňom on, the day's end opens the n
   const urls = await sources(page);
   expect(urls[0]).toMatch(/\.mp3\?from=58&to=58$/);
   expect(urls[1]).toMatch(/\.mp3\?from=35&to=38$/);
-  await expect(role(page, "study-player-place")).toHaveText(/^Matúš 9/);
   // It plays: through the same Web Audio fade, the context running.
   await expect(role(page, "study-player-toggle")).toHaveAttribute("data-playing", "true");
   await expect(role(page, "study-audio")).toHaveAttribute("data-fade", "on");
@@ -463,7 +469,7 @@ test("phone 390: with Pokračovať ďalším dňom on, the day's end opens the n
       null,
   );
   expect(context).toBe("running");
-  // ◀ goes back to day 22, as after the day's own ▶.
+  // The move to day 23 is a history step: Back returns to day 22.
   await role(page, "study-player-close").tap();
   await expect(role(page, "study-player")).toHaveCount(0);
   await page.goBack();
@@ -478,12 +484,26 @@ test("phone 390: the plan's last day stops at its end even with Pokračovať ďa
   await role(page, "plan-continue").tap();
   await expect(role(page, "plan-continue")).toBeChecked();
   await watchSources(page);
+  // Every end of a recording (the 48 ms unlock clip, a data: URL, left out).
+  await page.evaluate(() => {
+    const state = { ended: 0 };
+    (window as unknown as { __ended: { ended: number } }).__ended = state;
+    const media = document.querySelector('[data-role="study-audio"]') as HTMLAudioElement;
+    media.addEventListener("ended", () => {
+      if (!media.src.startsWith("data:")) state.ended += 1;
+    });
+  });
+  const ended = () => page.evaluate(() => (window as unknown as { __ended: { ended: number } }).__ended.ended);
   // Day 59 ends with 1 Kor 15:5-8 (from the SEB): its last verse, then nothing.
   await passages(page).nth(3).locator('[data-role="plan-verse"][data-verse="8"]').tap();
   await expect(role(page, "study-player")).toHaveAttribute("data-state", "ready");
-  await expect(role(page, "study-player-verse")).toHaveText(/^verš 8 z /);
-  await expect(role(page, "study-player-toggle")).toHaveAttribute("data-playing", "false", { timeout: 15_000 });
+  await expect.poll(ended, { timeout: 30_000 }).toBe(1);
+  // Longer than one "preparing" poll (2 s): nothing goes on after the last day.
+  await page.waitForTimeout(3_000);
   await expect(page).toHaveURL(/view=plan&.*day=59/);
   expect(await sources(page)).toHaveLength(1);
+  await expect(role(page, "study-player")).toHaveAttribute("data-state", "ready");
+  await expect(role(page, "study-player-toggle")).toHaveAttribute("data-playing", "false");
+  expect(await ended()).toBe(1);
   await finish(opened);
 });

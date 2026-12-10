@@ -93,8 +93,13 @@ the Gospel named above every passage, MIL, read aloud.
     start from their first range under `<plan>:<N+1>` through the same `play_day` — no new tap:
     the element is unlocked and the fade routed by the first tap (`fade::install` is idempotent,
     `play_now` resumes the context). The page moves to `view=plan&day=N+1` (`nav::go`, Back
-    returns to day N) only while day N is the view on screen; a reader opened by a verse hold is
-    not pulled away, the bar reads on.
+    returns to day N) only while day N is the view on screen with NO sheet over it; a reader
+    opened by a verse hold, the ☰ menu or a sheet is not pulled away, the bar reads on. A next
+    day with nothing readable stops (no skip to N+2). The switch is off (`disabled`) while the
+    day's listen button is. The audio module knows the plan only through `plan_day` +
+    `plan::continue_after` (accepted coupling; a callback on `Playlist` would be the next step if
+    another list ever chains). A day chained on a LOCKED iPhone starts outside a gesture after a
+    fetch, like the reader's next chapter: NOT verified on a device.
 - **The VERSE read is marked** (`plan-verse[data-reading=now]`, `reading_verse` = passage +
   chapter + verse, so the same verse in two passages is not both marked) and **followed**: it is
   scrolled into the middle of `study-plan` when off screen, unless the reader touched / scrolled

@@ -69,7 +69,8 @@ fn set_continue_days(s: Study, on: bool) {
 /// the plan's next day is read from its first range — the element was unlocked
 /// and the fade routed by the tap that started the first day, so no new tap is
 /// needed. The page goes to that day (as ▶ does) only while the ended day is
-/// the view on screen: a reader opened by a verse hold is not pulled away.
+/// the view on screen with no sheet over it: a reader opened by a verse hold,
+/// a menu or a sheet is not pulled away (the bar reads on).
 /// `false` = nothing goes on (switch off, the plan's last day, nothing of the
 /// next day can be read aloud).
 pub(super) fn continue_after(s: Study, day: u16) -> bool {
@@ -92,9 +93,11 @@ pub(super) fn continue_after(s: Study, day: u16) -> bool {
     let Ok(items) = super::passages::listenable(s, &items, "") else {
         return false;
     };
-    let on_day = s
-        .route
-        .with_untracked(|route| route.view == StudyView::Plan { day: Some(day) });
+    // Only the bare day: a sheet or the ☰ menu open over it stays open (a
+    // move would close it under the reader's finger).
+    let on_day = s.route.with_untracked(|route| {
+        route.sheet.is_none() && route.view == StudyView::Plan { day: Some(day) }
+    });
     if on_day {
         open(s, Some(next));
     }
