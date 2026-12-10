@@ -27,6 +27,25 @@ fn answer(request: &MockRequest) -> ResponseTemplate {
 
 /// KJV Matthew 1:1-2; the read-aloud on (a fake Soniox) or off.
 async fn app(soniox: Option<&MockServer>, dir: &std::path::Path, cap: u64) -> Router {
+    app_with(soniox, dir, cap, None).await
+}
+
+/// `app`, whose chapter asks wait only `within` for a synthesis (#1067).
+async fn app_answering_within(
+    soniox: Option<&MockServer>,
+    dir: &std::path::Path,
+    cap: u64,
+    within: std::time::Duration,
+) -> Router {
+    app_with(soniox, dir, cap, Some(within)).await
+}
+
+async fn app_with(
+    soniox: Option<&MockServer>,
+    dir: &std::path::Path,
+    cap: u64,
+    within: Option<std::time::Duration>,
+) -> Router {
     let mut state = AppState::in_memory().await.expect("state");
     let translation = BibleTranslation::new("eng-kjv", "KJV", "en");
     let verse = |verse: u16, text: &str| {
@@ -47,7 +66,7 @@ async fn app(soniox: Option<&MockServer>, dir: &std::path::Path, cap: u64) -> Ro
     let mut voices = BTreeMap::new();
     voices.insert("en".to_string(), vec!["Adrian".to_string()]);
     let key = soniox.map(|_| ApiKey("test-key-not-real".to_string()));
-    state.set_test_study_audio(StudyAudio::new(StudyAudioConfig {
+    let audio = StudyAudio::new(StudyAudioConfig {
         key,
         model: "tts-rt-v2".to_string(),
         voices,
@@ -56,7 +75,12 @@ async fn app(soniox: Option<&MockServer>, dir: &std::path::Path, cap: u64) -> Ro
         dir: dir.to_path_buf(),
         api_url: soniox.map_or_else(|| "http://127.0.0.1:9".to_string(), |g| g.uri()),
         peer_url: None,
-    }));
+    });
+    let audio = match within {
+        Some(within) => audio.with_answer_within(within),
+        None => audio,
+    };
+    state.set_test_study_audio(audio);
     build_router(state)
 }
 
@@ -381,4 +405,95 @@ async fn a_verse_range_is_served_as_its_own_file_of_exactly_its_frames() {
         .await;
         assert!(status.is_client_error(), "{query}: {status}");
     }
+}
+
+/// #1067: a chapter synthesis can take 120 s and the Cloudflare tunnel cuts a
+/// request at 100 s, so an ask never waits for a whole synthesis: past a
+/// short wait it answers 202 "preparing", the synthesis goes on, and the page
+/// asks again until the recording is there — paid once.
+#[tokio::test]
+async fn a_slow_synthesis_answers_preparing_and_the_next_asks_find_it() {
+    let soniox = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(|request: &MockRequest| {
+            answer(request).set_delay(std::time::Duration::from_millis(800))
+        })
+        .expect(2)
+        .mount(&soniox)
+        .await;
+    let dir = tempfile::tempdir().unwrap();
+    let app = app_answering_within(
+        Some(&soniox),
+        dir.path(),
+        1_000,
+        std::time::Duration::from_millis(50),
+    )
+    .await;
+    let body = json!({"translation": "eng-kjv", "bookCode": "MAT", "chapter": 1});
+
+    let (status, bytes, _) = call(&app, ask(body.clone())).await;
+    assert_eq!(
+        status,
+        StatusCode::ACCEPTED,
+        "{}",
+        String::from_utf8_lossy(&bytes)
+    );
+    let preparing: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(preparing["preparing"], true);
+    assert_eq!(preparing["message"], "Pripravujem čítanie…");
+    // Asked again while it runs: still preparing, nothing paid twice.
+    let (status, ..) = call(&app, ask(body.clone())).await;
+    assert_eq!(status, StatusCode::ACCEPTED);
+
+    let mut ready = None;
+    for _ in 0..60 {
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        let (status, bytes, _) = call(&app, ask(body.clone())).await;
+        if status == StatusCode::OK {
+            ready = Some(bytes);
+            break;
+        }
+        assert_eq!(status, StatusCode::ACCEPTED);
+    }
+    let audio: Value = serde_json::from_slice(&ready.expect("the recording came")).unwrap();
+    assert_eq!(audio["verses"][1]["verse"], 2);
+    assert!(audio["url"].as_str().unwrap().ends_with(".mp3"));
+}
+
+/// A synthesis that fails after the ask answered "preparing" is told to the
+/// next ask (once), with the page's sentence.
+#[tokio::test]
+async fn a_failed_background_synthesis_is_told_to_the_next_ask() {
+    let soniox = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(
+            ResponseTemplate::new(400)
+                .set_body_json(json!({"error_type": "bad", "error_message": "no"}))
+                .set_delay(std::time::Duration::from_millis(300)),
+        )
+        .mount(&soniox)
+        .await;
+    let dir = tempfile::tempdir().unwrap();
+    let app = app_answering_within(
+        Some(&soniox),
+        dir.path(),
+        1_000,
+        std::time::Duration::from_millis(20),
+    )
+    .await;
+    let body = json!({"translation": "eng-kjv", "bookCode": "MAT", "chapter": 1});
+    let (status, ..) = call(&app, ask(body.clone())).await;
+    assert_eq!(status, StatusCode::ACCEPTED);
+    let mut told = None;
+    for _ in 0..60 {
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        let (status, bytes, _) = call(&app, ask(body.clone())).await;
+        if status != StatusCode::ACCEPTED {
+            told = Some((status, bytes));
+            break;
+        }
+    }
+    let (status, bytes) = told.expect("the failure came");
+    assert_eq!(status, StatusCode::BAD_GATEWAY);
+    assert!(message(&bytes).starts_with("Nahrávku sa nepodarilo pripraviť"));
 }
