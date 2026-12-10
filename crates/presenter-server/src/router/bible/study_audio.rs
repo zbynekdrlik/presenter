@@ -12,7 +12,7 @@
 //!   for the other site (with the file above: the peer copy). Both read only
 //!   the cache: 404 when it has none, never a synthesis.
 
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::Response;
 use axum::routing::{get, post};
@@ -21,10 +21,12 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use tracing::instrument;
 
-use super::super::stream_playback::file_response;
+use super::super::stream_playback::{bytes_response, file_response};
 use super::super::AppError;
 use crate::state::study_audio::AudioRefusal;
 use crate::state::AppState;
+use crate::study_audio::cache::range_times;
+use crate::study_audio::mp3::slice;
 use crate::study_audio::{ChapterAudio, StudyAudioError};
 
 pub(crate) fn routes() -> Router<AppState> {
@@ -164,10 +166,18 @@ async fn chapter(
     }
 }
 
-#[instrument(skip_all)]
+/// `?from=A&to=B` (#1067): verses A..=B as their own file.
+#[derive(Debug, Deserialize)]
+struct VerseRange {
+    from: Option<u16>,
+    to: Option<u16>,
+}
+
+#[instrument(skip_all, fields(from = ?verses.from, to = ?verses.to))]
 async fn file(
     State(state): State<AppState>,
     Path(name): Path<String>,
+    Query(verses): Query<VerseRange>,
     headers: HeaderMap,
 ) -> Result<Response, AppError> {
     let Some(key) = name.strip_suffix(".mp3") else {
@@ -179,7 +189,47 @@ async fn file(
         .map_err(|err| AppError::new(audio_status(&err), anyhow::anyhow!(err.to_string())))?
         .ok_or_else(|| AppError::not_found("Nahrávka neexistuje"))?;
     let range = headers.get(header::RANGE).and_then(|v| v.to_str().ok());
-    file_response(&path, "audio/mpeg", range).await
+    match (verses.from, verses.to) {
+        (None, None) => file_response(&path, "audio/mpeg", range).await,
+        (Some(from), Some(to)) => {
+            let bytes = verse_range(&state, key, &path, from, to).await?;
+            Ok(bytes_response(bytes, "audio/mpeg", range))
+        }
+        _ => Err(AppError::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            anyhow::anyhow!("Úsek nahrávky potrebuje from aj to"),
+        )),
+    }
+}
+
+/// The frames of verses `from..=to` of a stored recording, cut at their
+/// frame boundaries (cache only: never a synthesis).
+async fn verse_range(
+    state: &AppState,
+    key: &str,
+    path: &std::path::Path,
+    from: u16,
+    to: u16,
+) -> Result<Vec<u8>, AppError> {
+    let missing = || AppError::not_found("Taký úsek nahrávka nemá");
+    let timing = state
+        .study_audio_timing(key)
+        .await
+        .map_err(|err| AppError::new(audio_status(&err), anyhow::anyhow!(err.to_string())))?
+        .ok_or_else(missing)?;
+    let (start, end) = range_times(&timing.verses, from, to).ok_or_else(missing)?;
+    let file = tokio::fs::read(path)
+        .await
+        .map_err(|err| AppError::internal(format!("study audio unreadable: {err}")))?;
+    let cut = tokio::task::spawn_blocking(move || slice(&file, start, end))
+        .await
+        .map_err(|err| AppError::internal(format!("study audio cut failed: {err}")))?;
+    tracing::debug!(
+        target: "presenter::study::audio",
+        key, from, to, start, end = ?end, bytes = cut.as_ref().map(Vec::len),
+        "verse range cut"
+    );
+    cut.ok_or_else(missing)
 }
 
 #[instrument(skip_all)]

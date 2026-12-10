@@ -65,7 +65,13 @@ credit), voice **Adrian** for every translation (owner pick).
   that chapter is read jumps there; `ended` → `nav::go` to the next chapter (if the reader is on it)
   and reads from verse 1 (toggle in `s=citanie`, stored `study.audioContinue`). Speed = `playbackRate`
   (0,8 / 1,0 / 1,2 / 1,5, `study.audioSpeed`), voice per translation (`study.audioVoices`, a change
-  asks the chapter again from the verse read). Media Session (lock screen title + ⏮ ⏭) where it
+  asks the chapter again from the verse read). **The player bar (#1067, owner 10.12.2026: "naco mi tam je rychlost hlas a nejake
+  pretacanie") = ONE row: ▶/❚❚ (or ↻), what is read (`study-player-place` "Lukáš 7" +
+  `study-player-verse` "verš 3 z 80") and ✕, fitting a 360 px phone.** No speed, voice, ⏮ ⏭,
+  times or progress in the bar — never add them back; speed and voice live in ☰ → Čítanie nahlas
+  (`s=citanie`), the keys ← → and the lock screen's ⏮ ⏭ still step. A reader tap on a verse while
+  the player is on reads from that verse (its chapter's recording, a seek when it is the one
+  playing); with the player off a tap only highlights (#913). Media Session (lock screen title + ⏮ ⏭) where it
   exists, not on iOS 12. Keys Space / ← → only while a recording is loaded and no field has focus.
 - **Review fixes (round 1):** the synthesis runs as its own `tokio::spawn` task (a dropped request
   still counts and stores what Soniox billed; `chapter(self: &Arc<Self>)`), every paid verse part is

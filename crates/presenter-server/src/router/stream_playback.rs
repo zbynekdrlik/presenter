@@ -177,6 +177,42 @@ pub(super) async fn file_response(
     Ok(response)
 }
 
+/// The response for bytes made on the fly (#1067: a verse range cut from a
+/// chapter recording), with the same Range handling as [`file_response`].
+pub(super) fn bytes_response(bytes: Vec<u8>, mime: &str, range: Option<&str>) -> Response {
+    let len = bytes.len() as u64;
+    let (status, start, end) = match parse_range(range, len) {
+        ByteRange::Full => (StatusCode::OK, 0, len),
+        ByteRange::Partial { start, end } => (StatusCode::PARTIAL_CONTENT, start, end + 1),
+        ByteRange::Unsatisfiable => {
+            let mut response = StatusCode::RANGE_NOT_SATISFIABLE.into_response();
+            insert(
+                &mut response,
+                header::CONTENT_RANGE,
+                &format!("bytes */{len}"),
+            );
+            insert(&mut response, header::ACCEPT_RANGES, "bytes");
+            return response;
+        }
+    };
+    let body = Bytes::from(bytes).slice(start as usize..end as usize);
+    let count = body.len();
+    let mut response = (status, Body::from(body)).into_response();
+    insert(&mut response, header::CONTENT_TYPE, mime);
+    insert(&mut response, header::CONTENT_LENGTH, &count.to_string());
+    insert(&mut response, header::ACCEPT_RANGES, "bytes");
+    insert(&mut response, header::CACHE_CONTROL, "public, max-age=3600");
+    insert(&mut response, header::X_CONTENT_TYPE_OPTIONS, "nosniff");
+    if status == StatusCode::PARTIAL_CONTENT {
+        insert(
+            &mut response,
+            header::CONTENT_RANGE,
+            &format!("bytes {start}-{}/{len}", end - 1),
+        );
+    }
+    response
+}
+
 fn insert(response: &mut Response, name: header::HeaderName, value: &str) {
     if let Ok(value) = HeaderValue::from_str(value) {
         response.headers_mut().insert(name, value);

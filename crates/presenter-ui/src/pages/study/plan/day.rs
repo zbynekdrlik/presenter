@@ -5,6 +5,11 @@
 //!
 //! Settle marker: `plan-day[data-day][data-state=loading|ready|error]` once
 //! every chapter the day needs answered.
+//!
+//! While the day is read aloud the VERSE read is marked (`data-reading=now`)
+//! and kept in view (#1067). A tap on a verse reads the day from that verse
+//! on; a hold opens the verse sheet over that chapter in the reader, as a
+//! hold on a reader verse does (owner 10.12.2026).
 
 use std::collections::HashMap;
 
@@ -13,12 +18,17 @@ use presenter_core::bible::reading_plan::{BoundPassage, BoundPlan};
 use presenter_core::bible::sermon::translation_short_code;
 use wasm_bindgen::JsCast;
 
-use super::super::audio::{follow_paused, play_day, reading_passage, translation_unavailable};
-use super::super::{study_error, Study};
+use super::super::audio::{
+    follow_paused, play_day, play_day_from_verse, reading_passage, reading_verse,
+    translation_unavailable,
+};
+use super::super::long_press::LongPress;
+use super::super::scroll::ScrollPlan;
+use super::super::{nav, study_error, Study};
 use super::open;
 use crate::api::study::load_chapter;
 use crate::state::reading_plan::{day_title, find_day, play_items, step_day, week_of, PlayItem};
-use crate::state::study::{chapter_key, StudyVerse};
+use crate::state::study::{chapter_key, StudyRoute, StudySheet, StudyVerse};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Text {
@@ -216,15 +226,20 @@ pub(super) fn PlanDayView(s: Study, plan: BoundPlan, number: u16) -> impl IntoVi
     follow_reading(s, key.clone(), view_ref);
     let title = day_title(&day);
     let items = play_items(&day);
+    let day_items = StoredValue::new(items.clone());
     let passages = day
         .passages
         .into_iter()
         .enumerate()
         .map(|(index, passage)| {
-            let key = key.clone();
-            let reading = move || (reading_passage(s, &key) == Some(index)).then_some("now");
+            let place = PassagePlace {
+                s,
+                key: key.clone(),
+                index,
+                items: day_items,
+            };
             view! {
-                <Passage passage=passage texts=texts plan_translation=plan_translation.clone() reading=Signal::derive(reading) />
+                <Passage passage=passage texts=texts plan_translation=plan_translation.clone() place=place />
             }
         })
         .collect_view();
@@ -253,11 +268,12 @@ pub(super) fn PlanDayView(s: Study, plan: BoundPlan, number: u16) -> impl IntoVi
     .into_any()
 }
 
-/// The passage being read comes into view when it starts, unless it is on
-/// screen already (the reader may be looking further on).
+/// The verse being read comes into view (#1067: a long passage read on
+/// below the screen), unless it is on screen already or the reader touched or
+/// scrolled the page in the last 10 s.
 fn follow_reading(s: Study, key: String, view: NodeRef<leptos::html::Div>) {
     Effect::new(move |_| {
-        let Some(index) = reading_passage(s, &key) else {
+        let Some((passage, chapter, verse)) = reading_verse(s, &key) else {
             return;
         };
         if follow_paused(s) {
@@ -266,28 +282,130 @@ fn follow_reading(s: Study, key: String, view: NodeRef<leptos::html::Div>) {
         let Some(view) = view.get_untracked() else {
             return;
         };
-        let Ok(found) = view.query_selector_all("[data-role=\"plan-passage\"]") else {
+        let Some(found) = verse_node(&view, passage, chapter, verse) else {
             return;
         };
-        let Some(section) = found
-            .item(u32::try_from(index).unwrap_or(u32::MAX))
-            .and_then(|node| node.dyn_into::<web_sys::Element>().ok())
-        else {
-            return;
-        };
-        let rect = section.get_bounding_client_rect();
-        let height = web_sys::window()
-            .and_then(|window| window.inner_height().ok())
-            .and_then(|value| value.as_f64())
-            .unwrap_or(0.0);
-        if rect.top() >= 0.0 && rect.top() < height * 0.6 {
+        let frame = view
+            .closest("[data-role=\"study-plan\"]")
+            .ok()
+            .flatten()
+            .map(|scroller| scroller.get_bounding_client_rect());
+        let rect = found.get_bounding_client_rect();
+        let (top, bottom) = frame.map_or_else(
+            || {
+                let height = web_sys::window()
+                    .and_then(|window| window.inner_height().ok())
+                    .and_then(|value| value.as_f64())
+                    .unwrap_or(0.0);
+                (0.0, height)
+            },
+            |frame| (frame.top(), frame.bottom()),
+        );
+        if rect.top() >= top && rect.bottom() <= bottom - 24.0 {
             return;
         }
         let options = web_sys::ScrollIntoViewOptions::new();
-        options.set_block(web_sys::ScrollLogicalPosition::Start);
+        options.set_block(web_sys::ScrollLogicalPosition::Center);
         options.set_behavior(web_sys::ScrollBehavior::Smooth);
-        section.scroll_into_view_with_scroll_into_view_options(&options);
+        found.scroll_into_view_with_scroll_into_view_options(&options);
     });
+}
+
+/// A verse of the day's `passage` (the same verse may sit in two passages).
+fn verse_node(
+    view: &web_sys::HtmlDivElement,
+    passage: usize,
+    chapter: u16,
+    verse: u16,
+) -> Option<web_sys::Element> {
+    let sections = view
+        .query_selector_all("[data-role=\"plan-passage\"]")
+        .ok()?;
+    let section = sections
+        .item(u32::try_from(passage).ok()?)?
+        .dyn_into::<web_sys::Element>()
+        .ok()?;
+    let selector =
+        format!("[data-role=\"plan-verse\"][data-chapter=\"{chapter}\"][data-verse=\"{verse}\"]");
+    section.query_selector(&selector).ok().flatten()
+}
+
+/// Which passage of which day a verse belongs to: what its mark, tap and
+/// hold need.
+#[derive(Clone)]
+struct PassagePlace {
+    s: Study,
+    key: String,
+    index: usize,
+    items: StoredValue<Vec<PlayItem>>,
+}
+
+impl PassagePlace {
+    /// The day from this verse on (inside the tap: the element unlocks here).
+    fn read_from(&self, translation: &str, chapter: u16, verse: u16) {
+        if translation_unavailable(self.s, translation).is_some() {
+            return;
+        }
+        let items = self.items.get_value();
+        play_day_from_verse(self.s, self.key.clone(), items, self.index, chapter, verse);
+    }
+}
+
+/// A hold on a plan verse: the verse sheet over that verse in the reader
+/// (its actions all work on the reader's chapter); Back closes it, Back again
+/// returns to the day. The day's reading goes on.
+fn open_verse_sheet(s: Study, translation: &str, book: &str, chapter: u16, verse: u16) {
+    let route = StudyRoute::reader(translation, book, chapter).with_verses(Some((verse, verse)));
+    super::super::reader::long_press_opened();
+    nav::go(s, route, ScrollPlan::Verse(verse));
+    let shown = s.route.get_untracked();
+    nav::open_sheet(s, shown.with_sheet(Some(StudySheet::Actions)));
+}
+
+/// One verse of a plan passage: number + text (the plan view hosts no word or
+/// place sheet), marked while read; a tap reads from it, a hold opens its sheet.
+#[component]
+fn PlanVerse(
+    place: PassagePlace,
+    translation: String,
+    book: String,
+    chapter: u16,
+    verse: StudyVerse,
+) -> impl IntoView {
+    let number = verse.verse;
+    let s = place.s;
+    let press = LongPress::new();
+    let index = place.index;
+    let mark_key = place.key.clone();
+    let marked =
+        move || (reading_verse(s, &mark_key) == Some((index, chapter, number))).then_some("now");
+    let (hold_translation, hold_book) = (translation.clone(), book.clone());
+    let hold = move || open_verse_sheet(s, &hold_translation, &hold_book, chapter, number);
+    let hold_menu = hold.clone();
+    view! {
+        <p
+            class="study-plan__verse"
+            data-role="plan-verse"
+            data-chapter=chapter
+            data-verse=number
+            data-reading=marked
+            on:pointerdown=move |ev| press.begin(&ev, hold.clone())
+            on:pointermove=move |ev| press.moved(&ev)
+            on:pointerup=move |_| press.cancel()
+            on:pointercancel=move |_| press.cancel()
+            on:contextmenu=move |ev| press.context_menu(&ev, hold_menu.clone())
+            on:click=move |_| {
+                if press.take_fired() {
+                    return;
+                }
+                place.read_from(&translation, chapter, number);
+            }
+        >
+            <b>{number}</b>
+            " "
+            {verse.text}
+        </p>
+    }
 }
 
 #[component]
@@ -295,8 +413,11 @@ fn Passage(
     passage: BoundPassage,
     texts: RwSignal<HashMap<String, Text>>,
     plan_translation: String,
-    reading: Signal<Option<&'static str>>,
+    place: PassagePlace,
 ) -> impl IntoView {
+    let (s, index) = (place.s, place.index);
+    let passage_key = place.key.clone();
+    let reading = move || (reading_passage(s, &passage_key) == Some(index)).then_some("now");
     let tag = passage
         .translation
         .as_deref()
@@ -316,6 +437,7 @@ fn Passage(
                 let range = *range;
                 let new_chapter = many_chapters
                     && (index == 0 || passage.chapters[index - 1].chapter != range.chapter);
+                let (place, translation, book) = (place.clone(), translation.clone(), book.clone());
                 let verses = move || {
                     texts.with(|map| match map.get(&key) {
                         Some(Text::Ready(verses)) => verses
@@ -323,11 +445,13 @@ fn Passage(
                             .filter(|v| (range.verse_start..=range.verse_end).contains(&v.verse))
                             .map(|v| {
                                 view! {
-                                    <p class="study-plan__verse" data-role="plan-verse" data-verse=v.verse>
-                                        <b>{v.verse}</b>
-                                        " "
-                                        {v.text.clone()}
-                                    </p>
+                                    <PlanVerse
+                                        place=place.clone()
+                                        translation=translation.clone()
+                                        book=book.clone()
+                                        chapter=range.chapter
+                                        verse=v.clone()
+                                    />
                                 }
                             })
                             .collect_view()

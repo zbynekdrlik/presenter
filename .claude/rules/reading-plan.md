@@ -9,6 +9,9 @@ paths:
   - "crates/presenter-ui/src/pages/study/plan.rs"
   - "crates/presenter-ui/src/pages/study/plan/**"
   - "crates/presenter-ui/src/pages/study/audio/playlist.rs"
+  - "crates/presenter-ui/src/pages/study/audio/fade.rs"
+  - "crates/presenter-server/src/study_audio/mp3.rs"
+  - "crates/presenter-server/src/router/bible/study_audio.rs"
   - "tests/e2e/study-plan.spec.ts"
 ---
 
@@ -41,20 +44,49 @@ the Gospel named above every passage, MIL, read aloud.
   Entry = the ☰ row `study-menu-plan` (a rare entry is a menu row, #1058), which opens TODAY's day
   while the plan covers today (`open_today`, a `nav::replace` of the list). Settle marker
   `plan-day[data-day][data-state=loading|ready|error]`.
-- **Day read aloud = a playlist over the #1051 player** (`audio/playlist.rs`): the day's ranges in
-  order; a range in the chapter already loaded is a SEEK in its file, another chapter the usual
-  `start` (cached, never paid twice). A range ends where the next verse starts (`end_of`):
-  `timeupdate` is only ~4 Hz, so within 0.35 s of the end a one-shot `Timeout` (`range_timer`)
-  lands on the end itself and re-checks the element's own clock (a pause or seek leaves it to the
-  next `timeupdate`). At the file's end `ended` moves on ONLY for the range's own recording —
-  never the 48 ms unlock clip's `ended`, never a file left while the next is prepared — and is
-  never the reader's next-chapter continue. Another chapter = the element is PAUSED first, so the
-  old file does not run on during the synthesis. `on_time` checks the range end FIRST, so the
-  verse after a range is never shown. "▶ Počúvať" in the verse sheet and ✕ clear the playlist.
-- **The plan's verses are plain `number + text`** (`plan/day.rs` `Passage`), a deliberate
-  exception to "VerseBody is the ONE verse renderer": the plan view hosts no verse / word / place
-  sheet (`StudyRoute::parse` drops them off the reader), so `VerseBody`'s taps would be dead.
-- **Follow:** the passage being read scrolls into view (scoped to the day view's node) unless it
-  is on screen or the reader touched / scrolled in the last 10 s (`audio::follow_paused`).
+- **Day read aloud = a playlist over the #1051 player** (`audio/playlist.rs`), each range its OWN
+  file (owner bug report 10.12.2026: "vôbec to netrafia začiatky a konce veršov"). Measured on SNV:
+  the server's verse starts are right (inside the ~0.12–0.16 s silence between verses); the misses
+  were the CLIENT's — a seek into an MP3 is approximate (worst on iOS Safari) and a range end judged
+  from ~4 Hz `timeupdate` + a timer let a word of the next verse through. So:
+  - **Server cut, cache only:** `GET /bible/study/audio/file/<key>.mp3?from=A&to=B` = exactly the
+    frames from verse A's start to the next verse's start after B (the file's end for the chapter's
+    last verse), led by its own Xing header (`mp3::slice`, times from `cache::range_times`, the
+    nearer frame boundary), Range-aware (`stream_playback::bytes_response`), never a synthesis;
+    404 for a range with no recorded verse, 422 for only one of `from` / `to`. Every verse start is
+    a frame boundary (each verse is its own synthesis, joined frame by frame).
+  - **Client:** a range = `play_range` (`slice_url`), played from 0: no seek, and its `ended` IS
+    the range's end (never `timeupdate`). Times inside it are the chapter's minus
+    `Player::offset`; `verse_in_range` never shows the verse after the range. Another chapter is
+    the usual `start` first (cached, never paid twice), the element PAUSED meanwhile; `play` sees
+    the playlist's range for that chapter (`range_for`) and plays the range's file. `ended` moves on
+    ONLY for the range's own recording (never the unlock clip's, never a file left while the next
+    is prepared), never the reader's next-chapter continue.
+  - **Fade** (`audio/fade.rs`, 60 ms in and out): Web Audio — `element.volume` is ignored on iOS.
+    The element is routed `MediaElementAudioSourceNode → GainNode → destination` ONCE per page,
+    only inside a tap that starts a day (a context made outside a gesture starts suspended, and a
+    routed element in a suspended context is silent); every play resumes a suspended context. The
+    gain drops to 0 before a range's file is set, ramps up on `playing` near its start
+    (`fade_in_needed`), and ramps down to end with the file once `timeupdate` sees the end within
+    0.35 s wall (`fade_out_window`); a resume mid-range or the reader's chapter is at full gain.
+    No `AudioContext` (iOS 12 has only the prefixed one) = no fade, the audio plays as before.
+    `data-fade="on"` on `study-audio` marks a routed element. Once routed the element plays
+    through the context for the page's life: a locked iPhone may pause a Web Audio graph (not
+    verified on a device) — only after a plan day was started on that page.
+  - "▶ Počúvať" in the verse sheet, a reader tap on another chapter and ✕ clear the playlist.
+- **The VERSE read is marked** (`plan-verse[data-reading=now]`, `reading_verse` = passage +
+  chapter + verse, so the same verse in two passages is not both marked) and **followed**: it is
+  scrolled into the middle of `study-plan` when off screen, unless the reader touched / scrolled
+  in the last 10 s (`audio::follow_paused`); the tap that STARTS a reading clears that pause
+  (`untouch`). The passage keeps `data-reading=now` for its heading.
+- **A tap on a plan verse reads the day from it** (owner 10.12.2026: "ved ked chcem tak si mam
+  vediet kliknut na vers ktory chcem citat"): `play_day_from_verse` = that verse's range starts
+  there, the later ranges follow. **A hold** (`LongPress`, 500 ms / `contextmenu`) opens the verse
+  sheet over that verse in the READER (`nav::go` + `nav::open_sheet`, `reader::long_press_opened`
+  swallows the release click): every verse action works on the reader's chapter, Back closes the
+  sheet, Back again returns to the day, the day's reading goes on. The plan's verses stay plain
+  `number + text` (`PlanVerse`), no word / place sheet in the plan view.
 - **E2E:** `study-plan.spec.ts` (fake Soniox like `study-audio.spec.ts`, `page.clock.setFixedTime`
-  for "today"); the skipped verses are proven with a MutationObserver on `study-player-verse`.
+  for "today"); the skipped verses are proven with a MutationObserver on `study-player-verse`, each
+  range's own file with one on the `<audio>` element's `src` (`watchSources`); 390 / 360 px tests
+  for the bar's fit, the verse mark + follow, the verse tap and the hold.
