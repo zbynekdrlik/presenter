@@ -11,6 +11,11 @@ paths:
   - "crates/presenter-server/src/stage_connections.rs"
   - "crates/presenter-server/src/android_stage.rs"
   - "crates/presenter-server/src/android_stage/**"
+  - "crates/presenter-server/src/state/stage_announce.rs"
+  - "crates/presenter-core/src/android_stage_announce.rs"
+  - "crates/presenter-persistence/src/repository/android_stage.rs"
+  - "crates/presenter-ui/src/pages/settings/android.rs"
+  - "tests/e2e/settings-android-announce.spec.ts"
   - "tests/e2e/stage-layout-sync.spec.ts"
   - "tests/e2e/stage-boot-recovery.spec.ts"
   - "crates/presenter-ui/index.html"
@@ -170,3 +175,47 @@ dark 11 h with our app foreground. Three layers, each sees a failure the others 
 - **APK** `StageActivity.onRenderProcessGone` → destroy + recreate the WebView, reload `currentUrl`
   after 3 s doubling per death to ~96 s (a renderer alive 5 min resets it), the new WebView paused
   when the activity is (versionCode 3).
+
+## 7. A stage display announces itself; its Android row follows it (#1062)
+
+PP 30.11: a TV got a new DHCP address and stayed dead until the owner edited the IP by hand — the
+launcher dials the row's stored `host`.
+
+- **Identity = the stage page's `client_id`** (`state/stage.rs::load_or_create_client_id`,
+  localStorage of the TV WebView; origin = the SERVER, so it survives the TV's own address change;
+  the APK has `domStorageEnabled`). No APK or wire change. Clearing the app's data gives a new id:
+  the operator re-pairs by changing the row's host.
+- **Only a DIRECT LAN peer announces** (`live.rs::is_direct_peer`): behind the tunnel the address
+  is the client-supplied first `X-Forwarded-For` hop, and every `client_id` is public
+  (`/stage/connections`), so a tunnel client could otherwise point a row anywhere. A `?preview=1`
+  page never registers at all. The direct address lives in its own field (`announce_ip`), never
+  `client_ip` (#990 records a tunnel page's forwarded address too): `reannounce_live` re-queues
+  ONLY announced connections — re-queuing `client_ip` let a tunnel page that sent a bound TV's id
+  move its row at the next operator save (re-review finding).
+- ONE task (`state/stage_announce.rs`) takes the announcements in order, resolves every row's host
+  at once (2 s limit, like #990) and applies the pure `presenter_core::decide_announce`:
+  - never for a loopback / unspecified / link-local / multicast / broadcast address;
+  - bound id + same address → `Seen` (only `announced_host` / `announced_at`, no audit);
+  - bound id + new IPv4 → `Move` (host := ip) — only when the row's host is an IP literal (a NAME
+    is the operator's choice, two NICs) and no OTHER row points at the new address; otherwise
+    `Blocked`: one WARN per reconnect, the announcement is still recorded so Settings shows it.
+    A bound NAME that does not resolve right now is `Ignore` (a DNS hiccup is no move). Every
+    applied Move re-announces the live connections: a display Blocked on the address that just
+    became free (two TVs swapped leases) follows at once;
+  - an id bound nowhere + exactly ONE row at this address and that row UNBOUND → `Bind`. A bound row
+    is never re-bound by address (an off TV's lease can go to another device between events).
+- The write re-checks the row's host + binding inside its transaction
+  (`AndroidStageAnnounce::expected_*` → `RepositoryError::Conflict(ANNOUNCE_STALE)`, DEBUG): an
+  operator save between the decision and the write wins.
+- Bind / Move = `settings_audit` source `display_announce`, actor `display:<client_id>`, one INFO
+  `presenter::android_stage` line (Move: from/to). A Move hands the worker the new config via
+  `AndroidStageRegistry::refresh_display` = `RefreshConfig` ONLY, never `LaunchNow` (the page that
+  announced runs; a forced launch would reload it). The next tick dials the new address with a fresh
+  #793 link streak and #990 page memory.
+- An operator save that CHANGES the host clears `device_id` (the explicit re-pair); every manual
+  create / update re-announces the live connections, so a TV already connected from the typed
+  address binds at once. Settings row line `android-announced`.
+- E2E `settings-android-announce.spec.ts` talks to the server over two of the runner's own
+  non-loopback addresses (server on 0.0.0.0): the real stage page binds over the first, a node `ws`
+  socket with `localAddress` = the second plays the same TV after a new lease. Fails loudly with
+  fewer than two addresses (a GitHub runner has eth0 + docker0).

@@ -163,6 +163,26 @@ struct DeviceEntry {
     handle: JoinHandle<()>,
 }
 
+impl DeviceEntry {
+    /// Hand the worker a new config (it restarts its adb streak and page
+    /// memory); the caller decides whether a launch follows.
+    /// `false` when the worker's queue was full (the command is lost).
+    fn refresh(&mut self, display: AndroidStageDisplay) -> bool {
+        let id = display.id;
+        self.config = display.clone();
+        match self
+            .command_tx
+            .try_send(DeviceCommand::RefreshConfig(display))
+        {
+            Ok(()) => true,
+            Err(err) => {
+                debug!(%id, ?err, "android stage display command queue full during refresh");
+                false
+            }
+        }
+    }
+}
+
 #[derive(Debug)]
 enum DeviceCommand {
     RefreshConfig(AndroidStageDisplay),
@@ -244,14 +264,9 @@ impl AndroidStageRegistry {
         for (id, display) in desired.drain() {
             match guard.get_mut(&id) {
                 Some(entry) => {
-                    entry.config = display.clone();
-                    if let Err(err) = entry
-                        .command_tx
-                        .try_send(DeviceCommand::RefreshConfig(display.clone()))
-                    {
-                        debug!(%id, ?err, "android stage display command queue full during refresh");
-                    }
-                    if display.is_enabled {
+                    let launch = display.is_enabled;
+                    let _ = entry.refresh(display);
+                    if launch {
                         let _ = entry.command_tx.try_send(DeviceCommand::LaunchNow);
                     }
                 }
@@ -260,6 +275,23 @@ impl AndroidStageRegistry {
                     guard.insert(id, entry);
                 }
             }
+        }
+    }
+
+    /// #1062: a display's row changed without an operator (it announced a
+    /// new address): hand the worker the new config and nothing else. No
+    /// forced launch — the page that announced itself is already running; the
+    /// worker's next tick dials the new `host:port` with a fresh adb streak
+    /// (#793) and page memory (#990). Unknown id = nothing to do.
+    pub async fn refresh_display(&self, display: AndroidStageDisplay) {
+        let mut guard = self.displays.write().await;
+        let Some(entry) = guard.get_mut(&display.id) else {
+            return;
+        };
+        let id = display.id;
+        if !entry.refresh(display) {
+            // The worker keeps dialling the old address until the next save.
+            warn!(%id, "android stage display missed its announced address: command queue full (#1062)");
         }
     }
 

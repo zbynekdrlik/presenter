@@ -114,6 +114,22 @@ pub(super) fn android_attempts(status: Option<&AndroidStatusDto>) -> String {
     format!("Posledný pokus {attempt} · Posledný úspech {success}")
 }
 
+/// #1062: whether the row follows its display, and where the display last
+/// announced itself from.
+pub(super) fn android_announced(
+    bound: bool,
+    announced_host: Option<&str>,
+    announced_at: Option<&str>,
+) -> String {
+    match (bound, announced_host) {
+        (true, Some(host)) => format!(
+            "Adresu sleduje sama · naposledy ohlásená z {host} {}",
+            timestamp_or_dash(announced_at)
+        ),
+        _ => "Ešte sa neohlásila z tejto adresy — adresa sa zatiaľ nemení sama".to_string(),
+    }
+}
+
 /// The muted bookkeeping line under a row: `Updated … · Created …`.
 pub(super) fn updated_created(updated_at: &str, created_at: &str) -> String {
     format!(
@@ -239,6 +255,22 @@ mod tests {
         assert_eq!(
             android_attempts(Some(&status)),
             "Posledný pokus raw-attempt · Posledný úspech —"
+        );
+    }
+
+    #[test]
+    fn announced_line_names_the_address_or_says_it_is_manual() {
+        assert_eq!(
+            android_announced(true, Some("10.77.8.101"), Some("raw-at")),
+            "Adresu sleduje sama · naposledy ohlásená z 10.77.8.101 raw-at"
+        );
+        assert_eq!(
+            android_announced(false, Some("10.77.8.101"), Some("raw-at")),
+            "Ešte sa neohlásila z tejto adresy — adresa sa zatiaľ nemení sama"
+        );
+        assert_eq!(
+            android_announced(true, None, None),
+            "Ešte sa neohlásila z tejto adresy — adresa sa zatiaľ nemení sama"
         );
     }
 

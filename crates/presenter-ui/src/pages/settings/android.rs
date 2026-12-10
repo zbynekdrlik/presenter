@@ -15,7 +15,7 @@ use super::connection_form::{
 };
 use super::host_editor::EditorSpec;
 use super::list_card::{CardItem, CardText, ListCard, RowParts};
-use super::row_status::{android_attempts, android_state, updated_created};
+use super::row_status::{android_announced, android_attempts, android_state, updated_created};
 use super::ToastHandle;
 use crate::api::settings::{self, AndroidDisplayDraft, AndroidDisplayDto, AndroidStatusDto};
 use crate::api::ApiError;
@@ -58,20 +58,35 @@ static TEXT: CardText<ConnectionForm> = CardText {
 
 /// A row's `<For>` key: its id plus every field the row shows or edits — never the
 /// live launch status, so a poll never rebuilds a row.
-fn row_key(d: &AndroidDisplayDto) -> (String, String, String, u16, bool) {
+fn row_key(d: &AndroidDisplayDto) -> RowKey {
     (
         d.id.clone(),
         d.label.clone(),
         d.host.clone(),
         d.port,
         d.is_enabled,
+        (
+            d.device_bound,
+            d.announced_host.clone(),
+            d.announced_at.clone(),
+        ),
     )
 }
+
+/// Identity, the edited fields and (#1062) the announcement the row shows.
+type RowKey = (
+    String,
+    String,
+    String,
+    u16,
+    bool,
+    (bool, Option<String>, Option<String>),
+);
 
 impl CardItem for AndroidDisplayDto {
     type Form = ConnectionForm;
     type Status = AndroidStatusDto;
-    type Key = (String, String, String, u16, bool);
+    type Key = RowKey;
 
     fn id(&self) -> &str {
         &self.id
@@ -171,6 +186,11 @@ pub fn AndroidCard(toast: ToastHandle) -> impl IntoView {
                 })
         };
         let id_test = d.id.clone();
+        let announced = android_announced(
+            d.device_bound,
+            d.announced_host.as_deref(),
+            d.announced_at.as_deref(),
+        );
         RowParts {
             line: view! {
                 <span class=status_class data-role="android-status" data-state=status_state>
@@ -182,6 +202,8 @@ pub fn AndroidCard(toast: ToastHandle) -> impl IntoView {
                 view! {
                     <p class="settings__list-meta settings__list-meta--muted"
                         data-role="android-attempts">{attempts}</p>
+                    <p class="settings__list-meta settings__list-meta--muted"
+                        data-role="android-announced">{announced}</p>
                 }
                 .into_any(),
             ),
@@ -235,6 +257,9 @@ mod tests {
                 last_success: None,
                 last_error: None,
             }),
+            device_bound: false,
+            announced_host: None,
+            announced_at: None,
         }
     }
 
@@ -264,6 +289,14 @@ mod tests {
             },
             AndroidDisplayDto {
                 is_enabled: false,
+                ..base.clone()
+            },
+            AndroidDisplayDto {
+                device_bound: true,
+                ..base.clone()
+            },
+            AndroidDisplayDto {
+                announced_host: Some("10.77.8.101".into()),
                 ..base.clone()
             },
         ];

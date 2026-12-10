@@ -11,6 +11,9 @@ pub enum SettingsAuditSource {
     /// human actor, so it gets its own source rather than borrowing one of
     /// the human-facing values above.
     PortDriftDiscovery,
+    /// #1062: a stage display announced itself — its row was bound to the
+    /// display or followed it to a new address. Never a human actor.
+    DisplayAnnounce,
 }
 
 impl SettingsAuditSource {
@@ -21,6 +24,7 @@ impl SettingsAuditSource {
             Self::StartupDefault => "startup_default",
             Self::SchemaMigration => "schema_migration",
             Self::PortDriftDiscovery => "port_drift_discovery",
+            Self::DisplayAnnounce => "display_announce",
         }
     }
 }
