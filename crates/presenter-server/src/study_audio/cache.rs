@@ -32,6 +32,22 @@ pub(crate) struct ChapterTiming {
     pub(crate) verses: Vec<VerseStart>,
 }
 
+/// #1067: where the verses `from..=to` start and end in a chapter's file
+/// (seconds; end `None` = the file's end): from the first verse with a
+/// recording at or after `from`, to the next verse's start after `to`.
+/// `None` for a reversed range or one with no recorded verse.
+pub(crate) fn range_times(verses: &[VerseStart], from: u16, to: u16) -> Option<(f64, Option<f64>)> {
+    if from == 0 || to < from {
+        return None;
+    }
+    let first = verses.iter().find(|v| v.verse >= from)?;
+    if first.verse > to {
+        return None;
+    }
+    let end = verses.iter().find(|v| v.verse > to).map(|v| v.start);
+    Some((first.start, end))
+}
+
 /// The characters of one calendar month (`2026-12`).
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub(crate) struct Usage {
@@ -396,5 +412,22 @@ mod tests {
         assert!(!is_key("../etc/passwd"));
         assert!(!is_key(&key(0xab).to_uppercase()));
         assert!(!is_key(&key(0xab)[1..]));
+    }
+
+    #[test]
+    fn a_verse_range_runs_from_its_first_recorded_verse_to_the_next_verse() {
+        let verses: Vec<VerseStart> = [(1, 0.0), (2, 3.0), (4, 6.0), (5, 8.0)]
+            .into_iter()
+            .map(|(verse, start)| VerseStart { verse, start })
+            .collect();
+        assert_eq!(range_times(&verses, 1, 1), Some((0.0, Some(3.0))));
+        // Verse 3 has no recording: 2-3 runs to verse 4, 3-4 starts at verse 4.
+        assert_eq!(range_times(&verses, 2, 3), Some((3.0, Some(6.0))));
+        assert_eq!(range_times(&verses, 3, 4), Some((6.0, Some(8.0))));
+        assert_eq!(range_times(&verses, 4, 5), Some((6.0, None)));
+        assert_eq!(range_times(&verses, 3, 3), None);
+        assert_eq!(range_times(&verses, 2, 1), None);
+        assert_eq!(range_times(&verses, 6, 9), None);
+        assert_eq!(range_times(&verses, 0, 2), None);
     }
 }

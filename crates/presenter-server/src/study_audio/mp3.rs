@@ -252,6 +252,46 @@ pub(crate) fn seekable(joined: &Mp3Audio) -> Vec<u8> {
     out
 }
 
+/// #1067: the frames of a stored chapter file from `start` up to `end`
+/// (seconds; `None` = the file's end) as a file of their own, led by its own
+/// Xing header (an exact duration). A verse start is a whole number of frames
+/// (each verse is its own synthesis, joined frame by frame), so the cut lands
+/// exactly on it; a time between two frames goes to the nearer boundary.
+/// `None` when the span holds no frame.
+pub(crate) fn slice(file: &[u8], start: f64, end: Option<f64>) -> Option<Vec<u8>> {
+    let audio = audio_frames(file).ok()?;
+    let rate = f64::from(audio.sample_rate);
+    let first = (start.max(0.0) * rate).round() as u64;
+    let last = end.map(|end| (end.max(0.0) * rate).round() as u64);
+    let mut begin = None;
+    let mut finish = audio.bytes.len();
+    let mut samples = 0_u64;
+    let mut kept = 0_u64;
+    for offset in frame_offsets(&audio.bytes) {
+        let frame = header(&audio.bytes[offset..])?;
+        // The frame's middle: a time before it belongs to this frame's start.
+        let middle = samples + u64::from(frame.samples) / 2;
+        if last.is_some_and(|last| middle >= last) {
+            finish = offset;
+            break;
+        }
+        if begin.is_none() && middle >= first {
+            begin = Some(offset);
+        }
+        if begin.is_some() {
+            kept += u64::from(frame.samples);
+        }
+        samples += u64::from(frame.samples);
+    }
+    let begin = begin.filter(|begin| *begin < finish)?;
+    let part = Mp3Audio {
+        bytes: audio.bytes[begin..finish].to_vec(),
+        samples: kept,
+        sample_rate: audio.sample_rate,
+    };
+    Some(seekable(&part))
+}
+
 /// `count` silent MPEG-2 Layer III frames, 24 kHz mono 32 kbps
 /// (Soniox answers 24 kHz mono MP3 too): all-zero side info decodes as silence. For tests and the E2E fake.
 #[cfg(test)]
@@ -373,6 +413,39 @@ mod tests {
         let read = audio_frames(&file).unwrap();
         assert_eq!(read.samples, joined.samples);
         assert_eq!(read.bytes, joined.bytes);
+    }
+
+    #[test]
+    fn a_slice_is_exactly_the_frames_between_two_verse_starts() {
+        let verse = |frames| audio_frames(&silent_frames(frames)).unwrap();
+        let (starts, joined) = join(vec![verse(25), verse(50), verse(10)]).unwrap();
+        let file = seekable(&joined);
+        // Verse 2 alone: frames 25..75.
+        let middle = slice(&file, starts[1], Some(starts[2])).unwrap();
+        let read = audio_frames(&middle).unwrap();
+        assert_eq!(read.bytes, silent_frames(50));
+        assert!((read.seconds() - 1.2).abs() < 1e-9);
+        assert_eq!(&middle[13..17], b"Xing", "its own exact-length header");
+        // The last verse runs to the file's end; the first starts at 0.
+        assert_eq!(
+            audio_frames(&slice(&file, starts[2], None).unwrap())
+                .unwrap()
+                .bytes,
+            silent_frames(10)
+        );
+        assert_eq!(
+            audio_frames(&slice(&file, 0.0, Some(starts[1])).unwrap())
+                .unwrap()
+                .samples,
+            25 * 576
+        );
+        // A time a few ms off a boundary still cuts on it.
+        let near = slice(&file, starts[1] + 0.004, Some(starts[2] - 0.004)).unwrap();
+        assert_eq!(audio_frames(&near).unwrap().bytes, silent_frames(50));
+        // Nothing between the two times, or past the end: no file.
+        assert_eq!(slice(&file, starts[2], Some(starts[2])), None);
+        assert_eq!(slice(&file, 99.0, None), None);
+        assert_eq!(slice(b"not audio", 0.0, None), None);
     }
 
     #[test]

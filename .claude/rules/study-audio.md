@@ -50,6 +50,19 @@ credit), voice **Adrian** for every translation (owner pick).
   `{translation, bookCode, chapter, voice?}` (a POST: a prefetch never pays),
   `GET …/file/<64 hex>.mp3` Range-aware (`stream_playback::parse_range`; Safari needs 206).
   Refusals: off/NLT 409, voice/empty 422, cap 429, Soniox 502.
+- **A synthesis never rides one request (#1067):** a chapter can take 120 s and the Cloudflare tunnel
+  cuts an origin request at 100 s. `POST …/chapter` goes through `StudyAudio::ask`: cache → peer →
+  a synthesis in its own task (the same `fill`: one at a time, cache re-read under the lock, cap
+  checked first); the ask waits `answer_within` (20 s; `PRESENTER_STUDY_TTS_ANSWER_WITHIN_MS`, the
+  plan spec sets 0) and then answers **202** `{preparing: true, message: "Pripravujem čítanie…"}`.
+  A later ask finds it running (202, no second synthesis, no peer re-ask), stored (200) or failed
+  (its refusal, told to EVERY ask for 30 s so two polling phones both hear it and none restarts a
+  failing synthesis at the poll rate — then the chapter is simply tried again). A task that ends
+  without recording its end (a panic, an abort) is marked failed by a drop guard (`JobGuard`), never
+  left "running". The page stops asking after 5 min ("Nahrávka sa nepripravila — skús znova", ↻). The page asks
+  again every 2 s while `ChapterAnswer::Preparing`, the bar says "Pripravujem čítanie…", and only
+  the newest ask (`ticket`) may land. `StudyAudio::chapter` (waits for the whole synthesis) is
+  test-only.
 - **UI** (`pages/study/audio.rs`, pure half `state/study_audio.rs`): `VerseAction::Listen` LAST in
   the verse sheet, the ONLY entry point (owner 09.12.2026: "za mna je hore uz hrozne malo miesta
   cize ak by to bolo len cez kliknutie na vers tak je to ok … a to iste pocuvat sa dostalo na prve
@@ -65,7 +78,18 @@ credit), voice **Adrian** for every translation (owner pick).
   that chapter is read jumps there; `ended` → `nav::go` to the next chapter (if the reader is on it)
   and reads from verse 1 (toggle in `s=citanie`, stored `study.audioContinue`). Speed = `playbackRate`
   (0,8 / 1,0 / 1,2 / 1,5, `study.audioSpeed`), voice per translation (`study.audioVoices`, a change
-  asks the chapter again from the verse read). Media Session (lock screen title + ⏮ ⏭) where it
+  asks the chapter again from the verse read). **The player bar (#1067, owner 10.12.2026: "naco mi tam je rychlost hlas a nejake
+  pretacanie") = ONE row: ▶/❚❚ (or ↻), what is read (`study-player-place` "Lukáš 7" +
+  `study-player-verse` "verš 3 z 80") and ✕, fitting a 360 px phone.** No speed, voice, ⏮ ⏭,
+  times or progress in the bar — never add them back; speed and voice live in ☰ → Čítanie nahlas
+  (`s=citanie`), the keys ← → and the lock screen's ⏮ ⏭ still step. A reader tap on a verse while
+  the player is on reads from that verse (its chapter's recording, a seek when it is the one
+  playing); with the player off a tap only highlights (#913). **"Počúvať" from verse N (N > first)
+  plays the server's cut from N to the chapter's end** (`from_verse`, `slice_url`, `Player::offset`) —
+  the same frame-exact start as a plan range (#1067: a seek into the MP3 is approximate on iOS); still
+  ONE file to the chapter's end (lock screen, `ended` → next chapter unchanged). A seek to a verse
+  before the cut's start reads that verse anew (`seek_chapter`). Every play goes through `play_now`
+  (resumes a suspended Web Audio context first). Media Session (lock screen title + ⏮ ⏭) where it
   exists, not on iOS 12. Keys Space / ← → only while a recording is loaded and no field has focus.
 - **Review fixes (round 1):** the synthesis runs as its own `tokio::spawn` task (a dropped request
   still counts and stores what Soniox billed; `chapter(self: &Arc<Self>)`), every paid verse part is

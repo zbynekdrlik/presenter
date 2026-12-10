@@ -76,6 +76,12 @@ thread_local! {
     static LONG_PRESS_OPENED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
+/// A hold elsewhere (a plan verse, #1067) opened the verse sheet over the
+/// reader: the release `click` that lands on the text is no tap.
+pub(super) fn long_press_opened() {
+    LONG_PRESS_OPENED.set(true);
+}
+
 /// A long press on a verse number opens the verse sheet: for the highlighted
 /// range when the pressed verse is inside it, else for that verse alone.
 fn open_verse_sheet(s: Study, verse: u16) {

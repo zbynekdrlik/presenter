@@ -7,7 +7,7 @@ use wasm_bindgen::closure::Closure;
 use wasm_bindgen::{JsCast, JsValue};
 
 use super::super::{Chapter, Study};
-use super::{element, is_loaded, start_playing, step_verse};
+use super::{element, is_loaded, play_now, step_verse};
 
 /// The lock screen's title and buttons (Media Session, where it exists: not
 /// on iOS 12).
@@ -34,7 +34,7 @@ pub(super) fn install_media_session(s: Study) {
             "play",
             Box::new(move || {
                 if let (true, Some(media)) = (is_loaded(s), element(s)) {
-                    start_playing(&media);
+                    play_now(s, &media);
                 }
             }),
         ),

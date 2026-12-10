@@ -50,6 +50,22 @@ pub struct ChapterAudio {
     pub verses: Vec<VerseStart>,
 }
 
+/// `POST …/chapter`'s answer (#1067): the recording, or 202 "preparing" —
+/// a synthesis can outlast the Cloudflare tunnel's 100 s, so it never rides
+/// one request; the page asks again until the recording is there.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(untagged)]
+pub enum ChapterAnswer {
+    Ready(ChapterAudio),
+    Preparing(Preparing),
+}
+
+/// The 202 body: `{"preparing": true, "message": …}`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct Preparing {
+    pub preparing: bool,
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct ChapterAsk<'a> {
@@ -71,7 +87,7 @@ pub async fn load_chapter_audio(
     book_code: &str,
     chapter: u16,
     voice: Option<&str>,
-) -> Result<ChapterAudio, ApiError> {
+) -> Result<ChapterAnswer, ApiError> {
     post_json_refusal(
         "/bible/study/audio/chapter",
         &ChapterAsk {
@@ -82,4 +98,24 @@ pub async fn load_chapter_audio(
         },
     )
     .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_preparing_answer_is_not_a_recording() {
+        let preparing: ChapterAnswer =
+            serde_json::from_str(r#"{"preparing":true,"message":"Pripravujem čítanie…"}"#).unwrap();
+        assert_eq!(
+            preparing,
+            ChapterAnswer::Preparing(Preparing { preparing: true })
+        );
+        let ready: ChapterAnswer = serde_json::from_str(
+            r#"{"url":"/f.mp3","voice":"Adrian","duration":1.5,"cached":true,"verses":[{"verse":1,"start":0.0}]}"#,
+        )
+        .unwrap();
+        assert!(matches!(ready, ChapterAnswer::Ready(audio) if audio.url == "/f.mp3"));
+    }
 }
