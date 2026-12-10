@@ -14,7 +14,7 @@
 
 use axum::extract::{Path, Query, State};
 use axum::http::{header, HeaderMap, StatusCode};
-use axum::response::Response;
+use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
@@ -27,7 +27,10 @@ use crate::state::study_audio::AudioRefusal;
 use crate::state::AppState;
 use crate::study_audio::cache::range_times;
 use crate::study_audio::mp3::slice;
-use crate::study_audio::{ChapterAudio, StudyAudioError};
+use crate::study_audio::{ChapterAudio, ChapterOutcome, StudyAudioError};
+
+/// What the page shows while a chapter is synthesised (#1067).
+const PREPARING: &str = "Pripravujem čítanie…";
 
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
@@ -146,7 +149,7 @@ pub(super) fn audio_status(err: &StudyAudioError) -> StatusCode {
 async fn chapter(
     State(state): State<AppState>,
     Json(body): Json<ChapterBody>,
-) -> Result<Json<ChapterAudioDto>, AppError> {
+) -> Result<Response, AppError> {
     let voice = body
         .voice
         .as_deref()
@@ -156,7 +159,14 @@ async fn chapter(
         .study_chapter_audio(&body.translation, &body.book_code, body.chapter, voice)
         .await
     {
-        Ok(audio) => Ok(Json(audio.into())),
+        Ok(ChapterOutcome::Ready(audio)) => Ok(Json(ChapterAudioDto::from(audio)).into_response()),
+        // #1067: a synthesis still running — never one request past the
+        // tunnel's 100 s; the page asks again.
+        Ok(ChapterOutcome::Preparing) => Ok((
+            StatusCode::ACCEPTED,
+            Json(serde_json::json!({"preparing": true, "message": PREPARING})),
+        )
+            .into_response()),
         Err(AudioRefusal::Audio(err)) => Err(AppError::new(
             audio_status(&err),
             anyhow::anyhow!(err.to_string()),

@@ -461,7 +461,7 @@ async fn a_slow_synthesis_answers_preparing_and_the_next_asks_find_it() {
 }
 
 /// A synthesis that fails after the ask answered "preparing" is told to the
-/// next ask (once), with the page's sentence.
+/// next asks (for 30 s), with the page's sentence.
 #[tokio::test]
 async fn a_failed_background_synthesis_is_told_to_the_next_ask() {
     let soniox = MockServer::start().await;
