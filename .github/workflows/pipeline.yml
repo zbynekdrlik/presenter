@@ -485,6 +485,12 @@ jobs:
           python3 -m unittest discover -s scripts/dev -p 'test_fetch_study_sources.py' -v
           python3 scripts/dev/fetch_study_sources.py --check
 
+      # The owner's reading-plan workbook -> data/reading-plans/*.json (#1067).
+      - name: Test the reading-plan generator (#1067)
+        run: |
+          set -euo pipefail
+          python3 -m unittest discover -s scripts/dev -p 'test_gen_reading_plan.py' -v
+
       # The web-overlays -> USFM converter of the private modules (#911).
       - name: Test the Bible module converter (#911)
         run: |

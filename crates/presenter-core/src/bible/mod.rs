@@ -4,6 +4,7 @@ pub mod kjv_numbering;
 pub mod markup;
 pub mod places;
 mod presentation;
+pub mod reading_plan;
 mod reference;
 pub mod resolver;
 pub mod search;
