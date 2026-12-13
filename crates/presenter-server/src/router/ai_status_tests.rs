@@ -172,7 +172,8 @@ async fn drive_ai_chat(state: &crate::state::AppState) {
                 .uri("/ai/chat")
                 .header(axum::http::header::CONTENT_TYPE, "application/json")
                 .body(Body::from(
-                    serde_json::json!({"message": "Odpovedz iba: OK"}).to_string(),
+                    serde_json::json!({"message": "Odpovedz iba: OK", "conversationId": "status-test-1"})
+                        .to_string(),
                 ))
                 .unwrap(),
         )

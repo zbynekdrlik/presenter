@@ -25,7 +25,7 @@ All environment variables and feature flags for Presenter.
 | `PRESENTER_AI_MODEL`                  | `google/gemini-3.8-flash`       | Model name sent on every chat completion request. Since #761 the default is the OpenRouter slug `google/gemini-3.8-flash` (owner ROZHODNUTÉ 2026-09-12); deployed instances set it from the GH Actions `AI_MODEL` variable via `/etc/presenter/ai.env`, so changing the model in production is a variable edit + redeploy (no code change). Wins over the DB row on the effective path (#761). |
 | `PRESENTER_AI_CONTEXT_BUDGET_BYTES`   | `300000`                        | Conservative byte-size ceiling on the request-side conversation, enforced on every agent-loop iteration (#665). Invalid/zero falls back to default. |
 | `PRESENTER_AI_MAX_TOKENS`             | `8192`                          | Cap on the PROVIDER's own reply size, sent as `max_tokens` on every chat completion request (#665). Invalid/zero falls back to default.             |
-| `PRESENTER_AI_IDLE_CLEAR_MINUTES`     | `30`                            | Idle window after which the shared AI conversation is auto-cleared on the next `/ai/chat` call (#665). Invalid/zero falls back to default.          |
+| `PRESENTER_AI_IDLE_CLEAR_MINUTES`     | `30`                            | Idle window after which a browser's AI conversation is auto-cleared on its next `/ai/chat` call (#665; per conversation since #1076). Invalid/zero falls back to default.          |
 
 #### OpenRouter backend via `/etc/presenter/ai.env` — #761
 

@@ -380,8 +380,8 @@ test.describe("AI Conversation Management", () => {
   test("Clear button removes messages and errors", async ({ page }) => {
     // Reset persisted conversation before the page loads so the on-mount
     // restore in ai.rs cannot resurrect messages from a prior test (#247).
-    await page.request.post(`${baseURL}/ai/clear`, { data: {} });
-
+    // #1076: every test is a fresh browser context = a fresh conversation id,
+    // so nothing from a prior test can be restored here.
     await navigateToAi(page);
 
     // Send a message (will produce an error in test environment)
@@ -462,9 +462,23 @@ test.describe("AI Chat API Endpoints", () => {
 
   test("POST /ai/clear returns 204", async ({ page }) => {
     const response = await page.request.post(`${baseURL}/ai/clear`, {
-      data: {},
+      data: { conversationId: "e2e-clear-0001" },
     });
     expect(response.status()).toBe(204);
+  });
+
+  // #1076: there is no shared conversation to fall back to.
+  test("the AI endpoints refuse a request without a conversation id (422)", async ({
+    page,
+  }) => {
+    const clear = await page.request.post(`${baseURL}/ai/clear`, { data: {} });
+    expect(clear.status()).toBe(422);
+    const read = await page.request.get(`${baseURL}/ai/conversation`);
+    expect(read.status()).toBe(422);
+    const chat = await page.request.post(`${baseURL}/ai/chat`, {
+      data: { message: "hello" },
+    });
+    expect(chat.status()).toBe(422);
   });
 
   test("POST /ai/chat with empty message returns 400", async ({ page }) => {
