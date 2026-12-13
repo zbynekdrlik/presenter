@@ -126,6 +126,16 @@ impl TlsClient {
         addr: SocketAddr,
         name: &str,
     ) -> Result<TlsStream<TcpStream>, String> {
+        self.connect_after(addr, name, &[]).await
+    }
+
+    /// The same, with `first` sent before the handshake (a PROXY header, #1078).
+    pub(super) async fn connect_after(
+        &self,
+        addr: SocketAddr,
+        name: &str,
+        first: &[u8],
+    ) -> Result<TlsStream<TcpStream>, String> {
         let mut config =
             rustls::ClientConfig::builder_with_provider(Arc::new(self.provider.clone()))
                 .with_protocol_versions(&self.versions)
@@ -134,7 +144,10 @@ impl TlsClient {
                 .with_no_client_auth();
         config.enable_sni = self.sni;
         config.alpn_protocols = self.alpn.clone();
-        let tcp = TcpStream::connect(addr)
+        let mut tcp = TcpStream::connect(addr)
+            .await
+            .map_err(|err| err.to_string())?;
+        tokio::io::AsyncWriteExt::write_all(&mut tcp, first)
             .await
             .map_err(|err| err.to_string())?;
         let server = ServerName::try_from(name.to_string()).expect("name");

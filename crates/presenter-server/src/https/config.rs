@@ -9,10 +9,16 @@ use std::path::PathBuf;
 
 use axum::http::Uri;
 
+use super::proxy::ProxyProtocol;
 use crate::listen::translate::config::{bare_host, GUEST_HOST_VAR};
 
 pub(crate) const NAME_VAR: &str = "PRESENTER_TLS_NAME";
 pub(crate) const PORT_VAR: &str = "PRESENTER_TLS_PORT";
+/// #1078: the address the HTTPS port binds (unset = the main port's, 0.0.0.0);
+/// behind dcontroller's proxy `127.0.0.1`.
+pub(crate) const BIND_VAR: &str = "PRESENTER_TLS_BIND";
+/// #1078: `v2` = every connection starts with a PROXY protocol v2 header.
+pub(crate) const PROXY_VAR: &str = "PRESENTER_TLS_PROXY_PROTOCOL";
 pub(crate) const DIR_VAR: &str = "PRESENTER_TLS_DIR";
 pub(crate) const TOKEN_VAR: &str = "PRESENTER_ACME_DNS_TOKEN";
 pub(crate) const CONTACT_VAR: &str = "PRESENTER_ACME_CONTACT";
@@ -50,6 +56,9 @@ pub(crate) struct HttpsConfig {
     /// The one public name 443 answers (lower case).
     pub(crate) name: String,
     pub(crate) port: u16,
+    /// `None` = the main port's address.
+    pub(crate) bind: Option<IpAddr>,
+    pub(crate) proxy: ProxyProtocol,
     /// The folder of the files for this CA directory AND this name: a new name
     /// neither waits for the old name's certificate nor touches its files.
     pub(crate) dir: PathBuf,
@@ -75,6 +84,8 @@ impl HttpsConfig {
 pub(crate) struct RawEnv {
     pub(crate) name: Option<String>,
     pub(crate) port: Option<String>,
+    pub(crate) bind: Option<String>,
+    pub(crate) proxy: Option<String>,
     pub(crate) dir: Option<OsString>,
     pub(crate) token: Option<String>,
     pub(crate) contact: Option<String>,
@@ -88,6 +99,8 @@ impl RawEnv {
         Self {
             name: value(NAME_VAR),
             port: value(PORT_VAR),
+            bind: value(BIND_VAR),
+            proxy: value(PROXY_VAR),
             dir: std::env::var_os(DIR_VAR),
             token: value(TOKEN_VAR),
             contact: value(CONTACT_VAR),
@@ -120,6 +133,7 @@ fn parse_enabled(name: String, raw: &RawEnv, db_url: &str) -> Result<HttpsConfig
             .filter(|port| *port > 0)
             .ok_or_else(|| format!("{PORT_VAR} must be a port number"))?,
     };
+    let (bind, proxy) = parse_front(raw)?;
     let directory = trimmed(raw.directory.as_deref()).unwrap_or(DEFAULT_DIRECTORY);
     let folder = directory_folder(directory)
         .ok_or_else(|| format!("{DIRECTORY_VAR} must be https (http only on loopback)"))?;
@@ -139,12 +153,32 @@ fn parse_enabled(name: String, raw: &RawEnv, db_url: &str) -> Result<HttpsConfig
         .ok_or_else(|| format!("{DIR_VAR} is needed: the database is not a file"))?;
     Ok(HttpsConfig {
         port,
+        bind,
+        proxy,
         dir: base.join(folder).join(&name),
         token,
         contact,
         directory: directory.to_string(),
         name,
     })
+}
+
+/// What sits in front of the port (#1078): the bind address and whether a
+/// PROXY protocol header comes first.
+fn parse_front(raw: &RawEnv) -> Result<(Option<IpAddr>, ProxyProtocol), String> {
+    let bind = match trimmed(raw.bind.as_deref()) {
+        None => None,
+        Some(text) => Some(
+            text.parse::<IpAddr>()
+                .map_err(|_| format!("{BIND_VAR} must be one IP address"))?,
+        ),
+    };
+    let proxy = match trimmed(raw.proxy.as_deref()) {
+        None => ProxyProtocol::Off,
+        Some(text) if text.eq_ignore_ascii_case("v2") => ProxyProtocol::V2,
+        Some(_) => return Err(format!("{PROXY_VAR} must be v2 or unset")),
+    };
+    Ok((bind, proxy))
 }
 
 fn trimmed(value: Option<&str>) -> Option<&str> {
@@ -268,6 +302,7 @@ mod tests {
             .expect("ok");
         assert_eq!(config.name, "app.example.org");
         assert_eq!(config.port, 443);
+        assert_eq!((config.bind, config.proxy), (None, ProxyProtocol::Off));
         assert_eq!(config.directory, DEFAULT_DIRECTORY);
         assert_eq!(
             config.dir,
@@ -342,6 +377,36 @@ mod tests {
             .expect("on")
             .expect_err("no folder")
             .starts_with(DIR_VAR));
+    }
+
+    #[test]
+    fn the_bind_address_and_the_proxy_protocol_are_read() {
+        let mut env = raw("app.example.org");
+        env.port = Some("4443".into());
+        env.bind = Some(" 127.0.0.1 ".into());
+        env.proxy = Some("V2".into());
+        let config = parse(&env, DB).expect("on").expect("ok");
+        assert_eq!(config.port, 4443);
+        assert_eq!(config.bind, Some(IpAddr::from([127, 0, 0, 1])));
+        assert_eq!(config.proxy, ProxyProtocol::V2);
+        env.bind = Some("::1".into());
+        env.proxy = Some("  ".into());
+        let config = parse(&env, DB).expect("on").expect("ok");
+        assert_eq!(config.bind, Some("::1".parse::<IpAddr>().expect("ip")));
+        assert_eq!(config.proxy, ProxyProtocol::Off, "blank = unset");
+        for bind in ["localhost", "127.0.0.1:4443", "0.0.0.0/0"] {
+            let mut env = raw("app.example.org");
+            env.bind = Some(bind.into());
+            assert_eq!(reason(&env), "PRESENTER_TLS_BIND must be one IP address");
+        }
+        for proxy in ["v1", "on", "1", "true"] {
+            let mut env = raw("app.example.org");
+            env.proxy = Some(proxy.into());
+            assert_eq!(
+                reason(&env),
+                "PRESENTER_TLS_PROXY_PROTOCOL must be v2 or unset"
+            );
+        }
     }
 
     #[test]

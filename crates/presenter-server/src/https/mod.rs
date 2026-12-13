@@ -23,6 +23,7 @@ mod doh;
 mod guard;
 mod keeper;
 mod listener;
+mod proxy;
 mod status;
 mod store;
 mod supervise;
@@ -94,8 +95,8 @@ pub fn with_status(app: Router, https: Option<&Https>) -> Router {
     }
 }
 
-/// Start serving `app` (the MAIN router, with its status) on `ip`, in tasks of
-/// their own. Returns at once.
+/// Start serving `app` (the MAIN router, with its status) on `ip` (or the
+/// configured bind address, #1078), in tasks of their own. Returns at once.
 pub fn spawn(https: Option<Https>, ip: IpAddr, app: Router) {
     let Some(Https { status, config }) = https else {
         tracing::info!(target: LOG_TARGET, "no local HTTPS ({} unset)", config::NAME_VAR);
@@ -105,7 +106,15 @@ pub fn spawn(https: Option<Https>, ip: IpAddr, app: Router) {
         return;
     };
     let client = client(&config);
-    let addr = SocketAddr::new(ip, config.port);
+    let addr = SocketAddr::new(config.bind.unwrap_or(ip), config.port);
+    if config.proxy == proxy::ProxyProtocol::V2 && !addr.ip().is_loopback() {
+        // Anyone who reaches the port could then name any client address.
+        tracing::warn!(
+            target: LOG_TARGET, %addr,
+            "PROXY protocol on an address the network reaches: bind it to loopback ({})",
+            config::BIND_VAR
+        );
+    }
     let open = Box::new(move || TcpListener::bind(addr));
     start(&config, open, app, status, client);
 }
@@ -166,6 +175,8 @@ fn start(
         slot,
         status: status.clone(),
         bind_retry: listener::BIND_RETRY,
+        proxy: config.proxy,
+        header_timeout: listener::HEADER_TIMEOUT,
     });
     let make_listener = move || {
         let https = https.clone();

@@ -30,6 +30,8 @@ async fn world() -> World {
     let config = HttpsConfig {
         name: NAME.into(),
         port: 0,
+        bind: None,
+        proxy: crate::https::proxy::ProxyProtocol::Off,
         dir: dir.path().join("ca"),
         token: Some(Secret::new(TOKEN)),
         contact: None,

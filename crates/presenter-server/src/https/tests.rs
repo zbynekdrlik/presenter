@@ -19,6 +19,7 @@ use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tower::ServiceExt;
 
 use super::cert::Certificate;
+use super::proxy::ProxyProtocol;
 use super::test_support::fake_ca::FakeCa;
 use super::test_support::fake_cloudflare::{FakeCloudflare, TOKEN};
 use super::test_support::fake_dns::FakeDns;
@@ -62,10 +63,10 @@ async fn main_router() -> Router {
 /// The listener on a free port, not yet with a certificate.
 async fn waiting_site() -> Site {
     let (addr, open) = reserved_port();
-    site_on(addr, open).await
+    site_on(addr, open, ProxyProtocol::Off).await
 }
 
-async fn site_on(addr: SocketAddr, open: Open) -> Site {
+async fn site_on(addr: SocketAddr, open: Open, proxy: ProxyProtocol) -> Site {
     let status = HttpsStatus::new(NAME, addr.port());
     let plain = main_router().await.layer(Extension(status.clone()));
     let slot = CertSlot::new(NAME);
@@ -76,6 +77,8 @@ async fn site_on(addr: SocketAddr, open: Open) -> Site {
         slot: slot.clone(),
         status: status.clone(),
         bind_retry: Duration::from_millis(50),
+        proxy,
+        header_timeout: Duration::from_millis(300),
     };
     tokio::spawn(async move { listener.run().await });
     Site {
@@ -379,7 +382,7 @@ async fn a_taken_port_shows_never_touches_port_80_and_is_taken_over_later() {
         true => TcpListener::bind(addr),
         false => other.try_clone(),
     };
-    let site = site_on(addr, Box::new(open)).await;
+    let site = site_on(addr, Box::new(open), ProxyProtocol::Off).await;
     site.renew(90);
     site.wait_for("notListening").await;
     let mut error = Value::Null;
@@ -550,4 +553,143 @@ async fn http_2_is_refused_also_from_a_client_that_names_no_protocol() {
         let (answer, _) = send.send_request(request, true).expect("send");
         assert_eq!(answer.await.expect("answer").status(), 505, "host: {host}");
     }
+}
+
+// #1078: behind dcontroller's HAProxy (`mode tcp`, `send-proxy-v2`).
+
+/// The listener with PROXY protocol v2 required, serving.
+async fn proxied_site() -> Site {
+    let (addr, open) = reserved_port();
+    let site = site_on(addr, open, ProxyProtocol::V2).await;
+    site.renew(90);
+    site.wait_for("serving").await;
+    site
+}
+
+fn v2_header(command: ppp::v2::Command, client: &str) -> Vec<u8> {
+    use ppp::v2::{Builder, Protocol, Version};
+    let client: SocketAddr = client.parse().expect("client");
+    let proxy = SocketAddr::from(([127, 0, 0, 1], 4443));
+    Builder::with_addresses(Version::Two | command, Protocol::Stream, (client, proxy))
+        .build()
+        .expect("header")
+}
+
+/// One request after `first`; the status and the request log's client.
+async fn proxied_request(
+    site: &Site,
+    capture: &crate::tracing_capture::Capture,
+    first: &[u8],
+) -> (u16, String) {
+    let mut stream = site
+        .client()
+        .connect_after(site.addr, NAME, first)
+        .await
+        .expect("a handshake");
+    send(&mut stream, "GET /api/network-mode").await;
+    let mut answer = String::new();
+    let _ = stream.read_to_string(&mut answer).await;
+    let spans = capture.spans("tower_http::trace::make_span");
+    let last = spans.last().expect("a request span");
+    let client = last.field("client_ip").unwrap_or("").to_string();
+    (split(&answer).0, client)
+}
+
+fn refused_peers(capture: &crate::tracing_capture::Capture) -> Vec<String> {
+    capture
+        .events_with_message("an HTTPS connection was not accepted")
+        .iter()
+        .map(|event| event.field("peer").unwrap_or("").to_string())
+        .collect()
+}
+
+#[tokio::test]
+async fn behind_the_proxy_the_app_sees_the_client_the_header_names() {
+    use ppp::v2::Command;
+    let site = proxied_site().await;
+    let capture = crate::tracing_capture::Capture::install();
+    let header = v2_header(Command::Proxy, "192.0.2.10:51000");
+    let (status, client) = proxied_request(&site, &capture, &header).await;
+    assert_eq!((status, client.as_str()), (200, r#""192.0.2.10""#));
+    // The proxy's own check (LOCAL) is the socket's peer, as without a proxy.
+    let local = v2_header(Command::Local, "192.0.2.10:51000");
+    let (status, client) = proxied_request(&site, &capture, &local).await;
+    assert_eq!((status, client.as_str()), (200, r#""127.0.0.1""#));
+    // A spoofed header after the PROXY header changes nothing (the guard).
+    let mut stream = site
+        .client()
+        .connect_after(site.addr, NAME, &header)
+        .await
+        .expect("a handshake");
+    send(
+        &mut stream,
+        "GET /api/network-mode\nX-Forwarded-For: 203.0.113.9",
+    )
+    .await;
+    let _ = stream.read_to_string(&mut String::new()).await;
+    let spans = capture.spans("tower_http::trace::make_span");
+    let last = spans.last().expect("a request span");
+    assert_eq!(last.field("client_ip"), Some(r#""192.0.2.10""#));
+}
+
+#[tokio::test]
+async fn behind_the_proxy_a_connection_without_a_good_header_is_closed() {
+    let site = proxied_site().await;
+    let capture = crate::tracing_capture::Capture::install();
+    // A client straight to the port (no header): its ClientHello is no header.
+    assert!(site.client().connect(site.addr, NAME).await.is_err());
+    // A v1 header, and a v2 signature with a broken rest.
+    let v1 = b"PROXY TCP4 192.0.2.10 127.0.0.1 51000 4443\r\n";
+    assert!(site
+        .client()
+        .connect_after(site.addr, NAME, v1)
+        .await
+        .is_err());
+    let mut garbled = v2_header(ppp::v2::Command::Proxy, "192.0.2.10:51000");
+    garbled[12] = 0x2f; // version 2, command 15
+    assert!(site
+        .client()
+        .connect_after(site.addr, NAME, &garbled)
+        .await
+        .is_err());
+    // A connection that says nothing is closed after the header time-out.
+    let mut silent = TcpStream::connect(site.addr).await.expect("connect");
+    let mut byte = [0u8; 1];
+    let read = tokio::time::timeout(Duration::from_secs(5), silent.read(&mut byte)).await;
+    assert!(matches!(read, Ok(Ok(0)) | Ok(Err(_))), "closed: {read:?}");
+    // Each one is a gated WARN naming the socket's peer (no client known).
+    let peers = refused_peers(&capture);
+    assert_eq!(peers.len(), 4, "{peers:?}");
+    assert!(
+        peers.iter().all(|peer| peer.contains("127.0.0.1")),
+        "{peers:?}"
+    );
+    // A handshake that fails AFTER a good header names the real client.
+    let header = v2_header(ppp::v2::Command::Proxy, "192.0.2.10:51000");
+    let client = site.client();
+    let other = client.connect_after(site.addr, "evil.example.org", &header);
+    assert!(other.await.is_err());
+    let mut peers = Vec::new();
+    for _ in 0..200 {
+        peers = refused_peers(&capture);
+        if peers.len() == 5 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert!(peers[4].contains("192.0.2.10"), "{peers:?}");
+}
+
+#[tokio::test]
+async fn without_the_setting_a_proxy_header_is_never_read() {
+    // The port as before #1078: the header is just bytes before the TLS
+    // handshake, so the connection fails instead of taking the address.
+    let site = site().await;
+    let header = v2_header(ppp::v2::Command::Proxy, "192.0.2.10:51000");
+    assert!(site
+        .client()
+        .connect_after(site.addr, NAME, &header)
+        .await
+        .is_err());
+    assert!(site.client().connect(site.addr, NAME).await.is_ok());
 }
