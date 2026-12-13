@@ -83,15 +83,22 @@ test("two browsers each see only their own AI conversation", async ({ browser })
   await expect(userMessages(zbynek)).toHaveText(["kázeň: Ján 3,16"]);
   await expect(userMessages(petronela)).toHaveText(["zbierka: 2. Kor 9,7"]);
 
-  // Clear in one browser leaves the other's history alone.
-  await zbynek.locator('[data-role="ai-clear"]').click();
-  await expect(userMessages(zbynek)).toHaveCount(0);
-  const restored = petronela.waitForResponse(
-    (r) => new URL(r.url()).pathname === "/ai/conversation",
+  // Clear in one browser: the server forgets that conversation only.
+  const cleared = zbynek.waitForResponse(
+    (r) => new URL(r.url()).pathname === "/ai/clear" && r.status() === 204,
   );
-  await petronela.reload();
-  await restored;
+  await zbynek.locator('[data-role="ai-clear"]').click();
+  await cleared;
+  await expect(userMessages(zbynek)).toHaveCount(0);
+  for (const page of [zbynek, petronela]) {
+    const restored = page.waitForResponse(
+      (r) => new URL(r.url()).pathname === "/ai/conversation",
+    );
+    await page.reload();
+    await restored;
+  }
   await expect(userMessages(petronela)).toHaveText(["zbierka: 2. Kor 9,7"]);
+  await expect(userMessages(zbynek)).toHaveCount(0);
 
   await zbynek.context().close();
   await petronela.context().close();

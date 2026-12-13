@@ -24,17 +24,24 @@ slides of the other person's presentation.
 - **The browser's id** = `api::ai::conversation_id()`: a UUID v4 in `localStorage`
   (`presenter:aiConversationId`, through the non-throwing `state/session.rs`), else one per page
   load. A Playwright `page` is a fresh context = a fresh id, so specs never need a reset.
-- **Server (`ai/conversations.rs`):** a map of ≤ 32 conversations behind a tokio `Mutex`; a new id
+- **Server (`ai/conversations.rs`):** a map of 32 conversations behind a tokio `Mutex`; a new id
   evicts the slot used the longest ago (a use counter, never a clock: two uses never tie) that no
-  turn holds. Never return a conversation from a read (`get` never creates).
-- **One turn at a time per conversation:** the spawned turn holds `Conversation::turn` from the idle
-  check (#665, per conversation) to the store; the agent works on a copy that is stored at the end —
-  safe because only the turn holder writes. `GET /ai/conversation` reads the committed messages and
-  never waits for a running turn (a page load must not hang behind a 60-s turn). Clear removes the
-  conversation from the map; a running turn finishes into the forgotten one.
+  request or turn holds (`Arc::strong_count == 1`). With every slot in use the map grows past the
+  cap (WARN) — never drop a running turn. A read never CREATES a conversation (`get`).
+- **One turn at a time per conversation:** `Conversation::begin_turn` returns a `Turn` that holds
+  the turn lock from the idle check (#665, per conversation) to `Turn::finish`; the agent works on
+  a copy that `finish` stores — safe because only a `Turn` writes (the fields are private).
+  `GET /ai/conversation` reads the committed messages (`messages()`) and never waits for a running
+  turn (a page load must not hang behind a 60-s turn).
+- **Clear empties the conversation in place and bumps its generation**: a turn still running
+  drops its messages at `finish` (they never come back), and the next turn still waits for it —
+  never remove the entry (a fresh one would let two turns of one browser run at once).
+  `/ai/clear` reads its body itself, so no body / no content type = the same 422 as `{}`.
+- **Rollout:** a page still running the old WASM after a deploy gets 422 on chat / clear until it
+  reloads (no fallback, on purpose).
 - **Logs:** the spawned turn runs in the `ai_chat{conversation=<first 8 chars>}` span, so every
   agent line carries it (a `tokio::spawn` does not inherit the request span); start, idle clear,
-  eviction and clear log INFO with the same prefix.
+  eviction and clear log INFO (a dropped turn after a clear too).
 - **Tests:** `router/ai_conversation_tests.rs` (isolation, clear, two concurrent turns, 422) and
   `ai-conversation-per-browser.spec.ts` (two browser contexts, reload, clear). Tests that seed a
-  conversation go through `state.ai_conversations().get_or_create(&id)`.
+  conversation go through `state.ai_conversations().get_or_create(&id)` + `Conversation::seed` (test seam).

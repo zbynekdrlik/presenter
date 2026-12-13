@@ -591,15 +591,17 @@ async fn drive_idle_clear_scenario(
 
     let id = crate::ai::conversations::ConversationId::parse(IDLE_TEST_CONVERSATION).unwrap();
     let conversation = state.ai_conversations().get_or_create(&id).await;
-    conversation.messages.write().await.push(ChatMessage {
+    let stale = ChatMessage {
         role: "user".to_string(),
         content: Some(stale_content.to_string()),
         tool_calls: None,
         tool_call_id: None,
         name: None,
         preview: None,
-    });
-    *conversation.last_activity.write().await = Some(SystemTime::now() - age_ago);
+    };
+    conversation
+        .seed(vec![stale], SystemTime::now() - age_ago)
+        .await;
 
     let app = build_router(state.clone());
     let response = app
@@ -623,8 +625,7 @@ async fn drive_idle_clear_scenario(
         .await
         .unwrap();
 
-    let messages = conversation.messages.read().await.clone();
-    messages
+    conversation.messages().await
 }
 
 #[tokio::test]

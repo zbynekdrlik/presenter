@@ -233,3 +233,53 @@ async fn an_unknown_conversation_reads_as_empty() {
     assert_eq!(status, StatusCode::OK);
     assert!(seen.is_empty());
 }
+
+/// Clear while a turn is still running: the turn's messages never come back
+/// (they used to be written back over the cleared conversation).
+#[tokio::test]
+async fn a_clear_during_a_running_turn_stays_cleared() {
+    let (state, mock) = state_with_backend("hotovo", Duration::from_millis(500)).await;
+    let chat = tokio::spawn({
+        let state = state.clone();
+        async move {
+            post_chat(
+                &state,
+                serde_json::json!({"message": "slow one", "conversationId": ID_A}),
+            )
+            .await
+        }
+    });
+    // The turn is running once its call reached the backend.
+    while mock.received_requests().await.unwrap().is_empty() {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert_eq!(
+        post_clear(&state, serde_json::json!({"conversationId": ID_A})).await,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(chat.await.unwrap(), StatusCode::OK);
+
+    let (_, seen) = user_messages(&state, &format!("?conversationId={ID_A}")).await;
+    assert!(
+        seen.is_empty(),
+        "the cleared conversation stays empty: {seen:?}"
+    );
+}
+
+/// `/ai/clear` with no body or content type is the same 422 as `{}`.
+#[tokio::test]
+async fn a_clear_without_a_body_is_422() {
+    let (state, _mock) = state_with_backend("hotovo", Duration::ZERO).await;
+    let status = build_router(state.clone())
+        .oneshot(
+            Request::builder()
+                .method(Method::POST)
+                .uri("/ai/clear")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap()
+        .status();
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+}

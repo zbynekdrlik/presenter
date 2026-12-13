@@ -1,8 +1,8 @@
 use super::integrations::extract_actor;
 use super::AppError;
 use crate::ai::agent::ProgressEvent;
-use crate::ai::conversations::{Conversation, ConversationId};
-use crate::ai::{AiAgentError, AiSettings, ChatMessage, ToolAction, AI_SETTINGS_KEY};
+use crate::ai::conversations::ConversationId;
+use crate::ai::{AiAgentError, AiSettings, ToolAction, AI_SETTINGS_KEY};
 use crate::state::AppState;
 use axum::extract::{Query, State};
 use axum::http::{HeaderMap, StatusCode};
@@ -13,7 +13,7 @@ use presenter_persistence::SettingsAuditSource;
 use serde::{Deserialize, Serialize};
 use std::convert::Infallible;
 use std::time::{Duration, SystemTime};
-use tracing::{error, info, info_span, instrument, warn, Instrument};
+use tracing::{error, info_span, instrument, warn, Instrument};
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -130,9 +130,12 @@ pub(super) async fn chat(
     let agent_handle = tokio::spawn(
         async move {
             // #1076: one turn at a time per conversation — a second turn
-            // waits here, so no turn's messages are lost.
-            let _turn = conversation.turn.lock().await;
-            let mut messages = begin_turn(&conversation).await;
+            // waits here, so no turn's messages are lost. #665: a conversation
+            // idle past the window is cleared first.
+            let window = idle_clear_window();
+            let (turn, mut messages) = conversation
+                .begin_turn(|last| should_idle_clear(last, SystemTime::now(), window))
+                .await;
             let result = crate::ai::agent::run_agent(
                 &message,
                 &mut messages,
@@ -141,11 +144,7 @@ pub(super) async fn chat(
                 Some(tx),
             )
             .await;
-            *conversation.messages.write().await = messages;
-            // Re-stamp activity now that the turn actually finished — a long
-            // turn followed by a pause must not be treated as idle from the
-            // moment it STARTED (#665 review finding).
-            *conversation.last_activity.write().await = Some(SystemTime::now());
+            turn.finish(messages).await;
             result
         }
         .instrument(span),
@@ -198,25 +197,6 @@ pub(super) async fn chat(
     Ok(Sse::new(stream))
 }
 
-/// Start a turn of `conversation` (the caller holds its `turn` lock): clear
-/// it when it has gone idle (#665), stamp the activity, and return the
-/// messages the agent works on. Only the turn holder writes the conversation,
-/// so storing that copy back at the end of the turn loses nothing (#1076).
-async fn begin_turn(conversation: &Conversation) -> Vec<ChatMessage> {
-    let now = SystemTime::now();
-    let mut last_activity = conversation.last_activity.write().await;
-    let mut messages = conversation.messages.write().await;
-    if should_idle_clear(*last_activity, now, idle_clear_window()) {
-        info!(
-            dropped = messages.len(),
-            "AI conversation idle-cleared before the new turn"
-        );
-        messages.clear();
-    }
-    *last_activity = Some(now);
-    messages.clone()
-}
-
 // ── Conversation history ──
 
 #[derive(Debug, Serialize)]
@@ -244,7 +224,7 @@ pub(super) async fn get_conversation(
     // A conversation the server does not have (new browser, evicted, cleared)
     // reads as empty. The committed messages never wait for a running turn.
     let messages = match state.ai_conversations().get(&id).await {
-        Some(conversation) => conversation.messages.read().await.clone(),
+        Some(conversation) => conversation.messages().await,
         None => Vec::new(),
     };
     let mut display_messages = Vec::new();
@@ -436,10 +416,15 @@ pub(super) async fn update_settings(
 #[instrument(skip_all)]
 pub(super) async fn clear_conversation(
     State(state): State<AppState>,
-    Json(payload): Json<ConversationRef>,
+    body: axum::body::Bytes,
 ) -> Result<StatusCode, AppError> {
+    // Read the body ourselves: a missing body / content type is the same
+    // "no conversationId" 422 as `{}`, never axum's 415.
+    let payload: ConversationRef = serde_json::from_slice(&body).unwrap_or(ConversationRef {
+        conversation_id: None,
+    });
     let id = required_conversation_id(payload.conversation_id.as_deref())?;
-    state.ai_conversations().remove(&id).await;
+    state.ai_conversations().clear(&id).await;
     Ok(StatusCode::NO_CONTENT)
 }
 
