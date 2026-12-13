@@ -23,6 +23,7 @@ mod doh;
 mod guard;
 mod keeper;
 mod listener;
+mod proxy;
 mod status;
 mod store;
 mod supervise;
@@ -94,8 +95,8 @@ pub fn with_status(app: Router, https: Option<&Https>) -> Router {
     }
 }
 
-/// Start serving `app` (the MAIN router, with its status) on `ip`, in tasks of
-/// their own. Returns at once.
+/// Start serving `app` (the MAIN router, with its status) on `ip` (or the
+/// configured bind address, #1078), in tasks of their own. Returns at once.
 pub fn spawn(https: Option<Https>, ip: IpAddr, app: Router) {
     let Some(Https { status, config }) = https else {
         tracing::info!(target: LOG_TARGET, "no local HTTPS ({} unset)", config::NAME_VAR);
@@ -105,9 +106,29 @@ pub fn spawn(https: Option<Https>, ip: IpAddr, app: Router) {
         return;
     };
     let client = client(&config);
-    let addr = SocketAddr::new(ip, config.port);
+    let addr = SocketAddr::new(config.bind.unwrap_or(ip), config.port);
+    if let Some(warning) = front_warning(addr, config.proxy) {
+        tracing::warn!(target: LOG_TARGET, %addr, warning);
+    }
     let open = Box::new(move || TcpListener::bind(addr));
     start(&config, open, app, status, client);
+}
+
+/// A bind address and PROXY setting that do not fit together (#1078).
+fn front_warning(addr: SocketAddr, proxy: proxy::ProxyProtocol) -> Option<&'static str> {
+    match (proxy, addr.ip().is_loopback()) {
+        // Anyone who reaches the port could name any client address.
+        (proxy::ProxyProtocol::V2, false) => Some(
+            "PROXY protocol on an address the network reaches: anyone there can name any \
+             client address; bind it to loopback (PRESENTER_TLS_BIND)",
+        ),
+        // Only a proxy reaches it, and every client would look like the tunnel.
+        (proxy::ProxyProtocol::Off, true) => Some(
+            "HTTPS on loopback without the PROXY protocol: every client looks like the \
+             tunnel (127.0.0.1); set PRESENTER_TLS_PROXY_PROTOCOL=v2 behind a proxy",
+        ),
+        _ => None,
+    }
 }
 
 /// The ACME client; `None` without a DNS token (the stored certificate is
@@ -166,6 +187,8 @@ fn start(
         slot,
         status: status.clone(),
         bind_retry: listener::BIND_RETRY,
+        proxy: config.proxy,
+        header_timeout: listener::HEADER_TIMEOUT,
     });
     let make_listener = move || {
         let https = https.clone();

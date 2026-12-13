@@ -1,6 +1,7 @@
 ---
 paths:
   - "crates/presenter-server/src/https/**"
+  - ".github/workflows/deploy-site.yml"
   - "crates/presenter-server/src/main.rs"
   - "crates/presenter-server/src/panic_policy.rs"
   - ".cargo/config.toml"
@@ -28,7 +29,22 @@ tunnel. Runbook (activation, checks, ROLLBACK): `docs/cloudflare-tunnel-setup.md
 - **443 answers ONE name.** `CertSlot` gives a certificate only for that exact SNI (none, or another name,
   fails the handshake), then `guard` wants exactly one `Host` with it (421). `Listener` adds the guard
   itself, outermost, so the 404 fallback is covered too.
-- **No proxy sits in front of 443.** The guard removes `cf-*`, `x-forwarded-*`, `forwarded`, `x-real-ip`,
+- **Only a TCP pass-through may sit in front of the port** (#1078, owner 13.12.2026, dcontroller#247):
+  dcontroller's HAProxy owns 443 in `mode tcp` and routes by SNI; nothing is decrypted, presenter keeps
+  its certificate, ACME, guard and one-name rule. Presenter then binds `127.0.0.1:4443`
+  (`PRESENTER_TLS_BIND` / `PRESENTER_TLS_PORT`) with `PRESENTER_TLS_PROXY_PROTOCOL=v2`: `proxy::PeerAcceptor`
+  reads the PROXY v2 header BEFORE the TLS handshake (exactly its bytes, parsed by `ppp`) and REQUIRES it
+  (none, a broken one or none within `HEADER_TIMEOUT` = closed + the gated WARN). Its source becomes the
+  connection's `ConnectInfo<SocketAddr>`, so the request log, #793, #1062 and every per-peer handler see
+  the LAN client, never "loopback = the tunnel"; a `LOCAL` header (HAProxy's check) keeps the socket
+  peer. Without `v2` the acceptor sets the socket peer, as before. `ConnectInfo` comes ONLY from the
+  acceptor (the app is served with `into_make_service()`): never add `into_make_service_with_connect_info`
+  back here, its peer would be the proxy. The acceptor logs every refused connection with the client
+  it knows (a handshake that fails after a good header names the client); the server's own
+  `accept_error_handler` logs only a failed `accept()` (no peer). A v2 header on an address the network
+  reaches = WARN at start (anyone could name any client). The deploy writes the three keys from the
+  site variables `SNV_TLS_PORT/BIND/PROXY_PROTOCOL` (`PP_…`); unset = presenter itself on 443.
+- **No HTTP proxy sits in front.** The guard removes `cf-*`, `x-forwarded-*`, `forwarded`, `x-real-ip`,
   `x-client-ip`, `true-client-ip` and `cdn-loop`, and marks the request `DirectHttps`. With that mark
   `access_identity` never counts the request as the tunnel's, not even from loopback. A new proxy header
   the app starts to read must be in that list. Port 80 keeps its #793 rule; never run the guard there.

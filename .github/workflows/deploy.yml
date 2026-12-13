@@ -162,6 +162,11 @@ jobs:
       # #1011: local HTTPS on 443, off while the repository variable SNV_TLS_NAME is unset.
       tls_name: ${{ vars.SNV_TLS_NAME }}
       acme_directory: ${{ vars.SNV_ACME_DIRECTORY }}
+      # #1078: behind dcontroller's SNI proxy on 443 (127.0.0.1:4443 + PROXY v2); all three
+      # unset = presenter itself on 443 as before. Set together, coordinated with dcontroller.
+      tls_port: ${{ vars.SNV_TLS_PORT }}
+      tls_bind: ${{ vars.SNV_TLS_BIND }}
+      tls_proxy_protocol: ${{ vars.SNV_TLS_PROXY_PROTOCOL }}
       # #538: SNV's stage TVs open SNV itself; #555: SNV pulls songs from PP over tailscale.
       stage_url: ${{ vars.PROD_STAGE_URL || 'http://10.77.9.25/stage' }}
       sync_peer_url: http://100.101.72.101

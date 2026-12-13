@@ -75,6 +75,9 @@ qrcode = { version = "0.14", default-features = false, features = ["svg"] }
 # in the lock through reqwest / tungstenite, never a second crypto library).
 axum-server = { version = "0.9.2", default-features = false, features = ["tls-rustls-no-provider"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+# #1078: PROXY protocol v2 in front of the local HTTPS (dcontroller's HAProxy
+# `mode tcp` on 443). Apache-2.0, only dependency thiserror 1 (already locked).
+ppp = "2.3"
 # #1011: the ACME protocol (Let's Encrypt), over our reqwest client (its own
 # hyper client has no time-outs and pulls in a second TLS stack); rcgen = the
 # key + CSR, time + x509-parser = the renewal information (RFC 9773).

@@ -522,12 +522,16 @@ class PpReleaseTest(unittest.TestCase):
     def test_local_https_is_off_unless_the_sites_variable_is_set(self) -> None:
         """#1011: SNV and PP each have their own variable; PRBA and dev have none."""
         declared = load(SITE)[True]["workflow_call"]["inputs"]
-        for name in ("tls_name", "acme_directory"):
+        for name in ("tls_name", "acme_directory", "tls_port", "tls_bind", "tls_proxy_protocol"):
             self.assertIs(declared[name]["required"], False)
             self.assertEqual(declared[name]["default"], "")
+            self.assertNotIn(name, call_inputs("deploy-prba"))
         self.assertEqual(call_inputs("deploy")["tls_name"], "${{ vars.SNV_TLS_NAME }}")
         self.assertEqual(pp_inputs()["tls_name"], "${{ vars.PP_TLS_NAME }}")
-        self.assertNotIn("tls_name", call_inputs("deploy-prba"))
+        # #1078: behind dcontroller's SNI proxy only once the site's variables are set.
+        for name in ("port", "bind", "proxy_protocol"):
+            self.assertEqual(call_inputs("deploy")[f"tls_{name}"], f"${{{{ vars.SNV_TLS_{name.upper()} }}}}")
+            self.assertEqual(pp_inputs()[f"tls_{name}"], f"${{{{ vars.PP_TLS_{name.upper()} }}}}")
         units = ROOT / "scripts/deploy"
         unit = (units / "presenter.service").read_text(encoding="utf-8")
         self.assertIn("EnvironmentFile=-/etc/presenter/tls.env", unit_values_lines(unit))
@@ -575,7 +579,22 @@ class PpReleaseTest(unittest.TestCase):
             self.assertEqual(done.returncode, 0, "a missing token never fails the deploy")
             self.assertIn("::warning::PRESENTER_ACME_DNS_TOKEN is not set", done.stdout)
             self.assertEqual(env_file.read_text(encoding="utf-8"), "PRESENTER_TLS_NAME=app.example.org\n# end of tls.env\n")
-            for bad in ({"TLS_NAME": "a.org\nEVIL=1"}, {**name, "ACME_DNS_TOKEN": f"{token}\nEVIL=1"},
+            # #1078: behind dcontroller's SNI proxy.
+            proxied = {"TLS_PORT": "4443", "TLS_BIND": "127.0.0.1", "TLS_PROXY_PROTOCOL": "v2"}
+            done = run({**name, **proxied})
+            self.assertEqual(done.returncode, 0, done.stderr)
+            self.assertEqual(env_file.read_text(encoding="utf-8").splitlines(), [
+                "PRESENTER_TLS_NAME=app.example.org",
+                "PRESENTER_TLS_PORT=4443",
+                "PRESENTER_TLS_BIND=127.0.0.1",
+                "PRESENTER_TLS_PROXY_PROTOCOL=v2",
+                "# end of tls.env",
+            ])
+            self.assertIn("port=4443 bind=127.0.0.1 proxy=v2", done.stdout)
+            self.assertEqual(run(name).returncode, 0)
+            for bad in ({**name, "TLS_PORT": "4443\nEVIL=1"}, {**name, "TLS_BIND": "127.0.0.1 x"},
+                        {**name, "TLS_PROXY_PROTOCOL": "v1"}, {**name, "TLS_PROXY_PROTOCOL": "v2\nEVIL=1"},
+                        {"TLS_NAME": "a.org\nEVIL=1"}, {**name, "ACME_DNS_TOKEN": f"{token}\nEVIL=1"},
                         {**name, "ACME_CONTACT": "a@b.c d"}, {**name, "ACME_DIRECTORY": "https://x/\nEVIL=1"}):
                 done = run(bad)
                 self.assertEqual(done.returncode, 1, bad)

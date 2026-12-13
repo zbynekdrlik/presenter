@@ -9,10 +9,12 @@
 //! - No write and no WebSocket upgrade from another site's page, else 403. A
 //!   WebSocket upgrade is outside the browser's CORS rules, so it is checked
 //!   here; the app has no CORS layer, so no other origin has a reason to call.
-//! - Everything a proxy could have set is removed. There is no proxy in front
-//!   of this listener, so such a header can only come from the client itself.
-//!   The client address is the socket peer, no Access token is ever read, and
-//!   LAN/WAN is "local".
+//! - Everything an HTTP proxy could have set is removed. Only a TCP
+//!   pass-through may sit in front of this listener (#1078: dcontroller's SNI
+//!   proxy), which adds no header, so such a header can only come from the
+//!   client itself. The client address is the connection's `ConnectInfo`, set
+//!   by `proxy::PeerAcceptor` (the socket peer, or the PROXY v2 header's
+//!   source); no Access token is ever read, and LAN/WAN is "local".
 
 use std::sync::Arc;
 

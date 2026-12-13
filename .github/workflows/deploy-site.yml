@@ -77,6 +77,21 @@ on:
         type: string
         required: false
         default: ""
+      tls_port:
+        description: "#1078: the local HTTPS port (PRESENTER_TLS_PORT); empty = 443"
+        type: string
+        required: false
+        default: ""
+      tls_bind:
+        description: "#1078: the address the local HTTPS port binds (PRESENTER_TLS_BIND); empty = the main port's address. 127.0.0.1 behind dcontroller's SNI proxy"
+        type: string
+        required: false
+        default: ""
+      tls_proxy_protocol:
+        description: "#1078: v2 = every HTTPS connection starts with a PROXY protocol v2 header (PRESENTER_TLS_PROXY_PROTOCOL), behind dcontroller's SNI proxy; empty = none"
+        type: string
+        required: false
+        default: ""
       stage_url:
         description: "#538: the URL the site's stage TVs open (PRESENTER_ANDROID_STAGE_URL); a hardware site needs one"
         type: string
@@ -700,6 +715,9 @@ jobs:
         env:
           TLS_NAME: ${{ inputs.tls_name }}
           ACME_DIRECTORY: ${{ inputs.acme_directory }}
+          TLS_PORT: ${{ inputs.tls_port }}
+          TLS_BIND: ${{ inputs.tls_bind }}
+          TLS_PROXY_PROTOCOL: ${{ inputs.tls_proxy_protocol }}
           ACME_CONTACT: ${{ vars.PRESENTER_ACME_CONTACT }}
           ACME_DNS_TOKEN: ${{ secrets.PRESENTER_ACME_DNS_TOKEN }}
         run: |
@@ -708,18 +726,24 @@ jobs:
           if [ -n "$TLS_NAME" ]; then
             case "$TLS_NAME" in *[!a-z0-9.-]*) echo "::error::tls_name must be a lowercase host name"; exit 1 ;; esac
             case "$ACME_DIRECTORY" in *[!A-Za-z0-9:/._-]*) echo "::error::acme_directory must be a plain URL"; exit 1 ;; esac
+            case "$TLS_PORT" in *[!0-9]*) echo "::error::tls_port must be a port number"; exit 1 ;; esac
+            case "$TLS_BIND" in *[!0-9A-Fa-f.:]*) echo "::error::tls_bind must be an IP address"; exit 1 ;; esac
+            case "$TLS_PROXY_PROTOCOL" in ""|v2) ;; *) echo "::error::tls_proxy_protocol must be v2 or empty"; exit 1 ;; esac
             case "$ACME_CONTACT" in *[!A-Za-z0-9@.+_-]*) echo "::error::PRESENTER_ACME_CONTACT must be one e-mail address"; exit 1 ;; esac
             case "$ACME_DNS_TOKEN" in *[!A-Za-z0-9_-]*) echo "::error::PRESENTER_ACME_DNS_TOKEN holds a character no token has"; exit 1 ;; esac
             ssh deploy-target "sudo install -d -m 755 ${{ env.ETC_DIR }}"
             {
               printf 'PRESENTER_TLS_NAME=%s\n' "$TLS_NAME"
               [ -z "$ACME_DIRECTORY" ] || printf 'PRESENTER_ACME_DIRECTORY=%s\n' "$ACME_DIRECTORY"
+              [ -z "$TLS_PORT" ] || printf 'PRESENTER_TLS_PORT=%s\n' "$TLS_PORT"
+              [ -z "$TLS_BIND" ] || printf 'PRESENTER_TLS_BIND=%s\n' "$TLS_BIND"
+              [ -z "$TLS_PROXY_PROTOCOL" ] || printf 'PRESENTER_TLS_PROXY_PROTOCOL=%s\n' "$TLS_PROXY_PROTOCOL"
               [ -z "$ACME_CONTACT" ] || printf 'PRESENTER_ACME_CONTACT=%s\n' "$ACME_CONTACT"
               [ -z "$ACME_DNS_TOKEN" ] || printf 'PRESENTER_ACME_DNS_TOKEN=%s\n' "$ACME_DNS_TOKEN"
               echo "# end of tls.env"
             } | ssh deploy-target "sudo sh -c 'umask 077; new=$SECRET_FILE.new; trap \"rm -f \$new\" EXIT; trap \"exit 1\" HUP INT TERM; rm -f \$new; cat > \$new && test \"\$(tail -n 1 \$new)\" = \"# end of tls.env\" && mv -f \$new $SECRET_FILE'"
             [ -n "$ACME_DNS_TOKEN" ] || echo "::warning::PRESENTER_ACME_DNS_TOKEN is not set: local HTTPS gets and renews no certificate"
-            echo "Local HTTPS for $TLS_NAME written to $SECRET_FILE (0600 root-only): token=${ACME_DNS_TOKEN:+set}"
+            echo "Local HTTPS for $TLS_NAME written to $SECRET_FILE (0600 root-only): token=${ACME_DNS_TOKEN:+set} port=${TLS_PORT:-443} bind=${TLS_BIND:-default} proxy=${TLS_PROXY_PROTOCOL:-none}"
           else
             ssh deploy-target "sudo rm -f $SECRET_FILE"
             echo "No local HTTPS on this site; any stale $SECRET_FILE removed"

@@ -4,7 +4,6 @@
 
 use std::io;
 use std::net::{SocketAddr, TcpListener};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -13,12 +12,16 @@ use axum_server::accept::{TcpConfigAcceptor, TcpKeepaliveConfig, TcpSocketConfig
 use axum_server::tls_rustls::{RustlsAcceptor, RustlsConfig};
 
 use super::cert::{server_config, CertSlot};
+use super::proxy::{log_refused, PeerAcceptor, ProxyProtocol};
 use super::status::HttpsStatus;
 use super::{guard, LOG_TARGET};
 use crate::listen::should_log_event;
 
 /// The pause before a taken port is tried again.
 pub(super) const BIND_RETRY: Duration = Duration::from_secs(60);
+/// How long a connection may take to send its PROXY header (#1078). The proxy
+/// sends it with the connection, so this only ends one that never will.
+pub(super) const HEADER_TIMEOUT: Duration = Duration::from_secs(5);
 /// A client that vanished (a tablet out of Wi-Fi reach) is noticed after about
 /// `KEEPALIVE_IDLE` + 3 probes, so its connection does not stay open for good.
 const KEEPALIVE_IDLE: Duration = Duration::from_secs(60);
@@ -36,6 +39,9 @@ pub(super) struct Listener {
     pub(super) slot: Arc<CertSlot>,
     pub(super) status: HttpsStatus,
     pub(super) bind_retry: Duration,
+    /// Whether a PROXY protocol v2 header comes first (#1078).
+    pub(super) proxy: ProxyProtocol,
+    pub(super) header_timeout: Duration,
 }
 
 impl Listener {
@@ -72,30 +78,34 @@ impl Listener {
                 .interval(KEEPALIVE_INTERVAL)
                 .retries(KEEPALIVE_PROBES),
         );
-        let acceptor = RustlsAcceptor::new(RustlsConfig::from_config(tls))
+        let tls = RustlsAcceptor::new(RustlsConfig::from_config(tls))
             .acceptor(TcpConfigAcceptor::new(tcp));
-        let refused = AtomicU64::new(0);
+        let refused = Arc::default();
+        let acceptor = PeerAcceptor {
+            inner: tls,
+            proxy: self.proxy,
+            header_timeout: self.header_timeout,
+            refused: Arc::clone(&refused),
+        };
+        // The acceptor logs every connection it does not serve, with the
+        // client's address; only a failed accept() of the socket itself
+        // (no peer) is left for this handler.
         let server = axum_server::from_tcp(socket)?
             .acceptor(acceptor)
-            .accept_error_handler(move |peer, error| log_refused(&refused, peer, error));
+            .accept_error_handler(move |peer: Option<&SocketAddr>, error| {
+                if peer.is_none() {
+                    log_refused(&refused, None, error);
+                }
+            });
         self.status.set_listening(Ok(()));
         *failures = 0;
-        tracing::info!(target: LOG_TARGET, %addr, name = %self.name, "HTTPS is served on the local network");
+        tracing::info!(
+            target: LOG_TARGET, %addr, name = %self.name, proxy_protocol = self.proxy.as_str(),
+            "HTTPS is served on the local network"
+        );
+        // `ConnectInfo<SocketAddr>` comes from the acceptor (the PROXY
+        // header's client, or the socket peer).
         let app = guard::guarded(self.app.clone(), &self.name);
-        server
-            .serve(app.into_make_service_with_connect_info::<SocketAddr>())
-            .await
-    }
-}
-
-/// A handshake that failed is the only trace an old device leaves here. Any
-/// client can cause one, so the log is gated (#484).
-fn log_refused(refused: &AtomicU64, peer: Option<&SocketAddr>, error: &io::Error) {
-    let count = refused.fetch_add(1, Ordering::Relaxed) + 1;
-    let peer = peer.map_or_else(|| "-".to_string(), |peer| peer.ip().to_string());
-    if should_log_event(count) {
-        tracing::warn!(target: LOG_TARGET, %peer, %error, count, "an HTTPS connection was not accepted");
-    } else {
-        tracing::debug!(target: LOG_TARGET, %peer, %error, count, "an HTTPS connection was not accepted");
+        server.serve(app.into_make_service()).await
     }
 }

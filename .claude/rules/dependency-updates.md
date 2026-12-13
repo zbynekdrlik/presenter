@@ -27,3 +27,9 @@ paths:
 - quick-xml 0.42 API: `local_name().as_ref()` is `&str`; `BytesText/BytesRef::decode()`
   became `xml10_content()`; `Attribute::unescape_value()` became
   `normalized_value(XmlVersion::Implicit1_0)` (the old name is a deprecated alias of it).
+- **Adding a NEW crate can flip unrelated `windows-sys` edges in the lock** (#1078, cargo 1.99): the
+  resolve for `ppp` re-pointed eight `windows-sys 0.59` edges to `0.61` (errno, rustix, tempfile …),
+  even with `cargo metadata --offline`. Keep the lock minimal by hand: restore the committed lock,
+  insert the new `[[package]]` entry (name, version, source, checksum, dependencies copied from the
+  resolved diff) and its name in the consumer's `dependencies`, then prove it with
+  `cargo metadata --format-version 1 --offline --locked > /dev/null` (fails if the lock is incomplete).

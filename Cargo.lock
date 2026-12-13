@@ -3791,6 +3791,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "439ee305def115ba05938db6eb1644ff94165c5ab5e9420d1c1bcedbba909391"
 
 [[package]]
+name = "ppp"
+version = "2.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1a7a2049cd2570bd67bf0228e86bf850f8ceb5190a345c471d03a909da6049e0"
+dependencies = [
+ "thiserror 1.0.69",
+]
+
+[[package]]
 name = "ppv-lite86"
 version = "0.2.21"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3801,7 +3810,7 @@ dependencies = [
 
 [[package]]
 name = "presenter-bible"
-version = "0.4.440"
+version = "0.4.441"
 dependencies = [
  "anyhow",
  "presenter-core",
@@ -3820,7 +3829,7 @@ dependencies = [
 
 [[package]]
 name = "presenter-core"
-version = "0.4.440"
+version = "0.4.441"
 dependencies = [
  "anyhow",
  "chrono",
@@ -3838,7 +3847,7 @@ dependencies = [
 
 [[package]]
 name = "presenter-importer"
-version = "0.4.440"
+version = "0.4.441"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -3860,7 +3869,7 @@ dependencies = [
 
 [[package]]
 name = "presenter-migration"
-version = "0.4.440"
+version = "0.4.441"
 dependencies = [
  "async-trait",
  "chrono",
@@ -3876,7 +3885,7 @@ dependencies = [
 
 [[package]]
 name = "presenter-ndi"
-version = "0.4.440"
+version = "0.4.441"
 dependencies = [
  "anyhow",
  "axum",
@@ -3901,7 +3910,7 @@ dependencies = [
 
 [[package]]
 name = "presenter-persistence"
-version = "0.4.440"
+version = "0.4.441"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -3922,7 +3931,7 @@ dependencies = [
 
 [[package]]
 name = "presenter-server"
-version = "0.4.440"
+version = "0.4.441"
 dependencies = [
  "anyhow",
  "async-stream",
@@ -3941,6 +3950,7 @@ dependencies = [
  "instant-acme",
  "jsonwebtoken",
  "leptos",
+ "ppp",
  "presenter-bible",
  "presenter-core",
  "presenter-importer",
