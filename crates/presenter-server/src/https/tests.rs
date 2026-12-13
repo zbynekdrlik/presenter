@@ -615,10 +615,12 @@ async fn behind_the_proxy_the_app_sees_the_client_the_header_names() {
     let local = v2_header(Command::Local, "192.0.2.10:51000");
     let (status, client) = proxied_request(&site, &capture, &local).await;
     assert_eq!((status, client.as_str()), (200, r#""127.0.0.1""#));
-    // A spoofed header after the PROXY header changes nothing (the guard).
+    // Behind a LOCAL header the peer is loopback, which on port 80 means the
+    // tunnel: a spoofed header still changes nothing, because the guard
+    // removes it before the address is read.
     let mut stream = site
         .client()
-        .connect_after(site.addr, NAME, &header)
+        .connect_after(site.addr, NAME, &local)
         .await
         .expect("a handshake");
     send(
@@ -629,7 +631,7 @@ async fn behind_the_proxy_the_app_sees_the_client_the_header_names() {
     let _ = stream.read_to_string(&mut String::new()).await;
     let spans = capture.spans("tower_http::trace::make_span");
     let last = spans.last().expect("a request span");
-    assert_eq!(last.field("client_ip"), Some(r#""192.0.2.10""#));
+    assert_eq!(last.field("client_ip"), Some(r#""127.0.0.1""#));
 }
 
 #[tokio::test]
@@ -657,7 +659,8 @@ async fn behind_the_proxy_a_connection_without_a_good_header_is_closed() {
     let mut byte = [0u8; 1];
     let read = tokio::time::timeout(Duration::from_secs(5), silent.read(&mut byte)).await;
     assert!(matches!(read, Ok(Ok(0)) | Ok(Err(_))), "closed: {read:?}");
-    // Each one is a gated WARN naming the socket's peer (no client known).
+    // Each one is logged (gated: WARN on the 1st, 2nd, 4th …) with the
+    // socket's peer (no client known).
     let peers = refused_peers(&capture);
     assert_eq!(peers.len(), 4, "{peers:?}");
     assert!(
@@ -692,4 +695,41 @@ async fn without_the_setting_a_proxy_header_is_never_read() {
         .await
         .is_err());
     assert!(site.client().connect(site.addr, NAME).await.is_ok());
+}
+
+#[tokio::test]
+async fn without_the_setting_a_failed_handshake_is_logged_once_with_the_socket_peer() {
+    let site = site().await;
+    let capture = crate::tracing_capture::Capture::install();
+    let client = site.client();
+    assert!(client.connect(site.addr, "evil.example.org").await.is_err());
+    for _ in 0..200 {
+        if !refused_peers(&capture).is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    // Give a second (double) line the time to show up.
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let peers = refused_peers(&capture);
+    assert_eq!(peers, ["127.0.0.1"], "exactly one line, the socket's peer");
+    let events = capture.events_with_message("an HTTPS connection was not accepted");
+    assert_eq!(events[0].level, tracing::Level::WARN);
+}
+
+#[test]
+fn a_bind_address_that_does_not_fit_the_proxy_setting_is_warned_about() {
+    let at = |ip: [u8; 4]| SocketAddr::from((ip, 4443));
+    let lan = at([0, 0, 0, 0]);
+    let loopback = at([127, 0, 0, 1]);
+    assert_eq!(front_warning(loopback, ProxyProtocol::V2), None);
+    assert_eq!(
+        front_warning(lan, ProxyProtocol::Off),
+        None,
+        "as before #1078"
+    );
+    let open = front_warning(lan, ProxyProtocol::V2).expect("a warning");
+    assert!(open.contains("any client address"), "{open}");
+    let blind = front_warning(loopback, ProxyProtocol::Off).expect("a warning");
+    assert!(blind.contains("looks like the tunnel"), "{blind}");
 }

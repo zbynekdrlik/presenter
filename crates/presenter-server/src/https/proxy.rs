@@ -17,16 +17,16 @@ use std::net::SocketAddr;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
-use std::task::{Context, Poll};
 use std::time::Duration;
 
 use axum::extract::ConnectInfo;
-use axum::http::Request;
+use axum::middleware::AddExtension;
+use axum::Extension;
 use axum_server::accept::Accept;
-use ppp::v2::{Addresses, Command, Header, PROTOCOL_PREFIX};
+use ppp::v2::{Addresses, Command, Header, Protocol, PROTOCOL_PREFIX};
 use tokio::io::{AsyncRead, AsyncReadExt};
 use tokio::net::TcpStream;
-use tower::Service;
+use tower::Layer;
 
 use super::LOG_TARGET;
 use crate::listen::should_log_event;
@@ -79,6 +79,9 @@ where
         .map_err(|error| invalid(format!("a broken PROXY header: {error}")))?;
     if header.command == Command::Local {
         return Ok(None);
+    }
+    if header.protocol == Protocol::Datagram {
+        return Err(invalid("a PROXY header for UDP".to_string()));
     }
     Ok(match header.addresses {
         Addresses::IPv4(ip) => Some(SocketAddr::from((ip.source_address, ip.source_port))),
@@ -144,56 +147,28 @@ where
     S: Send + 'static,
 {
     type Stream = A::Stream;
-    type Service = WithPeer<A::Service>;
+    type Service = AddExtension<A::Service, ConnectInfo<SocketAddr>>;
     type Future = Pin<Box<dyn Future<Output = io::Result<(A::Stream, Self::Service)>> + Send>>;
 
     fn accept(&self, mut stream: TcpStream, service: S) -> Self::Future {
         let this = self.clone();
         Box::pin(async move {
-            let socket = stream
-                .peer_addr()
-                .map_err(|error| this.refuse(None, error))?;
+            let socket = stream.peer_addr().map_err(|error| {
+                let error = io::Error::new(
+                    error.kind(),
+                    format!("the peer's address is unavailable: {error}"),
+                );
+                this.refuse(None, error)
+            })?;
             let peer = match this.peer(&mut stream, socket).await {
                 Ok(peer) => peer,
                 Err(error) => return Err(this.refuse(Some(socket), error)),
             };
             match this.inner.accept(stream, service).await {
-                Ok((stream, inner)) => Ok((
-                    stream,
-                    WithPeer {
-                        inner,
-                        peer: ConnectInfo(peer),
-                    },
-                )),
+                Ok((stream, inner)) => Ok((stream, Extension(ConnectInfo(peer)).layer(inner))),
                 Err(error) => Err(this.refuse(Some(peer), error)),
             }
         })
-    }
-}
-
-/// Gives every request of a connection its peer (what axum's
-/// `into_make_service_with_connect_info` does with the socket peer).
-#[derive(Clone)]
-pub(super) struct WithPeer<S> {
-    inner: S,
-    peer: ConnectInfo<SocketAddr>,
-}
-
-impl<S, B> Service<Request<B>> for WithPeer<S>
-where
-    S: Service<Request<B>>,
-{
-    type Response = S::Response;
-    type Error = S::Error;
-    type Future = S::Future;
-
-    fn poll_ready(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
-        self.inner.poll_ready(cx)
-    }
-
-    fn call(&mut self, mut request: Request<B>) -> Self::Future {
-        request.extensions_mut().insert(self.peer);
-        self.inner.call(request)
     }
 }
 
@@ -272,13 +247,19 @@ mod tests {
         hello.extend_from_slice(&[0; 40]);
         let mut wrong_version = good.clone();
         wrong_version[12] = 0x11;
+        // A real 2000-byte header (addresses + padding): only the cap refuses it.
         let mut too_long = good[..FIXED].to_vec();
         too_long[14..16].copy_from_slice(&2000u16.to_be_bytes());
+        too_long.extend_from_slice(&good[FIXED..]);
+        too_long.resize(FIXED + 2000, 0);
         let mut short_addresses = good[..FIXED].to_vec();
         short_addresses[15] = 4;
         short_addresses.extend_from_slice(&[0; 4]);
         let cut = &good[..good.len() - 1];
-        let cases: [(&str, &[u8]); 7] = [
+        let mut udp = good.clone();
+        udp[13] = 0x12;
+        let cases: [(&str, &[u8]); 8] = [
+            ("UDP", &udp),
             ("a v1 header", &v1),
             ("a TLS ClientHello", &hello),
             ("another version", &wrong_version),
@@ -291,6 +272,9 @@ mod tests {
             let (result, _) = read(bytes).await;
             let error = result.expect_err(what);
             assert_eq!(error.kind(), io::ErrorKind::InvalidData, "{what}: {error}");
+            if what == "too long" {
+                assert!(error.to_string().contains("2000 bytes"), "{error}");
+            }
         }
     }
 }

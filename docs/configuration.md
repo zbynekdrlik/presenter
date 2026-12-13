@@ -146,7 +146,7 @@ arrived complete (its last line is `# end of tls.env`).
 | --- | --- |
 | variable `SNV_TLS_NAME` / `PP_TLS_NAME` | `PRESENTER_TLS_NAME` (unset = off; PP stays unset until SNV is proven) |
 | variable `SNV_ACME_DIRECTORY` / `PP_ACME_DIRECTORY` | `PRESENTER_ACME_DIRECTORY` (optional) |
-| variables `SNV_TLS_PORT` / `SNV_TLS_BIND` / `SNV_TLS_PROXY_PROTOCOL` (and `PP_…`) | `PRESENTER_TLS_PORT` / `PRESENTER_TLS_BIND` / `PRESENTER_TLS_PROXY_PROTOCOL` (#1078, optional; all unset = presenter itself on 443). Set all three together (`4443`, `127.0.0.1`, `v2`) only in the switch coordinated with dcontroller: presenter's deploy first, then `dcontroller-sni` binds 443. |
+| variables `SNV_TLS_PORT` / `SNV_TLS_BIND` / `SNV_TLS_PROXY_PROTOCOL` (and `PP_…`) | `PRESENTER_TLS_PORT` / `PRESENTER_TLS_BIND` / `PRESENTER_TLS_PROXY_PROTOCOL` (#1078, optional; all unset = presenter itself on 443). Set all three together (`4443`, `127.0.0.1`, `v2`) only in the switch coordinated with dcontroller: presenter's deploy first, then `dcontroller-sni` binds 443. Rollback the other way round: `dcontroller-sni` releases 443 first, then the three variables are unset and presenter redeployed (while the proxy holds 443, presenter retries the taken port every minute and serves no HTTPS). |
 | variable `SNV_TLS_CHECK_ADDRESS` / `PP_TLS_CHECK_ADDRESS` | nothing on the host: the address at which the job `verify-https` (`verify-https-pp`) checks local HTTPS from the runner after the deploy. Set it once the router entry exists (unset = no check). |
 | variable `PRESENTER_ACME_CONTACT` | `PRESENTER_ACME_CONTACT` (optional) |
 | secret `PRESENTER_ACME_DNS_TOKEN` | the same name; missing → a warning, never a failed deploy |
