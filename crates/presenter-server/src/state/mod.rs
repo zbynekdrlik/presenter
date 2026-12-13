@@ -118,7 +118,6 @@ use crate::access::AccessIdentity;
 use crate::config::OscConfig;
 use crate::{
     ableset::AbleSetBridge,
-    ai::ChatMessage,
     android_stage::AndroidStageRegistry,
     config::ServerConfig,
     live::{LiveEvent, LiveHub},
@@ -133,7 +132,6 @@ use presenter_core::{
 };
 use presenter_persistence::{DatabaseSettings, Repository};
 use std::sync::{atomic::AtomicBool, atomic::Ordering, Arc};
-use std::time::SystemTime;
 use tokio::sync::RwLock;
 use tracing::instrument;
 
@@ -190,11 +188,9 @@ pub struct AppState {
     osc_bridge: OscBridge,
     ableset_bridge: AbleSetBridge,
     broadcast_live: Arc<AtomicBool>,
-    ai_conversation: Arc<RwLock<Vec<ChatMessage>>>,
-    /// Last time the shared AI conversation was touched by a `chat()` call
-    /// (#665) — drives idle auto-clear so it doesn't grow unbounded between
-    /// services. `None` until the first call.
-    ai_last_activity: Arc<RwLock<Option<SystemTime>>>,
+    /// The AI chat's conversations, one per browser (#1076), each with its
+    /// own #665 idle clear. `Arc` so every `AppState` clone shares them.
+    ai_conversations: Arc<crate::ai::conversations::AiConversations>,
     /// #760: per-`AppState` stale-while-revalidate cache of the `/healthz` AI
     /// verdict, so tab fan-out on the readiness probe never turns into a live
     /// `/models` request storm. `Arc` so every `AppState` clone shares ONE
@@ -413,8 +409,7 @@ impl AppState {
             osc_bridge,
             ableset_bridge,
             broadcast_live: Arc::new(AtomicBool::new(false)),
-            ai_conversation: Arc::new(RwLock::new(Vec::new())),
-            ai_last_activity: Arc::new(RwLock::new(None)),
+            ai_conversations: Arc::default(),
             ai_health_cache: Arc::new(crate::ai::health_cache::AiHealthCache::new(
                 crate::ai::health_cache::AI_HEALTH_TTL,
             )),
@@ -769,13 +764,9 @@ impl AppState {
         self.companion.server.is_running().await
     }
 
-    pub fn ai_conversation(&self) -> &Arc<RwLock<Vec<ChatMessage>>> {
-        &self.ai_conversation
-    }
-
-    /// Last-touched timestamp for idle auto-clear — see the field doc.
-    pub fn ai_last_activity(&self) -> &Arc<RwLock<Option<SystemTime>>> {
-        &self.ai_last_activity
+    /// The AI chat's per-browser conversations (#1076).
+    pub(crate) fn ai_conversations(&self) -> &crate::ai::conversations::AiConversations {
+        &self.ai_conversations
     }
 
     /// #760: the shared SWR cache backing the `/healthz` `ai` verdict.

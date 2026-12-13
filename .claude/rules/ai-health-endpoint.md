@@ -85,7 +85,8 @@ object so an EXTERNAL watchdog can detect it in minutes.
   shared `ai::redact::redact_proxy_output_line` (covers OpenRouter `sk-or-v1-` keys, #764;
   relocated from the deleted `proxy_output_relay` in #762) BEFORE it reaches
   `/healthz`/`/ai/status`. The three deploy gates fire ONE cheap real completion (`POST
-  /ai/chat` + `POST /ai/clear`) before the `/ai/status` read so a budget/credit/key outage is
+  /ai/chat` + `POST /ai/clear`, both with `conversationId: "deploy-ai-check"` — #1076, never an
+  operator's conversation) before the `/ai/status` read so a budget/credit/key outage is
   caught at deploy time, not only at first operator use — reusing the existing non-blocking
   `connected:false` `::error::`, no SSE parsing needed. The operator chip
   (`presenter-ui/components/ai_status.rs`) reads the flat `connected`/`error` fields directly

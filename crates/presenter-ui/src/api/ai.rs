@@ -100,7 +100,8 @@ pub async fn update_settings(settings: &UpdateAiSettings) -> Result<(), ApiError
 }
 
 pub async fn clear_conversation() -> Result<(), ApiError> {
-    super::post_no_content("/ai/clear", &serde_json::json!({})).await
+    let body = serde_json::json!({ "conversationId": conversation_id() });
+    super::post_no_content("/ai/clear", &body).await
 }
 
 pub async fn check_status() -> Result<AiStatusResponse, ApiError> {
@@ -108,5 +109,56 @@ pub async fn check_status() -> Result<AiStatusResponse, ApiError> {
 }
 
 pub async fn get_conversation() -> Result<ConversationResponse, ApiError> {
-    super::get_json("/ai/conversation").await
+    // The id is `[A-Za-z0-9_-]` only (`is_conversation_id`): nothing to encode.
+    super::get_json(&format!(
+        "/ai/conversation?conversationId={}",
+        conversation_id()
+    ))
+    .await
+}
+
+/// `localStorage` key of this browser's AI conversation id (#1076).
+const CONVERSATION_KEY: &str = "aiConversationId";
+
+thread_local! {
+    /// The id used when the browser cannot store one (private mode, blocked
+    /// site data): one conversation per page load.
+    static PAGE_CONVERSATION_ID: String = uuid::Uuid::new_v4().to_string();
+}
+
+/// This browser's AI conversation id (#1076): every browser has its OWN
+/// conversation on the server, so two people preparing presentations at the
+/// same time never see — or change — each other's turns. Kept in
+/// `localStorage` (a reload keeps the history); storage access never throws
+/// (`state::session`), and without storage the id lives as long as the page.
+pub fn conversation_id() -> String {
+    if let Some(id) = crate::state::session::get_persistent(CONVERSATION_KEY) {
+        if is_conversation_id(&id) {
+            return id;
+        }
+    }
+    let id = PAGE_CONVERSATION_ID.with(Clone::clone);
+    crate::state::session::set_persistent(CONVERSATION_KEY, &id);
+    id
+}
+
+/// The server's rule for an id: 8–64 characters of `[A-Za-z0-9_-]`.
+fn is_conversation_id(id: &str) -> bool {
+    (8..=64).contains(&id.len())
+        && id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_conversation_id;
+
+    #[test]
+    fn a_uuid_is_a_conversation_id_and_junk_is_not() {
+        assert!(is_conversation_id("0f8e9a2c-4b1d-4e7f-9a3b-1c2d3e4f5a6b"));
+        assert!(!is_conversation_id("short"));
+        assert!(!is_conversation_id("has space1"));
+        assert!(!is_conversation_id(&"a".repeat(65)));
+    }
 }

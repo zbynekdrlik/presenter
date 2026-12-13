@@ -501,7 +501,8 @@ async fn post_ai_chat_never_leaks_prompt_is_too_long_when_the_budget_is_exceeded
                 .uri("/ai/chat")
                 .header(axum::http::header::CONTENT_TYPE, "application/json")
                 .body(Body::from(
-                    serde_json::json!({"message": huge_message}).to_string(),
+                    serde_json::json!({"message": huge_message, "conversationId": "budget-test-1"})
+                        .to_string(),
                 ))
                 .unwrap(),
         )
@@ -545,17 +546,20 @@ fn text_response_body(text: &str) -> serde_json::Value {
     })
 }
 
+/// The conversation the idle-clear scenarios use (#1076: per browser).
+const IDLE_TEST_CONVERSATION: &str = "idle-test-0001";
+
 /// Build a router whose `/ai/chat` provider always replies with `reply`,
-/// seed `ai_conversation` with one message carrying `stale_content`, seed
-/// `ai_last_activity` to `age_ago` in the past, then POST a fresh message
-/// and drain the SSE response fully (so the spawned write-back task has
-/// genuinely finished) before returning the shared `AppState` for
-/// inspection.
+/// seed conversation [`IDLE_TEST_CONVERSATION`] with one message carrying
+/// `stale_content` and its last activity `age_ago` in the past, then POST a
+/// fresh message to it and drain the SSE response fully (so the spawned
+/// turn has genuinely finished) before returning that conversation's
+/// messages for inspection.
 async fn drive_idle_clear_scenario(
     stale_content: &str,
     age_ago: std::time::Duration,
     reply: &str,
-) -> crate::state::AppState {
+) -> Vec<crate::ai::ChatMessage> {
     use crate::ai::{ChatMessage, AI_SETTINGS_KEY};
     use crate::router::build_router;
     use crate::state::AppState;
@@ -585,7 +589,9 @@ async fn drive_idle_clear_scenario(
         .await
         .unwrap();
 
-    state.ai_conversation().write().await.push(ChatMessage {
+    let id = crate::ai::conversations::ConversationId::parse(IDLE_TEST_CONVERSATION).unwrap();
+    let conversation = state.ai_conversations().get_or_create(&id).await;
+    conversation.messages.write().await.push(ChatMessage {
         role: "user".to_string(),
         content: Some(stale_content.to_string()),
         tool_calls: None,
@@ -593,7 +599,7 @@ async fn drive_idle_clear_scenario(
         name: None,
         preview: None,
     });
-    *state.ai_last_activity().write().await = Some(SystemTime::now() - age_ago);
+    *conversation.last_activity.write().await = Some(SystemTime::now() - age_ago);
 
     let app = build_router(state.clone());
     let response = app
@@ -603,7 +609,11 @@ async fn drive_idle_clear_scenario(
                 .uri("/ai/chat")
                 .header(axum::http::header::CONTENT_TYPE, "application/json")
                 .body(Body::from(
-                    serde_json::json!({"message": "new question"}).to_string(),
+                    serde_json::json!({
+                        "message": "new question",
+                        "conversationId": IDLE_TEST_CONVERSATION,
+                    })
+                    .to_string(),
                 ))
                 .unwrap(),
         )
@@ -613,19 +623,19 @@ async fn drive_idle_clear_scenario(
         .await
         .unwrap();
 
-    state
+    let messages = conversation.messages.read().await.clone();
+    messages
 }
 
 #[tokio::test]
 async fn post_ai_chat_clears_a_conversation_that_has_gone_idle_past_the_window() {
-    let state = drive_idle_clear_scenario(
+    let conversation = drive_idle_clear_scenario(
         "STALE MESSAGE FROM AN HOUR AGO",
         Duration::from_secs(3600), // well past the 30-minute default window
         "sure, done",
     )
     .await;
 
-    let conversation = state.ai_conversation().read().await;
     assert!(
         conversation
             .iter()
@@ -642,14 +652,13 @@ async fn post_ai_chat_clears_a_conversation_that_has_gone_idle_past_the_window()
 
 #[tokio::test]
 async fn post_ai_chat_does_not_clear_a_conversation_that_is_still_fresh() {
-    let state = drive_idle_clear_scenario(
+    let conversation = drive_idle_clear_scenario(
         "RECENT MESSAGE FROM JUST NOW",
         Duration::from_secs(60), // well within the 30-minute default window
         "sure, done",
     )
     .await;
 
-    let conversation = state.ai_conversation().read().await;
     assert!(
         conversation
             .iter()

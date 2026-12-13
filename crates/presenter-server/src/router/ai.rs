@@ -1,9 +1,10 @@
 use super::integrations::extract_actor;
 use super::AppError;
 use crate::ai::agent::ProgressEvent;
-use crate::ai::{AiAgentError, AiSettings, ToolAction, AI_SETTINGS_KEY};
+use crate::ai::conversations::{Conversation, ConversationId};
+use crate::ai::{AiAgentError, AiSettings, ChatMessage, ToolAction, AI_SETTINGS_KEY};
 use crate::state::AppState;
-use axum::extract::State;
+use axum::extract::{Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::sse::{Event, Sse};
 use axum::response::IntoResponse;
@@ -12,20 +13,40 @@ use presenter_persistence::SettingsAuditSource;
 use serde::{Deserialize, Serialize};
 use std::convert::Infallible;
 use std::time::{Duration, SystemTime};
-use tracing::{error, instrument, warn};
+use tracing::{error, info, info_span, instrument, warn, Instrument};
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct ChatRequest {
     pub message: String,
+    /// The browser's own conversation (#1076); required.
+    #[serde(default)]
+    pub conversation_id: Option<String>,
 }
 
-/// Idle window after which the shared AI conversation is auto-cleared on the
-/// next `chat()` call, when `PRESENTER_AI_IDLE_CLEAR_MINUTES` is unset. A
-/// global conversation (one process, every operator/tab/session — see
-/// `AppState::ai_conversation`) left untouched between services shouldn't
-/// silently keep growing toward the next operator's very first question
-/// (#665).
+/// The conversation a `/ai/conversation` read or a `/ai/clear` names (#1076).
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct ConversationRef {
+    #[serde(default)]
+    pub conversation_id: Option<String>,
+}
+
+/// The request's conversation id, or 422: there is no shared conversation to
+/// fall back to (#1076 — a shared one let two people steer each other's
+/// presentations).
+fn required_conversation_id(raw: Option<&str>) -> Result<ConversationId, AppError> {
+    raw.and_then(ConversationId::parse).ok_or_else(|| {
+        AppError::unprocessable(
+            "conversationId is required: 8-64 characters of A-Z, a-z, 0-9, '-' or '_'",
+        )
+    })
+}
+
+/// Idle window after which a conversation is auto-cleared on its next
+/// `chat()` call, when `PRESENTER_AI_IDLE_CLEAR_MINUTES` is unset. A
+/// conversation left untouched between services shouldn't silently keep
+/// growing toward its next question (#665; per conversation since #1076).
 pub(super) const DEFAULT_IDLE_CLEAR_MINUTES: u64 = 30;
 
 /// Pure parser for the idle-clear-window env var — takes the raw value
@@ -93,57 +114,42 @@ pub(super) async fn chat(
         return Err(AppError::bad_request_message("message cannot be empty"));
     }
 
+    let id = required_conversation_id(payload.conversation_id.as_deref())?;
+
     // The agent loop needs the EFFECTIVE (env-overridden) settings (#761).
     let settings = resolve_effective_settings(&state).await?;
 
-    // Idle auto-clear (#665): if the shared conversation hasn't been
-    // touched in a while, clear it before appending the new message rather
-    // than let it silently keep growing toward the next operator's very
-    // first question.
-    let now = SystemTime::now();
-    {
-        let mut last_activity = state.ai_last_activity().write().await;
-        if should_idle_clear(*last_activity, now, idle_clear_window()) {
-            state.ai_conversation().write().await.clear();
-        }
-        *last_activity = Some(now);
-    }
-
-    let mut conversation = {
-        let guard = state.ai_conversation().read().await;
-        guard.clone()
-    };
-
+    let conversation = state.ai_conversations().get_or_create(&id).await;
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<ProgressEvent>();
 
-    // Spawn the agent loop in a background task
+    // Spawn the agent loop in a background task. The span puts the
+    // conversation id's prefix on every agent log line (#1076).
+    let span = info_span!("ai_chat", conversation = id.prefix());
     let state_clone = state.clone();
     let message = payload.message.clone();
-    let agent_handle = tokio::spawn(async move {
-        let result = crate::ai::agent::run_agent(
-            &message,
-            &mut conversation,
-            &state_clone,
-            &settings,
-            Some(tx),
-        )
-        .await;
-
-        // Store updated conversation back
-        {
-            let mut guard = state_clone.ai_conversation().write().await;
-            *guard = conversation;
+    let agent_handle = tokio::spawn(
+        async move {
+            // #1076: one turn at a time per conversation — a second turn
+            // waits here, so no turn's messages are lost.
+            let _turn = conversation.turn.lock().await;
+            let mut messages = begin_turn(&conversation).await;
+            let result = crate::ai::agent::run_agent(
+                &message,
+                &mut messages,
+                &state_clone,
+                &settings,
+                Some(tx),
+            )
+            .await;
+            *conversation.messages.write().await = messages;
+            // Re-stamp activity now that the turn actually finished — a long
+            // turn followed by a pause must not be treated as idle from the
+            // moment it STARTED (#665 review finding).
+            *conversation.last_activity.write().await = Some(SystemTime::now());
+            result
         }
-        // Re-stamp activity now that the turn actually finished — a long
-        // turn (many tool-call iterations) followed by a pause must not be
-        // treated as idle from the moment it STARTED; otherwise a turn that
-        // took, say, 20 minutes followed by a 15-minute pause would trigger
-        // an idle-clear on the very next message despite the conversation
-        // having just been used (#665 review finding).
-        *state_clone.ai_last_activity().write().await = Some(SystemTime::now());
-
-        result
-    });
+        .instrument(span),
+    );
 
     // Build SSE stream from the progress channel
     let stream = async_stream::stream! {
@@ -192,6 +198,25 @@ pub(super) async fn chat(
     Ok(Sse::new(stream))
 }
 
+/// Start a turn of `conversation` (the caller holds its `turn` lock): clear
+/// it when it has gone idle (#665), stamp the activity, and return the
+/// messages the agent works on. Only the turn holder writes the conversation,
+/// so storing that copy back at the end of the turn loses nothing (#1076).
+async fn begin_turn(conversation: &Conversation) -> Vec<ChatMessage> {
+    let now = SystemTime::now();
+    let mut last_activity = conversation.last_activity.write().await;
+    let mut messages = conversation.messages.write().await;
+    if should_idle_clear(*last_activity, now, idle_clear_window()) {
+        info!(
+            dropped = messages.len(),
+            "AI conversation idle-cleared before the new turn"
+        );
+        messages.clear();
+    }
+    *last_activity = Some(now);
+    messages.clone()
+}
+
 // ── Conversation history ──
 
 #[derive(Debug, Serialize)]
@@ -213,14 +238,21 @@ pub(super) struct ConversationResponse {
 #[instrument(skip_all)]
 pub(super) async fn get_conversation(
     State(state): State<AppState>,
+    Query(query): Query<ConversationRef>,
 ) -> Result<Json<ConversationResponse>, AppError> {
-    let guard = state.ai_conversation().read().await;
+    let id = required_conversation_id(query.conversation_id.as_deref())?;
+    // A conversation the server does not have (new browser, evicted, cleared)
+    // reads as empty. The committed messages never wait for a running turn.
+    let messages = match state.ai_conversations().get(&id).await {
+        Some(conversation) => conversation.messages.read().await.clone(),
+        None => Vec::new(),
+    };
     let mut display_messages = Vec::new();
 
     // Walk through messages, collecting tool actions for assistant messages
     let mut pending_actions: Vec<ToolAction> = Vec::new();
 
-    for msg in guard.iter() {
+    for msg in &messages {
         match msg.role.as_str() {
             "user" => {
                 display_messages.push(ConversationMessage {
@@ -404,9 +436,10 @@ pub(super) async fn update_settings(
 #[instrument(skip_all)]
 pub(super) async fn clear_conversation(
     State(state): State<AppState>,
+    Json(payload): Json<ConversationRef>,
 ) -> Result<StatusCode, AppError> {
-    let mut guard = state.ai_conversation().write().await;
-    guard.clear();
+    let id = required_conversation_id(payload.conversation_id.as_deref())?;
+    state.ai_conversations().remove(&id).await;
     Ok(StatusCode::NO_CONTENT)
 }
 

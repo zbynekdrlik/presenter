@@ -450,7 +450,12 @@ async fn send_message_sse(
     // Build the POST request with JSON body
     let init = web_sys::RequestInit::new();
     init.set_method("POST");
-    let body = serde_json::json!({"message": message}).to_string();
+    // #1076: this browser's own conversation, never a shared one.
+    let body = serde_json::json!({
+        "message": message,
+        "conversationId": ai_api::conversation_id(),
+    })
+    .to_string();
     init.set_body(&JsValue::from_str(&body));
 
     let headers = web_sys::Headers::new().map_err(|e| format!("{e:?}"))?;
