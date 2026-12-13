@@ -828,6 +828,8 @@ fn parse_uuid(field: &str, value: &str) -> Result<Uuid, AppError> {
 }
 
 #[cfg(test)]
+mod ai_conversation_tests;
+#[cfg(test)]
 mod ai_status_tests;
 #[cfg(test)]
 mod ai_tests;
