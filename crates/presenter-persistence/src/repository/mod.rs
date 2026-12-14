@@ -59,6 +59,7 @@ mod sync_test_support;
 mod sync_tests;
 #[cfg(test)]
 mod sync_trash_tests;
+mod talk_summaries;
 #[cfg(test)]
 mod tests;
 mod ui_usage;
