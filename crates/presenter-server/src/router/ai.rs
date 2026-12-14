@@ -614,7 +614,7 @@ pub(super) async fn get_settings_internal(state: &AppState) -> anyhow::Result<Ai
 ///
 /// NEVER use this for a settings value that will be PERSISTED or DISPLAYED
 /// for editing — env must not leak into a saved/displayed row (#679/#683).
-async fn resolve_effective_settings(state: &AppState) -> anyhow::Result<AiSettings> {
+pub(crate) async fn resolve_effective_settings(state: &AppState) -> anyhow::Result<AiSettings> {
     let mut settings = get_settings_internal(state).await?;
 
     // #761: `PRESENTER_AI_*` env vars win over the stored DB row for the

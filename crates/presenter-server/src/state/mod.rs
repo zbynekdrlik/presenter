@@ -104,6 +104,7 @@ mod sync_integration_breaker_tests;
 mod sync_integration_tests;
 #[cfg(test)]
 mod sync_race_tests;
+pub(crate) mod talk_summary;
 #[cfg(test)]
 mod tests;
 mod timers;

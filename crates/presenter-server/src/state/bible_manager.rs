@@ -58,6 +58,8 @@ pub(crate) struct BibleManager {
     pub(crate) preferences_write: Arc<Mutex<()>>,
     /// #1051: the Bible read aloud in the study page (Soniox TTS + its durable cache).
     pub(crate) study_audio: Arc<crate::study_audio::StudyAudio>,
+    /// #1080: the summaries of recorded talks (settings + one job at a time).
+    pub(crate) talk: Arc<crate::talk_summary::TalkSummaries>,
     /// Test-only ingestion override (swaps the real ingestion service).
     #[cfg(test)]
     pub(crate) ingestion_override: Option<Arc<dyn super::seed::TestBibleIngestion + Send + Sync>>,
@@ -80,6 +82,7 @@ impl BibleManager {
             nlt: Arc::new(NltClient::from_env()),
             preferences_write: Arc::new(Mutex::new(())),
             study_audio: Arc::new(crate::study_audio::StudyAudio::from_env()),
+            talk: Arc::new(crate::talk_summary::TalkSummaries::from_env()),
             #[cfg(test)]
             ingestion_override: None,
         }

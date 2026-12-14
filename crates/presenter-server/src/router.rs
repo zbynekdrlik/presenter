@@ -30,6 +30,7 @@ mod stream_presets;
 mod study_pwa;
 mod sync;
 mod tablet_pwa;
+mod talk_summary;
 mod timers;
 mod ui_routes;
 mod ui_usage;
@@ -462,6 +463,8 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/network-mode", get(network_mode::get_network_mode))
         // #851: the Bible study page, its manifest and service worker.
         .merge(study_pwa::routes())
+        // #1080: the talk summaries of the Study page.
+        .merge(talk_summary::routes())
         // #999: the guest endpoints `/listen/guest/*` + the operator's QR page.
         .merge(listen_guest::routes())
         // #852: šepkár tips for the interpreter (/interpreter/tips*).

@@ -1,0 +1,294 @@
+//! #1080: the talk summaries over HTTP — a fake yt-dlp (shell script) and a
+//! fake AI backend (wiremock, the DB `ai-settings` row points at it). Never
+//! YouTube, never OpenRouter.
+
+use std::time::Duration;
+
+use axum::body::Body;
+use axum::http::{header, Request, StatusCode};
+use axum::Router;
+use presenter_core::bible::BibleIngestionBatch;
+use presenter_core::{BiblePassage, BibleReference, BibleTranslation};
+use serde_json::{json, Value};
+use tower::ServiceExt;
+use wiremock::matchers::{method, path};
+use wiremock::{Mock, MockServer, ResponseTemplate};
+
+use crate::ai::{AiSettings, AI_SETTINGS_KEY};
+use crate::router::build_router;
+use crate::state::AppState;
+use crate::talk_summary::test_support::fake_ytdlp;
+use crate::talk_summary::{TalkConfig, TalkSummaries};
+
+const VIDEO: &str = "5Ct8xlTMhiY";
+
+fn model_answer() -> Value {
+    let content = json!({
+        "meaning_sk": "Vízia je od Boha.",
+        "points": [{
+            "title": "Zákon 1: Bez vízie ľud hynie",
+            "verses": ["Proverbs 29:18", "Hezekiah 1:1"],
+            "key_sentence": "Where there is no vision",
+            "summary_sk": "Bez vízie ľudia blúdia.",
+            "start_s": 61
+        }]
+    });
+    json!({
+        "choices": [{
+            "message": { "role": "assistant", "content": content.to_string() },
+            "finish_reason": "stop"
+        }],
+        "usage": { "prompt_tokens": 10, "completion_tokens": 20, "total_tokens": 30 }
+    })
+}
+
+/// An app whose summaries run (`enabled`) with the fake yt-dlp writing
+/// `files`, the AI at `ai` and the KJV's Proverbs 29:18 stored.
+async fn app(
+    enabled: bool,
+    files: &[&str],
+    ai: Option<&MockServer>,
+    bin: &std::path::Path,
+) -> Router {
+    let mut state = AppState::in_memory().await.expect("state");
+    let translation = BibleTranslation::new("eng-kjv", "KJV", "en");
+    let reference =
+        BibleReference::new_with_code("Proverbs", "PRO", 20, 29, 18, 18).expect("reference");
+    let batch = BibleIngestionBatch::new(
+        translation.clone(),
+        vec![BiblePassage::new(
+            reference,
+            translation,
+            "Where there is no vision".into(),
+        )],
+    )
+    .expect("batch");
+    state
+        .repository()
+        .replace_bible_translation_passages(&batch)
+        .await
+        .expect("seed");
+    if let Some(ai) = ai {
+        let settings = AiSettings {
+            api_url: format!("{}/v1", ai.uri()),
+            api_key: Some("test-key-not-real".into()),
+            model: "test/model".into(),
+            system_prompt_extra: None,
+        };
+        state
+            .repository()
+            .set_app_setting(AI_SETTINGS_KEY, &serde_json::to_string(&settings).unwrap())
+            .await
+            .expect("ai settings");
+    }
+    let ytdlp = fake_ytdlp(bin, files, 0, "", 0);
+    let mut config = TalkConfig::from_values(enabled.then_some("on"), ytdlp.to_str());
+    config.fetch_timeout = Duration::from_secs(10);
+    config.model_timeout = Duration::from_secs(10);
+    state.set_test_talk_summaries(TalkSummaries::new(config));
+    build_router(state)
+}
+
+async fn send(app: &Router, request: Request<Body>) -> (StatusCode, Value) {
+    let response = app.clone().oneshot(request).await.expect("response");
+    let status = response.status();
+    let bytes = axum::body::to_bytes(response.into_body(), 1 << 20)
+        .await
+        .expect("body");
+    (
+        status,
+        serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+    )
+}
+
+fn post(body: Value) -> Request<Body> {
+    Request::post("/study/talk-summaries")
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(body.to_string()))
+        .expect("request")
+}
+
+fn get(uri: &str) -> Request<Body> {
+    Request::get(uri).body(Body::empty()).expect("request")
+}
+
+/// Read the summary until it leaves `running` (≤ 10 s).
+async fn settled(app: &Router, id: i64) -> Value {
+    for _ in 0..200 {
+        let (status, body) = send(app, get(&format!("/study/talk-summaries/{id}"))).await;
+        assert_eq!(status, StatusCode::OK);
+        if body["status"] != "running" {
+            return body;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!("summary {id} still running");
+}
+
+#[tokio::test]
+async fn off_at_this_site_says_so_and_starts_nothing() {
+    let bin = tempfile::tempdir().unwrap();
+    let app = app(false, &["en.json3"], None, bin.path()).await;
+    let (status, list) = send(&app, get("/study/talk-summaries")).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(list["enabled"], false);
+    let (status, body) = send(&app, post(json!({"url": VIDEO}))).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert!(body.to_string().contains("nie je zapnuté"), "{body}");
+    let (_, list) = send(&app, get("/study/talk-summaries")).await;
+    assert_eq!(list["summaries"], json!([]));
+}
+
+#[tokio::test]
+async fn a_link_that_is_not_youtube_is_refused() {
+    let bin = tempfile::tempdir().unwrap();
+    let ai = MockServer::start().await;
+    let app = app(true, &["en.json3"], Some(&ai), bin.path()).await;
+    let (status, body) = send(&app, post(json!({"url": "https://vimeo.com/1234"}))).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(body.to_string().contains("YouTube"), "{body}");
+    assert!(ai.received_requests().await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_summary_runs_to_points_with_bound_verses_and_time_links() {
+    let bin = tempfile::tempdir().unwrap();
+    let ai = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/v1/chat/completions"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(model_answer()))
+        .mount(&ai)
+        .await;
+    let app = app(true, &["en.json3"], Some(&ai), bin.path()).await;
+    let url = format!("https://www.youtube.com/watch?v={VIDEO}");
+    let (status, started) = send(&app, post(json!({"url": url}))).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(started["status"], "running");
+    assert_eq!(started["videoId"], VIDEO);
+    let id = started["id"].as_i64().unwrap();
+
+    let done = settled(&app, id).await;
+    assert_eq!(done["status"], "ready", "{done}");
+    assert_eq!(done["title"], "A talk");
+    assert_eq!(done["durationS"], 8258);
+    let point = &done["body"]["points"][0];
+    assert_eq!(point["title"], "Zákon 1: Bez vízie ľud hynie");
+    assert_eq!(point["startS"], 61);
+    assert_eq!(point["verses"][0]["translation"], "eng-kjv");
+    assert_eq!(point["verses"][0]["bookCode"], "PRO");
+    assert_eq!(
+        point["verses"][1]["translation"],
+        Value::Null,
+        "an unknown book stays text"
+    );
+    assert_eq!(done["body"]["meaningSk"], "Vízia je od Boha.");
+
+    let asked = ai.received_requests().await.unwrap();
+    assert_eq!(asked.len(), 1, "ONE model call");
+    let request: Value = serde_json::from_slice(&asked[0].body).unwrap();
+    assert_eq!(request["model"], "test/model");
+    assert_eq!(
+        request["response_format"]["json_schema"]["name"],
+        "talk_summary"
+    );
+    assert_eq!(request["max_tokens"], 16_000);
+    let user = request["messages"][1]["content"].as_str().unwrap();
+    assert!(user.contains("[0:01] hello"), "{user}");
+    assert!(user.contains("[1:01] Proverbs 29:18"), "{user}");
+
+    let (_, list) = send(&app, get("/study/talk-summaries")).await;
+    assert_eq!(list["enabled"], true);
+    assert_eq!(list["summaries"][0]["id"], id);
+    assert_eq!(
+        list["summaries"][0]["body"],
+        Value::Null,
+        "the list has no bodies"
+    );
+}
+
+#[tokio::test]
+async fn the_same_video_is_handed_back_unless_again() {
+    let bin = tempfile::tempdir().unwrap();
+    let ai = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(model_answer()))
+        .mount(&ai)
+        .await;
+    let app = app(true, &["en.json3"], Some(&ai), bin.path()).await;
+    let (_, first) = send(&app, post(json!({"url": VIDEO}))).await;
+    let id = first["id"].as_i64().unwrap();
+    settled(&app, id).await;
+    let (_, same) = send(
+        &app,
+        post(json!({"url": format!("https://youtu.be/{VIDEO}")})),
+    )
+    .await;
+    assert_eq!(same["id"], id, "stored one, nothing asked");
+    assert_eq!(ai.received_requests().await.unwrap().len(), 1);
+    let (_, again) = send(&app, post(json!({"url": VIDEO, "again": true}))).await;
+    let again_id = again["id"].as_i64().unwrap();
+    assert_ne!(again_id, id);
+    assert_eq!(settled(&app, again_id).await["status"], "ready");
+    assert_eq!(ai.received_requests().await.unwrap().len(), 2);
+}
+
+#[tokio::test]
+async fn a_video_without_captions_fails_with_its_reason_and_no_model_call() {
+    let bin = tempfile::tempdir().unwrap();
+    let ai = MockServer::start().await;
+    let app = app(true, &[], Some(&ai), bin.path()).await;
+    let (_, started) = send(&app, post(json!({"url": VIDEO}))).await;
+    let done = settled(&app, started["id"].as_i64().unwrap()).await;
+    assert_eq!(done["status"], "failed");
+    assert_eq!(
+        done["error"],
+        "Video nemá anglické titulky (prepis zvuku zatiaľ nie je)."
+    );
+    assert!(ai.received_requests().await.unwrap().is_empty());
+    let (_, retry) = send(&app, post(json!({"url": VIDEO}))).await;
+    assert_ne!(
+        retry["id"], started["id"],
+        "a failed one is never handed back"
+    );
+}
+
+#[tokio::test]
+async fn a_model_error_fails_the_summary() {
+    let bin = tempfile::tempdir().unwrap();
+    let ai = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "choices": [{ "message": { "role": "assistant", "content": "not json" } }]
+        })))
+        .mount(&ai)
+        .await;
+    let app = app(true, &["en.json3"], Some(&ai), bin.path()).await;
+    let (_, started) = send(&app, post(json!({"url": VIDEO}))).await;
+    let done = settled(&app, started["id"].as_i64().unwrap()).await;
+    assert_eq!(done["status"], "failed");
+    assert_eq!(
+        done["error"],
+        "AI nevrátila použiteľné zhrnutie — skús znova."
+    );
+}
+
+#[tokio::test]
+async fn an_unknown_id_is_404() {
+    let bin = tempfile::tempdir().unwrap();
+    let app = app(true, &[], None, bin.path()).await;
+    let (status, _) = send(&app, get("/study/talk-summaries/999")).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn a_restart_fails_the_running_ones() {
+    let state = AppState::in_memory().await.expect("state");
+    let made = state
+        .repository()
+        .create_talk_summary("u", VIDEO, None)
+        .await
+        .unwrap();
+    state.fail_cut_off_talk_summaries().await.unwrap();
+    let read = state.talk_summary(made.id).await.unwrap().unwrap();
+    assert_eq!(read.error.as_deref(), Some(crate::talk_summary::CUT_OFF));
+}
