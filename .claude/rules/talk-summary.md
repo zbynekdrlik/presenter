@@ -50,11 +50,25 @@ YouTube talk (English) as Slovak text, before a service. Study ☰ "Zhrnutie vid
   breaks it: bump the pin and redeploy. Captions need no JS runtime (only a warning) and no cookie
   from dev2's egress (same building as SNV; #1080 design + finding comments, 14.12.2026). `--no-cache-dir`:
   nothing is kept between runs.
-- **No captions = a clear refusal** ("Video nemá anglické titulky (prepis zvuku zatiaľ nie je).").
-  The audio + Soniox fallback is the ticket's open checklist line: measure it against captions on
-  the same video before building it.
-- **Tests never reach YouTube or OpenRouter:** Rust = `talk_summary::test_support::fake_ytdlp` (a sh
-  script honouring `-o` + the URL's id) + wiremock AI via the DB `ai-settings` row; E2E =
-  `study-talk-summary.spec.ts` (its own sh fake + node fake AI, `PRESENTER_TALK_*` +
-  `PRESENTER_AI_API_URL` set only for its server); `support.ts` gives every other server summaries
-  OFF and a yt-dlp path that cannot exist.
+- **No captions → the audio (#1080, measured 14.12.2026 before building, finding comment on the
+  ticket):** `source.rs::talk_text` asks for captions first; `CaptionFailure::NoCaptions { title,
+  duration_s }` + a Soniox key (`PRESENTER_LISTEN_SONIOX_API_KEY`, SNV's `listen.env`) → yt-dlp
+  audio only (`-f "ba[abr<=80][format_id!*=drc]/ba"`, `<id>.<ext>`; the `-drc` variant answered 403
+  once and 57 kbps opus transcribes as well as 106 kbps) → `speech.rs` Soniox async
+  (`stt-async-v6`, `PRESENTER_TALK_STT_MODEL`/`_URL`): upload (multipart by hand, reqwest has no
+  multipart feature here), create (`language_hints: ["en"]`), poll every 5 s ≤ 20 min, read the
+  tokens, then DELETE the transcription and the file whatever happened (Soniox keeps them until the
+  client deletes) → core `token_lines` (a line per ~5 s, never inside a word) → the SAME paragraphs
+  and model call. The stored body says `source: "audio"`; the page shows "z prepisu zvuku (video
+  nemá titulky)". Over 300 min (Soniox's fixed file limit) = refused before any download. No key =
+  the refusal "Video nemá anglické titulky a prepis zvuku tu nie je nastavený." Measured: TED
+  iG9CE55wbtY vs its human subtitles — YouTube auto captions 12.0 % WER, Soniox v6 8.1 %; the 2 h 17
+  min 5Ct8xlTMhiY from audio = the same 20 laws and 25 verses as from captions, transcription 174 s,
+  $0.10 per audio hour.
+- **Tests never reach YouTube, Soniox or OpenRouter:** Rust = `talk_summary::test_support::fake_ytdlp`
+  (a sh script honouring `-o` + the URL's id; without `--skip-download` it writes `AUDIO` to
+  `<id>.webm`) + wiremock AI via the DB `ai-settings` row + wiremock Soniox (`Fake::stt_url`); E2E =
+  `study-talk-summary.spec.ts` (its own sh fake + node fake AI + node fake Soniox whose file id is the
+  uploaded name, `PRESENTER_TALK_*` + `PRESENTER_AI_API_URL` + the Soniox key set only for its
+  server); `support.ts` gives every other server summaries OFF, a yt-dlp path that cannot exist and a
+  dead loopback `PRESENTER_TALK_STT_URL`.

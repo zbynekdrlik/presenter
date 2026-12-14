@@ -39,7 +39,14 @@ async fn no_caption_file_is_no_captions() {
     let work = tempfile::tempdir().unwrap();
     let ytdlp = fake(bin.path(), &[], 0, "", 0);
     let got = fetch(&ytdlp, "VIDEOID0001", work.path(), Duration::from_secs(10)).await;
-    assert_eq!(got, Err(CaptionFailure::NoCaptions));
+    assert_eq!(
+        got,
+        Err(CaptionFailure::NoCaptions {
+            title: "A talk".into(),
+            duration_s: Some(8258),
+        }),
+        "the title and length come along for the audio path"
+    );
 }
 
 #[tokio::test]

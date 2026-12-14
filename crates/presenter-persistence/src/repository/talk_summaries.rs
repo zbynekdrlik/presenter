@@ -240,6 +240,7 @@ mod tests {
                 start_s: 12,
                 verses: vec![],
             }],
+            source: presenter_core::talk_summary::TranscriptSource::Audio,
         };
         repo.finish_talk_summary(made.id, &body).await.unwrap();
         let read = repo.talk_summary(made.id).await.unwrap().unwrap();

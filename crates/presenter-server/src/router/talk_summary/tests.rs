@@ -17,7 +17,8 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 use crate::ai::{AiSettings, AI_SETTINGS_KEY};
 use crate::router::build_router;
 use crate::state::AppState;
-use crate::talk_summary::test_support::fake_ytdlp;
+use crate::talk_summary::speech::SpeechConfig;
+use crate::talk_summary::test_support::{fake_ytdlp, AUDIO};
 use crate::talk_summary::{TalkConfig, TalkSummaries};
 
 const VIDEO: &str = "5Ct8xlTMhiY";
@@ -54,10 +55,12 @@ async fn app(
 }
 
 /// How the fake yt-dlp answers and how many runs a day the app allows.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 struct Fake {
     sleep_s: u32,
     daily_max: u32,
+    /// A fake Soniox's base URL: the site has a speech-to-text key.
+    stt_url: Option<String>,
 }
 
 impl Default for Fake {
@@ -65,6 +68,7 @@ impl Default for Fake {
         Self {
             sleep_s: 0,
             daily_max: crate::talk_summary::DEFAULT_DAILY_MAX,
+            stt_url: None,
         }
     }
 }
@@ -112,6 +116,16 @@ async fn app_state(
     config.fetch_timeout = Duration::from_secs(10);
     config.model_timeout = Duration::from_secs(10);
     config.daily_max = fake.daily_max;
+    if let Some(url) = fake.stt_url {
+        let mut speech = SpeechConfig::from_lookup(|name| match name {
+            "PRESENTER_LISTEN_SONIOX_API_KEY" => Some("fake-soniox".into()),
+            "PRESENTER_TALK_STT_URL" => Some(url.clone()),
+            _ => None,
+        });
+        speech.poll = Duration::from_millis(20);
+        speech.max_wait = Duration::from_secs(5);
+        config.speech = speech;
+    }
     state.set_test_talk_summaries(TalkSummaries::new(config));
     state
 }
@@ -277,8 +291,8 @@ async fn a_video_without_captions_fails_with_its_reason_and_no_model_call() {
     let done = settled(&app, started["id"].as_i64().unwrap()).await;
     assert_eq!(done["status"], "failed");
     assert_eq!(
-        done["error"],
-        "Video nemá anglické titulky (prepis zvuku zatiaľ nie je)."
+        done["error"], "Video nemá anglické titulky a prepis zvuku tu nie je nastavený.",
+        "no Soniox key at this site: the refusal says so"
     );
     assert!(ai.received_requests().await.unwrap().is_empty());
     let (_, retry) = send(&app, post(json!({"url": VIDEO}))).await;
@@ -403,4 +417,124 @@ async fn a_running_row_no_job_holds_reads_as_failed_and_can_be_made_again() {
         settled(&app, made["id"].as_i64().unwrap()).await["status"],
         "ready"
     );
+}
+
+/// A fake Soniox that transcribes any upload to two timed words.
+async fn transcribing_soniox(status: &str) -> MockServer {
+    let soniox = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/v1/files"))
+        .respond_with(ResponseTemplate::new(201).set_body_json(json!({ "id": "file-9" })))
+        .mount(&soniox)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/v1/transcriptions"))
+        .respond_with(ResponseTemplate::new(201).set_body_json(json!({ "id": "tr-9" })))
+        .mount(&soniox)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/v1/transcriptions/tr-9"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(
+                json!({ "status": status, "error_message": "Audio decoding failed." }),
+            ),
+        )
+        .mount(&soniox)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/v1/transcriptions/tr-9/transcript"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "tokens": [
+                { "text": "Where", "start_ms": 2000 },
+                { "text": " there is no vision", "start_ms": 2500 },
+                { "text": " Proverbs 29:18", "start_ms": 65000 }
+            ]
+        })))
+        .mount(&soniox)
+        .await;
+    Mock::given(method("DELETE"))
+        .respond_with(ResponseTemplate::new(204))
+        .mount(&soniox)
+        .await;
+    soniox
+}
+
+#[tokio::test]
+async fn a_video_without_captions_is_summarised_from_its_audio() {
+    let bin = tempfile::tempdir().unwrap();
+    let ai = answering_ai().await;
+    let soniox = transcribing_soniox("completed").await;
+    let fake = Fake {
+        stt_url: Some(soniox.uri()),
+        ..Fake::default()
+    };
+    let app = build_router(app_state(true, &[], Some(&ai), bin.path(), fake).await);
+    let (_, started) = send(&app, post(json!({"url": VIDEO}))).await;
+    let done = settled(&app, started["id"].as_i64().unwrap()).await;
+    assert_eq!(done["status"], "ready", "{done}");
+    assert_eq!(done["body"]["source"], "audio");
+    assert_eq!(done["title"], "A talk");
+    assert_eq!(done["body"]["points"][0]["verses"][0]["bookCode"], "PRO");
+
+    let sent = soniox.received_requests().await.unwrap();
+    let upload = sent.iter().find(|r| r.url.path() == "/v1/files").unwrap();
+    assert!(
+        String::from_utf8_lossy(&upload.body).contains(AUDIO),
+        "the audio yt-dlp downloaded is what Soniox gets"
+    );
+    assert!(sent
+        .iter()
+        .any(|r| r.method.as_str() == "DELETE" && r.url.path() == "/v1/files/file-9"));
+    let asked = ai.received_requests().await.unwrap();
+    assert_eq!(asked.len(), 1, "ONE model call");
+    let request: Value = serde_json::from_slice(&asked[0].body).unwrap();
+    let user = request["messages"][1]["content"].as_str().unwrap();
+    assert!(user.contains("[0:02] Where there is no vision"), "{user}");
+    assert!(user.contains("[1:05] Proverbs 29:18"), "{user}");
+    assert_eq!(
+        std::fs::read_dir(std::env::temp_dir())
+            .unwrap()
+            .filter_map(Result::ok)
+            .filter(|e| e
+                .file_name()
+                .to_string_lossy()
+                .starts_with(&format!("talk-audio-{VIDEO}")))
+            .count(),
+        0,
+        "the audio folder is removed"
+    );
+}
+
+#[tokio::test]
+async fn a_failed_transcription_fails_the_summary_with_its_reason_and_no_model_call() {
+    let bin = tempfile::tempdir().unwrap();
+    let ai = MockServer::start().await;
+    let soniox = transcribing_soniox("error").await;
+    let fake = Fake {
+        stt_url: Some(soniox.uri()),
+        ..Fake::default()
+    };
+    let app = build_router(app_state(true, &[], Some(&ai), bin.path(), fake).await);
+    let (_, started) = send(&app, post(json!({"url": "dQw4w9WgXcQ"}))).await;
+    let done = settled(&app, started["id"].as_i64().unwrap()).await;
+    assert_eq!(done["status"], "failed");
+    assert_eq!(done["error"], "Prepis zvuku zlyhal: Audio decoding failed.");
+    assert!(ai.received_requests().await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_video_with_captions_never_reaches_soniox() {
+    let bin = tempfile::tempdir().unwrap();
+    let ai = answering_ai().await;
+    let soniox = transcribing_soniox("completed").await;
+    let fake = Fake {
+        stt_url: Some(soniox.uri()),
+        ..Fake::default()
+    };
+    let app = build_router(app_state(true, &["en.json3"], Some(&ai), bin.path(), fake).await);
+    let (_, started) = send(&app, post(json!({"url": VIDEO}))).await;
+    let done = settled(&app, started["id"].as_i64().unwrap()).await;
+    assert_eq!(done["status"], "ready");
+    assert_eq!(done["body"]["source"], "captions");
+    assert!(soniox.received_requests().await.unwrap().is_empty());
 }

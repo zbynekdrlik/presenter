@@ -12,8 +12,12 @@
 //!   other value or unset = off (PP until the owner allows paid AI there).
 //! - `PRESENTER_TALK_YTDLP`: the yt-dlp binary (default `yt-dlp` next to the
 //!   server's binary, as the deploy installs it; tests a fake script).
+//! - the audio path of a video without captions: `speech.rs` (the Soniox key
+//!   of `listen.env`, `PRESENTER_TALK_STT_MODEL`, `PRESENTER_TALK_STT_URL`).
 
 pub(crate) mod captions;
+pub(crate) mod source;
+pub(crate) mod speech;
 pub(crate) mod summarize;
 #[cfg(test)]
 pub(crate) mod test_support;
@@ -51,6 +55,10 @@ pub(crate) struct TalkConfig {
     pub(crate) max_tokens: u32,
     /// Summaries started per local day at most (each is a paid call).
     pub(crate) daily_max: u32,
+    /// How long yt-dlp may take for the audio of a video without captions.
+    pub(crate) audio_timeout: Duration,
+    /// Speech-to-text of a video without captions (no key = none).
+    pub(crate) speech: speech::SpeechConfig,
 }
 
 impl TalkConfig {
@@ -63,6 +71,20 @@ impl TalkConfig {
         enabled: Option<&str>,
         ytdlp: Option<&str>,
         daily_max: Option<&str>,
+    ) -> Self {
+        Self::with_speech(
+            enabled,
+            ytdlp,
+            daily_max,
+            speech::SpeechConfig::from_lookup(|_| None),
+        )
+    }
+
+    fn with_speech(
+        enabled: Option<&str>,
+        ytdlp: Option<&str>,
+        daily_max: Option<&str>,
+        speech: speech::SpeechConfig,
     ) -> Self {
         let ytdlp = ytdlp
             .map(str::trim)
@@ -78,6 +100,8 @@ impl TalkConfig {
             daily_max: daily_max
                 .and_then(|raw| raw.trim().parse().ok())
                 .unwrap_or(DEFAULT_DAILY_MAX),
+            audio_timeout: Duration::from_secs(300),
+            speech,
         }
     }
 
@@ -85,12 +109,21 @@ impl TalkConfig {
         let enabled = std::env::var("PRESENTER_TALK_SUMMARY").ok();
         let ytdlp = std::env::var("PRESENTER_TALK_YTDLP").ok();
         let daily = std::env::var("PRESENTER_TALK_DAILY_MAX").ok();
-        let config = Self::with_daily_max(enabled.as_deref(), ytdlp.as_deref(), daily.as_deref());
+        let speech = speech::SpeechConfig::from_lookup(|name| std::env::var(name).ok());
+        let config = Self::with_speech(
+            enabled.as_deref(),
+            ytdlp.as_deref(),
+            daily.as_deref(),
+            speech,
+        );
         tracing::info!(
             target: "presenter::study::talk",
             enabled = config.enabled,
             ytdlp = %config.ytdlp.display(),
             daily_max = config.daily_max,
+            audio_path = config.speech.key.is_some(),
+            stt_model = %config.speech.model,
+            stt_url = %config.speech.api_url,
             "talk summaries configured"
         );
         config

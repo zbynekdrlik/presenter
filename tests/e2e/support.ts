@@ -459,6 +459,10 @@ export async function startTestServer(
     PRESENTER_TALK_SUMMARY: process.env.PRESENTER_TALK_SUMMARY ?? "",
     PRESENTER_TALK_YTDLP:
       process.env.PRESENTER_TALK_YTDLP ?? "/nonexistent/presenter-e2e/yt-dlp",
+    // #1080 audio path: a dead loopback as Soniox's async API (the key above
+    // is empty anyway) unless the summary spec names its own fake.
+    PRESENTER_TALK_STT_URL:
+      process.env.PRESENTER_TALK_STT_URL ?? "http://127.0.0.1:9",
     // #1011: no local HTTPS unless a spec asks for it, NEVER a DNS token, and
     // a dead loopback as the certificate authority, so no spec ever reaches
     // Let's Encrypt or Cloudflare.

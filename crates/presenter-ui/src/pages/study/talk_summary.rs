@@ -5,15 +5,16 @@
 //! (a link that opens YouTube there), its main sentence, a Slovak summary and
 //! its verses, each of which opens the reader on that place.
 //!
-//! The summary is made on the server (captions → one AI call) and takes a
-//! minute or more, so the page reads a running one again every 3 s. Off at a
+//! The summary is made on the server (captions, else the transcript of the
+//! audio → one AI call) and takes a minute or more (a video without captions
+//! a few), so the page reads a running one again every 3 s. Off at a
 //! site without paid AI (PP): the list says so and the field is disabled.
 //! Settle markers `talk-summaries[data-state]`, `talk-summary[data-status]`.
 
 use leptos::prelude::*;
 use presenter_core::bible::reading_plan::BoundPassage;
 use presenter_core::talk_summary::{
-    clock, time_link, SummaryPoint, SummaryStatus, TalkSummary, TalkSummaryList,
+    clock, time_link, SummaryPoint, SummaryStatus, TalkSummary, TalkSummaryList, TranscriptSource,
 };
 
 use super::scroll::ScrollPlan;
@@ -343,7 +344,7 @@ fn SummaryBodyView(s: Study, summary: TalkSummary) -> impl IntoView {
     let state = match summary.status {
         SummaryStatus::Running => view! {
             <p class="study-talk__note" data-role="talk-running">
-                "Pripravujem zhrnutie — titulky a AI to robia minútu či dve. Stránka sa obnoví sama."
+                "Pripravujem zhrnutie — titulky a AI to robia minútu či dve (video bez titulkov treba najprv prepísať, to trvá pár minút). Stránka sa obnoví sama."
             </p>
         }
         .into_any(),
@@ -373,6 +374,11 @@ fn SummaryBodyView(s: Study, summary: TalkSummary) -> impl IntoView {
                 "Otvoriť video"
             </a>
             {length}
+            {(body.source == TranscriptSource::Audio).then(|| view! {
+                <span class="study-talk__source" data-role="talk-source">
+                    " · z prepisu zvuku (video nemá titulky)"
+                </span>
+            })}
         </p>
         {state}
         {(!body.meaning_sk.is_empty()).then(|| view! {
