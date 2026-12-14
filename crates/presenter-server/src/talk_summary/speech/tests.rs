@@ -210,3 +210,89 @@ async fn a_transcription_that_never_ends_times_out_and_is_deleted() {
         SpeechFailure::Timeout
     );
 }
+
+#[tokio::test]
+async fn a_passing_status_error_is_read_again_and_a_lasting_one_ends_the_wait() {
+    for (failures, ends_ok) in [(2_u64, true), (3_u64, false)] {
+        let server = MockServer::start().await;
+        files_and_deletes(&server).await;
+        Mock::given(method("POST"))
+            .and(path("/v1/transcriptions"))
+            .respond_with(ResponseTemplate::new(201).set_body_json(json!({ "id": "tr-4" })))
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/v1/transcriptions/tr-4"))
+            .respond_with(ResponseTemplate::new(502).set_body_string("bad gateway"))
+            .up_to_n_times(failures)
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/v1/transcriptions/tr-4"))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(json!({ "status": "completed" })),
+            )
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/v1/transcriptions/tr-4/transcript"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "tokens": [] })))
+            .mount(&server)
+            .await;
+        Mock::given(method("DELETE"))
+            .and(path("/v1/transcriptions/tr-4"))
+            .respond_with(ResponseTemplate::new(204))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let (_dir, file) = audio();
+        let outcome = transcribe(&config(&server), &file).await;
+        if ends_ok {
+            assert!(
+                outcome.is_ok(),
+                "{failures} blips in a row are ridden out: {outcome:?}"
+            );
+        } else {
+            assert_eq!(
+                outcome.unwrap_err(),
+                SpeechFailure::Status {
+                    status: 502,
+                    message: "bad gateway".into()
+                },
+                "the third in a row ends it"
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_refused_status_read_ends_the_wait_at_once() {
+    let server = MockServer::start().await;
+    files_and_deletes(&server).await;
+    Mock::given(method("POST"))
+        .and(path("/v1/transcriptions"))
+        .respond_with(ResponseTemplate::new(201).set_body_json(json!({ "id": "tr-5" })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/v1/transcriptions/tr-5"))
+        .respond_with(
+            ResponseTemplate::new(404).set_body_json(json!({ "error_message": "Not found." })),
+        )
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("DELETE"))
+        .and(path("/v1/transcriptions/tr-5"))
+        .respond_with(ResponseTemplate::new(204))
+        .mount(&server)
+        .await;
+    let (_dir, file) = audio();
+    assert_eq!(
+        transcribe(&config(&server), &file).await.unwrap_err(),
+        SpeechFailure::Status {
+            status: 404,
+            message: "Not found.".into()
+        }
+    );
+}

@@ -19,6 +19,7 @@ use std::time::{Duration, Instant};
 use presenter_core::talk_summary::SttTranscript;
 use serde::Deserialize;
 use serde_json::json;
+use tokio::io::AsyncReadExt;
 
 use crate::study_audio::config::ApiKey;
 
@@ -73,6 +74,18 @@ pub(crate) enum SpeechFailure {
     Failed(String),
     #[error("Prepis zvuku trval priveľmi dlho — skús znova.")]
     Timeout,
+}
+
+/// This many failed status reads in a row end the wait.
+const STATUS_ERRORS: u32 = 3;
+
+/// A failure that asking again may cure: the network, or Soniox's 5xx.
+fn is_passing(err: &SpeechFailure) -> bool {
+    match err {
+        SpeechFailure::Network(_) => true,
+        SpeechFailure::Status { status, .. } => *status >= 500,
+        SpeechFailure::Failed(_) | SpeechFailure::Timeout => false,
+    }
 }
 
 /// Soniox's own sentence in an error body, else the start of the body.
@@ -141,24 +154,27 @@ impl Client<'_> {
     /// `multipart/form-data` with the one `file` part (built by hand: the
     /// workspace's reqwest has no multipart feature, one field needs none).
     async fn upload(&self, audio: &Path) -> Result<String, SpeechFailure> {
-        let bytes = tokio::fs::read(audio)
-            .await
-            .map_err(|err| SpeechFailure::Failed(format!("zvuk sa nedal prečítať: {err}")))?;
+        let unreadable =
+            |err: std::io::Error| SpeechFailure::Failed(format!("zvuk sa nedal prečítať: {err}"));
+        let size = tokio::fs::metadata(audio).await.map_err(unreadable)?.len();
         let name = audio
             .file_name()
             .and_then(|name| name.to_str())
             .unwrap_or("audio")
             .replace('"', "");
         let boundary = format!("presenter-{}", uuid::Uuid::new_v4().simple());
-        let mut body = Vec::with_capacity(bytes.len() + 256);
+        // One buffer, the file read straight into it: a 300-minute talk is
+        // ~180 MB, never held twice.
+        let mut body = Vec::with_capacity(usize::try_from(size).unwrap_or(0).saturating_add(512));
         body.extend_from_slice(
             format!(
                 "--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{name}\"\r\nContent-Type: application/octet-stream\r\n\r\n"
             )
             .as_bytes(),
         );
-        body.extend_from_slice(&bytes);
-        drop(bytes);
+        let mut file = tokio::fs::File::open(audio).await.map_err(unreadable)?;
+        file.read_to_end(&mut body).await.map_err(unreadable)?;
+        drop(file);
         body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
         let request = self
             .http
@@ -168,7 +184,11 @@ impl Client<'_> {
                 format!("multipart/form-data; boundary={boundary}"),
             )
             .body(body);
-        Ok(Self::parse::<Created>(&self.send(request).await?)?.id)
+        let answer = self.send(request).await?;
+        Self::parse::<Created>(&answer).map(|created| created.id).inspect_err(|_| {
+            // Soniox may hold a file we cannot name: its answer finds it by hand.
+            tracing::warn!(target: "presenter::study::talk", answer = %answer.chars().take(300).collect::<String>(), "Soniox upload answer unreadable");
+        })
     }
 
     async fn create(&self, file_id: &str) -> Result<String, SpeechFailure> {
@@ -181,11 +201,27 @@ impl Client<'_> {
         Ok(Self::parse::<Created>(&self.send(request).await?)?.id)
     }
 
+    /// Read the transcription's status until it ends. A network error or a
+    /// 5xx is read again (up to [`STATUS_ERRORS`] in a row): one blip must
+    /// not throw away a paid transcription.
     async fn wait(&self, id: &str) -> Result<(), SpeechFailure> {
         let started = Instant::now();
+        let mut errors = 0;
         loop {
             let request = self.http.get(self.url(&format!("/transcriptions/{id}")));
-            let status: Status = Self::parse(&self.send(request).await?)?;
+            let status: Status = match self.send(request).await {
+                Ok(body) => {
+                    errors = 0;
+                    Self::parse(&body)?
+                }
+                Err(err) if is_passing(&err) && errors + 1 < STATUS_ERRORS => {
+                    errors += 1;
+                    tracing::warn!(target: "presenter::study::talk", transcription = id, errors, error = %err, "Soniox status not read, asking again");
+                    tokio::time::sleep(self.config.poll).await;
+                    continue;
+                }
+                Err(err) => return Err(err),
+            };
             match status.status.as_str() {
                 "completed" => return Ok(()),
                 "error" => {
@@ -234,9 +270,10 @@ pub(crate) async fn transcribe(
     let client = Client { http, config, key };
     let started = Instant::now();
     let file_id = client.upload(audio).await?;
-    tracing::info!(target: "presenter::study::talk", ms = elapsed_ms(started), model = %config.model, "audio uploaded to Soniox");
+    tracing::info!(target: "presenter::study::talk", file = %file_id, ms = elapsed_ms(started), model = %config.model, "audio uploaded to Soniox");
     let outcome = match client.create(&file_id).await {
         Ok(id) => {
+            tracing::info!(target: "presenter::study::talk", file = %file_id, transcription = %id, "Soniox transcription started");
             let read = async {
                 client.wait(&id).await?;
                 client.transcript(&id).await

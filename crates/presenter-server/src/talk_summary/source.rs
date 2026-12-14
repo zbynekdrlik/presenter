@@ -62,6 +62,19 @@ pub(crate) fn pick_audio(video_id: &str, names: &[String]) -> Option<String> {
     found.first().map(|name| (*name).clone())
 }
 
+/// A failed audio download in the page's words (yt-dlp's own reason, not
+/// the captions' wording of the same failure).
+fn audio_failure(err: &CaptionFailure) -> String {
+    match err {
+        CaptionFailure::Missing => {
+            "Nástroj na sťahovanie z YouTube (yt-dlp) tu nie je nainštalovaný.".into()
+        }
+        CaptionFailure::Timeout => "Zvuk videa sa nestiahol včas — skús znova.".into(),
+        CaptionFailure::Failed(reason) => format!("Zvuk videa sa nedal stiahnuť: {reason}"),
+        CaptionFailure::NoCaptions { .. } => "Zvuk videa sa nedal stiahnuť.".into(),
+    }
+}
+
 /// What the page says for a talk too long for speech-to-text.
 fn too_long(duration_s: u32) -> String {
     format!(
@@ -140,7 +153,7 @@ async fn download_and_transcribe(
     let started = std::time::Instant::now();
     let audio = download(config, video, dir).await.map_err(|err| {
         tracing::warn!(target: "presenter::study::talk", video, error = ?err, "audio not downloaded");
-        format!("Zvuk videa sa nedal stiahnuť: {err}")
+        audio_failure(&err)
     })?;
     let bytes = tokio::fs::metadata(&audio)
         .await
@@ -229,6 +242,16 @@ mod tests {
             pick_audio("VIDEOID0001", &names(&["OTHERID0001.m4a"])),
             None
         );
+    }
+
+    #[test]
+    fn an_audio_failure_names_yt_dlp_reason_once() {
+        assert_eq!(
+            audio_failure(&CaptionFailure::Failed("ERROR: 403".into())),
+            "Zvuk videa sa nedal stiahnuť: ERROR: 403"
+        );
+        assert!(audio_failure(&CaptionFailure::Timeout).contains("nestiahol včas"));
+        assert!(audio_failure(&CaptionFailure::Missing).contains("yt-dlp"));
     }
 
     #[test]

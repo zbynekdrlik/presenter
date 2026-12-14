@@ -18,7 +18,7 @@ use crate::ai::{AiSettings, AI_SETTINGS_KEY};
 use crate::router::build_router;
 use crate::state::AppState;
 use crate::talk_summary::speech::SpeechConfig;
-use crate::talk_summary::test_support::{fake_ytdlp, AUDIO};
+use crate::talk_summary::test_support::{fake_ytdlp_lasting, AUDIO};
 use crate::talk_summary::{TalkConfig, TalkSummaries};
 
 const VIDEO: &str = "5Ct8xlTMhiY";
@@ -61,6 +61,8 @@ struct Fake {
     daily_max: u32,
     /// A fake Soniox's base URL: the site has a speech-to-text key.
     stt_url: Option<String>,
+    /// The video's length the fake yt-dlp reports, seconds.
+    duration_s: f64,
 }
 
 impl Default for Fake {
@@ -69,6 +71,7 @@ impl Default for Fake {
             sleep_s: 0,
             daily_max: crate::talk_summary::DEFAULT_DAILY_MAX,
             stt_url: None,
+            duration_s: 8258.4,
         }
     }
 }
@@ -111,7 +114,7 @@ async fn app_state(
             .await
             .expect("ai settings");
     }
-    let ytdlp = fake_ytdlp(bin, files, 0, "", fake.sleep_s);
+    let ytdlp = fake_ytdlp_lasting(bin, files, 0, "", fake.sleep_s, fake.duration_s);
     let mut config = TalkConfig::from_values(enabled.then_some("on"), ytdlp.to_str());
     config.fetch_timeout = Duration::from_secs(10);
     config.model_timeout = Duration::from_secs(10);
@@ -537,4 +540,40 @@ async fn a_video_with_captions_never_reaches_soniox() {
     assert_eq!(done["status"], "ready");
     assert_eq!(done["body"]["source"], "captions");
     assert!(soniox.received_requests().await.unwrap().is_empty());
+}
+
+/// Soniox's file limit is 300 min: a longer caption-less talk is refused
+/// before anything is downloaded or paid; exactly 300 min still goes.
+#[tokio::test]
+async fn a_caption_less_talk_over_300_minutes_is_refused_before_any_download() {
+    for (duration_s, video, refused) in [
+        (18_060.0, "LongTalk001", true),
+        (18_000.0, "LongTalk002", false),
+    ] {
+        let bin = tempfile::tempdir().unwrap();
+        let ai = answering_ai().await;
+        let soniox = transcribing_soniox("completed").await;
+        let fake = Fake {
+            stt_url: Some(soniox.uri()),
+            duration_s,
+            ..Fake::default()
+        };
+        let app = build_router(app_state(true, &[], Some(&ai), bin.path(), fake).await);
+        let (_, started) = send(&app, post(json!({"url": video}))).await;
+        let done = settled(&app, started["id"].as_i64().unwrap()).await;
+        let soniox_calls = soniox.received_requests().await.unwrap().len();
+        let ai_calls = ai.received_requests().await.unwrap().len();
+        if refused {
+            assert_eq!(done["status"], "failed", "{done}");
+            assert_eq!(
+                done["error"],
+                "Video nemá anglické titulky a na prepis zvuku je pridlhé (301 min, najviac 300 min)."
+            );
+            assert_eq!(soniox_calls, 0, "nothing reaches Soniox");
+            assert_eq!(ai_calls, 0, "nothing reaches the AI");
+        } else {
+            assert_eq!(done["status"], "ready", "{done}");
+            assert!(soniox_calls > 0, "300 min exactly is transcribed");
+        }
+    }
 }

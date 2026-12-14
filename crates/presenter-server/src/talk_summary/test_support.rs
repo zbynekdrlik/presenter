@@ -23,13 +23,25 @@ pub(crate) fn fake_ytdlp(
     stderr: &str,
     sleep: u32,
 ) -> PathBuf {
+    fake_ytdlp_lasting(dir, files, exit, stderr, sleep, 8258.4)
+}
+
+/// [`fake_ytdlp`] for a video of `duration` seconds.
+pub(crate) fn fake_ytdlp_lasting(
+    dir: &Path,
+    files: &[&str],
+    exit: i32,
+    stderr: &str,
+    sleep: u32,
+    duration: f64,
+) -> PathBuf {
     let path = dir.join("yt-dlp");
     let writes: String = files
         .iter()
         .map(|suffix| format!("printf '%s' '{JSON3}' > \"$out.{suffix}\"\n"))
         .collect();
     let script = format!(
-        "#!/bin/sh\nset -eu\nout=''\nprev=''\nid=''\nskip=0\nfor arg in \"$@\"; do\n  if [ \"$prev\" = '-o' ]; then out=\"$arg\"; fi\n  case \"$arg\" in *watch?v=*) id=${{arg##*v=}} ;; --skip-download) skip=1 ;; esac\n  prev=$arg\ndone\nout=$(printf '%s' \"$out\" | sed \"s/%(id)s/$id/; s/%(ext)s/webm/\")\nsleep {sleep}\nif [ $skip = 1 ]; then\n  :\n{writes}else\n  printf '%s' '{AUDIO}' > \"$out\"\nfi\necho '{stderr}' >&2\necho '{{\"title\": \" A talk \", \"duration\": 8258.4}}'\nexit {exit}\n"
+        "#!/bin/sh\nset -eu\nout=''\nprev=''\nid=''\nskip=0\nfor arg in \"$@\"; do\n  if [ \"$prev\" = '-o' ]; then out=\"$arg\"; fi\n  case \"$arg\" in *watch?v=*) id=${{arg##*v=}} ;; --skip-download) skip=1 ;; esac\n  prev=$arg\ndone\nout=$(printf '%s' \"$out\" | sed \"s/%(id)s/$id/; s/%(ext)s/webm/\")\nsleep {sleep}\nif [ $skip = 1 ]; then\n  :\n{writes}else\n  printf '%s' '{AUDIO}' > \"$out\"\nfi\necho '{stderr}' >&2\necho '{{\"title\": \" A talk \", \"duration\": {duration}}}'\nexit {exit}\n"
     );
     std::fs::write(&path, script).unwrap();
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
