@@ -139,6 +139,8 @@ jobs:
     secrets: inherit
     with:
       site: SNV
+      # #1080: the talk summaries (paid AI) run at SNV only.
+      talk_summary: true
       deploy_host: presenter-snv.lan
       deploy_user: newlevel
       # #929: the service's own user (dante-guard on the Dante leg keys on its uid —

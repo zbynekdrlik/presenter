@@ -62,6 +62,8 @@ const AWAY_FROM_READING: Array<[string, string]> = [
   ["reading plan day", "/ui/study?view=plan&t=slk-seb&day=1"],
   // #1070: a bookmark folder read like a plan day.
   ["bookmark folder", "/ui/study?view=folder&t=slk-seb"],
+  // #1080: the talk summaries (off on a test server: the list says so).
+  ["talk summaries", "/ui/study?view=zhrnutie&t=slk-seb"],
   ["search + menu", "/ui/study?view=search&t=slk-seb&q=viera&s=menu"],
   ["compare + history sheet", "/ui/study?view=compare&t=slk-seb&p=HEB.11.1&tt=slk-seb,eng-kjv&s=historia"],
 ];

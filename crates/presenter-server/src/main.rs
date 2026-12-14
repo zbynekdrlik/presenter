@@ -57,6 +57,8 @@ async fn main() -> anyhow::Result<()> {
 
     // #830/#778: re-derive stored font weights, then warm verdicts (background).
     state.spawn_stream_font_startup();
+    // #1080: a talk summary still `running` was cut off by this restart.
+    state.close_cut_off_talk_summaries(startup_mode).await;
 
     let app = https::with_status(build_router(state.clone()), https.as_ref());
 

@@ -234,6 +234,47 @@ pub async fn call_chat_completions_with_options(
     response_format: Option<serde_json::Value>,
     chat_template_kwargs: Option<serde_json::Value>,
 ) -> anyhow::Result<ChatCompletionResponse> {
+    let limits = CallLimits {
+        max_tokens: max_tokens(),
+        timeout: std::time::Duration::from_secs(120),
+    };
+    let extras = (response_format, chat_template_kwargs);
+    call_with_limits(messages, tools, settings, extras, limits).await
+}
+
+/// The reply cap and the wait of one call.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct CallLimits {
+    pub(crate) max_tokens: u32,
+    pub(crate) timeout: std::time::Duration,
+}
+
+/// ONE structured call with its own limits (#1080: a two-hour talk's
+/// summary is one call whose reply is longer and slower than a chat turn's).
+/// Same backend, same key check, same logging as every other call.
+pub(crate) async fn call_structured(
+    messages: &[serde_json::Value],
+    settings: &AiSettings,
+    response_format: serde_json::Value,
+    limits: CallLimits,
+) -> anyhow::Result<ChatCompletionResponse> {
+    call_with_limits(
+        messages,
+        None,
+        settings,
+        (Some(response_format), None),
+        limits,
+    )
+    .await
+}
+
+async fn call_with_limits(
+    messages: &[serde_json::Value],
+    tools: Option<&[serde_json::Value]>,
+    settings: &AiSettings,
+    (response_format, chat_template_kwargs): (Option<serde_json::Value>, Option<serde_json::Value>),
+    limits: CallLimits,
+) -> anyhow::Result<ChatCompletionResponse> {
     // #762 CI follow-up: never egress a keyless request to a REMOTE backend —
     // fail fast with an operator-facing message and ZERO network call. A
     // key-less LOOPBACK backend (local llama.cpp/CLIProxyAPI) is unaffected.
@@ -252,7 +293,7 @@ pub async fn call_chat_completions_with_options(
         messages: messages.to_vec(),
         tools: tools.map(|t| t.to_vec()),
         tool_choice: tools.map(|_| "auto".to_string()),
-        max_tokens: max_tokens(),
+        max_tokens: limits.max_tokens,
         response_format,
         chat_template_kwargs,
     };
@@ -277,11 +318,7 @@ pub async fn call_chat_completions_with_options(
     // retroactively undiagnosable (a full-month journalctl grep on PP found
     // zero matches for "prompt is too long" / "invalid_request_error" /
     // "context_length" / any 4xx/5xx).
-    let response = match req
-        .timeout(std::time::Duration::from_secs(120))
-        .send()
-        .await
-    {
+    let response = match req.timeout(limits.timeout).send().await {
         Ok(r) => r,
         Err(e) => {
             error!(error = %e, url, "AI provider request failed to send (network/timeout)");

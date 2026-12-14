@@ -708,6 +708,8 @@ mod stream_preset_entities;
 pub use stream_preset_entities::{stream_preset, stream_preset_scene};
 /// #852 C3-persist: the guest transcript store (`entities/listen_transcript.rs`).
 pub mod listen_transcript;
+/// #1080: talk summaries (`entities/talk_summary.rs`).
+pub mod talk_summary;
 
 // ---------------------------------------------------------------------------
 // #703 stream-graphics (epic #718): the four tables created by

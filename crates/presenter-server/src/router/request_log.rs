@@ -171,7 +171,9 @@ pub(super) fn is_quiet_request(method: &Method, path: &str) -> bool {
 /// `ableton.rs`, NDI source status in `video_sources.rs`) and the listening
 /// card's microphone list + status (`/listen/mics` 5 s, `/listen/status` 2 s,
 /// #852 C1b). Only the GET is quiet: the same paths take a person's POST / PUT /
-/// DELETE (create, edit, remove), and those stay logged.
+/// DELETE (create, edit, remove), and those stay logged. A running talk
+/// summary (#1080) is re-read every 3 s by the Study page until it ends
+/// (`/study/talk-summaries/{id}`); its POST (a person's start) stays logged.
 pub(super) fn is_quiet_get_path(path: &str) -> bool {
     const POLLED_GETS: [&str; 8] = [
         "/bible/presentations",
@@ -184,6 +186,9 @@ pub(super) fn is_quiet_get_path(path: &str) -> bool {
         "/listen/mics",
     ];
     POLLED_GETS.contains(&path)
+        || path
+            .strip_prefix("/study/talk-summaries/")
+            .is_some_and(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()))
 }
 
 pub(super) fn request_fields<B>(request: &Request<B>) -> RequestFields {
@@ -373,6 +378,18 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn a_running_talk_summary_poll_is_quiet_but_its_start_is_logged() {
+        assert!(is_quiet_request(&Method::GET, "/study/talk-summaries/12"));
+        assert!(!is_quiet_request(&Method::POST, "/study/talk-summaries"));
+        assert!(!is_quiet_request(&Method::GET, "/study/talk-summaries"));
+        assert!(!is_quiet_request(&Method::GET, "/study/talk-summaries/"));
+        assert!(!is_quiet_request(
+            &Method::GET,
+            "/study/talk-summaries/12/x"
+        ));
     }
 
     #[test]

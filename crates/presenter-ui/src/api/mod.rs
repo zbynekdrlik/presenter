@@ -18,6 +18,7 @@ pub mod stream;
 pub mod study;
 pub mod study_audio;
 pub mod sync;
+pub mod talk_summary;
 pub mod timers;
 
 use gloo_net::http::{Request, Response};

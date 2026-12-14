@@ -178,6 +178,10 @@ pub enum StudyView {
     Folder {
         folder: Option<i64>,
     },
+    /// The summaries of recorded talks (#1080): the list (`id: None`) or one.
+    Summary {
+        id: Option<i64>,
+    },
 }
 
 /// Everything a study URL says.
@@ -256,6 +260,11 @@ impl StudyRoute {
     /// A bookmark folder's reading view (#1070).
     pub fn folder(translation: Option<String>, folder: Option<i64>) -> Self {
         Self::of_view(translation, StudyView::Folder { folder })
+    }
+
+    /// The talk summaries (`view=zhrnutie`) or one (`&id=N`, #1080).
+    pub fn summary(translation: Option<String>, id: Option<i64>) -> Self {
+        Self::of_view(translation, StudyView::Summary { id })
     }
 
     pub fn sermon(translation: Option<String>, id: &str) -> Self {
@@ -355,6 +364,9 @@ impl StudyRoute {
             Some("sermon") => StudyView::Sermon { id: id? },
             Some("plan") => StudyView::Plan { day },
             Some("folder") => StudyView::Folder { folder },
+            Some("zhrnutie") => StudyView::Summary {
+                id: id.and_then(|id| id.parse().ok()).filter(|id: &i64| *id > 0),
+            },
             None => {
                 let (book, chapter) = passage?;
                 StudyView::Reader { book, chapter }
@@ -400,6 +412,7 @@ impl StudyRoute {
             StudyView::Sermon { .. } => params.push("view=sermon".to_string()),
             StudyView::Plan { .. } => params.push("view=plan".to_string()),
             StudyView::Folder { .. } => params.push("view=folder".to_string()),
+            StudyView::Summary { .. } => params.push("view=zhrnutie".to_string()),
         }
         if let Some(code) = &self.translation {
             params.push(format!("t={}", urlencoding::encode(code)));
@@ -449,6 +462,7 @@ impl StudyRoute {
             StudyView::Folder { folder } => {
                 params.extend(folder.map(|id| format!("folder={id}")));
             }
+            StudyView::Summary { id } => params.extend(id.map(|id| format!("id={id}"))),
         }
         if let Some(id) = &self.pane {
             params.push(format!("pane={}", urlencoding::encode(id)));
@@ -1629,6 +1643,28 @@ mod tests {
         let route = StudyRoute::parse("view=folder&folder=7&s=zalozky7").unwrap();
         assert_eq!(route.sheet, Some(StudySheet::Bookmarks(Some(7))));
         let route = StudyRoute::parse("view=folder&folder=7&v=3&s=akcie").unwrap();
+        assert_eq!((route.verses, route.sheet), (None, None));
+    }
+
+    #[test]
+    fn the_summary_views_round_trip_and_drop_a_bad_id() {
+        let list = StudyRoute::summary(Some("slk-seb".to_string()), None);
+        assert_eq!(list.to_url(), "/ui/study?view=zhrnutie&t=slk-seb");
+        assert_eq!(StudyRoute::parse("view=zhrnutie&t=slk-seb"), Some(list));
+        let one = StudyRoute::summary(None, Some(12));
+        assert_eq!(one.to_url(), "/ui/study?view=zhrnutie&id=12");
+        assert_eq!(StudyRoute::parse("view=zhrnutie&id=12"), Some(one));
+        for bad in [
+            "view=zhrnutie&id=0",
+            "view=zhrnutie&id=x",
+            "view=zhrnutie&id=-1",
+        ] {
+            assert_eq!(
+                StudyRoute::parse(bad).map(|route| route.view),
+                Some(StudyView::Summary { id: None })
+            );
+        }
+        let route = StudyRoute::parse("view=zhrnutie&id=2&v=3&s=akcie").unwrap();
         assert_eq!((route.verses, route.sheet), (None, None));
     }
 

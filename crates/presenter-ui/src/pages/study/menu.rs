@@ -109,6 +109,17 @@ fn ReadingGroup(s: Study) -> impl IntoView {
                     <span class="study-menu__sub">"Evanjeliá chronologicky"</span>
                     <span class="study-menu__chev" aria-hidden="true">"\u{203A}"</span>
                 </button>
+                // #1080: a YouTube talk's points, verses and meaning in Slovak.
+                <button
+                    type="button"
+                    class="study-menu__row"
+                    data-role="study-menu-summary"
+                    on:click=move |_| super::talk_summary::open_from_menu(s)
+                >
+                    <span class="study-menu__label">"Zhrnutie videa"</span>
+                    <span class="study-menu__sub">"Kázeň z YouTube po slovensky"</span>
+                    <span class="study-menu__chev" aria-hidden="true">"\u{203A}"</span>
+                </button>
             </div>
         </div>
     }

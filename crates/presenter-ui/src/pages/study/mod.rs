@@ -43,6 +43,7 @@ mod sermons;
 mod sheet;
 mod strongs_view;
 mod swipe;
+mod talk_summary;
 mod verse_actions;
 mod word_sheet;
 
@@ -91,6 +92,7 @@ use sermon_preview::PreviewSheet;
 use sermon_reorder::ReorderSheet;
 use sermons::SermonListView;
 use strongs_view::{Occurrences, StrongsView};
+use talk_summary::TalkSummaryView;
 use verse_actions::VerseActionsSheet;
 use word_sheet::{LexiconEntries, WordSheet};
 
@@ -554,6 +556,7 @@ enum ViewKind {
     Sermon(String),
     Plan,
     Folder(Option<i64>),
+    Summary(Option<i64>),
 }
 
 #[component]
@@ -691,6 +694,7 @@ pub fn StudyPage() -> impl IntoView {
             StudyView::Sermon { id } => ViewKind::Sermon(id.clone()),
             StudyView::Plan { .. } => ViewKind::Plan,
             StudyView::Folder { folder } => ViewKind::Folder(*folder),
+            StudyView::Summary { id } => ViewKind::Summary(*id),
         })
     });
     // #983: the search view carries its own translation row above the hits
@@ -733,6 +737,8 @@ pub fn StudyPage() -> impl IntoView {
             {move || player_on.get().then(|| view! { <PlayerBar s=s /> })}
         }
         .into_any(),
+        // #1080: the summaries of recorded talks.
+        ViewKind::Summary(id) => view! { <TalkSummaryView s=s id=id /> }.into_any(),
     };
     let sheets = move || match open_sheet.get() {
         Some(StudySheet::Actions) => view! { <VerseActionsSheet s=s /> }.into_any(),

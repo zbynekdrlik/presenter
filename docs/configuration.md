@@ -254,6 +254,9 @@ env vars; the transcription ships OFF.
 | Variable | Default | Purpose |
 | -------- | ------- | ------- |
 | `PRESENTER_LISTEN_SONIOX_API_KEY` | unset | The Soniox API key, sent only as the `Authorization: Bearer` header of the WebSocket upgrade (never in a log, status or `Debug`). Unset → status "Chýba kľúč služby prepisu (Soniox)", nothing connects. Deployed instances get it from `listen.env` (below). |
+| `PRESENTER_TALK_SUMMARY` | unset | #1080: `on` = this site makes the Study page's talk summaries (YouTube captions + one paid AI call). Written by deploy-site.yml's step "Install yt-dlp for talk summaries (#1080)" as the drop-in `talk-summary.conf` when the caller sets `talk_summary: true` (SNV only; PP stays off until the owner allows paid AI). |
+| `PRESENTER_TALK_DAILY_MAX` | `20` | #1080: talk summaries started per local day at most (each is one paid AI call, ≈ $0.07 for a 2 h talk); past it the start answers 429 with a Slovak sentence, stored summaries still open. |
+| `PRESENTER_TALK_YTDLP` | `yt-dlp` next to the server binary, else on `PATH` | #1080: the yt-dlp binary; the deploy installs the pinned one (`scripts/deploy/yt_dlp_pin.json`) as `<deploy dir>/yt-dlp`. |
 | `PRESENTER_STUDY_TTS_VOICES` | `sk:Adrian;en:Adrian;cs:Adrian` | #1051: the study read-aloud's Soniox voice per translation language (first = default). The key is `PRESENTER_LISTEN_SONIOX_API_KEY` above; unset = the study page says "Čítanie nahlas nie je nastavené". |
 | `PRESENTER_STUDY_TTS_MODEL` | `tts-rt-v2` | #1051: the Soniox TTS model. |
 | `PRESENTER_STUDY_TTS_MONTHLY_CHARS` | `1000000` | #1051: characters synthesised per calendar month at most (≈ 20 h of speech); past it the page shows the Slovak limit message, cached chapters still play. |
