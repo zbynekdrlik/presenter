@@ -192,7 +192,7 @@ test("phone: ☰ Zhrnutie videa → a link → points with times and verses that
   const row = role(page, "talk-summary-row").first();
   await expect(row).toHaveAttribute("data-status", "ready");
   await expect(row).toContainText("40 Laws of Vision (test)");
-  await expect(row).toContainText("2 bodov");
+  await expect(row).toContainText("Hotové");
   await role(page, "talk-url").fill(`https://youtu.be/${VIDEO}`);
   await role(page, "talk-start").click();
   await expect(summary).toHaveAttribute("data-status", "ready");

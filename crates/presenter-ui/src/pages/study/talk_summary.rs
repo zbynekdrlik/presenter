@@ -64,10 +64,7 @@ fn open_verse(s: Study, verse: &BoundPassage) {
 fn status_text(summary: &TalkSummary) -> String {
     match summary.status {
         SummaryStatus::Running => "Pripravujem…".to_string(),
-        SummaryStatus::Ready => summary.body.as_ref().map_or_else(
-            || "Hotové".to_string(),
-            |b| format!("{} bodov", b.points.len()),
-        ),
+        SummaryStatus::Ready => "Hotové".to_string(),
         SummaryStatus::Failed => "Nepodarilo sa".to_string(),
     }
 }
@@ -118,17 +115,23 @@ fn SummaryList(s: Study) -> impl IntoView {
         let _ = load.try_set(next);
     });
     let state = move || {
-        load.with(|load| match load {
+        load.try_with(|load| match load {
             ListLoad::Loading => "loading",
             ListLoad::Ready(_) => "ready",
             ListLoad::Failed(_) => "error",
         })
+        .unwrap_or("loading")
     };
-    let enabled =
-        Memo::new(move |_| load.with(|l| matches!(l, ListLoad::Ready(list) if list.enabled)));
-    let off = move || load.with(|l| matches!(l, ListLoad::Ready(list) if !list.enabled));
-    let rows = move || match load.get() {
-        ListLoad::Ready(list) => list.summaries,
+    let enabled = Memo::new(move |_| {
+        load.try_with(|l| matches!(l, ListLoad::Ready(list) if list.enabled))
+            .unwrap_or(false)
+    });
+    let off = move || {
+        load.try_with(|l| matches!(l, ListLoad::Ready(list) if !list.enabled))
+            .unwrap_or(false)
+    };
+    let rows = move || match load.try_get() {
+        Some(ListLoad::Ready(list)) => list.summaries,
         _ => Vec::new(),
     };
     view! {
@@ -141,14 +144,14 @@ fn SummaryList(s: Study) -> impl IntoView {
                 <p class="study-talk__note" data-role="talk-off">{OFF_TEXT}</p>
             })}
             <StartForm s=s enabled=enabled />
-            {move || load.with(|l| match l {
+            {move || load.try_with(|l| match l {
                 ListLoad::Failed(message) => Some(view! {
                     <p class="study-talk__error" role="alert" data-role="talk-list-error">
                         {message.clone()}
                     </p>
                 }),
                 _ => None,
-            })}
+            }).flatten()}
             <ul class="study-talk__rows">
                 <For each=rows key=|row| (row.id, row.status, row.title.clone()) let:row>
                     <SummaryRow s=s row=row />
@@ -197,13 +200,16 @@ fn StartForm(s: Study, enabled: Memo<bool>) -> impl IntoView {
         busy.set(true);
         error.set(None);
         leptos::task::spawn_local(async move {
+            // A started summary moves the page on: this form is left as it
+            // is (a write here would run its effects while the list is
+            // being replaced). Only a refusal is written back.
             match api::start(&link, false).await {
                 Ok(summary) => open(s, Some(summary.id)),
                 Err(err) => {
                     let _ = error.try_set(Some(refusal(&err)));
+                    let _ = busy.try_set(false);
                 }
             }
-            let _ = busy.try_set(false);
         });
     };
     view! {
@@ -226,19 +232,23 @@ fn StartForm(s: Study, enabled: Memo<bool>) -> impl IntoView {
                 spellcheck="false"
                 placeholder="Odkaz na video z YouTube"
                 aria-label="Odkaz na video z YouTube"
-                prop:value=move || url.get()
-                disabled=move || !enabled.get()
+                prop:value=move || url.try_get().unwrap_or_default()
+                disabled=move || !enabled.try_get().unwrap_or(false)
                 on:input=move |event| url.set(event_target_value(&event))
             />
             <button
                 type="submit"
                 class="study-button study-talk__go"
                 data-role="talk-start"
-                disabled=move || !enabled.get() || busy.get() || url.with(|u| u.trim().is_empty())
+                disabled=move || {
+                    !enabled.try_get().unwrap_or(false)
+                        || busy.try_get().unwrap_or(true)
+                        || url.try_with(|u| u.trim().is_empty()).unwrap_or(true)
+                }
             >
-                {move || if busy.get() { "Posielam…" } else { "Zhrnúť" }}
+                {move || if busy.try_get().unwrap_or(false) { "Posielam…" } else { "Zhrnúť" }}
             </button>
-            {move || error.get().map(|message| view! {
+            {move || error.try_get().flatten().map(|message| view! {
                 <p class="study-talk__error" role="alert" data-role="talk-error">{message}</p>
             })}
         </form>
@@ -296,11 +306,12 @@ fn SummaryDetail(s: Study, id: i64) -> impl IntoView {
     let load = RwSignal::new(OneLoad::Loading);
     read(load, id, 0);
     let status = move || {
-        load.with(|load| match load {
+        load.try_with(|load| match load {
             OneLoad::Loading => "loading",
             OneLoad::Failed(_) => "error",
             OneLoad::Ready(summary) => summary.status.as_str(),
         })
+        .unwrap_or("loading")
     };
     view! {
         <article class="study-talk__one" data-role="talk-summary" data-id=id data-status=status>
@@ -312,7 +323,7 @@ fn SummaryDetail(s: Study, id: i64) -> impl IntoView {
             >
                 "\u{2039} Všetky zhrnutia"
             </button>
-            {move || match load.get() {
+            {move || match load.try_get().unwrap_or(OneLoad::Loading) {
                 OneLoad::Loading => view! {
                     <p class="study-talk__note">"Načítavam…"</p>
                 }.into_any(),
@@ -450,9 +461,9 @@ fn AgainButton(s: Study, summary: TalkSummary) -> impl IntoView {
                 Ok(made) => open(s, Some(made.id)),
                 Err(err) => {
                     let _ = error.try_set(Some(refusal(&err)));
+                    let _ = busy.try_set(false);
                 }
             }
-            let _ = busy.try_set(false);
         });
     };
     view! {
@@ -461,12 +472,12 @@ fn AgainButton(s: Study, summary: TalkSummary) -> impl IntoView {
                 type="button"
                 class="study-button"
                 data-role="talk-again"
-                disabled=move || busy.get()
+                disabled=move || busy.try_get().unwrap_or(true)
                 on:click=again
             >
                 "Zhrnúť znova"
             </button>
-            {move || error.get().map(|message| view! {
+            {move || error.try_get().flatten().map(|message| view! {
                 <p class="study-talk__error" role="alert" data-role="talk-again-error">{message}</p>
             })}
         </div>
