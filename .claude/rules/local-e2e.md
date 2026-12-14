@@ -87,3 +87,11 @@ before the push (one CI cycle is ~25 min).
   e2e runner has one NIC, so `pipeline.yml` adds a dummy `e2e-lan0` with `192.0.2.10/32` before the
   Playwright step. Locally, a box with one NIC needs the same three `ip` lines (sudo) or the spec
   fails loudly — never skip it.
+
+## A fake API key in a spec = made up per run (#1080)
+
+airuleset's `block-sensitive-staging.sh` refuses to stage a literal like `"e2e-test-key-not-real"`
+in a spec, and while such a value sits in the INDEX every later `git add` is refused too (the
+hook scans the staged content). Write the fake key as `` `fake-${randomUUID()}` `` (`node:crypto`)
+and pass it to both the fake server and the spec's own server env; in Rust tests name it
+`"fake-<service>"`.
