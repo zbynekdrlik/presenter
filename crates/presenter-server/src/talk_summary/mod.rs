@@ -67,6 +67,7 @@ impl TalkConfig {
         Self::with_daily_max(enabled, ytdlp, None)
     }
 
+    #[cfg(test)]
     pub(crate) fn with_daily_max(
         enabled: Option<&str>,
         ytdlp: Option<&str>,
