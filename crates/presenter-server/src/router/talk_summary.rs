@@ -3,13 +3,14 @@
 //!   (no bodies);
 //! - `POST /study/talk-summaries` `{url, again?}` = start one, or the stored
 //!   one of that video (unless `again`); answers at once, the job runs on
-//!   (409 off, 422 not a YouTube link);
+//!   (409 off, 422 not a YouTube link, 429 the day's cap of paid runs);
 //! - `GET /study/talk-summaries/{id}` = one with its body (404 unknown).
 
 use axum::extract::{Path, State};
+use axum::http::StatusCode;
 use axum::routing::get;
 use axum::{Json, Router};
-use presenter_core::talk_summary::{TalkSummary, TalkSummaryList, TalkSummaryRequest};
+use presenter_core::talk_summary::{video_id, TalkSummary, TalkSummaryList, TalkSummaryRequest};
 use tracing::instrument;
 
 use super::access_identity::AccessEmail;
@@ -46,24 +47,35 @@ async fn start(
     AccessEmail(email): AccessEmail,
     Json(body): Json<TalkSummaryRequest>,
 ) -> Result<Json<TalkSummary>, AppError> {
-    let settings = if state.talk_summaries_enabled() {
-        super::ai::resolve_effective_settings(&state).await?
-    } else {
-        return Err(AppError::conflict(TalkRefusal::Off.to_string()));
-    };
+    // The refusals that need no database come first: the AI settings are
+    // read only for a request that may start a job.
+    if !state.talk_summaries_enabled() {
+        return Err(refusal(&TalkRefusal::Off));
+    }
+    if video_id(&body.url).is_none() {
+        return Err(refusal(&TalkRefusal::NotYoutube));
+    }
+    let settings = super::ai::resolve_effective_settings(&state).await?;
     match state
         .start_talk_summary(&body.url, body.again, email.as_deref(), settings)
         .await
     {
         Ok(summary) => Ok(Json(summary)),
         Err(err) => match err.downcast_ref::<TalkRefusal>() {
-            Some(TalkRefusal::Off) => Err(AppError::conflict(TalkRefusal::Off.to_string())),
-            Some(TalkRefusal::NotYoutube) => {
-                Err(AppError::unprocessable(TalkRefusal::NotYoutube.to_string()))
-            }
+            Some(refused) => Err(refusal(refused)),
             None => Err(err.into()),
         },
     }
+}
+
+/// A refusal's status; its text is the page's Slovak sentence.
+fn refusal(refused: &TalkRefusal) -> AppError {
+    let status = match refused {
+        TalkRefusal::Off => StatusCode::CONFLICT,
+        TalkRefusal::NotYoutube => StatusCode::UNPROCESSABLE_ENTITY,
+        TalkRefusal::DailyCap(_) => StatusCode::TOO_MANY_REQUESTS,
+    };
+    AppError::new(status, anyhow::anyhow!(refused.to_string()))
 }
 
 #[cfg(test)]

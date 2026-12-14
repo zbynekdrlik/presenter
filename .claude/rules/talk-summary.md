@@ -34,8 +34,13 @@ YouTube talk (English) as Slovak text, before a service. Study ☰ "Zhrnutie vid
   creates the row `running` and spawns the job; the page re-reads `GET …/{id}` every 3 s (a quiet
   GET in `request_log.rs`). One job at a time (`TalkSummaries::job`). Every end is stored (ready /
   failed + a Slovak reason the page shows); a restart fails the rows left `running`
-  (`close_cut_off_talk_summaries`, not in validate mode). The same video is handed back (running or
-  ready, never failed) unless `again` ("Zhrnúť znova").
+  (`close_cut_off_talk_summaries`, not in validate mode). A start is decided under ONE lock
+  (`TalkSummaries::start`: look up, count, create): a video a job runs NOW is handed back even with
+  `again` (one paid run per video at a time), a ready one unless `again` ("Zhrnúť znova"), a failed
+  one never. A `running` row no job of this server holds (`is_live`, set by a `LiveGuard` the job
+  owns) reads as failed (`ORPHANED`) — the page never polls a dead row forever. Daily cap
+  `PRESENTER_TALK_DAILY_MAX` (default 20 started per local day) → 429 Slovak. The page keeps
+  polling through up to 4 failed re-reads (a tunnel blip), the 5th shows the error.
 - **Paid AI gate:** `PRESENTER_TALK_SUMMARY=on` only where the deploy caller sets `talk_summary: true`
   (deploy.yml SNV). Off = `GET` says `enabled: false` (the page shows the note, field disabled),
   `POST` 409, nothing reaches YouTube or OpenRouter. PP stays off until the owner allows paid AI.
@@ -43,7 +48,8 @@ YouTube talk (English) as Slovak text, before a service. Study ☰ "Zhrnutie vid
   release's `SHA2-256SUMS`), checked on the runner, copied only when the host's sha differs, into
   `<deploy dir>/yt-dlp` (`PRESENTER_TALK_YTDLP` in the `talk-summary.conf` drop-in). When YouTube
   breaks it: bump the pin and redeploy. Captions need no JS runtime (only a warning) and no cookie
-  from SNV's egress (14.12.2026).
+  from dev2's egress (same building as SNV; #1080 design + finding comments, 14.12.2026). `--no-cache-dir`:
+  nothing is kept between runs.
 - **No captions = a clear refusal** ("Video nemá anglické titulky (prepis zvuku zatiaľ nie je).").
   The audio + Soniox fallback is the ticket's open checklist line: measure it against captions on
   the same video before building it.

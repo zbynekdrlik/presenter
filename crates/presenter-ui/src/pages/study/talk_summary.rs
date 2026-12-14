@@ -24,6 +24,8 @@ use crate::state::study::StudyRoute;
 
 /// A running summary is read again this often.
 const POLL_MS: u32 = 3_000;
+/// This many failed re-reads in a row show the error.
+const POLL_ERRORS: u32 = 5;
 
 fn refusal(err: &ApiError) -> String {
     match err {
@@ -208,6 +210,7 @@ fn StartForm(s: Study, enabled: Memo<bool>) -> impl IntoView {
         <form
             class="study-talk__form"
             data-role="talk-form"
+            novalidate=true
             on:submit=move |event| {
                 event.prevent_default();
                 submit();
@@ -216,8 +219,11 @@ fn StartForm(s: Study, enabled: Memo<bool>) -> impl IntoView {
             <input
                 class="study-talk__input"
                 data-role="talk-url"
-                type="url"
+                type="text"
                 inputmode="url"
+                autocomplete="off"
+                autocapitalize="off"
+                spellcheck="false"
                 placeholder="Odkaz na video z YouTube"
                 aria-label="Odkaz na video z YouTube"
                 prop:value=move || url.get()
@@ -247,31 +253,48 @@ enum OneLoad {
 }
 
 /// Reads summary `id`, again every [`POLL_MS`] while it runs and the view is
-/// on screen (the signal is gone once the view is left).
-fn read(load: RwSignal<OneLoad>, id: i64) {
+/// on screen (the signal is gone once the view is left). A failed re-read of
+/// a running summary keeps what is shown and asks again — a blip of the
+/// network or the tunnel must not stop the page while the server works on —
+/// and only [`POLL_ERRORS`] failures in a row show the error.
+fn read(load: RwSignal<OneLoad>, id: i64, errors: u32) {
     leptos::task::spawn_local(async move {
-        let next = match api::one(id).await {
-            Ok(summary) => OneLoad::Ready(summary),
-            Err(ApiError::Status(404, _) | ApiError::Refused(404, _)) => {
-                OneLoad::Failed("Také zhrnutie tu nie je.".to_string())
-            }
-            Err(err) => OneLoad::Failed(study_error(&err)),
+        let answer = api::one(id).await;
+        let polling = load
+            .try_with_untracked(|shown| is_running(shown))
+            .unwrap_or(false);
+        let (next, errors) = match answer {
+            Ok(summary) => (Some(OneLoad::Ready(summary)), 0),
+            Err(_) if polling && errors + 1 < POLL_ERRORS => (None, errors + 1),
+            Err(ApiError::Status(404, _) | ApiError::Refused(404, _)) => (
+                Some(OneLoad::Failed("Také zhrnutie tu nie je.".to_string())),
+                0,
+            ),
+            Err(err) => (Some(OneLoad::Failed(study_error(&err))), 0),
         };
-        let running = matches!(&next, OneLoad::Ready(s) if s.status == SummaryStatus::Running);
-        if load.try_set(next).is_some() || !running {
+        if let Some(next) = next {
+            if load.try_set(next).is_some() {
+                return;
+            }
+        }
+        if !load.try_with_untracked(is_running).unwrap_or(false) {
             return;
         }
         gloo_timers::future::TimeoutFuture::new(POLL_MS).await;
         if load.try_get_untracked().is_some() {
-            read(load, id);
+            read(load, id, errors);
         }
     });
+}
+
+fn is_running(load: &OneLoad) -> bool {
+    matches!(load, OneLoad::Ready(summary) if summary.status == SummaryStatus::Running)
 }
 
 #[component]
 fn SummaryDetail(s: Study, id: i64) -> impl IntoView {
     let load = RwSignal::new(OneLoad::Loading);
-    read(load, id);
+    read(load, id, 0);
     let status = move || {
         load.with(|load| match load {
             OneLoad::Loading => "loading",

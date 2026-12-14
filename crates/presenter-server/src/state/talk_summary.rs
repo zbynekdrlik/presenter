@@ -4,7 +4,7 @@
 
 use presenter_core::bible::resolver::Versification;
 use presenter_core::talk_summary::{
-    bind_answer, video_id, SummaryBody, TalkSummary, TalkSummaryList,
+    bind_answer, video_id, SummaryBody, SummaryStatus, TalkSummary, TalkSummaryList,
 };
 
 use super::AppState;
@@ -12,7 +12,7 @@ use crate::ai::client::CallLimits;
 use crate::ai::AiSettings;
 use crate::talk_summary::captions::{self, CaptionFailure};
 use crate::talk_summary::summarize::{summarize, SummaryFailure};
-use crate::talk_summary::{TalkRefusal, CUT_OFF};
+use crate::talk_summary::{LiveGuard, TalkRefusal, CUT_OFF, ORPHANED};
 
 /// The list shows this many summaries.
 const LIST_LIMIT: u64 = 50;
@@ -25,14 +25,27 @@ impl AppState {
     }
 
     pub(crate) async fn list_talk_summaries(&self) -> anyhow::Result<TalkSummaryList> {
+        let rows = self.repository().list_talk_summaries(LIST_LIMIT).await?;
         Ok(TalkSummaryList {
             enabled: self.talk_summaries_enabled(),
-            summaries: self.repository().list_talk_summaries(LIST_LIMIT).await?,
+            summaries: rows.into_iter().map(|row| self.present(row)).collect(),
         })
     }
 
     pub(crate) async fn talk_summary(&self, id: i64) -> anyhow::Result<Option<TalkSummary>> {
-        self.repository().talk_summary(id).await
+        let row = self.repository().talk_summary(id).await?;
+        Ok(row.map(|row| self.present(row)))
+    }
+
+    /// A `running` row no job of this server holds ended without its end
+    /// being stored: it reads as failed (and may be made again), never as a
+    /// page that polls forever.
+    fn present(&self, mut row: TalkSummary) -> TalkSummary {
+        if row.status == SummaryStatus::Running && !self.bible.talk.is_live(row.id) {
+            row.status = SummaryStatus::Failed;
+            row.error = Some(ORPHANED.to_string());
+        }
+        row
     }
 
     /// At start (never in validate mode): the summaries a restart cut off
@@ -58,8 +71,10 @@ impl AppState {
         Ok(())
     }
 
-    /// Start a summary of `url`, or hand back the stored (or running) one of
-    /// that video unless `again`. `settings` = the AI backend the job uses.
+    /// Start a summary of `url`, or hand back the one of that video a job
+    /// runs now (even with `again`: one paid run per video at a time) or the
+    /// stored one unless `again`. Decided under one lock, so two taps never
+    /// start two runs. `settings` = the AI backend the job uses.
     pub(crate) async fn start_talk_summary(
         &self,
         url: &str,
@@ -71,33 +86,79 @@ impl AppState {
             return Err(TalkRefusal::Off.into());
         }
         let id = video_id(url).ok_or(TalkRefusal::NotYoutube)?;
-        if !again {
-            if let Some(stored) = self.repository().latest_talk_summary_of_video(&id).await? {
-                tracing::info!(target: "presenter::study::talk", video = %id, summary = stored.id, "stored summary handed back");
-                return Ok(stored);
-            }
+        let talk = self.bible.talk.clone();
+        let _deciding = talk.start.lock().await;
+        if let Some(stored) = self.stored_of_video(&id, again).await? {
+            tracing::info!(target: "presenter::study::talk", video = %id, summary = stored.id, "summary handed back");
+            return Ok(stored);
+        }
+        let started_today = self
+            .repository()
+            .count_talk_summaries_since(local_midnight())
+            .await?;
+        if started_today >= u64::from(talk.config.daily_max) {
+            tracing::warn!(target: "presenter::study::talk", video = %id, started_today, "daily cap reached");
+            return Err(TalkRefusal::DailyCap(talk.config.daily_max).into());
         }
         let made = self
             .repository()
             .create_talk_summary(url.trim(), &id, created_by)
             .await?;
         tracing::info!(target: "presenter::study::talk", video = %id, summary = made.id, again, "talk summary started");
+        let guard = talk.hold(made.id);
         let state = self.clone();
         let (summary, video) = (made.id, id);
-        tokio::spawn(async move { state.run_talk_summary(summary, &video, settings).await });
+        tokio::spawn(async move {
+            state
+                .run_talk_summary(summary, &video, settings, guard)
+                .await
+        });
         Ok(made)
     }
 
-    /// The job: one at a time; its end is always stored (ready or failed).
-    async fn run_talk_summary(&self, id: i64, video: &str, settings: AiSettings) {
+    /// The summary of `video` to hand back instead of a new run: one a job
+    /// runs now, else (unless `again`) a ready one. An orphaned `running` row
+    /// is stored as failed on the way.
+    async fn stored_of_video(
+        &self,
+        video: &str,
+        again: bool,
+    ) -> anyhow::Result<Option<TalkSummary>> {
+        let Some(stored) = self
+            .repository()
+            .latest_talk_summary_of_video(video)
+            .await?
+        else {
+            return Ok(None);
+        };
+        match stored.status {
+            SummaryStatus::Running if self.bible.talk.is_live(stored.id) => Ok(Some(stored)),
+            SummaryStatus::Running => {
+                self.repository()
+                    .fail_talk_summary(stored.id, ORPHANED)
+                    .await?;
+                Ok(None)
+            }
+            SummaryStatus::Ready if !again => Ok(Some(stored)),
+            _ => Ok(None),
+        }
+    }
+
+    /// The job: one at a time; its end is always stored (ready or failed),
+    /// a failed store is tried once more as a failure. The guard keeps the
+    /// summary live until the job ends (a panic or an abort too).
+    async fn run_talk_summary(&self, id: i64, video: &str, settings: AiSettings, _live: LiveGuard) {
         let job = self.bible.talk.job.clone();
         let _turn = job.lock().await;
         let started = std::time::Instant::now();
         let outcome = self.make_talk_summary(id, video, &settings).await;
-        let stored = match &outcome {
+        let mut stored = match &outcome {
             Ok(body) => self.repository().finish_talk_summary(id, body).await,
             Err(reason) => self.repository().fail_talk_summary(id, reason).await,
         };
+        if stored.is_err() {
+            stored = self.repository().fail_talk_summary(id, ORPHANED).await;
+        }
         let ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
         match (&outcome, stored) {
             (Ok(body), Ok(())) => tracing::info!(
@@ -178,4 +239,13 @@ impl AppState {
     pub(crate) fn set_test_talk_summaries(&mut self, talk: crate::talk_summary::TalkSummaries) {
         self.bible.talk = std::sync::Arc::new(talk);
     }
+}
+
+/// Today's start in the server's local time (the daily cap's day).
+fn local_midnight() -> chrono::DateTime<chrono::FixedOffset> {
+    let now = chrono::Local::now();
+    now.date_naive()
+        .and_hms_opt(0, 0, 0)
+        .and_then(|start| start.and_local_timezone(chrono::Local).earliest())
+        .map_or_else(|| now.fixed_offset(), |start| start.fixed_offset())
 }

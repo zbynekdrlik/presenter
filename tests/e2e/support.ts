@@ -453,15 +453,15 @@ export async function startTestServer(
     PRESENTER_LISTEN_GUEST_MIC: process.env.PRESENTER_LISTEN_GUEST_MIC ?? "",
     PRESENTER_GUEST_HOST: process.env.PRESENTER_GUEST_HOST ?? "",
     PRESENTER_GUEST_PORT: process.env.PRESENTER_GUEST_PORT ?? "",
-    // #1011: no local HTTPS unless a spec asks for it, NEVER a DNS token, and
-    // a dead loopback as the certificate authority, so no spec ever reaches
-    // Let's Encrypt or Cloudflare.
     // #1080: no talk summaries (paid AI + YouTube) unless a spec turns them on
     // with its own fake yt-dlp and fake AI; the binary is a path that cannot
     // exist, so no spec ever reaches YouTube.
     PRESENTER_TALK_SUMMARY: process.env.PRESENTER_TALK_SUMMARY ?? "",
     PRESENTER_TALK_YTDLP:
       process.env.PRESENTER_TALK_YTDLP ?? "/nonexistent/presenter-e2e/yt-dlp",
+    // #1011: no local HTTPS unless a spec asks for it, NEVER a DNS token, and
+    // a dead loopback as the certificate authority, so no spec ever reaches
+    // Let's Encrypt or Cloudflare.
     PRESENTER_TLS_NAME: process.env.PRESENTER_TLS_NAME ?? "",
     PRESENTER_ACME_DNS_TOKEN: "",
     PRESENTER_ACME_DIRECTORY:

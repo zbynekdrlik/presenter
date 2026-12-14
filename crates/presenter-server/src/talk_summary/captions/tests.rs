@@ -98,6 +98,10 @@ fn only_the_checked_id_reaches_the_command_line() {
         "the link can never be read as an option"
     );
     assert!(args.contains(&"--ignore-config".to_string()));
+    assert!(
+        args.contains(&"--no-cache-dir".to_string()),
+        "nothing kept between runs"
+    );
     assert!(args.contains(&"/tmp/w/%(id)s".to_string()));
 }
 

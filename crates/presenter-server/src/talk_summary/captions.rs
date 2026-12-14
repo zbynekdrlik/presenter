@@ -43,6 +43,7 @@ struct VideoInfo {
 pub(crate) fn arguments(video_id: &str, dir: &Path) -> Vec<String> {
     vec![
         "--ignore-config".into(),
+        "--no-cache-dir".into(),
         "--no-playlist".into(),
         "--skip-download".into(),
         "--write-subs".into(),

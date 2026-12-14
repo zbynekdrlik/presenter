@@ -18,6 +18,7 @@ pub(crate) mod summarize;
 #[cfg(test)]
 pub(crate) mod test_support;
 
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -31,6 +32,11 @@ pub(crate) const OFF: &str =
 pub(crate) const NOT_YOUTUBE: &str = "Toto nie je odkaz na video na YouTube.";
 /// A summary a restart cut off.
 pub(crate) const CUT_OFF: &str = "Zhrnutie prerušil reštart servera — skús znova.";
+/// A `running` row no job of this server holds (its end could not be stored).
+pub(crate) const ORPHANED: &str = "Zhrnutie sa nedokončilo — skús znova.";
+/// At most this many summaries are started per local day (paid AI), unless
+/// `PRESENTER_TALK_DAILY_MAX` says otherwise.
+pub(crate) const DEFAULT_DAILY_MAX: u32 = 20;
 
 /// The summaries' settings.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -43,10 +49,21 @@ pub(crate) struct TalkConfig {
     pub(crate) model_timeout: Duration,
     /// The model's reply cap.
     pub(crate) max_tokens: u32,
+    /// Summaries started per local day at most (each is a paid call).
+    pub(crate) daily_max: u32,
 }
 
 impl TalkConfig {
+    #[cfg(test)]
     pub(crate) fn from_values(enabled: Option<&str>, ytdlp: Option<&str>) -> Self {
+        Self::with_daily_max(enabled, ytdlp, None)
+    }
+
+    pub(crate) fn with_daily_max(
+        enabled: Option<&str>,
+        ytdlp: Option<&str>,
+        daily_max: Option<&str>,
+    ) -> Self {
         let ytdlp = ytdlp
             .map(str::trim)
             .filter(|path| !path.is_empty())
@@ -58,17 +75,22 @@ impl TalkConfig {
             fetch_timeout: Duration::from_secs(180),
             model_timeout: Duration::from_secs(300),
             max_tokens: 32_000,
+            daily_max: daily_max
+                .and_then(|raw| raw.trim().parse().ok())
+                .unwrap_or(DEFAULT_DAILY_MAX),
         }
     }
 
     pub(crate) fn from_env() -> Self {
         let enabled = std::env::var("PRESENTER_TALK_SUMMARY").ok();
         let ytdlp = std::env::var("PRESENTER_TALK_YTDLP").ok();
-        let config = Self::from_values(enabled.as_deref(), ytdlp.as_deref());
+        let daily = std::env::var("PRESENTER_TALK_DAILY_MAX").ok();
+        let config = Self::with_daily_max(enabled.as_deref(), ytdlp.as_deref(), daily.as_deref());
         tracing::info!(
             target: "presenter::study::talk",
             enabled = config.enabled,
             ytdlp = %config.ytdlp.display(),
+            daily_max = config.daily_max,
             "talk summaries configured"
         );
         config
@@ -85,12 +107,16 @@ fn default_ytdlp() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("yt-dlp"))
 }
 
-/// The summaries' service on `AppState`: its settings and the lock that runs
-/// one summary at a time (a second waits; the page shows it as running).
+/// The summaries' service on `AppState`: its settings, the lock that runs
+/// one summary at a time (a second waits; the page shows it as running), the
+/// lock a start decides under (look up, count, create: two taps never start
+/// two paid runs) and the summaries a job of THIS server holds.
 #[derive(Debug)]
 pub(crate) struct TalkSummaries {
     pub(crate) config: TalkConfig,
     pub(crate) job: Arc<Mutex<()>>,
+    pub(crate) start: Mutex<()>,
+    live: Arc<std::sync::Mutex<HashSet<i64>>>,
 }
 
 impl TalkSummaries {
@@ -98,6 +124,29 @@ impl TalkSummaries {
         Self {
             config,
             job: Arc::new(Mutex::new(())),
+            start: Mutex::new(()),
+            live: Arc::new(std::sync::Mutex::new(HashSet::new())),
+        }
+    }
+
+    fn live_set(&self) -> std::sync::MutexGuard<'_, HashSet<i64>> {
+        self.live
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// A job of this server holds summary `id`.
+    pub(crate) fn is_live(&self, id: i64) -> bool {
+        self.live_set().contains(&id)
+    }
+
+    /// Mark `id` held until the returned guard drops (the job's end, a
+    /// panic or an abort alike).
+    pub(crate) fn hold(&self, id: i64) -> LiveGuard {
+        self.live_set().insert(id);
+        LiveGuard {
+            live: self.live.clone(),
+            id,
         }
     }
 
@@ -106,13 +155,31 @@ impl TalkSummaries {
     }
 }
 
-/// Why a summary cannot be started: the router's 409 / 422.
+/// Holds a summary as live; dropping it lets go.
+#[derive(Debug)]
+pub(crate) struct LiveGuard {
+    live: Arc<std::sync::Mutex<HashSet<i64>>>,
+    id: i64,
+}
+
+impl Drop for LiveGuard {
+    fn drop(&mut self) {
+        self.live
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(&self.id);
+    }
+}
+
+/// Why a summary cannot be started: the router's 409 / 422 / 429.
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub(crate) enum TalkRefusal {
     #[error("{OFF}")]
     Off,
     #[error("{NOT_YOUTUBE}")]
     NotYoutube,
+    #[error("Dnes už bolo urobených {0} zhrnutí (denný limit platenej AI) — skús zajtra.")]
+    DailyCap(u32),
 }
 
 #[cfg(test)]
@@ -134,5 +201,31 @@ mod tests {
         assert_eq!(set.ytdlp, PathBuf::from("/opt/x/yt-dlp"));
         let unset = TalkConfig::from_values(None, Some("  "));
         assert!(unset.ytdlp.ends_with("yt-dlp"));
+    }
+
+    #[test]
+    fn the_daily_cap_is_the_setting_or_the_default() {
+        assert_eq!(
+            TalkConfig::from_values(None, None).daily_max,
+            DEFAULT_DAILY_MAX
+        );
+        assert_eq!(
+            TalkConfig::with_daily_max(None, None, Some(" 3 ")).daily_max,
+            3
+        );
+        assert_eq!(
+            TalkConfig::with_daily_max(None, None, Some("x")).daily_max,
+            DEFAULT_DAILY_MAX
+        );
+    }
+
+    #[test]
+    fn a_summary_is_live_while_its_guard_lives() {
+        let talk = TalkSummaries::new(TalkConfig::from_values(Some("on"), None));
+        let guard = talk.hold(7);
+        assert!(talk.is_live(7));
+        assert!(!talk.is_live(8));
+        drop(guard);
+        assert!(!talk.is_live(7));
     }
 }

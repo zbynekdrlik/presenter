@@ -2779,7 +2779,7 @@ body[data-shell="phone"] .study-scopes .study-chip {
   align-self: flex-start;
   display: inline-flex;
   align-items: center;
-  min-height: 32px;
+  min-height: 44px;
   color: var(--study-blue);
   font-weight: 600;
   text-decoration: none;
@@ -2800,7 +2800,7 @@ body[data-shell="phone"] .study-scopes .study-chip {
 }
 
 .study-talk__verse {
-  min-height: 36px;
+  min-height: 44px;
   padding: 4px 10px;
   border: 0;
   border-radius: 8px;

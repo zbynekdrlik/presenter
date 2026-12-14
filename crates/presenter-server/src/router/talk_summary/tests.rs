@@ -50,6 +50,32 @@ async fn app(
     ai: Option<&MockServer>,
     bin: &std::path::Path,
 ) -> Router {
+    build_router(app_state(enabled, files, ai, bin, Fake::default()).await)
+}
+
+/// How the fake yt-dlp answers and how many runs a day the app allows.
+#[derive(Clone, Copy)]
+struct Fake {
+    sleep_s: u32,
+    daily_max: u32,
+}
+
+impl Default for Fake {
+    fn default() -> Self {
+        Self {
+            sleep_s: 0,
+            daily_max: crate::talk_summary::DEFAULT_DAILY_MAX,
+        }
+    }
+}
+
+async fn app_state(
+    enabled: bool,
+    files: &[&str],
+    ai: Option<&MockServer>,
+    bin: &std::path::Path,
+    fake: Fake,
+) -> AppState {
     let mut state = AppState::in_memory().await.expect("state");
     let translation = BibleTranslation::new("eng-kjv", "KJV", "en");
     let reference =
@@ -81,12 +107,22 @@ async fn app(
             .await
             .expect("ai settings");
     }
-    let ytdlp = fake_ytdlp(bin, files, 0, "", 0);
+    let ytdlp = fake_ytdlp(bin, files, 0, "", fake.sleep_s);
     let mut config = TalkConfig::from_values(enabled.then_some("on"), ytdlp.to_str());
     config.fetch_timeout = Duration::from_secs(10);
     config.model_timeout = Duration::from_secs(10);
+    config.daily_max = fake.daily_max;
     state.set_test_talk_summaries(TalkSummaries::new(config));
-    build_router(state)
+    state
+}
+
+async fn answering_ai() -> MockServer {
+    let ai = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(model_answer()))
+        .mount(&ai)
+        .await;
+    ai
 }
 
 async fn send(app: &Router, request: Request<Body>) -> (StatusCode, Value) {
@@ -290,5 +326,81 @@ async fn a_restart_fails_the_running_ones() {
         .unwrap();
     state.fail_cut_off_talk_summaries().await.unwrap();
     let read = state.talk_summary(made.id).await.unwrap().unwrap();
+    assert_eq!(
+        read.status,
+        presenter_core::talk_summary::SummaryStatus::Failed
+    );
     assert_eq!(read.error.as_deref(), Some(crate::talk_summary::CUT_OFF));
+}
+
+#[tokio::test]
+async fn a_second_ask_while_a_video_runs_gets_that_run_even_with_again() {
+    let bin = tempfile::tempdir().unwrap();
+    let ai = answering_ai().await;
+    let fake = Fake {
+        sleep_s: 1,
+        ..Fake::default()
+    };
+    let app = build_router(app_state(true, &["en.json3"], Some(&ai), bin.path(), fake).await);
+    let (_, first) = send(&app, post(json!({"url": VIDEO}))).await;
+    let (_, second) = send(&app, post(json!({"url": VIDEO, "again": true}))).await;
+    assert_eq!(
+        second["id"], first["id"],
+        "one paid run per video at a time"
+    );
+    assert_eq!(second["status"], "running");
+    assert_eq!(
+        settled(&app, first["id"].as_i64().unwrap()).await["status"],
+        "ready"
+    );
+    assert_eq!(ai.received_requests().await.unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn the_days_cap_refuses_one_more_paid_run() {
+    let bin = tempfile::tempdir().unwrap();
+    let ai = answering_ai().await;
+    let fake = Fake {
+        daily_max: 1,
+        ..Fake::default()
+    };
+    let app = build_router(app_state(true, &["en.json3"], Some(&ai), bin.path(), fake).await);
+    let (status, first) = send(&app, post(json!({"url": VIDEO}))).await;
+    assert_eq!(status, StatusCode::OK);
+    settled(&app, first["id"].as_i64().unwrap()).await;
+    // The stored one is still handed back past the cap: it costs nothing.
+    let (status, same) = send(&app, post(json!({"url": VIDEO}))).await;
+    assert_eq!(
+        (status, same["id"].clone()),
+        (StatusCode::OK, first["id"].clone())
+    );
+    let (status, body) = send(&app, post(json!({"url": "dQw4w9WgXcQ"}))).await;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+    assert!(body.to_string().contains("denný limit"), "{body}");
+    assert_eq!(ai.received_requests().await.unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn a_running_row_no_job_holds_reads_as_failed_and_can_be_made_again() {
+    let bin = tempfile::tempdir().unwrap();
+    let ai = answering_ai().await;
+    let state = app_state(true, &["en.json3"], Some(&ai), bin.path(), Fake::default()).await;
+    // A row left `running` (its end could not be stored): no job holds it.
+    let orphan = state
+        .repository()
+        .create_talk_summary("u", VIDEO, None)
+        .await
+        .unwrap();
+    let app = build_router(state);
+    let (_, read) = send(&app, get(&format!("/study/talk-summaries/{}", orphan.id))).await;
+    assert_eq!(read["status"], "failed");
+    assert_eq!(read["error"], crate::talk_summary::ORPHANED);
+    let (_, list) = send(&app, get("/study/talk-summaries")).await;
+    assert_eq!(list["summaries"][0]["status"], "failed");
+    let (_, made) = send(&app, post(json!({"url": VIDEO}))).await;
+    assert_ne!(made["id"], orphan.id, "a new run, not the orphan");
+    assert_eq!(
+        settled(&app, made["id"].as_i64().unwrap()).await["status"],
+        "ready"
+    );
 }

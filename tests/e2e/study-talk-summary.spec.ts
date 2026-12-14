@@ -57,6 +57,8 @@ const ANSWER = {
 };
 
 let fakeAi: http.Server | undefined;
+/** How long the fake AI takes to answer (a test leaving a running view raises it). */
+let aiDelayMs = 1500;
 const asked: Array<Record<string, unknown>> = [];
 let serverHandle: ServerHandle | undefined;
 let baseURL = "";
@@ -103,7 +105,7 @@ test.beforeAll(async ({}, testInfo) => {
             usage: { prompt_tokens: 100, completion_tokens: 200, total_tokens: 300 },
           }),
         );
-      }, 1500);
+      }, aiDelayMs);
     });
   });
   await new Promise<void>((resolve) => fakeAi?.listen(0, "127.0.0.1", () => resolve()));
@@ -208,20 +210,59 @@ test("a video without captions says so and offers Zhrnúť znova; a non-YouTube 
   await role(page, "talk-start").click();
   await expect(role(page, "talk-error")).toHaveText("Toto nie je odkaz na video na YouTube.");
 
-  await role(page, "talk-url").fill(`https://youtu.be/${NO_CAPTIONS}`);
+  // A bare video id is taken too (the field is text, not a browser-checked URL).
+  await role(page, "talk-url").fill(NO_CAPTIONS);
   await role(page, "talk-start").click();
   const summary = role(page, "talk-summary");
   await expect(summary).toHaveAttribute("data-status", "failed", { timeout: 30_000 });
   await expect(role(page, "talk-failed")).toHaveText(
     "Video nemá anglické titulky (prepis zvuku zatiaľ nie je).",
   );
-  await expect(role(page, "talk-again")).toBeVisible();
+  // Zhrnúť znova makes a NEW summary of the same video (and fails the same way).
+  const firstId = await summary.getAttribute("data-id");
+  await role(page, "talk-again").click();
+  await expect(summary).not.toHaveAttribute("data-id", firstId ?? "");
+  await expect(page).toHaveURL(new RegExp(`id=(?!${firstId}\\b)\\d+`));
+  await expect(summary).toHaveAttribute("data-status", "failed", { timeout: 30_000 });
   expect(asked.length - before, "no AI call without captions").toBe(0);
   // The deliberate 422 of the vimeo link is logged by the browser.
   const deliberate = /status of 422/;
   expect(opened.errors.filter((text) => deliberate.test(text)).length).toBe(1);
   opened.errors.splice(0, opened.errors.length, ...opened.errors.filter((text) => !deliberate.test(text)));
   await finish(opened);
+});
+
+test("leaving a running summary stops its polling", async ({ browser }) => {
+  aiDelayMs = 8000;
+  try {
+    const opened = await openStudy(browser, baseURL, PHONE_390, "/ui/study?view=zhrnutie&t=eng-kjv", null);
+    const { page } = opened;
+    const polls: string[] = [];
+    page.on("request", (request) => {
+      if (request.method() === "GET" && /\/study\/talk-summaries\/\d+$/.test(request.url())) {
+        polls.push(request.url());
+      }
+    });
+    await expect(role(page, "talk-summaries")).toHaveAttribute("data-state", "ready");
+    await role(page, "talk-url").fill("https://www.youtube.com/watch?v=LeaveRunnin");
+    await role(page, "talk-start").click();
+    const summary = role(page, "talk-summary");
+    await expect(summary).toHaveAttribute("data-status", "running");
+    const id = await summary.getAttribute("data-id");
+    await role(page, "talk-back").click();
+    await expect(role(page, "talk-summaries")).toHaveAttribute("data-state", "ready");
+    const atLeave = polls.length;
+    // The server finishes the summary later than one poll interval (3 s).
+    await expect
+      .poll(async () => (await (await page.request.get(`/study/talk-summaries/${id}`)).json()).status, {
+        timeout: 30_000,
+      })
+      .toBe("ready");
+    expect(polls.length - atLeave, "no poll after the view was left (one in flight at most)").toBeLessThanOrEqual(1);
+    await finish(opened);
+  } finally {
+    aiDelayMs = 1500;
+  }
 });
 
 test("a site without paid AI says so and keeps the field off", async ({ browser }) => {

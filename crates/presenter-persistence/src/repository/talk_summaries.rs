@@ -9,7 +9,8 @@ use crate::entities::talk_summary;
 use chrono::Utc;
 use presenter_core::talk_summary::{SummaryBody, SummaryStatus, TalkSummary};
 use sea_orm::{
-    ActiveModelTrait, ColumnTrait, EntityTrait, NotSet, QueryFilter, QueryOrder, QuerySelect, Set,
+    ActiveModelTrait, ColumnTrait, EntityTrait, NotSet, PaginatorTrait, QueryFilter, QueryOrder,
+    QuerySelect, Set,
 };
 use tracing::instrument;
 
@@ -121,6 +122,17 @@ impl Repository {
             .collect::<Result<Vec<_>, _>>()?)
     }
 
+    /// How many summaries were started at or after `since` (the daily cap).
+    pub async fn count_talk_summaries_since(
+        &self,
+        since: chrono::DateTime<chrono::FixedOffset>,
+    ) -> anyhow::Result<u64> {
+        Ok(talk_summary::Entity::find()
+            .filter(talk_summary::Column::CreatedAt.gte(since))
+            .count(&self.db)
+            .await?)
+    }
+
     /// The video's title and length, read before the summary is made.
     #[instrument(skip(self))]
     pub async fn set_talk_summary_video(
@@ -170,6 +182,10 @@ impl Repository {
             .col_expr(
                 talk_summary::Column::Error,
                 sea_orm::sea_query::Expr::value(reason),
+            )
+            .col_expr(
+                talk_summary::Column::UpdatedAt,
+                sea_orm::sea_query::Expr::value(Utc::now().fixed_offset()),
             )
             .filter(talk_summary::Column::Status.eq(SummaryStatus::Running.as_str()))
             .exec(&self.db)
@@ -282,6 +298,10 @@ mod tests {
             repo.fail_running_talk_summaries("reštart").await.unwrap(),
             1
         );
+        let since = (Utc::now() - chrono::Duration::hours(1)).fixed_offset();
+        assert_eq!(repo.count_talk_summaries_since(since).await.unwrap(), 2);
+        let later = (Utc::now() + chrono::Duration::hours(1)).fixed_offset();
+        assert_eq!(repo.count_talk_summaries_since(later).await.unwrap(), 0);
         let read = repo.talk_summary(running.id).await.unwrap().unwrap();
         assert_eq!(read.status, SummaryStatus::Failed);
         assert_eq!(read.error.as_deref(), Some("reštart"));
