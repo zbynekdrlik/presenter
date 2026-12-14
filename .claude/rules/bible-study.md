@@ -361,6 +361,16 @@ header test + four study-word-sheet tests). Keep such a component MOUNTED and hi
 `Memo` (`player_on`), so it is built once per change, not on every signal it reads. Run the whole
 `study-*` + `sermon-*` set locally (206 tests, ~7 min, `--workers=1`) after touching the body.
 
+## No signal write after a move from a spawned task (#1080)
+
+A task that awaits a request and then calls `nav::go` / `open(...)` must NOT write its component's
+own signals afterwards (`busy.try_set(false)` after the move): `try_set` still succeeds (the view is
+replaced in a LATER task), it wakes the component's effects, then the move disposes the component and
+the woken effect reads a disposed signal → WASM panic "Tried to access a reactive value that has
+already been disposed" inside a task (CI E2E, pipeline 49349017779). Write back only on the paths that
+stay on the page (a refusal); read cross-owner signals (a parent's `Memo` prop) with `try_get` in
+render closures.
+
 ## No `on:scroll` on a view's scroller (#851)
 
 Leptos 0.7 drops an `on:` closure with its view but leaves the listener on the element; the browser still delivers a scroll queued for that `<main>` (the reader landing on a verse, then Back in the same frame) → page error "closure invoked recursively or after being dropped" (intermittent CI flake in `study-compare`). The reader uses `use:save_on_scroll=(s, ticket)` (`scroll.rs`): its own `Closure`, removed in `on_cleanup` (cleanups run before the owner's stored values go). Spec: dispatch `scroll` on the detached element after Back.

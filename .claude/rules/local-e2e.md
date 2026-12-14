@@ -36,6 +36,9 @@ before the push (one CI cycle is ~25 min).
   crates/presenter-ui/dist/index.html` (the build script's rerun trigger) and
   build again. `presenter-dev` can come back up during a long session (another
   lane restarts it): check `ss -ltnp | grep 8091` before each run.
+- **A quick functional UI build (#1080):** a `wasm-opt` shim on `PATH` that only copies its input to
+  `-o` (answer `--version`) skips the 23-min JS binaryen; build-ui.sh then finished in ~9 min on a
+  loaded dev2 and the release build in ~15. The dist is un-shrunk: never use it for a size budget.
 - **Port 8091:** the mock-integrations build binds the embedded mock Resolume on
   127.0.0.1:8091, and so does the running `presenter-dev` service. Stop it for
   the run (`sudo systemctl stop presenter-dev`), start it again afterwards.
