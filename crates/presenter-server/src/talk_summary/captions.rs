@@ -64,7 +64,7 @@ pub(crate) fn arguments(video_id: &str, dir: &Path) -> Vec<String> {
 /// English track), else any other English track yt-dlp wrote.
 pub(crate) fn pick_file(video_id: &str, names: &[String]) -> Option<String> {
     let exact = format!("{video_id}.en.json3");
-    if names.iter().any(|name| *name == exact) {
+    if names.contains(&exact) {
         return Some(exact);
     }
     let prefix = format!("{video_id}.en");
