@@ -33,6 +33,7 @@ pub mod stage_display;
 pub mod stage_text_mode;
 pub mod stream;
 pub mod sync;
+pub mod talk_summary;
 pub mod timer;
 pub mod video_source;
 
