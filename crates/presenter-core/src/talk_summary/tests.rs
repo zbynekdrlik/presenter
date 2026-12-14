@@ -152,11 +152,11 @@ fn lines_join_into_stamped_paragraphs() {
     );
 }
 
-const ANSWER: &str = r#"{"meaning_sk":"  Vízia  je od Boha. ","points":[
-  {"title":"Zákon 2: Vízia rastie","verses":[],"key_sentence":"law two","summary_sk":"B","start_s":900},
+const ANSWER: &str = r#"{"meaningSk":"  Vízia  je od Boha. ","points":[
+  {"title":"Zákon 2: Vízia rastie","verses":[],"keySentence":"law two","summarySk":"B","startS":900},
   {"title":"Zákon 1: Bez vízie ľud hynie","verses":["Proverbs 29:18"," ","Habakkuk 2:2-3"],
-   "key_sentence":"Where there is no vision","summary_sk":"A","start_s":120},
-  {"title":"  ","verses":[],"key_sentence":"","summary_sk":"","start_s":5}
+   "keySentence":"Where there is no vision","summarySk":"A","startS":120},
+  {"title":"  ","verses":[],"keySentence":"","summarySk":"","startS":5}
 ]}"#;
 
 #[test]
@@ -183,7 +183,7 @@ fn a_fenced_answer_parses_and_an_empty_one_is_refused() {
     let fenced = format!("```json\n{ANSWER}\n```");
     assert_eq!(parse_answer(&fenced, None).unwrap().points.len(), 2);
     assert_eq!(
-        parse_answer(r#"{"meaning_sk":"x","points":[]}"#, None),
+        parse_answer(r#"{"meaningSk":"x","points":[]}"#, None),
         Err(AnswerError::NoPoints)
     );
     assert!(matches!(
@@ -253,7 +253,7 @@ fn the_schema_requires_every_field_the_page_reads() {
         .collect();
     assert_eq!(
         required,
-        ["title", "verses", "key_sentence", "summary_sk", "start_s"]
+        ["title", "verses", "keySentence", "summarySk", "startS"]
     );
     assert_eq!(schema["json_schema"]["strict"], true);
 }

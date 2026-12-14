@@ -24,13 +24,13 @@ const VIDEO: &str = "5Ct8xlTMhiY";
 
 fn model_answer() -> Value {
     let content = json!({
-        "meaning_sk": "Vízia je od Boha.",
+        "meaningSk": "Vízia je od Boha.",
         "points": [{
             "title": "Zákon 1: Bez vízie ľud hynie",
             "verses": ["Proverbs 29:18", "Hezekiah 1:1"],
-            "key_sentence": "Where there is no vision",
-            "summary_sk": "Bez vízie ľudia blúdia.",
-            "start_s": 61
+            "keySentence": "Where there is no vision",
+            "summarySk": "Bez vízie ľudia blúdia.",
+            "startS": 61
         }]
     });
     json!({
@@ -191,7 +191,7 @@ async fn a_summary_runs_to_points_with_bound_verses_and_time_links() {
         request["response_format"]["json_schema"]["name"],
         "talk_summary"
     );
-    assert_eq!(request["max_tokens"], 16_000);
+    assert_eq!(request["max_tokens"], 32_000);
     let user = request["messages"][1]["content"].as_str().unwrap();
     assert!(user.contains("[0:01] hello"), "{user}");
     assert!(user.contains("[1:01] Proverbs 29:18"), "{user}");

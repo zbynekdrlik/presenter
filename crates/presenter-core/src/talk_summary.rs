@@ -172,6 +172,7 @@ pub fn transcript_text(paragraphs: &[CaptionLine]) -> String {
 
 /// One point as the model writes it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct AnswerPoint {
     pub title: String,
     #[serde(default)]
@@ -183,6 +184,7 @@ pub struct AnswerPoint {
 
 /// The model's whole answer (`response_format` = [`answer_schema`]).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ModelAnswer {
     pub meaning_sk: String,
     pub points: Vec<AnswerPoint>,
@@ -199,21 +201,21 @@ pub fn answer_schema() -> serde_json::Value {
             "schema": {
                 "type": "object",
                 "additionalProperties": false,
-                "required": ["meaning_sk", "points"],
+                "required": ["meaningSk", "points"],
                 "properties": {
-                    "meaning_sk": { "type": "string" },
+                    "meaningSk": { "type": "string" },
                     "points": {
                         "type": "array",
                         "items": {
                             "type": "object",
                             "additionalProperties": false,
-                            "required": ["title", "verses", "key_sentence", "summary_sk", "start_s"],
+                            "required": ["title", "verses", "keySentence", "summarySk", "startS"],
                             "properties": {
                                 "title": { "type": "string" },
                                 "verses": { "type": "array", "items": { "type": "string" } },
-                                "key_sentence": { "type": "string" },
-                                "summary_sk": { "type": "string" },
-                                "start_s": { "type": "integer" }
+                                "keySentence": { "type": "string" },
+                                "summarySk": { "type": "string" },
+                                "startS": { "type": "integer" }
                             }
                         }
                     }
@@ -230,10 +232,10 @@ Find the talk's points in the order they are made (a numbered law, a heading, a 
 For each point give: `title` = the point's name, in Slovak (keep a number the speaker gives, e.g. \
 \"Zákon 3: …\"); `verses` = every Bible reference the speaker quotes or names for that point, each \
 as an English book name + chapter + verses (\"Romans 8:28\", \"1 Corinthians 13:4-7\", \"Proverbs \
-29:18\"), never a guess; `key_sentence` = the point's main sentence as the speaker said it \
-(English, verbatim from the captions); `summary_sk` = 2–3 sentences in Slovak of what the speaker \
-says about it; `start_s` = the second in the video where the point starts (from the stamps). \
-`meaning_sk` = 3–5 sentences in Slovak: what the whole talk means and asks of the listener. \
+29:18\"), never a guess; `keySentence` = the point's main sentence as the speaker said it \
+(English, verbatim from the captions); `summarySk` = 2–3 sentences in Slovak of what the speaker \
+says about it; `startS` = the second in the video where the point starts (from the stamps). \
+`meaningSk` = 3–5 sentences in Slovak: what the whole talk means and asks of the listener. \
 Plain Slovak with diacritics. Never invent content that is not in the captions.";
 
 /// Why a model answer is refused.

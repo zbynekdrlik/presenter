@@ -37,21 +37,21 @@ const JSON3 = JSON.stringify({
 
 /** What the fake AI answers (the model's JSON as the message content). */
 const ANSWER = {
-  meaning_sk: "Vízia je od Boha a dáva ľuďom smer.",
+  meaningSk: "Vízia je od Boha a dáva ľuďom smer.",
   points: [
     {
       title: "Zákon 1: Bez vízie ľud hynie",
       verses: ["Proverbs 29:18", "Hezekiah 1:1"],
-      key_sentence: "Where there is no vision, the people perish",
-      summary_sk: "Bez vízie ľudia blúdia. Boh dáva víziu tým, ktorí ho hľadajú.",
-      start_s: 61,
+      keySentence: "Where there is no vision, the people perish",
+      summarySk: "Bez vízie ľudia blúdia. Boh dáva víziu tým, ktorí ho hľadajú.",
+      startS: 61,
     },
     {
       title: "Zákon 2: Vízia sa zapisuje",
       verses: ["Habakkuk 2:2"],
-      key_sentence: "Write the vision",
-      summary_sk: "Víziu treba zapísať, aby sa dala niesť ďalej.",
-      start_s: 125,
+      keySentence: "Write the vision",
+      summarySk: "Víziu treba zapísať, aby sa dala niesť ďalej.",
+      startS: 125,
     },
   ],
 };

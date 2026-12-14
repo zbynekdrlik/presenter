@@ -21,8 +21,8 @@ YouTube talk (English) as Slovak text, before a service. Study ☰ "Zhrnutie vid
 - **Pipeline = captions → ONE model call.** yt-dlp (`--write-subs --write-auto-subs --sub-langs en.*
   --sub-format json3 --print-json`, manual captions win, `<id>.en.json3` first) → core
   `caption_lines` → ~30 s paragraphs with one `[m:ss]` stamp each (`PARAGRAPH_SECONDS`; a 2 h 17 min
-  talk = 23 k words ≈ 35 k tokens) → `ai::client::call_structured` (the site's OpenRouter backend,
-  `response_format` = core `answer_schema()`, 16 k reply cap, 5 min wait — its own `CallLimits`,
+  talk = 23 k words, 262 paragraphs ≈ 29 k prompt tokens, 108 s, $0.07 measured 14.12.2026) → `ai::client::call_structured` (the site's OpenRouter backend,
+  `response_format` = core `answer_schema()`, 32 k reply cap (the live call used 14 k, 10 k of them reasoning), 5 min wait — its own `CallLimits`,
   chat keeps 8 k / 120 s) → `parse_answer` (tidied, time-sorted, ≤ 60 points / 12 verses, a time
   past the video's end = the end) → verses bound by `bind_verse` (the #1067 `bind_passage` with the
   ONE resolver; `1 Corinthians` is retried as `1Corinthians`, the binder splits at the first space)

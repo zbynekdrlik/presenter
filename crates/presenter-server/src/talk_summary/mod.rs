@@ -57,7 +57,7 @@ impl TalkConfig {
             ytdlp,
             fetch_timeout: Duration::from_secs(180),
             model_timeout: Duration::from_secs(300),
-            max_tokens: 16_000,
+            max_tokens: 32_000,
         }
     }
 
