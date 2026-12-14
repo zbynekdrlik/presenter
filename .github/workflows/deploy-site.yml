@@ -107,6 +107,11 @@ on:
         type: boolean
         required: false
         default: true
+      talk_summary:
+        description: "#1080: the site runs the Study page's talk summaries (paid AI + yt-dlp); false at PP until the owner allows paid AI there"
+        type: boolean
+        required: false
+        default: false
 
 jobs:
   deploy:
@@ -749,6 +754,44 @@ jobs:
             echo "No local HTTPS on this site; any stale $SECRET_FILE removed"
           fi
           ssh deploy-target "sudo systemctl daemon-reload"
+
+      # #1080: the talk summaries (Study ☰ "Zhrnutie videa") — paid AI, so only a site whose
+      # caller sets `talk_summary` runs them (SNV; never PP until the owner allows paid AI
+      # there). Such a site gets the pinned standalone yt-dlp (version + sha256 in
+      # scripts/deploy/yt_dlp_pin.json, checked on the runner before it leaves; copied only when
+      # the host's copy differs) and the drop-in `talk-summary.conf`. Any other site loses both.
+      # When YouTube breaks yt-dlp: bump the pin (version, url, sha256 from the release's
+      # SHA2-256SUMS) and redeploy.
+      - name: Install yt-dlp for talk summaries (#1080)
+        env:
+          TALK_SUMMARY: ${{ inputs.talk_summary }}
+        run: |
+          set -euo pipefail
+          DROPIN=/etc/systemd/system/${{ env.SERVICE_NAME }}.service.d/talk-summary.conf
+          TOOL=${{ env.DEPLOY_DIR }}/yt-dlp
+          if [ "$TALK_SUMMARY" != "true" ]; then
+            ssh deploy-target "sudo rm -f $DROPIN $TOOL && sudo systemctl daemon-reload"
+            echo "No talk summaries on ${{ inputs.site }}: drop-in and yt-dlp removed"
+            exit 0
+          fi
+          read -r VERSION URL SHA < <(python3 -I -c 'import json,sys; p=json.load(open(sys.argv[1])); print(p["version"], p["url"], p["sha256"])' scripts/deploy/yt_dlp_pin.json)
+          case "$SHA" in *[!0-9a-f]*|'') echo "::error::bad sha256 in the yt-dlp pin"; exit 1 ;; esac
+          HAVE=$(ssh deploy-target "sudo sha256sum $TOOL 2>/dev/null | cut -d' ' -f1" || true)
+          if [ "$HAVE" = "$SHA" ]; then
+            echo "yt-dlp $VERSION already on ${{ inputs.site }}"
+          else
+            LOCAL="$RUNNER_TEMP/yt-dlp"
+            curl -fsSL --retry 3 -o "$LOCAL" "$URL"
+            echo "$SHA  $LOCAL" | sha256sum -c -
+            scp -i ~/.ssh/id_deploy "$LOCAL" deploy-target:/tmp/presenter-yt-dlp
+            ssh deploy-target "sudo install -m 0755 /tmp/presenter-yt-dlp $TOOL && rm -f /tmp/presenter-yt-dlp"
+            rm -f "$LOCAL"
+            echo "yt-dlp $VERSION installed on ${{ inputs.site }}"
+          fi
+          ssh deploy-target "$TOOL --version"
+          printf '[Service]\nEnvironment=PRESENTER_TALK_SUMMARY=on\nEnvironment=PRESENTER_TALK_YTDLP=%s\n' "$TOOL" |
+            ssh deploy-target "sudo tee $DROPIN >/dev/null && sudo systemctl daemon-reload"
+          echo "Talk summaries on for ${{ inputs.site }}"
 
       # The transfers above ran with the OLD service still serving. Downtime
       # window = this single step: stop → swap the staged binaries into place

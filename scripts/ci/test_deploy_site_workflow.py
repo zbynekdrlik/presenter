@@ -47,6 +47,7 @@ SNV_STEPS = [
     "Apply the dstack NIC standard (rig PC)",
     "Configure listening transcription",
     "Configure local HTTPS",
+    "Install yt-dlp for talk summaries (#1080)",
     "Swap staged binaries and restart service",
     "Verify deployment",
     "Post-deploy smoke test",

@@ -1,0 +1,241 @@
+/**
+ * #1080 — the summary of a recorded talk in Study (☰ "Zhrnutie videa"): a
+ * YouTube link → its points, verses and meaning in Slovak, each point with a
+ * link to its time in the video, each verse opening the reader. The server
+ * talks to a FAKE yt-dlp (a shell script that writes a json3 caption file)
+ * and a FAKE AI backend (a node server answering the one structured call).
+ * Never YouTube, never OpenRouter. Nothing here reaches a wall (T11).
+ */
+import http from "node:http";
+import { chmodSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { AddressInfo } from "node:net";
+import { test, expect, type Page } from "@playwright/test";
+import {
+  deriveTestConfig,
+  PHONE_390,
+  refreshDevData,
+  startTestServer,
+  stopServer,
+  type ServerHandle,
+} from "./support";
+import { expectChapter, finish, openStudy } from "./study-support";
+
+test.describe.configure({ timeout: 180_000 });
+
+const VIDEO = "5Ct8xlTMhiY";
+const NO_CAPTIONS = "NoCaptions1";
+
+/** The captions the fake yt-dlp writes: two lines, at 0:01 and 1:01. */
+const JSON3 = JSON.stringify({
+  events: [
+    { tStartMs: 1000, segs: [{ utf8: "Where there is no vision" }] },
+    { tStartMs: 61000, segs: [{ utf8: "Proverbs 29 18 says the people perish" }] },
+  ],
+});
+
+/** What the fake AI answers (the model's JSON as the message content). */
+const ANSWER = {
+  meaning_sk: "Vízia je od Boha a dáva ľuďom smer.",
+  points: [
+    {
+      title: "Zákon 1: Bez vízie ľud hynie",
+      verses: ["Proverbs 29:18", "Hezekiah 1:1"],
+      key_sentence: "Where there is no vision, the people perish",
+      summary_sk: "Bez vízie ľudia blúdia. Boh dáva víziu tým, ktorí ho hľadajú.",
+      start_s: 61,
+    },
+    {
+      title: "Zákon 2: Vízia sa zapisuje",
+      verses: ["Habakkuk 2:2"],
+      key_sentence: "Write the vision",
+      summary_sk: "Víziu treba zapísať, aby sa dala niesť ďalej.",
+      start_s: 125,
+    },
+  ],
+};
+
+let fakeAi: http.Server | undefined;
+const asked: Array<Record<string, unknown>> = [];
+let serverHandle: ServerHandle | undefined;
+let baseURL = "";
+
+/** A fake yt-dlp: the `-o` template + the URL's id → `<id>.en.json3` (none for NO_CAPTIONS). */
+function writeFakeYtdlp(dir: string): string {
+  const path = join(dir, "yt-dlp");
+  const script = `#!/bin/sh
+set -eu
+out=''; prev=''; id=''
+for arg in "$@"; do
+  if [ "$prev" = '-o' ]; then out="$arg"; fi
+  case "$arg" in *watch?v=*) id=\${arg##*v=} ;; esac
+  prev=$arg
+done
+out=$(printf '%s' "$out" | sed "s/%(id)s/$id/")
+if [ "$id" != "${NO_CAPTIONS}" ]; then
+  printf '%s' '${JSON3}' > "$out.en.json3"
+fi
+echo '{"title": "40 Laws of Vision (test)", "duration": 8258}'
+`;
+  writeFileSync(path, script);
+  chmodSync(path, 0o755);
+  return path;
+}
+
+test.beforeAll(async ({}, testInfo) => {
+  fakeAi = http.createServer((req, res) => {
+    let raw = "";
+    req.on("data", (chunk) => (raw += chunk));
+    req.on("end", () => {
+      if (req.method !== "POST" || !req.url?.endsWith("/chat/completions")) {
+        res.writeHead(404);
+        res.end();
+        return;
+      }
+      asked.push(JSON.parse(raw));
+      // A summary takes a while: the page shows it running first.
+      setTimeout(() => {
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(
+          JSON.stringify({
+            choices: [{ message: { role: "assistant", content: JSON.stringify(ANSWER) }, finish_reason: "stop" }],
+            usage: { prompt_tokens: 100, completion_tokens: 200, total_tokens: 300 },
+          }),
+        );
+      }, 1500);
+    });
+  });
+  await new Promise<void>((resolve) => fakeAi?.listen(0, "127.0.0.1", () => resolve()));
+  const port = (fakeAi.address() as AddressInfo).port;
+  const cfg = deriveTestConfig(testInfo);
+  baseURL = cfg.baseURL;
+  await refreshDevData(cfg.dbUrl);
+  const names = ["PRESENTER_TALK_SUMMARY", "PRESENTER_TALK_YTDLP", "PRESENTER_AI_API_URL"] as const;
+  const saved = Object.fromEntries(names.map((name) => [name, process.env[name]]));
+  process.env.PRESENTER_TALK_SUMMARY = "on";
+  process.env.PRESENTER_TALK_YTDLP = writeFakeYtdlp(mkdtempSync(join(tmpdir(), "talk-ytdlp-")));
+  process.env.PRESENTER_AI_API_URL = `http://127.0.0.1:${port}/v1`;
+  try {
+    serverHandle = await startTestServer(cfg.port, cfg.dbUrl, cfg.oscPort);
+  } finally {
+    for (const name of names) {
+      if (saved[name] === undefined) delete process.env[name];
+      else process.env[name] = saved[name];
+    }
+  }
+});
+
+test.afterAll(async () => {
+  await stopServer(serverHandle);
+  serverHandle = undefined;
+  await new Promise<void>((resolve) => (fakeAi ? fakeAi.close(() => resolve()) : resolve()));
+});
+
+const role = (page: Page, name: string) => page.locator(`[data-role="${name}"]`);
+
+test("phone: ☰ Zhrnutie videa → a link → points with times and verses that open the reader", async ({ browser }) => {
+  const before = asked.length;
+  const opened = await openStudy(browser, baseURL, PHONE_390, "/ui/study?t=eng-kjv&p=PSA.117", "eng-kjv:PSA.117");
+  const { page } = opened;
+  await role(page, "study-menu").tap();
+  await role(page, "study-menu-summary").tap();
+  await expect(page).toHaveURL(/view=zhrnutie/);
+  await expect(role(page, "talk-summaries")).toHaveAttribute("data-state", "ready");
+  await expect(role(page, "talk-off")).toHaveCount(0);
+  await expect(role(page, "talk-start")).toBeDisabled();
+
+  await role(page, "talk-url").fill(`https://www.youtube.com/watch?v=${VIDEO}&t=3`);
+  await role(page, "talk-start").click();
+  await expect(page).toHaveURL(/view=zhrnutie.*[?&]id=\d+|view=zhrnutie&.*id=\d+/);
+  const summary = role(page, "talk-summary");
+  await expect(summary).toHaveAttribute("data-status", "running");
+  await expect(role(page, "talk-running")).toBeVisible();
+  await expect(summary).toHaveAttribute("data-status", "ready", { timeout: 30_000 });
+
+  await expect(role(page, "talk-title")).toHaveText("40 Laws of Vision (test)");
+  await expect(role(page, "talk-meaning")).toContainText("Vízia je od Boha");
+  const points = role(page, "talk-point");
+  await expect(points).toHaveCount(2);
+  await expect(points.first()).toContainText("Zákon 1: Bez vízie ľud hynie");
+  await expect(points.first()).toContainText("Bez vízie ľudia blúdia.");
+  const time = points.first().locator('[data-role="talk-time"]');
+  await expect(time).toHaveText("▶ 1:01");
+  await expect(time).toHaveAttribute("href", `https://youtu.be/${VIDEO}?t=61`);
+  await expect(role(page, "talk-video")).toHaveAttribute("href", `https://youtu.be/${VIDEO}?t=0`);
+  // A book no Bible has stays text; a real one is a button into the reader.
+  await expect(points.first().locator('[data-role="talk-verse-text"]')).toHaveText("Hezekiah 1:1");
+
+  // ONE structured call carried the stamped captions.
+  const mine = asked.slice(before);
+  expect(mine.length).toBe(1);
+  const messages = mine[0].messages as Array<{ content: string }>;
+  expect(messages[1].content).toContain("[0:01] Where there is no vision");
+  expect(messages[1].content).toContain("[1:01] Proverbs 29 18");
+  expect((mine[0].response_format as { json_schema: { name: string } }).json_schema.name).toBe("talk_summary");
+
+  // The phone layout holds: nothing wider than the screen.
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  expect(overflow).toBeLessThanOrEqual(0);
+
+  await points.first().locator('[data-role="talk-verse"]').click();
+  await expect(page).toHaveURL(/p=PRO\.29/);
+  await expect(page).toHaveURL(/v=18/);
+  await expect(role(page, "study-chapter")).toHaveAttribute("data-loaded-for", /:PRO\.29$/);
+
+  // Back to the list: the summary is a row there and opens again without a new call.
+  await page.goBack();
+  await expect(summary).toHaveAttribute("data-status", "ready");
+  await role(page, "talk-back").click();
+  const row = role(page, "talk-summary-row").first();
+  await expect(row).toHaveAttribute("data-status", "ready");
+  await expect(row).toContainText("40 Laws of Vision (test)");
+  await expect(row).toContainText("2 bodov");
+  await role(page, "talk-url").fill(`https://youtu.be/${VIDEO}`);
+  await role(page, "talk-start").click();
+  await expect(summary).toHaveAttribute("data-status", "ready");
+  expect(asked.length - before, "the stored summary is handed back").toBe(1);
+  await finish(opened);
+});
+
+test("a video without captions says so and offers Zhrnúť znova; a non-YouTube link is refused", async ({ browser }) => {
+  const before = asked.length;
+  const opened = await openStudy(browser, baseURL, PHONE_390, "/ui/study?view=zhrnutie&t=eng-kjv", null);
+  const { page } = opened;
+  await expect(role(page, "talk-summaries")).toHaveAttribute("data-state", "ready");
+
+  await role(page, "talk-url").fill("https://vimeo.com/123456");
+  await role(page, "talk-start").click();
+  await expect(role(page, "talk-error")).toHaveText("Toto nie je odkaz na video na YouTube.");
+
+  await role(page, "talk-url").fill(`https://youtu.be/${NO_CAPTIONS}`);
+  await role(page, "talk-start").click();
+  const summary = role(page, "talk-summary");
+  await expect(summary).toHaveAttribute("data-status", "failed", { timeout: 30_000 });
+  await expect(role(page, "talk-failed")).toHaveText(
+    "Video nemá anglické titulky (prepis zvuku zatiaľ nie je).",
+  );
+  await expect(role(page, "talk-again")).toBeVisible();
+  expect(asked.length - before, "no AI call without captions").toBe(0);
+  // The deliberate 422 of the vimeo link is logged by the browser.
+  const deliberate = /status of 422/;
+  expect(opened.errors.filter((text) => deliberate.test(text)).length).toBe(1);
+  opened.errors.splice(0, opened.errors.length, ...opened.errors.filter((text) => !deliberate.test(text)));
+  await finish(opened);
+});
+
+test("a site without paid AI says so and keeps the field off", async ({ browser }) => {
+  const opened = await openStudy(browser, baseURL, PHONE_390, "/ui/study?view=zhrnutie&t=eng-kjv", null, async (page) => {
+    await page.route("**/study/talk-summaries", (route) =>
+      route.request().method() === "GET"
+        ? route.fulfill({ json: { enabled: false, summaries: [] } })
+        : route.continue(),
+    );
+  });
+  const { page } = opened;
+  await expect(role(page, "talk-summaries")).toHaveAttribute("data-state", "ready");
+  await expect(role(page, "talk-off")).toContainText("nie je zapnuté");
+  await expect(role(page, "talk-url")).toBeDisabled();
+  await expect(role(page, "talk-start")).toBeDisabled();
+  await finish(opened);
+});
