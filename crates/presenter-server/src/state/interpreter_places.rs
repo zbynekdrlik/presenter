@@ -91,6 +91,8 @@ impl AppState {
 
     /// The open sentence of a mic: its places so far, from a probe.
     pub(crate) async fn places_from_tail(&self, reader: &mut PlacesReader, tail: &TranscriptTail) {
+        // Never the interpreter's Slovak appended to the guest's words (#1031).
+        let tail = &tail.clone().without_slovak();
         let text = format!("{}{}", tail.final_text, tail.partial_text);
         let heard = reader.hears(&tail.mic_id, tail.language.as_deref());
         let detections = if heard && !text.trim().is_empty() {

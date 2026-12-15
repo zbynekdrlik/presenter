@@ -94,6 +94,7 @@ async fn the_first_message_is_a_snapshot_with_the_newest_sentences() {
             start_ms: Some(0),
             language: None,
             translation: None,
+            slovak_at: None,
         }),
         at(),
     );
@@ -140,6 +141,7 @@ async fn sentences_and_tails_follow_in_order() {
         start_ms: Some(0),
         language: None,
         translation: None,
+        slovak_at: None,
     };
     hub.set_tail("guest", Some(tail), at());
     let id = hub.push_sentence("guest", closed("Turn with me to John 3:16."));

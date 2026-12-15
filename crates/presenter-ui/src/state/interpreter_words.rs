@@ -226,6 +226,7 @@ mod tests {
             language: Some("en".into()),
             start_ms: Some(start_ms),
             translation: translation.map(str::to_owned),
+            slovak_at: None,
         }
     }
 

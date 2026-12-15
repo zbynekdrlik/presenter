@@ -44,6 +44,45 @@ pub struct TranscriptTail {
     /// The translation of its words so far (#852).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub translation: Option<String>,
+    /// Where its first Slovak-tagged word starts (byte offset into
+    /// `finalText` + `partialText`, #1031 round 3); absent = none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub slovak_at: Option<usize>,
+}
+
+impl TranscriptTail {
+    /// The tail as the interpreter may see it (#1031 round 3, ROZHODNUTÉ
+    /// 15.12.2026): cut where its first Slovak-tagged word starts, so the
+    /// interpreter's words heard on the guest's handheld are never appended
+    /// to the guest's English. A prefix: the byte offsets of the words kept
+    /// (tap-a-word) stay those of the whole sentence.
+    pub fn without_slovak(mut self) -> Self {
+        let Some(at) = self.slovak_at.take() else {
+            return self;
+        };
+        let final_len = self.final_text.len();
+        if at <= final_len {
+            truncate_at(&mut self.final_text, at);
+            self.partial_text.clear();
+            let kept = self.final_text.trim_end().len();
+            self.final_text.truncate(kept);
+        } else {
+            truncate_at(&mut self.partial_text, at - final_len);
+            let kept = self.partial_text.trim_end().len();
+            self.partial_text.truncate(kept);
+        }
+        self
+    }
+}
+
+/// Cut `text` at `at` bytes, never inside a character (an offset inside one
+/// keeps the text before it).
+fn truncate_at(text: &mut String, at: usize) {
+    let mut at = at.min(text.len());
+    while !text.is_char_boundary(at) {
+        at -= 1;
+    }
+    text.truncate(at);
 }
 
 /// What a reader gets first: the newest sentences, every tail and every
@@ -102,6 +141,7 @@ mod tests {
             language: Some("en".into()),
             start_ms: None,
             translation: None,
+            slovak_at: None,
         }
     }
 
@@ -137,6 +177,51 @@ mod tests {
             },
             "no translation field = none"
         );
+    }
+
+    /// #1031 round 3: the interpreter's view of a tail ends where its first
+    /// Slovak-tagged word starts (a prefix: tapped word offsets stay valid).
+    #[test]
+    fn without_slovak_cuts_the_tail_where_the_slovak_starts() {
+        // "For God so" + " loved the"
+        assert_eq!(tail().without_slovak(), tail(), "no mark = unchanged");
+        let mut in_partial = tail();
+        in_partial.slovak_at = Some("For God so loved".len());
+        let cut = in_partial.without_slovak();
+        assert_eq!(cut.final_text, "For God so");
+        assert_eq!(cut.partial_text, " loved");
+        assert_eq!(cut.slovak_at, None);
+        let mut in_final = tail();
+        in_final.slovak_at = Some("For God ".len());
+        let cut = in_final.without_slovak();
+        assert_eq!(cut.final_text, "For God");
+        assert_eq!(cut.partial_text, "");
+        let mut all = tail();
+        all.slovak_at = Some(0);
+        let cut = all.without_slovak();
+        assert!(cut.final_text.is_empty() && cut.partial_text.is_empty());
+        let mut past = tail();
+        past.slovak_at = Some(500);
+        assert_eq!(past.without_slovak().partial_text, " loved the");
+        // an offset inside a character never splits it
+        let mut multibyte = tail();
+        multibyte.final_text = "Áno".into();
+        multibyte.partial_text = String::new();
+        multibyte.slovak_at = Some(1);
+        assert_eq!(multibyte.without_slovak().final_text, "");
+    }
+
+    #[test]
+    fn a_tail_carries_its_slovak_mark_and_an_older_one_has_none() {
+        let mut marked = tail();
+        marked.slovak_at = Some(10);
+        let value = encode(&ListenWsMessage::Tail {
+            tail: marked.clone(),
+        });
+        assert_eq!(value["tail"]["slovakAt"], 10);
+        assert_eq!(decode(value), ListenWsMessage::Tail { tail: marked });
+        let older = decode(json!({"type": "tail", "tail": tail_json()}));
+        assert_eq!(older, ListenWsMessage::Tail { tail: tail() });
     }
 
     fn session() -> MicTranscription {

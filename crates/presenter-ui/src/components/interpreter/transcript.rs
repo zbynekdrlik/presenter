@@ -64,8 +64,8 @@ type Parts = (
 
 /// A text of `mic_id` tagged `language` is for the interpreter: the ONE
 /// rule in core (`guest_mic::interpreter_hears`, #1031), shared with the
-/// server's Bible places (#1042) — the guest's chosen mic without its
-/// Slovak-tagged text, else a mic whose speaker speaks a foreign language.
+/// server's Bible places (#1042) — the guest's chosen mic, else a mic whose
+/// speaker speaks a foreign language, never a Slovak-tagged text (#1031).
 fn shows_text(sessions: &[MicTranscription], mic_id: &str, language: Option<&str>) -> bool {
     presenter_core::listen::guest_mic::interpreter_hears(sessions, mic_id, language)
 }
@@ -110,6 +110,7 @@ fn snapshot_parts(snapshot: TranscriptSnapshot) -> Parts {
     let tails = snapshot
         .tails
         .into_iter()
+        .map(TranscriptTail::without_slovak)
         .filter(|tail| !tail_is_empty(tail))
         .collect();
     (sentences.split_off(cut), tails, snapshot.sessions)
@@ -149,8 +150,10 @@ fn unseen_after(
 }
 
 /// A mic's tail replaces its previous one (whatever its mic); an empty one
-/// clears it.
+/// clears it. Held without its Slovak run (#1031 round 3): the interpreter's
+/// words heard on the guest's handheld never follow the guest's English.
 fn apply_tail(tails: &mut Vec<TranscriptTail>, tail: TranscriptTail) {
+    let tail = tail.without_slovak();
     tails.retain(|t| t.mic_id != tail.mic_id);
     if !tail_is_empty(&tail) {
         tails.push(tail);
@@ -677,6 +680,7 @@ mod tests {
             language: None,
             start_ms: None,
             translation: None,
+            slovak_at: None,
         }
     }
 
@@ -825,10 +829,13 @@ mod tests {
             from(sentence(3), "dante-mic-2", "sk"),
             from(sentence(4), "dante-mic-1", "sk"),
         ];
+        // #1031 round 3 (ROZHODNUTÉ 15.12.2026, option A): the guest's mic
+        // without its Slovak-tagged text (sentence 4 = the interpreter heard
+        // on the guest's handheld), nothing of the interpreter's own mic.
         assert_eq!(
             ids(&for_the_interpreter(&held, &sessions)),
-            [1, 4],
-            "the guest's mic in full, nothing of the interpreter's"
+            [1],
+            "the guest's mic without its Slovak, nothing of the interpreter's"
         );
         assert!(shows_text(&sessions, "dante-mic-1", None));
         assert!(!shows_text(&sessions, "dante-mic-2", None));
@@ -848,10 +855,7 @@ mod tests {
             Some("Grace"),
             "the interpreter's newer `en`-tagged tail never shows"
         );
-        assert_eq!(
-            newest_texts(&held, &sessions, 3),
-            ["Sentence 1.", "Sentence 4."]
-        );
+        assert_eq!(newest_texts(&held, &sessions, 3), ["Sentence 1."]);
     }
 
     #[test]
@@ -868,9 +872,9 @@ mod tests {
         let mut tails = Vec::new();
         let mut open = tail("Grace", " and", 3);
         open.mic_id = "dante-mic-1".into();
-        open.language = Some("sk".into());
+        open.language = Some("en".into());
         apply_tail(&mut tails, open);
-        assert_eq!(tails.len(), 1, "a Slovak-tagged tail is kept too");
+        assert_eq!(tails.len(), 1, "a tail of an unknown mic is kept");
 
         let unknown = vec![speaking("dante-mic-1", None)];
         assert!(
@@ -880,10 +884,11 @@ mod tests {
         assert!(newest_tail(&tails, &unknown).is_none());
 
         let known = vec![speaking("dante-mic-1", Some(SpokenLanguage::Foreign))];
+        // #1031 round 3 (ROZHODNUTÉ 15.12.2026): never its Slovak-tagged one.
         assert_eq!(
             ids(&for_the_interpreter(&held, &known)),
-            [1, 2],
-            "once foreign, its earlier sentences appear"
+            [2],
+            "once foreign, its earlier English sentences appear"
         );
         assert!(newest_tail(&tails, &known).is_some());
 
@@ -1129,5 +1134,51 @@ mod tests {
         );
         assert_eq!(unseen_after(0, false, &sessions, &held[1]), 0);
         assert_eq!(unseen_after(0, false, &sessions, &held[0]), 1);
+    }
+
+    /// #1031 round 3 (DEV VBAN replay 15.12.2026, ROZHODNUTÉ option A): once
+    /// the guest choice let go, the interpreter's Slovak on the guest's
+    /// foreign-speaking handheld filled the column (10 sentences) and his
+    /// words were appended to the guest's English tail.
+    #[test]
+    fn without_a_chosen_guest_no_slovak_reaches_the_column_or_the_tail() {
+        let released = vec![speaking("guest", Some(SpokenLanguage::Foreign))];
+        let held = vec![
+            from(sentence(1), "guest", "en"),
+            from(sentence(2), "guest", "sk"),
+            from(sentence(3), "guest", "en"),
+            from(sentence(4), "guest", "cs"),
+        ];
+        assert_eq!(
+            ids(&for_the_interpreter(&held, &released)),
+            [1, 3],
+            "the guest's English only, never the interpreter heard on his mic"
+        );
+        assert_eq!(ids(&newest_shown(&held, &released, 5)), [1, 3]);
+        assert_eq!(unseen_after(0, false, &released, &held[1]), 0);
+
+        let english = "If you are hiding your light under the.";
+        let mut open = tail(english, " Všimli ste", 3);
+        open.language = Some("en".into());
+        open.slovak_at = Some(english.len());
+        let mut tails = Vec::new();
+        apply_tail(&mut tails, open);
+        let shown = newest_tail(&tails, &released).expect("the guest's tail");
+        assert_eq!(shown.final_text, english);
+        assert_eq!(shown.partial_text, "", "no Slovak word after the English");
+        // a tail that is Slovak from its first word is gone altogether
+        let mut slovak = tail("Všimli", " ste", 4);
+        slovak.slovak_at = Some(0);
+        apply_tail(&mut tails, slovak);
+        assert!(tails.is_empty());
+        // the snapshot cuts its tails the same way
+        let mut marked = tail("Remember", " Všimli", 5);
+        marked.slovak_at = Some("Remember".len());
+        let (_, tails, _) = snapshot_parts(TranscriptSnapshot {
+            sentences: Vec::new(),
+            tails: vec![marked],
+            sessions: released,
+        });
+        assert_eq!(tails[0].partial_text, "");
     }
 }

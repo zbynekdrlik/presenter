@@ -22,8 +22,11 @@ right column. He never sees the wall.
 
 - **Whose speech:** core `guest_mic::interpreter_hears(sessions, mic, language)` is the ONE rule,
   shared with the transcript column (`transcript.rs::shows_text` calls it): the chosen guest mic
-  (`guest` on its session, the last received wins) without its `sk`/`cs`-tagged text, else a mic
-  whose speaker is foreign. Never a second copy of the rule.
+  (`guest` on its session, the last received wins), else a mic whose speaker is foreign — and in
+  BOTH cases never an `sk`/`cs`-tagged text (#1031 round 3, ROZHODNUTÉ 15.12.2026: the no-guest
+  fallback showed the interpreter's Slovak once the choice let go in the DEV replay). A tail is
+  probed cut before its first Slovak-tagged word (`TranscriptTail::without_slovak`, `listen-asr.md`). Never a
+  second copy of the rule.
 - **Separate from the operator's suggestions** (`state/bible_suggestions.rs`, #1043's area): its own
   task `state/interpreter_places.rs` on the transcript hub, its own `Detector` and `StructureCache`,
   its own list (core `places::GuestPlaces`), its own event `LiveEvent::InterpreterPlaces { items }`

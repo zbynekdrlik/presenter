@@ -659,3 +659,74 @@ test("once the guest's mic is chosen, its Slovak-tagged sentences stay hidden", 
   await tablet.context().close();
   expect(errors).toEqual([]);
 });
+
+// #1031 round 3 (DEV VBAN replay 15.12.2026, ROZHODNUTÉ option A): before a
+// guest mic is chosen (or after the choice let go) the interpreter's Slovak
+// heard on the guest's foreign-speaking handheld must not reach the column —
+// neither as a closed Slovak-tagged sentence nor appended to the guest's
+// English tail. The fake tags " Grace" Slovak: it arrives as the partial
+// after "He wrote to the twelve tribes." and then opens "Grace and peace to
+// you.", a Slovak-tagged sentence.
+test("without a chosen guest no Slovak word reaches the column or its tail", async ({ browser }) => {
+  const errors: string[] = [];
+  const stream = "E2E_BLEED";
+  const handheld = {
+    id: "bleed",
+    name: "Hosť bez voľby (test)",
+    streamName: stream,
+    senderIp: null,
+    channel: "left",
+    language: "en",
+    role: "guest",
+  };
+  const owner = await openPage(browser, { viewport: { width: 1400, height: 900 } }, "/ui/settings", errors);
+  expect((await owner.request.put(url("/listen/mics"), { data: [handheld] })).ok()).toBe(true);
+  fake.tag = (text) => (/^\s*Grace\b/.test(text) ? "sk" : "en");
+  const setting = { enabled: true, guestMic: "bleed", dailyCapMinutes: 30 };
+  expect((await owner.request.put(url("/listen/transcription"), { data: setting })).ok()).toBe(true);
+  expect((await owner.request.put(url("/listen/session"), { data: { mode: "on" } })).ok()).toBe(true);
+  const tablet = await openPage(browser, TABLET_1180, "/ui/interpreter", errors);
+  // every text the tail ever shows, recorded in the page
+  await tablet.evaluate(() => {
+    const seen: string[] = [];
+    (window as unknown as { __tailTexts: string[] }).__tailTexts = seen;
+    new MutationObserver(() => {
+      const tail = document.querySelector('[data-role="transcript"] [data-role="transcript-tail"]');
+      const text = tail?.textContent ?? "";
+      if (text && seen[seen.length - 1] !== text) seen.push(text);
+    }).observe(document.body, { subtree: true, childList: true, characterData: true });
+  });
+  const sentences = tablet.locator('[data-role="transcript"] [data-role="transcript-sentence"]');
+  const chosen = async () => (await transcription(owner)).mics.find((m) => m.micId === "bleed")?.guest ?? null;
+  const tailTexts = () => tablet.evaluate(() => (window as unknown as { __tailTexts: string[] }).__tailTexts);
+  const sender = startSender(await vbanPort(owner), 90, stream);
+  try {
+    // the guest's English shows by the per-mic rule, no guest chosen yet
+    await expect(sentences.filter({ hasText: "He wrote to the twelve tribes." }).first()).toBeVisible({
+      timeout: 40_000,
+    });
+    expect(await chosen()).toBe(false);
+    // several loops of the fixture: the Slovak-tagged sentence reached the hub
+    await expect
+      .poll(
+        async () =>
+          (await hubSentences(tablet, "bleed")).filter((s) => s.language === "sk" && s.text.startsWith("Grace"))
+            .length,
+        { timeout: 30_000 },
+      )
+      .toBeGreaterThan(1);
+    // ...but never the column, and never the tail after the English
+    await expect(sentences.filter({ hasText: "Grace" })).toHaveCount(0);
+    const texts = await tailTexts();
+    expect(texts.some((t) => t.includes("tribes."))).toBe(true);
+    expect(texts.filter((t) => t.includes("Grace"))).toEqual([]);
+    // all of it under the no-guest rule (the choice needs ~60 s of settled streaming)
+    expect(await chosen()).toBe(false);
+  } finally {
+    await stopSender(sender);
+  }
+  expect((await owner.request.put(url("/listen/session"), { data: { mode: "off" } })).ok()).toBe(true);
+  await owner.context().close();
+  await tablet.context().close();
+  expect(errors).toEqual([]);
+});
