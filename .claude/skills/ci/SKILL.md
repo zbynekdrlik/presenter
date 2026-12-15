@@ -506,8 +506,8 @@ gate reports it before CI does.
 The self-hosted runner's E2E job step logs are often NOT retrievable through the GitHub API —
 `gh run view <id> --log-failed` returns nothing and the check-run annotations only say
 `Process completed with exit code 1`. The failing test name + error live in the uploaded
-**Playwright blob-report artifact**, not the logs. `Playwright E2E (N/3)` = shard index `N-1`
-(so "E2E (2/3)" is `playwright-blob-report-shard-1-<runid>`). Recipe:
+**Playwright blob-report artifact**, not the logs. `Playwright E2E (N/5)` = shard index `N-1`
+(so "E2E (2/5)" is `playwright-blob-report-shard-1-<runid>`; five shards since #1080). Recipe:
 
 ```bash
 aid=$(gh api repos/OWNER/REPO/actions/runs/<runid>/artifacts \
@@ -525,6 +525,16 @@ exact failing REQUEST url is only in the `playwright-traces-shard-<n>` artifact,
 Cross-check pass/fail history with `gh run list --limit 8 --json headSha,workflowName,conclusion`
 (NOT `--branch dev`, which returned stale week-old runs here) to bisect which merge introduced a
 regression.
+
+## E2E shard time and the shard count (#1080)
+
+A shard's wall time ≈ ~6 min setup + ~7 s per spec FILE (each starts its own server) + its tests'
+durations (`workers: 1`, `fullyParallel: false`, so shards split by file). Per-file test time comes
+from the blob reports: `onTestEnd.params.result.duration` summed per file (the file is in the
+`onProject` suite tree by `testId`). When a shard nears the 30-min `timeout-minutes`, add shards —
+never a longer cap — and in the SAME change swap main's branch-protection required checks
+(`Playwright E2E (1/N)…(N/N)` are listed by name; old names never report and block every PR):
+`gh api -X PATCH repos/OWNER/REPO/branches/main/protection/required_status_checks --input <json>`.
 
 ## Hosted runner out of disk (#851 D4)
 

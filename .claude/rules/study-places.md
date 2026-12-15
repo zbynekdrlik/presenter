@@ -26,7 +26,7 @@ with a Leaflet map, confidence, facts, photo and the other verses. Mockup
   7eb18a5e in `data/study/openbible-geocoding.zip` (`sources.json`, `fetch_study_sources.py --check`).
   The sheet MUST show "Zdroj polohy: OpenBible.info (CC BY 4.0)" and the photo's author.
 - **`data/places/places.json` is generated, never hand-edited:** `python3 scripts/dev/gen_study_places.py`
-  (needs `data/bibles-private/`, ~45 s). CI's e2e shard 1/3 runs `--check` after the private checkout;
+  (needs `data/bibles-private/`, ~45 s). CI's e2e shard 1/5 runs `--check` after the private checkout;
   the quality job runs the offline unit tests. The output must stay deterministic under any
   `PYTHONHASHSEED` (iterate sorted, break ties by name): a set-ordered tie made `--check` flap.
   A display-name fix goes into `data/places/curated.json` (`names`), and the generator refuses a

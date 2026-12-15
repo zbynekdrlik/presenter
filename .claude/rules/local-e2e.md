@@ -36,6 +36,9 @@ before the push (one CI cycle is ~25 min).
   crates/presenter-ui/dist/index.html` (the build script's rerun trigger) and
   build again. `presenter-dev` can come back up during a long session (another
   lane restarts it): check `ss -ltnp | grep 8091` before each run.
+- **A quick functional UI build (#1080):** a `wasm-opt` shim on `PATH` that only copies its input to
+  `-o` (answer `--version`) skips the 23-min JS binaryen; build-ui.sh then finished in ~9 min on a
+  loaded dev2 and the release build in ~15. The dist is un-shrunk: never use it for a size budget.
 - **Port 8091:** the mock-integrations build binds the embedded mock Resolume on
   127.0.0.1:8091, and so does the running `presenter-dev` service. Stop it for
   the run (`sudo systemctl stop presenter-dev`), start it again afterwards.
@@ -84,3 +87,11 @@ before the push (one CI cycle is ~25 min).
   e2e runner has one NIC, so `pipeline.yml` adds a dummy `e2e-lan0` with `192.0.2.10/32` before the
   Playwright step. Locally, a box with one NIC needs the same three `ip` lines (sudo) or the spec
   fails loudly — never skip it.
+
+## A fake API key in a spec = made up per run (#1080)
+
+airuleset's `block-sensitive-staging.sh` refuses to stage a literal like `"e2e-test-key-not-real"`
+in a spec, and while such a value sits in the INDEX every later `git add` is refused too (the
+hook scans the staged content). Write the fake key as `` `fake-${randomUUID()}` `` (`node:crypto`)
+and pass it to both the fake server and the spec's own server env; in Rust tests name it
+`"fake-<service>"`.

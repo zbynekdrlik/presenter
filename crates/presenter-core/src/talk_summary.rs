@@ -12,6 +12,9 @@ use serde::{Deserialize, Serialize};
 use crate::bible::reading_plan::{bind_passage, BoundPassage};
 use crate::bible::resolver::Versification;
 
+mod audio_transcript;
+pub use audio_transcript::{token_lines, SttToken, SttTranscript, TranscriptSource, LINE_SECONDS};
+
 /// A paragraph the model reads spans about this many seconds of the talk.
 pub const PARAGRAPH_SECONDS: u32 = 30;
 /// At most this many points are kept from an answer.
@@ -227,16 +230,17 @@ pub fn answer_schema() -> serde_json::Value {
 
 /// The instruction that goes with the transcript.
 pub const SYSTEM_PROMPT: &str = "You summarise a recorded Christian talk for a Slovak pastor \
-preparing a service. You get the talk's English captions as `[m:ss] text` paragraphs. \
+preparing a service. You get the talk's English captions (or a speech-to-text transcript of its \
+audio) as `[m:ss] text` paragraphs. \
 Find the talk's points in the order they are made (a numbered law, a heading, a main thought). \
 For each point give: `title` = the point's name, in Slovak (keep a number the speaker gives, e.g. \
 \"Zákon 3: …\"); `verses` = every Bible reference the speaker quotes or names for that point, each \
 as an English book name + chapter + verses (\"Romans 8:28\", \"1 Corinthians 13:4-7\", \"Proverbs \
 29:18\"), never a guess; `keySentence` = the point's main sentence as the speaker said it \
-(English, verbatim from the captions); `summarySk` = 2–3 sentences in Slovak of what the speaker \
+(English, verbatim from the text); `summarySk` = 2–3 sentences in Slovak of what the speaker \
 says about it; `startS` = the second in the video where the point starts (from the stamps). \
 `meaningSk` = 3–5 sentences in Slovak: what the whole talk means and asks of the listener. \
-Plain Slovak with diacritics. Never invent content that is not in the captions.";
+Plain Slovak with diacritics. Never invent content that is not in the text.";
 
 /// Why a model answer is refused.
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
@@ -357,6 +361,10 @@ pub struct SummaryPoint {
 pub struct SummaryBody {
     pub meaning_sk: String,
     pub points: Vec<SummaryPoint>,
+    /// Captions or the audio's transcript (a summary stored before #1080's
+    /// audio path reads as captions).
+    #[serde(default)]
+    pub source: TranscriptSource,
 }
 
 /// An answer with every verse bound.
@@ -378,6 +386,7 @@ pub fn bind_answer(answer: &ModelAnswer, sources: &[(&str, &Versification)]) -> 
                     .collect(),
             })
             .collect(),
+        source: TranscriptSource::Captions,
     }
 }
 

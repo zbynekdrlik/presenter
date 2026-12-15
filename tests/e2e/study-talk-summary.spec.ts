@@ -2,11 +2,14 @@
  * #1080 — the summary of a recorded talk in Study (☰ "Zhrnutie videa"): a
  * YouTube link → its points, verses and meaning in Slovak, each point with a
  * link to its time in the video, each verse opening the reader. The server
- * talks to a FAKE yt-dlp (a shell script that writes a json3 caption file)
- * and a FAKE AI backend (a node server answering the one structured call).
- * Never YouTube, never OpenRouter. Nothing here reaches a wall (T11).
+ * talks to a FAKE yt-dlp (a shell script that writes a json3 caption file, or
+ * the "audio" of a video without captions), a FAKE Soniox async API (a node
+ * server transcribing that audio to timed words) and a FAKE AI backend (a node
+ * server answering the one structured call). Never YouTube, never Soniox,
+ * never OpenRouter. Nothing here reaches a wall (T11).
  */
 import http from "node:http";
+import { randomUUID } from "node:crypto";
 import { chmodSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -26,6 +29,10 @@ test.describe.configure({ timeout: 180_000 });
 
 const VIDEO = "5Ct8xlTMhiY";
 const NO_CAPTIONS = "NoCaptions1";
+/** The fake Soniox's key: made up per run, only this spec's server knows it. */
+const FAKE_SONIOX_KEY = `fake-${randomUUID()}`;
+/** No captions, and Soniox fails on its audio. */
+const NO_SPEECH = "NoSpeech001";
 
 /** The captions the fake yt-dlp writes: two lines, at 0:01 and 1:01. */
 const JSON3 = JSON.stringify({
@@ -57,25 +64,34 @@ const ANSWER = {
 };
 
 let fakeAi: http.Server | undefined;
+let fakeSoniox: http.Server | undefined;
+/** What reached the fake Soniox: `<method> <path>` (+ the uploaded file's name). */
+const sonioxCalls: string[] = [];
 /** How long the fake AI takes to answer (a test leaving a running view raises it). */
 let aiDelayMs = 1500;
 const asked: Array<Record<string, unknown>> = [];
 let serverHandle: ServerHandle | undefined;
 let baseURL = "";
 
-/** A fake yt-dlp: the `-o` template + the URL's id → `<id>.en.json3` (none for NO_CAPTIONS). */
+/**
+ * A fake yt-dlp: the `-o` template + the URL's id → `<id>.en.json3` (none for
+ * the caption-less ids); a run without `--skip-download` (the audio path)
+ * writes `<id>.webm`.
+ */
 function writeFakeYtdlp(dir: string): string {
   const path = join(dir, "yt-dlp");
   const script = `#!/bin/sh
 set -eu
-out=''; prev=''; id=''
+out=''; prev=''; id=''; skip=0
 for arg in "$@"; do
   if [ "$prev" = '-o' ]; then out="$arg"; fi
-  case "$arg" in *watch?v=*) id=\${arg##*v=} ;; esac
+  case "$arg" in *watch?v=*) id=\${arg##*v=} ;; --skip-download) skip=1 ;; esac
   prev=$arg
 done
-out=$(printf '%s' "$out" | sed "s/%(id)s/$id/")
-if [ "$id" != "${NO_CAPTIONS}" ]; then
+out=$(printf '%s' "$out" | sed "s/%(id)s/$id/; s/%(ext)s/webm/")
+if [ $skip = 0 ]; then
+  printf '%s' 'FAKE-AUDIO' > "$out"
+elif [ "$id" != "${NO_CAPTIONS}" ] && [ "$id" != "${NO_SPEECH}" ]; then
   printf '%s' '${JSON3}' > "$out.en.json3"
 fi
 echo '{"title": "40 Laws of Vision (test)", "duration": 8258}'
@@ -85,7 +101,60 @@ echo '{"title": "40 Laws of Vision (test)", "duration": 8258}'
   return path;
 }
 
+/**
+ * A fake Soniox async API: an upload's file id is the uploaded file's name
+ * (`<id>.webm`); the transcription of NO_SPEECH's audio fails, any other one
+ * is two timed sentences.
+ */
+function startFakeSoniox(): Promise<number> {
+  fakeSoniox = http.createServer((req, res) => {
+    const chunks: Buffer[] = [];
+    req.on("data", (chunk) => chunks.push(chunk));
+    req.on("end", () => {
+      const body = Buffer.concat(chunks).toString("latin1");
+      const url = req.url ?? "";
+      const json = (status: number, value: unknown) => {
+        res.writeHead(status, { "content-type": "application/json" });
+        res.end(JSON.stringify(value));
+      };
+      sonioxCalls.push(`${req.method} ${url}`);
+      if (req.headers.authorization !== `Bearer ${FAKE_SONIOX_KEY}`) return json(401, { error_message: "key" });
+      if (req.method === "POST" && url === "/v1/files") {
+        const name = /filename="([^"]+)\.webm"/.exec(body)?.[1] ?? "none";
+        sonioxCalls.push(`upload ${name} ${body.includes("FAKE-AUDIO") ? "with-audio" : "empty"}`);
+        return json(201, { id: name });
+      }
+      if (req.method === "POST" && url === "/v1/transcriptions") {
+        return json(201, { id: `tr-${JSON.parse(body).file_id}` });
+      }
+      const status = /^\/v1\/transcriptions\/tr-([^/]+)$/.exec(url);
+      if (req.method === "GET" && status) {
+        return status[1] === NO_SPEECH
+          ? json(200, { status: "error", error_message: "Audio decoding failed." })
+          : json(200, { status: "completed" });
+      }
+      if (req.method === "GET" && /\/transcript$/.test(url)) {
+        return json(200, {
+          tokens: [
+            { text: "Where there is no vision", start_ms: 3000 },
+            { text: " Proverbs 29:18 says the people perish", start_ms: 64000 },
+          ],
+        });
+      }
+      if (req.method === "DELETE") {
+        res.writeHead(204);
+        return res.end();
+      }
+      json(404, { error_message: "unknown" });
+    });
+  });
+  return new Promise((resolve) =>
+    fakeSoniox?.listen(0, "127.0.0.1", () => resolve((fakeSoniox?.address() as AddressInfo).port)),
+  );
+}
+
 test.beforeAll(async ({}, testInfo) => {
+  const sonioxPort = await startFakeSoniox();
   fakeAi = http.createServer((req, res) => {
     let raw = "";
     req.on("data", (chunk) => (raw += chunk));
@@ -113,11 +182,19 @@ test.beforeAll(async ({}, testInfo) => {
   const cfg = deriveTestConfig(testInfo);
   baseURL = cfg.baseURL;
   await refreshDevData(cfg.dbUrl);
-  const names = ["PRESENTER_TALK_SUMMARY", "PRESENTER_TALK_YTDLP", "PRESENTER_AI_API_URL"] as const;
+  const names = [
+    "PRESENTER_TALK_SUMMARY",
+    "PRESENTER_TALK_YTDLP",
+    "PRESENTER_AI_API_URL",
+    "PRESENTER_LISTEN_SONIOX_API_KEY",
+    "PRESENTER_TALK_STT_URL",
+  ] as const;
   const saved = Object.fromEntries(names.map((name) => [name, process.env[name]]));
   process.env.PRESENTER_TALK_SUMMARY = "on";
   process.env.PRESENTER_TALK_YTDLP = writeFakeYtdlp(mkdtempSync(join(tmpdir(), "talk-ytdlp-")));
   process.env.PRESENTER_AI_API_URL = `http://127.0.0.1:${port}/v1`;
+  process.env.PRESENTER_LISTEN_SONIOX_API_KEY = FAKE_SONIOX_KEY;
+  process.env.PRESENTER_TALK_STT_URL = `http://127.0.0.1:${sonioxPort}`;
   try {
     serverHandle = await startTestServer(cfg.port, cfg.dbUrl, cfg.oscPort);
   } finally {
@@ -132,6 +209,7 @@ test.afterAll(async () => {
   await stopServer(serverHandle);
   serverHandle = undefined;
   await new Promise<void>((resolve) => (fakeAi ? fakeAi.close(() => resolve()) : resolve()));
+  await new Promise<void>((resolve) => (fakeSoniox ? fakeSoniox.close(() => resolve()) : resolve()));
 });
 
 const role = (page: Page, name: string) => page.locator(`[data-role="${name}"]`);
@@ -156,6 +234,8 @@ test("phone: ☰ Zhrnutie videa → a link → points with times and verses that
   await expect(summary).toHaveAttribute("data-status", "ready", { timeout: 30_000 });
 
   await expect(role(page, "talk-title")).toHaveText("40 Laws of Vision (test)");
+  await expect(role(page, "talk-source"), "from captions: no audio note").toHaveCount(0);
+  expect(sonioxCalls, "a video with captions never reaches Soniox").toEqual([]);
   await expect(role(page, "talk-meaning")).toContainText("Vízia je od Boha");
   const points = role(page, "talk-point");
   await expect(points).toHaveCount(2);
@@ -200,7 +280,34 @@ test("phone: ☰ Zhrnutie videa → a link → points with times and verses that
   await finish(opened);
 });
 
-test("a video without captions says so and offers Zhrnúť znova; a non-YouTube link is refused", async ({ browser }) => {
+test("a video without captions is summarised from its audio, marked so on the page", async ({ browser }) => {
+  const before = asked.length;
+  const opened = await openStudy(browser, baseURL, PHONE_390, "/ui/study?view=zhrnutie&t=eng-kjv", null);
+  const { page } = opened;
+  await expect(role(page, "talk-summaries")).toHaveAttribute("data-state", "ready");
+  // A bare video id is taken too (the field is text, not a browser-checked URL).
+  await role(page, "talk-url").fill(NO_CAPTIONS);
+  await role(page, "talk-start").click();
+  const summary = role(page, "talk-summary");
+  await expect(summary).toHaveAttribute("data-status", "ready", { timeout: 30_000 });
+  await expect(role(page, "talk-source")).toContainText("z prepisu zvuku (video nemá titulky)");
+  await expect(role(page, "talk-point")).toHaveCount(2);
+  // The audio yt-dlp wrote went to Soniox and was deleted there after.
+  expect(sonioxCalls).toContain(`upload ${NO_CAPTIONS} with-audio`);
+  expect(sonioxCalls).toContain(`DELETE /v1/files/${NO_CAPTIONS}`);
+  expect(sonioxCalls).toContain(`DELETE /v1/transcriptions/tr-${NO_CAPTIONS}`);
+  // ONE model call, reading the transcript's stamped text.
+  const mine = asked.slice(before);
+  expect(mine.length).toBe(1);
+  const messages = mine[0].messages as Array<{ content: string }>;
+  expect(messages[1].content).toContain("[0:03] Where there is no vision");
+  expect(messages[1].content).toContain("[1:04] Proverbs 29:18 says the people perish");
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  expect(overflow).toBeLessThanOrEqual(0);
+  await finish(opened);
+});
+
+test("a failed transcription says why and offers Zhrnúť znova; a non-YouTube link is refused", async ({ browser }) => {
   const before = asked.length;
   const opened = await openStudy(browser, baseURL, PHONE_390, "/ui/study?view=zhrnutie&t=eng-kjv", null);
   const { page } = opened;
@@ -210,21 +317,18 @@ test("a video without captions says so and offers Zhrnúť znova; a non-YouTube 
   await role(page, "talk-start").click();
   await expect(role(page, "talk-error")).toHaveText("Toto nie je odkaz na video na YouTube.");
 
-  // A bare video id is taken too (the field is text, not a browser-checked URL).
-  await role(page, "talk-url").fill(NO_CAPTIONS);
+  await role(page, "talk-url").fill(`https://youtu.be/${NO_SPEECH}`);
   await role(page, "talk-start").click();
   const summary = role(page, "talk-summary");
   await expect(summary).toHaveAttribute("data-status", "failed", { timeout: 30_000 });
-  await expect(role(page, "talk-failed")).toHaveText(
-    "Video nemá anglické titulky (prepis zvuku zatiaľ nie je).",
-  );
+  await expect(role(page, "talk-failed")).toHaveText("Prepis zvuku zlyhal: Audio decoding failed.");
   // Zhrnúť znova makes a NEW summary of the same video (and fails the same way).
   const firstId = await summary.getAttribute("data-id");
   await role(page, "talk-again").click();
   await expect(summary).not.toHaveAttribute("data-id", firstId ?? "");
   await expect(page).toHaveURL(new RegExp(`id=(?!${firstId}\\b)\\d+`));
   await expect(summary).toHaveAttribute("data-status", "failed", { timeout: 30_000 });
-  expect(asked.length - before, "no AI call without captions").toBe(0);
+  expect(asked.length - before, "no AI call without a transcript").toBe(0);
   // The deliberate 422 of the vimeo link is logged by the browser.
   const deliberate = /status of 422/;
   expect(opened.errors.filter((text) => deliberate.test(text)).length).toBe(1);

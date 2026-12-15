@@ -10,7 +10,8 @@ use presenter_core::talk_summary::{
 use super::AppState;
 use crate::ai::client::CallLimits;
 use crate::ai::AiSettings;
-use crate::talk_summary::captions::{self, CaptionFailure};
+use crate::talk_summary::captions;
+use crate::talk_summary::source::talk_text;
 use crate::talk_summary::summarize::{summarize, SummaryFailure};
 use crate::talk_summary::{LiveGuard, TalkRefusal, CUT_OFF, ORPHANED};
 
@@ -176,7 +177,7 @@ impl AppState {
         }
     }
 
-    /// Captions → model → verses bound; `Err` = the Slovak reason to store.
+    /// Captions (else the audio's transcript) → model → verses bound; `Err` = the Slovak reason to store.
     async fn make_talk_summary(
         &self,
         id: i64,
@@ -184,15 +185,10 @@ impl AppState {
         settings: &AiSettings,
     ) -> Result<SummaryBody, String> {
         let config = &self.bible.talk.config;
-        let got = captions::fetch(&config.ytdlp, video, &captions::work_dir(), config.fetch_timeout)
-            .await
-            .map_err(|err: CaptionFailure| {
-                tracing::warn!(target: "presenter::study::talk", video, error = ?err, "captions not fetched");
-                err.to_string()
-            })?;
+        let text = talk_text(config, video, &captions::work_dir()).await?;
         if let Err(err) = self
             .repository()
-            .set_talk_summary_video(id, &got.title, got.duration_s)
+            .set_talk_summary_video(id, &text.title, text.duration_s)
             .await
         {
             tracing::warn!(target: "presenter::study::talk", summary = id, error = %err, "video title not stored");
@@ -201,7 +197,7 @@ impl AppState {
             max_tokens: config.max_tokens,
             timeout: config.model_timeout,
         };
-        let answer = summarize(settings, &got.title, &got.json3, got.duration_s, limits)
+        let answer = summarize(settings, &text.title, &text.lines, text.duration_s, limits)
             .await
             .map_err(|err: SummaryFailure| {
                 tracing::warn!(target: "presenter::study::talk", video, error = ?err, "model gave no summary");
@@ -215,7 +211,9 @@ impl AppState {
             .iter()
             .map(|(code, structure)| (code.as_str(), structure))
             .collect();
-        Ok(bind_answer(&answer, &sources))
+        let mut body = bind_answer(&answer, &sources);
+        body.source = text.source;
+        Ok(body)
     }
 
     /// The main translation's structure, then the KJV's.

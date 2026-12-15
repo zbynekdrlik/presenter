@@ -3,7 +3,7 @@
 //! the site's AI backend (`ai::client`, OpenRouter), never a second client.
 
 use presenter_core::talk_summary::{
-    answer_schema, caption_lines, paragraphs, parse_answer, transcript_text, ModelAnswer,
+    answer_schema, paragraphs, parse_answer, transcript_text, CaptionLine, ModelAnswer,
     PARAGRAPH_SECONDS, SYSTEM_PROMPT,
 };
 
@@ -13,8 +13,6 @@ use crate::ai::AiSettings;
 /// Why the model gave no summary, in the words the page shows.
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum SummaryFailure {
-    #[error("Titulky videa sa nedali prečítať.")]
-    Captions,
     #[error("AI zhrnutie zlyhalo — skús znova.")]
     Model(#[source] anyhow::Error),
     #[error("AI nevrátila použiteľné zhrnutie — skús znova.")]
@@ -32,19 +30,16 @@ pub(crate) fn messages(title: &str, transcript: &str) -> Vec<serde_json::Value> 
     ]
 }
 
-/// The captions read by the model into a checked answer.
+/// The talk's timed lines (captions or the audio's transcript) read by the
+/// model into a checked answer.
 pub(crate) async fn summarize(
     settings: &AiSettings,
     title: &str,
-    json3: &str,
+    lines: &[CaptionLine],
     duration_s: Option<u32>,
     limits: CallLimits,
 ) -> Result<ModelAnswer, SummaryFailure> {
-    let lines = caption_lines(json3).map_err(|err| {
-        tracing::warn!(target: "presenter::study::talk", error = %err, "captions unreadable");
-        SummaryFailure::Captions
-    })?;
-    let transcript = transcript_text(&paragraphs(&lines, PARAGRAPH_SECONDS));
+    let transcript = transcript_text(&paragraphs(lines, PARAGRAPH_SECONDS));
     tracing::info!(
         target: "presenter::study::talk",
         lines = lines.len(),
