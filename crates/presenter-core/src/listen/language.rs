@@ -47,6 +47,12 @@ impl SpokenLanguage {
         }
     }
 
+    /// A text tag (a token's / sentence's / tail's `language`) names Slovak:
+    /// the interpreter's words (#1031). Untagged = no.
+    pub fn tags_slovak(language: Option<&str>) -> bool {
+        language.is_some_and(|code| Self::from_code(code) == Self::Slovak)
+    }
+
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Slovak => "slovak",

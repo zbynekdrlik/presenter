@@ -235,7 +235,9 @@ impl TranscriptAssembler {
                 if partial_language.is_none() {
                     partial_language.clone_from(&token.language);
                 }
-                if partial_slovak_at.is_none() && is_slovak(token.language.as_deref()) {
+                if partial_slovak_at.is_none()
+                    && SpokenLanguage::tags_slovak(token.language.as_deref())
+                {
                     partial_slovak_at = Some(partial.len());
                 }
                 partial.push_str(&token.text);
@@ -339,7 +341,7 @@ impl TranscriptAssembler {
         if self.open.language.is_none() {
             self.open.language.clone_from(&token.language);
         }
-        if self.open.slovak_at.is_none() && is_slovak(token.language.as_deref()) {
+        if self.open.slovak_at.is_none() && SpokenLanguage::tags_slovak(token.language.as_deref()) {
             self.open.slovak_at = Some(self.open.text.len());
         }
         self.open.connection = Some(batch.connection);
@@ -477,12 +479,6 @@ impl TranscriptAssembler {
         self.reported = tail.clone();
         Some(tail)
     }
-}
-
-/// A token Soniox tagged Slovak (`sk` / `cs`, as the language window
-/// counts them): the interpreter's words.
-fn is_slovak(language: Option<&str>) -> bool {
-    language.is_some_and(|code| SpokenLanguage::from_code(code) == SpokenLanguage::Slovak)
 }
 
 /// A sentence's translation as shown: trimmed, `None` when empty.

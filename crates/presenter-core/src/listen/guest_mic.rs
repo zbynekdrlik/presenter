@@ -265,8 +265,7 @@ pub fn interpreter_hears(
     mic_id: &str,
     language: Option<&str>,
 ) -> bool {
-    let not_slovak =
-        language.is_none_or(|code| SpokenLanguage::from_code(code) == SpokenLanguage::Foreign);
+    let not_slovak = !SpokenLanguage::tags_slovak(language);
     let mic_heard = match sessions.iter().rev().find(|s| s.guest) {
         Some(guest) => guest.mic_id == mic_id,
         None => sessions

@@ -64,8 +64,8 @@ type Parts = (
 
 /// A text of `mic_id` tagged `language` is for the interpreter: the ONE
 /// rule in core (`guest_mic::interpreter_hears`, #1031), shared with the
-/// server's Bible places (#1042) — the guest's chosen mic without its
-/// Slovak-tagged text, else a mic whose speaker speaks a foreign language.
+/// server's Bible places (#1042) — the guest's chosen mic, else a mic whose
+/// speaker speaks a foreign language, never a Slovak-tagged text (#1031).
 fn shows_text(sessions: &[MicTranscription], mic_id: &str, language: Option<&str>) -> bool {
     presenter_core::listen::guest_mic::interpreter_hears(sessions, mic_id, language)
 }

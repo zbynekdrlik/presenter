@@ -720,6 +720,8 @@ test("without a chosen guest no Slovak word reaches the column or its tail", asy
     const texts = await tailTexts();
     expect(texts.some((t) => t.includes("tribes."))).toBe(true);
     expect(texts.filter((t) => t.includes("Grace"))).toEqual([]);
+    // all of it under the no-guest rule (the choice needs ~60 s of settled streaming)
+    expect(await chosen()).toBe(false);
   } finally {
     await stopSender(sender);
   }
