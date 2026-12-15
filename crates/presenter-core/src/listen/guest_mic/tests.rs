@@ -279,10 +279,18 @@ fn without_a_chosen_guest_a_foreign_speaking_mic_is_heard() {
         session(MIC_1, Some(Foreign), false),
         session(MIC_2, Some(Slovak), false),
     ];
+    assert!(interpreter_hears(&sessions, MIC_1, Some("en")));
     assert!(
-        interpreter_hears(&sessions, MIC_1, Some("sk")),
-        "the mic decides, not the tag"
+        interpreter_hears(&sessions, MIC_1, None),
+        "an untagged text counts"
     );
+    // #1031 round 3 (ROZHODNUTÉ 15.12.2026, option A): the interpreter heard
+    // on a foreign-speaking mic is never the guest, chosen or not.
+    assert!(
+        !interpreter_hears(&sessions, MIC_1, Some("sk")),
+        "the interpreter's bleed on a foreign mic"
+    );
+    assert!(!interpreter_hears(&sessions, MIC_1, Some("cs")));
     assert!(
         !interpreter_hears(&sessions, MIC_2, Some("en")),
         "the interpreter's own mic"
