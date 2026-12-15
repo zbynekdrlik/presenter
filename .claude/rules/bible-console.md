@@ -61,6 +61,11 @@ paths:
 - **E2E idioms:** a failed request is a malformed 200 (`not-json`); a race holds the request with
   `page.route` and releases it after the competing input is confirmed; a request is never
   unrouted before it answered.
+- **After a show, wait for the PAGE, not the server:** the server holds the verse before the
+  page has the trigger-slide answer, and a pick / step while that answer travels is refused
+  (the select snaps back). Before the next pick wait for `data-preview-reference` to move past
+  the shown passage (+ `data-preview-ready`), never only for `GET /bible/active-slide`
+  (`bible-console-selectors.spec.ts` lost first tries this way, runs 49415420337 / 49390384486).
 
 - **Zhasnúť lives in the on-air strip**, at the other end of the page from ZOBRAZIŤ, so a second
   tap on a split verse never clears the wall. The strip's `min-height` holds two lines of text and
