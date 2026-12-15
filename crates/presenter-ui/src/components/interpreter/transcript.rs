@@ -826,10 +826,13 @@ mod tests {
             from(sentence(3), "dante-mic-2", "sk"),
             from(sentence(4), "dante-mic-1", "sk"),
         ];
+        // #1031 round 3 (ROZHODNUTÉ 15.12.2026, option A): the guest's mic
+        // without its Slovak-tagged text (sentence 4 = the interpreter heard
+        // on the guest's handheld), nothing of the interpreter's own mic.
         assert_eq!(
             ids(&for_the_interpreter(&held, &sessions)),
-            [1, 4],
-            "the guest's mic in full, nothing of the interpreter's"
+            [1],
+            "the guest's mic without its Slovak, nothing of the interpreter's"
         );
         assert!(shows_text(&sessions, "dante-mic-1", None));
         assert!(!shows_text(&sessions, "dante-mic-2", None));
@@ -849,10 +852,7 @@ mod tests {
             Some("Grace"),
             "the interpreter's newer `en`-tagged tail never shows"
         );
-        assert_eq!(
-            newest_texts(&held, &sessions, 3),
-            ["Sentence 1.", "Sentence 4."]
-        );
+        assert_eq!(newest_texts(&held, &sessions, 3), ["Sentence 1."]);
     }
 
     #[test]
@@ -869,9 +869,9 @@ mod tests {
         let mut tails = Vec::new();
         let mut open = tail("Grace", " and", 3);
         open.mic_id = "dante-mic-1".into();
-        open.language = Some("sk".into());
+        open.language = Some("en".into());
         apply_tail(&mut tails, open);
-        assert_eq!(tails.len(), 1, "a Slovak-tagged tail is kept too");
+        assert_eq!(tails.len(), 1, "a tail of an unknown mic is kept");
 
         let unknown = vec![speaking("dante-mic-1", None)];
         assert!(
@@ -881,10 +881,11 @@ mod tests {
         assert!(newest_tail(&tails, &unknown).is_none());
 
         let known = vec![speaking("dante-mic-1", Some(SpokenLanguage::Foreign))];
+        // #1031 round 3 (ROZHODNUTÉ 15.12.2026): never its Slovak-tagged one.
         assert_eq!(
             ids(&for_the_interpreter(&held, &known)),
-            [1, 2],
-            "once foreign, its earlier sentences appear"
+            [2],
+            "once foreign, its earlier English sentences appear"
         );
         assert!(newest_tail(&tails, &known).is_some());
 
