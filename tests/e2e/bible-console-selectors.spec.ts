@@ -137,9 +137,36 @@ for (const [name, profile] of [
       expect(triggers).toHaveLength(1);
       expect(await wallReference(page)).toBe("Ján 3:16 (SEB)");
 
-      // ZOBRAZIŤ sends the wider passage.
+      // ZOBRAZIŤ sends the wider passage. While its answer is on the way a
+      // pick is refused (as ◀ / ▶: the show moves on from the preview when it
+      // lands) and the select goes back to the verse it showed. The answer is
+      // held here, so the refusal is pinned instead of left to the timing.
+      let release: () => void = () => {};
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      await page.route("**/bible/trigger-slide", async (route) => {
+        await held;
+        await route.continue();
+      });
       await page.locator('[data-role="console-show"]').click();
+      await expect(page.locator('[data-role="console-show"]')).toHaveAttribute(
+        "aria-disabled",
+        "true",
+      );
+      await pick(page, "start").selectOption("20");
+      await expectPicked(page, "JHN", 3, 16, 18);
+      const answered = page.waitForResponse(
+        (res) => new URL(res.url()).pathname === "/bible/trigger-slide",
+      );
+      release();
+      await (await answered).finished();
+      await page.unroute("**/bible/trigger-slide");
       await expect.poll(() => wallReference(page)).toBe("Ján 3:16-18 (SEB)");
+      // The server holds the verse before the page has the answer: the page
+      // has it once the preview moved on past the shown passage (#1025).
+      await expect(root).toHaveAttribute("data-preview-reference", "Ján 3:19 (SEB)");
+      await expect(root).toHaveAttribute("data-preview-ready", "true");
       expect(triggers).toHaveLength(2);
       await expectPicked(page, "JHN", 3, 16, 18);
 
