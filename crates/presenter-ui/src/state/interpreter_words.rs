@@ -218,7 +218,6 @@ mod tests {
     }
 
     fn tail(start_ms: u64, final_text: &str, translation: Option<&str>) -> TranscriptTail {
-    slovak_at: None,
         TranscriptTail {
             mic_id: "guest".into(),
             final_text: final_text.into(),
@@ -227,6 +226,7 @@ mod tests {
             language: Some("en".into()),
             start_ms: Some(start_ms),
             translation: translation.map(str::to_owned),
+            slovak_at: None,
         }
     }
 
