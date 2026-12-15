@@ -110,6 +110,7 @@ fn snapshot_parts(snapshot: TranscriptSnapshot) -> Parts {
     let tails = snapshot
         .tails
         .into_iter()
+        .map(TranscriptTail::without_slovak)
         .filter(|tail| !tail_is_empty(tail))
         .collect();
     (sentences.split_off(cut), tails, snapshot.sessions)
@@ -149,8 +150,10 @@ fn unseen_after(
 }
 
 /// A mic's tail replaces its previous one (whatever its mic); an empty one
-/// clears it.
+/// clears it. Held without its Slovak run (#1031 round 3): the interpreter's
+/// words heard on the guest's handheld never follow the guest's English.
 fn apply_tail(tails: &mut Vec<TranscriptTail>, tail: TranscriptTail) {
+    let tail = tail.without_slovak();
     tails.retain(|t| t.mic_id != tail.mic_id);
     if !tail_is_empty(&tail) {
         tails.push(tail);

@@ -117,6 +117,7 @@ impl TranscriptHub {
             tail.partial_text.clear();
             tail.translation = None;
             tail.start_ms = None;
+            tail.slovak_at = None;
         }
         let gate = state.gates.entry(mic_id.to_string()).or_default();
         gate.pending = false;
@@ -173,6 +174,7 @@ impl TranscriptHub {
                 language: tail.language,
                 start_ms: tail.start_ms,
                 translation: tail.translation,
+                slovak_at: tail.slovak_at,
             },
         );
         let gate = state.gates.entry(mic_id.to_string()).or_default();

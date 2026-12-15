@@ -253,26 +253,27 @@ fn stays(judgement: Judgement) -> bool {
 
 /// The text of `mic_id` tagged `language` is the guest's — what the
 /// interpreter's column shows AND where his Bible places come from (#1031,
-/// #1042: one rule, never two). With a chosen guest mic (`guest` on its
-/// session; on a switch the newest received, i.e. the last, wins): only
-/// that mic's, and never a text tagged Slovak (the interpreter heard on the
-/// guest's handheld; an untagged one counts). Without one: a mic whose
-/// speaker speaks a foreign language (`spokenLanguage`); unknown = no.
+/// #1042: one rule, never two). Never a text tagged Slovak (the interpreter
+/// heard on the guest's handheld; an untagged one counts) — with or without
+/// a chosen guest (#1031 round 3, ROZHODNUTÉ 15.12.2026: the fallback showed
+/// his Slovak once the choice let go). With a chosen guest mic (`guest` on
+/// its session; on a switch the newest received, i.e. the last, wins): only
+/// that mic's. Without one: a mic whose speaker speaks a foreign language
+/// (`spokenLanguage`); unknown = no.
 pub fn interpreter_hears(
     sessions: &[crate::listen::transcription::MicTranscription],
     mic_id: &str,
     language: Option<&str>,
 ) -> bool {
-    match sessions.iter().rev().find(|s| s.guest) {
-        Some(guest) => {
-            guest.mic_id == mic_id
-                && language
-                    .is_none_or(|code| SpokenLanguage::from_code(code) == SpokenLanguage::Foreign)
-        }
+    let not_slovak =
+        language.is_none_or(|code| SpokenLanguage::from_code(code) == SpokenLanguage::Foreign);
+    let mic_heard = match sessions.iter().rev().find(|s| s.guest) {
+        Some(guest) => guest.mic_id == mic_id,
         None => sessions
             .iter()
             .any(|s| s.mic_id == mic_id && s.spoken_language == Some(SpokenLanguage::Foreign)),
-    }
+    };
+    mic_heard && not_slovak
 }
 
 #[cfg(test)]

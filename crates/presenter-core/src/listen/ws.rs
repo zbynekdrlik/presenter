@@ -44,6 +44,45 @@ pub struct TranscriptTail {
     /// The translation of its words so far (#852).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub translation: Option<String>,
+    /// Where its first Slovak-tagged word starts (byte offset into
+    /// `finalText` + `partialText`, #1031 round 3); absent = none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub slovak_at: Option<usize>,
+}
+
+impl TranscriptTail {
+    /// The tail as the interpreter may see it (#1031 round 3, ROZHODNUTÉ
+    /// 15.12.2026): cut where its first Slovak-tagged word starts, so the
+    /// interpreter's words heard on the guest's handheld are never appended
+    /// to the guest's English. A prefix: the byte offsets of the words kept
+    /// (tap-a-word) stay those of the whole sentence.
+    pub fn without_slovak(mut self) -> Self {
+        let Some(at) = self.slovak_at.take() else {
+            return self;
+        };
+        let final_len = self.final_text.len();
+        if at <= final_len {
+            truncate_at(&mut self.final_text, at);
+            self.partial_text.clear();
+            let kept = self.final_text.trim_end().len();
+            self.final_text.truncate(kept);
+        } else {
+            truncate_at(&mut self.partial_text, at - final_len);
+            let kept = self.partial_text.trim_end().len();
+            self.partial_text.truncate(kept);
+        }
+        self
+    }
+}
+
+/// Cut `text` at `at` bytes, never inside a character (an offset inside one
+/// keeps the text before it).
+fn truncate_at(text: &mut String, at: usize) {
+    let mut at = at.min(text.len());
+    while !text.is_char_boundary(at) {
+        at -= 1;
+    }
+    text.truncate(at);
 }
 
 /// What a reader gets first: the newest sentences, every tail and every

@@ -37,6 +37,7 @@
 //!
 //! [`flush`]: TranscriptAssembler::flush
 
+use crate::listen::language::SpokenLanguage;
 use chrono::{DateTime, Utc};
 
 /// Soniox's endpoint marker (only with endpoint detection).
@@ -104,6 +105,11 @@ pub struct TailText {
     pub language: Option<String>,
     /// The translation of its words so far (#852), `None` = none yet.
     pub translation: Option<String>,
+    /// Where (byte offset into `final_text` + `partial_text`) its first
+    /// token tagged Slovak starts (#1031 round 3): the interpreter heard on
+    /// the guest's handheld. A reader that must not show his words cuts the
+    /// tail there (`ws::TranscriptTail::without_slovak`).
+    pub slovak_at: Option<usize>,
 }
 
 /// What one call changed.
@@ -137,6 +143,8 @@ struct OpenSentence {
     end_ms: u64,
     words: usize,
     language: Option<String>,
+    /// Where its first Slovak-tagged token starts in `text`.
+    slovak_at: Option<usize>,
     /// The connection of the last final appended.
     connection: Option<u32>,
     /// The newest connection with a final in this sentence.
@@ -169,6 +177,8 @@ pub struct TranscriptAssembler {
     partial: String,
     partial_start_ms: Option<u64>,
     partial_language: Option<String>,
+    /// Where the first Slovak-tagged token starts in `partial`.
+    partial_slovak_at: Option<usize>,
     /// The newest session ms seen; a token without times takes it.
     last_ms: u64,
     reported: TailText,
@@ -195,6 +205,7 @@ impl TranscriptAssembler {
         let mut partial = String::new();
         let mut partial_start_ms = None;
         let mut partial_language = None;
+        let mut partial_slovak_at = None;
         for token in &batch.tokens {
             if token.text.is_empty() {
                 continue;
@@ -224,6 +235,9 @@ impl TranscriptAssembler {
                 if partial_language.is_none() {
                     partial_language.clone_from(&token.language);
                 }
+                if partial_slovak_at.is_none() && is_slovak(token.language.as_deref()) {
+                    partial_slovak_at = Some(partial.len());
+                }
                 partial.push_str(&token.text);
             }
         }
@@ -231,6 +245,7 @@ impl TranscriptAssembler {
             self.partial = partial;
             self.partial_start_ms = partial_start_ms;
             self.partial_language = partial_language;
+            self.partial_slovak_at = partial_slovak_at;
         }
         AssemblyOutput {
             closed,
@@ -324,6 +339,9 @@ impl TranscriptAssembler {
         if self.open.language.is_none() {
             self.open.language.clone_from(&token.language);
         }
+        if self.open.slovak_at.is_none() && is_slovak(token.language.as_deref()) {
+            self.open.slovak_at = Some(self.open.text.len());
+        }
         self.open.connection = Some(batch.connection);
         self.open.newest = self.open.newest.max(Some(batch.connection));
         if !token.untranslated {
@@ -413,6 +431,7 @@ impl TranscriptAssembler {
         self.partial.clear();
         self.partial_start_ms = None;
         self.partial_language = None;
+        self.partial_slovak_at = None;
     }
 
     fn tail_change(&mut self) -> Option<TailText> {
@@ -421,6 +440,10 @@ impl TranscriptAssembler {
         } else {
             self.partial.clone()
         };
+        // The partial's Slovak mark, moved like its text.
+        let mut partial_slovak_at = self
+            .partial_slovak_at
+            .map(|at| at.saturating_sub(self.partial.len() - partial_text.len()));
         // The current connection's tail after another connection's finals.
         let other_connection = self.open.connection.is_some_and(|c| c != self.connection);
         if other_connection
@@ -430,7 +453,12 @@ impl TranscriptAssembler {
             && !self.open.text.ends_with(char::is_whitespace)
         {
             partial_text.insert(0, ' ');
+            partial_slovak_at = partial_slovak_at.map(|at| at + 1);
         }
+        let slovak_at = self
+            .open
+            .slovak_at
+            .or_else(|| partial_slovak_at.map(|at| self.open.text.len() + at));
         let tail = TailText {
             final_text: self.open.text.clone(),
             partial_text,
@@ -441,6 +469,7 @@ impl TranscriptAssembler {
                 .clone()
                 .or_else(|| self.partial_language.clone()),
             translation: translation_text(&self.open.translation),
+            slovak_at,
         };
         if tail == self.reported {
             return None;
@@ -448,6 +477,12 @@ impl TranscriptAssembler {
         self.reported = tail.clone();
         Some(tail)
     }
+}
+
+/// A token Soniox tagged Slovak (`sk` / `cs`, as the language window
+/// counts them): the interpreter's words.
+fn is_slovak(language: Option<&str>) -> bool {
+    language.is_some_and(|code| SpokenLanguage::from_code(code) == SpokenLanguage::Slovak)
 }
 
 /// A sentence's translation as shown: trimmed, `None` when empty.
