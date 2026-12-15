@@ -677,6 +677,7 @@ mod tests {
             language: None,
             start_ms: None,
             translation: None,
+            slovak_at: None,
         }
     }
 
@@ -1129,5 +1130,51 @@ mod tests {
         );
         assert_eq!(unseen_after(0, false, &sessions, &held[1]), 0);
         assert_eq!(unseen_after(0, false, &sessions, &held[0]), 1);
+    }
+
+    /// #1031 round 3 (DEV VBAN replay 15.12.2026, ROZHODNUTÉ option A): once
+    /// the guest choice let go, the interpreter's Slovak on the guest's
+    /// foreign-speaking handheld filled the column (10 sentences) and his
+    /// words were appended to the guest's English tail.
+    #[test]
+    fn without_a_chosen_guest_no_slovak_reaches_the_column_or_the_tail() {
+        let released = vec![speaking("guest", Some(SpokenLanguage::Foreign))];
+        let held = vec![
+            from(sentence(1), "guest", "en"),
+            from(sentence(2), "guest", "sk"),
+            from(sentence(3), "guest", "en"),
+            from(sentence(4), "guest", "cs"),
+        ];
+        assert_eq!(
+            ids(&for_the_interpreter(&held, &released)),
+            [1, 3],
+            "the guest's English only, never the interpreter heard on his mic"
+        );
+        assert_eq!(ids(&newest_shown(&held, &released, 5)), [1, 3]);
+        assert_eq!(unseen_after(0, false, &released, &held[1]), 0);
+
+        let english = "If you are hiding your light under the.";
+        let mut open = tail(english, " Všimli ste", 3);
+        open.language = Some("en".into());
+        open.slovak_at = Some(english.len());
+        let mut tails = Vec::new();
+        apply_tail(&mut tails, open);
+        let shown = newest_tail(&tails, &released).expect("the guest's tail");
+        assert_eq!(shown.final_text, english);
+        assert_eq!(shown.partial_text, "", "no Slovak word after the English");
+        // a tail that is Slovak from its first word is gone altogether
+        let mut slovak = tail("Všimli", " ste", 4);
+        slovak.slovak_at = Some(0);
+        apply_tail(&mut tails, slovak);
+        assert!(tails.is_empty());
+        // the snapshot cuts its tails the same way
+        let mut marked = tail("Remember", " Všimli", 5);
+        marked.slovak_at = Some("Remember".len());
+        let (_, tails, _) = snapshot_parts(TranscriptSnapshot {
+            sentences: Vec::new(),
+            tails: vec![marked],
+            sessions: released,
+        });
+        assert_eq!(tails[0].partial_text, "");
     }
 }

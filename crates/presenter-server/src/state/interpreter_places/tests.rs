@@ -86,6 +86,7 @@ fn tail(mic: &str, final_text: &str, partial: &str) -> TranscriptTail {
         language: Some("en".to_string()),
         start_ms: None,
         translation: None,
+        slovak_at: None,
     }
 }
 
@@ -125,6 +126,7 @@ async fn the_guests_open_sentence_is_a_place_within_the_budget_and_settles() {
                     partial_text: String::new(),
                     language: Some("en".to_string()),
                     translation: None,
+                    slovak_at: None,
                 }),
                 Utc::now(),
             );
@@ -148,6 +150,7 @@ async fn the_guests_open_sentence_is_a_place_within_the_budget_and_settles() {
             partial_text: ", I'm reading from the NIV".to_string(),
             language: Some("en".to_string()),
             translation: None,
+            slovak_at: None,
         }),
         Utc::now(),
     );
@@ -289,4 +292,42 @@ async fn get_interpreter_places_serves_the_list() {
     assert_eq!(value[0]["translation"], "NIV");
     assert_eq!(value[0]["bookCode"], "JHN");
     assert_eq!(value[0]["open"], false);
+}
+
+/// #1031 round 3 (ROZHODNUTÉ option A, DEV VBAN replay 15.12.2026): with no
+/// guest mic chosen (before one qualifies, or after it let go) the
+/// interpreter's Slovak on the guest's foreign-speaking handheld is never a
+/// place — neither a closed Slovak-tagged sentence nor the Slovak words a
+/// tail appends after the guest's English.
+#[tokio::test]
+async fn without_a_chosen_guest_the_interpreters_slovak_is_never_a_place() {
+    let state = seb_and_kjv().await;
+    let mut reader = PlacesReader::new(vec![session("guest", SpokenLanguage::Foreign, false)]);
+    state
+        .places_from_sentence(
+            &mut reader,
+            &sentence("guest", "Otvorte si Ján 3,16 prosím.", "sk"),
+        )
+        .await;
+    assert!(
+        state.interpreter_places().is_empty(),
+        "a Slovak-tagged sentence of the foreign mic"
+    );
+    // the open sentence: the guest's English, then the interpreter's Slovak
+    let english = "If you are hiding your light under the.";
+    let mut open = tail("guest", english, " Všimli ste si Ján 3,5");
+    open.slovak_at = Some(english.len());
+    state.places_from_tail(&mut reader, &open).await;
+    assert!(
+        state.interpreter_places().is_empty(),
+        "the Slovak words after the English of a tail"
+    );
+    // the guest's own English still makes a place
+    state
+        .places_from_sentence(
+            &mut reader,
+            &sentence("guest", "Read John 3:3 with me.", "en"),
+        )
+        .await;
+    assert_eq!(labels(&state.interpreter_places())[0].0, "Ján 3:3");
 }

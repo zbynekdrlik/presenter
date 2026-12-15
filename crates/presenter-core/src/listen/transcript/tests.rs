@@ -65,6 +65,7 @@ fn finals_append_and_partials_replace_the_tail() {
             start_ms: Some(960),
             language: Some("en".into()),
             translation: None,
+            slovak_at: None,
         })
     );
     let out = a.apply(batch(1, 0, vec![part("B", 960), part("eca", 1020)]));
@@ -443,6 +444,7 @@ fn a_connection_end_drops_its_tail_but_keeps_its_finals() {
             start_ms: Some(0),
             language: Some("en".into()),
             translation: None,
+            slovak_at: None,
         })
     );
     // The resend connection recreates the rest; nothing is doubled. Its
@@ -764,4 +766,105 @@ fn the_fixture_log_keeps_every_final_word_once_in_order() {
         "Please open your Bibles with me to John 3:16, and we will read it together."
     );
     assert_eq!(joined.last().copied(), Some("Let us pray"));
+}
+
+/// A token Soniox tagged Slovak (the interpreter).
+fn sk(mut token: AsrToken) -> AsrToken {
+    token.language = Some("sk".into());
+    token
+}
+
+/// #1031 round 3 (DEV VBAN replay 15.12.2026): the interpreter's Slovak
+/// heard on the guest's handheld was appended to the guest's English tail
+/// ("If you are hiding your light under the. Všimli ste…"). The tail marks
+/// where its first Slovak-tagged token starts, so a reader can cut it there.
+#[test]
+fn the_tail_marks_where_the_slovak_words_start() {
+    let mut a = TranscriptAssembler::new();
+    let english = "If you hide it.";
+    let tail = a
+        .apply(batch(
+            1,
+            0,
+            vec![
+                fin("If", 0),
+                fin(" you", 100),
+                fin(" hide", 200),
+                fin(" it.", 300),
+                sk(part(" Všimli", 400)),
+                sk(part(" ste", 500)),
+            ],
+        ))
+        .tail
+        .unwrap();
+    assert_eq!(tail.final_text, english);
+    assert_eq!(tail.partial_text, " Všimli ste");
+    assert_eq!(tail.language.as_deref(), Some("en"));
+    assert_eq!(tail.slovak_at, Some(english.len()));
+
+    // a Slovak final closes the English sentence: the new tail is Slovak from 0
+    let out = a.apply(batch(1, 0, vec![sk(fin(" Všimli", 400))]));
+    assert_eq!(texts(&out), [english]);
+    let tail = out.tail.unwrap();
+    assert_eq!(tail.final_text, "Všimli");
+    assert_eq!(tail.slovak_at, Some(0));
+}
+
+#[test]
+fn slovak_finals_inside_an_english_sentence_are_marked_in_the_tail() {
+    let mut a = TranscriptAssembler::new();
+    let tail = a
+        .apply(batch(
+            1,
+            0,
+            vec![
+                fin("I", 0),
+                fin(" keep", 100),
+                sk(fin(" sa", 200)),
+                sk(fin(" možno", 300)),
+                part(" and", 400),
+            ],
+        ))
+        .tail
+        .unwrap();
+    assert_eq!(tail.final_text, "I keep sa možno");
+    assert_eq!(tail.slovak_at, Some("I keep".len()));
+    // an English tail with no Slovak word is not marked
+    let mut b = TranscriptAssembler::new();
+    let tail = b
+        .apply(batch(1, 0, vec![fin("For", 0), part(" God", 100)]))
+        .tail
+        .unwrap();
+    assert_eq!(tail.slovak_at, None);
+}
+
+#[test]
+fn the_slovak_mark_follows_the_partials_trim_and_the_connection_space() {
+    // only partials: the leading space of the first one is trimmed
+    let mut a = TranscriptAssembler::new();
+    let tail = a
+        .apply(batch(1, 0, vec![part(" If", 0), sk(part(" ste", 100))]))
+        .tail
+        .unwrap();
+    assert_eq!(tail.partial_text, "If ste");
+    assert_eq!(tail.slovak_at, Some("If".len()));
+    let mut a = TranscriptAssembler::new();
+    let tail = a
+        .apply(batch(1, 0, vec![sk(part(" Všimli", 0))]))
+        .tail
+        .unwrap();
+    assert_eq!(tail.partial_text, "Všimli");
+    assert_eq!(tail.slovak_at, Some(0));
+    // another connection's partial gets one space before it
+    let mut a = TranscriptAssembler::new();
+    a.apply(batch(1, 0, vec![fin("For", 0), fin(" God", 100)]));
+    let tail = a
+        .apply(batch(2, 300, vec![sk(part("so", 0))]))
+        .tail
+        .unwrap();
+    assert_eq!(tail.partial_text, " so");
+    assert_eq!(tail.slovak_at, Some("For God ".len()));
+    // the partial goes: so does its mark
+    let tail = a.apply(batch(2, 300, vec![])).tail.unwrap();
+    assert_eq!(tail.slovak_at, None);
 }

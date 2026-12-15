@@ -102,6 +102,7 @@ mod tests {
             language: Some("en".into()),
             start_ms: None,
             translation: None,
+            slovak_at: None,
         }
     }
 
@@ -137,6 +138,51 @@ mod tests {
             },
             "no translation field = none"
         );
+    }
+
+    /// #1031 round 3: the interpreter's view of a tail ends where its first
+    /// Slovak-tagged word starts (a prefix: tapped word offsets stay valid).
+    #[test]
+    fn without_slovak_cuts_the_tail_where_the_slovak_starts() {
+        // "For God so" + " loved the"
+        assert_eq!(tail().without_slovak(), tail(), "no mark = unchanged");
+        let mut in_partial = tail();
+        in_partial.slovak_at = Some("For God so loved".len());
+        let cut = in_partial.without_slovak();
+        assert_eq!(cut.final_text, "For God so");
+        assert_eq!(cut.partial_text, " loved");
+        assert_eq!(cut.slovak_at, None);
+        let mut in_final = tail();
+        in_final.slovak_at = Some("For God ".len());
+        let cut = in_final.without_slovak();
+        assert_eq!(cut.final_text, "For God");
+        assert_eq!(cut.partial_text, "");
+        let mut all = tail();
+        all.slovak_at = Some(0);
+        let cut = all.without_slovak();
+        assert!(cut.final_text.is_empty() && cut.partial_text.is_empty());
+        let mut past = tail();
+        past.slovak_at = Some(500);
+        assert_eq!(past.without_slovak().partial_text, " loved the");
+        // an offset inside a character never splits it
+        let mut multibyte = tail();
+        multibyte.final_text = "Áno".into();
+        multibyte.partial_text = String::new();
+        multibyte.slovak_at = Some(1);
+        assert_eq!(multibyte.without_slovak().final_text, "");
+    }
+
+    #[test]
+    fn a_tail_carries_its_slovak_mark_and_an_older_one_has_none() {
+        let mut marked = tail();
+        marked.slovak_at = Some(10);
+        let value = encode(&ListenWsMessage::Tail {
+            tail: marked.clone(),
+        });
+        assert_eq!(value["tail"]["slovakAt"], 10);
+        assert_eq!(decode(value), ListenWsMessage::Tail { tail: marked });
+        let older = decode(json!({"type": "tail", "tail": tail_json()}));
+        assert_eq!(older, ListenWsMessage::Tail { tail: tail() });
     }
 
     fn session() -> MicTranscription {

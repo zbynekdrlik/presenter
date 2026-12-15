@@ -33,6 +33,7 @@ fn tail(final_text: &str, partial_text: &str) -> TailText {
         start_ms: Some(1_000),
         language: None,
         translation: None,
+        slovak_at: None,
     }
 }
 
