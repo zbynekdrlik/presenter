@@ -290,6 +290,25 @@ vyditelny". On SNV the clip is the sermon title `NAZOV #bible-clear` (a TextBloc
   `bible_clear_cover_refetch_tests.rs` (`cover_404_refetch` branches, `cover_refetch_pending`
   and the #563h limiter, direct unit tests on a paused clock).
 
+## A removed tag ends Presenter's control at the next fetch (#1087)
+
+Owner, PP 16.12.2026: "to sa nesmie diat ani pri ostatnych markeroch ze ja si nejake vymazem a
+ty ich dalej riadis". The renamed `#bible-clear` title kept being faded by every verse after
+"Refresh mapping", because the two memories above outlive a fetch on purpose (a deck switch
+keeps the old deck's clips playing): the cover memory and `TrackedOpacities::connected`.
+
+- **Every fetch forgets every remembered clip the composition LISTS without its tag**
+  (`untagged_clips.rs`, `HostDriver::forget_untagged_clips`, called in
+  `refresh_mapping_with_reason` before the mapping is cached; `ClipMapping::lists_clip`).
+  A deck switch never lists the old deck's clips (every id changes), so they stay
+  remembered. One INFO line names the forgotten clip ids.
+- Every other kind is driven only through the cached mapping, so a removed tag ends it at
+  the same fetch. A NEW memory that keeps clips across fetches must be forgotten there too.
+- No refresh, no forgetting: a rename takes effect at the next fetch (the operator's
+  "Refresh mapping", a deck switch, a stale id).
+- Tests: `untagged_clip_tests.rs` (renamed cover, renamed `#bible-a`, deck switch still
+  hides the old deck's title).
+
 ## The A/B lanes are seeded from the connected clips after a start (`lane_seed.rs`)
 
 The lane state resets to side A on every start and host config change. When side A is still
