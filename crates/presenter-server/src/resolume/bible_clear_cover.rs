@@ -133,7 +133,7 @@ pub(super) struct CoverFade {
 pub(super) struct CoverState {
     fade: Option<CoverFade>,
     /// A small set of covers per layer (`bible_clear_cover_memory.rs`).
-    remembered: RememberedCovers,
+    pub(super) remembered: RememberedCovers,
     /// Every mapped cover id whose 404 refetched the mapping, or came while
     /// that refetch was pending: the refetched mapping lists it again, so it
     /// never refetches again, and two broken ids cannot take turns refetching

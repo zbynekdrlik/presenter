@@ -46,6 +46,9 @@ mod provisional_schedule_tests;
 #[cfg(test)]
 mod set_hosts_queue_tests;
 mod types;
+#[cfg(test)]
+mod untagged_clip_tests;
+mod untagged_clips;
 
 use anyhow::anyhow;
 use chrono::{DateTime, Utc};

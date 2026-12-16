@@ -2,6 +2,7 @@ use super::bible_clear::MAX_CLEAR_FADE;
 use super::types::{ClipOpacity, ClipTarget, LaneTarget, TextTransform};
 use anyhow::{anyhow, Result};
 use serde_json::Value;
+use std::collections::HashSet;
 use std::time::Duration;
 
 /// The lyric lanes a stage push writes, named as in the missing-clip list.
@@ -43,6 +44,8 @@ pub struct ClipMapping {
     /// missing clip, never a destination kind.
     pub bible_clear: Vec<ClipTarget>,
     missing_tokens: Vec<&'static str>,
+    /// #1087: every clip id the composition listed, tagged or not.
+    listed_clips: HashSet<i64>,
 }
 
 impl ClipMapping {
@@ -67,6 +70,13 @@ impl ClipMapping {
 
     pub fn missing_tokens(&self) -> &[&'static str] {
         &self.missing_tokens
+    }
+
+    /// #1087: whether the composition listed `clip_id` at all. A remembered
+    /// clip it lists without its tag was renamed; a deck switch never lists
+    /// the old deck's clips.
+    pub(super) fn lists_clip(&self, clip_id: i64) -> bool {
+        self.listed_clips.contains(&clip_id)
     }
 
     /// The destination kinds this mapping has clips for (#808: compared
@@ -172,6 +182,7 @@ fn ingest_clip(mapping: &mut ClipMapping, clip: &Value, fade: Duration, layer: u
     let Some(clip_id) = clip_id else {
         return;
     };
+    mapping.listed_clips.insert(clip_id);
 
     let name = clip
         .get("name")

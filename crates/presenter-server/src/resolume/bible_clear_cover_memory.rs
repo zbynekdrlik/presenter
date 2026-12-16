@@ -97,6 +97,29 @@ pub(super) fn forget_remembered_cover(remembered: &mut RememberedCovers, param_i
     });
 }
 
+/// #1087: forget every remembered cover `mapping` lists without the
+/// `#bible-clear` tag: the operator renamed it, so it is no longer a cover. A
+/// cover of another deck is not listed and stays. Returns the forgotten clip
+/// ids.
+pub(super) fn forget_untagged_covers(
+    remembered: &mut RememberedCovers,
+    mapping: &ClipMapping,
+) -> Vec<i64> {
+    let tagged: HashSet<i64> = mapping.bible_clear.iter().map(|t| t.clip_id).collect();
+    let mut forgotten = Vec::new();
+    remembered.retain(|_, layer| {
+        layer.retain(|cover| {
+            let renamed = mapping.lists_clip(cover.clip_id) && !tagged.contains(&cover.clip_id);
+            if renamed {
+                forgotten.push(cover.clip_id);
+            }
+            !renamed
+        });
+        !layer.is_empty()
+    });
+    forgotten
+}
+
 /// The opacity parameter ids of the mapping's Bible lane clips.
 fn lane_params(mapping: &ClipMapping) -> HashSet<i64> {
     bible_lane_clips(mapping)

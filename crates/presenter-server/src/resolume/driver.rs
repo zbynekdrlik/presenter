@@ -496,6 +496,7 @@ impl HostDriver {
 
         let kinds = mapping.destination_kinds();
         self.seed_lanes(&mapping);
+        self.forget_untagged_clips(&mapping);
         self.mapping = Some(mapping);
         self.last_mapping_refresh = Some(Instant::now());
         self.invalidation_reason = None;

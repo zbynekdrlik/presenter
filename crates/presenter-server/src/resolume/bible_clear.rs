@@ -183,6 +183,24 @@ impl TrackedOpacities {
         sync
     }
 
+    /// #1087: forget every clip a verse connected that `mapping` lists
+    /// without a Bible lane tag: the operator renamed it, so a clear must not
+    /// fade it. A clip of another deck is not listed and stays. Returns the
+    /// forgotten clip ids.
+    pub(super) fn forget_untagged(&mut self, mapping: &ClipMapping) -> Vec<i64> {
+        let lane: HashSet<i64> = bible_lane_clips(mapping).map(|t| t.clip_id).collect();
+        let renamed: Vec<(i64, i64)> = self
+            .connected
+            .iter()
+            .filter(|(_, clip)| mapping.lists_clip(clip.clip_id) && !lane.contains(&clip.clip_id))
+            .map(|(&param_id, clip)| (param_id, clip.clip_id))
+            .collect();
+        for &(param_id, _) in &renamed {
+            self.forget(param_id);
+        }
+        renamed.into_iter().map(|(_, clip_id)| clip_id).collect()
+    }
+
     /// Stop tracking a clip Resolume no longer knows.
     pub(super) fn forget(&mut self, param_id: i64) {
         self.clips.remove(&param_id);
