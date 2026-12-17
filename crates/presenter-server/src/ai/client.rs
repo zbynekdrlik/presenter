@@ -149,6 +149,9 @@ pub struct Usage {
     pub completion_tokens: Option<u32>,
     #[serde(default)]
     pub total_tokens: Option<u32>,
+    /// What the call cost in USD, when the provider says (OpenRouter does).
+    #[serde(default)]
+    pub cost: Option<f64>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -179,6 +182,26 @@ pub struct ResponseMessage {
     /// diagnostic gain beyond "was there a long reasoning block here".
     #[serde(default)]
     pub reasoning_content: Option<String>,
+    /// #1089: what a server-side web search cited (OpenRouter's
+    /// `openrouter:web_search` tool answers `url_citation` annotations).
+    #[serde(default)]
+    pub annotations: Vec<ResponseAnnotation>,
+}
+
+/// One annotation of a reply; only `url_citation` is read.
+#[derive(Debug, Deserialize)]
+pub struct ResponseAnnotation {
+    #[serde(rename = "type", default)]
+    pub kind: String,
+    #[serde(default)]
+    pub url_citation: Option<UrlCitation>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct UrlCitation {
+    pub url: String,
+    #[serde(default)]
+    pub title: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -261,6 +284,26 @@ pub(crate) async fn call_structured(
     call_with_limits(
         messages,
         None,
+        settings,
+        (Some(response_format), None),
+        limits,
+    )
+    .await
+}
+
+/// ONE structured call that may use server-side `tools` (#1089: OpenRouter's
+/// `openrouter:web_search`, which the provider runs itself and answers with
+/// `url_citation` annotations). Same backend, key check and logging.
+pub(crate) async fn call_structured_with_tools(
+    messages: &[serde_json::Value],
+    settings: &AiSettings,
+    response_format: serde_json::Value,
+    tools: &[serde_json::Value],
+    limits: CallLimits,
+) -> anyhow::Result<ChatCompletionResponse> {
+    call_with_limits(
+        messages,
+        Some(tools),
         settings,
         (Some(response_format), None),
         limits,

@@ -227,7 +227,3 @@ impl Repository {
         Ok(())
     }
 }
-
-#[cfg(test)]
-#[path = "place_stories_tests.rs"]
-mod tests;

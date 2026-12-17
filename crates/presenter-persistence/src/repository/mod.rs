@@ -11,6 +11,8 @@ mod library_sync_tests;
 mod library_trash_tests;
 mod listen_transcript;
 mod place_stories;
+#[cfg(test)]
+mod place_stories_tests;
 mod playlist;
 #[cfg(test)]
 mod pool_tests;

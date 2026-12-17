@@ -20,8 +20,12 @@ use crate::state::AppState;
 pub(crate) const SOURCE: &str = "OpenBible.info (CC BY 4.0)";
 
 pub(crate) fn routes() -> Router<AppState> {
-    Router::new().route("/bible/study/places/{id}", get(place))
+    Router::new()
+        .route("/bible/study/places/{id}", get(place))
+        .merge(story::routes())
 }
+
+mod story;
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -105,6 +109,8 @@ async fn place(
 
 #[cfg(test)]
 mod numbering_tests;
+#[cfg(test)]
+mod story_tests;
 
 #[cfg(test)]
 mod tests {
