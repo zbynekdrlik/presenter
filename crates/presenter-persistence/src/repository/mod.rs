@@ -10,6 +10,7 @@ mod library_sync_tests;
 #[cfg(test)]
 mod library_trash_tests;
 mod listen_transcript;
+mod place_stories;
 mod playlist;
 #[cfg(test)]
 mod pool_tests;
@@ -60,6 +61,7 @@ mod sync_tests;
 #[cfg(test)]
 mod sync_trash_tests;
 mod talk_summaries;
+pub use place_stories::{PlaceStoryRow, PlaceStoryRowError};
 #[cfg(test)]
 mod tests;
 mod ui_usage;
