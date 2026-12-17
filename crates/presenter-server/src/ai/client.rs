@@ -184,8 +184,9 @@ pub struct ResponseMessage {
     pub reasoning_content: Option<String>,
     /// #1089: what a server-side web search cited (OpenRouter's
     /// `openrouter:web_search` tool answers `url_citation` annotations).
+    /// `null` and absent alike = none (the message type is every call's).
     #[serde(default)]
-    pub annotations: Vec<ResponseAnnotation>,
+    pub annotations: Option<Vec<ResponseAnnotation>>,
 }
 
 /// One annotation of a reply; only `url_citation` is read.

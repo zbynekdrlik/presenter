@@ -134,6 +134,24 @@ async fn ai_calls_are_counted_since_a_moment() {
     assert_eq!(since_later, 0);
 }
 
+/// The cap's day starts at LOCAL midnight (+01:00 in Bratislava); the calls
+/// are stored in UTC. Compared as text, a moment written in another offset
+/// sorts wrong and the first local hour's calls were missed.
+#[tokio::test]
+async fn ai_calls_are_counted_from_a_moment_in_any_offset() {
+    let repo = repo().await;
+    repo.record_place_ai_call(&article()).await.expect("call");
+    let east = chrono::FixedOffset::east_opt(5 * 3600).expect("offset");
+    let a_minute_ago = (Utc::now() - Duration::minutes(1)).with_timezone(&east);
+
+    let counted = repo
+        .count_place_ai_calls_since(a_minute_ago)
+        .await
+        .expect("count");
+
+    assert_eq!(counted, 1);
+}
+
 #[tokio::test]
 async fn a_peer_copy_keeps_its_model_and_date() {
     let repo = repo().await;

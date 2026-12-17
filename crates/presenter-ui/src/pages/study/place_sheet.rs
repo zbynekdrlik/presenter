@@ -154,33 +154,65 @@ fn verses_view(s: Study, detail: &PlaceDetail, everything: RwSignal<bool>) -> im
     }
 }
 
-/// Read a story, start it when the server has none (the first tap) or when
-/// `update`, then read it again while a job makes it. Ends when the sheet
-/// is gone (a signal write fails) or after `MAX_POLLS` reads.
-async fn follow<T, R, RF, S, SF>(
-    target: RwSignal<Option<Result<StoryView<T>, String>>>,
-    read: R,
-    start: S,
-    update: bool,
-) where
+/// Why the sheet asks for its stories.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Ask {
+    /// The sheet opened: make one only when the server has none (the first tap).
+    Open,
+    /// "Skúsiť znova": also make one when the stored attempt failed with nothing kept.
+    Retry,
+    /// "Aktualizovať": remake it; the stored one stays shown meanwhile.
+    Update,
+}
+
+type Held<T> = RwSignal<Option<Result<StoryView<T>, String>>>;
+
+/// A refusal (the daily cap, a network blip) never wipes a stored story off
+/// the sheet: it is kept with the reason; only a sheet with nothing to show
+/// gets the error alone.
+fn refused<T: Clone + Send + Sync + 'static>(target: Held<T>, message: String) {
+    let kept = target
+        .try_with_untracked(|held| match held {
+            Some(Ok(view)) if view.body.is_some() => Some(view.clone()),
+            _ => None,
+        })
+        .flatten();
+    let shown = match kept {
+        Some(mut view) => {
+            view.updating = false;
+            view.error = Some(message);
+            Ok(view)
+        }
+        None => Err(message),
+    };
+    let _ = target.try_set(Some(shown));
+}
+
+/// Read a story, start it as `ask` says, then read it again while a job makes
+/// it. Ends when the sheet is gone (a signal write fails) or after
+/// `MAX_POLLS` reads.
+async fn follow<T, R, RF, S, SF>(target: Held<T>, read: R, start: S, ask: Ask)
+where
     T: Clone + Send + Sync + 'static,
     R: Fn() -> RF,
     RF: Future<Output = Result<StoryView<T>, ApiError>>,
     S: Fn(bool) -> SF,
     SF: Future<Output = Result<StoryView<T>, ApiError>>,
 {
-    let first = if update {
-        start(true).await
-    } else {
-        match read().await {
+    let first = match ask {
+        Ask::Update => start(true).await,
+        Ask::Open | Ask::Retry => match read().await {
             Ok(view) if view.state == "missing" => start(false).await,
+            Ok(view) if ask == Ask::Retry && view.state == "failed" && view.body.is_none() => {
+                start(false).await
+            }
             other => other,
-        }
+        },
     };
     let mut view = match first {
         Ok(view) => view,
         Err(err) => {
-            let _ = target.try_set(Some(Err(study_error(&err))));
+            refused(target, study_error(&err));
             return;
         }
     };
@@ -209,28 +241,32 @@ fn reading(s: Study) -> Option<(String, u16, String)> {
         .map(|place| (place.book, place.chapter, place.translation))
 }
 
-/// Start (or remake) both stories of the sheet.
-fn gather(
-    s: Study,
-    id: &str,
-    article: RwSignal<Option<Result<StoryView<PlaceArticle>, String>>>,
-    scene: RwSignal<Option<Result<StoryView<PlaceScene>, String>>>,
-    update: bool,
-) {
+/// Ask for both stories of the sheet.
+fn gather(s: Study, id: &str, article: Held<PlaceArticle>, scene: Held<PlaceScene>, ask: Ask) {
     let place = id.to_string();
     leptos::task::spawn_local(async move {
         let read = || load_article(&place);
         let start = |update| start_article(&place, update);
-        follow(article, read, start, update).await;
+        follow(article, read, start, ask).await;
     });
     let Some((book, chapter, translation)) = untrack(|| reading(s)) else {
+        // Opened away from the reader (compare, a link): no chapter, so no
+        // era scene; the map shows the place alone.
+        let _ = scene.try_set(Some(Ok(StoryView {
+            state: "none".to_string(),
+            updating: false,
+            body: None,
+            model: None,
+            ready_at: None,
+            error: None,
+        })));
         return;
     };
     let place = id.to_string();
     leptos::task::spawn_local(async move {
         let read = || load_scene(&place, &book, chapter, &translation);
         let start = |update| start_scene(&place, &book, chapter, &translation, update);
-        follow(scene, read, start, update).await;
+        follow(scene, read, start, ask).await;
     });
 }
 
@@ -268,13 +304,15 @@ fn table_photos(detail: &PlaceDetail) -> Vec<ArticlePhoto> {
         .collect()
 }
 
-type SceneSignal = RwSignal<Option<Result<StoryView<PlaceScene>, String>>>;
+type SceneSignal = Held<PlaceScene>;
 
 /// The map block: the era map, its era chip, full screen, the legend.
 fn map_block(detail: &PlaceDetail, scene: SceneSignal) -> impl IntoView {
     let full = RwSignal::new(false);
     let legend = RwSignal::new(false);
-    let stored = Signal::derive(move || {
+    // A Memo: a poll bringing the same scene redraws nothing and never flies
+    // the map back from where the reader panned it.
+    let stored = Memo::new(move |_| {
         scene.with(|held| {
             held.as_ref()
                 .and_then(|r| r.as_ref().ok())
@@ -374,9 +412,9 @@ fn map_block(detail: &PlaceDetail, scene: SceneSignal) -> impl IntoView {
 
 fn detail_view(s: Study, id: String, detail: &PlaceDetail) -> impl IntoView {
     let everything = RwSignal::new(false);
-    let article: RwSignal<Option<Result<StoryView<PlaceArticle>, String>>> = RwSignal::new(None);
+    let article: Held<PlaceArticle> = RwSignal::new(None);
     let scene: SceneSignal = RwSignal::new(None);
-    gather(s, &id, article, scene, false);
+    gather(s, &id, article, scene, Ask::Open);
     let state = Signal::derive(move || {
         article.with(|held| match held {
             None => ArticleState::Asking,
@@ -385,18 +423,20 @@ fn detail_view(s: Study, id: String, detail: &PlaceDetail) -> impl IntoView {
         })
     });
     let own_photos = table_photos(detail);
-    let photos = Signal::derive(move || {
+    // Memos: a poll bringing the same photos and videos rebuilds nothing (a
+    // reader swiping in the viewer stays on the photo).
+    let photos = Memo::new(move |_| {
         state
             .with(|held| held.article().map(|a| a.photos.clone()))
             .filter(|photos| !photos.is_empty())
             .unwrap_or_else(|| own_photos.clone())
     });
-    let videos = Signal::derive(move || {
+    let videos = Memo::new(move |_| {
         state.with(|held| held.article().map(|a| a.videos.clone()).unwrap_or_default())
     });
     let retry = {
         let id = id.clone();
-        Callback::new(move |()| gather(s, &id, article, scene, false))
+        Callback::new(move |()| gather(s, &id, article, scene, Ask::Retry))
     };
     let busy = move || {
         let article_busy =
@@ -407,7 +447,7 @@ fn detail_view(s: Study, id: String, detail: &PlaceDetail) -> impl IntoView {
     let off = move || article.with(|held| matches!(held, Some(Ok(v)) if v.state == "off"));
     let update = {
         let id = id.clone();
-        move |_| gather(s, &id, article, scene, true)
+        move |_| gather(s, &id, article, scene, Ask::Update)
     };
     let updating = move || {
         article.with(|held| matches!(held, Some(Ok(v)) if v.updating))

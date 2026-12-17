@@ -55,7 +55,7 @@ pub(crate) fn cited_sources(response: &ChatCompletionResponse) -> Vec<ArticleSou
     let cited = response
         .choices
         .first()
-        .map(|choice| choice.message.annotations.as_slice())
+        .and_then(|choice| choice.message.annotations.as_deref())
         .unwrap_or_default()
         .iter()
         .filter(|annotation| annotation.kind == "url_citation")

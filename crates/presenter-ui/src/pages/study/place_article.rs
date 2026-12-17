@@ -127,13 +127,15 @@ pub(super) fn PlaceArticleView(
             ArticleState::Asking => gathering().into_any(),
             ArticleState::View(view) => match (&view.body, view.state.as_str()) {
                 (Some(article), _) => {
-                    let failed_update = view.error.as_ref().filter(|_| !view.updating).map(|_| {
-                        view! {
-                            <p class="study-place__warning" data-role="place-update-failed">
-                                "Aktualizácia zlyhala — zostáva uložený stav."
-                            </p>
-                        }
-                    });
+                    let failed_update =
+                        view.error.clone().filter(|_| !view.updating).map(|reason| {
+                            view! {
+                                <p class="study-place__warning" data-role="place-update-failed">
+                                    "Aktualizácia zlyhala — zostáva uložený stav. "
+                                    <small>{reason}</small>
+                                </p>
+                            }
+                        });
                     view! { {failed_update} {article_body(article)} }.into_any()
                 }
                 (None, "off") => view! {

@@ -36,6 +36,8 @@ let fake: http.Server | undefined;
 const calls = { article: 0, scene: 0 };
 let edition = 1;
 let delayMs = 400;
+/** The next article call for this English place name fails (500). */
+let failOnce: string | null = null;
 
 function article(): unknown {
   const content = {
@@ -111,6 +113,12 @@ test.beforeAll(async ({}, testInfo) => {
       }
       const kind = raw.includes("bible_era_scene") ? "scene" : "article";
       calls[kind] += 1;
+      if (kind === "article" && failOnce && raw.includes(failOnce)) {
+        failOnce = null;
+        res.writeHead(500, { "content-type": "application/json" });
+        res.end(JSON.stringify({ error: { message: "upstream down" } }));
+        return;
+      }
       setTimeout(() => json(res, kind === "scene" ? scene() : article()), delayMs);
     });
   });
@@ -248,3 +256,27 @@ test("phone: Aktualizovať remakes the article and the map, the stored ones stay
   delayMs = 400;
   await finish(opened);
 });
+
+test("phone: a failed article is made again with Skúsiť znova", async ({ browser }) => {
+  failOnce = "Place: Damascus";
+  const asked: string[] = [];
+  const opened = await openStudy(
+    browser,
+    baseURL,
+    PHONE_390,
+    `${SEB_2SA_8}&s=miesto-${DAMASK}`,
+    "slk-seb:2SA.8",
+    async (page) => {
+      await serveMapAndMedia(page, asked);
+    },
+  );
+  const { page } = opened;
+  await expect(sheet(page).locator(".study-sheet__title")).toHaveText("Damask");
+  await expect(role(page, "place-article")).toHaveAttribute("data-article-state", "error", { timeout: 30_000 });
+  await expect(role(page, "place-article-error")).toContainText("zlyhal");
+  await role(page, "place-retry").tap();
+  await expect(role(page, "place-article")).toHaveAttribute("data-article-state", "ready", { timeout: 30_000 });
+  await expect(role(page, "place-article").locator("h4").first()).toHaveText(/^O mieste/);
+  await finish(opened);
+});
+

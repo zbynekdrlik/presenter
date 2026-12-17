@@ -447,6 +447,33 @@ async fn a_ready_peer_story_is_copied_with_its_model_and_date() {
 }
 
 #[tokio::test]
+async fn a_peer_story_of_another_prompt_version_is_made_here() {
+    let ai = fake_ai(Duration::ZERO).await;
+    let peer = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path(format!("/bible/study/places/{CAPERNAUM}/article")))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "state": "ready", "updating": false,
+            "body": { "paragraphs": ["an older shape"] },
+            "model": "old/model", "promptVersion": 0,
+            "readyAt": "2026-12-01T09:30:00+00:00"
+        })))
+        .mount(&peer)
+        .await;
+    let setup = Setup {
+        peer: Some(peer.uri()),
+        ..Setup::default()
+    };
+    let app = build_router(state(&ai, setup).await);
+
+    call(&app, "POST", &article_uri(CAPERNAUM)).await;
+    let ready = settled(&app, &article_uri(CAPERNAUM)).await;
+
+    assert_eq!(ready["model"], "test/model", "made here, not copied");
+    assert_eq!(ai_calls(&ai, "article").await, 1);
+}
+
+#[tokio::test]
 async fn a_down_peer_never_delays_the_local_start_past_its_timeout() {
     let ai = fake_ai(Duration::ZERO).await;
     let peer = MockServer::start().await;

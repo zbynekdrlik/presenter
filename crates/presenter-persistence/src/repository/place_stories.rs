@@ -206,6 +206,9 @@ impl Repository {
         &self,
         since: DateTime<FixedOffset>,
     ) -> anyhow::Result<u64> {
+        // The calls are stored in UTC and SQLite compares the text: the
+        // moment in another offset would miss the first hours of a local day.
+        let since = since.with_timezone(&Utc).fixed_offset();
         Ok(place_ai_call::Entity::find()
             .filter(place_ai_call::Column::At.gte(since))
             .count(&self.db)

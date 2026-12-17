@@ -324,6 +324,18 @@ fn the_searchs_citations_become_the_sources() {
     assert_eq!(sources[0].site, "cmc-terrasanta.org");
 }
 
+/// `annotations` is on every AI reply's message: `null` must read as none,
+/// never fail the reply (the chat and the talk summaries share the type).
+#[test]
+fn a_null_annotations_field_is_no_citation() {
+    let response: ChatCompletionResponse = serde_json::from_value(json!({
+        "choices": [{ "message": { "role": "assistant", "content": "{}", "annotations": null }, "finish_reason": "stop" }]
+    }))
+    .expect("a null annotations field parses");
+
+    assert!(cited_sources(&response).is_empty());
+}
+
 #[test]
 fn references_name_the_books_in_english() {
     let capernaum = study_places::place("af2161c").expect("Capernaum");

@@ -5,7 +5,9 @@
 
 use std::time::Instant;
 
-use presenter_core::bible::place_story::{StoryKey, StoryStatus, PROMPT_VERSION};
+use presenter_core::bible::place_story::{
+    PlaceArticle, PlaceScene, StoryKey, StoryStatus, PROMPT_VERSION,
+};
 use presenter_core::bible::places::PlaceRecord;
 use presenter_persistence::PlaceStoryRow;
 use serde::Serialize;
@@ -94,6 +96,18 @@ impl StoryRequest {
                 tapped.id
             ),
         }
+    }
+}
+
+/// A peer's story is kept only when this server can read it: the same
+/// prompt version and a body of the key's kind.
+fn copy_fits(key: &StoryKey, body: &serde_json::Value, prompt_version: Option<u32>) -> bool {
+    if prompt_version != Some(PROMPT_VERSION) {
+        return false;
+    }
+    match key {
+        StoryKey::Article { .. } => serde_json::from_value::<PlaceArticle>(body.clone()).is_ok(),
+        StoryKey::Scene { .. } => serde_json::from_value::<PlaceScene>(body.clone()).is_ok(),
     }
 }
 
@@ -204,10 +218,12 @@ impl AppState {
             tracing::warn!(target: "presenter::study::places", key = %text, used, "daily cap reached");
             return Err(StoryRefusal::DailyCap(stories.config.daily_max).into());
         }
+        // Live BEFORE the row says running: a read in between never sees a
+        // cut-off job (the guard lets go if the writes fail).
+        let guard = stories.hold(&text);
         let row = self.repository().begin_place_story(&key).await?;
         self.repository().record_place_ai_call(&key).await?;
         tracing::info!(target: "presenter::study::places", key = %text, update, "place story started");
-        let guard = stories.hold(&text);
         let state = self.clone();
         tokio::spawn(async move { state.run_place_story(request, settings, guard).await });
         Ok(self.present_story(Some(row)))
@@ -229,6 +245,10 @@ impl AppState {
             config.peer_timeout,
         )
         .await?;
+        if !copy_fits(key, &body, prompt_version) {
+            tracing::warn!(target: "presenter::study::places", key = %key.as_text(), ?prompt_version, "peer story not copied: another shape or prompt version");
+            return None;
+        }
         let row = PlaceStoryRow {
             key: key.clone(),
             status: StoryStatus::Ready,

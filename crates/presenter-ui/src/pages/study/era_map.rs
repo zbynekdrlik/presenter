@@ -82,8 +82,14 @@ fn maplibre_loaded() -> bool {
         .unwrap_or(false)
 }
 
-/// The 3D map needs WebGL2 (every current phone has it).
+/// The map needs WebGL2 (every current phone has it). Probed once per page:
+/// each probe holds a WebGL context, and Chrome warns after ~16.
 fn webgl2() -> bool {
+    static PROBED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *PROBED.get_or_init(probe_webgl2)
+}
+
+fn probe_webgl2() -> bool {
     window()
         .document()
         .and_then(|document| document.create_element("canvas").ok())
