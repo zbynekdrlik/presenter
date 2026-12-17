@@ -40,8 +40,9 @@ struct PlaceDetailDto {
     radius: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     today: Option<String>,
+    photos: Vec<PlacePhoto>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    photo: Option<PlacePhoto>,
+    wikidata: Option<String>,
     verses: Vec<PlaceVerse>,
     source: &'static str,
 }
@@ -58,7 +59,8 @@ impl From<&PlaceRecord> for PlaceDetailDto {
             sure: place.lonlat.and(place.sure),
             radius: place.radius,
             today: place.today.clone(),
-            photo: place.photo.clone(),
+            photos: place.photos.clone(),
+            wikidata: place.wikidata.clone(),
             verses: place
                 .verses
                 .iter()
@@ -135,7 +137,7 @@ mod tests {
         assert_eq!(json["verses"][0]["bookCode"], "2SA");
         assert_eq!(json["verses"][0]["verse"], 1);
         assert_eq!(json["source"], "OpenBible.info (CC BY 4.0)");
-        assert!(json["photo"]["credit"]
+        assert!(json["photos"][0]["credit"]
             .as_str()
             .is_some_and(|c| !c.is_empty()));
         assert!(

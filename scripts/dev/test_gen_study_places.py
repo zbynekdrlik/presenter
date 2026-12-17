@@ -225,8 +225,12 @@ class FactTests(unittest.TestCase):
         photo = gen.photo(identification)
         self.assertEqual(photo["credit"], "Ori~")
         self.assertEqual(photo["caption"], "panorama of Tell es Safi")
+        # #1089: Wikimedia serves thumbnails at its standard widths only.
         self.assertEqual(
-            photo["url"], "https://commons.wikimedia.org/wiki/Special:FilePath/Cafit024.jpg?width=480"
+            photo["url"], "https://commons.wikimedia.org/wiki/Special:FilePath/Cafit024.jpg?width=500"
+        )
+        self.assertEqual(
+            photo["full"], "https://commons.wikimedia.org/wiki/Special:FilePath/Cafit024.jpg?width=1280"
         )
 
     def test_a_satellite_image_without_a_commons_page_is_no_photo(self):
@@ -251,7 +255,7 @@ class TableTests(unittest.TestCase):
         self.assertIn("Meteg-Amm", meteg["sk"])
         self.assertFalse(meteg["sure"])
         allowed = {"id", "name", "english", "kind", "sk", "skExact", "en", "verses", "facts",
-                   "lonlat", "sure", "radius", "today", "photo"}
+                   "lonlat", "sure", "radius", "today", "photos", "wikidata"}  # #1089
         for row in table["places"]:
             self.assertLessEqual(set(row), allowed, row["id"])
             for form in row["sk"] + row["skExact"] + row["en"]:
@@ -261,6 +265,73 @@ class TableTests(unittest.TestCase):
         text = gen.render({"source": "s", "endings": ["a"], "places": [{"id": "a1"}, {"id": "a2"}]})
         self.assertEqual(json.loads(text)["places"], [{"id": "a1"}, {"id": "a2"}])
         self.assertEqual(text.count('{"id"'), 2)
+
+class MediaTests(unittest.TestCase):
+    """#1089: every curated photo of the identified site, and its Wikidata id."""
+
+    def media(self) -> "gen.Media":
+        pattern = "https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/{0}/####px-{0}"
+        def image(image_id: str, file: str, width: int, licence: str) -> dict:
+            return {
+                "id": image_id, "credit": "Autor " + image_id, "license": licence, "width": width,
+                "credit_url": "https://commons.wikimedia.org/wiki/File:" + file,
+                "file_url": "https://upload.wikimedia.org/wikipedia/commons/a/ab/" + file,
+                "thumbnail_url_pattern": pattern.format(file),
+                "descriptions": {"m1": 'ruins at <modern id="m1">Tell Hum</modern>'},
+            }
+        modern = {"m1": {
+            "id": "m1",
+            "coordinates_source": {"type": "wikidata", "id": "Q59174"},
+            "secondary_sources": [{"type": "wikidata", "id": "Q1"}],
+            "media": {
+                "thumbnail": {"image_id": "i1"},
+                "alternate": [{"image_id": "i2"}, {"image_id": "i3"}, {"image_id": "missing"}],
+            },
+        }}
+        images = {
+            "i1": image("i1", "A.jpg", 4000, "CC-BY-SA-4.0"),
+            "i2": image("i2", "B.jpg", 900, "GFDL"),
+            "i3": image("i3", "C.jpg", 300, "CC-BY-3.0"),
+        }
+        return gen.Media(modern, images)
+
+    @staticmethod
+    def identification() -> dict:
+        return {"id": "m1", "resolutions": [{"lonlat": "35.5,32.8", "best_path_score": 1, "modern_basis_id": "m1"}]}
+
+    def test_photos_take_the_thumbnail_then_the_alternates(self):
+        photos = self.media().photos(self.identification())
+        self.assertEqual([p["credit"] for p in photos], ["Autor i1", "Autor i2", "Autor i3"])
+        self.assertTrue(photos[0]["url"].endswith("/500px-A.jpg"))
+        self.assertTrue(photos[0]["full"].endswith("/1280px-A.jpg"))
+        self.assertEqual(photos[0]["licence"], "CC BY-SA 4.0")
+        self.assertEqual(photos[0]["caption"], "ruins at Tell Hum")
+        # Never a thumbnail wider than the original: its own file then.
+        self.assertEqual(photos[1]["full"], "https://upload.wikimedia.org/wikipedia/commons/a/ab/B.jpg")
+        self.assertTrue(photos[1]["url"].endswith("/500px-B.jpg"))
+        self.assertEqual(photos[2]["url"], "https://upload.wikimedia.org/wikipedia/commons/a/ab/C.jpg")
+        self.assertEqual(photos[1]["licence"], "GFDL")
+
+    def test_wikidata_from_the_modern_site(self):
+        media = self.media()
+        self.assertEqual(media.wikidata(self.identification()), "Q59174")
+        del media.modern["m1"]["coordinates_source"]
+        self.assertEqual(media.wikidata(self.identification()), "Q1")
+        self.assertIsNone(gen.Media({}, {}).wikidata(self.identification()))
+
+    def test_a_site_without_curated_images_keeps_its_own_thumbnail(self):
+        identification = {"resolutions": [{"lonlat": "1,2", "best_path_score": 1, "media": {"thumbnail": {
+            "credit": "Ori~", "credit_url": "https://commons.wikimedia.org/wiki/File:X.jpg"}}}]}
+        photos = gen.Media({}, {}).photos(identification)
+        self.assertEqual(len(photos), 1)
+        self.assertEqual(photos[0]["credit"], "Ori~")
+
+    def test_the_committed_table_has_capernaums_photos_and_wikidata(self):
+        rows = {row["id"]: row for row in json.loads(gen.OUTPUT.read_text(encoding="utf-8"))["places"]}
+        capernaum = rows["af2161c"]
+        self.assertGreaterEqual(len(capernaum["photos"]), 3)
+        self.assertEqual(capernaum["wikidata"], "Q59174")
+
 
 
 if __name__ == "__main__":

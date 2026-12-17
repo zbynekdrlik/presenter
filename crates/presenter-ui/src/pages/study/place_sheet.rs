@@ -180,7 +180,7 @@ fn detail_view(s: Study, detail: &PlaceDetail) -> impl IntoView {
         .iter()
         .map(|fact| view! { <li data-sure=fact.sure.to_string()>{fact.text.clone()}</li> })
         .collect_view();
-    let photo = detail.photo.clone().map(|photo| {
+    let photo = detail.photos.first().cloned().map(|photo| {
         let today = detail.today.clone();
         view! {
             <div class="study-place__photo" data-role="place-photo">

@@ -123,7 +123,9 @@ pub struct PlaceDetail {
     #[serde(default)]
     pub today: Option<String>,
     #[serde(default)]
-    pub photo: Option<PlacePhoto>,
+    pub photos: Vec<PlacePhoto>,
+    #[serde(default)]
+    pub wikidata: Option<String>,
     pub verses: Vec<PlaceVerse>,
     pub source: String,
 }

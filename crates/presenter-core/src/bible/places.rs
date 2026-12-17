@@ -22,13 +22,20 @@ pub struct PlaceFact {
     pub sure: bool,
 }
 
-/// A Wikimedia Commons photo and its author.
+/// A Wikimedia Commons photo, its author and licence. `url` = a 500 px
+/// thumbnail, `full` = 1280 px (Wikimedia's standard widths), `page` = the
+/// file's Commons page.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PlacePhoto {
     pub url: String,
+    #[serde(default)]
+    pub full: String,
     pub page: String,
     pub credit: String,
+    /// "CC BY-SA 4.0", "GFDL", …; empty when the dataset does not say.
+    #[serde(default)]
+    pub licence: String,
     #[serde(default)]
     pub caption: String,
 }
@@ -66,8 +73,12 @@ pub struct PlaceRecord {
     /// The modern site's name.
     #[serde(default)]
     pub today: Option<String>,
+    /// The identified site's curated photos (#1089, up to four).
     #[serde(default)]
-    pub photo: Option<PlacePhoto>,
+    pub photos: Vec<PlacePhoto>,
+    /// The identified site's Wikidata item (#1089).
+    #[serde(default)]
+    pub wikidata: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
