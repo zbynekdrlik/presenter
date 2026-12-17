@@ -1,7 +1,7 @@
 //! #1089: the place stories' store.
 
-use super::Repository;
 use super::place_stories::PlaceStoryRow;
+use super::Repository;
 use chrono::{Duration, Utc};
 use presenter_core::bible::place_story::{StoryKey, StoryStatus};
 
