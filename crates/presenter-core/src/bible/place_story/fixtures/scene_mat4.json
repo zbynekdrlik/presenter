@@ -1,0 +1,213 @@
+{
+ "era": {
+  "title": "Začiatok Ježišovej služby v Galilei",
+  "years": "okolo 27 – 28 po Kr.",
+  "summary": "Po pokúšaní na púšti v Judei Ježiš odchádza do Galiley, usádza sa v Kafarnaume pri jazere a povoláva prvých učeníkov."
+ },
+ "areas": [
+  {
+   "name": "Galilea",
+   "kind": "region",
+   "ruler": "Herodes Antipas",
+   "colour": "teal",
+   "ring": [
+    [
+     35.05,
+     32.55
+    ],
+    [
+     35.2,
+     32.48
+    ],
+    [
+     35.45,
+     32.55
+    ],
+    [
+     35.58,
+     32.68
+    ],
+    [
+     35.55,
+     32.88
+    ],
+    [
+     35.62,
+     33.02
+    ],
+    [
+     35.45,
+     33.15
+    ],
+    [
+     35.2,
+     33.1
+    ],
+    [
+     35.12,
+     32.85
+    ],
+    [
+     35.05,
+     32.55
+    ]
+   ]
+  },
+  {
+   "name": "Judea a Samária",
+   "kind": "province",
+   "ruler": "Pontský Pilát",
+   "colour": "rust",
+   "ring": [
+    [
+     34.85,
+     31.35
+    ],
+    [
+     35.48,
+     31.32
+    ],
+    [
+     35.55,
+     31.75
+    ],
+    [
+     35.52,
+     32.25
+    ],
+    [
+     35.25,
+     32.42
+    ],
+    [
+     34.98,
+     32.35
+    ],
+    [
+     34.75,
+     31.95
+    ],
+    [
+     34.85,
+     31.35
+    ]
+   ]
+  },
+  {
+   "name": "Dekapolis",
+   "kind": "region",
+   "ruler": "rímska správa Sýrie",
+   "colour": "ochre",
+   "ring": [
+    [
+     35.6,
+     32.4
+    ],
+    [
+     35.85,
+     32.2
+    ],
+    [
+     36.2,
+     32.35
+    ],
+    [
+     36.15,
+     32.85
+    ],
+    [
+     35.85,
+     32.88
+    ],
+    [
+     35.6,
+     32.68
+    ],
+    [
+     35.6,
+     32.4
+    ]
+   ]
+  },
+  {
+   "name": "Perea",
+   "kind": "region",
+   "ruler": "Herodes Antipas",
+   "colour": "teal",
+   "ring": [
+    [
+     35.55,
+     31.45
+    ],
+    [
+     35.85,
+     31.45
+    ],
+    [
+     35.88,
+     32.18
+    ],
+    [
+     35.55,
+     32.18
+    ],
+    [
+     35.55,
+     31.45
+    ]
+   ]
+  }
+ ],
+ "routes": [
+  {
+   "name": "Ježišov príchod do Kafarnaumu",
+   "who": "Ježiš",
+   "stops": [
+    {
+     "placeId": "a15257a",
+     "name": "",
+     "lon": 0,
+     "lat": 0
+    },
+    {
+     "placeId": "af5884f",
+     "name": "",
+     "lon": 0,
+     "lat": 0
+    },
+    {
+     "placeId": "af2161c",
+     "name": "",
+     "lon": 0,
+     "lat": 0
+    }
+   ]
+  }
+ ],
+ "points": [
+  {
+   "name": "Galilejské jazero",
+   "lon": 35.58,
+   "lat": 32.82,
+   "note": "miesto povolania prvých učeníkov rybárov"
+  },
+  {
+   "name": "Mŕtve more",
+   "lon": 35.48,
+   "lat": 31.55,
+   "note": "soľné more na juhovýchodnom okraji Judska"
+  },
+  {
+   "name": "Hora Pokúšania",
+   "lon": 35.4333,
+   "lat": 31.875,
+   "note": "tradičné miesto Ježišovho pôstu a pokúšania diablom"
+  }
+ ],
+ "focus": [
+  34.65,
+  31.25,
+  36.35,
+  33.25
+ ]
+}

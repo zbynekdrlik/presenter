@@ -87,13 +87,14 @@ struct RawSection {
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct RawNews {
     #[serde(default)]
     date: String,
     #[serde(default)]
     text: String,
     #[serde(default)]
-    source: i64,
+    source_url: String,
 }
 
 /// At most this many sections, news items and videos are kept.
@@ -101,9 +102,13 @@ const MAX_SECTIONS: usize = 8;
 const MAX_NEWS: usize = 6;
 const MAX_VIDEO_URLS: usize = 8;
 
-/// Check an article answer; `sources` = how many sources the search found
-/// (a news item naming another number loses its source).
-pub fn parse_article(text: &str, sources: usize) -> Result<ArticleDraft, StoryParseError> {
+/// Check an article answer. `sources` = what the web search cited; a news
+/// item's `sourceUrl` becomes its 1-based place among them, or none (a URL
+/// the search never cited is not trusted).
+pub fn parse_article(
+    text: &str,
+    sources: &[ArticleSource],
+) -> Result<ArticleDraft, StoryParseError> {
     let raw: RawArticle = serde_json::from_str(json_body(text))
         .map_err(|err| StoryParseError::NotJson(err.to_string()))?;
     let sections: Vec<ArticleSection> = raw
@@ -126,9 +131,7 @@ pub fn parse_article(text: &str, sources: usize) -> Result<ArticleDraft, StoryPa
         .map(|n| NewsItem {
             date: tidy(&n.date),
             text: n.text.trim().to_string(),
-            source: usize::try_from(n.source)
-                .ok()
-                .filter(|at| *at >= 1 && *at <= sources),
+            source: cited(&n.source_url, sources),
         })
         .take(MAX_NEWS)
         .collect();
@@ -144,4 +147,54 @@ pub fn parse_article(text: &str, sources: usize) -> Result<ArticleDraft, StoryPa
         news,
         video_urls,
     })
+}
+
+/// The 1-based place of `url` among `sources` (trailing slashes and the
+/// fragment ignored).
+fn cited(url: &str, sources: &[ArticleSource]) -> Option<usize> {
+    let plain = |u: &str| {
+        let u = u.trim();
+        let u = u.split('#').next().unwrap_or(u);
+        u.trim_end_matches('/').to_string()
+    };
+    let wanted = plain(url);
+    if wanted.is_empty() {
+        return None;
+    }
+    sources
+        .iter()
+        .position(|source| plain(&source.url) == wanted)
+        .map(|at| at + 1)
+}
+
+/// The sources a reader can open: the web search's citations, each URL once,
+/// YouTube links left to the videos.
+pub fn article_sources(cited: impl IntoIterator<Item = ArticleSource>) -> Vec<ArticleSource> {
+    let mut sources: Vec<ArticleSource> = Vec::new();
+    for source in cited {
+        let host = host_of(&source.url);
+        let video = host.ends_with("youtube.com") || host == "youtu.be";
+        if source.url.starts_with("http") && !video && !sources.iter().any(|s| s.url == source.url)
+        {
+            sources.push(ArticleSource {
+                site: host.trim_start_matches("www.").to_string(),
+                ..source
+            });
+        }
+    }
+    sources.truncate(MAX_SOURCES);
+    sources
+}
+
+/// At most this many sources are listed.
+const MAX_SOURCES: usize = 12;
+
+fn host_of(url: &str) -> String {
+    url.split("://")
+        .nth(1)
+        .unwrap_or("")
+        .split(['/', '?', '#'])
+        .next()
+        .unwrap_or("")
+        .to_ascii_lowercase()
 }

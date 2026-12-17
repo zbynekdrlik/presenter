@@ -212,33 +212,66 @@ fn an_unknown_colour_takes_the_palette_in_turn() {
     assert_eq!(scene.areas[1].colour, AreaColour::ALL[1]);
 }
 
+fn source(url: &str) -> ArticleSource {
+    ArticleSource {
+        title: "T".to_string(),
+        url: url.to_string(),
+        site: String::new(),
+    }
+}
+
 #[test]
-fn an_article_needs_a_section_and_clamps_news_sources() {
+fn an_article_needs_a_section_and_cites_news_by_the_searched_urls() {
+    let sources = [source("https://a.org/x"), source("https://b.org/y")];
     let answer = json!({
         "sections": [
             { "heading": "O mieste", "text": "Rybárske mestečko." },
             { "heading": "Prázdne", "text": "   " }
         ],
         "news": [
-            { "date": "2025", "text": "Nový nález.", "source": 2 },
-            { "date": "2024", "text": "Iný nález.", "source": 7 },
-            { "date": "2023", "text": "Bez zdroja.", "source": 0 }
+            { "date": "2025", "text": "Nový nález.", "sourceUrl": "https://b.org/y/" },
+            { "date": "2024", "text": "Iný nález.", "sourceUrl": "https://never-cited.org/z" },
+            { "date": "2023", "text": "Bez zdroja.", "sourceUrl": "" }
         ],
         "videoUrls": ["https://youtu.be/abcdefghijk", "https://youtu.be/abcdefghijk", " "]
     });
 
-    let draft = parse_article(&answer.to_string(), 3).expect("article");
+    let draft = parse_article(&answer.to_string(), &sources).expect("article");
 
     assert_eq!(draft.sections.len(), 1);
     assert_eq!(draft.sections[0].heading, "O mieste");
-    let sources: Vec<Option<usize>> = draft.news.iter().map(|n| n.source).collect();
-    assert_eq!(sources, [Some(2), None, None]);
+    let cited: Vec<Option<usize>> = draft.news.iter().map(|n| n.source).collect();
+    assert_eq!(cited, [Some(2), None, None]);
     assert_eq!(draft.video_urls, ["https://youtu.be/abcdefghijk"]);
     let empty = json!({ "sections": [], "news": [], "videoUrls": [] });
     assert_eq!(
-        parse_article(&empty.to_string(), 0),
+        parse_article(&empty.to_string(), &sources),
         Err(StoryParseError::NoSection)
     );
+}
+
+#[test]
+fn the_sources_are_the_cited_pages_once_without_youtube() {
+    let cited = vec![
+        source("https://www.cmc-terrasanta.org/news/1"),
+        source("https://www.youtube.com/watch?v=qnBWjCej87o"),
+        source("https://youtu.be/abc"),
+        source("https://www.cmc-terrasanta.org/news/1"),
+        source("ftp://x.org/a"),
+        source("https://touchpointisrael.com/2025/11/04/x"),
+    ];
+
+    let sources = article_sources(cited);
+
+    let urls: Vec<&str> = sources.iter().map(|s| s.url.as_str()).collect();
+    assert_eq!(
+        urls,
+        [
+            "https://www.cmc-terrasanta.org/news/1",
+            "https://touchpointisrael.com/2025/11/04/x"
+        ]
+    );
+    assert_eq!(sources[0].site, "cmc-terrasanta.org");
 }
 
 #[test]
@@ -272,19 +305,11 @@ fn the_prompts_carry_references_and_our_places_only() {
     assert!(scene_text.contains("af2161c | Kafarnaum | 35.5750, 32.8811"));
 
     let references = vec!["Mt 4:13".to_string(), "Mk 1:21".to_string()];
-    let search = article_search_messages("Kafarnaum", "Capernaum", Some("Tell Hum"), &references);
-    let search_text = search[1]["content"].as_str().expect("user content");
-    assert!(search_text.contains("Mt 4:13, Mk 1:21"));
-    assert!(search_text.contains("Tell Hum"));
-
-    let sources = vec![ArticleSource {
-        title: "Capernaum".to_string(),
-        url: "https://example.org/c".to_string(),
-        site: "example.org".to_string(),
-    }];
-    let structure = article_structure_messages("Kafarnaum", "notes", &sources);
-    let structure_text = structure[1]["content"].as_str().expect("user content");
-    assert!(structure_text.contains("[1] Capernaum — https://example.org/c"));
+    let article = article_messages("Kafarnaum", "Capernaum", Some("Tell Hum"), &references);
+    let article_text = article[1]["content"].as_str().expect("user content");
+    assert!(article_text.contains("Mt 4:13, Mk 1:21"));
+    assert!(article_text.contains("Tell Hum"));
+    assert!(article_text.contains("Slovak Bibles: Kafarnaum"));
 }
 
 #[test]
@@ -304,4 +329,53 @@ fn a_degenerate_ring_has_its_mean_as_centroid() {
     let flat = [[35.0, 32.0], [36.0, 32.0], [37.0, 32.0]];
 
     assert_eq!(centroid(&flat), [36.0, 32.0]);
+}
+
+/// The model's real answer for Matthew 4 (google/gemini-3.8-flash, 17.12.2026).
+#[test]
+fn a_real_scene_answer_parses_whole() {
+    let known = |id: &str| match id {
+        "a15257a" => Some(("Jeruzalem".to_string(), [35.23417, 31.77667])),
+        "af5884f" => Some(("Nazaret".to_string(), NAZARET)),
+        "af2161c" => Some(("Kafarnaum".to_string(), KAFARNAUM)),
+        _ => None,
+    };
+
+    let (scene, drops) =
+        parse_scene(include_str!("place_story/fixtures/scene_mat4.json"), &known).expect("scene");
+
+    assert_eq!(drops, SceneDrops::default());
+    assert_eq!(scene.areas.len(), 4);
+    assert_eq!(scene.routes[0].stops.len(), 3);
+    assert_eq!(scene.routes[0].stops[2].lonlat, KAFARNAUM);
+    assert!(scene.focus.is_some());
+}
+
+/// The model's real article for Capernaum, with the search's citations.
+#[test]
+fn a_real_article_answer_parses_and_cites_its_news() {
+    let raw: serde_json::Value =
+        serde_json::from_str(include_str!("place_story/fixtures/article_capernaum.json"))
+            .expect("fixture");
+    let cited = raw["annotations"]
+        .as_array()
+        .expect("annotations")
+        .iter()
+        .map(|a| ArticleSource {
+            title: a["title"].as_str().unwrap_or_default().to_string(),
+            url: a["url"].as_str().unwrap_or_default().to_string(),
+            site: String::new(),
+        });
+    let sources = article_sources(cited);
+    let mut content = raw["content"].clone();
+    // The live answer predates `sourceUrl`; cite the first source as the
+    // model now would.
+    content["news"][0]["sourceUrl"] = json!(sources[0].url);
+
+    let draft = parse_article(&content.to_string(), &sources).expect("article");
+
+    assert_eq!(draft.sections.len(), 4);
+    assert_eq!(draft.news[0].source, Some(1));
+    assert_eq!(draft.video_urls.len(), 3);
+    assert!(sources.iter().all(|s| !s.url.contains("youtube.com")));
 }
