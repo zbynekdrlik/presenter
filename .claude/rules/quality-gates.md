@@ -334,3 +334,18 @@ cap 1000) after a green local run made before the code was committed, and lost a
 Commit first, then run the gate, then push. Also check `git show --stat HEAD` after a commit
 whose command was refused by a hook: the `git add` in the refused command never ran, so a retry
 of `git commit` alone commits only what was staged before.
+
+## Server lib tests on dev2: the low-memory profile (#1089)
+
+`cargo test -p presenter-server --lib` is SIGKILLed on dev2 (the 15 GB cgroup it shares with the
+GitHub runners) while rustc builds the test crate with `debuginfo=2` (`[profile.test]`). This one
+fits (~20 min cold, a filter after `--`):
+
+```bash
+CARGO_PROFILE_TEST_DEBUG=0 CARGO_PROFILE_TEST_OPT_LEVEL=0 CARGO_TARGET_DIR=target/lowmem \
+  cargo test -p presenter-server --lib -j 2 -- place_story story_tests
+```
+
+Its own target dir keeps the normal one untouched; `rm -rf target/lowmem` afterwards (~4 GB).
+`CARGO_PROFILE_DEV_DEBUG` does NOT reach the test build (the test profile has its own `debug`).
+

@@ -11,20 +11,36 @@ paths:
   - "crates/presenter-server/src/router/bible/places.rs"
   - "crates/presenter-server/src/router/bible/places/**"
   - "crates/presenter-ui/src/pages/study/place_sheet.rs"
-  - "crates/presenter-ui/src/pages/study/place_map.rs"
+  - "crates/presenter-ui/src/pages/study/era_map.rs"
+  - "crates/presenter-ui/src/pages/study/photo_viewer.rs"
+  - "crates/presenter-ui/src/pages/study/place_article.rs"
   - "crates/presenter-ui/src/state/study_places.rs"
+  - "crates/presenter-ui/src/state/study_place_story.rs"
+  - "crates/presenter-core/src/bible/place_story.rs"
+  - "crates/presenter-core/src/bible/place_story/**"
+  - "crates/presenter-server/src/place_story/**"
+  - "crates/presenter-server/src/state/place_story.rs"
+  - "crates/presenter-persistence/src/repository/place_stories*.rs"
+  - "crates/presenter-server/src/ui/study_map/**"
+  - "crates/presenter-server/src/router/study_pwa.rs"
   - "tests/e2e/study-places.spec.ts"
+  - "tests/e2e/study-place-story.spec.ts"
+  - "tests/e2e/study-map-routes.ts"
 ---
 
 # Bible places in the study reader (#1048)
 
-A place name in a verse is underlined (dotted orange); a tap opens its sheet (`s=miesto-a0a52ec`)
-with a Leaflet map, confidence, facts, photo and the other verses. Mockup
-`docs/mockups/study-places-v1.html`, approved by the owner 2026-12-08.
+A place name in a verse is underlined (dotted orange); a tap opens its sheet (`s=miesto-a0a52ec`).
+**Since #1089 (v2, owner-approved mockup `docs/mockups/study-places-v2.html`, spec
+`docs/superpowers/specs/2026-12-17-study-place-sheet-v2-design.md`) the sheet is: the era map of the
+chapter being read, the photos (in-app viewer), an AI article with web search, videos, the verses,
+and "Aktualizovať".** The detection, the table and the numbering below are #1048/#1052/#1056 and
+unchanged; the v1 Leaflet map, confidence chip and facts list are gone (see "Place sheet v2" at the end).
 
 - **Data = OpenBible.info Bible-Geocoding-Data, CC BY 4.0**, `ancient.jsonl` pinned at commit
   7eb18a5e in `data/study/openbible-geocoding.zip` (`sources.json`, `fetch_study_sources.py --check`).
-  The sheet MUST show "Zdroj polohy: OpenBible.info (CC BY 4.0)" and the photo's author.
+  The sheet MUST credit "OpenBible.info (CC BY 4.0)" (its source line) and every photo's author and
+  licence (the viewer), plus OpenStreetMap / OpenFreeMap / AWS Terrain Tiles for the map.
 - **`data/places/places.json` is generated, never hand-edited:** `python3 scripts/dev/gen_study_places.py`
   (needs `data/bibles-private/`, ~45 s). CI's e2e shard 1/5 runs `--check` after the private checkout;
   the quality job runs the offline unit tests. The output must stay deterministic under any
@@ -71,10 +87,18 @@ with a Leaflet map, confidence, facts, photo and the other verses. Mockup
   translation wrote instead (Jerusalem: "Jews", "Zion"): only the names similar to the friendly name
   count. An unmatched place is simply not underlined (owner: no guessing).
 - **Facts = fixed templates only** (`TEMPLATES`, `NOT_A_PLACE`): an unknown template, a link to an
-  ancient place with no Slovak name or an English phrase (`proper_name`) is left out. No runtime AI
-  text, ever (approved design).
-- **Confidence:** the top identification's `score.time_total` ≥ 500 = "poloha istá" (the dataset
-  README's high-confidence bar), else "poloha neistá" with a dashed ring on the map.
+  ancient place with no Slovak name or an English phrase (`proper_name`) is left out. (#1089: the
+  sheet no longer shows them; the AI article replaced them — owner ROZHODNUTÉ 17.12.2026.)
+- **Photos + Wikidata (#1089):** the generator reads `modern.jsonl` + `image.jsonl` of the SAME
+  pinned OpenBible commit (members of `openbible-geocoding.zip`): `photos` = up to 4 curated Commons
+  photos of the top identification's modern site (thumbnail first, then `media.alternate`), URLs at
+  Wikimedia's STANDARD widths only (500 / 1280; another width answers an error, a smaller original
+  is its own file), `licence` as `CC BY-SA 4.0`; `wikidata` = the site's `coordinates_source` or a
+  `secondary_sources` wikidata id. `fetch_study_sources.py` rebuilds EVERY file at once and aborts
+  when any unpinned upstream changed (the cross-references zip did on 17.12.2026): rebuild only the
+  geocoding zip by the script's own `verified()` + `ZIP_EPOCH` when that happens.
+- **Confidence:** the top identification's `score.time_total` ≥ 500 = `sure` in the table (the
+  dataset README's high-confidence bar); the v2 sheet no longer shows a confidence chip.
 - **Numbering (#1052):** the dataset's verse lists are KJV-numbered; the SEB numbers like the Hebrew
   (143 chapters differ), Roháček only in titled psalms and a few splits (84). `GET
   /bible/study/places/{id}?translation=` answers the verses in THAT translation's numbering
@@ -102,26 +126,50 @@ with a Leaflet map, confidence, facts, photo and the other verses. Mockup
   throwaway (uncommitted) core test, read the modules in memory like the generator
   (`sqlite3.deserialize`) and count, for every MOVED verse, whether the place's stems are in the
   new verse vs the KJV number (#1052: 260 vs 15). Commit only counts (the unit tests' arrays), never text.
-- **Leaflet 1.9.4 is vendored** (`crates/presenter-server/src/ui/study_map/`, the npm tarball's
-  `dist/` bytes, BSD-2 licence kept) and served at `/ui/study/map/leaflet.{js,css}`; the sheet adds
-  the `<script data-role="leaflet-js">` only when a map first shows, so the wasm carries none of it.
-  The calls go through a `wasm_bindgen` extern with `js_namespace = L` (resolved at call time). A
-  failed load removes its script, so the next sheet tries again. Tiles: Esri **World_Topo_Map**
-  (#1056, owner 09.12.2026: the bare World_Shaded_Relief showed "ani aké moria tam sú" — no sea to
-  orient by): seas, coasts, rivers and modern names in Latin script, `maxZoom` 13, attribution = the
-  service's own `copyrightText` (`…/World_Topo_Map/MapServer?f=json`) in Leaflet's control (OSM tiles
-  were rejected: modern Hebrew / Arabic labels). The view opens at zoom 7 (a region over 60 km: 6),
-  ~4° of longitude on a 390 px phone, so the Mediterranean / Sea of Galilee / Dead Sea are in sight.
-  A ring under 16 px at that zoom (an unsure place's 6 km) is drawn as a 16 px `circleMarker`,
-  never hidden under the marker (`ring_pixels`); the Jerusalem orientation dot shows only ≥ 0.25°
-  away (nearer, the labels overlap at zoom 7). The attribution starts "Powered by Esri" (Esri's
-  basemap attribution guideline). Tooltips get a text node, never an HTML string. **Phone size (#1056, SNV 09.12):** the map is 260 px on a phone (300 px ≥ 1024 px) and Leaflet's
-  attribution stays ONE line (`.leaflet-bottom.leaflet-right { left: 0 }` gives the control a width,
-  then nowrap + ellipsis, 10 px): at 160 px with a wrapped 6-line attribution only Beirut and
-  Damascus showed. Leaflet's own "Leaflet |" prefix comes before "Powered by Esri"; the E2E checks
-  the phrase is inside the line box and the line is < 15 % of the map.
+- **The era map (#1089) = MapLibre GL JS 5.24.1, vendored** (`ui/study_map/maplibre-gl.{js,css}`,
+  the npm UMD `dist/` bytes pinned by sha256 in `study_pwa.rs`; v6 is ESM-only with a separate worker
+  module, unusable from a wasm extern) + `era-style.json` (OpenFreeMap vector land / water / rivers /
+  landcover + AWS Terrain Tiles hillshade; a test refuses any `symbol` layer or another host). Loaded
+  on demand (`script[data-role=maplibre-js]`). Driven from Rust (`pages/study/era_map.rs`,
+  `wasm_bindgen` externs with `js_namespace = maplibregl`), NEVER a hand-written JS helper (house
+  stack). GeoJSON + bounds are pure (`state/study_place_story.rs`). **No 3D terrain:** `setTerrain`
+  made Chrome log "GPU stall due to ReadPixels" console warnings (zero-console rule); hillshade +
+  pitch 45 instead. A map `error` listener logs to `console.log` (without one MapLibre writes every
+  failed tile as a console error). Settle markers: `[data-role=place-map-canvas][data-map-state=
+  loading|ready|error|unsupported]` (set on the element, not a Leptos attribute), `data-scene-drawn`,
+  and `[data-role=place-map][data-scene-state]`.
 - **Tap order in `VerseBody`:** a place name wins over a Strong's word (with Čísla on, a KJV place
   word opens the place, not the word sheet) and never also counts as a text tap.
-- **E2E (`study-places.spec.ts`):** tiles and the Wikimedia photo are answered with a blank PNG by
-  `page.route`, so CI needs no internet and the console stays clean; the settle markers are the
-  sheet's `data-state` and the map's `data-map-state` (`loading|ready|error`).
+- **E2E:** `study-places.spec.ts` (AI off, the default server) and `study-place-story.spec.ts` (AI on,
+  one node fake = OpenRouter + oEmbed + Wikidata). Both `test.use(WEBGL_LAUNCH)` (SwiftShader flags:
+  headless Chromium has no WebGL otherwise) and `serveMapAndMedia` (`study-map-routes.ts`): a fake
+  TileJSON, empty pbf tiles / glyphs, a REAL 256 × 256 Terrarium PNG (MapLibre refuses a smaller DEM
+  tile) and blank photos. Never let a tile 404: Chrome logs it as a console error.
+
+## Place sheet v2: the AI stories (#1089)
+
+- **Two stored stories, made at the FIRST tap, stored, reused, remade on "Aktualizovať"** (owner
+  ROZHODNUTÉ 17.12.2026 on the ticket): the ARTICLE per place id, the era SCENE per (book, KJV
+  chapter) — a SEB chapter maps through `Numbering::kjv_place` (SEB Joel 4 = KJV Joel 3). Never a
+  bulk generation. API `GET|POST /bible/study/places/{id}/article` and `…/scene?book=&chapter=&
+  translation=` (`?update=1` remakes); the page POSTs only when the GET says `missing` and polls the
+  GET while `running` / `updating` (`follow` in `place_sheet.rs`, `poll_delay_ms`, `MAX_POLLS`).
+- **Table `place_stories`** (one row per key `article:<id>` / `scene:<BOOK>.<n>`: the latest attempt's
+  status + the last READY body, kept while an update runs and after it fails) and `place_ai_calls`
+  (every paid call, the daily cap counts it, a failed one too). `StoryView.state`: missing / running /
+  ready (+ `updating`) / failed / off; a `running` row no job of this server holds reads as cut off.
+- **The article is ONE call** (live finding 17.12.2026: `google/gemini-3.8-flash` returns OpenRouter's
+  `openrouter:web_search` tool AND the strict `response_format` together; ~30 s, ~$0.03): news cite by
+  `sourceUrl` matched against the reply's `url_citation` annotations (a model's number cannot be tied
+  to their order), YouTube links are videos, not sources; videos kept only when YouTube oEmbed answers;
+  photos = the table's + the Wikidata item's Commons category (P373), open licences only (no NC/ND).
+  The scene is one structured call (~13 s, <$0.01) with the chapter's located places
+  (`PlaceIndex::chapter_places`, ±1 chapters) by id; `parse_scene` DROPS (never fixes) a non-simple
+  ring, a vertex outside lon 5…65 / lat 15…50, an unknown stop id, a nameless point. The real answers
+  are the parser's fixtures (`place_story/fixtures/`).
+- **Two sites:** before a paid call the site GETs the same story from its sync peer
+  (`PRESENTER_SYNC_PEER_URL`, 5 s) and copies a ready one with its model and date; an update never
+  asks the peer. A site makes stories only with `PRESENTER_STUDY_PLACES_AI=on` (deploy input
+  `study_places_ai`, SNV + PP); cap `PRESENTER_STUDY_PLACES_DAILY_MAX` (40).
+- **No verse text in any prompt** (references and our table only). The article is labelled
+  "Pripravila AI …", with "AI nenašla zdroje — text je z vedomostí modelu" when no source came back.

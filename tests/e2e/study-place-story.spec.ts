@@ -1,0 +1,250 @@
+/**
+ * #1089 — the place sheet with the site's AI for places ON: the FIRST tap on a
+ * place starts its article (one call with web search) and the chapter's era
+ * scene, the sheet shows them being gathered and then filled; a second open
+ * shows the stored ones at once with no new call; a video plays inside the
+ * app; "Aktualizovať" remakes both while the stored ones stay shown.
+ * The AI, YouTube oEmbed and Wikidata are one node fake; map tiles, photos and
+ * the embed are answered inside the test. Nothing here reaches a wall (T11).
+ */
+import http from "node:http";
+import type { AddressInfo } from "node:net";
+import { test, expect, type Page } from "@playwright/test";
+import {
+  deriveTestConfig,
+  PHONE_390,
+  refreshDevData,
+  startTestServer,
+  stopServer,
+  type ServerHandle,
+} from "./support";
+import { serveMapAndMedia, WEBGL_LAUNCH } from "./study-map-routes";
+import { expectChapter, finish, openStudy, verse } from "./study-support";
+
+test.describe.configure({ timeout: 180_000 });
+test.use(WEBGL_LAUNCH);
+
+const SEB_2SA_8 = "/ui/study?t=slk-seb&p=2SA.8";
+const METEG = "a0a52ec";
+const DAMASK = "a69c1d4";
+const VIDEO = "yURJfvnInAU";
+
+let serverHandle: ServerHandle | undefined;
+let baseURL = "";
+let fake: http.Server | undefined;
+/** Answers given per kind, and what the next article says. */
+const calls = { article: 0, scene: 0 };
+let edition = 1;
+let delayMs = 400;
+
+function article(): unknown {
+  const content = {
+    sections: [
+      { heading: edition === 1 ? "O mieste" : "O mieste (nové)", text: "Mesto, ktoré Dávid vzal Filištíncom." },
+      { heading: "V Biblii", text: "Spomína sa pri Dávidových víťazstvách (2 Sam 8:1)." },
+    ],
+    news: [{ date: "2025", text: "Nový výskum lokality.", sourceUrl: "https://news.example/meteg" }],
+    videoUrls: [`https://www.youtube.com/watch?v=${VIDEO}`],
+  };
+  return {
+    choices: [
+      {
+        message: {
+          role: "assistant",
+          content: JSON.stringify(content),
+          annotations: [
+            { type: "url_citation", url_citation: { url: "https://news.example/meteg", title: "Výskum" } },
+          ],
+        },
+        finish_reason: "stop",
+      },
+    ],
+    usage: { prompt_tokens: 10, completion_tokens: 20, total_tokens: 30 },
+  };
+}
+
+function scene(): unknown {
+  const content = {
+    era: { title: "Dávidovo kráľovstvo", years: "okolo 1000 pred Kr.", summary: "Dávid porazil susedov." },
+    areas: [
+      {
+        name: "Izrael",
+        kind: "kingdom",
+        ruler: "Dávid",
+        colour: "rust",
+        ring: [[34.6, 31.0], [35.6, 31.0], [35.6, 33.2], [34.9, 33.2]],
+      },
+    ],
+    routes: [{ name: "Dávidove výpravy", who: "Dávid", stops: [
+      { placeId: METEG, name: "", lon: 0, lat: 0 },
+      { placeId: DAMASK, name: "", lon: 0, lat: 0 },
+    ] }],
+    points: [{ name: "Veľké more", lon: 34.5, lat: 32.5, note: "" }],
+    focus: [],
+  };
+  return {
+    choices: [{ message: { role: "assistant", content: JSON.stringify(content) }, finish_reason: "stop" }],
+    usage: { prompt_tokens: 10, completion_tokens: 20, total_tokens: 30 },
+  };
+}
+
+function json(res: http.ServerResponse, body: unknown): void {
+  res.writeHead(200, { "content-type": "application/json" });
+  res.end(JSON.stringify(body));
+}
+
+test.beforeAll(async ({}, testInfo) => {
+  fake = http.createServer((req, res) => {
+    let raw = "";
+    req.on("data", (chunk) => (raw += chunk));
+    req.on("end", () => {
+      if (req.method === "GET" && req.url?.startsWith("/oembed")) {
+        return json(res, { title: "Meteg-Amma z dronu", author_name: "Kanál", thumbnail_url: "https://i.ytimg.com/vi/x/0.jpg" });
+      }
+      if (req.method === "GET" && req.url?.startsWith("/wikidata")) {
+        return json(res, { entities: {} });
+      }
+      if (req.method !== "POST" || !req.url?.endsWith("/chat/completions")) {
+        res.writeHead(404);
+        res.end();
+        return;
+      }
+      const kind = raw.includes("bible_era_scene") ? "scene" : "article";
+      calls[kind] += 1;
+      setTimeout(() => json(res, kind === "scene" ? scene() : article()), delayMs);
+    });
+  });
+  await new Promise<void>((resolve) => fake?.listen(0, "127.0.0.1", () => resolve()));
+  const port = (fake.address() as AddressInfo).port;
+  const cfg = deriveTestConfig(testInfo);
+  baseURL = cfg.baseURL;
+  await refreshDevData(cfg.dbUrl);
+  const names = [
+    "PRESENTER_STUDY_PLACES_AI",
+    "PRESENTER_AI_API_URL",
+    "PRESENTER_STUDY_PLACES_OEMBED_URL",
+    "PRESENTER_STUDY_PLACES_WIKIDATA_URL",
+  ] as const;
+  const saved = Object.fromEntries(names.map((name) => [name, process.env[name]]));
+  process.env.PRESENTER_STUDY_PLACES_AI = "on";
+  process.env.PRESENTER_AI_API_URL = `http://127.0.0.1:${port}/v1`;
+  process.env.PRESENTER_STUDY_PLACES_OEMBED_URL = `http://127.0.0.1:${port}/oembed`;
+  process.env.PRESENTER_STUDY_PLACES_WIKIDATA_URL = `http://127.0.0.1:${port}/wikidata`;
+  try {
+    serverHandle = await startTestServer(cfg.port, cfg.dbUrl, cfg.oscPort);
+  } finally {
+    for (const name of names) {
+      if (saved[name] === undefined) delete process.env[name];
+      else process.env[name] = saved[name];
+    }
+  }
+});
+
+test.afterAll(async () => {
+  await stopServer(serverHandle);
+  serverHandle = undefined;
+  await new Promise<void>((resolve) => (fake ? fake.close(() => resolve()) : resolve()));
+});
+
+const sheet = (page: Page) => page.locator('[data-role="place-sheet"]');
+const role = (page: Page, name: string) => sheet(page).locator(`[data-role="${name}"]`);
+const mark = (page: Page) => verse(page, 1).locator(`[data-role="bible-place"][data-place="${METEG}"]`);
+
+test("phone: the first tap gathers the article and the era map, a second open shows them at once", async ({
+  browser,
+}) => {
+  const asked: string[] = [];
+  const opened = await openStudy(browser, baseURL, PHONE_390, SEB_2SA_8, "slk-seb:2SA.8", async (page) => {
+    await serveMapAndMedia(page, asked);
+  });
+  const { page } = opened;
+  await mark(page).tap();
+  await expect(sheet(page)).toHaveAttribute("data-state", "ready");
+  // Gathered first, then filled.
+  await expect(role(page, "place-article-loading")).toBeVisible();
+  await expect(role(page, "place-article")).toHaveAttribute("data-article-state", "ready");
+  const article = role(page, "place-article");
+  await expect(article.locator("h4")).toHaveText(["O mieste", "V Biblii", "Novinky"]);
+  await expect(role(page, "place-article-ai-note")).toContainText("Pripravila AI z webových zdrojov");
+  await expect(role(page, "place-article-source")).toHaveAttribute("href", "https://news.example/meteg");
+  await expect(role(page, "place-news")).toContainText("Nový výskum lokality.");
+  // The era map draws the chapter's scene.
+  const map = role(page, "place-map");
+  await expect(map).toHaveAttribute("data-scene-state", "ready");
+  await expect(map.locator('[data-role="place-map-canvas"]')).toHaveAttribute("data-scene-drawn", "true");
+  await expect(role(page, "place-era")).toContainText("Dávidovo kráľovstvo");
+  await expect(role(page, "place-era-summary")).toHaveText("Dávid porazil susedov.");
+  await role(page, "place-map-legend").tap();
+  await expect(role(page, "place-map-legend-panel")).toContainText("Izrael · Dávid");
+  await expect(role(page, "place-map-legend-panel")).toContainText("Dávidove výpravy");
+  await expect(role(page, "place-stored")).toContainText("Uložené ");
+  expect(calls).toEqual({ article: 1, scene: 1 });
+
+  // A second open: the stored story at once, no new paid call.
+  await page.goBack();
+  await expect(sheet(page)).toHaveCount(0);
+  await mark(page).tap();
+  await expect(role(page, "place-article")).toHaveAttribute("data-article-state", "ready");
+  await expect(role(page, "place-map")).toHaveAttribute("data-scene-state", "ready");
+  expect(calls).toEqual({ article: 1, scene: 1 });
+  await expectChapter(page, "slk-seb:2SA.8");
+  await finish(opened);
+});
+
+test("phone: a video plays inside the app", async ({ browser }) => {
+  const asked: string[] = [];
+  const opened = await openStudy(
+    browser,
+    baseURL,
+    PHONE_390,
+    `${SEB_2SA_8}&s=miesto-${METEG}`,
+    "slk-seb:2SA.8",
+    async (page) => {
+      await serveMapAndMedia(page, asked);
+    },
+  );
+  const { page } = opened;
+  await expect(role(page, "place-article")).toHaveAttribute("data-article-state", "ready");
+  const url = page.url();
+  await role(page, "place-video").first().tap();
+  const player = page.locator('[data-role="place-video-player"] iframe');
+  await expect(player).toHaveAttribute("src", new RegExp(`^https://www\\.youtube-nocookie\\.com/embed/${VIDEO}\\?`));
+  expect(page.url(), "the video never leaves the app").toBe(url);
+  await page.locator('[data-role="place-video-close"]').tap();
+  await expect(page.locator('[data-role="place-video-player"]')).toHaveCount(0);
+  await finish(opened);
+});
+
+test("phone: Aktualizovať remakes the article and the map, the stored ones stay shown meanwhile", async ({
+  browser,
+}) => {
+  const asked: string[] = [];
+  const opened = await openStudy(
+    browser,
+    baseURL,
+    PHONE_390,
+    `${SEB_2SA_8}&s=miesto-${METEG}`,
+    "slk-seb:2SA.8",
+    async (page) => {
+      await serveMapAndMedia(page, asked);
+    },
+  );
+  const { page } = opened;
+  await expect(role(page, "place-article")).toHaveAttribute("data-article-state", "ready");
+  const before = { ...calls };
+  edition = 2;
+  delayMs = 2_500;
+
+  await role(page, "place-update").tap();
+  await expect(role(page, "place-updating")).toBeVisible();
+  await expect(role(page, "place-update")).toBeDisabled();
+  await expect(role(page, "place-article").locator("h4").first()).toHaveText("O mieste");
+  await expect(role(page, "place-article").locator("h4").first()).toHaveText("O mieste (nové)", {
+    timeout: 30_000,
+  });
+  await expect(role(page, "place-updating")).toHaveCount(0);
+  await expect(role(page, "place-update")).toBeEnabled();
+  expect(calls).toEqual({ article: before.article + 1, scene: before.scene + 1 });
+  delayMs = 400;
+  await finish(opened);
+});

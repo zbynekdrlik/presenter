@@ -2,7 +2,8 @@
 //! MapLibre GL JS 5.24.1, served by the server from `/ui/study/map/` and loaded
 //! only when a sheet first shows a map, so the wasm carries none of it. The
 //! base is `era-style.json` (land, water, rivers and 3D terrain: no modern
-//! name, road or border). Once the AI's scene of the chapter is stored, its
+//! name, road or border; a shaded relief, no 3D terrain: its depth read-backs
+//! put "GPU stall due to ReadPixels" warnings in the console). Once the AI's scene of the chapter is stored, its
 //! areas (translucent, a blurred edge: the borders are approximate), routes
 //! (dashed, numbered stops) and points are drawn over it and the map flies to
 //! them; the tapped place is a pulsing pin. Every text is a GeoJSON property
@@ -43,8 +44,6 @@ extern "C" {
     fn on(this: &MlMap, event: &str, listener: &Function);
     #[wasm_bindgen(method, js_name = addControl)]
     fn add_control(this: &MlMap, control: &MlControl, position: &str);
-    #[wasm_bindgen(catch, method, js_name = setTerrain)]
-    fn set_terrain(this: &MlMap, terrain: &JsValue) -> Result<(), JsValue>;
     #[wasm_bindgen(catch, method, js_name = addSource)]
     fn add_source(this: &MlMap, id: &str, source: &JsValue) -> Result<(), JsValue>;
     #[wasm_bindgen(catch, method, js_name = addLayer)]
@@ -192,6 +191,9 @@ fn data_of(data: &SceneData, name: &str) -> Value {
     }
 }
 
+/// A JS object the map keeps until the sheet goes.
+type Held<T> = StoredValue<Option<T>, LocalStorage>;
+
 /// What the map shows of the tapped place.
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct EraPlace {
@@ -201,10 +203,6 @@ pub(super) struct EraPlace {
 
 /// The overlay on a loaded map: the sources, the layers, the pin.
 fn add_overlay(map: &MlMap, place: &EraPlace) -> Result<(), JsValue> {
-    if let Err(err) = map.set_terrain(&js(&json!({ "source": "dem", "exaggeration": 1.4 }))) {
-        // No terrain: the hillshade still shows the relief.
-        leptos::logging::log!("study era map: no terrain: {err:?}");
-    }
     let empty = empty_scene_data();
     for name in SOURCES {
         map.add_source(
@@ -280,8 +278,8 @@ pub(super) fn EraMap(
     let held: StoredValue<Option<MlMap>, LocalStorage> = StoredValue::new_local(None);
     let ready = RwSignal::new(false);
     let message = RwSignal::new(None::<&'static str>);
-    let listener: StoredValue<Option<Closure<dyn FnMut()>>, LocalStorage> =
-        StoredValue::new_local(None);
+    let listener: Held<Closure<dyn FnMut()>> = StoredValue::new_local(None);
+    let errors: Held<Closure<dyn FnMut(JsValue)>> = StoredValue::new_local(None);
     let lonlat = place.lonlat;
     Effect::new(move |done: Option<bool>| {
         if done == Some(true) {
@@ -364,6 +362,18 @@ pub(super) fn EraMap(
                 })
             };
             map.on("load", on_load.as_ref().unchecked_ref());
+            // Without a listener MapLibre writes every failed tile to the
+            // console as an error; a missing tile is a gap, not a fault.
+            let on_error = Closure::<dyn FnMut(JsValue)>::new(|event: JsValue| {
+                let detail = Reflect::get(&event, &JsValue::from_str("error"))
+                    .ok()
+                    .and_then(|error| Reflect::get(&error, &JsValue::from_str("message")).ok())
+                    .and_then(|message| message.as_string())
+                    .unwrap_or_default();
+                leptos::logging::log!("study era map: {detail}");
+            });
+            map.on("error", on_error.as_ref().unchecked_ref());
+            let _ = errors.try_set_value(Some(on_error));
             let _ = listener.try_set_value(Some(on_load));
             let _ = held.try_set_value(Some(map));
         });
@@ -404,6 +414,7 @@ pub(super) fn EraMap(
             map.remove();
         }
         let _ = listener.try_update_value(Option::take);
+        let _ = errors.try_update_value(Option::take);
     });
     view! {
         <div class="study-era-map__canvas" node_ref=node data-role="place-map-canvas" data-map-state="loading"></div>
