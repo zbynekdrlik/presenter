@@ -52,6 +52,23 @@ fn only_on_turns_it_on_and_the_cap_defaults_to_forty() {
     assert_eq!(config(&[]).oembed_url, "https://www.youtube.com/oembed");
 }
 
+/// An update starting while the previous job's guard still lives: the old
+/// guard going must not take the new job's mark with it.
+#[test]
+fn a_story_stays_live_while_any_job_holds_it() {
+    let stories = super::PlaceStories::new(config(&[]));
+    let ending = stories.hold("article:af2161c");
+    let update = stories.hold("article:af2161c");
+
+    drop(ending);
+    let still = stories.is_live("article:af2161c");
+    drop(update);
+
+    assert!(still, "the update still holds it");
+    assert!(!stories.is_live("article:af2161c"));
+    assert!(!stories.is_live("article:a160272"));
+}
+
 #[test]
 fn open_licences_only() {
     for open in [
