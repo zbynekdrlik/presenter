@@ -1,0 +1,245 @@
+//! The place sheet's article and videos (#1089): what the AI gathered with web
+//! search at the first tap (sections, dated news, sources), labelled as AI
+//! work; videos play inside the app (YouTube's privacy-enhanced embed), never
+//! leave it.
+
+use leptos::prelude::*;
+use presenter_core::bible::place_story::{ArticleVideo, PlaceArticle};
+
+use crate::api::study::StoryView;
+
+/// What the article area shows.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) enum ArticleState {
+    /// The first read is on its way.
+    Asking,
+    View(StoryView<PlaceArticle>),
+    /// The read or the start failed (the server's Slovak reason).
+    Failed(String),
+}
+
+impl ArticleState {
+    pub(super) fn marker(&self) -> &'static str {
+        match self {
+            Self::Asking => "loading",
+            Self::View(view) if view.body.is_some() => "ready",
+            Self::View(view) if view.state == "off" => "off",
+            Self::View(view) if view.running() => "loading",
+            Self::View(_) | Self::Failed(_) => "error",
+        }
+    }
+
+    pub(super) fn article(&self) -> Option<&PlaceArticle> {
+        match self {
+            Self::View(view) => view.body.as_ref(),
+            _ => None,
+        }
+    }
+}
+
+fn gathering() -> impl IntoView {
+    view! {
+        <div class="study-place__gathering" data-role="place-article-loading">
+            <p class="study-place__busy"><span class="study-place__spin"></span>"Zbieram informácie o mieste\u{2026}"</p>
+            <div class="study-place__skeleton" style="width:92%"></div>
+            <div class="study-place__skeleton" style="width:84%"></div>
+            <div class="study-place__skeleton" style="width:95%"></div>
+            <div class="study-place__skeleton" style="width:60%"></div>
+        </div>
+    }
+}
+
+fn paragraphs(text: &str) -> impl IntoView {
+    text.split("\n\n")
+        .map(str::trim)
+        .filter(|p| !p.is_empty())
+        .map(|p| view! { <p>{p.to_string()}</p> })
+        .collect_view()
+}
+
+fn article_body(article: &PlaceArticle) -> impl IntoView {
+    let sections = article
+        .sections
+        .iter()
+        .map(|section| {
+            view! {
+                <h4>{section.heading.clone()}</h4>
+                {paragraphs(&section.text)}
+            }
+        })
+        .collect_view();
+    let news = (!article.news.is_empty()).then(|| {
+        let items = article
+            .news
+            .iter()
+            .map(|item| {
+                let mark = item.source.map(|n| view! { <sup>{n}</sup> });
+                view! {
+                    <li><time>{item.date.clone()}</time><span>{item.text.clone()}{mark}</span></li>
+                }
+            })
+            .collect_view();
+        view! {
+            <h4>"Novinky"</h4>
+            <ul class="study-place__news" data-role="place-news">{items}</ul>
+        }
+    });
+    let note = if article.sources.is_empty() {
+        "\u{2726} Pripravila AI · AI nenašla zdroje — text je z vedomostí modelu"
+    } else {
+        "\u{2726} Pripravila AI z webových zdrojov · môže obsahovať chyby"
+    };
+    let sources = (!article.sources.is_empty()).then(|| {
+        let items = article
+            .sources
+            .iter()
+            .map(|source| {
+                let title = if source.title.is_empty() { source.url.clone() } else { source.title.clone() };
+                view! {
+                    <li>
+                        <a href=source.url.clone() target="_blank" rel="noopener" data-role="place-article-source">
+                            {title}
+                        </a>
+                        {format!(" · {}", source.site)}
+                    </li>
+                }
+            })
+            .collect_view();
+        view! { <ol class="study-place__sources">{items}</ol> }
+    });
+    view! {
+        {sections}
+        {news}
+        <p class="study-place__ai" data-role="place-article-ai-note">{note}</p>
+        {sources}
+    }
+}
+
+/// The article area: a skeleton while gathered, the text once stored, the
+/// reason when it failed (with a retry), or the note when AI is off here.
+#[component]
+pub(super) fn PlaceArticleView(
+    #[prop(into)] state: Signal<ArticleState>,
+    retry: Callback<()>,
+) -> impl IntoView {
+    let body = move || {
+        state.with(|held| match held {
+            ArticleState::Asking => gathering().into_any(),
+            ArticleState::View(view) => match (&view.body, view.state.as_str()) {
+                (Some(article), _) => {
+                    let failed_update = view.error.as_ref().filter(|_| !view.updating).map(|_| {
+                        view! {
+                            <p class="study-place__warning" data-role="place-update-failed">
+                                "Aktualizácia zlyhala — zostáva uložený stav."
+                            </p>
+                        }
+                    });
+                    view! { {failed_update} {article_body(article)} }.into_any()
+                }
+                (None, "off") => view! {
+                    <p class="study-sheet__hint" data-role="place-article-off">
+                        "AI tu nie je zapnutá — zobrazujem len mapu, fotky a verše."
+                    </p>
+                }
+                .into_any(),
+                (None, _) if view.running() => gathering().into_any(),
+                (None, _) => failed(view.error.clone().unwrap_or_default(), retry).into_any(),
+            },
+            ArticleState::Failed(message) => failed(message.clone(), retry).into_any(),
+        })
+    };
+    view! {
+        <section
+            class="study-place__section study-place__article"
+            data-role="place-article"
+            data-article-state=move || state.with(ArticleState::marker)
+        >
+            <h3 class="study-place__label">"O mieste"</h3>
+            {body}
+        </section>
+    }
+}
+
+fn failed(message: String, retry: Callback<()>) -> impl IntoView {
+    view! {
+        <div class="study-error" data-role="place-article-error" role="alert">
+            <p>{message}</p>
+            <button
+                type="button"
+                class="study-button"
+                data-role="place-retry"
+                on:click=move |_| retry.run(())
+            >
+                "Skúsiť znova"
+            </button>
+        </div>
+    }
+}
+
+/// The videos the AI found and YouTube confirmed; a tap plays one in place.
+#[component]
+pub(super) fn PlaceVideos(#[prop(into)] videos: Signal<Vec<ArticleVideo>>) -> impl IntoView {
+    let playing = RwSignal::new(None::<ArticleVideo>);
+    let cards = move || {
+        videos
+            .get()
+            .into_iter()
+            .map(|video| {
+                let shown = video.clone();
+                let thumb = format!(
+                    "background-image:url('{}')",
+                    video.thumbnail.replace('\'', "%27")
+                );
+                view! {
+                    <button
+                        type="button"
+                        class="study-videos__card"
+                        data-role="place-video"
+                        on:click=move |_| playing.set(Some(shown.clone()))
+                    >
+                        <span class="study-videos__thumb" style=thumb></span>
+                        <b>{video.title.clone()}</b>
+                        <small>{video.channel.clone()}</small>
+                    </button>
+                }
+            })
+            .collect_view()
+    };
+    let player = move || {
+        playing.get().map(|video| {
+            let src = format!(
+                "https://www.youtube-nocookie.com/embed/{}?autoplay=1&playsinline=1&rel=0",
+                video.id
+            );
+            view! {
+                <div class="study-player-sheet" data-role="place-video-player" role="dialog" aria-label=video.title.clone()>
+                    <iframe
+                        src=src
+                        title=video.title.clone()
+                        allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
+                        allowfullscreen=true
+                    ></iframe>
+                    <button
+                        type="button"
+                        class="study-button"
+                        data-role="place-video-close"
+                        on:click=move |_| playing.set(None)
+                    >
+                        "Zavrieť"
+                    </button>
+                </div>
+            }
+        })
+    };
+    view! {
+        <Show when=move || !videos.with(Vec::is_empty)>
+            <section class="study-place__section" data-role="place-videos">
+                <h3 class="study-place__label">
+                    "Videá" <span class="study-place__count">{move || videos.with(Vec::len)}</span>
+                </h3>
+                <div class="study-videos">{cards}</div>
+            </section>
+        </Show>
+        {player}
+    }
+}

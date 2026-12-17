@@ -1,20 +1,32 @@
-//! The Bible place sheet (#1048, mockup `docs/mockups/study-places-v1.html`): a
-//! place name tapped in the text opens its map, how sure its location is, the
-//! dataset's facts in Slovak, a Wikimedia photo with its author and the other
-//! verses naming it. URL `s=miesto-a0a52ec`, so Back closes it and a link
-//! opens it again. Nothing here is written by an AI: every line is the
-//! OpenBible.info data, put into Slovak by the generator's fixed templates.
+//! The Bible place sheet, v2 (#1089, owner-approved mockup
+//! `docs/mockups/study-places-v2.html`): a place name tapped in the text opens
+//! its era map (the AI's scene of the chapter being read: kingdoms and peoples
+//! around, the chapter's journey), its photos in an in-app viewer, an AI
+//! article gathered with web search (sections, dated news, sources), videos
+//! that play inside the app, and the other verses naming it. The AI parts are
+//! made at the FIRST tap (the sheet starts them when the server has none),
+//! stored, served from storage afterwards, and remade on "Aktualizovať".
+//! URL `s=miesto-a0a52ec`, so Back closes it and a link opens it again.
+
+use std::future::Future;
 
 use leptos::prelude::*;
-use wasm_bindgen::JsCast;
+use presenter_core::bible::place_story::{ArticlePhoto, PlaceArticle, PlaceScene};
+use wasm_bindgen::{JsCast, JsValue};
 
-use super::place_map::{MapPlace, PlaceMap};
+use super::era_map::{EraMap, EraPlace};
+use super::photo_viewer::PhotoStrip;
+use super::place_article::{ArticleState, PlaceArticleView, PlaceVideos};
 use super::scroll::ScrollPlan;
 use super::sheet::Sheet;
 use super::{nav, reader, study_error, Study};
 use crate::api::sermons::is_not_found;
-use crate::api::study::{load_place, PlaceDetail};
+use crate::api::study::{
+    load_article, load_place, load_scene, start_article, start_scene, PlaceDetail, StoryView,
+};
+use crate::api::ApiError;
 use crate::state::study::{place_id, place_number, StudyRoute, StudySheet};
+use crate::state::study_place_story::{area_colour, poll_delay_ms, stored_label, MAX_POLLS};
 use crate::state::study_places::{
     hidden_place_verses, place_subtitle, place_verse_spot, spot_label, Spot, FIRST_PLACE_VERSES,
 };
@@ -72,9 +84,7 @@ pub(super) fn open_place(s: Study) -> Memo<Option<u32>> {
     })
 }
 
-/// "2 Samuelova 8:1" (a psalm's title: "Žalmy 60:1-3"), as the reader's
-/// translation names the book. The server already numbered the verse as this
-/// translation does (#1052).
+/// "2 Samuelova 8:1", as the reader's translation names the book (#1052).
 fn verse_label(s: Study, translation: &str, book: &str, at: Spot) -> String {
     let name = s
         .structures
@@ -140,83 +150,316 @@ fn verses_view(s: Study, detail: &PlaceDetail, everything: RwSignal<bool>) -> im
                 </button>
             }
         });
-        view! {
-            {chips}
-            {more}
-        }
+        view! { {chips} {more} }
     }
 }
 
-fn detail_view(s: Study, detail: &PlaceDetail) -> impl IntoView {
-    let everything = RwSignal::new(false);
-    let map = detail.lonlat.map(|[lon, lat]| MapPlace {
-        name: detail.name.clone(),
-        lat,
-        lon,
-        sure: detail.sure == Some(true),
-        radius: detail.radius,
-    });
-    let located = map.is_some();
-    let confidence = detail.sure.map(|sure| {
-        let (class, text) = if sure {
-            (
-                "study-place__conf study-place__conf--sure",
-                "\u{25cf} poloha istá",
-            )
-        } else {
-            (
-                "study-place__conf study-place__conf--unsure",
-                "\u{25cf} poloha neistá",
-            )
+/// Read a story, start it when the server has none (the first tap) or when
+/// `update`, then read it again while a job makes it. Ends when the sheet
+/// is gone (a signal write fails) or after `MAX_POLLS` reads.
+async fn follow<T, R, RF, S, SF>(
+    target: RwSignal<Option<Result<StoryView<T>, String>>>,
+    read: R,
+    start: S,
+    update: bool,
+) where
+    T: Clone + Send + Sync + 'static,
+    R: Fn() -> RF,
+    RF: Future<Output = Result<StoryView<T>, ApiError>>,
+    S: Fn(bool) -> SF,
+    SF: Future<Output = Result<StoryView<T>, ApiError>>,
+{
+    let first = if update {
+        start(true).await
+    } else {
+        match read().await {
+            Ok(view) if view.state == "missing" => start(false).await,
+            other => other,
+        }
+    };
+    let mut view = match first {
+        Ok(view) => view,
+        Err(err) => {
+            let _ = target.try_set(Some(Err(study_error(&err))));
+            return;
+        }
+    };
+    let mut attempt = 0;
+    loop {
+        let running = view.running();
+        if target.try_set(Some(Ok(view))).is_some() || !running || attempt >= MAX_POLLS {
+            return;
+        }
+        gloo_timers::future::TimeoutFuture::new(poll_delay_ms(attempt)).await;
+        attempt += 1;
+        view = match read().await {
+            Ok(view) => view,
+            // A blip: keep what is shown, ask again.
+            Err(_) => match target.try_with_untracked(|held| held.clone()).flatten() {
+                Some(Ok(shown)) => shown,
+                _ => return,
+            },
         };
-        view! {
-            <span class=class data-role="place-confidence" data-sure=sure.to_string()>
-                {text}
-            </span>
-        }
+    }
+}
+
+/// The reader's chapter (book, chapter, translation) the scene belongs to.
+fn reading(s: Study) -> Option<(String, u16, String)> {
+    s.place()
+        .map(|place| (place.book, place.chapter, place.translation))
+}
+
+/// Start (or remake) both stories of the sheet.
+fn gather(
+    s: Study,
+    id: &str,
+    article: RwSignal<Option<Result<StoryView<PlaceArticle>, String>>>,
+    scene: RwSignal<Option<Result<StoryView<PlaceScene>, String>>>,
+    update: bool,
+) {
+    let place = id.to_string();
+    leptos::task::spawn_local(async move {
+        let read = || load_article(&place);
+        let start = |update| start_article(&place, update);
+        follow(article, read, start, update).await;
     });
-    let facts = detail
-        .facts
+    let Some((book, chapter, translation)) = untrack(|| reading(s)) else {
+        return;
+    };
+    let place = id.to_string();
+    leptos::task::spawn_local(async move {
+        let read = || load_scene(&place, &book, chapter, &translation);
+        let start = |update| start_scene(&place, &book, chapter, &translation, update);
+        follow(scene, read, start, update).await;
+    });
+}
+
+/// "Uložené 17. 12. 2026 · model …", the device's own date.
+fn stored_line(view: &StoryView<PlaceArticle>) -> Option<String> {
+    let ready_at = view.ready_at.as_deref()?;
+    let date = js_sys::Date::new(&JsValue::from_str(ready_at));
+    if date.get_time().is_nan() {
+        return None;
+    }
+    Some(stored_label(
+        date.get_date(),
+        date.get_month() + 1,
+        date.get_full_year() as i32,
+        view.model.as_deref(),
+    ))
+}
+
+fn table_photos(detail: &PlaceDetail) -> Vec<ArticlePhoto> {
+    detail
+        .photos
         .iter()
-        .map(|fact| view! { <li data-sure=fact.sure.to_string()>{fact.text.clone()}</li> })
-        .collect_view();
-    let photo = detail.photos.first().cloned().map(|photo| {
-        let today = detail.today.clone();
-        view! {
-            <div class="study-place__photo" data-role="place-photo">
-                <img src=photo.url alt=photo.caption.clone() loading="lazy" />
-                <div>
-                    {today.map(|today| view! { <p>"Dnes: " <b>{today}</b></p> })}
-                    <a
-                        class="study-place__credit"
-                        data-role="place-photo-credit"
-                        href=photo.page
-                        target="_blank"
-                        rel="noopener"
-                    >
-                        {format!("Foto: {}, Wikimedia Commons", photo.credit)}
-                    </a>
-                </div>
-            </div>
-        }
+        .map(|photo| ArticlePhoto {
+            thumb: photo.url.clone(),
+            full: if photo.full.is_empty() {
+                photo.url.clone()
+            } else {
+                photo.full.clone()
+            },
+            page: photo.page.clone(),
+            credit: photo.credit.clone(),
+            licence: photo.licence.clone(),
+            caption: photo.caption.clone(),
+        })
+        .collect()
+}
+
+type SceneSignal = RwSignal<Option<Result<StoryView<PlaceScene>, String>>>;
+
+/// The map block: the era map, its era chip, full screen, the legend.
+fn map_block(detail: &PlaceDetail, scene: SceneSignal) -> impl IntoView {
+    let full = RwSignal::new(false);
+    let legend = RwSignal::new(false);
+    let stored = Signal::derive(move || {
+        scene.with(|held| {
+            held.as_ref()
+                .and_then(|r| r.as_ref().ok())
+                .and_then(|v| v.body.clone())
+        })
     });
+    let scene_state = move || {
+        scene.with(|held| match held {
+            None => "loading".to_string(),
+            Some(Err(_)) => "failed".to_string(),
+            Some(Ok(view)) if view.body.is_some() => "ready".to_string(),
+            Some(Ok(view)) => view.state.clone(),
+        })
+    };
+    let making = move || {
+        scene.with(|held| held.is_none() || matches!(held, Some(Ok(view)) if view.running()))
+    };
+    let place = EraPlace {
+        name: detail.name.clone(),
+        lonlat: detail.lonlat,
+    };
+    let era = move || {
+        stored.get().map(|scene| {
+            view! {
+                <div class="study-era-map__era" data-role="place-era">
+                    <b>{scene.era.title.clone()} " · " <span>{scene.era.years.clone()}</span></b>
+                </div>
+            }
+        })
+    };
+    let rows = move || {
+        stored.get().map(|scene| {
+            let areas = scene
+                .areas
+                .iter()
+                .map(|area| {
+                    let swatch = format!("background:{}", area_colour(area.colour));
+                    let ruler = area
+                        .ruler
+                        .clone()
+                        .map(|r| format!(" · {r}"))
+                        .unwrap_or_default();
+                    view! { <div><i style=swatch></i>{area.name.clone()}{ruler}</div> }
+                })
+                .collect_view();
+            let routes = scene
+                .routes
+                .iter()
+                .map(|route| view! { <div>"– – " {route.name.clone()}</div> })
+                .collect_view();
+            view! { {areas} {routes} }
+        })
+    };
+    view! {
+        <div
+            class="study-era-map"
+            class:study-era-map--full=move || full.get()
+            data-role="place-map"
+            data-scene-state=scene_state
+        >
+            <EraMap place=place scene=stored full=full />
+            {era}
+            <button
+                type="button"
+                class="study-era-map__button study-era-map__button--full"
+                data-role="place-map-full"
+                aria-label="Mapa na celú obrazovku"
+                on:click=move |_| full.update(|f| *f = !*f)
+            >
+                {move || if full.get() { "\u{2715}" } else { "\u{2922}" }}
+            </button>
+            <Show when=move || stored.with(Option::is_some)>
+                <button
+                    type="button"
+                    class="study-era-map__button study-era-map__button--legend"
+                    data-role="place-map-legend"
+                    aria-label="Legenda"
+                    on:click=move |_| legend.update(|l| *l = !*l)
+                >
+                    "\u{24d8}"
+                </button>
+            </Show>
+            <Show when=move || legend.get()>
+                <div class="study-era-map__legend" data-role="place-map-legend-panel">{rows}</div>
+            </Show>
+            <Show when=making>
+                <p class="study-era-map__making" data-role="place-map-making">
+                    <span class="study-place__spin"></span>"Pripravujem mapu obdobia\u{2026}"
+                </p>
+            </Show>
+        </div>
+        {move || stored.get().map(|scene| view! {
+            <p class="study-place__era-summary" data-role="place-era-summary">{scene.era.summary.clone()}</p>
+        })}
+    }
+}
+
+fn detail_view(s: Study, id: String, detail: &PlaceDetail) -> impl IntoView {
+    let everything = RwSignal::new(false);
+    let article: RwSignal<Option<Result<StoryView<PlaceArticle>, String>>> = RwSignal::new(None);
+    let scene: SceneSignal = RwSignal::new(None);
+    gather(s, &id, article, scene, false);
+    let state = Signal::derive(move || {
+        article.with(|held| match held {
+            None => ArticleState::Asking,
+            Some(Ok(view)) => ArticleState::View(view.clone()),
+            Some(Err(message)) => ArticleState::Failed(message.clone()),
+        })
+    });
+    let own_photos = table_photos(detail);
+    let photos = Signal::derive(move || {
+        state
+            .with(|held| held.article().map(|a| a.photos.clone()))
+            .filter(|photos| !photos.is_empty())
+            .unwrap_or_else(|| own_photos.clone())
+    });
+    let videos = Signal::derive(move || {
+        state.with(|held| held.article().map(|a| a.videos.clone()).unwrap_or_default())
+    });
+    let retry = {
+        let id = id.clone();
+        Callback::new(move |()| gather(s, &id, article, scene, false))
+    };
+    let busy = move || {
+        let article_busy =
+            article.with(|held| held.is_none() || matches!(held, Some(Ok(v)) if v.running()));
+        let scene_busy = scene.with(|held| matches!(held, Some(Ok(v)) if v.running()));
+        article_busy || scene_busy
+    };
+    let off = move || article.with(|held| matches!(held, Some(Ok(v)) if v.state == "off"));
+    let update = {
+        let id = id.clone();
+        move |_| gather(s, &id, article, scene, true)
+    };
+    let updating = move || {
+        article.with(|held| matches!(held, Some(Ok(v)) if v.updating))
+            || scene.with(|held| matches!(held, Some(Ok(v)) if v.updating))
+    };
+    let stored = move || {
+        article.with(|held| match held {
+            Some(Ok(view)) => stored_line(view),
+            _ => None,
+        })
+    };
     view! {
         <p class="study-place__kind" data-role="place-kind">
             {place_subtitle(&detail.kind, detail.verses.len())}
         </p>
-        {map.map(|place| view! { <PlaceMap place=place /> })}
-        {(!located).then(|| view! {
+        <Show when=updating>
+            <p class="study-place__updating" data-role="place-updating">
+                <span class="study-place__spin"></span>"Aktualizujem\u{2026} zatiaľ vidíš uložený stav"
+            </p>
+        </Show>
+        {map_block(detail, scene)}
+        {detail.lonlat.is_none().then(|| view! {
             <p class="study-sheet__hint" data-role="place-unknown">"Poloha miesta nie je známa."</p>
         })}
-        {confidence}
-        <ul class="study-place__facts" data-role="place-facts">{facts}</ul>
-        {photo}
-        <div class="study-place__verses" data-role="place-verses">
-            {verses_view(s, detail, everything)}
-        </div>
-        <p class="study-place__source" data-role="place-source">
-            {format!("Zdroj polohy: {}", detail.source)}
-        </p>
+        <PhotoStrip photos=photos />
+        <PlaceArticleView state=state retry=retry />
+        <PlaceVideos videos=videos />
+        <section class="study-place__section">
+            <h3 class="study-place__label">"Vo Biblii"</h3>
+            <div class="study-place__verses" data-role="place-verses">
+                {verses_view(s, detail, everything)}
+            </div>
+        </section>
+        <footer class="study-place__foot">
+            <div class="study-place__stored">
+                <span data-role="place-stored">
+                    {move || stored().unwrap_or_else(|| "Prvé otvorenie — zbiera sa, potom sa uloží".to_string())}
+                </span>
+                <button
+                    type="button"
+                    class="study-button study-place__update"
+                    data-role="place-update"
+                    disabled=move || busy() || off()
+                    on:click=update
+                >
+                    "\u{21bb} Aktualizovať"
+                </button>
+            </div>
+            <p class="study-place__source" data-role="place-source">
+                {format!("Poloha: {} · Mapa: © OpenStreetMap, OpenFreeMap · Terén: AWS Terrain Tiles · Fotky: Wikimedia Commons (autori pri fotke)", detail.source)}
+            </p>
+        </footer>
     }
 }
 
@@ -236,7 +479,6 @@ pub(super) fn PlaceSheet(s: Study, number: u32) -> impl IntoView {
         move |_| {
             s.retry.track();
             let asked = translation.get();
-            // Chips numbered for another translation never stay on screen.
             loaded.set(Loaded::Loading);
             let id = id.clone();
             leptos::task::spawn_local(async move {
@@ -260,39 +502,42 @@ pub(super) fn PlaceSheet(s: Study, number: u32) -> impl IntoView {
         })
     });
     let state = Signal::derive(move || loaded.with(Loaded::marker));
-    let body = move || {
-        loaded.with(|held| match held {
-            Loaded::Loading => view! {
-                <p class="study-sheet__hint" data-role="place-loading">"Načítava sa\u{2026}"</p>
-            }
-            .into_any(),
-            Loaded::Missing => view! {
-                <p class="study-sheet__hint" data-role="place-missing">"Toto miesto sa nenašlo."</p>
-            }
-            .into_any(),
-            Loaded::Failed(message) => {
-                let message = message.clone();
-                view! {
-                    <div class="study-error" data-role="place-error" role="alert">
-                        <p>{message}</p>
-                        <button
-                            type="button"
-                            class="study-button"
-                            data-role="study-retry"
-                            on:click=move |_| s.retry.update(|n| *n = n.wrapping_add(1))
-                        >
-                            "Skúsiť znova"
-                        </button>
-                    </div>
+    let body = {
+        let id = id.clone();
+        move || {
+            loaded.with(|held| match held {
+                Loaded::Loading => view! {
+                    <p class="study-sheet__hint" data-role="place-loading">"Načítava sa\u{2026}"</p>
                 }
-                .into_any()
-            }
-            Loaded::Ready(detail) => detail_view(s, detail).into_any(),
-        })
+                .into_any(),
+                Loaded::Missing => view! {
+                    <p class="study-sheet__hint" data-role="place-missing">"Toto miesto sa nenašlo."</p>
+                }
+                .into_any(),
+                Loaded::Failed(message) => {
+                    let message = message.clone();
+                    view! {
+                        <div class="study-error" data-role="place-error" role="alert">
+                            <p>{message}</p>
+                            <button
+                                type="button"
+                                class="study-button"
+                                data-role="study-retry"
+                                on:click=move |_| s.retry.update(|n| *n = n.wrapping_add(1))
+                            >
+                                "Skúsiť znova"
+                            </button>
+                        </div>
+                    }
+                    .into_any()
+                }
+                Loaded::Ready(detail) => detail_view(s, id.clone(), detail).into_any(),
+            })
+        }
     };
     view! {
         <Sheet s=s role="place-sheet" title=title modal=true state=state>
-            <div class="study-place" data-place=id>{body}</div>
+            <div class="study-place" data-place=id.clone()>{body}</div>
         </Sheet>
     }
 }

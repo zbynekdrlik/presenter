@@ -1,0 +1,283 @@
+//! The place sheet's stories (#1089), the pure half: the era scene as the
+//! map's GeoJSON, the view the map opens on, the area palette, the stored
+//! line and the poll pace. Host-tested with `cargo test --lib`.
+
+use presenter_core::bible::place_story::{AreaColour, PlaceScene};
+use serde_json::{json, Value};
+
+/// The hex of an area's palette name (mockup `study-places-v2.html`).
+pub fn area_colour(colour: AreaColour) -> &'static str {
+    match colour {
+        AreaColour::Rust => "#c2410c",
+        AreaColour::Violet => "#7c3aed",
+        AreaColour::Teal => "#0f766e",
+        AreaColour::Crimson => "#b91c1c",
+        AreaColour::Slate => "#475569",
+        AreaColour::Olive => "#4d7c0f",
+        AreaColour::Ochre => "#b45309",
+        AreaColour::Indigo => "#3730a3",
+    }
+}
+
+/// The scene's GeoJSON sources, one per layer group.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SceneData {
+    pub areas: Value,
+    pub labels: Value,
+    pub routes: Value,
+    pub stops: Value,
+    pub points: Value,
+}
+
+fn collection(features: Vec<Value>) -> Value {
+    json!({ "type": "FeatureCollection", "features": features })
+}
+
+fn point(lonlat: [f64; 2], properties: Value) -> Value {
+    json!({ "type": "Feature", "properties": properties, "geometry": { "type": "Point", "coordinates": lonlat } })
+}
+
+/// The empty sources (before a scene is stored).
+pub fn empty_scene_data() -> SceneData {
+    SceneData {
+        areas: collection(Vec::new()),
+        labels: collection(Vec::new()),
+        routes: collection(Vec::new()),
+        stops: collection(Vec::new()),
+        points: collection(Vec::new()),
+    }
+}
+
+/// Every text goes in as a GeoJSON property (data, never HTML).
+pub fn scene_data(scene: &PlaceScene) -> SceneData {
+    let mut areas = Vec::new();
+    let mut labels = Vec::new();
+    for area in &scene.areas {
+        let colour = area_colour(area.colour);
+        let mut ring: Vec<[f64; 2]> = area.ring.clone();
+        if let Some(first) = ring.first().copied() {
+            ring.push(first);
+        }
+        areas.push(json!({
+            "type": "Feature",
+            "properties": { "colour": colour },
+            "geometry": { "type": "Polygon", "coordinates": [ring] }
+        }));
+        labels.push(point(
+            area.label,
+            json!({
+                "name": area.name.to_uppercase(),
+                "sub": area.ruler.clone().unwrap_or_default(),
+                "colour": colour
+            }),
+        ));
+    }
+    let mut routes = Vec::new();
+    let mut stops = Vec::new();
+    for route in &scene.routes {
+        let line: Vec<[f64; 2]> = route.stops.iter().map(|stop| stop.lonlat).collect();
+        routes.push(json!({
+            "type": "Feature",
+            "properties": { "name": route.name },
+            "geometry": { "type": "LineString", "coordinates": line }
+        }));
+        for (at, stop) in route.stops.iter().enumerate() {
+            stops.push(point(
+                stop.lonlat,
+                json!({ "n": (at + 1).to_string(), "name": stop.name }),
+            ));
+        }
+    }
+    let points = scene
+        .points
+        .iter()
+        .map(|p| point(p.lonlat, json!({ "name": p.name })))
+        .collect();
+    SceneData {
+        areas: collection(areas),
+        labels: collection(labels),
+        routes: collection(routes),
+        stops: collection(stops),
+        points: collection(points),
+    }
+}
+
+/// `[[west, south], [east, north]]` the map fits: the scene's focus with the
+/// place in it, else everything the scene draws with the place; `None` =
+/// nothing to fit (the map stays on the place or the region).
+pub fn scene_bounds(scene: Option<&PlaceScene>, place: Option<[f64; 2]>) -> Option<[[f64; 2]; 2]> {
+    let mut points: Vec<[f64; 2]> = place.into_iter().collect();
+    match scene.and_then(|scene| scene.focus) {
+        Some([west, south, east, north]) => {
+            points.push([west, south]);
+            points.push([east, north]);
+        }
+        None => {
+            for scene in scene.into_iter() {
+                points.extend(scene.areas.iter().flat_map(|a| a.ring.iter().copied()));
+                points.extend(
+                    scene
+                        .routes
+                        .iter()
+                        .flat_map(|r| r.stops.iter().map(|s| s.lonlat)),
+                );
+                points.extend(scene.points.iter().map(|p| p.lonlat));
+            }
+        }
+    }
+    if points.len() < 2 {
+        return None;
+    }
+    let fold = |pick: fn(&[f64; 2]) -> f64, better: fn(f64, f64) -> f64| {
+        points.iter().map(pick).fold(f64::NAN, better)
+    };
+    let west = fold(|p| p[0], f64::min);
+    let east = fold(|p| p[0], f64::max);
+    let south = fold(|p| p[1], f64::min);
+    let north = fold(|p| p[1], f64::max);
+    (west < east || south < north).then_some([[west, south], [east, north]])
+}
+
+/// "Uložené 17. 12. 2026 · model google/gemini-3.8-flash" (the device's
+/// local date).
+pub fn stored_label(day: u32, month: u32, year: i32, model: Option<&str>) -> String {
+    match model.filter(|m| !m.is_empty()) {
+        Some(model) => format!("Uložené {day}. {month}. {year} · model {model}"),
+        None => format!("Uložené {day}. {month}. {year}"),
+    }
+}
+
+/// How long the sheet waits before it reads a running story again: quick at
+/// first (an article takes ~30 s), then slower.
+pub fn poll_delay_ms(attempt: u32) -> u32 {
+    if attempt < 10 {
+        1_500
+    } else {
+        3_000
+    }
+}
+
+/// The page stops polling after this many reads (~5 min), as the read-aloud does.
+pub const MAX_POLLS: u32 = 100;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use presenter_core::bible::place_story::{
+        AreaKind, RouteStop, SceneArea, SceneEra, ScenePoint, SceneRoute,
+    };
+
+    fn scene(focus: Option<[f64; 4]>) -> PlaceScene {
+        PlaceScene {
+            era: SceneEra {
+                title: "Ježišova služba".into(),
+                years: "okolo 28 po Kr.".into(),
+                summary: String::new(),
+            },
+            areas: vec![SceneArea {
+                name: "Galilea".into(),
+                kind: AreaKind::Region,
+                ruler: Some("Herodes Antipas".into()),
+                ring: vec![[35.1, 32.6], [35.6, 32.6], [35.6, 33.1]],
+                colour: AreaColour::Teal,
+                label: [35.43, 32.77],
+            }],
+            routes: vec![SceneRoute {
+                name: "Cesta".into(),
+                who: None,
+                stops: vec![
+                    RouteStop {
+                        place_id: Some("af5884f".into()),
+                        name: "Nazaret".into(),
+                        lonlat: [35.3, 32.7],
+                    },
+                    RouteStop {
+                        place_id: Some("af2161c".into()),
+                        name: "Kafarnaum".into(),
+                        lonlat: [35.58, 32.88],
+                    },
+                ],
+            }],
+            points: vec![ScenePoint {
+                name: "Hermon".into(),
+                lonlat: [35.86, 33.42],
+                note: None,
+            }],
+            focus,
+        }
+    }
+
+    #[test]
+    fn every_area_colour_has_its_hex() {
+        for colour in AreaColour::ALL {
+            let hex = area_colour(colour);
+            assert!(hex.starts_with('#') && hex.len() == 7, "{colour:?}");
+        }
+        assert_eq!(area_colour(AreaColour::Rust), "#c2410c");
+    }
+
+    #[test]
+    fn the_scene_becomes_closed_polygons_numbered_stops_and_named_points() {
+        let data = scene_data(&scene(None));
+
+        let ring = &data.areas["features"][0]["geometry"]["coordinates"][0];
+        assert_eq!(ring.as_array().map(Vec::len), Some(4), "the ring is closed");
+        assert_eq!(ring[0], ring[3]);
+        assert_eq!(data.areas["features"][0]["properties"]["colour"], "#0f766e");
+        assert_eq!(data.labels["features"][0]["properties"]["name"], "GALILEA");
+        assert_eq!(
+            data.labels["features"][0]["properties"]["sub"],
+            "Herodes Antipas"
+        );
+        assert_eq!(data.stops["features"][1]["properties"]["n"], "2");
+        assert_eq!(data.stops["features"][1]["properties"]["name"], "Kafarnaum");
+        assert_eq!(
+            data.routes["features"][0]["geometry"]["coordinates"][0][0],
+            35.3
+        );
+        assert_eq!(data.points["features"][0]["properties"]["name"], "Hermon");
+        assert_eq!(
+            empty_scene_data().areas["features"]
+                .as_array()
+                .map(Vec::len),
+            Some(0)
+        );
+    }
+
+    #[test]
+    fn the_map_fits_the_focus_with_the_place_or_everything_drawn() {
+        let place = Some([36.5, 31.0]);
+
+        let focused = scene_bounds(Some(&scene(Some([35.0, 32.0, 36.0, 33.5]))), place);
+        let drawn = scene_bounds(Some(&scene(None)), None);
+
+        assert_eq!(
+            focused,
+            Some([[35.0, 31.0], [36.5, 33.5]]),
+            "the place widens the focus"
+        );
+        assert_eq!(drawn, Some([[35.1, 32.6], [35.86, 33.42]]));
+        assert_eq!(
+            scene_bounds(None, place),
+            None,
+            "one point is nothing to fit"
+        );
+        assert_eq!(scene_bounds(None, None), None);
+    }
+
+    #[test]
+    fn the_stored_line_names_the_day_and_the_model() {
+        assert_eq!(
+            stored_label(17, 12, 2026, Some("google/gemini-3.8-flash")),
+            "Uložené 17. 12. 2026 · model google/gemini-3.8-flash"
+        );
+        assert_eq!(stored_label(1, 2, 2027, None), "Uložené 1. 2. 2027");
+    }
+
+    #[test]
+    fn polls_slow_down_after_the_first_ones() {
+        assert_eq!(poll_delay_ms(0), 1_500);
+        assert_eq!(poll_delay_ms(9), 1_500);
+        assert_eq!(poll_delay_ms(10), 3_000);
+    }
+}

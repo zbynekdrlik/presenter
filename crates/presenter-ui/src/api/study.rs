@@ -4,11 +4,12 @@
 
 use std::collections::VecDeque;
 
+use presenter_core::bible::place_story::{PlaceArticle, PlaceScene};
 use presenter_core::bible::places::{PlaceFact, PlacePhoto, PlaceVerse};
 use presenter_core::bible::VerseMarkup;
 use serde::Deserialize;
 
-use super::{get_json_detail, ApiError};
+use super::{get_json_detail, post_json_refusal, ApiError};
 use crate::state::study::StudyVerse;
 use crate::state::study_word::OCCURRENCES_PAGE;
 
@@ -353,4 +354,87 @@ mod tests {
         assert_eq!(cache.get("k").expect("cached").book, "b");
         assert_eq!(cache.chapters.len(), 1);
     }
+}
+
+/// One stored place story as the sheet reads it (#1089): `state` =
+/// `missing` / `running` / `ready` / `failed` / `off`; `updating` = a stored
+/// one is being remade (it stays shown meanwhile).
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StoryView<T> {
+    pub state: String,
+    #[serde(default)]
+    pub updating: bool,
+    #[serde(default = "Option::default")]
+    pub body: Option<T>,
+    #[serde(default)]
+    pub model: Option<String>,
+    #[serde(default)]
+    pub ready_at: Option<String>,
+    #[serde(default)]
+    pub error: Option<String>,
+}
+
+impl<T> StoryView<T> {
+    /// A job makes it now (first made or remade).
+    pub fn running(&self) -> bool {
+        self.state == "running" || self.updating
+    }
+}
+
+fn article_path(id: &str) -> String {
+    format!("/bible/study/places/{}/article", urlencoding::encode(id))
+}
+
+fn scene_path(id: &str, book: &str, chapter: u16, translation: &str) -> String {
+    format!(
+        "/bible/study/places/{}/scene?book={}&chapter={chapter}&translation={}",
+        urlencoding::encode(id),
+        urlencoding::encode(book),
+        urlencoding::encode(translation)
+    )
+}
+
+fn with_update(path: String, update: bool) -> String {
+    match (update, path.contains('?')) {
+        (false, _) => path,
+        (true, true) => format!("{path}&update=1"),
+        (true, false) => format!("{path}?update=1"),
+    }
+}
+
+/// The place's stored article: `GET /bible/study/places/{id}/article`.
+pub async fn load_article(id: &str) -> Result<StoryView<PlaceArticle>, ApiError> {
+    get_json_detail(&article_path(id)).await
+}
+
+/// Make (or, `update`, remake) the article; answers at once.
+pub async fn start_article(id: &str, update: bool) -> Result<StoryView<PlaceArticle>, ApiError> {
+    post_json_refusal(
+        &with_update(article_path(id), update),
+        &serde_json::json!({}),
+    )
+    .await
+}
+
+/// The era scene of the chapter being read, in its translation's numbers.
+pub async fn load_scene(
+    id: &str,
+    book: &str,
+    chapter: u16,
+    translation: &str,
+) -> Result<StoryView<PlaceScene>, ApiError> {
+    get_json_detail(&scene_path(id, book, chapter, translation)).await
+}
+
+/// Make (or, `update`, remake) the chapter's scene; answers at once.
+pub async fn start_scene(
+    id: &str,
+    book: &str,
+    chapter: u16,
+    translation: &str,
+    update: bool,
+) -> Result<StoryView<PlaceScene>, ApiError> {
+    let path = with_update(scene_path(id, book, chapter, translation), update);
+    post_json_refusal(&path, &serde_json::json!({})).await
 }
