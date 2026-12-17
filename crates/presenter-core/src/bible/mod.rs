@@ -2,6 +2,9 @@ mod book_scope;
 mod canonical;
 pub mod kjv_numbering;
 pub mod markup;
+pub mod place_story;
+#[cfg(test)]
+mod place_story_tests;
 pub mod places;
 mod presentation;
 pub mod reading_plan;
