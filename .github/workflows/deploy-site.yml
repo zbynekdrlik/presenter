@@ -112,6 +112,11 @@ on:
         type: boolean
         required: false
         default: false
+      study_places_ai:
+        description: "#1089: the site makes the Study page's place stories (AI article with web search + era map, paid AI); owner-approved at SNV and PP"
+        type: boolean
+        required: false
+        default: false
 
 jobs:
   deploy:
@@ -792,6 +797,25 @@ jobs:
           printf '[Service]\nEnvironment=PRESENTER_TALK_SUMMARY=on\nEnvironment=PRESENTER_TALK_YTDLP=%s\n' "$TOOL" |
             ssh deploy-target "sudo tee $DROPIN >/dev/null && sudo systemctl daemon-reload"
           echo "Talk summaries on for ${{ inputs.site }}"
+
+      # #1089: the place stories of the Study page (AI article with web search + era map per
+      # chapter, paid AI): only a site whose caller sets `study_places_ai` makes them (owner
+      # 17.12.2026: SNV and PP); a story one site made is copied by the other through the sync
+      # peer, never paid twice. Any other site loses the drop-in and only copies or shows none.
+      - name: Configure Study place stories (#1089)
+        env:
+          STUDY_PLACES_AI: ${{ inputs.study_places_ai }}
+        run: |
+          set -euo pipefail
+          DROPIN=/etc/systemd/system/${{ env.SERVICE_NAME }}.service.d/study-places.conf
+          if [ "$STUDY_PLACES_AI" != "true" ]; then
+            ssh deploy-target "sudo rm -f $DROPIN && sudo systemctl daemon-reload"
+            echo "No place stories made on ${{ inputs.site }}: drop-in removed"
+            exit 0
+          fi
+          printf '[Service]\nEnvironment=PRESENTER_STUDY_PLACES_AI=on\n' |
+            ssh deploy-target "sudo install -d /etc/systemd/system/${{ env.SERVICE_NAME }}.service.d && sudo tee $DROPIN >/dev/null && sudo systemctl daemon-reload"
+          echo "Place stories on for ${{ inputs.site }}"
 
       # The transfers above ran with the OLD service still serving. Downtime
       # window = this single step: stop → swap the staged binaries into place
