@@ -174,9 +174,10 @@ pub(super) fn is_quiet_request(method: &Method, path: &str) -> bool {
 /// DELETE (create, edit, remove), and those stay logged. A running talk
 /// summary (#1080) is re-read every 3 s by the Study page until it ends
 /// (`/study/talk-summaries/{id}`); its POST (a person's start) stays logged.
-/// So is a place story being made (#1089, `is_place_story_poll`).
+/// So is a place story being made (#1089, `is_place_story_poll`), and
+/// dcontroller's rig-service status read every round (#1092, `/api/status`).
 pub(super) fn is_quiet_get_path(path: &str) -> bool {
-    const POLLED_GETS: [&str; 8] = [
+    const POLLED_GETS: [&str; 9] = [
         "/bible/presentations",
         "/integrations/resolume/hosts",
         "/integrations/android-stage/displays",
@@ -185,6 +186,7 @@ pub(super) fn is_quiet_get_path(path: &str) -> bool {
         "/integrations/video-sources/status",
         "/listen/status",
         "/listen/mics",
+        "/api/status",
     ];
     POLLED_GETS.contains(&path)
         || path
@@ -385,6 +387,7 @@ mod tests {
             "/integrations/video-sources/status",
             "/listen/status",
             "/listen/mics",
+            "/api/status",
         ] {
             assert!(is_quiet_request(&Method::GET, path), "GET {path} is polled");
             assert!(!is_quiet_path(path), "{path} is quiet by GET only");

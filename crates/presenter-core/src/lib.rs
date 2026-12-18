@@ -30,6 +30,7 @@ pub mod search;
 pub mod slide;
 pub mod stage_client;
 pub mod stage_display;
+pub mod stage_readiness;
 pub mod stage_text_mode;
 pub mod stream;
 pub mod sync;
@@ -73,6 +74,10 @@ pub use stage_display::{
     is_api_stage_layout, StageDisplayLayout, StageDisplaySlide, StageDisplaySnapshot,
     StagePlaylistEntry, StageState, UpcomingGroup, API_AMBIENT_STAGE_LAYOUT_CODE,
     API_STAGE_LAYOUT_CODE, DEFAULT_STAGE_LAYOUT_CODE,
+};
+pub use stage_readiness::{
+    judge_display, layout_shows_video, DisplayReading, DisplayVerdict, LauncherReading,
+    VideoVerdict,
 };
 pub use stage_text_mode::{StageTextMode, UnknownStageTextMode};
 pub use stream::{

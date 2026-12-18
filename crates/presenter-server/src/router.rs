@@ -16,6 +16,7 @@ pub mod network_mode;
 mod playlists;
 mod presentations;
 mod request_log;
+mod rig_status;
 mod search;
 mod slide_stage_layout;
 pub(crate) mod stage;
@@ -249,6 +250,7 @@ pub fn build_router(state: AppState) -> Router {
             get(stage::get_broadcast_live).patch(stage::set_broadcast_live),
         )
         .route("/api/stage", put(api_stage::update_api_stage))
+        .route("/api/status", get(rig_status::rig_status))
         // #799: which lyric text(s) the API layouts show (original/translation/both).
         .route(
             "/stage/text-mode",
