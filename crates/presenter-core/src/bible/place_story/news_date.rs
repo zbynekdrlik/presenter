@@ -54,9 +54,12 @@ pub fn news_date_label(raw: &str) -> String {
 }
 
 fn parse_news_date(text: &str) -> Option<NewsDate> {
-    if let Some(found) = iso_date(text) {
-        return Some(found);
-    }
+    let found = iso_date(text).or_else(|| written_date(text))?;
+    real_day(found).then_some(found)
+}
+
+/// "March 1, 2026", "1 March 2026", "29. 10. 2025", "March 2026".
+fn written_date(text: &str) -> Option<NewsDate> {
     // A slash date stays as written: 3/4/2025 is March or April by the page's country.
     let tokens: Vec<&str> = text
         .split(|c: char| c.is_whitespace() || c == ',' || c == '.')
@@ -78,7 +81,7 @@ fn parse_news_date(text: &str) -> Option<NewsDate> {
     }
 }
 
-/// `2025-10-29` (a time after it ignored), `2025-10`, `2025`.
+/// `2025-10-29` (a time after it ignored, any other words not), `2025-10`, `2025`.
 fn iso_date(text: &str) -> Option<NewsDate> {
     let mut parts = text.splitn(3, '-');
     let year = year(parts.next()?)?;
@@ -94,7 +97,25 @@ fn iso_date(text: &str) -> Option<NewsDate> {
     };
     let day = day(rest.get(..2)?)?;
     let after = rest.get(2..)?;
-    (after.is_empty() || after.starts_with(['T', ' '])).then_some((year, Some(month), Some(day)))
+    let time_follows = after
+        .strip_prefix(['T', ' '])
+        .is_some_and(|time| time.get(..2).is_some_and(digits) && time.get(2..3) == Some(":"));
+    (after.is_empty() || time_follows).then_some((year, Some(month), Some(day)))
+}
+
+/// A day the month has (29 February only in a leap year).
+fn real_day((year, month, day): NewsDate) -> bool {
+    let (Some(month), Some(day)) = (month, day) else {
+        return true;
+    };
+    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    let days = match month {
+        2 if leap => 29,
+        2 => 28,
+        4 | 6 | 9 | 11 => 30,
+        _ => 31,
+    };
+    day <= days
 }
 
 fn digits(text: &str) -> bool {
