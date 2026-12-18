@@ -72,7 +72,8 @@ pub struct DisplayVerdict {
 
 /// The verdict: ok only when the row is on, its page is connected with a
 /// fresh heartbeat, shows the selected layout and, on a video layout, plays
-/// frames. When not ok, the launcher's read says why the TV may be dark.
+/// frames. When an enabled row is not ok, the launcher's read says why the TV
+/// may be dark (it never dials a disabled row, so it has nothing to say there).
 pub fn judge_display(reading: &DisplayReading<'_>) -> DisplayVerdict {
     let mut problems = Vec::new();
     if !reading.enabled {
@@ -98,7 +99,7 @@ pub fn judge_display(reading: &DisplayReading<'_>) -> DisplayVerdict {
         )),
         _ => {}
     }
-    if !problems.is_empty() {
+    if reading.enabled && !problems.is_empty() {
         if let Some(reason) = launcher_reason(&reading.launcher, reading.now) {
             problems.push(reason);
         }

@@ -231,7 +231,8 @@ readiness reads every rig thing's verdict from its own project, through the rig-
 - **One status, per-TV verdicts inside it:** dcontroller's service id is `host:port` and the read is
   always `/api/status`, so a URL per TV is impossible. `stage_displays.<page id>` (the Android row's
   bound `device_id` = the page's persistent `client_id` = its `/stage/connections` id; an unbound row
-  or a second row naming the same page: `row-<row id>`). An event set reads one with `pointer
+  or a second row naming the same page: `row-<row id>`; the rows that are on take the page key first,
+  so a switched-off old row never hides the live TV). An event set reads one with `pointer
   /stage_displays/<id>/health`, `equals "ok"`.
 - **Presenter's own `health` stays `ok`:** a TV off between events must not paint presenter red on
   the Map. `state: "on"`, `switchable: false` (no `PUT /api/state`), `machine` only from
@@ -239,9 +240,14 @@ readiness reads every rig thing's verdict from its own project, through the rig-
 - **The verdict is pure core** (`presenter_core::stage_readiness::judge_display`): ok = row enabled,
   page bound, connection `connected` with a heartbeat < 30 s (not only the ticker's status), the
   displayed layout = the selected one, and on `ndi-fullscreen` / `api-ambient` a video report < 20 s
-  old, not paused, no cover, last frame < 3 s. Only a bad verdict adds the launcher's reason (adb not
-  confirming our app for 90 s, its `last_error`): a working page with flaky adb is ok — the job is
-  the picture (#990: an app in front can show a dead page).
+  old, not paused, no cover, last frame < 3 s. Only a bad verdict of an ENABLED row adds the
+  launcher's reason (adb not confirming our app for 90 s, its `last_error`; the launcher never dials
+  a disabled row): a working page with flaky adb is ok — the job is the picture (#990: an app in
+  front can show a dead page).
+- **The frame age is judged as the page reported it, never aged by the report's age:** the diag
+  rides every heartbeat (1.5 s), so a freeze shows in the next report, and a page that stops
+  reporting loses its connection within 12 s. Adding the report's age would turn a healthy video bad
+  whenever one heartbeat is late (grace 4.5 s) — PR #1093 review, rejected.
 - **No new probe:** the route reads the tracker, `stage_layout_code` and the launcher's snapshot.
   `/api/status` is a quiet GET (`is_quiet_get_path`): dcontroller reads it every round.
 - **Problems are Slovak** (the owner reads them on dcontroller's Map); the tests pin the texts.

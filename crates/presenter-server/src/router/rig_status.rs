@@ -19,6 +19,7 @@ use std::sync::LazyLock;
 use axum::{extract::State, Json};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
+use tokio::sync::OnceCell;
 use tracing::{instrument, warn};
 use uuid::Uuid;
 
@@ -39,7 +40,7 @@ static RUN_ID: LazyLock<String> = LazyLock::new(|| Uuid::new_v4().to_string());
 
 /// Read once per process: root writes it when the box is set up, and a
 /// polled route must not WARN about a bad file on every read.
-static MACHINE: LazyLock<Option<Machine>> = LazyLock::new(|| read_machine(Path::new(MACHINE_FILE)));
+static MACHINE: OnceCell<Option<Machine>> = OnceCell::const_new();
 
 /// The contract's wire is snake_case (`run_id`, `latency_ms`), unlike our camelCase API.
 #[derive(Debug, Serialize)]
@@ -99,7 +100,10 @@ pub(crate) struct LauncherStatus {
 
 #[instrument(skip_all)]
 pub(super) async fn rig_status(State(state): State<AppState>) -> Result<Json<RigStatus>, AppError> {
-    let displays = state.list_android_stage_displays().await?;
+    let displays = state.list_android_stage_displays().await.map_err(|err| {
+        warn!(%err, "rig status: reading the android stage displays failed (#1092)");
+        err
+    })?;
     let statuses = state.android_stage_status_snapshot().await;
     let connections = state.stage_connections_snapshot().await;
     let selected = state.stage_layout_code().await;
@@ -108,7 +112,7 @@ pub(super) async fn rig_status(State(state): State<AppState>) -> Result<Json<Rig
         version: VERSION,
         run_id: RUN_ID.clone(),
         contract: 2,
-        machine: MACHINE.clone(),
+        machine: machine().await,
         state: "on",
         switchable: false,
         health: "ok",
@@ -117,16 +121,33 @@ pub(super) async fn rig_status(State(state): State<AppState>) -> Result<Json<Rig
     }))
 }
 
+/// The machine identity, read off the async workers once.
+async fn machine() -> Option<Machine> {
+    MACHINE
+        .get_or_init(|| async {
+            tokio::task::spawn_blocking(|| read_machine(Path::new(MACHINE_FILE)))
+                .await
+                .unwrap_or_else(|err| {
+                    warn!(%err, "machine identity file read did not finish (#1092)");
+                    None
+                })
+        })
+        .await
+        .clone()
+}
+
 /// One entry per Android stage display row, keyed by its bound page id; a
 /// row no page has bound (or a second row naming the same page) by
-/// `row-<row id>`.
+/// `row-<row id>`. The rows that are on take their page key first: an old
+/// row switched off must not hide the live TV from dcontroller's pointer.
 fn stage_displays(
-    displays: Vec<AndroidStageDisplay>,
+    mut displays: Vec<AndroidStageDisplay>,
     statuses: &HashMap<AndroidStageDisplayId, AndroidStageDisplayStatusSnapshot>,
     connections: &[StageClientSnapshot],
     selected: &str,
     now: DateTime<Utc>,
 ) -> BTreeMap<String, StageDisplayStatus> {
+    displays.sort_by_key(|display| !display.is_enabled);
     let mut entries = BTreeMap::new();
     for display in displays {
         let launcher = statuses
