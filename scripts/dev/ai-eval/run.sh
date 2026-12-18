@@ -57,7 +57,7 @@ usage() {
 Usage: run.sh [--candidate-url URL] [--model NAME] [--slice SLICE] [--stage STAGE]
 
   --candidate-url URL   OpenAI-compatible /v1 base URL of the candidate model server
-                         (e.g. http://10.77.8.134:8787/v1 for the recommended dev2
+                         (e.g. http://dev2.lan:8787/v1 for the recommended dev2
                          llama-server per the report §4). Required for the "drive" stage.
   --model NAME           Model name to request from --candidate-url (e.g. qwen3-8b).
                          Required for the "drive" stage.

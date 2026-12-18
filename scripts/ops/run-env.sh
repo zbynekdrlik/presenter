@@ -41,7 +41,7 @@ case "$ENVIRONMENT" in
     export PRESENTER_PORT="${PRESENTER_PORT:-8081}"
     # Guard before the DB reset so a refused run touches nothing (#802).
     require_local_cargo run-env "presenter-server test instance (cargo run)" \
-      "Deployed instances run from CI builds: dev http://10.77.8.134:8080, prod http://10.77.9.205."
+      "Deployed instances run from CI builds: dev http://dev2.lan:8080, prod http://presenter-snv.lan."
     if [[ "${PRESENTER_RESET_DB:-1}" == "1" ]]; then
       "$REPO_ROOT/scripts/dev/refresh-dev-data.sh" "$SHARED_LIB_ROOT"
     fi

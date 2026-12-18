@@ -57,8 +57,8 @@ below and exit non-zero on failure). `drive`/`score-l1` are real (#680); `judge`
 loudly with "not yet implemented" (report §8 steps 10-11):
 
 ```bash
-./run.sh --candidate-url http://10.77.8.134:8787/v1 --model qwen3-8b
-./run.sh --candidate-url http://10.77.8.134:8787/v1 --model qwen3-8b --slice bible-authoring
+./run.sh --candidate-url http://dev2.lan:8787/v1 --model qwen3-8b
+./run.sh --candidate-url http://dev2.lan:8787/v1 --model qwen3-8b --slice bible-authoring
 ./run.sh --stage score-l1  # re-score already-driven traces without re-driving the model
 ```
 

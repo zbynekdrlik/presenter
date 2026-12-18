@@ -710,7 +710,7 @@ outage cost hours because the investigation kept re-checking layer 3 while layer
 and then declared victory at layer 3 while layer 4 was the real remaining blocker.
 
 ```bash
-H=companion-pp.lan   # or presenter.lan / 10.77.8.134:8080
+H=companion-pp.lan   # or presenter-snv.lan / dev2.lan:8080
 
 # 1. Can the service reach the GPU?  (#540 — zero features = no render-group access)
 ssh $H "sudo -u newlevel GST_REGISTRY=/opt/presenter/gstreamer-registry.bin gst-inspect-1.0 va | grep -c '^  va'"

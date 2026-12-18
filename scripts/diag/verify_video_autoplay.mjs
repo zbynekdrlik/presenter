@@ -17,7 +17,7 @@
 // printed to stdout for triage.
 import { chromium } from "@playwright/test";
 
-const URL = process.env.PRESENTER_URL || "http://10.77.8.134:8080/stage";
+const URL = process.env.PRESENTER_URL || "http://dev2.lan:8080/stage";
 
 (async () => {
   const browser = await chromium.launch({

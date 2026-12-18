@@ -1934,7 +1934,7 @@ jobs:
           echo "=== Dev Deployment Complete ==="
           echo "Version: $(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)"
           echo "Service: ${{ env.SERVICE_NAME }}"
-          echo "URL: http://10.77.8.134:8080"
+          echo "URL: http://dev2.lan:8080"
           ssh deploy-target "systemctl status ${{ env.SERVICE_NAME }} --no-pager" || true
 
       # #1009: a running tunnel whose token did not change is left alone (the reinstall on every

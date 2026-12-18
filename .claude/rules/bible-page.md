@@ -77,7 +77,7 @@ tab read: no selected book / chapter / verse, no `classic_loads` / `console_take
 - **Multi-select + add to a presentation** (`SelectionControls`) sit in the title row
   (`bible_slides.rs`, `[data-role="bible-selection"]`), desktop Live tab only (spec section 7.1),
   and only while the grid holds slides; their buttons take the "+ Snímka" look.
-- **Reproducing on the live dev server:** `http://10.77.8.134:8080/ui/operator/bible`,
+- **Reproducing on the live dev server:** `http://dev2.lan:8080/ui/operator/bible`,
   `/bible/translations`, `/bible/books?translation=<code>`. Book codes are canonical and shared
   across full translations; `slk-mil` is partial (Gospels only).
 

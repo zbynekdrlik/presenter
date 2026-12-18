@@ -1,7 +1,7 @@
 // Test N concurrent WHEP consumers — reproduces user's multi-browser load.
 import { chromium } from "@playwright/test";
 
-const URL = process.env.PRESENTER_URL || "http://10.77.8.134:8080/stage";
+const URL = process.env.PRESENTER_URL || "http://dev2.lan:8080/stage";
 const N = parseInt(process.env.N || "3", 10);
 
 async function oneConsumer(idx) {
