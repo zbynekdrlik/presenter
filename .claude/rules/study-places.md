@@ -179,9 +179,14 @@ unchanged; the v1 Leaflet map, confidence chip and facts list are gone (see "Pla
 - **News dates are stored as a Slovak reader reads them** (`news_date_label`: "1. 3. 2026", "marec
   2026", "2026"; not understood or a slash date = as written); the prompt asks ISO. A prompt or schema
   change bumps `PROMPT_VERSION` (peer copies need the same version); tests name the constant.
-- **Live check on SNV:** headless Chromium needs `--enable-unsafe-swiftshader` (the specs'
-  `WEBGL_LAUNCH`), or it logs two "Automatic fallback to software WebGL has been deprecated" warnings
-  that are the test browser's, not the page's. Read the cost from the journal (`presenter::study::places`
-  `cost_usd`, per call) and the rows with `sqlite3 -readonly` (`place_stories`, `place_ai_calls`).
+- **Live check on SNV:** launch headless Chromium with ALL THREE flags of the specs' `WEBGL_LAUNCH`
+  (`--enable-unsafe-swiftshader --use-angle=swiftshader --ignore-gpu-blocklist`). With none it logs
+  two "Automatic fallback to software WebGL has been deprecated" warnings; with the first flag alone
+  it logs four "GL Driver Message … GPU stall due to ReadPixels" (v0.4.449, 18.12.2026: the page
+  called `readPixels` 0 times, instrumented) — both the test browser's, never the page's. A finger
+  test (`elementFromPoint`) counts only with the map in the viewport: a tap on Aktualizovať scrolls
+  the sheet to the button. Read the cost from the journal (`presenter::study::places` `cost_usd`, per
+  call; a remake of Kafarnaum: article $0.045, scene $0.0075) and the rows with `sqlite3 -readonly`
+  (`place_stories`, `place_ai_calls`).
 - **No verse text in any prompt** (references and our table only). The article is labelled
   "Pripravila AI …", with "AI nenašla zdroje — text je z vedomostí modelu" when no source came back.
