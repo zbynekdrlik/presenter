@@ -1,0 +1,520 @@
+//! #1092 (Requested by dcontroller#294): the rig-service contract v2 status,
+//! `GET /api/status` (`dcontroller/docs/rig-service-contract.md`).
+//!
+//! dcontroller's venue readiness takes each thing's verdict from its own
+//! project's status and never judges it itself. Presenter's verdict for each
+//! stage TV lives INSIDE this one status (dcontroller's service id is
+//! `host:port`, the read is always `/api/status`): `stage_displays.<page id>`,
+//! keyed by the TV page's persistent `client_id` (#1062 binding = its
+//! `/stage/connections` id), read by an event set as
+//! `pointer /stage_displays/<id>/health`, `equals "ok"`. Presenter's own
+//! `health` stays its own: a TV off between events must not paint it red.
+//! No new probe: the tracker, the selected layout and the launcher's last
+//! adb read are what the server already holds.
+
+use std::collections::{BTreeMap, HashMap};
+use std::path::Path;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::LazyLock;
+
+use axum::{extract::State, Json};
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+use tokio::sync::OnceCell;
+use tracing::{info, instrument, warn};
+use uuid::Uuid;
+
+use super::{AppError, VERSION};
+use crate::android_stage::{AndroidStageDisplayState, AndroidStageDisplayStatusSnapshot};
+use crate::state::AppState;
+use presenter_core::{
+    judge_display, AndroidStageDisplay, AndroidStageDisplayId, DisplayReading, DisplayVerdict,
+    LauncherReading, StageClientSnapshot,
+};
+
+/// The machine identity file mediabox writes on the boxes it sets up
+/// (contract §2). Elsewhere it is absent and `machine` is left out (§7).
+const MACHINE_FILE: &str = "/etc/mediabox/machine.json";
+
+/// One id per server start (contract §1 `run_id`).
+static RUN_ID: LazyLock<String> = LazyLock::new(|| Uuid::new_v4().to_string());
+
+/// Read once per process: root writes it when the box is set up, and a
+/// polled route must not WARN about a bad file on every read.
+static MACHINE: OnceCell<Option<Machine>> = OnceCell::const_new();
+
+/// Failed reads of the Android rows in a row: dcontroller polls this route
+/// every round, so a broken database is said on the 1st failure and every
+/// power of two (`.claude/rules/log-flood-backoff.md`), then once when it
+/// reads again.
+static READ_FAILURES: FailureStreak = FailureStreak::new();
+
+/// Consecutive failed reads of one source, behind a power-of-two log gate.
+struct FailureStreak(AtomicU32);
+
+impl FailureStreak {
+    const fn new() -> Self {
+        Self(AtomicU32::new(0))
+    }
+
+    /// Count one more failure: `Some(streak)` when this one is to be said
+    /// (the 1st and every power of two, ~log2(N)+1 lines for N).
+    fn failed(&self) -> Option<u32> {
+        let streak = self.0.fetch_add(1, Ordering::Relaxed).saturating_add(1);
+        streak.is_power_of_two().then_some(streak)
+    }
+
+    /// A good read: `Some(failures)` when it ends a streak.
+    fn recovered(&self) -> Option<u32> {
+        let failed = self.0.swap(0, Ordering::Relaxed);
+        (failed > 0).then_some(failed)
+    }
+}
+
+/// The contract's wire is snake_case (`run_id`, `latency_ms`), unlike our camelCase API.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) struct RigStatus {
+    app: &'static str,
+    version: &'static str,
+    run_id: String,
+    contract: u8,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    machine: Option<Machine>,
+    state: &'static str,
+    switchable: bool,
+    health: &'static str,
+    problems: Vec<String>,
+    stage_displays: BTreeMap<String, StageDisplayStatus>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub(crate) struct Machine {
+    name: String,
+    #[serde(default)]
+    addresses: Vec<String>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) struct StageDisplayStatus {
+    label: String,
+    enabled: bool,
+    health: &'static str,
+    problems: Vec<String>,
+    connected: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    layout: Option<String>,
+    selected_layout: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    video: Option<VideoStatus>,
+    launcher: LauncherStatus,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) struct VideoStatus {
+    flowing: bool,
+    last_frame_age_ms: Option<f64>,
+    frames_decoded: Option<f64>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) struct LauncherStatus {
+    state: AndroidStageDisplayState,
+    last_success: Option<DateTime<Utc>>,
+    last_error: Option<String>,
+}
+
+#[instrument(skip_all)]
+pub(super) async fn rig_status(State(state): State<AppState>) -> Result<Json<RigStatus>, AppError> {
+    let displays = read_displays(&state).await?;
+    let statuses = state.android_stage_status_snapshot().await;
+    let connections = state.stage_connections_snapshot().await;
+    let selected = state.stage_layout_code().await;
+    Ok(Json(RigStatus {
+        app: "presenter",
+        version: VERSION,
+        run_id: RUN_ID.clone(),
+        contract: 2,
+        machine: machine().await,
+        state: "on",
+        switchable: false,
+        health: "ok",
+        problems: Vec::new(),
+        stage_displays: stage_displays(displays, &statuses, &connections, &selected, Utc::now()),
+    }))
+}
+
+async fn read_displays(state: &AppState) -> Result<Vec<AndroidStageDisplay>, AppError> {
+    match state.list_android_stage_displays().await {
+        Ok(displays) => {
+            if let Some(failed) = READ_FAILURES.recovered() {
+                info!(
+                    failed,
+                    "rig status: the android stage displays read again (#1092)"
+                );
+            }
+            Ok(displays)
+        }
+        Err(err) => {
+            if let Some(streak) = READ_FAILURES.failed() {
+                warn!(%err, streak, "rig status: reading the android stage displays failed (#1092)");
+            }
+            Err(err.into())
+        }
+    }
+}
+
+/// The machine identity, read on the blocking pool once. Only a finished
+/// read is kept: a read that did not finish is tried again next time (the
+/// read cannot panic, so that is only a runtime shutting down: no gate). A
+/// file that appears later is seen after a restart.
+async fn machine() -> Option<Machine> {
+    let read = MACHINE
+        .get_or_try_init(|| async {
+            tokio::task::spawn_blocking(|| read_machine(Path::new(MACHINE_FILE))).await
+        })
+        .await;
+    match read {
+        Ok(machine) => machine.clone(),
+        Err(err) => {
+            warn!(%err, "machine identity file read did not finish (#1092)");
+            None
+        }
+    }
+}
+
+/// One entry per Android stage display row, keyed by its bound page id; a
+/// row no page has bound (or a second row naming the same page) by
+/// `row-<row id>`. The rows that are on take their page key first: an old
+/// row switched off must not hide the live TV from dcontroller's pointer.
+fn stage_displays(
+    mut displays: Vec<AndroidStageDisplay>,
+    statuses: &HashMap<AndroidStageDisplayId, AndroidStageDisplayStatusSnapshot>,
+    connections: &[StageClientSnapshot],
+    selected: &str,
+    now: DateTime<Utc>,
+) -> BTreeMap<String, StageDisplayStatus> {
+    displays.sort_by_key(|display| !display.is_enabled);
+    let mut entries = BTreeMap::new();
+    for display in displays {
+        let launcher = statuses
+            .get(&display.id)
+            .cloned()
+            .unwrap_or_else(AndroidStageDisplayStatusSnapshot::disabled);
+        let connection = display.device_id.as_deref().and_then(|page| {
+            connections
+                .iter()
+                .find(|connection| connection.id.to_string().eq_ignore_ascii_case(page))
+        });
+        let verdict = judge_display(&DisplayReading {
+            enabled: display.is_enabled,
+            bound: display.device_id.is_some(),
+            connection,
+            selected_layout: selected,
+            launcher: LauncherReading {
+                running: launcher.state == AndroidStageDisplayState::Running,
+                last_success: launcher.last_success,
+                last_error: launcher.last_error.as_deref(),
+            },
+            now,
+        });
+        let key = match &display.device_id {
+            Some(page) if !entries.contains_key(page) => page.clone(),
+            _ => format!("row-{}", display.id),
+        };
+        entries.insert(key, entry(display, launcher, verdict, selected));
+    }
+    entries
+}
+
+fn entry(
+    display: AndroidStageDisplay,
+    launcher: AndroidStageDisplayStatusSnapshot,
+    verdict: DisplayVerdict,
+    selected: &str,
+) -> StageDisplayStatus {
+    StageDisplayStatus {
+        label: display.label,
+        enabled: display.is_enabled,
+        health: if verdict.ok { "ok" } else { "bad" },
+        problems: verdict.problems,
+        connected: verdict.connected,
+        layout: verdict.layout,
+        selected_layout: selected.to_string(),
+        video: verdict.video.map(|video| VideoStatus {
+            flowing: video.flowing,
+            last_frame_age_ms: video.last_frame_age_ms,
+            frames_decoded: video.frames_decoded,
+        }),
+        launcher: LauncherStatus {
+            state: launcher.state,
+            last_success: launcher.last_success,
+            last_error: launcher.last_error,
+        },
+    }
+}
+
+/// The machine identity file, or `None` when there is none; a file that is
+/// there but unreadable is said once (the read is cached).
+fn read_machine(path: &Path) -> Option<Machine> {
+    let text = match std::fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return None,
+        Err(err) => {
+            warn!(path = %path.display(), %err, "machine identity file unreadable (#1092)");
+            return None;
+        }
+    };
+    match serde_json::from_str::<Machine>(&text) {
+        Ok(machine) if !machine.name.trim().is_empty() => Some(machine),
+        Ok(_) => {
+            warn!(path = %path.display(), "machine identity file has no name (#1092)");
+            None
+        }
+        Err(err) => {
+            warn!(path = %path.display(), %err, "machine identity file is not valid JSON (#1092)");
+            None
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::router::build_router;
+    use axum::body::Body;
+    use axum::http::{Request, StatusCode};
+    use presenter_core::{AndroidStageDisplayDraft, NdiVideoDiag};
+    use presenter_persistence::{AndroidStageAnnounce, SettingsAuditSource};
+    use serde_json::Value;
+    use tower::ServiceExt;
+
+    async fn read_status(state: &AppState) -> Value {
+        let response = build_router(state.clone())
+            .oneshot(Request::get("/api/status").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        serde_json::from_slice(&bytes).unwrap()
+    }
+
+    async fn add_display(state: &AppState, label: &str, page: Option<Uuid>) -> AndroidStageDisplay {
+        add_row(state, label, true, page).await
+    }
+
+    async fn add_row(
+        state: &AppState,
+        label: &str,
+        enabled: bool,
+        page: Option<Uuid>,
+    ) -> AndroidStageDisplay {
+        let repository = state.repository();
+        let mut draft =
+            AndroidStageDisplayDraft::new(label.to_string(), format!("{label}.invalid"));
+        draft.is_enabled = enabled;
+        let display = repository
+            .create_android_stage_display(&draft, SettingsAuditSource::HttpSetter, "test")
+            .await
+            .unwrap();
+        let Some(page) = page else { return display };
+        repository
+            .record_android_stage_announce(
+                display.id,
+                &AndroidStageAnnounce {
+                    expected_host: display.host.clone(),
+                    expected_device_id: None,
+                    bind: Some(page.to_string()),
+                    new_host: None,
+                    announced_host: "192.0.2.10".to_string(),
+                    announced_at: Utc::now(),
+                },
+                "test",
+            )
+            .await
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn the_status_speaks_contract_two_and_keeps_its_run_id() {
+        let state = AppState::in_memory().await.unwrap();
+        let first = read_status(&state).await;
+        assert_eq!(first["app"], "presenter");
+        assert_eq!(first["version"], VERSION);
+        assert_eq!(first["contract"], 2);
+        assert_eq!(first["state"], "on");
+        assert_eq!(first["switchable"], false);
+        // The seeded Stage SD rows have no page bound: each is bad, presenter is not.
+        let displays = first["stage_displays"].as_object().unwrap();
+        assert!(!displays.is_empty());
+        assert!(displays
+            .iter()
+            .all(|(key, tv)| key.starts_with("row-") && tv["health"] == "bad"));
+        assert_eq!(first["health"], "ok");
+        assert_eq!(first["problems"], serde_json::json!([]));
+        let run_id = first["run_id"].as_str().unwrap();
+        assert!(Uuid::parse_str(run_id).is_ok(), "{run_id}");
+        assert_eq!(read_status(&state).await["run_id"], run_id);
+    }
+
+    #[tokio::test]
+    async fn each_tv_is_judged_under_its_page_id_and_goes_bad_when_its_page_drops() {
+        let state = AppState::in_memory().await.unwrap();
+        let page = Uuid::new_v4();
+        let bound = add_display(&state, "stage", Some(page)).await;
+        let unbound = add_display(&state, "lobby", None).await;
+        let connections = state.stage_connections_handle();
+        let selected = state.stage_layout_code().await;
+        connections.register(page, &selected, Utc::now()).await;
+        connections
+            .record_heartbeat_ack(page, None, Some(&selected), Utc::now())
+            .await;
+
+        let status = read_status(&state).await;
+        let tv = &status["stage_displays"][page.to_string()];
+        assert_eq!(tv["label"], "stage");
+        assert_eq!(tv["health"], "ok", "{tv}");
+        assert_eq!(tv["problems"], serde_json::json!([]));
+        assert_eq!(tv["connected"], true);
+        assert_eq!(tv["layout"], selected.as_str());
+        assert_eq!(tv["selected_layout"], selected.as_str());
+        let lobby = &status["stage_displays"][format!("row-{}", unbound.id)];
+        assert_eq!(lobby["health"], "bad");
+        assert_eq!(
+            lobby["problems"][0],
+            "k displeju sa ešte nespárovala žiadna stránka"
+        );
+        assert_eq!(
+            status["health"], "ok",
+            "a TV's verdict is not presenter's own"
+        );
+        assert_eq!(bound.device_id.as_deref(), Some(page.to_string().as_str()));
+
+        connections.mark_disconnected(page).await;
+        let tv = read_status(&state).await["stage_displays"][page.to_string()].clone();
+        assert_eq!(tv["health"], "bad");
+        assert_eq!(tv["connected"], false);
+        assert_eq!(tv["problems"][0], "stránka displeja nie je pripojená");
+    }
+
+    /// A page named by two rows (an old row switched off, a new one for the
+    /// same TV): the page key belongs to the row that is on, whatever the
+    /// label order, or dcontroller's pointer would read the switched-off one.
+    #[tokio::test]
+    async fn a_page_named_by_two_rows_keys_the_row_that_is_on() {
+        let state = AppState::in_memory().await.unwrap();
+        let page = Uuid::new_v4();
+        let old = add_row(&state, "a-old", false, Some(page)).await;
+        add_row(&state, "b-stage", true, Some(page)).await;
+        let connections = state.stage_connections_handle();
+        let selected = state.stage_layout_code().await;
+        connections.register(page, &selected, Utc::now()).await;
+        connections
+            .record_heartbeat_ack(page, None, Some(&selected), Utc::now())
+            .await;
+
+        let status = read_status(&state).await;
+        let tv = &status["stage_displays"][page.to_string()];
+        assert_eq!(tv["label"], "b-stage", "{status}");
+        assert_eq!(tv["health"], "ok", "{tv}");
+        let off = &status["stage_displays"][format!("row-{}", old.id)];
+        assert_eq!(off["enabled"], false);
+        assert_eq!(off["health"], "bad");
+        assert_eq!(
+            off["problems"],
+            serde_json::json!(["displej je vypnutý v Nastaveniach Presentera"]),
+            "a row the launcher never dials has no adb reason"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_video_tv_reports_its_frames_and_its_launcher() {
+        let state = AppState::in_memory().await.unwrap();
+        state.set_stage_layout_code("api-ambient").await.unwrap();
+        let page = Uuid::new_v4();
+        add_display(&state, "stage", Some(page)).await;
+        let connections = state.stage_connections_handle();
+        let now = Utc::now();
+        connections.register(page, "api-ambient", now).await;
+        connections
+            .record_heartbeat_ack(page, None, Some("api-ambient"), now)
+            .await;
+        let diag = NdiVideoDiag {
+            paused: Some(false),
+            frames_decoded: Some(7805.0),
+            last_frame_age_ms: Some(12.0),
+            cover_visible: Some(false),
+            layout_code: Some("api-ambient".to_string()),
+            ..NdiVideoDiag::default()
+        };
+        connections.record_diag(page, diag, now).await;
+
+        let status = read_status(&state).await;
+        let tv = &status["stage_displays"][page.to_string()];
+        assert_eq!(tv["health"], "ok", "{tv}");
+        assert_eq!(tv["layout"], "api-ambient");
+        assert_eq!(
+            tv["video"],
+            serde_json::json!({"flowing": true, "last_frame_age_ms": 12.0, "frames_decoded": 7805.0})
+        );
+        // The in-memory state runs no launcher: the row reads as one it does not dial.
+        assert_eq!(
+            tv["launcher"],
+            serde_json::json!({"state": "disabled", "last_success": null, "last_error": null})
+        );
+
+        connections
+            .record_diag(
+                page,
+                NdiVideoDiag {
+                    last_frame_age_ms: Some(9000.0),
+                    ..NdiVideoDiag::default()
+                },
+                Utc::now(),
+            )
+            .await;
+        let tv = read_status(&state).await["stage_displays"][page.to_string()].clone();
+        assert_eq!(tv["health"], "bad");
+        assert_eq!(tv["video"]["flowing"], false);
+        assert_eq!(tv["problems"][0], "posledný snímok videa pred 9 s");
+    }
+
+    #[test]
+    fn a_failing_read_is_said_on_the_first_failure_and_every_power_of_two() {
+        let streak = FailureStreak::new();
+        assert_eq!(streak.recovered(), None, "no streak, nothing to end");
+        let said: Vec<u32> = (0..17).filter_map(|_| streak.failed()).collect();
+        assert_eq!(said, vec![1, 2, 4, 8, 16]);
+        assert_eq!(streak.recovered(), Some(17));
+        assert_eq!(streak.recovered(), None, "said once");
+        assert_eq!(streak.failed(), Some(1), "a new streak starts over");
+    }
+
+    #[test]
+    fn the_machine_file_is_read_when_it_is_there_and_valid() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("machine.json");
+        assert_eq!(read_machine(&path), None, "no file = no machine");
+        std::fs::write(
+            &path,
+            r#"{"name":"linux-pp","venue":"pp","addresses":["192.0.2.4","198.51.100.4"]}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            read_machine(&path),
+            Some(Machine {
+                name: "linux-pp".to_string(),
+                addresses: vec!["192.0.2.4".to_string(), "198.51.100.4".to_string()],
+            })
+        );
+        std::fs::write(&path, r#"{"name":" "}"#).unwrap();
+        assert_eq!(read_machine(&path), None, "a nameless machine is none");
+        std::fs::write(&path, "not json").unwrap();
+        assert_eq!(read_machine(&path), None);
+    }
+}
