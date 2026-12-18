@@ -171,5 +171,17 @@ unchanged; the v1 Leaflet map, confidence chip and facts list are gone (see "Pla
   (`PRESENTER_SYNC_PEER_URL`, 5 s) and copies a ready one with its model and date; an update never
   asks the peer. A site makes stories only with `PRESENTER_STUDY_PLACES_AI=on` (deploy input
   `study_places_ai`, SNV + PP); cap `PRESENTER_STUDY_PLACES_DAILY_MAX` (40).
+- **The map's box is ours, MapLibre's css comes later** (live SNV v0.4.448, 18.12.2026: an empty
+  parchment box): `maplibre-gl.css` is loaded on demand AFTER `study.css`, so any rule of ours on the
+  map element (`.maplibregl-map` = `position: relative; overflow: hidden`) needs two classes or it
+  loses and the map is 0 px high. `data-scene-drawn` proves layers, never pixels: the spec checks the
+  canvas box height and that `elementFromPoint` on the map lands inside it.
+- **News dates are stored as a Slovak reader reads them** (`news_date_label`: "1. 3. 2026", "marec
+  2026", "2026"; not understood or a slash date = as written); the prompt asks ISO. A prompt or schema
+  change bumps `PROMPT_VERSION` (peer copies need the same version); tests name the constant.
+- **Live check on SNV:** headless Chromium needs `--enable-unsafe-swiftshader` (the specs'
+  `WEBGL_LAUNCH`), or it logs two "Automatic fallback to software WebGL has been deprecated" warnings
+  that are the test browser's, not the page's. Read the cost from the journal (`presenter::study::places`
+  `cost_usd`, per call) and the rows with `sqlite3 -readonly` (`place_stories`, `place_ai_calls`).
 - **No verse text in any prompt** (references and our table only). The article is labelled
   "Pripravila AI …", with "AI nenašla zdroje — text je z vedomostí modelu" when no source came back.
