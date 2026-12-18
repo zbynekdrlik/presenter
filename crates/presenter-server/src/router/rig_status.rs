@@ -47,7 +47,29 @@ static MACHINE: OnceCell<Option<Machine>> = OnceCell::const_new();
 /// every round, so a broken database is said on the 1st failure and every
 /// power of two (`.claude/rules/log-flood-backoff.md`), then once when it
 /// reads again.
-static READ_FAILURES: AtomicU32 = AtomicU32::new(0);
+static READ_FAILURES: FailureStreak = FailureStreak::new();
+
+/// Consecutive failed reads of one source, behind a power-of-two log gate.
+struct FailureStreak(AtomicU32);
+
+impl FailureStreak {
+    const fn new() -> Self {
+        Self(AtomicU32::new(0))
+    }
+
+    /// Count one more failure: `Some(streak)` when this one is to be said
+    /// (the 1st and every power of two, ~log2(N)+1 lines for N).
+    fn failed(&self) -> Option<u32> {
+        let streak = self.0.fetch_add(1, Ordering::Relaxed).saturating_add(1);
+        streak.is_power_of_two().then_some(streak)
+    }
+
+    /// A good read: `Some(failures)` when it ends a streak.
+    fn recovered(&self) -> Option<u32> {
+        let failed = self.0.swap(0, Ordering::Relaxed);
+        (failed > 0).then_some(failed)
+    }
+}
 
 /// The contract's wire is snake_case (`run_id`, `latency_ms`), unlike our camelCase API.
 #[derive(Debug, Serialize)]
@@ -128,8 +150,7 @@ pub(super) async fn rig_status(State(state): State<AppState>) -> Result<Json<Rig
 async fn read_displays(state: &AppState) -> Result<Vec<AndroidStageDisplay>, AppError> {
     match state.list_android_stage_displays().await {
         Ok(displays) => {
-            let failed = READ_FAILURES.swap(0, Ordering::Relaxed);
-            if failed > 0 {
+            if let Some(failed) = READ_FAILURES.recovered() {
                 info!(
                     failed,
                     "rig status: the android stage displays read again (#1092)"
@@ -138,10 +159,7 @@ async fn read_displays(state: &AppState) -> Result<Vec<AndroidStageDisplay>, App
             Ok(displays)
         }
         Err(err) => {
-            let streak = READ_FAILURES
-                .fetch_add(1, Ordering::Relaxed)
-                .saturating_add(1);
-            if should_log_failure(streak) {
+            if let Some(streak) = READ_FAILURES.failed() {
                 warn!(%err, streak, "rig status: reading the android stage displays failed (#1092)");
             }
             Err(err.into())
@@ -149,13 +167,9 @@ async fn read_displays(state: &AppState) -> Result<Vec<AndroidStageDisplay>, App
     }
 }
 
-/// The 1st failure and every power of two (~log2(N)+1 lines for N).
-fn should_log_failure(streak: u32) -> bool {
-    streak > 0 && streak.is_power_of_two()
-}
-
 /// The machine identity, read on the blocking pool once. Only a finished
-/// read is kept: a read that did not finish is tried again next time. A
+/// read is kept: a read that did not finish is tried again next time (the
+/// read cannot panic, so that is only a runtime shutting down: no gate). A
 /// file that appears later is seen after a restart.
 async fn machine() -> Option<Machine> {
     let read = MACHINE
@@ -472,10 +486,13 @@ mod tests {
 
     #[test]
     fn a_failing_read_is_said_on_the_first_failure_and_every_power_of_two() {
-        let logged: Vec<u32> = (0..=17)
-            .filter(|&streak| should_log_failure(streak))
-            .collect();
-        assert_eq!(logged, vec![1, 2, 4, 8, 16]);
+        let streak = FailureStreak::new();
+        assert_eq!(streak.recovered(), None, "no streak, nothing to end");
+        let said: Vec<u32> = (0..17).filter_map(|_| streak.failed()).collect();
+        assert_eq!(said, vec![1, 2, 4, 8, 16]);
+        assert_eq!(streak.recovered(), Some(17));
+        assert_eq!(streak.recovered(), None, "said once");
+        assert_eq!(streak.failed(), Some(1), "a new streak starts over");
     }
 
     #[test]
