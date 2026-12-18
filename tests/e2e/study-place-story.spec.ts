@@ -217,6 +217,11 @@ test("phone: a video plays inside the app", async ({ browser }) => {
   await role(page, "place-video").first().tap();
   const player = page.locator('[data-role="place-video-player"] iframe');
   await expect(player).toHaveAttribute("src", new RegExp(`^https://www\\.youtube-nocookie\\.com/embed/${VIDEO}\\?`));
+  // Fullscreen comes from `allowfullscreen` alone (YouTube's own embed shape): with
+  // `fullscreen` in `allow` too, Chrome warns "Allow attribute will take precedence
+  // over 'allowfullscreen'." on every play.
+  await expect(player).toHaveAttribute("allowfullscreen", "");
+  expect(await player.getAttribute("allow"), "no fullscreen directive in allow").not.toMatch(/fullscreen/);
   expect(page.url(), "the video never leaves the app").toBe(url);
   await page.locator('[data-role="place-video-close"]').tap();
   await expect(page.locator('[data-role="place-video-player"]')).toHaveCount(0);
