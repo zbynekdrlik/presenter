@@ -45,7 +45,8 @@ function article(): unknown {
       { heading: edition === 1 ? "O mieste" : "O mieste (nové)", text: "Mesto, ktoré Dávid vzal Filištíncom." },
       { heading: "V Biblii", text: "Spomína sa pri Dávidových víťazstvách (2 Sam 8:1)." },
     ],
-    news: [{ date: "2025", text: "Nový výskum lokality.", sourceUrl: "https://news.example/meteg" }],
+    // A page's own way of writing a date (SNV 18.12.2026: "March 1, 2026" next to "2025-10-29").
+    news: [{ date: "March 1, 2026", text: "Nový výskum lokality.", sourceUrl: "https://news.example/meteg" }],
     videoUrls: [`https://www.youtube.com/watch?v=${VIDEO}`],
   };
   return {
@@ -172,14 +173,28 @@ test("phone: the first tap gathers the article and the era map, a second open sh
   await expect(role(page, "place-article-loading")).toBeVisible();
   await expect(role(page, "place-article")).toHaveAttribute("data-article-state", "ready");
   const article = role(page, "place-article");
-  await expect(article.locator("h4")).toHaveText(["O mieste", "V Biblii", "Novinky"]);
+  // The sheet's label already says "O mieste": the model's own first heading is not repeated under it.
+  await expect(article.locator("h4")).toHaveText(["V Biblii", "Novinky"]);
+  await expect(article.getByText("O mieste", { exact: true })).toHaveCount(1);
   await expect(role(page, "place-article-ai-note")).toContainText("Pripravila AI z webových zdrojov");
   await expect(role(page, "place-article-source")).toHaveAttribute("href", "https://news.example/meteg");
   await expect(role(page, "place-news")).toContainText("Nový výskum lokality.");
+  await expect(role(page, "place-news").locator("time")).toHaveText(["1. 3. 2026"]);
   // The era map draws the chapter's scene.
   const map = role(page, "place-map");
   await expect(map).toHaveAttribute("data-scene-state", "ready");
   await expect(map.locator('[data-role="place-map-canvas"]')).toHaveAttribute("data-scene-drawn", "true");
+  // The map fills its box: MapLibre's own css, loaded after ours, once made it 0 px high (SNV
+  // 18.12.2026: an empty parchment box, the pin clipped away).
+  const mapBox = await map.boundingBox();
+  const canvasBox = await map.locator('[data-role="place-map-canvas"]').boundingBox();
+  expect(canvasBox?.height ?? 0, "the map canvas fills its box").toBeGreaterThan((mapBox?.height ?? 0) * 0.9);
+  const tapped = await map.evaluate((box) => {
+    const r = box.getBoundingClientRect();
+    const hit = document.elementFromPoint(r.left + r.width * 0.25, r.top + r.height * 0.6);
+    return hit?.closest('[data-role="place-map-canvas"]') !== null;
+  });
+  expect(tapped, "a finger on the map lands on the map").toBe(true);
   await expect(role(page, "place-era")).toContainText("Dávidovo kráľovstvo");
   await expect(role(page, "place-era-summary")).toHaveText("Dávid porazil susedov.");
   await role(page, "place-map-legend").tap();
@@ -251,7 +266,7 @@ test("phone: Aktualizovať remakes the article and the map, the stored ones stay
   await role(page, "place-update").tap();
   await expect(role(page, "place-updating")).toBeVisible();
   await expect(role(page, "place-update")).toBeDisabled();
-  await expect(role(page, "place-article").locator("h4").first()).toHaveText("O mieste");
+  await expect(role(page, "place-article").locator("h4").first()).toHaveText("V Biblii");
   await expect(role(page, "place-article").locator("h4").first()).toHaveText("O mieste (nové)", {
     timeout: 30_000,
   });
@@ -281,7 +296,7 @@ test("phone: a failed article is made again with Skúsiť znova", async ({ brows
   await expect(role(page, "place-article-error")).toContainText("zlyhal");
   await role(page, "place-retry").tap();
   await expect(role(page, "place-article")).toHaveAttribute("data-article-state", "ready", { timeout: 30_000 });
-  await expect(role(page, "place-article").locator("h4").first()).toHaveText(/^O mieste/);
+  await expect(role(page, "place-article")).toContainText("Mesto, ktoré Dávid vzal Filištíncom.");
   await finish(opened);
 });
 
