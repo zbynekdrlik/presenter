@@ -3,6 +3,7 @@
 
 use std::time::{Duration, Instant};
 
+use presenter_core::bible::place_story::PROMPT_VERSION;
 use serde_json::json;
 use wiremock::matchers::{method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -246,7 +247,7 @@ async fn a_ready_peer_story_is_fetched_and_a_missing_one_is_none() {
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "state": "ready", "updating": false,
             "body": { "sections": [] },
-            "model": "google/gemini-3.8-flash", "promptVersion": 1,
+            "model": "google/gemini-3.8-flash", "promptVersion": PROMPT_VERSION,
             "readyAt": "2026-12-17T09:30:00+00:00"
         })))
         .mount(&peer)
@@ -285,7 +286,7 @@ async fn a_ready_peer_story_is_fetched_and_a_missing_one_is_none() {
     .await;
 
     assert_eq!(ready.model.as_deref(), Some("google/gemini-3.8-flash"));
-    assert_eq!(ready.prompt_version, Some(1));
+    assert_eq!(ready.prompt_version, Some(PROMPT_VERSION));
     assert_eq!(ready.ready_at.as_deref(), Some("2026-12-17T09:30:00+00:00"));
     assert_eq!(missing, None);
     assert_eq!(unknown, None);
