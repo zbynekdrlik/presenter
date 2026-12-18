@@ -370,22 +370,30 @@ mod tests {
 
     #[test]
     fn a_disabled_or_unbound_row_is_bad() {
-        let mut disabled = reading(None, "worship-snv");
-        disabled.enabled = false;
-        disabled.bound = false;
-        disabled.launcher = LauncherReading {
+        let idle = LauncherReading {
             running: false,
             last_success: None,
             last_error: None,
         };
-        let verdict = judge_display(&disabled);
+        let mut unbound = reading(None, "worship-snv");
+        unbound.bound = false;
+        unbound.launcher = idle;
         assert_eq!(
-            verdict.problems,
+            judge_display(&unbound).problems,
             vec![
-                "displej je vypnutý v Nastaveniach Presentera".to_string(),
                 "k displeju sa ešte nespárovala žiadna stránka".to_string(),
                 "TV nepotvrdzuje stage aplikáciu cez adb (vypnutý alebo nedostupný?), zatiaľ nikdy"
                     .to_string(),
+            ]
+        );
+        // The launcher never dials a disabled row, so its adb line says nothing.
+        let mut disabled = unbound;
+        disabled.enabled = false;
+        assert_eq!(
+            judge_display(&disabled).problems,
+            vec![
+                "displej je vypnutý v Nastaveniach Presentera".to_string(),
+                "k displeju sa ešte nespárovala žiadna stránka".to_string(),
             ]
         );
     }

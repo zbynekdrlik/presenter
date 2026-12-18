@@ -216,7 +216,7 @@ mod tests {
     use crate::router::build_router;
     use axum::body::Body;
     use axum::http::{Request, StatusCode};
-    use presenter_core::AndroidStageDisplayDraft;
+    use presenter_core::{AndroidStageDisplayDraft, NdiVideoDiag};
     use presenter_persistence::{AndroidStageAnnounce, SettingsAuditSource};
     use serde_json::Value;
     use tower::ServiceExt;
@@ -234,8 +234,19 @@ mod tests {
     }
 
     async fn add_display(state: &AppState, label: &str, page: Option<Uuid>) -> AndroidStageDisplay {
+        add_row(state, label, true, page).await
+    }
+
+    async fn add_row(
+        state: &AppState,
+        label: &str,
+        enabled: bool,
+        page: Option<Uuid>,
+    ) -> AndroidStageDisplay {
         let repository = state.repository();
-        let draft = AndroidStageDisplayDraft::new(label.to_string(), format!("{label}.invalid"));
+        let mut draft =
+            AndroidStageDisplayDraft::new(label.to_string(), format!("{label}.invalid"));
+        draft.is_enabled = enabled;
         let display = repository
             .create_android_stage_display(&draft, SettingsAuditSource::HttpSetter, "test")
             .await
@@ -318,6 +329,88 @@ mod tests {
         assert_eq!(tv["health"], "bad");
         assert_eq!(tv["connected"], false);
         assert_eq!(tv["problems"][0], "stránka displeja nie je pripojená");
+    }
+
+    /// A page named by two rows (an old row switched off, a new one for the
+    /// same TV): the page key belongs to the row that is on, whatever the
+    /// label order, or dcontroller's pointer would read the switched-off one.
+    #[tokio::test]
+    async fn a_page_named_by_two_rows_keys_the_row_that_is_on() {
+        let state = AppState::in_memory().await.unwrap();
+        let page = Uuid::new_v4();
+        let old = add_row(&state, "a-old", false, Some(page)).await;
+        add_row(&state, "b-stage", true, Some(page)).await;
+        let connections = state.stage_connections_handle();
+        let selected = state.stage_layout_code().await;
+        connections.register(page, &selected, Utc::now()).await;
+        connections
+            .record_heartbeat_ack(page, None, Some(&selected), Utc::now())
+            .await;
+
+        let status = read_status(&state).await;
+        let tv = &status["stage_displays"][page.to_string()];
+        assert_eq!(tv["label"], "b-stage", "{status}");
+        assert_eq!(tv["health"], "ok", "{tv}");
+        let off = &status["stage_displays"][format!("row-{}", old.id)];
+        assert_eq!(off["enabled"], false);
+        assert_eq!(off["health"], "bad");
+        assert_eq!(
+            off["problems"],
+            serde_json::json!(["displej je vypnutý v Nastaveniach Presentera"]),
+            "a row the launcher never dials has no adb reason"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_video_tv_reports_its_frames_and_its_launcher() {
+        let state = AppState::in_memory().await.unwrap();
+        state.set_stage_layout_code("api-ambient").await.unwrap();
+        let page = Uuid::new_v4();
+        add_display(&state, "stage", Some(page)).await;
+        let connections = state.stage_connections_handle();
+        let now = Utc::now();
+        connections.register(page, "api-ambient", now).await;
+        connections
+            .record_heartbeat_ack(page, None, Some("api-ambient"), now)
+            .await;
+        let diag = NdiVideoDiag {
+            paused: Some(false),
+            frames_decoded: Some(7805.0),
+            last_frame_age_ms: Some(12.0),
+            cover_visible: Some(false),
+            layout_code: Some("api-ambient".to_string()),
+            ..NdiVideoDiag::default()
+        };
+        connections.record_diag(page, diag, now).await;
+
+        let status = read_status(&state).await;
+        let tv = &status["stage_displays"][page.to_string()];
+        assert_eq!(tv["health"], "ok", "{tv}");
+        assert_eq!(tv["layout"], "api-ambient");
+        assert_eq!(
+            tv["video"],
+            serde_json::json!({"flowing": true, "last_frame_age_ms": 12.0, "frames_decoded": 7805.0})
+        );
+        // The in-memory state runs no launcher: the row reads as one it does not dial.
+        assert_eq!(
+            tv["launcher"],
+            serde_json::json!({"state": "disabled", "last_success": null, "last_error": null})
+        );
+
+        connections
+            .record_diag(
+                page,
+                NdiVideoDiag {
+                    last_frame_age_ms: Some(9000.0),
+                    ..NdiVideoDiag::default()
+                },
+                Utc::now(),
+            )
+            .await;
+        let tv = read_status(&state).await["stage_displays"][page.to_string()].clone();
+        assert_eq!(tv["health"], "bad");
+        assert_eq!(tv["video"]["flowing"], false);
+        assert_eq!(tv["problems"][0], "posledný snímok videa pred 9 s");
     }
 
     #[test]
