@@ -267,9 +267,14 @@ mod tests {
         assert_eq!(first["contract"], 2);
         assert_eq!(first["state"], "on");
         assert_eq!(first["switchable"], false);
+        // The seeded Stage SD rows have no page bound: each is bad, presenter is not.
+        let displays = first["stage_displays"].as_object().unwrap();
+        assert!(!displays.is_empty());
+        assert!(displays
+            .iter()
+            .all(|(key, tv)| key.starts_with("row-") && tv["health"] == "bad"));
         assert_eq!(first["health"], "ok");
         assert_eq!(first["problems"], serde_json::json!([]));
-        assert_eq!(first["stage_displays"], serde_json::json!({}));
         let run_id = first["run_id"].as_str().unwrap();
         assert!(Uuid::parse_str(run_id).is_ok(), "{run_id}");
         assert_eq!(read_status(&state).await["run_id"], run_id);
