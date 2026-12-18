@@ -218,7 +218,7 @@ pub(super) fn PlaceVideos(#[prop(into)] videos: Signal<Vec<ArticleVideo>>) -> im
                     <iframe
                         src=src
                         title=video.title.clone()
-                        allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
+                        allow="autoplay; encrypted-media; picture-in-picture"
                         allowfullscreen=true
                     ></iframe>
                     <button
