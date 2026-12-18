@@ -154,6 +154,20 @@ mod tests {
         assert_eq!(news_date_label("1st March 2026"), "1. 3. 2026");
         assert_eq!(news_date_label("Sept. 3, 2024"), "3. 9. 2024");
         assert_eq!(news_date_label(" Mar 1,  2026 "), "1. 3. 2026");
+        assert_eq!(news_date_label("2025-10-29 08:30"), "29. 10. 2025");
+        assert_eq!(news_date_label("29. 2. 2024"), "29. 2. 2024");
+    }
+
+    #[test]
+    fn an_impossible_day_or_words_after_a_date_stay_as_written() {
+        assert_eq!(news_date_label("2025-02-30"), "2025-02-30");
+        assert_eq!(news_date_label("31. 4. 2025"), "31. 4. 2025");
+        assert_eq!(news_date_label("February 29, 2025"), "February 29, 2025");
+        assert_eq!(
+            news_date_label("2025-10-29 (aktualizované)"),
+            "2025-10-29 (aktualizované)"
+        );
+        assert_eq!(news_date_label("2025-10-29Tmorning"), "2025-10-29Tmorning");
     }
 
     #[test]
