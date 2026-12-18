@@ -33,6 +33,16 @@
           "name": "ancient.jsonl",
           "url": "https://raw.githubusercontent.com/openbibleinfo/Bible-Geocoding-Data/7eb18a5ee62f27b9b93bd6689ea272d76dd23b8f/data/ancient.jsonl",
           "sha256": "b8187aa4737e8517ccc090f765d2be11da4c548cd2a59d3cdcb62e952cb8c0f2"
+        },
+        {
+          "name": "modern.jsonl",
+          "url": "https://raw.githubusercontent.com/openbibleinfo/Bible-Geocoding-Data/7eb18a5ee62f27b9b93bd6689ea272d76dd23b8f/data/modern.jsonl",
+          "sha256": "da731f6e110bac4ea66a9f037a0a31cfb11c4f1efc1206aa9e109092b2c60087"
+        },
+        {
+          "name": "image.jsonl",
+          "url": "https://raw.githubusercontent.com/openbibleinfo/Bible-Geocoding-Data/7eb18a5ee62f27b9b93bd6689ea272d76dd23b8f/data/image.jsonl",
+          "sha256": "d3f99729eac6ac47553594f765dad5fec6e9025f93e5054cb2f63ac1b07bcc3a"
         }
       ]
     }

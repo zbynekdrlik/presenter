@@ -22,13 +22,20 @@ pub struct PlaceFact {
     pub sure: bool,
 }
 
-/// A Wikimedia Commons photo and its author.
+/// A Wikimedia Commons photo, its author and licence. `url` = a 500 px
+/// thumbnail, `full` = 1280 px (Wikimedia's standard widths), `page` = the
+/// file's Commons page.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PlacePhoto {
     pub url: String,
+    #[serde(default)]
+    pub full: String,
     pub page: String,
     pub credit: String,
+    /// "CC BY-SA 4.0", "GFDL", …; empty when the dataset does not say.
+    #[serde(default)]
+    pub licence: String,
     #[serde(default)]
     pub caption: String,
 }
@@ -66,8 +73,12 @@ pub struct PlaceRecord {
     /// The modern site's name.
     #[serde(default)]
     pub today: Option<String>,
+    /// The identified site's curated photos (#1089, up to four).
     #[serde(default)]
-    pub photo: Option<PlacePhoto>,
+    pub photos: Vec<PlacePhoto>,
+    /// The identified site's Wikidata item (#1089).
+    #[serde(default)]
+    pub wikidata: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -207,6 +218,46 @@ impl PlaceIndex {
         found
     }
 
+    /// #1089: the places of a chapter (KJV numbering) first, then its
+    /// neighbours' (±1), each once, only located ones, at most `limit`; a
+    /// chapter's own places by how many of its verses name them.
+    pub fn chapter_places(&self, book: &str, chapter: u16, limit: usize) -> Vec<&PlaceRecord> {
+        let mut ranked: Vec<(u8, std::cmp::Reverse<usize>, &str, usize)> = Vec::new();
+        for (rank, at_chapter) in [
+            (0, chapter),
+            (1, chapter.saturating_sub(1)),
+            (1, chapter.saturating_add(1)),
+        ] {
+            if rank == 1 && at_chapter == chapter {
+                continue;
+            }
+            for (at, verses) in self
+                .by_chapter
+                .get(&(book.to_string(), at_chapter))
+                .into_iter()
+                .flatten()
+            {
+                let place = &self.places[*at];
+                if place.lonlat.is_some() {
+                    ranked.push((
+                        rank,
+                        std::cmp::Reverse(verses.len()),
+                        place.id.as_str(),
+                        *at,
+                    ));
+                }
+            }
+        }
+        ranked.sort_unstable();
+        let mut seen = HashSet::new();
+        ranked
+            .into_iter()
+            .filter(|(_, _, _, at)| seen.insert(*at))
+            .take(limit)
+            .map(|(_, _, _, at)| &self.places[at])
+            .collect()
+    }
+
     /// The places to try, best first: the chapter's places listing this very
     /// verse, the chapter's others, then the neighbouring chapters' (the
     /// dataset numbers like the KJV: SEB's Joel 4 is its Joel 3).
@@ -302,6 +353,32 @@ mod tests {
 
     fn index() -> PlaceIndex {
         PlaceIndex::parse(TABLE).expect("the test table parses")
+    }
+
+    /// #1089: the era scene's prompt gets the chapter's located places first,
+    /// then the neighbours'; an unlocated place never.
+    #[test]
+    fn a_chapters_places_come_first_then_its_neighbours_located_only() {
+        let index = index();
+
+        let ids: Vec<&str> = index
+            .chapter_places("2SA", 8, 10)
+            .iter()
+            .map(|place| place.id.as_str())
+            .collect();
+        let neighbours: Vec<&str> = index
+            .chapter_places("2SA", 9, 10)
+            .iter()
+            .map(|place| place.id.as_str())
+            .collect();
+
+        assert_eq!(ids, ["a0a52ec"], "Gát and Gáta have no location");
+        assert_eq!(
+            neighbours,
+            ["a0a52ec"],
+            "chapter 8 is chapter 9's neighbour"
+        );
+        assert!(index.chapter_places("2SA", 8, 0).is_empty());
     }
 
     #[test]

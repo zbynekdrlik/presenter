@@ -1,0 +1,475 @@
+<!doctype html>
+<html lang="sk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Miesta v štúdiu v2</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,600;1,7..72,400&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
+<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<style>
+/* #1089 mockup: the Study page (/ui/study) place sheet, v2. Study palette = study.css tokens. */
+:root {
+  --page: #0b1120; --page-ink: #cbd5e1;
+  --s-bg: #0f172a; --s-panel: #172234; --s-panel2: #1f2d43; --s-line: #2b3a52; --s-ink: #e2e8f0;
+  --s-muted: #94a3b8; --s-accent: #f59e0b; --s-accent-ink: #1a1206; --place: #fb923c;
+  --chip: #1d3a5f; --chip-ink: #cfe2ff; --ai: #a78bfa;
+  --display: "Literata", Georgia, serif;
+  --body: "IBM Plex Sans", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--page); color: var(--page-ink); font-family: var(--body); }
+body { min-height: 100vh; }
+.intro { max-width: 960px; margin: 0 auto; padding: 20px 16px 8px; }
+.intro h1 { font-family: var(--display); font-weight: 600; font-size: 22px; margin: 0 0 6px; color: #f1f5f9; }
+.intro p { margin: 4px 0; font-size: 14px; line-height: 1.5; color: #94a3b8; }
+.demo { display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0 4px; }
+.demo button { font: 500 13px var(--body); padding: 8px 12px; border-radius: 999px; border: 1px solid #334155;
+  background: #111a2b; color: #cbd5e1; cursor: pointer; }
+.demo button[aria-pressed="true"] { background: #f59e0b; color: #1a1206; border-color: #f59e0b; }
+.stage { display: flex; justify-content: center; padding: 12px 16px 40px; }
+.phone { position: relative; width: 390px; max-width: 100%; height: 844px; border-radius: 44px; overflow: hidden;
+  background: var(--s-bg); box-shadow: 0 0 0 10px #1c2333, 0 30px 80px rgba(0,0,0,.55); }
+@media (max-width: 440px) { .stage { padding: 0; } .phone { border-radius: 0; box-shadow: none; height: 100svh; } }
+
+/* Reader behind the sheet */
+.reader { padding: 18px 18px 0; color: #e2e8f0; font-family: var(--display); font-size: 20px; line-height: 1.55; opacity: .55; }
+.reader .top { font-family: var(--body); font-weight: 600; font-size: 18px; margin-bottom: 10px; color: #f1f5f9; }
+.reader sup { font-family: var(--body); font-size: 11px; color: #64748b; margin-right: 4px; }
+.reader u { text-decoration: underline dotted var(--place) 2px; text-underline-offset: 4px; }
+
+/* Sheet */
+.sheet { position: absolute; inset: 8% 0 0 0; background: var(--s-panel); border-radius: 22px 22px 0 0;
+  box-shadow: 0 -12px 40px rgba(0,0,0,.5); display: flex; flex-direction: column; overflow: hidden; }
+.grab { width: 40px; height: 5px; border-radius: 3px; background: #475569; margin: 8px auto 2px; flex: none; }
+.head { display: flex; align-items: flex-start; gap: 10px; padding: 6px 18px 10px; flex: none; }
+.head h2 { margin: 0; font-family: var(--display); font-weight: 600; font-size: 26px; color: #f8fafc; letter-spacing: .2px; }
+.head .sub { font-size: 13px; color: var(--s-muted); margin-top: 2px; }
+.head .x { margin-left: auto; width: 36px; height: 36px; border-radius: 50%; border: 0; background: var(--s-panel2);
+  color: #cbd5e1; font-size: 18px; cursor: pointer; flex: none; }
+.scroll { overflow-y: auto; flex: 1; -webkit-overflow-scrolling: touch; padding-bottom: 28px; }
+
+/* Map */
+.mapwrap { position: relative; height: 340px; margin: 0 12px; border-radius: 18px; overflow: hidden; background: #e7dcc4; }
+#map { position: absolute; inset: 0; }
+.era { position: absolute; left: 10px; top: 10px; max-width: calc(100% - 66px); z-index: 2; background: rgba(23,34,52,.86); backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px); color: #cbd5e1; border-radius: 12px; padding: 6px 10px; font-size: 11.5px; line-height: 1.35;
+  border: 1px solid rgba(255,255,255,.08); }
+.era b { display: block; font-family: var(--display); font-weight: 600; font-size: 13.5px; color: #f8fafc; }
+.era .yrs { color: #fcd34d; }
+.mapbtn { position: absolute; right: 10px; z-index: 2; width: 38px; height: 38px; border-radius: 12px; border: 0;
+  background: rgba(23,34,52,.86); color: #f1f5f9; font-size: 17px; cursor: pointer; backdrop-filter: blur(6px); }
+.mapbtn.full { top: 10px; } .mapbtn.leg { top: 54px; }
+.legend { position: absolute; right: 56px; top: 54px; z-index: 3; background: rgba(23,34,52,.94); color: #e2e8f0; border-radius: 12px;
+  padding: 10px 12px; font-size: 12px; line-height: 1.7; display: none; min-width: 190px; }
+.legend.open { display: block; }
+.legend i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 7px; vertical-align: -1px; }
+.mapnote { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 2; background: rgba(23,34,52,.9);
+  color: #f1f5f9; font-size: 13px; padding: 8px 12px; border-radius: 999px; display: none; white-space: nowrap; }
+.mapnote.on { display: flex; align-items: center; gap: 8px; }
+.spin { width: 14px; height: 14px; border-radius: 50%; border: 2px solid #64748b; border-top-color: #fbbf24; animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.maplibregl-ctrl-attrib { font-size: 9.5px !important; background: rgba(231,220,196,.75) !important; }
+.mapsum { margin: 10px 18px 0; font-size: 14px; line-height: 1.5; color: #cbd5e1; }
+.fullmap .mapwrap { position: fixed; inset: 0; margin: 0; height: auto; border-radius: 0; z-index: 50; }
+
+/* Pin */
+.pin { width: 22px; height: 22px; border-radius: 50%; background: var(--place); border: 3px solid #fff7ed;
+  box-shadow: 0 0 0 0 rgba(251,146,60,.6); animation: pulse 2s infinite; }
+@keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(251,146,60,.6); } 70% { box-shadow: 0 0 0 18px rgba(251,146,60,0); } 100% { box-shadow: 0 0 0 0 rgba(251,146,60,0); } }
+
+/* Sections */
+.sec { margin: 22px 18px 0; }
+.sec h3 { margin: 0 0 10px; font: 600 12px var(--body); letter-spacing: .12em; text-transform: uppercase; color: var(--s-muted);
+  display: flex; align-items: center; gap: 8px; }
+.sec h3 .n { margin-left: auto; letter-spacing: 0; text-transform: none; font-weight: 500; }
+.strip { display: flex; gap: 10px; overflow-x: auto; scroll-snap-type: x mandatory; scroll-padding-inline: 18px; margin: 0 -18px; padding: 0 18px 4px; }
+.strip::-webkit-scrollbar { display: none; }
+.ph { flex: none; width: 240px; height: 160px; border-radius: 14px; overflow: hidden; scroll-snap-align: start; position: relative;
+  border: 0; padding: 0; cursor: zoom-in; background: #243147; }
+.ph img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.ph span { font: inherit; position: absolute; left: 0; right: 0; bottom: 0; padding: 18px 10px 7px; font-size: 11.5px; text-align: left; color: #f1f5f9;
+  background: linear-gradient(transparent, rgba(0,0,0,.7)); }
+
+.art p { margin: 0 0 12px; font-family: var(--display); font-size: 17px; line-height: 1.6; color: #e2e8f0; }
+.art h4 { margin: 18px 0 6px; font-family: var(--display); font-weight: 600; font-size: 18px; color: #f8fafc; }
+.art a.ref { color: #fdba74; text-decoration: none; border-bottom: 1px dotted #fdba74; }
+.art sup { font: 600 10px var(--body); color: #c4b5fd; margin-left: 1px; }
+.news { list-style: none; margin: 4px 0 0; padding: 0; }
+.news li { display: grid; grid-template-columns: 74px 1fr; gap: 10px; padding: 10px 0; border-top: 1px solid var(--s-line); font-size: 14.5px; line-height: 1.45; }
+.news time { font-size: 12px; color: #fcd34d; font-weight: 600; padding-top: 2px; }
+.sample { display: inline-block; font: 600 10px var(--body); letter-spacing: .06em; text-transform: uppercase; color: #fda4af;
+  border: 1px solid #fda4af66; border-radius: 6px; padding: 1px 5px; margin-left: 6px; vertical-align: 2px; }
+.ai { margin-top: 14px; padding: 10px 12px; border-radius: 12px; background: #1c1836; border: 1px solid #3b2f6e; font-size: 12.5px; color: #c4b5fd; line-height: 1.5; }
+.src { margin: 10px 0 0; padding: 0 0 0 20px; font-size: 13px; line-height: 1.6; color: #94a3b8; }
+.src a { color: #cbd5e1; }
+
+.vids { display: flex; gap: 10px; overflow-x: auto; margin: 0 -18px; padding: 0 18px 4px; scroll-snap-type: x mandatory; scroll-padding-inline: 18px; }
+.vids::-webkit-scrollbar { display: none; }
+.vid { flex: none; width: 250px; scroll-snap-align: start; border: 0; padding: 0; background: none; color: inherit; text-align: left; cursor: pointer; }
+.vid .th { height: 140px; border-radius: 14px; position: relative; overflow: hidden; background: #243147 center/cover; }
+.vid .th::after { content: "▶"; position: absolute; inset: 0; margin: auto; width: 48px; height: 48px; border-radius: 50%;
+  background: rgba(0,0,0,.6); color: #fff; display: grid; place-items: center; font-size: 18px; padding-left: 3px; }
+.vid .len { position: absolute; right: 8px; bottom: 8px; background: rgba(0,0,0,.75); font-size: 11px; padding: 2px 5px; border-radius: 4px; z-index: 1; }
+.vid b { display: block; font-size: 14px; margin-top: 8px; line-height: 1.35; color: #f1f5f9; font-weight: 500; }
+.vid small { color: var(--s-muted); font-size: 12px; }
+
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chips button { font: 500 14px var(--body); padding: 9px 12px; border-radius: 12px; border: 1px solid #2f4566; background: var(--chip); color: var(--chip-ink); }
+
+.foot { margin: 24px 18px 0; padding-top: 14px; border-top: 1px solid var(--s-line); }
+.stored { display: flex; align-items: center; gap: 10px; }
+.stored div { font-size: 12.5px; color: var(--s-muted); line-height: 1.45; }
+.stored div b { color: #e2e8f0; font-weight: 500; }
+.upd { margin-left: auto; flex: none; font: 600 14px var(--body); padding: 10px 14px; border-radius: 12px; border: 0;
+  background: var(--s-accent); color: var(--s-accent-ink); cursor: pointer; display: flex; align-items: center; gap: 6px; }
+.upd[disabled] { opacity: .6; cursor: default; }
+.attr { font-size: 11px; color: #64748b; line-height: 1.5; margin-top: 12px; }
+
+/* Loading */
+.sk { border-radius: 8px; background: linear-gradient(90deg, #1f2d43 0%, #2a3b57 50%, #1f2d43 100%); background-size: 200% 100%;
+  animation: sh 1.4s infinite; height: 14px; margin: 9px 0; }
+@keyframes sh { to { background-position: -200% 0; } }
+.gather { display: flex; align-items: center; gap: 10px; font-size: 14px; color: #fcd34d; margin-bottom: 8px; }
+[data-state="loading"] .readyonly { display: none; }
+[data-state="ready"] .loadonly, [data-state="updating"] .loadonly { display: none; }
+.banner { position: absolute; left: 12px; right: 12px; top: 10px; z-index: 60; display: none; background: #172234; border: 1px solid #f59e0b;
+  color: #fde68a; padding: 10px 12px; border-radius: 12px; font-size: 13px; }
+[data-state="updating"] .banner { display: flex; gap: 8px; align-items: center; }
+
+/* Lightbox */
+.lb { position: fixed; inset: 0; z-index: 100; background: #000; display: none; flex-direction: column; }
+.lb.open { display: flex; }
+.lb .track { flex: 1; display: flex; overflow-x: auto; scroll-snap-type: x mandatory; }
+.lb .track::-webkit-scrollbar { display: none; }
+.lb figure { margin: 0; flex: none; width: 100vw; height: 100%; scroll-snap-align: center; display: flex; flex-direction: column; justify-content: center; }
+.lb img { width: 100%; max-height: 72vh; object-fit: contain; touch-action: pinch-zoom; }
+.lb figcaption { padding: 14px 18px; color: #e2e8f0; font-size: 14px; line-height: 1.5; }
+.lb figcaption small { display: block; color: #94a3b8; font-size: 12px; margin-top: 4px; }
+.lb figcaption a { color: #94a3b8; }
+.lb .bar { display: flex; align-items: center; padding: 14px 16px; color: #e2e8f0; font-size: 14px; }
+.lb .bar button { margin-left: auto; width: 40px; height: 40px; border-radius: 50%; border: 0; background: #1e293b; color: #fff; font-size: 18px; }
+.player { position: fixed; inset: 0; z-index: 100; background: rgba(0,0,0,.92); display: none; align-items: center; justify-content: center; flex-direction: column; padding: 16px; }
+.player.open { display: flex; }
+.player .screen { width: 100%; max-width: 720px; aspect-ratio: 16/9; border-radius: 14px; background: #111827 center/cover;
+  display: grid; place-items: center; color: #cbd5e1; font-size: 14px; text-align: center; padding: 20px; }
+.player button { margin-top: 14px; font: 500 14px var(--body); padding: 10px 16px; border-radius: 12px; border: 0; background: #1e293b; color: #fff; }
+</style>
+</head>
+<body>
+<div class="intro">
+  <h1>Miesta v štúdiu — návrh v2 (#1089)</h1>
+  <p>Ťuknuté miesto: <b>Kafarnaum</b> pri čítaní <b>Matúš 4</b>. Mapa je skutočná (3D terén, bez dnešných miest a hraníc); oblasti, cesta a text sú ukážka toho, čo AI poskladá pri prvom ťuknutí a uloží.</p>
+  <p>Vyskúšaj: ťukni na fotku, na video, na ⤢ (mapa na celú obrazovku), na ⓘ (legenda), na <b>Aktualizovať</b>. Prepínače nižšie ukazujú stavy okna.</p>
+  <div class="demo" role="group" aria-label="Stav okna">
+    <button data-demo="loading">Prvé ťuknutie (zbiera sa)</button>
+    <button data-demo="ready" aria-pressed="true">Uložené (ďalšie otvorenie)</button>
+    <button data-demo="updating">Aktualizácia beží</button>
+  </div>
+</div>
+
+<div class="stage">
+<div class="phone" id="phone">
+  <div class="reader">
+    <div class="top">Matúš 4 ▾</div>
+    <sup>12</sup>Keď Ježiš počul, že Jána uväznili, odobral sa do Galiley.
+    <sup>13</sup>Opustil <u>Nazaret</u>, prišiel a usadil sa v <u>Kafarnaume</u> pri mori, v končinách Zabulona a Neftaliho…
+  </div>
+
+  <section class="sheet" id="sheet" data-state="ready" aria-label="Miesto Kafarnaum">
+    <div class="banner"><span class="spin"></span> Aktualizujem… zatiaľ vidíš uložený stav zo 17. 12. 2026.</div>
+    <div class="grab"></div>
+    <div class="head">
+      <div>
+        <h2>Kafarnaum</h2>
+        <div class="sub">mesto pri Galilejskom mori · spomína sa 18-krát</div>
+      </div>
+      <button class="x" aria-label="Zavrieť">✕</button>
+    </div>
+
+    <div class="scroll" id="scroll">
+      <div class="mapwrap" id="mapwrap">
+        <div id="map"></div>
+        <div class="era" id="era">
+          <b>Ježišova služba v Galilei · <span class="yrs">okolo 28 po Kr.</span></b>
+          Rímska ríša · Galilea: Herodes Antipas
+        </div>
+        <button class="mapbtn full" id="full" aria-label="Mapa na celú obrazovku">⤢</button>
+        <button class="mapbtn leg" id="leg" aria-label="Legenda">ⓘ</button>
+        <div class="legend" id="legend">
+          <div><i style="background:#c2410c"></i>Galilea a Perea · Herodes Antipas</div>
+          <div><i style="background:#7c3aed"></i>Itúrea a Trachonitída · Filip</div>
+          <div><i style="background:#0f766e"></i>Dekapolis · grécke mestá</div>
+          <div><i style="background:#b91c1c"></i>Judea a Samária · rímsky prefekt</div>
+          <div><i style="background:#475569"></i>Fenícia · provincia Sýria</div>
+          <div><i style="background:#fb923c;border-radius:50%"></i>Kafarnaum (ťuknuté)</div>
+          <div>– – Ježišova cesta Mt 4:13</div>
+        </div>
+        <div class="mapnote" id="mapnote"><span class="spin"></span> Pripravujem mapu obdobia…</div>
+      </div>
+      <p class="mapsum readyonly">Ježiš opúšťa Nazaret a usádza sa v Kafarnaume. Galilea patrí Herodesovi Antipasovi, sever za Jordánom jeho bratovi Filipovi, Judea je pod rímskym prefektom.</p>
+
+      <div class="sec">
+        <h3>Fotky <span class="n">3</span></h3>
+        <div class="strip" id="strip"></div>
+      </div>
+
+      <div class="sec art">
+        <h3>O mieste</h3>
+        <div class="loadonly">
+          <div class="gather"><span class="spin"></span> Zbieram informácie o mieste…</div>
+          <div class="sk" style="width:92%"></div><div class="sk" style="width:86%"></div><div class="sk" style="width:95%"></div>
+          <div class="sk" style="width:60%"></div><div class="sk" style="width:90%;margin-top:20px"></div><div class="sk" style="width:78%"></div>
+        </div>
+        <div class="readyonly">
+          <p>Rybárske mestečko na severozápadnom brehu Galilejského mora, pri ceste, ktorá viedla z Galiley na sever a východ. Ležalo tesne pri hranici územia Herodesa Antipasa, preto tu bola colnica.<sup>1</sup></p>
+          <h4>V Biblii</h4>
+          <p>Ježiš sem prišiel z Nazareta (<a class="ref" href="#">Mt 4:13</a>) a evanjelium ho volá „jeho mesto“ (<a class="ref" href="#">Mt 9:1</a>). Tu uzdravil sluhu stotníka (<a class="ref" href="#">Mt 8:5–13</a>), Petrovu svokru (<a class="ref" href="#">Mk 1:29–31</a>) a ochrnutého, ktorého spustili cez strechu (<a class="ref" href="#">Mk 2:1–12</a>). V synagóge povedal reč o chlebe života (<a class="ref" href="#">Jn 6:59</a>).</p>
+          <h4>Dejiny a archeológia</h4>
+          <p>Lokalitu Tell Hum skúmajú františkáni od 60. rokov 20. storočia. Najznámejšia je biela vápencová synagóga z neskorej antiky, postavená na čadičových základoch staršej stavby. Neďaleko leží osemuholníkový byzantský kostol nad domom, ktorý kresťania od najstarších čias uctievali ako Petrov dom.<sup>2</sup></p>
+          <h4>Dnes</h4>
+          <p>Pútnické miesto s dvoma areálmi: františkánskym (synagóga, Petrov dom s moderným kostolom nad ním) a gréckym pravoslávnym s kostolom s červenými kupolami.<sup>3</sup></p>
+          <h4>Novinky <span class="sample">ukážka</span></h4>
+          <ul class="news">
+            <li><time>2026</time><span>Sem AI doplní aktuálne správy z vykopávok a výskumu, s dátumom a odkazom na zdroj.<sup>4</sup></span></li>
+            <li><time>2025</time><span>Napríklad nové datovanie nálezov, zverejnená štúdia alebo otvorenie novej časti areálu.<sup>5</sup></span></li>
+          </ul>
+          <div class="ai">✦ Pripravila AI z webových zdrojov · môže obsahovať chyby. Novinky sú v návrhu len ukážka — skutočný obsah sa nazbiera pri prvom ťuknutí.</div>
+          <ol class="src">
+            <li><a href="#">Kafarnaum — Wikipédia</a> · sk.wikipedia.org</li>
+            <li><a href="#">Capernaum — excavations</a> · custodia.org</li>
+            <li><a href="#">Capernaum: the Town of Jesus</a> · biblewalks.com</li>
+            <li><a href="#">(zdroj novinky)</a></li>
+            <li><a href="#">(zdroj novinky)</a></li>
+          </ol>
+        </div>
+      </div>
+
+      <div class="sec readyonly">
+        <h3>Videá <span class="n">2</span> <span class="sample">ukážka</span></h3>
+        <div class="vids">
+          <button class="vid" data-video="Kafarnaum — prehliadka vykopávok"><div class="th" style="background-image:url('https://upload.wikimedia.org/wikipedia/commons/thumb/5/5c/IL-Kaphernaum-petrushaus.jpg/500px-IL-Kaphernaum-petrushaus.jpg')"><span class="len">12:40</span></div>
+            <b>Kafarnaum — prehliadka vykopávok</b><small>kanál · 2025</small></button>
+          <button class="vid" data-video="Galilejské more z dronu"><div class="th" style="background-image:url('https://upload.wikimedia.org/wikipedia/commons/thumb/0/0a/KFAR_NAHUM_AERIAL.JPG/500px-KFAR_NAHUM_AERIAL.JPG')"><span class="len">6:15</span></div>
+            <b>Galilejské more a Kafarnaum z dronu</b><small>kanál · 2024</small></button>
+        </div>
+      </div>
+
+      <div class="sec">
+        <h3>Vo Biblii <span class="n">18</span></h3>
+        <div class="chips">
+          <button>Matúš 4:13</button><button>Matúš 8:5</button><button>Matúš 11:23</button><button>Matúš 17:24</button>
+          <button>Marek 1:21</button><button>Marek 2:1</button><button>Lukáš 4:31</button><button>Ján 6:59</button><button>+ 10</button>
+        </div>
+      </div>
+
+      <div class="foot">
+        <div class="stored">
+          <div class="readyonly"><b>Uložené 17. 12. 2026</b><br>model google/gemini-3.8-flash</div>
+          <div class="loadonly"><b>Prvé otvorenie</b><br>zbiera sa, potom sa uloží</div>
+          <button class="upd" id="upd">↻ Aktualizovať</button>
+        </div>
+        <div class="attr">Poloha: OpenBible.info (CC BY 4.0) · Mapa: © OpenStreetMap, OpenFreeMap · Terén: AWS Terrain Tiles · Fotky: Wikimedia Commons (autori pri fotke)</div>
+      </div>
+    </div>
+  </section>
+</div>
+</div>
+
+<div class="lb" id="lb" role="dialog" aria-label="Fotky">
+  <div class="bar"><span id="lbcount">1 / 3</span><button id="lbx" aria-label="Zavrieť">✕</button></div>
+  <div class="track" id="track"></div>
+</div>
+<div class="player" id="player" role="dialog" aria-label="Video">
+  <div class="screen" id="screen"></div>
+  <button id="px">Zavrieť</button>
+</div>
+
+<script>
+const PHOTOS = [
+  { src: "https://upload.wikimedia.org/wikipedia/commons/thumb/0/0a/KFAR_NAHUM_AERIAL.JPG/1280px-KFAR_NAHUM_AERIAL.JPG",
+    cap: "Kafarnaum zo vzduchu: synagóga a osemuholníkový kostol nad Petrovým domom", by: "AVRAMGR", lic: "CC BY-SA 4.0",
+    page: "https://commons.wikimedia.org/wiki/File:KFAR_NAHUM_AERIAL.JPG" },
+  { src: "https://upload.wikimedia.org/wikipedia/commons/thumb/5/5c/IL-Kaphernaum-petrushaus.jpg/1280px-IL-Kaphernaum-petrushaus.jpg",
+    cap: "Vykopávky domu, ktorý sa uctieva ako Petrov dom", by: "Bgabel", lic: "GFDL",
+    page: "https://commons.wikimedia.org/wiki/File:IL-Kaphernaum-petrushaus.jpg" },
+  { src: "https://upload.wikimedia.org/wikipedia/commons/thumb/5/55/ISRAEL%2C_Capernaum%2C_The_Town_of_Jesus%2C_%28ruins%29%3B_ID_is_16-1252-103_%283%29.JPG/1280px-ISRAEL%2C_Capernaum%2C_The_Town_of_Jesus%2C_%28ruins%29%3B_ID_is_16-1252-103_%283%29.JPG",
+    cap: "Čadičové základy domov antického mesta", by: "Britchi Mirela", lic: "CC BY-SA 4.0",
+    page: "https://commons.wikimedia.org/wiki/File:ISRAEL,_Capernaum,_The_Town_of_Jesus,_(ruins);_ID_is_16-1252-103_(3).JPG" }
+];
+const strip = document.getElementById("strip"), track = document.getElementById("track");
+PHOTOS.forEach((p, i) => {
+  const b = document.createElement("button"); b.className = "ph"; b.setAttribute("aria-label", p.cap);
+  const img = document.createElement("img"); img.src = p.src.replace("1280px", "500px"); img.alt = ""; img.loading = "lazy";
+  const s = document.createElement("span"); s.textContent = p.cap;
+  b.append(img, s); b.addEventListener("click", () => openLb(i)); strip.append(b);
+  const f = document.createElement("figure");
+  const im = document.createElement("img"); im.src = p.src; im.alt = p.cap; im.loading = "lazy";
+  const fc = document.createElement("figcaption"); fc.textContent = p.cap;
+  const sm = document.createElement("small"); sm.textContent = "Foto: " + p.by + " · " + p.lic + " · ";
+  const a = document.createElement("a"); a.href = p.page; a.target = "_blank"; a.rel = "noopener"; a.textContent = "zdroj";
+  sm.append(a); fc.append(sm); f.append(im, fc); track.append(f);
+});
+const lb = document.getElementById("lb"), lbcount = document.getElementById("lbcount");
+function openLb(i) { lb.classList.add("open"); track.scrollLeft = i * track.clientWidth; lbcount.textContent = (i + 1) + " / " + PHOTOS.length; }
+track.addEventListener("scroll", () => { lbcount.textContent = (Math.round(track.scrollLeft / track.clientWidth) + 1) + " / " + PHOTOS.length; });
+document.getElementById("lbx").addEventListener("click", () => lb.classList.remove("open"));
+const player = document.getElementById("player"), screen = document.getElementById("screen");
+document.querySelectorAll(".vid").forEach(v => v.addEventListener("click", () => {
+  screen.textContent = "Tu sa video prehrá priamo v aplikácii (YouTube bez sledovania): „" + v.dataset.video + "“";
+  player.classList.add("open");
+}));
+document.getElementById("px").addEventListener("click", () => player.classList.remove("open"));
+document.getElementById("leg").addEventListener("click", () => document.getElementById("legend").classList.toggle("open"));
+
+/* ---- The era map ---- */
+const PLACES = [
+  { id: "af2161c", name: "Kafarnaum", lonlat: [35.575, 32.88111], tapped: true },
+  { id: "af5884f", name: "Nazaret", lonlat: [35.29769, 32.70214] },
+  { id: "a031bda", name: "Kána", lonlat: [35.30269, 32.8222] },
+  { id: "a9fc13a", name: "Betsaida", lonlat: [35.63096, 32.91038] },
+  { id: "a593a48", name: "Chorazin", lonlat: [35.56389, 32.91139] },
+  { id: "ac9adc9", name: "Tiberiada", lonlat: [35.54417, 32.77361] },
+  { id: "a15257a", name: "Jeruzalem", lonlat: [35.23417, 31.77667] },
+  { id: "a041bb3", name: "Samária", lonlat: [35.195, 32.27611] },
+  { id: "a160272", name: "Týrus", lonlat: [35.19611, 33.27083] },
+  { id: "a98e4d7", name: "Sidon", lonlat: [35.37194, 33.56099] },
+  { id: "ada6b64", name: "Geraza", lonlat: [35.8914, 32.27228] }
+];
+const AREAS = [
+  { name: "GALILEA", sub: "Herodes Antipas", colour: "#c2410c", label: [35.33, 32.93],
+    ring: [[35.08,32.62],[35.22,32.53],[35.45,32.58],[35.57,32.62],[35.65,32.75],[35.64,32.92],[35.6,33.08],[35.42,33.12],[35.2,33.08],[35.1,32.9],[35.08,32.62]] },
+  { name: "PEREA", sub: "Herodes Antipas", colour: "#c2410c", label: [35.7, 31.95],
+    ring: [[35.56,31.45],[35.78,31.45],[35.86,31.8],[35.82,32.15],[35.65,32.35],[35.56,32.3],[35.54,31.9],[35.56,31.45]] },
+  { name: "ITÚREA A TRACHONITÍDA", sub: "Herodes Filip", colour: "#7c3aed", label: [36.15, 33.15],
+    ring: [[35.62,32.95],[35.9,32.85],[36.35,32.9],[36.75,33.05],[36.6,33.45],[36.1,33.5],[35.7,33.35],[35.62,32.95]] },
+  { name: "DEKAPOLIS", sub: "grécke mestá", colour: "#0f766e", label: [35.95, 32.55],
+    ring: [[35.66,32.72],[35.68,32.4],[35.85,32.15],[36.2,32.2],[36.35,32.55],[36.2,32.85],[35.9,32.85],[35.66,32.72]] },
+  { name: "SAMÁRIA", sub: "rímsky prefekt", colour: "#b91c1c", label: [35.2, 32.2],
+    ring: [[34.9,32.5],[35.22,32.53],[35.5,32.5],[35.55,32.15],[35.45,32.0],[35.0,32.05],[34.85,32.25],[34.9,32.5]] },
+  { name: "JUDEA", sub: "rímsky prefekt", colour: "#b91c1c", label: [35.05, 31.6],
+    ring: [[34.6,31.85],[35.0,32.05],[35.45,32.0],[35.55,31.45],[35.4,31.1],[34.9,31.1],[34.55,31.45],[34.6,31.85]] },
+  { name: "FENÍCIA", sub: "provincia Sýria", colour: "#475569", label: [35.27, 33.4],
+    ring: [[35.1,33.1],[35.42,33.12],[35.55,33.4],[35.5,33.7],[35.3,33.7],[35.15,33.35],[35.1,33.1]] }
+];
+const ROUTE = { name: "Ježiš: z Nazareta do Kafarnaumu (Mt 4:13)", stops: ["af5884f", "a031bda", "af2161c"] };
+const byId = Object.fromEntries(PLACES.map(p => [p.id, p]));
+
+const style = {
+  version: 8,
+  glyphs: "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf",
+  sources: {
+    omt: { type: "vector", url: "https://tiles.openfreemap.org/planet", attribution: "© OpenStreetMap · OpenFreeMap" },
+    shade: { type: "raster-dem", tiles: ["https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png"], encoding: "terrarium", tileSize: 256, maxzoom: 12, attribution: "Terén: AWS Terrain Tiles" },
+    dem: { type: "raster-dem", tiles: ["https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png"], encoding: "terrarium", tileSize: 256, maxzoom: 12 }
+  },
+  layers: [
+    { id: "bg", type: "background", paint: { "background-color": "#e7dcc4" } },
+    { id: "desert", type: "fill", source: "omt", "source-layer": "landcover", filter: ["in", "class", "sand", "rock"], paint: { "fill-color": "#e3cfa3", "fill-opacity": .6 } },
+    { id: "green", type: "fill", source: "omt", "source-layer": "landcover", filter: ["in", "class", "wood", "grass", "farmland"], paint: { "fill-color": "#cfd3a4", "fill-opacity": .35 } },
+    { id: "hill", type: "hillshade", source: "shade", paint: { "hillshade-shadow-color": "#5b4a30", "hillshade-highlight-color": "#fff8e6", "hillshade-accent-color": "#7a6545", "hillshade-exaggeration": .55 } },
+    { id: "water", type: "fill", source: "omt", "source-layer": "water", paint: { "fill-color": "#8fbcc4" } },
+    { id: "water-edge", type: "line", source: "omt", "source-layer": "water", paint: { "line-color": "#5f97a3", "line-width": 1.2, "line-blur": 1 } },
+    { id: "rivers", type: "line", source: "omt", "source-layer": "waterway", filter: ["in", "class", "river"], paint: { "line-color": "#6aa3ae", "line-width": ["interpolate", ["linear"], ["zoom"], 6, .8, 10, 2.2] } }
+  ]
+};
+
+const map = new maplibregl.Map({
+  container: "map", style, center: [35.45, 32.55], zoom: 6.6, pitch: 0, bearing: 0,
+  attributionControl: false, maxPitch: 70
+});
+map.addControl(new maplibregl.NavigationControl({ visualizePitch: true, showZoom: false }), "bottom-right");
+map.addControl(new maplibregl.AttributionControl({ compact: true }), "bottom-left");
+
+function fc(features) { return { type: "FeatureCollection", features }; }
+let pin;
+map.on("load", () => {
+  map.setTerrain({ source: "dem", exaggeration: 1.5 });
+  map.addSource("areas", { type: "geojson", data: fc(AREAS.map(a => ({ type: "Feature", properties: { colour: a.colour }, geometry: { type: "Polygon", coordinates: [a.ring] } }))) });
+  map.addSource("area-labels", { type: "geojson", data: fc(AREAS.map(a => ({ type: "Feature", properties: { name: a.name, sub: a.sub, colour: a.colour }, geometry: { type: "Point", coordinates: a.label } }))) });
+  map.addSource("route", { type: "geojson", data: fc([{ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: ROUTE.stops.map(id => byId[id].lonlat) } }]) });
+  map.addSource("stops", { type: "geojson", data: fc(ROUTE.stops.map((id, i) => ({ type: "Feature", properties: { n: String(i + 1) }, geometry: { type: "Point", coordinates: byId[id].lonlat } }))) });
+  map.addSource("places", { type: "geojson", data: fc(PLACES.filter(p => !p.tapped).map(p => ({ type: "Feature", properties: { name: p.name }, geometry: { type: "Point", coordinates: p.lonlat } }))) });
+  map.addSource("tapped", { type: "geojson", data: fc([{ type: "Feature", properties: { name: "Kafarnaum" }, geometry: { type: "Point", coordinates: byId.af2161c.lonlat } }]) });
+
+  map.addLayer({ id: "area-fill", type: "fill", source: "areas", paint: { "fill-color": ["get", "colour"], "fill-opacity": 0 } });
+  map.addLayer({ id: "area-glow", type: "line", source: "areas", paint: { "line-color": ["get", "colour"], "line-width": 10, "line-blur": 9, "line-opacity": 0 } });
+  map.addLayer({ id: "area-name", type: "symbol", source: "area-labels",
+    layout: { "text-field": ["format", ["get", "name"], { "font-scale": 1 }, "\n", {}, ["get", "sub"], { "font-scale": .78, "text-font": ["literal", ["Noto Sans Regular"]] }],
+      "text-font": ["Noto Sans Italic"], "text-size": 12.5, "text-letter-spacing": .12, "text-max-width": 9, "text-line-height": 1.25 },
+    paint: { "text-color": ["get", "colour"], "text-halo-color": "rgba(240,230,205,.9)", "text-halo-width": 1.6, "text-opacity": 0 } });
+  map.addLayer({ id: "route-line", type: "line", source: "route", layout: { "line-cap": "round" },
+    paint: { "line-color": "#7c2d12", "line-width": 3, "line-dasharray": [0, 2, 2], "line-opacity": 0 } });
+  map.addLayer({ id: "stop-dot", type: "circle", source: "stops", paint: { "circle-radius": 9, "circle-color": "#7c2d12", "circle-stroke-color": "#fff7ed", "circle-stroke-width": 2, "circle-opacity": 0, "circle-stroke-opacity": 0 } });
+  map.addLayer({ id: "stop-n", type: "symbol", source: "stops", layout: { "text-field": ["get", "n"], "text-font": ["Noto Sans Bold"], "text-size": 11, "text-allow-overlap": true },
+    paint: { "text-color": "#fff7ed", "text-opacity": 0 } });
+  map.addLayer({ id: "place-dot", type: "circle", source: "places", paint: { "circle-radius": 4, "circle-color": "#3b2a14", "circle-stroke-color": "#f4ead2", "circle-stroke-width": 1.5 } }, "route-line");
+  map.addLayer({ id: "place-name", type: "symbol", source: "places",
+    layout: { "text-field": ["get", "name"], "text-font": ["Noto Sans Regular"], "text-size": 12.5, "text-offset": [0, 1], "text-anchor": "top" },
+    paint: { "text-color": "#2b1d0c", "text-halo-color": "rgba(244,234,210,.95)", "text-halo-width": 1.6 } });
+  map.addLayer({ id: "tapped-name", type: "symbol", source: "tapped",
+    layout: { "text-field": ["get", "name"], "text-font": ["Noto Sans Bold"], "text-size": 15, "text-offset": [0, 1.3], "text-anchor": "top", "text-allow-overlap": true },
+    paint: { "text-color": "#7c2d12", "text-halo-color": "rgba(255,247,237,.95)", "text-halo-width": 2 } });
+  map.addLayer({ id: "sea-name", type: "symbol", source: { type: "geojson", data: fc([
+      { type: "Feature", properties: { n: "Galilejské more" }, geometry: { type: "Point", coordinates: [35.59, 32.8] } },
+      { type: "Feature", properties: { n: "Veľké more" }, geometry: { type: "Point", coordinates: [34.55, 32.75] } },
+      { type: "Feature", properties: { n: "Slané more" }, geometry: { type: "Point", coordinates: [35.48, 31.5] } },
+      { type: "Feature", properties: { n: "Jordán" }, geometry: { type: "Point", coordinates: [35.57, 32.42] } }]) },
+    layout: { "text-field": ["get", "n"], "text-font": ["Noto Sans Italic"], "text-size": 12, "text-letter-spacing": .08 },
+    paint: { "text-color": "#24606b", "text-halo-color": "rgba(170,205,210,.7)", "text-halo-width": 1 } });
+
+  const el = document.createElement("div"); el.className = "pin";
+  pin = new maplibregl.Marker({ element: el }).setLngLat(byId.af2161c.lonlat).addTo(map);
+  document.querySelectorAll(".maplibregl-compact-show").forEach(e => e.classList.remove("maplibregl-compact-show"));
+  setState(current);
+});
+
+/* animated route dash */
+const dashSeq = [[0,4,3],[.5,4,2.5],[1,4,2],[1.5,4,1.5],[2,4,1],[2.5,4,.5],[3,4,0],[0,.5,3,3.5],[0,1,3,3],[0,1.5,3,2.5],[0,2,3,2],[0,2.5,3,1.5],[0,3,3,1],[0,3.5,3,.5]];
+let dashStep = 0;
+setInterval(() => { if (map.getLayer("route-line")) { dashStep = (dashStep + 1) % dashSeq.length; map.setPaintProperty("route-line", "line-dasharray", dashSeq[dashStep]); } }, 90);
+
+function showScene(on) {
+  const t = { duration: 900 };
+  for (const [layer, prop, v] of [["area-fill", "fill-opacity", .2], ["area-glow", "line-opacity", .55], ["area-name", "text-opacity", 1],
+    ["route-line", "line-opacity", .95], ["stop-dot", "circle-opacity", 1], ["stop-dot", "circle-stroke-opacity", 1], ["stop-n", "text-opacity", 1]]) {
+    map.setPaintProperty(layer, prop + "-transition", t);
+    map.setPaintProperty(layer, prop, on ? v : 0);
+  }
+}
+
+const sheet = document.getElementById("sheet"), note = document.getElementById("mapnote"), era = document.getElementById("era");
+let current = "ready", timer;
+function setState(s) {
+  current = s; clearTimeout(timer);
+  document.querySelectorAll("[data-demo]").forEach(b => b.setAttribute("aria-pressed", b.dataset.demo === s));
+  sheet.dataset.state = s;
+  if (!map.loaded() && !map.getLayer("area-fill")) return;
+  const upd = document.getElementById("upd");
+  if (s === "loading") {
+    showScene(false); note.classList.add("on"); era.style.opacity = .0;
+    upd.disabled = true;
+    map.jumpTo({ center: byId.af2161c.lonlat, zoom: 8.2, pitch: 0, bearing: 0 });
+    timer = setTimeout(() => setState("ready"), 4200);
+  } else if (s === "updating") {
+    upd.disabled = true; note.classList.add("on"); note.lastChild.textContent = " Aktualizujem mapu obdobia…";
+    timer = setTimeout(() => { note.lastChild.textContent = " Pripravujem mapu obdobia…"; setState("ready"); }, 4200);
+  } else {
+    upd.disabled = false; note.classList.remove("on"); era.style.opacity = 1; era.style.transition = "opacity .6s";
+    showScene(true);
+    map.flyTo({ center: [35.5, 32.62], zoom: 7.35, pitch: 48, bearing: -12, duration: 2600, essential: true });
+  }
+}
+document.querySelectorAll("[data-demo]").forEach(b => b.addEventListener("click", () => setState(b.dataset.demo)));
+document.getElementById("upd").addEventListener("click", () => setState("updating"));
+document.getElementById("full").addEventListener("click", () => {
+  document.body.classList.toggle("fullmap");
+  document.getElementById("full").textContent = document.body.classList.contains("fullmap") ? "✕" : "⤢";
+  setTimeout(() => map.resize(), 50);
+});
+</script>
+</body>
+</html>

@@ -49,6 +49,9 @@ paths:
   A raise is a local DELTA measured with the SAME wasm-opt as the base it is added to (dev2 has trunk's
   `~/.cache/trunk/wasm-opt-version_123` and an npm binaryen 132; the two differ by ~17 kB raw on the same
   wasm) — #852 C4 measured both: name the version in the commit.
+  **Keep ≥ 3 kB brotli headroom** (#1089): `brotli -q 11` swings by kB between near-identical wasms
+  (one changed string: raw −241, gz −8, br +2 884), so a raise of measurement + 500 B br fails the next
+  build; raw + 2 000 and gz + 1 000 move with the code.
 - **Timing:** `@perf-phone` never runs per PR: `chromium` excludes it and its own `perf-phone`
   project exists only with `PERF_BASE_URL` set. `--retries=0`, a retry could pass a missed budget.
   `ui-perf.yml` measures a running instance on demand: after a payload or console release, SNV

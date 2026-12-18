@@ -708,6 +708,9 @@ mod stream_preset_entities;
 pub use stream_preset_entities::{stream_preset, stream_preset_scene};
 /// #852 C3-persist: the guest transcript store (`entities/listen_transcript.rs`).
 pub mod listen_transcript;
+/// #1089: place stories and their AI call log.
+pub mod place_ai_call;
+pub mod place_story;
 /// #1080: talk summaries (`entities/talk_summary.rs`).
 pub mod talk_summary;
 

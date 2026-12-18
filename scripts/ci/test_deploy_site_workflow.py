@@ -48,6 +48,7 @@ SNV_STEPS = [
     "Configure listening transcription",
     "Configure local HTTPS",
     "Install yt-dlp for talk summaries (#1080)",
+    "Configure Study place stories (#1089)",
     "Swap staged binaries and restart service",
     "Verify deployment",
     "Post-deploy smoke test",

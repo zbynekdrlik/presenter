@@ -1,0 +1,122 @@
+{
+  "version": 8,
+  "name": "presenter-era",
+  "glyphs": "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf",
+  "sources": {
+    "omt": {
+      "type": "vector",
+      "url": "https://tiles.openfreemap.org/planet",
+      "attribution": "© OpenStreetMap · OpenFreeMap"
+    },
+    "shade": {
+      "type": "raster-dem",
+      "tiles": [
+        "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png"
+      ],
+      "encoding": "terrarium",
+      "tileSize": 256,
+      "maxzoom": 12,
+      "attribution": "Terén: AWS Terrain Tiles"
+    }
+  },
+  "layers": [
+    {
+      "id": "bg",
+      "type": "background",
+      "paint": {
+        "background-color": "#e7dcc4"
+      }
+    },
+    {
+      "id": "desert",
+      "type": "fill",
+      "source": "omt",
+      "source-layer": "landcover",
+      "filter": [
+        "in",
+        "class",
+        "sand",
+        "rock"
+      ],
+      "paint": {
+        "fill-color": "#e3cfa3",
+        "fill-opacity": 0.6
+      }
+    },
+    {
+      "id": "green",
+      "type": "fill",
+      "source": "omt",
+      "source-layer": "landcover",
+      "filter": [
+        "in",
+        "class",
+        "wood",
+        "grass",
+        "farmland"
+      ],
+      "paint": {
+        "fill-color": "#cfd3a4",
+        "fill-opacity": 0.35
+      }
+    },
+    {
+      "id": "hill",
+      "type": "hillshade",
+      "source": "shade",
+      "paint": {
+        "hillshade-shadow-color": "#5b4a30",
+        "hillshade-highlight-color": "#fff8e6",
+        "hillshade-accent-color": "#7a6545",
+        "hillshade-exaggeration": 0.55
+      }
+    },
+    {
+      "id": "water",
+      "type": "fill",
+      "source": "omt",
+      "source-layer": "water",
+      "paint": {
+        "fill-color": "#8fbcc4"
+      }
+    },
+    {
+      "id": "water-edge",
+      "type": "line",
+      "source": "omt",
+      "source-layer": "water",
+      "paint": {
+        "line-color": "#5f97a3",
+        "line-width": 1.2,
+        "line-blur": 1
+      }
+    },
+    {
+      "id": "rivers",
+      "type": "line",
+      "source": "omt",
+      "source-layer": "waterway",
+      "filter": [
+        "in",
+        "class",
+        "river"
+      ],
+      "paint": {
+        "line-color": "#6aa3ae",
+        "line-width": [
+          "interpolate",
+          [
+            "linear"
+          ],
+          [
+            "zoom"
+          ],
+          6,
+          0.8,
+          10,
+          2.2
+        ]
+      }
+    }
+  ]
+}

@@ -86,6 +86,7 @@ mod stage_text_mode;
 // `pub` re-export below: `StartupMode` is consumed by the `main.rs` binary
 // crate (gates the post-bind Android launch) and by `ServerConfig`, so a
 // `pub fn startup_mode()` must return a `pub` type — see startup_mode.rs (#771).
+pub(crate) mod place_story;
 pub mod startup_mode;
 mod stream;
 pub(crate) mod stream_assets;

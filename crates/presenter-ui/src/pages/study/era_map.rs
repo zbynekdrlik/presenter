@@ -1,0 +1,429 @@
+//! The place sheet's era map (#1089, mockup `docs/mockups/study-places-v2.html`):
+//! MapLibre GL JS 5.24.1, served by the server from `/ui/study/map/` and loaded
+//! only when a sheet first shows a map, so the wasm carries none of it. The
+//! base is `era-style.json` (land, water, rivers and 3D terrain: no modern
+//! name, road or border; a shaded relief, no 3D terrain: its depth read-backs
+//! put "GPU stall due to ReadPixels" warnings in the console). Once the AI's scene of the chapter is stored, its
+//! areas (translucent, a blurred edge: the borders are approximate), routes
+//! (dashed, numbered stops) and points are drawn over it and the map flies to
+//! them; the tapped place is a pulsing pin. Every text is a GeoJSON property
+//! (data), never HTML.
+//!
+//! The container's `data-map-state` (`loading|ready|error|unsupported`) and
+//! `data-scene-drawn` are the spec's settle markers.
+
+use js_sys::{Function, Object, Promise, Reflect, JSON};
+use leptos::html::Div;
+use leptos::prelude::*;
+use presenter_core::bible::place_story::PlaceScene;
+use serde_json::{json, Value};
+use wasm_bindgen::prelude::*;
+use wasm_bindgen::JsCast;
+use wasm_bindgen_futures::JsFuture;
+
+use crate::state::study_place_story::{empty_scene_data, scene_bounds, scene_data, SceneData};
+use crate::utils::window::window;
+
+const MAPLIBRE_JS: &str = "/ui/study/map/maplibre-gl.js";
+const MAPLIBRE_CSS: &str = "/ui/study/map/maplibre-gl.css";
+const STYLE: &str = "/ui/study/map/era-style.json";
+/// The region the map opens on when the place has no location.
+const REGION: ([f64; 2], f64) = ([35.45, 32.55], 6.6);
+const SOURCES: [&str; 5] = ["areas", "labels", "routes", "stops", "points"];
+
+#[wasm_bindgen]
+extern "C" {
+    type MlMap;
+    type MlSource;
+    type MlControl;
+    type MlMarker;
+
+    #[wasm_bindgen(catch, constructor, js_namespace = maplibregl, js_class = "Map")]
+    fn new_map(options: &JsValue) -> Result<MlMap, JsValue>;
+    #[wasm_bindgen(method)]
+    fn on(this: &MlMap, event: &str, listener: &Function);
+    #[wasm_bindgen(method, js_name = addControl)]
+    fn add_control(this: &MlMap, control: &MlControl, position: &str);
+    #[wasm_bindgen(catch, method, js_name = addSource)]
+    fn add_source(this: &MlMap, id: &str, source: &JsValue) -> Result<(), JsValue>;
+    #[wasm_bindgen(catch, method, js_name = addLayer)]
+    fn add_layer(this: &MlMap, layer: &JsValue) -> Result<(), JsValue>;
+    #[wasm_bindgen(method, js_name = getSource)]
+    fn get_source(this: &MlMap, id: &str) -> Option<MlSource>;
+    #[wasm_bindgen(method, js_name = setData)]
+    fn set_data(this: &MlSource, data: &JsValue);
+    #[wasm_bindgen(method, js_name = fitBounds)]
+    fn fit_bounds(this: &MlMap, bounds: &JsValue, options: &JsValue);
+    #[wasm_bindgen(method)]
+    fn resize(this: &MlMap);
+    #[wasm_bindgen(method)]
+    fn remove(this: &MlMap);
+
+    #[wasm_bindgen(constructor, js_namespace = maplibregl, js_class = "NavigationControl")]
+    fn new_navigation(options: &JsValue) -> MlControl;
+    #[wasm_bindgen(constructor, js_namespace = maplibregl, js_class = "AttributionControl")]
+    fn new_attribution(options: &JsValue) -> MlControl;
+    #[wasm_bindgen(constructor, js_namespace = maplibregl, js_class = "Marker")]
+    fn new_marker(options: &JsValue) -> MlMarker;
+    #[wasm_bindgen(method, js_name = setLngLat)]
+    fn set_lng_lat(this: &MlMarker, lnglat: &JsValue) -> MlMarker;
+    #[wasm_bindgen(method, js_name = addTo)]
+    fn add_to(this: &MlMarker, map: &MlMap) -> MlMarker;
+}
+
+/// A serde value as a JS value (plain data only).
+fn js(value: &Value) -> JsValue {
+    JSON::parse(&value.to_string()).unwrap_or(JsValue::NULL)
+}
+
+fn maplibre_loaded() -> bool {
+    Reflect::get(&window(), &JsValue::from_str("maplibregl"))
+        .map(|value| !value.is_undefined())
+        .unwrap_or(false)
+}
+
+/// The map needs WebGL2 (every current phone has it). Probed once per page:
+/// each probe holds a WebGL context, and Chrome warns after ~16.
+fn webgl2() -> bool {
+    static PROBED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *PROBED.get_or_init(probe_webgl2)
+}
+
+fn probe_webgl2() -> bool {
+    window()
+        .document()
+        .and_then(|document| document.create_element("canvas").ok())
+        .and_then(|canvas| canvas.dyn_into::<web_sys::HtmlCanvasElement>().ok())
+        .and_then(|canvas| canvas.get_context("webgl2").ok().flatten())
+        .is_some()
+}
+
+/// The stylesheet and the script, each added to the page once.
+async fn load_maplibre() -> Result<(), String> {
+    if maplibre_loaded() {
+        return Ok(());
+    }
+    let failed = || "Mapu sa nepodarilo načítať.".to_string();
+    let document = window().document().ok_or_else(failed)?;
+    let head = document.head().ok_or_else(failed)?;
+    if document
+        .query_selector("link[data-role=\"maplibre-css\"]")
+        .ok()
+        .flatten()
+        .is_none()
+    {
+        let link = document.create_element("link").map_err(|_| failed())?;
+        let _ = link.set_attribute("rel", "stylesheet");
+        let _ = link.set_attribute("href", MAPLIBRE_CSS);
+        let _ = link.set_attribute("data-role", "maplibre-css");
+        head.append_child(&link).map_err(|_| failed())?;
+    }
+    let script = match document
+        .query_selector("script[data-role=\"maplibre-js\"]")
+        .ok()
+        .flatten()
+    {
+        Some(script) => script,
+        None => {
+            let script = document.create_element("script").map_err(|_| failed())?;
+            let _ = script.set_attribute("src", MAPLIBRE_JS);
+            let _ = script.set_attribute("data-role", "maplibre-js");
+            head.append_child(&script).map_err(|_| failed())?;
+            script
+        }
+    };
+    let loaded = Promise::new(&mut |resolve, reject| {
+        let _ = script.add_event_listener_with_callback("load", &resolve);
+        let _ = script.add_event_listener_with_callback("error", &reject);
+    });
+    // A script that finished between the check and the listener: no event.
+    if !maplibre_loaded() && JsFuture::from(loaded).await.is_err() {
+        // A failed script fires no event again: the next sheet adds a new one.
+        script.remove();
+        return Err(failed());
+    }
+    if maplibre_loaded() {
+        Ok(())
+    } else {
+        Err(failed())
+    }
+}
+
+/// The overlay's layers over the base style (mockup values).
+fn overlay_layers() -> Vec<Value> {
+    let halo = "rgba(244,234,210,0.95)";
+    vec![
+        json!({ "id": "era-area-fill", "type": "fill", "source": "era-areas",
+                "paint": { "fill-color": ["get", "colour"], "fill-opacity": 0.2 } }),
+        json!({ "id": "era-area-glow", "type": "line", "source": "era-areas",
+                "paint": { "line-color": ["get", "colour"], "line-width": 10, "line-blur": 9, "line-opacity": 0.55 } }),
+        json!({ "id": "era-route", "type": "line", "source": "era-routes", "layout": { "line-cap": "round" },
+                "paint": { "line-color": "#7c2d12", "line-width": 3, "line-dasharray": [2, 2] } }),
+        json!({ "id": "era-point-dot", "type": "circle", "source": "era-points",
+                "paint": { "circle-radius": 4, "circle-color": "#3b2a14", "circle-stroke-color": "#f4ead2", "circle-stroke-width": 1.5 } }),
+        json!({ "id": "era-stop-dot", "type": "circle", "source": "era-stops",
+                "paint": { "circle-radius": 9, "circle-color": "#7c2d12", "circle-stroke-color": "#fff7ed", "circle-stroke-width": 2 } }),
+        json!({ "id": "era-area-name", "type": "symbol", "source": "era-labels",
+                "layout": { "text-field": ["format", ["get", "name"], {}, "\n", {}, ["get", "sub"],
+                                           { "font-scale": 0.8, "text-font": ["literal", ["Noto Sans Regular"]] }],
+                            "text-font": ["Noto Sans Italic"], "text-size": 12.5, "text-letter-spacing": 0.12,
+                            "text-max-width": 9, "text-line-height": 1.25 },
+                "paint": { "text-color": ["get", "colour"], "text-halo-color": "rgba(240,230,205,0.9)", "text-halo-width": 1.6 } }),
+        json!({ "id": "era-point-name", "type": "symbol", "source": "era-points",
+                "layout": { "text-field": ["get", "name"], "text-font": ["Noto Sans Italic"], "text-size": 12,
+                            "text-offset": [0, 0.9], "text-anchor": "top" },
+                "paint": { "text-color": "#2b1d0c", "text-halo-color": halo, "text-halo-width": 1.6 } }),
+        json!({ "id": "era-stop-n", "type": "symbol", "source": "era-stops",
+                "layout": { "text-field": ["get", "n"], "text-font": ["Noto Sans Bold"], "text-size": 11, "text-allow-overlap": true },
+                "paint": { "text-color": "#fff7ed" } }),
+        json!({ "id": "era-stop-name", "type": "symbol", "source": "era-stops",
+                "layout": { "text-field": ["get", "name"], "text-font": ["Noto Sans Regular"], "text-size": 12.5,
+                            "text-offset": [0, 1.2], "text-anchor": "top" },
+                "paint": { "text-color": "#2b1d0c", "text-halo-color": halo, "text-halo-width": 1.6 } }),
+        json!({ "id": "era-place-name", "type": "symbol", "source": "era-place",
+                "layout": { "text-field": ["get", "name"], "text-font": ["Noto Sans Bold"], "text-size": 15,
+                            "text-offset": [0, 1.3], "text-anchor": "top", "text-allow-overlap": true },
+                "paint": { "text-color": "#7c2d12", "text-halo-color": "rgba(255,247,237,0.95)", "text-halo-width": 2 } }),
+    ]
+}
+
+fn data_of(data: &SceneData, name: &str) -> Value {
+    match name {
+        "areas" => data.areas.clone(),
+        "labels" => data.labels.clone(),
+        "routes" => data.routes.clone(),
+        "stops" => data.stops.clone(),
+        _ => data.points.clone(),
+    }
+}
+
+/// A JS object the map keeps until the sheet goes.
+type Held<T> = StoredValue<Option<T>, LocalStorage>;
+
+/// What the map shows of the tapped place.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct EraPlace {
+    pub name: String,
+    pub lonlat: Option<[f64; 2]>,
+}
+
+/// The overlay on a loaded map: the sources, the layers, the pin.
+fn add_overlay(map: &MlMap, place: &EraPlace) -> Result<(), JsValue> {
+    let empty = empty_scene_data();
+    for name in SOURCES {
+        map.add_source(
+            &format!("era-{name}"),
+            &js(&json!({ "type": "geojson", "data": data_of(&empty, name) })),
+        )?;
+    }
+    let pinned: Vec<Value> = place
+        .lonlat
+        .map(|lonlat| {
+            json!({ "type": "Feature", "properties": { "name": place.name },
+                    "geometry": { "type": "Point", "coordinates": lonlat } })
+        })
+        .into_iter()
+        .collect();
+    map.add_source(
+        "era-place",
+        &js(&json!({ "type": "geojson", "data": { "type": "FeatureCollection", "features": pinned } })),
+    )?;
+    for layer in overlay_layers() {
+        map.add_layer(&js(&layer))?;
+    }
+    if let Some(lonlat) = place.lonlat {
+        let document = window()
+            .document()
+            .ok_or_else(|| JsValue::from_str("no document"))?;
+        let pin = document.create_element("div")?;
+        pin.set_class_name("study-era-pin");
+        let _ = pin.set_attribute("aria-hidden", "true");
+        let options = Object::new();
+        let _ = Reflect::set(&options, &JsValue::from_str("element"), &pin);
+        MlMarker::new_marker(&options)
+            .set_lng_lat(&js(&json!(lonlat)))
+            .add_to(map);
+    }
+    Ok(())
+}
+
+/// Draw `scene` (or none) and fly to it.
+fn show_scene(
+    map: &MlMap,
+    element: &web_sys::HtmlElement,
+    scene: Option<&PlaceScene>,
+    place: Option<[f64; 2]>,
+) {
+    let data = scene.map_or_else(empty_scene_data, scene_data);
+    for name in SOURCES {
+        if let Some(source) = map.get_source(&format!("era-{name}")) {
+            source.set_data(&js(&data_of(&data, name)));
+        }
+    }
+    let _ = element.set_attribute(
+        "data-scene-drawn",
+        if scene.is_some() { "true" } else { "false" },
+    );
+    if let Some(bounds) = scene_bounds(scene, place) {
+        map.fit_bounds(
+            &js(&json!(bounds)),
+            &js(&json!({ "padding": 32, "pitch": 45, "bearing": -10, "maxZoom": 9, "duration": 1800 })),
+        );
+    }
+}
+
+/// The era map; removed with the sheet. `scene` = the stored scene (none
+/// while it is made), `full` = the full-screen view (the map then resizes).
+#[component]
+pub(super) fn EraMap(
+    place: EraPlace,
+    #[prop(into)] scene: Signal<Option<PlaceScene>>,
+    #[prop(into)] full: Signal<bool>,
+) -> impl IntoView {
+    let node = NodeRef::<Div>::new();
+    let held: StoredValue<Option<MlMap>, LocalStorage> = StoredValue::new_local(None);
+    let ready = RwSignal::new(false);
+    let message = RwSignal::new(None::<&'static str>);
+    let listener: Held<Closure<dyn FnMut()>> = StoredValue::new_local(None);
+    let errors: Held<Closure<dyn FnMut(JsValue)>> = StoredValue::new_local(None);
+    let lonlat = place.lonlat;
+    Effect::new(move |done: Option<bool>| {
+        if done == Some(true) {
+            return true;
+        }
+        let Some(element) = node.get() else {
+            return false;
+        };
+        let place = place.clone();
+        leptos::task::spawn_local(async move {
+            if !webgl2() {
+                let _ = element.set_attribute("data-map-state", "unsupported");
+                let _ = message.try_set(Some("Mapa potrebuje novší prehliadač"));
+                return;
+            }
+            if let Err(err) = load_maplibre().await {
+                leptos::logging::log!("study era map: {err}");
+                let _ = element.set_attribute("data-map-state", "error");
+                let _ = message.try_set(Some("Mapu sa nepodarilo načítať."));
+                return;
+            }
+            if !element.is_connected() {
+                return;
+            }
+            let (center, zoom) = place.lonlat.map_or(REGION, |lonlat| (lonlat, 8.0));
+            let options = json!({
+                "container": Value::Null, "style": STYLE, "center": center, "zoom": zoom,
+                "attributionControl": false, "maxPitch": 70
+            });
+            let options = js(&options);
+            let _ = Reflect::set(&options, &JsValue::from_str("container"), &element);
+            let map = match MlMap::new_map(&options) {
+                Ok(map) => map,
+                Err(err) => {
+                    leptos::logging::log!("study era map: {err:?}");
+                    let _ = element.set_attribute("data-map-state", "error");
+                    let _ = message.try_set(Some("Mapu sa nepodarilo zobraziť."));
+                    return;
+                }
+            };
+            map.add_control(
+                &MlControl::new_navigation(&js(
+                    &json!({ "visualizePitch": true, "showZoom": false }),
+                )),
+                "bottom-right",
+            );
+            map.add_control(
+                &MlControl::new_attribution(&js(&json!({ "compact": true }))),
+                "bottom-left",
+            );
+            let on_load = {
+                let element = element.clone();
+                Closure::<dyn FnMut()>::new(move || {
+                    let drawn =
+                        held.with_value(|map| map.as_ref().map(|map| add_overlay(map, &place)));
+                    match drawn {
+                        Some(Ok(())) => {
+                            if let Ok(shown) =
+                                element.query_selector_all(".maplibregl-compact-show")
+                            {
+                                for at in 0..shown.length() {
+                                    if let Some(item) = shown
+                                        .item(at)
+                                        .and_then(|n| n.dyn_into::<web_sys::Element>().ok())
+                                    {
+                                        let _ =
+                                            item.class_list().remove_1("maplibregl-compact-show");
+                                    }
+                                }
+                            }
+                            let _ = element.set_attribute("data-map-state", "ready");
+                            let _ = ready.try_set(true);
+                        }
+                        Some(Err(err)) => {
+                            leptos::logging::log!("study era map overlay: {err:?}");
+                            let _ = element.set_attribute("data-map-state", "error");
+                        }
+                        None => {}
+                    }
+                })
+            };
+            map.on("load", on_load.as_ref().unchecked_ref());
+            // Without a listener MapLibre writes every failed tile to the
+            // console as an error; a missing tile is a gap, not a fault.
+            let on_error = Closure::<dyn FnMut(JsValue)>::new(|event: JsValue| {
+                let detail = Reflect::get(&event, &JsValue::from_str("error"))
+                    .ok()
+                    .and_then(|error| Reflect::get(&error, &JsValue::from_str("message")).ok())
+                    .and_then(|message| message.as_string())
+                    .unwrap_or_default();
+                leptos::logging::log!("study era map: {detail}");
+            });
+            map.on("error", on_error.as_ref().unchecked_ref());
+            let _ = errors.try_set_value(Some(on_error));
+            let _ = listener.try_set_value(Some(on_load));
+            let _ = held.try_set_value(Some(map));
+        });
+        true
+    });
+    // The scene lands (or changes after an update) once the map is ready.
+    Effect::new(move |_| {
+        let scene = scene.get();
+        if !ready.get() {
+            return;
+        }
+        let Some(element) = node.get_untracked() else {
+            return;
+        };
+        held.with_value(|map| {
+            if let Some(map) = map {
+                show_scene(map, &element, scene.as_ref(), lonlat);
+            }
+        });
+    });
+    Effect::new(move |_| {
+        full.track();
+        if !ready.get_untracked() {
+            return;
+        }
+        leptos::task::spawn_local(async move {
+            // After the layout change of the full-screen class.
+            gloo_timers::future::TimeoutFuture::new(60).await;
+            let _ = held.try_with_value(|map| {
+                if let Some(map) = map {
+                    map.resize();
+                }
+            });
+        });
+    });
+    on_cleanup(move || {
+        if let Some(Some(map)) = held.try_update_value(Option::take) {
+            map.remove();
+        }
+        let _ = listener.try_update_value(Option::take);
+        let _ = errors.try_update_value(Option::take);
+    });
+    view! {
+        <div class="study-era-map__canvas" node_ref=node data-role="place-map-canvas" data-map-state="loading"></div>
+        {move || message.get().map(|text| view! { <p class="study-era-map__note" data-role="place-map-note">{text}</p> })}
+    }
+}

@@ -463,6 +463,16 @@ export async function startTestServer(
     // is empty anyway) unless the summary spec names its own fake.
     PRESENTER_TALK_STT_URL:
       process.env.PRESENTER_TALK_STT_URL ?? "http://127.0.0.1:9",
+    // #1089: no place stories (paid AI + web search) unless a spec turns them
+    // on with its own fake AI; YouTube oEmbed, Wikidata and Commons are dead
+    // loopbacks, so no spec ever reaches them.
+    PRESENTER_STUDY_PLACES_AI: process.env.PRESENTER_STUDY_PLACES_AI ?? "",
+    PRESENTER_STUDY_PLACES_OEMBED_URL:
+      process.env.PRESENTER_STUDY_PLACES_OEMBED_URL ?? "http://127.0.0.1:9/oembed",
+    PRESENTER_STUDY_PLACES_WIKIDATA_URL:
+      process.env.PRESENTER_STUDY_PLACES_WIKIDATA_URL ?? "http://127.0.0.1:9/wikidata",
+    PRESENTER_STUDY_PLACES_COMMONS_URL:
+      process.env.PRESENTER_STUDY_PLACES_COMMONS_URL ?? "http://127.0.0.1:9/commons",
     // #1011: no local HTTPS unless a spec asks for it, NEVER a DNS token, and
     // a dead loopback as the certificate authority, so no spec ever reaches
     // Let's Encrypt or Cloudflare.

@@ -16,7 +16,7 @@ use crate::state::study_places::Numbering;
 use crate::state::AppState;
 
 /// (book, code, number, verses per chapter).
-type Book = (&'static str, &'static str, u16, Vec<u16>);
+pub(super) type Book = (&'static str, &'static str, u16, Vec<u16>);
 
 /// Psalms 1-60: only Psalm 60 differs (its title is two SEB verses).
 fn psalms(sixty: u16) -> Book {
@@ -25,16 +25,16 @@ fn psalms(sixty: u16) -> Book {
     ("Psalms", "PSA", 19, chapters)
 }
 
-fn kjv() -> Vec<Book> {
+pub(super) fn kjv() -> Vec<Book> {
     vec![("Joel", "JOL", 29, vec![20, 32, 21]), psalms(12)]
 }
 
 /// The SEB's counts of the same chapters.
-fn seb() -> Vec<Book> {
+pub(super) fn seb() -> Vec<Book> {
     vec![("Joel", "JOL", 29, vec![20, 27, 5, 21]), psalms(14)]
 }
 
-async fn seed(state: &AppState, code: &str, language: &str, books: Vec<Book>) {
+pub(super) async fn seed(state: &AppState, code: &str, language: &str, books: Vec<Book>) {
     let translation = BibleTranslation::new(code, code, language);
     let mut passages = Vec::new();
     for (book, book_code, number, chapters) in books {

@@ -60,6 +60,8 @@ pub(crate) struct BibleManager {
     pub(crate) study_audio: Arc<crate::study_audio::StudyAudio>,
     /// #1080: the summaries of recorded talks (settings + one job at a time).
     pub(crate) talk: Arc<crate::talk_summary::TalkSummaries>,
+    /// #1089: the place stories of the study reader (settings + jobs).
+    pub(crate) stories: Arc<crate::place_story::PlaceStories>,
     /// Test-only ingestion override (swaps the real ingestion service).
     #[cfg(test)]
     pub(crate) ingestion_override: Option<Arc<dyn super::seed::TestBibleIngestion + Send + Sync>>,
@@ -83,6 +85,7 @@ impl BibleManager {
             preferences_write: Arc::new(Mutex::new(())),
             study_audio: Arc::new(crate::study_audio::StudyAudio::from_env()),
             talk: Arc::new(crate::talk_summary::TalkSummaries::from_env()),
+            stories: Arc::new(crate::place_story::PlaceStories::from_env()),
             #[cfg(test)]
             ingestion_override: None,
         }

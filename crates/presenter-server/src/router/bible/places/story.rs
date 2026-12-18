@@ -1,0 +1,179 @@
+//! #1089: the place stories of the study reader's place sheet.
+//! - `GET /bible/study/places/{id}/article` = the place's stored article;
+//! - `GET /bible/study/places/{id}/scene?book=MAT&chapter=4&translation=slk-seb`
+//!   = the era scene of that chapter (stored under its KJV chapter);
+//! - `POST` on either starts it (`?update=1` remakes a stored one) and
+//!   answers at once; the page polls the GET. 404 unknown place / book,
+//!   409 this site makes no stories, 429 the day's cap of paid calls.
+//!
+//! The GETs are also what the other site asks before it pays (`peer.rs`).
+
+use axum::extract::{Path, Query, State};
+use axum::http::StatusCode;
+use axum::routing::get;
+use axum::{Json, Router};
+use presenter_core::bible::canonical_book_by_code;
+use presenter_core::bible::place_story::StoryKey;
+use serde::Deserialize;
+use tracing::instrument;
+
+use super::super::super::AppError;
+use crate::place_story::StoryRefusal;
+use crate::state::place_story::{StoryRequest, StoryView};
+use crate::state::study_places::{self, Numbering};
+use crate::state::AppState;
+
+/// At most this many places go into a scene's prompt.
+const SCENE_PLACES: usize = 40;
+
+pub(crate) fn routes() -> Router<AppState> {
+    Router::new()
+        .route(
+            "/bible/study/places/{id}/article",
+            get(article).post(start_article),
+        )
+        .route(
+            "/bible/study/places/{id}/scene",
+            get(scene).post(start_scene),
+        )
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct UpdateQuery {
+    #[serde(default)]
+    update: Option<String>,
+}
+
+impl UpdateQuery {
+    fn update(&self) -> bool {
+        matches!(self.update.as_deref(), Some("1" | "true"))
+    }
+}
+
+#[derive(Debug, Deserialize)]
+struct SceneQuery {
+    book: String,
+    chapter: u16,
+    /// The translation being read; none = KJV numbers.
+    #[serde(default)]
+    translation: Option<String>,
+    #[serde(default)]
+    update: Option<String>,
+}
+
+fn place(id: &str) -> Result<&'static presenter_core::bible::places::PlaceRecord, AppError> {
+    study_places::place(id).ok_or_else(|| AppError::not_found("Miesto neexistuje"))
+}
+
+fn refusal(err: anyhow::Error) -> AppError {
+    match err.downcast_ref::<StoryRefusal>() {
+        Some(refusal @ StoryRefusal::Off) => {
+            AppError::new(StatusCode::CONFLICT, anyhow::anyhow!(refusal.to_string()))
+        }
+        Some(refusal @ StoryRefusal::DailyCap(_)) => AppError::new(
+            StatusCode::TOO_MANY_REQUESTS,
+            anyhow::anyhow!(refusal.to_string()),
+        ),
+        None => AppError::from(err),
+    }
+}
+
+#[instrument(skip(state))]
+async fn article(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<Json<StoryView>, AppError> {
+    place(&id)?;
+    let key = StoryKey::Article { place_id: id };
+    Ok(Json(state.place_story_view(&key).await?))
+}
+
+#[instrument(skip(state))]
+async fn start_article(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Query(query): Query<UpdateQuery>,
+) -> Result<Json<StoryView>, AppError> {
+    let place = place(&id)?;
+    let settings = ai_settings(&state).await?;
+    let request = StoryRequest::Article { place };
+    state
+        .start_place_story(request, query.update(), settings)
+        .await
+        .map(Json)
+        .map_err(refusal)
+}
+
+/// The scene's key: the chapter in KJV numbering.
+async fn scene_key(state: &AppState, query: &SceneQuery) -> Result<(String, u16), AppError> {
+    let book = canonical_book_by_code(&query.book)
+        .ok_or_else(|| AppError::not_found("Kniha neexistuje"))?
+        .code
+        .to_string();
+    if query.chapter == 0 {
+        return Err(AppError::not_found("Kapitola neexistuje"));
+    }
+    let numbering = match query.translation.as_deref() {
+        Some(translation) => Numbering::load(state, translation).await?,
+        None => None,
+    };
+    let chapter = numbering.map_or(query.chapter, |numbering| {
+        numbering.kjv_place(&book, (query.chapter, 1)).0
+    });
+    Ok((book, chapter))
+}
+
+#[instrument(skip(state))]
+async fn scene(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Query(query): Query<SceneQuery>,
+) -> Result<Json<StoryView>, AppError> {
+    place(&id)?;
+    let (book, chapter) = scene_key(&state, &query).await?;
+    let key = StoryKey::Scene { book, chapter };
+    Ok(Json(state.place_story_view(&key).await?))
+}
+
+#[instrument(skip(state))]
+async fn start_scene(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Query(query): Query<SceneQuery>,
+) -> Result<Json<StoryView>, AppError> {
+    let tapped = place(&id)?;
+    let (book, chapter) = scene_key(&state, &query).await?;
+    let mut places: Vec<(String, String, [f64; 2])> = study_places::place_index()
+        .chapter_places(&book, chapter, SCENE_PLACES)
+        .into_iter()
+        .filter_map(|place| Some((place.id.clone(), place.name.clone(), place.lonlat?)))
+        .collect();
+    if let Some(lonlat) = tapped.lonlat {
+        if !places.iter().any(|(id, _, _)| *id == tapped.id) {
+            places.push((tapped.id.clone(), tapped.name.clone(), lonlat));
+        }
+    }
+    let settings = ai_settings(&state).await?;
+    let update = matches!(query.update.as_deref(), Some("1" | "true"));
+    let request = StoryRequest::Scene {
+        book,
+        chapter,
+        places,
+        tapped,
+    };
+    state
+        .start_place_story(request, update, settings)
+        .await
+        .map(Json)
+        .map_err(refusal)
+}
+
+/// The AI backend, read only where this site makes stories.
+async fn ai_settings(state: &AppState) -> Result<Option<crate::ai::AiSettings>, AppError> {
+    if !state.place_stories_enabled() {
+        return Ok(None);
+    }
+    Ok(Some(
+        crate::router::ai::resolve_effective_settings(state).await?,
+    ))
+}

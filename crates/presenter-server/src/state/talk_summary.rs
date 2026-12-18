@@ -240,7 +240,7 @@ impl AppState {
 }
 
 /// Today's start in the server's local time (the daily cap's day).
-fn local_midnight() -> chrono::DateTime<chrono::FixedOffset> {
+pub(crate) fn local_midnight() -> chrono::DateTime<chrono::FixedOffset> {
     let now = chrono::Local::now();
     now.date_naive()
         .and_hms_opt(0, 0, 0)

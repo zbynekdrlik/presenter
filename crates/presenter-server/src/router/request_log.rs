@@ -174,6 +174,7 @@ pub(super) fn is_quiet_request(method: &Method, path: &str) -> bool {
 /// DELETE (create, edit, remove), and those stay logged. A running talk
 /// summary (#1080) is re-read every 3 s by the Study page until it ends
 /// (`/study/talk-summaries/{id}`); its POST (a person's start) stays logged.
+/// So is a place story being made (#1089, `is_place_story_poll`).
 pub(super) fn is_quiet_get_path(path: &str) -> bool {
     const POLLED_GETS: [&str; 8] = [
         "/bible/presentations",
@@ -189,6 +190,22 @@ pub(super) fn is_quiet_get_path(path: &str) -> bool {
         || path
             .strip_prefix("/study/talk-summaries/")
             .is_some_and(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()))
+        || is_place_story_poll(path)
+}
+
+/// #1089: the place sheet re-reads a story while it is made (every 1.5–3 s):
+/// `/bible/study/places/{id}/article` and `…/scene` (its query is not in the
+/// path). The POST that starts one (a person's tap) stays logged.
+fn is_place_story_poll(path: &str) -> bool {
+    let Some(rest) = path.strip_prefix("/bible/study/places/") else {
+        return false;
+    };
+    let Some((id, story)) = rest.split_once('/') else {
+        return false;
+    };
+    !id.is_empty()
+        && id.bytes().all(|b| b.is_ascii_alphanumeric())
+        && matches!(story, "article" | "scene")
 }
 
 pub(super) fn request_fields<B>(request: &Request<B>) -> RequestFields {
@@ -378,6 +395,34 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn a_place_story_poll_is_quiet_but_its_start_and_the_place_are_logged() {
+        assert!(is_quiet_request(
+            &Method::GET,
+            "/bible/study/places/a0a52ec/article"
+        ));
+        assert!(is_quiet_request(
+            &Method::GET,
+            "/bible/study/places/a0a52ec/scene"
+        ));
+        assert!(!is_quiet_request(
+            &Method::POST,
+            "/bible/study/places/a0a52ec/article"
+        ));
+        assert!(!is_quiet_request(
+            &Method::GET,
+            "/bible/study/places/a0a52ec"
+        ));
+        assert!(!is_quiet_request(
+            &Method::GET,
+            "/bible/study/places/a0a52ec/other"
+        ));
+        assert!(!is_quiet_request(
+            &Method::GET,
+            "/bible/study/places//article"
+        ));
     }
 
     #[test]

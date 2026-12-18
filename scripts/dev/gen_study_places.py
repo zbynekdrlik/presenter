@@ -518,23 +518,115 @@ def translate(description: str, names: dict[str, str], own: tuple[str, str] = ("
     return None
 
 
+COMMONS_FILE = "https://commons.wikimedia.org/wiki/File:"
+# Wikimedia serves thumbnails at its standard widths only.
+THUMB_WIDTH = 500
+FULL_WIDTH = 1280
+MAX_PHOTOS = 4
+
+
 def photo(identification: dict) -> dict | None:
+    """The identification's own thumbnail, when its modern site has no
+    curated images (a Special:FilePath link at the standard widths)."""
     resolution = best_resolution(identification) or {}
     for holder in (resolution, identification):
         thumb = (holder.get("media") or {}).get("thumbnail") or {}
         url = thumb.get("credit_url", "")
-        prefix = "https://commons.wikimedia.org/wiki/File:"
-        if url.startswith(prefix) and thumb.get("credit"):
-            file = unquote(url[len(prefix):])
+        if url.startswith(COMMONS_FILE) and thumb.get("credit"):
+            file = quote(unquote(url[len(COMMONS_FILE):]).replace(" ", "_"))
+            path = "https://commons.wikimedia.org/wiki/Special:FilePath/" + file
             return {
-                "url": "https://commons.wikimedia.org/wiki/Special:FilePath/"
-                + quote(file.replace(" ", "_"))
-                + "?width=480",
+                "url": f"{path}?width={THUMB_WIDTH}",
+                "full": f"{path}?width={FULL_WIDTH}",
                 "page": url,
                 "credit": thumb["credit"],
+                "licence": "",
                 "caption": TAG.sub(lambda m: m.group(3), thumb.get("description", "")),
             }
     return None
+
+
+def licence_label(raw: str) -> str:
+    """`CC-BY-SA-4.0` → `CC BY-SA 4.0`; anything else as written."""
+    match = re.fullmatch(r"CC-([A-Z-]+?)-(\d(?:\.\d)?)", raw)
+    if match:
+        return f"CC {match.group(1)} {match.group(2)}"
+    return raw.replace("-", " ") if raw.upper().startswith("CC0") else raw
+
+
+class Media:
+    """OpenBible's modern sites and curated images (the same pinned commit as
+    ancient.jsonl): every photo of a place's identified site, its Wikidata id."""
+
+    def __init__(self, modern: dict[str, dict], images: dict[str, dict]):
+        self.modern = modern
+        self.images = images
+
+    def site(self, identification: dict) -> dict | None:
+        resolution = best_resolution(identification) or {}
+        for key in (resolution.get("modern_basis_id"), identification.get("id")):
+            if key and key in self.modern:
+                return self.modern[key]
+        return None
+
+    def photos(self, identification: dict) -> list[dict]:
+        site = self.site(identification)
+        media = (site or {}).get("media") or {}
+        ids = [(media.get("thumbnail") or {}).get("image_id")]
+        ids += [alt.get("image_id") for alt in media.get("alternate", [])]
+        found = []
+        for image_id in ids:
+            image = self.images.get(image_id or "")
+            if not image or not image.get("credit_url", "").startswith(COMMONS_FILE):
+                continue
+            found.append(self.image_row(image, site["id"]))
+            if len(found) == MAX_PHOTOS:
+                break
+        if not found:
+            single = photo(identification)
+            return [single] if single else []
+        return found
+
+    @staticmethod
+    def image_row(image: dict, site_id: str) -> dict:
+        pattern = image.get("thumbnail_url_pattern", "")
+        width = int(image.get("width") or 0)
+
+        def sized(px: int) -> str:
+            if not pattern or (width and width <= px):
+                return image["file_url"]
+            return pattern.replace("####", str(px))
+
+        description = image.get("descriptions", {}).get(site_id) or next(
+            iter(image.get("descriptions", {}).values()), ""
+        )
+        return {
+            "url": sized(THUMB_WIDTH),
+            "full": sized(FULL_WIDTH),
+            "page": image["credit_url"],
+            "credit": image.get("credit") or image.get("author", ""),
+            "licence": licence_label(image.get("license", "")),
+            "caption": TAG.sub(lambda m: m.group(3), description),
+        }
+
+    def wikidata(self, identification: dict) -> str | None:
+        site = self.site(identification) or {}
+        source = site.get("coordinates_source") or {}
+        if source.get("type") == "wikidata" and source.get("id"):
+            return source["id"]
+        for secondary in site.get("secondary_sources", []):
+            if secondary.get("type") == "wikidata" and secondary.get("id"):
+                return secondary["id"]
+        return None
+
+
+def load_media(path: Path = SOURCE) -> Media:
+    with zipfile.ZipFile(path) as archive:
+        def rows(name: str) -> dict[str, dict]:
+            lines = archive.read(name).decode("utf-8").splitlines()
+            return {row["id"]: row for row in (json.loads(line) for line in lines if line.strip())}
+
+        return Media(rows("modern.jsonl"), rows("image.jsonl"))
 
 
 def lonlat(resolution: dict) -> list[float]:
@@ -545,7 +637,9 @@ def lonlat(resolution: dict) -> list[float]:
 # ---------------------------------------------------------------- table
 
 
-def build(places: list[dict], kjv: dict, bibles: dict[str, dict], curated: dict) -> dict:
+def build(
+    places: list[dict], kjv: dict, bibles: dict[str, dict], curated: dict, media: Media | None = None
+) -> dict:
     index = StemIndex(bibles)
     rivals = Rivals(places)
     named: dict[str, dict] = {}
@@ -568,7 +662,7 @@ def build(places: list[dict], kjv: dict, bibles: dict[str, dict], curated: dict)
     names = {pid: entry["name"] for pid, entry in named.items() if entry["name"]}
     rows = []
     for pid, entry in sorted(named.items()):
-        row = place_row(entry["place"], entry["name"], entry["stems"], kjv, names)
+        row = place_row(entry["place"], entry["name"], entry["stems"], kjv, names, media)
         if row:
             rows.append(row)
     return {
@@ -716,7 +810,9 @@ def display_name(
     return re.sub(r"-[a-zá-ž]{1,3}$", "", best)  # Chadrach-u = Chadrach
 
 
-def place_row(place: dict, name: str | None, stems: set, kjv: dict, names: dict) -> dict | None:
+def place_row(
+    place: dict, name: str | None, stems: set, kjv: dict, names: dict, media: Media | None = None
+) -> dict | None:
     english = re.sub(r" \d+$", "", place["friendly_id"])
     en_forms = kjv_forms(place, kjv)
     free = sorted(stem for stem, exact in stems if not exact)
@@ -751,9 +847,13 @@ def place_row(place: dict, name: str | None, stems: set, kjv: dict, names: dict)
         modern = TAG.findall(resolution.get("description", ""))
         if modern and modern[0][0] == "modern" and proper_name(modern[0][2]):
             row["today"] = modern[0][2]
-        picture = photo(top)
-        if picture:
-            row["photo"] = picture
+        media = media or Media({}, {})
+        pictures = media.photos(top)
+        if pictures:
+            row["photos"] = pictures
+        wikidata = media.wikidata(top)
+        if wikidata:
+            row["wikidata"] = wikidata
     return row
 
 
@@ -792,7 +892,7 @@ def generate() -> str:
             raise GeneratorError(f"{path} missing: check out the private Bible modules (#859)")
         bibles[code] = mybible_chapters(path)
     curated = json.loads(CURATED.read_text(encoding="utf-8"))
-    table = build(load_places(), usfm_chapters(), bibles, curated)
+    table = build(load_places(), usfm_chapters(), bibles, curated, load_media())
     unnamed = unnamed_count(table)
     print(f"places: {len(table['places'])}, with no Slovak form: {unnamed} (floor {MAX_UNNAMED})")
     if unnamed > MAX_UNNAMED:

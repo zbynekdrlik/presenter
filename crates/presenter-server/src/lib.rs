@@ -94,6 +94,7 @@ mod log_budget;
 pub mod mock_integrations;
 mod osc;
 pub mod panic_policy;
+mod place_story;
 mod playback;
 mod resolume;
 pub mod router;

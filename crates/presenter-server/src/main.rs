@@ -59,6 +59,8 @@ async fn main() -> anyhow::Result<()> {
     state.spawn_stream_font_startup();
     // #1080: a talk summary still `running` was cut off by this restart.
     state.close_cut_off_talk_summaries(startup_mode).await;
+    // #1089: so is a place story still `running`.
+    state.close_cut_off_place_stories(startup_mode).await;
 
     let app = https::with_status(build_router(state.clone()), https.as_ref());
 

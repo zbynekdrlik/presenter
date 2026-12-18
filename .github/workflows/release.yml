@@ -170,6 +170,7 @@ jobs:
     secrets: inherit
     with:
       site: PP
+      study_places_ai: true
       deploy_host: companion-pp.lan
       deploy_user: newlevel
       # #929: the service's own user, like SNV; newlevel stays only the SSH login of the deploy.
