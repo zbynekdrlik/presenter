@@ -184,8 +184,9 @@ the Bible on a phone. Use web search: the model's own knowledge is welcome, and 
 this order where there is something to say: \"O mieste\" (what and where), \"V Biblii\" (what \
 happens there, with references like \"Mt 4:13\", never quoting Bible text), \"Dejiny a \
 archeológia\" (excavations, finds, identification debates), \"Dnes\" (what is there now, \
-visiting). `news` = dated recent news about the place found by the search, newest first: `date` as \
-the source gives it, `sourceUrl` = the URL of the page that reports it. `videoUrls` = YouTube \
+visiting). `news` = dated recent news about the place found by the search, newest first: `date` = \
+`YYYY-MM-DD` (`YYYY-MM` or `YYYY` when the page gives less), `sourceUrl` = the URL of the page \
+that reports it. `videoUrls` = YouTube \
 videos that SHOW this place (a tour, a drone flight, an excavation), at most four. Say when \
 something is uncertain; never add a fact you cannot support.";
 

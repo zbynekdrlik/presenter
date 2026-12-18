@@ -2163,7 +2163,9 @@ body[data-shell="phone"] .study-scopes .study-chip {
   border-radius: 0;
 }
 
-.study-era-map__canvas {
+/* Two classes: MapLibre's own css (`.maplibregl-map { position: relative }`) is loaded
+   after this file and would win at one class, leaving the map 0 px high (#1089). */
+.study-era-map .study-era-map__canvas {
   position: absolute;
   top: 0;
   right: 0;
