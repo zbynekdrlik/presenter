@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::{json_body, tidy, StoryParseError};
+use super::{json_body, news_date_label, tidy, StoryParseError};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -129,7 +129,7 @@ pub fn parse_article(
         .into_iter()
         .filter(|n| !n.text.trim().is_empty())
         .map(|n| NewsItem {
-            date: tidy(&n.date),
+            date: news_date_label(&n.date),
             text: n.text.trim().to_string(),
             source: cited(&n.source_url, sources),
         })

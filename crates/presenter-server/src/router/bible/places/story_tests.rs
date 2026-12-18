@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use axum::Router;
-use presenter_core::bible::place_story::StoryKey;
+use presenter_core::bible::place_story::{StoryKey, PROMPT_VERSION};
 use serde_json::{json, Value};
 use tower::ServiceExt;
 use wiremock::matchers::{body_string_contains, method, path};
@@ -216,7 +216,7 @@ async fn the_first_get_is_missing_and_a_post_starts_one_job() {
     assert!(started["state"] == "running" || started["state"] == "ready");
     assert_eq!(ready["state"], "ready");
     assert_eq!(ready["model"], "test/model");
-    assert_eq!(ready["promptVersion"], 1);
+    assert_eq!(ready["promptVersion"], PROMPT_VERSION);
     assert!(ready["readyAt"].is_string());
     let body = &ready["body"];
     assert_eq!(body["sections"][0]["heading"], "O mieste");
@@ -425,7 +425,7 @@ async fn a_ready_peer_story_is_copied_with_its_model_and_date() {
             "state": "ready", "updating": false,
             "body": { "sections": [{ "heading": "Z druhej stránky", "text": "x" }],
                       "news": [], "sources": [], "videos": [], "photos": [] },
-            "model": "google/gemini-3.8-flash", "promptVersion": 1,
+            "model": "google/gemini-3.8-flash", "promptVersion": PROMPT_VERSION,
             "readyAt": "2026-12-17T09:30:00+00:00"
         })))
         .mount(&peer)

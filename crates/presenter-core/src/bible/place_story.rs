@@ -13,13 +13,15 @@
 use serde::{Deserialize, Serialize};
 
 mod article;
+mod news_date;
 mod prompts;
 
 pub use article::*;
+pub use news_date::*;
 pub use prompts::*;
 
 /// Bumped whenever a prompt or a schema changes; stored with each result.
-pub const PROMPT_VERSION: u32 = 1;
+pub const PROMPT_VERSION: u32 = 2;
 
 /// The plausible region of a Bible map: longitude 5…65, latitude 15…50.
 pub const LON_RANGE: (f64, f64) = (5.0, 65.0);

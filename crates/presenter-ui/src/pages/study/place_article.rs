@@ -57,13 +57,19 @@ fn paragraphs(text: &str) -> impl IntoView {
         .collect_view()
 }
 
+/// The article area's label; a section the model also calls so shows no
+/// heading of its own under it (live on SNV, 18.12.2026: "O mieste" twice).
+const LABEL: &str = "O mieste";
+
 fn article_body(article: &PlaceArticle) -> impl IntoView {
     let sections = article
         .sections
         .iter()
         .map(|section| {
+            let heading = (!section.heading.trim().eq_ignore_ascii_case(LABEL))
+                .then(|| view! { <h4>{section.heading.clone()}</h4> });
             view! {
-                <h4>{section.heading.clone()}</h4>
+                {heading}
                 {paragraphs(&section.text)}
             }
         })
@@ -156,7 +162,7 @@ pub(super) fn PlaceArticleView(
             data-role="place-article"
             data-article-state=move || state.with(ArticleState::marker)
         >
-            <h3 class="study-place__label">"O mieste"</h3>
+            <h3 class="study-place__label">{LABEL}</h3>
             {body}
         </section>
     }

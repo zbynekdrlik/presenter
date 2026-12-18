@@ -251,6 +251,24 @@ fn an_article_needs_a_section_and_cites_news_by_the_searched_urls() {
 }
 
 #[test]
+fn a_news_date_is_stored_as_a_slovak_reader_reads_it() {
+    // Live answer on SNV, 18.12.2026: two items, two ways of writing a date.
+    let answer = json!({
+        "sections": [{ "heading": "O mieste", "text": "Rybárske mestečko." }],
+        "news": [
+            { "date": "March 1, 2026", "text": "Prístav.", "sourceUrl": "" },
+            { "date": "2025-10-29", "text": "Mólo.", "sourceUrl": "" }
+        ],
+        "videoUrls": []
+    });
+
+    let draft = parse_article(&answer.to_string(), &[]).expect("article");
+
+    let dates: Vec<&str> = draft.news.iter().map(|n| n.date.as_str()).collect();
+    assert_eq!(dates, ["1. 3. 2026", "29. 10. 2025"]);
+}
+
+#[test]
 fn the_sources_are_the_cited_pages_once_without_youtube() {
     let cited = vec![
         source("https://www.cmc-terrasanta.org/news/1"),
