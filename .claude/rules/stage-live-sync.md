@@ -249,5 +249,7 @@ readiness reads every rig thing's verdict from its own project, through the rig-
   reporting loses its connection within 12 s. Adding the report's age would turn a healthy video bad
   whenever one heartbeat is late (grace 4.5 s) — PR #1093 review, rejected.
 - **No new probe:** the route reads the tracker, `stage_layout_code` and the launcher's snapshot.
-  `/api/status` is a quiet GET (`is_quiet_get_path`): dcontroller reads it every round.
+  `/api/status` is a quiet GET (`is_quiet_get_path`): dcontroller reads it every round, so a failed
+  read of the Android rows WARNs on the 1st failure and every power of two, then one INFO when it
+  reads again; the machine file is read once on the blocking pool and only a finished read is kept.
 - **Problems are Slovak** (the owner reads them on dcontroller's Map); the tests pin the texts.

@@ -14,13 +14,14 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::LazyLock;
 
 use axum::{extract::State, Json};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use tokio::sync::OnceCell;
-use tracing::{instrument, warn};
+use tracing::{info, instrument, warn};
 use uuid::Uuid;
 
 use super::{AppError, VERSION};
@@ -41,6 +42,12 @@ static RUN_ID: LazyLock<String> = LazyLock::new(|| Uuid::new_v4().to_string());
 /// Read once per process: root writes it when the box is set up, and a
 /// polled route must not WARN about a bad file on every read.
 static MACHINE: OnceCell<Option<Machine>> = OnceCell::const_new();
+
+/// Failed reads of the Android rows in a row: dcontroller polls this route
+/// every round, so a broken database is said on the 1st failure and every
+/// power of two (`.claude/rules/log-flood-backoff.md`), then once when it
+/// reads again.
+static READ_FAILURES: AtomicU32 = AtomicU32::new(0);
 
 /// The contract's wire is snake_case (`run_id`, `latency_ms`), unlike our camelCase API.
 #[derive(Debug, Serialize)]
@@ -100,10 +107,7 @@ pub(crate) struct LauncherStatus {
 
 #[instrument(skip_all)]
 pub(super) async fn rig_status(State(state): State<AppState>) -> Result<Json<RigStatus>, AppError> {
-    let displays = state.list_android_stage_displays().await.map_err(|err| {
-        warn!(%err, "rig status: reading the android stage displays failed (#1092)");
-        err
-    })?;
+    let displays = read_displays(&state).await?;
     let statuses = state.android_stage_status_snapshot().await;
     let connections = state.stage_connections_snapshot().await;
     let selected = state.stage_layout_code().await;
@@ -121,19 +125,51 @@ pub(super) async fn rig_status(State(state): State<AppState>) -> Result<Json<Rig
     }))
 }
 
-/// The machine identity, read off the async workers once.
+async fn read_displays(state: &AppState) -> Result<Vec<AndroidStageDisplay>, AppError> {
+    match state.list_android_stage_displays().await {
+        Ok(displays) => {
+            let failed = READ_FAILURES.swap(0, Ordering::Relaxed);
+            if failed > 0 {
+                info!(
+                    failed,
+                    "rig status: the android stage displays read again (#1092)"
+                );
+            }
+            Ok(displays)
+        }
+        Err(err) => {
+            let streak = READ_FAILURES
+                .fetch_add(1, Ordering::Relaxed)
+                .saturating_add(1);
+            if should_log_failure(streak) {
+                warn!(%err, streak, "rig status: reading the android stage displays failed (#1092)");
+            }
+            Err(err.into())
+        }
+    }
+}
+
+/// The 1st failure and every power of two (~log2(N)+1 lines for N).
+fn should_log_failure(streak: u32) -> bool {
+    streak > 0 && streak.is_power_of_two()
+}
+
+/// The machine identity, read on the blocking pool once. Only a finished
+/// read is kept: a read that did not finish is tried again next time. A
+/// file that appears later is seen after a restart.
 async fn machine() -> Option<Machine> {
-    MACHINE
-        .get_or_init(|| async {
-            tokio::task::spawn_blocking(|| read_machine(Path::new(MACHINE_FILE)))
-                .await
-                .unwrap_or_else(|err| {
-                    warn!(%err, "machine identity file read did not finish (#1092)");
-                    None
-                })
+    let read = MACHINE
+        .get_or_try_init(|| async {
+            tokio::task::spawn_blocking(|| read_machine(Path::new(MACHINE_FILE))).await
         })
-        .await
-        .clone()
+        .await;
+    match read {
+        Ok(machine) => machine.clone(),
+        Err(err) => {
+            warn!(%err, "machine identity file read did not finish (#1092)");
+            None
+        }
+    }
 }
 
 /// One entry per Android stage display row, keyed by its bound page id; a
@@ -432,6 +468,14 @@ mod tests {
         assert_eq!(tv["health"], "bad");
         assert_eq!(tv["video"]["flowing"], false);
         assert_eq!(tv["problems"][0], "posledný snímok videa pred 9 s");
+    }
+
+    #[test]
+    fn a_failing_read_is_said_on_the_first_failure_and_every_power_of_two() {
+        let logged: Vec<u32> = (0..=17)
+            .filter(|&streak| should_log_failure(streak))
+            .collect();
+        assert_eq!(logged, vec![1, 2, 4, 8, 16]);
     }
 
     #[test]
