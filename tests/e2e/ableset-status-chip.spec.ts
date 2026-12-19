@@ -144,9 +144,12 @@ test("the warning comes when AbleSet stops answering and goes when it answers ag
   expect(await label.evaluate((el) => el.scrollWidth <= el.clientWidth), "cut off").toBe(true);
   // The narrowest desktop: it gives way, nothing runs off the window.
   await page.setViewportSize({ width: 1024, height: 800 });
-  await assertNoHorizontalOverflow(page);
-  expect((await page.locator(".operator__header").boundingBox())!.height).toBeLessThanOrEqual(44);
   await expect(chip(page)).toBeVisible();
+  const narrow = (await page.locator(".operator__header").boundingBox())!;
+  const settings = (await page.locator(".operator__settings-button").boundingBox())!;
+  expect(narrow.height).toBeLessThanOrEqual(44);
+  expect(settings.x + settings.width).toBeLessThanOrEqual(1024);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(1024);
 
   ableSet!.setLatency(0);
   await expect(chip(page)).toHaveCount(0, { timeout: WARNS_WITHIN });
