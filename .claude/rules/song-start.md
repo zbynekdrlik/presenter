@@ -66,7 +66,7 @@ it queue in order and are all replayed; a note that fails does not cost the ones
 | A read asked AFTER the note; the song changed ≤ 1.5 s (`CHANGE_BEFORE_NOTE`) before the note (or after it), nothing shown for it yet, one first note waits | at once (`SongChanged`) |
 | The same song in a read asked ≥ `SETTLE` (0.4 s) after the note; with two first notes: steady that long since the last note AND the last change | `SameSong` |
 | 2.5 s after the LAST first note (`MAX_WAIT`) or 4 s after the FIRST one (`MAX_TOTAL`), a read asked after the last one has succeeded | `Unsettled` = the latest song AbleSet named |
-| the same limits without such a read, or `SETTLE` over and the last read failed | `Unconfirmed` = last known song, WARN |
+| the same limits without such a read, or `SETTLE` over and a read asked AFTER the note failed (one from before it says nothing) | `Unconfirmed` = last known song, WARN |
 | one of the last two rows while the body of a new setlist is arriving (`arriving`) | waits on, at most to `MAX_TOTAL` |
 
 - Judge an answer by when it was ASKED (`read_since`), never by when it arrived. Only the tracker
@@ -92,8 +92,12 @@ nothing could be shown before (the last known song is not in Presenter).
   (`LATE_REPORT`): AbleSet may report a moment late. Once a later slide came after a confirmation,
   nothing is replayed: lyrics of a song that does not play would be on the walls.
 - **Without a first note** since the last confirmation a late change only clears the stage (section
-  2): nobody knows which slide of the new song is on. The same when the last note is older than 5 min
-  (`STALE`): yesterday's last song must not put today's parked one on the walls.
+  2): nobody knows which slide of the new song is on. The same when the last note is older than 60 s
+  (`SONG_PLAYS`: 952 of 959 pauses inside a song at SNV were shorter) or a note since the first one
+  had a higher index than the new song has slides (`Correction::fits`): a whole song was played
+  unseen and AbleSet is parked on the next one, which must not appear on the walls. What is left:
+  the parked song is the longer one and AbleSet comes back within that minute.
+- A song without a number takes the notes over once it is confirmed, so the song after it does not.
 - A correction stays open until the new song is steady (A → B → A). A database error or `SongMoved`
   is tried again for 4 s, a song Presenter lacks does not use it up. Only a newer manual action
   drops it. One INFO line: `AbleSet song correction applied from to index since_note_ms`.
@@ -111,8 +115,10 @@ nothing could be shown before (the last known song is not in Presenter).
   failed 60 % of the reads, and the back-off then went blind for up to 60 s.
 - While a note came in the last 60 s no pause is longer than 1 s; a note in a longer pause ends it.
 - A gap > 5 s without a confirmation while notes come: one WARN, and INFO with `gap_ms` at its end.
-  `confirmationAgeMs` in `GET /integrations/ableset/status`; ≥ 5 s = the header's chip "AbleSet:
-  pieseň neoverená" (`components/ableset_status.rs`, one copy for both shells).
+  `GET /integrations/ableset/status`: `confirmationAgeMs`, and `songUnconfirmed` = the same gap with
+  the last note under 60 s ago = the header's chip "AbleSet: pieseň neoverená"
+  (`components/ableset_status.rs`, one copy for both shells). Decided on the server only
+  (`SongWatch::song_unconfirmed`). Nobody playing = no chip: the Ableton PC is off most nights.
 
 **What the 0.4 s rests on:** in 24 of 24 song starts at SNV (16.–19.12) the read asked 4–16 ms after
 the first note already named the new song, so AbleSet is not late. `STEADY` (1.5 s, A → B → A) and

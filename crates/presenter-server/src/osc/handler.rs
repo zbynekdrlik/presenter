@@ -568,6 +568,17 @@ async fn correct_start(
             return Err(err);
         }
     };
+    if !correction.fits(target.slides.len()) {
+        info!(
+            target: SONG_START_LOG,
+            from = %correction.from(), to = %target.prefix,
+            index = correction.note().index, slides = target.slides.len(),
+            "AbleSet song correction dropped: its notes are another song's"
+        );
+        let song_start = &mut session.song_start;
+        song_start.correction_without_song(correction, &observation);
+        return Ok(());
+    }
     let outcome = match show_note(correction.note(), &target, app_state, session).await {
         Ok(outcome) => outcome,
         Err(err) => {

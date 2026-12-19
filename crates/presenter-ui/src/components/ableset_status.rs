@@ -5,8 +5,8 @@
 //! not answer, the notes run under the last known song, and the operator could
 //! not see that. Presenter itself cannot know the right song then, so it says
 //! so where the operator looks: in the top row, next to Pripojenia, on a phone
-//! right under the header. Nothing is shown while the song is confirmed or the
-//! integration is off.
+//! right under the header. Nothing is shown while the song is confirmed, while
+//! no slide comes (an Ableton PC that is off), or with the integration off.
 //!
 //! Mounted once for both shells (`header.rs`), so it polls once.
 
@@ -18,11 +18,6 @@ use crate::components::ai_status::is_stale;
 
 const REFRESH_MS: u32 = 2_000;
 
-/// A song not confirmed for this long is a warning. Even a setlist of 1.6 MB
-/// over a lossy network is read in under 3 s, so a working AbleSet never gets
-/// near it.
-const UNCONFIRMED_MS: u64 = 5_000;
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Unconfirmed {
     seconds: u64,
@@ -30,11 +25,10 @@ struct Unconfirmed {
     song: Option<String>,
 }
 
-/// The warning a status asks for. The age is only there while the integration
-/// is on and followed.
+/// The warning a status asks for; when, is the server's decision.
 fn unconfirmed(status: &AbleSetStatusSnapshot) -> Option<Unconfirmed> {
     let age = status.confirmation_age_ms?;
-    (status.enabled && status.tracking && age >= UNCONFIRMED_MS).then(|| Unconfirmed {
+    status.song_unconfirmed.then(|| Unconfirmed {
         seconds: age / 1000,
         song: status.last_song.as_ref().map(|song| song.name.clone()),
     })

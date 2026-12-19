@@ -14,7 +14,7 @@ use std::time::Duration;
 
 use tokio::time::Instant;
 
-use crate::ableset::{ReadPace, SongObservation, STEADY};
+use crate::ableset::{ReadPace, SongObservation, SONG_PLAYS, STEADY};
 use crate::state::song_start::NoteStamp;
 
 /// How long AbleSet must keep naming the same song before the note counts as
@@ -38,11 +38,6 @@ const CHANGE_BEFORE_NOTE: Duration = Duration::from_millis(1500);
 /// while no later slide came: a song that was confirmed and has gone on is not
 /// replayed for the next one.
 const LATE_REPORT: Duration = Duration::from_secs(4);
-
-/// A last note older than this is no slide that is still on. Nobody confirmed
-/// the last song of yesterday, and AbleSet stands on another one this morning:
-/// that one must not appear on the walls.
-const STALE: Duration = Duration::from_secs(300);
 
 /// How long a correction that failed is tried again.
 const RETRY: Duration = Duration::from_secs(4);
@@ -95,6 +90,8 @@ struct Unconfirmed {
     first: Instant,
     /// The last note since, the first-slide note itself included.
     last: Note,
+    /// The highest slide index of them.
+    highest: usize,
     /// Another slide came after the first one.
     went_on: bool,
     /// The song they were shown for (or would have been); a change away from
@@ -142,6 +139,12 @@ impl Correction {
     /// The song it was shown for.
     pub(super) fn from(&self) -> &str {
         &self.0.prefix
+    }
+
+    /// The notes can be those of a song with that many slides. If not, they
+    /// were played for another one, which ended before AbleSet could name it.
+    pub(super) fn fits(&self, slides: usize) -> bool {
+        self.0.highest < slides
     }
 }
 
@@ -229,7 +232,7 @@ impl SongStart {
         if steady && observation.read_since(settled) {
             return decide(Reason::SameSong);
         }
-        if now >= deadline || (now >= settled && !observation.ok) {
+        if now >= deadline || (now >= settled && observation.failed_since(waiting.started)) {
             // The setlist changed and its body is on its way: the song in it
             // is worth the rest of the longest wait.
             let last_moment = waiting.first + MAX_TOTAL;
@@ -277,6 +280,7 @@ impl SongStart {
         let blind = self.unconfirmed.take().filter(|start| !start.named_again);
         self.unconfirmed = blind.map(|start| Unconfirmed {
             last: *note,
+            highest: start.highest.max(note.index),
             went_on: true,
             ..start
         });
@@ -290,12 +294,14 @@ impl SongStart {
         notes: &[Note],
         observation: &SongObservation,
     ) {
-        let first = notes.iter().rfind(|note| note.index == 0);
-        self.unconfirmed = match (first, notes.last()) {
-            (Some(first), Some(last)) if reason != Reason::SongChanged => Some(Unconfirmed {
+        let first = notes.iter().rposition(|note| note.index == 0);
+        let song = first.map_or(&[][..], |first| &notes[first..]);
+        self.unconfirmed = match song {
+            [first, ..] if reason != Reason::SongChanged => Some(Unconfirmed {
                 first: first.received,
-                last: *last,
-                went_on: last.index != 0,
+                last: *song.last().unwrap_or(first),
+                highest: song.iter().map(|note| note.index).max().unwrap_or(0),
+                went_on: song.len() > 1,
                 song_id: observation.song_id.clone(),
                 prefix: observation.prefix().to_string(),
                 named_again: false,
@@ -340,8 +346,16 @@ impl SongStart {
         now: Instant,
     ) -> Option<Correction> {
         self.confirm(observation);
-        let start = self.unconfirmed.as_ref()?;
-        if observation.song.is_none() || observation.song_id == start.song_id {
+        let start = self.unconfirmed.as_mut()?;
+        if observation.song_id == start.song_id {
+            return None;
+        }
+        if observation.song.is_none() {
+            // A song without a number has no slides here, but the notes may
+            // well be its own: once it is confirmed they are over.
+            if observation.ok {
+                start.song_id.clone_from(&observation.song_id);
+            }
             return None;
         }
         let start = self.unconfirmed.take()?;
@@ -350,8 +364,10 @@ impl SongStart {
                 .requested_at
                 .is_none_or(|asked| asked > start.first + LATE_REPORT);
         let given_up = start.retry_until.is_some_and(|until| now > until);
-        let stale = now > start.last.received + STALE;
-        (!too_late && !given_up && !stale).then_some(Correction(start))
+        // Yesterday's last song was never confirmed, and AbleSet stands on
+        // another one this morning: that one must not appear on the walls.
+        let over = now > start.last.received + SONG_PLAYS;
+        (!too_late && !given_up && !over).then_some(Correction(start))
     }
 
     /// It could not be shown (a database error, or AbleSet moved on

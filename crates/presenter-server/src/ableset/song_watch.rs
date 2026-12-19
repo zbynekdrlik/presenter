@@ -26,6 +26,10 @@ const WAITING_POLL_INTERVAL: Duration = Duration::from_millis(100);
 /// notes run under a number that may be wrong (#1095).
 const GAP_LIMIT: Duration = Duration::from_secs(5);
 
+/// A slide note this recent means that a song plays. At SNV 952 of 959 pauses
+/// between two slides of a song were shorter, 99 % under 30 s (16.–19.12).
+pub(crate) const SONG_PLAYS: Duration = Duration::from_secs(60);
+
 /// A song AbleSet names for at least this long is the one that plays. Named
 /// for less, it may be a moment's wrong song in the middle of another.
 pub(crate) const STEADY: Duration = Duration::from_millis(1500);
@@ -83,7 +87,16 @@ impl SongObservation {
 
     /// A successful read asked at or after `at`.
     pub(crate) fn read_since(&self, at: Instant) -> bool {
-        self.ok && self.requested_at.is_some_and(|asked| asked >= at)
+        self.ok && self.asked_since(at)
+    }
+
+    /// A failed read asked at or after `at`.
+    pub(crate) fn failed_since(&self, at: Instant) -> bool {
+        !self.ok && self.asked_since(at)
+    }
+
+    fn asked_since(&self, at: Instant) -> bool {
+        self.requested_at.is_some_and(|asked| asked >= at)
     }
 }
 
@@ -98,6 +111,14 @@ struct Confirmation {
     note: Option<Instant>,
     /// This gap was logged, so its end is too.
     logged: bool,
+}
+
+impl Confirmation {
+    /// Slides came under a song that nobody has confirmed for too long.
+    fn is_missing(&self, now: Instant) -> bool {
+        now.saturating_duration_since(self.at) > GAP_LIMIT
+            && self.note.is_some_and(|note| note >= self.at)
+    }
 }
 
 pub(super) struct SongWatch {
@@ -178,6 +199,14 @@ impl SongWatch {
         self.confirmation().at.elapsed()
     }
 
+    /// A song plays and its slides run under a number nobody confirms: what
+    /// the operator is warned about. An AbleSet that is switched off while
+    /// nobody plays is no warning.
+    pub(super) fn song_unconfirmed(&self) -> bool {
+        let plays = self.since_note().is_some_and(|age| age < SONG_PLAYS);
+        plays && self.confirmation().is_missing(Instant::now())
+    }
+
     /// The body of a new setlist began to arrive, or that read was dropped.
     pub(super) fn set_arriving(&self, arriving: bool) {
         self.tx.send_if_modified(|observation| {
@@ -252,10 +281,8 @@ impl SongWatch {
     /// come, INFO with its length when a read `confirmed` the song again.
     fn log_gap(&self, now: Instant, confirmed: Option<Instant>) {
         let mut confirmation = self.confirmation();
-        let gap = now.saturating_duration_since(confirmation.at);
-        let gap_ms = gap.as_millis() as u64;
-        let notes_came = confirmation.note.is_some_and(|at| at >= confirmation.at);
-        if gap > GAP_LIMIT && notes_came && !confirmation.logged {
+        let gap_ms = now.saturating_duration_since(confirmation.at).as_millis() as u64;
+        if confirmation.is_missing(now) && !confirmation.logged {
             confirmation.logged = true;
             warn!(
                 target: LOG,
@@ -476,6 +503,33 @@ mod tests {
         pass(2500).await;
         watch.succeeded(asked, Some("a".into()), song("001"));
         assert_eq!(watch.confirmation_age(), Duration::from_millis(2500));
+    }
+
+    /// The operator is warned once slides run 5 s without a confirmation, and
+    /// for a minute after the last one. Nobody playing is no warning.
+    #[tokio::test(start_paused = true)]
+    async fn the_warning_needs_slides_and_ends_a_minute_after_the_last_one() {
+        let watch = SongWatch::new();
+        watch.note_arrived();
+        watch.succeeded(Instant::now(), Some("a".into()), song("001"));
+        pass(1).await;
+        // (ms later, a slide comes then) → warned
+        let silent = [(3_600_000, false, false), (0, true, true)];
+        let plays = [(59_999, false, true), (1, false, false), (0, true, true)];
+        for (later, slide, warned) in silent.into_iter().chain(plays) {
+            pass(later).await;
+            if slide {
+                watch.note_arrived();
+            }
+            assert_eq!(watch.song_unconfirmed(), warned, "{later} ms, {slide}");
+        }
+        watch.succeeded(Instant::now(), Some("a".into()), song("001"));
+        assert!(!watch.song_unconfirmed());
+        for (later, warned) in [(1, false), (4_999, false), (1, true)] {
+            pass(later).await;
+            watch.note_arrived();
+            assert_eq!(watch.song_unconfirmed(), warned);
+        }
     }
 
     /// The lines of a gap: `(level, gap_ms)`.

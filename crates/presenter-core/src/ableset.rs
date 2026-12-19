@@ -146,6 +146,10 @@ pub struct AbleSetStatusSnapshot {
     /// `None` while it is off.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub confirmation_age_ms: Option<u64>,
+    /// Slides run under a song nobody has confirmed for over 5 s (#1095): the
+    /// header warns. Not while nobody plays, however long AbleSet is away.
+    #[serde(default)]
+    pub song_unconfirmed: bool,
     pub follow_enabled: bool,
     pub host: String,
     pub http_port: u16,

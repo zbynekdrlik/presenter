@@ -15,7 +15,7 @@ use tokio::time::Instant;
 use tracing::{debug, info, warn};
 
 use super::fetch::{Answer, ReadError, SetlistClient, SetlistResponse, SetlistSong};
-use super::song_watch::SongWatch;
+use super::song_watch::{SongWatch, SONG_PLAYS};
 use super::{AbleSetInner, AbleSetStatusInner, SetlistCachedSong, SongState};
 
 pub(super) const POLL_INTERVAL_MS: u64 = 250;
@@ -24,10 +24,7 @@ pub(super) const POLL_INTERVAL_MS: u64 = 250;
 /// at most this often (#735), mirroring the resolume driver's `BACKOFF_CAP` (#484).
 pub(super) const ABLESET_BACKOFF_CAP: Duration = Duration::from_secs(60);
 
-/// A note this recent means that a song plays …
-const NOTES_COMING: Duration = Duration::from_secs(60);
-
-/// … and then the longest pause between two reads.
+/// The longest pause between two reads while a song plays ([`SONG_PLAYS`]).
 const PAUSE_WITH_NOTES: Duration = Duration::from_secs(1);
 
 /// The first WARN of an outage comes at most this often, or an AbleSet that
@@ -220,7 +217,7 @@ pub(super) fn poll_pause(
         return pace;
     }
     let backoff = ableset_backoff_interval(unanswered);
-    if since_note.is_some_and(|age| age < NOTES_COMING) {
+    if since_note.is_some_and(|age| age < SONG_PLAYS) {
         backoff.min(PAUSE_WITH_NOTES)
     } else {
         backoff

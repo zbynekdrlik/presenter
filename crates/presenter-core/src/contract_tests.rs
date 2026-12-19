@@ -464,6 +464,7 @@ mod tests {
             enabled: true,
             tracking: true,
             confirmation_age_ms: Some(250),
+            song_unconfirmed: true,
             follow_enabled: true,
             host: "fohabl.lan".to_string(),
             http_port: 80,
@@ -511,6 +512,11 @@ mod tests {
             "expected camelCase: {json}"
         );
         assert_eq!(result.confirmation_age_ms, Some(250));
+        assert!(
+            json.contains("\"songUnconfirmed\":true"),
+            "expected camelCase: {json}"
+        );
+        assert!(result.song_unconfirmed);
         assert!(result.last_song.is_some());
         assert!(result.last_error.is_none());
     }
@@ -523,6 +529,7 @@ mod tests {
             enabled: false,
             tracking: false,
             confirmation_age_ms: None,
+            song_unconfirmed: false,
             follow_enabled: false,
             host: "localhost".to_string(),
             http_port: 8080,

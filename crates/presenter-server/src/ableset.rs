@@ -14,7 +14,7 @@ mod tracker;
 
 use fetch::SetlistClient;
 use song_watch::SongWatch;
-pub(crate) use song_watch::{ReadPace, SongObservation, STEADY};
+pub(crate) use song_watch::{ReadPace, SongObservation, SONG_PLAYS, STEADY};
 use tracker::Tracker;
 
 #[derive(Clone)]
@@ -270,12 +270,14 @@ impl AbleSetBridge {
 
     pub async fn status_snapshot(&self) -> AbleSetStatusSnapshot {
         let status = self.inner.status.read().await;
-        let age = self.inner.watch.confirmation_age().as_millis();
+        let watch = &self.inner.watch;
+        let age = watch.confirmation_age().as_millis();
+        let followed = status.enabled && status.tracking;
         AbleSetStatusSnapshot {
             enabled: status.enabled,
             tracking: status.tracking,
-            confirmation_age_ms: (status.enabled && status.tracking)
-                .then_some(u64::try_from(age).unwrap_or(u64::MAX)),
+            confirmation_age_ms: followed.then_some(u64::try_from(age).unwrap_or(u64::MAX)),
+            song_unconfirmed: followed && watch.song_unconfirmed(),
             follow_enabled: status.follow_enabled,
             host: status.host.clone(),
             http_port: status.http_port,
@@ -388,6 +390,7 @@ fn mock_status_from_state(state: &MockAbleSetState) -> AbleSetStatusSnapshot {
             enabled: settings.enabled,
             tracking: settings.enabled,
             confirmation_age_ms: None,
+            song_unconfirmed: false,
             follow_enabled: state.follow_enabled,
             host: settings.host.clone(),
             http_port: settings.http_port,
@@ -408,6 +411,7 @@ fn mock_status_from_state(state: &MockAbleSetState) -> AbleSetStatusSnapshot {
             enabled: false,
             tracking: false,
             confirmation_age_ms: None,
+            song_unconfirmed: false,
             follow_enabled: state.follow_enabled,
             host: "mock.local".into(),
             http_port: 80,
