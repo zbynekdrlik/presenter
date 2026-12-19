@@ -39,6 +39,11 @@ const CHANGE_BEFORE_NOTE: Duration = Duration::from_millis(1500);
 /// replayed for the next one.
 const LATE_REPORT: Duration = Duration::from_secs(4);
 
+/// A last note older than this is no slide that is still on. Nobody confirmed
+/// the last song of yesterday, and AbleSet stands on another one this morning:
+/// that one must not appear on the walls.
+const STALE: Duration = Duration::from_secs(300);
+
 /// How long a correction that failed is tried again.
 const RETRY: Duration = Duration::from_secs(4);
 
@@ -345,7 +350,8 @@ impl SongStart {
                 .requested_at
                 .is_none_or(|asked| asked > start.first + LATE_REPORT);
         let given_up = start.retry_until.is_some_and(|until| now > until);
-        (!too_late && !given_up).then_some(Correction(start))
+        let stale = now > start.last.received + STALE;
+        (!too_late && !given_up && !stale).then_some(Correction(start))
     }
 
     /// It could not be shown (a database error, or AbleSet moved on

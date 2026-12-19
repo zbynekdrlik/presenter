@@ -92,7 +92,8 @@ nothing could be shown before (the last known song is not in Presenter).
   (`LATE_REPORT`): AbleSet may report a moment late. Once a later slide came after a confirmation,
   nothing is replayed: lyrics of a song that does not play would be on the walls.
 - **Without a first note** since the last confirmation a late change only clears the stage (section
-  2): nobody knows which slide of the new song is on.
+  2): nobody knows which slide of the new song is on. The same when the last note is older than 5 min
+  (`STALE`): yesterday's last song must not put today's parked one on the walls.
 - A correction stays open until the new song is steady (A → B → A). A database error or `SongMoved`
   is tried again for 4 s, a song Presenter lacks does not use it up. Only a newer manual action
   drops it. One INFO line: `AbleSet song correction applied from to index since_note_ms`.
