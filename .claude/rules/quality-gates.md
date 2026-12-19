@@ -349,3 +349,18 @@ CARGO_PROFILE_TEST_DEBUG=0 CARGO_PROFILE_TEST_OPT_LEVEL=0 CARGO_TARGET_DIR=targe
 Its own target dir keeps the normal one untouched; `rm -rf target/lowmem` afterwards (~4 GB).
 `CARGO_PROFILE_DEV_DEBUG` does NOT reach the test build (the test profile has its own `debug`).
 
+
+## Server tests on dev2: one capped build at a time (#1095)
+
+dev2 is shared and the whole user slice has ~6.6 GB. An uncapped `cargo test -p presenter-server`
+made the kernel kill another project's CI runner (19.12.2026). Run it in a capped scope with the
+low-memory profile, in a target dir of its own, and never two heavy builds at once:
+
+```bash
+CARGO_PROFILE_TEST_DEBUG=0 CARGO_PROFILE_TEST_OPT_LEVEL=0 CARGO_TARGET_DIR=<scratchpad>/lowmem \
+  systemd-run --user --scope -q -p MemoryMax=4500M -p MemorySwapMax=1G \
+  cargo test -p presenter-server --lib -j 4 -- <filter>
+```
+
+Two worktrees (a RED one and the checkout) sharing that target dir reuse each other's path crates:
+`E0560 … has no field` on code that is right. `touch` the changed sources before the second build.
