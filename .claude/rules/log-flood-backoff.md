@@ -1,6 +1,7 @@
 ---
 paths:
   - "crates/presenter-server/src/ableset.rs"
+  - "crates/presenter-server/src/ableset/**"
   - "crates/presenter-server/src/resolume/**"
   - "crates/presenter-ndi/src/manager/**"
   - "crates/presenter-ndi/src/pipeline/build.rs"
@@ -29,7 +30,9 @@ is the pattern in `crates/presenter-server/src/resolume/driver.rs`:
 
 Reuse it verbatim, don't reinvent it. Both pure helpers are trivially unit-tested without sleeping
 (assert the schedule + the power-of-two gate over 0..9). Existing reuses to copy from:
-`ableset.rs` (`ableset_backoff_interval` / `should_log_ableset_failure`, #735) and
+`ableset/tracker.rs` (`ableset_backoff_interval` / `should_log_ableset_failure`, #735; since #1095
+only a host that sends no headers backs off, a streak's first WARN comes at most once a minute, and
+its recovery is logged only when the streak was) and
 `manager/whep.rs` (`should_log_contention` on an `AtomicU32` streak field of `NdiManager`, #736 —
 for a shared-across-callers counter use `AtomicU32` + `Ordering::Relaxed`, `fetch_add(1).saturating_add(1)`
 for a 1-based count).

@@ -10,9 +10,11 @@ paths:
   - "crates/presenter-persistence/src/repository/pool_tests.rs"
   - "crates/presenter-ui/src/state/arrow_step.rs"
   - "tests/e2e/stage-song-start.spec.ts"
+  - "crates/presenter-ui/src/components/ableset_status.rs"
+  - "tests/e2e/ableset-status-chip.spec.ts"
 ---
 
-# Song start: one song on the stage, never the previous one (#1010)
+# Song start: one song on the stage, never the previous one (#1010, #1095)
 
 SNV 2026-11-29: at two song starts the displays showed another song's singers and next text. The
 OSC note (UDP) and AbleSet's active song (HTTP poll) have no order between them. The first wrong
@@ -61,34 +63,59 @@ it queue in order and are all replayed; a note that fails does not cost the ones
 
 | Case | Decision |
 |---|---|
-| A read asked AFTER the note; the song changed ≤ `SETTLE` before the note (or after it), nothing shown for it yet, one first note waits | at once (`SongChanged`) |
-| The same song in a read asked ≥ `SETTLE` (1.5 s = `STEADY`) after the note; with two first notes: steady that long since the last note AND the last change | `SameSong` |
+| A read asked AFTER the note; the song changed ≤ 1.5 s (`CHANGE_BEFORE_NOTE`) before the note (or after it), nothing shown for it yet, one first note waits | at once (`SongChanged`) |
+| The same song in a read asked ≥ `SETTLE` (0.4 s) after the note; with two first notes: steady that long since the last note AND the last change | `SameSong` |
 | 2.5 s after the LAST first note (`MAX_WAIT`) or 4 s after the FIRST one (`MAX_TOTAL`), a read asked after the last one has succeeded | `Unsettled` = the latest song AbleSet named |
 | the same limits without such a read, or `SETTLE` over and the last read failed | `Unconfirmed` = last known song, WARN |
+| one of the last two rows while the body of a new setlist is arriving (`arriving`) | waits on, at most to `MAX_TOTAL` |
 
 - Judge an answer by when it was ASKED (`read_since`), never by when it arrived. Only the tracker
   reads AbleSet, so an older answer can never replace a newer one. Only the first note of a wait
   restarts a running read (`read_now`); every note doing it meant no read ever finished.
-- `ReadPace`: 100 ms ONLY while a start waits (1.6 MB each); 250 ms without the #735 back-off while
-  it can be corrected (an outage would hide the late change); else normal. Set the pace BEFORE
-  `read_now`: a read that fails at once would be followed by the back-off.
+- `ReadPace::Waiting` = 100 ms, ONLY while a start waits. Set the pace BEFORE `read_now`: a read that
+  fails at once would be followed by the back-off.
 - During the wait the stage shows NO song (`StageResolution::undecided()`, `songStartPending` in the
   snapshot). It is blanked only when AbleSet owns the stage or Presenter has AbleSet's song: a first
   note of any other song may show nothing, and it blanked the operator's slide every time. Not
   blanked either when the change came just before the note (the name must not blink).
-- **Correction:** a change within `LATE_CHANGE_WINDOW` (4 s of the note) resolves the same note
-  again, only if that start was assumed (not `SongChanged`) and only first-slide notes were shown: a
-  replayed TEXT could put lyrics of a song that does not play on the walls. A database error or
-  `SongMoved` keeps it for the next read, a song Presenter lacks does not use it up, a shown one can
-  be corrected again. Only a newer manual action drops it.
 - Every show checks under the lock that AbleSet still names the note's song (`SongMoved`).
 
-**What the 1.5 s rests on:** a compromise, not a measurement. The journal of 16.–29.11 says nothing
-about AbleSet's own delay. 91 % of its first notes are four songs, and the samples read cycle by
-themselves. Its 2.4 s minimum is the gap to the SECOND slide. Songs 069 and 153 have text on slide 0,
-and the library's first slides carry a layout marker, so after a restart or from a parked song that
-text and the layout switch come 1.5 s later (at most 4 s). They cannot go early: until AbleSet
-answers, a first note can belong to any song. Before changing it, read the real delay:
+### The correction, for every slide (#1095)
+
+19.12.2026: the change was missed at the start of a song and the WHOLE song ran under the previous
+number (138 s). `Unconfirmed` keeps the last first-slide note's time and the LAST note since. When
+AbleSet names another song, that last note is shown for it at once, also minutes later and also when
+nothing could be shown before (the last known song is not in Presenter).
+
+- **Confirmed = dropped:** a good read that names the same song, asked ≥ `SETTLE` after the first
+  note, the song steady (`STEADY`). A first slide ALONE stays correctable for 4 s even then
+  (`LATE_REPORT`): AbleSet may report a moment late. Once a later slide came after a confirmation,
+  nothing is replayed: lyrics of a song that does not play would be on the walls.
+- **Without a first note** since the last confirmation a late change only clears the stage (section
+  2): nobody knows which slide of the new song is on.
+- A correction stays open until the new song is steady (A → B → A). A database error or `SongMoved`
+  is tried again for 4 s, a song Presenter lacks does not use it up. Only a newer manual action
+  drops it. One INFO line: `AbleSet song correction applied from to index since_note_ms`.
+
+### Reading AbleSet (`ableset/fetch.rs`, `ableset/tracker.rs`)
+
+- `GET /api/setlist` is 1.6 MB with the active song at the END. `If-None-Match` + the stored `ETag` →
+  `304`, no body, 33–45 ms: the song is confirmed every 250 ms for the whole song, the body is read
+  only after a change (also of things that are not the song). The `ETag` and its parsed setlist are
+  one pair; a broken body leaves the old pair, a 404 or a new tracker (settings) drops it; a 304
+  without one is an error. A 304 goes through `watch.succeeded` like any answer and logs nothing.
+- Limits: 2 s to the headers, 2 s without a byte of the body, 10 s in all. `ReadError::NoAnswer` (no
+  headers) is the ONLY failure that backs off (#735); a broken body, a 5xx or bad JSON is asked again
+  after 250 ms. SNV's router lost packets and one body took 2.5 s: the old limit of 2 s for all of it
+  failed 60 % of the reads, and the back-off then went blind for up to 60 s.
+- While a note came in the last 60 s no pause is longer than 1 s; a note in a longer pause ends it.
+- A gap > 5 s without a confirmation while notes come: one WARN, and INFO with `gap_ms` at its end.
+  `confirmationAgeMs` in `GET /integrations/ableset/status`; ≥ 5 s = the header's chip "AbleSet:
+  pieseň neoverená" (`components/ableset_status.rs`, one copy for both shells).
+
+**What the 0.4 s rests on:** in 24 of 24 song starts at SNV (16.–19.12) the read asked 4–16 ms after
+the first note already named the new song, so AbleSet is not late. `STEADY` (1.5 s, A → B → A) and
+`CHANGE_BEFORE_NOTE` (1.5 s) are separate limits: do not tie them to `SETTLE`. The real delays:
 `journalctl -u presenter | grep presenter::song_start` (lines have a budget, `log_budget.rs`).
 
 ## 4. The operator wins
@@ -107,20 +134,25 @@ While a start is undecided both do nothing. Never a songplayer push as the stage
 
 ## What cannot hold (do not promise it)
 
-An AbleSet later than `SETTLE` shows the previous song's first slide until it reports the change. A
-start in the MIDDLE of another song (first note index > 0) cannot wait, nor can a mid-song note while
-AbleSet names a moment's wrong song. With AbleSet down the last known song is used. A parked song
-within `SETTLE` of its change counts as the one that starts.
+While AbleSet cannot be read, the notes run under the last known song: they carry no number. The
+first good read corrects it, the header's chip says so meanwhile. An AbleSet later than `SETTLE` shows
+the previous song's first slide until it reports the change. A start in the MIDDLE of another song
+(first note index > 0) cannot wait and is never corrected, only cleared; nor can a mid-song note wait
+while AbleSet names a moment's wrong song. A parked song within 1.5 s of its change counts as the one
+that starts.
 
 ## Tests
 
 - `state/song_start_rig.rs`: real UDP notes, the real tracker, a fake AbleSet whose answer describes
-  the moment its request ARRIVED (`script` = the next answers, `answers()` counts them), servers on a
-  database file for restarts. Every published frame is recorded; a missed frame fails the test. Test
-  files: `song_start_tests.rs`, `_operator_tests.rs`, `_robust_tests.rs`.
-- **Exact times belong in the pure tests** (`osc/song_start.rs`, `song_watch.rs`, the `ClearedSlide`
-  ones). A rig test checks content and order; its only upper bound is "shorter than the shortest
-  wait". That a mid-song note never waits for AbleSet = it is shown while AbleSet answers nothing.
+  the moment its request ARRIVED (`script` = the next answers, `answers()` counts them), with `ETag` +
+  304, a slow or stopping body (`BodyPace`) and `failing` = the connection closed without an answer;
+  servers on a database file for restarts. Every published frame is recorded; a missed frame fails the
+  test. Test files: `song_start_tests.rs`, `_operator_tests.rs`, `_robust_tests.rs`, `_lossy_tests.rs`.
+- **Exact times belong in the pure tests** (`osc/song_start.rs`, `song_watch.rs`, `tracker.rs`, the
+  `ClearedSlide` ones). A rig test checks content and order; its upper bound is `SOON`, over a second
+  more than needed. A wait of a known length = a slow answer (`latency`), never a delay close to
+  `SETTLE`. Whether a note waited = the logged `reason`. That a mid-song note never waits for AbleSet
+  = it is shown while AbleSet answers nothing.
 - A cancelled request needs a database FILE: sqlx can close a cancelled query's connection, and an
   in-memory database is gone with its only connection.
 - `stage-song-start.spec.ts`: one live frame updates the boxes in several DOM writes, so it reads
