@@ -35,9 +35,12 @@ async fn a_first_note_of_a_song_presenter_lacks_never_blanks_the_operators_slide
         tokio::time::sleep(ms(2000)).await;
         // Something is published in the meantime, so a blank stage would show.
         rig.state.broadcast_stage_snapshots().await.unwrap();
+        while rig.frames_since(sent).is_empty() {
+            assert!(sent.elapsed() < ms(8000), "nothing was published");
+            tokio::time::sleep(ms(20)).await;
+        }
         tokio::time::sleep(ms(100)).await;
         let frames = rig.frames_since(sent);
-        assert!(!frames.is_empty());
         assert!(
             frames.iter().all(|f| current_text(f) == "gamma verse one"),
             "{:?}",
