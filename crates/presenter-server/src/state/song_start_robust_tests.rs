@@ -38,20 +38,19 @@ async fn let_writes_through(rig: &Rig) {
 
 // ─── Repeated first notes ───
 
-/// First notes every 1.3 s kept the stage empty for as long as they came. The
-/// whole wait is bounded from its FIRST note.
+/// First notes that come faster than a song can settle kept the stage empty for
+/// as long as they came. The whole wait is bounded from its FIRST note.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn first_notes_that_keep_coming_cannot_keep_the_stage_empty() {
     let rig = Rig::playing_alpha().await;
     let sent = rig.note(0).await;
-    for _ in 0..4 {
-        tokio::time::sleep(ms(1300)).await;
+    while sent.elapsed() < ms(4400) {
+        tokio::time::sleep(ms(250)).await;
         rig.note(0).await;
     }
-    // The fifth note came 5.2 s after the first: the cap is over, and the
-    // wait of the fifth note alone cannot have ended yet.
+    // The cap (4 s after the first note) is over.
     let shown = rig.slides_since(sent);
-    assert_eq!(shown, [(0, 0)], "nothing shown for 5.2 s of first notes");
+    assert_eq!(shown, [(0, 0)], "nothing shown for 4.4 s of first notes");
     assert_eq!(mixed_frames(&rig.frames_since(sent)), NONE);
 }
 
@@ -79,12 +78,14 @@ async fn repeated_first_notes_do_not_keep_restarting_the_read() {
 async fn a_failed_note_of_the_queue_does_not_cost_the_notes_after_it() {
     let rig = Rig::playing_alpha().await;
     refuse_writes_of(&rig, rig.songs[1].slides[1].id).await;
+    // The answer that names Beta takes 700 ms: the start waits that long.
+    rig.ableset.with(|fake| fake.latency = ms(700));
+    rig.ableset.set_active(BETA);
     let sent = rig.note(0).await;
     tokio::time::sleep(ms(100)).await;
     rig.note(1).await;
     tokio::time::sleep(ms(100)).await;
     rig.note(2).await;
-    rig.ableset.set_active_after(BETA, ms(300));
     rig.wait_for_slide(1, 2).await;
     assert_eq!(rig.slides_since(sent), [(1, 0), (1, 2)]);
 }

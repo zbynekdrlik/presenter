@@ -2,22 +2,27 @@
 //! `song_start_rig.rs`.
 //!
 //! These tests check WHAT is shown and in which order. The exact times are
-//! pinned without a clock in `osc/song_start.rs`. The only time used here is
-//! [`SHORTEST_WAIT`]: a note shown sooner cannot have waited, and it is over a
-//! second longer than such a note needs.
+//! pinned without a clock in `osc/song_start.rs`. The only times used here are
+//! [`SHORTEST_WAIT`], as a lower bound, and [`SOON`], an upper one that is over
+//! a second longer than such a note needs. Whether a note waited is read from
+//! the log ("song start decided"), not from a clock.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use super::song_start_rig::*;
 
-const SHORTEST_WAIT: Duration = crate::ableset::STEADY;
+/// How long AbleSet must keep naming the same song (`SETTLE`).
+const SHORTEST_WAIT: Duration = Duration::from_millis(400);
+
+/// Shown within this, a note did not wait for an AbleSet that answers late.
+const SOON: Duration = Duration::from_millis(1400);
 
 // ─── The note comes before AbleSet's song change (29.11, songs 085 and 097) ───
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_start_note_before_the_song_change_never_shows_the_previous_song() {
-    for delay in [0, 60, 200, 400, 700] {
+    for delay in [0, 50, 150] {
         let rig = Rig::playing_alpha().await;
         let sent = rig.note(0).await;
         rig.ableset.set_active_after(BETA, ms(delay));
@@ -38,8 +43,10 @@ async fn a_start_note_before_the_song_change_never_shows_the_previous_song() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn notes_during_the_wait_stay_in_order_and_reach_the_new_song() {
     let rig = Rig::playing_alpha().await;
+    // The answer that names Beta takes 700 ms: the start waits that long.
+    rig.ableset.with(|fake| fake.latency = ms(700));
+    rig.ableset.set_active(BETA);
     let sent = rig.note(0).await;
-    rig.ableset.set_active_after(BETA, ms(600));
     tokio::time::sleep(ms(200)).await;
     rig.note(1).await;
     tokio::time::sleep(ms(150)).await;
@@ -78,7 +85,7 @@ async fn failed_reads_at_the_start_never_show_the_previous_song() {
     let rig = Rig::playing_alpha().await;
     rig.ableset.set_failing(true);
     let sent = rig.note(0).await;
-    tokio::time::sleep(ms(450)).await;
+    tokio::time::sleep(ms(150)).await;
     rig.ableset.set_active(BETA);
     rig.ableset.set_failing(false);
     rig.wait_for_slide(1, 0).await;
@@ -89,13 +96,12 @@ async fn failed_reads_at_the_start_never_show_the_previous_song() {
     assert_eq!(rig.slides_since(sent), [(1, 0)]);
 }
 
-/// A long outage puts the tracker on a back-off of seconds. The note must not
-/// wait for the next scheduled read to learn that AbleSet is back.
+/// An outage puts the tracker on longer pauses. The note must not wait for the
+/// next scheduled read to learn that AbleSet is back.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_start_note_reads_ableset_at_once_after_an_outage() {
     let rig = Rig::playing_alpha().await;
     rig.ableset.set_failing(true);
-    // After four failures the next scheduled read is 4 s away.
     let deadline = Instant::now() + Duration::from_secs(10);
     let before = rig.ableset.requests();
     while rig.ableset.requests() < before + 4 {
@@ -111,7 +117,7 @@ async fn a_start_note_reads_ableset_at_once_after_an_outage() {
     let frames = rig.frames_since(sent);
     assert_eq!(frames_of_other_songs(&frames, "beta"), NONE);
     assert!(
-        shown - sent < SHORTEST_WAIT,
+        shown - sent < SOON,
         "the first read after the note already names Beta, it took {:?}",
         shown - sent
     );
@@ -127,7 +133,7 @@ async fn starting_another_song_than_the_parked_one_never_shows_the_parked_one() 
     tokio::time::sleep(ms(1800)).await;
 
     let sent = rig.note(0).await;
-    rig.ableset.set_active_after(GAMMA, ms(500));
+    rig.ableset.set_active_after(GAMMA, ms(150));
     rig.wait_for_slide(2, 0).await;
     tokio::time::sleep(ms(300)).await;
 
@@ -136,16 +142,16 @@ async fn starting_another_song_than_the_parked_one_never_shows_the_parked_one() 
     assert_eq!(rig.slides_since(sent), [(2, 0)]);
 }
 
-/// Two jumps in quick succession, each reported 400 ms late: the first change
+/// Two jumps in quick succession, each reported 200 ms late: the first change
 /// belongs to the first note, so it must not answer the second one.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn two_quick_jumps_end_on_the_second_song_only() {
     let rig = Rig::playing_alpha().await;
     rig.note(0).await;
-    rig.ableset.set_active_after(BETA, ms(400));
-    tokio::time::sleep(ms(250)).await;
+    rig.ableset.set_active_after(BETA, ms(200));
+    tokio::time::sleep(ms(100)).await;
     let second = rig.note(0).await;
-    rig.ableset.set_active_after(GAMMA, ms(400));
+    rig.ableset.set_active_after(GAMMA, ms(200));
     rig.wait_for_slide(2, 0).await;
 
     let frames = rig.frames_since(second);
@@ -153,8 +159,8 @@ async fn two_quick_jumps_end_on_the_second_song_only() {
     assert_eq!(rig.slides_since(second), [(2, 0)]);
 }
 
-/// AbleSet reports the change only after the longest wait. Nothing can tell
-/// this from a restart of Alpha in time; the late report must correct it.
+/// AbleSet reports the change only after the wait. Nothing can tell this from
+/// a restart of Alpha in time; the late report must correct it.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_change_after_the_wait_is_corrected_without_a_mixed_frame() {
     let rig = Rig::playing_alpha().await;
@@ -199,8 +205,9 @@ async fn a_song_change_clears_the_previous_text_and_never_mixes() {
     }
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[tokio::test]
 async fn a_start_note_right_after_the_song_change_is_shown_at_once() {
+    let capture = crate::tracing_capture::Capture::install();
     let rig = Rig::playing_alpha().await;
     let before = Instant::now();
     rig.ableset.set_active(BETA);
@@ -210,8 +217,12 @@ async fn a_start_note_right_after_the_song_change_is_shown_at_once() {
     .await;
     let sent = rig.note(0).await;
     let shown = rig.wait_for_slide(1, 0).await;
+    tokio::time::sleep(ms(100)).await;
 
-    assert!(shown - sent < SHORTEST_WAIT, "took {:?}", shown - sent);
+    assert!(shown - sent < SOON, "took {:?}", shown - sent);
+    let decided = logged(&capture, "song start decided");
+    let reason = decided.last().and_then(|line| line.field("reason"));
+    assert_eq!(reason, Some("SongChanged"), "the note waited");
     assert_eq!(mixed_frames(&rig.frames_since(before)), NONE);
     let frames = rig.frames_since(sent);
     assert_eq!(frames_of_other_songs(&frames, "beta"), NONE);
@@ -270,11 +281,7 @@ async fn notes_inside_a_song_are_shown_at_once_repeats_included() {
     for index in [3, 1, 2, 1, 3, 2] {
         let sent = rig.note(index).await;
         let shown = rig.wait_for_slide(0, index as usize).await;
-        assert!(
-            shown - sent < SHORTEST_WAIT,
-            "slide {index}: {:?}",
-            shown - sent
-        );
+        assert!(shown - sent < SOON, "slide {index}: {:?}", shown - sent);
         tokio::time::sleep(ms(90)).await;
     }
     assert_eq!(rig.ableset.answers(), answers, "AbleSet answered meanwhile");
@@ -297,10 +304,10 @@ async fn the_same_song_twice_in_a_row_starts_again() {
         fake.songs.insert(1, ("alpha-again".into(), ALPHA.into()));
     });
     let sent = rig.note(0).await;
-    rig.ableset.set_active_after("alpha-again", ms(300));
+    rig.ableset.set_active_after("alpha-again", ms(150));
     let shown = rig.wait_for_slide(0, 0).await;
 
-    assert!(shown - sent < SHORTEST_WAIT, "took {:?}", shown - sent);
+    assert!(shown - sent < SOON, "took {:?}", shown - sent);
     assert_eq!(rig.slides_since(sent), [(0, 0)]);
     let frames = rig.frames_since(sent);
     assert_eq!(frames_of_other_songs(&frames, "alpha"), NONE);
@@ -314,7 +321,7 @@ async fn with_ableset_down_the_last_known_song_still_follows_the_notes() {
 
     let sent = rig.note(3).await;
     let shown = rig.wait_for_slide(0, 3).await;
-    assert!(shown - sent < SHORTEST_WAIT, "took {:?}", shown - sent);
+    assert!(shown - sent < SOON, "took {:?}", shown - sent);
     rig.note(0).await;
     rig.wait_for_slide(0, 0).await;
     rig.note(1).await;
@@ -379,8 +386,10 @@ async fn a_late_correction_never_overwrites_an_operator_click() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_note_after_a_click_during_the_wait_still_waits_for_the_new_song() {
     let rig = Rig::playing_alpha().await;
+    // The answer that names Beta takes 800 ms: the start waits that long.
+    rig.ableset.with(|fake| fake.latency = ms(800));
+    rig.ableset.set_active(BETA);
     rig.note(0).await;
-    rig.ableset.set_active_after(BETA, ms(700));
     tokio::time::sleep(ms(200)).await;
     let clicked = Instant::now();
     rig.click(1, 0).await;
@@ -525,7 +534,7 @@ async fn the_log_times_the_note_the_change_and_the_correction() {
     assert_eq!(corrections[0].field("to"), Some("085"));
     let elapsed = corrections[0].field("since_note_ms").unwrap_or_default();
     let elapsed: u64 = elapsed.parse().unwrap();
-    assert!((1400..4000).contains(&elapsed), "{elapsed} ms");
+    assert!((400..4000).contains(&elapsed), "{elapsed} ms");
 }
 
 #[tokio::test]

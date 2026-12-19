@@ -216,7 +216,7 @@ async fn a_first_note_after_a_song_named_for_a_moment_still_waits() {
     rig.ableset.script_done().await;
     rig.wait_for_slide(0, 2).await;
     let sent = rig.note(0).await;
-    rig.ableset.set_active_after(GAMMA, ms(500));
+    rig.ableset.set_active_after(GAMMA, ms(150));
     rig.wait_for_slide(2, 0).await;
     assert_eq!(rig.slides_since(sent), [(2, 0)]);
     assert_eq!(
@@ -230,7 +230,7 @@ async fn a_first_note_after_a_song_named_for_a_moment_still_waits() {
 async fn a_song_named_for_a_moment_does_not_cost_the_text_after_a_waited_start() {
     let rig = Rig::playing_alpha().await;
     rig.note(0).await;
-    rig.ableset.set_active_after(BETA, ms(300));
+    rig.ableset.set_active_after(BETA, ms(150));
     rig.wait_for_slide(1, 0).await;
     rig.note(2).await;
     rig.wait_for_slide(1, 2).await;
