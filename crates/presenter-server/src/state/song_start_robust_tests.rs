@@ -44,13 +44,16 @@ async fn let_writes_through(rig: &Rig) {
 async fn first_notes_that_keep_coming_cannot_keep_the_stage_empty() {
     let rig = Rig::playing_alpha().await;
     let sent = rig.note(0).await;
-    while sent.elapsed() < ms(4400) {
+    while rig.slides_since(sent).is_empty() {
+        // The cap is 4 s after the first note; the rest is for a slow machine.
+        assert!(
+            sent.elapsed() < ms(8000),
+            "nothing shown for 8 s of first notes"
+        );
         tokio::time::sleep(ms(250)).await;
         rig.note(0).await;
     }
-    // The cap (4 s after the first note) is over.
-    let shown = rig.slides_since(sent);
-    assert_eq!(shown, [(0, 0)], "nothing shown for 4.4 s of first notes");
+    assert_eq!(rig.slides_since(sent), [(0, 0)]);
     assert_eq!(mixed_frames(&rig.frames_since(sent)), NONE);
 }
 

@@ -622,6 +622,23 @@ mod tests {
         assert_eq!(shows(&correction), Some((17, "a")));
     }
 
+    /// AbleSet was switched off during the last song. Whatever it stands on
+    /// when it comes back does not play.
+    #[tokio::test]
+    async fn an_old_last_note_is_not_shown_for_the_song_ableset_comes_back_on() {
+        let t0 = base();
+        let failed = read("a", None, at(t0, 10), false);
+        let last = at(t0, 200_000);
+        for (after, shown) in [(300_000, Some((2, "a"))), (300_001, None)] {
+            let mut start = decided(Reason::Unconfirmed, &[note(0, t0)], &failed);
+            start.went_on(&note(2, last));
+            let back = at(last, after);
+            let other = read("b", Some(back), back, true);
+            assert_eq!(shows(&start.take_correction(&other, back)), shown);
+            assert!(!start.watches_ableset());
+        }
+    }
+
     /// The notes of the wait itself were never confirmed either.
     #[tokio::test]
     async fn a_queue_decided_without_an_answer_is_corrected_at_its_last_note() {

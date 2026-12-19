@@ -57,6 +57,8 @@ pub(super) struct FakeAbleSet {
     pub(super) body: BodyPace,
     /// The connection is closed without an answer: AbleSet is down.
     pub(super) failing: bool,
+    /// The same for that many requests from now on.
+    pub(super) fail_next: u32,
     /// Answers carry an `ETag`, and a request with the current one gets a 304,
     /// as AbleSet does it. Off = a server that knows no `ETag`.
     pub(super) etag: bool,
@@ -86,6 +88,7 @@ impl AbleSetHandle {
             latency: Duration::ZERO,
             body: BodyPace::AtOnce,
             failing: false,
+            fail_next: 0,
             etag: true,
             requests: 0,
             answers: 0,
@@ -166,7 +169,9 @@ async fn serve_setlist(State(handle): State<AbleSetHandle>, request: HeaderMap) 
         // The active song comes after the songs, as in AbleSet's own answer.
         let (songs, active) = (serde_json::json!(songs), serde_json::json!(active));
         let body = format!("{{\"songs\":{songs},\"activeSongId\":{active}}}");
-        (fake.failing, fake.latency, fake.etag, fake.body, body)
+        let failing = fake.failing || fake.fail_next > 0;
+        fake.fail_next = fake.fail_next.saturating_sub(1);
+        (failing, fake.latency, fake.etag, fake.body, body)
     });
     tokio::time::sleep(latency).await;
     if failing {
@@ -387,11 +392,12 @@ impl Rig {
         }
     }
 
+    /// Wait until the notes are resolved to this song. The status has it a
+    /// moment sooner, and a note in between finds no song at all.
     pub(super) async fn wait_for_song(&self, prefix: &str) {
         let deadline = Instant::now() + Duration::from_secs(5);
         loop {
-            let song = self.state.current_ableset_song().await;
-            if song.is_some_and(|song| song.prefix == prefix) {
+            if self.state.song_observation().prefix() == prefix {
                 return;
             }
             assert!(Instant::now() < deadline, "the tracker never saw {prefix}");

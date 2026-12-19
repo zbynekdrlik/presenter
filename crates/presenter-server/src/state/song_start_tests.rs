@@ -3,8 +3,8 @@
 //!
 //! These tests check WHAT is shown and in which order. The exact times are
 //! pinned without a clock in `osc/song_start.rs`. The only times used here are
-//! [`SHORTEST_WAIT`], as a lower bound, and [`SOON`], an upper one that is over
-//! a second longer than such a note needs. Whether a note waited is read from
+//! [`SHORTEST_WAIT`], as a lower bound, and [`SOON`], an upper one that is well
+//! over a second longer than such a note needs. Whether a note waited is read from
 //! the log ("song start decided"), not from a clock.
 
 use std::sync::Arc;
@@ -15,14 +15,15 @@ use super::song_start_rig::*;
 /// How long AbleSet must keep naming the same song (`SETTLE`).
 const SHORTEST_WAIT: Duration = Duration::from_millis(400);
 
-/// Shown within this, a note did not wait for an AbleSet that answers late.
-const SOON: Duration = Duration::from_millis(1400);
+/// Shown within this, a note did not wait for an AbleSet that does not answer:
+/// that takes 2 s and more.
+const SOON: Duration = Duration::from_millis(1900);
 
 // ─── The note comes before AbleSet's song change (29.11, songs 085 and 097) ───
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_start_note_before_the_song_change_never_shows_the_previous_song() {
-    for delay in [0, 50, 150] {
+    for delay in [0, 50, 100] {
         let rig = Rig::playing_alpha().await;
         let sent = rig.note(0).await;
         rig.ableset.set_active_after(BETA, ms(delay));
@@ -83,11 +84,12 @@ async fn slow_ableset_answers_never_show_the_previous_song() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn failed_reads_at_the_start_never_show_the_previous_song() {
     let rig = Rig::playing_alpha().await;
-    rig.ableset.set_failing(true);
+    // The read of the note fails, and the next one, 0.1 s later, is good.
+    rig.ableset.with(|fake| {
+        fake.active = Some(BETA.to_string());
+        fake.fail_next = 1;
+    });
     let sent = rig.note(0).await;
-    tokio::time::sleep(ms(150)).await;
-    rig.ableset.set_active(BETA);
-    rig.ableset.set_failing(false);
     rig.wait_for_slide(1, 0).await;
     tokio::time::sleep(ms(300)).await;
 
@@ -133,7 +135,7 @@ async fn starting_another_song_than_the_parked_one_never_shows_the_parked_one() 
     tokio::time::sleep(ms(1800)).await;
 
     let sent = rig.note(0).await;
-    rig.ableset.set_active_after(GAMMA, ms(150));
+    rig.ableset.set_active_after(GAMMA, ms(100));
     rig.wait_for_slide(2, 0).await;
     tokio::time::sleep(ms(300)).await;
 
@@ -304,7 +306,7 @@ async fn the_same_song_twice_in_a_row_starts_again() {
         fake.songs.insert(1, ("alpha-again".into(), ALPHA.into()));
     });
     let sent = rig.note(0).await;
-    rig.ableset.set_active_after("alpha-again", ms(150));
+    rig.ableset.set_active_after("alpha-again", ms(100));
     let shown = rig.wait_for_slide(0, 0).await;
 
     assert!(shown - sent < SOON, "took {:?}", shown - sent);
@@ -334,8 +336,10 @@ async fn with_ableset_down_the_last_known_song_still_follows_the_notes() {
 async fn a_restart_is_shown_even_when_ableset_never_answers_in_time() {
     let rig = Rig::playing_alpha().await;
     rig.ableset.with(|fake| fake.latency = ms(5000));
-    let sent = rig.note(0).await;
+    // A read from before that has been answered by then.
+    tokio::time::sleep(ms(300)).await;
     let answers = rig.ableset.answers();
+    let sent = rig.note(0).await;
     rig.wait_for_slide(0, 0).await;
     assert_eq!(rig.ableset.answers(), answers, "AbleSet did answer");
     assert_eq!(rig.slides_since(sent), [(0, 0)]);

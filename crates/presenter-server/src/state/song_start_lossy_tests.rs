@@ -242,12 +242,15 @@ async fn an_ableset_without_etags_keeps_working() {
     rig.ableset.with(|fake| fake.etag = false);
     rig.ableset.set_active(BETA);
     rig.wait_for_song("085").await;
-    let full = rig.ableset.with(|fake| fake.full_answers);
+    // Beta came without an ETag, so from here on none is known.
+    let (full, unchanged) = rig
+        .ableset
+        .with(|fake| (fake.full_answers, fake.not_modified));
     rig.note(0).await;
     rig.wait_for_slide(1, 0).await;
     tokio::time::sleep(ms(600)).await;
     assert!(rig.ableset.with(|fake| fake.full_answers) > full + 1);
-    assert_eq!(rig.ableset.with(|fake| fake.not_modified), 0);
+    assert_eq!(rig.ableset.with(|fake| fake.not_modified), unchanged);
 }
 
 // ─── What the operator and the journal are told ───
