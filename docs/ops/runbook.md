@@ -197,7 +197,7 @@ steady stream is quiet and a stall/error/black-frame TV stands out.
 **Read the latest snapshot per TV as JSON** (also what the operator monitor reads):
 
 ```bash
-curl -s http://10.77.9.205/stage/connections | jq .   # prod (10.77.8.134:8080 = dev)
+curl -s http://presenter-snv.lan/stage/connections | jq .   # prod (dev2.lan:8080 = dev)
 ```
 
 Each entry carries `userAgent`, `lastDiagAt`, and an `ndiVideo` object:

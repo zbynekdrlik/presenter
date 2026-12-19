@@ -8,7 +8,7 @@ set -euo pipefail
 # — OBS source, remote machine — renders identical typography).
 #
 #   ./import-resolume-fonts.sh http://10.77.9.205            # import to SNV prod
-#   ./import-resolume-fonts.sh http://10.77.8.134:8080 --dry-run
+#   ./import-resolume-fonts.sh http://dev2.lan:8080 --dry-run
 #
 # Filtering (never upload a stock Microsoft font — licensing + noise):
 #   * .ttc / .fon are skipped (a browser cannot @font-face a collection or a

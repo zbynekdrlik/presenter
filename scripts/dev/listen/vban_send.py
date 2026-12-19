@@ -31,7 +31,7 @@ ends with `late_max_ms`, the worst lateness of a send against its schedule. A mi
 ffmpeg, an unreadable file, an ffmpeg exit != 0 or a recording that decodes to nothing
 exits 1 with the reason.
 
-    python3 scripts/dev/listen/vban_send.py --to 10.77.8.134:6980 --stream GUEST_EN \
+    python3 scripts/dev/listen/vban_send.py --to dev2.lan:6980 --stream GUEST_EN \
         --file sermon.wav --start 120 --duration 120
 
 Downloaded sermon audio is copyrighted: never commit it (keep it under

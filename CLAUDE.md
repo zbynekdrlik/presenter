@@ -145,14 +145,14 @@ This project uses a **mixed runner strategy**:
 - **GitHub-hosted runners** (`ubuntu-latest`): All compilation, linting, testing, and security scans. Free for public repos.
 - **One bare-metal local runner** (`self-hosted`): E2E tests (need running binary) and deployments (SSH to LAN hosts).
 
-**Local runner host:** `10.77.8.134` (same machine as dev server)
+**Local runner host:** dev2, LAN name `dev2.lan` (same machine as dev server; its DHCP address moves, so never dial a 10.77.x literal — jobs on it reach the dev server as `127.0.0.1`)
 **Local runner name:** `presenter-local`
 **Local runner label:** `self-hosted`
 **Config location:** `~/actions-runner/`
 
 The local runner does NOT compile Rust — it only runs pre-built artifacts downloaded from GitHub-hosted build jobs. It needs: Node.js 22, Playwright chromium, rsync, and SSH access to LAN deploy targets.
 
-**Deploy workflows** use SSH from the local runner to application hosts (`presenter-snv.lan` (10.77.9.25, static since 2026-12-09; was 10.77.9.205) for production, `10.77.8.134` for dev, `companion-pp.lan` for PP releases).
+**Deploy workflows** use SSH from the local runner to application hosts (`presenter-snv.lan` (10.77.9.25, static since 2026-12-09; was 10.77.9.205) for production, `127.0.0.1` (the runner itself) for dev, `companion-pp.lan` for PP releases).
 
 Runner management commands (status, restart, re-register) live in the ci skill — see the Playbook Router.
 
@@ -206,7 +206,7 @@ Three instances run on separate hosts:
 | Instance   | URL                     | Host             | Port | Service                 | Deploy Dir           | Trigger        |
 | ---------- | ----------------------- | ---------------- | ---- | ----------------------- | -------------------- | -------------- |
 | Production | http://presenter-snv.lan | presenter-snv.lan (10.77.9.25) | 80   | `presenter.service`     | `/opt/presenter`     | push to `main` |
-| Dev        | http://10.77.8.134:8080 | 10.77.8.134      | 8080 | `presenter-dev.service` | `/opt/presenter-dev` | push to `dev`  |
+| Dev        | http://dev2.lan:8080    | dev2.lan         | 8080 | `presenter-dev.service` | `/opt/presenter-dev` | push to `dev`  |
 | PP         | http://companion-pp.lan | companion-pp.lan | 80   | `presenter.service`     | `/opt/presenter`     | GitHub Release |
 
 ```bash
@@ -317,7 +317,7 @@ crates/
 | `PRESENTER_COMPANION_ENABLED` | 0                       | Enable Companion socket                                              |
 | `PRESENTER_COMPANION_PORT`    | 18175                   | Companion listen port                                                |
 | `PRESENTER_LOCAL_PUBLIC_IP`   | unset                   | Church's public egress IP for LAN/WAN detection via Cloudflare Tunnel |
-| `PRESENTER_ANDROID_STAGE_URL` | unset                   | Stage URL the launcher opens on every Android stage display via `am start -a VIEW -d <url> <package>`. Set per env in deploy units (prod `http://10.77.9.25/stage`, dev `http://10.77.8.134:8080/stage`). Unset → launcher warns + skips. |
+| `PRESENTER_ANDROID_STAGE_URL` | unset                   | Stage URL the launcher opens on every Android stage display via `am start -a VIEW -d <url> <package>`. Set per env in deploy units (prod `http://10.77.9.25/stage`, dev `http://dev2.lan:8080/stage`). Unset → launcher warns + skips. |
 | `PRESENTER_STARTUP_MODE`      | `normal`                | `normal` = full boot. `validate` (#771) = deploy schema-validation probe: migrate + open DB + serve `/healthz`, but start NO integration/background task (NDI restore, Companion, OSC, AbleSet, Resolume, sync, Android launcher, tickers) and no AI probe. Used by the "Validate database schema" step in deploy.yml/pipeline.yml/release.yml so the probe never collides with the live service. Unknown value → `normal` (WARN). |
 | `PRESENTER_NLT_API_KEY`       | `TEST`                  | Tyndale NLT API key for the remote `eng-nlt` translation (#826). `TEST` = anonymous: ≤50 verses/request, ≤500 requests/day; a registered key ≤500 verses, ≤5000 requests. |
 | `PRESENTER_NLT_API_URL`       | `https://api.nlt.to`    | NLT API base URL (tests point it at a mock; the E2E default is a dead loopback). |

@@ -19,7 +19,7 @@
 // {
 //   "caseId": "ba-01-verbatim-single-verse-seb",
 //   "slice": "bible-authoring",
-//   "candidate": { "model": "qwen3-8b", "apiUrl": "http://10.77.8.134:8787/v1" },
+//   "candidate": { "model": "qwen3-8b", "apiUrl": "http://dev2.lan:8787/v1" },
 //   "userMessage": "...",
 //   "conversation": [
 //     { "role": "system", "content": "..." },

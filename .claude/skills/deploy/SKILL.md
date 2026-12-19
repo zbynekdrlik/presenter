@@ -36,8 +36,8 @@ which still lands its commit through these same CI gates retroactively.
    `gh run view <id> --json status,conclusion`. On failure: `gh run view <id>
    --log-failed` — fix the root cause and push again.
 3. **Verify the CI-deployed result** — the same binary CI just swapped in, not one you
-   built by hand: `curl http://10.77.8.134:8080/healthz`, then open
-   `http://10.77.8.134:8080/ui/operator` for a functional check.
+   built by hand: `curl http://dev2.lan:8080/healthz`, then open
+   `http://dev2.lan:8080/ui/operator` for a functional check.
 
 ### GOTCHA — the shared MCP Playwright browser is often LOCKED on dev2; verify DOM with your OWN isolated chromium
 
@@ -56,7 +56,7 @@ const { chromium } = require('/home/newlevel/devel/presenter/presenter-dev2/node
 (async () => {
   const b = await chromium.launch({ headless: true });           // fresh isolated profile
   const p = await (await b.newContext({ viewport:{width:1280,height:720} })).newPage();
-  await p.goto('http://10.77.8.134:8080/stage', { waitUntil:'domcontentloaded' });
+  await p.goto('http://dev2.lan:8080/stage', { waitUntil:'domcontentloaded' });
   await p.waitForSelector('body[data-wasm-ready="true"]', { timeout:30000 });
   console.log(await p.evaluate(() => {
     const el = document.querySelector('[data-role="ndi-video"]');

@@ -50,7 +50,7 @@ empty-looking clean result before this was caught).
 
 ## Runner Management
 
-Local runner host: `10.77.8.134` (same machine as dev server), label `self-hosted`/`local`.
+Local runner host: dev2, LAN name `dev2.lan` (same machine as dev server; DHCP address moves), label `self-hosted`/`local`.
 
 ```bash
 # Check runner status

@@ -62,7 +62,8 @@ jobs:
             echo "health_port=80" >> "$GITHUB_OUTPUT"
           else
             echo "deploy_dir=/opt/presenter-dev" >> "$GITHUB_OUTPUT"
-            echo "deploy_host=10.77.8.134" >> "$GITHUB_OUTPUT"
+            # The runner IS the dev box: loopback survives the LAN renumbering (pipeline.yml deploy-dev).
+            echo "deploy_host=127.0.0.1" >> "$GITHUB_OUTPUT"
             echo "service_name=presenter-dev" >> "$GITHUB_OUTPUT"
             echo "ssh_key_secret=DEPLOY_SSH_KEY_DEV" >> "$GITHUB_OUTPUT"
             echo "health_port=8080" >> "$GITHUB_OUTPUT"
