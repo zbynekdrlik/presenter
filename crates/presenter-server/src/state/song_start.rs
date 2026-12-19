@@ -11,7 +11,6 @@
 
 use std::future::Future;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::Duration;
 
 use anyhow::Context;
 use presenter_core::{PresentationId, SlideId, StageDisplaySlide, StageState};
@@ -22,10 +21,6 @@ use tracing::Instrument;
 use super::stage::StageResolution;
 use super::AppState;
 use crate::ableset::{AbleSetBridge, ReadPace, SongObservation, STEADY};
-
-/// A song change this soon after a note may be the late report of a song that
-/// had already started.
-pub(crate) const LATE_CHANGE_WINDOW: Duration = Duration::from_secs(4);
 
 /// `app_settings` key of the stage's owner, so it survives a restart.
 const STAGE_DRIVER_KEY: &str = "feature.stage.driver";
@@ -219,6 +214,7 @@ impl AppState {
     /// A slide note arrived: what it remembers of the operator. From here on
     /// the stage is the note's matter, so nothing cleared before comes back.
     pub(crate) fn ableset_note_arrived(&self) -> NoteStamp {
+        self.ableset_bridge.note_arrived();
         let mut gate = self.song_start.lock();
         gate.cleared = None;
         gate.manual
@@ -549,6 +545,7 @@ impl AppState {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Duration;
 
     fn cleared(at: Instant) -> ClearedSlide {
         let song = PresentationId::new();

@@ -439,7 +439,7 @@ async fn trigger_slide(
         return Ok(());
     }
 
-    session.song_start.forget_assumed();
+    session.song_start.went_on(&note);
     for _ in 0..MAX_SONG_MOVES {
         let Some(target) = resolve_song(app_state, app_state.song_observation()).await? else {
             return Ok(());
@@ -453,7 +453,7 @@ async fn trigger_slide(
 }
 
 /// Look at AbleSet's latest answer: decide a waiting song start, or correct
-/// one that was decided before its change was reported.
+/// the slide of a song that turned out to be another one.
 async fn follow_ableset(app_state: &AppState, inner: &Arc<OscBridgeInner>, session: &mut Session) {
     let observation = app_state.song_observation();
     let now = Instant::now();
@@ -482,18 +482,16 @@ async fn decide_start(
     session: &mut Session,
 ) -> anyhow::Result<()> {
     let notes = session.song_start.take_waiting();
-    let shown = show_start(&notes, observation, app_state, session).await;
+    let shown = show_start(&notes, observation.clone(), app_state, session).await;
     if matches!(&shown, Ok(shown) if shown.outcome == NoteOutcome::SongMoved) {
         session.song_start.restore(notes);
         return Ok(());
     }
     // Whatever happened: the stage must not stay empty for a wait that is over.
     let ended = app_state.end_song_start_wait().await;
+    // Also when nothing could be shown: the notes may be another song's.
+    session.song_start.decided(reason, &notes, &observation);
     let shown = shown?;
-    if let Some(target) = &shown.target {
-        let observation = &target.observation;
-        session.song_start.decided(reason, &notes, observation);
-    }
     if let Some(first) = notes.first() {
         session.log_decision(reason, shown.outcome, shown.target.as_ref(), first);
     }
@@ -547,8 +545,8 @@ async fn show_start(
     Ok(start)
 }
 
-/// AbleSet reported the song change only after the wait: resolve the same
-/// first-slide note again, for the new song. Only a newer choice of the
+/// AbleSet names another song than the one the last notes were shown for
+/// (#1095): show the last of them for the new song. Only a newer choice of the
 /// operator drops it; whatever else goes wrong, the next read tries again.
 async fn correct_start(
     correction: Correction,
@@ -564,34 +562,41 @@ async fn correct_start(
             return Ok(());
         }
         Err(err) => {
-            session.song_start.correction_again(correction);
+            session
+                .song_start
+                .correction_again(correction, Instant::now());
             return Err(err);
         }
     };
     let outcome = match show_note(correction.note(), &target, app_state, session).await {
         Ok(outcome) => outcome,
         Err(err) => {
-            session.song_start.correction_again(correction);
+            session
+                .song_start
+                .correction_again(correction, Instant::now());
             return Err(err);
         }
     };
     let since_note_ms = elapsed_ms(correction.note().received);
+    let index = correction.note().index;
     let (from, to) = (correction.from().to_string(), &target.prefix);
     match outcome {
         NoteOutcome::Shown => {
             info!(
                 target: SONG_START_LOG,
-                from = %from, to = %to, since_note_ms,
-                "AbleSet song start correction applied"
+                from = %from, to = %to, index, since_note_ms,
+                "AbleSet song correction applied"
             );
             let song_start = &mut session.song_start;
             song_start.correction_shown(correction, &target.observation);
         }
-        NoteOutcome::SongMoved => session.song_start.correction_again(correction),
+        NoteOutcome::SongMoved => session
+            .song_start
+            .correction_again(correction, Instant::now()),
         NoteOutcome::ManualNewer | NoteOutcome::NoSong | NoteOutcome::Failed => info!(
             target: SONG_START_LOG,
-            from = %from, to = %to, since_note_ms, ?outcome,
-            "AbleSet song start correction dropped"
+            from = %from, to = %to, index, since_note_ms, ?outcome,
+            "AbleSet song correction dropped"
         ),
     }
     Ok(())

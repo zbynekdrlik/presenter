@@ -1,40 +1,55 @@
-//! WHEN a first-slide note is decided (#1010). Pure: times and AbleSet reads
-//! in, a decision out; the listener (`handler.rs`) does the rest.
+//! WHEN a first-slide note is decided (#1010), and how long the notes of a song
+//! can still turn out to belong to another one (#1095). Pure: times and AbleSet
+//! reads in, a decision out; the listener (`handler.rs`) does the rest.
 //!
 //! A first-slide note (index 0) while AbleSet still names the same song is
 //! either a restart of it or the start of another song whose change is late.
-//! Nothing tells the two apart at that moment, so the note waits. AbleSet's
-//! delay is not documented: the times below bound it, they do not prove it.
+//! Nothing tells the two apart at that moment, so the note waits a moment.
+//!
+//! Once it is shown, the song is confirmed by a later read that names it again.
+//! Until then AbleSet may still say that another song plays, also minutes later
+//! after an outage; then the last note is shown for that song.
 
 use std::time::Duration;
 
 use tokio::time::Instant;
 
 use crate::ableset::{ReadPace, SongObservation, STEADY};
-use crate::state::song_start::{NoteStamp, LATE_CHANGE_WINDOW};
+use crate::state::song_start::NoteStamp;
 
 /// How long AbleSet must keep naming the same song before the note counts as
-/// a restart of it. Also how young a song change before the note must be to
-/// count as THIS note's song: one that stands longer may be only parked there
-/// while another song is started (29.11, 10:02:31: parked on 077, 085 played).
+/// a restart of it.
 ///
-/// 1.5 s is a compromise, not a measurement: AbleSet's own delay is unknown.
-/// In the notes of 16.–29.11 no SECOND slide came sooner than 2.4 s after a
-/// first one, but 91 % of the first notes there are four songs that cycle by
-/// themselves, so they say little about real services. The cost is real: a
-/// first slide WITH text (songs 069 and 153) and the layout its marker
-/// switches to come that much later after a restart or from a parked song.
-/// They cannot be let through early: until AbleSet answers, a first note can
-/// belong to any song. The log of `presenter::song_start` has the real delay.
-pub(super) const SETTLE: Duration = STEADY;
+/// Measured at SNV, 16.–19.12: in 24 of 24 song starts a read asked 4–16 ms
+/// after the first note already named the new song, so AbleSet itself is not
+/// late, and 0.4 s is a wide margin. A song reported later than that corrects
+/// the note ([`Unconfirmed`]).
+pub(super) const SETTLE: Duration = Duration::from_millis(400);
+
+/// How young a song change before the note must be to count as THIS note's
+/// song. AbleSet's change normally comes a moment before the note, but one
+/// that stands longer may be only parked there while another song is started
+/// (29.11, 10:02:31: parked on 077, 085 played). Not [`SETTLE`]: a change that
+/// is too old costs only the wait, one that counts wrongly shows a wrong song.
+const CHANGE_BEFORE_NOTE: Duration = Duration::from_millis(1500);
+
+/// How long after a first-slide note AbleSet may still report that another
+/// song began with it, although it named the old one again meanwhile. Only
+/// while no later slide came: a song that was confirmed and has gone on is not
+/// replayed for the next one.
+const LATE_REPORT: Duration = Duration::from_secs(4);
+
+/// How long a correction that failed is tried again.
+const RETRY: Duration = Duration::from_secs(4);
 
 /// The longest wait after the LAST first-slide note, for an AbleSet that
-/// answers slowly (a request times out after 2 s).
+/// answers slowly (one that sends nothing for 2 s has failed).
 pub(super) const MAX_WAIT: Duration = Duration::from_millis(2500);
 
 /// The longest wait after the FIRST one, however many follow: two that overlap
-/// still get a whole [`SETTLE`] each and a slow read. At either limit the
-/// latest song AbleSet named is used, which is the last known one when no
+/// still get a whole [`SETTLE`] each and a slow read. Also the limit while the
+/// body of an answer is on its way (2.5 s at SNV on a bad day). At either limit
+/// the latest song AbleSet named is used, which is the last known one when no
 /// read since the last first-slide note succeeded; a late change corrects it.
 pub(super) const MAX_TOTAL: Duration = Duration::from_secs(4);
 
@@ -63,15 +78,30 @@ pub(super) struct Waiting {
     notes: Vec<Note>,
 }
 
-/// A first-slide note that was shown for the song AbleSet named at the time,
-/// without any sign of a change. A late change resolves it again.
+/// The notes since the last first-slide note, while AbleSet may still say that
+/// they belong to another song than the one they were shown for. That song
+/// began with the first-slide note, so its last note is the slide it is on.
+///
+/// A song that did not begin with one is never kept: a change found late then
+/// says nothing about which slide is on, and only clears the stage.
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct Assumed {
-    note: Note,
-    /// A change away from this song is the late one.
+struct Unconfirmed {
+    /// When the first-slide note came.
+    first: Instant,
+    /// The last note since, the first-slide note itself included.
+    last: Note,
+    /// Another slide came after the first one.
+    went_on: bool,
+    /// The song they were shown for (or would have been); a change away from
+    /// it is the late one.
     song_id: Option<String>,
-    /// The song on the stage, for the log.
+    /// That song, for the log.
     prefix: String,
+    /// AbleSet has named it again since the first-slide note. Only a late
+    /// report can still change it ([`LATE_REPORT`]).
+    named_again: bool,
+    /// A correction failed; not tried again after this.
+    retry_until: Option<Instant>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -94,14 +124,14 @@ pub(super) enum Decision {
     Decide(Reason),
 }
 
-/// A first-slide note to resolve again. How that ends goes back through one
-/// of the `correction_*` methods, or it is dropped.
+/// The last note of a song that turned out to be another one. How showing it
+/// ends goes back through one of the `correction_*` methods, or it is dropped.
 #[derive(Debug)]
-pub(super) struct Correction(Assumed);
+pub(super) struct Correction(Unconfirmed);
 
 impl Correction {
     pub(super) fn note(&self) -> &Note {
-        &self.0.note
+        &self.0.last
     }
 
     /// The song it was shown for.
@@ -113,7 +143,7 @@ impl Correction {
 #[derive(Debug, Default)]
 pub(super) struct SongStart {
     waiting: Option<Waiting>,
-    assumed: Option<Assumed>,
+    unconfirmed: Option<Unconfirmed>,
     /// `song_since` of the song the last shown note belongs to: that song has
     /// started, its change decides no further first-slide note.
     started_since: Option<Instant>,
@@ -124,19 +154,17 @@ impl SongStart {
         self.waiting.is_some()
     }
 
-    /// How often AbleSet must be read now: often only while a start waits,
-    /// and without the back-off while one can still be corrected.
+    /// How often AbleSet must be read now: often only while a start waits.
     pub(super) fn read_pace(&self) -> ReadPace {
-        match (&self.waiting, &self.assumed) {
-            (Some(waiting), _) => ReadPace::Waiting(waiting.deadline()),
-            (None, Some(assumed)) => ReadPace::Watching(assumed.note.received + LATE_CHANGE_WINDOW),
-            (None, None) => ReadPace::Normal,
+        match &self.waiting {
+            Some(waiting) => ReadPace::Waiting(waiting.deadline()),
+            None => ReadPace::Normal,
         }
     }
 
     /// An AbleSet read can still change something.
     pub(super) fn watches_ableset(&self) -> bool {
-        self.waiting.is_some() || self.assumed.is_some()
+        self.waiting.is_some() || self.unconfirmed.is_some()
     }
 
     /// The last note of the wait, for the duplicate check.
@@ -147,7 +175,7 @@ impl SongStart {
     /// Add a note to the wait; a first-slide note starts one.
     pub(super) fn push(&mut self, note: Note) {
         if note.index == 0 {
-            self.assumed = None;
+            self.unconfirmed = None;
         }
         let waiting = self.waiting.get_or_insert_with(|| Waiting {
             first: note.received,
@@ -174,7 +202,7 @@ impl SongStart {
                 && observation.song.is_some()
                 && observation
                     .song_since
-                    .is_some_and(|since| since + SETTLE >= waiting.started)
+                    .is_some_and(|since| since + CHANGE_BEFORE_NOTE >= waiting.started)
                 && observation.song_since != self.started_since
         })
     }
@@ -196,11 +224,18 @@ impl SongStart {
         if steady && observation.read_since(settled) {
             return decide(Reason::SameSong);
         }
-        if now >= deadline && observation.read_since(waiting.started) {
-            return decide(Reason::Unsettled);
-        }
         if now >= deadline || (now >= settled && !observation.ok) {
-            return decide(Reason::Unconfirmed);
+            // The setlist changed and its body is on its way: the song in it
+            // is worth the rest of the longest wait.
+            let last_moment = waiting.first + MAX_TOTAL;
+            if observation.arriving && now < last_moment {
+                return Some(Decision::WaitUntil(last_moment));
+            }
+            return decide(if observation.read_since(waiting.started) {
+                Reason::Unsettled
+            } else {
+                Reason::Unconfirmed
+            });
         }
         let next = if now < settled { settled } else { deadline };
         Some(Decision::WaitUntil(next))
@@ -219,58 +254,109 @@ impl SongStart {
         }
     }
 
-    /// A note of the song of `observation` was shown.
+    /// A note was shown for the song of `observation`. When AbleSet had moved
+    /// there meanwhile, that corrects the notes before it as well.
     pub(super) fn shown(&mut self, observation: &SongObservation) {
         self.started_since = observation.song_since;
+        if let Some(start) = &mut self.unconfirmed {
+            if start.song_id != observation.song_id {
+                start.song_id.clone_from(&observation.song_id);
+                start.prefix = observation.prefix().to_string();
+            }
+        }
     }
 
-    /// A later slide was shown: replaying it for another song could put
-    /// lyrics of a song that does not play on the walls, so a late change
-    /// only clears the stage.
-    pub(super) fn forget_assumed(&mut self) {
-        self.assumed = None;
+    /// A later slide came, outside a wait. It belongs to the song of the last
+    /// first-slide note: confirmed with it, or corrected with it.
+    pub(super) fn went_on(&mut self, note: &Note) {
+        let blind = self.unconfirmed.take().filter(|start| !start.named_again);
+        self.unconfirmed = blind.map(|start| Unconfirmed {
+            last: *note,
+            went_on: true,
+            ..start
+        });
     }
 
-    /// The notes of a decided start were shown for the song of `observation`.
+    /// The notes of a start were decided for the song of `observation`,
+    /// whether or not Presenter had a slide to show for it.
     pub(super) fn decided(
         &mut self,
         reason: Reason,
         notes: &[Note],
         observation: &SongObservation,
     ) {
-        let only_first_slide = notes.iter().all(|note| note.index == 0);
-        self.assumed = match notes.last() {
-            Some(note) if only_first_slide && reason != Reason::SongChanged => Some(Assumed {
-                note: *note,
+        let first = notes.iter().rfind(|note| note.index == 0);
+        self.unconfirmed = match (first, notes.last()) {
+            (Some(first), Some(last)) if reason != Reason::SongChanged => Some(Unconfirmed {
+                first: first.received,
+                last: *last,
+                went_on: last.index != 0,
                 song_id: observation.song_id.clone(),
                 prefix: observation.prefix().to_string(),
+                named_again: false,
+                retry_until: None,
             }),
             _ => None,
         };
+        self.confirm(observation);
     }
 
-    /// The first-slide note that a late song change resolves again.
+    /// A read that names the same song again, asked late enough to know about
+    /// a change, confirms the notes. No active song at all confirms them too:
+    /// whatever comes next begins anew.
+    fn confirm(&mut self, observation: &SongObservation) {
+        let Some(start) = &mut self.unconfirmed else {
+            return;
+        };
+        let same = observation.song_id.is_none() || observation.song_id == start.song_id;
+        let (true, true, Some(asked)) = (observation.ok, same, observation.requested_at) else {
+            return;
+        };
+        // A song named for a moment only proves nothing (A → B → A).
+        let steady = observation
+            .song_since
+            .is_none_or(|since| asked >= since + STEADY);
+        if !steady || asked < start.first + SETTLE {
+            return;
+        }
+        if start.went_on || asked >= start.first + LATE_REPORT {
+            self.unconfirmed = None;
+        } else {
+            start.named_again = true;
+        }
+    }
+
+    /// Look at a read of AbleSet's: it confirms the notes since the last
+    /// first-slide note, or it names another song, and then the last of them
+    /// is to be shown for that one.
     pub(super) fn take_correction(
         &mut self,
         observation: &SongObservation,
         now: Instant,
     ) -> Option<Correction> {
-        let assumed = self.assumed.as_ref()?;
-        if now > assumed.note.received + LATE_CHANGE_WINDOW {
-            self.assumed = None;
+        self.confirm(observation);
+        let start = self.unconfirmed.as_ref()?;
+        if observation.song.is_none() || observation.song_id == start.song_id {
             return None;
         }
-        let changed = observation.song.is_some() && observation.song_id != assumed.song_id;
-        if !changed {
-            return None;
-        }
-        self.assumed.take().map(Correction)
+        let start = self.unconfirmed.take()?;
+        let too_late = start.named_again
+            && observation
+                .requested_at
+                .is_none_or(|asked| asked > start.first + LATE_REPORT);
+        let given_up = start.retry_until.is_some_and(|until| now > until);
+        (!too_late && !given_up).then_some(Correction(start))
     }
 
     /// It could not be shown (a database error, or AbleSet moved on
     /// meanwhile): the next read tries again, for the song of that time.
-    pub(super) fn correction_again(&mut self, correction: Correction) {
-        self.assumed = Some(correction.0);
+    pub(super) fn correction_again(&mut self, correction: Correction, now: Instant) {
+        let start = correction.0;
+        self.unconfirmed = Some(Unconfirmed {
+            named_again: false,
+            retry_until: start.retry_until.or(Some(now + RETRY)),
+            ..start
+        });
     }
 
     /// Presenter has no slide for the song of `observation`: that song is
@@ -280,8 +366,10 @@ impl SongStart {
         correction: Correction,
         observation: &SongObservation,
     ) {
-        self.assumed = Some(Assumed {
+        self.unconfirmed = Some(Unconfirmed {
             song_id: observation.song_id.clone(),
+            named_again: false,
+            retry_until: None,
             ..correction.0
         });
     }
@@ -293,11 +381,10 @@ impl SongStart {
         correction: Correction,
         observation: &SongObservation,
     ) {
-        self.assumed = Some(Assumed {
-            note: correction.0.note,
-            song_id: observation.song_id.clone(),
-            prefix: observation.prefix().to_string(),
-        });
+        self.correction_without_song(correction, observation);
+        if let Some(start) = &mut self.unconfirmed {
+            start.prefix = observation.prefix().to_string();
+        }
     }
 }
 
@@ -473,45 +560,149 @@ mod tests {
         assert_eq!(kept.last().map(|n| n.index), Some(199));
     }
 
+    /// A start of `a` with `notes`, decided for `reason`.
+    fn decided(reason: Reason, notes: &[Note], observation: &SongObservation) -> SongStart {
+        let mut start = SongStart::default();
+        start.decided(reason, notes, observation);
+        start
+    }
+
+    /// What a correction shows: the slide, and the song it was shown for.
+    fn shows(correction: &Option<Correction>) -> Option<(usize, &str)> {
+        correction.as_ref().map(|c| (c.note().index, c.from()))
+    }
+
+    /// Decided by a song change there is nothing to correct; named again by
+    /// AbleSet, a first slide is corrected for 4 s, and a song that went on
+    /// not at all.
     #[tokio::test]
-    async fn only_an_assumed_first_slide_is_corrected_and_only_for_a_while() {
+    async fn a_confirmed_start_is_corrected_only_as_a_late_report() {
         let t0 = base();
         let first = [note(0, t0)];
         let text = [note(0, t0), note(1, at(t0, 300))];
-        let same = read("a", None, at(t0, 1000), true);
-        let other = read("b", Some(at(t0, 1500)), at(t0, 1490), true);
+        let same = read("a", None, at(t0, 400), true);
         let cases: [(Reason, &[Note], u64, bool); 5] = [
-            (Reason::SameSong, &first, 1500, true),
-            (Reason::Unconfirmed, &first, 3999, true),
+            (Reason::SameSong, &first, 900, true),
+            (Reason::Unsettled, &first, 4000, true),
             (Reason::SameSong, &first, 4001, false),
-            (Reason::SongChanged, &first, 1500, false),
-            (Reason::SameSong, &text, 1500, false),
+            (Reason::SongChanged, &first, 900, false),
+            (Reason::SameSong, &text, 900, false),
         ];
-        for (reason, notes, now, corrected) in cases {
-            let mut start = SongStart::default();
-            start.decided(reason, notes, &same);
-            assert!(start.take_correction(&same, at(t0, 1100)).is_none());
-            let correction = start.take_correction(&other, at(t0, now));
-            assert_eq!(correction.is_some(), corrected, "{reason:?} at {now} ms");
-            assert_eq!(
-                correction.as_ref().map_or("", Correction::from),
-                if corrected { "a" } else { "" }
-            );
+        for (reason, notes, asked, corrected) in cases {
+            let mut start = decided(reason, notes, &same);
+            assert!(start.take_correction(&same, at(t0, 500)).is_none());
+            let other = read("b", Some(at(t0, asked)), at(t0, asked), true);
+            let correction = start.take_correction(&other, at(t0, asked + 20));
+            let expected = corrected.then_some((0, "a"));
+            assert_eq!(shows(&correction), expected, "{reason:?} at {asked} ms");
             // Once at most.
-            assert!(start.take_correction(&other, at(t0, now)).is_none());
+            assert!(start.take_correction(&other, at(t0, asked + 40)).is_none());
         }
+        // Shown, then confirmed, then the song goes on: it is this song's.
+        let mut start = decided(Reason::SameSong, &first, &same);
+        start.went_on(&note(1, at(t0, 600)));
+        assert!(!start.watches_ableset());
+    }
+
+    /// #1095, the whole song in an outage: the LAST note counts, however long
+    /// the first one is ago.
+    #[tokio::test]
+    async fn a_song_nobody_confirmed_is_corrected_at_its_last_note() {
+        let t0 = base();
+        let failed = read("a", None, at(t0, 10), false);
+        let mut start = decided(Reason::Unconfirmed, &[note(0, t0)], &failed);
+        for index in 1..=17 {
+            let came = at(t0, 8000 * index as u64);
+            start.went_on(&note(index, came));
+            let failed = read("a", None, came, false);
+            assert!(start.take_correction(&failed, came).is_none());
+        }
+        let other = read("b", Some(at(t0, 138_000)), at(t0, 136_500), true);
+        let correction = start.take_correction(&other, at(t0, 138_000));
+        assert_eq!(shows(&correction), Some((17, "a")));
+    }
+
+    /// The notes of the wait itself were never confirmed either.
+    #[tokio::test]
+    async fn a_queue_decided_without_an_answer_is_corrected_at_its_last_note() {
+        let t0 = base();
+        let notes = [note(3, t0), note(0, at(t0, 100)), note(1, at(t0, 300))];
+        let failed = read("a", None, at(t0, 10), false);
+        let mut start = decided(Reason::Unconfirmed, &notes, &failed);
+        let other = read("b", Some(at(t0, 9000)), at(t0, 8900), true);
+        let correction = start.take_correction(&other, at(t0, 9000));
+        assert_eq!(shows(&correction), Some((1, "a")));
+    }
+
+    /// Which read confirms a song: one that names it again, asked `SETTLE`
+    /// after its first note, and only if it was named long enough.
+    #[tokio::test]
+    async fn a_read_confirms_the_song_once_it_was_asked_late_enough() {
+        let t0 = base();
+        let failed = read("a", None, at(t0, 10), false);
+        // (id, named since, asked at, read ok) → confirmed
+        let cases = [
+            ("a", None, 399, true, false),
+            ("a", None, 400, true, true),
+            ("a", None, 400, false, false),
+            ("a", Some(100), 1599, true, false),
+            ("a", Some(100), 1600, true, true),
+        ];
+        for (id, since, asked, ok, confirmed) in cases {
+            let mut start = decided(Reason::Unconfirmed, &[note(0, t0)], &failed);
+            start.went_on(&note(1, at(t0, 200)));
+            let again = read(id, since.map(|ms| at(t0, ms)), at(t0, asked), ok);
+            assert!(start.take_correction(&again, at(t0, asked)).is_none());
+            assert_eq!(!start.watches_ableset(), confirmed, "asked at {asked} ms");
+        }
+        // No active song: the notes are over.
+        let mut start = decided(Reason::Unconfirmed, &[note(0, t0)], &failed);
+        start.went_on(&note(1, at(t0, 200)));
+        let none = SongObservation {
+            song_id: None,
+            song: None,
+            ..read("a", None, at(t0, 500), true)
+        };
+        assert!(start.take_correction(&none, at(t0, 510)).is_none());
+        assert!(!start.watches_ableset());
     }
 
     #[tokio::test]
-    async fn a_new_start_replaces_the_assumed_one() {
+    async fn a_later_slide_without_a_first_one_is_never_kept() {
         let t0 = base();
         let mut start = SongStart::default();
+        start.went_on(&note(3, t0));
+        assert!(!start.watches_ableset());
+        let other = read("b", Some(at(t0, 900)), at(t0, 890), true);
+        assert!(start.take_correction(&other, at(t0, 900)).is_none());
+    }
+
+    #[tokio::test]
+    async fn a_new_start_replaces_the_unconfirmed_one() {
+        let t0 = base();
         let same = read("a", None, at(t0, 1000), true);
-        start.decided(Reason::SameSong, &[note(0, t0)], &same);
+        let mut start = decided(Reason::SameSong, &[note(0, t0)], &same);
         start.push(note(0, at(t0, 1400)));
         let other = read("b", Some(at(t0, 1500)), at(t0, 1490), true);
         assert!(start.take_correction(&other, at(t0, 1500)).is_none());
         assert!(start.is_waiting());
+    }
+
+    /// A note shown for the new song before its change was looked at is the
+    /// correction.
+    #[tokio::test]
+    async fn a_note_shown_for_the_new_song_needs_no_correction() {
+        let t0 = base();
+        let failed = read("a", None, at(t0, 10), false);
+        let mut start = decided(Reason::Unconfirmed, &[note(0, t0)], &failed);
+        let moved = read("b", Some(at(t0, 5000)), at(t0, 4990), true);
+        start.went_on(&note(1, at(t0, 5001)));
+        start.shown(&moved);
+        assert!(start.take_correction(&moved, at(t0, 5002)).is_none());
+        // B was only a moment's song: the note is A's after all.
+        let back = read("a", None, at(t0, 5250), true);
+        let correction = start.take_correction(&back, at(t0, 5260));
+        assert_eq!(shows(&correction), Some((1, "b")));
     }
 
     /// The exact edges of the wait. `rig` tests only check what is shown.
@@ -564,6 +755,42 @@ mod tests {
             let observation = read("b", since, t0, true);
             assert_eq!(start.follows_a_change(&observation), counts, "{age} ms");
         }
+    }
+
+    /// #1095: the body of a new setlist is on its way at every moment the wait
+    /// would end without an answer. It lasts until that answer, at most 4 s.
+    #[tokio::test]
+    async fn a_wait_does_not_end_while_the_answer_is_on_its_way() {
+        let t0 = base();
+        let start = started(t0);
+        let on_its_way = |asked: Instant, ok: bool| SongObservation {
+            arriving: true,
+            ..read("a", None, asked, ok)
+        };
+        let cap = Some(Decision::WaitUntil(at(t0, 4000)));
+        // The read before it failed, or was asked before the note, or named
+        // the old song right after the note.
+        let failed = on_its_way(at(t0, 10), false);
+        let older = on_its_way(t0 - Duration::from_millis(20), true);
+        let early = on_its_way(at(t0, 10), true);
+        assert_eq!(start.decide(&failed, at(t0, 400)), cap);
+        for observation in [&failed, &older, &early] {
+            assert_eq!(start.decide(observation, at(t0, 2500)), cap);
+            assert_eq!(start.decide(observation, at(t0, 3999)), cap);
+        }
+        for (observation, reason) in [
+            (&failed, Reason::Unconfirmed),
+            (&older, Reason::Unconfirmed),
+            (&early, Reason::Unsettled),
+        ] {
+            let decision = start.decide(observation, at(t0, 4000));
+            assert_eq!(decision, Some(Decision::Decide(reason)));
+        }
+        let arrived = read("b", Some(at(t0, 2700)), at(t0, 1), true);
+        assert_eq!(
+            start.decide(&arrived, at(t0, 2700)),
+            Some(Decision::Decide(Reason::SongChanged))
+        );
     }
 
     #[tokio::test]
@@ -624,23 +851,19 @@ mod tests {
         start.push(note(0, at(t0, 2000)));
         assert_eq!(start.read_pace(), ReadPace::Waiting(at(t0, 4000)));
 
-        // Decided by a change: nothing is left to watch for.
+        // Decided, with or without something left to correct.
         let same = read("a", None, at(t0, 1500), true);
         let notes = start.take_waiting();
-        start.decided(Reason::SongChanged, &notes, &same);
-        assert_eq!(start.read_pace(), ReadPace::Normal);
-        // Assumed: watched for the late change, and only so long.
-        start.decided(Reason::SameSong, &[note(0, t0)], &same);
-        assert_eq!(start.read_pace(), ReadPace::Watching(at(t0, 4000)));
-        start.forget_assumed();
-        assert_eq!(start.read_pace(), ReadPace::Normal);
+        for reason in [Reason::SongChanged, Reason::SameSong] {
+            start.decided(reason, &notes, &same);
+            assert_eq!(start.read_pace(), ReadPace::Normal);
+        }
     }
 
-    /// An assumed start of `a` that AbleSet's change to `b` corrects.
+    /// A start of `a` that AbleSet's late change to `b` corrects.
     fn correcting(t0: Instant) -> (SongStart, SongObservation, Correction) {
-        let mut start = SongStart::default();
         let same = read("a", None, at(t0, 1500), true);
-        start.decided(Reason::SameSong, &[note(0, t0)], &same);
+        let mut start = decided(Reason::SameSong, &[note(0, t0)], &same);
         let changed = read("b", Some(at(t0, 1800)), at(t0, 1790), true);
         let correction = start.take_correction(&changed, at(t0, 1800)).unwrap();
         assert!(!start.watches_ableset());
@@ -651,15 +874,15 @@ mod tests {
     async fn a_correction_that_could_not_be_shown_comes_again_until_its_time_is_over() {
         let t0 = base();
         let (mut start, changed, correction) = correcting(t0);
-        start.correction_again(correction);
+        start.correction_again(correction, at(t0, 1800));
         let again = start.take_correction(&changed, at(t0, 2050)).unwrap();
         assert_eq!((again.from(), again.note().index), ("a", 0));
         // For whatever song AbleSet names then.
-        start.correction_again(again);
+        start.correction_again(again, at(t0, 2050));
         let moved = read("c", Some(at(t0, 2300)), at(t0, 2290), true);
-        let again = start.take_correction(&moved, at(t0, 4000)).unwrap();
-        start.correction_again(again);
-        assert!(start.take_correction(&moved, at(t0, 4001)).is_none());
+        let again = start.take_correction(&moved, at(t0, 5800)).unwrap();
+        start.correction_again(again, at(t0, 5800));
+        assert!(start.take_correction(&moved, at(t0, 5801)).is_none());
         assert!(!start.watches_ableset());
     }
 
