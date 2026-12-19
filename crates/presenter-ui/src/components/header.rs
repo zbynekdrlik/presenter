@@ -1,5 +1,6 @@
 use leptos::prelude::*;
 
+use crate::components::ableset_status::AbleSetStatusChip;
 use crate::components::header_menus::{HeaderMenus, DIRECT_VIEWS, SETTINGS_VIEW};
 use crate::components::more_sheet::open_more_sheet;
 use crate::components::stage_layout_select::StageLayoutSelect;
@@ -284,6 +285,8 @@ pub fn Header() -> impl IntoView {
             <Show when=move || !phone.get()>
                 <HeaderMenus version=version_text />
             </Show>
+            // #1095: in both shells, so a warning never waits behind a menu.
+            <AbleSetStatusChip />
             <div class="operator__header-right">
                 <Show when=move || !phone.get()>
                     <StageLayoutSelect />

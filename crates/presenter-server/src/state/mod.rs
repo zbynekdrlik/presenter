@@ -66,6 +66,8 @@ pub(crate) mod sermons;
 mod slide_stage_layout;
 pub(crate) mod song_start;
 #[cfg(test)]
+mod song_start_lossy_tests;
+#[cfg(test)]
 mod song_start_operator_tests;
 #[cfg(test)]
 mod song_start_rig;

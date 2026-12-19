@@ -463,6 +463,8 @@ mod tests {
         let snapshot = AbleSetStatusSnapshot {
             enabled: true,
             tracking: true,
+            confirmation_age_ms: Some(250),
+            song_unconfirmed: true,
             follow_enabled: true,
             host: "fohabl.lan".to_string(),
             http_port: 80,
@@ -505,6 +507,16 @@ mod tests {
         assert_eq!(result.osc_port, snapshot.osc_port);
         assert_eq!(result.library_name, snapshot.library_name);
         assert_eq!(result.song_prefix_length, snapshot.song_prefix_length);
+        assert!(
+            json.contains("\"confirmationAgeMs\":250"),
+            "expected camelCase: {json}"
+        );
+        assert_eq!(result.confirmation_age_ms, Some(250));
+        assert!(
+            json.contains("\"songUnconfirmed\":true"),
+            "expected camelCase: {json}"
+        );
+        assert!(result.song_unconfirmed);
         assert!(result.last_song.is_some());
         assert!(result.last_error.is_none());
     }
@@ -516,6 +528,8 @@ mod tests {
         let snapshot = AbleSetStatusSnapshot {
             enabled: false,
             tracking: false,
+            confirmation_age_ms: None,
+            song_unconfirmed: false,
             follow_enabled: false,
             host: "localhost".to_string(),
             http_port: 8080,
@@ -533,6 +547,8 @@ mod tests {
         };
         let json = serde_json::to_string(&snapshot).expect("serialize");
         assert!(json.contains("lastError"), "expected camelCase: {json}");
+        // Absent while the integration is off, and for an older server.
+        assert!(!json.contains("confirmationAge"), "{json}");
         let result: AbleSetStatusSnapshot = serde_json::from_str(&json).expect("deserialize");
         assert_eq!(result.last_error, Some("connection refused".to_string()));
     }

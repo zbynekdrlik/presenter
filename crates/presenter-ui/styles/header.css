@@ -244,6 +244,58 @@ body.operator:not([data-shell="phone"]) .operator__settings-button[data-active="
   background: #f59e0b;
 }
 
+/* #1095: AbleSet does not confirm the song. A warning of its own, in the "down"
+   look of the Pripojenia button. Where the row has no room for it (a phone, a
+   1024 px tablet) it hangs under the header: whole, moving nothing under a
+   finger and taking no tap meant for what it covers. */
+.operator__ableset-chip {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 12px;
+  max-width: calc(100% - 24px);
+  pointer-events: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid #f59e0b;
+  border-radius: 8px;
+  background: #3a2a0a;
+  color: #fde68a;
+  font-size: 13px;
+  white-space: nowrap;
+  box-sizing: border-box;
+}
+
+/* In the row, right after Pripojenia. Whatever else grows there (a connection
+   that is down names itself), the warning gives way first, or the row would
+   push Live/Edit and the settings out of the window; the tooltip has it whole. */
+@media (min-width: 1200px) {
+  body.operator:not([data-shell="phone"]) .operator__ableset-chip {
+    position: static;
+    order: 2;
+    flex: 0 100 auto;
+    max-width: none;
+    pointer-events: auto;
+  }
+}
+
+.operator__ableset-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #f59e0b;
+}
+
+.operator__ableset-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .header-menu__panel {
   position: absolute;
   top: calc(100% + 6px);

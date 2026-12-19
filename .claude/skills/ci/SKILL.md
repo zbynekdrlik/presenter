@@ -340,6 +340,21 @@ decision a PURE helper and unit-test it — don't bury it in the async path:
 gh api -X PATCH repos/zbynekdrlik/presenter/pulls/<N> -F "body=@body.md"
 ```
 
+### `gh pr checks` has no `--json` on dev2's gh (2.45.0)
+
+`gh pr checks <N> --json …` exits `unknown flag: --json`. A waiter that swallows stderr
+(`2>/dev/null || out="[]"`) then sees zero checks forever and idles to its timeout (2026-12-19:
+a 2 h waiter on PR #1094 while every check was already green). Read PR checks through the PR
+view instead, which this gh has:
+
+```bash
+gh pr view <N> --json statusCheckRollup \
+  --jq '.statusCheckRollup[] | (.name // .context) + " " + (.status // "") + " " + (.conclusion // .state // "")'
+```
+
+Pending = `status != "COMPLETED"`; failed = `conclusion` `FAILURE`/`TIMED_OUT`/`CANCELLED`. A
+waiter must also treat "the read itself failed" as a reason to stop and look, never as "no checks yet".
+
 ## presenter-ui Is a Workspace `exclude` — Root fmt/clippy/test NEVER See It
 
 `crates/presenter-ui` (WASM) is in `[workspace] exclude`, so `cargo fmt --all`,

@@ -1,26 +1,21 @@
-use anyhow::{anyhow, Context};
+use anyhow::Context;
 use chrono::{DateTime, Utc};
 use presenter_core::{extract_song_prefix, AbleSetSettings, AbleSetSongSnapshot};
-use reqwest::Client;
-use serde::Deserialize;
-use std::{future::Future, pin::Pin, sync::Arc, time::Duration};
+use std::{future::Future, pin::Pin, sync::Arc};
 use tokio::{
     sync::{oneshot, Mutex, RwLock},
     task::JoinHandle,
-    time::Instant,
 };
-use tracing::{debug, info, warn};
+use tracing::debug;
 
+mod fetch;
 mod song_watch;
+mod tracker;
 
+use fetch::SetlistClient;
 use song_watch::SongWatch;
-pub(crate) use song_watch::{ReadPace, SongObservation, STEADY};
-
-const SETLIST_ENDPOINT: &str = "/api/setlist";
-const POLL_INTERVAL_MS: u64 = 250;
-/// Backoff cap when the AbleSet host is unreachable — a down host is re-polled
-/// at most this often (#735), mirroring the resolume driver's `BACKOFF_CAP` (#484).
-const ABLESET_BACKOFF_CAP: Duration = Duration::from_secs(60);
+pub(crate) use song_watch::{ReadPace, SongObservation, SONG_PLAYS, STEADY};
+use tracker::Tracker;
 
 #[derive(Clone)]
 pub struct AbleSetBridge {
@@ -129,57 +124,6 @@ struct TrackerGuard {
 }
 
 pub use presenter_core::AbleSetStatusSnapshot;
-
-#[derive(Clone)]
-struct AbleSetTrackerConfig {
-    client: Client,
-    host: String,
-    http_port: u16,
-    song_prefix_length: u8,
-}
-
-#[derive(Debug, Deserialize)]
-struct SetlistResponse {
-    #[serde(rename = "activeSongId")]
-    active_song_id: Option<String>,
-    #[serde(default)]
-    songs: Vec<SetlistSong>,
-}
-
-#[derive(Debug, Deserialize)]
-struct SetlistSong {
-    #[serde(default)]
-    id: Option<String>,
-    #[serde(default)]
-    meta: Option<SetlistSongMeta>,
-    #[serde(rename = "internalMeta")]
-    #[serde(default)]
-    internal_meta: Option<SetlistSongInternalMeta>,
-    #[serde(default)]
-    cue: Option<SetlistCue>,
-}
-
-#[derive(Debug, Deserialize)]
-struct SetlistSongMeta {
-    #[serde(default)]
-    name: Option<String>,
-    #[serde(default)]
-    raw: Option<String>,
-}
-
-#[derive(Debug, Deserialize)]
-struct SetlistSongInternalMeta {
-    #[serde(default)]
-    order: Option<u32>,
-    #[serde(default)]
-    skipped: bool,
-}
-
-#[derive(Debug, Deserialize)]
-struct SetlistCue {
-    #[serde(default)]
-    name: Option<String>,
-}
 
 impl AbleSetBridge {
     pub fn new() -> Self {
@@ -294,6 +238,12 @@ impl AbleSetBridge {
         self.inner.watch.set_pace(pace);
     }
 
+    /// A slide note arrived (#1095): while they come, AbleSet is read at least
+    /// once a second, however long it has been away.
+    pub(crate) fn note_arrived(&self) {
+        self.inner.watch.note_arrived();
+    }
+
     /// Full tracked AbleSet setlist as `(prefix, name)` pairs, valid-prefix
     /// songs only (#601). Unlike `song_snapshot` (the one song currently
     /// ACTIVE), this returns every song AbleSet is tracking right now — the
@@ -320,9 +270,14 @@ impl AbleSetBridge {
 
     pub async fn status_snapshot(&self) -> AbleSetStatusSnapshot {
         let status = self.inner.status.read().await;
+        let watch = &self.inner.watch;
+        let age = watch.confirmation_age().as_millis();
+        let followed = status.enabled && status.tracking;
         AbleSetStatusSnapshot {
             enabled: status.enabled,
             tracking: status.tracking,
+            confirmation_age_ms: followed.then_some(u64::try_from(age).unwrap_or(u64::MAX)),
+            song_unconfirmed: followed && watch.song_unconfirmed(),
             follow_enabled: status.follow_enabled,
             host: status.host.clone(),
             http_port: status.http_port,
@@ -352,19 +307,17 @@ impl AbleSetBridge {
     }
 
     async fn start_tracker(&self, settings: AbleSetSettings) -> anyhow::Result<()> {
-        let client = Client::builder()
-            .timeout(Duration::from_secs(2))
-            .build()
+        let host = settings.host.trim().to_string();
+        let client = SetlistClient::new(&host, settings.http_port)
             .context("failed to build AbleSet client")?;
-        let config = AbleSetTrackerConfig {
+        let tracker = Tracker::new(
+            self.inner.clone(),
             client,
-            host: settings.host.trim().to_string(),
-            http_port: settings.http_port,
-            song_prefix_length: settings.song_prefix_length,
-        };
+            host,
+            settings.song_prefix_length,
+        );
         let (shutdown_tx, shutdown_rx) = oneshot::channel();
-        let inner = self.inner.clone();
-        let handle = tokio::spawn(run_tracker(inner.clone(), config, shutdown_rx));
+        let handle = tokio::spawn(tracker.run(shutdown_rx));
         {
             let mut guard = self.inner.tracker.lock().await;
             *guard = Some(TrackerGuard {
@@ -436,6 +389,8 @@ fn mock_status_from_state(state: &MockAbleSetState) -> AbleSetStatusSnapshot {
         AbleSetStatusSnapshot {
             enabled: settings.enabled,
             tracking: settings.enabled,
+            confirmation_age_ms: None,
+            song_unconfirmed: false,
             follow_enabled: state.follow_enabled,
             host: settings.host.clone(),
             http_port: settings.http_port,
@@ -455,6 +410,8 @@ fn mock_status_from_state(state: &MockAbleSetState) -> AbleSetStatusSnapshot {
         AbleSetStatusSnapshot {
             enabled: false,
             tracking: false,
+            confirmation_age_ms: None,
+            song_unconfirmed: false,
             follow_enabled: state.follow_enabled,
             host: "mock.local".into(),
             http_port: 80,
@@ -508,330 +465,14 @@ impl AbleSetClient for MockAbleSetClient {
     }
 }
 
-/// Cheap per-tick fingerprint of the raw AbleSet setlist (#655 F1) — hashes
-/// id/name/skipped-flag for every song WITHOUT cloning any strings, so it can
-/// run on every 250ms poll tick regardless of whether anything changed. Only
-/// a fingerprint CHANGE triggers the allocation-heavy `setlist_songs` rebuild
-/// below (preserves the original allocation guard); comparing this instead of
-/// only the active-song id is what lets a setlist loaded/reordered/edited
-/// BEFORE the service starts (no active song yet) still be detected.
-fn setlist_fingerprint(songs: &[SetlistSong]) -> u64 {
-    use std::hash::{Hash, Hasher};
-    let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    for song in songs {
-        song.id.hash(&mut hasher);
-        let name: Option<&str> = song
-            .meta
-            .as_ref()
-            .and_then(|m| m.name.as_deref().or(m.raw.as_deref()))
-            .or_else(|| song.cue.as_ref().and_then(|c| c.name.as_deref()));
-        name.hash(&mut hasher);
-        let skipped = song.internal_meta.as_ref().is_some_and(|m| m.skipped);
-        skipped.hash(&mut hasher);
-    }
-    hasher.finish()
-}
-
-/// #655 F1: the setlist LIST can change (loaded, reordered, songs
-/// skipped/unskipped) independent of the active song -- a setlist loaded
-/// before the service starts never has an active song at all, so gating the
-/// rebuild on the active-song id alone left it permanently empty
-/// pre-service. Fingerprint-compares the current tick's setlist against the
-/// last tick's and rebuilds the cached `status.setlist_songs` only when it
-/// actually changed, to avoid unnecessary allocations every 250ms.
-///
-/// Extracted from `run_tracker` (#655 F17) to keep it under the
-/// function-length cap. Pure motion: the caller still updates
-/// `prev_setlist_fingerprint` and fires `setlist_changed_tx` itself, AFTER
-/// releasing the status write lock, exactly as before this extraction —
-/// this fn only returns `(list_changed, new_fingerprint)` so the caller can
-/// do that unchanged.
-fn refresh_setlist_songs(
-    status: &mut AbleSetStatusInner,
-    setlist: &SetlistResponse,
-    prev_setlist_fingerprint: Option<u64>,
-) -> (bool, u64) {
-    let new_fingerprint = setlist_fingerprint(&setlist.songs);
-    let list_changed = prev_setlist_fingerprint != Some(new_fingerprint);
-
-    if list_changed {
-        // Rebuild cached song list only when the list actually changed to
-        // avoid unnecessary allocations every 250ms.
-        status.setlist_songs = setlist
-            .songs
-            .iter()
-            .map(|s| {
-                let name = s
-                    .meta
-                    .as_ref()
-                    .and_then(|m| m.name.as_ref().cloned().or_else(|| m.raw.clone()))
-                    .or_else(|| s.cue.as_ref().and_then(|c| c.name.clone()))
-                    .unwrap_or_default();
-                let skipped = s.internal_meta.as_ref().map_or(false, |m| m.skipped);
-                SetlistCachedSong {
-                    id: s.id.clone().unwrap_or_default(),
-                    name,
-                    skipped,
-                }
-            })
-            .collect();
-    }
-
-    (list_changed, new_fingerprint)
-}
-
-/// Minimum spacing before the next AbleSet poll given `consecutive_failures`
-/// consecutive failed fetches (1-based). `0` → the normal [`POLL_INTERVAL_MS`]
-/// cadence; otherwise exponential (0.5 s, 1 s, 2 s, …) capped at
-/// [`ABLESET_BACKOFF_CAP`], so a down host stops being hammered every 250 ms
-/// (#735). Mirrors the resolume driver's `backoff_interval` (#484). Pure +
-/// deterministic → unit-tested without sleeping.
-fn ableset_backoff_interval(consecutive_failures: u32) -> Duration {
-    if consecutive_failures == 0 {
-        return Duration::from_millis(POLL_INTERVAL_MS);
-    }
-    // 500 ms * 2^(n-1), saturating, then capped. Shift clamped well under 64.
-    let shift = consecutive_failures.saturating_sub(1).min(32);
-    let ms = 500u64.saturating_mul(1u64 << shift);
-    Duration::from_millis(ms).min(ABLESET_BACKOFF_CAP)
-}
-
-/// Whether to emit the WARN log line for the AbleSet poll failure with this
-/// 1-based `consecutive_failures` count. Logs the first failure and then only at
-/// power-of-two milestones, so a host down for N ticks produces ~log2(N)+1 WARN
-/// lines instead of N — the resolume `should_log_error` idiom (#484), fixing the
-/// 244,039-line flood this ticket addresses (#735).
-fn should_log_ableset_failure(consecutive_failures: u32) -> bool {
-    consecutive_failures > 0 && consecutive_failures.is_power_of_two()
-}
-
-/// #735: log an "AbleSet reachable again" recovery line on the first reachable
-/// response after a failure streak. The caller resets `consecutive_failures` to
-/// 0 afterwards (resetting when already 0 is a no-op). Extracted from
-/// `run_tracker` to keep it under the fn-length cap.
-fn log_ableset_recovery(host: &str, consecutive_failures: u32) {
-    if consecutive_failures > 0 {
-        info!(
-            host = %host,
-            consecutive_failures,
-            "AbleSet reachable again — resuming normal poll cadence (#735)"
-        );
-    }
-}
-
-/// #735: exponential backoff (via `consecutive_failures` feeding
-/// `ableset_backoff_interval`) stops hammering a dead host; the WARN is
-/// power-of-two-gated so a host down for N ticks logs ~log2(N)+1 lines, not N.
-/// A failure that did not count towards the streak is DEBUG.
-fn log_ableset_failure(err: &anyhow::Error, host: &str, consecutive_failures: u32, counted: bool) {
-    if counted && should_log_ableset_failure(consecutive_failures) {
-        warn!(
-            ?err,
-            host = %host,
-            consecutive_failures,
-            "AbleSet setlist poll failing — backing off (#735)"
-        );
-    } else {
-        debug!(?err, "ableset fetch failed");
-    }
-}
-
-/// Update `status.last_song` / `status.last_error` from the setlist's active
-/// song. An active song without a number (or one the setlist does not list) is
-/// NO song: keeping the previous one would show its slides for this song's
-/// notes (#1010).
-fn update_active_song_status(
-    status: &mut AbleSetStatusInner,
-    setlist: &SetlistResponse,
-    song_prefix_length: u8,
-) {
-    status.last_error = None;
-    let Some(active_id) = &setlist.active_song_id else {
-        status.last_song = None;
-        return;
-    };
-    let mut found = false;
-    for (idx, song) in setlist.songs.iter().enumerate() {
-        if song.id.as_deref() == Some(active_id.as_str()) {
-            // `status.setlist_songs` is always current here: freshly rebuilt by
-            // `refresh_setlist_songs` if the list changed, or left as-is from a
-            // prior tick whose fingerprint proves it is still identical.
-            let Some(name) = status.setlist_songs.get(idx).map(|s| s.name.clone()) else {
-                continue;
-            };
-            if let Some(prefix) = extract_song_prefix(&name, song_prefix_length) {
-                let index = song
-                    .internal_meta
-                    .as_ref()
-                    .and_then(|m| m.order)
-                    .or(Some(idx as u32));
-                status.last_song = Some(SongState {
-                    id: active_id.clone(),
-                    name,
-                    prefix,
-                    index,
-                    last_seen_at: Utc::now(),
-                });
-                found = true;
-            } else {
-                status.last_error = Some(format!(
-                    "unable to extract prefix of length {} from song '{name}'",
-                    song_prefix_length
-                ));
-            }
-            break;
-        }
-    }
-    if !found {
-        status.last_song = None;
-    }
-}
-
-/// One read, with the time it was asked. A request for a fresh read restarts a
-/// read that is already running: its answer may be older than the request.
-async fn read_setlist(
-    watch: &SongWatch,
-    client: &Client,
-    host: &str,
-    http_port: u16,
-) -> (Instant, anyhow::Result<Option<SetlistResponse>>) {
-    loop {
-        let requested_at = Instant::now();
-        tokio::select! {
-            () = watch.read_requested() => {}
-            result = fetch_setlist(client, host, http_port) => return (requested_at, result),
-        }
-    }
-}
-
-async fn run_tracker(
-    inner: Arc<AbleSetInner>,
-    config: AbleSetTrackerConfig,
-    mut shutdown: oneshot::Receiver<()>,
-) {
-    let AbleSetTrackerConfig {
-        client,
-        host,
-        http_port,
-        song_prefix_length,
-    } = config;
-    let mut prev_active_id: Option<String> = None;
-    let mut prev_setlist_fingerprint: Option<u64> = None;
-    // #735: consecutive failed fetches drive an exponential backoff on the poll
-    // cadence AND a power-of-two-gated WARN, so an unreachable AbleSet host is
-    // neither hammered every 250 ms nor floods the journal. Reset to 0 on any
-    // reachable response (Ok(Some)/Ok(None)).
-    let mut consecutive_failures: u32 = 0;
-
-    loop {
-        // #1010: a song start sets its own pace; else the normal cadence or
-        // the #735 back-off.
-        let pause = inner
-            .watch
-            .paced_interval()
-            .unwrap_or_else(|| ableset_backoff_interval(consecutive_failures));
-        tokio::select! {
-            _ = &mut shutdown => break,
-            () = inner.watch.read_requested() => {}
-            () = tokio::time::sleep(pause) => {}
-        }
-        let (requested_at, result) = tokio::select! {
-            _ = &mut shutdown => break,
-            read = read_setlist(&inner.watch, &client, &host, http_port) => read,
-        };
-        match result {
-            Ok(Some(setlist)) => {
-                log_ableset_recovery(&host, consecutive_failures);
-                consecutive_failures = 0;
-                let new_active_id = setlist.active_song_id.clone();
-                let song_changed = new_active_id != prev_active_id;
-                let mut status = inner.status.write().await;
-                // #655 F1/F17: fingerprint-compares the setlist LIST itself
-                // (independent of the active song) and rebuilds
-                // status.setlist_songs on a real change — see
-                // refresh_setlist_songs's doc comment for the full "why".
-                let (list_changed, new_fingerprint) =
-                    refresh_setlist_songs(&mut status, &setlist, prev_setlist_fingerprint);
-                update_active_song_status(&mut status, &setlist, song_prefix_length);
-                let song = status.song_snapshot();
-                drop(status);
-                // Before the change signal: whoever hears it reads this.
-                inner
-                    .watch
-                    .succeeded(requested_at, new_active_id.clone(), song);
-                if list_changed {
-                    prev_setlist_fingerprint = Some(new_fingerprint);
-                    let _ = inner.setlist_changed_tx.send(());
-                }
-                if song_changed {
-                    prev_active_id = new_active_id;
-                    let _ = inner.song_changed_tx.send(());
-                }
-            }
-            Ok(None) => {
-                log_ableset_recovery(&host, consecutive_failures);
-                consecutive_failures = 0;
-                let mut status = inner.status.write().await;
-                status.last_song = None;
-                status.setlist_songs.clear();
-                status.last_error = None;
-                drop(status);
-                inner.watch.succeeded(requested_at, None, None);
-                if prev_setlist_fingerprint.take().is_some() {
-                    let _ = inner.setlist_changed_tx.send(());
-                }
-            }
-            Err(err) => {
-                inner.status.write().await.last_error = Some(err.to_string());
-                inner.watch.failed(requested_at);
-                // The quick reads of a song start must not push the back-off
-                // of the normal cadence to its cap.
-                let counted = consecutive_failures == 0 || inner.watch.paced_interval().is_none();
-                if counted {
-                    consecutive_failures = consecutive_failures.saturating_add(1);
-                }
-                log_ableset_failure(&err, &host, consecutive_failures, counted);
-            }
-        }
-    }
-
-    let mut status = inner.status.write().await;
-    status.tracking = false;
-}
-
-async fn fetch_setlist(
-    client: &Client,
-    host: &str,
-    http_port: u16,
-) -> anyhow::Result<Option<SetlistResponse>> {
-    let url = format!("http://{host}:{http_port}{SETLIST_ENDPOINT}");
-    let response = client
-        .get(&url)
-        .send()
-        .await
-        .with_context(|| format!("failed to query AbleSet at {url}"))?;
-
-    if response.status().is_success() {
-        let payload: SetlistResponse = response
-            .json()
-            .await
-            .context("failed to parse AbleSet setlist payload")?;
-        return Ok(Some(payload));
-    }
-
-    if response.status().as_u16() == 404 {
-        return Ok(None);
-    }
-
-    Err(anyhow!(
-        "AbleSet responded with status {}",
-        response.status()
-    ))
-}
-
 #[cfg(test)]
 mod tests {
+    use super::tracker::{
+        ableset_backoff_interval, poll_pause, should_log_ableset_failure, ABLESET_BACKOFF_CAP,
+        POLL_INTERVAL_MS,
+    };
     use super::*;
+    use std::time::Duration;
 
     #[test]
     fn ableset_backoff_grows_exponentially_and_caps() {
@@ -850,6 +491,28 @@ mod tests {
         // 500 ms * 2^7 = 64 s → capped at the 60 s BACKOFF_CAP.
         assert_eq!(ableset_backoff_interval(8), ABLESET_BACKOFF_CAP);
         assert_eq!(ableset_backoff_interval(100), ABLESET_BACKOFF_CAP);
+    }
+
+    /// #1095: while notes come, the song they belong to must not stay unknown
+    /// for longer than a second because AbleSet was away.
+    #[test]
+    fn no_pause_is_longer_than_a_second_while_notes_come() {
+        let (second, long) = (Duration::from_secs(1), Duration::from_secs(60));
+        for failures in 0..100 {
+            let backoff = ableset_backoff_interval(failures);
+            for age in [Duration::ZERO, second, Duration::from_millis(59_999)] {
+                let pause = poll_pause(None, failures, Some(age));
+                assert_eq!(pause, backoff.min(second), "{failures} failures, {age:?}");
+            }
+            // No note for a minute, or none ever: the #735 back-off.
+            for quiet in [None, Some(long), Some(long * 60)] {
+                assert_eq!(poll_pause(None, failures, quiet), backoff);
+            }
+            // A waiting song start has its own pace.
+            let pace = Duration::from_millis(100);
+            assert_eq!(poll_pause(Some(pace), failures, Some(second)), pace);
+        }
+        assert_eq!(poll_pause(None, 100, None), ABLESET_BACKOFF_CAP);
     }
 
     #[test]

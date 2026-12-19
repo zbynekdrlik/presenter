@@ -139,6 +139,17 @@ impl AbleSetSongSnapshot {
 pub struct AbleSetStatusSnapshot {
     pub enabled: bool,
     pub tracking: bool,
+    /// How old AbleSet's last confirmation of its active song is, in
+    /// milliseconds (#1095): it is confirmed about four times a second, so a
+    /// growing age means that the notes run under a song nobody confirms.
+    /// Before the first confirmation: how long the integration has been on.
+    /// `None` while it is off.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub confirmation_age_ms: Option<u64>,
+    /// Slides run under a song nobody has confirmed for over 5 s (#1095): the
+    /// header warns. Not while nobody plays, however long AbleSet is away.
+    #[serde(default)]
+    pub song_unconfirmed: bool,
     pub follow_enabled: bool,
     pub host: String,
     pub http_port: u16,

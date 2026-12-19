@@ -5,21 +5,30 @@
 //! reader (the tracker) makes every read, so an older answer can never replace
 //! a newer one; a song start asks it for a fresh read and watches the result.
 
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use presenter_core::AbleSetSongSnapshot;
 use tokio::sync::{watch, Notify};
 use tokio::time::Instant;
-use tracing::{debug, info};
+use tracing::{debug, info, warn};
 
 use crate::log_budget::LogBudget;
 
-use super::POLL_INTERVAL_MS;
+/// The log of song starts and of the song's confirmations.
+const LOG: &str = "presenter::song_start";
 
-/// Spacing of the reads while a song start is undecided. Each one is 1.6 MB
-/// in production, so only then.
+/// Spacing of the reads while a song start is undecided. A read is 1.6 MB in
+/// production whenever the setlist changed, so only then.
 const WAITING_POLL_INTERVAL: Duration = Duration::from_millis(100);
+
+/// A song not confirmed for longer than this while notes come is logged: its
+/// notes run under a number that may be wrong (#1095).
+const GAP_LIMIT: Duration = Duration::from_secs(5);
+
+/// A slide note this recent means that a song plays. At SNV 952 of 959 pauses
+/// between two slides of a song were shorter, 99 % under 30 s (16.–19.12).
+pub(crate) const SONG_PLAYS: Duration = Duration::from_secs(60);
 
 /// A song AbleSet names for at least this long is the one that plays. Named
 /// for less, it may be a moment's wrong song in the middle of another.
@@ -29,12 +38,10 @@ pub(crate) const STEADY: Duration = Duration::from_millis(1500);
 /// whatever becomes of whoever set it.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) enum ReadPace {
-    /// Every 250 ms, with the #735 back-off when AbleSet does not answer.
+    /// Every 250 ms, with the #735 back-off when AbleSet does not answer; it
+    /// stays under a second while notes come.
     #[default]
     Normal,
-    /// Every 250 ms without the back-off: a song start can still be
-    /// corrected, also when it came in the middle of an outage.
-    Watching(Instant),
     /// Every 100 ms: a song start waits for the answer.
     Waiting(Instant),
 }
@@ -56,6 +63,8 @@ pub(crate) struct SongObservation {
     pub(crate) ok: bool,
     /// When the last finished read was asked. `None` = nothing read yet.
     pub(crate) requested_at: Option<Instant>,
+    /// The body of a new setlist is on its way, so the song may have changed.
+    pub(crate) arriving: bool,
     /// AbleSet's id of the active song; `None` = AbleSet has no active song.
     pub(crate) song_id: Option<String>,
     /// The active song, `None` also for one whose name has no number.
@@ -78,7 +87,37 @@ impl SongObservation {
 
     /// A successful read asked at or after `at`.
     pub(crate) fn read_since(&self, at: Instant) -> bool {
-        self.ok && self.requested_at.is_some_and(|asked| asked >= at)
+        self.ok && self.asked_since(at)
+    }
+
+    /// A failed read asked at or after `at`.
+    pub(crate) fn failed_since(&self, at: Instant) -> bool {
+        !self.ok && self.asked_since(at)
+    }
+
+    fn asked_since(&self, at: Instant) -> bool {
+        self.requested_at.is_some_and(|asked| asked >= at)
+    }
+}
+
+/// How long AbleSet's song has gone without a confirmation, and whether notes
+/// came meanwhile.
+#[derive(Debug)]
+struct Confirmation {
+    /// When the last good read was asked; before the first one, when the
+    /// integration was switched on.
+    at: Instant,
+    /// When the last slide note arrived.
+    note: Option<Instant>,
+    /// This gap was logged, so its end is too.
+    logged: bool,
+}
+
+impl Confirmation {
+    /// Slides came under a song that nobody has confirmed for too long.
+    fn is_missing(&self, now: Instant) -> bool {
+        now.saturating_duration_since(self.at) > GAP_LIMIT
+            && self.note.is_some_and(|note| note >= self.at)
     }
 }
 
@@ -87,8 +126,11 @@ pub(super) struct SongWatch {
     /// Wakes the tracker for a fresh read; one that is already running is
     /// restarted (it may describe the moment before the note).
     wake: Notify,
+    /// A slide note came: the tracker's pause may be shorter now.
+    note_wake: Notify,
     pace: Mutex<ReadPace>,
     change_log: Mutex<LogBudget>,
+    confirmation: Mutex<Confirmation>,
 }
 
 impl SongWatch {
@@ -96,9 +138,21 @@ impl SongWatch {
         Self {
             tx: watch::channel(SongObservation::default()).0,
             wake: Notify::new(),
+            note_wake: Notify::new(),
             pace: Mutex::new(ReadPace::Normal),
             change_log: Mutex::new(LogBudget::default()),
+            confirmation: Mutex::new(Confirmation {
+                at: Instant::now(),
+                note: None,
+                logged: false,
+            }),
         }
+    }
+
+    fn confirmation(&self) -> MutexGuard<'_, Confirmation> {
+        self.confirmation
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
     }
 
     pub(super) fn subscribe(&self) -> watch::Receiver<SongObservation> {
@@ -118,6 +172,46 @@ impl SongWatch {
             song,
             ..SongObservation::default()
         });
+        let mut confirmation = self.confirmation();
+        confirmation.at = Instant::now();
+        confirmation.logged = false;
+    }
+
+    /// A slide note arrived: while they come, AbleSet is asked at least once a
+    /// second, also in the middle of a long pause.
+    pub(super) fn note_arrived(&self) {
+        self.confirmation().note = Some(Instant::now());
+        self.note_wake.notify_one();
+    }
+
+    pub(super) async fn note_came(&self) {
+        self.note_wake.notified().await;
+    }
+
+    /// How long ago the last slide note arrived.
+    pub(super) fn since_note(&self) -> Option<Duration> {
+        self.confirmation().note.map(|note| note.elapsed())
+    }
+
+    /// How old the last confirmation of the song is; before the first one, how
+    /// long the integration has been on.
+    pub(super) fn confirmation_age(&self) -> Duration {
+        self.confirmation().at.elapsed()
+    }
+
+    /// A song plays and its slides run under a number nobody confirms: what
+    /// the operator is warned about. An AbleSet that is switched off while
+    /// nobody plays is no warning.
+    pub(super) fn song_unconfirmed(&self) -> bool {
+        let plays = self.since_note().is_some_and(|age| age < SONG_PLAYS);
+        plays && self.confirmation().is_missing(Instant::now())
+    }
+
+    /// The body of a new setlist began to arrive, or that read was dropped.
+    pub(super) fn set_arriving(&self, arriving: bool) {
+        self.tx.send_if_modified(|observation| {
+            std::mem::replace(&mut observation.arriving, arriving) != arriving
+        });
     }
 
     /// Read now; a read that is already running is restarted.
@@ -135,9 +229,6 @@ impl SongWatch {
         let now = Instant::now();
         match pace {
             ReadPace::Waiting(until) if now < until => Some(WAITING_POLL_INTERVAL),
-            ReadPace::Watching(until) if now < until => {
-                Some(Duration::from_millis(POLL_INTERVAL_MS))
-            }
             _ => None,
         }
     }
@@ -162,6 +253,7 @@ impl SongWatch {
             enabled: true,
             ok: true,
             requested_at: Some(requested_at),
+            arriving: false,
             song_id,
             song,
             song_since,
@@ -172,6 +264,7 @@ impl SongWatch {
             self.log_change(&previous, &next, now);
         }
         self.tx.send_replace(next);
+        self.log_gap(now, Some(requested_at));
     }
 
     /// Record a failed read: the last known song stays.
@@ -179,7 +272,30 @@ impl SongWatch {
         self.tx.send_modify(|observation| {
             observation.ok = false;
             observation.requested_at = Some(requested_at);
+            observation.arriving = false;
         });
+        self.log_gap(Instant::now(), None);
+    }
+
+    /// A read ended. WARN once per gap without a confirmation while notes
+    /// come, INFO with its length when a read `confirmed` the song again.
+    fn log_gap(&self, now: Instant, confirmed: Option<Instant>) {
+        let mut confirmation = self.confirmation();
+        let gap_ms = now.saturating_duration_since(confirmation.at).as_millis() as u64;
+        if confirmation.is_missing(now) && !confirmation.logged {
+            confirmation.logged = true;
+            warn!(
+                target: LOG,
+                gap_ms,
+                "AbleSet's song is not confirmed while notes come — using the last known song"
+            );
+        }
+        let Some(asked) = confirmed else { return };
+        if confirmation.logged {
+            info!(target: LOG, gap_ms, "AbleSet's song is confirmed again");
+        }
+        confirmation.at = asked;
+        confirmation.logged = false;
     }
 
     fn log_change(&self, previous: &SongObservation, next: &SongObservation, now: Instant) {
@@ -194,7 +310,7 @@ impl SongWatch {
         let (from, to) = (previous.prefix(), next.prefix());
         match allowed {
             Some(suppressed) => info!(
-                target: "presenter::song_start",
+                target: LOG,
                 from = %from,
                 to = %to,
                 read_ms,
@@ -202,7 +318,7 @@ impl SongWatch {
                 "AbleSet song change seen"
             ),
             None => debug!(
-                target: "presenter::song_start",
+                target: LOG,
                 from = %from, to = %to, read_ms, "AbleSet song change seen"
             ),
         }
@@ -337,18 +453,10 @@ mod tests {
         let watch = SongWatch::new();
         assert_eq!(watch.paced_interval(), None);
         let until = Instant::now() + Duration::from_secs(2);
-        for (pace, interval) in [
-            (ReadPace::Waiting(until), 100),
-            (ReadPace::Watching(until), 250),
-        ] {
-            watch.set_pace(pace);
-            assert_eq!(
-                watch.paced_interval(),
-                Some(Duration::from_millis(interval))
-            );
-            watch.set_pace(ReadPace::Normal);
-            assert_eq!(watch.paced_interval(), None);
-        }
+        watch.set_pace(ReadPace::Waiting(until));
+        assert_eq!(watch.paced_interval(), Some(Duration::from_millis(100)));
+        watch.set_pace(ReadPace::Normal);
+        assert_eq!(watch.paced_interval(), None);
         watch.set_pace(ReadPace::Waiting(until));
         pass(1999).await;
         assert!(watch.paced_interval().is_some());
@@ -366,5 +474,103 @@ mod tests {
         assert_eq!((off.song_id.as_deref(), off.prefix()), (None, "001"));
         watch.reset(true);
         assert_eq!(watch.latest().prefix(), "-");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_body_on_its_way_is_seen_until_its_read_ends() {
+        let watch = SongWatch::new();
+        let mut seen = watch.subscribe();
+        watch.set_arriving(true);
+        assert!(seen.has_changed().unwrap() && seen.borrow_and_update().arriving);
+        watch.set_arriving(true);
+        assert!(!seen.has_changed().unwrap(), "nothing changed");
+        watch.failed(Instant::now());
+        assert!(!watch.latest().arriving);
+        watch.set_arriving(true);
+        watch.succeeded(Instant::now(), Some("a".into()), song("001"));
+        assert!(!watch.latest().arriving);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_age_counts_from_the_question_that_was_answered_or_the_switch_on() {
+        let watch = SongWatch::new();
+        pass(60_000).await;
+        watch.reset(true);
+        pass(700).await;
+        watch.failed(Instant::now());
+        assert_eq!(watch.confirmation_age(), Duration::from_millis(700));
+        let asked = Instant::now();
+        pass(2500).await;
+        watch.succeeded(asked, Some("a".into()), song("001"));
+        assert_eq!(watch.confirmation_age(), Duration::from_millis(2500));
+    }
+
+    /// The operator is warned once slides run 5 s without a confirmation, and
+    /// for a minute after the last one. Nobody playing is no warning.
+    #[tokio::test(start_paused = true)]
+    async fn the_warning_needs_slides_and_ends_a_minute_after_the_last_one() {
+        let watch = SongWatch::new();
+        watch.note_arrived();
+        watch.succeeded(Instant::now(), Some("a".into()), song("001"));
+        pass(1).await;
+        // (ms later, a slide comes then) → warned
+        let silent = [(3_600_000, false, false), (0, true, true)];
+        let plays = [(59_999, false, true), (1, false, false), (0, true, true)];
+        for (later, slide, warned) in silent.into_iter().chain(plays) {
+            pass(later).await;
+            if slide {
+                watch.note_arrived();
+            }
+            assert_eq!(watch.song_unconfirmed(), warned, "{later} ms, {slide}");
+        }
+        watch.succeeded(Instant::now(), Some("a".into()), song("001"));
+        assert!(!watch.song_unconfirmed());
+        for (later, warned) in [(1, false), (4_999, false), (1, true)] {
+            pass(later).await;
+            watch.note_arrived();
+            assert_eq!(watch.song_unconfirmed(), warned);
+        }
+    }
+
+    /// The lines of a gap: `(level, gap_ms)`.
+    fn gap_lines(capture: &crate::tracing_capture::Capture) -> Vec<(tracing::Level, String)> {
+        let lines = capture.events(LOG).into_iter();
+        lines
+            .filter_map(|line| Some((line.level, line.field("gap_ms")?.to_string())))
+            .collect()
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_gap_is_logged_once_with_its_length_and_only_while_notes_come() {
+        let capture = crate::tracing_capture::Capture::install();
+        let watch = SongWatch::new();
+        watch.succeeded(Instant::now(), Some("a".into()), song("001"));
+        // The night: nobody plays, so nobody needs the song.
+        pass(3_600_000).await;
+        watch.failed(Instant::now());
+        watch.succeeded(Instant::now(), Some("a".into()), song("001"));
+        assert_eq!(gap_lines(&capture), []);
+
+        watch.note_arrived();
+        for _ in 0..4 {
+            pass(2500).await;
+            watch.failed(Instant::now());
+        }
+        pass(1000).await;
+        watch.succeeded(Instant::now(), Some("a".into()), song("001"));
+        let lines = [
+            (tracing::Level::WARN, "7500"),
+            (tracing::Level::INFO, "11000"),
+        ];
+        let lines = lines.map(|(level, ms)| (level, ms.to_string()));
+        assert_eq!(gap_lines(&capture), lines);
+
+        // Every read that only confirms is silent.
+        for _ in 0..20 {
+            pass(250).await;
+            watch.note_arrived();
+            watch.succeeded(Instant::now(), Some("a".into()), song("001"));
+        }
+        assert_eq!(gap_lines(&capture).len(), 2);
     }
 }
