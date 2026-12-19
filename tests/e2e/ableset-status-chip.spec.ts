@@ -110,6 +110,20 @@ async function statusPolls(page: Page, count: number) {
   }
 }
 
+/** The header stays one row inside the window and the warning is not cut off. */
+async function headerRow(page: Page, width: number) {
+  const header = (await page.locator(".operator__header").boundingBox())!;
+  const settings = (await page.locator(".operator__settings-button").boundingBox())!;
+  const box = (await chip(page).boundingBox())!;
+  const whole = await chip(page)
+    .locator(".operator__ableset-label")
+    .evaluate((el) => el.scrollWidth <= el.clientWidth);
+  expect(header.height, `${width} px`).toBeLessThanOrEqual(44);
+  expect(settings.x + settings.width, `${width} px`).toBeLessThanOrEqual(width);
+  expect(whole, `cut off at ${width} px`).toBe(true);
+  return { header, box };
+}
+
 const chipsEverShown = (page: Page) => page.evaluate(() => (window as any).__chips as number);
 
 test("the warning comes when AbleSet stops answering and goes when it answers again", async ({
@@ -131,25 +145,23 @@ test("the warning comes when AbleSet stops answering and goes when it answers ag
 
   // In the top row, next to Pripojenia, readable without opening a menu, and
   // nowhere near Stage Output.
-  const header = (await page.locator(".operator__header").boundingBox())!;
-  const connections = (await headerMenu(page, "connections").toggle.boundingBox())!;
-  const search = (await page.locator('[data-role="global-search-form"]').boundingBox())!;
-  const box = (await chip(page).boundingBox())!;
-  expect(header.height).toBeLessThanOrEqual(44);
-  expect(box.x).toBeGreaterThanOrEqual(connections.x + connections.width);
-  expect(box.x + box.width).toBeLessThanOrEqual(search.x);
-  expect(box.y).toBeGreaterThanOrEqual(header.y);
-  expect(box.y + box.height).toBeLessThanOrEqual(header.y + header.height);
-  const label = chip(page).locator(".operator__ableset-label");
-  expect(await label.evaluate((el) => el.scrollWidth <= el.clientWidth), "cut off").toBe(true);
-  // The narrowest desktop: it gives way, nothing runs off the window.
-  await page.setViewportSize({ width: 1024, height: 800 });
-  await expect(chip(page)).toBeVisible();
-  const narrow = (await page.locator(".operator__header").boundingBox())!;
-  const settings = (await page.locator(".operator__settings-button").boundingBox())!;
-  expect(narrow.height).toBeLessThanOrEqual(44);
-  expect(settings.x + settings.width).toBeLessThanOrEqual(1024);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(1024);
+  for (const width of [1200, 1280, 1920]) {
+    await page.setViewportSize({ width, height: 800 });
+    const { header, box } = await headerRow(page, width);
+    const connections = (await headerMenu(page, "connections").toggle.boundingBox())!;
+    const search = (await page.locator('[data-role="global-search-form"]').boundingBox())!;
+    expect(box.x, `${width} px`).toBeGreaterThanOrEqual(connections.x + connections.width);
+    expect(box.x + box.width, `${width} px`).toBeLessThanOrEqual(search.x);
+    expect(box.y, `${width} px`).toBeGreaterThanOrEqual(header.y);
+    expect(box.y + box.height, `${width} px`).toBeLessThanOrEqual(header.y + header.height);
+  }
+  // No room in the row of a small tablet: it hangs under it, whole.
+  for (const width of [1024, 1199]) {
+    await page.setViewportSize({ width, height: 800 });
+    const { header, box } = await headerRow(page, width);
+    expect(box.y, `${width} px`).toBeGreaterThanOrEqual(header.y + header.height);
+    expect(box.x + box.width, `${width} px`).toBeLessThanOrEqual(width);
+  }
 
   ableSet!.setLatency(0);
   await expect(chip(page)).toHaveCount(0, { timeout: WARNS_WITHIN });

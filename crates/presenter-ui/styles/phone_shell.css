@@ -85,15 +85,6 @@ body.operator[data-shell="phone"] .operator__mode-toggle button {
   min-height: 44px;
   padding: 0 0.5rem;
 }
-/* #1095: AbleSet's warning hangs under the header: it must not push the slides
-   away under a finger, nor catch a tap meant for what it covers. */
-body.operator[data-shell="phone"] .operator__ableset-chip {
-  position: absolute;
-  top: calc(100% + 4px);
-  right: 12px;
-  max-width: calc(100% - 24px);
-  pointer-events: none;
-}
 /* Search on Piesne and Biblia (where the verse console will replace it):
    a full-width header row. */
 body.operator[data-shell="phone"] .operator__search {
