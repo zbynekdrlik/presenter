@@ -314,7 +314,14 @@ async fn the_status_warns_only_while_slides_run_under_an_unconfirmed_song() {
     let warns = |status: serde_json::Value| status["songUnconfirmed"].as_bool();
     assert_eq!(warns(status(&rig).await), Some(false));
 
-    // No note since the last confirmation.
+    // No note since the last confirmation: the one of the rig has been
+    // confirmed by the second answer from now on.
+    let answers = rig.ableset.answers();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while rig.ableset.answers() < answers + 2 {
+        assert!(Instant::now() < deadline, "AbleSet is not read");
+        tokio::time::sleep(ms(20)).await;
+    }
     Outage::Silent.begin(&rig, ALPHA);
     tokio::time::sleep(ms(5600)).await;
     assert_eq!(warns(status(&rig).await), Some(false));
