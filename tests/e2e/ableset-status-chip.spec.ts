@@ -1,0 +1,199 @@
+/**
+ * #1095: the operator is told when nobody confirms AbleSet's song.
+ *
+ * A slide note carries no song, so while AbleSet does not answer, the notes run
+ * under the last known one (19.12.2026: a whole song under the previous song's
+ * number, and nobody at the desk could see why). The real chain: a fake AbleSet
+ * over HTTP, the real server, the real header.
+ */
+
+import { test, expect, type Page } from "@playwright/test";
+import {
+  PHONE_360,
+  attachConsoleErrorCollector,
+  assertNoHorizontalOverflow,
+  deriveTestConfig,
+  headerMenu,
+  refreshDevData,
+  startMockAbleSet,
+  startTestServer,
+  stopServer,
+  type MockAbleSetHandle,
+  type ServerHandle,
+} from "./support";
+
+const SONG = "125 Alpha Song";
+/** Longer than Presenter waits for an answer: AbleSet is silent. */
+const SILENT_MS = 30_000;
+/** 5 s without a confirmation, one request that is given up after 2 s, one
+ *  pause and one poll of the page; the rest is for a slow runner. */
+const WARNS_WITHIN = 20_000;
+
+let server: ServerHandle | undefined;
+let ableSet: MockAbleSetHandle | undefined;
+let baseURL = "";
+
+test.describe.configure({ timeout: 180_000 });
+
+async function configure(enabled: boolean) {
+  const res = await fetch(new URL("/integrations/ableset/settings", baseURL), {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      enabled,
+      host: "127.0.0.1",
+      httpPort: ableSet!.port,
+      oscPort: 39051,
+      libraryName: "_E2E #1095",
+      songPrefixLength: 3,
+    }),
+  });
+  expect(res.ok, `settings: ${res.status}`).toBeTruthy();
+}
+
+async function status() {
+  const res = await fetch(new URL("/integrations/ableset/status", baseURL));
+  expect(res.ok).toBeTruthy();
+  return res.json();
+}
+
+test.beforeAll(async ({}, testInfo) => {
+  const cfg = deriveTestConfig(testInfo);
+  baseURL = cfg.baseURL;
+  await refreshDevData(cfg.dbUrl);
+  server = await startTestServer(cfg.port, cfg.dbUrl);
+  ableSet = await startMockAbleSet();
+  ableSet.setSetlist([{ id: "a", name: SONG }], "a");
+});
+
+test.beforeEach(async () => {
+  ableSet!.setLatency(0);
+  await configure(true);
+  await expect.poll(async () => (await status()).lastSong?.prefix).toBe("125");
+});
+
+test.afterAll(async () => {
+  await stopServer(server);
+  await ableSet?.close();
+});
+
+const chip = (page: Page) => page.locator('[data-role="ableset-status-chip"]');
+
+async function openOperator(page: Page): Promise<string[]> {
+  const messages: string[] = [];
+  attachConsoleErrorCollector(page, messages);
+  // Every chip that ever appears is counted, also one that is gone again.
+  await page.addInitScript(() => {
+    (window as any).__chips = 0;
+    new MutationObserver((records) => {
+      for (const record of records) {
+        for (const node of record.addedNodes) {
+          if (!(node instanceof HTMLElement)) continue;
+          const selector = '[data-role="ableset-status-chip"]';
+          if (node.matches(selector) || node.querySelector(selector)) {
+            (window as any).__chips += 1;
+          }
+        }
+      }
+    }).observe(document, { childList: true, subtree: true });
+  });
+  await page.goto(new URL("/ui/operator", baseURL).toString());
+  await page.waitForSelector('body[data-wasm-ready="true"]', { timeout: 30_000 });
+  return messages;
+}
+
+/** The page asked the server for AbleSet's status `count` more times. */
+async function statusPolls(page: Page, count: number) {
+  for (let i = 0; i < count; i += 1) {
+    const response = await page.waitForResponse("**/integrations/ableset/status");
+    await response.finished();
+  }
+}
+
+const chipsEverShown = (page: Page) => page.evaluate(() => (window as any).__chips as number);
+
+test("the warning comes when AbleSet stops answering and goes when it answers again", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const messages = await openOperator(page);
+
+  // A working AbleSet: no warning, not even for a moment.
+  await statusPolls(page, 4);
+  expect(await chipsEverShown(page)).toBe(0);
+  expect((await status()).confirmationAgeMs).toBeLessThan(5_000);
+
+  ableSet!.setLatency(SILENT_MS);
+  await expect(chip(page)).toBeVisible({ timeout: WARNS_WITHIN });
+  await expect(chip(page)).toHaveText("AbleSet: pieseň neoverená");
+  await expect(chip(page)).toHaveAttribute("title", new RegExp(SONG));
+  expect((await status()).confirmationAgeMs).toBeGreaterThanOrEqual(5_000);
+
+  // In the top row, next to Pripojenia, readable without opening a menu, and
+  // nowhere near Stage Output.
+  const header = (await page.locator(".operator__header").boundingBox())!;
+  const connections = (await headerMenu(page, "connections").toggle.boundingBox())!;
+  const search = (await page.locator('[data-role="global-search-form"]').boundingBox())!;
+  const box = (await chip(page).boundingBox())!;
+  expect(header.height).toBeLessThanOrEqual(44);
+  expect(box.x).toBeGreaterThanOrEqual(connections.x + connections.width);
+  expect(box.x + box.width).toBeLessThanOrEqual(search.x);
+  expect(box.y).toBeGreaterThanOrEqual(header.y);
+  expect(box.y + box.height).toBeLessThanOrEqual(header.y + header.height);
+  const label = chip(page).locator(".operator__ableset-label");
+  expect(await label.evaluate((el) => el.scrollWidth <= el.clientWidth), "cut off").toBe(true);
+  // The narrowest desktop: it gives way, nothing runs off the window.
+  await page.setViewportSize({ width: 1024, height: 800 });
+  await assertNoHorizontalOverflow(page);
+  expect((await page.locator(".operator__header").boundingBox())!.height).toBeLessThanOrEqual(44);
+  await expect(chip(page)).toBeVisible();
+
+  ableSet!.setLatency(0);
+  await expect(chip(page)).toHaveCount(0, { timeout: WARNS_WITHIN });
+  expect(await chipsEverShown(page), "the warning flickered").toBe(1);
+  expect(messages).toEqual([]);
+});
+
+test("on a phone the warning hangs under the header and moves nothing", async ({ browser }) => {
+  const context = await browser.newContext(PHONE_360);
+  const page = await context.newPage();
+  try {
+    const messages = await openOperator(page);
+    await statusPolls(page, 1);
+    const header = page.locator(".operator__header");
+    const before = (await header.boundingBox())!;
+
+    ableSet!.setLatency(SILENT_MS);
+    await expect(chip(page)).toBeVisible({ timeout: WARNS_WITHIN });
+    const after = (await header.boundingBox())!;
+    expect(after.height).toBe(before.height);
+    const box = (await chip(page).boundingBox())!;
+    expect(box.y).toBeGreaterThanOrEqual(after.y + after.height);
+    await assertNoHorizontalOverflow(page);
+    // A tap on it belongs to what lies under it.
+    const taken = await page.evaluate(
+      ([x, y]) =>
+        !!document.elementFromPoint(x, y)?.closest('[data-role="ableset-status-chip"]'),
+      [box.x + box.width / 2, box.y + box.height / 2],
+    );
+    expect(taken, "the warning takes the tap").toBe(false);
+
+    ableSet!.setLatency(0);
+    await expect(chip(page)).toHaveCount(0, { timeout: WARNS_WITHIN });
+    expect(messages).toEqual([]);
+  } finally {
+    await context.close();
+  }
+});
+
+test("switched off, a silent AbleSet is nobody's worry", async ({ page }) => {
+  ableSet!.setLatency(SILENT_MS);
+  await configure(false);
+  const messages = await openOperator(page);
+  // Longer than the 5 s after which a followed AbleSet would be warned about.
+  const start = Date.now();
+  while (Date.now() - start < 8_000) await statusPolls(page, 1);
+  expect(await chipsEverShown(page)).toBe(0);
+  expect((await status()).confirmationAgeMs).toBeUndefined();
+  expect(messages).toEqual([]);
+});

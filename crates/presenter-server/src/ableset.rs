@@ -596,6 +596,17 @@ fn ableset_backoff_interval(consecutive_failures: u32) -> Duration {
     Duration::from_millis(ms).min(ABLESET_BACKOFF_CAP)
 }
 
+/// The pause before the next read: the pace of a waiting song start, else the
+/// normal cadence or the back-off of an AbleSet that does not answer.
+/// `since_note` = how long ago the last slide note arrived.
+fn poll_pause(
+    paced: Option<Duration>,
+    consecutive_failures: u32,
+    _since_note: Option<Duration>,
+) -> Duration {
+    paced.unwrap_or_else(|| ableset_backoff_interval(consecutive_failures))
+}
+
 /// Whether to emit the WARN log line for the AbleSet poll failure with this
 /// 1-based `consecutive_failures` count. Logs the first failure and then only at
 /// power-of-two milestones, so a host down for N ticks produces ~log2(N)+1 WARN
@@ -726,10 +737,7 @@ async fn run_tracker(
     loop {
         // #1010: a song start sets its own pace; else the normal cadence or
         // the #735 back-off.
-        let pause = inner
-            .watch
-            .paced_interval()
-            .unwrap_or_else(|| ableset_backoff_interval(consecutive_failures));
+        let pause = poll_pause(inner.watch.paced_interval(), consecutive_failures, None);
         tokio::select! {
             _ = &mut shutdown => break,
             () = inner.watch.read_requested() => {}
@@ -850,6 +858,28 @@ mod tests {
         // 500 ms * 2^7 = 64 s → capped at the 60 s BACKOFF_CAP.
         assert_eq!(ableset_backoff_interval(8), ABLESET_BACKOFF_CAP);
         assert_eq!(ableset_backoff_interval(100), ABLESET_BACKOFF_CAP);
+    }
+
+    /// #1095: while notes come, the song they belong to must not stay unknown
+    /// for longer than a second because AbleSet was away.
+    #[test]
+    fn no_pause_is_longer_than_a_second_while_notes_come() {
+        let (second, long) = (Duration::from_secs(1), Duration::from_secs(60));
+        for failures in 0..100 {
+            let backoff = ableset_backoff_interval(failures);
+            for age in [Duration::ZERO, second, Duration::from_millis(59_999)] {
+                let pause = poll_pause(None, failures, Some(age));
+                assert_eq!(pause, backoff.min(second), "{failures} failures, {age:?}");
+            }
+            // No note for a minute, or none ever: the #735 back-off.
+            for quiet in [None, Some(long), Some(long * 60)] {
+                assert_eq!(poll_pause(None, failures, quiet), backoff);
+            }
+            // A waiting song start has its own pace.
+            let pace = Duration::from_millis(100);
+            assert_eq!(poll_pause(Some(pace), failures, Some(second)), pace);
+        }
+        assert_eq!(poll_pause(None, 100, None), ABLESET_BACKOFF_CAP);
     }
 
     #[test]

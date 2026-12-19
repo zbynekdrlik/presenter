@@ -332,9 +332,9 @@ function isMixed(state: StageBoxes): boolean {
 const ofOtherSongs = (states: Recorded[], allowed: string) =>
   states.filter((state) => songsIn(state).some((song) => song !== allowed));
 
-// 700 ms leaves 0.8 s of the 1.5 s wait for a slow runner; its exact edge is
+// 100 ms leaves 0.3 s of the 0.4 s wait for a slow runner; its exact edge is
 // pinned by the pure tests of `osc/song_start.rs`.
-for (const delay of [0, 120, 350, 700]) {
+for (const delay of [0, 100]) {
   test(`a first note ${delay} ms before AbleSet's song change shows only the new song`, async ({
     page,
   }) => {
@@ -356,6 +356,54 @@ for (const delay of [0, 120, 350, 700]) {
     expect(stage.console).toEqual([]);
   });
 }
+
+test("a song change AbleSet reports after the wait corrects the first slide", async ({ page }) => {
+  const stage = await Stage.playingAlpha(page);
+
+  await sendNote(0);
+  await stage.expectFirstSlide(ALPHA, "alpha");
+  ableSet!.setActiveId(BETA);
+  await stage.expectFirstSlide(BETA, "beta");
+
+  const states = await stage.recorded();
+  expect(states.filter(isMixed), "two songs in one state").toEqual([]);
+  expect(stage.console).toEqual([]);
+});
+
+// #1095, the owner's case: AbleSet could not be read at the start of a song,
+// and the whole song ran under the previous one's number.
+test("a song played while AbleSet is silent is right as soon as it answers", async ({ page }) => {
+  const stage = await Stage.playingAlpha(page);
+  ableSet!.setLatency(30_000);
+  ableSet!.setActiveId(BETA);
+  try {
+    // Nobody can know better: the last known song.
+    await sendNote(0);
+    await stage.expectFirstSlide(ALPHA, "alpha");
+    await sendNote(1);
+    await stage.expectBoxes({ song: ALPHA, text: "alpha first line" });
+    await sendNote(2);
+    await stage.expectBoxes({ song: ALPHA, text: "alpha second line" });
+    await stage.mark();
+  } finally {
+    ableSet!.setLatency(0);
+  }
+  // The slide the song has reached, not its first one and not an empty stage.
+  await stage.expectBoxes({
+    song: BETA,
+    group: "beta choir",
+    text: "beta second line",
+    nextText: "beta third line",
+    nextSong: GAMMA,
+  });
+  const states = await stage.recorded();
+  expect(states.filter(isMixed), "two songs in one state").toEqual([]);
+
+  // The song goes on as usual.
+  await sendNote(3);
+  await stage.expectBoxes({ song: BETA, text: "beta third line" });
+  expect(stage.console).toEqual([]);
+});
 
 test("a song change before the first note clears the old text and never mixes two songs", async ({
   page,

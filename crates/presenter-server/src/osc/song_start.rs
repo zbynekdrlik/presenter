@@ -356,7 +356,7 @@ mod tests {
         let start = started(t0);
         let stale = read("a", None, t0 - Duration::from_millis(1), true);
         let decision = start.decide(&stale, at(t0, 30));
-        assert_eq!(decision, Some(Decision::WaitUntil(at(t0, 1500))));
+        assert_eq!(decision, Some(Decision::WaitUntil(at(t0, 400))));
     }
 
     #[tokio::test]
@@ -396,19 +396,19 @@ mod tests {
         for (since, already_started) in [(parked, None), (fresh, fresh), (None, None)] {
             let mut start = started(t0);
             start.started_since = already_started;
-            let early = read("b", since, at(t0, 900), true);
+            let early = read("b", since, at(t0, 300), true);
             assert_eq!(
-                start.decide(&early, at(t0, 930)),
-                Some(Decision::WaitUntil(at(t0, 1500)))
+                start.decide(&early, at(t0, 330)),
+                Some(Decision::WaitUntil(at(t0, 400)))
             );
             // After the wait, only a read asked after it counts.
             assert_eq!(
-                start.decide(&early, at(t0, 1510)),
+                start.decide(&early, at(t0, 410)),
                 Some(Decision::WaitUntil(at(t0, 2500)))
             );
-            let late = read("b", since, at(t0, 1505), true);
+            let late = read("b", since, at(t0, 405), true);
             assert_eq!(
-                start.decide(&late, at(t0, 1540)),
+                start.decide(&late, at(t0, 440)),
                 Some(Decision::Decide(Reason::SameSong))
             );
         }
@@ -420,11 +420,11 @@ mod tests {
         let start = started(t0);
         let failed = read("a", None, at(t0, 10), false);
         assert!(matches!(
-            start.decide(&failed, at(t0, 1499)),
+            start.decide(&failed, at(t0, 399)),
             Some(Decision::WaitUntil(_))
         ));
         assert_eq!(
-            start.decide(&failed, at(t0, 1500)),
+            start.decide(&failed, at(t0, 400)),
             Some(Decision::Decide(Reason::Unconfirmed))
         );
         let silent = read("a", None, t0 - Duration::from_millis(20), true);
@@ -446,11 +446,11 @@ mod tests {
         let first_change = read("b", Some(at(t0, 400)), at(t0, 380), true);
         assert_eq!(
             start.decide(&first_change, at(t0, 400)),
-            Some(Decision::WaitUntil(at(t0, 1900)))
+            Some(Decision::WaitUntil(at(t0, 800)))
         );
-        let second_change = read("c", Some(at(t0, 650)), at(t0, 2155), true);
+        let second_change = read("c", Some(at(t0, 650)), at(t0, 1055), true);
         assert_eq!(
-            start.decide(&second_change, at(t0, 2180)),
+            start.decide(&second_change, at(t0, 1080)),
             Some(Decision::Decide(Reason::SameSong))
         );
     }
@@ -518,10 +518,10 @@ mod tests {
     #[tokio::test]
     async fn the_wait_ends_exactly_at_settle() {
         let t0 = base();
-        for asked in [0, 1, 1499] {
+        for asked in [0, 1, 399] {
             let start = started(t0);
             let same = read("a", None, at(t0, asked), true);
-            for now in [asked, 1499, 1500, 2499] {
+            for now in [asked, 399, 400, 2499] {
                 assert!(
                     matches!(
                         start.decide(&same, at(t0, now)),
@@ -532,9 +532,9 @@ mod tests {
             }
         }
         let start = started(t0);
-        let same = read("a", None, at(t0, 1500), true);
+        let same = read("a", None, at(t0, 400), true);
         assert_eq!(
-            start.decide(&same, at(t0, 1500)),
+            start.decide(&same, at(t0, 400)),
             Some(Decision::Decide(Reason::SameSong))
         );
     }
@@ -543,7 +543,7 @@ mod tests {
     #[tokio::test]
     async fn a_change_decides_at_any_moment_of_the_wait() {
         let t0 = base();
-        for seen in [0, 1, 700, 1100, 1499, 1500, 2499] {
+        for seen in [0, 1, 200, 399, 400, 1100, 2499] {
             let start = started(t0);
             let changed = read("b", Some(at(t0, seen)), at(t0, seen), true);
             assert_eq!(
@@ -554,9 +554,9 @@ mod tests {
         }
     }
 
-    /// How old a change before the note may be: exactly `SETTLE`.
+    /// How old a change before the note may be: 1.5 s, whatever `SETTLE` is.
     #[tokio::test]
-    async fn a_change_before_the_note_counts_up_to_settle() {
+    async fn a_change_before_the_note_counts_for_a_second_and_a_half() {
         let t0 = base();
         for (age, counts) in [(0, true), (1499, true), (1500, true), (1501, false)] {
             let start = started(t0);
@@ -601,7 +601,7 @@ mod tests {
         let t0 = base();
         let mut start = started(t0);
         start.push(note(0, at(t0, 2400)));
-        let fresh = read("b", Some(at(t0, 3500)), at(t0, 4000), true);
+        let fresh = read("b", Some(at(t0, 3700)), at(t0, 4000), true);
         assert_eq!(
             start.decide(&fresh, at(t0, 4010)),
             Some(Decision::Decide(Reason::Unsettled))

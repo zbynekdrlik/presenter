@@ -9,7 +9,10 @@ use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use axum::{extract::State, http::StatusCode, response::IntoResponse, routing::get, Json, Router};
+use axum::body::{Body, Bytes};
+use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
+use axum::response::{IntoResponse, Response};
+use axum::{extract::State, routing::get, Router};
 use presenter_core::{
     AbleSetSettingsDraft, Library, LibraryId, OscSettings, Presentation, PresentationId, Slide,
     SlideContent, SlideGroup, SlideId, SlideText, StageDisplaySnapshot, VelocityMode,
@@ -31,6 +34,19 @@ pub(super) const SONGS: [&str; 3] = [ALPHA, BETA, GAMMA];
 
 // ─── The controllable AbleSet ───
 
+/// How AbleSet sends the body of a full answer (#1095). Its headers always
+/// come at once (after `latency`).
+#[derive(Clone, Copy)]
+pub(super) enum BodyPace {
+    AtOnce,
+    /// In [`BODY_PARTS`] parts with this pause before each: a lossy network.
+    Slowly(Duration),
+    /// The first part, then nothing more.
+    Stops,
+}
+
+pub(super) const BODY_PARTS: u32 = 6;
+
 pub(super) struct FakeAbleSet {
     /// `(id, name)` of every song the setlist lists.
     pub(super) songs: Vec<(String, String)>,
@@ -38,10 +54,19 @@ pub(super) struct FakeAbleSet {
     /// How long an answer takes. It describes the moment the request ARRIVED,
     /// so a slow answer is as stale as it can be.
     pub(super) latency: Duration,
+    pub(super) body: BodyPace,
+    /// The connection is closed without an answer: AbleSet is down.
     pub(super) failing: bool,
+    /// Answers carry an `ETag`, and a request with the current one gets a 304,
+    /// as AbleSet does it. Off = a server that knows no `ETag`.
+    pub(super) etag: bool,
     pub(super) requests: u32,
     /// Answers sent: a request the tracker dropped is not one.
     pub(super) answers: u32,
+    /// Of these, the ones with the whole setlist …
+    pub(super) full_answers: u32,
+    /// … and the ones without a body (304).
+    pub(super) not_modified: u32,
     /// The active song of the next answers, one each; then `active` again.
     pub(super) script: VecDeque<&'static str>,
 }
@@ -59,9 +84,13 @@ impl AbleSetHandle {
             songs,
             active: Some(ALPHA.to_string()),
             latency: Duration::ZERO,
+            body: BodyPace::AtOnce,
             failing: false,
+            etag: true,
             requests: 0,
             answers: 0,
+            full_answers: 0,
+            not_modified: 0,
             script: VecDeque::new(),
         })));
         let app = Router::new()
@@ -122,8 +151,8 @@ impl AbleSetHandle {
     }
 }
 
-pub(super) async fn serve_setlist(State(handle): State<AbleSetHandle>) -> axum::response::Response {
-    let (failing, latency, body) = handle.with(|fake| {
+async fn serve_setlist(State(handle): State<AbleSetHandle>, request: HeaderMap) -> Response {
+    let (failing, latency, etag, pace, body) = handle.with(|fake| {
         fake.requests += 1;
         let songs: Vec<_> = fake
             .songs
@@ -134,15 +163,73 @@ pub(super) async fn serve_setlist(State(handle): State<AbleSetHandle>) -> axum::
             Some(id) => Some(id.to_string()),
             None => fake.active.clone(),
         };
-        let body = serde_json::json!({ "activeSongId": active, "songs": songs });
-        (fake.failing, fake.latency, body)
+        // The active song comes after the songs, as in AbleSet's own answer.
+        let (songs, active) = (serde_json::json!(songs), serde_json::json!(active));
+        let body = format!("{{\"songs\":{songs},\"activeSongId\":{active}}}");
+        (fake.failing, fake.latency, fake.etag, fake.body, body)
     });
     tokio::time::sleep(latency).await;
-    handle.with(|fake| fake.answers += 1);
     if failing {
-        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+        // Ends the task of this connection, which closes it; without the panic
+        // hook, so nothing is printed.
+        std::panic::resume_unwind(Box::new("AbleSet is down"));
     }
-    Json(body).into_response()
+    let tag = etag.then(|| etag_of(&body));
+    let known = request.get(header::IF_NONE_MATCH);
+    if let Some(tag) = tag.clone().filter(|tag| known == Some(tag)) {
+        handle.with(|fake| {
+            fake.answers += 1;
+            fake.not_modified += 1;
+        });
+        return (StatusCode::NOT_MODIFIED, [(header::ETAG, tag)]).into_response();
+    }
+    let mut response = send_body(handle, body, pace).into_response();
+    let headers = response.headers_mut();
+    headers.insert(header::CONTENT_TYPE, "application/json".parse().unwrap());
+    if let Some(tag) = tag {
+        headers.insert(header::ETAG, tag);
+    }
+    response
+}
+
+/// A weak one made of the content, like Express's.
+fn etag_of(body: &str) -> HeaderValue {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    body.hash(&mut hasher);
+    HeaderValue::from_str(&format!("W/\"{:x}\"", hasher.finish())).unwrap()
+}
+
+/// The body of a full answer, counted once all of it was sent.
+fn send_body(handle: AbleSetHandle, body: String, pace: BodyPace) -> Body {
+    let sent = move || {
+        handle.with(|fake| {
+            fake.answers += 1;
+            fake.full_answers += 1;
+        });
+    };
+    if matches!(pace, BodyPace::AtOnce) {
+        sent();
+        return Body::from(body);
+    }
+    let part = body.len().div_ceil(BODY_PARTS as usize);
+    let parts: Vec<Bytes> = body
+        .as_bytes()
+        .chunks(part)
+        .map(Bytes::copy_from_slice)
+        .collect();
+    Body::from_stream(async_stream::stream! {
+        for part in parts {
+            if let BodyPace::Slowly(pause) = pace {
+                tokio::time::sleep(pause).await;
+            }
+            yield Ok::<_, std::convert::Infallible>(part);
+            if matches!(pace, BodyPace::Stops) {
+                std::future::pending::<()>().await;
+            }
+        }
+        sent();
+    })
 }
 
 // ─── The rig ───

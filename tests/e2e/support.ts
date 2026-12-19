@@ -1,4 +1,5 @@
 import { spawn, type ChildProcess } from "child_process";
+import { createHash } from "crypto";
 import { once } from "events";
 import http from "http";
 import path from "path";
@@ -741,8 +742,16 @@ export async function startMockAbleSet(): Promise<MockAbleSetHandle> {
       };
       onceId = undefined;
       const body = JSON.stringify(payload);
+      // #1095: like the real one (Express), a weak ETag of the content, and a
+      // 304 without a body for a request that already has this setlist.
+      const etag = `W/"${createHash("sha1").update(body).digest("base64")}"`;
       const answer = () => {
-        res.writeHead(200, { "content-type": "application/json" });
+        if (req.headers["if-none-match"] === etag) {
+          res.writeHead(304, { etag });
+          res.end();
+          return;
+        }
+        res.writeHead(200, { "content-type": "application/json", etag });
         res.end(body);
       };
       if (latencyMs > 0) setTimeout(answer, latencyMs);
