@@ -120,6 +120,33 @@ async fn notes_that_could_show_nothing_count_once_the_song_is_known() {
     assert_eq!(rig.slides_since(start), [(1, 2)]);
 }
 
+/// A whole song was played in the outage and AbleSet is parked on the next one
+/// when it answers again. More slides came than that one has, so they were not
+/// its own: it must not appear on the walls.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_last_slide_of_a_longer_song_is_not_shown_for_the_next_one() {
+    let rig = Rig::playing_alpha().await;
+    Outage::Silent.begin(&rig, GAMMA);
+    for (index, shown) in [(0, 0), (1, 1), (5, 3), (2, 2)] {
+        rig.note(index).await;
+        rig.wait_for_slide(0, shown).await;
+        tokio::time::sleep(ms(90)).await;
+    }
+    let recovered = Instant::now();
+    rig.ableset.set_active(BETA);
+    end_outage(&rig);
+    rig.wait_for("Beta's name without a slide", |frame| {
+        frame.song_name.as_deref() == Some(BETA) && frame.current.is_none()
+    })
+    .await;
+    tokio::time::sleep(ms(600)).await;
+    assert_eq!(rig.slides_since(recovered), []);
+
+    // Beta starts as usual.
+    rig.note(0).await;
+    rig.wait_for_slide(1, 0).await;
+}
+
 /// A change without a first note since the last confirmation: AbleSet jumped
 /// or was parked, and which slide of the new song it is nobody knows.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -277,6 +304,31 @@ async fn the_status_says_how_long_ago_the_song_was_confirmed() {
         .await
         .unwrap();
     assert_eq!(age(&status(&rig).await), None);
+}
+
+/// The header warns only about slides that run under a song nobody confirms.
+/// An Ableton PC that is switched off plays nothing, and is no warning.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_status_warns_only_while_slides_run_under_an_unconfirmed_song() {
+    let rig = Rig::playing_alpha().await;
+    let warns = |status: serde_json::Value| status["songUnconfirmed"].as_bool();
+    assert_eq!(warns(status(&rig).await), Some(false));
+
+    // No note since the last confirmation.
+    Outage::Silent.begin(&rig, ALPHA);
+    tokio::time::sleep(ms(5600)).await;
+    assert_eq!(warns(status(&rig).await), Some(false));
+
+    rig.note(1).await;
+    rig.wait_for_slide(0, 1).await;
+    assert_eq!(warns(status(&rig).await), Some(true));
+
+    end_outage(&rig);
+    let deadline = Instant::now() + Duration::from_secs(8);
+    while warns(status(&rig).await) != Some(false) {
+        assert!(Instant::now() < deadline, "the warning never ended");
+        tokio::time::sleep(ms(50)).await;
+    }
 }
 
 /// One INFO line says what was corrected, and when its note came.

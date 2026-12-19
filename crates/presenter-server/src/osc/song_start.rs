@@ -507,6 +507,24 @@ mod tests {
         }
     }
 
+    /// The last read before the note failed, and the one asked for the note is
+    /// still running: only that one says whether AbleSet answers.
+    #[tokio::test]
+    async fn a_failure_from_before_the_note_does_not_end_the_wait() {
+        let t0 = base();
+        let start = started(t0);
+        let before = read("a", None, t0 - Duration::from_millis(1), false);
+        for now in [400, 1900, 2499] {
+            let decision = start.decide(&before, at(t0, now));
+            assert_eq!(decision, Some(Decision::WaitUntil(at(t0, 2500))));
+        }
+        let own = read("a", None, t0, false);
+        assert_eq!(
+            start.decide(&own, at(t0, 400)),
+            Some(Decision::Decide(Reason::Unconfirmed))
+        );
+    }
+
     #[tokio::test]
     async fn without_answers_the_last_known_song_is_used_in_the_end() {
         let t0 = base();
@@ -635,7 +653,7 @@ mod tests {
         let t0 = base();
         let failed = read("a", None, at(t0, 10), false);
         let last = at(t0, 200_000);
-        for (after, shown) in [(300_000, Some((2, "a"))), (300_001, None)] {
+        for (after, shown) in [(60_000, Some((2, "a"))), (60_001, None)] {
             let mut start = decided(Reason::Unconfirmed, &[note(0, t0)], &failed);
             start.went_on(&note(2, last));
             let back = at(last, after);
@@ -688,6 +706,30 @@ mod tests {
         };
         assert!(start.take_correction(&none, at(t0, 510)).is_none());
         assert!(!start.watches_ableset());
+    }
+
+    /// What played during the outage has no number ("MODE"). Once AbleSet has
+    /// named it long enough the notes were its own, and the next song does not
+    /// get them; named for a moment only, it changes nothing.
+    #[tokio::test]
+    async fn the_notes_of_a_song_without_a_number_are_not_shown_for_the_next_one() {
+        let t0 = base();
+        for (until, shown) in [(6000, None), (5500, Some((1, "a")))] {
+            let failed = read("a", None, at(t0, 10), false);
+            let mut start = decided(Reason::Unconfirmed, &[note(0, t0)], &failed);
+            start.went_on(&note(1, at(t0, 3000)));
+            for asked in (4500..=until).step_by(250) {
+                let unnumbered = SongObservation {
+                    song: None,
+                    ..read("mode", Some(at(t0, 4500)), at(t0, asked), true)
+                };
+                let correction = start.take_correction(&unnumbered, at(t0, asked));
+                assert!(correction.is_none());
+            }
+            let next = read("b", Some(at(t0, until + 100)), at(t0, until + 100), true);
+            let correction = start.take_correction(&next, at(t0, until + 110));
+            assert_eq!(shows(&correction), shown, "named until {until} ms");
+        }
     }
 
     #[tokio::test]

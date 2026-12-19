@@ -113,19 +113,17 @@ mod tests {
         serde_json::from_str(&format!("{{{common},{json}}}")).unwrap()
     }
 
+    /// When it warns is the server's decision; an Ableton PC that is switched
+    /// off leaves the age growing for days, and is no warning.
     #[test]
-    fn only_a_song_not_confirmed_for_five_seconds_is_a_warning() {
-        for (age, seconds) in [
-            (0, None),
-            (4_999, None),
-            (5_000, Some(5)),
-            (138_200, Some(138)),
-        ] {
+    fn only_slides_under_a_song_nobody_confirms_are_a_warning() {
+        for (unconfirmed_song, seconds) in [(true, Some(138)), (false, None)] {
             let status = status(&format!(
-                r#""enabled":true,"tracking":true,"confirmationAgeMs":{age}"#
+                r#""enabled":true,"tracking":true,"confirmationAgeMs":138200,
+                "songUnconfirmed":{unconfirmed_song}"#
             ));
             let shown = unconfirmed(&status).map(|warning| warning.seconds);
-            assert_eq!(shown, seconds, "{age} ms");
+            assert_eq!(shown, seconds, "{unconfirmed_song}");
         }
     }
 
@@ -133,9 +131,8 @@ mod tests {
     fn switched_off_or_an_older_server_never_warns() {
         for json in [
             r#""enabled":false,"tracking":false"#,
-            r#""enabled":false,"tracking":false,"confirmationAgeMs":60000"#,
-            r#""enabled":true,"tracking":false,"confirmationAgeMs":60000"#,
             r#""enabled":true,"tracking":true"#,
+            r#""enabled":true,"tracking":true,"confirmationAgeMs":60000"#,
         ] {
             assert_eq!(unconfirmed(&status(json)), None, "{json}");
         }
@@ -144,7 +141,7 @@ mod tests {
     #[test]
     fn the_tooltip_names_the_song_the_slides_run_under() {
         let known = status(
-            r#""enabled":true,"tracking":true,"confirmationAgeMs":12700,
+            r#""enabled":true,"tracking":true,"confirmationAgeMs":12700,"songUnconfirmed":true,
             "lastSong":{"name":"125 Alpha","prefix":"125"}"#,
         );
         let text = tooltip(&unconfirmed(&known).unwrap());
@@ -152,7 +149,9 @@ mod tests {
             text.contains("už 12 s") && text.contains("125 Alpha"),
             "{text}"
         );
-        let unknown = status(r#""enabled":true,"tracking":true,"confirmationAgeMs":9000"#);
+        let unknown = status(
+            r#""enabled":true,"tracking":true,"confirmationAgeMs":9000,"songUnconfirmed":true"#,
+        );
         let text = tooltip(&unconfirmed(&unknown).unwrap());
         assert!(text.contains("nie je známa"), "{text}");
     }

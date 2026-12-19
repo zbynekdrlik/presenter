@@ -1,8 +1,8 @@
 import { test, expect, type Page } from "@playwright/test";
-import dgram from "dgram";
 import {
   deriveTestConfig,
   refreshDevData,
+  sendAbletonNote,
   startMockAbleSet,
   startTestServer,
   stopServer,
@@ -120,27 +120,7 @@ test.afterAll(async () => {
   await ableSet?.close();
 });
 
-/** Send a real OSC packet: note 20, the velocity of slide `index`. */
-function sendNote(index: number): Promise<void> {
-  const pad = (text: string) => {
-    const raw = Buffer.from(`${text}\0`);
-    return Buffer.concat([raw, Buffer.alloc((4 - (raw.length % 4)) % 4)]);
-  };
-  const int = (value: number) => {
-    const raw = Buffer.alloc(4);
-    raw.writeInt32BE(value);
-    return raw;
-  };
-  const packet = Buffer.concat([pad("/note"), pad(",ii"), int(20), int(index + 1)]);
-  const socket = dgram.createSocket("udp4");
-  return new Promise((resolve, reject) => {
-    socket.send(packet, oscPort, "127.0.0.1", (err) => {
-      socket.close();
-      if (err) reject(err);
-      else resolve();
-    });
-  });
-}
+const sendNote = (index: number) => sendAbletonNote(oscPort, index);
 
 /**
  * Record every state of the six boxes. One live frame updates them in several

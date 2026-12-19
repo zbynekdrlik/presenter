@@ -1,5 +1,6 @@
 import { spawn, type ChildProcess } from "child_process";
 import { createHash } from "crypto";
+import dgram from "dgram";
 import { once } from "events";
 import http from "http";
 import path from "path";
@@ -706,6 +707,31 @@ export async function assertVersionLabel(
       ? `v${health.version}`
       : `v${health.version} (${health.channel})`;
   expect(text).toBe(expected);
+}
+
+/**
+ * What Ableton sends for slide `index`: a real OSC packet with note 20 and, as
+ * in production, the velocity `index + 1`.
+ */
+export function sendAbletonNote(oscPort: number, index: number): Promise<void> {
+  const pad = (text: string) => {
+    const raw = Buffer.from(`${text}\0`);
+    return Buffer.concat([raw, Buffer.alloc((4 - (raw.length % 4)) % 4)]);
+  };
+  const int = (value: number) => {
+    const raw = Buffer.alloc(4);
+    raw.writeInt32BE(value);
+    return raw;
+  };
+  const packet = Buffer.concat([pad("/note"), pad(",ii"), int(20), int(index + 1)]);
+  const socket = dgram.createSocket("udp4");
+  return new Promise((resolve, reject) => {
+    socket.send(packet, oscPort, "127.0.0.1", (err) => {
+      socket.close();
+      if (err) reject(err);
+      else resolve();
+    });
+  });
 }
 
 export async function startMockAbleSet(): Promise<MockAbleSetHandle> {

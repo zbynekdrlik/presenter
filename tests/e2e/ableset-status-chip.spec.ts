@@ -15,6 +15,7 @@ import {
   deriveTestConfig,
   headerMenu,
   refreshDevData,
+  sendAbletonNote,
   startMockAbleSet,
   startTestServer,
   stopServer,
@@ -25,6 +26,8 @@ import {
 const SONG = "125 Alpha Song";
 /** Longer than Presenter waits for an answer: AbleSet is silent. */
 const SILENT_MS = 30_000;
+/** A slide in the middle of a song; only that it comes counts here. */
+const sendSlide = () => sendAbletonNote(oscPort, 2);
 /** 5 s without a confirmation, one request that is given up after 2 s, one
  *  pause and one poll of the page; the rest is for a slow runner. */
 const WARNS_WITHIN = 20_000;
@@ -32,24 +35,28 @@ const WARNS_WITHIN = 20_000;
 let server: ServerHandle | undefined;
 let ableSet: MockAbleSetHandle | undefined;
 let baseURL = "";
+let oscPort = 0;
 
 test.describe.configure({ timeout: 180_000 });
 
-async function configure(enabled: boolean) {
-  const res = await fetch(new URL("/integrations/ableset/settings", baseURL), {
+async function putSettings(integration: string, settings: unknown) {
+  const res = await fetch(new URL(`/integrations/${integration}/settings`, baseURL), {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      enabled,
-      host: "127.0.0.1",
-      httpPort: ableSet!.port,
-      oscPort: 39051,
-      libraryName: "_E2E #1095",
-      songPrefixLength: 3,
-    }),
+    body: JSON.stringify(settings),
   });
-  expect(res.ok, `settings: ${res.status}`).toBeTruthy();
+  expect(res.ok, `${integration} settings: ${res.status}`).toBeTruthy();
 }
+
+const configure = (enabled: boolean) =>
+  putSettings("ableset", {
+    enabled,
+    host: "127.0.0.1",
+    httpPort: ableSet!.port,
+    oscPort,
+    libraryName: "_E2E #1095",
+    songPrefixLength: 3,
+  });
 
 async function status() {
   const res = await fetch(new URL("/integrations/ableset/status", baseURL));
@@ -60,10 +67,17 @@ async function status() {
 test.beforeAll(async ({}, testInfo) => {
   const cfg = deriveTestConfig(testInfo);
   baseURL = cfg.baseURL;
+  oscPort = cfg.oscPort;
   await refreshDevData(cfg.dbUrl);
-  server = await startTestServer(cfg.port, cfg.dbUrl);
+  server = await startTestServer(cfg.port, cfg.dbUrl, cfg.oscPort);
   ableSet = await startMockAbleSet();
   ableSet.setSetlist([{ id: "a", name: SONG }], "a");
+  await putSettings("osc", {
+    enabled: true,
+    listenPort: oscPort,
+    addressPattern: "/note",
+    velocityMode: "one_based",
+  });
 });
 
 test.beforeEach(async () => {
@@ -126,7 +140,7 @@ async function headerRow(page: Page, width: number) {
 
 const chipsEverShown = (page: Page) => page.evaluate(() => (window as any).__chips as number);
 
-test("the warning comes when AbleSet stops answering and goes when it answers again", async ({
+test("the warning comes when slides run without AbleSet and goes when it answers again", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
@@ -138,7 +152,10 @@ test("the warning comes when AbleSet stops answering and goes when it answers ag
   expect((await status()).confirmationAgeMs).toBeLessThan(5_000);
 
   ableSet!.setLatency(SILENT_MS);
+  await sendSlide();
   await expect(chip(page)).toBeVisible({ timeout: WARNS_WITHIN });
+  // The song plays on: a warning lasts 60 s after its last slide.
+  await sendSlide();
   await expect(chip(page)).toHaveText("AbleSet: pieseň neoverená");
   await expect(chip(page)).toHaveAttribute("title", new RegExp(SONG));
   expect((await status()).confirmationAgeMs).toBeGreaterThanOrEqual(5_000);
@@ -179,6 +196,7 @@ test("on a phone the warning hangs under the header and moves nothing", async ({
     const before = (await header.boundingBox())!;
 
     ableSet!.setLatency(SILENT_MS);
+    await sendSlide();
     await expect(chip(page)).toBeVisible({ timeout: WARNS_WITHIN });
     const after = (await header.boundingBox())!;
     expect(after.height).toBe(before.height);
@@ -201,14 +219,28 @@ test("on a phone the warning hangs under the header and moves nothing", async ({
   }
 });
 
-test("switched off, a silent AbleSet is nobody's worry", async ({ page }) => {
-  ableSet!.setLatency(SILENT_MS);
-  await configure(false);
-  const messages = await openOperator(page);
-  // Longer than the 5 s after which a followed AbleSet would be warned about.
+/** Longer than the 5 s after which a slide would bring the warning. */
+async function noWarningForEightSeconds(page: Page) {
   const start = Date.now();
   while (Date.now() - start < 8_000) await statusPolls(page, 1);
   expect(await chipsEverShown(page)).toBe(0);
+}
+
+// The Ableton PC is off all night: nothing runs under a wrong number.
+test("a silent AbleSet is no warning while no slide comes", async ({ page }) => {
+  ableSet!.setLatency(SILENT_MS);
+  const messages = await openOperator(page);
+  await noWarningForEightSeconds(page);
+  expect((await status()).confirmationAgeMs).toBeGreaterThanOrEqual(5_000);
+  expect(messages).toEqual([]);
+});
+
+test("switched off, a silent AbleSet is nobody's worry", async ({ page }) => {
+  ableSet!.setLatency(SILENT_MS);
+  await configure(false);
+  await sendSlide();
+  const messages = await openOperator(page);
+  await noWarningForEightSeconds(page);
   expect((await status()).confirmationAgeMs).toBeUndefined();
   expect(messages).toEqual([]);
 });
