@@ -30,6 +30,9 @@ paths:
 SNV 2026-09-27: sd2–sd4 "dropped out as if restarting" mid-event. Three separate causes; each has
 a rule here so it does not come back.
 
+`PRESENTER_ANDROID_STAGE_URL` is the address the launcher opens on every Android display. The deploy sets it
+per site (`deploy-site.yml`, the dev unit). When it is unset the launcher warns and does nothing.
+
 ## 1. The launcher must NEVER install/uninstall on an unreadable adb state
 
 `pm path` is read tri-state (`adb.rs::parse_package_state` → `Installed` / `NotInstalled` /

@@ -104,6 +104,8 @@ nothing could be shown before (the last known song is not in Presenter).
 
 ### Reading AbleSet (`ableset/fetch.rs`, `ableset/tracker.rs`)
 
+- `GET /api/setlist` returns the whole session. `internalMeta.skipped: true` marks a song that is not in the
+  active set.
 - `GET /api/setlist` is 1.6 MB with the active song at the END. `If-None-Match` + the stored `ETag` →
   `304`, no body, 33–45 ms: the song is confirmed every 250 ms for the whole song, the body is read
   only after a change (also of things that are not the song). The `ETag` and its parsed setlist are

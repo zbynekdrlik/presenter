@@ -22,6 +22,12 @@ SNV, 2026-11-29: the server handled every trigger in 0–3 ms, but taps reached 
 taps of one slide arrived together. What stalled them outside the deploy window is NOT known. The
 measurement below is there to find out; do not write a cause down without evidence.
 
+## The tablet sends ids only
+
+The tablet sends `(presentation_id, slide_id)`; the server looks the slide up and broadcasts the full data.
+Never rebuild slide data in the tablet. A fix to its behaviour goes into the Rust code (`pages/tablet.rs`,
+`state/tablet.rs`), not into CSS.
+
 ## The budget (a hard limit)
 
 - **From the tap's input event to the verse painted on `/stage`, and to Resolume's clip connect:

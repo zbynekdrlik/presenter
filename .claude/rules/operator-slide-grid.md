@@ -209,3 +209,8 @@ paths:
   fails the test with "Route is already handled" (CI run 38419895785). A
   route whose request must never answer (a hung load) is simply left in
   place; the page closing cancels it.
+
+## Drag and drop needs four positions in the browser test
+
+One drop in the middle proves little. Test in Playwright: an empty list, a drop above the first entry, a drop
+below the last entry, and a drop in the middle.
