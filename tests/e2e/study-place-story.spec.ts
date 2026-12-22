@@ -43,7 +43,7 @@ function article(): unknown {
   const content = {
     sections: [
       { heading: edition === 1 ? "O mieste" : "O mieste (nové)", text: "Mesto, ktoré Dávid vzal Filištíncom." },
-      { heading: "V Biblii", text: "Spomína sa pri Dávidových víťazstvách (2 Sam 8:1)." },
+      { heading: "V Biblii", text: "Spomína sa pri Dávidových víťazstvách (2 Sam 8:1, 3). Z púšte pri Meteg (1 Sam 17:4–6) prišli Filištínci.\n\nDruhý odsek o meste (2 Sam 5:17)." },
     ],
     // A page's own way of writing a date (SNV 18.12.2026: "March 1, 2026" next to "2025-10-29").
     news: [{ date: "March 1, 2026", text: "Nový výskum lokality.", sourceUrl: "https://news.example/meteg" }],
@@ -195,7 +195,8 @@ test("phone: the first tap gathers the article and the era map, a second open sh
     return hit?.closest('[data-role="place-map-canvas"]') !== null;
   });
   expect(tapped, "a finger on the map lands on the map").toBe(true);
-  await expect(role(page, "place-era")).toContainText("Dávidovo kráľovstvo");
+  // #1100: the chapter's own years, never the model's ("okolo 1000 pred Kr.").
+  await expect(role(page, "place-era")).toHaveText("Dávidovo kráľovstvo · okolo 1003 – 993 pred Kr.");
   await expect(role(page, "place-era-summary")).toHaveText("Dávid porazil susedov.");
   await role(page, "place-map-legend").tap();
   await expect(role(page, "place-map-legend-panel")).toContainText("Izrael · Dávid");
@@ -210,6 +211,48 @@ test("phone: the first tap gathers the article and the era map, a second open sh
   await expect(role(page, "place-article")).toHaveAttribute("data-article-state", "ready");
   await expect(role(page, "place-map")).toHaveAttribute("data-scene-state", "ready");
   expect(calls).toEqual({ article: 1, scene: 1 });
+  await expectChapter(page, "slk-seb:2SA.8");
+  await finish(opened);
+});
+
+// #1100, owner 22.12.2026: "mal by som na nich vedieť kliknúť aby mi otvorilo to miesto na čítanie
+// a keď dám späť aby ma dalo naspäť do vysvetlivky k miestu".
+test("phone: a verse in the article opens it for reading, Back returns to the sheet where it was", async ({
+  browser,
+}) => {
+  const asked: string[] = [];
+  const opened = await openStudy(browser, baseURL, PHONE_390, SEB_2SA_8, "slk-seb:2SA.8", async (page) => {
+    await serveMapAndMedia(page, asked);
+  });
+  const { page } = opened;
+  await mark(page).tap();
+  const links = role(page, "place-article").locator('[data-role="place-text-ref"]');
+  await expect(links).toHaveText(["2 Sam 8:1", "3", "1 Sam 17:4–6", "2 Sam 5:17"]);
+  await expect(role(page, "place-map")).toHaveAttribute("data-scene-state", "ready");
+  const body = sheet(page).locator(".study-sheet__body");
+  const offset = () => body.evaluate((el) => Math.round(el.scrollTop));
+
+  await links.nth(2).scrollIntoViewIfNeeded();
+  const left = await offset();
+  expect(left, "the article is below the map: the sheet is scrolled").toBeGreaterThan(100);
+  await links.nth(2).tap();
+  await expect(sheet(page)).toHaveCount(0);
+  await expectChapter(page, "slk-seb:1SA.17");
+  await expect(verse(page, 4)).toBeInViewport();
+
+  await page.goBack();
+  await expect(sheet(page)).toHaveAttribute("data-state", "ready");
+  await expect(links).toHaveCount(4);
+  await expect.poll(offset, { message: "the sheet is where the reader left it" }).toBe(left);
+
+  // Another verse, from the chips under the article: the same way back, and one more Back closes it.
+  await role(page, "place-verse").first().tap();
+  await expect(sheet(page)).toHaveCount(0);
+  await expectChapter(page, "slk-seb:2SA.8");
+  await page.goBack();
+  await expect(sheet(page)).toHaveAttribute("data-state", "ready");
+  await page.goBack();
+  await expect(sheet(page)).toHaveCount(0);
   await expectChapter(page, "slk-seb:2SA.8");
   await finish(opened);
 });

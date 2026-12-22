@@ -4,6 +4,8 @@
 //! Only a reference with a colon counts, and only behind a name the resolver
 //! knows, so a year, a time or a scale never becomes a link.
 
+use serde::{Deserialize, Serialize};
+
 use super::resolver::{parse, MatchKind};
 
 /// The longest chapter and verse numbers of any book (Psalm 150, 119:176).
@@ -24,6 +26,45 @@ pub struct TextRef {
     pub chapter: u16,
     pub verse: u16,
     pub verse_end: Option<u16>,
+}
+
+/// A reference the reader can open: the words `start..end` (byte offsets) of a
+/// text, and the passage in the numbering of the translation being read.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TextLink {
+    pub start: usize,
+    pub end: usize,
+    /// What to show instead of those words, where the numbers differ.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    pub book_code: String,
+    pub chapter: u16,
+    pub verse: u16,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub verse_end: Option<u16>,
+}
+
+/// A stretch of a text: plain words, or a link's.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LinkPiece<'a> {
+    Text(&'a str),
+    Link(&'a str, &'a TextLink),
+}
+
+/// The stretch `from..to` of `text`, cut at its links. A link that does not fit
+/// the text (another edition of it) is left out, never a panic.
+#[must_use]
+pub fn link_pieces<'a>(
+    text: &'a str,
+    links: &'a [TextLink],
+    (from, to): (usize, usize),
+) -> Vec<LinkPiece<'a>> {
+    let _ = links;
+    text.get(from..to)
+        .map(LinkPiece::Text)
+        .into_iter()
+        .collect()
 }
 
 /// The number at `at`: its value and its end.

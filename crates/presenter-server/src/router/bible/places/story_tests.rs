@@ -516,3 +516,110 @@ async fn an_unknown_place_or_book_is_404() {
     assert_eq!(place, StatusCode::NOT_FOUND);
     assert_eq!(book, StatusCode::NOT_FOUND);
 }
+
+// #1100: the stored articles name verses in the KJV's numbers; the reader opens
+// them in the numbers of the translation being read.
+#[tokio::test]
+async fn an_article_links_its_references_in_the_readers_numbering() {
+    let ai = fake_ai(Duration::ZERO).await;
+    let state = state(&ai, Setup::default()).await;
+    seed(&state, "eng-kjv", "en", kjv()).await;
+    seed(&state, "slk-seb", "sk", seb()).await;
+    let key = StoryKey::Article {
+        place_id: TYRE.into(),
+    };
+    let text = "Prorok (Joel 3:4, 8) a pieseň (Ž 60:1).";
+    let body = json!({
+        "sections": [{ "heading": "V Biblii", "text": text }],
+        "news": [{ "date": "2025", "text": "Nález k Joel 1:2." }],
+        "sources": [], "videos": [], "photos": []
+    });
+    let repository = state.repository();
+    repository.begin_place_story(&key).await.expect("begin");
+    repository
+        .finish_place_story(&key, &body.to_string(), "m", PROMPT_VERSION)
+        .await
+        .expect("finish");
+    let app = build_router(state);
+
+    let (_, plain) = call(&app, "GET", &article_uri(TYRE)).await;
+    let uri = format!("{}?translation=slk-seb", article_uri(TYRE));
+    let (_, seb) = call(&app, "GET", &uri).await;
+
+    let links = |view: &Value| -> Vec<(String, Value, Value, Value)> {
+        view["links"]["sections"][0]
+            .as_array()
+            .cloned()
+            .unwrap_or_default()
+            .iter()
+            .map(|link| {
+                let at = |field: &str| {
+                    usize::try_from(link[field].as_u64().expect("offset")).expect("usize")
+                };
+                (
+                    text[at("start")..at("end")].to_string(),
+                    link["label"].clone(),
+                    json!([link["bookCode"], link["chapter"], link["verse"]]),
+                    link["verseEnd"].clone(),
+                )
+            })
+            .collect()
+    };
+    let none = Value::Null;
+    assert_eq!(
+        links(&plain),
+        [
+            (
+                "Joel 3:4".into(),
+                none.clone(),
+                json!(["JOL", 3, 4]),
+                none.clone()
+            ),
+            ("8".into(), none.clone(), json!(["JOL", 3, 8]), none.clone()),
+            (
+                "Ž 60:1".into(),
+                none.clone(),
+                json!(["PSA", 60, 1]),
+                none.clone()
+            ),
+        ]
+    );
+    assert_eq!(
+        links(&seb),
+        [
+            (
+                "Joel 3:4".into(),
+                json!("Joel 4:4"),
+                json!(["JOL", 4, 4]),
+                none.clone()
+            ),
+            ("8".into(), json!("4:8"), json!(["JOL", 4, 8]), none.clone()),
+            (
+                "Ž 60:1".into(),
+                json!("Ž 60:1–3"),
+                json!(["PSA", 60, 1]),
+                json!(3)
+            ),
+        ]
+    );
+    assert_eq!(seb["links"]["news"][0][0]["bookCode"], "JOL");
+    assert_eq!(
+        seb["body"]["sections"][0]["text"], text,
+        "the text is untouched"
+    );
+}
+
+#[tokio::test]
+async fn the_map_prompt_says_when_the_chapter_happens() {
+    let ai = fake_ai(Duration::ZERO).await;
+    let app = build_router(state(&ai, Setup::default()).await);
+    let uri = format!("/bible/study/places/{CAPERNAUM}/scene?book=JOS&chapter=9");
+    call(&app, "POST", &uri).await;
+    settled(&app, &uri).await;
+
+    let asked = ai.received_requests().await.expect("requests");
+    let told = asked
+        .iter()
+        .any(|req| String::from_utf8_lossy(&req.body).contains("okolo 1406 – 1400 pred Kr."));
+    assert!(told, "the map is drawn for the year the sheet shows");
+}

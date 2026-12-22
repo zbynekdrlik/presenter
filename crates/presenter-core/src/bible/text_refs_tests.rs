@@ -1,4 +1,4 @@
-use super::text_refs;
+use super::{link_pieces, text_refs, LinkPiece, TextLink};
 
 /// `Joz 9:3` → `JOS 9:3`, beside the words of the text it covers.
 fn found(text: &str) -> Vec<(String, String)> {
@@ -82,4 +82,53 @@ fn a_range_over_two_chapters_opens_at_its_start() {
     let text = "Joz 9:3 – 10:2 hovorí";
     assert_eq!(targets("Joz 9:3-10:2 hovorí"), ["JOS 9:3"]);
     assert_eq!(targets(text).first().map(String::as_str), Some("JOS 9:3"));
+}
+
+fn link(start: usize, end: usize) -> TextLink {
+    TextLink {
+        start,
+        end,
+        label: None,
+        book_code: "JOS".into(),
+        chapter: 9,
+        verse: 3,
+        verse_end: None,
+    }
+}
+
+#[test]
+fn a_text_is_cut_at_its_links() {
+    let text = "Žili tu (Joz 9:3).\n\nDruhý odsek (Joz 9:3).";
+    let first = text.find("Joz").expect("first");
+    let second = text.rfind("Joz").expect("second");
+    let links = [link(first, first + 7), link(second, second + 7)];
+    let paragraph = text.find("\n\n").expect("paragraph");
+    assert_eq!(
+        link_pieces(text, &links, (0, paragraph)),
+        [
+            LinkPiece::Text("Žili tu ("),
+            LinkPiece::Link("Joz 9:3", &links[0]),
+            LinkPiece::Text(")."),
+        ]
+    );
+    assert_eq!(
+        link_pieces(text, &links, (paragraph + 2, text.len())),
+        [
+            LinkPiece::Text("Druhý odsek ("),
+            LinkPiece::Link("Joz 9:3", &links[1]),
+            LinkPiece::Text(")."),
+        ]
+    );
+}
+
+#[test]
+fn links_that_do_not_fit_the_text_are_left_out() {
+    let text = "Žili tu";
+    // Inside the first letter, past the end, turned round.
+    let links = [link(1, 3), link(5, 90), link(6, 4)];
+    assert_eq!(
+        link_pieces(text, &links, (0, text.len())),
+        [LinkPiece::Text(text)]
+    );
+    assert!(link_pieces(text, &[], (3, 90)).is_empty());
 }
