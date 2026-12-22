@@ -17,6 +17,8 @@ paths:
   - "crates/presenter-ui/src/state/study_places.rs"
   - "crates/presenter-ui/src/state/study_place_story.rs"
   - "crates/presenter-core/src/bible/place_story.rs"
+  - "crates/presenter-core/src/bible/text_refs*.rs"
+  - "crates/presenter-core/src/bible/chronology*.rs"
   - "crates/presenter-core/src/bible/place_story/**"
   - "crates/presenter-server/src/place_story/**"
   - "crates/presenter-server/src/state/place_story.rs"

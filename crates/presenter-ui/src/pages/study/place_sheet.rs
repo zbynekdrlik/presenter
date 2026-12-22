@@ -143,11 +143,8 @@ fn open_verse(s: Study, everything: RwSignal<bool>, book: &str, (chapter, first,
 /// the stored article gave it its height.
 fn restore_sheet(s: Study, everything: RwSignal<bool>, settled: impl Fn() -> bool + 'static) {
     let at = s.history.with_untracked(StudyHistory::position);
-    // Once: a later remount (another translation) starts at its top.
-    let left = s
-        .sheets_left
-        .try_update_value(|sheets| sheets.remove(&at))
-        .flatten();
+    // Kept, not taken: Forward and Back again returns here once more.
+    let left = s.sheets_left.with_value(|sheets| sheets.get(&at).copied());
     let Some(left) = left else {
         return;
     };
@@ -168,22 +165,31 @@ fn restore_sheet(s: Study, everything: RwSignal<bool>, settled: impl Fn() -> boo
 /// The first lines: about which year the chapter being read happens, and from
 /// when to when the Bible names the place (#1100). Our own table, so at once.
 fn when_view(s: Study, detail: &PlaceDetail) -> impl IntoView {
-    let chapter = untrack(|| reading(s)).map(|(book, chapter, translation)| {
-        let label = chapter_label(s, &translation, &book, chapter);
-        let years = chapter_years(&book, chapter)
-            .map_or_else(|| "rok nie je známy".to_string(), years_label);
-        view! {
-            <p class="study-place__when" data-role="place-when">
-                "Čítaš " {label} " · " <b>{years}</b>
-            </p>
-        }
-    });
+    // Its own closure: the books' names may come after the place, and must not
+    // rebuild the whole sheet (its map and stories).
+    let chapter = move || {
+        reading(s).map(|(book, chapter, translation)| {
+            let label = chapter_label(s, &translation, &book, chapter);
+            let years = chapter_years(&book, chapter)
+                .map_or_else(|| "rok nie je známy".to_string(), years_label);
+            view! {
+                <p class="study-place__when" data-role="place-when">
+                    "Čítaš " {label} " · " <b>{years}</b>
+                </p>
+            }
+        })
+    };
+    let undated = detail
+        .verses
+        .iter()
+        .any(|verse| chapter_years(&verse.book_code, verse.chapter).is_none());
     let verses = detail.verses.iter();
     let mentioned = span(verses.map(|verse| (verse.book_code.as_str(), verse.chapter)));
     let mentioned = mentioned.map(|years| {
         view! {
             <p class="study-place__kind" data-role="place-mentioned">
                 {format!("Miesto sa v Biblii spomína {}", years_label(years))}
+                {undated.then_some(" · niektoré zmienky rok nemajú")}
             </p>
         }
     });
@@ -425,12 +431,14 @@ fn map_block(s: Study, detail: &PlaceDetail, scene: SceneSignal) -> impl IntoVie
     };
     // The same years as the sheet's first line; the model's own where the
     // Bible gives no hold.
-    let years = untrack(|| reading(s))
-        .and_then(|(book, chapter, _)| chapter_years(&book, chapter))
-        .map(years_label);
+    let years = move || {
+        reading(s)
+            .and_then(|(book, chapter, _)| chapter_years(&book, chapter))
+            .map(years_label)
+    };
     let era = move || {
         stored.get().map(|scene| {
-            let years = years.clone().unwrap_or(scene.era.years);
+            let years = years().unwrap_or(scene.era.years);
             view! {
                 <div class="study-era-map__era" data-role="place-era">
                     <b>{scene.era.title.clone()} " · " <span>{years}</span></b>

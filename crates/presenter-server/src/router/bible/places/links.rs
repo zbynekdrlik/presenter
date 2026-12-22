@@ -47,21 +47,25 @@ fn link(text: &str, found: TextRef, numbering: Option<&Numbering>) -> TextLink {
         return own;
     };
     let last = found.verse_end.and_then(at).unwrap_or(first);
-    let end = if last.chapter == first.chapter {
-        last.verse_end.unwrap_or(last.verse)
-    } else {
-        // The range runs into the next chapter here: open it at its start.
-        first.verse
-    };
+    let last_verse = last.verse_end.unwrap_or(last.verse);
+    // A range that runs into the next chapter here opens at its start; the
+    // label still says how far it goes.
+    let crosses = last.chapter != first.chapter;
+    let end = if crosses { first.verse } else { last_verse };
     let verse_end = (end > first.verse).then_some(end);
-    let same = (first.chapter, first.verse, verse_end) == (own.chapter, own.verse, own.verse_end);
+    let same = !crosses
+        && (first.chapter, first.verse, verse_end) == (own.chapter, own.verse, own.verse_end);
     if same {
         return own;
     }
     let name = &text[found.start..found.numbers];
-    let range = verse_end
-        .map(|v| format!("\u{2013}{v}"))
-        .unwrap_or_default();
+    let range = if crosses {
+        format!("\u{2013}{}:{last_verse}", last.chapter)
+    } else {
+        verse_end
+            .map(|v| format!("\u{2013}{v}"))
+            .unwrap_or_default()
+    };
     TextLink {
         label: Some(format!("{name}{}:{}{range}", first.chapter, first.verse)),
         chapter: first.chapter,

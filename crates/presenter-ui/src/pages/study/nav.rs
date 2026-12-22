@@ -457,7 +457,14 @@ pub(super) fn install(s: Study) {
         let sheet_only = s
             .route
             .with_untracked(|current| current.only_sheet_differs(&route));
-        if !sheet_only {
+        // Back from a verse of this very chapter to the sheet it was opened
+        // from: the chapter moved to the verse, so it returns as well.
+        let to_left_sheet = sheet_only
+            && s.route.with_untracked(|current| {
+                current.sheet.is_none() && current.verses != route.verses
+            })
+            && index.is_some_and(|at| s.sheets_left.with_value(|left| left.contains_key(&at)));
+        if !sheet_only || to_left_sheet {
             let offset = index
                 .and_then(|index| s.offsets.with_value(|offsets| offsets.get(&index).copied()));
             let opening = route

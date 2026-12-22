@@ -6,7 +6,8 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::resolver::{parse, MatchKind};
+use super::resolver::names_table::{BOOK_CODES, BOOK_KEYS};
+use super::resolver::{fold_book_text, parse, MatchKind};
 
 /// The longest chapter and verse numbers of any book (Psalm 150, 119:176).
 const MAX_CHAPTER: u16 = 150;
@@ -123,19 +124,53 @@ fn book_before(text: &str, end: usize) -> Option<(String, usize)> {
             break;
         }
     }
-    starts.into_iter().rev().find_map(|start| {
+    let named = |start: usize| {
+        // A name starts with a capital: `je 10:30` and `i Jn` hold none.
+        if !text[start..].starts_with(char::is_uppercase) {
+            return None;
+        }
         let numbered = ordinal_before(text, start).and_then(|from| {
             let best = parse(&text[from..name_end]).candidates.into_iter().next()?;
             Some((best.code, from))
         });
-        numbered.or_else(|| {
-            let best = parse(&text[start..name_end])
-                .candidates
-                .into_iter()
-                .next()?;
-            (best.kind == MatchKind::Exact).then_some((best.code, start))
-        })
-    })
+        numbered.or_else(|| Some((whole_name(&text[start..name_end])?, start)))
+    };
+    let (code, from) = starts.iter().rev().find_map(|start| named(*start))?;
+    // `V Mt`: the resolver skips small words, the link leaves them out.
+    let short = starts
+        .iter()
+        .filter_map(|start| named(*start))
+        .find(|(same, _)| *same == code);
+    Some(short.unwrap_or((code, from)))
+}
+
+/// The book `name` is a whole name or abbreviation of, never a mere beginning
+/// of one. The resolver ranks for typing, where `Gen` begins `Genesis`; here
+/// the abbreviation itself counts. Of the one-letter ones only `Ž`.
+fn whole_name(name: &str) -> Option<String> {
+    let best = parse(name).candidates.into_iter().next()?;
+    let key = fold_book_text(name).key;
+    let listed = (key.len() > 1 || name == "Ž")
+        && BOOK_KEYS.iter().any(|row| {
+            row.0 == key
+                && row.3 & 0x0F == 0
+                && BOOK_CODES.get(usize::from(row.2)) == Some(&best.code.as_str())
+        });
+    (listed || best.kind == MatchKind::Exact).then_some(best.code)
+}
+
+/// Another chapter's mark (`10:2`), not a sentence's colon (`4:13: Ježiš`).
+fn chapter_mark(tail: &str) -> bool {
+    tail.strip_prefix(':')
+        .is_some_and(|rest| rest.starts_with(|c: char| c.is_ascii_digit()))
+}
+
+/// `12 rokov`: the number counts something, it is no verse.
+fn counts_a_noun(tail: &str) -> bool {
+    let word = tail.trim_start_matches(['.', ' ', '\u{a0}']);
+    tail.len() != word.len()
+        && word.starts_with(char::is_alphabetic)
+        && !["a ", "i ", "aj "].iter().any(|and| word.starts_with(and))
 }
 
 /// Where the `1` of `1 Krn`, `1. Krn` or `1Krn` stands, before a name at `start`.
@@ -154,13 +189,17 @@ fn ordinal_before(text: &str, start: usize) -> Option<usize> {
     own.then_some(from)
 }
 
-/// `-5` / `–5` behind a verse: the range's end and where it stops. A range
+/// `-5` / `–5` / ` – 5` behind a verse: the range's end and where it stops. A range
 /// into another chapter (`9:3-10:2`) stays at its first verse.
 fn range_end(text: &str, at: usize, verse: u16) -> Option<(u16, usize)> {
-    let rest = text[at..].strip_prefix(['-', '\u{2013}'])?;
-    let (last, end) = number(text, text.len() - rest.len())?;
-    let same_chapter = !text[end..].starts_with(':');
-    (same_chapter && last > verse && last <= MAX_VERSE).then_some((last, end))
+    let dash = skip_spaces(text, at);
+    let rest = text[dash..].strip_prefix(['-', '\u{2013}'])?;
+    let start = skip_spaces(text, text.len() - rest.len());
+    let (last, end) = number(text, start)?;
+    let tail = &text[end..];
+    let spaced = dash != at;
+    let own = !chapter_mark(tail) && !(spaced && counts_a_noun(tail));
+    (own && last > verse && last <= MAX_VERSE).then_some((last, end))
 }
 
 /// `, 9` behind a reference: one more verse of the same chapter. The number of
@@ -174,12 +213,8 @@ fn more_verse(text: &str, at: usize, after: u16) -> Option<(u16, usize, usize)> 
     }
     let (verse, end) = number(text, start)?;
     let tail = &text[end..];
-    let word = tail.trim_start_matches(['.', ' ', '\u{a0}']);
-    let counted = tail.len() != word.len()
-        && word.starts_with(char::is_alphabetic)
-        && !["a ", "i ", "aj "].iter().any(|and| word.starts_with(and));
-    let own = !tail.starts_with(|c: char| c == ':' || c.is_alphabetic());
-    (verse > after && verse <= MAX_VERSE && own && !counted).then_some((verse, start, end))
+    let own = !chapter_mark(tail) && !tail.starts_with(char::is_alphabetic) && !counts_a_noun(tail);
+    (verse > after && verse <= MAX_VERSE && own).then_some((verse, start, end))
 }
 
 /// Every reference in `text`, in reading order.
@@ -206,7 +241,7 @@ pub fn text_refs(text: &str) -> Vec<TextRef> {
             Some(book) => book,
             None => match found.last() {
                 // `Joz 10:1–12, 10:28`: the book goes on.
-                Some(last) if goes_on(&text[last.end..numbers]) => {
+                Some(last) if text.get(last.end..numbers).is_some_and(goes_on) => {
                     (last.book_code.clone(), numbers)
                 }
                 _ => continue,

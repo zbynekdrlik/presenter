@@ -62,7 +62,8 @@
 .study-head {
   /* Above a sheet's backdrop: Biblia leads back to reading in one tap even
      with a sheet open (#966). Sheets never reach the header: a phone sheet
-     stops below it, a wide one stands beside the text. */
+     stops below it, a wide one stands beside the text. Only the place sheet
+     covers a phone's whole screen (#1100). */
   position: relative;
   z-index: 9;
   flex: none;
