@@ -232,7 +232,9 @@ test("phone: a verse in the article opens it for reading, Back returns to the sh
   const body = sheet(page).locator(".study-sheet__body");
   const offset = () => body.evaluate((el) => Math.round(el.scrollTop));
 
-  await links.nth(2).scrollIntoViewIfNeeded();
+  await links.nth(2).evaluate((el) => el.scrollIntoView({ block: "start" }));
+  // A whole number of px: a phone's screen has fractions of one.
+  await body.evaluate((el) => (el.scrollTop = Math.floor(el.scrollTop) - 40));
   const left = await offset();
   expect(left, "the article is below the map: the sheet is scrolled").toBeGreaterThan(100);
   await links.nth(2).tap();
@@ -244,6 +246,12 @@ test("phone: a verse in the article opens it for reading, Back returns to the sh
   await expect(sheet(page)).toHaveAttribute("data-state", "ready");
   await expect(links).toHaveCount(4);
   await expect.poll(offset, { message: "the sheet is where the reader left it" }).toBe(left);
+  // Forward to the verse and Back again: still there.
+  await page.goForward();
+  await expect(sheet(page)).toHaveCount(0);
+  await page.goBack();
+  await expect(links).toHaveCount(4);
+  await expect.poll(offset).toBe(left);
 
   // Another verse, from the chips under the article: the same way back, and one more Back closes it.
   await role(page, "place-verse").first().tap();

@@ -528,7 +528,7 @@ async fn an_article_links_its_references_in_the_readers_numbering() {
     let key = StoryKey::Article {
         place_id: TYRE.into(),
     };
-    let text = "Prorok (Joel 3:4, 8) a pieseň (Ž 60:1).";
+    let text = "Prorok (Joel 3:4, 8) a pieseň (Ž 60:1), Joel 2:27–29.";
     let body = json!({
         "sections": [{ "heading": "V Biblii", "text": text }],
         "news": [{ "date": "2025", "text": "Nález k Joel 1:2." }],
@@ -582,6 +582,12 @@ async fn an_article_links_its_references_in_the_readers_numbering() {
                 json!(["PSA", 60, 1]),
                 none.clone()
             ),
+            (
+                "Joel 2:27–29".into(),
+                none.clone(),
+                json!(["JOL", 2, 27]),
+                json!(29)
+            ),
         ]
     );
     assert_eq!(
@@ -599,6 +605,12 @@ async fn an_article_links_its_references_in_the_readers_numbering() {
                 json!("Ž 60:1–3"),
                 json!(["PSA", 60, 1]),
                 json!(3)
+            ),
+            (
+                "Joel 2:27–29".into(),
+                json!("Joel 2:27–3:2"),
+                json!(["JOL", 2, 27]),
+                none.clone()
             ),
         ]
     );

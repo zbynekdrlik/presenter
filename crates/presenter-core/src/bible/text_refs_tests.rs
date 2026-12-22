@@ -132,3 +132,44 @@ fn links_that_do_not_fit_the_text_are_left_out() {
     );
     assert!(link_pieces(text, &[], (3, 90)).is_empty());
 }
+
+#[test]
+fn names_shorter_or_other_than_the_usual_ones_count_too() {
+    for (text, expected) in [
+        ("(Gen 12:8; Num 13:22)", vec!["GEN 12:8", "NUM 13:22"]),
+        ("Lev 18:21, Deut 34:3", vec!["LEV 18:21", "DEU 34:3"]),
+        ("(Ž 60:1) a Žalm 83:8", vec!["PSA 60:1", "PSA 83:8"]),
+    ] {
+        assert_eq!(targets(text), expected, "{text}");
+    }
+}
+
+#[test]
+fn a_small_word_before_a_reference_is_no_part_of_it() {
+    assert_eq!(
+        found("Mt 4:13 i Jn 1:44"),
+        [
+            ("Mt 4:13".to_string(), "MAT 4:13".to_string()),
+            ("Jn 1:44".to_string(), "JHN 1:44".to_string()),
+        ]
+    );
+    for text in ["podľa Mt 4:13", "V Mt 4:13", "pozri Mt 4:13"] {
+        assert_eq!(found(text)[0].0, "Mt 4:13", "{text}");
+    }
+    for text in ["od 9:15 do 18:30", "je 10:30", "asi 2 dni 10:30", "na 9:15"] {
+        assert_eq!(targets(text), Vec::<String>::new(), "{text}");
+    }
+}
+
+#[test]
+fn a_second_colon_is_no_crash() {
+    assert_eq!(targets("Mk 1:21:28"), ["MRK 1:21"]);
+    assert_eq!(targets("Mt 4:13–16: Ježiš"), ["MAT 4:13-16"]);
+    assert_eq!(targets("Joz 9:3, 9: zmluva"), ["JOS 9:3", "JOS 9:9"]);
+}
+
+#[test]
+fn a_range_may_have_spaces_round_its_dash() {
+    assert_eq!(targets("Joz 10:1 – 12."), ["JOS 10:1-12"]);
+    assert_eq!(targets("Joz 10:1 – 12 kráľov"), ["JOS 10:1"]);
+}
