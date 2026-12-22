@@ -68,6 +68,8 @@ mod tests {
             "IMG_5895.JPG",
             "DSC 0042",
             "DJI_0042",
+            "_MG_1234.JPG",
+            "WP_20150101_001",
             "Foto 12",
             "This is a photo of a cultural heritage monument in Jordan, number 42",
             "שמורת טבע מקסימה עם 2 מסלולים",

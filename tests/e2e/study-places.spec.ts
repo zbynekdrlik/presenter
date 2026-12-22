@@ -204,6 +204,7 @@ test("desktop: arrows and keys go through the photos, Esc closes them", async ({
   await page.keyboard.press("ArrowRight");
   await expect(count).toHaveText("3 / 4");
   await page.keyboard.press("Enter");
+  await expect(count).toHaveText("3 / 4");
   await page.keyboard.press("ArrowLeft");
   await expect(count, "Enter does not jump back to the clicked photo").toHaveText("2 / 4");
 
