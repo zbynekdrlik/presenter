@@ -14,6 +14,9 @@ After=network.target dev-dri-renderD128.device
 
 [Service]
 Type=simple
+# #1097: only programs in this slice may send on the Dante leg (dstack's filter
+# dante-leg-allow.nft); outside it the listening device gets EPERM and is silent.
+Slice=dleg.slice
 # #929: the pre-migration user only. Every site is deployed by deploy-site.yml (SNV via deploy.yml,
 # PP via release.yml since #1004) and runs as its own system user from the `service-user.conf`
 # drop-in written at the swap while the service is stopped (SNV, PP: `presenter`) — dante-guard lets a Dante app onto
