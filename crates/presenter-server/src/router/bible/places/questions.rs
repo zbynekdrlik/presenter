@@ -1,6 +1,6 @@
 //! #1101: a reader's own questions about a place.
 //! - `GET  /bible/study/places/{id}/questions?translation=slk-seb` = the list;
-//! - `POST` on it `{question}` asks the AI and answers at once (the page polls);
+//! - `POST` on it `{question, replaces?}` asks the AI and answers at once (the page polls);
 //! - `PUT  …/questions/{question}` `{kept}` puts an answer into the place's
 //!   information or takes it out;
 //! - `DELETE …/questions/{question}` drops one that is not part of it.
@@ -12,7 +12,9 @@ use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::routing::{get, put};
 use axum::{Json, Router};
-use presenter_core::bible::place_story::{clean_question, PlaceQuestion, MAX_QUESTION};
+use presenter_core::bible::place_story::{
+    clean_question, QuestionList, MAX_QUESTION, MIN_QUESTION,
+};
 use serde::Deserialize;
 use tracing::instrument;
 
@@ -40,6 +42,9 @@ struct Reader {
 #[derive(Debug, Deserialize)]
 struct Asked {
     question: String,
+    /// "Skúsiť znova": the failed question this one stands for.
+    #[serde(default)]
+    replaces: Option<i32>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -47,7 +52,7 @@ struct Kept {
     kept: bool,
 }
 
-type Questions = Result<Json<Vec<PlaceQuestion>>, AppError>;
+type Questions = Result<Json<QuestionList>, AppError>;
 
 async fn listed(state: &AppState, id: &str, reader: &Reader) -> Questions {
     let mut questions = state.place_question_list(id).await?;
@@ -57,7 +62,10 @@ async fn listed(state: &AppState, id: &str, reader: &Reader) -> Questions {
             question.links = text_links(&answer.text, numbering.as_deref());
         }
     }
-    Ok(Json(questions))
+    Ok(Json(QuestionList {
+        allowed: state.place_stories_enabled(),
+        questions,
+    }))
 }
 
 fn no_question() -> AppError {
@@ -85,12 +93,12 @@ async fn ask(
     let question = clean_question(&asked.question).ok_or_else(|| {
         AppError::new(
             StatusCode::UNPROCESSABLE_ENTITY,
-            anyhow::anyhow!("Napíš otázku do {MAX_QUESTION} znakov."),
+            anyhow::anyhow!("Otázka má mať {MIN_QUESTION} až {MAX_QUESTION} znakov."),
         )
     })?;
     let settings = ai_settings(&state).await?;
     state
-        .ask_about_place(place, question, settings)
+        .ask_about_place(place, question, asked.replaces, settings)
         .await
         .map_err(refusal)?;
     listed(&state, &id, &reader).await

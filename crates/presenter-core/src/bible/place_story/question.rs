@@ -48,6 +48,15 @@ pub struct PlaceQuestion {
     pub error: Option<String>,
 }
 
+/// What the sheet reads: the place's questions, the oldest first.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QuestionList {
+    /// This site answers questions (its place AI is on).
+    pub allowed: bool,
+    pub questions: Vec<PlaceQuestion>,
+}
+
 /// The answer's schema (strict).
 pub fn question_schema() -> serde_json::Value {
     serde_json::json!({

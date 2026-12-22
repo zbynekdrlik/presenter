@@ -355,6 +355,8 @@ fn study_error(err: &crate::api::ApiError) -> String {
     use crate::api::ApiError;
     match err {
         ApiError::Status(_, detail) => failure_text(detail),
+        // The server's own sentence (the daily cap, AI off); a 5xx is a fault.
+        ApiError::Refused(400..=499, reason) if !reason.trim().is_empty() => reason.clone(),
         _ => failure_text(""),
     }
 }

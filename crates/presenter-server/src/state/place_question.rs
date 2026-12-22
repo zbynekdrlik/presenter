@@ -61,6 +61,7 @@ impl AppState {
         &self,
         place: &'static PlaceRecord,
         question: String,
+        replaces: Option<i32>,
         settings: Option<AiSettings>,
     ) -> anyhow::Result<()> {
         let stories = self.bible.stories.clone();
@@ -80,7 +81,7 @@ impl AppState {
         self.within_daily_cap().await?;
         let row = self
             .repository()
-            .begin_place_question(&place.id, &question)
+            .begin_place_question(&place.id, &question, replaces)
             .await?;
         let guard = stories.hold(&live_key(row.id));
         tracing::info!(target: "presenter::study::places", place = %place.id, id = row.id, "place question asked");

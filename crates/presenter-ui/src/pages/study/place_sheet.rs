@@ -108,11 +108,20 @@ fn book_label(s: Study, translation: &str, book: &str) -> String {
 }
 
 /// How a sheet was left for a passage, so Back shows it as it was (#1100).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct SheetLeft {
     offset: i32,
     /// "+ N": all the verses were shown.
     everything: bool,
+    /// The unsent question and whether the older ones were open (#1101).
+    questions: (String, bool),
+}
+
+/// The parts of the open sheet that Back must bring back.
+#[derive(Clone, Copy)]
+struct SheetParts {
+    everything: RwSignal<bool>,
+    questions: Questions,
 }
 
 fn sheet_body() -> Option<web_sys::Element> {
@@ -123,14 +132,15 @@ fn sheet_body() -> Option<web_sys::Element> {
 }
 
 /// A passage named in the sheet, for reading; Back returns to the sheet.
-fn open_verse(s: Study, everything: RwSignal<bool>, book: &str, (chapter, first, last): Spot) {
+fn open_verse(s: Study, parts: SheetParts, book: &str, (chapter, first, last): Spot) {
     let translation = s
         .route
         .with_untracked(|route| route.translation.clone())
         .unwrap_or_default();
     let left = SheetLeft {
         offset: sheet_body().map_or(0, |body| body.scroll_top()),
-        everything: everything.get_untracked(),
+        everything: parts.everything.get_untracked(),
+        questions: parts.questions.left(),
     };
     nav::go_from_sheet(
         s,
@@ -142,21 +152,23 @@ fn open_verse(s: Study, everything: RwSignal<bool>, book: &str, (chapter, first,
 
 /// The sheet Back returned to: its verses as they were, and its offset once
 /// the stored article gave it its height.
-fn restore_sheet(s: Study, everything: RwSignal<bool>, settled: impl Fn() -> bool + 'static) {
+fn restore_sheet(s: Study, parts: SheetParts, settled: impl Fn() -> bool + 'static) {
     let at = s.history.with_untracked(StudyHistory::position);
     // Kept, not taken: Forward and Back again returns here once more.
-    let left = s.sheets_left.with_value(|sheets| sheets.get(&at).copied());
+    let left = s.sheets_left.with_value(|sheets| sheets.get(&at).cloned());
     let Some(left) = left else {
         return;
     };
-    everything.set(left.everything);
+    parts.everything.set(left.everything);
+    parts.questions.restore(left.questions);
+    let offset = left.offset;
     Effect::new(move |done: Option<bool>| {
         if done == Some(true) || !settled() {
             return done.unwrap_or(false);
         }
         request_animation_frame(move || {
             if let Some(body) = sheet_body() {
-                body.set_scroll_top(left.offset);
+                body.set_scroll_top(offset);
             }
         });
         true
@@ -197,7 +209,8 @@ fn when_view(s: Study, detail: &PlaceDetail) -> impl IntoView {
     view! { {chapter} {mentioned} }
 }
 
-fn verses_view(s: Study, detail: &PlaceDetail, everything: RwSignal<bool>) -> impl IntoView {
+fn verses_view(s: Study, detail: &PlaceDetail, parts: SheetParts) -> impl IntoView {
+    let everything = parts.everything;
     let translation = s
         .route
         .with(|route| route.translation.clone())
@@ -222,7 +235,7 @@ fn verses_view(s: Study, detail: &PlaceDetail, everything: RwSignal<bool>) -> im
                         type="button"
                         class="study-place__verse"
                         data-role="place-verse"
-                        on:click=move |_| open_verse(s, everything, &book, at)
+                        on:click=move |_| open_verse(s, parts, &book, at)
                     >
                         {label}
                     </button>
@@ -524,7 +537,11 @@ fn detail_view(s: Study, id: String, detail: &PlaceDetail) -> impl IntoView {
         .with_untracked(|route| route.translation.clone())
         .unwrap_or_default();
     let questions = Questions::open(&id, &reader);
-    restore_sheet(s, everything, move || {
+    let parts = SheetParts {
+        everything,
+        questions,
+    };
+    restore_sheet(s, parts, move || {
         article.with(Option::is_some) && scene.with(Option::is_some) && questions.settled()
     });
     let open = Callback::new(move |link: TextLink| {
@@ -533,7 +550,7 @@ fn detail_view(s: Study, id: String, detail: &PlaceDetail) -> impl IntoView {
             link.verse,
             link.verse_end.unwrap_or(link.verse),
         );
-        open_verse(s, everything, &link.book_code, at);
+        open_verse(s, parts, &link.book_code, at);
     });
     let state = Signal::derive(move || {
         article.with(|held| match held {
@@ -595,12 +612,12 @@ fn detail_view(s: Study, id: String, detail: &PlaceDetail) -> impl IntoView {
         })}
         <PhotoStrip photos=photos />
         <PlaceArticleView state=state retry=retry open=open added=move || added_view(questions, open) />
-        <PlaceQuestions questions=questions off=Signal::derive(off) open=open />
+        <PlaceQuestions questions=questions open=open />
         <PlaceVideos videos=videos />
         <section class="study-place__section">
             <h3 class="study-place__label">"Vo Biblii"</h3>
             <div class="study-place__verses" data-role="place-verses">
-                {verses_view(s, detail, everything)}
+                {verses_view(s, detail, parts)}
             </div>
         </section>
         <footer class="study-place__foot">

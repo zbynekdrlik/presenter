@@ -687,7 +687,7 @@ async fn answered(app: &Router, uri: &str) -> Value {
     let deadline = Instant::now() + Duration::from_secs(10);
     loop {
         let (_, list) = call(app, "GET", uri).await;
-        let running = list
+        let running = list["questions"]
             .as_array()
             .is_some_and(|all| all.iter().any(|q| q["state"] == "running"));
         if !running {
@@ -701,42 +701,53 @@ async fn answered(app: &Router, uri: &str) -> Value {
 // #1101, owner 22.12.2026: ask about the place, then "zapracovať do informácií".
 #[tokio::test]
 async fn a_question_is_answered_and_kept_through_an_update_of_the_article() {
-    let ai = fake_ai(Duration::from_millis(100)).await;
+    let ai = fake_ai(Duration::from_millis(600)).await;
     let app = build_router(state(&ai, Setup::default()).await);
     let uri = format!("/bible/study/places/{CAPERNAUM}/questions");
     let ask = json!({ "question": " Kto bol\nstotník? " });
 
     let (status, asked) = send(&app, "POST", &uri, ask.clone()).await;
     assert_eq!(status, StatusCode::OK, "{asked}");
-    assert_eq!(asked[0]["state"], "running");
-    assert_eq!(asked[0]["question"], "Kto bol stotník?");
+    assert_eq!(asked["questions"][0]["state"], "running");
+    assert_eq!(asked["questions"][0]["question"], "Kto bol stotník?");
     // A double tap asks once.
     let (_, twice) = send(&app, "POST", &uri, ask).await;
-    assert_eq!(twice.as_array().map(Vec::len), Some(1));
+    assert_eq!(twice["questions"].as_array().map(Vec::len), Some(1));
 
     let ready = answered(&app, &uri).await;
-    assert_eq!(ready[0]["state"], "ready");
-    assert_eq!(ready[0]["kept"], false);
-    assert_eq!(ready[0]["answer"]["heading"], "Stotník v Kafarnaume");
-    assert_eq!(ready[0]["answer"]["sources"][0]["site"], "news.example");
-    assert_eq!(ready[0]["links"][0]["bookCode"], "MAT");
-    assert_eq!(ready[0]["links"][0]["chapter"], 8);
+    assert_eq!(ready["questions"][0]["state"], "ready");
+    assert_eq!(ready["questions"][0]["kept"], false);
+    assert_eq!(
+        ready["questions"][0]["answer"]["heading"],
+        "Stotník v Kafarnaume"
+    );
+    assert_eq!(
+        ready["questions"][0]["answer"]["sources"][0]["site"],
+        "news.example"
+    );
+    assert_eq!(ready["questions"][0]["links"][0]["bookCode"], "MAT");
+    assert_eq!(ready["questions"][0]["links"][0]["chapter"], 8);
 
-    let one = format!("{uri}/{}", ready[0]["id"]);
+    let one = format!("{uri}/{}", ready["questions"][0]["id"]);
     let (_, kept) = send(&app, "PUT", &one, json!({ "kept": true })).await;
-    assert_eq!(kept[0]["kept"], true);
+    assert_eq!(kept["questions"][0]["kept"], true);
     let (refused, _) = call(&app, "DELETE", &one).await;
     assert_eq!(refused, StatusCode::NOT_FOUND, "kept: taken out first");
     let update = format!("{}?update=1", article_uri(CAPERNAUM));
-    call(&app, "POST", &update).await;
-    settled(&app, &article_uri(CAPERNAUM)).await;
+    let (status, _) = call(&app, "POST", &update).await;
+    assert_eq!(status, StatusCode::OK);
+    let made = settled(&app, &article_uri(CAPERNAUM)).await;
+    assert_eq!(made["state"], "ready");
     let (_, after) = call(&app, "GET", &uri).await;
-    assert_eq!(after[0]["kept"], true, "remaking the article keeps it");
+    assert_eq!(
+        after["questions"][0]["kept"], true,
+        "remaking the article keeps it"
+    );
 
     let (_, out) = send(&app, "PUT", &one, json!({ "kept": false })).await;
-    assert_eq!(out[0]["kept"], false);
+    assert_eq!(out["questions"][0]["kept"], false);
     let (_, dropped) = call(&app, "DELETE", &one).await;
-    assert_eq!(dropped, json!([]));
+    assert_eq!(dropped, json!({ "allowed": true, "questions": [] }));
 }
 
 #[tokio::test]
@@ -752,6 +763,8 @@ async fn a_question_is_refused_when_off_over_the_cap_or_empty() {
     let app = build_router(state(&ai, off).await);
     let (status, _) = send(&app, "POST", &uri, ask.clone()).await;
     assert_eq!(status, StatusCode::CONFLICT);
+    let (_, list) = call(&app, "GET", &uri).await;
+    assert_eq!(list["allowed"], false, "the sheet shows no box");
 
     let capped = Setup {
         daily_max: 1,

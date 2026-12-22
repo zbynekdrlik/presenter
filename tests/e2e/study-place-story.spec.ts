@@ -307,6 +307,11 @@ test("phone: a question about the place is answered and put into its information
   const send = role(page, "place-question-ask");
   await expect(send).toBeDisabled();
   await role(page, "place-question-text").fill("Kto tu vládol?");
+  // An unsent question survives a verse opened from the article.
+  await role(page, "place-article").locator('[data-role="place-text-ref"]').first().tap();
+  await expect(sheet(page)).toHaveCount(0);
+  await page.goBack();
+  await expect(role(page, "place-question-text")).toHaveValue("Kto tu vládol?");
   await send.tap();
   const card = role(page, "place-question");
   await expect(card).toHaveAttribute("data-question-state", "running");
@@ -333,6 +338,21 @@ test("phone: a question about the place is answered and put into its information
   await expect(card).toHaveAttribute("data-question-state", "ready");
   await role(page, "place-question-drop").tap();
   await expect(card).toHaveCount(0);
+  // The cap's own sentence, and the text stays for tomorrow.
+  const cap = "Dnes už bolo použitých 40 AI volaní pre miesta (denný limit) — skús zajtra.";
+  await page.route(/\/questions\?/, (route) =>
+    route.request().method() === "POST"
+      ? route.fulfill({ status: 429, json: { message: cap } })
+      : route.fallback(),
+  );
+  await role(page, "place-question-text").fill("Kde to je dnes?");
+  await send.tap();
+  await expect(role(page, "place-question-refused")).toContainText(cap);
+  await expect(role(page, "place-question-text")).toHaveValue("Kde to je dnes?");
+  // The browser logs the deliberate 429.
+  const deliberate = /status of 429/;
+  expect(opened.errors.filter((text) => deliberate.test(text)).length).toBe(1);
+  opened.errors.splice(0, opened.errors.length, ...opened.errors.filter((text) => !deliberate.test(text)));
   await finish(opened);
 });
 

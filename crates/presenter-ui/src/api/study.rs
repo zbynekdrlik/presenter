@@ -4,7 +4,7 @@
 
 use std::collections::VecDeque;
 
-use presenter_core::bible::place_story::{PlaceArticle, PlaceQuestion, PlaceScene};
+use presenter_core::bible::place_story::{PlaceArticle, PlaceScene, QuestionList};
 use presenter_core::bible::places::{PlaceFact, PlacePhoto, PlaceVerse};
 use presenter_core::bible::text_refs::ArticleLinks;
 use presenter_core::bible::VerseMarkup;
@@ -443,7 +443,7 @@ fn questions_path(id: &str, translation: &str, one: Option<i32>) -> String {
 }
 
 /// The place's questions; every change below answers with the new list too.
-pub async fn load_questions(id: &str, translation: &str) -> Result<Vec<PlaceQuestion>, ApiError> {
+pub async fn load_questions(id: &str, translation: &str) -> Result<QuestionList, ApiError> {
     get_json_detail(&questions_path(id, translation, None)).await
 }
 
@@ -451,8 +451,9 @@ pub async fn ask_question(
     id: &str,
     translation: &str,
     question: &str,
-) -> Result<Vec<PlaceQuestion>, ApiError> {
-    let body = serde_json::json!({ "question": question });
+    replaces: Option<i32>,
+) -> Result<QuestionList, ApiError> {
+    let body = serde_json::json!({ "question": question, "replaces": replaces });
     post_json_refusal(&questions_path(id, translation, None), &body).await
 }
 
@@ -462,7 +463,7 @@ pub async fn keep_question(
     translation: &str,
     question: i32,
     kept: bool,
-) -> Result<Vec<PlaceQuestion>, ApiError> {
+) -> Result<QuestionList, ApiError> {
     let body = serde_json::json!({ "kept": kept });
     put_json_refusal(&questions_path(id, translation, Some(question)), &body).await
 }
@@ -471,7 +472,7 @@ pub async fn drop_question(
     id: &str,
     translation: &str,
     question: i32,
-) -> Result<Vec<PlaceQuestion>, ApiError> {
+) -> Result<QuestionList, ApiError> {
     delete_json_refusal(&questions_path(id, translation, Some(question))).await
 }
 

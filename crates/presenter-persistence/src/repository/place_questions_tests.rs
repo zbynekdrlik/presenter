@@ -15,7 +15,10 @@ async fn repo() -> Repository {
 #[tokio::test]
 async fn a_question_is_answered_kept_taken_out_and_dropped() {
     let repo = repo().await;
-    let asked = repo.begin_place_question(PLACE, "Kto?").await.expect("ask");
+    let asked = repo
+        .begin_place_question(PLACE, "Kto?", None)
+        .await
+        .expect("ask");
     assert_eq!(asked.status, StoryStatus::Running);
     // An answer that is not there yet cannot be kept.
     assert!(!repo
@@ -62,7 +65,10 @@ async fn a_question_is_answered_kept_taken_out_and_dropped() {
 #[tokio::test]
 async fn a_question_counts_as_a_paid_call_and_a_restart_fails_it() {
     let repo = repo().await;
-    let asked = repo.begin_place_question(PLACE, "Kto?").await.expect("ask");
+    let asked = repo
+        .begin_place_question(PLACE, "Kto?", None)
+        .await
+        .expect("ask");
     let since = (Utc::now() - Duration::minutes(1)).fixed_offset();
     assert_eq!(
         repo.count_place_ai_calls_since(since).await.expect("count"),
@@ -88,4 +94,29 @@ async fn a_question_counts_as_a_paid_call_and_a_restart_fails_it() {
         .await
         .expect("end");
     assert!(repo.place_questions(PLACE).await.expect("rows").is_empty());
+}
+
+#[tokio::test]
+async fn asking_again_replaces_the_failed_question_never_an_answered_one() {
+    let repo = repo().await;
+    let ask = |replaces| repo.begin_place_question(PLACE, "Kto?", replaces);
+    let failed = ask(None).await.expect("ask");
+    repo.end_place_question(failed.id, Err("x"), "m")
+        .await
+        .expect("end");
+    let again = ask(Some(failed.id)).await.expect("again");
+    let ids = |rows: Vec<super::PlaceQuestionRow>| rows.iter().map(|r| r.id).collect::<Vec<_>>();
+    assert_eq!(
+        ids(repo.place_questions(PLACE).await.expect("rows")),
+        [again.id]
+    );
+
+    repo.end_place_question(again.id, Ok("{}"), "m")
+        .await
+        .expect("end");
+    let third = ask(Some(again.id)).await.expect("third");
+    assert_eq!(
+        ids(repo.place_questions(PLACE).await.expect("rows")),
+        [again.id, third.id]
+    );
 }

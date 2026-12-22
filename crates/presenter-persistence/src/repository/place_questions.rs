@@ -7,7 +7,10 @@ use crate::entities::{place_ai_call, place_question};
 use chrono::{DateTime, FixedOffset, Utc};
 use presenter_core::bible::place_story::StoryStatus;
 use sea_orm::sea_query::Expr;
-use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, NotSet, QueryFilter, QueryOrder, Set};
+use sea_orm::{
+    ActiveModelTrait, ColumnTrait, EntityTrait, NotSet, QueryFilter, QueryOrder, Set,
+    TransactionTrait,
+};
 use tracing::instrument;
 
 /// One stored question.
@@ -58,13 +61,16 @@ impl Repository {
     }
 
     /// A question whose answer a job starts to look for, and its paid call.
+    /// `replaces` = a failed question of the place this one stands for.
     #[instrument(skip(self, question))]
     pub async fn begin_place_question(
         &self,
         place_id: &str,
         question: &str,
+        replaces: Option<i32>,
     ) -> anyhow::Result<PlaceQuestionRow> {
         let now = Utc::now().fixed_offset();
+        let txn = self.db.begin().await?;
         let row = place_question::ActiveModel {
             id: NotSet,
             place_id: Set(place_id.to_string()),
@@ -77,15 +83,24 @@ impl Repository {
             kept_at: Set(None),
             error: Set(None),
         }
-        .insert(&self.db)
+        .insert(&txn)
         .await?;
         place_ai_call::ActiveModel {
             id: NotSet,
             at: Set(now),
             key: Set(format!("question:{}", row.id)),
         }
-        .insert(&self.db)
+        .insert(&txn)
         .await?;
+        if let Some(failed) = replaces {
+            place_question::Entity::delete_many()
+                .filter(place_question::Column::Id.eq(failed))
+                .filter(place_question::Column::PlaceId.eq(place_id))
+                .filter(place_question::Column::Status.ne(StoryStatus::Ready.as_str()))
+                .exec(&txn)
+                .await?;
+        }
+        txn.commit().await?;
         to_row(row)
     }
 

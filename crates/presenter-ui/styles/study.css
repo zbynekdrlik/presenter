@@ -2622,8 +2622,8 @@ body[data-shell="phone"] .study-scopes .study-chip {
 }
 
 .study-place__plain {
-  min-height: 32px;
-  padding: 4px 6px;
+  min-height: 44px;
+  padding: 4px 8px;
   border: 0;
   background: none;
   color: #93c5fd;

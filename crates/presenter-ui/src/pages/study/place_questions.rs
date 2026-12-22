@@ -2,8 +2,12 @@
 //! "Zapracovať do informácií o mieste", and the answers that already are part
 //! of the information, shown inside the article.
 
+use std::future::Future;
+
 use leptos::prelude::*;
-use presenter_core::bible::place_story::{PlaceQuestion, StoryStatus, MAX_QUESTION};
+use presenter_core::bible::place_story::{
+    clean_question, PlaceQuestion, QuestionList, StoryStatus, MAX_QUESTION,
+};
 use presenter_core::bible::text_refs::TextLink;
 
 use super::place_article::{paragraphs, sources_view};
@@ -15,18 +19,28 @@ use crate::state::study_place_story::{poll_delay_ms, MAX_POLLS};
 /// So many answers are shown at once, the newest first.
 const SHOWN: usize = 3;
 
+/// The first read is tried so many times before the sheet says it failed.
+const FIRST_READS: u32 = 3;
+
 /// The questions of the open sheet.
 #[derive(Clone, Copy)]
 pub(super) struct Questions {
     place: StoredValue<String>,
     reader: StoredValue<String>,
-    held: RwSignal<Option<Vec<PlaceQuestion>>>,
+    held: RwSignal<Option<QuestionList>>,
     /// One reading loop at a time.
     following: StoredValue<bool>,
+    /// Counts the changes sent and answered: a read that crossed one is old.
+    changes: StoredValue<u32>,
     refusal: RwSignal<Option<String>>,
     sending: RwSignal<bool>,
+    /// The reading ended without the answer: offer to look again.
+    stalled: RwSignal<bool>,
     /// An answer just went into the article above: say where it is.
     moved: RwSignal<bool>,
+    draft: RwSignal<String>,
+    /// "Staršie otázky" was opened.
+    all: RwSignal<bool>,
 }
 
 impl Questions {
@@ -37,9 +51,13 @@ impl Questions {
             reader: StoredValue::new(reader.to_string()),
             held: RwSignal::new(None),
             following: StoredValue::new(false),
+            changes: StoredValue::new(0),
             refusal: RwSignal::new(None),
             sending: RwSignal::new(false),
+            stalled: RwSignal::new(false),
             moved: RwSignal::new(false),
+            draft: RwSignal::new(String::new()),
+            all: RwSignal::new(false),
         };
         questions.follow();
         questions
@@ -47,11 +65,25 @@ impl Questions {
 
     /// The first read is over (well or not).
     pub(super) fn settled(self) -> bool {
-        self.held.with(Option::is_some)
+        self.held.with(Option::is_some) || self.stalled.get()
+    }
+
+    /// What Back must bring back: the unsent text and "Staršie otázky".
+    pub(super) fn left(self) -> (String, bool) {
+        (self.draft.get_untracked(), self.all.get_untracked())
+    }
+
+    pub(super) fn restore(self, (draft, all): (String, bool)) {
+        self.draft.set(draft);
+        self.all.set(all);
     }
 
     fn names(self) -> Option<(String, String)> {
         Some((self.place.try_get_value()?, self.reader.try_get_value()?))
+    }
+
+    fn change(self) {
+        let _ = self.changes.try_update_value(|changes| *changes += 1);
     }
 
     /// Read the list, again while a job looks for an answer. Ends when the
@@ -61,49 +93,65 @@ impl Questions {
             return;
         }
         self.following.set_value(true);
+        self.stalled.set(false);
         leptos::task::spawn_local(async move {
-            for attempt in 0..MAX_POLLS {
-                let Some((place, reader)) = self.names() else {
-                    return;
-                };
-                let running = match load_questions(&place, &reader).await {
-                    Ok(list) => {
-                        let running = list.iter().any(|q| q.state == StoryStatus::Running);
-                        if self.held.try_set(Some(list)).is_some() {
-                            return;
-                        }
-                        running
-                    }
-                    // A blip while an answer is awaited: ask again. At the
-                    // first read the box works without the older answers.
-                    Err(_) => match self.held.try_with_untracked(Option::is_some) {
-                        Some(true) => true,
-                        Some(false) => {
-                            self.held.set(Some(Vec::new()));
-                            false
-                        }
-                        None => return,
-                    },
-                };
-                if !running {
-                    break;
-                }
-                gloo_timers::future::TimeoutFuture::new(poll_delay_ms(attempt)).await;
-            }
+            let done = self.read_until_answered().await;
             let _ = self
                 .following
                 .try_update_value(|following| *following = false);
+            let _ = self.stalled.try_set(!done);
         });
     }
 
-    /// Take a change's answer (the new list), or say why it was refused.
-    fn take(self, answer: Result<Vec<PlaceQuestion>, ApiError>) -> bool {
+    /// `false` = gave up: no first list, or an answer that did not come.
+    async fn read_until_answered(self) -> bool {
+        for attempt in 0..MAX_POLLS {
+            let (Some((place, reader)), Some(asked_at)) =
+                (self.names(), self.changes.try_get_value())
+            else {
+                return true;
+            };
+            let answer = load_questions(&place, &reader).await;
+            // A change was sent or answered meanwhile: this list is old.
+            let current = self.changes.try_get_value() == Some(asked_at);
+            match answer {
+                Ok(list) if current => {
+                    let running = is_running(&list);
+                    if self.held.try_set(Some(list)).is_some() || !running {
+                        return true;
+                    }
+                }
+                Ok(_) => {}
+                Err(_) => {
+                    let Some(read) = self.held.try_with_untracked(Option::is_some) else {
+                        return true;
+                    };
+                    if !read && attempt + 1 >= FIRST_READS {
+                        return false;
+                    }
+                }
+            }
+            gloo_timers::future::TimeoutFuture::new(poll_delay_ms(attempt)).await;
+        }
+        false
+    }
+
+    /// Send a change; its answer is the new list, or why it was refused.
+    async fn send(self, change: impl Future<Output = Result<QuestionList, ApiError>>) -> bool {
+        self.change();
+        let _ = self.sending.try_set(true);
+        let _ = self.moved.try_set(false);
+        let answer = change.await;
+        self.change();
         let _ = self.sending.try_set(false);
         match answer {
             Ok(list) => {
+                let running = is_running(&list);
                 let _ = self.refusal.try_set(None);
-                let _ = self.held.try_set(Some(list));
-                self.follow();
+                let gone = self.held.try_set(Some(list)).is_some();
+                if running && !gone {
+                    self.follow();
+                }
                 true
             }
             Err(err) => {
@@ -113,23 +161,19 @@ impl Questions {
         }
     }
 
-    /// Ask; `replaces` = a failed question this one stands for. `draft` is
-    /// emptied only once the server took the question.
-    fn ask(self, question: String, replaces: Option<i32>, draft: Option<RwSignal<String>>) {
+    /// Ask; `replaces` = the failed question this one stands for.
+    fn ask(self, question: String, replaces: Option<i32>) {
         let Some((place, reader)) = self.names() else {
             return;
         };
-        self.sending.set(true);
-        self.moved.set(false);
         leptos::task::spawn_local(async move {
-            let mut answer = ask_question(&place, &reader, &question).await;
-            if let (Ok(_), Some(failed)) = (&answer, replaces) {
-                answer = drop_question(&place, &reader, failed).await;
-            }
-            if self.take(answer) {
-                if let Some(draft) = draft {
-                    let _ = draft.try_set(String::new());
-                }
+            let sent = self
+                .send(ask_question(&place, &reader, &question, replaces))
+                .await;
+            // Only what was sent goes: the reader may have typed on meanwhile.
+            let same = self.draft.try_with_untracked(|draft| *draft == question);
+            if sent && same == Some(true) {
+                let _ = self.draft.try_set(String::new());
             }
         });
     }
@@ -138,9 +182,8 @@ impl Questions {
         let Some((place, reader)) = self.names() else {
             return;
         };
-        self.sending.set(true);
         leptos::task::spawn_local(async move {
-            let done = self.take(keep_question(&place, &reader, id, kept).await);
+            let done = self.send(keep_question(&place, &reader, id, kept)).await;
             let _ = self.moved.try_set(done && kept);
         });
     }
@@ -149,9 +192,8 @@ impl Questions {
         let Some((place, reader)) = self.names() else {
             return;
         };
-        self.sending.set(true);
         leptos::task::spawn_local(async move {
-            self.take(drop_question(&place, &reader, id).await);
+            self.send(drop_question(&place, &reader, id)).await;
         });
     }
 
@@ -159,13 +201,19 @@ impl Questions {
         Memo::new(move |_| {
             self.held.with(|held| {
                 held.iter()
-                    .flatten()
+                    .flat_map(|list| &list.questions)
                     .filter(|question| question.kept == kept)
                     .cloned()
                     .collect()
             })
         })
     }
+}
+
+fn is_running(list: &QuestionList) -> bool {
+    list.questions
+        .iter()
+        .any(|question| question.state == StoryStatus::Running)
 }
 
 fn answer_view(question: &PlaceQuestion, open: Callback<TextLink>) -> impl IntoView {
@@ -256,7 +304,7 @@ fn card(questions: Questions, question: &PlaceQuestion, open: Callback<TextLink>
                         class="study-button"
                         data-role="place-question-retry"
                         disabled=busy
-                        on:click=move |_| questions.ask(again.clone(), Some(id), None)
+                        on:click=move |_| questions.ask(again.clone(), Some(id))
                     >
                         "Skúsiť znova"
                     </button>
@@ -276,20 +324,19 @@ fn card(questions: Questions, question: &PlaceQuestion, open: Callback<TextLink>
 
 /// The box and the answers that are not part of the information (yet).
 #[component]
-pub(super) fn PlaceQuestions(
-    questions: Questions,
-    /// This site makes no stories: no box.
-    #[prop(into)]
-    off: Signal<bool>,
-    open: Callback<TextLink>,
-) -> impl IntoView {
-    let draft = RwSignal::new(String::new());
-    let all = RwSignal::new(false);
+pub(super) fn PlaceQuestions(questions: Questions, open: Callback<TextLink>) -> impl IntoView {
+    let (draft, all) = (questions.draft, questions.all);
+    // No box where this site answers no questions.
+    let allowed = Memo::new(move |_| {
+        questions
+            .held
+            .with(|held| held.as_ref().is_some_and(|list| list.allowed))
+    });
     let waiting = questions.list(false);
-    let empty = move || draft.with(|text| text.trim().is_empty());
+    let empty = move || draft.with(|text| clean_question(text).is_none());
     let send = move || {
         if !empty() && !questions.sending.get_untracked() {
-            questions.ask(draft.get_untracked(), None, Some(draft));
+            questions.ask(draft.get_untracked(), None);
         }
     };
     let cards = move || {
@@ -318,7 +365,19 @@ pub(super) fn PlaceQuestions(
         })
     };
     view! {
-        <Show when=move || !off.get()>
+        <Show when=move || questions.stalled.get()>
+            <p class="study-place__warning" data-role="place-questions-stalled" role="alert">
+                "Otázky k miestu sa nepodarilo načítať. "
+                <button
+                    type="button"
+                    class="study-place__plain"
+                    on:click=move |_| questions.follow()
+                >
+                    "Skontrolovať znova"
+                </button>
+            </p>
+        </Show>
+        <Show when=move || allowed.get()>
             <section class="study-place__section study-place__article study-ask" data-role="place-ask">
                 <h3 class="study-place__label">"Opýtať sa na toto miesto"</h3>
                 <form
