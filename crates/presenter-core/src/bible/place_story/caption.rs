@@ -2,15 +2,18 @@
 
 /// What Commons descriptions start with when they describe the record, not
 /// the photo: a contest's template, a scanned book, a catalogue line.
-const BOILERPLATE: [&str; 4] = [
+const BOILERPLATE: [&str; 5] = [
     "This is a photo of a place that is recognized",
+    "This is a photo of a cultural heritage monument",
     "Identifier :",
     "Identifier:",
     "*",
 ];
 
 /// What cameras and phones call their files.
-const FILE_WORDS: [&str; 7] = ["img", "dsc", "dscn", "dscf", "jpg", "jpeg", "png"];
+const FILE_WORDS: [&str; 10] = [
+    "img", "dsc", "dscn", "dscf", "dji", "pict", "foto", "jpg", "jpeg", "png",
+];
 
 /// The caption worth showing under a photo: `None` for boilerplate, a file
 /// name, and a text without one word in Latin letters. Applied when a photo
@@ -28,7 +31,7 @@ pub fn photo_caption(raw: &str) -> Option<&str> {
 }
 
 fn is_word(part: &str) -> bool {
-    part.chars().count() >= 3
+    part.chars().count() >= 2
         && part.chars().all(|c| c.is_alphabetic() && c < '\u{250}')
         && !FILE_WORDS.contains(&part.to_ascii_lowercase().as_str())
 }

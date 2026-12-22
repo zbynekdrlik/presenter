@@ -1,9 +1,8 @@
 //! The place sheet's photos (#1089): a strip of large thumbnails and an
 //! in-app full-screen viewer (one finger swipes = scroll-snap, pinch-zoom,
 //! arrows and keys on a computer, caption, author, licence, one small "zdroj"
-//! link). A photo never opens the
-//! Wikimedia page (owner 17.12.2026: "obrázok ktorý keď otvorím tak čistý
-//! bordel").
+//! link). A photo never opens the Wikimedia page (owner 17.12.2026: "obrázok
+//! ktorý keď otvorím tak čistý bordel").
 
 use leptos::html::Div;
 use leptos::prelude::*;
@@ -62,6 +61,25 @@ fn install_keys(step: impl Fn(isize) + 'static, open: RwSignal<Option<usize>>) {
                 handler.as_ref().unchecked_ref(),
                 true,
             );
+        }
+    });
+}
+
+/// The viewer has the focus while it is open (or Enter would press the clicked
+/// thumbnail behind it again); then it goes back to where it was.
+fn hold_focus(viewer: NodeRef<Div>) {
+    let before = document()
+        .active_element()
+        .and_then(|element| element.dyn_into::<web_sys::HtmlElement>().ok());
+    let before = StoredValue::new_local(before);
+    Effect::new(move |_| {
+        if let Some(viewer) = viewer.get() {
+            let _ = viewer.focus();
+        }
+    });
+    on_cleanup(move || {
+        if let Some(element) = before.try_update_value(Option::take).flatten() {
+            let _ = element.focus();
         }
     });
 }
@@ -152,6 +170,8 @@ fn PhotoViewer(
         }
     };
     install_keys(step, open);
+    let viewer = NodeRef::<Div>::new();
+    hold_focus(viewer);
     let figures = move || {
         photos
             .get()
@@ -190,7 +210,14 @@ fn PhotoViewer(
             .collect_view()
     };
     view! {
-        <div class="study-viewer" data-role="place-photo-viewer" role="dialog" aria-label="Fotky">
+        <div
+            class="study-viewer"
+            data-role="place-photo-viewer"
+            role="dialog"
+            aria-label="Fotky"
+            tabindex="-1"
+            node_ref=viewer
+        >
             <div class="study-viewer__bar">
                 <span data-role="place-photo-count">
                     {move || format!("{} / {}", shown.get() + 1, total())}
