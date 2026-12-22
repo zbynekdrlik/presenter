@@ -64,9 +64,7 @@ pub(crate) fn verse_marks(
 mod tests {
     use super::*;
 
-    fn words<'a>(
-        marks: &'a (Vec<PlaceMention>, Vec<PersonMention>),
-    ) -> (Vec<&'a str>, Vec<&'a str>) {
+    fn words(marks: &(Vec<PlaceMention>, Vec<PersonMention>)) -> (Vec<&str>, Vec<&str>) {
         (
             marks.0.iter().map(|m| m.word.as_str()).collect(),
             marks.1.iter().map(|m| m.word.as_str()).collect(),
