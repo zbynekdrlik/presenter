@@ -319,7 +319,11 @@ def without_placeholders(people: list[dict]) -> dict[str, list]:
 
 
 def relations(person: dict, known: dict[str, dict], curated: dict) -> dict:
-    drop = set(curated["notRelated"].get(person["id"], []))
+    # Said once, of either of the two.
+    drop = {
+        other for one, others in curated["notRelated"].items() for pair in others
+        for me, other in ((one, pair), (pair, one)) if me == person["id"]
+    }
     row: dict = {}
     for key in ("father", "mother"):
         if person[key] in known and person[key] not in drop:
@@ -341,16 +345,46 @@ def known_ids(curated: dict, known: dict) -> None:
     """A curated line about nobody is a typo or a dataset change."""
     ids = [*curated["nations"], *curated["legalFather"],
            *curated["namedFather"], *curated["forefather"]]
-    for key in ("names", "notRelated", "lived", "reigned", "appears", "tribeOf", "roleOf"):
+    for key in ("names", "otherNames", "notRelated", "lived", "reigned", "appears", "tribeOf", "roleOf"):
         ids += curated[key]
+    for others in (*curated["notRelated"].values(), *curated["otherPerson"].values()):
+        ids += others
     lost = sorted(i for i in ids if i not in known)
     if lost:
         raise GeneratorError(f"curated.json names people the dataset lacks: {lost}")
 
 
+def with_moved_verses(people: list[dict], curated: dict) -> list[dict]:
+    """A verse the dataset gives to a namesake (Mark 15:47, the mother of Joses)."""
+    for ref, (wrong, right) in curated["otherPerson"].items():
+        known = {person["id"]: person for person in people}
+        taken = [name for name in known[wrong]["names"] if ref in name["refs"]]
+        if not taken:
+            raise GeneratorError(f"{wrong} is not named in {ref}")
+        first = known[right]["names"][0]
+        moved = {
+            wrong: [{**name, "refs": [r for r in name["refs"] if r != ref]}
+                    for name in known[wrong]["names"]],
+            right: [{**first, "refs": [*first["refs"], ref]}, *known[right]["names"][1:]],
+        }
+        people = [{**p, "names": moved.get(p["id"], p["names"])} for p in people]
+    return people
+
+
+def as_titled(forms: list[dict], title: str) -> None:
+    """A curated title has the first case of a name the texts only decline
+    ("Zebedeja"), so the name itself is written that way too."""
+    for form in forms:
+        for word in title.split(" "):
+            if any(places.fold(word).startswith(places.fold(s)) for s in form.get("stems", [])):
+                form["sk"] = word
+
+
 def build(people: list[dict], texts: dict[str, Text], curated: dict) -> dict:
     known = {person["id"]: person for person in people}
     known_ids(curated, known)
+    people = with_moved_verses(people, curated)
+    known = {person["id"]: person for person in people}
     names = Names(people, texts, curated)
     with_fathers = {
         ref
@@ -385,6 +419,19 @@ def build(people: list[dict], texts: dict[str, Text], curated: dict) -> dict:
         ) or unnamed_title(person["id"], curated)
         if title:
             row["name"] = title
+        if person["id"] in curated["names"]:
+            as_titled(forms, title)
+        for wrong, right in curated["otherNames"].get(person["id"], {}).items():
+            for form in forms:
+                if form.get("sk") == wrong:
+                    if right:
+                        form["sk"] = right
+                        continue
+                    # Another word of those verses was taken for the name.
+                    for key in ("sk", "stems", "exact"):
+                        form.pop(key, None)
+                        if key in forms[0]:
+                            form[key] = forms[0][key]
         role = curated["roles"].get(person["about"].split(" living")[0])
         if person["id"] in curated["roleOf"]:
             row["role"] = curated["roleOf"][person["id"]]
@@ -410,6 +457,12 @@ def build(people: list[dict], texts: dict[str, Text], curated: dict) -> dict:
         ):
             row["fatherIs"] = "forefather"
         rows.append({**row, **related, "names": forms})
+    # Who only descends from somebody is not among the children there.
+    descend = {row["id"] for row in rows if row.get("fatherIs") == "forefather"}
+    for row in rows:
+        children = [child for child in row.pop("children", []) if child not in descend]
+        if children:
+            row["children"] = children
     return {
         "source": f"{tipnr.SOURCE}, commit {tipnr.COMMIT[:8]}",
         "endings": ENDINGS,

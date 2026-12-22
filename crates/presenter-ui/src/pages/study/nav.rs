@@ -293,7 +293,7 @@ pub(super) fn close_sheet(s: Study) {
     if sheet == Some(StudySheet::Menu) {
         close_menu(s);
     } else if sheet.is_some_and(names_something) {
-        close_chained(s, is_name_entry);
+        close_chained(s);
     } else {
         close_pushed_sheet(s);
     }
@@ -326,10 +326,6 @@ fn sheet_of(entry: &HistoryEntry) -> Option<StudySheet> {
     StudyRoute::parse(query)?.sheet
 }
 
-fn is_word_entry(entry: &HistoryEntry) -> bool {
-    sheet_of(entry) == Some(StudySheet::Word)
-}
-
 /// The sheet of a word, a place or a person tapped in the text.
 fn names_something(sheet: StudySheet) -> bool {
     matches!(
@@ -350,9 +346,9 @@ pub(super) enum AfterPop {
     Go(StudyRoute, ScrollPlan),
 }
 
-fn chain(s: Study, belongs: fn(&HistoryEntry) -> bool) -> (usize, usize) {
+fn chain(s: Study) -> (usize, usize) {
     s.history
-        .with_untracked(|history| (history.run_behind(belongs), history.behind()))
+        .with_untracked(|history| (history.run_behind(is_name_entry), history.behind()))
 }
 
 fn walk_then(s: Study, steps: usize, next: AfterPop) {
@@ -364,8 +360,8 @@ fn walk_then(s: Study, steps: usize, next: AfterPop) {
 /// or a family tree put on the way; only Back walks those. A list that starts
 /// on the sheet has nothing behind that run: the walk ends on its first entry
 /// and closes it there.
-fn close_chained(s: Study, belongs: fn(&HistoryEntry) -> bool) {
-    let (run, behind) = chain(s, belongs);
+fn close_chained(s: Study) {
+    let (run, behind) = chain(s);
     if run == 0 && behind == 0 {
         close_in_place(s);
     } else if run < behind {
@@ -376,9 +372,9 @@ fn close_chained(s: Study, belongs: fn(&HistoryEntry) -> bool) {
 }
 
 /// Leave the word sheet for another place. `go` closes only the top entry, so
-/// the entries of derivation links are walked first, or Back would reopen one.
+/// the entries of links and relatives are walked first, or Back would reopen one.
 pub(super) fn leave_word_sheet(s: Study, route: StudyRoute, plan: ScrollPlan) {
-    match chain(s, is_word_entry).0 {
+    match chain(s).0 {
         0 => go(s, route, plan),
         run => walk_then(s, run, AfterPop::Go(route, plan)),
     }

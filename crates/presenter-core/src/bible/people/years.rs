@@ -68,6 +68,7 @@ fn genealogy(verse: &PlaceVerse) -> bool {
         ("NUM", 3) => (17..=20).contains(&verse.verse),
         ("NUM", 26) => true,
         ("EZR", 7) => verse.verse <= 5,
+        ("NEH", 11) => (11..=13).contains(&verse.verse),
         ("NEH", 12) => verse.verse == 35,
         ("1CH", 23..=26) => true,
         _ => false,

@@ -22,7 +22,7 @@ CURATED = {
     "names": {}, "stems": {}, "notRelated": {}, "nations": [], "ownChapters": [],
     "roles": {"King": ["kráľ", "kráľovná"]}, "tribes": {}, "lived": {}, "reigned": {},
     "unnamed": {"wife": "nemenovaná manželka"}, "tribeOf": {}, "roleOf": {}, "appears": {},
-    "legalFather": [], "namedFather": [], "forefather": [],
+    "legalFather": [], "namedFather": [], "forefather": [], "otherPerson": {}, "otherNames": {},
 }
 
 
@@ -107,19 +107,33 @@ class BuildTests(unittest.TestCase):
 
     def test_a_gap_in_a_line_gives_the_forefather(self):
         people = [
-            person("obed", "Obed", ["RUT.4.17"], children=["unnamed-1"]),
+            person("obed", "Obed", ["RUT.4.17"], children=["unnamed-1", "son"]),
+            person("son", "Son", ["RUT.4.17"], father="obed"),
             person("unnamed-1", "Unnamed", [], father="obed", children=["jesse"]),
             person("jesse", "Jesse", ["RUT.4.17"], father="unnamed-1"),
         ]
         rows = gen.build(people, texts(self.LINES), CURATED)["people"]
         jesse = next(row for row in rows if row["id"] == "jesse")
         self.assertEqual((jesse["father"], jesse["fatherIs"]), ("obed", "forefather"))
+        obed = next(row for row in rows if row["id"] == "obed")
+        self.assertEqual(obed["children"], ["son"], "a descendant is no child")
         self.assertNotIn("unnamed-1", [row["id"] for row in rows])
 
     def test_another_tribe_than_the_fathers_fails(self):
         rows = [{"id": "heli", "tribe": "a"}, {"id": "mary", "father": "heli", "tribe": "b"}]
         with self.assertRaises(gen.GeneratorError):
             gen.tribes_agree(rows)
+
+    def test_a_curated_title_gives_the_declined_name_its_first_case(self):
+        forms = [{"sk": "Zebedeja", "stems": ["Zebede"]}, {"sk": "Kéfas", "stems": ["Kéf"]}]
+        gen.as_titled(forms, "Zebedeus")
+        self.assertEqual([form["sk"] for form in forms], ["Zebedeus", "Kéfas"])
+
+    def test_a_verse_moves_to_the_namesake_it_means(self):
+        people = [person("one", "Mary", ["MRK.6.3", "MRK.15.47"]), person("two", "Mary", ["MRK.15.40"])]
+        moved = gen.with_moved_verses(people, {"otherPerson": {"MRK.15.47": ["one", "two"]}})
+        refs = [row["names"][0]["refs"] for row in moved]
+        self.assertEqual(refs, [["MRK.6.3"], ["MRK.15.40", "MRK.15.47"]])
 
     def test_a_lost_name_fails(self):
         with self.assertRaises(gen.GeneratorError):

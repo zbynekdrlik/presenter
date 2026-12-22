@@ -257,6 +257,28 @@ fn the_first_chapters_date_a_person() {
     assert_eq!(from("job-job-1-1"), None, "Ezekiel only remembers him");
 }
 
+/// Two guesses of the dataset the Bible does not say, and one wrong year.
+#[test]
+fn a_family_the_bible_does_not_give_is_left_out() {
+    let index = index();
+    let family = |id: &str| index.family(index.person(id).expect(id));
+    let salome = family("salome-mat-20-20");
+    assert!(salome.ancestors.is_empty() && salome.siblings.is_empty());
+    assert!(family("darius-dan-5-31").ancestors.is_empty());
+    assert_eq!(years("shallum-1ch-6-12"), None);
+}
+
+/// A declined form ("Zebedeja") is not another name.
+#[test]
+fn another_name_is_a_name_in_its_first_case() {
+    let index = index();
+    let others = |id: &str| index.person(id).expect(id).other_names();
+    assert_eq!(others("jesus-isa-7-14"), ["Emanuel"]);
+    for id in ["zebedee-mat-4-21", "judas-mat-10-4", "elisha-1ki-19-16"] {
+        assert!(others(id).is_empty(), "{id}");
+    }
+}
+
 /// Mary Magdalene has no family in the data, so she opens nobody, and nobody
 /// else's sheet either.
 #[test]

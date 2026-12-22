@@ -250,7 +250,6 @@
    "nahash-2sa-17-25"
   ],
   "nahash-2sa-17-25": [
-   "david-rut-4-17",
    "jesse-rut-4-17",
    "eliab-1sa-16-6",
    "abinadab-1sa-16-8",
@@ -260,45 +259,22 @@
    "ozem-1ch-2-15",
    "elihu-1ch-27-18"
   ],
-  "jesse-rut-4-17": [
-   "nahash-2sa-17-25"
-  ],
-  "eliab-1sa-16-6": [
-   "nahash-2sa-17-25"
-  ],
-  "abinadab-1sa-16-8": [
-   "nahash-2sa-17-25"
-  ],
-  "shimeah-1sa-16-9": [
-   "nahash-2sa-17-25"
-  ],
-  "nethanel-1ch-2-14": [
-   "nahash-2sa-17-25"
-  ],
-  "raddai-1ch-2-14": [
-   "nahash-2sa-17-25"
-  ],
-  "ozem-1ch-2-15": [
-   "nahash-2sa-17-25"
-  ],
-  "elihu-1ch-27-18": [
-   "nahash-2sa-17-25"
-  ],
   "joseph-mat-1-16": [
    "alphaeus-mat-10-3"
   ],
   "alphaeus-mat-10-3": [
-   "joseph-mat-1-16",
    "jacob-mat-1-15"
   ],
   "mary-mat-1-16": [
    "salome-mat-20-20"
   ],
   "salome-mat-20-20": [
-   "mary-mat-1-16"
+   "heli-luk-3-23",
+   "wife-of-heli-luk-1-5"
   ],
-  "jacob-mat-1-15": [
-   "alphaeus-mat-10-3"
+  "darius-dan-5-31": [
+   "ahasuerus-ezr-4-6",
+   "vashti-est-1-9"
   ]
  },
  "nations": [
@@ -682,7 +658,9 @@
  },
  "tribeOf": {
   "john-mat-3-1": "z kmeňa Lévi",
-  "mary-mat-1-16": null
+  "mary-mat-1-16": null,
+  "alphaeus-mat-10-3": null,
+  "joses-mat-27-56": null
  },
  "roleOf": {
   "herod-mat-2-1": "kráľ",
@@ -719,6 +697,30 @@
   ],
   "job-job-1-1": null,
   "hebron-exo-6-18": null,
-  "mahli-exo-6-19": null
+  "mahli-exo-6-19": null,
+  "zechariah-luk-1-5": [
+   -6,
+   -5
+  ]
+ },
+ "otherPerson": {
+  "MRK.15.47": [
+   "mary-mat-1-16",
+   "mary-mat-27-56"
+  ]
+ },
+ "otherNames": {
+  "hezekiah-2ki-16-20": {
+   "Jotama": null
+  },
+  "merab-1sa-14-49": {
+   "Míchala": null
+  },
+  "john-mat-16-17": {
+   "Jonáša": "Jonáš"
+  },
+  "josiah-zec-6-10": {
+   "Chén": null
+  }
  }
 }
