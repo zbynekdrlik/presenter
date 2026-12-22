@@ -27,6 +27,7 @@ mod nav;
 mod passages;
 mod photo_viewer;
 mod place_article;
+mod place_questions;
 mod place_sheet;
 mod plan;
 mod reader;
@@ -83,7 +84,7 @@ use folder_view::FolderView;
 use header::StudyHeader;
 use history::HistorySheet;
 use menu::MenuSheet;
-use place_sheet::PlaceSheet;
+use place_sheet::{PlaceSheet, SheetLeft};
 use plan::{PlanState, PlanView};
 use reader::{ChapterBar, Reader};
 use results::{fetch_search, SearchResults};
@@ -242,6 +243,8 @@ struct Study {
     scroll_plan: StoredValue<ScrollPlan>,
     /// Scroll offsets by browser history index, for Back.
     offsets: StoredValue<HashMap<usize, i32>>,
+    /// How a place sheet was left for a passage, by browser history index.
+    sheets_left: StoredValue<HashMap<usize, SheetLeft>>,
     scroller: NodeRef<Main>,
     /// The Bible read aloud (#1051).
     audio: audio::Player,
@@ -352,6 +355,8 @@ fn study_error(err: &crate::api::ApiError) -> String {
     use crate::api::ApiError;
     match err {
         ApiError::Status(_, detail) => failure_text(detail),
+        // The server's own sentence (the daily cap, AI off); a 5xx is a fault.
+        ApiError::Refused(400..=499, reason) if !reason.trim().is_empty() => reason.clone(),
         _ => failure_text(""),
     }
 }
@@ -618,6 +623,7 @@ pub fn StudyPage() -> impl IntoView {
         cache: StoredValue::new(ChapterCache::default()),
         scroll_plan: StoredValue::new(saved_verse.map_or(ScrollPlan::Keep, ScrollPlan::Verse)),
         offsets: StoredValue::new(HashMap::new()),
+        sheets_left: StoredValue::new(HashMap::new()),
         scroller: NodeRef::new(),
         audio: audio::Player::new(),
         plan: PlanState::new(),
@@ -854,3 +860,6 @@ pub fn StudyPage() -> impl IntoView {
         </div>
     }
 }
+
+#[cfg(test)]
+mod study_error_tests;

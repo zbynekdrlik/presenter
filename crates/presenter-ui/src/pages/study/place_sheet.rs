@@ -11,12 +11,15 @@
 use std::future::Future;
 
 use leptos::prelude::*;
+use presenter_core::bible::chronology::{chapter_years, span, years_label};
 use presenter_core::bible::place_story::{ArticlePhoto, PlaceArticle, PlaceScene};
+use presenter_core::bible::text_refs::{ArticleLinks, TextLink};
 use wasm_bindgen::{JsCast, JsValue};
 
 use super::era_map::{EraMap, EraPlace};
 use super::photo_viewer::PhotoStrip;
 use super::place_article::{ArticleState, PlaceArticleView, PlaceVideos};
+use super::place_questions::{added_view, PlaceQuestions, Questions};
 use super::scroll::ScrollPlan;
 use super::sheet::Sheet;
 use super::{nav, reader, study_error, Study};
@@ -26,6 +29,7 @@ use crate::api::study::{
 };
 use crate::api::ApiError;
 use crate::state::study::{place_id, place_number, StudyRoute, StudySheet};
+use crate::state::study_history::StudyHistory;
 use crate::state::study_place_story::{area_colour, poll_delay_ms, stored_label, MAX_POLLS};
 use crate::state::study_places::{
     hidden_place_verses, place_subtitle, place_verse_spot, spot_label, Spot, FIRST_PLACE_VERSES,
@@ -86,26 +90,127 @@ pub(super) fn open_place(s: Study) -> Memo<Option<u32>> {
 
 /// "2 Samuelova 8:1", as the reader's translation names the book (#1052).
 fn verse_label(s: Study, translation: &str, book: &str, at: Spot) -> String {
-    let name = s
-        .structures
+    format!("{} {}", book_label(s, translation, book), spot_label(at))
+}
+
+fn chapter_label(s: Study, translation: &str, book: &str, chapter: u16) -> String {
+    format!("{} {chapter}", book_label(s, translation, book))
+}
+
+fn book_label(s: Study, translation: &str, book: &str) -> String {
+    s.structures
         .with(|map| {
             map.get(translation)
                 .and_then(|structure| structure.book(book))
                 .map(|found| found.name.clone())
         })
-        .unwrap_or_else(|| book.to_string());
-    format!("{name} {}", spot_label(at))
+        .unwrap_or_else(|| book.to_string())
 }
 
-fn open_verse(s: Study, translation: &str, book: &str, (chapter, first, last): Spot) {
-    nav::go(
+/// How a sheet was left for a passage, so Back shows it as it was (#1100).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct SheetLeft {
+    offset: i32,
+    /// "+ N": all the verses were shown.
+    everything: bool,
+    /// The unsent question and whether the older ones were open (#1101).
+    questions: (String, bool),
+}
+
+/// The parts of the open sheet that Back must bring back.
+#[derive(Clone, Copy)]
+struct SheetParts {
+    everything: RwSignal<bool>,
+    questions: Questions,
+}
+
+fn sheet_body() -> Option<web_sys::Element> {
+    document()
+        .query_selector("[data-role=\"place-sheet\"] .study-sheet__body")
+        .ok()
+        .flatten()
+}
+
+/// A passage named in the sheet, for reading; Back returns to the sheet.
+fn open_verse(s: Study, parts: SheetParts, book: &str, (chapter, first, last): Spot) {
+    let translation = s
+        .route
+        .with_untracked(|route| route.translation.clone())
+        .unwrap_or_default();
+    let left = SheetLeft {
+        offset: sheet_body().map_or(0, |body| body.scroll_top()),
+        everything: parts.everything.get_untracked(),
+        questions: parts.questions.left(),
+    };
+    nav::go_from_sheet(
         s,
-        StudyRoute::reader(translation, book, chapter).with_verses(Some((first, last))),
+        StudyRoute::reader(&translation, book, chapter).with_verses(Some((first, last))),
         ScrollPlan::Verse(first),
+        left,
     );
 }
 
-fn verses_view(s: Study, detail: &PlaceDetail, everything: RwSignal<bool>) -> impl IntoView {
+/// The sheet Back returned to: its verses as they were, and its offset once
+/// the stored article gave it its height.
+fn restore_sheet(s: Study, parts: SheetParts, settled: impl Fn() -> bool + 'static) {
+    let at = s.history.with_untracked(StudyHistory::position);
+    // Kept, not taken: Forward and Back again returns here once more.
+    let left = s.sheets_left.with_value(|sheets| sheets.get(&at).cloned());
+    let Some(left) = left else {
+        return;
+    };
+    parts.everything.set(left.everything);
+    parts.questions.restore(left.questions);
+    let offset = left.offset;
+    Effect::new(move |done: Option<bool>| {
+        if done == Some(true) || !settled() {
+            return done.unwrap_or(false);
+        }
+        request_animation_frame(move || {
+            if let Some(body) = sheet_body() {
+                body.set_scroll_top(offset);
+            }
+        });
+        true
+    });
+}
+
+/// The first lines: about which year the chapter being read happens, and from
+/// when to when the Bible names the place (#1100). Our own table, so at once.
+fn when_view(s: Study, detail: &PlaceDetail) -> impl IntoView {
+    // Its own closure: the books' names may come after the place, and must not
+    // rebuild the whole sheet (its map and stories).
+    let chapter = move || {
+        reading(s).map(|(book, chapter, translation)| {
+            let label = chapter_label(s, &translation, &book, chapter);
+            let years = chapter_years(&book, chapter)
+                .map_or_else(|| "rok nie je známy".to_string(), years_label);
+            view! {
+                <p class="study-place__when" data-role="place-when">
+                    "Čítaš " {label} " · " <b>{years}</b>
+                </p>
+            }
+        })
+    };
+    let undated = detail
+        .verses
+        .iter()
+        .any(|verse| chapter_years(&verse.book_code, verse.chapter).is_none());
+    let verses = detail.verses.iter();
+    let mentioned = span(verses.map(|verse| (verse.book_code.as_str(), verse.chapter)));
+    let mentioned = mentioned.map(|years| {
+        view! {
+            <p class="study-place__kind" data-role="place-mentioned">
+                {format!("Miesto sa v Biblii spomína {}", years_label(years))}
+                {undated.then_some(" · niektoré zmienky rok nemajú")}
+            </p>
+        }
+    });
+    view! { {chapter} {mentioned} }
+}
+
+fn verses_view(s: Study, detail: &PlaceDetail, parts: SheetParts) -> impl IntoView {
+    let everything = parts.everything;
     let translation = s
         .route
         .with(|route| route.translation.clone())
@@ -125,13 +230,12 @@ fn verses_view(s: Study, detail: &PlaceDetail, everything: RwSignal<bool>) -> im
             .map(|verse| {
                 let (book, at) = (verse.book_code.clone(), place_verse_spot(verse));
                 let label = verse_label(s, &translation, &book, at);
-                let translation = translation.clone();
                 view! {
                     <button
                         type="button"
                         class="study-place__verse"
                         data-role="place-verse"
-                        on:click=move |_| open_verse(s, &translation, &book, at)
+                        on:click=move |_| open_verse(s, parts, &book, at)
                     >
                         {label}
                     </button>
@@ -244,9 +348,13 @@ fn reading(s: Study) -> Option<(String, u16, String)> {
 /// Ask for both stories of the sheet.
 fn gather(s: Study, id: &str, article: Held<PlaceArticle>, scene: Held<PlaceScene>, ask: Ask) {
     let place = id.to_string();
+    let reader = s
+        .route
+        .with_untracked(|route| route.translation.clone())
+        .unwrap_or_default();
     leptos::task::spawn_local(async move {
-        let read = || load_article(&place);
-        let start = |update| start_article(&place, update);
+        let read = || load_article(&place, &reader);
+        let start = |update| start_article(&place, &reader, update);
         follow(article, read, start, ask).await;
     });
     let Some((book, chapter, translation)) = untrack(|| reading(s)) else {
@@ -259,6 +367,7 @@ fn gather(s: Study, id: &str, article: Held<PlaceArticle>, scene: Held<PlaceScen
             model: None,
             ready_at: None,
             error: None,
+            links: ArticleLinks::default(),
         })));
         return;
     };
@@ -307,7 +416,7 @@ fn table_photos(detail: &PlaceDetail) -> Vec<ArticlePhoto> {
 type SceneSignal = Held<PlaceScene>;
 
 /// The map block: the era map, its era chip, full screen, the legend.
-fn map_block(detail: &PlaceDetail, scene: SceneSignal) -> impl IntoView {
+fn map_block(s: Study, detail: &PlaceDetail, scene: SceneSignal) -> impl IntoView {
     let full = RwSignal::new(false);
     let legend = RwSignal::new(false);
     // A Memo: a poll bringing the same scene redraws nothing and never flies
@@ -334,11 +443,19 @@ fn map_block(detail: &PlaceDetail, scene: SceneSignal) -> impl IntoView {
         name: detail.name.clone(),
         lonlat: detail.lonlat,
     };
+    // The same years as the sheet's first line; the model's own where the
+    // Bible gives no hold.
+    let years = move || {
+        reading(s)
+            .and_then(|(book, chapter, _)| chapter_years(&book, chapter))
+            .map(years_label)
+    };
     let era = move || {
         stored.get().map(|scene| {
+            let years = years().unwrap_or(scene.era.years);
             view! {
                 <div class="study-era-map__era" data-role="place-era">
-                    <b>{scene.era.title.clone()} " · " <span>{scene.era.years.clone()}</span></b>
+                    <b>{scene.era.title.clone()} " · " <span>{years}</span></b>
                 </div>
             }
         })
@@ -415,6 +532,26 @@ fn detail_view(s: Study, id: String, detail: &PlaceDetail) -> impl IntoView {
     let article: Held<PlaceArticle> = RwSignal::new(None);
     let scene: SceneSignal = RwSignal::new(None);
     gather(s, &id, article, scene, Ask::Open);
+    let reader = s
+        .route
+        .with_untracked(|route| route.translation.clone())
+        .unwrap_or_default();
+    let questions = Questions::open(&id, &reader);
+    let parts = SheetParts {
+        everything,
+        questions,
+    };
+    restore_sheet(s, parts, move || {
+        article.with(Option::is_some) && scene.with(Option::is_some) && questions.settled()
+    });
+    let open = Callback::new(move |link: TextLink| {
+        let at = (
+            link.chapter,
+            link.verse,
+            link.verse_end.unwrap_or(link.verse),
+        );
+        open_verse(s, parts, &link.book_code, at);
+    });
     let state = Signal::derive(move || {
         article.with(|held| match held {
             None => ArticleState::Asking,
@@ -460,6 +597,7 @@ fn detail_view(s: Study, id: String, detail: &PlaceDetail) -> impl IntoView {
         })
     };
     view! {
+        {when_view(s, detail)}
         <p class="study-place__kind" data-role="place-kind">
             {place_subtitle(&detail.kind, detail.verses.len())}
         </p>
@@ -468,17 +606,18 @@ fn detail_view(s: Study, id: String, detail: &PlaceDetail) -> impl IntoView {
                 <span class="study-place__spin"></span>"Aktualizujem\u{2026} zatiaľ vidíš uložený stav"
             </p>
         </Show>
-        {map_block(detail, scene)}
+        {map_block(s, detail, scene)}
         {detail.lonlat.is_none().then(|| view! {
             <p class="study-sheet__hint" data-role="place-unknown">"Poloha miesta nie je známa."</p>
         })}
         <PhotoStrip photos=photos />
-        <PlaceArticleView state=state retry=retry />
+        <PlaceArticleView state=state retry=retry open=open added=move || added_view(questions, open) />
+        <PlaceQuestions questions=questions open=open />
         <PlaceVideos videos=videos />
         <section class="study-place__section">
             <h3 class="study-place__label">"Vo Biblii"</h3>
             <div class="study-place__verses" data-role="place-verses">
-                {verses_view(s, detail, everything)}
+                {verses_view(s, detail, parts)}
             </div>
         </section>
         <footer class="study-place__foot">

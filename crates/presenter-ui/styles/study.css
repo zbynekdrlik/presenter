@@ -62,7 +62,8 @@
 .study-head {
   /* Above a sheet's backdrop: Biblia leads back to reading in one tap even
      with a sheet open (#966). Sheets never reach the header: a phone sheet
-     stops below it, a wide one stands beside the text. */
+     stops below it, a wide one stands beside the text. Only the place sheet
+     covers a phone's whole screen (#1100). */
   position: relative;
   z-index: 9;
   flex: none;
@@ -2080,6 +2081,43 @@ body[data-shell="phone"] .study-scopes .study-chip {
   flex: none;
 }
 
+/* The place sheet holds a lot: the whole screen of a phone, nearly all of a
+   tablet (#1100, owner 22.12.2026). Its ✕ stays in the head. */
+@media (max-width: 1023px) {
+  .study-sheet[data-role="place-sheet"] {
+    height: 94%;
+    max-height: none;
+  }
+
+  body[data-shell="phone"] .study-sheet[data-role="place-sheet"] {
+    box-sizing: border-box;
+    height: 100%;
+    max-height: none;
+    padding-top: calc(6px + env(safe-area-inset-top));
+    border-top: 0;
+    border-radius: 0;
+  }
+}
+
+.study-place__when {
+  margin: 0 4px 2px;
+  font-size: 15px;
+}
+
+.study-place__when b {
+  color: #fbbf77;
+}
+
+/* A Bible reference inside the article: text that opens the passage. */
+.study-place__ref {
+  padding: 4px 0;
+  color: #93c5fd;
+  white-space: nowrap;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
 /* Bible places (#1048, mockup study-places-v1): a dotted orange underline on a
    place name in the text, its sheet with the map. */
 .study-bplace {
@@ -2522,6 +2560,76 @@ body[data-shell="phone"] .study-scopes .study-chip {
   color: #c4b5fd;
   font-size: 12.5px;
   line-height: 1.5;
+}
+
+/* The reader's own question (#1101). 16 px: a smaller field makes iOS zoom. */
+.study-ask__form {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+
+.study-ask__text {
+  box-sizing: border-box;
+  width: 100%;
+  margin: 0 0 8px;
+  padding: 10px 12px;
+  border: 1px solid #475569;
+  border-radius: 10px;
+  background: #0f172a;
+  color: #f1f5f9;
+  font: inherit;
+  font-size: 16px;
+  resize: vertical;
+}
+
+.study-ask__form .study-button:disabled {
+  background: #334155;
+  color: #a8b5c7;
+}
+
+.study-place__article .study-ask__moved {
+  margin: 10px 0 0;
+  color: #5eead4;
+}
+
+.study-ask__card .study-place__ai,
+.study-place__added .study-place__ai {
+  margin-top: 10px;
+}
+
+.study-ask__card {
+  margin-top: 12px;
+  padding: 12px;
+  border-radius: 12px;
+  background: #0f172a;
+}
+
+.study-ask__card .study-ask__question {
+  margin: 0 0 6px;
+  color: #fbbf77;
+  font-weight: 600;
+}
+
+.study-ask__buttons {
+  display: flex;
+  flex-wrap: wrap;
+  margin: 6px -4px -4px 0;
+}
+
+.study-ask__buttons .study-button {
+  margin: 4px 8px 4px 0;
+}
+
+.study-place__plain {
+  min-height: 44px;
+  padding: 4px 8px;
+  border: 0;
+  background: none;
+  color: #93c5fd;
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
 }
 
 .study-place__sources {

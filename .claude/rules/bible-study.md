@@ -67,7 +67,7 @@ preparation (the sermon views are in `sermon-prep.md`).
   The header sits ABOVE a sheet's backdrop (`.study-head` z-index 9 > `.study-backdrop` 8): a modal
   sheet dims the page but never the header, so Biblia stays tappable (CI found the covered button, a
   `tap()` waiting out 180 s). Sheets never reach the header (phone ≤ 70/86 % from the bottom, ≥ 1024 px
-  beside the text); a spec that taps the backdrop to close a sheet taps below y = 48. Strong's book row
+  beside the text), except the place sheet, which covers a phone's whole screen (#1100, owner); a spec that taps the backdrop to close a sheet taps below y = 48. Strong's book row
   scrolls sideways on purpose — check the header's width, not the whole page.
 - **The URL is the state.** `state::study::StudyRoute::{parse,to_url}`; every view AND sheet has a
   URL (`s=akcie|historia|menu|prekladN`), so the system Back closes a sheet. `v=3-12` = the
@@ -78,7 +78,7 @@ preparation (the sermon views are in `sermon-prep.md`).
   a sheet's ✕, which only walk the list, can never leave the page. A sheet entry is `listed: false`:
   a step for Back, never a row of the history list, never a reason to light ▶. `nav::go` closes a
   sheet in place first and the entry stays unlisted, so Back never lands on a sheet and the place
-  is no second row. The list keeps 50; `base` is the browser index of `entries[0]`, and a push after
+  is no second row; only `nav::go_from_sheet` (a verse opened from the place sheet, #1100) keeps it. The list keeps 50; `base` is the browser index of `entries[0]`, and a push after
   going below it rebases there.
 - **Settle markers, never timing:** `study-chapter[data-loaded-for="slk-seb:HEB.11"]` +
   `data-state=loading|ready|missing|error`, `search-results[data-loaded-for="slk-seb:viera"]`. A

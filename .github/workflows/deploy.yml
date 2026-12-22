@@ -213,8 +213,10 @@ jobs:
     # #1030: after SNV (one self-hosted runner, SNV first), but a failed SNV
     # deploy (an offline PC) never keeps PRBA on the old version: PRBA's own
     # deploy validates its schema itself. Only a failed build or a cancel stops it.
+    # #1103: nobody uses PRBA (owner 22.12.2026), so it is switched off: its job runs only while
+    # the repository variable PRBA_DEPLOY is 'true'. The deploy watch reads the same variable.
     needs: [build, deploy]
-    if: ${{ !cancelled() && needs.build.result == 'success' }}
+    if: ${{ !cancelled() && needs.build.result == 'success' && vars.PRBA_DEPLOY == 'true' }}
     uses: ./.github/workflows/deploy-site.yml
     secrets: inherit
     with:

@@ -6,7 +6,7 @@ use leptos::prelude::*;
 use wasm_bindgen::JsValue;
 
 use super::scroll::{self, ScrollPlan};
-use super::{Chapter, Study};
+use super::{Chapter, SheetLeft, Study};
 use crate::state::session;
 use crate::state::study::{
     compare_label, reader_label, search_label, StudyRoute, StudySheet, StudyView, KEY_HISTORY,
@@ -85,6 +85,11 @@ fn push_entry(s: Study, route: StudyRoute) {
     s.history.update(|history| {
         history.push(entry);
     });
+    // The entry is new: what an older one at this index left is not its own.
+    let at = s.history.with_untracked(StudyHistory::position);
+    s.sheets_left.update_value(|sheets| {
+        sheets.remove(&at);
+    });
     if let Some(history) = browser_history() {
         let _ = history.push_state_with_url(&state_value(s), "", Some(&url));
     }
@@ -141,6 +146,29 @@ pub(super) fn go(s: Study, route: StudyRoute, plan: ScrollPlan) {
     }
     s.scroll_plan.set_value(plan);
     push_entry(s, route);
+    scroll::settle(s);
+}
+
+/// Leave the place sheet for a passage it names (#1100). Unlike `go`, the
+/// sheet STAYS in the entry left behind: one Back returns to it, where the
+/// reader left it (`SheetLeft`).
+pub(super) fn go_from_sheet(s: Study, route: StudyRoute, plan: ScrollPlan, left: SheetLeft) {
+    let current = s.route.get_untracked();
+    scroll::remember_offset(s);
+    let at = s.history.with_untracked(StudyHistory::position);
+    s.sheets_left.update_value(|sheets| {
+        sheets.insert(at, left);
+    });
+    // A list that started on the sheet has no other row for its chapter.
+    let mut step = entry(s, &current);
+    step.listed = !s
+        .history
+        .with_untracked(|history| history.has_row_behind(&step.label));
+    if step.listed {
+        replace_entry(s, current.clone(), step);
+    }
+    s.scroll_plan.set_value(plan);
+    push_entry(s, route.keeping_pane(&current));
     scroll::settle(s);
 }
 
@@ -383,6 +411,7 @@ fn start_list(s: Study, route: &StudyRoute) {
     let url = first.url.clone();
     s.history.set(StudyHistory::starting(generation, first));
     s.offsets.update_value(std::collections::HashMap::clear);
+    s.sheets_left.update_value(std::collections::HashMap::clear);
     if let Some(history) = browser_history() {
         let _ = history.replace_state_with_url(&state_value(s), "", Some(&url));
     }
@@ -428,7 +457,14 @@ pub(super) fn install(s: Study) {
         let sheet_only = s
             .route
             .with_untracked(|current| current.only_sheet_differs(&route));
-        if !sheet_only {
+        // Back from a verse of this very chapter to the sheet it was opened
+        // from: the chapter moved to the verse, so it returns as well.
+        let to_left_sheet = sheet_only
+            && s.route.with_untracked(|current| {
+                current.sheet.is_none() && current.verses != route.verses
+            })
+            && index.is_some_and(|at| s.sheets_left.with_value(|left| left.contains_key(&at)));
+        if !sheet_only || to_left_sheet {
             let offset = index
                 .and_then(|index| s.offsets.with_value(|offsets| offsets.get(&index).copied()));
             let opening = route

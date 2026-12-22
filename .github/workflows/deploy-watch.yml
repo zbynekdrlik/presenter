@@ -44,6 +44,8 @@ jobs:
       - name: Compare each site with main and redeploy or report
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          # #1103: a site that is switched off is not watched.
+          PRBA_DEPLOY: ${{ vars.PRBA_DEPLOY }}
         run: |
           set -euo pipefail
           python3 scripts/ci/deploy_watch.py --cargo-toml Cargo.toml \

@@ -710,6 +710,8 @@ pub use stream_preset_entities::{stream_preset, stream_preset_scene};
 pub mod listen_transcript;
 /// #1089: place stories and their AI call log.
 pub mod place_ai_call;
+/// #1101: the readers' questions about places.
+pub mod place_question;
 pub mod place_story;
 /// #1080: talk summaries (`entities/talk_summary.rs`).
 pub mod talk_summary;

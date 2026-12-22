@@ -105,9 +105,10 @@ def runs_for(step: dict, inputs: dict[str, object]) -> bool:
     raise AssertionError(f"unknown if: {cond}")
 
 
-def job_if_holds(cond: str, results: dict[str, str], cancelled: bool) -> bool:
+def job_if_holds(cond: str, results: dict[str, str], cancelled: bool, variables: dict[str, str] | None = None) -> bool:
     """A job-level `if:` of the shapes the deploy workflows use: `${{ }}` around
-    `&&`-joined `!cancelled()` / `needs.<job>.result == '<result>'` terms. An
+    `&&`-joined `!cancelled()` / `needs.<job>.result == '<result>'` /
+    `vars.<NAME> == '<value>'` terms. An
     empty condition is GitHub's default `success()` (every needed job
     succeeded); any other shape fails the test so the evaluator grows with it.
     """
@@ -120,6 +121,10 @@ def job_if_holds(cond: str, results: dict[str, str], cancelled: bool) -> bool:
     for term in (part.strip() for part in text.split("&&")):
         if term == "!cancelled()":
             holds = holds and not cancelled
+            continue
+        switch = re.fullmatch(r"vars\.(\w+) == '(\w+)'", term)
+        if switch:
+            holds = holds and (variables or {}).get(switch.group(1)) == switch.group(2)
             continue
         match = re.fullmatch(r"needs\.([\w-]+)\.result == '(\w+)'", term)
         if not match:
@@ -175,13 +180,14 @@ class DeploySiteWorkflowTest(unittest.TestCase):
         self.assertEqual(job["needs"], ["build", "deploy"])
         cond = str(job.get("if", ""))
 
-        def runs(build: str, deploy: str, cancelled: bool = False) -> bool:
-            return job_if_holds(cond, {"build": build, "deploy": deploy}, cancelled)
+        def runs(build: str, deploy: str, cancelled: bool = False, switch: str = "true") -> bool:
+            return job_if_holds(cond, {"build": build, "deploy": deploy}, cancelled, {"PRBA_DEPLOY": switch})
 
         self.assertTrue(runs("success", "success"))
         self.assertTrue(runs("success", "failure"), "SNV failed: PRBA still deploys")
         self.assertFalse(runs("failure", "skipped"), "no build, nothing to deploy")
         self.assertFalse(runs("success", "failure", cancelled=True), "a cancelled run stops")
+        self.assertFalse(runs("success", "success", switch=""), "#1103: switched off")
 
     def test_prba_call_has_no_devices_and_no_song_sync(self) -> None:
         inputs = call_inputs("deploy-prba")

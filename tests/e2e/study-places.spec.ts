@@ -121,6 +121,19 @@ test("phone: tap Meteg-Ammu in 2 Sam 8:1 → its sheet with the era map, Back cl
   );
   await expectPlaceSheet(page, asked);
   await expectSheetFits(page);
+  // #1100: at once, without the AI: about which year it is; and the whole screen of a phone.
+  await expect(sheet(page).locator('[data-role="place-when"]')).toHaveText(
+    "Čítaš 2 Samuelova 8 · okolo 1003 – 993 pred Kr.",
+  );
+  await expect(sheet(page).locator('[data-role="place-mentioned"]')).toHaveText(
+    "Miesto sa v Biblii spomína okolo 1003 – 993 pred Kr.",
+  );
+  const box = await sheet(page).boundingBox();
+  const screen = page.viewportSize();
+  expect(box?.height ?? 0, "the sheet takes the phone's screen").toBeGreaterThanOrEqual(
+    (screen?.height ?? 0) * 0.97,
+  );
+  await expect(sheet(page).locator('[data-role="study-sheet-close"]')).toBeInViewport();
 
   await page.goBack();
   await expect(sheet(page)).toHaveCount(0);

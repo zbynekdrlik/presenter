@@ -1,6 +1,8 @@
 //! #1089: the instructions, messages and answer schemas of the place-story
 //! calls. No Bible verse text is ever part of a message.
 
+use crate::bible::chronology::{chapter_years, years_label};
+
 /// The scene's answer schema (strict: every field present, an empty string
 /// or `0` when it does not apply).
 pub fn scene_schema() -> serde_json::Value {
@@ -92,7 +94,7 @@ next to a chapter, for a Slovak reader on a phone. You get the book and chapter 
 the places of that chapter and of its neighbours with their ids and coordinates, and the place the \
 reader tapped. Answer in Slovak (with diacritics) except ids. \
 `era`: `title` = the period in a few words (\"Ježišova služba v Galilei\"), `years` = when, as a Slovak \
-phrase (\"okolo 28 po Kr.\", \"okolo 1000 pred Kr.\"), `summary` = one or two sentences of what this \
+phrase (\"okolo 28 po Kr.\", \"okolo 1000 pred Kr.\"; the given time of the chapter, when there is one: draw the borders of THAT time), `summary` = one or two sentences of what this \
 map shows for this chapter. \
 `areas`: the kingdoms, empires, Roman provinces, peoples or tribal territories that matter for this \
 chapter at that time, each a simple polygon `ring` of [longitude, latitude] pairs (8–40 points, \
@@ -114,6 +116,9 @@ pub fn scene_messages(
     places: &[(String, String, [f64; 2])],
     tapped: &str,
 ) -> Vec<serde_json::Value> {
+    let when = chapter_years(book, chapter)
+        .map(|years| format!("Time of this chapter: {}\n", years_label(years)))
+        .unwrap_or_default();
     let listed: Vec<String> = places
         .iter()
         .map(|(id, name, [lon, lat])| format!("{id} | {name} | {lon:.4}, {lat:.4}"))
@@ -124,7 +129,7 @@ pub fn scene_messages(
             "role": "user",
             "content": format!(
                 "Chapter: {book_name} {chapter} ({book}.{chapter}, KJV numbering)\n\
-                 Tapped place: {tapped}\n\
+                 {when}Tapped place: {tapped}\n\
                  Places (id | Slovak name | lon, lat):\n{}",
                 listed.join("\n")
             ),
@@ -182,7 +187,7 @@ pub const ARTICLE_SYSTEM_PROMPT: &str = "You write the article of a Bible place 
 the Bible on a phone. Use web search: the model's own knowledge is welcome, and so are recent news \
 (archaeology, research, discoveries). Plain Slovak with diacritics, short paragraphs. `sections`, in \
 this order where there is something to say: \"O mieste\" (what and where), \"V Biblii\" (what \
-happens there, with references like \"Mt 4:13\", never quoting Bible text), \"Dejiny a \
+happens there, with references like \"Mt 4:13\", numbered as in the King James Version, never quoting Bible text), \"Dejiny a \
 archeológia\" (excavations, finds, identification debates), \"Dnes\" (what is there now, \
 visiting). `news` = dated recent news about the place found by the search, newest first: `date` = \
 `YYYY-MM-DD` (`YYYY-MM` or `YYYY` when the page gives less), `sourceUrl` = the URL of the page \

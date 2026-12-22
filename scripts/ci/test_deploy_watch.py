@@ -138,6 +138,24 @@ class SitesTest(unittest.TestCase):
             expected.append(dw.Site(site, url, name))
         self.assertEqual(list(dw.SITES), expected)
 
+    def test_a_switched_off_site_is_neither_deployed_nor_watched(self):
+        """#1103: the same variable stops PRBA's deploy job and its watch."""
+        cond = load("deploy.yml")["jobs"]["deploy-prba"]["if"]
+        self.assertIn("&& vars.PRBA_DEPLOY == 'true'", cond)
+        self.assertNotIn("vars.", str(load("deploy.yml")["jobs"]["deploy"].get("if", "")))
+        (step,) = [s for s in load("deploy-watch.yml")["jobs"]["watch"]["steps"] if "deploy_watch.py" in s.get("run", "")]
+        self.assertEqual(step["env"]["PRBA_DEPLOY"], "${{ vars.PRBA_DEPLOY }}")
+        for env in ({}, {"PRBA_DEPLOY": ""}, {"PRBA_DEPLOY": "false"}):
+            self.assertEqual(dw.sites_on(env), (SNV,))
+        self.assertEqual(dw.sites_on({"PRBA_DEPLOY": "true"}), dw.SITES)
+
+    def test_a_switched_off_site_gets_no_report(self):
+        for env, reported in (({}, set()), ({"PRBA_DEPLOY": "true"}, {title(PRBA)})):
+            gh = FakeGitHub(runs=[run(1)], jobs={1: jobs("success", "skipped")})
+            dw.run_watch(gh, MAIN, SHA, probes(SNV=MAIN, PRBA=None), sites=dw.sites_on(env))
+            self.assertEqual(set(gh.issues), reported)
+            self.assertEqual(gh.dispatches, 0)
+
     def test_pp_is_never_a_site(self):
         pp = load("release.yml")["jobs"]["deploy-pp"]["with"]
         for site in dw.SITES:

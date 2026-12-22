@@ -166,8 +166,11 @@ the PREVIOUS job's alias — SNV prod (10.77.9.205). Harmless only because auth 
   `library_sync: true`), then PRBA on dev1 (`needs: [build, deploy]`, `hardware: false`,
   `library_sync: false`). Every SNV path/port/service is an input (`/opt/presenter`, `80`,
   `presenter`, `/etc/presenter`), so a step edit lands in `deploy-site.yml`, never deploy.yml.
+- **PRBA is switched off (#1103, owner 22.12.2026: nobody used it).** `deploy-prba` and the deploy watch run
+  for it only while the repository variable `PRBA_DEPLOY` is `true`. Its database stays on dev1. To switch it on:
+  set the variable, `systemctl enable cloudflared-prba presenter-prba` on dev1, run Deploy.
 - **PRBA deploys even when SNV failed (#1030):** `deploy-prba` keeps `needs: [build, deploy]` (SNV
-  first on the one runner) with `if: ${{ !cancelled() && needs.build.result == 'success' }}` — an
+  first on the one runner) with `if: ${{ !cancelled() && needs.build.result == 'success' && … }}` — an
   offline SNV PC never keeps PRBA on the old version (PRBA's own deploy validates its schema). Pinned
   by `test_prba_deploys_even_when_the_snv_deploy_failed`. `check-providers-prba` keeps no `if:`
   (invariant 10), so on such a run GitHub skips it (its default `success()` counts SNV's failure

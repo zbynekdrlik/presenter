@@ -23,8 +23,11 @@ pub(crate) fn routes() -> Router<AppState> {
     Router::new()
         .route("/bible/study/places/{id}", get(place))
         .merge(story::routes())
+        .merge(questions::routes())
 }
 
+mod links;
+mod questions;
 mod story;
 
 #[derive(Debug, Serialize)]

@@ -16,14 +16,16 @@ mod article;
 mod caption;
 mod news_date;
 mod prompts;
+mod question;
 
 pub use article::*;
 pub use caption::photo_caption;
 pub use news_date::*;
 pub use prompts::*;
+pub use question::*;
 
 /// Bumped whenever a prompt or a schema changes; stored with each result.
-pub const PROMPT_VERSION: u32 = 2;
+pub const PROMPT_VERSION: u32 = 3;
 
 /// The plausible region of a Bible map: longitude 5…65, latitude 15…50.
 pub const LON_RANGE: (f64, f64) = (5.0, 65.0);

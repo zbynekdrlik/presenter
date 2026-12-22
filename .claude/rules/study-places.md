@@ -17,10 +17,15 @@ paths:
   - "crates/presenter-ui/src/state/study_places.rs"
   - "crates/presenter-ui/src/state/study_place_story.rs"
   - "crates/presenter-core/src/bible/place_story.rs"
+  - "crates/presenter-core/src/bible/text_refs*.rs"
+  - "crates/presenter-core/src/bible/chronology*.rs"
   - "crates/presenter-core/src/bible/place_story/**"
   - "crates/presenter-server/src/place_story/**"
   - "crates/presenter-server/src/state/place_story.rs"
   - "crates/presenter-persistence/src/repository/place_stories*.rs"
+  - "crates/presenter-persistence/src/repository/place_questions*.rs"
+  - "crates/presenter-server/src/state/place_question.rs"
+  - "crates/presenter-ui/src/pages/study/place_questions.rs"
   - "crates/presenter-server/src/ui/study_map/**"
   - "crates/presenter-server/src/router/study_pwa.rs"
   - "tests/e2e/study-places.spec.ts"
@@ -188,5 +193,16 @@ unchanged; the v1 Leaflet map, confidence chip and facts list are gone (see "Pla
   the sheet to the button. Read the cost from the journal (`presenter::study::places` `cost_usd`, per
   call; a remake of Kafarnaum: article $0.045, scene $0.0075) and the rows with `sqlite3 -readonly`
   (`place_stories`, `place_ai_calls`).
+- **Bible references in the article open the passage (#1100).** `text_refs` finds them when the article
+  is READ (`router/bible/places/links.rs`, `?translation=`), never at writing, so a stored article needs
+  no remake. The AI numbers like the KJV; a link carries the reader's numbers, and a `label` where they
+  differ. Offsets are BYTES. A passage opened from the sheet goes through `nav::go_from_sheet`: the sheet
+  stays in its history entry and `sheets_left` restores its scroll, so Back returns to the sheet.
+- **The reader's questions (#1101)** live in `place_questions`, never in the stored article: `kept_at` lays an
+  answer into the article when it is read, so "Aktualizovať" cannot lose it. A kept one is taken out
+  first (`PUT {kept:false}`), only then can it be dropped. They share the article's lock, job limit and
+  daily cap (`within_daily_cap`), and never go to the sync peer.
+- **Years come from `chronology.rs`, never from the AI** (the first line, the era chip, the scene prompt):
+  one table per chapter (Exodus 1446 BC, Thiele's kings). `None` = "rok nie je známy" (Job, Psalms …).
 - **No verse text in any prompt** (references and our table only). The article is labelled
   "Pripravila AI …", with "AI nenašla zdroje — text je z vedomostí modelu" when no source came back.
