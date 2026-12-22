@@ -25,6 +25,7 @@ pub(crate) fn routes() -> Router<AppState> {
         .merge(story::routes())
 }
 
+mod links;
 mod story;
 
 #[derive(Debug, Serialize)]

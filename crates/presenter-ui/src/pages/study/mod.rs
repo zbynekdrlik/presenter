@@ -83,7 +83,7 @@ use folder_view::FolderView;
 use header::StudyHeader;
 use history::HistorySheet;
 use menu::MenuSheet;
-use place_sheet::PlaceSheet;
+use place_sheet::{PlaceSheet, SheetLeft};
 use plan::{PlanState, PlanView};
 use reader::{ChapterBar, Reader};
 use results::{fetch_search, SearchResults};
@@ -242,6 +242,8 @@ struct Study {
     scroll_plan: StoredValue<ScrollPlan>,
     /// Scroll offsets by browser history index, for Back.
     offsets: StoredValue<HashMap<usize, i32>>,
+    /// How a place sheet was left for a passage, by browser history index.
+    sheets_left: StoredValue<HashMap<usize, SheetLeft>>,
     scroller: NodeRef<Main>,
     /// The Bible read aloud (#1051).
     audio: audio::Player,
@@ -618,6 +620,7 @@ pub fn StudyPage() -> impl IntoView {
         cache: StoredValue::new(ChapterCache::default()),
         scroll_plan: StoredValue::new(saved_verse.map_or(ScrollPlan::Keep, ScrollPlan::Verse)),
         offsets: StoredValue::new(HashMap::new()),
+        sheets_left: StoredValue::new(HashMap::new()),
         scroller: NodeRef::new(),
         audio: audio::Player::new(),
         plan: PlanState::new(),

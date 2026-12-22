@@ -6,6 +6,7 @@ use std::collections::VecDeque;
 
 use presenter_core::bible::place_story::{PlaceArticle, PlaceScene};
 use presenter_core::bible::places::{PlaceFact, PlacePhoto, PlaceVerse};
+use presenter_core::bible::text_refs::ArticleLinks;
 use presenter_core::bible::VerseMarkup;
 use serde::Deserialize;
 
@@ -373,6 +374,9 @@ pub struct StoryView<T> {
     pub ready_at: Option<String>,
     #[serde(default)]
     pub error: Option<String>,
+    /// The article's Bible references (#1100); a scene has none.
+    #[serde(default)]
+    pub links: ArticleLinks,
 }
 
 impl<T> StoryView<T> {
@@ -382,8 +386,12 @@ impl<T> StoryView<T> {
     }
 }
 
-fn article_path(id: &str) -> String {
-    format!("/bible/study/places/{}/article", urlencoding::encode(id))
+fn article_path(id: &str, translation: &str) -> String {
+    format!(
+        "/bible/study/places/{}/article?translation={}",
+        urlencoding::encode(id),
+        urlencoding::encode(translation)
+    )
 }
 
 fn scene_path(id: &str, book: &str, chapter: u16, translation: &str) -> String {
@@ -404,14 +412,21 @@ fn with_update(path: String, update: bool) -> String {
 }
 
 /// The place's stored article: `GET /bible/study/places/{id}/article`.
-pub async fn load_article(id: &str) -> Result<StoryView<PlaceArticle>, ApiError> {
-    get_json_detail(&article_path(id)).await
+pub async fn load_article(
+    id: &str,
+    translation: &str,
+) -> Result<StoryView<PlaceArticle>, ApiError> {
+    get_json_detail(&article_path(id, translation)).await
 }
 
 /// Make (or, `update`, remake) the article; answers at once.
-pub async fn start_article(id: &str, update: bool) -> Result<StoryView<PlaceArticle>, ApiError> {
+pub async fn start_article(
+    id: &str,
+    translation: &str,
+    update: bool,
+) -> Result<StoryView<PlaceArticle>, ApiError> {
     post_json_refusal(
-        &with_update(article_path(id), update),
+        &with_update(article_path(id, translation), update),
         &serde_json::json!({}),
     )
     .await

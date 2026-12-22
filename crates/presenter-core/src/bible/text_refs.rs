@@ -45,6 +45,15 @@ pub struct TextLink {
     pub verse_end: Option<u16>,
 }
 
+/// The links of a place's article, per section and per piece of news.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ArticleLinks {
+    #[serde(default)]
+    pub sections: Vec<Vec<TextLink>>,
+    #[serde(default)]
+    pub news: Vec<Vec<TextLink>>,
+}
+
 /// A stretch of a text: plain words, or a link's.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LinkPiece<'a> {
@@ -60,11 +69,27 @@ pub fn link_pieces<'a>(
     links: &'a [TextLink],
     (from, to): (usize, usize),
 ) -> Vec<LinkPiece<'a>> {
-    let _ = links;
-    text.get(from..to)
-        .map(LinkPiece::Text)
-        .into_iter()
-        .collect()
+    let mut pieces = Vec::new();
+    let mut at = from;
+    for link in links {
+        if link.start < at || link.end > to {
+            continue;
+        }
+        let (Some(before), Some(words)) =
+            (text.get(at..link.start), text.get(link.start..link.end))
+        else {
+            continue;
+        };
+        if !before.is_empty() {
+            pieces.push(LinkPiece::Text(before));
+        }
+        pieces.push(LinkPiece::Link(words, link));
+        at = link.end;
+    }
+    if let Some(rest) = text.get(at..to).filter(|rest| !rest.is_empty()) {
+        pieces.push(LinkPiece::Text(rest));
+    }
+    pieces
 }
 
 /// The number at `at`: its value and its end.

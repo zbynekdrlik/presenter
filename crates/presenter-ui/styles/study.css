@@ -2080,6 +2080,43 @@ body[data-shell="phone"] .study-scopes .study-chip {
   flex: none;
 }
 
+/* The place sheet holds a lot: the whole screen of a phone, nearly all of a
+   tablet (#1100, owner 22.12.2026). Its ✕ stays in the head. */
+@media (max-width: 1023px) {
+  .study-sheet[data-role="place-sheet"] {
+    height: 94%;
+    max-height: none;
+  }
+
+  body[data-shell="phone"] .study-sheet[data-role="place-sheet"] {
+    box-sizing: border-box;
+    height: 100%;
+    max-height: none;
+    padding-top: calc(6px + env(safe-area-inset-top));
+    border-top: 0;
+    border-radius: 0;
+  }
+}
+
+.study-place__when {
+  margin: 0 4px 2px;
+  font-size: 15px;
+}
+
+.study-place__when b {
+  color: #fbbf77;
+}
+
+/* A Bible reference inside the article: text that opens the passage. */
+.study-place__ref {
+  padding: 4px 0;
+  color: #93c5fd;
+  white-space: nowrap;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
 /* Bible places (#1048, mockup study-places-v1): a dotted orange underline on a
    place name in the text, its sheet with the map. */
 .study-bplace {
