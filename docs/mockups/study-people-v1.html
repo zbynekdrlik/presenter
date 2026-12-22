@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="sk"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Osoba a rodokmeň – návrh v1</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0b1020;color:#e2e8f0;font:15px/1.5 "Segoe UI",system-ui,sans-serif;padding:28px 16px 60px}
+.intro{max-width:1180px;margin:0 auto 26px}.intro h1{font-size:24px;margin:0 0 6px}.intro p{margin:0;color:#94a3b8;max-width:70ch}
+.row{display:flex;flex-wrap:wrap;gap:34px;justify-content:center}
+figure{margin:0;width:390px;max-width:100%}figcaption{color:#94a3b8;font-size:14px;margin:0 4px 10px;min-height:42px}
+.phone{height:844px;border-radius:30px;overflow:hidden;border:1px solid #334155;background:#0f172a;display:flex;flex-direction:column}
+.top{display:flex;align-items:center;justify-content:space-between;padding:16px 16px 10px;font-weight:650;font-size:17px}
+.text{font:19px/1.75 Georgia,"Noto Serif",serif;padding:8px 18px;color:#cbd5e1}.text sup{color:#60a5fa;font:12px sans-serif;margin-right:4px}
+.per{border-bottom:2px dotted #5eead4}.pla{border-bottom:2px dotted #fb923c}
+.sheet{background:#1e293b;flex:1;display:flex;flex-direction:column;overflow:hidden}
+.head{display:flex;justify-content:space-between;align-items:center;padding:16px 16px 6px}.head h2{margin:0;font-size:22px}.x{font-size:18px;color:#cbd5e1}
+.body{padding:0 16px 20px;overflow:auto;flex:1}
+.when{font-size:15px;margin:0}.when b{color:#fbbf77}.muted{color:#94a3b8;margin:2px 0 0;font-size:14px}
+h3{font-size:12.5px;letter-spacing:.09em;text-transform:uppercase;color:#94a3b8;margin:24px 0 10px}
+.tree{position:relative}
+.gen{display:flex;align-items:center;gap:12px;position:relative;padding:5px 0}
+.gen:before{content:"";position:absolute;left:62px;top:0;bottom:0;width:2px;background:#475569}
+.gen:first-child:before{top:50%}
+.yr{width:50px;text-align:right;font-size:12px;color:#94a3b8;flex:none;line-height:1.2}
+.dot{width:12px;height:12px;border-radius:50%;background:#1e293b;border:2px solid #5eead4;flex:none;z-index:1;margin-left:-5px;position:relative;left:0}
+.who{border:0;background:#334155;color:#f1f5f9;border-radius:12px;padding:8px 13px;font:inherit;text-align:left}
+.who small{display:block;color:#a8b5c7;font-size:12.5px}
+.skip .dot{border-style:dashed}.skip .who{background:none;border:1px dashed #64748b;color:#cbd5e1}
+.me .dot{background:#5eead4;box-shadow:0 0 0 5px rgba(94,234,212,.2)}.me .who{background:#0f766e;font-weight:650;font-size:18px;flex:1}.me .who small{color:#ccfbf1;font-weight:400}
+.kids{margin-left:62px;border-left:2px solid #475569;padding:8px 0 2px 18px}
+.mother{font-size:13px;color:#94a3b8;margin:10px 0 6px}.mother:first-child{margin-top:2px}.mother b{color:#cbd5e1;font-weight:600}
+.chips{display:flex;flex-wrap:wrap;gap:7px}.chip{border:0;background:#334155;color:#f1f5f9;border-radius:10px;padding:8px 12px;font:inherit;font-size:14.5px}
+.chip.v{background:#24344d;color:#93c5fd}.chip.next{outline:2px solid #5eead4}
+.book{margin:12px 0 6px;font-size:14px;color:#cbd5e1}.book span{color:#94a3b8}
+p.art{margin:0 0 8px;color:#cbd5e1}
+</style></head><body>
+<div class="intro"><h1>Klik na meno: osoba a jej rodokmeň</h1>
+<p>Návrh vzhľadu na ukážke kráľa Dávida. Mená osôb majú v texte zelené bodkované podčiarknutie, miesta ostávajú oranžové. Klik na hocikoho v rodokmeni otvorí jeho vlastnú stránku, Späť vráti predchádzajúcu. Vety, počty a výber veršov sú len ukážkové.</p></div>
+<div class="row">
+<figure><figcaption>1. Pri čítaní: meno (zelené) aj miesto (oranžové) sa dá ťuknúť.</figcaption><div class="phone"><div class="top"><span>Rút 4 ▾</span><span>☰</span></div>
+<div class="text"><p><sup>17</sup>Ukážkový text: narodil sa <span class="per">Obéd</span>, otec <span class="per">Izaja</span>, otca <span class="per">Dávida</span>.</p><p><sup>18</sup>Ukážkový text: rod <span class="per">Peréca</span>, potom <span class="per">Checrón</span>.</p><p><sup>19</sup>Ukážkový text: <span class="per">Rám</span> a po ňom <span class="per">Amminadáb</span> z <span class="pla">Betlehema</span>.</p></div></div></figure>
+
+<figure><figcaption>2. Ťuknutie na „Dávida“: hore rok, pod ním rodokmeň, predkovia nad ním a deti pod ním.</figcaption><div class="phone"><div class="sheet"><div class="head"><h2>Dávid</h2><span class="x">✕</span></div><div class="body">
+<p class="when">Žil <b>okolo 1040 – 970 pred Kr.</b></p><p class="muted">kráľ Izraela · z kmeňa Júda · syn Izaja</p>
+<h3>Rodokmeň</h3><div class="tree">
+<div class="gen"><span class="yr">2166<br>pred Kr.</span><i class="dot"></i><button class="who">Abrahám<small>začiatok rodu</small></button></div>
+<div class="gen skip"><span class="yr"></span><i class="dot"></i><button class="who">+ 9 generácií: Izák, Jákob, Júda …</button></div>
+<div class="gen"><span class="yr"></span><i class="dot"></i><button class="who">Boáz<small>manželka Rút</small></button></div>
+<div class="gen"><span class="yr"></span><i class="dot"></i><button class="who">Obéd</button></div>
+<div class="gen"><span class="yr">11. stor.</span><i class="dot"></i><button class="who">Izaj<small>otec</small></button></div>
+<div class="gen me"><span class="yr">1040<br>pred Kr.</span><i class="dot"></i><div class="who">Dávid<small>7 bratov: Eliáb, Abinadáb, Šamma …</small></div></div>
+<div class="kids"><div class="mother">s <b>Batšebou</b></div><div class="chips"><button class="chip next">Šalamún →</button><button class="chip">Nátan</button><button class="chip">Šobáb</button><button class="chip">Šammua</button></div>
+<div class="mother">s <b>Maachou</b></div><div class="chips"><button class="chip">Absolón</button><button class="chip">Támar</button></div>
+<div class="mother">s <b>Achinoam</b> a ďalšími</div><div class="chips"><button class="chip">Amnón</button><button class="chip">Adónia</button><button class="chip">+ 9</button></div></div>
+</div></div></div></div></figure>
+
+<figure><figcaption>3. Nižšie na tej istej stránke: čím je známy a kde všade v Biblii je, s rokmi. Ťuknutie na verš ho otvorí, Späť vráti sem.</figcaption><div class="phone"><div class="sheet"><div class="head"><h2>Dávid</h2><span class="x">✕</span></div><div class="body">
+<h3 style="margin-top:6px">O osobe</h3><p class="art">Najmladší syn Izaja z Betlehema, pastier, ktorého Samuel pomazal za kráľa. Zjednotil Izrael a urobil z Jeruzalema hlavné mesto.</p><p class="muted">✦ Pripravila AI pri prvom otvorení a uložila sa · môže obsahovať chyby</p>
+<h3>V Biblii · 896×</h3>
+<div class="book">1. Samuelova <span>· okolo 1025 – 1010 pred Kr.</span></div><div class="chips"><button class="chip v">16:13</button><button class="chip v">17:12</button><button class="chip v">17:50</button><button class="chip v">+ 260</button></div>
+<div class="book">2. Samuelova <span>· okolo 1010 – 972 pred Kr.</span></div><div class="chips"><button class="chip v">2:4</button><button class="chip v">5:3</button><button class="chip v">7:8</button><button class="chip v">+ 247</button></div>
+<div class="book">1. Kráľov <span>· okolo 970 pred Kr.</span></div><div class="chips"><button class="chip v">1:1</button><button class="chip v">2:10</button><button class="chip v">+ 84</button></div>
+<div class="book">Matúš <span>· okolo 5 pred Kr. – 30 po Kr.</span></div><div class="chips"><button class="chip v">1:1</button><button class="chip v">1:6</button><button class="chip v">+ 14</button></div>
+<h3>Známy potomok</h3><div class="chips"><button class="chip">Ježiš Kristus →</button></div>
+</div></div></div></figure>
+</div></body></html>
