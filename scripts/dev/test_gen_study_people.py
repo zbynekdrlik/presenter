@@ -21,7 +21,8 @@ import tipnr_people as tipnr  # noqa: E402
 CURATED = {
     "names": {}, "stems": {}, "notRelated": {}, "nations": [], "ownChapters": [],
     "roles": {"King": ["kráľ", "kráľovná"]}, "tribes": {}, "lived": {}, "reigned": {},
-    "unnamed": {"wife": "nemenovaná manželka"},
+    "unnamed": {"wife": "nemenovaná manželka"}, "tribeOf": {}, "roleOf": {}, "appears": {},
+    "legalFather": [], "namedFather": [], "forefather": [],
 }
 
 
@@ -98,6 +99,27 @@ class BuildTests(unittest.TestCase):
             {"id": "judah"}, ["GEN.38.1", "JER.7.2", "MAT.1.2"], curated, {"MAT.1.2"}
         )
         self.assertEqual(kept, ["GEN.38.1", "MAT.1.2"])
+
+    def test_a_namesake_without_a_relative_stays_a_rival(self):
+        people = [*self.people(), person("other", "Obed", ["RUT.4.17"])]
+        table = gen.build(people, texts(self.LINES), CURATED)
+        self.assertEqual([row["id"] for row in table["namesakes"]], ["other"])
+
+    def test_a_gap_in_a_line_gives_the_forefather(self):
+        people = [
+            person("obed", "Obed", ["RUT.4.17"], children=["unnamed-1"]),
+            person("unnamed-1", "Unnamed", [], father="obed", children=["jesse"]),
+            person("jesse", "Jesse", ["RUT.4.17"], father="unnamed-1"),
+        ]
+        rows = gen.build(people, texts(self.LINES), CURATED)["people"]
+        jesse = next(row for row in rows if row["id"] == "jesse")
+        self.assertEqual((jesse["father"], jesse["fatherIs"]), ("obed", "forefather"))
+        self.assertNotIn("unnamed-1", [row["id"] for row in rows])
+
+    def test_another_tribe_than_the_fathers_fails(self):
+        rows = [{"id": "heli", "tribe": "a"}, {"id": "mary", "father": "heli", "tribe": "b"}]
+        with self.assertRaises(gen.GeneratorError):
+            gen.tribes_agree(rows)
 
     def test_a_lost_name_fails(self):
         with self.assertRaises(gen.GeneratorError):

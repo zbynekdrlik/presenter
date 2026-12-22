@@ -29,6 +29,18 @@ pub enum Sex {
     Female,
 }
 
+/// What the one the table gives as the father is.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum FatherIs {
+    #[default]
+    Father,
+    /// The nearest known forefather: the Bible leaves out who stands between.
+    Forefather,
+    /// Joseph of Jesus (Matthew 1:18-25).
+    Legal,
+}
+
 /// One name of a person (Peter; Simon; Cephas) and where the Bible uses it.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct PersonName {
@@ -62,6 +74,8 @@ pub struct PersonRecord {
     pub tribe: Option<String>,
     #[serde(default)]
     pub father: Option<String>,
+    #[serde(default, rename = "fatherIs")]
+    pub father_is: FatherIs,
     #[serde(default)]
     pub mother: Option<String>,
     #[serde(default)]
@@ -74,6 +88,12 @@ pub struct PersonRecord {
     pub lived: Option<(i32, i32)>,
     #[serde(default)]
     pub reigned: Option<(i32, i32)>,
+    /// Known better than the chapters say (Isaiah).
+    #[serde(default)]
+    pub appears: Option<(i32, i32)>,
+    /// Named only by later books (Job).
+    #[serde(default)]
+    pub undated: bool,
     pub names: Vec<PersonName>,
 }
 
@@ -120,6 +140,9 @@ impl PersonRecord {
 struct PeopleTable {
     endings: Vec<String>,
     people: Vec<PersonRecord>,
+    /// People of no family, who open nothing: a word may name them instead.
+    #[serde(default)]
+    namesakes: Vec<PersonRecord>,
 }
 
 /// A person named in a verse: the word as the text spells it.
@@ -172,8 +195,10 @@ impl PeopleIndex {
             endings: table.endings.into_iter().collect(),
             ..Self::default()
         };
-        for (person, record) in table.people.into_iter().enumerate() {
-            if record.verses().len() > 1 {
+        let related = table.people.len();
+        let everybody = table.people.into_iter().chain(table.namesakes);
+        for (person, record) in everybody.enumerate() {
+            if person < related && record.verses().len() > 1 {
                 index.tappable.insert(person);
             }
             for (name, form) in record.names.iter().enumerate() {
@@ -196,7 +221,9 @@ impl PeopleIndex {
                         });
                 }
             }
-            index.by_id.insert(record.id.clone(), person);
+            if person < related {
+                index.by_id.insert(record.id.clone(), person);
+            }
             index.people.push(record);
         }
         Ok(index)
@@ -251,7 +278,7 @@ impl PeopleIndex {
         verse: u16,
         word: &str,
     ) -> Option<(usize, Fit)> {
-        let mut fits: Vec<(Fit, std::cmp::Reverse<usize>, usize)> = here
+        let fits: Vec<(Fit, usize)> = here
             .iter()
             .filter(|entry| self.named(entry, language, word))
             .filter_map(|entry| {
@@ -266,14 +293,11 @@ impl PeopleIndex {
                 } else {
                     return None;
                 };
-                Some((fit, std::cmp::Reverse(entry.verses.len()), entry.person))
+                Some((fit, entry.person))
             })
             .collect();
-        fits.sort_unstable();
-        let &(fit, times, person) = fits.first()?;
-        let rival = fits
-            .iter()
-            .any(|&(f, t, p)| p != person && f == fit && (t == times || fit != Fit::Verse));
+        let &(fit, person) = fits.iter().min()?;
+        let rival = fits.iter().any(|&(f, p)| p != person && f == fit);
         (!rival).then_some((person, fit))
     }
 

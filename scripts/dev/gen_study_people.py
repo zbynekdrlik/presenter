@@ -69,6 +69,8 @@ PLAIN_WORD = 3
 # People with a relation and several verses, but no Slovak form (never
 # underlined): a rule change that lets more slip is a regression.
 MAX_UNNAMED = 0
+# The dataset's fillers of a line's gaps (Matthew 1:15, Ithamar to Eli).
+PLACEHOLDER = "unnamed-"
 
 WELL_KNOWN = {
     "moses-exo-2-10": "Mojžiš", "solomon-2sa-5-14": "Šalamún", "david-rut-4-17": "Dávid",
@@ -302,6 +304,20 @@ def of_the_person(person: dict, refs: list[str], curated: dict, with_fathers: se
     ]
 
 
+def without_placeholders(people: list[dict]) -> dict[str, list]:
+    """The dataset fills the gaps of a line with nameless people. They go, and
+    whoever stood below a gap gets the forefather above it."""
+    known = {person["id"]: person for person in people}
+    below: dict[str, list] = {}
+    for person in people:
+        father = person["father"]
+        while father in known and father.startswith(PLACEHOLDER):
+            father = known[father]["father"]
+        if father != person["father"]:
+            below[person["id"]] = [person["father"], father]
+    return below
+
+
 def relations(person: dict, known: dict[str, dict], curated: dict) -> dict:
     drop = set(curated["notRelated"].get(person["id"], []))
     row: dict = {}
@@ -323,8 +339,9 @@ def unnamed_title(person: str, curated: dict) -> str | None:
 
 def known_ids(curated: dict, known: dict) -> None:
     """A curated line about nobody is a typo or a dataset change."""
-    ids = [*curated["nations"]]
-    for key in ("names", "notRelated", "lived", "reigned"):
+    ids = [*curated["nations"], *curated["legalFather"],
+           *curated["namedFather"], *curated["forefather"]]
+    for key in ("names", "notRelated", "lived", "reigned", "appears", "tribeOf", "roleOf"):
         ids += curated[key]
     lost = sorted(i for i in ids if i not in known)
     if lost:
@@ -340,24 +357,38 @@ def build(people: list[dict], texts: dict[str, Text], curated: dict) -> dict:
         for person in people if person["id"] in ("abraham-gen-11-26", "isaac-gen-17-19")
         for name in person["names"] for ref in name["refs"]
     }
-    rows = []
+    below = without_placeholders(people)
+    rows, alone = [], []
     for person in people:
-        related = relations(person, known, curated)
-        if not related:
+        if person["id"].startswith(PLACEHOLDER):
             continue
+        if person["id"] in below:
+            person = {**person, "father": below[person["id"]][1]}
+        children = [
+            next((i for i in curated["namedFather"] if below.get(i, [0, 0])[1] == person["id"]), None)
+            if child.startswith(PLACEHOLDER) else child
+            for child in person["children"]
+        ]
+        person = {**person, "children": [child for child in children if child]}
+        related = relations(person, known, curated)
         forms = []
         for name in person["names"]:
             refs = of_the_person(person, name["refs"], curated, with_fathers)
             if refs:
                 forms.append(name_row({**name, "refs": refs}, person["sex"], names))
         row = {"id": person["id"], "english": person["en"], "sex": person["sex"]}
+        if not related:
+            alone.append({**row, "names": forms})
+            continue
         title = curated["names"].get(person["id"]) or next(
             (form["sk"] for form in forms if "sk" in form), None
         ) or unnamed_title(person["id"], curated)
         if title:
             row["name"] = title
         role = curated["roles"].get(person["about"].split(" living")[0])
-        if role:
+        if person["id"] in curated["roleOf"]:
+            row["role"] = curated["roleOf"][person["id"]]
+        elif role:
             row["role"] = role[0 if person["sex"] == "m" else 1]
         tribe = curated["tribes"].get(person["tribe"])
         if tribe:
@@ -365,8 +396,73 @@ def build(people: list[dict], texts: dict[str, Text], curated: dict) -> dict:
         for years in ("lived", "reigned"):
             if person["id"] in curated[years]:
                 row[years] = curated[years][person["id"]]
+        if person["id"] in curated["appears"]:
+            years = curated["appears"][person["id"]]
+            row.update({"appears": years} if years else {"undated": True})
+        if person["id"] in curated["tribeOf"]:
+            row.pop("tribe", None)
+            if curated["tribeOf"][person["id"]]:
+                row["tribe"] = curated["tribeOf"][person["id"]]
+        if person["id"] in curated["legalFather"]:
+            row["fatherIs"] = "legal"
+        elif person["id"] in curated["forefather"] or (
+            person["id"] in below and person["id"] not in curated["namedFather"]
+        ):
+            row["fatherIs"] = "forefather"
         rows.append({**row, **related, "names": forms})
-    return {"source": f"{tipnr.SOURCE}, commit {tipnr.COMMIT[:8]}", "endings": ENDINGS, "people": rows}
+    return {
+        "source": f"{tipnr.SOURCE}, commit {tipnr.COMMIT[:8]}",
+        "endings": ENDINGS,
+        "people": rows,
+        "namesakes": namesakes(alone, rows),
+    }
+
+
+def chapters(name: dict) -> set[str]:
+    return {ref.rsplit(".", 1)[0] for ref in name["refs"]}
+
+
+def forms_of(name: dict) -> set[str]:
+    return {places.fold(form) for key in ("en", "stems", "exact") for form in name.get(key, [])}
+
+
+def namesakes(alone: list[dict], rows: list[dict]) -> list[dict]:
+    """People without a relative, who stand in no tree and open nothing, but
+    whose name in the chapter of somebody of the table is not that somebody's
+    (Mary Magdalene is not the mother of James). They answer to that name's
+    Slovak forms too: the data knows her as "Magdalene" alone."""
+    held: dict[str, list[dict]] = defaultdict(list)
+    for row in rows:
+        for name in row["names"]:
+            for chapter in chapters(name):
+                held[chapter].append(name)
+    kept = []
+    for row in alone:
+        names = []
+        for name in row["names"]:
+            shared = [
+                other for chapter in sorted(chapters(name)) for other in held[chapter]
+                if forms_of(name) & forms_of(other)
+            ]
+            if shared:
+                forms = {
+                    key: sorted({form for one in (name, *shared) for form in one.get(key, [])})
+                    for key in ("stems", "exact")
+                }
+                names.append({**name, **{key: some for key, some in forms.items() if some}})
+        if names:
+            kept.append({**row, "names": names})
+    return kept
+
+
+def tribes_agree(rows: list[dict]) -> None:
+    tribe = {row["id"]: row.get("tribe") for row in rows}
+    wrong = [
+        row["id"] for row in rows
+        if row.get("tribe") and tribe.get(row.get("father")) not in (None, row["tribe"])
+    ]
+    if wrong:
+        raise GeneratorError(f"another tribe than the father's: {wrong}")
 
 
 def tappable(row: dict) -> bool:
@@ -382,6 +478,7 @@ def checked(table: dict) -> dict:
     wrong = {i: found.get(i) for i, name in WELL_KNOWN.items() if found.get(i) != name}
     if wrong:
         raise GeneratorError(f"well-known names changed: {wrong}")
+    tribes_agree(table["people"])
     missing = unnamed(table)
     print(f"people: {len(found)}, named in several verses with no Slovak form: "
           f"{len(missing)} (floor {MAX_UNNAMED})")
@@ -392,12 +489,16 @@ def checked(table: dict) -> dict:
 
 def render(table: dict) -> str:
     rows = [json.dumps(row, ensure_ascii=False, sort_keys=True) for row in table["people"]]
+    others = [json.dumps(row, ensure_ascii=False, sort_keys=True) for row in table["namesakes"]]
     return "\n".join([
         "{",
         f'  "source": {json.dumps(table["source"], ensure_ascii=False)},',
         f'  "endings": {json.dumps(table["endings"], ensure_ascii=False)},',
         '  "people": [',
         ",\n".join(f"    {row}" for row in rows),
+        "  ],",
+        '  "namesakes": [',
+        ",\n".join(f"    {row}" for row in others),
         "  ]",
         "}",
     ]) + "\n"

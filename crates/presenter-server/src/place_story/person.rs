@@ -2,7 +2,7 @@
 //! no web search. Whom it is about comes from our table (relatives and
 //! references); no Bible text is sent.
 
-use presenter_core::bible::people::PersonRecord;
+use presenter_core::bible::people::{FatherIs, PersonRecord};
 use presenter_core::bible::place_story::{
     parse_person, person_messages, person_schema, PersonBrief, PersonStory,
 };
@@ -27,7 +27,12 @@ const MAX_CHILDREN: usize = 6;
 
 pub(crate) fn brief(person: &PersonRecord) -> PersonBrief {
     let children = person.children.iter().take(MAX_CHILDREN);
-    let relatives = (person.father.iter().map(|id| ("father", id)))
+    let father = match person.father_is {
+        FatherIs::Father => "father",
+        FatherIs::Forefather => "forefather",
+        FatherIs::Legal => "legal father",
+    };
+    let relatives = (person.father.iter().map(|id| (father, id)))
         .chain(person.mother.iter().map(|id| ("mother", id)))
         .chain(person.partners.iter().map(|id| ("partner", id)))
         .chain(children.map(|id| ("child", id)))

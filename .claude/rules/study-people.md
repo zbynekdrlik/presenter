@@ -25,10 +25,17 @@ paths:
 - **Only names, relations and references are committed,** never verse text (the modules are licensed, the
   repository public). `python3 scripts/dev/gen_study_people.py` needs `data/bibles-private/`.
 - **A person is tappable only with a relative in the data and several verses.** A word is one mark: the place
-  wins where it lists the verse, else the person (`state/study_people.rs::verse_marks`).
-- **Years:** `lived` / `reigned` are curated; everybody else has the years of the chapters naming them ("V
-  Biblii vystupuje"). Who first appears in Genesis 1-11 has no year on purpose: the owner's chronology has none
-  there, and the Gospels' genealogies would give Noah the time of Jesus.
+  wins where it lists the verse, else the person (`state/study_people.rs::verse_marks`). Two people of one name
+  in a verse = no mark. People without a relative stay in `namesakes`: they open nothing, but Mary Magdalene
+  must not open the mother of James.
+- **Years:** `lived` / `reigned` / `appears` are curated; everybody else has the first lifetime of the chapters
+  naming them, without genealogies and clan lists (`years.rs::genealogy`). Who first appears in Genesis 1-11 has
+  no year on purpose: the owner's chronology has none there.
+- **`fatherIs`** (curated `legalFather`, `forefather`, or a gap the data fills with "unnamed" people): the sheet
+  says "otec podľa zákona" for Joseph and "predok" where generations are missing, never a plain "otec".
+- **TIPNR is not always right.** Its guesses (John the Baptist of Judah, Mary's sister Salome) are taken out in
+  `curated.json` (`tribeOf`, `roleOf`, `notRelated`); after a new TIPNR version compare the children's years with
+  the parents'.
 - **The labels avoid inflecting names** ("Matka: Batšeba", never "s Batšebou"): the data has no cases.
 - **A relative is a new history entry** (`nav::go_to_person`), so Back walks the people one by one with their
   folds and offset (`SheetLeft`, by history index), and the cross leaves the whole run (`close_chained`). A

@@ -204,6 +204,18 @@ test("desktop: a cold link opens a person; the keyboard opens a name", async ({ 
   const { page } = opened;
   await title(page, "Bóaz");
   await expect(role(page, "person-tree")).toContainText("Matka: Rút");
+  // The brothers and sisters fold out and in again.
+  await relative(page, "obed-rut-4-17").click();
+  await relative(page, "jesse-rut-4-17").click();
+  await relative(page, DAVID).click();
+  await title(page, "Dávid");
+  const siblings = role(page, "person-siblings");
+  await expect(siblings).toHaveAttribute("aria-expanded", "false");
+  await siblings.click();
+  await expect(relative(page, "eliab-1sa-16-6")).toBeVisible();
+  await siblings.click();
+  await expect(relative(page, "eliab-1sa-16-6")).toHaveCount(0);
+  // The list started on a sheet: one ✕ still leaves all four people.
   await sheet(page).locator('[data-role="study-sheet-close"]').click();
   await expect(sheet(page)).toHaveCount(0);
   await mark(page, 22, DAVID).focus();

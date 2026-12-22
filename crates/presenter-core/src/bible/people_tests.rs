@@ -44,11 +44,8 @@ fn the_namesake_of_the_verse_is_meant() {
         ids(&index, ("2KI", 13, 14), "Prišiel Jóaš"),
         [found("israel", "Jóaš")]
     );
-    // Both in one verse: the one the chapter is about.
-    assert_eq!(
-        ids(&index, ("2KI", 13, 10), "Jóaš, syn"),
-        [found("israel", "Jóaš")]
-    );
+    // Both in one verse: the word may be either, so nobody.
+    assert!(ids(&index, ("2KI", 13, 10), "Jóaš, syn").is_empty());
 }
 
 #[test]
@@ -115,13 +112,9 @@ fn well_known_people_have_their_slovak_names() {
         ("mordecai-est-2-5", "Mordochaj"),
         ("john-mat-4-21", "Ján"),
         ("james-mat-4-21", "Jakub"),
-        ("paul-act-7-58", "Pavol"),
-        ("elijah-1ki-17-1", "Eliáš"),
     ] {
-        // A person without any relation is not in the table (Paul, Elijah).
-        if let Some(person) = index.person(id) {
-            assert_eq!(person.title(), name, "{id}");
-        }
+        let person = index.person(id).expect(id);
+        assert_eq!(person.title(), name, "{id}");
     }
     let peter = index.person("peter-mat-4-18").expect("Peter");
     assert_eq!(peter.other_names(), ["Šimon", "Kéfas", "Barjona"]);
@@ -242,6 +235,59 @@ fn the_genealogies_of_jesus_date_nobody() {
         Some(YearsKind::Appears),
         "he acts in Matthew 1 and 2"
     );
+    // David's line in Ruth 4, the Levites' in Exodus 6.
+    assert_eq!(years("ram-rut-4-19"), None);
+    assert_eq!(years("amram-exo-6-18"), None);
+}
+
+/// Later chapters remember a person (Zechariah in the Gospels) or mean a
+/// people of that name (Kedar in the prophets).
+#[test]
+fn the_first_chapters_date_a_person() {
+    let label = |id: &str| years(id).map(|(_, label)| label);
+    assert_eq!(
+        label("perez-gen-38-29").as_deref(),
+        Some("okolo 1898 – 1859 pred Kr.")
+    );
+    let index = index();
+    let from = |id: &str| index.years(index.person(id).expect(id)).map(|y| y.from);
+    assert!(from("kedar-gen-25-13") < Some(-1800));
+    assert!(from("zechariah-2ch-24-20") < Some(-700));
+    assert_eq!(from("isaiah-2ki-19-2"), Some(-740));
+    assert_eq!(from("job-job-1-1"), None, "Ezekiel only remembers him");
+}
+
+/// Mary Magdalene has no family in the data, so she opens nobody, and nobody
+/// else's sheet either.
+#[test]
+fn a_namesake_without_a_family_is_not_taken_for_a_relative() {
+    let index = index();
+    assert!(index.person("mary-magdalene-mat-27-56").is_none());
+    assert!(ids(&index, ("MAT", 28, 1), "prišla Mária Magdaléna").is_empty());
+    assert!(ids(&index, ("MAT", 27, 57), "z Arimatey, menom Jozef").is_empty());
+    assert!(ids(&index, ("MAT", 27, 16), "väzňa menom Ježiš Barabáš").is_empty());
+    let mary = ids(&index, ("LUK", 1, 38), "Nato Mária povedala");
+    assert_eq!(mary, [found("mary-mat-1-16", "Mária")]);
+}
+
+/// What stands beside the father is what the Bible says of him.
+#[test]
+fn a_forefather_and_a_legal_father_are_not_called_the_father() {
+    let index = index();
+    let family = |id: &str| index.family(index.person(id).expect(id));
+    let eli = family("eli-1sa-1-3");
+    assert_eq!(
+        eli.ancestors.last().map(|p| p.name.as_str()),
+        Some("Ítamar")
+    );
+    assert_eq!(eli.father_is, FatherIs::Forefather);
+    assert_eq!(family("jesus-isa-7-14").father_is, FatherIs::Legal);
+    assert_eq!(family("jacob-mat-1-15").father_is, FatherIs::Father);
+    let mary = family("mary-mat-1-16");
+    let with_joseph = mary.unions.iter().find(|u| u.partner.is_some());
+    assert!(with_joseph.is_some_and(|u| !names(&u.children).contains(&"Ježiš Kristus")));
+    let hers = mary.unions.iter().find(|u| u.partner.is_none());
+    assert!(hers.is_some_and(|u| names(&u.children) == ["Ježiš Kristus"]));
 }
 
 #[test]

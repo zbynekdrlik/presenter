@@ -4,7 +4,7 @@
 //! their other parent. A tap on anybody opens them.
 
 use leptos::prelude::*;
-use presenter_core::bible::people::{Family, PersonRef, Sex, Union};
+use presenter_core::bible::people::{Family, FatherIs, PersonRef, Sex, Union};
 
 use crate::api::study::PersonDetail;
 use crate::state::study_people::{fold_line, folded, partners_label, siblings_line};
@@ -18,7 +18,7 @@ pub(super) struct TreeActions {
     pub(super) open: Callback<String>,
     /// Whether the part of this key is unfolded.
     pub(super) unfolded: Callback<String, bool>,
-    pub(super) unfold: Callback<String>,
+    pub(super) toggle: Callback<String>,
 }
 
 fn year_view(person: &PersonRef) -> impl IntoView {
@@ -65,7 +65,16 @@ fn chip(person: &PersonRef, heir: bool, actions: TreeActions) -> impl IntoView {
     }
 }
 
+fn father_label(father: FatherIs) -> &'static str {
+    match father {
+        FatherIs::Father => "otec",
+        FatherIs::Forefather => "predok",
+        FatherIs::Legal => "otec podľa zákona",
+    }
+}
+
 fn ancestors_view(family: &Family, actions: TreeActions) -> impl IntoView {
+    let father = father_label(family.father_is);
     let ancestors = family.ancestors.clone();
     let mother = family.mother.clone();
     move || {
@@ -78,7 +87,7 @@ fn ancestors_view(family: &Family, actions: TreeActions) -> impl IntoView {
         let count = ancestors.len();
         let row = |person: &PersonRef, at: usize| {
             let what = if at + 1 == count {
-                Some("otec")
+                Some(father)
             } else {
                 (at == 0).then_some("začiatok rodu")
             };
@@ -103,7 +112,7 @@ fn ancestors_view(family: &Family, actions: TreeActions) -> impl IntoView {
                         type="button"
                         class="study-tree__who"
                         data-role="person-fathers-more"
-                        on:click=move |_| actions.unfold.run("fathers".to_string())
+                        on:click=move |_| actions.toggle.run("fathers".to_string())
                     >
                         {fold_line(middle)}
                     </button>
@@ -146,7 +155,8 @@ fn own_row(person: &PersonDetail, actions: TreeActions) -> impl IntoView {
                 type="button"
                 class="study-tree__siblings"
                 data-role="person-siblings"
-                on:click=move |_| actions.unfold.run("siblings".to_string())
+                aria-expanded=move || actions.unfolded.run("siblings".to_string()).to_string()
+                on:click=move |_| actions.toggle.run("siblings".to_string())
             >
                 {line}
             </button>
@@ -198,7 +208,7 @@ fn children_view(
                     type="button"
                     class="study-tree__chip"
                     data-role="person-children-more"
-                    on:click=move |_| actions.unfold.run(key.clone())
+                    on:click=move |_| actions.toggle.run(key.clone())
                 >
                     {format!("+ {}", children.len() - shown)}
                 </button>

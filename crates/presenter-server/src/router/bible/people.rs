@@ -147,6 +147,10 @@ async fn start_story(
     Query(query): Query<PersonQuery>,
 ) -> Result<Json<PersonStoryView>, AppError> {
     let person = known(&id)?;
+    if person.verses().is_empty() {
+        // Known by a relative only ("the wife of Lot"): nothing to write from.
+        return Err(AppError::not_found("O tejto osobe nie je čo napísať"));
+    }
     let settings = ai_settings(&state).await?;
     let update = matches!(query.update.as_deref(), Some("1" | "true"));
     let story = state

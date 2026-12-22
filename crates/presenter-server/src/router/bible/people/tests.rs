@@ -153,6 +153,16 @@ async fn the_text_is_made_once_stored_and_its_references_open() {
     assert!(prompt.contains("father: Jesse") && prompt.contains("Ruth 4:17"));
 }
 
+/// "The wife of Lot" is known by him only: no verse to write from, no paid call.
+#[tokio::test]
+async fn somebody_without_a_verse_has_no_text() {
+    let ai = MockServer::start().await;
+    let app = story_app(&ai, true).await;
+    let uri = "/bible/study/people/jerusalem-wives-2sa-5-13/story";
+    assert_eq!(call(&app, "POST", uri).await.0, StatusCode::NOT_FOUND);
+    assert_eq!(ai.received_requests().await.map(|r| r.len()), Some(0));
+}
+
 #[tokio::test]
 async fn a_site_without_ai_refuses_and_still_shows_the_tree() {
     let ai = MockServer::start().await;
@@ -171,7 +181,11 @@ async fn the_chapter_marks_the_people_of_its_verses() {
     let uri = "/bible/study/chapter?translation=eng-kjv&book_code=PSA&chapter=60";
     let (status, chapter) = call(&app, "GET", uri).await;
     assert_eq!(status, StatusCode::OK);
-    // Placeholder lines name nobody, so no verse carries the key.
     let verses = chapter["verses"].as_array().expect("verses");
-    assert!(verses.iter().all(|verse| verse.get("people").is_none()));
+    assert_eq!(verses[0]["people"][0]["id"], "david-rut-4-17");
+    assert_eq!(verses[0]["people"][0]["word"], "David");
+    // The other lines name nobody and do not carry the key.
+    assert!(verses[1..]
+        .iter()
+        .all(|verse| verse.get("people").is_none()));
 }

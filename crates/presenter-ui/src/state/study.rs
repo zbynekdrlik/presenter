@@ -388,9 +388,9 @@ impl StudyRoute {
         let verses = verses.filter(|_| reading);
         // These sheets are about the verses: none, no sheet.
         let sheet = sheet.filter(|sheet| !sheet.needs_verses() || verses.is_some());
-        // A place sits in the text of the reader or of compare.
+        // A place or a person sits in the text of the reader or of compare.
         let sheet = sheet.filter(|sheet| {
-            !matches!(sheet, StudySheet::Place(_))
+            !matches!(sheet, StudySheet::Place(_) | StudySheet::Person(_))
                 || reading
                 || matches!(view, StudyView::Compare { .. })
         });
@@ -1147,6 +1147,8 @@ mod tests {
         let url = route.to_url();
         assert_eq!(url, "/ui/study?t=slk-seb&p=RUT.4&s=osoba-david-rut-4-17");
         assert_eq!(StudyRoute::parse(&url["/ui/study".len()..]), Some(route));
+        let search = StudyRoute::parse("?view=search&t=slk-seb&q=viera&s=osoba-david-rut-4-17");
+        assert_eq!(search.map(|route| route.sheet), Some(None));
         let bad = StudyRoute::parse("?t=slk-seb&p=RUT.4&s=osoba-").expect("a route");
         assert_eq!(bad.sheet, None);
     }

@@ -283,6 +283,22 @@
   ],
   "elihu-1ch-27-18": [
    "nahash-2sa-17-25"
+  ],
+  "joseph-mat-1-16": [
+   "alphaeus-mat-10-3"
+  ],
+  "alphaeus-mat-10-3": [
+   "joseph-mat-1-16",
+   "jacob-mat-1-15"
+  ],
+  "mary-mat-1-16": [
+   "salome-mat-20-20"
+  ],
+  "salome-mat-20-20": [
+   "mary-mat-1-16"
+  ],
+  "jacob-mat-1-15": [
+   "alphaeus-mat-10-3"
   ]
  },
  "nations": [
@@ -663,5 +679,46 @@
    37,
    44
   ]
+ },
+ "tribeOf": {
+  "john-mat-3-1": "z kmeňa Lévi",
+  "mary-mat-1-16": null
+ },
+ "roleOf": {
+  "herod-mat-2-1": "kráľ",
+  "herod-act-12-1": "kráľ",
+  "agrippa-act-25-13": "kráľ"
+ },
+ "legalFather": [
+  "jesus-isa-7-14"
+ ],
+ "namedFather": [
+  "jacob-mat-1-15"
+ ],
+ "forefather": [
+  "jehuel-2ch-29-14",
+  "shimei-2ch-29-14",
+  "shemaiah-2ch-29-14",
+  "uzziel-2ch-29-14",
+  "ehud-jdg-3-15",
+  "zabdi-jos-7-1",
+  "mahol-1ki-4-31"
+ ],
+ "appears": {
+  "isaiah-2ki-19-2": [
+   -740,
+   -681
+  ],
+  "jeremiah-2ch-35-25": [
+   -627,
+   -586
+  ],
+  "jesse-rut-4-17": [
+   -1025,
+   -1010
+  ],
+  "job-job-1-1": null,
+  "hebron-exo-6-18": null,
+  "mahli-exo-6-19": null
  }
 }

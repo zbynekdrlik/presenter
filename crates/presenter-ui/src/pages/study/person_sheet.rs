@@ -192,9 +192,11 @@ impl Opened {
         self.0.with(|opened| opened.contains(key))
     }
 
-    fn add(self, key: String) {
+    fn toggle(self, key: String) {
         self.0.update(|opened| {
-            opened.insert(key);
+            if !opened.remove(&key) {
+                opened.insert(key);
+            }
         });
     }
 
@@ -245,7 +247,7 @@ fn book_view(s: Study, held: BookVerses, total: usize, opened: Opened) -> impl I
                     type="button"
                     class="study-place__verse"
                     data-role="person-verses-more"
-                    on:click=move |_| opened.add(key.clone())
+                    on:click=move |_| opened.toggle(key.clone())
                 >
                     {format!("+ {hidden}")}
                 </button>
@@ -272,8 +274,13 @@ fn detail_view(s: Study, id: PersonId, person: &PersonDetail) -> impl IntoView {
             follow(story, read, start, ask).await;
         });
     });
-    ask.run(Ask::Open);
-    if let Some(left) = sheet_left::restore(s, move || story.with(Option::is_some)) {
+    let total = person.verses.len();
+    // Somebody known by a relative only has no verse and no text.
+    let named = total > 0;
+    if named {
+        ask.run(Ask::Open);
+    }
+    if let Some(left) = sheet_left::restore(s, move || !named || story.with(Option::is_some)) {
         opened.0.set(left.opened);
     }
     let open_ref = Callback::new(move |link: TextLink| {
@@ -289,9 +296,8 @@ fn detail_view(s: Study, id: PersonId, person: &PersonDetail) -> impl IntoView {
     let actions = TreeActions {
         open: open_relative,
         unfolded: Callback::new(move |key: String| opened.has(&key)),
-        unfold: Callback::new(move |key: String| opened.add(key)),
+        toggle: Callback::new(move |key: String| opened.toggle(key)),
     };
-    let total = person.verses.len();
     let books = by_book(&person.verses)
         .into_iter()
         .map(|held| book_view(s, held, total, opened))
@@ -316,11 +322,13 @@ fn detail_view(s: Study, id: PersonId, person: &PersonDetail) -> impl IntoView {
     view! {
         {who_view(person)}
         {tree_view(person, actions)}
-        {story_view(story, ask, open_ref)}
-        <section class="study-place__section" data-role="person-verses">
-            <h3 class="study-place__label">{format!("V Biblii · {total}\u{d7}")}</h3>
-            {books}
-        </section>
+        {named.then(|| view! {
+            {story_view(story, ask, open_ref)}
+            <section class="study-place__section" data-role="person-verses">
+                <h3 class="study-place__label">{format!("V Biblii · {total}\u{d7}")}</h3>
+                {books}
+            </section>
+        })}
         {descendant}
         <p class="study-place__source" data-role="person-source">
             {format!("Rodokmeň a verše: {}", person.source)}

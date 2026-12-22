@@ -110,6 +110,15 @@ pub(super) fn replace(s: Study, route: StudyRoute) {
 }
 
 fn replace_entry(s: Study, route: StudyRoute, entry: HistoryEntry) {
+    if s.route
+        .with_untracked(|current| current.sheet != route.sheet)
+    {
+        // Another sheet on the same step does not open as the last one was left.
+        let at = s.history.with_untracked(StudyHistory::position);
+        s.sheets_left.update_value(|sheets| {
+            sheets.remove(&at);
+        });
+    }
     let url = entry.url.clone();
     s.history.update(|history| history.replace(entry));
     if let Some(history) = browser_history() {
@@ -283,10 +292,8 @@ pub(super) fn close_sheet(s: Study) {
     let sheet = s.route.with_untracked(|route| route.sheet);
     if sheet == Some(StudySheet::Menu) {
         close_menu(s);
-    } else if sheet == Some(StudySheet::Word) {
-        close_chained(s, is_word_entry);
-    } else if matches!(sheet, Some(StudySheet::Person(_))) {
-        close_chained(s, is_person_entry);
+    } else if sheet.is_some_and(names_something) {
+        close_chained(s, is_name_entry);
     } else {
         close_pushed_sheet(s);
     }
@@ -323,8 +330,16 @@ fn is_word_entry(entry: &HistoryEntry) -> bool {
     sheet_of(entry) == Some(StudySheet::Word)
 }
 
-fn is_person_entry(entry: &HistoryEntry) -> bool {
-    matches!(sheet_of(entry), Some(StudySheet::Person(_)))
+/// The sheet of a word, a place or a person tapped in the text.
+fn names_something(sheet: StudySheet) -> bool {
+    matches!(
+        sheet,
+        StudySheet::Word | StudySheet::Place(_) | StudySheet::Person(_)
+    )
+}
+
+fn is_name_entry(entry: &HistoryEntry) -> bool {
+    sheet_of(entry).is_some_and(names_something)
 }
 
 /// What is left to do once the browser finished a walk through the history.
@@ -346,8 +361,9 @@ fn walk_then(s: Study, steps: usize, next: AfterPop) {
 }
 
 /// ✕ and a tap beside it leave the sheet, whatever entries a derivation link
-/// or a family tree put on the way; only Back walks those. A list that starts on the sheet has
-/// nothing behind that run: the walk ends on its first entry and closes it there.
+/// or a family tree put on the way; only Back walks those. A list that starts
+/// on the sheet has nothing behind that run: the walk ends on its first entry
+/// and closes it there.
 fn close_chained(s: Study, belongs: fn(&HistoryEntry) -> bool) {
     let (run, behind) = chain(s, belongs);
     if run == 0 && behind == 0 {

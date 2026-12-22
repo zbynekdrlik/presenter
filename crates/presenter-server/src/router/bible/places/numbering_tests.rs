@@ -47,6 +47,8 @@ pub(in super::super) async fn seed(state: &AppState, code: &str, language: &str,
                 // A made-up line naming Moab at SEB Ps 60:10 (KJV 60:8).
                 let text = if book_code == "PSA" && chapter == 60 && verse == count - 4 {
                     "Moáb je tu."
+                } else if book_code == "PSA" && chapter == 60 && verse == 1 {
+                    "David."
                 } else {
                     "x"
                 };

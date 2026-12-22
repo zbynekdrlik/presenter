@@ -5,7 +5,7 @@ use std::collections::HashSet;
 
 use serde::{Deserialize, Serialize};
 
-use super::{PeopleIndex, PersonRecord, Sex};
+use super::{FatherIs, PeopleIndex, PersonRecord, Sex};
 
 /// Somebody in the tree; a tap opens them.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -32,6 +32,9 @@ pub struct Union {
 pub struct Family {
     /// The first known forefather first, the father last.
     pub ancestors: Vec<PersonRef>,
+    /// What the last of them is.
+    #[serde(default)]
+    pub father_is: FatherIs,
     pub mother: Option<PersonRef>,
     pub siblings: Vec<PersonRef>,
     pub unions: Vec<Union>,
@@ -42,8 +45,6 @@ pub struct Family {
     pub heirs: Vec<String>,
 }
 
-/// The dataset fills the gaps of Matthew's line with placeholders.
-const PLACEHOLDER: &str = "unnamed-";
 const JESUS: &str = "jesus-isa-7-14";
 /// More generations than Luke counts from Adam to Jesus: a circle in the data.
 const MAX_GENERATIONS: usize = 100;
@@ -77,7 +78,6 @@ impl PeopleIndex {
         let mut ancestors: Vec<PersonRef> = self
             .fathers(person)
             .into_iter()
-            .filter(|father| !father.id.starts_with(PLACEHOLDER))
             .map(|father| self.reference(father))
             .collect();
         ancestors.reverse();
@@ -95,6 +95,7 @@ impl PeopleIndex {
             .collect();
         Family {
             ancestors,
+            father_is: person.father_is,
             mother: person
                 .mother
                 .as_ref()
@@ -110,6 +111,7 @@ impl PeopleIndex {
     fn unions(&self, person: &PersonRecord) -> Vec<Union> {
         let other_parent = |child: &PersonRecord| match person.sex {
             Sex::Male => child.mother.clone(),
+            Sex::Female if child.father_is == FatherIs::Legal => None,
             Sex::Female => child.father.clone(),
         };
         let children: Vec<&PersonRecord> = person

@@ -57,12 +57,19 @@ fn looks_back(verse: &PlaceVerse) -> bool {
         .any(|book| book == verse.book_code)
 }
 
-/// The genealogies of Jesus name forefathers of two thousand years: the year of
-/// the Gospel is nobody's.
+/// Genealogies and lists of clans name forefathers of centuries: the year of
+/// the chapter is not theirs.
 fn genealogy(verse: &PlaceVerse) -> bool {
     match (verse.book_code.as_str(), verse.chapter) {
         ("MAT", 1) => verse.verse <= 17,
         ("LUK", 3) => verse.verse >= 23,
+        ("RUT", 4) => verse.verse >= 18,
+        ("EXO", 6) => (14..=25).contains(&verse.verse),
+        ("NUM", 3) => (17..=20).contains(&verse.verse),
+        ("NUM", 26) => true,
+        ("EZR", 7) => verse.verse <= 5,
+        ("NEH", 12) => verse.verse == 35,
+        ("1CH", 23..=26) => true,
         _ => false,
     }
 }
@@ -73,9 +80,9 @@ fn before_any_year(first: &PlaceVerse) -> bool {
     first.book_code == "GEN" && chapter_years("GEN", first.chapter).is_none()
 }
 
-/// The years of the chapters within one lifetime that name the person most:
-/// a prophecy before (Josiah in 1 Kings 13) or a memory after (David in the
-/// Gospels) stays out.
+/// The years of the chapters naming the person, from the first of them on for
+/// one lifetime: later ones remember the person (Zechariah in the Gospels) or
+/// mean a people of that name (Kedar in the prophets).
 fn acts(verses: &[PlaceVerse]) -> Option<(i32, i32)> {
     let dated = |back: bool| -> Vec<Years> {
         verses
@@ -88,18 +95,13 @@ fn acts(verses: &[PlaceVerse]) -> Option<(i32, i32)> {
     if years.is_empty() {
         years = dated(true);
     }
-    let within = |from: i32| {
-        years
-            .iter()
-            .filter(move |y| y.from >= from && y.to <= from + LIFETIME)
-    };
-    let from = years
-        .iter()
-        .map(|y| y.from)
-        .max_by_key(|&from| (within(from).count(), std::cmp::Reverse(from)))?;
-    let to = within(from).map(|y| y.to).max();
+    let from = years.iter().map(|y| y.from).min()?;
+    let within = years.iter().filter(|y| y.to <= from + LIFETIME);
     // One chapter alone may span more than a lifetime (Exodus 1).
-    let to = to.or_else(|| years.iter().filter(|y| y.from == from).map(|y| y.to).max())?;
+    let to = within
+        .map(|y| y.to)
+        .max()
+        .or_else(|| years.iter().filter(|y| y.from == from).map(|y| y.to).max())?;
     Some((from, to))
 }
 
@@ -112,8 +114,11 @@ impl PeopleIndex {
         if let Some(reigned) = person.reigned {
             return Some(PersonYears::new(YearsKind::Reigned, reigned));
         }
+        if let Some(appears) = person.appears {
+            return Some(PersonYears::new(YearsKind::Appears, appears));
+        }
         let verses = person.verses();
-        if verses.first().is_some_and(before_any_year) {
+        if person.undated || verses.first().is_some_and(before_any_year) {
             return None;
         }
         acts(&verses).map(|years| PersonYears::new(YearsKind::Appears, years))
