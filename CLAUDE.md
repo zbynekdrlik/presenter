@@ -120,6 +120,7 @@ Study pages
 - reading aloud → `.claude/rules/study-audio.md`
 - reading plan → `.claude/rules/reading-plan.md`
 - places and maps → `.claude/rules/study-places.md`
+- people and family trees → `.claude/rules/study-people.md`
 - talk summaries → `.claude/rules/talk-summary.md`
 
 Listening and interpreting

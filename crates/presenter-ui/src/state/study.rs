@@ -5,6 +5,7 @@
 //! is in `state::study_history`.
 
 use presenter_core::bible::canonical_book_by_code;
+use presenter_core::bible::people::PersonMention;
 use presenter_core::bible::places::PlaceMention;
 use presenter_core::bible::resolver::{Step, Versification};
 use presenter_core::bible::sermon::translation_short_code;
@@ -15,6 +16,7 @@ pub use crate::state::study_field::{
     chapter_grid, preview_target, suggest, suggest_unresolved, ChapterGrid, FieldEnter,
     StudySuggest, StudyTarget,
 };
+use crate::state::study_people::PersonId;
 pub use crate::state::study_places::{place_id, place_number};
 use crate::state::study_word::{normalize_scope, WordPlace, SCOPE_ALL};
 
@@ -78,6 +80,9 @@ pub enum StudySheet {
     /// A Bible place tapped in the text (#1048): `s=miesto-a0a52ec`, the
     /// dataset's id held as its number.
     Place(u32),
+    /// A person of the Bible tapped in the text or in a family tree (#1102):
+    /// `s=osoba-david-rut-4-17`.
+    Person(PersonId),
     /// The read-aloud's speed, voice and follow-on (#1051).
     Listen,
 }
@@ -103,6 +108,7 @@ impl StudySheet {
             Self::Bookmarks(None) => "zalozky".to_string(),
             Self::Bookmarks(Some(folder)) => format!("zalozky{folder}"),
             Self::Place(number) => format!("miesto-{}", place_id(number)),
+            Self::Person(id) => format!("osoba-{}", id.as_str()),
             Self::Listen => "citanie".to_string(),
             Self::Word => return None,
         })
@@ -121,6 +127,9 @@ impl StudySheet {
             "citanie" => Some(Self::Listen),
             other if other.starts_with("miesto-") => {
                 place_number(other.strip_prefix("miesto-")?).map(Self::Place)
+            }
+            other if other.starts_with("osoba-") => {
+                PersonId::parse(other.strip_prefix("osoba-")?).map(Self::Person)
             }
             // `pridat` is no sheet of a URL: the passage it adds is gone.
             other if other.starts_with("zalozky") => other
@@ -958,6 +967,9 @@ pub struct StudyVerse {
     /// The Bible places the verse names (#1048).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub places: Vec<PlaceMention>,
+    /// The people it names (#1102).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub people: Vec<PersonMention>,
 }
 
 /// The chapter cache's key and the reader's settle marker: `slk-seb:HEB.11`.
@@ -1125,6 +1137,18 @@ mod tests {
             let route = StudyRoute::parse(query).expect(query);
             assert_eq!((route.sheet, route.word), (None, None), "{query}");
         }
+    }
+
+    #[test]
+    fn a_person_sheet_url_round_trips() {
+        let id = PersonId::parse("david-rut-4-17").expect("id");
+        let route =
+            StudyRoute::reader("slk-seb", "RUT", 4).with_sheet(Some(StudySheet::Person(id)));
+        let url = route.to_url();
+        assert_eq!(url, "/ui/study?t=slk-seb&p=RUT.4&s=osoba-david-rut-4-17");
+        assert_eq!(StudyRoute::parse(&url["/ui/study".len()..]), Some(route));
+        let bad = StudyRoute::parse("?t=slk-seb&p=RUT.4&s=osoba-").expect("a route");
+        assert_eq!(bad.sheet, None);
     }
 
     #[test]

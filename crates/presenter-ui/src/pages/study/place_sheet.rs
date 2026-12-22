@@ -8,31 +8,28 @@
 //! stored, served from storage afterwards, and remade on "Aktualizovať".
 //! URL `s=miesto-a0a52ec`, so Back closes it and a link opens it again.
 
-use std::future::Future;
-
 use leptos::prelude::*;
 use presenter_core::bible::chronology::{chapter_years, span, years_label};
 use presenter_core::bible::place_story::{ArticlePhoto, PlaceArticle, PlaceScene};
 use presenter_core::bible::text_refs::{ArticleLinks, TextLink};
-use wasm_bindgen::{JsCast, JsValue};
+use wasm_bindgen::JsCast;
 
 use super::era_map::{EraMap, EraPlace};
 use super::photo_viewer::PhotoStrip;
 use super::place_article::{ArticleState, PlaceArticleView, PlaceVideos};
 use super::place_questions::{added_view, PlaceQuestions, Questions};
-use super::scroll::ScrollPlan;
 use super::sheet::Sheet;
+use super::sheet_left::{self, chapter_label, open_verse, verse_label, SheetLeft};
+use super::sheet_story::{follow, stored_line, Ask, Held};
 use super::{nav, reader, study_error, Study};
 use crate::api::sermons::is_not_found;
 use crate::api::study::{
     load_article, load_place, load_scene, start_article, start_scene, PlaceDetail, StoryView,
 };
-use crate::api::ApiError;
-use crate::state::study::{place_id, place_number, StudyRoute, StudySheet};
-use crate::state::study_history::StudyHistory;
-use crate::state::study_place_story::{area_colour, poll_delay_ms, stored_label, MAX_POLLS};
+use crate::state::study::{place_id, place_number, StudySheet};
+use crate::state::study_place_story::area_colour;
 use crate::state::study_places::{
-    hidden_place_verses, place_subtitle, place_verse_spot, spot_label, Spot, FIRST_PLACE_VERSES,
+    hidden_place_verses, place_subtitle, place_verse_spot, FIRST_PLACE_VERSES,
 };
 
 const PLACE: &str = "[data-role=\"bible-place\"]";
@@ -63,14 +60,20 @@ pub(super) fn tapped_place(ev: &web_sys::Event) -> Option<u32> {
     place_number(&place.get_attribute("data-place")?)
 }
 
-/// A tap on a place name. The sheet in the way goes, or Back would land on it.
+/// A tap on a place name.
 pub(super) fn open(s: Study, number: u32) {
+    open_tapped(s, StudySheet::Place(number));
+}
+
+/// The sheet of a name tapped in the text. The sheet in the way goes, or Back
+/// would land on it.
+pub(super) fn open_tapped(s: Study, sheet: StudySheet) {
     let reading = untrack(|| s.place().is_some());
     if reading && !reader::chapter_settled_untracked(s) {
         return;
     }
     let route = s.route.get_untracked();
-    let next = route.clone().with_sheet(Some(StudySheet::Place(number)));
+    let next = route.clone().with_sheet(Some(sheet));
     if route.sheet.is_some() {
         nav::replace(s, next.with_verses(None));
     } else {
@@ -88,34 +91,8 @@ pub(super) fn open_place(s: Study) -> Memo<Option<u32>> {
     })
 }
 
-/// "2 Samuelova 8:1", as the reader's translation names the book (#1052).
-fn verse_label(s: Study, translation: &str, book: &str, at: Spot) -> String {
-    format!("{} {}", book_label(s, translation, book), spot_label(at))
-}
-
-fn chapter_label(s: Study, translation: &str, book: &str, chapter: u16) -> String {
-    format!("{} {chapter}", book_label(s, translation, book))
-}
-
-fn book_label(s: Study, translation: &str, book: &str) -> String {
-    s.structures
-        .with(|map| {
-            map.get(translation)
-                .and_then(|structure| structure.book(book))
-                .map(|found| found.name.clone())
-        })
-        .unwrap_or_else(|| book.to_string())
-}
-
-/// How a sheet was left for a passage, so Back shows it as it was (#1100).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct SheetLeft {
-    offset: i32,
-    /// "+ N": all the verses were shown.
-    everything: bool,
-    /// The unsent question and whether the older ones were open (#1101).
-    questions: (String, bool),
-}
+/// Under this key `opened` says that all the verses were shown.
+const ALL_VERSES: &str = "verses";
 
 /// The parts of the open sheet that Back must bring back.
 #[derive(Clone, Copy)]
@@ -124,55 +101,22 @@ struct SheetParts {
     questions: Questions,
 }
 
-fn sheet_body() -> Option<web_sys::Element> {
-    document()
-        .query_selector("[data-role=\"place-sheet\"] .study-sheet__body")
-        .ok()
-        .flatten()
-}
-
-/// A passage named in the sheet, for reading; Back returns to the sheet.
-fn open_verse(s: Study, parts: SheetParts, book: &str, (chapter, first, last): Spot) {
-    let translation = s
-        .route
-        .with_untracked(|route| route.translation.clone())
-        .unwrap_or_default();
-    let left = SheetLeft {
-        offset: sheet_body().map_or(0, |body| body.scroll_top()),
-        everything: parts.everything.get_untracked(),
-        questions: parts.questions.left(),
-    };
-    nav::go_from_sheet(
-        s,
-        StudyRoute::reader(&translation, book, chapter).with_verses(Some((first, last))),
-        ScrollPlan::Verse(first),
-        left,
-    );
-}
-
-/// The sheet Back returned to: its verses as they were, and its offset once
-/// the stored article gave it its height.
-fn restore_sheet(s: Study, parts: SheetParts, settled: impl Fn() -> bool + 'static) {
-    let at = s.history.with_untracked(StudyHistory::position);
-    // Kept, not taken: Forward and Back again returns here once more.
-    let left = s.sheets_left.with_value(|sheets| sheets.get(&at).cloned());
-    let Some(left) = left else {
-        return;
-    };
-    parts.everything.set(left.everything);
-    parts.questions.restore(left.questions);
-    let offset = left.offset;
-    Effect::new(move |done: Option<bool>| {
-        if done == Some(true) || !settled() {
-            return done.unwrap_or(false);
+impl SheetParts {
+    fn left(self) -> SheetLeft {
+        let mut left = SheetLeft::here();
+        if self.everything.get_untracked() {
+            left.opened.insert(ALL_VERSES.to_string());
         }
-        request_animation_frame(move || {
-            if let Some(body) = sheet_body() {
-                body.set_scroll_top(offset);
-            }
-        });
-        true
-    });
+        left.questions = self.questions.left();
+        left
+    }
+
+    fn restore(self, s: Study, settled: impl Fn() -> bool + 'static) {
+        if let Some(left) = sheet_left::restore(s, settled) {
+            self.everything.set(left.opened.contains(ALL_VERSES));
+            self.questions.restore(left.questions);
+        }
+    }
 }
 
 /// The first lines: about which year the chapter being read happens, and from
@@ -235,7 +179,7 @@ fn verses_view(s: Study, detail: &PlaceDetail, parts: SheetParts) -> impl IntoVi
                         type="button"
                         class="study-place__verse"
                         data-role="place-verse"
-                        on:click=move |_| open_verse(s, parts, &book, at)
+                        on:click=move |_| open_verse(s, parts.left(), &book, at)
                     >
                         {label}
                     </button>
@@ -255,87 +199,6 @@ fn verses_view(s: Study, detail: &PlaceDetail, parts: SheetParts) -> impl IntoVi
             }
         });
         view! { {chips} {more} }
-    }
-}
-
-/// Why the sheet asks for its stories.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Ask {
-    /// The sheet opened: make one only when the server has none (the first tap).
-    Open,
-    /// "Skúsiť znova": also make one when the stored attempt failed with nothing kept.
-    Retry,
-    /// "Aktualizovať": remake it; the stored one stays shown meanwhile.
-    Update,
-}
-
-type Held<T> = RwSignal<Option<Result<StoryView<T>, String>>>;
-
-/// A refusal (the daily cap, a network blip) never wipes a stored story off
-/// the sheet: it is kept with the reason; only a sheet with nothing to show
-/// gets the error alone.
-fn refused<T: Clone + Send + Sync + 'static>(target: Held<T>, message: String) {
-    let kept = target
-        .try_with_untracked(|held| match held {
-            Some(Ok(view)) if view.body.is_some() => Some(view.clone()),
-            _ => None,
-        })
-        .flatten();
-    let shown = match kept {
-        Some(mut view) => {
-            view.updating = false;
-            view.error = Some(message);
-            Ok(view)
-        }
-        None => Err(message),
-    };
-    let _ = target.try_set(Some(shown));
-}
-
-/// Read a story, start it as `ask` says, then read it again while a job makes
-/// it. Ends when the sheet is gone (a signal write fails) or after
-/// `MAX_POLLS` reads.
-async fn follow<T, R, RF, S, SF>(target: Held<T>, read: R, start: S, ask: Ask)
-where
-    T: Clone + Send + Sync + 'static,
-    R: Fn() -> RF,
-    RF: Future<Output = Result<StoryView<T>, ApiError>>,
-    S: Fn(bool) -> SF,
-    SF: Future<Output = Result<StoryView<T>, ApiError>>,
-{
-    let first = match ask {
-        Ask::Update => start(true).await,
-        Ask::Open | Ask::Retry => match read().await {
-            Ok(view) if view.state == "missing" => start(false).await,
-            Ok(view) if ask == Ask::Retry && view.state == "failed" && view.body.is_none() => {
-                start(false).await
-            }
-            other => other,
-        },
-    };
-    let mut view = match first {
-        Ok(view) => view,
-        Err(err) => {
-            refused(target, study_error(&err));
-            return;
-        }
-    };
-    let mut attempt = 0;
-    loop {
-        let running = view.running();
-        if target.try_set(Some(Ok(view))).is_some() || !running || attempt >= MAX_POLLS {
-            return;
-        }
-        gloo_timers::future::TimeoutFuture::new(poll_delay_ms(attempt)).await;
-        attempt += 1;
-        view = match read().await {
-            Ok(view) => view,
-            // A blip: keep what is shown, ask again.
-            Err(_) => match target.try_with_untracked(|held| held.clone()).flatten() {
-                Some(Ok(shown)) => shown,
-                _ => return,
-            },
-        };
     }
 }
 
@@ -377,21 +240,6 @@ fn gather(s: Study, id: &str, article: Held<PlaceArticle>, scene: Held<PlaceScen
         let start = |update| start_scene(&place, &book, chapter, &translation, update);
         follow(scene, read, start, ask).await;
     });
-}
-
-/// "Uložené 17. 12. 2026 · model …", the device's own date.
-fn stored_line(view: &StoryView<PlaceArticle>) -> Option<String> {
-    let ready_at = view.ready_at.as_deref()?;
-    let date = js_sys::Date::new(&JsValue::from_str(ready_at));
-    if date.get_time().is_nan() {
-        return None;
-    }
-    Some(stored_label(
-        date.get_date(),
-        date.get_month() + 1,
-        date.get_full_year() as i32,
-        view.model.as_deref(),
-    ))
 }
 
 fn table_photos(detail: &PlaceDetail) -> Vec<ArticlePhoto> {
@@ -541,7 +389,7 @@ fn detail_view(s: Study, id: String, detail: &PlaceDetail) -> impl IntoView {
         everything,
         questions,
     };
-    restore_sheet(s, parts, move || {
+    parts.restore(s, move || {
         article.with(Option::is_some) && scene.with(Option::is_some) && questions.settled()
     });
     let open = Callback::new(move |link: TextLink| {
@@ -550,7 +398,7 @@ fn detail_view(s: Study, id: String, detail: &PlaceDetail) -> impl IntoView {
             link.verse,
             link.verse_end.unwrap_or(link.verse),
         );
-        open_verse(s, parts, &link.book_code, at);
+        open_verse(s, parts.left(), &link.book_code, at);
     });
     let state = Signal::derive(move || {
         article.with(|held| match held {

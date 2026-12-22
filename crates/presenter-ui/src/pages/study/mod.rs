@@ -25,6 +25,8 @@ mod markup_view;
 mod menu;
 mod nav;
 mod passages;
+mod person_sheet;
+mod person_tree;
 mod photo_viewer;
 mod place_article;
 mod place_questions;
@@ -44,6 +46,8 @@ mod sermon_secondary;
 mod sermon_undo;
 mod sermons;
 mod sheet;
+mod sheet_left;
+mod sheet_story;
 mod strongs_view;
 mod swipe;
 mod talk_summary;
@@ -84,7 +88,8 @@ use folder_view::FolderView;
 use header::StudyHeader;
 use history::HistorySheet;
 use menu::MenuSheet;
-use place_sheet::{PlaceSheet, SheetLeft};
+use person_sheet::PersonSheet;
+use place_sheet::PlaceSheet;
 use plan::{PlanState, PlanView};
 use reader::{ChapterBar, Reader};
 use results::{fetch_search, SearchResults};
@@ -94,6 +99,7 @@ use sermon_pane::SermonPane;
 use sermon_preview::PreviewSheet;
 use sermon_reorder::ReorderSheet;
 use sermons::SermonListView;
+use sheet_left::SheetLeft;
 use strongs_view::{Occurrences, StrongsView};
 use talk_summary::TalkSummaryView;
 use verse_actions::VerseActionsSheet;
@@ -243,7 +249,7 @@ struct Study {
     scroll_plan: StoredValue<ScrollPlan>,
     /// Scroll offsets by browser history index, for Back.
     offsets: StoredValue<HashMap<usize, i32>>,
-    /// How a place sheet was left for a passage, by browser history index.
+    /// How a sheet was left for a passage or a person it names, by browser history index.
     sheets_left: StoredValue<HashMap<usize, SheetLeft>>,
     scroller: NodeRef<Main>,
     /// The Bible read aloud (#1051).
@@ -758,6 +764,7 @@ pub fn StudyPage() -> impl IntoView {
         Some(StudySheet::CrossRefs) => view! { <CrossRefSheet s=s /> }.into_any(),
         Some(StudySheet::Word) => view! { <WordSheet s=s /> }.into_any(),
         Some(StudySheet::Place(number)) => view! { <PlaceSheet s=s number=number /> }.into_any(),
+        Some(StudySheet::Person(id)) => view! { <PersonSheet s=s id=id /> }.into_any(),
         Some(StudySheet::Listen) => view! { <ListenSheet s=s /> }.into_any(),
         Some(StudySheet::Bookmarks(folder)) => {
             view! { <BookmarksSheet s=s folder=folder /> }.into_any()

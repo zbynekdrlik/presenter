@@ -3,6 +3,7 @@ mod canonical;
 pub mod chronology;
 pub mod kjv_numbering;
 pub mod markup;
+pub mod people;
 pub mod place_story;
 #[cfg(test)]
 mod place_story_tests;

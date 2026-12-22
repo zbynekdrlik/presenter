@@ -8,7 +8,7 @@ use presenter_core::bible::canonical_book_by_code;
 use presenter_core::bible::place_story::{
     article_messages, article_schema, article_sources, parse_article, ArticleSource, PlaceArticle,
 };
-use presenter_core::bible::places::{parse_place_verse, PlaceRecord};
+use presenter_core::bible::places::{parse_place_verse, PlaceRecord, PlaceVerse};
 
 use super::{media, PlaceStories};
 use crate::ai::client::{call_structured_with_tools, CallLimits, ChatCompletionResponse};
@@ -36,10 +36,11 @@ pub(crate) fn web_search_tool(results: u32, uses: u32) -> serde_json::Value {
 
 /// Where the place is mentioned, as `Matthew 4:13` (references only).
 pub(crate) fn references(place: &PlaceRecord) -> Vec<String> {
-    place
-        .verses
-        .iter()
-        .filter_map(|raw| parse_place_verse(raw))
+    english_references(place.verses.iter().filter_map(|raw| parse_place_verse(raw)))
+}
+
+pub(crate) fn english_references(verses: impl Iterator<Item = PlaceVerse>) -> Vec<String> {
+    verses
         .take(MAX_REFERENCES)
         .map(|verse| {
             let book = canonical_book_by_code(&verse.book_code)

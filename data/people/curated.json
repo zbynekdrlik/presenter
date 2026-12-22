@@ -1,0 +1,667 @@
+{
+ "names": {
+  "israel-gen-25-26": "Jákob",
+  "elisha-1ki-19-16": "Elizeus",
+  "judas-mat-10-4": "Judáš Iškariotský",
+  "zeruiah-1sa-26-6": "Cerúja",
+  "heth-gen-10-15": "Chét",
+  "vashti-est-1-9": "Vaští",
+  "jephunneh-num-13-6": "Jefunne",
+  "methuselah-gen-5-21": "Matuzalem",
+  "artaxerxes-ezr-4-7": "Artaxerxes",
+  "zebedee-mat-4-21": "Zebedeus",
+  "haggith-2sa-3-4": "Chaggit",
+  "john-mat-3-1": "Ján Krstiteľ",
+  "salome-mat-20-20": "Salome",
+  "kishi-1ch-6-44": "Kúšaja",
+  "hori-gen-14-6": "Chóri",
+  "jesus-isa-7-14": "Ježiš Kristus",
+  "pharaoh-1ki-3-1": "faraón",
+  "pharaoh-exo-1-11": "faraón",
+  "pharaoh-exo-3-10": "faraón",
+  "pharaoh-gen-37-36": "faraón",
+  "pharaoh-1ch-4-18": "faraón",
+  "bath-shua-gen-38-2": "Šúova dcéra",
+  "joanna-luk-8-3": "Jana",
+  "raamah-gen-10-7": "Raema",
+  "pallu-gen-46-9": "Pallú",
+  "ahi-1ch-5-15": "Achi",
+  "ahi-1ch-7-34": "Achi",
+  "ahoah-2sa-23-9": "Achóach",
+  "amaziah-1ch-6-45": "Amacja",
+  "aramitess-1ch-7-14": "Aramejka",
+  "baaseiah-1ch-6-40": "Baaseja",
+  "canaanite-woman-gen-46-10": "Kanaánčanka",
+  "chelub-1ch-27-26": "Kelúb",
+  "chelub-1ch-4-11": "Kelúb",
+  "chesed-gen-22-22": "Kesed",
+  "chislon-num-34-21": "Kislón",
+  "ela-1ki-4-18": "Éla",
+  "eunice-2ti-1-5": "Euniké",
+  "gibea-1ch-2-49": "Gibea",
+  "haggiah-1ch-6-30": "Chaggija",
+  "hammelech-jer-36-26": "Melech",
+  "harum-1ch-4-8": "Hárum",
+  "hizkiah-1ch-3-23": "Chizkija",
+  "huge-man-2sa-21-20": "obrovský muž z Gátu",
+  "izhar-1ch-4-7": "Jecóchar",
+  "jehu-1ch-4-35": "Jéhu",
+  "jehudijah-1ch-4-18": "židovská manželka",
+  "jehuel-2ch-29-14": "Jechíel",
+  "jerusalem-wives-2sa-5-13": "manželky z Jeruzalema",
+  "joed-neh-11-7": "Jóed",
+  "joelah-1ch-12-7": "Joela",
+  "joha-1ch-11-45": "Jócha",
+  "joha-1ch-8-16": "Jócha",
+  "johanan-2ch-28-12": "Jehóchanan",
+  "joshua-luk-3-29": "Jesus",
+  "lael-num-3-24": "Láel",
+  "maacah-gen-22-24": "Maacha",
+  "menna-luk-3-31": "Mena",
+  "moab-gen-19-37a": "Moáb",
+  "nahum-luk-3-25": "Naum",
+  "regem-1ch-2-47": "Regem",
+  "salome-mat-14-6": "Salome",
+  "shear-jashub-isa-7-3": "Šeár Jášub",
+  "shemuel-1ch-7-2": "Samuel",
+  "timaeus-mrk-10-46": "Timaios",
+  "zobebah-1ch-4-8": "Haccóbeba",
+  "nahash-2sa-17-25": "Náchaš"
+ },
+ "stems": {
+  "Gadi": {
+   "seb": [
+    "Gád"
+   ],
+   "roh": [
+    "Gád"
+   ]
+  },
+  "Malchiah": {
+   "seb": [
+    "Malkij"
+   ],
+   "roh": [
+    "Malkiáš"
+   ]
+  },
+  "Jude": {
+   "seb": [
+    "Júd"
+   ],
+   "roh": [
+    "Júd",
+    "Júdas"
+   ]
+  },
+  "James": {
+   "seb": [
+    "Jakub"
+   ],
+   "roh": [
+    "Jakob"
+   ]
+  },
+  "Maher-shalal-hash-baz": {
+   "seb": [
+    "Mahér"
+   ],
+   "roh": [
+    "Maher"
+   ]
+  },
+  "Ephron": {
+   "seb": [
+    "Efrón"
+   ],
+   "roh": [
+    "Efron"
+   ]
+  },
+  "Hur": {
+   "seb": [
+    "Chúr"
+   ],
+   "roh": [
+    "Húr"
+   ]
+  },
+  "Uri": {
+   "seb": [
+    "Úr"
+   ],
+   "roh": [
+    "Úr"
+   ]
+  },
+  "Herodias": {
+   "seb": [
+    "Herodiad"
+   ],
+   "roh": [
+    "Heródiad"
+   ]
+  },
+  "Rizpah": {
+   "seb": [
+    "Ricp"
+   ],
+   "roh": [
+    "Ricp"
+   ]
+  },
+  "Jehoram": {
+   "seb": [
+    "Jóram"
+   ],
+   "roh": [
+    "Jehorám",
+    "Jorám"
+   ]
+  },
+  "Timothy": {
+   "seb": [
+    "Timotej"
+   ],
+   "roh": [
+    "Timote",
+    "Timoteus"
+   ]
+  },
+  "Miriam": {
+   "seb": [
+    "Mirjam"
+   ],
+   "roh": [
+    "Mári",
+    "Mirjam"
+   ]
+  },
+  "Shechem": {
+   "seb": [
+    "Šekem"
+   ],
+   "roh": [
+    "Sichem"
+   ]
+  },
+  "Hezron": {
+   "seb": [
+    "Checrón"
+   ],
+   "roh": [
+    "Checron",
+    "Checrón",
+    "Ezrom"
+   ]
+  },
+  "Jalam": {
+   "seb": [
+    "Jaelám"
+   ],
+   "roh": [
+    "Jalam"
+   ]
+  },
+  "Pallu": {
+   "seb": [
+    "Pallú"
+   ],
+   "roh": [
+    "Fallu",
+    "Fallú"
+   ]
+  },
+  "Hosea": {
+   "seb": [
+    "Ozeáš"
+   ],
+   "roh": [
+    "Hozeáš"
+   ]
+  },
+  "Joanna": {
+   "seb": [
+    "Jan"
+   ],
+   "roh": [
+    "Johann"
+   ]
+  },
+  "Joash": {
+   "seb": [
+    "Jóaš"
+   ],
+   "roh": [
+    "Joas"
+   ]
+  },
+  "Raamah": {
+   "seb": [
+    "Raem"
+   ],
+   "roh": [
+    "Raám"
+   ]
+  }
+ },
+ "notRelated": {
+  "david-rut-4-17": [
+   "nahash-2sa-17-25"
+  ],
+  "nahash-2sa-17-25": [
+   "david-rut-4-17",
+   "jesse-rut-4-17",
+   "eliab-1sa-16-6",
+   "abinadab-1sa-16-8",
+   "shimeah-1sa-16-9",
+   "nethanel-1ch-2-14",
+   "raddai-1ch-2-14",
+   "ozem-1ch-2-15",
+   "elihu-1ch-27-18"
+  ],
+  "jesse-rut-4-17": [
+   "nahash-2sa-17-25"
+  ],
+  "eliab-1sa-16-6": [
+   "nahash-2sa-17-25"
+  ],
+  "abinadab-1sa-16-8": [
+   "nahash-2sa-17-25"
+  ],
+  "shimeah-1sa-16-9": [
+   "nahash-2sa-17-25"
+  ],
+  "nethanel-1ch-2-14": [
+   "nahash-2sa-17-25"
+  ],
+  "raddai-1ch-2-14": [
+   "nahash-2sa-17-25"
+  ],
+  "ozem-1ch-2-15": [
+   "nahash-2sa-17-25"
+  ],
+  "elihu-1ch-27-18": [
+   "nahash-2sa-17-25"
+  ]
+ },
+ "nations": [
+  "israel-gen-25-26",
+  "reuben-gen-29-32",
+  "simeon-gen-29-33",
+  "levi-gen-29-34",
+  "judah-gen-29-35",
+  "dan-gen-30-6",
+  "naphtali-gen-30-8",
+  "gad-gen-30-11",
+  "asher-gen-30-13",
+  "issachar-gen-30-18",
+  "zebulun-gen-30-20",
+  "joseph-gen-30-24",
+  "benjamin-gen-35-18",
+  "ephraim-gen-41-52",
+  "manasseh-gen-41-51",
+  "esau-gen-25-25"
+ ],
+ "ownChapters": [
+  "GEN.",
+  "EXO.1.",
+  "EXO.6.",
+  "EXO.13.",
+  "JOS.24.",
+  "RUT.4.",
+  "1CH.1.",
+  "1CH.2.",
+  "1CH.4.",
+  "1CH.5.",
+  "1CH.6.",
+  "1CH.7.",
+  "1CH.8.",
+  "PSA.105.",
+  "HOS.12.",
+  "MAL.1.",
+  "MAT.1.",
+  "LUK.3.",
+  "JHN.4.",
+  "ACT.7.",
+  "ROM.9.",
+  "HEB."
+ ],
+ "roles": {
+  "King": [
+   "kráľ",
+   "kráľovná"
+  ],
+  "Queen": [
+   "kráľ",
+   "kráľovná"
+  ],
+  "Levite": [
+   "levita",
+   "levitka"
+  ],
+  "Prophet": [
+   "prorok",
+   "prorokyňa"
+  ],
+  "Prophetess": [
+   "prorok",
+   "prorokyňa"
+  ],
+  "Priest": [
+   "kňaz",
+   "kňažka"
+  ],
+  "High Priest": [
+   "veľkňaz",
+   "veľkňaz"
+  ],
+  "Judge": [
+   "sudca",
+   "sudkyňa"
+  ],
+  "Apostle": [
+   "apoštol",
+   "apoštolka"
+  ],
+  "Pharaoh": [
+   "faraón",
+   "faraón"
+  ],
+  "Warrior": [
+   "bojovník",
+   "bojovník"
+  ],
+  "Singer": [
+   "spevák",
+   "speváčka"
+  ],
+  "Emperor": [
+   "vládca ríše",
+   "vládkyňa ríše"
+  ],
+  "Tetrarch": [
+   "tetrarcha",
+   "tetrarcha"
+  ],
+  "Governor": [
+   "miestodržiteľ",
+   "miestodržiteľka"
+  ]
+ },
+ "tribes": {
+  "Tribe of Judah": "z kmeňa Júda",
+  "Tribe of Levi": "z kmeňa Lévi",
+  "Tribe of Benjamin": "z kmeňa Benjamín",
+  "Tribe of Asher": "z kmeňa Ašér",
+  "Tribe of Simeon": "z kmeňa Simeon",
+  "Tribe of Manasseh": "z kmeňa Manasse",
+  "Tribe of Gad": "z kmeňa Gád",
+  "Tribe of Reuben": "z kmeňa Rúben",
+  "Tribe of Ephraim": "z kmeňa Efrajim",
+  "Tribe of Issachar": "z kmeňa Issachár",
+  "Tribe of Naphtali": "z kmeňa Naftali",
+  "Tribe of Zebulun": "z kmeňa Zebulún",
+  "Tribe of Dan": "z kmeňa Dan"
+ },
+ "lived": {
+  "abraham-gen-11-26": [
+   -2166,
+   -1991
+  ],
+  "sarah-gen-11-29": [
+   -2156,
+   -2029
+  ],
+  "isaac-gen-17-19": [
+   -2066,
+   -1886
+  ],
+  "ishmael-gen-16-11": [
+   -2080,
+   -1943
+  ],
+  "israel-gen-25-26": [
+   -2006,
+   -1859
+  ],
+  "joseph-gen-30-24": [
+   -1915,
+   -1805
+  ],
+  "aaron-exo-4-14": [
+   -1529,
+   -1406
+  ],
+  "moses-exo-2-10": [
+   -1526,
+   -1406
+  ],
+  "joshua-exo-17-9": [
+   -1490,
+   -1380
+  ],
+  "david-rut-4-17": [
+   -1040,
+   -970
+  ],
+  "jesus-isa-7-14": [
+   -5,
+   30
+  ],
+  "john-mat-3-1": [
+   -5,
+   29
+  ]
+ },
+ "unnamed": {
+  "wife": "nemenovaná manželka",
+  "daughter": "nemenovaná dcéra",
+  "daughter1": "nemenovaná dcéra",
+  "daughter2": "nemenovaná dcéra",
+  "father": "nemenovaný otec",
+  "husband": "nemenovaný manžel",
+  "motherinlaw": "nemenovaná svokra",
+  "sister": "nemenovaná sestra",
+  "son": "nemenovaný syn",
+  "unnamed": "nemenovaný"
+ },
+ "reigned": {
+  "saul-1sa-9-2": [
+   -1050,
+   -1010
+  ],
+  "solomon-2sa-5-14": [
+   -970,
+   -931
+  ],
+  "rehoboam-1ki-11-43": [
+   -931,
+   -913
+  ],
+  "abijah-1ki-14-31": [
+   -913,
+   -911
+  ],
+  "asa-1ki-15-8": [
+   -911,
+   -870
+  ],
+  "jehoshaphat-1ki-15-24": [
+   -872,
+   -848
+  ],
+  "jehoram-1ki-22-50": [
+   -853,
+   -841
+  ],
+  "ahaziah-2ki-8-24": [
+   -841,
+   -841
+  ],
+  "athaliah-2ki-8-26": [
+   -841,
+   -835
+  ],
+  "joash-2ki-11-2": [
+   -835,
+   -796
+  ],
+  "amaziah-2ki-12-21": [
+   -796,
+   -767
+  ],
+  "uzziah-2ki-14-21": [
+   -792,
+   -740
+  ],
+  "jotham-2ki-15-5": [
+   -750,
+   -732
+  ],
+  "ahaz-2ki-15-38": [
+   -735,
+   -715
+  ],
+  "hezekiah-2ki-16-20": [
+   -715,
+   -686
+  ],
+  "manasseh-2ki-20-21": [
+   -697,
+   -642
+  ],
+  "amon-2ki-21-18": [
+   -642,
+   -640
+  ],
+  "josiah-1ki-13-2": [
+   -640,
+   -609
+  ],
+  "jehoahaz-2ki-23-30": [
+   -609,
+   -609
+  ],
+  "jehoiakim-2ki-23-34": [
+   -609,
+   -598
+  ],
+  "jehoiachin-2ki-24-6": [
+   -598,
+   -597
+  ],
+  "zedekiah-2ki-24-17": [
+   -597,
+   -586
+  ],
+  "jeroboam-1ki-11-26": [
+   -931,
+   -910
+  ],
+  "nadab-1ki-14-20": [
+   -910,
+   -909
+  ],
+  "baasha-1ki-15-16": [
+   -909,
+   -886
+  ],
+  "elah-1ki-16-6": [
+   -886,
+   -885
+  ],
+  "omri-1ki-16-16": [
+   -885,
+   -874
+  ],
+  "ahab-1ki-16-28": [
+   -874,
+   -853
+  ],
+  "ahaziah-1ki-22-40": [
+   -853,
+   -852
+  ],
+  "joram-2ki-1-17": [
+   -852,
+   -841
+  ],
+  "jehu-1ki-19-16": [
+   -841,
+   -814
+  ],
+  "jehoahaz-2ki-10-35": [
+   -814,
+   -798
+  ],
+  "joash-2ki-13-9": [
+   -798,
+   -782
+  ],
+  "jeroboam-2ki-13-13": [
+   -793,
+   -753
+  ],
+  "zechariah-2ki-14-29": [
+   -753,
+   -753
+  ],
+  "shallum-2ki-15-10": [
+   -752,
+   -752
+  ],
+  "menahem-2ki-15-14": [
+   -752,
+   -742
+  ],
+  "pekahiah-2ki-15-22": [
+   -742,
+   -740
+  ],
+  "pekah-2ki-15-25": [
+   -752,
+   -732
+  ],
+  "hoshea-2ki-15-30": [
+   -732,
+   -722
+  ],
+  "nebuchadnezzar-2ki-24-1": [
+   -605,
+   -562
+  ],
+  "sennacherib-2ki-18-13": [
+   -705,
+   -681
+  ],
+  "esarhaddon-2ki-19-37": [
+   -681,
+   -669
+  ],
+  "darius-ezr-4-5": [
+   -522,
+   -486
+  ],
+  "ahasuerus-ezr-4-6": [
+   -486,
+   -465
+  ],
+  "artaxerxes-ezr-4-7": [
+   -464,
+   -423
+  ],
+  "herod-mat-2-1": [
+   -37,
+   -4
+  ],
+  "herod-mat-14-1": [
+   -4,
+   39
+  ],
+  "herod-act-12-1": [
+   37,
+   44
+  ]
+ }
+}

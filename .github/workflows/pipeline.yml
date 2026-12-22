@@ -566,6 +566,12 @@ jobs:
           set -euo pipefail
           python3 -m unittest discover -s scripts/dev -p 'test_gen_study_places.py' -v
 
+      # People and family trees (#1102), offline.
+      - name: Test the study people generator (#1102)
+        run: |
+          set -euo pipefail
+          python3 -m unittest discover -s scripts/dev -p 'test_gen_study_people.py' -v
+
       # Self-test for the no-panic gate (quality-check.sh section 10 ->
       # scripts/dev/no_panic_check.py). The gate's old rg pattern did not parse, so
       # it never fired and CLAUDE.md's "no unwrap/expect/panic in production code"
@@ -855,6 +861,13 @@ jobs:
         run: |
           set -euo pipefail
           python3 scripts/dev/gen_study_places.py --check
+
+      # #1102: the same for the people and their family trees (STEPBible TIPNR).
+      - name: Check generated study people table (#1102)
+        if: matrix.shard == '1/5'
+        run: |
+          set -euo pipefail
+          python3 scripts/dev/gen_study_people.py --check
 
       - name: Install GStreamer runtime libraries
         # apt is ~1 min; a stalled mirror hung release v0.4.310 for 60 min.

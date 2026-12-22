@@ -7,11 +7,13 @@ use leptos::prelude::*;
 use presenter_core::bible::{MarkupSegment, SegmentKind};
 use wasm_bindgen::JsCast;
 
-use super::{place_sheet, word_sheet, Study};
+use super::{person_sheet, place_sheet, word_sheet, Study};
 use crate::state::session;
 use crate::state::study::{place_number, StudyVerse};
+use crate::state::study_people::PersonId;
 use crate::state::study_places::{place_pieces, PlacePiece};
 use crate::state::study_word::{WordPlace, KEY_NUMBERS};
+use presenter_core::bible::people::PersonMention;
 use presenter_core::bible::places::PlaceMention;
 
 const WORD: &str = "[data-role=\"study-word\"]";
@@ -54,19 +56,22 @@ fn text_selected() -> bool {
         .is_some_and(|selection| !selection.is_collapsed())
 }
 
-/// A verse's place names (#1048) and the place whose sheet is open.
+/// A verse's place names (#1048), the people it names (#1102), and those
+/// whose sheet is open.
 #[derive(Clone, Copy)]
 struct Marks<'a> {
     places: &'a [PlaceMention],
+    people: &'a [PersonMention],
     open: Memo<Option<u32>>,
+    open_person: Memo<Option<PersonId>>,
 }
 
-/// `text` with every place name a dotted, tappable span.
+/// `text` with every name of a place or a person a dotted, tappable span.
 fn marked(text: &str, marks: Marks<'_>) -> AnyView {
-    if marks.places.is_empty() {
+    if marks.places.is_empty() && marks.people.is_empty() {
         return text.to_string().into_any();
     }
-    place_pieces(text, marks.places)
+    place_pieces(text, marks.places, marks.people)
         .into_iter()
         .map(|piece| match piece {
             PlacePiece::Text(text) => text.to_string().into_any(),
@@ -83,6 +88,23 @@ fn marked(text: &str, marks: Marks<'_>) -> AnyView {
                         data-active=move || {
                             (number.is_some() && open.get() == number).then_some("true")
                         }
+                    >
+                        {word.to_string()}
+                    </span>
+                }
+                .into_any()
+            }
+            PlacePiece::Person { word, id } => {
+                let own = PersonId::parse(id);
+                let open = marks.open_person;
+                view! {
+                    <span
+                        class="study-bperson"
+                        data-role="bible-person"
+                        data-person=id.to_string()
+                        role="button"
+                        tabindex="0"
+                        data-active=move || (own.is_some() && open.get() == own).then_some("true")
                     >
                         {word.to_string()}
                     </span>
@@ -217,13 +239,16 @@ pub(super) fn VerseBody(
         })
         .collect_view();
     let text = verse.text;
-    let places = verse.places;
+    let (places, people) = (verse.places, verse.people);
     let open = place_sheet::open_place(s);
+    let open_person = person_sheet::open_person(s);
     // A verse renders again when the chip turns: one closure per verse.
     let line = move || {
         let marks = Marks {
             places: &places,
+            people: &people,
             open,
+            open_person,
         };
         if segments.is_empty() {
             return marked(&text, marks);
@@ -246,6 +271,11 @@ pub(super) fn VerseBody(
             place_sheet::open(s, number);
             return;
         }
+        if let Some(person) = person_sheet::tapped_person(&ev) {
+            ev.stop_propagation();
+            person_sheet::open(s, person);
+            return;
+        }
         let word = tapped_word(s, &ev);
         if let Some(on_tap) = on_tap {
             on_tap.run(word.is_some());
@@ -262,6 +292,11 @@ pub(super) fn VerseBody(
         if let Some(number) = place_sheet::tapped_place(&ev) {
             ev.prevent_default();
             place_sheet::open(s, number);
+            return;
+        }
+        if let Some(person) = person_sheet::tapped_person(&ev) {
+            ev.prevent_default();
+            person_sheet::open(s, person);
             return;
         }
         if let Some(word) = tapped_word(s, &ev) {

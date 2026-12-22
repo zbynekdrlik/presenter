@@ -76,7 +76,7 @@ struct ArticleView {
     links: ArticleLinks,
 }
 
-pub(super) async fn numbering(
+pub(in super::super) async fn numbering(
     state: &AppState,
     translation: Option<&str>,
 ) -> Result<Option<std::sync::Arc<Numbering>>, AppError> {
@@ -107,7 +107,7 @@ pub(super) fn place(
     study_places::place(id).ok_or_else(|| AppError::not_found("Miesto neexistuje"))
 }
 
-pub(super) fn refusal(err: anyhow::Error) -> AppError {
+pub(in super::super) fn refusal(err: anyhow::Error) -> AppError {
     match err.downcast_ref::<StoryRefusal>() {
         Some(refusal @ StoryRefusal::Off) => {
             AppError::new(StatusCode::CONFLICT, anyhow::anyhow!(refusal.to_string()))
@@ -210,7 +210,7 @@ async fn start_scene(
 }
 
 /// The AI backend, read only where this site makes stories.
-pub(super) async fn ai_settings(
+pub(in super::super) async fn ai_settings(
     state: &AppState,
 ) -> Result<Option<crate::ai::AiSettings>, AppError> {
     if !state.place_stories_enabled() {

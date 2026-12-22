@@ -34,6 +34,7 @@ pub mod study_bookmarks;
 pub mod study_compare;
 pub mod study_field;
 pub mod study_history;
+pub mod study_people;
 pub mod study_place_story;
 pub mod study_places;
 pub mod study_range;
