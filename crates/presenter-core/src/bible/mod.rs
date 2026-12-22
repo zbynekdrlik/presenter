@@ -1,5 +1,6 @@
 mod book_scope;
 mod canonical;
+pub mod chronology;
 pub mod kjv_numbering;
 pub mod markup;
 pub mod place_story;
@@ -14,6 +15,7 @@ pub mod search;
 mod search_order;
 pub mod sermon;
 mod study_sources;
+pub mod text_refs;
 mod translation;
 pub mod wall_order;
 pub mod wall_tap;
