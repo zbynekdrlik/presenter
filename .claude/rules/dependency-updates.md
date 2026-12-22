@@ -33,3 +33,6 @@ paths:
   insert the new `[[package]]` entry (name, version, source, checksum, dependencies copied from the
   resolved diff) and its name in the consumer's `dependencies`, then prove it with
   `cargo metadata --format-version 1 --offline --locked > /dev/null` (fails if the lock is incomplete).
+- **chrono is ignored as unmaintained (RUSTSEC-2026-0543, #972); no vulnerability.** gst-plugin-rtp / -webrtc
+  0.15 and sea-orm / sqlx hold it, our own date code uses it too. When you bump one of those, look whether the new
+  version still depends on chrono; once the last one lets go, move our code to `jiff` and drop both ignores.
