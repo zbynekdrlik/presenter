@@ -43,6 +43,7 @@ mod tests {
         for caption in [
             "well at El Jib",
             "Tel Dan",
+            "Ur",
             "Die List der Gibeoniter",
             "Entrance to the Tel Dan Nature Reserve, 1 km in north direction from Kibbutz Dan.",
             "main staircase to Hezekiah's Tunnel המדרגות היורדות",
@@ -63,6 +64,9 @@ mod tests {
             "P1080405",
             "IMG_5895.JPG",
             "DSC 0042",
+            "DJI_0042",
+            "Foto 12",
+            "This is a photo of a cultural heritage monument in Jordan, number 42",
             "שמורת טבע מקסימה עם 2 מסלולים",
         ] {
             assert_eq!(photo_caption(caption), None, "{caption}");

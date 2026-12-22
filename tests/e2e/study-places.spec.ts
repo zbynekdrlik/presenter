@@ -200,6 +200,13 @@ test("desktop: arrows and keys go through the photos, Esc closes them", async ({
   const next = viewer.locator('[data-role="place-photo-next"]');
   await expect(count).toHaveText("2 / 4");
 
+  // The clicked thumbnail must not keep the focus: Enter would open it again.
+  await page.keyboard.press("ArrowRight");
+  await expect(count).toHaveText("3 / 4");
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("ArrowLeft");
+  await expect(count, "Enter does not jump back to the clicked photo").toHaveText("2 / 4");
+
   await next.click();
   await expect(count).toHaveText("3 / 4");
   await prev.click();
@@ -218,6 +225,7 @@ test("desktop: arrows and keys go through the photos, Esc closes them", async ({
 
   await page.keyboard.press("Escape");
   await expect(viewer).toHaveCount(0);
+  await expect(sheet(page).locator('[data-role="place-photo"]').nth(1)).toBeFocused();
   await expect(sheet(page)).toHaveAttribute("data-state", "ready");
   await finish(opened);
 });
