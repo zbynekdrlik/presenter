@@ -317,5 +317,4 @@ impl PeopleIndex {
 }
 
 #[cfg(test)]
-#[path = "people_tests.rs"]
 mod tests;

@@ -1,6 +1,6 @@
 use super::*;
 
-const COMMITTED: &str = include_str!("../../../../data/people/people.json");
+const COMMITTED: &str = include_str!("../../../../../data/people/people.json");
 
 fn index() -> PeopleIndex {
     PeopleIndex::parse(COMMITTED).expect("data/people/people.json parses")
