@@ -11,8 +11,8 @@ const BOILERPLATE: [&str; 5] = [
 ];
 
 /// What cameras and phones call their files.
-const FILE_WORDS: [&str; 10] = [
-    "img", "dsc", "dscn", "dscf", "dji", "pict", "foto", "jpg", "jpeg", "png",
+const FILE_WORDS: [&str; 12] = [
+    "img", "dsc", "dscn", "dscf", "dji", "pict", "foto", "mg", "wp", "jpg", "jpeg", "png",
 ];
 
 /// The caption worth showing under a photo: `None` for boilerplate, a file

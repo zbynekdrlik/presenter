@@ -214,6 +214,7 @@ fn PhotoViewer(
             class="study-viewer"
             data-role="place-photo-viewer"
             role="dialog"
+            aria-modal="true"
             aria-label="Fotky"
             tabindex="-1"
             node_ref=viewer
