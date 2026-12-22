@@ -2562,6 +2562,76 @@ body[data-shell="phone"] .study-scopes .study-chip {
   line-height: 1.5;
 }
 
+/* The reader's own question (#1101). 16 px: a smaller field makes iOS zoom. */
+.study-ask__form {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+
+.study-ask__text {
+  box-sizing: border-box;
+  width: 100%;
+  margin: 0 0 8px;
+  padding: 10px 12px;
+  border: 1px solid #475569;
+  border-radius: 10px;
+  background: #0f172a;
+  color: #f1f5f9;
+  font: inherit;
+  font-size: 16px;
+  resize: vertical;
+}
+
+.study-ask__form .study-button:disabled {
+  background: #334155;
+  color: #a8b5c7;
+}
+
+.study-place__article .study-ask__moved {
+  margin: 10px 0 0;
+  color: #5eead4;
+}
+
+.study-ask__card .study-place__ai,
+.study-place__added .study-place__ai {
+  margin-top: 10px;
+}
+
+.study-ask__card {
+  margin-top: 12px;
+  padding: 12px;
+  border-radius: 12px;
+  background: #0f172a;
+}
+
+.study-ask__card .study-ask__question {
+  margin: 0 0 6px;
+  color: #fbbf77;
+  font-weight: 600;
+}
+
+.study-ask__buttons {
+  display: flex;
+  flex-wrap: wrap;
+  margin: 6px -4px -4px 0;
+}
+
+.study-ask__buttons .study-button {
+  margin: 4px 8px 4px 0;
+}
+
+.study-place__plain {
+  min-height: 32px;
+  padding: 4px 6px;
+  border: 0;
+  background: none;
+  color: #93c5fd;
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
 .study-place__sources {
   margin: 6px 0 0;
   padding-left: 20px;

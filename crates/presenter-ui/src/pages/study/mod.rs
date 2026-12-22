@@ -27,6 +27,7 @@ mod nav;
 mod passages;
 mod photo_viewer;
 mod place_article;
+mod place_questions;
 mod place_sheet;
 mod plan;
 mod reader;

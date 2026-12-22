@@ -167,6 +167,19 @@ impl AppState {
         if !mode.starts_integrations() {
             return;
         }
+        match self
+            .repository()
+            .fail_running_place_questions(CUT_OFF)
+            .await
+        {
+            Ok(0) => {}
+            Ok(count) => {
+                tracing::warn!(target: "presenter::study::places", count, "place questions cut off by a restart")
+            }
+            Err(err) => {
+                tracing::warn!(target: "presenter::study::places", ?err, "cut-off place questions not closed")
+            }
+        }
         match self.repository().fail_running_place_stories(CUT_OFF).await {
             Ok(0) => {}
             Ok(count) => {
@@ -210,14 +223,7 @@ impl AppState {
             Some(settings) if self.place_stories_enabled() => settings,
             _ => return Err(StoryRefusal::Off.into()),
         };
-        let used = self
-            .repository()
-            .count_place_ai_calls_since(super::talk_summary::local_midnight())
-            .await?;
-        if used >= u64::from(stories.config.daily_max) {
-            tracing::warn!(target: "presenter::study::places", key = %text, used, "daily cap reached");
-            return Err(StoryRefusal::DailyCap(stories.config.daily_max).into());
-        }
+        self.within_daily_cap().await?;
         // Live BEFORE the row says running: a read in between never sees a
         // cut-off job (the guard lets go if the writes fail).
         let guard = stories.hold(&text);
@@ -227,6 +233,20 @@ impl AppState {
         let state = self.clone();
         tokio::spawn(async move { state.run_place_story(request, settings, guard).await });
         Ok(self.present_story(Some(row)))
+    }
+
+    /// One more paid call fits into the day (stories and questions together).
+    pub(super) async fn within_daily_cap(&self) -> anyhow::Result<()> {
+        let daily_max = self.bible.stories.config.daily_max;
+        let used = self
+            .repository()
+            .count_place_ai_calls_since(super::talk_summary::local_midnight())
+            .await?;
+        if used >= u64::from(daily_max) {
+            tracing::warn!(target: "presenter::study::places", used, "daily cap reached");
+            return Err(StoryRefusal::DailyCap(daily_max).into());
+        }
+        Ok(())
     }
 
     /// The sync peer's stored copy, kept with its model and date.

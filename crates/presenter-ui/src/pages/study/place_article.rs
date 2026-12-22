@@ -4,7 +4,7 @@
 //! leave it.
 
 use leptos::prelude::*;
-use presenter_core::bible::place_story::{ArticleVideo, PlaceArticle};
+use presenter_core::bible::place_story::{ArticleSource, ArticleVideo, PlaceArticle};
 use presenter_core::bible::text_refs::{link_pieces, ArticleLinks, LinkPiece, TextLink};
 
 use crate::api::study::StoryView;
@@ -88,7 +88,11 @@ fn linked(
         .collect_view()
 }
 
-fn paragraphs(text: &str, links: &[TextLink], open: Callback<TextLink>) -> impl IntoView {
+pub(super) fn paragraphs(
+    text: &str,
+    links: &[TextLink],
+    open: Callback<TextLink>,
+) -> impl IntoView {
     let mut from = 0;
     text.split("\n\n")
         .map(|part| {
@@ -105,10 +109,36 @@ fn paragraphs(text: &str, links: &[TextLink], open: Callback<TextLink>) -> impl 
 /// heading of its own under it (live on SNV, 18.12.2026: "O mieste" twice).
 const LABEL: &str = "O mieste";
 
+/// The numbered web sources of an AI text; `role` marks their links.
+pub(super) fn sources_view(sources: &[ArticleSource], role: &'static str) -> impl IntoView {
+    (!sources.is_empty()).then(|| {
+        let items = sources
+            .iter()
+            .map(|source| {
+                let title = if source.title.is_empty() {
+                    source.url.clone()
+                } else {
+                    source.title.clone()
+                };
+                view! {
+                    <li>
+                        <a href=source.url.clone() target="_blank" rel="noopener" data-role=role>
+                            {title}
+                        </a>
+                        {format!(" · {}", source.site)}
+                    </li>
+                }
+            })
+            .collect_view();
+        view! { <ol class="study-place__sources">{items}</ol> }
+    })
+}
+
 fn article_body(
     article: &PlaceArticle,
     links: &ArticleLinks,
     open: Callback<TextLink>,
+    added: AnyView,
 ) -> impl IntoView {
     let of = |list: &'_ [Vec<TextLink>], at: usize| list.get(at).cloned().unwrap_or_default();
     let sections = article
@@ -147,29 +177,12 @@ fn article_body(
     } else {
         "\u{2726} Pripravila AI z webových zdrojov · môže obsahovať chyby"
     };
-    let sources = (!article.sources.is_empty()).then(|| {
-        let items = article
-            .sources
-            .iter()
-            .map(|source| {
-                let title = if source.title.is_empty() { source.url.clone() } else { source.title.clone() };
-                view! {
-                    <li>
-                        <a href=source.url.clone() target="_blank" rel="noopener" data-role="place-article-source">
-                            {title}
-                        </a>
-                        {format!(" · {}", source.site)}
-                    </li>
-                }
-            })
-            .collect_view();
-        view! { <ol class="study-place__sources">{items}</ol> }
-    });
     view! {
         {sections}
+        {added}
         {news}
         <p class="study-place__ai" data-role="place-article-ai-note">{note}</p>
-        {sources}
+        {sources_view(&article.sources, "place-article-source")}
     }
 }
 
@@ -181,7 +194,11 @@ pub(super) fn PlaceArticleView(
     retry: Callback<()>,
     /// A Bible reference of the text was tapped.
     open: Callback<TextLink>,
+    /// The answers added to the information (#1101), shown with the text.
+    #[prop(into)]
+    added: ViewFn,
 ) -> impl IntoView {
+    let added_alone = added.clone();
     let body = move || {
         state.with(|held| match held {
             ArticleState::Asking => gathering().into_any(),
@@ -196,7 +213,7 @@ pub(super) fn PlaceArticleView(
                                 </p>
                             }
                         });
-                    view! { {failed_update} {article_body(article, &view.links, open)} }.into_any()
+                    view! { {failed_update} {article_body(article, &view.links, open, added.run())} }.into_any()
                 }
                 (None, "off") => view! {
                     <p class="study-sheet__hint" data-role="place-article-off">
@@ -210,6 +227,9 @@ pub(super) fn PlaceArticleView(
             ArticleState::Failed(message) => failed(message.clone(), retry).into_any(),
         })
     };
+    // No article (not made, failed): the added answers stay readable.
+    let without_article = Memo::new(move |_| state.with(|held| held.article().is_none()));
+    let alone = move || without_article.get().then(|| added_alone.run());
     view! {
         <section
             class="study-place__section study-place__article"
@@ -218,6 +238,7 @@ pub(super) fn PlaceArticleView(
         >
             <h3 class="study-place__label">{LABEL}</h3>
             {body}
+            {alone}
         </section>
     }
 }

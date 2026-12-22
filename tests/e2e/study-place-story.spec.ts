@@ -66,6 +66,30 @@ function article(): unknown {
   };
 }
 
+let questionsAsked = 0;
+
+function answer(): unknown {
+  const content = {
+    heading: "Správa mesta",
+    text: "Mesto spravovali Filištínci.\n\nDávid im ho vzal (2 Sam 8:1).",
+  };
+  return {
+    choices: [
+      {
+        message: {
+          role: "assistant",
+          content: JSON.stringify(content),
+          annotations: [
+            { type: "url_citation", url_citation: { url: "https://answers.example/meteg", title: "Kto vládol" } },
+          ],
+        },
+        finish_reason: "stop",
+      },
+    ],
+    usage: { prompt_tokens: 10, completion_tokens: 20, total_tokens: 30 },
+  };
+}
+
 function scene(): unknown {
   const content = {
     era: { title: "Dávidovo kráľovstvo", years: "okolo 1000 pred Kr.", summary: "Dávid porazil susedov." },
@@ -110,6 +134,11 @@ test.beforeAll(async ({}, testInfo) => {
       if (req.method !== "POST" || !req.url?.endsWith("/chat/completions")) {
         res.writeHead(404);
         res.end();
+        return;
+      }
+      if (raw.includes("bible_place_answer")) {
+        questionsAsked += 1;
+        setTimeout(() => json(res, answer()), 1500);
         return;
       }
       const kind = raw.includes("bible_era_scene") ? "scene" : "article";
@@ -262,6 +291,48 @@ test("phone: a verse in the article opens it for reading, Back returns to the sh
   await page.goBack();
   await expect(sheet(page)).toHaveCount(0);
   await expectChapter(page, "slk-seb:2SA.8");
+  await finish(opened);
+});
+
+// #1101, owner 22.12.2026: a question to the AI, then "zapracovať do informácií o mieste".
+test("phone: a question about the place is answered and put into its information", async ({ browser }) => {
+  const asked: string[] = [];
+  const opened = await openStudy(browser, baseURL, PHONE_390, SEB_2SA_8, "slk-seb:2SA.8", async (page) => {
+    await serveMapAndMedia(page, asked);
+  });
+  const { page } = opened;
+  const before = questionsAsked;
+  await mark(page).tap();
+  await expect(role(page, "place-article")).toHaveAttribute("data-article-state", "ready");
+  const send = role(page, "place-question-ask");
+  await expect(send).toBeDisabled();
+  await role(page, "place-question-text").fill("Kto tu vládol?");
+  await send.tap();
+  const card = role(page, "place-question");
+  await expect(card).toHaveAttribute("data-question-state", "running");
+  await expect(role(page, "place-question-text")).toHaveValue("");
+  await expect(card).toHaveAttribute("data-question-state", "ready", { timeout: 20_000 });
+  await expect(card.locator("h4")).toHaveText("Správa mesta");
+  await expect(card.locator('[data-role="place-text-ref"]')).toHaveText("2 Sam 8:1");
+  await expect(role(page, "place-question-source")).toHaveAttribute("href", "https://answers.example/meteg");
+
+  await role(page, "place-question-keep").tap();
+  await expect(card).toHaveCount(0);
+  await expect(role(page, "place-question-moved")).toBeVisible();
+  const added = role(page, "place-article").locator('[data-role="place-added"]');
+  await expect(added).toContainText("Mesto spravovali Filištínci.");
+  await expect(added).toContainText("Doplnila AI na otázku: Kto tu vládol?");
+
+  // Stored: a new visit has it, and nothing was asked again.
+  await page.reload();
+  await expect(added).toContainText("Mesto spravovali Filištínci.");
+  expect(questionsAsked).toBe(before + 1);
+
+  await role(page, "place-added-remove").tap();
+  await expect(added).toHaveCount(0);
+  await expect(card).toHaveAttribute("data-question-state", "ready");
+  await role(page, "place-question-drop").tap();
+  await expect(card).toHaveCount(0);
   await finish(opened);
 });
 

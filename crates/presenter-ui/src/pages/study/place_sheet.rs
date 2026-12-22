@@ -19,6 +19,7 @@ use wasm_bindgen::{JsCast, JsValue};
 use super::era_map::{EraMap, EraPlace};
 use super::photo_viewer::PhotoStrip;
 use super::place_article::{ArticleState, PlaceArticleView, PlaceVideos};
+use super::place_questions::{added_view, PlaceQuestions, Questions};
 use super::scroll::ScrollPlan;
 use super::sheet::Sheet;
 use super::{nav, reader, study_error, Study};
@@ -518,8 +519,13 @@ fn detail_view(s: Study, id: String, detail: &PlaceDetail) -> impl IntoView {
     let article: Held<PlaceArticle> = RwSignal::new(None);
     let scene: SceneSignal = RwSignal::new(None);
     gather(s, &id, article, scene, Ask::Open);
+    let reader = s
+        .route
+        .with_untracked(|route| route.translation.clone())
+        .unwrap_or_default();
+    let questions = Questions::open(&id, &reader);
     restore_sheet(s, everything, move || {
-        article.with(Option::is_some) && scene.with(Option::is_some)
+        article.with(Option::is_some) && scene.with(Option::is_some) && questions.settled()
     });
     let open = Callback::new(move |link: TextLink| {
         let at = (
@@ -588,7 +594,8 @@ fn detail_view(s: Study, id: String, detail: &PlaceDetail) -> impl IntoView {
             <p class="study-sheet__hint" data-role="place-unknown">"Poloha miesta nie je známa."</p>
         })}
         <PhotoStrip photos=photos />
-        <PlaceArticleView state=state retry=retry open=open />
+        <PlaceArticleView state=state retry=retry open=open added=move || added_view(questions, open) />
+        <PlaceQuestions questions=questions off=Signal::derive(off) open=open />
         <PlaceVideos videos=videos />
         <section class="study-place__section">
             <h3 class="study-place__label">"Vo Biblii"</h3>

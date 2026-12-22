@@ -4,13 +4,13 @@
 
 use std::collections::VecDeque;
 
-use presenter_core::bible::place_story::{PlaceArticle, PlaceScene};
+use presenter_core::bible::place_story::{PlaceArticle, PlaceQuestion, PlaceScene};
 use presenter_core::bible::places::{PlaceFact, PlacePhoto, PlaceVerse};
 use presenter_core::bible::text_refs::ArticleLinks;
 use presenter_core::bible::VerseMarkup;
 use serde::Deserialize;
 
-use super::{get_json_detail, post_json_refusal, ApiError};
+use super::{delete_json_refusal, get_json_detail, post_json_refusal, put_json_refusal, ApiError};
 use crate::state::study::StudyVerse;
 use crate::state::study_word::OCCURRENCES_PAGE;
 
@@ -430,6 +430,49 @@ pub async fn start_article(
         &serde_json::json!({}),
     )
     .await
+}
+
+/// `…/questions` (`one` = `None`) or `…/questions/{one}` (#1101).
+fn questions_path(id: &str, translation: &str, one: Option<i32>) -> String {
+    let one = one.map(|one| format!("/{one}")).unwrap_or_default();
+    format!(
+        "/bible/study/places/{}/questions{one}?translation={}",
+        urlencoding::encode(id),
+        urlencoding::encode(translation)
+    )
+}
+
+/// The place's questions; every change below answers with the new list too.
+pub async fn load_questions(id: &str, translation: &str) -> Result<Vec<PlaceQuestion>, ApiError> {
+    get_json_detail(&questions_path(id, translation, None)).await
+}
+
+pub async fn ask_question(
+    id: &str,
+    translation: &str,
+    question: &str,
+) -> Result<Vec<PlaceQuestion>, ApiError> {
+    let body = serde_json::json!({ "question": question });
+    post_json_refusal(&questions_path(id, translation, None), &body).await
+}
+
+/// Put an answer into the place's information (`kept`) or take it out.
+pub async fn keep_question(
+    id: &str,
+    translation: &str,
+    question: i32,
+    kept: bool,
+) -> Result<Vec<PlaceQuestion>, ApiError> {
+    let body = serde_json::json!({ "kept": kept });
+    put_json_refusal(&questions_path(id, translation, Some(question)), &body).await
+}
+
+pub async fn drop_question(
+    id: &str,
+    translation: &str,
+    question: i32,
+) -> Result<Vec<PlaceQuestion>, ApiError> {
+    delete_json_refusal(&questions_path(id, translation, Some(question))).await
 }
 
 /// The era scene of the chapter being read, in its translation's numbers.
