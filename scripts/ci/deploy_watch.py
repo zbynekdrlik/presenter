@@ -46,6 +46,7 @@ import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
+from collections.abc import Mapping
 from typing import Protocol
 
 
@@ -62,6 +63,10 @@ SITES = (
     Site("SNV", "http://presenter-snv.lan:80/healthz", "Deploy to Production / Deploy SNV"),
     Site("PRBA", "http://100.104.8.125:8081/healthz", "Deploy PRBA / Deploy PRBA"),
 )
+
+# #1103: a site here is deployed (its job's `if:` in deploy.yml) and watched only while this
+# repository variable is "true". SNV has no switch.
+SWITCHES = {"PRBA": "PRBA_DEPLOY"}
 
 DEPLOY_WORKFLOW = "deploy.yml"
 DEPLOY_REF = "main"
@@ -337,6 +342,11 @@ def sync_report(gh: GitHub, site: Site, verdict: Verdict, runs: Runs) -> None:
         gh.comment(issue.number, verdict.message)
 
 
+def sites_on(env: Mapping[str, str]) -> tuple[Site, ...]:
+    """The sites that are not switched off."""
+    return tuple(site for site in SITES if site.name not in SWITCHES or env.get(SWITCHES[site.name]) == "true")
+
+
 def run_watch(
     gh: GitHub,
     main_version: str,
@@ -344,10 +354,11 @@ def run_watch(
     probe_site=probe,
     dry_run: bool = False,
     commit_age_seconds: float = 0,
+    sites: tuple[Site, ...] = SITES,
 ) -> list[Verdict]:
     runs = collect_runs(gh, main_sha, commit_age_seconds)
     decided = []
-    for site in SITES:
+    for site in sites:
         seen = probe_site(site.healthz_url)
         decided.append((site, seen, decide(site, main_version, seen, runs)))
     blockers = [site.name for site, _, verdict in decided if verdict.state in HOLDS_DISPATCH]
@@ -448,7 +459,11 @@ def main(argv: list[str] | None = None) -> int:
     try:
         main_version = read_main_version(args.cargo_toml)
         age = time.time() - args.commit_time
-        run_watch(gh, main_version, args.main_sha, dry_run=args.dry_run, commit_age_seconds=age)
+        sites = sites_on(os.environ)
+        for site in SITES:
+            if site not in sites:
+                print(f"{site.name}: switched off ({SWITCHES[site.name]} is not 'true')")
+        run_watch(gh, main_version, args.main_sha, dry_run=args.dry_run, commit_age_seconds=age, sites=sites)
     except WatchError as err:
         print(f"::error::deploy watch: {err}")
         return 1

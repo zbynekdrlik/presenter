@@ -22,7 +22,7 @@ A verse tapped on the tablet must reach the wall in about 300 ms.
 | Instance | Address | Runs on | Deployed by |
 |---|---|---|---|
 | SNV (production) | http://presenter-snv.lan | its own PC, `presenter.service` | push to `main` |
-| PRBA | https://prba.newlevel.media | dev1 port 8081, `presenter-prba.service` | push to `main` |
+| PRBA | https://prba.newlevel.media | dev1 port 8081, `presenter-prba.service` | **switched off** (#1103); variable `PRBA_DEPLOY` |
 | PP | http://companion-pp.lan | its own PC, `presenter.service` | a GitHub Release |
 | dev | http://dev2.lan:8080 | dev2, `presenter-dev.service` | push to `dev` |
 
@@ -50,10 +50,10 @@ repo's scripts refuse to compile locally unless `PRESENTER_ALLOW_LOCAL_CARGO=1` 
   not higher than the latest GitHub release.
 - After a merge to `main`, merge `main` back into `dev` first. CI stops at once when `dev` is behind.
 - Push to `dev`: `pipeline.yml` runs all checks, the browser tests and the NDI tests, then deploys dev. It
-  takes about 75 minutes. Push to `main`: `deploy.yml` builds and deploys SNV, then PRBA, in about 25.
+  takes about 75 minutes. Push to `main`: `deploy.yml` builds and deploys SNV (and PRBA when it is on) in about 25.
 - **PP is not upgraded with every release** (owner, 5.11.2026). Create a GitHub Release only when the owner
   asks or PP needs a specific fix, and only with a version that has already run on SNV.
-- `deploy-watch.yml` compares SNV and PRBA with `main` every 15 minutes and redeploys or reports.
+- `deploy-watch.yml` compares SNV (and PRBA when it is on) with `main` every 15 minutes and redeploys or reports.
 - Proof of a deploy: `/healthz` returns the new `version` and `channel` (`dev` or `release`), the page footer
   shows the same version, and the changed feature works in a browser on that instance.
 - NDI latency is tested only on demand (`ndi-latency.yml`), because load on dev2 breaks its timing. Run it
