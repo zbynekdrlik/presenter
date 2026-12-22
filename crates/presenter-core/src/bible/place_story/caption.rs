@@ -1,9 +1,36 @@
 //! Which photo captions say something to a reader (#1098).
 
-/// The caption worth showing under a photo.
+/// What Commons descriptions start with when they describe the record, not
+/// the photo: a contest's template, a scanned book, a catalogue line.
+const BOILERPLATE: [&str; 4] = [
+    "This is a photo of a place that is recognized",
+    "Identifier :",
+    "Identifier:",
+    "*",
+];
+
+/// What cameras and phones call their files.
+const FILE_WORDS: [&str; 7] = ["img", "dsc", "dscn", "dscf", "jpg", "jpeg", "png"];
+
+/// The caption worth showing under a photo: `None` for boilerplate, a file
+/// name, and a text without one word in Latin letters. Applied when a photo
+/// is shown, so the stories already stored need no remake.
 #[must_use]
 pub fn photo_caption(raw: &str) -> Option<&str> {
-    Some(raw)
+    let caption = raw.trim();
+    if BOILERPLATE.iter().any(|start| caption.starts_with(start)) {
+        return None;
+    }
+    caption
+        .split(|c: char| !c.is_alphanumeric())
+        .any(is_word)
+        .then_some(caption)
+}
+
+fn is_word(part: &str) -> bool {
+    part.chars().count() >= 3
+        && part.chars().all(|c| c.is_alphabetic() && c < '\u{250}')
+        && !FILE_WORDS.contains(&part.to_ascii_lowercase().as_str())
 }
 
 #[cfg(test)]

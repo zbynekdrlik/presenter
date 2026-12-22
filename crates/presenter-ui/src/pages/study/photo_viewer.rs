@@ -1,14 +1,70 @@
 //! The place sheet's photos (#1089): a strip of large thumbnails and an
-//! in-app full-screen viewer (swipe = scroll-snap, pinch-zoom, caption,
-//! author, licence, one small "zdroj" link). A photo never opens the
+//! in-app full-screen viewer (one finger swipes = scroll-snap, pinch-zoom,
+//! arrows and keys on a computer, caption, author, licence, one small "zdroj"
+//! link). A photo never opens the
 //! Wikimedia page (owner 17.12.2026: "obrázok ktorý keď otvorím tak čistý
 //! bordel").
 
 use leptos::html::Div;
 use leptos::prelude::*;
-use presenter_core::bible::place_story::ArticlePhoto;
+use presenter_core::bible::place_story::{photo_caption, ArticlePhoto};
 use wasm_bindgen::prelude::*;
 use wasm_bindgen::JsCast;
+
+/// The photo the track stands on.
+fn position(track: &web_sys::Element) -> usize {
+    let width = f64::from(track.client_width().max(1));
+    (f64::from(track.scroll_left()) / width).round().max(0.0) as usize
+}
+
+fn go_to(track: &web_sys::Element, at: usize) {
+    track.set_scroll_left(track.client_width() * i32::try_from(at).unwrap_or(0));
+}
+
+/// What a photo is called where only a name fits.
+fn photo_name(at: usize, photo: &ArticlePhoto) -> String {
+    photo_caption(&photo.caption).map_or_else(|| format!("Fotka {}", at + 1), str::to_string)
+}
+
+/// ← → and Esc belong to the open viewer: caught on the way down, so the
+/// page's own keys (a verse back / on) never see them.
+fn install_keys(step: impl Fn(isize) + 'static, open: RwSignal<Option<usize>>) {
+    let window = crate::utils::window::window();
+    let handler =
+        Closure::<dyn Fn(web_sys::KeyboardEvent)>::new(move |ev: web_sys::KeyboardEvent| {
+            if ev.ctrl_key() || ev.meta_key() || ev.alt_key() {
+                return;
+            }
+            match ev.key().as_str() {
+                "ArrowLeft" => step(-1),
+                "ArrowRight" => step(1),
+                "Escape" => open.set(None),
+                _ => return,
+            }
+            ev.prevent_default();
+            ev.stop_propagation();
+        });
+    if window
+        .add_event_listener_with_callback_and_bool(
+            "keydown",
+            handler.as_ref().unchecked_ref(),
+            true,
+        )
+        .is_err()
+    {
+        return;
+    }
+    let held = StoredValue::new_local(Some((window, handler)));
+    on_cleanup(move || {
+        if let Some((window, handler)) = held.try_update_value(Option::take).flatten() {
+            let _ = window.remove_event_listener_with_callback_and_bool(
+                "keydown",
+                handler.as_ref().unchecked_ref(),
+                true,
+            );
+        }
+    });
+}
 
 /// The shown photo follows the swipe: its own listener, removed when the
 /// viewer goes (no `on:scroll`: Leptos leaves its listener on the element,
@@ -16,9 +72,7 @@ use wasm_bindgen::JsCast;
 fn follow_swipe(el: web_sys::Element, shown: RwSignal<usize>) {
     let track = el.clone();
     let handler = Closure::<dyn Fn()>::new(move || {
-        let width = f64::from(track.client_width().max(1));
-        let at = (f64::from(track.scroll_left()) / width).round().max(0.0) as usize;
-        let _ = shown.try_set(at);
+        let _ = shown.try_set(position(&track));
     });
     if el
         .add_event_listener_with_callback("scroll", handler.as_ref().unchecked_ref())
@@ -45,8 +99,7 @@ pub(super) fn PhotoStrip(#[prop(into)] photos: Signal<Vec<ArticlePhoto>>) -> imp
             .into_iter()
             .enumerate()
             .map(|(at, photo)| {
-                let caption = photo.caption.clone();
-                let label = photo.caption.clone();
+                let label = photo_name(at, &photo);
                 view! {
                     <button
                         type="button"
@@ -56,7 +109,6 @@ pub(super) fn PhotoStrip(#[prop(into)] photos: Signal<Vec<ArticlePhoto>>) -> imp
                         on:click=move |_| open.set(Some(at))
                     >
                         <img src=photo.thumb.clone() alt="" loading="lazy" />
-                        <span>{caption}</span>
                     </button>
                 }
             })
@@ -84,18 +136,32 @@ fn PhotoViewer(
     let track = NodeRef::<Div>::new();
     let shown = RwSignal::new(first);
     let total = move || photos.with(Vec::len);
+    let is_last = move || shown.get() + 1 >= total();
     // Start on the tapped photo (after the track has its width).
     Effect::new(move |_| {
         if let Some(track) = track.get() {
-            let width = f64::from(track.client_width());
-            track.set_scroll_left((width * first as f64) as i32);
+            go_to(&track, first);
         }
     });
+    // From where the track stands, never from `shown`: its scroll event comes
+    // later, and two quick presses must move two photos.
+    let step = move |by: isize| {
+        if let Some(track) = track.get_untracked() {
+            let last = photos.with_untracked(Vec::len).saturating_sub(1);
+            go_to(&track, position(&track).saturating_add_signed(by).min(last));
+        }
+    };
+    install_keys(step, open);
     let figures = move || {
         photos
             .get()
             .into_iter()
-            .map(|photo| {
+            .enumerate()
+            .map(|(at, photo)| {
+                let name = photo_name(at, &photo);
+                let caption = photo_caption(&photo.caption).map(
+                    |text| view! { <span class="study-viewer__caption">{text.to_string()}</span> },
+                );
                 let credit = match (photo.credit.is_empty(), photo.licence.is_empty()) {
                     (false, false) => format!("Foto: {} · {} · ", photo.credit, photo.licence),
                     (false, true) => format!("Foto: {} · ", photo.credit),
@@ -103,9 +169,9 @@ fn PhotoViewer(
                 };
                 view! {
                     <figure class="study-viewer__figure">
-                        <img src=photo.full.clone() alt=photo.caption.clone() loading="lazy" />
+                        <img src=photo.full.clone() alt=name loading="lazy" />
                         <figcaption>
-                            {photo.caption.clone()}
+                            {caption}
                             <small data-role="place-photo-credit">
                                 {credit}
                                 <a
@@ -142,6 +208,26 @@ fn PhotoViewer(
             <div class="study-viewer__track" node_ref=track use:follow_swipe=shown>
                 {figures}
             </div>
+            <button
+                type="button"
+                class="study-viewer__arrow study-viewer__arrow--prev"
+                data-role="place-photo-prev"
+                aria-label="Predchádzajúca fotka"
+                hidden=move || shown.get() == 0
+                on:click=move |_| step(-1)
+            >
+                "\u{2039}"
+            </button>
+            <button
+                type="button"
+                class="study-viewer__arrow study-viewer__arrow--next"
+                data-role="place-photo-next"
+                aria-label="Ďalšia fotka"
+                hidden=move || is_last()
+                on:click=move |_| step(1)
+            >
+                "\u{203a}"
+            </button>
         </div>
     }
 }
