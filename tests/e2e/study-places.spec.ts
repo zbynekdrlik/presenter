@@ -16,6 +16,7 @@ import {
   refreshDevData,
   startTestServer,
   stopServer,
+  touchDrag,
   type ServerHandle,
 } from "./support";
 import { serveMapAndMedia, WEBGL_LAUNCH } from "./study-map-routes";
@@ -149,6 +150,8 @@ test("phone: a photo opens in the app, swipes to the next and shows its author",
   await expect(sheet(page)).toHaveAttribute("data-state", "ready");
   const url = page.url();
 
+  // #1098: nothing is written over the pictures of the strip.
+  await expect(sheet(page).locator('[data-role="place-photo"]')).toHaveText(["", "", "", ""]);
   await sheet(page).locator('[data-role="place-photo"]').first().tap();
   const viewer = page.locator('[data-role="place-photo-viewer"]');
   await expect(viewer).toBeVisible();
@@ -158,14 +161,62 @@ test("phone: a photo opens in the app, swipes to the next and shows its author",
     "href",
     /^https:\/\/commons\.wikimedia\.org\/wiki\/File:/,
   );
-  // A swipe = the track scrolled by one photo.
-  await viewer.locator(".study-viewer__track").evaluate((el) => {
-    el.scrollTo({ left: el.clientWidth, behavior: "instant" as ScrollBehavior });
-  });
+  // A REAL one-finger drag (#1098): a scripted scroll ignores `touch-action`
+  // and stayed green while a finger could not swipe.
+  await touchDrag(page, { x: 330, y: 420 }, { x: 40, y: 420 });
+  await expect(viewer.locator('[data-role="place-photo-count"]')).toHaveText("2 / 4");
+  await touchDrag(page, { x: 330, y: 420 }, { x: 40, y: 420 });
+  await expect(viewer.locator('[data-role="place-photo-count"]')).toHaveText("3 / 4");
+  await touchDrag(page, { x: 60, y: 420 }, { x: 350, y: 420 });
   await expect(viewer.locator('[data-role="place-photo-count"]')).toHaveText("2 / 4");
   expect(page.url(), "the photo never leaves the app").toBe(url);
 
   await viewer.locator('[data-role="place-photo-close"]').tap();
+  await expect(viewer).toHaveCount(0);
+  await expect(sheet(page)).toHaveAttribute("data-state", "ready");
+  await finish(opened);
+});
+
+// #1098, owner 22.12.2026: with a mouse the only way to the next photo was to
+// close this one and open another.
+test("desktop: arrows and keys go through the photos, Esc closes them", async ({ browser }) => {
+  const asked: string[] = [];
+  const opened = await openStudy(
+    browser,
+    baseURL,
+    DESKTOP,
+    `${SEB_2SA_8}&s=miesto-${METEG}`,
+    "slk-seb:2SA.8",
+    async (page) => {
+      await serveMapAndMedia(page, asked);
+    },
+  );
+  const { page } = opened;
+  await expect(sheet(page)).toHaveAttribute("data-state", "ready");
+  await sheet(page).locator('[data-role="place-photo"]').nth(1).click();
+  const viewer = page.locator('[data-role="place-photo-viewer"]');
+  const count = viewer.locator('[data-role="place-photo-count"]');
+  const prev = viewer.locator('[data-role="place-photo-prev"]');
+  const next = viewer.locator('[data-role="place-photo-next"]');
+  await expect(count).toHaveText("2 / 4");
+
+  await next.click();
+  await expect(count).toHaveText("3 / 4");
+  await prev.click();
+  await prev.click();
+  await expect(count).toHaveText("1 / 4");
+  await expect(prev, "nothing before the first photo").toBeHidden();
+
+  for (const at of ["2 / 4", "3 / 4", "4 / 4"]) {
+    await page.keyboard.press("ArrowRight");
+    await expect(count).toHaveText(at);
+  }
+  await expect(next, "nothing after the last photo").toBeHidden();
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("ArrowLeft");
+  await expect(count).toHaveText("3 / 4");
+
+  await page.keyboard.press("Escape");
   await expect(viewer).toHaveCount(0);
   await expect(sheet(page)).toHaveAttribute("data-state", "ready");
   await finish(opened);

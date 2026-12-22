@@ -13,10 +13,12 @@
 use serde::{Deserialize, Serialize};
 
 mod article;
+mod caption;
 mod news_date;
 mod prompts;
 
 pub use article::*;
+pub use caption::photo_caption;
 pub use news_date::*;
 pub use prompts::*;
 
