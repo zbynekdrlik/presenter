@@ -858,3 +858,6 @@ pub fn StudyPage() -> impl IntoView {
         </div>
     }
 }
+
+#[cfg(test)]
+mod study_error_tests;
