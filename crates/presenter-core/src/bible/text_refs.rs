@@ -4,6 +4,14 @@
 //! Only a reference with a colon counts, and only behind a name the resolver
 //! knows, so a year, a time or a scale never becomes a link.
 
+use super::resolver::{parse, MatchKind};
+
+/// The longest chapter and verse numbers of any book (Psalm 150, 119:176).
+const MAX_CHAPTER: u16 = 150;
+const MAX_VERSE: u16 = 176;
+/// A book's name has at most this many words ("Skutky svätých apoštolov").
+const MAX_NAME_WORDS: usize = 3;
+
 /// One reference: where it stands in the text (byte offsets) and what it names.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TextRef {
@@ -18,10 +26,152 @@ pub struct TextRef {
     pub verse_end: Option<u16>,
 }
 
+/// The number at `at`: its value and its end.
+fn number(text: &str, at: usize) -> Option<(u16, usize)> {
+    let len = text[at..].bytes().take_while(u8::is_ascii_digit).count();
+    let value = text[at..at + len].parse().ok()?;
+    Some((value, at + len))
+}
+
+fn skip_spaces(text: &str, at: usize) -> usize {
+    at + text[at..].len() - text[at..].trim_start().len()
+}
+
+/// The book whose name ends right before `end`: its code and where the name
+/// starts, the longest known name first.
+fn book_before(text: &str, end: usize) -> Option<(String, usize)> {
+    let name_end = text[..end].trim_end().len();
+    let mut starts = Vec::new();
+    let mut at = name_end;
+    while starts.len() < MAX_NAME_WORDS {
+        let head = text[..at].trim_end_matches('.');
+        let word = head
+            .char_indices()
+            .rev()
+            .take_while(|(_, c)| c.is_alphabetic())
+            .last();
+        let Some((start, _)) = word else { break };
+        starts.push(start);
+        at = text[..start].trim_end().len();
+        if at == start {
+            break;
+        }
+    }
+    starts.into_iter().rev().find_map(|start| {
+        let numbered = ordinal_before(text, start).and_then(|from| {
+            let best = parse(&text[from..name_end]).candidates.into_iter().next()?;
+            Some((best.code, from))
+        });
+        numbered.or_else(|| {
+            let best = parse(&text[start..name_end])
+                .candidates
+                .into_iter()
+                .next()?;
+            (best.kind == MatchKind::Exact).then_some((best.code, start))
+        })
+    })
+}
+
+/// Where the `1` of `1 Krn`, `1. Krn` or `1Krn` stands, before a name at `start`.
+fn ordinal_before(text: &str, start: usize) -> Option<usize> {
+    let head = text[..start].trim_end();
+    let head = head.strip_suffix('.').unwrap_or(head);
+    let digit = head
+        .chars()
+        .next_back()
+        .filter(|c| ('1'..='5').contains(c))?;
+    let from = head.len() - digit.len_utf8();
+    let own = !head[..from]
+        .chars()
+        .next_back()
+        .is_some_and(|c| c.is_alphanumeric() || matches!(c, ':' | '-' | '\u{2013}'));
+    own.then_some(from)
+}
+
+/// `-5` / `–5` behind a verse: the range's end and where it stops. A range
+/// into another chapter (`9:3-10:2`) stays at its first verse.
+fn range_end(text: &str, at: usize, verse: u16) -> Option<(u16, usize)> {
+    let rest = text[at..].strip_prefix(['-', '\u{2013}'])?;
+    let (last, end) = number(text, text.len() - rest.len())?;
+    let same_chapter = !text[end..].starts_with(':');
+    (same_chapter && last > verse && last <= MAX_VERSE).then_some((last, end))
+}
+
+/// `, 9` behind a reference: one more verse of the same chapter. The number of
+/// a counted noun (`, 12 rokov`) or of the next book (`, 2 Sam`) is none.
+fn more_verse(text: &str, at: usize, after: u16) -> Option<(u16, usize, usize)> {
+    let rest = text[at..].strip_prefix([',', '.', ';'])?;
+    let behind = text.len() - rest.len();
+    let start = skip_spaces(text, behind);
+    if text[at..].starts_with('.') && start != behind {
+        return None;
+    }
+    let (verse, end) = number(text, start)?;
+    let tail = &text[end..];
+    let word = tail.trim_start_matches(['.', ' ', '\u{a0}']);
+    let counted = tail.len() != word.len()
+        && word.starts_with(char::is_alphabetic)
+        && !["a ", "i ", "aj "].iter().any(|and| word.starts_with(and));
+    let own = !tail.starts_with(|c: char| c == ':' || c.is_alphabetic());
+    (verse > after && verse <= MAX_VERSE && own && !counted).then_some((verse, start, end))
+}
+
 /// Every reference in `text`, in reading order.
 #[must_use]
-pub fn text_refs(_text: &str) -> Vec<TextRef> {
-    Vec::new()
+pub fn text_refs(text: &str) -> Vec<TextRef> {
+    let mut found: Vec<TextRef> = Vec::new();
+    for (colon, _) in text.match_indices(':') {
+        let digits = text[..colon]
+            .bytes()
+            .rev()
+            .take_while(u8::is_ascii_digit)
+            .count();
+        let numbers = colon - digits;
+        let Some((chapter, _)) = number(text, numbers) else {
+            continue;
+        };
+        let Some((verse, mut end)) = number(text, colon + 1) else {
+            continue;
+        };
+        if !(1..=MAX_CHAPTER).contains(&chapter) || !(1..=MAX_VERSE).contains(&verse) {
+            continue;
+        }
+        let (book_code, start) = match book_before(text, numbers) {
+            Some(book) => book,
+            None => match found.last() {
+                // `Joz 10:1–12, 10:28`: the book goes on.
+                Some(last) if goes_on(&text[last.end..numbers]) => {
+                    (last.book_code.clone(), numbers)
+                }
+                _ => continue,
+            },
+        };
+        let mut push = |start, numbers, verse, end: usize| {
+            let range = range_end(text, end, verse);
+            let end = range.map_or(end, |(_, stop)| stop);
+            found.push(TextRef {
+                start,
+                end,
+                numbers,
+                book_code: book_code.clone(),
+                chapter,
+                verse,
+                verse_end: range.map(|(last, _)| last),
+            });
+            (range.map_or(verse, |(last, _)| last), end)
+        };
+        let mut last;
+        (last, end) = push(start, numbers, verse, end);
+        while let Some((verse, start, stop)) = more_verse(text, end, last) {
+            (last, end) = push(start, start, verse, stop);
+        }
+    }
+    found
+}
+
+/// What may stand between two references of one book.
+fn goes_on(between: &str) -> bool {
+    matches!(between.trim(), "," | ";" | "a" | "i" | "aj") && between.len() > 1
 }
 
 #[cfg(test)]
