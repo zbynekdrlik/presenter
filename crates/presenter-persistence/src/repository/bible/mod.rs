@@ -22,6 +22,7 @@ mod presentations;
 mod query;
 mod sermons;
 mod study_bookmark_folders;
+mod study_bookmark_texts;
 mod study_bookmarks;
 mod study_sources;
 

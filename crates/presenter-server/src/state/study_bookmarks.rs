@@ -1,6 +1,7 @@
 //! The study page's bookmarks (#915, the owner's option 2 of 2026-11-08;
 //! reshaped by #951 into "where did I stop": newest first, the verse's text in
-//! the list, a drag order, a bulk delete, no rename and no move): a list per
+//! the list, no rename; by #1110 into collections of verses: a passage of
+//! several verses, a text the reader may rewrite): a list per
 //! reader, kept on the server so the phone and the PC show the same one. The reader is the Cloudflare Access e-mail (`None` = the shared list of
 //! the LAN). That e-mail picks WHICH list a request reads and writes — a
 //! convenience scope for one preacher's devices, not a protection of the
@@ -8,9 +9,10 @@
 //! Lookups and `study.last` never touch a bookmark: only these writes do.
 
 use presenter_core::bible::canonical_book_by_code;
+use presenter_core::bible::running_text::{with_verse, Side};
 
 use crate::bible_remote::structure_source;
-use presenter_core::bible::sermon::translation_short_code;
+use presenter_core::bible::sermon::{translation_short_code, MAX_ITEM_VERSES};
 use presenter_persistence::{BookmarkPlace, DeletedStudyBookmark, StudyBookmarkRecord};
 
 use super::AppState;
@@ -20,9 +22,9 @@ pub(crate) const MAX_NAME_CHARS: usize = 80;
 /// The most bookmarks one list keeps — one FOLDER since #952 (each folder,
 /// the default one too, holds up to this many).
 pub(crate) const MAX_BOOKMARKS: usize = 100;
-/// The most characters of a verse a list row carries (#951): the row shows one
-/// ellipsized line, so the rest would only travel.
-pub(crate) const EXCERPT_CHARS: usize = 160;
+/// The longest text a reader may write for one place, in characters: far over
+/// the longest passage, a bound for a broken client only.
+pub(crate) const MAX_TEXT_CHARS: usize = 20_000;
 
 pub(crate) const LOG_TARGET: &str = "presenter::bible::bookmark";
 
@@ -34,13 +36,16 @@ pub(crate) const LOG_TARGET: &str = "presenter::bible::bookmark";
 #[error("{0}")]
 pub(crate) struct BookmarkRefusal(pub(crate) String);
 
-/// A place as a request names it.
+/// A place as a request names it: one verse, or a passage up to `verse_end`,
+/// with the reader's own text of it (Späť brings a rewritten one back).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct PlaceRequest {
     pub(crate) translation: String,
     pub(crate) book_code: String,
     pub(crate) chapter: u16,
     pub(crate) verse: u16,
+    pub(crate) verse_end: Option<u16>,
+    pub(crate) edited: Option<String>,
 }
 
 /// A stored bookmark as the API shows it.
@@ -53,9 +58,17 @@ pub(crate) struct StudyBookmark {
     pub(crate) book: String,
     pub(crate) chapter: u16,
     pub(crate) verse: u16,
+    /// The last verse; `verse` itself for one.
+    pub(crate) verse_end: u16,
     pub(crate) updated_at: String,
-    /// The start of the verse's text (#951), only in the list.
+    /// The Bible's text of the whole place (#1110), only in a read.
     pub(crate) text: Option<String>,
+    /// The translation that text is from (an NLT place borrows another's).
+    pub(crate) text_translation: Option<String>,
+    /// The chapter's last verse there: a passage grows up to it.
+    pub(crate) last_verse: Option<u16>,
+    /// The text as the reader rewrote it; `None` = the Bible's.
+    pub(crate) edited: Option<String>,
 }
 
 impl TryFrom<StudyBookmarkRecord> for StudyBookmark {
@@ -71,22 +84,44 @@ impl TryFrom<StudyBookmarkRecord> for StudyBookmark {
             id: row.id,
             chapter: place(row.chapter, "chapter")?,
             verse: place(row.verse, "verse")?,
+            verse_end: place(row.verse_end.unwrap_or(row.verse), "last verse")?,
+            last_verse: row
+                .last_verse
+                .map(|last| place(last, "chapter end"))
+                .transpose()?,
             name: row.name,
             translation: row.translation_code,
             book_code: row.book_code,
             book: row.book_name,
             updated_at: row.updated_at,
-            text: row.text.as_deref().map(excerpt),
+            text: row.text,
+            text_translation: row.text_translation,
+            edited: row.edited_text,
         })
     }
 }
 
-/// The first [`EXCERPT_CHARS`] characters of a verse, with "…" when cut.
-pub(crate) fn excerpt(text: &str) -> String {
-    let text = text.trim();
-    match text.char_indices().nth(EXCERPT_CHARS) {
-        Some((end, _)) => format!("{}…", text[..end].trim_end()),
-        None => text.to_string(),
+/// The reader's text as it is stored: Unix line ends; a blank one is `None`
+/// (the Bible's text again).
+pub(crate) fn check_text(text: Option<&str>) -> Result<Option<String>, BookmarkRefusal> {
+    let Some(text) = text else {
+        return Ok(None);
+    };
+    if text.chars().count() > MAX_TEXT_CHARS {
+        return Err(BookmarkRefusal(format!(
+            "Text môže mať najviac {MAX_TEXT_CHARS} znakov"
+        )));
+    }
+    let text = text.replace("\r\n", "\n");
+    Ok((!text.trim().is_empty()).then_some(text))
+}
+
+/// `Hebrejom 11:4` or `Hebrejom 11:4–6`: a bookmark's name is its place.
+fn place_name(book: &str, chapter: u16, (verse, verse_end): (u16, u16)) -> String {
+    if verse_end > verse {
+        format!("{book} {chapter}:{verse}\u{2013}{verse_end}")
+    } else {
+        format!("{book} {chapter}:{verse}")
     }
 }
 
@@ -111,15 +146,100 @@ impl AppState {
         owner: Option<&str>,
         folder: Option<i64>,
     ) -> anyhow::Result<Vec<StudyBookmark>> {
-        // A row's text: its own translation, else the main one; the remote NLT
-        // has no text in the database, so it borrows its structure source's
-        // (the KJV), as a bookmark of its own does through the main one.
-        let main = self.get_bible_preferences().await?.main_translation;
+        let fallback = self.bookmark_fallback().await?;
         let rows = self
             .repository
-            .list_study_bookmarks(owner, folder, main.as_deref().map(structure_source))
+            .list_study_bookmarks(owner, folder, fallback.as_deref())
             .await?;
         rows.into_iter().map(StudyBookmark::try_from).collect()
+    }
+
+    /// Where a place takes its text when its own translation has none: the main
+    /// one; the remote NLT has no text in the database, so it borrows its
+    /// structure source's (the KJV).
+    async fn bookmark_fallback(&self) -> anyhow::Result<Option<String>> {
+        let main = self.get_bible_preferences().await?.main_translation;
+        Ok(main.as_deref().map(structure_source).map(str::to_string))
+    }
+
+    /// The reader's own text of a place (#1110); `None` or a blank one = the
+    /// Bible's again.
+    pub(crate) async fn set_study_bookmark_text(
+        &self,
+        owner: Option<&str>,
+        folder: Option<i64>,
+        id: i64,
+        text: Option<&str>,
+    ) -> anyhow::Result<()> {
+        let text = check_text(text)?;
+        self.repository
+            .set_study_bookmark_text(owner, folder, id, text.as_deref())
+            .await?;
+        tracing::info!(
+            target: LOG_TARGET,
+            op = "text",
+            id,
+            owner = ?owner.unwrap_or("-"),
+            folder = ?folder,
+            chars = text.map_or(0, |text| text.chars().count()),
+            "study bookmark write"
+        );
+        Ok(())
+    }
+
+    /// One more verse on a side of a place (#1110). `text` = the reader's text
+    /// as it is on their screen (`None` = the Bible's): the verse joins it.
+    /// Answers the place with its new text.
+    pub(crate) async fn extend_study_bookmark(
+        &self,
+        owner: Option<&str>,
+        folder: Option<i64>,
+        id: i64,
+        side: Side,
+        text: Option<&str>,
+    ) -> anyhow::Result<StudyBookmark> {
+        let text = check_text(text)?;
+        let fallback = self.bookmark_fallback().await?;
+        let held = StudyBookmark::try_from(
+            self.repository
+                .study_bookmark(owner, folder, id, fallback.as_deref())
+                .await?,
+        )?;
+        let wanted = match side {
+            Side::Before => held.verse.checked_sub(1).filter(|verse| *verse > 0),
+            Side::After => held.verse_end.checked_add(1),
+        };
+        let added = match (wanted, held.text_translation.as_deref()) {
+            (Some(verse), Some(translation)) => {
+                self.repository
+                    .neighbour_verse(translation, &held.book_code, held.chapter, verse)
+                    .await?
+            }
+            _ => None,
+        }
+        .ok_or_else(|| BookmarkRefusal("Ďalší verš v kapitole nie je".to_string()))?;
+        let verses = (held.verse, held.verse_end);
+        let grown = (
+            held.verse.min(added.verse_start),
+            held.verse_end.max(added.verse_end),
+        );
+        check_length(grown)?;
+        let number = match side {
+            Side::Before => added.verse_start,
+            Side::After => added.verse_start.max(held.verse_end.saturating_add(1)),
+        };
+        let edited = text.map(|text| with_verse(&text, verses, side, (number, &added.text)));
+        let edited = check_text(edited.as_deref())?;
+        let name = place_name(&held.book, held.chapter, grown);
+        self.repository
+            .set_study_bookmark_verses(owner, folder, id, &name, grown, edited.as_deref())
+            .await?;
+        let row = self
+            .repository
+            .study_bookmark(owner, folder, id, fallback.as_deref())
+            .await?;
+        log_write("extend", owner, &row);
+        row.try_into()
     }
 
     /// A new bookmark on TOP of the list, or at `index` (top-first; Späť after
@@ -148,29 +268,7 @@ impl AppState {
         row.try_into()
     }
 
-    /// The list in a new order: `ids` top-first, the whole list (a stale set is
-    /// the repository's 409).
-    pub(crate) async fn reorder_study_bookmarks(
-        &self,
-        owner: Option<&str>,
-        folder: Option<i64>,
-        ids: &[i64],
-    ) -> anyhow::Result<()> {
-        self.repository
-            .reorder_study_bookmarks(owner, folder, ids)
-            .await?;
-        tracing::info!(
-            target: LOG_TARGET,
-            op = "reorder",
-            owner = ?owner.unwrap_or("-"),
-            folder = ?folder,
-            ids = ?ids,
-            "study bookmark write"
-        );
-        Ok(())
-    }
-
-    /// Deletes the chosen ones at once (#951 "Vybrať" → "Zmazať (N)"); answers
+    /// Deletes bookmarks at once (the page's bin sends one); answers
     /// each with its index in the list as it was, ascending, for Späť.
     pub(crate) async fn delete_study_bookmarks(
         &self,
@@ -197,6 +295,9 @@ impl AppState {
     /// A place this translation really has, with its own name of the book. The
     /// NLT is checked against its structure (the KJV's), so no request is made.
     async fn bookmark_place(&self, place: &PlaceRequest) -> anyhow::Result<BookmarkPlace> {
+        // An end before the start is the one verse.
+        let verse_end = place.verse_end.unwrap_or(place.verse).max(place.verse);
+        check_length((place.verse, verse_end))?;
         let translation = self
             .list_bible_translations()
             .await?
@@ -228,25 +329,35 @@ impl AppState {
             .into_iter()
             .find(|summary| summary.chapter == place.chapter);
         match chapter {
-            Some(summary) if place.verse >= 1 && place.verse <= summary.verse_count => {
+            Some(summary) if place.verse >= 1 && verse_end <= summary.verse_count => {
                 Ok(BookmarkPlace {
                     translation_code: translation.code,
                     book_code: canon.code.to_string(),
                     book_name: summary.book,
                     chapter: place.chapter,
                     verse: place.verse,
+                    verse_end,
+                    edited_text: check_text(place.edited.as_deref())?,
                 })
             }
             _ => Err(BookmarkRefusal(format!(
-                "{} {}:{} v preklade {} nie je",
-                book_name,
-                place.chapter,
-                place.verse,
+                "{} v preklade {} nie je",
+                place_name(&book_name, place.chapter, (place.verse, verse_end)),
                 translation_short_code(&translation.code)
             ))
             .into()),
         }
     }
+}
+
+/// A passage holds no more verses than a sermon's one.
+fn check_length((verse, verse_end): (u16, u16)) -> Result<(), BookmarkRefusal> {
+    if verse_end.saturating_sub(verse) >= MAX_ITEM_VERSES {
+        return Err(BookmarkRefusal(format!(
+            "Jedna záložka môže mať najviac {MAX_ITEM_VERSES} veršov"
+        )));
+    }
+    Ok(())
 }
 
 /// One INFO line per write. The owner and the name are client input: quoted.
@@ -258,7 +369,14 @@ fn log_write(op: &str, owner: Option<&str>, row: &StudyBookmarkRecord) {
         owner = ?owner.unwrap_or("-"),
         folder = ?row.folder_id,
         name = ?row.name,
-        place = %format!("{} {} {}:{}", row.translation_code, row.book_code, row.chapter, row.verse),
+        place = %format!(
+            "{} {} {}:{}-{}",
+            row.translation_code,
+            row.book_code,
+            row.chapter,
+            row.verse,
+            row.verse_end.unwrap_or(row.verse)
+        ),
         "study bookmark write"
     );
 }

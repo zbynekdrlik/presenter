@@ -12,6 +12,7 @@ mod presentation;
 pub mod reading_plan;
 mod reference;
 pub mod resolver;
+pub mod running_text;
 pub mod search;
 mod search_order;
 pub mod sermon;

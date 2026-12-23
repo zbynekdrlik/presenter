@@ -97,7 +97,7 @@ fn verses(list: &Value) -> Vec<i64> {
 }
 
 #[tokio::test]
-async fn save_list_reorder_and_delete_answer_camel_case_newest_first() {
+async fn save_list_edit_extend_and_delete_answer_camel_case_newest_first() {
     let app = app().await;
     let (status, made) = call(
         &app,
@@ -137,34 +137,35 @@ async fn save_list_reorder_and_delete_answer_camel_case_newest_first() {
     assert_eq!(shown[2]["text"], "verš 4");
     assert_eq!(shown[2]["id"], made["id"]);
 
-    // Reorder: the whole list, top-first.
-    let order = json!({ "ids": [ids[0], ids[2], ids[1]] });
+    // The reader's own text (#1110), then one more verse after the place.
     let (status, _) = call(
         &app,
         "PUT",
-        "/bible/study/bookmarks/order",
-        Some(order),
+        "/bible/study/bookmarks/text",
+        Some(json!({ "id": ids[2], "text": "môj #text#" })),
         &[email()],
         false,
     )
     .await;
     assert_eq!(status, StatusCode::NO_CONTENT);
-    assert_eq!(verses(&list(&app, &[email()], false).await), [4, 2, 1]);
-    // A stale set: 409 with the Slovak sentence, nothing changed.
-    let (status, answer) = call(
+    let shown = list(&app, &[email()], false).await;
+    assert_eq!(shown[0]["edited"], "môj #text#");
+    assert_eq!(shown[0]["text"], "verš 2");
+    assert_eq!(shown[0]["textTranslation"], "slk-seb");
+    assert_eq!(shown[0]["lastVerse"], 4);
+    let (status, grown) = call(
         &app,
-        "PUT",
-        "/bible/study/bookmarks/order",
-        Some(json!({ "ids": [ids[0], ids[1]] })),
+        "POST",
+        "/bible/study/bookmarks/extend",
+        Some(json!({ "id": ids[2], "side": "after", "text": "môj #text#" })),
         &[email()],
         false,
     )
     .await;
-    assert_eq!(status, StatusCode::CONFLICT);
-    assert_eq!(
-        answer["message"],
-        "Záložky sa medzitým zmenili — skús znova"
-    );
+    assert_eq!(status, StatusCode::OK, "{grown}");
+    assert_eq!(grown["verseEnd"], 3);
+    assert_eq!(grown["edited"], "2 môj #text#\n3 verš 3");
+    assert_eq!(grown["text"], "2 verš 2\n3 verš 3");
 
     // Delete two at once: each with its old index, ascending.
     let (status, deleted) = call(
@@ -177,10 +178,10 @@ async fn save_list_reorder_and_delete_answer_camel_case_newest_first() {
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{deleted}");
-    assert_eq!(deleted[0]["index"], 0);
-    assert_eq!(deleted[0]["bookmark"]["verse"], 4);
+    assert_eq!(deleted[0]["index"], 1);
+    assert_eq!(deleted[0]["bookmark"]["verse"], 1);
     assert_eq!(deleted[1]["index"], 2);
-    assert_eq!(deleted[1]["bookmark"]["verse"], 1);
+    assert_eq!(deleted[1]["bookmark"]["verse"], 4);
     assert_eq!(verses(&list(&app, &[email()], false).await), [2]);
     let (status, _) = call(
         &app,
@@ -227,7 +228,7 @@ async fn the_lan_has_its_own_shared_list_and_cannot_reach_a_tunnel_list() {
         &app,
         "POST",
         "/bible/study/bookmarks/delete",
-        Some(ids.clone()),
+        Some(ids),
         &[],
         true,
     )
@@ -236,13 +237,13 @@ async fn the_lan_has_its_own_shared_list_and_cannot_reach_a_tunnel_list() {
     let (status, _) = call(
         &app,
         "PUT",
-        "/bible/study/bookmarks/order",
-        Some(ids),
+        "/bible/study/bookmarks/text",
+        Some(json!({ "id": mine["id"], "text": "cudzie" })),
         &[],
         true,
     )
     .await;
-    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(status, StatusCode::NOT_FOUND);
     let (status, shared) = call(
         &app,
         "POST",
@@ -400,7 +401,10 @@ async fn folders_hold_their_own_list_and_a_delete_takes_it_whole() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(
         listed,
-        json!([{ "id": id, "name": "Viera a nádej", "count": 1 }])
+        json!({
+            "defaultCount": 1,
+            "folders": [{ "id": id, "name": "Viera a nádej", "count": 1 }]
+        })
     );
 
     let (status, gone) = call(
@@ -416,7 +420,7 @@ async fn folders_hold_their_own_list_and_a_delete_takes_it_whole() {
     assert_eq!(gone["count"], 1);
     let (status, listed) = call(&app, "GET", folders, None, &[email()], false).await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(listed, json!([]));
+    assert_eq!(listed["folders"], json!([]));
     let (status, _) = call(
         &app,
         "GET",
@@ -448,7 +452,7 @@ async fn another_readers_folder_is_404() {
     // The LAN (nobody) does not see it and cannot touch it.
     let (status, listed) = call(&app, "GET", folders, None, &[], true).await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(listed, json!([]));
+    assert_eq!(listed["folders"], json!([]));
     let mut into = heb(1);
     into["folder"] = json!(id);
     for (method, uri, body) in [
@@ -456,8 +460,8 @@ async fn another_readers_folder_is_404() {
         ("POST", "/bible/study/bookmarks".to_string(), Some(into)),
         (
             "PUT",
-            "/bible/study/bookmarks/order".to_string(),
-            Some(json!({ "ids": [], "folder": id })),
+            "/bible/study/bookmarks/text".to_string(),
+            Some(json!({ "id": 1, "folder": id })),
         ),
         (
             "PUT",
@@ -495,5 +499,5 @@ async fn another_readers_folder_is_404() {
     .await;
     assert_eq!(status, StatusCode::NO_CONTENT);
     let (_, listed) = call(&app, "GET", folders, None, &[email()], false).await;
-    assert_eq!(listed[0]["name"], "Moje");
+    assert_eq!(listed["folders"][0]["name"], "Moje");
 }
