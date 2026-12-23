@@ -301,9 +301,11 @@ async fn other_sent(s: Study, write: Write) {
                 Err(err) => {
                     s.tell(sermon_error(&err));
                     load(s, folder);
+                    // Only here: on a row on its way out a write wakes readers
+                    // that run after their signals are gone (a WASM panic).
+                    busy.try_set(false);
                 }
             }
-            busy.try_set(false);
         }
         Write::Extend {
             folder,

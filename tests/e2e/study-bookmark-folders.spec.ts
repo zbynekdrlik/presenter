@@ -308,7 +308,7 @@ test("the folder last used is kept for four hours, then the sheet opens on Kde s
       ({ id, at }) => {
         const key = Object.keys(localStorage).find((name) => name.endsWith("studyBookmarkFolder"));
         if (!key) throw new Error("no kept folder");
-        localStorage.setItem(key, `${id}|${at}`);
+        localStorage.setItem(key, JSON.stringify(`${id}|${at}`));
       },
       { id, at: Date.now() - hoursAgo * 3_600_000 },
     );

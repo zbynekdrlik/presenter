@@ -86,8 +86,15 @@ pub(super) fn EditRow(ui: ListUi, id: i64, row: Memo<Option<Bookmark>>) -> impl 
     let folder = ui.folder;
     // A delete or a "+ verš" of this place on its way: the text waits for it.
     let busy = RwSignal::new(false);
+    // Every reader here is `try_*`: a row deleted or left while its readers are
+    // already woken is gone before they run.
+    let off = move || busy.try_get().unwrap_or(true);
     let of = move |read: fn(&Bookmark) -> String| {
-        move || row.with(|row| row.as_ref().map(read).unwrap_or_default())
+        move || {
+            row.try_with(|row| row.as_ref().map(read))
+                .flatten()
+                .unwrap_or_default()
+        }
     };
     // Everything deleted, the next words still to come: the field stays empty
     // until it is left (a place without a text of its own shows the Bible's).
@@ -101,7 +108,10 @@ pub(super) fn EditRow(ui: ListUi, id: i64, row: Memo<Option<Bookmark>>) -> impl 
         row.with(|row| row.as_ref().map(verses_around))
             .unwrap_or_default()
     });
-    let rewritten = move || row.with(|row| row.as_ref().is_some_and(|row| row.edited.is_some()));
+    let rewritten = move || {
+        row.try_with(|row| row.as_ref().is_some_and(|row| row.edited.is_some()))
+            .unwrap_or(false)
+    };
     let on_input = move |ev| {
         let typed = event_target_value(&ev);
         let own = row.with_untracked(|row| {
@@ -137,7 +147,7 @@ pub(super) fn EditRow(ui: ListUi, id: i64, row: Memo<Option<Bookmark>>) -> impl 
                     type="button"
                     class="study-bookmark__link"
                     data-role="bookmark-original"
-                    disabled=move || busy.get()
+                    disabled=off
                     on:click=restore
                 >
                     "\u{21BA} Pôvodný"
@@ -148,7 +158,7 @@ pub(super) fn EditRow(ui: ListUi, id: i64, row: Memo<Option<Bookmark>>) -> impl 
                 class="study-bookmark__bin"
                 data-role="bookmark-delete"
                 aria-label=move || format!("Zmazať {}", of(label)())
-                disabled=move || busy.get()
+                disabled=off
                 on:click=move |_| delete(s, folder, id, busy)
             >
                 "\u{1F5D1}"
@@ -156,17 +166,19 @@ pub(super) fn EditRow(ui: ListUi, id: i64, row: Memo<Option<Bookmark>>) -> impl 
         </div>
         <div class="study-bookmark__grow">
             // The trailing space gives a last empty line its height.
-            <div class="study-bookmark__copy" aria-hidden="true">{move || text.get()} " "</div>
+            <div class="study-bookmark__copy" aria-hidden="true">{move || text.try_get()} " "</div>
             <textarea
                 class="study-bookmark__field"
                 data-role="bookmark-edit"
                 rows="1"
                 aria-label=of(label)
-                readonly=move || busy.get()
-                prop:value=move || text.get()
+                readonly=off
+                prop:value=move || text.try_get().unwrap_or_default()
                 on:input=on_input
                 on:blur=move |_| {
-                    blank.set(None);
+                    if blank.try_get_untracked().flatten().is_some() {
+                        blank.try_set(None);
+                    }
                     flush(s);
                 }
                 on:keydown=move |ev| walk(&ev)
@@ -175,7 +187,7 @@ pub(super) fn EditRow(ui: ListUi, id: i64, row: Memo<Option<Bookmark>>) -> impl 
         <div class="study-bookmark__more">
             {move || {
                 around
-                    .get()
+                    .try_get()?
                     .0
                     .map(|verse| {
                         view! {
@@ -183,7 +195,7 @@ pub(super) fn EditRow(ui: ListUi, id: i64, row: Memo<Option<Bookmark>>) -> impl 
                                 type="button"
                                 class="study-bookmark__link"
                                 data-role="bookmark-verse-before"
-                                disabled=move || busy.get()
+                                disabled=off
                                 on:click=move |_| grow(Side::Before)
                             >
                                 {format!("+ verš {verse} pred")}
@@ -193,7 +205,7 @@ pub(super) fn EditRow(ui: ListUi, id: i64, row: Memo<Option<Bookmark>>) -> impl 
             }}
             {move || {
                 around
-                    .get()
+                    .try_get()?
                     .1
                     .map(|verse| {
                         view! {
@@ -201,7 +213,7 @@ pub(super) fn EditRow(ui: ListUi, id: i64, row: Memo<Option<Bookmark>>) -> impl 
                                 type="button"
                                 class="study-bookmark__link"
                                 data-role="bookmark-verse-after"
-                                disabled=move || busy.get()
+                                disabled=off
                                 on:click=move |_| grow(Side::After)
                             >
                                 {format!("+ verš {verse} za")}

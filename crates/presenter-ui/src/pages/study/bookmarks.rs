@@ -344,10 +344,10 @@ fn ReadRow(ui: ListUi, id: i64, row: Memo<Option<Bookmark>>) -> impl IntoView {
         <button type="button" class="study-bookmark__open" data-role="bookmark-open" on:click=on_open>
             <span class="study-bookmark__place">
                 <span class="study-bookmark__label">
-                    {move || row.with(|row| row.as_ref().map(label))}
+                    {move || row.try_with(|row| row.as_ref().map(label))}
                 </span>
                 <span class="study-bookmark__tag">
-                    {move || row.with(|row| row.as_ref().map(row_tag))}
+                    {move || row.try_with(|row| row.as_ref().map(row_tag))}
                 </span>
             </span>
             <span
@@ -356,7 +356,7 @@ fn ReadRow(ui: ListUi, id: i64, row: Memo<Option<Bookmark>>) -> impl IntoView {
                 data-folded=move || (!open.get()).to_string()
                 node_ref=text_ref
             >
-                {move || row.with(|row| row.as_ref().map(shown_text))}
+                {move || row.try_with(|row| row.as_ref().map(shown_text))}
             </span>
         </button>
         <button
@@ -365,7 +365,7 @@ fn ReadRow(ui: ListUi, id: i64, row: Memo<Option<Bookmark>>) -> impl IntoView {
             data-role="bookmark-unfold"
             aria-expanded=move || open.get().to_string()
             aria-label=move || if open.get() { "Zbaliť" } else { "Rozbaliť" }
-            hidden=move || !long.get()
+            hidden=move || !long.try_get().unwrap_or(false)
             on:click=move |_| {
                 ui.unfolded
                     .update(|open| {

@@ -206,8 +206,13 @@ pub(super) fn FolderMenu(ui: ListUi) -> impl IntoView {
                 data-folder=id.map(|id| id.to_string()).unwrap_or_default()
                 aria-pressed=(shown == id).to_string()
                 on:click=move |_| {
-                    ui.menu.set(false);
-                    show(s, id);
+                    // Another folder is another sheet, its list closed: a write
+                    // to this one's signals would wake readers already gone.
+                    if shown == id {
+                        ui.menu.set(false);
+                    } else {
+                        show(s, id);
+                    }
                 }
             >
                 <span>{name}</span>
