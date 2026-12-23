@@ -62,6 +62,7 @@ mod tests {
             text: text.to_string(),
             markup: None,
             places: Vec::new(),
+            people: Vec::new(),
         }
     }
 

@@ -100,6 +100,7 @@ mod stream_presets;
 pub(crate) mod study_audio;
 pub(crate) mod study_bookmark_folders;
 pub(crate) mod study_bookmarks;
+pub(crate) mod study_people;
 pub(crate) mod study_places;
 pub(crate) mod sync;
 #[cfg(test)]

@@ -108,6 +108,7 @@ mod tests {
                 text: String::new(),
                 markup: None,
                 places: Vec::new(),
+                people: Vec::new(),
             })
             .collect()
     }

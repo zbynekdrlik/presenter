@@ -527,6 +527,11 @@ class PpReleaseTest(unittest.TestCase):
         self.assertIs(inputs["vaapi_required"], False)
         self.assertNotIn("vaapi_required", call_inputs("deploy"))
 
+    def test_the_service_runs_in_the_slice_let_onto_the_dante_leg(self) -> None:
+        """#1097: outside `dleg.slice` the leg's filter refuses our Dante audio."""
+        unit = (ROOT / "scripts/deploy/presenter.service").read_text(encoding="utf-8")
+        self.assertEqual(unit_values(unit, "Slice"), ["dleg.slice"])
+
     def test_local_https_is_off_unless_the_sites_variable_is_set(self) -> None:
         """#1011: SNV and PP each have their own variable; PRBA and dev have none."""
         declared = load(SITE)[True]["workflow_call"]["inputs"]

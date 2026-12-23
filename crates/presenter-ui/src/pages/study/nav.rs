@@ -13,6 +13,7 @@ use crate::state::study::{
     KEY_LAST,
 };
 use crate::state::study_history::{parse_state, HistoryEntry, StudyHistory};
+use crate::state::study_people::PersonId;
 use crate::state::study_word::strongs_label;
 
 fn browser_history() -> Option<web_sys::History> {
@@ -109,6 +110,15 @@ pub(super) fn replace(s: Study, route: StudyRoute) {
 }
 
 fn replace_entry(s: Study, route: StudyRoute, entry: HistoryEntry) {
+    if s.route
+        .with_untracked(|current| current.sheet != route.sheet)
+    {
+        // Another sheet on the same step does not open as the last one was left.
+        let at = s.history.with_untracked(StudyHistory::position);
+        s.sheets_left.update_value(|sheets| {
+            sheets.remove(&at);
+        });
+    }
     let url = entry.url.clone();
     s.history.update(|history| history.replace(entry));
     if let Some(history) = browser_history() {
@@ -170,6 +180,16 @@ pub(super) fn go_from_sheet(s: Study, route: StudyRoute, plan: ScrollPlan, left:
     s.scroll_plan.set_value(plan);
     push_entry(s, route.keeping_pane(&current));
     scroll::settle(s);
+}
+
+/// A person of an open family tree (#1102): a new sheet over the same text,
+/// one Back away from the one left behind.
+pub(super) fn go_to_person(s: Study, id: PersonId, left: SheetLeft) {
+    let at = s.history.with_untracked(StudyHistory::position);
+    s.sheets_left.update_value(|sheets| {
+        sheets.insert(at, left);
+    });
+    push_entry(s, sheet_route(s, StudySheet::Person(id)));
 }
 
 /// A sheet over the current place: one Back away from it. Over the ☰ menu
@@ -272,8 +292,8 @@ pub(super) fn close_sheet(s: Study) {
     let sheet = s.route.with_untracked(|route| route.sheet);
     if sheet == Some(StudySheet::Menu) {
         close_menu(s);
-    } else if sheet == Some(StudySheet::Word) {
-        close_word_sheet(s);
+    } else if sheet.is_some_and(names_something) {
+        close_chained(s);
     } else {
         close_pushed_sheet(s);
     }
@@ -301,12 +321,21 @@ fn close_in_place(s: Study) {
     );
 }
 
-fn is_word_entry(entry: &HistoryEntry) -> bool {
-    entry
-        .url
-        .split_once('?')
-        .and_then(|(_, query)| StudyRoute::parse(query))
-        .is_some_and(|route| route.sheet == Some(StudySheet::Word))
+fn sheet_of(entry: &HistoryEntry) -> Option<StudySheet> {
+    let (_, query) = entry.url.split_once('?')?;
+    StudyRoute::parse(query)?.sheet
+}
+
+/// The sheet of a word, a place or a person tapped in the text.
+fn names_something(sheet: StudySheet) -> bool {
+    matches!(
+        sheet,
+        StudySheet::Word | StudySheet::Place(_) | StudySheet::Person(_)
+    )
+}
+
+fn is_name_entry(entry: &HistoryEntry) -> bool {
+    sheet_of(entry).is_some_and(names_something)
 }
 
 /// What is left to do once the browser finished a walk through the history.
@@ -317,9 +346,9 @@ pub(super) enum AfterPop {
     Go(StudyRoute, ScrollPlan),
 }
 
-fn word_run(s: Study) -> (usize, usize) {
+fn chain(s: Study) -> (usize, usize) {
     s.history
-        .with_untracked(|history| (history.run_behind(is_word_entry), history.behind()))
+        .with_untracked(|history| (history.run_behind(is_name_entry), history.behind()))
 }
 
 fn walk_then(s: Study, steps: usize, next: AfterPop) {
@@ -328,10 +357,11 @@ fn walk_then(s: Study, steps: usize, next: AfterPop) {
 }
 
 /// ✕ and a tap beside it leave the sheet, whatever entries a derivation link
-/// put on the way; only Back walks those. A list that starts on the sheet has
-/// nothing behind that run: the walk ends on its first entry and closes it there.
-fn close_word_sheet(s: Study) {
-    let (run, behind) = word_run(s);
+/// or a family tree put on the way; only Back walks those. A list that starts
+/// on the sheet has nothing behind that run: the walk ends on its first entry
+/// and closes it there.
+fn close_chained(s: Study) {
+    let (run, behind) = chain(s);
     if run == 0 && behind == 0 {
         close_in_place(s);
     } else if run < behind {
@@ -342,9 +372,9 @@ fn close_word_sheet(s: Study) {
 }
 
 /// Leave the word sheet for another place. `go` closes only the top entry, so
-/// the entries of derivation links are walked first, or Back would reopen one.
+/// the entries of links and relatives are walked first, or Back would reopen one.
 pub(super) fn leave_word_sheet(s: Study, route: StudyRoute, plan: ScrollPlan) {
-    match word_run(s).0 {
+    match chain(s).0 {
         0 => go(s, route, plan),
         run => walk_then(s, run, AfterPop::Go(route, plan)),
     }

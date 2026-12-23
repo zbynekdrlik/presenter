@@ -26,9 +26,9 @@ pub(crate) fn routes() -> Router<AppState> {
         .merge(questions::routes())
 }
 
-mod links;
+pub(super) mod links;
 mod questions;
-mod story;
+pub(super) mod story;
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -111,7 +111,7 @@ async fn place(
 }
 
 #[cfg(test)]
-mod numbering_tests;
+pub(super) mod numbering_tests;
 #[cfg(test)]
 mod story_tests;
 

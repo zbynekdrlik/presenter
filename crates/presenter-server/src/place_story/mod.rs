@@ -15,6 +15,7 @@
 pub(crate) mod article;
 pub(crate) mod media;
 pub(crate) mod peer;
+pub(crate) mod person;
 pub(crate) mod question;
 pub(crate) mod scene;
 #[cfg(test)]

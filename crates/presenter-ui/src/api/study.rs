@@ -4,7 +4,8 @@
 
 use std::collections::VecDeque;
 
-use presenter_core::bible::place_story::{PlaceArticle, PlaceScene, QuestionList};
+use presenter_core::bible::people::{Family, PersonYears, Sex};
+use presenter_core::bible::place_story::{PersonStory, PlaceArticle, PlaceScene, QuestionList};
 use presenter_core::bible::places::{PlaceFact, PlacePhoto, PlaceVerse};
 use presenter_core::bible::text_refs::ArticleLinks;
 use presenter_core::bible::VerseMarkup;
@@ -142,6 +143,60 @@ pub async fn load_place(id: &str, translation: &str) -> Result<PlaceDetail, ApiE
     .await
 }
 
+/// A person's sheet (#1102): `GET /bible/study/people/{id}`.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PersonDetail {
+    pub id: String,
+    pub name: String,
+    pub sex: Sex,
+    #[serde(default)]
+    pub other_names: Vec<String>,
+    #[serde(default)]
+    pub role: Option<String>,
+    #[serde(default)]
+    pub tribe: Option<String>,
+    #[serde(default)]
+    pub years: Option<PersonYears>,
+    pub family: Family,
+    pub verses: Vec<PlaceVerse>,
+    pub source: String,
+}
+
+fn person_path(id: &str, part: &str, translation: &str) -> String {
+    format!(
+        "/bible/study/people/{}{part}?translation={}",
+        urlencoding::encode(id),
+        urlencoding::encode(translation)
+    )
+}
+
+/// The person with their verses numbered as `translation` numbers them.
+pub async fn load_person(id: &str, translation: &str) -> Result<PersonDetail, ApiError> {
+    get_json_detail(&person_path(id, "", translation)).await
+}
+
+/// The stored AI text on the person.
+pub async fn load_person_story(
+    id: &str,
+    translation: &str,
+) -> Result<StoryView<PersonStory>, ApiError> {
+    get_json_detail(&person_path(id, "/story", translation)).await
+}
+
+/// Make (or, `update`, remake) it; answers at once.
+pub async fn start_person_story(
+    id: &str,
+    translation: &str,
+    update: bool,
+) -> Result<StoryView<PersonStory>, ApiError> {
+    post_json_refusal(
+        &with_update(person_path(id, "/story", translation), update),
+        &serde_json::json!({}),
+    )
+    .await
+}
+
 /// A Strong's entry and how many KJV verses use it.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -267,7 +322,8 @@ mod tests {
                 verse: 1,
                 text: "Viera".to_string(),
                 markup: None,
-                places: Vec::new()
+                places: Vec::new(),
+                people: Vec::new()
             }
         );
         let markup = chapter.verses[1].markup.as_ref().expect("the markup");

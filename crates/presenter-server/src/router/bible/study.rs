@@ -5,6 +5,7 @@
 use axum::extract::{Path, Query, State};
 use axum::routing::get;
 use axum::{Json, Router};
+use presenter_core::bible::people::PersonMention;
 use presenter_core::bible::places::{PlaceLanguage, PlaceMention};
 use presenter_core::bible::{normalize_strongs, BookScope, LexiconEntry, VerseMarkup};
 use serde::{Deserialize, Serialize};
@@ -14,7 +15,8 @@ use super::super::AppError;
 use crate::state::bible_source::study::{
     ChapterPlace, StudyChapter, StudyCrossReference, StudyVerse,
 };
-use crate::state::study_places::{verse_places, Numbering};
+use crate::state::study_people::verse_marks;
+use crate::state::study_places::Numbering;
 use crate::state::AppState;
 
 const MAX_OCCURRENCES_PAGE: u32 = 100;
@@ -71,6 +73,9 @@ struct StudyVerseDto {
     /// The Bible places the verse names (#1048).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     places: Vec<PlaceMention>,
+    /// The people it names (#1102).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    people: Vec<PersonMention>,
 }
 
 impl StudyVerseDto {
@@ -85,12 +90,14 @@ impl StudyVerseDto {
         let (kjv_chapter, kjv_verse) = numbering.map_or((chapter, verse.verse), |numbering| {
             numbering.kjv_place(book, (chapter, verse.verse))
         });
-        let places = verse_places(translation, (book, kjv_chapter, kjv_verse), &verse.text);
+        let (places, people) =
+            verse_marks(translation, (book, kjv_chapter, kjv_verse), &verse.text);
         Self {
             verse: verse.verse,
             text: verse.text,
             markup: verse.markup,
             places,
+            people,
         }
     }
 }

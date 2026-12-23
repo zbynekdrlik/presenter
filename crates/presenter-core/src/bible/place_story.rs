@@ -15,12 +15,14 @@ use serde::{Deserialize, Serialize};
 mod article;
 mod caption;
 mod news_date;
+mod person;
 mod prompts;
 mod question;
 
 pub use article::*;
 pub use caption::photo_caption;
 pub use news_date::*;
+pub use person::*;
 pub use prompts::*;
 pub use question::*;
 
@@ -37,16 +39,27 @@ pub const MAX_RING: usize = 60;
 /// (KJV numbering, so every translation opens the same scene).
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum StoryKey {
-    Article { place_id: String },
-    Scene { book: String, chapter: u16 },
+    Article {
+        place_id: String,
+    },
+    Scene {
+        book: String,
+        chapter: u16,
+    },
+    /// What a person of the Bible is known for (#1102).
+    Person {
+        person_id: String,
+    },
 }
 
 impl StoryKey {
-    /// `article:a0a52ec` / `scene:JOL.3` (the stored key).
+    /// `article:a0a52ec` / `scene:JOL.3` / `person:david-rut-4-17` (the
+    /// stored key).
     pub fn as_text(&self) -> String {
         match self {
             Self::Article { place_id } => format!("article:{place_id}"),
             Self::Scene { book, chapter } => format!("scene:{book}.{chapter}"),
+            Self::Person { person_id } => format!("person:{person_id}"),
         }
     }
 
@@ -55,6 +68,15 @@ impl StoryKey {
             let ok = !place_id.is_empty() && place_id.chars().all(|c| c.is_ascii_alphanumeric());
             return ok.then(|| Self::Article {
                 place_id: place_id.to_string(),
+            });
+        }
+        if let Some(person_id) = text.strip_prefix("person:") {
+            let ok = !person_id.is_empty()
+                && person_id
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '-');
+            return ok.then(|| Self::Person {
+                person_id: person_id.to_string(),
             });
         }
         let (book, chapter) = text.strip_prefix("scene:")?.split_once('.')?;
@@ -66,11 +88,12 @@ impl StoryKey {
         })
     }
 
-    /// `article` / `scene`, for logs.
+    /// `article` / `scene` / `person`, for logs.
     pub fn kind(&self) -> &'static str {
         match self {
             Self::Article { .. } => "article",
             Self::Scene { .. } => "scene",
+            Self::Person { .. } => "person",
         }
     }
 }

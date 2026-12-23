@@ -5,8 +5,9 @@
 
 use std::time::Instant;
 
+use presenter_core::bible::people::PersonRecord;
 use presenter_core::bible::place_story::{
-    PlaceArticle, PlaceScene, StoryKey, StoryStatus, PROMPT_VERSION,
+    PersonStory, PlaceArticle, PlaceScene, StoryKey, StoryStatus, PROMPT_VERSION,
 };
 use presenter_core::bible::places::PlaceRecord;
 use presenter_persistence::PlaceStoryRow;
@@ -16,6 +17,7 @@ use super::AppState;
 use crate::ai::AiSettings;
 use crate::place_story::article::make_article;
 use crate::place_story::peer::{fetch_ready, PeerStory};
+use crate::place_story::person::make_person;
 use crate::place_story::scene::make_scene;
 use crate::place_story::{LiveGuard, StoryRefusal, CUT_OFF};
 
@@ -67,6 +69,9 @@ pub(crate) enum StoryRequest {
         places: Vec<(String, String, [f64; 2])>,
         tapped: &'static PlaceRecord,
     },
+    Person {
+        person: &'static PersonRecord,
+    },
 }
 
 impl StoryRequest {
@@ -78,6 +83,9 @@ impl StoryRequest {
             Self::Scene { book, chapter, .. } => StoryKey::Scene {
                 book: book.clone(),
                 chapter: *chapter,
+            },
+            Self::Person { person } => StoryKey::Person {
+                person_id: person.id.clone(),
             },
         }
     }
@@ -95,6 +103,7 @@ impl StoryRequest {
                 "/bible/study/places/{}/scene?book={book}&chapter={chapter}",
                 tapped.id
             ),
+            Self::Person { person } => format!("/bible/study/people/{}/story", person.id),
         }
     }
 }
@@ -108,6 +117,7 @@ fn copy_fits(key: &StoryKey, body: &serde_json::Value, prompt_version: Option<u3
     match key {
         StoryKey::Article { .. } => serde_json::from_value::<PlaceArticle>(body.clone()).is_ok(),
         StoryKey::Scene { .. } => serde_json::from_value::<PlaceScene>(body.clone()).is_ok(),
+        StoryKey::Person { .. } => serde_json::from_value::<PersonStory>(body.clone()).is_ok(),
     }
 }
 
@@ -345,6 +355,12 @@ impl AppState {
                         .await
                         .map_err(|err| err.to_string())?;
                 serde_json::to_string(&scene)
+            }
+            StoryRequest::Person { person } => {
+                let story = make_person(stories, settings, person)
+                    .await
+                    .map_err(|err| err.to_string())?;
+                serde_json::to_string(&story)
             }
         };
         body.map_err(|err| format!("Príbeh miesta sa nedal uložiť: {err}"))

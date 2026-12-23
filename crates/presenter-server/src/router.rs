@@ -505,6 +505,8 @@ pub fn build_router(state: AppState) -> Router {
         // #1067: the reading plans of the study page.
         .merge(bible::study_plan::routes())
         .merge(bible::places::routes())
+        // #1102: the people named in the text, their family trees.
+        .merge(bible::people::routes())
         .merge(bible::bookmarks::routes());
     // #915: the reader of every request (Access token / remembered device),
     // inside the request log so its lines carry the request span.

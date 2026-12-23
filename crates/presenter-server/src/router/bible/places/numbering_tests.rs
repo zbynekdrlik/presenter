@@ -16,7 +16,7 @@ use crate::state::study_places::Numbering;
 use crate::state::AppState;
 
 /// (book, code, number, verses per chapter).
-pub(super) type Book = (&'static str, &'static str, u16, Vec<u16>);
+pub(in super::super) type Book = (&'static str, &'static str, u16, Vec<u16>);
 
 /// Psalms 1-60: only Psalm 60 differs (its title is two SEB verses).
 fn psalms(sixty: u16) -> Book {
@@ -25,16 +25,16 @@ fn psalms(sixty: u16) -> Book {
     ("Psalms", "PSA", 19, chapters)
 }
 
-pub(super) fn kjv() -> Vec<Book> {
+pub(in super::super) fn kjv() -> Vec<Book> {
     vec![("Joel", "JOL", 29, vec![20, 32, 21]), psalms(12)]
 }
 
 /// The SEB's counts of the same chapters.
-pub(super) fn seb() -> Vec<Book> {
+pub(in super::super) fn seb() -> Vec<Book> {
     vec![("Joel", "JOL", 29, vec![20, 27, 5, 21]), psalms(14)]
 }
 
-pub(super) async fn seed(state: &AppState, code: &str, language: &str, books: Vec<Book>) {
+pub(in super::super) async fn seed(state: &AppState, code: &str, language: &str, books: Vec<Book>) {
     let translation = BibleTranslation::new(code, code, language);
     let mut passages = Vec::new();
     for (book, book_code, number, chapters) in books {
@@ -47,6 +47,8 @@ pub(super) async fn seed(state: &AppState, code: &str, language: &str, books: Ve
                 // A made-up line naming Moab at SEB Ps 60:10 (KJV 60:8).
                 let text = if book_code == "PSA" && chapter == 60 && verse == count - 4 {
                     "Moáb je tu."
+                } else if book_code == "PSA" && chapter == 60 && verse == 1 {
+                    "David."
                 } else {
                     "x"
                 };
