@@ -21,7 +21,6 @@ import egress_sync as es  # noqa: E402
 
 CONFIG = {
     "account_id": "acc",
-    "allowed_emails": ["person@example.com"],
     "sites": [
         {"host": "a.example.com", "bypass_ips": ["81.2.69.160/32"], "egress_ssh": "u@a"},
         {"host": "b.example.com", "bypass_ips": ["93.184.216.34/32"], "egress_ssh": "u@b"},

@@ -1,8 +1,5 @@
 {
   "account_id": "<cloudflare-account-id>",
-  "allowed_emails": [
-    "person@example.com"
-  ],
   "sites": [
     {
       "host": "presenter-site-a.example.com",

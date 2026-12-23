@@ -2,15 +2,15 @@
 """Reconcile the Cloudflare Access apps of the public Presenter hosts (#850 spec §9).
 
 Desired state = the JSON file named by --config (or PRESENTER_ACCESS_CONFIG): account
-id, allowed e-mails (shared by every host, plus a site's own ``extra_emails``), hosts and
-the on-site bypass IPs. Only
+id, hosts and the on-site bypass IPs. Who may log in is NOT here: airuleset writes the
+policy ``presenter allowed users`` (#1108) and this script never touches it. Only
 ``presenter-access.example.json`` (placeholders) is committed — the repo is public; the
 real file lives outside it (dev2: ``~/.config/presenter/presenter-access.json``, 0600).
 
 Dry run by default; ``--apply`` writes. Creates missing apps, updates the session
 duration and the policies of existing apps, never deletes anything (an extra policy
-is reported). Prints app ids, domains and policy names only — never the token,
-e-mails or IPs. The token reaches the script from the vault as CF_TOKEN:
+is reported). Prints app ids, domains and policy names only — never the token
+or IPs. The token reaches the script from the vault as CF_TOKEN:
 
     python3 ~/devel/airuleset/airuleset.py secret exec \\
       --file <vault>/cloudflare-presenter-access --env CF_TOKEN -- \\
@@ -38,6 +38,7 @@ APP_DEFAULTS = {
 }
 APP_KEYS = ("name", "domain", "type", "session_duration", *APP_DEFAULTS)
 BYPASS_NAME = "presenter on-site network (no login)"
+# Written by airuleset (`publish-app --sync-people`), never by this script (#1108).
 ALLOW_NAME = "presenter allowed users"
 HEALTHZ_NAME = "presenter healthz probe bypass"
 PER_PAGE = 100
@@ -55,7 +56,7 @@ class ListingError(RuntimeError):
 
 
 def validate_config(config: dict[str, Any]) -> None:
-    for key in ("account_id", "allowed_emails", "sites"):
+    for key in ("account_id", "sites"):
         if not config.get(key):
             raise ConfigError(f"config needs a non-empty {key!r}")
     for site in config["sites"]:
@@ -74,13 +75,8 @@ def desired_apps(config: dict[str, Any]) -> list[dict[str, Any]]:
         host = site["host"]
         policies = []
         if site.get("bypass_ips"):
-            policies.append({"name": BYPASS_NAME, "decision": "bypass",
+            policies.append({"name": BYPASS_NAME, "decision": "bypass", "precedence": 1,
                              "include": [{"ip": {"ip": cidr}} for cidr in site["bypass_ips"]]})
-        emails = list(dict.fromkeys([*config["allowed_emails"], *site.get("extra_emails", [])]))
-        policies.append({"name": ALLOW_NAME, "decision": "allow",
-                         "include": [{"email": {"email": e}} for e in emails]})
-        for precedence, policy in enumerate(policies, start=1):
-            policy["precedence"] = precedence
         apps.append({**APP_DEFAULTS, "name": f"presenter — {host}", "domain": host,
                      "session_duration": config.get("session_duration", "720h"), "policies": policies})
         apps.append({**APP_DEFAULTS, "name": f"presenter healthz — {host}", "domain": f"{host}/healthz",
@@ -125,8 +121,8 @@ def plan(existing: list[dict[str, Any]], desired: list[dict[str, Any]]) -> list[
                 app_actions.append({"op": "update_policy", "domain": want["domain"], "app_id": have["id"],
                                     "policy_id": current["id"], "name": policy["name"], "policy": policy,
                                     "fields": changed_fields(current, policy)})
-        wanted_names = {p["name"] for p in want["policies"]}
-        for name in sorted(n for n in have_policies if n not in wanted_names):
+        known_names = {ALLOW_NAME, *(p["name"] for p in want["policies"])}
+        for name in sorted(n for n in have_policies if n not in known_names):
             app_actions.append({"op": "extra_policy", "domain": want["domain"], "app_id": have["id"], "name": name})
         actions.extend(app_actions or [{"op": "ok", "domain": want["domain"], "app_id": have["id"]}])
     return actions

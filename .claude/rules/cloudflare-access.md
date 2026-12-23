@@ -7,21 +7,18 @@ paths:
 
 - **The repo is PUBLIC.** Only `ops/cloudflare/presenter-access.example.json` (placeholders) is
   committed; `.gitignore` refuses any other `ops/cloudflare/*.json`. The real config (account id,
-  e-mails, hosts, on-site bypass IPs) is `~/.config/presenter/presenter-access.json` (0600) on dev2.
+  hosts, on-site bypass IPs) is `~/.config/presenter/presenter-access.json` (0600) on dev2.
   The Cloudflare token stays in the vault file `cloudflare-presenter-access` and reaches the script
   only through `secret exec` (the vault hook refuses hand reads/writes under the vault dir, so the
   non-secret config does not live there).
 - **Run — dry run first, always:**
   `python3 ~/devel/airuleset/airuleset.py secret exec --file <vault>/cloudflare-presenter-access --env CF_TOKEN -- python3 ops/cloudflare/presenter_access.py --config ~/.config/presenter/presenter-access.json`
-  The live state is applied, so a clean run prints four `ok` lines. Add `--apply` only when the dry
-  run shows exactly the intended `create` / `update_*` lines, then dry-run again (4× `ok`).
-- **Adding a person** = one more e-mail in `allowed_emails` → the dry run shows
-  `update_policy … changed=include` for both hosts → `--apply`. Verified live 2026-10-14 (a second
-  owner e-mail): 2× `update_policy` → `done`, then the dry run printed 4× `ok`.
-- **A person for ONE site only** (#918 PRBA) = the site's own `"extra_emails": [...]` in its
-  `sites[]` entry; it is added to the shared `allowed_emails` for that host only (duplicates
-  dropped). The dry run shows one `update_policy … changed=include` for that host alone. Applied
-  live 2026-11-09 for PRBA: `done`, then 6× `ok`.
+  The live state is applied, so a clean run prints two `ok` lines per host. Add `--apply` only when the dry
+  run shows exactly the intended `create` / `update_*` lines, then dry-run again (all `ok`).
+- **People are airuleset's (#1108, 23.12.2026):** who may log in to a host is the policy `presenter allowed
+  users`, written only by airuleset. A person is added or removed by a message or a ticket to
+  zbynekdrlik/airuleset, never with the address in a public ticket. `presenter_access.py` neither reads,
+  writes nor reports that policy, so an app it creates lets nobody log in until airuleset adds the people.
 - The script never deletes: a policy the config does not name is printed as `extra_policy` and kept.
 - `update_app` (a session-duration change) PUTs the existing app with its policy ids kept —
   **[unverified]** against the live API (the 2026-10-13 apps were created, never updated). The first
