@@ -1383,6 +1383,11 @@ body[data-shell="phone"] .study-verse__number {
   white-space: pre-wrap;
 }
 
+/* The phone shell gives every textarea 16 px: the field must keep its copy's. */
+body .study-bookmark textarea.study-bookmark__field {
+  font-size: 18px !important;
+}
+
 .study-bookmark__copy {
   visibility: hidden;
 }
@@ -1633,6 +1638,7 @@ button.study-menu__row {
   z-index: 10;
   left: 50%;
   bottom: calc(76px + env(safe-area-inset-bottom));
+  width: max-content;
   max-width: calc(100% - 32px);
   padding: 10px 16px;
   border-radius: 999px;

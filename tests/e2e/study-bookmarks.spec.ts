@@ -340,6 +340,15 @@ for (const [label, profile, touch] of PROFILES) {
     // The field is as tall as its text: nothing is cut, nothing scrolls inside.
     const cut = await field(page, passage).evaluate((el) => el.scrollHeight - el.clientHeight);
     expect(cut).toBeLessThanOrEqual(1);
+    // Nor is there room left under it: field and copy break their lines alike.
+    const fonts = await row(page, passage).evaluate((el) =>
+      [".study-bookmark__field", ".study-bookmark__copy"].map((part) => {
+        const style = getComputedStyle(el.querySelector(part) as Element);
+        return [style.fontSize, style.lineHeight, style.fontFamily, style.width].join(" ");
+      }),
+    );
+    expect(fonts[0]).toBe(fonts[1]);
+    expect(fonts[0]).toContain("18px");
     // The arrows walk from one text to the next and back.
     await field(page, passage).evaluate((el: HTMLTextAreaElement) => {
       el.focus();
