@@ -18,6 +18,7 @@ use super::era_map::{EraMap, EraPlace};
 use super::photo_viewer::PhotoStrip;
 use super::place_article::{ArticleState, PlaceArticleView, PlaceVideos};
 use super::place_questions::{added_view, PlaceQuestions, Questions};
+use super::place_texts::slovak_texts;
 use super::sheet::Sheet;
 use super::sheet_left::{self, chapter_label, open_verse, verse_label, SheetLeft};
 use super::sheet_story::{follow, stored_line, Ask, Held};
@@ -419,6 +420,16 @@ fn detail_view(s: Study, id: String, detail: &PlaceDetail) -> impl IntoView {
     let videos = Memo::new(move |_| {
         state.with(|held| held.article().map(|a| a.videos.clone()).unwrap_or_default())
     });
+    // `None` while the article is being made or remade.
+    let settled = Memo::new(move |_| {
+        article.with(|held| match held {
+            None => None,
+            Some(Ok(view)) if view.running() => None,
+            Some(Ok(view)) => Some(view.ready_at.clone().unwrap_or_default()),
+            Some(Err(_)) => Some(String::new()),
+        })
+    });
+    let texts = slovak_texts(id.clone(), settled);
     let retry = {
         let id = id.clone();
         Callback::new(move |()| gather(s, &id, article, scene, Ask::Retry))
@@ -458,10 +469,10 @@ fn detail_view(s: Study, id: String, detail: &PlaceDetail) -> impl IntoView {
         {detail.lonlat.is_none().then(|| view! {
             <p class="study-sheet__hint" data-role="place-unknown">"Poloha miesta nie je známa."</p>
         })}
-        <PhotoStrip photos=photos />
+        <PhotoStrip photos=photos texts=texts />
         <PlaceArticleView state=state retry=retry open=open added=move || added_view(questions, open) />
         <PlaceQuestions questions=questions open=open />
-        <PlaceVideos videos=videos />
+        <PlaceVideos videos=videos texts=texts />
         <section class="study-place__section">
             <h3 class="study-place__label">"Vo Biblii"</h3>
             <div class="study-place__verses" data-role="place-verses">
@@ -486,6 +497,11 @@ fn detail_view(s: Study, id: String, detail: &PlaceDetail) -> impl IntoView {
             <p class="study-place__source" data-role="place-source">
                 {format!("Poloha: {} · Mapa: © OpenStreetMap, OpenFreeMap · Terén: AWS Terrain Tiles · Fotky: Wikimedia Commons (autori pri fotke)", detail.source)}
             </p>
+            <Show when=move || texts.any()>
+                <p class="study-place__source" data-role="place-texts-note">
+                    "Popisy fotiek a názvy videí do slovenčiny preložila AI"
+                </p>
+            </Show>
         </footer>
     }
 }

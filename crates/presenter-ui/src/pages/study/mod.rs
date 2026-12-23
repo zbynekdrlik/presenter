@@ -33,6 +33,7 @@ mod photo_viewer;
 mod place_article;
 mod place_questions;
 mod place_sheet;
+mod place_texts;
 mod plan;
 mod reader;
 mod results;
@@ -54,6 +55,7 @@ mod strongs_view;
 mod swipe;
 mod talk_summary;
 mod verse_actions;
+mod video_player;
 mod word_sheet;
 
 use std::collections::HashMap;

@@ -34,6 +34,8 @@ let baseURL = "";
 let fake: http.Server | undefined;
 /** Answers given per kind, and what the next article says. */
 const calls = { article: 0, scene: 0 };
+/** #1117: the texts of each paid call for the captions and titles. */
+const translated: string[][] = [];
 let edition = 1;
 let delayMs = 400;
 /** The next article call for this English place name fails (500). */
@@ -115,6 +117,23 @@ function scene(): unknown {
   };
 }
 
+/** What the fake AI says of the texts it was sent, number by number. */
+const SLOVAK: Record<string, string> = {
+  "panorama of Tell es Safi": "Panoráma Tell es-Safi",
+  "ruins at Tell es Safi": "Ruiny v Tell es-Safi",
+  "Meteg-Amma from a drone": "Meteg-Amma z dronu",
+};
+
+function captions(raw: string): unknown {
+  const asked = JSON.parse(JSON.parse(raw).messages[1].content) as { n: number; text: string }[];
+  translated.push(asked.map(({ text }) => text));
+  const texts = asked.filter(({ text }) => SLOVAK[text]).map(({ n, text }) => ({ n, slovak: SLOVAK[text] }));
+  return {
+    choices: [{ message: { role: "assistant", content: JSON.stringify({ texts }) }, finish_reason: "stop" }],
+    usage: { prompt_tokens: 10, completion_tokens: 20, total_tokens: 30 },
+  };
+}
+
 function json(res: http.ServerResponse, body: unknown): void {
   res.writeHead(200, { "content-type": "application/json" });
   res.end(JSON.stringify(body));
@@ -126,7 +145,7 @@ test.beforeAll(async ({}, testInfo) => {
     req.on("data", (chunk) => (raw += chunk));
     req.on("end", () => {
       if (req.method === "GET" && req.url?.startsWith("/oembed")) {
-        return json(res, { title: "Meteg-Amma z dronu", author_name: "Kanál", thumbnail_url: "https://i.ytimg.com/vi/x/0.jpg" });
+        return json(res, { title: "Meteg-Amma from a drone", author_name: "Kanál", thumbnail_url: "https://i.ytimg.com/vi/x/0.jpg" });
       }
       if (req.method === "GET" && req.url?.startsWith("/wikidata")) {
         return json(res, { entities: {} });
@@ -140,6 +159,9 @@ test.beforeAll(async ({}, testInfo) => {
         questionsAsked += 1;
         setTimeout(() => json(res, answer()), 1500);
         return;
+      }
+      if (raw.includes("bible_place_captions")) {
+        return json(res, captions(raw));
       }
       const kind = raw.includes("bible_era_scene") ? "scene" : "article";
       calls[kind] += 1;
@@ -371,9 +393,19 @@ test("phone: a video plays inside the app", async ({ browser }) => {
   const { page } = opened;
   await expect(role(page, "place-article")).toHaveAttribute("data-article-state", "ready");
   const url = page.url();
+  await expect(role(page, "place-video").first().locator("b")).toHaveText("Meteg-Amma z dronu");
   await role(page, "place-video").first().tap();
-  const player = page.locator('[data-role="place-video-player"] iframe');
+  const player = page.locator('[data-role="place-video-frame"]');
   await expect(player).toHaveAttribute("src", new RegExp(`^https://www\\.youtube-nocookie\\.com/embed/${VIDEO}\\?`));
+  await expect(player).toHaveAttribute("title", "Meteg-Amma z dronu");
+  // #1118: the player's own track, translated by YouTube, asked for once.
+  const heard = page.frameLocator('[data-role="place-video-frame"]').locator("#heard");
+  await expect(heard).toHaveAttribute("data-commands", "1");
+  expect(JSON.parse((await heard.textContent()) ?? "null")).toMatchObject({
+    event: "command",
+    func: "setOption",
+    args: ["captions", "track", { languageCode: "en", vss_id: ".en", translationLanguage: { languageCode: "sk" } }],
+  });
   // Fullscreen comes from `allowfullscreen` alone (YouTube's own embed shape): with
   // `fullscreen` in `allow` too, Chrome warns "Allow attribute will take precedence
   // over 'allowfullscreen'." on every play.
@@ -384,6 +416,76 @@ test("phone: a video plays inside the app", async ({ browser }) => {
   await expect(page.locator('[data-role="place-video-player"]')).toHaveCount(0);
   await finish(opened);
 });
+
+// #1118: most videos have only an automatic track, which the player does not list; and a page
+// that is not the player is never listened to.
+test("computer: a video that lists no track is asked for the automatic ones, English last", async ({
+  browser,
+}) => {
+  const asked: string[] = [];
+  const opened = await openStudy(
+    browser,
+    baseURL,
+    { viewport: { width: 1280, height: 900 } },
+    `${SEB_2SA_8}&s=miesto-${METEG}`,
+    "slk-seb:2SA.8",
+    async (page) => {
+      await serveMapAndMedia(page, asked, { track: null });
+    },
+  );
+  const { page } = opened;
+  await role(page, "place-video").first().click();
+  const heard = page.frameLocator('[data-role="place-video-frame"]').locator("#heard");
+  await expect(heard).toHaveAttribute("data-last", "en");
+  const [, , track] = JSON.parse((await heard.textContent()) ?? "null").args;
+  expect(track).toMatchObject({ kind: "asr", translationLanguage: { languageCode: "sk" } });
+  const sent = Number(await heard.getAttribute("data-commands"));
+  expect(sent, "one command for each language").toBeGreaterThan(5);
+  // The same words from the page itself bring nothing.
+  await page.evaluate(() => {
+    for (const info of [{ playerState: 1 }, { captions: { track: {}, tracklist: [] } }]) {
+      window.postMessage(JSON.stringify({ event: "apiInfoDelivery", info }), "*");
+    }
+  });
+  await page.waitForTimeout(300);
+  expect(Number(await heard.getAttribute("data-commands"))).toBe(sent);
+  await page.locator('[data-role="place-video-close"]').click();
+  await finish(opened);
+});
+
+// #1117, owner 23.12.2026: "ak pastor peter nevie po anglicky tak nevie o com je dany obrazok".
+for (const [size, profile] of [
+  ["phone", PHONE_390],
+  ["computer", { viewport: { width: 1280, height: 900 } }],
+] as const) {
+  test(`${size}: the captions of the photos are in Slovak, paid for once`, async ({ browser }) => {
+    const asked: string[] = [];
+    const opened = await openStudy(
+      browser,
+      baseURL,
+      profile,
+      `${SEB_2SA_8}&s=miesto-${METEG}`,
+      "slk-seb:2SA.8",
+      async (page) => {
+        await serveMapAndMedia(page, asked);
+      },
+    );
+    const { page } = opened;
+    const photos = role(page, "place-photo");
+    await expect(photos.first()).toHaveAttribute("aria-label", "Panoráma Tell es-Safi", { timeout: 30_000 });
+    await expect(photos.last()).toHaveAttribute("aria-label", "Ruiny v Tell es-Safi");
+    await expect(role(page, "place-texts-note")).toContainText("preložila AI");
+    await photos.first().click();
+    const viewer = page.locator('[data-role="place-photo-viewer"]');
+    await expect(viewer.locator('[data-role="place-photo-caption"]').first()).toHaveText("Panoráma Tell es-Safi");
+    await expect(viewer.locator("img").first()).toHaveAttribute("alt", "Panoráma Tell es-Safi");
+    await viewer.locator('[data-role="place-photo-close"]').click();
+    // One call held all the texts, each once; no other opening paid again.
+    const mine = translated.filter((texts) => texts.includes("ruins at Tell es Safi"));
+    expect(mine).toEqual([["panorama of Tell es Safi", "ruins at Tell es Safi", "Meteg-Amma from a drone"]]);
+    await finish(opened);
+  });
+}
 
 test("phone: Aktualizovať remakes the article and the map, the stored ones stay shown meanwhile", async ({
   browser,
