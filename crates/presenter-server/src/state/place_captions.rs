@@ -119,7 +119,7 @@ impl AppState {
         if known.running || known.unknown.is_empty() {
             return Ok(self.present_captions(known));
         }
-        if self.copy_captions(place, &known.unknown).await? {
+        if self.copy_captions(place, &known.unknown).await {
             known = self.known_captions(place).await?;
         }
         let settings = settings.filter(|_| self.place_stories_enabled());
@@ -154,10 +154,10 @@ impl AppState {
     }
 
     /// Keep the sync peer's translations of `unknown`; whether there were any.
-    async fn copy_captions(&self, place: &PlaceRecord, unknown: &[String]) -> anyhow::Result<bool> {
+    async fn copy_captions(&self, place: &PlaceRecord, unknown: &[String]) -> bool {
         let config = &self.bible.stories.config;
         let Some(base) = config.peer_url.as_deref() else {
-            return Ok(false);
+            return false;
         };
         let path = format!("/bible/study/places/{}/captions", place.id);
         let http = &self.bible.stories.http;
@@ -170,13 +170,18 @@ impl AppState {
             .filter_map(|(source, slovak)| Some((source, usable_slovak(&slovak)?)))
             .collect();
         if copied.is_empty() {
-            return Ok(false);
+            return false;
         }
-        self.repository()
+        let stored = self
+            .repository()
             .store_text_translations(&copied, None)
-            .await?;
+            .await;
+        if let Err(err) = stored {
+            tracing::warn!(target: "presenter::study::places", place = %place.id, ?err, "peer captions not stored");
+            return false;
+        }
         tracing::info!(target: "presenter::study::places", place = %place.id, copied = copied.len(), "place captions copied from the peer (no paid call)");
-        Ok(true)
+        true
     }
 
     async fn run_place_captions(

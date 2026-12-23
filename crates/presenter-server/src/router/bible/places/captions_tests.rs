@@ -124,7 +124,7 @@ async fn store_article(state: &AppState) {
 
 #[tokio::test]
 async fn one_call_translates_every_text_of_the_place_and_is_paid_once() {
-    let ai = translating_ai(false, Duration::from_millis(200)).await;
+    let ai = translating_ai(false, Duration::from_millis(1500)).await;
     let state = state(&ai, Setup::default()).await;
     store_article(&state).await;
     let app = build_router(state);

@@ -6,8 +6,9 @@
 use std::collections::BTreeMap;
 
 use leptos::prelude::*;
-use presenter_core::bible::place_story::{photo_caption, CaptionTexts};
+use presenter_core::bible::place_story::{photo_caption, PlaceArticle};
 
+use super::sheet_story::Held;
 use crate::api::study::{load_captions, start_captions};
 use crate::state::study_place_story::{poll_delay_ms, MAX_POLLS};
 
@@ -46,10 +47,19 @@ impl SlovakTexts {
     }
 }
 
-/// The texts of the place `id`. `settled` = `None` while its article is being
-/// made; each new value (the article came, was remade) asks again. A paid
-/// start waits for the settled article, so one call takes all the texts.
-pub(super) fn slovak_texts(id: String, settled: Memo<Option<String>>) -> SlovakTexts {
+/// The texts of the place `id`, asked for again whenever its article comes or
+/// is remade. A paid start waits for the settled article, so one call takes
+/// all the texts.
+pub(super) fn slovak_texts(id: String, article: Held<PlaceArticle>) -> SlovakTexts {
+    // `None` while the article is being made or remade.
+    let settled = Memo::new(move |_| {
+        article.with(|held| match held {
+            None => None,
+            Some(Ok(view)) if view.running() => None,
+            Some(Ok(view)) => Some(view.ready_at.clone().unwrap_or_default()),
+            Some(Err(_)) => Some(String::new()),
+        })
+    });
     let texts = SlovakTexts(RwSignal::new(BTreeMap::new()));
     Effect::new(move |_| {
         let may_start = settled.with(Option::is_some);
@@ -59,32 +69,27 @@ pub(super) fn slovak_texts(id: String, settled: Memo<Option<String>>) -> SlovakT
     texts
 }
 
+/// Read the texts, start the missing ones, read again while a job runs. A
+/// text that came into the article during a job is still missing after it:
+/// then it is started too.
 async fn bring(id: &str, texts: SlovakTexts, may_start: bool) {
-    let mut answer = load_captions(id).await;
-    if may_start && matches!(&answer, Ok(view) if view.missing) {
-        if let Ok(view) = answer {
-            if !texts.add(view.texts) {
-                return;
-            }
-        }
-        answer = start_captions(id).await;
-    }
+    let mut starts = if may_start { 2 } else { 0 };
     for attempt in 0..MAX_POLLS {
-        let running = match answer {
-            Ok(CaptionTexts {
-                running,
-                texts: came,
-                ..
-            }) => texts.add(came) && running,
+        let mut answer = load_captions(id).await;
+        if starts > 0 && matches!(&answer, Ok(view) if view.missing) {
+            starts -= 1;
+            answer = start_captions(id).await;
+        }
+        let view = match answer {
+            Ok(view) => view,
             Err(err) => {
                 log::info!("captions in Slovak: {err:?}");
-                false
+                return;
             }
         };
-        if !running {
+        if !texts.add(view.texts) || !view.running {
             return;
         }
         gloo_timers::future::TimeoutFuture::new(poll_delay_ms(attempt)).await;
-        answer = load_captions(id).await;
     }
 }

@@ -18,7 +18,7 @@ use super::era_map::{EraMap, EraPlace};
 use super::photo_viewer::PhotoStrip;
 use super::place_article::{ArticleState, PlaceArticleView, PlaceVideos};
 use super::place_questions::{added_view, PlaceQuestions, Questions};
-use super::place_texts::slovak_texts;
+use super::place_texts::{slovak_texts, SlovakTexts};
 use super::sheet::Sheet;
 use super::sheet_left::{self, chapter_label, open_verse, verse_label, SheetLeft};
 use super::sheet_story::{follow, stored_line, Ask, Held};
@@ -376,6 +376,39 @@ fn map_block(s: Study, detail: &PlaceDetail, scene: SceneSignal) -> impl IntoVie
     }
 }
 
+/// When and with what the article was made, the update and the credits.
+fn foot_view(
+    source: String,
+    article: Held<PlaceArticle>,
+    texts: SlovakTexts,
+    update: AnyView,
+) -> impl IntoView {
+    let stored = move || {
+        article.with(|held| match held {
+            Some(Ok(view)) => stored_line(view),
+            _ => None,
+        })
+    };
+    view! {
+        <footer class="study-place__foot">
+            <div class="study-place__stored">
+                <span data-role="place-stored">
+                    {move || stored().unwrap_or_else(|| "Prvé otvorenie — zbiera sa, potom sa uloží".to_string())}
+                </span>
+                {update}
+            </div>
+            <p class="study-place__source" data-role="place-source">
+                {format!("Poloha: {} · Mapa: © OpenStreetMap, OpenFreeMap · Terén: AWS Terrain Tiles · Fotky: Wikimedia Commons (autori pri fotke)", source)}
+            </p>
+            <Show when=move || texts.any()>
+                <p class="study-place__source" data-role="place-texts-note">
+                    "Popisy fotiek a názvy videí do slovenčiny preložila AI"
+                </p>
+            </Show>
+        </footer>
+    }
+}
+
 fn detail_view(s: Study, id: String, detail: &PlaceDetail) -> impl IntoView {
     let everything = RwSignal::new(false);
     let article: Held<PlaceArticle> = RwSignal::new(None);
@@ -420,16 +453,7 @@ fn detail_view(s: Study, id: String, detail: &PlaceDetail) -> impl IntoView {
     let videos = Memo::new(move |_| {
         state.with(|held| held.article().map(|a| a.videos.clone()).unwrap_or_default())
     });
-    // `None` while the article is being made or remade.
-    let settled = Memo::new(move |_| {
-        article.with(|held| match held {
-            None => None,
-            Some(Ok(view)) if view.running() => None,
-            Some(Ok(view)) => Some(view.ready_at.clone().unwrap_or_default()),
-            Some(Err(_)) => Some(String::new()),
-        })
-    });
-    let texts = slovak_texts(id.clone(), settled);
+    let texts = slovak_texts(id.clone(), article);
     let retry = {
         let id = id.clone();
         Callback::new(move |()| gather(s, &id, article, scene, Ask::Retry))
@@ -449,12 +473,18 @@ fn detail_view(s: Study, id: String, detail: &PlaceDetail) -> impl IntoView {
         article.with(|held| matches!(held, Some(Ok(v)) if v.updating))
             || scene.with(|held| matches!(held, Some(Ok(v)) if v.updating))
     };
-    let stored = move || {
-        article.with(|held| match held {
-            Some(Ok(view)) => stored_line(view),
-            _ => None,
-        })
-    };
+    let update_button = view! {
+        <button
+            type="button"
+            class="study-button study-place__update"
+            data-role="place-update"
+            disabled=move || busy() || off()
+            on:click=update
+        >
+            "\u{21bb} Aktualizovať"
+        </button>
+    }
+    .into_any();
     view! {
         {when_view(s, detail)}
         <p class="study-place__kind" data-role="place-kind">
@@ -479,30 +509,7 @@ fn detail_view(s: Study, id: String, detail: &PlaceDetail) -> impl IntoView {
                 {verses_view(s, detail, parts)}
             </div>
         </section>
-        <footer class="study-place__foot">
-            <div class="study-place__stored">
-                <span data-role="place-stored">
-                    {move || stored().unwrap_or_else(|| "Prvé otvorenie — zbiera sa, potom sa uloží".to_string())}
-                </span>
-                <button
-                    type="button"
-                    class="study-button study-place__update"
-                    data-role="place-update"
-                    disabled=move || busy() || off()
-                    on:click=update
-                >
-                    "\u{21bb} Aktualizovať"
-                </button>
-            </div>
-            <p class="study-place__source" data-role="place-source">
-                {format!("Poloha: {} · Mapa: © OpenStreetMap, OpenFreeMap · Terén: AWS Terrain Tiles · Fotky: Wikimedia Commons (autori pri fotke)", detail.source)}
-            </p>
-            <Show when=move || texts.any()>
-                <p class="study-place__source" data-role="place-texts-note">
-                    "Popisy fotiek a názvy videí do slovenčiny preložila AI"
-                </p>
-            </Show>
-        </footer>
+        {foot_view(detail.source.clone(), article, texts, update_button)}
     }
 }
 

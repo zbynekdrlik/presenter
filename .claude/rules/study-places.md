@@ -214,10 +214,11 @@ unchanged; the v1 Leaflet map, confidence chip and facts list are gone (see "Pla
   without `slovak` = asked and not answered, asked again after an hour. `POST …/captions` answers 200 also with
   AI off or the cap reached: a 4xx would be a red console line over a photo.
 - **Slovak captions in the video (#1118)** = YouTube's own translation, asked over `postMessage` with the words of
-  its `iframe_api` (undocumented; measured on 8 videos). The player tells its tracks in `apiInfoDelivery`, but an
+  its `iframe_api` (undocumented; measured on 9 videos). The player tells its tracks in `apiInfoDelivery`, but an
   AUTOMATIC track it has not switched on is in no list, and it ignores without a word a language it does not
   have: `state/study_video.rs` then sends them all, English last (the last one the video has wins). `iw` = Hebrew,
-  `en-US` is not `en`. Speak only to a LOADED frame, or Chrome logs the wrong target origin.
+  `en-US` is not `en`. A message with a target origin the frame does not have is a red console line: commands go
+  only to a player that has already answered.
 - **Years come from `chronology.rs`, never from the AI** (the first line, the era chip, the scene prompt):
   one table per chapter (Exodus 1446 BC, Thiele's kings). `None` = "rok nie je známy" (Job, Psalms …).
 - **No verse text in any prompt** (references and our table only). The article is labelled

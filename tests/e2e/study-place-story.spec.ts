@@ -430,25 +430,30 @@ test("computer: a video that lists no track is asked for the automatic ones, Eng
     `${SEB_2SA_8}&s=miesto-${METEG}`,
     "slk-seb:2SA.8",
     async (page) => {
-      await serveMapAndMedia(page, asked, { track: null });
+      await serveMapAndMedia(page, asked, { track: null, silent: true });
     },
   );
   const { page } = opened;
   await role(page, "place-video").first().click();
   const heard = page.frameLocator('[data-role="place-video-frame"]').locator("#heard");
+  await expect(heard).toBeAttached();
+  // The player plays but has not told its captions; the same words from the page itself bring nothing.
+  await page.evaluate(() => {
+    const captions = { track: { languageCode: "en" }, tracklist: [] };
+    for (const [event, info] of [["infoDelivery", { playerState: 1 }], ["apiInfoDelivery", { captions }]]) {
+      window.postMessage(JSON.stringify({ event, info }), "*");
+    }
+  });
+  await page.waitForTimeout(1_500);
+  await expect(heard).toHaveAttribute("data-commands", "0");
+  await page.evaluate(() => {
+    const frame = document.querySelector<HTMLIFrameElement>('[data-role="place-video-frame"]');
+    frame?.contentWindow?.postMessage(JSON.stringify({ event: "tell" }), "*");
+  });
   await expect(heard).toHaveAttribute("data-last", "en");
   const [, , track] = JSON.parse((await heard.textContent()) ?? "null").args;
   expect(track).toMatchObject({ kind: "asr", translationLanguage: { languageCode: "sk" } });
-  const sent = Number(await heard.getAttribute("data-commands"));
-  expect(sent, "one command for each language").toBeGreaterThan(5);
-  // The same words from the page itself bring nothing.
-  await page.evaluate(() => {
-    for (const info of [{ playerState: 1 }, { captions: { track: {}, tracklist: [] } }]) {
-      window.postMessage(JSON.stringify({ event: "apiInfoDelivery", info }), "*");
-    }
-  });
-  await page.waitForTimeout(300);
-  expect(Number(await heard.getAttribute("data-commands"))).toBe(sent);
+  expect(Number(await heard.getAttribute("data-commands")), "one command for each language").toBeGreaterThan(5);
   await page.locator('[data-role="place-video-close"]').click();
   await finish(opened);
 });

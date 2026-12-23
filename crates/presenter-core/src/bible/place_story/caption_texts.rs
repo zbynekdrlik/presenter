@@ -113,7 +113,10 @@ pub fn parse_captions(
         .map_err(|err| StoryParseError::NotJson(err.to_string()))?;
     let mut found = BTreeMap::new();
     for item in raw.texts {
-        let at = usize::try_from(item.n - 1).ok();
+        let at = item
+            .n
+            .checked_sub(1)
+            .and_then(|at| usize::try_from(at).ok());
         let source = at.and_then(|at| texts.get(at));
         if let (Some(source), Some(slovak)) = (source, usable_slovak(&item.slovak)) {
             found.entry(source.clone()).or_insert(slovak);
@@ -160,7 +163,7 @@ mod tests {
     #[test]
     fn a_number_never_asked_an_untranslated_and_a_runaway_text_are_left_out() {
         let answer = serde_json::json!({ "texts": [
-            { "n": -1, "slovak": "Mínus" },
+            { "n": i64::MIN, "slovak": "Mínus" },
             { "n": 0, "slovak": "Nula" },
             { "n": 9, "slovak": "Deväť" },
             { "n": 1, "slovak": " " },

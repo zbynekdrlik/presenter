@@ -15,9 +15,10 @@ use crate::state::study_video::{listening, player_src, SlovakCaptions, PLAYER_OR
 const ASK_EVERY_MS: u32 = 1_000;
 const ASK_TIMES: u32 = 5;
 
-fn say(frame: &web_sys::HtmlIFrameElement, message: &str) {
+/// `to` = the origin that may read it.
+fn say(frame: &web_sys::HtmlIFrameElement, message: &str, to: &str) {
     if let Some(player) = frame.content_window() {
-        if let Err(err) = player.post_message(&JsValue::from_str(message), PLAYER_ORIGIN) {
+        if let Err(err) = player.post_message(&JsValue::from_str(message), to) {
             log::info!("video captions: the player was not reached: {err:?}");
         }
     }
@@ -32,8 +33,8 @@ fn from_player(ev: &web_sys::MessageEvent, frame: &web_sys::HtmlIFrameElement) -
         }
 }
 
-/// Listen to the player until it was asked for Slovak captions; `heard` says
-/// that it answers.
+/// Listen to the player as long as it is shown and send what its messages
+/// call for; `heard` says that it answers.
 fn hear_player(frame: NodeRef<Iframe>, heard: RwSignal<bool>) {
     let window = crate::utils::window::window();
     let captions = StoredValue::new(SlovakCaptions::default());
@@ -53,7 +54,7 @@ fn hear_player(frame: NodeRef<Iframe>, heard: RwSignal<bool>) {
             }
             let commands = captions.try_update_value(|player| player.hear(&message));
             for command in commands.unwrap_or_default() {
-                say(&frame, &command);
+                say(&frame, &command, PLAYER_ORIGIN);
             }
         });
     if window
@@ -76,8 +77,9 @@ pub(super) fn VideoPlayer(id: String, #[prop(into)] title: Signal<String>) -> im
     let frame = NodeRef::<Iframe>::new();
     let heard = RwSignal::new(false);
     hear_player(frame, heard);
-    // Only a loaded player can be spoken to: a message to a page of another
-    // origin is a red line in the console.
+    // To any origin: when YouTube cannot be reached the frame holds the
+    // browser's own error page, and a message meant for another origin would
+    // be a red line in the console. It says nothing but "talk to me".
     let loaded = move |_| {
         leptos::task::spawn_local(async move {
             for _ in 0..ASK_TIMES {
@@ -86,7 +88,7 @@ pub(super) fn VideoPlayer(id: String, #[prop(into)] title: Signal<String>) -> im
                 else {
                     return;
                 };
-                say(&frame, &listening());
+                say(&frame, &listening(), "*");
                 gloo_timers::future::TimeoutFuture::new(ASK_EVERY_MS).await;
             }
         });

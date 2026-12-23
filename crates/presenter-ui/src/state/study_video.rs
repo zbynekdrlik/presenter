@@ -120,11 +120,6 @@ pub struct SlovakCaptions {
 }
 
 impl SlovakCaptions {
-    /// Nothing more to listen for.
-    pub fn asked(&self) -> bool {
-        self.asked
-    }
-
     /// Take a message of the player; the answer is what to send back.
     pub fn hear(&mut self, message: &str) -> Vec<String> {
         if self.asked {
@@ -243,9 +238,7 @@ mod tests {
         assert!(player.hear(paused).is_empty());
         let told = captions(json!({ "languageCode": "en" }), json!([]));
         assert!(player.hear(&told).is_empty(), "paused");
-        assert!(!player.asked());
         assert_eq!(player.hear(PLAYS).len(), 1);
-        assert!(player.asked());
         assert!(player.hear(&told).is_empty(), "the reader's choice stays");
     }
 
@@ -262,6 +255,7 @@ mod tests {
         ] {
             assert!(player.hear(message).is_empty(), "{message}");
         }
-        assert!(!player.asked());
+        let told = captions(json!({ "languageCode": "en" }), json!([]));
+        assert_eq!(player.hear(&told).len(), 1, "still waiting for the player");
     }
 }

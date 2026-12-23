@@ -44,7 +44,7 @@ pub(crate) async fn fetch_json<T: DeserializeOwned>(
     let response = match http.get(&url).timeout(timeout).send().await {
         Ok(response) if response.status().is_success() => response,
         Ok(response) => {
-            tracing::info!(target: "presenter::study::places", path, status = response.status().as_u16(), "peer has no story");
+            tracing::info!(target: "presenter::study::places", path, status = response.status().as_u16(), "peer has no answer");
             return None;
         }
         Err(err) => {
@@ -55,7 +55,7 @@ pub(crate) async fn fetch_json<T: DeserializeOwned>(
     match response.json().await {
         Ok(view) => Some(view),
         Err(err) => {
-            tracing::warn!(target: "presenter::study::places", path, error = %err.without_url(), "peer answer is no story");
+            tracing::warn!(target: "presenter::study::places", path, error = %err.without_url(), "peer answer not understood");
             None
         }
     }
