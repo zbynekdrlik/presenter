@@ -355,6 +355,10 @@ already been disposed" inside a task (CI E2E, pipeline 49349017779). Write back 
 stay on the page (a refusal); read cross-owner signals (a parent's `Memo` prop) with `try_get` in
 render closures.
 
+The same panic without a move (#1110): a view closure that reads a PAGE signal (`s.bookmarks`, `s.route`) and a signal
+of its own component in one body is woken by the page's write and runs after the component is gone. Put the mix into a
+`Memo` and read only that (a disposed memo wakes nobody). Never write a row's own signal right before the row goes.
+
 ## No `on:scroll` on a view's scroller (#851)
 
 Leptos 0.7 drops an `on:` closure with its view but leaves the listener on the element; the browser still delivers a scroll queued for that `<main>` (the reader landing on a verse, then Back in the same frame) → page error "closure invoked recursively or after being dropped" (intermittent CI flake in `study-compare`). The reader uses `use:save_on_scroll=(s, ticket)` (`scroll.rs`): its own `Closure`, removed in `on_cleanup` (cleanups run before the owner's stored values go). Spec: dispatch `scroll` on the detached element after Back.

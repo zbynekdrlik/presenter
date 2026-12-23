@@ -503,6 +503,9 @@ fn Head(ui: ListUi, any: Memo<bool>, read: u64) -> impl IntoView {
 #[component]
 fn Info(ui: ListUi) -> impl IntoView {
     let count = Memo::new(move |_| with_rows(ui.s, <[Bookmark]>::len));
+    // A memo, not a read in the view: the next sheet empties the page's list
+    // while this one goes, and a view woken by that would read `unfolded` gone.
+    let all = Memo::new(move |_| ui.all_unfolded());
     view! {
         <div class="study-bookmarks__info">
             <span data-role="bookmarks-count">{move || format!("Uložené miesta: {}", count.get())}</span>
@@ -512,7 +515,7 @@ fn Info(ui: ListUi) -> impl IntoView {
                 data-role="bookmarks-unfold-all"
                 on:click=move |_| ui.toggle_all()
             >
-                {move || if ui.all_unfolded() { "Zbaliť všetky" } else { "Rozbaliť všetky" }}
+                {move || if all.get() { "Zbaliť všetky" } else { "Rozbaliť všetky" }}
             </button>
         </div>
     }
