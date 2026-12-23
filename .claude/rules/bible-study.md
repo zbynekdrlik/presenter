@@ -17,6 +17,8 @@ paths:
   - "crates/presenter-server/src/state/bible_source/study.rs"
   - "crates/presenter-ui/src/pages/study/bookmarks.rs"
   - "crates/presenter-ui/src/state/study_bookmarks.rs"
+  - "crates/presenter-core/src/bible/running_text.rs"
+  - "crates/presenter-persistence/src/repository/bible/study_bookmark*.rs"
   - "crates/presenter-ui/src/api/bookmarks.rs"
   - "crates/presenter-server/src/router/bible/bookmarks.rs"
   - "crates/presenter-server/src/state/study_bookmarks.rs"
@@ -197,67 +199,49 @@ preparation (the sermon views are in `sermon-prep.md`).
 - **`refresh-dev-data` refuses as stale:** `cargo build --release -p presenter-importer --bin
   import_propresenter --bin ingest_bibles`.
 
-## Bookmarks (#915, reshaped by #951; `pages/study/bookmarks.rs`, `/bible/study/bookmarks*`)
+## Bookmarks (#915, #951, reshaped by #1110; `pages/study/bookmark*.rs`, `/bible/study/bookmarks*`)
 
 - **Server-side, one list per reader e-mail** (`AccessEmail`, `.claude/rules/access-identity.md`): a verified Access
   login, or the device cookie that login left (so the same phone keeps its list through the church's Access bypass,
   ROZHODNUTÉ 1, 2026-11-09). NULL = the shared list: the LAN address, a device that never logged in. An id of
   another list is 404. The e-mail is a convenience scope, never a protection: bookmarks are no secret.
-- **"Where did I stop" (#951, owner 2026-11-14: "ja len potrebujem vediet kde som skoncil citanie"):** the list is
-  NEWEST FIRST; a row = the place ("Hebrejom 11:4", `offered_name`) + a small translation tag + ONE ellipsized line
-  of the verse's text, the whole row opens it. No rename, no "Presunúť sem" (both had 0 presses on SNV; the PATCH
-  route is gone, the `name` column stays = the place). Reorder = a drag on the row's handle (`bookmark-drag`,
-  `touch-action: none`, the `sermon_reorder.rs` pointer pattern; DOM half = the shared `components::drag_rows`,
-  decisions = `nameplates::order`). Order PUTs and the bulk delete share ONE page-level queue
-  (`Study::bookmark_writes`: one write at a time, the newest order before a delete), so a waiting order never lands
-  after a delete as a 409 whose toast would replace Späť, and a write waiting when the sheet closes is still sent
-  (the sheet's signals are written with `try_*` there). Delete = "Vybrať" (`bookmarks-choose`, the `Sheet`'s `action` slot) → a row tap
-  chooses (`bookmark-pick`) → ONE "Zmazať (N)" (`bookmarks-delete`, the `Sheet`'s fixed `footer` slot) → Späť.
-- **Newest first WITHOUT a migration:** the stored `position` keeps "ascending = older" (SNV's rows were 0..n
-  oldest→newest); the repository flips at its edge: `list` reads `position DESC, id DESC`, every API index (create's
-  `index`, delete's answered `index`, `PUT …/order`'s `ids`) is TOP-FIRST, `renumber` writes `len-1-i`, a create
-  with no index goes to the TOP.
-- **The row's text comes with the list, one query:** a correlated sub-select on `bible_passages`
-  (`idx_bible_passages_place`, `verse_start <= v <= verse_end`) for the bookmark's translation, `COALESCE`d with the
-  main translation (`bible preferences`; a remote NLT main reads its `structure_source`, the KJV), so an NLT row
-  always has text; the state layer cuts it to
-  160 chars (`excerpt`). A write answers `text: null`.
-- **Bulk delete = `POST …/delete {ids}` in ONE transaction**, answered with each row's index in the list as it WAS
-  (ascending). Späť re-creates them lowest index first (`restore_order`), so each lands on its old place; N single
-  DELETEs could not (each index would be relative to an already shortened list). An unknown id deletes nothing (404).
-  `PUT …/order` with any set but the whole list = 409 "Záložky sa medzitým zmenili — skús znova", the page reloads.
-- **Rules live in `state/study_bookmarks.rs`** (`BookmarkRefusal` → 422, Slovak): trimmed name 1–80 chars, ≤ 100 per
-  list (per FOLDER since #952), a place the translation really has (`bible_book_chapter_summaries`, so the NLT is checked against its
-  structure with no request); the refusal names the book as the translation does. The row stores `book_name`.
-- **The bookmark is added in the Záložky sheet, in ONE tap** (#996, owner 2026-11-24, as in MySword; was the verse
-  sheet's "Pridať záložku" #932): `AddHere` (`bookmarks-add`) under the folder chips reads "Pridať Hebrejom 11:4" and
-  adds into the folder SHOWN. The place (`bookmarks::here`, through `reading_place`) = the highlighted verse (`v=`, a
-  text tap or a number) → `scroll::verse_in_view` → verse 1, only once `reader::chapter_settled` (else disabled +
-  `bookmarks-add-why`, `add_disabled_reason`). The sheet stays open, `load` re-reads the list (new row on top), notice
-  `added_notice`; a busy flag makes a double tap one add. The verse sheet has NO bookmark button (and no ▾ picker): its
-  actions are Kopírovať (first, "Kopírovať (3 verše)" via `counted_label` like "Pridať do kázne"), Porovnať, Pridať do
-  kázne, Odkazy. No `s=zalozka` (an old link opens the verse).
-- **The list sheet starts every visit in `Loading`** and carries `data-state=loading|ready|error` (the spec's settle
-  marker); its keyed `<For>` sits OUTSIDE the state match. A row's position is a `Memo` over the list, never captured.
-- **E2E (`study-bookmarks.spec.ts`):** phone 390 (touch, `touchDrag`) and desktop 1280 (mouse); each test empties the
-  list first (the server lives through the file); a drop on the row's own place sends no PUT. The add: text tap →
-  Záložky → Pridať; no highlight = the verse at the top (`scrollToVerse`); off while the next chapter's read is gated.
+- **Collections of verses to read and edit (#1110, owner 23.12.2026, mockup `docs/mockups/study-bookmarks-v3.html`):**
+  the verses' text is the main thing of a row, the place is small. One line on top, no chips (every folder took
+  room from the verses). The sheet opens on the folder last used, the default one after 4 hours without use.
+- **Edit mode = one running text per saved place, never a field per verse** (owner: "milion editboxov"). Its marks are
+  `presenter_core::bible::running_text`: an EMPTY LINE parts verses (own slide on the wall, takes effect with the
+  sermon, #1111), `#text#` with ONE hashtag on each side = capitals. The field grows by CSS (a hidden copy in the same
+  grid cell), never by measuring. No drag order and no "Vybrať": both were removed with the owner's mockup.
+- **`text` is always the Bible's, `edited` the reader's** (NULL = not rewritten; blank or equal to the Bible = NULL).
+  `verse_end` NULL = one verse. Listening reads the Bible's text, not the edited one.
+- **Every write goes through `bookmark_writes.rs`**, one at a time, texts before the rest, so Späť of a delete holds the
+  last words. An unsent text lies over every list read (`with_unsent`); a list read while a write landed is asked again.
+- **Newest first WITHOUT a migration:** the stored `position` is ascending = older; the repository flips at its edge
+  (every API index is TOP-FIRST, a create with no index goes to the top).
+- **A place's text comes from its own translation, else the main one** (`study_bookmark_texts.rs`, one query; the remote
+  NLT reads its structure source); `textTranslation` says which and the row's tag shows it.
+- **Rules live in `state/study_bookmarks.rs`** (`BookmarkRefusal` → 422, Slovak): ≤ 100 per folder, ≤ 60 verses, a place
+  the translation really has.
+- **The bookmark is added in the Záložky sheet, in ONE tap** (#996): the highlighted verses (`v=`), else the verse at the
+  top of the reader, once `reader::chapter_settled`. The verse sheet has NO bookmark button.
+- **The list sheet starts every visit in `Loading`** and carries `data-state=loading|ready|error` (the specs' settle
+  marker); rows are keyed by the id only and read the rest from a `Memo`, or typing would rebuild the field.
 - **Folders (#952, owner 2026-11-20: folders, not tags):** the default folder "Kde som skončil" is NO row — it is
   `study_bookmarks.folder_id IS NULL` (every bookmark from before #952); own folders are `study_bookmark_folders`
   (m20261120, incremental; never edit m20261108). Every bookmark call names its folder (`?folder=` on the list, a
   `folder` body field on writes; absent = default) and the repository checks the folder is the owner's FIRST
   (`ensure_folder`, inside the write's transaction) — another reader's folder is 404 for any use. Folder rules in
   `state/study_bookmark_folders.rs` (1–40 chars, ≤ 30, the default name reserved → 422); a name in use (case-blind)
-  is the repository's 409; a folder delete takes its bookmarks in one transaction. `PUT …/bookmark-folders/order` exists (the design's folder
+  is the repository's 409; a folder delete takes its bookmarks in one transaction.
+  `PUT …/bookmark-folders/order` exists (the design's folder
   reorder) with no UI caller yet: server-only on purpose, tested over HTTP. The folder is in the sheet's URL:
-  `StudySheet::Bookmarks(Option<i64>)` = `s=zalozky` / `s=zalozky<id>`; a chip is a `nav::replace` (Back closes the
+  `StudySheet::Bookmarks(Option<i64>)` = `s=zalozky` / `s=zalozky<id>`; a row of the folder list is a `nav::replace` (Back closes the
   sheet in one step) and remounts `BookmarksSheet`, whose `load` drops an answer for a folder no longer shown. An own
   folder's list is asked only after a folder read asked by THIS sheet answered (`fresh`, `Study::folder_reads`: only
-  the newest read lands, the chips stay on screen meanwhile) and still holds it, else the default shows
-  (`folder_gone`) — no 404 for a gone folder. Writes (order, delete, Späť)
-  carry their folder (`ListUi::folder`, `Undo::Bookmarks { folder }`). New / rename = `window.prompt`, delete =
-  `window.confirm` naming the count. Saving into a folder = its chip, then the sheet's add button (#996; the verse
-  sheet's ▾ `FolderPicker` is gone). E2E: `study-bookmark-folders.spec.ts` (empties folders AND the default list
+  the newest read lands, the list stays on screen meanwhile) and still holds it, else the default shows
+  (`folder_gone`) — no 404 for a gone folder. Writes carry
+  their folder. New / rename = `window.prompt`, delete =
+  `window.confirm` naming the count. E2E: `study-bookmark-folders.spec.ts` (empties folders AND the default list
   first).
 
 ## Compare and cross-references (#851 S4, `pages/study/{compare,crossrefs}.rs`)

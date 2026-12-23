@@ -31,7 +31,7 @@ use crate::state::session;
 use crate::state::study::{StudyRoute, StudySheet, StudyView};
 use crate::state::study_bookmarks::{
     add_disabled_reason, add_label, folder_gone, folder_to_open, label, offered_name, open_route,
-    places_count, reading_place, row_tag, used_folder, ReadingPlace,
+    reading_place, row_tag, used_folder, ReadingPlace,
 };
 
 /// The folder last used and when (`state::study_bookmarks::used_folder`).
@@ -505,7 +505,7 @@ fn Info(ui: ListUi) -> impl IntoView {
     let count = Memo::new(move |_| with_rows(ui.s, <[Bookmark]>::len));
     view! {
         <div class="study-bookmarks__info">
-            <span data-role="bookmarks-count">{move || places_count(count.get())}</span>
+            <span data-role="bookmarks-count">{move || format!("Uložené miesta: {}", count.get())}</span>
             <button
                 type="button"
                 class="study-bookmark__link"
