@@ -28,8 +28,13 @@ def example_config() -> dict:
         return json.load(handle)
 
 
+# The policy airuleset writes (#1108); this script must leave it alone.
+PEOPLE = {"name": pa.ALLOW_NAME, "decision": "allow", "precedence": 2,
+          "include": [{"email": {"email": "person@example.com"}}]}
+
+
 def live_apps(config: dict) -> list[dict]:
-    """What GET /access/apps returns once the desired state is applied: ids added."""
+    """What GET /access/apps returns once applied: ids and airuleset's people added."""
     apps = copy.deepcopy(pa.desired_apps(config))
     for n, app in enumerate(apps):
         app["id"] = f"app-{n}"
@@ -37,11 +42,13 @@ def live_apps(config: dict) -> list[dict]:
         for m, policy in enumerate(app["policies"]):
             policy["id"] = f"pol-{n}-{m}"
             policy["created_at"] = "2026-10-13T12:00:00Z"
+        if not app["domain"].endswith("/healthz"):
+            app["policies"].append({"id": f"people-{n}", **PEOPLE})
     return apps
 
 
 class DesiredAppsTests(unittest.TestCase):
-    def test_two_apps_per_host_with_bypass_then_allow(self):
+    def test_two_apps_per_host_with_the_bypass_and_no_people(self):
         apps = pa.desired_apps(example_config())
         self.assertEqual([a["domain"] for a in apps], [
             "presenter-site-a.example.com", "presenter-site-a.example.com/healthz",
@@ -49,36 +56,24 @@ class DesiredAppsTests(unittest.TestCase):
         main = apps[0]
         self.assertEqual(main["session_duration"], "720h")
         self.assertEqual([(p["name"], p["decision"], p["precedence"]) for p in main["policies"]],
-                         [(pa.BYPASS_NAME, "bypass", 1), (pa.ALLOW_NAME, "allow", 2)])
+                         [(pa.BYPASS_NAME, "bypass", 1)])
         self.assertEqual(main["policies"][0]["include"], [{"ip": {"ip": "192.0.2.10/32"}}])
-        self.assertEqual(main["policies"][1]["include"], [{"email": {"email": "person@example.com"}}])
         self.assertEqual(apps[1]["session_duration"], "24h")
         self.assertEqual(apps[1]["policies"][0]["include"], [{"everyone": {}}])
 
-    def test_a_site_without_bypass_ips_gets_only_the_allow_policy(self):
+    def test_a_site_without_bypass_ips_gets_no_policy(self):
         config = example_config()
         config["sites"][0]["bypass_ips"] = []
-        policies = pa.desired_apps(config)[0]["policies"]
-        self.assertEqual([(p["name"], p["precedence"]) for p in policies], [(pa.ALLOW_NAME, 1)])
+        self.assertEqual(pa.desired_apps(config)[0]["policies"], [])
 
-    def test_site_emails_are_added_to_that_site_only(self):
-        config = example_config()
-        config["sites"][1]["extra_emails"] = ["guest@example.com"]
-        apps = pa.desired_apps(config)
-        allow = {a["domain"]: a["policies"][-1]["include"] for a in apps if not a["domain"].endswith("/healthz")}
-        self.assertEqual(allow["presenter-site-a.example.com"], [{"email": {"email": "person@example.com"}}])
-        self.assertEqual(allow["presenter-site-b.example.com"], [{"email": {"email": "person@example.com"}},
-                                                                  {"email": {"email": "guest@example.com"}}])
-
-    def test_a_site_email_already_in_the_shared_list_is_not_doubled(self):
-        config = example_config()
-        config["sites"][1]["extra_emails"] = ["person@example.com"]
-        allow = pa.desired_apps(config)[2]["policies"][-1]["include"]
-        self.assertEqual(allow, [{"email": {"email": "person@example.com"}}])
+    def test_an_old_config_with_people_writes_none_of_them(self):
+        config = {**example_config(), "allowed_emails": ["old@example.com"]}
+        config["sites"][0]["extra_emails"] = ["old@example.com"]
+        self.assertNotIn("old@example.com", json.dumps(pa.desired_apps(config)))
 
     def test_invalid_configs_are_refused(self):
-        for broken in ({"allowed_emails": ["a@example.com"], "sites": [{"host": "h"}]},
-                       {**example_config(), "allowed_emails": []},
+        for broken in ({"sites": [{"host": "h"}]},
+                       {**example_config(), "sites": []},
                        {**example_config(), "sites": [{"host": "h", "bypass_ips": ["192.0.2.1"]}]}):
             with self.assertRaises(pa.ConfigError):
                 pa.desired_apps(broken)
@@ -95,21 +90,26 @@ class PlanTests(unittest.TestCase):
         actions = pa.plan(live_apps(config)[:2], pa.desired_apps(config))
         self.assertEqual([a["op"] for a in actions], ["ok", "ok", "create", "create"])
 
-    def test_a_new_email_updates_the_allow_policy_in_place(self):
+    def test_a_changed_bypass_updates_only_the_bypass(self):
         config = example_config()
         existing = live_apps(config)
-        config["allowed_emails"].append("second@example.com")
+        config["sites"][0]["bypass_ips"] = ["192.0.2.77/32"]
         actions = pa.plan(existing, pa.desired_apps(config))
-        update = [a for a in actions if a["op"] == "update_policy"]
-        self.assertEqual(len(update), 2)
-        self.assertEqual(update[0]["policy_id"], "pol-0-1")
-        self.assertEqual(update[0]["fields"], ["include"])
+        writes = [a for a in actions if a["op"] != "ok"]
+        self.assertEqual([(a["op"], a["policy_id"], a["fields"]) for a in writes],
+                         [("update_policy", "pol-0-0", ["include"])])
+
+    def test_the_people_of_airuleset_are_left_alone(self):
+        config = example_config()
+        existing = live_apps(config)
+        existing[0]["policies"][1]["include"].append({"email": {"email": "new@example.com"}})
+        self.assertEqual([a["op"] for a in pa.plan(existing, pa.desired_apps(config))], ["ok"] * 4)
 
     def test_include_order_does_not_count_as_a_change(self):
         config = example_config()
-        config["allowed_emails"] = ["a@example.com", "b@example.com"]
+        config["sites"][0]["bypass_ips"] = ["192.0.2.10/32", "192.0.2.11/32"]
         existing = live_apps(config)
-        existing[0]["policies"][1]["include"].reverse()
+        existing[0]["policies"][0]["include"].reverse()
         self.assertEqual(pa.plan(existing, pa.desired_apps(config))[0]["op"], "ok")
 
     def test_session_change_keeps_the_existing_policies(self):
@@ -120,7 +120,7 @@ class PlanTests(unittest.TestCase):
         update = [a for a in actions if a["op"] == "update_app"]
         self.assertEqual(len(update), 2)
         self.assertEqual(update[0]["body"]["session_duration"], "336h")
-        self.assertEqual(update[0]["body"]["policies"], [{"id": "pol-0-0", "precedence": 1}, {"id": "pol-0-1", "precedence": 2}])
+        self.assertEqual(update[0]["body"]["policies"], [{"id": "pol-0-0", "precedence": 1}, {"id": "people-0", "precedence": 2}])
         self.assertNotIn("aud", update[0]["body"])
 
     def test_an_extra_policy_is_reported_never_deleted(self):
@@ -136,7 +136,7 @@ class OutputTests(unittest.TestCase):
     def test_describe_never_prints_emails_or_ips(self):
         config = example_config()
         existing = live_apps(config)
-        config["allowed_emails"].append("second@example.com")
+        config["sites"][0]["bypass_ips"] = ["192.0.2.77/32"]
         for action in pa.plan(existing, pa.desired_apps(config)):
             line = pa.describe(action)
             self.assertNotIn("@", line)
