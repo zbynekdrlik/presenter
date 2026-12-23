@@ -21,6 +21,9 @@
  * editor's font list is held back (`page.route`): the family `<select>` must
  * keep showing the stored family, before and after the late list (#827 rule).
  *
+ * #1112: an output page loads only the faces its own scenes use, never every
+ * uploaded one, and a face a later change needs before the text is drawn in it.
+ *
  * A clean console on both pages is the last assertion.
  */
 import fs from "fs";
@@ -380,4 +383,113 @@ test("#830 a saved uploaded family stays selected when the font list arrives aft
   await page.unroute(FONTS_ROUTE);
 
   expect(errors, `editor console: ${errors.join(" | ")}`).toEqual([]);
+});
+
+/** Upload `faces` and answer the stored id of each, in order. */
+async function uploadedIds(page: Page, faces: FaceFile[]): Promise<number[]> {
+  const ids: number[] = [];
+  for (const f of faces) {
+    const res = await page.request.post(`${baseURL}/stream/fonts`, {
+      multipart: { file: { name: f.name, mimeType: "font/ttf", buffer: f.buffer } },
+    });
+    expect(res.ok(), `upload ${f.name} -> ${res.status()}`).toBeTruthy();
+    ids.push((await res.json()).id as number);
+  }
+  return ids;
+}
+
+test("#1112 an output page loads only the faces its scenes use", async ({ page }) => {
+  const [regular, heavy, black, blackItalic] = await uploadedIds(page, [
+    ...FIRST_FACES,
+    ...SECOND_FACES,
+  ]);
+
+  // An output of its own: Regular in one scene, Black in another (not on air).
+  const slug = `faces-${Date.now()}`;
+  const made = await page.request.post(`${baseURL}/stream/api/outputs`, {
+    data: { slug, name: slug },
+  });
+  expect(made.ok(), `create output -> ${made.status()}`).toBeTruthy();
+  const countdown = (weight: number) => ({
+    kind: "countdown",
+    timer_id: 1,
+    style: {
+      fontFamily: FAMILY,
+      sizePct: 10,
+      color: "#ffffff",
+      weight,
+      align: "center",
+      lineHeight: 1.2,
+    },
+    frame: { xPct: 10, yPct: 10, wPct: 50, hPct: 20 },
+  });
+  const addCountdownScene = async (name: string, weight: number) => {
+    const scene = await page.request.post(`${baseURL}/stream/api/outputs/${slug}/scenes`, {
+      data: { name, kind: "base" },
+    });
+    expect(scene.ok(), `create scene -> ${scene.status()}`).toBeTruthy();
+    const sceneId = (await scene.json()).id as number;
+    const element = await page.request.post(`${baseURL}/stream/api/scenes/${sceneId}/elements`, {
+      data: countdown(weight),
+    });
+    expect(element.ok(), `create element -> ${element.status()}`).toBeTruthy();
+    return { sceneId, elementId: (await element.json()).id as number };
+  };
+  const onAir = await addCountdownScene("Regular", 400);
+  await addCountdownScene("Black", 900);
+  const act = await page.request.put(`${baseURL}/stream/api/outputs/${slug}/active-scene`, {
+    data: { sceneId: onAir.sceneId },
+  });
+  expect(act.ok(), `activate -> ${act.status()}`).toBeTruthy();
+
+  const errors: string[] = [];
+  attachConsoleErrorCollector(page, errors);
+  const text = page.locator(
+    `[data-role="stream-element-countdown"][data-element-id="${onAir.elementId}"]`,
+  );
+  const weightOnScreen = () => text.evaluate((node) => getComputedStyle(node).fontWeight);
+  const asked: number[] = [];
+  let weightWhenHeavyWasAsked = "";
+  await page.route(/\/stream\/fonts\/\d+$/, async (route) => {
+    const id = Number(route.request().url().split("/").pop());
+    asked.push(id);
+    if (id === heavy) weightWhenHeavyWasAsked = await weightOnScreen();
+    await route.continue();
+  });
+
+  await page.goto(`${baseURL}/stream/${slug}`);
+  await page.waitForSelector('body[data-wasm-ready="true"]', { timeout: 30_000 });
+  await expect(page.locator(`${sel.canvas}[data-fonts-ready="true"]`)).toHaveCount(1, {
+    timeout: 15_000,
+  });
+  await expect(text).toHaveCount(1, { timeout: 15_000 });
+
+  // The gate opened with both used faces loaded; the other two were not asked.
+  const loaded = () =>
+    page.evaluate((fam) => {
+      const out: string[] = [];
+      document.fonts.forEach((f) => {
+        if (f.family.replace(/"/g, "") === fam && f.status === "loaded") {
+          out.push(`${f.weight}/${f.style}`);
+        }
+      });
+      return out.sort();
+    }, FAMILY);
+  expect(await loaded()).toEqual(["400/normal", "900/normal"]);
+  expect([...asked].sort((a, b) => a - b)).toEqual([regular, black].sort((a, b) => a - b));
+
+  // A change to Heavy asks for Heavy alone, while the text still shows Regular.
+  asked.length = 0;
+  const patched = await page.request.patch(
+    `${baseURL}/stream/api/elements/${onAir.elementId}`,
+    { data: countdown(800) },
+  );
+  expect(patched.ok(), `patch element -> ${patched.status()}`).toBeTruthy();
+  await expect.poll(weightOnScreen, { timeout: 15_000 }).toBe("800");
+  expect(await loaded()).toEqual(["400/normal", "800/normal", "900/normal"]);
+  expect(asked).toEqual([heavy]);
+  expect(weightWhenHeavyWasAsked).toBe("400");
+  expect(asked).not.toContain(blackItalic);
+
+  expect(errors, `output console: ${errors.join(" | ")}`).toEqual([]);
 });

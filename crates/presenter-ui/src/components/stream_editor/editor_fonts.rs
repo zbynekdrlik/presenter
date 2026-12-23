@@ -61,9 +61,8 @@ pub fn FontPanel(ctx: StreamEditorCtx) -> impl IntoView {
             }
             if ok > 0 {
                 ctx.reload_fonts();
-                // Fresh `?v=` forces the picker's @font-face previews to refresh
-                // (the stylesheet is served no-cache + ETag, so it revalidates).
-                crate::components::stream::fonts::ensure_fonts_css_link(js_sys::Date::now() as u64);
+                // The picker's previews need the new @font-face rules.
+                crate::components::stream::fonts::refresh_font_css().await;
                 ctx.show_toast(&format!("Nahraných fontov: {ok}."), "success");
             }
             if errors.is_empty() {

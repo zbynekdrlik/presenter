@@ -433,44 +433,42 @@ impl StreamElementProps {
         }
     }
 
-    /// The font-family names every text style of this element references (#778).
-    /// Empty for the non-text kinds (image / color). Used by the persistence
-    /// layer's guarded font-delete (409 while a family is in use) and by the
-    /// output page's font-preload set. Exhaustive match: a new element KIND with
-    /// a `TextStyle` must add its families here (see stream-graphics.md).
-    pub fn font_families(&self) -> Vec<&str> {
+    /// Every text style of this element. Empty for the non-text kinds.
+    /// Exhaustive match: a new element KIND with a `TextStyle` must add its
+    /// styles here, or its font can be deleted while in use and the output page
+    /// does not load it before a take (see stream-graphics.md).
+    pub fn text_styles(&self) -> Vec<&TextStyle> {
         match self {
             StreamElementProps::Image { .. }
             | StreamElementProps::Color { .. }
             | StreamElementProps::Playback { .. } => Vec::new(),
-            StreamElementProps::Countdown { style, .. } => vec![style.font_family.as_str()],
+            StreamElementProps::Countdown { style, .. } => vec![style],
             StreamElementProps::Lyrics {
                 main_style,
                 translation_style,
                 ..
-            } => vec![
-                main_style.font_family.as_str(),
-                translation_style.font_family.as_str(),
-            ],
+            } => vec![main_style, translation_style],
             StreamElementProps::Verse {
                 text_style,
                 secondary_style,
                 reference_style,
                 ..
-            } => vec![
-                text_style.font_family.as_str(),
-                secondary_style.font_family.as_str(),
-                reference_style.font_family.as_str(),
-            ],
+            } => vec![text_style, secondary_style, reference_style],
             StreamElementProps::LowerThird {
                 primary_style,
                 secondary_style,
                 ..
-            } => vec![
-                primary_style.font_family.as_str(),
-                secondary_style.font_family.as_str(),
-            ],
+            } => vec![primary_style, secondary_style],
         }
+    }
+
+    /// The font-family names of [`Self::text_styles`] (#778). Used by the
+    /// persistence layer's guarded font-delete (409 while a family is in use).
+    pub fn font_families(&self) -> Vec<&str> {
+        self.text_styles()
+            .into_iter()
+            .map(|style| style.font_family.as_str())
+            .collect()
     }
 }
 
