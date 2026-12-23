@@ -363,7 +363,6 @@ async fn folders_hold_their_own_list_and_a_delete_takes_it_whole() {
     assert_eq!(verses(&shown), [2]);
     assert_eq!(shown[0]["text"], "verš 2");
 
-    // Rename; a name in use is 409, an empty one 422.
     let (status, renamed) = call(
         &app,
         "PUT",
@@ -375,27 +374,6 @@ async fn folders_hold_their_own_list_and_a_delete_takes_it_whole() {
     .await;
     assert_eq!(status, StatusCode::OK, "{renamed}");
     assert_eq!(renamed["name"], "Viera a nádej");
-    let (status, _) = call(
-        &app,
-        "POST",
-        folders,
-        Some(json!({ "name": "viera A NÁDEJ" })),
-        &[email()],
-        false,
-    )
-    .await;
-    assert_eq!(status, StatusCode::CONFLICT);
-    let (status, refusal) = call(
-        &app,
-        "POST",
-        folders,
-        Some(json!({ "name": "  " })),
-        &[email()],
-        false,
-    )
-    .await;
-    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
-    assert_eq!(refusal["message"], "Priečinok potrebuje názov");
 
     let (status, listed) = call(&app, "GET", folders, None, &[email()], false).await;
     assert_eq!(status, StatusCode::OK);
@@ -500,4 +478,42 @@ async fn another_readers_folder_is_404() {
     assert_eq!(status, StatusCode::NO_CONTENT);
     let (_, listed) = call(&app, "GET", folders, None, &[email()], false).await;
     assert_eq!(listed["folders"][0]["name"], "Moje");
+}
+
+/// A folder's name in use (case-blind) is 409, an empty one 422.
+#[tokio::test]
+async fn a_folder_name_in_use_is_409_and_an_empty_one_422() {
+    let app = app().await;
+    let folders = "/bible/study/bookmark-folders";
+    let (status, made) = call(
+        &app,
+        "POST",
+        folders,
+        Some(json!({ "name": "Viera a nádej" })),
+        &[email()],
+        false,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{made}");
+    let (status, _) = call(
+        &app,
+        "POST",
+        folders,
+        Some(json!({ "name": "viera A NÁDEJ" })),
+        &[email()],
+        false,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    let (status, refusal) = call(
+        &app,
+        "POST",
+        folders,
+        Some(json!({ "name": "  " })),
+        &[email()],
+        false,
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(refusal["message"], "Priečinok potrebuje názov");
 }
