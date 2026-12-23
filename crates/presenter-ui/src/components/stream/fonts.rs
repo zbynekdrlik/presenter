@@ -11,6 +11,7 @@
 //!   `font-display: block` in the generated CSS is the native guard behind it.
 
 use std::collections::BTreeSet;
+use std::future::Future;
 
 use futures_util::future::{join_all, select, Either};
 use leptos::prelude::*;
@@ -96,33 +97,32 @@ impl OutputFonts {
         }
     }
 
+    /// Bring the `@font-face` rules up to date. Call it BEFORE the definition is
+    /// read: a definition must be shown right after its read, or an activation
+    /// that comes in between is undone.
+    pub async fn refresh_rules(self) {
+        if within_wait(refresh_font_css()).await == Some(true) {
+            self.loaded.update_value(BTreeSet::clear);
+        }
+    }
+
     /// Load the faces `def` uses that are not loaded yet, for 2 s at most, then
-    /// let the text show. True when there was something to load, so the caller
-    /// waited and `def` may be out of date.
+    /// let the text show. False when there was nothing to load: it did not wait,
+    /// and `def` is as fresh as it was.
     pub async fn load_for(self, def: &StreamOutputDef) -> bool {
-        let work = Box::pin(self.load_missing(used_faces(def)));
-        let limit = Box::pin(gloo_timers::future::TimeoutFuture::new(FONT_WAIT_MS));
-        let waited = match select(work, limit).await {
-            Either::Left((waited, _)) => waited,
-            Either::Right(_) => {
-                leptos::logging::warn!("stream fonts: not loaded in {FONT_WAIT_MS} ms");
-                true
-            }
-        };
+        let used = used_faces(def);
+        let missing: Vec<String> = self
+            .loaded
+            .with_value(|loaded| used.difference(loaded).cloned().collect());
+        let waited = !missing.is_empty();
+        if waited {
+            within_wait(self.load(missing)).await;
+        }
         self.ready.set(true);
         waited
     }
 
-    async fn load_missing(self, used: BTreeSet<String>) -> bool {
-        if refresh_font_css().await {
-            self.loaded.update_value(BTreeSet::clear);
-        }
-        let missing: Vec<String> = self
-            .loaded
-            .with_value(|loaded| used.difference(loaded).cloned().collect());
-        if missing.is_empty() {
-            return false;
-        }
+    async fn load(self, missing: Vec<String>) {
         let faces = crate::utils::window::document().fonts();
         let loads = missing
             .iter()
@@ -137,7 +137,18 @@ impl OutputFonts {
                 Err(e) => leptos::logging::warn!("stream fonts: {spec} not loaded: {e:?}"),
             }
         }
-        true
+    }
+}
+
+/// `work`'s answer, or `None` when it takes longer than [`FONT_WAIT_MS`].
+async fn within_wait<T>(work: impl Future<Output = T>) -> Option<T> {
+    let limit = Box::pin(gloo_timers::future::TimeoutFuture::new(FONT_WAIT_MS));
+    match select(Box::pin(work), limit).await {
+        Either::Left((answer, _)) => Some(answer),
+        Either::Right(_) => {
+            leptos::logging::warn!("stream fonts: no answer in {FONT_WAIT_MS} ms");
+            None
+        }
     }
 }
 

@@ -529,11 +529,16 @@ fn spawn_refetch_def(
     fonts: OutputFonts,
 ) {
     leptos::task::spawn_local(async move {
+        let first = !fonts.ready.get_untracked();
+        if !first {
+            fonts.refresh_rules().await;
+        }
         let Ok(mut latest) = api::stream::get_output_def(&slug).await else {
             return;
         };
-        if !fonts.ready.get_untracked() {
+        if first {
             show_def(latest.clone(), def, show_state);
+            fonts.refresh_rules().await;
             fonts.load_for(&latest).await;
             return;
         }
