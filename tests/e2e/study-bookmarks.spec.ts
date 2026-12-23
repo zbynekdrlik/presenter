@@ -506,6 +506,8 @@ test("texts typed just before the page goes are stored, also behind a write with
   await page.reload();
   expect(asked).toBe(1);
   await expect.poll(async () => [await edited(page, two), await edited(page, three)]).toEqual(["Druhý.", "Tretí."]);
+  // The hanging text was cut off by the reload: the page says so while it goes.
+  opened.errors.splice(0, opened.errors.length, ...opened.errors.filter((line) => !/text not stored, trying again/.test(line)));
   await finish(opened);
 });
 
