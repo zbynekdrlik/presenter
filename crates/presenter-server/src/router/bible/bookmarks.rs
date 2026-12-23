@@ -54,8 +54,9 @@ struct BookmarkDto {
     /// delete, or when neither has the place.
     text: Option<String>,
     text_translation: Option<String>,
-    /// The chapter's last verse in that translation.
-    last_verse: Option<u16>,
+    /// The nearest verses that translation has before and after the place.
+    verse_before: Option<u16>,
+    verse_after: Option<u16>,
     /// The text as the reader rewrote it; `null` = the Bible's.
     edited: Option<String>,
 }
@@ -74,7 +75,8 @@ impl From<StudyBookmark> for BookmarkDto {
             updated_at: bookmark.updated_at,
             text: bookmark.text,
             text_translation: bookmark.text_translation,
-            last_verse: bookmark.last_verse,
+            verse_before: bookmark.verse_before,
+            verse_after: bookmark.verse_after,
             edited: bookmark.edited,
         }
     }
@@ -158,15 +160,13 @@ enum SideBody {
     After,
 }
 
-/// One more verse; `text` = the reader's text on the screen now, if rewritten.
+/// One more verse; it joins the reader's text as stored.
 #[derive(Debug, Deserialize)]
 struct ExtendBody {
     id: i64,
     side: SideBody,
     #[serde(default)]
     folder: Option<i64>,
-    #[serde(default)]
-    text: Option<String>,
 }
 
 /// `BookmarkRefusal` → 422 with its Slovak message; everything else through the
@@ -240,13 +240,7 @@ async fn extend_bookmark(
         SideBody::After => Side::After,
     };
     let grown = state
-        .extend_study_bookmark(
-            owner.as_deref(),
-            body.folder,
-            body.id,
-            side,
-            body.text.as_deref(),
-        )
+        .extend_study_bookmark(owner.as_deref(), body.folder, body.id, side)
         .await
         .map_err(bookmark_error)?;
     Ok(Json(grown.into()))

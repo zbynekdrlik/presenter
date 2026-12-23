@@ -9,9 +9,15 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::{get_json_detail, post_json_refusal, put_json_refusal, put_refusal, ApiError};
+use super::{
+    finish_json_refusal, finish_no_content_refusal, get_json_detail, post_json_refusal,
+    put_json_refusal, start_keepalive, ApiError,
+};
 
 const PATH: &str = "/bible/study/bookmarks";
+/// A write that never answers turns into a failure instead of holding the
+/// queue, as a sermon's.
+const WRITE_TIMEOUT_MS: u32 = 15_000;
 const FOLDERS: &str = "/bible/study/bookmark-folders";
 
 /// One stored bookmark: the verses `verse` to `verse_end` (the same for one).
@@ -32,9 +38,11 @@ pub struct Bookmark {
     pub text: Option<String>,
     #[serde(default)]
     pub text_translation: Option<String>,
-    /// The chapter's last verse: a passage grows up to it.
+    /// The nearest verses before and after the place: it grows by them.
     #[serde(default)]
-    pub last_verse: Option<u16>,
+    pub verse_before: Option<u16>,
+    #[serde(default)]
+    pub verse_after: Option<u16>,
     #[serde(default)]
     pub edited: Option<String>,
 }
@@ -111,13 +119,11 @@ struct TextBody<'a> {
 }
 
 #[derive(Serialize)]
-struct ExtendBody<'a> {
+struct ExtendBody {
     id: i64,
     side: Side,
     #[serde(skip_serializing_if = "Option::is_none")]
     folder: Option<i64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    text: Option<&'a str>,
 }
 
 #[derive(Serialize)]
@@ -162,12 +168,23 @@ pub async fn create(
         index,
         folder,
     };
-    post_json_refusal(PATH, &body).await
+    finish_json_refusal(start_keepalive("POST", PATH, &body, WRITE_TIMEOUT_MS)).await
 }
 
-/// The reader's own text of a place; `None` = the Bible's again.
-pub async fn set_text(folder: Option<i64>, id: i64, text: Option<&str>) -> Result<(), ApiError> {
-    put_refusal(&format!("{PATH}/text"), &TextBody { id, folder, text }).await
+/// The reader's own text of a place; `None` = the Bible's again. Handed to the
+/// browser before this returns, and finished after the page closed too.
+pub fn start_text(
+    folder: Option<i64>,
+    id: i64,
+    text: Option<&str>,
+) -> Result<js_sys::Promise, ApiError> {
+    let body = TextBody { id, folder, text };
+    start_keepalive("PUT", &format!("{PATH}/text"), &body, WRITE_TIMEOUT_MS)
+}
+
+/// The answer of [`start_text`].
+pub async fn text_stored(started: Result<js_sys::Promise, ApiError>) -> Result<(), ApiError> {
+    finish_no_content_refusal(started).await
 }
 
 /// Which side of a place gets one more verse.
@@ -178,26 +195,19 @@ pub enum Side {
     After,
 }
 
-/// One more verse on a side; `text` = the reader's text on the screen now.
-pub async fn extend(
-    folder: Option<i64>,
-    id: i64,
-    side: Side,
-    text: Option<&str>,
-) -> Result<Bookmark, ApiError> {
-    let body = ExtendBody {
-        id,
-        side,
-        folder,
-        text,
-    };
-    post_json_refusal(&format!("{PATH}/extend"), &body).await
+/// The nearest verse on a side joins the place and its stored text.
+pub async fn extend(folder: Option<i64>, id: i64, side: Side) -> Result<Bookmark, ApiError> {
+    let path = format!("{PATH}/extend");
+    let body = ExtendBody { id, side, folder };
+    finish_json_refusal(start_keepalive("POST", &path, &body, WRITE_TIMEOUT_MS)).await
 }
 
 /// One bookmark gone; answered with its old index. `None` = it was not there.
 pub async fn delete(folder: Option<i64>, id: i64) -> Result<Option<Deleted>, ApiError> {
     let body = Ids { ids: [id], folder };
-    let gone: Vec<Deleted> = post_json_refusal(&format!("{PATH}/delete"), &body).await?;
+    let path = format!("{PATH}/delete");
+    let gone: Vec<Deleted> =
+        finish_json_refusal(start_keepalive("POST", &path, &body, WRITE_TIMEOUT_MS)).await?;
     Ok(gone.into_iter().next())
 }
 

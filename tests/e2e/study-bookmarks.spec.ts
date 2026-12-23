@@ -480,6 +480,35 @@ test("a text the server did not take stays on screen and is stored on the next t
   await finish(opened);
 });
 
+test("texts typed just before the page goes are stored, also behind a write with no answer yet", async ({ browser }) => {
+  const opened = await open(browser, PHONE_390);
+  const { page } = opened;
+  const [one, two, three] = await seed(page, [1, 2, 3]);
+  // The first text hangs on its way; the others wait for it in the queue.
+  let hung = 0;
+  await page.route("**/bible/study/bookmarks/text", (route) => {
+    if (route.request().postDataJSON().id !== one) return route.continue();
+    hung += 1;
+  });
+  await openList(page, true);
+  await control(page, "bookmarks-edit").tap();
+  await field(page, one).fill("Prvý.");
+  await expect.poll(() => hung).toBe(1);
+  await field(page, two).fill("Druhý.");
+  await field(page, three).fill("Tretí.");
+  expect(await edited(page, two)).toBeNull();
+  // The browser asks before it drops the text still on its way.
+  let asked = 0;
+  page.on("dialog", (dialog) => {
+    asked += 1;
+    return dialog.accept();
+  });
+  await page.reload();
+  expect(asked).toBe(1);
+  await expect.poll(async () => [await edited(page, two), await edited(page, three)]).toEqual(["Druhý.", "Tretí."]);
+  await finish(opened);
+});
+
 test("the old rename and order routes are gone; an empty delete is refused in Slovak", async ({ browser }) => {
   const opened = await open(browser, PHONE_390);
   const { page } = opened;

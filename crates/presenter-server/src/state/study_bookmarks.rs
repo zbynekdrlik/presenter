@@ -65,8 +65,9 @@ pub(crate) struct StudyBookmark {
     pub(crate) text: Option<String>,
     /// The translation that text is from (an NLT place borrows another's).
     pub(crate) text_translation: Option<String>,
-    /// The chapter's last verse there: a passage grows up to it.
-    pub(crate) last_verse: Option<u16>,
+    /// The nearest verses there before and after the place: it grows by them.
+    pub(crate) verse_before: Option<u16>,
+    pub(crate) verse_after: Option<u16>,
     /// The text as the reader rewrote it; `None` = the Bible's.
     pub(crate) edited: Option<String>,
 }
@@ -85,9 +86,13 @@ impl TryFrom<StudyBookmarkRecord> for StudyBookmark {
             chapter: place(row.chapter, "chapter")?,
             verse: place(row.verse, "verse")?,
             verse_end: place(row.verse_end.unwrap_or(row.verse), "last verse")?,
-            last_verse: row
-                .last_verse
-                .map(|last| place(last, "chapter end"))
+            verse_before: row
+                .verse_before
+                .map(|verse| place(verse, "verse before"))
+                .transpose()?,
+            verse_after: row
+                .verse_after
+                .map(|verse| place(verse, "verse after"))
                 .transpose()?,
             name: row.name,
             translation: row.translation_code,
@@ -187,48 +192,57 @@ impl AppState {
         Ok(())
     }
 
-    /// One more verse on a side of a place (#1110). `text` = the reader's text
-    /// as it is on their screen (`None` = the Bible's): the verse joins it.
-    /// Answers the place with its new text.
+    /// The nearest verse on a side joins a place (#1110), and its text joins
+    /// the reader's own one as STORED: a page may show an older text than the
+    /// one another device wrote. Answers the place with its new text.
     pub(crate) async fn extend_study_bookmark(
         &self,
         owner: Option<&str>,
         folder: Option<i64>,
         id: i64,
         side: Side,
-        text: Option<&str>,
     ) -> anyhow::Result<StudyBookmark> {
-        let text = check_text(text)?;
         let fallback = self.bookmark_fallback().await?;
         let held = StudyBookmark::try_from(
             self.repository
                 .study_bookmark(owner, folder, id, fallback.as_deref())
                 .await?,
         )?;
-        let wanted = match side {
-            Side::Before => held.verse.checked_sub(1).filter(|verse| *verse > 0),
-            Side::After => held.verse_end.checked_add(1),
-        };
-        let added = match (wanted, held.text_translation.as_deref()) {
-            (Some(verse), Some(translation)) => {
+        let verses = (held.verse, held.verse_end);
+        let added = match held.text_translation.as_deref() {
+            Some(translation) => {
+                let chapter = (held.book_code.as_str(), held.chapter);
                 self.repository
-                    .neighbour_verse(translation, &held.book_code, held.chapter, verse)
+                    .neighbour_verse(translation, chapter, verses, side)
                     .await?
             }
-            _ => None,
+            None => None,
         }
         .ok_or_else(|| BookmarkRefusal("Ďalší verš v kapitole nie je".to_string()))?;
-        let verses = (held.verse, held.verse_end);
         let grown = (
             held.verse.min(added.verse_start),
             held.verse_end.max(added.verse_end),
         );
-        check_length(grown)?;
-        let number = match side {
-            Side::Before => added.verse_start,
-            Side::After => added.verse_start.max(held.verse_end.saturating_add(1)),
-        };
-        let edited = text.map(|text| with_verse(&text, verses, side, (number, &added.text)));
+        // The bookmark's own translation must have the place too, or a deleted
+        // one could not come back (a borrowed text may have a longer chapter).
+        self.bookmark_place(&PlaceRequest {
+            translation: held.translation.clone(),
+            book_code: held.book_code.clone(),
+            chapter: held.chapter,
+            verse: grown.0,
+            verse_end: Some(grown.1),
+            edited: None,
+        })
+        .await?;
+        // A stored row that reaches into the place has its text there already.
+        let inside = added.verse_start <= held.verse_end && added.verse_end >= held.verse;
+        let edited = held.edited.map(|text| {
+            if inside {
+                text
+            } else {
+                with_verse(&text, verses, side, (added.verse_start, &added.text))
+            }
+        });
         let edited = check_text(edited.as_deref())?;
         let name = place_name(&held.book, held.chapter, grown);
         self.repository

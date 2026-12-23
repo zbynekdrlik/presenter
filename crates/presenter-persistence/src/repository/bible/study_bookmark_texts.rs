@@ -5,21 +5,23 @@
 use std::collections::HashMap;
 
 use anyhow::Context;
-use presenter_core::bible::running_text::passage_text;
+use presenter_core::bible::running_text::{passage_text, Side};
 use sea_orm::{ConnectionTrait, FromQueryResult, Statement, Value};
 use tracing::instrument;
 
 use super::super::Repository;
 use super::study_bookmarks::StudyBookmarkRecord;
 
-/// One stored passage of a bookmark's place. `last_verse` = the chapter's last.
+/// One stored passage of a bookmark's place. `verse_before` and
+/// `verse_after` = the nearest verses the translation has beside the place.
 #[derive(Debug, FromQueryResult)]
 struct PlaceLine {
     id: i64,
     translation_code: String,
     verse_start: i64,
     content: String,
-    last_verse: i64,
+    verse_before: Option<i64>,
+    verse_after: Option<i64>,
 }
 
 /// A verse next to a passage: the verses its stored row covers, and their text.
@@ -30,7 +32,7 @@ pub struct NeighbourVerse {
     pub text: String,
 }
 
-/// Fill `text`, `text_translation` and `last_verse` of `rows`. A place neither
+/// Fill `text`, `text_translation` and the verses around of `rows`. A place neither
 /// translation has keeps `None`. Served by `idx_bible_passages_place`.
 pub(super) async fn add_texts(
     db: &impl ConnectionTrait,
@@ -44,9 +46,14 @@ pub(super) async fn add_texts(
     let sql = format!(
         "SELECT b.id AS id, p.translation_code AS translation_code, \
          p.verse_start AS verse_start, p.content AS content, \
-         (SELECT MAX(l.verse_end) FROM bible_passages l \
+         (SELECT MAX(MIN(l.verse_end, b.verse - 1)) FROM bible_passages l \
           WHERE l.translation_code = p.translation_code AND l.book_code = p.book_code \
-          AND l.chapter = p.chapter) AS last_verse \
+          AND l.chapter = p.chapter AND l.verse_start < b.verse) AS verse_before, \
+         (SELECT MIN(MAX(l.verse_start, COALESCE(b.verse_end, b.verse) + 1)) \
+          FROM bible_passages l \
+          WHERE l.translation_code = p.translation_code AND l.book_code = p.book_code \
+          AND l.chapter = p.chapter \
+          AND l.verse_end > COALESCE(b.verse_end, b.verse)) AS verse_after \
          FROM study_bookmarks b JOIN bible_passages p \
          ON p.translation_code IN (b.translation_code, ?) AND p.book_code = b.book_code \
          AND p.chapter = b.chapter AND p.verse_start <= COALESCE(b.verse_end, b.verse) \
@@ -86,7 +93,8 @@ fn fill(row: &mut StudyBookmarkRecord, mut lines: Vec<PlaceLine>) -> anyhow::Res
     let Some(first) = lines.first() else {
         return Ok(());
     };
-    row.last_verse = Some(first.last_verse);
+    row.verse_before = first.verse_before;
+    row.verse_after = first.verse_after;
     row.text_translation = Some(first.translation_code.clone());
     let from = u16::try_from(row.verse).context("bookmark: verse")?;
     let to = u16::try_from(row.verse_end.unwrap_or(row.verse)).context("bookmark: verse end")?;
@@ -102,15 +110,17 @@ fn fill(row: &mut StudyBookmarkRecord, mut lines: Vec<PlaceLine>) -> anyhow::Res
 }
 
 impl Repository {
-    /// The stored verse `verse` of a chapter (a translation may keep several
-    /// verses as one); `None` when the translation has none there.
+    /// The stored verse next to the passage `verses` on one side: the nearest
+    /// one the translation has, for a translation leaves some verses out. A row
+    /// that keeps several verses as one may start inside the passage. `None` at
+    /// the chapter's end.
     #[instrument(skip_all)]
     pub async fn neighbour_verse(
         &self,
         translation: &str,
-        book_code: &str,
-        chapter: u16,
-        verse: u16,
+        (book_code, chapter): (&str, u16),
+        verses: (u16, u16),
+        side: Side,
     ) -> anyhow::Result<Option<NeighbourVerse>> {
         #[derive(FromQueryResult)]
         struct Row {
@@ -118,17 +128,22 @@ impl Repository {
             verse_end: i64,
             content: String,
         }
+        let (edge, nearest) = match side {
+            Side::Before => (verses.0, "verse_start < ? ORDER BY verse_start DESC"),
+            Side::After => (verses.1, "verse_end > ? ORDER BY verse_start"),
+        };
         let row = Row::find_by_statement(Statement::from_sql_and_values(
             self.db.get_database_backend(),
-            "SELECT verse_start, verse_end, content FROM bible_passages \
-             WHERE translation_code = ? AND book_code = ? AND chapter = ? \
-             AND verse_start <= ? AND verse_end >= ? ORDER BY verse_start DESC LIMIT 1",
+            format!(
+                "SELECT verse_start, verse_end, content FROM bible_passages \
+                 WHERE translation_code = ? AND book_code = ? AND chapter = ? \
+                 AND {nearest} LIMIT 1"
+            ),
             [
                 translation.into(),
                 book_code.into(),
                 i64::from(chapter).into(),
-                i64::from(verse).into(),
-                i64::from(verse).into(),
+                i64::from(edge).into(),
             ],
         ))
         .one(&self.db)

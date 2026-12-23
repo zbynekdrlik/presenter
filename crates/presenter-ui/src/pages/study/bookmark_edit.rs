@@ -16,7 +16,7 @@ use super::bookmark_writes::{delete, extend, flush, write_text};
 use super::bookmarks::ListUi;
 use super::Undo;
 use crate::api::bookmarks::{Bookmark, Side};
-use crate::state::study_bookmarks::{label, own_text, row_tag, verses_around};
+use crate::state::study_bookmarks::{label, own_text, row_tag};
 
 const FIELD: &str = "[data-role=\"bookmark-edit\"]";
 
@@ -105,7 +105,7 @@ pub(super) fn EditRow(ui: ListUi, id: i64, row: Memo<Option<Bookmark>>) -> impl 
             .unwrap_or_else(|| of(|row| row.shown().to_string())())
     });
     let around = Memo::new(move |_| {
-        row.with(|row| row.as_ref().map(verses_around))
+        row.with(|row| row.as_ref().map(|row| (row.verse_before, row.verse_after)))
             .unwrap_or_default()
     });
     let rewritten = move || {
@@ -132,9 +132,7 @@ pub(super) fn EditRow(ui: ListUi, id: i64, row: Memo<Option<Bookmark>>) -> impl 
     };
     let grow = move |side| {
         blank.set(None);
-        if let Some(row) = row.get_untracked() {
-            extend(s, folder, &row, side, busy);
-        }
+        extend(s, folder, id, side, busy);
     };
     view! {
         <div class="study-bookmark__head">

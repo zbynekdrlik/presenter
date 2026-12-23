@@ -9,8 +9,8 @@ use std::collections::{BTreeMap, VecDeque};
 use gloo_timers::callback::Timeout;
 use leptos::prelude::*;
 
-use super::bookmarks::{load, scroll_to_top, update_row};
-use super::{sermon_error, Study, Undo};
+use super::bookmarks::{keep_folder, load, scroll_to_top, update_row};
+use super::{end_undo_toast, sermon_error, Study, Undo};
 use crate::api::bookmarks::{self as api, Bookmark, BookmarkPlace, Side};
 use crate::api::ApiError;
 use crate::state::study_bookmarks::{added_notice, label};
@@ -60,7 +60,6 @@ enum Write {
         folder: Option<i64>,
         id: i64,
         side: Side,
-        text: Option<String>,
         busy: RwSignal<bool>,
     },
 }
@@ -73,16 +72,16 @@ enum Next {
 /// The page-wide moments an unsent text must not wait for, as the sermon's.
 pub(super) fn install(s: Study) {
     let _ = window_event_listener(leptos::ev::online, move |_| flush(s));
-    let _ = window_event_listener(leptos::ev::pagehide, move |_| flush(s));
+    let _ = window_event_listener(leptos::ev::pagehide, move |_| leave(s));
     let _ = window_event_listener_untyped("visibilitychange", move |_| {
         if crate::utils::window::document().hidden() {
-            flush(s);
+            leave(s);
         }
     });
     let _ = window_event_listener(leptos::ev::beforeunload, move |event| {
-        let unsaved = s
-            .bookmark_writes
-            .with_value(|writes| !writes.texts.is_empty() || writes.sent.is_some());
+        let unsaved = s.bookmark_writes.with_value(|writes| {
+            !writes.texts.is_empty() || writes.sent.is_some() || !writes.waiting.is_empty()
+        });
         if unsaved {
             event.prevent_default();
         }
@@ -107,6 +106,7 @@ pub(super) fn with_unsent(s: Study, rows: &mut [Bookmark]) {
 
 /// The reader's text of a place changed: on screen at once, stored soon.
 pub(super) fn write_text(s: Study, folder: Option<i64>, id: i64, text: Option<String>) {
+    keep_folder(folder);
     update_row(s, id, |row| row.edited.clone_from(&text));
     s.bookmark_writes.update_value(|writes| {
         writes.texts.insert(id, TextWrite { folder, text });
@@ -126,6 +126,18 @@ pub(super) fn flush(s: Study) {
     pump(s);
 }
 
+/// The page may be gone in a moment: every unsent text goes out now, also past
+/// a write still on its way. They stay in the queue, for a page that lives on
+/// stores them again and learns the answer.
+fn leave(s: Study) {
+    flush(s);
+    s.bookmark_writes.with_value(|writes| {
+        for (id, write) in &writes.texts {
+            let _ = api::start_text(write.folder, *id, write.text.as_deref());
+        }
+    });
+}
+
 fn queue(s: Study, write: Write) {
     s.bookmark_writes
         .update_value(|writes| writes.waiting.push_back(write));
@@ -140,6 +152,7 @@ pub(super) fn create(
     folder_name: Option<String>,
     busy: RwSignal<bool>,
 ) {
+    keep_folder(folder);
     busy.set(true);
     queue(
         s,
@@ -155,29 +168,28 @@ pub(super) fn create(
 
 /// The bin of a row.
 pub(super) fn delete(s: Study, folder: Option<i64>, id: i64, busy: RwSignal<bool>) {
+    keep_folder(folder);
     busy.set(true);
     queue(s, Write::Delete { folder, id, busy });
 }
 
-/// "+ verš N": the text on screen goes with it, so its own write is dropped.
-pub(super) fn extend(
-    s: Study,
-    folder: Option<i64>,
-    bookmark: &Bookmark,
-    side: Side,
-    busy: RwSignal<bool>,
-) {
+/// "+ verš N", after the texts typed before it: the server adds the verse to
+/// the text it holds. A Späť of "Pôvodný" would bring back a text without it.
+pub(super) fn extend(s: Study, folder: Option<i64>, id: i64, side: Side, busy: RwSignal<bool>) {
+    let stale = s.undo.with_untracked(
+        |undo| matches!(undo, Some(Undo::BookmarkText { id: held, .. }) if *held == id),
+    );
+    if stale {
+        end_undo_toast(s);
+    }
+    keep_folder(folder);
     busy.set(true);
-    s.bookmark_writes.update_value(|writes| {
-        writes.texts.remove(&bookmark.id);
-    });
     queue(
         s,
         Write::Extend {
             folder,
-            id: bookmark.id,
+            id,
             side,
-            text: bookmark.edited.clone(),
             busy,
         },
     );
@@ -203,10 +215,18 @@ fn pump(s: Study) {
     let Some(next) = next.flatten() else {
         return;
     };
+    // Started before the task: a page being closed never polls it.
+    let started = match &next {
+        Next::Text(id, write) => Some(api::start_text(write.folder, *id, write.text.as_deref())),
+        Next::Other(_) => None,
+    };
     leptos::task::spawn_local(async move {
-        let go_on = match next {
-            Next::Text(id, write) => text_sent(s, id, write).await,
-            Next::Other(write) => {
+        let go_on = match (next, started) {
+            (Next::Text(id, write), Some(started)) => {
+                text_sent(s, id, write, api::text_stored(started).await)
+            }
+            (Next::Text(..), None) => true,
+            (Next::Other(write), _) => {
                 other_sent(s, write).await;
                 true
             }
@@ -229,8 +249,7 @@ fn edited(s: Study) {
 }
 
 /// `false` = the server could not be reached: the text waits for the next try.
-async fn text_sent(s: Study, id: i64, write: TextWrite) -> bool {
-    let answer = api::set_text(write.folder, id, write.text.as_deref()).await;
+fn text_sent(s: Study, id: i64, write: TextWrite, answer: Result<(), ApiError>) -> bool {
     s.bookmark_writes.update_value(|writes| writes.sent = None);
     match answer {
         Ok(()) => {
@@ -277,7 +296,11 @@ async fn other_sent(s: Study, write: Write) {
                     load(s, folder);
                     scroll_to_top();
                 }
-                Err(err) => s.tell(sermon_error(&err)),
+                // A lost answer: the place may be stored all the same.
+                Err(err) => {
+                    s.tell(sermon_error(&err));
+                    load(s, folder);
+                }
             }
             busy.try_set(false);
         }
@@ -311,17 +334,16 @@ async fn other_sent(s: Study, write: Write) {
             folder,
             id,
             side,
-            text,
             busy,
         } => {
-            let answer = api::extend(folder, id, side, text.as_deref()).await;
+            let answer = api::extend(folder, id, side).await;
             edited(s);
             match answer {
                 Ok(grown) => update_row(s, id, |row| *row = grown),
                 Err(err) => {
                     s.tell(sermon_error(&err));
-                    // Its own write was dropped for this one: it goes again.
-                    write_text(s, folder, id, text);
+                    // A lost answer: the verse may be stored all the same.
+                    load(s, folder);
                 }
             }
             busy.try_set(false);

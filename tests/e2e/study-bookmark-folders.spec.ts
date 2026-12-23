@@ -324,6 +324,25 @@ test("the folder last used is kept for four hours, then the sheet opens on Kde s
   await expect(sheet(page)).toHaveCount(0);
   await visit(4.1);
   await settled(page, null);
+  await sheet(page).locator('[data-role="study-sheet-close"]').tap();
+  await expect(sheet(page)).toHaveCount(0);
+
+  // Open for hours and still worked in: the time counts from that last use.
+  await visit(1);
+  await settled(page, id, "Uzdravenie");
+  await page.evaluate(
+    ({ id, at }) => {
+      const key = Object.keys(localStorage).find((name) => name.endsWith("studyBookmarkFolder")) as string;
+      localStorage.setItem(key, JSON.stringify(`${id}|${at}`));
+    },
+    { id, at: Date.now() - 5 * 3_600_000 },
+  );
+  await sheet(page).locator('[data-role="bookmarks-add"]').tap();
+  await expect(sheet(page).locator('[data-role="bookmark-row"]')).toHaveCount(1);
+  await sheet(page).locator('[data-role="study-sheet-close"]').tap();
+  await expect(sheet(page)).toHaveCount(0);
+  await page.locator('[data-role="study-bookmarks"]').tap();
+  await settled(page, id, "Uzdravenie");
   await finish(opened);
 });
 

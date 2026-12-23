@@ -152,12 +152,13 @@ async fn save_list_edit_extend_and_delete_answer_camel_case_newest_first() {
     assert_eq!(shown[0]["edited"], "môj #text#");
     assert_eq!(shown[0]["text"], "verš 2");
     assert_eq!(shown[0]["textTranslation"], "slk-seb");
-    assert_eq!(shown[0]["lastVerse"], 4);
+    assert_eq!(shown[0]["verseBefore"], 1);
+    assert_eq!(shown[0]["verseAfter"], 3);
     let (status, grown) = call(
         &app,
         "POST",
         "/bible/study/bookmarks/extend",
-        Some(json!({ "id": ids[2], "side": "after", "text": "môj #text#" })),
+        Some(json!({ "id": ids[2], "side": "after" })),
         &[email()],
         false,
     )

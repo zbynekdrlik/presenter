@@ -49,7 +49,7 @@ pub struct BookmarkPlace {
 }
 
 /// One stored bookmark. `position` orders the owner's list (ascending = older).
-/// `text`, `text_translation` and `last_verse` are read with the Bible's text
+/// `text`, `text_translation` and the verses around are read with the Bible's text
 /// (`study_bookmark_texts.rs`), else `None`.
 #[derive(Debug, Clone, PartialEq, Eq, FromQueryResult)]
 pub struct StudyBookmarkRecord {
@@ -73,8 +73,9 @@ pub struct StudyBookmarkRecord {
     /// The Bible's text of the whole place, and the translation it is from.
     pub text: Option<String>,
     pub text_translation: Option<String>,
-    /// The last verse of the chapter in that translation.
-    pub last_verse: Option<i64>,
+    /// The nearest verses that translation has before and after the place.
+    pub verse_before: Option<i64>,
+    pub verse_after: Option<i64>,
 }
 
 /// A deleted bookmark and its index in the list as it was (top-first): Späť
@@ -88,7 +89,7 @@ pub struct DeletedStudyBookmark {
 const COLUMNS: &str =
     "id, owner_email, folder_id, name, translation_code, book_code, book_name, chapter, \
      verse, verse_end, edited_text, position, created_at, updated_at, NULL AS text, \
-     NULL AS text_translation, NULL AS last_verse";
+     NULL AS text_translation, NULL AS verse_before, NULL AS verse_after";
 
 pub(super) fn owner_value(owner: Option<&str>) -> Value {
     owner.map(str::to_string).into()
@@ -385,6 +386,7 @@ async fn renumber(txn: &DatabaseTransaction, ids: &[i64]) -> anyhow::Result<()> 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use presenter_core::bible::running_text::Side;
     use presenter_core::bible::BibleIngestionBatch;
     use presenter_core::{BiblePassage, BibleReference, BibleTranslation};
 
@@ -574,7 +576,10 @@ mod tests {
         // Verses 2-3 are one passage in this translation: one line.
         assert_eq!(row.text.as_deref(), Some("1 seb 1\n2 seb 2"));
         assert_eq!(row.text_translation.as_deref(), Some("slk-seb"));
-        assert_eq!((row.verse_end, row.last_verse), (Some(3), Some(3)));
+        assert_eq!(
+            (row.verse_end, row.verse_before, row.verse_after),
+            (Some(3), None, None)
+        );
         assert_eq!(row.edited_text, None);
 
         repo.set_study_bookmark_text(None, None, id, Some("1 moje"))
@@ -590,6 +595,38 @@ mod tests {
             (row.name.as_str(), row.text.as_deref()),
             ("y", Some("seb 1"))
         );
+    }
+
+    #[tokio::test]
+    async fn the_verses_around_are_the_nearest_the_translation_has() {
+        let repo = repo().await;
+        seed(&repo, "slk-seb", "seb").await;
+        // Verse 1, then 2-3 kept as one passage; with verse 1 moved to 5 the
+        // chapter has no verses 1 and 4.
+        repo.db
+            .execute_unprepared(
+                "UPDATE bible_passages SET verse_start = 5, verse_end = 5 \
+                 WHERE chapter = 11 AND verse_start = 1",
+            )
+            .await
+            .unwrap();
+        let id = repo
+            .insert_study_bookmark(None, None, "x", &place("HEB", 11, 2), None)
+            .await
+            .unwrap()
+            .id;
+        let row = repo.study_bookmark(None, None, id, None).await.unwrap();
+        // The stored row reaches on to verse 3.
+        assert_eq!((row.verse_before, row.verse_after), (None, Some(3)));
+        let next = |verses, side| repo.neighbour_verse("slk-seb", ("HEB", 11), verses, side);
+        let found = next((2, 2), Side::After).await.unwrap().unwrap();
+        assert_eq!((found.verse_start, found.verse_end), (2, 3));
+        let found = next((2, 3), Side::After).await.unwrap().unwrap();
+        assert_eq!((found.verse_start, found.verse_end), (5, 5));
+        let found = next((5, 5), Side::Before).await.unwrap().unwrap();
+        assert_eq!((found.verse_start, found.verse_end), (2, 3));
+        assert_eq!(next((5, 5), Side::After).await.unwrap(), None);
+        assert_eq!(next((2, 3), Side::Before).await.unwrap(), None);
     }
 
     #[tokio::test]

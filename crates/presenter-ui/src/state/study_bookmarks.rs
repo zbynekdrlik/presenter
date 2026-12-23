@@ -113,19 +113,6 @@ pub fn own_text(typed: &str, bible: Option<&str>) -> Option<String> {
     (!typed.trim().is_empty() && Some(typed) != bible).then(|| typed.to_string())
 }
 
-/// The verses "+ verš N" offers: the one before and the one after.
-pub fn verses_around(bookmark: &Bookmark) -> (Option<u16>, Option<u16>) {
-    let before = (bookmark.verse > 1).then(|| bookmark.verse - 1);
-    let after = bookmark
-        .last_verse
-        .filter(|last| bookmark.verse_end < *last)
-        .map(|_| bookmark.verse_end + 1);
-    match bookmark.text {
-        Some(_) => (before, after),
-        None => (None, None),
-    }
-}
-
 /// The small translation tag after a row's place: `SEB`.
 pub fn translation_tag(translation: &str) -> String {
     translation_short_code(translation).to_string()
@@ -252,7 +239,8 @@ mod tests {
             verse_end: verse,
             text: None,
             text_translation: None,
-            last_verse: None,
+            verse_before: None,
+            verse_after: None,
             edited: None,
         }
     }
@@ -403,18 +391,6 @@ mod tests {
         assert_eq!(own_text("moje", Some("Biblia")), Some("moje".to_string()));
         assert_eq!(own_text("Biblia", Some("Biblia")), None);
         assert_eq!(own_text(" \n", Some("Biblia")), None);
-    }
-
-    #[test]
-    fn a_place_offers_the_verses_around_it_inside_the_chapter() {
-        let mut row = bookmark(1, "slk-seb", "Hebrejom", 11, 1);
-        // Neither translation has the text: nothing to add to.
-        assert_eq!(verses_around(&row), (None, None));
-        row.text = Some("text".to_string());
-        row.last_verse = Some(40);
-        assert_eq!(verses_around(&row), (None, Some(2)));
-        (row.verse, row.verse_end) = (39, 40);
-        assert_eq!(verses_around(&row), (Some(38), None));
     }
 
     #[test]

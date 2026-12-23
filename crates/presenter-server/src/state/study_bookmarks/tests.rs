@@ -6,9 +6,14 @@ use presenter_core::bible::BibleIngestionBatch;
 use presenter_core::{BiblePassage, BibleReference, BibleTranslation};
 
 async fn seed(state: &AppState, code: &str, book: &str) {
+    seed_verses(state, code, book, &[1, 2, 3]).await;
+}
+
+async fn seed_verses(state: &AppState, code: &str, book: &str, verses: &[u16]) {
     let translation = BibleTranslation::new(code, code, "sk");
-    let passages = (1..=3)
-        .map(|verse| {
+    let passages = verses
+        .iter()
+        .map(|&verse| {
             let reference = BibleReference::new_with_code(book, "HEB", 58, 11, verse, verse)
                 .expect("reference");
             BiblePassage::new(reference, translation.clone(), format!("verš {verse}"))
@@ -71,7 +76,7 @@ async fn a_bookmark_keeps_its_trimmed_name_and_the_translations_book_name() {
     let listed = StudyBookmark {
         text: Some("verš 3".to_string()),
         text_translation: Some("slk-seb".to_string()),
-        last_verse: Some(3),
+        verse_before: Some(2),
         ..made
     };
     assert_eq!(list, vec![listed]);
@@ -301,27 +306,78 @@ async fn a_place_grows_by_the_verse_before_and_after_up_to_the_chapters_ends() {
         .id;
     // Not rewritten: the Bible's text of the longer place, nothing of one's own.
     let grown = state
-        .extend_study_bookmark(None, None, id, Side::After, None)
+        .extend_study_bookmark(None, None, id, Side::After)
         .await
         .expect("after");
     assert_eq!((grown.verse, grown.verse_end), (2, 3));
     assert_eq!(grown.name, "Hebrejom 11:2\u{2013}3");
     assert_eq!(grown.text.as_deref(), Some("2 verš 2\n3 verš 3"));
     assert_eq!(grown.edited, None);
-    // Rewritten: the verse joins the reader's text.
+    // Rewritten, perhaps on another device: the verse joins the stored text.
+    state
+        .set_study_bookmark_text(None, None, id, Some("2 moje\n\n3 iné"))
+        .await
+        .expect("text");
     let grown = state
-        .extend_study_bookmark(None, None, id, Side::Before, Some("2 moje\n\n3 iné"))
+        .extend_study_bookmark(None, None, id, Side::Before)
         .await
         .expect("before");
     assert_eq!((grown.verse, grown.verse_end), (1, 3));
     assert_eq!(grown.edited.as_deref(), Some("1 verš 1\n2 moje\n\n3 iné"));
     for side in [Side::Before, Side::After] {
         let err = state
-            .extend_study_bookmark(None, None, id, side, None)
+            .extend_study_bookmark(None, None, id, side)
             .await
             .expect_err("the chapter ends");
         assert_eq!(refusal(&err), "Ďalší verš v kapitole nie je");
     }
+}
+
+#[tokio::test]
+async fn a_place_grows_over_a_verse_its_translation_leaves_out() {
+    let state = hebrews().await;
+    seed_verses(&state, "slk-seb", "Hebrejom", &[1, 2, 4]).await;
+    let id = state
+        .create_study_bookmark(None, None, "x", &place("slk-seb", "HEB", 11, 2), None)
+        .await
+        .expect("create")
+        .id;
+    state
+        .set_study_bookmark_text(None, None, id, Some("moje"))
+        .await
+        .expect("text");
+    let grown = state
+        .extend_study_bookmark(None, None, id, Side::After)
+        .await
+        .expect("after");
+    assert_eq!((grown.verse, grown.verse_end), (2, 4));
+    assert_eq!(grown.edited.as_deref(), Some("2 moje\n4 verš 4"));
+    assert_eq!((grown.verse_before, grown.verse_after), (Some(1), None));
+}
+
+#[tokio::test]
+async fn a_borrowed_text_grows_a_place_only_as_far_as_its_own_translation() {
+    let state = hebrews().await;
+    // The main SEB has a verse 4, the KJV (the NLT's structure) ends at 3.
+    seed_verses(&state, "slk-seb", "Hebrejom", &[1, 2, 3, 4]).await;
+    let mut prefs = state.get_bible_preferences().await.expect("prefs");
+    prefs.main_translation = Some("slk-seb".to_string());
+    state.set_bible_preferences(prefs).await.expect("set");
+    let id = state
+        .create_study_bookmark(None, None, "x", &place("eng-nlt", "HEB", 11, 3), None)
+        .await
+        .expect("create")
+        .id;
+    let err = state
+        .extend_study_bookmark(None, None, id, Side::After)
+        .await
+        .expect_err("not in the NLT");
+    assert_eq!(refusal(&err), "Hebrews 11:3\u{2013}4 v preklade NLT nie je");
+    let grown = state
+        .extend_study_bookmark(None, None, id, Side::Before)
+        .await
+        .expect("before");
+    assert_eq!((grown.verse, grown.verse_end), (2, 3));
 }
 
 #[tokio::test]

@@ -55,7 +55,8 @@ fn kept_folder() -> Option<i64> {
     )
 }
 
-fn keep_folder(folder: Option<i64>) {
+/// The folder is in use now: the 4 hours count from here.
+pub(super) fn keep_folder(folder: Option<i64>) {
     session::set_persistent(KEY_FOLDER, &used_folder(folder, js_sys::Date::now()));
 }
 
@@ -255,6 +256,7 @@ impl ListUi {
     }
 
     fn set_editing(self, on: bool) {
+        keep_folder(self.folder);
         self.menu.set(false);
         self.editing.set(on);
         if !on {
@@ -270,6 +272,7 @@ impl ListUi {
     }
 
     fn toggle_all(self) {
+        keep_folder(self.folder);
         let open = if untrack(|| self.all_unfolded()) {
             HashSet::new()
         } else {
@@ -367,6 +370,7 @@ fn ReadRow(ui: ListUi, id: i64, row: Memo<Option<Bookmark>>) -> impl IntoView {
             aria-label=move || if open.get() { "Zbaliť" } else { "Rozbaliť" }
             hidden=move || !long.try_get().unwrap_or(false)
             on:click=move |_| {
+                keep_folder(ui.folder);
                 ui.unfolded
                     .update(|open| {
                         if !open.remove(&id) {
