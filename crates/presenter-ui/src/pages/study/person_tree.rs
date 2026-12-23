@@ -21,18 +21,18 @@ pub(super) struct TreeActions {
     pub(super) toggle: Callback<String>,
 }
 
-fn year_view(person: &PersonRef) -> impl IntoView {
+fn year_view(person: &PersonRef) -> AnyView {
     let (year, era) = person
         .year
         .as_deref()
         .and_then(|year| year.split_once(' '))
         .map(|(year, era)| (year.to_string(), era.to_string()))
         .unwrap_or_default();
-    view! { <span class="study-tree__year">{year}<br />{era}</span> }
+    view! { <span class="study-tree__year">{year}<br />{era}</span> }.into_any()
 }
 
 /// Somebody of the line above, `what` = how they are related.
-fn who(person: &PersonRef, what: Option<&'static str>, actions: TreeActions) -> impl IntoView {
+fn who(person: &PersonRef, what: Option<&'static str>, actions: TreeActions) -> AnyView {
     let id = person.id.clone();
     view! {
         <button
@@ -46,9 +46,10 @@ fn who(person: &PersonRef, what: Option<&'static str>, actions: TreeActions) -> 
             {what.map(|what| view! { <small>{what}</small> })}
         </button>
     }
+    .into_any()
 }
 
-fn chip(person: &PersonRef, heir: bool, actions: TreeActions) -> impl IntoView {
+fn chip(person: &PersonRef, heir: bool, actions: TreeActions) -> AnyView {
     let id = person.id.clone();
     view! {
         <button
@@ -63,6 +64,7 @@ fn chip(person: &PersonRef, heir: bool, actions: TreeActions) -> impl IntoView {
             {heir.then_some(" \u{2192}")}
         </button>
     }
+    .into_any()
 }
 
 fn father_label(father: FatherIs) -> &'static str {
@@ -73,11 +75,11 @@ fn father_label(father: FatherIs) -> &'static str {
     }
 }
 
-fn ancestors_view(family: &Family, actions: TreeActions) -> impl IntoView {
+fn ancestors_view(family: &Family, actions: TreeActions) -> AnyView {
     let father = father_label(family.father_is);
     let ancestors = family.ancestors.clone();
     let mother = family.mother.clone();
-    move || {
+    (move || {
         let open = actions.unfolded.run("fathers".to_string());
         let (first, middle, nearest) = if open {
             (&[][..], &[][..], &ancestors[..])
@@ -137,10 +139,11 @@ fn ancestors_view(family: &Family, actions: TreeActions) -> impl IntoView {
             }
         });
         view! { {top} {fold} {near} {mother_alone} }
-    }
+    })
+    .into_any()
 }
 
-fn own_row(person: &PersonDetail, actions: TreeActions) -> impl IntoView {
+fn own_row(person: &PersonDetail, actions: TreeActions) -> AnyView {
     let family = &person.family;
     let year = PersonRef {
         id: person.id.clone(),
@@ -181,6 +184,7 @@ fn own_row(person: &PersonDetail, actions: TreeActions) -> impl IntoView {
             <div class="study-tree__who">{person.name.clone()} {line} {chips}</div>
         </div>
     }
+    .into_any()
 }
 
 /// The children of one pair; `key` names its "+ N".
@@ -190,7 +194,7 @@ fn children_view(
     label: AnyView,
     heirs: Vec<String>,
     actions: TreeActions,
-) -> impl IntoView {
+) -> AnyView {
     let children = union.children.clone();
     let chips = move || {
         // A "+ 1" is never offered.
@@ -220,9 +224,10 @@ fn children_view(
         <div class="study-tree__parent">{label}</div>
         <div class="study-tree__chips" data-role="person-children">{chips}</div>
     }
+    .into_any()
 }
 
-fn unions_view(person: &PersonDetail, actions: TreeActions) -> impl IntoView {
+fn unions_view(person: &PersonDetail, actions: TreeActions) -> AnyView {
     let family = &person.family;
     let with_children: Vec<&Union> = family
         .unions
@@ -283,9 +288,10 @@ fn unions_view(person: &PersonDetail, actions: TreeActions) -> impl IntoView {
     });
     let any = !family.unions.is_empty();
     any.then(|| view! { <div class="study-tree__children">{groups} {partners}</div> })
+        .into_any()
 }
 
-pub(super) fn tree_view(person: &PersonDetail, actions: TreeActions) -> impl IntoView {
+pub(super) fn tree_view(person: &PersonDetail, actions: TreeActions) -> AnyView {
     view! {
         <section class="study-place__section">
             <h3 class="study-place__label">"Rodokmeň"</h3>
@@ -296,4 +302,5 @@ pub(super) fn tree_view(person: &PersonDetail, actions: TreeActions) -> impl Int
             </div>
         </section>
     }
+    .into_any()
 }

@@ -75,7 +75,7 @@ fn reader_translation(s: Study) -> String {
 }
 
 /// The first lines: when, and who it was.
-fn who_view(person: &PersonDetail) -> impl IntoView {
+fn who_view(person: &PersonDetail) -> AnyView {
     let when = match &person.years {
         Some(years) => {
             view! { {years_words(years, person.sex)} " " <b>{years.label.clone()}</b> }.into_any()
@@ -94,13 +94,10 @@ fn who_view(person: &PersonDetail) -> impl IntoView {
             <p class="study-place__kind" data-role="person-facts">{facts.join(" · ")}</p>
         })}
     }
+    .into_any()
 }
 
-fn story_view(
-    story: Held<PersonStory>,
-    ask: Callback<Ask>,
-    open: Callback<TextLink>,
-) -> impl IntoView {
+fn story_view(story: Held<PersonStory>, ask: Callback<Ask>, open: Callback<TextLink>) -> AnyView {
     let making = || {
         view! {
             <div class="study-place__gathering" data-role="person-story-loading">
@@ -181,6 +178,7 @@ fn story_view(
             {body}
         </section>
     }
+    .into_any()
 }
 
 /// What of the sheet was unfolded, and how it is left.
@@ -207,7 +205,7 @@ impl Opened {
     }
 }
 
-fn book_view(s: Study, held: BookVerses, total: usize, opened: Opened) -> impl IntoView {
+fn book_view(s: Study, held: BookVerses, total: usize, opened: Opened) -> AnyView {
     let BookVerses { book, verses } = held;
     let years = span(verses.iter().map(|v| (v.book_code.as_str(), v.chapter)))
         .map(|years| format!(" · {}", years_label(years)));
@@ -261,9 +259,10 @@ fn book_view(s: Study, held: BookVerses, total: usize, opened: Opened) -> impl I
             <div class="study-place__verses">{chips}</div>
         </div>
     }
+    .into_any()
 }
 
-fn detail_view(s: Study, id: PersonId, person: &PersonDetail) -> impl IntoView {
+fn detail_view(s: Study, id: PersonId, person: &PersonDetail) -> AnyView {
     let opened = Opened(RwSignal::new(BTreeSet::new()));
     let story: Held<PersonStory> = RwSignal::new(None);
     let ask = Callback::new(move |ask: Ask| {
@@ -334,6 +333,7 @@ fn detail_view(s: Study, id: PersonId, person: &PersonDetail) -> impl IntoView {
             {format!("Rodokmeň a verše: {}", person.source)}
         </p>
     }
+    .into_any()
 }
 
 #[component]
@@ -392,7 +392,7 @@ pub(super) fn PersonSheet(s: Study, id: PersonId) -> impl IntoView {
                 </div>
             }
             .into_any(),
-            Loaded::Ready(person) => detail_view(s, id, person).into_any(),
+            Loaded::Ready(person) => detail_view(s, id, person),
         })
     };
     view! {
