@@ -188,7 +188,8 @@ test("a selected range goes into a new sermon as one item, and the next add asks
   await expect(addRow(page, id)).toContainText("naposledy");
   await addRow(page, id).tap();
   await expect(role(page, "study-notice")).toContainText("Pridané do kázne");
-  expect((await sermonOf(id)).items).toHaveLength(2);
+  // The first add's notice may still stand there: the sermon itself tells.
+  await expect.poll(async () => (await sermonOf(id)).items.length).toBe(2);
   expect((await sermonOf(older)).items).toHaveLength(1);
   await finish(opened);
 });
