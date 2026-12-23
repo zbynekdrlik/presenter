@@ -207,8 +207,7 @@ pub(super) fn FolderView(s: Study, folder: Option<i64>) -> impl IntoView {
 /// The folder's places: a count, "▶ Počúvať priečinok", the passages.
 #[component]
 fn FolderBody(s: Study, folder: Option<i64>, rows: Vec<Bookmark>) -> impl IntoView {
-    let ids: Vec<i64> = rows.iter().map(|row| row.id).collect();
-    let key = folder_reading_key(folder, &ids);
+    let key = folder_reading_key(folder, &rows);
     // A reading of this folder as it was before the sheet changed it stops.
     // Deferred: no signal is written while this view is being built.
     let (family, current) = (folder_key_family(folder), key.clone());

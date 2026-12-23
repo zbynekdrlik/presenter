@@ -1156,49 +1156,105 @@ body[data-shell="phone"] .study-verse__number {
   background: var(--study-panel);
 }
 
-/* Bookmarks (#951, owner 2026-11-14: "vidieť miesto v Biblii a časť verša"):
-   one compact row = the place (+ a small translation tag) and one ellipsized
-   line of the verse, the whole row opens; a small drag handle on the right.
-   "Vybrať" turns the rows into choices for ONE "Zmazať (N)" under the list. */
+/* Bookmarks (#1110, owner 23.12.2026): one line on top, then the verses' text
+   with the place small over it, the add button at the bottom under the thumb. */
+.study-sheet[data-role="bookmarks"] .study-sheet__head {
+  position: relative;
+  gap: 2px;
+  min-height: 52px;
+  padding: 0 4px 0 8px;
+  border-bottom: 1px solid var(--study-line);
+}
+
+.study-sheet[data-role="bookmarks"] .study-sheet__body {
+  flex: 1 1 auto;
+  padding: 0;
+}
+
+.study-bookmarks__folder {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  height: 44px;
+  padding: 0 8px;
+  border: 0;
+  background: transparent;
+  font-size: 19px;
+  font-weight: 650;
+  text-align: left;
+  cursor: pointer;
+}
+
+.study-bookmarks__folder span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.study-bookmarks__folder i {
+  color: var(--study-muted);
+  font-size: 13px;
+  font-style: normal;
+}
+
+.study-bookmarks__act {
+  flex: none;
+  min-width: 44px;
+  height: 44px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: #93c5fd;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.study-bookmarks__act[aria-pressed="true"] {
+  background: var(--study-blue);
+  color: #fff;
+}
+
+.study-bookmarks__info {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 2px 8px 0 16px;
+  color: var(--study-muted);
+  font-size: 14px;
+}
+
+.study-bookmarks__tip {
+  margin: 0;
+  padding: 10px 16px;
+  background: var(--study-panel);
+  color: var(--study-muted);
+  font-size: 14px;
+}
+
+.study-bookmarks__tip code {
+  color: #fde68a;
+  font-size: 14px;
+}
+
 .study-bookmarks {
-  gap: 4px;
+  padding-bottom: 10px;
 }
 
 .study-bookmark {
   display: flex;
-  align-items: center;
-  gap: 4px;
+  align-items: flex-end;
   min-width: 0;
-  border-top: 2px solid transparent;
-  border-bottom: 2px solid transparent;
-  border-radius: 12px;
-  background: var(--study-panel);
-}
-
-.study-bookmark[data-dragging="true"] {
-  opacity: 0.5;
-}
-
-.study-bookmark[data-drop="before"] {
-  border-top-color: var(--study-blue);
-}
-
-.study-bookmark[data-drop="after"] {
-  border-bottom-color: var(--study-blue);
-}
-
-.study-bookmark[data-chosen="true"] {
-  outline: 1.5px solid var(--study-blue);
+  border-top: 1px solid var(--study-line);
 }
 
 .study-bookmark__open {
-  display: flex;
   flex: 1 1 auto;
-  flex-direction: column;
-  gap: 2px;
   min-width: 0;
   min-height: 52px;
-  padding: 8px 4px 8px 12px;
+  padding: 10px 8px 12px 16px;
   border: 0;
   background: transparent;
   text-align: left;
@@ -1206,129 +1262,232 @@ body[data-shell="phone"] .study-verse__number {
 }
 
 .study-bookmark__place {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
+  display: block;
+  flex: 1 1 auto;
   min-width: 0;
+  color: var(--study-muted);
+  font-size: 13.5px;
 }
 
 .study-bookmark__label {
-  min-width: 0;
-  overflow: hidden;
   font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .study-bookmark__tag {
-  flex: none;
-  color: var(--study-muted);
+  margin-left: 6px;
   font-size: 12px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
 }
 
 .study-bookmark__text {
   display: block;
   min-width: 0;
-  overflow: hidden;
-  color: var(--study-muted);
-  font-size: 14px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  color: var(--study-ink);
+  font-family: Georgia, "Noto Serif", "Droid Serif", serif;
+  font-size: 18px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
 }
 
-.study-bookmark__handle {
+/* Three lines: `FOLDED_LINES` in `bookmarks.rs` is the same number. */
+.study-bookmark__text[data-folded="true"] {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.study-bookmark__text sup {
+  margin-right: 3px;
+  color: #60a5fa;
+  font: 11px/1 system-ui, sans-serif;
+}
+
+.study-bookmark__gap {
+  display: inline-block;
+  height: 10px;
+}
+
+.study-bookmark__arrow {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  margin: 0 4px 4px 0;
+  border: 0;
+  background: transparent;
+  color: var(--study-muted);
+  font-size: 17px;
+  cursor: pointer;
+}
+
+.study-bookmark__arrow[hidden] {
+  display: none;
+}
+
+.study-bookmark__arrow[aria-expanded="true"] {
+  transform: rotate(180deg);
+}
+
+.study-bookmark__link {
+  flex: none;
+  min-height: 44px;
+  padding: 0 8px;
+  border: 0;
+  background: transparent;
+  color: #93c5fd;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+/* The edit mode: one page of text, no boxes. The field lies over a hidden copy
+   of its text in one grid cell, so it is always as tall as its text. */
+.study-bookmarks[data-editing="true"] .study-bookmark {
+  display: block;
+  padding: 0 8px 4px 16px;
+  border-top: 0;
+}
+
+.study-bookmark__head {
+  display: flex;
+  align-items: center;
+}
+
+.study-bookmark__bin {
   flex: none;
   width: 44px;
   height: 44px;
   border: 0;
   background: transparent;
-  color: var(--study-muted);
-  font-size: 22px;
-  cursor: grab;
-  touch-action: none;
-  -webkit-user-select: none;
-  user-select: none;
+  color: #fca5a5;
+  font-size: 18px;
+  cursor: pointer;
 }
 
-.study-bookmark__check {
+.study-bookmark__grow {
   display: grid;
-  flex: none;
-  place-items: center;
-  width: 26px;
-  height: 26px;
-  margin-left: 10px;
-  border: 2px solid var(--study-muted);
-  border-radius: 7px;
-  color: #fff;
-  font-size: 15px;
-  font-weight: 700;
 }
 
-.study-bookmark[data-chosen="true"] .study-bookmark__check {
-  border-color: var(--study-blue);
-  background: var(--study-blue);
-}
-
-/* Bookmark folders (#952): the folder chips over the list and an own folder's
-   menu row. */
-.study-folders {
-  margin-bottom: 10px;
-}
-
-.study-folders__new {
-  background: transparent;
-  box-shadow: inset 0 0 0 1px var(--study-line);
-}
-
-.study-folder-menu {
-  display: flex;
-  gap: 8px;
-  margin-bottom: 10px;
-}
-
-.study-folder-menu .study-button {
-  flex: 1 1 0;
+.study-bookmark__copy,
+.study-bookmark__field {
+  grid-area: 1 / 1 / 2 / 2;
+  width: 100%;
   min-width: 0;
+  margin: 0;
+  padding: 0 8px 4px 0;
+  border: 0;
+  border-radius: 0;
+  font-family: Georgia, "Noto Serif", "Droid Serif", serif;
+  font-size: 18px;
+  line-height: 1.55;
+  letter-spacing: normal;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
 }
 
-/* The Záložky sheet's add button (#996): the place being read, under the chips. */
-.study-bookmarks__add {
-  padding: 0 0 10px;
+.study-bookmark__copy {
+  visibility: hidden;
 }
 
-.study-bookmarks__add .study-sheet__hint {
-  margin: 6px 0 0;
+.study-bookmark__field {
+  overflow: hidden;
+  outline: 0;
+  background: transparent;
+  color: var(--study-ink);
+  caret-color: #60a5fa;
+  resize: none;
 }
 
-/* A control in a sheet's head beside the close button ("Vybrať"). */
-.study-sheet__action {
+.study-bookmark__more {
+  display: flex;
+}
+
+.study-bookmark__more .study-bookmark__link {
+  padding: 0 14px 0 0;
+}
+
+/* The folder list (#952, #1110), hung under the sheet's head. */
+.study-folders {
+  position: absolute;
+  z-index: 2;
+  top: 100%;
+  right: 0;
+  left: 0;
+}
+
+.study-folders__beside {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  height: 100vh;
+  background: rgba(2, 6, 23, 0.6);
+}
+
+.study-folders__list {
+  position: relative;
+  max-height: 70vh;
+  padding: 4px 8px 10px;
+  border-radius: 0 0 16px 16px;
+  background: var(--study-panel-2);
+  overflow-y: auto;
+}
+
+.study-folders__row,
+.study-folders__do {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 48px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.study-folders__row[aria-pressed="true"] {
+  background: #1d4ed8;
+}
+
+.study-folders__row span {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.study-folders__row small {
   flex: none;
-  min-height: 44px;
-  margin-left: auto;
-  padding: 0 14px;
+  margin-left: 8px;
+  color: #cbd5e1;
+  font-size: 14px;
 }
 
-/* A row fixed under a sheet's scrolling body ("Zmazať (N)"). */
+.study-folders__manage {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--study-line);
+}
+
+.study-folders__do {
+  color: #93c5fd;
+}
+
+.study-folders__do--delete {
+  color: #fca5a5;
+}
+
+/* A row fixed under a sheet's scrolling body (Záložky's add button). */
 .study-sheet__foot {
   flex: none;
   padding: 8px 12px 0;
 }
 
+.study-sheet__foot[hidden] {
+  display: none;
+}
+
 .study-sheet__foot .study-button {
   width: 100%;
-}
-
-.study-button--danger {
-  border-color: #b91c1c;
-  background: #991b1b;
-  color: #fff;
-}
-
-.study-button--danger:disabled {
-  border-color: var(--study-line);
-  background: var(--study-panel);
 }
 
 .study-icon__svg {
@@ -2081,17 +2240,19 @@ body[data-shell="phone"] .study-scopes .study-chip {
   flex: none;
 }
 
-/* The place sheet holds a lot: the whole screen of a phone, nearly all of a
+/* The place sheet, a person's and the bookmarks (#1110) hold a lot: the whole screen of a phone, nearly all of a
    tablet (#1100, owner 22.12.2026). Its ✕ stays in the head. */
 @media (max-width: 1023px) {
   .study-sheet[data-role="place-sheet"],
-  .study-sheet[data-role="person-sheet"] {
+  .study-sheet[data-role="person-sheet"],
+  .study-sheet[data-role="bookmarks"] {
     height: 94%;
     max-height: none;
   }
 
   body[data-shell="phone"] .study-sheet[data-role="place-sheet"],
-  body[data-shell="phone"] .study-sheet[data-role="person-sheet"] {
+  body[data-shell="phone"] .study-sheet[data-role="person-sheet"],
+  body[data-shell="phone"] .study-sheet[data-role="bookmarks"] {
     box-sizing: border-box;
     height: 100%;
     max-height: none;

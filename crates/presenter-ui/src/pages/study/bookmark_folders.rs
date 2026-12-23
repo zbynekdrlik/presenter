@@ -1,22 +1,22 @@
 //! Bookmark folders (#952, owner 2026-11-20: "viacej zalozkovych zloziek, ktore
-//! si mozem samostatne vyberat"; folders, not tags). The Záložky sheet opens on
-//! the default folder "Kde som skončil" (the list #951 always had) and shows
-//! a row of folder chips over the list: the default one, the reader's own
-//! folders, "＋ Nový priečinok". A chip shows that folder (`s=zalozky<id>`, a
-//! `nav::replace`, so Back still closes the sheet in one step). An own folder
-//! gets a menu row: "Premenovať" and "Zmazať priečinok", which asks first and
-//! takes the folder's bookmarks with it. The sheet's add button saves into the
-//! folder shown (#996: the verse sheet's ▾ folder picker is gone).
+//! si mozem samostatne vyberat"; folders, not tags). The folder's name in the
+//! Záložky sheet's head opens the folder list (#1110: a row of chips took more
+//! room with every folder): the default one, "Kde som skončil" (the list #951
+//! always had), the reader's own folders, each with its count, then "+ Nový
+//! priečinok" and, for an own folder on screen, "Premenovať" and "Zmazať",
+//! which asks first and takes the folder's bookmarks with it. A row shows that
+//! folder (`s=zalozky<id>`, a `nav::replace`, so Back still closes the sheet in
+//! one step).
 //!
 //! The folders are `Study::bookmark_folders`, read again whenever the sheet
 //! opens; the server keeps them per reader, like the bookmarks. The
-//! list on screen stays while a new read is on its way (no jumping chips on a
+//! list on screen stays while a new read is on its way (no jumping rows on a
 //! switch); only the NEWEST read may land (`Study::folder_reads`), and a sheet
 //! judges its URL folder only on an answer asked after it opened ([`fresh`]).
 
 use leptos::prelude::*;
 
-use super::bookmarks::BookmarkList;
+use super::bookmarks::{BookmarkList, ListUi};
 use super::{nav, sermon_error, Study};
 use crate::api::bookmarks::{self as api, Folder};
 use crate::state::study::StudySheet;
@@ -63,8 +63,13 @@ pub(super) fn fresh(s: Study, read: u64) -> bool {
 
 /// The ids of the reader's folders on screen.
 pub(super) fn folder_ids(s: Study) -> Vec<i64> {
-    s.bookmark_folders
-        .with_untracked(|folders| folders.iter().flatten().map(|folder| folder.id).collect())
+    s.bookmark_folders.with_untracked(|folders| {
+        folders
+            .iter()
+            .flat_map(|list| &list.folders)
+            .map(|folder| folder.id)
+            .collect()
+    })
 }
 
 /// Show one folder in the sheet, in place (no history step).
@@ -80,10 +85,21 @@ pub(super) fn folder_by_id(s: Study, id: i64) -> Option<Folder> {
     s.bookmark_folders.with(|folders| {
         folders
             .as_ref()?
+            .folders
             .iter()
             .find(|folder| folder.id == id)
             .cloned()
     })
+}
+
+/// The name over the list; an own folder's is empty until the folders are read.
+pub(super) fn folder_name(s: Study, folder: Option<i64>) -> String {
+    match folder {
+        None => DEFAULT_FOLDER_NAME.to_string(),
+        Some(id) => folder_by_id(s, id)
+            .map(|found| found.name)
+            .unwrap_or_default(),
+    }
 }
 
 fn ask_name(question: &str, current: &str) -> Option<String> {
@@ -93,7 +109,7 @@ fn ask_name(question: &str, current: &str) -> Option<String> {
         .flatten()
 }
 
-/// "＋ Nový priečinok": a name, then the new folder is shown (empty).
+/// "+ Nový priečinok": a name, then the new folder is shown (empty).
 fn create(s: Study) {
     let Some(name) = ask_name("Názov nového priečinka:", "") else {
         return;
@@ -130,17 +146,17 @@ fn rename(s: Study, folder: Folder) {
 
 /// The bookmarks the folder holds now: the list on screen when it answered
 /// (it is this folder's), else the count the folder list read.
-fn held_count(s: Study, folder: &Folder) -> usize {
-    s.bookmarks.with_untracked(|list| match list {
+fn held_count(s: Study, read: usize) -> usize {
+    s.bookmarks.with(|list| match list {
         BookmarkList::Ready(rows) => rows.len(),
-        _ => folder.count,
+        _ => read,
     })
 }
 
 /// "Zmazať priečinok": asks (naming how many bookmarks go with it), then the
 /// default folder shows.
 fn delete(s: Study, folder: Folder) {
-    let question = folder_delete_question(&folder.name, held_count(s, &folder));
+    let question = folder_delete_question(&folder.name, untrack(|| held_count(s, folder.count)));
     let confirmed = crate::utils::window::window()
         .confirm_with_message(&question)
         .unwrap_or(false);
@@ -161,82 +177,108 @@ fn delete(s: Study, folder: Folder) {
     });
 }
 
-/// The folder chips over the list. `read` = the folder read this sheet asked
-/// for: `data-loaded` (the specs' settle marker) waits for it.
+/// The folder list under the head. A press beside it closes it.
 #[component]
-pub(super) fn FolderRow(s: Study, folder: Option<i64>, read: u64) -> impl IntoView {
-    let chip = move |id: Option<i64>, name: String| {
+pub(super) fn FolderMenu(ui: ListUi) -> impl IntoView {
+    let s = ui.s;
+    let shown = ui.folder;
+    let choice = move |id: Option<i64>, name: String| {
+        let count = move || {
+            let read = s.bookmark_folders.with(|list| {
+                let list = list.as_ref()?;
+                match id {
+                    None => Some(list.default_count),
+                    Some(id) => Some(list.folders.iter().find(|held| held.id == id)?.count),
+                }
+            })?;
+            // The folder on screen is counted there: a write may be newer.
+            Some(if shown == id {
+                held_count(s, read)
+            } else {
+                read
+            })
+        };
         view! {
             <button
                 type="button"
-                class="study-chip"
+                class="study-folders__row"
                 data-role="bookmark-folder"
                 data-folder=id.map(|id| id.to_string()).unwrap_or_default()
-                aria-pressed=(folder == id).to_string()
-                on:click=move |_| show(s, id)
+                aria-pressed=(shown == id).to_string()
+                on:click=move |_| {
+                    ui.menu.set(false);
+                    show(s, id);
+                }
             >
-                {name}
+                <span>{name}</span>
+                <small>{count}</small>
             </button>
         }
     };
+    let current = Memo::new(move |_| shown.and_then(|id| folder_by_id(s, id)));
+    let own = move || {
+        current.get().map(|folder| {
+            let (renamed, deleted) = (folder.clone(), folder.clone());
+            view! {
+                <button
+                    type="button"
+                    class="study-folders__do"
+                    data-role="bookmark-folder-rename"
+                    on:click=move |_| {
+                        ui.menu.set(false);
+                        rename(s, renamed.clone());
+                    }
+                >
+                    {format!("Premenovať „{}“", folder.name)}
+                </button>
+                <button
+                    type="button"
+                    class="study-folders__do study-folders__do--delete"
+                    data-role="bookmark-folder-delete"
+                    on:click=move |_| {
+                        ui.menu.set(false);
+                        delete(s, deleted.clone());
+                    }
+                >
+                    {format!("Zmazať „{}“", folder.name)}
+                </button>
+            }
+        })
+    };
     view! {
-        <div
-            class="study-chips study-folders"
-            data-role="bookmark-folders"
-            data-loaded=move || fresh(s, read).then_some("true")
-        >
-            {chip(None, DEFAULT_FOLDER_NAME.to_string())}
-            <For
-                each=move || s.bookmark_folders.get().unwrap_or_default()
-                key=|folder| (folder.id, folder.name.clone())
-                children=move |folder| chip(Some(folder.id), folder.name)
-            />
-            <button
-                type="button"
-                class="study-chip study-folders__new"
-                data-role="bookmark-folder-new"
-                on:click=move |_| create(s)
-            >
-                "＋ Nový priečinok"
-            </button>
+        <div class="study-folders" data-role="bookmark-folders">
+            <div
+                class="study-folders__beside"
+                data-role="bookmark-folders-close"
+                on:click=move |_| ui.menu.set(false)
+            ></div>
+            <div class="study-folders__list">
+                {choice(None, DEFAULT_FOLDER_NAME.to_string())}
+                <For
+                    each=move || {
+                        s.bookmark_folders
+                            .with(|list| {
+                                list.as_ref().map(|list| list.folders.clone()).unwrap_or_default()
+                            })
+                    }
+                    key=|folder| (folder.id, folder.name.clone())
+                    children=move |folder| choice(Some(folder.id), folder.name)
+                />
+                <div class="study-folders__manage">
+                    <button
+                        type="button"
+                        class="study-folders__do"
+                        data-role="bookmark-folder-new"
+                        on:click=move |_| {
+                            ui.menu.set(false);
+                            create(s);
+                        }
+                    >
+                        "+ Nový priečinok"
+                    </button>
+                    {own}
+                </div>
+            </div>
         </div>
     }
-}
-
-/// An own folder's menu: rename, delete. The default folder has none.
-#[component]
-pub(super) fn FolderMenu(s: Study, folder: Option<i64>) -> impl IntoView {
-    folder.map(|id| {
-        let current = Memo::new(move |_| folder_by_id(s, id));
-        view! {
-            <div class="study-folder-menu" data-role="bookmark-folder-menu">
-                <button
-                    type="button"
-                    class="study-button"
-                    data-role="bookmark-folder-rename"
-                    disabled=move || current.with(Option::is_none)
-                    on:click=move |_| {
-                        if let Some(folder) = current.get_untracked() {
-                            rename(s, folder);
-                        }
-                    }
-                >
-                    "Premenovať"
-                </button>
-                <button
-                    type="button"
-                    class="study-button study-button--danger"
-                    data-role="bookmark-folder-delete"
-                    disabled=move || current.with(Option::is_none)
-                    on:click=move |_| {
-                        if let Some(folder) = current.get_untracked() {
-                            delete(s, folder);
-                        }
-                    }
-                >
-                    "Zmazať priečinok"
-                </button>
-            </div>
-        }
-    })
 }
