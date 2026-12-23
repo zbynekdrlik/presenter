@@ -14,13 +14,15 @@ use serde::{Deserialize, Serialize};
 
 mod article;
 mod caption;
+mod caption_texts;
 mod news_date;
 mod person;
 mod prompts;
 mod question;
 
 pub use article::*;
-pub use caption::photo_caption;
+pub use caption::{photo_caption, translatable};
+pub use caption_texts::*;
 pub use news_date::*;
 pub use person::*;
 pub use prompts::*;

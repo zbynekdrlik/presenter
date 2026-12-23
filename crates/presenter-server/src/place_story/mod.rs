@@ -13,6 +13,7 @@
 //!   YouTube oEmbed, Wikidata and Commons APIs (tests point them at fakes).
 
 pub(crate) mod article;
+pub(crate) mod captions;
 pub(crate) mod media;
 pub(crate) mod peer;
 pub(crate) mod person;

@@ -20,8 +20,8 @@ use crate::router::build_router;
 use crate::state::startup_mode::StartupMode;
 use crate::state::AppState;
 
-const CAPERNAUM: &str = "af2161c";
-const TYRE: &str = "a160272";
+pub(super) const CAPERNAUM: &str = "af2161c";
+pub(super) const TYRE: &str = "a160272";
 
 fn article_answer() -> Value {
     let content = json!({
@@ -80,7 +80,7 @@ fn question_answer() -> Value {
 }
 
 /// A fake AI (and oEmbed / Wikidata) answering after `delay`.
-async fn fake_ai(delay: Duration) -> MockServer {
+pub(super) async fn fake_ai(delay: Duration) -> MockServer {
     let ai = MockServer::start().await;
     mount_answers(&ai, delay).await;
     ai
@@ -149,11 +149,11 @@ async fn ai_calls(ai: &MockServer, kind: &str) -> usize {
         .count()
 }
 
-struct Setup {
-    enabled: bool,
-    daily_max: u32,
-    peer: Option<String>,
-    peer_timeout: Duration,
+pub(super) struct Setup {
+    pub(super) enabled: bool,
+    pub(super) daily_max: u32,
+    pub(super) peer: Option<String>,
+    pub(super) peer_timeout: Duration,
 }
 
 impl Default for Setup {
@@ -167,7 +167,7 @@ impl Default for Setup {
     }
 }
 
-async fn state(ai: &MockServer, setup: Setup) -> AppState {
+pub(super) async fn state(ai: &MockServer, setup: Setup) -> AppState {
     let mut state = AppState::in_memory().await.expect("state");
     let settings = AiSettings {
         api_url: format!("{}/v1", ai.uri()),
@@ -196,7 +196,7 @@ async fn state(ai: &MockServer, setup: Setup) -> AppState {
     state
 }
 
-async fn call(app: &Router, method: &str, uri: &str) -> (StatusCode, Value) {
+pub(super) async fn call(app: &Router, method: &str, uri: &str) -> (StatusCode, Value) {
     let request = Request::builder()
         .method(method)
         .uri(uri)

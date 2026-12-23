@@ -713,6 +713,8 @@ pub mod place_ai_call;
 /// #1101: the readers' questions about places.
 pub mod place_question;
 pub mod place_story;
+/// #1117: other people's texts in Slovak.
+pub mod study_text_translation;
 /// #1080: talk summaries (`entities/talk_summary.rs`).
 pub mod talk_summary;
 
