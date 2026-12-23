@@ -108,12 +108,10 @@ impl StoryRequest {
     }
 }
 
-/// A peer's story is kept only when this server can read it: the same
-/// prompt version and a body of the key's kind.
-fn copy_fits(key: &StoryKey, body: &serde_json::Value, prompt_version: Option<u32>) -> bool {
-    if prompt_version != Some(PROMPT_VERSION) {
-        return false;
-    }
+/// A peer's story is kept when this server can read it: a body of the key's
+/// kind, of any prompt version, as a stored one is shown. The halls run
+/// different releases, and a story refused is paid for again (#1115).
+fn copy_fits(key: &StoryKey, body: &serde_json::Value) -> bool {
     match key {
         StoryKey::Article { .. } => serde_json::from_value::<PlaceArticle>(body.clone()).is_ok(),
         StoryKey::Scene { .. } => serde_json::from_value::<PlaceScene>(body.clone()).is_ok(),
@@ -275,8 +273,8 @@ impl AppState {
             config.peer_timeout,
         )
         .await?;
-        if !copy_fits(key, &body, prompt_version) {
-            tracing::warn!(target: "presenter::study::places", key = %key.as_text(), ?prompt_version, "peer story not copied: another shape or prompt version");
+        if !copy_fits(key, &body) {
+            tracing::warn!(target: "presenter::study::places", key = %key.as_text(), ?prompt_version, "peer story not copied: another shape");
             return None;
         }
         let row = PlaceStoryRow {
