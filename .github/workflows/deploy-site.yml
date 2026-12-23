@@ -49,7 +49,7 @@ on:
         type: boolean
         required: true
       access_aud:
-        description: "#915: the AUD tag of the site's Cloudflare Access app (not a secret: every token carries it)"
+        description: "#915: the AUD tags of the site's Cloudflare Access apps, split by commas (not a secret: every token carries it)"
         type: string
         required: true
       guest_port:
@@ -502,9 +502,9 @@ jobs:
             sudo rm -f /etc/systemd/system/${{ env.SERVICE_NAME }}.service.d/ableset-debug.conf /etc/systemd/system/${{ env.SERVICE_NAME }}.service.d/noresolume.conf && \
             sudo systemctl daemon-reload"
           # #915: verified Access logins + the remembered device. Both values reach a root-written
-          # drop-in, so only a host name and an alphanumeric tag pass.
+          # drop-in, so only a host name and hex tags pass (#1114: the study has an Access app of its own).
           case "$ACCESS_TEAM_DOMAIN" in *[!a-z0-9.-]* | '') echo "::error::bad ACCESS_TEAM_DOMAIN"; exit 1 ;; esac
-          case "$ACCESS_AUD" in *[!a-f0-9]* | '') echo "::error::access_aud must be the hex AUD tag"; exit 1 ;; esac
+          case "$ACCESS_AUD" in *[!a-f0-9,]* | ,* | *, | *,,* | '') echo "::error::access_aud must be hex AUD tags split by commas"; exit 1 ;; esac
           printf '[Service]\nEnvironment=PRESENTER_ACCESS_TEAM_DOMAIN=%s\nEnvironment=PRESENTER_ACCESS_AUD=%s\n' "$ACCESS_TEAM_DOMAIN" "$ACCESS_AUD" |
             ssh deploy-target "sudo tee /etc/systemd/system/${{ env.SERVICE_NAME }}.service.d/access.conf >/dev/null && sudo systemctl daemon-reload"
           # #999: the guest-only listener (PRESENTER_GUEST_PORT — the public no-login tunnel points

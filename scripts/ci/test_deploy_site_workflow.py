@@ -958,5 +958,32 @@ class NicStandardStepTest(unittest.TestCase):
         self.assertIn("rm -f /etc/systemd/system/presenter-eee-off.service", self.step()["run"])
 
 
+class AccessTagsTests(unittest.TestCase):
+    """#1114: the study's own address has an Access app of its own, so a site passes two tags."""
+
+    def refused(self, tags: str) -> bool:
+        guard = next(
+            line for line in SITE.read_text(encoding="utf-8").splitlines() if 'case "$ACCESS_AUD"' in line
+        )
+        done = subprocess.run(["bash", "-c", guard], env={**os.environ, "ACCESS_AUD": tags}, capture_output=True)
+        return done.returncode != 0
+
+    def test_a_list_of_hex_tags_passes_and_nothing_else(self) -> None:
+        for good in ("ab12", "ab12,cd34"):
+            self.assertFalse(self.refused(good), good)
+        for bad in ("", ",", "ab12,", ",ab12", "ab,,cd", "ab cd", "ab\ncd", "xyz", "ab;cd"):
+            self.assertTrue(self.refused(bad), repr(bad))
+
+    def test_each_hall_passes_its_app_and_the_studys_app(self) -> None:
+        for path in (DEPLOY, RELEASE):
+            line = next(
+                line for line in path.read_text(encoding="utf-8").splitlines()
+                if line.strip().startswith("access_aud:")
+            )
+            tags = line.split(":", 1)[1].strip().split(",")
+            self.assertEqual([len(tag) for tag in tags], [64, 64], path.name)
+            self.assertFalse(self.refused(",".join(tags)), path.name)
+
+
 if __name__ == "__main__":
     unittest.main()
