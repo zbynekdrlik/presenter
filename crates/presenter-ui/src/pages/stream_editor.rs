@@ -104,10 +104,12 @@ pub fn StreamEditorPage() -> impl IntoView {
     ctx.reload_outputs();
     // #1022: the composition presets (the edited one defaults to the live one).
     ctx.reload_presets();
-    // #778: load uploaded fonts (the picker's extra families) and inject the
-    // generated @font-face stylesheet so picker previews render in-face.
+    // #778: load uploaded fonts (the picker's extra families) and read the
+    // generated @font-face rules so picker previews render in-face.
     ctx.reload_fonts();
-    crate::components::stream::fonts::ensure_fonts_css_link(0);
+    leptos::task::spawn_local(async {
+        crate::components::stream::fonts::refresh_font_css().await;
+    });
     // #779: load the plate list + the plate currently on air + the live song.
     ctx.plates.load();
 

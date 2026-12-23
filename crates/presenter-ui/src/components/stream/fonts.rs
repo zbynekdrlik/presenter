@@ -1,106 +1,206 @@
 //! Uploaded-web-font wiring for the stream OUTPUT and EDITOR pages (#778).
 //!
-//! Two tiny helpers, deliberately kept OUT of the page files' message-handling
-//! so the parallel element/opacity lanes are untouched:
-//!
-//! - [`ensure_fonts_css_link`] injects/refreshes a `<link rel="stylesheet"
-//!   href="/stream/fonts.css?v=N">` in `<head>` at runtime (not in
-//!   `index.html`, so operator/stage pages never pay for it). The generated
-//!   stylesheet is served `no-cache` + ETag, so re-injecting with a bumped `v`
-//!   (after an upload / on a config bump) always revalidates.
-//! - [`spawn_font_gate`] preloads every uploaded face via `document.fonts.load`
-//!   and flips a `ready` signal once they settle (bounded at 2 s), so the output
-//!   page can keep text hidden until the real fonts are ready — no fallback-font
-//!   flash on a scene take. `font-display: block` in the generated CSS is the
-//!   belt-and-suspenders native guard.
+//! - [`refresh_font_css`] reads the generated `/stream/fonts.css` into one
+//!   `<style>` in `<head>` at runtime (not in `index.html`, so operator/stage
+//!   pages never pay for it). The rules alone load nothing. The text is
+//!   replaced only when it changed: new rules drop every face already loaded.
+//! - [`OutputFonts`] loads the faces an output's definition uses (#1112), never
+//!   every uploaded one: SNV has 396, its pages use 1 to 7. Until the first
+//!   definition's faces are there (2 s at most) `ready` is false and the page
+//!   keeps its text hidden, so a scene take never flashes a fallback font.
+//!   `font-display: block` in the generated CSS is the native guard behind it.
 
+use std::collections::BTreeSet;
+
+use futures_util::future::{join_all, select, Either};
 use leptos::prelude::*;
-use presenter_core::StreamFont;
+use presenter_core::stream::TextStyle;
+use presenter_core::StreamOutputDef;
+use wasm_bindgen_futures::JsFuture;
 
-/// Marker attribute so the same `<link>` is reused (href updated) across bumps.
-const LINK_ROLE: &str = "stream-fonts-css";
-/// Retry cadence for the font gate while the stylesheet is still being parsed.
-const FONT_GATE_RETRY_MS: u32 = 100;
-/// 20 × 100 ms = the same 2 s the safety-net timeout uses.
-const FONT_GATE_MAX_ATTEMPTS: u32 = 20;
+/// Marker attribute of the one `<style>` with the generated rules.
+const STYLE_ROLE: &str = "stream-fonts-css";
+/// A slow or broken face never holds text (or a change) back longer than this.
+const FONT_WAIT_MS: u32 = 2000;
 
-/// Inject the generated font stylesheet link, or update its `?v=` if present.
-pub fn ensure_fonts_css_link(version: u64) {
-    let doc = crate::utils::window::document();
-    let href = format!("/stream/fonts.css?v={version}");
-
-    if let Ok(Some(existing)) = doc.query_selector(&format!("link[data-role='{LINK_ROLE}']")) {
-        let _ = existing.set_attribute("href", &href);
-        return;
-    }
-
-    let Ok(link) = doc.create_element("link") else {
-        return;
+/// Bring the generated `@font-face` rules up to date. True when they changed
+/// (every loaded face is dropped with the old rules). A failed read keeps the
+/// rules that are there.
+pub async fn refresh_font_css() -> bool {
+    let css = match crate::api::get_text("/stream/fonts.css").await {
+        Ok(css) => css,
+        Err(e) => {
+            leptos::logging::warn!("stream fonts: stylesheet not read: {e}");
+            return false;
+        }
     };
-    let _ = link.set_attribute("rel", "stylesheet");
-    let _ = link.set_attribute("data-role", LINK_ROLE);
-    let _ = link.set_attribute("href", &href);
-    if let Ok(Some(head)) = doc.query_selector("head") {
-        let _ = head.append_child(&link);
+    let doc = crate::utils::window::document();
+    let existing = doc
+        .query_selector(&format!("style[data-role='{STYLE_ROLE}']"))
+        .ok()
+        .flatten();
+    if let Some(style) = existing {
+        if style.text_content().as_deref() == Some(css.as_str()) {
+            return false;
+        }
+        style.set_text_content(Some(&css));
+        return true;
     }
+    let (Ok(style), Some(head)) = (doc.create_element("style"), doc.head()) else {
+        return false;
+    };
+    let _ = style.set_attribute("data-role", STYLE_ROLE);
+    style.set_text_content(Some(&css));
+    head.append_child(&style).is_ok()
 }
 
-/// Build the CSS font spec (`[italic ]<weight> 1em "<family>"`) the browser's
-/// `FontFaceSet.load` accepts. An italic face is named `italic` (#830): without
-/// it `load` would match the upright face, leaving the italic one to fetch
-/// (and flash the fallback) only when a text first uses it. Quotes/backslashes
-/// are stripped (upload already rejects them, this is defense in depth).
-fn face_spec(font: &StreamFont) -> String {
-    let family = font.family.replace('"', "").replace('\\', "");
-    let style = if font.italic { "italic " } else { "" };
-    format!("{style}{} 1em \"{}\"", font.weight, family)
+/// The CSS font (`[italic ]<weight> 1em "<family>"`) `FontFaceSet.load` takes.
+/// The browser picks the face as it does for the text itself, so a weight the
+/// family has no face for loads the one it will really be drawn in. `italic`
+/// is named (#830), or the upright face would be loaded instead. Quotes and
+/// backslashes are stripped (upload already rejects them).
+fn face_spec(style: &TextStyle) -> String {
+    let family = style.font_family.replace(['"', '\\'], "");
+    let italic = if style.italic == Some(true) {
+        "italic "
+    } else {
+        ""
+    };
+    format!("{italic}{} 1em \"{family}\"", style.weight)
 }
 
-/// Fetch the uploaded faces, preload each one, then flip `ready` true. A 2 s
-/// timeout is armed as a safety net so a slow/broken face never leaves text
-/// hidden forever. A failure to list the fonts reveals immediately (no gate).
-pub fn spawn_font_gate(ready: RwSignal<bool>) {
-    leptos::task::spawn_local(async move {
-        let faces = match crate::api::get_json::<Vec<StreamFont>>("/stream/api/fonts").await {
-            Ok(list) => list,
-            Err(e) => {
-                leptos::logging::log!("stream fonts: list failed, revealing text: {e}");
-                ready.set(true);
-                return;
+/// The faces the text of every scene of `def` uses, each once. Scenes that are
+/// not on air count too: their faces must be there before a take.
+fn used_faces(def: &StreamOutputDef) -> BTreeSet<String> {
+    def.scenes
+        .iter()
+        .flat_map(|scene| &scene.elements)
+        .flat_map(|element| element.props.text_styles())
+        .map(face_spec)
+        .collect()
+}
+
+/// The faces of one output page: which are loaded, and whether text may show.
+#[derive(Clone, Copy)]
+pub struct OutputFonts {
+    /// False until the faces of the first definition are loaded.
+    pub ready: RwSignal<bool>,
+    loaded: StoredValue<BTreeSet<String>>,
+}
+
+impl OutputFonts {
+    pub fn new() -> Self {
+        Self {
+            ready: RwSignal::new(false),
+            loaded: StoredValue::new(BTreeSet::new()),
+        }
+    }
+
+    /// Load the faces `def` uses that are not loaded yet, for 2 s at most, then
+    /// let the text show. True when there was something to load, so the caller
+    /// waited and `def` may be out of date.
+    pub async fn load_for(self, def: &StreamOutputDef) -> bool {
+        let work = Box::pin(self.load_missing(used_faces(def)));
+        let limit = Box::pin(gloo_timers::future::TimeoutFuture::new(FONT_WAIT_MS));
+        let waited = match select(work, limit).await {
+            Either::Left((waited, _)) => waited,
+            Either::Right(_) => {
+                leptos::logging::warn!("stream fonts: not loaded in {FONT_WAIT_MS} ms");
+                true
             }
         };
-        let font_set = crate::utils::window::document().fonts();
-        // The `<link>` to /stream/fonts.css is injected at mount and may not be
-        // parsed yet when this runs: `FontFaceSet.load` for a family with NO
-        // registered face resolves immediately with nothing loaded, so a single
-        // pass could reveal text before the face exists (CI: `document.fonts
-        // .check` read false right after the gate opened). Retry until every
-        // face reports loaded via `check`, bounded by the 2 s safety net below.
-        for attempt in 0..FONT_GATE_MAX_ATTEMPTS {
-            let mut all_loaded = true;
-            for font in &faces {
-                let spec = face_spec(font);
-                // `load` resolves when the face is ready (or rejects if
-                // unavailable — ignored, `check` + the timeout decide).
-                let promise = font_set.load(&spec);
-                let _ = wasm_bindgen_futures::JsFuture::from(promise).await;
-                if !font_set.check(&spec).unwrap_or(false) {
-                    all_loaded = false;
-                }
-            }
-            if all_loaded {
-                leptos::logging::log!(
-                    "stream fonts: {} face(s) preloaded (attempt {})",
-                    faces.len(),
-                    attempt + 1
-                );
-                break;
-            }
-            gloo_timers::future::TimeoutFuture::new(FONT_GATE_RETRY_MS).await;
-        }
-        ready.set(true);
-    });
+        self.ready.set(true);
+        waited
+    }
 
-    // Safety net: reveal after 2 s no matter what (idempotent signal set).
-    gloo_timers::callback::Timeout::new(2000, move || ready.set(true)).forget();
+    async fn load_missing(self, used: BTreeSet<String>) -> bool {
+        if refresh_font_css().await {
+            self.loaded.update_value(BTreeSet::clear);
+        }
+        let missing: Vec<String> = self
+            .loaded
+            .with_value(|loaded| used.difference(loaded).cloned().collect());
+        if missing.is_empty() {
+            return false;
+        }
+        let faces = crate::utils::window::document().fonts();
+        let loads = missing
+            .iter()
+            .map(|spec| JsFuture::from(faces.load(spec)))
+            .collect::<Vec<_>>();
+        let results = join_all(loads).await;
+        for (spec, result) in missing.into_iter().zip(results) {
+            match result {
+                Ok(_) => self.loaded.update_value(|loaded| {
+                    loaded.insert(spec);
+                }),
+                Err(e) => leptos::logging::warn!("stream fonts: {spec} not loaded: {e:?}"),
+            }
+        }
+        true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::{json, Value};
+
+    fn style(family: &str, weight: u16, italic: bool) -> Value {
+        json!({
+            "fontFamily": family, "sizePct": 5.0, "color": "#ffffff", "weight": weight,
+            "align": "center", "lineHeight": 1.2, "italic": italic,
+        })
+    }
+
+    fn scene(id: i64, props: Vec<Value>) -> Value {
+        let elements: Vec<Value> = props
+            .into_iter()
+            .enumerate()
+            .map(|(i, props)| json!({ "id": id * 10 + i as i64, "zOrder": i, "props": props }))
+            .collect();
+        json!({
+            "id": id, "name": "S", "kind": "base", "position": id, "isActive": id == 1,
+            "elements": elements,
+        })
+    }
+
+    #[test]
+    fn an_output_uses_the_faces_of_all_its_scenes_each_once() {
+        let frame = json!({ "xPct": 0.0, "yPct": 0.0, "wPct": 100.0, "hPct": 10.0 });
+        let verse = json!({
+            "kind": "verse", "show_secondary": true, "frame": frame,
+            "text_style": style("Roboto", 700, false),
+            "secondary_style": style("Roboto", 300, true),
+            "reference_style": style("Roboto", 700, false),
+        });
+        let countdown = json!({
+            "kind": "countdown", "timer_id": 1, "frame": frame,
+            "style": style("Nexa", 850, false),
+        });
+        let fill = json!({ "kind": "color", "color": "#000000", "opacity": 1.0, "frame": frame });
+        let def: StreamOutputDef = serde_json::from_value(json!({
+            "id": 1, "slug": "stream", "name": "Strih", "defaultTransitionMs": 400,
+            "activeSceneId": 1, "configRevision": 3,
+            "scenes": [scene(1, vec![fill, verse]), scene(2, vec![countdown])],
+        }))
+        .expect("a definition");
+
+        let used: Vec<String> = used_faces(&def).into_iter().collect();
+        assert_eq!(
+            used,
+            [
+                "700 1em \"Roboto\"",
+                "850 1em \"Nexa\"",
+                "italic 300 1em \"Roboto\"",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_family_name_cannot_break_out_of_the_font_text() {
+        let style: TextStyle =
+            serde_json::from_value(style("A\"b\\c", 400, false)).expect("a style");
+        assert_eq!(face_spec(&style), "400 1em \"Abc\"");
+    }
 }

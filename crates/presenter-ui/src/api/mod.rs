@@ -40,6 +40,18 @@ pub async fn get_json<T: DeserializeOwned>(path: &str) -> Result<T, ApiError> {
     response.json().await.map_err(ApiError::Deserialize)
 }
 
+/// The body of a 2xx answer as text.
+pub async fn get_text(path: &str) -> Result<String, ApiError> {
+    let response = Request::get(&api_url(path))
+        .send()
+        .await
+        .map_err(ApiError::Network)?;
+    if !response.ok() {
+        return Err(ApiError::Status(response.status(), response.status_text()));
+    }
+    response.text().await.map_err(ApiError::Network)
+}
+
 /// `get_json`, but a non-2xx carries the server's message ("NLT nedostupné…").
 pub async fn get_json_detail<T: DeserializeOwned>(path: &str) -> Result<T, ApiError> {
     let response = Request::get(&api_url(path))

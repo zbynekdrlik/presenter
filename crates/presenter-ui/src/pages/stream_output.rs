@@ -29,6 +29,7 @@ use presenter_core::{
 
 use crate::api;
 use crate::components::stream::draft_preview::{install_preview_listener, StreamDraftOverride};
+use crate::components::stream::fonts::OutputFonts;
 use crate::components::stream::nameplate_preview::install_nameplate_preview_listener;
 use crate::components::stream::scene_render::SceneRender;
 use crate::components::stream::StreamContext;
@@ -147,19 +148,10 @@ pub fn StreamOutputPage(slug: String) -> impl IntoView {
     let def = RwSignal::new(None::<StreamOutputDef>);
     let show_state = RwSignal::new(None::<StreamShowState>);
 
-    // #778: uploaded web fonts. Inject the generated `@font-face` stylesheet at
-    // runtime (kept out of index.html so operator/stage pages don't pay for it),
-    // re-bumping its `?v=` on each config revision, and gate text visibility on
-    // `fonts_ready` until the real faces are loaded (no fallback-font flash on a
-    // scene take). The link + gate logic lives in `components/stream/fonts.rs`.
-    let fonts_ready = RwSignal::new(false);
-    crate::components::stream::fonts::ensure_fonts_css_link(0);
-    crate::components::stream::fonts::spawn_font_gate(fonts_ready);
-    Effect::new(move |_| {
-        if let Some(d) = def.get() {
-            crate::components::stream::fonts::ensure_fonts_css_link(d.config_revision);
-        }
-    });
+    // #778/#1112: the faces this output's text uses. The text stays hidden until
+    // they are loaded (no fallback-font flash on a scene take); each read of the
+    // definition loads what it names. The logic is in `components/stream/fonts.rs`.
+    let fonts = OutputFonts::new();
 
     // Shared reactive context for the text elements: countdown (timers + a
     // ticking now), lyrics (worship `stage` snapshot) and verse (`bible` slide).
@@ -201,7 +193,7 @@ pub fn StreamOutputPage(slug: String) -> impl IntoView {
         let connected = Memo::new(move |_| ws_state.get() == StreamWsState::Connected);
         Effect::new(move |_| {
             if connected.get() {
-                spawn_refetch_def(slug_c.clone(), def, show_state);
+                spawn_refetch_def(slug_c.clone(), def, show_state, fonts);
                 spawn_refetch_timers(ctx.timers);
                 // Content cold-load (#710): recover the lyrics/verse currently on
                 // stage so a (re)connecting OBS source shows the live look at
@@ -256,7 +248,7 @@ pub fn StreamOutputPage(slug: String) -> impl IntoView {
                 })
                 .unwrap_or(false);
             if msg.config_revision > local_rev || !known {
-                spawn_refetch_def(slug_c.clone(), def, show_state);
+                spawn_refetch_def(slug_c.clone(), def, show_state, fonts);
             } else {
                 show_state.set(Some(StreamShowState {
                     active_scene_id: msg.active_scene_id,
@@ -278,7 +270,7 @@ pub fn StreamOutputPage(slug: String) -> impl IntoView {
             if msg.output != slug_c {
                 return;
             }
-            spawn_refetch_def(slug_c.clone(), def, show_state);
+            spawn_refetch_def(slug_c.clone(), def, show_state, fonts);
         });
     }
 
@@ -484,7 +476,7 @@ pub fn StreamOutputPage(slug: String) -> impl IntoView {
             data-slug=slug_attr
             data-ws-state=ws_state_attr
             data-config-revision=config_rev_attr
-            data-fonts-ready=move || if fonts_ready.get() { "true" } else { "false" }
+            data-fonts-ready=move || if fonts.ready.get() { "true" } else { "false" }
         >
             <For
                 each=layers_each
@@ -526,28 +518,52 @@ fn parse_id_list(s: &str) -> Vec<i64> {
         .collect()
 }
 
-/// Fetch the output def and derive the show-state from it (cold load / refetch).
+/// Fetch the output def and show it (cold load / refetch). The first def is shown
+/// at once, its text waits for the faces behind `fonts.ready`. A later one is
+/// shown when the faces it adds are loaded (#1112); it is read again then, or
+/// an activation that arrived during the wait would be undone.
 fn spawn_refetch_def(
     slug: String,
     def: RwSignal<Option<StreamOutputDef>>,
     show_state: RwSignal<Option<StreamShowState>>,
+    fonts: OutputFonts,
 ) {
     leptos::task::spawn_local(async move {
-        if let Ok(d) = api::stream::get_output_def(&slug).await {
-            let active_overlay_ids = d
-                .scenes
-                .iter()
-                .filter(|s| s.kind == SceneKind::Overlay && s.is_active)
-                .map(|s| s.id)
-                .collect();
-            show_state.set(Some(StreamShowState {
-                active_scene_id: d.active_scene_id,
-                active_overlay_ids,
-                config_revision: d.config_revision,
-            }));
-            def.set(Some(d));
+        let Ok(mut latest) = api::stream::get_output_def(&slug).await else {
+            return;
+        };
+        if !fonts.ready.get_untracked() {
+            show_def(latest.clone(), def, show_state);
+            fonts.load_for(&latest).await;
+            return;
         }
+        if fonts.load_for(&latest).await {
+            if let Ok(newer) = api::stream::get_output_def(&slug).await {
+                latest = newer;
+            }
+        }
+        show_def(latest, def, show_state);
     });
+}
+
+/// Put a def on the page, with the show-state it carries.
+fn show_def(
+    d: StreamOutputDef,
+    def: RwSignal<Option<StreamOutputDef>>,
+    show_state: RwSignal<Option<StreamShowState>>,
+) {
+    let active_overlay_ids = d
+        .scenes
+        .iter()
+        .filter(|s| s.kind == SceneKind::Overlay && s.is_active)
+        .map(|s| s.id)
+        .collect();
+    show_state.set(Some(StreamShowState {
+        active_scene_id: d.active_scene_id,
+        active_overlay_ids,
+        config_revision: d.config_revision,
+    }));
+    def.set(Some(d));
 }
 
 /// Fetch the current timers overview and stamp it with the receipt time.
