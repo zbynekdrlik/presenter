@@ -42,6 +42,8 @@ paths:
   read with the Cloudflare API (`GET /accounts/<id>/access/apps`, field `aud`) through
   `secret exec --file <vault>/cloudflare-presenter-access --env CF_TOKEN`; each host also has a separate
   `/healthz` app with its OWN AUD — use the app whose `domain` is the bare host.
+- **Who may log in** is airuleset's list (#1108): a message or a ticket to zbynekdrlik/airuleset, the address
+  never in a public ticket.
 - **Tests:** no private key is committed (the secret-scan hook refuses one). `access::test_support`
   generates two 2048-bit keys per test process (`rsa` dev-dependency; root `Cargo.toml` builds `rsa` +
   `num-bigint-dig` at opt-level 3 in dev, or keygen takes seconds): `SIGNING` (published in `certs_json()`)

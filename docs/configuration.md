@@ -82,6 +82,10 @@ browser is still known through the church's Access bypass, where Cloudflare send
 no login. No token and no valid cookie (the LAN address, another origin) = nobody
 = the shared list.
 
+Who may log in is kept by airuleset, not by this repository (#1108): a person is
+added or removed by a message or a ticket to zbynekdrlik/airuleset, without the
+address in the public ticket.
+
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `PRESENTER_ACCESS_TEAM_DOMAIN` | unset | The Access team domain (`newlevelchurch.cloudflareaccess.com`). Unset → no reader is identified by a login (one WARN at start); cookies still work. |
