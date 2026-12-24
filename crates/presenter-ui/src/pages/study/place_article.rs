@@ -7,6 +7,8 @@ use leptos::prelude::*;
 use presenter_core::bible::place_story::{ArticleSource, ArticleVideo, PlaceArticle};
 use presenter_core::bible::text_refs::{link_pieces, ArticleLinks, LinkPiece, TextLink};
 
+use super::place_texts::SlovakTexts;
+use super::video_player::VideoPlayer;
 use crate::api::study::StoryView;
 
 /// What the article area shows.
@@ -261,7 +263,10 @@ fn failed(message: String, retry: Callback<()>) -> impl IntoView {
 
 /// The videos the AI found and YouTube confirmed; a tap plays one in place.
 #[component]
-pub(super) fn PlaceVideos(#[prop(into)] videos: Signal<Vec<ArticleVideo>>) -> impl IntoView {
+pub(super) fn PlaceVideos(
+    #[prop(into)] videos: Signal<Vec<ArticleVideo>>,
+    texts: SlovakTexts,
+) -> impl IntoView {
     let playing = RwSignal::new(None::<ArticleVideo>);
     let cards = move || {
         videos
@@ -269,6 +274,7 @@ pub(super) fn PlaceVideos(#[prop(into)] videos: Signal<Vec<ArticleVideo>>) -> im
             .into_iter()
             .map(|video| {
                 let shown = video.clone();
+                let title = video.title.clone();
                 let thumb = format!(
                     "background-image:url('{}')",
                     video.thumbnail.replace('\'', "%27")
@@ -281,7 +287,7 @@ pub(super) fn PlaceVideos(#[prop(into)] videos: Signal<Vec<ArticleVideo>>) -> im
                         on:click=move |_| playing.set(Some(shown.clone()))
                     >
                         <span class="study-videos__thumb" style=thumb></span>
-                        <b>{video.title.clone()}</b>
+                        <b>{move || texts.of(&title)}</b>
                         <small>{video.channel.clone()}</small>
                     </button>
                 }
@@ -290,18 +296,10 @@ pub(super) fn PlaceVideos(#[prop(into)] videos: Signal<Vec<ArticleVideo>>) -> im
     };
     let player = move || {
         playing.get().map(|video| {
-            let src = format!(
-                "https://www.youtube-nocookie.com/embed/{}?autoplay=1&playsinline=1&rel=0",
-                video.id
-            );
+            let title = Signal::derive(move || texts.of(&video.title));
             view! {
-                <div class="study-player-sheet" data-role="place-video-player" role="dialog" aria-label=video.title.clone()>
-                    <iframe
-                        src=src
-                        title=video.title.clone()
-                        allow="autoplay; encrypted-media; picture-in-picture"
-                        allowfullscreen=true
-                    ></iframe>
+                <div class="study-player-sheet" data-role="place-video-player" role="dialog" aria-label=move || title.get()>
+                    <VideoPlayer id=video.id title=title />
                     <button
                         type="button"
                         class="study-button"

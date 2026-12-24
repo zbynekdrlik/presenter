@@ -984,6 +984,16 @@ class AccessTagsTests(unittest.TestCase):
             self.assertEqual([len(tag) for tag in tags], [64, 64], path.name)
             self.assertFalse(self.refused(",".join(tags)), path.name)
 
+    def test_each_hall_serves_the_study_at_its_own_name(self) -> None:
+        for path, host in ((DEPLOY, "bibliasnv.newlevel.media"), (RELEASE, "bibliapp.newlevel.media")):
+            self.assertEqual(path.read_text(encoding="utf-8").count(f"      study_host: {host}\n"), 1, path.name)
+        run = run_of("Deploy systemd service")
+        self.assertIn("Environment=PRESENTER_STUDY_HOST=%s", run)
+        guard = next(line for line in run.splitlines() if 'case "$STUDY_HOST"' in line)
+        for host, code in (("", 0), ("study.example.org", 0), ("a b", 1), ("a\nb", 1), ("https://a", 1)):
+            done = subprocess.run(["bash", "-c", guard], env={**os.environ, "STUDY_HOST": host}, capture_output=True)
+            self.assertEqual(done.returncode, code, repr(host))
+
 
 if __name__ == "__main__":
     unittest.main()

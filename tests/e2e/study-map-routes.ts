@@ -59,7 +59,49 @@ const TILEJSON = {
   ],
 };
 
-export async function serveMapAndMedia(page: Page, asked: string[]): Promise<void> {
+/** The caption track the stub player tells it has; `null` = an automatic one only, never listed. */
+export interface StubVideo {
+  track: Record<string, string> | null;
+  /** It keeps its captions to itself until the test sends the frame `{event: "tell"}`. */
+  silent?: boolean;
+}
+const UPLOADED: StubVideo = { track: { languageCode: "en", kind: "", vss_id: ".en" } };
+
+/**
+ * YouTube's embedded player as the page sees it (#1118): it answers `listening` with the messages
+ * the real one sent on 23.12.2026, and keeps what it was told to do in `#heard`.
+ */
+function stubPlayer({ track, silent }: StubVideo): string {
+  const captions = { track: track ?? {}, tracklist: track ? [track] : [] };
+  return `<!doctype html><title>video</title><pre id="heard" data-commands="0"></pre><script>
+    const page = new URLSearchParams(location.search).get("origin");
+    const say = (event, info) =>
+      parent.postMessage(JSON.stringify({ event, info, channel: "widget" }), page);
+    const tell = () =>
+      say("apiInfoDelivery", { namespaces: ["captions"], captions: ${JSON.stringify(captions)} });
+    addEventListener("message", (ev) => {
+      if (ev.origin !== page) return;
+      const told = JSON.parse(ev.data);
+      if (told.event === "listening") {
+        say("initialDelivery", { playerState: 3 });
+        if (!${Boolean(silent)}) tell();
+        say("infoDelivery", { playerState: 1, currentTime: 0.1 });
+        return;
+      }
+      if (told.event === "tell") return tell();
+      const heard = document.getElementById("heard");
+      heard.textContent = ev.data;
+      heard.dataset.commands = String(Number(heard.dataset.commands) + 1);
+      heard.dataset.last = told.args[2].languageCode;
+    });
+  </script>`;
+}
+
+export async function serveMapAndMedia(
+  page: Page,
+  asked: string[],
+  video: StubVideo = UPLOADED,
+): Promise<void> {
   await page.route(/^https:\/\/tiles\.openfreemap\.org\//, (route) => {
     const url = route.request().url();
     asked.push(url);
@@ -78,6 +120,6 @@ export async function serveMapAndMedia(page: Page, asked: string[]): Promise<voi
   });
   await page.route(/^https:\/\/www\.youtube-nocookie\.com\//, (route) => {
     asked.push(route.request().url());
-    return route.fulfill({ status: 200, contentType: "text/html", body: "<!doctype html><title>video</title>" });
+    return route.fulfill({ status: 200, contentType: "text/html", body: stubPlayer(video) });
   });
 }

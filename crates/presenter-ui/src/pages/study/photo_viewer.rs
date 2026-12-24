@@ -6,9 +6,11 @@
 
 use leptos::html::Div;
 use leptos::prelude::*;
-use presenter_core::bible::place_story::{photo_caption, ArticlePhoto};
+use presenter_core::bible::place_story::ArticlePhoto;
 use wasm_bindgen::prelude::*;
 use wasm_bindgen::JsCast;
+
+use super::place_texts::SlovakTexts;
 
 /// The photo the track stands on.
 fn position(track: &web_sys::Element) -> usize {
@@ -21,8 +23,10 @@ fn go_to(track: &web_sys::Element, at: usize) {
 }
 
 /// What a photo is called where only a name fits.
-fn photo_name(at: usize, photo: &ArticlePhoto) -> String {
-    photo_caption(&photo.caption).map_or_else(|| format!("Fotka {}", at + 1), str::to_string)
+fn photo_name(at: usize, photo: &ArticlePhoto, texts: SlovakTexts) -> String {
+    texts
+        .caption(&photo.caption)
+        .unwrap_or_else(|| format!("Fotka {}", at + 1))
 }
 
 /// ← → and Esc belong to the open viewer: caught on the way down, so the
@@ -109,7 +113,10 @@ fn follow_swipe(el: web_sys::Element, shown: RwSignal<usize>) {
 
 /// The strip and, when one is tapped, the viewer.
 #[component]
-pub(super) fn PhotoStrip(#[prop(into)] photos: Signal<Vec<ArticlePhoto>>) -> impl IntoView {
+pub(super) fn PhotoStrip(
+    #[prop(into)] photos: Signal<Vec<ArticlePhoto>>,
+    texts: SlovakTexts,
+) -> impl IntoView {
     let open = RwSignal::new(None::<usize>);
     let strip = move || {
         photos
@@ -117,16 +124,16 @@ pub(super) fn PhotoStrip(#[prop(into)] photos: Signal<Vec<ArticlePhoto>>) -> imp
             .into_iter()
             .enumerate()
             .map(|(at, photo)| {
-                let label = photo_name(at, &photo);
+                let thumb = photo.thumb.clone();
                 view! {
                     <button
                         type="button"
                         class="study-photos__item"
                         data-role="place-photo"
-                        aria-label=label
+                        aria-label=move || photo_name(at, &photo, texts)
                         on:click=move |_| open.set(Some(at))
                     >
-                        <img src=photo.thumb.clone() alt="" loading="lazy" />
+                        <img src=thumb alt="" loading="lazy" />
                     </button>
                 }
             })
@@ -141,13 +148,14 @@ pub(super) fn PhotoStrip(#[prop(into)] photos: Signal<Vec<ArticlePhoto>>) -> imp
                 <div class="study-photos">{strip}</div>
             </section>
         </Show>
-        {move || open.get().map(|first| view! { <PhotoViewer photos=photos first=first open=open /> })}
+        {move || open.get().map(|first| view! { <PhotoViewer photos=photos texts=texts first=first open=open /> })}
     }
 }
 
 #[component]
 fn PhotoViewer(
     photos: Signal<Vec<ArticlePhoto>>,
+    texts: SlovakTexts,
     first: usize,
     open: RwSignal<Option<usize>>,
 ) -> impl IntoView {
@@ -178,24 +186,27 @@ fn PhotoViewer(
             .into_iter()
             .enumerate()
             .map(|(at, photo)| {
-                let name = photo_name(at, &photo);
-                let caption = photo_caption(&photo.caption).map(
-                    |text| view! { <span class="study-viewer__caption">{text.to_string()}</span> },
-                );
+                let said = photo.caption.clone();
+                let caption = move || {
+                    texts.caption(&said).map(|text| {
+                        view! { <span class="study-viewer__caption" data-role="place-photo-caption">{text}</span> }
+                    })
+                };
                 let credit = match (photo.credit.is_empty(), photo.licence.is_empty()) {
                     (false, false) => format!("Foto: {} · {} · ", photo.credit, photo.licence),
                     (false, true) => format!("Foto: {} · ", photo.credit),
                     _ => String::new(),
                 };
+                let (full, page) = (photo.full.clone(), photo.page.clone());
                 view! {
                     <figure class="study-viewer__figure">
-                        <img src=photo.full.clone() alt=name loading="lazy" />
+                        <img src=full alt=move || photo_name(at, &photo, texts) loading="lazy" />
                         <figcaption>
                             {caption}
                             <small data-role="place-photo-credit">
                                 {credit}
                                 <a
-                                    href=photo.page.clone()
+                                    href=page
                                     target="_blank"
                                     rel="noopener"
                                     data-role="place-photo-source"

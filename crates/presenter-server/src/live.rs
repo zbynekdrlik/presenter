@@ -2,14 +2,14 @@ use crate::stage_connections::{DiagRecord, HeartbeatAckRecord, StageConnections}
 use axum::extract::ws::{CloseFrame, Message, WebSocket};
 use chrono::Utc;
 use futures_util::stream::SplitStream;
-use futures_util::{SinkExt, StreamExt};
+use futures_util::{SinkExt, Stream, StreamExt};
 use presenter_core::NdiVideoDiag;
 pub use presenter_core::{InboundMessage, LiveEvent};
 use std::fmt;
 use std::net::{IpAddr, SocketAddr};
 use std::time::Instant;
 use tokio::{sync::broadcast, task::JoinHandle};
-use tokio_stream::wrappers::BroadcastStream;
+use tokio_stream::wrappers::{errors::BroadcastStreamRecvError, BroadcastStream};
 use tracing::{debug, info, warn};
 use uuid::Uuid;
 
@@ -102,11 +102,9 @@ pub(crate) fn close_frame_reason(frame: Option<CloseFrame>) -> WsEndReason {
 /// connected, but no event (including `ndi_source_activated`) ever arrived
 /// again until a manual page reload. Matches the Lagged handling in
 /// `companion/mod.rs` and `state/mod.rs`.
-async fn forward_live_events<S>(
-    stream: &mut BroadcastStream<LiveEvent>,
-    sender: &mut S,
-) -> WsEndReason
+async fn forward_live_events<E, S>(stream: &mut E, sender: &mut S) -> WsEndReason
 where
+    E: Stream<Item = Result<LiveEvent, BroadcastStreamRecvError>> + Unpin,
     S: futures_util::Sink<Message> + Unpin,
     S::Error: std::fmt::Debug,
 {
@@ -502,6 +500,40 @@ pub async fn serve_websocket(
         connected_ms = u64::try_from(connected_at.elapsed().as_millis()).unwrap_or(u64::MAX),
         "live ws client disconnected"
     );
+}
+
+/// What an open sermon follows (#1114): a change of its slides, and the
+/// heartbeat that keeps the socket alive.
+fn is_study_event(event: &LiveEvent) -> bool {
+    matches!(
+        event,
+        LiveEvent::Heartbeat { .. } | LiveEvent::BibleSlidesChanged { .. }
+    )
+}
+
+/// The socket at the study's own address (#1114): only [`is_study_event`]s go
+/// out and nothing that comes in is read, so its readers see nothing of the
+/// service and cannot pose as a stage display.
+pub(crate) async fn serve_study_websocket(hub: LiveHub, socket: WebSocket, client_ip: String) {
+    info!(client_ip = %client_ip, surface = "study-site", "live ws client connected");
+    let mut events = BroadcastStream::new(hub.subscribe())
+        .filter(|item| std::future::ready(item.as_ref().map_or(true, is_study_event)));
+    let (mut sender, mut receiver) = socket.split();
+    let closed = async {
+        loop {
+            match receiver.next().await {
+                None => return WsEndReason::StreamEnded,
+                Some(Err(err)) => return WsEndReason::ReadError(err.to_string()),
+                Some(Ok(Message::Close(frame))) => return close_frame_reason(frame),
+                Some(Ok(_)) => {}
+            }
+        }
+    };
+    let reason = tokio::select! {
+        reason = forward_live_events(&mut events, &mut sender) => reason,
+        reason = closed => reason,
+    };
+    info!(client_ip = %client_ip, surface = "study-site", reason = %reason, "live ws client disconnected");
 }
 
 #[cfg(test)]

@@ -29,6 +29,7 @@ mod stream_page;
 mod stream_playback;
 mod stream_presets;
 mod study_pwa;
+pub mod study_site;
 mod sync;
 mod tablet_pwa;
 mod talk_summary;
@@ -52,7 +53,6 @@ use uuid::Uuid;
 
 pub fn build_router(state: AppState) -> Router {
     let router = Router::new()
-        .route("/healthz", get(health))
         .route("/", get(ui_routes::home))
         .route("/search", get(search::search_presenter_endpoint))
         .route("/libraries/summary", get(libraries::list_library_summaries))
@@ -87,22 +87,15 @@ pub fn build_router(state: AppState) -> Router {
             post(libraries::import_presentation),
         )
         .route(
-            "/bible/translations",
-            get(bible::translations::list_bible_translations),
-        )
-        .route(
             "/bible/translations/{code}",
             patch(bible::translations::update_bible_translation),
         )
-        .route("/bible/books", get(bible::browse::list_bible_books))
         .route(
             "/bible/console-start",
             get(bible::browse::bible_console_start),
         )
-        .route("/bible/search", get(bible::browse::search_bible_passages))
         .route("/bible/passage", get(bible::browse::get_bible_passage))
         .route("/bible/lookup", get(bible::lookup::bible_lookup))
-        .route("/bible/resolve", post(bible::resolve::resolve_bible_slides))
         .route(
             "/bible/translations/refresh",
             post(bible::translations::refresh_bible_translations),
@@ -203,7 +196,6 @@ pub fn build_router(state: AppState) -> Router {
             "/ui/operator/{*path}",
             get(wasm_ui::wasm_ui_shell_with_path),
         )
-        .route("/ui-pkg/{*path}", get(wasm_ui::wasm_ui_asset))
         .route("/ui/tablet", get(wasm_ui::wasm_ui_shell))
         .route("/ui/camera", get(wasm_ui::wasm_ui_shell))
         // #852: šepkár page + interpreter display (WASM pages).
@@ -463,15 +455,12 @@ pub fn build_router(state: AppState) -> Router {
         .route("/ai/clear", post(ai::clear_conversation))
         .route("/ai/status", get(ai::check_status))
         .route("/api/network-mode", get(network_mode::get_network_mode))
-        // #851: the Bible study page, its manifest and service worker.
-        .merge(study_pwa::routes())
-        // #1080: the talk summaries of the Study page.
-        .merge(talk_summary::routes())
+        // Everything the study page asks for (#1114: also served alone, at its own address).
+        .merge(study_site::study_routes())
         // #999: the guest endpoints `/listen/guest/*` + the operator's QR page.
         .merge(listen_guest::routes())
         // #852: šepkár tips for the interpreter (/interpreter/tips*).
         .merge(interpreter_tips::router())
-        .merge(ui_usage::router())
         // #852 C1a: listening microphones + the VBAN receiver status.
         .merge(listen::router())
         // Stream-graphics REST API (/stream/api/*) — epic #718 PR-3 (#707).
@@ -495,19 +484,12 @@ pub fn build_router(state: AppState) -> Router {
         // files. Static `/stream/api/playback*` + `/stream/playback/*`
         // prefixes; "playback" is a reserved slug, so `/stream/{slug}` never
         // collides.
-        .merge(stream_playback::routes())
-        // #851: sermons + the Access identity (`/bible/sermons*`,
-        // `/bible/study/identity`); static `/today` wins over `/{id}`; #915 bookmarks.
-        .merge(bible::sermons::routes())
-        .merge(bible::study::routes())
-        // #1051: the Bible read aloud (`/bible/study/audio*`).
-        .merge(bible::study_audio::routes())
-        // #1067: the reading plans of the study page.
-        .merge(bible::study_plan::routes())
-        .merge(bible::places::routes())
-        // #1102: the people named in the text, their family trees.
-        .merge(bible::people::routes())
-        .merge(bible::bookmarks::routes());
+        .merge(stream_playback::routes());
+    served(router, state)
+}
+
+/// What every address of the main app has around its routes.
+fn served(router: Router<AppState>, state: AppState) -> Router {
     // #915: the reader of every request (Access token / remembered device),
     // inside the request log so its lines carry the request span.
     let router = access_identity::with_access_identity(router, &state);
