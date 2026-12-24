@@ -1,5 +1,7 @@
 use leptos::prelude::*;
 
+use super::version_label::VersionLabel;
+
 #[component]
 pub fn InfoPopover(
     /// "local" / "remote" / empty if not yet fetched.
@@ -7,9 +9,7 @@ pub fn InfoPopover(
 ) -> impl IntoView {
     let (open, set_open) = signal(false);
 
-    // Captured once at mount; these don't change during the session.
-    let version = env!("CARGO_PKG_VERSION");
-    let channel = option_env!("PRESENTER_BUILD_CHANNEL").unwrap_or("dev");
+    // Captured once at mount; it doesn't change during the session.
     let hostname = web_sys::window()
         .and_then(|w| w.location().host().ok())
         .unwrap_or_default();
@@ -33,7 +33,7 @@ pub fn InfoPopover(
                 <div class="info-popover" data-role="info-popover">
                     <dl>
                         <dt>"Version"</dt>
-                        <dd>{format!("{version} ({channel})")}</dd>
+                        <dd><VersionLabel /></dd>
                         <dt>"Host"</dt>
                         <dd>{hostname.clone()}</dd>
                         <dt>"Network"</dt>

@@ -67,7 +67,7 @@ const { chromium } = require('/home/newlevel/devel/presenter/presenter-dev2/node
 ```
 
 Assert opacity via `getComputedStyle(el).opacity` (an `opacity:0` element still reports
-`toBeVisible()`); the stage version label sits in the `/stage` DOM top-left (`v0.4.x (dev)`).
+`toBeVisible()`); the stage version label sits in the `/stage` DOM top-left (`vX.Y.Z (dev)`).
 
 ## Disk budget — incremental compilation disabled (#585)
 
