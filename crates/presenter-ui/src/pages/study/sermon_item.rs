@@ -7,7 +7,7 @@ use presenter_core::bible::sermon::translation_short_code;
 
 use super::place_text::{shown_text, EditPlace, EditRoles, EditedPlace, PlaceEdit};
 use super::scroll::ScrollPlan;
-use super::sermon_editor::{delete_item, extend_item, save_now, write, Editor};
+use super::sermon_editor::{delete_item, end_text_undo, extend_item, save_now, write, Editor};
 use super::{nav, Undo};
 use crate::api::sermons::{self, SermonItem};
 use crate::state::sermon_edit::ItemDraft;
@@ -45,6 +45,7 @@ fn change_translation(e: Editor, id: String, select: web_sys::HtmlSelectElement)
         return;
     }
     if text_may_go(e, &id) {
+        end_text_undo(e, &id);
         write(e, CHANGED, move |sermon, revision| async move {
             sermons::change_translation(&sermon, &id, revision, &code).await
         });
@@ -55,6 +56,7 @@ fn change_translation(e: Editor, id: String, select: web_sys::HtmlSelectElement)
 
 fn refresh(e: Editor, id: String) {
     if text_may_go(e, &id) {
+        end_text_undo(e, &id);
         write(e, CHANGED, move |sermon, revision| async move {
             sermons::refresh_source(&sermon, &id, revision).await
         });
@@ -273,7 +275,6 @@ fn EditItem(e: Editor, id: StoredValue<String>, shown: Shown) -> impl IntoView {
         let id = id.get_value();
         match edit {
             PlaceEdit::Typed(typed) => e.edit(&id, |draft| draft.type_text(&typed)),
-            PlaceEdit::Left => save_now(e),
             PlaceEdit::Original => {
                 let mine = shown
                     .draft
@@ -303,6 +304,7 @@ fn EditItem(e: Editor, id: StoredValue<String>, shown: Shown) -> impl IntoView {
             roles=ROLES
             place=place
             act=Callback::new(act)
+            left=move || save_now(e)
             more=move || view! { <ItemSource e=e id=id shown=shown /> }
         />
     }

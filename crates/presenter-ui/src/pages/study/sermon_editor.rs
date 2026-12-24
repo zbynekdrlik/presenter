@@ -568,17 +568,22 @@ pub(super) fn delete_item(e: Editor, item: SermonItem) {
     });
 }
 
-/// "+ verš N": the texts typed before it go first, then the server adds the
-/// verse to the text it holds. A Späť of "Pôvodný" would bring back a text
-/// without it.
-pub(super) fn extend_item(e: Editor, id: String, side: Side, busy: RwSignal<bool>) {
+/// Ends a waiting Späť of "Pôvodný": the item's verses or translation change
+/// now, and the text it would bring back belongs to the ones before.
+pub(super) fn end_text_undo(e: Editor, id: &str) {
     let stale = e
         .s
         .undo
-        .with_untracked(|undo| matches!(undo, Some(Undo::SermonText { item, .. }) if *item == id));
+        .with_untracked(|undo| matches!(undo, Some(Undo::SermonText { item, .. }) if item == id));
     if stale {
         end_undo_toast(e.s);
     }
+}
+
+/// "+ verš N": the texts typed before it go first, then the server adds the
+/// verse to the text it holds.
+pub(super) fn extend_item(e: Editor, id: String, side: Side, busy: RwSignal<bool>) {
+    end_text_undo(e, &id);
     busy.set(true);
     leptos::task::spawn_local(async move {
         run_write(

@@ -199,29 +199,38 @@ fn words(text: &str) -> Vec<String> {
         .collect()
 }
 
-/// For every word of `text` the word of `own` it is: the longest common
-/// subsequence, the earliest one where several are as long.
+/// For every word of `text` the word of `own` it is: as many words as can be
+/// matched in order; of those matches the one that breaks into the fewest runs
+/// (a kept "a uzdravil" is the verse's end, not its first "a"), then the
+/// earliest one.
 fn matches(text: &[String], own: &[String]) -> Vec<Option<usize>> {
     let width = own.len() + 1;
-    let mut longest = vec![0u32; (text.len() + 1) * width];
     let at = |t: usize, o: usize| t * width + o;
+    // A matched word outweighs every pair of neighbours together.
+    let word = text.len() + 1;
+    // The best score from (t, o) on, and the same where the words before both
+    // are matched to each other: a match right there continues their run.
+    let mut best = vec![0usize; (text.len() + 1) * width];
+    let mut run = best.clone();
     for t in (0..text.len()).rev() {
         for o in (0..own.len()).rev() {
-            longest[at(t, o)] = if text[t] == own[o] {
-                longest[at(t + 1, o + 1)] + 1
-            } else {
-                longest[at(t + 1, o)].max(longest[at(t, o + 1)])
-            };
+            let skip = best[at(t + 1, o)].max(best[at(t, o + 1)]);
+            let taken = (text[t] == own[o]).then(|| word + run[at(t + 1, o + 1)]);
+            best[at(t, o)] = taken.map_or(skip, |taken| taken.max(skip));
+            run[at(t, o)] = taken.map_or(skip, |taken| (taken + 1).max(skip));
         }
     }
     let mut matched = vec![None; text.len()];
-    let (mut t, mut o) = (0, 0);
+    let (mut t, mut o, mut in_run) = (0, 0, false);
     while t < text.len() && o < own.len() {
-        if text[t] == own[o] {
+        let skip = best[at(t + 1, o)].max(best[at(t, o + 1)]);
+        let taken = word + run[at(t + 1, o + 1)] + usize::from(in_run);
+        in_run = text[t] == own[o] && taken >= skip;
+        if in_run {
             matched[t] = Some(o);
             t += 1;
             o += 1;
-        } else if longest[at(t + 1, o)] > longest[at(t, o + 1)] {
+        } else if best[at(t + 1, o)] > best[at(t, o + 1)] {
             t += 1;
         } else {
             o += 1;

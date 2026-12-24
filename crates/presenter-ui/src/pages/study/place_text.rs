@@ -118,8 +118,6 @@ pub(super) struct EditRoles {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum PlaceEdit {
     Typed(String),
-    /// The field was left: what is typed goes out now.
-    Left,
     /// "Pôvodný": the Bible's text again.
     Original,
     Delete,
@@ -146,6 +144,10 @@ pub(super) fn EditPlace(
     roles: EditRoles,
     place: EditedPlace,
     act: Callback<PlaceEdit>,
+    /// The field was left: what is typed goes out now. The PAGE's own function:
+    /// Chrome fires `blur` also as the field goes away with its view, when
+    /// nothing of the row (`act` too) may be touched any more.
+    left: impl Fn() + Copy + 'static,
     /// More of the page's own actions, after "+ verš".
     #[prop(optional, into)]
     more: Option<ViewFn>,
@@ -238,7 +240,7 @@ pub(super) fn EditPlace(
                     if blank.try_get_untracked().flatten().is_some() {
                         blank.try_set(None);
                     }
-                    act.run(PlaceEdit::Left);
+                    left();
                 }
                 on:keydown=move |ev| walk(&ev, roles.field)
             ></textarea>

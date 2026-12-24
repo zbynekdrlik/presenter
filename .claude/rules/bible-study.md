@@ -360,6 +360,8 @@ render closures.
 The same panic without a move (#1110): a view closure that reads a PAGE signal (`s.bookmarks`, `s.route`) and a signal
 of its own component in one body is woken by the page's write and runs after the component is gone. Put the mix into a
 `Memo` and read only that (a disposed memo wakes nobody). Never write a row's own signal right before the row goes.
+A field's `on:blur` runs also as the field goes with its view (Chrome, the browser's Back with the caret in it): it may
+call only the PAGE's functions, never a component's `Callback` (`expect` on a disposed one panics, #1111).
 
 ## No `on:scroll` on a view's scroller (#851)
 

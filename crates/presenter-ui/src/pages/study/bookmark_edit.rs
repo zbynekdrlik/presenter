@@ -46,7 +46,6 @@ pub(super) fn EditRow(ui: ListUi, id: i64, row: Memo<Option<Bookmark>>) -> impl 
             });
             write_text(s, folder, id, own);
         }
-        PlaceEdit::Left => flush(s),
         PlaceEdit::Original => {
             let mine = row.with_untracked(|row| row.as_ref().and_then(|row| row.edited.clone()));
             if let Some(text) = mine {
@@ -70,6 +69,7 @@ pub(super) fn EditRow(ui: ListUi, id: i64, row: Memo<Option<Bookmark>>) -> impl 
             roles=ROLES
             place=place
             act=Callback::new(act)
+            left=move || flush(s)
             more=move || {
                 view! {
                     <button
