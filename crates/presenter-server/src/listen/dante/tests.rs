@@ -719,16 +719,17 @@ fn the_real_device_refuses_an_interface_the_box_does_not_have() {
     let _removed = std::fs::remove_dir_all(&dir);
 }
 
-/// dstack#381, #1124: presenter-listen advertises a 3 ms Dante latency (1 ms
-/// network latency + 2 ms receive buffer) at both network rates. The worst
+/// dstack#381, #1124: presenter-listen advertises a 4 ms Dante latency (1 ms
+/// network latency + 3 ms receive buffer) at both network rates, the least dlink
+/// takes for an RX-only device in its normal profile. The worst
 /// arrival of two service days was 1.26 ms.
 #[test]
-fn the_device_advertises_a_3_ms_dante_latency() {
+fn the_device_advertises_a_4_ms_dante_latency() {
     for rate in [96_000, 48_000] {
         let split = dlink_config(&plan(rate, DEFAULT_DEVICE_NAME))
             .split()
             .unwrap();
-        assert_eq!(split.latency_ns, 3_000_000, "{rate}: {split:?}");
+        assert_eq!(split.latency_ns, 4_000_000, "{rate}: {split:?}");
         assert_eq!(split.network_latency_ns, 1_000_000, "{rate}: {split:?}");
     }
 }
