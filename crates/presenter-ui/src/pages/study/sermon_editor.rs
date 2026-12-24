@@ -679,6 +679,7 @@ pub(super) fn SermonEditor(s: Study, id: String) -> impl IntoView {
             })
         })
     };
+    let here = Memo::new(move |_| e.detail.with(Option::is_some));
     let any = Memo::new(move |_| {
         e.detail
             .with(|detail| detail.as_ref().is_some_and(|held| !held.items.is_empty()))
@@ -723,6 +724,7 @@ pub(super) fn SermonEditor(s: Study, id: String) -> impl IntoView {
                             </span>
                         </p>
                     </div>
+                    <Show when=move || here.get()>
                     <button
                         type="button"
                         class="study-bookmarks__act"
@@ -756,6 +758,7 @@ pub(super) fn SermonEditor(s: Study, id: String) -> impl IntoView {
                     >
                         "\u{2715}"
                     </button>
+                    </Show>
                 </div>
                 <Show when=move || e.editing.get()>
                     <EditHint role="sermon-edit-hint" />

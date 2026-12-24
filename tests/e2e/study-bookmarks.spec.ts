@@ -174,7 +174,7 @@ for (const [label, profile, touch] of PROFILES) {
       await expect(notice(page)).toContainText(`Záložka pridaná: Hebrejom 11:${at}`);
       await expect(sheet(page)).toBeVisible();
       await expect(page).toHaveURL(/s=zalozky/);
-      await expect(rows(page).first().locator(".study-bookmark__label")).toHaveText(`Hebrejom 11:${at}`);
+      await expect(rows(page).first().locator(".saved-place__label")).toHaveText(`Hebrejom 11:${at}`);
       await press(sheet(page).locator('[data-role="study-sheet-close"]'), touch);
       await expect(sheet(page)).toHaveCount(0);
     }
@@ -186,12 +186,12 @@ for (const [label, profile, touch] of PROFILES) {
     await expect.poll(() => shownIds(page)).toEqual([newest.id, older.id]);
     await expect(control(page, "bookmarks-count")).toHaveText("Uložené miesta: 2");
     const top = row(page, newest.id);
-    await expect(top.locator(".study-bookmark__label")).toHaveText("Hebrejom 11:5");
-    await expect(top.locator(".study-bookmark__tag")).toHaveText("SEB");
+    await expect(top.locator(".saved-place__label")).toHaveText("Hebrejom 11:5");
+    await expect(top.locator(".saved-place__tag")).toHaveText("SEB");
     // The verse is the main thing of a row: its whole text, bigger than the place.
     await expect(text(page, newest.id)).toHaveText(textOf(5));
     const sizes = await top.evaluate((el) =>
-      [".study-bookmark__text", ".study-bookmark__place"].map((part) =>
+      [".saved-place__text", ".saved-place__place"].map((part) =>
         parseFloat(getComputedStyle(el.querySelector(part) as Element).fontSize),
       ),
     );
@@ -216,7 +216,7 @@ for (const [label, profile, touch] of PROFILES) {
     }
 
     // The whole row opens the reader at its verse, highlighted.
-    await press(top.locator(".study-bookmark__text"), touch);
+    await press(top.locator(".saved-place__text"), touch);
     await expectChapter(page, "slk-seb:HEB.11");
     await expect(page).toHaveURL(/p=HEB\.11&v=5$/);
     await expect(verse(page, 5)).toHaveAttribute("data-selected", "true");
@@ -285,7 +285,7 @@ for (const [label, profile, touch] of PROFILES) {
     await expect.poll(() => shownIds(page)).toEqual([second, passage.id]);
 
     const textOf = await verseTexts(page);
-    await expect(row(page, passage.id).locator(".study-bookmark__label")).toHaveText("Hebrejom 11:4–6");
+    await expect(row(page, passage.id).locator(".saved-place__label")).toHaveText("Hebrejom 11:4–6");
     for (const at of [4, 5, 6]) await expect(text(page, passage.id)).toContainText(`${at}${textOf(at)}`);
     const height = async (id: number): Promise<number> => (await text(page, id).boundingBox())?.height ?? 0;
     const line = await text(page, second).evaluate((el) => parseFloat(getComputedStyle(el).lineHeight));
@@ -342,7 +342,7 @@ for (const [label, profile, touch] of PROFILES) {
     expect(cut).toBeLessThanOrEqual(1);
     // Nor is there room left under it: field and copy break their lines alike.
     const fonts = await row(page, passage).evaluate((el) =>
-      [".study-bookmark__field", ".study-bookmark__copy"].map((part) => {
+      [".saved-place__field", ".saved-place__copy"].map((part) => {
         const style = getComputedStyle(el.querySelector(part) as Element);
         return [style.fontSize, style.lineHeight, style.fontFamily, style.width].join(" ");
       }),
@@ -371,7 +371,7 @@ for (const [label, profile, touch] of PROFILES) {
     await expect(text(page, short)).toHaveText("Viera je istota.");
     await expect(text(page, passage)).toContainText("DOSTALI SVEDECTVO");
     await expect(text(page, passage)).not.toContainText("#");
-    await expect(text(page, passage).locator(".study-bookmark__gap")).toHaveCount(1);
+    await expect(text(page, passage).locator(".saved-place__gap")).toHaveCount(1);
     await page.reload();
     await page.waitForSelector('body[data-wasm-ready="true"]', { state: "attached", timeout: 30_000 });
     await expect(text(page, short)).toHaveText("Viera je istota.");
@@ -425,7 +425,7 @@ for (const [label, profile, touch] of PROFILES) {
     await expect(field(page, back.id)).toHaveValue(`2 Moje slová.\n3 ${textOf(3)}`);
     await press(row(page, back.id).locator('[data-role="bookmark-verse-before"]'), touch);
     await expect(field(page, back.id)).toHaveValue(`1 ${textOf(1)}\n2 Moje slová.\n3 ${textOf(3)}`);
-    await expect(row(page, back.id).locator(".study-bookmark__label")).toHaveText("Hebrejom 11:1–3");
+    await expect(row(page, back.id).locator(".saved-place__label")).toHaveText("Hebrejom 11:1–3");
     const grown = (await stored(page)).find((item) => item.id === back.id);
     expect([grown?.verse, grown?.verseEnd, grown?.name]).toEqual([1, 3, "Hebrejom 11:1–3"]);
     await finish(opened);

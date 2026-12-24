@@ -99,7 +99,7 @@ const sheet = (page: Page): Locator => page.locator('[data-role="bookmarks"]');
 const bookmark = (page: Page, name: string): Locator =>
   sheet(page)
     .locator('[data-role="bookmark-row"]')
-    .filter({ has: page.locator(".study-bookmark__label", { hasText: name }) });
+    .filter({ has: page.locator(".saved-place__label", { hasText: name }) });
 
 async function openList(page: Page): Promise<void> {
   await page.locator('[data-role="study-bookmarks"]').tap();
@@ -144,7 +144,7 @@ test("a bookmark saved at home is on the same phone at church, and nobody else's
   });
   expect(await identity(church.page)).toEqual({ email: "preacher@example.org" });
   await openList(church.page);
-  await expect(bookmark(church.page, name).locator(".study-bookmark__tag")).toHaveText("SEB");
+  await expect(bookmark(church.page, name).locator(".saved-place__tag")).toHaveText("SEB");
 
   // Another phone, never logged in (or the LAN address): the shared list.
   const other: OpenedStudy = await openStudy(browser, baseURL, PHONE_390);
