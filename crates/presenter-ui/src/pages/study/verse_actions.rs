@@ -167,6 +167,7 @@ fn passage(s: Study) -> Option<SermonPassage> {
         chapter: place.chapter,
         verse_start,
         verse_end,
+        text: None,
     })
 }
 

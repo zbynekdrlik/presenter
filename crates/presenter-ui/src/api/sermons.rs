@@ -3,9 +3,10 @@
 //! keeps the server's Slovak text (`ApiError::Refused`).
 
 use chrono::NaiveDate;
-use presenter_core::bible::sermon::{ItemEdits, SourceVerse};
+use presenter_core::bible::sermon::SourceVerse;
 use serde::{Deserialize, Serialize};
 
+use super::bookmarks::Side;
 use super::{
     delete_json_refusal, delete_refusal, finish_json, get_json, patch_json_refusal,
     post_json_refusal, start_keepalive, ApiError,
@@ -45,7 +46,14 @@ pub struct SermonItem {
     pub verse_start: u16,
     pub verse_end: u16,
     pub source: Vec<SourceVerse>,
-    pub edits: ItemEdits,
+    /// The preacher's own text; `None` = the Bible's.
+    #[serde(default)]
+    pub edited: Option<String>,
+    /// The verses beside the item, when it may grow by them.
+    #[serde(default)]
+    pub verse_before: Option<u16>,
+    #[serde(default)]
+    pub verse_after: Option<u16>,
     pub source_changed: bool,
     pub slide_ids: Vec<String>,
     pub label: String,
@@ -88,6 +96,8 @@ pub struct SermonPassage {
     pub chapter: u16,
     pub verse_start: u16,
     pub verse_end: u16,
+    /// The preacher's own text of it, when he has one.
+    pub text: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -112,6 +122,8 @@ struct NewItem<'a> {
     chapter: u16,
     verse_start: u16,
     verse_end: u16,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    text: Option<&'a str>,
 }
 
 #[derive(Serialize)]
@@ -138,9 +150,16 @@ struct Revision {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct NewEdits<'a> {
+struct NewText<'a> {
     expected_revision: i64,
-    verses: &'a ItemEdits,
+    text: Option<&'a str>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct OneMoreVerse {
+    expected_revision: i64,
+    side: Side,
 }
 
 #[derive(Serialize)]
@@ -203,6 +222,7 @@ pub async fn add_item(
             chapter: passage.chapter,
             verse_start: passage.verse_start,
             verse_end: passage.verse_end,
+            text: passage.text.as_deref(),
         },
     )
     .await
@@ -251,25 +271,43 @@ pub async fn regenerate(id: &str, revision: i64) -> Result<SermonDetail, ApiErro
     .await
 }
 
-/// A `keepalive` fetch: the browser cancels a plain one when the tab closes, and
-/// the last taps go out exactly then. The caller's task must run in the same
-/// turn as the page's last event, which `spawn_local` does.
-pub async fn put_edits(
+/// One item's text; `None` = the Bible's again. A `keepalive` fetch: the
+/// browser cancels a plain one when the tab closes, and the last words go out
+/// exactly then. The caller's task must run in the same turn as the page's last
+/// event, which `spawn_local` does.
+pub async fn put_text(
     id: &str,
     item_id: &str,
     revision: i64,
-    edits: &ItemEdits,
+    text: Option<&str>,
 ) -> Result<SermonDetail, ApiError> {
     let started = start_keepalive(
         "PUT",
-        &format!("/bible/sermons/{id}/items/{item_id}/edits"),
-        &NewEdits {
+        &format!("/bible/sermons/{id}/items/{item_id}/text"),
+        &NewText {
             expected_revision: revision,
-            verses: edits,
+            text,
         },
         SAVE_TIMEOUT_MS,
     );
     finish_json(started).await
+}
+
+/// The verse beside an item joins it and its stored text.
+pub async fn extend_item(
+    id: &str,
+    item_id: &str,
+    revision: i64,
+    side: Side,
+) -> Result<SermonDetail, ApiError> {
+    post_json_refusal(
+        &format!("/bible/sermons/{id}/items/{item_id}/extend"),
+        &OneMoreVerse {
+            expected_revision: revision,
+            side,
+        },
+    )
+    .await
 }
 
 pub async fn change_translation(

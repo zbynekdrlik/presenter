@@ -1,187 +1,39 @@
-//! One sermon item's card (spec §7.6): the words, the tools and the item menu.
-//! The card listens once for all its words: a chapter has thousands of them.
+//! One sermon item (#1111): to read, the place small over its text, a tap opens
+//! the Bible there; in the edit mode the text field a bookmark has
+//! (`place_text.rs`) with the item's translation under it.
 
 use leptos::prelude::*;
-use presenter_core::bible::sermon::{token_texts, translation_short_code};
-use wasm_bindgen::JsCast;
+use presenter_core::bible::sermon::translation_short_code;
 
-use super::long_press::LongPress;
-use super::sermon_editor::{delete_item, write, Editor};
-use crate::api::sermons;
-use crate::state::sermon_edit::{ItemDraft, TapMode, TokenState};
+use super::place_text::{shown_text, EditPlace, EditRoles, EditedPlace, PlaceEdit};
+use super::scroll::ScrollPlan;
+use super::sermon_editor::{delete_item, extend_item, save_now, write, Editor};
+use super::{nav, Undo};
+use crate::api::sermons::{self, SermonItem};
+use crate::state::sermon_edit::ItemDraft;
+use crate::state::study::StudyRoute;
 
-/// The word under an event: its verse and index.
-fn token_at(target: Option<web_sys::EventTarget>) -> Option<(u16, u16)> {
-    let element = target?.dyn_into::<web_sys::Element>().ok()?;
-    let token = element.closest("[data-role=\"sermon-token\"]").ok()??;
-    Some((
-        token.get_attribute("data-verse")?.parse().ok()?,
-        token.get_attribute("data-index")?.parse().ok()?,
-    ))
-}
+const CHANGED: &str = "Položka sa medzitým zmenila — skús znova";
+/// Asked before the preacher's own text goes with the text it was made from.
+const TEXT_GOES: &str = "Tvoj upravený text tejto pasáže sa zruší. Pokračovať?";
 
-#[component]
-fn Words(e: Editor, id: String) -> impl IntoView {
-    let press = LongPress::new();
-    let on_press = {
-        let id = id.clone();
-        move |ev: web_sys::PointerEvent| {
-            if let Some((verse, index)) = token_at(ev.target()) {
-                let id = id.clone();
-                press.begin(&ev, move || {
-                    let mode = e.mode.get_untracked().other();
-                    e.edit(&id, |draft| draft.tap(mode, verse, index));
-                });
-            }
-        }
-    };
-    let on_tap = {
-        let id = id.clone();
-        move |ev: web_sys::MouseEvent| {
-            if press.take_fired() {
-                return;
-            }
-            if let Some((verse, index)) = token_at(ev.target()) {
-                let mode = e.mode.get_untracked();
-                e.edit(&id, |draft| draft.tap(mode, verse, index));
-            }
-        }
-    };
-    let on_menu = {
-        let id = id.clone();
-        move |ev: web_sys::MouseEvent| {
-            let Some((verse, index)) = token_at(ev.target()) else {
-                return;
-            };
-            press.context_menu(&ev, || {
-                let mode = e.mode.get_untracked().other();
-                e.edit(&id, |draft| draft.tap(mode, verse, index));
-            });
-        }
-    };
-    let words = move || {
-        e.drafts.with(|drafts| {
-            let Some(draft) = drafts.get(&id) else {
-                return Vec::new();
-            };
-            draft
-                .source
-                .iter()
-                .map(|verse| verse_words(draft, verse.verse, &verse.text))
-                .collect()
-        })
-    };
-    view! {
-        <div
-            class="sermon-words"
-            data-role="sermon-words"
-            on:pointerdown=on_press
-            on:pointermove=move |ev| press.moved(&ev)
-            on:pointerup=move |_| press.cancel()
-            on:pointercancel=move |_| press.cancel()
-            on:click=on_tap
-            on:contextmenu=on_menu
-        >
-            {words}
-        </div>
-    }
-}
+const ROLES: EditRoles = EditRoles {
+    field: "sermon-text-edit",
+    original: "sermon-original",
+    delete: "sermon-item-delete",
+    before: "sermon-verse-before",
+    after: "sermon-verse-after",
+};
 
-fn verse_words(draft: &ItemDraft, verse: u16, text: &str) -> AnyView {
-    let tokens = token_texts(text)
-        .into_iter()
-        .enumerate()
-        .map(|(index, token)| {
-            let index = u16::try_from(index).unwrap_or(u16::MAX);
-            let state = draft.token_state(verse, index);
-            let shown = if state == TokenState::Emphasized {
-                token.to_uppercase()
-            } else {
-                token.to_string()
-            };
-            view! {
-                <span
-                    class="sermon-token"
-                    data-role="sermon-token"
-                    data-verse=verse
-                    data-index=index
-                    data-state=state.key()
-                >
-                    {shown}
-                </span>
-                " "
-            }
-        })
-        .collect_view();
-    view! {
-        <p class="sermon-verse">
-            <span class="sermon-verse__number">{verse}</span>
-            {tokens}
-        </p>
-    }
-    .into_any()
-}
-
-#[component]
-fn Tools(e: Editor, id: String) -> impl IntoView {
-    let reads = id.clone();
-    let can = move |read: fn(&ItemDraft) -> bool| {
-        let id = reads.clone();
-        move || e.drafts.with(|drafts| drafts.get(&id).is_some_and(read))
-    };
-    let can_cut = can(ItemDraft::can_cut);
-    let can_cut_too = can(ItemDraft::can_cut);
-    let can_undo = can(ItemDraft::can_undo);
-    let mode_button = move |mode: TapMode, label: &'static str, key: &'static str| {
-        view! {
-            <button
-                type="button"
-                class="sermon-tool"
-                data-mode=key
-                aria-pressed=move || if e.mode.get() == mode { "true" } else { "false" }
-                on:click=move |_| e.mode.set(mode)
-            >
-                {label}
-            </button>
-        }
-    };
-    let cut = id.clone();
-    let cut_start = id.clone();
-    view! {
-        <div class="sermon-tools">
-            <div class="sermon-tools__modes" data-role="sermon-mode">
-                {mode_button(TapMode::Strike, "Škrtať", "strike")}
-                {mode_button(TapMode::Emphasize, "Zvýrazniť", "emphasize")}
-            </div>
-            <button
-                type="button"
-                class="sermon-tool"
-                data-role="sermon-cut-to-end"
-                disabled=move || !can_cut()
-                on:click=move |_| e.edit(&cut, ItemDraft::cut_to_end)
-            >
-                "Do konca verša"
-            </button>
-            <button
-                type="button"
-                class="sermon-tool"
-                data-role="sermon-cut-from-start"
-                disabled=move || !can_cut_too()
-                on:click=move |_| e.edit(&cut_start, ItemDraft::cut_from_start)
-            >
-                "Od začiatku verša"
-            </button>
-            <button
-                type="button"
-                class="sermon-tool"
-                data-role="sermon-undo"
-                disabled=move || !can_undo()
-                on:click=move |_| e.edit(&id, ItemDraft::undo)
-            >
-                "Späť"
-            </button>
-        </div>
-    }
+/// The preacher's text goes only with his yes.
+fn text_may_go(e: Editor, id: &str) -> bool {
+    let edited = e
+        .drafts
+        .with_untracked(|drafts| drafts.get(id).is_some_and(|draft| draft.edited.is_some()));
+    !edited
+        || crate::utils::window::window()
+            .confirm_with_message(TEXT_GOES)
+            .unwrap_or(false)
 }
 
 fn change_translation(e: Editor, id: String, select: web_sys::HtmlSelectElement) {
@@ -192,144 +44,198 @@ fn change_translation(e: Editor, id: String, select: web_sys::HtmlSelectElement)
     if item.translation == code {
         return;
     }
-    let edited = e.drafts.with_untracked(|drafts| {
-        drafts
-            .get(&id)
-            .is_some_and(|draft| !draft.edits.0.is_empty())
-    });
-    let confirmed = !edited
-        || crate::utils::window::window()
-            .confirm_with_message("Úpravy tejto položky sa zrušia")
-            .unwrap_or(false);
-    if confirmed {
-        write(
-            e,
-            "Položka sa medzitým zmenila — skús znova",
-            move |sermon, revision| async move {
-                sermons::change_translation(&sermon, &id, revision, &code).await
-            },
-        );
+    if text_may_go(e, &id) {
+        write(e, CHANGED, move |sermon, revision| async move {
+            sermons::change_translation(&sermon, &id, revision, &code).await
+        });
     } else {
         select.set_value(&item.translation);
     }
 }
 
+fn refresh(e: Editor, id: String) {
+    if text_may_go(e, &id) {
+        write(e, CHANGED, move |sermon, revision| async move {
+            sermons::refresh_source(&sermon, &id, revision).await
+        });
+    }
+}
+
+/// What the item shows, one memo each: a save wakes only what changed.
+#[derive(Clone, Copy)]
+struct Shown {
+    item: Memo<Option<SermonItem>>,
+    draft: Memo<Option<ItemDraft>>,
+    /// `Hebrejom 11:1a (SEB)`, as the slides name it.
+    label: Memo<String>,
+}
+
+impl Shown {
+    fn new(e: Editor, id: &str) -> Self {
+        let of_item = id.to_string();
+        let item = Memo::new(move |_| {
+            e.detail.with(|detail| {
+                detail
+                    .as_ref()?
+                    .items
+                    .iter()
+                    .find(|item| item.id == of_item)
+                    .cloned()
+            })
+        });
+        let of_draft = id.to_string();
+        let draft = Memo::new(move |_| e.drafts.with(|drafts| drafts.get(&of_draft).cloned()));
+        let label = Memo::new(move |_| {
+            item.with(|item| {
+                let item = item.as_ref()?;
+                draft.with(|draft| {
+                    let draft = draft.as_ref()?;
+                    Some(draft.label(&item.book, item.chapter, &item.translation))
+                })
+            })
+            .unwrap_or_default()
+        });
+        Self { item, draft, label }
+    }
+
+    fn translation(self) -> Memo<String> {
+        let item = self.item;
+        Memo::new(move |_| {
+            item.with(|item| item.as_ref().map(|item| item.translation.clone()))
+                .unwrap_or_default()
+        })
+    }
+
+    /// The label without the translation, which stands small after it.
+    fn place(self) -> Memo<String> {
+        let label = self.label;
+        Memo::new(move |_| {
+            label.with(|label| {
+                label
+                    .rsplit_once(" (")
+                    .map_or(label.as_str(), |(place, _)| place)
+                    .to_string()
+            })
+        })
+    }
+
+    fn tag(self) -> Memo<String> {
+        let translation = self.translation();
+        Memo::new(move |_| translation.with(|code| translation_short_code(code)))
+    }
+}
+
+/// To read: a tap opens the Bible at the place.
 #[component]
-fn ItemMenu(e: Editor, id: String) -> impl IntoView {
-    let open = RwSignal::new(false);
-    let shows_refresh = {
-        let id = id.clone();
-        move || {
-            e.detail.with(|detail| {
-                detail
-                    .as_ref()
-                    .is_some_and(|held| held.items.iter().any(|i| i.id == id && i.source_changed))
-            })
+fn ReadItem(e: Editor, shown: Shown) -> impl IntoView {
+    let (place, tag) = (shown.place(), shown.tag());
+    let on_open = move |_| {
+        if let Some(item) = shown.item.get_untracked() {
+            let route = StudyRoute::reader(&item.translation, &item.book_code, item.chapter)
+                .with_verses(Some((item.verse_start, item.verse_end)));
+            nav::go(e.s, route, ScrollPlan::Verse(item.verse_start));
         }
     };
-    let translation = {
-        let id = id.clone();
-        move || {
-            e.detail.with(|detail| {
-                detail
-                    .as_ref()
-                    .and_then(|held| held.items.iter().find(|item| item.id == id))
-                    .map(|item| item.translation.clone())
-                    .unwrap_or_default()
-            })
-        }
+    let text = move || {
+        shown.draft.try_with(|draft| {
+            draft
+                .as_ref()
+                .map(|draft| shown_text(&draft.shown(), draft.verses()))
+        })
     };
-    let for_select = id.clone();
-    let for_refresh = id.clone();
-    let for_delete = id.clone();
-    let translations = move || {
-        e.s.translations
-            .get()
-            .into_iter()
-            .filter(|t| t.code != crate::pages::study::REMOTE_TRANSLATION)
-            .collect::<Vec<_>>()
-    };
+    let empty = Memo::new(move |_| {
+        shown
+            .draft
+            .with(|draft| draft.as_ref().is_some_and(ItemDraft::is_empty))
+    });
     view! {
-        <button
-            type="button"
-            class="study-icon"
-            data-role="sermon-item-menu"
-            aria-label="Možnosti položky"
-            aria-expanded=move || if open.get() { "true" } else { "false" }
-            on:click=move |_| open.update(|shown| *shown = !*shown)
-        >
-            "\u{22EF}"
+        <button type="button" class="saved-place__open" data-role="sermon-item-open" on:click=on_open>
+            <span class="saved-place__place">
+                <span class="saved-place__label">{move || place.try_get()}</span>
+                <span class="saved-place__tag">{move || tag.try_get()}</span>
+            </span>
+            <span class="saved-place__text" data-role="sermon-item-text">{text}</span>
+            {move || {
+                empty
+                    .try_get()
+                    .unwrap_or(false)
+                    .then(|| {
+                        view! {
+                            <span class="sermon-item__warning" data-role="sermon-item-empty">
+                                "Text je prázdny, na stene sa nezobrazí"
+                            </span>
+                        }
+                    })
+            }}
         </button>
+    }
+}
+
+/// The item's translation, and "Obnoviť text" when the Bible's text changed.
+#[component]
+fn ItemSource(e: Editor, id: StoredValue<String>, shown: Shown) -> impl IntoView {
+    let translation = shown.translation();
+    let changed = Memo::new(move |_| {
+        shown
+            .item
+            .with(|item| item.as_ref().is_some_and(|item| item.source_changed))
+    });
+    let options = Memo::new(move |_| {
+        let held = translation.get();
+        e.s.translations.with(|all| {
+            all.iter()
+                .filter(|t| t.code != crate::pages::study::REMOTE_TRANSLATION)
+                .map(|t| (t.code.clone(), t.name.clone(), t.code == held))
+                .collect::<Vec<_>>()
+        })
+    });
+    let select = NodeRef::<leptos::html::Select>::new();
+    // A refused change leaves the memo as it was: the list goes back by hand.
+    Effect::new(move |_| {
+        e.detail.track();
+        if let (Some(select), Some(held)) = (select.get(), translation.try_get_untracked()) {
+            select.set_value(&held);
+        }
+    });
+    view! {
+        <select
+            class="sermon-item__translation"
+            data-role="sermon-item-translation"
+            aria-label="Preklad pasáže"
+            node_ref=select
+            on:change=move |ev| {
+                change_translation(e, id.get_value(), event_target::<web_sys::HtmlSelectElement>(&ev));
+            }
+        >
+            {move || {
+                options
+                    .try_get()
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(|(code, name, held)| {
+                        view! {
+                            <option value=code prop:selected=held>
+                                {name}
+                            </option>
+                        }
+                    })
+                    .collect_view()
+            }}
+        </select>
         {move || {
-            let for_select = for_select.clone();
-            let for_refresh = for_refresh.clone();
-            let for_delete = for_delete.clone();
-            let shown_translation = translation();
-            open.get()
+            changed
+                .try_get()
+                .unwrap_or(false)
                 .then(|| {
                     view! {
-                        <div class="sermon-menu" data-role="sermon-item-actions">
-                            <label class="sermon-new__field">
-                                "Zmeniť preklad"
-                                <select
-                                    class="study-input"
-                                    data-role="sermon-item-translation"
-                                    on:change=move |ev| {
-                                        change_translation(
-                                            e,
-                                            for_select.clone(),
-                                            event_target::<web_sys::HtmlSelectElement>(&ev),
-                                        )
-                                    }
-                                >
-                                    {translations()
-                                        .into_iter()
-                                        .map(|t| {
-                                            let selected = t.code == shown_translation;
-                                            view! {
-                                                <option value=t.code.clone() prop:selected=selected>
-                                                    {t.name.clone()}
-                                                </option>
-                                            }
-                                        })
-                                        .collect_view()}
-                                </select>
-                            </label>
-                            {shows_refresh()
-                                .then(|| {
-                                    view! {
-                                        <button
-                                            type="button"
-                                            class="study-button"
-                                            data-role="sermon-item-refresh"
-                                            on:click=move |_| {
-                                                let item = for_refresh.clone();
-                                                write(
-                                                    e,
-                                                    "Položka sa medzitým zmenila — skús znova",
-                                                    move |sermon, revision| async move {
-                                                        sermons::refresh_source(&sermon, &item, revision).await
-                                                    },
-                                                );
-                                            }
-                                        >
-                                            "Obnoviť text"
-                                        </button>
-                                    }
-                                })}
-                            <button
-                                type="button"
-                                class="study-button"
-                                data-role="sermon-item-delete"
-                                on:click=move |_| {
-                                    if let Some(item) = e.item(&for_delete) {
-                                        delete_item(e, item);
-                                    }
-                                }
-                            >
-                                "Odstrániť"
-                            </button>
-                        </div>
+                        <button
+                            type="button"
+                            class="saved-place__link"
+                            data-role="sermon-item-refresh"
+                            on:click=move |_| refresh(e, id.get_value())
+                        >
+                            "Obnoviť text"
+                        </button>
                     }
                 })
         }}
@@ -337,58 +243,91 @@ fn ItemMenu(e: Editor, id: String) -> impl IntoView {
 }
 
 #[component]
-pub(super) fn SermonItemCard(e: Editor, id: String) -> impl IntoView {
-    let for_label = id.clone();
-    let shown_id = id.clone();
-    let menu_id = id.clone();
-    let words_id = id.clone();
-    let label = Memo::new(move |_| {
-        let (book, chapter, translation) = e.detail.with(|detail| {
-            detail
-                .as_ref()
-                .and_then(|held| held.items.iter().find(|item| item.id == for_label))
-                .map(|item| (item.book.clone(), item.chapter, item.translation.clone()))
+fn EditItem(e: Editor, id: StoredValue<String>, shown: Shown) -> impl IntoView {
+    let place = EditedPlace {
+        label: shown.place(),
+        tag: shown.tag(),
+        text: Memo::new(move |_| {
+            shown
+                .draft
+                .with(|draft| draft.as_ref().map(ItemDraft::shown))
                 .unwrap_or_default()
-        });
-        let shown = e.drafts.with(|drafts| {
-            drafts.get(&for_label).map(|draft| {
-                (
-                    draft.label(&book, chapter, &translation),
-                    draft.is_all_struck(),
-                )
-            })
-        });
-        let (text, struck) = shown.unwrap_or_default();
-        (text, struck, translation)
-    });
+        }),
+        rewritten: Memo::new(move |_| {
+            shown
+                .draft
+                .with(|draft| draft.as_ref().is_some_and(|draft| draft.edited.is_some()))
+        }),
+        around: Memo::new(move |_| {
+            shown
+                .item
+                .with(|item| {
+                    item.as_ref()
+                        .map(|item| (item.verse_before, item.verse_after))
+                })
+                .unwrap_or_default()
+        }),
+        busy: RwSignal::new(false),
+    };
+    let act = move |edit| {
+        let id = id.get_value();
+        match edit {
+            PlaceEdit::Typed(typed) => e.edit(&id, |draft| draft.type_text(&typed)),
+            PlaceEdit::Left => save_now(e),
+            PlaceEdit::Original => {
+                let mine = shown
+                    .draft
+                    .with_untracked(|draft| draft.as_ref().and_then(|draft| draft.edited.clone()));
+                if let Some(text) = mine {
+                    e.edit(&id, |draft| draft.set(None));
+                    e.s.tell_undo(
+                        "Vrátený pôvodný text".to_string(),
+                        Undo::SermonText {
+                            sermon: e.id(),
+                            item: id,
+                            text,
+                        },
+                    );
+                }
+            }
+            PlaceEdit::Delete => {
+                if let Some(item) = e.item(&id) {
+                    delete_item(e, item);
+                }
+            }
+            PlaceEdit::Grow(side) => extend_item(e, id, side, place.busy),
+        }
+    };
+    view! {
+        <EditPlace
+            roles=ROLES
+            place=place
+            act=Callback::new(act)
+            more=move || view! { <ItemSource e=e id=id shown=shown /> }
+        />
+    }
+}
+
+#[component]
+pub(super) fn SermonItemCard(e: Editor, id: String) -> impl IntoView {
+    let shown = Shown::new(e, &id);
+    let translation = shown.translation();
+    let held = StoredValue::new(id.clone());
     view! {
         <article
             class="sermon-item"
             data-role="sermon-item"
-            data-item-id=shown_id
-            data-label=move || label.with(|held| held.0.clone())
-            data-translation=move || label.with(|held| held.2.clone())
+            data-item-id=id
+            data-label=move || shown.label.try_get()
+            data-translation=move || translation.try_get()
         >
-            <div class="sermon-item__head">
-                <h3 class="sermon-item__label">{move || label.with(|held| held.0.clone())}</h3>
-                <span class="study-chip sermon-item__chip">
-                    {move || label.with(|held| translation_short_code(&held.2))}
-                </span>
-                <ItemMenu e=e id=menu_id />
-            </div>
             {move || {
-                label
-                    .with(|held| held.1)
-                    .then(|| {
-                        view! {
-                            <p class="sermon-item__warning" data-role="sermon-item-struck">
-                                "Položka je celá vyškrtnutá — nezobrazí sa"
-                            </p>
-                        }
-                    })
+                if e.editing.get() {
+                    view! { <EditItem e=e id=held shown=shown /> }.into_any()
+                } else {
+                    view! { <ReadItem e=e shown=shown /> }.into_any()
+                }
             }}
-            <Words e=e id=words_id />
-            <Tools e=e id=id />
         </article>
     }
 }

@@ -5,7 +5,8 @@
 //! button lies at the bottom, under the thumb. A row is the verses' text with
 //! the place small over it: three lines, an arrow unfolds one, "Rozbaliť
 //! všetky" all; a tap opens the reader there. "Upraviť" makes the folder one
-//! page of plain text (`bookmark_edit.rs`), the only place that deletes.
+//! page of plain text (`bookmark_edit.rs`), the only place that deletes and that
+//! sends a place with its text to a sermon (#1111).
 //!
 //! The folder is in the URL (`s=zalozky<id>`, #952), so a switch remounts this
 //! sheet and every call names its folder. The header opens the folder last
@@ -15,14 +16,14 @@
 use std::collections::HashSet;
 
 use leptos::prelude::*;
-use presenter_core::bible::running_text::{blocks, TextLine};
 use wasm_bindgen::JsCast;
 
-use super::bookmark_edit::{EditHint, EditRow};
+use super::bookmark_edit::EditRow;
 use super::bookmark_folders::{
     folder_by_id, folder_ids, folder_name, fresh, load_folders, show, FolderMenu,
 };
 use super::bookmark_writes::{self as writes, with_unsent};
+use super::place_text::{shown_text, EditHint};
 use super::scroll::{self, ScrollPlan};
 use super::sheet::Sheet;
 use super::{nav, reader, sermon_error, Chapter, Study};
@@ -244,11 +245,12 @@ pub(super) struct ListUi {
 }
 
 impl ListUi {
-    fn new(s: Study, folder: Option<i64>) -> Self {
+    /// `back` = the row whose "+ do kázne" just ended: the editing goes on there.
+    fn new(s: Study, folder: Option<i64>, back: Option<i64>) -> Self {
         Self {
             s,
             folder,
-            editing: RwSignal::new(false),
+            editing: RwSignal::new(back.is_some()),
             menu: RwSignal::new(false),
             unfolded: RwSignal::new(HashSet::new()),
             resized: RwSignal::new(0),
@@ -280,29 +282,6 @@ impl ListUi {
         };
         self.unfolded.set(open);
     }
-}
-
-/// The text as it reads: capitals made, the verse numbers small, a gap where
-/// the reader left an empty line. All inline, so the folding counts its lines.
-fn shown_text(bookmark: &Bookmark) -> impl IntoView {
-    let line = |line: TextLine| {
-        let number = line.number.map(|number| view! { <sup>{number}</sup> });
-        view! { {number} {line.text} " " }
-    };
-    blocks(bookmark.shown(), bookmark.verses())
-        .into_iter()
-        .enumerate()
-        .map(|(at, block)| {
-            let gap = (at > 0).then(|| {
-                view! {
-                    <br />
-                    <span class="study-bookmark__gap"></span>
-                    <br />
-                }
-            });
-            view! { {gap} {block.into_iter().map(line).collect_view()} }
-        })
-        .collect_view()
 }
 
 /// The text takes more lines than a folded row shows.
@@ -344,27 +323,27 @@ fn ReadRow(ui: ListUi, id: i64, row: Memo<Option<Bookmark>>) -> impl IntoView {
         }
     };
     view! {
-        <button type="button" class="study-bookmark__open" data-role="bookmark-open" on:click=on_open>
-            <span class="study-bookmark__place">
-                <span class="study-bookmark__label">
+        <button type="button" class="saved-place__open" data-role="bookmark-open" on:click=on_open>
+            <span class="saved-place__place">
+                <span class="saved-place__label">
                     {move || row.try_with(|row| row.as_ref().map(label))}
                 </span>
-                <span class="study-bookmark__tag">
+                <span class="saved-place__tag">
                     {move || row.try_with(|row| row.as_ref().map(row_tag))}
                 </span>
             </span>
             <span
-                class="study-bookmark__text"
+                class="saved-place__text"
                 data-role="bookmark-text"
                 data-folded=move || (!open.get()).to_string()
                 node_ref=text_ref
             >
-                {move || row.try_with(|row| row.as_ref().map(shown_text))}
+                {move || row.try_with(|row| row.as_ref().map(|row| shown_text(row.shown(), row.verses())))}
             </span>
         </button>
         <button
             type="button"
-            class="study-bookmark__arrow"
+            class="saved-place__arrow"
             data-role="bookmark-unfold"
             aria-expanded=move || open.get().to_string()
             aria-label=move || if open.get() { "Zbaliť" } else { "Rozbaliť" }
@@ -515,7 +494,7 @@ fn Info(ui: ListUi) -> impl IntoView {
             <span data-role="bookmarks-count">{move || format!("Uložené miesta: {}", count.get())}</span>
             <button
                 type="button"
-                class="study-bookmark__link"
+                class="saved-place__link"
                 data-role="bookmarks-unfold-all"
                 on:click=move |_| ui.toggle_all()
             >
@@ -550,12 +529,35 @@ fn read_folder(s: Study, folder: Option<i64>) -> u64 {
     read
 }
 
+/// Once the list is here: the row the reader left for the sermon.
+fn go_back_to(s: Study, id: i64) {
+    Effect::new(move |done: Option<bool>| {
+        if done == Some(true) || !with_rows(s, |rows| !rows.is_empty()) {
+            return done.unwrap_or(false);
+        }
+        request_animation_frame(move || {
+            let row = crate::utils::window::document()
+                .query_selector(&format!("[data-bookmark-id=\"{id}\"]"))
+                .ok()
+                .flatten();
+            if let Some(row) = row {
+                row.scroll_into_view();
+            }
+        });
+        true
+    });
+}
+
 #[component]
 pub(super) fn BookmarksSheet(s: Study, folder: Option<i64>) -> impl IntoView {
     // A list from an earlier visit (or folder) is never shown as this one's answer.
     s.bookmarks.set(BookmarkList::Loading);
     let read = read_folder(s, folder);
-    let ui = ListUi::new(s, folder);
+    let back = s.bookmark_back.try_update_value(Option::take).flatten();
+    let ui = ListUi::new(s, folder, back);
+    if let Some(id) = back {
+        go_back_to(s, id);
+    }
     let resize = window_event_listener(leptos::ev::resize, move |_| {
         ui.resized
             .try_update(|count| *count = count.wrapping_add(1));
@@ -590,7 +592,7 @@ pub(super) fn BookmarksSheet(s: Study, folder: Option<i64>) -> impl IntoView {
                 <Info ui=ui />
             </Show>
             <Show when=move || ui.editing.get()>
-                <EditHint />
+                <EditHint role="bookmarks-edit-hint" />
             </Show>
             <ListState s=s folder=folder />
             <div
