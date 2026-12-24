@@ -6,7 +6,7 @@
  * and on a desktop, where the sermon stands beside the text. Nothing reaches a
  * wall (T11).
  */
-import { test, expect, type BrowserContextOptions, type Locator, type Page } from "@playwright/test";
+import { chromium, test, expect, type BrowserContextOptions, type Locator, type Page } from "@playwright/test";
 import {
   assertMinTapTarget,
   assertNoHorizontalOverflow,
@@ -289,4 +289,58 @@ test("Späť of Pôvodný never puts the old text under another translation", as
   await expect(role(page, "study-notice-undo")).toHaveCount(0, { timeout: 1500 });
   await expect(texts(page)).toHaveValue(/^By faith/);
   await finish(opened);
+});
+
+test("no text is ever cropped in the edit mode, at any width and with a visible scrollbar", async () => {
+  const id = await sermon("Celý text", [[1, 3], [4, 4], [5, 7], [8, 10]]);
+  // Playwright hides the scrollbars; a computer shows them, and one that comes
+  // with the growing list makes every field narrower.
+  const visible = await chromium.launch({ ignoreDefaultArgs: ["--hide-scrollbars"] });
+  try {
+    const opened = await openStudy(
+      visible,
+      baseURL,
+      { viewport: { width: 1280, height: 850 } },
+      `/ui/study?view=sermon&id=${id}`,
+      null,
+    );
+    const { page } = opened;
+    const cropped = (name: string) =>
+      role(page, name).evaluateAll((fields) =>
+        fields.map((field) => field.scrollHeight - field.clientHeight).filter((hidden) => hidden > 0),
+      );
+    const widths = [320, 340, 350, 360, 375, 390, 393, 400, 412, 420, 430, 600, 768, 1023, 1024, 1280, 1920];
+    const walk = async (name: string) => {
+      for (const width of widths) {
+        await page.setViewportSize({ width, height: width > 500 ? 850 : 740 });
+        await expect(role(page, name).first()).toBeVisible();
+        await expect.poll(() => cropped(name), { message: `${name} at ${width} px` }).toEqual([]);
+      }
+    };
+    await expect(role(page, "sermon-editor")).toHaveAttribute("data-state", "ready");
+    await startEditing(page);
+    await expect(texts(page)).toHaveCount(4);
+    await walk("sermon-text-edit");
+    // Typing makes the field taller at once.
+    const first = texts(page).first();
+    await first.fill(`${await first.inputValue()}\n\nešte jeden riadok\n`);
+    expect(await cropped("sermon-text-edit")).toEqual([]);
+
+    await page.evaluate(async () => {
+      for (const [verse, verseEnd] of [[1, 3], [4, 6], [7, 9]]) {
+        await fetch("/bible/study/bookmarks", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ name: "Hebrejom", translation: "slk-seb", bookCode: "HEB", chapter: 11, verse, verseEnd }),
+        });
+      }
+    });
+    await role(page, "study-bookmarks").click();
+    await expect(role(page, "bookmarks")).toHaveAttribute("data-state", "ready");
+    await role(page, "bookmarks-edit").click();
+    await walk("bookmark-edit");
+    await finish(opened);
+  } finally {
+    await visible.close();
+  }
 });
