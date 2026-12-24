@@ -240,3 +240,53 @@ test("a tap on an item opens the Bible there; another translation asks before th
   await expect(page).toHaveURL(/v=4-5(&|$)/);
   await finish(opened);
 });
+
+test("the browser's Back with the caret in a text: the words are stored, the page lives", async ({ browser }) => {
+  const id = await sermon("Späť s kurzorom", [[4, 4]]);
+  const opened = await openStudy(browser, baseURL, PHONE_390);
+  const { page } = opened;
+  await role(page, "study-sermons").tap();
+  await page.locator(`[data-role="sermon-row"][data-sermon-id="${id}"] [data-role="sermon-open"]`).tap();
+  await expect(role(page, "sermon-editor")).toHaveAttribute("data-state", "ready");
+  await startEditing(page);
+  await texts(page).tap();
+  await texts(page).fill("slová pred odchodom");
+  await page.goBack();
+  await expect(role(page, "sermon-editor")).toHaveCount(0);
+  await expect.poll(async () => (await sermonOf(id)).items[0].edited).toBe("slová pred odchodom");
+  await finish(opened);
+});
+
+test("the browser's Back with the caret in a saved place: the words are stored, the page lives", async ({ browser }) => {
+  const opened = await openStudy(browser, baseURL, PHONE_390);
+  const { page } = opened;
+  await role(page, "study-bookmarks").tap();
+  await expect(role(page, "bookmarks")).toHaveAttribute("data-state", "ready");
+  await role(page, "bookmarks-add").tap();
+  await expect(role(page, "bookmark-row")).not.toHaveCount(0);
+  await role(page, "bookmarks-edit").tap();
+  const field = role(page, "bookmark-edit").first();
+  await field.tap();
+  await field.fill("slová pred odchodom");
+  await page.goBack();
+  await expect(role(page, "bookmarks")).toHaveCount(0);
+  await role(page, "study-bookmarks").tap();
+  await expect(role(page, "bookmarks")).toHaveAttribute("data-state", "ready");
+  await expect(role(page, "bookmark-row").first()).toContainText("slová pred odchodom");
+  await finish(opened);
+});
+
+test("Späť of Pôvodný never puts the old text under another translation", async ({ browser }) => {
+  const id = await sermon("Iný preklad", [[4, 4]]);
+  const opened = await openStudy(browser, baseURL, PHONE_390, `/ui/study?view=sermon&id=${id}`, null);
+  const { page } = opened;
+  await expect(role(page, "sermon-editor")).toHaveAttribute("data-state", "ready");
+  await startEditing(page);
+  await texts(page).fill("moje slová");
+  await role(page, "sermon-original").click();
+  await expect(role(page, "study-notice-undo")).toBeVisible();
+  await role(page, "sermon-item-translation").selectOption("eng-kjv");
+  await expect(role(page, "study-notice-undo")).toHaveCount(0, { timeout: 1500 });
+  await expect(texts(page)).toHaveValue(/^By faith/);
+  await finish(opened);
+});

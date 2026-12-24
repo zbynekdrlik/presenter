@@ -188,6 +188,11 @@ mod tests {
             with_verse("4 štyri\n\n5 päť\n", (4, 5), Side::Before, (3, "tri")),
             "3 tri\n4 štyri\n\n5 päť"
         );
+        // A first line that lost its number is the first verse's.
+        assert_eq!(
+            with_verse("štyri\n5 päť", (4, 5), Side::Before, (3, "tri")),
+            "3 tri\n4 štyri\n5 päť"
+        );
         assert_eq!(with_verse("  ", (4, 4), Side::After, (5, "päť")), "5 päť");
     }
 }

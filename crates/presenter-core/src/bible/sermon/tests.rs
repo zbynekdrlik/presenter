@@ -498,3 +498,15 @@ fn the_own_text_is_what_the_editing_starts_from() {
     );
     assert_eq!(source_text(&verses[..1]), "prvý");
 }
+
+#[test]
+fn a_kept_end_that_starts_like_the_verse_is_still_a_cut_start() {
+    let verse = source(&[(16, "A Ježiš vošiel do domu a uzdravil ich")]);
+    assert_eq!(render_item(&verse, Some("a uzdravil ich")).suffix, "16b");
+    // The words that stand together win, wherever the lone twin is.
+    assert_eq!(render_item(&verse, Some("A Ježiš vošiel")).suffix, "16a");
+    assert_eq!(
+        render_item(&verse, Some("A Ježiš uzdravil ich")).suffix,
+        "16"
+    );
+}
