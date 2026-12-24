@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="sk"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Kázeň – úprava všetkých veršov naraz, návrh v1</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;height:100%}
+body{background:#0b1020;color:#e2e8f0;font:16px/1.5 "Segoe UI",system-ui,sans-serif;display:flex;flex-direction:column;align-items:center}
+.intro{max-width:390px;padding:18px 0 14px;color:#94a3b8;font-size:14px}.intro b{color:#e2e8f0}
+.phone{position:relative;width:390px;height:800px;flex:none;margin-bottom:40px;border:1px solid #334155;border-radius:28px;overflow:hidden;background:#1e293b;display:flex;flex-direction:column}
+@media(max-width:500px){.intro{display:none}.phone{width:100%;height:100%;margin:0;border:0;border-radius:0}}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;touch-action:manipulation}
+button:focus-visible,textarea:focus-visible{outline:2px solid #60a5fa;outline-offset:1px}
+.top{display:flex;align-items:center;gap:2px;height:56px;padding:0 6px 0 8px;border-bottom:1px solid #334155;flex:none}
+.name{flex:1;min-width:0;display:flex;align-items:center;gap:7px;height:44px;padding:0 8px;font-size:19px;font-weight:650;text-align:left}
+.name span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.name i{font-style:normal;font-size:13px;color:#94a3b8}
+.act{height:44px;min-width:44px;padding:0 11px;border-radius:10px;color:#93c5fd;font-weight:600}.act.on{background:#3b82f6;color:#fff}
+.list{flex:1;overflow:auto;padding:0 0 10px;-webkit-overflow-scrolling:touch}
+.info{display:flex;justify-content:space-between;align-items:center;padding:2px 8px 0 16px;color:#94a3b8;font-size:14px}.info button{min-height:44px;padding:0 8px;color:#93c5fd}
+.item{position:relative;padding:10px 8px 12px 16px;border-top:1px solid #2b3a52}
+.head{display:flex;align-items:center;min-height:26px;gap:6px}
+.ref{flex:1;text-align:left;padding:0;font-size:13.5px;font-weight:600;color:#93a9c6}
+.ref em{font-style:normal;font-weight:400;color:#74869f;margin-left:5px}
+.body{display:flex;align-items:flex-start;gap:2px}
+.txt{flex:1;min-width:0;text-align:left;padding:0;font:18px/1.55 Georgia,"Noto Serif",serif;color:#f1f5f9;display:block}
+.txt.short{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.txt sup{font:11px sans-serif;color:#60a5fa;margin-right:3px}.txt mark{background:none;color:inherit}
+.arrow{width:44px;height:44px;flex:none;color:#94a3b8;font-size:17px}.arrow.open{transform:rotate(180deg)}
+.small{height:44px;padding:0 9px;color:#93c5fd;font-size:14px}.bin{width:44px;height:44px;font-size:18px;color:#fca5a5}
+textarea{display:block;width:100%;resize:none;overflow:hidden;background:none;border:0;border-radius:0;color:#f1f5f9;font:18px/1.55 Georgia,"Noto Serif",serif;padding:0 8px 4px 0;margin:0;caret-color:#60a5fa}.item textarea:focus-visible{outline:0}
+.editing .item{border-top:0;padding-bottom:4px}
+.more{display:flex;gap:4px}.more button{min-height:40px;padding:0 10px 0 0;color:#93c5fd;font-size:14px}
+.tip{margin:0;padding:10px 16px;color:#a8b8cd;font-size:14px;background:#24344d}.tip code{color:#fde68a;font-size:14px}
+.foot{flex:none;padding:10px 12px calc(12px + env(safe-area-inset-bottom));border-top:1px solid #334155}
+.add{width:100%;min-height:48px;border-radius:12px;background:#3b82f6;color:#fff;font-weight:650}
+.menu{position:absolute;left:0;right:0;top:56px;bottom:0;background:rgba(8,13,28,.6);z-index:2}
+.menu>div{background:#24344d;border-radius:0 0 16px 16px;padding:4px 8px 10px;max-height:85%;overflow:auto}
+.fold{display:flex;align-items:center;width:100%;min-height:50px;padding:0 10px;border-radius:10px;text-align:left;font-size:17px}.fold.on{background:#1d4ed8}.fold span{flex:1}.fold small{color:#a8b8cd;font-size:14px}
+.manage{border-top:1px solid #3b4c66;margin-top:6px;padding-top:6px}.manage button{display:block;width:100%;min-height:46px;text-align:left;padding:0 10px;color:#93c5fd}.manage .del{color:#fca5a5}
+.toast{position:absolute;left:12px;right:12px;bottom:84px;background:#0f172a;border:1px solid #475569;border-radius:12px;padding:4px 6px 4px 14px;min-height:48px;display:flex;align-items:center;justify-content:space-between;z-index:3}
+.toast button{min-height:44px;padding:0 10px;color:#93c5fd;font-weight:650}.slide{margin:12px 16px;padding:16px 16px 12px;background:#000;border:1px solid #334155;border-radius:10px;font:600 17px/1.45 "Segoe UI",system-ui,sans-serif;color:#fff;text-align:center}.slide small{display:block;margin-top:8px;color:#94a3b8;font-weight:400;font-size:13px}.date{padding:8px 16px 4px;color:#94a3b8;font-size:14px}
+[hidden]{display:none!important}
+</style></head><body>
+<p class="intro"><b>Kázeň – úprava všetkých veršov naraz, návrh na vyskúšanie.</b> Všetko sa dá ťukať. Texty veršov sú len ukážkové, nie z prekladu. Nič sa neukladá.</p>
+<div class="phone">
+<div class="top"><button class="name" id="name" aria-haspopup="true"><span></span><i>▾</i></button><button class="act" id="edit">Upraviť</button><button class="act" id="play">Slajdy</button><button class="act" id="close" aria-label="Zavrieť">✕</button></div>
+<div class="list" id="list"></div>
+<div class="foot"><button class="add" id="add"></button></div>
+<div class="menu" id="menu" hidden><div></div></div>
+<div class="toast" id="toast" hidden role="status"><span></span><button>Späť</button></div>
+</div>
+<script>
+"use strict";
+const v=(n,t)=>({n,t,orig:t});
+const line=x=>x.n+" "+x.t;
+const P=(book,ch,verses,before,after)=>{const t=verses.length>1?verses.map(line).join("\n"):verses[0].t;return{book,ch,from:verses[0].n,to:verses[verses.length-1].n,t,orig:t,before,after}};
+const folders=[{name:"Uzdravenie",items:[
+ P("Žalm",103,[v(2,"Ukážkový text: chváľ Pána, moja duša, a nezabudni na nič dobré, čo pre teba urobil."),v(3,"Ukážkový text: on ti odpúšťa každú vinu a #uzdravuje# všetky tvoje choroby."),v(4,"Ukážkový text: on vykupuje tvoj život z jamy a zahŕňa ťa láskou.")],v(1,"Ukážkový text: chváľ Pána, moja duša, a všetko, čo je vo mne."),v(5,"Ukážkový text: on sýti tvoj život dobrým, takže sa ti vracia mladosť.")),
+ P("1 Tesaloničanom",5,[v(23,"Ukážkový text: nech vás Boh pokoja celých posvätí a nech je váš duch, duša aj telo zachované bez úhony, keď príde náš Pán.")],v(22,"Ukážkový text: vyhýbajte sa zlu v každej podobe."),v(24,"Ukážkový text: verný je ten, ktorý vás volá, on to aj urobí.")),
+ P("1 Petra",1,[v(8,"Ukážkový text: milujete ho, hoci ste ho nevideli, a s vierou sa z neho radujete nevýslovnou radosťou.")],null,v(9,"Ukážkový text: lebo dosahujete cieľ svojej viery, spásu duší.")),
+ P("Marek",16,[v(18,"Ukážkový text: budú klásť ruky na chorých a tí sa uzdravia.")])]}];
+folders[0].items[0].t=folders[0].items[0].t.replace("\n4 ","\n\n4 ");
+let at=0,slides=false,editing=false,undo=null,timer=0;const here={book:"1 Kráľov",ch:5,n:3,t:"Ukážkový text: desať kusov dobytka, sto oviec, jelene a hydina."};
+const $=id=>document.getElementById(id),esc=s=>s.replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));
+const shown=(s,many)=>s.trim().split(/\n\s*\n/).map(b=>b.split("\n").map(l=>{const x=esc(l.trim()).replace(/#([^#]+)#/g,(_,w)=>`<mark>${w.toUpperCase()}</mark>`);return many?x.replace(/^(\d+) /,"<sup>$1</sup>"):x}).join(" ")).join('<br><span style="display:inline-block;height:14px"></span><br>');
+const el=(tag,cls,html)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(html!=null)e.innerHTML=html;return e};
+const btn=(cls,text,f,label)=>{const b=el("button",cls);b.textContent=text;b.type="button";if(label)b.setAttribute("aria-label",label);b.onclick=f;return b};
+const ref=p=>{const a=p.from,b=p.to;return `${p.book} ${p.ch}:${a}${a!==b?"–"+b:""}`};
+function toast(text,back){$("toast").hidden=false;$("toast").firstChild.textContent=text;$("toast").lastChild.hidden=!back;undo=back;clearTimeout(timer);timer=setTimeout(()=>$("toast").hidden=true,back?7000:2200)}
+$("toast").lastChild.onclick=()=>{if(undo)undo();$("toast").hidden=true;draw()};
+const grow=t=>{t.style.height="auto";t.style.height=t.scrollHeight+2+"px"};
+function row(p){const f=folders[at],r=el("div","item"),h=el("div","head");
+ const place=btn("ref","",()=>toast("Otvorí sa Biblia: "+ref(p)));place.innerHTML=esc(ref(p))+"<em>SEB</em>";h.append(place);r.append(h);
+ if(editing){const back=btn("small","↺ Pôvodný",()=>{p.t=p.orig;draw()});const dirty=()=>back.hidden=p.t===p.orig;dirty();
+  h.append(back,btn("bin","🗑",()=>{const i=f.items.indexOf(p);f.items.splice(i,1);draw();toast("Zmazané: "+ref(p),()=>f.items.splice(i,0,p))},"Zmazať "+ref(p)));
+  const t=el("textarea");t.value=p.t;t.rows=1;t.setAttribute("aria-label",ref(p));t.oninput=()=>{p.t=t.value;grow(t);dirty()};
+  t.onkeydown=e=>{const all=[...$("list").querySelectorAll("textarea")],k=all.indexOf(t),go=(o,pos)=>{if(!o)return;e.preventDefault();o.focus();o.setSelectionRange(pos,pos)};
+   if(e.key==="ArrowDown"&&t.selectionStart===t.value.length)go(all[k+1],0);
+   if(e.key==="ArrowUp"&&t.selectionEnd===0&&all[k-1])go(all[k-1],all[k-1].value.length)};r.append(t);
+  if(p.before||p.after){const m=el("div","more"),num=()=>{if(p.from===p.to&&!/^\d+ /.test(p.t)){p.t=p.from+" "+p.t;p.orig=p.from+" "+p.orig}};
+   if(p.before)m.append(btn("","+ verš "+p.before.n+" pred",()=>{num();p.t=line(p.before)+"\n"+p.t;p.orig=line(p.before)+"\n"+p.orig;p.from=p.before.n;p.before=null;draw()}));
+   if(p.after)m.append(btn("","+ verš "+p.after.n+" za",()=>{num();p.t+="\n"+line(p.after);p.orig+="\n"+line(p.after);p.to=p.after.n;p.after=null;draw()}));r.append(m)}
+ }else{const b=el("div","body"),many=p.from!==p.to;
+  const t=btn("txt"+(p.open?"":" short"),"",()=>toast("Otvorí sa Biblia: "+ref(p)));t.innerHTML=shown(p.t,many);
+  const a=btn("arrow"+(p.open?" open":""),"▾",()=>{p.open=!p.open;draw()},p.open?"Zbaliť":"Rozbaliť");b.append(t,a);r.append(b);
+  requestAnimationFrame(()=>{if(!p.open&&t.scrollHeight<=t.clientHeight+2)a.style.visibility="hidden"})}
+ return r}
+function draw(){const f=folders[at],l=$("list"),top=l.scrollTop;l.textContent="";l.classList.toggle("editing",editing);
+ $("name").firstChild.textContent=f.name;$("name").lastChild.hidden=true;$("edit").textContent=editing?"Hotovo":"Upraviť";$("edit").classList.toggle("on",editing);$("play").classList.toggle("on",slides);
+ $("add").textContent="+ Pridať verš";$("add").parentNode.hidden=editing||slides;
+ if(slides){let n=0;f.items.forEach(p=>p.t.trim().split(/\n\s*\n/).forEach(b=>{n++;const nums=[...b.matchAll(/^(\d+) /gm)].map(m=>+m[1]),a=nums[0]||p.from,z=nums[nums.length-1]||p.to;const s=el("div","slide",shown(b,p.from!==p.to));s.append(el("small","",`${esc(p.book)} ${p.ch}:${a}${z!==a?"–"+z:""} (SEB)`));l.append(el("div","date","Slajd "+n),s)}));l.scrollTop=top;return}
+ if(editing)l.append(el("p","tip","Píš priamo do textu. <b>Prázdny riadok</b> = nový slajd na stene. Veľké písmená: <code>#slovo#</code>."));
+ else l.append(el("div","date","Nedeľa 27. 12. · miest: "+f.items.length));
+ f.items.forEach(p=>{if(!editing)p.open=true;l.append(row(p))});l.querySelectorAll("textarea").forEach(grow);if(!editing)l.querySelectorAll(".arrow").forEach(a=>a.remove());l.scrollTop=top}
+$("edit").onclick=()=>{editing=!editing;slides=false;$("list").scrollTop=0;draw()};
+$("play").onclick=()=>{slides=!slides;editing=false;$("list").scrollTop=0;draw()};
+$("close").onclick=()=>toast("Kázeň sa zavrie");$("add").onclick=()=>toast("Otvorí sa Biblia na výber veršov");
+draw();
+</script></body></html>

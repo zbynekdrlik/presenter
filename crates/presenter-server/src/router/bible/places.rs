@@ -24,8 +24,10 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/bible/study/places/{id}", get(place))
         .merge(story::routes())
         .merge(questions::routes())
+        .merge(captions::routes())
 }
 
+mod captions;
 pub(super) mod links;
 mod questions;
 pub(super) mod story;
@@ -110,6 +112,8 @@ async fn place(
     Ok(Json(detail))
 }
 
+#[cfg(test)]
+mod captions_tests;
 #[cfg(test)]
 pub(super) mod numbering_tests;
 #[cfg(test)]

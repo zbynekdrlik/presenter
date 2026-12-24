@@ -196,7 +196,7 @@ pub(super) fn is_quiet_get_path(path: &str) -> bool {
 }
 
 /// #1089: the place sheet re-reads a story while it is made (every 1.5–3 s):
-/// `/bible/study/places/{id}/article` and `…/scene` (its query is not in the
+/// `/bible/study/places/{id}/article`, `…/scene` and `…/captions` (its query is not in the
 /// path). The POST that starts one (a person's tap) stays logged.
 fn is_place_story_poll(path: &str) -> bool {
     let Some(rest) = path.strip_prefix("/bible/study/places/") else {
@@ -207,7 +207,7 @@ fn is_place_story_poll(path: &str) -> bool {
     };
     !id.is_empty()
         && id.bytes().all(|b| b.is_ascii_alphanumeric())
-        && matches!(story, "article" | "scene")
+        && matches!(story, "article" | "scene" | "captions")
 }
 
 pub(super) fn request_fields<B>(request: &Request<B>) -> RequestFields {
@@ -409,6 +409,10 @@ mod tests {
         assert!(is_quiet_request(
             &Method::GET,
             "/bible/study/places/a0a52ec/scene"
+        ));
+        assert!(is_quiet_request(
+            &Method::GET,
+            "/bible/study/places/a0a52ec/captions"
         ));
         assert!(!is_quiet_request(
             &Method::POST,

@@ -44,6 +44,7 @@ mod m20261214_000001_create_talk_summaries;
 mod m20261217_000001_create_place_stories;
 mod m20261222_000001_create_place_questions;
 mod m20261223_000001_study_bookmark_passages;
+mod m20261223_000002_create_study_text_translations;
 
 pub struct Migrator;
 
@@ -92,6 +93,7 @@ impl MigratorTrait for Migrator {
             Box::new(m20261217_000001_create_place_stories::Migration),
             Box::new(m20261222_000001_create_place_questions::Migration),
             Box::new(m20261223_000001_study_bookmark_passages::Migration),
+            Box::new(m20261223_000002_create_study_text_translations::Migration),
         ]
     }
 }

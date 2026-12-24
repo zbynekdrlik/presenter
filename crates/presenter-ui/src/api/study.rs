@@ -5,7 +5,9 @@
 use std::collections::VecDeque;
 
 use presenter_core::bible::people::{Family, PersonYears, Sex};
-use presenter_core::bible::place_story::{PersonStory, PlaceArticle, PlaceScene, QuestionList};
+use presenter_core::bible::place_story::{
+    CaptionTexts, PersonStory, PlaceArticle, PlaceScene, QuestionList,
+};
 use presenter_core::bible::places::{PlaceFact, PlacePhoto, PlaceVerse};
 use presenter_core::bible::text_refs::ArticleLinks;
 use presenter_core::bible::VerseMarkup;
@@ -552,4 +554,18 @@ pub async fn start_scene(
 ) -> Result<StoryView<PlaceScene>, ApiError> {
     let path = with_update(scene_path(id, book, chapter, translation), update);
     post_json_refusal(&path, &serde_json::json!({})).await
+}
+
+fn captions_path(id: &str) -> String {
+    format!("/bible/study/places/{}/captions", urlencoding::encode(id))
+}
+
+/// The place's photo captions and video titles in Slovak, as stored (#1117).
+pub async fn load_captions(id: &str) -> Result<CaptionTexts, ApiError> {
+    get_json_detail(&captions_path(id)).await
+}
+
+/// Bring the ones still missing; answers at once.
+pub async fn start_captions(id: &str) -> Result<CaptionTexts, ApiError> {
+    post_json_refusal(&captions_path(id), &serde_json::json!({})).await
 }

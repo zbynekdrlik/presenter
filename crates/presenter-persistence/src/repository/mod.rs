@@ -49,6 +49,9 @@ mod stream_preset_tests;
 mod stream_presets;
 #[cfg(test)]
 mod stream_tests;
+mod study_text_translations;
+#[cfg(test)]
+mod study_text_translations_tests;
 mod sync;
 mod sync_apply;
 mod sync_apply_library;
@@ -68,6 +71,7 @@ mod sync_trash_tests;
 mod talk_summaries;
 pub use place_questions::PlaceQuestionRow;
 pub use place_stories::{PlaceStoryRow, PlaceStoryRowError};
+pub use study_text_translations::TextTranslation;
 #[cfg(test)]
 mod tests;
 mod ui_usage;

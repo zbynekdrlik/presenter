@@ -18,6 +18,12 @@ pub(super) async fn wasm_ui_shell() -> Response {
     serve_index_html()
 }
 
+/// The shell at `/` of the study's own address (#1114). The guests' listener
+/// has the same shell at `/`, so this one says which page it is.
+pub(super) async fn study_shell() -> Response {
+    index_html(|html| html.replacen("<body", "<body data-app=\"study\"", 1))
+}
+
 /// Serve the WASM app shell for routes with a sub-path like `/ui/operator/bible`.
 pub(super) async fn wasm_ui_shell_with_path(Path(_path): Path<String>) -> Response {
     serve_index_html()
@@ -152,14 +158,14 @@ fn is_zero_quality(parameter: &str) -> bool {
 /// even though the new bundle is sitting right there. Without this, every
 /// deploy required a manual hard-refresh on every display to take effect.
 fn serve_index_html() -> Response {
+    index_html(str::to_string)
+}
+
+fn index_html(page: impl Fn(&str) -> String) -> Response {
     match WASM_UI_DIR.get_file("index.html") {
         Some(file) => {
             let html = String::from_utf8_lossy(file.contents());
-            (
-                [(header::CACHE_CONTROL, "no-store")],
-                Html(html.into_owned()),
-            )
-                .into_response()
+            ([(header::CACHE_CONTROL, "no-store")], Html(page(&html))).into_response()
         }
         None => (
             StatusCode::SERVICE_UNAVAILABLE,

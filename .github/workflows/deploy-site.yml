@@ -62,6 +62,11 @@ on:
         type: string
         required: false
         default: ""
+      study_host:
+        description: "#1114: the host name that serves the Bible study alone (PRESENTER_STUDY_HOST); empty = none"
+        type: string
+        required: false
+        default: ""
       dante_name:
         description: "#1017: the name of the site's Dante listening device (PRESENTER_LISTEN_DANTE_NAME); empty = the app's default, presenter-listen"
         type: string
@@ -486,6 +491,8 @@ jobs:
           # #915: the site's Cloudflare Access app, so the server verifies the login token.
           ACCESS_TEAM_DOMAIN: newlevelchurch.cloudflareaccess.com
           ACCESS_AUD: ${{ inputs.access_aud }}
+          # #1114: the study's own host name; empty = none.
+          STUDY_HOST: ${{ inputs.study_host }}
           # #999: the guests' own hostname (a public tunnel, no Access app); empty = none.
           GUEST_HOST: ${{ inputs.guest_host }}
           GUEST_PORT: ${{ inputs.guest_port }}
@@ -505,7 +512,8 @@ jobs:
           # drop-in, so only a host name and hex tags pass (#1114: the study has an Access app of its own).
           case "$ACCESS_TEAM_DOMAIN" in *[!a-z0-9.-]* | '') echo "::error::bad ACCESS_TEAM_DOMAIN"; exit 1 ;; esac
           case "$ACCESS_AUD" in *[!a-f0-9,]* | ,* | *, | *,,* | '') echo "::error::access_aud must be hex AUD tags split by commas"; exit 1 ;; esac
-          printf '[Service]\nEnvironment=PRESENTER_ACCESS_TEAM_DOMAIN=%s\nEnvironment=PRESENTER_ACCESS_AUD=%s\n' "$ACCESS_TEAM_DOMAIN" "$ACCESS_AUD" |
+          case "$STUDY_HOST" in *[!a-z0-9.-]*) echo "::error::study_host must be a lowercase host name"; exit 1 ;; esac
+          printf '[Service]\nEnvironment=PRESENTER_ACCESS_TEAM_DOMAIN=%s\nEnvironment=PRESENTER_ACCESS_AUD=%s\nEnvironment=PRESENTER_STUDY_HOST=%s\n' "$ACCESS_TEAM_DOMAIN" "$ACCESS_AUD" "$STUDY_HOST" |
             ssh deploy-target "sudo tee /etc/systemd/system/${{ env.SERVICE_NAME }}.service.d/access.conf >/dev/null && sudo systemctl daemon-reload"
           # #999: the guest-only listener (PRESENTER_GUEST_PORT — the public no-login tunnel points
           # there, so a missing setting means no listener, never the app) and the public hostname the

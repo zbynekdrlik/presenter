@@ -90,6 +90,7 @@ address in the public ticket.
 | --- | --- | --- |
 | `PRESENTER_ACCESS_TEAM_DOMAIN` | unset | The Access team domain (`newlevelchurch.cloudflareaccess.com`). Unset → no reader is identified by a login (one WARN at start); cookies still work. |
 | `PRESENTER_ACCESS_AUD` | unset | The site's Access app AUD tag (comma list allowed). Written per site by the deploy as the `access.conf` drop-in: SNV (deploy-site.yml), PRBA, PP (release.yml). |
+| `PRESENTER_STUDY_HOST` | unset | The host name that serves the Bible study alone, at `/` (#1114: `bibliasnv` / `bibliapp`). Unset or empty → no such address. Same `access.conf` drop-in (deploy-site.yml input `study_host`). |
 | `PRESENTER_ACCESS_CERTS_URL` | `https://<team>/cdn-cgi/access/certs` | Key URL override (tests). |
 | `PRESENTER_ACCESS_DEVICE_KEY_FILE` | `access-device.key` next to the sqlite file | The 32-byte cookie key (hex, 0600, created on first start). **Deleting it and restarting forgets every remembered device.** An in-memory DB uses a key that lives until the restart. |
 

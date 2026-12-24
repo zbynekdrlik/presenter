@@ -4,6 +4,8 @@
 //! `web_sys` here, host-tested with `cargo test --lib`. The back / forward list
 //! is in `state::study_history`.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use presenter_core::bible::canonical_book_by_code;
 use presenter_core::bible::people::PersonMention;
 use presenter_core::bible::places::PlaceMention;
@@ -30,7 +32,15 @@ pub use super::study_text_size::TextSize;
 pub const KEY_HISTORY: &str = "study.history";
 pub const KEY_ACTIVE_SERMON: &str = "study.activeSermon";
 
-const PATH: &str = "/ui/study";
+/// The page's address in presenter, and its name in the usage log.
+pub const PATH: &str = "/ui/study";
+static AT_ROOT: AtomicBool = AtomicBool::new(false);
+
+/// The page stands at `/` of the study's own address (#1114): its links stay there.
+pub fn stand_at_root() {
+    AT_ROOT.store(true, Ordering::Relaxed);
+}
+
 /// Where a first visit opens: the Gospel of John, in the first favourite.
 pub const START_BOOK: &str = "JHN";
 pub const START_CHAPTER: u16 = 1;
@@ -482,7 +492,12 @@ impl StudyRoute {
         if let Some(word) = &self.word {
             params.extend(word.to_params());
         }
-        format!("{PATH}?{}", params.join("&"))
+        let path = if AT_ROOT.load(Ordering::Relaxed) {
+            "/"
+        } else {
+            PATH
+        };
+        format!("{path}?{}", params.join("&"))
     }
 
     /// The sermon on this route, as the whole view or beside the text.

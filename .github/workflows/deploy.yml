@@ -157,6 +157,7 @@ jobs:
       # #915: Access app da73d2e3 (prsnv.newlevel.media).
       # #1114: then the app of the study's own address (bibliasnv.newlevel.media).
       access_aud: e5f02695d01e3e6122dc20276b49a621c09ed2fd5ef49f8d92197e8f313206b1,654a3b935695be08d21fd061c4a346baab9ad471b8a8ff471f18ac5a3f81900d
+      study_host: bibliasnv.newlevel.media
       # #999: the guest-only listener (the public guest tunnel points here, never at :80) and
       # the guests' public hostname (QR page only), a repository variable.
       guest_port: "8099"

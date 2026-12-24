@@ -22,7 +22,7 @@ pub fn main() {
 /// Root application component with client-side routing.
 #[component]
 fn App() -> impl IntoView {
-    let pathname = utils::window::current_pathname();
+    let pathname = utils::window::page_path();
 
     // Mark body as WASM-ready for E2E test detection
     if let Some(body) = utils::window::document_body() {

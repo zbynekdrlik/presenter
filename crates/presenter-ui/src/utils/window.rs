@@ -32,6 +32,25 @@ pub fn current_pathname() -> String {
         .unwrap_or_else(|_| "/".to_string())
 }
 
+/// The study at the root of its own address (#1114): the server marks that
+/// shell, because the guests' page stands at `/` too.
+pub fn is_study_site() -> bool {
+    current_pathname() == "/"
+        && document_body()
+            .and_then(|body| body.get_attribute("data-app"))
+            .as_deref()
+            == Some("study")
+}
+
+/// The page this document is, whatever address it stands at.
+pub fn page_path() -> String {
+    if is_study_site() {
+        crate::state::study::PATH.to_string()
+    } else {
+        current_pathname()
+    }
+}
+
 /// Read a query-string parameter's raw string value from the current URL.
 ///
 /// Returns `None` when the parameter is absent (or the URL/search cannot be

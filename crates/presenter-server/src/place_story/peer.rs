@@ -8,6 +8,7 @@
 
 use std::time::Duration;
 
+use serde::de::DeserializeOwned;
 use serde::Deserialize;
 
 /// A ready story the peer holds.
@@ -32,18 +33,18 @@ struct PeerView {
     ready_at: Option<String>,
 }
 
-/// The peer's stored story at `path` (`/bible/study/places/…`), or `None`.
-pub(crate) async fn fetch_ready(
+/// The peer's answer at `path` (`/bible/study/places/…`), or `None`.
+pub(crate) async fn fetch_json<T: DeserializeOwned>(
     http: &reqwest::Client,
     base: &str,
     path: &str,
     timeout: Duration,
-) -> Option<PeerStory> {
+) -> Option<T> {
     let url = format!("{}{path}", base.trim().trim_end_matches('/'));
     let response = match http.get(&url).timeout(timeout).send().await {
         Ok(response) if response.status().is_success() => response,
         Ok(response) => {
-            tracing::info!(target: "presenter::study::places", path, status = response.status().as_u16(), "peer has no story");
+            tracing::info!(target: "presenter::study::places", path, status = response.status().as_u16(), "peer has no answer");
             return None;
         }
         Err(err) => {
@@ -51,13 +52,23 @@ pub(crate) async fn fetch_ready(
             return None;
         }
     };
-    let view: PeerView = match response.json().await {
-        Ok(view) => view,
+    match response.json().await {
+        Ok(view) => Some(view),
         Err(err) => {
-            tracing::warn!(target: "presenter::study::places", path, error = %err.without_url(), "peer answer is no story");
-            return None;
+            tracing::warn!(target: "presenter::study::places", path, error = %err.without_url(), "peer answer not understood");
+            None
         }
-    };
+    }
+}
+
+/// The peer's stored story at `path`, or `None`.
+pub(crate) async fn fetch_ready(
+    http: &reqwest::Client,
+    base: &str,
+    path: &str,
+    timeout: Duration,
+) -> Option<PeerStory> {
+    let view: PeerView = fetch_json(http, base, path, timeout).await?;
     let body = view.body.filter(|body| body.is_object())?;
     view.ready_at.as_ref()?;
     Some(PeerStory {

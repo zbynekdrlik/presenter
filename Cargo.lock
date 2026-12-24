@@ -1152,8 +1152,8 @@ dependencies = [
 
 [[package]]
 name = "dlink"
-version = "0.6.324"
-source = "git+https://github.com/zbynekdrlik/dstack?tag=v0.6.324#0f28f4e191dceac980d37c4f8009648c42301eea"
+version = "0.6.332"
+source = "git+https://github.com/zbynekdrlik/dstack?tag=v0.6.332#d06c2f3ee0d4b3492ecf9a545fe5e7a7f05db73f"
 dependencies = [
  "dstack",
  "dstack-audio-io",
@@ -1176,8 +1176,8 @@ checksum = "669a445ee724c5c69b1b06fe0b63e70a1c84bc9bb7d9696cd4f4e3ec45050408"
 
 [[package]]
 name = "dstack"
-version = "0.6.324"
-source = "git+https://github.com/zbynekdrlik/dstack?tag=v0.6.324#0f28f4e191dceac980d37c4f8009648c42301eea"
+version = "0.6.332"
+source = "git+https://github.com/zbynekdrlik/dstack?tag=v0.6.332#d06c2f3ee0d4b3492ecf9a545fe5e7a7f05db73f"
 dependencies = [
  "dstack-audio-io",
  "dsync-ptp",
@@ -1200,25 +1200,25 @@ dependencies = [
 
 [[package]]
 name = "dstack-audio-io"
-version = "0.6.324"
-source = "git+https://github.com/zbynekdrlik/dstack?tag=v0.6.324#0f28f4e191dceac980d37c4f8009648c42301eea"
+version = "0.6.332"
+source = "git+https://github.com/zbynekdrlik/dstack?tag=v0.6.332#d06c2f3ee0d4b3492ecf9a545fe5e7a7f05db73f"
 
 [[package]]
 name = "dstack-resample"
-version = "0.6.324"
-source = "git+https://github.com/zbynekdrlik/dstack?tag=v0.6.324#0f28f4e191dceac980d37c4f8009648c42301eea"
+version = "0.6.332"
+source = "git+https://github.com/zbynekdrlik/dstack?tag=v0.6.332#d06c2f3ee0d4b3492ecf9a545fe5e7a7f05db73f"
 dependencies = [
  "rubato",
 ]
 
 [[package]]
 name = "dsync-ptp"
-version = "1.35.29"
-source = "git+https://github.com/zbynekdrlik/dsync?tag=v1.35.29#294087936cf07bedfb205ae9e20ff99f895d629c"
+version = "1.35.31"
+source = "git+https://github.com/zbynekdrlik/dsync?tag=v1.35.31#54f2a19e6f7cff339cd780878a70fbe5339b08c1"
 dependencies = [
  "anyhow",
  "byteorder",
- "if-addrs 0.10.2",
+ "if-addrs 0.16.0",
  "libc",
  "log",
  "nix 0.27.1",
@@ -1280,7 +1280,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "39cab71617ae0d63f51a36d69f866391735b51691dbda63cf6f96d042b63efeb"
 dependencies = [
  "libc",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -1619,7 +1619,7 @@ dependencies = [
  "gobject-sys",
  "libc",
  "system-deps",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -2617,19 +2617,19 @@ dependencies = [
 
 [[package]]
 name = "if-addrs"
-version = "0.10.2"
+version = "0.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cabb0019d51a643781ff15c9c8a3e5dedc365c47211270f4e8f82812fedd8f0a"
+checksum = "c0a05c691e1fae256cf7013d99dad472dc52d5543322761f83ec8d47eab40d2b"
 dependencies = [
  "libc",
- "windows-sys 0.48.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
 name = "if-addrs"
-version = "0.15.0"
+version = "0.16.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c0a05c691e1fae256cf7013d99dad472dc52d5543322761f83ec8d47eab40d2b"
+checksum = "66e27d2dfde140aa27f47efd755d684f7149e8144084b1ccca0c09870b1fca05"
 dependencies = [
  "libc",
  "windows-sys 0.61.2",
@@ -3187,7 +3187,7 @@ dependencies = [
 [[package]]
 name = "mdns-sd"
 version = "0.21.6"
-source = "git+https://github.com/zbynekdrlik/dstack?tag=v0.6.324#0f28f4e191dceac980d37c4f8009648c42301eea"
+source = "git+https://github.com/zbynekdrlik/dstack?tag=v0.6.332#d06c2f3ee0d4b3492ecf9a545fe5e7a7f05db73f"
 dependencies = [
  "fastrand",
  "flume 0.12.0",
@@ -3372,7 +3372,7 @@ version = "0.50.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7957b9740744892f114936ab4a57b3f487491bbeafaf8083688b16841a4240e5"
 dependencies = [
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -3811,7 +3811,7 @@ dependencies = [
 
 [[package]]
 name = "presenter-bible"
-version = "0.4.459"
+version = "0.4.460"
 dependencies = [
  "anyhow",
  "presenter-core",
@@ -3830,7 +3830,7 @@ dependencies = [
 
 [[package]]
 name = "presenter-core"
-version = "0.4.459"
+version = "0.4.460"
 dependencies = [
  "anyhow",
  "chrono",
@@ -3848,7 +3848,7 @@ dependencies = [
 
 [[package]]
 name = "presenter-importer"
-version = "0.4.459"
+version = "0.4.460"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -3870,7 +3870,7 @@ dependencies = [
 
 [[package]]
 name = "presenter-migration"
-version = "0.4.459"
+version = "0.4.460"
 dependencies = [
  "async-trait",
  "chrono",
@@ -3886,7 +3886,7 @@ dependencies = [
 
 [[package]]
 name = "presenter-ndi"
-version = "0.4.459"
+version = "0.4.460"
 dependencies = [
  "anyhow",
  "axum",
@@ -3911,7 +3911,7 @@ dependencies = [
 
 [[package]]
 name = "presenter-persistence"
-version = "0.4.459"
+version = "0.4.460"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -3932,7 +3932,7 @@ dependencies = [
 
 [[package]]
 name = "presenter-server"
-version = "0.4.459"
+version = "0.4.460"
 dependencies = [
  "anyhow",
  "async-stream",
@@ -4225,7 +4225,7 @@ dependencies = [
  "once_cell",
  "socket2 0.6.3",
  "tracing",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -4822,7 +4822,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys 0.12.1",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -4880,7 +4880,7 @@ dependencies = [
  "security-framework",
  "security-framework-sys",
  "webpki-root-certs",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -5948,7 +5948,7 @@ dependencies = [
  "getrandom 0.4.2",
  "once_cell",
  "rustix 1.1.6",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -6872,7 +6872,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
