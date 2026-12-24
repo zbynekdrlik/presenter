@@ -199,6 +199,11 @@ class DecideTest(unittest.TestCase):
         verdict = dw.decide(SNV, "0.4.100", dw.Probe("0.4.99"), dw.Runs(False, 0))
         self.assertEqual(verdict.state, "behind")
 
+    def test_the_step_to_a_new_first_number_is_behind_not_ahead(self):
+        # #1121: 0.4.461 -> 1.0.0; 461 is a bigger number, not a newer version.
+        verdict = dw.decide(SNV, "1.0.0", dw.Probe("0.4.461"), dw.Runs(False, 0))
+        self.assertEqual((verdict.state, verdict.dispatch), ("behind", True))
+
     def test_behind_while_a_deploy_runs_waits(self):
         verdict = dw.decide(SNV, MAIN, dw.Probe("0.4.414"), dw.Runs(True, 0))
         self.assertEqual((verdict.state, verdict.dispatch, verdict.report), ("deploying", False, False))

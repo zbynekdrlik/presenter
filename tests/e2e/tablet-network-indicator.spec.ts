@@ -67,6 +67,15 @@ test("tablet network indicator renders LAN for direct fetch", async ({
   await expect(popover).toContainText("Network");
   await expect(popover).toContainText("LAN");
 
+  // #1121: the running server's version and channel, as on every other page.
+  const health = (await (
+    await request.get(new URL("/healthz", baseURL).toString())
+  ).json()) as { version: string; channel: string };
+  const suffix = health.channel === "release" ? "" : ` (${health.channel})`;
+  await expect(popover.locator("dd").first()).toHaveText(
+    `v${health.version}${suffix}`,
+  );
+
   // Must have zero console errors/warnings throughout.
   expect(consoleMessages).toEqual([]);
 });
