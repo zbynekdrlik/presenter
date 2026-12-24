@@ -27,6 +27,10 @@ const PERIODIC_REAP_INTERVAL: std::time::Duration = std::time::Duration::from_se
 /// well above any healthy-link RTCP gap, so a live consumer is never reaped.
 const PERIODIC_STALE_AFTER: std::time::Duration = std::time::Duration::from_secs(60);
 
+/// How often a source's supervisor asks who stands at the dialled address
+/// (#1126): the step in which the finder publishes its list.
+const ADDRESS_CHECK_INTERVAL: std::time::Duration = std::time::Duration::from_secs(5);
+
 /// Per-source supervisor bookkeeping: when the last rebuild was attempted,
 /// and how many consecutive failures we've seen.
 ///
@@ -175,8 +179,10 @@ impl NdiManager {
             // observability see the truth) even when no new display joins.
             let mut reap_tick = tokio::time::interval(PERIODIC_REAP_INTERVAL);
             reap_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+            let mut address_tick = tokio::time::interval(ADDRESS_CHECK_INTERVAL);
+            address_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
             loop {
-                // Wait for the next state change OR the periodic reap tick.
+                // Wait for the next state change OR one of the periodic ticks.
                 tokio::select! {
                     changed = watcher.changed() => {
                         if changed.is_err() {
@@ -193,6 +199,10 @@ impl NdiManager {
                         // #854: the drift self-heal backstop rides the same
                         // 30 s tick (no new thread, #768 D3).
                         manager.drift_check(&source_id).await;
+                        continue;
+                    }
+                    _ = address_tick.tick() => {
+                        manager.address_check(&source_id, &ndi_name).await;
                         continue;
                     }
                 }
@@ -364,6 +374,37 @@ impl NdiManager {
                 source_id = %source_id,
                 reaped,
                 "supervisor: periodic sweep reaped RTCP-stale WHEP sessions (#388)"
+            );
+        }
+    }
+
+    /// #1126: end the receiver of ONE source when the finder lists another
+    /// source at the address it dialled. The pictures of that other source look
+    /// healthy, so nothing else would notice. The rebuild asks `route_for` for
+    /// our own source again; without it on the network there is no picture.
+    async fn address_check(&self, source_id: &str, ndi_name: &str) {
+        let pipeline = {
+            let active = self.active.lock().await;
+            match active.get(source_id) {
+                Some(src) => std::sync::Arc::clone(&src.pipeline),
+                None => return,
+            }
+        };
+        let Some(address) = pipeline.route().connect_address.as_deref() else {
+            return;
+        };
+        let sources = self.source_list.read();
+        let Some(other) = crate::connect_route::taken_by(ndi_name, address, &sources) else {
+            return;
+        };
+        let reason = format!("{address} belongs to '{other}' now (#1126)");
+        if pipeline.request_self_heal_rebuild(&reason) {
+            tracing::warn!(
+                source_id = %source_id,
+                %ndi_name,
+                %address,
+                taken_by = %other,
+                "another NDI source stands at the dialled address — looking for our own again (#1126)"
             );
         }
     }

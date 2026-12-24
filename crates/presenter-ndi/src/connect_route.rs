@@ -130,13 +130,35 @@ pub fn machine_name(ndi_name: &str) -> Option<&str> {
 }
 
 /// The other source that stands at `connect_address` now, by the finder's list
-/// (#1126).
+/// (#1126). A port is no identity: when a source ends, another one of the same
+/// PC can take its port, and its pictures then arrive under the old name.
+///
+/// The same machine and port is the same sender, whichever of its addresses
+/// the finder lists. `None` while our own source is still listed there too:
+/// an ended source stays listed for a while, and the list says which one it is
+/// only once it has settled.
 pub fn taken_by<'a>(
-    _ndi_name: &str,
-    _connect_address: &str,
-    _sources: &'a [NdiSourceInfo],
+    ndi_name: &str,
+    connect_address: &str,
+    sources: &'a [NdiSourceInfo],
 ) -> Option<&'a str> {
-    None
+    let dialled = parse_url_address(connect_address)?;
+    let machine = machine_name(ndi_name);
+    let mut there = sources.iter().filter(|source| {
+        source
+            .url_address
+            .as_deref()
+            .and_then(parse_url_address)
+            .is_some_and(|at| {
+                at == dialled
+                    || (at.port() == dialled.port()
+                        && machine.is_some()
+                        && machine_name(&source.name) == machine)
+            })
+    });
+    let first = there.next()?;
+    let ours = first.name == ndi_name || there.any(|source| source.name == ndi_name);
+    (!ours).then_some(first.name.as_str())
 }
 
 /// The default-route interface from `/proc/net/route` (lowest metric wins).
