@@ -248,7 +248,7 @@ async fn the_context_reads_todays_sermon_references_and_active_tip_terms() {
         verse_start: 1,
         verse_end: 3,
         source: Vec::new(),
-        edits: Default::default(),
+        edited: None,
         slide_count: 0,
         created_at: chrono::Utc::now(),
         updated_at: chrono::Utc::now(),

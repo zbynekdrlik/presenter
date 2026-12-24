@@ -7,6 +7,7 @@
 use std::collections::HashMap;
 
 use chrono::NaiveDate;
+use presenter_core::bible::running_text::Side;
 use presenter_core::bible::sermon::{default_service_date, item_label, render_item};
 use presenter_core::{BiblePresentationId, BiblePresentationSlide, BibleSlideId};
 use presenter_persistence::{SermonItemRecord, SermonRecord, SermonSummary};
@@ -37,6 +38,9 @@ pub(crate) struct SermonItemView {
     /// "1. VIERA je zárukou …" lines, as the slides carry them.
     pub(crate) rendered_text: String,
     pub(crate) source_changed: bool,
+    /// The verses beside the item it may grow by.
+    pub(crate) verse_before: Option<u16>,
+    pub(crate) verse_after: Option<u16>,
     pub(crate) slide_ids: Vec<BibleSlideId>,
 }
 
@@ -77,7 +81,7 @@ impl AppState {
                 .map(|n| stable_slide_id(record.id, n))
                 .collect();
             owners.extend(slide_ids.iter().map(|slide_id| (*slide_id, record.id)));
-            let rendered = render_item(&record.source, &record.edits);
+            let rendered = render_item(&record.source, record.edited.as_deref());
             items.push(SermonItemView {
                 label: item_label(
                     &record.book_name,
@@ -87,6 +91,14 @@ impl AppState {
                 ),
                 rendered_text: rendered.numbered_text(),
                 source_changed: self.source_changed(&record).await?,
+                verse_before: self
+                    .item_neighbour(&record, Side::Before)
+                    .await?
+                    .map(|verse| verse.verse_start),
+                verse_after: self
+                    .item_neighbour(&record, Side::After)
+                    .await?
+                    .map(|verse| verse.verse_start),
                 slide_ids,
                 record,
             });

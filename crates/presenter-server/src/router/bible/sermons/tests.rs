@@ -10,7 +10,7 @@ use axum::extract::ConnectInfo;
 use axum::http::{Request, StatusCode};
 use axum::Router;
 use chrono::Utc;
-use presenter_core::bible::sermon::{ItemEdits, SourceVerse, VerseEdits};
+use presenter_core::bible::sermon::SourceVerse;
 use presenter_core::bible::BibleIngestionBatch;
 use presenter_core::{BiblePassage, BibleReference, BibleTranslation};
 use presenter_persistence::{NewSermon, SermonItemRecord, SermonWrite};
@@ -42,6 +42,8 @@ async fn app() -> Router {
     build_router(seeded_state().await)
 }
 
+const CUT: &str = "#Viera# je zárukou toho, v čo dúfame";
+
 /// The app with one sermon dated today holding Heb 11:1 cut to `1a` with
 /// "Viera" emphasized, its slides generated; returns the sermon id.
 async fn app_with_sermon() -> (Router, String) {
@@ -58,14 +60,6 @@ async fn app_with_sermon() -> (Router, String) {
         .create_sermon(&new)
         .await
         .expect("create");
-    let mut edits = ItemEdits::default();
-    edits.0.insert(
-        1,
-        VerseEdits {
-            deleted: vec![7, 8, 9, 10, 11],
-            emphasized: vec![0],
-        },
-    );
     let item = SermonItemRecord {
         id: Uuid::new_v4(),
         translation_code: "slk-seb".to_string(),
@@ -79,7 +73,7 @@ async fn app_with_sermon() -> (Router, String) {
             verse: 1,
             text: HEB_11_1.to_string(),
         }],
-        edits,
+        edited: Some(CUT.to_string()),
         slide_count: 0,
         created_at: Utc::now(),
         updated_at: Utc::now(),
@@ -150,7 +144,8 @@ async fn the_reads_answer_camel_case_json() {
     assert_eq!(item["label"], "Hebrejom 11:1a (SEB)");
     assert_eq!(item["book"], "Hebrejom");
     assert_eq!(item["source"][0]["text"], HEB_11_1);
-    assert_eq!(item["edits"]["1"]["deleted"], json!([7, 8, 9, 10, 11]));
+    assert_eq!(item["edited"], CUT);
+    assert_eq!(item["verseBefore"], Value::Null);
     assert_eq!(
         item["renderedText"],
         "1. VIERA je zárukou toho, v čo dúfame"
@@ -330,10 +325,9 @@ async fn add_and_edit_an_item_over_http() {
         .as_str()
         .expect("item id")
         .to_string();
-    let edits = json!({ "expectedRevision": 1,
-        "verses": { "1": { "deleted": [7, 8, 9, 10, 11], "emphasized": [0] } } });
-    let uri = format!("/bible/sermons/{id}/items/{item_id}/edits");
-    let (status, edited) = call(&app, "PUT", &uri, Some(edits), &[]).await;
+    let text = json!({ "expectedRevision": 1, "text": CUT });
+    let uri = format!("/bible/sermons/{id}/items/{item_id}/text");
+    let (status, edited) = call(&app, "PUT", &uri, Some(text), &[]).await;
 
     assert_eq!(status, StatusCode::OK, "{edited}");
     assert_eq!(edited["revision"], 2);
@@ -342,6 +336,28 @@ async fn add_and_edit_an_item_over_http() {
         edited["slides"][0]["mainText"],
         "1. VIERA je zárukou toho, v čo dúfame"
     );
+}
+
+#[tokio::test]
+async fn a_saved_places_text_and_one_more_verse_over_http() {
+    let app = app().await;
+    let id = new_sermon(&app).await["id"]
+        .as_str()
+        .expect("id")
+        .to_string();
+    let items = format!("/bible/sermons/{id}/items");
+    let item = json!({ "expectedRevision": 0, "translation": "slk-seb", "bookCode": "HEB",
+        "chapter": 11, "verseStart": 1, "verseEnd": 1, "text": CUT });
+    let (status, added) = call(&app, "POST", &items, Some(item), &[]).await;
+    assert_eq!(status, StatusCode::OK, "{added}");
+    assert_eq!(added["items"][0]["edited"], CUT);
+
+    let item_id = added["items"][0]["id"].as_str().expect("item id");
+    let extend = json!({ "expectedRevision": 1, "side": "before" });
+    let uri = format!("{items}/{item_id}/extend");
+    let (status, body) = call(&app, "POST", &uri, Some(extend), &[]).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(body["message"], "Ďalší verš sa pridať nedá");
 }
 
 #[tokio::test]
@@ -366,9 +382,9 @@ async fn item_refusals_are_422_409_and_404() {
     let (status, body) = call(&app, "POST", &items, Some(stale), &[]).await;
     assert_eq!(status, StatusCode::CONFLICT);
     assert_eq!(body["message"], "sermon changed on another device");
-    let edits = json!({ "expectedRevision": 0, "verses": {} });
-    let missing = format!("/bible/sermons/{id}/items/{}/edits", Uuid::new_v4());
-    let (status, _) = call(&app, "PUT", &missing, Some(edits), &[]).await;
+    let text = json!({ "expectedRevision": 0, "text": null });
+    let missing = format!("/bible/sermons/{id}/items/{}/text", Uuid::new_v4());
+    let (status, _) = call(&app, "PUT", &missing, Some(text), &[]).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
 
@@ -390,10 +406,7 @@ async fn upkeep_routes_answer_the_whole_sermon() {
         (status, refreshed["revision"].clone()),
         (StatusCode::OK, json!(3))
     );
-    assert_eq!(
-        refreshed["items"][0]["edits"]["1"]["emphasized"],
-        json!([0])
-    );
+    assert_eq!(refreshed["items"][0]["edited"], CUT);
     let neither = json!({ "expectedRevision": 3 });
     let (status, _) = call(&app, "PATCH", &item_uri, Some(neither), &[]).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);

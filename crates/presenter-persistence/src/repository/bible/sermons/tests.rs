@@ -1,7 +1,6 @@
 //! #851 P2a/P2b: sermon persistence (spec §7.1, §7.5, §5.7 / T6).
 
 use super::*;
-use presenter_core::bible::sermon::VerseEdits;
 use presenter_core::bible::BibleIngestionBatch;
 use presenter_core::{BiblePassage, BibleReference, BibleSlideId, BibleTranslation, SlideText};
 
@@ -95,14 +94,6 @@ async fn deleting_the_presentation_deletes_its_sermon() {
 // ---- #851 P2b: sermon writes ------------------------------------------------
 
 fn item(verse: u16, text: &str, slide_count: u32) -> SermonItemRecord {
-    let mut edits = ItemEdits::default();
-    edits.0.insert(
-        verse,
-        VerseEdits {
-            deleted: vec![1],
-            emphasized: vec![0],
-        },
-    );
     SermonItemRecord {
         id: Uuid::new_v4(),
         translation_code: "slk-seb".to_string(),
@@ -116,7 +107,7 @@ fn item(verse: u16, text: &str, slide_count: u32) -> SermonItemRecord {
             verse,
             text: text.to_string(),
         }],
-        edits,
+        edited: Some("#Viera# zárukou".to_string()),
         slide_count,
         created_at: Utc::now(),
         updated_at: Utc::now(),
@@ -183,14 +174,14 @@ async fn a_write_replaces_items_and_slides_and_bumps_the_revision() {
     assert_eq!(snapshot.sermon.revision, 1);
     assert_eq!(snapshot.sermon.title, "Viera");
     assert_eq!(snapshot.sermon.secondary_translation_code, None);
-    let stored: Vec<(Uuid, Vec<SourceVerse>, ItemEdits, u32)> = snapshot
+    let stored: Vec<(Uuid, Vec<SourceVerse>, Option<String>, u32)> = snapshot
         .items
         .into_iter()
-        .map(|item| (item.id, item.source, item.edits, item.slide_count))
+        .map(|item| (item.id, item.source, item.edited, item.slide_count))
         .collect();
-    let expected: Vec<(Uuid, Vec<SourceVerse>, ItemEdits, u32)> = items
+    let expected: Vec<(Uuid, Vec<SourceVerse>, Option<String>, u32)> = items
         .into_iter()
-        .map(|item| (item.id, item.source, item.edits, item.slide_count))
+        .map(|item| (item.id, item.source, item.edited, item.slide_count))
         .collect();
     assert_eq!(stored, expected);
     let presentation = repo
@@ -516,4 +507,46 @@ async fn an_archived_sermon_leaves_the_summaries() {
         .collect();
     assert_eq!(restored, ["Ostáva", "Archív"]);
     assert!(repo.fetch_sermon(kept.id).await.expect("fetch").is_some());
+}
+
+/// #1111: the marks of an item stored before the running text are read as the
+/// text that says the same, and the next write stores that text alone.
+#[tokio::test]
+async fn an_item_with_word_marks_is_read_as_text_and_leaves_them_at_the_next_write() {
+    let repo = repo().await;
+    let sermon = repo
+        .create_sermon(&new_sermon("Kázeň", "2026-10-18"))
+        .await
+        .expect("create");
+    let mut plain = item(1, "Viera je zárukou toho, v čo dúfame", 1);
+    plain.edited = None;
+    let id = plain.id.to_string();
+    repo.save_sermon_change(sermon.id, &write(0, "Viera", vec![plain], Vec::new()))
+        .await
+        .expect("save");
+    bible_sermon_item::Entity::update_many()
+        .col_expr(
+            bible_sermon_item::Column::EditsJson,
+            Expr::value(r#"{"1":{"deleted":[4,5,6],"emphasized":[0]}}"#),
+        )
+        .filter(bible_sermon_item::Column::Id.eq(id.clone()))
+        .exec(&repo.db)
+        .await
+        .expect("an old row");
+    let read = |snapshot: Option<SermonSnapshot>| snapshot.expect("exists").items;
+    let items = read(repo.fetch_sermon(sermon.id).await.expect("fetch"));
+    assert_eq!(items[0].edited.as_deref(), Some("#Viera# je zárukou toho"));
+
+    repo.save_sermon_change(sermon.id, &write(1, "Viera", items.clone(), Vec::new()))
+        .await
+        .expect("save again");
+    let row = bible_sermon_item::Entity::find_by_id(id)
+        .one(&repo.db)
+        .await
+        .expect("query")
+        .expect("row");
+    assert_eq!(row.edits_json, "{}");
+    assert_eq!(row.edited_text.as_deref(), Some("#Viera# je zárukou toho"));
+    let again = read(repo.fetch_sermon(sermon.id).await.expect("fetch"));
+    assert_eq!(again[0].edited, items[0].edited);
 }

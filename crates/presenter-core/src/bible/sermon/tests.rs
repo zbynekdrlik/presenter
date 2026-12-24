@@ -16,12 +16,12 @@ fn source(verses: &[(u16, &str)]) -> Vec<SourceVerse> {
         .collect()
 }
 
-fn edits(entries: &[(u16, &[u16], &[u16])]) -> ItemEdits {
-    ItemEdits(
+fn edits(entries: &[(u16, &[u16], &[u16])]) -> WordMarks {
+    WordMarks(
         entries
             .iter()
             .map(|(verse, deleted, emphasized)| {
-                let verse_edits = VerseEdits {
+                let verse_edits = VerseMarks {
                     deleted: deleted.to_vec(),
                     emphasized: emphasized.to_vec(),
                 };
@@ -33,16 +33,6 @@ fn edits(entries: &[(u16, &[u16], &[u16])]) -> ItemEdits {
 
 fn date(text: &str) -> NaiveDate {
     NaiveDate::parse_from_str(text, "%Y-%m-%d").expect("date")
-}
-
-#[test]
-fn tokens_keep_punctuation_and_diacritics() {
-    let tokens = token_texts(HEB_11_1);
-    assert_eq!(tokens.len(), 12);
-    assert_eq!(&tokens[..4], ["Viera", "je", "zárukou", "toho,"]);
-    assert_eq!(tokens[11], "nevidíme,");
-    assert_eq!(tokenize(HEB_11_1)[2], Token { start: 9, end: 17 });
-    assert_eq!(token_texts("  a\u{a0}b  c ").join(" "), "a b c");
 }
 
 #[test]
@@ -107,61 +97,31 @@ fn json_shapes_match_the_stored_columns() {
     let json = serde_json::to_string(&stored).expect("serialize");
     assert_eq!(json, r#"{"1":{"deleted":[7,8],"emphasized":[0]}}"#);
     assert_eq!(
-        serde_json::from_str::<ItemEdits>(&json).expect("parse"),
+        serde_json::from_str::<WordMarks>(&json).expect("parse"),
         stored
     );
-    let partial: ItemEdits = serde_json::from_str(r#"{"3":{"deleted":[1]}}"#).expect("parse");
+    let partial: WordMarks = serde_json::from_str(r#"{"3":{"deleted":[1]}}"#).expect("parse");
     assert_eq!(partial, edits(&[(3, &[1], &[])]));
     let verse = serde_json::to_string(&source(&[(1, "Viera")])).expect("serialize");
     assert_eq!(verse, r#"[{"verse":1,"text":"Viera"}]"#);
 }
 
-#[test]
-fn normalize_drops_untouched_verses_and_refuses_bad_indices() {
-    let heb = source(&[(1, HEB_11_1)]);
-    assert_eq!(
-        normalize_edits(&heb, &edits(&[(1, &[], &[])])).expect("valid"),
-        ItemEdits::default()
-    );
-    assert_eq!(
-        normalize_edits(&heb, &edits(&[(1, &[12], &[])])),
-        Err(EditError::IndexOutOfRange {
-            verse: 1,
-            index: 12
-        })
-    );
-    assert_eq!(
-        normalize_edits(&heb, &edits(&[(2, &[0], &[])])),
-        Err(EditError::UnknownVerse { verse: 2 })
-    );
-    assert_eq!(
-        EditError::UnknownVerse { verse: 2 }.to_string(),
-        "Verš 2 nie je v tejto položke"
-    );
-}
-
-#[test]
-fn refresh_keeps_only_the_edits_of_unchanged_verses() {
-    let old = source(&[(1, "a b"), (2, "c d"), (3, "e f")]);
-    let new = source(&[(1, "a b"), (2, "c x")]);
-    let kept = retain_unchanged_edits(
-        &old,
-        &new,
-        &edits(&[(1, &[0], &[]), (2, &[1], &[]), (3, &[0], &[])]),
-    );
-    assert_eq!(kept, edits(&[(1, &[0], &[])]));
+/// An item stored with word marks (before #1111) as it is shown now.
+fn marked(source: &[SourceVerse], marks: &WordMarks) -> RenderedItem {
+    render_item(source, text_of_marks(source, marks).as_deref())
 }
 
 fn texts(item: &RenderedItem) -> Vec<(u16, &str)> {
-    item.verses
+    item.blocks
         .iter()
+        .flat_map(|block| &block.verses)
         .map(|verse| (verse.verse, verse.text.as_str()))
         .collect()
 }
 
 #[test]
 fn the_mockup_example_cuts_to_1a_with_emphasis() {
-    let item = render_item(
+    let item = marked(
         &source(&[(1, HEB_11_1)]),
         &edits(&[(1, &[7, 8, 9, 10, 11], &[0])]),
     );
@@ -179,7 +139,7 @@ fn the_mockup_example_cuts_to_1a_with_emphasis() {
 
 #[test]
 fn a_start_cut_is_b_in_the_original_case() {
-    let item = render_item(&source(&[(1, HEB_11_1)]), &edits(&[(1, &[0, 1], &[])]));
+    let item = marked(&source(&[(1, HEB_11_1)]), &edits(&[(1, &[0, 1], &[])]));
     assert_eq!(
         texts(&item),
         [(
@@ -192,7 +152,7 @@ fn a_start_cut_is_b_in_the_original_case() {
 
 #[test]
 fn a_range_cut_at_both_edges_is_b_to_a() {
-    let item = render_item(
+    let item = marked(
         &source(&[
             (16, "Prvý verš má päť slov."),
             (17, "Druhý verš ostáva celý."),
@@ -213,7 +173,7 @@ fn a_range_cut_at_both_edges_is_b_to_a() {
 
 #[test]
 fn a_gap_inside_a_verse_reads_as_an_ellipsis() {
-    let item = render_item(&source(&[(1, HEB_11_1)]), &edits(&[(1, &[3, 4, 5], &[])]));
+    let item = marked(&source(&[(1, HEB_11_1)]), &edits(&[(1, &[3, 4, 5], &[])]));
     assert_eq!(
         texts(&item),
         [(
@@ -226,7 +186,7 @@ fn a_gap_inside_a_verse_reads_as_an_ellipsis() {
 
 #[test]
 fn one_verse_cut_at_both_ends_has_ellipses_and_no_letter() {
-    let item = render_item(&source(&[(1, HEB_11_1)]), &edits(&[(1, &[0, 1, 11], &[])]));
+    let item = marked(&source(&[(1, HEB_11_1)]), &edits(&[(1, &[0, 1, 11], &[])]));
     assert_eq!(
         texts(&item),
         [(1, "… zárukou toho, v čo dúfame, a zdôvodnením toho, čo …")]
@@ -236,7 +196,7 @@ fn one_verse_cut_at_both_ends_has_ellipses_and_no_letter() {
 
 #[test]
 fn inner_edges_get_ellipses_but_never_after_a_full_stop() {
-    let item = render_item(
+    let item = marked(
         &source(&[
             (16, "Prvý verš končí bodkou. A pokračuje"),
             (17, "Stredný verš má na začiatku aj na konci niečo navyše,"),
@@ -257,7 +217,7 @@ fn inner_edges_get_ellipses_but_never_after_a_full_stop() {
 
 #[test]
 fn a_struck_verse_splits_the_label() {
-    let item = render_item(
+    let item = marked(
         &source(&[
             (5, "a b,"),
             (6, "c d"),
@@ -276,7 +236,7 @@ fn a_struck_verse_splits_the_label() {
 
 #[test]
 fn an_end_cut_drops_a_trailing_dash_or_comma_but_adds_no_period() {
-    let item = render_item(
+    let item = marked(
         &source(&[(
             20,
             "Zošle kliatbu na všetko, čo budeš podnikať — až kým nezahynieš",
@@ -292,7 +252,7 @@ fn an_end_cut_drops_a_trailing_dash_or_comma_but_adds_no_period() {
 
 #[test]
 fn an_item_with_every_token_struck_renders_nothing() {
-    let item = render_item(
+    let item = marked(
         &source(&[(1, "a b"), (2, "c d")]),
         &edits(&[(1, &[0, 1], &[]), (2, &[0, 1], &[])]),
     );
@@ -302,7 +262,7 @@ fn an_item_with_every_token_struck_renders_nothing() {
 
 #[test]
 fn emphasis_is_unicode_upper_case_and_struck_beats_emphasized() {
-    let item = render_item(
+    let item = marked(
         &source(&[(14, "aby sme skrze vieru dostali prisľúbeného Ducha.")]),
         &edits(&[(14, &[], &[3, 4, 5])]),
     );
@@ -310,12 +270,14 @@ fn emphasis_is_unicode_upper_case_and_struck_beats_emphasized() {
         texts(&item),
         [(14, "aby sme skrze VIERU DOSTALI PRISĽÚBENÉHO Ducha.")]
     );
-    let normalized = normalize_edits(
-        &source(&[(1, HEB_11_1)]),
-        &edits(&[(1, &[2, 0, 2], &[0, 4, 4])]),
-    )
-    .expect("valid edits");
-    assert_eq!(normalized, edits(&[(1, &[0, 2], &[4])]));
+    let struck = marked(&source(&[(1, HEB_11_1)]), &edits(&[(1, &[2, 0], &[0, 4])]));
+    assert_eq!(
+        texts(&struck),
+        [(
+            1,
+            "je … toho, V čo dúfame, a zdôvodnením toho, čo nevidíme,"
+        )]
+    );
 }
 
 /// ROH and SEVP write the dash as a spaced hyphen (a made-up sentence in the
@@ -324,13 +286,13 @@ const SPACED_HYPHEN: &str = "Prišli sme domov - dvere boli otvorené";
 
 #[test]
 fn an_end_cut_drops_a_spaced_hyphen_but_never_a_hyphen_inside_a_word() {
-    let run_end = render_item(
+    let run_end = marked(
         &source(&[(1, SPACED_HYPHEN)]),
         &edits(&[(1, &[4, 5, 6], &[])]),
     );
     assert_eq!(texts(&run_end), [(1, "Prišli sme domov")]);
     assert_eq!(run_end.suffix, "1a");
-    let inner = render_item(
+    let inner = marked(
         &source(&[(1, SPACED_HYPHEN), (2, "Vošli sme dnu.")]),
         &edits(&[(1, &[4, 5, 6], &[])]),
     );
@@ -339,12 +301,12 @@ fn an_end_cut_drops_a_spaced_hyphen_but_never_a_hyphen_inside_a_word() {
         [(1, "Prišli sme domov …"), (2, "Vošli sme dnu.")]
     );
     assert_eq!(inner.suffix, "1-2");
-    let suspended = render_item(
+    let suspended = marked(
         &source(&[(1, "Stavby nad- a podzemné")]),
         &edits(&[(1, &[2, 3], &[])]),
     );
     assert_eq!(texts(&suspended), [(1, "Stavby nad-")]);
-    let joined = render_item(
+    let joined = marked(
         &source(&[(1, "Videli Bar-Jonu pri mori")]),
         &edits(&[(1, &[2, 3], &[])]),
     );
@@ -353,14 +315,13 @@ fn an_end_cut_drops_a_spaced_hyphen_but_never_a_hyphen_inside_a_word() {
 
 #[test]
 fn an_end_cut_that_keeps_only_a_dash_keeps_the_dash() {
-    let item = render_item(&source(&[(1, "— a b")]), &edits(&[(1, &[1, 2], &[])]));
+    let item = marked(&source(&[(1, "— a b")]), &edits(&[(1, &[1, 2], &[])]));
     assert_eq!(texts(&item), [(1, "—")]);
-    assert_eq!(item.suffix, "1a");
 }
 
 #[test]
 fn a_sentence_end_before_a_closing_quote_or_bracket_gets_no_ellipsis() {
-    let item = render_item(
+    let item = marked(
         &source(&[
             (1, "Povedal: (Toto je koniec.) A potom odišiel"),
             (2, "Zvolal: „Poď sem!“ a čakal"),
@@ -389,7 +350,7 @@ fn a_sentence_end_before_a_closing_quote_or_bracket_gets_no_ellipsis() {
         ]
     );
     assert_eq!(item.suffix, "1-6");
-    let more = render_item(
+    let more = marked(
         &source(&[
             (1, "Riekol: “Choď.” a išiel"),
             (2, "Dodal: 'Hneď.' a stál"),
@@ -410,32 +371,130 @@ fn a_sentence_end_before_a_closing_quote_or_bracket_gets_no_ellipsis() {
     assert_eq!(more.suffix, "1-4");
 }
 
-#[test]
-fn a_verse_with_only_one_kind_of_edit_is_kept() {
-    let heb = source(&[(1, HEB_11_1), (2, "Pre ňu dostali starší svedectvo.")]);
-
-    let normalized = normalize_edits(&heb, &edits(&[(1, &[0], &[]), (2, &[], &[1])]));
-
-    assert_eq!(normalized, Ok(edits(&[(1, &[0], &[]), (2, &[], &[1])])));
-}
-
-#[test]
-fn an_item_with_a_kept_token_is_not_empty() {
-    let heb = source(&[(1, HEB_11_1)]);
-
-    let item = render_item(&heb, &ItemEdits::default());
-
-    assert!(!item.is_empty());
-}
-
 /// #1039 ROZHODNUTÉ (owner 6.12.2026): the verses of a slide continue in one
 /// text separated by ONE space, never a newline.
 #[test]
 fn numbered_text_joins_verses_with_one_space() {
-    let item = render_item(
+    let item = marked(
         &source(&[(1, "Prvý verš."), (2, "Druhý verš.")]),
-        &ItemEdits::default(),
+        &WordMarks::default(),
     );
     assert_eq!(item.numbered_text(), "1. Prvý verš. 2. Druhý verš.");
     assert!(!item.numbered_text().contains('\n'));
+}
+
+#[test]
+fn an_item_without_marks_is_the_bibles_own_text() {
+    let heb = source(&[(1, HEB_11_1)]);
+    assert_eq!(text_of_marks(&heb, &WordMarks::default()), None);
+    assert_eq!(text_of_marks(&heb, &edits(&[(1, &[], &[])])), None);
+    let item = render_item(&heb, None);
+    assert_eq!(texts(&item), [(1, HEB_11_1)]);
+    assert_eq!(item.suffix, "1");
+}
+
+#[test]
+fn old_marks_read_as_one_text_the_preacher_can_go_on_with() {
+    let verses = source(&[(1, "Prvý verš má slová."), (2, "Druhý verš, a viac.")]);
+    assert_eq!(
+        text_of_marks(&verses, &edits(&[(1, &[], &[1]), (2, &[2, 3], &[])])).as_deref(),
+        Some("1 Prvý #verš# má slová.\n2 Druhý verš")
+    );
+    assert_eq!(
+        text_of_marks(&verses[..1], &edits(&[(1, &[0, 1, 2, 3], &[])])).as_deref(),
+        Some("")
+    );
+}
+
+/// Every block of `edited` with its label.
+fn blocks_of(source: &[SourceVerse], edited: &str) -> Vec<(String, String)> {
+    render_item(source, Some(edited))
+        .blocks
+        .iter()
+        .map(|block| {
+            let texts: Vec<String> = block
+                .verses
+                .iter()
+                .map(|verse| format!("{}. {}", verse.verse, verse.text))
+                .collect();
+            (block.suffix.clone(), texts.join(" "))
+        })
+        .collect()
+}
+
+fn pairs(blocks: &[(&str, &str)]) -> Vec<(String, String)> {
+    blocks
+        .iter()
+        .map(|(suffix, text)| ((*suffix).to_string(), (*text).to_string()))
+        .collect()
+}
+
+/// #1111 (owner 23.12.2026): an empty line = the verse stands alone.
+#[test]
+fn an_empty_line_makes_blocks_with_labels_of_their_own() {
+    let verses = source(&[(5, "jeden dva"), (6, "tri štyri"), (7, "päť šesť")]);
+    assert_eq!(
+        blocks_of(&verses, "5 jeden dva\n6 tri štyri\n\n7 päť #šesť#"),
+        pairs(&[("5-6", "5. jeden dva 6. tri štyri"), ("7", "7. päť ŠESŤ")])
+    );
+    assert_eq!(
+        render_item(&verses, Some("5 jeden dva\n\n7 päť")).suffix,
+        "5, 7a"
+    );
+}
+
+#[test]
+fn a_verse_parted_by_an_empty_line_reads_a_and_b() {
+    let verses = source(&[(16, "a teraz a potom a nakoniec")]);
+    let text = "a teraz\n\na potom\n\na nakoniec";
+    assert_eq!(
+        blocks_of(&verses, text),
+        pairs(&[
+            ("16a", "16. a teraz"),
+            ("16", "16. a potom"),
+            ("16b", "16. a nakoniec")
+        ])
+    );
+    assert_eq!(render_item(&verses, Some(text)).suffix, "16");
+}
+
+#[test]
+fn a_replaced_word_is_no_cut_and_a_missing_edge_is() {
+    let heb = source(&[(1, HEB_11_1)]);
+    let suffix = |text: &str| render_item(&heb, Some(text)).suffix;
+    assert_eq!(
+        suffix("Dôvera je zárukou toho, v čo dúfame, a istotou"),
+        "1"
+    );
+    assert_eq!(suffix("Viera je #zárukou#"), "1a");
+    assert_eq!(suffix("... čo nevidíme!"), "1b");
+    assert_eq!(suffix("celkom iné slová"), "1");
+}
+
+#[test]
+fn a_line_without_a_number_continues_the_verse_before_it() {
+    let verses = source(&[(1, "prvý verš"), (2, "druhý verš")]);
+    assert_eq!(
+        blocks_of(&verses, "Úvod\n1 prvý\nverš\n2\n\ndruhý verš"),
+        pairs(&[("1", "1. Úvod prvý verš"), ("2", "2. druhý verš")])
+    );
+}
+
+#[test]
+fn an_empty_text_shows_nothing_and_names_the_range() {
+    let item = render_item(&source(&[(1, "a"), (2, "b")]), Some(" \n"));
+    assert!(item.is_empty());
+    assert_eq!(item.suffix, "1-2");
+}
+
+#[test]
+fn the_own_text_is_what_the_editing_starts_from() {
+    let verses = source(&[(1, "prvý"), (2, "druhý")]);
+    let text = source_text(&verses);
+    assert_eq!(text, "1 prvý\n2 druhý");
+    assert_eq!(
+        render_item(&verses, Some(&text)),
+        render_item(&verses, None)
+    );
+    assert_eq!(source_text(&verses[..1]), "prvý");
 }
