@@ -169,14 +169,14 @@ test("Záložky adds the highlighted verse in one tap, once on a double tap; the
   await page.goBack();
   await expect(page.locator('[data-role="verse-actions"]')).toHaveCount(0);
 
-  // A tap on the text highlights verse 6; Záložky offers it at the top.
+  // A tap on the text highlights verse 6; Záložky offers it.
   await verse(page, 6).locator(".study-verse__text").tap();
   await expect(verse(page, 6)).toHaveAttribute("data-selected", "true");
   await page.locator('[data-role="study-bookmarks"]').tap();
   const sheet = page.locator('[data-role="bookmarks"]');
   await expect(sheet).toHaveAttribute("data-state", "ready");
   const add = sheet.locator('[data-role="bookmarks-add"]');
-  await expect(add).toHaveText("Pridať Hebrejom 12:6");
+  await expect(add).toHaveText("+ Pridať Hebrejom 12:6");
 
   // A quick double tap adds it once.
   await add.evaluate((button: HTMLElement) => {
@@ -201,9 +201,8 @@ test("Záložky adds the highlighted verse in one tap, once on a double tap; the
     String(added[0].id),
   );
   await expect(row.locator(".study-bookmark__label")).toHaveText("Hebrejom 12:6");
-  await sheet.locator('[data-role="bookmarks-choose"]').tap();
-  await row.locator('[data-role="bookmark-pick"]').tap();
-  await sheet.locator('[data-role="bookmarks-delete"]').tap();
+  await sheet.locator('[data-role="bookmarks-edit"]').tap();
+  await row.locator('[data-role="bookmark-delete"]').tap();
   await expect(row).toHaveCount(0);
   await finish(opened);
 });

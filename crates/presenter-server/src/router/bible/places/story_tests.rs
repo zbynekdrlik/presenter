@@ -475,8 +475,39 @@ async fn a_ready_peer_story_is_copied_with_its_model_and_date() {
     assert_eq!(ai_calls(&ai, "article").await, 0, "no paid call");
 }
 
+/// The halls run different releases: what one paid for, the other shows.
 #[tokio::test]
-async fn a_peer_story_of_another_prompt_version_is_made_here() {
+async fn a_readable_peer_story_of_another_prompt_version_is_copied() {
+    for version in [PROMPT_VERSION - 1, PROMPT_VERSION + 1] {
+        let ai = fake_ai(Duration::ZERO).await;
+        let peer = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path(format!("/bible/study/places/{CAPERNAUM}/article")))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "state": "ready", "updating": false,
+                "body": { "sections": [{ "heading": "Z druhej strany", "text": "x" }],
+                          "news": [], "sources": [], "videos": [], "photos": [] },
+                "model": "google/gemini-3.8-flash", "promptVersion": version,
+                "readyAt": "2026-12-17T09:30:00+00:00"
+            })))
+            .mount(&peer)
+            .await;
+        let setup = Setup {
+            peer: Some(peer.uri()),
+            ..Setup::default()
+        };
+        let app = build_router(state(&ai, setup).await);
+
+        let (_, view) = call(&app, "POST", &article_uri(CAPERNAUM)).await;
+
+        assert_eq!(view["state"], "ready", "version {version}");
+        assert_eq!(view["promptVersion"], version);
+        assert_eq!(ai_calls(&ai, "article").await, 0, "no paid call");
+    }
+}
+
+#[tokio::test]
+async fn a_peer_story_of_an_unreadable_shape_is_made_here() {
     let ai = fake_ai(Duration::ZERO).await;
     let peer = MockServer::start().await;
     Mock::given(method("GET"))

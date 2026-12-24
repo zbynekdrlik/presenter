@@ -105,7 +105,7 @@ async function api<T>(page: Page, path: string, method = "GET", body?: unknown):
 
 /** No folder and an empty default folder (the server lives through the file). */
 async function clean(page: Page): Promise<void> {
-  for (const folder of (await api<Folder[]>(page, "/bible/study/bookmark-folders")).json) {
+  for (const folder of (await api<{ folders: Folder[] }>(page, "/bible/study/bookmark-folders")).json.folders) {
     expect((await api(page, "/bible/study/bookmark-folders/delete", "POST", { id: folder.id })).status).toBe(200);
   }
   const ids = (await api<Stored[]>(page, "/bible/study/bookmarks")).json.map((item) => item.id);
@@ -185,6 +185,7 @@ async function readToTheEnd(page: Page): Promise<void> {
 
 async function openFolderFromSheet(page: Page, id: number): Promise<void> {
   await role(page, "study-bookmarks").tap();
+  await role(page, "bookmarks-folder").tap();
   await page.locator(`[data-role="bookmark-folder"][data-folder="${id}"]`).tap();
   await expect(page).toHaveURL(new RegExp(`s=zalozky${id}(&|$)`));
   await expect(role(page, "bookmarks")).toHaveAttribute("data-state", "ready");
@@ -278,9 +279,8 @@ test("phone 390: a tap on a folder verse reads the folder from it; ‹ Záložky
   await expect(role(page, "bookmarks")).toHaveAttribute("data-state", "ready");
   await expect(role(page, "bookmarks-read")).toHaveCount(0);
   // Delete the top bookmark there; closing the sheet shows the folder without it.
-  await role(page, "bookmarks-choose").tap();
-  await page.locator('[data-role="bookmark-pick"]').first().tap();
-  await role(page, "bookmarks-delete").tap();
+  await role(page, "bookmarks-edit").tap();
+  await page.locator('[data-role="bookmark-delete"]').first().tap();
   await expect(page.locator('[data-role="bookmark-row"]')).toHaveCount(2);
   await page.goBack();
   await expect(page).not.toHaveURL(/[?&]s=/);

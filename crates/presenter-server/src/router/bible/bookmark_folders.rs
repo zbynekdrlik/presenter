@@ -1,6 +1,6 @@
 //! The study page's bookmark folders (#952): `GET|POST /bible/study/bookmark-folders`
-//! (the reader's folders in their order, each with its bookmark `count`; a new
-//! one at the end), `PUT /bible/study/bookmark-folders/{id}` (rename),
+//! (`folders` = the reader's folders in their order, each with its bookmark
+//! `count`, and the default one's `defaultCount`; a new one at the end), `PUT /bible/study/bookmark-folders/{id}` (rename),
 //! `POST /bible/study/bookmark-folders/delete` (`{id}`: the folder AND its
 //! bookmarks, one transaction) and `PUT /bible/study/bookmark-folders/order`
 //! (the whole list). JSON camelCase. The default folder "Kde som skončil" is no
@@ -51,6 +51,14 @@ impl From<BookmarkFolder> for FolderDto {
     }
 }
 
+/// The reader's folders and how many bookmarks sit in none of them.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct FoldersDto {
+    default_count: usize,
+    folders: Vec<FolderDto>,
+}
+
 #[derive(Debug, Deserialize)]
 struct NameBody {
     name: String,
@@ -70,12 +78,19 @@ struct IdsBody {
 async fn list_folders(
     State(state): State<AppState>,
     AccessEmail(owner): AccessEmail,
-) -> Result<Json<Vec<FolderDto>>, AppError> {
+) -> Result<Json<FoldersDto>, AppError> {
     let folders = state
         .list_study_bookmark_folders(owner.as_deref())
         .await
         .map_err(bookmark_error)?;
-    Ok(Json(folders.into_iter().map(FolderDto::from).collect()))
+    let default_count = state
+        .count_default_study_bookmarks(owner.as_deref())
+        .await
+        .map_err(bookmark_error)?;
+    Ok(Json(FoldersDto {
+        default_count,
+        folders: folders.into_iter().map(FolderDto::from).collect(),
+    }))
 }
 
 #[instrument(skip_all)]

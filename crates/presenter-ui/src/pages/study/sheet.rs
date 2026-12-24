@@ -19,10 +19,11 @@ pub(super) fn Sheet(
     /// The word sheet's `data-strongs`.
     #[prop(optional, into)]
     strongs: Option<Signal<String>>,
-    /// A control in the head beside ✕ (Záložky's "Vybrať", #951).
+    /// The head's own content in place of the title (Záložky's folder and its
+    /// buttons, #1110); the title still names the dialog.
     #[prop(optional, into)]
-    action: Option<ViewFn>,
-    /// A row fixed under the scrolling body (Záložky's "Zmazať (N)", #951).
+    head: Option<ViewFn>,
+    /// A row fixed under the scrolling body (Záložky's add button, #1110).
     #[prop(optional, into)]
     footer: Option<ViewFn>,
     children: Children,
@@ -56,8 +57,13 @@ pub(super) fn Sheet(
             aria-label=move || title.get()
         >
             <div class="study-sheet__head">
-                <h2 class="study-sheet__title">{move || title.get()}</h2>
-                {action.map(|action| action.run())}
+                {match head {
+                    Some(head) => head.run(),
+                    None => {
+                        view! { <h2 class="study-sheet__title">{move || title.get()}</h2> }
+                            .into_any()
+                    }
+                }}
                 <button
                     type="button"
                     class="study-icon"
@@ -69,7 +75,7 @@ pub(super) fn Sheet(
                 </button>
             </div>
             <div class="study-sheet__body">{children()}</div>
-            {footer.map(|footer| view! { <div class="study-sheet__foot">{footer.run()}</div> })}
+            {footer.map(|footer| footer.run())}
         </section>
     }
 }

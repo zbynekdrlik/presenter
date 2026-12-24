@@ -29,15 +29,14 @@ use tracing::instrument;
 use super::super::util::RepositoryError;
 use super::super::Repository;
 use super::study_bookmark_folders::ensure_folder;
+use super::study_bookmark_texts::add_texts;
 
 /// The refusal of an id that is not in the caller's list.
 pub const BOOKMARK_NOT_FOUND: &str = "Záložka neexistuje";
 
-/// The refusal of an order that is not the caller's whole list (another device
-/// added or deleted one meanwhile): 409, the page reloads.
-pub const BOOKMARK_ORDER_STALE: &str = "Záložky sa medzitým zmenili — skús znova";
-
-/// A place in a translation, as a bookmark keeps it.
+/// A place in a translation, as a bookmark keeps it: the verses `verse` to
+/// `verse_end` (the same for one verse), with the reader's own text of them
+/// (`None` = the Bible's).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BookmarkPlace {
     pub translation_code: String,
@@ -45,10 +44,13 @@ pub struct BookmarkPlace {
     pub book_name: String,
     pub chapter: u16,
     pub verse: u16,
+    pub verse_end: u16,
+    pub edited_text: Option<String>,
 }
 
 /// One stored bookmark. `position` orders the owner's list (ascending = older).
-/// `text` = the verse's text, read only by the list (else `None`).
+/// `text`, `text_translation` and the verses around are read with the Bible's text
+/// (`study_bookmark_texts.rs`), else `None`.
 #[derive(Debug, Clone, PartialEq, Eq, FromQueryResult)]
 pub struct StudyBookmarkRecord {
     pub id: i64,
@@ -61,10 +63,19 @@ pub struct StudyBookmarkRecord {
     pub book_name: String,
     pub chapter: i64,
     pub verse: i64,
+    /// The last verse of a passage; `None` = the one `verse` (#1110).
+    pub verse_end: Option<i64>,
+    /// The reader's own text of the place; `None` = the Bible's (#1110).
+    pub edited_text: Option<String>,
     pub position: i64,
     pub created_at: String,
     pub updated_at: String,
+    /// The Bible's text of the whole place, and the translation it is from.
     pub text: Option<String>,
+    pub text_translation: Option<String>,
+    /// The nearest verses that translation has before and after the place.
+    pub verse_before: Option<i64>,
+    pub verse_after: Option<i64>,
 }
 
 /// A deleted bookmark and its index in the list as it was (top-first): Späť
@@ -77,31 +88,21 @@ pub struct DeletedStudyBookmark {
 
 const COLUMNS: &str =
     "id, owner_email, folder_id, name, translation_code, book_code, book_name, chapter, \
-     verse, position, created_at, updated_at";
-
-/// The verse's text in translation `{t}` (a column or `?`), one passage, served
-/// by `idx_bible_passages_place` (translation, book code, chapter, verse start).
-fn verse_text(translation: &str) -> String {
-    format!(
-        "(SELECT p.content FROM bible_passages p WHERE p.translation_code = {translation} \
-         AND p.book_code = b.book_code AND p.chapter = b.chapter \
-         AND p.verse_start <= b.verse AND p.verse_end >= b.verse \
-         ORDER BY p.verse_start DESC LIMIT 1)"
-    )
-}
+     verse, verse_end, edited_text, position, created_at, updated_at, NULL AS text, \
+     NULL AS text_translation, NULL AS verse_before, NULL AS verse_after";
 
 pub(super) fn owner_value(owner: Option<&str>) -> Value {
     owner.map(str::to_string).into()
 }
 
-fn folder_value(folder: Option<i64>) -> Value {
+pub(super) fn folder_value(folder: Option<i64>) -> Value {
     folder.into()
 }
 
 impl Repository {
-    /// The owner's list, newest first, each row with its verse's text: the
-    /// bookmark's own translation, else `fallback_translation` (the main one;
-    /// the remote NLT has no text here). One query.
+    /// The owner's list, newest first, each row with the Bible's text of its
+    /// place: the bookmark's own translation, else `fallback_translation` (the
+    /// main one; the remote NLT has no text here).
     #[instrument(skip_all)]
     pub async fn list_study_bookmarks(
         &self,
@@ -110,24 +111,97 @@ impl Repository {
         fallback_translation: Option<&str>,
     ) -> anyhow::Result<Vec<StudyBookmarkRecord>> {
         ensure_folder(&self.db, owner, folder).await?;
-        let sql = format!(
-            "SELECT {COLUMNS}, COALESCE({}, {}) AS text FROM study_bookmarks b \
-             WHERE owner_email IS ? AND folder_id IS ? ORDER BY position DESC, id DESC",
-            verse_text("b.translation_code"),
-            verse_text("?"),
-        );
-        StudyBookmarkRecord::find_by_statement(Statement::from_sql_and_values(
+        let mut rows = StudyBookmarkRecord::find_by_statement(Statement::from_sql_and_values(
             self.db.get_database_backend(),
-            sql,
-            [
-                fallback_translation.map(str::to_string).into(),
-                owner_value(owner),
-                folder_value(folder),
-            ],
+            format!(
+                "SELECT {COLUMNS} FROM study_bookmarks \
+                 WHERE owner_email IS ? AND folder_id IS ? ORDER BY position DESC, id DESC"
+            ),
+            [owner_value(owner), folder_value(folder)],
         ))
         .all(&self.db)
         .await
-        .context("bookmark: list")
+        .context("bookmark: list")?;
+        add_texts(&self.db, &mut rows, fallback_translation).await?;
+        Ok(rows)
+    }
+
+    /// One bookmark of the owner's folder with the Bible's text of its place.
+    #[instrument(skip_all)]
+    pub async fn study_bookmark(
+        &self,
+        owner: Option<&str>,
+        folder: Option<i64>,
+        id: i64,
+        fallback_translation: Option<&str>,
+    ) -> anyhow::Result<StudyBookmarkRecord> {
+        let mut rows = [find_in(&self.db, owner, folder, id).await?];
+        add_texts(&self.db, &mut rows, fallback_translation).await?;
+        let [row] = rows;
+        Ok(row)
+    }
+
+    /// The reader's own text of a bookmark; `None` = the Bible's again.
+    #[instrument(skip_all)]
+    pub async fn set_study_bookmark_text(
+        &self,
+        owner: Option<&str>,
+        folder: Option<i64>,
+        id: i64,
+        text: Option<&str>,
+    ) -> anyhow::Result<()> {
+        let done = self
+            .db
+            .execute(Statement::from_sql_and_values(
+                self.db.get_database_backend(),
+                "UPDATE study_bookmarks SET edited_text = ?, updated_at = ? \
+                 WHERE id = ? AND owner_email IS ? AND folder_id IS ?",
+                [
+                    text.map(str::to_string).into(),
+                    Utc::now().to_rfc3339().into(),
+                    id.into(),
+                    owner_value(owner),
+                    folder_value(folder),
+                ],
+            ))
+            .await
+            .context("bookmark: text")?;
+        found(done.rows_affected())
+    }
+
+    /// Other verses for a bookmark (a passage made longer), with their name and
+    /// the reader's text of them.
+    #[instrument(skip_all)]
+    pub async fn set_study_bookmark_verses(
+        &self,
+        owner: Option<&str>,
+        folder: Option<i64>,
+        id: i64,
+        name: &str,
+        (verse, verse_end): (u16, u16),
+        text: Option<&str>,
+    ) -> anyhow::Result<()> {
+        let done = self
+            .db
+            .execute(Statement::from_sql_and_values(
+                self.db.get_database_backend(),
+                "UPDATE study_bookmarks SET name = ?, verse = ?, verse_end = ?, \
+                 edited_text = ?, updated_at = ? \
+                 WHERE id = ? AND owner_email IS ? AND folder_id IS ?",
+                [
+                    name.into(),
+                    i64::from(verse).into(),
+                    end_value(verse, verse_end),
+                    text.map(str::to_string).into(),
+                    Utc::now().to_rfc3339().into(),
+                    id.into(),
+                    owner_value(owner),
+                    folder_value(folder),
+                ],
+            ))
+            .await
+            .context("bookmark: verses")?;
+        found(done.rows_affected())
     }
 
     /// How many bookmarks the owner's folder holds (the limit check).
@@ -162,8 +236,8 @@ impl Repository {
             .execute(Statement::from_sql_and_values(
                 backend,
                 "INSERT INTO study_bookmarks (owner_email, folder_id, name, translation_code, \
-                 book_code, book_name, chapter, verse, position, created_at, updated_at) \
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, -1, ?, ?)",
+                 book_code, book_name, chapter, verse, verse_end, edited_text, position, \
+                 created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, -1, ?, ?)",
                 [
                     owner_value(owner),
                     folder_value(folder),
@@ -173,6 +247,8 @@ impl Repository {
                     place.book_name.clone().into(),
                     i64::from(place.chapter).into(),
                     i64::from(place.verse).into(),
+                    end_value(place.verse, place.verse_end),
+                    place.edited_text.clone().into(),
                     now.clone().into(),
                     now.into(),
                 ],
@@ -191,27 +267,6 @@ impl Repository {
         let row = find_in(&txn, owner, folder, id).await?;
         txn.commit().await.context("bookmark: commit")?;
         Ok(row)
-    }
-
-    /// The owner's list in a new order: `ids` top-first, the WHOLE list once
-    /// each. Any other set is a stale view of the list → `Conflict` (409).
-    #[instrument(skip_all)]
-    pub async fn reorder_study_bookmarks(
-        &self,
-        owner: Option<&str>,
-        folder: Option<i64>,
-        ids: &[i64],
-    ) -> anyhow::Result<()> {
-        let txn = self.db.begin().await.context("bookmark: begin")?;
-        ensure_folder(&txn, owner, folder).await?;
-        let held: HashSet<i64> = ids_in(&txn, owner, folder).await?.into_iter().collect();
-        let asked: HashSet<i64> = ids.iter().copied().collect();
-        if asked.len() != ids.len() || asked != held {
-            return Err(RepositoryError::Conflict(BOOKMARK_ORDER_STALE).into());
-        }
-        renumber(&txn, ids).await?;
-        txn.commit().await.context("bookmark: commit")?;
-        Ok(())
     }
 
     /// Delete some of the owner's bookmarks in ONE transaction; answers each with
@@ -256,6 +311,19 @@ impl Repository {
     }
 }
 
+/// One verse is stored without an end, as every bookmark before #1110.
+fn end_value(verse: u16, verse_end: u16) -> Value {
+    (verse_end > verse).then_some(i64::from(verse_end)).into()
+}
+
+/// A write that met no row is another list's bookmark or none at all.
+fn found(rows: u64) -> anyhow::Result<()> {
+    if rows == 0 {
+        return Err(RepositoryError::NotFound(BOOKMARK_NOT_FOUND).into());
+    }
+    Ok(())
+}
+
 /// The ids of the owner's folder, top-first.
 async fn ids_in(
     db: &impl ConnectionTrait,
@@ -287,7 +355,7 @@ async fn find_in(
     let row = StudyBookmarkRecord::find_by_statement(Statement::from_sql_and_values(
         db.get_database_backend(),
         format!(
-            "SELECT {COLUMNS}, NULL AS text FROM study_bookmarks \
+            "SELECT {COLUMNS} FROM study_bookmarks \
              WHERE id = ? AND owner_email IS ? AND folder_id IS ?"
         ),
         [id.into(), owner_value(owner), folder_value(folder)],
@@ -318,6 +386,7 @@ async fn renumber(txn: &DatabaseTransaction, ids: &[i64]) -> anyhow::Result<()> 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use presenter_core::bible::running_text::Side;
     use presenter_core::bible::BibleIngestionBatch;
     use presenter_core::{BiblePassage, BibleReference, BibleTranslation};
 
@@ -328,6 +397,8 @@ mod tests {
             book_name: "Hebrejom".to_string(),
             chapter,
             verse,
+            verse_end: verse,
+            edited_text: None,
         }
     }
 
@@ -472,7 +543,7 @@ mod tests {
             .await
             .unwrap()
             .is_empty());
-        // Another owner's id is not found, and not reorderable.
+        // Another owner's id is not found.
         let err = repo
             .delete_study_bookmarks(Some("other@example.org"), None, &[kept])
             .await
@@ -481,14 +552,6 @@ mod tests {
             err.downcast_ref::<RepositoryError>(),
             Some(RepositoryError::NotFound(BOOKMARK_NOT_FOUND))
         ));
-        let err = repo
-            .reorder_study_bookmarks(None, None, &[kept])
-            .await
-            .unwrap_err();
-        assert!(matches!(
-            err.downcast_ref::<RepositoryError>(),
-            Some(RepositoryError::Conflict(BOOKMARK_ORDER_STALE))
-        ));
         assert_eq!(
             names(&repo.list_study_bookmarks(mine, None, None).await.unwrap()),
             vec!["Moja"]
@@ -496,35 +559,94 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_reorder_takes_the_whole_list_top_first_or_nothing() {
+    async fn a_passage_reads_every_verse_and_keeps_the_readers_text() {
         let repo = repo().await;
-        let a = add(&repo, None, "A").await;
-        let b = add(&repo, None, "B").await;
-        let c = add(&repo, None, "C").await;
-        repo.reorder_study_bookmarks(None, None, &[a, c, b])
+        seed(&repo, "slk-seb", "seb").await;
+        let whole = BookmarkPlace {
+            verse_end: 3,
+            ..place("HEB", 11, 1)
+        };
+        let id = repo
+            .insert_study_bookmark(None, None, "x", &whole, None)
+            .await
+            .unwrap()
+            .id;
+        let read = || async { repo.study_bookmark(None, None, id, None).await.unwrap() };
+        let row = read().await;
+        // Verses 2-3 are one passage in this translation: one line.
+        assert_eq!(row.text.as_deref(), Some("1 seb 1\n2 seb 2"));
+        assert_eq!(row.text_translation.as_deref(), Some("slk-seb"));
+        assert_eq!(
+            (row.verse_end, row.verse_before, row.verse_after),
+            (Some(3), None, None)
+        );
+        assert_eq!(row.edited_text, None);
+
+        repo.set_study_bookmark_text(None, None, id, Some("1 moje"))
             .await
             .unwrap();
+        assert_eq!(read().await.edited_text.as_deref(), Some("1 moje"));
+        repo.set_study_bookmark_verses(None, None, id, "y", (1, 1), None)
+            .await
+            .unwrap();
+        let row = read().await;
+        assert_eq!((row.verse_end, row.edited_text), (None, None));
         assert_eq!(
-            names(&repo.list_study_bookmarks(None, None, None).await.unwrap()),
-            vec!["A", "C", "B"]
+            (row.name.as_str(), row.text.as_deref()),
+            ("y", Some("seb 1"))
         );
-        for stale in [vec![a, b], vec![a, b, c, c], vec![a, b, 999], vec![]] {
-            let err = repo
-                .reorder_study_bookmarks(None, None, &stale)
+    }
+
+    #[tokio::test]
+    async fn the_verses_around_are_the_nearest_the_translation_has() {
+        let repo = repo().await;
+        seed(&repo, "slk-seb", "seb").await;
+        // Verse 1, then 2-3 kept as one passage; with verse 1 moved to 5 the
+        // chapter has no verses 1 and 4.
+        repo.db
+            .execute_unprepared(
+                "UPDATE bible_passages SET verse_start = 5, verse_end = 5 \
+                 WHERE chapter = 11 AND verse_start = 1",
+            )
+            .await
+            .unwrap();
+        let id = repo
+            .insert_study_bookmark(None, None, "x", &place("HEB", 11, 2), None)
+            .await
+            .unwrap()
+            .id;
+        let row = repo.study_bookmark(None, None, id, None).await.unwrap();
+        // The stored row reaches on to verse 3.
+        assert_eq!((row.verse_before, row.verse_after), (None, Some(3)));
+        let next = |verses, side| repo.neighbour_verse("slk-seb", ("HEB", 11), verses, side);
+        let found = next((2, 2), Side::After).await.unwrap().unwrap();
+        assert_eq!((found.verse_start, found.verse_end), (2, 3));
+        let found = next((2, 3), Side::After).await.unwrap().unwrap();
+        assert_eq!((found.verse_start, found.verse_end), (5, 5));
+        let found = next((5, 5), Side::Before).await.unwrap().unwrap();
+        assert_eq!((found.verse_start, found.verse_end), (2, 3));
+        assert_eq!(next((5, 5), Side::After).await.unwrap(), None);
+        assert_eq!(next((2, 3), Side::Before).await.unwrap(), None);
+    }
+
+    #[tokio::test]
+    async fn another_lists_bookmark_takes_no_text_and_no_verses() {
+        let repo = repo().await;
+        let id = add(&repo, Some("preacher@example.org"), "Moja").await;
+        for err in [
+            repo.set_study_bookmark_text(None, None, id, Some("x"))
                 .await
-                .unwrap_err();
-            assert!(
-                matches!(
-                    err.downcast_ref::<RepositoryError>(),
-                    Some(RepositoryError::Conflict(BOOKMARK_ORDER_STALE))
-                ),
-                "{stale:?}"
-            );
+                .unwrap_err(),
+            repo.set_study_bookmark_verses(None, None, id, "x", (1, 2), None)
+                .await
+                .unwrap_err(),
+            repo.study_bookmark(None, None, id, None).await.unwrap_err(),
+        ] {
+            assert!(matches!(
+                err.downcast_ref::<RepositoryError>(),
+                Some(RepositoryError::NotFound(BOOKMARK_NOT_FOUND))
+            ));
         }
-        assert_eq!(
-            names(&repo.list_study_bookmarks(None, None, None).await.unwrap()),
-            vec!["A", "C", "B"]
-        );
     }
 
     #[tokio::test]

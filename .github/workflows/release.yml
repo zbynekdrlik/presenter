@@ -185,7 +185,8 @@ jobs:
       # #469: PP is GPU-less (no working VA-API), vah264enc is legitimately absent.
       vaapi_required: false
       # #915: PP's Access app 68322373 (prpp.newlevel.media).
-      access_aud: d1ae757988a1592984b19685b43280e95e2b111dd025ee360ebdbb8f6c4352c7
+      # #1114: then the app of the study's own address (bibliapp.newlevel.media).
+      access_aud: d1ae757988a1592984b19685b43280e95e2b111dd025ee360ebdbb8f6c4352c7,6b209bfae8a3d90ec8e34fc401f54f4f4131d7ca04b28d06922351627f331309
       # #999: the guest-only listener (a public guest tunnel must point here, never at :80) and the
       # guests' public hostname (QR page only), a repository variable — unset = port only.
       guest_port: "8099"

@@ -43,6 +43,7 @@ mod m20261209_000002_android_stage_announce;
 mod m20261214_000001_create_talk_summaries;
 mod m20261217_000001_create_place_stories;
 mod m20261222_000001_create_place_questions;
+mod m20261223_000001_study_bookmark_passages;
 
 pub struct Migrator;
 
@@ -90,6 +91,7 @@ impl MigratorTrait for Migrator {
             Box::new(m20261214_000001_create_talk_summaries::Migration),
             Box::new(m20261217_000001_create_place_stories::Migration),
             Box::new(m20261222_000001_create_place_questions::Migration),
+            Box::new(m20261223_000001_study_bookmark_passages::Migration),
         ]
     }
 }

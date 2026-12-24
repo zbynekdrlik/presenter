@@ -1,7 +1,7 @@
-//! The pure half of the study page's bookmarks (#915, #951): what a row says,
-//! the name a new bookmark is given, which verse the Záložky sheet's add button
-//! keeps (#996), and the words of the bulk delete. No `web_sys` here, host-tested with
-//! `cargo test --lib`.
+//! The pure half of the study page's bookmarks (#915, #951, #1110): what a row
+//! says, the name a new bookmark is given, which verses the Záložky sheet's add
+//! button keeps (#996), and which folder the sheet opens on. No `web_sys` here,
+//! host-tested with `cargo test --lib`.
 
 use presenter_core::bible::reading_plan::{BoundPassage, PassageChapter};
 use presenter_core::bible::sermon::translation_short_code;
@@ -11,16 +11,36 @@ use crate::api::bookmarks::Bookmark;
 use crate::state::study::{StudyRoute, StudyView};
 
 /// The default folder (#952): the bookmarks with no folder, the list #915/#951
-/// always had. The Záložky sheet opens on it (#996: its add button saves into
-/// the folder shown).
+/// always had. The Záložky sheet opens on it once no other folder was used for
+/// [`FOLDER_KEPT_MS`].
 pub const DEFAULT_FOLDER_NAME: &str = "Kde som skončil";
 
-/// The Záložky sheet's add button (#996): `Pridať Hebrejom 11:4`, or a plain
-/// "Pridať miesto" while there is no place to add.
+/// How long the sheet opens again on the folder last used (#1110, owner
+/// 23.12.2026): 4 hours from its last use, then on the default one.
+pub const FOLDER_KEPT_MS: f64 = 4.0 * 60.0 * 60.0 * 1000.0;
+
+/// The folder last used and when, as the browser keeps it: `<id or ->|<ms>`.
+pub fn used_folder(folder: Option<i64>, now_ms: f64) -> String {
+    match folder {
+        Some(id) => format!("{id}|{now_ms:.0}"),
+        None => format!("-|{now_ms:.0}"),
+    }
+}
+
+/// The folder the sheet opens on; `None` = the default one.
+pub fn folder_to_open(stored: Option<&str>, now_ms: f64) -> Option<i64> {
+    let (id, used_ms) = stored?.split_once('|')?;
+    let age = now_ms - used_ms.parse::<f64>().ok()?;
+    // A clock set back leaves a time ahead of now: that is no old use.
+    (age < FOLDER_KEPT_MS).then(|| id.parse().ok()).flatten()
+}
+
+/// The Záložky sheet's add button (#996): `+ Pridať Hebrejom 11:4`, or a plain
+/// "+ Pridať miesto" while there is no place to add.
 pub fn add_label(place: Option<&str>) -> String {
     match place {
-        Some(place) => format!("Pridať {place}"),
-        None => "Pridať miesto".to_string(),
+        Some(place) => format!("+ Pridať {place}"),
+        None => "+ Pridať miesto".to_string(),
     }
 }
 
@@ -61,9 +81,36 @@ pub fn folder_gone(folder: Option<i64>, held: &[i64]) -> bool {
 }
 
 /// A new bookmark's stored name and a row's label: the place, `Hebrejom 11:4`
-/// (#951: the label IS the place, nothing is renamed).
-pub fn offered_name(book: &str, chapter: u16, verse: u16) -> String {
-    format!("{book} {chapter}:{verse}")
+/// or `Hebrejom 11:4–6` (#951: the label IS the place, nothing is renamed).
+pub fn offered_name(book: &str, chapter: u16, (verse, verse_end): (u16, u16)) -> String {
+    if verse_end > verse {
+        format!("{book} {chapter}:{verse}\u{2013}{verse_end}")
+    } else {
+        format!("{book} {chapter}:{verse}")
+    }
+}
+
+/// A bookmark's label.
+pub fn label(bookmark: &Bookmark) -> String {
+    offered_name(&bookmark.book, bookmark.chapter, bookmark.verses())
+}
+
+/// The small tag after a row's place: its translation, and the one the text is
+/// really from when that is another (the NLT has no text on the server).
+pub fn row_tag(bookmark: &Bookmark) -> String {
+    let own = translation_tag(&bookmark.translation);
+    match bookmark.text_translation.as_deref() {
+        Some(from) if from != bookmark.translation => {
+            format!("{own} \u{b7} text {}", translation_tag(from))
+        }
+        _ => own,
+    }
+}
+
+/// The reader's text as it is kept: `None` once it is the Bible's again, or
+/// blank.
+pub fn own_text(typed: &str, bible: Option<&str>) -> Option<String> {
+    (!typed.trim().is_empty() && Some(typed) != bible).then(|| typed.to_string())
 }
 
 /// The small translation tag after a row's place: `SEB`.
@@ -71,57 +118,16 @@ pub fn translation_tag(translation: &str) -> String {
     translation_short_code(translation).to_string()
 }
 
-/// The one delete button of the selection (#951): `Zmazať (2)`.
-pub fn delete_label(count: usize) -> String {
-    format!("Zmazať ({count})")
-}
-
-/// The toast after a delete, in Slovak number agreement.
-pub fn deleted_notice(count: usize) -> String {
-    match count {
-        1 => "Zmazaná 1 záložka".to_string(),
-        2..=4 => format!("Zmazané {count} záložky"),
-        _ => format!("Zmazaných {count} záložiek"),
-    }
-}
-
-/// The chosen ids in the list's order, without one that is no longer listed
-/// (deleted on another device and reloaded).
-pub fn chosen_in_order(listed: &[i64], chosen: &[i64]) -> Vec<i64> {
-    listed
-        .iter()
-        .copied()
-        .filter(|id| chosen.contains(id))
-        .collect()
-}
-
-/// A tap on a row while choosing: in if it was out, out if it was in.
-pub fn toggle_chosen(chosen: &mut Vec<i64>, id: i64) {
-    if let Some(at) = chosen.iter().position(|held| *held == id) {
-        chosen.remove(at);
-    } else {
-        chosen.push(id);
-    }
-}
-
-/// Späť puts deleted rows back in ascending index order: each index is a place
-/// in the list as it was, so inserting the lower ones first lands every row
-/// exactly where it stood.
-pub fn restore_order<T>(mut deleted: Vec<(T, usize)>) -> Vec<(T, usize)> {
-    deleted.sort_by_key(|(_, index)| *index);
-    deleted
-}
-
-/// The verse being read, as a bookmark keeps it.
+/// The verses being read, as a bookmark keeps them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReadingPlace {
     pub translation: String,
     pub book: String,
     pub chapter: u16,
-    pub verse: u16,
+    pub verses: (u16, u16),
 }
 
-/// The verse being read: in the reader the first selected verse, else the
+/// The verses being read: in the reader the selected ones, else the
 /// verse at the top of the screen, else the chapter's first; in compare its
 /// verse. Elsewhere (a search, a sermon) there is no place.
 pub fn reading_place(
@@ -130,50 +136,48 @@ pub fn reading_place(
     in_view: Option<u16>,
 ) -> Option<ReadingPlace> {
     let translation = translation?.to_string();
-    let (book, chapter, verse) = match &route.view {
+    let (book, chapter, verses) = match &route.view {
         StudyView::Reader { book, chapter } => {
-            let verse = route
-                .verses
-                .map(|(first, _)| first)
-                .or(in_view)
-                .unwrap_or(1);
-            (book, *chapter, verse)
+            let one = in_view.unwrap_or(1);
+            (book, *chapter, route.verses.unwrap_or((one, one)))
         }
         StudyView::Compare {
             book,
             chapter,
             verse,
             ..
-        } => (book, *chapter, *verse),
+        } => (book, *chapter, (*verse, *verse)),
         _ => return None,
     };
     Some(ReadingPlace {
         translation,
         book: book.clone(),
         chapter,
-        verse,
+        verses,
     })
 }
 
-/// Where a bookmark opens: the reader at its verse, highlighted.
-pub fn open_route(translation: &str, book: &str, chapter: u16, verse: u16) -> StudyRoute {
-    StudyRoute::reader(translation, book, chapter).with_verses(Some((verse, verse)))
+/// Where a bookmark opens: the reader at its verses, highlighted.
+pub fn open_route(bookmark: &Bookmark) -> StudyRoute {
+    StudyRoute::reader(&bookmark.translation, &bookmark.book_code, bookmark.chapter)
+        .with_verses(Some(bookmark.verses()))
 }
 
 /// A folder read like a plan day (#1070): one passage per bookmark, in the
 /// folder's own order (top-first, as the sheet shows it), headed by its place
-/// ("Hebrejom 11:4"), its one verse in its own translation.
+/// ("Hebrejom 11:4–6"), its verses in its own translation (the Bible's text:
+/// the reader's own one is for the sheet).
 pub fn folder_passages(bookmarks: &[Bookmark]) -> Vec<BoundPassage> {
     bookmarks
         .iter()
         .map(|bookmark| BoundPassage {
-            label: offered_name(&bookmark.book, bookmark.chapter, bookmark.verse),
+            label: label(bookmark),
             translation: Some(bookmark.translation.clone()),
             book_code: Some(bookmark.book_code.clone()),
             chapters: vec![PassageChapter {
                 chapter: bookmark.chapter,
                 verse_start: bookmark.verse,
-                verse_end: bookmark.verse,
+                verse_end: bookmark.verse_end,
             }],
         })
         .collect()
@@ -189,12 +193,15 @@ pub fn folder_key_family(folder: Option<i64>) -> String {
 }
 
 /// Names the folder AS READ being read aloud (the playlist's key): its family
-/// followed by the bookmark ids in order, so a folder changed in the sheet (a
-/// delete, a move) is another list and an older reading never marks the new
-/// one.
-pub fn folder_reading_key(folder: Option<i64>, ids: &[i64]) -> String {
-    let ids: Vec<String> = ids.iter().map(i64::to_string).collect();
-    format!("{}{}", folder_key_family(folder), ids.join(","))
+/// followed by the bookmark ids and verses in order, so a folder changed in the
+/// sheet (a delete, one more verse) is another list and an older reading never
+/// marks the new one.
+pub fn folder_reading_key(folder: Option<i64>, bookmarks: &[Bookmark]) -> String {
+    let places: Vec<String> = bookmarks
+        .iter()
+        .map(|b| format!("{}.{}-{}", b.id, b.verse, b.verse_end))
+        .collect();
+    format!("{}{}", folder_key_family(folder), places.join(","))
 }
 
 /// The folder view's title: the folder's name, the default folder's own.
@@ -229,7 +236,12 @@ mod tests {
             book: book.to_string(),
             chapter,
             verse,
+            verse_end: verse,
             text: None,
+            text_translation: None,
+            verse_before: None,
+            verse_after: None,
+            edited: None,
         }
     }
 
@@ -237,12 +249,15 @@ mod tests {
     fn a_folder_reads_its_bookmarks_in_order_one_verse_each() {
         let rows = [
             bookmark(7, "slk-seb", "Hebrejom", 11, 4),
-            bookmark(3, "eng-kjv", "Hebrews", 11, 1),
+            Bookmark {
+                verse_end: 3,
+                ..bookmark(3, "eng-kjv", "Hebrews", 11, 1)
+            },
         ];
         let passages = folder_passages(&rows);
         assert_eq!(passages.len(), 2);
         assert_eq!(passages[0].label, "Hebrejom 11:4");
-        assert_eq!(passages[1].label, "Hebrews 11:1");
+        assert_eq!(passages[1].label, "Hebrews 11:1–3");
         assert_eq!(passages[1].translation.as_deref(), Some("eng-kjv"));
         assert_eq!(passages[0].book_code.as_deref(), Some("HEB"));
         let range = passages[0].chapters[0];
@@ -256,22 +271,26 @@ mod tests {
                 .iter()
                 .map(|item| (item.passage, item.from, item.to))
                 .collect::<Vec<_>>(),
-            [(0, 4, 4), (1, 1, 1)]
+            [(0, 4, 4), (1, 1, 3)]
         );
         assert!(folder_passages(&[]).is_empty());
     }
 
     #[test]
     fn the_folder_view_words() {
-        assert_eq!(folder_reading_key(Some(5), &[9, 2]), "folder:5:9,2");
-        assert_eq!(folder_reading_key(None, &[3]), "folder:-:3");
-        assert!(folder_reading_key(Some(5), &[9]).starts_with(&folder_key_family(Some(5))));
+        let row = |id| bookmark(id, "slk-seb", "Hebrejom", 11, 4);
+        let longer = Bookmark {
+            verse_end: 6,
+            ..row(9)
+        };
+        let key = folder_reading_key(Some(5), &[row(9), row(2)]);
+        assert_eq!(key, "folder:5:9.4-4,2.4-4");
+        assert_eq!(folder_reading_key(None, &[row(3)]), "folder:-:3.4-4");
+        assert!(key.starts_with(&folder_key_family(Some(5))));
         // Folder 55's keys are not folder 5's.
-        assert!(!folder_reading_key(Some(55), &[9]).starts_with(&folder_key_family(Some(5))));
-        assert_ne!(
-            folder_reading_key(Some(5), &[9, 2]),
-            folder_reading_key(Some(5), &[2, 9])
-        );
+        assert!(!folder_reading_key(Some(55), &[row(9)]).starts_with(&folder_key_family(Some(5))));
+        assert_ne!(key, folder_reading_key(Some(5), &[row(2), row(9)]));
+        assert_ne!(key, folder_reading_key(Some(5), &[longer, row(2)]));
         assert_eq!(folder_title(None, Some("x")), DEFAULT_FOLDER_NAME);
         assert_eq!(folder_title(Some(5), Some("Zdravie")), "Zdravie");
         assert_eq!(folder_title(Some(5), None), "Priečinok");
@@ -283,8 +302,8 @@ mod tests {
 
     #[test]
     fn the_add_button_names_the_place_or_waits() {
-        assert_eq!(add_label(Some("Hebrejom 11:4")), "Pridať Hebrejom 11:4");
-        assert_eq!(add_label(None), "Pridať miesto");
+        assert_eq!(add_label(Some("Hebrejom 11:4")), "+ Pridať Hebrejom 11:4");
+        assert_eq!(add_label(None), "+ Pridať miesto");
         assert_eq!(add_disabled_reason(true), "Kapitola sa ešte načítava…");
         assert_eq!(
             add_disabled_reason(false),
@@ -342,54 +361,57 @@ mod tests {
 
     #[test]
     fn a_row_names_the_place_and_tags_the_translation() {
-        assert_eq!(offered_name("Hebrejom", 11, 4), "Hebrejom 11:4");
+        assert_eq!(offered_name("Hebrejom", 11, (4, 4)), "Hebrejom 11:4");
         assert_eq!(translation_tag("slk-seb"), "SEB");
         assert_eq!(translation_tag("eng-kjv"), "KJV");
+        assert_eq!(offered_name("Žalm", 103, (2, 4)), "Žalm 103:2–4");
+        let mut nlt = bookmark(1, "eng-nlt", "Hebrews", 11, 4);
+        assert_eq!(row_tag(&nlt), "NLT");
+        nlt.text_translation = Some("slk-seb".to_string());
+        assert_eq!(row_tag(&nlt), "NLT · text SEB");
     }
 
     #[test]
-    fn the_delete_words_agree_with_the_count() {
-        assert_eq!(delete_label(0), "Zmazať (0)");
-        assert_eq!(delete_label(3), "Zmazať (3)");
-        assert_eq!(deleted_notice(1), "Zmazaná 1 záložka");
-        assert_eq!(deleted_notice(2), "Zmazané 2 záložky");
-        assert_eq!(deleted_notice(4), "Zmazané 4 záložky");
-        assert_eq!(deleted_notice(5), "Zmazaných 5 záložiek");
-        assert_eq!(deleted_notice(12), "Zmazaných 12 záložiek");
+    fn the_sheet_opens_on_the_folder_used_in_the_last_four_hours() {
+        let used = used_folder(Some(7), 1_000.0);
+        assert_eq!(folder_to_open(Some(&used), 2_000.0), Some(7));
+        assert_eq!(folder_to_open(Some(&used), 999.0 + FOLDER_KEPT_MS), Some(7));
+        assert_eq!(folder_to_open(Some(&used), 1_000.0 + FOLDER_KEPT_MS), None);
+        assert_eq!(
+            folder_to_open(Some(&used_folder(None, 1_000.0)), 2_000.0),
+            None
+        );
+        for broken in [None, Some(""), Some("7"), Some("x|1"), Some("7|x")] {
+            assert_eq!(folder_to_open(broken, 2.0), None, "{broken:?}");
+        }
     }
 
     #[test]
-    fn choosing_toggles_and_keeps_the_list_order() {
-        let mut chosen = Vec::new();
-        toggle_chosen(&mut chosen, 7);
-        toggle_chosen(&mut chosen, 3);
-        toggle_chosen(&mut chosen, 9);
-        toggle_chosen(&mut chosen, 7);
-        assert_eq!(chosen, vec![3, 9]);
-        // 9 was deleted elsewhere and the list reloaded.
-        assert_eq!(chosen_in_order(&[1, 3, 5], &chosen), vec![3]);
-        assert_eq!(chosen_in_order(&[9, 1, 3], &chosen), vec![9, 3]);
+    fn a_text_that_is_the_bibles_again_is_nobodys_own() {
+        assert_eq!(own_text("moje", Some("Biblia")), Some("moje".to_string()));
+        assert_eq!(own_text("Biblia", Some("Biblia")), None);
+        assert_eq!(own_text(" \n", Some("Biblia")), None);
     }
 
     #[test]
-    fn spat_restores_lowest_index_first() {
-        let back = restore_order(vec![("e", 4), ("a", 0), ("c", 2)]);
-        assert_eq!(back, vec![("a", 0), ("c", 2), ("e", 4)]);
-    }
-
-    #[test]
-    fn the_reader_moves_a_bookmark_to_the_selection_then_the_view_then_verse_one() {
+    fn a_bookmark_takes_the_selection_then_the_view_then_verse_one() {
         let reader = StudyRoute::reader("slk-seb", "HEB", 11);
         let selected = reader.clone().with_verses(Some((4, 6)));
         let place = |route: &StudyRoute, in_view| {
-            reading_place(route, Some("slk-seb"), in_view).map(|p| (p.book, p.chapter, p.verse))
+            reading_place(route, Some("slk-seb"), in_view).map(|p| (p.book, p.chapter, p.verses))
         };
-        assert_eq!(place(&selected, Some(9)), Some(("HEB".to_string(), 11, 4)));
-        assert_eq!(place(&reader, Some(9)), Some(("HEB".to_string(), 11, 9)));
-        assert_eq!(place(&reader, None), Some(("HEB".to_string(), 11, 1)));
+        assert_eq!(
+            place(&selected, Some(9)),
+            Some(("HEB".to_string(), 11, (4, 6)))
+        );
+        assert_eq!(
+            place(&reader, Some(9)),
+            Some(("HEB".to_string(), 11, (9, 9)))
+        );
+        assert_eq!(place(&reader, None), Some(("HEB".to_string(), 11, (1, 1))));
         // The sheet over the reader does not change the place.
         let over = reader.with_sheet(Some(StudySheet::Bookmarks(None)));
-        assert_eq!(place(&over, Some(2)), Some(("HEB".to_string(), 11, 2)));
+        assert_eq!(place(&over, Some(2)), Some(("HEB".to_string(), 11, (2, 2))));
     }
 
     #[test]
@@ -402,7 +424,7 @@ mod tests {
                 translation: "slk-seb".to_string(),
                 book: "ROM".to_string(),
                 chapter: 8,
-                verse: 28,
+                verses: (28, 28),
             }
         );
         let search = StudyRoute::search("slk-seb", "viera");
@@ -416,9 +438,15 @@ mod tests {
     }
 
     #[test]
-    fn a_bookmark_opens_the_reader_with_its_verse_selected() {
-        let route = open_route("slk-seb", "HEB", 11, 4);
+    fn a_bookmark_opens_the_reader_with_its_verses_selected() {
+        let mut row = bookmark(1, "slk-seb", "Hebrejom", 11, 4);
+        let route = open_route(&row);
         assert_eq!(route.to_url(), "/ui/study?t=slk-seb&p=HEB.11&v=4");
+        row.verse_end = 6;
+        assert_eq!(
+            open_route(&row).to_url(),
+            "/ui/study?t=slk-seb&p=HEB.11&v=4-6"
+        );
         assert_eq!(route.sheet, None);
     }
 

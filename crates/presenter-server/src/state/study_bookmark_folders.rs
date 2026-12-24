@@ -73,6 +73,14 @@ impl AppState {
             .collect())
     }
 
+    /// How many bookmarks the default folder holds.
+    pub(crate) async fn count_default_study_bookmarks(
+        &self,
+        owner: Option<&str>,
+    ) -> anyhow::Result<usize> {
+        self.repository.count_study_bookmarks(owner, None).await
+    }
+
     /// A new folder at the end of the reader's list.
     pub(crate) async fn create_study_bookmark_folder(
         &self,
@@ -197,6 +205,8 @@ mod tests {
             book_code: "HEB".to_string(),
             chapter: 11,
             verse,
+            verse_end: None,
+            edited: None,
         }
     }
 

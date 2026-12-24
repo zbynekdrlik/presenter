@@ -125,7 +125,7 @@ test("a bookmark saved at home is on the same phone at church, and nobody else's
   await verse(home.page, 3).locator(".study-verse__text").tap();
   await home.page.locator('[data-role="study-bookmarks"]').tap();
   const add = home.page.locator('[data-role="bookmarks"] [data-role="bookmarks-add"]');
-  await expect(add).toHaveText(`Pridať ${name}`);
+  await expect(add).toHaveText(`+ Pridať ${name}`);
   await add.tap();
   await expect(home.page.locator('[data-role="study-notice"]')).toContainText(`Záložka pridaná: ${name}`);
 
@@ -159,11 +159,10 @@ test("a bookmark saved at home is on the same phone at church, and nobody else's
   expect(forged).toEqual({ email: null });
   await finish(other);
 
-  // Clean up at church: the preacher deletes it from his own list (#951: Vybrať → Zmazať (1)).
-  await sheet(church.page).locator('[data-role="bookmarks-choose"]').tap();
-  await bookmark(church.page, name).locator('[data-role="bookmark-pick"]').tap();
-  await sheet(church.page).locator('[data-role="bookmarks-delete"]').tap();
+  // Clean up at church: the preacher deletes it from his own list (#1110: Upraviť, the bin).
+  await sheet(church.page).locator('[data-role="bookmarks-edit"]').tap();
+  await bookmark(church.page, name).locator('[data-role="bookmark-delete"]').tap();
   await expect(bookmark(church.page, name)).toHaveCount(0);
-  await expect(church.page.locator('[data-role="study-notice"]')).toContainText("Zmazaná 1 záložka");
+  await expect(church.page.locator('[data-role="study-notice"]')).toContainText(`Zmazané: ${name}`);
   await finish(church);
 });

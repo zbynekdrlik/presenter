@@ -1,7 +1,8 @@
 //! The study page's bookmarks (#915, #951): `GET|POST /bible/study/bookmarks`
-//! (the list newest first, each row with its verse's `text`),
-//! `PUT /bible/study/bookmarks/order` (the whole list, top-first) and
-//! `POST /bible/study/bookmarks/delete` (the chosen ones at once). JSON camelCase. The list is the
+//! (the list newest first, each row with the Bible's `text` of its place and
+//! the reader's own `edited` one), `PUT /bible/study/bookmarks/text` (that
+//! text, #1110), `POST /bible/study/bookmarks/extend` (one more verse before or
+//! after) and `POST /bible/study/bookmarks/delete`. JSON camelCase. The list is the
 //! caller's: the reader's e-mail (`AccessEmail`: a verified Access login or a
 //! remembered device), nobody = the shared list. An id of another list answers 404, never its row.
 //!
@@ -14,6 +15,7 @@ use axum::extract::{Query, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
+use presenter_core::bible::running_text::Side;
 use serde::{Deserialize, Serialize};
 use tracing::instrument;
 
@@ -29,7 +31,8 @@ pub(crate) fn routes() -> Router<AppState> {
             "/bible/study/bookmarks",
             get(list_bookmarks).post(create_bookmark),
         )
-        .route("/bible/study/bookmarks/order", put(reorder_bookmarks))
+        .route("/bible/study/bookmarks/text", put(set_text))
+        .route("/bible/study/bookmarks/extend", post(extend_bookmark))
         .route("/bible/study/bookmarks/delete", post(delete_bookmarks))
 }
 
@@ -44,10 +47,18 @@ struct BookmarkDto {
     book: String,
     chapter: u16,
     verse: u16,
+    verse_end: u16,
     updated_at: String,
-    /// The start of the verse's text: the bookmark's translation, else the
-    /// main one; `null` outside the list or when neither has the verse.
+    /// The Bible's text of the place: the bookmark's translation, else the main
+    /// one (`textTranslation` says which); `null` in the answer of an add or a
+    /// delete, or when neither has the place.
     text: Option<String>,
+    text_translation: Option<String>,
+    /// The nearest verses that translation has before and after the place.
+    verse_before: Option<u16>,
+    verse_after: Option<u16>,
+    /// The text as the reader rewrote it; `null` = the Bible's.
+    edited: Option<String>,
 }
 
 impl From<StudyBookmark> for BookmarkDto {
@@ -60,8 +71,13 @@ impl From<StudyBookmark> for BookmarkDto {
             book: bookmark.book,
             chapter: bookmark.chapter,
             verse: bookmark.verse,
+            verse_end: bookmark.verse_end,
             updated_at: bookmark.updated_at,
             text: bookmark.text,
+            text_translation: bookmark.text_translation,
+            verse_before: bookmark.verse_before,
+            verse_after: bookmark.verse_after,
+            edited: bookmark.edited,
         }
     }
 }
@@ -96,6 +112,10 @@ struct PlaceBody {
     book_code: String,
     chapter: u16,
     verse: u16,
+    #[serde(default)]
+    verse_end: Option<u16>,
+    #[serde(default)]
+    edited: Option<String>,
 }
 
 impl From<PlaceBody> for PlaceRequest {
@@ -105,6 +125,8 @@ impl From<PlaceBody> for PlaceRequest {
             book_code: body.book_code,
             chapter: body.chapter,
             verse: body.verse,
+            verse_end: body.verse_end,
+            edited: body.edited,
         }
     }
 }
@@ -117,6 +139,32 @@ struct CreateBody {
     place: PlaceBody,
     #[serde(default)]
     index: Option<usize>,
+    #[serde(default)]
+    folder: Option<i64>,
+}
+
+/// `text: null` = the Bible's text again.
+#[derive(Debug, Deserialize)]
+struct TextBody {
+    id: i64,
+    #[serde(default)]
+    folder: Option<i64>,
+    #[serde(default)]
+    text: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(rename_all = "camelCase")]
+enum SideBody {
+    Before,
+    After,
+}
+
+/// One more verse; it joins the reader's text as stored.
+#[derive(Debug, Deserialize)]
+struct ExtendBody {
+    id: i64,
+    side: SideBody,
     #[serde(default)]
     folder: Option<i64>,
 }
@@ -169,16 +217,33 @@ async fn create_bookmark(
 }
 
 #[instrument(skip_all)]
-async fn reorder_bookmarks(
+async fn set_text(
     State(state): State<AppState>,
     AccessEmail(owner): AccessEmail,
-    Json(body): Json<IdsBody>,
+    Json(body): Json<TextBody>,
 ) -> Result<StatusCode, AppError> {
     state
-        .reorder_study_bookmarks(owner.as_deref(), body.folder, &body.ids)
+        .set_study_bookmark_text(owner.as_deref(), body.folder, body.id, body.text.as_deref())
         .await
         .map_err(bookmark_error)?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+#[instrument(skip_all)]
+async fn extend_bookmark(
+    State(state): State<AppState>,
+    AccessEmail(owner): AccessEmail,
+    Json(body): Json<ExtendBody>,
+) -> Result<Json<BookmarkDto>, AppError> {
+    let side = match body.side {
+        SideBody::Before => Side::Before,
+        SideBody::After => Side::After,
+    };
+    let grown = state
+        .extend_study_bookmark(owner.as_deref(), body.folder, body.id, side)
+        .await
+        .map_err(bookmark_error)?;
+    Ok(Json(grown.into()))
 }
 
 #[instrument(skip_all)]

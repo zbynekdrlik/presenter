@@ -283,6 +283,8 @@ mod tests {
             book_name: "Hebrejom".to_string(),
             chapter: 11,
             verse: 1,
+            verse_end: 1,
+            edited_text: None,
         }
     }
 
@@ -408,7 +410,7 @@ mod tests {
                 .unwrap_err()
         ));
         assert!(not_found(
-            repo.reorder_study_bookmarks(ME, Some(theirs.id), &[])
+            repo.delete_study_bookmarks(ME, Some(theirs.id), &[1])
                 .await
                 .unwrap_err()
         ));
@@ -495,7 +497,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_reorder_and_a_delete_inside_a_folder_touch_only_that_folder() {
+    async fn a_delete_inside_a_folder_touches_only_that_folder() {
         let repo = repo().await;
         let viera = repo
             .insert_study_bookmark_folder(ME, "Viera")
@@ -524,26 +526,14 @@ mod tests {
         let shown = |rows: Vec<crate::repository::StudyBookmarkRecord>| -> Vec<String> {
             rows.into_iter().map(|row| row.name).collect()
         };
-        // Shown newest first: C B A. Reorder to A C B.
-        repo.reorder_study_bookmarks(ME, Some(viera), &[ids[0], ids[2], ids[1]])
-            .await
-            .unwrap();
-        assert_eq!(
-            shown(
-                repo.list_study_bookmarks(ME, Some(viera), None)
-                    .await
-                    .unwrap()
-            ),
-            vec!["A", "C", "B"]
-        );
-        // The default folder's or another folder's ids are a stale set here.
+        // Shown newest first: C B A. Another folder's id is not found here.
         let err = repo
-            .reorder_study_bookmarks(ME, Some(other), &[ids[0], ids[2], ids[1]])
+            .delete_study_bookmarks(ME, Some(other), &[ids[1]])
             .await
             .unwrap_err();
-        assert!(matches!(refusal(&err), Some(RepositoryError::Conflict(_))));
+        assert!(matches!(refusal(&err), Some(RepositoryError::NotFound(_))));
         let deleted = repo
-            .delete_study_bookmarks(ME, Some(viera), &[ids[2]])
+            .delete_study_bookmarks(ME, Some(viera), &[ids[1]])
             .await
             .unwrap();
         assert_eq!(
@@ -551,7 +541,7 @@ mod tests {
                 .iter()
                 .map(|item| (item.row.name.as_str(), item.index, item.row.folder_id))
                 .collect::<Vec<_>>(),
-            vec![("C", 1, Some(viera))]
+            vec![("B", 1, Some(viera))]
         );
         assert_eq!(
             shown(
@@ -559,10 +549,10 @@ mod tests {
                     .await
                     .unwrap()
             ),
-            vec!["A", "B"]
+            vec!["C", "A"]
         );
         // Späť: back into its folder at its old place.
-        repo.insert_study_bookmark(ME, Some(viera), "C", &place(), Some(deleted[0].index))
+        repo.insert_study_bookmark(ME, Some(viera), "B", &place(), Some(deleted[0].index))
             .await
             .unwrap();
         assert_eq!(
@@ -571,7 +561,7 @@ mod tests {
                     .await
                     .unwrap()
             ),
-            vec!["A", "C", "B"]
+            vec!["C", "B", "A"]
         );
         assert_eq!(
             shown(

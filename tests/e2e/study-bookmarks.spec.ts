@@ -1,13 +1,12 @@
 /**
- * Bookmarks on `/ui/study`: #915 (a server-side list per reader), reshaped by
- * #951 (owner, 2026-11-14: "ja len potrebujem vediet kde som skoncil citanie"):
- * newest on top, a compact row = the place + the start of the verse's text, the
- * whole row opens it, a drag on the small handle reorders, "Vybrať" → ONE
- * "Zmazať (N)" with Späť. No rename, no "Presunúť sem". #996 (owner 2026-11-24, as
- * in MySword): the sheet's top button "Pridať Hebrejom 11:4" adds the place being
- * read — the highlighted verse, else the one at the top of the reader — and the
- * sheet stays open. On a 390 px phone (touch) and on a desktop (mouse). Nothing
- * here reaches a wall (T11).
+ * Bookmarks on `/ui/study` (#915, #951, #996), since #1110 collections of
+ * verses (owner, 2026-12-23): newest on top, a row = the verses' text with the
+ * place small over it, three lines and an arrow, "Rozbaliť všetky"; "Upraviť"
+ * makes the folder one page of plain text (an empty line parts the verses,
+ * `#text#` is capitals), with "Pôvodný", a bin with Späť and "+ verš N"; a
+ * marked range is saved as one passage; the add button lies at the bottom. On a
+ * 390 px phone (touch) and on a desktop (mouse). Nothing here reaches a wall
+ * (T11).
  */
 import { test, expect, type BrowserContextOptions, type Locator, type Page } from "@playwright/test";
 import {
@@ -18,7 +17,6 @@ import {
   refreshDevData,
   startTestServer,
   stopServer,
-  touchDrag,
   type ServerHandle,
 } from "./support";
 import {
@@ -58,7 +56,16 @@ const PROFILES: [string, BrowserContextOptions, boolean][] = [
   ["desktop", DESKTOP, false],
 ];
 
-type Stored = { id: number; name: string; verse: number; chapter: number; bookCode: string; text: string | null };
+type Stored = {
+  id: number;
+  name: string;
+  verse: number;
+  verseEnd: number;
+  chapter: number;
+  bookCode: string;
+  text: string | null;
+  edited: string | null;
+};
 
 const notice = (page: Page): Locator => page.locator('[data-role="study-notice"]');
 const sheet = (page: Page): Locator => page.locator('[data-role="bookmarks"]');
@@ -92,18 +99,19 @@ async function emptyList(page: Page): Promise<void> {
   expect(status).toBe(200);
 }
 
-/** Hebrews 11:<verse> through the API, oldest first: answers the ids in that order. */
-async function seed(page: Page, verses: number[]): Promise<number[]> {
+/** Hebrews 11:<verse> or a [first, last] passage through the API, oldest first: answers the ids in that order. */
+async function seed(page: Page, verses: (number | [number, number])[]): Promise<number[]> {
   const ids: number[] = [];
-  for (const at of verses) {
-    const made = await page.evaluate(async (at) => {
+  for (const place of verses) {
+    const [at, end] = Array.isArray(place) ? place : [place, place];
+    const made = await page.evaluate(async ({ at, end }) => {
       const response = await fetch("/bible/study/bookmarks", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ name: `Hebrejom 11:${at}`, translation: "slk-seb", bookCode: "HEB", chapter: 11, verse: at }),
+        body: JSON.stringify({ name: `Hebrejom 11:${at}`, translation: "slk-seb", bookCode: "HEB", chapter: 11, verse: at, verseEnd: end }),
       });
       return response.json();
-    }, at);
+    }, { at, end });
     ids.push(made.id);
   }
   return ids;
@@ -122,33 +130,21 @@ async function shownIds(page: Page): Promise<number[]> {
   return ids;
 }
 
-/** Both the screen and the server hold `ids`, top first. */
-async function expectOrder(page: Page, ids: number[]): Promise<void> {
-  await expect.poll(() => shownIds(page)).toEqual(ids);
-  await expect.poll(async () => (await stored(page)).map((item) => item.id)).toEqual(ids);
+const control = (page: Page, role: string): Locator => sheet(page).locator(`[data-role="${role}"]`);
+const text = (page: Page, id: number): Locator => row(page, id).locator('[data-role="bookmark-text"]');
+const field = (page: Page, id: number): Locator => row(page, id).locator('[data-role="bookmark-edit"]');
+
+/** The reader's own text of one bookmark, as the server holds it. */
+async function edited(page: Page, id: number): Promise<string | null | undefined> {
+  return (await stored(page)).find((item) => item.id === id)?.edited;
 }
 
-/** Drag row `id` by its handle to height `y` (a finger on the phone, the mouse on the desktop). */
-async function dragTo(page: Page, id: number, y: number, touch: boolean): Promise<void> {
-  const handle = row(page, id).locator('[data-role="bookmark-drag"]');
-  const box = await handle.boundingBox();
-  expect(box, "the drag handle").not.toBeNull();
-  if (!box) return;
-  const from = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
-  if (touch) {
-    await touchDrag(page, from, { x: from.x, y }, 10);
-  } else {
-    await page.mouse.move(from.x, from.y);
-    await page.mouse.down();
-    await page.mouse.move(from.x, y, { steps: 10 });
-    await page.mouse.up();
-  }
-}
-
-async function rowBox(page: Page, id: number): Promise<{ top: number; bottom: number }> {
-  const box = await row(page, id).boundingBox();
-  if (!box) throw new Error(`row ${id} has no box`);
-  return { top: box.y, bottom: box.y + box.height };
+/** The SEB text of Hebrews 11:<at>. */
+async function verseTexts(page: Page): Promise<(at: number) => string> {
+  const chapter = await page.evaluate(async () =>
+    (await fetch("/bible/study/chapter?translation=slk-seb&book_code=HEB&chapter=11")).json(),
+  );
+  return (at) => (chapter.verses.find((item: { verse: number }) => item.verse === at).text as string).trim();
 }
 
 async function open(browser: import("@playwright/test").Browser, profile: BrowserContextOptions): Promise<OpenedStudy> {
@@ -172,7 +168,7 @@ for (const [label, profile, touch] of PROFILES) {
       await expect(verse(page, at)).toHaveAttribute("data-selected", "true");
       await openList(page, touch);
       const add = sheet(page).locator('[data-role="bookmarks-add"]');
-      await expect(add).toHaveText(`Pridať Hebrejom 11:${at}`);
+      await expect(add).toHaveText(`+ Pridať Hebrejom 11:${at}`);
       if (touch) await assertMinTapTarget(add, 44);
       await press(add, touch);
       await expect(notice(page)).toContainText(`Záložka pridaná: Hebrejom 11:${at}`);
@@ -185,40 +181,38 @@ for (const [label, profile, touch] of PROFILES) {
     const [newest, older] = await stored(page);
     expect([newest.verse, older.verse], "the server answers newest first").toEqual([5, 2]);
 
-    // The text the server reads for the row is the verse's own (SEB).
-    const chapter = await page.evaluate(async () =>
-      (await fetch("/bible/study/chapter?translation=slk-seb&book_code=HEB&chapter=11")).json(),
-    );
-    const verseText = (at: number): string =>
-      chapter.verses.find((item: { verse: number }) => item.verse === at).text as string;
-
+    const textOf = await verseTexts(page);
     await openList(page, touch);
     await expect.poll(() => shownIds(page)).toEqual([newest.id, older.id]);
+    await expect(control(page, "bookmarks-count")).toHaveText("Uložené miesta: 2");
     const top = row(page, newest.id);
     await expect(top.locator(".study-bookmark__label")).toHaveText("Hebrejom 11:5");
     await expect(top.locator(".study-bookmark__tag")).toHaveText("SEB");
-    const shownText = (await top.locator('[data-role="bookmark-text"]').textContent()) ?? "";
-    expect(verseText(5).startsWith(shownText.replace(/…$/, "")), `"${shownText}" starts verse 5`).toBe(true);
-    expect(shownText.length).toBeGreaterThan(20);
-    // One line, cut with an ellipsis, never wider than the row.
-    const line = await top.locator('[data-role="bookmark-text"]').evaluate((el) => {
-      const style = getComputedStyle(el);
-      return { nowrap: style.whiteSpace, overflow: style.textOverflow, height: el.getBoundingClientRect().height };
-    });
-    expect(line).toMatchObject({ nowrap: "nowrap", overflow: "ellipsis" });
-    expect(line.height).toBeLessThan(24);
-    // Nothing else per row: no rename, no move-here, no delete button.
-    await expect(top.locator("button")).toHaveCount(2);
-    await expect(sheet(page).locator('[data-role="bookmark-rename"], [data-role="bookmark-move"], [data-role="bookmark-delete"]')).toHaveCount(0);
+    // The verse is the main thing of a row: its whole text, bigger than the place.
+    await expect(text(page, newest.id)).toHaveText(textOf(5));
+    const sizes = await top.evaluate((el) =>
+      [".study-bookmark__text", ".study-bookmark__place"].map((part) =>
+        parseFloat(getComputedStyle(el.querySelector(part) as Element).fontSize),
+      ),
+    );
+    expect(sizes[0]).toBeGreaterThan(sizes[1]);
+    // Reading deletes nothing.
+    await expect(control(page, "bookmark-delete")).toHaveCount(0);
+    // The add button stays under the thumb, at the bottom of the sheet.
+    const addBox = await control(page, "bookmarks-add").boundingBox();
+    const sheetBox = await sheet(page).boundingBox();
+    const viewport = page.viewportSize();
+    if (!addBox || !sheetBox || !viewport) throw new Error("no box");
+    expect(sheetBox.y + sheetBox.height - (addBox.y + addBox.height)).toBeLessThan(40);
     if (touch) {
-      await assertMinTapTarget(top.locator('[data-role="bookmark-open"]'), 44);
-      await assertMinTapTarget(top.locator('[data-role="bookmark-drag"]'), 44);
+      // The whole screen of the phone, one line on top of the verses.
+      expect(sheetBox.height).toBe(viewport.height);
+      const firstRow = await rows(page).first().boundingBox();
+      expect(firstRow?.y ?? 999).toBeLessThan(120);
+      for (const role of ["bookmarks-folder", "bookmarks-edit", "bookmarks-read", "bookmarks-unfold-all"]) {
+        await assertMinTapTarget(control(page, role), 44);
+      }
       await assertNoHorizontalOverflow(page);
-    }
-    for (const item of await rows(page).all()) {
-      const box = await item.boundingBox();
-      const viewport = page.viewportSize();
-      expect(box && viewport && box.x + box.width <= viewport.width + 0.5, "row inside the screen").toBe(true);
     }
 
     // The whole row opens the reader at its verse, highlighted.
@@ -237,7 +231,7 @@ for (const [label, profile, touch] of PROFILES) {
     await expect(page.locator('[data-role="study-verse"][data-selected="true"]')).toHaveCount(0);
     await openList(page, touch);
     const add = sheet(page).locator('[data-role="bookmarks-add"]');
-    await expect(add).toHaveText("Pridať Hebrejom 11:7");
+    await expect(add).toHaveText("+ Pridať Hebrejom 11:7");
     await press(add, touch);
     await expect(notice(page)).toContainText("Záložka pridaná: Hebrejom 11:7");
     await expect.poll(async () => (await stored(page)).map((item) => item.verse)).toEqual([7]);
@@ -257,170 +251,267 @@ for (const [label, profile, touch] of PROFILES) {
     // Verse 1 on screen is Hebrews 11; an add now would name Hebrews 12.
     const add = sheet(page).locator('[data-role="bookmarks-add"]');
     await expect(add).toBeDisabled();
-    await expect(add).toHaveText("Pridať miesto");
+    await expect(add).toHaveText("+ Pridať miesto");
     await expect(sheet(page).locator('[data-role="bookmarks-add-why"]')).toHaveText("Kapitola sa ešte načítava…");
     release();
     await landed(answer);
     await expectChapter(page, "slk-seb:HEB.12");
     await expect(add).toBeEnabled();
-    await expect(add).toHaveText("Pridať Hebrejom 12:1");
+    await expect(add).toHaveText("+ Pridať Hebrejom 12:1");
     await expect(sheet(page).locator('[data-role="bookmarks-add-why"]')).toHaveCount(0);
     expect(await stored(page)).toEqual([]);
     await finish(opened);
   });
 
-  test(`${label}: rows reorder by a drag on the handle — above the first, below the last, in the middle`, async ({
+  test(`${label}: marked verses are one passage; a long text folds to three lines, one arrow or all at once`, async ({
     browser,
   }) => {
     const opened = await open(browser, profile);
     const { page } = opened;
-
-    // An empty list: the empty note, no "Vybrať", nothing to drag.
-    await openList(page, touch);
-    await expect(sheet(page).locator('[data-role="bookmarks-empty"]')).toBeVisible();
-    await expect(sheet(page).locator('[data-role="bookmarks-choose"]')).toHaveCount(0);
-    await expect(sheet(page).locator('[data-role="bookmark-drag"]')).toHaveCount(0);
-    await press(sheet(page).locator('[data-role="study-sheet-close"]'), touch);
-    await expect(page).not.toHaveURL(/s=zalozky/);
-
-    const [one, two, three, four] = await seed(page, [1, 2, 3, 4]);
-    await openList(page, touch);
-    await expectOrder(page, [four, three, two, one]);
-
-    // The bottom row above the first.
-    await dragTo(page, one, (await rowBox(page, four)).top + 4, touch);
-    await expectOrder(page, [one, four, three, two]);
-
-    // The top row below the last.
-    await dragTo(page, one, (await rowBox(page, two)).bottom - 4, touch);
-    await expectOrder(page, [four, three, two, one]);
-
-    // The top row into the middle, between `three` and `two`.
-    const gap = ((await rowBox(page, three)).bottom + (await rowBox(page, two)).top) / 2;
-    await dragTo(page, four, gap, touch);
-    await expectOrder(page, [three, four, two, one]);
-
-    // A drop on its own place sends nothing and changes nothing.
-    const puts: string[] = [];
-    page.on("request", (request) => {
-      if (request.method() === "PUT" && request.url().includes("/bible/study/bookmarks/order")) puts.push(request.url());
-    });
-    await dragTo(page, two, (await rowBox(page, two)).top + 6, touch);
-    await expect(row(page, two)).not.toHaveAttribute("data-dragging", "true");
-    await expectOrder(page, [three, four, two, one]);
-    expect(puts).toEqual([]);
-
-    // The order survives a new visit.
-    await page.reload();
+    await page.goto("/ui/study?t=slk-seb&p=HEB.11&v=4-6");
     await page.waitForSelector('body[data-wasm-ready="true"]', { state: "attached", timeout: 30_000 });
-    await expect(sheet(page)).toHaveAttribute("data-state", "ready");
-    await expectOrder(page, [three, four, two, one]);
+    await expectChapter(page, "slk-seb:HEB.11");
+    await openList(page, touch);
+    await expect(control(page, "bookmarks-empty")).toContainText("dole");
+    await expect(control(page, "bookmarks-edit")).toHaveCount(0);
+    await expect(control(page, "bookmarks-add")).toHaveText("+ Pridať Hebrejom 11:4–6");
+    await press(control(page, "bookmarks-add"), touch);
+    await expect(rows(page)).toHaveCount(1);
+    const [passage] = await stored(page);
+    expect([passage.verse, passage.verseEnd]).toEqual([4, 6]);
+    await press(control(page, "study-sheet-close"), touch);
+    const [second] = await seed(page, [[8, 10]]);
+    await openList(page, touch);
+    await expect.poll(() => shownIds(page)).toEqual([second, passage.id]);
+
+    const textOf = await verseTexts(page);
+    await expect(row(page, passage.id).locator(".study-bookmark__label")).toHaveText("Hebrejom 11:4–6");
+    for (const at of [4, 5, 6]) await expect(text(page, passage.id)).toContainText(`${at}${textOf(at)}`);
+    const height = async (id: number): Promise<number> => (await text(page, id).boundingBox())?.height ?? 0;
+    const line = await text(page, second).evaluate((el) => parseFloat(getComputedStyle(el).lineHeight));
+    for (const id of [passage.id, second]) expect(await height(id)).toBeLessThanOrEqual(3 * line + 2);
+
+    const arrow = row(page, passage.id).locator('[data-role="bookmark-unfold"]');
+    await expect(arrow).toBeVisible();
+    if (touch) await assertMinTapTarget(arrow, 44);
+    await press(arrow, touch);
+    await expect(arrow).toHaveAttribute("aria-expanded", "true");
+    expect(await height(passage.id)).toBeGreaterThan(4 * line);
+    expect(await height(second)).toBeLessThanOrEqual(3 * line + 2);
+
+    const all = control(page, "bookmarks-unfold-all");
+    await expect(all).toHaveText("Rozbaliť všetky");
+    await press(all, touch);
+    await expect(all).toHaveText("Zbaliť všetky");
+    expect(await height(second)).toBeGreaterThan(4 * line);
+    await press(all, touch);
+    await expect(all).toHaveText("Rozbaliť všetky");
+    expect(await height(passage.id)).toBeLessThanOrEqual(3 * line + 2);
+
+    // The passage opens marked whole.
+    await press(row(page, passage.id).locator('[data-role="bookmark-open"]'), touch);
+    await expect(page).toHaveURL(/p=HEB\.11&v=4-6$/);
+    await expect(page.locator('[data-role="study-verse"][data-selected="true"]')).toHaveCount(3);
     await finish(opened);
   });
 
-  test(`${label}: Vybrať chooses rows for ONE Zmazať (N); Späť puts them back at their places`, async ({
+  test(`${label}: a folder is edited as running text and saves itself; Pôvodný brings the Bible's text back`, async ({
     browser,
   }) => {
     const opened = await open(browser, profile);
     const { page } = opened;
-    const [one, two, three, four, five] = await seed(page, [1, 2, 3, 4, 5]);
+    const [short, passage] = await seed(page, [1, [2, 3]]);
+    const textOf = await verseTexts(page);
     await openList(page, touch);
-    const before = [five, four, three, two, one];
-    await expectOrder(page, before);
+    await press(control(page, "bookmarks-edit"), touch);
+    await expect(control(page, "bookmarks-edit")).toHaveText("Hotovo");
+    await expect(control(page, "bookmarks-edit-hint")).toContainText("#slovo#");
+    // One text per saved place, not per verse; nothing to add or play meanwhile.
+    await expect(control(page, "bookmark-edit")).toHaveCount(2);
+    await expect(field(page, passage)).toHaveValue(`2 ${textOf(2)}\n3 ${textOf(3)}`);
+    await expect(control(page, "bookmarks-add")).toBeHidden();
+    await expect(control(page, "bookmarks-read")).toHaveCount(0);
+    await expect(control(page, "bookmark-original")).toHaveCount(0);
 
-    const choose = sheet(page).locator('[data-role="bookmarks-choose"]');
-    const remove = sheet(page).locator('[data-role="bookmarks-delete"]');
-    await expect(choose).toHaveText("Vybrať");
-    await expect(remove).toHaveCount(0);
-    await press(choose, touch);
-    await expect(choose).toHaveText("Hotovo");
-    await expect(remove).toHaveText("Zmazať (0)");
-    await expect(remove).toBeDisabled();
-    // #996: no add while choosing — a new row would move the indexes Späť restores.
-    await expect(sheet(page).locator('[data-role="bookmarks-add"]')).toBeDisabled();
-    // Choosing hides the handles and a tap chooses instead of opening.
-    await expect(sheet(page).locator('[data-role="bookmark-drag"]')).toHaveCount(0);
-    for (const id of [five, three, one]) await press(row(page, id).locator('[data-role="bookmark-pick"]'), touch);
-    await press(row(page, three).locator('[data-role="bookmark-pick"]'), touch);
-    await press(row(page, three).locator('[data-role="bookmark-pick"]'), touch);
-    await expect(page).toHaveURL(/s=zalozky/);
-    await expect(remove).toHaveText("Zmazať (3)");
-    await expect(row(page, three)).toHaveAttribute("data-chosen", "true");
-    await expect(row(page, two)).not.toHaveAttribute("data-chosen", "true");
+    // Shorter, capitals, an empty line between the verses.
+    const mine = "2 Predkovia #dostali svedectvo#.\n\n3 Vierou chápeme.";
+    await field(page, passage).fill(mine);
+    await expect.poll(() => edited(page, passage)).toBe(mine);
+    // The field is as tall as its text: nothing is cut, nothing scrolls inside.
+    const cut = await field(page, passage).evaluate((el) => el.scrollHeight - el.clientHeight);
+    expect(cut).toBeLessThanOrEqual(1);
+    // Nor is there room left under it: field and copy break their lines alike.
+    const fonts = await row(page, passage).evaluate((el) =>
+      [".study-bookmark__field", ".study-bookmark__copy"].map((part) => {
+        const style = getComputedStyle(el.querySelector(part) as Element);
+        return [style.fontSize, style.lineHeight, style.fontFamily, style.width].join(" ");
+      }),
+    );
+    expect(fonts[0]).toBe(fonts[1]);
+    expect(fonts[0]).toContain("18px");
+    // The arrows walk from one text to the next and back.
+    await field(page, passage).evaluate((el: HTMLTextAreaElement) => {
+      el.focus();
+      el.setSelectionRange(el.value.length, el.value.length);
+    });
+    await page.keyboard.press("ArrowDown");
+    await expect(field(page, short)).toBeFocused();
+    await page.keyboard.press("ArrowUp");
+    await expect(field(page, passage)).toBeFocused();
     if (touch) {
-      await assertMinTapTarget(remove, 44);
-      await assertMinTapTarget(choose, 44);
+      await assertMinTapTarget(row(page, passage).locator('[data-role="bookmark-delete"]'), 44);
+      await assertMinTapTarget(row(page, passage).locator('[data-role="bookmark-original"]'), 44);
       await assertNoHorizontalOverflow(page);
     }
-    // The delete button stays put under the list, inside the sheet.
-    const removeBox = await remove.boundingBox();
-    const sheetBox = await sheet(page).boundingBox();
-    expect(removeBox && sheetBox && removeBox.y + removeBox.height <= sheetBox.y + sheetBox.height + 0.5).toBe(true);
 
-    await press(remove, touch);
-    await expect(notice(page)).toContainText("Zmazané 3 záložky");
-    await expectOrder(page, [four, two]);
-    await expect(choose).toHaveText("Vybrať");
-    await expect(remove).toHaveCount(0);
+    // The last words are stored at once by Hotovo, and read as they were meant.
+    await field(page, short).fill("Viera je istota.");
+    await press(control(page, "bookmarks-edit"), touch);
+    await expect.poll(() => edited(page, short)).toBe("Viera je istota.");
+    await expect(text(page, short)).toHaveText("Viera je istota.");
+    await expect(text(page, passage)).toContainText("DOSTALI SVEDECTVO");
+    await expect(text(page, passage)).not.toContainText("#");
+    await expect(text(page, passage).locator(".study-bookmark__gap")).toHaveCount(1);
+    await page.reload();
+    await page.waitForSelector('body[data-wasm-ready="true"]', { state: "attached", timeout: 30_000 });
+    await expect(text(page, short)).toHaveText("Viera je istota.");
 
-    // Späť: each at its old place, the whole list as it was.
+    // Pôvodný, and Späť for it; then a field emptied by hand stays empty until it is left.
+    await press(control(page, "bookmarks-edit"), touch);
+    await press(row(page, short).locator('[data-role="bookmark-original"]'), touch);
+    await expect(field(page, short)).toHaveValue(textOf(1));
+    await expect.poll(() => edited(page, short)).toBeNull();
     await press(page.locator('[data-role="study-notice-undo"]'), touch);
-    await expect(notice(page)).toContainText("Záložky sú späť");
-    await expect.poll(async () => (await stored(page)).map((item) => item.verse)).toEqual([5, 4, 3, 2, 1]);
-    await expect.poll(async () => (await shownIds(page)).length).toBe(5);
+    await expect(field(page, short)).toHaveValue("Viera je istota.");
+    await expect.poll(() => edited(page, short)).toBe("Viera je istota.");
+    await field(page, short).fill("");
+    await expect(field(page, short)).toHaveValue("");
+    await page.keyboard.type("Nové");
+    await expect(field(page, short)).toHaveValue("Nové");
+    await expect.poll(() => edited(page, short)).toBe("Nové");
+    await finish(opened);
+  });
 
-    // "Hotovo" leaves choosing with nothing deleted.
-    await press(choose, touch);
-    await press(rows(page).first().locator('[data-role="bookmark-pick"]'), touch);
-    await press(choose, touch);
-    await expect(remove).toHaveCount(0);
-    await expect(sheet(page).locator('[data-role="bookmark-drag"]')).toHaveCount(5);
-    expect((await stored(page)).length).toBe(5);
+  test(`${label}: the bin deletes one place with Späť, and a passage grows by the verse before and after`, async ({
+    browser,
+  }) => {
+    const opened = await open(browser, profile);
+    const { page } = opened;
+    const [one, two, three] = await seed(page, [1, 2, 39]);
+    const textOf = await verseTexts(page);
+    await openList(page, touch);
+    await press(control(page, "bookmarks-edit"), touch);
+    await field(page, two).fill("Moje slová.");
+    await press(row(page, two).locator('[data-role="bookmark-delete"]'), touch);
+    await expect(notice(page)).toContainText("Zmazané: Hebrejom 11:2");
+    await expect.poll(() => shownIds(page)).toEqual([three, one]);
+    // Späť: at its place, with the words written a moment ago.
+    await press(page.locator('[data-role="study-notice-undo"]'), touch);
+    await expect(notice(page)).toContainText("Záložka je späť");
+    await expect.poll(async () => (await stored(page)).map((item) => item.verse)).toEqual([39, 2, 1]);
+    const [last, back, first] = await stored(page);
+    expect(back.edited).toBe("Moje slová.");
+    await expect(field(page, back.id)).toHaveValue("Moje slová.");
+
+    // Verse 1 has none before it, the chapter's last none after it.
+    await expect(row(page, first.id).locator('[data-role="bookmark-verse-before"]')).toHaveCount(0);
+    const after = row(page, last.id).locator('[data-role="bookmark-verse-after"]');
+    await expect(after).toHaveText("+ verš 40 za");
+    await press(after, touch);
+    await expect(after).toHaveCount(0);
+    await expect(field(page, last.id)).toHaveValue(`39 ${textOf(39)}\n40 ${textOf(40)}`);
+    // An edited text keeps its words, the new verse joins it.
+    await press(row(page, back.id).locator('[data-role="bookmark-verse-after"]'), touch);
+    await expect(field(page, back.id)).toHaveValue(`2 Moje slová.\n3 ${textOf(3)}`);
+    await press(row(page, back.id).locator('[data-role="bookmark-verse-before"]'), touch);
+    await expect(field(page, back.id)).toHaveValue(`1 ${textOf(1)}\n2 Moje slová.\n3 ${textOf(3)}`);
+    await expect(row(page, back.id).locator(".study-bookmark__label")).toHaveText("Hebrejom 11:1–3");
+    const grown = (await stored(page)).find((item) => item.id === back.id);
+    expect([grown?.verse, grown?.verseEnd, grown?.name]).toEqual([1, 3, "Hebrejom 11:1–3"]);
     await finish(opened);
   });
 }
 
-test("Späť that fails half-way keeps Späť for the rest, and a second Späť brings every row back to its place", async ({
+test("a text the server did not take stays on screen and is stored on the next try; Späť that fails keeps Späť", async ({
   browser,
 }) => {
   const opened = await open(browser, PHONE_390);
   const { page } = opened;
-  const [one, two, three] = await seed(page, [1, 2, 3]);
+  const [id] = await seed(page, [1]);
+  let down = true;
+  await page.route("**/bible/study/bookmarks/text", (route) =>
+    down ? route.fulfill({ status: 503, contentType: "application/json", body: "{}" }) : route.continue(),
+  );
   await openList(page, true);
-  await expectOrder(page, [three, two, one]);
-  await page.locator('[data-role="bookmarks-choose"]').tap();
-  for (const id of [three, one]) await row(page, id).locator('[data-role="bookmark-pick"]').tap();
-  await page.locator('[data-role="bookmarks-delete"]').tap();
-  await expect(notice(page)).toContainText("Zmazané 2 záložky");
-  await expectOrder(page, [two]);
+  await control(page, "bookmarks-edit").tap();
+  await field(page, id).fill("Napísané bez spojenia.");
+  await expect(notice(page)).toContainText("Úprava sa zatiaľ neuložila");
+  await expect(field(page, id)).toHaveValue("Napísané bez spojenia.");
+  // Closed and opened again: the list from the server is older than the page.
+  await control(page, "study-sheet-close").tap();
+  await expect(sheet(page)).toHaveCount(0);
+  await openList(page, true);
+  await expect(text(page, id)).toHaveText("Napísané bez spojenia.");
+  expect(await edited(page, id)).toBeNull();
+  down = false;
+  await expect.poll(() => edited(page, id), { timeout: 15_000 }).toBe("Napísané bez spojenia.");
 
-  // The second re-create fails once (the server is away for a moment).
-  let creates = 0;
   await page.route("**/bible/study/bookmarks", async (route) => {
-    if (route.request().method() !== "POST") return route.continue();
-    creates += 1;
-    if (creates === 2) {
-      return route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ message: "Server je dočasne nedostupný" }) });
-    }
-    return route.continue();
+    if (route.request().method() !== "POST" || down) return route.continue();
+    down = true;
+    return route.fulfill({
+      status: 503,
+      contentType: "application/json",
+      body: JSON.stringify({ message: "Server je dočasne nedostupný" }),
+    });
   });
+  await control(page, "bookmarks-edit").tap();
+  await row(page, id).locator('[data-role="bookmark-delete"]').tap();
+  await expect(notice(page)).toContainText("Zmazané: Hebrejom 11:1");
   await page.locator('[data-role="study-notice-undo"]').tap();
   await expect(notice(page)).toContainText("Server je dočasne nedostupný");
-  // The first is back at the top; the one that failed still has its Späť.
-  await expect.poll(async () => (await stored(page)).map((item) => item.verse)).toEqual([3, 2]);
+  expect(await stored(page)).toEqual([]);
   await page.locator('[data-role="study-notice-undo"]').tap();
   await expect(notice(page)).toContainText("Záložka je späť");
-  await expect.poll(async () => (await stored(page)).map((item) => item.verse)).toEqual([3, 2, 1]);
-  await expect.poll(async () => (await shownIds(page)).length).toBe(3);
-  expect(creates).toBe(3);
+  expect((await stored(page)).map((item) => item.edited)).toEqual(["Napísané bez spojenia."]);
 
-  const deliberate = /Failed to load resource: the server responded with a status of 503\b/;
-  expect(opened.errors.filter((text) => deliberate.test(text))).toHaveLength(1);
-  opened.errors.splice(0, opened.errors.length, ...opened.errors.filter((text) => !deliberate.test(text)));
+  const deliberate = /Failed to load resource: the server responded with a status of 503\b|text not stored, trying again/;
+  opened.errors.splice(0, opened.errors.length, ...opened.errors.filter((line) => !deliberate.test(line)));
   await finish(opened);
 });
 
-test("the old rename and move routes are gone; an empty delete is refused in Slovak", async ({ browser }) => {
+test("texts typed just before the page goes are stored, also behind a write with no answer yet", async ({ browser }) => {
+  const opened = await open(browser, PHONE_390);
+  const { page } = opened;
+  const [one, two, three] = await seed(page, [1, 2, 3]);
+  // The first text hangs on its way; the others wait for it in the queue.
+  let hung = 0;
+  await page.route("**/bible/study/bookmarks/text", (route) => {
+    if (route.request().postDataJSON().id !== one) return route.continue();
+    hung += 1;
+  });
+  await openList(page, true);
+  await control(page, "bookmarks-edit").tap();
+  await field(page, one).fill("Prvý.");
+  await expect.poll(() => hung).toBe(1);
+  await field(page, two).fill("Druhý.");
+  await field(page, three).fill("Tretí.");
+  expect(await edited(page, two)).toBeNull();
+  // The browser asks before it drops the text still on its way.
+  let asked = 0;
+  page.on("dialog", (dialog) => {
+    asked += 1;
+    return dialog.accept();
+  });
+  await page.reload();
+  expect(asked).toBe(1);
+  await expect.poll(async () => [await edited(page, two), await edited(page, three)]).toEqual(["Druhý.", "Tretí."]);
+  // The hanging text was cut off by the reload: the page says so while it goes.
+  opened.errors.splice(0, opened.errors.length, ...opened.errors.filter((line) => !/text not stored, trying again/.test(line)));
+  await finish(opened);
+});
+
+test("the old rename and order routes are gone; an empty delete is refused in Slovak", async ({ browser }) => {
   const opened = await open(browser, PHONE_390);
   const { page } = opened;
   const [id] = await seed(page, [1]);
@@ -435,12 +526,18 @@ test("the old rename and move routes are gone; an empty delete is refused in Slo
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ ids: [] }),
     });
-    return { patch: patch.status, empty: { status: empty.status, body: await empty.json() } };
+    const order = await fetch("/bible/study/bookmarks/order", {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ ids: [id] }),
+    });
+    return { patch: patch.status, order: order.status, empty: { status: empty.status, body: await empty.json() } };
   }, id);
   expect([404, 405]).toContain(answers.patch);
+  expect([404, 405]).toContain(answers.order);
   expect(answers.empty).toEqual({ status: 422, body: { message: "Nie je čo zmazať" } });
   const deliberate = /Failed to load resource: the server responded with a status of (404|405|422)\b/;
-  expect(opened.errors.filter((text) => deliberate.test(text))).toHaveLength(2);
+  expect(opened.errors.filter((text) => deliberate.test(text))).toHaveLength(3);
   opened.errors.splice(0, opened.errors.length, ...opened.errors.filter((text) => !deliberate.test(text)));
   expect((await stored(page)).map((item) => item.name)).toEqual(["Hebrejom 11:1"]);
   await finish(opened);

@@ -173,7 +173,7 @@ unchanged; the v1 Leaflet map, confidence chip and facts list are gone (see "Pla
   ring, a vertex outside lon 5…65 / lat 15…50, an unknown stop id, a nameless point. The real answers
   are the parser's fixtures (`place_story/fixtures/`).
 - **Two sites:** before a paid call the site GETs the same story from its sync peer
-  (`PRESENTER_SYNC_PEER_URL`, 5 s) and copies a ready one with its model and date; an update never
+  (`PRESENTER_SYNC_PEER_URL`, 5 s) and copies a ready one with its model and date, of any prompt version whose body it can read (#1115); an update never
   asks the peer. A site makes stories only with `PRESENTER_STUDY_PLACES_AI=on` (deploy input
   `study_places_ai`, SNV + PP); cap `PRESENTER_STUDY_PLACES_DAILY_MAX` (40).
 - **The map's box is ours, MapLibre's css comes later** (live SNV v0.4.448, 18.12.2026: an empty

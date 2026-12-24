@@ -8,7 +8,9 @@
 
 mod add_to_sermon;
 mod audio;
+mod bookmark_edit;
 mod bookmark_folders;
+mod bookmark_writes;
 mod bookmarks;
 mod compare;
 mod crossrefs;
@@ -79,7 +81,8 @@ use crate::state::study_word::KEY_NUMBERS;
 
 use add_to_sermon::AddToSermonSheet;
 use audio::{ListenSheet, PlayerBar};
-use bookmarks::{BookmarkList, BookmarkWrites, BookmarksSheet};
+use bookmark_writes::BookmarkWrites;
+use bookmarks::{BookmarkList, BookmarksSheet};
 use compare::{CompareCell, CompareView};
 use crossrefs::{CrossRefSheet, CrossRefs};
 use favourites::{FavouriteSheet, Favourites, TranslationsSheet};
@@ -164,11 +167,18 @@ enum Undo {
         position: usize,
         edits: ItemEdits,
     },
-    /// Deleted bookmarks (#951 "Zmazať (N)"), each back at its index.
-    Bookmarks {
-        /// The folder they came from (#952; `None` = the default one).
+    /// A deleted bookmark, back at its index with its text (#951, #1110).
+    Bookmark {
+        /// The folder it came from (#952; `None` = the default one).
         folder: Option<i64>,
-        items: Vec<(crate::api::bookmarks::Bookmark, usize)>,
+        bookmark: Box<crate::api::bookmarks::Bookmark>,
+        index: usize,
+    },
+    /// The reader's own text of a place, before "Pôvodný" (#1110).
+    BookmarkText {
+        folder: Option<i64>,
+        id: i64,
+        text: String,
     },
 }
 
@@ -236,7 +246,7 @@ struct Study {
     bookmarks: RwSignal<BookmarkList>,
     /// The reader's own bookmark folders (#952), as last read; `None` until
     /// they answered.
-    bookmark_folders: RwSignal<Option<Vec<crate::api::bookmarks::Folder>>>,
+    bookmark_folders: RwSignal<Option<crate::api::bookmarks::FolderList>>,
     /// Their reads: only the newest lands (#952).
     folder_reads: RwSignal<bookmark_folders::FolderReads>,
     /// Their writes, one at a time, outliving the sheet (#951).
@@ -353,7 +363,14 @@ fn run_undo(s: Study) {
             position,
             edits,
         } => sermon_undo::undo_removed(s, sermon, *item, position, edits),
-        Undo::Bookmarks { folder, items } => bookmarks::undo_delete(s, folder, items),
+        Undo::Bookmark {
+            folder,
+            bookmark,
+            index,
+        } => bookmark_writes::undo_delete(s, folder, *bookmark, index),
+        Undo::BookmarkText { folder, id, text } => {
+            bookmark_writes::write_text(s, folder, id, Some(text));
+        }
     }
 }
 
@@ -639,6 +656,7 @@ pub fn StudyPage() -> impl IntoView {
     }
     nav::install(s);
     sermon_editor::install(s);
+    bookmark_writes::install(s);
     compare::install(s);
     crossrefs::install(s);
     word_sheet::install(s);
