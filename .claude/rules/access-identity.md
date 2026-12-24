@@ -3,6 +3,8 @@ paths:
   - "crates/presenter-server/src/access/**"
   - "crates/presenter-server/src/router/access_identity.rs"
   - "crates/presenter-server/src/router/access_identity/**"
+  - "crates/presenter-server/src/router/study_site.rs"
+  - "crates/presenter-server/src/router/study_site/**"
   - "crates/presenter-server/src/router/bible/bookmarks.rs"
   - "crates/presenter-server/src/router/bible/sermons.rs"
   - "tests/e2e/study-bookmarks-identity.spec.ts"
@@ -42,6 +44,10 @@ paths:
   read with the Cloudflare API (`GET /accounts/<id>/access/apps`, field `aud`) through
   `secret exec --file <vault>/cloudflare-presenter-access --env CF_TOKEN`; each host also has a separate
   `/healthz` app with its OWN AUD — use the app whose `domain` is the bare host.
+- **The study's own address** (#1114, `bibliasnv` / `bibliapp`, `PRESENTER_STUDY_HOST`, deploy input `study_host`):
+  a route the study page needs goes into `study_site::study_routes()`, or it is a 404 there. The page stands at
+  `/`; `/ui/study` answers there too and must not redirect (the name's Cloudflare side may lead `/` to it: a
+  loop). `/live/ws` there tells only a sermon's change and reads nothing.
 - **Who may log in** is airuleset's list (#1108): a message or a ticket to zbynekdrlik/airuleset, the address
   never in a public ticket.
 - **Tests:** no private key is committed (the secret-scan hook refuses one). `access::test_support`

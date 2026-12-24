@@ -209,7 +209,7 @@ fn used_control(kind: Kind, ev: &web_sys::Event) -> Option<Control> {
         .ok()??
         .get_attribute("data-role")?;
     let document = target.owner_document()?;
-    let page = document.location()?.pathname().ok()?;
+    let page = crate::utils::window::page_path();
     let shell = document.body()?.get_attribute("data-shell");
     (role.len() <= MAX_NAME).then_some(Control {
         page,

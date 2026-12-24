@@ -48,13 +48,22 @@ pub(super) fn routes() -> Router<AppState> {
 }
 
 async fn study_manifest() -> impl IntoResponse {
+    manifest("/ui/study", "Presenter Štúdium", "Štúdium")
+}
+
+/// The app installed from the study's own address (#1114).
+pub(super) async fn site_manifest() -> impl IntoResponse {
+    manifest("/", "Štúdium Biblie", "Biblia")
+}
+
+fn manifest(home: &str, name: &str, short_name: &str) -> impl IntoResponse {
     let manifest = serde_json::json!({
-        "id": "/ui/study",
-        "name": "Presenter Štúdium",
-        "short_name": "Štúdium",
+        "id": home,
+        "name": name,
+        "short_name": short_name,
         "description": "Čítanie a hľadanie v Biblii",
-        "start_url": "/ui/study",
-        "scope": "/ui/study",
+        "start_url": home,
+        "scope": home,
         "display": "standalone",
         "orientation": "any",
         "background_color": "#0f172a",
@@ -86,7 +95,7 @@ async fn asset(content_type: &'static str, body: &'static str) -> impl IntoRespo
     )
 }
 
-async fn service_worker() -> impl IntoResponse {
+pub(super) async fn service_worker() -> impl IntoResponse {
     (
         [(header::CONTENT_TYPE, "application/javascript")],
         SERVICE_WORKER,

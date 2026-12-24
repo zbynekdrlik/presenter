@@ -4,7 +4,7 @@
 use anyhow::Context;
 use presenter_server::config::ServerConfig;
 use presenter_server::https;
-use presenter_server::router::build_router;
+use presenter_server::router::{build_router, study_site};
 use presenter_server::state::AppState;
 use std::net::SocketAddr;
 use tokio::net::TcpListener;
@@ -62,7 +62,9 @@ async fn main() -> anyhow::Result<()> {
     // #1089: so is a place story still `running`.
     state.close_cut_off_place_stories(startup_mode).await;
 
-    let app = https::with_status(build_router(state.clone()), https.as_ref());
+    let app = build_router(state.clone());
+    let app = study_site::with_study_site(app, study_site::host_from_env(), state.clone());
+    let app = https::with_status(app, https.as_ref());
 
     let listener = TcpListener::bind(addr)
         .await

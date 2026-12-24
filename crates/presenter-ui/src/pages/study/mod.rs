@@ -524,9 +524,19 @@ fn opening_route() -> (StudyRoute, Option<u16>) {
 
 /// Install-as-an-app tags, as the tablet does (`tablet.rs`). The viewport stays
 /// zoomable: this is a page to read.
-fn install_pwa() {
+fn install_pwa(own_address: bool) {
+    let (title, app, manifest, worker) = if own_address {
+        ("Štúdium Biblie", "Biblia", "/manifest.json", "/sw.js")
+    } else {
+        (
+            "Štúdium · Presenter",
+            "Štúdium",
+            "/ui/study/manifest.json",
+            "/ui/study/sw.js",
+        )
+    };
     let document = crate::utils::window::document();
-    document.set_title("Štúdium · Presenter");
+    document.set_title(title);
     let Some(head) = document.head() else {
         return;
     };
@@ -537,7 +547,7 @@ fn install_pwa() {
             // the manifest gets the login page and the phone offers no install.
             &[
                 ("rel", "manifest"),
-                ("href", "/ui/study/manifest.json"),
+                ("href", manifest),
                 ("crossorigin", "use-credentials"),
             ],
         ),
@@ -558,10 +568,7 @@ fn install_pwa() {
         ),
         (
             "meta",
-            &[
-                ("name", "apple-mobile-web-app-title"),
-                ("content", "Štúdium"),
-            ],
+            &[("name", "apple-mobile-web-app-title"), ("content", app)],
         ),
         ("meta", &[("name", "theme-color"), ("content", "#0f172a")]),
     ];
@@ -573,9 +580,9 @@ fn install_pwa() {
             let _ = head.append_child(&element);
         }
     }
-    let _ = js_sys::eval(
-        "if ('serviceWorker' in navigator) { navigator.serviceWorker.register('/ui/study/sw.js').catch(function () {}); }",
-    );
+    let _ = js_sys::eval(&format!(
+        "if ('serviceWorker' in navigator) {{ navigator.serviceWorker.register('{worker}').catch(function () {{}}); }}",
+    ));
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -600,7 +607,11 @@ pub fn StudyPage() -> impl IntoView {
     let narrow = RwSignal::new(false);
     crate::state::phone_shell::watch_media("(max-width: 419px)", move |on| narrow.set(on));
     crate::state::keyboard_inset::install_keyboard_inset();
-    install_pwa();
+    let own_address = crate::utils::window::is_study_site();
+    if own_address {
+        crate::state::study::stand_at_root();
+    }
+    install_pwa(own_address);
 
     let (route, saved_verse) = opening_route();
     let s = Study {
