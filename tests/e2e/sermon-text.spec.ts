@@ -335,7 +335,7 @@ test("no text is ever cropped in the edit mode, at any width and with a visible 
         });
       }
     });
-    await role(page, "study-bookmarks").click();
+    await page.goto(`${baseURL}/ui/study?t=slk-seb&p=HEB.11&s=zalozky`);
     await expect(role(page, "bookmarks")).toHaveAttribute("data-state", "ready");
     await role(page, "bookmarks-edit").click();
     await walk("bookmark-edit");
