@@ -855,7 +855,7 @@ pub(super) fn SermonEditor(s: Study, id: String) -> impl IntoView {
                             }
                         })
                 }}
-                <div class="sermon-bar" hidden=move || !any.get()>
+                <div class="sermon-bar" hidden=move || !here.get()>
                     <button
                         type="button"
                         class="study-button"

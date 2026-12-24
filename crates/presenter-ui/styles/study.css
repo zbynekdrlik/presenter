@@ -960,6 +960,7 @@ body[data-shell="phone"] .study-verse__number {
   border: 0;
   background: transparent;
   color: #93c5fd;
+  font-family: inherit;
   font-size: 14px;
   text-overflow: ellipsis;
 }

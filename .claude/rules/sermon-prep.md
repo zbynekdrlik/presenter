@@ -11,6 +11,8 @@ paths:
   - "crates/presenter-server/src/router/access_identity.rs"
   - "crates/presenter-ui/src/pages/study/sermon*.rs"
   - "crates/presenter-ui/src/pages/study/add_to_sermon.rs"
+  - "crates/presenter-ui/src/pages/study/place_text.rs"
+  - "crates/presenter-core/src/bible/running_text.rs"
   - "crates/presenter-ui/src/state/sermon_*.rs"
   - "crates/presenter-ui/src/state/study_range.rs"
   - "crates/presenter-ui/src/pages/study/verse_actions.rs"
@@ -28,18 +30,17 @@ paths:
 
 ## The core — `presenter_core::bible::sermon` (P1), shared by the server and the WASM editor
 
-- **Edits are deletions + emphasis only** (ROZHODNUTÉ Q2, no rewording):
-  `ItemEdits(BTreeMap<verse, VerseEdits { deleted, emphasized }>)`, token indices into
-  `tokenize(source text)` = maximal non-whitespace runs ("nevidíme," is one token). A
-  snapshot never changes, so the indices stay valid; only a translation change or a refresh
-  re-snapshots (spec §7.5). `normalize_edits` sorts, deduplicates, drops struck-and-emphasized
-  emphasis and untouched verses, and refuses an unknown verse / an index past the verse with a
-  Slovak `EditError` (the server answers 422 with its text).
-- **Everything the wall shows derives from `render_item(source, edits)`.** Once sermons are
+- **An item has ONE running text, the preacher rewrites it freely** (#1111, owner 24.12.2026; it overturns
+  Q2 "deletions + emphasis only"): `edited: Option<String>` (`None` = the Bible's), the marks are
+  `running_text`'s: an EMPTY LINE = a slide of its own, `#text#` = capitals. Never a field per verse.
+- **Old word marks stay readable:** `edits_json` (token indices, before m20261224) is turned into a text by
+  `text_of_marks` when an item loads, and every write stores `edits_json = '{}'` + `edited_text`. An empty
+  `edited_text` = every word was struck.
+- **Everything the wall shows derives from `render_item(source, edited)`.** Once sermons are
   stored (P2b/P3), their slide text is a cache that every sermon write regenerates; never treat
   it as the truth.
 - **Label rules (§7.3, decided defaults 3–5):** letters only on the EDGES of a run of
-  consecutive kept verses (`b` = start cut on the run's first verse, `a` = end cut on its last;
+  consecutive kept verses, found by matching the text's words with the Bible's (`b` = start cut on the run's first verse, `a` = end cut on its last;
   `16b-18a`); a cut the label cannot express (an inner verse, the inner edge of a run's first or
   last verse, one verse cut at both ends) reads `… ` / ` …`; an end cut trims a trailing
   `, ; : – —` (also before a trailing ellipsis) and never adds a period; no trailing ellipsis
@@ -93,7 +94,7 @@ paths:
 
 ## Slide generation and the commit path (P3, `state/sermons/{generate,commit}.rs`)
 
-- Each item: `render_item` → one `BiblePassage` per kept verse (stored book name and code,
+- Each item: `render_item` → its blocks (parted by empty lines), each composed on its own → one `BiblePassage` per kept verse (stored book name and code,
   rendered text) → `compose_bible_slides_labelled` with `item_label(...)`, so #828 holds
   unchanged (LONGER of main/secondary in `chars()`; since #1026 a verse over the limit is split into `16a. `/`16b. ` parts). An
   all-struck item produces 0 slides.
@@ -148,7 +149,7 @@ paths:
   `ConnectInfo(SocketAddr)` into the request extensions.
 - **`SermonRefusal(String)`** (state layer, `thiserror`) = 422 with a Slovak message: an invalid
   range, more than 60 verses, the NLT as an item or default translation, an unknown translation
-  or book, verses the translation lacks, a bad token index, an empty title. Never forced through
+  or book, verses the translation lacks, a text over the limit, an empty title. Never forced through
   `RepositoryError` (repository-error-pattern rule).
 - **Console verses into a sermon (#917, `append.rs`):** `POST /bible/presentations/{id}/append` on a
   sermon does NOT store slides — `item_ranges` turns the slides into item ranges (adjacent verses of
@@ -161,7 +162,7 @@ paths:
   `append_presentation_slides` uses `post_json_refusal`, toasts show `ApiError::user_text`.
 - **Delete / reorder a sermon's slides (#917, `slides.rs`):** `delete_bible_slide` on a sermon deletes
   the ITEM that generated the slide (owner via `stable_slide_id`, unknown slide → 404) — but only an
-  item with ONE slide and NO edits; otherwise `SermonRefusal` 422 "… zmaž ju v Štúdiu" (the console
+  item with ONE slide and no text of the preacher's; otherwise `SermonRefusal` 422 "… zmaž ju v Štúdiu" (the console
   sees one slide and must never throw away the pastor's cuts; the AI tool gets the same refusal);
   `reorder_bible_slides` orders the items by where each item's first named slide stands (unnamed
   items keep their order, an unchanged order writes nothing). Both are one sermon write.
@@ -181,9 +182,10 @@ paths:
   canonical → the rows cover exactly `start..=end` (first `verse_start`, last `verse_end`).
   One chapter per item: the client splits a cross-chapter selection.
 - `PATCH …/items/{itemId}`: `refreshSource: true` wins over `translation`; neither → 400. A
-  translation change re-snapshots and CLEARS the item's edits (the editor confirms first); a
-  refresh keeps the edits of verses whose text is unchanged (`retain_unchanged_edits`). Both
-  keep the item id (and so its slide ids).
+  translation change or a refresh re-snapshots and CLEARS the preacher's text unless the Bible's text
+  is the same (the editor confirms first). Both keep the item id (and so its slide ids).
+- `PUT …/items/{itemId}/text {text|null}`; `POST …/items/{itemId}/extend {side}` adds the verse beside the item
+  to the text the SERVER holds, so it carries no text; `POST …/items` takes a `text` (a saved place, Späť).
 - `POST …/items/reorder` needs EXACTLY the stored item set; a different set (missing, extra,
   duplicate id) is a stale view → `Conflict(SERMON_CONFLICT)` → 409, never a partial reorder.
 - `POST …/regenerate` = the same items, the slides generated again (retries the secondary line
@@ -212,8 +214,8 @@ paths:
   vytvoriť novú"; a remembered old sermon had silently taken 1Sa 4:1-11): every entry (verse sheet,
   search hit, cross-reference) opens `s=pridat` — the passage label, "+ Nová kázeň" first, then
   `sermon_list::add_choices` (newest service date first). `study.activeSermon` (localStorage) only
-  marks the last used row "naposledy"; it never picks. From the cross-references sheet the add returns
-  to that list (`Study::add_return`). The verse sheet's `verse-range` row says the count and steps the
+  marks the last used row "naposledy"; it never picks. From the cross-references sheet and from a bookmark
+  folder ("+ do kázne" in its edit mode) the add returns there (`Study::add_return`, `bookmark_back`). The verse sheet's `verse-range` row says the count and steps the
   END with − / + (`state::study_range`: inside the route's settled chapter and `MAX_ITEM_VERSES`, `+`
   never shrinks a too-long link range), the add button names the count; one range = one item.
 - **Archive after a month** (#940, `state/sermons/archive.rs`; an archived sermon leaves `list_sermon_summaries`, so the study list and the add choice, never the Prepared archive): a sermon whose service date is more
@@ -231,24 +233,26 @@ paths:
 - **"Druhý preklad" select** (`sermon_secondary.rs`): Memos for the options and the value (an edit
   save must not rebuild an open picker), and an Effect on `detail` that writes the server's value
   back into the `<select>` after a failed write (the Memo does not notify when nothing changed).
-- **All writes share the sermon's revision, so they run one at a time** (`Editor::busy`): an edit 300 ms
-  after the last tap, a structural write through `write()`, which first waits for the edits
+- **All writes share the sermon's revision, so they run one at a time** (`Editor::busy`): a text 800 ms
+  after the last key, a structural write through `write()`, which first waits for the edits
   (`settle_saves`). `Editor::apply` keeps a dirty item's local taps when the server's answer arrives.
 - **The page owns the editors** (`editor_for`: one per opened sermon, created under `Study::owner`). A view's
-  cleanup must not reach the queue: it cancelled the 300 ms timer (a tap lost) and disposed the values an
+  cleanup must not reach the queue: it cancelled the save's timer (typing lost) and disposed the values an
   answer on its way reads (`get_value` / `with_untracked` on a disposed value PANICS in release; `set` /
   `update` do not). `online`, `pagehide`, `visibilitychange` and `beforeunload` are page-wide (`install`).
 - Every write goes through `take_turn` / `end_turn`, Späť included; `end_turn` flushes, or a tap made
   during a write waits for the next tap. `apply` ignores a LOWER revision (a slow GET would take back a
   saved edit). A 404 on a save leaves the queue and reloads; only a sermon 404 is `Missing`.
-- Späť after a delete re-adds through the server, which snapshots TODAY's text: `retain_unchanged` keeps
-  only the edits of verses still reading the same, restored as a normal edit (it retries like one). A
-  failed Späť keeps Späť on screen; a `tell` during its 5 s waits in `Study::later` for the toast to end.
-- **E3:** Náhľad and Poradie are sheets with URLs (`s=nahlad`, `s=poradie`) over the sermon view (`open_editor`).
+- Späť after a delete adds the item again with its text in one write (`SermonPassage::text`). A failed Späť
+  keeps Späť on screen; a `tell` during its 5 s waits in `Study::later` for the toast to end.
+- **The sermon opens to read, "Upraviť" makes all of it fields** (`Editor::editing`, off again on `open_anew`).
+  The edit row is `place_text.rs::EditPlace`, the SAME component as the bookmarks'. Owner: editing must be
+  told from reading at first sight, and only the BACKGROUND OF THE TEXT may change, never the page's.
+- **E3:** Slajdy and Poradie are sheets with URLs (`s=nahlad`, `s=poradie`) over the sermon view (`open_editor`).
   The order is `Editor::order` (`OrderDraft { base, ids }`), not the sheet's: sent once as the sheet LEAVES
   (`Owner::on_cleanup` + `send_order`), whichever way it closes, kept after a failure for
   `sermon-order-retry`. **The socket keeps the revision fresh, so a revision check cannot catch a stale
-  order: `send_order` compares the stored order with `base` and refuses by itself.** HOTOVO goes only when
+  order: `send_order` compares the stored order with `base` and refuses by itself.** The ✕ (`sermon-done`) goes only when
   everything is stored and names what was refused (`Editor::refused`). A drag = pointer events on a `touch-action: none` handle, the pure order
   logic is the plate list's (`nameplates::order`, generic). The socket (`ws::passive`, surface `study`) opens
   with the first sermon, never for plain reading; a sermon's id IS its presentation's. A test that needs a
@@ -259,14 +263,13 @@ paths:
 - **Edits go as a `keepalive` fetch with a 15 s abort** (`start_keepalive`): the browser cancels a plain fetch
   as a tab closes. It answers `ApiError::Status`, so a refused edit shows no server text.
 - 409 on an edit: same item, same text → re-sent once; anything else is not replayed (spec §7.6).
-- The words of a card share one listener (`token_at`), never one per token: a chapter has thousands.
 - A new sermon takes the translation being read as its default; the NLT never (`snapshot_translation`).
 - `sermon_error`: only `ApiError::Refused` shows the server's text, so sermon calls use the `*_refusal`
   helpers.
-- **A refusal lives until HOTOVO has named it (or the sermon is opened again):** a later landed write never clears `Editor::refused`, or HOTOVO would say "Kázeň je uložená" over a change that was thrown away.
+- **A refusal lives until ✕ has named it (or the sermon is opened again):** a later landed write never clears `Editor::refused`, or ✕ would say "Kázeň je uložená" over a change that was thrown away.
 - **Hand-off (H1):** "Pripravené kazateľom" is `pages/bible_console/prepared.rs` + pure `state/bible_console_prepared.rs`. A pick (`Console::prepared`) replaces `target`: `target_key` = `prepared:<sermon>:<revision>`, the preview holds ALL the sermon's slides and a step only moves its index; no `/bible/resolve`, stored text is the truth even after a translation switch. ZOBRAZIŤ goes through `/bible/presentations/{id}/slides/{slide}/trigger` (log `source=prepared`). Typing and an old-inputs load let go of the pick; a refresh follows the slide id. A sermon keeps ids and count when it is cut, so the tablet compares the open sermon's slides on its 10 s poll.
 - **The tablet's open slides have one read ticket** (`sermon_select::next_slide_read`): the tap, the live
   event, the 10 s poll and a visibility change all take it, or an older answer redraws newer text. The
   list is set before the today's-sermon read, so a hung read costs only the preselection.
 - **Wide screens (E3b):** the sermon beside the text is `route.pane` on a Reader/Search route (`pages/study/sermon_pane.rs`), never a second view: all reader code keeps reading `route.view`, `nav::go` carries the pane (`keeping_pane`), `open_sermon()` answers "which sermon" for both layouts. One effect moves the route between the two layouts at 1024 px (`for_width`), so `view=sermon` links work everywhere and a rotation loses nothing. `study.last` never stores the pane. `.study[data-pane]`, not `:has`, for the padding: a pane is a real layout, not a transient sheet.
-  A refusal is cleared by an explicit open from the list (`forget_refusal`), never by a mount: the width change remounts the editor. A sheet docks LEFT of the pane; below 1200 px it lies over the text instead of squeezing it. A sermon deleted elsewhere drops the pane in place (`close_when_gone`). A sermon opens beside the last READER place: `study.last` holds no search.
+  A refusal is cleared by an explicit open from the list (`open_anew`), never by a mount: the width change remounts the editor. A sheet docks LEFT of the pane; below 1200 px it lies over the text instead of squeezing it. A sermon deleted elsewhere drops the pane in place (`close_when_gone`). A sermon opens beside the last READER place: `study.last` holds no search.
