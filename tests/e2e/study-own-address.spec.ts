@@ -4,7 +4,7 @@
  * still follows other devices, and nothing else of presenter answers. Nothing
  * here reaches a wall (T11).
  */
-import { test, expect } from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
 import { deriveTestConfig, PHONE_390, refreshDevData, startTestServer, stopServer, type ServerHandle } from "./support";
 import { expectChapter, finish, openStudy } from "./study-support";
 
@@ -35,7 +35,10 @@ test.afterAll(async () => {
 });
 
 test("the study stands at the bare address and stays there", async ({ browser }) => {
-  const opened = await openStudy(browser, own, PHONE_390, "/?t=eng-kjv&p=HEB.11", "eng-kjv:HEB.11");
+  // The usage log counts only a person's browser.
+  const asPerson = (page: Page): Promise<void> =>
+    page.addInitScript(() => Object.defineProperty(navigator, "webdriver", { get: () => false }));
+  const opened = await openStudy(browser, own, PHONE_390, "/?t=eng-kjv&p=HEB.11", "eng-kjv:HEB.11", asPerson);
   const { page } = opened;
   await expectChapter(page, "eng-kjv:HEB.11");
   await expect(page).toHaveTitle("Štúdium Biblie");
