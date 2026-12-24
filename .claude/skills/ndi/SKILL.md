@@ -21,6 +21,12 @@ triggers:
 - Without avahi-daemon, `discover_sources()` returns empty even when sources exist
 - Known NDI source: `STREAM-SNV (stream)` at `10.77.9.204:5961`; sends BGRX pixel format
 - After installing SDK, presenter service must be restarted to pick it up
+- **Our own library, nstack (#1123), replaces the SDK as the receiver.** It is a machine setting, no code: the
+  release file `libnstack.so` of the PRIVATE repo `zbynekdrlik/nstack` as `/usr/lib/nstack/libndi.so.6`, and the
+  drop-in `<service>.service.d/ndi-library.conf` with `NDI_RUNTIME_DIR_V6=/usr/lib/nstack` (deploys keep it).
+  Proof it runs: the journal line `nstack <version>`. Way back: delete the drop-in, daemon-reload, restart.
+  A PC with a Dante leg also needs `NDI_CONFIG_DIR` with an `ndi-config.v1.json` whose `adapters.allowed` names the
+  LAN address: presenter runs in `dleg.slice`, so the Dante filter would let NDI through. The CI NDI lane runs on it.
 
 ## Per-Consumer Pipeline Architecture
 
