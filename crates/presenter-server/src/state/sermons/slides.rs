@@ -2,7 +2,7 @@
 //! presentation for the operator. A sermon's slides are generated from its items,
 //! so deleting a slide deletes the item that produced it, and a new slide order
 //! orders the items by where each item's first named slide stands. A slide whose
-//! item has more slides or the pastor's cuts is not deleted here (422, Štúdium).
+//! item has more slides or the pastor's own text is not deleted here (422, Štúdium).
 //! The slide text itself stays generated (`update_bible_slide` is still refused, `guard.rs`).
 
 use std::collections::HashMap;
@@ -77,11 +77,11 @@ impl AppState {
             .get(&slide_id)
             .ok_or(RepositoryError::NotFound(SLIDE_NOT_FOUND))?;
         // The console sees one slide; never throw away more than that slide shows
-        // or the pastor's cuts and emphasis (review of #917).
+        // or the pastor's own text (review of #917).
         if snapshot
             .items
             .iter()
-            .any(|item| item.id == item_id && (item.slide_count > 1 || !item.edits.0.is_empty()))
+            .any(|item| item.id == item_id && (item.slide_count > 1 || item.edited.is_some()))
         {
             return Err(SermonRefusal::new(KEEPS_THE_PASTORS_WORK).into());
         }
@@ -130,7 +130,6 @@ impl AppState {
 mod tests {
     use super::*;
     use chrono::Utc;
-    use presenter_core::bible::sermon::ItemEdits;
 
     fn record(slides: u32) -> SermonItemRecord {
         SermonItemRecord {
@@ -143,7 +142,7 @@ mod tests {
             verse_start: 1,
             verse_end: 1,
             source: Vec::new(),
-            edits: ItemEdits::default(),
+            edited: None,
             slide_count: slides,
             created_at: Utc::now(),
             updated_at: Utc::now(),

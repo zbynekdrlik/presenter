@@ -33,12 +33,19 @@ pub(super) fn add(s: Study, passage: SermonPassage) {
     ask_where(s, passage);
 }
 
+/// "+ do kázne" of a saved place (#1111): its folder comes back after the add,
+/// still being edited, at this row.
+pub(super) fn add_bookmark(s: Study, id: i64, passage: SermonPassage) {
+    s.bookmark_from.set_value(Some(id));
+    add(s, passage);
+}
+
 fn ask_where(s: Study, passage: SermonPassage) {
     s.pending_passage.set(Some(passage));
     let open = s.route.with_untracked(|route| route.sheet);
-    // The cross-references list comes back after the add: a preacher adds
-    // several references from it.
-    if open == Some(StudySheet::CrossRefs) {
+    // The cross-references and a bookmark folder come back after the add: a
+    // preacher adds several places from them.
+    if matches!(open, Some(StudySheet::CrossRefs | StudySheet::Bookmarks(_))) {
         s.add_return.set_value(open);
     } else if open != Some(StudySheet::AddToSermon) {
         s.add_return.set_value(None);
@@ -115,7 +122,12 @@ async fn add_now(s: Study, id: String, passage: SermonPassage) {
             let sheet = s.route.with_untracked(|route| route.sheet);
             if sheet == Some(StudySheet::AddToSermon) {
                 match s.add_return.try_update_value(Option::take).flatten() {
-                    Some(back) => nav::replace(s, nav::sheet_route(s, back)),
+                    Some(back) => {
+                        if matches!(back, StudySheet::Bookmarks(_)) {
+                            s.bookmark_back.set_value(s.bookmark_from.get_value());
+                        }
+                        nav::replace(s, nav::sheet_route(s, back));
+                    }
                     None => nav::close_sheet(s),
                 }
             }

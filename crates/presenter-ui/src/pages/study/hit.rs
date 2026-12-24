@@ -223,6 +223,7 @@ pub(super) fn Hit(
                     chapter,
                     verse_start: first,
                     verse_end: last,
+                    text: None,
                 },
             );
         }

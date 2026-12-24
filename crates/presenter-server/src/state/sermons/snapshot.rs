@@ -5,9 +5,7 @@
 
 use chrono::Utc;
 use presenter_core::bible::canonical_book_by_code;
-use presenter_core::bible::sermon::{
-    translation_short_code, ItemEdits, SourceVerse, MAX_ITEM_VERSES,
-};
+use presenter_core::bible::sermon::{translation_short_code, SourceVerse, MAX_ITEM_VERSES};
 use presenter_persistence::SermonItemRecord;
 use uuid::Uuid;
 
@@ -27,7 +25,7 @@ pub(crate) struct ItemRange {
 }
 
 impl AppState {
-    /// A new item (fresh id, no edits) holding the database text of `range`;
+    /// A new item (fresh id, the Bible's text) holding the database text of `range`;
     /// 422 with a Slovak message for an invalid range, more than 60 verses,
     /// the NLT, an unknown translation or book, or verses the translation lacks.
     pub(crate) async fn snapshot_item(
@@ -97,7 +95,7 @@ impl AppState {
                     text: row.text.clone(),
                 })
                 .collect(),
-            edits: ItemEdits::default(),
+            edited: None,
             slide_count: 0,
             created_at: now,
             updated_at: now,

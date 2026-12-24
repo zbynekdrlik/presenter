@@ -34,6 +34,7 @@ pub use sermons::{
 pub use study_bookmark_folders::{
     StudyBookmarkFolderRecord, FOLDER_NAME_TAKEN, FOLDER_NOT_FOUND, FOLDER_ORDER_STALE,
 };
+pub use study_bookmark_texts::NeighbourVerse;
 pub use study_bookmarks::{
     BookmarkPlace, DeletedStudyBookmark, StudyBookmarkRecord, BOOKMARK_NOT_FOUND,
 };

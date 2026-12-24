@@ -47,7 +47,10 @@ pub mod bible_sermon_item {
         pub verse_start: i32,
         pub verse_end: i32,
         pub source_json: String,
+        /// Word marks from before #1111, read as text; every write leaves `{}`.
         pub edits_json: String,
+        /// NULL = the Bible's own text (or the marks above).
+        pub edited_text: Option<String>,
         pub slide_count: i32,
         pub created_at: DateTimeWithTimeZone,
         pub updated_at: DateTimeWithTimeZone,

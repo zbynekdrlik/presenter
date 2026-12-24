@@ -124,7 +124,6 @@ pub fn prepared_sermons(details: &[SermonDetail]) -> Vec<PreparedSermon> {
 mod tests {
     use super::*;
     use crate::api::sermons::{SermonItem, SermonSlide};
-    use presenter_core::bible::sermon::ItemEdits;
 
     fn item(id: &str, slides: &[&str]) -> SermonItem {
         SermonItem {
@@ -136,7 +135,9 @@ mod tests {
             verse_start: 1,
             verse_end: 1,
             source: Vec::new(),
-            edits: ItemEdits::default(),
+            edited: None,
+            verse_before: None,
+            verse_after: None,
             source_changed: false,
             slide_ids: slides.iter().map(ToString::to_string).collect(),
             label: format!("Hebrejom {id}"),

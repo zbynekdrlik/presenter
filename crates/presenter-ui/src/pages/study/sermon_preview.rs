@@ -1,4 +1,4 @@
-//! Náhľad (spec §7.6): the slides exactly as stored, what the wall would get,
+//! "Slajdy" (spec §7.6): the slides exactly as stored, what the wall would get,
 //! with the character badges of the operator's list and the secondary line's
 //! state. Nothing here reaches a wall (T11).
 
@@ -86,7 +86,7 @@ pub(super) fn PreviewSheet(e: Editor) -> impl IntoView {
         );
     };
     view! {
-        <Sheet s=e.s role="sermon-preview" title=Signal::derive(|| "Náhľad".to_string())>
+        <Sheet s=e.s role="sermon-preview" title=Signal::derive(|| "Slajdy".to_string())>
             {move || {
                 unsaved()
                     .map(|message| {

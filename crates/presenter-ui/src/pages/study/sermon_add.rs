@@ -47,6 +47,7 @@ fn add_from_field(e: Editor, text: RwSignal<String>) {
             chapter: target.chapter,
             verse_start,
             verse_end,
+            text: None,
         };
         // The field keeps its text meanwhile: a second Enter must not add again.
         if !begin_add(e.s, &passage) {

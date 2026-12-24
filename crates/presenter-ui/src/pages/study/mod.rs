@@ -33,6 +33,7 @@ mod photo_viewer;
 mod place_article;
 mod place_questions;
 mod place_sheet;
+mod place_text;
 mod place_texts;
 mod plan;
 mod reader;
@@ -64,7 +65,6 @@ use gloo_timers::callback::Timeout;
 use leptos::html::Main;
 use leptos::prelude::*;
 use presenter_core::bible::resolver::Versification;
-use presenter_core::bible::sermon::ItemEdits;
 use presenter_core::BibleTranslation;
 
 use crate::api::bible::{self as bible_api, BibleSearchHit};
@@ -167,7 +167,12 @@ enum Undo {
         sermon: String,
         item: Box<SermonItem>,
         position: usize,
-        edits: ItemEdits,
+    },
+    /// The preacher's own text of a sermon's item, before "Pôvodný" (#1111).
+    SermonText {
+        sermon: String,
+        item: String,
+        text: String,
     },
     /// A deleted bookmark, back at its index with its text (#951, #1110).
     Bookmark {
@@ -214,6 +219,10 @@ struct Study {
     /// The sheet the add sheet replaced and returns to after the add (only the
     /// cross-references list).
     add_return: StoredValue<Option<StudySheet>>,
+    /// The bookmark whose "+ do kázne" opened the add sheet, and the row the
+    /// folder comes back to once it is added (#1111).
+    bookmark_from: StoredValue<Option<i64>>,
+    bookmark_back: StoredValue<Option<i64>>,
     /// Wide enough for the sermon beside the text.
     wide: RwSignal<bool>,
     /// The phone shell: compare stacks one verse.
@@ -363,8 +372,10 @@ fn run_undo(s: Study) {
             sermon,
             item,
             position,
-            edits,
-        } => sermon_undo::undo_removed(s, sermon, *item, position, edits),
+        } => sermon_undo::undo_removed(s, sermon, *item, position),
+        Undo::SermonText { sermon, item, text } => {
+            sermon_undo::undo_original(s, &sermon, &item, text)
+        }
         Undo::Bookmark {
             folder,
             bookmark,
@@ -636,6 +647,8 @@ pub fn StudyPage() -> impl IntoView {
         active_sermon: RwSignal::new(session::get_persistent(KEY_ACTIVE_SERMON)),
         pending_passage: RwSignal::new(None),
         add_return: StoredValue::new(None),
+        bookmark_from: StoredValue::new(None),
+        bookmark_back: StoredValue::new(None),
         wide: RwSignal::new(false),
         phone,
         narrow,

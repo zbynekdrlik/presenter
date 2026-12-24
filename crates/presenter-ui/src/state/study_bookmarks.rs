@@ -7,6 +7,7 @@ use presenter_core::bible::reading_plan::{BoundPassage, PassageChapter};
 use presenter_core::bible::sermon::translation_short_code;
 
 use crate::api::bookmarks::Bookmark;
+use crate::api::sermons::SermonPassage;
 
 use crate::state::study::{StudyRoute, StudyView};
 
@@ -111,6 +112,23 @@ pub fn row_tag(bookmark: &Bookmark) -> String {
 /// blank.
 pub fn own_text(typed: &str, bible: Option<&str>) -> Option<String> {
     (!typed.trim().is_empty() && Some(typed) != bible).then(|| typed.to_string())
+}
+
+/// A saved place as a sermon's item (#1111), with the reader's own text. The
+/// NLT has no text on the server, so its place goes in the translation the row
+/// shows.
+pub fn sermon_passage(bookmark: &Bookmark) -> SermonPassage {
+    SermonPassage {
+        translation: bookmark
+            .text_translation
+            .clone()
+            .unwrap_or_else(|| bookmark.translation.clone()),
+        book_code: bookmark.book_code.clone(),
+        chapter: bookmark.chapter,
+        verse_start: bookmark.verse,
+        verse_end: bookmark.verse_end,
+        text: bookmark.edited.clone(),
+    }
 }
 
 /// The small translation tag after a row's place: `SEB`.
@@ -243,6 +261,26 @@ mod tests {
             verse_after: None,
             edited: None,
         }
+    }
+
+    #[test]
+    fn a_saved_place_goes_to_a_sermon_with_its_own_text() {
+        let row = Bookmark {
+            verse_end: 6,
+            edited: Some("4 moje slová".to_string()),
+            ..bookmark(7, "slk-seb", "Hebrejom", 11, 4)
+        };
+        let passage = sermon_passage(&row);
+        assert_eq!(passage.translation, "slk-seb");
+        assert_eq!((passage.verse_start, passage.verse_end), (4, 6));
+        assert_eq!(passage.text.as_deref(), Some("4 moje slová"));
+        let plain = Bookmark {
+            text_translation: Some("eng-kjv".to_string()),
+            ..bookmark(8, "eng-nlt", "Hebrews", 11, 4)
+        };
+        let passage = sermon_passage(&plain);
+        assert_eq!(passage.translation, "eng-kjv", "the text the row shows");
+        assert_eq!(passage.text, None);
     }
 
     #[test]

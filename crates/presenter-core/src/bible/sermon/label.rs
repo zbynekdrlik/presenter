@@ -11,7 +11,7 @@ pub fn translation_short_code(code: &str) -> String {
 }
 
 /// One verse of a label: its number and whether the label marks a cut at its
-/// start (`b`) or at its end (`a`). [`render_item`](super::render_item) sets a
+/// start (`b`) or at its end (`a`). [`label_marks`] sets a
 /// flag only where a label can express it (`b` on the first verse of a run,
 /// `a` on the last); a plain label (the secondary line) sets none.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -29,6 +29,38 @@ impl VerseMark {
             end_cut: false,
         }
     }
+}
+
+/// Which edges of a verse are missing in the text shown.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct EdgeCuts {
+    pub(super) verse: u16,
+    pub(super) start: bool,
+    pub(super) end: bool,
+}
+
+/// Which cuts the label can express: `b` on the first verse of a run, `a` on
+/// the last; nothing on a single verse cut at both ends.
+pub(super) fn label_marks(kept: &[EdgeCuts]) -> Vec<VerseMark> {
+    let follows = |a: &EdgeCuts, b: &EdgeCuts| a.verse.checked_add(1) == Some(b.verse);
+    kept.iter()
+        .enumerate()
+        .map(|(index, verse)| {
+            let first = index
+                .checked_sub(1)
+                .and_then(|previous| kept.get(previous))
+                .is_none_or(|previous| !follows(previous, verse));
+            let last = kept.get(index + 1).is_none_or(|next| !follows(verse, next));
+            if first && last && verse.start && verse.end {
+                return VerseMark::plain(verse.verse);
+            }
+            VerseMark {
+                verse: verse.verse,
+                start_cut: first && verse.start,
+                end_cut: last && verse.end,
+            }
+        })
+        .collect()
 }
 
 /// The chapter-local part of a label: runs of consecutive verses joined by

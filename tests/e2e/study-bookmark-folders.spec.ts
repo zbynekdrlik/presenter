@@ -123,7 +123,7 @@ async function pick(page: Page, folder: number | null, touch: boolean): Promise<
 }
 
 async function shownVerses(page: Page): Promise<string[]> {
-  return rows(page).locator(".study-bookmark__label").allTextContents();
+  return rows(page).locator(".saved-place__label").allTextContents();
 }
 
 for (const [label, profile, touch] of PROFILES) {

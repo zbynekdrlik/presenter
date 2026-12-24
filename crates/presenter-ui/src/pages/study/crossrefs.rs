@@ -140,6 +140,7 @@ fn passage(reader: &str, item: &CrossReference) -> Option<SermonPassage> {
         chapter: item.chapter,
         verse_start: item.verse,
         verse_end: item.verse_end,
+        text: None,
     })
 }
 

@@ -10,7 +10,8 @@ use crate::live::LiveEvent;
 use crate::state::AppState;
 use crate::tracing_capture::{quoted, Capture};
 use chrono::{Days, Utc};
-use presenter_core::bible::sermon::{ItemEdits, SourceVerse, VerseEdits};
+use presenter_core::bible::running_text::Side;
+use presenter_core::bible::sermon::{text_of_marks, SourceVerse, VerseMarks, WordMarks};
 use presenter_core::bible::BibleIngestionBatch;
 use presenter_core::{
     BiblePassage, BiblePreferences, BiblePresentationId, BibleReference, BibleSlideId,
@@ -77,27 +78,29 @@ fn sermon(secondary: Option<&str>) -> SermonRecord {
     }
 }
 
-/// An SEB Hebrews 11 item over `verses` (1-based, contiguous) with `edits`.
-fn item(verses: std::ops::RangeInclusive<u16>, edits: &[(u16, &[u16])]) -> SermonItemRecord {
-    let source = verses
+/// An SEB Hebrews 11 item over `verses` (1-based, contiguous) with the words of
+/// `struck` taken out.
+fn item(verses: std::ops::RangeInclusive<u16>, struck: &[(u16, &[u16])]) -> SermonItemRecord {
+    let source: Vec<SourceVerse> = verses
         .clone()
         .map(|verse| SourceVerse {
             verse,
             text: SEB[usize::from(verse - 1)].to_string(),
         })
         .collect();
-    let edits = ItemEdits(
-        edits
+    let marks = WordMarks(
+        struck
             .iter()
             .map(|(verse, deleted)| {
-                let verse_edits = VerseEdits {
+                let marks = VerseMarks {
                     deleted: deleted.to_vec(),
                     emphasized: Vec::new(),
                 };
-                (*verse, verse_edits)
+                (*verse, marks)
             })
             .collect(),
     );
+    let edited = text_of_marks(&source, &marks);
     SermonItemRecord {
         id: Uuid::new_v4(),
         translation_code: "slk-seb".to_string(),
@@ -108,12 +111,15 @@ fn item(verses: std::ops::RangeInclusive<u16>, edits: &[(u16, &[u16])]) -> Sermo
         verse_start: *verses.start(),
         verse_end: *verses.end(),
         source,
-        edits,
+        edited,
         slide_count: 0,
         created_at: Utc::now(),
         updated_at: Utc::now(),
     }
 }
+
+/// Hebrews 11:1 as the preacher cut it to `1a`.
+const CUT: &str = "#Viera# je zárukou toho, v čo dúfame";
 
 async fn set_limit(state: &AppState, limit: u32) {
     state
@@ -125,9 +131,8 @@ async fn set_limit(state: &AppState, limit: u32) {
 #[tokio::test]
 async fn an_item_becomes_a_slide_with_its_computed_label() {
     let state = hebrews().await;
-    let heb = item(1..=1, &[(1, &[7, 8, 9, 10, 11])]);
-    let mut emphasized = heb.clone();
-    emphasized.edits.0.entry(1).or_default().emphasized = vec![0];
+    let mut emphasized = item(1..=1, &[]);
+    emphasized.edited = Some(CUT.to_string());
 
     let generated = state
         .generate_sermon_slides(&sermon(None), &[emphasized.clone()])
@@ -258,7 +263,7 @@ async fn an_unavailable_nlt_gives_slides_without_the_line_and_a_warning() {
 }
 
 #[tokio::test]
-async fn an_item_with_every_token_struck_has_no_slides() {
+async fn an_item_with_every_word_struck_has_no_slides() {
     let state = hebrews().await;
     let struck = item(2..=2, &[(2, &[0, 1, 2, 3, 4, 5])]);
 
@@ -571,6 +576,7 @@ async fn a_new_sermon_has_no_secondary_line_unless_one_is_picked() {
             created.sermon.revision,
             None,
             &range("slk-seb", "HEB", 1..=2),
+            None,
             &preacher(),
         )
         .await
@@ -698,6 +704,7 @@ async fn an_added_item_snapshots_the_text_and_owns_its_slides() {
             0,
             None,
             &range("slk-seb", "HEB", 1..=3),
+            None,
             &preacher(),
         )
         .await
@@ -750,7 +757,7 @@ async fn item_refusals_name_the_problem_in_slovak() {
 
     for (bad, message) in cases {
         let err = state
-            .add_sermon_item(id, 0, None, &bad, &preacher())
+            .add_sermon_item(id, 0, None, &bad, None, &preacher())
             .await
             .expect_err("refused");
         assert_eq!(refusal(&err).as_deref(), Some(message), "{bad:?}");
@@ -764,57 +771,158 @@ async fn item_refusals_name_the_problem_in_slovak() {
 }
 
 #[tokio::test]
-async fn edits_are_normalized_and_a_bad_index_is_refused() {
+async fn an_item_takes_the_preachers_text_and_gives_the_bibles_back() {
     let state = hebrews().await;
     let id = new_sermon(&state).await.sermon.id;
     let added = state
-        .add_sermon_item(id, 0, None, &range("slk-seb", "HEB", 1..=1), &preacher())
+        .add_sermon_item(
+            id,
+            0,
+            None,
+            &range("slk-seb", "HEB", 1..=1),
+            None,
+            &preacher(),
+        )
         .await
         .expect("add");
     let item_id = added.items[0].record.id;
-    let mut edits = ItemEdits::default();
-    edits.0.insert(
-        1,
-        VerseEdits {
-            deleted: vec![11, 10, 9, 8, 7],
-            emphasized: vec![0, 7],
-        },
-    );
 
     let edited = state
-        .set_sermon_item_edits(id, item_id, 1, &edits, &preacher())
+        .set_sermon_item_text(id, item_id, 1, Some(CUT), &preacher())
         .await
         .expect("edit");
 
     let stored = &edited.items[0];
-    assert_eq!(
-        stored.record.edits.verse(1),
-        Some(&VerseEdits {
-            deleted: vec![7, 8, 9, 10, 11],
-            emphasized: vec![0],
-        })
-    );
+    assert_eq!(stored.record.edited.as_deref(), Some(CUT));
     assert_eq!(stored.label, "Hebrejom 11:1a (SEB)");
     assert_eq!(
         edited.slides[0].slide.main.value(),
         "1. VIERA je zárukou toho, v čo dúfame"
     );
-    let mut bad = ItemEdits::default();
-    bad.0.insert(
-        1,
-        VerseEdits {
-            deleted: vec![40],
-            emphasized: Vec::new(),
-        },
-    );
+    // The Bible's own words, or nothing at all, are no text of his.
+    for (revision, text) in [(2, Some(SEB[0])), (3, Some(" \n")), (4, None)] {
+        let back = state
+            .set_sermon_item_text(id, item_id, revision, text, &preacher())
+            .await
+            .expect("the Bible's text");
+        assert_eq!(back.items[0].record.edited, None, "{text:?}");
+        assert_eq!(back.items[0].label, "Hebrejom 11:1 (SEB)");
+    }
+    let long = "a".repeat(20_001);
     let err = state
-        .set_sermon_item_edits(id, item_id, 2, &bad, &preacher())
+        .set_sermon_item_text(id, item_id, 5, Some(&long), &preacher())
         .await
-        .expect_err("index past the verse");
+        .expect_err("too long");
     assert_eq!(
         refusal(&err).as_deref(),
-        Some("Verš 1 nemá slovo s indexom 40")
+        Some("Text môže mať najviac 20000 znakov")
     );
+}
+
+/// #1111 (owner 23.12.2026): an empty line = the verse alone on a slide.
+#[tokio::test]
+async fn an_empty_line_in_the_text_starts_a_slide_with_its_own_label() {
+    let state = hebrews().await;
+    set_limit(&state, 400).await;
+    let mut parted = item(1..=3, &[]);
+    parted.edited = Some(format!("1 {}\n\n2 {}\n3 {}", SEB[0], SEB[1], SEB[2]));
+
+    let generated = state
+        .generate_sermon_slides(
+            &sermon(Some("eng-kjv")),
+            &[parted.clone(), item(1..=3, &[])],
+        )
+        .await
+        .expect("generate");
+
+    assert_eq!(generated.slide_counts, [2, 1]);
+    let shown: Vec<(&str, &str)> = generated
+        .slides
+        .iter()
+        .map(|slide| {
+            (
+                slide.main_reference.as_str(),
+                slide.secondary_reference.as_str(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        shown,
+        [
+            ("Hebrejom 11:1 (SEB)", "Hebrews 11:1 (KJV)"),
+            ("Hebrejom 11:2-3 (SEB)", "Hebrews 11:2-3 (KJV)"),
+            ("Hebrejom 11:1-3 (SEB)", "Hebrews 11:1-3 (KJV)"),
+        ]
+    );
+    assert_eq!(generated.slides[0].main.value(), format!("1. {}", SEB[0]));
+    assert_eq!(generated.slides[1].id, stable_slide_id(parted.id, 1));
+}
+
+#[tokio::test]
+async fn a_saved_place_comes_with_its_own_text() {
+    let state = hebrews().await;
+    let id = new_sermon(&state).await.sermon.id;
+    let added = state
+        .add_sermon_item(
+            id,
+            0,
+            None,
+            &range("slk-seb", "HEB", 1..=1),
+            Some(CUT),
+            &preacher(),
+        )
+        .await
+        .expect("add");
+    assert_eq!(added.items[0].record.edited.as_deref(), Some(CUT));
+    assert_eq!(
+        added.slides[0].slide.main.value(),
+        "1. VIERA je zárukou toho, v čo dúfame"
+    );
+}
+
+#[tokio::test]
+async fn an_item_grows_by_the_verse_beside_it_and_keeps_the_text() {
+    let state = hebrews().await;
+    let id = new_sermon(&state).await.sermon.id;
+    let added = state
+        .add_sermon_item(
+            id,
+            0,
+            None,
+            &range("slk-seb", "HEB", 2..=2),
+            Some("moje znenie"),
+            &preacher(),
+        )
+        .await
+        .expect("add");
+    let item = &added.items[0];
+    assert_eq!((item.verse_before, item.verse_after), (Some(1), Some(3)));
+    let item_id = item.record.id;
+
+    state
+        .extend_sermon_item(id, item_id, 1, Side::After, &preacher())
+        .await
+        .expect("after");
+    let grown = state
+        .extend_sermon_item(id, item_id, 2, Side::Before, &preacher())
+        .await
+        .expect("before");
+
+    let item = &grown.items[0];
+    assert_eq!((item.record.verse_start, item.record.verse_end), (1, 3));
+    assert_eq!((item.verse_before, item.verse_after), (None, None));
+    let texts: Vec<&str> = item.record.source.iter().map(|v| v.text.as_str()).collect();
+    assert_eq!(texts, SEB);
+    assert_eq!(
+        item.record.edited,
+        Some(format!("1 {}\n2 moje znenie\n3 {}", SEB[0], SEB[2]))
+    );
+    assert!(!item.source_changed);
+    let err = state
+        .extend_sermon_item(id, item_id, 3, Side::After, &preacher())
+        .await
+        .expect_err("the chapter ends");
+    assert_eq!(refusal(&err).as_deref(), Some("Ďalší verš sa pridať nedá"));
 }
 
 #[tokio::test]
@@ -822,12 +930,26 @@ async fn a_stale_revision_is_refused_before_anything_changes() {
     let state = hebrews().await;
     let id = new_sermon(&state).await.sermon.id;
     state
-        .add_sermon_item(id, 0, None, &range("slk-seb", "HEB", 1..=1), &preacher())
+        .add_sermon_item(
+            id,
+            0,
+            None,
+            &range("slk-seb", "HEB", 1..=1),
+            None,
+            &preacher(),
+        )
         .await
         .expect("add");
 
     let err = state
-        .add_sermon_item(id, 0, None, &range("slk-seb", "HEB", 2..=2), &preacher())
+        .add_sermon_item(
+            id,
+            0,
+            None,
+            &range("slk-seb", "HEB", 2..=2),
+            None,
+            &preacher(),
+        )
         .await
         .expect_err("stale");
 
@@ -851,29 +973,35 @@ async fn a_stale_revision_is_refused_before_anything_changes() {
 async fn sermon_with_two_items(state: &AppState) -> SermonDetail {
     let id = new_sermon(state).await.sermon.id;
     let first = state
-        .add_sermon_item(id, 0, None, &range("slk-seb", "HEB", 1..=1), &preacher())
+        .add_sermon_item(
+            id,
+            0,
+            None,
+            &range("slk-seb", "HEB", 1..=1),
+            None,
+            &preacher(),
+        )
         .await
         .expect("add first");
-    let mut edits = ItemEdits::default();
-    edits.0.insert(
-        1,
-        VerseEdits {
-            deleted: vec![7, 8, 9, 10, 11],
-            emphasized: Vec::new(),
-        },
-    );
     state
-        .set_sermon_item_edits(id, first.items[0].record.id, 1, &edits, &preacher())
+        .set_sermon_item_text(id, first.items[0].record.id, 1, Some(CUT), &preacher())
         .await
         .expect("edit");
     state
-        .add_sermon_item(id, 2, None, &range("slk-seb", "HEB", 2..=3), &preacher())
+        .add_sermon_item(
+            id,
+            2,
+            None,
+            &range("slk-seb", "HEB", 2..=3),
+            None,
+            &preacher(),
+        )
         .await
         .expect("add second")
 }
 
 #[tokio::test]
-async fn changing_the_translation_resnapshots_and_clears_the_edits() {
+async fn changing_the_translation_resnapshots_and_drops_the_text() {
     let state = hebrews().await;
     let sermon = sermon_with_two_items(&state).await;
     let item_id = sermon.items[0].record.id;
@@ -890,39 +1018,35 @@ async fn changing_the_translation_resnapshots_and_clears_the_edits() {
     );
     assert_eq!(item.record.translation_code, "eng-kjv");
     assert_eq!(item.record.book_name, "Hebrews");
-    assert_eq!(item.record.edits, ItemEdits::default());
+    assert_eq!(item.record.edited, None);
     assert_eq!(item.label, "Hebrews 11:1 (KJV)");
     assert_eq!(item.record.source[0].text, KJV[0]);
 }
 
 #[tokio::test]
-async fn refreshing_keeps_the_edits_of_unchanged_verses_only() {
+async fn refreshing_a_changed_text_drops_the_preachers_one() {
     let state = hebrews().await;
     let id = new_sermon(&state).await.sermon.id;
     let added = state
-        .add_sermon_item(id, 0, None, &range("slk-seb", "HEB", 1..=2), &preacher())
+        .add_sermon_item(
+            id,
+            0,
+            None,
+            &range("slk-seb", "HEB", 1..=2),
+            Some("1 moje\n2 znenie"),
+            &preacher(),
+        )
         .await
         .expect("add");
     let item_id = added.items[0].record.id;
-    let mut edits = ItemEdits::default();
-    edits.0.insert(
-        1,
-        VerseEdits {
-            deleted: vec![11],
-            emphasized: Vec::new(),
-        },
-    );
-    edits.0.insert(
-        2,
-        VerseEdits {
-            deleted: vec![0],
-            emphasized: Vec::new(),
-        },
-    );
-    state
-        .set_sermon_item_edits(id, item_id, 1, &edits, &preacher())
+    let same = state
+        .refresh_sermon_item_source(id, item_id, 1, &preacher())
         .await
-        .expect("edit");
+        .expect("nothing changed");
+    assert_eq!(
+        same.items[0].record.edited.as_deref(),
+        Some("1 moje\n2 znenie")
+    );
     seed(
         &state,
         "slk-seb",
@@ -940,7 +1064,7 @@ async fn refreshing_keeps_the_edits_of_unchanged_verses_only() {
     let item = &refreshed.items[0];
     assert!(!item.source_changed);
     assert_eq!(item.record.source[1].text, "Iné znenie druhého verša.");
-    assert_eq!(item.record.edits.0.keys().copied().collect::<Vec<_>>(), [1]);
+    assert_eq!(item.record.edited, None);
 }
 
 #[tokio::test]
@@ -1217,7 +1341,14 @@ async fn a_range_with_a_hole_in_the_translation_is_refused() {
     let id = new_sermon(&state).await.sermon.id;
 
     let err = state
-        .add_sermon_item(id, 0, None, &range("slk-gap", "HEB", 1..=3), &preacher())
+        .add_sermon_item(
+            id,
+            0,
+            None,
+            &range("slk-gap", "HEB", 1..=3),
+            None,
+            &preacher(),
+        )
         .await
         .expect_err("verse 2 is missing");
 

@@ -209,9 +209,9 @@ preparation (the sermon views are in `sermon-prep.md`).
   the verses' text is the main thing of a row, the place is small. One line on top, no chips (every folder took
   room from the verses). The sheet opens on the folder last used, the default one after 4 hours without use.
 - **Edit mode = one running text per saved place, never a field per verse** (owner: "milion editboxov"). Its marks are
-  `presenter_core::bible::running_text`: an EMPTY LINE parts verses (own slide on the wall, takes effect with the
-  sermon, #1111), `#text#` with ONE hashtag on each side = capitals. The field grows by CSS (a hidden copy in the same
-  grid cell), never by measuring. No drag order and no "Vybrať": both were removed with the owner's mockup.
+  `presenter_core::bible::running_text`: an EMPTY LINE parts verses (own slide on the wall), `#text#` with ONE hashtag on each side = capitals. The field grows by CSS (a hidden copy in the same
+  grid cell), never by measuring. The row is `place_text.rs::EditPlace`,
+  shared with the sermon (#1111); its lighter background is the one sign of editing. No drag order and no "Vybrať": both were removed with the owner's mockup.
 - **`text` is always the Bible's, `edited` the reader's** (NULL = not rewritten; blank or equal to the Bible = NULL).
   `verse_end` NULL = one verse. Listening reads the Bible's text, not the edited one.
 - **Every write goes through `bookmark_writes.rs`**, one at a time, texts before the rest, so Späť of a delete holds the
@@ -360,6 +360,8 @@ render closures.
 The same panic without a move (#1110): a view closure that reads a PAGE signal (`s.bookmarks`, `s.route`) and a signal
 of its own component in one body is woken by the page's write and runs after the component is gone. Put the mix into a
 `Memo` and read only that (a disposed memo wakes nobody). Never write a row's own signal right before the row goes.
+A field's `on:blur` runs also as the field goes with its view (Chrome, the browser's Back with the caret in it): it may
+call only the PAGE's functions, never a component's `Callback` (`expect` on a disposed one panics, #1111).
 
 ## No `on:scroll` on a view's scroller (#851)
 

@@ -321,9 +321,12 @@ Deploy is DB-safe — ProPresenter import is skipped on an existing DB ("preserv
 
 ## ROLLBACK RUNBOOK — regression on prod after a release (#558-era, standing)
 
-Escalating tiers; start at the lowest that covers the symptom. The v0.4.202+ schema
-migration is ADDITIVE (updated_at/sync_id/deleted_at columns) — an older binary
-ignores unknown columns, so a binary rollback WITHOUT a DB restore is always safe.
+Escalating tiers; start at the lowest that covers the symptom. **An older binary does not
+start on a database that ran a migration it does not know** (sea-orm: "this migration has been
+applied but its file is missing"), so first compare `crates/presenter-migration/src/lib.rs` of the
+two versions. Same migrations → the binary rollback below is safe without a DB restore. A newer
+migration → roll FORWARD: Tier 1.5, and the revert KEEPS the migration file and its registration.
+Since m20261224 an older binary would also drop the preachers' own sermon texts on its first write.
 Every deploy also backs up the DB first (5 retained in `backups/` on each host).
 
 **Tier 0 — sync kill switch (~1 min, keeps everything else live).** If the symptom
@@ -340,8 +343,8 @@ Re-enable = restore the drop-in + restart. All other features keep running.
 **Tier 1 — binary rollback to the previous release (~10 min, no data loss).**
 Download the previous release tarball (`gh release download v<PREV> -p '*'`), extract
 `presenter-server`, then on the host: stop service → replace `/opt/presenter/presenter-server`
-→ start → verify `/healthz` shows the OLD version and `/ui/operator` works. New-schema
-columns are ignored by the old binary; songs edited meanwhile keep working. **Reload every
+→ start → verify `/healthz` shows the OLD version and `/ui/operator` works. Only between versions
+with the same migrations (above); songs edited meanwhile keep working. **Reload every
 open Bible tablet** (#1009): a newer page takes the older server's answers as "shown, order
 not checked", so taps work, but the order between devices is checked again only after a
 reload.

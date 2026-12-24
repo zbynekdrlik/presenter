@@ -67,6 +67,7 @@ pub(crate) enum SermonOp {
     Create,
     Add,
     Edit,
+    Extend,
     Translation,
     Refresh,
     DeleteItem,
@@ -82,6 +83,7 @@ impl SermonOp {
             Self::Create => "create",
             Self::Add => "add",
             Self::Edit => "edit",
+            Self::Extend => "extend",
             Self::Translation => "translation",
             Self::Refresh => "refresh",
             Self::DeleteItem => "delete_item",
@@ -94,7 +96,7 @@ impl SermonOp {
 }
 
 /// A sermon request the server refuses with 422 and this Slovak message (an
-/// invalid range, the NLT as an item translation, a bad token index …). Decided
+/// invalid range, the NLT as an item translation, a text too long …). Decided
 /// in the state layer, so it is its own type (repository-error-pattern rule:
 /// never forced through `RepositoryError`); `router/bible/sermons.rs` maps it.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]

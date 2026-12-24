@@ -23,7 +23,7 @@ use super::presentations::bible_slide_to_active_model;
 use crate::entities::{bible_presentation, bible_sermon, bible_sermon_item, bible_slide};
 use crate::repository::util::{parse_uuid, RepositoryError};
 use crate::repository::Repository;
-use presenter_core::bible::sermon::{ItemEdits, SourceVerse};
+use presenter_core::bible::sermon::{text_of_marks, SourceVerse, WordMarks};
 use presenter_core::{BiblePresentationId, BiblePresentationSlide};
 
 /// The 409 of every stale sermon write (spec §7.5).
@@ -67,7 +67,9 @@ pub struct SermonItemRecord {
     pub verse_start: u16,
     pub verse_end: u16,
     pub source: Vec<SourceVerse>,
-    pub edits: ItemEdits,
+    /// The text as the preacher rewrote it (`running_text`); `None` = the
+    /// Bible's own, blank = no slides.
+    pub edited: Option<String>,
     pub slide_count: u32,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
@@ -490,6 +492,16 @@ fn stored_u16(value: i32, column: &str) -> anyhow::Result<u16> {
 }
 
 fn item_from_model(model: bible_sermon_item::Model) -> anyhow::Result<SermonItemRecord> {
+    let source: Vec<SourceVerse> =
+        serde_json::from_str(&model.source_json).context("sermon item source_json")?;
+    let edited = match model.edited_text {
+        Some(text) => Some(text),
+        None => {
+            let marks: WordMarks =
+                serde_json::from_str(&model.edits_json).context("sermon item edits_json")?;
+            text_of_marks(&source, &marks)
+        }
+    };
     Ok(SermonItemRecord {
         id: parse_uuid(&model.id)?,
         translation_code: model.translation_code,
@@ -499,8 +511,8 @@ fn item_from_model(model: bible_sermon_item::Model) -> anyhow::Result<SermonItem
         chapter: stored_u16(model.chapter, "chapter")?,
         verse_start: stored_u16(model.verse_start, "verse_start")?,
         verse_end: stored_u16(model.verse_end, "verse_end")?,
-        source: serde_json::from_str(&model.source_json).context("sermon item source_json")?,
-        edits: serde_json::from_str(&model.edits_json).context("sermon item edits_json")?,
+        source,
+        edited,
         slide_count: u32::try_from(model.slide_count).context("sermon item slide_count")?,
         created_at: model.created_at.with_timezone(&Utc),
         updated_at: model.updated_at.with_timezone(&Utc),
@@ -524,7 +536,8 @@ fn item_to_active(
         verse_start: Set(i32::from(item.verse_start)),
         verse_end: Set(i32::from(item.verse_end)),
         source_json: Set(serde_json::to_string(&item.source)?),
-        edits_json: Set(serde_json::to_string(&item.edits)?),
+        edits_json: Set("{}".to_string()),
+        edited_text: Set(item.edited.clone()),
         slide_count: Set(i32::try_from(item.slide_count).context("sermon item slide_count")?),
         created_at: Set(item.created_at.into()),
         updated_at: Set(item.updated_at.into()),

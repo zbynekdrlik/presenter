@@ -11,7 +11,8 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::routing::{get, patch, post, put};
 use axum::{Extension, Json, Router};
 use chrono::{DateTime, NaiveDate, Utc};
-use presenter_core::bible::sermon::{ItemEdits, SourceVerse};
+use presenter_core::bible::running_text::Side;
+use presenter_core::bible::sermon::SourceVerse;
 use presenter_core::BiblePresentationId;
 use serde::{Deserialize, Deserializer, Serialize};
 use tracing::instrument;
@@ -43,7 +44,11 @@ pub(crate) fn routes() -> Router<AppState> {
             "/bible/sermons/{id}/items/{item_id}",
             patch(patch_item).delete(delete_item),
         )
-        .route("/bible/sermons/{id}/items/{item_id}/edits", put(put_edits))
+        .route("/bible/sermons/{id}/items/{item_id}/text", put(put_text))
+        .route(
+            "/bible/sermons/{id}/items/{item_id}/extend",
+            post(extend_item),
+        )
         .route("/bible/sermons/{id}/regenerate", post(regenerate))
         .route("/bible/study/identity", get(identity))
 }
@@ -100,7 +105,11 @@ struct SermonItemDto {
     verse_start: u16,
     verse_end: u16,
     source: Vec<SourceVerse>,
-    edits: ItemEdits,
+    /// The preacher's own text; `null` = the Bible's.
+    edited: Option<String>,
+    /// The verses beside the item it may grow by.
+    verse_before: Option<u16>,
+    verse_after: Option<u16>,
     label: String,
     rendered_text: String,
     source_changed: bool,
@@ -148,13 +157,31 @@ struct AddItemRequest {
     chapter: u16,
     verse_start: u16,
     verse_end: u16,
+    /// The preacher's own text of the verses, when he has one.
+    #[serde(default)]
+    text: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct EditsRequest {
+struct TextRequest {
     expected_revision: i64,
-    verses: ItemEdits,
+    /// `null` or blank = the Bible's own text again.
+    text: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(rename_all = "camelCase")]
+enum SideDto {
+    Before,
+    After,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ExtendItemRequest {
+    expected_revision: i64,
+    side: SideDto,
 }
 
 #[derive(Debug, Deserialize)]
@@ -264,6 +291,8 @@ fn item_dto(order: usize, view: SermonItemView) -> SermonItemDto {
         label,
         rendered_text,
         source_changed,
+        verse_before,
+        verse_after,
         slide_ids,
     } = view;
     SermonItemDto {
@@ -277,7 +306,9 @@ fn item_dto(order: usize, view: SermonItemView) -> SermonItemDto {
         verse_start: record.verse_start,
         verse_end: record.verse_end,
         source: record.source,
-        edits: record.edits,
+        edited: record.edited,
+        verse_before,
+        verse_after,
         label,
         rendered_text,
         source_changed,
@@ -416,6 +447,7 @@ async fn add_item(
             body.expected_revision,
             body.position,
             &range,
+            body.text.as_deref(),
             &origin(&headers, peer, author),
         )
         .await
@@ -424,20 +456,46 @@ async fn add_item(
 }
 
 #[instrument(skip_all)]
-async fn put_edits(
+async fn put_text(
     State(state): State<AppState>,
     Path((id, item_id)): Path<(Uuid, Uuid)>,
     headers: HeaderMap,
     peer: Peer,
     author: AccessEmail,
-    Json(body): Json<EditsRequest>,
+    Json(body): Json<TextRequest>,
 ) -> SermonResult {
     let detail = state
-        .set_sermon_item_edits(
+        .set_sermon_item_text(
             BiblePresentationId::from_uuid(id),
             item_id,
             body.expected_revision,
-            &body.verses,
+            body.text.as_deref(),
+            &origin(&headers, peer, author),
+        )
+        .await
+        .map_err(sermon_error)?;
+    Ok(Json(detail_dto(detail)))
+}
+
+#[instrument(skip_all)]
+async fn extend_item(
+    State(state): State<AppState>,
+    Path((id, item_id)): Path<(Uuid, Uuid)>,
+    headers: HeaderMap,
+    peer: Peer,
+    author: AccessEmail,
+    Json(body): Json<ExtendItemRequest>,
+) -> SermonResult {
+    let side = match body.side {
+        SideDto::Before => Side::Before,
+        SideDto::After => Side::After,
+    };
+    let detail = state
+        .extend_sermon_item(
+            BiblePresentationId::from_uuid(id),
+            item_id,
+            body.expected_revision,
+            side,
             &origin(&headers, peer, author),
         )
         .await

@@ -142,7 +142,7 @@ test("a narrow screen shows the sermon alone and turning back restores both", as
   await finish(opened);
 });
 
-test("HOTOVO leaves the pane for the list", async ({ browser }) => {
+test("✕ leaves the pane for the list", async ({ browser }) => {
   const id = await newSermon("Dokončenie");
   const opened = await openStudy(browser, baseURL, WIDE);
   const { page } = opened;
@@ -153,7 +153,7 @@ test("HOTOVO leaves the pane for the list", async ({ browser }) => {
   await finish(opened);
 });
 
-test("a refused order survives a rotation until HOTOVO has named it", async ({ browser }) => {
+test("a refused order survives a rotation until ✕ has named it", async ({ browser }) => {
   const id = await newSermon("Odmietnuté");
   for (const verse of [1, 2]) await addVerse(id, verse);
   const opened = await openStudy(browser, baseURL, WIDE);

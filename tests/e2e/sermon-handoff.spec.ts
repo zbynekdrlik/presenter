@@ -75,12 +75,13 @@ async function sermon(title: string, verses: number[], serviceDate?: string): Pr
   return id;
 }
 
-/** Strike the first word of an item's verse. */
+/** The first word of an item's verse deleted from its text. */
 async function cutFirstWord(id: string, item: Item) {
-  const { revision } = await sermonOf(id);
-  await json(`/bible/sermons/${id}/items/${item.id}/edits`, "PUT", {
-    expectedRevision: revision,
-    verses: { [String(item.verseStart)]: { deleted: [0], emphasized: [] } },
+  const sermon = await json<{ revision: number; items: { id: string; source: { text: string }[] }[] }>(`/bible/sermons/${id}`);
+  const bible = sermon.items.find((held) => held.id === item.id)?.source[0].text ?? "";
+  await json(`/bible/sermons/${id}/items/${item.id}/text`, "PUT", {
+    expectedRevision: sermon.revision,
+    text: bible.trim().split(/\s+/).slice(1).join(" "),
   });
 }
 

@@ -200,7 +200,7 @@ test("Záložky adds the highlighted verse in one tap, once on a double tap; the
     "data-bookmark-id",
     String(added[0].id),
   );
-  await expect(row.locator(".study-bookmark__label")).toHaveText("Hebrejom 12:6");
+  await expect(row.locator(".saved-place__label")).toHaveText("Hebrejom 12:6");
   await sheet.locator('[data-role="bookmarks-edit"]').tap();
   await row.locator('[data-role="bookmark-delete"]').tap();
   await expect(row).toHaveCount(0);

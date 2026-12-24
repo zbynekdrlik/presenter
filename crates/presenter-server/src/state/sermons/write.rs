@@ -8,15 +8,14 @@
 use std::time::Instant;
 
 use chrono::{NaiveDate, Utc};
-use presenter_core::bible::sermon::{
-    default_sermon_title, default_service_date, normalize_edits, ItemEdits,
-};
+use presenter_core::bible::sermon::{default_sermon_title, default_service_date, source_text};
 use presenter_core::{BiblePresentationId, BibleTranslation};
 use presenter_persistence::{
     NewSermon, RepositoryError, SermonItemRecord, SermonSnapshot, SERMON_CONFLICT, SERMON_NOT_FOUND,
 };
 use uuid::Uuid;
 
+use super::super::study_bookmarks::check_text;
 use super::super::AppState;
 use super::commit::{log_sermon_write, SermonChange, SermonLine};
 use super::snapshot::ItemRange;
@@ -55,6 +54,19 @@ pub(super) fn item_mut(
         .iter_mut()
         .find(|item| item.id == item_id)
         .ok_or_else(|| RepositoryError::NotFound(ITEM_NOT_FOUND).into())
+}
+
+/// The preacher's text as it is stored, under the saved places' rules: `None`
+/// for a blank one (the Bible's text again).
+pub(super) fn own_text(text: Option<&str>) -> Result<Option<String>, SermonRefusal> {
+    check_text(text).map_err(|refusal| SermonRefusal::new(refusal.0))
+}
+
+/// Give `item` the preacher's text; the Bible's own one is no text of his.
+fn write_text(item: &mut SermonItemRecord, text: Option<&str>) -> Result<(), SermonRefusal> {
+    let bible = source_text(&item.source);
+    item.edited = own_text(text)?.filter(|text| *text != bible);
+    Ok(())
 }
 
 /// An installed translation's own code; the NLT only when `allow_remote`.
@@ -169,18 +181,21 @@ impl AppState {
     }
 
     /// Add the database text of `range` as an item at `position` (default: the
-    /// end).
+    /// end), with the preacher's own `text` of it when he has one (a saved
+    /// place, Späť after a delete).
     pub(crate) async fn add_sermon_item(
         &self,
         id: BiblePresentationId,
         expected_revision: i64,
         position: Option<usize>,
         range: &ItemRange,
+        text: Option<&str>,
         origin: &SermonOrigin,
     ) -> anyhow::Result<SermonDetail> {
         let mut snapshot = self.load_sermon(id).await?;
         check_revision(&snapshot, expected_revision)?;
-        let item = self.snapshot_item(range).await?;
+        let mut item = self.snapshot_item(range).await?;
+        write_text(&mut item, text)?;
         let item_id = item.id;
         let position = position
             .unwrap_or(snapshot.items.len())
@@ -197,20 +212,19 @@ impl AppState {
         .await
     }
 
-    /// Replace one item's edits (validated and normalized against its snapshot).
-    pub(crate) async fn set_sermon_item_edits(
+    /// Replace one item's text; `None` or a blank one = the Bible's again.
+    pub(crate) async fn set_sermon_item_text(
         &self,
         id: BiblePresentationId,
         item_id: Uuid,
         expected_revision: i64,
-        edits: &ItemEdits,
+        text: Option<&str>,
         origin: &SermonOrigin,
     ) -> anyhow::Result<SermonDetail> {
         let mut snapshot = self.load_sermon(id).await?;
         check_revision(&snapshot, expected_revision)?;
         let item = item_mut(&mut snapshot.items, item_id)?;
-        item.edits = normalize_edits(&item.source, edits)
-            .map_err(|err| SermonRefusal::new(err.to_string()))?;
+        write_text(item, text)?;
         item.updated_at = Utc::now();
         self.commit_and_view(SermonChange {
             op: SermonOp::Edit,

@@ -1,7 +1,7 @@
 /**
  * #851 E1 + E2 — the preacher's path with no middleman: a verse in the reader
- * goes to a sermon, is cut with taps, is saved, and the stored slides carry the
- * truthful reference. Nothing reaches a wall (T11).
+ * goes to a sermon, its text is edited (#1111), is saved, and the stored slides
+ * carry the truthful reference. Nothing reaches a wall (T11).
  */
 import { test, expect, type Page } from "@playwright/test";
 import {
@@ -14,6 +14,7 @@ import {
   type ServerHandle,
 } from "./support";
 import { field, finish, openStudy, openVerseSheet, verseNumber } from "./study-support";
+import { HEB_11_1, startEditing, texts, typeAtOnce } from "./sermon-support";
 
 test.describe.configure({ timeout: 180_000 });
 
@@ -33,8 +34,6 @@ test.afterAll(async () => {
 });
 
 const role = (page: Page, name: string) => page.locator(`[data-role="${name}"]`);
-const token = (page: Page, verse: number, index: number) =>
-  page.locator(`[data-role="sermon-token"][data-verse="${verse}"][data-index="${index}"]`);
 /** By id: the list runs by service date, so older tests' sermons come first. */
 const openRow = (page: Page, id: string) =>
   page.locator(`[data-role="sermon-row"][data-sermon-id="${id}"] [data-role="sermon-open"]`).tap();
@@ -54,7 +53,7 @@ async function newSermon(title: string, serviceDate = "2030-06-02"): Promise<str
 const sermonOf = async (id: string) =>
   (await (await fetch(`${baseURL}/bible/sermons/${id}`)).json()) as {
     revision: number;
-    items: { id: string; label: string; edits: Record<string, { deleted: number[]; emphasized: number[] }> }[];
+    items: { id: string; label: string; edited: string | null }[];
     slides: { mainReference: string; mainText: string }[];
   };
 
@@ -96,16 +95,10 @@ test("a verse goes from the reader to a new sermon and is cut into a truthful sl
   const item = role(page, "sermon-item");
   await expect(item).toHaveAttribute("data-label", "Hebrejom 11:1 (SEB)");
 
-  // "a zdôvodnením toho, čo nevidíme," goes with one tap and Do konca verša.
-  await token(page, 1, 7).tap();
-  await role(page, "sermon-cut-to-end").tap();
-  await expect(token(page, 1, 11)).toHaveAttribute("data-state", "struck");
+  await startEditing(page);
+  await expect(texts(page)).toHaveValue(HEB_11_1);
+  await texts(page).fill("#Viera# je zárukou toho, v čo dúfame,");
   await expect(item).toHaveAttribute("data-label", "Hebrejom 11:1a (SEB)");
-
-  await role(page, "sermon-mode").locator('[data-mode="emphasize"]').tap();
-  await token(page, 1, 0).tap();
-  await expect(token(page, 1, 0)).toHaveAttribute("data-state", "emphasized");
-  await expect(token(page, 1, 0)).toHaveText("VIERA");
   await saved(page);
   await assertNoHorizontalOverflow(page);
 
@@ -119,7 +112,7 @@ test("a verse goes from the reader to a new sermon and is cut into a truthful sl
   // A reload shows what was saved.
   await page.reload();
   await expect(role(page, "sermon-item")).toHaveAttribute("data-label", "Hebrejom 11:1a (SEB)");
-  await expect(token(page, 1, 7)).toHaveAttribute("data-state", "struck");
+  await expect(role(page, "sermon-item-text")).toHaveText("VIERA je zárukou toho, v čo dúfame,");
   await finish(opened);
 });
 
@@ -249,7 +242,7 @@ test("the second language is the preacher's visible choice, none by default (#93
   const bilingual = await detail();
   expect(bilingual.slides[0].secondaryText).toContain("faith");
   expect(bilingual.slides[0].secondaryReference).toContain("(KJV)");
-  // What the preacher sees in Náhľad: the second line under the verse.
+  // What the preacher sees in Slajdy: the second line under the verse.
   await role(page, "sermon-preview-open").tap();
   await expect(secondaryLine.first()).toContainText("faith");
   await page.goBack();
@@ -315,44 +308,42 @@ test("a search hit adds to the sermon picked in the sheet, words from the editor
   await finish(opened);
 });
 
-test("a tap on a save that fails stays on screen and the next try stores it", async ({ browser }) => {
+test("a text whose save fails stays on screen and the next try stores it", async ({ browser }) => {
   const id = await newSermon("Výpadok");
   await addVerse(id, 1, 1);
   const opened = await openStudy(browser, baseURL, PHONE_390, `/ui/study?view=sermon&id=${id}`, null);
   const { page } = opened;
   await expect(role(page, "sermon-item")).toBeVisible();
+  await startEditing(page);
 
-  const edits = /\/bible\/sermons\/.*\/edits$/;
-  await page.route(edits, (route) => route.abort());
-  await token(page, 1, 0).tap();
+  const writes = /\/bible\/sermons\/.*\/text$/;
+  await page.route(writes, (route) => route.abort());
+  await texts(page).fill("je zárukou");
   await expect(role(page, "sermon-save")).toHaveAttribute("data-save-state", "error");
-  await expect(token(page, 1, 0)).toHaveAttribute("data-state", "struck");
-  expect(Object.keys((await sermonOf(id)).items[0].edits)).toEqual([]);
+  await expect(texts(page)).toHaveValue("je zárukou");
+  expect((await sermonOf(id)).items[0].edited).toBeNull();
 
-  await page.unroute(edits);
+  await page.unroute(writes);
   await role(page, "sermon-save-retry").tap();
   await saved(page);
-  expect((await sermonOf(id)).items[0].edits["1"].deleted).toEqual([0]);
+  expect((await sermonOf(id)).items[0].edited).toBe("je zárukou");
   // Only the aborted request's own console line: a panic here must still fail.
   opened.errors.splice(0, opened.errors.length, ...opened.errors.filter((line) => !line.includes("Failed to fetch") && !line.includes("ERR_FAILED")));
   await finish(opened);
 });
 
-test("a tap is stored even when the preacher leaves the sermon at once", async ({ browser }) => {
+test("a text is stored even when the preacher leaves the sermon at once", async ({ browser }) => {
   const id = await newSermon("Odchod");
   await addVerse(id, 1, 1);
   const opened = await openStudy(browser, baseURL, PHONE_390, `/ui/study?view=sermon&id=${id}`, null);
   const { page } = opened;
   await expect(role(page, "sermon-item")).toBeVisible();
 
-  // Inside the 300 ms the save waits for; the answer lands on a closed editor.
-  await page.evaluate(() => {
-    const word = document.querySelector('[data-role="sermon-token"]') as HTMLElement;
-    word.click();
-    (document.querySelector('[data-role="study-sermons"]') as HTMLElement).click();
-  });
+  await startEditing(page);
+  // Inside the pause the save waits for; the answer lands on a closed editor.
+  await typeAtOnce(page, "je zárukou", '[data-role="study-sermons"]');
   await expect(role(page, "sermon-list")).toHaveAttribute("data-state", "ready");
-  await expect.poll(async () => (await sermonOf(id)).items[0].edits["1"]?.deleted).toEqual([0]);
+  await expect.poll(async () => (await sermonOf(id)).items[0].edited).toBe("je zárukou");
   await finish(opened);
 });
 
@@ -362,25 +353,26 @@ test("a save that failed waits for the preacher's return, on screen", async ({ b
   const opened = await openStudy(browser, baseURL, PHONE_390, `/ui/study?view=sermon&id=${id}`, null);
   const { page } = opened;
   await expect(role(page, "sermon-item")).toBeVisible();
+  await startEditing(page);
 
-  const edits = /\/bible\/sermons\/.*\/edits$/;
-  await page.route(edits, (route) => route.abort());
-  await token(page, 1, 0).tap();
+  const writes = /\/bible\/sermons\/.*\/text$/;
+  await page.route(writes, (route) => route.abort());
+  await texts(page).fill("je zárukou");
   await expect(role(page, "sermon-save")).toHaveAttribute("data-save-state", "error");
   await role(page, "study-sermons").tap();
   await expect(role(page, "sermon-list")).toHaveAttribute("data-state", "ready");
-  await page.unroute(edits);
+  await page.unroute(writes);
 
   await openRow(page, id);
-  await expect(token(page, 1, 0)).toHaveAttribute("data-state", "struck");
+  await expect(role(page, "sermon-item-text")).toHaveText("je zárukou");
   await role(page, "sermon-save-retry").tap();
   await saved(page);
-  expect((await sermonOf(id)).items[0].edits["1"].deleted).toEqual([0]);
+  expect((await sermonOf(id)).items[0].edited).toBe("je zárukou");
   opened.errors.splice(0, opened.errors.length, ...opened.errors.filter((line) => !line.includes("Failed to fetch") && !line.includes("ERR_FAILED")));
   await finish(opened);
 });
 
-test("a tap during a slow structural write is saved after it", async ({ browser }) => {
+test("a text typed during a slow structural write is saved after it", async ({ browser }) => {
   const id = await newSermon("Pomaly");
   await addVerse(id, 1, 1);
   const opened = await openStudy(browser, baseURL, PHONE_390, `/ui/study?view=sermon&id=${id}`, null);
@@ -395,25 +387,26 @@ test("a tap during a slow structural write is saved after it", async ({ browser 
   });
   await role(page, "sermon-add-field").fill("heb 11 2");
   await role(page, "sermon-add-field").press("Enter");
-  await token(page, 1, 0).tap();
-  // Past the 300 ms, so the save's timer finds the add holding the queue.
-  await page.waitForTimeout(500);
+  await startEditing(page);
+  await texts(page).fill("je zárukou");
+  // Past the save's pause, so its timer finds the add holding the queue.
+  await page.waitForTimeout(1_100);
   await expect(role(page, "sermon-save")).toHaveAttribute("data-save-state", "saving");
   release();
   await expect(role(page, "sermon-item")).toHaveCount(2);
   await saved(page);
-  expect((await sermonOf(id)).items[0].edits["1"].deleted).toEqual([0]);
+  expect((await sermonOf(id)).items[0].edited).toBe("je zárukou");
   await finish(opened);
 });
 
-test("an old answer never takes back a saved tap", async ({ browser }) => {
+test("an old answer never takes back a saved text", async ({ browser }) => {
   const id = await newSermon("Stará odpoveď");
   await addVerse(id, 1, 1);
   const opened = await openStudy(browser, baseURL, PHONE_390, `/ui/study?view=sermon&id=${id}`, null);
   const { page } = opened;
   await expect(role(page, "sermon-item")).toBeVisible();
 
-  // The reload of the return trip reads before the tap and answers after it.
+  // The reload of the return trip reads before the typing and answers after it.
   let release = () => {};
   const held = new Promise<void>((resolve) => (release = resolve));
   let stalled = 0;
@@ -428,18 +421,20 @@ test("an old answer never takes back a saved tap", async ({ browser }) => {
   await role(page, "study-sermons").tap();
   await openRow(page, id);
   await expect.poll(() => stalled).toBeGreaterThanOrEqual(1);
-  await token(page, 1, 0).tap();
+  await startEditing(page);
+  await texts(page).fill("je");
   await saved(page);
   release();
   await expect.poll(() => landed).toBe(true);
-  await token(page, 1, 1).tap();
+  await expect(texts(page)).toHaveValue("je");
+  await texts(page).press("End");
+  await texts(page).pressSequentially(" zárukou");
   await saved(page);
-  await expect(token(page, 1, 0)).toHaveAttribute("data-state", "struck");
-  expect((await sermonOf(id)).items[0].edits["1"].deleted).toEqual([0, 1]);
+  await expect.poll(async () => (await sermonOf(id)).items[0].edited).toBe("je zárukou");
   await finish(opened);
 });
 
-test("Späť after a delete shares the queue with a tap on another card", async ({ browser }) => {
+test("Späť after a delete shares the queue with typing on another card", async ({ browser }) => {
   const id = await newSermon("Späť a ťuknutie");
   await addVerse(id, 1, 1);
   await addVerse(id, 2, 2);
@@ -447,18 +442,18 @@ test("Späť after a delete shares the queue with a tap on another card", async 
   const { page } = opened;
   await expect(role(page, "sermon-item")).toHaveCount(2);
 
-  await token(page, 1, 0).tap();
+  await startEditing(page);
+  await texts(page).first().fill("je zárukou");
   const first = role(page, "sermon-item").first();
-  await first.locator('[data-role="sermon-item-menu"]').tap();
   await first.locator('[data-role="sermon-item-delete"]').tap();
   await expect(role(page, "sermon-item")).toHaveCount(1);
-  await token(page, 2, 0).tap();
+  await texts(page).fill("pre ňu");
   await role(page, "study-notice-undo").tap();
   await expect(role(page, "sermon-item")).toHaveCount(2);
   await saved(page);
   const back = await sermonOf(id);
-  expect(back.items[0].edits["1"].deleted, "the first card, its tap restored").toEqual([0]);
-  expect(back.items[1].edits["2"].deleted, "the tap in between").toEqual([0]);
+  expect(back.items[0].edited, "the first card with its text").toBe("je zárukou");
+  expect(back.items[1].edited, "the text typed in between").toBe("pre ňu");
   await finish(opened);
 });
 
@@ -515,27 +510,27 @@ test("an edit survives another device's write; a deleted item comes back with Sp
   // Another device, in the moment before this save: an earlier write would
   // reach the open editor through the socket and no conflict would happen.
   let raced = false;
-  await page.route(/\/items\/[^/]+\/edits$/, async (route) => {
+  await page.route(/\/items\/[^/]+\/text$/, async (route) => {
     if (!raced) {
       raced = true;
       await addVerse(id, 3, 3);
     }
     await route.continue();
   });
-  await token(page, 1, 0).tap();
-  await saved(page);
+  await startEditing(page);
+  await texts(page).first().fill("je zárukou");
   await expect(role(page, "study-notice")).toContainText("tvoja úprava je uložená");
   await expect(role(page, "sermon-item")).toHaveCount(3);
-  expect((await sermonOf(id)).items[0].edits["1"].deleted).toEqual([0]);
+  await saved(page);
+  expect((await sermonOf(id)).items[0].edited).toBe("je zárukou");
 
   const first = role(page, "sermon-item").first();
-  await first.locator('[data-role="sermon-item-menu"]').tap();
   await first.locator('[data-role="sermon-item-delete"]').tap();
   await expect(role(page, "sermon-item")).toHaveCount(2);
   await role(page, "study-notice-undo").tap();
   await expect(role(page, "sermon-item")).toHaveCount(3);
   const back = await sermonOf(id);
-  expect(back.items[0].edits["1"].deleted, "same place, same edits").toEqual([0]);
+  expect(back.items[0].edited, "same place, same text").toBe("je zárukou");
   // The deliberate conflict's own console line.
   opened.errors.splice(0, opened.errors.length, ...opened.errors.filter((line) => !line.includes("409")));
   await finish(opened);
@@ -573,7 +568,7 @@ test("a new sermon gets its date; a deleted one leaves the list and the device",
   await role(page, "sermon-new-title").fill("Veľká noc");
   await role(page, "sermon-new-create").tap();
   await expect(role(page, "sermon-title")).toHaveText("Veľká noc");
-  await expect(role(page, "sermon-date")).toHaveText("Kázeň · ne 2. 3.");
+  await expect(role(page, "sermon-date")).toHaveText("ne 2. 3.");
 
   await role(page, "study-sermons").tap();
   const row = page.locator('[data-role="sermon-row"][data-date="2031-03-02"]');

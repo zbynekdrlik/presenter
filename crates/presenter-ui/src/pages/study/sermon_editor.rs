@@ -1,34 +1,38 @@
 //! One sermon's editor (spec §7.6): the cards, the save queue and every write.
-//! All writes share the sermon's revision, so they run one at a time: an edit
-//! waits 300 ms after the last tap, a structural write waits for the edits
+//! It opens to read; "Upraviť" makes the whole sermon one page of plain text
+//! (#1111). All writes share the sermon's revision, so they run one at a time: a
+//! text waits 800 ms after the last key, a structural write waits for the edits
 //! before it. The page owns each editor (`editor_for`), so a save on its way
 //! finishes after the preacher left the sermon, and a failed one is still there
 //! when he returns. A failed save keeps the local state and tries again on the
-//! next tap, on the button or when the network returns.
+//! next key, on the button or when the network returns.
 
 use std::collections::{BTreeSet, HashMap};
 
 use gloo_timers::callback::Timeout;
 use gloo_timers::future::TimeoutFuture;
 use leptos::prelude::*;
-use presenter_core::bible::sermon::{ItemEdits, SourceVerse};
+use presenter_core::bible::sermon::SourceVerse;
 
+use super::place_text::EditHint;
 use super::scroll::ScrollPlan;
 use super::sermon_add::AddVerse;
 use super::sermon_item::SermonItemCard;
 use super::sermon_live::listen_live;
 use super::sermon_reorder::{order_moved, send_order};
 use super::sermon_secondary::SecondaryChoice;
-use super::{ensure_structure, nav, sermon_error, Study, Undo};
+use super::{end_undo_toast, ensure_structure, nav, sermon_error, Study, Undo};
+use crate::api::bookmarks::Side;
 use crate::api::sermons::{
     self, is_conflict, is_not_found, is_refused_edit, SermonDetail, SermonItem,
 };
 use crate::api::ApiError;
-use crate::state::sermon_edit::{ItemDraft, SaveState, TapMode};
+use crate::state::sermon_edit::{ItemDraft, SaveState};
 use crate::state::sermon_list::{count_text, short_date};
 use crate::state::study::{StudyRoute, StudySheet};
 
-const SAVE_AFTER_MS: u32 = 300;
+/// The bookmarks' pause: a shorter one would write after every word.
+const SAVE_AFTER_MS: u32 = 800;
 const WAIT_STEP_MS: u32 = 50;
 
 #[derive(Clone, PartialEq, Eq)]
@@ -47,7 +51,8 @@ pub(super) struct Editor {
     loaded: RwSignal<Loaded>,
     pub(super) detail: RwSignal<Option<SermonDetail>>,
     pub(super) drafts: RwSignal<HashMap<String, ItemDraft>>,
-    pub(super) mode: RwSignal<TapMode>,
+    /// "Upraviť" is on: every text is a field.
+    pub(super) editing: RwSignal<bool>,
     pub(super) save: RwSignal<SaveState>,
     dirty: StoredValue<BTreeSet<String>>,
     /// A write is on its way: the next one waits.
@@ -63,7 +68,7 @@ pub(super) struct Editor {
     pub(super) order_sending: StoredValue<bool>,
     /// Poradie is on screen.
     pub(super) order_open: StoredValue<bool>,
-    /// The newest change this page could not store, for HOTOVO to name.
+    /// The newest change this page could not store, for ✕ to name.
     refused: StoredValue<Option<String>>,
     /// An event came during a write of ours: the sermon reads again after it.
     behind: StoredValue<bool>,
@@ -99,7 +104,7 @@ pub(super) fn editor_for(s: Study, id: &str) -> Editor {
             loaded: RwSignal::new(Loaded::Waiting),
             detail: RwSignal::new(None),
             drafts: RwSignal::new(HashMap::new()),
-            mode: RwSignal::new(TapMode::Strike),
+            editing: RwSignal::new(false),
             save: RwSignal::new(SaveState::Saved),
             dirty: StoredValue::new(BTreeSet::new()),
             busy: StoredValue::new(false),
@@ -119,11 +124,13 @@ pub(super) fn editor_for(s: Study, id: &str) -> Editor {
     e
 }
 
-/// The preacher opened this sermon anew: an old refusal is no longer news. Not
-/// on a mount: a rotation remounts the editor, and a refusal lives until HOTOVO
-/// has named it.
-pub(super) fn forget_refusal(s: Study, id: &str) {
-    editor_for(s, id).refused.set_value(None);
+/// The preacher opened this sermon anew: it opens to read, and an old refusal is
+/// no longer news. Not on a mount: a rotation remounts the editor, and a refusal
+/// lives until ✕ has named it.
+pub(super) fn open_anew(s: Study, id: &str) {
+    let e = editor_for(s, id);
+    e.editing.set(false);
+    e.refused.set_value(None);
 }
 
 /// This sermon does not exist any more (tracked).
@@ -147,7 +154,7 @@ fn every_editor(s: Study) -> Vec<Editor> {
 }
 
 /// Out now, whatever the timer planned.
-fn save_now(e: Editor) {
+pub(super) fn save_now(e: Editor) {
     if !e.dirty.with_value(BTreeSet::is_empty) {
         e.timer.set_value(None);
         flush(e);
@@ -210,8 +217,8 @@ impl Editor {
             .with_untracked(|detail| detail.as_ref().map_or(0, |held| held.revision))
     }
 
-    /// The server's sermon. An item with unsaved taps keeps them, unless its
-    /// text changed: the taps named another text's words. An answer older than
+    /// The server's sermon. An item with an unsaved text keeps it, unless the
+    /// Bible's text under it changed. An answer older than
     /// what is held is ignored: it would take back a saved edit.
     pub(super) fn apply(self, detail: SermonDetail) {
         if detail.revision < self.revision() {
@@ -224,14 +231,13 @@ impl Editor {
             for item in &detail.items {
                 let draft = match drafts.remove(&item.id) {
                     Some(held) if dirty.contains(&item.id) && held.source == item.source => held,
-                    Some(mut held) => {
+                    Some(_) => {
                         if dirty.contains(&item.id) {
                             lost.push(item.id.clone());
                         }
-                        held.accept(item.source.clone(), item.edits.clone());
-                        held
+                        ItemDraft::new(item.source.clone(), item.edited.clone())
                     }
-                    None => ItemDraft::new(item.source.clone(), item.edits.clone()),
+                    None => ItemDraft::new(item.source.clone(), item.edited.clone()),
                 };
                 next.insert(item.id.clone(), draft);
             }
@@ -263,7 +269,7 @@ impl Editor {
         })
     }
 
-    /// Change a draft with a gesture; a change is saved after the last tap.
+    /// Change a draft with a gesture; a change is saved after the last key.
     pub(super) fn edit(self, id: &str, gesture: impl FnOnce(&mut ItemDraft) -> bool) {
         let mut changed = false;
         self.drafts.update(|drafts| {
@@ -284,7 +290,7 @@ impl Editor {
     }
 }
 
-/// Say what did not get stored, and keep it for HOTOVO.
+/// Say what did not get stored, and keep it for ✕.
 pub(super) fn refuse(e: Editor, message: &str) {
     e.refused.set_value(Some(message.to_string()));
     e.s.tell(message.to_string());
@@ -294,9 +300,10 @@ const REFUSED_EDIT: &str = "Úpravu server neprijal — položka sa načítala z
 const CHANGED_ELSEWHERE: &str =
     "Položka sa medzitým zmenila na inom zariadení — tvoja úprava sa neuložila";
 
-fn drafted_edits(e: Editor, id: &str) -> Option<ItemEdits> {
+/// The item's text as it is on screen; the outer `None` = no such item.
+fn drafted_text(e: Editor, id: &str) -> Option<Option<String>> {
     e.drafts
-        .with_untracked(|drafts| drafts.get(id).map(|draft| draft.edits.clone()))
+        .with_untracked(|drafts| drafts.get(id).map(|draft| draft.edited.clone()))
 }
 
 /// What another device wrote during our write.
@@ -317,28 +324,30 @@ fn flush(e: Editor) {
         catch_up(e);
         return;
     };
-    let Some(edits) = drafted_edits(e, &item) else {
+    let Some(text) = drafted_text(e, &item) else {
         e.dirty.update_value(|dirty| {
             dirty.remove(&item);
         });
         flush(e);
         return;
     };
-    // The text these edits were made on: a reload may replace it during the PUT.
+    // The Bible's text this one was made on: a reload may replace it during the PUT.
     let sent_on = e.item(&item).map(|held| (held.translation, held.source));
     e.busy.set_value(true);
     e.save.set(SaveState::Saving);
     leptos::task::spawn_local(async move {
-        let answer = sermons::put_edits(&e.id(), &item, e.revision(), &edits).await;
+        let answer = sermons::put_text(&e.id(), &item, e.revision(), text.as_deref()).await;
         let answer = match answer {
-            Err(err) if is_conflict(&err) => resend_after_conflict(e, &item, &edits, sent_on).await,
+            Err(err) if is_conflict(&err) => {
+                resend_after_conflict(e, &item, text.as_deref(), sent_on).await
+            }
             other => other.map(Some),
         };
         e.busy.set_value(false);
         match answer {
             Ok(detail) => {
-                // A tap landed during the request: it goes out next.
-                if drafted_edits(e, &item).as_ref() == Some(&edits) {
+                // Typed during the request: it goes out next.
+                if drafted_text(e, &item).as_ref() == Some(&text) {
                     e.dirty.update_value(|dirty| {
                         dirty.remove(&item);
                     });
@@ -380,7 +389,7 @@ fn flush(e: Editor) {
 async fn resend_after_conflict(
     e: Editor,
     item: &str,
-    edits: &ItemEdits,
+    text: Option<&str>,
     sent_on: Option<(String, Vec<SourceVerse>)>,
 ) -> Result<Option<SermonDetail>, ApiError> {
     let fresh = sermons::get_sermon(&e.id()).await?;
@@ -392,7 +401,7 @@ async fn resend_after_conflict(
             sent_on.as_ref() == Some(&(held.translation.clone(), held.source.clone()))
         });
     if same {
-        let answer = sermons::put_edits(&e.id(), item, fresh.revision, edits).await?;
+        let answer = sermons::put_text(&e.id(), item, fresh.revision, text).await?;
         e.s.tell("Zmeny z iného zariadenia načítané · tvoja úprava je uložená".to_string());
         Ok(Some(answer))
     } else {
@@ -429,7 +438,7 @@ pub(super) async fn take_turn(e: Editor) -> bool {
     true
 }
 
-/// The queue moves on: a tap made during the write has only this to wake it.
+/// The queue moves on: a text typed during the write has only this to wake it.
 pub(super) fn end_turn(e: Editor) {
     e.busy.set_value(false);
     flush(e);
@@ -520,8 +529,11 @@ pub(super) fn delete_item(e: Editor, item: SermonItem) {
     }) else {
         return;
     };
-    // Read now: a tap still waiting for its save is part of what Späť restores.
-    let edits = drafted_edits(e, &item.id).unwrap_or_default();
+    // Read now: a text still waiting for its save is part of what Späť restores.
+    let item = SermonItem {
+        edited: drafted_text(e, &item.id).flatten(),
+        ..item
+    };
     let id = item.id.clone();
     let first = e
         .removing
@@ -545,7 +557,6 @@ pub(super) fn delete_item(e: Editor, item: SermonItem) {
                 "Odstránené".to_string(),
                 Undo::Removed {
                     sermon: e.id(),
-                    edits,
                     item: Box::new(item),
                     position,
                 },
@@ -557,7 +568,37 @@ pub(super) fn delete_item(e: Editor, item: SermonItem) {
     });
 }
 
-/// HOTOVO: everything is stored, or this says what is not and stays. Back to
+/// Ends a waiting Späť of "Pôvodný": the item's verses or translation change
+/// now, and the text it would bring back belongs to the ones before.
+pub(super) fn end_text_undo(e: Editor, id: &str) {
+    let stale = e
+        .s
+        .undo
+        .with_untracked(|undo| matches!(undo, Some(Undo::SermonText { item, .. }) if item == id));
+    if stale {
+        end_undo_toast(e.s);
+    }
+}
+
+/// "+ verš N": the texts typed before it go first, then the server adds the
+/// verse to the text it holds.
+pub(super) fn extend_item(e: Editor, id: String, side: Side, busy: RwSignal<bool>) {
+    end_text_undo(e, &id);
+    busy.set(true);
+    leptos::task::spawn_local(async move {
+        run_write(
+            e,
+            "Položka sa medzitým zmenila — skús znova",
+            move |sermon, revision| async move {
+                sermons::extend_item(&sermon, &id, revision, side).await
+            },
+        )
+        .await;
+        busy.try_set(false);
+    });
+}
+
+/// ✕: everything is stored, or this says what is not and stays. Back to
 /// the list, unless the preacher went elsewhere meanwhile.
 fn finish(e: Editor) {
     send_order(e);
@@ -581,6 +622,7 @@ fn finish(e: Editor) {
             return;
         }
         let translation = e.s.route.with_untracked(|route| route.translation.clone());
+        e.editing.set(false);
         nav::go(e.s, StudyRoute::sermons(translation), ScrollPlan::Top);
         e.s.tell(
             "Kázeň je uložená · u operátora v „Pripravené kazateľom“ v deň bohoslužby a na tablete"
@@ -610,12 +652,12 @@ pub(super) fn SermonEditor(s: Study, id: String) -> impl IntoView {
         }
     });
 
-    let header = move || {
+    let date = move || {
         e.detail.with(|detail| {
             detail
                 .as_ref()
-                .map(|held| format!("Kázeň · {}", short_date(held.service_date)))
-                .unwrap_or_else(|| "Kázeň".to_string())
+                .map(|held| short_date(held.service_date))
+                .unwrap_or_default()
         })
     };
     let title = move || {
@@ -642,6 +684,11 @@ pub(super) fn SermonEditor(s: Study, id: String) -> impl IntoView {
             })
         })
     };
+    let here = Memo::new(move |_| e.detail.with(Option::is_some));
+    let any = Memo::new(move |_| {
+        e.detail
+            .with(|detail| detail.as_ref().is_some_and(|held| !held.items.is_empty()))
+    });
     let state = move || {
         e.loaded.with(|loaded| match loaded {
             Loaded::Waiting => "loading",
@@ -664,35 +711,68 @@ pub(super) fn SermonEditor(s: Study, id: String) -> impl IntoView {
                 data-live=move || s.live.get().is_some_and(|connects| connects > 0).then_some("true")
             >
                 <div class="sermon-editor__head">
-                    <div>
-                        <h2 class="sermon-section__title" data-role="sermon-date">{header}</h2>
-                        <p class="sermon-editor__title" data-role="sermon-title">{title}</p>
+                    <div class="sermon-editor__name">
+                        <h2 class="sermon-editor__title" data-role="sermon-title">{title}</h2>
+                        <p class="sermon-editor__state">
+                            <span data-role="sermon-date">{date}</span>
+                            " \u{b7} "
+                            <span
+                                class="sermon-save"
+                                data-role="sermon-save"
+                                data-save-state=move || e.save.get().key()
+                            >
+                                {move || match e.save.get() {
+                                    SaveState::Saved => "Uložené",
+                                    SaveState::Saving => "Ukladá sa…",
+                                    SaveState::Error => "Neuložené",
+                                }}
+                            </span>
+                        </p>
                     </div>
+                    <Show when=move || here.get()>
                     <button
                         type="button"
-                        class="study-button"
+                        class="study-bookmarks__act"
+                        data-role="sermon-edit"
+                        aria-pressed=move || e.editing.get().to_string()
+                        hidden=move || !any.get() && !e.editing.get()
+                        on:click=move |_| {
+                            save_now(e);
+                            e.editing.update(|on| *on = !*on);
+                        }
+                    >
+                        {move || if e.editing.get() { "Hotovo" } else { "Upraviť" }}
+                    </button>
+                    <button
+                        type="button"
+                        class="study-bookmarks__act"
                         data-role="sermon-preview-open"
                         on:click=move |_| {
+                            save_now(e);
                             nav::open_sheet(s, nav::sheet_route(s, StudySheet::Preview));
                         }
                     >
-                        "Náhľad"
+                        "Slajdy"
                     </button>
-                    <span
-                        class="sermon-save"
-                        data-role="sermon-save"
-                        data-save-state=move || e.save.get().key()
+                    <button
+                        type="button"
+                        class="study-icon"
+                        data-role="sermon-done"
+                        aria-label="Zavrieť kázeň"
+                        on:click=move |_| finish(e)
                     >
-                        {move || match e.save.get() {
-                            SaveState::Saved => "Uložené",
-                            SaveState::Saving => "Ukladá sa…",
-                            SaveState::Error => "Neuložené",
-                        }}
-                    </span>
+                        "\u{2715}"
+                    </button>
+                    </Show>
                 </div>
-                <Show when=move || e.detail.with(Option::is_some)>
-                    <SecondaryChoice e=e />
+                <Show when=move || e.editing.get()>
+                    <EditHint role="sermon-edit-hint" />
                 </Show>
+                <div hidden=move || e.editing.get()>
+                    <Show when=move || e.detail.with(Option::is_some)>
+                        <SecondaryChoice e=e />
+                    </Show>
+                </div>
                 {move || {
                     (e.save.get() == SaveState::Error)
                         .then(|| {
@@ -738,11 +818,17 @@ pub(super) fn SermonEditor(s: Study, id: String) -> impl IntoView {
                     }
                     _ => ().into_any(),
                 }}
-                <For
-                    each=item_ids
-                    key=|id: &String| id.clone()
-                    children=move |id| view! { <SermonItemCard e=e id=id /> }
-                />
+                <div
+                    class="sermon-items"
+                    data-role="sermon-items"
+                    data-editing=move || e.editing.get().then_some("true")
+                >
+                    <For
+                        each=item_ids
+                        key=|id: &String| id.clone()
+                        children=move |id| view! { <SermonItemCard e=e id=id /> }
+                    />
+                </div>
                 {move || {
                     e.detail
                         .with(|detail| detail.as_ref().is_some_and(|held| held.items.is_empty()))
@@ -754,7 +840,9 @@ pub(super) fn SermonEditor(s: Study, id: String) -> impl IntoView {
                             }
                         })
                 }}
-                <AddVerse e=e />
+                <div hidden=move || e.editing.get()>
+                    <AddVerse e=e />
+                </div>
                 <p class="sermon-editor__footer" data-role="sermon-counts">{footer}</p>
                 {move || {
                     e.order_failed
@@ -772,8 +860,7 @@ pub(super) fn SermonEditor(s: Study, id: String) -> impl IntoView {
                             }
                         })
                 }}
-                <Show when=move || e.detail.with(Option::is_some)>
-                <div class="sermon-bar">
+                <div class="sermon-bar" hidden=move || !here.get()>
                     <button
                         type="button"
                         class="study-button"
@@ -784,16 +871,7 @@ pub(super) fn SermonEditor(s: Study, id: String) -> impl IntoView {
                     >
                         "Poradie"
                     </button>
-                    <button
-                        type="button"
-                        class="study-button study-button--primary"
-                        data-role="sermon-done"
-                        on:click=move |_| finish(e)
-                    >
-                        "HOTOVO"
-                    </button>
                 </div>
-                </Show>
             </section>
         </main>
     }

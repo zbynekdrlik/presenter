@@ -343,6 +343,8 @@ for dirpath, _, filenames in os.walk(os.path.join(root, "crates")):
             brace = 0
             body = ""
             for i, c in enumerate(content[start:]):
+                if c == ";" and brace == 0:
+                    break  # a tuple struct has no named fields
                 if c == "{":
                     brace += 1
                 elif c == "}":

@@ -1,7 +1,7 @@
 //! Sermon slides (#851 spec §7.4). Each item is rendered (`render_item`) and
-//! composed by the live composer (`compose_bible_slides_labelled`, so the #828
+//! every block of its text (parted by an empty line, #1111) composed on its own by the live composer (`compose_bible_slides_labelled`, so the #828
 //! rules hold unchanged: the LONGER of main/secondary decides, in `chars()`, a
-//! lone oversized verse stays whole) with the item's computed label. The
+//! lone oversized verse stays whole) with the block's computed label. The
 //! secondary line carries the FULL verses of the kept verse numbers in the
 //! sermon's secondary translation, labelled with the secondary book and plain
 //! numbers; an unavailable NLT gives slides without the line plus a warning,
@@ -12,7 +12,7 @@ use std::collections::HashMap;
 
 use futures_util::future::join_all;
 use presenter_core::bible::sermon::{
-    item_label, render_item, verse_suffix, RenderedItem, VerseMark,
+    item_label, render_item, verse_suffix, RenderedVerse, VerseMark,
 };
 use presenter_core::{
     BiblePassage, BiblePresentationId, BiblePresentationSlide, BibleReference, BibleSlideId,
@@ -95,7 +95,7 @@ impl AppState {
                 &main,
                 secondary.as_ref(),
                 character_limit,
-                lookup,
+                &lookup,
                 &stored,
                 &mut generated.warnings,
             )?;
@@ -107,9 +107,9 @@ impl AppState {
         Ok(generated)
     }
 
-    /// The secondary verses of an item; nothing for a wholly struck item or
+    /// The secondary verses of an item; nothing for an item without slides or
     /// when the secondary is the item's own translation: its full verse under
-    /// the cut one would put the struck words back on the wall.
+    /// the cut one would put the words he took out back on the wall.
     async fn item_secondary(
         &self,
         item: &SermonItemRecord,
@@ -121,7 +121,7 @@ impl AppState {
         if translation
             .code
             .eq_ignore_ascii_case(&item.translation_code)
-            || render_item(&item.source, &item.edits).is_empty()
+            || render_item(&item.source, item.edited.as_deref()).is_empty()
         {
             return Ok(ItemSecondary::default());
         }
@@ -234,37 +234,38 @@ fn item_slides(
     main: &BibleTranslation,
     secondary: Option<&BibleTranslation>,
     character_limit: u32,
-    lookup: ItemSecondary,
+    lookup: &ItemSecondary,
     stored: &HashMap<StoredVerse, BiblePassage>,
     warnings: &mut Vec<String>,
 ) -> anyhow::Result<Vec<BiblePresentationSlide>> {
-    let rendered = render_item(&item.source, &item.edits);
-    if rendered.is_empty() {
-        return Ok(Vec::new());
+    let rendered = render_item(&item.source, item.edited.as_deref());
+    let mut slides = Vec::new();
+    for block in &rendered.blocks {
+        let passages = rendered_passages(item, main, &block.verses)?;
+        let (verses, translation_label) = match secondary {
+            Some(translation) => {
+                kept_secondary(item, translation, &block.verses, lookup, stored, warnings)
+            }
+            None => (HashMap::new(), None),
+        };
+        let labels = SlideLabels {
+            main: item_label(
+                &item.book_name,
+                item.chapter,
+                &block.suffix,
+                &item.translation_code,
+            ),
+            translation: translation_label,
+        };
+        slides.extend(compose_bible_slides_labelled(
+            main,
+            secondary.filter(|_| labels.translation.is_some()),
+            &passages,
+            &verses,
+            character_limit,
+            labels,
+        )?);
     }
-    let passages = rendered_passages(item, main, &rendered)?;
-    let (verses, translation_label) = match secondary {
-        Some(translation) => kept_secondary(item, translation, &rendered, lookup, stored, warnings),
-        None => (HashMap::new(), None),
-    };
-    let secondary = secondary.filter(|_| translation_label.is_some());
-    let labels = SlideLabels {
-        main: item_label(
-            &item.book_name,
-            item.chapter,
-            &rendered.suffix,
-            &item.translation_code,
-        ),
-        translation: translation_label,
-    };
-    let slides = compose_bible_slides_labelled(
-        main,
-        secondary,
-        &passages,
-        &verses,
-        character_limit,
-        labels,
-    )?;
     Ok(slides
         .into_iter()
         .enumerate()
@@ -278,18 +279,15 @@ fn item_slides(
 fn kept_secondary(
     item: &SermonItemRecord,
     translation: &BibleTranslation,
-    rendered: &RenderedItem,
-    lookup: ItemSecondary,
+    shown: &[RenderedVerse],
+    lookup: &ItemSecondary,
     stored: &HashMap<StoredVerse, BiblePassage>,
     warnings: &mut Vec<String>,
 ) -> (HashMap<u16, BiblePassage>, Option<String>) {
-    let kept: Vec<u16> = rendered.verses.iter().map(|verse| verse.verse).collect();
-    let ItemSecondary {
-        mut verses,
-        warning,
-    } = lookup;
+    let kept: Vec<u16> = shown.iter().map(|verse| verse.verse).collect();
+    let mut verses = lookup.verses.clone();
     verses.retain(|verse, _| kept.contains(verse));
-    if let Some(warning) = warning {
+    if let Some(warning) = &lookup.warning {
         for verse in &kept {
             let key = (item.book_code.clone(), item.chapter, *verse);
             if let Some(passage) = stored.get(&key) {
@@ -297,8 +295,8 @@ fn kept_secondary(
             }
         }
         let missing = kept.iter().any(|verse| !verses.contains_key(verse));
-        if missing && !warnings.contains(&warning) {
-            warnings.push(warning);
+        if missing && !warnings.contains(warning) {
+            warnings.push(warning.clone());
         }
     }
     let marks: Vec<VerseMark> = kept
@@ -334,10 +332,10 @@ fn translation_or_code(translations: &[BibleTranslation], code: &str) -> BibleTr
 fn rendered_passages(
     item: &SermonItemRecord,
     main: &BibleTranslation,
-    rendered: &RenderedItem,
+    shown: &[RenderedVerse],
 ) -> anyhow::Result<Vec<BiblePassage>> {
-    let mut passages = Vec::with_capacity(rendered.verses.len());
-    for verse in &rendered.verses {
+    let mut passages = Vec::with_capacity(shown.len());
+    for verse in shown {
         let reference = BibleReference::new_with_code(
             item.book_name.as_str(),
             item.book_code.as_str(),

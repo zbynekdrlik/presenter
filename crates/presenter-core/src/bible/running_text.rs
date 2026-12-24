@@ -104,7 +104,8 @@ pub enum Side {
 }
 
 /// The edited text of the passage `verses` with one more verse on a side. A
-/// single verse carries no number, so it gets its own first.
+/// first line without a number (a single verse has none) is the first verse's
+/// and gets it, or it would continue the added one.
 #[must_use]
 pub fn with_verse(text: &str, verses: (u16, u16), side: Side, added: (u16, &str)) -> String {
     let text = text.trim();
@@ -112,10 +113,10 @@ pub fn with_verse(text: &str, verses: (u16, u16), side: Side, added: (u16, &str)
     if text.is_empty() {
         return line;
     }
-    let held = if verses.0 == verses.1 {
-        format!("{} {text}", verses.0)
-    } else {
-        text.to_string()
+    let first = text.lines().next().unwrap_or_default();
+    let held = match verse_line(first, verses) {
+        (None, _) => format!("{} {text}", verses.0),
+        (Some(_), _) => text.to_string(),
     };
     match side {
         Side::Before => format!("{line}\n{held}"),
@@ -187,6 +188,11 @@ mod tests {
         assert_eq!(
             with_verse("4 štyri\n\n5 päť\n", (4, 5), Side::Before, (3, "tri")),
             "3 tri\n4 štyri\n\n5 päť"
+        );
+        // A first line that lost its number is the first verse's.
+        assert_eq!(
+            with_verse("štyri\n5 päť", (4, 5), Side::Before, (3, "tri")),
+            "3 tri\n4 štyri\n5 päť"
         );
         assert_eq!(with_verse("  ", (4, 4), Side::After, (5, "päť")), "5 päť");
     }

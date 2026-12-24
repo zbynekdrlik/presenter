@@ -876,17 +876,48 @@ body[data-shell="phone"] .study-verse__number {
   white-space: nowrap;
 }
 
+/* "Hotovo", "Slajdy" and the cross stay in reach however long the sermon is. */
 .sermon-editor__head {
+  position: -webkit-sticky;
+  position: sticky;
+  z-index: 1;
+  top: 0;
   display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
+  align-items: center;
+  gap: 2px;
+  margin: -8px -12px 0;
+  padding: 4px 6px 4px 16px;
+  border-bottom: 1px solid var(--study-line);
+  background: var(--study-bg);
+}
+
+.sermon-editor__name {
+  flex: 1 1 0;
+  min-width: 0;
 }
 
 .sermon-editor__title {
   margin: 0;
+  overflow: hidden;
   font-size: 18px;
   font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sermon-editor__state {
+  margin: 0;
+  color: var(--study-muted);
+  font-size: 13.5px;
+}
+
+.sermon-editor__head .study-bookmarks__act[hidden],
+.sermon-bar[hidden] {
+  display: none;
+}
+
+.sermon-editor > .study-bookmarks__tip {
+  margin: -12px -12px 0;
 }
 
 .sermon-editor__footer {
@@ -896,130 +927,47 @@ body[data-shell="phone"] .study-verse__number {
   text-align: center;
 }
 
-.sermon-save {
-  flex: none;
-  color: var(--study-muted);
-  font-size: 14px;
-}
-
 .sermon-save[data-save-state="error"] {
   color: #fca5a5;
+}
+
+.sermon-items {
+  margin: 0 -12px;
 }
 
 .sermon-item {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 10px 12px;
-  border-radius: 12px;
-  background: var(--study-panel);
+  border-top: 1px solid var(--study-line);
 }
 
-.sermon-item__head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.sermon-item__label {
-  flex: 1 1 0;
-  min-width: 0;
-  margin: 0;
-  font-size: 16px;
-  font-weight: 700;
-}
-
-.sermon-item__chip {
-  flex: none;
-  min-height: 0;
-  padding: 2px 8px;
-  font-size: 13px;
+.sermon-item:first-child {
+  border-top: 0;
 }
 
 .sermon-item__warning {
-  margin: 0;
+  display: block;
   color: #fcd34d;
   font-size: 14px;
 }
 
-.sermon-menu {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 8px;
-  border-radius: 12px;
-  background: var(--study-panel-2);
-}
-
-.sermon-words {
-  font-family: Georgia, "Noto Serif", serif;
-  font-size: var(--study-text);
-  line-height: 1.7;
-}
-
-.sermon-verse {
-  margin: 0 0 6px;
-}
-
-.sermon-verse__number {
-  margin-right: 6px;
-  color: var(--study-muted);
-  font-family: system-ui, sans-serif;
-  font-size: 13px;
-}
-
-/* A long press never starts a text selection (spec §7.2). */
-.sermon-token {
-  padding: 2px 1px;
-  border-radius: 4px;
-  cursor: pointer;
-  -webkit-touch-callout: none;
-  -webkit-user-select: none;
-  user-select: none;
-}
-
-.sermon-token[data-state="struck"] {
-  color: #64748b;
-  text-decoration: line-through;
-}
-
-.sermon-token[data-state="emphasized"] {
-  color: var(--study-mark);
-  font-weight: 700;
-}
-
-.sermon-tools {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.sermon-tools__modes {
-  display: flex;
-  gap: 2px;
-}
-
-.sermon-tool {
+.sermon-item__translation {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 150px;
   min-height: 44px;
-  padding: 0 10px;
-  border: 1px solid var(--study-line);
-  border-radius: 10px;
+  margin-left: auto;
+  border: 0;
   background: transparent;
-  color: var(--study-ink);
+  color: #93c5fd;
+  font-family: inherit;
   font-size: 14px;
-  font-weight: 600;
-  cursor: pointer;
+  text-overflow: ellipsis;
 }
 
-.sermon-tool:disabled {
-  color: #64748b;
-  cursor: default;
-}
-
-.sermon-tool[aria-pressed="true"] {
-  border-color: var(--study-blue);
-  background: var(--study-blue);
-  color: #fff;
+.sermon-item__translation option {
+  background: var(--study-panel);
+  color: var(--study-ink);
 }
 
 .study-notice[data-visible="true"]:has(.study-notice__undo) {
@@ -1250,7 +1198,7 @@ body[data-shell="phone"] .study-verse__number {
   border-top: 1px solid var(--study-line);
 }
 
-.study-bookmark__open {
+.saved-place__open {
   flex: 1 1 auto;
   min-width: 0;
   min-height: 52px;
@@ -1261,7 +1209,7 @@ body[data-shell="phone"] .study-verse__number {
   cursor: pointer;
 }
 
-.study-bookmark__place {
+.saved-place__place {
   display: block;
   flex: 1 1 auto;
   min-width: 0;
@@ -1269,16 +1217,16 @@ body[data-shell="phone"] .study-verse__number {
   font-size: 13.5px;
 }
 
-.study-bookmark__label {
+.saved-place__label {
   font-weight: 600;
 }
 
-.study-bookmark__tag {
+.saved-place__tag {
   margin-left: 6px;
   font-size: 12px;
 }
 
-.study-bookmark__text {
+.saved-place__text {
   display: block;
   min-width: 0;
   color: var(--study-ink);
@@ -1289,25 +1237,25 @@ body[data-shell="phone"] .study-verse__number {
 }
 
 /* Three lines: `FOLDED_LINES` in `bookmarks.rs` is the same number. */
-.study-bookmark__text[data-folded="true"] {
+.saved-place__text[data-folded="true"] {
   display: -webkit-box;
   overflow: hidden;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 3;
 }
 
-.study-bookmark__text sup {
+.saved-place__text sup {
   margin-right: 3px;
   color: #60a5fa;
   font: 11px/1 system-ui, sans-serif;
 }
 
-.study-bookmark__gap {
+.saved-place__gap {
   display: inline-block;
   height: 10px;
 }
 
-.study-bookmark__arrow {
+.saved-place__arrow {
   flex: none;
   width: 44px;
   height: 44px;
@@ -1319,15 +1267,15 @@ body[data-shell="phone"] .study-verse__number {
   cursor: pointer;
 }
 
-.study-bookmark__arrow[hidden] {
+.saved-place__arrow[hidden] {
   display: none;
 }
 
-.study-bookmark__arrow[aria-expanded="true"] {
+.saved-place__arrow[aria-expanded="true"] {
   transform: rotate(180deg);
 }
 
-.study-bookmark__link {
+.saved-place__link {
   flex: none;
   min-height: 44px;
   padding: 0 8px;
@@ -1338,20 +1286,23 @@ body[data-shell="phone"] .study-verse__number {
   cursor: pointer;
 }
 
-/* The edit mode: one page of text, no boxes. The field lies over a hidden copy
-   of its text in one grid cell, so it is always as tall as its text. */
-.study-bookmarks[data-editing="true"] .study-bookmark {
+/* The edit mode (#1111): the page stays as it is, only the background of the
+   text changes, so it is told from reading at first sight. The field lies over a
+   hidden copy of its text in one grid cell: always as tall as its text. */
+.study-bookmarks[data-editing="true"] .study-bookmark,
+.sermon-items[data-editing="true"] .sermon-item {
   display: block;
-  padding: 0 8px 4px 16px;
+  padding: 0 8px 4px;
   border-top: 0;
 }
 
-.study-bookmark__head {
+.saved-place__head {
   display: flex;
   align-items: center;
+  padding-left: 8px;
 }
 
-.study-bookmark__bin {
+.saved-place__bin {
   flex: none;
   width: 44px;
   height: 44px;
@@ -1362,19 +1313,19 @@ body[data-shell="phone"] .study-verse__number {
   cursor: pointer;
 }
 
-.study-bookmark__grow {
+.saved-place__grow {
   display: grid;
 }
 
-.study-bookmark__copy,
-.study-bookmark__field {
+.saved-place__copy,
+.saved-place__field {
   grid-area: 1 / 1 / 2 / 2;
   width: 100%;
   min-width: 0;
   margin: 0;
-  padding: 0 8px 4px 0;
+  padding: 10px 12px;
   border: 0;
-  border-radius: 0;
+  border-radius: 10px;
   font-family: Georgia, "Noto Serif", "Droid Serif", serif;
   font-size: 18px;
   line-height: 1.55;
@@ -1384,28 +1335,31 @@ body[data-shell="phone"] .study-verse__number {
 }
 
 /* The phone shell gives every textarea 16 px: the field must keep its copy's. */
-body .study-bookmark textarea.study-bookmark__field {
+body .study textarea.saved-place__field {
   font-size: 18px !important;
 }
 
-.study-bookmark__copy {
+.saved-place__copy {
   visibility: hidden;
 }
 
-.study-bookmark__field {
+.saved-place__field {
   overflow: hidden;
   outline: 0;
-  background: transparent;
-  color: var(--study-ink);
-  caret-color: #60a5fa;
+  background: #41587f;
+  color: #fff;
+  caret-color: #fde68a;
   resize: none;
 }
 
-.study-bookmark__more {
+.saved-place__more {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  padding-left: 8px;
 }
 
-.study-bookmark__more .study-bookmark__link {
+.saved-place__more .saved-place__link {
   padding: 0 14px 0 0;
 }
 
@@ -1839,15 +1793,6 @@ button.study-menu__row {
   justify-content: space-between;
   gap: 8px;
   padding: 8px 0;
-}
-
-.sermon-bar .study-button {
-  flex: none;
-}
-
-.sermon-bar .study-button--primary {
-  flex: 1 1 0;
-  width: auto;
 }
 
 .sermon-preview,
