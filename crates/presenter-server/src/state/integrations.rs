@@ -1180,10 +1180,14 @@ mod tests {
         );
     }
 
+    /// What was published so far. The hub's own 1.5 s heartbeat is left out: it
+    /// comes whenever a slow machine lets a test live that long.
     fn drain(rx: &mut tokio::sync::broadcast::Receiver<LiveEvent>) -> Vec<LiveEvent> {
         let mut published = Vec::new();
         while let Ok(ev) = rx.try_recv() {
-            published.push(ev);
+            if !matches!(ev, LiveEvent::Heartbeat { .. }) {
+                published.push(ev);
+            }
         }
         published
     }
@@ -1548,7 +1552,7 @@ mod tests {
             "no start_pipeline for a starting pipeline"
         );
         assert!(
-            rx.try_recv().is_err(),
+            drain(&mut rx).is_empty(),
             "nothing may be published for a pipeline that is still starting"
         );
     }
