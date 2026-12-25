@@ -24,10 +24,11 @@ paths:
   `--check`). TIPNR gives psalm titles as verse 0; the reduction makes them verse 1.
 - **Only names, relations and references are committed,** never verse text (the modules are licensed, the
   repository public). `python3 scripts/dev/gen_study_people.py` needs `data/bibles-private/`.
-- **A person is tappable only with a relative in the data and several verses.** A word is one mark: the place
+- **Everybody with several verses and a Slovak name is tappable (#1130),** a relative is not needed (Paul, Elijah
+  and Hiram have none in the data); without a family the sheet has no tree. A word is one mark: the place
   wins where it lists the verse, else the person (`state/study_people.rs::verse_marks`). Two people of one name
-  in a verse = no mark. People without a relative stay in `namesakes`: they open nothing, but Mary Magdalene
-  must not open the mother of James.
+  in a verse = no mark. Who has one verse and no relative stays in `namesakes`: opens nothing, but the name must
+  not open somebody else. A wrong stem (another name of the same verses) is corrected in `curated.json` `stems`.
 - **Years:** `lived` / `reigned` / `appears` are curated; everybody else has the first lifetime of the chapters
   naming them, without genealogies and clan lists (`years.rs::genealogy`). Who first appears in Genesis 1-11 has
   no year on purpose: the owner's chronology has none there.

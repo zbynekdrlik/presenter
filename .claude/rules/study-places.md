@@ -40,7 +40,8 @@ paths:
 
 # Bible places in the study reader (#1048)
 
-A place name in a verse is underlined (dotted orange); a tap opens its sheet (`s=miesto-a0a52ec`).
+A place name in a verse has a faint grey line, the same as a person's (#1130, owner: it must not disturb the
+reading); a tap opens its sheet (`s=miesto-a0a52ec`).
 **Since #1089 (v2, owner-approved mockup `docs/mockups/study-places-v2.html`, spec
 `docs/superpowers/specs/2026-12-17-study-place-sheet-v2-design.md`) the sheet is: the era map of the
 chapter being read, the photos (in-app viewer), an AI article with web search, videos, the verses,
@@ -90,6 +91,8 @@ unchanged; the v1 Leaflet map, confidence chip and facts list are gone (see "Pla
   -ova/-ovu/-ovej and demonyms -ťan) is never a title — the English name then; `title` prefers the SEB's forms when the SEB names the place at least a third as often
   as the others (Damask, not the Roháček's Damašek). The residue goes to `curated.json`
   (Filištínsko, Dalmanutha, Sarepta).
+- **Words for inhabitants** (Týrčan, Filištínci) are too far from the English name for the rules: by hand in
+  `curated.json` `inhabitants`, matched in ANY chapter, after the places the dataset lists there (#1130).
 - **Precision before coverage:** a Slovak form is accepted only when it is close to one of the
   place's own English names (skeleton similarity ≥ 0.82), no closer to ANOTHER place's name
   (`Rivals`: Ekron's forms never land on Hebron) and at least 34 % of the chapters holding it are the
@@ -219,6 +222,9 @@ unchanged; the v1 Leaflet map, confidence chip and facts list are gone (see "Pla
   have: `state/study_video.rs` then sends them all, English last (the last one the video has wins). `iw` = Hebrew,
   `en-US` is not `en`. A message with a target origin the frame does not have is a red console line: commands go
   only to a player that has already answered.
+- **The captions' size is `setOption('captions','fontSize', 1…3)` (#1130),** also undocumented; the player's own 0
+  is 10 px upright on a phone. YouTube puts captions at the bottom of the PLAYER, not of the picture, and its
+  logo lies over that line while its controls show: hence the square player upright.
 - **Years come from `chronology.rs`, never from the AI** (the first line, the era chip, the scene prompt):
   one table per chapter (Exodus 1446 BC, Thiele's kings). `None` = "rok nie je známy" (Job, Psalms …).
 - **No verse text in any prompt** (references and our table only). The article is labelled
