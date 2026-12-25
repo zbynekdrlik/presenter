@@ -572,6 +572,12 @@ jobs:
           set -euo pipefail
           python3 -m unittest discover -s scripts/dev -p 'test_gen_study_people.py' -v
 
+      # The plants, metals, animals … of the text (#1129), offline.
+      - name: Test the study things generator (#1129)
+        run: |
+          set -euo pipefail
+          python3 -m unittest discover -s scripts/dev -p 'test_gen_study_things.py' -v
+
       # Self-test for the no-panic gate (quality-check.sh section 10 ->
       # scripts/dev/no_panic_check.py). The gate's old rg pattern did not parse, so
       # it never fired and CLAUDE.md's "no unwrap/expect/panic in production code"
@@ -868,6 +874,13 @@ jobs:
         run: |
           set -euo pipefail
           python3 scripts/dev/gen_study_people.py --check
+
+      # #1129: and for the things (words only, from the private Slovak Bibles).
+      - name: Check generated study things table (#1129)
+        if: matrix.shard == '1/5'
+        run: |
+          set -euo pipefail
+          python3 scripts/dev/gen_study_things.py --check
 
       - name: Install GStreamer runtime libraries
         # apt is ~1 min; a stalled mirror hung release v0.4.310 for 60 min.
