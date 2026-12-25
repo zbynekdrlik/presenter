@@ -688,11 +688,17 @@ async fn a_device_that_ends_by_itself_is_restarted_and_a_new_device_starts_silen
     assert_eq!(service.status().mics[0].packets, packets);
 }
 
+/// Plays until the chain of `dante-mic-1` wrote frames. Every mic is fed and has a
+/// chain of its own, so "any mic" could be mic 2 while mic 1 still had none.
 async fn wait_until_frames(service: &ListenService, device: &FakeDevice, start: &mut u64) {
     for _ in 0..300 {
         play(device, start, 9);
         tokio::time::sleep(Duration::from_millis(15)).await;
-        if service.status().mics.iter().any(|m| m.frames_out > 0) {
+        let mics = service.status().mics;
+        if mics
+            .iter()
+            .any(|m| m.config.id == "dante-mic-1" && m.frames_out > 0)
+        {
             return;
         }
     }
