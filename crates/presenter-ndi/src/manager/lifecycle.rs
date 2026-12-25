@@ -339,7 +339,8 @@ impl NdiManager {
         &self,
         ndi_name: &str,
     ) -> crate::connect_route::NdiRoute {
-        crate::connect_route::resolve(ndi_name, self.source_list.advertised_address(ndi_name)).await
+        let advertised = self.source_list.address_to_dial(ndi_name).await;
+        crate::connect_route::resolve(ndi_name, advertised).await
     }
 
     /// Observer-join an in-flight `Starting` reservation created by a CONCURRENT

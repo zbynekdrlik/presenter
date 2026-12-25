@@ -24,6 +24,8 @@ triggers:
 - **Our own library, nstack (#1123), replaces the SDK as the receiver.** It is a machine setting, no code: the
   release file `libnstack.so` of the PRIVATE repo `zbynekdrlik/nstack` as `/usr/lib/nstack/libndi.so.6`, and the
   drop-in `<service>.service.d/ndi-library.conf` with `NDI_RUNTIME_DIR_V6=/usr/lib/nstack` (deploys keep it).
+  Never below 0.5.4: an older one that joins a sender on Windows can stop it for a second, for everybody (nstack#31).
+  SNV runs on it since 25.12.2026 (0.5.5; `NDI_CONFIG_DIR=/etc/nstack`), PP does not.
   Proof it runs: the journal line `nstack <version>`. Way back: delete the drop-in, daemon-reload, restart.
   A PC with a Dante leg also needs `NDI_CONFIG_DIR` with an `ndi-config.v1.json` whose `adapters.allowed` names the
   LAN address: presenter runs in `dleg.slice`, so the Dante filter would let NDI through. The CI NDI lane runs on it.
