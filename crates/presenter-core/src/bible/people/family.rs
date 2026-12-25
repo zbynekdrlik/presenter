@@ -45,6 +45,15 @@ pub struct Family {
     pub heirs: Vec<String>,
 }
 
+impl Family {
+    pub fn is_empty(&self) -> bool {
+        self.ancestors.is_empty()
+            && self.mother.is_none()
+            && self.siblings.is_empty()
+            && self.unions.is_empty()
+    }
+}
+
 const JESUS: &str = "jesus-isa-7-14";
 /// More generations than Luke counts from Adam to Jesus: a circle in the data.
 const MAX_GENERATIONS: usize = 100;

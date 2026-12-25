@@ -7,10 +7,14 @@
 
 use serde_json::{json, Map, Value};
 
+use super::study_text_size::TextSize;
+
 /// YouTube's privacy-enhanced player; also the only origin listened to.
 pub const PLAYER_ORIGIN: &str = "https://www.youtube-nocookie.com";
 
 const SLOVAK: &str = "sk";
+/// A phone's shorter side is below this, upright or not.
+const PHONE_SIDE_PX: f64 = 600.0;
 /// `playerState` of a video that plays.
 const PLAYING: i64 = 1;
 
@@ -49,6 +53,29 @@ fn show_track(track: Value) -> String {
         "func": "setOption",
         "args": ["captions", "track", track]
     }))
+}
+
+/// The captions' size (#1130). The player's own (0) follows the picture: 10 px
+/// upright on a phone. Its largest step is 3, there 17 px.
+pub fn caption_size(size: TextSize) -> String {
+    let step = match size {
+        TextSize::Small => 1,
+        TextSize::Medium => 2,
+        TextSize::Large => 3,
+    };
+    message(json!({
+        "event": "command",
+        "func": "setOption",
+        "args": ["captions", "fontSize", step]
+    }))
+}
+
+/// The size a video starts with: the reader's own, else by the `window`.
+pub fn first_caption_size(stored: Option<&str>, window: (f64, f64)) -> TextSize {
+    match stored {
+        None if window.0.min(window.1) < PHONE_SIDE_PX => TextSize::Large,
+        stored => TextSize::parse(stored),
+    }
 }
 
 /// `track` translated into Slovak by YouTube.
@@ -120,6 +147,11 @@ pub struct SlovakCaptions {
 }
 
 impl SlovakCaptions {
+    /// The player plays and has told its captions.
+    pub fn asked(&self) -> bool {
+        self.asked
+    }
+
     /// Take a message of the player; the answer is what to send back.
     pub fn hear(&mut self, message: &str) -> Vec<String> {
         if self.asked {

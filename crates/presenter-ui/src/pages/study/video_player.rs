@@ -9,7 +9,14 @@ use leptos::prelude::*;
 use wasm_bindgen::prelude::*;
 use wasm_bindgen::JsCast;
 
-use crate::state::study_video::{listening, player_src, SlovakCaptions, PLAYER_ORIGIN};
+use crate::state::session;
+use crate::state::study::TextSize;
+use crate::state::study_video::{
+    caption_size, first_caption_size, listening, player_src, SlovakCaptions, PLAYER_ORIGIN,
+};
+
+/// The reader's own size of the captions, per device.
+const KEY_CAPTION_SIZE: &str = "study.captionSize";
 
 /// How often and how many times the page asks a loaded player to talk.
 const ASK_EVERY_MS: u32 = 1_000;
@@ -34,8 +41,13 @@ fn from_player(ev: &web_sys::MessageEvent, frame: &web_sys::HtmlIFrameElement) -
 }
 
 /// Listen to the player as long as it is shown and send what its messages
-/// call for; `heard` says that it answers.
-fn hear_player(frame: NodeRef<Iframe>, heard: RwSignal<bool>) {
+/// call for; `heard` says that it answers, `ready` that it takes a size.
+fn hear_player(
+    frame: NodeRef<Iframe>,
+    heard: RwSignal<bool>,
+    ready: RwSignal<bool>,
+    size: RwSignal<TextSize>,
+) {
     let window = crate::utils::window::window();
     let captions = StoredValue::new(SlovakCaptions::default());
     let handler =
@@ -52,8 +64,17 @@ fn hear_player(frame: NodeRef<Iframe>, heard: RwSignal<bool>) {
             if !heard.get_untracked() {
                 heard.set(true);
             }
-            let commands = captions.try_update_value(|player| player.hear(&message));
-            for command in commands.unwrap_or_default() {
+            let Some((commands, asked)) = captions.try_update_value(|player| {
+                let commands = player.hear(&message);
+                (commands, player.asked())
+            }) else {
+                return;
+            };
+            if asked && !ready.get_untracked() {
+                ready.set(true);
+                say(&frame, &caption_size(size.get_untracked()), PLAYER_ORIGIN);
+            }
+            for command in commands {
                 say(&frame, &command, PLAYER_ORIGIN);
             }
         });
@@ -72,11 +93,38 @@ fn hear_player(frame: NodeRef<Iframe>, heard: RwSignal<bool>) {
     });
 }
 
+fn first_size() -> TextSize {
+    let window = crate::utils::window::window();
+    let side = |px: Result<JsValue, JsValue>| px.ok().and_then(|px| px.as_f64());
+    let sides = (
+        side(window.inner_width()).unwrap_or(f64::MAX),
+        side(window.inner_height()).unwrap_or(f64::MAX),
+    );
+    first_caption_size(session::get_persistent(KEY_CAPTION_SIZE).as_deref(), sides)
+}
+
 #[component]
-pub(super) fn VideoPlayer(id: String, #[prop(into)] title: Signal<String>) -> impl IntoView {
+pub(super) fn VideoPlayer(
+    id: String,
+    #[prop(into)] title: Signal<String>,
+    close: Callback<()>,
+) -> impl IntoView {
     let frame = NodeRef::<Iframe>::new();
     let heard = RwSignal::new(false);
-    hear_player(frame, heard);
+    let ready = RwSignal::new(false);
+    let size = RwSignal::new(first_size());
+    hear_player(frame, heard, ready, size);
+    let set_size = move |to: Option<TextSize>| {
+        let Some(to) = to else { return };
+        session::set_persistent(KEY_CAPTION_SIZE, to.key());
+        size.set(to);
+        // Before the player is ready it gets the size with its first commands.
+        if let (true, Some(frame)) = (ready.get_untracked(), frame.get_untracked()) {
+            say(&frame, &caption_size(to), PLAYER_ORIGIN);
+        }
+    };
+    let smaller = move || size.get().smaller();
+    let larger = move || size.get().larger();
     // To any origin: when YouTube cannot be reached the frame holds the
     // browser's own error page, and a message meant for another origin would
     // be a red line in the console. It says nothing but "talk to me".
@@ -107,5 +155,35 @@ pub(super) fn VideoPlayer(id: String, #[prop(into)] title: Signal<String>) -> im
             allowfullscreen=true
             on:load=loaded
         ></iframe>
+        <div class="study-player-bar">
+            <button
+                type="button"
+                class="study-button"
+                data-role="place-video-text-smaller"
+                aria-label="Menšie titulky"
+                disabled=move || smaller().is_none()
+                on:click=move |_| set_size(smaller())
+            >
+                "A\u{2212}"
+            </button>
+            <button
+                type="button"
+                class="study-button"
+                data-role="place-video-text-larger"
+                aria-label="Väčšie titulky"
+                disabled=move || larger().is_none()
+                on:click=move |_| set_size(larger())
+            >
+                "A+"
+            </button>
+            <button
+                type="button"
+                class="study-button"
+                data-role="place-video-close"
+                on:click=move |_| close.run(())
+            >
+                "Zavrieť"
+            </button>
+        </div>
     }
 }

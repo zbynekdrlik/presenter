@@ -323,8 +323,7 @@ impl PlaceIndex {
         match language {
             PlaceLanguage::English => place.en.iter().any(|form| form == word),
             PlaceLanguage::Slovak => {
-                place.sk_exact.iter().any(|form| form == word)
-                    || self.starts(&place.sk, word)
+                place.sk_exact.iter().any(|form| form == word) || self.starts(&place.sk, word)
             }
         }
     }
