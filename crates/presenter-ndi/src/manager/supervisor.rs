@@ -390,10 +390,10 @@ impl NdiManager {
                 None => return,
             }
         };
-        let Some(address) = pipeline.route().connect_address.as_deref() else {
+        let sources = self.source_list.read();
+        let Some(address) = pipeline.route().address_to_check(&sources) else {
             return;
         };
-        let sources = self.source_list.read();
         let Some(other) = crate::connect_route::taken_by(ndi_name, address, &sources) else {
             return;
         };
