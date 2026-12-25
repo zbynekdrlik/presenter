@@ -2233,15 +2233,16 @@ body[data-shell="phone"] .study-scopes .study-chip {
 }
 
 /* What can be tapped in the text: a place (#1048), a person (#1102), a thing
-   or a length (#1129). A faint line, the same for all: it must not disturb the reading (#1130). */
+   or a length (#1129). A quiet line, the same for all: 2px dotted colour disturbed
+   the reading, 1px at 38 % could not be seen (owner, #1130, #1129). */
 .study-bplace,
 .study-bperson,
 .study-bthing,
 .study-bmeasure {
   cursor: pointer;
   text-decoration-line: underline;
-  text-decoration-color: rgba(148, 163, 184, 0.38);
-  text-decoration-thickness: 1px;
+  text-decoration-color: rgba(148, 163, 184, 0.65);
+  text-decoration-thickness: 1.5px;
   text-underline-offset: 4px;
   border-radius: 4px;
 }
