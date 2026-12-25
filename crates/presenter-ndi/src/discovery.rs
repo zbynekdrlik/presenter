@@ -2,7 +2,11 @@ use crate::ndi_sdk::{NDIlib_find_create_t, NdiLib};
 use serde::Serialize;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, RwLock};
+use std::time::Duration;
 use tracing::{debug, error, info, warn};
+
+/// How long after its start the finder may still be collecting the first names.
+const FIRST_LISTING: Duration = Duration::from_secs(2);
 
 /// A discovered NDI source on the network.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -79,6 +83,11 @@ impl SourceList {
             .into_iter()
             .find(|s| s.name == ndi_name)
             .and_then(|s| s.url_address)
+    }
+
+    /// [`Self::advertised_address`] for a receiver about to start.
+    pub async fn address_to_dial(&self, ndi_name: &str) -> Option<String> {
+        self.advertised_address(ndi_name)
     }
 }
 
@@ -339,5 +348,46 @@ mod tests {
         );
         assert_eq!(list.advertised_address("NO-URL (x)"), None);
         assert_eq!(list.advertised_address("NOT-THERE (y)"), None);
+    }
+
+    fn sp_program() -> NdiSourceInfo {
+        NdiSourceInfo {
+            name: "RESOLUME-SNV (SP-program)".into(),
+            url_address: Some("10.77.9.21:5964".into()),
+        }
+    }
+
+    /// SNV 25.12.2026 (#1123): the receiver started 0.3 s before the finder had
+    /// listed its sender, so it was dialled by name for as long as it lived.
+    #[tokio::test(start_paused = true)]
+    async fn a_receiver_started_with_the_finder_waits_for_its_sender_to_be_listed() {
+        let list = SourceList::new();
+        let finder = list.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(600)).await;
+            finder.publish(vec![sp_program()]);
+        });
+        assert_eq!(
+            list.address_to_dial("RESOLUME-SNV (SP-program)").await,
+            Some("10.77.9.21:5964".into())
+        );
+    }
+
+    /// A source that is switched off costs the wait once, at the start of the
+    /// finder, never again on a retry.
+    #[tokio::test(start_paused = true)]
+    async fn a_source_that_is_not_there_delays_only_the_start_of_the_finder() {
+        let list = SourceList::new();
+        list.publish(vec![sp_program()]);
+        let begun = tokio::time::Instant::now();
+        assert_eq!(list.address_to_dial("CAM9 (usb)").await, None);
+        let first = begun.elapsed();
+        assert!(
+            first >= FIRST_LISTING && first < FIRST_LISTING * 2,
+            "{first:?}"
+        );
+        let again = tokio::time::Instant::now();
+        assert_eq!(list.address_to_dial("CAM9 (usb)").await, None);
+        assert_eq!(again.elapsed(), Duration::ZERO);
     }
 }
