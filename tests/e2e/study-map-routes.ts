@@ -90,6 +90,10 @@ function stubPlayer({ track, silent }: StubVideo): string {
       }
       if (told.event === "tell") return tell();
       const heard = document.getElementById("heard");
+      if (told.args[1] === "fontSize") {
+        heard.dataset.size = told.args[2];
+        return;
+      }
       heard.textContent = ev.data;
       heard.dataset.commands = String(Number(heard.dataset.commands) + 1);
       heard.dataset.last = told.args[2].languageCode;

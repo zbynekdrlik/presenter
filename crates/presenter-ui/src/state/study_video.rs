@@ -242,6 +242,18 @@ mod tests {
         assert!(player.hear(&told).is_empty(), "the reader's choice stays");
     }
 
+    /// #1130: the player's own scale is unreadable on a phone.
+    #[test]
+    fn the_captions_have_the_readers_size() {
+        let sent: Value = serde_json::from_str(&caption_size(TextSize::Large)).expect("json");
+        assert_eq!(sent["args"], json!(["captions", "fontSize", 3]));
+        assert_eq!(first_caption_size(None, (390.0, 844.0)), TextSize::Large);
+        assert_eq!(first_caption_size(None, (844.0, 390.0)), TextSize::Large);
+        assert_eq!(first_caption_size(None, (1280.0, 800.0)), TextSize::Medium);
+        let kept = first_caption_size(Some("small"), (390.0, 844.0));
+        assert_eq!(kept, TextSize::Small);
+    }
+
     #[test]
     fn what_it_does_not_understand_brings_no_command() {
         let mut player = SlovakCaptions::default();

@@ -406,6 +406,24 @@ test("phone: a video plays inside the app", async ({ browser }) => {
     func: "setOption",
     args: ["captions", "track", { languageCode: "en", vss_id: ".en", translationLanguage: { languageCode: "sk" } }],
   });
+  // #1130: large captions on a phone, under the picture, and the reader's own size is kept.
+  await expect(heard).toHaveAttribute("data-size", "3");
+  const box = await player.boundingBox();
+  expect(box?.width).toBe(PHONE_390.viewport.width);
+  expect(box?.height, "room for the captions under a 16:9 picture").toBeGreaterThan(330);
+  await expect(page.locator('[data-role="place-video-text-larger"]')).toBeDisabled();
+  await page.locator('[data-role="place-video-text-smaller"]').tap();
+  await expect(heard).toHaveAttribute("data-size", "2");
+  await page.locator('[data-role="place-video-close"]').tap();
+  await role(page, "place-video").first().tap();
+  await expect(heard).toHaveAttribute("data-size", "2");
+  // On its side the picture takes the whole height, nothing lies over it.
+  await page.setViewportSize({ width: 844, height: 390 });
+  await expect.poll(async () => (await player.boundingBox())?.height).toBe(390);
+  const side = await player.boundingBox();
+  const close = await page.locator('[data-role="place-video-close"]').boundingBox();
+  expect(close?.x ?? 0).toBeGreaterThanOrEqual((side?.x ?? 0) + (side?.width ?? 0));
+  await page.setViewportSize(PHONE_390.viewport);
   // Fullscreen comes from `allowfullscreen` alone (YouTube's own embed shape): with
   // `fullscreen` in `allow` too, Chrome warns "Allow attribute will take precedence
   // over 'allowfullscreen'." on every play.
