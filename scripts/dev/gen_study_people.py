@@ -259,6 +259,8 @@ def nominative(text: Text, stem: str, name: dict, sex: str, forms: Counter) -> s
     if vowel not in "aeiou":
         return stem + "a" if sex == "f" else stem
     known = [stem + v for v in "aeiouáéí" if forms[stem + v]]
+    if not known and stem.endswith(vowel):
+        return stem
     if stem + vowel in known or not known:
         return stem + vowel
     return stem + "a" if sex == "f" or known == [stem + "u"] else known[0]
@@ -393,6 +395,7 @@ def build(people: list[dict], texts: dict[str, Text], curated: dict) -> dict:
     }
     below = without_placeholders(people)
     rows, alone = [], []
+    lone: set[str] = set()
     for person in people:
         if person["id"].startswith(PLACEHOLDER):
             continue
@@ -411,9 +414,6 @@ def build(people: list[dict], texts: dict[str, Text], curated: dict) -> dict:
             if refs:
                 forms.append(name_row({**name, "refs": refs}, person["sex"], names))
         row = {"id": person["id"], "english": person["en"], "sex": person["sex"]}
-        if not related:
-            alone.append({**row, "names": forms})
-            continue
         title = curated["names"].get(person["id"]) or next(
             (form["sk"] for form in forms if "sk" in form), None
         ) or unnamed_title(person["id"], curated)
@@ -456,7 +456,11 @@ def build(people: list[dict], texts: dict[str, Text], curated: dict) -> dict:
             person["id"] in below and person["id"] not in curated["namedFather"]
         ):
             row["fatherIs"] = "forefather"
-        rows.append({**row, **related, "names": forms})
+        # Without a relative somebody is worth a tap only by name (#1130).
+        opens = related or ("name" in row and tappable({"names": forms}))
+        (rows if opens else alone).append({**row, **related, "names": forms})
+        if not related:
+            lone.add(row["id"])
     # Who only descends from somebody is not among the children there.
     descend = {row["id"] for row in rows if row.get("fatherIs") == "forefather"}
     for row in rows:
@@ -466,7 +470,7 @@ def build(people: list[dict], texts: dict[str, Text], curated: dict) -> dict:
     return {
         "source": f"{tipnr.SOURCE}, commit {tipnr.COMMIT[:8]}",
         "endings": ENDINGS,
-        "people": rows,
+        "people": with_namesakes_forms(rows, lone),
         "namesakes": namesakes(alone, rows),
     }
 
@@ -479,33 +483,50 @@ def forms_of(name: dict) -> set[str]:
     return {places.fold(form) for key in ("en", "stems", "exact") for form in name.get(key, [])}
 
 
-def namesakes(alone: list[dict], rows: list[dict]) -> list[dict]:
-    """People without a relative, who stand in no tree and open nothing, but
-    whose name in the chapter of somebody of the table is not that somebody's
-    (Mary Magdalene is not the mother of James). They answer to that name's
-    Slovak forms too: the data knows her as "Magdalene" alone."""
+def names_by_chapter(rows: list[dict]) -> dict[str, list[dict]]:
     held: dict[str, list[dict]] = defaultdict(list)
     for row in rows:
         for name in row["names"]:
             for chapter in chapters(name):
                 held[chapter].append(name)
+    return held
+
+
+def with_shared_forms(name: dict, held: dict[str, list[dict]]) -> dict | None:
+    """The name with the Slovak forms of its namesakes in the same chapters:
+    the data knows Mary Magdalene as "Magdalene" alone. `None` = has none."""
+    shared = [
+        other for chapter in sorted(chapters(name)) for other in held[chapter]
+        if other is not name and forms_of(name) & forms_of(other)
+    ]
+    if not shared:
+        return None
+    forms = {
+        key: sorted({form for one in (name, *shared) for form in one.get(key, [])})
+        for key in ("stems", "exact")
+    }
+    return {**name, **{key: some for key, some in forms.items() if some}}
+
+
+def namesakes(alone: list[dict], rows: list[dict]) -> list[dict]:
+    """People who open nothing, but whose name in the chapter of somebody of
+    the table is not that somebody's (one of the two Ananiases of the Acts)."""
+    held = names_by_chapter(rows)
     kept = []
     for row in alone:
-        names = []
-        for name in row["names"]:
-            shared = [
-                other for chapter in sorted(chapters(name)) for other in held[chapter]
-                if forms_of(name) & forms_of(other)
-            ]
-            if shared:
-                forms = {
-                    key: sorted({form for one in (name, *shared) for form in one.get(key, [])})
-                    for key in ("stems", "exact")
-                }
-                names.append({**name, **{key: some for key, some in forms.items() if some}})
+        names = [name for name in (with_shared_forms(one, held) for one in row["names"]) if name]
         if names:
             kept.append({**row, "names": names})
     return kept
+
+
+def with_namesakes_forms(rows: list[dict], lone: set[str]) -> list[dict]:
+    held = names_by_chapter(rows)
+    return [
+        {**row, "names": [with_shared_forms(name, held) or name for name in row["names"]]}
+        if row["id"] in lone else row
+        for row in rows
+    ]
 
 
 def tribes_agree(rows: list[dict]) -> None:

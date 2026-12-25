@@ -223,3 +223,26 @@ test("desktop: a cold link opens a person; the keyboard opens a name", async ({ 
   await title(page, "Dávid");
   await finish(opened);
 });
+
+// #1130, the owner's chapter: neither Hiram nor "the Tyrian" could be tapped.
+test("phone: Hiram, who has no family in the data, and the Tyrian open", async ({ browser }) => {
+  const opened = await openStudy(
+    browser,
+    baseURL,
+    PHONE_390,
+    "/ui/study?t=slk-seb&p=1KI.7",
+    "slk-seb:1KI.7",
+  );
+  const { page } = opened;
+  await mark(page, 13, "hiram-1ki-7-13").tap();
+  await title(page, "Chíram");
+  await expect(role(page, "person-facts")).toContainText("remeselník z Týru");
+  await expect(role(page, "person-story")).toContainText("Vydanie");
+  await expect(role(page, "person-tree"), "no family, no family tree").toHaveCount(0);
+  await expect(role(page, "person-verses")).toBeVisible();
+  await sheet(page).locator('[data-role="study-sheet-close"]').tap();
+  await expect(
+    verse(page, 13).locator('[data-role="bible-place"][data-place="a160272"]'),
+  ).toHaveText("Týrčana");
+  await finish(opened);
+});

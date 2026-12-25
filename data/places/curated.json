@@ -6,5 +6,86 @@
     "Zarephath": "Sarepta",
     "Cyrene": "Cyréna",
     "Syracuse": "Syrakúzy"
+  },
+  "inhabitants": {
+    "Tyre": [
+      "Týrčan"
+    ],
+    "Sidon": [
+      "Sidončan"
+    ],
+    "Philistia": [
+      "Filištín",
+      "Filištínc"
+    ],
+    "Ammon": [
+      "Amónčan"
+    ],
+    "Moab 1": [
+      "Moábčan"
+    ],
+    "Midian": [
+      "Midjánčan"
+    ],
+    "Edom": [
+      "Edómčan"
+    ],
+    "Aram": [
+      "Aramejčan"
+    ],
+    "Canaan": [
+      "Kanaánčan"
+    ],
+    "Syria 1": [
+      "Sýrčan"
+    ],
+    "Assyria": [
+      "Asýrčan"
+    ],
+    "Persia": [
+      "Peržan"
+    ],
+    "Egypt": [
+      "Egypťan"
+    ],
+    "Libya": [
+      "Líbyjčan"
+    ],
+    "Jerusalem": [
+      "Jeruzalemčan"
+    ],
+    "Galilee 1": [
+      "Galilejčan"
+    ],
+    "Gibeon": [
+      "Gibeónčan",
+      "Gibeoňan"
+    ],
+    "Shunem": [
+      "Šunémčank"
+    ],
+    "Sodom": [
+      "Sodomčan"
+    ],
+    "Nineveh": [
+      "Ninivčan"
+    ],
+    "Babylon 1": [
+      "Babylončan"
+    ],
+    "Cyprus": [
+      "Cyperčan"
+    ],
+    "Cyrene": [
+      "Cyrénčan",
+      "Cyréňan"
+    ],
+    "Athens": [
+      "Aténčan",
+      "Atéňan"
+    ],
+    "Hebron": [
+      "Hebrončan"
+    ]
   }
 }

@@ -75,7 +75,22 @@ class BuildTests(unittest.TestCase):
         self.assertIn("Obéd", rows["obed"]["names"][0]["stems"])
         self.assertEqual(rows["obed"]["children"], ["jesse"], "a people is nobody's child")
         self.assertEqual(rows["jesse"]["father"], "obed")
-        self.assertNotIn("alone", rows, "no relation, no family tree")
+        self.assertNotIn("alone", rows, "one verse and no relation: nothing to open")
+
+    def test_somebody_of_several_verses_needs_no_relative(self):
+        """Hiram, Paul and Elijah have no relative in the data (#1130)."""
+        lines = {**self.LINES, "1KI.7.13": "si najal Chírama", "1KI.7.45": "zhotovil Chíram"}
+        people = [*self.people(), person("hiram", "Hiram", ["1KI.7.13", "1KI.7.45"])]
+        table = gen.build(people, texts(lines), CURATED)
+        hiram = next(row for row in table["people"] if row["id"] == "hiram")
+        self.assertEqual(hiram["name"], "Chíram")
+        self.assertNotIn("father", hiram)
+        self.assertEqual(table["namesakes"], [])
+
+    def test_a_stem_with_its_last_vowel_gets_no_second(self):
+        """"Chatítaa" stood for Hatita."""
+        title = gen.nominative(None, "Chatíta", {"name": "Hatita"}, "m", Counter())
+        self.assertEqual(title, "Chatíta")
 
     def test_no_verse_text_leaves_the_script(self):
         rendered = gen.render(gen.build(self.people(), texts(self.LINES), CURATED))

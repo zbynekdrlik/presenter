@@ -299,15 +299,11 @@ pub(super) fn PlaceVideos(
             let title = Signal::derive(move || texts.of(&video.title));
             view! {
                 <div class="study-player-sheet" data-role="place-video-player" role="dialog" aria-label=move || title.get()>
-                    <VideoPlayer id=video.id title=title />
-                    <button
-                        type="button"
-                        class="study-button"
-                        data-role="place-video-close"
-                        on:click=move |_| playing.set(None)
-                    >
-                        "Zavrieť"
-                    </button>
+                    <VideoPlayer
+                        id=video.id
+                        title=title
+                        close=Callback::new(move |()| playing.set(None))
+                    />
                 </div>
             }
         })

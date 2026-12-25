@@ -291,7 +291,11 @@ fn unions_view(person: &PersonDetail, actions: TreeActions) -> AnyView {
         .into_any()
 }
 
+/// Nothing for somebody whose family the Bible does not give (#1130).
 pub(super) fn tree_view(person: &PersonDetail, actions: TreeActions) -> AnyView {
+    if person.family.is_empty() {
+        return ().into_any();
+    }
     view! {
         <section class="study-place__section">
             <h3 class="study-place__label">"Rodokmeň"</h3>

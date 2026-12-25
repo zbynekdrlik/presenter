@@ -659,11 +659,21 @@ def build(
         # Roháček's only for a place the SEB never names (Damask, not Damaškus).
         name = override or title(per_code, surfaces, stems, friendly_name(place), index.known)
         named[place["id"]] = {"place": place, "name": name, "stems": stems}
+    # The word for who lives there is too far from the place's English name for
+    # the rules (Týrčan, Tyre): by hand, and only as a word the Bibles write.
+    listed = {place["friendly_id"] for place in places}
+    for friendly, people in curated.get("inhabitants", {}).items():
+        unknown = [stem for stem in people if not any(index.chapters(code, stem, False) for code in bibles)]
+        if friendly not in listed or unknown:
+            raise GeneratorError(f"curated inhabitants of {friendly!r}: not in the text {unknown}")
     names = {pid: entry["name"] for pid, entry in named.items() if entry["name"]}
     rows = []
     for pid, entry in sorted(named.items()):
         row = place_row(entry["place"], entry["name"], entry["stems"], kjv, names, media)
         if row:
+            people = curated.get("inhabitants", {}).get(entry["place"]["friendly_id"])
+            if people:
+                row["inhabitants"] = people
             rows.append(row)
     return {
         "source": "OpenBible.info Bible-Geocoding-Data (CC BY 4.0), commit 7eb18a5e",

@@ -98,6 +98,26 @@ fn the_committed_table_finds_the_mockups_people() {
     );
 }
 
+/// Nobody of these has a relative in the data (#1130).
+#[test]
+fn people_without_a_relative_are_found() {
+    let index = index();
+    for (at, word, id) in [
+        (("1KI", 7, 13), "Chírama", "hiram-1ki-7-13"),
+        (("1KI", 9, 11), "Chíram", "hiram-2sa-5-11"),
+        (("ACT", 13, 13), "Pavol", "paul-act-7-58"),
+        (("1KI", 17, 1), "Eliáš", "elijah-1ki-17-1"),
+        (("DAN", 6, 11), "Daniel", "daniel-ezk-14-14"),
+        (("MAT", 27, 13), "Pilát", "pilate-mat-27-2"),
+        (("JHN", 3, 1), "Nikodém", "nicodemus-jhn-3-1"),
+        (("COL", 4, 14), "Lukáš", "luke-2co-13-13"),
+    ] {
+        assert_eq!(ids(&index, at, word), [found(id, word)]);
+    }
+    let magdalene = index.person("mary-magdalene-mat-27-56").expect("she");
+    assert_eq!(magdalene.title(), "Mária Magdaléna");
+}
+
 /// Names the spelling alone cannot tie to the English ones.
 #[test]
 fn well_known_people_have_their_slovak_names() {
@@ -279,15 +299,24 @@ fn another_name_is_a_name_in_its_first_case() {
     }
 }
 
-/// Mary Magdalene has no family in the data, so she opens nobody, and nobody
-/// else's sheet either.
+/// Somebody without a family is found by the own name, never as somebody
+/// else's relative; two Marys in one verse stay unmarked.
 #[test]
 fn a_namesake_without_a_family_is_not_taken_for_a_relative() {
     let index = index();
-    assert!(index.person("mary-magdalene-mat-27-56").is_none());
-    assert!(ids(&index, ("MAT", 28, 1), "prišla Mária Magdaléna").is_empty());
-    assert!(ids(&index, ("MAT", 27, 57), "z Arimatey, menom Jozef").is_empty());
-    assert!(ids(&index, ("MAT", 27, 16), "väzňa menom Ježiš Barabáš").is_empty());
+    let magdalene = "mary-magdalene-mat-27-56";
+    assert_eq!(
+        ids(&index, ("JHN", 20, 1), "prišla Mária Magdaléna"),
+        [found(magdalene, "Mária"), found(magdalene, "Magdaléna")]
+    );
+    assert_eq!(
+        ids(&index, ("MAT", 28, 1), "prišla Mária Magdaléna a iná Mária"),
+        [found(magdalene, "Magdaléna")]
+    );
+    assert_eq!(
+        ids(&index, ("MAT", 27, 57), "z Arimatey, menom Jozef"),
+        [found("joseph-mat-27-57", "Jozef")]
+    );
     let mary = ids(&index, ("LUK", 1, 38), "Nato Mária povedala");
     assert_eq!(mary, [found("mary-mat-1-16", "Mária")]);
 }
