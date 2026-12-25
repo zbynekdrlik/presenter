@@ -7,6 +7,7 @@ use tracing::{debug, error, info, warn};
 
 /// How long after its start the finder may still be collecting the first names.
 const FIRST_LISTING: Duration = Duration::from_secs(2);
+const LISTING_POLL: Duration = Duration::from_millis(50);
 
 /// A discovered NDI source on the network.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -22,7 +23,7 @@ pub struct NdiSourceInfo {
 
 /// Thread-safe handle to the accumulated NDI source list.
 ///
-/// Cheap to clone — internally two `Arc`s.
+/// Cheap to clone — internally two `Arc`s and a start time.
 ///
 /// It carries TWO facts, and conflating them is the bug this type exists to prevent
 /// (#546): *what* the finder has seen, and *whether the finder has ever looked at all*.
@@ -37,6 +38,8 @@ pub struct SourceList {
     /// Set once the finder has completed a scan and published its result. Never set if the
     /// finder failed to start.
     scanned: Arc<AtomicBool>,
+    /// When the finder began to look.
+    began: tokio::time::Instant,
 }
 
 impl SourceList {
@@ -44,6 +47,7 @@ impl SourceList {
         Self {
             sources: Arc::new(RwLock::new(Vec::new())),
             scanned: Arc::new(AtomicBool::new(false)),
+            began: tokio::time::Instant::now(),
         }
     }
 
@@ -85,9 +89,19 @@ impl SourceList {
             .and_then(|s| s.url_address)
     }
 
-    /// [`Self::advertised_address`] for a receiver about to start.
+    /// [`Self::advertised_address`] for a receiver about to start. While the
+    /// finder is still collecting its first names it waits for `ndi_name`: a
+    /// receiver started before that is dialled by name for as long as it lives,
+    /// where `connect_route::taken_by` cannot check it (#1123). Later it answers
+    /// at once, so a source that is switched off never delays a retry.
     pub async fn address_to_dial(&self, ndi_name: &str) -> Option<String> {
-        self.advertised_address(ndi_name)
+        loop {
+            let address = self.advertised_address(ndi_name);
+            if address.is_some() || self.began.elapsed() >= FIRST_LISTING {
+                return address;
+            }
+            tokio::time::sleep(LISTING_POLL).await;
+        }
     }
 }
 
