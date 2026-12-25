@@ -31,6 +31,7 @@
 
 use std::future::Future;
 use std::net::{IpAddr, Ipv4Addr, SocketAddrV4};
+use std::sync::OnceLock;
 use std::time::Duration;
 
 use crate::discovery::NdiSourceInfo;
@@ -71,6 +72,9 @@ pub struct NdiRoute {
     pub advertised_address: Option<String>,
     /// The address `ndisrc` connects to instead of resolving the name.
     pub connect_address: Option<String>,
+    /// Where the finder first listed the name while the receiver ran; only
+    /// used when nothing was dialled (`connect_address == None`).
+    listed_at: OnceLock<String>,
 }
 
 /// How `ndisrc` is told which sender to receive.
@@ -89,6 +93,7 @@ impl NdiRoute {
             ndi_name: ndi_name.to_string(),
             advertised_address: None,
             connect_address: None,
+            listed_at: OnceLock::new(),
         }
     }
 
@@ -100,9 +105,28 @@ impl NdiRoute {
         }
     }
 
-    /// The address our sender's pictures come from, for [`taken_by`].
-    pub fn address_to_check(&self, _sources: &[NdiSourceInfo]) -> Option<&str> {
-        self.connect_address.as_deref()
+    /// The address our sender's pictures come from, for [`taken_by`]: the
+    /// dialled one, or for a receiver dialled by name the first one the finder
+    /// lists the name at. It is kept, because once the source has ended the
+    /// list no longer says where it stood. How soon a name is listed after a
+    /// start of the service has no limit to wait for (#1123).
+    pub fn address_to_check(&self, sources: &[NdiSourceInfo]) -> Option<&str> {
+        if let Some(dialled) = self.connect_address.as_deref() {
+            return Some(dialled);
+        }
+        if self.listed_at.get().is_none() {
+            let listed = sources
+                .iter()
+                .find(|source| source.name == self.ndi_name)
+                .and_then(|source| source.url_address.clone())?;
+            tracing::info!(
+                ndi_name = %self.ndi_name,
+                address = %listed,
+                "the sender of a receiver dialled by name is listed now; its address is checked from here on (#1123)"
+            );
+            let _ = self.listed_at.set(listed);
+        }
+        self.listed_at.get().map(String::as_str)
     }
 }
 

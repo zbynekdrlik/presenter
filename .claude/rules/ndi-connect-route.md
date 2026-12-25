@@ -58,9 +58,10 @@ answered). `~/.ndi/ndi-config.v1.json` `adapters.allowed` did NOT change the cho
   `taken_by` every 5 s: the finder lists another source at the dialled address (or the same machine and port)
   and not ours there → the pipeline is ended and `route_for` runs again. Both listed there = the list is
   settling, nothing is ended yet.
-- **At the start of the service the list is a race (#1123, SNV 25.12.2026):** nstack connects by name in 0.3 s,
-  the finder lists the first names after 0.6 s. `SourceList::address_to_dial` waits for the name within the
-  finder's first 2 s, otherwise the receiver stays name-only and `taken_by` has no address to check.
+- **At the start of the service the list is a race (#1123, SNV 25.12.2026):** the finder listed SP-program
+  0.6 s after one start and 3.7 s after another, so the receiver is dialled by name (`connect_address="-"`).
+  Never wait a fixed time for the name (1.0.2 waited 2 s and failed). `NdiRoute::address_to_check` keeps the
+  first address the finder lists the name at, and `taken_by` checks that one.
 - **`resolve_with`** takes the host network, the lookup and the probe as arguments — test the
   decision through it, never through real sockets.
 - **Detection:** `SourceSilent { advertised_address }` carries the finder's address; the server
