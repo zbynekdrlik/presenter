@@ -49,6 +49,7 @@ test("phone: a tap on a length turns the whole chapter into metres and back", as
 
   await second.first().tap();
   await expect(second).toHaveText(["45 m", "22,5 m", "13,5 m"]);
+  await expect(second.first()).toHaveCSS("white-space", "nowrap");
   for (const text of await lengths(page).allTextContents()) {
     expect(text).toMatch(/^\d+(,\d+)?(-metrov.*| (cm|m|km))$/);
   }

@@ -2247,9 +2247,10 @@ body[data-shell="phone"] .study-scopes .study-chip {
   border-radius: 4px;
 }
 
-/* Not the verse's own words. */
+/* Not the verse's own words; "45 m" stays on one line. */
 .study-bmeasure[data-metric="true"] {
   color: #fbbf77;
+  white-space: nowrap;
 }
 
 .study-bmeasure:focus-visible {
