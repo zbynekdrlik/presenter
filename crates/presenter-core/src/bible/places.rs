@@ -531,6 +531,24 @@ mod tests {
         );
     }
 
+    /// #1130: Hiram "the Tyrian", and a people in a chapter that never names
+    /// its land.
+    #[test]
+    fn a_word_for_inhabitants_is_their_land() {
+        let json = include_str!("../../../../data/places/places.json");
+        let index = PlaceIndex::parse(json).expect("data/places/places.json parses");
+        for (at, word, id) in [
+            (("1KI", 7, 13), "Týrčana", "a160272"),
+            (("1CH", 22, 4), "Sidončania", "a98e4d7"),
+            (("1SA", 17, 1), "Filištínci", "ac71e65"),
+            (("JDG", 7, 1), "Midjánčanov", "acc6d8e"),
+        ] {
+            let found = index.mentions(PlaceLanguage::Slovak, at, word);
+            let ids: Vec<&str> = found.iter().map(|m| m.id.as_str()).collect();
+            assert_eq!(ids, [id], "{word}");
+        }
+    }
+
     /// #1056, the owner's verse (09.12.2026): Damasku was not tappable.
     #[test]
     fn genesis_14_15_names_chobu_and_damask() {
