@@ -98,6 +98,26 @@ fn the_committed_table_finds_the_mockups_people() {
     );
 }
 
+/// Nobody of these has a relative in the data (#1130).
+#[test]
+fn people_without_a_relative_are_found() {
+    let index = index();
+    for (at, word, id) in [
+        (("1KI", 7, 13), "Chírama", "hiram-1ki-7-13"),
+        (("1KI", 9, 11), "Chíram", "hiram-2sa-5-11"),
+        (("ACT", 13, 13), "Pavol", "paul-act-7-58"),
+        (("1KI", 17, 1), "Eliáš", "elijah-1ki-17-1"),
+        (("DAN", 6, 11), "Daniel", "daniel-ezk-14-14"),
+        (("MAT", 27, 13), "Pilát", "pilate-mat-27-2"),
+        (("JHN", 3, 1), "Nikodém", "nicodemus-jhn-3-1"),
+        (("COL", 4, 14), "Lukáš", "luke-2co-13-13"),
+    ] {
+        assert_eq!(ids(&index, at, word), [found(id, word)]);
+    }
+    let magdalene = index.person("mary-magdalene-mat-27-56").expect("she");
+    assert_eq!(magdalene.title(), "Mária Magdaléna");
+}
+
 /// Names the spelling alone cannot tie to the English ones.
 #[test]
 fn well_known_people_have_their_slovak_names() {
