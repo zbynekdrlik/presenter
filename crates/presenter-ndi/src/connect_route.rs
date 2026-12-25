@@ -31,6 +31,7 @@
 
 use std::future::Future;
 use std::net::{IpAddr, Ipv4Addr, SocketAddrV4};
+use std::sync::OnceLock;
 use std::time::Duration;
 
 use crate::discovery::NdiSourceInfo;
@@ -71,6 +72,9 @@ pub struct NdiRoute {
     pub advertised_address: Option<String>,
     /// The address `ndisrc` connects to instead of resolving the name.
     pub connect_address: Option<String>,
+    /// Where the finder first listed the name while the receiver ran; only
+    /// used when nothing was dialled (`connect_address == None`).
+    listed_at: OnceLock<String>,
 }
 
 /// How `ndisrc` is told which sender to receive.
@@ -89,6 +93,7 @@ impl NdiRoute {
             ndi_name: ndi_name.to_string(),
             advertised_address: None,
             connect_address: None,
+            listed_at: OnceLock::new(),
         }
     }
 
@@ -98,6 +103,30 @@ impl NdiRoute {
             Some(url) => NdisrcTarget::UrlAddress(url),
             None => NdisrcTarget::Name(&self.ndi_name),
         }
+    }
+
+    /// The address our sender's pictures come from, for [`taken_by`]: the
+    /// dialled one, or for a receiver dialled by name the first one the finder
+    /// lists the name at. It is kept, because once the source has ended the
+    /// list no longer says where it stood. How soon a name is listed after a
+    /// start of the service has no limit to wait for (#1123).
+    pub fn address_to_check(&self, sources: &[NdiSourceInfo]) -> Option<&str> {
+        if let Some(dialled) = self.connect_address.as_deref() {
+            return Some(dialled);
+        }
+        if self.listed_at.get().is_none() {
+            let listed = sources
+                .iter()
+                .find(|source| source.name == self.ndi_name)
+                .and_then(|source| source.url_address.clone())?;
+            tracing::info!(
+                ndi_name = %self.ndi_name,
+                address = %listed,
+                "the sender of a receiver dialled by name is listed now; its address is checked from here on (#1123)"
+            );
+            let _ = self.listed_at.set(listed);
+        }
+        self.listed_at.get().map(String::as_str)
     }
 }
 
@@ -805,5 +834,31 @@ mod tests {
             url_address: None,
         }];
         assert_eq!(taken_by(SP, at, &unknown), None);
+    }
+
+    /// SNV 25.12.2026 (#1123): after a start of the service the finder listed
+    /// the sender 0.3 s to 3.7 s after the receiver had been dialled by name,
+    /// and nothing then noticed another source at its address.
+    #[test]
+    fn a_receiver_dialled_by_name_is_checked_once_its_sender_is_listed() {
+        let route = NdiRoute::name_only(SP);
+        assert_eq!(
+            route.address_to_check(&listed(&[(OUT1, "10.77.9.21:5961")])),
+            None
+        );
+        let ours = listed(&[(OUT1, "10.77.9.21:5961"), (SP, "10.77.9.21:5964")]);
+        assert_eq!(route.address_to_check(&ours), Some("10.77.9.21:5964"));
+        // Our source ends and out1 takes its port.
+        let taken = listed(&[(OUT1, "10.77.9.21:5964")]);
+        let address = route.address_to_check(&taken).expect("the address is kept");
+        assert_eq!(taken_by(SP, address, &taken), Some(OUT1));
+    }
+
+    #[test]
+    fn a_dialled_address_is_the_one_checked_whatever_the_finder_lists() {
+        let mut route = NdiRoute::name_only(SP);
+        route.connect_address = Some("10.77.9.21:5964".to_string());
+        let other_card = listed(&[(SP, "10.77.7.107:5964")]);
+        assert_eq!(route.address_to_check(&other_card), Some("10.77.9.21:5964"));
     }
 }
