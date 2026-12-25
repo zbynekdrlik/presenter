@@ -86,6 +86,25 @@ fn what_is_no_length_stays() {
     );
 }
 
+/// "Postavil" (built) once read as the stature of Matt 6:27, and 1 Kings 7:2
+/// kept its first length.
+#[test]
+fn a_built_house_has_its_lengths_and_a_life_none() {
+    for (text, expected) in [
+        (
+            "Postavil Dom lesa, sto lakťov dlhý",
+            "Postavil Dom lesa, 45 m dlhý",
+        ),
+        ("postavy býkov, desať lakťov", "postavy býkov, 4,5 m"),
+    ] {
+        assert_eq!(sk(text), expected);
+    }
+    let luke = "môže starajúci sa pridať k veľkosti svojej postavy čo len jeden lakeť";
+    assert_eq!(sk(luke), luke);
+    let matthew = "can add one cubit unto his stature";
+    assert_eq!(en(matthew), matthew);
+}
+
 #[test]
 fn an_english_length_reads_in_metres() {
     for (text, expected) in [

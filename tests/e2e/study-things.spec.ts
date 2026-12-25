@@ -70,10 +70,12 @@ function photo(name: string): unknown {
 }
 
 function answerAi(raw: string): unknown {
-  if (!raw.includes("bible_place_captions")) {
+  if (raw.includes("bible_thing_article")) {
     articles += 1;
     return said(ARTICLE);
   }
+  // The server's health check reads the list of models here too.
+  if (!raw.includes("bible_place_captions")) return { data: [] };
   const asked = JSON.parse(JSON.parse(raw).messages[1].content) as { n: number }[];
   return said({ texts: asked.map(({ n }) => ({ n, slovak: `Slovenský popis ${n}` })) });
 }
