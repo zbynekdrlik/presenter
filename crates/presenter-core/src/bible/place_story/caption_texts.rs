@@ -142,7 +142,7 @@ mod tests {
     fn the_texts_are_numbered_user_content_never_part_of_the_rules() {
         let messages = captions_messages(("Kafarnaum", "Capernaum"), &texts());
         let rules = messages[0]["content"].as_str().expect("rules");
-        assert!(rules.ends_with("The place: Capernaum (Slovak Bibles: Kafarnaum)."));
+        assert!(rules.ends_with("The subject: Capernaum (Slovak Bibles: Kafarnaum)."));
         assert!(!rules.contains("Tell Hum"));
         let sent: serde_json::Value =
             serde_json::from_str(messages[1]["content"].as_str().expect("user")).expect("json");
