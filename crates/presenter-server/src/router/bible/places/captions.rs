@@ -14,6 +14,7 @@ use tracing::instrument;
 
 use super::super::super::AppError;
 use super::story::{ai_settings, place};
+use crate::state::place_captions::CaptionSubject;
 use crate::state::AppState;
 
 pub(crate) fn routes() -> Router<AppState> {
@@ -28,7 +29,11 @@ async fn captions(
     State(state): State<AppState>,
     Path(id): Path<String>,
 ) -> Result<Json<CaptionTexts>, AppError> {
-    Ok(Json(state.place_captions(place(&id)?).await?))
+    Ok(Json(
+        state
+            .place_captions(CaptionSubject::Place(place(&id)?))
+            .await?,
+    ))
 }
 
 #[instrument(skip(state))]
@@ -36,7 +41,7 @@ async fn start_captions(
     State(state): State<AppState>,
     Path(id): Path<String>,
 ) -> Result<Json<CaptionTexts>, AppError> {
-    let place = place(&id)?;
+    let subject = CaptionSubject::Place(place(&id)?);
     let settings = ai_settings(&state).await?;
-    Ok(Json(state.start_place_captions(place, settings).await?))
+    Ok(Json(state.start_place_captions(subject, settings).await?))
 }

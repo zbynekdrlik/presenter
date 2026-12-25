@@ -10,6 +10,7 @@ use presenter_core::bible::place_story::{
     PersonStory, PlaceArticle, PlaceScene, StoryKey, StoryStatus, PROMPT_VERSION,
 };
 use presenter_core::bible::places::PlaceRecord;
+use presenter_core::bible::things::ThingRecord;
 use presenter_persistence::PlaceStoryRow;
 use serde::Serialize;
 
@@ -19,6 +20,7 @@ use crate::place_story::article::make_article;
 use crate::place_story::peer::{fetch_ready, PeerStory};
 use crate::place_story::person::make_person;
 use crate::place_story::scene::make_scene;
+use crate::place_story::thing::make_thing;
 use crate::place_story::{LiveGuard, StoryRefusal, CUT_OFF};
 
 /// What the sheet reads about one story.
@@ -72,6 +74,9 @@ pub(crate) enum StoryRequest {
     Person {
         person: &'static PersonRecord,
     },
+    Thing {
+        thing: &'static ThingRecord,
+    },
 }
 
 impl StoryRequest {
@@ -86,6 +91,9 @@ impl StoryRequest {
             },
             Self::Person { person } => StoryKey::Person {
                 person_id: person.id.clone(),
+            },
+            Self::Thing { thing } => StoryKey::Thing {
+                thing_id: thing.id.clone(),
             },
         }
     }
@@ -104,6 +112,7 @@ impl StoryRequest {
                 tapped.id
             ),
             Self::Person { person } => format!("/bible/study/people/{}/story", person.id),
+            Self::Thing { thing } => format!("/bible/study/things/{}/article", thing.id),
         }
     }
 }
@@ -113,7 +122,9 @@ impl StoryRequest {
 /// different releases, and a story refused is paid for again (#1115).
 fn copy_fits(key: &StoryKey, body: &serde_json::Value) -> bool {
     match key {
-        StoryKey::Article { .. } => serde_json::from_value::<PlaceArticle>(body.clone()).is_ok(),
+        StoryKey::Article { .. } | StoryKey::Thing { .. } => {
+            serde_json::from_value::<PlaceArticle>(body.clone()).is_ok()
+        }
         StoryKey::Scene { .. } => serde_json::from_value::<PlaceScene>(body.clone()).is_ok(),
         StoryKey::Person { .. } => serde_json::from_value::<PersonStory>(body.clone()).is_ok(),
     }
@@ -359,6 +370,12 @@ impl AppState {
                     .await
                     .map_err(|err| err.to_string())?;
                 serde_json::to_string(&story)
+            }
+            StoryRequest::Thing { thing } => {
+                let article = make_thing(stories, settings, thing)
+                    .await
+                    .map_err(|err| err.to_string())?;
+                serde_json::to_string(&article)
             }
         };
         body.map_err(|err| format!("Príbeh miesta sa nedal uložiť: {err}"))

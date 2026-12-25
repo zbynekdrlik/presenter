@@ -16,7 +16,7 @@ use wasm_bindgen::JsCast;
 
 use super::era_map::{EraMap, EraPlace};
 use super::photo_viewer::PhotoStrip;
-use super::place_article::{ArticleState, PlaceArticleView, PlaceVideos};
+use super::place_article::{ArticleState, ArticleWords, PlaceArticleView, PlaceVideos};
 use super::place_questions::{added_view, PlaceQuestions, Questions};
 use super::place_texts::{slovak_texts, SlovakTexts};
 use super::sheet::Sheet;
@@ -26,6 +26,7 @@ use super::{nav, reader, study_error, Study};
 use crate::api::sermons::is_not_found;
 use crate::api::study::{
     load_article, load_place, load_scene, start_article, start_scene, PlaceDetail, StoryView,
+    Subject,
 };
 use crate::state::study::{place_id, place_number, StudySheet};
 use crate::state::study_place_story::area_colour;
@@ -34,6 +35,12 @@ use crate::state::study_places::{
 };
 
 const PLACE: &str = "[data-role=\"bible-place\"]";
+
+const WORDS: ArticleWords = ArticleWords {
+    label: "O mieste",
+    gathering: "Zbieram informácie o mieste\u{2026}",
+    off: "AI tu nie je zapnutá — zobrazujem len mapu, fotky a verše.",
+};
 
 #[derive(Debug, Clone, PartialEq)]
 enum Loaded {
@@ -211,7 +218,7 @@ fn reading(s: Study) -> Option<(String, u16, String)> {
 
 /// Ask for both stories of the sheet.
 fn gather(s: Study, id: &str, article: Held<PlaceArticle>, scene: Held<PlaceScene>, ask: Ask) {
-    let place = id.to_string();
+    let place = Subject::place(id);
     let reader = s
         .route
         .with_untracked(|route| route.translation.clone())
@@ -434,13 +441,7 @@ fn detail_view(s: Study, id: String, detail: &PlaceDetail) -> impl IntoView {
         );
         open_verse(s, parts.left(), &link.book_code, at);
     });
-    let state = Signal::derive(move || {
-        article.with(|held| match held {
-            None => ArticleState::Asking,
-            Some(Ok(view)) => ArticleState::View(view.clone()),
-            Some(Err(message)) => ArticleState::Failed(message.clone()),
-        })
-    });
+    let state = ArticleState::of(article);
     let own_photos = table_photos(detail);
     // Memos: a poll bringing the same photos and videos rebuilds nothing (a
     // reader swiping in the viewer stays on the photo).
@@ -453,7 +454,7 @@ fn detail_view(s: Study, id: String, detail: &PlaceDetail) -> impl IntoView {
     let videos = Memo::new(move |_| {
         state.with(|held| held.article().map(|a| a.videos.clone()).unwrap_or_default())
     });
-    let texts = slovak_texts(id.clone(), article);
+    let texts = slovak_texts(Subject::place(&id), article);
     let retry = {
         let id = id.clone();
         Callback::new(move |()| gather(s, &id, article, scene, Ask::Retry))
@@ -500,7 +501,7 @@ fn detail_view(s: Study, id: String, detail: &PlaceDetail) -> impl IntoView {
             <p class="study-sheet__hint" data-role="place-unknown">"Poloha miesta nie je známa."</p>
         })}
         <PhotoStrip photos=photos texts=texts />
-        <PlaceArticleView state=state retry=retry open=open added=move || added_view(questions, open) />
+        <PlaceArticleView words=WORDS state=state retry=retry open=open added=move || added_view(questions, open) />
         <PlaceQuestions questions=questions open=open />
         <PlaceVideos videos=videos texts=texts />
         <section class="study-place__section">

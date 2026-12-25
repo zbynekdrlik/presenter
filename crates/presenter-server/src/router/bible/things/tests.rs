@@ -1,0 +1,194 @@
+//! #1129: a thing's sheet over HTTP, with a fake AI, oEmbed and Commons.
+
+use std::time::{Duration, Instant};
+
+use axum::http::StatusCode;
+use axum::Router;
+use serde_json::{json, Value};
+use wiremock::matchers::{body_string_contains, method, path, query_param};
+use wiremock::{Mock, MockServer, ResponseTemplate};
+
+use super::super::places::numbering_tests::{kjv, seb, seed};
+use super::super::places::story_tests::{call, fake_ai, state, Setup};
+use crate::router::build_router;
+use crate::state::AppState;
+
+const CEDAR: &str = "/bible/study/things/cedar";
+
+fn file(index: u32, name: &str, licence: &str) -> Value {
+    json!({
+        "index": index,
+        "imageinfo": [{
+            "mime": "image/jpeg", "width": 800,
+            "url": format!("https://c/{name}.jpg"), "thumburl": format!("https://c/500px-{name}.jpg"),
+            "descriptionurl": format!("https://c/File:{name}"),
+            "extmetadata": {
+                "LicenseShortName": { "value": licence }, "ImageDescription": { "value": name }
+            }
+        }]
+    })
+}
+
+async fn mount_search(ai: &MockServer, words: &str, pages: Value) {
+    Mock::given(method("GET"))
+        .and(path("/commons"))
+        .and(query_param("gsrsearch", format!("{words} filetype:bitmap")))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(json!({ "query": { "pages": pages } })),
+        )
+        .mount(ai)
+        .await;
+}
+
+/// The AI's article of the cedar, and Commons refusing the first search once.
+async fn cedar_ai() -> MockServer {
+    let ai = fake_ai(Duration::ZERO).await;
+    let content = json!({
+        "sections": [{ "heading": "Čo je to za rastlinu", "text": "Strom z Libanonu (1Kr 7:2)." }],
+        "videoUrls": ["https://www.youtube.com/watch?v=yURJfvnInAU"],
+        "photoSearches": ["Cedrus libani", "cedar coffin"]
+    });
+    Mock::given(method("POST"))
+        .and(path("/v1/chat/completions"))
+        .and(body_string_contains("bible_thing_article"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "choices": [{ "message": { "role": "assistant", "content": content.to_string() }, "finish_reason": "stop" }]
+        })))
+        .with_priority(1)
+        .mount(&ai)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/commons"))
+        .respond_with(ResponseTemplate::new(429).insert_header("retry-after", "0"))
+        .up_to_n_times(1)
+        .with_priority(1)
+        .mount(&ai)
+        .await;
+    let trees = json!([
+        file(3, "third", "CC0"),
+        file(1, "first", "CC BY 4.0"),
+        file(2, "closed", "CC BY-NC 4.0"),
+        file(4, "fourth", "CC BY-SA 3.0"),
+        file(5, "fifth", "CC0"),
+    ]);
+    mount_search(&ai, "Cedrus libani", trees).await;
+    let coffins = json!([file(1, "first", "CC BY 4.0"), file(2, "coffin", "CC0")]);
+    mount_search(&ai, "cedar coffin", coffins).await;
+    ai
+}
+
+async fn settled(app: &Router, uri: &str) -> Value {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        let (status, view) = call(app, "GET", uri).await;
+        assert_eq!(status, StatusCode::OK, "{uri}");
+        if view["state"] != "running" {
+            return view;
+        }
+        assert!(Instant::now() < deadline, "still running: {view}");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+#[tokio::test]
+async fn a_thing_answers_with_its_words_and_verses() {
+    let state = AppState::in_memory().await.expect("state");
+    seed(&state, "eng-kjv", "en", kjv()).await;
+    seed(&state, "slk-seb", "sk", seb()).await;
+    let app = build_router(state);
+    let (status, bronze) = call(&app, "GET", "/bible/study/things/bronze").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(bronze["name"], "Bronz");
+    assert_eq!(bronze["kindLabel"], "kov");
+    assert_eq!(bronze["also"], json!(["meď"]));
+    assert_eq!(bronze["verses"][0]["bookCode"], "GEN");
+    assert!(bronze.get("sk").is_none(), "matching words stay here");
+    let numbered = call(&app, "GET", &format!("{CEDAR}?translation=slk-seb")).await;
+    assert_eq!(numbered.1["verses"].as_array().map(Vec::len), Some(70));
+    for tail in ["", "/article", "/captions"] {
+        let uri = format!("/bible/study/things/wine{tail}");
+        assert_eq!(call(&app, "GET", &uri).await.0, StatusCode::NOT_FOUND);
+    }
+}
+
+#[tokio::test]
+async fn the_article_is_made_once_with_the_photos_its_searches_found() {
+    let ai = cedar_ai().await;
+    let app = build_router(state(&ai, Setup::default()).await);
+    let uri = format!("{CEDAR}/article");
+    assert_eq!(call(&app, "GET", &uri).await.1["state"], "missing");
+
+    assert_eq!(call(&app, "POST", &uri).await.0, StatusCode::OK);
+    let view = settled(&app, &uri).await;
+    call(&app, "POST", &uri).await;
+
+    assert_eq!(view["state"], "ready", "{view}");
+    let photos: Vec<&str> = (view["body"]["photos"].as_array().expect("photos").iter())
+        .filter_map(|photo| photo["caption"].as_str())
+        .collect();
+    // Best hit first, open licences, three a search, no photo twice; the
+    // refused first search was asked again.
+    assert_eq!(photos, ["first", "third", "fourth", "coffin"]);
+    assert_eq!(view["body"]["videos"][0]["id"], "yURJfvnInAU");
+    assert_eq!(view["links"]["sections"][0][0]["bookCode"], "1KI");
+    let calls = ai.received_requests().await.expect("requests");
+    let paid = |req: &&wiremock::Request| {
+        String::from_utf8_lossy(&req.body).contains("bible_thing_article")
+    };
+    assert_eq!(calls.iter().filter(paid).count(), 1);
+    let asked = calls.iter().find(paid).expect("the call");
+    let body = String::from_utf8_lossy(&asked.body).to_string();
+    assert!(body.contains("Slovak Bibles: Céder"), "{body}");
+}
+
+#[tokio::test]
+async fn the_captions_of_its_photos_and_videos_are_translated() {
+    let ai = cedar_ai().await;
+    let answer = json!({ "texts": [
+        { "n": 1, "slovak": "prvá" }, { "n": 2, "slovak": "druhá" }, { "n": 3, "slovak": "tretia" },
+        { "n": 4, "slovak": "štvrtá" }, { "n": 5, "slovak": "piata" }
+    ] });
+    Mock::given(method("POST"))
+        .and(path("/v1/chat/completions"))
+        .and(body_string_contains("bible_place_captions"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "choices": [{ "message": { "role": "assistant", "content": answer.to_string() }, "finish_reason": "stop" }]
+        })))
+        .with_priority(1)
+        .mount(&ai)
+        .await;
+    let app = build_router(state(&ai, Setup::default()).await);
+    call(&app, "POST", &format!("{CEDAR}/article")).await;
+    settled(&app, &format!("{CEDAR}/article")).await;
+
+    let uri = format!("{CEDAR}/captions");
+    assert_eq!(call(&app, "POST", &uri).await.0, StatusCode::OK);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let texts = loop {
+        let (_, view) = call(&app, "GET", &uri).await;
+        if view["running"] == false {
+            break view["texts"].clone();
+        }
+        assert!(Instant::now() < deadline, "still running: {view}");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    };
+    assert!(
+        texts["Capernaum - The town of Jesus"].is_string(),
+        "{texts}"
+    );
+    assert!(texts["coffin"].is_string(), "{texts}");
+}
+
+#[tokio::test]
+async fn a_chapter_marks_the_things_of_a_verse() {
+    let state = AppState::in_memory().await.expect("state");
+    seed(&state, "eng-kjv", "en", kjv()).await;
+    seed(&state, "slk-seb", "sk", seb()).await;
+    let app = build_router(state);
+    let uri = "/bible/study/chapter?translation=slk-seb&book_code=JOL&chapter=1";
+    let (status, chapter) = call(&app, "GET", uri).await;
+    assert_eq!(status, StatusCode::OK, "{chapter}");
+    let first = json!([{ "id": "gold", "word": "Zlato" }]);
+    assert_eq!(chapter["verses"][0]["things"], first);
+    assert!(chapter["verses"][1].get("things").is_none());
+}

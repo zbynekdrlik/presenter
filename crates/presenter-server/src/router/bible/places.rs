@@ -117,7 +117,7 @@ mod captions_tests;
 #[cfg(test)]
 pub(super) mod numbering_tests;
 #[cfg(test)]
-mod story_tests;
+pub(super) mod story_tests;
 
 #[cfg(test)]
 mod tests {

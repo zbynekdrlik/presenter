@@ -15,12 +15,12 @@ use crate::ai::client::{call_structured_with_tools, CallLimits, ChatCompletionRe
 use crate::ai::AiSettings;
 
 /// At most this many references go into the prompt.
-const MAX_REFERENCES: usize = 24;
+pub(super) const MAX_REFERENCES: usize = 24;
 
 /// Why there is no article, in the words the sheet shows.
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum ArticleFailure {
-    #[error("AI článok o mieste zlyhal — skús znova.")]
+    #[error("AI článok zlyhal — skús znova.")]
     Model(#[source] anyhow::Error),
     #[error("AI nevrátila použiteľný článok — skús znova.")]
     Answer(String),
@@ -69,6 +69,46 @@ pub(crate) fn cited_sources(response: &ChatCompletionResponse) -> Vec<ArticleSou
     article_sources(cited)
 }
 
+/// One structured call with the web search: its answer and what it cites.
+/// `subject` = whose article, for the log.
+pub(crate) async fn web_answer(
+    stories: &PlaceStories,
+    settings: &AiSettings,
+    subject: &str,
+    messages: &[serde_json::Value],
+    schema: serde_json::Value,
+) -> Result<(String, Vec<ArticleSource>), ArticleFailure> {
+    let config = &stories.config;
+    let tools = [web_search_tool(config.search_results, config.search_uses)];
+    let limits = CallLimits {
+        max_tokens: config.max_tokens,
+        timeout: config.model_timeout,
+    };
+    let started = std::time::Instant::now();
+    let response = call_structured_with_tools(messages, settings, schema, &tools, limits)
+        .await
+        .map_err(ArticleFailure::Model)?;
+    let usage = response.usage.as_ref();
+    let choice = response.choices.first();
+    let sources = cited_sources(&response);
+    tracing::info!(
+        target: "presenter::study::places",
+        subject,
+        model = %settings.model,
+        ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
+        prompt_tokens = usage.and_then(|u| u.prompt_tokens),
+        completion_tokens = usage.and_then(|u| u.completion_tokens),
+        cost_usd = usage.and_then(|u| u.cost),
+        sources = sources.len(),
+        finish = choice.and_then(|c| c.finish_reason.as_deref()).unwrap_or("none"),
+        "study article answered"
+    );
+    let text = choice
+        .and_then(|c| c.message.content.clone())
+        .ok_or_else(|| ArticleFailure::Answer("no content".into()))?;
+    Ok((text, sources))
+}
+
 /// Make the place's article: the call, then its media.
 pub(crate) async fn make_article(
     stories: &PlaceStories,
@@ -82,36 +122,10 @@ pub(crate) async fn make_article(
         place.today.as_deref(),
         &references(place),
     );
-    let tools = [web_search_tool(config.search_results, config.search_uses)];
-    let limits = CallLimits {
-        max_tokens: config.max_tokens,
-        timeout: config.model_timeout,
-    };
-    let started = std::time::Instant::now();
-    let response =
-        call_structured_with_tools(&messages, settings, article_schema(), &tools, limits)
-            .await
-            .map_err(ArticleFailure::Model)?;
-    let usage = response.usage.as_ref();
-    let choice = response.choices.first();
-    let sources = cited_sources(&response);
-    tracing::info!(
-        target: "presenter::study::places",
-        place = %place.id,
-        model = %settings.model,
-        ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
-        prompt_tokens = usage.and_then(|u| u.prompt_tokens),
-        completion_tokens = usage.and_then(|u| u.completion_tokens),
-        cost_usd = usage.and_then(|u| u.cost),
-        sources = sources.len(),
-        finish = choice.and_then(|c| c.finish_reason.as_deref()).unwrap_or("none"),
-        "place article answered"
-    );
-    let text = choice
-        .and_then(|c| c.message.content.as_deref())
-        .ok_or_else(|| ArticleFailure::Answer("no content".into()))?;
+    let (text, sources) =
+        web_answer(stories, settings, &place.id, &messages, article_schema()).await?;
     let draft =
-        parse_article(text, &sources).map_err(|err| ArticleFailure::Answer(err.to_string()))?;
+        parse_article(&text, &sources).map_err(|err| ArticleFailure::Answer(err.to_string()))?;
     let videos = media::check_videos(&stories.http, &config.oembed_url, &draft.video_urls).await;
     let photos = media::photos(stories, place).await;
     tracing::info!(

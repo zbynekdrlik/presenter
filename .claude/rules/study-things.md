@@ -1,0 +1,28 @@
+---
+paths:
+  - "scripts/dev/gen_study_things.py"
+  - "scripts/dev/test_gen_study_things.py"
+  - "data/things/**"
+  - "crates/presenter-core/src/bible/things.rs"
+  - "crates/presenter-core/src/bible/measures.rs"
+  - "crates/presenter-core/src/bible/place_story/thing.rs"
+  - "crates/presenter-server/src/place_story/thing.rs"
+  - "crates/presenter-server/src/place_story/media.rs"
+  - "crates/presenter-server/src/state/study_things.rs"
+  - "crates/presenter-server/src/router/bible/things.rs"
+  - "crates/presenter-ui/src/pages/study/thing_sheet.rs"
+  - "crates/presenter-ui/src/state/study_measures.rs"
+---
+
+# Plants, metals, animals … and lengths in the text (#1129)
+
+- **Never edit `things.json`.** Correct `data/things/curated.json` and run `gen_study_things.py` (needs
+  `data/bibles-private/`; CI runs `--check`). `sk` holds regexes for whole lower-case words, `en` KJV words,
+  `strongs` the original words. `only` = words that mostly mean something else ("vlny", "palm"): marked in the
+  thing's own verses only. A word that hits far from the thing's Strong's verses belongs there or out.
+- A place or a person wins over a thing on the same word. With Čísla on nothing here is marked.
+- **"meď" is bronze** (Roháček's word for the same Hebrew one): one thing, `also`.
+- **Commons answers 429 with `Retry-After: 32` after about eight quick calls** from one address:
+  `searched_photos` asks one search after another and honours the wait once. Never run them in parallel.
+- **Lengths:** 1 cubit = 45 cm, the long cubit of Ezekiel 40–48 = 52.5 cm. One tap turns all lengths of the
+  chapter; the state is the page's, not stored.

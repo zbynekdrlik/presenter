@@ -6,9 +6,10 @@ use std::sync::OnceLock;
 
 use presenter_core::bible::people::{PeopleIndex, PersonMention, PersonRecord};
 use presenter_core::bible::places::{PlaceLanguage, PlaceMention};
+use presenter_core::bible::things::ThingMention;
 use tracing::{error, info};
 
-use super::study_places;
+use super::{study_places, study_things};
 
 const TABLE: &str = include_str!("../../../../data/people/people.json");
 
@@ -36,16 +37,25 @@ pub(crate) fn person(id: &str) -> Option<&'static PersonRecord> {
     people_index().person(id)
 }
 
-/// The places and the people a verse names, each word marked once. A word that
+/// What can be tapped in a verse.
+#[derive(Debug, Default)]
+pub(crate) struct VerseMarks {
+    pub(crate) places: Vec<PlaceMention>,
+    pub(crate) people: Vec<PersonMention>,
+    pub(crate) things: Vec<ThingMention>,
+}
+
+/// The places, the people and the things a verse names, each word marked once. A word that
 /// is both (Judah, Shechem) is the place where the place dataset lists the
-/// verse, else the person named in that very verse, else the place.
+/// verse, else the person named in that very verse, else the place. A thing
+/// (#1129) is only what is no name.
 pub(crate) fn verse_marks(
     translation: &str,
     (book, chapter, verse): (&str, u16, u16),
     text: &str,
-) -> (Vec<PlaceMention>, Vec<PersonMention>) {
+) -> VerseMarks {
     let Some(language) = PlaceLanguage::of_translation(translation) else {
-        return (Vec::new(), Vec::new());
+        return VerseMarks::default();
     };
     let at = (book, chapter, verse);
     let mut places = study_places::verse_places(translation, at, text);
@@ -57,17 +67,26 @@ pub(crate) fn verse_marks(
         listed || !people.iter().any(|p| p.own && p.word == mention.word)
     });
     people.retain(|person| !places.iter().any(|place| place.word == person.word));
-    (places, people)
+    let mut things = study_things::thing_index().mentions(language, at, text);
+    things.retain(|thing| {
+        !places.iter().any(|place| place.word == thing.word)
+            && !people.iter().any(|person| person.word == thing.word)
+    });
+    VerseMarks {
+        places,
+        people,
+        things,
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn words(marks: &(Vec<PlaceMention>, Vec<PersonMention>)) -> (Vec<&str>, Vec<&str>) {
+    fn words(marks: &VerseMarks) -> (Vec<&str>, Vec<&str>) {
         (
-            marks.0.iter().map(|m| m.word.as_str()).collect(),
-            marks.1.iter().map(|m| m.word.as_str()).collect(),
+            marks.places.iter().map(|m| m.word.as_str()).collect(),
+            marks.people.iter().map(|m| m.word.as_str()).collect(),
         )
     }
 
@@ -89,6 +108,20 @@ mod tests {
     }
 
     #[test]
+    fn a_thing_is_marked_only_where_the_word_is_no_name() {
+        let things = |at, text| {
+            let marks = verse_marks("slk-seb", at, text);
+            marks.things.into_iter().map(|m| m.word).collect::<Vec<_>>()
+        };
+        assert_eq!(
+            things(("1KI", 7, 14), "Bol to Chíram, pracoval s bronzom"),
+            ["bronzom"]
+        );
+        // The Mount of Olives is a place.
+        assert!(things(("ZEC", 14, 4), "na Olivovej hore").is_empty());
+    }
+
+    #[test]
     fn a_broken_table_marks_nobody_and_does_not_panic() {
         assert!(load("{not json").is_empty());
     }
@@ -97,5 +130,6 @@ mod tests {
     fn a_language_without_forms_gets_no_marks() {
         let marks = verse_marks("ces-csp", ("RUT", 4, 17), "Obeda, otce Jišaje, otce Davida");
         assert_eq!(words(&marks), (vec![], vec![]));
+        assert!(marks.things.is_empty());
     }
 }

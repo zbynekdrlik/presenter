@@ -49,6 +49,8 @@ pub(in super::super) async fn seed(state: &AppState, code: &str, language: &str,
                     "Moáb je tu."
                 } else if book_code == "PSA" && chapter == 60 && verse == 1 {
                     "David."
+                } else if book_code == "JOL" && chapter == 1 && verse == 1 {
+                    "Zlato je tu."
                 } else {
                     "x"
                 };

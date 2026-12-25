@@ -139,6 +139,8 @@ unchanged; the v1 Leaflet map, confidence chip and facts list are gone (see "Pla
   throwaway (uncommitted) core test, read the modules in memory like the generator
   (`sqlite3.deserialize`) and count, for every MOVED verse, whether the place's stems are in the
   new verse vs the KJV number (#1052: 260 vs 15). Commit only counts (the unit tests' arrays), never text.
+- **The map opens on the satellite picture** (owner, #1129): EOX Sentinel-2 cloudless raster layers in
+  `era-style.json`; Kresba / Satelit switches, the device keeps it (`study.mapLook`).
 - **The era map (#1089) = MapLibre GL JS 5.24.1, vendored** (`ui/study_map/maplibre-gl.{js,css}`,
   the npm UMD `dist/` bytes pinned by sha256 in `study_pwa.rs`; v6 is ESM-only with a separate worker
   module, unusable from a wasm extern) + `era-style.json` (OpenFreeMap vector land / water / rivers /

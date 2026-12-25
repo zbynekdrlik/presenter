@@ -4,11 +4,11 @@
 use std::collections::BTreeMap;
 
 use presenter_core::bible::place_story::{captions_messages, captions_schema, parse_captions};
-use presenter_core::bible::places::PlaceRecord;
 
 use super::PlaceStories;
 use crate::ai::client::{call_structured, CallLimits};
 use crate::ai::AiSettings;
+use crate::state::place_captions::CaptionSubject;
 
 /// Why there is no translation: for the log only, the sheet keeps showing
 /// the texts as they are.
@@ -24,11 +24,11 @@ pub(crate) enum CaptionsFailure {
 pub(crate) async fn translate_texts(
     stories: &PlaceStories,
     settings: &AiSettings,
-    place: &PlaceRecord,
+    subject: CaptionSubject,
     texts: &[String],
 ) -> Result<BTreeMap<String, String>, CaptionsFailure> {
     let config = &stories.config;
-    let messages = captions_messages(&place.name, &place.english, texts);
+    let messages = captions_messages(subject.names(), texts);
     let limits = CallLimits {
         max_tokens: config.max_tokens,
         timeout: config.model_timeout,
@@ -47,7 +47,7 @@ pub(crate) async fn translate_texts(
         parse_captions(answer, texts).map_err(|err| CaptionsFailure::Answer(err.to_string()))?;
     tracing::info!(
         target: "presenter::study::places",
-        place = %place.id,
+        subject = %subject.id(),
         model = %settings.model,
         ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
         prompt_tokens = usage.and_then(|u| u.prompt_tokens),

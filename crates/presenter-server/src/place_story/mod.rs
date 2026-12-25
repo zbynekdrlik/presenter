@@ -21,6 +21,7 @@ pub(crate) mod question;
 pub(crate) mod scene;
 #[cfg(test)]
 mod tests;
+pub(crate) mod thing;
 
 use std::collections::HashMap;
 use std::sync::Arc;

@@ -8,6 +8,9 @@
 
 use std::time::Duration;
 
+use axum::http::header::RETRY_AFTER;
+use axum::http::StatusCode;
+
 use futures_util::future::join_all;
 use presenter_core::bible::place_story::{ArticlePhoto, ArticleVideo};
 use presenter_core::bible::places::PlaceRecord;
@@ -21,6 +24,12 @@ pub(crate) const MAX_VIDEOS: usize = 4;
 pub(crate) const MAX_PHOTOS: usize = 12;
 /// One external read may take this long.
 const READ_TIMEOUT: Duration = Duration::from_secs(10);
+/// Photos kept of one search, and files read to find them.
+const PER_SEARCH: usize = 3;
+const SEARCHED_FILES: &str = "12";
+/// Commons allows few searches at once and answers 429 with `Retry-After`
+/// (32 s on 25.12.2026). Longer than this is not waited for.
+const LONGEST_PAUSE: Duration = Duration::from_secs(60);
 
 /// The videos that exist and may be embedded, in the AI's order.
 pub(crate) async fn check_videos(
@@ -119,13 +128,67 @@ pub(crate) async fn photos(stories: &PlaceStories, place: &PlaceRecord) -> Vec<A
     photos
 }
 
+/// The photos of Commons' searches, one search after another: the first one is
+/// about the thing itself, so its photos come first.
+pub(crate) async fn searched_photos(
+    http: &reqwest::Client,
+    commons_url: &str,
+    searches: &[String],
+) -> Vec<ArticlePhoto> {
+    let mut photos: Vec<ArticlePhoto> = Vec::new();
+    for search in searches {
+        let wanted = format!("{search} filetype:bitmap");
+        let query = [
+            ("action", "query"),
+            ("generator", "search"),
+            ("gsrsearch", wanted.as_str()),
+            ("gsrnamespace", "6"),
+            ("gsrlimit", SEARCHED_FILES),
+            ("prop", "imageinfo"),
+            ("iiprop", "url|extmetadata|size|mime"),
+            ("iiurlwidth", "500"),
+            ("format", "json"),
+            ("formatversion", "2"),
+        ];
+        let Some(body) = get_json(http, commons_url, &query).await else {
+            continue;
+        };
+        let mut pages: Vec<&Value> = (body.pointer("/query/pages").and_then(Value::as_array))
+            .into_iter()
+            .flatten()
+            .collect();
+        // The best hit first; the API lists them by page id.
+        pages.sort_by_key(|page| page["index"].as_u64().unwrap_or(u64::MAX));
+        let found: Vec<ArticlePhoto> = (pages.iter())
+            .filter_map(|page| commons_photo(page))
+            .filter(|photo| !photos.iter().any(|kept| kept.page == photo.page))
+            .take(PER_SEARCH)
+            .collect();
+        tracing::debug!(target: "presenter::study::places", search, files = pages.len(), kept = found.len(), "commons search");
+        photos.extend(found);
+    }
+    photos.truncate(MAX_PHOTOS);
+    photos
+}
+
+/// How long a "too many requests" answer asks to wait.
+fn asked_pause(response: &reqwest::Response) -> Option<Duration> {
+    if response.status() != StatusCode::TOO_MANY_REQUESTS {
+        return None;
+    }
+    let seconds = response.headers().get(RETRY_AFTER)?.to_str().ok()?;
+    let pause = Duration::from_secs(seconds.trim().parse().ok()?);
+    (pause <= LONGEST_PAUSE).then_some(pause)
+}
+
 async fn get_json(http: &reqwest::Client, url: &str, query: &[(&str, &str)]) -> Option<Value> {
-    let response = http
-        .get(url)
-        .query(query)
-        .timeout(READ_TIMEOUT)
-        .send()
-        .await;
+    let read = || http.get(url).query(query).timeout(READ_TIMEOUT).send();
+    let mut response = read().await;
+    if let Some(pause) = response.as_ref().ok().and_then(asked_pause) {
+        tracing::info!(target: "presenter::study::places", seconds = pause.as_secs(), "photo read asked to wait");
+        tokio::time::sleep(pause).await;
+        response = read().await;
+    }
     match response {
         Ok(response) if response.status().is_success() => response.json().await.ok(),
         Ok(response) => {

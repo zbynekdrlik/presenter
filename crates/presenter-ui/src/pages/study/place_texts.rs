@@ -1,4 +1,4 @@
-//! A place's photo captions and video titles in Slovak (#1117), laid over the
+//! A place's or a thing's photo captions and video titles in Slovak (#1117), laid over the
 //! texts of other people where they are shown. Until a translation comes, and
 //! when none does, a text is shown as its author wrote it: nothing here is
 //! ever an error on the sheet.
@@ -9,7 +9,7 @@ use leptos::prelude::*;
 use presenter_core::bible::place_story::{photo_caption, PlaceArticle};
 
 use super::sheet_story::Held;
-use crate::api::study::{load_captions, start_captions};
+use crate::api::study::{load_captions, start_captions, Subject};
 use crate::state::study_place_story::{poll_delay_ms, MAX_POLLS};
 
 /// The source text → Slovak, as far as it is known.
@@ -47,10 +47,10 @@ impl SlovakTexts {
     }
 }
 
-/// The texts of the place `id`, asked for again whenever its article comes or
+/// The texts of `subject`, asked for again whenever its article comes or
 /// is remade. A paid start waits for the settled article, so one call takes
 /// all the texts.
-pub(super) fn slovak_texts(id: String, article: Held<PlaceArticle>) -> SlovakTexts {
+pub(super) fn slovak_texts(subject: Subject, article: Held<PlaceArticle>) -> SlovakTexts {
     // `None` while the article is being made or remade.
     let settled = Memo::new(move |_| {
         article.with(|held| match held {
@@ -63,8 +63,8 @@ pub(super) fn slovak_texts(id: String, article: Held<PlaceArticle>) -> SlovakTex
     let texts = SlovakTexts(RwSignal::new(BTreeMap::new()));
     Effect::new(move |_| {
         let may_start = settled.with(Option::is_some);
-        let id = id.clone();
-        leptos::task::spawn_local(async move { bring(&id, texts, may_start).await });
+        let subject = subject.clone();
+        leptos::task::spawn_local(async move { bring(&subject, texts, may_start).await });
     });
     texts
 }
@@ -72,13 +72,13 @@ pub(super) fn slovak_texts(id: String, article: Held<PlaceArticle>) -> SlovakTex
 /// Read the texts, start the missing ones, read again while a job runs. A
 /// text that came into the article during a job is still missing after it:
 /// then it is started too.
-async fn bring(id: &str, texts: SlovakTexts, may_start: bool) {
+async fn bring(subject: &Subject, texts: SlovakTexts, may_start: bool) {
     let mut starts = if may_start { 2 } else { 0 };
     for attempt in 0..MAX_POLLS {
-        let mut answer = load_captions(id).await;
+        let mut answer = load_captions(subject).await;
         if starts > 0 && matches!(&answer, Ok(view) if view.missing) {
             starts -= 1;
-            answer = start_captions(id).await;
+            answer = start_captions(subject).await;
         }
         let view = match answer {
             Ok(view) => view,

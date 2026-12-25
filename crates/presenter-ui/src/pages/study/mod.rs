@@ -55,7 +55,9 @@ mod sheet_story;
 mod strongs_view;
 mod swipe;
 mod talk_summary;
+mod thing_sheet;
 mod verse_actions;
+mod verses_by_book;
 mod video_player;
 mod word_sheet;
 
@@ -107,6 +109,7 @@ use sermons::SermonListView;
 use sheet_left::SheetLeft;
 use strongs_view::{Occurrences, StrongsView};
 use talk_summary::TalkSummaryView;
+use thing_sheet::ThingSheet;
 use verse_actions::VerseActionsSheet;
 use word_sheet::{LexiconEntries, WordSheet};
 
@@ -812,6 +815,7 @@ pub fn StudyPage() -> impl IntoView {
         Some(StudySheet::Word) => view! { <WordSheet s=s /> }.into_any(),
         Some(StudySheet::Place(number)) => view! { <PlaceSheet s=s number=number /> }.into_any(),
         Some(StudySheet::Person(id)) => view! { <PersonSheet s=s id=id /> }.into_any(),
+        Some(StudySheet::Thing(id)) => view! { <ThingSheet s=s id=id /> }.into_any(),
         Some(StudySheet::Listen) => view! { <ListenSheet s=s /> }.into_any(),
         Some(StudySheet::Bookmarks(folder)) => {
             view! { <BookmarksSheet s=s folder=folder /> }.into_any()

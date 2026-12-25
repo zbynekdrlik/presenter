@@ -80,7 +80,7 @@ fn question_answer() -> Value {
 }
 
 /// A fake AI (and oEmbed / Wikidata) answering after `delay`.
-pub(super) async fn fake_ai(delay: Duration) -> MockServer {
+pub(in super::super) async fn fake_ai(delay: Duration) -> MockServer {
     let ai = MockServer::start().await;
     mount_answers(&ai, delay).await;
     ai
@@ -149,11 +149,11 @@ async fn ai_calls(ai: &MockServer, kind: &str) -> usize {
         .count()
 }
 
-pub(super) struct Setup {
-    pub(super) enabled: bool,
-    pub(super) daily_max: u32,
-    pub(super) peer: Option<String>,
-    pub(super) peer_timeout: Duration,
+pub(in super::super) struct Setup {
+    pub(in super::super) enabled: bool,
+    pub(in super::super) daily_max: u32,
+    pub(in super::super) peer: Option<String>,
+    pub(in super::super) peer_timeout: Duration,
 }
 
 impl Default for Setup {
@@ -167,7 +167,7 @@ impl Default for Setup {
     }
 }
 
-pub(super) async fn state(ai: &MockServer, setup: Setup) -> AppState {
+pub(in super::super) async fn state(ai: &MockServer, setup: Setup) -> AppState {
     let mut state = AppState::in_memory().await.expect("state");
     let settings = AiSettings {
         api_url: format!("{}/v1", ai.uri()),
@@ -196,7 +196,7 @@ pub(super) async fn state(ai: &MockServer, setup: Setup) -> AppState {
     state
 }
 
-pub(super) async fn call(app: &Router, method: &str, uri: &str) -> (StatusCode, Value) {
+pub(in super::super) async fn call(app: &Router, method: &str, uri: &str) -> (StatusCode, Value) {
     let request = Request::builder()
         .method(method)
         .uri(uri)

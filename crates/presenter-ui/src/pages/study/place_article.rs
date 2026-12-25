@@ -1,4 +1,4 @@
-//! The place sheet's article and videos (#1089): what the AI gathered with web
+//! The article and videos of a place (#1089) or a thing (#1129): what the AI gathered with web
 //! search at the first tap (sections, dated news, sources), labelled as AI
 //! work; videos play inside the app (YouTube's privacy-enhanced embed), never
 //! leave it.
@@ -8,8 +8,20 @@ use presenter_core::bible::place_story::{ArticleSource, ArticleVideo, PlaceArtic
 use presenter_core::bible::text_refs::{link_pieces, ArticleLinks, LinkPiece, TextLink};
 
 use super::place_texts::SlovakTexts;
+use super::sheet_story::Held;
 use super::video_player::VideoPlayer;
 use crate::api::study::StoryView;
+
+/// What the article area calls itself and says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct ArticleWords {
+    /// A section the model also calls so shows no heading of its own under it
+    /// (live on SNV, 18.12.2026: "O mieste" twice).
+    pub(super) label: &'static str,
+    pub(super) gathering: &'static str,
+    /// AI is off here.
+    pub(super) off: &'static str,
+}
 
 /// What the article area shows.
 #[derive(Debug, Clone, PartialEq)]
@@ -22,6 +34,16 @@ pub(super) enum ArticleState {
 }
 
 impl ArticleState {
+    pub(super) fn of(article: Held<PlaceArticle>) -> Signal<Self> {
+        Signal::derive(move || {
+            article.with(|held| match held {
+                None => Self::Asking,
+                Some(Ok(view)) => Self::View(view.clone()),
+                Some(Err(message)) => Self::Failed(message.clone()),
+            })
+        })
+    }
+
     pub(super) fn marker(&self) -> &'static str {
         match self {
             Self::Asking => "loading",
@@ -40,10 +62,10 @@ impl ArticleState {
     }
 }
 
-fn gathering() -> impl IntoView {
+fn gathering(words: ArticleWords) -> impl IntoView {
     view! {
         <div class="study-place__gathering" data-role="place-article-loading">
-            <p class="study-place__busy"><span class="study-place__spin"></span>"Zbieram informácie o mieste\u{2026}"</p>
+            <p class="study-place__busy"><span class="study-place__spin"></span>{words.gathering}</p>
             <div class="study-place__skeleton" style="width:92%"></div>
             <div class="study-place__skeleton" style="width:84%"></div>
             <div class="study-place__skeleton" style="width:95%"></div>
@@ -107,10 +129,6 @@ pub(super) fn paragraphs(
         .collect_view()
 }
 
-/// The article area's label; a section the model also calls so shows no
-/// heading of its own under it (live on SNV, 18.12.2026: "O mieste" twice).
-const LABEL: &str = "O mieste";
-
 /// The numbered web sources of an AI text; `role` marks their links.
 pub(super) fn sources_view(sources: &[ArticleSource], role: &'static str) -> impl IntoView {
     (!sources.is_empty()).then(|| {
@@ -137,6 +155,7 @@ pub(super) fn sources_view(sources: &[ArticleSource], role: &'static str) -> imp
 }
 
 fn article_body(
+    label: &'static str,
     article: &PlaceArticle,
     links: &ArticleLinks,
     open: Callback<TextLink>,
@@ -148,7 +167,7 @@ fn article_body(
         .iter()
         .enumerate()
         .map(|(at, section)| {
-            let heading = (!section.heading.trim().eq_ignore_ascii_case(LABEL))
+            let heading = (!section.heading.trim().eq_ignore_ascii_case(label))
                 .then(|| view! { <h4>{section.heading.clone()}</h4> });
             view! {
                 {heading}
@@ -192,6 +211,7 @@ fn article_body(
 /// reason when it failed (with a retry), or the note when AI is off here.
 #[component]
 pub(super) fn PlaceArticleView(
+    words: ArticleWords,
     #[prop(into)] state: Signal<ArticleState>,
     retry: Callback<()>,
     /// A Bible reference of the text was tapped.
@@ -203,7 +223,7 @@ pub(super) fn PlaceArticleView(
     let added_alone = added.clone();
     let body = move || {
         state.with(|held| match held {
-            ArticleState::Asking => gathering().into_any(),
+            ArticleState::Asking => gathering(words).into_any(),
             ArticleState::View(view) => match (&view.body, view.state.as_str()) {
                 (Some(article), _) => {
                     let failed_update =
@@ -215,15 +235,15 @@ pub(super) fn PlaceArticleView(
                                 </p>
                             }
                         });
-                    view! { {failed_update} {article_body(article, &view.links, open, added.run())} }.into_any()
+                    view! { {failed_update} {article_body(words.label, article, &view.links, open, added.run())} }.into_any()
                 }
                 (None, "off") => view! {
                     <p class="study-sheet__hint" data-role="place-article-off">
-                        "AI tu nie je zapnutá — zobrazujem len mapu, fotky a verše."
+                        {words.off}
                     </p>
                 }
                 .into_any(),
-                (None, _) if view.running() => gathering().into_any(),
+                (None, _) if view.running() => gathering(words).into_any(),
                 (None, _) => failed(view.error.clone().unwrap_or_default(), retry).into_any(),
             },
             ArticleState::Failed(message) => failed(message.clone(), retry).into_any(),
@@ -238,7 +258,7 @@ pub(super) fn PlaceArticleView(
             data-role="place-article"
             data-article-state=move || state.with(ArticleState::marker)
         >
-            <h3 class="study-place__label">{LABEL}</h3>
+            <h3 class="study-place__label">{words.label}</h3>
             {body}
             {alone}
         </section>

@@ -11,6 +11,7 @@ use presenter_core::bible::people::PersonMention;
 use presenter_core::bible::places::PlaceMention;
 use presenter_core::bible::resolver::{Step, Versification};
 use presenter_core::bible::sermon::translation_short_code;
+use presenter_core::bible::things::ThingMention;
 use presenter_core::bible::{normalize_strongs, VerseMarkup};
 use serde::{Deserialize, Serialize};
 
@@ -18,7 +19,7 @@ pub use crate::state::study_field::{
     chapter_grid, preview_target, suggest, suggest_unresolved, ChapterGrid, FieldEnter,
     StudySuggest, StudyTarget,
 };
-use crate::state::study_people::PersonId;
+use crate::state::study_people::TableId;
 pub use crate::state::study_places::{place_id, place_number};
 use crate::state::study_word::{normalize_scope, WordPlace, SCOPE_ALL};
 
@@ -92,7 +93,9 @@ pub enum StudySheet {
     Place(u32),
     /// A person of the Bible tapped in the text or in a family tree (#1102):
     /// `s=osoba-david-rut-4-17`.
-    Person(PersonId),
+    Person(TableId),
+    /// A plant, a metal, an animal … tapped in the text (#1129): `s=vec-cedar`.
+    Thing(TableId),
     /// The read-aloud's speed, voice and follow-on (#1051).
     Listen,
 }
@@ -119,6 +122,7 @@ impl StudySheet {
             Self::Bookmarks(Some(folder)) => format!("zalozky{folder}"),
             Self::Place(number) => format!("miesto-{}", place_id(number)),
             Self::Person(id) => format!("osoba-{}", id.as_str()),
+            Self::Thing(id) => format!("vec-{}", id.as_str()),
             Self::Listen => "citanie".to_string(),
             Self::Word => return None,
         })
@@ -139,7 +143,10 @@ impl StudySheet {
                 place_number(other.strip_prefix("miesto-")?).map(Self::Place)
             }
             other if other.starts_with("osoba-") => {
-                PersonId::parse(other.strip_prefix("osoba-")?).map(Self::Person)
+                TableId::parse(other.strip_prefix("osoba-")?).map(Self::Person)
+            }
+            other if other.starts_with("vec-") => {
+                TableId::parse(other.strip_prefix("vec-")?).map(Self::Thing)
             }
             // `pridat` is no sheet of a URL: the passage it adds is gone.
             other if other.starts_with("zalozky") => other
@@ -398,10 +405,12 @@ impl StudyRoute {
         let verses = verses.filter(|_| reading);
         // These sheets are about the verses: none, no sheet.
         let sheet = sheet.filter(|sheet| !sheet.needs_verses() || verses.is_some());
-        // A place or a person sits in the text of the reader or of compare.
+        // A place, a person or a thing sits in the text of the reader or of compare.
         let sheet = sheet.filter(|sheet| {
-            !matches!(sheet, StudySheet::Place(_) | StudySheet::Person(_))
-                || reading
+            !matches!(
+                sheet,
+                StudySheet::Place(_) | StudySheet::Person(_) | StudySheet::Thing(_)
+            ) || reading
                 || matches!(view, StudyView::Compare { .. })
         });
         // A word sits in the text of the reader or of compare.
@@ -985,6 +994,9 @@ pub struct StudyVerse {
     /// The people it names (#1102).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub people: Vec<PersonMention>,
+    /// The plants, metals, animals … it names (#1129).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub things: Vec<ThingMention>,
 }
 
 /// The chapter cache's key and the reader's settle marker: `slk-seb:HEB.11`.
@@ -1156,7 +1168,7 @@ mod tests {
 
     #[test]
     fn a_person_sheet_url_round_trips() {
-        let id = PersonId::parse("david-rut-4-17").expect("id");
+        let id = TableId::parse("david-rut-4-17").expect("id");
         let route =
             StudyRoute::reader("slk-seb", "RUT", 4).with_sheet(Some(StudySheet::Person(id)));
         let url = route.to_url();

@@ -29,4 +29,5 @@ pub(super) mod study_audio;
 mod study_audio_tests;
 pub(super) mod study_plan;
 mod tapped;
+pub(super) mod things;
 pub(super) mod translations;

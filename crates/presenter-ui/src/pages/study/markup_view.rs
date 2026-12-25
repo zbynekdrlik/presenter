@@ -7,16 +7,17 @@ use leptos::prelude::*;
 use presenter_core::bible::{MarkupSegment, SegmentKind};
 use wasm_bindgen::JsCast;
 
-use super::{person_sheet, place_sheet, word_sheet, Study};
+use super::{person_sheet, place_sheet, thing_sheet, word_sheet, Study};
 use crate::state::session;
 use crate::state::study::{place_number, StudyVerse};
 use crate::state::study_measures::{chapter_place, line_pieces, verse_measures, LinePiece};
-use crate::state::study_people::PersonId;
+use crate::state::study_people::TableId;
 use crate::state::study_places::{place_pieces, PlacePiece};
 use crate::state::study_word::{WordPlace, KEY_NUMBERS};
 use presenter_core::bible::measures::Measure;
 use presenter_core::bible::people::PersonMention;
 use presenter_core::bible::places::PlaceMention;
+use presenter_core::bible::things::ThingMention;
 
 const WORD: &str = "[data-role=\"study-word\"]";
 const BADGE: &str = "[data-role=\"study-strongs-badge\"]";
@@ -60,14 +61,16 @@ fn text_selected() -> bool {
         .is_some_and(|selection| !selection.is_collapsed())
 }
 
-/// A verse's place names (#1048), the people it names (#1102), those whose
-/// sheet is open, and its lengths, `metric` when they read in metres (#1129).
+/// A verse's place names (#1048), the people (#1102) and the things it names
+/// (#1129), those whose sheet is open, and its lengths, `metric` when they read in metres (#1129).
 #[derive(Clone, Copy)]
 struct Marks<'a> {
     places: &'a [PlaceMention],
     people: &'a [PersonMention],
+    things: &'a [ThingMention],
     open: Memo<Option<u32>>,
-    open_person: Memo<Option<PersonId>>,
+    open_person: Memo<Option<TableId>>,
+    open_thing: Memo<Option<TableId>>,
     lengths: &'a [Measure],
     metric: bool,
 }
@@ -102,12 +105,12 @@ fn marked(text: &str, from: usize, marks: Marks<'_>) -> AnyView {
         .into_any()
 }
 
-/// `text` with every name of a place or a person a tappable span.
+/// `text` with every place, person and thing it names a tappable span.
 fn named(text: &str, marks: Marks<'_>) -> AnyView {
-    if marks.places.is_empty() && marks.people.is_empty() {
+    if marks.places.is_empty() && marks.people.is_empty() && marks.things.is_empty() {
         return text.to_string().into_any();
     }
-    place_pieces(text, marks.places, marks.people)
+    place_pieces(text, marks.places, marks.people, marks.things)
         .into_iter()
         .map(|piece| match piece {
             PlacePiece::Text(text) => text.to_string().into_any(),
@@ -130,8 +133,25 @@ fn named(text: &str, marks: Marks<'_>) -> AnyView {
                 }
                 .into_any()
             }
+            PlacePiece::Thing { word, id } => {
+                let own = TableId::parse(id);
+                let open = marks.open_thing;
+                view! {
+                    <span
+                        class="study-bthing"
+                        data-role="bible-thing"
+                        data-thing=id.to_string()
+                        role="button"
+                        tabindex="0"
+                        data-active=move || (own.is_some() && open.get() == own).then_some("true")
+                    >
+                        {word.to_string()}
+                    </span>
+                }
+                .into_any()
+            }
             PlacePiece::Person { word, id } => {
-                let own = PersonId::parse(id);
+                let own = TableId::parse(id);
                 let open = marks.open_person;
                 view! {
                     <span
@@ -304,9 +324,10 @@ pub(super) fn VerseBody(
         s.metres
             .set((!metric.get_untracked()).then(|| place.get_value()));
     };
-    let (places, people) = (verse.places, verse.people);
+    let (places, people, things) = (verse.places, verse.people, verse.things);
     let open = place_sheet::open_place(s);
     let open_person = person_sheet::open_person(s);
+    let open_thing = thing_sheet::open_thing(s);
     // A verse renders again when the chip turns or, if it has a length, when
     // the lengths do: one closure per verse.
     let line = move || {
@@ -316,8 +337,10 @@ pub(super) fn VerseBody(
         let marks = Marks {
             places: &places,
             people: &people,
+            things: if numbers { &[] } else { &things },
             open,
             open_person,
+            open_thing,
             lengths,
             metric: !lengths.is_empty() && metric.get(),
         };
@@ -349,6 +372,11 @@ pub(super) fn VerseBody(
             person_sheet::open(s, person);
             return;
         }
+        if let Some(thing) = thing_sheet::tapped_thing(&ev) {
+            ev.stop_propagation();
+            thing_sheet::open(s, thing);
+            return;
+        }
         if tapped(&ev, MEASURE) {
             ev.stop_propagation();
             turn_lengths();
@@ -375,6 +403,11 @@ pub(super) fn VerseBody(
         if let Some(person) = person_sheet::tapped_person(&ev) {
             ev.prevent_default();
             person_sheet::open(s, person);
+            return;
+        }
+        if let Some(thing) = thing_sheet::tapped_thing(&ev) {
+            ev.prevent_default();
+            thing_sheet::open(s, thing);
             return;
         }
         if tapped(&ev, MEASURE) {
