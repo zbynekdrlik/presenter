@@ -166,10 +166,14 @@ impl Reader<'_> {
 
     /// "Who can add a cubit to his life?" (Matt 6:27) is no length to convert.
     fn of_a_life(&self, at: usize) -> bool {
-        let stems = ["živo", "vek", "postav", "life", "stature"];
+        // Both words: "Postavil dom, sto lakťov dlhý" builds a house.
+        let near = at.saturating_sub(12)..at + 7;
+        let said = |stems: &[&str]| {
+            (near.clone()).any(|at| stems.iter().any(|stem| self.word(at).starts_with(stem)))
+        };
         (at..at + 3).any(|near| self.unit(near) == Some(Unit::Cubit))
-            && (at.saturating_sub(5)..at + 7)
-                .any(|near| stems.iter().any(|stem| self.word(near).starts_with(stem)))
+            && said(&["prid", "predĺž", "add"])
+            && said(&["živo", "vek", "postav", "life", "stature"])
     }
 
     /// "päťlakťové" → "2,25-metrové".
