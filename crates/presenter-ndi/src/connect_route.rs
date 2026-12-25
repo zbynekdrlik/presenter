@@ -33,6 +33,8 @@ use std::future::Future;
 use std::net::{IpAddr, Ipv4Addr, SocketAddrV4};
 use std::time::Duration;
 
+use crate::discovery::NdiSourceInfo;
+
 /// How long the mDNS lookup of the sender's machine name may take.
 const LOOKUP_TIMEOUT: Duration = Duration::from_secs(2);
 /// How long one TCP connect probe to a candidate address may take.
@@ -125,6 +127,38 @@ pub fn machine_name(ndi_name: &str) -> Option<&str> {
     let (machine, _) = ndi_name.split_once(" (")?;
     let machine = machine.trim();
     (!machine.is_empty()).then_some(machine)
+}
+
+/// The other source that stands at `connect_address` now, by the finder's list
+/// (#1126). A port is no identity: when a source ends, another one of the same
+/// PC can take its port, and its pictures then arrive under the old name.
+///
+/// The same machine and port is the same sender, whichever of its addresses
+/// the finder lists. `None` while our own source is still listed there too:
+/// an ended source stays listed for a while, and the list says which one it is
+/// only once it has settled.
+pub fn taken_by<'a>(
+    ndi_name: &str,
+    connect_address: &str,
+    sources: &'a [NdiSourceInfo],
+) -> Option<&'a str> {
+    let dialled = parse_url_address(connect_address)?;
+    let machine = machine_name(ndi_name);
+    let mut there = sources.iter().filter(|source| {
+        source
+            .url_address
+            .as_deref()
+            .and_then(parse_url_address)
+            .is_some_and(|at| {
+                at == dialled
+                    || (at.port() == dialled.port()
+                        && machine.is_some()
+                        && machine_name(&source.name) == machine)
+            })
+    });
+    let first = there.next()?;
+    let ours = first.name == ndi_name || there.any(|source| source.name == ndi_name);
+    (!ours).then_some(first.name.as_str())
 }
 
 /// The default-route interface from `/proc/net/route` (lowest metric wins).
@@ -720,5 +754,56 @@ mod tests {
         )
         .await;
         assert_eq!(route.connect_address.as_deref(), Some("10.77.9.201:5961"));
+    }
+
+    const SP: &str = "RESOLUME-SNV (SP-program)";
+    const OUT1: &str = "RESOLUME-SNV (Arena - out1)";
+
+    fn listed(sources: &[(&str, &str)]) -> Vec<NdiSourceInfo> {
+        sources
+            .iter()
+            .map(|(name, url)| NdiSourceInfo {
+                name: name.to_string(),
+                url_address: Some(url.to_string()),
+            })
+            .collect()
+    }
+
+    /// SNV 24.12.2026: SP-program ended, Arena's out1 took its port, and the
+    /// stage showed out1 under the name SP-program (#1126).
+    #[test]
+    fn another_source_at_the_dialled_address_is_named() {
+        let gone = listed(&[(OUT1, "10.77.9.21:5961")]);
+        assert_eq!(taken_by(SP, "10.77.9.21:5961", &gone), Some(OUT1));
+        let moved = listed(&[(OUT1, "10.77.9.21:5961"), (SP, "10.77.9.21:5970")]);
+        assert_eq!(taken_by(SP, "10.77.9.21:5961", &moved), Some(OUT1));
+    }
+
+    /// The finder may list the sender's Dante address while the receiver
+    /// dialled its LAN one (#925): the same machine and port is one sender.
+    #[test]
+    fn a_sender_listed_at_its_other_address_is_the_same_sender() {
+        let ours = listed(&[(SP, "10.77.7.107:5961")]);
+        assert_eq!(taken_by(SP, "10.77.9.21:5961", &ours), None);
+        let taken = listed(&[(OUT1, "10.77.7.107:5961")]);
+        assert_eq!(taken_by(SP, "10.77.9.21:5961", &taken), Some(OUT1));
+    }
+
+    #[test]
+    fn a_receiver_stays_while_nothing_says_the_address_changed_hands() {
+        let at = "10.77.9.21:5961";
+        // Our source is simply gone, or everybody is where they were.
+        assert_eq!(taken_by(SP, at, &[]), None);
+        let elsewhere = listed(&[(OUT1, "10.77.9.21:5962"), ("CAM2 (usb)", "10.77.9.62:5961")]);
+        assert_eq!(taken_by(SP, at, &elsewhere), None);
+        // Both names at one address: the list is still settling.
+        let settling = listed(&[(OUT1, at), (SP, at)]);
+        assert_eq!(taken_by(SP, at, &settling), None);
+        // A source without an address says nothing.
+        let unknown = [NdiSourceInfo {
+            name: OUT1.to_string(),
+            url_address: None,
+        }];
+        assert_eq!(taken_by(SP, at, &unknown), None);
     }
 }

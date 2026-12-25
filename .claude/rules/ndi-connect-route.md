@@ -53,6 +53,11 @@ answered). `~/.ndi/ndi-config.v1.json` `adapters.allowed` did NOT change the cho
   with a fresh `route_for`. A "no route" error would count as a failed start (rate limit, 5 min
   cool-off after 5), which is slower. A rebuild right after a sender restart is often by name too
   (the finder has not relisted the sender yet); the next EOS cycle corrects it.
+- **A port is no identity (#1126, SNV 24.12.2026):** SP-program ended, Arena's `out1` took its port, and the
+  stage showed out1 under the name SP-program, at a healthy 60 pictures a second. The supervisor asks
+  `taken_by` every 5 s: the finder lists another source at the dialled address (or the same machine and port)
+  and not ours there → the pipeline is ended and `route_for` runs again. Both listed there = the list is
+  settling, nothing is ended yet.
 - **`resolve_with`** takes the host network, the lookup and the probe as arguments — test the
   decision through it, never through real sockets.
 - **Detection:** `SourceSilent { advertised_address }` carries the finder's address; the server

@@ -688,11 +688,17 @@ async fn a_device_that_ends_by_itself_is_restarted_and_a_new_device_starts_silen
     assert_eq!(service.status().mics[0].packets, packets);
 }
 
+/// Plays until the chain of `dante-mic-1` wrote frames. Every mic is fed and has a
+/// chain of its own, so "any mic" could be mic 2 while mic 1 still had none.
 async fn wait_until_frames(service: &ListenService, device: &FakeDevice, start: &mut u64) {
     for _ in 0..300 {
         play(device, start, 9);
         tokio::time::sleep(Duration::from_millis(15)).await;
-        if service.status().mics.iter().any(|m| m.frames_out > 0) {
+        let mics = service.status().mics;
+        if mics
+            .iter()
+            .any(|m| m.config.id == "dante-mic-1" && m.frames_out > 0)
+        {
             return;
         }
     }
@@ -719,18 +725,17 @@ fn the_real_device_refuses_an_interface_the_box_does_not_have() {
     let _removed = std::fs::remove_dir_all(&dir);
 }
 
-/// dstack#381, owner decision 21.11.2026, retried 25.11.2026 on dlink
-/// v0.6.215 (the 0.6.178 false late counts that forced the 23.11 rollback are
-/// fixed in v0.6.210): presenter-listen advertises a 5 ms Dante latency (1 ms
-/// network latency + 4 ms receive buffer), down from 12.35 ms, at both
-/// network rates.
+/// dstack#381, #1124: presenter-listen advertises a 4 ms Dante latency (1 ms
+/// network latency + 3 ms receive buffer) at both network rates, the least dlink
+/// takes for an RX-only device in its normal profile. The worst
+/// arrival of two service days was 1.26 ms.
 #[test]
-fn the_device_advertises_a_5_ms_dante_latency() {
+fn the_device_advertises_a_4_ms_dante_latency() {
     for rate in [96_000, 48_000] {
         let split = dlink_config(&plan(rate, DEFAULT_DEVICE_NAME))
             .split()
             .unwrap();
-        assert_eq!(split.latency_ns, 5_000_000, "{rate}: {split:?}");
+        assert_eq!(split.latency_ns, 4_000_000, "{rate}: {split:?}");
         assert_eq!(split.network_latency_ns, 1_000_000, "{rate}: {split:?}");
     }
 }

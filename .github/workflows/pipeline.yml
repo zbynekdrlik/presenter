@@ -1002,9 +1002,11 @@ jobs:
       - npm-audit
     timeout-minutes: 20
     env:
-      # gst-plugin-ndi locates libndi via this var; /usr/lib/ndi is the SDK
-      # install on the dev2 runner (not on the default linker path).
-      NDI_RUNTIME_DIR_V6: /usr/lib/ndi
+      # #1123: presenter receives with our own library (nstack), a private file
+      # installed by hand on dev2; discovery and gst-plugin-ndi both take
+      # libndi.so.6 from this folder. The sender below stays on the closed SDK,
+      # as the rig's senders are.
+      NDI_RUNTIME_DIR_V6: /usr/lib/nstack
     steps:
       - uses: actions/checkout@v4
 
@@ -1052,12 +1054,17 @@ jobs:
       - name: Install Playwright (branded Chrome for H.264)
         run: npx playwright install --with-deps chromium chrome
 
+      - name: Our NDI library is there (#1123)
+        # Without the file the server would fall back to the closed SDK and the
+        # lane would test the wrong library.
+        run: test -f /usr/lib/nstack/libndi.so.6
+
       - name: Start synthetic NDI sender
         # Publishes "<host> (PRESENTER-TEST)" on the LAN so the test (and the
         # presenter test-server it spawns) can discover + consume it. Runs in
         # the background; stopped in the cleanup step below.
         run: |
-          PRESENTER_NDI_TEST_NAME="PRESENTER-TEST" nohup ./target/release/ndi_test_sender > /tmp/ndi_test_sender.log 2>&1 &
+          NDI_RUNTIME_DIR_V6=/usr/lib/ndi PRESENTER_NDI_TEST_NAME="PRESENTER-TEST" nohup ./target/release/ndi_test_sender > /tmp/ndi_test_sender.log 2>&1 &
           echo $! > /tmp/ndi_test_sender.pid
           # Give NDI discovery a moment to advertise the source.
           sleep 5

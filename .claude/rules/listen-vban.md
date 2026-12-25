@@ -307,11 +307,12 @@ paths:
   a lagging input WARNs per input on power-of-two lag events. `pulpit` is NOT in the mic
   list (no status row, no recorder writer: the handhelds are recorded); `ListenService::has_source`
   knows it while a Dante mic is published; the id is reserved (`ReservedId`). **Guest first (#999, owner 6.12.2026: the guests hear the guest preacher, never his interpreter; 2.12 = 264 switches):** `decide` wraps `choose` — while the transcription's sticky guest mic (`ListenService::guest_mic`, a `watch` the supervisor's `show()` writes from `mark_guest`, #1031 round 2) is one of the inputs AND spoke within `GUEST_RELEASE` (30 s, far above an interpreter's turn), it alone is forwarded (taken at once, reason `the guest preacher's mic was chosen`, kept through every pause); a guest silent longer (sermon over, the pastor on another handheld) or never heard, or none, = `choose`; once pulpit left him after the release (`Guest::released`) he comes back only speaking NOW at least as loud as the forwarded speaker (a handheld near the PA picks the pastor up quieter) or by `choose`. INFO `pulpit follows the guest mic` on a change. Test fixture: `replay_sermon` (2.12 shape: each mic falls quiet past the hangover while the other speaks — the 264 switches all read "the forwarded mic went quiet"; a voiced bleed on the interpreter mic would hide the old flip).
-- **Dante latency (dstack#381):** `dlink_config` sets `receive_buffer_ns(RECEIVE_BUFFER_NS)` = 4 ms, so with dlink's
-  default 1 ms network latency the device advertises P = 5 ms (dlink's default buffer: 12.35 ms at 96 kHz). History:
-  5 ms ran 21.–23.11.2026, rolled back after 463 late packets (dlink 0.6.178's false late counts, dstack v0.6.210 #477);
-  retried 25.11.2026 on dlink v0.6.215 (#993). dstack watches dcontroller 24 h after each go-live — any late packet
-  means back to the default (drop the builder call, the test expects 12 354 166 ns).
+- **Dante latency (dstack#381, #1124):** `dlink_config` sets `receive_buffer_ns(RECEIVE_BUFFER_NS)` = 3 ms, so with
+  dlink's default 1 ms network latency the device advertises P = 4 ms: `split()` refuses less for an RX-only device
+  in its normal profile, and the device would not start (dlink's default buffer: 12.35 ms at 96 kHz).
+  dstack decides the value by the owner's directive of 21.11.2026 (a stable margin is lowered, no question per device)
+  and reads a day of dcontroller's history after each go-live; a late packet from the network means back to 5 ms.
+  Late packets in the minute a sender or the clock leader went away say nothing about the latency.
 - **Per-minute mic summary (#933, dstack#261):** `listen/minute_summary.rs` — a tokio `interval_at` task
   (spawned by `ListenService::start`) logs ONE INFO `mic minute summary` per mic on `presenter::listen::mic`:
   `mic`, `state`, `packets` / `lost` / `late` (minute deltas), `level_dbfs_max`, `level_dbfs_avg` (POWER mean of the
