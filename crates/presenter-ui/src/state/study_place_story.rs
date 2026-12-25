@@ -19,6 +19,21 @@ pub fn area_colour(colour: AreaColour) -> &'static str {
     }
 }
 
+/// The same name on the satellite picture (#1129), where the dark ones of the
+/// drawing are lost.
+pub fn area_colour_light(colour: AreaColour) -> &'static str {
+    match colour {
+        AreaColour::Rust => "#ffa26b",
+        AreaColour::Violet => "#c4a1ff",
+        AreaColour::Teal => "#5eead4",
+        AreaColour::Crimson => "#ff8a8a",
+        AreaColour::Slate => "#d5deea",
+        AreaColour::Olive => "#c3e05a",
+        AreaColour::Ochre => "#f9c04d",
+        AreaColour::Indigo => "#a5b4ff",
+    }
+}
+
 /// The scene's GeoJSON sources, one per layer group.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SceneData {
@@ -54,13 +69,14 @@ pub fn scene_data(scene: &PlaceScene) -> SceneData {
     let mut labels = Vec::new();
     for area in &scene.areas {
         let colour = area_colour(area.colour);
+        let light = area_colour_light(area.colour);
         let mut ring: Vec<[f64; 2]> = area.ring.clone();
         if let Some(first) = ring.first().copied() {
             ring.push(first);
         }
         areas.push(json!({
             "type": "Feature",
-            "properties": { "colour": colour },
+            "properties": { "colour": colour, "light": light },
             "geometry": { "type": "Polygon", "coordinates": [ring] }
         }));
         labels.push(point(
@@ -68,7 +84,8 @@ pub fn scene_data(scene: &PlaceScene) -> SceneData {
             json!({
                 "name": area.name.to_uppercase(),
                 "sub": area.ruler.clone().unwrap_or_default(),
-                "colour": colour
+                "colour": colour,
+                "light": light
             }),
         ));
     }
@@ -212,6 +229,9 @@ mod tests {
         for colour in AreaColour::ALL {
             let hex = area_colour(colour);
             assert!(hex.starts_with('#') && hex.len() == 7, "{colour:?}");
+            let light = area_colour_light(colour);
+            assert!(light.starts_with('#') && light.len() == 7, "{colour:?}");
+            assert_ne!(light, hex, "{colour:?}");
         }
         assert_eq!(area_colour(AreaColour::Rust), "#c2410c");
     }

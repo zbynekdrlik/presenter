@@ -9,6 +9,10 @@
 //! them; the tapped place is a pulsing pin. Every text is a GeoJSON property
 //! (data), never HTML.
 //!
+//! Under the scene is a satellite picture (#1129, owner: it opens first) or the
+//! drawing; `MapLook` is kept per device. The drawing stays loaded beneath, so
+//! a tile that fails leaves no hole. `data-look` says which one shows.
+//!
 //! The container's `data-map-state` (`loading|ready|error|unsupported`) and
 //! `data-scene-drawn` are the spec's settle markers.
 
@@ -21,11 +25,15 @@ use wasm_bindgen::prelude::*;
 use wasm_bindgen::JsCast;
 use wasm_bindgen_futures::JsFuture;
 
+use crate::state::session;
 use crate::state::study_place_story::{empty_scene_data, scene_bounds, scene_data, SceneData};
 use crate::utils::window::window;
 
 const MAPLIBRE_JS: &str = "/ui/study/map/maplibre-gl.js";
 const MAPLIBRE_CSS: &str = "/ui/study/map/maplibre-gl.css";
+/// The satellite's layers in the style: hidden for the drawing.
+const SATELLITE: [&str; 2] = ["satellite", "satellite-hill"];
+const KEY_LOOK: &str = "study.mapLook";
 const STYLE: &str = "/ui/study/map/era-style.json";
 /// The region the map opens on when the place has no location.
 const REGION: ([f64; 2], f64) = ([35.45, 32.55], 6.6);
@@ -52,6 +60,20 @@ extern "C" {
     fn get_source(this: &MlMap, id: &str) -> Option<MlSource>;
     #[wasm_bindgen(method, js_name = setData)]
     fn set_data(this: &MlSource, data: &JsValue);
+    #[wasm_bindgen(method, catch, js_name = setPaintProperty)]
+    fn set_paint(
+        this: &MlMap,
+        layer: &str,
+        name: &str,
+        value: &JsValue,
+    ) -> Result<JsValue, JsValue>;
+    #[wasm_bindgen(method, catch, js_name = setLayoutProperty)]
+    fn set_layout(
+        this: &MlMap,
+        layer: &str,
+        name: &str,
+        value: &JsValue,
+    ) -> Result<JsValue, JsValue>;
     #[wasm_bindgen(method, js_name = fitBounds)]
     fn fit_bounds(this: &MlMap, bounds: &JsValue, options: &JsValue);
     #[wasm_bindgen(method)]
@@ -187,6 +209,92 @@ fn overlay_layers() -> Vec<Value> {
     ]
 }
 
+/// What lies under the scene.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum MapLook {
+    Satellite,
+    Drawing,
+}
+
+impl MapLook {
+    fn key(self) -> &'static str {
+        match self {
+            Self::Satellite => "satelit",
+            Self::Drawing => "kresba",
+        }
+    }
+
+    fn stored() -> Self {
+        match session::get_persistent(KEY_LOOK).as_deref() {
+            Some("kresba") => Self::Drawing,
+            _ => Self::Satellite,
+        }
+    }
+}
+
+/// The paint a look changes over `overlay_layers`: (layer, property, value).
+fn look_paint(look: MapLook) -> Vec<(&'static str, &'static str, Value)> {
+    let satellite = look == MapLook::Satellite;
+    let either = |on: Value, off: Value| if satellite { on } else { off };
+    let dark = json!("rgba(8,12,20,0.85)");
+    let mut paint = vec![
+        (
+            "era-area-fill",
+            "fill-opacity",
+            either(json!(0.1), json!(0.2)),
+        ),
+        ("era-area-glow", "line-width", either(json!(3), json!(10))),
+        ("era-area-glow", "line-blur", either(json!(1), json!(9))),
+        (
+            "era-area-glow",
+            "line-opacity",
+            either(json!(0.85), json!(0.55)),
+        ),
+        (
+            "era-route",
+            "line-color",
+            either(json!("#ffd08a"), json!("#7c2d12")),
+        ),
+        (
+            "era-area-name",
+            "text-halo-color",
+            either(dark.clone(), json!("rgba(240,230,205,0.9)")),
+        ),
+    ];
+    let area = either(json!(["get", "light"]), json!(["get", "colour"]));
+    for (layer, name) in [
+        ("era-area-fill", "fill-color"),
+        ("era-area-glow", "line-color"),
+        ("era-area-name", "text-color"),
+    ] {
+        paint.push((layer, name, area.clone()));
+    }
+    for (layer, ink, halo) in [
+        ("era-point-name", "#2b1d0c", "rgba(244,234,210,0.95)"),
+        ("era-stop-name", "#2b1d0c", "rgba(244,234,210,0.95)"),
+        ("era-place-name", "#7c2d12", "rgba(255,247,237,0.95)"),
+    ] {
+        paint.push((layer, "text-color", either(json!("#ffffff"), json!(ink))));
+        paint.push((layer, "text-halo-color", either(dark.clone(), json!(halo))));
+    }
+    paint
+}
+
+fn show_look(map: &MlMap, look: MapLook) -> Result<(), JsValue> {
+    let shown = if look == MapLook::Satellite {
+        "visible"
+    } else {
+        "none"
+    };
+    for layer in SATELLITE {
+        map.set_layout(layer, "visibility", &JsValue::from_str(shown))?;
+    }
+    for (layer, name, value) in look_paint(look) {
+        map.set_paint(layer, name, &js(&value))?;
+    }
+    Ok(())
+}
+
 fn data_of(data: &SceneData, name: &str) -> Value {
     match name {
         "areas" => data.areas.clone(),
@@ -283,6 +391,7 @@ pub(super) fn EraMap(
     let node = NodeRef::<Div>::new();
     let held: StoredValue<Option<MlMap>, LocalStorage> = StoredValue::new_local(None);
     let ready = RwSignal::new(false);
+    let look = RwSignal::new(MapLook::stored());
     let message = RwSignal::new(None::<&'static str>);
     let listener: Held<Closure<dyn FnMut()>> = StoredValue::new_local(None);
     let errors: Held<Closure<dyn FnMut(JsValue)>> = StoredValue::new_local(None);
@@ -339,8 +448,12 @@ pub(super) fn EraMap(
             let on_load = {
                 let element = element.clone();
                 Closure::<dyn FnMut()>::new(move || {
-                    let drawn =
-                        held.with_value(|map| map.as_ref().map(|map| add_overlay(map, &place)));
+                    let drawn = held.with_value(|map| {
+                        map.as_ref().map(|map| {
+                            add_overlay(map, &place)?;
+                            show_look(map, look.get_untracked())
+                        })
+                    });
                     match drawn {
                         Some(Ok(())) => {
                             if let Ok(shown) =
@@ -400,6 +513,31 @@ pub(super) fn EraMap(
             }
         });
     });
+    let turn = move |to: MapLook| {
+        session::set_persistent(KEY_LOOK, to.key());
+        look.set(to);
+        if !ready.get_untracked() {
+            return; // The load shows it.
+        }
+        held.with_value(|map| {
+            if let Some(Err(err)) = map.as_ref().map(|map| show_look(map, to)) {
+                leptos::logging::log!("study era map look: {err:?}");
+            }
+        });
+    };
+    let look_button = move |to: MapLook, label: &'static str| {
+        view! {
+            <button
+                type="button"
+                data-role="place-map-look"
+                data-look=to.key()
+                aria-pressed=move || if look.get() == to { "true" } else { "false" }
+                on:click=move |_| turn(to)
+            >
+                {label}
+            </button>
+        }
+    };
     Effect::new(move |_| {
         full.track();
         if !ready.get_untracked() {
@@ -423,7 +561,56 @@ pub(super) fn EraMap(
         let _ = errors.try_update_value(Option::take);
     });
     view! {
-        <div class="study-era-map__canvas" node_ref=node data-role="place-map-canvas" data-map-state="loading"></div>
+        <div
+            class="study-era-map__canvas"
+            node_ref=node
+            data-role="place-map-canvas"
+            data-map-state="loading"
+            data-look=move || look.get().key()
+        ></div>
+        <Show when=move || ready.get()>
+            <div class="study-era-map__look">
+                {look_button(MapLook::Drawing, "Kresba")}
+                {look_button(MapLook::Satellite, "Satelit")}
+            </div>
+        </Show>
         {move || message.get().map(|text| view! { <p class="study-era-map__note" data-role="place-map-note">{text}</p> })}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A paint for a layer the overlay does not have throws in MapLibre, and
+    /// each look must undo the other's.
+    #[test]
+    fn each_look_paints_the_same_layers_of_the_overlay() {
+        let ids: Vec<String> = overlay_layers()
+            .iter()
+            .filter_map(|layer| Some(layer["id"].as_str()?.to_string()))
+            .collect();
+        let satellite = look_paint(MapLook::Satellite);
+        let drawing = look_paint(MapLook::Drawing);
+        assert_eq!(satellite.len(), drawing.len());
+        for ((layer, name, on), (other, same, off)) in satellite.iter().zip(&drawing) {
+            assert!(ids.iter().any(|id| id == layer), "{layer}");
+            assert_eq!((layer, name), (other, same));
+            assert_ne!(on, off, "{layer} {name}");
+        }
+    }
+
+    /// The drawing's values are the overlay's own.
+    #[test]
+    fn the_drawing_is_what_the_overlay_is_made_of() {
+        let layers = overlay_layers();
+        for (id, name, value) in look_paint(MapLook::Drawing) {
+            let layer = layers.iter().find(|layer| layer["id"] == id);
+            assert_eq!(
+                layer.map(|layer| &layer["paint"][name]),
+                Some(&value),
+                "{id} {name}"
+            );
+        }
     }
 }

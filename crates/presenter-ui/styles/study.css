@@ -2567,6 +2567,34 @@ body[data-shell="phone"] .study-scopes .study-chip {
   top: 60px;
 }
 
+.study-era-map__look {
+  position: absolute;
+  right: 60px;
+  bottom: 10px;
+  z-index: 2;
+  display: flex;
+  overflow: hidden;
+  border-radius: 12px;
+  background: rgba(23, 34, 52, 0.86);
+}
+
+.study-era-map__look button {
+  min-height: 44px;
+  padding: 0 14px;
+  border: 0;
+  background: none;
+  color: #cbd5e1;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.study-era-map__look button[aria-pressed="true"] {
+  background: #1d4ed8;
+  color: #fff;
+}
+
 .study-era-map__legend {
   position: absolute;
   top: 60px;
@@ -2593,7 +2621,7 @@ body[data-shell="phone"] .study-scopes .study-chip {
 .study-era-map__making,
 .study-era-map__note {
   position: absolute;
-  bottom: 14px;
+  bottom: 64px;
   left: 50%;
   z-index: 2;
   display: flex;

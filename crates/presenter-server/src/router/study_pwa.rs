@@ -144,7 +144,8 @@ mod tests {
             for url in urls {
                 assert!(
                     url.starts_with("https://tiles.openfreemap.org/")
-                        || url.starts_with("https://s3.amazonaws.com/elevation-tiles-prod/"),
+                        || url.starts_with("https://s3.amazonaws.com/elevation-tiles-prod/")
+                        || url.starts_with("https://tiles.maps.eox.at/wmts/"),
                     "{name}: {url}"
                 );
             }
