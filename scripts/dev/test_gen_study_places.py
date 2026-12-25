@@ -255,10 +255,11 @@ class TableTests(unittest.TestCase):
         self.assertIn("Meteg-Amm", meteg["sk"])
         self.assertFalse(meteg["sure"])
         allowed = {"id", "name", "english", "kind", "sk", "skExact", "en", "verses", "facts",
-                   "lonlat", "sure", "radius", "today", "photos", "wikidata"}  # #1089
+                   "lonlat", "sure", "radius", "today", "photos", "wikidata",  # #1089
+                   "inhabitants"}  # #1130: stems of the words for who lives there
         for row in table["places"]:
             self.assertLessEqual(set(row), allowed, row["id"])
-            for form in row["sk"] + row["skExact"] + row["en"]:
+            for form in row["sk"] + row["skExact"] + row["en"] + row.get("inhabitants", []):
                 self.assertNotIn(" ", form, row["id"])
 
     def test_render_is_one_place_per_line(self):
