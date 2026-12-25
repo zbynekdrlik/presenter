@@ -10,14 +10,17 @@ use wasm_bindgen::JsCast;
 use super::{person_sheet, place_sheet, word_sheet, Study};
 use crate::state::session;
 use crate::state::study::{place_number, StudyVerse};
+use crate::state::study_measures::{chapter_place, line_pieces, verse_measures, LinePiece};
 use crate::state::study_people::PersonId;
 use crate::state::study_places::{place_pieces, PlacePiece};
 use crate::state::study_word::{WordPlace, KEY_NUMBERS};
+use presenter_core::bible::measures::Measure;
 use presenter_core::bible::people::PersonMention;
 use presenter_core::bible::places::PlaceMention;
 
 const WORD: &str = "[data-role=\"study-word\"]";
 const BADGE: &str = "[data-role=\"study-strongs-badge\"]";
+const MEASURE: &str = "[data-role=\"bible-measure\"]";
 const NOTE: &str = "[data-role=\"study-note\"], [data-role=\"study-note-text\"]";
 
 /// The word an event landed on; on a badge, that badge's number. With Čísla
@@ -39,11 +42,12 @@ fn tapped_word(s: Study, ev: &web_sys::Event) -> Option<WordPlace> {
     })
 }
 
-/// A † or its opened text: a tap there belongs to the note, not to the verse.
-fn tapped_note(ev: &web_sys::Event) -> bool {
+/// Whether an event landed on (or in) `what`: a † or its opened text, where a
+/// tap belongs to the note and not to the verse, or a length (#1129).
+fn tapped(ev: &web_sys::Event, what: &str) -> bool {
     ev.target()
         .and_then(|target| target.dyn_into::<web_sys::Element>().ok())
-        .and_then(|target| target.closest(NOTE).ok().flatten())
+        .and_then(|target| target.closest(what).ok().flatten())
         .is_some()
 }
 
@@ -56,18 +60,50 @@ fn text_selected() -> bool {
         .is_some_and(|selection| !selection.is_collapsed())
 }
 
-/// A verse's place names (#1048), the people it names (#1102), and those
-/// whose sheet is open.
+/// A verse's place names (#1048), the people it names (#1102), those whose
+/// sheet is open, and its lengths, `metric` when they read in metres (#1129).
 #[derive(Clone, Copy)]
 struct Marks<'a> {
     places: &'a [PlaceMention],
     people: &'a [PersonMention],
     open: Memo<Option<u32>>,
     open_person: Memo<Option<PersonId>>,
+    lengths: &'a [Measure],
+    metric: bool,
 }
 
-/// `text` with every name of a place or a person a dotted, tappable span.
-fn marked(text: &str, marks: Marks<'_>) -> AnyView {
+/// `text`, which begins at byte `from` of the verse, with its lengths and names
+/// as tappable spans.
+fn marked(text: &str, from: usize, marks: Marks<'_>) -> AnyView {
+    if marks.lengths.is_empty() {
+        return named(text, marks);
+    }
+    line_pieces(text, from, marks.lengths)
+        .into_iter()
+        .map(|piece| match piece {
+            LinePiece::Text(text) => named(text, marks),
+            LinePiece::Length { own, metric } => {
+                let shown = if marks.metric { metric } else { own };
+                view! {
+                    <span
+                        class="study-bmeasure"
+                        data-role="bible-measure"
+                        data-metric=marks.metric.then_some("true")
+                        role="button"
+                        tabindex="0"
+                    >
+                        {shown.to_string()}
+                    </span>
+                }
+                .into_any()
+            }
+        })
+        .collect_view()
+        .into_any()
+}
+
+/// `text` with every name of a place or a person a tappable span.
+fn named(text: &str, marks: Marks<'_>) -> AnyView {
     if marks.places.is_empty() && marks.people.is_empty() {
         return text.to_string().into_any();
     }
@@ -119,11 +155,11 @@ fn marked(text: &str, marks: Marks<'_>) -> AnyView {
 fn word_view(
     verse: u16,
     token: usize,
-    segment: &MarkupSegment,
+    (segment, from): (&MarkupSegment, usize),
     (numbers, marks): (bool, Marks<'_>),
     active: Memo<Option<usize>>,
 ) -> AnyView {
-    let text = marked(&segment.text, marks);
+    let text = marked(&segment.text, from, marks);
     let printed = if segment.italic {
         view! { <i>{text}</i> }.into_any()
     } else {
@@ -190,7 +226,7 @@ fn Note(text: String) -> impl IntoView {
 fn inline_view(
     verse: u16,
     token: usize,
-    segment: &MarkupSegment,
+    (segment, from): (&MarkupSegment, usize),
     (numbers, marks): (bool, Marks<'_>),
     active: Memo<Option<usize>>,
 ) -> AnyView {
@@ -198,16 +234,33 @@ fn inline_view(
         SegmentKind::Heading => ().into_any(),
         SegmentKind::Note => view! { <Note text=segment.text.clone() /> }.into_any(),
         SegmentKind::Text if !segment.strongs.is_empty() => {
-            word_view(verse, token, segment, (numbers, marks), active)
+            word_view(verse, token, (segment, from), (numbers, marks), active)
         }
         SegmentKind::Text if segment.italic => {
-            view! { <i>{marked(&segment.text, marks)}</i> }.into_any()
+            view! { <i>{marked(&segment.text, from, marks)}</i> }.into_any()
         }
-        SegmentKind::Text => marked(&segment.text, marks),
+        SegmentKind::Text => marked(&segment.text, from, marks),
     }
 }
 
-/// `class` = the reader's or compare's; `kind` = compare's `data-kind`;
+/// The verse's line without its headings and notes, and the byte of it each
+/// segment begins at.
+fn line_of(segments: &[MarkupSegment]) -> (String, Vec<usize>) {
+    let mut line = String::new();
+    let from = segments
+        .iter()
+        .map(|segment| {
+            let at = line.len();
+            if segment.kind == SegmentKind::Text {
+                line.push_str(&segment.text);
+            }
+            at
+        })
+        .collect();
+    (line, from)
+}
+
+/// `chapter` = its `chapter_key`; `class` = the reader's or compare's; `kind` = compare's `data-kind`;
 /// `on_tap` = the reader's: a tap on the text, told whether it hit a word
 /// (that word's sheet opens after it); `lead` = the reader's verse number, the
 /// first thing on the verse's line (#932: on a phone the line runs to the
@@ -215,6 +268,7 @@ fn inline_view(
 #[component]
 pub(super) fn VerseBody(
     s: Study,
+    chapter: String,
     verse: StudyVerse,
     class: &'static str,
     #[prop(optional)] kind: Option<&'static str>,
@@ -239,30 +293,49 @@ pub(super) fn VerseBody(
         })
         .collect_view();
     let text = verse.text;
+    let (joined, from) = line_of(&segments);
+    let own = if segments.is_empty() { &text } else { &joined };
+    let lengths = verse_measures(&chapter, own);
+    let place = StoredValue::new(chapter_place(&chapter).to_string());
+    let metric = Memo::new(move |_| {
+        place.with_value(|place| s.metres.with(|metres| metres.as_ref() == Some(place)))
+    });
+    let turn_lengths = move || {
+        s.metres
+            .set((!metric.get_untracked()).then(|| place.get_value()));
+    };
     let (places, people) = (verse.places, verse.people);
     let open = place_sheet::open_place(s);
     let open_person = person_sheet::open_person(s);
-    // A verse renders again when the chip turns: one closure per verse.
+    // A verse renders again when the chip turns or, if it has a length, when
+    // the lengths do: one closure per verse.
     let line = move || {
+        // With Čísla on a word belongs to its number.
+        let numbers = !segments.is_empty() && s.numbers.get();
+        let lengths: &[Measure] = if numbers { &[] } else { &lengths };
         let marks = Marks {
             places: &places,
             people: &people,
             open,
             open_person,
+            lengths,
+            metric: !lengths.is_empty() && metric.get(),
         };
         if segments.is_empty() {
-            return marked(&text, marks);
+            return marked(&text, 0, marks);
         }
-        let numbers = s.numbers.get();
         segments
             .iter()
+            .zip(&from)
             .enumerate()
-            .map(|(token, segment)| inline_view(number, token, segment, (numbers, marks), active))
+            .map(|(token, (segment, from))| {
+                inline_view(number, token, (segment, *from), (numbers, marks), active)
+            })
             .collect_view()
             .into_any()
     };
     let on_click = move |ev: web_sys::MouseEvent| {
-        if text_selected() || tapped_note(&ev) {
+        if text_selected() || tapped(&ev, NOTE) {
             return;
         }
         // A place name opens its sheet, never a word's or the verse's (#1048).
@@ -274,6 +347,11 @@ pub(super) fn VerseBody(
         if let Some(person) = person_sheet::tapped_person(&ev) {
             ev.stop_propagation();
             person_sheet::open(s, person);
+            return;
+        }
+        if tapped(&ev, MEASURE) {
+            ev.stop_propagation();
+            turn_lengths();
             return;
         }
         let word = tapped_word(s, &ev);
@@ -297,6 +375,11 @@ pub(super) fn VerseBody(
         if let Some(person) = person_sheet::tapped_person(&ev) {
             ev.prevent_default();
             person_sheet::open(s, person);
+            return;
+        }
+        if tapped(&ev, MEASURE) {
+            ev.prevent_default();
+            turn_lengths();
             return;
         }
         if let Some(word) = tapped_word(s, &ev) {

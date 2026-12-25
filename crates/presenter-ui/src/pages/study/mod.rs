@@ -235,6 +235,8 @@ struct Study {
     crossrefs: RwSignal<CrossRefs>,
     /// The "Čísla" chip (`study.strongsNumbers`).
     numbers: RwSignal<bool>,
+    /// The chapter (`1KI.7`) whose lengths read in metres (#1129).
+    metres: RwSignal<Option<String>>,
     /// The Strong's entries read so far.
     lexicon: RwSignal<LexiconEntries>,
     /// What the Strong's view has loaded.
@@ -654,6 +656,7 @@ pub fn StudyPage() -> impl IntoView {
         narrow,
         compare: RwSignal::new(HashMap::new()),
         crossrefs: RwSignal::new(CrossRefs::default()),
+        metres: RwSignal::new(None),
         numbers: RwSignal::new(session::get_persistent(KEY_NUMBERS).as_deref() == Some("1")),
         lexicon: RwSignal::new(LexiconEntries::new()),
         occurrences: RwSignal::new(Occurrences::default()),

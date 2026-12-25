@@ -410,7 +410,7 @@ fn row(
     };
     match held {
         Some(verse) => view! {
-            <VerseBody s=s verse=verse class="study-compare__text" kind="text" />
+            <VerseBody s=s chapter=key verse=verse class="study-compare__text" kind="text" />
         }
         .into_any(),
         None => view! {

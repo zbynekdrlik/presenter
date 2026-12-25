@@ -265,7 +265,7 @@ pub(super) fn Reader(s: Study) -> impl IntoView {
                 <For
                     each=verses
                     key=|(key, verse)| (key.clone(), verse.verse)
-                    children=move |(_, verse): (String, StudyVerse)| {
+                    children=move |(key, verse): (String, StudyVerse)| {
                         let number = verse.verse;
                         let selected = Memo::new(move |_| {
                             s.route
@@ -285,6 +285,7 @@ pub(super) fn Reader(s: Study) -> impl IntoView {
                             >
                                 <VerseBody
                                     s=s
+                                    chapter=key
                                     verse=verse
                                     class="study-verse__text"
                                     on_tap=Callback::new(move |on_word| on_text_tap(s, number, on_word))
