@@ -110,9 +110,10 @@ test("phone: tap Meteg-Ammu in 2 Sam 8:1 → its sheet with the era map, Back cl
   });
   const { page } = opened;
   await expect(mark(page)).toHaveText("Meteg-Ammu");
-  // #1130: a faint line, barely there while reading.
+  // Quiet, yet seen: 1 px at 38 % vanished on the owner's phone (#1129).
   await expect(mark(page)).toHaveCSS("text-decoration-line", "underline");
-  await expect(mark(page)).toHaveCSS("text-decoration-thickness", "1px");
+  await expect(mark(page)).toHaveCSS("text-decoration-thickness", "1.5px");
+  await expect(mark(page)).toHaveCSS("text-decoration-color", "rgba(148, 163, 184, 0.65)");
 
   await mark(page).tap();
   await expect(page).toHaveURL(new RegExp(`s=miesto-${METEG}`));
