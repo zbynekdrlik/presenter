@@ -66,7 +66,31 @@
   "shemuel-1ch-7-2": "Samuel",
   "timaeus-mrk-10-46": "Timaios",
   "zobebah-1ch-4-8": "Haccóbeba",
-  "nahash-2sa-17-25": "Náchaš"
+  "nahash-2sa-17-25": "Náchaš",
+  "mary-magdalene-mat-27-56": "Mária Magdaléna",
+  "micah-jdg-17-1": "Mícha",
+  "neco-2ki-23-29": "Necho",
+  "tiberius-mat-22-17": "Tibérius",
+  "cyrus-2ch-36-22": "Kýros",
+  "crispus-act-18-8": "Krispus",
+  "apollos-act-18-24": "Apollo",
+  "demetrius-act-19-24": "Demeter",
+  "achaicus-1co-16-17": "Achajkus",
+  "archippus-col-4-17": "Archippus",
+  "haggai-ezr-5-1": "Aggeus",
+  "judas-act-15-22": "Júdas Barsabáš",
+  "pilate-mat-27-2": "Pontský Pilát",
+  "trophimus-act-20-4": "Trofimos",
+  "queen-of-sheba-1ki-10-1": "kráľovná zo Sáby",
+  "azariah-dan-1-6": "Azarja (Abéd-Nego)",
+  "hananiah-dan-1-6": "Chananja (Šadrach)",
+  "mishael-dan-1-6": "Míšael (Méšach)",
+  "simon-mat-10-4": "Šimon Zelót",
+  "joseph-mat-27-57": "Jozef z Arimatie",
+  "titus-2co-2-13": "Títus",
+  "lysias-act-23-26": "Klaudius Lyziáš",
+  "hiddai-2sa-23-30": "Hiddaj",
+  "zattu-ezr-2-8": "Zattú"
  },
  "stems": {
   "Gadi": {
@@ -242,6 +266,144 @@
    ],
    "roh": [
     "Raám"
+   ]
+  },
+  "Luke": {
+   "seb": [
+    "Lukáš"
+   ],
+   "roh": [
+    "Lukáš"
+   ]
+  },
+  "Matthias": {
+   "seb": [
+    "Matej"
+   ],
+   "roh": [
+    "Matej"
+   ]
+  },
+  "Micah": {
+   "seb": [
+    "Mík",
+    "Mích",
+    "Micheáš"
+   ],
+   "roh": [
+    "Mích",
+    "Micheáš"
+   ]
+  },
+  "Neco": {
+   "seb": [
+    "Nech"
+   ],
+   "roh": [
+    "Nech",
+    "Néch"
+   ]
+  },
+  "PharaohNeco": {
+   "seb": [
+    "Nech"
+   ],
+   "roh": [
+    "Nech",
+    "Néch"
+   ]
+  },
+  "PharaohNecoh": {
+   "seb": [
+    "Nech"
+   ],
+   "roh": [
+    "Nech",
+    "Néch"
+   ]
+  },
+  "Tiberius": {
+   "seb": [
+    "Tibéri"
+   ],
+   "roh": [
+    "Tiberi"
+   ]
+  },
+  "Demas": {
+   "seb": [
+    "Démas"
+   ],
+   "roh": [
+    "Démas"
+   ]
+  },
+  "Bildad": {
+   "seb": [
+    "Bildad"
+   ],
+   "roh": [
+    "Bildad"
+   ]
+  },
+  "Silas": {
+   "seb": [
+    "Sílas"
+   ],
+   "roh": [
+    "Sílas"
+   ]
+  },
+  "Baal-zebub": {
+   "seb": [],
+   "roh": []
+  },
+  "Maharai": {
+   "seb": [
+    "Mahraj"
+   ],
+   "roh": [
+    "Mahara"
+   ]
+  },
+  "Samlah": {
+   "seb": [
+    "Saml"
+   ],
+   "roh": [
+    "Saml"
+   ]
+  },
+  "Sibbecai": {
+   "seb": [
+    "Sibbekaj"
+   ],
+   "roh": [
+    "Sibbecha"
+   ]
+  },
+  "Talmon": {
+   "seb": [
+    "Talmón"
+   ],
+   "roh": [
+    "Talmon"
+   ]
+  },
+  "Araunah": {
+   "seb": [
+    "Aravn"
+   ],
+   "roh": [
+    "Aravn"
+   ]
+  },
+  "Elijah": {
+   "seb": [
+    "Eliáš"
+   ],
+   "roh": [
+    "Eliáš"
    ]
   }
  },
@@ -665,7 +827,9 @@
  "roleOf": {
   "herod-mat-2-1": "kráľ",
   "herod-act-12-1": "kráľ",
-  "agrippa-act-25-13": "kráľ"
+  "agrippa-act-25-13": "kráľ",
+  "hiram-1ki-7-13": "remeselník z Týru",
+  "hiram-2sa-5-11": "kráľ Týru"
  },
  "legalFather": [
   "jesus-isa-7-14"
@@ -721,6 +885,9 @@
   },
   "josiah-zec-6-10": {
    "Chén": null
+  },
+  "neco-2ki-23-29": {
+   "Nech": "Necho"
   }
  }
 }

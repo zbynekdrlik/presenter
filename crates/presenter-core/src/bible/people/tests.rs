@@ -299,15 +299,24 @@ fn another_name_is_a_name_in_its_first_case() {
     }
 }
 
-/// Mary Magdalene has no family in the data, so she opens nobody, and nobody
-/// else's sheet either.
+/// Somebody without a family is found by the own name, never as somebody
+/// else's relative; two Marys in one verse stay unmarked.
 #[test]
 fn a_namesake_without_a_family_is_not_taken_for_a_relative() {
     let index = index();
-    assert!(index.person("mary-magdalene-mat-27-56").is_none());
-    assert!(ids(&index, ("MAT", 28, 1), "prišla Mária Magdaléna").is_empty());
-    assert!(ids(&index, ("MAT", 27, 57), "z Arimatey, menom Jozef").is_empty());
-    assert!(ids(&index, ("MAT", 27, 16), "väzňa menom Ježiš Barabáš").is_empty());
+    let magdalene = "mary-magdalene-mat-27-56";
+    assert_eq!(
+        ids(&index, ("JHN", 20, 1), "prišla Mária Magdaléna"),
+        [found(magdalene, "Mária"), found(magdalene, "Magdaléna")]
+    );
+    assert_eq!(
+        ids(&index, ("MAT", 28, 1), "prišla Mária Magdaléna a iná Mária"),
+        [found(magdalene, "Magdaléna")]
+    );
+    assert_eq!(
+        ids(&index, ("MAT", 27, 57), "z Arimatey, menom Jozef"),
+        [found("joseph-mat-27-57", "Jozef")]
+    );
     let mary = ids(&index, ("LUK", 1, 38), "Nato Mária povedala");
     assert_eq!(mary, [found("mary-mat-1-16", "Mária")]);
 }

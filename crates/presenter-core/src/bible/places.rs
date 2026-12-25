@@ -55,6 +55,10 @@ pub struct PlaceRecord {
     pub sk: Vec<String>,
     #[serde(default)]
     pub sk_exact: Vec<String>,
+    /// Stems of the Slovak word for who lives there (Týrčan), found in any
+    /// chapter (#1130).
+    #[serde(default)]
+    pub inhabitants: Vec<String>,
     #[serde(default)]
     pub en: Vec<String>,
     /// `2SA.8.1`, the dataset's (English) numbering.
@@ -151,6 +155,8 @@ pub struct PlaceIndex {
     by_id: HashMap<String, usize>,
     /// (book, chapter) → (place, the chapter's verses that list it).
     by_chapter: HashMap<(String, u16), ChapterPlaces>,
+    /// The places with a word for their inhabitants.
+    with_inhabitants: Vec<usize>,
 }
 
 impl PlaceIndex {
@@ -170,6 +176,9 @@ impl PlaceIndex {
             }
             for (key, verses) in chapters {
                 index.by_chapter.entry(key).or_default().push((at, verses));
+            }
+            if !place.inhabitants.is_empty() {
+                index.with_inhabitants.push(at);
             }
             index.by_id.insert(place.id.clone(), at);
             index.places.push(place);
@@ -197,15 +206,13 @@ impl PlaceIndex {
         text: &str,
     ) -> Vec<PlaceMention> {
         let ordered = self.candidates(book, chapter, verse);
-        if ordered.is_empty() {
-            return Vec::new();
-        }
         let mut found: Vec<PlaceMention> = Vec::new();
         for word in words(text) {
             let hit = ordered
                 .iter()
                 .map(|&at| &self.places[at])
-                .find(|place| self.names(place, language, word));
+                .find(|place| self.names(place, language, word))
+                .or_else(|| self.home_of(language, word));
             if let Some(place) = hit {
                 if !found.iter().any(|m| m.id == place.id && m.word == word) {
                     found.push(PlaceMention {
@@ -293,15 +300,31 @@ impl PlaceIndex {
             .collect()
     }
 
+    /// The land of the people a word names (Týrčana).
+    fn home_of(&self, language: PlaceLanguage, word: &str) -> Option<&PlaceRecord> {
+        if language != PlaceLanguage::Slovak {
+            return None;
+        }
+        self.with_inhabitants
+            .iter()
+            .map(|&at| &self.places[at])
+            .find(|place| self.starts(&place.inhabitants, word))
+    }
+
+    /// One of the stems with a known ending or none.
+    fn starts(&self, stems: &[String], word: &str) -> bool {
+        stems.iter().any(|stem| {
+            word.strip_prefix(stem.as_str())
+                .is_some_and(|rest| rest.is_empty() || self.endings.contains(rest))
+        })
+    }
+
     fn names(&self, place: &PlaceRecord, language: PlaceLanguage, word: &str) -> bool {
         match language {
             PlaceLanguage::English => place.en.iter().any(|form| form == word),
             PlaceLanguage::Slovak => {
                 place.sk_exact.iter().any(|form| form == word)
-                    || place.sk.iter().any(|stem| {
-                        word.strip_prefix(stem.as_str())
-                            .is_some_and(|rest| rest.is_empty() || self.endings.contains(rest))
-                    })
+                    || self.starts(&place.sk, word)
             }
         }
     }
