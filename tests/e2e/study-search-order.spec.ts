@@ -11,31 +11,14 @@ import { test, expect, type BrowserContextOptions, type Locator, type Page } fro
 import {
   assertMinTapTarget,
   assertNoHorizontalOverflow,
-  deriveTestConfig,
   PHONE_390,
-  refreshDevData,
-  startTestServer,
-  stopServer,
-  type ServerHandle,
+  useTestServer,
 } from "./support";
 import { finish, openStudy } from "./study-support";
 
 test.describe.configure({ timeout: 180_000 });
 
-let serverHandle: ServerHandle | undefined;
-let baseURL = "";
-
-test.beforeAll(async ({}, testInfo) => {
-  const cfg = deriveTestConfig(testInfo);
-  baseURL = cfg.baseURL;
-  await refreshDevData(cfg.dbUrl);
-  serverHandle = await startTestServer(cfg.port, cfg.dbUrl, cfg.oscPort);
-});
-
-test.afterAll(async () => {
-  await stopServer(serverHandle);
-  serverHandle = undefined;
-});
+const app = useTestServer();
 
 const DESKTOP: BrowserContextOptions = { viewport: { width: 1280, height: 900 } };
 
@@ -78,7 +61,7 @@ for (const [name, profile, touch] of [
 ] as const) {
   test(`${name}: every hit of "moc" in the Bible's order, the count names them all`, async ({ browser }) => {
     const searches: URL[] = [];
-    const opened = await openStudy(browser, baseURL, profile, "/ui/study?view=search&t=slk-seb&q=moc", null, async (page) => {
+    const opened = await openStudy(browser, app.baseURL, profile, "/ui/study?view=search&t=slk-seb&q=moc", null, async (page) => {
       page.on("request", (request) => {
         if (request.url().includes("/bible/search")) searches.push(new URL(request.url()));
       });
@@ -105,7 +88,7 @@ for (const [name, profile, touch] of [
   test(`${name}: the translation row runs the search again in that translation`, async ({ browser }) => {
     const opened = await openStudy(
       browser,
-      baseURL,
+      app.baseURL,
       profile,
       "/ui/study?view=search&t=slk-seb&q=viera+z%C3%A1rukou",
       null,
@@ -139,7 +122,7 @@ for (const [name, profile, touch] of [
   test(`${name}: a hit shows its verse in another translation and goes back`, async ({ browser }) => {
     const opened = await openStudy(
       browser,
-      baseURL,
+      app.baseURL,
       profile,
       "/ui/study?view=search&t=slk-seb&q=viera+z%C3%A1rukou",
       null,
@@ -196,7 +179,7 @@ for (const [name, profile, touch] of [
   }) => {
     const opened = await openStudy(
       browser,
-      baseURL,
+      app.baseURL,
       profile,
       "/ui/study?view=search&t=slk-seb&q=viera+z%C3%A1rukou",
       null,

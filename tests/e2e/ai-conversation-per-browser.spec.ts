@@ -15,34 +15,18 @@
 import { test, expect, type Browser, type Page } from "@playwright/test";
 import {
   attachConsoleErrorCollector,
-  deriveTestConfig,
-  refreshDevData,
-  startTestServer,
-  stopServer,
-  type ServerHandle,
+  useTestServer,
 } from "./support";
-
-let serverHandle: ServerHandle | undefined;
-let baseURL: string;
 
 test.describe.configure({ timeout: 180_000 });
 
-test.beforeAll(async ({}, testInfo) => {
-  const config = deriveTestConfig(testInfo);
-  baseURL = config.baseURL;
-  await refreshDevData(config.dbUrl);
-  serverHandle = await startTestServer(config.port, config.dbUrl);
-});
-
-test.afterAll(async () => {
-  await stopServer(serverHandle);
-});
+const app = useTestServer();
 
 async function openAi(browser: Browser, errors: string[]): Promise<Page> {
   const context = await browser.newContext();
   const page = await context.newPage();
   attachConsoleErrorCollector(page, errors);
-  await page.goto(`${baseURL}/ui/operator/ai`);
+  await page.goto(`${app.baseURL}/ui/operator/ai`);
   await page.waitForSelector('body[data-wasm-ready="true"]', { timeout: 30_000 });
   await expect(page.locator('[data-role="ai-chat"]')).toBeVisible();
   return page;

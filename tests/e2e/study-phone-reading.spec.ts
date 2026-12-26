@@ -8,33 +8,16 @@
 import { test, expect, type BrowserContextOptions, type Page } from "@playwright/test";
 import {
   assertMinTapTarget,
-  deriveTestConfig,
   PHONE_360,
   PHONE_390,
-  refreshDevData,
-  startTestServer,
-  stopServer,
   TABLET_1180,
-  type ServerHandle,
+  useTestServer,
 } from "./support";
 import { LONG_PRESS_MS, expectChapter, finish, openStudy, verse, openVerseSheet, verseNumber } from "./study-support";
 
 test.describe.configure({ timeout: 180_000 });
 
-let serverHandle: ServerHandle | undefined;
-let baseURL = "";
-
-test.beforeAll(async ({}, testInfo) => {
-  const cfg = deriveTestConfig(testInfo);
-  baseURL = cfg.baseURL;
-  await refreshDevData(cfg.dbUrl);
-  serverHandle = await startTestServer(cfg.port, cfg.dbUrl, cfg.oscPort);
-});
-
-test.afterAll(async () => {
-  await stopServer(serverHandle);
-  serverHandle = undefined;
-});
+const app = useTestServer();
 
 /** The left and right gaps between a verse's text and the screen's edges. */
 async function textGaps(page: Page, number: number): Promise<{ left: number; right: number }> {
@@ -83,7 +66,7 @@ for (const [label, profile] of [
   ["390", PHONE_390],
 ] as [string, BrowserContextOptions][]) {
   test(`at ${label} px the verses run to a 12 px edge and keep a 44 px number`, async ({ browser }) => {
-    const opened = await openStudy(browser, baseURL, profile);
+    const opened = await openStudy(browser, app.baseURL, profile);
     const { page } = opened;
     for (const number of [1, 4, 10]) {
       const gaps = await textGaps(page, number);
@@ -124,7 +107,7 @@ for (const [label, profile] of [
 }
 
 test("a tablet keeps the 44 px number column", async ({ browser }) => {
-  const opened = await openStudy(browser, baseURL, TABLET_1180);
+  const opened = await openStudy(browser, app.baseURL, TABLET_1180);
   const { page } = opened;
   const row = await verse(page, 4).boundingBox();
   const line = await verse(page, 4).locator(".study-line").boundingBox();
@@ -136,7 +119,7 @@ test("a tablet keeps the 44 px number column", async ({ browser }) => {
 });
 
 test("the header names the chapter, the text repeats no chapter heading", async ({ browser }) => {
-  const opened = await openStudy(browser, baseURL, PHONE_390);
+  const opened = await openStudy(browser, app.baseURL, PHONE_390);
   const { page } = opened;
   await expect(page.locator('[data-role="study-place"]')).toHaveText("Hebrejom 11");
   const chapter = page.locator('[data-role="study-chapter"]');
@@ -154,7 +137,7 @@ test("the header names the chapter, the text repeats no chapter heading", async 
 test("Záložky adds the highlighted verse in one tap, once on a double tap; the verse sheet has no bookmark button", async ({
   browser,
 }) => {
-  const opened = await openStudy(browser, baseURL, PHONE_390);
+  const opened = await openStudy(browser, app.baseURL, PHONE_390);
   const { page } = opened;
   const before = (await bookmarks(page)).map((item) => item.id);
   await page.locator('[data-role="study-next-chapter"]').tap();

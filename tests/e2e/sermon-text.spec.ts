@@ -10,12 +10,8 @@ import { chromium, test, expect, type BrowserContextOptions, type Locator, type 
 import {
   assertMinTapTarget,
   assertNoHorizontalOverflow,
-  deriveTestConfig,
   PHONE_390,
-  refreshDevData,
-  startTestServer,
-  stopServer,
-  type ServerHandle,
+  useTestServer,
 } from "./support";
 import { expectChapter, finish, openStudy } from "./study-support";
 import { HEB_11_1, startEditing, stopEditing, texts } from "./sermon-support";
@@ -29,20 +25,7 @@ const PROFILES: [string, BrowserContextOptions][] = [
 /** The background of every text being edited (`study.css`). */
 const EDIT_BACKGROUND = "rgb(65, 88, 127)";
 
-let serverHandle: ServerHandle | undefined;
-let baseURL = "";
-
-test.beforeAll(async ({}, testInfo) => {
-  const cfg = deriveTestConfig(testInfo);
-  baseURL = cfg.baseURL;
-  await refreshDevData(cfg.dbUrl);
-  serverHandle = await startTestServer(cfg.port, cfg.dbUrl, cfg.oscPort);
-});
-
-test.afterAll(async () => {
-  await stopServer(serverHandle);
-  serverHandle = undefined;
-});
+const app = useTestServer();
 
 const role = (page: Page, name: string) => page.locator(`[data-role="${name}"]`);
 const background = (target: Locator) => target.evaluate((el) => getComputedStyle(el).backgroundColor);
@@ -54,7 +37,7 @@ type Detail = {
 };
 
 async function json<T>(path: string, method = "GET", body?: unknown): Promise<T> {
-  const response = await fetch(`${baseURL}${path}`, {
+  const response = await fetch(`${app.baseURL}${path}`, {
     method,
     headers: body ? { "content-type": "application/json" } : undefined,
     body: body ? JSON.stringify(body) : undefined,
@@ -88,7 +71,7 @@ async function sermon(title: string, places: [number, number][]): Promise<string
 for (const [name, profile] of PROFILES) {
   test(`${name}: one text per place, an empty line is a slide of its own`, async ({ browser }) => {
     const id = await sermon("Celá naraz", [[1, 2], [4, 4]]);
-    const opened = await openStudy(browser, baseURL, profile, `/ui/study?view=sermon&id=${id}`, null);
+    const opened = await openStudy(browser, app.baseURL, profile, `/ui/study?view=sermon&id=${id}`, null);
     const { page } = opened;
     const editor = role(page, "sermon-editor");
     await expect(editor).toHaveAttribute("data-state", "ready");
@@ -138,7 +121,7 @@ for (const [name, profile] of PROFILES) {
 
   test(`${name}: one more verse joins the rewritten text, Pôvodný and the bin have Späť`, async ({ browser }) => {
     const id = await sermon("Ďalší verš", [[1, 1]]);
-    const opened = await openStudy(browser, baseURL, profile, `/ui/study?view=sermon&id=${id}`, null);
+    const opened = await openStudy(browser, app.baseURL, profile, `/ui/study?view=sermon&id=${id}`, null);
     const { page } = opened;
     await expect(role(page, "sermon-editor")).toHaveAttribute("data-state", "ready");
     await startEditing(page);
@@ -169,7 +152,7 @@ for (const [name, profile] of PROFILES) {
 
   test(`${name}: a saved place goes to a sermon with the reader's own text`, async ({ browser }) => {
     const id = await sermon("Zo záložiek", []);
-    const opened = await openStudy(browser, baseURL, profile);
+    const opened = await openStudy(browser, app.baseURL, profile);
     const { page } = opened;
     // The page's own list: a reader is told by the browser's cookie.
     const saved = await page.evaluate(async () => {
@@ -218,7 +201,7 @@ for (const [name, profile] of PROFILES) {
 
 test("a tap on an item opens the Bible there; another translation asks before the text goes", async ({ browser }) => {
   const id = await sermon("Miesto v Biblii", [[4, 5]]);
-  const opened = await openStudy(browser, baseURL, PHONE_390, `/ui/study?view=sermon&id=${id}`, null);
+  const opened = await openStudy(browser, app.baseURL, PHONE_390, `/ui/study?view=sermon&id=${id}`, null);
   const { page } = opened;
   await expect(role(page, "sermon-editor")).toHaveAttribute("data-state", "ready");
   await startEditing(page);
@@ -243,7 +226,7 @@ test("a tap on an item opens the Bible there; another translation asks before th
 
 test("the browser's Back with the caret in a text: the words are stored, the page lives", async ({ browser }) => {
   const id = await sermon("Späť s kurzorom", [[4, 4]]);
-  const opened = await openStudy(browser, baseURL, PHONE_390);
+  const opened = await openStudy(browser, app.baseURL, PHONE_390);
   const { page } = opened;
   await role(page, "study-sermons").tap();
   await page.locator(`[data-role="sermon-row"][data-sermon-id="${id}"] [data-role="sermon-open"]`).tap();
@@ -258,7 +241,7 @@ test("the browser's Back with the caret in a text: the words are stored, the pag
 });
 
 test("the browser's Back with the caret in a saved place: the words are stored, the page lives", async ({ browser }) => {
-  const opened = await openStudy(browser, baseURL, PHONE_390);
+  const opened = await openStudy(browser, app.baseURL, PHONE_390);
   const { page } = opened;
   await role(page, "study-bookmarks").tap();
   await expect(role(page, "bookmarks")).toHaveAttribute("data-state", "ready");
@@ -278,7 +261,7 @@ test("the browser's Back with the caret in a saved place: the words are stored, 
 
 test("Späť of Pôvodný never puts the old text under another translation", async ({ browser }) => {
   const id = await sermon("Iný preklad", [[4, 4]]);
-  const opened = await openStudy(browser, baseURL, PHONE_390, `/ui/study?view=sermon&id=${id}`, null);
+  const opened = await openStudy(browser, app.baseURL, PHONE_390, `/ui/study?view=sermon&id=${id}`, null);
   const { page } = opened;
   await expect(role(page, "sermon-editor")).toHaveAttribute("data-state", "ready");
   await startEditing(page);
@@ -299,7 +282,7 @@ test("no text is ever cropped in the edit mode, at any width and with a visible 
   try {
     const opened = await openStudy(
       visible,
-      baseURL,
+      app.baseURL,
       { viewport: { width: 1280, height: 850 } },
       `/ui/study?view=sermon&id=${id}`,
       null,
@@ -335,7 +318,7 @@ test("no text is ever cropped in the edit mode, at any width and with a visible 
         });
       }
     });
-    await page.goto(`${baseURL}/ui/study?t=slk-seb&p=HEB.11&s=zalozky`);
+    await page.goto(`${app.baseURL}/ui/study?t=slk-seb&p=HEB.11&s=zalozky`);
     await expect(role(page, "bookmarks")).toHaveAttribute("data-state", "ready");
     await role(page, "bookmarks-edit").click();
     await walk("bookmark-edit");

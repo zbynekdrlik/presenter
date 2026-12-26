@@ -31,15 +31,8 @@
 import { test, expect, type APIRequestContext, type Page } from "@playwright/test";
 import {
   attachConsoleErrorCollector,
-  deriveTestConfig,
-  refreshDevData,
-  startTestServer,
-  stopServer,
-  type ServerHandle,
+  useTestServer,
 } from "./support";
-
-let serverHandle: ServerHandle | undefined;
-let baseURL: string;
 
 const SLUG = "stream"; // the migration-seeded default output.
 
@@ -74,21 +67,12 @@ function textStyle(sizePct: number, color: string): Record<string, unknown> {
 
 test.describe.configure({ timeout: 180_000 });
 
-test.beforeAll(async ({}, testInfo) => {
-  const config = deriveTestConfig(testInfo);
-  baseURL = config.baseURL;
-  await refreshDevData(config.dbUrl);
-  serverHandle = await startTestServer(config.port, config.dbUrl, config.oscPort);
-});
-
-test.afterAll(async () => {
-  await stopServer(serverHandle);
-});
+const app = useTestServer();
 
 // ── REST helpers (same wire shapes as stream-output-content.spec.ts) ──────────
 
 async function createScene(request: APIRequestContext, name: string): Promise<number> {
-  const resp = await request.post(`${baseURL}/stream/api/outputs/${SLUG}/scenes`, {
+  const resp = await request.post(`${app.baseURL}/stream/api/outputs/${SLUG}/scenes`, {
     data: { name, kind: "base" },
   });
   expect(resp.ok(), `create scene ${name} -> ${resp.status()}`).toBeTruthy();
@@ -101,7 +85,7 @@ async function addElement(
   props: Record<string, unknown>,
 ): Promise<number> {
   // The body IS the bare StreamElementProps JSON (flattened, `kind` tag).
-  const resp = await request.post(`${baseURL}/stream/api/scenes/${sceneId}/elements`, {
+  const resp = await request.post(`${app.baseURL}/stream/api/scenes/${sceneId}/elements`, {
     data: props,
   });
   expect(resp.ok(), `add element -> ${resp.status()}`).toBeTruthy();
@@ -109,7 +93,7 @@ async function addElement(
 }
 
 async function activateBase(request: APIRequestContext, sceneId: number): Promise<void> {
-  const resp = await request.put(`${baseURL}/stream/api/outputs/${SLUG}/active-scene`, {
+  const resp = await request.put(`${app.baseURL}/stream/api/outputs/${SLUG}/active-scene`, {
     data: { sceneId },
   });
   expect(resp.ok(), `activate base -> ${resp.status()}`).toBeTruthy();
@@ -120,7 +104,7 @@ async function triggerVerse(
   mainText: string,
   mainReference: string,
 ): Promise<void> {
-  const resp = await request.post(`${baseURL}/bible/trigger-slide`, {
+  const resp = await request.post(`${app.baseURL}/bible/trigger-slide`, {
     data: { mainText, mainReference, secondaryText: "", secondaryReference: "" },
   });
   expect(resp.ok(), `trigger verse -> ${resp.status()}`).toBeTruthy();
@@ -132,13 +116,13 @@ async function seedSong(
   main: string,
   translation: string,
 ): Promise<{ presentationId: string; slideId: string }> {
-  const libResp = await request.post(`${baseURL}/libraries`, {
+  const libResp = await request.post(`${app.baseURL}/libraries`, {
     data: { name: `Block Fade Lib ${Date.now()}-${Math.random()}` },
   });
   expect(libResp.ok()).toBeTruthy();
   const library = (await libResp.json()) as { id: string };
 
-  const presResp = await request.post(`${baseURL}/libraries/${library.id}/presentations`, {
+  const presResp = await request.post(`${app.baseURL}/libraries/${library.id}/presentations`, {
     data: { name: "Block Fade Song" },
   });
   expect(presResp.ok()).toBeTruthy();
@@ -149,7 +133,7 @@ async function seedSong(
   const slideId = pres.presentation.slides[0].id;
 
   const patchResp = await request.patch(
-    `${baseURL}/presentations/${presentationId}/slides/${slideId}`,
+    `${app.baseURL}/presentations/${presentationId}/slides/${slideId}`,
     { data: { main, translation, stage: "", group: "Verse 1" } },
   );
   expect(patchResp.ok()).toBeTruthy();
@@ -160,14 +144,14 @@ async function triggerSong(
   request: APIRequestContext,
   song: { presentationId: string; slideId: string },
 ): Promise<void> {
-  const resp = await request.post(`${baseURL}/stage/state`, {
+  const resp = await request.post(`${app.baseURL}/stage/state`, {
     data: { presentationId: song.presentationId, currentSlideId: song.slideId },
   });
   expect(resp.status(), "trigger stage state").toBe(204);
 }
 
 async function gotoStream(page: Page): Promise<void> {
-  await page.goto(`${baseURL}/stream/${SLUG}`);
+  await page.goto(`${app.baseURL}/stream/${SLUG}`);
   await page.waitForSelector('body[data-wasm-ready="true"]', { timeout: 30_000 });
   await page.waitForSelector('[data-role="stream-canvas"]', { timeout: 10_000 });
 }

@@ -14,7 +14,7 @@ before the push (one CI cycle is ~25 min).
   (or `target/debug`, the newer wins) with the `mock-integrations,test-helpers`
   features. To test exactly what CI built: `gh run download <run> -n
   build-artifacts` and copy ALL of `presenter-server`, `import_propresenter`,
-  `ingest_bibles` into `target/release/` (`refreshDevData` runs the two tools;
+  `ingest_bibles` into `target/release/` (the shared import runs the two tools;
   without them every spec fails "Command failed (1): … refresh-dev-data.sh").
 - **To test a change:** `bash scripts/build-ui.sh` (needs `trunk`, `esbuild`,
   `wasm-opt` from binaryen, `brotli`, `pigz` — the npm `esbuild` / `binaryen`
@@ -39,6 +39,17 @@ before the push (one CI cycle is ~25 min).
 - **A quick functional UI build (#1080):** a `wasm-opt` shim on `PATH` that only copies its input to
   `-o` (answer `--version`) skips the 23-min JS binaryen; build-ui.sh then finished in ~9 min on a
   loaded dev2 and the release build in ~15. The dist is un-shrunk: never use it for a size budget.
+- **The start of a spec file (#1142):** `const app = useTestServer();` gives the file its own server on
+  its own copy of the songs and Bibles; read `app.baseURL` inside a test, never at the top of the
+  file, where it is still empty. Only a spec with its own fakes or environment starts by hand. The
+  import runs once per machine into `var/tmp/imported_<key>.db` and is copied for each file; the key
+  covers the importer programs, the songs, the Bibles and `data/study`, so nothing has to be deleted
+  by hand after a change.
+- **No test may skip itself** (the quality gate refuses `test.skip`): ten tests had never run once,
+  because their condition never held in CI. A test makes what it needs, or it fails.
+- **Page pictures:** `page-pictures.spec.ts` compares every page with a committed picture drawn on
+  the CI runner. Here the fonts differ, so its comparison fails locally; check a change of a page
+  there by eye with `--update-snapshots` into a scratch copy, and never commit pictures made here.
 - **Port 8091:** the mock-integrations build binds the embedded mock Resolume on
   127.0.0.1:8091, and so does the running `presenter-dev` service. Stop it for
   the run (`sudo systemctl stop presenter-dev`), start it again afterwards.

@@ -6,32 +6,15 @@
 import { test, expect, type Page } from "@playwright/test";
 import {
   assertNoHorizontalOverflow,
-  deriveTestConfig,
   PHONE_390,
-  refreshDevData,
-  startTestServer,
-  stopServer,
-  type ServerHandle,
+  useTestServer,
 } from "./support";
 import { field, finish, openStudy, openVerseSheet, verseNumber } from "./study-support";
 import { HEB_11_1, startEditing, texts, typeAtOnce } from "./sermon-support";
 
 test.describe.configure({ timeout: 180_000 });
 
-let serverHandle: ServerHandle | undefined;
-let baseURL = "";
-
-test.beforeAll(async ({}, testInfo) => {
-  const cfg = deriveTestConfig(testInfo);
-  baseURL = cfg.baseURL;
-  await refreshDevData(cfg.dbUrl);
-  serverHandle = await startTestServer(cfg.port, cfg.dbUrl, cfg.oscPort);
-});
-
-test.afterAll(async () => {
-  await stopServer(serverHandle);
-  serverHandle = undefined;
-});
+const app = useTestServer();
 
 const role = (page: Page, name: string) => page.locator(`[data-role="${name}"]`);
 /** By id: the list runs by service date, so older tests' sermons come first. */
@@ -41,7 +24,7 @@ const saved = (page: Page) =>
   expect(role(page, "sermon-save")).toHaveAttribute("data-save-state", "saved");
 
 async function newSermon(title: string, serviceDate = "2030-06-02"): Promise<string> {
-  const response = await fetch(`${baseURL}/bible/sermons`, {
+  const response = await fetch(`${app.baseURL}/bible/sermons`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ title, serviceDate, defaultTranslation: "slk-seb" }),
@@ -51,7 +34,7 @@ async function newSermon(title: string, serviceDate = "2030-06-02"): Promise<str
 }
 
 const sermonOf = async (id: string) =>
-  (await (await fetch(`${baseURL}/bible/sermons/${id}`)).json()) as {
+  (await (await fetch(`${app.baseURL}/bible/sermons/${id}`)).json()) as {
     revision: number;
     items: { id: string; label: string; edited: string | null }[];
     slides: { mainReference: string; mainText: string }[];
@@ -59,7 +42,7 @@ const sermonOf = async (id: string) =>
 
 const addVerse = async (id: string, verseStart: number, verseEnd: number) => {
   const { revision } = await sermonOf(id);
-  const response = await fetch(`${baseURL}/bible/sermons/${id}/items`, {
+  const response = await fetch(`${app.baseURL}/bible/sermons/${id}/items`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
@@ -75,7 +58,7 @@ const addVerse = async (id: string, verseStart: number, verseEnd: number) => {
 };
 
 test("a verse goes from the reader to a new sermon and is cut into a truthful slide", async ({ browser }) => {
-  const opened = await openStudy(browser, baseURL, PHONE_390);
+  const opened = await openStudy(browser, app.baseURL, PHONE_390);
   const { page } = opened;
   await openVerseSheet(page, 1);
   await role(page, "verse-add-to-sermon").tap();
@@ -123,7 +106,7 @@ const addRow = (page: Page, id: string) =>
 test("a selected range goes into a new sermon as one item, and the next add asks again (#936)", async ({ browser }) => {
   const older = await newSermon("Stará kázeň", "2026-01-04");
   await addVerse(older, 3, 3);
-  const opened = await openStudy(browser, baseURL, PHONE_390, undefined, undefined, async (page) => {
+  const opened = await openStudy(browser, app.baseURL, PHONE_390, undefined, undefined, async (page) => {
     // The prod case: a remembered old sermon must not take the passage.
     await page.addInitScript((sermon) => {
       localStorage.setItem("presenter:study.activeSermon", JSON.stringify(sermon));
@@ -162,7 +145,7 @@ test("a selected range goes into a new sermon as one item, and the next add asks
   const id = ((await (await created).json()) as { id: string }).id;
   await expect(role(page, "study-notice")).toContainText("Pridané do kázne");
   await expect(sheet).toHaveCount(0);
-  const fresh = (await (await fetch(`${baseURL}/bible/sermons/${id}`)).json()) as {
+  const fresh = (await (await fetch(`${app.baseURL}/bible/sermons/${id}`)).json()) as {
     secondaryTranslation: string | null;
     items: { label: string }[];
     slides: { secondaryText: string }[];
@@ -189,12 +172,12 @@ test("a selected range goes into a new sermon as one item, and the next add asks
 
 test("a sermon deleted while the sheet is open: the tap says so and its row goes (#936)", async ({ browser }) => {
   const gone = await newSermon("Zmazaná medzitým");
-  const opened = await openStudy(browser, baseURL, PHONE_390);
+  const opened = await openStudy(browser, app.baseURL, PHONE_390);
   const { page } = opened;
   await openVerseSheet(page, 2);
   await role(page, "verse-add-to-sermon").tap();
   await expect(addRow(page, gone)).toBeVisible();
-  const deleted = await fetch(`${baseURL}/bible/sermons/${gone}`, { method: "DELETE" });
+  const deleted = await fetch(`${app.baseURL}/bible/sermons/${gone}`, { method: "DELETE" });
   expect(deleted.status).toBe(204);
 
   await addRow(page, gone).tap();
@@ -209,14 +192,14 @@ test("a sermon deleted while the sheet is open: the tap says so and its row goes
 test("the second language is the preacher's visible choice, none by default (#937)", async ({ browser }) => {
   const id = await newSermon("Druhý preklad");
   await addVerse(id, 1, 1);
-  const opened = await openStudy(browser, baseURL, PHONE_390, `/ui/study?view=sermon&id=${id}`, null);
+  const opened = await openStudy(browser, app.baseURL, PHONE_390, `/ui/study?view=sermon&id=${id}`, null);
   const { page } = opened;
   await expect(role(page, "sermon-editor")).toHaveAttribute("data-state", "ready");
   const choice = role(page, "sermon-secondary");
   await expect(choice).toHaveValue("");
   await expect(choice.locator("option:checked")).toHaveText("žiadny");
   const detail = async () =>
-    (await (await fetch(`${baseURL}/bible/sermons/${id}`)).json()) as {
+    (await (await fetch(`${app.baseURL}/bible/sermons/${id}`)).json()) as {
       secondaryTranslation: string | null;
       slides: { secondaryText: string; secondaryReference: string }[];
     };
@@ -263,7 +246,7 @@ test("the second language is the preacher's visible choice, none by default (#93
 test("the last sermon is only marked in the sheet, never chosen, and Späť takes the verse back", async ({ browser }) => {
   const id = await newSermon("Aktívna");
   await addVerse(id, 3, 3);
-  const opened = await openStudy(browser, baseURL, PHONE_390, undefined, undefined, async (page) => {
+  const opened = await openStudy(browser, app.baseURL, PHONE_390, undefined, undefined, async (page) => {
     await page.addInitScript((sermon) => {
       localStorage.setItem("presenter:study.activeSermon", JSON.stringify(sermon));
     }, id);
@@ -288,7 +271,7 @@ test("the last sermon is only marked in the sheet, never chosen, and Späť take
 
 test("a search hit adds to the sermon picked in the sheet, words from the editor lead there", async ({ browser }) => {
   const id = await newSermon("Hľadanie");
-  const opened = await openStudy(browser, baseURL, PHONE_390, `/ui/study?view=sermon&id=${id}`, null);
+  const opened = await openStudy(browser, app.baseURL, PHONE_390, `/ui/study?view=sermon&id=${id}`, null);
   const { page } = opened;
   await expect(role(page, "sermon-empty")).toBeVisible();
 
@@ -311,7 +294,7 @@ test("a search hit adds to the sermon picked in the sheet, words from the editor
 test("a text whose save fails stays on screen and the next try stores it", async ({ browser }) => {
   const id = await newSermon("Výpadok");
   await addVerse(id, 1, 1);
-  const opened = await openStudy(browser, baseURL, PHONE_390, `/ui/study?view=sermon&id=${id}`, null);
+  const opened = await openStudy(browser, app.baseURL, PHONE_390, `/ui/study?view=sermon&id=${id}`, null);
   const { page } = opened;
   await expect(role(page, "sermon-item")).toBeVisible();
   await startEditing(page);
@@ -335,7 +318,7 @@ test("a text whose save fails stays on screen and the next try stores it", async
 test("a text is stored even when the preacher leaves the sermon at once", async ({ browser }) => {
   const id = await newSermon("Odchod");
   await addVerse(id, 1, 1);
-  const opened = await openStudy(browser, baseURL, PHONE_390, `/ui/study?view=sermon&id=${id}`, null);
+  const opened = await openStudy(browser, app.baseURL, PHONE_390, `/ui/study?view=sermon&id=${id}`, null);
   const { page } = opened;
   await expect(role(page, "sermon-item")).toBeVisible();
 
@@ -350,7 +333,7 @@ test("a text is stored even when the preacher leaves the sermon at once", async 
 test("a save that failed waits for the preacher's return, on screen", async ({ browser }) => {
   const id = await newSermon("Návrat");
   await addVerse(id, 1, 1);
-  const opened = await openStudy(browser, baseURL, PHONE_390, `/ui/study?view=sermon&id=${id}`, null);
+  const opened = await openStudy(browser, app.baseURL, PHONE_390, `/ui/study?view=sermon&id=${id}`, null);
   const { page } = opened;
   await expect(role(page, "sermon-item")).toBeVisible();
   await startEditing(page);
@@ -375,7 +358,7 @@ test("a save that failed waits for the preacher's return, on screen", async ({ b
 test("a text typed during a slow structural write is saved after it", async ({ browser }) => {
   const id = await newSermon("Pomaly");
   await addVerse(id, 1, 1);
-  const opened = await openStudy(browser, baseURL, PHONE_390, `/ui/study?view=sermon&id=${id}`, null);
+  const opened = await openStudy(browser, app.baseURL, PHONE_390, `/ui/study?view=sermon&id=${id}`, null);
   const { page } = opened;
   await expect(role(page, "sermon-item")).toHaveCount(1);
 
@@ -402,7 +385,7 @@ test("a text typed during a slow structural write is saved after it", async ({ b
 test("an old answer never takes back a saved text", async ({ browser }) => {
   const id = await newSermon("Stará odpoveď");
   await addVerse(id, 1, 1);
-  const opened = await openStudy(browser, baseURL, PHONE_390, `/ui/study?view=sermon&id=${id}`, null);
+  const opened = await openStudy(browser, app.baseURL, PHONE_390, `/ui/study?view=sermon&id=${id}`, null);
   const { page } = opened;
   await expect(role(page, "sermon-item")).toBeVisible();
 
@@ -438,7 +421,7 @@ test("Späť after a delete shares the queue with typing on another card", async
   const id = await newSermon("Späť a ťuknutie");
   await addVerse(id, 1, 1);
   await addVerse(id, 2, 2);
-  const opened = await openStudy(browser, baseURL, PHONE_390, `/ui/study?view=sermon&id=${id}`, null);
+  const opened = await openStudy(browser, app.baseURL, PHONE_390, `/ui/study?view=sermon&id=${id}`, null);
   const { page } = opened;
   await expect(role(page, "sermon-item")).toHaveCount(2);
 
@@ -458,7 +441,7 @@ test("Späť after a delete shares the queue with typing on another card", async
 });
 
 test("a double tap creates one sermon and adds one verse", async ({ browser }) => {
-  const opened = await openStudy(browser, baseURL, PHONE_390, "/ui/study?view=sermons", null);
+  const opened = await openStudy(browser, app.baseURL, PHONE_390, "/ui/study?view=sermons", null);
   const { page } = opened;
   const writes: string[] = [];
   page.on("request", (request) => {
@@ -489,7 +472,7 @@ test("a double tap creates one sermon and adds one verse", async ({ browser }) =
   await written(/\/items$/, 1);
   await expect(role(page, "sermon-add-field")).toHaveValue("");
 
-  await page.goto(`${baseURL}/ui/study?view=search&q=viera&t=slk-seb`);
+  await page.goto(`${app.baseURL}/ui/study?view=search&q=viera&t=slk-seb`);
   await expect(role(page, "search-results")).toHaveAttribute("data-state", "ready");
   await role(page, "search-hit-add").first().tap();
   await addRow(page, id).dblclick();
@@ -503,7 +486,7 @@ test("an edit survives another device's write; a deleted item comes back with Sp
   const id = await newSermon("Dve zariadenia");
   await addVerse(id, 1, 1);
   await addVerse(id, 2, 2);
-  const opened = await openStudy(browser, baseURL, PHONE_390, `/ui/study?view=sermon&id=${id}`, null);
+  const opened = await openStudy(browser, app.baseURL, PHONE_390, `/ui/study?view=sermon&id=${id}`, null);
   const { page } = opened;
   await expect(role(page, "sermon-item")).toHaveCount(2);
 
@@ -538,7 +521,7 @@ test("an edit survives another device's write; a deleted item comes back with Sp
 
 test("Späť on an added verse reaches the open editor", async ({ browser }) => {
   const id = await newSermon("Späť v editore");
-  const opened = await openStudy(browser, baseURL, PHONE_390, undefined, undefined, async (page) => {
+  const opened = await openStudy(browser, app.baseURL, PHONE_390, undefined, undefined, async (page) => {
     await page.addInitScript((sermon) => {
       localStorage.setItem("presenter:study.activeSermon", JSON.stringify(sermon));
     }, id);
@@ -560,7 +543,7 @@ test("Späť on an added verse reaches the open editor", async ({ browser }) => 
 });
 
 test("a new sermon gets its date; a deleted one leaves the list and the device", async ({ browser }) => {
-  const opened = await openStudy(browser, baseURL, PHONE_390, "/ui/study?view=sermons", null);
+  const opened = await openStudy(browser, app.baseURL, PHONE_390, "/ui/study?view=sermons", null);
   const { page } = opened;
   await expect(role(page, "sermon-list")).toHaveAttribute("data-state", "ready");
   await role(page, "sermon-new-open").tap();
@@ -584,10 +567,10 @@ test("a new sermon gets its date; a deleted one leaves the list and the device",
 test("a sermon opened on its own leads back to the verses (owner, 2026-11-06)", async ({ browser }) => {
   // The reader was here before: Biblia must land on that place, not a default.
   const id = await newSermon("Späť k veršom");
-  const opened = await openStudy(browser, baseURL, PHONE_390);
+  const opened = await openStudy(browser, app.baseURL, PHONE_390);
   const { page } = opened;
   // A reopened tab: the history starts on the sermon, so ◀ has nowhere to go.
-  await page.goto(`${baseURL}/ui/study?view=sermon&id=${id}`);
+  await page.goto(`${app.baseURL}/ui/study?view=sermon&id=${id}`);
   await expect(role(page, "sermon-title")).toHaveText("Späť k veršom");
   await role(page, "study-menu").tap();
   await expect(role(page, "history-back")).toHaveAttribute("aria-disabled", "true");
@@ -608,7 +591,7 @@ test("a sermon opened on its own leads back to the verses (owner, 2026-11-06)", 
 
 test("Biblia opens a chapter in a browser that never read here", async ({ browser }) => {
   // No last place stored: the start route names no translation of its own.
-  const opened = await openStudy(browser, baseURL, PHONE_390, "/ui/study?view=sermons", null);
+  const opened = await openStudy(browser, app.baseURL, PHONE_390, "/ui/study?view=sermons", null);
   const { page } = opened;
   await expect(role(page, "sermon-list")).toHaveAttribute("data-state", "ready");
   await role(page, "study-bible").tap();

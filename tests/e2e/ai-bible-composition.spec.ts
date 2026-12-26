@@ -23,29 +23,11 @@
  */
 
 import { test, expect } from "@playwright/test";
-import {
-  deriveTestConfig,
-  refreshDevData,
-  startTestServer,
-  stopServer,
-  type ServerHandle,
-} from "./support";
-
-let serverHandle: ServerHandle | undefined;
-let baseURL: string;
+import { useTestServer } from "./support";
 
 test.describe.configure({ timeout: 120_000 });
 
-test.beforeAll(async ({}, testInfo) => {
-  const config = deriveTestConfig(testInfo);
-  baseURL = config.baseURL;
-  await refreshDevData(config.dbUrl);
-  serverHandle = await startTestServer(config.port, config.dbUrl);
-});
-
-test.afterAll(async () => {
-  await stopServer(serverHandle);
-});
+const app = useTestServer();
 
 test.describe("AI bible slide composition", () => {
   test("POST /ai/chat rejects empty message with 400", async ({ page }) => {
@@ -53,7 +35,7 @@ test.describe("AI bible slide composition", () => {
     // The actual composition path (LLM → create_bible_presentation items)
     // is covered by a Rust integration test because /ai/chat itself requires
     // a live authenticated AI backend that the test environment lacks.
-    const response = await page.request.post(`${baseURL}/ai/chat`, {
+    const response = await page.request.post(`${app.baseURL}/ai/chat`, {
       data: { message: "" },
     });
     expect(response.status()).toBe(400);
@@ -67,7 +49,7 @@ test.describe("AI bible slide composition", () => {
     // after the AI creates them. The in-memory state starts empty, so
     // we assert the shape is an array and contains zero or more items.
     const response = await page.request.get(
-      `${baseURL}/bible/presentations`,
+      `${app.baseURL}/bible/presentations`,
     );
     expect(response.ok()).toBe(true);
     const body = await response.json();

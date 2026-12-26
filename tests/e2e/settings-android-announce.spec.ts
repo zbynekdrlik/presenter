@@ -2,13 +2,7 @@ import { test, expect, type APIRequestContext, type Page } from '@playwright/tes
 import { randomUUID } from 'node:crypto';
 import { networkInterfaces } from 'node:os';
 import WebSocket from 'ws';
-import {
-  deriveTestConfig,
-  refreshDevData,
-  startTestServer,
-  stopServer,
-  type ServerHandle,
-} from './support';
+import { useTestServer } from './support';
 
 // #1062: a stage TV announces itself. Its page connects to /live/ws with its
 // persistent client id; the server learns the TV's real address from the
@@ -23,22 +17,9 @@ import {
 // "same TV after DHCP gave it a new lease" over the second (a node socket
 // whose source address is the second one).
 
-let serverHandle: ServerHandle | undefined;
-let baseURL: string;
-
 test.describe.configure({ timeout: 120_000 });
 
-test.beforeAll(async ({}, testInfo) => {
-  const config = deriveTestConfig(testInfo);
-  baseURL = config.baseURL;
-  await refreshDevData(config.dbUrl);
-  serverHandle = await startTestServer(config.port, config.dbUrl, config.oscPort);
-});
-
-test.afterAll(async () => {
-  await stopServer(serverHandle);
-  serverHandle = undefined;
-});
+const app = useTestServer();
 
 type DisplayDto = {
   id: string;
@@ -62,19 +43,19 @@ function lanAddresses(): string[] {
 }
 
 function urlOn(address: string, path: string): string {
-  const url = new URL(path, baseURL);
+  const url = new URL(path, app.baseURL);
   url.hostname = address;
   return url.toString();
 }
 
 async function display(request: APIRequestContext, id: string): Promise<DisplayDto | undefined> {
-  const response = await request.get(new URL('/integrations/android-stage/displays', baseURL).toString());
+  const response = await request.get(new URL('/integrations/android-stage/displays', app.baseURL).toString());
   expect(response.ok()).toBeTruthy();
   return ((await response.json()) as DisplayDto[]).find((d) => d.id === id);
 }
 
 async function connectedIds(request: APIRequestContext): Promise<string[]> {
-  const response = await request.get(new URL('/stage/connections', baseURL).toString());
+  const response = await request.get(new URL('/stage/connections', app.baseURL).toString());
   expect(response.ok()).toBeTruthy();
   const body = (await response.json()) as Array<{ id: string; status: string }>;
   return body.filter((c) => c.status !== 'disconnected').map((c) => c.id);
@@ -122,7 +103,7 @@ test('a bound stage display that comes back from a new address moves its Android
   const [oldAddress, newAddress] = addresses;
 
   const created = await page.request.post(
-    new URL('/integrations/android-stage/displays', baseURL).toString(),
+    new URL('/integrations/android-stage/displays', app.baseURL).toString(),
     { data: { label: `Announce ${Date.now()}`, host: oldAddress, port: 5555, isEnabled: false } },
   );
   expect(created.ok()).toBeTruthy();
@@ -159,7 +140,7 @@ test('a bound stage display that comes back from a new address moves its Android
   await closeSocket(intruder);
   await closeSocket(barrier);
 
-  await page.goto(new URL('/ui/settings', baseURL).toString());
+  await page.goto(new URL('/ui/settings', app.baseURL).toString());
   await page.waitForSelector('body[data-wasm-ready="true"]', { timeout: 30_000 });
   const row = page.locator(`[data-role="android-display-list"] li[data-id="${id}"]`);
   await expect(row).toContainText(oldAddress);
@@ -181,7 +162,7 @@ test('a bound stage display that comes back from a new address moves its Android
 
   // Audited as the display's own change, never an operator's: the binding + the move.
   const audit = await page.request.get(
-    new URL(`/integrations/audit?table=android_stage_display&settingId=${id}`, baseURL).toString(),
+    new URL(`/integrations/audit?table=android_stage_display&settingId=${id}`, app.baseURL).toString(),
   );
   expect(audit.ok()).toBeTruthy();
   const entries = (await audit.json()) as Array<{ source: string; actor: string }>;

@@ -8,40 +8,23 @@ import { test, expect, type Browser, type Page, type Request } from "@playwright
 import {
   assertMinTapTarget,
   attachConsoleErrorCollector,
-  deriveTestConfig,
   PHONE_390,
-  refreshDevData,
-  startTestServer,
-  stopServer,
-  type ServerHandle,
+  useTestServer,
 } from "./support";
 
 test.describe.configure({ timeout: 180_000, mode: "serial" });
 
-let serverHandle: ServerHandle | undefined;
-let baseURL = "";
-
-test.beforeAll(async ({}, testInfo) => {
-  const cfg = deriveTestConfig(testInfo);
-  baseURL = cfg.baseURL;
-  await refreshDevData(cfg.dbUrl);
-  serverHandle = await startTestServer(cfg.port, cfg.dbUrl, cfg.oscPort);
-});
+const app = useTestServer();
 
 test.beforeEach(async ({ request }) => {
-  const prefs = await request.put(new URL("/bible/preferences", baseURL).toString(), {
+  const prefs = await request.put(new URL("/bible/preferences", app.baseURL).toString(), {
     data: { mainTranslation: "slk-seb", characterLimit: 320 },
   });
   expect(prefs.ok()).toBeTruthy();
 });
 
-test.afterAll(async () => {
-  await stopServer(serverHandle);
-  serverHandle = undefined;
-});
-
 async function open(browser: Browser, profile: object, errors: string[]): Promise<Page> {
-  const context = await browser.newContext({ ...profile, baseURL });
+  const context = await browser.newContext({ ...profile, baseURL: app.baseURL });
   const page = await context.newPage();
   attachConsoleErrorCollector(page, errors);
   await page.goto("/ui/operator/bible");
@@ -109,7 +92,7 @@ test("phone: a verse another device showed arrives; a tap previews and only Zobr
   await assertMinTapTarget(chips(phone).first(), 44);
 
   // Another device's show reaches this phone without a reload, by the wall's event.
-  const trigger = await request.post(new URL("/bible/trigger", baseURL).toString(), {
+  const trigger = await request.post(new URL("/bible/trigger", app.baseURL).toString(), {
     // As Companion and the AI ask: the book's name, no code.
     data: { translation: "slk-seb", book: "Hebrejom", chapter: 12, verseStart: 1 },
   });
@@ -189,7 +172,7 @@ test("a tap on the chip of the verse being previewed goes back to its first part
   const first = await open(browser, PHONE_390, errors);
   await show(first, "mt 5 3-4", "Matúš 5:3-4 (SEB)");
   await first.context().close();
-  const short = await request.put(new URL("/bible/preferences", baseURL).toString(), {
+  const short = await request.put(new URL("/bible/preferences", app.baseURL).toString(), {
     data: { mainTranslation: "slk-seb", characterLimit: 40 },
   });
   expect(short.ok()).toBeTruthy();
@@ -238,7 +221,7 @@ test("a chip tapped during a show changes nothing: the show still moves on from 
 
 test("a chip tapped while the books load is a pick, not a missing verse", async ({ browser }) => {
   const errors: string[] = [];
-  const context = await browser.newContext({ ...PHONE_390, baseURL });
+  const context = await browser.newContext({ ...PHONE_390, baseURL: app.baseURL });
   const page = await context.newPage();
   attachConsoleErrorCollector(page, errors);
   let release = () => {};

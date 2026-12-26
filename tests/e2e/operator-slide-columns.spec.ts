@@ -8,30 +8,13 @@
 
 import { test, expect, type Browser, type Page } from "@playwright/test";
 import {
-  deriveTestConfig,
-  refreshDevData,
   selectPassage,
-  startTestServer,
-  stopServer,
-  type ServerHandle,
+  useTestServer,
 } from "./support";
 
 test.describe.configure({ timeout: 180_000 });
 
-let server: ServerHandle | undefined;
-let baseURL = "";
-
-test.beforeAll(async ({}, testInfo) => {
-  const cfg = deriveTestConfig(testInfo);
-  baseURL = cfg.baseURL;
-  await refreshDevData(cfg.dbUrl);
-  server = await startTestServer(cfg.port, cfg.dbUrl, cfg.oscPort);
-});
-
-test.afterAll(async () => {
-  await stopServer(server);
-  server = undefined;
-});
+const app = useTestServer();
 
 function collectConsoleMessages(page: Page): string[] {
   const messages: string[] = [];
@@ -47,7 +30,7 @@ function collectConsoleMessages(page: Page): string[] {
 }
 
 async function openOperator(page: Page, path = "/ui/operator"): Promise<void> {
-  await page.goto(new URL(path, baseURL).toString(), {
+  await page.goto(new URL(path, app.baseURL).toString(), {
     waitUntil: "domcontentloaded",
   });
   await page.waitForSelector('body[data-wasm-ready="true"]', {

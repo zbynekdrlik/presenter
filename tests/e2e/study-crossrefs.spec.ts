@@ -6,31 +6,14 @@
 import { test, expect, type Locator, type Page } from "@playwright/test";
 import {
   assertNoHorizontalOverflow,
-  deriveTestConfig,
   PHONE_390,
-  refreshDevData,
-  startTestServer,
-  stopServer,
-  type ServerHandle,
+  useTestServer,
 } from "./support";
 import { expectChapter, finish, openStudy, verse, openVerseSheet, verseNumber } from "./study-support";
 
 test.describe.configure({ timeout: 180_000 });
 
-let serverHandle: ServerHandle | undefined;
-let baseURL = "";
-
-test.beforeAll(async ({}, testInfo) => {
-  const cfg = deriveTestConfig(testInfo);
-  baseURL = cfg.baseURL;
-  await refreshDevData(cfg.dbUrl);
-  serverHandle = await startTestServer(cfg.port, cfg.dbUrl, cfg.oscPort);
-});
-
-test.afterAll(async () => {
-  await stopServer(serverHandle);
-  serverHandle = undefined;
-});
+const app = useTestServer();
 
 const JOHN_3 = "/ui/study?t=slk-seb&p=JHN.3";
 const items = (page: Page): Locator => page.locator('[data-role="crossref-item"]');
@@ -43,7 +26,7 @@ async function openReferences(page: Page, verse: number): Promise<void> {
 }
 
 test("Odkazy lists the ten most voted, Ďalšie the rest, and names its source", async ({ browser }) => {
-  const opened = await openStudy(browser, baseURL, PHONE_390, JOHN_3, "slk-seb:JHN.3");
+  const opened = await openStudy(browser, app.baseURL, PHONE_390, JOHN_3, "slk-seb:JHN.3");
   const { page } = opened;
   await openReferences(page, 16);
   await expect(page).toHaveURL(/v=16&s=odkazy/);
@@ -67,7 +50,7 @@ test("Odkazy lists the ten most voted, Ďalšie the rest, and names its source",
 });
 
 test("a reference opens its place, and Back returns to the verse", async ({ browser }) => {
-  const opened = await openStudy(browser, baseURL, PHONE_390, JOHN_3, "slk-seb:JHN.3");
+  const opened = await openStudy(browser, app.baseURL, PHONE_390, JOHN_3, "slk-seb:JHN.3");
   const { page } = opened;
   await openReferences(page, 16);
   const first = items(page).first();
@@ -95,7 +78,7 @@ test("a KJV-numbered reference opens where this translation numbers it (#1053)",
   // own text under its own numbers, never the KJV's.
   const opened = await openStudy(
     browser,
-    baseURL,
+    app.baseURL,
     PHONE_390,
     "/ui/study?t=slk-seb&p=ACT.2&v=17&s=odkazy",
     "slk-seb:ACT.2",
@@ -118,7 +101,7 @@ test("a titled psalm verse lists the references of the KJV verse behind the titl
   // SEB Ps 51:3 ("Bože, zmiluj sa") = KJV Ps 51:1, whose most voted reference is Acts 3:19.
   const opened = await openStudy(
     browser,
-    baseURL,
+    app.baseURL,
     PHONE_390,
     "/ui/study?t=slk-seb&p=PSA.51&v=3&s=odkazy",
     "slk-seb:PSA.51",
@@ -130,7 +113,7 @@ test("a titled psalm verse lists the references of the KJV verse behind the titl
 });
 
 test("a failed list says why and retries inline", async ({ browser }) => {
-  const opened = await openStudy(browser, baseURL, PHONE_390, JOHN_3, "slk-seb:JHN.3");
+  const opened = await openStudy(browser, app.baseURL, PHONE_390, JOHN_3, "slk-seb:JHN.3");
   const { page } = opened;
   let failed = false;
   await page.route(/\/bible\/study\/crossrefs\?/, async (route) => {
@@ -148,7 +131,7 @@ test("a failed list says why and retries inline", async ({ browser }) => {
 });
 
 test("Back from a reference in the same chapter scrolls to the verse", async ({ browser }) => {
-  const opened = await openStudy(browser, baseURL, PHONE_390, JOHN_3, "slk-seb:JHN.3");
+  const opened = await openStudy(browser, app.baseURL, PHONE_390, JOHN_3, "slk-seb:JHN.3");
   const { page } = opened;
   await openReferences(page, 2);
   const more = page.locator('[data-role="crossref-more"]');
@@ -163,14 +146,14 @@ test("Back from a reference in the same chapter scrolls to the verse", async ({ 
 });
 
 test("adding a reference leaves the list open for the next one", async ({ browser }) => {
-  const created = await fetch(`${baseURL}/bible/sermons`, {
+  const created = await fetch(`${app.baseURL}/bible/sermons`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ title: "Odkazy", serviceDate: "2030-06-02", defaultTranslation: "slk-seb" }),
   });
   expect(created.status).toBe(200);
   const id = ((await created.json()) as { id: string }).id;
-  const opened = await openStudy(browser, baseURL, PHONE_390, JOHN_3, "slk-seb:JHN.3", async (page) => {
+  const opened = await openStudy(browser, app.baseURL, PHONE_390, JOHN_3, "slk-seb:JHN.3", async (page) => {
     await page.addInitScript((sermon) => {
       localStorage.setItem("presenter:study.activeSermon", JSON.stringify(sermon));
     }, id);
@@ -184,7 +167,7 @@ test("adding a reference leaves the list open for the next one", async ({ browse
   await expect(page.locator('[data-role="add-to-sermon"]')).toHaveCount(0);
   await expect(items(page)).toHaveCount(10);
   await expect(page).toHaveURL(/s=odkazy/);
-  const sermon = (await (await fetch(`${baseURL}/bible/sermons/${id}`)).json()) as { items: unknown[] };
+  const sermon = (await (await fetch(`${app.baseURL}/bible/sermons/${id}`)).json()) as { items: unknown[] };
   expect(sermon.items).toHaveLength(1);
   await finish(opened);
 });

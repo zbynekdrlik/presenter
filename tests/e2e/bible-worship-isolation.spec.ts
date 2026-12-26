@@ -1,28 +1,9 @@
 import { test, expect } from "@playwright/test";
-import {
-  deriveTestConfig,
-  refreshDevData,
-  startTestServer,
-  stopServer,
-  type ServerHandle,
-} from "./support";
+import { useTestServer } from "./support";
 
 test.describe.configure({ timeout: 180_000 });
 
-let server: ServerHandle | undefined;
-let baseURL = "";
-
-test.beforeAll(async ({}, testInfo) => {
-  const cfg = deriveTestConfig(testInfo);
-  baseURL = cfg.baseURL;
-  await refreshDevData(cfg.dbUrl);
-  server = await startTestServer(cfg.port, cfg.dbUrl, cfg.oscPort);
-});
-
-test.afterAll(async () => {
-  await stopServer(server);
-  server = undefined;
-});
+const app = useTestServer();
 
 test("creating a Bible presentation does not add a Bible library to the worship library list", async ({
   request,
@@ -34,14 +15,14 @@ test("creating a Bible presentation does not add a Bible library to the worship 
 
   // Create a bible presentation via the dedicated bible API
   const createResp = await request.post(
-    new URL("/bible/presentations", baseURL).toString(),
+    new URL("/bible/presentations", app.baseURL).toString(),
     { data: { name: `Isolation Test ${Date.now()}` } },
   );
   expect(createResp.ok()).toBeTruthy();
 
   // Fetch the worship library summary
   const libsResp = await request.get(
-    new URL("/libraries/summary", baseURL).toString(),
+    new URL("/libraries/summary", app.baseURL).toString(),
   );
   expect(libsResp.ok()).toBeTruthy();
   const libs = (await libsResp.json()) as Array<{ name: string }>;
@@ -63,13 +44,13 @@ test("triggering a worship slide with non-empty stage text does not change /bibl
 
   // Snapshot /bible/active before any worship action
   const beforeResp = await request.get(
-    new URL("/bible/active", baseURL).toString(),
+    new URL("/bible/active", app.baseURL).toString(),
   );
   const beforeBody = beforeResp.ok() ? await beforeResp.json() : null;
 
   // Create a worship library
   const libResp = await request.post(
-    new URL("/libraries", baseURL).toString(),
+    new URL("/libraries", app.baseURL).toString(),
     { data: { name: `_Bible Isolation Test ${Date.now()}` } },
   );
   expect(libResp.ok()).toBeTruthy();
@@ -79,7 +60,7 @@ test("triggering a worship slide with non-empty stage text does not change /bibl
   // text. The `stage` field used to trigger a spurious BibleUpdate in the
   // broadcasting layer that was deleted in Task 7.
   const presResp = await request.post(
-    new URL(`/libraries/${lib.id}/presentations`, baseURL).toString(),
+    new URL(`/libraries/${lib.id}/presentations`, app.baseURL).toString(),
     {
       data: {
         name: "Stage Text Trigger Test",
@@ -103,7 +84,7 @@ test("triggering a worship slide with non-empty stage text does not change /bibl
 
   // Trigger the slide via /stage/state — same path the operator UI uses
   const triggerResp = await request.post(
-    new URL("/stage/state", baseURL).toString(),
+    new URL("/stage/state", app.baseURL).toString(),
     {
       data: {
         presentationId,
@@ -116,7 +97,7 @@ test("triggering a worship slide with non-empty stage text does not change /bibl
 
   // After the worship trigger, /bible/active should be unchanged
   const afterResp = await request.get(
-    new URL("/bible/active", baseURL).toString(),
+    new URL("/bible/active", app.baseURL).toString(),
   );
   const afterBody = afterResp.ok() ? await afterResp.json() : null;
 

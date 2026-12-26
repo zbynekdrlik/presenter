@@ -1,11 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
 import {
   attachConsoleErrorCollector,
-  deriveTestConfig,
-  refreshDevData,
-  startTestServer,
-  stopServer,
-  type ServerHandle,
+  useTestServer,
 } from "./support";
 
 // #738 regression: the /ui/stream editor property panel could not be scrolled
@@ -18,36 +14,23 @@ import {
 // REAL wheel scroll (not Playwright's programmatic scrollIntoView, which works
 // even on an overflow:hidden root) so it genuinely fails on the bug.
 
-let serverHandle: ServerHandle | undefined;
-let baseURL: string;
-
 type ElementDef = { id: number; props: Record<string, any> & { kind: string } };
 type SceneDef = { id: number; name: string; kind: string; elements: ElementDef[] };
 type OutputDef = { scenes: SceneDef[] };
 
 test.describe.configure({ timeout: 180_000 });
 
-test.beforeAll(async ({}, testInfo) => {
-  const config = deriveTestConfig(testInfo);
-  baseURL = config.baseURL;
-  await refreshDevData(config.dbUrl);
-  serverHandle = await startTestServer(config.port, config.dbUrl, config.oscPort);
-});
-
-test.afterAll(async () => {
-  await stopServer(serverHandle);
-  serverHandle = undefined;
-});
+const app = useTestServer();
 
 async function openEditor(page: Page) {
-  await page.goto(`${baseURL}/ui/stream`);
+  await page.goto(`${app.baseURL}/ui/stream`);
   await page.waitForSelector('body[data-wasm-ready="true"]', { timeout: 30_000 });
   await page.waitForSelector('[data-role="stream-editor"]', { timeout: 30_000 });
 }
 
 async function getDef(page: Page): Promise<OutputDef> {
   const res = await page.request.get(
-    new URL("/stream/api/outputs/stream/def", baseURL).toString(),
+    new URL("/stream/api/outputs/stream/def", app.baseURL).toString(),
     { timeout: 30_000 },
   );
   expect(res.ok()).toBeTruthy();

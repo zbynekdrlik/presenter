@@ -8,30 +8,13 @@ import {
   assertMinTapTarget,
   assertNoHorizontalOverflow,
   attachConsoleErrorCollector,
-  deriveTestConfig,
   PHONE_390,
-  refreshDevData,
-  startTestServer,
-  stopServer,
-  type ServerHandle,
+  useTestServer,
 } from "./support";
 
 test.describe.configure({ timeout: 180_000 });
 
-let serverHandle: ServerHandle | undefined;
-let baseURL = "";
-
-test.beforeAll(async ({}, testInfo) => {
-  const cfg = deriveTestConfig(testInfo);
-  baseURL = cfg.baseURL;
-  await refreshDevData(cfg.dbUrl);
-  serverHandle = await startTestServer(cfg.port, cfg.dbUrl, cfg.oscPort);
-});
-
-test.afterAll(async () => {
-  await stopServer(serverHandle);
-  serverHandle = undefined;
-});
+const app = useTestServer();
 
 const role = (page: Page, name: string) => page.locator(`[data-role="${name}"]`);
 
@@ -40,7 +23,7 @@ type Slide = { id: string; mainText: string; mainReference: string };
 type Detail = { id: string; revision: number; items: Item[]; slides: Slide[] };
 
 const json = async <T>(path: string, method = "GET", body?: unknown): Promise<T> => {
-  const response = await fetch(`${baseURL}${path}`, {
+  const response = await fetch(`${app.baseURL}${path}`, {
     method,
     headers: body === undefined ? {} : { "content-type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
@@ -88,13 +71,13 @@ async function cutFirstWord(id: string, item: Item) {
 const removeSermons = async () => {
   const today = await json<Detail[]>("/bible/sermons/today");
   for (const { id } of today) {
-    expect((await fetch(`${baseURL}/bible/sermons/${id}`, { method: "DELETE" })).status).toBe(204);
+    expect((await fetch(`${app.baseURL}/bible/sermons/${id}`, { method: "DELETE" })).status).toBe(204);
   }
 };
 
 test.beforeEach(async () => {
   await removeSermons();
-  const prefs = await fetch(`${baseURL}/bible/preferences`, {
+  const prefs = await fetch(`${app.baseURL}/bible/preferences`, {
     method: "PUT",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ mainTranslation: "slk-seb", characterLimit: 320 }),
@@ -103,7 +86,7 @@ test.beforeEach(async () => {
 });
 
 async function openOperator(browser: Browser, viewport = PHONE_390) {
-  const context = await browser.newContext({ ...viewport, baseURL });
+  const context = await browser.newContext({ ...viewport, baseURL: app.baseURL });
   const page = await context.newPage();
   const errors: string[] = [];
   attachConsoleErrorCollector(page, errors);
@@ -203,7 +186,7 @@ test("a sermon deleted while it is picked leaves nothing to show", async ({ brow
   const { context, page, errors } = await openOperator(browser);
   await role(page, "console-prepared-row").click();
   await expect(role(page, "bible-console")).toHaveAttribute("data-preview-ready", "true");
-  expect((await fetch(`${baseURL}/bible/sermons/${id}`, { method: "DELETE" })).status).toBe(204);
+  expect((await fetch(`${app.baseURL}/bible/sermons/${id}`, { method: "DELETE" })).status).toBe(204);
   await expect(role(page, "console-prepared")).toHaveCount(0);
   await expect(role(page, "console-show")).toBeDisabled();
   expect(errors).toEqual([]);
@@ -211,7 +194,7 @@ test("a sermon deleted while it is picked leaves nothing to show", async ({ brow
 });
 
 test("a today's-sermons read cut off by a reload leaves no warning in the console", async ({ browser }) => {
-  const context = await browser.newContext({ ...PHONE_390, baseURL });
+  const context = await browser.newContext({ ...PHONE_390, baseURL: app.baseURL });
   const page = await context.newPage();
   const errors: string[] = [];
   attachConsoleErrorCollector(page, errors);
@@ -248,13 +231,13 @@ test("the Prepared tab shows a sermon read-only and a card still plays it", asyn
   await expect.poll(async () => JSON.stringify(await onWall())).toContain(stored.slides[0].mainText.slice(0, 30));
   expect(errors).toEqual([]);
   await context.close();
-  expect((await fetch(`${baseURL}/bible/sermons/${id}`, { method: "DELETE" })).status).toBe(204);
+  expect((await fetch(`${app.baseURL}/bible/sermons/${id}`, { method: "DELETE" })).status).toBe(204);
 });
 
 test("the tablet opens on today's sermon and redraws a later cut", async ({ browser }) => {
   await json("/bible/presentations", "POST", { name: "0 prvá podľa mena" });
   const id = await sermon("Dnešná", [1]);
-  const context = await browser.newContext({ viewport: { width: 1024, height: 768 }, baseURL });
+  const context = await browser.newContext({ viewport: { width: 1024, height: 768 }, baseURL: app.baseURL });
   const page = await context.newPage();
   const errors: string[] = [];
   attachConsoleErrorCollector(page, errors);
@@ -271,7 +254,7 @@ test("the tablet opens on today's sermon and redraws a later cut", async ({ brow
 
 test("a hung sermon read leaves the tablet's list usable", async ({ browser }) => {
   const { id } = await json<{ id: string }>("/bible/presentations", "POST", { name: "Bez kázne" });
-  const context = await browser.newContext({ viewport: { width: 1024, height: 768 }, baseURL });
+  const context = await browser.newContext({ viewport: { width: 1024, height: 768 }, baseURL: app.baseURL });
   const page = await context.newPage();
   const errors: string[] = [];
   attachConsoleErrorCollector(page, errors);

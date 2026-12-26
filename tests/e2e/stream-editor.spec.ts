@@ -3,20 +3,13 @@ import {
   assertVersionLabel,
   attachConsoleErrorCollector,
   attachEditorConsoleCollector,
-  deriveTestConfig,
-  refreshDevData,
-  startTestServer,
-  stopServer,
-  type ServerHandle,
+  useTestServer,
 } from "./support";
 
 // Operator editor page for stream graphics (#713, epic #718). The default
 // output `stream` is seeded by the migration, so the page loads with zero
 // scenes on a fresh DB. All scene names in this file are globally unique
 // (case-insensitive uniqueness is enforced per output by the server).
-
-let serverHandle: ServerHandle | undefined;
-let baseURL: string;
 
 const sel = {
   page: '[data-role="stream-editor-page"]',
@@ -57,27 +50,17 @@ type OutputDef = {
 
 test.describe.configure({ timeout: 180_000 });
 
-test.beforeAll(async ({}, testInfo) => {
-  const config = deriveTestConfig(testInfo);
-  baseURL = config.baseURL;
-  await refreshDevData(config.dbUrl);
-  serverHandle = await startTestServer(config.port, config.dbUrl, config.oscPort);
-});
-
-test.afterAll(async () => {
-  await stopServer(serverHandle);
-  serverHandle = undefined;
-});
+const app = useTestServer();
 
 async function openEditor(page: Page) {
-  await page.goto(`${baseURL}/ui/stream`);
+  await page.goto(`${app.baseURL}/ui/stream`);
   await page.waitForSelector('body[data-wasm-ready="true"]', { timeout: 30_000 });
   await page.waitForSelector(sel.body, { timeout: 30_000 });
 }
 
 async function getDef(page: Page): Promise<OutputDef> {
   const res = await page.request.get(
-    new URL("/stream/api/outputs/stream/def", baseURL).toString(),
+    new URL("/stream/api/outputs/stream/def", app.baseURL).toString(),
     { timeout: 30_000 },
   );
   expect(res.ok()).toBeTruthy();
@@ -122,7 +105,7 @@ test("create, rename, reorder, activate, overlay-toggle and delete scenes", asyn
   await openEditor(page);
 
   // Version label present + correct (dashboard-version mandate).
-  await assertVersionLabel(page, baseURL);
+  await assertVersionLabel(page, app.baseURL);
 
   // --- Create two base scenes and one overlay scene ---
   const alpha = await addScene(page, "SE_BaseAlpha", "base");
@@ -226,7 +209,7 @@ test("a second operator context reflects activation live", async ({
 
   // Seed a base scene via the API so both contexts load it identically.
   const createRes = await pageA.request.post(
-    new URL("/stream/api/outputs/stream/scenes", baseURL).toString(),
+    new URL("/stream/api/outputs/stream/scenes", app.baseURL).toString(),
     { data: { name: "SE_LiveBase", kind: "base" }, timeout: 30_000 },
   );
   expect(createRes.ok()).toBeTruthy();
@@ -414,7 +397,7 @@ test("a config change reflects live in a second editor context", async ({
 
   // Seed a base scene both contexts can open.
   const createRes = await pageA.request.post(
-    new URL("/stream/api/outputs/stream/scenes", baseURL).toString(),
+    new URL("/stream/api/outputs/stream/scenes", app.baseURL).toString(),
     { data: { name: "SE_LiveElems", kind: "base" }, timeout: 30_000 },
   );
   expect(createRes.ok()).toBeTruthy();
@@ -492,7 +475,7 @@ async function createSceneApi(
   kind: "base" | "overlay",
 ): Promise<number> {
   const res = await page.request.post(
-    new URL("/stream/api/outputs/stream/scenes", baseURL).toString(),
+    new URL("/stream/api/outputs/stream/scenes", app.baseURL).toString(),
     { data: { name, kind } },
   );
   expect(res.ok(), `create scene ${name} -> ${res.status()}`).toBeTruthy();
@@ -501,7 +484,7 @@ async function createSceneApi(
 
 async function activateBaseApi(page: Page, sceneId: number): Promise<void> {
   const res = await page.request.put(
-    new URL("/stream/api/outputs/stream/active-scene", baseURL).toString(),
+    new URL("/stream/api/outputs/stream/active-scene", app.baseURL).toString(),
     { data: { sceneId } },
   );
   expect(res.ok(), `activate base -> ${res.status()}`).toBeTruthy();
@@ -509,7 +492,7 @@ async function activateBaseApi(page: Page, sceneId: number): Promise<void> {
 
 async function setOverlayApi(page: Page, sceneId: number, active: boolean): Promise<void> {
   const res = await page.request.put(
-    new URL(`/stream/api/outputs/stream/overlays/${sceneId}`, baseURL).toString(),
+    new URL(`/stream/api/outputs/stream/overlays/${sceneId}`, app.baseURL).toString(),
     { data: { active } },
   );
   expect(res.ok(), `set overlay -> ${res.status()}`).toBeTruthy();
@@ -556,7 +539,7 @@ test("kind transitions: base OFF (cut) + overlay 800ms via UI reach def and outp
   await activateBaseApi(page, baseId);
   await setOverlayApi(page, overlayId, true);
 
-  await page.goto(`${baseURL}/stream/stream`);
+  await page.goto(`${app.baseURL}/stream/stream`);
   await page.waitForSelector('body[data-wasm-ready="true"]', { timeout: 30_000 });
   await page.waitForSelector('[data-role="stream-canvas"]', { timeout: 10_000 });
 
@@ -631,7 +614,7 @@ test("color element: create below a verse, reorder behind, background-color + op
   // Activate the base scene so the output page renders its elements.
   await activateBaseApi(page, Number(scene));
 
-  await page.goto(`${baseURL}/stream/stream`);
+  await page.goto(`${app.baseURL}/stream/stream`);
   await page.waitForSelector('body[data-wasm-ready="true"]', { timeout: 30_000 });
   await page.waitForSelector('[data-role="stream-canvas"]', { timeout: 10_000 });
 

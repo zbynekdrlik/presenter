@@ -10,31 +10,14 @@ import { test, expect, type BrowserContextOptions, type Locator, type Page } fro
 import {
   assertMinTapTarget,
   assertNoHorizontalOverflow,
-  deriveTestConfig,
   PHONE_390,
-  refreshDevData,
-  startTestServer,
-  stopServer,
-  type ServerHandle,
+  useTestServer,
 } from "./support";
 import { expectChapter, field, finish, openStudy } from "./study-support";
 
 test.describe.configure({ timeout: 180_000 });
 
-let serverHandle: ServerHandle | undefined;
-let baseURL = "";
-
-test.beforeAll(async ({}, testInfo) => {
-  const cfg = deriveTestConfig(testInfo);
-  baseURL = cfg.baseURL;
-  await refreshDevData(cfg.dbUrl);
-  serverHandle = await startTestServer(cfg.port, cfg.dbUrl, cfg.oscPort);
-});
-
-test.afterAll(async () => {
-  await stopServer(serverHandle);
-  serverHandle = undefined;
-});
+const app = useTestServer();
 
 const DESKTOP: BrowserContextOptions = { viewport: { width: 1280, height: 900 } };
 
@@ -59,7 +42,7 @@ for (const [name, profile, touch] of PROFILES) {
   test(`${name}: the header is the place, Biblia | Kázne, Záložky and ☰ — nothing else`, async ({
     browser,
   }) => {
-    const opened = await openStudy(browser, baseURL, profile);
+    const opened = await openStudy(browser, app.baseURL, profile);
     const { page } = opened;
     const roles = await page
       .locator(".study-head [data-role]")
@@ -96,7 +79,7 @@ for (const [name, profile, touch] of PROFILES) {
   });
 
   test(`${name}: ☰ opens the menu with its three groups and ✕ closes it`, async ({ browser }) => {
-    const opened = await openStudy(browser, baseURL, profile);
+    const opened = await openStudy(browser, app.baseURL, profile);
     const { page } = opened;
     await openMenu(page);
     const sheet = menu(page);
@@ -140,7 +123,7 @@ for (const [name, profile, touch] of PROFILES) {
   });
 
   test(`${name}: the text size steps with A− and A+ and stays on this device`, async ({ browser }) => {
-    const opened = await openStudy(browser, baseURL, profile);
+    const opened = await openStudy(browser, app.baseURL, profile);
     const { page } = opened;
     const text = page.locator(".study-verse__text").first();
     const size = () => text.evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
@@ -168,7 +151,7 @@ for (const [name, profile, touch] of PROFILES) {
   test(`${name}: Späť, Dopredu, the nearest places and Celá história walk the history`, async ({
     browser,
   }) => {
-    const opened = await openStudy(browser, baseURL, profile);
+    const opened = await openStudy(browser, app.baseURL, profile);
     const { page } = opened;
     await press(role(page, "study-next-chapter"));
     await expectChapter(page, "slk-seb:HEB.12");
@@ -217,7 +200,7 @@ for (const [name, profile, touch] of PROFILES) {
   test(`${name}: the system Back closes the menu, and no place ever reopens it`, async ({
     browser,
   }) => {
-    const opened = await openStudy(browser, baseURL, profile);
+    const opened = await openStudy(browser, app.baseURL, profile);
     const { page } = opened;
     await press(role(page, "study-next-chapter"));
     await expectChapter(page, "slk-seb:HEB.12");
@@ -254,7 +237,7 @@ for (const [name, profile, touch] of PROFILES) {
   });
 
   test(`${name}: a menu from a link closes in place and its place stays a row`, async ({ browser }) => {
-    const opened = await openStudy(browser, baseURL, profile, "/ui/study?t=slk-seb&p=HEB.11&s=menu");
+    const opened = await openStudy(browser, app.baseURL, profile, "/ui/study?t=slk-seb&p=HEB.11&s=menu");
     const { page } = opened;
     await expect(menu(page)).toBeVisible();
     await press(role(page, "study-menu"));
@@ -273,7 +256,7 @@ for (const [name, profile, touch] of PROFILES) {
   test(`${name}: Preklady and Čítanie nahlas open their sheets, Kázne and Biblia switch`, async ({
     browser,
   }) => {
-    const opened = await openStudy(browser, baseURL, profile);
+    const opened = await openStudy(browser, app.baseURL, profile);
     const { page } = opened;
     await openMenu(page);
     await press(role(page, "study-menu-translations"));

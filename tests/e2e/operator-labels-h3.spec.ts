@@ -20,29 +20,13 @@
 import { test, expect, type Page } from "@playwright/test";
 import {
   attachConsoleErrorCollector,
-  deriveTestConfig,
   openView,
-  refreshDevData,
-  startTestServer,
-  stopServer,
-  type ServerHandle,
+  useTestServer,
 } from "./support";
-
-let serverHandle: ServerHandle | undefined;
-let baseURL: string;
 
 test.describe.configure({ timeout: 180_000 });
 
-test.beforeAll(async ({}, testInfo) => {
-  const config = deriveTestConfig(testInfo);
-  baseURL = config.baseURL;
-  await refreshDevData(config.dbUrl);
-  serverHandle = await startTestServer(config.port, config.dbUrl);
-});
-
-test.afterAll(async () => {
-  await stopServer(serverHandle);
-});
+const app = useTestServer();
 
 const VIEWPORTS = [
   { width: 1280, height: 720 },
@@ -100,7 +84,7 @@ const DATA = [
 
 async function openOperator(page: Page, viewport: { width: number; height: number }) {
   await page.setViewportSize(viewport);
-  await page.goto(`${baseURL}/ui/operator`);
+  await page.goto(`${app.baseURL}/ui/operator`);
   await page.waitForSelector('body[data-wasm-ready="true"]', { state: "attached" });
   await expect(page.locator("body")).toHaveAttribute("data-shell", "desktop");
 }

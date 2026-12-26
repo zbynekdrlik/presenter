@@ -10,33 +10,16 @@ import { test, expect } from "@playwright/test";
 import {
   assertMinTapTarget,
   assertNoHorizontalOverflow,
-  deriveTestConfig,
   PHONE_360,
   PHONE_390,
-  refreshDevData,
-  startTestServer,
-  stopServer,
-  type ServerHandle,
+  useTestServer,
 } from "./support";
 import { expectChapter, favourite, finish, openStudy } from "./study-support";
 import { EXTRA_TRANSLATIONS, routeExtraTranslations } from "./extra-translations";
 
 test.describe.configure({ timeout: 180_000 });
 
-let serverHandle: ServerHandle | undefined;
-let baseURL = "";
-
-test.beforeAll(async ({}, testInfo) => {
-  const cfg = deriveTestConfig(testInfo);
-  baseURL = cfg.baseURL;
-  await refreshDevData(cfg.dbUrl);
-  serverHandle = await startTestServer(cfg.port, cfg.dbUrl, cfg.oscPort);
-});
-
-test.afterAll(async () => {
-  await stopServer(serverHandle);
-  serverHandle = undefined;
-});
+const app = useTestServer();
 
 /** CI's six translations + the four SNV has beyond them. */
 const INSTALLED = 6 + EXTRA_TRANSLATIONS.length;
@@ -50,7 +33,7 @@ for (const [name, profile] of [
   }) => {
     const opened = await openStudy(
       browser,
-      baseURL,
+      app.baseURL,
       profile,
       "/ui/study?t=slk-seb&p=HEB.11",
       "slk-seb:HEB.11",
@@ -124,7 +107,7 @@ for (const [name, profile] of [
 test("compare's column picker lists every installed translation", async ({ browser }) => {
   const opened = await openStudy(
     browser,
-    baseURL,
+    app.baseURL,
     { viewport: { width: 1024, height: 768 } },
     "/ui/study?view=compare&t=slk-seb&p=HEB.11.1&tt=slk-seb,eng-kjv",
     null,
@@ -141,7 +124,7 @@ test("compare's column picker lists every installed translation", async ({ brows
 });
 
 test("a wider screen keeps the five favourites beside ▾", async ({ browser }) => {
-  const opened = await openStudy(browser, baseURL, { viewport: { width: 1024, height: 768 } });
+  const opened = await openStudy(browser, app.baseURL, { viewport: { width: 1024, height: 768 } });
   const { page } = opened;
   await expect(page.locator('[data-role="study-fav"]')).toHaveText(["SEB", "ROH", "SEVP", "KJV", "NLT"]);
   await expect(page.locator('[data-role="study-translations-open"]')).toBeVisible();

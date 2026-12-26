@@ -19,32 +19,14 @@
  */
 
 import { test, expect, type Page, type Route } from "@playwright/test";
-import {
-  deriveTestConfig,
-  refreshDevData,
-  startTestServer,
-  stopServer,
-  type ServerHandle,
-} from "./support";
-
-let serverHandle: ServerHandle | undefined;
-let baseURL: string;
+import { useTestServer } from "./support";
 
 const WASM_ROUTE = /\/ui-pkg\/presenter-ui-[^/]*_bg\.wasm/;
 const ATTEMPTS_KEY = "presenter.bootAttempts";
 
 test.describe.configure({ timeout: 180_000 });
 
-test.beforeAll(async ({}, testInfo) => {
-  const config = deriveTestConfig(testInfo);
-  baseURL = config.baseURL;
-  await refreshDevData(config.dbUrl);
-  serverHandle = await startTestServer(config.port, config.dbUrl);
-});
-
-test.afterAll(async () => {
-  await stopServer(serverHandle);
-});
+const app = useTestServer();
 
 /** Console errors/warnings + page errors, grouped by main-frame page load. */
 type LoadLog = { url: string; messages: string[] };
@@ -84,7 +66,7 @@ test.describe("Boot guard: a failed UI start recovers by itself (#990)", () => {
     });
 
     const started = Date.now();
-    await page.goto(`${baseURL}/stage`);
+    await page.goto(`${app.baseURL}/stage`);
     // The rejected loader is caught at once: 5 s back-off + a normal start,
     // well before the 20 s ready timeout could have done it.
     await page.waitForSelector('body[data-wasm-ready="true"]', { timeout: 15_000 });
@@ -130,7 +112,7 @@ test.describe("Boot guard: a failed UI start recovers by itself (#990)", () => {
     });
 
     try {
-      await page.goto(`${baseURL}/stage`, { waitUntil: "commit" });
+      await page.goto(`${app.baseURL}/stage`, { waitUntil: "commit" });
       // 20 s ready timeout + 5 s back-off + a normal start.
       await page.waitForSelector('body[data-wasm-ready="true"]', { timeout: 60_000 });
     } finally {
@@ -160,7 +142,7 @@ test.describe("Boot guard: a failed UI start recovers by itself (#990)", () => {
       await route.continue().catch(() => undefined);
     });
 
-    await page.goto(`${baseURL}/stage`, { waitUntil: "commit" });
+    await page.goto(`${app.baseURL}/stage`, { waitUntil: "commit" });
     // 20 s deadline + 5 s back-off + a 25 s download under the 40 s deadline.
     await page.waitForSelector('body[data-wasm-ready="true"]', { timeout: 90_000 });
 
@@ -176,7 +158,7 @@ test.describe("Boot guard: a failed UI start recovers by itself (#990)", () => {
 
   test("a normal start logs nothing and leaves no attempt count", async ({ page }) => {
     const loads = recordConsolePerLoad(page);
-    await page.goto(`${baseURL}/ui/operator`);
+    await page.goto(`${app.baseURL}/ui/operator`);
     await page.waitForSelector('body[data-wasm-ready="true"]', { timeout: 30_000 });
     await expect(page.locator('[data-role="library-list"]')).toBeVisible();
     expect(await readAttempts(page)).toBeNull();

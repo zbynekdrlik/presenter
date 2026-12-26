@@ -19,30 +19,13 @@
 import { test, expect, type Page } from "@playwright/test";
 import {
   attachConsoleErrorCollector,
-  deriveTestConfig,
   headerMenu,
-  refreshDevData,
-  startTestServer,
-  stopServer,
-  type ServerHandle,
+  useTestServer,
 } from "./support";
-
-let serverHandle: ServerHandle | undefined;
-let baseURL: string;
 
 test.describe.configure({ timeout: 180_000 });
 
-test.beforeAll(async ({}, testInfo) => {
-  const config = deriveTestConfig(testInfo);
-  baseURL = config.baseURL;
-  await refreshDevData(config.dbUrl);
-  serverHandle = await startTestServer(config.port, config.dbUrl);
-});
-
-test.afterAll(async () => {
-  await stopServer(serverHandle);
-  serverHandle = undefined;
-});
+const app = useTestServer();
 
 /** Mock the backend-agnostic `/ai/status` payload (well-formed 200). */
 async function mockAiStatus(
@@ -67,7 +50,7 @@ test("mounted once in the Pripojenia menu, never next to Stage Output; AI up = g
   attachConsoleErrorCollector(page, consoleMessages);
   await mockAiStatus(page, { connected: true });
 
-  await page.goto(new URL("/ui/operator", baseURL).toString());
+  await page.goto(new URL("/ui/operator", app.baseURL).toString());
   await page.waitForLoadState("networkidle");
 
   // #875 H1: the chips are the Pripojenia menu's list (one copy, one poll).
@@ -95,7 +78,7 @@ test("connected shows the ok state and links to the AI panel", async ({ page }) 
   attachConsoleErrorCollector(page, consoleMessages);
   await mockAiStatus(page, { connected: true });
 
-  await page.goto(new URL("/ui/operator", baseURL).toString());
+  await page.goto(new URL("/ui/operator", app.baseURL).toString());
   await page.waitForLoadState("networkidle");
 
   const chip = page.locator('[data-role="ai-status-chip"]');
@@ -123,7 +106,7 @@ test("a failed last call (fold window) shows the yellow last-call-failed state w
     error: "posledné AI volanie zlyhalo: Workspace daily budget exceeded",
   });
 
-  await page.goto(new URL("/ui/operator", baseURL).toString());
+  await page.goto(new URL("/ui/operator", app.baseURL).toString());
   await page.waitForLoadState("networkidle");
 
   const chip = page.locator('[data-role="ai-status-chip"]');
@@ -139,7 +122,7 @@ test("clicking the chip navigates straight to the AI panel", async ({ page }) =>
   attachConsoleErrorCollector(page, consoleMessages);
   await mockAiStatus(page, { connected: false, error: "AI backend unreachable" });
 
-  await page.goto(new URL("/ui/operator", baseURL).toString());
+  await page.goto(new URL("/ui/operator", app.baseURL).toString());
   await page.waitForLoadState("networkidle");
 
   const chip = page.locator('[data-role="ai-status-chip"]');
@@ -177,7 +160,7 @@ test("a failed poll shows the neutral checking state, never a false failure clai
   // `Err(ApiError::Deserialize(..))`, handled identically — with a clean console.
   await mockAiStatus(page, { connected: true });
 
-  await page.goto(new URL("/ui/operator", baseURL).toString());
+  await page.goto(new URL("/ui/operator", app.baseURL).toString());
   await page.waitForLoadState("networkidle");
 
   const chip = page.locator('[data-role="ai-status-chip"]');

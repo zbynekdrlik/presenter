@@ -20,8 +20,7 @@ import { resolvePrebuiltCommand } from "./prebuilt-binary";
 // REQUIRED real-frame NDI→WebRTC tests (the regression guards for the
 // "connected but black screen" bugs: #336, #372, #373).
 //
-// Unlike the capability-gated tests in ndi-webrtc.spec.ts, these tests do NOT
-// skip — they assert that actual H264 frames decode in a real browser. They are
+// These tests do NOT skip — they assert that actual H264 frames decode in a real browser. They are
 // driven by the `e2e-ndi` self-hosted CI lane, which:
 //   1. Starts the synthetic NDI sender (`ndi_test_sender`, publishes
 //      "<host> (PRESENTER-TEST)") BEFORE Playwright runs, and
@@ -558,7 +557,7 @@ test("stage remounts NDI video and resumes decoding after deactivate→reactivat
     ).toBe(true);
 
     // Errors only: the deactivate phase legitimately emits watchdog/reconnect
-    // console WARNINGS by design (same convention as ndi-webrtc-recovery).
+    // console WARNINGS by design.
     const consoleErrors: string[] = [];
     page.on("console", (msg) => {
       if (msg.type() === "error") consoleErrors.push(msg.text());
@@ -629,6 +628,172 @@ test("stage remounts NDI video and resumes decoding after deactivate→reactivat
       consoleErrors,
       `browser console must have zero errors, got: ${consoleErrors.join("; ")}`,
     ).toEqual([]);
+  } finally {
+    await cleanupSource(request, src.id);
+  }
+});
+
+// ── Two stage displays on one source: the church's normal state. Both play
+// through ONE encoder (#336), and a display that is opened again (a TV switched
+// off and on) plays again: the state of the fan-out used to drift between
+// visits, so the first visit worked and the second stayed black.
+test("two stage displays play through one encoder, also when opened again (synthetic source) @video-codec @synthetic-ndi", async ({
+  browser,
+  request,
+}) => {
+  const synthetic = await discoverSyntheticSource(request);
+  expect(
+    synthetic,
+    "synthetic NDI source '(PRESENTER-TEST)' must be on the network — start ndi_test_sender",
+  ).toBeTruthy();
+  const src = await createAndActivateSource(
+    request,
+    synthetic!.name,
+    "Synthetic-E2E-Two-Displays",
+  );
+  try {
+    await waitForPipelineStreaming(request, src.id);
+    const layout = await request.post(
+      new URL("/stage/layout", baseURL).toString(),
+      { data: { code: "ndi-fullscreen" } },
+    );
+    expect(layout.ok()).toBe(true);
+
+    for (const visit of ["first", "second", "third"]) {
+      const contexts = await Promise.all([
+        browser.newContext(),
+        browser.newContext(),
+      ]);
+      const pages = await Promise.all(contexts.map((c) => c.newPage()));
+      const errors = pages.map((page) => collectConsoleErrors(page));
+      await Promise.all(
+        pages.map(async (page) => {
+          await page.goto(new URL("/stage", baseURL).toString());
+          await page.waitForSelector('body[data-layout-code="ndi-fullscreen"]', {
+            timeout: 30_000,
+          });
+          const video = page.locator('video[data-role="ndi-video"]');
+          await expect(video).toHaveAttribute("data-source-id", src.id);
+          await expect
+            .poll(
+              () =>
+                video.evaluate(
+                  (v: HTMLVideoElement) =>
+                    v.getVideoPlaybackQuality().totalVideoFrames,
+                ),
+              {
+                timeout: 30_000,
+                message: `${visit} visit: a display never presented a frame`,
+              },
+            )
+            .toBeGreaterThan(0);
+          await expect(page.locator(".stage-ndi__overlay")).toHaveCount(0);
+        }),
+      );
+
+      const snapshot = await request.get(
+        new URL(`/ndi/snapshot/${src.id}`, baseURL).toString(),
+      );
+      const { encoderCount, consumerCount } = await snapshot.json();
+      expect(
+        { encoderCount, consumerCount },
+        `${visit} visit: one encoder for both displays`,
+      ).toEqual({ encoderCount: 1, consumerCount: 2 });
+      expect(errors.flat(), "the consoles must stay clean").toEqual([]);
+
+      // A page that is left says goodbye. (A closed browser may not get to it;
+      // the server then waits a minute before it lets go.)
+      await Promise.all(pages.map((page) => page.goto("about:blank")));
+      await expect
+        .poll(
+          async () => {
+            const now = await request.get(
+              new URL(`/ndi/snapshot/${src.id}`, baseURL).toString(),
+            );
+            return (await now.json()).consumerCount;
+          },
+          { timeout: 30_000, message: `${visit} visit: the displays left` },
+        )
+        .toBe(0);
+      await Promise.all(contexts.map((c) => c.close()));
+    }
+  } finally {
+    await cleanupSource(request, src.id);
+  }
+});
+
+/** Frames that the page's own picture showed during the next second. */
+async function framesInASecond(page: Page): Promise<number> {
+  return page.evaluate(async () => {
+    const shown = () =>
+      document
+        .querySelector<HTMLVideoElement>('video[data-role="ndi-video"]')
+        ?.getVideoPlaybackQuality().totalVideoFrames ?? 0;
+    const before = shown();
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    return shown() - before;
+  });
+}
+
+// The usual way back: the pipeline ends once (the source had an error), the
+// server builds it again and the display goes on by itself. Only when that
+// fails for a minute does the page reload itself (the next test).
+test("stage goes on playing after the pipeline ended once, without a reload (synthetic source) @video-codec @synthetic-ndi", async ({
+  page,
+  request,
+}) => {
+  const synthetic = await discoverSyntheticSource(request);
+  expect(
+    synthetic,
+    "synthetic NDI source '(PRESENTER-TEST)' must be on the network — start ndi_test_sender",
+  ).toBeTruthy();
+  const src = await createAndActivateSource(
+    request,
+    synthetic!.name,
+    "Synthetic-E2E-Pipeline-Ended",
+  );
+  try {
+    await waitForPipelineStreaming(request, src.id);
+    const layout = await request.post(
+      new URL("/stage/layout", baseURL).toString(),
+      { data: { code: "ndi-fullscreen" } },
+    );
+    expect(layout.ok()).toBe(true);
+    let loads = 0;
+    page.on("load", () => {
+      loads += 1;
+    });
+    await page.goto(new URL("/stage", baseURL).toString());
+    await page.waitForSelector('body[data-layout-code="ndi-fullscreen"]', {
+      timeout: 30_000,
+    });
+    await expect
+      .poll(() => framesInASecond(page), {
+        timeout: 30_000,
+        message: "the display never played",
+      })
+      .toBeGreaterThan(15);
+
+    const kill = await request.post(
+      new URL(`/test/ndi/kill-pipeline/${src.id}`, baseURL).toString(),
+    );
+    expect(kill.status(), await kill.text()).toBe(204);
+    // The picture really stops, or the next wait would prove nothing.
+    await expect
+      .poll(() => framesInASecond(page), {
+        timeout: 10_000,
+        intervals: [0],
+        message: "the picture did not stop after the pipeline ended",
+      })
+      .toBe(0);
+    await expect
+      .poll(() => framesInASecond(page), {
+        timeout: 20_000,
+        intervals: [0],
+        message: "the picture did not come back by itself",
+      })
+      .toBeGreaterThan(15);
+    expect(loads, "the page must not reload for this").toBe(1);
   } finally {
     await cleanupSource(request, src.id);
   }
@@ -753,11 +918,7 @@ test("stage performs LAST-RESORT page reload after prolonged video stall (synthe
       firstKill.status() === 404 &&
       (await firstKill.text()).includes("Not Found")
     ) {
-      test.skip(
-        true,
-        "binary built without `test-helpers` feature; the kill route is absent",
-      );
-      return;
+      throw new Error("binary built without `test-helpers` feature; the kill route is absent");
     }
     expect(firstKill.status(), "kill endpoint must return 204").toBe(204);
 

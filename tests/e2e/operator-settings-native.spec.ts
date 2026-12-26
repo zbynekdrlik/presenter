@@ -1,12 +1,8 @@
 import { test, expect, type Page } from "@playwright/test";
 import {
   attachConsoleErrorCollector,
-  deriveTestConfig,
-  refreshDevData,
-  startTestServer,
-  stopServer,
-  type ServerHandle,
   openView,
+  useTestServer,
 } from "./support";
 
 // #462: the operator embedded its Settings view via `<iframe src="/ui/settings">`.
@@ -25,29 +21,12 @@ import {
 // These tests guard the architecture decision: the iframe must never return,
 // the settings content must live in the operator document, and it must scroll.
 
-let serverHandle: ServerHandle | undefined;
-let baseURL: string;
-
 test.describe.configure({ timeout: 180_000 });
 
-test.beforeAll(async ({}, testInfo) => {
-  const config = deriveTestConfig(testInfo);
-  baseURL = config.baseURL;
-  await refreshDevData(config.dbUrl);
-  serverHandle = await startTestServer(
-    config.port,
-    config.dbUrl,
-    config.oscPort,
-  );
-});
-
-test.afterAll(async () => {
-  await stopServer(serverHandle);
-  serverHandle = undefined;
-});
+const app = useTestServer();
 
 async function gotoOperatorSettings(page: Page): Promise<void> {
-  await page.goto(new URL("/ui/operator/settings", baseURL).toString());
+  await page.goto(new URL("/ui/operator/settings", app.baseURL).toString());
   await page.waitForSelector('body[data-wasm-ready="true"]', {
     timeout: 30_000,
   });
@@ -175,7 +154,7 @@ test("operator Settings costs no request until it opens, then stays mounted", as
     if (settingsOnly.test(path)) asked.push(path);
   });
 
-  await page.goto(new URL("/ui/operator/bible", baseURL).toString());
+  await page.goto(new URL("/ui/operator/bible", app.baseURL).toString());
   await page.waitForSelector('body[data-wasm-ready="true"]', { timeout: 30_000 });
   await expect(page.locator('[data-role="bible-console"]')).toHaveAttribute(
     "data-books-translation",
@@ -225,7 +204,7 @@ test("standalone /ui/settings keeps its own header and scrolls", async ({
 }) => {
   const errors: string[] = [];
   attachConsoleErrorCollector(page, errors);
-  await page.goto(new URL("/ui/settings", baseURL).toString());
+  await page.goto(new URL("/ui/settings", app.baseURL).toString());
   await page.waitForSelector('body[data-wasm-ready="true"]', {
     timeout: 30_000,
   });

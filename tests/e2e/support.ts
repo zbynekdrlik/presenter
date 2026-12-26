@@ -2,11 +2,21 @@ import { spawn, type ChildProcess } from "child_process";
 import { createHash } from "crypto";
 import dgram from "dgram";
 import { once } from "events";
+import {
+  constants,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  renameSync,
+  rmSync,
+  statSync,
+} from "fs";
 import http from "http";
 import path from "path";
 import type { AddressInfo } from "net";
 import type { TestInfo } from "@playwright/test";
-import { expect, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { resolvePrebuiltCommand } from "./prebuilt-binary";
 
 /**
@@ -59,10 +69,6 @@ export function headerMenu(page: Page, id: "pages" | "screens" | "connections") 
  * Subscribe to console events on `page` and append error/warning messages to
  * `errors`. Pass the array to `expect(errors).toEqual([])` at the end of the
  * test to assert a clean browser console.
- *
- * Mirrors the inline pattern used across NDI specs (e.g. ndi-webrtc.spec.ts)
- * but extracted here so concurrent-context tests (ndi-webrtc-fanout.spec.ts)
- * don't have to duplicate the setup.
  */
 export function attachConsoleErrorCollector(page: Page, errors: string[]): void {
   page.on("console", (msg) => {
@@ -99,90 +105,6 @@ export function attachEditorConsoleCollector(page: Page, errors: string[]): void
   page.on("pageerror", (err) => {
     errors.push(`[pageerror] ${err.message}\n${err.stack ?? "no stack"}`);
   });
-}
-
-/**
- * Poll `<video data-role="ndi-video">` (or another `selector`) until
- * `videoWidth > 0` AND `readyState >= HAVE_CURRENT_DATA (2)`. Polls every
- * 100 ms for up to 12 s (120 iterations) — chosen to match the existing
- * "NdiVideo videoWidth resolves above zero" test in ndi-webrtc.spec.ts but
- * with extra headroom for a second concurrent consumer.
- *
- * Throws if the element is not found or the video never reaches a playable
- * state within the timeout.
- */
-export async function waitForVideoReady(
-  page: Page,
-  selector: string,
-): Promise<void> {
-  const ok = await page.locator(selector).evaluate(
-    async (el: HTMLVideoElement) => {
-      for (let i = 0; i < 120; i++) {
-        if (el.videoWidth > 0 && el.readyState >= 2) return true;
-        await new Promise((r) => setTimeout(r, 100));
-      }
-      return el.videoWidth > 0 && el.readyState >= 2;
-    },
-  );
-  expect(
-    ok,
-    `${selector}: videoWidth never exceeded 0 within 12s (readyState < HAVE_CURRENT_DATA)`,
-  ).toBe(true);
-}
-
-/**
- * Discover available NDI sources via `/ndi/sources`, pick the first one, and
- * activate it as a video source row so it has a UUID that the WHEP endpoint
- * accepts. Returns the activated video-source UUID, or `null` if no NDI
- * source is discoverable on this runner (caller should `test.skip()`).
- *
- * Mirrors the inline pattern used by ndi-webrtc.spec.ts and
- * ndi-webrtc-recovery.spec.ts — extracted here so the fanout test can reuse
- * it without duplication.
- *
- * NOTE: callers that need a full `activate` (pipeline ready) should call
- * `POST /integrations/video-sources/:id/activate` themselves after this
- * returns. This helper only creates the DB row (POST /integrations/video-sources)
- * without activating, because the fanout test activates as part of its own
- * flow to avoid races between deactivate/create/activate.
- */
-export async function activateFirstNdiSource(server: {
-  baseUrl: string;
-}): Promise<string | null> {
-  // Discover sources from the live NDI manager.
-  let discovered: Array<{ name: string }>;
-  try {
-    const resp = await fetch(`${server.baseUrl}/ndi/sources`);
-    if (!resp.ok) return null;
-    const body = await resp.json();
-    if (!Array.isArray(body) || body.length === 0) return null;
-    discovered = body as Array<{ name: string }>;
-  } catch {
-    return null;
-  }
-
-  const ndiName = discovered[0].name;
-
-  // Create a video_source row for this NDI broadcaster.
-  const createResp = await fetch(
-    `${server.baseUrl}/integrations/video-sources`,
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ label: "fanout-test", ndiName }),
-    },
-  );
-  if (!createResp.ok) return null;
-  const src = (await createResp.json()) as { id: string };
-
-  // Activate so the pipeline starts.
-  const activateResp = await fetch(
-    `${server.baseUrl}/integrations/video-sources/${src.id}/activate`,
-    { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" },
-  );
-  if (!activateResp.ok) return null;
-
-  return src.id;
 }
 
 export const REPO_ROOT = process.cwd();
@@ -342,20 +264,20 @@ const DEFAULT_LIBRARY_ROOT =
   process.env.PRESENTER_LIBRARY_ROOT ??
   path.join(REPO_ROOT, "data", "libraries");
 
-export async function refreshDevData(
-  dbUrl: string,
-  root = DEFAULT_LIBRARY_ROOT,
-) {
-  // KJV is public domain and lives in the repo; SEB / Roháček / SEVP / Milosť
-  // are licence-restricted and come from the private repo
-  // zbynekdrlik/presenter-bibles, checked out into the gitignored
-  // data/bibles-private/ (CI: the "Check out the private Bible modules" step;
-  // local: `git clone git@github.com:zbynekdrlik/presenter-bibles
-  // data/bibles-private`). A missing module fails the import loudly (#859).
+/**
+ * Fill a database with the songs and Bibles of the repository. KJV is public
+ * domain and lives in the repo; SEB / Roháček / SEVP / Milosť are
+ * licence-restricted and come from the private repo
+ * zbynekdrlik/presenter-bibles, checked out into the gitignored
+ * data/bibles-private/ (CI: the "Check out the private Bible modules" step;
+ * local: `git clone git@github.com:zbynekdrlik/presenter-bibles
+ * data/bibles-private`). A missing module fails the import loudly (#859).
+ */
+async function importInto(dbUrl: string): Promise<void> {
   const bibleDir = path.join(REPO_ROOT, "data", "bibles");
   const privateBibleDir = path.join(REPO_ROOT, "data", "bibles-private");
   await runShell(
-    `PRESENTER_DB_URL=${dbUrl} ./scripts/dev/refresh-dev-data.sh "${root}"`,
+    `PRESENTER_DB_URL=${dbUrl} ./scripts/dev/refresh-dev-data.sh "${DEFAULT_LIBRARY_ROOT}"`,
     {
       PRESENTER_DB_URL: dbUrl,
       PRESENTER_BIBLE_KJV: path.join(bibleDir, "kjv.usfm.zip"),
@@ -371,6 +293,66 @@ export async function refreshDevData(
       ),
     },
   );
+}
+
+/** What the import depends on: a change of any of it needs a new import. */
+function importInputs(): string[] {
+  const files = ["import_propresenter", "ingest_bibles"].flatMap((bin) =>
+    ["release", "debug"].map((profile) => path.join(REPO_ROOT, "target", profile, bin)),
+  );
+  for (const dir of [
+    DEFAULT_LIBRARY_ROOT,
+    path.join(REPO_ROOT, "data", "bibles"),
+    path.join(REPO_ROOT, "data", "bibles-private"),
+    path.join(REPO_ROOT, "data", "study"),
+    // An importer older than its sources is refused by the import (#559), so a
+    // change of them must get that far.
+    ...["importer", "persistence", "migration", "core"].map((crate) =>
+      path.join(REPO_ROOT, "crates", `presenter-${crate}`, "src"),
+    ),
+  ]) {
+    if (!existsSync(dir)) continue;
+    const names = readdirSync(dir, { recursive: true, encoding: "utf8" });
+    files.push(...names.sort().map((name) => path.join(dir, name)));
+  }
+  return files;
+}
+
+/**
+ * The imported database, made once and kept for every spec (#1142). When each
+ * file imported for itself, that took about 40 % of the browser tests' time.
+ */
+async function importedDatabase(): Promise<string> {
+  const key = createHash("sha1");
+  for (const file of importInputs()) {
+    if (!existsSync(file)) continue;
+    const { mtimeMs, size } = statSync(file);
+    key.update(`${file} ${mtimeMs} ${size}\n`);
+  }
+  const dir = path.join(REPO_ROOT, "var", "tmp");
+  const ready = path.join(dir, `imported_${key.digest("hex").slice(0, 12)}.db`);
+  if (existsSync(ready)) return ready;
+
+  const making = `${ready}.${process.pid}`;
+  await importInto(`sqlite://${making}`);
+  for (const name of readdirSync(dir)) {
+    if (/^imported_[0-9a-f]+\.db$/.test(name)) rmSync(path.join(dir, name));
+  }
+  // The importer closed the database, so nothing waits in a write-ahead log.
+  if (existsSync(`${making}-wal`)) {
+    throw new Error(`the import left a write-ahead log behind: ${making}-wal`);
+  }
+  renameSync(making, ready);
+  return ready;
+}
+
+/** Give a test its own copy of the imported songs and Bibles. */
+export async function refreshDevData(dbUrl: string): Promise<void> {
+  const file = dbUrl.replace(/^sqlite:\/\//, "").replace(/\?.*$/, "");
+  const imported = await importedDatabase();
+  mkdirSync(path.dirname(file), { recursive: true });
+  for (const old of [file, `${file}-shm`, `${file}-wal`]) rmSync(old, { force: true });
+  copyFileSync(imported, file, constants.COPYFILE_FICLONE);
 }
 
 async function waitForServerReady(baseURL: string, timeoutMs = 240_000) {
@@ -524,6 +506,37 @@ export async function stopServer(handle?: ServerHandle) {
   if (!handle) return;
   handle.process.kill("SIGTERM");
   await once(handle.process, "exit");
+}
+
+export interface TestServer {
+  baseURL: string;
+  dbUrl: string;
+  port: number;
+  oscPort: number;
+}
+
+/**
+ * One server with its own copy of the songs and Bibles for all tests of the
+ * calling file. The addresses are known once the tests run, so read them from
+ * the returned object inside a test: `app.baseURL`.
+ */
+export function useTestServer(): TestServer {
+  const app: TestServer = { baseURL: "", dbUrl: "", port: 0, oscPort: 0 };
+  let server: ServerHandle | undefined;
+
+  test.beforeAll(async ({}, testInfo) => {
+    const { baseURL, dbUrl, port, oscPort } = deriveTestConfig(testInfo);
+    Object.assign(app, { baseURL, dbUrl, port, oscPort });
+    await refreshDevData(dbUrl);
+    server = await startTestServer(port, dbUrl, oscPort);
+  });
+
+  test.afterAll(async () => {
+    await stopServer(server);
+    server = undefined;
+  });
+
+  return app;
 }
 
 export async function startMockResolume(): Promise<MockResolumeHandle> {

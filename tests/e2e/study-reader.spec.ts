@@ -8,14 +8,10 @@ import {
   assertMinFontSize,
   assertMinTapTarget,
   assertNoHorizontalOverflow,
-  deriveTestConfig,
   PHONE_360,
   PHONE_390,
   PHONE_LANDSCAPE,
-  refreshDevData,
-  startTestServer,
-  stopServer,
-  type ServerHandle,
+  useTestServer,
 } from "./support";
 import {
   chapter,
@@ -43,26 +39,13 @@ interface UsageRead {
   rows: { page: string; shell: string; role: string; count: number }[];
 }
 
-let serverHandle: ServerHandle | undefined;
-let baseURL = "";
-
-test.beforeAll(async ({}, testInfo) => {
-  const cfg = deriveTestConfig(testInfo);
-  baseURL = cfg.baseURL;
-  await refreshDevData(cfg.dbUrl);
-  serverHandle = await startTestServer(cfg.port, cfg.dbUrl, cfg.oscPort);
-});
-
-test.afterAll(async () => {
-  await stopServer(serverHandle);
-  serverHandle = undefined;
-});
+const app = useTestServer();
 
 const nextChapter = '[data-role="study-next-chapter"]';
 const previousChapter = '[data-role="study-prev-chapter"]';
 
 test("a first visit opens John 1 in the first favourite and fixes the URL", async ({ browser }) => {
-  const opened = await openStudy(browser, baseURL, PHONE_390, "/ui/study", "slk-seb:JHN.1");
+  const opened = await openStudy(browser, app.baseURL, PHONE_390, "/ui/study", "slk-seb:JHN.1");
   const { page } = opened;
   await expect(page).toHaveURL(/\/ui\/study\?t=slk-seb&p=JHN\.1$/);
   await expect(favourite(page, "slk-seb")).toHaveAttribute("aria-pressed", "true");
@@ -71,7 +54,7 @@ test("a first visit opens John 1 in the first favourite and fixes the URL", asyn
 });
 
 test("one tap switches the translation at the same place, and Back returns", async ({ browser }) => {
-  const opened = await openStudy(browser, baseURL, PHONE_390);
+  const opened = await openStudy(browser, app.baseURL, PHONE_390);
   const { page } = opened;
   await expect(page.locator('[data-role="study-place"]')).toHaveText("Hebrejom 11");
   await expect(verse(page, 1)).toContainText("Viera");
@@ -91,7 +74,7 @@ test("one tap switches the translation at the same place, and Back returns", asy
 });
 
 test("a switch keeps the verse being read at the top", async ({ browser }) => {
-  const opened = await openStudy(browser, baseURL, PHONE_390);
+  const opened = await openStudy(browser, app.baseURL, PHONE_390);
   const { page } = opened;
   await scrollToVerse(page, 20);
   await favourite(page, "eng-kjv").tap();
@@ -104,7 +87,7 @@ test("a switch keeps the verse being read at the top", async ({ browser }) => {
 test("switching back and forth keeps the same verse at the top (owner, 2026-11-06)", async ({ browser }) => {
   // Every switch used to step one verse back: the verse ending at the landing
   // line by a fraction of a pixel counted as the one being read.
-  const opened = await openStudy(browser, baseURL, PHONE_390);
+  const opened = await openStudy(browser, app.baseURL, PHONE_390);
   const { page } = opened;
   await scrollToVerse(page, 20);
   for (const code of ["slk-roh", "eng-kjv", "slk-seb", "slk-roh", "slk-seb", "eng-kjv", "slk-seb"]) {
@@ -117,7 +100,7 @@ test("switching back and forth keeps the same verse at the top (owner, 2026-11-0
 });
 
 test("a short tap on a verse number selects, a long press opens the sheet (#1035)", async ({ browser }) => {
-  const opened = await openStudy(browser, baseURL, PHONE_390);
+  const opened = await openStudy(browser, app.baseURL, PHONE_390);
   const { page } = opened;
   const sheet = page.locator('[data-role="verse-actions"]');
   await verseNumber(page, 3).tap();
@@ -139,7 +122,7 @@ test("a short tap on a verse number selects, a long press opens the sheet (#1035
 });
 
 test("a tap on a verse's text highlights it, a second tap lets go, no sheet", async ({ browser }) => {
-  const opened = await openStudy(browser, baseURL, PHONE_390);
+  const opened = await openStudy(browser, app.baseURL, PHONE_390);
   const { page } = opened;
   const text = (n: number) => verse(page, n).locator(".study-verse__text");
   await text(3).tap();
@@ -162,7 +145,7 @@ test("a tap on a verse's text highlights it, a second tap lets go, no sheet", as
 });
 
 test("the highlighted verse stays where it was on screen across a switch", async ({ browser }) => {
-  const opened = await openStudy(browser, baseURL, PHONE_390);
+  const opened = await openStudy(browser, app.baseURL, PHONE_390);
   const { page } = opened;
   await scrollToVerse(page, 18);
   const text = verse(page, 20).locator(".study-verse__text");
@@ -180,7 +163,7 @@ test("the highlighted verse stays where it was on screen across a switch", async
 });
 
 test("with Čísla on a tap on a KJV word highlights its verse and opens the word", async ({ browser }) => {
-  const opened = await openStudy(browser, baseURL, PHONE_390, "/ui/study?t=eng-kjv&p=HEB.11", "eng-kjv:HEB.11");
+  const opened = await openStudy(browser, app.baseURL, PHONE_390, "/ui/study?t=eng-kjv&p=HEB.11", "eng-kjv:HEB.11");
   const { page } = opened;
   await page.locator('[data-role="study-numbers"]').tap();
   await verse(page, 1).locator('[data-role="study-word"]').first().tap();
@@ -194,7 +177,7 @@ test("with Čísla on a tap on a KJV word highlights its verse and opens the wor
 
 test("with Čísla off a word is plain text: a tap only highlights its verse (#913)", async ({ browser }) => {
   // Owner, 2026-11-07: the entry opening with the numbers off "je to veľmi znervózňujúce".
-  const opened = await openStudy(browser, baseURL, PHONE_390, "/ui/study?t=eng-kjv&p=HEB.11", "eng-kjv:HEB.11");
+  const opened = await openStudy(browser, app.baseURL, PHONE_390, "/ui/study?t=eng-kjv&p=HEB.11", "eng-kjv:HEB.11");
   const { page } = opened;
   const word = verse(page, 1).locator('[data-role="study-word"]').first();
   await expect(page.locator('[data-role="study-numbers"]')).toHaveAttribute("aria-pressed", "false");
@@ -212,7 +195,7 @@ test("with Čísla off a word is plain text: a tap only highlights its verse (#9
 });
 
 test("the header always names the chapter on screen (#913)", async ({ browser }) => {
-  const opened = await openStudy(browser, baseURL, PHONE_390);
+  const opened = await openStudy(browser, app.baseURL, PHONE_390);
   const { page } = opened;
   const place = page.locator('[data-role="study-place"]');
   await expect(place).toHaveText("Hebrejom 11");
@@ -238,7 +221,7 @@ for (const [name, profile] of [
   ["390", PHONE_390],
 ] as const) {
   test(`${name} px: a long book keeps its chapter, the field and chips share a row (#913)`, async ({ browser }) => {
-    const opened = await openStudy(browser, baseURL, profile, "/ui/study?t=slk-seb&p=REV.22", "slk-seb:REV.22");
+    const opened = await openStudy(browser, app.baseURL, profile, "/ui/study?t=slk-seb&p=REV.22", "slk-seb:REV.22");
     const { page } = opened;
     // The chapter number never gives way to a long book name.
     const chapterNumber = await page.locator(".study-head__chapter").boundingBox();
@@ -277,7 +260,7 @@ for (const [name, profile] of [
 }
 
 test("the bar turns chapters over book boundaries, with a URL for each", async ({ browser }) => {
-  const opened = await openStudy(browser, baseURL, PHONE_390, "/ui/study?t=slk-seb&p=MAT.27", "slk-seb:MAT.27");
+  const opened = await openStudy(browser, app.baseURL, PHONE_390, "/ui/study?t=slk-seb&p=MAT.27", "slk-seb:MAT.27");
   const { page } = opened;
   const bar = page.locator(nextChapter);
   await expect(bar).toContainText("kap. 28");
@@ -302,7 +285,7 @@ test("the bar turns chapters over book boundaries, with a URL for each", async (
 });
 
 test("the Bible has two ends", async ({ browser }) => {
-  const opened = await openStudy(browser, baseURL, PHONE_390, "/ui/study?t=slk-seb&p=GEN.1", "slk-seb:GEN.1");
+  const opened = await openStudy(browser, app.baseURL, PHONE_390, "/ui/study?t=slk-seb&p=GEN.1", "slk-seb:GEN.1");
   const { page } = opened;
   await expect(page.locator(previousChapter)).toBeDisabled();
   await expect(page.locator(nextChapter)).toBeEnabled();
@@ -315,7 +298,7 @@ test("the Bible has two ends", async ({ browser }) => {
 });
 
 test("a chapter on its way leaves the text in place and only the newest lands", async ({ browser }) => {
-  const opened = await openStudy(browser, baseURL, PHONE_390);
+  const opened = await openStudy(browser, app.baseURL, PHONE_390);
   const { page } = opened;
   let release: () => void = () => undefined;
   const held = new Promise<void>((resolve) => (release = resolve));
@@ -342,7 +325,7 @@ test("a chapter on its way leaves the text in place and only the newest lands", 
 });
 
 test("a quick second translation wins over a slow first one", async ({ browser }) => {
-  const opened = await openStudy(browser, baseURL, PHONE_390);
+  const opened = await openStudy(browser, app.baseURL, PHONE_390);
   const { page } = opened;
   let release: () => void = () => undefined;
   const held = new Promise<void>((resolve) => (release = resolve));
@@ -367,7 +350,7 @@ test("a quick second translation wins over a slow first one", async ({ browser }
 });
 
 test("a verse number does nothing while another chapter is on its way", async ({ browser }) => {
-  const opened = await openStudy(browser, baseURL, PHONE_390);
+  const opened = await openStudy(browser, app.baseURL, PHONE_390);
   const { page } = opened;
   const answer = page.waitForResponse(CHAPTER_READ);
   const release = await gateRoute(page, CHAPTER_READ);
@@ -394,7 +377,7 @@ test("failed books say so, the bar stays neutral and a reference never becomes a
 }) => {
   let failing = true;
   const searches: string[] = [];
-  const opened = await openStudy(browser, baseURL, PHONE_390, undefined, undefined, async (page) => {
+  const opened = await openStudy(browser, app.baseURL, PHONE_390, undefined, undefined, async (page) => {
     await page.route("**/bible/books**", async (route) => {
       if (!failing) return route.fallback();
       await route.fulfill({ status: 200, contentType: "application/json", body: "not-json" });
@@ -431,7 +414,7 @@ test("failed books say so, the bar stays neutral and a reference never becomes a
 });
 
 test("a failed chapter shows why and retries inline", async ({ browser }) => {
-  const opened = await openStudy(browser, baseURL, PHONE_390);
+  const opened = await openStudy(browser, app.baseURL, PHONE_390);
   const { page } = opened;
   let failed = false;
   await page.route(CHAPTER_READ, async (route) => {
@@ -451,7 +434,7 @@ test("a failed chapter shows why and retries inline", async ({ browser }) => {
 
 test("an unreachable NLT says so inline, the other chips stay", async ({ browser }) => {
   // support.ts points the NLT at a dead loopback: the server's real 503.
-  const opened = await openStudy(browser, baseURL, PHONE_390);
+  const opened = await openStudy(browser, app.baseURL, PHONE_390);
   const { page } = opened;
   await pickTranslation(page, "eng-nlt");
   const card = page.locator('[data-role="study-chapter-error"]');
@@ -472,7 +455,7 @@ test("an unreachable NLT says so inline, the other chips stay", async ({ browser
 });
 
 test("a gospels-only translation says what it holds", async ({ browser }) => {
-  const opened = await openStudy(browser, baseURL, PHONE_390, "/ui/study?t=slk-mil&p=HEB.11", null);
+  const opened = await openStudy(browser, app.baseURL, PHONE_390, "/ui/study?t=slk-mil&p=HEB.11", null);
   const { page } = opened;
   await expect(page.locator('[data-role="study-missing"]')).toHaveText(
     "Tento preklad obsahuje len evanjeliá",
@@ -487,7 +470,7 @@ for (const [name, profile] of [
   ["landscape", PHONE_LANDSCAPE],
 ] as const) {
   test(`the reader fits a phone: ${name}`, async ({ browser }) => {
-    const opened = await openStudy(browser, baseURL, profile);
+    const opened = await openStudy(browser, app.baseURL, profile);
     const { page } = opened;
     await assertNoHorizontalOverflow(page);
     await assertMinFontSize(field(page), 16);
@@ -510,7 +493,7 @@ for (const [name, profile] of [
 }
 
 test("a tablet in portrait keeps one column, wider", async ({ browser }) => {
-  const opened = await openStudy(browser, baseURL, {
+  const opened = await openStudy(browser, app.baseURL, {
     viewport: { width: 820, height: 1180 },
     hasTouch: true,
   });
@@ -523,7 +506,7 @@ test("a tablet in portrait keeps one column, wider", async ({ browser }) => {
 });
 
 test("a wide screen keeps the text column at 720 px and docks a sheet beside it", async ({ browser }) => {
-  const opened = await openStudy(browser, baseURL, { viewport: { width: 1280, height: 800 } });
+  const opened = await openStudy(browser, app.baseURL, { viewport: { width: 1280, height: 800 } });
   const { page } = opened;
   await assertNoHorizontalOverflow(page);
   await openVerseSheet(page, 1);
@@ -539,7 +522,7 @@ test("a wide screen keeps the text column at 720 px and docks a sheet beside it"
 });
 
 test("the page installs as its own app and its worker caches nothing", async ({ browser }) => {
-  const opened = await openStudy(browser, baseURL, PHONE_390);
+  const opened = await openStudy(browser, app.baseURL, PHONE_390);
   const { page } = opened;
   await expect(page.locator('link[rel="manifest"]')).toHaveAttribute(
     "href",
@@ -580,7 +563,7 @@ test("the page installs as its own app and its worker caches nothing", async ({ 
 });
 
 test("the home page opens the study page", async ({ browser }) => {
-  const opened = await openStudy(browser, baseURL, { viewport: { width: 1280, height: 800 } }, "/ui/study", null);
+  const opened = await openStudy(browser, app.baseURL, { viewport: { width: 1280, height: 800 } }, "/ui/study", null);
   const { page } = opened;
   await page.goto("/");
   await page.locator('a[href="/ui/study"]').click();
@@ -590,7 +573,7 @@ test("the home page opens the study page", async ({ browser }) => {
 });
 
 test("a switch during a load leaves that load's landing alone", async ({ browser }) => {
-  const opened = await openStudy(browser, baseURL, PHONE_390);
+  const opened = await openStudy(browser, app.baseURL, PHONE_390);
   const { page } = opened;
   await scrollToVerse(page, 20);
   const release = await gateRoute(page, CHAPTER_READ);
@@ -610,7 +593,7 @@ test("a switch during a load leaves that load's landing alone", async ({ browser
 
 test("a press is counted for the phone without any text of the page (#913)", async ({ browser }) => {
   // #1061: an automated browser counts nothing; this one plays a person.
-  const opened = await openStudy(browser, baseURL, PHONE_390, undefined, undefined, (page) =>
+  const opened = await openStudy(browser, app.baseURL, PHONE_390, undefined, undefined, (page) =>
     page.addInitScript(() => Object.defineProperty(navigator, "webdriver", { get: () => false })),
   );
   const { page } = opened;

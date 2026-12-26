@@ -2,36 +2,19 @@ import { test, expect, type Page } from "@playwright/test";
 import {
   attachConsoleErrorCollector,
   attachEditorConsoleCollector,
-  deriveTestConfig,
-  refreshDevData,
-  startTestServer,
-  stopServer,
-  type ServerHandle,
+  useTestServer,
 } from "./support";
 
 // #785: the OBS timer overlay is now a stream-graphics OUTPUT (`slug=timer`),
 // designable in the same editor as everything else. `/overlays/timer` redirects
 // to `/stream/timer`; the editor's output switcher lets an operator design it.
 
-let serverHandle: ServerHandle | undefined;
-let baseURL: string;
-
 const countdownDiv = '[data-role="stream-element-countdown"]';
 const countdownContent = '[data-role="stream-countdown-content"]';
 
 test.describe.configure({ timeout: 180_000 });
 
-test.beforeAll(async ({}, testInfo) => {
-  const config = deriveTestConfig(testInfo);
-  baseURL = config.baseURL;
-  await refreshDevData(config.dbUrl);
-  serverHandle = await startTestServer(config.port, config.dbUrl, config.oscPort);
-});
-
-test.afterAll(async () => {
-  await stopServer(serverHandle);
-  serverHandle = undefined;
-});
+const app = useTestServer();
 
 type ElementDef = {
   id: number;
@@ -42,7 +25,7 @@ type OutputDef = { activeSceneId: number | null; scenes: SceneDef[] };
 
 async function timerDef(page: Page): Promise<OutputDef> {
   const res = await page.request.get(
-    new URL("/stream/api/outputs/timer/def", baseURL).toString(),
+    new URL("/stream/api/outputs/timer/def", app.baseURL).toString(),
     { timeout: 30_000 },
   );
   expect(res.ok()).toBeTruthy();
@@ -53,7 +36,7 @@ async function timerDef(page: Page): Promise<OutputDef> {
  *  text — the countdown renders an EMPTY (hidden) span while the timer is idle. */
 async function startCountdown(page: Page): Promise<void> {
   const target = new Date(Date.now() + 125_000).toISOString();
-  const resp = await page.request.post(new URL("/timers/command", baseURL).toString(), {
+  const resp = await page.request.post(new URL("/timers/command", app.baseURL).toString(), {
     data: { command: "set_countdown_target", target },
   });
   expect(resp.ok(), `start countdown -> ${resp.status()}`).toBeTruthy();
@@ -78,7 +61,7 @@ test("legacy /overlays/timer redirects to /stream/timer and renders the seeded c
   attachConsoleErrorCollector(page, errors);
   await startCountdown(page);
 
-  await page.goto(`${baseURL}/overlays/timer`);
+  await page.goto(`${app.baseURL}/overlays/timer`);
   // The 302 is followed by the browser → we land on the stream output page.
   expect(page.url()).toContain("/stream/timer");
 
@@ -100,7 +83,7 @@ test("output switcher: design the timer countdown and it reflects on /stream/tim
   attachEditorConsoleCollector(page, errors);
 
   // Open the editor on the default `stream` output, then SWITCH to `timer`.
-  await page.goto(`${baseURL}/ui/stream`);
+  await page.goto(`${app.baseURL}/ui/stream`);
   await page.waitForSelector('body[data-wasm-ready="true"]', { timeout: 30_000 });
   await page.locator('[data-role="stream-editor"]').waitFor({ timeout: 30_000 });
 
@@ -151,7 +134,7 @@ test("output switcher: design the timer countdown and it reflects on /stream/tim
 
   // And it renders on the OBS output page (a running countdown gives it text).
   await startCountdown(page);
-  await page.goto(`${baseURL}/stream/timer`);
+  await page.goto(`${app.baseURL}/stream/timer`);
   await page.waitForSelector(countdownContent, { timeout: 15_000 });
   const ratio = await letterSpacingRatio(page);
   expect(ratio).toBeGreaterThan(0.18);

@@ -12,29 +12,13 @@
 
 import { test, expect, type Page } from "@playwright/test";
 import {
-  deriveTestConfig,
   headerMenu,
-  refreshDevData,
-  startTestServer,
-  stopServer,
-  type ServerHandle,
+  useTestServer,
 } from "./support";
-
-let serverHandle: ServerHandle | undefined;
-let baseURL: string;
 
 test.describe.configure({ timeout: 180_000 });
 
-test.beforeAll(async ({}, testInfo) => {
-  const config = deriveTestConfig(testInfo);
-  baseURL = config.baseURL;
-  await refreshDevData(config.dbUrl);
-  serverHandle = await startTestServer(config.port, config.dbUrl);
-});
-
-test.afterAll(async () => {
-  await stopServer(serverHandle);
-});
+const app = useTestServer();
 
 // Known-benign Chromium warnings to ignore. These are browser-side
 // informational notes about W3C-spec attributes Chromium does not yet act on;
@@ -95,7 +79,7 @@ async function waitForOperatorReady(page: Page): Promise<void> {
 test("the Obrazovky menu on /ui/operator lists the 5 surfaces with Slovak labels", async ({ page }) => {
   const consoleMessages = collectConsole(page);
 
-  await page.goto(`${baseURL}/ui/operator`);
+  await page.goto(`${app.baseURL}/ui/operator`);
   await waitForOperatorReady(page);
 
   const panel = await openScreensMenu(page);
@@ -132,7 +116,7 @@ test("the Obrazovky menu on /ui/operator lists the 5 surfaces with Slovak labels
 test("the Obrazovky menu works on the bible internal view", async ({ page }) => {
   const consoleMessages = collectConsole(page);
 
-  await page.goto(`${baseURL}/ui/operator/bible`);
+  await page.goto(`${app.baseURL}/ui/operator/bible`);
   await waitForOperatorReady(page);
 
   const panel = await openScreensMenu(page);
@@ -151,11 +135,11 @@ test("the Obrazovky menu works on the bible internal view", async ({ page }) => 
 test("surface-nav strip is absent on /ui/tablet and /ui/camera", async ({ page }) => {
   const consoleMessages = collectConsole(page);
 
-  await page.goto(`${baseURL}/ui/tablet`);
+  await page.goto(`${app.baseURL}/ui/tablet`);
   await waitForOperatorReady(page);
   await expect(page.locator('[data-role="surface-nav"]')).toHaveCount(0);
 
-  await page.goto(`${baseURL}/ui/camera`);
+  await page.goto(`${app.baseURL}/ui/camera`);
   await waitForOperatorReady(page);
   await expect(page.locator('[data-role="surface-nav"]')).toHaveCount(0);
 

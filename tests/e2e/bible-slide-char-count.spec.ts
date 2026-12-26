@@ -14,33 +14,16 @@
 
 import { test, expect, type Locator, type Page } from "@playwright/test";
 import {
-  deriveTestConfig,
-  refreshDevData,
   selectPassage,
-  startTestServer,
-  stopServer,
-  type ServerHandle,
+  useTestServer,
 } from "./support";
 
 test.describe.configure({ timeout: 180_000 });
 
-let server: ServerHandle | undefined;
-let baseURL = "";
-
-test.beforeAll(async ({}, testInfo) => {
-  const cfg = deriveTestConfig(testInfo);
-  baseURL = cfg.baseURL;
-  await refreshDevData(cfg.dbUrl);
-  server = await startTestServer(cfg.port, cfg.dbUrl, cfg.oscPort);
-});
-
-test.afterAll(async () => {
-  await stopServer(server);
-  server = undefined;
-});
+const app = useTestServer();
 
 async function setCharacterLimit(limit: number): Promise<void> {
-  const response = await fetch(new URL("/bible/preferences", baseURL), {
+  const response = await fetch(new URL("/bible/preferences", app.baseURL), {
     method: "PUT",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ characterLimit: limit }),
@@ -63,7 +46,7 @@ function collectConsoleMessages(page: Page): string[] {
 
 /** Open the Bible page, pick SEB + KJV and look `query` up in the console. */
 async function loadPassage(page: Page, query: string): Promise<void> {
-  await page.goto(new URL("/ui/operator/bible", baseURL).toString(), {
+  await page.goto(new URL("/ui/operator/bible", app.baseURL).toString(), {
     waitUntil: "domcontentloaded",
   });
   await page.waitForSelector('body[data-wasm-ready="true"]', {
@@ -188,13 +171,13 @@ test("the longest verse at the owner's limit of 300 gives parts of at most 300",
 
 /** Send the console's previewed slide to the wall; return the wall's references. */
 async function showPreview(page: Page): Promise<{ main: string; secondary: string }> {
-  const before = await page.request.get(new URL("/bible/active-slide", baseURL).toString());
+  const before = await page.request.get(new URL("/bible/active-slide", app.baseURL).toString());
   const previous = before.ok() ? JSON.stringify(await before.json()) : "";
   await page.locator('[data-role="console-show"]').click();
   let active: { mainReference?: string; secondaryReference?: string } = {};
   await expect
     .poll(async () => {
-      const res = await page.request.get(new URL("/bible/active-slide", baseURL).toString());
+      const res = await page.request.get(new URL("/bible/active-slide", app.baseURL).toString());
       if (!res.ok()) return "";
       const body = await res.json();
       active = body ?? {};
@@ -229,16 +212,16 @@ test("a whole chapter shows each verse with its own reference, on the wall and o
   expect(shown.secondary).toMatch(/ 1:1(-\d+)? \(KJV\)$/);
   expect(shown.secondary).not.toMatch(/1:1-10/);
 
-  await page.request.post(new URL("/stage/layout", baseURL).toString(), {
+  await page.request.post(new URL("/stage/layout", app.baseURL).toString(), {
     data: { code: "bible" },
   });
   const stage = await context.newPage();
   try {
-    await stage.goto(new URL("/stage", baseURL).toString());
+    await stage.goto(new URL("/stage", app.baseURL).toString());
     await stage.waitForSelector('body[data-wasm-ready="true"]', { timeout: 30_000 });
     await expect(stage.locator(".stage__bible-reference")).toHaveText(shown.main);
   } finally {
-    await page.request.post(new URL("/stage/layout", baseURL).toString(), {
+    await page.request.post(new URL("/stage/layout", app.baseURL).toString(), {
       data: { code: "worship-snv" },
     });
     await stage.close();

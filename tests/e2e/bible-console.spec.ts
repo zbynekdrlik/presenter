@@ -19,45 +19,28 @@ import {
   assertMinTapTarget,
   assertNoHorizontalOverflow,
   attachConsoleErrorCollector,
-  deriveTestConfig,
   PHONE_360,
   PHONE_390,
-  refreshDevData,
-  startTestServer,
-  stopServer,
-  type ServerHandle,
+  useTestServer,
 } from "./support";
 
 test.describe.configure({ timeout: 180_000 });
 
-let serverHandle: ServerHandle | undefined;
-let baseURL = "";
-
-test.beforeAll(async ({}, testInfo) => {
-  const cfg = deriveTestConfig(testInfo);
-  baseURL = cfg.baseURL;
-  await refreshDevData(cfg.dbUrl);
-  serverHandle = await startTestServer(cfg.port, cfg.dbUrl, cfg.oscPort);
-});
-
-test.afterAll(async () => {
-  await stopServer(serverHandle);
-  serverHandle = undefined;
-});
+const app = useTestServer();
 
 test.beforeEach(async ({ request }) => {
-  const prefs = await request.put(new URL("/bible/preferences", baseURL).toString(), {
+  const prefs = await request.put(new URL("/bible/preferences", app.baseURL).toString(), {
     data: { mainTranslation: "slk-seb", characterLimit: 320 },
   });
   expect(prefs.ok()).toBeTruthy();
-  const clear = await request.post(new URL("/bible/clear", baseURL).toString(), { data: {} });
+  const clear = await request.post(new URL("/bible/clear", app.baseURL).toString(), { data: {} });
   expect(clear.ok()).toBeTruthy();
 });
 
 type Opened = { context: BrowserContext; page: Page; errors: string[] };
 
 async function openConsole(browser: Browser, profile: BrowserContextOptions): Promise<Opened> {
-  const context = await browser.newContext({ ...profile, baseURL });
+  const context = await browser.newContext({ ...profile, baseURL: app.baseURL });
   const page = await context.newPage();
   const errors: string[] = [];
   attachConsoleErrorCollector(page, errors);
@@ -124,11 +107,11 @@ test("phone: 'zid 11 1' → one tap on Zobraziť puts Hebrejom 11:1 on the wall 
     await expect(onAir).toHaveAttribute("data-live", "true");
     await expect(page.locator('[data-role="console-on-air-reference"]')).toHaveText("Hebrejom 11:1");
     await expect(page.locator('[data-role="console-on-air-codes"]')).toContainText("SEB");
-    const active = await (await request.get(new URL("/bible/active-slide", baseURL).toString())).json();
+    const active = await (await request.get(new URL("/bible/active-slide", app.baseURL).toString())).json();
     expect(active.mainReference).toBe("Hebrejom 11:1 (SEB)");
 
     // Every output reads the same slide: the stage on its Bible layout shows it.
-    await request.post(new URL("/stage/layout", baseURL).toString(), { data: { code: "bible" } });
+    await request.post(new URL("/stage/layout", app.baseURL).toString(), { data: { code: "bible" } });
     const stage = await context.newPage();
     try {
       await stage.goto("/stage");
@@ -136,7 +119,7 @@ test("phone: 'zid 11 1' → one tap on Zobraziť puts Hebrejom 11:1 on the wall 
       await expect(stage.locator(".stage__bible-reference")).toHaveText("Hebrejom 11:1 (SEB)");
       await expect(stage.locator(".stage__bible-text")).toContainText("Viera");
     } finally {
-      await request.post(new URL("/stage/layout", baseURL).toString(), {
+      await request.post(new URL("/stage/layout", app.baseURL).toString(), {
         data: { code: "worship-snv" },
       });
       await stage.close();
@@ -392,7 +375,7 @@ for (const viewport of [
       await expect(page.locator('[data-role="console-on-air"]')).toContainText("Hebrejom 11:1");
       await expect
         .poll(async () => {
-          const res = await page.request.get(new URL("/bible/active-slide", baseURL).toString());
+          const res = await page.request.get(new URL("/bible/active-slide", app.baseURL).toString());
           const body = (await res.json()) as { mainReference?: string } | null;
           return body?.mainReference ?? null;
         })
@@ -536,7 +519,7 @@ test("Zhasnúť appears only while a verse is on the wall and clears it", async 
     await expect.poll(() => clears.length).toBe(1);
     await expect(page.locator('[data-role="console-on-air"]')).toHaveText("Na stene: nič");
     await expect(clear).toHaveCount(0);
-    const active = await (await request.get(new URL("/bible/active-slide", baseURL).toString())).json();
+    const active = await (await request.get(new URL("/bible/active-slide", app.baseURL).toString())).json();
     expect(active).toBeNull();
     expect(errors).toEqual([]);
   } finally {
@@ -612,11 +595,11 @@ test("two devices: a show or a clear from elsewhere reaches this phone's on-air 
 }) => {
   const { context, page, errors } = await openConsole(browser, PHONE_390);
   try {
-    await request.post(new URL("/bible/trigger-slide", baseURL).toString(), {
+    await request.post(new URL("/bible/trigger-slide", app.baseURL).toString(), {
       data: { mainText: "Lebo Boh tak miloval svet", mainReference: "Ján 3:16 (SEB)" },
     });
     await expect(page.locator('[data-role="console-on-air-reference"]')).toHaveText("Ján 3:16");
-    await request.post(new URL("/bible/clear", baseURL).toString(), { data: {} });
+    await request.post(new URL("/bible/clear", app.baseURL).toString(), { data: {} });
     await expect(page.locator('[data-role="console-on-air"]')).toHaveText("Na stene: nič");
     expect(errors).toEqual([]);
   } finally {
@@ -628,7 +611,7 @@ test("a locked phone that missed the live event catches up when it is visible ag
   browser,
   request,
 }) => {
-  const context = await browser.newContext({ ...PHONE_390, baseURL });
+  const context = await browser.newContext({ ...PHONE_390, baseURL: app.baseURL });
   const page = await context.newPage();
   const errors: string[] = [];
   attachConsoleErrorCollector(page, errors);
@@ -647,7 +630,7 @@ test("a locked phone that missed the live event catches up when it is visible ag
     await expect.poll(() => page.evaluate(() => (window as unknown as { __presenterLiveConnected: () => boolean }).__presenterLiveConnected())).toBe(true);
 
     deaf = true;
-    await request.post(new URL("/bible/trigger-slide", baseURL).toString(), {
+    await request.post(new URL("/bible/trigger-slide", app.baseURL).toString(), {
       data: { mainText: "Viera je podstatou", mainReference: "Hebrejom 11:1 (SEB)" },
     });
     await page.evaluate(() => {
@@ -840,7 +823,7 @@ test("a split verse: Zhasnúť appears away from where Zobraziť was", async ({
 });
 
 test("a visible phone whose socket dropped reads the wall again on reconnect", async ({ browser, request }) => {
-  const context = await browser.newContext({ ...PHONE_390, baseURL });
+  const context = await browser.newContext({ ...PHONE_390, baseURL: app.baseURL });
   const page = await context.newPage();
   const errors: string[] = [];
   attachConsoleErrorCollector(page, errors);
@@ -862,7 +845,7 @@ test("a visible phone whose socket dropped reads the wall again on reconnect", a
     await expect.poll(() => page.evaluate(() => (window as unknown as { __presenterLiveConnected: () => boolean }).__presenterLiveConnected())).toBe(true);
 
     dying = sockets[sockets.length - 1];
-    await request.post(new URL("/bible/trigger-slide", baseURL).toString(), {
+    await request.post(new URL("/bible/trigger-slide", app.baseURL).toString(), {
       data: { mainText: "Viera je podstatou", mainReference: "Hebrejom 11:1 (SEB)" },
     });
     await dying.close({ code: 4000, reason: "reset" });
@@ -925,7 +908,7 @@ test("a slow re-read of the wall never replaces a newer live event", async ({ br
     });
     await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
     await expect.poll(() => asked).toBe(true);
-    await request.post(new URL("/bible/trigger-slide", baseURL).toString(), {
+    await request.post(new URL("/bible/trigger-slide", app.baseURL).toString(), {
       data: { mainText: "Viera je podstatou", mainReference: "Hebrejom 11:1 (SEB)" },
     });
     await expect(page.locator('[data-role="console-on-air-reference"]')).toHaveText("Hebrejom 11:1");
@@ -1033,7 +1016,7 @@ test("a verse sent past the console, by Companion or the AI, is on the strip wit
 }) => {
   const { context, page, errors } = await openConsole(browser, PHONE_390);
   try {
-    const trigger = new URL("/bible/trigger", baseURL).toString();
+    const trigger = new URL("/bible/trigger", app.baseURL).toString();
     const first = { translation: "slk-seb", book: "Hebrejom", chapter: 11, verseStart: 1 };
     expect((await request.post(trigger, { data: first })).ok()).toBeTruthy();
     await expect(page.locator('[data-role="console-on-air-reference"]')).toHaveText("Hebrejom 11:1");
@@ -1112,7 +1095,7 @@ test("a show answered after a newer verse never puts the older one back on the s
     await showButton(page).tap();
     await expect.poll(() => reachedServer).toBe(true);
     const next = { translation: "slk-seb", book: "Hebrejom", chapter: 11, verseStart: 3 };
-    expect((await request.post(new URL("/bible/trigger", baseURL).toString(), { data: next })).ok()).toBeTruthy();
+    expect((await request.post(new URL("/bible/trigger", app.baseURL).toString(), { data: next })).ok()).toBeTruthy();
     const reference = page.locator('[data-role="console-on-air-reference"]');
     await expect(reference).toHaveText("Hebrejom 11:3");
     const answered = page.waitForResponse("**/bible/trigger-slide");
@@ -1143,7 +1126,7 @@ test("a clear that overtakes the show's answer leaves the strip empty", async ({
     await lookUp(page, "zid 11 1", "Hebrejom 11:1 (SEB)");
     await showButton(page).tap();
     await expect.poll(() => reachedServer).toBe(true);
-    expect((await request.post(new URL("/bible/clear", baseURL).toString(), { data: {} })).ok()).toBeTruthy();
+    expect((await request.post(new URL("/bible/clear", app.baseURL).toString(), { data: {} })).ok()).toBeTruthy();
     const onAir = page.locator('[data-role="console-on-air"]');
     await expect(onAir).toHaveText("Na stene: nič");
     const reread = page.waitForResponse("**/bible/active-slide");
@@ -1158,7 +1141,7 @@ test("a clear that overtakes the show's answer leaves the strip empty", async ({
 });
 
 test("a show with a deaf socket and a failing re-read still reaches the strip", async ({ browser }) => {
-  const context = await browser.newContext({ ...PHONE_390, baseURL });
+  const context = await browser.newContext({ ...PHONE_390, baseURL: app.baseURL });
   const page = await context.newPage();
   const errors: string[] = [];
   attachConsoleErrorCollector(page, errors);
@@ -1460,7 +1443,7 @@ test("the translation bar: one tap switches the main and the line below, and is 
 
     await page.locator('[data-role="console-translation"][data-kind="main"][data-translation="slk-sevp"]').tap();
     await expect
-      .poll(async () => (await (await request.get(new URL("/bible/preferences", baseURL).toString())).json()).mainTranslation)
+      .poll(async () => (await (await request.get(new URL("/bible/preferences", app.baseURL).toString())).json()).mainTranslation)
       .toBe("slk-sevp");
     expect(await page.evaluate(() => localStorage.getItem("presenter:bibleMainTranslation"))).toBe(
       JSON.stringify("slk-sevp"),
@@ -1497,12 +1480,12 @@ test("the bar always shows what is selected: a secondary and a main outside the 
   browser,
   request,
 }) => {
-  const preferences = new URL("/bible/preferences", baseURL).toString();
+  const preferences = new URL("/bible/preferences", app.baseURL).toString();
   const before = await (await request.get(preferences)).json();
   await request.put(preferences, {
     data: { mainTranslation: "slk-mil", secondaryTranslation: "slk-roh", characterLimit: 320 },
   });
-  const context = await browser.newContext({ ...PHONE_390, baseURL });
+  const context = await browser.newContext({ ...PHONE_390, baseURL: app.baseURL });
   const page = await context.newPage();
   const errors: string[] = [];
   attachConsoleErrorCollector(page, errors);
@@ -1571,7 +1554,7 @@ test("words search the text: 'viera je zárukou' offers Hebrejom 11:1 · SEB, an
 test("a cold console reads preferences and books in one answer, a switch reads its books", async ({
   browser,
 }) => {
-  const context = await browser.newContext({ ...PHONE_390, baseURL });
+  const context = await browser.newContext({ ...PHONE_390, baseURL: app.baseURL });
   const page = await context.newPage();
   const errors: string[] = [];
   attachConsoleErrorCollector(page, errors);
@@ -1613,7 +1596,7 @@ test("a cold console reads preferences and books in one answer, a switch reads i
 // #701: this browser's main translation beats the server default, and the one
 // answer already carries that translation's books.
 test("a browser with its own main translation gets those books in the one answer", async ({ browser }) => {
-  const context = await browser.newContext({ ...PHONE_390, baseURL });
+  const context = await browser.newContext({ ...PHONE_390, baseURL: app.baseURL });
   await context.addInitScript(() => {
     localStorage.setItem("presenter:bibleMainTranslation", JSON.stringify("slk-roh"));
   });
@@ -1639,7 +1622,7 @@ test("a browser with its own main translation gets those books in the one answer
 });
 
 test("an answer without books falls back to reading them", async ({ browser }) => {
-  const context = await browser.newContext({ ...PHONE_390, baseURL });
+  const context = await browser.newContext({ ...PHONE_390, baseURL: app.baseURL });
   const page = await context.newPage();
   const errors: string[] = [];
   attachConsoleErrorCollector(page, errors);

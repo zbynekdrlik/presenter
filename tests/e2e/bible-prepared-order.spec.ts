@@ -8,30 +8,11 @@ import {
   type Locator,
   type Page,
 } from "@playwright/test";
-import {
-  deriveTestConfig,
-  refreshDevData,
-  startTestServer,
-  stopServer,
-  type ServerHandle,
-} from "./support";
+import { useTestServer } from "./support";
 
 test.describe.configure({ mode: "serial", timeout: 180_000 });
 
-let server: ServerHandle | undefined;
-let baseURL = "";
-
-test.beforeAll(async ({}, testInfo) => {
-  const cfg = deriveTestConfig(testInfo);
-  baseURL = cfg.baseURL;
-  await refreshDevData(cfg.dbUrl);
-  server = await startTestServer(cfg.port, cfg.dbUrl, cfg.oscPort);
-});
-
-test.afterAll(async () => {
-  await stopServer(server);
-  server = undefined;
-});
+const app = useTestServer();
 
 type Summary = { id: string; name: string };
 
@@ -39,7 +20,7 @@ const CARD = '[data-role="presentation-card"]';
 const DRAG = '[data-role="presentation-drag"]';
 
 function url(path: string): string {
-  return new URL(path, baseURL).toString();
+  return new URL(path, app.baseURL).toString();
 }
 
 async function activeList(request: APIRequestContext): Promise<Summary[]> {

@@ -105,8 +105,9 @@ carries `{source_id, ndi_name}` only.
 
 The default GitHub-hosted `e2e` lane has no NDI SDK, so `/ndi/whep/<id>` always answers 503/204
 and `connect_whep()` (`ndi_video.rs`) never reaches `Ok(ConnectOutcome::Connected(_))` for real —
-most NDI tests on this lane either stay at the "not-producing placeholder" level or `test.skip()`
-themselves (`ndi-webrtc-recovery.spec.ts`). To test logic that only runs on a genuine Connected
+the NDI tests on this lane stay at the "not-producing placeholder" level. A test that needs a real
+picture belongs to `ndi-webrtc-synthetic.spec.ts`, never behind a `test.skip()` here: nine such tests
+never ran once (#1142). To test logic that only runs on a genuine Connected
 session (e.g. per-reconnect state, teardown/dispose paths) WITHOUT needing the `@synthetic-ndi`
 self-hosted GPU lane, mock the WHEP handshake at the network layer with `page.route()` instead of
 faking data at the DOM layer:

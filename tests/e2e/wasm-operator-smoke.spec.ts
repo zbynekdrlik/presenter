@@ -11,33 +11,15 @@
  */
 
 import { test, expect } from "@playwright/test";
-import {
-  deriveTestConfig,
-  refreshDevData,
-  startTestServer,
-  stopServer,
-  type ServerHandle,
-} from "./support";
-
-let serverHandle: ServerHandle | undefined;
-let baseURL: string;
+import { useTestServer } from "./support";
 
 test.describe.configure({ timeout: 180_000 });
 
-test.beforeAll(async ({}, testInfo) => {
-  const config = deriveTestConfig(testInfo);
-  baseURL = config.baseURL;
-  await refreshDevData(config.dbUrl);
-  serverHandle = await startTestServer(config.port, config.dbUrl);
-});
-
-test.afterAll(async () => {
-  await stopServer(serverHandle);
-});
+const app = useTestServer();
 
 test.describe("WASM Operator Smoke Tests", () => {
   test.beforeEach(async ({ page }) => {
-    await page.goto(`${baseURL}/ui/operator`);
+    await page.goto(`${app.baseURL}/ui/operator`);
     // Wait for initial load - libraries should appear
     await page.waitForSelector('body[data-wasm-ready="true"]', {
       timeout: 30_000,
@@ -225,7 +207,7 @@ test.describe("WASM Operator Smoke Tests", () => {
     });
 
     // Navigate fresh to catch all console output
-    await page.goto(`${baseURL}/ui/operator`);
+    await page.goto(`${app.baseURL}/ui/operator`);
     await page.waitForSelector('body[data-wasm-ready="true"]', {
       timeout: 30_000,
     });

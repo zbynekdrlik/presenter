@@ -1,38 +1,16 @@
 import { test, expect } from "@playwright/test";
-import {
-  deriveTestConfig,
-  refreshDevData,
-  startTestServer,
-  stopServer,
-  type ServerHandle,
-} from "./support";
+import { useTestServer } from "./support";
 
 test.describe.configure({ timeout: 180_000 });
 
-let serverHandle: ServerHandle | undefined;
-let baseURL: string;
-test.beforeAll(async ({}, testInfo) => {
-  const config = deriveTestConfig(testInfo);
-  baseURL = config.baseURL;
-  await refreshDevData(config.dbUrl);
-  serverHandle = await startTestServer(
-    config.port,
-    config.dbUrl,
-    config.oscPort,
-  );
-});
-
-test.afterAll(async () => {
-  await stopServer(serverHandle);
-  serverHandle = undefined;
-});
+const app = useTestServer();
 
 test.describe("Tablet PWA Configuration", () => {
   test("manifest.json returns valid PWA manifest", async ({ request }) => {
     // Wait for server readiness
     await expect(async () => {
       const response = await request.get(
-        new URL("/healthz", baseURL).toString(),
+        new URL("/healthz", app.baseURL).toString(),
         { timeout: 120_000 },
       );
       expect(response.ok()).toBeTruthy();
@@ -40,7 +18,7 @@ test.describe("Tablet PWA Configuration", () => {
 
     // Fetch manifest
     const response = await request.get(
-      new URL("/ui/tablet/manifest.json", baseURL).toString(),
+      new URL("/ui/tablet/manifest.json", app.baseURL).toString(),
       { timeout: 30_000 },
     );
     expect(response.ok()).toBeTruthy();
@@ -78,7 +56,7 @@ test.describe("Tablet PWA Configuration", () => {
 
   test("icon-192.png returns valid PNG", async ({ request }) => {
     const response = await request.get(
-      new URL("/ui/tablet/icon-192.png", baseURL).toString(),
+      new URL("/ui/tablet/icon-192.png", app.baseURL).toString(),
       { timeout: 30_000 },
     );
     expect(response.ok()).toBeTruthy();
@@ -94,7 +72,7 @@ test.describe("Tablet PWA Configuration", () => {
 
   test("icon-512.png returns valid PNG", async ({ request }) => {
     const response = await request.get(
-      new URL("/ui/tablet/icon-512.png", baseURL).toString(),
+      new URL("/ui/tablet/icon-512.png", app.baseURL).toString(),
       { timeout: 30_000 },
     );
     expect(response.ok()).toBeTruthy();
@@ -110,7 +88,7 @@ test.describe("Tablet PWA Configuration", () => {
 
   test("apple-touch-icon.png returns valid PNG", async ({ request }) => {
     const response = await request.get(
-      new URL("/ui/tablet/apple-touch-icon.png", baseURL).toString(),
+      new URL("/ui/tablet/apple-touch-icon.png", app.baseURL).toString(),
       { timeout: 30_000 },
     );
     expect(response.ok()).toBeTruthy();
@@ -126,7 +104,7 @@ test.describe("Tablet PWA Configuration", () => {
 
   test("service worker returns valid JavaScript", async ({ request }) => {
     const response = await request.get(
-      new URL("/ui/tablet/sw.js", baseURL).toString(),
+      new URL("/ui/tablet/sw.js", app.baseURL).toString(),
       { timeout: 30_000 },
     );
     expect(response.ok()).toBeTruthy();
@@ -142,13 +120,13 @@ test.describe("Tablet PWA Configuration", () => {
     // Wait for server readiness
     await expect(async () => {
       const response = await request.get(
-        new URL("/healthz", baseURL).toString(),
+        new URL("/healthz", app.baseURL).toString(),
         { timeout: 120_000 },
       );
       expect(response.ok()).toBeTruthy();
     }).toPass({ timeout: 180_000 });
 
-    await page.goto(new URL("/ui/tablet", baseURL).toString());
+    await page.goto(new URL("/ui/tablet", app.baseURL).toString());
     // Wait for WASM ready since PWA meta tags are injected dynamically
     await page.waitForSelector('body[data-wasm-ready="true"]', {
       timeout: 30_000,
@@ -204,13 +182,13 @@ test.describe("Tablet PWA Configuration", () => {
     // Wait for server readiness
     await expect(async () => {
       const response = await request.get(
-        new URL("/healthz", baseURL).toString(),
+        new URL("/healthz", app.baseURL).toString(),
         { timeout: 120_000 },
       );
       expect(response.ok()).toBeTruthy();
     }).toPass({ timeout: 180_000 });
 
-    await page.goto(new URL("/ui/tablet", baseURL).toString());
+    await page.goto(new URL("/ui/tablet", app.baseURL).toString());
     await page.waitForSelector('body[data-wasm-ready="true"]', {
       timeout: 30_000,
     });
@@ -277,13 +255,13 @@ test.describe("Tablet PWA Configuration", () => {
     // Wait for server readiness
     await expect(async () => {
       const response = await request.get(
-        new URL("/healthz", baseURL).toString(),
+        new URL("/healthz", app.baseURL).toString(),
         { timeout: 120_000 },
       );
       expect(response.ok()).toBeTruthy();
     }).toPass({ timeout: 180_000 });
 
-    await page.goto(new URL("/ui/tablet", baseURL).toString());
+    await page.goto(new URL("/ui/tablet", app.baseURL).toString());
     await page.waitForSelector('body[data-wasm-ready="true"]', {
       timeout: 30_000,
     });

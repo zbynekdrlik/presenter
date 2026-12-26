@@ -8,30 +8,11 @@
  */
 
 import { test, expect } from "@playwright/test";
-import {
-  deriveTestConfig,
-  refreshDevData,
-  startTestServer,
-  stopServer,
-  type ServerHandle,
-} from "./support";
+import { useTestServer } from "./support";
 
 test.describe.configure({ timeout: 180_000 });
 
-let server: ServerHandle | undefined;
-let baseURL = "";
-
-test.beforeAll(async ({}, testInfo) => {
-  const cfg = deriveTestConfig(testInfo);
-  baseURL = cfg.baseURL;
-  await refreshDevData(cfg.dbUrl);
-  server = await startTestServer(cfg.port, cfg.dbUrl, cfg.oscPort);
-});
-
-test.afterAll(async () => {
-  await stopServer(server);
-  server = undefined;
-});
+const app = useTestServer();
 
 /** Trigger a Bible slide via the API and return the response. */
 async function triggerSlide(
@@ -44,7 +25,7 @@ async function triggerSlide(
   },
 ) {
   const resp = await request.post(
-    new URL("/bible/trigger-slide", baseURL).toString(),
+    new URL("/bible/trigger-slide", app.baseURL).toString(),
     {
       data: {
         mainText: options.mainText,
@@ -62,7 +43,7 @@ async function triggerSlide(
 async function clearBroadcast(
   request: import("@playwright/test").APIRequestContext,
 ) {
-  const resp = await request.post(new URL("/bible/clear", baseURL).toString());
+  const resp = await request.post(new URL("/bible/clear", app.baseURL).toString());
   expect(resp.status()).toBe(204);
 }
 
@@ -71,14 +52,14 @@ async function setLayout(
   request: import("@playwright/test").APIRequestContext,
   code: string,
 ) {
-  await request.post(new URL("/stage/layout", baseURL).toString(), {
+  await request.post(new URL("/stage/layout", app.baseURL).toString(), {
     data: { code },
   });
 }
 
 /** Navigate to stage, wait for WASM and WS connection. */
 async function openStage(page: import("@playwright/test").Page) {
-  await page.goto(`${baseURL}/stage`);
+  await page.goto(`${app.baseURL}/stage`);
   await page.waitForLoadState("domcontentloaded");
   await page.waitForSelector('body[data-wasm-ready="true"]', {
     timeout: 30_000,
@@ -345,7 +326,7 @@ test("active-slide API endpoint returns current slide output", async ({
 
   // No active slide initially
   const emptyResp = await request.get(
-    new URL("/bible/active-slide", baseURL).toString(),
+    new URL("/bible/active-slide", app.baseURL).toString(),
   );
   expect(emptyResp.ok()).toBeTruthy();
   const emptyBody = await emptyResp.json();
@@ -361,7 +342,7 @@ test("active-slide API endpoint returns current slide output", async ({
 
   // Active slide should return the output
   const activeResp = await request.get(
-    new URL("/bible/active-slide", baseURL).toString(),
+    new URL("/bible/active-slide", app.baseURL).toString(),
   );
   expect(activeResp.ok()).toBeTruthy();
   const activeBody = await activeResp.json();
@@ -373,7 +354,7 @@ test("active-slide API endpoint returns current slide output", async ({
   // Clear and verify
   await clearBroadcast(request);
   const clearedResp = await request.get(
-    new URL("/bible/active-slide", baseURL).toString(),
+    new URL("/bible/active-slide", app.baseURL).toString(),
   );
   expect(clearedResp.ok()).toBeTruthy();
   const clearedBody = await clearedResp.json();

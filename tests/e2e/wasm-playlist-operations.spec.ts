@@ -5,32 +5,14 @@
  */
 
 import { test, expect } from "@playwright/test";
-import {
-  deriveTestConfig,
-  refreshDevData,
-  startTestServer,
-  stopServer,
-  type ServerHandle,
-} from "./support";
-
-let serverHandle: ServerHandle | undefined;
-let baseURL: string;
+import { useTestServer } from "./support";
 
 test.describe.configure({ timeout: 180_000 });
 
-test.beforeAll(async ({}, testInfo) => {
-  const config = deriveTestConfig(testInfo);
-  baseURL = config.baseURL;
-  await refreshDevData(config.dbUrl);
-  serverHandle = await startTestServer(config.port, config.dbUrl);
-});
-
-test.afterAll(async () => {
-  await stopServer(serverHandle);
-});
+const app = useTestServer();
 
 async function initPage(page: import("@playwright/test").Page) {
-  await page.goto(`${baseURL}/ui/operator`);
+  await page.goto(`${app.baseURL}/ui/operator`);
   await page.waitForSelector('body[data-wasm-ready="true"]', {
     timeout: 30_000,
   });
@@ -200,8 +182,7 @@ test.describe("WASM Operator Playlist Operations", () => {
 
     // If not found in quick list, skip the test (data dependency)
     if (itemCount === 0) {
-      test.skip(true, "Created playlist not found in quick list");
-      return;
+      throw new Error("Created playlist not found in quick list");
     }
 
     // Find the edit button associated with this playlist item
@@ -353,7 +334,7 @@ test.describe("WASM Operator Playlist Operations", () => {
     //    playlist-modal (no drop handler), and the test would no-op.
     const targetName = `E2E Drop Test ${Date.now()}`;
     const createResp = await page.request.post(
-      new URL("/playlists", baseURL).toString(),
+      new URL("/playlists", app.baseURL).toString(),
       {
         data: { name: targetName, showInDashboard: true },
       },
@@ -455,7 +436,7 @@ test.describe("WASM Operator Playlist Operations", () => {
       .poll(
         async () => {
           const apiResp = await page.request.get(
-            new URL(`/playlists/${targetPlaylistId}`, baseURL).toString(),
+            new URL(`/playlists/${targetPlaylistId}`, app.baseURL).toString(),
           );
           if (apiResp.status() !== 200) return -1;
           const body = await apiResp.json();
@@ -466,7 +447,7 @@ test.describe("WASM Operator Playlist Operations", () => {
       .toBeGreaterThanOrEqual(1);
 
     const finalResp = await page.request.get(
-      new URL(`/playlists/${targetPlaylistId}`, baseURL).toString(),
+      new URL(`/playlists/${targetPlaylistId}`, app.baseURL).toString(),
     );
     expect(finalResp.status()).toBe(200);
     const playlist = await finalResp.json();
@@ -524,7 +505,7 @@ test.describe("WASM Operator Playlist Operations", () => {
     // 1. Create the drop-target playlist via API.
     const targetName = `Search Drop Test ${Date.now()}`;
     const createResp = await page.request.post(
-      new URL("/playlists", baseURL).toString(),
+      new URL("/playlists", app.baseURL).toString(),
       { data: { name: targetName, showInDashboard: true } },
     );
     expect(createResp.status()).toBe(200);
@@ -624,7 +605,7 @@ test.describe("WASM Operator Playlist Operations", () => {
       .poll(
         async () => {
           const apiResp = await page.request.get(
-            new URL(`/playlists/${targetPlaylistId}`, baseURL).toString(),
+            new URL(`/playlists/${targetPlaylistId}`, app.baseURL).toString(),
           );
           if (apiResp.status() !== 200) return -1;
           const body = await apiResp.json();
@@ -636,7 +617,7 @@ test.describe("WASM Operator Playlist Operations", () => {
 
     // 6. Cleanup.
     await page.request.delete(
-      new URL(`/playlists/${targetPlaylistId}`, baseURL).toString(),
+      new URL(`/playlists/${targetPlaylistId}`, app.baseURL).toString(),
     );
 
     expect(consoleErrors).toEqual([]);

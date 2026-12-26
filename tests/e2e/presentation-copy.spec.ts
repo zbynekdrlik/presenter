@@ -7,29 +7,11 @@
  */
 
 import { test, expect } from "@playwright/test";
-import {
-  deriveTestConfig,
-  refreshDevData,
-  startTestServer,
-  stopServer,
-  type ServerHandle,
-} from "./support";
-
-let serverHandle: ServerHandle | undefined;
-let baseURL: string;
+import { useTestServer } from "./support";
 
 test.describe.configure({ timeout: 180_000 });
 
-test.beforeAll(async ({}, testInfo) => {
-  const config = deriveTestConfig(testInfo);
-  baseURL = config.baseURL;
-  await refreshDevData(config.dbUrl);
-  serverHandle = await startTestServer(config.port, config.dbUrl);
-});
-
-test.afterAll(async () => {
-  await stopServer(serverHandle);
-});
+const app = useTestServer();
 
 type Library = { id: string; name: string };
 type Detail = {
@@ -46,7 +28,7 @@ async function createLibrary(
   request: import("@playwright/test").APIRequestContext,
   name: string,
 ): Promise<Library> {
-  const resp = await request.post(new URL("/libraries", baseURL).toString(), {
+  const resp = await request.post(new URL("/libraries", app.baseURL).toString(), {
     data: { name },
   });
   expect(resp.ok()).toBeTruthy();
@@ -59,7 +41,7 @@ async function createSong(
   name: string,
 ): Promise<Detail["presentation"]> {
   const resp = await request.post(
-    new URL(`/libraries/${libraryId}/presentations`, baseURL).toString(),
+    new URL(`/libraries/${libraryId}/presentations`, app.baseURL).toString(),
     {
       data: {
         name,
@@ -81,7 +63,7 @@ test("API: copy is a deep, independent duplicate in the target library", async (
   const source = await createSong(request, sourceLib.id, `CopyApiSong${stamp}`);
 
   const copyResp = await request.post(
-    new URL(`/presentations/${source.id}/copy`, baseURL).toString(),
+    new URL(`/presentations/${source.id}/copy`, app.baseURL).toString(),
     { data: { targetLibraryId: targetLib.id } },
   );
   expect(copyResp.status()).toBe(201);
@@ -101,17 +83,17 @@ test("API: copy is a deep, independent duplicate in the target library", async (
 
   // Deleting the ORIGINAL must not touch the copy.
   const delResp = await request.delete(
-    new URL(`/presentations/${source.id}`, baseURL).toString(),
+    new URL(`/presentations/${source.id}`, app.baseURL).toString(),
   );
   expect(delResp.ok()).toBeTruthy();
   const detailResp = await request.get(
-    new URL(`/presentations/${copy.presentation.id}`, baseURL).toString(),
+    new URL(`/presentations/${copy.presentation.id}`, app.baseURL).toString(),
   );
   expect(detailResp.ok()).toBeTruthy();
 
   // A vanished body-referenced target library is a clean 422, not a 500.
   const badResp = await request.post(
-    new URL(`/presentations/${copy.presentation.id}/copy`, baseURL).toString(),
+    new URL(`/presentations/${copy.presentation.id}/copy`, app.baseURL).toString(),
     { data: { targetLibraryId: "11111111-2222-3333-4444-555555555555" } },
   );
   expect(badResp.status()).toBe(422);
@@ -126,7 +108,7 @@ test("UI: edit-modal copy flow lands the song in the target library", async ({
   const targetLib = await createLibrary(request, `CopyUiDst${stamp}`);
   const source = await createSong(request, sourceLib.id, `CopyUiSong${stamp}`);
 
-  await page.goto(`${baseURL}/ui/operator`);
+  await page.goto(`${app.baseURL}/ui/operator`);
   await page.waitForSelector('body[data-wasm-ready="true"]', {
     timeout: 30_000,
   });

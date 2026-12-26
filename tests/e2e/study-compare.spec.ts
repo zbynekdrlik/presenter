@@ -7,33 +7,16 @@ import { test, expect, type Locator, type Page } from "@playwright/test";
 import {
   assertMinTapTarget,
   assertNoHorizontalOverflow,
-  deriveTestConfig,
   PHONE_360,
   PHONE_390,
-  refreshDevData,
-  startTestServer,
-  stopServer,
   TABLET_1180,
-  type ServerHandle,
+  useTestServer,
 } from "./support";
 import { dropDeliberateNlt503, expectChapter, finish, openStudy, verse, openVerseSheet, verseNumber } from "./study-support";
 
 test.describe.configure({ timeout: 180_000 });
 
-let serverHandle: ServerHandle | undefined;
-let baseURL = "";
-
-test.beforeAll(async ({}, testInfo) => {
-  const cfg = deriveTestConfig(testInfo);
-  baseURL = cfg.baseURL;
-  await refreshDevData(cfg.dbUrl);
-  serverHandle = await startTestServer(cfg.port, cfg.dbUrl, cfg.oscPort);
-});
-
-test.afterAll(async () => {
-  await stopServer(serverHandle);
-  serverHandle = undefined;
-});
+const app = useTestServer();
 
 const compare = (page: Page): Locator => page.locator('[data-role="study-compare"]');
 const place = (page: Page): Locator => page.locator('[data-role="study-place"]');
@@ -53,7 +36,7 @@ async function expectAligned(page: Page, codes: string[], verse: number): Promis
 }
 
 test("the bar opens a phone's verse across the favourites, each row labelled", async ({ browser }) => {
-  const opened = await openStudy(browser, baseURL, PHONE_390);
+  const opened = await openStudy(browser, app.baseURL, PHONE_390);
   const { page } = opened;
   await openVerseSheet(page, 3);
   await page.locator('[data-role="verse-compare"]').tap();
@@ -83,7 +66,7 @@ test("Čítať in the bar leaves compare for the reader at the verse, with no hi
 }) => {
   const opened = await openStudy(
     browser,
-    baseURL,
+    app.baseURL,
     PHONE_390,
     "/ui/study?view=compare&t=slk-seb&p=HEB.11.1&tt=slk-seb,eng-kjv",
     null,
@@ -108,7 +91,7 @@ test("Čítať in the bar leaves compare for the reader at the verse, with no hi
 test("an unreachable NLT costs only its own row and says so", async ({ browser }) => {
   const opened = await openStudy(
     browser,
-    baseURL,
+    app.baseURL,
     PHONE_390,
     "/ui/study?view=compare&t=slk-seb&p=HEB.11.1&tt=slk-seb,eng-nlt",
     null,
@@ -124,7 +107,7 @@ test("an unreachable NLT costs only its own row and says so", async ({ browser }
 });
 
 test("◀ ▶ move by verse, across chapters, and Back leaves compare at once", async ({ browser }) => {
-  const opened = await openStudy(browser, baseURL, PHONE_390);
+  const opened = await openStudy(browser, app.baseURL, PHONE_390);
   const { page } = opened;
   await page.locator('[data-role="study-compare-open"]').tap();
   await expect(compare(page)).toHaveAttribute("data-loaded-for", "HEB.11.1");
@@ -145,7 +128,7 @@ test("a verse one translation lacks says so and the rest stays aligned", async (
   // The SEB has three chapters of Malachi, the KJV four.
   const opened = await openStudy(
     browser,
-    baseURL,
+    app.baseURL,
     PHONE_390,
     "/ui/study?view=compare&t=eng-kjv&p=MAL.4.5&tt=eng-kjv,slk-seb",
     null,
@@ -162,7 +145,7 @@ test("a verse one translation lacks says so and the rest stays aligned", async (
 test("the longest book name leaves the bar's buttons whole at 360 px", async ({ browser }) => {
   const opened = await openStudy(
     browser,
-    baseURL,
+    app.baseURL,
     PHONE_360,
     "/ui/study?view=compare&t=slk-sevp&p=2TH.3.18&tt=slk-sevp,eng-kjv",
     null,
@@ -185,7 +168,7 @@ test("the current row is equally tall across the columns and the header names th
 }) => {
   const opened = await openStudy(
     browser,
-    baseURL,
+    app.baseURL,
     TABLET_1180,
     "/ui/study?view=compare&t=slk-seb&p=HEB.11.5&tt=slk-seb,slk-roh,eng-kjv",
     null,
@@ -205,7 +188,7 @@ test("the current row is equally tall across the columns and the header names th
 test("a tablet shows the chapter in aligned columns and a chip switches one", async ({ browser }) => {
   const opened = await openStudy(
     browser,
-    baseURL,
+    app.baseURL,
     TABLET_1180,
     "/ui/study?view=compare&t=slk-seb&p=HEB.11.5&tt=slk-seb,slk-roh,eng-kjv",
     null,
@@ -238,7 +221,7 @@ test("a tablet shows the chapter in aligned columns and a chip switches one", as
 test("two translations on a wide screen stay two aligned columns", async ({ browser }) => {
   const opened = await openStudy(
     browser,
-    baseURL,
+    app.baseURL,
     TABLET_1180,
     "/ui/study?view=compare&t=slk-seb&p=HEB.11.5&tt=slk-seb,eng-kjv",
     null,
@@ -253,7 +236,7 @@ test("two translations on a wide screen stay two aligned columns", async ({ brow
 test("a chip on a narrow tablet does not shorten what a wider screen shows", async ({ browser }) => {
   const opened = await openStudy(
     browser,
-    baseURL,
+    app.baseURL,
     { ...TABLET_1180, viewport: { width: 820, height: 1180 } },
     "/ui/study?view=compare&t=slk-seb&p=HEB.11.5",
     null,
@@ -274,7 +257,7 @@ test("a chip on a narrow tablet does not shorten what a wider screen shows", asy
 test("turning a tablet lands the columns on the verse", async ({ browser }) => {
   const opened = await openStudy(
     browser,
-    baseURL,
+    app.baseURL,
     { ...TABLET_1180, viewport: { width: 700, height: 1000 } },
     "/ui/study?view=compare&t=slk-seb&p=HEB.11.20&tt=slk-seb,slk-roh",
     null,
@@ -291,7 +274,7 @@ test("turning a tablet lands the columns on the verse", async ({ browser }) => {
 test("Back into the columns returns to where the reader had scrolled", async ({ browser }) => {
   const opened = await openStudy(
     browser,
-    baseURL,
+    app.baseURL,
     TABLET_1180,
     "/ui/study?view=compare&t=slk-seb&p=HEB.11.5&tt=slk-seb,eng-kjv",
     null,
@@ -316,7 +299,7 @@ test("a scroll still queued for the reader after Back reaches no dropped handler
 }) => {
   const opened = await openStudy(
     browser,
-    baseURL,
+    app.baseURL,
     TABLET_1180,
     "/ui/study?view=compare&t=slk-seb&p=HEB.11.5&tt=slk-seb,eng-kjv",
     null,
@@ -341,7 +324,7 @@ test("a scroll still queued for the reader after Back reaches no dropped handler
 test("a chapter the reader's translation lacks does not trap ◀ ▶", async ({ browser }) => {
   const opened = await openStudy(
     browser,
-    baseURL,
+    app.baseURL,
     PHONE_390,
     "/ui/study?view=compare&t=slk-seb&p=MAL.4.5&tt=slk-seb,eng-kjv",
     null,

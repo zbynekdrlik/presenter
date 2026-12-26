@@ -16,33 +16,16 @@ import {
   assertMinTapTarget,
   assertNoHorizontalOverflow,
   attachConsoleErrorCollector,
-  deriveTestConfig,
   PHONE_360,
   PHONE_390,
-  refreshDevData,
   selectPassage,
-  startTestServer,
-  stopServer,
-  type ServerHandle,
+  useTestServer,
 } from "./support";
 import { EXTRA_TRANSLATIONS, routeExtraTranslations } from "./extra-translations";
 
 test.describe.configure({ timeout: 180_000 });
 
-let serverHandle: ServerHandle | undefined;
-let baseURL = "";
-
-test.beforeAll(async ({}, testInfo) => {
-  const cfg = deriveTestConfig(testInfo);
-  baseURL = cfg.baseURL;
-  await refreshDevData(cfg.dbUrl);
-  serverHandle = await startTestServer(cfg.port, cfg.dbUrl, cfg.oscPort);
-});
-
-test.afterAll(async () => {
-  await stopServer(serverHandle);
-  serverHandle = undefined;
-});
+const app = useTestServer();
 
 const DEFAULT_PREFERENCES = {
   mainTranslation: "slk-seb",
@@ -53,7 +36,7 @@ const DEFAULT_PREFERENCES = {
 };
 
 test.beforeEach(async ({ request }) => {
-  const prefs = await request.put(new URL("/bible/preferences", baseURL).toString(), {
+  const prefs = await request.put(new URL("/bible/preferences", app.baseURL).toString(), {
     data: DEFAULT_PREFERENCES,
   });
   expect(prefs.ok()).toBeTruthy();
@@ -66,7 +49,7 @@ const DESKTOP_NARROW = { viewport: { width: 1024, height: 768 } };
 const DESKTOP_WIDE = { viewport: { width: 1920, height: 1080 } };
 
 async function openConsole(browser: Browser, profile: BrowserContextOptions) {
-  const context = await browser.newContext({ ...profile, baseURL });
+  const context = await browser.newContext({ ...profile, baseURL: app.baseURL });
   const page = await context.newPage();
   const errors: string[] = [];
   attachConsoleErrorCollector(page, errors);
@@ -379,7 +362,7 @@ test("the preferred translations are a setting: Nastavenie changes the chips, a 
     await put;
 
     const read = async () =>
-      (await request.get(new URL("/bible/preferences", baseURL).toString())).json();
+      (await request.get(new URL("/bible/preferences", app.baseURL).toString())).json();
     const stored = await read();
     expect(stored.preferredMain).toEqual(["slk-seb", "slk-sevp", "eng-kjv", "ces-csp"]);
     expect(stored.preferredSecondary).toEqual(["eng-nlt", "eng-kjv", "eng-ampc"]);

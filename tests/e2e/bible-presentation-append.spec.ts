@@ -1,35 +1,16 @@
 import { test, expect } from "@playwright/test";
-import {
-  deriveTestConfig,
-  refreshDevData,
-  startTestServer,
-  stopServer,
-  type ServerHandle,
-} from "./support";
+import { useTestServer } from "./support";
 
 test.describe.configure({ timeout: 180_000 });
 
-let server: ServerHandle | undefined;
-let baseURL = "";
-
-test.beforeAll(async ({}, testInfo) => {
-  const cfg = deriveTestConfig(testInfo);
-  baseURL = cfg.baseURL;
-  await refreshDevData(cfg.dbUrl);
-  server = await startTestServer(cfg.port, cfg.dbUrl, cfg.oscPort);
-});
-
-test.afterAll(async () => {
-  await stopServer(server);
-  server = undefined;
-});
+const app = useTestServer();
 
 test("append slides to Bible presentation increases slide count", async ({
   request,
 }) => {
   // Create a Bible presentation
   const createResp = await request.post(
-    new URL("/bible/presentations", baseURL).toString(),
+    new URL("/bible/presentations", app.baseURL).toString(),
     { data: { name: `Append Test ${Date.now()}` } },
   );
   expect(createResp.ok()).toBeTruthy();
@@ -39,7 +20,7 @@ test("append slides to Bible presentation increases slide count", async ({
 
   // Append slides (note: append filters out empty placeholder slides from creation)
   const appendResp = await request.post(
-    new URL(`/bible/presentations/${presId}/append`, baseURL).toString(),
+    new URL(`/bible/presentations/${presId}/append`, app.baseURL).toString(),
     {
       data: {
         slides: [
@@ -67,7 +48,7 @@ test("append slides to Bible presentation increases slide count", async ({
 
   // Verify the presentation detail reflects the appended slides
   const detailResp = await request.get(
-    new URL(`/bible/presentations/${presId}`, baseURL).toString(),
+    new URL(`/bible/presentations/${presId}`, app.baseURL).toString(),
   );
   expect(detailResp.ok()).toBeTruthy();
   const detail: { slides: Array<{ id: string }> } = await detailResp.json();
@@ -77,13 +58,13 @@ test("append slides to Bible presentation increases slide count", async ({
 test("append empty slides array returns error", async ({ request }) => {
   // Create a Bible presentation
   const createResp = await request.post(
-    new URL("/bible/presentations", baseURL).toString(),
+    new URL("/bible/presentations", app.baseURL).toString(),
     { data: { name: `Empty Append ${Date.now()}` } },
   );
   const created: { id: string } = await createResp.json();
 
   const appendResp = await request.post(
-    new URL(`/bible/presentations/${created.id}/append`, baseURL).toString(),
+    new URL(`/bible/presentations/${created.id}/append`, app.baseURL).toString(),
     { data: { slides: [] } },
   );
   expect(appendResp.status()).toBe(400);

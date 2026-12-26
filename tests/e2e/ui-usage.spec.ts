@@ -10,31 +10,14 @@
 import { test, expect, type Browser, type Page } from "@playwright/test";
 import {
   attachConsoleErrorCollector,
-  deriveTestConfig,
   PHONE_390,
-  refreshDevData,
-  startTestServer,
-  stopServer,
-  type ServerHandle,
+  useTestServer,
 } from "./support";
 import { expectChapter, favourite, field, finish, openStudy } from "./study-support";
 
 test.describe.configure({ timeout: 180_000 });
 
-let serverHandle: ServerHandle | undefined;
-let baseURL = "";
-
-test.beforeAll(async ({}, testInfo) => {
-  const cfg = deriveTestConfig(testInfo);
-  baseURL = cfg.baseURL;
-  await refreshDevData(cfg.dbUrl);
-  serverHandle = await startTestServer(cfg.port, cfg.dbUrl, cfg.oscPort);
-});
-
-test.afterAll(async () => {
-  await stopServer(serverHandle);
-  serverHandle = undefined;
-});
+const app = useTestServer();
 
 interface UsageRow {
   page: string;
@@ -113,7 +96,7 @@ const WASM_PAGES = [
 ];
 
 async function newPage(browser: Browser, errors: string[], profile: object = DESKTOP): Promise<Page> {
-  const context = await browser.newContext({ ...profile, baseURL });
+  const context = await browser.newContext({ ...profile, baseURL: app.baseURL });
   const page = await context.newPage();
   attachConsoleErrorCollector(page, errors);
   return page;
@@ -142,7 +125,7 @@ for (const [shell, profile] of [
 }
 
 test("a click and a typing run show up per control with their kind, days and times", async ({ browser }) => {
-  const opened = await openStudy(browser, baseURL, DESKTOP, undefined, undefined, asPerson);
+  const opened = await openStudy(browser, app.baseURL, DESKTOP, undefined, undefined, asPerson);
   const { page } = opened;
   const favBefore = (await usageRow(page, "/ui/study", "study-fav"))?.kinds.click ?? 0;
   const fieldBefore = (await usageRow(page, "/ui/study", "study-field"))?.kinds ?? {};
@@ -198,7 +181,7 @@ test("a pick in a select is one change", async ({ browser }) => {
 });
 
 test("an automated browser records nothing", async ({ browser }) => {
-  const opened = await openStudy(browser, baseURL, DESKTOP);
+  const opened = await openStudy(browser, app.baseURL, DESKTOP);
   const { page } = opened;
   const posts: string[] = [];
   page.on("request", (request) => {

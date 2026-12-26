@@ -18,38 +18,21 @@
 import { test, expect, type APIRequestContext, type Page } from "@playwright/test";
 import {
   attachConsoleErrorCollector,
-  deriveTestConfig,
-  refreshDevData,
-  startTestServer,
-  stopServer,
-  type ServerHandle,
+  useTestServer,
 } from "./support";
-
-let serverHandle: ServerHandle | undefined;
-let baseURL: string;
 
 const SLUG = "stream"; // the migration-seeded default output.
 
 test.describe.configure({ timeout: 180_000 });
 
-test.beforeAll(async ({}, testInfo) => {
-  const config = deriveTestConfig(testInfo);
-  baseURL = config.baseURL;
-  await refreshDevData(config.dbUrl);
-  serverHandle = await startTestServer(config.port, config.dbUrl, config.oscPort);
-});
-
-test.afterAll(async () => {
-  await stopServer(serverHandle);
-  serverHandle = undefined;
-});
+const app = useTestServer();
 
 async function createScene(
   request: APIRequestContext,
   name: string,
   kind: "base" | "overlay",
 ): Promise<number> {
-  const resp = await request.post(`${baseURL}/stream/api/outputs/${SLUG}/scenes`, {
+  const resp = await request.post(`${app.baseURL}/stream/api/outputs/${SLUG}/scenes`, {
     data: { name, kind },
   });
   expect(resp.ok(), `create scene ${name} -> ${resp.status()}`).toBeTruthy();
@@ -61,7 +44,7 @@ async function addElement(
   sceneId: number,
   props: Record<string, unknown>,
 ): Promise<number> {
-  const resp = await request.post(`${baseURL}/stream/api/scenes/${sceneId}/elements`, {
+  const resp = await request.post(`${app.baseURL}/stream/api/scenes/${sceneId}/elements`, {
     data: props,
   });
   expect(resp.ok(), `add element -> ${resp.status()}`).toBeTruthy();
@@ -69,7 +52,7 @@ async function addElement(
 }
 
 async function activateBase(request: APIRequestContext, sceneId: number): Promise<void> {
-  const resp = await request.put(`${baseURL}/stream/api/outputs/${SLUG}/active-scene`, {
+  const resp = await request.put(`${app.baseURL}/stream/api/outputs/${SLUG}/active-scene`, {
     data: { sceneId },
   });
   expect(resp.ok(), `activate base -> ${resp.status()}`).toBeTruthy();
@@ -78,14 +61,14 @@ async function activateBase(request: APIRequestContext, sceneId: number): Promis
 /** Set + auto-start the countdown ~2 min out so it renders MM:SS and ticks. */
 async function startCountdown(request: APIRequestContext): Promise<void> {
   const target = new Date(Date.now() + 125_000).toISOString();
-  const resp = await request.post(`${baseURL}/timers/command`, {
+  const resp = await request.post(`${app.baseURL}/timers/command`, {
     data: { command: "set_countdown_target", target },
   });
   expect(resp.ok(), `start countdown -> ${resp.status()}`).toBeTruthy();
 }
 
 async function gotoStream(page: Page): Promise<void> {
-  await page.goto(`${baseURL}/stream/${SLUG}`);
+  await page.goto(`${app.baseURL}/stream/${SLUG}`);
   await page.waitForSelector('body[data-wasm-ready="true"]', { timeout: 30_000 });
   await page.waitForSelector('[data-role="stream-canvas"]', { timeout: 10_000 });
 }

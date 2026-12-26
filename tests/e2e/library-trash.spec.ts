@@ -1,11 +1,7 @@
 import { test, expect } from "@playwright/test";
 import {
   attachConsoleErrorCollector,
-  deriveTestConfig,
-  refreshDevData,
-  startTestServer,
-  stopServer,
-  type ServerHandle,
+  useTestServer,
 } from "./support";
 
 // #644 — deleting a LIBRARY is a soft delete too (mirrors song-trash.spec.ts):
@@ -17,23 +13,10 @@ import {
 
 test.describe.configure({ timeout: 180_000 });
 
-let server: ServerHandle | undefined;
-let baseURL = "";
-
-test.beforeAll(async ({}, testInfo) => {
-  const cfg = deriveTestConfig(testInfo);
-  baseURL = cfg.baseURL;
-  await refreshDevData(cfg.dbUrl);
-  server = await startTestServer(cfg.port, cfg.dbUrl, cfg.oscPort);
-});
-
-test.afterAll(async () => {
-  await stopServer(server);
-  server = undefined;
-});
+const app = useTestServer();
 
 async function createLibrary(request: any, name: string): Promise<string> {
-  const res = await request.post(new URL("/libraries", baseURL).toString(), {
+  const res = await request.post(new URL("/libraries", app.baseURL).toString(), {
     data: { name },
   });
   expect(res.status()).toBe(200);
@@ -47,7 +30,7 @@ async function createSong(
   name: string,
 ): Promise<string> {
   const res = await request.post(
-    new URL(`/libraries/${libraryId}/presentations`, baseURL).toString(),
+    new URL(`/libraries/${libraryId}/presentations`, app.baseURL).toString(),
     { data: { name, slides: [{ main: "library trash test verse" }] } },
   );
   expect(res.status()).toBe(200);
@@ -57,7 +40,7 @@ async function createSong(
 
 async function libraryNames(request: any): Promise<string[]> {
   const res = await request.get(
-    new URL("/libraries/summary", baseURL).toString(),
+    new URL("/libraries/summary", app.baseURL).toString(),
   );
   expect(res.status()).toBe(200);
   const libs = await res.json();
@@ -66,7 +49,7 @@ async function libraryNames(request: any): Promise<string[]> {
 
 async function songNamesIn(request: any, libraryName: string): Promise<string[]> {
   const res = await request.get(
-    new URL("/libraries/summary", baseURL).toString(),
+    new URL("/libraries/summary", app.baseURL).toString(),
   );
   expect(res.status()).toBe(200);
   const libs = await res.json();
@@ -97,20 +80,20 @@ test("a deleted library lands in the trash and Obnoviť restores it AND its casc
   // Trash ONE song individually BEFORE the library itself is deleted — it
   // must stay trashed after the library is later restored.
   const preDel = await request.delete(
-    new URL(`/presentations/${independentSongId}`, baseURL).toString(),
+    new URL(`/presentations/${independentSongId}`, app.baseURL).toString(),
   );
   expect(preDel.status()).toBe(204);
 
   // Delete the LIBRARY — cascades the remaining live song into the SAME
   // tombstone.
   const del = await request.delete(
-    new URL(`/libraries/${libraryId}`, baseURL).toString(),
+    new URL(`/libraries/${libraryId}`, app.baseURL).toString(),
   );
   expect(del.status()).toBe(204);
   expect(await libraryNames(request)).not.toContain(libName);
 
   // The settings trash card shows the trashed library.
-  await page.goto(new URL("/ui/settings", baseURL).toString());
+  await page.goto(new URL("/ui/settings", app.baseURL).toString());
   await page.waitForSelector('body[data-wasm-ready="true"]', {
     timeout: 60_000,
   });

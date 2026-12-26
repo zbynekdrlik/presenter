@@ -1,11 +1,5 @@
 import { test, expect, type BrowserContext, type Page } from "@playwright/test";
-import {
-  deriveTestConfig,
-  refreshDevData,
-  startTestServer,
-  stopServer,
-  type ServerHandle,
-} from "./support";
+import { useTestServer } from "./support";
 
 // ─────────────────────────────────────────────────────────────────────────
 // #500 — the ndi-fullscreen NEUTRAL covering placeholder must reflect whether
@@ -32,48 +26,31 @@ import {
 
 test.describe.configure({ timeout: 120_000 });
 
-let serverHandle: ServerHandle | undefined;
-let baseURL = "";
-let dbUrl = "";
-let port = 0;
-
-test.beforeAll(async ({}, testInfo) => {
-  const cfg = deriveTestConfig(testInfo);
-  baseURL = cfg.baseURL;
-  dbUrl = cfg.dbUrl;
-  port = cfg.port;
-  await refreshDevData(dbUrl);
-  serverHandle = await startTestServer(port, dbUrl, cfg.oscPort);
-});
-
-test.afterAll(async () => {
-  await stopServer(serverHandle);
-  serverHandle = undefined;
-});
+const app = useTestServer();
 
 /** Create + activate a not-producing source (no SDK → activate succeeds and the
  * client holds the neutral `connecting` state), select ndi-fullscreen, and open
  * the stage page ready + connected. Returns the page. */
 async function openActiveNdiStage(context: BrowserContext): Promise<Page> {
   const created = await context.request.post(
-    new URL("/integrations/video-sources", baseURL).toString(),
+    new URL("/integrations/video-sources", app.baseURL).toString(),
     { data: { label: "TEST-#500", ndiName: "RESOLUME-SNV (cg-obs)" } },
   );
   expect(created.status()).toBeLessThan(500);
   const src = await created.json();
 
   const activate = await context.request.post(
-    new URL(`/integrations/video-sources/${src.id}/activate`, baseURL).toString(),
+    new URL(`/integrations/video-sources/${src.id}/activate`, app.baseURL).toString(),
     { data: {} },
   );
   expect(activate.status()).toBe(200);
 
-  await context.request.post(new URL("/stage/layout", baseURL).toString(), {
+  await context.request.post(new URL("/stage/layout", app.baseURL).toString(), {
     data: { code: "ndi-fullscreen" },
   });
 
   const page = await context.newPage();
-  await page.goto(new URL("/stage", baseURL).toString(), {
+  await page.goto(new URL("/stage", app.baseURL).toString(), {
     waitUntil: "domcontentloaded",
   });
   await page.waitForSelector('body[data-wasm-ready="true"]', { timeout: 30_000 });

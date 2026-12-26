@@ -6,33 +6,16 @@
 import { test, expect, type Page } from "@playwright/test";
 import {
   assertNoHorizontalOverflow,
-  deriveTestConfig,
   PHONE_390,
-  refreshDevData,
-  startTestServer,
-  stopServer,
   touchDrag,
-  type ServerHandle,
+  useTestServer,
 } from "./support";
 import { finish, openStudy } from "./study-support";
 import { startEditing, texts, typeAtOnce } from "./sermon-support";
 
 test.describe.configure({ timeout: 180_000 });
 
-let serverHandle: ServerHandle | undefined;
-let baseURL = "";
-
-test.beforeAll(async ({}, testInfo) => {
-  const cfg = deriveTestConfig(testInfo);
-  baseURL = cfg.baseURL;
-  await refreshDevData(cfg.dbUrl);
-  serverHandle = await startTestServer(cfg.port, cfg.dbUrl, cfg.oscPort);
-});
-
-test.afterAll(async () => {
-  await stopServer(serverHandle);
-  serverHandle = undefined;
-});
+const app = useTestServer();
 
 const role = (page: Page, name: string) => page.locator(`[data-role="${name}"]`);
 
@@ -43,7 +26,7 @@ type Detail = {
 };
 
 async function newSermon(title: string): Promise<string> {
-  const response = await fetch(`${baseURL}/bible/sermons`, {
+  const response = await fetch(`${app.baseURL}/bible/sermons`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ title, serviceDate: "2030-07-07", defaultTranslation: "slk-seb" }),
@@ -53,11 +36,11 @@ async function newSermon(title: string): Promise<string> {
 }
 
 const sermonOf = async (id: string) =>
-  (await (await fetch(`${baseURL}/bible/sermons/${id}`)).json()) as Detail;
+  (await (await fetch(`${app.baseURL}/bible/sermons/${id}`)).json()) as Detail;
 
 async function addVerse(id: string, verse: number) {
   const { revision } = await sermonOf(id);
-  const response = await fetch(`${baseURL}/bible/sermons/${id}/items`, {
+  const response = await fetch(`${app.baseURL}/bible/sermons/${id}/items`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
@@ -75,7 +58,7 @@ async function addVerse(id: string, verse: number) {
 const versesOf = async (id: string) => (await sermonOf(id)).items.map((item) => item.verseStart);
 
 async function openReorder(id: string, viewport = PHONE_390) {
-  const opened = await openStudy(browser0, baseURL, viewport, `/ui/study?view=sermon&id=${id}`, null);
+  const opened = await openStudy(browser0, app.baseURL, viewport, `/ui/study?view=sermon&id=${id}`, null);
   const { page } = opened;
   await expect(role(page, "sermon-editor")).toHaveAttribute("data-state", "ready");
   await role(page, "sermon-reorder-open").click();
@@ -117,7 +100,7 @@ const nothingFollows = (page: Page) => page.waitForTimeout(800);
 
 async function reorderElsewhere(id: string, itemIds: string[]) {
   const { revision } = await sermonOf(id);
-  const response = await fetch(`${baseURL}/bible/sermons/${id}/items/reorder`, {
+  const response = await fetch(`${app.baseURL}/bible/sermons/${id}/items/reorder`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ expectedRevision: revision, itemIds }),
@@ -284,7 +267,7 @@ test("the phone locked with Poradie open keeps the rows, and every move goes out
 
 test("Poradie opened from its URL lists the sermon", async ({ browser }) => {
   const id = await seeded("Z odkazu");
-  const opened = await openStudy(browser, baseURL, PHONE_390, `/ui/study?view=sermon&id=${id}&s=poradie`, null);
+  const opened = await openStudy(browser, app.baseURL, PHONE_390, `/ui/study?view=sermon&id=${id}&s=poradie`, null);
   const { page } = opened;
   await expect(role(page, "sermon-order-row")).toHaveCount(4);
   const posts = postsOf(page);
@@ -297,11 +280,11 @@ test("Poradie opened from its URL lists the sermon", async ({ browser }) => {
 test("a sermon deleted elsewhere offers no ✕", async ({ browser }) => {
   const id = await newSermon("Zmazaná");
   await addVerse(id, 1);
-  const opened = await openStudy(browser, baseURL, PHONE_390, `/ui/study?view=sermon&id=${id}`, null);
+  const opened = await openStudy(browser, app.baseURL, PHONE_390, `/ui/study?view=sermon&id=${id}`, null);
   const { page } = opened;
   await expect(role(page, "sermon-done")).toBeVisible();
   await expect(role(page, "sermon-editor")).toHaveAttribute("data-live", "true");
-  expect((await fetch(`${baseURL}/bible/sermons/${id}`, { method: "DELETE" })).status).toBe(204);
+  expect((await fetch(`${app.baseURL}/bible/sermons/${id}`, { method: "DELETE" })).status).toBe(204);
   await expect(role(page, "sermon-missing")).toBeVisible();
   await expect(role(page, "sermon-done")).toHaveCount(0);
   opened.errors.splice(0, opened.errors.length, ...opened.errors.filter((line) => !line.includes("404")));
@@ -371,7 +354,7 @@ test("a later write does not hide a refused order from ✕", async () => {
 test("Slajdy shows the stored slide with its count; a missing secondary line can be asked for again", async ({ browser }) => {
   const id = await newSermon("Náhľad");
   await addVerse(id, 1);
-  const opened = await openStudy(browser, baseURL, PHONE_390, `/ui/study?view=sermon&id=${id}`, null);
+  const opened = await openStudy(browser, app.baseURL, PHONE_390, `/ui/study?view=sermon&id=${id}`, null);
   const { page } = opened;
   const answers = new RegExp(`/bible/sermons/${id}(/items/[^/]+/text)?$`);
   await page.route(answers, async (route) => {
@@ -420,7 +403,7 @@ test("Slajdy shows the stored slide with its count; a missing secondary line can
 test("✕ returns to the list and says where the sermon went", async ({ browser }) => {
   const id = await newSermon("Hotovo");
   await addVerse(id, 1);
-  const opened = await openStudy(browser, baseURL, PHONE_390, `/ui/study?view=sermon&id=${id}`, null);
+  const opened = await openStudy(browser, app.baseURL, PHONE_390, `/ui/study?view=sermon&id=${id}`, null);
   const { page } = opened;
   await startEditing(page);
   await texts(page).fill("je zárukou");
@@ -434,7 +417,7 @@ test("✕ returns to the list and says where the sermon went", async ({ browser 
 test("another device's write appears in an open editor by itself", async ({ browser }) => {
   const id = await newSermon("Dve obrazovky");
   await addVerse(id, 1);
-  const opened = await openStudy(browser, baseURL, PHONE_390, `/ui/study?view=sermon&id=${id}`, null);
+  const opened = await openStudy(browser, app.baseURL, PHONE_390, `/ui/study?view=sermon&id=${id}`, null);
   const { page } = opened;
   await expect(role(page, "sermon-item")).toHaveCount(1);
   await expect(role(page, "sermon-counts")).toContainText("1 položka");
@@ -448,7 +431,7 @@ test("another device's write appears in an open editor by itself", async ({ brow
 test("the last words go out with a closing tab", async ({ browser }) => {
   const id = await newSermon("Zatvorená karta");
   await addVerse(id, 1);
-  const opened = await openStudy(browser, baseURL, PHONE_390, `/ui/study?view=sermon&id=${id}`, null);
+  const opened = await openStudy(browser, app.baseURL, PHONE_390, `/ui/study?view=sermon&id=${id}`, null);
   const { page } = opened;
   await expect(role(page, "sermon-item")).toBeVisible();
   // A plain fetch dies with the tab: this one must ask to outlive it.

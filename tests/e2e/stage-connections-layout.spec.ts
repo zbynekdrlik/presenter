@@ -1,11 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import {
-  deriveTestConfig,
-  refreshDevData,
-  startTestServer,
-  stopServer,
-  type ServerHandle,
-} from "./support";
+import { useTestServer } from "./support";
 
 // ─────────────────────────────────────────────────────────────────────────
 // #797 — /stage/connections must report the layout each display SHOWS.
@@ -21,26 +15,13 @@ import {
 
 test.describe.configure({ timeout: 120_000 });
 
-let server: ServerHandle | undefined;
-let baseURL = "";
-
-test.beforeAll(async ({}, testInfo) => {
-  const cfg = deriveTestConfig(testInfo);
-  baseURL = cfg.baseURL;
-  await refreshDevData(cfg.dbUrl);
-  server = await startTestServer(cfg.port, cfg.dbUrl, cfg.oscPort);
-});
-
-test.afterAll(async () => {
-  await stopServer(server);
-  server = undefined;
-});
+const app = useTestServer();
 
 type StageConnection = { layoutCode: string; status: string };
 
 async function connectedLayouts(page: Page): Promise<string> {
   const res = await page.request.get(
-    new URL("/stage/connections", baseURL).toString(),
+    new URL("/stage/connections", app.baseURL).toString(),
   );
   const conns = (await res.json()) as StageConnection[];
   const live = conns.filter((c) => c.status === "connected");
@@ -49,7 +30,7 @@ async function connectedLayouts(page: Page): Promise<string> {
 
 async function selectLayout(page: Page, code: string): Promise<void> {
   const res = await page.request.post(
-    new URL("/stage/layout", baseURL).toString(),
+    new URL("/stage/layout", app.baseURL).toString(),
     { data: { code } },
   );
   expect(res.ok(), `select layout ${code}`).toBe(true);
@@ -71,12 +52,12 @@ test("/stage/connections follows the displayed non-NDI layout (#797)", async ({
   // No NDI source: none of these layouts mounts an NDI <video>, so only the
   // heartbeat ACK can carry the displayed layout.
   const deactivate = await page.request.post(
-    new URL("/integrations/video-sources/deactivate", baseURL).toString(),
+    new URL("/integrations/video-sources/deactivate", app.baseURL).toString(),
   );
   expect(deactivate.ok(), "deactivate NDI sources").toBe(true);
   await selectLayout(page, "preach");
 
-  await page.goto(new URL("/stage", baseURL).toString());
+  await page.goto(new URL("/stage", app.baseURL).toString());
   await page.waitForSelector('body[data-wasm-ready="true"]', {
     timeout: 30_000,
   });

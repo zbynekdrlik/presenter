@@ -7,31 +7,15 @@
 import { test, expect } from "@playwright/test";
 import {
   attachConsoleErrorCollector,
-  deriveTestConfig,
-  refreshDevData,
-  startTestServer,
-  stopServer,
-  type ServerHandle,
+  useTestServer,
 } from "./support";
-
-let serverHandle: ServerHandle | undefined;
-let baseURL: string;
 
 test.describe.configure({ timeout: 180_000 });
 
-test.beforeAll(async ({}, testInfo) => {
-  const config = deriveTestConfig(testInfo);
-  baseURL = config.baseURL;
-  await refreshDevData(config.dbUrl);
-  serverHandle = await startTestServer(config.port, config.dbUrl);
-});
-
-test.afterAll(async () => {
-  await stopServer(serverHandle);
-});
+const app = useTestServer();
 
 async function initPage(page: import("@playwright/test").Page) {
-  await page.goto(`${baseURL}/ui/operator`);
+  await page.goto(`${app.baseURL}/ui/operator`);
   await page.waitForSelector('body[data-wasm-ready="true"]', { timeout: 30_000 });
   await page.waitForSelector('[data-role="library-item"]', { timeout: 30_000 });
 }
@@ -225,7 +209,7 @@ test.describe("WASM Operator Modals", () => {
     );
 
     // Verify the library actually persisted server-side (not just a UI toast).
-    const response = await fetch(`${baseURL}/libraries`);
+    const response = await fetch(`${app.baseURL}/libraries`);
     expect(response.ok).toBe(true);
     const libraries = (await response.json()) as Array<{
       id: string;
@@ -239,7 +223,7 @@ test.describe("WASM Operator Modals", () => {
 
     // Cleanup so later tests in this file see a stable library set.
     if (created) {
-      await fetch(`${baseURL}/libraries/${created.id}`, { method: "DELETE" });
+      await fetch(`${app.baseURL}/libraries/${created.id}`, { method: "DELETE" });
     }
   });
 
@@ -288,7 +272,7 @@ test.describe("WASM Operator Modals", () => {
 
     // A double-submit race (guard removed) would create TWO libraries —
     // assert exactly one exists server-side, not just that the toast fired.
-    const response = await fetch(`${baseURL}/libraries`);
+    const response = await fetch(`${app.baseURL}/libraries`);
     expect(response.ok).toBe(true);
     const libraries = (await response.json()) as Array<{
       id: string;
@@ -299,7 +283,7 @@ test.describe("WASM Operator Modals", () => {
 
     // Cleanup so later tests in this file see a stable library set.
     for (const lib of created) {
-      await fetch(`${baseURL}/libraries/${lib.id}`, { method: "DELETE" });
+      await fetch(`${app.baseURL}/libraries/${lib.id}`, { method: "DELETE" });
     }
 
     expect(consoleMessages).toEqual([]);
@@ -432,7 +416,7 @@ test.describe("WASM Operator Modals", () => {
 
     // A double-submit race (guard removed) would create TWO playlists —
     // assert exactly one exists server-side.
-    const response = await fetch(`${baseURL}/playlists`);
+    const response = await fetch(`${app.baseURL}/playlists`);
     expect(response.ok).toBe(true);
     const playlists = (await response.json()) as Array<{
       id: string;
@@ -443,7 +427,7 @@ test.describe("WASM Operator Modals", () => {
 
     // Cleanup so later tests in this file see a stable playlist set.
     for (const pl of created) {
-      await fetch(`${baseURL}/playlists/${pl.id}`, { method: "DELETE" });
+      await fetch(`${app.baseURL}/playlists/${pl.id}`, { method: "DELETE" });
     }
 
     expect(consoleMessages).toEqual([]);

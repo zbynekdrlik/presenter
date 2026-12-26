@@ -1,28 +1,9 @@
 import { test, expect } from "@playwright/test";
-import {
-  deriveTestConfig,
-  refreshDevData,
-  startTestServer,
-  stopServer,
-  type ServerHandle,
-} from "./support";
+import { useTestServer } from "./support";
 
 test.describe.configure({ timeout: 180_000 });
 
-let server: ServerHandle | undefined;
-let baseURL = "";
-
-test.beforeAll(async ({}, testInfo) => {
-  const cfg = deriveTestConfig(testInfo);
-  baseURL = cfg.baseURL;
-  await refreshDevData(cfg.dbUrl);
-  server = await startTestServer(cfg.port, cfg.dbUrl, cfg.oscPort);
-});
-
-test.afterAll(async () => {
-  await stopServer(server);
-  server = undefined;
-});
+const app = useTestServer();
 
 test.describe("Stage worship-pp layout", () => {
   test("slides-area and playlist-sidebar do not overlap", async ({ page }) => {
@@ -36,12 +17,12 @@ test.describe("Stage worship-pp layout", () => {
 
     // Set the stage layout to worship-pp via API.
     const layoutResp = await page.request.post(
-      new URL("/stage/layout", baseURL).toString(),
+      new URL("/stage/layout", app.baseURL).toString(),
       { data: { code: "worship-pp" } },
     );
     expect(layoutResp.ok()).toBeTruthy();
 
-    await page.goto(new URL("/stage", baseURL).toString());
+    await page.goto(new URL("/stage", app.baseURL).toString());
     await page.waitForSelector('body[data-wasm-ready="true"]', {
       timeout: 30_000,
     });
@@ -99,14 +80,14 @@ test.describe("Stage worship-pp layout", () => {
   }) => {
     // Set worship-pp layout
     const layoutResp = await page.request.post(
-      new URL("/stage/layout", baseURL).toString(),
+      new URL("/stage/layout", app.baseURL).toString(),
       { data: { code: "worship-pp" } },
     );
     expect(layoutResp.ok()).toBeTruthy();
 
     // Seed: pick a library and a presentation from the seeded data.
     const libsResp = await page.request.get(
-      new URL("/libraries", baseURL).toString(),
+      new URL("/libraries", app.baseURL).toString(),
     );
     expect(libsResp.ok()).toBeTruthy();
     const libs = (await libsResp.json()) as Array<{
@@ -120,20 +101,19 @@ test.describe("Stage worship-pp layout", () => {
       .flatMap((lib) => lib.presentations ?? [])
       .find((p) => (p.slides?.length ?? 0) > 0);
     if (!presentation || !presentation.slides || !presentation.slides[0]) {
-      test.skip(true, "test fixture has no presentation with slides");
-      return;
+      throw new Error("test fixture has no presentation with slides");
     }
     const slideId = presentation.slides[0].id;
 
     // Create a playlist with that presentation as an entry.
     const playlistResp = await page.request.post(
-      new URL("/playlists", baseURL).toString(),
+      new URL("/playlists", app.baseURL).toString(),
       { data: { name: `Highlight Test ${Date.now()}`, showInDashboard: true } },
     );
     expect(playlistResp.ok()).toBeTruthy();
     const playlist = (await playlistResp.json()) as { id: string };
     const entriesResp = await page.request.put(
-      new URL(`/playlists/${playlist.id}/entries`, baseURL).toString(),
+      new URL(`/playlists/${playlist.id}/entries`, app.baseURL).toString(),
       {
         data: {
           entries: [{ type: "presentation", presentationId: presentation.id }],
@@ -144,7 +124,7 @@ test.describe("Stage worship-pp layout", () => {
 
     // Trigger the presentation onto stage so it becomes active.
     const stageResp = await page.request.post(
-      new URL("/stage/state", baseURL).toString(),
+      new URL("/stage/state", app.baseURL).toString(),
       {
         data: {
           presentationId: presentation.id,
@@ -155,7 +135,7 @@ test.describe("Stage worship-pp layout", () => {
     );
     expect(stageResp.status()).toBe(204);
 
-    await page.goto(new URL("/stage", baseURL).toString());
+    await page.goto(new URL("/stage", app.baseURL).toString());
     await page.waitForSelector('body[data-wasm-ready="true"]', {
       timeout: 30_000,
     });
@@ -192,7 +172,7 @@ test.describe("Stage worship-pp layout", () => {
 
     // Cleanup: delete the playlist
     await page.request.delete(
-      new URL(`/playlists/${playlist.id}`, baseURL).toString(),
+      new URL(`/playlists/${playlist.id}`, app.baseURL).toString(),
     );
   });
 
@@ -211,14 +191,14 @@ test.describe("Stage worship-pp layout", () => {
 
     // Set worship-pp layout
     const layoutResp = await page.request.post(
-      new URL("/stage/layout", baseURL).toString(),
+      new URL("/stage/layout", app.baseURL).toString(),
       { data: { code: "worship-pp" } },
     );
     expect(layoutResp.ok()).toBeTruthy();
 
     // Seed a playlist with one entry and trigger it so the sidebar has content.
     const libsResp = await page.request.get(
-      new URL("/libraries", baseURL).toString(),
+      new URL("/libraries", app.baseURL).toString(),
     );
     const libs = (await libsResp.json()) as Array<{
       id: string;
@@ -228,13 +208,12 @@ test.describe("Stage worship-pp layout", () => {
       .flatMap((lib) => lib.presentations ?? [])
       .find((p) => (p.slides?.length ?? 0) > 0);
     if (!presentation || !presentation.slides || !presentation.slides[0]) {
-      test.skip(true, "test fixture has no presentation with slides");
-      return;
+      throw new Error("test fixture has no presentation with slides");
     }
     const slideId = presentation.slides[0].id;
 
     const playlistResp = await page.request.post(
-      new URL("/playlists", baseURL).toString(),
+      new URL("/playlists", app.baseURL).toString(),
       {
         data: {
           name: `Sidebar Width Test ${Date.now()}`,
@@ -244,14 +223,14 @@ test.describe("Stage worship-pp layout", () => {
     );
     const playlist = (await playlistResp.json()) as { id: string };
     await page.request.put(
-      new URL(`/playlists/${playlist.id}/entries`, baseURL).toString(),
+      new URL(`/playlists/${playlist.id}/entries`, app.baseURL).toString(),
       {
         data: {
           entries: [{ type: "presentation", presentationId: presentation.id }],
         },
       },
     );
-    await page.request.post(new URL("/stage/state", baseURL).toString(), {
+    await page.request.post(new URL("/stage/state", app.baseURL).toString(), {
       data: {
         presentationId: presentation.id,
         currentSlideId: slideId,
@@ -259,7 +238,7 @@ test.describe("Stage worship-pp layout", () => {
       },
     });
 
-    await page.goto(new URL("/stage", baseURL).toString());
+    await page.goto(new URL("/stage", app.baseURL).toString());
     await page.setViewportSize({ width: 1920, height: 1080 });
     await page.waitForFunction(
       () => document.body.dataset.wasmReady === "true",
@@ -306,7 +285,7 @@ test.describe("Stage worship-pp layout", () => {
 
     // Cleanup
     await page.request.delete(
-      new URL(`/playlists/${playlist.id}`, baseURL).toString(),
+      new URL(`/playlists/${playlist.id}`, app.baseURL).toString(),
     );
 
     expect(consoleErrors).toEqual([]);
@@ -327,14 +306,14 @@ test.describe("Stage worship-pp layout", () => {
 
     // Set worship-pp layout
     const layoutResp = await page.request.post(
-      new URL("/stage/layout", baseURL).toString(),
+      new URL("/stage/layout", app.baseURL).toString(),
       { data: { code: "worship-pp" } },
     );
     expect(layoutResp.ok()).toBeTruthy();
 
     // Find TWO presentations with at least one slide each.
     const libsResp = await page.request.get(
-      new URL("/libraries", baseURL).toString(),
+      new URL("/libraries", app.baseURL).toString(),
     );
     const libs = (await libsResp.json()) as Array<{
       id: string;
@@ -348,8 +327,7 @@ test.describe("Stage worship-pp layout", () => {
       .flatMap((lib) => lib.presentations ?? [])
       .filter((p) => (p.slides?.length ?? 0) > 0 && !!p.name);
     if (allPres.length < 2) {
-      test.skip(true, "fixture has fewer than 2 presentations with slides");
-      return;
+      throw new Error("fixture has fewer than 2 presentations with slides");
     }
     const p1 = allPres[0];
     const p2 = allPres[1];
@@ -361,15 +339,14 @@ test.describe("Stage worship-pp layout", () => {
       !p1.name ||
       !p2.name
     ) {
-      test.skip(true, "presentations missing required fields");
-      return;
+      throw new Error("presentations missing required fields");
     }
     const p1SlideId = p1.slides[0].id;
     const p2SlideId = p2.slides[0].id;
 
     // Create a playlist with both presentations.
     const playlistResp = await page.request.post(
-      new URL("/playlists", baseURL).toString(),
+      new URL("/playlists", app.baseURL).toString(),
       {
         data: {
           name: `Highlight Move Test ${Date.now()}`,
@@ -379,7 +356,7 @@ test.describe("Stage worship-pp layout", () => {
     );
     const playlist = (await playlistResp.json()) as { id: string };
     await page.request.put(
-      new URL(`/playlists/${playlist.id}/entries`, baseURL).toString(),
+      new URL(`/playlists/${playlist.id}/entries`, app.baseURL).toString(),
       {
         data: {
           entries: [
@@ -392,7 +369,7 @@ test.describe("Stage worship-pp layout", () => {
 
     // Trigger P1.
     const trig1 = await page.request.post(
-      new URL("/stage/state", baseURL).toString(),
+      new URL("/stage/state", app.baseURL).toString(),
       {
         data: {
           presentationId: p1.id,
@@ -405,7 +382,7 @@ test.describe("Stage worship-pp layout", () => {
 
     // Open the stage page.
     await page.setViewportSize({ width: 1920, height: 1080 });
-    await page.goto(new URL("/stage", baseURL).toString());
+    await page.goto(new URL("/stage", app.baseURL).toString());
     await page.waitForFunction(
       () => document.body.dataset.wasmReady === "true",
       { timeout: 30_000 },
@@ -437,7 +414,7 @@ test.describe("Stage worship-pp layout", () => {
 
     // Now trigger P2. The highlight MUST move to row index 1.
     const trig2 = await page.request.post(
-      new URL("/stage/state", baseURL).toString(),
+      new URL("/stage/state", app.baseURL).toString(),
       {
         data: {
           presentationId: p2.id,
@@ -464,7 +441,7 @@ test.describe("Stage worship-pp layout", () => {
 
     // Cleanup
     await page.request.delete(
-      new URL(`/playlists/${playlist.id}`, baseURL).toString(),
+      new URL(`/playlists/${playlist.id}`, app.baseURL).toString(),
     );
 
     expect(consoleErrors).toEqual([]);
@@ -485,7 +462,7 @@ test.describe("Stage worship-pp layout", () => {
 
     // Set worship-pp layout.
     const layoutResp = await page.request.post(
-      new URL("/stage/layout", baseURL).toString(),
+      new URL("/stage/layout", app.baseURL).toString(),
       { data: { code: "worship-pp" } },
     );
     expect(layoutResp.ok()).toBeTruthy();
@@ -494,7 +471,7 @@ test.describe("Stage worship-pp layout", () => {
     // the keyed <For> doesn't collide. Skip names with a 3-digit prefix so the
     // sanitized name equals the trimmed raw name (clean assertion).
     const libsResp = await page.request.get(
-      new URL("/libraries", baseURL).toString(),
+      new URL("/libraries", app.baseURL).toString(),
     );
     expect(libsResp.ok()).toBeTruthy();
     const libs = (await libsResp.json()) as Array<{
@@ -529,13 +506,13 @@ test.describe("Stage worship-pp layout", () => {
 
     // Create a playlist holding all picked presentations, in order.
     const playlistResp = await page.request.post(
-      new URL("/playlists", baseURL).toString(),
+      new URL("/playlists", app.baseURL).toString(),
       { data: { name: `Autoscroll Test ${Date.now()}`, showInDashboard: true } },
     );
     expect(playlistResp.ok()).toBeTruthy();
     const playlist = (await playlistResp.json()) as { id: string };
     const entriesResp = await page.request.put(
-      new URL(`/playlists/${playlist.id}/entries`, baseURL).toString(),
+      new URL(`/playlists/${playlist.id}/entries`, app.baseURL).toString(),
       {
         data: {
           entries: picked.map((p) => ({
@@ -551,7 +528,7 @@ test.describe("Stage worship-pp layout", () => {
 
     // Trigger the FIRST presentation so the early row is active.
     const trigFirst = await page.request.post(
-      new URL("/stage/state", baseURL).toString(),
+      new URL("/stage/state", app.baseURL).toString(),
       {
         data: {
           presentationId: picked[0].id,
@@ -564,7 +541,7 @@ test.describe("Stage worship-pp layout", () => {
 
     // Open the stage at 1080p (sidebar fits ~10 rows; 14+ entries overflow).
     await page.setViewportSize({ width: 1920, height: 1080 });
-    await page.goto(new URL("/stage", baseURL).toString());
+    await page.goto(new URL("/stage", app.baseURL).toString());
     await page.waitForFunction(() => document.body.dataset.wasmReady === "true", {
       timeout: 30_000,
     });
@@ -630,7 +607,7 @@ test.describe("Stage worship-pp layout", () => {
     // Advance to the LAST presentation (off-screen). The active row must
     // auto-scroll into view AND the badge must update to the new active song.
     const trigLast = await page.request.post(
-      new URL("/stage/state", baseURL).toString(),
+      new URL("/stage/state", app.baseURL).toString(),
       {
         data: {
           presentationId: picked[lastIdx].id,
@@ -671,7 +648,7 @@ test.describe("Stage worship-pp layout", () => {
 
     // Cleanup.
     await page.request.delete(
-      new URL(`/playlists/${playlist.id}`, baseURL).toString(),
+      new URL(`/playlists/${playlist.id}`, app.baseURL).toString(),
     );
 
     expect(consoleErrors).toEqual([]);
@@ -692,14 +669,14 @@ test.describe("Stage worship-pp layout", () => {
 
     // Set worship-pp layout.
     const layoutResp = await page.request.post(
-      new URL("/stage/layout", baseURL).toString(),
+      new URL("/stage/layout", app.baseURL).toString(),
       { data: { code: "worship-pp" } },
     );
     expect(layoutResp.ok()).toBeTruthy();
 
     // Find two presentations with slides; A will be REPEATED in the playlist.
     const libsResp = await page.request.get(
-      new URL("/libraries", baseURL).toString(),
+      new URL("/libraries", app.baseURL).toString(),
     );
     const libs = (await libsResp.json()) as Array<{
       id: string;
@@ -713,8 +690,7 @@ test.describe("Stage worship-pp layout", () => {
       .flatMap((lib) => lib.presentations ?? [])
       .filter((p) => (p.slides?.length ?? 0) > 0 && !!p.name);
     if (allPres.length < 2) {
-      test.skip(true, "fixture has fewer than 2 presentations with slides");
-      return;
+      throw new Error("fixture has fewer than 2 presentations with slides");
     }
     const songA = allPres[0];
     const songB = allPres[1];
@@ -723,12 +699,12 @@ test.describe("Stage worship-pp layout", () => {
     // Playlist [A, B, A] — A appears twice (a reprise). Both A rows share the
     // SAME presentation_id; only the entry INDEX disambiguates them.
     const playlistResp = await page.request.post(
-      new URL("/playlists", baseURL).toString(),
+      new URL("/playlists", app.baseURL).toString(),
       { data: { name: `Repeat Test ${Date.now()}`, showInDashboard: true } },
     );
     const playlist = (await playlistResp.json()) as { id: string };
     const entriesResp = await page.request.put(
-      new URL(`/playlists/${playlist.id}/entries`, baseURL).toString(),
+      new URL(`/playlists/${playlist.id}/entries`, app.baseURL).toString(),
       {
         data: {
           entries: [
@@ -743,7 +719,7 @@ test.describe("Stage worship-pp layout", () => {
 
     // Trigger the SECOND occurrence of A (entry index 2).
     const trig = await page.request.post(
-      new URL("/stage/state", baseURL).toString(),
+      new URL("/stage/state", app.baseURL).toString(),
       {
         data: {
           presentationId: songA.id,
@@ -756,7 +732,7 @@ test.describe("Stage worship-pp layout", () => {
     expect(trig.status()).toBe(204);
 
     await page.setViewportSize({ width: 1920, height: 1080 });
-    await page.goto(new URL("/stage", baseURL).toString());
+    await page.goto(new URL("/stage", app.baseURL).toString());
     await page.waitForFunction(() => document.body.dataset.wasmReady === "true", {
       timeout: 30_000,
     });
@@ -789,7 +765,7 @@ test.describe("Stage worship-pp layout", () => {
 
     // Re-trigger the FIRST occurrence (entry index 0); highlight must move to 0.
     const trig0 = await page.request.post(
-      new URL("/stage/state", baseURL).toString(),
+      new URL("/stage/state", app.baseURL).toString(),
       {
         data: {
           presentationId: songA.id,
@@ -804,7 +780,7 @@ test.describe("Stage worship-pp layout", () => {
 
     // Cleanup.
     await page.request.delete(
-      new URL(`/playlists/${playlist.id}`, baseURL).toString(),
+      new URL(`/playlists/${playlist.id}`, app.baseURL).toString(),
     );
 
     expect(consoleErrors).toEqual([]);

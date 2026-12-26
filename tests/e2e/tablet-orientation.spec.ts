@@ -1,11 +1,5 @@
 import { test, expect } from "@playwright/test";
-import {
-  deriveTestConfig,
-  refreshDevData,
-  startTestServer,
-  stopServer,
-  type ServerHandle,
-} from "./support";
+import { useTestServer } from "./support";
 
 // ─────────────────────────────────────────────────────────────────────────
 // #699 — the Bible Tablet (`/ui/tablet`) must FOLLOW device rotation and be
@@ -27,26 +21,13 @@ import {
 
 test.describe.configure({ timeout: 180_000 });
 
-let serverHandle: ServerHandle | undefined;
-let baseURL = "";
-
-test.beforeAll(async ({}, testInfo) => {
-  const cfg = deriveTestConfig(testInfo);
-  baseURL = cfg.baseURL;
-  await refreshDevData(cfg.dbUrl);
-  serverHandle = await startTestServer(cfg.port, cfg.dbUrl, cfg.oscPort);
-});
-
-test.afterAll(async () => {
-  await stopServer(serverHandle);
-  serverHandle = undefined;
-});
+const app = useTestServer();
 
 test("tablet manifest allows any orientation, following the device (#699)", async ({
   request,
 }) => {
   const response = await request.get(
-    new URL("/ui/tablet/manifest.json", baseURL).toString(),
+    new URL("/ui/tablet/manifest.json", app.baseURL).toString(),
   );
   expect(response.ok()).toBeTruthy();
   const manifest = await response.json();
@@ -74,7 +55,7 @@ test.describe("touch device (pointer: coarse)", () => {
 
     // Landscape (a typical tablet held wide) — must render natively, unrotated.
     await page.setViewportSize({ width: 900, height: 500 });
-    await page.goto(new URL("/ui/tablet", baseURL).toString());
+    await page.goto(new URL("/ui/tablet", app.baseURL).toString());
     await page.waitForSelector('body[data-wasm-ready="true"]', {
       timeout: 30_000,
     });
@@ -122,7 +103,7 @@ test("desktop (fine pointer) with a portrait-shaped window renders natively (#69
   page,
 }) => {
   await page.setViewportSize({ width: 400, height: 800 });
-  await page.goto(new URL("/ui/tablet", baseURL).toString());
+  await page.goto(new URL("/ui/tablet", app.baseURL).toString());
   await page.waitForSelector('body[data-wasm-ready="true"]', {
     timeout: 30_000,
   });

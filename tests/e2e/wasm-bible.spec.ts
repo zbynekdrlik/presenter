@@ -9,33 +9,17 @@ import { test, expect } from "@playwright/test";
 import {
   assertTwoColumnLayout,
   attachConsoleErrorCollector,
-  deriveTestConfig,
-  refreshDevData,
   selectPassage,
-  startTestServer,
-  stopServer,
-  type ServerHandle,
+  useTestServer,
 } from "./support";
-
-let serverHandle: ServerHandle | undefined;
-let baseURL: string;
 
 test.describe.configure({ timeout: 180_000 });
 
-test.beforeAll(async ({}, testInfo) => {
-  const config = deriveTestConfig(testInfo);
-  baseURL = config.baseURL;
-  await refreshDevData(config.dbUrl);
-  serverHandle = await startTestServer(config.port, config.dbUrl);
-});
-
-test.afterAll(async () => {
-  await stopServer(serverHandle);
-});
+const app = useTestServer();
 
 /** Navigate to operator and switch to Bible view. */
 async function navigateToBible(page: import("@playwright/test").Page) {
-  await page.goto(`${baseURL}/ui/operator`);
+  await page.goto(`${app.baseURL}/ui/operator`);
   await page.waitForSelector('body[data-wasm-ready="true"]', { timeout: 30_000 });
 
   // Navigate to bible view
@@ -77,7 +61,7 @@ function translationButton(
 /** Clear any active Bible broadcast before tests that need clean state. */
 async function clearBroadcast() {
   try {
-    await fetch(`${baseURL}/bible/clear`, {
+    await fetch(`${app.baseURL}/bible/clear`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: "{}",
@@ -93,7 +77,7 @@ test.describe("WASM Operator Bible Tests", () => {
   // -----------------------------------------------------------------------
 
   test("bible tab is visible and navigable", async ({ page }) => {
-    await page.goto(`${baseURL}/ui/operator`);
+    await page.goto(`${app.baseURL}/ui/operator`);
     await page.waitForSelector('body[data-wasm-ready="true"]', {
       timeout: 30_000,
     });
@@ -231,7 +215,6 @@ test.describe("WASM Operator Bible Tests", () => {
     await navigateToBible(page);
     await clearBroadcast();
 
-
     // Load a passage
     await selectPassage(page, "jan 1");
 
@@ -261,7 +244,7 @@ test.describe("WASM Operator Bible Tests", () => {
       const activeSlide = await page.evaluate(async (url: string) => {
         const resp = await fetch(`${url}/bible/active-slide`);
         return resp.json();
-      }, baseURL);
+      }, app.baseURL);
       expect(activeSlide).not.toBeNull();
       expect(activeSlide.mainText).toBeTruthy();
       expect(activeSlide.mainText.length).toBeGreaterThan(0);
@@ -275,7 +258,6 @@ test.describe("WASM Operator Bible Tests", () => {
 
   test("slide selection toggles on click", async ({ page }) => {
     await navigateToBible(page);
-
 
     // Load a passage
     await selectPassage(page, "jan 1");
@@ -303,7 +285,6 @@ test.describe("WASM Operator Bible Tests", () => {
   test("select all selects all slides", async ({ page }) => {
     await navigateToBible(page);
 
-
     // Load a passage
     await selectPassage(page, "jan 1");
 
@@ -327,7 +308,6 @@ test.describe("WASM Operator Bible Tests", () => {
 
   test("edit mode shows textareas in slide cards", async ({ page }) => {
     await navigateToBible(page);
-
 
     // Load a passage
     await selectPassage(page, "jan 1");
@@ -368,7 +348,6 @@ test.describe("WASM Operator Bible Tests", () => {
   }) => {
     await navigateToBible(page);
 
-
     // Load a passage
     await selectPassage(page, "jan 1");
 
@@ -408,7 +387,6 @@ test.describe("WASM Operator Bible Tests", () => {
   }) => {
     await navigateToBible(page);
 
-
     await selectPassage(page, "jan 1:1");
 
     await page.waitForFunction(
@@ -435,7 +413,6 @@ test.describe("WASM Operator Bible Tests", () => {
     page,
   }) => {
     await navigateToBible(page);
-
 
     await selectPassage(page, "jan 1");
 
@@ -511,7 +488,6 @@ test.describe("WASM Operator Bible Tests", () => {
   }) => {
     await navigateToBible(page);
 
-
     // SEB under main, KJV as the line below.
     await translationButton(page, "main", "slk-seb").click();
     await translationButton(page, "secondary", "eng-kjv").click();
@@ -560,7 +536,7 @@ test.describe("WASM Operator Bible Tests", () => {
         body: JSON.stringify({ name: "Editor Fields Test" }),
       });
       return resp.json();
-    }, baseURL);
+    }, app.baseURL);
     const presId = presResponse.id;
 
     await page.evaluate(
@@ -580,7 +556,7 @@ test.describe("WASM Operator Bible Tests", () => {
           }),
         });
       },
-      { url: baseURL, id: presId },
+      { url: app.baseURL, id: presId },
     );
 
     // Switch to Prepared tab and load presentation
@@ -652,7 +628,7 @@ test.describe("WASM Operator Bible Tests", () => {
       async ({ url, id }: { url: string; id: string }) => {
         await fetch(`${url}/bible/presentations/${id}`, { method: "DELETE" });
       },
-      { url: baseURL, id: presId },
+      { url: app.baseURL, id: presId },
     );
   });
 
@@ -660,7 +636,6 @@ test.describe("WASM Operator Bible Tests", () => {
     page,
   }) => {
     await navigateToBible(page);
-
 
     // Load a passage on Live tab
     await selectPassage(page, "jan 1");
@@ -689,7 +664,7 @@ test.describe("WASM Operator Bible Tests", () => {
         body: JSON.stringify({ name: "Field Match Test" }),
       });
       return resp.json();
-    }, baseURL);
+    }, app.baseURL);
     const presId = presResponse.id;
 
     await page.evaluate(
@@ -709,7 +684,7 @@ test.describe("WASM Operator Bible Tests", () => {
           }),
         });
       },
-      { url: baseURL, id: presId },
+      { url: app.baseURL, id: presId },
     );
 
     // Switch to Prepared tab and select the presentation
@@ -755,7 +730,7 @@ test.describe("WASM Operator Bible Tests", () => {
       async ({ url, id }: { url: string; id: string }) => {
         await fetch(`${url}/bible/presentations/${id}`, { method: "DELETE" });
       },
-      { url: baseURL, id: presId },
+      { url: app.baseURL, id: presId },
     );
   });
 
@@ -772,7 +747,7 @@ test.describe("WASM Operator Bible Tests", () => {
         body: JSON.stringify({ name: "Save Ref Test" }),
       });
       return resp.json();
-    }, baseURL);
+    }, app.baseURL);
     const presId = presResponse.id;
 
     await page.evaluate(
@@ -792,7 +767,7 @@ test.describe("WASM Operator Bible Tests", () => {
           }),
         });
       },
-      { url: baseURL, id: presId },
+      { url: app.baseURL, id: presId },
     );
 
     // Switch to Prepared tab and select presentation
@@ -867,7 +842,7 @@ test.describe("WASM Operator Bible Tests", () => {
       async ({ url, id }: { url: string; id: string }) => {
         await fetch(`${url}/bible/presentations/${id}`, { method: "DELETE" });
       },
-      { url: baseURL, id: presId },
+      { url: app.baseURL, id: presId },
     );
   });
 
@@ -944,7 +919,7 @@ test.describe("WASM Operator Bible Tests", () => {
         body: JSON.stringify({ name: "Auto Refresh Test" }),
       });
       return resp.json();
-    }, baseURL);
+    }, app.baseURL);
     const presId = presResponse.id;
 
     // Wait for the presentation list to update WITHOUT page reload
@@ -974,7 +949,7 @@ test.describe("WASM Operator Bible Tests", () => {
       async ({ url, id }: { url: string; id: string }) => {
         await fetch(`${url}/bible/presentations/${id}`, { method: "DELETE" });
       },
-      { url: baseURL, id: presId },
+      { url: app.baseURL, id: presId },
     );
   });
 
@@ -1083,7 +1058,6 @@ test.describe("WASM Operator Bible Tests", () => {
 
   test("add selected slides to presentation", async ({ page }) => {
     await navigateToBible(page);
-
 
     // Load a passage
     await selectPassage(page, "jan 1");
@@ -1260,7 +1234,6 @@ test.describe("WASM Operator Bible Tests", () => {
     await navigateToBible(page);
     await clearBroadcast();
 
-
     // Load a passage
     await selectPassage(page, "jan 1");
 
@@ -1289,7 +1262,7 @@ test.describe("WASM Operator Bible Tests", () => {
       const activeSlide = await page.evaluate(async (url: string) => {
         const resp = await fetch(`${url}/bible/active-slide`);
         return resp.json();
-      }, baseURL);
+      }, app.baseURL);
       expect(activeSlide).not.toBeNull();
       expect(activeSlide.mainText).toBeTruthy();
       expect(activeSlide.mainText.length).toBeGreaterThan(0);
@@ -1318,7 +1291,6 @@ test.describe("WASM Operator Bible Tests", () => {
     });
     await navigateToBible(page);
     await clearBroadcast();
-
 
     // #700: the stage-mirror iframe is worship-only — absent on the bible tab.
     await expect(page.locator("iframe.operator__stage-iframe")).toHaveCount(0);
@@ -1394,7 +1366,6 @@ test.describe("WASM Operator Bible Tests", () => {
     await navigateToBible(page);
     await clearBroadcast();
 
-
     // Load a passage
     await selectPassage(page, "jan 1");
 
@@ -1431,7 +1402,7 @@ test.describe("WASM Operator Bible Tests", () => {
       const activeSlide = await page.evaluate(async (url: string) => {
         const resp = await fetch(`${url}/bible/active-slide`);
         return resp.json();
-      }, baseURL);
+      }, app.baseURL);
       expect(activeSlide).not.toBeNull();
       expect(activeSlide.mainText).toBe("EDITED TEXT FOR TRIGGER TEST");
     }).toPass({ timeout: 10_000, intervals: [500] });
@@ -1443,7 +1414,6 @@ test.describe("WASM Operator Bible Tests", () => {
     page,
   }) => {
     await navigateToBible(page);
-
 
     // Load a passage
     await selectPassage(page, "jan 1");
@@ -1495,7 +1465,6 @@ test.describe("WASM Operator Bible Tests", () => {
   test("delete slide from prepared presentation", async ({ page }) => {
     await navigateToBible(page);
 
-
     // Create a presentation with slides
     const presResponse = await page.evaluate(async (url: string) => {
       const resp = await fetch(`${url}/bible/presentations`, {
@@ -1504,7 +1473,7 @@ test.describe("WASM Operator Bible Tests", () => {
         body: JSON.stringify({ name: "Delete Slide Test" }),
       });
       return resp.json();
-    }, baseURL);
+    }, app.baseURL);
     const presId = presResponse.id;
 
     // Add some slides
@@ -1537,7 +1506,7 @@ test.describe("WASM Operator Bible Tests", () => {
           }),
         });
       },
-      { url: baseURL, id: presId },
+      { url: app.baseURL, id: presId },
     );
 
     // Switch to Prepared tab
@@ -1603,7 +1572,7 @@ test.describe("WASM Operator Bible Tests", () => {
       async ({ url, id }: { url: string; id: string }) => {
         await fetch(`${url}/bible/presentations/${id}`, { method: "DELETE" });
       },
-      { url: baseURL, id: presId },
+      { url: app.baseURL, id: presId },
     );
   });
 
@@ -1614,7 +1583,6 @@ test.describe("WASM Operator Bible Tests", () => {
   test("prepared slides are draggable", async ({ page }) => {
     await navigateToBible(page);
 
-
     // Create a presentation with slides via API
     const presResponse = await page.evaluate(async (url: string) => {
       const resp = await fetch(`${url}/bible/presentations`, {
@@ -1623,7 +1591,7 @@ test.describe("WASM Operator Bible Tests", () => {
         body: JSON.stringify({ name: "Drag Test" }),
       });
       return resp.json();
-    }, baseURL);
+    }, app.baseURL);
     const presId = presResponse.id;
 
     await page.evaluate(
@@ -1649,7 +1617,7 @@ test.describe("WASM Operator Bible Tests", () => {
           }),
         });
       },
-      { url: baseURL, id: presId },
+      { url: app.baseURL, id: presId },
     );
 
     // Switch to Prepared tab and select the presentation
@@ -1683,7 +1651,7 @@ test.describe("WASM Operator Bible Tests", () => {
       async ({ url, id }: { url: string; id: string }) => {
         await fetch(`${url}/bible/presentations/${id}`, { method: "DELETE" });
       },
-      { url: baseURL, id: presId },
+      { url: app.baseURL, id: presId },
     );
   });
 
@@ -1723,7 +1691,6 @@ test.describe("WASM Operator Bible Tests", () => {
   }) => {
     await navigateToBible(page);
     await clearBroadcast();
-
 
     // 1. Load a passage
     await selectPassage(page, "jan 1");
@@ -1800,7 +1767,7 @@ test.describe("WASM Operator Bible Tests", () => {
       const activeSlide = await page.evaluate(async (url: string) => {
         const resp = await fetch(`${url}/bible/active-slide`);
         return resp.json();
-      }, baseURL);
+      }, app.baseURL);
       expect(activeSlide).not.toBeNull();
       expect(activeSlide.mainText).toBeTruthy();
     }).toPass({ timeout: 10_000, intervals: [500] });
@@ -1808,7 +1775,7 @@ test.describe("WASM Operator Bible Tests", () => {
     // 10. Clear broadcast via API (ClearBroadcastButton component is not mounted in current UI)
     await page.evaluate(async (url: string) => {
       await fetch(`${url}/bible/clear`, { method: "POST" });
-    }, baseURL);
+    }, app.baseURL);
 
     // Cleanup — get the presentation ID from the prepared tab
     const lastPresId = await newPres.getAttribute("data-presentation-id");
@@ -1817,7 +1784,7 @@ test.describe("WASM Operator Bible Tests", () => {
         async ({ url, id }: { url: string; id: string }) => {
           await fetch(`${url}/bible/presentations/${id}`, { method: "DELETE" });
         },
-        { url: baseURL, id: lastPresId },
+        { url: app.baseURL, id: lastPresId },
       );
     }
   });
@@ -1838,7 +1805,7 @@ test.describe("WASM Operator Bible Tests", () => {
           characterLimit: 250,
         }),
       });
-    }, baseURL);
+    }, app.baseURL);
 
     // Navigate to settings tab
     await page.locator('[data-role="bible-tab"][data-tab="settings"]').click();
@@ -1860,7 +1827,7 @@ test.describe("WASM Operator Bible Tests", () => {
           characterLimit: 320,
         }),
       });
-    }, baseURL);
+    }, app.baseURL);
   });
 
   // -----------------------------------------------------------------------
@@ -1870,7 +1837,6 @@ test.describe("WASM Operator Bible Tests", () => {
   test("add empty slide button in prepared tab works", async ({ page }) => {
     await navigateToBible(page);
 
-
     // Create a presentation via API
     const presResponse = await page.evaluate(async (url: string) => {
       const resp = await fetch(`${url}/bible/presentations`, {
@@ -1879,7 +1845,7 @@ test.describe("WASM Operator Bible Tests", () => {
         body: JSON.stringify({ name: "Empty Slide Test" }),
       });
       return resp.json();
-    }, baseURL);
+    }, app.baseURL);
     const presId = presResponse.id;
 
     // Switch to Prepared tab
@@ -1916,7 +1882,7 @@ test.describe("WASM Operator Bible Tests", () => {
       async ({ url, id }: { url: string; id: string }) => {
         await fetch(`${url}/bible/presentations/${id}`, { method: "DELETE" });
       },
-      { url: baseURL, id: presId },
+      { url: app.baseURL, id: presId },
     );
   });
 
@@ -1927,7 +1893,7 @@ test.describe("WASM Operator Bible Tests", () => {
   test("direct navigation to /ui/operator/bible opens bible view", async ({
     page,
   }) => {
-    await page.goto(`${baseURL}/ui/operator/bible`);
+    await page.goto(`${app.baseURL}/ui/operator/bible`);
     await page.waitForSelector('[data-wasm-ready="true"]', { timeout: 30_000 });
 
     // Bible view should be active
@@ -1946,7 +1912,7 @@ test.describe("WASM Operator Bible Tests", () => {
   test("clicking bible tab updates URL to /ui/operator/bible", async ({
     page,
   }) => {
-    await page.goto(`${baseURL}/ui/operator`);
+    await page.goto(`${app.baseURL}/ui/operator`);
     await page.waitForSelector('body[data-wasm-ready="true"]', {
       timeout: 30_000,
     });
@@ -1967,7 +1933,7 @@ test.describe("WASM Operator Bible Tests", () => {
 
   test("clicking worship tab updates URL to /ui/operator", async ({ page }) => {
     // Start at bible view via URL
-    await page.goto(`${baseURL}/ui/operator/bible`);
+    await page.goto(`${app.baseURL}/ui/operator/bible`);
     await page.waitForSelector('[data-wasm-ready="true"]', { timeout: 30_000 });
     await page.waitForFunction(
       () => document.body.getAttribute("data-view") === "bible",
@@ -1992,7 +1958,7 @@ test.describe("WASM Operator Bible Tests", () => {
   test("browser back button returns to previous view and URL", async ({
     page,
   }) => {
-    await page.goto(`${baseURL}/ui/operator`);
+    await page.goto(`${app.baseURL}/ui/operator`);
     await page.waitForSelector('body[data-wasm-ready="true"]', {
       timeout: 30_000,
     });
@@ -2022,7 +1988,7 @@ test.describe("WASM Operator Bible Tests", () => {
 
   test("/ui/bible redirects to /ui/operator/bible", async ({ page }) => {
     // Navigate to legacy /ui/bible URL
-    const response = await page.goto(`${baseURL}/ui/bible`);
+    const response = await page.goto(`${app.baseURL}/ui/bible`);
 
     // Should end up at /ui/operator/bible after redirect
     expect(page.url()).toContain("/ui/operator/bible");
@@ -2039,12 +2005,12 @@ test.describe("WASM Operator Bible Tests", () => {
     page,
   }) => {
     // Clear session storage to ensure no saved view
-    await page.goto(`${baseURL}/ui/operator`);
+    await page.goto(`${app.baseURL}/ui/operator`);
     await page.waitForSelector('[data-wasm-ready="true"]', { timeout: 30_000 });
     await page.evaluate(() => sessionStorage.clear());
 
     // Reload to get fresh state
-    await page.goto(`${baseURL}/ui/operator`);
+    await page.goto(`${app.baseURL}/ui/operator`);
     await page.waitForSelector('[data-wasm-ready="true"]', { timeout: 30_000 });
 
     // Should default to worship view
@@ -2142,7 +2108,7 @@ test.describe("WASM Operator Bible Tests", () => {
     const response = await page.evaluate(async (url) => {
       const resp = await fetch(`${url}/bible/active`);
       return resp.json();
-    }, baseURL);
+    }, app.baseURL);
 
     // Endpoint returns null when no broadcast is active
     expect(response).toBeNull();
@@ -2299,10 +2265,10 @@ test.describe("Bible workflow fixes (issue #256)", () => {
     await expect(toast).toHaveAttribute("data-visible", "false");
 
     const stored: { id: string; name: string }[] = await (
-      await page.request.get(`${baseURL}/bible/presentations`)
+      await page.request.get(`${app.baseURL}/bible/presentations`)
     ).json();
     for (const presentation of stored.filter((p) => names.includes(p.name))) {
-      await page.request.delete(`${baseURL}/bible/presentations/${presentation.id}`);
+      await page.request.delete(`${app.baseURL}/bible/presentations/${presentation.id}`);
     }
     expect(consoleMessages).toEqual([]);
   });

@@ -24,29 +24,13 @@
 import { test, expect, type Page } from "@playwright/test";
 import {
   attachConsoleErrorCollector,
-  deriveTestConfig,
   openView,
-  refreshDevData,
-  startTestServer,
-  stopServer,
-  type ServerHandle,
+  useTestServer,
 } from "./support";
-
-let serverHandle: ServerHandle | undefined;
-let baseURL: string;
 
 test.describe.configure({ timeout: 180_000 });
 
-test.beforeAll(async ({}, testInfo) => {
-  const config = deriveTestConfig(testInfo);
-  baseURL = config.baseURL;
-  await refreshDevData(config.dbUrl);
-  serverHandle = await startTestServer(config.port, config.dbUrl);
-});
-
-test.afterAll(async () => {
-  await stopServer(serverHandle);
-});
+const app = useTestServer();
 
 const VIEWPORTS = [
   { width: 1280, height: 720 },
@@ -219,7 +203,7 @@ function topRow(page: Page) {
 
 async function seedSettingsRows(page: Page, stamp: string) {
   const post = async (path: string, data: Record<string, unknown>) => {
-    const response = await page.request.post(new URL(path, baseURL).toString(), { data });
+    const response = await page.request.post(new URL(path, app.baseURL).toString(), { data });
     expect(response.ok(), `POST ${path} → ${response.status()}`).toBeTruthy();
     return (await response.json()) as { id: string | number };
   };
@@ -237,9 +221,9 @@ async function seedSettingsRows(page: Page, stamp: string) {
   });
   const source = await post("/integrations/video-sources", { label: "H4", ndiName: `PC-H4 (cam ${stamp})` });
   const cleanup = async () => {
-    await page.request.delete(new URL(`/integrations/resolume/hosts/${host.id}`, baseURL).toString());
-    await page.request.delete(new URL(`/integrations/android-stage/displays/${display.id}`, baseURL).toString());
-    await page.request.delete(new URL(`/integrations/video-sources/${source.id}`, baseURL).toString());
+    await page.request.delete(new URL(`/integrations/resolume/hosts/${host.id}`, app.baseURL).toString());
+    await page.request.delete(new URL(`/integrations/android-stage/displays/${display.id}`, app.baseURL).toString());
+    await page.request.delete(new URL(`/integrations/video-sources/${source.id}`, app.baseURL).toString());
   };
   return { ids: { host: String(host.id), display: String(display.id), source: String(source.id) }, cleanup };
 }
@@ -304,7 +288,7 @@ for (const viewport of VIEWPORTS) {
     const { ids, cleanup } = await seedSettingsRows(page, `${viewport.width}o`);
     try {
       await page.setViewportSize(viewport);
-      await page.goto(`${baseURL}/ui/operator`);
+      await page.goto(`${app.baseURL}/ui/operator`);
       await page.waitForSelector('body[data-wasm-ready="true"]', { state: "attached" });
       await expect(page.locator("body")).toHaveAttribute("data-shell", "desktop");
       await openView(page, "settings");
@@ -322,7 +306,7 @@ for (const viewport of VIEWPORTS) {
     const { ids, cleanup } = await seedSettingsRows(page, `${viewport.width}s`);
     try {
       await page.setViewportSize(viewport);
-      await page.goto(`${baseURL}/ui/settings`);
+      await page.goto(`${app.baseURL}/ui/settings`);
       await page.waitForSelector('body[data-wasm-ready="true"]', { state: "attached" });
       await expect(page.locator(".settings__header h1")).toHaveText("Nastavenia");
       await expect(page.locator(".settings__header-nav .settings__link")).toHaveText("← Späť na rozcestník");
@@ -337,7 +321,7 @@ for (const viewport of VIEWPORTS) {
     const errors: string[] = [];
     attachConsoleErrorCollector(page, errors);
     await page.setViewportSize(viewport);
-    await page.goto(`${baseURL}/ui/stream?tab=scenes&output=stream`);
+    await page.goto(`${app.baseURL}/ui/stream?tab=scenes&output=stream`);
     await page.waitForSelector('body[data-wasm-ready="true"]', { state: "attached" });
     await page.waitForSelector('[data-role="stream-editor"]');
     const header = page.locator('[data-role="stream-editor-header"]');

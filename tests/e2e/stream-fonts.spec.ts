@@ -17,16 +17,9 @@ import path from "path";
 import {
   attachConsoleErrorCollector,
   attachEditorConsoleCollector,
-  deriveTestConfig,
-  refreshDevData,
   REPO_ROOT,
-  startTestServer,
-  stopServer,
-  type ServerHandle,
+  useTestServer,
 } from "./support";
-
-let serverHandle: ServerHandle | undefined;
-let baseURL: string;
 
 const SLUG = "stream"; // the migration-seeded default output.
 const FONT_FIXTURE = path.join(
@@ -60,24 +53,10 @@ const sel = {
 
 test.describe.configure({ timeout: 180_000 });
 
-test.beforeAll(async ({}, testInfo) => {
-  const config = deriveTestConfig(testInfo);
-  baseURL = config.baseURL;
-  await refreshDevData(config.dbUrl);
-  serverHandle = await startTestServer(
-    config.port,
-    config.dbUrl,
-    config.oscPort,
-  );
-});
-
-test.afterAll(async () => {
-  await stopServer(serverHandle);
-  serverHandle = undefined;
-});
+const app = useTestServer();
 
 async function openEditor(page: Page): Promise<void> {
-  await page.goto(`${baseURL}/ui/stream`);
+  await page.goto(`${app.baseURL}/ui/stream`);
   await page.waitForSelector('body[data-wasm-ready="true"]', {
     timeout: 30_000,
   });
@@ -115,14 +94,14 @@ async function activateBase(
   sceneId: number,
 ): Promise<void> {
   const resp = await request.put(
-    `${baseURL}/stream/api/outputs/${SLUG}/active-scene`,
+    `${app.baseURL}/stream/api/outputs/${SLUG}/active-scene`,
     { data: { sceneId } },
   );
   expect(resp.ok(), `activate -> ${resp.status()}`).toBeTruthy();
 }
 
 async function getDef(request: APIRequestContext): Promise<any> {
-  const resp = await request.get(`${baseURL}/stream/api/outputs/${SLUG}/def`);
+  const resp = await request.get(`${app.baseURL}/stream/api/outputs/${SLUG}/def`);
   expect(resp.ok(), `def -> ${resp.status()}`).toBeTruthy();
   return resp.json();
 }
@@ -184,7 +163,7 @@ test("upload a font via the editor, pick it, output renders in that face", async
   const outputErrors: string[] = [];
   const output = await page.context().newPage();
   attachConsoleErrorCollector(output, outputErrors);
-  await output.goto(`${baseURL}/stream/${SLUG}`);
+  await output.goto(`${app.baseURL}/stream/${SLUG}`);
   await output.waitForSelector('body[data-wasm-ready="true"]', {
     timeout: 30_000,
   });
@@ -233,14 +212,14 @@ test("an unknown font family is still rejected 422", async ({ page }) => {
   // Seed a base scene, then a countdown element with a family that is neither a
   // built-in nor uploaded → core validation refuses with 422.
   const sceneResp = await page.request.post(
-    `${baseURL}/stream/api/outputs/${SLUG}/scenes`,
+    `${app.baseURL}/stream/api/outputs/${SLUG}/scenes`,
     { data: { name: `Unknown_${Date.now()}`, kind: "base" } },
   );
   expect(sceneResp.ok()).toBeTruthy();
   const sceneId = (await sceneResp.json()).id as number;
 
   const resp = await page.request.post(
-    `${baseURL}/stream/api/scenes/${sceneId}/elements`,
+    `${app.baseURL}/stream/api/scenes/${sceneId}/elements`,
     {
       data: {
         kind: "countdown",

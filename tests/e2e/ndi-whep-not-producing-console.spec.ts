@@ -1,11 +1,5 @@
 import { test, expect } from "@playwright/test";
-import {
-  deriveTestConfig,
-  refreshDevData,
-  startTestServer,
-  stopServer,
-  type ServerHandle,
-} from "./support";
+import { useTestServer } from "./support";
 
 // #431: the prod stage logged repeated browser console ERRORS —
 //   [ERROR] Failed to load resource: ... 404 (Not Found) @ /ndi/whep/<uuid>
@@ -27,42 +21,25 @@ import {
 
 test.describe.configure({ timeout: 180_000 });
 
-let server: ServerHandle | undefined;
-let baseURL = "";
-let dbUrl = "";
-let port = 0;
-
-test.beforeAll(async ({}, testInfo) => {
-  const cfg = deriveTestConfig(testInfo);
-  baseURL = cfg.baseURL;
-  dbUrl = cfg.dbUrl;
-  port = cfg.port;
-  await refreshDevData(dbUrl);
-  server = await startTestServer(port, dbUrl, cfg.oscPort);
-});
-
-test.afterAll(async () => {
-  await stopServer(server);
-  server = undefined;
-});
+const app = useTestServer();
 
 test("WHEP POST never returns 404 for a configured-but-not-producing source (#431)", async ({
   request,
 }) => {
   // Create + activate a source that has no real NDI sender behind it.
   const created = await request.post(
-    new URL("/integrations/video-sources", baseURL).toString(),
+    new URL("/integrations/video-sources", app.baseURL).toString(),
     { data: { label: "TEST-NOT-PRODUCING", ndiName: "NO-SUCH-NDI-SOURCE (none)" } },
   );
   expect(created.status()).toBeLessThan(500);
   const src = await created.json();
   await request.post(
-    new URL(`/integrations/video-sources/${src.id}/activate`, baseURL).toString(),
+    new URL(`/integrations/video-sources/${src.id}/activate`, app.baseURL).toString(),
     { data: {} },
   );
 
   const offer = "v=0\r\no=- 0 0 IN IP4 0.0.0.0\r\ns=-\r\nt=0 0\r\n";
-  const whep = await request.post(new URL(`/ndi/whep/${src.id}`, baseURL).toString(), {
+  const whep = await request.post(new URL(`/ndi/whep/${src.id}`, app.baseURL).toString(), {
     data: offer,
     headers: { "Content-Type": "application/sdp" },
   });
@@ -110,20 +87,20 @@ test("stage with a configured-but-not-producing NDI source has zero console erro
   });
 
   const created = await page.request.post(
-    new URL("/integrations/video-sources", baseURL).toString(),
+    new URL("/integrations/video-sources", app.baseURL).toString(),
     { data: { label: "TEST-NOT-PRODUCING", ndiName: "NO-SUCH-NDI-SOURCE (none)" } },
   );
   expect(created.status()).toBeLessThan(500);
   const src = await created.json();
   await page.request.post(
-    new URL(`/integrations/video-sources/${src.id}/activate`, baseURL).toString(),
+    new URL(`/integrations/video-sources/${src.id}/activate`, app.baseURL).toString(),
     { data: {} },
   );
-  await page.request.post(new URL("/stage/layout", baseURL).toString(), {
+  await page.request.post(new URL("/stage/layout", app.baseURL).toString(), {
     data: { code: "ndi-fullscreen" },
   });
 
-  await page.goto(new URL("/stage", baseURL).toString());
+  await page.goto(new URL("/stage", app.baseURL).toString());
   await page.waitForSelector('body[data-wasm-ready="true"]', { timeout: 30_000 });
   await page.waitForSelector('body[data-layout-code="ndi-fullscreen"]', { timeout: 10_000 });
 

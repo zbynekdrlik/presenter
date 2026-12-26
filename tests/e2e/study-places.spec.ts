@@ -11,13 +11,9 @@
  */
 import { test, expect, type BrowserContextOptions, type Page } from "@playwright/test";
 import {
-  deriveTestConfig,
   PHONE_390,
-  refreshDevData,
-  startTestServer,
-  stopServer,
   touchDrag,
-  type ServerHandle,
+  useTestServer,
 } from "./support";
 import { serveMapAndMedia, WEBGL_LAUNCH } from "./study-map-routes";
 import { expectChapter, finish, openStudy, verse } from "./study-support";
@@ -25,20 +21,7 @@ import { expectChapter, finish, openStudy, verse } from "./study-support";
 test.describe.configure({ timeout: 180_000 });
 test.use(WEBGL_LAUNCH);
 
-let serverHandle: ServerHandle | undefined;
-let baseURL = "";
-
-test.beforeAll(async ({}, testInfo) => {
-  const cfg = deriveTestConfig(testInfo);
-  baseURL = cfg.baseURL;
-  await refreshDevData(cfg.dbUrl);
-  serverHandle = await startTestServer(cfg.port, cfg.dbUrl, cfg.oscPort);
-});
-
-test.afterAll(async () => {
-  await stopServer(serverHandle);
-  serverHandle = undefined;
-});
+const app = useTestServer();
 
 const DESKTOP: BrowserContextOptions = { viewport: { width: 1280, height: 900 } };
 const SEB_2SA_8 = "/ui/study?t=slk-seb&p=2SA.8";
@@ -105,7 +88,7 @@ test("phone: tap Meteg-Ammu in 2 Sam 8:1 → its sheet with the era map, Back cl
   browser,
 }) => {
   const asked: string[] = [];
-  const opened = await openStudy(browser, baseURL, PHONE_390, SEB_2SA_8, "slk-seb:2SA.8", async (page) => {
+  const opened = await openStudy(browser, app.baseURL, PHONE_390, SEB_2SA_8, "slk-seb:2SA.8", async (page) => {
     await serveMapAndMedia(page, asked);
   });
   const { page } = opened;
@@ -154,7 +137,7 @@ test("phone: a photo opens in the app, swipes to the next and shows its author",
   const asked: string[] = [];
   const opened = await openStudy(
     browser,
-    baseURL,
+    app.baseURL,
     PHONE_390,
     `${SEB_2SA_8}&s=miesto-${METEG}`,
     "slk-seb:2SA.8",
@@ -199,7 +182,7 @@ test("desktop: arrows and keys go through the photos, Esc closes them", async ({
   const asked: string[] = [];
   const opened = await openStudy(
     browser,
-    baseURL,
+    app.baseURL,
     DESKTOP,
     `${SEB_2SA_8}&s=miesto-${METEG}`,
     "slk-seb:2SA.8",
@@ -253,7 +236,7 @@ test("desktop: the sheet is a panel beside the text, its link reopens it, a vers
   const asked: string[] = [];
   const opened = await openStudy(
     browser,
-    baseURL,
+    app.baseURL,
     DESKTOP,
     `${SEB_2SA_8}&s=miesto-${METEG}`,
     "slk-seb:2SA.8",
@@ -290,7 +273,7 @@ test("a verse chip opens the SEB's own number: a psalm's title, Joel 4", async (
   const asked: string[] = [];
   const opened = await openStudy(
     browser,
-    baseURL,
+    app.baseURL,
     DESKTOP,
     "/ui/study?t=slk-seb&p=PSA.60&s=miesto-a3c7b44",
     "slk-seb:PSA.60",
@@ -329,7 +312,7 @@ test("phone: Gen 14:15 → Damasku opens Damask on the era map", async ({ browse
   const asked: string[] = [];
   const opened = await openStudy(
     browser,
-    baseURL,
+    app.baseURL,
     PHONE_390,
     "/ui/study?t=slk-seb&p=GEN.14",
     "slk-seb:GEN.14",

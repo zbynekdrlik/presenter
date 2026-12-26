@@ -15,15 +15,8 @@ import { test, expect, type Page } from "@playwright/test";
 import {
   attachConsoleErrorCollector,
   attachEditorConsoleCollector,
-  deriveTestConfig,
-  refreshDevData,
-  startTestServer,
-  stopServer,
-  type ServerHandle,
+  useTestServer,
 } from "./support";
-
-let serverHandle: ServerHandle | undefined;
-let baseURL: string;
 
 const SLUG = "stream"; // the migration-seeded default output.
 
@@ -43,26 +36,16 @@ const sel = {
 
 test.describe.configure({ timeout: 180_000 });
 
-test.beforeAll(async ({}, testInfo) => {
-  const config = deriveTestConfig(testInfo);
-  baseURL = config.baseURL;
-  await refreshDevData(config.dbUrl);
-  serverHandle = await startTestServer(config.port, config.dbUrl, config.oscPort);
-});
-
-test.afterAll(async () => {
-  await stopServer(serverHandle);
-  serverHandle = undefined;
-});
+const app = useTestServer();
 
 async function openEditor(page: Page) {
-  await page.goto(`${baseURL}/ui/stream`);
+  await page.goto(`${app.baseURL}/ui/stream`);
   await page.waitForSelector('body[data-wasm-ready="true"]', { timeout: 30_000 });
   await page.waitForSelector(sel.editor, { timeout: 30_000 });
 }
 
 async function getDef(page: Page): Promise<OutputDef> {
-  const res = await page.request.get(`${baseURL}/stream/api/outputs/${SLUG}/def`, {
+  const res = await page.request.get(`${app.baseURL}/stream/api/outputs/${SLUG}/def`, {
     timeout: 30_000,
   });
   expect(res.ok()).toBeTruthy();
@@ -154,16 +137,16 @@ test("#831 VEĽKÉ PÍSMENÁ on the nameplate name line renders capitals on the 
     .toEqual([true, null]);
 
   // Put a person plate on air in that scene, then read the OBS output page.
-  const act = await page.request.put(`${baseURL}/stream/api/outputs/${SLUG}/active-scene`, {
+  const act = await page.request.put(`${app.baseURL}/stream/api/outputs/${SLUG}/active-scene`, {
     data: { sceneId: Number(scene) },
   });
   expect(act.ok(), `activate -> ${act.status()}`).toBeTruthy();
-  const plateResp = await page.request.post(`${baseURL}/stream/api/outputs/${SLUG}/nameplates`, {
+  const plateResp = await page.request.post(`${app.baseURL}/stream/api/outputs/${SLUG}/nameplates`, {
     data: { primaryText: "Ján Novák", secondaryText: "pastor" },
   });
   expect(plateResp.ok(), `create plate -> ${plateResp.status()}`).toBeTruthy();
   const plateId = (await plateResp.json()).id as number;
-  const show = await page.request.put(`${baseURL}/stream/api/outputs/${SLUG}/nameplates/active`, {
+  const show = await page.request.put(`${app.baseURL}/stream/api/outputs/${SLUG}/nameplates/active`, {
     data: { source: "person", id: plateId },
   });
   expect(show.ok(), `show plate -> ${show.status()}`).toBeTruthy();
@@ -171,7 +154,7 @@ test("#831 VEĽKÉ PÍSMENÁ on the nameplate name line renders capitals on the 
   const outputErrors: string[] = [];
   const output = await page.context().newPage();
   attachConsoleErrorCollector(output, outputErrors);
-  await output.goto(`${baseURL}/stream/${SLUG}`);
+  await output.goto(`${app.baseURL}/stream/${SLUG}`);
   await output.waitForSelector('body[data-wasm-ready="true"]', { timeout: 30_000 });
   const plate = output.locator(
     `[data-role="stream-element-lower-third"][data-element-id="${el}"] [data-role="stream-lower-third-plate"]`,
@@ -186,7 +169,7 @@ test("#831 VEĽKÉ PÍSMENÁ on the nameplate name line renders capitals on the 
   await expect(name).toHaveText("Ján Novák");
   expect(await name.evaluate((n) => (n as HTMLElement).innerText)).toBe("JÁN NOVÁK");
 
-  const hide = await page.request.put(`${baseURL}/stream/api/outputs/${SLUG}/nameplates/active`, {
+  const hide = await page.request.put(`${app.baseURL}/stream/api/outputs/${SLUG}/nameplates/active`, {
     data: { source: null },
   });
   expect(hide.ok()).toBeTruthy();

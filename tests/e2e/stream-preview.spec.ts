@@ -2,12 +2,8 @@ import path from "node:path";
 import { test, expect, type Page } from "@playwright/test";
 import {
   attachEditorConsoleCollector,
-  deriveTestConfig,
-  refreshDevData,
   REPO_ROOT,
-  startTestServer,
-  stopServer,
-  type ServerHandle,
+  useTestServer,
 } from "./support";
 
 // #715: in-editor live preview iframe (forced selected scene) + asset upload /
@@ -21,36 +17,23 @@ import {
 // expected `/stream/assets/<id>` 404 of a not-yet-picked placeholder image
 // asset (authoring transient); every other iframe error still fails.
 
-let serverHandle: ServerHandle | undefined;
-let baseURL: string;
-
 // A 1x1 PNG fixture — a valid magic-byte + mime image for the #708 upload
 // validation (contents are irrelevant to the picker/assign/reference flow).
 const PNG_FIXTURE = path.join(REPO_ROOT, "tests", "e2e", "fixtures", "stream-asset-1x1.png");
 
 test.describe.configure({ timeout: 180_000 });
 
-test.beforeAll(async ({}, testInfo) => {
-  const config = deriveTestConfig(testInfo);
-  baseURL = config.baseURL;
-  await refreshDevData(config.dbUrl);
-  serverHandle = await startTestServer(config.port, config.dbUrl, config.oscPort);
-});
-
-test.afterAll(async () => {
-  await stopServer(serverHandle);
-  serverHandle = undefined;
-});
+const app = useTestServer();
 
 async function openEditor(page: Page) {
-  await page.goto(`${baseURL}/ui/stream`);
+  await page.goto(`${app.baseURL}/ui/stream`);
   await page.waitForSelector('body[data-wasm-ready="true"]', { timeout: 30_000 });
   await page.waitForSelector('[data-role="stream-editor"]', { timeout: 30_000 });
 }
 
 async function createScene(page: Page, name: string): Promise<number> {
   const res = await page.request.post(
-    new URL("/stream/api/outputs/stream/scenes", baseURL).toString(),
+    new URL("/stream/api/outputs/stream/scenes", app.baseURL).toString(),
     { data: { name, kind: "base" }, timeout: 30_000 },
   );
   expect(res.ok()).toBeTruthy();
@@ -59,7 +42,7 @@ async function createScene(page: Page, name: string): Promise<number> {
 
 async function createImageElement(page: Page, sceneId: number, assetId: number): Promise<number> {
   const res = await page.request.post(
-    new URL(`/stream/api/scenes/${sceneId}/elements`, baseURL).toString(),
+    new URL(`/stream/api/scenes/${sceneId}/elements`, app.baseURL).toString(),
     {
       data: {
         kind: "image",
@@ -147,7 +130,7 @@ test("upload → picker → assign → visible in preview; guarded delete 409", 
   await expect
     .poll(async () => {
       const def = await page.request
-        .get(new URL("/stream/api/outputs/stream/def", baseURL).toString())
+        .get(new URL("/stream/api/outputs/stream/def", app.baseURL).toString())
         .then((r) => r.json());
       const el = def.scenes
         .flatMap((s: any) => s.elements)

@@ -1,20 +1,13 @@
 import { test, expect, type Page } from "@playwright/test";
 import {
   attachEditorConsoleCollector,
-  deriveTestConfig,
-  refreshDevData,
-  startTestServer,
-  stopServer,
-  type ServerHandle,
+  useTestServer,
 } from "./support";
 
 // Canvas direct-manipulation for the stream editor (#777): the preview iframe
 // renders the operator's UNSAVED draft (pushed via postMessage), and an
 // interaction overlay drags/resizes the selected element with real pointer
 // events. The default output `stream` is seeded by the migration.
-
-let serverHandle: ServerHandle | undefined;
-let baseURL: string;
 
 type ElementDef = {
   id: number;
@@ -47,27 +40,17 @@ const sel = {
 
 test.describe.configure({ timeout: 180_000 });
 
-test.beforeAll(async ({}, testInfo) => {
-  const config = deriveTestConfig(testInfo);
-  baseURL = config.baseURL;
-  await refreshDevData(config.dbUrl);
-  serverHandle = await startTestServer(config.port, config.dbUrl, config.oscPort);
-});
-
-test.afterAll(async () => {
-  await stopServer(serverHandle);
-  serverHandle = undefined;
-});
+const app = useTestServer();
 
 async function openEditor(page: Page) {
-  await page.goto(`${baseURL}/ui/stream`);
+  await page.goto(`${app.baseURL}/ui/stream`);
   await page.waitForSelector('body[data-wasm-ready="true"]', { timeout: 30_000 });
   await page.waitForSelector(sel.editor, { timeout: 30_000 });
 }
 
 async function getDef(page: Page): Promise<OutputDef> {
   const res = await page.request.get(
-    new URL("/stream/api/outputs/stream/def", baseURL).toString(),
+    new URL("/stream/api/outputs/stream/def", app.baseURL).toString(),
     { timeout: 30_000 },
   );
   expect(res.ok()).toBeTruthy();
@@ -557,7 +540,7 @@ test("#787 switching output shows loading, never the previous output's scenes", 
   // The timer output's scene id (read via the API request context, which the
   // page route below does not intercept).
   const timerRes = await page.request.get(
-    new URL("/stream/api/outputs/timer/def", baseURL).toString(),
+    new URL("/stream/api/outputs/timer/def", app.baseURL).toString(),
   );
   expect(timerRes.ok()).toBeTruthy();
   const timerScene = String(((await timerRes.json()) as OutputDef).scenes[0].id);

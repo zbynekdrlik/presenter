@@ -8,32 +8,16 @@ import path from "path";
 import { test, expect } from "@playwright/test";
 import {
   attachConsoleErrorCollector,
-  deriveTestConfig,
-  refreshDevData,
   REPO_ROOT,
-  startTestServer,
-  stopServer,
-  type ServerHandle,
+  useTestServer,
 } from "./support";
-
-let serverHandle: ServerHandle | undefined;
-let baseURL: string;
 
 test.describe.configure({ timeout: 180_000 });
 
-test.beforeAll(async ({}, testInfo) => {
-  const config = deriveTestConfig(testInfo);
-  baseURL = config.baseURL;
-  await refreshDevData(config.dbUrl);
-  serverHandle = await startTestServer(config.port, config.dbUrl);
-});
-
-test.afterAll(async () => {
-  await stopServer(serverHandle);
-});
+const app = useTestServer();
 
 async function initPage(page: import("@playwright/test").Page) {
-  await page.goto(`${baseURL}/ui/operator`);
+  await page.goto(`${app.baseURL}/ui/operator`);
   await page.waitForSelector('body[data-wasm-ready="true"]', { timeout: 30_000 });
   await page.waitForSelector('[data-role="library-item"]', { timeout: 30_000 });
 }
@@ -58,7 +42,7 @@ async function createLibrary(
   request: import("@playwright/test").APIRequestContext,
   name: string,
 ): Promise<TestLibrary> {
-  const resp = await request.post(new URL("/libraries", baseURL).toString(), {
+  const resp = await request.post(new URL("/libraries", app.baseURL).toString(), {
     data: { name },
   });
   expect(resp.ok()).toBeTruthy();
@@ -567,7 +551,7 @@ Multiple lines here`;
 
     // Server-side check: a double-submit race (guard removed) would have
     // created TWO presentations in this library.
-    const summaryResp = await fetch(`${baseURL}/libraries/summary`);
+    const summaryResp = await fetch(`${app.baseURL}/libraries/summary`);
     expect(summaryResp.ok).toBe(true);
     const summaries = (await summaryResp.json()) as Array<{
       id: string;
@@ -582,9 +566,9 @@ Multiple lines here`;
 
     // Cleanup.
     for (const pres of created) {
-      await fetch(`${baseURL}/presentations/${pres.id}`, { method: "DELETE" });
+      await fetch(`${app.baseURL}/presentations/${pres.id}`, { method: "DELETE" });
     }
-    await fetch(`${baseURL}/libraries/${lib.id}`, { method: "DELETE" });
+    await fetch(`${app.baseURL}/libraries/${lib.id}`, { method: "DELETE" });
 
     expect(consoleMessages).toEqual([]);
   });
@@ -646,7 +630,7 @@ Multiple lines here`;
       page.locator('[data-role="presentation-item"]', { hasText: importedName }),
     ).toHaveCount(1, { timeout: 10_000 });
 
-    const summaryResp = await fetch(`${baseURL}/libraries/summary`);
+    const summaryResp = await fetch(`${app.baseURL}/libraries/summary`);
     expect(summaryResp.ok).toBe(true);
     const summaries = (await summaryResp.json()) as Array<{
       id: string;
@@ -661,9 +645,9 @@ Multiple lines here`;
 
     // Cleanup.
     for (const pres of created) {
-      await fetch(`${baseURL}/presentations/${pres.id}`, { method: "DELETE" });
+      await fetch(`${app.baseURL}/presentations/${pres.id}`, { method: "DELETE" });
     }
-    await fetch(`${baseURL}/libraries/${lib.id}`, { method: "DELETE" });
+    await fetch(`${app.baseURL}/libraries/${lib.id}`, { method: "DELETE" });
 
     expect(consoleMessages).toEqual([]);
   });

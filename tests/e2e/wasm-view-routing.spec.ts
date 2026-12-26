@@ -6,32 +6,16 @@
 
 import { test, expect } from "@playwright/test";
 import {
-  deriveTestConfig,
-  refreshDevData,
-  startTestServer,
-  stopServer,
-  type ServerHandle,
   openView,
+  useTestServer,
 } from "./support";
-
-let serverHandle: ServerHandle | undefined;
-let baseURL: string;
 
 test.describe.configure({ timeout: 180_000 });
 
-test.beforeAll(async ({}, testInfo) => {
-  const config = deriveTestConfig(testInfo);
-  baseURL = config.baseURL;
-  await refreshDevData(config.dbUrl);
-  serverHandle = await startTestServer(config.port, config.dbUrl);
-});
-
-test.afterAll(async () => {
-  await stopServer(serverHandle);
-});
+const app = useTestServer();
 
 async function initPage(page: import("@playwright/test").Page) {
-  await page.goto(`${baseURL}/ui/operator`);
+  await page.goto(`${app.baseURL}/ui/operator`);
   await page.waitForSelector('body[data-wasm-ready="true"]', { timeout: 30_000 });
 }
 
@@ -224,7 +208,7 @@ test.describe("WASM Operator View Routing Tests", () => {
   test("direct navigation to /ui/operator/timers opens timers view", async ({
     page,
   }) => {
-    await page.goto(`${baseURL}/ui/operator/timers`);
+    await page.goto(`${app.baseURL}/ui/operator/timers`);
     await page.waitForSelector('[data-wasm-ready="true"]', { timeout: 30_000 });
 
     await page.waitForFunction(
@@ -238,7 +222,7 @@ test.describe("WASM Operator View Routing Tests", () => {
   test("direct navigation to /ui/operator/settings opens settings view", async ({
     page,
   }) => {
-    await page.goto(`${baseURL}/ui/operator/settings`);
+    await page.goto(`${app.baseURL}/ui/operator/settings`);
     await page.waitForSelector('[data-wasm-ready="true"]', { timeout: 30_000 });
 
     await page.waitForFunction(
@@ -279,7 +263,7 @@ test.describe("WASM Operator View Routing Tests", () => {
   });
 
   test("/ui/bible redirects with 308 status", async ({ page }) => {
-    const response = await page.goto(`${baseURL}/ui/bible`);
+    const response = await page.goto(`${app.baseURL}/ui/bible`);
 
     // Should end up at /ui/operator/bible after redirect
     expect(page.url()).toContain("/ui/operator/bible");
