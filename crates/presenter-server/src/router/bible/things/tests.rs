@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 use axum::http::StatusCode;
 use axum::Router;
 use serde_json::{json, Value};
-use wiremock::matchers::{body_string_contains, method, path, query_param};
+use wiremock::matchers::{body_string_contains, method, path, path_regex, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use super::super::places::numbering_tests::{kjv, seb, seed};
@@ -15,12 +15,14 @@ use crate::state::AppState;
 
 const CEDAR: &str = "/bible/study/things/cedar";
 
-fn file(index: u32, name: &str, licence: &str) -> Value {
+/// A Commons file; its preview is served by the fake AI server.
+fn file(ai: &MockServer, index: u32, name: &str, licence: &str) -> Value {
+    let thumb = format!("{}/thumb/500px-{name}.jpg", ai.uri());
     json!({
         "index": index,
         "imageinfo": [{
             "mime": "image/jpeg", "width": 800,
-            "url": format!("https://c/{name}.jpg"), "thumburl": format!("https://c/500px-{name}.jpg"),
+            "url": format!("https://c/{name}.jpg"), "thumburl": thumb,
             "descriptionurl": format!("https://c/File:{name}"),
             "extmetadata": {
                 "LicenseShortName": { "value": licence }, "ImageDescription": { "value": name }
@@ -38,6 +40,29 @@ async fn mount_search(ai: &MockServer, words: &str, pages: Value) {
         )
         .mount(ai)
         .await;
+}
+
+async fn answer_photos(ai: &MockServer, priority: u8, answer: ResponseTemplate) {
+    Mock::given(method("POST"))
+        .and(path("/v1/chat/completions"))
+        .and(body_string_contains("bible_thing_photos"))
+        .respond_with(answer)
+        .with_priority(priority)
+        .mount(ai)
+        .await;
+}
+
+fn chosen(photos: &[u32]) -> ResponseTemplate {
+    let content = json!({ "photos": photos }).to_string();
+    ResponseTemplate::new(200).set_body_json(json!({
+        "choices": [{ "message": { "role": "assistant", "content": content }, "finish_reason": "stop" }]
+    }))
+}
+
+fn captions(view: &Value) -> Vec<&str> {
+    (view["body"]["photos"].as_array().expect("photos").iter())
+        .filter_map(|photo| photo["caption"].as_str())
+        .collect()
 }
 
 /// The AI's article of the cedar, and Commons refusing the first search once.
@@ -65,15 +90,25 @@ async fn cedar_ai() -> MockServer {
         .mount(&ai)
         .await;
     let trees = json!([
-        file(3, "third", "CC0"),
-        file(1, "first", "CC BY 4.0"),
-        file(2, "closed", "CC BY-NC 4.0"),
-        file(4, "fourth", "CC BY-SA 3.0"),
-        file(5, "fifth", "CC0"),
+        file(&ai, 3, "third", "CC0"),
+        file(&ai, 1, "first", "CC BY 4.0"),
+        file(&ai, 2, "closed", "CC BY-NC 4.0"),
+        file(&ai, 4, "fourth", "CC BY-SA 3.0"),
+        file(&ai, 5, "fifth", "CC0"),
     ]);
     mount_search(&ai, "Cedrus libani", trees).await;
-    let coffins = json!([file(1, "first", "CC BY 4.0"), file(2, "coffin", "CC0")]);
+    let coffins = json!([
+        file(&ai, 1, "first", "CC BY 4.0"),
+        file(&ai, 2, "coffin", "CC0")
+    ]);
     mount_search(&ai, "cedar coffin", coffins).await;
+    Mock::given(method("GET"))
+        .and(path_regex("^/thumb/250px-"))
+        .respond_with(ResponseTemplate::new(200).set_body_raw(b"jpeg".to_vec(), "image/jpeg"))
+        .mount(&ai)
+        .await;
+    // All but the fourth of its candidates, in their order.
+    answer_photos(&ai, 3, chosen(&[1, 2, 3, 5])).await;
     ai
 }
 
@@ -123,10 +158,8 @@ async fn the_article_is_made_once_with_the_photos_its_searches_found() {
     call(&app, "POST", &uri).await;
 
     assert_eq!(view["state"], "ready", "{view}");
-    let photos: Vec<&str> = (view["body"]["photos"].as_array().expect("photos").iter())
-        .filter_map(|photo| photo["caption"].as_str())
-        .collect();
-    // Best hit first, open licences, three a search, no photo twice; the
+    let photos = captions(&view);
+    // Best hit first, open licences, no photo twice; the
     // refused first search was asked again.
     assert_eq!(photos, ["first", "third", "fourth", "coffin"]);
     assert_eq!(view["body"]["videos"][0]["id"], "yURJfvnInAU");
@@ -139,6 +172,41 @@ async fn the_article_is_made_once_with_the_photos_its_searches_found() {
     let asked = calls.iter().find(paid).expect("the call");
     let body = String::from_utf8_lossy(&asked.body).to_string();
     assert!(body.contains("Slovak Bibles: Céder"), "{body}");
+}
+
+/// 26.12.2026: bronze showed an indecent statuette and a tourist at a plaque.
+#[tokio::test]
+async fn the_ai_looks_at_the_photos_and_chooses_them() {
+    let ai = cedar_ai().await;
+    answer_photos(&ai, 1, chosen(&[5, 9, 2, 5])).await;
+    let app = build_router(state(&ai, Setup::default()).await);
+    let uri = format!("{CEDAR}/article");
+    call(&app, "POST", &uri).await;
+    let view = settled(&app, &uri).await;
+    // Its order; a number it was not given or said twice is left out.
+    assert_eq!(captions(&view), ["coffin", "third"]);
+
+    let calls = ai.received_requests().await.expect("requests");
+    let bodies = calls.iter().map(|req| String::from_utf8_lossy(&req.body));
+    let asked: Vec<_> = bodies
+        .filter(|body| body.contains("bible_thing_photos"))
+        .collect();
+    assert_eq!(asked.len(), 1);
+    let seen = asked[0].matches("data:image/jpeg;base64,anBlZw==").count();
+    assert_eq!(seen, 5, "it sees every candidate");
+}
+
+/// A photo nobody checked is never shown.
+#[tokio::test]
+async fn without_the_check_the_article_has_no_photos() {
+    let ai = cedar_ai().await;
+    answer_photos(&ai, 1, ResponseTemplate::new(500)).await;
+    let app = build_router(state(&ai, Setup::default()).await);
+    let uri = format!("{CEDAR}/article");
+    call(&app, "POST", &uri).await;
+    let view = settled(&app, &uri).await;
+    assert_eq!(view["state"], "ready", "{view}");
+    assert!(captions(&view).is_empty(), "{view}");
 }
 
 /// 26.12.2026: Commons' overloaded search answers 200 with an error for a
@@ -182,11 +250,11 @@ async fn photos_come_from_the_categories_while_the_search_is_down() {
         .with_priority(1)
         .mount(&ai)
         .await;
-    let mut map = file(1, "range map", "CC0");
+    let mut map = file(&ai, 1, "range map", "CC0");
     map["imageinfo"][0]["mime"] = json!("image/png");
     for (category, pages) in [
-        ("Cedrus libani", json!([map, file(2, "tree", "CC0")])),
-        ("cedar coffin", json!([file(1, "coffin", "CC BY 4.0")])),
+        ("Cedrus libani", json!([map, file(&ai, 2, "tree", "CC0")])),
+        ("cedar coffin", json!([file(&ai, 1, "coffin", "CC BY 4.0")])),
     ] {
         Mock::given(method("GET"))
             .and(path("/commons"))
@@ -201,9 +269,7 @@ async fn photos_come_from_the_categories_while_the_search_is_down() {
     let uri = format!("{CEDAR}/article");
     call(&app, "POST", &uri).await;
     let view = settled(&app, &uri).await;
-    let photos: Vec<&str> = (view["body"]["photos"].as_array().expect("photos").iter())
-        .filter_map(|photo| photo["caption"].as_str())
-        .collect();
+    let photos = captions(&view);
     // A photograph before a drawing.
     assert_eq!(photos, ["tree", "range map", "coffin"]);
 }

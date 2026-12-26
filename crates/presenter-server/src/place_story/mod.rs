@@ -17,6 +17,7 @@ pub(crate) mod captions;
 pub(crate) mod media;
 pub(crate) mod peer;
 pub(crate) mod person;
+pub(crate) mod photo_choice;
 pub(crate) mod question;
 pub(crate) mod scene;
 #[cfg(test)]

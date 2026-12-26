@@ -52,7 +52,13 @@ const ARTICLE = {
   photoSearches: ["Cedrus libani", "cedar wood coffin"],
 };
 
-function photo(name: string): unknown {
+/** One pixel: the server reads the previews for the AI, the browser shows them. */
+const PIXEL = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+  "base64",
+);
+
+function photo(base: string, name: string): unknown {
   const upload = "https://upload.wikimedia.org/wikipedia/commons";
   return {
     index: 1,
@@ -61,7 +67,7 @@ function photo(name: string): unknown {
         mime: "image/jpeg",
         width: 800,
         url: `${upload}/${name}.jpg`,
-        thumburl: `${upload}/500px-${name}.jpg`,
+        thumburl: `${base}/thumb/500px-${name}.png`,
         descriptionurl: `https://commons.wikimedia.org/wiki/File:${name}`,
         extmetadata: { LicenseShortName: { value: "CC0" }, ImageDescription: { value: `Picture of ${name}` } },
       },
@@ -74,6 +80,8 @@ function answerAi(raw: string): unknown {
     articles += 1;
     return said(ARTICLE);
   }
+  // Three candidates: the tree, the plaque it leaves out, the coffin.
+  if (raw.includes("bible_thing_photos")) return said({ photos: [3, 1] });
   // The server's health check reads the list of models here too.
   if (!raw.includes("bible_place_captions")) return { data: [] };
   const asked = JSON.parse(JSON.parse(raw).messages[1].content) as { n: number }[];
@@ -86,6 +94,11 @@ test.beforeAll(async ({}, testInfo) => {
     req.on("data", (chunk) => (raw += chunk));
     req.on("end", () => {
       const url = new URL(req.url ?? "/", "http://fake");
+      if (url.pathname.startsWith("/thumb/")) {
+        res.writeHead(200, { "content-type": "image/png" });
+        res.end(PIXEL);
+        return;
+      }
       let body: unknown;
       if (url.pathname === "/oembed") {
         body = { title: "Cedars of Lebanon", author_name: "Kanál", thumbnail_url: "https://i.ytimg.com/vi/x/0.jpg" };
@@ -94,7 +107,9 @@ test.beforeAll(async ({}, testInfo) => {
         const asked = url.searchParams.get("gcmtitle") ?? url.searchParams.get("gsrsearch") ?? "";
         searches.push(asked);
         const none = asked === "Category:cedar wood coffin";
-        body = none ? {} : { query: { pages: [photo(asked.includes("Cedrus") ? "tree" : "coffin")] } };
+        const names = asked.includes("Cedrus") ? ["tree", "plaque"] : ["coffin"];
+        const own = `http://${req.headers.host}`;
+        body = none ? {} : { query: { pages: names.map((name) => photo(own, name)) } };
       } else {
         body = answerAi(raw);
       }
@@ -142,6 +157,9 @@ test("phone: a tap on the cedar gathers its article, photos and video, then keep
   await expect(role(page, "place-article")).toHaveAttribute("data-article-state", "ready");
   await expect(role(page, "place-article").locator("h4")).toHaveText(["Čo je to za rastlinu", "V Biblii"]);
   await expect(role(page, "place-photo")).toHaveCount(2);
+  // The AI looked at them: its order, without the plaque.
+  await expect(role(page, "place-photo").locator("img").first()).toHaveAttribute("src", /coffin/);
+  await expect(role(page, "place-photo").locator("img").last()).toHaveAttribute("src", /tree/);
   await expect(role(page, "place-video")).toContainText("Slovenský popis");
   await expect(role(page, "thing-stored")).toContainText("Uložené ");
   // Categories first, then the searches for what is missing (the tree again: shown once).

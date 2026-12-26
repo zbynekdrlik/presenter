@@ -23,9 +23,9 @@ use super::PlaceStories;
 pub(crate) const MAX_VIDEOS: usize = 4;
 pub(crate) const MAX_PHOTOS: usize = 12;
 /// One external read may take this long.
-const READ_TIMEOUT: Duration = Duration::from_secs(10);
-/// Photos kept of one search, and files read to find them.
-const PER_SEARCH: usize = 3;
+pub(crate) const READ_TIMEOUT: Duration = Duration::from_secs(10);
+/// Photos of one search the AI chooses from, and files read to find them.
+const PER_SEARCH: usize = 6;
 const SEARCHED_FILES: &str = "12";
 /// Commons allows few searches at once and answers 429 with `Retry-After`
 /// (32 s on 25.12.2026). Longer than this is not waited for.
@@ -187,8 +187,8 @@ fn add_photos(groups: &mut [Vec<ArticlePhoto>], group: usize, pages: &[Value]) {
     }
 }
 
-/// The photos of the AI's searches, in their order: the first one is about
-/// the thing itself. Each is first read as the name of a Commons category,
+/// The candidates of the AI's searches, in their order: the first one is about
+/// the thing itself. Nobody has looked at them yet (`photo_choice.rs`). Each is first read as the name of a Commons category,
 /// then searched for where that gave too few. The search is overloaded for
 /// hours at times (26.12.2026) and is waited for only when there is no photo
 /// at all.
@@ -226,9 +226,7 @@ pub(crate) async fn searched_photos(
         add_photos(&mut groups, group, &pages);
         tracing::debug!(target: "presenter::study::places", search, files = pages.len(), kept = groups[group].len(), "commons search");
     }
-    let mut photos: Vec<ArticlePhoto> = groups.into_iter().flatten().collect();
-    photos.truncate(MAX_PHOTOS);
-    photos
+    groups.into_iter().flatten().collect()
 }
 
 /// One read of a Wikimedia API.
