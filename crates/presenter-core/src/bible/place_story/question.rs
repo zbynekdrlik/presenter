@@ -186,4 +186,19 @@ mod tests {
             Err(StoryParseError::NoSection)
         );
     }
+
+    /// 26.12.2026: the cedar's article wrote "1 Kgs 7:2" and "Song 5:15".
+    #[test]
+    fn every_reader_text_is_asked_for_slovak_book_abbreviations() {
+        use crate::bible::place_story::{person, prompts, thing};
+        for prompt in [
+            QUESTION_SYSTEM_PROMPT,
+            prompts::ARTICLE_SYSTEM_PROMPT,
+            thing::THING_SYSTEM_PROMPT,
+            person::PERSON_SYSTEM_PROMPT,
+        ] {
+            assert!(prompt.contains("\"1Kr 7:2\""), "{prompt}");
+            assert!(prompt.contains("never English"), "{prompt}");
+        }
+    }
 }

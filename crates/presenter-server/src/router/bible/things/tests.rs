@@ -141,6 +141,31 @@ async fn the_article_is_made_once_with_the_photos_its_searches_found() {
     assert!(body.contains("Slovak Bibles: Céder"), "{body}");
 }
 
+/// 26.12.2026: Commons' overloaded search answers 200 with an error for a
+/// body. The cedar's article was stored without a single photo.
+#[tokio::test]
+async fn an_overloaded_photo_search_is_asked_again() {
+    let ai = cedar_ai().await;
+    let busy = json!({ "error": { "code": "cirrussearch-too-busy-error", "info": "Search is currently too busy." } });
+    Mock::given(method("GET"))
+        .and(path("/commons"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .insert_header("retry-after", "0")
+                .set_body_json(busy),
+        )
+        .up_to_n_times(2)
+        .with_priority(1)
+        .mount(&ai)
+        .await;
+    let app = build_router(state(&ai, Setup::default()).await);
+    let uri = format!("{CEDAR}/article");
+    call(&app, "POST", &uri).await;
+    let view = settled(&app, &uri).await;
+    let photos = view["body"]["photos"].as_array().map(Vec::len);
+    assert_eq!(photos, Some(4), "{view}");
+}
+
 #[tokio::test]
 async fn the_captions_of_its_photos_and_videos_are_translated() {
     let ai = cedar_ai().await;
