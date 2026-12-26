@@ -247,11 +247,13 @@ test("phone: with Sledovať on a song of the stage leaves the lists alone, a tap
     // The operator looks for a playlist and the band starts: a finger on its
     // way to the list must not hit a slide.
     await expect(follow).toHaveAttribute("data-state", "on");
+    const playlist = row(page, "playlist-list", PLAYLIST);
+    const place = await playlist.boundingBox();
     await onStage(3, 0);
     await expect(slide(page, 3, 0)).toHaveClass(/is-active/);
     await expect(song(page, SONGS)).toBeAttached();
     await expect(slide(page, 3, 0)).not.toBeInViewport();
-    await expect(row(page, "playlist-list", PLAYLIST)).toBeInViewport({ ratio: 1 });
+    expect(await playlist.boundingBox()).toEqual(place);
 
     await follow.tap();
     await expect(follow).toHaveAttribute("data-state", "off");
@@ -262,7 +264,8 @@ test("phone: with Sledovať on a song of the stage leaves the lists alone, a tap
     // At the slides the next song takes the place of the last one.
     await onStage(4, 11);
     await expect(slide(page, 4, 11)).toHaveClass(/is-active/);
-    await expect(slide(page, 4, 11)).toBeInViewport({ ratio: 1 });
+    // The end of the list, where the browser rounds a part of a pixel away.
+    await expect(slide(page, 4, 11)).toBeInViewport({ ratio: 0.99 });
     expect(errors).toEqual([]);
   } finally {
     await context.close();
