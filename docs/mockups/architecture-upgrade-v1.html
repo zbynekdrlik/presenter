@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="sk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Presenter: posudok a návrh prečistenia</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--ink:#16202e;--mut:#5a6778;--line:#d9dfe7;--acc:#1d5fd1;--bad:#b3261e;--badbg:#fdeceb;--ok:#1c7a43;--okbg:#e8f5ec;--warn:#8a5a00;--warnbg:#fdf3dc}
+@media(prefers-color-scheme:dark){:root{--bg:#0f1622;--card:#182233;--ink:#e6ebf2;--mut:#9fb0c4;--line:#2b394e;--acc:#7fb0ff;--bad:#ff9d96;--badbg:#3a1f22;--ok:#84dba3;--okbg:#17332a;--warn:#ffd37a;--warnbg:#3a2f17}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:860px;margin:0 auto;padding:28px 18px 64px}
+h1{font-size:29px;line-height:1.2;margin:0 0 10px;letter-spacing:-.01em}
+h2{font-size:22px;line-height:1.25;margin:44px 0 12px}
+h3{font-size:18px;margin:0 0 6px}
+p{margin:0 0 12px}
+.lead{font-size:19px}
+.mut{color:var(--mut)}
+.item{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px 18px;margin:0 0 12px}
+.item p:last-child{margin:0}
+.right{border-top:1px solid var(--line);margin-top:10px;padding-top:10px}
+.right b{color:var(--ok)}
+.two{display:grid;gap:14px}
+@media(min-width:760px){.two{grid-template-columns:1fr 1fr}}
+.pic{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px}
+.pic .cap{font-weight:650;margin:0 0 12px}
+.box{border:1px solid var(--line);border-radius:8px;padding:8px 10px;text-align:center;font-size:15px;line-height:1.3;background:var(--bg)}
+.box.bad{background:var(--badbg);border-color:var(--bad)}
+.box.good{background:var(--okbg);border-color:var(--ok);font-weight:650}
+.row{display:grid;gap:8px;grid-template-columns:repeat(2,1fr)}
+.pairs{display:grid;grid-template-columns:1fr 26px 1fr;gap:8px 4px;align-items:center}
+.arr{text-align:center;color:var(--mut);font-size:19px;line-height:1}
+.down{margin:8px 0;font-size:15px}
+.tw{overflow-x:auto;background:var(--card);border:1px solid var(--line);border-radius:12px}
+table{border-collapse:collapse;width:100%;font-size:16px}
+th,td{text-align:left;vertical-align:top;padding:10px 14px;border-bottom:1px solid var(--line)}
+tr:last-child td{border-bottom:0}
+th{font-size:14px;color:var(--mut);font-weight:600}
+.tag{display:inline-block;white-space:nowrap;border-radius:6px;padding:1px 8px;font-size:14px;font-weight:600}
+.t-ok{background:var(--okbg);color:var(--ok)}.t-w{background:var(--warnbg);color:var(--warn)}.t-b{background:var(--badbg);color:var(--bad)}
+ol.steps{list-style:none;margin:0;padding:0;counter-reset:s}
+ol.steps li{counter-increment:s;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px 14px 54px;margin:0 0 10px;position:relative}
+ol.steps li::before{content:counter(s);position:absolute;left:16px;top:14px;width:26px;height:26px;border-radius:50%;background:var(--acc);color:var(--card);font-weight:700;font-size:15px;text-align:center;line-height:26px}
+ol.steps b{display:block}
+.btns{display:flex;flex-wrap:wrap;gap:10px;align-items:center;background:#0f172a;border-radius:10px;padding:14px;margin:0 0 6px}
+.btns span{color:#e2e8f0;border:1px solid #475569;display:inline-flex;align-items:center;padding:0 12px}
+ul{margin:0 0 12px;padding-left:22px}li{margin:0 0 6px}
+</style>
+</head>
+<body>
+<main>
+<h1>Presenter: posudok architektúry a návrh prečistenia</h1>
+<p class="mut">26. 12. 2026, verzia 1.2.1. Nič sa zatiaľ nemenilo.</p>
+
+<p class="lead">Základ je zdravý a nepoužívaného kódu je v samotnom programe málo. Zle je postavené to, že <b>jedna vec má viacerých vlastníkov</b>. Navrhujem prestavbu po krokoch, nie písanie odznova.</p>
+<p>Väčšina neporiadku nie je zo starých modelov. Vo vzorke 150 súborov je asi 60 % riadkov z posledných troch mesiacov a od augusta kód narástol viac ako trojnásobne. Pribúdali funkcie, ale stavba pod nimi sa neupravila.</p>
+
+<h2>Čo je zle a ako to má byť</h2>
+
+<div class="item"><h3>1. Nikde nie je zapísané, čo je práve na obrazovkách</h3>
+<p>Každý výstup si to skladá sám z viacerých miest. Preto sa môžu rozísť. Príklad z kódu: keď počas piesne opravíš preklep, oprava príde na televízory na pódiu, ale na LED stenu sa nepošle až do ďalšieho prepnutia.</p>
+<p class="right"><b>Správne:</b> jedno miesto, ktoré vie, čo práve beží. Všetky výstupy ho len zobrazujú.</p></div>
+
+<div class="two">
+<div class="pic"><p class="cap">Dnes</p>
+<div class="pairs">
+<div class="box">televízory</div><div class="arr">←</div><div class="box bad">databáza a pamäť čakania na AbleSet</div>
+<div class="box">LED stena</div><div class="arr">←</div><div class="box bad">len príkaz na prepnutie</div>
+<div class="box">verš</div><div class="arr">←</div><div class="box bad">pamäť, po reštarte zmizne</div>
+<div class="box">každá stránka</div><div class="arr">←</div><div class="box bad">vlastná kópia</div>
+</div></div>
+<div class="pic"><p class="cap">Cieľ</p>
+<div class="box">operátor, tablet, AbleSet, Companion, AI</div>
+<div class="arr down">↓ príkaz</div>
+<div class="box good">Čo práve beží</div>
+<div class="arr down">↓ jeden stav s poradovým číslom</div>
+<div class="row"><div class="box">televízory</div><div class="box">LED stena</div><div class="box">stream</div><div class="box">stránky</div></div>
+</div></div>
+<p></p>
+
+<div class="item"><h3>2. Server je jedna veľká spoločná zásuvka</h3>
+<p>Piesne, Biblia, pódium, stream, štúdium aj tlmočenie majú spoločný stav s 39 časťami a siahajú si navzájom do vnútra. V júni sa to už raz delilo. Cieľ bol 10 až 12 častí, ale hranice nič nestrážilo a odvtedy sa počet zdvojnásobil.</p>
+<p class="right"><b>Správne:</b> samostatné oblasti s vlastnými údajmi. Hranicu stráži prekladač, takže sa nedá potichu porušiť.</p></div>
+
+<div class="item"><h3>3. Údaje medzi serverom a stránkami sú opísané dvakrát</h3>
+<p>Stránky majú 151 ručne písaných opisov a väčšina z nich je kópia toho, čo už má server. Jedno nové pole sa preto dopisuje na 10 až 12 miestach.</p>
+<p class="right"><b>Správne:</b> jeden spoločný predpis pre obe strany.</p></div>
+
+<div class="item"><h3>4. Stránky nemajú spoločný vzhľad</h3>
+<p>Používa sa 302 farieb, 71 veľkostí písma a 5 druhov oznámení. Tlačidlá majú na väčšine stránok iné písmo než text a tablet je sčasti po anglicky. Toto sú štyri dnešné hlavné tlačidlá:</p>
+<div class="btns">
+<span style="height:40px;border-radius:8px;background:#2563eb;border-color:#2563eb;font:500 14px system-ui">Operátor</span>
+<span style="height:44px;border-radius:9px;background:#3b82f6;border-color:#3b82f6;font:600 12.8px Arial">Biblia</span>
+<span style="height:46px;border-radius:12px;background:#3b82f6;border-color:#3b82f6;font:600 16px system-ui">Štúdium</span>
+<span style="height:44px;border-radius:8px;background:#2dd4bf;border-color:#2dd4bf;color:#0b1220;font:700 18px Arial">Tlmočník</span>
+</div>
+<p class="right"><b>Správne:</b> jedna sada farieb, písma, tlačidiel, okien a oznámení pre všetky stránky, na telefóne aj na počítači. Najprv ti pošlem návrh na schválenie.</p></div>
+
+<div class="item"><h3>5. Testy strážia nesprávnu úroveň</h3>
+<p>Takmer všetko sa overuje klikaním v prehliadači, 1 216 testov. Niektoré strážia len to, v ktorom súbore kód leží, takže by bránili každému prečisteniu.</p>
+<p class="right"><b>Správne:</b> pravidlá overiť priamo, dohodu servera so stránkami zvlášť a v prehliadači nechať skutočné postupy človeka.</p></div>
+
+<div class="item"><h3>6. Zvyšky po starých riešeniach</h3>
+<p>Starý príjem mikrofónov cez VBAN (obe haly už idú cez Dante), štyri nepoužité kópie formátu ProPresenteru, staré plány so 114 000 riadkami a opis architektúry, ktorý už neplatí.</p>
+<p class="right"><b>Správne:</b> zmazať a napísať jeden pravdivý opis.</p></div>
+
+<h2>Naše spoločné stack projekty</h2>
+<div class="tw"><table>
+<tr><th>Projekt</th><th>Stav</th><th>Čo s tým</th></tr>
+<tr><td>dstack</td><td><span class="tag t-ok">správne</span></td><td>Prejsť na novú verziu a zmazať našu druhú cestu pre zvuk.</td></tr>
+<tr><td>dsync</td><td><span class="tag t-ok">správne</span></td><td>Ide cez dstack, netreba nič.</td></tr>
+<tr><td>wstack</td><td><span class="tag t-w">sčasti</span></td><td>HTTPS už používame. Vyskúšať jeho prehrávač zvuku pre hostí namiesto nášho. Jeho vzhľad je pre mixážny pult, nám chýbajú okná a zoznamy. Naše diely mu preto ponúkneme.</td></tr>
+<tr><td>nstack</td><td><span class="tag t-w">sčasti</span></td><td>V SNV beží, ale je vložený ručne. Má ísť bežným nasadením, aj do PP.</td></tr>
+<tr><td>vstack</td><td><span class="tag t-w">overiť</span></td><td>Vyhľadávanie NDI zdrojov máme vlastné, vstack ho má tiež. Jeho kódovanie videa je pre iné grafické karty, než je v SNV, takže to naše zostáva.</td></tr>
+<tr><td>astack</td><td><span class="tag t-ok">netreba</span></td><td>Presenter zvuk neupravuje.</td></tr>
+</table></div>
+
+<h2>Čo zostane tak, ako je</h2>
+<ul>
+<li>veľkosti a poloha okien na pódiu</li>
+<li>video z kamier vrátane všetkého, čo sa ťažko ladilo</li>
+<li>ukladanie do databázy a údaje v nej</li>
+<li>štúdium na starom iPade</li>
+</ul>
+
+<h2>Postup</h2>
+<p>Každý krok je samostatné vydanie. Ide najprv do SNV a všetko po ňom funguje ako predtým.</p>
+<ol class="steps">
+<li><b>Upratanie zvyškov</b>a pravdivý opis architektúry. <span class="tag t-ok">bez rizika</span></li>
+<li><b>Záchranná sieť</b>Nahrá sa, čo dnes robí každý príkaz na každej obrazovke. Každý ďalší krok sa s tým porovná. <span class="tag t-ok">bez rizika</span></li>
+<li><b>Jeden predpis údajov</b>pre server a stránky. <span class="tag t-ok">malé riziko</span></li>
+<li><b>Server: štúdium a tlmočenie</b>ako samostatné oblasti. Steny sa to netýka. <span class="tag t-ok">malé riziko</span></li>
+<li><b>Server: Biblia, kázne a piesne</b>ako samostatné oblasti. <span class="tag t-w">stredné riziko</span></li>
+<li><b>Jedno miesto pre to, čo práve beží</b>Najdôležitejší krok. Najprv sa cez starú aj novú verziu prehrá nahratá prevádzka z AbleSetu. <span class="tag t-b">najvyššie riziko</span></li>
+<li><b>Stránky: jeden zdroj živých údajov</b>namiesto vlastnej kópie v každej stránke. <span class="tag t-w">stredné riziko</span></li>
+<li><b>Jednotný vzhľad</b>Najprv návrh na schválenie, potom stránka po stránke. <span class="tag t-w">stredné riziko</span></li>
+<li><b>Samostatné stránky a nové verzie knižníc</b>Telefón hosťa už nebude sťahovať celý program. <span class="tag t-w">stredné riziko</span></li>
+</ol>
+<p class="mut">Pred krokom 6 sa ťa spýtam dve veci: či má LED stena sledovať opravu textu počas piesne a či má verš zostať na stene po reštarte.</p>
+</main>
+</body>
+</html>
