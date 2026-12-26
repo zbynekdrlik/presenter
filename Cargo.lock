@@ -1152,8 +1152,8 @@ dependencies = [
 
 [[package]]
 name = "dlink"
-version = "1.0.3"
-source = "git+https://github.com/zbynekdrlik/dstack?tag=v1.0.3#3cc43737cb85f501a5aeea0744e8af42c621fa78"
+version = "1.0.7"
+source = "git+https://github.com/zbynekdrlik/dstack?tag=v1.0.7#58308775f99e5718e3fd04c44fe434831de6fd33"
 dependencies = [
  "dstack",
  "dstack-audio-io",
@@ -1176,8 +1176,8 @@ checksum = "669a445ee724c5c69b1b06fe0b63e70a1c84bc9bb7d9696cd4f4e3ec45050408"
 
 [[package]]
 name = "dstack"
-version = "1.0.3"
-source = "git+https://github.com/zbynekdrlik/dstack?tag=v1.0.3#3cc43737cb85f501a5aeea0744e8af42c621fa78"
+version = "1.0.7"
+source = "git+https://github.com/zbynekdrlik/dstack?tag=v1.0.7#58308775f99e5718e3fd04c44fe434831de6fd33"
 dependencies = [
  "dstack-audio-io",
  "dsync-ptp",
@@ -1200,13 +1200,13 @@ dependencies = [
 
 [[package]]
 name = "dstack-audio-io"
-version = "1.0.3"
-source = "git+https://github.com/zbynekdrlik/dstack?tag=v1.0.3#3cc43737cb85f501a5aeea0744e8af42c621fa78"
+version = "1.0.7"
+source = "git+https://github.com/zbynekdrlik/dstack?tag=v1.0.7#58308775f99e5718e3fd04c44fe434831de6fd33"
 
 [[package]]
 name = "dstack-resample"
-version = "1.0.3"
-source = "git+https://github.com/zbynekdrlik/dstack?tag=v1.0.3#3cc43737cb85f501a5aeea0744e8af42c621fa78"
+version = "1.0.7"
+source = "git+https://github.com/zbynekdrlik/dstack?tag=v1.0.7#58308775f99e5718e3fd04c44fe434831de6fd33"
 dependencies = [
  "rubato",
 ]
@@ -3187,7 +3187,7 @@ dependencies = [
 [[package]]
 name = "mdns-sd"
 version = "0.21.6"
-source = "git+https://github.com/zbynekdrlik/dstack?tag=v1.0.3#3cc43737cb85f501a5aeea0744e8af42c621fa78"
+source = "git+https://github.com/zbynekdrlik/dstack?tag=v1.0.7#58308775f99e5718e3fd04c44fe434831de6fd33"
 dependencies = [
  "fastrand",
  "flume 0.12.0",
@@ -3811,7 +3811,7 @@ dependencies = [
 
 [[package]]
 name = "presenter-bible"
-version = "1.1.1"
+version = "1.1.2"
 dependencies = [
  "anyhow",
  "presenter-core",
@@ -3830,7 +3830,7 @@ dependencies = [
 
 [[package]]
 name = "presenter-core"
-version = "1.1.1"
+version = "1.1.2"
 dependencies = [
  "anyhow",
  "chrono",
@@ -3848,7 +3848,7 @@ dependencies = [
 
 [[package]]
 name = "presenter-importer"
-version = "1.1.1"
+version = "1.1.2"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -3870,7 +3870,7 @@ dependencies = [
 
 [[package]]
 name = "presenter-migration"
-version = "1.1.1"
+version = "1.1.2"
 dependencies = [
  "async-trait",
  "chrono",
@@ -3886,7 +3886,7 @@ dependencies = [
 
 [[package]]
 name = "presenter-ndi"
-version = "1.1.1"
+version = "1.1.2"
 dependencies = [
  "anyhow",
  "axum",
@@ -3911,7 +3911,7 @@ dependencies = [
 
 [[package]]
 name = "presenter-persistence"
-version = "1.1.1"
+version = "1.1.2"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -3932,7 +3932,7 @@ dependencies = [
 
 [[package]]
 name = "presenter-server"
-version = "1.1.1"
+version = "1.1.2"
 dependencies = [
  "anyhow",
  "async-stream",
