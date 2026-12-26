@@ -652,8 +652,8 @@ impl AppState {
                 manager.stop_other_pipelines(&source.id.to_string()).await;
                 return Ok((source, NdiActivation::NotStreaming));
             }
-            // start_pipeline only returns Ok AFTER the webrtcsink video pad
-            // has negotiated caps — at that point frames are flowing through
+            // start_pipeline only returns Ok AFTER the pipeline has
+            // negotiated caps — at that point frames are flowing through
             // the pipeline. Flip the stage-view overlay from "Connecting…"
             // to "" (no overlay) by publishing `connected` status.
             self.live_hub.publish(LiveEvent::NdiConnectionStatus {

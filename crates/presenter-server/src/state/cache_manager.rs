@@ -1,9 +1,8 @@
 //! In-memory caches owned by [`AppState`].
 //!
-//! Groups the three `Arc<RwLock<_>>` caches that were previously inline fields
+//! Groups the `Arc<RwLock<_>>` caches that were previously inline fields
 //! on `AppState`:
 //!
-//! - `presentation`: cached presentation detail for stage display
 //! - `group_color`: cached group name → hex color mapping
 //! - `ableset`: cached AbleSet library-to-playlist mapping
 //!
@@ -16,7 +15,6 @@
 
 use std::{collections::HashMap, sync::Arc};
 
-use presenter_core::{Presentation, PresentationId};
 use tokio::sync::RwLock;
 
 use super::ableset::AbleSetLibraryCache;
@@ -28,8 +26,6 @@ use super::study_places::Numbering;
 /// locks (matching the previous inline-`Arc` semantics on `AppState`).
 #[derive(Clone)]
 pub(crate) struct CacheManager {
-    /// Cached presentation detail keyed by id (stage display fast path).
-    pub(crate) presentation: Arc<RwLock<HashMap<PresentationId, Arc<Presentation>>>>,
     /// Cached group name → hex color mapping.
     pub(crate) group_color: Arc<RwLock<HashMap<String, String>>>,
     /// Cached AbleSet library-to-playlist mapping.
@@ -50,7 +46,6 @@ impl CacheManager {
     /// initialisation in `AppState::new_with_heartbeat`.
     pub(crate) fn new() -> Self {
         Self {
-            presentation: Arc::new(RwLock::new(HashMap::new())),
             group_color: Arc::new(RwLock::new(HashMap::new())),
             ableset: Arc::new(RwLock::new(AbleSetLibraryCache::default())),
             numbering: Arc::new(RwLock::new(HashMap::new())),

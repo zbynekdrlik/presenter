@@ -1,6 +1,6 @@
 //! Browser↔server pipeline-clock offset estimator (#510, T3 of the NDI
 //! true-latency rework —
-//! `docs/superpowers/specs/2026-06-30-ndi-true-latency-design.md` §3).
+//! `docs/design/2026-06-30-ndi-true-latency-design.md` §3).
 //!
 //! Periodic NTP-style round trip against `/ndi/time` (the server's
 //! GStreamer pipeline-clock time — the SAME clock domain the RTCP Sender

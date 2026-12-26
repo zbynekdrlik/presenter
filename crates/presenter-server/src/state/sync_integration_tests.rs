@@ -786,9 +786,8 @@ async fn an_edit_op_lock_is_not_held_while_the_peer_content_fetch_is_in_flight()
 async fn sync_apply_invalidates_the_ableset_cache_on_the_pulling_side() {
     // #575 acceptance: a song arriving via PP<->SNV sync must become
     // AbleSet-resolvable on the pulling side WITHOUT a settings re-save.
-    // Before the fix, `run_sync_cycle`'s post-apply `drop_presentation_caches`
-    // only cleared the per-id presentation cache — the separate AbleSet
-    // prefix->id cache never noticed a sync-applied change at all.
+    // Before the fix the AbleSet prefix->id cache never noticed a sync-applied
+    // change at all.
     //
     // The cache MUST be built NON-EMPTY before the sync cycle: an empty
     // cache is already force-rebuilt on every resolve regardless of this

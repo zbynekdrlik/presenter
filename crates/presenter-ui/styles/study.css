@@ -213,11 +213,6 @@
   cursor: default;
 }
 
-.study-icon--text {
-  font-family: Georgia, "Noto Serif", serif;
-  font-size: 19px;
-}
-
 /* Field + suggestions ------------------------------------------------------ */
 
 /* The field and the translations share a row (#913). */
@@ -3599,13 +3594,6 @@ body[data-shell="phone"] .study-scopes .study-chip {
   display: flex;
   flex-direction: column;
   gap: 10px;
-}
-
-/* "Čítať a počúvať" in the Záložky sheet (#1070). */
-.study-bookmarks-read {
-  align-self: flex-start;
-  min-height: 44px;
-  margin: 4px 0;
 }
 
 /* Talk summaries (#1080): a YouTube talk's points, verses and meaning ----- */

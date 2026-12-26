@@ -372,12 +372,6 @@ body.tablet {
   text-align: center;
 }
 
-.tablet-slide__group {
-  background: rgba(56, 189, 248, 0.18);
-  padding: 0.1rem 0.45rem;
-  border-radius: 999px;
-}
-
 .tablet-slide__body {
   display: block;
 }
@@ -399,12 +393,6 @@ body.tablet {
   margin-top: 0.4rem;
   padding-top: 0.4rem;
   border-top: 1px solid rgba(147, 197, 253, 0.15);
-}
-
-/* Footer for group badge */
-.tablet-slide__footer {
-  margin-top: auto;
-  padding-top: 0.5rem;
 }
 
 /* Alternating shades for reference groups - high contrast */

@@ -36,7 +36,7 @@ paths:
 
 # Guest transcription — Soniox real-time (#852 C3, spec §22)
 
-Plan: `docs/superpowers/plans/2026-11-14-listen-c3-soniox.md`. Provider facts, measured figures and the
+Provider facts, measured figures and the
 [unverified] list: `docs/listen-providers.md`. Env vars + the key file: `docs/configuration.md`
 ("Sermon listening — guest transcription").
 

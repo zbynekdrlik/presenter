@@ -4,8 +4,7 @@ unless the caller explicitly opted in.
 
 Presenter is Tier-0 (CI-only builds). The E2E setup paths used to fall back to
 `cargo run` when a prebuilt binary was missing or stale, and several dev/ops
-scripts (run-dev-server, ingest-default-bibles, ai-eval, run-env, watch-demo,
-quality-check, verify-and-refresh) called compiling cargo directly. All of that
+scripts (run-dev-server, ingest-default-bibles, ai-eval, quality-check) called compiling cargo directly. All of that
 ran inside node / a `.sh`, where the Bash-level `block-tier0-local-build.sh`
 hook cannot see it, so a script run quietly compiled the workspace. The rule
 now: use the prebuilt binary (CI artifact) or FAIL loudly with a
@@ -211,29 +210,6 @@ class DevOpsScriptsNoSilentCompile(SandboxCase):
             self.sandbox.cargo_calls(),
             ["cargo run -p presenter-importer --bin ingest_bibles"],
         )
-
-    def test_run_env_test_refuses_without_opt_in(self) -> None:
-        self.assert_refused(
-            self.sandbox.run(
-                "scripts/ops/run-env.sh", "test", env_extra={"PRESENTER_RESET_DB": "0"}
-            )
-        )
-
-    def test_run_env_prod_refuses_without_opt_in(self) -> None:
-        self.assert_refused(self.sandbox.run("scripts/ops/run-env.sh", "prod"))
-
-    def test_run_env_prod_compiles_with_opt_in(self) -> None:
-        result = self.sandbox.run("scripts/ops/run-env.sh", "prod", opt_in=True)
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertEqual(
-            self.sandbox.cargo_calls(), ["cargo run --release -p presenter-server"]
-        )
-
-    def test_watch_demo_refuses_without_opt_in(self) -> None:
-        # Fresh importer bins so the data refresh succeeds and only the
-        # compile-watch step is left to refuse.
-        self.sandbox.add_binaries("release", stale=False)
-        self.assert_refused(self.sandbox.run("scripts/dev/watch-demo.sh"))
 
     def _ai_eval_score(self, opt_in: bool = False) -> subprocess.CompletedProcess[str]:
         traces = self.sandbox.root / "scripts" / "dev" / "ai-eval" / "traces"

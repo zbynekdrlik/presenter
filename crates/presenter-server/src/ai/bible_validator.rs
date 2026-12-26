@@ -9,7 +9,7 @@
 //!
 //! The validator is pure: no `AppState`, no DB, no IO. Trivial to unit test
 //! and mutation test. See
-//! `docs/superpowers/specs/2026-04-11-ai-bible-slide-validation-design.md`.
+//! `docs/design/2026-04-11-ai-bible-slide-validation-design.md`.
 
 use regex::Regex;
 use std::sync::LazyLock;

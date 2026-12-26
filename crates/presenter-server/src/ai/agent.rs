@@ -514,7 +514,7 @@ async fn execute_tool_calls(
         // allowing the "user asks to delete → AI defers for confirmation
         // → user replies 'yes'" workflow that the single-message gate
         // mistakenly blocked (#310). See spec
-        // docs/superpowers/specs/2026-04-11-ai-mode-cleanup-design.md
+        // docs/design/2026-04-11-ai-mode-cleanup-design.md
         if tc.function.name.starts_with("delete_")
             && !delete_intent_for_turn(original_user_message, conversation)
         {

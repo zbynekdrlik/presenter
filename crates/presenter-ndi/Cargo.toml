@@ -18,7 +18,6 @@ required-features = ["test-helpers"]
 
 [dependencies]
 anyhow.workspace = true
-axum.workspace = true
 thiserror.workspace = true
 # `net`: the #925 sender lookup (`lookup_host`) and TCP connect probe.
 tokio = { workspace = true, features = ["net"] }
@@ -32,9 +31,7 @@ gstreamer-app.workspace = true
 gstreamer-video.workspace = true
 gstreamer-utils.workspace = true
 gstreamer-webrtc.workspace = true
-gst-plugin-webrtc.workspace = true
 gst-plugin-ndi.workspace = true
-gst-plugin-rtp.workspace = true
 uuid.workspace = true
 # getifaddrs for the #925 side-network check (this host's interface subnets).
 nix = { version = "0.29", default-features = false, features = ["net"] }

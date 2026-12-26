@@ -176,3 +176,23 @@ transitions; animated assets (webm/gif); countdown end-behaviors; text stroke/ou
 rotation; scene duplication; non-16:9 / multi-resolution outputs; NDI-out of stream graphics;
 sync/LWW of stream config; Companion feedbacks beyond variables; an orphan-asset GC command;
 per-overlay transition overrides.
+
+## Show state, configuration and the wire format
+
+- **Activation** (switching the base scene, toggling an overlay, clearing) changes only the show state. It
+  travels as `StreamState` and the pages apply it directly. It does not raise `config_revision`: a scene
+  switch must never force a page to load its definition again.
+- **Configuration writes** (scenes and elements) raise `config_revision` and send `StreamConfigChanged`. A
+  page loads the definition again only when the revision advanced, or after a reconnect, because the live
+  hub does not replay.
+- **Two casings on purpose; do not unify them.** The two tagged enums, `StreamElementProps`
+  (`tag = "kind"`) and `ContentTransition` (`tag = "mode"`), are `snake_case` in their tag and fields
+  (`asset_id`, `show_main`, `duration_ms`). The live messages `StreamState` and `StreamConfigChanged`
+  are `snake_case` too, as every `LiveEvent`. Everything else is `camelCase`: `Frame` (`xPct`), `TextStyle`
+  (`fontFamily`), `Shadow`, `StreamShowState` and the output, scene and element definitions. So the body
+  that creates an element is snake_case with camelCase `frame` and `style` values inside. The `kind` tag
+  equals the `stream_elements.kind` column.
+- **Companion** addresses scenes by name, not case-sensitive; `output` defaults to `"stream"`. The commands
+  for scenes are `stream_scene_set`, `stream_scene_clear`, `stream_overlay_on`, `stream_overlay_off`,
+  `stream_overlay_toggle` and `stream_clear`; nameplates and presets have their own
+  (`companion/stream.rs`). A refusal is an error reply, never a crash.

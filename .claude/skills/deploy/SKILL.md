@@ -173,9 +173,8 @@ fallback. The guard
 `cargo run`/`cargo build` appears in `tests/e2e/`.
 
 **Dev/ops scripts follow the same rule (#802 ROZHODNUTÉ).** `run-dev-server.sh`,
-`ingest-default-bibles.sh`, `watch-demo.sh`, `verify-and-refresh.sh`, `ai-eval/run.sh`
-(prefers a CI-built `target/release/ai_eval` from the `ai-eval-build.yml` artifact) and
-`scripts/ops/run-env.sh` test/prod exit 1 with the download recipe unless
+`ingest-default-bibles.sh` and `ai-eval/run.sh`
+(prefers a CI-built `target/release/ai_eval` from the `ai-eval-build.yml` artifact) exit 1 with the download recipe unless
 `PRESENTER_ALLOW_LOCAL_CARGO=1`; `quality-check.sh` SKIPS its advisory clippy / check blocks
 locally (a warning line says so) and CI's quality step sets the opt-in so they still run
 there. The shared guard is `scripts/dev/lib/local-cargo.sh` (`require_local_cargo` exits,

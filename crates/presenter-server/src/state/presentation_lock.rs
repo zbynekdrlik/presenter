@@ -13,7 +13,7 @@
 //! This registry gives both sides (every snapshot-replace edit op in
 //! `slides/edit_ops.rs`, and the sync-apply call site in `sync.rs`) ONE
 //! mutex per presentation id to hold across their entire
-//! read-snapshot + write + cache-refresh sequence, so the two can never
+//! read-snapshot + write sequence, so the two can never
 //! interleave — whichever side acquires the lock second always observes
 //! the first side's fully-committed result.
 
@@ -40,7 +40,7 @@ impl PresentationLockRegistry {
     }
 
     /// Acquire (creating if needed) the async lock for `id`. Hold the
-    /// returned guard for the ENTIRE read-snapshot + write + cache-refresh
+    /// returned guard for the ENTIRE read-snapshot + write
     /// sequence — that is the whole point: a sync apply and a
     /// snapshot-replace edit op on the SAME presentation must never
     /// interleave.

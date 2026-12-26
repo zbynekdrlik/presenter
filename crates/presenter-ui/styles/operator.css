@@ -539,21 +539,6 @@ body.operator {
   min-height: 0;
 }
 
-.operator__sidebar {
-  flex: 0 0 280px;
-  background: var(--operator-panel);
-  border: 1px solid var(--operator-border);
-  border-radius: var(--operator-radius);
-  padding: 1rem 1.25rem;
-  display: flex;
-  flex-direction: column;
-  gap: 1.25rem;
-  overflow-y: auto;
-  max-height: calc(100vh - 5.5rem);
-  position: sticky;
-  top: calc(4.75rem);
-}
-
 .operator__group-header {
   display: flex;
   justify-content: space-between;
@@ -670,39 +655,6 @@ body.operator {
     border 0.2s ease;
 }
 
-.operator__list-favorite {
-  border: none;
-  background: transparent;
-  color: rgba(59, 124, 255, 0.45);
-  font-size: 1rem;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 2rem;
-  height: 2rem;
-  cursor: pointer;
-  transition:
-    color 0.2s ease,
-    transform 0.2s ease;
-}
-
-.operator__list-favorite[aria-pressed="true"] {
-  color: #f59e0b;
-  transform: scale(1.1);
-}
-
-.operator__list-favorite:focus-visible {
-  outline: 2px solid rgba(59, 124, 255, 0.6);
-  outline-offset: 2px;
-}
-
-.operator__list-favorite--inline {
-  width: 1.75rem;
-  height: 1.75rem;
-  font-size: 0.95rem;
-  margin-right: 0.25rem;
-}
-
 .operator__list-label {
   flex: 1;
 }
@@ -729,10 +681,6 @@ body.operator {
   display: flex;
   align-items: center;
   gap: 0.35rem;
-}
-
-.operator__list-row--modal {
-  padding: 0.1rem 0;
 }
 
 .operator__list-row > .operator__list-button {
@@ -773,16 +721,6 @@ body.operator {
   color: var(--operator-text);
 }
 
-.operator__list-action--danger {
-  background: rgba(239, 68, 68, 0.12);
-  color: rgb(239, 68, 68);
-}
-
-.operator__list-action--danger:hover {
-  background: rgba(239, 68, 68, 0.24);
-  color: rgb(248, 113, 113);
-}
-
 .operator__list-action--menu {
   color: rgba(100, 116, 139, 0.9);
   background: transparent;
@@ -801,30 +739,6 @@ body.operator {
 
 .operator__playlist-modal-body li + li {
   margin-top: 0.4rem;
-}
-
-.operator__workspace {
-  flex: 1;
-  display: flex;
-  gap: 1.5rem;
-  padding: 0;
-  overflow: hidden;
-  min-height: 0;
-}
-
-.operator__presentations {
-  flex: 0 0 320px;
-  background: var(--operator-panel);
-  border-radius: var(--operator-radius);
-  border: 1px solid var(--operator-border);
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-}
-
-.operator__presentations header {
-  padding: 0.9rem 1rem;
-  border-bottom: 1px solid var(--operator-border);
 }
 
 .operator__presentation-list {
@@ -920,18 +834,6 @@ body.operator {
   color: var(--operator-accent-dark);
 }
 
-.operator__slides-panel {
-  flex: 1;
-  background: var(--operator-panel);
-  border-radius: var(--operator-radius);
-  border: 1px solid var(--operator-border);
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  min-height: 0;
-  overflow: hidden;
-}
-
 /* #272: floating add button over the slides area (the song bubble moved
    IN-FLOW inside .operator__slides itself — see below, #556 F5). */
 .operator__slides-area {
@@ -1008,21 +910,6 @@ body.operator {
 
 .operator__slides-add-floating:hover {
   background: rgba(59, 124, 255, 1);
-}
-
-.operator__slides-actions button {
-  border: none;
-  border-radius: 8px;
-  padding: 0.45rem 0.85rem;
-  background: var(--operator-accent);
-  color: #ffffff;
-  font-weight: 500;
-  cursor: pointer;
-  box-shadow: 0 10px 18px rgba(59, 124, 255, 0.28);
-}
-
-.operator__slides-clear:hover {
-  background: #dc2626;
 }
 
 .operator__stage-preview {
@@ -1236,7 +1123,6 @@ body.operator {
   transform: none;
 }
 
-
 .operator__group-count--static {
   cursor: default;
   border: 1px solid rgba(59, 124, 255, 0.2);
@@ -1322,15 +1208,6 @@ body.operator {
 /* Hide slide numbers in Bible view */
 .operator--bible .operator__slide-index {
   display: none;
-}
-
-.operator__slide-warning-dot {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  margin-left: 0.35rem;
-  font-size: 0.7rem;
-  color: #fb923c;
 }
 
 .operator__slide-controls {
@@ -1445,10 +1322,6 @@ body.operator {
     "IBM Plex Mono", "SFMono-Regular", Menlo, Monaco, Consolas,
     "Liberation Mono", "Courier New", monospace;
   font-size: 0.95rem;
-}
-
-.operator__slide-text.is-warning {
-  color: #dc2626;
 }
 
 .operator__slide-card[data-warning="true"] {
@@ -2070,11 +1943,6 @@ body.operator[data-view="settings"] [data-view-panel="settings"] {
   background: var(--operator-panel);
 }
 
-.operator__create-option-icon {
-  font-size: 1.75rem;
-  line-height: 1;
-}
-
 .operator__create-option-label {
   font-weight: 600;
   font-size: 0.85rem;
@@ -2185,48 +2053,6 @@ body.operator[data-view="settings"] [data-view-panel="settings"] {
   margin-bottom: 0.75rem;
 }
 
-.operator__presentations-heading h2 {
-  margin: 0;
-  font-size: 0.95rem;
-}
-
-.operator__presentations-count {
-  font-size: 0.75rem;
-  color: var(--operator-muted);
-}
-
-.operator__presentations-actions {
-  display: inline-flex;
-  gap: 0.45rem;
-}
-
-.operator__presentations-actions button {
-  font-size: 0.75rem;
-  padding: 0.3rem 0.75rem;
-  border-radius: 8px;
-  border: 1px solid rgba(59, 124, 255, 0.3);
-  background: rgba(59, 124, 255, 0.12);
-  color: var(--operator-accent-dark);
-  cursor: pointer;
-  transition:
-    background 0.2s ease,
-    color 0.2s ease,
-    border 0.2s ease;
-}
-
-.operator__presentations-actions button:hover:enabled {
-  background: rgba(59, 124, 255, 0.24);
-  color: #ffffff;
-}
-
-.operator__presentations-actions button:disabled {
-  cursor: not-allowed;
-  opacity: 0.45;
-  border-color: rgba(107, 111, 123, 0.24);
-  background: rgba(107, 111, 123, 0.12);
-  color: var(--operator-muted);
-}
-
 .operator__slides-column {
   flex: 1;
   display: flex;
@@ -2237,14 +2063,6 @@ body.operator[data-view="settings"] [data-view-panel="settings"] {
   padding: 1.2rem 1.4rem;
   gap: 1rem;
   min-height: 0;
-}
-
-.operator__slides-heading {
-  display: flex;
-  align-items: stretch;
-  justify-content: space-between;
-  gap: 1rem;
-  width: 100%;
 }
 
 /* Base toolbar shared by slides column sub-UIs (e.g. Bible page uses
@@ -2500,10 +2318,6 @@ body.operator[data-mode="live"][data-bible-tab="prepared"]
   width: 3px;
   background: var(--operator-accent);
   border-radius: 2px;
-}
-
-.operator__slide-card.is-dragging {
-  opacity: 0.5;
 }
 
 /* ── Prepared tab in LIVE mode: full slide is clickable ── */
@@ -2821,165 +2635,6 @@ body.operator[data-mode="live"][data-bible-tab="prepared"]
 .ai-chat__send:disabled {
   opacity: 0.4;
   cursor: not-allowed;
-}
-
-/* Proxy section */
-.ai-chat__proxy-section {
-  margin-top: 0.75rem;
-  padding-top: 0.75rem;
-  border-top: 1px solid var(--operator-border);
-}
-
-.ai-chat__proxy-title {
-  margin: 0 0 0.4rem;
-  font-size: 0.8rem;
-  font-weight: 600;
-  color: var(--operator-muted);
-}
-
-.ai-chat__proxy-hint {
-  font-size: 0.75rem;
-  color: var(--operator-muted);
-  margin: 0;
-}
-
-.ai-chat__proxy-controls {
-  font-size: 0.8rem;
-}
-
-.ai-chat__proxy-status {
-  font-weight: 500;
-}
-
-.ai-chat__proxy-auth {
-  color: var(--operator-muted);
-}
-
-.ai-chat__proxy-buttons {
-  display: flex;
-  gap: 0.4rem;
-  margin-top: 0.4rem;
-}
-
-.ai-chat__login-flow {
-  margin-top: 0.5rem;
-  padding: 0.6rem;
-  background: rgba(59, 130, 246, 0.08);
-  border-radius: 8px;
-  font-size: 0.8rem;
-}
-
-.ai-chat__login-step {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  margin-bottom: 0.3rem;
-}
-
-.ai-chat__login-step p {
-  margin: 0;
-  color: var(--operator-text);
-}
-
-.ai-chat__login-step-num {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 20px;
-  height: 20px;
-  border-radius: 50%;
-  background: var(--operator-accent);
-  color: #fff;
-  font-size: 0.7rem;
-  font-weight: 600;
-  flex-shrink: 0;
-}
-
-.ai-chat__login-link {
-  display: block;
-  padding: 0.4rem 0.5rem;
-  margin: 0.3rem 0 0.6rem;
-  background: var(--operator-bg);
-  border-radius: 6px;
-  color: var(--operator-accent-dark);
-  font-size: 0.75rem;
-  word-break: break-all;
-  text-decoration: none;
-}
-
-.ai-chat__login-link:hover {
-  text-decoration: underline;
-}
-
-.ai-chat__login-paste {
-  display: flex;
-  gap: 0.4rem;
-  margin-top: 0.3rem;
-}
-
-.ai-chat__login-paste input {
-  flex: 1;
-  padding: 0.4rem 0.5rem;
-  border: 1px solid var(--operator-border);
-  border-radius: 6px;
-  background: var(--operator-bg);
-  color: var(--operator-text);
-  font-size: 0.8rem;
-}
-
-/* Wrapper around the login banner + validity note (#622 post-merge review
-   finding 9): THIS is the actual flex item inside `.ai-chat` (display:flex)
-   now that both children are nested one level deeper — flex-shrink on the
-   children themselves is a no-op once they're no longer direct flex items. */
-.ai-chat__login-status {
-  flex-shrink: 0;
-}
-
-/* Primary logged-out banner (#599) — always mounted, toggled via
-   data-visible so E2E asserts the attribute rather than element presence. */
-.ai-chat__login-banner {
-  margin: 0.75rem 1rem 0;
-  padding: 0.75rem 1rem;
-  border: 1px solid rgba(239, 68, 68, 0.4);
-  border-radius: 8px;
-  background: rgba(239, 68, 68, 0.1);
-}
-
-.ai-chat__login-banner[data-visible="false"] {
-  display: none;
-}
-
-.ai-chat__login-banner-title {
-  margin: 0 0 0.25rem;
-  font-weight: 600;
-  color: var(--operator-text);
-}
-
-.ai-chat__login-banner-subtext {
-  margin: 0 0 0.6rem;
-  font-size: 0.8rem;
-  color: var(--operator-muted);
-}
-
-.ai-chat__btn--primary {
-  background: var(--operator-accent);
-  color: #fff;
-  border-color: var(--operator-accent);
-  font-weight: 600;
-}
-
-.ai-chat__btn--primary:hover {
-  background: var(--operator-accent-dark);
-}
-
-.ai-chat__token-validity {
-  margin: 0.4rem 1rem 0;
-  font-size: 0.75rem;
-  color: var(--operator-muted);
-}
-
-.ai-chat__token-validity[data-visible="false"] {
-  display: none;
 }
 
 /* Network mode indicator (LAN/WAN pill) */

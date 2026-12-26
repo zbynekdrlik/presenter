@@ -12,7 +12,6 @@
 //!
 //! 3. **Lock inventory**:
 //!    - `bible_broadcast`: Current active Bible passage broadcast
-//!    - `presentation_cache`: Cached presentation data for stage display
 //!    - `stage_layout`: Selected stage display layout code
 //!      (`stage_text_mode` is an atomic, safe to read under it — #799)
 //!    - `api_stage`: PUT /api/stage state. Documented multi-lock exception
@@ -26,7 +25,6 @@
 //! acquisition order (e.g., alphabetical by field name) to prevent deadlocks.
 
 pub(crate) mod ableset;
-pub(crate) mod ableset_ack;
 #[cfg(test)]
 mod ableset_integration_tests;
 mod ableset_mismatch;
@@ -167,7 +165,7 @@ pub struct AppState {
     android_stage_registry: AndroidStageRegistry,
     stage_connections: StageConnections,
     heartbeat_config: StageHeartbeatConfig,
-    /// In-memory caches: presentation / group-color / ableset (see [`CacheManager`]).
+    /// In-memory caches: group-color / ableset / numbering (see [`CacheManager`]).
     caches: CacheManager,
     stage_layout: Arc<RwLock<String>>,
     /// #799: API-layout text mode (original/translation/both), lock-free.
@@ -223,14 +221,10 @@ pub struct AppState {
     /// PRESENTER_SYNC_PEER_URL is set.
     sync: sync::SyncCoordinator,
     /// #558 V2: per-presentation lock, held across the ENTIRE
-    /// read-snapshot + write + cache-refresh sequence by both every
+    /// read-snapshot + write sequence by both every
     /// snapshot-replace slide-edit op and the sync-apply call site — so
     /// the two can never interleave on the same presentation.
     presentation_locks: PresentationLockRegistry,
-    /// #655 F9a: serializes AbleSet mismatch-acknowledgement mutations
-    /// (load->mutate->save, and the F9b prune) so two concurrent
-    /// ack/unack/prune calls can never lose one's update to the other.
-    ableset_ack_lock: Arc<tokio::sync::Mutex<()>>,
     /// #655 F16: edge-triggered "AbleSet integration is disabled" WARN —
     /// set on the first disabled resolution attempt, cleared when settings
     /// are next saved with `enabled: true`, so the warning logs once per
@@ -429,7 +423,6 @@ impl AppState {
             access_identity: Arc::new(AccessIdentity::unconfigured()),
             sync: sync::SyncCoordinator::new(),
             presentation_locks: PresentationLockRegistry::new(),
-            ableset_ack_lock: Arc::new(tokio::sync::Mutex::new(())),
             ableset_disabled_warn_shown: Arc::new(AtomicBool::new(false)),
             stream: stream::StreamManager::new(),
             nameplates: stream_nameplates::NameplateManager::new(),
@@ -934,7 +927,7 @@ impl AppState {
         Ok(())
     }
 
-    // Presentation cache, group-color, and API-stage methods are in api_stage.rs
+    // Group-color and API-stage methods are in api_stage.rs
 
     pub async fn timers_overview(&self) -> anyhow::Result<TimersOverview> {
         let now = Utc::now();

@@ -2,7 +2,7 @@ mod handler;
 mod parser;
 mod song_start;
 
-use std::{future::Future, pin::Pin, sync::Arc};
+use std::sync::Arc;
 
 use crate::{config::OscConfig, state::AppState};
 use chrono::{DateTime, Utc};
@@ -21,22 +21,6 @@ use handler::{run_listener, ListenerConfig};
 pub struct OscBridge {
     inner: Arc<OscBridgeInner>,
 }
-
-#[allow(dead_code)] // Trait abstraction for test mocking
-type OscFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
-
-#[allow(dead_code)] // Trait abstraction for test mocking
-pub trait OscClient: Send + Sync {
-    fn apply_settings(
-        &self,
-        settings: OscSettings,
-        app_state: AppState,
-    ) -> OscFuture<'_, anyhow::Result<()>>;
-    fn status(&self) -> OscFuture<'_, OscStatusSnapshot>;
-}
-
-#[allow(dead_code)] // Trait abstraction for test mocking
-pub type DynOscClient = Arc<dyn OscClient>;
 
 struct OscBridgeInner {
     status: RwLock<OscStatusInner>,
@@ -231,93 +215,6 @@ impl OscBridge {
         }
         let mut status = self.inner.status.write().await;
         status.listening = false;
-    }
-}
-
-impl OscClient for OscBridge {
-    fn apply_settings(
-        &self,
-        settings: OscSettings,
-        app_state: AppState,
-    ) -> OscFuture<'_, anyhow::Result<()>> {
-        let bridge = self.clone();
-        Box::pin(async move { OscBridge::apply_settings(&bridge, settings, app_state).await })
-    }
-
-    fn status(&self) -> OscFuture<'_, OscStatusSnapshot> {
-        let bridge = self.clone();
-        Box::pin(async move { OscBridge::status(&bridge).await })
-    }
-}
-
-#[cfg(test)]
-#[allow(dead_code)]
-#[derive(Clone, Default)]
-pub struct MockOscClient {
-    state: Arc<Mutex<MockOscState>>,
-}
-
-#[cfg(test)]
-#[allow(dead_code)]
-#[derive(Debug)]
-struct MockOscState {
-    settings: Option<OscSettings>,
-    status: OscStatusSnapshot,
-}
-
-#[cfg(test)]
-impl Default for MockOscState {
-    fn default() -> Self {
-        Self {
-            settings: None,
-            status: OscStatusSnapshot {
-                enabled: false,
-                listening: false,
-                listen_port: 39051,
-                host_port: None,
-                address_pattern: "/note".to_string(),
-                velocity_mode: VelocityMode::OneBased,
-                last_message_at: None,
-                last_note: None,
-                last_velocity: None,
-                last_error: None,
-            },
-        }
-    }
-}
-
-#[cfg(test)]
-#[allow(dead_code)]
-impl MockOscClient {
-    pub fn new() -> Self {
-        Self::default()
-    }
-}
-
-#[cfg(test)]
-impl OscClient for MockOscClient {
-    fn apply_settings(
-        &self,
-        settings: OscSettings,
-        _app_state: AppState,
-    ) -> OscFuture<'_, anyhow::Result<()>> {
-        let state = self.state.clone();
-        Box::pin(async move {
-            let mut guard = state.lock().await;
-            guard.status.enabled = settings.enabled;
-            guard.status.listen_port = settings.listen_port;
-            guard.status.address_pattern = settings.address_pattern.clone();
-            guard.status.velocity_mode = settings.velocity_mode;
-            guard.status.listening = settings.enabled;
-            guard.status.last_error = None;
-            guard.settings = Some(settings);
-            Ok(())
-        })
-    }
-
-    fn status(&self) -> OscFuture<'_, OscStatusSnapshot> {
-        let state = self.state.clone();
-        Box::pin(async move { state.lock().await.status.clone() })
     }
 }
 

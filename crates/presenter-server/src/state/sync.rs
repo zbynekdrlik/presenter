@@ -241,11 +241,6 @@ impl AppState {
     }
 
     /// Restore a trashed song; a restore is a local edit that must propagate.
-    /// Deliberately calls BOTH `drop_presentation_caches()` (also clears the
-    /// AbleSet cache, #575) AND `nudge_sync()` (which does the same,
-    /// harmlessly redundant here) — the former handles the sync engine's own
-    /// bulk-apply path, the latter is the seam every OTHER local mutation
-    /// goes through; restore is the one call site that needs both.
     pub async fn restore_presentation(
         &self,
         presentation_id: presenter_core::PresentationId,
@@ -253,33 +248,8 @@ impl AppState {
         self.repository()
             .restore_presentation(presentation_id)
             .await?;
-        self.drop_presentation_caches().await;
         self.nudge_sync().await;
         Ok(())
-    }
-
-    /// Synced-in / restored rows invalidate the per-id presentation cache wholesale —
-    /// entries are lazily reloaded from the DB on next access. Also invalidates the
-    /// resolved AbleSet cache (#575) — this is the wholesale post-mutation
-    /// convergence point the sync engine itself calls (which never goes through
-    /// `nudge_sync`, to avoid re-nudging the very sync loop that just ran).
-    pub(crate) async fn drop_presentation_caches(&self) {
-        self.caches.presentation.write().await.clear();
-        self.invalidate_ableset_cache().await;
-    }
-
-    /// #558 V2: evict ONE presentation's cache entry — used after a
-    /// successful sync apply that wrote to a KNOWN existing local id, so the
-    /// next caller to acquire that presentation's lock (any snapshot-replace
-    /// edit op) re-reads fresh from the DB instead of a stale pre-apply
-    /// snapshot. Cheaper than the wholesale `drop_presentation_caches` when
-    /// only one presentation actually changed.
-    pub(crate) async fn drop_one_presentation_cache(&self, presentation_id: PresentationId) {
-        self.caches
-            .presentation
-            .write()
-            .await
-            .remove(&presentation_id);
     }
 
     /// #558 V2: acquire the shared per-presentation lock for a sync apply —
@@ -625,9 +595,9 @@ pub(crate) async fn run_sync_cycle_with_clients(
     }
     if applied > 0 || libraries_applied > 0 {
         // Synced-in changes — songs OR library renames/tombstones (#578) —
-        // must be visible to this instance's own UI/caches, incl. the AbleSet
-        // resolved-name cache (#575) that `drop_presentation_caches` clears.
-        state.drop_presentation_caches().await;
+        // must reach the AbleSet resolved-name cache (#575). Not through
+        // `nudge_sync`, which would start the loop that just ran again.
+        state.invalidate_ableset_cache().await;
     }
     Ok((pulled, applied, errors))
 }
@@ -762,7 +732,7 @@ async fn process_manifest_entry(
                 *consecutive_failures += 1;
                 if *consecutive_failures >= CONSECUTIVE_FAILURE_BREAKER {
                     if *applied > 0 {
-                        state.drop_presentation_caches().await;
+                        state.invalidate_ableset_cache().await;
                     }
                     anyhow::bail!(
                         "sync cycle aborted: {consecutive_failures} consecutive TRANSPORT \
@@ -802,10 +772,7 @@ async fn process_manifest_entry(
 /// snapshot-replace edit op takes (`slides/edit_ops.rs`), so the two can
 /// never interleave. A genuinely new identity (no existing local row at
 /// all) has no lock target — nothing else could be concurrently editing a
-/// presentation id nobody has learned yet. On a successful WRITE to a
-/// resolved existing target, the AppState cache entry for that one
-/// presentation is evicted (still under the lock) so the very next
-/// lock-holder's read is guaranteed fresh, never a stale pre-apply snapshot.
+/// presentation id nobody has learned yet.
 async fn fetch_and_apply_one(
     state: &AppState,
     client: &reqwest::Client,
@@ -836,17 +803,11 @@ async fn fetch_and_apply_one(
         .apply_sync_presentation(&incoming, peer_sync_ids)
         .await?;
     if outcome.wrote() {
-        if let Some(id) = lock_target {
-            state.drop_one_presentation_cache(id).await;
-        }
         // #558 X5: the probe (`resolve_sync_apply_target`, above) and this
         // apply transaction can theoretically resolve to a DIFFERENT row
         // across the probe→transaction gap (see the doc comment on this
-        // function). The DB write itself is already transaction-serialized
-        // and LWW-safe regardless — but evict the id the apply ACTUALLY
-        // wrote too, whenever it diverges from the pre-resolved lock
-        // target, so a divergence never leaves a stale cached snapshot of
-        // the real target un-evicted.
+        // function). The DB write itself is transaction-serialized and
+        // LWW-safe, so this is only told.
         if let Some(written) = written_id {
             if lock_target != Some(written) {
                 warn!(
@@ -855,9 +816,8 @@ async fn fetch_and_apply_one(
                     ?lock_target,
                     written = %written,
                     "sync: probe→transaction gap — locked target differs from the id \
-                     actually written; evicting both"
+                     actually written"
                 );
-                state.drop_one_presentation_cache(written).await;
             }
         }
     }

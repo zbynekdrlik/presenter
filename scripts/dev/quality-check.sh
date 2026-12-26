@@ -90,7 +90,7 @@ if command -v rg >/dev/null 2>&1 && rg -n "playwright show-report" \
       -g 'scripts/**' -g 'tests/**' -g 'crates/**' -g 'package*.json' \
       -g '!scripts/dev/show-playwright-report.sh' \
       -g '!scripts/dev/quality-check.sh' \
-      -g '!docs/**' -g '!prompts/**' -g '!node_modules/**' >/dev/null; then
+      -g '!docs/**' -g '!node_modules/**' >/dev/null; then
   fail "Direct 'playwright show-report' usage found; use scripts/dev/show-playwright-report.sh"
 fi
 

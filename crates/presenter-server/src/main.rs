@@ -117,7 +117,7 @@ async fn main() -> anyhow::Result<()> {
 
 /// GStreamer and the hardware encoder. Nothing here stops the server.
 fn init_ndi() {
-    // Initialize GStreamer + register Rust plugins (webrtcsink, webrtchttp, ndisrc).
+    // Initialize GStreamer and register its NDI plugin (ndisrc).
     // Startup logs loudly on missing pieces but does NOT crash the server —
     // the hard fail-loudly gate lives at pipeline-build time
     // (presenter_ndi::pipeline::NdiPipeline::build returns Err when no HW

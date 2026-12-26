@@ -64,12 +64,9 @@ impl AppState {
     /// presentation ITS OWN deletion tombstoned along with it — see
     /// `Repository::restore_library`'s doc comment for the exact rule).
     /// Mirrors `restore_presentation` in `state/sync.rs`: a restore is a
-    /// local edit that must propagate, and can un-tombstone several
-    /// presentations at once, so it drops the WHOLE presentation cache
-    /// rather than a single entry.
+    /// local edit that must propagate.
     pub async fn restore_library(&self, library_id: LibraryId) -> anyhow::Result<()> {
         self.repository.restore_library(library_id).await?;
-        self.drop_presentation_caches().await;
         self.nudge_sync().await;
         Ok(())
     }
@@ -84,7 +81,6 @@ impl AppState {
             .repository
             .create_presentation(library_id, name, slides)
             .await?;
-        self.cache_presentation_ref(&presentation).await;
         self.live_hub.publish(LiveEvent::BibleSlidesChanged {
             presentation_id: presentation.id.to_string(),
         });
@@ -106,7 +102,6 @@ impl AppState {
             .repository
             .copy_presentation_to_library(presentation_id, target_library_id)
             .await?;
-        self.cache_presentation_ref(&presentation).await;
         self.live_hub.publish(LiveEvent::BibleSlidesChanged {
             presentation_id: presentation.id.to_string(),
         });
@@ -122,23 +117,12 @@ impl AppState {
         self.repository
             .rename_presentation(presentation_id, name)
             .await?;
-        {
-            let mut guard = self.caches.presentation.write().await;
-            if let Some(entry) = guard.get_mut(&presentation_id) {
-                let pres = std::sync::Arc::make_mut(entry);
-                pres.name = name.to_string();
-            }
-        }
         self.nudge_sync().await;
         Ok(())
     }
 
     pub async fn delete_presentation(&self, presentation_id: PresentationId) -> anyhow::Result<()> {
         self.repository.delete_presentation(presentation_id).await?;
-        {
-            let mut guard = self.caches.presentation.write().await;
-            guard.remove(&presentation_id);
-        }
         self.nudge_sync().await;
         Ok(())
     }
@@ -268,16 +252,9 @@ impl AppState {
         &self,
         presentation_id: PresentationId,
     ) -> anyhow::Result<Option<(LibraryId, String, Presentation)>> {
-        let detail = self
-            .repository
+        self.repository
             .fetch_presentation_detail(presentation_id)
-            .await?;
-        if let Some((library_id, library_name, presentation)) = detail {
-            self.cache_presentation_ref(&presentation).await;
-            Ok(Some((library_id, library_name, presentation)))
-        } else {
-            Ok(None)
-        }
+            .await
     }
 
     // Demo/seed data

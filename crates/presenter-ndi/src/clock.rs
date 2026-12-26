@@ -1,6 +1,6 @@
 //! Pipeline-clock time exposure for the `/ndi/time` HTTP endpoint (#510, T3
 //! of the NDI true-latency rework —
-//! `docs/superpowers/specs/2026-06-30-ndi-true-latency-design.md` §3).
+//! `docs/design/2026-06-30-ndi-true-latency-design.md` §3).
 //!
 //! Every encoder pipeline is pinned to `gst::SystemClock::obtain()`
 //! (`pipeline/build.rs`) and every consumer pipeline shares that SAME clock

@@ -82,16 +82,13 @@ impl Repository {
     /// #558 X5: returns the LOCAL presentation id this apply actually
     /// WROTE — `Some(id)` whenever `outcome.wrote()` is true (updated,
     /// adopted-by-name, or newly created), `None` for a skipped
-    /// (never-write) apply. The caller (`state/sync.rs`) uses this to evict
-    /// the RIGHT cache entry: `resolve_sync_apply_target` picks a lock
+    /// (never-write) apply. The caller (`state/sync.rs`) logs it when it
+    /// is not the row it locked: `resolve_sync_apply_target` picks a lock
     /// target BEFORE this transaction starts, and a narrow probe→
     /// transaction gap can in theory let this apply resolve a DIFFERENT
     /// row than the one that was locked (e.g. an adopt-by-name candidate
     /// that only became eligible/ineligible in between). The DB write
-    /// itself is already transaction-serialized and LWW-safe regardless;
-    /// this return value just lets the caller ALSO evict the id it truly
-    /// wrote, in addition to the pre-resolved lock target, so a divergence
-    /// never leaves a stale cached snapshot un-evicted.
+    /// itself is already transaction-serialized and LWW-safe regardless.
     #[instrument(skip_all, fields(sync_id = %incoming.sync_id, name = %incoming.name))]
     pub async fn apply_sync_presentation(
         &self,

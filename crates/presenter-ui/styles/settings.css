@@ -314,15 +314,6 @@ body.settings {
   background: #b91c1c;
 }
 
-body.in-iframe.settings .settings__main {
-  margin: 0;
-  padding: 16px 24px 32px;
-}
-
-body.in-iframe.settings .settings__card {
-  box-shadow: none;
-}
-
 .settings__legend {
   background: rgba(148, 163, 184, 0.1);
   border: 1px solid rgba(148, 163, 184, 0.25);

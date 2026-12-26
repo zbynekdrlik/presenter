@@ -1,4 +1,4 @@
-# 0004 - Stage Display Heartbeat And Link Status
+# 0007 - Stage Display Heartbeat And Link Status
 
 ## Status
 Accepted - October 1, 2025
