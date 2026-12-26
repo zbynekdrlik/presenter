@@ -62,9 +62,9 @@ the ones you are given, with these headings and in this order; leave one out whe
 to say. In \"V Biblii\" say what the thing is used for and stands for there, with references like \"Mt 4:13\", \"1Kr 7:2\", \"Pies 5:15\" (the abbreviations of Slovak Bibles, never English ones), numbered as in the King James Version, and never quote Bible text. Say plainly where it is \
 uncertain which species, stone or material the Hebrew or Greek word means. `videoUrls` = at most four \
 YouTube videos found by the search that SHOW the thing itself, how it is made or worked, or how it was \
-used in antiquity. `photoSearches` = four or five searches for photos on Wikimedia Commons, each two to \
-four plain English words that a photo's own title or description would contain (\"Cedrus libani\", \
-\"bronze casting mould\"): first the thing itself, then ancient objects or buildings made of it or \
+used in antiquity. `photoSearches` = four or five names of categories of Wikimedia Commons that exist and \
+hold photos, each two to four plain English words (\"Cedrus libani\", \"Khufu ship\", \"Bronze \
+casting\"): first the thing itself, then ancient objects or buildings made of it or \
 pictures of it from antiquity, then how it is made, worked or used. Never add a fact you cannot support.";
 
 /// The headings asked for.
