@@ -427,7 +427,7 @@ fn a_built_pipeline_keeps_its_route() {
 
 /// Low-latency regression locks (2026-06-11 design): every knob below was a
 /// measured latency/stability mechanism — see
-/// docs/superpowers/specs/2026-06-11-ndi-low-latency-design.md.
+/// docs/design/2026-06-11-ndi-low-latency-design.md.
 #[test]
 fn pipeline_tuning_properties_are_low_latency() {
     super::super::init().unwrap();

@@ -51,7 +51,7 @@ pub(crate) struct NdiTimeDto {
 /// live in the SAME clock domain, a later metric (#512, T4) can convert
 /// `estimatedPlayoutTimestamp` into that domain without needing an absolute
 /// wall-clock sync (dantesync) on the critical path. See
-/// `docs/superpowers/specs/2026-06-30-ndi-true-latency-design.md` §3.
+/// `docs/design/2026-06-30-ndi-true-latency-design.md` §3.
 ///
 /// Deliberately does NOT require an active NDI source/pipeline —
 /// `gst::SystemClock::obtain()` is a process-wide singleton valid as soon as

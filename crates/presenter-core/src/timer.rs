@@ -391,7 +391,7 @@ impl TimersOverview {
 
 /// Format a countdown for display on Resolume, stage, and operator UI.
 ///
-/// Spec: docs/superpowers/specs/2026-05-04-timer-format-design.md
+/// Spec: docs/design/2026-05-04-timer-format-design.md
 ///
 /// - `< -10` → "" (cleared — 10 s past zero, send empty text)
 /// - `-10..=0` → "0"

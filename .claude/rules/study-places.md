@@ -43,7 +43,7 @@ paths:
 A place name in a verse has a quiet grey line (1.5 px, 65 %; 1 px at 38 % was invisible to the owner), the same as a person's (#1130, owner: it must not disturb the
 reading); a tap opens its sheet (`s=miesto-a0a52ec`).
 **Since #1089 (v2, owner-approved mockup `docs/mockups/study-places-v2.html`, spec
-`docs/superpowers/specs/2026-12-17-study-place-sheet-v2-design.md`) the sheet is: the era map of the
+`docs/design/2026-12-17-study-place-sheet-v2-design.md`) the sheet is: the era map of the
 chapter being read, the photos (in-app viewer), an AI article with web search, videos, the verses,
 and "Aktualizovať".** The detection, the table and the numbering below are #1048/#1052/#1056 and
 unchanged; the v1 Leaflet map, confidence chip and facts list are gone (see "Place sheet v2" at the end).

@@ -148,9 +148,7 @@ words' numbers); database 187 → 240 MB. `\add` depth lives in `PassageBuilder`
 
 ## Post-deploy check (T1), SNV and PP, read-only
 
-`ssh -o BatchMode=yes newlevel@presenter.lan "sqlite3 -readonly -header /opt/presenter/presenter.db" < t1.sql`
-(PP: `companion-pp.lan`) with the query of Task 1 in
-`docs/superpowers/plans/2026-10-14-bible-study-sermon-prep-d1-p4.md`: ROH GEN 1:1 = "Na počiatku
+Read these from the site's database (`sqlite3 -readonly`, through the fleet gateway): ROH GEN 1:1 = "Na počiatku
 stvoril Bôh nebesia a zem.", 0 KJV rows with `¶` or `+ N.N`, KJV GEN 2:14 ends "Euphrates.",
 0 SEB rows `GLOB '* [.,;:!?]*'`, ROH MAT 17:21 ends "[a pôstom].", KJV HEB 13:25 = "Grace be
 with you all. Amen.". The deploy log shows five `Imported … (digest …)` lines after a bump.

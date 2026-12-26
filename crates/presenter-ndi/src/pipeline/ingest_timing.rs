@@ -1,5 +1,5 @@
 //! Server-side NDI ingest-timing probe (#509 / T0 of the true-latency design
-//! `docs/superpowers/specs/2026-06-30-ndi-true-latency-design.md`).
+//! `docs/design/2026-06-30-ndi-true-latency-design.md`).
 //!
 //! A read-only buffer pad probe on the raw NDI frames entering the encoder
 //! (post-demux, pre-scale) that periodically logs the frame-ARRIVAL cadence at

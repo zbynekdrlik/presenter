@@ -2,8 +2,8 @@
 
 The cloud services the sermon-listening feature (#852) sends audio to: which
 provider, which model, where its credential lives, what was measured and what is
-still unverified. Spec: `docs/superpowers/specs/2026-10-14-sermon-listening-interpreter-assist-design.md`
-§14 and §22; plan: `docs/superpowers/plans/2026-11-14-listen-c3-soniox.md`.
+still unverified. Spec: `docs/design/2026-10-14-sermon-listening-interpreter-assist-design.md`
+§14 and §22.
 
 ## Guest transcript (English) — Soniox real-time
 

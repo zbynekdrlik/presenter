@@ -17,7 +17,7 @@ which produced physically nonsensical readings the user reported:
 
 User decision: **the number must be truthful — a false number is worse than none.**
 
-The originally-designed fix (docs/superpowers/specs/2026-06-30-ndi-true-latency-design.md,
+The originally-designed fix (docs/design/2026-06-30-ndi-true-latency-design.md,
 ticket T4) used `latency = (report.timestamp + offset) − estimatedPlayoutTimestamp`.
 The #509 (T0) probe, run against the **real prod stage TVs**, proved this dead on
 our hardware: every real display — AND a control desktop HeadlessChrome on the

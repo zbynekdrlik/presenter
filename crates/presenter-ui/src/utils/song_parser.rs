@@ -7,7 +7,7 @@
 //! - Blank lines → flush current slide if non-empty.
 //! - Anything else → append to the current slide's main text.
 //!
-//! See `docs/superpowers/specs/2026-04-29-clipboard-import-section-split-design.md`.
+//! See `docs/design/2026-04-29-clipboard-import-section-split-design.md`.
 
 use crate::api::presentations::SlideInput;
 

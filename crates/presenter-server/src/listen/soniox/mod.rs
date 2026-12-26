@@ -1,5 +1,5 @@
 //! The guest's live transcript through Soniox's real-time WebSocket API
-//! (#852 C3, spec §22, plan `2026-11-14-listen-c3-soniox.md`): `wire` = the
+//! (#852 C3, spec §22): `wire` = the
 //! documented JSON (config, control, responses, error classes), `config` =
 //! the env settings read once at startup, `machine` = the sans-I/O session
 //! machine (C3-4), `conn` = one WebSocket connection as a task and
