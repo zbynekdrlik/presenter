@@ -162,3 +162,35 @@ mod tests {
         assert!(!is_conversation_id(&"a".repeat(65)));
     }
 }
+
+/// The calls of one purpose in one month (#1137).
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct AiSpendRow {
+    /// `YYYY-MM`.
+    pub month: String,
+    pub purpose: String,
+    pub calls: i64,
+    pub usd: f64,
+}
+
+/// One server's spending.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AiSiteSpend {
+    pub site: Option<String>,
+    pub rows: Vec<AiSpendRow>,
+    /// The month's sum of the development's key.
+    pub key_month_usd: Option<f64>,
+}
+
+/// `GET /ai/spend`.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct AiSpendOverview {
+    pub here: AiSiteSpend,
+    pub other: Option<AiSiteSpend>,
+    pub development: Option<AiSiteSpend>,
+}
+
+pub async fn get_spend() -> Result<AiSpendOverview, ApiError> {
+    super::get_json("/ai/spend").await
+}

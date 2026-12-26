@@ -90,9 +90,11 @@ test.beforeAll(async ({}, testInfo) => {
       if (url.pathname === "/oembed") {
         body = { title: "Cedars of Lebanon", author_name: "Kanál", thumbnail_url: "https://i.ytimg.com/vi/x/0.jpg" };
       } else if (url.pathname === "/commons") {
-        const search = url.searchParams.get("gsrsearch") ?? "";
-        searches.push(search);
-        body = { query: { pages: [photo(search.startsWith("Cedrus") ? "tree" : "coffin")] } };
+        // The tree has a category of that name, the coffin only a search finds.
+        const asked = url.searchParams.get("gcmtitle") ?? url.searchParams.get("gsrsearch") ?? "";
+        searches.push(asked);
+        const none = asked === "Category:cedar wood coffin";
+        body = none ? {} : { query: { pages: [photo(asked.includes("Cedrus") ? "tree" : "coffin")] } };
       } else {
         body = answerAi(raw);
       }
@@ -142,7 +144,13 @@ test("phone: a tap on the cedar gathers its article, photos and video, then keep
   await expect(role(page, "place-photo")).toHaveCount(2);
   await expect(role(page, "place-video")).toContainText("Slovenský popis");
   await expect(role(page, "thing-stored")).toContainText("Uložené ");
-  expect(searches).toEqual(["Cedrus libani filetype:bitmap", "cedar wood coffin filetype:bitmap"]);
+  // Categories first, then the searches for what is missing (the tree again: shown once).
+  expect(searches).toEqual([
+    "Category:Cedrus libani",
+    "Category:cedar wood coffin",
+    "Cedrus libani filetype:bitmap",
+    "cedar wood coffin filetype:bitmap",
+  ]);
 
   // A verse of the text opens, Back returns to the sheet, and another Back closes it.
   await role(page, "place-text-ref").tap();

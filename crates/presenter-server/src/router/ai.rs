@@ -43,6 +43,9 @@ fn required_conversation_id(raw: Option<&str>) -> Result<ConversationId, AppErro
     })
 }
 
+/// The conversation of the deploy workflows' own check of the AI.
+const DEPLOY_CHECK_CONVERSATION: &str = "deploy-ai-check";
+
 /// Idle window after which a conversation is auto-cleared on its next
 /// `chat()` call, when `PRESENTER_AI_IDLE_CLEAR_MINUTES` is unset. A
 /// conversation left untouched between services shouldn't silently keep
@@ -118,7 +121,10 @@ pub(super) async fn chat(
     let id = required_conversation_id(payload.conversation_id.as_deref())?;
 
     // The agent loop needs the EFFECTIVE (env-overridden) settings (#761).
-    let settings = resolve_effective_settings(&state).await?;
+    let mut settings = resolve_effective_settings(&state).await?;
+    if payload.conversation_id.as_deref() == Some(DEPLOY_CHECK_CONVERSATION) {
+        settings.spend = (settings.spend).map(|log| log.only_for(crate::ai::spend::DEPLOY_CHECK));
+    }
 
     let conversation = state.ai_conversations().get_or_create(&id).await;
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<ProgressEvent>();
@@ -623,6 +629,7 @@ pub(crate) async fn resolve_effective_settings(state: &AppState) -> anyhow::Resu
     // `apiUrl`, so the deploy-written `/etc/presenter/ai.env` (the OpenRouter
     // switch) must take effect without a DB write.
     super::ai_env::apply_env_overrides(&mut settings);
+    settings.spend = Some(crate::ai::spend::SpendLog::new(state.repository().clone()));
 
     Ok(settings)
 }

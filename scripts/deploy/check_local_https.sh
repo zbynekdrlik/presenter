@@ -42,7 +42,7 @@ states = https.get("states")
 if not isinstance(states, list):
     print("fail no list of states (state %s)" % https.get("state"))
     sys.exit()
-works = {"certificateExpiring", "renewalHeld", "taskFailed"}
+works = {"certificateProblem", "taskFailed"}
 bad = [s for s in states if s not in works]
 print(("fail " + ", ".join(bad)) if bad else ("warn " + ", ".join(states)) if states else "ok")
 ' <<< "$HEALTH")

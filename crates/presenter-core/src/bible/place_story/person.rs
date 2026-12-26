@@ -37,7 +37,7 @@ most important first. Somebody the Bible only lists in a genealogy gets one sent
 share a name: the relatives and the references say which one is meant, write only about that one. \
 The reader already sees the family tree, the years and the verses, so do not list relatives or \
 years. Use the Slovak name you are given. No heading, no lists, no markup, no links. Write Bible \
-references like \"Mt 4:13\", numbered as in the King James Version, and never quote Bible text. Say \
+references like \"Mt 4:13\", \"1Kr 7:2\", \"Pies 5:15\" (the abbreviations of Slovak Bibles, never English ones), numbered as in the King James Version, and never quote Bible text. Say \
 plainly when something is uncertain; never add a fact the Bible or history does not support.";
 
 /// Whom the text is about, from our table.

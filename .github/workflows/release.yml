@@ -196,7 +196,6 @@ jobs:
       dante_name: presenter-listen-pp
       # #1011: prepared but off: PP_TLS_NAME stays unset until SNV is proven.
       tls_name: ${{ vars.PP_TLS_NAME }}
-      acme_directory: ${{ vars.PP_ACME_DIRECTORY }}
       # #1078: behind dcontroller's SNI proxy on 443 (127.0.0.1:4443 + PROXY v2); all three
       # unset = presenter itself on 443 as before. Set together, coordinated with dcontroller.
       tls_port: ${{ vars.PP_TLS_PORT }}

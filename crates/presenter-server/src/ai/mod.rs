@@ -13,6 +13,7 @@ pub(crate) mod health_cache;
 pub(crate) mod last_error;
 pub(crate) mod preflight;
 pub(crate) mod redact;
+pub mod spend;
 pub(crate) mod tool_defs;
 pub mod tools;
 
@@ -61,6 +62,10 @@ pub struct AiSettings {
     pub model: String,
     #[serde(default)]
     pub system_prompt_extra: Option<String>,
+    /// Keeps what each call cost (#1137). Never stored: it is put in by
+    /// `resolve_effective_settings`.
+    #[serde(skip)]
+    pub spend: Option<spend::SpendLog>,
 }
 
 impl Default for AiSettings {
@@ -72,6 +77,7 @@ impl Default for AiSettings {
             model: std::env::var("PRESENTER_AI_MODEL")
                 .unwrap_or_else(|_| DEFAULT_AI_MODEL.to_string()),
             system_prompt_extra: None,
+            spend: None,
         }
     }
 }

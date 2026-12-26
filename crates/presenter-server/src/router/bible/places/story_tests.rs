@@ -80,7 +80,7 @@ fn question_answer() -> Value {
 }
 
 /// A fake AI (and oEmbed / Wikidata) answering after `delay`.
-pub(in super::super) async fn fake_ai(delay: Duration) -> MockServer {
+pub(in crate::router) async fn fake_ai(delay: Duration) -> MockServer {
     let ai = MockServer::start().await;
     mount_answers(&ai, delay).await;
     ai
@@ -149,11 +149,11 @@ async fn ai_calls(ai: &MockServer, kind: &str) -> usize {
         .count()
 }
 
-pub(in super::super) struct Setup {
-    pub(in super::super) enabled: bool,
-    pub(in super::super) daily_max: u32,
-    pub(in super::super) peer: Option<String>,
-    pub(in super::super) peer_timeout: Duration,
+pub(in crate::router) struct Setup {
+    pub(in crate::router) enabled: bool,
+    pub(in crate::router) daily_max: u32,
+    pub(in crate::router) peer: Option<String>,
+    pub(in crate::router) peer_timeout: Duration,
 }
 
 impl Default for Setup {
@@ -167,13 +167,14 @@ impl Default for Setup {
     }
 }
 
-pub(in super::super) async fn state(ai: &MockServer, setup: Setup) -> AppState {
+pub(in crate::router) async fn state(ai: &MockServer, setup: Setup) -> AppState {
     let mut state = AppState::in_memory().await.expect("state");
     let settings = AiSettings {
         api_url: format!("{}/v1", ai.uri()),
         api_key: Some("test-key-not-real".into()),
         model: "test/model".into(),
         system_prompt_extra: None,
+        spend: None,
     };
     state
         .repository()
@@ -196,7 +197,7 @@ pub(in super::super) async fn state(ai: &MockServer, setup: Setup) -> AppState {
     state
 }
 
-pub(in super::super) async fn call(app: &Router, method: &str, uri: &str) -> (StatusCode, Value) {
+pub(in crate::router) async fn call(app: &Router, method: &str, uri: &str) -> (StatusCode, Value) {
     let request = Request::builder()
         .method(method)
         .uri(uri)

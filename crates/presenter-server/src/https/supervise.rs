@@ -1,21 +1,16 @@
-//! Keeps the two HTTPS tasks going (#1011): one that panics or ends is logged,
-//! shown on `/healthz`, and started again after a growing delay. The keeper
-//! starts from its STORED waits, so no crash loop can get past the CA's limits.
+//! Keeps the HTTPS listener going (#1011): when it panics or ends, that is
+//! logged, shown on `/healthz`, and it is started again after a growing delay.
 //!
 //! Each run is spawned [`contained`]: in a release build the panic hook
 //! (`crate::panic_policy`) lets a panic here unwind into the run's
 //! `JoinHandle` instead of ending the server, so port 80 never notices. A
 //! task a run spawns itself is not contained (a panic there still ends the
-//! server), so what could make instant-acme panic is still refused before it
-//! gets there (`config::is_request_url`, `acme::CaHttp`), and a wait is stored
-//! before every question to the CA.
+//! server).
 
 use std::any::Any;
 use std::future::Future;
 use std::time::Duration;
 
-use super::acme::redact;
-use super::config::Secret;
 use super::status::HttpsStatus;
 use super::LOG_TARGET;
 use crate::panic_policy::contained;
@@ -26,8 +21,6 @@ const LONGEST_DELAY: Duration = Duration::from_secs(60 * 60);
 pub(super) struct Supervisor {
     pub(super) task: &'static str,
     pub(super) status: HttpsStatus,
-    /// Hidden in a panic's text.
-    pub(super) secrets: Vec<Secret>,
 }
 
 impl Supervisor {
@@ -47,7 +40,7 @@ impl Supervisor {
                     Err(_) => "it was cancelled".to_string(),
                 },
             };
-            let why = redact(&format!("the {} stopped: {why}", self.task), &self.secrets);
+            let why = format!("the {} stopped: {why}", self.task);
             failed(&why);
             self.status
                 .set_task_failure(&why, chrono::Utc::now().timestamp());
@@ -83,7 +76,6 @@ mod tests {
         let supervisor = Supervisor {
             task: "test task",
             status: status.clone(),
-            secrets: vec![Secret::new("tttt")],
         };
         let (made, heard) = (starts.clone(), told.clone());
         let make = move || {
@@ -92,7 +84,7 @@ mod tests {
             let run = starts.len();
             async move {
                 match run {
-                    1 => panic!("with tttt in it"),
+                    1 => panic!("of the test"),
                     2 => {}
                     3 => std::panic::panic_any(7),
                     _ => panic!("{}", "again"),
@@ -112,7 +104,7 @@ mod tests {
         assert_eq!(
             told.lock().expect("told")[..4],
             [
-                "the test task stopped: a bug: with <hidden> in it",
+                "the test task stopped: a bug: of the test",
                 "the test task stopped: it ended",
                 "the test task stopped: a bug: no text",
                 "the test task stopped: a bug: again",
@@ -125,12 +117,12 @@ mod tests {
     }
 
     /// The release build's real hook, in a child process: a panic in the
-    /// certificate task (instant-acme) ends only that task.
+    /// listener ends only that task.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn a_panic_in_the_certificate_task_leaves_port_80_serving_and_shows_on_healthz() {
-        const PATH: &str = "https::supervise::tests::a_panic_in_the_certificate_task_leaves_port_80_serving_and_shows_on_healthz";
+    async fn a_panic_in_the_listener_leaves_port_80_serving_and_shows_on_healthz() {
+        const PATH: &str = "https::supervise::tests::a_panic_in_the_listener_leaves_port_80_serving_and_shows_on_healthz";
         if child::is_child(PATH) {
-            run_certificate_task_panic().await;
+            run_listener_panic().await;
             return;
         }
         let out = child::run(PATH);
@@ -140,9 +132,7 @@ mod tests {
         assert!(stdout.contains("PORT80 200 port 80 answers"), "{stdout}");
         assert!(stdout.contains("STATE taskFailed"), "{stdout}");
         assert!(
-            stdout.contains(
-                "PROBLEM taskFailed: the certificate task stopped: a bug: instant-acme bug <hidden>"
-            ),
+            stdout.contains("PROBLEM taskFailed: the listener stopped: a bug: a listener bug"),
             "{stdout}"
         );
         assert!(
@@ -153,16 +143,11 @@ mod tests {
             stdout.contains("presenter::panic"),
             "the hook's ERROR line: {stdout}"
         );
-        let output = format!("{stdout}{stderr}");
-        assert!(
-            !output.contains("tttt"),
-            "the token never reaches a log: {output}"
-        );
     }
 
-    /// The child side: a port-80 stand-in, then a supervised certificate task
-    /// that panics with the DNS token in its text.
-    async fn run_certificate_task_panic() {
+    /// The child side: a port-80 stand-in, then a supervised listener that
+    /// panics.
+    async fn run_listener_panic() {
         child::log_to_stdout();
         crate::panic_policy::install();
         let port_80 = tokio::net::TcpListener::bind("127.0.0.1:0")
@@ -174,13 +159,12 @@ mod tests {
         tokio::spawn(async move { axum::serve(port_80, app).await });
         let status = HttpsStatus::new("app.example.org", 443);
         let supervisor = Supervisor {
-            task: "certificate task",
+            task: "listener",
             status: status.clone(),
-            secrets: vec![Secret::new("tttt")],
         };
         let make = || async {
             child::after_awaits().await;
-            panic!("instant-acme bug tttt")
+            panic!("a listener bug")
         };
         tokio::spawn(supervisor.run(make, |_| {}));
         let deadline = Instant::now() + Duration::from_secs(10);

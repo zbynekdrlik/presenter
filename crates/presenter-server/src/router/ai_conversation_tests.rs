@@ -41,6 +41,7 @@ async fn state_with_backend(reply: &str, delay: Duration) -> (AppState, MockServ
         api_key: None,
         model: "test-model".to_string(),
         system_prompt_extra: None,
+        spend: None,
     };
     state
         .repository()

@@ -16,6 +16,7 @@ use leptos::prelude::*;
 use crate::components::version_label::VersionLabel;
 
 mod ableton;
+mod ai_spend;
 mod android;
 mod companion;
 mod connection_form;
@@ -34,6 +35,7 @@ mod video_sources;
 
 use crate::components::toast::hide_after_last_message;
 use ableton::AbletonCard;
+use ai_spend::AiSpendCard;
 use android::AndroidCard;
 use companion::CompanionCard;
 use listen::ListenCard;
@@ -165,6 +167,7 @@ pub fn SettingsPage(#[prop(optional)] embedded: bool) -> impl IntoView {
                 <ListenCard toast=toast />
                 <AbletonCard toast=toast />
                 <VideoSourcesCard toast=toast />
+                <AiSpendCard />
                 <TrashCard toast=toast />
             </main>
             <div

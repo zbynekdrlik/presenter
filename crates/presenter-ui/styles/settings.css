@@ -485,3 +485,45 @@ body.in-iframe.settings .settings__card {
   width: 0;
   min-width: 0;
 }
+
+/* „Náklady AI" (#1137): one table per month, a purpose per row, a site per column. */
+.settings__spend {
+  width: 100%;
+  max-width: 560px;
+  border-collapse: collapse;
+}
+
+.settings__spend th,
+.settings__spend td {
+  padding: 8px 6px;
+  text-align: right;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.25);
+}
+
+.settings__spend th:first-child {
+  text-align: left;
+  font-weight: 400;
+}
+
+.settings__spend thead th,
+.settings__spend thead th:first-child,
+.settings__spend-total th:first-child,
+.settings__spend-total td {
+  font-weight: 600;
+}
+
+.settings__spend-usd,
+.settings__spend-calls {
+  white-space: nowrap;
+}
+
+.settings__spend-calls {
+  display: block;
+  color: #94a3b8;
+  font-size: 0.8rem;
+  font-weight: 400;
+}
+
+.settings__spend-dev {
+  margin: 0;
+}

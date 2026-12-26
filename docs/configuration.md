@@ -26,6 +26,8 @@ All environment variables and feature flags for Presenter.
 | `PRESENTER_AI_CONTEXT_BUDGET_BYTES`   | `300000`                        | Conservative byte-size ceiling on the request-side conversation, enforced on every agent-loop iteration (#665). Invalid/zero falls back to default. |
 | `PRESENTER_AI_MAX_TOKENS`             | `8192`                          | Cap on the PROVIDER's own reply size, sent as `max_tokens` on every chat completion request (#665). Invalid/zero falls back to default.             |
 | `PRESENTER_AI_IDLE_CLEAR_MINUTES`     | `30`                            | Idle window after which a browser's AI conversation is auto-cleared on its next `/ai/chat` call (#665; per conversation since #1076). Invalid/zero falls back to default.          |
+| `PRESENTER_SITE`                      | unset                           | The name the AI cost overview (`GET /ai/spend`, #1137) shows for this server: `SNV`, `PP`, or `DEV`, which tells only the month's sum of its own key. Written to `ai.env` by the deploy. |
+| `PRESENTER_AI_SPEND_DEV_URL`          | unset                           | The development server the overview asks for its sum. Unset = no line for the development. |
 
 #### OpenRouter backend via `/etc/presenter/ai.env` — #761
 
@@ -33,13 +35,15 @@ The deployed instances (SNV prod, dev, PP) run the AI assistant against
 **OpenRouter** (`https://openrouter.ai/api/v1`, OpenAI-compatible, Bearer API
 key). The deploy workflows (`deploy.yml`, `pipeline.yml`, `release.yml`) write a
 0600 root-only `EnvironmentFile` at `/etc/presenter/ai.env` — mirroring the TURN
-pattern — from the `OPENROUTER_API_KEY` GitHub secret and the `AI_MODEL` GitHub
+pattern — from the site's own GitHub secret `OPENROUTER_API_KEY_SNV`, `_PP` or `_DEV` (#1137) and the `AI_MODEL` GitHub
 Actions variable:
 
 ```
 PRESENTER_AI_API_URL=https://openrouter.ai/api/v1
-PRESENTER_AI_API_KEY=<OPENROUTER_API_KEY secret>
+PRESENTER_AI_API_KEY=<OPENROUTER_API_KEY_<site> secret>
 PRESENTER_AI_MODEL=<AI_MODEL variable, e.g. google/gemini-3.8-flash>
+PRESENTER_SITE=<SNV | PP | DEV>
+PRESENTER_AI_SPEND_DEV_URL=<the development server, not on DEV itself>
 ```
 
 The committed units (`scripts/deploy/presenter.service`,
@@ -47,7 +51,7 @@ The committed units (`scripts/deploy/presenter.service`,
 (the leading `-` makes it optional). Because these `PRESENTER_AI_*` vars WIN over
 the persisted DB `ai-settings` row on the effective call/status path (#761), the
 switch takes effect with no DB write even though prod DBs still hold the old
-bundled-proxy `apiUrl`. An empty `OPENROUTER_API_KEY` secret makes the deploy
+bundled-proxy `apiUrl`. An empty `OPENROUTER_API_KEY_<site>` secret makes the deploy
 REMOVE the file, so the AI cleanly falls back to the stored DB row / default rather
 than running half-configured. Changing the model in production is a variable edit
 + redeploy — no code change.
@@ -98,7 +102,8 @@ address in the public ticket.
 
 The main app can also be served over HTTPS on 443 for one public name, so a device
 on the church network reaches the server directly. The server gets and renews the
-certificate itself (Let's Encrypt, DNS-01 through the Cloudflare API). Port 80 and
+certificate itself (Let's Encrypt, DNS-01 through the Cloudflare API) with the
+shared crate `wstack-https` (#1138). Port 80 and
 the tunnel stay as they are, and no failure here touches them: it is logged
 (`presenter::https`) and shown on `/healthz` under `https`. Activation, checks and
 rollback: `cloudflare-tunnel-setup.md`.
@@ -109,10 +114,8 @@ rollback: `cloudflare-tunnel-setup.md`.
 | `PRESENTER_TLS_PORT` | `443` | The port. A taken port is retried every minute. Behind dcontroller's SNI proxy: `4443` (#1078). |
 | `PRESENTER_TLS_BIND` | the main port's address (`0.0.0.0`) | #1078: the address the HTTPS port binds. Behind dcontroller's SNI proxy `127.0.0.1`, so only the proxy reaches it. Not an IP address → `misconfigured`. |
 | `PRESENTER_TLS_PROXY_PROTOCOL` | unset | #1078: `v2` = every connection starts with a PROXY protocol v2 header (HAProxy `send-proxy-v2`), read before TLS and REQUIRED: no header, a broken one or none within 5 s closes the connection (the gated WARN `an HTTPS connection was not accepted`). The header's source becomes the request's client address (request log, stage displays, tablet taps); a `LOCAL` header (the proxy's own check) keeps the socket's. Unset = no header, as before. Any other value → `misconfigured`. With `v2` on an address the network reaches, a WARN at start: bind it to loopback. |
-| `PRESENTER_TLS_DIR` | `tls` next to the sqlite file | The data folder. Each CA and name get their own 0700 sub-folder (for example `tls/acme-v02.api.letsencrypt.org/<name>/`) with `certificate.pem` (the key and the chain in one file), `held.pem` (a new certificate that is held back), `account.json` (the ACME account key; an unusable one is put aside as `account.json.refused`), `attempts.json` and `renewal-info.json` (when the CA may be asked), all 0600. |
-| `PRESENTER_ACME_DNS_TOKEN` | unset | The Cloudflare API token: Zone Read + DNS Edit on ONE zone. Production uses the direct challenge, so that is the zone of the public name. (If `_acme-challenge.<name>` were a public CNAME, it would be the zone of its target: the server follows it without a setting.) The server only adds its challenge TXT record and only removes its own. Never logged or shown. Unset → a stored certificate is served, but none is obtained or renewed (one WARN when one is due). |
-| `PRESENTER_ACME_CONTACT` | unset | Optional e-mail address for a new ACME account. Never logged or shown. |
-| `PRESENTER_ACME_DIRECTORY` | Let's Encrypt, production | The ACME directory URL, complete and without characters that need escaping. `https`, or `http` on loopback for a test CA. A certificate from any CA except Let's Encrypt's staging and a loopback one must lead to ISRG Root X1 (iOS 12.5), see `renewalHeld`. Let's Encrypt staging for a trial: `https://acme-staging-v02.api.letsencrypt.org/directory`. |
+| `PRESENTER_TLS_DIR` | `tls` next to the sqlite file | The data folder. Each name has its own sub-folder, `tls/<name>/`, with the files of `wstack-https`, all 0600: `certificate.sealed` (the chain and the key), `waiting.sealed` (a new one that waits, because old devices would not trust it), `account.sealed`, `order.sealed` and `cloudflare-token.sealed`. `tls/acme-v02.api.letsencrypt.org/<name>/` is the folder of presenter 1.1 and older: its certificate is taken over at the first start, and it stays for a rollback (#1138). |
+| `PRESENTER_ACME_DNS_TOKEN` | unset | The Cloudflare API token: Zone Read + DNS Edit on ONE zone, the one of the public name. The server only adds its challenge TXT record and only removes its own. Never logged or shown. Unset → a stored certificate is served, but none is obtained or renewed. |
 
 A value that cannot be used turns local HTTPS off with a reason on `/healthz`
 (`"state": "misconfigured"`).
@@ -121,22 +124,17 @@ A value that cannot be used turns local HTTPS off with a reason on `/healthz`
 "What to watch"):
 
 - `ok` (true or false) and `problem` (text or null): for a monitor. `problem` lists
-  everything that is wrong, file problems included.
+  everything that is wrong.
 - `state`: `serving`, or the worst problem: `taskFailed`, `misconfigured`,
-  `noCertificate`, `notListening`, `certificateNotValid`, `certificateExpiring`,
-  `chainNotTrusted` or `renewalHeld`. `states`: every one of them, the worst first
-  (empty while serving). A check must read the whole list.
-- `checkedAt`: the certificate task's last look (every 6 hours at most).
-- `certificate`: its end, the days left, and the root the devices must trust.
-- `held`: a new certificate that is held back, and why, or null.
-- `renewal`: when the next one is due, the failures in a row, the last error and
-  the next attempt. `listenError` and `storeError`: port and file problems.
+  `noCertificate`, `notListening`, `certificateNotValid` or `certificateProblem`.
+  `states`: every one of them, the worst first (empty while serving). A check must
+  read the whole list.
+- `certificate`: its end and the days left. `listenError`: a port problem.
 
 `status` on `/healthz` stays `ok` whatever `https` says: port 80 works without it.
 
-Outgoing requests (only with a name and a token): the ACME directory,
-`api.cloudflare.com`, and the public resolvers `cloudflare-dns.com` and
-`dns.google` (DNS over HTTPS, never the machine's own resolver).
+Outgoing requests: Let's Encrypt (`acme-v02.api.letsencrypt.org`) and
+`api.cloudflare.com`, only with a name and a token.
 
 #### The file `tls.env`
 
@@ -150,10 +148,8 @@ arrived complete (its last line is `# end of tls.env`).
 | GitHub setting | Becomes |
 | --- | --- |
 | variable `SNV_TLS_NAME` / `PP_TLS_NAME` | `PRESENTER_TLS_NAME` (unset = off; PP stays unset until SNV is proven) |
-| variable `SNV_ACME_DIRECTORY` / `PP_ACME_DIRECTORY` | `PRESENTER_ACME_DIRECTORY` (optional) |
 | variables `SNV_TLS_PORT` / `SNV_TLS_BIND` / `SNV_TLS_PROXY_PROTOCOL` (and `PP_…`) | `PRESENTER_TLS_PORT` / `PRESENTER_TLS_BIND` / `PRESENTER_TLS_PROXY_PROTOCOL` (#1078, optional; all unset = presenter itself on 443). Set all three together (`4443`, `127.0.0.1`, `v2`) only in the switch coordinated with dcontroller: presenter's deploy first, then `dcontroller-sni` binds 443. Rollback the other way round: `dcontroller-sni` releases 443 first, then the three variables are unset and presenter redeployed (while the proxy holds 443, presenter retries the taken port every minute and serves no HTTPS). |
 | variable `SNV_TLS_CHECK_ADDRESS` / `PP_TLS_CHECK_ADDRESS` | nothing on the host: the address at which the job `verify-https` (`verify-https-pp`) checks local HTTPS from the runner after the deploy. Set it once the router entry exists (unset = no check). |
-| variable `PRESENTER_ACME_CONTACT` | `PRESENTER_ACME_CONTACT` (optional) |
 | secret `PRESENTER_ACME_DNS_TOKEN` | the same name; missing → a warning, never a failed deploy |
 
 `scripts/ci/check_deploy_workflows.py` (invariant 8) fails CI when the step differs
@@ -504,7 +500,7 @@ GitHub Actions repository variables:
 
 The deploy workflows also read the variables `AI_MODEL` (`ai.env`, #761) and
 `LISTEN_SONIOX_MODEL` (`listen.env`, #852 C3-8), and the secrets
-`OPENROUTER_API_KEY` and `LISTEN_SONIOX_API_KEY` (each optional: unset = that
+`OPENROUTER_API_KEY_SNV`, `_PP`, `_DEV` and `LISTEN_SONIOX_API_KEY` (each optional: unset = that
 service off, never a failed deploy). Local HTTPS has its own list, see
 "The file `tls.env`" above (#1011).
 

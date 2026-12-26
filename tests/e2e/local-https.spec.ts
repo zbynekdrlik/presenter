@@ -18,13 +18,11 @@ import {
 // own (a fake HOME with an NSS database, which Chromium on Linux reads), so
 // nothing on the machine changes. The public name is mapped to loopback inside
 // the browser only. The server gets the CA's certificate as its stored one and
-// no DNS token, so it never asks any certificate authority (its directory is a
-// dead loopback URL as well).
+// no DNS token, so it never asks any certificate authority.
 //
 // Needs `openssl` and `certutil` (libnss3-tools); a missing one fails the spec.
 
 const NAME = "app.presenter.test";
-const DEAD_DIRECTORY = "http://127.0.0.1:9/directory";
 
 test.describe.configure({ timeout: 180_000 });
 
@@ -61,7 +59,6 @@ async function startWithPort(
     PRESENTER_TLS_NAME: NAME,
     PRESENTER_TLS_PORT: String(port),
     PRESENTER_TLS_DIR: path.join(dir, "tls"),
-    PRESENTER_ACME_DIRECTORY: DEAD_DIRECTORY,
   };
   Object.assign(process.env, env);
   try {
@@ -72,12 +69,13 @@ async function startWithPort(
 }
 
 /** `/healthz`'s `https` once the port is open or could not be opened. */
-async function settled(): Promise<{ state: string; listenError: string | null }> {
-  let https = { state: "", listenError: null as string | null };
+async function settled(): Promise<{ states: string[]; listenError: string | null }> {
+  let https = { states: [] as string[], listenError: null as string | null };
   await expect
     .poll(async () => {
       https = (await (await fetch(`${baseURL}/healthz`)).json()).https;
-      return https.state === "serving" || https.listenError !== null;
+      const closed = ["noCertificate", "notListening"];
+      return https.listenError !== null || !https.states.some((state) => closed.includes(state));
     })
     .toBe(true);
   return https;
@@ -100,8 +98,8 @@ async function freePort(): Promise<number> {
 
 /**
  * In `dir`: a CA, its certificate for NAME where the server keeps its own
- * (`tls/<the directory's host_port>/<NAME>/certificate.pem`, key first), and the home
- * folder of a browser that trusts the CA.
+ * (`tls/<NAME>/certificate.sealed`, plain text on Linux), and the home folder of a
+ * browser that trusts the CA.
  */
 function makeCertificates(): void {
   const openssl = (...args: string[]) => execFileSync("openssl", args, { cwd: dir, stdio: "pipe" });
@@ -120,10 +118,10 @@ function makeCertificates(): void {
     ...["-CAcreateserial", "-days", "30", "-extfile", "leaf.ext", "-out", "leaf.pem"],
   );
   const read = (file: string) => readFileSync(path.join(dir, file), "utf8");
-  const store = path.join(dir, "tls", "127.0.0.1_9", NAME);
+  const store = path.join(dir, "tls", NAME);
   mkdirSync(store, { recursive: true, mode: 0o700 });
   writeFileSync(
-    path.join(store, "certificate.pem"),
+    path.join(store, "certificate.sealed"),
     read("leaf.key") + read("leaf.pem") + read("ca.pem"),
     { mode: 0o600 },
   );
@@ -149,11 +147,12 @@ function launch(home: "trusting" | "plain"): Promise<Browser> {
 
 test("the tablet switches a verse over local HTTPS with a clean console", async ({ request }) => {
   const health = async () => (await (await request.get(`${baseURL}/healthz`)).json()).https;
-  await expect.poll(async () => (await health())?.state).toBe("serving");
+  // It works, and it says that an old iPad does not know this CA.
+  await expect.poll(async () => (await health())?.states).toEqual(["certificateProblem"]);
   expect(await health()).toMatchObject({
     name: NAME,
-    certificate: { root: "presenter E2E CA" },
-    renewal: { hasToken: false, failures: 0 },
+    certificate: { daysLeft: 29 },
+    problem: expect.stringContaining("old devices do not trust the certificate"),
   });
 
   const name = `Local HTTPS ${Date.now()}`;

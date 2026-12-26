@@ -2,6 +2,7 @@ mod access_identity;
 mod ai;
 mod ai_env;
 mod ai_health;
+mod ai_spend;
 mod ai_tips;
 mod api_stage;
 mod bible;
@@ -454,6 +455,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/ai/conversation", get(ai::get_conversation))
         .route("/ai/clear", post(ai::clear_conversation))
         .route("/ai/status", get(ai::check_status))
+        .route("/ai/spend", get(ai_spend::read_spend))
         .route("/api/network-mode", get(network_mode::get_network_mode))
         // Everything the study page asks for (#1114: also served alone, at its own address).
         .merge(study_site::study_routes())

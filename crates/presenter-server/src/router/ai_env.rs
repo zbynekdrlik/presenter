@@ -76,6 +76,7 @@ mod tests {
             api_key: None,
             model: "claude-opus-4-6".to_string(),
             system_prompt_extra: None,
+            spend: None,
         }
     }
 
