@@ -138,7 +138,19 @@ pub(crate) enum AiAgentError {
          Click \"Clear\" to reset the AI conversation, then try again."
     )]
     ContextBudgetExceeded,
+    /// The provider refuses because nothing more can be paid (#1133). Its own
+    /// words, for the log and the status; a reader is told [`OUT_OF_CREDIT`].
+    #[error("AI API returned {status}: {body}")]
+    OutOfCredit {
+        status: reqwest::StatusCode,
+        body: String,
+    },
 }
+
+/// What a reader is told when the AI account is empty: trying again cannot
+/// help (#1133).
+pub(crate) const OUT_OF_CREDIT: &str =
+    "Na účte AI došiel kredit. Nové texty sa vytvoria až po jeho dobití, uložené fungujú ďalej.";
 
 #[cfg(test)]
 mod tests {

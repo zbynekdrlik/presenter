@@ -98,6 +98,7 @@ pub(super) fn should_idle_clear(
 /// ensures that specific case now shows the friendly wording instead (#665).
 pub(super) fn friendly_ai_error_message(e: &anyhow::Error) -> String {
     match e.downcast_ref::<AiAgentError>() {
+        Some(AiAgentError::OutOfCredit { .. }) => crate::ai::OUT_OF_CREDIT.to_string(),
         Some(agent_err) => agent_err.to_string(),
         None => e.to_string(),
     }

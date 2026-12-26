@@ -19,6 +19,8 @@
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
+use super::{AiAgentError, OUT_OF_CREDIT};
+
 /// How long a recorded completion failure keeps `connected:false` when no
 /// later completion has succeeded. After this window without any call, the
 /// verdict falls back to the live `list_models` probe (so a transient outage
@@ -33,7 +35,8 @@ const EXCERPT_MAX_CHARS: usize = 200;
 
 /// Records the health of the most recent REAL AI completion call. Every
 /// completion in `run_agent` records a failure (redacted, truncated excerpt +
-/// the time it happened) or clears it on success.
+/// the time it happened) or clears it on success; Study's calls record only
+/// an empty account ([`crate::state::AppState::ai_told`]).
 #[derive(Default)]
 pub(crate) struct AiCallHealth {
     last_failure: Mutex<Option<(Instant, String)>>,
@@ -71,6 +74,34 @@ impl AiCallHealth {
         self.last_failure
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+}
+
+impl crate::state::AppState {
+    /// A paid Study call's end for its reader: the value, or the sentence to
+    /// store. An empty AI account has its own sentence and goes to the AI
+    /// status; a success clears it. Every other failure keeps its own words
+    /// and leaves the status alone: one slow web search is not a dead AI (#1133).
+    pub(crate) fn ai_told<T, E>(&self, result: Result<T, E>) -> Result<T, String>
+    where
+        E: std::error::Error + 'static,
+    {
+        let err = match result {
+            Ok(value) => {
+                self.ai_call_health().record_success();
+                return Ok(value);
+            }
+            Err(err) => err,
+        };
+        let mut cause: Option<&(dyn std::error::Error + 'static)> = Some(&err);
+        while let Some(at) = cause {
+            if let Some(refusal @ AiAgentError::OutOfCredit { .. }) = at.downcast_ref() {
+                self.ai_call_health().record_failure(&refusal.to_string());
+                return Err(OUT_OF_CREDIT.to_string());
+            }
+            cause = at.source();
+        }
+        Err(err.to_string())
     }
 }
 

@@ -348,9 +348,7 @@ impl AppState {
         let stories = &self.bible.stories;
         let body = match request {
             StoryRequest::Article { place } => {
-                let article = make_article(stories, settings, place)
-                    .await
-                    .map_err(|err| err.to_string())?;
+                let article = self.ai_told(make_article(stories, settings, place).await)?;
                 serde_json::to_string(&article)
             }
             StoryRequest::Scene {
@@ -359,22 +357,17 @@ impl AppState {
                 places,
                 tapped,
             } => {
-                let (scene, _drops) =
-                    make_scene(stories, settings, (book, *chapter), places, &tapped.name)
-                        .await
-                        .map_err(|err| err.to_string())?;
+                let (scene, _drops) = self.ai_told(
+                    make_scene(stories, settings, (book, *chapter), places, &tapped.name).await,
+                )?;
                 serde_json::to_string(&scene)
             }
             StoryRequest::Person { person } => {
-                let story = make_person(stories, settings, person)
-                    .await
-                    .map_err(|err| err.to_string())?;
+                let story = self.ai_told(make_person(stories, settings, person).await)?;
                 serde_json::to_string(&story)
             }
             StoryRequest::Thing { thing } => {
-                let article = make_thing(stories, settings, thing)
-                    .await
-                    .map_err(|err| err.to_string())?;
+                let article = self.ai_told(make_thing(stories, settings, thing).await)?;
                 serde_json::to_string(&article)
             }
         };

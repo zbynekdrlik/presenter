@@ -106,13 +106,14 @@ impl AppState {
         let Ok(_turn) = stories.jobs.clone().acquire_owned().await else {
             return;
         };
-        let outcome = match make_answer(&stories, &settings, place, &question).await {
-            Ok(answer) => serde_json::to_string(&answer).map_err(|err| err.to_string()),
-            Err(err) => {
+        let answer = make_answer(&stories, &settings, place, &question)
+            .await
+            .inspect_err(|err| {
                 tracing::warn!(target: "presenter::study::places", place = %place.id, id, ?err, "place question failed");
-                Err(err.to_string())
-            }
-        };
+            });
+        let outcome = self
+            .ai_told(answer)
+            .and_then(|answer| serde_json::to_string(&answer).map_err(|err| err.to_string()));
         let end = outcome.as_deref().map_err(String::as_str);
         if let Err(err) = self
             .repository()

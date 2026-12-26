@@ -325,6 +325,23 @@ async fn a_model_error_fails_the_summary() {
     );
 }
 
+// #1133: an empty AI account is named, not "skús znova".
+#[tokio::test]
+async fn an_empty_ai_account_is_named_on_the_summary() {
+    let bin = tempfile::tempdir().unwrap();
+    let ai = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(ResponseTemplate::new(402).set_body_string("more credits needed"))
+        .mount(&ai)
+        .await;
+    let app = app(true, &["en.json3"], Some(&ai), bin.path()).await;
+    let (_, started) = send(&app, post(json!({"url": VIDEO}))).await;
+    let done = settled(&app, started["id"].as_i64().unwrap()).await;
+    assert_eq!(done["status"], "failed");
+    let said = done["error"].as_str().unwrap_or_default();
+    assert!(said.contains("došiel kredit"), "{said}");
+}
+
 #[tokio::test]
 async fn an_unknown_id_is_404() {
     let bin = tempfile::tempdir().unwrap();

@@ -395,6 +395,9 @@ async fn call_with_limits(
             // provider's raw text.
             return Err(AiAgentError::ContextBudgetExceeded.into());
         }
+        if refused_for_money(status, &body) {
+            return Err(AiAgentError::OutOfCredit { status, body }.into());
+        }
         anyhow::bail!("AI API returned {status}: {body}");
     }
 
@@ -402,6 +405,16 @@ async fn call_with_limits(
         .json::<ChatCompletionResponse>()
         .await
         .context("failed to parse AI API response")
+}
+
+/// Whether the provider refused because nothing more can be paid (#1133):
+/// OpenRouter answers 402 for an empty account, and 403 for a used-up
+/// workspace budget or key limit (`.claude/rules/ai-eval-harness.md`).
+fn refused_for_money(status: reqwest::StatusCode, body: &str) -> bool {
+    let body = body.to_lowercase();
+    status == reqwest::StatusCode::PAYMENT_REQUIRED
+        || (status == reqwest::StatusCode::FORBIDDEN
+            && (body.contains("budget") || body.contains("limit exceeded")))
 }
 
 /// List the model ids the proxy currently serves (#661). Used both to

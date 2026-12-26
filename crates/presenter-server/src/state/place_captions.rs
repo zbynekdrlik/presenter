@@ -251,13 +251,14 @@ impl AppState {
         let Ok(_turn) = stories.jobs.clone().acquire_owned().await else {
             return;
         };
-        let found = match translate_texts(&stories, &settings, subject, &texts).await {
-            Ok(found) => found,
-            Err(err) => {
+        let found = translate_texts(&stories, &settings, subject, &texts)
+            .await
+            .inspect_err(|err| {
                 tracing::warn!(target: "presenter::study::places", subject = %subject.id(), ?err, "place captions failed");
-                BTreeMap::new()
-            }
-        };
+            });
+        // The sheet shows no error for these texts (#1117); an empty account
+        // still reaches the AI status.
+        let found = self.ai_told(found).unwrap_or_default();
         let unanswered: Vec<String> = texts
             .into_iter()
             .filter(|text| !found.contains_key(text))
