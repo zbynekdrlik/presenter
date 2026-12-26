@@ -244,7 +244,7 @@ Related JSON-shape gotcha: `SlideText` serializes as an object — assert
 ## Operator header design rule (#573, user directive 2026-07-24)
 
 Connection/status indicators (Resolume chips etc.) live in the TOP brand/surface-nav row
-(`.operator__brand-nav`, next to the Stage/Camera/Tablet/Timer links), never next to the
+(`SurfaceNav`, next to the Stage/Camera/Tablet/Timer links), never next to the
 Stage Output controls in `operator__header-right`.
 
 ## `(pointer: coarse)` CSS/JS scoping needs `hasTouch: true` in Playwright to test (#569)

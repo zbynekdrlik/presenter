@@ -187,10 +187,12 @@ per-overlay transition overrides.
   hub does not replay.
 - **Two casings on purpose; do not unify them.** The two tagged enums, `StreamElementProps`
   (`tag = "kind"`) and `ContentTransition` (`tag = "mode"`), are `snake_case` in their tag and fields
-  (`asset_id`, `show_main`, `duration_ms`). Everything else is `camelCase`: `Frame` (`xPct`), `TextStyle`
+  (`asset_id`, `show_main`, `duration_ms`). The live messages `StreamState` and `StreamConfigChanged`
+  are `snake_case` too, as every `LiveEvent`. Everything else is `camelCase`: `Frame` (`xPct`), `TextStyle`
   (`fontFamily`), `Shadow`, `StreamShowState` and the output, scene and element definitions. So the body
   that creates an element is snake_case with camelCase `frame` and `style` values inside. The `kind` tag
   equals the `stream_elements.kind` column.
 - **Companion** addresses scenes by name, not case-sensitive; `output` defaults to `"stream"`. The commands
-  are `stream_scene_set`, `stream_scene_clear`, `stream_overlay_on`, `stream_overlay_off`,
-  `stream_overlay_toggle` and `stream_clear`. A refusal is an error reply, never a crash.
+  for scenes are `stream_scene_set`, `stream_scene_clear`, `stream_overlay_on`, `stream_overlay_off`,
+  `stream_overlay_toggle` and `stream_clear`; nameplates and presets have their own
+  (`companion/stream.rs`). A refusal is an error reply, never a crash.

@@ -40,23 +40,22 @@ the tests. It can be run again.
 - A slide note carries only its slide number; which song it belongs to comes from AbleSet's `GET /api/setlist` (1.6 MB, read in full only when it changed: `If-None-Match` → `304`). While the header says **AbleSet: pieseň neoverená**, slides come (the last one under a minute ago) but AbleSet has not confirmed their song for 5 s, so they run under the last known one. `curl http://<presenter>/integrations/ableset/status` → `confirmationAgeMs` is normally under 1000, `lastError` says what fails. `curl -o /dev/null -w '%{time_total}\n' http://<ableset>/api/setlist` from the Presenter host should take well under 0.5 s: if it does not, look for lost packets on the way (`ping -c 2000 -i 0.2`), not at Presenter. In the journal: `journalctl -u presenter | grep presenter::song_start` (a gap, its `gap_ms`, a corrected slide).
 - AbleSet listens for OSC control on UDP 39051 by default; keep the bridge pointed there unless you've changed it in AbleSet’s preferences.
 - A 75 ms suppression window prevents tight Ableton loops from re-triggering the same slide; if you need intentional repeats, stagger cues or adjust the loop length accordingly.
-- The operator header exposes `Automation` and `Follow UI` toggles along with the currently playing song and slide index. Leave *Follow UI* off to keep the interface steady while AbleSet still drives Resolume; re-enable it when you want the library/slide lists to follow AbleSet cues in real time.
+- The stage preview of the operator page has two switches: **Ableton** lets the notes change the slides, **Sledovať** lets the page follow the song that plays. With **Sledovať** off the page stays where it is and the slides change all the same.
 
 ## Ableton Live OSC bridge
 
 Load Ableton's Connection Kit “OSC Send” Max for Live device on the automation track, point it at the Presenter controller (`presenter.lan` on port 39051 by default), and store a default preset so the host/port survive reopening the Live Set. Step-by-step setup guidance lives in [docs/ops/ableton-osc-device.md](ableton-osc-device.md).
 
-Pre‑release defaults (intentional)
-- OSC address pattern is fixed to `/note`.
-- Velocity mode is fixed to zero‑based, i.e. velocity values 0,1,2… map directly to slide indices. This matches our E2E tests and library mappings.
-- These defaults simplify the first tuned production build; custom patterns/modes can be added in a later iteration if needed.
+- The address is `/note`. Notes 19 and 20 mean a slide; every other note is ignored.
+- The velocity is the number of the slide, counted from one: velocity 1 is the first slide. Velocity 0 is the end
+  of a note and does nothing.
 
 ## Companion Automation Checklist
 
 - Generate the packaged Companion profile by running `node ops/companion/generate-profile.mjs`, then import the resulting file under `ops/companion/generated/` into your Companion workspace (v3.2+). It provisions the Presenter module with the default timer/stage/Bible pages.
 - Install or refresh the native Companion module by copying `ops/companion/presenter/` into `/companion/modules/user/presenter/` on the Companion host, running `npm install --prefix /companion/modules/user/presenter`, and restarting the container. The module handles the websocket handshake, variables feed, and HH:MM countdown conversion automatically.
 - Refresh the module tarball before deployments: run `scripts/companion/package-module.sh` to produce `ops/companion/releases/presenter-companion-ws-<version>.tgz` and `latest.json`. The companion-docker build in `nl-infrastructure` pulls those artefacts during image creation.
-- In Presenter, enable “Companion WebSocket” under **Settings → Companion** and assign a unique port for each environment. Update the module’s host/port accordingly and paste the shared secret if `PRESENTER_COMPANION_TOKEN` is set. Invalid or missing tokens immediately close the socket with code `4001`—Companion should display an alert.
+- In Presenter, enable “Companion WebSocket” under **Settings → Companion** and assign a unique port for each environment. Update the module’s host/port accordingly and paste the shared secret if `PRESENTER_COMPANION_TOKEN` is set. A wrong or missing token gets an error message (`unauthorised`) and the connection is closed.
 - Buttons ship with feedback bindings for `stage_current_main`, `stage_next_main`, `timer_countdown_state`, and both `timer_countdown_remaining_hhmm` / `timer_countdown_remaining_seconds`. Keep those variables intact when cloning buttons so colour/state logic continues to work.
 - Enable Companion’s “Run Macro on Connection State” option and tie the provided `macro_presenter_alert` to the Presenter module instance so operators see a red panic indicator whenever `live_ws_connected` flips to false.
 - After modifying Presenter commands or adding new cues, run `npm run test:playwright -- --grep @companion` to exercise the simulated Companion session and verify acks/variable updates still flow end-to-end.

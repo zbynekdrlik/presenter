@@ -807,7 +807,7 @@ stays a debugging tool (off by default, per-day switch).
 - `.claude/rules/dubbing-eval.md`, `eval/dubbing/README.md`, `eval/dubbing/live_translate_continuous_probe.py`
 - `.claude/rules/lyrics-eval-backends.md`, `eval/lyrics/reports/` (lyrics only)
 - `.claude/rules/ai-proxy.md`, `.claude/rules/paid-ai.md`, `docs/ai-providers.md`
-- `docs/design/2026-09-17-dubbing-feature-design.md`
+- `docs/superpowers/specs/2026-09-17-dubbing-feature-design.md`
 
 **Gaps researched (small targeted lookups):**
 

@@ -46,6 +46,7 @@ and access from outside need it.
 | `/ui/tablet` | The preacher's tablet: verses |
 | `/ui/study` | Reading and study of the Bible, preparing a sermon |
 | `/ui/interpreter`, `/ui/guest-qr` | The interpreter; the code for guests who listen on their phones |
+| `/` on the guests' own port | The guests: live translation as text and sound. That port serves nothing else |
 | `/ui/stream`, `/stream/{slug}` | Editor of the stream graphics; the transparent page OBS shows |
 | `/ui/sepkar` | Anybody in the room who sends the interpreter a short tip |
 | `/stage`, `/ui/camera` | What the TVs on stage and the camera crew see |
@@ -53,8 +54,9 @@ and access from outside need it.
 
 ## How a slide reaches the screens
 
-1. A tap on a page, a Companion button, a note from Ableton or the AI chat ends in `update_stage_state`.
-   `stage_trigger_lock` lets one such change through at a time.
+1. A tap on a page, a Companion button or the AI chat calls `update_stage_state`; a note from Ableton goes
+   through the song start (`state/song_start.rs`), which first decides which song it belongs to. Both end in
+   `trigger_stage`, and `stage_trigger_lock` lets one change through at a time.
 2. The new state goes to the `stage_state` row in the database.
 3. `broadcast_stage_resolution` publishes the snapshot to the live hub (TVs, pages, stream, Companion) and
    queues the texts for Resolume (the LED wall).
@@ -68,7 +70,8 @@ to every TV; the state only chooses the source.
 ## Stream graphics
 
 An **output** is one page (`/stream/{slug}`), it holds **scenes** (one base scene, any number of overlays),
-a scene holds **elements** (image, countdown, lyrics, verse). Switching a scene is a small live message;
+a scene holds **elements** (`StreamElementProps`: image, colour, countdown, lyrics, verse, nameplate,
+playback). Switching a scene is a small live message;
 editing one raises the output's revision and the page loads its definition again. The state is in the
 database and survives a restart. Reasons and the wire format: [ADR 0009](adr/0009-stream-graphics.md).
 
