@@ -115,6 +115,7 @@ pub fn SearchResults() -> impl IntoView {
             // retry, still-selected check, back to the shown song on failure).
             ctx.follow_pending.set_value(None);
             crate::state::song_opened(ctx.song_to_start, ctx.follow_stage, &pid);
+            super::phone_column::song_picked(ctx.phone_shell, ctx.selected_presentation, &pid);
             ctx.selected_presentation_id.set(Some(pid.clone()));
             crate::state::session::set("currentPresentationId", &pid);
             let load = crate::state::song_load::SongLoad {

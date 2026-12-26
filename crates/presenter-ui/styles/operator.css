@@ -2248,24 +2248,6 @@ body[data-slide-columns-dense="true"] .operator__slide-text {
   }
 }
 
-/* ── Responsive: small tablet / large phone ── */
-/* The phone header, navigation and inputs live in phone_shell.css
-   (`body[data-shell="phone"]`, #850 B1a); only content layout stays here. */
-@media (max-width: 768px) {
-  .operator__worship {
-    flex-direction: column;
-    gap: 0.75rem;
-  }
-  .operator__catalog {
-    flex: none;
-    max-height: 40vh;
-    position: static;
-  }
-  .operator__slides-column {
-    min-height: 50vh;
-  }
-}
-
 /* ── Responsive: phone ── */
 @media (max-width: 480px) {
   .operator__header {

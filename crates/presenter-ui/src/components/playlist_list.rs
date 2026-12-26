@@ -20,6 +20,7 @@ pub fn PlaylistList() -> impl IntoView {
         // Capture signals OUTSIDE async block - context may not be available inside spawn_local
         let presentations_signal = ctx.presentations;
         let selected_playlist_signal = ctx.selected_playlist;
+        let phone = ctx.phone_shell;
         let id_clone = id.clone();
         leptos::task::spawn_local(async move {
             if let Ok(playlist) = crate::api::playlists::get_playlist(&id_clone).await {
@@ -39,6 +40,7 @@ pub fn PlaylistList() -> impl IntoView {
                     .collect();
                 presentations_signal.set(summaries);
                 selected_playlist_signal.set(Some(playlist));
+                super::phone_column::show_songs(phone);
             }
         });
     };

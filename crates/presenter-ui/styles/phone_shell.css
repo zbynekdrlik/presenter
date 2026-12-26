@@ -210,6 +210,56 @@ body.operator[data-shell="phone"] .operator__toast {
   }
 }
 
+/* ── Piesne on a phone (#1144): one scrolling column — the lists, the songs,
+   then the slides on a full screen (they scroll on their own, so the slide on
+   the wall is brought into view as on a desktop). `components/phone_column.rs`
+   brings what a tap opened to the top. ── */
+body.operator[data-shell="phone"] .operator__catalog {
+  flex: none;
+  max-height: none;
+  position: static;
+}
+body.operator[data-shell="phone"] .operator__worship {
+  flex-direction: column;
+  gap: 0.75rem;
+  overflow-y: auto;
+}
+body.operator[data-shell="phone"] .operator__worship .operator__catalog-top,
+body.operator[data-shell="phone"] .operator__worship .operator__catalog-bottom {
+  flex: none;
+  padding-right: 0;
+  overflow: visible;
+}
+body.operator[data-shell="phone"] .operator__worship .operator__list-item,
+body.operator[data-shell="phone"] .operator__worship .operator__presentation-item {
+  min-height: 44px;
+  box-sizing: border-box;
+}
+body.operator[data-shell="phone"] .operator__worship .operator__slides-column {
+  flex: none;
+  height: 100%;
+  box-sizing: border-box;
+}
+/* Past its end the finger moves the column, or there is no way back (#941). */
+body.operator[data-shell="phone"] .operator__worship .operator__slides {
+  overscroll-behavior: auto;
+}
+/* A phone on its side: the lists on the left, the slides next to them. */
+@media (orientation: landscape) and (min-width: 560px) {
+  body.operator[data-shell="phone"] .operator__worship {
+    flex-direction: row;
+    overflow: hidden;
+  }
+  body.operator[data-shell="phone"] .operator__worship .operator__catalog {
+    flex: 0 0 260px;
+    overflow-y: auto;
+  }
+  body.operator[data-shell="phone"] .operator__worship .operator__slides-column {
+    flex: 1;
+    height: auto;
+  }
+}
+
 /* ── Bible on a phone: one scrolling column, never a 153 px nested box ── */
 body.operator.operator--bible[data-shell="phone"] .operator__panel--bible {
   display: block !important;
@@ -221,6 +271,9 @@ body.operator.operator--bible[data-shell="phone"] .operator__slides-column {
   height: auto;
   max-height: none;
   overflow: visible;
+}
+body.operator.operator--bible[data-shell="phone"] .operator__slides-column {
+  min-height: 50vh;
 }
 /* #941: the slide grid is part of that one column too. With the desktop's own
    scroller (`overflow-y: auto` + `overscroll-behavior: contain`) it grew to its

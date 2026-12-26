@@ -119,7 +119,6 @@ body.operator:not([data-shell="phone"]) [data-view-panel="worship"] .operator__c
   flex-direction: column;
   flex: 0 1 auto;
   gap: 4px;
-  height: auto !important;
   min-height: 152px;
   box-sizing: border-box;
   padding: 8px 8px 0;

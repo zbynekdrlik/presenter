@@ -2,19 +2,16 @@
 //!
 //! A desktop sizes Knižnice and Playlisty on their own: the handle between
 //! them sets the library list's height, the handle under Playlisty the
-//! playlist list's. A phone keeps its one box for both (`catalogTopHeight`),
-//! sized by the handle under Playlisty as before. Every size is remembered
-//! per browser (localStorage).
+//! playlist list's. Every size is remembered per browser (localStorage). A
+//! phone has no handles: its lists are one column that scrolls (#1144).
 
 use leptos::prelude::*;
 use wasm_bindgen::closure::Closure;
 use wasm_bindgen::JsCast;
 
 use crate::state::operator::{
-    clamp_catalog_top_height, clamp_list_height, OperatorState, LIBRARIES_HEIGHT_KEY,
-    PLAYLISTS_HEIGHT_KEY,
+    clamp_list_height, OperatorState, LIBRARIES_HEIGHT_KEY, PLAYLISTS_HEIGHT_KEY,
 };
-use crate::state::AppContext;
 
 /// What one drag changes.
 #[derive(Clone, Copy)]
@@ -23,9 +20,7 @@ struct ResizeTarget {
     storage_key: &'static str,
     /// The list whose RENDERED height a drag starts from (a short list is
     /// smaller than its stored maximum, and the first pixel must move it).
-    /// `None` = start from the stored value.
-    measured: Option<&'static str>,
-    clamp: fn(f64) -> f64,
+    measured: &'static str,
 }
 
 /// The height of the first element matching `selector`, if it is shown.
@@ -37,58 +32,37 @@ fn rendered_height(selector: &str) -> Option<f64> {
     (height > 0.0).then_some(height)
 }
 
-/// The handle between Knižnice and Playlisty (desktop only).
+/// The handle between Knižnice and Playlisty.
 #[component]
 pub fn LibraryResizer() -> impl IntoView {
     let op = use_ctx!(OperatorState);
-    let desktop = ResizeTarget {
+    let target = ResizeTarget {
         size: op.catalog_libraries_height,
         storage_key: LIBRARIES_HEIGHT_KEY,
-        measured: Some(r#"[data-view-panel="worship"] [data-role="library-list"]"#),
-        clamp: clamp_list_height,
+        measured: r#"[data-view-panel="worship"] [data-role="library-list"]"#,
     };
-    view! { <SectionResizer role="library-resizer" desktop=desktop phone=None /> }
+    view! { <SectionResizer role="library-resizer" target=target /> }
 }
 
-/// The handle under Playlisty: the playlists on a desktop, the whole
-/// libraries + playlists box on a phone.
+/// The handle under Playlisty.
 #[component]
 pub fn CatalogResizer() -> impl IntoView {
     let op = use_ctx!(OperatorState);
-    let desktop = ResizeTarget {
+    let target = ResizeTarget {
         size: op.catalog_playlists_height,
         storage_key: PLAYLISTS_HEIGHT_KEY,
-        measured: Some(r#"[data-view-panel="worship"] [data-role="playlist-list"]"#),
-        clamp: clamp_list_height,
+        measured: r#"[data-view-panel="worship"] [data-role="playlist-list"]"#,
     };
-    let phone = ResizeTarget {
-        size: op.catalog_top_height,
-        storage_key: "catalogTopHeight",
-        measured: None,
-        clamp: clamp_catalog_top_height,
-    };
-    view! { <SectionResizer role="catalog-resizer" desktop=desktop phone=Some(phone) /> }
+    view! { <SectionResizer role="catalog-resizer" target=target /> }
 }
 
-/// One drag handle: sizes `desktop`, or `phone` (when given) in the phone shell.
+/// One drag handle.
 #[component]
-fn SectionResizer(
-    role: &'static str,
-    desktop: ResizeTarget,
-    phone: Option<ResizeTarget>,
-) -> impl IntoView {
-    let phone_shell = use_ctx!(AppContext).phone_shell;
-
+fn SectionResizer(role: &'static str, target: ResizeTarget) -> impl IntoView {
     let on_pointerdown = move |ev: web_sys::PointerEvent| {
-        let target = match phone {
-            Some(phone) if phone_shell.get_untracked() => phone,
-            _ => desktop,
-        };
         let start_y = ev.client_y() as f64;
-        let start_height = target
-            .measured
-            .and_then(rendered_height)
-            .unwrap_or_else(|| target.size.get_untracked());
+        let start_height =
+            rendered_height(target.measured).unwrap_or_else(|| target.size.get_untracked());
         let pointer_id = ev.pointer_id();
 
         let handle = ev
@@ -102,7 +76,7 @@ fn SectionResizer(
         let on_move: Closure<dyn Fn(web_sys::PointerEvent)> =
             Closure::new(move |ev: web_sys::PointerEvent| {
                 let dy = ev.client_y() as f64 - start_y;
-                target.size.set((target.clamp)(start_height + dy));
+                target.size.set(clamp_list_height(start_height + dy));
             });
         let on_move_fn = on_move.into_js_value();
         let on_move_fn_for_cleanup = on_move_fn.clone();

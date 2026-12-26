@@ -76,9 +76,6 @@ pub struct OperatorState {
     /// #832: this browser's slides-per-row choice (1–8); `None` = the CSS
     /// default (3, or 2 on a phone).
     pub slide_columns: RwSignal<Option<u8>>,
-    /// The phone's libraries + playlists box height (localStorage
-    /// `catalogTopHeight`). A desktop sizes the two sections on its own (#944).
-    pub catalog_top_height: RwSignal<f64>,
     /// #944, desktop: the most the library list may take (px), per browser.
     pub catalog_libraries_height: RwSignal<f64>,
     /// #944, desktop: the most the playlist list may take (px), per browser.
@@ -204,11 +201,6 @@ pub fn clamp_list_height(height: f64) -> f64 {
     }
 }
 
-/// The phone's libraries + playlists box height: the old resizer's bounds.
-pub fn clamp_catalog_top_height(height: f64) -> f64 {
-    height.clamp(200.0, 520.0)
-}
-
 /// A stored list height; `default` when there is none or it is not a
 /// number ("NaN" and "inf" parse as f64 but are not a size).
 fn parse_list_height(stored: Option<&str>, default: f64) -> f64 {
@@ -233,9 +225,6 @@ impl OperatorState {
             .and_then(|v| v.parse::<u32>().ok())
             .unwrap_or(32);
 
-        let catalog_top_height = crate::state::session::get_persistent("catalogTopHeight")
-            .and_then(|v| v.parse::<f64>().ok())
-            .unwrap_or(320.0);
         let catalog_libraries_height =
             stored_list_height(LIBRARIES_HEIGHT_KEY, LIBRARIES_DEFAULT_HEIGHT);
         let catalog_playlists_height =
@@ -255,7 +244,6 @@ impl OperatorState {
                 )
                 .as_deref(),
             )),
-            catalog_top_height: RwSignal::new(catalog_top_height),
             catalog_libraries_height: RwSignal::new(catalog_libraries_height),
             catalog_playlists_height: RwSignal::new(catalog_playlists_height),
             more_sheet_open: RwSignal::new(false),
@@ -321,13 +309,6 @@ mod tests {
         assert_eq!(parse_list_height(Some("NaN"), 98.0), 98.0);
         assert_eq!(parse_list_height(Some("inf"), 98.0), 98.0);
         assert_eq!(parse_list_height(Some("tall"), 98.0), 98.0);
-    }
-
-    #[test]
-    fn the_phone_box_keeps_the_old_bounds() {
-        assert_eq!(clamp_catalog_top_height(100.0), 200.0);
-        assert_eq!(clamp_catalog_top_height(320.0), 320.0);
-        assert_eq!(clamp_catalog_top_height(900.0), 520.0);
     }
 
     #[test]

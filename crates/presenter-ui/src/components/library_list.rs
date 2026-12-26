@@ -22,6 +22,7 @@ pub fn LibraryList() -> impl IntoView {
 
         // Capture signals OUTSIDE async block - context may not be available inside spawn_local
         let presentations_signal = ctx.presentations;
+        let phone = ctx.phone_shell;
         let toast_message = ctx.toast_message;
         let toast_variant = ctx.toast_variant;
         let id_clone = id.clone();
@@ -30,6 +31,7 @@ pub fn LibraryList() -> impl IntoView {
             match crate::api::libraries::list_presentations(&id_clone).await {
                 Ok(presentations) => {
                     presentations_signal.set(presentations);
+                    super::phone_column::show_songs(phone);
                 }
                 Err(e) => {
                     // Show error toast on API failure

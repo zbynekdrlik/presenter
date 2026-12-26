@@ -11,6 +11,7 @@ pub mod library_modal;
 pub mod modal;
 pub mod more_sheet;
 pub mod nameplates;
+pub mod phone_column;
 pub mod phone_tab_bar;
 pub mod playlist_list;
 pub mod playlist_modal;
