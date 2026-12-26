@@ -12,6 +12,7 @@ fn purpose_label(purpose: &str) -> &'static str {
         "bible_era_scene" => "Mapy",
         "bible_person" => "Osoby",
         "bible_place_answer" => "Otázky",
+        "bible_thing_photos" => "Fotky vecí",
         "bible_place_captions" => "Popisy fotiek",
         "talk_summary" => "Spracovanie kázní",
         "chat" => "AI asistent",

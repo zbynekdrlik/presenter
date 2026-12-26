@@ -1,11 +1,12 @@
 //! The article of a thing (#1129): cedar, bronze, a lion. The same call with
 //! the web search as a place's article; the photos are what the AI asked
-//! Wikimedia Commons for.
+//! Wikimedia Commons for and then chose by looking at them.
 
 use presenter_core::bible::place_story::{parse_thing, thing_messages, thing_schema, PlaceArticle};
 use presenter_core::bible::things::ThingRecord;
 
 use super::article::{english_references, web_answer, ArticleFailure};
+use super::photo_choice::choose_photos;
 use super::{media, PlaceStories};
 use crate::ai::AiSettings;
 
@@ -27,7 +28,9 @@ pub(crate) async fn make_thing(
     let oembed_url = &stories.config.oembed_url;
     let videos = media::check_videos(&stories.http, oembed_url, &article.video_urls).await;
     let commons_url = &stories.config.commons_url;
-    let photos = media::searched_photos(&stories.http, commons_url, &draft.photo_searches).await;
+    let found = media::searched_photos(&stories.http, commons_url, &draft.photo_searches).await;
+    let candidates = found.len();
+    let photos = choose_photos(stories, settings, (&thing.name, &thing.english), found).await;
     tracing::info!(
         target: "presenter::study::places",
         thing = %thing.id,
@@ -35,6 +38,7 @@ pub(crate) async fn make_thing(
         videos_kept = videos.len(),
         videos_dropped = article.video_urls.len().saturating_sub(videos.len()),
         searches = ?draft.photo_searches,
+        candidates,
         photos = photos.len(),
         "thing article gathered"
     );

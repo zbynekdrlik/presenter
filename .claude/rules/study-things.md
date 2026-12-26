@@ -8,6 +8,8 @@ paths:
   - "crates/presenter-core/src/bible/place_story/thing.rs"
   - "crates/presenter-server/src/place_story/thing.rs"
   - "crates/presenter-server/src/place_story/media.rs"
+  - "crates/presenter-server/src/place_story/photo_choice.rs"
+  - "crates/presenter-core/src/bible/place_story/photo_choice.rs"
   - "crates/presenter-server/src/state/study_things.rs"
   - "crates/presenter-server/src/router/bible/things.rs"
   - "crates/presenter-ui/src/pages/study/thing_sheet.rs"
@@ -29,3 +31,6 @@ paths:
   (`categorymembers` keeps working), the search only fills the gaps.
 - **Lengths:** 1 cubit = 45 cm, the long cubit of Ezekiel 40–48 = 52.5 cm. One tap turns all lengths of the
   chapter; the state is the page's, not stored.
+- **A thing's photos are chosen by the AI, which sees the previews** (`photo_choice.rs`): bronze had shown an
+  indecent statuette and a tourist at a plaque, and Commons' captions do not tell. When that call fails, the
+  article is stored without photos; never fall back to unchecked ones.
