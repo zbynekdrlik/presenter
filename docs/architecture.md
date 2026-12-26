@@ -1,342 +1,98 @@
-# Presenter Architecture
-
-> **Single Source of Truth** for system design and architecture decisions.
-
-## Overview
-
-Presenter is a monolithic Rust application for church worship services, providing:
-
-- Lyrics display with rapid search
-- Bible passage rendering
-- Service timers with stage alerts
-- Multi-display stage output
-- External integrations (Resolume, Companion, Ableton)
-
-### Design Philosophy
-
-- **Reliability over breadth**: Offline-ready, sub-100ms latency, clear operator feedback
-- **Church-specific**: Solve exact requirements for our workflows, not generic features
-- **Single binary**: No external runtime dependencies (Node.js, Python, etc.)
-
-## Technology Stack
-
-| Layer     | Technology         | Purpose                         |
-| --------- | ------------------ | ------------------------------- |
-| Runtime   | Rust 1.83+ / Tokio | Async I/O, performance, safety  |
-| HTTP      | Axum 0.8           | Web framework with typed routes |
-| UI        | Leptos 0.7 SSR     | Server-rendered reactive UI     |
-| Database  | SQLite / SeaORM    | Local-first persistence         |
-| Real-time | WebSockets         | Live updates to stage/operators |
-
-See [ADR 0001](adr/0001-architecture-stack.md) for the full decision rationale.
-
-## Workspace Structure
-
-```
-crates/
-├── presenter-core/        # Domain logic (no server deps)
-│   ├── src/
-│   │   ├── library.rs     # Libraries, presentations, slides
-│   │   ├── bible.rs       # Bible references and translations
-│   │   ├── timer.rs       # Timer types and state
-│   │   └── stage.rs       # Stage layout definitions
-│   └── Cargo.toml
-├── presenter-server/      # Axum HTTP/WS server + Leptos UI
-│   ├── src/
-│   │   ├── main.rs        # Entry point
-│   │   ├── router/        # Feature routers (modular)
-│   │   ├── state/         # Application state (split into modules)
-│   │   ├── ui/            # Leptos pages
-│   │   ├── companion/     # Bitfocus Companion protocol
-│   │   ├── live.rs        # WebSocket broadcast
-│   │   └── resolume.rs    # Resolume Arena integration
-│   └── Cargo.toml
-├── presenter-persistence/ # SeaORM repository layer
-├── presenter-migration/   # Schema evolution
-├── presenter-importer/    # ProPresenter import pipeline
-└── presenter-bible/       # Bible translation ingestion
-```
-
-## Data Flow
-
-### Request Lifecycle
-
-```
-HTTP Request → Axum Router → Handler → AppState → Repository → SQLite
-                    ↓
-              Live WebSocket ← State Changes → Stage Displays
-```
-
-### WebSocket Event Flow
-
-```
-AppState changes → LiveHub::broadcast() → All subscribers
-     ↓
-[Operator UI, Tablet UI, Stage Displays, Companion]
-```
-
-### Stage Update Pipeline
-
-1. Operator triggers slide change
-2. AppState updates current presentation/slide
-3. LiveHub broadcasts `StageSnapshot`
-4. Stage displays receive via `/live/ws`
-5. Resolume Arena receives clip trigger (if configured)
-
-## Domain Model
-
-### Core Entities
-
-```
-Library
-  └── Presentation
-        └── Slide (ordered, content blocks)
-
-BibleTranslation
-  └── BibleBook
-        └── Chapter
-              └── Verse
-
-Timer
-  ├── Countdown (with alert thresholds)
-  └── Preach (count-up with target)
-
-StageLayout
-  └── Regions (lyrics, timers, notes, alerts)
-```
-
-### Key Relationships
-
-- Libraries contain presentations (songs)
-- Presentations contain ordered slides
-- Playlists reference presentations (service order)
-- Stage layouts define display regions
-
-## Integration Points
-
-### Internal
-
-- **LiveHub**: Central WebSocket broadcast for all real-time updates
-- **AppState**: Shared state with concurrent access (Arc<Mutex>)
-- **Repository**: Database abstraction layer
-
-### External
-
-- **Resolume Arena**: HTTP API for clip triggering and text layers
-- **Bitfocus Companion**: WebSocket protocol for automation buttons
-- **Ableton/AbleSet**: OSC protocol for show automation
-- **Android Displays**: ADB commands for Fully Kiosk browser control
-
-See [ADR 0004](adr/0004-resolume-settings-and-integration.md) and [ADR 0005](adr/0005-stage-heartbeat.md) for integration details.
-
-## Stream Graphics Subsystem
-
-The stream-graphics subsystem (epic #718, [ADR 0009](adr/0009-stream-graphics.md))
-is a self-hosted **replacement for the church's Resolume stream compositing**. It
-renders a nameable, transparent WASM page (`/stream/{slug}`) that is added to OBS
-as a browser source and driven from Bitfocus Companion. See
-[configuration.md](configuration.md#stream-graphics-obs-browser-source-717) for
-the OBS setup.
-
-### Model: outputs → scenes → elements
-
-- **Output** — one transparent page, addressed by a URL **slug** (`/stream/{slug}`).
-  The migration seeds one output, slug `stream`. Each output has a
-  `default_transition_ms` (the crossfade duration) and a persisted **active
-  show-state** (`active_scene_id` + the set of active overlay scene ids).
-- **Scene** — a named layer belonging to an output, of kind **`base`** or
-  **`overlay`**. Exactly one base scene is active at a time (exclusive); any
-  number of overlay scenes can be active simultaneously and independently. Base
-  renders first; overlays stack on top in activation order.
-- **Element** — a typed graphic inside a scene, positioned by a percentage
-  `Frame` and ordered by `z_order`. Four kinds:
-  `image` (an uploaded asset), `countdown` (bound to a Presenter timer),
-  `lyrics` (main + optional translation, from the worship-stage pipeline), and
-  `verse` (main + optional secondary/translation, from the Bible pipeline).
-  Lyrics and verse REUSE the existing `Stage` / `BibleSlide` live events — the
-  stream subsystem adds no new content events, only new rendering.
-
-### Show-state vs. config: `config_revision`
-
-Two distinct change channels keep the OBS page lightweight:
-
-- **Activation** (switch base scene, toggle an overlay, clear) changes only the
-  show-state. It is broadcast by the `StreamState` live event and applied
-  DIRECTLY by clients. It does **not** bump `config_revision` — a scene switch
-  must never force a full config refetch.
-- **Config writes** (create/rename/delete/reorder a scene, create/patch/delete
-  an element) bump the output's `config_revision` and broadcast
-  `StreamConfigChanged`. A client refetches the full output def only when the
-  revision advances (or on WS reconnect, since the live hub does not replay).
-
-This split is mirrored on the server (`bump_config_revision` fires on config
-writes only) and on the WASM editor + output-page clients.
-
-### Companion command surface
-
-Companion drives the show over `/companion/ws`. Scenes are addressed by **name,
-case-insensitively**; `output` defaults to `"stream"`:
-
-| Command                 | Payload            | Effect                              |
-| ----------------------- | ------------------ | ----------------------------------- |
-| `stream_scene_set`      | `{scene, output?}` | Activate a base scene (exclusive)   |
-| `stream_scene_clear`    | `{output?}`        | Clear the base only                 |
-| `stream_overlay_on`     | `{scene, output?}` | Activate an overlay                 |
-| `stream_overlay_off`    | `{scene, output?}` | Deactivate an overlay               |
-| `stream_overlay_toggle` | `{scene, output?}` | Toggle an overlay                   |
-| `stream_clear`          | `{output?}`        | Clear the base and all overlays     |
-
-Each command executes through the `AppState` activation methods (so `StreamState`
-fires) and surfaces every refusal (unknown output/scene, wrong kind, bad payload)
-as a non-fatal error reply the plugin logs — never a panic. Two companion
-variables track the live state: `stream_scene` (active base name, or `-`) and
-`stream_overlays` (comma-joined active overlay names, or `-`).
-
-### Wire-casing split (deliberate, documented)
-
-The stream JSON wire format uses **two casings on purpose**, and this split is a
-settled decision (ADR 0009) — do not "unify" it:
-
-- **`snake_case` with an internal tag** — the two serde-tagged enums:
-  `StreamElementProps` (`#[serde(tag = "kind", rename_all = "snake_case")]`, so
-  `kind`, `asset_id`, `show_main`, `show_translation`, `main_style`,
-  `content_transition`, …) and `ContentTransition`
-  (`#[serde(tag = "mode", rename_all = "snake_case")]`, so `mode`, `duration_ms`).
-  The `kind` tag value MUST equal the `stream_elements.kind` column
-  (`image|countdown|lyrics|verse`).
-- **`camelCase` everywhere else** — every DTO and nested value struct: `Frame`
-  (`xPct`, `yPct`, `wPct`, `hPct`), `TextStyle` (`fontFamily`, `sizePct`,
-  `lineHeight`, …), `Shadow` (`xPx`, `yPx`, `blurPx`), `StreamShowState`
-  (`activeSceneId`, `activeOverlayIds`, `configRevision`), and the output/scene/
-  element def DTOs (`defaultTransitionMs`, `zOrder`, `isActive`, `transitionMs`).
-
-So an element create/patch body is bare `StreamElementProps` JSON — snake_case
-tag/fields with camelCase-keyed `frame`/`style` VALUES nested inside. Both halves
-are internally consistent; every REST/WS fixture and client DTO is reconciled to
-this split.
-
-## Key HTTP Endpoints
-
-| Endpoint        | Purpose                      |
-| --------------- | ---------------------------- |
-| `/healthz`      | Readiness probe              |
-| `/ui/operator`  | Desktop control surface      |
-| `/ui/tablet`    | Touch-optimized controller   |
-| `/ui/bible`     | Bible search/trigger UI      |
-| `/ui/settings`  | Configuration interface      |
-| `/stage`        | HTML stage display           |
-| `/ui/stream`    | Stream-graphics editor       |
-| `/stream/{slug}`| Transparent OBS output page  |
-| `/live/ws`      | Live updates (timers, stage) |
-| `/companion/ws` | Bitfocus Companion control   |
-| `/bible/shown-today` | The verses shown on the wall today, newest first ("Táto bohoslužba", #850): max 20, empty after the date changes, in memory |
-| `/bible/lookup` | What a typed reference means against a translation (`q`, optional `translation`): passage, alternatives, hint, fix (#850) |
-| `/bible/sermons` | Sermons: list (with the server's `today` + default service date), create (#851) |
-| `/bible/sermons/today` | Today's sermons in full (operator console, tablet, part C) |
-| `/bible/sermons/{id}` | One sermon: items, computed labels, generated slides; PATCH / DELETE |
-| `/bible/sermons/{id}/items…` | Add, edit (strike + emphasize), refresh, change translation, reorder, delete items |
-| `/bible/study/identity` | The Cloudflare Access e-mail (an author label, never a permission) |
-
-Full API reference in [README.md](../README.md#http-api-snapshot).
-
-## Configuration
-
-All environment variables and feature flags documented in [configuration.md](configuration.md).
-
-## Versioning and Release Strategy
-
-### Semantic Versioning
-
-All crates use **Semantic Versioning** (SemVer) with workspace-level version management.
-The same clean `X.Y.Z` format is used on both `dev` and `main` branches:
-
-```toml
-# Cargo.toml (workspace root)
-[workspace.package]
-version = "0.1.2"
-```
-
-### Build Channel
-
-Dev vs production builds are distinguished via a compile-time environment variable:
-
-| Channel         | Env Var                           | Set By           | Healthz                 | UI Footer      |
-| --------------- | --------------------------------- | ---------------- | ----------------------- | -------------- |
-| `dev` (default) | `PRESENTER_BUILD_CHANNEL=dev`     | `deploy-dev.yml` | `{"channel":"dev"}`     | `v0.1.2 (dev)` |
-| `release`       | `PRESENTER_BUILD_CHANNEL=release` | `deploy.yml`     | `{"channel":"release"}` | `v0.1.2`       |
-
-Local builds without the env var default to `dev` channel.
-
-### Branch Strategy
-
-```
-main (protected)           ← releases, tags, production-ready
-  ↑
-  └── PR (requires CI pass)
-      ↑
-dev (development)          ← daily work, CI validates each push
-```
-
-**Rules:**
-
-- `main`: Protected, no direct commits, requires PR with passing CI
-- `dev`: Primary development branch, all work happens here
-- Feature branches: Optional, merge to `dev` via PR
-
-### Release Flow
-
-1. **Development**: Work on `dev` branch with version `X.Y.Z`
-2. **Ready to release**: Create PR from `dev` to `main` (no version change needed)
-3. **Merge**: After approval, merge to `main` triggers production deploy
-4. **Post-release**: Bump version to next `X.Y.(Z+1)` on `dev`
-
-### Version Display
-
-The application version is available at runtime:
-
-- `/healthz` endpoint includes `version`, `channel`, and `ndi_pipelines: [{source_id, state, last_error?}]` fields. `state` is one of `starting | streaming | stopped | errored`; `last_error` is present only when `state == "errored"`. The `ndi_pipelines` field is always an array (empty when no NDI manager is loaded or no sources are active).
-- UI footer displays version with channel suffix for non-release builds
-- Logs include version on startup
-
-### Stage video latency (server→display)
-
-The stage's `server→displej · N ms` readout is the TRUE server→display video
-latency: **network one-way (RTT/2 from the `/ndi/time` pipeline-clock handshake) +
-render residual (`expectedDisplayTime − receiveTime` = jitter-buffer + decode +
-present)**. It shows `n/a` — never a misleading number — when there is no fresh
-`/ndi/time` offset, and is labelled server→display (not glass-to-glass, not
-lip-sync). The old residual-only figure ignored network transit (why Tailscale read
-lowest) and is no longer a headline number. `estimatedPlayoutTimestamp` is absent on
-the real Android-TV WebViews (and desktop Chrome) with our monotonic-clock RTCP SRs,
-so the metric deliberately avoids it. See `docs/adr/0008-ndi-true-latency.md`.
-
-### CI Validation
-
-The `version-check.yml` workflow enforces:
-
-- Version must be clean semver `X.Y.Z` (no pre-release suffixes)
-- Version must be greater than the latest GitHub release
-- PRs to main: warns if not from `dev` branch
-
-## Branch Protection
-
-### Main Branch Rules
-
-- Require pull request before merging
-- Require status checks to pass (CI, E2E, Quality)
-- Require linear history
-- Do not allow bypassing the above settings
-
-### Dev Branch Rules
-
-- Require status checks to pass (CI, E2E)
-- Allow direct pushes (for autonomous agents)
-
-## Quality Standards
-
-- Files: ≤800 lines (warn), ≤1000 lines (fail)
-- Functions: ≤60 lines
-- No `unwrap()`, `expect()`, `panic!` in production code
-- E2E tests required for user-visible changes
-
-See [Quality Review](issues/41-recurring-quality-architecture-review.md) for full standards.
+# Architecture
+
+What the system is made of today, how a change reaches the screens, and where it is going. Kept short on
+purpose: details of one area are in its rule file (`.claude/rules/`, listed in [CLAUDE.md](../CLAUDE.md)),
+reasons are in the [decision records](adr/README.md). When this text and the code differ, correct the text
+in the same change.
+
+## In one paragraph
+
+One Rust process per church (Axum, Tokio) with one SQLite file. It serves the pages as one WebAssembly
+application (Leptos) that is built into the binary, keeps every open page current over a WebSocket, and
+drives the things outside: Resolume, Companion, the stage TVs, NDI video, AbleSet and Dante sound. There is
+no other service to run, and services keep working without the internet; only AI, remote Bible translations
+and access from outside need it.
+
+## Crates
+
+| Crate | What it owns | Uses |
+|---|---|---|
+| `presenter-core` | Domain types and pure logic, the live messages (`LiveEvent`). Compiled for the server and for the browser | nothing of ours |
+| `presenter-migration` | The database schema, one incremental migration per change | core |
+| `presenter-persistence` | `Repository`: every read and write of the database | core, migration |
+| `presenter-bible` | Reading Bible modules into our form | core |
+| `presenter-importer` | Command-line imports of ProPresenter songs and of Bibles | core, bible, persistence |
+| `presenter-ndi` | NDI in, H.264 out to the TVs over WebRTC (GStreamer). Knows nothing about songs or the database | nothing of ours |
+| `presenter-server` | The process: HTTP, live socket, state, integrations, AI | all of the above |
+| `presenter-ui` | All pages, WebAssembly. Outside the workspace, with its own lock file and build (`scripts/build-ui.sh`) | core |
+
+## Inside the server
+
+- `router/` turns HTTP into calls on `AppState`; one module per area.
+- `state/` is `AppState`: the operations, the caches and the memory of what is on now.
+- `live.rs` is the hub of live messages; `/live/ws` sends them to the pages.
+- `companion/`, `resolume/`, `osc/`, `ableset/`, `android_stage/` each talk to one thing outside.
+- `listen/` receives the preacher's microphone (Dante; VBAN carries the recordings of the tests), sends it to
+  transcription and translation, and keeps the transcript.
+- `ai/`, `place_story/`, `talk_summary/`, `study_audio/`, `bible_remote/` call paid or remote services.
+- `https/` and `access/` serve the public names directly in the church's network and tell who is reading.
+- `ui/home.rs` is the one page written on the server, the signpost at `/`.
+
+## Pages
+
+| Address | For whom |
+|---|---|
+| `/ui/operator` | The operator: songs, Bible, AI chat. Has its own phone layout |
+| `/ui/tablet` | The preacher's tablet: verses |
+| `/ui/study` | Reading and study of the Bible, preparing a sermon |
+| `/ui/interpreter`, `/ui/guest-qr` | The interpreter; the code for guests who listen on their phones |
+| `/ui/stream`, `/stream/{slug}` | Editor of the stream graphics; the transparent page OBS shows |
+| `/ui/sepkar` | Anybody in the room who sends the interpreter a short tip |
+| `/stage`, `/ui/camera` | What the TVs on stage and the camera crew see |
+| `/ui/settings` | Settings |
+
+## How a slide reaches the screens
+
+1. A tap on a page, a Companion button, a note from Ableton or the AI chat ends in `update_stage_state`.
+   `stage_trigger_lock` lets one such change through at a time.
+2. The new state goes to the `stage_state` row in the database.
+3. `broadcast_stage_resolution` publishes the snapshot to the live hub (TVs, pages, stream, Companion) and
+   queues the texts for Resolume (the LED wall).
+
+A verse takes a path of its own (`BibleManager`): it is kept in memory, published as `BibleSlide`, and sent
+to Resolume. A verse tapped on the tablet must be on the wall in about 300 ms.
+
+NDI video does not pass through the state: `presenter-ndi` encodes one source once and sends the same stream
+to every TV; the state only chooses the source.
+
+## Stream graphics
+
+An **output** is one page (`/stream/{slug}`), it holds **scenes** (one base scene, any number of overlays),
+a scene holds **elements** (image, countdown, lyrics, verse). Switching a scene is a small live message;
+editing one raises the output's revision and the page loads its definition again. The state is in the
+database and survives a restart. Reasons and the wire format: [ADR 0009](adr/0009-stream-graphics.md).
+
+## Two churches
+
+SNV and PP run the same build, each with its own database. Songs and their libraries are exchanged over
+HTTP by `state/sync.rs`: the newer write wins, deletions travel as tombstones
+(`.claude/rules/sync-lww.md`). Paid study content (what the AI wrote about a place, translated captions,
+speech) is not copied ahead; before a site pays for it, it asks the other one for its copy. Everything else
+stays local: settings, playlists, stream scenes, sermons, what is on the screens.
+
+## Known faults and the target (#1142)
+
+The layers above are sound. What is wrong is ownership, and #1142 repairs it step by step:
+
+- **Nothing says what is on now.** The slide, the verse and the wall are kept and published separately, and
+  an edit of the live slide reaches the TVs but not the wall. Target: one *program*, changed by one command
+  in one transaction and published as one state with a revision; every output only draws it.
+- **`AppState` has no inner borders.** Any part can call any other. Target: contexts that own their data
+  (songs, Bible, sermons, program, stream, study, listening, cues, sync, platform) and are reached only
+  through their interface, which the compiler enforces. There is no target for their number.
+- **The contract between server and pages is written twice.** Target: one crate, `presenter-api`, with every
+  request, answer and live message.
+- **The pages have no common design.** Target: one set of tokens and one kit of controls.
+
+New code follows the target: it does not add a field to `AppState` for another area's data, does not write a
+second copy of a wire type, and does not add a colour or a font size beside the existing ones.

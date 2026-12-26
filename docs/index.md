@@ -1,39 +1,12 @@
-# Presenter Documentation
+# Documentation
 
-Welcome to the Presenter documentation. This is the central navigation hub for all project documentation.
-
-## Quick Links
-
-- [README](../README.md) - Project overview and quick start
-- [CLAUDE.md](../CLAUDE.md) - AI agent instructions
-
-## Architecture & Design
-
-- [System Architecture](architecture.md) - Comprehensive system design (single source of truth)
-- [Data Model](functional-needs.md) - Domain requirements and entities
-- [ADRs](adr/README.md) - Architecture Decision Records
-
-## Reference
-
-- [Configuration](configuration.md) - Environment variables and feature flags
-- [API Reference](../README.md#http-api-snapshot) - HTTP and WebSocket endpoints
-
-## Operations
-
-- [Runbook](ops/runbook.md) - Day-to-day operations
-- [Ableton OSC Setup](ops/ableton-osc-device.md) - Ableton Live integration
-
-## Integrations
-
-- [Companion](../ops/companion/README.md) - Bitfocus Companion module
-- [Resolume](adr/0004-resolume-settings-and-integration.md) - Arena clip control
-- [Stage Heartbeat](adr/0005-stage-heartbeat.md) - Display health monitoring
-
-## Contributing
-
-- [Quality Standards](issues/41-recurring-quality-architecture-review.md) - Code quality requirements
-- [PR Template](../.github/pull_request_template.md) - Pull request checklist
-
-## Issue Tracking
-
-- [State Split Follow-up](issues/state-split-followup.md) - Active refactoring task
+- [Architecture](architecture.md): the parts, how a change reaches the screens, and the target
+- [What the church needs](functional-needs.md)
+- [Configuration](configuration.md): environment variables and the Companion socket
+- [Decision records](adr/README.md) and [the designs the code cites](design/README.md)
+- [Runbook](ops/runbook.md) and the [Ableton OSC device](ops/ableton-osc-device.md)
+- [Listening providers](listen-providers.md): transcription, translation and speech compared
+- [Cloudflare tunnel](cloudflare-tunnel-setup.md): access from outside
+- [Companion module](../ops/companion/README.md)
+- [Commands, CI, deploy and rules](../CLAUDE.md)
+- [Autopilot log](autopilot-log.md): what each automatic run changed

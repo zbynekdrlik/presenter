@@ -507,4 +507,3 @@ service off, never a failed deploy). Local HTTPS has its own list, see
 ## Related
 
 - [Runbook](ops/runbook.md) - Operational procedures
-- [Settings README](settings/README.md) - Feature flag details
