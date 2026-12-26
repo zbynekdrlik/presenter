@@ -53,7 +53,7 @@ classification and no `requiresClaudeAuth`.
   unit.** All three deploy workflows (`deploy.yml` SNV, `pipeline.yml` dev,
   `release.yml` PP) carry a "Configure AI backend" step modeled on "Configure TURN
   credentials": the API key is passed via the `printf` builtin over ssh stdin
-  (never argv) and written under `umask 077`. An empty `OPENROUTER_API_KEY` secret
+  (never argv) and written under `umask 077`. An empty `OPENROUTER_API_KEY_<site>` (SNV, PP, DEV: one key each, so the spending is known) secret
   REMOVES the file (AI cleanly off / DB fallback), never half-configured. The
   committed units reference it as `EnvironmentFile=-/etc/presenter/ai.env` (leading
   `-` = optional). `release.yml` has no TURN step, so its AI step does its own

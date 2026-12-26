@@ -33,12 +33,12 @@ The deployed instances (SNV prod, dev, PP) run the AI assistant against
 **OpenRouter** (`https://openrouter.ai/api/v1`, OpenAI-compatible, Bearer API
 key). The deploy workflows (`deploy.yml`, `pipeline.yml`, `release.yml`) write a
 0600 root-only `EnvironmentFile` at `/etc/presenter/ai.env` — mirroring the TURN
-pattern — from the `OPENROUTER_API_KEY` GitHub secret and the `AI_MODEL` GitHub
+pattern — from the site's own GitHub secret `OPENROUTER_API_KEY_SNV`, `_PP` or `_DEV` (#1137) and the `AI_MODEL` GitHub
 Actions variable:
 
 ```
 PRESENTER_AI_API_URL=https://openrouter.ai/api/v1
-PRESENTER_AI_API_KEY=<OPENROUTER_API_KEY secret>
+PRESENTER_AI_API_KEY=<OPENROUTER_API_KEY_<site> secret>
 PRESENTER_AI_MODEL=<AI_MODEL variable, e.g. google/gemini-3.8-flash>
 ```
 
@@ -47,7 +47,7 @@ The committed units (`scripts/deploy/presenter.service`,
 (the leading `-` makes it optional). Because these `PRESENTER_AI_*` vars WIN over
 the persisted DB `ai-settings` row on the effective call/status path (#761), the
 switch takes effect with no DB write even though prod DBs still hold the old
-bundled-proxy `apiUrl`. An empty `OPENROUTER_API_KEY` secret makes the deploy
+bundled-proxy `apiUrl`. An empty `OPENROUTER_API_KEY_<site>` secret makes the deploy
 REMOVE the file, so the AI cleanly falls back to the stored DB row / default rather
 than running half-configured. Changing the model in production is a variable edit
 + redeploy — no code change.
@@ -504,7 +504,7 @@ GitHub Actions repository variables:
 
 The deploy workflows also read the variables `AI_MODEL` (`ai.env`, #761) and
 `LISTEN_SONIOX_MODEL` (`listen.env`, #852 C3-8), and the secrets
-`OPENROUTER_API_KEY` and `LISTEN_SONIOX_API_KEY` (each optional: unset = that
+`OPENROUTER_API_KEY_SNV`, `_PP`, `_DEV` and `LISTEN_SONIOX_API_KEY` (each optional: unset = that
 service off, never a failed deploy). Local HTTPS has its own list, see
 "The file `tls.env`" above (#1011).
 

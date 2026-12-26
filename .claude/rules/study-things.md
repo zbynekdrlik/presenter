@@ -23,6 +23,8 @@ paths:
 - A place or a person wins over a thing on the same word. With Čísla on nothing here is marked.
 - **"meď" is bronze** (Roháček's word for the same Hebrew one): one thing, `also`.
 - **Commons answers 429 with `Retry-After: 32` after about eight quick calls** from one address:
-  `searched_photos` asks one search after another and honours the wait once. Never run them in parallel.
+  `searched_photos` asks one search after another and waits at most five times an article. Never run them in parallel.
+  **Its overloaded search answers 200 with `{"error":{"code":"cirrussearch-too-busy-error"}}`**: "no pages" in
+  a 200 is not "nothing found".
 - **Lengths:** 1 cubit = 45 cm, the long cubit of Ezekiel 40–48 = 52.5 cm. One tap turns all lengths of the
   chapter; the state is the page's, not stored.

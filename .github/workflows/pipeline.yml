@@ -1702,7 +1702,7 @@ jobs:
       # dev service reads the new EnvironmentFile.
       - name: Configure AI backend
         env:
-          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY_DEV }}
           AI_MODEL: ${{ vars.AI_MODEL }}
         run: |
           set -euo pipefail

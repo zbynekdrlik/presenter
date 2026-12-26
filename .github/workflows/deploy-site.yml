@@ -618,7 +618,8 @@ jobs:
       # step below so the freshly-started service reads the new EnvironmentFile.
       - name: Configure AI backend
         env:
-          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          # #1137: each site has its own key, so its spending is known (OPENROUTER_API_KEY_SNV, _PP).
+          OPENROUTER_API_KEY: ${{ secrets[format('OPENROUTER_API_KEY_{0}', inputs.site)] }}
           AI_MODEL: ${{ vars.AI_MODEL }}
         run: |
           set -euo pipefail
