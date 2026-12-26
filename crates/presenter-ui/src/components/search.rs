@@ -1,3 +1,4 @@
+use crate::components::catalog_open::CatalogOpen;
 use crate::state::operator::OperatorState;
 use crate::state::AppContext;
 use leptos::prelude::*;
@@ -95,13 +96,8 @@ pub fn SearchResults() -> impl IntoView {
         handler.forget();
     }
 
-    let on_result_click = move |lib_id: String, pres_id: Option<String>| {
-        // Navigate to library and select presentation
-        ctx.selected_library_id.set(Some(lib_id.clone()));
-        ctx.selected_playlist_id.set(None);
-        crate::state::session::set("activeLibraryId", &lib_id);
-        crate::state::session::remove("activePlaylistId");
-
+    let open = CatalogOpen::of(&ctx);
+    let on_result_click = move |lib_id: String, lib_name: String, pres_id: Option<String>| {
         op.search_open.set(false);
         op.search_query.set(String::new());
         ctx.search_results.set(Vec::new());
@@ -110,6 +106,7 @@ pub fn SearchResults() -> impl IntoView {
         crate::state::view_nav::set_view(ctx.view, "worship");
 
         if let Some(pid) = pres_id {
+            open.library_of_song(lib_id, lib_name);
             // #853: the operator's pick replaces any Follow open still loading;
             // the song loads like a song-list click (#515 seq guard, #556 F6
             // retry, still-selected check, back to the shown song on failure).
@@ -132,20 +129,9 @@ pub fn SearchResults() -> impl IntoView {
                 shown_entry_index: ctx.shown_entry_index,
             };
             leptos::task::spawn_local(crate::state::song_load::show_when_loaded(load));
+        } else {
+            open.library(lib_id, lib_name);
         }
-
-        let presentations = ctx.presentations;
-        let context_title = ctx.context_title;
-        let libraries = ctx.libraries;
-        leptos::task::spawn_local(async move {
-            if let Ok(libs) = crate::api::libraries::list_libraries().await {
-                if let Some(lib) = libs.iter().find(|l| l.id.to_string() == lib_id) {
-                    context_title.set(lib.name.clone());
-                    presentations.set(lib.presentations.clone());
-                }
-                libraries.set(libs);
-            }
-        });
     };
 
     // Clone op for multiple closures in view! macro
@@ -199,6 +185,7 @@ pub fn SearchResults() -> impl IntoView {
                         let snippet = result.snippet.clone().unwrap_or_default();
                         let pres_id_attr = pres_id.clone().unwrap_or_default();
                         let lib_click = lib_id.clone();
+                        let lib_name_click = lib_name.clone();
                         let pres_click = pres_id.clone();
                         let pres_id_drag = pres_id.clone().unwrap_or_default();
 
@@ -214,7 +201,7 @@ pub fn SearchResults() -> impl IntoView {
                                 class="operator__search-result"
                                 draggable=if pres_id.is_some() { "true" } else { "false" }
                                 on:click=move |_| {
-                                    on_result_click(lib_click.clone(), pres_click.clone());
+                                    on_result_click(lib_click.clone(), lib_name_click.clone(), pres_click.clone());
                                 }
                                 on:dragstart=move |ev: web_sys::DragEvent| {
                                     if let Some(dt) = ev.data_transfer() {

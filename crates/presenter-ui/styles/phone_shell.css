@@ -235,6 +235,10 @@ body.operator[data-shell="phone"] .operator__worship .operator__presentation-ite
   min-height: 44px;
   box-sizing: border-box;
 }
+/* The whole row of a library or playlist is its button. */
+body.operator[data-shell="phone"] .operator__worship .operator__list-row > .operator__list-button {
+  min-height: 44px;
+}
 body.operator[data-shell="phone"] .operator__worship .operator__slides-column {
   flex: none;
   height: 100%;

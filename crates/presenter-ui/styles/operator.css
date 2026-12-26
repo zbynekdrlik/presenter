@@ -1996,7 +1996,6 @@ body.operator[data-view="settings"] [data-view-panel="settings"] {
 }
 
 .operator__catalog {
-  --catalog-top-size: 320px;
   flex: 0 0 320px;
   display: flex;
   flex-direction: column;
@@ -2016,7 +2015,6 @@ body.operator[data-view="settings"] [data-view-panel="settings"] {
   gap: 1rem;
   overflow-y: auto;
   padding-right: 0.35rem;
-  flex: 0 0 var(--catalog-top-size);
   min-height: 0;
 }
 

@@ -8,6 +8,7 @@ use crate::components::library_list::LibraryList;
 use crate::components::library_modal::LibraryModals;
 use crate::components::more_sheet::{close_more_sheet, MoreSheet};
 use crate::components::nameplates::operator_view::OperatorNameplates;
+use crate::components::phone_column;
 use crate::components::phone_tab_bar::PhoneTabBar;
 use crate::components::playlist_list::PlaylistList;
 use crate::components::playlist_modal::PlaylistModals;
@@ -165,6 +166,9 @@ pub fn OperatorPage(#[prop(default = String::new())] initial_view: String) -> im
     // Expose test helpers
     crate::utils::test_helpers::expose_globals(&ctx, &op);
 
+    let phone = ctx.phone_shell;
+    Effect::new(move |_| phone_column::keep_slides_in_place(phone));
+
     // The left column's sizes on a desktop (#944): each list is capped on its
     // own, so it takes only the rows it has up to its size (operator_frame.css).
     let catalog_top_style = move || {
@@ -184,7 +188,11 @@ pub fn OperatorPage(#[prop(default = String::new())] initial_view: String) -> im
         <Header />
         <SearchResults />
         <main class="operator__main">
-            <section class="operator__worship" data-view-panel="worship">
+            <section
+                class="operator__worship"
+                data-view-panel="worship"
+                on:scroll=move |_| phone_column::column_scrolled(phone)
+            >
                 <section class="operator__catalog" data-role="catalog">
                     <div
                         class="operator__catalog-top"

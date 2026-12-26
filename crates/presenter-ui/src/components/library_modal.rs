@@ -1,6 +1,7 @@
 use leptos::prelude::*;
 use wasm_bindgen::JsCast;
 
+use crate::components::catalog_open::CatalogOpen;
 use crate::state::operator::OperatorState;
 use crate::state::AppContext;
 
@@ -187,25 +188,10 @@ pub fn LibraryModals() -> impl IntoView {
     // Library list: select a library
     let on_list_select = {
         let op = op.clone();
+        let open = CatalogOpen::of(&ctx);
         move |id: String, name: String| {
-            ctx.selected_library_id.set(Some(id.clone()));
-            ctx.selected_playlist_id.set(None);
-            ctx.context_title.set(name);
-            crate::state::session::set("activeLibraryId", &id);
-            crate::state::session::remove("activePlaylistId");
             crate::components::modal::close_modal(&op);
-
-            let presentations = ctx.presentations;
-            let libs_sig = ctx.libraries;
-            let id_clone = id.clone();
-            leptos::task::spawn_local(async move {
-                if let Ok(summaries) = crate::api::libraries::list_libraries().await {
-                    if let Some(lib) = summaries.iter().find(|l| l.id.to_string() == id_clone) {
-                        presentations.set(lib.presentations.clone());
-                    }
-                    libs_sig.set(summaries);
-                }
-            });
+            open.library(id, name);
         }
     };
 

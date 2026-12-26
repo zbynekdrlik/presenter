@@ -196,8 +196,8 @@ pub(super) fn handle_wheel_event(ev: web_sys::WheelEvent) {
 /// that song (`AppContext::follow_stage`, never a songless API push) (#853).
 /// Opening a song by hand, from search, a playlist or a reload always starts
 /// at the top, Follow on or off. On a phone it also brings the slides on the
-/// screen (#1144); a later Follow open does not, the operator may be in the
-/// lists.
+/// screen (#1144); a Follow open does not: nobody tapped, and a finger on its
+/// way to a list would hit a slide.
 pub(super) fn setup_scroll_on_song_shown(ctx: &AppContext) {
     let selected_presentation = ctx.selected_presentation;
     let follow_stage = ctx.follow_stage;
@@ -209,9 +209,8 @@ pub(super) fn setup_scroll_on_song_shown(ctx: &AppContext) {
         let follow_opened =
             current_id.is_some() && follow_landing.with_value(|id| *id == current_id);
         follow_landing.set_value(None);
-        let shown_before = prev_id.flatten();
-        if current_id.is_some() && current_id != shown_before {
-            if !follow_opened || shown_before.is_none() {
+        if current_id.is_some() && current_id != prev_id.flatten() {
+            if !follow_opened {
                 super::phone_column::show_slides(phone);
             }
             let stage_slide = if follow_opened {

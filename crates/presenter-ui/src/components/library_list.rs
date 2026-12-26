@@ -1,5 +1,6 @@
 use leptos::prelude::*;
 
+use crate::components::catalog_open::CatalogOpen;
 use crate::components::modal;
 use crate::state::operator::OperatorState;
 use crate::state::AppContext;
@@ -9,39 +10,7 @@ pub fn LibraryList() -> impl IntoView {
     let ctx = use_ctx!(AppContext);
     let op = use_ctx!(OperatorState);
 
-    // Track loading state for library presentations
-    let is_loading_presentations = RwSignal::new(false);
-
-    let select_library = move |id: String, name: String| {
-        ctx.selected_library_id.set(Some(id.clone()));
-        ctx.selected_playlist_id.set(None);
-        ctx.selected_playlist.set(None);
-        ctx.context_title.set(name);
-        crate::state::session::set("activeLibraryId", &id);
-        crate::state::session::remove("activePlaylistId");
-
-        // Capture signals OUTSIDE async block - context may not be available inside spawn_local
-        let presentations_signal = ctx.presentations;
-        let phone = ctx.phone_shell;
-        let toast_message = ctx.toast_message;
-        let toast_variant = ctx.toast_variant;
-        let id_clone = id.clone();
-        is_loading_presentations.set(true);
-        leptos::task::spawn_local(async move {
-            match crate::api::libraries::list_presentations(&id_clone).await {
-                Ok(presentations) => {
-                    presentations_signal.set(presentations);
-                    super::phone_column::show_songs(phone);
-                }
-                Err(e) => {
-                    // Show error toast on API failure
-                    toast_variant.set("error".to_string());
-                    toast_message.set(Some(format!("Piesne sa nenačítali: {e}")));
-                }
-            }
-            is_loading_presentations.set(false);
-        });
-    };
+    let open = CatalogOpen::of(&ctx);
 
     let on_create = {
         let op = op.clone();
@@ -161,7 +130,7 @@ pub fn LibraryList() -> impl IntoView {
                                             data-library-id=id_for_btn
                                             data-active=move || if is_active.get() { "true" } else { "false" }
                                             on:click=move |_| {
-                                                select_library(id_for_click.clone(), name_for_click.clone());
+                                                open.library(id_for_click.clone(), name_for_click.clone());
                                             }
                                         >
                                             <span class="operator__list-label">{name}</span>

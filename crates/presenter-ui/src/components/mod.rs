@@ -1,5 +1,6 @@
 pub mod ableset_status;
 pub mod ai_status;
+pub mod catalog_open;
 pub mod catalog_resizer;
 pub mod drag_rows;
 pub mod header;
