@@ -344,6 +344,60 @@ async fn a_failed_update_keeps_the_body_and_says_so() {
     );
 }
 
+/// What OpenRouter answers when the account has no credit (SNV, 26.12.2026).
+const NO_CREDIT_402: &str = r#"{"error":{"message":"This request requires more credits, or fewer max_tokens.","code":402}}"#;
+
+// #1133: "skús znova" cannot help when the account is empty.
+#[tokio::test]
+async fn an_empty_ai_account_is_named_on_the_sheet_and_in_the_ai_status() {
+    let ai = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/v1/models"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(json!({ "data": [{ "id": "test/model" }] })),
+        )
+        .mount(&ai)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/v1/chat/completions"))
+        .respond_with(ResponseTemplate::new(402).set_body_string(NO_CREDIT_402))
+        .up_to_n_times(2)
+        .with_priority(1)
+        .mount(&ai)
+        .await;
+    mount_answers(&ai, Duration::ZERO).await;
+    let app = build_router(state(&ai, Setup::default()).await);
+
+    call(&app, "POST", &article_uri(CAPERNAUM)).await;
+    let failed = settled(&app, &article_uri(CAPERNAUM)).await;
+    assert_eq!(failed["state"], "failed");
+    let said = failed["error"].as_str().unwrap_or_default();
+    assert!(said.contains("došiel kredit"), "{said}");
+    assert!(!said.contains("skús znova"), "{said}");
+
+    let questions = format!("/bible/study/places/{CAPERNAUM}/questions");
+    send(
+        &app,
+        "POST",
+        &questions,
+        json!({ "question": "Kto bol stotník?" }),
+    )
+    .await;
+    let asked = answered(&app, &questions).await;
+    let said = asked["questions"][0]["error"].as_str().unwrap_or_default();
+    assert!(said.contains("došiel kredit"), "{asked}");
+
+    let (_, status) = call(&app, "GET", "/ai/status").await;
+    assert_eq!(status["connected"], false, "{status}");
+
+    // The account was topped up: the next article clears the alarm.
+    call(&app, "POST", &article_uri(CAPERNAUM)).await;
+    let made = settled(&app, &article_uri(CAPERNAUM)).await;
+    assert_eq!(made["state"], "ready", "{made}");
+    let (_, status) = call(&app, "GET", "/ai/status").await;
+    assert_eq!(status["connected"], true, "{status}");
+}
+
 #[tokio::test]
 async fn the_daily_cap_counts_every_call_and_refuses_with_429() {
     let ai = fake_ai(Duration::ZERO).await;

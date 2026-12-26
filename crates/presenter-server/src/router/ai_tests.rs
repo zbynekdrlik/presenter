@@ -667,3 +667,40 @@ async fn post_ai_chat_does_not_clear_a_conversation_that_is_still_fresh() {
         "a conversation that is still within the idle window must NOT be cleared: {conversation:?}"
     );
 }
+
+// #1133: the three ways OpenRouter says that nothing more can be paid.
+#[tokio::test]
+async fn a_refusal_for_money_says_so_and_another_403_does_not() {
+    use wiremock::matchers::{method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+    for (status, body, money) in [
+        (402, "This request requires more credits", true),
+        (403, "Workspace daily budget of $1.00 exceeded", true),
+        (403, "Key limit exceeded (daily limit)", true),
+        (403, "This model is not available in your region", false),
+    ] {
+        let mock_server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/chat/completions"))
+            .respond_with(ResponseTemplate::new(status).set_body_string(body))
+            .mount(&mock_server)
+            .await;
+        let settings = crate::ai::AiSettings {
+            api_url: mock_server.uri(),
+            api_key: None,
+            model: "test-model".to_string(),
+            system_prompt_extra: None,
+        };
+        let messages = vec![serde_json::json!({"role": "user", "content": "hi"})];
+        let err = crate::ai::client::call_chat_completions(&messages, None, &settings)
+            .await
+            .expect_err("a refusal is an error");
+        let said = friendly_ai_error_message(&err);
+        assert_eq!(
+            said.contains("došiel kredit"),
+            money,
+            "{status} {body}: {said}"
+        );
+        assert!(format!("{err:#}").contains(body), "the log keeps the words");
+    }
+}
