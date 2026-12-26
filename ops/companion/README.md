@@ -114,4 +114,4 @@ npm run test:playwright -- tests/e2e/companion-session.spec.ts
 - Extend timers or Bible buttons by copying the provided actions—ensure the outgoing command JSON matches Presenter’s payloads exactly.
 - If you add new Presenter commands, create matching buttons and update `button-reference.md` so the runbook stays accurate.
 
-Please keep this documentation and profile exports in sync with any protocol changes. After editing, re-run `sudo -E ./scripts/dev/verify-and-refresh.sh` to confirm the automated check passes before requesting review.
+Please keep this documentation and profile exports in sync with any protocol changes.

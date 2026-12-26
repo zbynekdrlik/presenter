@@ -10,8 +10,6 @@
 # CI/CD and infrastructure
 /.github/ @zbynekdrlik
 /scripts/ @zbynekdrlik
-/Dockerfile @zbynekdrlik
-/docker-compose*.yml @zbynekdrlik
 
 # Documentation
 /docs/ @zbynekdrlik

@@ -51,13 +51,6 @@ ci:
           - '.github/**'
           - 'scripts/**'
 
-docker:
-  - changed-files:
-      - any-glob-to-any-file:
-          - 'Dockerfile*'
-          - 'docker-compose*.yml'
-          - 'docker/**'
-
 companion:
   - changed-files:
       - any-glob-to-any-file: 'ops/companion/**'
