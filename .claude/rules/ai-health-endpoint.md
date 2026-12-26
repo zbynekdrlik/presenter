@@ -76,6 +76,9 @@ object so an EXTERNAL watchdog can detect it in minutes.
   budget … exceeded"). The `connected` verdict therefore ALSO folds in the most recent REAL
   completion outcome: `ai::agent::run_agent` records each completion's success/failure into
   the per-`AppState` `ai::last_error::AiCallHealth` (redacted, ≤200-char excerpt + `Instant`),
+  Study's own calls go through `AppState::ai_told`, which records ONLY an empty account
+  (`AiAgentError::OutOfCredit`: 402, or 403 naming a budget / key limit) and gives the reader its
+  sentence instead of "skús znova" (#1133) — a new paid call must use it too —
   and `evaluate_ai_status` applies `router::ai_health::apply_last_completion_failure` AFTER the
   probe — a failure within `AI_LAST_FAILURE_WINDOW` (15 min) flips a falsely-green verdict to
   `connected:false` with the backend message; a later success clears it; the window expires so

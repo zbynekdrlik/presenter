@@ -12,7 +12,7 @@ use crate::ai::client::CallLimits;
 use crate::ai::AiSettings;
 use crate::talk_summary::captions;
 use crate::talk_summary::source::talk_text;
-use crate::talk_summary::summarize::{summarize, SummaryFailure};
+use crate::talk_summary::summarize::summarize;
 use crate::talk_summary::{LiveGuard, TalkRefusal, CUT_OFF, ORPHANED};
 
 /// The list shows this many summaries.
@@ -199,10 +199,10 @@ impl AppState {
         };
         let answer = summarize(settings, &text.title, &text.lines, text.duration_s, limits)
             .await
-            .map_err(|err: SummaryFailure| {
+            .inspect_err(|err| {
                 tracing::warn!(target: "presenter::study::talk", video, error = ?err, "model gave no summary");
-                err.to_string()
-            })?;
+            });
+        let answer = self.ai_told(answer)?;
         let structures = self.verse_structures().await.map_err(|err| {
             tracing::warn!(target: "presenter::study::talk", error = %err, "Bible structures unreadable");
             "Štruktúra Biblie sa nedala načítať.".to_string()
