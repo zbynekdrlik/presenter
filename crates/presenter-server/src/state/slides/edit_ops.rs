@@ -1,6 +1,6 @@
 //! AppState slide-edit operations: update content, insert blank, duplicate,
-//! delete, and reorder slides. Each persists, reconciles stage state, updates
-//! the presentation cache, and publishes a `BibleSlidesChanged` live event.
+//! delete, and reorder slides. Each persists, reconciles stage state
+//! and publishes a `BibleSlidesChanged` live event.
 
 use presenter_core::slide::SlideMetadata;
 use presenter_core::{Presentation, PresentationId, Slide, SlideContent, SlideId, SlideText};
@@ -85,23 +85,11 @@ impl AppState {
 
     /// #558 V2/W3/W7: acquire the shared per-presentation lock (the SAME
     /// registry a concurrent sync apply takes — `state/sync.rs`) and read
-    /// the presentation straight from the DATABASE, never through the
-    /// in-memory cache. This is the shared opening for every
+    /// the presentation from the DATABASE. This is the shared opening for every
     /// read-modify-write slide-edit op (snapshot-replace AND
     /// content-update alike): hold the returned guard for the ENTIRE
-    /// read + write + cache-refresh sequence.
-    ///
-    /// #558 W7: reading through the cache here (even right after an
-    /// eviction) has a narrow but real race — an UNRELATED, unlocked reader
-    /// (anything that also calls the cache-populating read path without
-    /// holding this lock) can repopulate the cache in the gap between our
-    /// own eviction and our own read with a snapshot from whenever ITS OWN
-    /// read happened to start, which is not bounded by our critical
-    /// section. Reading the DB directly sidesteps the shared cache
-    /// entirely for this op's OWN view of the data, so no concurrent
-    /// reader's cache write can poison it. The cache is still refreshed
-    /// (by the caller) AFTER the mutation commits, for every OTHER reader's
-    /// benefit.
+    /// read + write sequence. Never put a cache in between: a reader without
+    /// the lock could fill it with an older copy just before this read.
     async fn lock_and_read_presentation_for_edit(
         &self,
         presentation_id: PresentationId,
@@ -118,7 +106,7 @@ impl AppState {
     /// Paste-of-COPY (#554): clone the named slides' full content and insert the
     /// clones as a contiguous block anchored at `anchor_slide_id` (the slide the
     /// gap precedes; `None` = end — #558 V8). A multi-slide generalization of
-    /// `duplicate_slide`: same persist → reconcile stage → cache → broadcast →
+    /// `duplicate_slide`: same persist → reconcile stage → broadcast →
     /// publish → nudge_sync pipeline, so it bumps `updated_at` (inside
     /// `replace_presentation_slides`) and propagates via #555 sync exactly like
     /// every other slide mutation. Unknown source ids → `UnknownSlides`; an
@@ -131,10 +119,9 @@ impl AppState {
         anchor_slide_id: Option<SlideId>,
     ) -> Result<Vec<Slide>, PasteSlidesError> {
         // #558 V2/W7: hold the per-presentation lock across the ENTIRE
-        // read + write + cache-refresh sequence — a concurrent sync apply of
-        // this SAME presentation takes the same lock (see `state/sync.rs`),
-        // so the two can never interleave. The read is straight from the
-        // DB, never the cache (see `lock_and_read_presentation_for_edit`).
+        // read + write sequence — a concurrent sync apply of this SAME
+        // presentation takes the same lock (see `state/sync.rs`), so the two
+        // can never interleave.
         let (_guard, presentation) = self
             .lock_and_read_presentation_for_edit(presentation_id)
             .await?;
@@ -211,9 +198,6 @@ impl AppState {
 
         self.reconcile_stage_after_edit_best_effort(presentation_id, &slides)
             .await;
-        let mut updated_presentation = presentation.clone();
-        updated_presentation.slides = slides.clone();
-        self.cache_presentation_value(updated_presentation).await;
         self.broadcast_stage_best_effort(presentation_id).await;
         self.live_hub.publish(LiveEvent::BibleSlidesChanged {
             presentation_id: presentation_id.to_string(),
@@ -281,16 +265,6 @@ impl AppState {
             )
             .await?;
 
-        let mut updated_presentation = presentation.clone();
-        if let Some(slot) = updated_presentation
-            .slides
-            .iter_mut()
-            .find(|slide| slide.id == slide_id)
-        {
-            *slot = updated_slide.clone();
-        }
-        self.cache_presentation_value(updated_presentation).await;
-
         self.broadcast_stage_best_effort(presentation_id).await;
         self.live_hub.publish(LiveEvent::BibleSlidesChanged {
             presentation_id: presentation_id.to_string(),
@@ -323,9 +297,6 @@ impl AppState {
             .await?;
         self.reconcile_stage_after_edit_best_effort(presentation_id, &slides)
             .await;
-        let mut updated_presentation = presentation.clone();
-        updated_presentation.slides = slides.clone();
-        self.cache_presentation_value(updated_presentation).await;
         self.broadcast_stage_best_effort(presentation_id).await;
         self.live_hub.publish(LiveEvent::BibleSlidesChanged {
             presentation_id: presentation_id.to_string(),
@@ -376,9 +347,6 @@ impl AppState {
         }
         self.reconcile_stage_after_edit_best_effort(presentation_id, &slides)
             .await;
-        let mut updated_presentation = presentation.clone();
-        updated_presentation.slides = slides.clone();
-        self.cache_presentation_value(updated_presentation).await;
         self.broadcast_stage_best_effort(presentation_id).await;
         self.live_hub.publish(LiveEvent::BibleSlidesChanged {
             presentation_id: presentation_id.to_string(),
@@ -418,9 +386,6 @@ impl AppState {
         }
         self.reconcile_stage_after_edit_best_effort(presentation_id, &slides)
             .await;
-        let mut updated_presentation = presentation.clone();
-        updated_presentation.slides = slides.clone();
-        self.cache_presentation_value(updated_presentation).await;
         self.broadcast_stage_best_effort(presentation_id).await;
         self.live_hub.publish(LiveEvent::BibleSlidesChanged {
             presentation_id: presentation_id.to_string(),
@@ -468,9 +433,6 @@ impl AppState {
             .await?;
         self.reconcile_stage_after_edit_best_effort(presentation_id, &slides)
             .await;
-        let mut updated_presentation = presentation.clone();
-        updated_presentation.slides = slides.clone();
-        self.cache_presentation_value(updated_presentation).await;
         self.broadcast_stage_best_effort(presentation_id).await;
         self.live_hub.publish(LiveEvent::BibleSlidesChanged {
             presentation_id: presentation_id.to_string(),
@@ -769,28 +731,16 @@ mod tests {
     #[tokio::test]
     async fn a_snapshot_replace_edit_never_clobbers_a_sync_apply_that_landed_first() {
         // #558 V2/W7: every snapshot-replace edit op used to read the
-        // presentation from AppState's in-memory CACHE, never a fresh DB
-        // read. A sync apply writes DIRECTLY to the DB and is invisible to
-        // that cache — an edit op landing after such an apply, but still
-        // holding a snapshot cached from BEFORE it, silently overwrote the
-        // synced content with its own stale-based result (and its own
-        // `touch` would then LWW-propagate that loss back to the peer as
-        // the "newer" copy). W7 closed this by having edit ops read the DB
-        // DIRECTLY instead of through the cache at all — this reproduces
-        // the exact scenario that used to clobber: warm the cache with a
-        // stale (pre-sync) snapshot (mirrors a normal prior read, e.g.
-        // opening the song in the editor), apply a sync update directly to
-        // the DB (bypassing AppState, exactly like the real sync engine
-        // does), then run an edit op and prove it builds on the FRESH
-        // (synced) content from the DB, never the stale cached snapshot.
+        // presentation from a cache in AppState. A sync apply writes directly
+        // to the DB, so an edit after it overwrote the synced content with a
+        // result built on the old copy, and its own `touch` carried that loss
+        // back to the peer as the "newer" one. The cache is gone (#1142); an
+        // edit reads the DB, and this proves that it builds on what the sync
+        // wrote there.
         let state = AppState::in_memory().await.unwrap();
         let presentation = presentation_with_slides(&state, &["Original"]).await;
 
-        // Warm the cache with the pre-sync snapshot.
-        state.cache_presentation_ref(&presentation).await;
-
-        // A peer sync apply lands directly in the DB, bypassing AppState
-        // entirely — the cache warmed above is now stale relative to the DB.
+        // A peer sync apply lands directly in the DB, bypassing AppState.
         use presenter_persistence::entities::presentation as presentation_entity;
         use sea_orm::EntityTrait;
         let row = presentation_entity::Entity::find_by_id(presentation.id.to_string())
@@ -813,8 +763,7 @@ mod tests {
             .await
             .unwrap();
 
-        // The edit op must build on the FRESH (synced) content, never the
-        // stale cached "Original" snapshot.
+        // The edit builds on the synced content, never on "Original".
         let result = state
             .insert_blank_slide(presentation.id, None)
             .await

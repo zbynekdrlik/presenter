@@ -1,5 +1,4 @@
-//! API-driven stage state, presentation cache, and group-color resolution for
-//! [`AppState`].
+//! API-driven stage state and group-color resolution for [`AppState`].
 //!
 //! Extracted from `state/mod.rs` (#486) to keep the central module under the
 //! file-size cap. #799 adds the optional translation lines, the `api-ambient`
@@ -9,11 +8,8 @@
 use super::AppState;
 use crate::live::LiveEvent;
 use chrono::Utc;
-use presenter_core::{
-    Presentation, StageDisplayLayout, StageDisplaySlide, StageDisplaySnapshot, TimersOverview,
-};
+use presenter_core::{StageDisplayLayout, StageDisplaySlide, StageDisplaySnapshot, TimersOverview};
 use std::collections::HashMap;
-use std::sync::Arc;
 
 /// External API-driven stage state (`PUT /api/stage`). All fields default to
 /// empty strings when missing. The translation lines (#799) are optional, so
@@ -212,15 +208,5 @@ impl AppState {
             group,
             group_color,
         })
-    }
-
-    pub(super) async fn cache_presentation_ref(&self, presentation: &Presentation) {
-        let mut guard = self.caches.presentation.write().await;
-        guard.insert(presentation.id, Arc::new(presentation.clone()));
-    }
-
-    pub(super) async fn cache_presentation_value(&self, presentation: Presentation) {
-        let mut guard = self.caches.presentation.write().await;
-        guard.insert(presentation.id, Arc::new(presentation));
     }
 }

@@ -179,8 +179,7 @@ pub struct AbleSetStatusSnapshot {
     /// until the first resolve call after startup.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub recent_attempts: Vec<AbleSetResolutionAttempt>,
-    /// Per-number AbleSet<->Presenter title disagreements not currently
-    /// acknowledged by the operator (#601). Recomputed on every library
+    /// Per-number AbleSet<->Presenter title disagreements (#601). Recomputed on every library
     /// cache rebuild — see `presenter-server`'s `state::ableset_mismatch`.
     /// Empty means the two sides' numbering is aligned; this NEVER blocks
     /// resolution/projection, it is a pre-service checklist only.
@@ -198,7 +197,7 @@ pub struct AbleSetStatusSnapshot {
 /// One AbleSet<->Presenter numbering disagreement for `GET
 /// /integrations/ableset/status` (#601). `ableset_title`/`presenter_title`
 /// is empty when the number is missing on that side entirely (a structural
-/// gap, always reported, never acknowledgeable).
+/// gap).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AbleSetTitleMismatch {

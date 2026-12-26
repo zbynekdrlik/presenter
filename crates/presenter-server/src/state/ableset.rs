@@ -7,7 +7,6 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::Ordering;
 use tracing::{info, warn};
 
-use super::ableset_ack::AckMap;
 use super::stage::StageResolution;
 use super::AppState;
 use crate::ableset::{AbleSetStatusSnapshot, StageSongNames};
@@ -83,33 +82,6 @@ pub(crate) struct AbleSetLibraryCache {
     /// recent successful rebuild (#601). Cleared alongside `entries` on
     /// invalidation — see `install_if_current` and the invalidate methods.
     pub(crate) mismatches: Vec<AbleSetTitleMismatch>,
-    /// `prefix -> full presentation name` from the most recent successful
-    /// rebuild (#655 F5c/F8) — lets an ack/unack recompute the mismatch
-    /// report WITHOUT a full DB rescan, and lets `refresh_ableset_cache`
-    /// avoid re-fetching it. Cleared alongside `entries` on invalidation.
-    pub(crate) presenter_titles: HashMap<String, String>,
-    /// Mirror of the persisted AbleSet mismatch-acknowledgement store (#655
-    /// F8) — updated ONLY by `acknowledge_ableset_mismatch` /
-    /// `unacknowledge_ableset_mismatch` / the F9b prune, never reloaded from
-    /// the DB inside a normal `refresh_ableset_cache` rebuild. This is what
-    /// narrows the #639 CAS window down to the one remaining unavoidable DB
-    /// fetch (the library summaries). Survives `invalidate`/
-    /// `invalidate_entries` — an ack is keyed on song NUMBER, not on which
-    /// library is currently tracked.
-    pub(crate) acks: AckMap,
-    /// Whether `acks` has been primed from the persisted store yet (#655 F8
-    /// deviation 4). The mirror above starts empty via `#[derive(Default)]`
-    /// on every process boot and is otherwise only ever written by
-    /// `acknowledge_ableset_mismatch` / `unacknowledge_ableset_mismatch` — so
-    /// without this flag, a freshly restarted process would silence NO
-    /// mismatch until an operator happened to touch an ack, re-reporting
-    /// every already-acknowledged mismatch after every restart.
-    /// `ensure_ableset_acks_loaded` (`ableset_ack.rs`) consults this to load
-    /// the mirror from `app_settings` exactly ONCE per process lifetime.
-    /// Survives `invalidate`/`invalidate_entries` for the same reason `acks`
-    /// itself does — an ack is keyed on song NUMBER, not on which library is
-    /// currently tracked.
-    pub(crate) acks_initialized: bool,
     /// Timestamp of the last rebuild attempt that produced ZERO entries
     /// (#655 F5a) — consulted by `ensure_ableset_cache`'s `entries.is_empty()`
     /// retry escape hatch so a persistently broken configuration (e.g. a
@@ -126,7 +98,6 @@ impl AbleSetLibraryCache {
         self.last_updated = None;
         self.last_error = None;
         self.mismatches.clear();
-        self.presenter_titles.clear();
         self.last_failed_rebuild_attempt = None;
         self.generation = self.generation.wrapping_add(1);
     }
@@ -140,7 +111,6 @@ impl AbleSetLibraryCache {
     pub(crate) fn invalidate_entries(&mut self) {
         self.entries.clear();
         self.mismatches.clear();
-        self.presenter_titles.clear();
         self.last_failed_rebuild_attempt = None;
         self.generation = self.generation.wrapping_add(1);
     }
@@ -178,17 +148,6 @@ impl AbleSetLibraryCache {
         &self.mismatches
     }
 
-    /// Read-only view of the `prefix -> title` map from the last successful
-    /// rebuild (#655 F5c).
-    pub(crate) fn presenter_titles(&self) -> &HashMap<String, String> {
-        &self.presenter_titles
-    }
-
-    /// Read-only view of the cached acknowledgement-store mirror (#655 F8).
-    pub(crate) fn acks(&self) -> &AckMap {
-        &self.acks
-    }
-
     /// Current generation counter (#639) — captured by a refresh BEFORE its
     /// async DB fetch, so its eventual install can detect a concurrent
     /// invalidate.
@@ -221,7 +180,6 @@ impl AbleSetLibraryCache {
         entries: HashMap<String, PresentationId>,
         error: Option<String>,
         mismatches: Vec<AbleSetTitleMismatch>,
-        presenter_titles: HashMap<String, String>,
     ) -> bool {
         if self.generation != expected_generation {
             return false;
@@ -232,7 +190,6 @@ impl AbleSetLibraryCache {
         self.last_updated = Some(Utc::now());
         self.last_error = error;
         self.mismatches = mismatches;
-        self.presenter_titles = presenter_titles;
         true
     }
 
@@ -558,24 +515,11 @@ impl AppState {
         &self,
         settings: &AbleSetStatusSnapshot,
     ) -> anyhow::Result<bool> {
-        // #655 F8: read the bridge-side setlist BEFORE capturing the
-        // generation — a cheap in-memory read (no DB) — and snapshot the
-        // cached ack mirror under the SAME lock acquisition as the
-        // generation capture. Together this shrinks the #639 CAS window
-        // down to just the one remaining unavoidable DB fetch below
-        // (`list_library_summaries`) instead of also spanning an ack-store
-        // DB read that used to happen after the capture.
+        // #655 F8: the bridge-side setlist (in memory) is read BEFORE the
+        // generation is captured, so the #639 CAS window spans only the one
+        // DB fetch below (`list_library_summaries`).
         let ableset_songs = self.ableset_bridge.setlist_song_titles().await;
-        // #655 F8 deviation 4: prime the ack mirror from the persisted store
-        // on its FIRST use this process — a no-op after the first call (see
-        // `ensure_ableset_acks_loaded`). Without this, a freshly restarted
-        // process reads the still-empty `#[derive(Default)]` mirror below and
-        // reports every already-acknowledged mismatch as brand new.
-        self.ensure_ableset_acks_loaded().await;
-        let (expected_generation, acks) = {
-            let cache = self.caches.ableset.read().await;
-            (cache.generation(), cache.acks().clone())
-        };
+        let expected_generation = self.caches.ableset.read().await.generation();
 
         let (entries, presenter_titles, error) = self
             .resolve_ableset_library_entries(&settings.library_name, settings.song_prefix_length)
@@ -597,17 +541,8 @@ impl AppState {
                 &presenter_titles,
                 &ableset_songs,
                 settings.song_prefix_length,
-                &acks,
             )
         };
-
-        if !short_circuited {
-            // #655 F9b: prune acks no longer present on EITHER side — only
-            // valid when a real comparison ran (never on the short-circuit
-            // above, where "absent" carries no information about anything).
-            self.prune_stale_ableset_acks(&presenter_titles, &ableset_songs)
-                .await;
-        }
 
         let entries_found = entries.len();
         let mut cache = self.caches.ableset.write().await;
@@ -618,7 +553,6 @@ impl AppState {
             entries,
             error,
             mismatches,
-            presenter_titles,
         );
         if entries_found == 0 {
             // #655 F5a: anchor for the `ensure_ableset_cache` retry cooldown.
@@ -843,7 +777,6 @@ mod cache_tests {
             HashMap::from([("001".to_string(), PresentationId::new())]),
             None,
             Vec::new(),
-            HashMap::new(),
         );
 
         assert!(
@@ -870,7 +803,6 @@ mod cache_tests {
             HashMap::from([("001".to_string(), id)]),
             None,
             Vec::new(),
-            HashMap::new(),
         );
 
         assert!(
