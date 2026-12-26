@@ -11,7 +11,7 @@ use axum::Router;
 use axum_server::accept::{TcpConfigAcceptor, TcpKeepaliveConfig, TcpSocketConfig};
 use axum_server::tls_rustls::{RustlsAcceptor, RustlsConfig};
 
-use super::cert::{server_config, CertSlot};
+use super::cert::CertSlot;
 use super::proxy::{log_refused, PeerAcceptor, ProxyProtocol};
 use super::status::HttpsStatus;
 use super::{guard, LOG_TARGET};
@@ -69,7 +69,7 @@ impl Listener {
     }
 
     async fn serve_once(&self, failures: &mut u64) -> io::Result<()> {
-        let tls = server_config(Arc::clone(&self.slot)).map_err(io::Error::other)?;
+        let tls = wstack_https::config(self.slot.clone()).map_err(io::Error::other)?;
         let socket = (self.open)()?;
         let addr = socket.local_addr()?;
         let tcp = TcpSocketConfig::new().nodelay(true).keepalive(
@@ -78,7 +78,7 @@ impl Listener {
                 .interval(KEEPALIVE_INTERVAL)
                 .retries(KEEPALIVE_PROBES),
         );
-        let tls = RustlsAcceptor::new(RustlsConfig::from_config(tls))
+        let tls = RustlsAcceptor::new(RustlsConfig::from_config(Arc::new(tls)))
             .acceptor(TcpConfigAcceptor::new(tcp));
         let refused = Arc::default();
         let acceptor = PeerAcceptor {

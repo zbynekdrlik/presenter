@@ -122,4 +122,5 @@ allow-registry = ["https://github.com/rust-lang/crates.io-index"]
 allow-git = [
     "https://github.com/zbynekdrlik/dstack",
     "https://github.com/zbynekdrlik/dsync",
+    "https://github.com/zbynekdrlik/wstack",
 ]

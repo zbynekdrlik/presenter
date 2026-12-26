@@ -85,7 +85,6 @@ devices at church use ONLY the server's own HTTPS, so it must keep working.
 
 **While the router entry exists, never:**
 
-- switch to the staging CA (no device trusts its certificates),
 - change the name or the port,
 - delete the `*_TLS_NAME` variable, `tls.env` or the `tls` folder,
 - deploy a version older than #1011 (it does not listen on 443),
@@ -100,18 +99,9 @@ router's. Pass the real values when you run them; never commit them.
 
 ### The DNS token
 
-Production uses the **direct** challenge: the server writes the TXT record
-`_acme-challenge.NAME` in the zone of NAME. The token has Zone Read and DNS Edit on
-that one zone, so it could change every record there. The code only adds that TXT
-record and only removes records with that exact name, the type TXT and this site's
-own marker (the comment); it never updates a record. Tests pin this. The marker
-holds the name and the host, so SNV and PP (or two hosts given the same name by
-mistake) never remove each other's records.
-
-The server also supports a delegated challenge (`_acme-challenge.NAME` is a public
-CNAME into another zone that the token can edit). It needs a separate zone, which
-we do not have. It has no setting: the server follows the public CNAME if there is
-one. Never create a CNAME at that name by accident.
+The server writes the TXT record `_acme-challenge.NAME` in the zone of NAME. The
+token has Zone Read and DNS Edit on that one zone, so it could change every record
+there. The code (`wstack-https`) only adds that TXT record and only removes its own.
 
 The GitHub secret is `PRESENTER_ACME_DNS_TOKEN`. While no `*_TLS_NAME` variable is
 set, a deploy sends the token to no host. **airuleset owns the token.**
@@ -119,11 +109,10 @@ set, a deploy sends the token to no host. **airuleset owns the token.**
 - **Rotate:** airuleset makes a new token with the same permissions, checks it at
   Cloudflare and replaces the secret. Deploy SNV. PP gets it with its next
   release, or by hand (see PP below). Revoke the old token only when every site
-  that uses it has the new one. `renewal.hasToken` on `/healthz` only says that
-  there is a token; it is first used for the next certificate.
+  that uses it has the new one. It is first used for the next certificate.
 - **It may have leaked:** airuleset revokes it at once and looks through the zone's
   audit log for changes. The sites go on serving their certificates. Only the next
-  renewal fails (`renewal.lastError`), so there is time until the certificate's
+  renewal fails (`certificateProblem`), so there is time until the certificate's
   end. Then do the steps of "Rotate".
 - **Take it off the hosts:** delete the secret and deploy (`tls.env` is written
   without it), or delete its line in `/etc/presenter/tls.env` and restart the
@@ -145,16 +134,13 @@ set, a deploy sends the token to no host. **airuleset owns the token.**
    count.) With HSTS a browser allows no exception for a bad certificate, and it
    remembers that after the header is gone. If there is one, stop and ask the
    zone's owner. Look in the HSTS settings of the zone as well.
-3. **Trial with the staging CA.** Set the variables `SNV_TLS_NAME` = NAME and
-   `SNV_ACME_DIRECTORY` = `https://acme-staging-v02.api.letsencrypt.org/directory`,
-   then deploy. Within a few minutes `curl -s http://LAN_IP/healthz` must show
-   `"https": {"state": "serving", "ok": true, …}` with a `root` that is NOT
-   `ISRG Root X1`. Otherwise `problem` says what is wrong. Browsers do not trust
-   this certificate; it only proves the token, the DNS part and port 443.
-4. **The real certificate.** Delete the variable `SNV_ACME_DIRECTORY` and deploy
-   again. `/healthz` must show `"state": "serving"`, `"ok": true` and
-   `"root": "ISRG Root X1"`. Stop at `chainNotTrusted`: the old iPad would not be
-   able to open the app.
+3. **The certificate.** Set the variable `SNV_TLS_NAME` = NAME and deploy. Within a
+   few minutes `curl -s http://LAN_IP/healthz` must show
+   `"https": {"state": "serving", "ok": true, …}`. Otherwise `problem` says what is
+   wrong. Stop when it says that old devices do not trust the certificate: the old
+   iPad would not be able to open the app.
+4. **Look at the chain** from another machine: `openssl s_client -connect LAN_IP:443
+   -servername NAME -showcerts` ends with a certificate issued by `ISRG Root X1`.
 5. **Prove it before any router change**, from another machine on the church LAN:
 
    ```bash
@@ -208,8 +194,8 @@ PP is deployed only by a published release, so a changed variable or secret does
 nothing there until the next one.
 
 - **Activation:** set `PP_TLS_NAME` before a release that the owner wants anyway
-  (never make a release just for this). Then do steps 1, 2 and 4 to 9 with PP's
-  own name, address, router and variables. SNV has already done the staging trial.
+  (never make a release just for this). Then do steps 1 to 9 with PP's
+  own name, address, router and variables.
 - **A change between releases** (a new token, for example) is made by hand. Edit
   the line in place, so that the token is never in a command or the shell history:
 
@@ -231,20 +217,12 @@ everything that is wrong, and `state` the worst of it:
 
 | State | Meaning | What to do |
 | --- | --- | --- |
-| `taskFailed` | One of the two tasks stopped in the last 24 h; it starts again by itself. | Read the journal; it is a bug. |
+| `taskFailed` | The listener stopped in the last 24 h; it starts again by itself. | Read the journal; it is a bug. |
 | `misconfigured` | A setting cannot be used; local HTTPS is off. | Correct the setting. |
-| `noCertificate` | There is none yet, or the file cannot be used. | `problem`, `storeError`. |
-| `notListening` | Port 443 is taken or cannot be opened; tried again every minute. | Find the other program. |
+| `noCertificate` | There is none yet, or the file cannot be used. | `problem`. |
+| `notListening` | The port is taken or cannot be opened; tried again every minute. | Find the other program. |
 | `certificateNotValid` | It has expired, or the server's clock is wrong. | The clock; else the rollback, now. |
-| `certificateExpiring` | It was due and has not been renewed. | `problem` says why. Repair it, or do the rollback before it ends. |
-| `chainNotTrusted` | The served chain does not lead to ISRG Root X1. | iOS 12.5 cannot open the app: the rollback. |
-| `renewalHeld` | A new certificate is held back; the old one is still served. | See below. |
-
-`certificateExpiring` starts an eighteenth of the lifetime after the renewal was
-due. With 90 days that is normally 25 days before the end, and never less than 10.
-The server logs one ERROR a day for it, and one for an untrusted or held chain.
-
-**A file problem** (`storeError`) also makes `ok` false, but not the state.
+| `certificateProblem` | It works, but there is no newer one, or old devices do not trust it. | `problem` says which, see below. |
 
 **Who is told:** nobody, on purpose (owner ruling 1.12.2026, airuleset#1414). Our
 web UIs run unattended, the same way as fohmixer: the server renews its own
@@ -252,69 +230,29 @@ certificate, and its state is on `/healthz` and in the journal. There is no
 external probe, alarm, ticket or message. Anyone who looks at the server sees
 `https` on `/healthz`.
 
-**Release builds and crashes:** a panic in the certificate task or the HTTPS
-listener task ends only that task (#1011): the journal has an ERROR from
-`presenter::panic` and one from `presenter::https` (`a task of the local HTTPS
-stopped (port 80 is not affected)`), `/healthz` shows `https.state` `taskFailed`
-for a day, and the task starts again after 1 min, doubling up to 1 h. A panic
-anywhere else (also in a single HTTPS connection) still ends the whole server,
-port 80 too, and systemd starts it again. What is known to make the ACME library
-panic is refused before it gets there. A wait is stored before every question to
-the CA, so a crash cannot repeat at once. After a crash in the middle of an order,
-the journal has `the process ended during the last certificate attempt`, and
-`renewal.lastError` says `the attempt was interrupted`. A restart at that moment
-looks the same.
+**Release builds and crashes:** a panic in the listener task or on the certificate's
+thread ends only that attempt (#1011, #1138): the journal has an ERROR from
+`presenter::panic`, and it starts again. A panic anywhere else (also in a single
+HTTPS connection) still ends the whole server, port 80 too, and systemd starts it
+again.
 
-**A held certificate** (`renewalHeld`): Let's Encrypt sent a chain that iOS 12.5
-would not trust (no way to ISRG Root X1). The server goes on serving the old
-certificate, keeps the new one in `held.pem` and asks the CA again once a week.
+**`certificateProblem`** has one of these texts:
 
-- If no good chain comes, the held one is served **one hour before the old one
-  ends**: an expired certificate would fail on every device, the new one fails
-  only on old ones. `/healthz` then says `chainNotTrusted`. It is served from
-  memory only: `certificate.pem` keeps the trusted one, and if the clock was wrong
-  (ahead), the trusted one is served again as soon as the clock is right. A clock
-  BEHIND never swaps: the trusted one stays served. Both are also ordered again
-  every week.
-- So the old iPad has until then. Replace it or do the rollback before that hour.
-- When no device needs X1 any more, the held one can be used at once: stop the
-  service, rename `held.pem` to `certificate.pem` and start it. The state is then
-  `chainNotTrusted` until the code no longer asks for X1.
-- With no valid trusted certificate to keep (the first one, or a broken file), a
-  new one is served at once, also with `chainNotTrusted`.
-- The staging CA and a test CA on the same machine are not checked. Their files
-  are in folders of their own and are never used for production.
+- *why there is no newer certificate* (the token, Cloudflare, Let's Encrypt). It is
+  tried again after 1 minute, twice as long after each failure, up to 6 hours. A
+  renewal is due a third of the lifetime before the end, or when Let's Encrypt
+  says, so there is time to repair it.
+- *a new certificate waits until this one ends, because of old devices*: Let's
+  Encrypt sent a chain that iOS 12.5 would not trust (no way to ISRG Root X1). The
+  old one is served until one hour before its end, and another one is asked for
+  every week. The old iPad has until then: replace it or do the rollback.
+- *old devices do not trust the certificate*: the served one is such a certificate.
+  iOS 12.5 cannot open the app: the rollback.
 
-**Trying again sooner:** the waits between attempts are deliberate (Let's Encrypt's
-limits) and survive a restart. Once the cause is fixed, stop the service, delete
-`attempts.json` in the folder of the CA and the name
-(`/opt/presenter/tls/acme-v02.api.letsencrypt.org/NAME/`) and start it. Do this once
-per fix: five failed checks in an hour, or five certificates in a week, block the
-name for that long.
-
-**The ACME account:** one that cannot be used any more (a broken file or key,
-unknown to the CA, deactivated) is put aside as `account.json.refused`, and the
-next attempt makes a new one, at most once in 24 h. If `renewal.lastError` says
-that another one was put aside in the last 24 h, find the cause first (the disk?
-somebody else's change?). Then stop the service, rename `account.json` and start
-it; Let's Encrypt allows 10 new accounts per address in 3 hours. A **revoked**
-account is never replaced: that was the CA's decision, so ask Let's Encrypt.
-
-**Restoring the files from a backup** (`sudo cp` alone leaves the wrong owner and
-mode; the server would still use a readable file, but it would show the problem):
-
-```bash
-OWNER=$(systemctl show -p User --value presenter)
-CA=/opt/presenter/tls/acme-v02.api.letsencrypt.org
-sudo systemctl stop presenter
-sudo install -d -o "$OWNER" -g "$OWNER" -m 0700 /opt/presenter/tls "$CA" "$CA/NAME"
-sudo install -o "$OWNER" -g "$OWNER" -m 0600 BACKUP/certificate.pem BACKUP/account.json "$CA/NAME/"
-sudo systemctl start presenter
-curl -s http://localhost/healthz        # "storeError": null
-```
-
-Do not restore `attempts.json` or `renewal-info.json`: old waits are worse than
-none. If the current ones are still there, leave them.
+**Restoring the files from a backup:** stop the service, copy the folder
+`/opt/presenter/tls/NAME/` back with the service's user as the owner and mode 0600
+for the files, and start it. Without the files the server only asks for a new
+certificate (Let's Encrypt gives five a week for one name).
 
 ### Rollback
 
@@ -347,11 +285,13 @@ answer, the public name leads church devices to port 443.
    curl -s http://localhost/healthz      # no "https" key any more
    ```
 6. The files in `/opt/presenter/tls/` may stay; a later activation uses the
-   certificate while it is valid. If `certificate.pem` (it holds the key) may have
+   certificate while it is valid. If `certificate.sealed` (it holds the key) may have
    leaked, also remove the folder; the next activation gets a new key. For the
    token see "The DNS token".
 
-Before going back to a version older than #1011, do steps 1 to 5.
+Before going back to a version older than #1011, do steps 1 to 5. Presenter 1.1 and
+older use their own folder (`tls/acme-v02.api.letsencrypt.org/NAME/`), which stays
+there: they serve that certificate while it is valid and renew it themselves.
 
 ## Troubleshooting
 

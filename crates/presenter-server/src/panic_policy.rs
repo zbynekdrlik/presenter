@@ -3,9 +3,11 @@
 //! Release builds unwind (`.cargo/config.toml`), but only so that a panic in
 //! a CONTAINED task can be caught: [`install`]'s hook logs every panic as an
 //! ERROR, then
-//! - inside [`contained`] (today: the two supervised HTTPS tasks,
+//! - inside [`contained`] (today: the supervised HTTPS listener,
 //!   `https::supervise`) lets it unwind into that task's `JoinHandle`, whose
 //!   supervisor shows it on `/healthz` and starts the task again;
+//! - on the thread [`CERTIFICATE_THREAD`] lets it unwind too: `wstack-https`
+//!   catches it there and says so on `/healthz` (#1138);
 //! - anywhere else ends the process with `abort`, as `panic = "abort"` did:
 //!   systemd starts the server again. No other task can die silently.
 //!
@@ -20,6 +22,9 @@ use std::future::Future;
 use std::panic::PanicHookInfo;
 
 const LOG_TARGET: &str = "presenter::panic";
+
+/// The name `wstack_https::keep` gives its thread.
+const CERTIFICATE_THREAD: &str = "https";
 
 tokio::task_local! {
     /// Set while a contained task is polled.
@@ -40,7 +45,7 @@ pub fn install() {
             // The text may hold a secret: the supervisor logs it redacted.
             tracing::error!(
                 target: LOG_TARGET, %place, thread,
-                "a panic in a contained task: only that task stops, its supervisor restarts it"
+                "a contained panic: only its task stops, and whoever runs it goes on"
             );
             return;
         }
@@ -60,7 +65,7 @@ pub(crate) fn contained<F: Future>(future: F) -> impl Future<Output = F::Output>
 }
 
 fn is_contained() -> bool {
-    CONTAINED.try_with(|()| ()).is_ok()
+    CONTAINED.try_with(|()| ()).is_ok() || std::thread::current().name() == Some(CERTIFICATE_THREAD)
 }
 
 fn panic_text<'a>(info: &'a PanicHookInfo<'_>) -> &'a str {
@@ -102,7 +107,7 @@ pub(crate) mod child {
             .init();
     }
 
-    /// Wait the way a real task does before it panics (instant-acme: after
+    /// Wait the way a real task does before it panics (after
     /// network awaits, maybe on another worker thread).
     pub(crate) async fn after_awaits() {
         tokio::time::sleep(std::time::Duration::from_millis(20)).await;
@@ -120,6 +125,8 @@ mod tests {
         "panic_policy::tests::a_panic_outside_a_contained_task_still_ends_the_server";
     const INSIDE: &str =
         "panic_policy::tests::a_panic_inside_a_contained_task_reaches_its_join_handle";
+    const KEEPER: &str =
+        "panic_policy::tests::a_panic_on_the_certificate_thread_does_not_end_the_server";
     const NESTED: &str = "panic_policy::tests::a_task_spawned_by_a_contained_task_is_not_contained";
 
     /// `panic = …` of the `[profile.release]` section of a cargo config.
@@ -200,6 +207,41 @@ mod tests {
             stdout.contains("presenter::panic"),
             "an ERROR line: {stdout}"
         );
+    }
+
+    /// `wstack_https::keep` catches its own panics on a thread of its own; the
+    /// name is read from the real part, so a new version cannot change it.
+    #[tokio::test]
+    async fn a_panic_on_the_certificate_thread_does_not_end_the_server() {
+        if child::is_child(KEEPER) {
+            child::log_to_stdout();
+            install();
+            let dir = tempfile::tempdir().expect("dir");
+            let store = wstack_https::Store::new(dir.path());
+            let (tell, mut told) = tokio::sync::mpsc::unbounded_channel();
+            let kept = wstack_https::keep(
+                "app.example.org".into(),
+                "presenter",
+                "nobody can be asked".into(),
+                store,
+                move |https| {
+                    if https.error.is_some() {
+                        let _ = tell.send(());
+                        panic!("a bug on the certificate thread");
+                    }
+                },
+            );
+            told.recv().await;
+            tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+            drop(kept);
+            println!("SURVIVED");
+            return;
+        }
+        let out = child::run(KEEPER);
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        assert!(out.status.success(), "{:?}\n{stdout}", out.status);
+        assert!(stdout.contains("SURVIVED"), "{stdout}");
+        assert!(stdout.contains("a contained panic"), "{stdout}");
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

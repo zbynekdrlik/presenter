@@ -166,7 +166,6 @@ jobs:
       dante_name: presenter-listen-snv
       # #1011: local HTTPS on 443, off while the repository variable SNV_TLS_NAME is unset.
       tls_name: ${{ vars.SNV_TLS_NAME }}
-      acme_directory: ${{ vars.SNV_ACME_DIRECTORY }}
       # #1078: behind dcontroller's SNI proxy on 443 (127.0.0.1:4443 + PROXY v2); all three
       # unset = presenter itself on 443 as before. Set together, coordinated with dcontroller.
       tls_port: ${{ vars.SNV_TLS_PORT }}

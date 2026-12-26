@@ -1,11 +1,6 @@
-//! Test doubles of the external services (#1011): a certificate authority that
-//! signs real certificates, a TLS client that trusts only it, and (in the
-//! sub-modules) public DNS, the Cloudflare API and an ACME server. Everything
-//! is on loopback; no test reaches the real services.
-
-pub(super) mod fake_ca;
-pub(super) mod fake_cloudflare;
-pub(super) mod fake_dns;
+//! Test doubles of local HTTPS (#1011): a certificate authority that signs real
+//! certificates and a TLS client that trusts only it. No test reaches the real
+//! services.
 
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -26,16 +21,6 @@ pub(super) fn now() -> i64 {
 
 fn at(unix: i64) -> time::OffsetDateTime {
     time::OffsetDateTime::from_unix_timestamp(unix).expect("a time")
-}
-
-/// Serve `app` on a free loopback port.
-async fn serve(app: axum::Router) -> SocketAddr {
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
-        .await
-        .expect("bind");
-    let addr = listener.local_addr().expect("addr");
-    tokio::spawn(async move { axum::serve(listener, app).await });
-    addr
 }
 
 pub(super) struct TestCa {
@@ -69,29 +54,6 @@ impl TestCa {
         let key = KeyPair::generate().expect("leaf key");
         let leaf = params.signed_by(&key, &self.issuer).expect("leaf");
         format!("{}{}", key.serialize_pem(), leaf.pem())
-    }
-
-    /// Sign a CSR for exactly `name`, as a CA would.
-    fn sign_csr(&self, der: &[u8], name: &str, from: i64, to: i64) -> Result<String, String> {
-        let mut csr = rcgen::CertificateSigningRequestParams::from_der(&der.into())
-            .map_err(|err| format!("bad CSR: {err}"))?;
-        let names: Vec<_> = csr
-            .params
-            .subject_alt_names
-            .iter()
-            .map(|san| match san {
-                rcgen::SanType::DnsName(dns) => dns.as_str().to_string(),
-                other => format!("{other:?}"),
-            })
-            .collect();
-        if names != [name] {
-            return Err(format!("the CSR asks for {names:?}"));
-        }
-        (csr.params.not_before, csr.params.not_after) = (at(from), at(to));
-        csr.params.use_authority_key_identifier_extension = true;
-        csr.signed_by(&self.issuer)
-            .map(|leaf| format!("{}{}", leaf.pem(), self.pem))
-            .map_err(|err| err.to_string())
     }
 }
 

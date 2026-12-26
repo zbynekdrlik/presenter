@@ -475,13 +475,10 @@ export async function startTestServer(
       process.env.PRESENTER_STUDY_PLACES_WIKIDATA_URL ?? "http://127.0.0.1:9/wikidata",
     PRESENTER_STUDY_PLACES_COMMONS_URL:
       process.env.PRESENTER_STUDY_PLACES_COMMONS_URL ?? "http://127.0.0.1:9/commons",
-    // #1011: no local HTTPS unless a spec asks for it, NEVER a DNS token, and
-    // a dead loopback as the certificate authority, so no spec ever reaches
-    // Let's Encrypt or Cloudflare.
+    // #1011: no local HTTPS unless a spec asks for it, and NEVER a DNS
+    // token: without one nothing asks Let's Encrypt or Cloudflare (#1138).
     PRESENTER_TLS_NAME: process.env.PRESENTER_TLS_NAME ?? "",
     PRESENTER_ACME_DNS_TOKEN: "",
-    PRESENTER_ACME_DIRECTORY:
-      process.env.PRESENTER_ACME_DIRECTORY ?? "http://127.0.0.1:9/directory",
     RUST_LOG:
       process.env.RUST_LOG ?? "presenter_server=info,tower_http=warn,sqlx=warn",
   };

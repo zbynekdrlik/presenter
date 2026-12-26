@@ -9,47 +9,38 @@
 //! - Only the main app's router is ever served here, behind `guard`; the guest
 //!   listener (#999) is never reachable on it.
 //!
-//! Parts: `config` (environment), `keeper` (when to ask the CA), `acme` (one
-//! attempt), `doh` + `dns01` (the challenge record), `store` (files), `cert`,
-//! `listener`, `guard`, `status`. The rules: `.claude/rules/local-https.md`.
-//! Ported in part from fohmixer (`fohmixer-hub` `acme.rs`, `cloudflare.rs`,
-//! `tls.rs`, `https.rs`).
+//! The certificate is `wstack-https`'s part (#1138): it gets, keeps and renews
+//! it on a thread of its own. Here: `config` (environment), `cert` (only our
+//! name gets it), `listener`, `proxy`, `guard`, `status`. The rules:
+//! `.claude/rules/local-https.md`.
 
-mod acme;
 mod cert;
 mod config;
-mod dns01;
-mod doh;
 mod guard;
-mod keeper;
 mod listener;
 mod proxy;
 mod status;
-mod store;
 mod supervise;
 #[cfg(test)]
 mod test_support;
 #[cfg(test)]
 mod tests;
-mod trust;
 
 use std::net::{IpAddr, SocketAddr, TcpListener};
 use std::sync::Arc;
 
 use axum::{Extension, Router};
+use tokio::sync::watch;
+use wstack_https::{Certificate, Store};
 
 pub(crate) use guard::DirectHttps;
 pub use status::HttpsStatus;
 
 use crate::state::StartupMode;
-use acme::AcmeClient;
 use cert::CertSlot;
 use config::{HttpsConfig, RawEnv};
-use keeper::Keeper;
 use listener::{Listener, Open};
-use store::Store;
 use supervise::Supervisor;
-use trust::Trust;
 
 pub(crate) const LOG_TARGET: &str = "presenter::https";
 
@@ -105,13 +96,12 @@ pub fn spawn(https: Option<Https>, ip: IpAddr, app: Router) {
     let Some(config) = config else {
         return;
     };
-    let client = client(&config);
     let addr = SocketAddr::new(config.bind.unwrap_or(ip), config.port);
     if let Some(warning) = front_warning(addr, config.proxy) {
         tracing::warn!(target: LOG_TARGET, %addr, warning);
     }
     let open = Box::new(move || TcpListener::bind(addr));
-    start(&config, open, app, status, client);
+    start(&config, open, app, status);
 }
 
 /// A bind address and PROXY setting that do not fit together (#1078).
@@ -131,78 +121,72 @@ fn front_warning(addr: SocketAddr, proxy: proxy::ProxyProtocol) -> Option<&'stat
     }
 }
 
-/// The ACME client; `None` without a DNS token (the stored certificate is
-/// still served).
-fn client(config: &HttpsConfig) -> Option<AcmeClient> {
-    let token = config.token.clone()?;
-    match acme::http_client(&config.directory) {
-        Ok(http) => {
-            let site = dns01::site_id(&config.name, &host_name());
-            let dns = dns01::Cloudflare::new(http.clone(), token, &site);
-            let doh = doh::Doh::new(http.clone());
-            Some(AcmeClient::new(config, http, Box::new(dns), doh))
-        }
-        Err(error) => {
-            tracing::error!(target: LOG_TARGET, %error, "the certificate cannot be renewed");
-            None
-        }
-    }
-}
-
-fn start(
-    config: &HttpsConfig,
-    open: Open,
-    app: Router,
-    status: HttpsStatus,
-    client: Option<AcmeClient>,
-) {
-    let slot = CertSlot::new(&config.name);
-    let supervisor = |task| Supervisor {
-        task,
-        status: status.clone(),
-        secrets: config.secrets(),
+fn start(config: &HttpsConfig, open: Open, app: Router, status: HttpsStatus) {
+    let (there, is_there) = watch::channel(false);
+    let told = status.clone();
+    let tell = move |https: wstack_https::Https| {
+        there.send_replace(https.until.is_some());
+        told.set_certificate(https.until, https.error);
     };
-    let store = Store::new(&config.dir);
-    let (keeper, listener) = (supervisor("certificate task"), supervisor("listener"));
-    let (name, secrets) = (config.name.clone(), config.secrets());
-    let trust = Trust::for_directory(&config.directory);
-    let (keeper_slot, keeper_status) = (slot.clone(), status.clone());
-    let make_keeper = move || {
-        Keeper::new(
-            &name,
-            store.clone(),
-            keeper_slot.clone(),
-            keeper_status.clone(),
-            client.clone(),
-            secrets.clone(),
-        )
-        .with_trust(trust.clone())
-        .run()
-    };
-    tokio::spawn(keeper.run(make_keeper, |_| {}));
+    let no_token = format!("{} is not set", config::TOKEN_VAR);
+    let store = store(config);
+    let kept = wstack_https::keep(config.name.clone(), "presenter", no_token, store, tell);
     let https = Arc::new(Listener {
         open,
         app,
         name: config.name.clone(),
-        slot,
+        slot: CertSlot::new(&config.name, Arc::new(kept), is_there),
         status: status.clone(),
         bind_retry: listener::BIND_RETRY,
         proxy: config.proxy,
         header_timeout: listener::HEADER_TIMEOUT,
     });
+    let supervisor = Supervisor {
+        task: "listener",
+        status: status.clone(),
+    };
     let make_listener = move || {
         let https = https.clone();
         async move { https.run().await }
     };
     let failed = move |why: &str| status.set_listening(Err(why.to_string()));
-    tokio::spawn(listener.run(make_listener, failed));
+    tokio::spawn(supervisor.run(make_listener, failed));
 }
 
-/// This machine's name, for the challenge record's marker.
-fn host_name() -> String {
-    std::fs::read_to_string("/proc/sys/kernel/hostname")
-        .map(|name| name.trim().to_string())
-        .ok()
-        .filter(|name| !name.is_empty())
-        .unwrap_or_else(|| "unknown host".to_string())
+/// The files of this name, with the token of the environment and, once, the
+/// certificate presenter 1.1 kept elsewhere (#1138): Let's Encrypt gives only a
+/// few a week. What fails is logged; the part says on its own what is missing.
+fn store(config: &HttpsConfig) -> Store {
+    let store = Store::new(&config.dir).for_old_devices();
+    let token = match &config.token {
+        Some(token) => store.keep_token(token),
+        None => store.forget_token(),
+    };
+    if let Err(error) = token {
+        tracing::error!(target: LOG_TARGET, error, "the DNS token is not kept");
+    }
+    match carry_over(config, &store) {
+        Ok(false) => {}
+        Ok(true) => {
+            tracing::info!(target: LOG_TARGET, name = %config.name, "the certificate of the old folder is used");
+        }
+        Err(error) => {
+            tracing::error!(target: LOG_TARGET, error, "the certificate of the old folder is not used");
+        }
+    }
+    store
+}
+
+/// Whether there was one to carry over. The old file stays, for a rollback.
+fn carry_over(config: &HttpsConfig, store: &Store) -> Result<bool, String> {
+    if store.certificate(&config.name)?.is_some() {
+        return Ok(false);
+    }
+    let pem = match std::fs::read_to_string(&config.old_certificate) {
+        Ok(pem) => pem,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(err) => return Err(err.to_string()),
+    };
+    store.keep_certificate(&Certificate::read(pem, &config.name)?)?;
+    Ok(true)
 }

@@ -4,13 +4,17 @@
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Mutex;
+use std::sync::{Mutex, RwLock};
 use std::time::Duration;
 
 use axum::body::Body;
 use axum::extract::ConnectInfo;
 use axum::http::Request;
 use futures_util::StreamExt;
+use rustls::pki_types::pem::PemObject;
+use rustls::pki_types::{CertificateDer, PrivateKeyDer};
+use rustls::server::{ClientHello, ResolvesServerCert};
+use rustls::sign::CertifiedKey;
 use serde_json::{json, Value};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
@@ -18,20 +22,27 @@ use tokio_rustls::client::TlsStream;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tower::ServiceExt;
 
-use super::cert::Certificate;
 use super::proxy::ProxyProtocol;
-use super::test_support::fake_ca::FakeCa;
-use super::test_support::fake_cloudflare::{FakeCloudflare, TOKEN};
-use super::test_support::fake_dns::FakeDns;
 use super::test_support::{now, served_end, TestCa, TlsClient, DAY, NAME};
 use super::*;
 use crate::access;
 use crate::router::{build_guest_router, build_router};
 use crate::state::AppState;
 
+/// The certificate as `wstack_https::keep` gives it, changed by the test.
+#[derive(Debug, Default)]
+struct Shown(RwLock<Option<Arc<CertifiedKey>>>);
+
+impl ResolvesServerCert for Shown {
+    fn resolve(&self, _: ClientHello<'_>) -> Option<Arc<CertifiedKey>> {
+        self.0.read().expect("lock").clone()
+    }
+}
+
 struct Site {
     addr: SocketAddr,
-    slot: std::sync::Arc<CertSlot>,
+    shown: Arc<Shown>,
+    there: watch::Sender<bool>,
     status: HttpsStatus,
     ca: TestCa,
     /// The same router as on port 80.
@@ -69,12 +80,13 @@ async fn waiting_site() -> Site {
 async fn site_on(addr: SocketAddr, open: Open, proxy: ProxyProtocol) -> Site {
     let status = HttpsStatus::new(NAME, addr.port());
     let plain = main_router().await.layer(Extension(status.clone()));
-    let slot = CertSlot::new(NAME);
+    let shown = Arc::<Shown>::default();
+    let (there, is_there) = watch::channel(false);
     let listener = Listener {
         open,
         app: plain.clone(),
         name: NAME.into(),
-        slot: slot.clone(),
+        slot: CertSlot::new(NAME, shown.clone(), is_there),
         status: status.clone(),
         bind_retry: Duration::from_millis(50),
         proxy,
@@ -83,7 +95,8 @@ async fn site_on(addr: SocketAddr, open: Open, proxy: ProxyProtocol) -> Site {
     tokio::spawn(async move { listener.run().await });
     Site {
         addr,
-        slot,
+        shown,
+        there,
         status,
         ca: TestCa::new(),
         plain,
@@ -102,9 +115,13 @@ impl Site {
     fn renew(&self, days: i64) -> i64 {
         let end = now() + days * DAY;
         let pem = self.ca.leaf(&[NAME], now() - 3600, end);
-        let certificate = Certificate::parse(pem, NAME).expect("leaf");
-        self.slot.set(&certificate);
-        self.status.set_certificate(certificate.info);
+        let chain = CertificateDer::pem_slice_iter(pem.as_bytes()).map(|one| one.expect("leaf"));
+        let key = PrivateKeyDer::from_pem_slice(pem.as_bytes()).expect("key");
+        let provider = rustls::crypto::ring::default_provider();
+        let key = CertifiedKey::from_der(chain.collect(), key, &provider).expect("a pair");
+        *self.shown.0.write().expect("lock") = Some(Arc::new(key));
+        self.status.set_certificate(u64::try_from(end).ok(), None);
+        self.there.send_replace(true);
         end
     }
 
@@ -402,65 +419,63 @@ async fn a_taken_port_shows_never_touches_port_80_and_is_taken_over_later() {
     assert_eq!(site.https("GET /healthz").await.0, 200);
 }
 
-fn raw(directory: &str, dir: PathBuf) -> RawEnv {
+fn raw(dir: PathBuf) -> RawEnv {
     RawEnv {
         name: Some(NAME.into()),
         dir: Some(dir.into()),
-        token: Some(TOKEN.into()),
-        directory: Some(directory.into()),
         ..RawEnv::default()
     }
 }
 
+/// #1138: the first start after the change uses the certificate that is there,
+/// so none is asked for; without a token nobody can be asked anyway.
 #[tokio::test]
-async fn from_the_settings_to_a_served_certificate_and_again_without_any_network() {
-    let dns = FakeDns::default();
-    let api = FakeCloudflare::new(&dns, &["example.org"]);
-    let (ca, directory) = FakeCa::start(&dns).await;
+async fn the_certificate_of_the_old_folder_is_served_and_carried_over_once() {
     let dir = tempfile::tempdir().expect("dir");
-    let raw_env = raw(&directory, dir.path().to_path_buf());
-    let https = Https::from_raw(StartupMode::Normal, &raw_env, "").expect("on");
-    let app = with_status(main_router().await, Some(&https));
-    let config = https.config.clone().expect("good settings");
-    let http = acme::http_client(&directory).expect("client");
-    let (follow, check) = dns.start().await;
-    let token = config.token.clone().expect("token");
-    let cloudflare = dns01::Cloudflare::at(http.clone(), &api.start().await, token, NAME);
-    let resolvers = doh::Doh::at(http.clone(), &follow, &check);
-    let waits = doh::Propagation {
-        first: Duration::ZERO,
-        every: Duration::from_millis(10),
-        looks: 3,
-    };
-    let client = AcmeClient::new(&config, http, Box::new(cloudflare), resolvers)
-        .with_waits(waits, Duration::from_secs(20));
-    let (addr, open) = reserved_port();
-    start(&config, open, app, https.status.clone(), Some(client));
-    wait_for(&https.status, "serving").await;
-    let trust = TlsClient::trusting(&ca.with(|ca| ca.test_ca.pem.clone()));
-    let first = trust.connect(addr, NAME).await.expect("a handshake");
+    let ca = TestCa::new();
+    let old = dir.path().join("acme-v02.api.letsencrypt.org").join(NAME);
+    std::fs::create_dir_all(&old).expect("folder");
+    let old = old.join("certificate.pem");
+    let mut ends = Vec::new();
+    for days in [60, 80] {
+        let pem = ca.leaf(&[NAME], now() - DAY, now() + days * DAY);
+        std::fs::write(&old, &pem).expect("write");
+        let https = Https::from_raw(StartupMode::Normal, &raw(dir.path().into()), "").expect("on");
+        let status = https.status.clone();
+        let app = with_status(main_router().await, Some(&https));
+        let (addr, open) = reserved_port();
+        let config = https.config.expect("good settings");
+        start(&config, open, app, status.clone());
+        // Not from Let's Encrypt, so an old iPad would not trust it.
+        wait_for(&status, "certificateProblem").await;
+        let problem = status.to_json(now())["problem"].to_string();
+        assert!(problem.contains("old devices do not trust"), "{problem}");
+        let client = TlsClient::trusting(&ca.pem);
+        ends.push(served_end(
+            &client.connect(addr, NAME).await.expect("a handshake"),
+        ));
+        assert_eq!(std::fs::read_to_string(&old).expect("it stays"), pem);
+    }
+    assert_eq!(ends[0], ends[1], "the second start has its own already");
+}
 
-    // Another process on the same folder, when nothing outside answers: the
-    // directory is only its folder's name here, the CA behind it is not asked.
-    let asked = ca.with(|ca| ca.requests.len());
-    let mut raw_env = raw(&directory, dir.path().to_path_buf());
-    raw_env.token = None;
-    let again = Https::from_raw(StartupMode::Normal, &raw_env, "").expect("on");
-    let status = again.status.clone();
-    let app = with_status(main_router().await, Some(&again));
-    let config = again.config.clone().expect("good settings");
-    let (addr, open) = reserved_port();
-    start(&config, open, app, status.clone(), super::client(&config));
-    wait_for(&status, "serving").await;
-    let second = trust.connect(addr, NAME).await.expect("a handshake");
-    assert_eq!(served_end(&first), served_end(&second));
-    assert_eq!(ca.with(|ca| ca.requests.len()), asked);
+#[test]
+fn the_token_is_kept_for_the_certificate_and_forgotten_without_the_setting() {
+    let dir = tempfile::tempdir().expect("dir");
+    let token = "t".repeat(40);
+    let mut raw = raw(dir.path().into());
+    for set in [Some(token), None] {
+        raw.token = set.clone();
+        let config = config::parse(&raw, "").expect("on").expect("ok");
+        let kept = store(&config).token().expect("readable");
+        assert_eq!(kept.map(|token| token.secret().to_string()), set);
+    }
 }
 
 #[tokio::test]
 async fn the_schema_probe_and_an_unset_name_start_nothing() {
     let dir = tempfile::tempdir().expect("dir");
-    let mut raw_env = raw("http://127.0.0.1:9/dir", dir.path().join("tls"));
+    let mut raw_env = raw(dir.path().join("tls"));
     let probe = Https::from_raw(StartupMode::Validate, &raw_env, "");
     assert!(probe.is_none(), "no listener, no client, no status");
     raw_env.name = None;
@@ -481,7 +496,7 @@ async fn the_schema_probe_and_an_unset_name_start_nothing() {
 
 #[tokio::test]
 async fn a_bad_setting_is_on_healthz_and_port_80_goes_on() {
-    let mut raw_env = raw("http://127.0.0.1:9/dir", "/nowhere".into());
+    let mut raw_env = raw("/nowhere".into());
     raw_env.name = Some("10.0.0.5".into());
     let https = Https::from_raw(StartupMode::Normal, &raw_env, "").expect("on");
     let app = with_status(main_router().await, Some(&https));
@@ -492,46 +507,6 @@ async fn a_bad_setting_is_on_healthz_and_port_80_goes_on() {
     assert_eq!(body["status"], "ok");
     assert_eq!(body["https"]["state"], "misconfigured");
     spawn(Some(https), IpAddr::from([127, 0, 0, 1]), app);
-}
-
-/// A DNS provider with a bug.
-struct Panics;
-
-#[async_trait::async_trait]
-impl dns01::Dns01 for Panics {
-    async fn find_zone(&self, _record: &str) -> Result<Option<dns01::Zone>, String> {
-        panic!("a bug with {TOKEN}")
-    }
-    async fn publish(&self, _: &dns01::Zone, _: &str, _: &str) -> Result<(), String> {
-        Ok(())
-    }
-    async fn remove_own(&self, _: &dns01::Zone, _: &str) -> Result<(), String> {
-        Ok(())
-    }
-}
-
-#[tokio::test]
-async fn a_task_that_panics_is_logged_shown_and_does_not_touch_the_listener() {
-    let dns = FakeDns::default();
-    let dir = tempfile::tempdir().expect("dir");
-    let raw_env = raw("http://127.0.0.1:9/dir", dir.path().to_path_buf());
-    let https = Https::from_raw(StartupMode::Normal, &raw_env, "").expect("on");
-    let config = https.config.clone().expect("good settings");
-    let http = acme::http_client(&config.directory).expect("client");
-    let (follow, check) = dns.start().await;
-    let resolvers = doh::Doh::at(http.clone(), &follow, &check);
-    let client = AcmeClient::new(&config, http, Box::new(Panics), resolvers);
-    let (_addr, open) = reserved_port();
-    let capture = crate::tracing_capture::Capture::install();
-    let app = with_status(main_router().await, Some(&https));
-    start(&config, open, app, https.status.clone(), Some(client));
-    wait_for(&https.status, "taskFailed").await;
-    let health = https.status.to_json(now());
-    let problem = health["problem"].as_str().unwrap_or("").to_string();
-    assert!(problem.contains("a bug with <hidden>"), "{problem}");
-    let logged = capture.events_with_message("stopped");
-    assert!(!logged.is_empty(), "logged as an ERROR");
-    assert!(!format!("{logged:?}").contains(TOKEN));
 }
 
 #[tokio::test]

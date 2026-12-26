@@ -535,7 +535,7 @@ class PpReleaseTest(unittest.TestCase):
     def test_local_https_is_off_unless_the_sites_variable_is_set(self) -> None:
         """#1011: SNV and PP each have their own variable; PRBA and dev have none."""
         declared = load(SITE)[True]["workflow_call"]["inputs"]
-        for name in ("tls_name", "acme_directory", "tls_port", "tls_bind", "tls_proxy_protocol"):
+        for name in ("tls_name", "tls_port", "tls_bind", "tls_proxy_protocol"):
             self.assertIs(declared[name]["required"], False)
             self.assertEqual(declared[name]["default"], "")
             self.assertNotIn(name, call_inputs("deploy-prba"))
@@ -577,13 +577,12 @@ class PpReleaseTest(unittest.TestCase):
             etc.mkdir()
             env_file.write_text("old", encoding="utf-8")
             env_file.chmod(0o644)
-            done = run({**name, **secret, "ACME_CONTACT": "admin@example.org"})
+            done = run({**name, **secret})
             self.assertEqual(done.returncode, 0, done.stderr)
             self.assertNotIn(token, done.stdout + done.stderr)
             self.assertEqual(env_file.stat().st_mode & 0o777, 0o600)
             self.assertEqual(env_file.read_text(encoding="utf-8").splitlines(), [
                 "PRESENTER_TLS_NAME=app.example.org",
-                "PRESENTER_ACME_CONTACT=admin@example.org",
                 f"PRESENTER_ACME_DNS_TOKEN={token}",
                 "# end of tls.env",
             ])
@@ -607,8 +606,7 @@ class PpReleaseTest(unittest.TestCase):
             self.assertEqual(run(name).returncode, 0)
             for bad in ({**name, "TLS_PORT": "4443\nEVIL=1"}, {**name, "TLS_BIND": "127.0.0.1 x"},
                         {**name, "TLS_PROXY_PROTOCOL": "v1"}, {**name, "TLS_PROXY_PROTOCOL": "v2\nEVIL=1"},
-                        {"TLS_NAME": "a.org\nEVIL=1"}, {**name, "ACME_DNS_TOKEN": f"{token}\nEVIL=1"},
-                        {**name, "ACME_CONTACT": "a@b.c d"}, {**name, "ACME_DIRECTORY": "https://x/\nEVIL=1"}):
+                        {"TLS_NAME": "a.org\nEVIL=1"}, {**name, "ACME_DNS_TOKEN": f"{token}\nEVIL=1"}):
                 done = run(bad)
                 self.assertEqual(done.returncode, 1, bad)
                 self.assertNotIn(token, done.stdout + done.stderr)
@@ -635,8 +633,8 @@ class PpReleaseTest(unittest.TestCase):
                 (bin_dir / tool).write_text(f"#!/bin/bash\n{body}\n", encoding="utf-8")
                 (bin_dir / tool).chmod(0o755)
             optional = {
-                "ACME_DIRECTORY": "https://ca.example.org/directory",
-                "ACME_CONTACT": "admin@example.org",
+                "TLS_PORT": "4443",
+                "TLS_BIND": "127.0.0.1",
             }
             for old_file in (None, f"PRESENTER_ACME_DNS_TOKEN={token}\n"):
                 for others in ({}, optional):
@@ -909,18 +907,16 @@ class LocalHttpsCheckTest(unittest.TestCase):
                 self.assertIn("--fail", line)
                 for unchecked in (" -k", "--insecure", "-sSk"):
                     self.assertNotIn(unchecked, line)
-            for states in (["certificateExpiring"], ["renewalHeld"], ["taskFailed"],
-                           ["taskFailed", "certificateExpiring", "renewalHeld"]):
+            for states in (["certificateProblem"], ["taskFailed"], ["taskFailed", "certificateProblem"]):
                 done = run("app.example.org", "10.0.0.5", health(states[0], states))
                 self.assertEqual(done.returncode, 0, states)
                 self.assertIn("::warning::local HTTPS works, but needs a person", done.stdout)
-            for states in (["chainNotTrusted"], ["certificateNotValid"], ["anything new"],
-                           ["certificateExpiring", "chainNotTrusted"],
-                           ["taskFailed", "renewalHeld", "notListening"]):
+            for states in (["noCertificate"], ["certificateNotValid"], ["anything new"],
+                           ["taskFailed", "notListening", "certificateProblem"]):
                 done = run("app.example.org", "10.0.0.5", health(states[0], states))
                 self.assertEqual(done.returncode, 1, states)
             # A server without the list (older than this check) does not pass.
-            old = json.dumps({"https": {"state": "certificateExpiring"}})
+            old = json.dumps({"https": {"state": "certificateProblem"}})
             self.assertEqual(run("app.example.org", "10.0.0.5", old).returncode, 1)
             done = run("app.example.org", "10.0.0.5")
             self.assertEqual(done.returncode, 1, "no valid certificate (curl exits 60)")

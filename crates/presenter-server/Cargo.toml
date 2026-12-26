@@ -78,12 +78,10 @@ rustls = { version = "0.23", default-features = false, features = ["ring", "std"
 # #1078: PROXY protocol v2 in front of the local HTTPS (dcontroller's HAProxy
 # `mode tcp` on 443). Apache-2.0, only dependency thiserror 1 (already locked).
 ppp = "2.3"
-# #1011: the ACME protocol (Let's Encrypt), over our reqwest client (its own
-# hyper client has no time-outs and pulls in a second TLS stack); rcgen = the
-# key + CSR, time + x509-parser = the renewal information (RFC 9773).
-instant-acme = { version = "0.8.5", default-features = false, features = ["ring", "rcgen", "time", "x509-parser"] }
-# #1011: a certificate's names, validity and issuer.
-x509-parser = "0.18"
+# #1138: the certificate of local HTTPS (Let's Encrypt, DNS-01 at Cloudflare,
+# renewal), the part wall-songs and dcontroller use too. Public, our own (MIT OR
+# Apache-2.0), pinned to a release tag.
+wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.8.0", features = ["serve"] }
 
 [features]
 default = []
@@ -133,10 +131,10 @@ wiremock = "0.6"
 tempfile = "3.10"
 # #915: test Access keys are generated at runtime, never committed.
 rsa = { version = "0.9", features = ["getrandom"] }
-# #1011: the fake CA signs real CSRs (rcgen) and checks every JWS (ring); the
-# TLS client of the HTTPS tests trusts only that CA and names the host by SNI.
-rcgen = { version = "0.14", default-features = false, features = ["pem", "ring", "x509-parser"] }
-ring = "0.17"
+# #1011: the certificates of the HTTPS tests (rcgen signs them, x509-parser reads
+# their end); their TLS client trusts only that CA and names the host by SNI.
+rcgen = { version = "0.14", default-features = false, features = ["pem", "ring"] }
+x509-parser = "0.18"
 time = "0.3"
 tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
 # #1011: an HTTP/2 client that skips ALPN (hyper's own h2).
