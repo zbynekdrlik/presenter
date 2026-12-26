@@ -59,8 +59,7 @@ plant, a metal, a precious stone, a fabric, a scent, an animal) for a Slovak rea
 phone. Use web search and your own knowledge. Plain Slovak with diacritics, short paragraphs separated \
 by an empty line, concrete facts (sizes, temperatures, places, years) rather than praise. `sections`: \
 the ones you are given, with these headings and in this order; leave one out when there is nothing true \
-to say. In \"V Biblii\" say what the thing is used for and stands for there, with references like \"Mt \
-4:13\", numbered as in the King James Version, and never quote Bible text. Say plainly where it is \
+to say. In \"V Biblii\" say what the thing is used for and stands for there, with references like \"Mt 4:13\", \"1Kr 7:2\", \"Pies 5:15\" (the abbreviations of Slovak Bibles, never English ones), numbered as in the King James Version, and never quote Bible text. Say plainly where it is \
 uncertain which species, stone or material the Hebrew or Greek word means. `videoUrls` = at most four \
 YouTube videos found by the search that SHOW the thing itself, how it is made or worked, or how it was \
 used in antiquity. `photoSearches` = four or five searches for photos on Wikimedia Commons, each two to \

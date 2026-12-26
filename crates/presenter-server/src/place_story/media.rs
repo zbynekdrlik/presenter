@@ -8,7 +8,7 @@
 
 use std::time::Duration;
 
-use axum::http::header::RETRY_AFTER;
+use axum::http::header::{HeaderMap, RETRY_AFTER};
 use axum::http::StatusCode;
 
 use futures_util::future::join_all;
@@ -30,6 +30,10 @@ const SEARCHED_FILES: &str = "12";
 /// Commons allows few searches at once and answers 429 with `Retry-After`
 /// (32 s on 25.12.2026). Longer than this is not waited for.
 const LONGEST_PAUSE: Duration = Duration::from_secs(60);
+/// Its overloaded search names no time (26.12.2026: busy for minutes).
+const BUSY_PAUSE: Duration = Duration::from_secs(20);
+/// How many times one article waits for a busy Commons.
+const BUSY_WAITS: u32 = 5;
 
 /// The videos that exist and may be embedded, in the AI's order.
 pub(crate) async fn check_videos(
@@ -136,6 +140,7 @@ pub(crate) async fn searched_photos(
     searches: &[String],
 ) -> Vec<ArticlePhoto> {
     let mut photos: Vec<ArticlePhoto> = Vec::new();
+    let mut waits = BUSY_WAITS;
     for search in searches {
         let wanted = format!("{search} filetype:bitmap");
         let query = [
@@ -150,7 +155,7 @@ pub(crate) async fn searched_photos(
             ("format", "json"),
             ("formatversion", "2"),
         ];
-        let Some(body) = get_json(http, commons_url, &query).await else {
+        let Some(body) = get_json(http, commons_url, &query, &mut waits).await else {
             continue;
         };
         let mut pages: Vec<&Value> = (body.pointer("/query/pages").and_then(Value::as_array))
@@ -171,33 +176,80 @@ pub(crate) async fn searched_photos(
     photos
 }
 
-/// How long a "too many requests" answer asks to wait.
-fn asked_pause(response: &reqwest::Response) -> Option<Duration> {
-    if response.status() != StatusCode::TOO_MANY_REQUESTS {
-        return None;
-    }
-    let seconds = response.headers().get(RETRY_AFTER)?.to_str().ok()?;
-    let pause = Duration::from_secs(seconds.trim().parse().ok()?);
+/// One read of a Wikimedia API.
+enum Read {
+    Answer(Value),
+    /// Refused for now: ask again after this long.
+    Busy(Duration),
+    Failed,
+}
+
+/// The pause the answer asks for; `None` when it is too long to wait for.
+fn asked_pause(headers: &HeaderMap) -> Option<Duration> {
+    let asked = headers
+        .get(RETRY_AFTER)
+        .and_then(|value| value.to_str().ok());
+    let pause = asked
+        .and_then(|seconds| seconds.trim().parse().ok())
+        .map_or(BUSY_PAUSE, Duration::from_secs);
     (pause <= LONGEST_PAUSE).then_some(pause)
 }
 
-async fn get_json(http: &reqwest::Client, url: &str, query: &[(&str, &str)]) -> Option<Value> {
-    let read = || http.get(url).query(query).timeout(READ_TIMEOUT).send();
-    let mut response = read().await;
-    if let Some(pause) = response.as_ref().ok().and_then(asked_pause) {
-        tracing::info!(target: "presenter::study::places", seconds = pause.as_secs(), "photo read asked to wait");
-        tokio::time::sleep(pause).await;
-        response = read().await;
-    }
-    match response {
-        Ok(response) if response.status().is_success() => response.json().await.ok(),
-        Ok(response) => {
-            tracing::warn!(target: "presenter::study::places", status = response.status().as_u16(), "photo read refused");
-            None
-        }
+async fn read_json(http: &reqwest::Client, url: &str, query: &[(&str, &str)]) -> Read {
+    let response = match http
+        .get(url)
+        .query(query)
+        .timeout(READ_TIMEOUT)
+        .send()
+        .await
+    {
+        Ok(response) => response,
         Err(err) => {
             tracing::warn!(target: "presenter::study::places", error = %err.without_url(), "photo read failed");
-            None
+            return Read::Failed;
+        }
+    };
+    let status = response.status();
+    let pause = asked_pause(response.headers());
+    if !status.is_success() {
+        tracing::warn!(target: "presenter::study::places", status = status.as_u16(), "photo read refused");
+        return match pause {
+            Some(pause) if status == StatusCode::TOO_MANY_REQUESTS => Read::Busy(pause),
+            _ => Read::Failed,
+        };
+    }
+    let Ok(body) = response.json::<Value>().await else {
+        tracing::warn!(target: "presenter::study::places", "photo read is not JSON");
+        return Read::Failed;
+    };
+    // MediaWiki reports its own errors with status 200.
+    let Some(code) = body.pointer("/error/code").and_then(Value::as_str) else {
+        return Read::Answer(body);
+    };
+    tracing::warn!(target: "presenter::study::places", code, "photo read answered with an error");
+    match pause {
+        Some(pause) if code.contains("too-busy") => Read::Busy(pause),
+        _ => Read::Failed,
+    }
+}
+
+/// The answer of a Wikimedia API; a busy one is asked again while `waits`
+/// (shared by the reads of one article) are left.
+async fn get_json(
+    http: &reqwest::Client,
+    url: &str,
+    query: &[(&str, &str)],
+    waits: &mut u32,
+) -> Option<Value> {
+    loop {
+        match read_json(http, url, query).await {
+            Read::Answer(body) => return Some(body),
+            Read::Busy(pause) if *waits > 0 => {
+                *waits -= 1;
+                tracing::info!(target: "presenter::study::places", seconds = pause.as_secs(), waits_left = *waits, "photo read asked to wait");
+                tokio::time::sleep(pause).await;
+            }
+            Read::Busy(_) | Read::Failed => return None,
         }
     }
 }
@@ -207,6 +259,7 @@ async fn commons_category(
     http: &reqwest::Client,
     wikidata_url: &str,
     item: &str,
+    waits: &mut u32,
 ) -> Option<String> {
     let query = [
         ("action", "wbgetentities"),
@@ -214,7 +267,7 @@ async fn commons_category(
         ("props", "claims"),
         ("format", "json"),
     ];
-    let body = get_json(http, wikidata_url, &query).await?;
+    let body = get_json(http, wikidata_url, &query, waits).await?;
     body.pointer(&format!(
         "/entities/{item}/claims/P373/0/mainsnak/datavalue/value"
     ))
@@ -229,7 +282,8 @@ pub(crate) async fn commons_photos(
     commons_url: &str,
     item: &str,
 ) -> Vec<ArticlePhoto> {
-    let Some(category) = commons_category(http, wikidata_url, item).await else {
+    let mut waits = BUSY_WAITS;
+    let Some(category) = commons_category(http, wikidata_url, item, &mut waits).await else {
         return Vec::new();
     };
     let title = format!("Category:{category}");
@@ -245,7 +299,7 @@ pub(crate) async fn commons_photos(
         ("format", "json"),
         ("formatversion", "2"),
     ];
-    let Some(body) = get_json(http, commons_url, &query).await else {
+    let Some(body) = get_json(http, commons_url, &query, &mut waits).await else {
         return Vec::new();
     };
     let pages = body

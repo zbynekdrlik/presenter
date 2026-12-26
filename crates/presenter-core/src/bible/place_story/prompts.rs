@@ -187,7 +187,7 @@ pub const ARTICLE_SYSTEM_PROMPT: &str = "You write the article of a Bible place 
 the Bible on a phone. Use web search: the model's own knowledge is welcome, and so are recent news \
 (archaeology, research, discoveries). Plain Slovak with diacritics, short paragraphs. `sections`, in \
 this order where there is something to say: \"O mieste\" (what and where), \"V Biblii\" (what \
-happens there, with references like \"Mt 4:13\", numbered as in the King James Version, never quoting Bible text), \"Dejiny a \
+happens there, with references like \"Mt 4:13\", \"1Kr 7:2\", \"Pies 5:15\" (the abbreviations of Slovak Bibles, never English ones), numbered as in the King James Version, never quoting Bible text), \"Dejiny a \
 archeológia\" (excavations, finds, identification debates), \"Dnes\" (what is there now, \
 visiting). `news` = dated recent news about the place found by the search, newest first: `date` = \
 `YYYY-MM-DD` (`YYYY-MM` or `YYYY` when the page gives less), `sourceUrl` = the URL of the page \
