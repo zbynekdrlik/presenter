@@ -29,7 +29,6 @@ uuid.workspace = true
 thiserror.workspace = true
 tokio-stream.workspace = true
 futures-util.workspace = true
-serde_with.workspace = true
 reqwest.workspace = true
 rosc = "0.10"
 include_dir = "0.7"
@@ -137,4 +136,3 @@ time = "0.3"
 tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
 # #1011: an HTTP/2 client that skips ALPN (hyper's own h2).
 h2 = "0.4"
-

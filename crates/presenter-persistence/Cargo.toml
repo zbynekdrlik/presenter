@@ -8,8 +8,6 @@ repository.workspace = true
 
 [dependencies]
 anyhow.workspace = true
-async-trait.workspace = true
-once_cell.workspace = true
 presenter-core = { path = "../presenter-core" }
 presenter-migration = { path = "../presenter-migration" }
 chrono.workspace = true
@@ -30,5 +28,3 @@ presenter-core = { path = "../presenter-core" }
 presenter-migration = { path = "../presenter-migration" }
 chrono.workspace = true
 tokio.workspace = true
-rstest = "0.19"
-
