@@ -22,6 +22,12 @@ classification and no `requiresClaudeAuth`.
 
 ## Rules
 
+- **Every paid call leaves one `presenter::ai::spend` line** (purpose, model, tokens, `cost_usd`), written in
+  `call_with_limits`: `journalctl -u presenter.service | grep presenter::ai::spend` answers "what went the
+  credit on". The OpenRouter account is shared with other projects; one key shows only its own part (#1136).
+- **When the credit runs out, look at newer and cheaper models before asking for a top-up** (owner,
+  26.12.2026): `GET https://openrouter.ai/api/v1/models` (public, prices and `structured_outputs`), compare
+  Slovak and facts on our own prompts, and let the owner choose the model.
 - **`PRESENTER_AI_{API_URL,API_KEY,MODEL}` WIN over the persisted DB `ai-settings`
   row — but ONLY on the EFFECTIVE call/status path.** The override is applied in
   `resolve_effective_settings` (`router/ai.rs`) via

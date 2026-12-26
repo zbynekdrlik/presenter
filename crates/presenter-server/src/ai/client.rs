@@ -332,6 +332,7 @@ async fn call_with_limits(
         settings.api_url.trim_end_matches('/')
     );
 
+    let purpose = purpose(response_format.as_ref());
     let request = ChatCompletionRequest {
         model: settings.model.clone(),
         messages: messages.to_vec(),
@@ -401,10 +402,21 @@ async fn call_with_limits(
         anyhow::bail!("AI API returned {status}: {body}");
     }
 
-    response
+    let answer = response
         .json::<ChatCompletionResponse>()
         .await
-        .context("failed to parse AI API response")
+        .context("failed to parse AI API response")?;
+    let usage = answer.usage.as_ref();
+    tracing::info!(
+        target: SPEND_LOG,
+        purpose,
+        model = %settings.model,
+        prompt_tokens = usage.and_then(|u| u.prompt_tokens),
+        completion_tokens = usage.and_then(|u| u.completion_tokens),
+        cost_usd = usage.and_then(|u| u.cost),
+        "AI call answered"
+    );
+    Ok(answer)
 }
 
 /// Whether the provider refused because nothing more can be paid (#1133):
@@ -415,6 +427,18 @@ fn refused_for_money(status: reqwest::StatusCode, body: &str) -> bool {
     status == reqwest::StatusCode::PAYMENT_REQUIRED
         || (status == reqwest::StatusCode::FORBIDDEN
             && (body.contains("budget") || body.contains("limit exceeded")))
+}
+
+/// Target of the one line every paid call leaves: `grep` it for the spending.
+const SPEND_LOG: &str = "presenter::ai::spend";
+
+/// What a call was for: the name of its answer's schema, else `chat`.
+fn purpose(response_format: Option<&serde_json::Value>) -> String {
+    response_format
+        .and_then(|format| format.pointer("/json_schema/name"))
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("chat")
+        .to_string()
 }
 
 /// List the model ids the proxy currently serves (#661). Used both to
@@ -1000,7 +1024,7 @@ mod tests {
     struct GlobalCapture;
     impl tracing::Subscriber for GlobalCapture {
         fn enabled(&self, metadata: &tracing::Metadata<'_>) -> bool {
-            *metadata.level() <= tracing::Level::WARN
+            *metadata.level() <= tracing::Level::WARN || metadata.target() == SPEND_LOG
         }
         fn new_span(&self, _span: &tracing::span::Attributes<'_>) -> tracing::span::Id {
             tracing::span::Id::from_u64(1)
@@ -1008,7 +1032,7 @@ mod tests {
         fn record(&self, _span: &tracing::span::Id, _values: &tracing::span::Record<'_>) {}
         fn record_follows_from(&self, _span: &tracing::span::Id, _follows: &tracing::span::Id) {}
         fn event(&self, event: &tracing::Event<'_>) {
-            if *event.metadata().level() > tracing::Level::WARN {
+            if !self.enabled(event.metadata()) {
                 return;
             }
             let sink_slot = CAPTURE_SINK
@@ -1089,6 +1113,47 @@ mod tests {
             },
             sink,
         )
+    }
+
+    // #1136: "what went the credit on" is answered from this one line.
+    #[tokio::test]
+    async fn every_paid_call_logs_its_purpose_model_and_price() {
+        let (_capture_guard, lines) = capture_logs_on_this_thread();
+        let mock_server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/chat/completions"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "choices": [{ "message": { "role": "assistant", "content": "ok" } }],
+                "usage": { "prompt_tokens": 11, "completion_tokens": 7, "cost": 0.0342 }
+            })))
+            .mount(&mock_server)
+            .await;
+        let settings = AiSettings {
+            api_url: mock_server.uri(),
+            api_key: None,
+            model: "spend/model".to_string(),
+            system_prompt_extra: None,
+        };
+        let messages = vec![serde_json::json!({"role": "user", "content": "hi"})];
+        let schema = serde_json::json!({
+            "type": "json_schema", "json_schema": { "name": "bible_person", "schema": {} }
+        });
+
+        call_chat_completions(&messages, None, &settings)
+            .await
+            .expect("chat");
+        call_chat_completions_with_options(&messages, None, &settings, Some(schema), None)
+            .await
+            .expect("structured");
+
+        let lines = lines.lock().unwrap();
+        let paid: Vec<&String> = lines.iter().filter(|l| l.contains("spend/model")).collect();
+        assert_eq!(paid.len(), 2, "{lines:?}");
+        assert!(
+            paid[0].contains("chat") && paid[0].contains("0.0342"),
+            "{paid:?}"
+        );
+        assert!(paid[1].contains("bible_person"), "{paid:?}");
     }
 
     #[tokio::test]
