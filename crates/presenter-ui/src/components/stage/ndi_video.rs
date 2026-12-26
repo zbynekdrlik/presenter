@@ -27,7 +27,7 @@ use crate::state::stage::{StageContext, StageHealthReading};
 /// Holds an active WHEP session: the peer connection AND the WHEP resource URL
 /// returned in the `Location` header on POST. The resource URL is used to
 /// DELETE the session when the component unmounts — without this, sessions
-/// accumulate inside webrtcsink (one per browser navigation), each one
+/// accumulate in the server (one per browser navigation), each one
 /// occupying an encoder + ICE state, and after enough accumulation new
 /// consumer connections start returning broken SDP answers (the consumer-
 /// drift bug surfaced via 13 accumulated sessions producing transient
@@ -783,9 +783,7 @@ fn attach_ontrack(pc: &RtcPeerConnection, video: &HtmlVideoElement) {
 
 /// POST the WHEP offer SDP. On 201 the answer comes back with a `Location`
 /// header (resolved against the page origin) and is DELETEd on cleanup so
-/// server-side sessions don't leak — after ~10 leaked sessions webrtcsink's
-/// discovery starts failing for new consumers (transient `failed to set
-/// sps/pps` errors that don't recover).
+/// server-side sessions don't leak: each one holds a consumer pipeline until its reaper ends it.
 ///
 /// Returns:
 /// - `Ok(Some((answer_sdp, resource_url)))` — 201 Created with an SDP answer,

@@ -424,7 +424,7 @@ test("stage clears Connecting overlay when activate succeeds (requires live NDI)
   const src = await created.json();
 
   // activate is allowed to take a few seconds — start_pipeline blocks until
-  // webrtcsink's video pad has negotiated caps, then publishes
+  // the pipeline has negotiated caps, then publishes
   // NdiConnectionStatus="connected" via the live hub.
   const activate = await page.request.post(
     new URL(`/integrations/video-sources/${src.id}/activate`, baseURL).toString(),
@@ -562,11 +562,9 @@ test("video keeps flowing across multiple fresh navigations (requires live NDI)"
   request,
 }) => {
   // The fragility I kept hitting: first /stage navigation worked, second
-  // gave black screen because webrtcsink's internal codec discovery state
-  // drifted between consumer reconnects. This test loads /stage three
-  // times in a row in fresh page contexts and asserts video flows on
-  // EVERY load. With the rtpgccbwe (congestion control) element registered
-  // statically via gst-plugin-rtp, webrtcsink's state stays stable.
+  // gave black screen, because the state of the fanout drifted between
+  // consumer reconnects. This test loads /stage three times in a row in
+  // fresh page contexts and asserts video flows on EVERY load.
 
   const sourcesResp = await request.get(
     new URL("/ndi/sources", baseURL).toString(),

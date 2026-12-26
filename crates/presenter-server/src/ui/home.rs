@@ -7,8 +7,6 @@
 //! (`ui-usage.md`).
 
 use axum::response::Html;
-use leptos::prelude::*;
-use reactive_graph::owner::Owner;
 
 use super::styles;
 
@@ -121,76 +119,49 @@ fn usage_script() -> String {
     )
 }
 
-fn link(surface: &Surface, class: &'static str) -> impl IntoView {
-    let (target, rel) = if surface.new_tab {
-        (Some("_blank"), Some("noopener"))
+/// One link as HTML. Every value comes from the constants above, never from a
+/// request or the database, so nothing here needs escaping.
+fn link(surface: &Surface, class: &str) -> String {
+    let Surface {
+        href, label, hint, ..
+    } = surface;
+    let role = role(href);
+    let tab = if surface.new_tab {
+        r#" target="_blank" rel="noopener""#
     } else {
-        (None, None)
+        ""
     };
-    view! {
-        <li>
-            <a class=class href=surface.href target=target rel=rel data-role=role(surface.href)>
-                <span class="home__label">{surface.label}</span>
-                <span class="home__hint">{surface.hint}</span>
-            </a>
-        </li>
-    }
+    format!(
+        r#"<li><a class="{class}" href="{href}"{tab} data-role="{role}"><span class="home__label">{label}</span><span class="home__hint">{hint}</span></a></li>"#
+    )
 }
 
-#[component]
-fn HomeDocument() -> impl IntoView {
-    view! {
-        <html lang="sk">
-            <head>
-                <meta charset="utf-8" />
-                <meta name="viewport" content="width=device-width, initial-scale=1" />
-                <title>"Presenter"</title>
-                <style>{styles::HOME}</style>
-            </head>
-            <body class="home">
-                <main class="home__container">
-                    <header class="home__header">
-                        <h1>"Presenter"</h1>
-                    </header>
-                    <section class="home__section">
-                        <h2>"Najčastejšie"</h2>
-                        <ul class="home__tiles">
-                            {MOST_USED.iter().map(|s| link(s, "home__tile")).collect_view()}
-                        </ul>
-                    </section>
-                    {SECTIONS
-                        .iter()
-                        .map(|(title, links)| {
-                            view! {
-                                <section class="home__section">
-                                    <h2>{*title}</h2>
-                                    <ul class="home__links">
-                                        {links.iter().map(|s| link(s, "home__link")).collect_view()}
-                                    </ul>
-                                </section>
-                            }
-                        })
-                        .collect_view()}
-                </main>
-                <script>{usage_script()}</script>
-            </body>
-        </html>
-    }
+fn section(title: &str, list_class: &str, link_class: &str, links: &[Surface]) -> String {
+    let links: String = links.iter().map(|s| link(s, link_class)).collect();
+    format!(
+        r#"<section class="home__section"><h2>{title}</h2><ul class="{list_class}">{links}</ul></section>"#
+    )
 }
 
-pub async fn render_home_ui() -> anyhow::Result<Html<String>> {
-    let owner = Owner::new_root(None);
-    let html = owner.with(|| view! { <HomeDocument /> }.into_view().to_html());
-    Ok(Html(format!("<!DOCTYPE html>{html}")))
+/// `GET /`.
+pub fn render_home_ui() -> Html<String> {
+    let mut sections = section("Najčastejšie", "home__tiles", "home__tile", &MOST_USED);
+    for (title, links) in SECTIONS {
+        sections.push_str(&section(title, "home__links", "home__link", links));
+    }
+    let (style, script) = (styles::HOME, usage_script());
+    Html(format!(
+        r#"<!DOCTYPE html><html lang="sk"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Presenter</title><style>{style}</style></head><body class="home"><main class="home__container"><header class="home__header"><h1>Presenter</h1></header>{sections}</main><script>{script}</script></body></html>"#
+    ))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    #[tokio::test]
-    async fn every_link_has_a_control_id_and_the_page_counts_its_presses() {
-        let html = render_home_ui().await.unwrap().0;
+    #[test]
+    fn every_link_has_a_control_id_and_the_page_counts_its_presses() {
+        let html = render_home_ui().0;
         let links = html.matches("<a ").count();
         assert!(links >= 12, "{links} links");
         assert_eq!(html.matches("data-role=\"home-").count(), links);

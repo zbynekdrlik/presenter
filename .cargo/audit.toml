@@ -8,20 +8,10 @@
 ignore = [
   "RUSTSEC-2024-0436", # paste
   "RUSTSEC-2023-0071", # rsa vulnerability (no upstream fix)
-  # proc-macro-error2 unmaintained — transitive build-time proc-macro dep of
-  # both leptos (leptos_macro / reactive_stores_macro / syn_derive) and sea-orm
-  # (sea-bae). Build-time only, not a runtime vulnerability; no upgrade path
-  # until those frameworks migrate (dependency-refresh #343). Do NOT remove —
-  # tracked separately as #367 (blocked: proc-macro-error2 still transitive).
-  # (Moved here from the CI --ignore flags, #366.)
+  # proc-macro-error2 unmaintained: build-time proc-macro dep of sea-orm
+  # (sea-bae), not a runtime vulnerability; no upgrade path until sea-orm
+  # migrates. Tracked as #367.
   "RUSTSEC-2026-0173", # proc-macro-error2 unmaintained (transitive)
-  # event-listener 5.4.1 soundness issue — StackSlot blindly implements Send/Sync
-  # for !Send tag types. Transitive dep via async-lock 3.4.2 → reactive_graph →
-  # leptos 0.7.8. INFO Unsound (not a vulnerability); we do not use the
-  # listener! macro or custom tags, so the unsafe code path is unreachable. No
-  # upgrade path until async-lock bumps its event-listener requirement
-  # (>=5.4.2 patched). Same transitive-blocked pattern as the leptos entries above.
-  "RUSTSEC-2026-0221", # event-listener StackSlot soundness (transitive via leptos)
   # rkyv 0.7.46 insufficient archive validation can cause out-of-bounds reads
   # in archives containing Rc/Arc. Optional dependency of rust_decimal 1.41.0,
   # which sea-orm 1.1.20 depends on DIRECTLY (#622 post-merge review finding
@@ -42,6 +32,6 @@ ignore = [
   # (here and deny.toml) once sqlx allows >= 0.39. Published 2026-11-09.
   "RUSTSEC-2026-0459", # libsqlite3-sys bundled SQLite WAL page-size read (pinned by sqlx)
   # chrono unmaintained (informational, no vulnerability), transitive through
-  # sea-orm / sqlx / gst-plugins; #972. Remove BOTH entries (here and deny.toml).
+  # sea-orm / sqlx; #972. Remove BOTH entries (here and deny.toml).
   "RUSTSEC-2026-0543", # chrono unmaintained (transitive)
 ]

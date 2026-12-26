@@ -1,17 +1,12 @@
-use axum::extract::State;
 use axum::http::{header, StatusCode};
 use axum::response::IntoResponse;
 use tracing::instrument;
 
-use super::AppError;
-use crate::{state::AppState, ui};
+use crate::ui;
 
 #[instrument(skip_all)]
-pub(super) async fn home(
-    State(_state): State<AppState>,
-) -> Result<axum::response::Html<String>, AppError> {
-    let html = ui::render_home_ui().await?;
-    Ok(html)
+pub(super) async fn home() -> axum::response::Html<String> {
+    ui::render_home_ui()
 }
 
 /// `/overlays/timer` → `302 /stream/timer` (#785). The timer overlay is now a
