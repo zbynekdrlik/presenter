@@ -607,22 +607,6 @@ body.stage {
 
 /* ===== Connection state indicators ===== */
 
-.stage__connection--connecting {
-    color: #fbbf24;
-}
-
-.stage__connection--connected {
-    color: #38bdf8;
-}
-
-.stage__connection--reconnecting {
-    color: #fb923c;
-}
-
-.stage__connection--disconnected {
-    color: #ef4444;
-}
-
 /* ===== NDI Fullscreen Layout ===== */
 .stage-ndi {
     position: relative;

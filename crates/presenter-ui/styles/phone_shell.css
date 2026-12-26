@@ -49,7 +49,6 @@ body.operator[data-shell="phone"] .operator__header-brand {
   flex: 0 0 auto;
 }
 body.operator[data-shell="phone"] .operator__version-badge,
-body.operator[data-shell="phone"] .operator__brand-nav,
 body.operator[data-shell="phone"] .operator__view-nav,
 body.operator[data-shell="phone"]:not([data-view="worship"]) .operator__stage-preview {
   display: none;
