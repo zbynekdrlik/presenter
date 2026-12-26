@@ -76,8 +76,8 @@ pub use stage_display::{
     API_STAGE_LAYOUT_CODE, DEFAULT_STAGE_LAYOUT_CODE,
 };
 pub use stage_readiness::{
-    judge_display, layout_shows_video, DisplayReading, DisplayVerdict, LauncherReading,
-    VideoVerdict,
+    judge_display, layout_shows_video, wants_video, DisplayReading, DisplayVerdict,
+    LauncherReading, VideoVerdict,
 };
 pub use stage_text_mode::{StageTextMode, UnknownStageTextMode};
 pub use stream::{

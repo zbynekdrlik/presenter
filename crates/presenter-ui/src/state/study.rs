@@ -19,7 +19,6 @@ pub use crate::state::study_field::{
     chapter_grid, preview_target, suggest, suggest_unresolved, ChapterGrid, FieldEnter,
     StudySuggest, StudyTarget,
 };
-use crate::state::study_people::TableId;
 pub use crate::state::study_places::{place_id, place_number};
 use crate::state::study_word::{normalize_scope, WordPlace, SCOPE_ALL};
 
@@ -902,6 +901,7 @@ mod tests {
     use super::*;
     use crate::api::bible::BibleBookDto;
     use crate::state::bible_console::versification;
+    use crate::state::study_people::TableId;
 
     fn structure(name: &str) -> Versification {
         let raw = match name {

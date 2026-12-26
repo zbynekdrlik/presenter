@@ -155,18 +155,18 @@ pub(crate) fn with_silence(
 
 /// One row of the #546 status join: the pure [`classify`] plus the #925 silence
 /// rule, over the facts `AppState::video_source_status` gathered. `pipeline`:
-/// `None` = the map was unreadable, `Some(None)` = no pipeline. `unreachable`: the
-/// streak's could-not-connect address ([`presenter_ndi::manager::unreachable_address`]).
+/// `None` = the map was unreadable, `Some(None)` = no pipeline.
 pub(crate) fn status_entry(
     row: presenter_core::VideoSource,
     pipeline: Option<Option<(&'static str, Option<String>)>>,
     discovery: Discovery<'_>,
-    unreachable: Option<String>,
+    streak: &presenter_ndi::manager::SilentStreak,
 ) -> super::integrations::VideoSourceStatusEntry {
     let fact = match &pipeline {
         Some(entry) => PipelineFact::Known(entry.as_ref().map(|(s, _)| *s)),
         None => PipelineFact::Unreadable,
     };
+    let unreachable = presenter_ndi::manager::unreachable_address(streak);
     let state = classify(row.is_active, &row.ndi_name, discovery, fact);
     let state = with_silence(state, fact, unreachable.is_some());
     super::integrations::VideoSourceStatusEntry {
@@ -176,7 +176,10 @@ pub(crate) fn status_entry(
         state: state.as_str(),
         detail: pipeline.flatten().and_then(|(_, err)| err),
         // Named only while the row says so — never next to a working state.
-        unreachable_address: unreachable.filter(|_| state == VideoSourceState::Unreachable),
+        unreachable_address: unreachable
+            .filter(|_| state == VideoSourceState::Unreachable)
+            .map(str::to_string),
+        silent_attempts: streak.attempts,
     }
 }
 

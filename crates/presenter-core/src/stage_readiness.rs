@@ -113,6 +113,11 @@ pub fn judge_display(reading: &DisplayReading<'_>) -> DisplayVerdict {
     }
 }
 
+/// This page wants the NDI picture now: it is live and on a video layout.
+pub fn wants_video(connection: &StageClientSnapshot, now: DateTime<Utc>) -> bool {
+    is_live(connection, now) && layout_shows_video(&connection.layout_code)
+}
+
 fn is_live(connection: &StageClientSnapshot, now: DateTime<Utc>) -> bool {
     connection.status == StageClientStatus::Connected
         && now.signed_duration_since(connection.last_heartbeat)
@@ -425,5 +430,16 @@ mod tests {
         ] {
             assert!(!layout_shows_video(code), "{code}");
         }
+    }
+
+    #[test]
+    fn a_page_wants_the_picture_while_it_is_live_on_a_video_layout() {
+        assert!(wants_video(&page("ndi-fullscreen", None), now()));
+        assert!(!wants_video(&page("worship-snv", None), now()));
+        let gone = StageClientSnapshot {
+            last_heartbeat: now() - Duration::seconds(HEARTBEAT_FRESH_SECS),
+            ..page("ndi-fullscreen", None)
+        };
+        assert!(!wants_video(&gone, now()), "a TV switched off");
     }
 }

@@ -9,9 +9,14 @@ use presenter_ndi::PipelineStartError;
 
 use super::AppState;
 use crate::android_stage::AndroidStageDisplayStatusSnapshot;
+use crate::failure_streak::FailureStreak;
 use crate::resolume::ResolumeConnectionSnapshot;
 use crate::state::video_source_status;
 use crate::state::video_source_status::Discovery;
+
+/// Reads of an NDI network the finder has not seen: the Settings page and
+/// dcontroller poll them (#1143).
+static NETWORK_UNSEEN: FailureStreak = FailureStreak::new();
 
 /// What the server can honestly say about every mapped NDI source right now (#546).
 ///
@@ -40,6 +45,9 @@ pub struct VideoSourceStatusEntry {
     /// #925: the address the source is on the network at but this server could not
     /// connect to — set exactly when `state` is `unreachable`.
     pub unreachable_address: Option<String>,
+    /// Silent starts in a row; `0` = the last one brought a picture, or there
+    /// was none yet (#1143).
+    pub silent_attempts: u32,
 }
 
 impl VideoSourceStatusEntry {
@@ -51,6 +59,7 @@ impl VideoSourceStatusEntry {
             state: video_source_status::VideoSourceState::Unknown.as_str(),
             detail: None,
             unreachable_address: None,
+            silent_attempts: 0,
         }
     }
 }
@@ -437,8 +446,11 @@ impl AppState {
         let discovered: Option<Vec<String>> = manager
             .discovery_snapshot()
             .map(|sources| sources.into_iter().map(|s| s.name).collect());
-        if discovered.is_none() {
+        if discovered.is_some() {
+            NETWORK_UNSEEN.recovered();
+        } else if let Some(streak) = NETWORK_UNSEEN.failed() {
             tracing::warn!(
+                streak,
                 "NDI finder has not completed a scan — reporting the network as unseen \
                  rather than empty (#546)"
             );
@@ -480,9 +492,7 @@ impl AppState {
                 // #925: the streak's "could not connect" address, when that is the
                 // diagnosis (WARN attempt reached, no address of the sender answered).
                 let streak = manager.silent_streak(&id);
-                let unreachable =
-                    presenter_ndi::manager::unreachable_address(&streak).map(str::to_string);
-                video_source_status::status_entry(row, pipeline, discovery, unreachable)
+                video_source_status::status_entry(row, pipeline, discovery, &streak)
             })
             .collect();
 
