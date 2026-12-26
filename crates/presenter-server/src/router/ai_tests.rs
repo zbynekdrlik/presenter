@@ -201,6 +201,7 @@ async fn put_ai_settings_never_touches_a_stored_custom_api_url() {
         api_key: None,
         model: "llama3".to_string(),
         system_prompt_extra: None,
+        spend: None,
     };
     state
         .repository()
@@ -485,6 +486,7 @@ async fn post_ai_chat_never_leaks_prompt_is_too_long_when_the_budget_is_exceeded
         api_key: None,
         model: "test-model".to_string(),
         system_prompt_extra: None,
+        spend: None,
     };
     state
         .repository()
@@ -582,6 +584,7 @@ async fn drive_idle_clear_scenario(
         api_key: None,
         model: "test-model".to_string(),
         system_prompt_extra: None,
+        spend: None,
     };
     state
         .repository()
@@ -690,6 +693,7 @@ async fn a_refusal_for_money_says_so_and_another_403_does_not() {
             api_key: None,
             model: "test-model".to_string(),
             system_prompt_extra: None,
+            spend: None,
         };
         let messages = vec![serde_json::json!({"role": "user", "content": "hi"})];
         let err = crate::ai::client::call_chat_completions(&messages, None, &settings)

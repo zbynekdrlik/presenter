@@ -1482,6 +1482,7 @@ mod tests {
             api_key: None,
             model: "test-model".to_string(),
             system_prompt_extra: None,
+            spend: None,
         };
         let mut conversation: Vec<ChatMessage> = Vec::new();
 

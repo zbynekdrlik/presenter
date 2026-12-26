@@ -106,6 +106,7 @@ async fn story_app(ai: &MockServer, enabled: bool) -> Router {
         api_key: Some("test-key-not-real".into()),
         model: "test/model".into(),
         system_prompt_extra: None,
+        spend: None,
     };
     let settings = serde_json::to_string(&settings).expect("json");
     let repository = state.repository();

@@ -135,6 +135,15 @@ impl AppState {
         self.bible.stories.config.enabled
     }
 
+    /// The other hall's server (`PRESENTER_SYNC_PEER_URL`).
+    pub(crate) fn sync_peer_url(&self) -> Option<String> {
+        self.bible.stories.config.peer_url.clone()
+    }
+
+    pub(crate) fn study_http(&self) -> &reqwest::Client {
+        &self.bible.stories.http
+    }
+
     /// The stored story of `key` as the sheet reads it.
     pub(crate) async fn place_story_view(&self, key: &StoryKey) -> anyhow::Result<StoryView> {
         let row = self.repository().place_story(key).await?;

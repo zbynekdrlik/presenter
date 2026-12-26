@@ -4,6 +4,9 @@ paths:
   - "crates/presenter-server/src/router/ai_env.rs"
   - "crates/presenter-server/src/ai/mod.rs"
   - "crates/presenter-server/src/ai/client.rs"
+  - "crates/presenter-server/src/ai/spend.rs"
+  - "crates/presenter-server/src/router/ai_spend.rs"
+  - "crates/presenter-ui/src/pages/settings/ai_spend.rs"
   - ".github/workflows/deploy.yml"
   - ".github/workflows/pipeline.yml"
   - ".github/workflows/release.yml"
@@ -24,7 +27,9 @@ classification and no `requiresClaudeAuth`.
 
 - **Every paid call leaves one `presenter::ai::spend` line** (purpose, model, tokens, `cost_usd`), written in
   `call_with_limits`: `journalctl -u presenter.service | grep presenter::ai::spend` answers "what went the
-  credit on". The OpenRouter account is shared with other projects; one key shows only its own part (#1136).
+  credit on". The same call is a row of `ai_calls` (#1137, `GET /ai/spend`, Settings → „Náklady AI"): the settings
+  from `resolve_effective_settings` carry the `SpendLog`, so build `AiSettings` no other way for a paid call. A new
+  structured schema name needs its Slovak word in `presenter-ui` `pages/settings/ai_spend.rs`. The OpenRouter account is shared with other projects; one key shows only its own part (#1136).
 - **When the credit runs out, look at newer and cheaper models before asking for a top-up** (owner,
   26.12.2026): `GET https://openrouter.ai/api/v1/models` (public, prices and `structured_outputs`), compare
   Slovak and facts on our own prompts, and let the owner choose the model.

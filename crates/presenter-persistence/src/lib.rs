@@ -28,13 +28,13 @@ mod repository;
 
 pub use audit::{ResolumePushAuditEntry, SettingsAuditEntry, SettingsAuditSource};
 pub use repository::{
-    sync_should_apply, AndroidStageAnnounce, BookmarkPlace, DatabaseSettings, DeletedStudyBookmark,
-    ListenTranscriptError, NeighbourVerse, NewInterpreterTip, NewSermon, NewStreamAsset,
-    NewStreamFont, NewTranscriptSentence, PlaceQuestionRow, PlaceStoryRow, PlaceStoryRowError,
-    Repository, RepositoryError, SermonItemRecord, SermonRecord, SermonSnapshot, SermonSummary,
-    SermonWrite, StrongsVerse, StudyBookmarkFolderRecord, StudyBookmarkRecord, SyncApplyOutcome,
-    SyncLibraryManifestRow, SyncManifestRow, SyncPresentation, TextTranslation, TrashedLibrary,
-    TrashedPresentation, UiUsageControl, UiUsageCount, ANNOUNCE_STALE, BOOKMARK_NOT_FOUND,
-    FOLDER_NAME_TAKEN, FOLDER_NOT_FOUND, FOLDER_ORDER_STALE, PRUNE_HORIZON, SERMON_CONFLICT,
-    SERMON_NOT_FOUND,
+    sync_should_apply, AiCall, AiSpend, AndroidStageAnnounce, BookmarkPlace, DatabaseSettings,
+    DeletedStudyBookmark, ListenTranscriptError, NeighbourVerse, NewInterpreterTip, NewSermon,
+    NewStreamAsset, NewStreamFont, NewTranscriptSentence, PlaceQuestionRow, PlaceStoryRow,
+    PlaceStoryRowError, Repository, RepositoryError, SermonItemRecord, SermonRecord,
+    SermonSnapshot, SermonSummary, SermonWrite, StrongsVerse, StudyBookmarkFolderRecord,
+    StudyBookmarkRecord, SyncApplyOutcome, SyncLibraryManifestRow, SyncManifestRow,
+    SyncPresentation, TextTranslation, TrashedLibrary, TrashedPresentation, UiUsageControl,
+    UiUsageCount, ANNOUNCE_STALE, BOOKMARK_NOT_FOUND, FOLDER_NAME_TAKEN, FOLDER_NOT_FOUND,
+    FOLDER_ORDER_STALE, PRUNE_HORIZON, SERMON_CONFLICT, SERMON_NOT_FOUND,
 };

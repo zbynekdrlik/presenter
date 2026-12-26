@@ -409,13 +409,23 @@ async fn call_with_limits(
     let usage = answer.usage.as_ref();
     tracing::info!(
         target: SPEND_LOG,
-        purpose,
+        purpose = %purpose,
         model = %settings.model,
         prompt_tokens = usage.and_then(|u| u.prompt_tokens),
         completion_tokens = usage.and_then(|u| u.completion_tokens),
         cost_usd = usage.and_then(|u| u.cost),
         "AI call answered"
     );
+    if let Some(log) = &settings.spend {
+        log.keep(super::spend::Charged {
+            purpose,
+            model: &settings.model,
+            prompt_tokens: usage.and_then(|u| u.prompt_tokens),
+            completion_tokens: usage.and_then(|u| u.completion_tokens),
+            cost_usd: usage.and_then(|u| u.cost),
+        })
+        .await;
+    }
     Ok(answer)
 }
 
@@ -501,6 +511,7 @@ mod tests {
             api_key: None,
             model: model.to_string(),
             system_prompt_extra: None,
+            spend: None,
         }
     }
 
@@ -597,6 +608,7 @@ mod tests {
             api_key: Some("sk-or-testkey".to_string()),
             model: "google/gemini-3.8-flash".to_string(),
             system_prompt_extra: None,
+            spend: None,
         };
         let models = list_models(&settings).await.expect("must succeed");
         assert!(
@@ -730,6 +742,7 @@ mod tests {
             api_key: Some("sk-or-testkey".to_string()),
             model: "google/gemini-3.8-flash".to_string(),
             system_prompt_extra: None,
+            spend: None,
         };
         let messages = vec![serde_json::json!({"role": "user", "content": "hi"})];
         call_chat_completions(&messages, None, &settings)
@@ -1133,6 +1146,7 @@ mod tests {
             api_key: None,
             model: "spend/model".to_string(),
             system_prompt_extra: None,
+            spend: None,
         };
         let messages = vec![serde_json::json!({"role": "user", "content": "hi"})];
         let schema = serde_json::json!({
@@ -1174,6 +1188,7 @@ mod tests {
             api_key: None,
             model: "test-model".to_string(),
             system_prompt_extra: None,
+            spend: None,
         };
         let messages = vec![serde_json::json!({"role": "user", "content": "hi"})];
 
@@ -1227,6 +1242,7 @@ mod tests {
             api_key: None,
             model: "test-model".to_string(),
             system_prompt_extra: None,
+            spend: None,
         };
         let messages = vec![serde_json::json!({"role": "user", "content": "hi"})];
 
@@ -1257,6 +1273,7 @@ mod tests {
             api_key: None,
             model: "test-model".to_string(),
             system_prompt_extra: None,
+            spend: None,
         };
         let messages = vec![serde_json::json!({"role": "user", "content": "hi"})];
 
@@ -1280,6 +1297,7 @@ mod tests {
             api_key: None,
             model: "test-model".to_string(),
             system_prompt_extra: None,
+            spend: None,
         };
         let messages = vec![serde_json::json!({"role": "user", "content": "hi"})];
 

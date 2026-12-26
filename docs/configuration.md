@@ -26,6 +26,8 @@ All environment variables and feature flags for Presenter.
 | `PRESENTER_AI_CONTEXT_BUDGET_BYTES`   | `300000`                        | Conservative byte-size ceiling on the request-side conversation, enforced on every agent-loop iteration (#665). Invalid/zero falls back to default. |
 | `PRESENTER_AI_MAX_TOKENS`             | `8192`                          | Cap on the PROVIDER's own reply size, sent as `max_tokens` on every chat completion request (#665). Invalid/zero falls back to default.             |
 | `PRESENTER_AI_IDLE_CLEAR_MINUTES`     | `30`                            | Idle window after which a browser's AI conversation is auto-cleared on its next `/ai/chat` call (#665; per conversation since #1076). Invalid/zero falls back to default.          |
+| `PRESENTER_SITE`                      | unset                           | The name the AI cost overview (`GET /ai/spend`, #1137) shows for this server: `SNV`, `PP`, or `DEV`, which tells only the month's sum of its own key. Written to `ai.env` by the deploy. |
+| `PRESENTER_AI_SPEND_DEV_URL`          | unset                           | The development server the overview asks for its sum. Unset = no line for the development. |
 
 #### OpenRouter backend via `/etc/presenter/ai.env` — #761
 
@@ -40,6 +42,8 @@ Actions variable:
 PRESENTER_AI_API_URL=https://openrouter.ai/api/v1
 PRESENTER_AI_API_KEY=<OPENROUTER_API_KEY_<site> secret>
 PRESENTER_AI_MODEL=<AI_MODEL variable, e.g. google/gemini-3.8-flash>
+PRESENTER_SITE=<SNV | PP | DEV>
+PRESENTER_AI_SPEND_DEV_URL=<the development server, not on DEV itself>
 ```
 
 The committed units (`scripts/deploy/presenter.service`,

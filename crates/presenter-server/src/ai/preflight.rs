@@ -75,6 +75,7 @@ mod tests {
             api_key: api_key.map(|k| k.to_string()),
             model: "test-model".to_string(),
             system_prompt_extra: None,
+            spend: None,
         }
     }
 

@@ -147,6 +147,7 @@ async fn seed_openrouter_like_state(mock_uri: &str, model: &str) -> crate::state
         api_key: None,
         model: model.to_string(),
         system_prompt_extra: None,
+        spend: None,
     };
     state
         .repository()

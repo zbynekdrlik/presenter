@@ -25,6 +25,7 @@ fn settings_for(mock_server: &MockServer) -> AiSettings {
         api_key: None,
         model: "test-model".to_string(),
         system_prompt_extra: None,
+        spend: None,
     }
 }
 

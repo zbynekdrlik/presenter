@@ -1,0 +1,287 @@
+//! Settings → „Náklady AI" (#1137): what the AI cost, by month and purpose,
+//! SNV beside PP, and one sum for the development.
+
+use leptos::prelude::*;
+
+use crate::api::ai::{self, AiSiteSpend, AiSpendOverview};
+
+/// The owner's word for what a call was for.
+fn purpose_label(purpose: &str) -> &'static str {
+    match purpose {
+        "bible_place_article" | "bible_thing_article" => "Miesta a veci",
+        "bible_era_scene" => "Mapy",
+        "bible_person" => "Osoby",
+        "bible_place_answer" => "Otázky",
+        "bible_place_captions" => "Popisy fotiek",
+        "talk_summary" => "Spracovanie kázní",
+        "chat" => "AI asistent",
+        "deploy_check" => "Kontrola po nasadení",
+        _ => "Iné",
+    }
+}
+
+fn money(usd: f64) -> String {
+    if usd > 0.0 && usd < 0.005 {
+        "< 0,01 $".to_string()
+    } else {
+        format!("{usd:.2} $").replace('.', ",")
+    }
+}
+
+/// `2026-12` → `december 2026`.
+fn month_label(month: &str) -> String {
+    const NAMES: [&str; 12] = [
+        "január",
+        "február",
+        "marec",
+        "apríl",
+        "máj",
+        "jún",
+        "júl",
+        "august",
+        "september",
+        "október",
+        "november",
+        "december",
+    ];
+    let name = month.split_once('-').and_then(|(year, number)| {
+        let index = number.parse::<usize>().ok()?.checked_sub(1)?;
+        Some(format!("{} {year}", NAMES.get(index)?))
+    });
+    name.unwrap_or_else(|| month.to_string())
+}
+
+/// Calls and dollars.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+struct Sum {
+    calls: i64,
+    usd: f64,
+}
+
+impl Sum {
+    fn add(&mut self, calls: i64, usd: f64) {
+        self.calls += calls;
+        self.usd += usd;
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+struct Month {
+    name: String,
+    /// One sum per site, in the order of the sites.
+    total: Vec<Sum>,
+    /// The dearest purpose first.
+    purposes: Vec<(&'static str, Vec<Sum>)>,
+}
+
+/// The sites' rows as months, the newest first.
+fn months(sites: &[AiSiteSpend]) -> Vec<Month> {
+    let mut found: Vec<(String, Month)> = Vec::new();
+    for (column, site) in sites.iter().enumerate() {
+        for row in &site.rows {
+            let at = found.iter().position(|(month, _)| *month == row.month);
+            let at = at.unwrap_or_else(|| {
+                let month = Month {
+                    name: month_label(&row.month),
+                    total: vec![Sum::default(); sites.len()],
+                    purposes: Vec::new(),
+                };
+                found.push((row.month.clone(), month));
+                found.len() - 1
+            });
+            let month = &mut found[at].1;
+            month.total[column].add(row.calls, row.usd);
+            let label = purpose_label(&row.purpose);
+            let line = month.purposes.iter().position(|(name, _)| *name == label);
+            let line = line.unwrap_or_else(|| {
+                let none = vec![Sum::default(); sites.len()];
+                month.purposes.push((label, none));
+                month.purposes.len() - 1
+            });
+            month.purposes[line].1[column].add(row.calls, row.usd);
+        }
+    }
+    found.sort_by(|a, b| b.0.cmp(&a.0));
+    let usd = |sums: &[Sum]| sums.iter().map(|sum| sum.usd).sum::<f64>();
+    found
+        .into_iter()
+        .map(|(_, mut month)| {
+            (month.purposes).sort_by(|a, b| usd(&b.1).total_cmp(&usd(&a.1)));
+            month
+        })
+        .collect()
+}
+
+/// Why the other site has no column, when this one is named.
+fn missing_site(overview: &AiSpendOverview) -> Option<String> {
+    let other = match overview.here.site.as_deref()? {
+        "SNV" => "PP",
+        "PP" => "SNV",
+        _ => return None,
+    };
+    let missing = overview.other.is_none();
+    missing.then(|| format!("Náklady z {other} sa teraz nedajú načítať."))
+}
+
+fn cells(sums: &[Sum]) -> Vec<impl IntoView + use<>> {
+    let cell = |sum: &Sum| {
+        let sum = *sum;
+        view! {
+            <td>
+                {(sum.calls > 0).then(|| view! {
+                    <span class="settings__spend-usd">{money(sum.usd)}</span>
+                    <span class="settings__spend-calls">{format!("{}×", sum.calls)}</span>
+                })}
+            </td>
+        }
+    };
+    sums.iter().map(cell).collect()
+}
+
+fn month_view(month: Month, sites: &[AiSiteSpend]) -> impl IntoView + use<> {
+    let heads: Vec<_> = (sites.iter())
+        .map(|site| {
+            let name = site.site.clone().unwrap_or_else(|| "Tu".to_string());
+            view! { <th scope="col">{name}</th> }
+        })
+        .collect();
+    let lines: Vec<_> = (month.purposes.iter())
+        .map(|(label, sums)| {
+            view! {
+                <tr data-role="ai-spend-purpose" data-purpose=*label>
+                    <th scope="row">{*label}</th>
+                    {cells(sums)}
+                </tr>
+            }
+        })
+        .collect();
+    view! {
+        <table class="settings__spend" data-role="ai-spend-month">
+            <thead>
+                <tr><th scope="col">{month.name}</th>{heads}</tr>
+            </thead>
+            <tbody>
+                {lines}
+                <tr class="settings__spend-total" data-role="ai-spend-total">
+                    <th scope="row">"Spolu"</th>
+                    {cells(&month.total)}
+                </tr>
+            </tbody>
+        </table>
+    }
+}
+
+fn overview_view(overview: AiSpendOverview) -> impl IntoView {
+    let missing = missing_site(&overview);
+    let development = (overview.development.as_ref()).and_then(|site| site.key_month_usd);
+    let mut sites = vec![overview.here];
+    sites.extend(overview.other);
+    let months = months(&sites);
+    let empty = months.is_empty();
+    let tables: Vec<_> = months
+        .into_iter()
+        .map(|month| month_view(month, &sites))
+        .collect();
+    view! {
+        {empty.then(|| view! { <p class="settings__empty">"Zatiaľ žiadne platené volanie."</p> })}
+        {tables}
+        {missing.map(|text| view! { <p class="settings__empty" data-role="ai-spend-missing">{text}</p> })}
+        {development.map(|usd| view! {
+            <p class="settings__spend-dev" data-role="ai-spend-development">
+                {format!("Vývoj a skúšanie tento mesiac: {}", money(usd))}
+            </p>
+        })}
+    }
+}
+
+#[component]
+pub fn AiSpendCard() -> impl IntoView {
+    let overview = RwSignal::new(None::<Result<AiSpendOverview, String>>);
+    leptos::task::spawn_local(async move {
+        let answer = ai::get_spend().await;
+        overview.set(Some(answer.map_err(|err| err.user_text("Načítanie"))));
+    });
+    view! {
+        <section class="settings__card" data-role="ai-spend-card">
+            <header class="settings__card-header">
+                <div>
+                    <h2>"Náklady AI"</h2>
+                    <p>"Koľko stála umelá inteligencia a na čo sa použila, v dolároch."</p>
+                </div>
+            </header>
+            {move || overview.get().map(|answer| match answer {
+                Ok(overview) => overview_view(overview).into_any(),
+                Err(text) => view! { <p class="settings__empty">{text}</p> }.into_any(),
+            })}
+        </section>
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::api::ai::AiSpendRow;
+
+    fn site(name: &str, rows: &[(&str, &str, i64, f64)]) -> AiSiteSpend {
+        let row = |&(month, purpose, calls, usd): &(&str, &str, i64, f64)| AiSpendRow {
+            month: month.into(),
+            purpose: purpose.into(),
+            calls,
+            usd,
+        };
+        AiSiteSpend {
+            site: Some(name.into()),
+            rows: rows.iter().map(row).collect(),
+            key_month_usd: None,
+        }
+    }
+
+    #[test]
+    fn both_sites_stand_in_one_month_by_purpose() {
+        let sites = [
+            site(
+                "SNV",
+                &[
+                    ("2026-12", "chat", 2, 0.25),
+                    ("2026-12", "bible_place_article", 1, 0.5),
+                    ("2026-12", "bible_thing_article", 1, 0.25),
+                    ("2026-11", "chat", 1, 0.125),
+                ],
+            ),
+            site("PP", &[("2026-12", "chat", 3, 1.0)]),
+        ];
+        let months = months(&sites);
+        let names: Vec<_> = months.iter().map(|month| month.name.as_str()).collect();
+        assert_eq!(names, ["december 2026", "november 2026"]);
+        let sum = |calls, usd| Sum { calls, usd };
+        assert_eq!(months[0].total, [sum(4, 1.0), sum(3, 1.0)]);
+        assert_eq!(
+            months[0].purposes,
+            [
+                ("AI asistent", vec![sum(2, 0.25), sum(3, 1.0)]),
+                ("Miesta a veci", vec![sum(2, 0.75), sum(0, 0.0)]),
+            ]
+        );
+    }
+
+    #[test]
+    fn money_is_written_the_slovak_way() {
+        assert_eq!(money(1.256), "1,26 $");
+        assert_eq!(money(0.0004), "< 0,01 $");
+        assert_eq!(money(0.0), "0,00 $");
+    }
+
+    #[test]
+    fn a_missing_site_is_named() {
+        let mut overview = AiSpendOverview {
+            here: site("SNV", &[]),
+            other: None,
+            development: None,
+        };
+        let text = missing_site(&overview).expect("a note");
+        assert!(text.contains("z PP"), "{text}");
+        overview.other = Some(site("PP", &[]));
+        assert_eq!(missing_site(&overview), None);
+        assert_eq!(month_label("2026-13"), "2026-13");
+    }
+}

@@ -61,6 +61,7 @@ pub async fn drive_case(case: &Case, candidate_url: &str, candidate_model: &str)
         api_key: candidate_api_key(),
         model: candidate_model.to_string(),
         system_prompt_extra: None,
+        spend: None,
     };
 
     let (final_response, error, turns, usage) = match run_agent(
@@ -224,6 +225,7 @@ pub async fn drive_case_constrained(
         api_key: candidate_api_key(),
         model: candidate_model.to_string(),
         system_prompt_extra: None,
+        spend: None,
     };
 
     let resp = match call_chat_completions_with_options(

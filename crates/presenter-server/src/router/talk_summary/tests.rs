@@ -107,6 +107,7 @@ async fn app_state(
             api_key: Some("test-key-not-real".into()),
             model: "test/model".into(),
             system_prompt_extra: None,
+            spend: None,
         };
         state
             .repository()

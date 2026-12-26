@@ -1,3 +1,4 @@
+mod ai_calls;
 mod android_stage;
 mod audit;
 mod bible;
@@ -80,6 +81,7 @@ mod video_source;
 #[cfg(test)]
 mod video_source_tests;
 
+pub use ai_calls::{AiCall, AiSpend};
 pub use android_stage::{AndroidStageAnnounce, ANNOUNCE_STALE};
 pub use bible::{
     BookmarkPlace, DeletedStudyBookmark, NeighbourVerse, NewSermon, SermonItemRecord, SermonRecord,
