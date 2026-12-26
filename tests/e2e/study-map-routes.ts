@@ -3,7 +3,7 @@
  * needs no internet and the console stays clean: OpenFreeMap's TileJSON, its
  * vector tiles and glyphs (empty: a map with no data draws nothing and logs
  * nothing), AWS Terrain Tiles (a real 256 × 256 Terrarium PNG at sea level:
- * MapLibre refuses a smaller one), Wikimedia photos, YouTube thumbnails and
+ * MapLibre refuses a smaller one), EOX's satellite tiles, Wikimedia photos, YouTube thumbnails and
  * the privacy-enhanced embed. Every asked URL is recorded.
  */
 import type { Page } from "@playwright/test";
@@ -45,6 +45,7 @@ export function solidPng(size: number, [r, g, b]: [number, number, number]): Buf
 
 /** Terrarium encodes height as R*256 + G + B/256 − 32768: 0 m = (128, 0, 0). */
 const SEA_LEVEL = solidPng(256, [128, 0, 0]);
+const LAND = solidPng(256, [90, 110, 70]);
 const PHOTO = solidPng(8, [180, 170, 150]);
 
 const TILEJSON = {
@@ -117,6 +118,10 @@ export async function serveMapAndMedia(
   await page.route(/^https:\/\/s3\.amazonaws\.com\/elevation-tiles-prod\//, (route) => {
     asked.push(route.request().url());
     return route.fulfill({ status: 200, contentType: "image/png", body: SEA_LEVEL });
+  });
+  await page.route(/^https:\/\/tiles\.maps\.eox\.at\//, (route) => {
+    asked.push(route.request().url());
+    return route.fulfill({ status: 200, contentType: "image/png", body: LAND });
   });
   await page.route(/^https:\/\/(upload|commons)\.wikimedia\.org\/|^https:\/\/i\.ytimg\.com\//, (route) => {
     asked.push(route.request().url());

@@ -13,7 +13,7 @@ use crate::state::study::{
     KEY_LAST,
 };
 use crate::state::study_history::{parse_state, HistoryEntry, StudyHistory};
-use crate::state::study_people::PersonId;
+use crate::state::study_people::TableId;
 use crate::state::study_word::strongs_label;
 
 fn browser_history() -> Option<web_sys::History> {
@@ -184,7 +184,7 @@ pub(super) fn go_from_sheet(s: Study, route: StudyRoute, plan: ScrollPlan, left:
 
 /// A person of an open family tree (#1102): a new sheet over the same text,
 /// one Back away from the one left behind.
-pub(super) fn go_to_person(s: Study, id: PersonId, left: SheetLeft) {
+pub(super) fn go_to_person(s: Study, id: TableId, left: SheetLeft) {
     let at = s.history.with_untracked(StudyHistory::position);
     s.sheets_left.update_value(|sheets| {
         sheets.insert(at, left);
@@ -326,11 +326,11 @@ fn sheet_of(entry: &HistoryEntry) -> Option<StudySheet> {
     StudyRoute::parse(query)?.sheet
 }
 
-/// The sheet of a word, a place or a person tapped in the text.
+/// The sheet of a word, a place, a person or a thing tapped in the text.
 fn names_something(sheet: StudySheet) -> bool {
     matches!(
         sheet,
-        StudySheet::Word | StudySheet::Place(_) | StudySheet::Person(_)
+        StudySheet::Word | StudySheet::Place(_) | StudySheet::Person(_) | StudySheet::Thing(_)
     )
 }
 

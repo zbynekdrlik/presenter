@@ -121,6 +121,7 @@ Study pages
 - reading plan → `.claude/rules/reading-plan.md`
 - places and maps → `.claude/rules/study-places.md`
 - people and family trees → `.claude/rules/study-people.md`
+- plants, metals, animals and lengths in the text → `.claude/rules/study-things.md`
 - talk summaries → `.claude/rules/talk-summary.md`
 
 Listening and interpreting

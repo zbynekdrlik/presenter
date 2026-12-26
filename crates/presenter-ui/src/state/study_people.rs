@@ -5,17 +5,18 @@
 use presenter_core::bible::people::{PersonRef, PersonYears, Sex, YearsKind};
 use presenter_core::bible::places::PlaceVerse;
 
-/// The longest id of the table fits (`test_gen_study_people.py` checks it).
+/// The longest id of the people's table fits (`test_gen_study_people.py` checks it).
 const ID_BYTES: usize = 40;
 
-/// A person's id (`david-rut-4-17`) held in place, so `StudySheet` stays `Copy`.
+/// The id of a person (`david-rut-4-17`) or a thing (`date-palm`, #1129) held in
+/// place, so `StudySheet` stays `Copy`.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
-pub struct PersonId {
+pub struct TableId {
     bytes: [u8; ID_BYTES],
     len: u8,
 }
 
-impl PersonId {
+impl TableId {
     pub fn parse(id: &str) -> Option<Self> {
         let fits = !id.is_empty()
             && id.len() <= ID_BYTES
@@ -37,9 +38,9 @@ impl PersonId {
     }
 }
 
-impl std::fmt::Debug for PersonId {
+impl std::fmt::Debug for TableId {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "PersonId({})", self.as_str())
+        write!(f, "TableId({})", self.as_str())
     }
 }
 
@@ -179,10 +180,10 @@ mod tests {
 
     #[test]
     fn an_id_round_trips_and_nothing_else_does() {
-        let id = PersonId::parse("david-rut-4-17").expect("id");
+        let id = TableId::parse("david-rut-4-17").expect("id");
         assert_eq!(id.as_str(), "david-rut-4-17");
         for bad in ["", "David", "a/b", "a&b=1", &"x".repeat(41)] {
-            assert_eq!(PersonId::parse(bad), None, "{bad}");
+            assert_eq!(TableId::parse(bad), None, "{bad}");
         }
     }
 

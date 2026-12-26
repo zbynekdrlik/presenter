@@ -325,7 +325,8 @@ mod tests {
                 text: "Viera".to_string(),
                 markup: None,
                 places: Vec::new(),
-                people: Vec::new()
+                people: Vec::new(),
+                things: Vec::new(),
             }
         );
         let markup = chapter.verses[1].markup.as_ref().expect("the markup");
@@ -444,10 +445,43 @@ impl<T> StoryView<T> {
     }
 }
 
-fn article_path(id: &str, translation: &str) -> String {
+/// Whose article and Slovak texts are asked for: a place, or a thing (#1129).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Subject(String);
+
+impl Subject {
+    pub fn place(id: &str) -> Self {
+        Self(format!("/bible/study/places/{}", urlencoding::encode(id)))
+    }
+
+    pub fn thing(id: &str) -> Self {
+        Self(format!("/bible/study/things/{}", urlencoding::encode(id)))
+    }
+}
+
+/// A thing's sheet (#1129): `GET /bible/study/things/{id}`.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ThingDetail {
+    pub name: String,
+    /// "kov", "zviera".
+    pub kind_label: String,
+    /// Other words of the Slovak Bibles for it.
+    #[serde(default)]
+    pub also: Vec<String>,
+    pub verses: Vec<PlaceVerse>,
+}
+
+/// The thing with its verses numbered as `translation` numbers them.
+pub async fn load_thing(id: &str, translation: &str) -> Result<ThingDetail, ApiError> {
+    let Subject(path) = Subject::thing(id);
+    let translation = urlencoding::encode(translation);
+    get_json_detail(&format!("{path}?translation={translation}")).await
+}
+
+fn article_path(Subject(path): &Subject, translation: &str) -> String {
     format!(
-        "/bible/study/places/{}/article?translation={}",
-        urlencoding::encode(id),
+        "{path}/article?translation={}",
         urlencoding::encode(translation)
     )
 }
@@ -469,22 +503,22 @@ fn with_update(path: String, update: bool) -> String {
     }
 }
 
-/// The place's stored article: `GET /bible/study/places/{id}/article`.
+/// The stored article: `GET …/{id}/article`.
 pub async fn load_article(
-    id: &str,
+    subject: &Subject,
     translation: &str,
 ) -> Result<StoryView<PlaceArticle>, ApiError> {
-    get_json_detail(&article_path(id, translation)).await
+    get_json_detail(&article_path(subject, translation)).await
 }
 
 /// Make (or, `update`, remake) the article; answers at once.
 pub async fn start_article(
-    id: &str,
+    subject: &Subject,
     translation: &str,
     update: bool,
 ) -> Result<StoryView<PlaceArticle>, ApiError> {
     post_json_refusal(
-        &with_update(article_path(id, translation), update),
+        &with_update(article_path(subject, translation), update),
         &serde_json::json!({}),
     )
     .await
@@ -556,16 +590,16 @@ pub async fn start_scene(
     post_json_refusal(&path, &serde_json::json!({})).await
 }
 
-fn captions_path(id: &str) -> String {
-    format!("/bible/study/places/{}/captions", urlencoding::encode(id))
+fn captions_path(Subject(path): &Subject) -> String {
+    format!("{path}/captions")
 }
 
-/// The place's photo captions and video titles in Slovak, as stored (#1117).
-pub async fn load_captions(id: &str) -> Result<CaptionTexts, ApiError> {
-    get_json_detail(&captions_path(id)).await
+/// The photo captions and video titles in Slovak, as stored (#1117).
+pub async fn load_captions(subject: &Subject) -> Result<CaptionTexts, ApiError> {
+    get_json_detail(&captions_path(subject)).await
 }
 
 /// Bring the ones still missing; answers at once.
-pub async fn start_captions(id: &str) -> Result<CaptionTexts, ApiError> {
-    post_json_refusal(&captions_path(id), &serde_json::json!({})).await
+pub async fn start_captions(subject: &Subject) -> Result<CaptionTexts, ApiError> {
+    post_json_refusal(&captions_path(subject), &serde_json::json!({})).await
 }

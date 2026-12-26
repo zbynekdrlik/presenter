@@ -11,6 +11,7 @@ use presenter_core::bible::people::PersonMention;
 use presenter_core::bible::places::PlaceMention;
 use presenter_core::bible::resolver::{Step, Versification};
 use presenter_core::bible::sermon::translation_short_code;
+use presenter_core::bible::things::ThingMention;
 use presenter_core::bible::{normalize_strongs, VerseMarkup};
 use serde::{Deserialize, Serialize};
 
@@ -18,7 +19,7 @@ pub use crate::state::study_field::{
     chapter_grid, preview_target, suggest, suggest_unresolved, ChapterGrid, FieldEnter,
     StudySuggest, StudyTarget,
 };
-use crate::state::study_people::PersonId;
+use crate::state::study_people::TableId;
 pub use crate::state::study_places::{place_id, place_number};
 use crate::state::study_word::{normalize_scope, WordPlace, SCOPE_ALL};
 
@@ -28,6 +29,7 @@ pub const KEY_LAST_VERSE: &str = "study.lastVerse";
 pub const KEY_FAVOURITES: &str = "study.favourites";
 pub const KEY_TEXT_SIZE: &str = "study.textSize";
 
+pub use super::study_sheet::StudySheet;
 pub use super::study_text_size::TextSize;
 pub const KEY_HISTORY: &str = "study.history";
 pub const KEY_ACTIVE_SERMON: &str = "study.activeSermon";
@@ -55,108 +57,6 @@ const GOSPELS_ONLY_BOOKS: usize = 4;
 const SWIPE_MIN_PX: f64 = 60.0;
 /// …and less than 30° off the horizontal (tan 30°).
 const SWIPE_MAX_SLOPE: f64 = 0.577_350_269;
-
-/// What shows over the reader. Each sheet has its own URL, so the system Back
-/// gesture closes it (spec §6.2).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum StudySheet {
-    /// The selected verses (`v`) and what can be done with them.
-    Actions,
-    /// The whole back list ("Celá história" in the ☰ menu).
-    History,
-    /// The ☰ menu (#1058): text size, translations, read-aloud, where you
-    /// were, the version. Opened over the current entry, never pushed: the
-    /// browser's forward list must survive for its Dopredu.
-    Menu,
-    /// Which translation sits in this favourite slot (long press on a chip).
-    Favourite(usize),
-    /// Every installed translation, to read in one now (▾ after the chips, #921).
-    Translations,
-    /// Which sermon the passage goes to. It exists only for the passage in hand,
-    /// so a URL never opens it.
-    AddToSermon,
-    /// The open sermon's stored slides.
-    Preview,
-    /// The open sermon's items in their order.
-    Reorder,
-    /// The cross-references of the first selected verse.
-    CrossRefs,
-    /// A tagged word (`StudyRoute::word`), over the reader or compare.
-    Word,
-    /// The named bookmarks (#915), from the header, showing one folder (#952):
-    /// `None` = the default "Kde som skončil" (`s=zalozky`), `Some(id)` one of
-    /// the reader's own (`s=zalozky<id>`).
-    Bookmarks(Option<i64>),
-    /// A Bible place tapped in the text (#1048): `s=miesto-a0a52ec`, the
-    /// dataset's id held as its number.
-    Place(u32),
-    /// A person of the Bible tapped in the text or in a family tree (#1102):
-    /// `s=osoba-david-rut-4-17`.
-    Person(PersonId),
-    /// The read-aloud's speed, voice and follow-on (#1051).
-    Listen,
-}
-
-impl StudySheet {
-    /// A sheet about the selected verses.
-    pub fn needs_verses(self) -> bool {
-        matches!(self, Self::Actions | Self::CrossRefs)
-    }
-
-    /// `s=`. The word sheet has its own parameters (`w`, `wv`).
-    fn to_param(self) -> Option<String> {
-        Some(match self {
-            Self::Actions => "akcie".to_string(),
-            Self::History => "historia".to_string(),
-            Self::Menu => "menu".to_string(),
-            Self::Favourite(slot) => format!("preklad{slot}"),
-            Self::Translations => "preklady".to_string(),
-            Self::AddToSermon => "pridat".to_string(),
-            Self::Preview => "nahlad".to_string(),
-            Self::Reorder => "poradie".to_string(),
-            Self::CrossRefs => "odkazy".to_string(),
-            Self::Bookmarks(None) => "zalozky".to_string(),
-            Self::Bookmarks(Some(folder)) => format!("zalozky{folder}"),
-            Self::Place(number) => format!("miesto-{}", place_id(number)),
-            Self::Person(id) => format!("osoba-{}", id.as_str()),
-            Self::Listen => "citanie".to_string(),
-            Self::Word => return None,
-        })
-    }
-
-    fn parse(param: &str) -> Option<Self> {
-        match param {
-            "akcie" => Some(Self::Actions),
-            "historia" => Some(Self::History),
-            "menu" => Some(Self::Menu),
-            "nahlad" => Some(Self::Preview),
-            "poradie" => Some(Self::Reorder),
-            "odkazy" => Some(Self::CrossRefs),
-            "zalozky" => Some(Self::Bookmarks(None)),
-            "preklady" => Some(Self::Translations),
-            "citanie" => Some(Self::Listen),
-            other if other.starts_with("miesto-") => {
-                place_number(other.strip_prefix("miesto-")?).map(Self::Place)
-            }
-            other if other.starts_with("osoba-") => {
-                PersonId::parse(other.strip_prefix("osoba-")?).map(Self::Person)
-            }
-            // `pridat` is no sheet of a URL: the passage it adds is gone.
-            other if other.starts_with("zalozky") => other
-                .strip_prefix("zalozky")?
-                .parse()
-                .ok()
-                .filter(|folder: &i64| *folder > 0)
-                .map(|folder| Self::Bookmarks(Some(folder))),
-            other => other
-                .strip_prefix("preklad")?
-                .parse()
-                .ok()
-                .filter(|slot| *slot < DEFAULT_FAVOURITES.len())
-                .map(Self::Favourite),
-        }
-    }
-}
 
 /// The reader, the text search, the sermon list and one sermon's editor.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -398,10 +298,12 @@ impl StudyRoute {
         let verses = verses.filter(|_| reading);
         // These sheets are about the verses: none, no sheet.
         let sheet = sheet.filter(|sheet| !sheet.needs_verses() || verses.is_some());
-        // A place or a person sits in the text of the reader or of compare.
+        // A place, a person or a thing sits in the text of the reader or of compare.
         let sheet = sheet.filter(|sheet| {
-            !matches!(sheet, StudySheet::Place(_) | StudySheet::Person(_))
-                || reading
+            !matches!(
+                sheet,
+                StudySheet::Place(_) | StudySheet::Person(_) | StudySheet::Thing(_)
+            ) || reading
                 || matches!(view, StudyView::Compare { .. })
         });
         // A word sits in the text of the reader or of compare.
@@ -985,6 +887,9 @@ pub struct StudyVerse {
     /// The people it names (#1102).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub people: Vec<PersonMention>,
+    /// The plants, metals, animals … it names (#1129).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub things: Vec<ThingMention>,
 }
 
 /// The chapter cache's key and the reader's settle marker: `slk-seb:HEB.11`.
@@ -1156,7 +1061,7 @@ mod tests {
 
     #[test]
     fn a_person_sheet_url_round_trips() {
-        let id = PersonId::parse("david-rut-4-17").expect("id");
+        let id = TableId::parse("david-rut-4-17").expect("id");
         let route =
             StudyRoute::reader("slk-seb", "RUT", 4).with_sheet(Some(StudySheet::Person(id)));
         let url = route.to_url();

@@ -40,7 +40,7 @@ paths:
 
 # Bible places in the study reader (#1048)
 
-A place name in a verse has a faint grey line, the same as a person's (#1130, owner: it must not disturb the
+A place name in a verse has a quiet grey line (1.5 px, 65 %; 1 px at 38 % was invisible to the owner), the same as a person's (#1130, owner: it must not disturb the
 reading); a tap opens its sheet (`s=miesto-a0a52ec`).
 **Since #1089 (v2, owner-approved mockup `docs/mockups/study-places-v2.html`, spec
 `docs/superpowers/specs/2026-12-17-study-place-sheet-v2-design.md`) the sheet is: the era map of the
@@ -139,6 +139,8 @@ unchanged; the v1 Leaflet map, confidence chip and facts list are gone (see "Pla
   throwaway (uncommitted) core test, read the modules in memory like the generator
   (`sqlite3.deserialize`) and count, for every MOVED verse, whether the place's stems are in the
   new verse vs the KJV number (#1052: 260 vs 15). Commit only counts (the unit tests' arrays), never text.
+- **The map opens on the satellite picture** (owner, #1129): EOX Sentinel-2 cloudless raster layers in
+  `era-style.json`; Kresba / Satelit switches, the device keeps it (`study.mapLook`).
 - **The era map (#1089) = MapLibre GL JS 5.24.1, vendored** (`ui/study_map/maplibre-gl.{js,css}`,
   the npm UMD `dist/` bytes pinned by sha256 in `study_pwa.rs`; v6 is ESM-only with a separate worker
   module, unusable from a wasm extern) + `era-style.json` (OpenFreeMap vector land / water / rivers /

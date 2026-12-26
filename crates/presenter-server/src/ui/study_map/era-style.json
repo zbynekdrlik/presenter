@@ -17,6 +17,15 @@
       "tileSize": 256,
       "maxzoom": 12,
       "attribution": "Terén: AWS Terrain Tiles"
+    },
+    "satellite": {
+      "type": "raster",
+      "tiles": [
+        "https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2024_3857/default/g/{z}/{y}/{x}.jpg"
+      ],
+      "tileSize": 256,
+      "maxzoom": 15,
+      "attribution": "Sentinel-2 cloudless 2024 by EOX IT Services GmbH (Copernicus Sentinel data 2024), CC BY-NC-SA 4.0"
     }
   },
   "layers": [
@@ -116,6 +125,27 @@
           10,
           2.2
         ]
+      }
+    },
+    {
+      "id": "satellite",
+      "type": "raster",
+      "source": "satellite",
+      "paint": {
+        "raster-saturation": 0.12,
+        "raster-contrast": 0.08,
+        "raster-brightness-min": 0.12
+      }
+    },
+    {
+      "id": "satellite-hill",
+      "type": "hillshade",
+      "source": "shade",
+      "paint": {
+        "hillshade-shadow-color": "#0b0f14",
+        "hillshade-highlight-color": "#fff6df",
+        "hillshade-accent-color": "#20180e",
+        "hillshade-exaggeration": 0.32
       }
     }
   ]

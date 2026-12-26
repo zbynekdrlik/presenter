@@ -5,10 +5,7 @@
 //! opens their sheet, Back returns; ✕ leaves them all.
 //! URL `s=osoba-david-rut-4-17`.
 
-use std::collections::BTreeSet;
-
 use leptos::prelude::*;
-use presenter_core::bible::chronology::{span, years_label};
 use presenter_core::bible::place_story::PersonStory;
 use presenter_core::bible::text_refs::TextLink;
 use wasm_bindgen::JsCast;
@@ -16,14 +13,14 @@ use wasm_bindgen::JsCast;
 use super::person_tree::{tree_view, TreeActions};
 use super::place_article::paragraphs;
 use super::sheet::Sheet;
-use super::sheet_left::{self, book_label, open_verse, SheetLeft};
+use super::sheet_left::{self, open_verse};
 use super::sheet_story::{follow, stored_line, Ask, Held};
+use super::verses_by_book::{books_view, reader_translation, Opened};
 use super::{nav, place_sheet, study_error, Study};
 use crate::api::sermons::is_not_found;
 use crate::api::study::{load_person, load_person_story, start_person_story, PersonDetail};
 use crate::state::study::StudySheet;
-use crate::state::study_people::{by_book, shown_of_book, years_words, BookVerses, PersonId};
-use crate::state::study_places::{place_verse_spot, spot_label};
+use crate::state::study_people::{years_words, TableId};
 
 const PERSON: &str = "[data-role=\"bible-person\"]";
 
@@ -47,31 +44,25 @@ impl Loaded {
 }
 
 /// The person an event landed on.
-pub(super) fn tapped_person(ev: &web_sys::Event) -> Option<PersonId> {
+pub(super) fn tapped_person(ev: &web_sys::Event) -> Option<TableId> {
     let target = ev.target()?.dyn_into::<web_sys::Element>().ok()?;
     let person = target.closest(PERSON).ok()??;
-    PersonId::parse(&person.get_attribute("data-person")?)
+    TableId::parse(&person.get_attribute("data-person")?)
 }
 
 /// A tap on a person's name in the text.
-pub(super) fn open(s: Study, id: PersonId) {
+pub(super) fn open(s: Study, id: TableId) {
     place_sheet::open_tapped(s, StudySheet::Person(id));
 }
 
 /// The person sheet open on the route, for the marks' highlight.
-pub(super) fn open_person(s: Study) -> Memo<Option<PersonId>> {
+pub(super) fn open_person(s: Study) -> Memo<Option<TableId>> {
     Memo::new(move |_| {
         s.route.with(|route| match route.sheet {
             Some(StudySheet::Person(id)) => Some(id),
             _ => None,
         })
     })
-}
-
-fn reader_translation(s: Study) -> String {
-    s.route
-        .with_untracked(|route| route.translation.clone())
-        .unwrap_or_default()
 }
 
 /// The first lines: when, and who it was.
@@ -181,89 +172,8 @@ fn story_view(story: Held<PersonStory>, ask: Callback<Ask>, open: Callback<TextL
     .into_any()
 }
 
-/// What of the sheet was unfolded, and how it is left.
-#[derive(Clone, Copy)]
-struct Opened(RwSignal<BTreeSet<String>>);
-
-impl Opened {
-    fn has(self, key: &str) -> bool {
-        self.0.with(|opened| opened.contains(key))
-    }
-
-    fn toggle(self, key: String) {
-        self.0.update(|opened| {
-            if !opened.remove(&key) {
-                opened.insert(key);
-            }
-        });
-    }
-
-    fn left(self) -> SheetLeft {
-        let mut left = SheetLeft::here();
-        left.opened = self.0.get_untracked();
-        left
-    }
-}
-
-fn book_view(s: Study, held: BookVerses, total: usize, opened: Opened) -> AnyView {
-    let BookVerses { book, verses } = held;
-    let years = span(verses.iter().map(|v| (v.book_code.as_str(), v.chapter)))
-        .map(|years| format!(" · {}", years_label(years)));
-    let name = {
-        let book = book.clone();
-        move || book_label(s, &reader_translation(s), &book)
-    };
-    let key = format!("book-{book}");
-    let chips = move || {
-        let shown = if opened.has(&key) {
-            verses.len()
-        } else {
-            shown_of_book(verses.len(), total)
-        };
-        let chips = verses
-            .iter()
-            .take(shown)
-            .map(|verse| {
-                let (book, at) = (verse.book_code.clone(), place_verse_spot(verse));
-                view! {
-                    <button
-                        type="button"
-                        class="study-place__verse"
-                        data-role="person-verse"
-                        on:click=move |_| open_verse(s, opened.left(), &book, at)
-                    >
-                        {spot_label(at)}
-                    </button>
-                }
-            })
-            .collect_view();
-        let hidden = verses.len() - shown;
-        let key = key.clone();
-        let more = (hidden > 0).then(|| {
-            view! {
-                <button
-                    type="button"
-                    class="study-place__verse"
-                    data-role="person-verses-more"
-                    on:click=move |_| opened.toggle(key.clone())
-                >
-                    {format!("+ {hidden}")}
-                </button>
-            }
-        });
-        view! { {chips} {more} }
-    };
-    view! {
-        <div class="study-person__book" data-role="person-book" data-book=book>
-            <h4>{name} <span>{years}</span></h4>
-            <div class="study-place__verses">{chips}</div>
-        </div>
-    }
-    .into_any()
-}
-
-fn detail_view(s: Study, id: PersonId, person: &PersonDetail) -> AnyView {
-    let opened = Opened(RwSignal::new(BTreeSet::new()));
+fn detail_view(s: Study, id: TableId, person: &PersonDetail) -> AnyView {
+    let opened = Opened::new();
     let story: Held<PersonStory> = RwSignal::new(None);
     let ask = Callback::new(move |ask: Ask| {
         let translation = reader_translation(s);
@@ -280,7 +190,7 @@ fn detail_view(s: Study, id: PersonId, person: &PersonDetail) -> AnyView {
         ask.run(Ask::Open);
     }
     if let Some(left) = sheet_left::restore(s, move || !named || story.with(Option::is_some)) {
-        opened.0.set(left.opened);
+        opened.restore(left);
     }
     let open_ref = Callback::new(move |link: TextLink| {
         let last = link.verse_end.unwrap_or(link.verse);
@@ -288,7 +198,7 @@ fn detail_view(s: Study, id: PersonId, person: &PersonDetail) -> AnyView {
         open_verse(s, opened.left(), &link.book_code, at);
     });
     let open_relative = Callback::new(move |other: String| {
-        if let Some(other) = PersonId::parse(&other) {
+        if let Some(other) = TableId::parse(&other) {
             nav::go_to_person(s, other, opened.left());
         }
     });
@@ -297,10 +207,7 @@ fn detail_view(s: Study, id: PersonId, person: &PersonDetail) -> AnyView {
         unfolded: Callback::new(move |key: String| opened.has(&key)),
         toggle: Callback::new(move |key: String| opened.toggle(key)),
     };
-    let books = by_book(&person.verses)
-        .into_iter()
-        .map(|held| book_view(s, held, total, opened))
-        .collect_view();
+    let books = books_view(s, &person.verses, opened, "person");
     let descendant = person.family.descendant.clone().map(|jesus| {
         view! {
             <section class="study-place__section">
@@ -337,7 +244,7 @@ fn detail_view(s: Study, id: PersonId, person: &PersonDetail) -> AnyView {
 }
 
 #[component]
-pub(super) fn PersonSheet(s: Study, id: PersonId) -> impl IntoView {
+pub(super) fn PersonSheet(s: Study, id: TableId) -> impl IntoView {
     let loaded = RwSignal::new(Loaded::Loading);
     // The verses come numbered as the translation being read does.
     let translation = Memo::new(move |_| {

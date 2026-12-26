@@ -110,9 +110,10 @@ test("phone: tap Meteg-Ammu in 2 Sam 8:1 → its sheet with the era map, Back cl
   });
   const { page } = opened;
   await expect(mark(page)).toHaveText("Meteg-Ammu");
-  // #1130: a faint line, barely there while reading.
+  // Quiet, yet seen: 1 px at 38 % vanished on the owner's phone (#1129).
   await expect(mark(page)).toHaveCSS("text-decoration-line", "underline");
-  await expect(mark(page)).toHaveCSS("text-decoration-thickness", "1px");
+  await expect(mark(page)).toHaveCSS("text-decoration-thickness", "1.5px");
+  await expect(mark(page)).toHaveCSS("text-decoration-color", "rgba(148, 163, 184, 0.65)");
 
   await mark(page).tap();
   await expect(page).toHaveURL(new RegExp(`s=miesto-${METEG}`));
@@ -346,6 +347,19 @@ test("phone: Gen 14:15 → Damasku opens Damask on the era map", async ({ browse
   await expect(sheet(page).locator(".study-sheet__title")).toHaveText("Damask");
   const map = sheet(page).locator('[data-role="place-map"]');
   await expect(map.locator('[data-role="place-map-canvas"]')).toHaveAttribute("data-map-state", "ready");
+  // #1129: the satellite picture opens first; the drawing, once chosen, is kept.
+  const canvas = map.locator('[data-role="place-map-canvas"]');
+  const look = (name: string) => map.locator(`[data-role="place-map-look"][data-look="${name}"]`);
+  await expect(canvas).toHaveAttribute("data-look", "satelit");
+  await expect(look("satelit")).toHaveAttribute("aria-pressed", "true");
+  const satellite = () => asked.filter((url) => url.startsWith("https://tiles.maps.eox.at/")).length;
+  await expect.poll(satellite).toBeGreaterThan(0);
+  const coloured = () =>
+    canvas.locator("canvas").screenshot().then((shot) => shot.toString("base64"));
+  const picture = await coloured();
+  await look("kresba").tap();
+  await expect(canvas).toHaveAttribute("data-look", "kresba");
+  await expect.poll(coloured, "the map under the names changes").not.toBe(picture);
   // Full screen and back.
   await map.locator('[data-role="place-map-full"]').tap();
   await expect(map).toHaveClass(/study-era-map--full/);
@@ -357,5 +371,7 @@ test("phone: Gen 14:15 → Damasku opens Damask on the era map", async ({ browse
   await expect(sheet(page)).toHaveCount(0);
   await verse(page, 15).locator('[data-role="bible-place"][data-place="a6779cd"]').tap();
   await expect(sheet(page).locator(".study-sheet__title")).toHaveText("Chóba");
+  await expect(canvas).toHaveAttribute("data-map-state", "ready");
+  await expect(canvas).toHaveAttribute("data-look", "kresba");
   await finish(opened);
 });

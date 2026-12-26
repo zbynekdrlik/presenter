@@ -57,6 +57,7 @@ pub(super) fn study_routes() -> Router<AppState> {
         .merge(bible::places::routes())
         // #1102: the people named in the text, their family trees.
         .merge(bible::people::routes())
+        .merge(bible::things::routes())
         .merge(bible::bookmarks::routes())
 }
 

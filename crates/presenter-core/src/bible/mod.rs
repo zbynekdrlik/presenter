@@ -3,6 +3,7 @@ mod canonical;
 pub mod chronology;
 pub mod kjv_numbering;
 pub mod markup;
+pub mod measures;
 pub mod people;
 pub mod place_story;
 #[cfg(test)]
@@ -18,6 +19,7 @@ mod search_order;
 pub mod sermon;
 mod study_sources;
 pub mod text_refs;
+pub mod things;
 mod translation;
 pub mod wall_order;
 pub mod wall_tap;

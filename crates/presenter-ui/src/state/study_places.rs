@@ -4,6 +4,7 @@
 
 use presenter_core::bible::people::PersonMention;
 use presenter_core::bible::places::{words, PlaceMention, PlaceVerse};
+use presenter_core::bible::things::ThingMention;
 
 /// The verse chips shown before "+ N".
 pub const FIRST_PLACE_VERSES: usize = 12;
@@ -19,12 +20,13 @@ pub fn place_id(number: u32) -> String {
     format!("a{number:06x}")
 }
 
-/// A piece of a verse's text: plain, a place name, or a person's (#1102).
+/// A piece of a verse's text: plain, a place name, a person's (#1102), or a thing (#1129).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PlacePiece<'a> {
     Text(&'a str),
     Place { word: &'a str, id: &'a str },
     Person { word: &'a str, id: &'a str },
+    Thing { word: &'a str, id: &'a str },
 }
 
 /// `text` cut at every word a mention names. Without mentions it is one piece.
@@ -32,23 +34,29 @@ pub fn place_pieces<'a>(
     text: &'a str,
     places: &'a [PlaceMention],
     people: &'a [PersonMention],
+    things: &'a [ThingMention],
 ) -> Vec<PlacePiece<'a>> {
     let mut pieces = Vec::new();
     let mut last = 0;
-    if !places.is_empty() || !people.is_empty() {
+    if !places.is_empty() || !people.is_empty() || !things.is_empty() {
         for word in words(text) {
             let place = places.iter().find(|mention| mention.word == word);
             let person = people.iter().find(|mention| mention.word == word);
-            let piece = match (place, person) {
-                (Some(place), _) => PlacePiece::Place {
+            let thing = things.iter().find(|mention| mention.word == word);
+            let piece = match (place, person, thing) {
+                (Some(place), _, _) => PlacePiece::Place {
                     word,
                     id: &place.id,
                 },
-                (None, Some(person)) => PlacePiece::Person {
+                (None, Some(person), _) => PlacePiece::Person {
                     word,
                     id: &person.id,
                 },
-                (None, None) => continue,
+                (None, None, Some(thing)) => PlacePiece::Thing {
+                    word,
+                    id: &thing.id,
+                },
+                (None, None, None) => continue,
             };
             // `words` hands out slices of `text`: their offset is their place.
             let start = word.as_ptr() as usize - text.as_ptr() as usize;
@@ -114,7 +122,7 @@ mod tests {
     #[test]
     fn the_name_is_cut_out_of_its_verse() {
         let places = [mention("a0a52ec", "Meteg-Ammu")];
-        let pieces = place_pieces("a odobral im Meteg-Ammu.", &places, &[]);
+        let pieces = place_pieces("a odobral im Meteg-Ammu.", &places, &[], &[]);
         assert_eq!(
             pieces,
             vec![
@@ -131,7 +139,7 @@ mod tests {
     #[test]
     fn every_occurrence_is_marked_and_part_of_a_word_never() {
         let places = [mention("a18873f", "Gát")];
-        let pieces = place_pieces("Gát, Gáta a Gát", &places, &[]);
+        let pieces = place_pieces("Gát, Gáta a Gát", &places, &[], &[]);
         let marked: Vec<_> = pieces
             .iter()
             .filter(|piece| matches!(piece, PlacePiece::Place { .. }))
@@ -155,7 +163,7 @@ mod tests {
             own: true,
         }];
         assert_eq!(
-            place_pieces("Dávid v Hebrone", &places, &people),
+            place_pieces("Dávid v Hebrone", &places, &people, &[]),
             vec![
                 PlacePiece::Person {
                     word: "Dávid",
@@ -173,10 +181,24 @@ mod tests {
     #[test]
     fn a_verse_without_places_is_one_piece() {
         assert_eq!(
-            place_pieces("Bez miesta.", &[], &[]),
+            place_pieces("Bez miesta.", &[], &[], &[]),
             vec![PlacePiece::Text("Bez miesta.")]
         );
-        assert_eq!(place_pieces("", &[], &[]), vec![PlacePiece::Text("")]);
+        let things = [ThingMention {
+            id: "bronze".into(),
+            word: "bronzom".into(),
+        }];
+        assert_eq!(
+            place_pieces("s bronzom", &[], &[], &things),
+            vec![
+                PlacePiece::Text("s "),
+                PlacePiece::Thing {
+                    word: "bronzom",
+                    id: "bronze"
+                }
+            ]
+        );
+        assert_eq!(place_pieces("", &[], &[], &[]), vec![PlacePiece::Text("")]);
     }
 
     #[test]

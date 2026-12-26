@@ -43,7 +43,7 @@ pub(crate) fn routes() -> Router<AppState> {
 }
 
 #[derive(Debug, Default, Deserialize)]
-struct ArticleQuery {
+pub(in super::super) struct ArticleQuery {
     #[serde(default)]
     update: Option<String>,
     /// The translation being read; none = KJV numbers.
@@ -52,7 +52,7 @@ struct ArticleQuery {
 }
 
 impl ArticleQuery {
-    fn update(&self) -> bool {
+    pub(in super::super) fn update(&self) -> bool {
         matches!(self.update.as_deref(), Some("1" | "true"))
     }
 }
@@ -70,7 +70,7 @@ struct SceneQuery {
 
 /// The stored article and what of it the reader can open.
 #[derive(Debug, Serialize)]
-struct ArticleView {
+pub(in super::super) struct ArticleView {
     #[serde(flatten)]
     story: StoryView,
     links: ArticleLinks,
@@ -86,7 +86,7 @@ pub(in super::super) async fn numbering(
     })
 }
 
-async fn with_links(
+pub(in super::super) async fn with_links(
     state: &AppState,
     story: StoryView,
     query: &ArticleQuery,

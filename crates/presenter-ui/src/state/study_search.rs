@@ -63,6 +63,7 @@ mod tests {
             markup: None,
             places: Vec::new(),
             people: Vec::new(),
+            things: Vec::new(),
         }
     }
 

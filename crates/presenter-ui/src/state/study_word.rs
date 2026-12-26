@@ -341,6 +341,7 @@ mod tests {
             markup: Some(VerseMarkup(segments)),
             places: Vec::new(),
             people: Vec::new(),
+            things: Vec::new(),
         }
     }
 
@@ -361,6 +362,7 @@ mod tests {
                 markup: None,
                 places: Vec::new(),
                 people: Vec::new(),
+                things: Vec::new(),
             },
             verse(3, vec![word("hope", &["G1680"])]),
         ]
@@ -427,6 +429,7 @@ mod tests {
             markup: Some(VerseMarkup(vec![MarkupSegment::note("Pozn.")])),
             places: Vec::new(),
             people: Vec::new(),
+            things: Vec::new(),
         }];
         assert!(!has_numbers(&plain));
     }

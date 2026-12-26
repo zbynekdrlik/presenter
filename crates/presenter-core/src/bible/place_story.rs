@@ -19,6 +19,7 @@ mod news_date;
 mod person;
 mod prompts;
 mod question;
+mod thing;
 
 pub use article::*;
 pub use caption::{photo_caption, translatable};
@@ -27,6 +28,7 @@ pub use news_date::*;
 pub use person::*;
 pub use prompts::*;
 pub use question::*;
+pub use thing::*;
 
 /// Bumped whenever a prompt or a schema changes; stored with each result.
 pub const PROMPT_VERSION: u32 = 3;
@@ -52,6 +54,16 @@ pub enum StoryKey {
     Person {
         person_id: String,
     },
+    /// The article of a plant, a metal, an animal … (#1129).
+    Thing {
+        thing_id: String,
+    },
+}
+
+/// An id of our people's and things' tables (`david-rut-4-17`, `date-palm`).
+fn table_id(id: &str) -> Option<String> {
+    let plain = |c: char| c.is_ascii_alphanumeric() || c == '-';
+    (!id.is_empty() && id.chars().all(plain)).then(|| id.to_string())
 }
 
 impl StoryKey {
@@ -62,6 +74,7 @@ impl StoryKey {
             Self::Article { place_id } => format!("article:{place_id}"),
             Self::Scene { book, chapter } => format!("scene:{book}.{chapter}"),
             Self::Person { person_id } => format!("person:{person_id}"),
+            Self::Thing { thing_id } => format!("thing:{thing_id}"),
         }
     }
 
@@ -73,13 +86,10 @@ impl StoryKey {
             });
         }
         if let Some(person_id) = text.strip_prefix("person:") {
-            let ok = !person_id.is_empty()
-                && person_id
-                    .chars()
-                    .all(|c| c.is_ascii_alphanumeric() || c == '-');
-            return ok.then(|| Self::Person {
-                person_id: person_id.to_string(),
-            });
+            return table_id(person_id).map(|person_id| Self::Person { person_id });
+        }
+        if let Some(thing_id) = text.strip_prefix("thing:") {
+            return table_id(thing_id).map(|thing_id| Self::Thing { thing_id });
         }
         let (book, chapter) = text.strip_prefix("scene:")?.split_once('.')?;
         let ok = !book.is_empty() && book.chars().all(|c| c.is_ascii_alphanumeric());
@@ -90,12 +100,13 @@ impl StoryKey {
         })
     }
 
-    /// `article` / `scene` / `person`, for logs.
+    /// `article` / `scene` / `person` / `thing`, for logs.
     pub fn kind(&self) -> &'static str {
         match self {
             Self::Article { .. } => "article",
             Self::Scene { .. } => "scene",
             Self::Person { .. } => "person",
+            Self::Thing { .. } => "thing",
         }
     }
 }
