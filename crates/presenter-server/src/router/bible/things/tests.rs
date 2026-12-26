@@ -166,6 +166,48 @@ async fn an_overloaded_photo_search_is_asked_again() {
     assert_eq!(photos, Some(4), "{view}");
 }
 
+/// 26.12.2026: the search stayed overloaded for an hour, the categories of
+/// the same names answered all the time.
+#[tokio::test]
+async fn photos_come_from_the_categories_while_the_search_is_down() {
+    let ai = cedar_ai().await;
+    Mock::given(method("GET"))
+        .and(path("/commons"))
+        .and(query_param("generator", "search"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .insert_header("retry-after", "0")
+                .set_body_json(json!({ "error": { "code": "cirrussearch-too-busy-error" } })),
+        )
+        .with_priority(1)
+        .mount(&ai)
+        .await;
+    let mut map = file(1, "range map", "CC0");
+    map["imageinfo"][0]["mime"] = json!("image/png");
+    for (category, pages) in [
+        ("Cedrus libani", json!([map, file(2, "tree", "CC0")])),
+        ("cedar coffin", json!([file(1, "coffin", "CC BY 4.0")])),
+    ] {
+        Mock::given(method("GET"))
+            .and(path("/commons"))
+            .and(query_param("gcmtitle", format!("Category:{category}")))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(json!({ "query": { "pages": pages } })),
+            )
+            .mount(&ai)
+            .await;
+    }
+    let app = build_router(state(&ai, Setup::default()).await);
+    let uri = format!("{CEDAR}/article");
+    call(&app, "POST", &uri).await;
+    let view = settled(&app, &uri).await;
+    let photos: Vec<&str> = (view["body"]["photos"].as_array().expect("photos").iter())
+        .filter_map(|photo| photo["caption"].as_str())
+        .collect();
+    // A photograph before a drawing.
+    assert_eq!(photos, ["tree", "range map", "coffin"]);
+}
+
 #[tokio::test]
 async fn the_captions_of_its_photos_and_videos_are_translated() {
     let ai = cedar_ai().await;
