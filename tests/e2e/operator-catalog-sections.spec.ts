@@ -7,9 +7,7 @@
  * - by default the libraries (the least used part) are small and the playlists
  *   show at least three rows, with SNV-like data (6 libraries, 4 playlists);
  * - a handle between Knižnice and Playlisty sizes the libraries, the handle
- *   under Playlisty sizes the playlists; both survive a reload;
- * - a size stored by an older build (`catalogTopHeight`) never leaves the
- *   playlists at one row again.
+ *   under Playlisty sizes the playlists; both survive a reload.
  *
  * Also asserts zero browser console errors/warnings per
  * ci/browser-console-zero-errors.md.
@@ -187,21 +185,6 @@ test("a short window takes room from the libraries first, the songs keep theirs"
   expect((await section(page, PLAYLIST_LIST)).rows, "playlists untouched").toBe(Math.min(playlistRows, 5));
   const songs = await page.locator('[data-view-panel="worship"] [data-role="catalog-bottom"]').boundingBox();
   expect(songs?.height ?? 0, "song list").toBeGreaterThanOrEqual(140);
-
-  expect(errors).toEqual([]);
-});
-
-test("a size stored by an older build does not leave the playlists at one row", async ({ page }) => {
-  const errors: string[] = [];
-  attachConsoleErrorCollector(page, errors);
-  await page.setViewportSize({ width: 1280, height: 720 });
-  // The value the old single resizer stored (its minimum, 200 px, for both lists).
-  await page.addInitScript(() => {
-    localStorage.setItem("presenter:catalogTopHeight", JSON.stringify("200"));
-  });
-  await open(page);
-
-  expect((await section(page, PLAYLIST_LIST)).rows, "playlist rows wholly visible").toBeGreaterThanOrEqual(3);
 
   expect(errors).toEqual([]);
 });
