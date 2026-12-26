@@ -86,7 +86,15 @@ async function openSongs(browser: Browser, profile: BrowserContextOptions) {
   await page.waitForSelector('body[data-wasm-ready="true"]', { timeout: 30_000 });
   await expect(page.locator("body")).toHaveAttribute("data-shell", "phone");
   await expect(row(page, "playlist-list", PLAYLIST)).toBeVisible();
+  // Safari does not keep the place of what one reads when something above it
+  // grows; Chrome does, and would hide a page that jumps on an iPhone.
+  await page.addStyleTag({ content: "* { overflow-anchor: none !important; }" });
   return { context, page, errors };
+}
+
+async function searchFor(page: Page, kind: "library" | "presentation", name: string) {
+  await page.locator('[data-role="global-search-query"]').fill(name);
+  await page.locator(`[data-role="search-result-item"][data-kind="${kind}"]`).filter({ hasText: name }).first().tap();
 }
 
 const row = (page: Page, list: string, name: string) =>
@@ -122,6 +130,9 @@ for (const [name, profile, wholeSlide] of [
   test(`phone ${name}: a tapped playlist shows its songs, a tapped song its slides`, async ({ browser }) => {
     const { context, page, errors } = await openSongs(browser, profile);
     try {
+      for (const list of ["library-list", "playlist-list"]) {
+        await assertMinTapTarget(page.locator(`[data-role="${list}"] .operator__list-button`), 44);
+      }
       await row(page, "playlist-list", PLAYLIST).tap();
       await expect(song(page, 1)).toBeInViewport({ ratio: 1 });
       await expect(song(page, 3)).toBeInViewport({ ratio: 1 });
@@ -174,25 +185,84 @@ test("phone: the song that is open is tapped again and its slides are back", asy
   }
 });
 
-test("phone: with Sledovať on the first song of the stage is shown, a later one leaves the lists alone", async ({
+for (const [way, open] of [
+  [
+    "a library picked from all of them",
+    async (page: Page) => {
+      await page.locator('[data-role="library-more"]').tap();
+      await page.locator('[data-role="library-row"]').filter({ hasText: LIBRARY }).locator('[data-role="library-row-open"]').tap();
+    },
+  ],
+  [
+    "a playlist picked from all of them",
+    async (page: Page) => {
+      await page.locator('[data-role="playlist-more"]').tap();
+      await page.locator('[data-role="playlist-row"]').filter({ hasText: PLAYLIST }).locator('[data-role="playlist-row-open"]').tap();
+    },
+  ],
+  ["a library found by the search", (page: Page) => searchFor(page, "library", LIBRARY)],
+] as const) {
+  test(`phone: ${way} shows its songs`, async ({ browser }) => {
+    const { context, page, errors } = await openSongs(browser, PHONE_390);
+    try {
+      await open(page);
+      await expect(song(page, 1)).toBeInViewport({ ratio: 1 });
+      await expect(song(page, 5)).toBeInViewport({ ratio: 1 });
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  });
+}
+
+test("phone: a song found by the search shows its slides, and the list that comes after them pushes nothing away", async ({
+  browser,
+}) => {
+  const { context, page, errors } = await openSongs(browser, PHONE_390);
+  try {
+    await page.route("**/libraries/summary", async (route) => {
+      await page.waitForTimeout(1500);
+      await route.continue();
+    });
+    await searchFor(page, "presentation", songName(7));
+    await expect(slide(page, 7, 0)).toBeInViewport({ ratio: 1 });
+    await expect(song(page, SONGS)).toBeAttached();
+    await expect(slide(page, 7, 0)).toBeInViewport({ ratio: 1 });
+    await page.unrouteAll({ behavior: "wait" });
+    expect(errors).toEqual([]);
+  } finally {
+    await context.close();
+  }
+});
+
+test("phone: with Sledovať on a song of the stage leaves the lists alone, a tap on Sledovať shows it", async ({
   browser,
 }) => {
   await send("POST", "/integrations/ableset/follow", { enabled: true });
   const { context, page, errors } = await openSongs(browser, PHONE_390);
+  const follow = page.locator('[data-role="ableset-follow"]');
+  const onStage = (n: number, index: number) =>
+    send("POST", "/stage/state", { presentationId: songs[n - 1]!.id, currentSlideId: songs[n - 1]!.slides[index]!.id });
   try {
-    await expect(page.locator('[data-role="ableset-follow"]')).toHaveAttribute("data-state", "on");
-    await send("POST", "/stage/state", { presentationId: songs[2]!.id, currentSlideId: songs[2]!.slides[0]!.id });
+    // The operator looks for a playlist and the band starts: a finger on its
+    // way to the list must not hit a slide.
+    await expect(follow).toHaveAttribute("data-state", "on");
+    await onStage(3, 0);
+    await expect(slide(page, 3, 0)).toHaveClass(/is-active/);
+    await expect(song(page, SONGS)).toBeAttached();
+    await expect(slide(page, 3, 0)).not.toBeInViewport();
+    await expect(row(page, "playlist-list", PLAYLIST)).toBeInViewport({ ratio: 1 });
+
+    await follow.tap();
+    await expect(follow).toHaveAttribute("data-state", "off");
+    await follow.tap();
+    await expect(follow).toHaveAttribute("data-state", "on");
     await expect(slide(page, 3, 0)).toBeInViewport({ ratio: 1 });
 
-    // The operator goes back to the lists to look for the next song…
-    await dragUntilSeen(page, row(page, "playlist-list", PLAYLIST), 350);
-
-    // …and the band starts another one.
-    const last = songs[3]!.slides[11]!.id;
-    await send("POST", "/stage/state", { presentationId: songs[3]!.id, currentSlideId: last });
+    // At the slides the next song takes the place of the last one.
+    await onStage(4, 11);
     await expect(slide(page, 4, 11)).toHaveClass(/is-active/);
-    await expect(slide(page, 4, 11)).not.toBeInViewport();
-    await expect(row(page, "playlist-list", PLAYLIST)).toBeInViewport({ ratio: 1 });
+    await expect(slide(page, 4, 11)).toBeInViewport({ ratio: 1 });
     expect(errors).toEqual([]);
   } finally {
     await context.close();
