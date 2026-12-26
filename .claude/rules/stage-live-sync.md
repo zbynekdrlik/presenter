@@ -251,6 +251,11 @@ readiness reads every rig thing's verdict from its own project, through the rig-
   rides every heartbeat (1.5 s), so a freeze shows in the next report, and a page that stops
   reporting loses its connection within 12 s. Adding the report's age would turn a healthy video bad
   whenever one heartbeat is late (grace 4.5 s) — PR #1093 review, rejected.
+- **`links` (#1143, contract §1.6): the line on the Map for the NDI source that is switched on**
+  (`router/rig_status/links.rs`). The state is Settings' own (`video_source_status.rs`), only the words
+  are the contract's. A picture no TV page asks for (`wants_video`: a live page whose layout opens the
+  video, also behind the text of `api` and `timer`) is `off` and never a fault; a source tried again
+  every 30 s stays `bad` with the same reason between the tries.
 - **No new probe:** the route reads the tracker, `stage_layout_code` and the launcher's snapshot.
   `/api/status` is a quiet GET (`is_quiet_get_path`): dcontroller reads it every round, so a failed
   read of the Android rows WARNs on the 1st failure and every power of two, then one INFO when it

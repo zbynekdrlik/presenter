@@ -18,7 +18,7 @@
 
 /// What we can honestly say about one mapped NDI source right now.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum VideoSourceState {
+pub enum VideoSourceState {
     /// This server has no NDI SDK, so it cannot see the network at all. We say so —
     /// we never claim a source is missing from a network we cannot look at.
     Unknown,
@@ -173,13 +173,13 @@ pub(crate) fn status_entry(
         id: row.id.to_string(),
         ndi_name: row.ndi_name,
         is_active: row.is_active,
-        state: state.as_str(),
+        state,
         detail: pipeline.flatten().and_then(|(_, err)| err),
         // Named only while the row says so — never next to a working state.
         unreachable_address: unreachable
             .filter(|_| state == VideoSourceState::Unreachable)
             .map(str::to_string),
-        silent_attempts: streak.attempts,
+        streak: streak.clone(),
     }
 }
 

@@ -108,7 +108,7 @@ pub(crate) async fn video_source_status(
                 id: s.id,
                 ndi_name: s.ndi_name,
                 is_active: s.is_active,
-                state: s.state.to_string(),
+                state: s.state.as_str().to_string(),
                 detail: s.detail,
                 unreachable_address: s.unreachable_address,
             })

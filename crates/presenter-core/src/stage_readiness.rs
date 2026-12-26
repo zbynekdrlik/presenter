@@ -7,7 +7,7 @@
 use chrono::{DateTime, Duration, Utc};
 
 use crate::stage_client::{StageClientSnapshot, StageClientStatus};
-use crate::stage_display::API_AMBIENT_STAGE_LAYOUT_CODE;
+use crate::stage_display::{API_AMBIENT_STAGE_LAYOUT_CODE, API_STAGE_LAYOUT_CODE};
 
 /// A heartbeat older than this is no live page, whatever the status says
 /// (the status is moved by a ticker; this read does not depend on it).
@@ -22,6 +22,12 @@ pub const LAUNCHER_FRESH_SECS: i64 = 90;
 /// The layouts whose stage page plays the NDI video full screen.
 pub fn layout_shows_video(code: &str) -> bool {
     code == "ndi-fullscreen" || code == API_AMBIENT_STAGE_LAYOUT_CODE
+}
+
+/// The layouts whose stage page asks for the NDI video at all: full screen, or
+/// behind the lyrics (`api`) and the countdown (`timer`).
+fn layout_opens_video(code: &str) -> bool {
+    layout_shows_video(code) || code == API_STAGE_LAYOUT_CODE || code == "timer"
 }
 
 /// The Android launcher's last read of the TV (adb), as the server holds it.
@@ -113,9 +119,9 @@ pub fn judge_display(reading: &DisplayReading<'_>) -> DisplayVerdict {
     }
 }
 
-/// This page wants the NDI picture now: it is live and on a video layout.
+/// This page wants the NDI picture now: it is live and its layout opens it.
 pub fn wants_video(connection: &StageClientSnapshot, now: DateTime<Utc>) -> bool {
-    is_live(connection, now) && layout_shows_video(&connection.layout_code)
+    is_live(connection, now) && layout_opens_video(&connection.layout_code)
 }
 
 fn is_live(connection: &StageClientSnapshot, now: DateTime<Utc>) -> bool {
@@ -433,9 +439,13 @@ mod tests {
     }
 
     #[test]
-    fn a_page_wants_the_picture_while_it_is_live_on_a_video_layout() {
-        assert!(wants_video(&page("ndi-fullscreen", None), now()));
-        assert!(!wants_video(&page("worship-snv", None), now()));
+    fn a_page_wants_the_picture_while_it_is_live_on_a_layout_that_opens_it() {
+        for code in ["ndi-fullscreen", "api-ambient", "api", "timer"] {
+            assert!(wants_video(&page(code, None), now()), "{code}");
+        }
+        for code in ["worship-snv", "worship-pp", "bible", "preach", "fulltext"] {
+            assert!(!wants_video(&page(code, None), now()), "{code}");
+        }
         let gone = StageClientSnapshot {
             last_heartbeat: now() - Duration::seconds(HEARTBEAT_FRESH_SECS),
             ..page("ndi-fullscreen", None)
