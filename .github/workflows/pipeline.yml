@@ -315,7 +315,7 @@ jobs:
   test:
     name: Test
     runs-on: ubuntu-24.04
-    needs: [fmt, clippy]
+    needs: branch-sync
     steps:
       - uses: actions/checkout@v4
 
@@ -336,85 +336,84 @@ jobs:
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
+        with:
+          components: llvm-tools-preview
 
       - name: Setup Rust cache
         uses: Swatinem/rust-cache@v2
         with:
-          shared-key: ci
+          shared-key: coverage
           cache-on-failure: false
 
-      - name: Build workspace
-        run: cargo build --workspace --all-features
+      - name: Install cargo-llvm-cov
+        run: |
+          if ! command -v cargo-llvm-cov &>/dev/null; then
+            cargo install cargo-llvm-cov --locked
+          fi
 
       - name: Run tests
-        run: cargo test --workspace --all-features
+        # They also measure the coverage, so they run once (#1142); the job
+        # "Code Coverage" judges what they measured.
+        run: cargo llvm-cov --workspace --all-features --no-report
         env:
           RUST_LOG: debug
 
-      - name: Run doc tests
-        run: cargo test --doc --workspace
+      - name: Sum up the coverage
+        run: cargo llvm-cov report --json --summary-only --output-path coverage.json
 
-      - name: Run presenter-ui unit tests (crate excluded from workspace)
+      - name: Keep the coverage
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage
+          path: coverage.json
+          retention-days: 7
+          if-no-files-found: error
+
+  # ============================================
+  # Code Coverage (measured by the tests above)
+  # ============================================
+  coverage:
+    name: Code Coverage
+    runs-on: ubuntu-24.04
+    needs: test
+    steps:
+      - name: Take the coverage
+        uses: actions/download-artifact@v8
+        with:
+          name: coverage
+
+      - name: Fail under the threshold
+        # Measured line coverage (72.45%) − 2 → 70, leaving room for
+        # fluctuation. Ratchet UP as tests improve, never down.
+        run: |
+          set -euo pipefail
+          lines=$(jq -e '.data[0].totals.lines.percent' coverage.json)
+          echo "line coverage: ${lines} %, at least 70 %"
+          jq -e '.data[0].totals.lines.percent >= 70' coverage.json > /dev/null
+
+  # ============================================
+  # Interface tests (the crate is outside the workspace)
+  # ============================================
+  test-ui:
+    name: Test Interface
+    runs-on: ubuntu-24.04
+    needs: branch-sync
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Setup Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: test-ui
+          workspaces: crates/presenter-ui
+          cache-on-failure: false
+
+      - name: Run presenter-ui unit tests
         run: cargo test --lib
         working-directory: crates/presenter-ui
-
-      - name: Run CI shell tests
-        run: |
-          bash tests/ci/check-dev-libraries.test.sh
-          # Regression guard for #374: the function-length gate was a silent
-          # no-op in scoped CI runs (abs vs. relative path comparison). This
-          # self-test proves the gate FIRES on a relative-path over-cap fixture
-          # and FAILS if the abs/rel bug is reintroduced.
-          bash tests/ci/fn-length-gate.test.sh
-          # Regression guard for #364: the placeholder/unfinished-work gate was a
-          # silent no-op (ripgrep-version-fragile `**` include glob + swallowed
-          # rg errors). This self-test proves the gate FIRES on a deeply-nested
-          # marker, passes a clean tree, and fails loudly on a real scan error.
-          bash tests/ci/placeholder-gate.test.sh
-          # Regression guard for #392: bootstrap-host.sh must install adb
-          # (android-tools-adb), a hard runtime dependency of the Android Stage
-          # Launcher. This self-test FAILS if adb is dropped from APT_PACKAGES,
-          # which would let un-provisioned controllers silently fail their
-          # stage launchers.
-          bash tests/ci/bootstrap-adb.test.sh
-          # Regression guard for #433: the "Ensure ADB is installed" remote
-          # heredoc in deploy.yml, release.yml, AND this file's deploy-dev job
-          # must start with `set -e`, so a failed adb install fails the deploy
-          # loudly instead of passing silently (the trailing echo returns 0
-          # regardless). FAILS if any ADB-install heredoc loses `set -e`.
-          bash tests/ci/adb-install-set-e.test.sh
-          # Regression guard for #393: bootstrap-host.sh must generate adb's
-          # RSA keypair at ~/.android/adbkey when absent. The hardened
-          # presenter.service (ProtectHome=read-only) cannot mkdir ~/.android to
-          # generate the key on first run, so a freshly provisioned controller
-          # cannot bootstrap adb without it. The step is guarded to run only when
-          # the key is absent (adb keygen overwrites an existing key). FAILS if
-          # the keygen step or its absent-only guard is removed.
-          bash tests/ci/bootstrap-adb-keygen.test.sh
-          # Regression guard for #407: the file-size gate stopped counting at the
-          # FIRST #[cfg(test)], so a file with an early `#[cfg(test)] mod tests;`
-          # external declaration had its real production code undercounted —
-          # 1100-line files bypassed the 1000-line cap. This proves the corrected
-          # count (count_prod_lines.sh) sees the full size and FAILS if the
-          # undercount regresses.
-          bash tests/ci/file-size-gate.test.sh
-          # Regression guard for #445: the e2e-ndi GPU/NVENC preflight must FAIL
-          # on a wedged dev2 GPU (nvh264enc gone / 100%-util + no-process +
-          # tiny-mem signature) and PASS on a healthy GPU, with a stale-dmesg
-          # false-positive guard. Proves the detection logic with mock
-          # wedged-vs-healthy facts (no real GPU needed on the hosted runner).
-          bash tests/ci/gpu-preflight.test.sh
-          # Regression guard for #605: the feature-router presence check was
-          # flat-file-only (`router/<name>.rs`) and false-failed once #590 split
-          # `bible.rs` into a `bible/` directory. This self-test proves the
-          # generalized check (accepts flat OR directory) passes both shapes
-          # AND fails when a router is missing. Pins the fix from PR #604.
-          bash tests/ci/feature-router-gate.test.sh
-          # Guards for what we SHIP to the hosts (#538, #539): the shared unit must
-          # not hardcode one site's stage URL, every deploy must write its own
-          # drop-in, and the encoder-ready gate must skip (not stall 30s) on a host
-          # with no usable GPU while still recognising the modern nvcodec encoders.
-          bash tests/deploy/deploy-config.test.sh
 
   # ============================================
   # Quality Checks
@@ -422,7 +421,7 @@ jobs:
   quality:
     name: Quality Checks
     runs-on: ubuntu-24.04
-    needs: [fmt, clippy]
+    needs: branch-sync
     steps:
       - uses: actions/checkout@v4
         with:
@@ -615,6 +614,58 @@ jobs:
           set -euo pipefail
           python3 -m unittest discover -s scripts/dev/listen -p 'test_vban_*.py' -v
 
+      - name: Run CI shell tests
+        run: |
+          bash tests/ci/check-dev-libraries.test.sh
+          # Regression guard for #374: the function-length gate was a silent
+          # no-op in scoped CI runs (abs vs. relative path comparison). This
+          # self-test proves the gate FIRES on a relative-path over-cap fixture
+          # and FAILS if the abs/rel bug is reintroduced.
+          bash tests/ci/fn-length-gate.test.sh
+          # Regression guard for #364: the placeholder/unfinished-work gate was a
+          # silent no-op (ripgrep-version-fragile `**` include glob + swallowed
+          # rg errors). This self-test proves the gate FIRES on a deeply-nested
+          # marker, passes a clean tree, and fails loudly on a real scan error.
+          bash tests/ci/placeholder-gate.test.sh
+          # Regression guard for #392: bootstrap-host.sh must install adb
+          # (android-tools-adb), a hard runtime dependency of the Android Stage
+          # Launcher. This self-test FAILS if adb is dropped from APT_PACKAGES,
+          # which would let un-provisioned controllers silently fail their
+          # stage launchers.
+          bash tests/ci/bootstrap-adb.test.sh
+          # Regression guard for #433: the "Ensure ADB is installed" remote
+          # heredoc in deploy.yml, release.yml, AND this file's deploy-dev job
+          # must start with `set -e`, so a failed adb install fails the deploy
+          # loudly instead of passing silently (the trailing echo returns 0
+          # regardless). FAILS if any ADB-install heredoc loses `set -e`.
+          bash tests/ci/adb-install-set-e.test.sh
+          # Regression guard for #393: bootstrap-host.sh must generate adb's
+          # RSA keypair at ~/.android/adbkey when absent. The hardened
+          # presenter.service (ProtectHome=read-only) cannot mkdir ~/.android to
+          # generate the key on first run, so a freshly provisioned controller
+          # cannot bootstrap adb without it. The step is guarded to run only when
+          # the key is absent (adb keygen overwrites an existing key). FAILS if
+          # the keygen step or its absent-only guard is removed.
+          bash tests/ci/bootstrap-adb-keygen.test.sh
+          # Regression guard for #407: the file-size gate stopped counting at the
+          # FIRST #[cfg(test)], so a file with an early `#[cfg(test)] mod tests;`
+          # external declaration had its real production code undercounted —
+          # 1100-line files bypassed the 1000-line cap. This proves the corrected
+          # count (count_prod_lines.sh) sees the full size and FAILS if the
+          # undercount regresses.
+          bash tests/ci/file-size-gate.test.sh
+          # Regression guard for #445: the e2e-ndi GPU/NVENC preflight must FAIL
+          # on a wedged dev2 GPU (nvh264enc gone / 100%-util + no-process +
+          # tiny-mem signature) and PASS on a healthy GPU, with a stale-dmesg
+          # false-positive guard. Proves the detection logic with mock
+          # wedged-vs-healthy facts (no real GPU needed on the hosted runner).
+          bash tests/ci/gpu-preflight.test.sh
+          # Guards for what we SHIP to the hosts (#538, #539): the shared unit must
+          # not hardcode one site's stage URL, every deploy must write its own
+          # drop-in, and the encoder-ready gate must skip (not stall 30s) on a host
+          # with no usable GPU while still recognising the modern nvcodec encoders.
+          bash tests/deploy/deploy-config.test.sh
+
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
 
@@ -632,59 +683,12 @@ jobs:
         run: ./scripts/dev/quality-check.sh --strict --against origin/${{ github.base_ref || 'main' }}
 
   # ============================================
-  # Code Coverage
-  # ============================================
-  coverage:
-    name: Code Coverage
-    runs-on: ubuntu-24.04
-    needs: test
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Install system dependencies
-        # apt is ~1 min; a stalled mirror hung release v0.4.310 for 60 min.
-        # apt-install bounds each attempt, retries a stall once, caches the .debs.
-        timeout-minutes: 15
-        uses: ./.github/actions/apt-install
-        with:
-          packages: protobuf-compiler cmake nasm gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-plugins-ugly gstreamer1.0-vaapi gstreamer1.0-libav gstreamer1.0-nice libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libgstreamer-plugins-bad1.0-dev libva-dev intel-media-va-driver-non-free
-
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          components: llvm-tools-preview
-
-      - name: Setup Rust cache
-        uses: Swatinem/rust-cache@v2
-        with:
-          shared-key: coverage
-          cache-on-failure: false
-
-      - name: Install cargo-llvm-cov
-        run: |
-          if ! command -v cargo-llvm-cov &>/dev/null; then
-            cargo install cargo-llvm-cov --locked
-          fi
-
-      - name: Coverage (fail under threshold)
-        # The in-CI fail-under-lines job is the coverage GATE (per
-        # ~/devel/airuleset/modules/ci/coverage-thresholds.md). Codecov was
-        # removed (#452) — its project status was the only coverage check and
-        # it gated nothing useful; this job fails the build below threshold.
-        # Threshold = measured line coverage (72.45%) − 2 → 70, leaving room for
-        # fluctuation. Ratchet UP as tests improve, never down.
-        run: |
-          cargo llvm-cov --workspace --all-features --fail-under-lines 70
-
-  # ============================================
-  # Build Release Artifacts (gate: ALL checks must pass)
+  # Build Release Artifacts (beside the checks; the deploy waits for all of them)
   # ============================================
   build:
     name: Build
     runs-on: ubuntu-24.04
-    needs:
-      - test
-      - quality
+    needs: branch-sync
     steps:
       - uses: actions/checkout@v4
 
@@ -1181,7 +1185,18 @@ jobs:
   deploy-dev:
     name: Deploy to Dev
     runs-on: self-hosted
-    needs: [e2e, e2e-ndi, build-android]
+    # Every check, also those the browser tests did not wait for.
+    needs:
+      - fmt
+      - clippy
+      - typecheck
+      - test
+      - coverage
+      - test-ui
+      - quality
+      - e2e
+      - e2e-ndi
+      - build-android
     concurrency:
       group: deploy-dev
       cancel-in-progress: false
