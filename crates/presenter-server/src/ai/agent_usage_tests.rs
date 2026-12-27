@@ -85,7 +85,7 @@ async fn run_agent_captures_usage_when_the_provider_returns_it() {
     let ai = ai_at(mock_server.uri());
     let mut conversation: Vec<ChatMessage> = Vec::new();
 
-    let (_, _, _, usage) = run_agent("hello", &mut conversation, &state, &ai, None)
+    let (_, _, _, usage) = run_agent("hello", &mut conversation, &state, &ai, None, None)
         .await
         .expect("run_agent must succeed");
 
@@ -113,7 +113,7 @@ async fn run_agent_usage_is_none_when_the_provider_never_returns_it() {
     let ai = ai_at(mock_server.uri());
     let mut conversation: Vec<ChatMessage> = Vec::new();
 
-    let (_, _, _, usage) = run_agent("hello", &mut conversation, &state, &ai, None)
+    let (_, _, _, usage) = run_agent("hello", &mut conversation, &state, &ai, None, None)
         .await
         .expect("run_agent must succeed");
 
@@ -175,6 +175,7 @@ async fn run_agent_sums_usage_across_tool_call_iterations() {
         &mut conversation,
         &state,
         &ai,
+        None,
         None,
     )
     .await

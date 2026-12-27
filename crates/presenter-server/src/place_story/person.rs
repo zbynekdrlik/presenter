@@ -10,7 +10,7 @@ use presenter_core::bible::place_story::{
 
 use super::article::english_references;
 use super::PlaceStories;
-use crate::ai::question::{ask, Words};
+use crate::ai::told::Words;
 use crate::state::study_people;
 
 const WORDS: Words = Words {
@@ -53,7 +53,5 @@ pub(crate) async fn make_person(
     let messages = person_messages(&brief(person));
     let question = stories.config.question(&messages, person_schema());
     let read = |answer: Answer| parse_person(&answer.text);
-    ask(ai, question, read)
-        .await
-        .map_err(|none| none.told(&WORDS))
+    ai.ask(question, read).await.map_err(|err| WORDS.told(&err))
 }

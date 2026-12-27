@@ -10,8 +10,8 @@ use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, Request, ResponseTemplate};
 
 use crate::{
-    Ai, AiError, CallRecord, Cited, Completion, Limits, Paid, Provider, Question, SpendBook,
-    WebSearch,
+    Ai, AiError, Answer, CallRecord, Cited, Completion, Limits, Paid, Provider, Question,
+    SpendBook, WebSearch,
 };
 
 const LIMITS: Limits = Limits {
@@ -78,16 +78,23 @@ impl Served {
         self.ai.complete(Completion::of(&said(), LIMITS)).await
     }
 
-    async fn asked(&self, web: Option<WebSearch>) -> Result<crate::Answer, AiError> {
+    async fn asked(&self, web: Option<WebSearch>) -> Result<Answer, AiError> {
+        self.asked_and_read(web, Ok::<_, String>).await
+    }
+
+    async fn asked_and_read<T, E: std::fmt::Display>(
+        &self,
+        web: Option<WebSearch>,
+        read: impl FnOnce(Answer) -> Result<T, E>,
+    ) -> Result<T, AiError> {
         let messages = said();
-        self.ai
-            .ask(Question {
-                messages: &messages,
-                shape: shape(),
-                web,
-                limits: LIMITS,
-            })
-            .await
+        let question = Question {
+            messages: &messages,
+            shape: shape(),
+            web,
+            limits: LIMITS,
+        };
+        self.ai.ask(question, read).await
     }
 
     async fn requests(&self) -> Vec<Request> {
@@ -291,13 +298,16 @@ async fn a_refusal_says_why_and_is_in_the_log() {
         let err = served.chat().await.unwrap_err();
         let told = match &err {
             AiError::TooLong => "long",
-            AiError::OutOfCredit { .. } => "money",
-            AiError::Failed(_) => "failed",
+            AiError::OutOfCredit(_) => "money",
+            AiError::Failed(_) | AiError::Unusable(_) => "failed",
         };
         assert_eq!(told, why, "{status} {message}");
         assert_eq!(err.to_string().contains(message), why != "long", "{err}");
         let lines = capture.events("presenter::ai");
-        assert!(lines[0].field("body").unwrap().contains(message));
+        assert_eq!(lines.len(), 1);
+        let line = lines[0].field("message").unwrap();
+        assert!(line.contains(message), "{line}");
+        assert_eq!(lines[0].field("purpose"), Some("\"chat\""));
         assert!(served.paid().is_empty());
     }
 }
@@ -313,7 +323,25 @@ async fn a_server_that_is_not_there_is_logged_and_told_with_its_cause() {
     };
     assert_eq!(err.to_string(), "failed to reach AI API");
     assert!(format!("{err:#}").contains("127.0.0.1:1"), "{err:#}");
-    assert_eq!(capture.events("presenter::ai").len(), 1);
+    let lines = capture.events("presenter::ai");
+    let line = lines[0].field("message").unwrap();
+    assert!(line.contains("127.0.0.1:1"), "{line}");
+}
+
+#[tokio::test]
+async fn a_provider_that_repeats_our_key_does_not_give_it_away() {
+    let capture = Capture::install();
+    let served = Served::new().await;
+    let words = format!("invalid key sk-or-v1-FAKEnotARealKey {}", "x".repeat(3000));
+    served.replies(401, refusal(&words)).await;
+    let err = served.chat().await.unwrap_err().to_string();
+    let lines = capture.events("presenter::ai");
+    let line = lines[0].field("message").unwrap().to_string();
+    let status = served.error().await.unwrap();
+    for told in [err, line, status] {
+        assert!(told.contains("invalid key <redacted>"), "{told}");
+        assert!(told.len() < 2200, "{}", told.len());
+    }
 }
 
 #[tokio::test]
@@ -355,6 +383,26 @@ async fn a_failed_question_is_told_only_when_the_account_is_empty() {
     assert!(served.error().await.unwrap().contains("Insufficient"));
     served.replies(200, reply("{}")).await;
     served.asked(None).await.unwrap();
+    assert_eq!(served.error().await, None);
+}
+
+#[tokio::test]
+async fn an_answer_nobody_can_read_is_paid_logged_and_forgets_nothing() {
+    let capture = Capture::install();
+    let served = Served::new().await;
+    served.replies(402, refusal("Insufficient credits")).await;
+    served.asked(None).await.unwrap_err();
+    let number = |answer: Answer| answer.text.parse::<u32>();
+    served.replies(200, reply("seven")).await;
+    let err = served.asked_and_read(None, number).await.unwrap_err();
+    assert!(matches!(&err, AiError::Unusable(why) if why.contains("invalid digit")));
+    assert_eq!(served.paid().len(), 1);
+    let lines = capture.events("presenter::ai");
+    assert_eq!(lines[1].field("message"), Some(err.to_string().as_str()));
+    assert_eq!(lines[1].field("purpose"), Some("\"bible_person\""));
+    assert!(served.error().await.is_some());
+    served.replies(200, reply("7")).await;
+    assert_eq!(served.asked_and_read(None, number).await.unwrap(), 7);
     assert_eq!(served.error().await, None);
 }
 
@@ -413,7 +461,7 @@ async fn a_reply_with_nothing_in_it_is_an_empty_answer() {
     ] {
         served.replies(200, body).await;
         let answer = served.asked(None).await.unwrap();
-        assert_eq!(answer, crate::Answer::default());
+        assert_eq!(answer, Answer::default());
     }
 }
 

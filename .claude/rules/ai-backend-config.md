@@ -26,9 +26,8 @@ classification and no `requiresClaudeAuth`.
 ## Rules
 
 - **Every call goes through `presenter_ai::Ai`, and `AppState::ai()` is the one place that makes it.** `complete` is
-  for the chat with its tools, `ask` for one question with a shaped answer; a page that stores the answer uses
-  `ai/question.rs::ask`, which logs the real cause at `presenter::ai` and gives the reader's sentence (empty account:
-  `OUT_OF_CREDIT`, #1133).
+  for the chat with its tools, `ask` for one question with a shaped answer. Both log the real cause of a failure once, at
+  `presenter::ai`; the sentence for the reader is made in `ai/told.rs` (empty account: `OUT_OF_CREDIT`, #1133).
 - **Every paid call leaves one `presenter::ai::spend` line** (purpose, model, tokens, `cost_usd`, time, finish):
   `journalctl -u presenter.service | grep presenter::ai::spend` answers "what went the credit on". The same call is a
   row of `ai_calls` (#1137, `GET /ai/spend`, Settings → „Náklady AI"). A new

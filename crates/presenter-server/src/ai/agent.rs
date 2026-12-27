@@ -726,12 +726,14 @@ fn last_slide_validation_rule(conversation: &[ChatMessage], from_len: usize) -> 
 /// Run the agentic loop: send to LLM, execute tools, repeat until text response.
 ///
 /// If `progress_tx` is provided, sends real-time progress events for each tool execution.
+/// `extra` is what the settings page adds to the prompt.
 /// See [`RunAgentResult`] for what the success value carries.
 pub async fn run_agent(
     user_message: &str,
     conversation: &mut Vec<ChatMessage>,
     state: &AppState,
     ai: &Ai,
+    extra: Option<&str>,
     progress_tx: Option<tokio::sync::mpsc::UnboundedSender<Step>>,
 ) -> RunAgentResult {
     // Tests inject a small budget / threshold via `run_agent_with_guard`.
@@ -740,6 +742,7 @@ pub async fn run_agent(
         conversation,
         state,
         ai,
+        extra,
         progress_tx,
         AgentGuard::new(state.ai_config().turn_budget, MAX_CONSECUTIVE_REJECTIONS),
     )
@@ -756,11 +759,11 @@ pub(crate) async fn run_agent_with_guard(
     conversation: &mut Vec<ChatMessage>,
     state: &AppState,
     ai: &Ai,
+    extra: Option<&str>,
     progress_tx: Option<tokio::sync::mpsc::UnboundedSender<Step>>,
     mut guard: AgentGuard,
 ) -> RunAgentResult {
-    let extra = state.stored_ai_settings().await?.system_prompt_extra;
-    let (system_prompt, char_limit) = build_system_prompt(state, extra.as_deref()).await;
+    let (system_prompt, char_limit) = build_system_prompt(state, extra).await;
     let config = state.ai_config();
     let limits = Limits {
         max_tokens: config.max_tokens,
@@ -1439,7 +1442,7 @@ mod tests {
         let ai = crate::ai::test_support::ai_at("http://127.0.0.1:1/v1".to_string());
         let mut conversation: Vec<ChatMessage> = Vec::new();
 
-        let result = run_agent("hello", &mut conversation, &state, &ai, None).await;
+        let result = run_agent("hello", &mut conversation, &state, &ai, None, None).await;
         assert!(
             result.is_err(),
             "run_agent must propagate the LLM error (Err), not return a canned Ok value"

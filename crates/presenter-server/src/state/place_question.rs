@@ -93,6 +93,7 @@ impl AppState {
         let outcome = (answer.map_err(str::to_string))
             .and_then(|answer| serde_json::to_string(&answer).map_err(|err| err.to_string()));
         let end = outcome.as_deref().map_err(String::as_str);
+        tracing::info!(target: "presenter::study::places", place = %place.id, id, answered = end.is_ok(), "place question ended");
         if let Err(err) = self
             .repository()
             .end_place_question(id, end, ai.model())

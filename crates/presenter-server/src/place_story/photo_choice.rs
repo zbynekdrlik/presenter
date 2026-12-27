@@ -12,7 +12,6 @@ use presenter_core::bible::place_story::{
 
 use super::media::{MAX_PHOTOS, READ_TIMEOUT};
 use super::PlaceStories;
-use crate::ai::question::ask;
 
 /// Previews read at once.
 const READ_AT_ONCE: usize = 4;
@@ -48,7 +47,7 @@ pub(crate) async fn choose_photos(
     for _ in 0..TRIES {
         let question = stories.config.question(&messages, photo_choice_schema());
         let read = |answer: Answer| parse_photo_choice(&answer.text, seen.len());
-        let Ok(chosen) = ask(ai, question, read).await else {
+        let Ok(chosen) = ai.ask(question, read).await else {
             continue;
         };
         tracing::info!(target: "presenter::study::places", thing = names.1, seen = seen.len(), chosen = chosen.len(), "thing photos chosen");

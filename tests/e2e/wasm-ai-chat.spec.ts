@@ -230,8 +230,8 @@ test.describe("AI Chat Input Behavior", () => {
 
     // #762 CI follow-up: startTestServer points the AI backend at a DEAD
     // loopback endpoint (http://127.0.0.1:1/v1) with NO key — a deterministic,
-    // third-party-free setup. A loopback host is exempt from the keyless
-    // preflight guard, so the request is actually attempted and fails to
+    // third-party-free setup. A loopback host is asked without
+    // a key too, so the request is actually attempted and fails to
     // connect, surfacing the exact "failed to reach AI API" message. Assert it
     // precisely — the old broad regex also matched a live-backend 401, hiding a
     // real egress-to-openrouter.ai failure.

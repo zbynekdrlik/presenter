@@ -1,4 +1,4 @@
-//! What may look like a key never reaches the log or a page.
+//! What looks like a key in a provider's words never reaches the log or a page.
 
 use std::sync::LazyLock;
 

@@ -8,6 +8,7 @@ use reqwest::{Client, Method, StatusCode};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::redact::without_credentials;
 use crate::Ai;
 
 /// Why there is no reply.
@@ -20,12 +21,22 @@ pub enum AiError {
          Click \"Clear\" to reset the AI conversation, then try again."
     )]
     TooLong,
-    /// Nothing more can be paid (#1133). In the provider's words, for the log
-    /// and the status.
-    #[error("AI API returned {status}: {body}")]
-    OutOfCredit { status: StatusCode, body: String },
+    /// Nothing more can be paid (#1133).
+    #[error(transparent)]
+    OutOfCredit(Refusal),
+    /// It answered a question, and the caller could not read the answer.
+    #[error("the AI's answer cannot be used: {0}")]
+    Unusable(String),
     #[error(transparent)]
     Failed(#[from] anyhow::Error),
+}
+
+/// The provider's no in its own words, for the log and the status.
+#[derive(Debug, thiserror::Error)]
+#[error("AI API returned {status}: {body}")]
+pub struct Refusal {
+    pub status: StatusCode,
+    pub body: String,
 }
 
 /// The cap of the reply and how long it is waited for.
@@ -63,12 +74,9 @@ impl<'a> Completion<'a> {
     /// What it is for: the name of the answer's shape, else `chat`.
     fn purpose(&self) -> &str {
         let shape = self.response_format.as_ref();
-        shape.and_then(name_of).unwrap_or("chat")
+        let name = shape.and_then(|shape| shape.pointer("/json_schema/name"));
+        name.and_then(Value::as_str).unwrap_or("chat")
     }
-}
-
-pub(crate) fn name_of(shape: &Value) -> Option<&str> {
-    shape.pointer("/json_schema/name")?.as_str()
 }
 
 #[derive(Debug, Serialize)]
@@ -155,10 +163,10 @@ pub struct ToolFunction {
     pub arguments: String,
 }
 
-const LOG: &str = "presenter::ai";
+pub(crate) const LOG: &str = "presenter::ai";
 
-/// The log gets a provider's error page only up to here.
-const LOGGED_CHARS: usize = 2000;
+/// An error page of a provider can be long: only this much of it is kept.
+const KEPT_CHARS: usize = 2000;
 
 /// How a provider says that the request is too long.
 const TOO_LONG: [&str; 4] = [
@@ -168,32 +176,41 @@ const TOO_LONG: [&str; 4] = [
     "too many tokens",
 ];
 
-impl AiError {
-    fn of_refusal(status: StatusCode, body: String) -> Self {
-        let said = body.to_lowercase();
-        if TOO_LONG.iter().any(|words| said.contains(words)) {
-            Self::TooLong
-        } else if refused_for_money(status, &said) {
-            Self::OutOfCredit { status, body }
-        } else {
-            Self::Failed(anyhow::anyhow!("AI API returned {status}: {body}"))
-        }
+impl Refusal {
+    fn new(status: StatusCode, body: &str) -> Self {
+        let body = without_credentials(body).chars().take(KEPT_CHARS).collect();
+        Self { status, body }
+    }
+
+    /// OpenRouter answers 402 for an empty account, and 403 for a used-up
+    /// workspace budget or key limit.
+    fn is_for_money(&self) -> bool {
+        self.status == StatusCode::PAYMENT_REQUIRED
+            || (self.status == StatusCode::FORBIDDEN && self.says(&["budget", "limit exceeded"]))
+    }
+
+    fn says(&self, one_of: &[&str]) -> bool {
+        let said = self.body.to_lowercase();
+        one_of.iter().any(|words| said.contains(words))
     }
 }
 
-/// OpenRouter answers 402 for an empty account, and 403 for a used-up
-/// workspace budget or key limit.
-fn refused_for_money(status: StatusCode, said: &str) -> bool {
-    status == StatusCode::PAYMENT_REQUIRED
-        || (status == StatusCode::FORBIDDEN
-            && (said.contains("budget") || said.contains("limit exceeded")))
+impl AiError {
+    fn of(err: anyhow::Error) -> Self {
+        match err.downcast::<Refusal>() {
+            Ok(refusal) if refusal.says(&TOO_LONG) => Self::TooLong,
+            Ok(refusal) if refusal.is_for_money() => Self::OutOfCredit(refusal),
+            Ok(refusal) => Self::Failed(refusal.into()),
+            Err(err) => Self::Failed(err),
+        }
+    }
 }
 
 impl Ai {
     /// A turn of a conversation. Every failure is remembered for the status: a
     /// chat that does not answer is an AI that does not work.
     pub async fn complete(&self, completion: Completion<'_>) -> Result<Reply, AiError> {
-        let reply = self.send(completion).await;
+        let reply = self.send(&completion).await;
         match &reply {
             Ok(_) => self.record.answered(),
             Err(err) => self.record.failed(&format!("{err:#}")),
@@ -201,12 +218,37 @@ impl Ai {
         reply
     }
 
-    pub(crate) async fn send(&self, completion: Completion<'_>) -> Result<Reply, AiError> {
-        let url = self.provider.url("chat/completions");
-        if let Err(err) = self.provider.check_key() {
-            tracing::error!(target: LOG, url, "AI chat completion blocked: {err}");
-            return Err(err.into());
+    /// The purpose a call is logged and paid under.
+    pub(crate) fn purpose<'a>(&self, completion: &'a Completion<'_>) -> &'a str {
+        self.purpose.unwrap_or_else(|| completion.purpose())
+    }
+
+    /// Every call goes through here: a reply is paid, a failure is one line in
+    /// the log with its whole cause.
+    pub(crate) async fn send(&self, completion: &Completion<'_>) -> Result<Reply, AiError> {
+        let purpose = self.purpose(completion);
+        let started = Instant::now();
+        let reply = self.exchange(completion).await;
+        let took = started.elapsed();
+        match reply {
+            Ok(reply) => {
+                let first = reply.choices.first();
+                let finish = first.and_then(|choice| choice.finish_reason.as_deref());
+                self.record
+                    .charge(purpose, self.model(), reply.usage.as_ref(), (took, finish))
+                    .await;
+                Ok(reply)
+            }
+            Err(err) => {
+                let url = self.provider.address.as_str();
+                tracing::error!(target: LOG, purpose, url, took = ?took, "AI call failed: {err:#}");
+                Err(AiError::of(err))
+            }
         }
+    }
+
+    async fn exchange(&self, completion: &Completion<'_>) -> anyhow::Result<Reply> {
+        self.provider.check_key()?;
         let request = Request {
             model: &self.provider.model,
             messages: completion.messages,
@@ -216,7 +258,6 @@ impl Ai {
             response_format: completion.response_format.as_ref(),
             chat_template_kwargs: completion.chat_template_kwargs.as_ref(),
         };
-        let started = Instant::now();
         // A client of its own: a paid question must not go out on a kept
         // connection the provider has just closed.
         let response = self
@@ -226,30 +267,13 @@ impl Ai {
             .timeout(completion.limits.timeout)
             .send()
             .await
-            .inspect_err(|err| {
-                tracing::error!(target: LOG, error = %err, url, "AI provider request failed to send (network/timeout)");
-            })
             .context("failed to reach AI API")?;
         let status = response.status();
         if !status.is_success() {
             let body = response.text().await.unwrap_or_else(|_| "no body".into());
-            let logged: String = body.chars().take(LOGGED_CHARS).collect();
-            tracing::error!(target: LOG, %status, body = %logged, url, "AI provider chat completion request failed");
-            return Err(AiError::of_refusal(status, body));
+            return Err(Refusal::new(status, &body).into());
         }
-        let reply: Reply = response
-            .json()
-            .await
-            .context("failed to parse AI API response")?;
-        let purpose = self.purpose.unwrap_or_else(|| completion.purpose());
-        let finish = reply
-            .choices
-            .first()
-            .and_then(|c| c.finish_reason.as_deref());
-        let how = (started.elapsed(), finish);
-        self.record
-            .charge(purpose.to_string(), self.model(), reply.usage.as_ref(), how)
-            .await;
-        Ok(reply)
+        let reply = response.json().await;
+        reply.context("failed to parse AI API response")
     }
 }

@@ -1,8 +1,10 @@
 //! A question with one answer of a known shape.
 
+use std::fmt::Display;
+
 use serde_json::{json, Value};
 
-use crate::call::{name_of, AiError, Completion, Limits, Reply};
+use crate::call::{AiError, Completion, Limits, Reply, LOG};
 use crate::Ai;
 
 pub struct Question<'a> {
@@ -13,13 +15,6 @@ pub struct Question<'a> {
     /// The provider may look on the web before it answers.
     pub web: Option<WebSearch>,
     pub limits: Limits,
-}
-
-impl Question<'_> {
-    /// What it is for: the name of its shape.
-    pub fn purpose(&self) -> &str {
-        name_of(&self.shape).unwrap_or_default()
-    }
 }
 
 /// OpenRouter's own web search, which it runs and cites itself (#1089).
@@ -40,7 +35,7 @@ impl WebSearch {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Answer {
-    /// JSON of the asked shape, as the model wrote it: the caller checks it.
+    /// JSON of the asked shape, as the model wrote it.
     /// Empty when the model said nothing.
     pub text: String,
     pub cited: Vec<Cited>,
@@ -54,24 +49,36 @@ pub struct Cited {
 }
 
 impl Ai {
-    /// Only an empty account is remembered for the status, and an answer makes
-    /// it forgotten: one slow web search is not an AI that does not work
-    /// (#1133).
-    pub async fn ask(&self, question: Question<'_>) -> Result<Answer, AiError> {
+    /// The answer as `read` understands it.
+    ///
+    /// Of the failures only an empty account is remembered for the status, and
+    /// an answer makes it forgotten: one slow web search is not an AI that does
+    /// not work (#1133).
+    pub async fn ask<T, E: Display>(
+        &self,
+        question: Question<'_>,
+        read: impl FnOnce(Answer) -> Result<T, E>,
+    ) -> Result<T, AiError> {
         let tools = question.web.map(|web| [web.tool()]);
-        let reply = self
-            .send(Completion {
-                tools: tools.as_ref().map(|tools| &tools[..]),
-                response_format: Some(question.shape),
-                ..Completion::of(question.messages, question.limits)
+        let completion = Completion {
+            tools: tools.as_ref().map(|tools| &tools[..]),
+            response_format: Some(question.shape),
+            ..Completion::of(question.messages, question.limits)
+        };
+        let reply = self.send(&completion).await;
+        let answer = reply.and_then(|reply| {
+            read(reply.into()).map_err(|err| {
+                let err = AiError::Unusable(err.to_string());
+                tracing::warn!(target: LOG, purpose = self.purpose(&completion), "{err}");
+                err
             })
-            .await;
-        match &reply {
+        });
+        match &answer {
             Ok(_) => self.record.answered(),
-            Err(err @ AiError::OutOfCredit { .. }) => self.record.failed(&format!("{err:#}")),
+            Err(err @ AiError::OutOfCredit(_)) => self.record.failed(&format!("{err:#}")),
             Err(_) => {}
         }
-        reply.map(Answer::from)
+        answer
     }
 }
 

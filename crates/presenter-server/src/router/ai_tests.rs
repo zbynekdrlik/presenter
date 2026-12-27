@@ -3,11 +3,10 @@
 //! the idle clear (#665) and what the operator reads when a turn fails.
 
 use crate::ai::test_support::use_ai_at;
-use crate::ai::{told_to_operator, OUT_OF_CREDIT};
 use crate::router::ai::should_idle_clear;
 use crate::router::asked::{bytes_of, raw, request, respond, sent, with};
 use axum::http::{Method, StatusCode};
-use presenter_ai::{AiError, Provider};
+use presenter_ai::Provider;
 use std::time::{Duration, SystemTime};
 
 // #661 item 3: `PUT /ai/settings` used to write through the bare
@@ -258,25 +257,10 @@ fn idle_clear_is_false_exactly_at_the_boundary() {
     );
 }
 
-// #665, #1133: what the operator reads never is the provider's own text for a
-// too long conversation or an empty account, also under an added context.
-#[test]
-fn the_operator_is_told_what_can_be_done() {
-    let told = |err: AiError| told_to_operator(&anyhow::Error::from(err).context("while asking"));
-    assert!(told(AiError::TooLong).contains("Click \"Clear\""));
-    let empty = AiError::OutOfCredit {
-        status: reqwest::StatusCode::PAYMENT_REQUIRED,
-        body: "This request requires more credits".to_string(),
-    };
-    assert_eq!(told(empty), OUT_OF_CREDIT);
-    let refused = anyhow::anyhow!("connection refused");
-    assert_eq!(told_to_operator(&refused), "connection refused");
-}
-
 // #665 AC5: `POST /ai/chat` must return the friendly operator-facing error —
 // never the provider's raw "prompt is too long" text — when the budget
 // cannot be met. Drives the REAL HTTP endpoint through the full router
-// (not just the pure `told_to_operator` above).
+// (not just the pure `told::to_operator`).
 
 #[tokio::test]
 async fn post_ai_chat_never_leaks_prompt_is_too_long_when_the_budget_is_exceeded() {

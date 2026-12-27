@@ -6,8 +6,8 @@ pub mod bible_validator;
 pub mod config;
 pub(crate) mod context_budget;
 pub(crate) mod conversations;
-pub(crate) mod question;
 pub(crate) mod service;
+pub(crate) mod told;
 pub(crate) mod tool_defs;
 pub mod tools;
 
@@ -18,7 +18,7 @@ mod agent_usage_tests;
 #[cfg(test)]
 pub(crate) mod test_support;
 
-use presenter_ai::{AiError, Provider};
+use presenter_ai::Provider;
 use presenter_persistence::StoredSetting;
 use serde::{Deserialize, Serialize};
 
@@ -98,19 +98,4 @@ pub struct ToolCallMessage {
 pub struct ToolCallFunction {
     pub name: String,
     pub arguments: String,
-}
-
-/// What a reader is told when the AI account is empty: trying again cannot
-/// help (#1133).
-pub(crate) const OUT_OF_CREDIT: &str =
-    "Na účte AI došiel kredit. Nové texty sa vytvoria až po jeho dobití, uložené fungujú ďalej.";
-
-/// What the operator reads when a chat turn fails. A conversation that is too
-/// long has its own advice in the error (#665).
-pub(crate) fn told_to_operator(err: &anyhow::Error) -> String {
-    match err.downcast_ref::<AiError>() {
-        Some(AiError::OutOfCredit { .. }) => OUT_OF_CREDIT.to_string(),
-        Some(err) => err.to_string(),
-        None => err.to_string(),
-    }
 }

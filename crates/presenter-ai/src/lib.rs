@@ -15,7 +15,8 @@ mod tests;
 
 pub use ask::{Answer, Cited, Question, WebSearch};
 pub use call::{
-    AiError, Choice, Completion, Limits, Reply, ReplyMessage, ToolCall, ToolFunction, Usage,
+    AiError, Choice, Completion, Limits, Refusal, Reply, ReplyMessage, ToolCall, ToolFunction,
+    Usage,
 };
 pub use health::{Health, HealthCache};
 pub use provider::{Provider, ProviderConfig};

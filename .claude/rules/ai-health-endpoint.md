@@ -19,8 +19,8 @@ The AI at SNV was dead for 14 days and nothing outside the PC said so. `/healthz
   counts as a look. The cache belongs to `AppState`, never a `static`: the tests build many states in one process.
 - **A list of models is no proof that the provider answers (#764).** With an empty account or a withdrawn key OpenRouter
   still lists its models and refuses every question. So `CallRecord` remembers how the last call ended: a failure
-  counts for 15 minutes or until a call is answered, and only when the list itself is all right. The chat's every
-  failure counts, of the stories only the refusal for money (`Ai::ask`). Texts pass `redact.rs` first.
+  counts for 15 minutes or until a call is answered, and only when the list itself is all right. Every failed
+  call of the chat counts, of the stories only the refusal for money (`Ai::ask`).
 - **Deploy gates read `/ai/status` (not `/healthz`), right after deploy.** `modelValid:false`
   is a HARD-fail (`exit 1`); `connected:false` is an owner-visible `::error::` that does
   NOT fail the job (a dead AI login must not block unrelated deploys) — never a

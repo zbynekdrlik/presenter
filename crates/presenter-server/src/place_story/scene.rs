@@ -8,7 +8,7 @@ use presenter_core::bible::canonical_book_by_code;
 use presenter_core::bible::place_story::{parse_scene, scene_messages, scene_schema, PlaceScene};
 
 use super::PlaceStories;
-use crate::ai::question::{ask, Words};
+use crate::ai::told::Words;
 use crate::state::study_places;
 
 const WORDS: Words = Words {
@@ -37,9 +37,10 @@ pub(crate) async fn make_scene(
     let messages = scene_messages(book_name, book, chapter, places, tapped);
     let question = stories.config.question(&messages, scene_schema());
     let read = |answer: Answer| parse_scene(&answer.text, &known_place);
-    let (scene, drops) = ask(ai, question, read)
+    let (scene, drops) = ai
+        .ask(question, read)
         .await
-        .map_err(|none| none.told(&WORDS))?;
+        .map_err(|err| WORDS.told(&err))?;
     tracing::info!(
         target: "presenter::study::places",
         scene = %format!("{book}.{chapter}"),

@@ -9,7 +9,6 @@ use presenter_core::bible::things::ThingRecord;
 use super::article::{cited_sources, english_references, WORDS};
 use super::photo_choice::choose_photos;
 use super::{media, PlaceStories};
-use crate::ai::question::ask;
 
 pub(crate) async fn make_thing(
     stories: &PlaceStories,
@@ -26,9 +25,10 @@ pub(crate) async fn make_thing(
     let read = |answer: Answer| {
         parse_thing(&answer.text).map(|draft| (draft, cited_sources(answer.cited)))
     };
-    let (draft, sources) = ask(ai, question, read)
+    let (draft, sources) = ai
+        .ask(question, read)
         .await
-        .map_err(|none| none.told(&WORDS))?;
+        .map_err(|err| WORDS.told(&err))?;
     let article = draft.article;
     let oembed_url = &stories.config.oembed_url;
     let videos = media::check_videos(&stories.http, oembed_url, &article.video_urls).await;

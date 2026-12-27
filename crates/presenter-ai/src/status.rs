@@ -42,8 +42,12 @@ impl Ai {
     /// The provider answers, serves our model, and did not refuse the last
     /// call: with an empty account it still lists its models (#764).
     pub async fn status(&self) -> Status {
-        let last_failure = self.record.failure(FAILURE_COUNTS_FOR);
-        verdict(self.models().await, self.model(), last_failure)
+        let served = self.models().await;
+        verdict(
+            served,
+            self.model(),
+            self.record.failure(FAILURE_COUNTS_FOR),
+        )
     }
 
     /// The same for `/healthz`.

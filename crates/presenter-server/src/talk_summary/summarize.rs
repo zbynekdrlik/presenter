@@ -8,7 +8,7 @@ use presenter_core::talk_summary::{
     PARAGRAPH_SECONDS, SYSTEM_PROMPT,
 };
 
-use crate::ai::question::{ask, Words};
+use crate::ai::told::Words;
 
 const WORDS: Words = Words {
     failed: "AI zhrnutie zlyhalo — skús znova.",
@@ -50,7 +50,5 @@ pub(crate) async fn summarize(
         limits,
     };
     let read = |answer: Answer| parse_answer(&answer.text, duration_s);
-    ask(ai, question, read)
-        .await
-        .map_err(|none| none.told(&WORDS))
+    ai.ask(question, read).await.map_err(|err| WORDS.told(&err))
 }

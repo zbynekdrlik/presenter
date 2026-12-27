@@ -1,7 +1,7 @@
 use super::client::ClientIp;
 use super::contract::Call;
 use super::AppError;
-use crate::ai::{told_to_operator, AI_SETTINGS};
+use crate::ai::{told, AI_SETTINGS};
 use crate::state::AppState;
 use axum::extract::State;
 use axum::response::sse::{Event, Sse};
@@ -49,6 +49,7 @@ pub(super) async fn chat(
         return Err(AppError::bad_request_message("message cannot be empty"));
     }
 
+    let extra = state.stored_ai_settings().await?.system_prompt_extra;
     let mut ai = state.ai().await?;
     if id.as_str() == DEPLOY_CHECK_CONVERSATION {
         ai = ai.only_for(DEPLOY_CHECK);
@@ -70,9 +71,15 @@ pub(super) async fn chat(
             let (turn, mut messages) = conversation
                 .begin_turn(|last| should_idle_clear(last, SystemTime::now(), window))
                 .await;
-            let result =
-                crate::ai::agent::run_agent(&message, &mut messages, &state_clone, &ai, Some(tx))
-                    .await;
+            let result = crate::ai::agent::run_agent(
+                &message,
+                &mut messages,
+                &state_clone,
+                &ai,
+                extra.as_deref(),
+                Some(tx),
+            )
+            .await;
             turn.finish(messages).await;
             result
         }
@@ -99,7 +106,7 @@ pub(super) async fn chat(
             }
             Ok(Err(e)) => {
                 error!(error = %format!("{e:#}"), "AI chat request failed");
-                let message = told_to_operator(&e);
+                let message = told::to_operator(&e);
                 yield Ok(event_of("error", &Step::Error { message }));
             }
             Err(e) => {

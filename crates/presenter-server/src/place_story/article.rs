@@ -12,7 +12,7 @@ use presenter_core::bible::place_story::{
 use presenter_core::bible::places::{parse_place_verse, PlaceRecord, PlaceVerse};
 
 use super::{media, PlaceStories};
-use crate::ai::question::{ask, Words};
+use crate::ai::told::Words;
 
 /// At most this many references go into the prompt.
 pub(super) const MAX_REFERENCES: usize = 24;
@@ -66,9 +66,10 @@ pub(crate) async fn make_article(
         let sources = cited_sources(answer.cited);
         parse_article(&answer.text, &sources).map(|draft| (draft, sources))
     };
-    let (draft, sources) = ask(ai, question, read)
+    let (draft, sources) = ai
+        .ask(question, read)
         .await
-        .map_err(|none| none.told(&WORDS))?;
+        .map_err(|err| WORDS.told(&err))?;
     let videos = media::check_videos(&stories.http, &config.oembed_url, &draft.video_urls).await;
     let photos = media::photos(stories, place).await;
     tracing::info!(

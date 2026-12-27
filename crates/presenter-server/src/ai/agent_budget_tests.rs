@@ -106,6 +106,7 @@ async fn run_agent_does_not_resend_an_ever_growing_conversation_within_one_turn(
         &state,
         &ai,
         None,
+        None,
     )
     .await;
     assert!(
@@ -147,7 +148,7 @@ async fn run_agent_refuses_before_calling_the_provider_when_the_first_message_al
     // drop) whose own content already exceeds the default budget.
     let huge_message = "Z".repeat(DEFAULT_CONTEXT_BUDGET_BYTES + 50_000);
 
-    let result = run_agent(&huge_message, &mut conversation, &state, &ai, None).await;
+    let result = run_agent(&huge_message, &mut conversation, &state, &ai, None, None).await;
 
     let err = result.expect_err("an unevictable oversized turn must be refused, not sent");
     assert!(
@@ -223,6 +224,7 @@ async fn run_agent_evicts_oversized_tool_results_mid_turn_not_only_at_the_end() 
         &state,
         &ai,
         None,
+        None,
     )
     .await;
     assert!(
@@ -290,6 +292,7 @@ async fn run_agent_keeps_every_request_bounded_across_many_tool_call_iterations(
         &mut conversation,
         &state,
         &ai,
+        None,
         None,
     )
     .await;
@@ -395,7 +398,7 @@ async fn run_agent_trims_stale_prior_turns_when_max_iterations_is_exhausted() {
     }
 
     let new_message = "keep looking, never stop";
-    let result = run_agent(new_message, &mut conversation, &state, &ai, None).await;
+    let result = run_agent(new_message, &mut conversation, &state, &ai, None, None).await;
     assert!(
         result.is_ok(),
         "hitting MAX_ITERATIONS must still return Ok with the canned message"
@@ -501,6 +504,7 @@ async fn run_agent_gives_up_after_three_consecutive_identical_rejections() {
         &state,
         &ai,
         None,
+        None,
         AgentGuard::new(Duration::from_secs(3600), 3),
     )
     .await
@@ -521,17 +525,6 @@ async fn run_agent_gives_up_after_three_consecutive_identical_rejections() {
         !response.to_lowercase().contains("failed to reach"),
         "a give-up must never surface a transport-error string, got: {response}"
     );
-
-    // A give-up is NOT an outage: the last-completion health must NOT be marked
-    // failed (every provider call itself succeeded), so the badge never flips.
-    Mock::given(method("GET"))
-        .and(path("/models"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-            "data": [{ "id": ai.model() }]
-        })))
-        .mount(&mock_server)
-        .await;
-    assert_eq!(ai.status().await.error, None);
 }
 
 #[tokio::test]
@@ -559,6 +552,7 @@ async fn run_agent_gives_up_when_the_wall_clock_budget_is_spent() {
         &mut conversation,
         &state,
         &ai,
+        None,
         None,
         AgentGuard::new(Duration::from_millis(50), 3),
     )

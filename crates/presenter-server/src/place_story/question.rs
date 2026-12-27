@@ -9,7 +9,7 @@ use presenter_core::bible::places::PlaceRecord;
 
 use super::article::{cited_sources, references};
 use super::PlaceStories;
-use crate::ai::question::{ask, Words};
+use crate::ai::told::Words;
 
 const WORDS: Words = Words {
     failed: "AI na otázku neodpovedala — skús znova.",
@@ -31,5 +31,5 @@ pub(crate) async fn make_answer(
     );
     let asked = stories.config.web_question(&messages, question_schema());
     let read = |answer: Answer| parse_answer(&answer.text, question, cited_sources(answer.cited));
-    ask(ai, asked, read).await.map_err(|none| none.told(&WORDS))
+    ai.ask(asked, read).await.map_err(|err| WORDS.told(&err))
 }

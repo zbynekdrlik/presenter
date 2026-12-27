@@ -7,7 +7,6 @@ use presenter_ai::{Ai, Answer};
 use presenter_core::bible::place_story::{captions_messages, captions_schema, parse_captions};
 
 use super::PlaceStories;
-use crate::ai::question::ask;
 use crate::state::place_captions::CaptionSubject;
 
 /// `texts` in Slovak, by the source text; one the AI left out is missing, all
@@ -22,13 +21,13 @@ pub(crate) async fn translate_texts(
     let messages = captions_messages(subject.names(), texts);
     let question = stories.config.question(&messages, captions_schema());
     let read = |answer: Answer| parse_captions(&answer.text, texts);
-    let found = ask(ai, question, read).await.unwrap_or_default();
+    let found = ai.ask(question, read).await;
     tracing::info!(
         target: "presenter::study::places",
         subject = %subject.id(),
         asked = texts.len(),
-        translated = found.len(),
-        "place captions translated"
+        translated = found.as_ref().ok().map(BTreeMap::len),
+        "place captions ended"
     );
-    found
+    found.unwrap_or_default()
 }

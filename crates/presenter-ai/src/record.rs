@@ -7,7 +7,6 @@ use std::time::{Duration, Instant};
 use async_trait::async_trait;
 
 use crate::call::Usage;
-use crate::redact::without_credentials;
 
 /// Target of the one line every answered call leaves: `grep` it for the
 /// spending.
@@ -17,7 +16,7 @@ pub(crate) const SPEND_LOG: &str = "presenter::ai::spend";
 /// the AI "down" until somebody asks it something.
 pub(crate) const FAILURE_COUNTS_FOR: Duration = Duration::from_secs(15 * 60);
 
-/// A provider's error page can be long.
+/// The status is a line on a page.
 const TOLD_CHARS: usize = 200;
 
 /// An answered call as the provider charged it.
@@ -55,10 +54,7 @@ impl CallRecord {
     }
 
     pub(crate) fn failed(&self, error: &str) {
-        let told = without_credentials(error)
-            .chars()
-            .take(TOLD_CHARS)
-            .collect();
+        let told = error.chars().take(TOLD_CHARS).collect();
         *self.last_failure() = Some((Instant::now(), told));
     }
 
@@ -76,13 +72,13 @@ impl CallRecord {
     /// A row that cannot be written never fails the answer that was paid for.
     pub(crate) async fn charge(
         &self,
-        purpose: String,
+        purpose: &str,
         model: &str,
         usage: Option<&Usage>,
         (took, finish): (Duration, Option<&str>),
     ) {
         let paid = Paid {
-            purpose,
+            purpose: purpose.to_string(),
             model: model.to_string(),
             prompt_tokens: usage.and_then(|usage| usage.prompt_tokens),
             completion_tokens: usage.and_then(|usage| usage.completion_tokens),
@@ -90,7 +86,7 @@ impl CallRecord {
         };
         tracing::info!(
             target: SPEND_LOG,
-            purpose = %paid.purpose,
+            purpose = %purpose,
             model,
             prompt_tokens = paid.prompt_tokens,
             completion_tokens = paid.completion_tokens,
@@ -102,7 +98,6 @@ impl CallRecord {
         let Some(book) = &self.book else {
             return;
         };
-        let purpose = paid.purpose.clone();
         if let Err(err) = book.keep(paid).await {
             tracing::warn!(target: SPEND_LOG, ?err, purpose, "AI call not stored");
         }
@@ -133,12 +128,9 @@ mod tests {
     }
 
     #[test]
-    fn a_failure_is_told_short_and_without_a_key() {
+    fn a_failure_is_told_short() {
         let record = CallRecord::default();
-        record.failed("AI API returned 401: invalid key sk-or-v1-FAKEnotARealKey");
-        let told = record.failure(FAILURE_COUNTS_FOR).unwrap();
-        assert!(!told.contains("sk-or-v1-"), "{told}");
-        record.failed(&"ž".repeat(1000));
+        record.failed(&"ž".repeat(500));
         let told = record.failure(FAILURE_COUNTS_FOR).unwrap();
         assert_eq!(told.chars().count(), TOLD_CHARS);
     }
