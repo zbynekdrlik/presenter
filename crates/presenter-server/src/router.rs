@@ -46,6 +46,7 @@ use presenter_api::assistant::{
     Say,
 };
 use presenter_api::devices::buttons::{ReadButtons, SetButtons};
+use presenter_api::live::{HearEvents, Listener};
 use presenter_api::pages::ReadNetwork;
 use presenter_api::picture::{ReadClock, ReportConnection, ReportPicture};
 use presenter_api::Endpoint;
@@ -146,7 +147,7 @@ pub fn build_router(state: AppState) -> Router {
             get(sync::get_sync_presentation),
         )
         .route("/integrations/sync/status", get(sync::get_sync_status))
-        .route("/live/ws", get(live_websocket))
+        .route(HearEvents::PATH, get(live_websocket))
         .serve(ReadButtons, features::buttons)
         .serve(SetButtons, features::set_buttons)
         .route(Say::PATH, post(ai::chat))
@@ -276,43 +277,10 @@ async fn health(
 
 // stage state request moved to stage.rs
 
-/// Query string of the `/live/ws` upgrade. The connecting UI tags itself with
-/// `?surface=operator|tablet|stage` so the connect/disconnect log records which
-/// surface opened the socket (see #471). `/live/ws` is shared by every UI and
-/// the handshake carries no other surface signal, so it travels as a query param.
-#[derive(serde::Deserialize, Default)]
-struct LiveWsQuery {
-    #[serde(default)]
-    surface: Option<String>,
-    /// `?preview=1` marks a PREVIEW stage client — the small live mirror the
-    /// operator header embeds (`/stage?preview=1`, see stage_preview.rs / #460).
-    /// A preview client receives every live event (so it renders live) but MUST
-    /// NOT register in the stage-connection tracker: it is not a real stage TV
-    /// and would otherwise inflate the operator's "N stage displays connected"
-    /// monitor count. The exclusion is enforced server-side in serve_websocket.
-    #[serde(default)]
-    preview: Option<String>,
-}
-
-/// Normalise the `?surface=` query param to a non-empty label for logging.
-/// A missing or empty value becomes `"unknown"`.
-fn normalize_ws_surface(surface: Option<String>) -> String {
-    match surface {
-        Some(s) if !s.is_empty() => s,
-        _ => "unknown".to_string(),
-    }
-}
-
-/// True when the `?preview=` query param marks a preview stage client (`1` or
-/// `true`). Preview clients are excluded from the stage-monitor count (#460).
-fn ws_is_preview(preview: Option<String>) -> bool {
-    matches!(preview.as_deref(), Some("1") | Some("true"))
-}
-
 #[instrument(skip_all)]
 async fn live_websocket(
     ws: WebSocketUpgrade,
-    Query(query): Query<LiveWsQuery>,
+    Query(listener): Query<Listener>,
     headers: HeaderMap,
     connect_info: Option<Extension<ConnectInfo<SocketAddr>>>,
     State(state): State<AppState>,
@@ -326,8 +294,9 @@ async fn live_websocket(
     // router served without it (tests) still upgrades.
     let peer = connect_info.map(|Extension(ConnectInfo(addr))| addr);
     let client_ip = integrations::extract_client_ip(&headers, peer);
-    let surface = normalize_ws_surface(query.surface);
-    let preview = ws_is_preview(query.preview);
+    let named = listener.surface.filter(|surface| !surface.is_empty());
+    let surface = named.unwrap_or_else(|| "unknown".to_string());
+    let preview = listener.preview == Some(1);
     ws.on_upgrade(move |socket| async move {
         crate::live::serve_websocket(hub, connections, socket, client_ip, peer, surface, preview)
             .await;

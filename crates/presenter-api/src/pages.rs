@@ -14,6 +14,7 @@ crate::endpoints! {
 /// What a page wants to know of the server: which one answers, and whether it
 /// plays a camera. The guests' address says only the first.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub struct Health {
     pub version: String,
     /// `dev` or `release`.
@@ -37,6 +38,7 @@ impl Health {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub struct Pipeline {
     pub source_id: String,
     pub state: PipelineState,

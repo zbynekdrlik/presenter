@@ -2593,39 +2593,6 @@ async fn stage_serves_normal_page_for_default_layout() {
     );
 }
 
-#[test]
-fn normalize_ws_surface_keeps_known_surface() {
-    // A real surface label passes through unchanged so the connect log records it.
-    assert_eq!(
-        normalize_ws_surface(Some("operator".to_string())),
-        "operator"
-    );
-    assert_eq!(normalize_ws_surface(Some("tablet".to_string())), "tablet");
-    assert_eq!(normalize_ws_surface(Some("stage".to_string())), "stage");
-}
-
-#[test]
-fn normalize_ws_surface_falls_back_to_unknown() {
-    // Missing or empty surface query param becomes "unknown" (never a blank label).
-    assert_eq!(normalize_ws_surface(None), "unknown");
-    assert_eq!(normalize_ws_surface(Some(String::new())), "unknown");
-}
-
-#[test]
-fn ws_is_preview_only_true_for_one_or_true() {
-    // The operator-header preview mirror tags its socket `?preview=1` (#460) so
-    // the server excludes it from the stage-monitor count. Only "1"/"true" mark
-    // a preview; everything else (missing, empty, "0", "false", noise) is a real
-    // stage client that DOES count.
-    assert!(ws_is_preview(Some("1".to_string())));
-    assert!(ws_is_preview(Some("true".to_string())));
-    assert!(!ws_is_preview(None));
-    assert!(!ws_is_preview(Some(String::new())));
-    assert!(!ws_is_preview(Some("0".to_string())));
-    assert!(!ws_is_preview(Some("false".to_string())));
-    assert!(!ws_is_preview(Some("yes".to_string())));
-}
-
 // #471: serve_websocket must actually run on a /live/ws connection — it logs the
 // client IP + surface on connect/disconnect and registers stage presence. A real
 // WebSocket client connection is the only way to exercise the upgrade handler +

@@ -10,6 +10,8 @@ use axum::{Json, Router};
 use presenter_api::listening::{
     ChooseSession, ReadListening, ReadMics, SetTranscription, SwitchRecorder, WriteMics,
 };
+use presenter_api::live::HearTranscript;
+use presenter_api::Endpoint;
 use presenter_core::listen::mics::{MicConfig, MicsValidationError};
 use presenter_core::listen::recorder::RecorderSetting;
 use presenter_core::listen::status::ListenStatus;
@@ -30,7 +32,10 @@ pub(super) fn routes() -> Router<AppState> {
         .serve(SwitchRecorder, switch_recorder)
         .serve(SetTranscription, set_transcription)
         .serve(ChooseSession, choose_session)
-        .route("/listen/ws", get(super::listen_ws::listen_websocket))
+        .route(
+            HearTranscript::PATH,
+            get(super::listen_ws::listen_websocket),
+        )
         .route("/listen/providers/check", post(check_providers))
 }
 

@@ -1,8 +1,7 @@
 """What the server and the pages say to each other stands in `presenter-api` (#1142).
 
 A struct that is sent or read and stands beside a handler or in the pages' `api/`
-has a twin on the other side that nothing compares with it. The areas move one by
-one: WAITING lists the files that still have such structs and only gets shorter.
+has a twin on the other side that nothing compares with it.
 
 Run: python3 -m unittest discover -s scripts/ci -p 'test_wire_types.py' -v
 """
@@ -35,15 +34,6 @@ STAYS = {
     )
 }
 
-WAITING = {
-    *(
-        f"{ROUTER}/{name}.rs"
-        for name in """
-        listen_guest
-        """.split()
-    ),
-}
-
 
 def files_with_wire_types() -> set[str]:
     found = set()
@@ -57,11 +47,11 @@ def files_with_wire_types() -> set[str]:
 
 class WireTypes(unittest.TestCase):
     def test_no_new_wire_type_outside_the_contract(self) -> None:
-        new = files_with_wire_types() - WAITING - STAYS
+        new = files_with_wire_types() - STAYS
         self.assertEqual(new, set(), "put these types into crates/presenter-api")
 
-    def test_a_moved_file_leaves_the_list(self) -> None:
-        moved = (WAITING | STAYS) - files_with_wire_types()
+    def test_a_file_without_one_leaves_the_list(self) -> None:
+        moved = STAYS - files_with_wire_types()
         self.assertEqual(moved, set(), "take these files off the list")
 
 

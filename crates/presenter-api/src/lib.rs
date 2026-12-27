@@ -13,6 +13,7 @@ mod endpoint;
 pub mod interpreter;
 pub mod library;
 pub mod listening;
+pub mod live;
 pub mod pages;
 pub mod picture;
 pub mod stage;

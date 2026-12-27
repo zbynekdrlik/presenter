@@ -116,7 +116,7 @@ fn spawn_stage_ws(
     let last_hb = last_heartbeat_at.clone();
 
     leptos::task::spawn_local(async move {
-        let url = ws_url();
+        let url = super::events_for("stage");
 
         match WebSocket::open(&url) {
             Ok(ws) => {
@@ -344,23 +344,4 @@ fn start_diag_poll(client_id: String, pending_diag: PendingDiag) -> Interval {
             }
         }
     })
-}
-
-fn ws_url() -> String {
-    let window = web_sys::window().expect("no global window");
-    let location = window.location();
-    let protocol = location.protocol().unwrap_or_else(|_| "http:".to_string());
-    let host = location.host().unwrap_or_else(|_| "localhost".to_string());
-    let ws_protocol = if protocol == "https:" { "wss:" } else { "ws:" };
-    // Tag the surface so the server can log which UI opened the socket (#471).
-    // The stage page and the camera page both render the stage display family.
-    let mut url = format!("{ws_protocol}//{host}/live/ws?surface=stage");
-    // The operator-header preview mirror loads `/stage?preview=1` (#460). Tag its
-    // socket so the server excludes it from the stage-monitor connection count —
-    // it still receives every live event and renders live, it just doesn't count
-    // as a real stage display.
-    if crate::utils::window::url_flag_enabled("preview") {
-        url.push_str("&preview=1");
-    }
-    url
 }

@@ -133,7 +133,8 @@ impl Answers {
     }
 }
 
-/// A request that nobody recorded could change unnoticed.
+/// A request that nobody recorded could change unnoticed. The sockets
+/// (`presenter_api::live`) are what the recordings of the commands listen to.
 #[test]
 fn every_request_of_the_contract_is_recorded() {
     use presenter_api::bible::{console, prepared, sermons, wall};

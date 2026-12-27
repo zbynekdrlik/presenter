@@ -27,9 +27,9 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Extension, Json, Router};
 use presenter_api::listening::{GuestCode, ReadGuestCode, ReadGuestLanguages};
+use presenter_api::live::{GuestLanguage, HearTranslation};
 use presenter_api::pages::ReadHealth;
 use presenter_api::Endpoint;
-use serde::Deserialize;
 use tokio::sync::broadcast::error::RecvError;
 use tokio::time::{Instant, MissedTickBehavior};
 
@@ -67,7 +67,7 @@ pub(super) fn routes() -> Router<AppState> {
         .route("/ui/guest-qr", get(super::wasm_ui::wasm_ui_shell))
         .serve(ReadGuestCode, code)
         .serve(ReadGuestLanguages, languages)
-        .route("/listen/guest/ws", get(guest_websocket))
+        .route(HearTranslation::PATH, get(guest_websocket))
 }
 
 /// Everything the guest listener serves; any other path is a 404 (the public
@@ -83,7 +83,7 @@ pub(super) fn guest_routes() -> Router<AppState> {
         .route("/ui-pkg/{*path}", get(super::wasm_ui::wasm_ui_asset))
         .route(ReadHealth::PATH, get(guest_health))
         .serve(ReadGuestLanguages, languages)
-        .route("/listen/guest/ws", get(guest_websocket))
+        .route(HearTranslation::PATH, get(guest_websocket))
         .fallback(guest_not_found)
 }
 
@@ -201,22 +201,16 @@ pub(super) fn qr_svg(url: &str) -> Result<String, qrcode::types::QrError> {
         .build())
 }
 
-#[derive(Debug, Deserialize)]
-pub(super) struct GuestQuery {
-    #[serde(default)]
-    lang: String,
-}
-
 async fn guest_websocket(
     ws: WebSocketUpgrade,
     headers: HeaderMap,
-    Query(query): Query<GuestQuery>,
+    Query(chosen): Query<GuestLanguage>,
     connect_info: Option<Extension<ConnectInfo<SocketAddr>>>,
     State(state): State<AppState>,
 ) -> impl IntoResponse {
     let peer = connect_info.map(|Extension(ConnectInfo(addr))| addr);
     let client_ip = extract_client_ip(&headers, peer);
-    let lang = query.lang.trim().to_ascii_lowercase();
+    let lang = chosen.lang.trim().to_ascii_lowercase();
     ws.on_upgrade(move |socket| serve_guest(state, socket, lang, client_ip))
 }
 

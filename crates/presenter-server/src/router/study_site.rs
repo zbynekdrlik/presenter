@@ -20,6 +20,7 @@ use axum::http::{header, HeaderMap};
 use axum::response::Response;
 use axum::routing::get;
 use axum::Router;
+use presenter_api::live::HearEvents;
 use presenter_api::pages::ReadHealth;
 use presenter_api::Endpoint;
 use std::net::SocketAddr;
@@ -62,7 +63,7 @@ fn study_site(state: AppState) -> Router {
         .route("/manifest.json", get(study_pwa::site_manifest))
         .route("/sw.js", get(study_pwa::service_worker))
         .route("/favicon.ico", get(tablet_pwa::favicon))
-        .route("/live/ws", get(study_websocket))
+        .route(HearEvents::PATH, get(study_websocket))
         .merge(study_routes());
     super::served(router, state)
 }
