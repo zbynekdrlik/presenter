@@ -6,19 +6,22 @@ mod env;
 pub use env::{parse_bool_flag, Env};
 
 use crate::access::AccessConfig;
+use crate::android_stage::AndroidStageConfig;
 use crate::bible_remote::NltConfig;
 use crate::https::HttpsConfig;
 use crate::listen::translate::config::bare_host;
 use crate::listen::ListenConfig;
 use crate::osc::OscConfig;
 use crate::place_story::PlaceStoryConfig;
+use crate::playback::PlaybackConfig;
 use crate::router::study_site;
 use crate::stage_connections::StageHeartbeatConfig;
-use crate::state::{CompanionConfig, StartupMode};
+use crate::state::{stream_assets, CompanionConfig, StartupMode};
 use crate::study_audio::config::StudyAudioConfig;
 use crate::talk_summary::TalkConfig;
 use crate::turn::TurnKey;
 use anyhow::Context;
+use std::path::PathBuf;
 
 pub const DEFAULT_SERVER_PORT: u16 = 80;
 pub(crate) const GUEST_HOST_VAR: &str = "PRESENTER_GUEST_HOST";
@@ -47,6 +50,9 @@ pub struct ServerConfig {
     pub(crate) talk: TalkConfig,
     pub(crate) place_stories: PlaceStoryConfig,
     pub(crate) listen: ListenConfig,
+    pub(crate) android_stage: AndroidStageConfig,
+    pub(crate) playback: PlaybackConfig,
+    pub(crate) stream_assets_dir: PathBuf,
 }
 
 /// A paid service's key; its `Debug` never prints it.
@@ -97,6 +103,9 @@ impl ServerConfig {
             talk: TalkConfig::read(env, &shared),
             place_stories: PlaceStoryConfig::read(env, &shared),
             listen: ListenConfig::read(env, &shared),
+            android_stage: AndroidStageConfig::read(env),
+            playback: PlaybackConfig::read(env),
+            stream_assets_dir: stream_assets::dir(env, &shared),
             shared,
         })
     }

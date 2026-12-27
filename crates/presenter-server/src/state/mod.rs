@@ -232,9 +232,7 @@ pub struct AppState {
     /// back on air. Its own lock; never held across a repository await.
     nameplates: stream_nameplates::NameplateManager,
     /// Directory holding content-addressed stream-graphics asset files (next to
-    /// `presenter.db`; #708). Resolved once at construction from
-    /// `PRESENTER_STREAM_ASSETS_DIR` / `PRESENTER_DB_URL` / cwd — see
-    /// `state::stream_assets::resolve_dir`.
+    /// `presenter.db`; #708) — see `state::stream_assets::dir`.
     stream_assets_dir: std::path::PathBuf,
     /// #778: cached browser-loadability verdicts of stored fonts (by sha256),
     /// `Arc`-shared by every clone — see `stream_fonts::FontVerdictCache`.
@@ -266,7 +264,7 @@ pub(crate) fn should_auto_restore_ndi(manager_loaded: bool, encoder_available: b
 
 impl AppState {
     pub(crate) fn new(repository: Repository, config: &ServerConfig) -> anyhow::Result<Self> {
-        let android_stage_registry = AndroidStageRegistry::new();
+        let android_stage_registry = AndroidStageRegistry::new(&config.android_stage);
         let stage_connections = StageConnections::new();
         // #990: the Android keep-alive reads which displays' pages connect.
         android_stage_registry.attach_stage_connections(stage_connections.clone());
@@ -331,10 +329,10 @@ impl AppState {
             ableset_disabled_warn_shown: Arc::new(AtomicBool::new(false)),
             stream: stream::StreamManager::new(),
             nameplates: stream_nameplates::NameplateManager::new(),
-            stream_assets_dir: stream_assets::resolve_dir(),
+            stream_assets_dir: config.stream_assets_dir.clone(),
             stream_font_verdicts: Arc::new(stream_fonts::FontVerdictCache::default()),
             stream_font_rederive_lock: Arc::new(tokio::sync::Mutex::new(())),
-            playback: crate::playback::PlaybackSync::new(),
+            playback: crate::playback::PlaybackSync::new(&config.playback),
             interpreter_tips: interpreter_tips::InterpreterTipsState::new(),
             interpreter_places: interpreter_places::SharedPlaces::default(),
             listen: crate::listen::ListenService::new(&config.listen),

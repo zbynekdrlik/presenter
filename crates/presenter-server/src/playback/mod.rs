@@ -24,6 +24,7 @@ pub(crate) mod sync;
 mod tests;
 
 use std::collections::{HashMap, HashSet};
+use std::num::NonZeroU64;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Duration;
 
@@ -31,7 +32,8 @@ use chrono::{DateTime, Utc};
 use presenter_core::DriveFolder;
 
 use self::manifest::Manifest;
-use crate::drive::DriveClient;
+use crate::config::Env;
+use crate::drive::{DriveClient, DriveConfig};
 
 /// The cache's subdirectory of the stream-assets directory.
 pub(crate) const PLAYBACK_DIR: &str = "playback";
@@ -120,12 +122,20 @@ pub(crate) fn retry_backoff(streak: u32) -> chrono::Duration {
 const DEFAULT_BUDGET_GIB: u64 = 20;
 const GIB: u64 = 1024 * 1024 * 1024;
 
-/// `PRESENTER_PLAYBACK_MAX_GB` as whole GiB (a positive integer), else 20.
-pub(crate) fn budget_gib(value: Option<&str>) -> u64 {
-    value
-        .and_then(|v| v.trim().parse::<u64>().ok())
-        .filter(|gib| *gib > 0)
-        .unwrap_or(DEFAULT_BUDGET_GIB)
+pub(crate) struct PlaybackConfig {
+    /// `PRESENTER_PLAYBACK_MAX_GB`: whole GiB, more than none.
+    pub(crate) budget_gib: u64,
+    drive: DriveConfig,
+}
+
+impl PlaybackConfig {
+    pub(crate) fn read(env: &Env) -> Self {
+        let gib = env.parsed("PRESENTER_PLAYBACK_MAX_GB");
+        Self {
+            budget_gib: gib.map_or(DEFAULT_BUDGET_GIB, NonZeroU64::get),
+            drive: DriveConfig::read(env),
+        }
+    }
 }
 
 /// The mirror-wide byte budget: the mirror shares the disk with
@@ -154,6 +164,7 @@ struct Inner {
     /// Built (and logged) on the first sync, so a validate-mode boot or a unit
     /// test that never syncs never builds one.
     client: OnceLock<DriveClient>,
+    drive: DriveConfig,
     /// The mirror-wide byte budget (`PRESENTER_PLAYBACK_MAX_GB`).
     budget_limit: u64,
     /// Bumped by the live-hub forwarder on every `StreamConfigChanged`; the
@@ -172,13 +183,13 @@ struct Inner {
 }
 
 impl PlaybackSync {
-    pub(crate) fn new() -> Self {
-        let gib = budget_gib(std::env::var("PRESENTER_PLAYBACK_MAX_GB").ok().as_deref());
+    pub(crate) fn new(config: &PlaybackConfig) -> Self {
         let (config_changes, _) = tokio::sync::watch::channel(0_u64);
         Self {
             inner: Arc::new(Inner {
                 client: OnceLock::new(),
-                budget_limit: gib.saturating_mul(GIB),
+                drive: config.drive.clone(),
+                budget_limit: config.budget_gib.saturating_mul(GIB),
                 config_changes,
                 nudge: tokio::sync::Notify::new(),
                 pending: Mutex::new(HashSet::new()),
@@ -192,14 +203,16 @@ impl PlaybackSync {
     /// A sync over a given client (a mock Drive in tests).
     #[cfg(test)]
     pub(crate) fn with_client(client: DriveClient) -> Self {
-        let sync = Self::new();
+        let sync = Self::new(&PlaybackConfig::read(&Env::of(&[])));
         let _ = sync.inner.client.set(client);
         sync
     }
 
-    /// The Drive client — built from the env (and logged) on first use.
+    /// The Drive client, built (and logged) on first use.
     pub(crate) fn client(&self) -> &DriveClient {
-        self.inner.client.get_or_init(DriveClient::from_env)
+        let config = &self.inner.drive;
+        let client = &self.inner.client;
+        client.get_or_init(|| DriveClient::new(config.clone()))
     }
 
     pub(crate) fn budget_limit(&self) -> u64 {
@@ -273,12 +286,6 @@ impl PlaybackSync {
         lock(&self.inner.failures)
             .remove(folder_id)
             .unwrap_or_default()
-    }
-}
-
-impl Default for PlaybackSync {
-    fn default() -> Self {
-        Self::new()
     }
 }
 

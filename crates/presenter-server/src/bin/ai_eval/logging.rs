@@ -42,7 +42,7 @@ use tracing_subscriber::EnvFilter;
 ///   `Trace.seed_failed`/`error` (#662 defect 1) and `main.rs`'s own
 ///   `eprintln!` per-case reporting — neither is log-level-gated, so
 ///   demoting this target cannot hide that class of failure.
-/// - `presenter_server::android_stage=error` — `AndroidStageRegistry::new()`'s
+/// - `presenter_server::android_stage=error` — `AndroidStageConfig::read`'s
 ///   "launcher URL is unset" WARN (`android_stage.rs`), fired once per fresh
 ///   `AppState::in_memory_with()` boot because `PRESENTER_ANDROID_STAGE_URL` is
 ///   never set for `ai_eval` (no Android TVs in an eval run — always
