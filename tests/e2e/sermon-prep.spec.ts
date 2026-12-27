@@ -353,6 +353,67 @@ test("a text whose answer got lost on the way is stored, and the page says so by
   await finish(opened);
 });
 
+test("a text the server already holds is stored, also when its second try fails", async ({ browser }) => {
+  const id = await sermons.create("Druhý pokus", [1]);
+  const opened = await openStudy(browser, app.baseURL, PHONE_390, sermonPage(id), null);
+  const { page } = opened;
+  await expect(role(page, "sermon-item")).toBeVisible();
+  await startEditing(page);
+
+  // The first answer gets lost and the sermon is read again; before that read
+  // is answered the field is left, so the same text goes out once more.
+  let writes = 0;
+  let failSecond = () => {};
+  const second = new Promise<void>((done) => (failSecond = done));
+  await page.route(WRITES, async (route) => {
+    writes += 1;
+    await (writes === 1 ? route.fetch() : second);
+    await route.abort();
+  });
+  const read = new RegExp(`/bible/sermons/${id}$`);
+  const answerRead = await gateRoute(page, read);
+  const asked = page.waitForRequest(read);
+  await text(page).fill(SHORT);
+  await asked;
+  await expect(role(page, "sermon-save")).toHaveAttribute("data-save-state", "error");
+  await text(page).blur();
+  await expect.poll(() => writes).toBe(2);
+  const answered = page.waitForResponse(read);
+  answerRead();
+  await answered;
+  failSecond();
+  await saved(page);
+  await expect(role(page, "sermon-problem")).toHaveCount(0);
+  dropDeliberate(opened, ...CUT_OFF);
+  await finish(opened);
+});
+
+test("a read that never answers does not hold the text back", async ({ browser }) => {
+  const id = await sermons.create("Stojaca odpoveď", [1]);
+  const opened = await openStudy(browser, app.baseURL, PHONE_390, sermonPage(id), null);
+  const { page } = opened;
+  await expect(role(page, "sermon-item")).toBeVisible();
+  await startEditing(page);
+
+  // Another device was first, and the read of its text stands still.
+  await page.route(WRITES, (route) =>
+    route.fulfill({ status: 409, json: { message: "sermon changed on another device" } }),
+  );
+  const read = new RegExp(`/bible/sermons/${id}$`);
+  await page.route(read, () => undefined);
+  const asked = page.waitForRequest(read);
+  await text(page).fill(SHORT);
+  await asked;
+  await expect(role(page, "sermon-save")).toHaveAttribute("data-save-state", "error", { timeout: 25_000 });
+  await page.unroute(WRITES);
+  await page.unroute(read);
+  await role(page, "sermon-save-retry").tap();
+  await saved(page);
+  expect((await sermons.read(id)).text).toBe(SHORT);
+  dropDeliberate(opened, "409", ...CUT_OFF);
+  await finish(opened);
+});
+
 test("a text the server refuses is not sent again until the preacher changes it", async ({ browser }) => {
   const id = await sermons.create("Pridlhý slajd", [1]);
   const opened = await openStudy(browser, app.baseURL, PHONE_390, sermonPage(id), null);
