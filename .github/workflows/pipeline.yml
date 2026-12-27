@@ -660,6 +660,7 @@ jobs:
           # false-positive guard. Proves the detection logic with mock
           # wedged-vs-healthy facts (no real GPU needed on the hosted runner).
           bash tests/ci/gpu-preflight.test.sh
+          bash tests/ci/ndi-test-sender.test.sh
           # Guards for what we SHIP to the hosts (#538, #539): the shared unit must
           # not hardcode one site's stage URL, every deploy must write its own
           # drop-in, and the encoder-ready gate must skip (not stall 30s) on a host
@@ -1081,7 +1082,7 @@ jobs:
         # presenter test-server it spawns) can discover + consume it. Runs in
         # the background; stopped in the cleanup step below.
         run: |
-          NDI_RUNTIME_DIR_V6=/usr/lib/ndi PRESENTER_NDI_TEST_NAME="PRESENTER-TEST" nohup ./target/release/ndi_test_sender > /tmp/ndi_test_sender.log 2>&1 &
+          NDI_RUNTIME_DIR_V6=/usr/lib/ndi PRESENTER_NDI_TEST_NAME="PRESENTER-TEST" nohup bash scripts/ci/ndi-test-sender.sh ./target/release/ndi_test_sender > /tmp/ndi_test_sender.log 2>&1 &
           echo $! > /tmp/ndi_test_sender.pid
           # Give NDI discovery a moment to advertise the source.
           sleep 5
@@ -1121,6 +1122,7 @@ jobs:
             kill "$(cat /tmp/ndi_test_sender.pid)" 2>/dev/null || true
             rm -f /tmp/ndi_test_sender.pid
           fi
+          cat /tmp/ndi_test_sender.log || true
 
       - name: Upload test traces
         uses: actions/upload-artifact@v4
