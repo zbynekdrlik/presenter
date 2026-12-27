@@ -599,7 +599,7 @@ impl AppState {
     }
 
     /// The Bible's text: the translations, their verses, the search.
-    pub(crate) fn scripture(&self) -> &Scripture {
+    pub fn scripture(&self) -> &Scripture {
         &self.scripture
     }
 

@@ -119,7 +119,7 @@ impl AppState {
     /// one; the remote NLT has no text in the database, so it borrows its
     /// structure source's (the KJV).
     async fn bookmark_fallback(&self) -> anyhow::Result<Option<String>> {
-        let main = self.get_bible_preferences().await?.main_translation;
+        let main = self.scripture.preferences().await?.main_translation;
         Ok(main.as_deref().map(structure_source).map(str::to_string))
     }
 

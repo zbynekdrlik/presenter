@@ -7,7 +7,9 @@ use crate::state::slides::ReferenceScope;
 use crate::state::AppState;
 use presenter_core::bible::BibleIngestionBatch;
 use presenter_core::slide::BibleSlideMetadata;
-use presenter_core::{BiblePassage, BiblePreferences, BibleReference, BibleTranslation, Slide};
+use presenter_core::{
+    BiblePassage, BiblePreferencesDraft, BibleReference, BibleTranslation, Slide,
+};
 use presenter_scripture::{NltConfig, RemoteBibleError, NLT};
 use std::time::Duration;
 use wiremock::matchers::{path, query_param};
@@ -286,9 +288,10 @@ async fn legacy_trigger_goes_on_air_without_an_unreachable_nlt_secondary() {
     let mut state = seb_and_kjv().await;
     let server = mock_nlt(&mut state, "1Jn.1.1-3", ResponseTemplate::new(503), 1).await;
     state
-        .set_bible_preferences(
-            BiblePreferences::default().with_secondary_translation(Some(NLT.to_string())),
-        )
+        .change_bible_preferences(BiblePreferencesDraft {
+            secondary_translation: Some(NLT.to_string()),
+            ..Default::default()
+        })
         .await
         .expect("preferences");
     let reference = BibleReference::new_with_code("1 Ján", "1JN", 62, 1, 1, 3).expect("reference");

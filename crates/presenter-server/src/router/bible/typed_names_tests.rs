@@ -3,7 +3,7 @@
 
 use axum::http::{Method, StatusCode};
 use presenter_core::bible::BibleIngestionBatch;
-use presenter_core::{BiblePassage, BiblePreferences, BibleReference, BibleTranslation};
+use presenter_core::{BiblePassage, BiblePreferencesDraft, BibleReference, BibleTranslation};
 use serde_json::json;
 
 use crate::router::asked::raw;
@@ -37,11 +37,9 @@ async fn seeded() -> AppState {
     seed_book(&state, "slk-seb", "Hebrejom", &[1, 11, 13]).await;
     seed_book(&state, "eng-kjv", "Hebrews", &[1, 11, 13]).await;
     state
-        .set_bible_preferences(BiblePreferences {
+        .change_bible_preferences(BiblePreferencesDraft {
             main_translation: Some("slk-seb".to_string()),
-            secondary_translation: None,
-            character_limit: 320,
-            ..BiblePreferences::default()
+            ..Default::default()
         })
         .await
         .unwrap();

@@ -60,7 +60,7 @@ async fn start(
     State(state): State<AppState>,
     call: Call<StartConsole>,
 ) -> Result<ConsoleStart, AppError> {
-    let preferences = state.get_bible_preferences().await?;
+    let preferences = state.scripture().preferences().await?;
     let asked = call.ask.translation.filter(|code| !code.is_empty());
     let translation = asked.or_else(|| preferences.main_translation.clone());
     let books = match &translation {
@@ -130,7 +130,7 @@ async fn preferences(
     State(state): State<AppState>,
     _: Call<ReadPreferences>,
 ) -> Result<BiblePreferences, AppError> {
-    Ok(state.get_bible_preferences().await?)
+    Ok(state.scripture().preferences().await?)
 }
 
 #[instrument(skip(state))]
@@ -138,5 +138,5 @@ async fn save_preferences(
     State(state): State<AppState>,
     call: Call<SavePreferences>,
 ) -> Result<(), AppError> {
-    Ok(state.update_bible_preferences(call.ask).await?)
+    Ok(state.change_bible_preferences(call.ask).await?)
 }

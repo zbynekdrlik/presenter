@@ -278,7 +278,7 @@ pub async fn build_system_prompt(state: &AppState, extra: Option<&str>) -> (Stri
         translation_codes.join(", ")
     };
 
-    let prefs = state.get_bible_preferences().await.unwrap_or_default();
+    let prefs = state.scripture().preferences().await.unwrap_or_default();
     let char_limit = prefs.character_limit;
 
     let mut prompt =

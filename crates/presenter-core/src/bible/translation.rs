@@ -124,21 +124,6 @@ pub fn normalize_preferred_translations(codes: Vec<String>) -> Vec<String> {
 }
 
 impl BiblePreferences {
-    pub fn with_main_translation(mut self, code: Option<String>) -> Self {
-        self.main_translation = code;
-        self
-    }
-
-    pub fn with_secondary_translation(mut self, code: Option<String>) -> Self {
-        self.secondary_translation = code;
-        self
-    }
-
-    pub fn with_character_limit(mut self, limit: u32) -> Self {
-        self.character_limit = limit;
-        self
-    }
-
     /// The main row's preferred translations, the default when never set.
     pub fn preferred_main_or_default(&self) -> Vec<String> {
         self.preferred_main

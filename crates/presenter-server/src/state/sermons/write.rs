@@ -117,7 +117,7 @@ impl AppState {
         origin: &SermonOrigin,
     ) -> anyhow::Result<SermonDetail> {
         let started = Instant::now();
-        let preferences = self.get_bible_preferences().await?;
+        let preferences = self.scripture.preferences().await?;
         let default_translation = match draft.default_translation.as_deref() {
             Some(named) => self.sermon_translation(named, Online::Refused).await?.code,
             None => self.usual_translation(preferences).await?,

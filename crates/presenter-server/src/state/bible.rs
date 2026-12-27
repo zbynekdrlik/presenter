@@ -11,16 +11,15 @@ use chrono::Utc;
 use presenter_core::bible::wall_order::WallOrder;
 use presenter_core::bible::wall_tap::{TapSource, WallState};
 use presenter_core::{
-    BibleBroadcast, BiblePreferences, BiblePresentation, BiblePresentationId,
-    BiblePresentationSummary, BibleReference, BibleSlideOutput, BibleTranslation, Slide,
+    BibleBroadcast, BiblePreferences, BiblePreferencesDraft, BiblePresentation,
+    BiblePresentationId, BiblePresentationSummary, BibleReference, BibleSlideOutput,
+    BibleTranslation, Slide,
 };
-use presenter_persistence::{RepositoryError, StoredSetting};
+use presenter_persistence::RepositoryError;
 use presenter_scripture::RemoteBibleError;
 use std::collections::HashMap;
 
 pub(crate) mod wall_tap;
-
-const PREFERENCES: StoredSetting<BiblePreferences> = StoredSetting::json("bible-preferences");
 
 /// What a wall change does.
 enum WallChange {
@@ -200,39 +199,18 @@ impl AppState {
         Ok(())
     }
 
-    // Bible preferences (persisted via app_settings)
-    pub async fn get_bible_preferences(&self) -> anyhow::Result<BiblePreferences> {
-        Ok(self
-            .repository
-            .setting(&PREFERENCES)
-            .await?
-            .unwrap_or_default())
-    }
-
-    /// `PUT /bible/preferences`: read, apply the draft, store — one at a time
-    /// (#921), so two quick saves of different fields never lose either one.
-    pub async fn update_bible_preferences(
+    /// A new character limit makes the sermons from today on anew (#851 P3).
+    pub async fn change_bible_preferences(
         &self,
-        draft: presenter_core::BiblePreferencesDraft,
+        draft: BiblePreferencesDraft,
     ) -> anyhow::Result<()> {
-        let _write = self.bible.preferences_write.lock().await;
-        let current = self.get_bible_preferences().await?;
-        self.set_bible_preferences(draft.apply(current)).await
-    }
-
-    pub async fn set_bible_preferences(&self, prefs: BiblePreferences) -> anyhow::Result<()> {
-        // #851 P3: a new character limit regenerates the sermons from today on;
-        // an unreadable stored row counts as a change.
-        let previous_limit = self
-            .get_bible_preferences()
-            .await
-            .ok()
-            .map(|preferences| preferences.character_limit);
-        self.repository.store_setting(&PREFERENCES, &prefs).await?;
-        self.live_hub.publish(LiveEvent::BiblePreferencesChanged {
-            character_limit: prefs.character_limit,
-        });
-        if previous_limit != Some(prefs.character_limit) {
+        let tell = |stored: &BiblePreferences| {
+            self.live_hub.publish(LiveEvent::BiblePreferencesChanged {
+                character_limit: stored.character_limit,
+            });
+        };
+        let (before, after) = self.scripture.change_preferences(draft, tell).await?;
+        if before.character_limit != after.character_limit {
             self.regenerate_future_sermons(super::sermons::local_today())
                 .await;
         }
@@ -321,7 +299,7 @@ impl AppState {
         reference: &BibleReference,
         translation_text: Option<String>,
     ) -> anyhow::Result<TriggerSecondary> {
-        let prefs = self.get_bible_preferences().await?;
+        let prefs = self.scripture.preferences().await?;
         let Some(code) = prefs.secondary_translation else {
             return Ok(TriggerSecondary {
                 text: translation_text.filter(|text| !text.is_empty()),

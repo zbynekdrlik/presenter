@@ -49,10 +49,6 @@ pub(crate) struct BibleManager {
     /// #852 C4: the verse suggestions heard from the mics (std mutex, never
     /// held across an `.await`).
     pub(crate) suggestions: Arc<std::sync::Mutex<SuggestionList>>,
-    /// #921: one `PUT /bible/preferences` read-apply-store at a time, so two
-    /// quick saves (the settings' preferred lists, the console's auto-save)
-    /// never overwrite each other's fields.
-    pub(crate) preferences_write: Arc<Mutex<()>>,
     /// #1150: one change of a plain presentation's slides at a time
     /// (`state/bible_slides.rs`), so two made at once are both kept.
     pub(crate) slides_write: Arc<Mutex<()>>,
@@ -79,7 +75,6 @@ impl BibleManager {
             started: Instant::now(),
             shown_today: Arc::new(RwLock::new(ShownToday::default())),
             suggestions: Arc::new(std::sync::Mutex::new(SuggestionList::new())),
-            preferences_write: Arc::new(Mutex::new(())),
             slides_write: Arc::new(Mutex::new(())),
             sermon_slides_write: Arc::new(Mutex::new(())),
             study_audio: Arc::new(StudyAudio::new(config.study_audio.clone())),

@@ -207,7 +207,7 @@ impl AppState {
     /// The main translation's structure, then the KJV's.
     async fn verse_structures(&self) -> anyhow::Result<Vec<(String, Versification)>> {
         let mut codes = Vec::new();
-        if let Some(main) = self.get_bible_preferences().await?.main_translation {
+        if let Some(main) = self.scripture.preferences().await?.main_translation {
             codes.push(self.scripture.translation(&main).await?.code);
         }
         // For the verses the main one lacks.

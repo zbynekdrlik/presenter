@@ -3,7 +3,7 @@
 
 use super::*;
 use presenter_core::bible::BibleIngestionBatch;
-use presenter_core::{BiblePassage, BibleReference, BibleTranslation};
+use presenter_core::{BiblePassage, BiblePreferencesDraft, BibleReference, BibleTranslation};
 
 async fn seed(state: &AppState, code: &str, book: &str) {
     seed_verses(state, code, book, &[1, 2, 3]).await;
@@ -32,6 +32,15 @@ async fn hebrews() -> AppState {
     seed(&state, "slk-seb", "Hebrejom").await;
     seed(&state, "eng-kjv", "Hebrews").await;
     state
+}
+
+async fn main_translation(state: &AppState, code: &str) {
+    let draft = BiblePreferencesDraft {
+        main_translation: Some(code.to_string()),
+        ..Default::default()
+    };
+    let changed = state.change_bible_preferences(draft).await;
+    changed.expect("preferences");
 }
 
 fn place(translation: &str, book: &str, chapter: u16, verse: u16) -> BookmarkPlace {
@@ -227,16 +236,12 @@ async fn the_list_is_newest_first_with_each_verses_text() {
         ]
     );
     // With the KJV as the main translation, the NLT row reads its text.
-    let mut prefs = state.get_bible_preferences().await.expect("prefs");
-    prefs.main_translation = Some("eng-kjv".to_string());
-    state.set_bible_preferences(prefs).await.expect("set prefs");
+    main_translation(&state, "eng-kjv").await;
     let list = state.list_study_bookmarks(None, None).await.expect("list");
     assert_eq!(list[3].text.as_deref(), Some("verš 2"));
     assert_eq!(list[0].text.as_deref(), Some("verš 3"));
     // The NLT as the main translation: its rows borrow the KJV's text.
-    let mut prefs = state.get_bible_preferences().await.expect("prefs");
-    prefs.main_translation = Some("eng-nlt".to_string());
-    state.set_bible_preferences(prefs).await.expect("set prefs");
+    main_translation(&state, "eng-nlt").await;
     let list = state.list_study_bookmarks(None, None).await.expect("list");
     assert_eq!(list[3].text.as_deref(), Some("verš 2"));
 }
@@ -370,9 +375,7 @@ async fn a_borrowed_text_grows_a_place_only_as_far_as_its_own_translation() {
     let state = hebrews().await;
     // The main SEB has a verse 4, the KJV (the NLT's structure) ends at 3.
     seed_verses(&state, "slk-seb", "Hebrejom", &[1, 2, 3, 4]).await;
-    let mut prefs = state.get_bible_preferences().await.expect("prefs");
-    prefs.main_translation = Some("slk-seb".to_string());
-    state.set_bible_preferences(prefs).await.expect("set");
+    main_translation(&state, "slk-seb").await;
     let id = state
         .create_study_bookmark(None, None, "x", &place("eng-nlt", "HEB", 11, 3), None)
         .await

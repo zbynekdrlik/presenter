@@ -73,7 +73,7 @@ pub(super) async fn resolve_passage(
     .max(ask.verse_start);
     let character_limit = match ask.character_limit {
         Some(limit) => limit,
-        None => state.get_bible_preferences().await?.character_limit,
+        None => state.scripture().preferences().await?.character_limit,
     };
     // #1028: without an end verse (a whole chapter, "neh 4") each slide names
     // the verses on it, so a shown verse never reads "Nehemiáš 4:1-23"; an
