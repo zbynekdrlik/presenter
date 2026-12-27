@@ -1,0 +1,313 @@
+//! One sermon's text written on two devices at once (#1150).
+//!
+//! The texts are read into rows that know their place ([`side`]), so every
+//! rule is one about rows, never about letters or empty lines:
+//!
+//! - What either device wrote anew stays.
+//! - A row one of them deleted goes, unless this device reworded it.
+//! - Of a row both reworded, or a place both changed, mine stays.
+//! - The order is the one of the device that moved something, mine first; a
+//!   row only the other one has stands under what it stood under.
+//!
+//! How the rows are written (references, verse numbers, empty lines) is the
+//! document's work.
+
+mod side;
+
+use std::collections::BTreeMap;
+
+use self::side::{source, Id, Row, Side};
+use super::document::{Block, Document, OWN_TEXT};
+use super::place::Place;
+use crate::matching::matches;
+
+/// `mine` with what `theirs` changed in `base`.
+#[must_use]
+pub fn merged(base: &str, mine: &str, theirs: &str) -> String {
+    if theirs == base || mine == theirs {
+        return mine.to_string();
+    }
+    if mine == base {
+        return theirs.to_string();
+    }
+    let merge = Merge::new(base, mine, theirs);
+    let order = merge.order();
+    let text = merge.document(&order).text();
+    let written = text.trim_end();
+    // The rows the caret waits on at the end are no slides yet.
+    let end = if merge.end(&order) == merge.end(&merge.mine.ids) {
+        &mine[end_of_words(mine)..]
+    } else {
+        &text[written.len()..]
+    };
+    format!("{}{end}", as_typed(written, mine))
+}
+
+/// Where the last words end; a last line that only says [`OWN_TEXT`] waits
+/// for its words.
+fn end_of_words(text: &str) -> usize {
+    let words = text.trim_end();
+    let alone = |rest: &&str| rest.is_empty() || rest.ends_with('\n');
+    let before = words.strip_suffix(OWN_TEXT).filter(alone);
+    before.unwrap_or(words).trim_end().len()
+}
+
+/// The rows as `mine` has them: the caret may stand behind a space.
+fn as_typed(text: &str, mine: &str) -> String {
+    let rows: Vec<&str> = text.split('\n').collect();
+    let typed: Vec<&str> = mine.split('\n').collect();
+    let trimmed: Vec<&str> = typed.iter().map(|row| row.trim()).collect();
+    let found = matches(&rows, &trimmed);
+    let rows = rows.iter().zip(found);
+    let rows: Vec<&str> = rows
+        .map(|(row, found)| found.and_then(|at| typed.get(at)).unwrap_or(row))
+        .copied()
+        .collect();
+    rows.join("\n")
+}
+
+/// Of a thing both have, the changed one; changed in both: mine.
+fn pick<T: PartialEq>(base: Option<T>, mine: Option<T>, theirs: Option<T>) -> Option<T> {
+    match (mine, theirs) {
+        (Some(mine), Some(theirs)) if base.as_ref() == Some(&mine) => Some(theirs),
+        (mine, theirs) => mine.or(theirs),
+    }
+}
+
+struct Merge {
+    base: Side,
+    mine: Side,
+    theirs: Side,
+}
+
+impl Merge {
+    fn new(base: &str, mine: &str, theirs: &str) -> Self {
+        let base = Side::new(base, Id::Base);
+        let mine = Side::read(mine, Id::Mine, &base);
+        let mut theirs = Side::read(theirs, Id::Theirs, &base);
+        theirs.share(&mine);
+        Self { base, mine, theirs }
+    }
+
+    /// A place the other device deleted or gave another translation while this
+    /// one wrote in it: it stays as it is here.
+    fn is_held(&self, place: Id) -> bool {
+        let (Some(was), Some(here)) = (self.base.places.get(&place), self.mine.places.get(&place))
+        else {
+            return false;
+        };
+        let there = self.theirs.places.get(&place);
+        if there.is_some_and(|there| source(there) == source(was)) {
+            return false;
+        }
+        let wrote = |id: &Id| {
+            let row = self.mine.row(*id).filter(|row| row.place == Some(place));
+            row.is_some_and(|row| {
+                !row.is_line_alone() && self.base.row(*id).is_none_or(|was| was.words != row.words)
+            })
+        };
+        source(here) != source(was) || self.mine.ids.iter().any(wrote)
+    }
+
+    /// The other device's row, unless it is in a place that stays as it is
+    /// here.
+    fn there(&self, id: Id) -> Option<&Row> {
+        let row = self.theirs.row(id)?;
+        let held = row.place.is_some_and(|place| self.is_held(place));
+        (!held).then_some(row)
+    }
+
+    fn is_kept(&self, id: Id) -> bool {
+        match (self.mine.row(id), self.base.row(id)) {
+            (Some(mine), Some(base)) => {
+                self.theirs.row(id).is_some()
+                    || mine.words != base.words
+                    || mine.place.is_some_and(|place| self.is_held(place))
+            }
+            (Some(_), None) => true,
+            (None, Some(_)) => false,
+            (None, None) => self.there(id).is_some(),
+        }
+    }
+
+    /// Some rows of the common text stand in another order.
+    fn has_moved(&self, side: &Side) -> bool {
+        let stayed = |id: &&Id| {
+            let both = self.mine.at(**id).and(self.theirs.at(**id));
+            both.is_some() && self.base.row(**id).is_some_and(|row| row.words.is_some())
+        };
+        !side.ids.iter().filter(stayed).is_sorted()
+    }
+
+    fn order(&self) -> Vec<Id> {
+        let (first, other) = if self.has_moved(&self.theirs) && !self.has_moved(&self.mine) {
+            (&self.theirs, &self.mine)
+        } else {
+            (&self.mine, &self.theirs)
+        };
+        let kept = |id: &Id| self.is_kept(*id);
+        let mut order: Vec<Id> = first.ids.iter().copied().filter(kept).collect();
+        for (at, id) in other.ids.iter().enumerate() {
+            if kept(id) && !order.contains(id) {
+                let to = spot(&order, first, other, at);
+                order.insert(to, *id);
+            }
+        }
+        // The line of a place needs no row of its own over its words.
+        let words: Vec<Id> = order
+            .iter()
+            .filter_map(|id| self.now(*id))
+            .filter(|row| row.words.is_some() && !row.is_line_alone())
+            .filter_map(|row| row.place)
+            .collect();
+        order.retain(|id| {
+            let alone = self.now(*id).filter(Row::is_line_alone);
+            alone.is_none_or(|row| row.place.is_none_or(|place| !words.contains(&place)))
+        });
+        order
+    }
+
+    /// The row with what either device changed in it.
+    fn now(&self, id: Id) -> Option<Row> {
+        let (base, mine, theirs) = (self.base.row(id), self.mine.row(id), self.there(id));
+        let whose = |row: &Row| (row.place, row.verse, row.numbered);
+        let (place, verse, numbered) = pick(base.map(whose), mine.map(whose), theirs.map(whose))?;
+        let words = |row: &Row| row.words.clone();
+        Some(Row {
+            words: pick(base.map(words), mine.map(words), theirs.map(words))?,
+            place,
+            verse,
+            numbered,
+            starts: mine.or(theirs)?.starts,
+        })
+    }
+
+    /// A slide starts between two rows that stand under each other now.
+    fn is_cut(&self, above: Option<Id>, id: Id) -> Option<bool> {
+        let cut = |side: &Side| {
+            let rows = side.ids.get(side.at(above?)? + 1..=side.at(id)?)?;
+            let starts = |id: &Id| side.row(*id).is_some_and(|row| row.starts);
+            Some(rows.iter().any(starts))
+        };
+        pick(cut(&self.base), cut(&self.mine), cut(&self.theirs))
+    }
+
+    /// The line of the place over `rows`.
+    fn place(&self, id: Id, rows: &[Row]) -> Option<Place> {
+        let theirs = self.theirs.places.get(&id).filter(|_| !self.is_held(id));
+        let (base, mine) = (self.base.places.get(&id), self.mine.places.get(&id));
+        let verses = |place: &Place| place.verses;
+        let (first, last) = pick(base.map(verses), mine.map(verses), theirs.map(verses))?;
+        let held = rows.iter().filter(|row| row.place == Some(id));
+        let held: Vec<u16> = held
+            .filter(|row| row.words.is_some())
+            .map(|row| row.verse)
+            .collect();
+        let whole = |place: &Place| Place {
+            verses: (
+                held.iter().copied().fold(first, u16::min),
+                held.iter().copied().fold(last, u16::max),
+            ),
+            ..place.clone()
+        };
+        pick(base.map(whole), mine.map(whole), theirs.map(whole))
+    }
+
+    fn document(&self, order: &[Id]) -> Document {
+        let rows: Vec<Row> = order.iter().filter_map(|id| self.now(*id)).collect();
+        let mut document = Document::default();
+        let mut places: BTreeMap<Id, usize> = BTreeMap::new();
+        let mut above: Option<(Id, &Row)> = None;
+        for (id, row) in order.iter().zip(&rows) {
+            let last = above.replace((*id, row));
+            let Some(words) = &row.words else {
+                document.blocks.push(Block::Empty);
+                continue;
+            };
+            let place = row.place.and_then(|place| {
+                if let Some(index) = places.get(&place) {
+                    return Some(*index);
+                }
+                document.places.push(self.place(place, &rows)?);
+                places.insert(place, document.places.len() - 1);
+                Some(document.places.len() - 1)
+            });
+            let same = last.filter(|(_, last)| last.words.is_some() && last.place == row.place);
+            let cut = self
+                .is_cut(last.map(|(id, _)| id), *id)
+                .unwrap_or(row.starts);
+            let starts = same.is_none() || cut;
+            let several = place
+                .and_then(|place| document.places.get(place))
+                .is_some_and(|place| place.verses.1 > place.verses.0);
+            let goes_on = starts || same.is_some_and(|(_, last)| last.verse == row.verse);
+            let line = if several && (row.numbered || !goes_on) {
+                format!("{} {words}", row.verse)
+            } else {
+                words.clone()
+            };
+            match document.blocks.last_mut() {
+                Some(Block::Own(text) | Block::Verses { text, .. }) if !starts => {
+                    text.push('\n');
+                    text.push_str(&line);
+                }
+                _ => document.blocks.push(match place {
+                    Some(place) => Block::Verses {
+                        place,
+                        verse: row.verse,
+                        text: line,
+                    },
+                    None => Block::Own(line),
+                }),
+            }
+        }
+        document
+    }
+
+    /// The last row with words and the empty slides under it.
+    fn end<'a>(&self, ids: &'a [Id]) -> &'a [Id] {
+        let has_words = |id: &Id| self.now(*id).is_some_and(|row| row.words.is_some());
+        &ids[ids.iter().rposition(has_words).unwrap_or(0)..]
+    }
+}
+
+/// Where the row `at` of `other` goes in `order`, which has the order of
+/// `first`: under what it stands under, in its place where it has one.
+fn spot(order: &[Id], first: &Side, other: &Side, at: usize) -> usize {
+    let id = other.ids[at];
+    let Some(row) = other.row(id) else {
+        return order.len();
+    };
+    let find = |id: &Id| order.iter().position(|held| held == id);
+    let in_place = |id: &&Id| row.place.is_some() && other.place_of(**id) == row.place;
+    let (above, below) = (&other.ids[..at], &other.ids[at + 1..]);
+    let mut near = above.iter().rev().filter(in_place);
+    let mut under = near.find_map(find);
+    if under.is_none() {
+        if let Some(over) = below.iter().filter(in_place).find_map(find) {
+            return over;
+        }
+        under = above.iter().rev().find_map(find);
+    }
+    let Some(under) = under else {
+        return 0;
+    };
+    let Some(anchor) = other.row(order[under]) else {
+        return under + 1;
+    };
+    let goes_on = row.goes_on(anchor);
+    // What was added at the end stands at the end.
+    if !goes_on && below.iter().find_map(find).is_none() {
+        return order.len();
+    }
+    // Past what `first` has new there: verses before this one, and what goes
+    // on with the row above when this one does not.
+    let passes = |next: &&Id| {
+        let next = first.row(**next).filter(|_| other.at(**next).is_none());
+        next.is_some_and(|next| next.goes_on(anchor) && (!goes_on || next.verse < row.verse))
+    };
+    under + 1 + order[under + 1..].iter().take_while(passes).count()
+}
+
+#[cfg(test)]
+mod tests;

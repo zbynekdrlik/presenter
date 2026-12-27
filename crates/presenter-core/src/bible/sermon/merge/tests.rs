@@ -1,6 +1,9 @@
 //! Two devices write one sermon: what each of them wrote stays, in its place.
 
+use super::super::document::{Block, Document};
+use super::super::place::Place;
 use super::merged;
+use super::side::{Id, Side};
 
 #[test]
 fn the_changes_of_two_devices_both_stay() {
@@ -315,4 +318,262 @@ fn what_is_being_typed_is_left_as_it_is() {
         // The other device wrote under it.
         ("a", "a\n\n\n", "a\n\nb", "a\n\n\nb"),
     ]);
+}
+
+/// One row of a random sermon.
+#[derive(Clone, PartialEq, Eq, Debug)]
+struct Line {
+    /// The row it is, whatever it says now.
+    name: String,
+    /// The device that reworded it last.
+    by: &'static str,
+    kind: Kind,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Kind {
+    Words { cut: bool },
+    EmptySlide,
+}
+
+impl Line {
+    fn new(name: String, kind: Kind) -> Self {
+        Self { name, by: "", kind }
+    }
+
+    fn says(&self) -> String {
+        format!("{}{}", self.name, self.by)
+    }
+
+    fn has_words(&self) -> bool {
+        self.kind != Kind::EmptySlide
+    }
+}
+
+/// A chapter of the Psalms (`None` = own words) and its lines.
+type Piece = (Option<u16>, Vec<Line>);
+
+struct Random(u32);
+
+/// Enough for every kind of change to meet every other; millions were tried when
+/// the merge was written.
+const ROUNDS: usize = 5_000;
+
+impl Random {
+    fn next(&mut self, below: usize) -> usize {
+        self.0 = self.0.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+        (self.0 >> 16) as usize % below
+    }
+
+    fn words(&mut self) -> Kind {
+        Kind::Words {
+            cut: self.next(3) == 0,
+        }
+    }
+
+    fn sermon(&mut self) -> Vec<Piece> {
+        let mut sermon = Vec::new();
+        for at in 1..=2 + self.next(4) as u16 {
+            let mut lines = Vec::new();
+            for row in 1..=1 + self.next(3) {
+                if row > 1 && self.next(5) == 0 {
+                    lines.push(Line::new(format!("gap{at}{row}"), Kind::EmptySlide));
+                }
+                lines.push(Line::new(format!("r{at}{row}"), self.words()));
+            }
+            if self.next(3) == 0 {
+                lines.push(Line::new(format!("gap{at}"), Kind::EmptySlide));
+            }
+            sermon.push(((self.next(4) > 0).then_some(at), lines));
+        }
+        sermon
+    }
+
+    /// What one device does; `side` is in the names of its new rows. `true` =
+    /// it moved something.
+    fn change(&mut self, side: &'static str, sermon: &mut Vec<Piece>) -> bool {
+        let mut moved = false;
+        for step in 0..=self.next(4) {
+            let at = self.next(sermon.len());
+            let name = format!("{side}{step}");
+            let several = sermon.len() > 1;
+            let lines = &mut sermon[at].1;
+            let row = self.next(lines.len());
+            match self.next(8) {
+                0 => {
+                    let piece = sermon.remove(at);
+                    sermon.insert(self.next(sermon.len() + 1), piece);
+                    moved = true;
+                }
+                1 if several => drop(sermon.remove(at)),
+                2 => {
+                    let chapter = if side == "a" { 100 } else { 110 } + step as u16;
+                    let place = (self.next(3) > 0).then_some(chapter);
+                    sermon.insert(at, (place, vec![Line::new(name, self.words())]));
+                }
+                3 => lines.insert(row + 1, Line::new(name, self.words())),
+                4 => lines.insert(row + 1, Line::new(name, Kind::EmptySlide)),
+                5 if lines.iter().filter(|line| line.has_words()).count() > 1 => {
+                    lines.remove(row);
+                }
+                _ => lines[row].by = side,
+            }
+        }
+        moved
+    }
+}
+
+/// Every second chapter has several verses: its first rows are numbered.
+fn text(sermon: &[Piece]) -> String {
+    let mut document = Document::default();
+    for (chapter, lines) in sermon {
+        let several = chapter.is_some_and(|chapter| chapter % 2 == 0);
+        let place = chapter.map(|chapter| {
+            let last = if several { 9 } else { 1 };
+            let place = Place::read(&format!("Žalm {chapter}:1-{last}")).unwrap();
+            document.places.push(place);
+            document.places.len() - 1
+        });
+        let mut open = false;
+        let mut verse = 1;
+        for line in lines {
+            let Kind::Words { cut } = line.kind else {
+                document.blocks.push(Block::Empty);
+                open = false;
+                continue;
+            };
+            let number = line.name.strip_prefix('r').and_then(|name| name.get(1..));
+            let mut words = line.says();
+            if let Some(number) = number.filter(|_| several) {
+                verse = number.parse().unwrap();
+                words = format!("{number} {words}");
+            }
+            match document.blocks.last_mut() {
+                Some(Block::Own(text) | Block::Verses { text, .. }) if open && !cut => {
+                    text.push('\n');
+                    text.push_str(&words);
+                }
+                _ => document.blocks.push(match place {
+                    Some(place) => Block::Verses {
+                        place,
+                        verse,
+                        text: words,
+                    },
+                    None => Block::Own(words),
+                }),
+            }
+            open = true;
+        }
+    }
+    document.text()
+}
+
+/// A row that says something: its words, chapter and verse.
+type Said = (String, Option<u16>, u16);
+
+/// The rows of a text, and how many empty slides it has.
+fn said(text: &str) -> (Vec<Said>, usize) {
+    let side = Side::new(text, Id::Base);
+    let rows = side.ids.iter().filter_map(|id| side.row(*id));
+    let said = rows.filter_map(|row| {
+        let chapter = row.place.map(|place| side.places[&place].chapter);
+        Some((row.words.clone()?, chapter, row.verse))
+    });
+    let said: Vec<Said> = said.collect();
+    let gaps = side.ids.len() - said.len();
+    (said, gaps)
+}
+
+fn lines(sermon: &[Piece]) -> impl Iterator<Item = &Line> {
+    sermon.iter().flat_map(|(_, lines)| lines)
+}
+
+fn find(sermon: &[Piece], name: &str) -> Option<Line> {
+    lines(sermon).find(|line| line.name == name).cloned()
+}
+
+/// Whatever two devices do: nothing either of them wrote is lost, unless both
+/// changed the same row; no row is there twice, none stands under another
+/// reference or verse, and empty slides neither appear nor get lost.
+#[test]
+fn nothing_is_lost_doubled_or_moved_into_another_place() {
+    let mut random = Random(7);
+    for round in 0..ROUNDS {
+        let base = random.sermon();
+        let (mut mine, mut theirs) = (base.clone(), base.clone());
+        let moved = random.change("a", &mut mine) | random.change("b", &mut theirs);
+        let [was, here, there] = [&base, &mine, &theirs].map(|side| text(side));
+        let both = merged(&was, &here, &there);
+        let all = format!("{round}\n{was}\n-- mine\n{here}\n-- theirs\n{there}\n==\n{both}");
+        let (rows, gaps) = said(&both);
+        let count = |says: &str| rows.iter().filter(|(row, ..)| row == says).count();
+
+        // Rows both devices changed: theirs may be lost, one for each.
+        let mut both_changed = 0;
+        // Beside a deleted row, or own words written anew, two readings of an
+        // empty slide are right.
+        let mut unsure = 0;
+        for line in lines(&base) {
+            let sides = [&mine, &theirs].map(|side| find(side, &line.name));
+            let [here, there] = sides.each_ref().map(|side| side.as_ref() != Some(line));
+            unsure += usize::from(here || there);
+            if !line.has_words() {
+                continue;
+            }
+            both_changed += usize::from(here && there);
+            if !here && !there {
+                assert_eq!(
+                    count(&line.says()),
+                    1,
+                    "{} lost or doubled: {all}",
+                    line.name
+                );
+            }
+            // Moved and written anew it may be taken for another row; both stay.
+            let most = 1 + usize::from(moved && there);
+            let forms = ["", "a", "b"].map(|by| count(&format!("{}{by}", line.name)));
+            assert!(
+                forms.iter().sum::<usize>() <= most,
+                "{} twice: {all}",
+                line.name
+            );
+        }
+        let changed =
+            |line: &&Line| line.has_words() && find(&base, &line.name).as_ref() != Some(line);
+        let mut lost = 0;
+        for (side, text, is_mine) in [(&mine, &here, true), (&theirs, &there, false)] {
+            let (written, _) = said(text);
+            for line in lines(side).filter(changed) {
+                let row = written
+                    .iter()
+                    .find(|(words, ..)| *words == line.says())
+                    .unwrap();
+                match count(&row.0) {
+                    0 if !is_mine => lost += 1,
+                    1 => assert!(rows.contains(row), "{row:?} is elsewhere: {all}"),
+                    count => panic!("{row:?} {count} times: {all}"),
+                }
+            }
+        }
+        assert!(lost <= both_changed, "{lost} lost of {both_changed}: {all}");
+
+        let new_gaps = |side: &[Piece]| {
+            let gaps = lines(side).filter(|line| !line.has_words());
+            gaps.filter(|line| find(&base, &line.name).is_none())
+                .count()
+        };
+        let stayed = lines(&base).filter(|line| {
+            !line.has_words()
+                && [&mine, &theirs]
+                    .iter()
+                    .all(|side| find(side, &line.name).is_some())
+        });
+        let (stayed, here, there) = (stayed.count(), new_gaps(&mine), new_gaps(&theirs));
+        let range =
+            (stayed + here.max(there)).saturating_sub(unsure)..=stayed + here + there + unsure;
+        assert!(
+            range.contains(&gaps),
+            "{gaps} empty slides, not {range:?}: {all}"
+        );
+    }
 }
