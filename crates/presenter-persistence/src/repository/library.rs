@@ -485,7 +485,7 @@ impl Repository {
                     .do_nothing()
                     .to_owned(),
             )
-            .exec(&txn)
+            .exec_without_returning(&txn)
             .await?;
         } else {
             library_favorite::Entity::delete_by_id(id_string.clone())
