@@ -457,7 +457,8 @@ async fn a_restart_turns_running_into_failed_with_the_body_kept() {
     let repo = state.repository();
     repo.begin_place_story(&fresh).await.expect("begin");
     repo.begin_place_story(&stored).await.expect("begin");
-    repo.finish_place_story(&stored, r#"{"sections":[]}"#, "m", 1)
+    let written = r#"{"sections":[],"news":[],"sources":[],"videos":[],"photos":[]}"#;
+    repo.finish_place_story(&stored, written, "m", 1)
         .await
         .expect("finish");
     repo.begin_place_story(&stored).await.expect("update");
