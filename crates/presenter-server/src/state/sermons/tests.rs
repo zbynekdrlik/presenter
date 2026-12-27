@@ -257,9 +257,10 @@ async fn an_empty_row_is_the_next_slide_a_second_one_an_empty_slide() {
     let state = hebrews().await;
     set_limit(&state, 400).await;
     let text = format!(
-        "Tri veci o viere\n\n{}\n\n\n{}\n\n\n\n#Záver#",
+        "Tri veci o viere\n\n{}\n\n\nHebrejom 11:2-3 (SEB)\n2 {}\n\n3 {}\n\n\n\n#Záver#",
         passage(1, 1),
-        format!("Hebrejom 11:2-3 (SEB)\n2 {}\n\n3 {}", SEB[1], SEB[2]),
+        SEB[1],
+        SEB[2],
     );
 
     let made = generated(&state, Some("eng-kjv"), &text, &[]).await;
@@ -1151,7 +1152,7 @@ async fn an_empty_slide_is_added_after_a_slide_and_deleted_again() {
 #[tokio::test]
 async fn slides_are_ordered_and_deleted_with_the_preachers_cuts() {
     let state = hebrews().await;
-    let text = format!("Hebrejom 11:1 (SEB)\n{CUT}\n\n{}\n\nTéma", passage(2, 3));
+    let text = format!("Hebrejom 11:1 (SEB)\n{CUT}\n\n{}\n\n—\nTéma", passage(2, 3));
     let first = written(&state, &text).await;
     let (id, slides) = (first.sermon.id, slides_of(&first));
 
