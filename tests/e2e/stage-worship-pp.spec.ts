@@ -468,8 +468,8 @@ test.describe("Stage worship-pp layout", () => {
     expect(layoutResp.ok()).toBeTruthy();
 
     // Collect MANY presentations with slides, with DISTINCT sanitized names so
-    // the keyed <For> doesn't collide. Skip names with a 3-digit prefix so the
-    // sanitized name equals the trimmed raw name (clean assertion).
+    // the keyed <For> doesn't collide. The display shows a name without its
+    // 3-digit number.
     const libsResp = await page.request.get(
       new URL("/libraries", app.baseURL).toString(),
     );
@@ -486,19 +486,16 @@ test.describe("Stage worship-pp layout", () => {
     const picked: Array<{ id: string; name: string; slideId: string }> = [];
     for (const lib of libs) {
       for (const p of lib.presentations ?? []) {
-        const rawName = (p.name ?? "").trim();
+        const name = (p.name ?? "").trim().replace(/^\d{3}\s+/, "");
         const firstSlide = p.slides?.[0]?.id;
-        if (!rawName || !firstSlide) continue;
-        if (/^\d{3}\s/.test(rawName)) continue; // would be stripped server-side
-        if (seen.has(rawName)) continue;
-        seen.add(rawName);
-        picked.push({ id: p.id, name: rawName, slideId: firstSlide });
+        if (!name || !firstSlide || seen.has(name)) continue;
+        seen.add(name);
+        picked.push({ id: p.id, name, slideId: firstSlide });
         if (picked.length >= 16) break;
       }
       if (picked.length >= 16) break;
     }
-    // The seeded library has 1000+ presentations, so this is a hard guard, not
-    // a silent skip (test-strictness): a thin fixture must fail loudly.
+    // A hard guard, not a silent skip: a thin fixture must fail loudly.
     expect(
       picked.length,
       `fixture needs >=14 distinct slide-bearing presentations (got ${picked.length})`,
