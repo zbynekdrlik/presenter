@@ -133,6 +133,7 @@ impl Answers {
 #[test]
 fn every_request_of_the_contract_is_recorded() {
     use presenter_api::bible::{console, prepared, sermons, wall};
+    use presenter_api::library::{libraries, playlists, slides, songs};
     use presenter_api::study::{audio, bookmarks, reading, sheets, stories, talks, words};
 
     let files = [
@@ -143,6 +144,9 @@ fn every_request_of_the_contract_is_recorded() {
         "bible_wall",
         "bible_presentations",
         "sermons",
+        "libraries",
+        "songs",
+        "playlists",
     ];
     let recorded = files.map(|file| text::recorded(&format!("answers/{file}")).unwrap_or_default());
     let asked: Vec<(&str, &str)> = recorded
@@ -170,6 +174,10 @@ fn every_request_of_the_contract_is_recorded() {
         wall::ALL,
         prepared::ALL,
         sermons::ALL,
+        libraries::ALL,
+        songs::ALL,
+        slides::ALL,
+        playlists::ALL,
     ];
     let missing: Vec<_> = contract
         .into_iter()

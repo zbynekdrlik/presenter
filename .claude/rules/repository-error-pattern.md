@@ -113,7 +113,7 @@ Before #633, a "sweep" batch (#586/#587) converting several sites across many fi
 it easy to add a `map_repository_not_found` helper to a file for site A while a DIFFERENT call in
 that same file (site B) still had a bare `?` — the helper existed and compiled fine, it just wasn't
 wired everywhere it could be. Both #608 misses (`router/integrations/resolume.rs`'s
-`test_resolume_host`, `router/playlists.rs`'s `replace_playlist_entries`) were exactly this. #633
+`test_resolume_host`, the playlists' `replace_playlist_entries`) were exactly this. #633
 removed the opt-in step entirely — a bare `?` now gets the correct status by construction, so this
 whole failure class (four more incidents after #608: #610, #611, #615, #630, #636) cannot recur for
 `RepositoryError`. Kept here as the reason the per-file-helper pattern was abandoned, not as

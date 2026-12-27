@@ -23,7 +23,7 @@ use super::Repository;
 /// in `repository/sync.rs`).
 #[derive(Debug, Clone)]
 pub struct TrashedLibrary {
-    pub id: String,
+    pub id: LibraryId,
     pub sync_id: String,
     pub name: String,
     pub deleted_at: DateTime<Utc>,
@@ -291,7 +291,7 @@ impl Repository {
         for lib in rows {
             if let Some(deleted) = lib.deleted_at {
                 out.push(TrashedLibrary {
-                    id: lib.id,
+                    id: LibraryId::from_uuid(parse_uuid(&lib.id)?),
                     sync_id: lib.sync_id,
                     name: lib.name,
                     deleted_at: deleted.into(),

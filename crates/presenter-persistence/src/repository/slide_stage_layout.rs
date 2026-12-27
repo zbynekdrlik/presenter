@@ -10,6 +10,7 @@ use sea_orm::{sea_query::OnConflict, ColumnTrait, ConnectionTrait, EntityTrait, 
 use std::collections::HashMap;
 use tracing::instrument;
 
+use super::util::parse_uuid;
 use super::Repository;
 
 impl Repository {
@@ -70,16 +71,18 @@ impl Repository {
     pub async fn list_slide_stage_layouts(
         &self,
         presentation_id: PresentationId,
-    ) -> anyhow::Result<HashMap<String, String>> {
+    ) -> anyhow::Result<HashMap<SlideId, String>> {
         let rows = slide_stage_layout::Entity::find()
             .filter(slide_stage_layout::Column::PresentationId.eq(presentation_id.to_string()))
             .all(&self.db)
             .await
             .context("failed to list slide stage layouts")?;
-        Ok(rows
-            .into_iter()
-            .map(|r| (r.slide_id, r.layout_code))
-            .collect())
+        rows.into_iter()
+            .map(|row| {
+                let slide = SlideId::from_uuid(parse_uuid(&row.slide_id)?);
+                Ok((slide, row.layout_code))
+            })
+            .collect()
     }
 
     /// Sweep marker rows whose slide no longer exists — library deletes
@@ -201,10 +204,7 @@ mod tests {
 
         let map = repo.list_slide_stage_layouts(pres_a).await.unwrap();
         assert_eq!(map.len(), 1);
-        assert_eq!(
-            map.get(&slide_a.to_string()).map(String::as_str),
-            Some("fulltext")
-        );
+        assert_eq!(map.get(&slide_a).map(String::as_str), Some("fulltext"));
     }
 
     /// #515 review finding: markers must not survive as orphans on the

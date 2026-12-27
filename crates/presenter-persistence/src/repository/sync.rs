@@ -1,11 +1,11 @@
 //! #555 song-sync read layer: the manifest (identity + timestamps for every song,
 //! trashed included) and the full synced content for one song, plus the trash
 //! list/restore/prune operations.
-use super::util::{to_domain_slide_wire, RepositoryError};
+use super::util::{parse_uuid, to_domain_slide_wire, RepositoryError};
 use super::Repository;
 use crate::entities::{library, presentation as presentation_entity, slide as slide_entity};
 use chrono::{DateTime, Utc};
-use presenter_core::Slide;
+use presenter_core::{PresentationId, Slide};
 use sea_orm::{
     sea_query::Expr, ColumnTrait, EntityTrait, QueryFilter, QueryOrder, TransactionTrait,
 };
@@ -42,7 +42,7 @@ pub struct SyncPresentation {
 /// A soft-deleted song, for the trash UI.
 #[derive(Debug, Clone)]
 pub struct TrashedPresentation {
-    pub id: String,
+    pub id: PresentationId,
     pub sync_id: String,
     pub name: String,
     pub library_name: String,
@@ -147,7 +147,7 @@ impl Repository {
         for (p, lib) in rows {
             if let Some(deleted) = p.deleted_at {
                 out.push(TrashedPresentation {
-                    id: p.id,
+                    id: PresentationId::from_uuid(parse_uuid(&p.id)?),
                     sync_id: p.sync_id,
                     name: p.name,
                     library_name: lib.map(|l| l.name).unwrap_or_default(),

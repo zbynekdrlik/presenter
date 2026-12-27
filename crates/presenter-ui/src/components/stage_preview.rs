@@ -142,11 +142,9 @@ pub fn StagePreview(place: PreviewPlace) -> impl IntoView {
     };
 
     let on_ableset_follow = {
-        let follow_ctx = ctx.clone();
         move |_| {
-            let status = follow_ctx.ableset_status.get_untracked();
+            let status = ctx.ableset_status.get_untracked();
             let currently_following = status.map(|s| s.follow_enabled).unwrap_or(false);
-            let ctx = follow_ctx.clone();
             leptos::task::spawn_local(async move {
                 if let Ok(s) = crate::api::settings::set_ableset_follow(!currently_following).await
                 {
@@ -157,7 +155,7 @@ pub fn StagePreview(place: PreviewPlace) -> impl IntoView {
                     // songs in Edit mode, #853).
                     if now_following {
                         if let Some(snapshot) = ctx.follow_stage.get_value() {
-                            crate::components::stage_follow::sync_to_stage(&ctx, &snapshot, true);
+                            crate::components::stage_follow::sync_to_stage(ctx, &snapshot, true);
                             if snapshot.presentation_id.is_some() {
                                 super::phone_column::show_slides(ctx.phone_shell);
                             }

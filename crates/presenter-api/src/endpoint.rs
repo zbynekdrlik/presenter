@@ -41,6 +41,15 @@ pub trait Endpoint: Copy + Send + Sync + 'static {
     type Answer: Wire;
 }
 
+/// What a request asks that sends one file: a form (`multipart/form-data`) with
+/// the file in its field [`OneFile::FIELD`], and no JSON.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OneFile;
+
+impl OneFile {
+    pub const FIELD: &'static str = "file";
+}
+
 /// The body of every refusal; `message` is a sentence for the reader.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Refusal {

@@ -1,6 +1,6 @@
 //! Ids for tests, by name: the same name is the same id.
 
-use presenter_core::{BiblePresentationId, BibleSlideId};
+use presenter_core::{BiblePresentationId, BibleSlideId, PresentationId, SlideId};
 use uuid::Uuid;
 
 /// The name's letters are the id's bytes, so a failed test shows them too.
@@ -16,6 +16,14 @@ pub fn slide(name: &str) -> BibleSlideId {
 
 pub fn presentation(name: &str) -> BiblePresentationId {
     BiblePresentationId::from_uuid(uuid(name))
+}
+
+pub fn song(name: &str) -> PresentationId {
+    PresentationId::from_uuid(uuid(name))
+}
+
+pub fn song_slide(name: &str) -> SlideId {
+    SlideId::from_uuid(uuid(name))
 }
 
 /// The name [`slide`] made the id of.

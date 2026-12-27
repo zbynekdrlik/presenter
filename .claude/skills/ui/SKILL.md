@@ -36,7 +36,7 @@ view! { <For each=indexed key=|(i, _)| *i children=move |(i, _)| { … } /> }
 
 A plain `move || single_signal.get()` bound to a `let` is fine; the issue is only
 inlining it *inside* the macro. Closures over only `Copy` signals (and the
-`StageContext`/`AppContext`, which are `Copy`) can be copied into several `move`
+`StageContext`, `AppContext`, `OperatorState`, which are `Copy`: pass them whole, by value) can be copied into several `move`
 closures, so re-using `items` in multiple derived closures is fine.
 
 **Scope of the named-closure rule — verified empirically (#714).** The requirement

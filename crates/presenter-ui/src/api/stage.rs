@@ -1,6 +1,7 @@
 use super::{get_json, post_json, post_no_content, put_json, ApiError};
 use presenter_core::{
-    StageClientSnapshot, StageDisplayLayout, StageDisplaySnapshot, StageTextMode,
+    PlaylistId, PresentationId, SlideId, StageClientSnapshot, StageDisplayLayout,
+    StageDisplaySnapshot, StageTextMode,
 };
 use serde::{Deserialize, Serialize};
 
@@ -20,12 +21,12 @@ pub async fn get_connections() -> Result<Vec<StageClientSnapshot>, ApiError> {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StageStateRequest {
-    pub presentation_id: String,
-    pub current_slide_id: String,
+    pub presentation_id: PresentationId,
+    pub current_slide_id: SlideId,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub next_slide_id: Option<String>,
+    pub next_slide_id: Option<SlideId>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub playlist_id: Option<String>,
+    pub playlist_id: Option<PlaylistId>,
     /// #496: index of the triggered playlist entry so the server marks the
     /// correct occurrence of a repeated song active.
     #[serde(skip_serializing_if = "Option::is_none")]

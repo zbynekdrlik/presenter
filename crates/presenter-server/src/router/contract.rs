@@ -13,15 +13,16 @@ use std::any::TypeId;
 use std::future::Future;
 
 use axum::body::{Body, Bytes};
+use axum::extract::multipart::{MultipartError, MultipartRejection};
 use axum::extract::rejection::{BytesRejection, JsonRejection, PathRejection, QueryRejection};
-use axum::extract::{FromRequest, FromRequestParts, Path, Query, Request, State};
+use axum::extract::{FromRequest, FromRequestParts, Multipart, Path, Query, Request, State};
 use axum::http::header::{HeaderValue, CACHE_CONTROL};
 use axum::http::request::Parts;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{on, MethodFilter};
 use axum::{Json, Router};
-use presenter_api::{Endpoint, Method, Wire};
+use presenter_api::{Endpoint, Method, OneFile, Wire};
 
 use super::AppError;
 use crate::state::AppState;
@@ -31,6 +32,12 @@ use crate::state::AppState;
 pub(super) struct Call<E: Endpoint> {
     pub(super) at: E::At,
     pub(super) ask: E::Ask,
+}
+
+/// The file a page sent to `E`.
+pub(super) struct Upload<E: Endpoint<Ask = OneFile>> {
+    pub(super) at: E::At,
+    pub(super) bytes: Bytes,
 }
 
 /// An answer that is not sent the usual way.
@@ -47,6 +54,11 @@ impl<A> Reply<A> {
             from_a_cache: true,
             answer,
         }
+    }
+
+    /// 201: the answer is what was made.
+    pub(super) fn created(answer: A) -> Self {
+        Self::new(StatusCode::CREATED, answer)
     }
 
     /// 202: the work goes on, the page asks again.
@@ -132,17 +144,37 @@ impl<E: Endpoint> Call<E> {
     }
 }
 
-/// A function that answers `E`; `T` = what it takes from the head of a request.
+impl<E: Endpoint<Ask = OneFile>> Upload<E> {
+    async fn read(mut head: Parts, body: Body, state: &AppState) -> Result<Self, AppError> {
+        let Path(at) = Path::from_request_parts(&mut head, state).await?;
+        let request = Request::from_parts(head, body);
+        let mut form = Multipart::from_request(request, state).await?;
+        while let Some(field) = form.next_field().await? {
+            if field.name() == Some(OneFile::FIELD) {
+                let bytes = field.bytes().await?;
+                return Ok(Self { at, bytes });
+            }
+        }
+        Err(AppError::bad_request_message("missing file field"))
+    }
+}
+
+/// A function that answers `E`; `T` = what it takes from the head of a request,
+/// for an [`Upload`] all it takes.
 pub(super) trait Answers<E: Endpoint, T>: Clone + Send + Sync + 'static {
     fn answer(self, request: Request, state: AppState) -> impl Future<Output = Response> + Send;
 }
 
 macro_rules! answers {
     ($($part:ident)*) => {
-        impl<E, F, Fut, R, $($part),*> Answers<E, ($($part,)*)> for F
+        answers!(Endpoint, Call, ($($part,)*), $($part)*);
+        answers!(Endpoint<Ask = OneFile>, Upload, fn($($part,)* Upload<E>), $($part)*);
+    };
+    ($endpoint:path, $call:ident, $taken:ty, $($part:ident)*) => {
+        impl<E, F, Fut, R, $($part),*> Answers<E, $taken> for F
         where
-            E: Endpoint,
-            F: Fn($($part,)* Call<E>) -> Fut + Clone + Send + Sync + 'static,
+            E: $endpoint,
+            F: Fn($($part,)* $call<E>) -> Fut + Clone + Send + Sync + 'static,
             Fut: Future<Output = Result<R, AppError>> + Send,
             R: Into<Reply<E::Answer>>,
             $($part: FromRequestParts<AppState> + Send,)*
@@ -157,7 +189,7 @@ macro_rules! answers {
                         Err(refusal) => return refusal.into_response(),
                     };
                 )*
-                let call = match Call::<E>::read(head, body, &state).await {
+                let call = match $call::<E>::read(head, body, &state).await {
                     Ok(call) => call,
                     Err(refusal) => return refusal.into_response(),
                 };
@@ -213,4 +245,11 @@ macro_rules! refused {
     )*};
 }
 
-refused!(BytesRejection, PathRejection, QueryRejection, JsonRejection);
+refused!(
+    BytesRejection,
+    JsonRejection,
+    MultipartError,
+    MultipartRejection,
+    PathRejection,
+    QueryRejection
+);

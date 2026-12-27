@@ -40,21 +40,20 @@ fn bump(counter: &Cell<u32>) {
 
 /// Apply one live event to the operator's state.
 pub(super) fn live_event_handler(
-    ctx: &AppContext,
+    ctx: AppContext,
     gens: &SyncGenerations,
     sink: LiveSink,
 ) -> LiveEventHandler {
-    let ctx = ctx.clone();
     let gens = gens.clone();
     Rc::new(move |event: LiveEvent| {
         if let Some(view) = sink.with_value(Clone::clone) {
             view(event.clone());
         }
-        apply_event(&ctx, &gens, event);
+        apply_event(ctx, &gens, event);
     })
 }
 
-fn apply_event(ctx: &AppContext, gens: &SyncGenerations, event: LiveEvent) {
+fn apply_event(ctx: AppContext, gens: &SyncGenerations, event: LiveEvent) {
     match event {
         LiveEvent::Stage { snapshot } => {
             // AbleSet Follow: Live mode opens the stage's song (#853: never
@@ -120,17 +119,16 @@ fn apply_event(ctx: &AppContext, gens: &SyncGenerations, event: LiveEvent) {
 /// stage and the Prepared lists). The FIRST one too: `connects` counts sockets
 /// that delivered a frame, so a server restart during the initial load would
 /// otherwise leave the lists empty for good.
-pub(super) fn setup_live_sync(ctx: &AppContext, ws: PassiveWsHandle, gens: &SyncGenerations) {
+pub(super) fn setup_live_sync(ctx: AppContext, ws: PassiveWsHandle, gens: &SyncGenerations) {
     let ws_connected = ctx.ws_connected;
     Effect::new(move |_| {
         ws_connected.set(ws.state.get() == crate::ws::passive::PassiveWsState::Connected);
     });
-    let ctx = ctx.clone();
     let gens = gens.clone();
     Effect::new(move |_| {
         let connects = ws.connects.get();
         if connects > 0 {
-            resync(ctx.clone(), gens.clone(), connects > 1);
+            resync(ctx, gens.clone(), connects > 1);
         }
     });
 }
@@ -173,26 +171,15 @@ fn resync(ctx: AppContext, gens: SyncGenerations, reconnected: bool) {
                 // A missed song is a stage change for Follow; the page's first
                 // read is not (`seed_follow_stage` only remembers the song).
                 if reconnected {
-                    on_stage_snapshot(&ctx, &snapshot);
+                    on_stage_snapshot(ctx, &snapshot);
                 }
                 ctx.stage_snapshot.set(Some(snapshot));
             }
         }
-        if let Ok(libs) = crate::api::libraries::list_libraries().await {
-            ctx.libraries.set(libs);
-            ctx.libraries_loaded.set(true);
-        }
-        if let Ok(pls) = crate::api::playlists::list_playlists().await {
-            ctx.playlists.set(pls);
-        }
+        ctx.catalog.read_again().await;
         if let Ok(resp) = crate::api::stage::get_text_mode().await {
             if gens.text_mode.get() == text_mode_at {
                 ctx.stage_text_mode.set(resp.mode);
-            }
-        }
-        if let Some(lib_id) = ctx.selected_library_id.get_untracked() {
-            if let Ok(pres) = crate::api::libraries::list_presentations(&lib_id).await {
-                ctx.presentations.set(pres);
             }
         }
     });

@@ -1,420 +1,338 @@
-//! Per-slide save-status state machine for the worship slide editor (#313).
+//! What the slide editor writes: the texts of one slide, saved when its field
+//! loses the focus, with the note "Ukladám… / Uložené ✓ / Uloženie zlyhalo" on
+//! the slide (#313), and a change of the number or order of the slides, which
+//! the server answers with all of them.
 //!
-//! The operator's worship slide editor saves on blur and shows a transient
-//! "Saved ✓ / Saving… / Save failed" badge per slide. This module owns the
-//! state machine for that badge:
-//!
-//! - `start_save_status` marks the slide as `Saving` and returns a token
-//! - `finish_save_status_ok` marks `Saved` and schedules the 2s fade
-//! - `finish_save_status_err` marks `Failed` (sticky)
-//! - `save_with_status` is the fire-and-forget wrapper used by textarea blur
-//!
-//! The monotonic `SAVE_TOKEN` guards against a stale fade timer clearing a
-//! newer save's entry — the fade only removes the entry when the token still
-//! matches the one captured at save start.
+//! Answers can come in another order than the changes were made.
+//! `OperatorState::slide_edit_seq` rises with every change as it is sent; an
+//! answer older than the newest change is not taken over as it is (#515, #552).
 
 use std::collections::HashMap;
+use std::future::Future;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use gloo_timers::future::TimeoutFuture;
 use leptos::prelude::*;
-use presenter_core::{Presentation, Slide, SlideGroup, SlideText};
+use presenter_api::library::slides::{EditSlide, SlideTexts};
+use presenter_api::library::songs::ReadSong;
+use presenter_core::{
+    Presentation, PresentationId, Slide, SlideContent, SlideGroup, SlideId, SlideText,
+};
 use wasm_bindgen::JsCast;
 
-use crate::api;
-use crate::state::operator::{OperatorState, SaveStatus};
+use crate::api::call::call;
+use crate::api::ApiError;
+use crate::state::operator::{await_saves_quiescent, OperatorState, SaveStatus};
+use crate::state::AppContext;
 
-/// Monotonic token used to invalidate stale fade timers.
-static SAVE_TOKEN: AtomicU64 = AtomicU64::new(0);
+/// Every save has its own number: a note fades only while it is still the note
+/// of that save.
+static SAVES: AtomicU64 = AtomicU64::new(0);
 
-/// Status-map signal alias used by the save-status helpers.
-pub(super) type SaveStatusMap = RwSignal<HashMap<String, (SaveStatus, u64)>>;
+/// How long "Uložené ✓" stays.
+const SAVED_SHOWN_MS: u32 = 2_000;
 
-/// Mark a slide as `Saving` and return its monotonic token. Callers pass the
-/// token to `finish_save_status_ok` / `finish_save_status_err` so a stale
-/// completion can't overwrite a newer save's entry.
-pub(super) fn start_save_status(slide_id: &str, save_status: SaveStatusMap) -> u64 {
-    let token = SAVE_TOKEN.fetch_add(1, Ordering::Relaxed) + 1;
-    let key = slide_id.to_string();
-    save_status.update(|map| {
-        map.insert(key, (SaveStatus::Saving, token));
-    });
-    token
+/// The note on a slide while something of it is being saved.
+#[derive(Clone, Copy)]
+pub(super) struct SaveNote {
+    op: OperatorState,
+    slide: SlideId,
+    save: u64,
 }
 
-/// Mark a slide save as `Saved` and schedule the 2s fade-removal. The fade
-/// only clears the entry when the token still matches.
-pub(super) async fn finish_save_status_ok(
-    slide_id: String,
-    save_status: SaveStatusMap,
-    token: u64,
-) {
-    let key_for_saved = slide_id.clone();
-    save_status.update(|map| {
-        map.insert(key_for_saved, (SaveStatus::Saved, token));
-    });
-    TimeoutFuture::new(2_000).await;
-    save_status.update(|map| {
-        if map.get(&slide_id).map(|(_, t)| *t) == Some(token) {
-            map.remove(&slide_id);
-        }
-    });
-}
+impl SaveNote {
+    pub(super) fn saving(op: OperatorState, slide: SlideId) -> Self {
+        let save = SAVES.fetch_add(1, Ordering::Relaxed) + 1;
+        let note = Self { op, slide, save };
+        note.shows(SaveStatus::Saving);
+        note
+    }
 
-/// Mark a slide save as `Failed` (sticky until the next save attempt).
-pub(super) fn finish_save_status_err(slide_id: String, save_status: SaveStatusMap, token: u64) {
-    save_status.update(|map| {
-        map.insert(slide_id, (SaveStatus::Failed, token));
-    });
-}
+    fn shows(self, status: SaveStatus) {
+        self.op.save_status.update(|notes| {
+            notes.insert(self.slide, (status, self.save));
+        });
+    }
 
-/// Fire-and-forget save with indicator wiring. Used by the textarea blur
-/// handlers where no refetch is needed.
-///
-/// On success this ALSO patches `selected_pres`'s in-memory slide content to
-/// match what was just saved (#515), so the edit is visible everywhere
-/// `selected_pres` is read (e.g. the operator's own Live-mode preview), not
-/// only in the textarea's own DOM value. The `slide_edit_seq` bump that
-/// guards against a stale `get_presentation` refetch clobbering a newer
-/// edit happens SYNCHRONOUSLY at save-START, in the caller
-/// (`save_all_fields_from_dom`) — not here — so the guard holds no matter
-/// which of the two async calls (this save, or the refetch) resolves first.
-#[allow(clippy::too_many_arguments)]
-pub(super) fn save_with_status(
-    pres_id: String,
-    slide_id: String,
-    main: String,
-    translation: String,
-    stage: String,
-    group: Option<String>,
-    save_status: SaveStatusMap,
-    selected_pres: RwSignal<Option<Presentation>>,
-    groups_version: RwSignal<u64>,
-) {
-    let token = start_save_status(&slide_id, save_status);
-    leptos::task::spawn_local(async move {
-        let result = api::presentations::update_slide_with_group(
-            &pres_id,
-            &slide_id,
-            &main,
-            &translation,
-            &stage,
-            group.clone(),
-        )
-        .await;
-
-        match result {
-            Ok(_) => {
-                apply_saved_content_locally(
-                    selected_pres,
-                    &slide_id,
-                    &main,
-                    &translation,
-                    &stage,
-                    group.as_deref(),
-                );
-                // #556 F2: bump the SEPARATE, cheap `groups_version` counter
-                // right after the group-cascade-affecting content lands in
-                // local state. `apply_saved_content_locally` above uses
-                // `update_untracked` deliberately (to avoid a full, unkeyed
-                // slide-list rebuild on every save — see its own doc
-                // comment), so nothing else would tell the header
-                // badge/placeholder fine-grained closures to recompute.
-                // This counter is what does — see `groups_version` on
-                // `OperatorState`.
-                groups_version.update(|v| *v += 1);
-                finish_save_status_ok(slide_id, save_status, token).await
+    pub(super) async fn saved(self) {
+        self.shows(SaveStatus::Saved);
+        TimeoutFuture::new(SAVED_SHOWN_MS).await;
+        self.op.save_status.update(|notes| {
+            if notes.get(&self.slide).map(|(_, save)| *save) == Some(self.save) {
+                notes.remove(&self.slide);
             }
-            Err(_) => finish_save_status_err(slide_id, save_status, token),
+        });
+    }
+
+    /// Stays until the next save of the slide.
+    pub(super) fn failed(self) {
+        self.shows(SaveStatus::Failed);
+    }
+}
+
+/// Saves the texts of the slide as they are in its fields, all of them: a
+/// field left before the others were saved takes nothing back. Nothing is sent
+/// when nothing changed, unless the last save of the slide failed.
+pub(super) fn save_fields(
+    ctx: AppContext,
+    op: OperatorState,
+    song: PresentationId,
+    slide: SlideId,
+) {
+    let texts = texts_in_fields(slide);
+    let unchanged = ctx.selected_presentation.with_untracked(|shown| {
+        let shown = shown.as_ref()?.slides.iter().find(|s| s.id == slide)?;
+        Some(holds(&shown.content, &texts))
+    });
+    let failed = op.save_status.with_untracked(|notes| {
+        let status = notes.get(&slide).map(|(status, _)| *status);
+        status == Some(SaveStatus::Failed)
+    });
+    if unchanged == Some(true) && !failed {
+        return;
+    }
+
+    // Raised now, not when the answer comes: a read of the song that is under
+    // way is older than this text whichever of the two ends first (#515).
+    op.slide_edit_seq.update(|seq| *seq += 1);
+    let note = SaveNote::saving(op, slide);
+    leptos::task::spawn_local(async move {
+        if call(EditSlide, (song, slide), texts.clone()).await.is_err() {
+            note.failed();
+            return;
         }
+        take_over(ctx.selected_presentation, slide, &texts);
+        // The badges and the hints of the later slides follow the group; the
+        // list itself is not built again for a saved text (#556).
+        op.groups_version.update(|version| *version += 1);
+        note.saved().await;
     });
 }
 
-/// Patch the in-memory presentation's slide content to match a just-saved
-/// edit (#515). Best-effort: if the values can no longer construct a valid
-/// `SlideText` (e.g. over the hard character cap), the local cache is left
-/// untouched — the save already round-tripped through server-side
-/// validation, so this only guards the local reconstruction.
-///
-/// Uses `update_untracked` DELIBERATELY (not `update`): a save fires on
-/// EVERY field's blur, so a tracked `.update()` here would force a full
-/// slide-list re-render — recreating every slide's local reactive signals
-/// (`main_warn_sig` & co. in `slide_list.rs`) — every time ANY field on ANY
-/// slide is saved. That re-render can stomp an in-progress edit to a
-/// DIFFERENT field of the same slide that hasn't been blurred/saved yet
-/// (its freshly-typed warning state gets reset from the stale pre-edit
-/// snapshot). `selected_pres` still ends up with the correct data for the
-/// next NATURAL re-render (mode toggle, re-opening the presentation, …) —
-/// it just doesn't force one of its own.
-fn apply_saved_content_locally(
-    selected_pres: RwSignal<Option<Presentation>>,
-    slide_id: &str,
-    main: &str,
-    translation: &str,
-    stage: &str,
-    group: Option<&str>,
-) {
-    let (Ok(main_text), Ok(translation_text), Ok(stage_text)) = (
-        SlideText::new(main),
-        SlideText::new(translation),
-        SlideText::new(stage),
+fn texts_in_fields(slide: SlideId) -> SlideTexts {
+    let group = field_value(slide, "group").trim().to_owned();
+    SlideTexts {
+        main: field_value(slide, "main"),
+        translation: field_value(slide, "translation"),
+        stage: field_value(slide, "stage"),
+        group: Some(group).filter(|name| !name.is_empty()),
+        metadata: None,
+    }
+}
+
+fn holds(content: &SlideContent, texts: &SlideTexts) -> bool {
+    content.main.value() == texts.main
+        && content.translation.value() == texts.translation
+        && content.stage.value() == texts.stage
+        && content.group.as_ref().map(|group| group.name()) == texts.group.as_deref()
+}
+
+/// The saved texts in the song as the page has it, without telling it: a slide
+/// list built again would throw away what is being typed (#515).
+fn take_over(shown: RwSignal<Option<Presentation>>, slide: SlideId, texts: &SlideTexts) {
+    // The server has already taken texts of this length.
+    let (Ok(main), Ok(translation), Ok(stage)) = (
+        SlideText::new(&texts.main),
+        SlideText::new(&texts.translation),
+        SlideText::new(&texts.stage),
     ) else {
         return;
     };
-    let group = group
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .map(SlideGroup::new);
-
-    selected_pres.update_untracked(|maybe_pres| {
-        let Some(pres) = maybe_pres.as_mut() else {
-            return;
-        };
-        let Some(slide) = pres
-            .slides
-            .iter_mut()
-            .find(|slide| slide.id.to_string() == slide_id)
-        else {
-            return;
-        };
-        slide.content.main = main_text;
-        slide.content.translation = translation_text;
-        slide.content.stage = stage_text;
-        slide.content.group = group;
+    let group = texts.group.as_deref().map(SlideGroup::new);
+    shown.update_untracked(|shown| {
+        let slides = shown.iter_mut().flat_map(|song| &mut song.slides);
+        if let Some(shown) = slides.into_iter().find(|s| s.id == slide) {
+            shown.content = SlideContent::new(main, translation, stage, group);
+        }
     });
 }
 
-/// Get a textarea/input value from the DOM by slide_id and field name.
-fn get_field_value(doc: &web_sys::Document, slide_id: &str, field: &str) -> String {
-    let selector = format!(
-        "[data-slide-id=\"{}\"] [data-field=\"{}\"]",
-        slide_id, field
-    );
-    if let Ok(Some(el)) = doc.query_selector(&selector) {
-        if let Ok(ta) = el.clone().dyn_into::<web_sys::HtmlTextAreaElement>() {
-            return ta.value();
-        }
-        if let Ok(inp) = el.dyn_into::<web_sys::HtmlInputElement>() {
-            return inp.value();
-        }
-    }
-    String::new()
-}
-
-/// Unified save function that saves ALL fields from DOM atomically.
-/// This prevents data loss when editing multiple fields before blur.
-/// Takes `RwSignal` (which is `Copy`) instead of `&AppContext` to allow
-/// use in multiple `move` closures without moving the entire context.
-pub(super) fn save_all_fields_from_dom(
-    pres_id: &str,
-    slide_id: &str,
-    _current_field: &str,
-    _sel_start: u32,
-    _sel_end: u32,
-    selected_pres: RwSignal<Option<Presentation>>,
-    op: &OperatorState,
-) {
-    let doc = crate::utils::window::document();
-
-    let main = get_field_value(&doc, slide_id, "main");
-    let translation = get_field_value(&doc, slide_id, "translation");
-    let stage = get_field_value(&doc, slide_id, "stage");
-    let group_val = get_field_value(&doc, slide_id, "group");
-    let group = if group_val.trim().is_empty() {
-        None
-    } else {
-        Some(group_val.trim().to_string())
+fn field_value(slide: SlideId, field: &str) -> String {
+    let Some(element) = field_element(slide, field) else {
+        return String::new();
     };
+    match element.dyn_into::<web_sys::HtmlTextAreaElement>() {
+        Ok(area) => area.value(),
+        Err(other) => other
+            .dyn_into::<web_sys::HtmlInputElement>()
+            .map_or_else(|_| String::new(), |input| input.value()),
+    }
+}
 
-    // Skip no-op saves.
-    let pres = selected_pres.get_untracked();
-    if let Some(p) = &pres {
-        if let Some(slide) = p.slides.iter().find(|s| s.id.to_string() == slide_id) {
-            let orig = &slide.content;
-            let orig_group = orig.group.as_ref().map(|g| g.name().to_string());
-            if orig.main.value() == main
-                && orig.translation.value() == translation
-                && orig.stage.value() == stage
-                && orig_group == group
-            {
-                return;
+fn field_element(slide: SlideId, field: &str) -> Option<web_sys::Element> {
+    let selector = format!("[data-slide-id=\"{slide}\"] [data-field=\"{field}\"]");
+    let document = crate::utils::window::document();
+    document.query_selector(&selector).ok().flatten()
+}
+
+/// A field of a slide that has the focus.
+struct Typing {
+    slide: SlideId,
+    field: String,
+}
+
+impl Typing {
+    /// Read from the page: `OperatorState::focused_slide_id` stays set after
+    /// the field is left.
+    fn now() -> Option<Self> {
+        let active = crate::utils::window::document().active_element()?;
+        let field = active.get_attribute("data-field")?;
+        let card = active.closest("[data-slide-id]").ok().flatten()?;
+        let slide = card.get_attribute("data-slide-id")?.parse().ok()?;
+        Some(Self { slide, field })
+    }
+
+    /// The focus back in the field once the list is built again; a slide that
+    /// is gone has nothing to focus.
+    fn go_back(self) {
+        gloo_timers::callback::Timeout::new(0, move || {
+            let field = field_element(self.slide, &self.field);
+            if let Some(field) = field.and_then(|el| el.dyn_into::<web_sys::HtmlElement>().ok()) {
+                let _ = field.focus();
             }
-        }
-    }
-
-    // #515: bump the edit generation SYNCHRONOUSLY, the moment a genuine
-    // (non-no-op) edit is committed to saving — NOT when the save's network
-    // round-trip later completes. A `get_presentation` refetch (opening /
-    // re-opening the presentation) captures this counter before it fires;
-    // bumping here, before the async save even starts, guarantees that ANY
-    // such refetch still in flight at this point is provably stale no
-    // matter which of the two async calls happens to resolve first.
-    op.slide_edit_seq.update(|seq| *seq += 1);
-
-    save_with_status(
-        pres_id.to_string(),
-        slide_id.to_string(),
-        main,
-        translation,
-        stage,
-        group,
-        op.save_status,
-        selected_pres,
-        op.groups_version,
-    );
-}
-
-/// Capture current selection range from a textarea event.
-pub(super) fn capture_selection(ev: &web_sys::Event) -> (u32, u32) {
-    if let Some(target) = ev.target() {
-        if let Ok(ta) = target.clone().dyn_into::<web_sys::HtmlTextAreaElement>() {
-            let start = ta.selection_start().ok().flatten().unwrap_or(0);
-            let end = ta.selection_end().ok().flatten().unwrap_or(0);
-            return (start, end);
-        }
-        if let Ok(inp) = target.dyn_into::<web_sys::HtmlInputElement>() {
-            let start = inp.selection_start().ok().flatten().unwrap_or(0);
-            let end = inp.selection_end().ok().flatten().unwrap_or(0);
-            return (start, end);
-        }
-    }
-    (0, 0)
-}
-
-/// The slide id + field name currently holding focus, per an actual DOM
-/// check (`document.activeElement`) — not `OperatorState`'s
-/// `focused_slide_id`/`focused_field`, which only record the LAST field
-/// that was focused and are never cleared on blur. Used by the reorder
-/// drop handler (#556 F4) to know whether there is genuinely in-flight
-/// typing to protect before a tracked `selected_pres` update tears down
-/// and rebuilds the (unkeyed) slide list.
-pub(super) fn focused_slide_field_in_dom() -> Option<(String, String)> {
-    let doc = crate::utils::window::document();
-    let active = doc.active_element()?;
-    let field = active.get_attribute("data-field")?;
-    let card = active.closest("[data-slide-id]").ok().flatten()?;
-    let slide_id = card.get_attribute("data-slide-id")?;
-    Some((slide_id, field))
-}
-
-/// Re-focus the given slide's field after a tracked slide-list rebuild
-/// (#556 F4). Best-effort: if the slide (or the field) no longer exists
-/// post-rebuild — e.g. it was concurrently deleted — this is a silent
-/// no-op, there is nothing left to focus.
-pub(super) fn restore_pending_focus(slide_id: &str, field: &str) {
-    let doc = crate::utils::window::document();
-    let selector = format!("[data-slide-id=\"{slide_id}\"] [data-field=\"{field}\"]");
-    if let Ok(Some(el)) = doc.query_selector(&selector) {
-        if let Ok(html_el) = el.dyn_into::<web_sys::HtmlElement>() {
-            let _ = html_el.focus();
-        }
-    }
-}
-
-/// Whether `pres_id` is the song the slide list shows.
-pub(super) fn is_shown(selected_pres: RwSignal<Option<Presentation>>, pres_id: &str) -> bool {
-    selected_pres.with_untracked(|p| p.as_ref().is_some_and(|p| p.id.to_string() == pres_id))
-}
-
-/// Apply a structural edit's answer (insert / duplicate / delete / reorder /
-/// paste): only while its song is still the one shown (#558 V4, #853 — the
-/// operator or Follow may have opened another song while the request was in
-/// flight, and the answer would replace that song's slides), then under the
-/// `slide_edit_seq` guard (#552/#556): the slides directly when no other edit
-/// landed since `my_seq` was taken, else a reconcile.
-pub(super) async fn apply_structural_slides(
-    pres_id: String,
-    slides: Vec<Slide>,
-    selected_pres: RwSignal<Option<Presentation>>,
-    slide_edit_seq: RwSignal<u64>,
-    save_status: SaveStatusMap,
-    my_seq: u64,
-) {
-    if !is_shown(selected_pres, &pres_id) {
-        return;
-    }
-    if slide_edit_seq.get_untracked() == my_seq {
-        selected_pres.update(|p| {
-            if let Some(pres) = p.as_mut() {
-                pres.slides = slides;
-            }
-        });
-    } else {
-        reconcile_after_seq_mismatch(pres_id, slides, selected_pres, slide_edit_seq, save_status)
-            .await;
-    }
-}
-
-/// Reconcile an editing response (reorder / insert / duplicate / delete)
-/// against a possible `slide_edit_seq` mismatch (#556 F1/F3): some OTHER
-/// edit landed while this request was in flight. Never apply a response
-/// outright once it's known-stale, but never silently keep showing
-/// "Saved ✓" over a client that displays structure/content the server
-/// doesn't have either.
-///
-/// - If the response's slide-id SET still matches what's currently
-///   displayed, the concurrent edit only changed CONTENT (e.g. a
-///   content-field save bumped the seq) — apply the server's ORDER while
-///   keeping the (newer) local CONTENT for each slide.
-/// - If the id sets differ, a structural change (insert/duplicate/delete)
-///   raced this call and the merge above can't be done meaningfully — issue
-///   ONE guarded refetch (after in-flight saves have committed, so its
-///   server-side read can't predate them — the #515 race) and apply it
-///   only if nothing else has landed by the time it resolves.
-pub(super) async fn reconcile_after_seq_mismatch(
-    pres_id: String,
-    server_slides: Vec<Slide>,
-    selected_pres: RwSignal<Option<Presentation>>,
-    slide_edit_seq: RwSignal<u64>,
-    save_status: SaveStatusMap,
-) {
-    let local_ids: Option<Vec<String>> = selected_pres
-        .get_untracked()
-        .map(|p| p.slides.iter().map(|s| s.id.to_string()).collect());
-    let server_ids: Vec<String> = server_slides.iter().map(|s| s.id.to_string()).collect();
-
-    let same_id_set = local_ids
-        .map(|mut local| {
-            let mut server_sorted = server_ids.clone();
-            local.sort();
-            server_sorted.sort();
-            local == server_sorted
         })
-        .unwrap_or(false);
-
-    if same_id_set {
-        selected_pres.update(|p| {
-            if let Some(pres) = p.as_mut() {
-                let mut by_id: HashMap<String, Slide> = pres
-                    .slides
-                    .drain(..)
-                    .map(|s| (s.id.to_string(), s))
-                    .collect();
-                pres.slides = server_ids
-                    .iter()
-                    .filter_map(|id| by_id.remove(id))
-                    .collect();
-            }
-        });
-        return;
+        .forget();
     }
+}
 
-    // A structural change raced this request: one guarded refetch, applied
-    // only if nothing newer has landed by the time it resolves. Wait for
-    // in-flight saves (e.g. the F4 pre-reorder flush) to commit first —
-    // a refetch issued immediately can be served from pre-save state and
-    // its tracked apply would blank the just-saved edit (the #515 race).
-    if !crate::state::operator::await_saves_quiescent(save_status, 3_000).await {
-        // Still saving after the bounded wait — keep the always-safe
-        // drop-the-response behavior.
-        return;
+/// Before the list is built again: what is being typed is saved, and stands in
+/// the new list although its save was not answered yet.
+pub(super) fn save_what_is_typed(ctx: AppContext, op: OperatorState, song: PresentationId) {
+    if let Some(typing) = Typing::now() {
+        save_fields(ctx, op, song, typing.slide);
+        let texts = texts_in_fields(typing.slide);
+        take_over(ctx.selected_presentation, typing.slide, &texts);
     }
-    let seq_at_refetch = slide_edit_seq.get_untracked();
-    if let Ok(detail) = api::presentations::get_presentation(&pres_id).await {
-        // #853: only while this song is still the one shown — the operator
-        // (or Follow) may have opened another song during the wait.
-        if is_shown(selected_pres, &pres_id) && slide_edit_seq.get_untracked() == seq_at_refetch {
-            selected_pres.set(Some(detail.presentation));
+}
+
+/// `song` is the one the slide list shows.
+pub(super) fn is_shown(ctx: AppContext, song: PresentationId) -> bool {
+    let shown = ctx.selected_presentation;
+    shown.with_untracked(|shown| shown.as_ref().is_some_and(|shown| shown.id == song))
+}
+
+/// Sends a change of the number or order of the slides and shows its answer.
+/// `Err` holds what the server said.
+pub(super) async fn change_slides(
+    ctx: AppContext,
+    op: OperatorState,
+    song: PresentationId,
+    change: impl Future<Output = Result<Vec<Slide>, ApiError>>,
+) -> Result<(), ApiError> {
+    op.slide_edit_seq.update(|seq| *seq += 1);
+    let sent_at = op.slide_edit_seq.get_untracked();
+    let slides = change.await?;
+    // Another song may be open by now; these slides are not its (#558, #853).
+    if !is_shown(ctx, song) {
+        return Ok(());
+    }
+    save_what_is_typed(ctx, op, song);
+    let typing = Typing::now();
+    if op.slide_edit_seq.get_untracked() == sent_at {
+        show_slides(ctx, slides);
+    } else {
+        show_older_answer(ctx, op, song, slides).await;
+    }
+    if let Some(typing) = typing {
+        typing.go_back();
+    }
+    Ok(())
+}
+
+fn show_slides(ctx: AppContext, slides: Vec<Slide>) {
+    ctx.selected_presentation.update(|shown| {
+        if let Some(shown) = shown {
+            shown.slides = slides;
         }
+    });
+}
+
+/// An answer from before the newest change (#556). The same slides: only their
+/// order is taken over, their texts here are newer. Other slides: the song is
+/// read again, after what is being saved is saved.
+async fn show_older_answer(
+    ctx: AppContext,
+    op: OperatorState,
+    song: PresentationId,
+    answered: Vec<Slide>,
+) {
+    let shown = ctx.selected_presentation.with_untracked(|shown| {
+        let slides = shown.as_ref().map(|shown| shown.slides.clone());
+        slides.unwrap_or_default()
+    });
+    match in_order_of(shown, &answered) {
+        Some(slides) => show_slides(ctx, slides),
+        None => {
+            read_again(ctx, op, song).await;
+        }
+    }
+}
+
+/// The open song as the server has it now, unless something was changed
+/// meanwhile or another song was opened. Answers whether it is shown.
+pub(super) async fn read_again(ctx: AppContext, op: OperatorState, song: PresentationId) -> bool {
+    // A read made at once could be answered from before a save (#515).
+    if !await_saves_quiescent(op.save_status, 3_000).await {
+        return false;
+    }
+    let read_at = op.slide_edit_seq.get_untracked();
+    let Ok(read) = call(ReadSong, song, ()).await else {
+        return false;
+    };
+    let newest = is_shown(ctx, song) && op.slide_edit_seq.get_untracked() == read_at;
+    if newest {
+        ctx.selected_presentation.set(Some(read.presentation));
+    }
+    newest
+}
+
+/// `slides` in the order of `answered`; `None` when the two are not the same
+/// slides.
+fn in_order_of(slides: Vec<Slide>, answered: &[Slide]) -> Option<Vec<Slide>> {
+    if slides.len() != answered.len() {
+        return None;
+    }
+    let mut by_id: HashMap<SlideId, Slide> = slides.into_iter().map(|s| (s.id, s)).collect();
+    answered.iter().map(|s| by_id.remove(&s.id)).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn slide(main: &str) -> Slide {
+        let empty = || SlideText::new("").unwrap();
+        let main = SlideText::new(main).unwrap();
+        Slide::new(0, SlideContent::new(main, empty(), empty(), None))
+    }
+
+    #[test]
+    fn an_older_answer_gives_the_order_and_the_texts_stay() {
+        let (a, b) = (slide("a, práve prepísané"), slide("b"));
+        let answered = [b.clone(), slide("a").with_id(a.id)];
+        let shown = in_order_of(vec![a.clone(), b.clone()], &answered).unwrap();
+        assert_eq!(shown, [b, a]);
+    }
+
+    #[test]
+    fn an_older_answer_with_other_slides_is_not_taken_over() {
+        let (a, b) = (slide("a"), slide("b"));
+        let added = [a.clone(), b.clone(), slide("c")];
+        assert_eq!(in_order_of(vec![a.clone(), b.clone()], &added), None);
+        assert_eq!(in_order_of(vec![a.clone(), b], &[a, slide("c")]), None);
+    }
+
+    #[test]
+    fn a_group_that_was_emptied_is_a_change() {
+        let mut texts = SlideTexts {
+            main: "a".to_owned(),
+            ..SlideTexts::default()
+        };
+        let mut content = slide("a").content;
+        assert!(holds(&content, &texts));
+        content.group = Some(SlideGroup::new("Verse 1"));
+        assert!(!holds(&content, &texts));
+        texts.group = Some("Verse 1".to_owned());
+        assert!(holds(&content, &texts));
     }
 }

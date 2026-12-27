@@ -5,7 +5,7 @@
 //! on song open.
 
 use leptos::prelude::*;
-use presenter_core::PresentationId;
+use presenter_core::{PresentationId, SlideId};
 use wasm_bindgen::JsCast;
 
 use crate::state::AppContext;
@@ -36,7 +36,7 @@ const DEFAULT_WHEEL_STEP_PX: f64 = 120.0;
 /// navigation), top-aligns it.
 ///
 /// Issue #271 concern 1.
-pub(super) fn scroll_slide_into_view(slide_id: &str) {
+pub(super) fn scroll_slide_into_view(slide_id: SlideId) {
     let Some(document) = web_sys::window().and_then(|w| w.document()) else {
         return;
     };
@@ -70,18 +70,11 @@ pub(super) fn scroll_slide_into_view(slide_id: &str) {
     let columns = columns_per_row(&container);
     let cards = container.query_selector_all("[data-slide-id]").ok();
     let next_row_el: Option<web_sys::HtmlElement> = cards.and_then(|nodes| {
-        let mut active_index: Option<usize> = None;
-        for i in 0..nodes.length() {
-            if let Some(node) = nodes.item(i) {
-                if let Ok(el) = node.dyn_into::<web_sys::Element>() {
-                    if el.get_attribute("data-slide-id").as_deref() == Some(slide_id) {
-                        active_index = Some(i as usize);
-                        break;
-                    }
-                }
-            }
-        }
-        let target_index = active_index? + columns;
+        let active_index = (0..nodes.length()).find(|index| {
+            let card = nodes.item(*index);
+            card.is_some_and(|card| card.is_same_node(Some(&active_html)))
+        });
+        let target_index = active_index? as usize + columns;
         nodes
             .item(target_index as u32)
             .and_then(|n| n.dyn_into::<web_sys::HtmlElement>().ok())
@@ -198,7 +191,7 @@ pub(super) fn handle_wheel_event(ev: web_sys::WheelEvent) {
 /// at the top, Follow on or off. On a phone it also brings the slides on the
 /// screen (#1144); a Follow open does not: nobody tapped, and a finger on its
 /// way to a list would hit a slide.
-pub(super) fn setup_scroll_on_song_shown(ctx: &AppContext) {
+pub(super) fn setup_scroll_on_song_shown(ctx: AppContext) {
     let selected_presentation = ctx.selected_presentation;
     let follow_stage = ctx.follow_stage;
     let follow_landing = ctx.follow_landing;
@@ -218,13 +211,13 @@ pub(super) fn setup_scroll_on_song_shown(ctx: &AppContext) {
                     snapshot
                         .as_ref()
                         .filter(|s| s.presentation_id == current_id)
-                        .and_then(|s| s.current_slide_id.map(|id| id.to_string()))
+                        .and_then(|s| s.current_slide_id)
                 })
             } else {
                 None
             };
             gloo_timers::callback::Timeout::new(0, move || match stage_slide {
-                Some(slide_id) => scroll_slide_into_view(&slide_id),
+                Some(slide_id) => scroll_slide_into_view(slide_id),
                 None => scroll_slides_to_top(),
             })
             .forget();

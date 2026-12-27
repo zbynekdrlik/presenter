@@ -7,63 +7,45 @@
 //! song list, in case a cascaded song needs to disappear from it too.
 
 use leptos::prelude::*;
+use presenter_api::library::libraries::{ListTrashedLibraries, RestoreLibrary, TrashedLibrary};
+use presenter_api::library::songs::{ListTrashedSongs, RestoreSong, TrashedSong};
+use presenter_core::{LibraryId, PresentationId};
 
 use super::{format_timestamp, ToastHandle};
-use crate::api::sync::{self, TrashedLibraryDto, TrashedSongDto};
+use crate::api::call::call;
 
 #[component]
 pub fn TrashCard(toast: ToastHandle) -> impl IntoView {
-    let items = RwSignal::new(Vec::<TrashedSongDto>::new());
-    let libraries = RwSignal::new(Vec::<TrashedLibraryDto>::new());
+    let songs = RwSignal::new(Vec::<TrashedSong>::new());
+    let libraries = RwSignal::new(Vec::<TrashedLibrary>::new());
 
-    let reload_songs = move || {
-        leptos::task::spawn_local(async move {
-            if let Ok(list) = sync::list_trash().await {
-                items.set(list);
-            }
-        });
+    let read = move || async move {
+        if let Ok(list) = call(ListTrashedSongs, (), ()).await {
+            songs.set(list);
+        }
+        if let Ok(list) = call(ListTrashedLibraries, (), ()).await {
+            libraries.set(list);
+        }
     };
-    let reload_libraries = move || {
-        leptos::task::spawn_local(async move {
-            if let Ok(list) = sync::list_trashed_libraries().await {
-                libraries.set(list);
-            }
-        });
-    };
-    reload_songs();
-    reload_libraries();
+    leptos::task::spawn_local(read());
 
-    let restore = move |id: String| {
+    // Both lists again: a library brings its own songs back with it.
+    let restore = move |id: PresentationId| {
         leptos::task::spawn_local(async move {
-            match sync::restore_song(&id).await {
-                Ok(()) => {
-                    toast.show("Pieseň obnovená", "success");
-                    if let Ok(list) = sync::list_trash().await {
-                        items.set(list);
-                    }
-                }
+            match call(RestoreSong, id, ()).await {
+                Ok(()) => toast.show("Pieseň obnovená", "success"),
                 Err(err) => toast.show(&format!("Obnovenie zlyhalo: {err}"), "error"),
             }
+            read().await;
         });
     };
-
-    let restore_library = move |id: String| {
+    let restore_library = move |id: LibraryId| {
         leptos::task::spawn_local(async move {
-            match sync::restore_library(&id).await {
-                Ok(()) => {
-                    toast.show("Knižnica obnovená", "success");
-                    if let Ok(list) = sync::list_trashed_libraries().await {
-                        libraries.set(list);
-                    }
-                    // A library restore can cascade its own songs back too —
-                    // refresh the song list so a just-restored song
-                    // disappears from "Zmazané piesne" as well.
-                    if let Ok(list) = sync::list_trash().await {
-                        items.set(list);
-                    }
-                }
+            match call(RestoreLibrary, id, ()).await {
+                Ok(()) => toast.show("Knižnica obnovená", "success"),
                 Err(err) => toast.show(&format!("Obnovenie zlyhalo: {err}"), "error"),
             }
+            read().await;
         });
     };
 
@@ -77,14 +59,14 @@ pub fn TrashCard(toast: ToastHandle) -> impl IntoView {
             </header>
             <div class="settings__list" data-role="trash-list">
                 <Show
-                    when=move || !items.get().is_empty()
+                    when=move || !songs.get().is_empty()
                     fallback=|| view! { <p class="settings__empty">"Kôš je prázdny."</p> }
                 >
                     <For
-                        each=move || items.get()
-                        key=|item| item.id.clone()
-                        children=move |item: TrashedSongDto| {
-                            let id = item.id.clone();
+                        each=move || songs.get()
+                        key=|item| item.id
+                        children=move |item: TrashedSong| {
+                            let id = item.id;
                             view! {
                                 <div
                                     class="settings__row"
@@ -96,13 +78,13 @@ pub fn TrashCard(toast: ToastHandle) -> impl IntoView {
                                         <span class="settings__row-sub">
                                             {item.library_name.clone()}
                                             " · "
-                                            {format_timestamp(&item.deleted_at)}
+                                            {format_timestamp(&item.deleted_at.to_rfc3339())}
                                         </span>
                                     </div>
                                     <button
                                         class="ui-button"
                                         data-role="restore-btn"
-                                        on:click=move |_| restore(id.clone())
+                                        on:click=move |_| restore(id)
                                     >
                                         "Obnoviť"
                                     </button>
@@ -131,9 +113,9 @@ pub fn TrashCard(toast: ToastHandle) -> impl IntoView {
                 >
                     <For
                         each=move || libraries.get()
-                        key=|item| item.id.clone()
-                        children=move |item: TrashedLibraryDto| {
-                            let id = item.id.clone();
+                        key=|item| item.id
+                        children=move |item: TrashedLibrary| {
+                            let id = item.id;
                             view! {
                                 <div
                                     class="settings__row"
@@ -143,13 +125,13 @@ pub fn TrashCard(toast: ToastHandle) -> impl IntoView {
                                     <div>
                                         <span class="settings__row-title">{item.name.clone()}</span>
                                         <span class="settings__row-sub">
-                                            {format_timestamp(&item.deleted_at)}
+                                            {format_timestamp(&item.deleted_at.to_rfc3339())}
                                         </span>
                                     </div>
                                     <button
                                         class="ui-button"
                                         data-role="restore-library-btn"
-                                        on:click=move |_| restore_library(id.clone())
+                                        on:click=move |_| restore_library(id)
                                     >
                                         "Obnoviť"
                                     </button>

@@ -11,17 +11,13 @@ mod contract;
 mod features;
 mod integrations;
 mod interpreter_tips;
-mod libraries;
+mod library;
 mod listen;
 mod listen_guest;
 mod listen_ws;
 pub mod network_mode;
-mod playlists;
-mod presentations;
 mod request_log;
 mod rig_status;
-mod search;
-mod slide_stage_layout;
 pub(crate) mod stage;
 mod stage_shell;
 mod stream;
@@ -45,7 +41,7 @@ use axum::{
     extract::{ws::WebSocketUpgrade, ConnectInfo, Query, State},
     http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
-    routing::{get, patch, post, put},
+    routing::{get, post, put},
     Extension, Json, Router,
 };
 use std::net::SocketAddr;
@@ -56,54 +52,9 @@ use uuid::Uuid;
 pub fn build_router(state: AppState) -> Router {
     let router = Router::new()
         .route("/", get(ui_routes::home))
-        .route("/search", get(search::search_presenter_endpoint))
-        .route("/libraries/summary", get(libraries::list_library_summaries))
-        .route(
-            "/libraries",
-            get(libraries::list_libraries).post(libraries::create_library),
-        )
-        // #644: the STATIC /libraries/trash route MUST be registered before
-        // the dynamic /libraries/{id} route so it is never swallowed by the
-        // {id} param (same lesson as /presentations/trash — router.rs's
-        // sync-route block below, and #555's own doc comment there).
-        .route("/libraries/trash", get(libraries::list_trashed_libraries))
-        .route(
-            "/libraries/{id}",
-            patch(libraries::rename_library).delete(libraries::delete_library),
-        )
-        .route(
-            "/libraries/favorites",
-            get(libraries::list_library_favorites),
-        )
-        .route(
-            "/libraries/{id}/favorite",
-            post(libraries::set_library_favorite),
-        )
-        .route("/libraries/{id}/restore", post(libraries::restore_library))
-        .route(
-            "/libraries/{id}/presentations",
-            post(libraries::create_library_presentation),
-        )
-        .route(
-            "/libraries/{id}/presentations/import",
-            post(libraries::import_presentation),
-        )
+        .merge(library::routes())
         .merge(bible::routes())
         .merge(ai_tips::routes())
-        .route(
-            "/playlists",
-            get(playlists::list_playlists).post(playlists::create_playlist),
-        )
-        .route(
-            "/playlists/{id}",
-            get(playlists::get_playlist)
-                .patch(playlists::update_playlist)
-                .delete(playlists::delete_playlist),
-        )
-        .route(
-            "/playlists/{id}/entries",
-            put(playlists::replace_playlist_entries),
-        )
         // WASM UI is the default operator interface
         .route("/ui/operator", get(wasm_ui::wasm_ui_shell))
         .route(
@@ -285,7 +236,6 @@ pub fn build_router(state: AppState) -> Router {
         post(integrations::ndi_whep::kill_pipeline_for_test),
     );
     let router = router
-        .route("/group-colors", get(presentations::get_group_colors))
         // #555 sync + trash. The STATIC /presentations/trash route MUST be
         // registered before the dynamic /presentations/{id} route so matchit
         // does not swallow it (same lesson as /integrations/video-sources/status).
@@ -302,49 +252,6 @@ pub fn build_router(state: AppState) -> Router {
             get(sync::get_sync_presentation),
         )
         .route("/integrations/sync/status", get(sync::get_sync_status))
-        .route("/presentations/trash", get(sync::list_trash))
-        .route(
-            "/presentations/{id}/restore",
-            post(sync::restore_presentation),
-        )
-        .route(
-            "/presentations/{id}/copy",
-            post(presentations::copy_presentation),
-        )
-        .route(
-            "/presentations/{id}",
-            get(presentations::get_presentation_detail)
-                .patch(presentations::update_presentation)
-                .delete(presentations::delete_presentation),
-        )
-        .route(
-            "/presentations/{presentation_id}/slides",
-            post(presentations::insert_slide),
-        )
-        .route(
-            "/presentations/{presentation_id}/slides/{slide_id}/stage-layout",
-            put(slide_stage_layout::set_slide_stage_layout),
-        )
-        .route(
-            "/presentations/{presentation_id}/slide-stage-layouts",
-            get(slide_stage_layout::list_slide_stage_layouts),
-        )
-        .route(
-            "/presentations/{presentation_id}/slides/{slide_id}/duplicate",
-            post(presentations::duplicate_slide),
-        )
-        .route(
-            "/presentations/{presentation_id}/slides/{slide_id}",
-            patch(presentations::update_slide_content).delete(presentations::delete_slide),
-        )
-        .route(
-            "/presentations/{presentation_id}/slides/reorder",
-            post(presentations::reorder_slides),
-        )
-        .route(
-            "/presentations/{presentation_id}/slides/paste",
-            post(presentations::paste_slides),
-        )
         .route("/timers/overview", get(timers::get_timers_overview))
         .route("/timers/command", post(timers::execute_timer_command))
         .route("/live/ws", get(live_websocket))
@@ -726,14 +633,6 @@ mod ai_status_tests;
 mod ai_tests;
 #[cfg(test)]
 mod app_error_from_anyhow_tests;
-#[cfg(test)]
-mod libraries_trash_tests;
-#[cfg(test)]
-mod presentations_copy_tests;
-#[cfg(test)]
-mod presentations_paste_tests;
-#[cfg(test)]
-mod presentations_slide_edit_tests;
 #[cfg(test)]
 mod stream_presets_tests;
 #[cfg(test)]

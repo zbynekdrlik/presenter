@@ -1,6 +1,6 @@
 //! Song-text parser for the clipboard-paste "create presentation" flow.
 //!
-//! Splits a pasted song into one [`SlideInput`] per section. Triggers:
+//! Splits a pasted song into one [`NewSlide`] per section. Triggers:
 //! - Metadata lines (`Title:`, `Misc N`, `^[A-Z]`) → filter out.
 //! - Group lines (`Verse N`, `Chorus`, `Bridge`, …) → flush current slide,
 //!   start a new one with this line as the group name.
@@ -9,11 +9,11 @@
 //!
 //! See `docs/design/2026-04-29-clipboard-import-section-split-design.md`.
 
-use crate::api::presentations::SlideInput;
+use presenter_api::library::songs::NewSlide;
 
-/// Parse a pasted song into one [`SlideInput`] per section.
-pub fn parse_song_text(text: &str) -> Vec<SlideInput> {
-    let mut slides: Vec<SlideInput> = Vec::new();
+/// Parse a pasted song into one [`NewSlide`] per section.
+pub fn parse_song_text(text: &str) -> Vec<NewSlide> {
+    let mut slides: Vec<NewSlide> = Vec::new();
     let mut current_group: Option<String> = None;
     let mut current_main: Vec<String> = Vec::new();
 
@@ -59,7 +59,7 @@ pub fn parse_song_text(text: &str) -> Vec<SlideInput> {
 }
 
 fn flush_slide(
-    slides: &mut Vec<SlideInput>,
+    slides: &mut Vec<NewSlide>,
     group: &mut Option<String>,
     main_lines: &mut Vec<String>,
 ) {
@@ -69,7 +69,7 @@ fn flush_slide(
     if main.is_empty() && took_group.is_none() {
         return;
     }
-    slides.push(SlideInput {
+    slides.push(NewSlide {
         main,
         translation: None,
         stage: None,
@@ -178,7 +178,7 @@ pub fn extract_title(text: &str) -> Option<String> {
 /// is treated as "no wrapping" (defensive — keeps signature stable if
 /// the operator clears the setting).
 /// Runs of whitespace within a line are collapsed to single spaces.
-pub fn wrap_long_lines(slides: Vec<SlideInput>, line_limit: usize) -> Vec<SlideInput> {
+pub fn wrap_long_lines(slides: Vec<NewSlide>, line_limit: usize) -> Vec<NewSlide> {
     if line_limit == 0 {
         return slides;
     }
@@ -190,7 +190,7 @@ pub fn wrap_long_lines(slides: Vec<SlideInput>, line_limit: usize) -> Vec<SlideI
                 .split('\n')
                 .flat_map(|line| wrap_one_line(line, line_limit))
                 .collect();
-            SlideInput {
+            NewSlide {
                 main: wrapped.join("\n"),
                 ..slide
             }
@@ -260,7 +260,7 @@ fn hard_break_into(out: &mut Vec<String>, current: &mut String, word: &str, limi
 /// renders these as `--inherited` from the preceding effective group).
 /// Slides with empty `main` (e.g. an `Interlude` heading with no body)
 /// pass through unchanged.
-pub fn chunk_to_two_lines(slides: Vec<SlideInput>) -> Vec<SlideInput> {
+pub fn chunk_to_two_lines(slides: Vec<NewSlide>) -> Vec<NewSlide> {
     let mut out = Vec::new();
     for slide in slides {
         if slide.main.is_empty() {
@@ -273,7 +273,7 @@ pub fn chunk_to_two_lines(slides: Vec<SlideInput>) -> Vec<SlideInput> {
             continue;
         }
         for (i, chunk) in lines.chunks(2).enumerate() {
-            out.push(SlideInput {
+            out.push(NewSlide {
                 main: chunk.join("\n"),
                 translation: None,
                 stage: None,
@@ -284,15 +284,15 @@ pub fn chunk_to_two_lines(slides: Vec<SlideInput>) -> Vec<SlideInput> {
     out
 }
 
-/// Prepend and append an empty `SlideInput` to the list, matching the
+/// Prepend and append an empty `NewSlide` to the list, matching the
 /// worship-service convention of starting and ending on a blank slide.
 /// An empty input passes through unchanged so we don't emit two empty
 /// slides for an empty paste.
-pub fn wrap_with_empty_bookends(slides: Vec<SlideInput>) -> Vec<SlideInput> {
+pub fn wrap_with_empty_bookends(slides: Vec<NewSlide>) -> Vec<NewSlide> {
     if slides.is_empty() {
         return slides;
     }
-    let empty = || SlideInput {
+    let empty = || NewSlide {
         main: String::new(),
         translation: None,
         stage: None,
@@ -565,7 +565,7 @@ mod tests {
 
     #[test]
     fn wrap_long_lines_word_wraps_at_limit() {
-        let slide = SlideInput {
+        let slide = NewSlide {
             main: "Ak Boh je za mňa,  kto je proti mne".to_string(),
             translation: None,
             stage: None,
@@ -589,7 +589,7 @@ mod tests {
 
     #[test]
     fn wrap_long_lines_passes_through_short_lines() {
-        let slide = SlideInput {
+        let slide = NewSlide {
             main: "short line\nanother short".to_string(),
             translation: None,
             stage: None,
@@ -604,7 +604,7 @@ mod tests {
     fn wrap_long_lines_hard_breaks_oversize_word() {
         // Single 50-char word at limit 32 → 2 pieces (32 + 18).
         let big_word: String = "a".repeat(50);
-        let slide = SlideInput {
+        let slide = NewSlide {
             main: big_word,
             translation: None,
             stage: None,
@@ -623,7 +623,7 @@ mod tests {
         // 30 'á' chars = 30 codepoints = 60 bytes. At limit 32, this should
         // pass through (≤ limit by codepoint), not wrap.
         let line: String = "á".repeat(30);
-        let slide = SlideInput {
+        let slide = NewSlide {
             main: line.clone(),
             translation: None,
             stage: None,
@@ -636,7 +636,7 @@ mod tests {
 
     #[test]
     fn chunk_to_two_lines_splits_six_line_section() {
-        let slide = SlideInput {
+        let slide = NewSlide {
             main: "l1\nl2\nl3\nl4\nl5\nl6".to_string(),
             translation: None,
             stage: None,
@@ -654,7 +654,7 @@ mod tests {
 
     #[test]
     fn chunk_to_two_lines_handles_odd_line_count() {
-        let slide = SlideInput {
+        let slide = NewSlide {
             main: "l1\nl2\nl3\nl4\nl5".to_string(),
             translation: None,
             stage: None,
@@ -672,13 +672,13 @@ mod tests {
 
     #[test]
     fn chunk_to_two_lines_passes_through_short_sections() {
-        let two_line = SlideInput {
+        let two_line = NewSlide {
             main: "a\nb".to_string(),
             translation: None,
             stage: None,
             group: Some("Verse 1".to_string()),
         };
-        let one_line = SlideInput {
+        let one_line = NewSlide {
             main: "single".to_string(),
             translation: None,
             stage: None,
@@ -694,7 +694,7 @@ mod tests {
 
     #[test]
     fn chunk_to_two_lines_preserves_empty_interlude() {
-        let slide = SlideInput {
+        let slide = NewSlide {
             main: String::new(),
             translation: None,
             stage: None,
@@ -709,13 +709,13 @@ mod tests {
     #[test]
     fn wrap_with_empty_bookends_adds_front_and_back() {
         let slides = vec![
-            SlideInput {
+            NewSlide {
                 main: "a".to_string(),
                 translation: None,
                 stage: None,
                 group: Some("Verse 1".to_string()),
             },
-            SlideInput {
+            NewSlide {
                 main: "b".to_string(),
                 translation: None,
                 stage: None,

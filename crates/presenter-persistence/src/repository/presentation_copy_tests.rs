@@ -119,12 +119,12 @@ async fn copy_remaps_slide_stage_layout_markers_onto_the_new_slide_ids() {
 
     let markers = repo.list_slide_stage_layouts(copy.id).await.unwrap();
     assert_eq!(
-        markers.get(&copy.slides[1].id.to_string()),
+        markers.get(&copy.slides[1].id),
         Some(&"ndi-fullscreen".to_string()),
         "marker must follow the copied slide under its NEW id"
     );
     assert!(
-        !markers.contains_key(&source.slides[1].id.to_string()),
+        !markers.contains_key(&source.slides[1].id),
         "the copy's markers must not point at the ORIGINAL slide id"
     );
 }

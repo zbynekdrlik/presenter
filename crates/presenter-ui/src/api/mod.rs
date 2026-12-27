@@ -3,18 +3,14 @@ pub mod call;
 pub mod guest;
 pub mod interpreter_places;
 pub mod interpreter_tips;
-pub mod libraries;
 pub mod limited;
 pub mod listen;
 pub mod ndi;
 pub mod network;
-pub mod playlists;
-pub mod presentations;
 pub mod settings;
 pub mod stage;
 pub mod stream;
 pub mod study;
-pub mod sync;
 pub mod timers;
 
 use gloo_net::http::{Request, Response};

@@ -1,8 +1,11 @@
 use leptos::prelude::*;
+use presenter_api::library::playlists::Entry;
 use wasm_bindgen::JsCast;
 
-use crate::components::catalog_open::CatalogOpen;
-use crate::components::modal;
+use crate::components::catalog_open::open_playlist;
+use crate::components::modal::Dialog;
+use crate::components::presentation_list_drag::{carries_song, dragged_song};
+use crate::state::catalog::Opened;
 use crate::state::operator::OperatorState;
 use crate::state::AppContext;
 
@@ -11,23 +14,7 @@ pub fn PlaylistList() -> impl IntoView {
     let ctx = use_ctx!(AppContext);
     let op = use_ctx!(OperatorState);
 
-    let open = CatalogOpen::of(&ctx);
-
-    let on_create = {
-        let op = op.clone();
-        move |_| {
-            op.modal_target_id.set(None);
-            // Use "playlist-create" so edit_mode() returns "create" in playlist_modal.rs
-            modal::open_modal(&op, "playlist-create");
-        }
-    };
-
-    let on_more = {
-        let op = op.clone();
-        move |_| {
-            modal::open_modal(&op, "playlist-list");
-        }
-    };
+    let catalog = ctx.catalog;
 
     view! {
         <section class="operator__group operator__group--playlists">
@@ -39,12 +26,12 @@ pub fn PlaylistList() -> impl IntoView {
                         class="operator__group-count"
                         data-role="playlist-more"
                         aria-label="Zobraziť všetky playlisty"
-                        title=move || format!("Všetky playlisty ({})", ctx.playlists.get().len())
-                        on:click=on_more
+                        title=move || format!("Všetky playlisty ({})", catalog.playlists.with(Vec::len))
+                        on:click=move |_| op.dialog.set(Some(Dialog::Playlists))
                     >
                         // #875: a phone shows the count, a desktop the ⋯ (mockup v3).
                         <span class="operator__group-count-value">
-                            {move || ctx.playlists.get().len().to_string()}
+                            {move || catalog.playlists.with(Vec::len).to_string()}
                         </span>
                         <span class="operator__group-more-icon" aria-hidden="true">"\u{22ef}"</span>
                     </button>
@@ -53,14 +40,14 @@ pub fn PlaylistList() -> impl IntoView {
                         data-role="playlist-create"
                         aria-label="Nový playlist"
                         title="Nový playlist"
-                        on:click=on_create
+                        on:click=move |_| op.dialog.set(Some(Dialog::NewPlaylist))
                     >"+"</button>
                 </div>
             </header>
             <ul class="operator__list" data-role="playlist-list">
                 {move || {
-                    let playlists = ctx.playlists.get();
-                    let active_id = ctx.selected_playlist_id.get();
+                    let playlists = catalog.playlists.get();
+                    let opened = catalog.opened.get().and_then(Opened::playlist);
 
                     if playlists.is_empty() {
                         return view! {
@@ -71,10 +58,11 @@ pub fn PlaylistList() -> impl IntoView {
                     }
 
                     // Filter to dashboard + active playlist only
-                    let dashboard_visible: Vec<_> = playlists.iter().filter(|pl| {
-                        let id = pl.id.to_string();
-                        pl.show_in_dashboard || active_id.as_deref() == Some(&id)
-                    }).cloned().collect();
+                    let dashboard_visible: Vec<_> = playlists
+                        .iter()
+                        .filter(|pl| pl.show_in_dashboard || opened == Some(pl.id))
+                        .cloned()
+                        .collect();
 
                     // If no dashboard items, show full sorted list
                     let visible = if dashboard_visible.is_empty() {
@@ -88,127 +76,20 @@ pub fn PlaylistList() -> impl IntoView {
                     view! {
                         <div class="operator__favorites">
                             {visible.into_iter().map(|pl| {
-                                let id = pl.id.to_string();
-                                let name = pl.name.clone();
-                                let count = pl.entries.len();
-                                let is_active = active_id.as_deref() == Some(&id);
-                                let id_for_click = id.clone();
-                                let name_for_click = name.clone();
-                                let id_for_edit = id.clone();
-                                let id_for_row = id.clone();
-                                let id_for_btn = id.clone();
-                                let id_for_modal = id.clone();
-                                let op_for_edit = op.clone();
+                                let id = pl.id;
+                                let is_active = move || catalog.is_open(Opened::Playlist(id));
 
-                                let id_for_drop = id.clone();
                                 view! {
                                     <li
                                         class="operator__list-item operator__list-row"
-                                        data-playlist-id=id_for_row
-                                        on:dragover=move |ev: web_sys::DragEvent| {
-                                            // Accept presentation drops (from library list, presentation list,
-                                            // or global search results).
-                                            if let Some(dt) = ev.data_transfer() {
-                                                let types = dt.types();
-                                                let accepts = (0..types.length())
-                                                    .any(|i| {
-                                                        let t = types.get(i).as_string().unwrap_or_default();
-                                                        t == "application/x-presentation-id" || t == "application/x-presenter-search"
-                                                    });
-                                                if accepts {
-                                                    ev.prevent_default();
-                                                    // Search results dragstart with effectAllowed="copy".
-                                                    // Chromium silently rejects the drop unless dropEffect
-                                                    // matches — without this, dragging from
-                                                    // [data-role="search-result-item"] visually drags but
-                                                    // never adds an entry. "copy" is also valid for the
-                                                    // existing presentation-row drag (effectAllowed="move").
-                                                    dt.set_drop_effect("copy");
-                                                    if let Some(target) = ev.target() {
-                                                        if let Ok(el) = target.dyn_into::<web_sys::Element>() {
-                                                            let _ = el.closest(".operator__list-item")
-                                                                .ok()
-                                                                .flatten()
-                                                                .map(|li| li.class_list().add_1("drag-over"));
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                        on:dragleave=move |ev: web_sys::DragEvent| {
-                                            if let Some(target) = ev.target() {
-                                                if let Ok(el) = target.dyn_into::<web_sys::Element>() {
-                                                    let _ = el.closest(".operator__list-item")
-                                                        .ok()
-                                                        .flatten()
-                                                        .map(|li| li.class_list().remove_1("drag-over"));
-                                                }
-                                            }
-                                        }
-                                        on:drop={
-                                            let playlist_id = id_for_drop.clone();
-                                            let playlists = ctx.playlists;
-                                            let selected_playlist = ctx.selected_playlist;
-                                            move |ev: web_sys::DragEvent| {
-                                                ev.prevent_default();
-                                                // Remove drag-over class
-                                                if let Some(target) = ev.target() {
-                                                    if let Ok(el) = target.dyn_into::<web_sys::Element>() {
-                                                        let _ = el.closest(".operator__list-item")
-                                                            .ok()
-                                                            .flatten()
-                                                            .map(|li| li.class_list().remove_1("drag-over"));
-                                                    }
-                                                }
-                                                // Get presentation ID from drag data
-                                                if let Some(dt) = ev.data_transfer() {
-                                                    let pres_id = dt.get_data("application/x-presentation-id")
-                                                        .ok()
-                                                        .filter(|s| !s.is_empty())
-                                                        .or_else(|| dt.get_data("application/x-presenter-search").ok().filter(|s| !s.is_empty()));
-
-                                                    if let Some(pres_id) = pres_id {
-                                                        let playlist_id = playlist_id.clone();
-                                                        leptos::task::spawn_local(async move {
-                                                            // Get current playlist entries
-                                                            if let Ok(pl) = crate::api::playlists::get_playlist(&playlist_id).await {
-                                                                let mut entries: Vec<crate::api::playlists::PlaylistEntryPayload> = pl.entries.iter().map(|e| {
-                                                                    match &e.kind {
-                                                                        presenter_core::playlist::PlaylistEntryKind::Presentation { presentation_id, .. } => {
-                                                                            crate::api::playlists::PlaylistEntryPayload::Presentation {
-                                                                                entry_id: Some(e.id.to_string()),
-                                                                                presentation_id: presentation_id.to_string(),
-                                                                            }
-                                                                        }
-                                                                        presenter_core::playlist::PlaylistEntryKind::Separator { name } => {
-                                                                            crate::api::playlists::PlaylistEntryPayload::Separator {
-                                                                                entry_id: Some(e.id.to_string()),
-                                                                                name: name.clone(),
-                                                                            }
-                                                                        }
-                                                                    }
-                                                                }).collect();
-                                                                // Add new presentation
-                                                                entries.push(crate::api::playlists::PlaylistEntryPayload::Presentation {
-                                                                    entry_id: None,
-                                                                    presentation_id: pres_id,
-                                                                });
-                                                                if let Ok(updated) = crate::api::playlists::replace_entries(&playlist_id, entries).await {
-                                                                    // Update selected playlist if it's the one we modified
-                                                                    selected_playlist.update(|sel| {
-                                                                        if sel.as_ref().map(|s| s.id.to_string()) == Some(playlist_id.clone()) {
-                                                                            *sel = Some(updated.clone());
-                                                                        }
-                                                                    });
-                                                                }
-                                                                // Refresh playlists list
-                                                                if let Ok(pls) = crate::api::playlists::list_playlists().await {
-                                                                    playlists.set(pls);
-                                                                }
-                                                            }
-                                                        });
-                                                    }
-                                                }
+                                        data-playlist-id=id.to_string()
+                                        on:dragover=song_over
+                                        on:dragleave=move |ev: web_sys::DragEvent| mark_row(&ev, false)
+                                        on:drop=move |ev: web_sys::DragEvent| {
+                                            ev.prevent_default();
+                                            mark_row(&ev, false);
+                                            if let Some(song) = dragged_song(&ev) {
+                                                ctx.change_playlist(id, move |entries| entries.push(Entry::song(song)));
                                             }
                                         }
                                     >
@@ -216,14 +97,12 @@ pub fn PlaylistList() -> impl IntoView {
                                             type="button"
                                             class="operator__list-button"
                                             data-role="playlist-item"
-                                            data-playlist-id=id_for_btn
-                                            data-active=move || if is_active { "true" } else { "false" }
-                                            on:click=move |_| {
-                                                open.playlist(id_for_click.clone(), name_for_click.clone());
-                                            }
+                                            data-playlist-id=id.to_string()
+                                            data-active=move || if is_active() { "true" } else { "false" }
+                                            on:click=move |_| open_playlist(ctx, id)
                                         >
-                                            <span class="operator__list-label">{name}</span>
-                                            <span class="operator__list-meta" data-role="playlist-count">{count}</span>
+                                            <span class="operator__list-label">{pl.name}</span>
+                                            <span class="operator__list-meta" data-role="playlist-count">{pl.entries.len()}</span>
                                         </button>
                                         <div class="operator__list-actions">
                                             <button
@@ -231,12 +110,11 @@ pub fn PlaylistList() -> impl IntoView {
                                                 class="operator__list-action operator__list-action--icon operator__list-action--menu"
                                                 data-action="playlist-edit"
                                                 data-role="playlist-edit"
-                                                data-playlist-id=id_for_edit
+                                                data-playlist-id=id.to_string()
                                                 aria-label="Upraviť playlist"
                                                 on:click=move |ev: leptos::ev::MouseEvent| {
                                                     ev.stop_propagation();
-                                                    op_for_edit.modal_target_id.set(Some(id_for_modal.clone()));
-                                                    modal::open_modal(&op_for_edit, "playlist-edit");
+                                                    op.dialog.set(Some(Dialog::Playlist(id)));
                                                 }
                                             >
                                                 "\u{22ee}"
@@ -250,5 +128,27 @@ pub fn PlaylistList() -> impl IntoView {
                 }}
             </ul>
         </section>
+    }
+}
+
+/// A song from a library, from another playlist or from the search is over a row.
+fn song_over(ev: web_sys::DragEvent) {
+    let Some(dragged) = ev.data_transfer().filter(carries_song) else {
+        return;
+    };
+    ev.prevent_default();
+    // A song found by the search allows only a copy, and Chromium drops nothing
+    // when the two differ; a row of a list allows both.
+    dragged.set_drop_effect("copy");
+    mark_row(&ev, true);
+}
+
+fn mark_row(ev: &web_sys::DragEvent, over: bool) {
+    let row = ev
+        .target()
+        .and_then(|target| target.dyn_into::<web_sys::Element>().ok())
+        .and_then(|element| element.closest(".operator__list-item").ok().flatten());
+    if let Some(row) = row {
+        let _ = row.class_list().toggle_with_force("drag-over", over);
     }
 }

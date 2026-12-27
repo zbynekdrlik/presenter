@@ -8,6 +8,7 @@
 
 pub mod bible;
 mod endpoint;
+pub mod library;
 pub mod study;
 
-pub use endpoint::{address, Endpoint, Method, Refusal, Wire};
+pub use endpoint::{address, Endpoint, Method, OneFile, Refusal, Wire};

@@ -10,11 +10,10 @@ use serde::Deserialize;
 use serde_json::json;
 use tower::ServiceExt;
 // Bring types from feature modules and core used only in tests
-use crate::router::libraries::CreateLibraryPresentationResponse;
-use crate::router::playlists::UpdatePlaylistRequest;
-use crate::router::presentations::PresentationDetailDto;
 use crate::router::stage::StageLayoutResponse;
 use crate::tracing_capture::{quoted, Capture};
+use presenter_api::library::playlists::PlaylistEdit;
+use presenter_api::library::songs::{AddedSong, Song};
 use presenter_core::playlist::PlaylistEntryKind;
 use presenter_core::TimersOverview;
 use presenter_core::{Playlist, PlaylistEntry, PlaylistEntryId};
@@ -593,9 +592,8 @@ async fn create_presentation_endpoint_creates_presentation() {
     let presentation_bytes = axum::body::to_bytes(presentation_response.into_body(), usize::MAX)
         .await
         .unwrap();
-    let payload: CreateLibraryPresentationResponse =
-        serde_json::from_slice(&presentation_bytes).unwrap();
-    assert_eq!(payload.library_id, library.id.into_uuid());
+    let payload: AddedSong = serde_json::from_slice(&presentation_bytes).unwrap();
+    assert_eq!(payload.library_id, library.id);
     assert_eq!(payload.presentation.name, "Opening Song");
     assert_eq!(payload.presentation.slides.len(), 1);
 
@@ -662,7 +660,7 @@ async fn update_presentation_endpoint_renames_presentation() {
     let bytes = axum::body::to_bytes(detail_response.into_body(), usize::MAX)
         .await
         .unwrap();
-    let payload: PresentationDetailDto = serde_json::from_slice(&bytes).unwrap();
+    let payload: Song = serde_json::from_slice(&bytes).unwrap();
     assert_eq!(payload.presentation.name, "Renamed Song");
 
     let libraries_response = app
@@ -1655,7 +1653,7 @@ async fn presentation_detail_endpoint_returns_data() {
     let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
         .await
         .unwrap();
-    let detail: PresentationDetailDto = serde_json::from_slice(&bytes).unwrap();
+    let detail: Song = serde_json::from_slice(&bytes).unwrap();
     assert_eq!(detail.presentation.name, presentation.name);
     assert_eq!(detail.presentation.slides.len(), presentation.slides.len());
 
@@ -2140,8 +2138,8 @@ async fn get_playlist_returns_404_when_missing() {
 }
 
 #[test]
-fn update_playlist_request_defaults_flags() {
-    let payload: UpdatePlaylistRequest = serde_json::from_str(r"{}").expect("deserialises");
+fn an_edit_of_a_playlist_leaves_what_it_does_not_name() {
+    let payload: PlaylistEdit = serde_json::from_str(r"{}").expect("deserialises");
     assert!(payload.name.is_none());
     assert!(payload.show_in_dashboard.is_none());
 }
@@ -3244,8 +3242,7 @@ async fn replace_playlist_entries_endpoint_missing_playlist_returns_404() {
     let presentation_bytes = axum::body::to_bytes(presentation_response.into_body(), usize::MAX)
         .await
         .unwrap();
-    let payload: CreateLibraryPresentationResponse =
-        serde_json::from_slice(&presentation_bytes).unwrap();
+    let payload: AddedSong = serde_json::from_slice(&presentation_bytes).unwrap();
 
     let random_playlist_id = uuid::Uuid::new_v4();
     let body = json!({
@@ -3398,8 +3395,7 @@ async fn restore_presentation_endpoint_never_trashed_returns_404() {
     let presentation_bytes = axum::body::to_bytes(presentation_response.into_body(), usize::MAX)
         .await
         .unwrap();
-    let payload: CreateLibraryPresentationResponse =
-        serde_json::from_slice(&presentation_bytes).unwrap();
+    let payload: AddedSong = serde_json::from_slice(&presentation_bytes).unwrap();
 
     let restore_response = app
         .oneshot(
@@ -3459,8 +3455,7 @@ async fn restore_presentation_endpoint_returns_409_when_library_is_tombstoned() 
     let presentation_bytes = axum::body::to_bytes(presentation_response.into_body(), usize::MAX)
         .await
         .unwrap();
-    let payload: CreateLibraryPresentationResponse =
-        serde_json::from_slice(&presentation_bytes).unwrap();
+    let payload: AddedSong = serde_json::from_slice(&presentation_bytes).unwrap();
 
     // Deleting the library soft-deletes it AND the live presentation under it.
     let delete_response = app

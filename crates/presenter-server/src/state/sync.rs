@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
 use presenter_core::PresentationId;
-use presenter_persistence::{SyncPresentation, TrashedPresentation};
+use presenter_persistence::SyncPresentation;
 use serde::{Deserialize, Serialize};
 use tokio::sync::{mpsc, oneshot, Mutex, RwLock};
 use tokio::time::{interval, Duration, MissedTickBehavior};
@@ -88,29 +88,6 @@ impl From<SyncLibraryManifestEntryDto> for presenter_persistence::SyncLibraryMan
             name: d.name,
             updated_at: d.updated_at,
             deleted_at: d.deleted_at,
-        }
-    }
-}
-
-/// Trash row for the settings UI.
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct TrashedPresentationDto {
-    pub id: String,
-    pub sync_id: String,
-    pub name: String,
-    pub library_name: String,
-    pub deleted_at: DateTime<Utc>,
-}
-
-impl From<TrashedPresentation> for TrashedPresentationDto {
-    fn from(t: TrashedPresentation) -> Self {
-        Self {
-            id: t.id,
-            sync_id: t.sync_id,
-            name: t.name,
-            library_name: t.library_name,
-            deleted_at: t.deleted_at,
         }
     }
 }

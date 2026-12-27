@@ -8,7 +8,7 @@
 use std::future::Future;
 
 use gloo_net::http::{Method as HttpMethod, RequestBuilder, Response};
-use presenter_api::{address, Endpoint, Method};
+use presenter_api::{address, Endpoint, Method, OneFile};
 use wasm_bindgen::{JsCast, JsValue};
 
 use super::limited::send_limited;
@@ -52,6 +52,22 @@ pub async fn call<E: Endpoint>(request: E, at: E::At, ask: E::Ask) -> Result<E::
     };
     let response = request.map_err(ApiError::Serialize)?.send().await;
     answer::<E>(response.map_err(ApiError::Network)?).await
+}
+
+/// A request that sends one file. The browser writes the header of the form,
+/// so none is set here.
+pub async fn upload<E: Endpoint<Ask = OneFile>>(
+    _: E,
+    at: E::At,
+    file: &web_sys::File,
+) -> Result<E::Answer, ApiError> {
+    let form = web_sys::FormData::new().map_err(js_error)?;
+    form.append_with_blob_and_filename(OneFile::FIELD, file, &file.name())
+        .map_err(js_error)?;
+    let address = address::<E>(&at, &OneFile).map_err(unsendable)?;
+    let request = RequestBuilder::new(&address).method(HttpMethod::POST);
+    let request = request.body(form).map_err(ApiError::Serialize)?;
+    answer::<E>(request.send().await.map_err(ApiError::Network)?).await
 }
 
 /// [`call`] that ends within `limit_ms` (#1009).

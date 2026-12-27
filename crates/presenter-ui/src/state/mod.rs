@@ -10,6 +10,7 @@ pub mod bible_console_suggested;
 pub mod bible_console_tips;
 pub mod bible_grid;
 pub mod bible_translations;
+pub mod catalog;
 pub mod global_keys;
 pub mod guest;
 pub mod interpreter;
@@ -20,6 +21,7 @@ pub mod interpreter_words;
 pub mod keyboard_inset;
 pub mod operator;
 pub mod phone_shell;
+pub mod playlist_edit;
 pub mod reading_plan;
 pub mod sermon_edit;
 pub mod sermon_list;
@@ -53,13 +55,11 @@ pub mod view_nav;
 pub mod wall_tap;
 
 use leptos::prelude::*;
+use presenter_api::library::playlists::Entry;
 use presenter_core::{
-    BibleBroadcast, BibleSlideOutput, LibrarySummary, Playlist, Presentation, PresentationId,
-    PresentationSummary, SearchResult, Slide, StageClientSnapshot, StageDisplayLayout,
-    StageDisplaySnapshot, StageTextMode, TimersOverview,
+    BibleBroadcast, BibleSlideOutput, PlaylistId, Presentation, PresentationId, SearchResult,
+    StageClientSnapshot, StageDisplayLayout, StageDisplaySnapshot, StageTextMode, TimersOverview,
 };
-
-use std::collections::{HashMap, HashSet};
 
 use crate::api::settings::AbleSetStatusSnapshot;
 
@@ -86,11 +86,11 @@ pub struct FollowPending {
     /// Unique per open: a newer open replaces it, a stale one clears it; only
     /// an answer carrying the current token may be applied.
     pub token: u64,
-    pub presentation_id: String,
+    pub presentation_id: PresentationId,
     /// The selected song when the open started; the operator picking another
     /// song meanwhile cancels it. A failed load that moves the selection
     /// re-points it (`song_load::give_up_now`), since that move is no pick.
-    pub selected_at_start: Option<String>,
+    pub selected_at_start: Option<PresentationId>,
     /// The Follow ON click: may open in Edit mode too (Follow must still be
     /// on when the song arrives).
     pub forced: bool,
@@ -104,31 +104,28 @@ pub struct FollowPending {
     /// latest request ends the open (an older one may fail while the newer
     /// one is still on its way).
     pub request: u32,
-    /// The selected library and playlist when the open started: a pick by
-    /// the operator since then keeps Follow's library step out. Follow's own
-    /// library step moves it along, so it never counts as a pick.
-    pub context_at_start: (Option<String>, Option<String>),
+    /// The library or playlist open when this started: a pick by the operator
+    /// since then keeps Follow's library step out. Follow's own library step
+    /// moves it along, so it never counts as a pick.
+    pub opened_at_start: Option<catalog::Opened>,
 }
 
 /// Whether `id` is still the selected song. A late fetch for a song the
 /// operator or Follow has since replaced must not be shown (#853).
-pub fn is_still_selected(selected: RwSignal<Option<String>>, id: &str) -> bool {
-    selected.get_untracked().as_deref() == Some(id)
+pub fn is_still_selected(selected: RwSignal<Option<PresentationId>>, id: PresentationId) -> bool {
+    selected.get_untracked() == Some(id)
 }
 
-#[derive(Clone)]
+/// What the parts of the operator's page share. It holds signals only, so it is
+/// `Copy`: a handler takes the whole of it.
+#[derive(Clone, Copy)]
 pub struct AppContext {
     pub view: RwSignal<String>,
     pub mode: RwSignal<String>,
-    pub libraries: RwSignal<Vec<LibrarySummary>>,
-    pub selected_library_id: RwSignal<Option<String>>,
-    pub favorite_library_ids: RwSignal<HashSet<String>>,
-    pub presentations: RwSignal<Vec<PresentationSummary>>,
+    /// The libraries, the playlists and the one that is open.
+    pub catalog: catalog::Catalog,
     pub selected_presentation: RwSignal<Option<Presentation>>,
-    pub selected_presentation_id: RwSignal<Option<String>>,
-    pub playlists: RwSignal<Vec<Playlist>>,
-    pub selected_playlist_id: RwSignal<Option<String>>,
-    pub selected_playlist: RwSignal<Option<Playlist>>,
+    pub selected_presentation_id: RwSignal<Option<PresentationId>>,
     /// #496: index of the playlist entry the operator selected/triggered, so a
     /// repeated song's correct OCCURRENCE is sent to the server. `None` when the
     /// selection came from a library (no playlist position).
@@ -155,7 +152,6 @@ pub struct AppContext {
     pub stage_text_mode: RwSignal<StageTextMode>,
     pub timers: RwSignal<Option<TimersOverview>>,
     pub broadcast_live: RwSignal<bool>,
-    pub context_title: RwSignal<String>,
     pub stage_connections: RwSignal<Vec<StageClientSnapshot>>,
     pub stage_monitor_baseline: RwSignal<Option<(usize, usize)>>,
     pub toast_message: RwSignal<Option<String>>,
@@ -163,27 +159,14 @@ pub struct AppContext {
     pub search_results: RwSignal<Vec<SearchResult>>,
     pub search_loading: RwSignal<bool>,
     pub ws_connected: RwSignal<bool>,
-    /// The library list has been read at least once ("Loading…" until then).
-    pub libraries_loaded: RwSignal<bool>,
     /// #850 §6.1: the operator renders as a phone (`state::phone_shell`).
     pub phone_shell: RwSignal<bool>,
     pub ableset_status: RwSignal<Option<AbleSetStatusSnapshot>>,
-    pub slides_cache: RwSignal<HashMap<String, Vec<Slide>>>,
-    pub presentation_index: RwSignal<HashMap<String, String>>,
-    // === Additional state for JS feature parity ===
-    /// Reverse index: presentation_id -> list of playlist_ids containing it
-    pub presentation_playlist_index: RwSignal<HashMap<String, Vec<String>>>,
-    /// Quick lookup: playlist_id -> Playlist
-    pub playlist_lookup: RwSignal<HashMap<String, Playlist>>,
     /// Active bible broadcast passage
     pub active_bible_broadcast: RwSignal<Option<BibleBroadcast>>,
     /// #850 B2a: the slide on the wall right now (`BibleSlide` events, the
     /// console's own shows, `GET /bible/active-slide`); the on-air strip.
     pub active_bible_slide: RwSignal<Option<BibleSlideOutput>>,
-    /// Loading state for libraries
-    pub libraries_loading: RwSignal<bool>,
-    /// Loading state for playlists
-    pub playlists_loading: RwSignal<bool>,
     /// Bumped when a BibleSlidesChanged event arrives, so Bible page can re-fetch
     pub bible_presentations_version: RwSignal<u64>,
     /// #852 C4: the verse suggestions heard from the mics (`BibleSuggestions`
@@ -204,15 +187,9 @@ impl AppContext {
         Self {
             view: RwSignal::new(view),
             mode: RwSignal::new(mode),
-            libraries: RwSignal::new(Vec::new()),
-            selected_library_id: RwSignal::new(session::get("activeLibraryId")),
-            favorite_library_ids: RwSignal::new(HashSet::new()),
-            presentations: RwSignal::new(Vec::new()),
+            catalog: catalog::Catalog::of_the_tab(),
             selected_presentation: RwSignal::new(None),
-            selected_presentation_id: RwSignal::new(session::get("currentPresentationId")),
-            playlists: RwSignal::new(Vec::new()),
-            selected_playlist_id: RwSignal::new(session::get("activePlaylistId")),
-            selected_playlist: RwSignal::new(None),
+            selected_presentation_id: RwSignal::new(song_load::of_the_tab()),
             selected_entry_index: RwSignal::new(None),
             shown_entry_index: StoredValue::new(None),
             song_to_start: StoredValue::new(arrow_step::SongToStart::default()),
@@ -225,7 +202,6 @@ impl AppContext {
             stage_text_mode: RwSignal::new(StageTextMode::default()),
             timers: RwSignal::new(None),
             broadcast_live: RwSignal::new(false),
-            context_title: RwSignal::new("Piesne v knižnici".to_string()),
             stage_connections: RwSignal::new(Vec::new()),
             stage_monitor_baseline: RwSignal::new(load_baseline_from_storage()),
             toast_message: RwSignal::new(None),
@@ -233,17 +209,10 @@ impl AppContext {
             search_results: RwSignal::new(Vec::new()),
             search_loading: RwSignal::new(false),
             ws_connected: RwSignal::new(false),
-            libraries_loaded: RwSignal::new(false),
             phone_shell: RwSignal::new(false),
             ableset_status: RwSignal::new(None),
-            slides_cache: RwSignal::new(HashMap::new()),
-            presentation_index: RwSignal::new(HashMap::new()),
-            presentation_playlist_index: RwSignal::new(HashMap::new()),
-            playlist_lookup: RwSignal::new(HashMap::new()),
             active_bible_broadcast: RwSignal::new(None),
             active_bible_slide: RwSignal::new(None),
-            libraries_loading: RwSignal::new(false),
-            playlists_loading: RwSignal::new(false),
             bible_presentations_version: RwSignal::new(0),
             bible_suggestions: RwSignal::new(Vec::new()),
             transcription_demand: RwSignal::new(Default::default()),
@@ -253,11 +222,22 @@ impl AppContext {
     pub fn show_toast(&self, msg: &str, variant: &str) {
         show_toast_on(self.toast_message, self.toast_variant, msg, variant);
     }
+
+    /// Change the entries of a playlist; the operator is told when it failed.
+    pub fn change_playlist(
+        self,
+        playlist: PlaylistId,
+        change: impl FnOnce(&mut Vec<Entry>) + 'static,
+    ) {
+        leptos::task::spawn_local(async move {
+            if let Err(err) = self.catalog.change_entries(playlist, change).await {
+                self.show_toast(&format!("Playlist sa nezmenil: {err}"), "error");
+            }
+        });
+    }
 }
 
-/// [`AppContext::show_toast`] for code that holds only the two toast signals:
-/// a `Send + Sync` callback (the operator's Menovky view, #871) cannot capture
-/// the whole context.
+/// [`AppContext::show_toast`] for code that holds only the two toast signals.
 pub fn show_toast_on(
     toast: RwSignal<Option<String>>,
     toast_variant: RwSignal<String>,
@@ -266,22 +246,6 @@ pub fn show_toast_on(
 ) {
     toast_variant.set(variant.to_string());
     toast.set(Some(msg.to_string()));
-}
-
-/// The operator opened `song` (#1010): → may start it. Takes the two values
-/// (`AppContext::song_to_start`, `follow_stage`) because the click closures
-/// cannot capture the whole context.
-pub fn song_opened(
-    song_to_start: StoredValue<arrow_step::SongToStart>,
-    follow_stage: StoredValue<Option<StageDisplaySnapshot>>,
-    song: &str,
-) {
-    let on_stage = follow_stage.with_value(|stage| {
-        let stage = stage.as_ref()?;
-        stage.current_slide_id?;
-        stage.presentation_id.map(|id| id.to_string())
-    });
-    song_to_start.update_value(|to_start| to_start.opened(song, on_stage.as_deref()));
 }
 
 impl Default for AppContext {

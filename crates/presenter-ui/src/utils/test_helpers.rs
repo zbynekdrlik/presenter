@@ -1,6 +1,11 @@
+use crate::api::call::call;
+use crate::state::catalog::songs_in;
 use crate::state::operator::OperatorState;
 use crate::state::AppContext;
 use leptos::prelude::*;
+use presenter_api::library::playlists::Entry;
+use presenter_api::library::slides::{OrderSlides, SlideOrder};
+use presenter_core::SlideId;
 use wasm_bindgen::prelude::*;
 
 pub fn expose_globals(ctx: &AppContext, op: &OperatorState) {
@@ -50,11 +55,10 @@ pub fn expose_globals(ctx: &AppContext, op: &OperatorState) {
     // __presenterOperatorState
     let view_sig = ctx.view;
     let mode_sig = ctx.mode;
-    let lib_sig = ctx.selected_library_id;
-    let plist_sig = ctx.selected_playlist_id;
+    let catalog = ctx.catalog;
     let pres_sig = ctx.selected_presentation_id;
     let search_sig = op.search_query;
-    let modal_sig = op.open_modal;
+    let dialog = op.dialog;
     let state_getter = Closure::wrap(Box::new(move || -> JsValue {
         let obj = js_sys::Object::new();
         let _ = js_sys::Reflect::set(
@@ -70,26 +74,17 @@ pub fn expose_globals(ctx: &AppContext, op: &OperatorState) {
         let _ = js_sys::Reflect::set(
             &obj,
             &"activeLibraryId".into(),
-            &match lib_sig.get_untracked() {
-                Some(id) => JsValue::from_str(&id),
-                None => JsValue::NULL,
-            },
+            &id_or_null(catalog.library_id()),
         );
         let _ = js_sys::Reflect::set(
             &obj,
             &"activePlaylistId".into(),
-            &match plist_sig.get_untracked() {
-                Some(id) => JsValue::from_str(&id),
-                None => JsValue::NULL,
-            },
+            &id_or_null(catalog.playlist_id()),
         );
         let _ = js_sys::Reflect::set(
             &obj,
             &"currentPresentationId".into(),
-            &match pres_sig.get_untracked() {
-                Some(id) => JsValue::from_str(&id),
-                None => JsValue::NULL,
-            },
+            &id_or_null(pres_sig.get_untracked()),
         );
         let _ = js_sys::Reflect::set(
             &obj,
@@ -99,10 +94,7 @@ pub fn expose_globals(ctx: &AppContext, op: &OperatorState) {
         let _ = js_sys::Reflect::set(
             &obj,
             &"modalOpen".into(),
-            &match modal_sig.get_untracked() {
-                Some(m) => JsValue::from_str(&m),
-                None => JsValue::NULL,
-            },
+            &JsValue::from_bool(dialog.get_untracked().is_some()),
         );
         obj.into()
     }) as Box<dyn Fn() -> JsValue>);
@@ -117,63 +109,26 @@ pub fn expose_globals(ctx: &AppContext, op: &OperatorState) {
     create_test_helpers(ctx, op);
 }
 
+fn id_or_null(id: Option<impl std::fmt::Display>) -> JsValue {
+    id.map_or(JsValue::NULL, |id| JsValue::from_str(&id.to_string()))
+}
+
 fn create_test_helpers(ctx: &AppContext, op: &OperatorState) {
     let window = web_sys::window().expect("no global window");
     let helpers = js_sys::Object::new();
 
     // addPresentationToPlaylist(playlistId, presentationId)
     {
-        let playlists = ctx.playlists;
+        let catalog = ctx.catalog;
         let func = Closure::wrap(Box::new(
-            move |playlist_id: String, presentation_id: String| -> js_sys::Promise {
-                let playlists = playlists;
+            move |playlist: String, song: String| -> js_sys::Promise {
                 wasm_bindgen_futures::future_to_promise(async move {
-                    let playlist = playlists
-                        .get_untracked()
-                        .into_iter()
-                        .find(|p| p.id.to_string() == playlist_id);
-                    if let Some(pl) = playlist {
-                        let entries: Vec<crate::api::playlists::PlaylistEntryPayload> = pl
-                            .entries
-                            .iter()
-                            .map(|e| match &e.kind {
-                                presenter_core::playlist::PlaylistEntryKind::Presentation {
-                                    presentation_id,
-                                    ..
-                                } => crate::api::playlists::PlaylistEntryPayload::Presentation {
-                                    entry_id: Some(e.id.to_string()),
-                                    presentation_id: presentation_id.to_string(),
-                                },
-                                presenter_core::playlist::PlaylistEntryKind::Separator { name } => {
-                                    crate::api::playlists::PlaylistEntryPayload::Separator {
-                                        entry_id: Some(e.id.to_string()),
-                                        name: name.clone(),
-                                    }
-                                }
-                            })
-                            .collect();
-                        match crate::api::playlists::add_presentation_to_playlist(
-                            &playlist_id,
-                            &presentation_id,
-                            &entries,
-                        )
-                        .await
-                        {
-                            Ok(updated) => {
-                                playlists.update(|list| {
-                                    if let Some(p) =
-                                        list.iter_mut().find(|p| p.id.to_string() == playlist_id)
-                                    {
-                                        *p = updated;
-                                    }
-                                });
-                                Ok(JsValue::TRUE)
-                            }
-                            Err(_) => Ok(JsValue::FALSE),
-                        }
-                    } else {
-                        Ok(JsValue::FALSE)
-                    }
+                    let (Ok(playlist), Ok(song)) = (playlist.parse(), song.parse()) else {
+                        return Ok(JsValue::FALSE);
+                    };
+                    let add = |entries: &mut Vec<Entry>| entries.push(Entry::song(song));
+                    let added = catalog.change_entries(playlist, add).await;
+                    Ok(JsValue::from_bool(added.is_ok()))
                 })
             },
         ) as Box<dyn Fn(String, String) -> js_sys::Promise>);
@@ -183,24 +138,14 @@ fn create_test_helpers(ctx: &AppContext, op: &OperatorState) {
 
     // playlistPresentationCount(playlistId)
     {
-        let playlists = ctx.playlists;
-        let func = Closure::wrap(Box::new(move |playlist_id: String| -> JsValue {
-            let count = playlists
-                .get_untracked()
-                .iter()
-                .find(|p| p.id.to_string() == playlist_id)
-                .map(|p| {
-                    p.entries
-                        .iter()
-                        .filter(|e| {
-                            matches!(
-                                e.kind,
-                                presenter_core::playlist::PlaylistEntryKind::Presentation { .. }
-                            )
-                        })
-                        .count()
-                })
-                .unwrap_or(0);
+        let playlists = ctx.catalog.playlists;
+        let func = Closure::wrap(Box::new(move |id: String| -> JsValue {
+            let count = playlists.with_untracked(|playlists| {
+                let playlist = playlists
+                    .iter()
+                    .find(|playlist| playlist.id.to_string() == id);
+                playlist.map_or(0, songs_in)
+            });
             JsValue::from_f64(count as f64)
         }) as Box<dyn Fn(String) -> JsValue>);
         let _ = js_sys::Reflect::set(&helpers, &"playlistPresentationCount".into(), func.as_ref());
@@ -213,10 +158,13 @@ fn create_test_helpers(ctx: &AppContext, op: &OperatorState) {
         let func = Closure::wrap(Box::new(
             move |pres_id: String, slide_ids_js: JsValue| -> js_sys::Promise {
                 let presentation = presentation;
-                let slide_ids: Vec<String> =
+                let slide_ids: Vec<SlideId> =
                     serde_wasm_bindgen::from_value(slide_ids_js).unwrap_or_default();
                 wasm_bindgen_futures::future_to_promise(async move {
-                    match crate::api::presentations::reorder_slides(&pres_id, slide_ids).await {
+                    let Ok(song) = pres_id.parse() else {
+                        return Ok(JsValue::FALSE);
+                    };
+                    match call(OrderSlides, song, SlideOrder { slide_ids }).await {
                         Ok(new_slides) => {
                             presentation.update(|p| {
                                 if let Some(pres) = p.as_mut() {
