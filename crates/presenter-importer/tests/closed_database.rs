@@ -4,14 +4,15 @@
 use std::process::Command;
 
 /// SQLite removes the write-ahead log when the last connection closes. An
-/// import that only ends races with that, so it is run several times.
+/// import that only ends races with that, so it is run many times; after the
+/// first one the database has its tables and a run takes no time.
 #[test]
 fn an_ended_import_leaves_no_write_ahead_log() {
     let dir = tempfile::tempdir().unwrap();
     let songs = dir.path().join("no-libraries");
     std::fs::create_dir(&songs).unwrap();
-    for run in 0..10 {
-        let database = dir.path().join(format!("{run}.db"));
+    let database = dir.path().join("songs.db");
+    for run in 0..40 {
         let ended = Command::new(env!("CARGO_BIN_EXE_import_propresenter"))
             .arg("--root")
             .arg(&songs)
@@ -24,7 +25,7 @@ fn an_ended_import_leaves_no_write_ahead_log() {
         assert!(ended.status.success(), "{ended:?}");
         assert!(database.exists());
         assert!(
-            !dir.path().join(format!("{run}.db-wal")).exists(),
+            !dir.path().join("songs.db-wal").exists(),
             "run {run} left its write-ahead log"
         );
     }
