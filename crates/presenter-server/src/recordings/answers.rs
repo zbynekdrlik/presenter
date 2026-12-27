@@ -12,9 +12,13 @@ use super::text;
 
 mod bible;
 mod bibles;
+mod listening;
 mod sermons;
+mod settings;
 mod songs;
+mod stage;
 mod stories;
+mod stream;
 mod study;
 
 pub(super) struct Answers {
