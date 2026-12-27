@@ -1,5 +1,6 @@
 pub mod ableset_status;
 pub mod ai_status;
+pub mod catalog_open;
 pub mod catalog_resizer;
 pub mod drag_rows;
 pub mod header;
@@ -11,6 +12,7 @@ pub mod library_modal;
 pub mod modal;
 pub mod more_sheet;
 pub mod nameplates;
+pub mod phone_column;
 pub mod phone_tab_bar;
 pub mod playlist_list;
 pub mod playlist_modal;

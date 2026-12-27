@@ -5,13 +5,19 @@ use presenter_core::{
     ResolumeHostDraft, ResolumeHostId, VideoSource, VideoSourceDraft, VideoSourceId,
 };
 
+use presenter_ndi::manager::SilentStreak;
 use presenter_ndi::PipelineStartError;
 
 use super::AppState;
 use crate::android_stage::AndroidStageDisplayStatusSnapshot;
+use crate::failure_streak::FailureStreak;
 use crate::resolume::ResolumeConnectionSnapshot;
 use crate::state::video_source_status;
-use crate::state::video_source_status::Discovery;
+use crate::state::video_source_status::{Discovery, VideoSourceState};
+
+/// Reads of an NDI network the finder has not seen: the Settings page and
+/// dcontroller poll them (#1143).
+static NETWORK_UNSEEN: FailureStreak = FailureStreak::new();
 
 /// What the server can honestly say about every mapped NDI source right now (#546).
 ///
@@ -34,12 +40,14 @@ pub struct VideoSourceStatusEntry {
     pub ndi_name: String,
     pub is_active: bool,
     /// `unknown | not-found | ready | connecting | not-broadcasting | unreachable | live`.
-    pub state: &'static str,
+    pub state: VideoSourceState,
     /// The pipeline's error text, when it has one.
     pub detail: Option<String>,
     /// #925: the address the source is on the network at but this server could not
     /// connect to — set exactly when `state` is `unreachable`.
     pub unreachable_address: Option<String>,
+    /// The silent starts in a row, also while the next one is being tried (#1143).
+    pub streak: SilentStreak,
 }
 
 impl VideoSourceStatusEntry {
@@ -48,9 +56,10 @@ impl VideoSourceStatusEntry {
             id: row.id.to_string(),
             ndi_name: row.ndi_name.clone(),
             is_active: row.is_active,
-            state: video_source_status::VideoSourceState::Unknown.as_str(),
+            state: VideoSourceState::Unknown,
             detail: None,
             unreachable_address: None,
+            streak: SilentStreak::default(),
         }
     }
 }
@@ -437,8 +446,13 @@ impl AppState {
         let discovered: Option<Vec<String>> = manager
             .discovery_snapshot()
             .map(|sources| sources.into_iter().map(|s| s.name).collect());
-        if discovered.is_none() {
+        if discovered.is_some() {
+            if let Some(failed) = NETWORK_UNSEEN.recovered() {
+                tracing::info!(failed, "NDI finder has scanned the network (#546)");
+            }
+        } else if let Some(streak) = NETWORK_UNSEEN.failed() {
             tracing::warn!(
+                streak,
                 "NDI finder has not completed a scan — reporting the network as unseen \
                  rather than empty (#546)"
             );
@@ -480,9 +494,7 @@ impl AppState {
                 // #925: the streak's "could not connect" address, when that is the
                 // diagnosis (WARN attempt reached, no address of the sender answered).
                 let streak = manager.silent_streak(&id);
-                let unreachable =
-                    presenter_ndi::manager::unreachable_address(&streak).map(str::to_string);
-                video_source_status::status_entry(row, pipeline, discovery, unreachable)
+                video_source_status::status_entry(row, pipeline, discovery, &streak)
             })
             .collect();
 
@@ -1451,7 +1463,7 @@ mod tests {
         fake.set_snapshots_unreadable();
         let snapshot = state.video_source_status().await.expect("status");
         let entry = snapshot.sources.first().expect("one source");
-        assert_eq!(entry.state, "parked");
+        assert_eq!(entry.state.as_str(), "parked");
     }
 
     /// #979: a stage opening a parked source starts it again through the normal
@@ -1929,7 +1941,8 @@ mod tests {
             .first()
             .expect("the created source is in the snapshot");
         assert_eq!(
-            entry.state, "not-found",
+            entry.state.as_str(),
+            "not-found",
             "a mapped name that is not on the network must say so — the operator was \
              left staring at a blank stage with no clue why (#546)",
         );
@@ -1948,7 +1961,7 @@ mod tests {
 
         let snapshot = state.video_source_status().await.expect("status snapshot");
         let entry = snapshot.sources.first().expect("one source");
-        assert_eq!(entry.state, "live");
+        assert_eq!(entry.state.as_str(), "live");
         assert_eq!(entry.detail, None);
     }
 
@@ -1966,7 +1979,7 @@ mod tests {
 
         let snapshot = state.video_source_status().await.expect("status snapshot");
         let entry = snapshot.sources.first().expect("one source");
-        assert_eq!(entry.state, "parked");
+        assert_eq!(entry.state.as_str(), "parked");
     }
 
     /// #925 THE SNV CASE on the Settings row: the source is on the network at an
@@ -1993,21 +2006,26 @@ mod tests {
         activate().await;
         let first = entry().await;
         assert_eq!(
-            first.state, "not-broadcasting",
+            first.state.as_str(),
+            "not-broadcasting",
             "attempt 1 is not yet a diagnosis"
         );
         assert_eq!(first.unreachable_address, None, "named only with the state");
 
         activate().await;
         let second = entry().await;
-        assert_eq!(second.state, "unreachable", "silent through a whole cycle");
+        assert_eq!(
+            second.state.as_str(),
+            "unreachable",
+            "silent through a whole cycle"
+        );
         assert_eq!(
             second.unreachable_address.as_deref(),
             Some("10.77.7.107:5961")
         );
         activate().await;
         assert_eq!(
-            entry().await.state,
+            entry().await.state.as_str(),
             "unreachable",
             "it lasts for the whole streak"
         );
@@ -2017,11 +2035,11 @@ mod tests {
         fake.set_pipeline(&id, presenter_ndi::pipeline::PipelineState::Streaming);
         activate().await;
         let live = entry().await;
-        assert_eq!(live.state, "live");
+        assert_eq!(live.state.as_str(), "live");
         assert_eq!(live.unreachable_address, None);
         // Even if the pipeline then stops, the old streak is gone.
         fake.set_pipeline(&id, presenter_ndi::pipeline::PipelineState::Stopped);
-        assert_eq!(entry().await.state, "not-broadcasting");
+        assert_eq!(entry().await.state.as_str(), "not-broadcasting");
     }
 
     /// #925 review: a sender this server CAN connect to (an address answered the
@@ -2045,14 +2063,14 @@ mod tests {
 
         // No advertised address: nothing to name.
         let entry = silent_streak().await;
-        assert_eq!(entry.state, "not-broadcasting");
+        assert_eq!(entry.state.as_str(), "not-broadcasting");
         assert_eq!(entry.unreachable_address, None);
 
         // Advertised AND the route connected to it: reachable, just silent.
         fake.set_advertised_address(Some("10.77.9.201:5961"));
         fake.set_connect_address(Some("10.77.9.201:5961"));
         let entry = silent_streak().await;
-        assert_eq!(entry.state, "not-broadcasting");
+        assert_eq!(entry.state.as_str(), "not-broadcasting");
         assert_eq!(entry.unreachable_address, None);
     }
 
@@ -2074,7 +2092,8 @@ mod tests {
         let snapshot = state.video_source_status().await.expect("status snapshot");
         let entry = snapshot.sources.first().expect("one source");
         assert_eq!(
-            entry.state, "connecting",
+            entry.state.as_str(),
+            "connecting",
             "a busy manager means the pipeline is coming up — NOT that the sending \
              machine is silent",
         );
@@ -2102,7 +2121,7 @@ mod tests {
         );
         assert!(snapshot.discovered.is_empty());
         assert_eq!(
-            snapshot.sources.first().map(|s| s.state),
+            snapshot.sources.first().map(|s| s.state.as_str()),
             Some("unknown"),
             "a discovery failure must never render as 'not found on the network'",
         );
@@ -2127,7 +2146,7 @@ mod tests {
             "we CAN see the network — it is just empty"
         );
         assert_eq!(
-            snapshot.sources.first().map(|s| s.state),
+            snapshot.sources.first().map(|s| s.state.as_str()),
             Some("not-found"),
             "a scanned, empty network means the mapped name really is not there",
         );
@@ -2155,7 +2174,7 @@ mod tests {
         assert!(!snapshot.ndi_available);
         assert!(snapshot.discovered.is_empty());
         assert_eq!(
-            snapshot.sources.first().map(|s| s.state),
+            snapshot.sources.first().map(|s| s.state.as_str()),
             Some("unknown"),
             "without the SDK the honest answer is 'we cannot see', never 'not found'",
         );

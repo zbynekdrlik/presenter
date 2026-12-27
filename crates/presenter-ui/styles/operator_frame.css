@@ -109,8 +109,7 @@ body.operator:not([data-shell="phone"]) [data-view-panel="worship"] .operator__s
 
 /* ── Lists column (mockup `.lists`: padding 8, gap 4) ── */
 
-/* As tall as its two sections (`!important` beats the inline `height` the
-   phone uses). Each section has its own size (#944): the inline
+/* As tall as its two sections. Each has its own size (#944): the inline
    `--catalog-libraries-max` / `--catalog-playlists-max` cap its list, set by
    the handle under it and remembered per browser. Under a tall preview it
    never goes below a heading + one row of each section (8 + 64 + 16 + 64). */
@@ -119,7 +118,6 @@ body.operator:not([data-shell="phone"]) [data-view-panel="worship"] .operator__c
   flex-direction: column;
   flex: 0 1 auto;
   gap: 4px;
-  height: auto !important;
   min-height: 152px;
   box-sizing: border-box;
   padding: 8px 8px 0;

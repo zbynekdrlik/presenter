@@ -1,6 +1,7 @@
 use leptos::prelude::*;
 use wasm_bindgen::JsCast;
 
+use crate::components::catalog_open::CatalogOpen;
 use crate::components::modal;
 use crate::state::operator::OperatorState;
 use crate::state::AppContext;
@@ -10,38 +11,7 @@ pub fn PlaylistList() -> impl IntoView {
     let ctx = use_ctx!(AppContext);
     let op = use_ctx!(OperatorState);
 
-    let select_playlist = move |id: String, name: String| {
-        ctx.selected_playlist_id.set(Some(id.clone()));
-        ctx.selected_library_id.set(None);
-        ctx.context_title.set(name);
-        crate::state::session::set("activePlaylistId", &id);
-        crate::state::session::remove("activeLibraryId");
-
-        // Capture signals OUTSIDE async block - context may not be available inside spawn_local
-        let presentations_signal = ctx.presentations;
-        let selected_playlist_signal = ctx.selected_playlist;
-        let id_clone = id.clone();
-        leptos::task::spawn_local(async move {
-            if let Ok(playlist) = crate::api::playlists::get_playlist(&id_clone).await {
-                let summaries: Vec<presenter_core::PresentationSummary> = playlist
-                    .entries
-                    .iter()
-                    .filter_map(|e| match &e.kind {
-                        presenter_core::playlist::PlaylistEntryKind::Presentation {
-                            presentation_id,
-                            ..
-                        } => Some(presenter_core::PresentationSummary::new(
-                            *presentation_id,
-                            String::new(),
-                        )),
-                        _ => None,
-                    })
-                    .collect();
-                presentations_signal.set(summaries);
-                selected_playlist_signal.set(Some(playlist));
-            }
-        });
-    };
+    let open = CatalogOpen::of(&ctx);
 
     let on_create = {
         let op = op.clone();
@@ -249,7 +219,7 @@ pub fn PlaylistList() -> impl IntoView {
                                             data-playlist-id=id_for_btn
                                             data-active=move || if is_active { "true" } else { "false" }
                                             on:click=move |_| {
-                                                select_playlist(id_for_click.clone(), name_for_click.clone());
+                                                open.playlist(id_for_click.clone(), name_for_click.clone());
                                             }
                                         >
                                             <span class="operator__list-label">{name}</span>

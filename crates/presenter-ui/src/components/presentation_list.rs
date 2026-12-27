@@ -30,6 +30,7 @@ pub fn PresentationList() -> impl IntoView {
         // #853: the operator's pick replaces any Follow open still loading.
         ctx.follow_pending.set_value(None);
         crate::state::song_opened(ctx.song_to_start, ctx.follow_stage, &id);
+        super::phone_column::song_picked(ctx.phone_shell, ctx.selected_presentation, &id);
         ctx.selected_presentation_id.set(Some(id.clone()));
         // #496: remember which playlist OCCURRENCE was picked so triggers send
         // the right entry index for a repeated song (None for library picks).

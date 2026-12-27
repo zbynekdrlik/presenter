@@ -156,6 +156,9 @@ pub fn StagePreview(place: PreviewPlace) -> impl IntoView {
                     if now_following {
                         if let Some(snapshot) = ctx.follow_stage.get_value() {
                             crate::components::stage_follow::sync_to_stage(&ctx, &snapshot, true);
+                            if snapshot.presentation_id.is_some() {
+                                super::phone_column::show_slides(ctx.phone_shell);
+                            }
                         }
                     }
                 }

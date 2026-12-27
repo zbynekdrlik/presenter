@@ -18,7 +18,7 @@
 
 /// What we can honestly say about one mapped NDI source right now.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum VideoSourceState {
+pub enum VideoSourceState {
     /// This server has no NDI SDK, so it cannot see the network at all. We say so —
     /// we never claim a source is missing from a network we cannot look at.
     Unknown,
@@ -155,28 +155,31 @@ pub(crate) fn with_silence(
 
 /// One row of the #546 status join: the pure [`classify`] plus the #925 silence
 /// rule, over the facts `AppState::video_source_status` gathered. `pipeline`:
-/// `None` = the map was unreadable, `Some(None)` = no pipeline. `unreachable`: the
-/// streak's could-not-connect address ([`presenter_ndi::manager::unreachable_address`]).
+/// `None` = the map was unreadable, `Some(None)` = no pipeline.
 pub(crate) fn status_entry(
     row: presenter_core::VideoSource,
     pipeline: Option<Option<(&'static str, Option<String>)>>,
     discovery: Discovery<'_>,
-    unreachable: Option<String>,
+    streak: &presenter_ndi::manager::SilentStreak,
 ) -> super::integrations::VideoSourceStatusEntry {
     let fact = match &pipeline {
         Some(entry) => PipelineFact::Known(entry.as_ref().map(|(s, _)| *s)),
         None => PipelineFact::Unreadable,
     };
+    let unreachable = presenter_ndi::manager::unreachable_address(streak);
     let state = classify(row.is_active, &row.ndi_name, discovery, fact);
     let state = with_silence(state, fact, unreachable.is_some());
     super::integrations::VideoSourceStatusEntry {
         id: row.id.to_string(),
         ndi_name: row.ndi_name,
         is_active: row.is_active,
-        state: state.as_str(),
+        state,
         detail: pipeline.flatten().and_then(|(_, err)| err),
         // Named only while the row says so — never next to a working state.
-        unreachable_address: unreachable.filter(|_| state == VideoSourceState::Unreachable),
+        unreachable_address: unreachable
+            .filter(|_| state == VideoSourceState::Unreachable)
+            .map(str::to_string),
+        streak: streak.clone(),
     }
 }
 

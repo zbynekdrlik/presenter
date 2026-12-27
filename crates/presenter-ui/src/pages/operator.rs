@@ -8,6 +8,7 @@ use crate::components::library_list::LibraryList;
 use crate::components::library_modal::LibraryModals;
 use crate::components::more_sheet::{close_more_sheet, MoreSheet};
 use crate::components::nameplates::operator_view::OperatorNameplates;
+use crate::components::phone_column;
 use crate::components::phone_tab_bar::PhoneTabBar;
 use crate::components::playlist_list::PlaylistList;
 use crate::components::playlist_modal::PlaylistModals;
@@ -165,17 +166,15 @@ pub fn OperatorPage(#[prop(default = String::new())] initial_view: String) -> im
     // Expose test helpers
     crate::utils::test_helpers::expose_globals(&ctx, &op);
 
-    // The left column's sizes. A phone sizes the libraries + playlists box
-    // (`height`); a desktop (#944) caps each list on its own, so a list takes
-    // only the rows it has up to its size (operator_frame.css).
+    let phone = ctx.phone_shell;
+    Effect::new(move |_| phone_column::keep_slides_in_place(phone));
+
+    // The left column's sizes on a desktop (#944): each list is capped on its
+    // own, so it takes only the rows it has up to its size (operator_frame.css).
     let catalog_top_style = move || {
-        let height = op.catalog_top_height.get();
         let libraries = op.catalog_libraries_height.get();
         let playlists = op.catalog_playlists_height.get();
-        format!(
-            "height: {height}px; --catalog-libraries-max: {libraries}px; \
-             --catalog-playlists-max: {playlists}px"
-        )
+        format!("--catalog-libraries-max: {libraries}px; --catalog-playlists-max: {playlists}px")
     };
 
     // #850 S8: Settings and AI mount the first time their view opens and then
@@ -189,7 +188,11 @@ pub fn OperatorPage(#[prop(default = String::new())] initial_view: String) -> im
         <Header />
         <SearchResults />
         <main class="operator__main">
-            <section class="operator__worship" data-view-panel="worship">
+            <section
+                class="operator__worship"
+                data-view-panel="worship"
+                on:scroll=move |_| phone_column::column_scrolled(phone)
+            >
                 <section class="operator__catalog" data-role="catalog">
                     <div
                         class="operator__catalog-top"
@@ -202,7 +205,9 @@ pub fn OperatorPage(#[prop(default = String::new())] initial_view: String) -> im
                         </Show>
                         <PlaylistList />
                     </div>
-                    <CatalogResizer />
+                    <Show when=move || !ctx.phone_shell.get()>
+                        <CatalogResizer />
+                    </Show>
                     <PresentationList />
                     // #875 H2: the live stage mirror at the bottom of the
                     // lists, the column's full width (desktop; a phone keeps

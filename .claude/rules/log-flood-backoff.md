@@ -28,6 +28,9 @@ is the pattern in `crates/presenter-server/src/resolume/driver.rs`:
 - Reset the streak to 0 on any success/reachable response, and log ONE recovery line when a streak
   ends (gate the recovery log on `streak > 0`).
 
+A read that OTHERS poll (Settings, dcontroller) and that fails needs only the log gate:
+`crates/presenter-server/src/failure_streak.rs`, one static per read.
+
 Reuse it verbatim, don't reinvent it. Both pure helpers are trivially unit-tested without sleeping
 (assert the schedule + the power-of-two gate over 0..9). Existing reuses to copy from:
 `ableset/tracker.rs` (`ableset_backoff_interval` / `should_log_ableset_failure`, #735; since #1095

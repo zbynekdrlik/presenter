@@ -48,6 +48,7 @@ mod cache_manager;
 mod companion;
 mod companion_manager;
 mod integrations;
+pub(crate) use integrations::VideoSourceStatusEntry;
 pub(crate) mod interpreter_places;
 pub(crate) mod interpreter_tips;
 mod listen;
@@ -55,7 +56,7 @@ mod listen_transcription;
 mod ndi_control;
 mod ndi_park;
 #[cfg(test)]
-pub(crate) use ndi_control::{FakeNdiControl, NdiManagerHandle, WhepOutcome};
+pub(crate) use ndi_control::{FakeNdiControl, NdiManagerHandle, StartOutcome, WhepOutcome};
 mod osc;
 mod presentation_lock;
 mod presentations;

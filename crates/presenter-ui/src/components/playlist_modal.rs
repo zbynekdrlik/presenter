@@ -1,6 +1,7 @@
 use leptos::prelude::*;
 use wasm_bindgen::JsCast;
 
+use crate::components::catalog_open::CatalogOpen;
 use crate::state::operator::OperatorState;
 use crate::state::AppContext;
 
@@ -170,13 +171,10 @@ pub fn PlaylistModals() -> impl IntoView {
     // Playlist list: select a playlist
     let on_list_select = {
         let op = op.clone();
+        let open = CatalogOpen::of(&ctx);
         move |id: String, name: String| {
-            ctx.selected_playlist_id.set(Some(id.clone()));
-            ctx.selected_library_id.set(None);
-            ctx.context_title.set(name);
-            crate::state::session::set("activePlaylistId", &id);
-            crate::state::session::remove("activeLibraryId");
             crate::components::modal::close_modal(&op);
+            open.playlist(id, name);
         }
     };
 

@@ -227,15 +227,7 @@ fn show_slides_on_phone(bs: BibleState, phone: RwSignal<bool>, id: String) {
         else {
             return;
         };
-        let Some(panel) = column.closest(".operator__panel--bible").ok().flatten() else {
-            return;
-        };
-        let rect = column.get_bounding_client_rect();
-        if rect.height() <= 0.0 {
-            return;
-        }
-        let offset = rect.top() - panel.get_bounding_client_rect().top();
-        panel.set_scroll_top(panel.scroll_top() + offset as i32);
+        crate::components::phone_column::bring_to_top(&column);
     });
 }
 

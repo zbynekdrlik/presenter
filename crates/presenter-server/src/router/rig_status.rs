@@ -10,11 +10,11 @@
 //! `pointer /stage_displays/<id>/health`, `equals "ok"`. Presenter's own
 //! `health` stays its own: a TV off between events must not paint it red.
 //! No new probe: the tracker, the selected layout and the launcher's last
-//! adb read are what the server already holds.
+//! adb read are what the server already holds. `links` (#1143) names the NDI
+//! source the TVs play.
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
-use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::LazyLock;
 
 use axum::{extract::State, Json};
@@ -26,11 +26,14 @@ use uuid::Uuid;
 
 use super::{AppError, VERSION};
 use crate::android_stage::{AndroidStageDisplayState, AndroidStageDisplayStatusSnapshot};
-use crate::state::AppState;
+use crate::failure_streak::FailureStreak;
+use crate::state::{AppState, VideoSourceStatusEntry};
 use presenter_core::{
-    judge_display, AndroidStageDisplay, AndroidStageDisplayId, DisplayReading, DisplayVerdict,
-    LauncherReading, StageClientSnapshot,
+    judge_display, wants_video, AndroidStageDisplay, AndroidStageDisplayId, DisplayReading,
+    DisplayVerdict, LauncherReading, StageClientSnapshot,
 };
+
+mod links;
 
 /// The machine identity file mediabox writes on the boxes it sets up
 /// (contract §2). Elsewhere it is absent and `machine` is left out (§7).
@@ -43,33 +46,9 @@ static RUN_ID: LazyLock<String> = LazyLock::new(|| Uuid::new_v4().to_string());
 /// polled route must not WARN about a bad file on every read.
 static MACHINE: OnceCell<Option<Machine>> = OnceCell::const_new();
 
-/// Failed reads of the Android rows in a row: dcontroller polls this route
-/// every round, so a broken database is said on the 1st failure and every
-/// power of two (`.claude/rules/log-flood-backoff.md`), then once when it
-/// reads again.
+/// Failed reads of the Settings rows in a row: dcontroller polls this route
+/// every round, so a broken database must not say it on every read.
 static READ_FAILURES: FailureStreak = FailureStreak::new();
-
-/// Consecutive failed reads of one source, behind a power-of-two log gate.
-struct FailureStreak(AtomicU32);
-
-impl FailureStreak {
-    const fn new() -> Self {
-        Self(AtomicU32::new(0))
-    }
-
-    /// Count one more failure: `Some(streak)` when this one is to be said
-    /// (the 1st and every power of two, ~log2(N)+1 lines for N).
-    fn failed(&self) -> Option<u32> {
-        let streak = self.0.fetch_add(1, Ordering::Relaxed).saturating_add(1);
-        streak.is_power_of_two().then_some(streak)
-    }
-
-    /// A good read: `Some(failures)` when it ends a streak.
-    fn recovered(&self) -> Option<u32> {
-        let failed = self.0.swap(0, Ordering::Relaxed);
-        (failed > 0).then_some(failed)
-    }
-}
 
 /// The contract's wire is snake_case (`run_id`, `latency_ms`), unlike our camelCase API.
 #[derive(Debug, Serialize)]
@@ -86,6 +65,7 @@ pub(crate) struct RigStatus {
     health: &'static str,
     problems: Vec<String>,
     stage_displays: BTreeMap<String, StageDisplayStatus>,
+    links: Vec<links::RigLink>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -129,10 +109,12 @@ pub(crate) struct LauncherStatus {
 
 #[instrument(skip_all)]
 pub(super) async fn rig_status(State(state): State<AppState>) -> Result<Json<RigStatus>, AppError> {
-    let displays = read_displays(&state).await?;
+    let now = Utc::now();
+    let (displays, sources) = read_rows(&state).await?;
     let statuses = state.android_stage_status_snapshot().await;
     let connections = state.stage_connections_snapshot().await;
     let selected = state.stage_layout_code().await;
+    let watched = connections.iter().any(|page| wants_video(page, now));
     Ok(Json(RigStatus {
         app: "presenter",
         version: VERSION,
@@ -143,24 +125,29 @@ pub(super) async fn rig_status(State(state): State<AppState>) -> Result<Json<Rig
         switchable: false,
         health: "ok",
         problems: Vec::new(),
-        stage_displays: stage_displays(displays, &statuses, &connections, &selected, Utc::now()),
+        stage_displays: stage_displays(displays, &statuses, &connections, &selected, now),
+        links: links::ndi_links(&sources, watched),
     }))
 }
 
-async fn read_displays(state: &AppState) -> Result<Vec<AndroidStageDisplay>, AppError> {
-    match state.list_android_stage_displays().await {
-        Ok(displays) => {
+/// The stage TVs and the NDI sources of Settings.
+async fn read_rows(
+    state: &AppState,
+) -> Result<(Vec<AndroidStageDisplay>, Vec<VideoSourceStatusEntry>), AppError> {
+    let read = async {
+        let displays = state.list_android_stage_displays().await?;
+        anyhow::Ok((displays, state.video_source_status().await?.sources))
+    };
+    match read.await {
+        Ok(rows) => {
             if let Some(failed) = READ_FAILURES.recovered() {
-                info!(
-                    failed,
-                    "rig status: the android stage displays read again (#1092)"
-                );
+                info!(failed, "rig status: the Settings rows read again (#1092)");
             }
-            Ok(displays)
+            Ok(rows)
         }
         Err(err) => {
             if let Some(streak) = READ_FAILURES.failed() {
-                warn!(%err, streak, "rig status: reading the android stage displays failed (#1092)");
+                warn!(%err, streak, "rig status: reading the Settings rows failed (#1092)");
             }
             Err(err.into())
         }
@@ -292,7 +279,7 @@ mod tests {
     use serde_json::Value;
     use tower::ServiceExt;
 
-    async fn read_status(state: &AppState) -> Value {
+    pub(super) async fn read_status(state: &AppState) -> Value {
         let response = build_router(state.clone())
             .oneshot(Request::get("/api/status").body(Body::empty()).unwrap())
             .await
@@ -482,17 +469,6 @@ mod tests {
         assert_eq!(tv["health"], "bad");
         assert_eq!(tv["video"]["flowing"], false);
         assert_eq!(tv["problems"][0], "posledný snímok videa pred 9 s");
-    }
-
-    #[test]
-    fn a_failing_read_is_said_on_the_first_failure_and_every_power_of_two() {
-        let streak = FailureStreak::new();
-        assert_eq!(streak.recovered(), None, "no streak, nothing to end");
-        let said: Vec<u32> = (0..17).filter_map(|_| streak.failed()).collect();
-        assert_eq!(said, vec![1, 2, 4, 8, 16]);
-        assert_eq!(streak.recovered(), Some(17));
-        assert_eq!(streak.recovered(), None, "said once");
-        assert_eq!(streak.failed(), Some(1), "a new streak starts over");
     }
 
     #[test]

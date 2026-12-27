@@ -86,6 +86,7 @@ mod bible_remote;
 mod companion;
 pub mod config;
 mod drive;
+mod failure_streak;
 pub mod https;
 mod listen;
 mod live;
