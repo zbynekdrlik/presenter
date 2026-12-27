@@ -1,7 +1,13 @@
 use leptos::prelude::*;
+use presenter_api::stage::{
+    InLayout, ReadBroadcastLive, ReadConnections, ReadLayout, ReadLayouts, ReadSnapshot,
+    ReadTextMode,
+};
+use presenter_api::timers::ReadTimers;
 use wasm_bindgen::closure::Closure;
 use wasm_bindgen::JsCast;
 
+use crate::api::call::call;
 use crate::components::catalog_resizer::{CatalogResizer, LibraryResizer};
 use crate::components::header::Header;
 use crate::components::library_list::LibraryList;
@@ -27,6 +33,7 @@ use crate::pages::settings::SettingsPage;
 use crate::state::arrow_step::arrow_target;
 use crate::state::global_keys::{global_key, GlobalKey, KeyScope};
 use crate::state::operator::OperatorState;
+use crate::state::show_slide::show_slide;
 use crate::state::{song_load, AppContext};
 use crate::ws;
 
@@ -220,7 +227,7 @@ fn load_initial_data(ctx: AppContext) {
     // Stage snapshot
     let stage_snapshot = ctx.stage_snapshot;
     leptos::task::spawn_local(async move {
-        if let Ok(snap) = crate::api::stage::get_snapshot().await {
+        if let Ok(snap) = call(ReadSnapshot, (), InLayout::default()).await {
             stage_snapshot.set(Some(snap));
         }
     });
@@ -229,7 +236,7 @@ fn load_initial_data(ctx: AppContext) {
     // Timers
     let timers = ctx.timers;
     leptos::task::spawn_local(async move {
-        if let Ok(t) = crate::api::timers::get_timers().await {
+        if let Ok(t) = call(ReadTimers, (), ()).await {
             timers.set(Some(t));
         }
     });
@@ -238,10 +245,10 @@ fn load_initial_data(ctx: AppContext) {
     let layouts = ctx.stage_layouts;
     let layout_code = ctx.stage_layout_code;
     leptos::task::spawn_local(async move {
-        if let Ok(ls) = crate::api::stage::get_layouts().await {
+        if let Ok(ls) = call(ReadLayouts, (), ()).await {
             layouts.set(ls);
         }
-        if let Ok(resp) = crate::api::stage::get_layout().await {
+        if let Ok(resp) = call(ReadLayout, (), ()).await {
             layout_code.set(resp.code);
         }
     });
@@ -249,7 +256,7 @@ fn load_initial_data(ctx: AppContext) {
     // #799: API layouts' text mode (original / translation / both)
     let text_mode = ctx.stage_text_mode;
     leptos::task::spawn_local(async move {
-        if let Ok(resp) = crate::api::stage::get_text_mode().await {
+        if let Ok(resp) = call(ReadTextMode, (), ()).await {
             text_mode.set(resp.mode);
         }
     });
@@ -265,7 +272,7 @@ fn load_initial_data(ctx: AppContext) {
     // Broadcast live
     let broadcast_live = ctx.broadcast_live;
     leptos::task::spawn_local(async move {
-        if let Ok(resp) = crate::api::stage::get_broadcast_live().await {
+        if let Ok(resp) = call(ReadBroadcastLive, (), ()).await {
             broadcast_live.set(resp.enabled);
         }
     });
@@ -276,7 +283,7 @@ fn setup_stage_monitor(ctx: AppContext) {
 
     // Initial fetch
     leptos::task::spawn_local(async move {
-        if let Ok(conns) = crate::api::stage::get_connections().await {
+        if let Ok(conns) = call(ReadConnections, (), ()).await {
             connections.set(conns);
         }
     });
@@ -286,7 +293,7 @@ fn setup_stage_monitor(ctx: AppContext) {
     let interval = Closure::<dyn Fn()>::new(move || {
         let connections = connections;
         leptos::task::spawn_local(async move {
-            if let Ok(conns) = crate::api::stage::get_connections().await {
+            if let Ok(conns) = call(ReadConnections, (), ()).await {
                 connections.set(conns);
             }
         });
@@ -430,13 +437,9 @@ fn setup_popstate_listener(ctx: AppContext, op: OperatorState) {
 }
 
 fn navigate_slides(ctx: AppContext, forward: bool) {
-    let pres = ctx.selected_presentation.get_untracked();
-    let playlist_id = ctx.catalog.playlist_id();
-    // #496: keep targeting the same playlist occurrence as the operator
-    // advances slides within the selected song (None outside a playlist).
-    let entry_index = ctx.selected_entry_index.get_untracked();
-
-    let Some(presentation) = pres else { return };
+    let Some(presentation) = ctx.selected_presentation.get_untracked() else {
+        return;
+    };
     let slides = &presentation.slides;
     let pres_id = presentation.id;
     let slide_ids: Vec<_> = slides.iter().map(|slide| slide.id).collect();
@@ -449,15 +452,6 @@ fn navigate_slides(ctx: AppContext, forward: bool) {
         let slide_id = slide_ids[idx];
         let next_slide_id = slide_ids.get(idx + 1).copied();
 
-        leptos::task::spawn_local(async move {
-            let _ = crate::api::stage::update_state(&crate::api::stage::StageStateRequest {
-                presentation_id: pres_id,
-                current_slide_id: slide_id,
-                next_slide_id,
-                playlist_id,
-                entry_index,
-            })
-            .await;
-        });
+        leptos::task::spawn_local(show_slide(ctx, pres_id, slide_id, next_slide_id));
     }
 }

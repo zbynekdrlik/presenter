@@ -4,7 +4,8 @@ mod ai_env;
 mod ai_health;
 mod ai_spend;
 mod ai_tips;
-mod api_stage;
+#[cfg(test)]
+mod asked;
 mod bible;
 mod client;
 mod contract;
@@ -18,7 +19,7 @@ mod listen_ws;
 pub mod network_mode;
 mod request_log;
 mod rig_status;
-pub(crate) mod stage;
+mod stage;
 mod stage_shell;
 mod stream;
 mod stream_assets;
@@ -46,7 +47,6 @@ use axum::{
 };
 use std::net::SocketAddr;
 use tracing::instrument;
-use uuid::Uuid;
 // Feature modules host their own request/DTO types
 
 pub fn build_router(state: AppState) -> Router {
@@ -54,6 +54,8 @@ pub fn build_router(state: AppState) -> Router {
         .route("/", get(ui_routes::home))
         .merge(library::routes())
         .merge(bible::routes())
+        .merge(stage::routes())
+        .merge(timers::routes())
         .merge(ai_tips::routes())
         // WASM UI is the default operator interface
         .route("/ui/operator", get(wasm_ui::wasm_ui_shell))
@@ -85,34 +87,12 @@ pub fn build_router(state: AppState) -> Router {
             get(|| async { axum::response::Redirect::permanent("/ui/operator/bible") }),
         )
         .route("/overlays/timer", get(ui_routes::timer_overlay_redirect))
-        .route("/stage-displays", get(stage::list_stage_displays))
-        .route(
-            "/stage/layout",
-            get(stage::get_stage_layout).post(stage::set_stage_layout),
-        )
-        .route("/stage/connections", get(stage::list_stage_connections))
         .route("/stage", get(stage_shell::stage_shell))
         // Stream-graphics OBS output page (#709). `/stream/api/*` (#707) and
         // `/stream/assets/*` (#708) are deeper static prefixes and take
         // precedence over this `{slug}` param; `api`/`assets` are reserved slugs.
         .route("/stream/{slug}", get(stream_page::stream_page))
-        .route(
-            "/stage/snapshot",
-            get(stage::stage_display_selected_snapshot_json),
-        )
-        .route("/stage/state", post(stage::update_stage_state))
-        .route("/stage/clear", post(stage::clear_stage_state))
-        .route(
-            "/stage/broadcast-live",
-            get(stage::get_broadcast_live).patch(stage::set_broadcast_live),
-        )
-        .route("/api/stage", put(api_stage::update_api_stage))
         .route("/api/status", get(rig_status::rig_status))
-        // #799: which lyric text(s) the API layouts show (original/translation/both).
-        .route(
-            "/stage/text-mode",
-            get(api_stage::get_stage_text_mode).put(api_stage::set_stage_text_mode),
-        )
         .route(
             "/integrations/resolume/hosts",
             get(integrations::resolume::list_resolume_hosts)
@@ -252,8 +232,6 @@ pub fn build_router(state: AppState) -> Router {
             get(sync::get_sync_presentation),
         )
         .route("/integrations/sync/status", get(sync::get_sync_status))
-        .route("/timers/overview", get(timers::get_timers_overview))
-        .route("/timers/command", post(timers::execute_timer_command))
         .route("/live/ws", get(live_websocket))
         .route(
             "/settings/features",
@@ -618,11 +596,6 @@ impl IntoResponse for AppError {
         }
         resp
     }
-}
-
-fn parse_uuid(field: &str, value: &str) -> Result<Uuid, AppError> {
-    Uuid::parse_str(value)
-        .map_err(|_| AppError::bad_request_message(format!("{field} must be a valid UUID")))
 }
 
 #[cfg(test)]

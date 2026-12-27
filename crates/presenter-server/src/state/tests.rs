@@ -3,6 +3,7 @@ use super::stage::{
 };
 use super::*;
 use crate::live::LiveEvent;
+use presenter_api::stage::Texts;
 use presenter_core::{
     bible::BibleIngestionBatch, AbleSetSettingsDraft, BiblePassage, BibleReference,
     BibleSlideOutput, BibleTranslation, Library, LibraryId, Presentation, PresentationId, Slide,
@@ -1018,16 +1019,13 @@ async fn api_input_does_not_leak_when_layout_is_worship() {
 
     let mut rx = state.live_hub().subscribe();
 
-    let api_state = ApiStageState {
+    let api_state = Texts {
         current_text: "test main".to_string(),
         current_group: "test group".to_string(),
         current_song: "test song".to_string(),
         ..Default::default()
     };
-    state
-        .update_api_stage(api_state)
-        .await
-        .expect("update_api_stage");
+    state.show_texts(api_state).await;
 
     // Drain any non-Stage events for a short window. Assert no
     // LiveEvent::Stage arrives within the timeout — that's the no-leak invariant.
@@ -1066,14 +1064,11 @@ async fn api_input_publishes_when_layout_is_api() {
     // from set_stage_layout_code.
     let mut rx = state.live_hub().subscribe();
 
-    let api_state = ApiStageState {
+    let api_state = Texts {
         current_text: "live api content".to_string(),
         ..Default::default()
     };
-    state
-        .update_api_stage(api_state)
-        .await
-        .expect("update_api_stage");
+    state.show_texts(api_state).await;
 
     let stage_event = async {
         loop {
@@ -1109,12 +1104,11 @@ async fn switching_to_api_publishes_stored_api_state() {
     // Pre-store API content while not in api layout (the gate prevents
     // an event from publishing here).
     state
-        .update_api_stage(ApiStageState {
+        .show_texts(Texts {
             current_text: "stored content".to_string(),
             ..Default::default()
         })
-        .await
-        .expect("update_api_stage");
+        .await;
 
     // Subscribe AFTER the pre-store, BEFORE the switch.
     let mut rx = state.live_hub().subscribe();

@@ -11,6 +11,7 @@ use std::rc::Rc;
 
 use leptos::prelude::*;
 use presenter_api::bible::wall::{ReadBroadcast, ReadShownSlide, ReadSuggestions, ReadTips};
+use presenter_api::stage::{InLayout, ReadLayout, ReadSnapshot, ReadTextMode};
 use presenter_core::LiveEvent;
 
 use crate::api::call::call;
@@ -161,12 +162,12 @@ fn resync(ctx: AppContext, gens: SyncGenerations, reconnected: bool) {
                 ctx.transcription_demand.set(demand);
             }
         }
-        if let Ok(resp) = crate::api::stage::get_layout().await {
+        if let Ok(resp) = call(ReadLayout, (), ()).await {
             if gens.layout.get() == layout_at {
                 ctx.stage_layout_code.set(resp.code);
             }
         }
-        if let Ok(snapshot) = crate::api::stage::get_snapshot().await {
+        if let Ok(snapshot) = call(ReadSnapshot, (), InLayout::default()).await {
             if gens.stage.get() == stage_at {
                 // A missed song is a stage change for Follow; the page's first
                 // read is not (`seed_follow_stage` only remembers the song).
@@ -177,7 +178,7 @@ fn resync(ctx: AppContext, gens: SyncGenerations, reconnected: bool) {
             }
         }
         ctx.catalog.read_again().await;
-        if let Ok(resp) = crate::api::stage::get_text_mode().await {
+        if let Ok(resp) = call(ReadTextMode, (), ()).await {
             if gens.text_mode.get() == text_mode_at {
                 ctx.stage_text_mode.set(resp.mode);
             }

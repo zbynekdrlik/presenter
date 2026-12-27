@@ -1,9 +1,10 @@
 use leptos::prelude::*;
+use presenter_api::stage::{InLayout, ReadBroadcastLive, ReadSnapshot};
 use presenter_core::LiveEvent;
 use std::rc::Rc;
 use wasm_bindgen::prelude::*;
 
-use crate::api;
+use crate::api::call::call;
 use crate::components::stage::camera_crew::CameraCrew;
 use crate::state::stage::StageContext;
 use crate::ws::stage::{self, StageWsState};
@@ -48,10 +49,10 @@ pub fn CameraPage() -> impl IntoView {
     {
         let ctx = ctx.clone();
         leptos::task::spawn_local(async move {
-            if let Ok(snapshot) = api::stage::get_snapshot_for(CAMERA_LAYOUT).await {
+            if let Ok(snapshot) = call(ReadSnapshot, (), InLayout::of(CAMERA_LAYOUT)).await {
                 ctx.snapshot.set(Some(snapshot));
             }
-            if let Ok(broadcast) = api::stage::get_broadcast_live().await {
+            if let Ok(broadcast) = call(ReadBroadcastLive, (), ()).await {
                 ctx.broadcast_live.set(broadcast.enabled);
             }
         });

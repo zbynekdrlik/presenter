@@ -1,5 +1,6 @@
 use leptos::prelude::*;
 use presenter_api::bible::wall::ReadShownSlide;
+use presenter_api::stage::{InLayout, ReadBroadcastLive, ReadLayout, ReadSnapshot};
 use std::rc::Rc;
 use wasm_bindgen::prelude::*;
 
@@ -318,18 +319,18 @@ pub fn StagePage() -> impl IntoView {
 fn resync_stage_state(ctx: StageContext, generation: StageSyncGeneration) {
     leptos::task::spawn_local(async move {
         let before = generation.current();
-        if let Ok(layout_resp) = api::stage::get_layout().await {
+        if let Ok(layout_resp) = call(ReadLayout, (), ()).await {
             if generation.current() == before {
                 apply_layout_code(&ctx, &layout_resp.code);
             }
         }
         let before = generation.current();
-        if let Ok(snapshot) = api::stage::get_snapshot().await {
+        if let Ok(snapshot) = call(ReadSnapshot, (), InLayout::default()).await {
             if generation.current() == before {
                 apply_stage_snapshot(&ctx, snapshot);
             }
         }
-        if let Ok(broadcast) = api::stage::get_broadcast_live().await {
+        if let Ok(broadcast) = call(ReadBroadcastLive, (), ()).await {
             ctx.broadcast_live.set(broadcast.enabled);
         }
         if let Ok(output) = call(ReadShownSlide, (), ()).await {

@@ -23,6 +23,8 @@
 use gloo_timers::callback::Timeout;
 use leptos::prelude::*;
 use presenter_api::bible::wall::ReadShownSlide;
+use presenter_api::stage::{InLayout, ReadSnapshot};
+use presenter_api::timers::ReadTimers;
 use presenter_core::{
     ActiveNameplate, BibleSlideOutput, SceneKind, StageDisplaySnapshot, StreamElementProps,
     StreamOutputDef, StreamSceneDef, StreamShowState,
@@ -576,7 +578,7 @@ fn show_def(
 /// Fetch the current timers overview and stamp it with the receipt time.
 fn spawn_refetch_timers(timers: RwSignal<Option<TimersReceipt>>) {
     leptos::task::spawn_local(async move {
-        if let Ok(overview) = api::timers::get_timers().await {
+        if let Ok(overview) = call(ReadTimers, (), ()).await {
             timers.set(Some(TimersReceipt {
                 overview,
                 received_at_ms: js_sys::Date::now(),
@@ -591,7 +593,7 @@ fn spawn_refetch_timers(timers: RwSignal<Option<TimersReceipt>>) {
 /// scene is used with.
 fn spawn_refetch_stage(stage: RwSignal<Option<StageDisplaySnapshot>>) {
     leptos::task::spawn_local(async move {
-        if let Ok(snapshot) = api::stage::get_snapshot().await {
+        if let Ok(snapshot) = call(ReadSnapshot, (), InLayout::default()).await {
             stage.set(Some(snapshot));
         }
     });

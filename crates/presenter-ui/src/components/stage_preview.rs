@@ -2,6 +2,7 @@ use crate::api::call::call;
 use crate::state::{save_baseline_to_storage, AppContext};
 use leptos::prelude::*;
 use presenter_api::bible::wall::{ClearWall, TapAsk};
+use presenter_api::stage::ClearStage;
 
 /// Where a copy of the stage preview is mounted (#875 H2). Exactly one copy is
 /// mounted at a time: on a phone the header row (`Phone`); on a desktop the
@@ -102,21 +103,21 @@ pub fn StagePreview(place: PreviewPlace) -> impl IntoView {
         }
     };
 
-    let on_clear = {
-        let stage_snapshot = ctx.stage_snapshot;
-        let active_bible_broadcast = ctx.active_bible_broadcast;
-        let toast_message = ctx.toast_message;
-        let toast_variant = ctx.toast_variant;
-        move |_| {
-            leptos::task::spawn_local(async move {
-                let _ = crate::api::stage::clear().await;
-                let _ = call(ClearWall, (), TapAsk::default()).await;
-                stage_snapshot.set(None);
-                active_bible_broadcast.set(None);
-                toast_variant.set("info".to_string());
-                toast_message.set(Some("Stena vymazaná".to_string()));
-            });
-        }
+    let on_clear = move |_| {
+        leptos::task::spawn_local(async move {
+            let song = call(ClearStage, (), ()).await;
+            if song.is_ok() {
+                ctx.stage_snapshot.set(None);
+            }
+            let verse = call(ClearWall, (), TapAsk::default()).await;
+            if verse.is_ok() {
+                ctx.active_bible_broadcast.set(None);
+            }
+            match song.and(verse.map(drop)) {
+                Ok(()) => ctx.show_toast("Stena vymazaná", "info"),
+                Err(err) => ctx.show_toast(&format!("Stena sa nevymazala: {err}"), "error"),
+            }
+        });
     };
 
     let on_ableset_enable = move |_| {

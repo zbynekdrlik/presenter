@@ -1,34 +1,38 @@
-use axum::{extract::State, Json};
-use serde_json::Value;
+//! The countdown to the start and the preacher's time: `presenter_api::timers`.
+
+use axum::extract::State;
+use axum::Router;
+use presenter_api::timers::{CommandTimers, ReadTimers};
+use presenter_core::timer::TimerError;
+use presenter_core::TimersOverview;
 use tracing::instrument;
 
+use super::contract::{Call, Serve};
 use super::AppError;
 use crate::state::AppState;
-use anyhow::Error as AnyhowError;
-use presenter_core::TimersOverview;
 
-#[instrument(skip_all)]
-pub(super) async fn get_timers_overview(
-    State(state): State<AppState>,
-) -> Result<Json<TimersOverview>, AppError> {
-    let overview = state.timers_overview().await?;
-    Ok(Json(overview))
+pub(super) fn routes() -> Router<AppState> {
+    Router::new()
+        .serve(ReadTimers, timers)
+        .serve(CommandTimers, command)
 }
 
 #[instrument(skip_all)]
-pub(super) async fn execute_timer_command(
+async fn timers(
     State(state): State<AppState>,
-    Json(payload): Json<Value>,
-) -> Result<Json<TimersOverview>, AppError> {
-    let command: presenter_core::TimerCommand =
-        serde_json::from_value(payload).map_err(AnyhowError::new)?;
-    match state.execute_timer_command(command).await {
-        Ok(overview) => Ok(Json(overview)),
-        Err(err) => {
-            if let Some(timer_err) = err.downcast_ref::<presenter_core::timer::TimerError>() {
-                return Err(AppError::bad_request_message(timer_err.to_string()));
-            }
-            Err(err.into())
-        }
-    }
+    _: Call<ReadTimers>,
+) -> Result<TimersOverview, AppError> {
+    Ok(state.timers_overview().await?)
+}
+
+#[instrument(skip_all)]
+async fn command(
+    State(state): State<AppState>,
+    call: Call<CommandTimers>,
+) -> Result<TimersOverview, AppError> {
+    let done = state.execute_timer_command(call.ask).await;
+    done.map_err(|err| match err.downcast_ref::<TimerError>() {
+        Some(refusal) => AppError::bad_request_message(refusal.to_string()),
+        None => err.into(),
+    })
 }

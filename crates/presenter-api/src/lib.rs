@@ -9,6 +9,8 @@
 pub mod bible;
 mod endpoint;
 pub mod library;
+pub mod stage;
 pub mod study;
+pub mod timers;
 
 pub use endpoint::{address, Endpoint, Method, OneFile, Refusal, Wire};

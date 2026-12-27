@@ -4,8 +4,10 @@
 //! "Prepnúť" posts `/stage/layout`.
 
 use leptos::prelude::*;
+use presenter_api::stage::{Code, SelectLayout};
 use wasm_bindgen::JsCast;
 
+use crate::api::call::call;
 use crate::state::AppContext;
 
 #[component]
@@ -19,11 +21,10 @@ pub fn StageLayoutSelect(#[prop(optional)] confirm: bool) -> impl IntoView {
         let previous = current.get_untracked();
         current.set(code.clone());
         leptos::task::spawn_local(async move {
-            if crate::api::stage::set_layout(&code).await.is_err() {
-                // The server never took it: don't claim a layout the displays
-                // are not showing.
-                leptos::logging::warn!("failed to set stage layout {code}");
+            if let Err(err) = call(SelectLayout, (), Code { code }).await {
+                // The displays still show the one before.
                 current.set(previous);
+                ctx.show_toast(&format!("Rozloženie sa neprepnulo: {err}"), "error");
             }
         });
     };

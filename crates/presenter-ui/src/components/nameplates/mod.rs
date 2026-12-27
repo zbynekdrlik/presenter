@@ -23,6 +23,7 @@ mod saving;
 use std::collections::HashMap;
 
 use leptos::prelude::*;
+use presenter_api::stage::{InLayout, ReadSnapshot};
 use presenter_core::{
     ActiveNameplate, LiveEvent, Nameplate, StageDisplaySnapshot, StreamElementProps,
     StreamOutputDef,
@@ -30,6 +31,8 @@ use presenter_core::{
 use save_control::SaveControl;
 pub use saving::PlateSave;
 use serde::Serialize;
+
+use crate::api::call::call;
 
 // ---- Client write DTOs (camelCase, mirroring router/stream_nameplates.rs) --
 
@@ -284,7 +287,7 @@ impl NameplateStore {
     /// snapshot — the one the server resolves the song plate from (#956).
     pub fn reload_song(self) {
         leptos::task::spawn_local(async move {
-            if let Ok(snapshot) = crate::api::stage::get_snapshot_for(SONG_PLATE_LAYOUT).await {
+            if let Ok(snapshot) = call(ReadSnapshot, (), InLayout::of(SONG_PLATE_LAYOUT)).await {
                 self.song.set(song_texts(&snapshot));
             }
         });

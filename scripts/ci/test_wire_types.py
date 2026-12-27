@@ -25,17 +25,17 @@ WAITING = {
     *(
         f"{ROUTER}/{name}.rs"
         for name in """
-        ai ai_spend api_stage features integrations/ableset integrations/android_stage
+        ai ai_spend features integrations/ableset integrations/android_stage
         integrations/audit integrations/ndi integrations/ndi_whep integrations/osc
         integrations/resolume integrations/resolume_push_audit integrations/video_source
         interpreter_tips listen listen_guest network_mode rig_status rig_status/links
-        rig_status/walls stage stream stream_nameplates stream_playback stream_presets ui_usage
+        rig_status/walls stream stream_nameplates stream_playback stream_presets ui_usage
         """.split()
     ),
     *(
         f"{PAGES}/{name}.rs"
         for name in """
-        ai guest listen mod ndi network settings stage
+        ai guest listen mod ndi network settings
         """.split()
     ),
 }

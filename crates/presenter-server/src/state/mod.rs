@@ -28,9 +28,8 @@ pub(crate) mod ableset;
 #[cfg(test)]
 mod ableset_integration_tests;
 mod ableset_mismatch;
-mod api_stage;
-pub(crate) use api_stage::ApiStageState;
 mod ai_tips;
+mod api_stage;
 mod background_tasks;
 pub(crate) mod bible;
 mod bible_archive;
@@ -211,7 +210,7 @@ pub struct AppState {
     /// `Arc` so every `AppState` clone shares ONE record.
     ai_call_health: Arc<crate::ai::last_error::AiCallHealth>,
     ndi_manager: Option<ndi_control::NdiManagerHandle>,
-    api_stage: Arc<RwLock<ApiStageState>>,
+    api_stage: Arc<RwLock<presenter_api::stage::Texts>>,
     pub local_public_ip: Arc<Option<String>>,
     /// Cloudflare Realtime TURN minting (#502). Disabled (no-op) when the
     /// `PRESENTER_TURN_KEY_*` env vars are unset — on-LAN WebRTC is unaffected.
@@ -414,7 +413,7 @@ impl AppState {
             )),
             ai_call_health: Arc::new(crate::ai::last_error::AiCallHealth::default()),
             ndi_manager,
-            api_stage: Arc::new(RwLock::new(ApiStageState::default())),
+            api_stage: Arc::new(RwLock::default()),
             local_public_ip,
             turn: TurnService::from_env(),
             access_identity: Arc::new(AccessIdentity::unconfigured()),

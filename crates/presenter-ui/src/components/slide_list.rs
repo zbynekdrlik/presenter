@@ -7,10 +7,10 @@ use presenter_api::library::slides::{
 use presenter_core::{resolve_sequence, PresentationId, ResolvedSlide, Slide, SlideId};
 use wasm_bindgen::JsCast;
 
-use crate::api;
 use crate::api::call::call;
 use crate::api::ApiError;
 use crate::state::operator::{OperatorState, SaveStatus};
+use crate::state::show_slide::show_slide;
 use crate::state::AppContext;
 use crate::utils::color::group_pill_style;
 
@@ -84,20 +84,10 @@ pub fn SlideList() -> impl IntoView {
     setup_paste_chooser_clear_on_live(ctx, op);
 
     let trigger_slide = move |song: PresentationId, slide: SlideId, next: Option<SlideId>| {
-        let playlist_id = ctx.catalog.playlist_id();
-        // #496: send the selected playlist-entry index so the server marks the
-        // triggered occurrence of a repeated song active (None outside a playlist).
-        let entry_index = ctx.selected_entry_index.get_untracked();
         op.triggering_slide_id.set(Some(slide));
+        let shown = show_slide(ctx, song, slide, next);
         leptos::task::spawn_local(async move {
-            let _ = api::stage::update_state(&api::stage::StageStateRequest {
-                presentation_id: song,
-                current_slide_id: slide,
-                next_slide_id: next,
-                playlist_id,
-                entry_index,
-            })
-            .await;
+            shown.await;
             op.triggering_slide_id.set(None);
         });
     };

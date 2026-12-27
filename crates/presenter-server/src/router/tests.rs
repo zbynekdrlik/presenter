@@ -10,7 +10,6 @@ use serde::Deserialize;
 use serde_json::json;
 use tower::ServiceExt;
 // Bring types from feature modules and core used only in tests
-use crate::router::stage::StageLayoutResponse;
 use crate::tracing_capture::{quoted, Capture};
 use presenter_api::library::playlists::PlaylistEdit;
 use presenter_api::library::songs::{AddedSong, Song};
@@ -1535,7 +1534,7 @@ async fn stage_layout_endpoint_reports_and_sets_layout() {
     let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
         .await
         .unwrap();
-    let mut payload: StageLayoutResponse = serde_json::from_slice(&bytes).unwrap();
+    let mut payload: presenter_api::stage::Selected = serde_json::from_slice(&bytes).unwrap();
     assert_eq!(payload.code, DEFAULT_STAGE_LAYOUT_CODE);
 
     let response = app
@@ -1690,7 +1689,7 @@ async fn stage_state_rejects_invalid_uuids() {
         .await
         .unwrap();
 
-    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
     let body = axum::body::to_bytes(response.into_body(), usize::MAX)
         .await
         .unwrap();

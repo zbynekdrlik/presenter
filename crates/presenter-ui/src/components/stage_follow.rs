@@ -22,6 +22,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use leptos::prelude::*;
 use presenter_api::library::songs::ReadSong;
+use presenter_api::stage::{InLayout, ReadSnapshot};
 use presenter_core::{
     is_api_stage_layout, AbleSetStatusSnapshot, LibraryId, PresentationId, StageDisplaySnapshot,
 };
@@ -117,7 +118,7 @@ pub(crate) fn arrow_stage(ctx: AppContext) -> StageSlide {
 pub(crate) fn seed_follow_stage(ctx: AppContext) {
     leptos::task::spawn_local(async move {
         let layout = crate::pages::stage_events::CAMERA_CREW_LAYOUT;
-        if let Ok(snapshot) = crate::api::stage::get_snapshot_for(layout).await {
+        if let Ok(snapshot) = call(ReadSnapshot, (), InLayout::of(layout)).await {
             if ctx.follow_stage.with_value(Option::is_none) {
                 remember_stage(ctx, &snapshot);
             }
