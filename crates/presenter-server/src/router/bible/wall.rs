@@ -5,13 +5,14 @@ use anyhow::Context;
 use axum::extract::State;
 use axum::Router;
 use chrono::Utc;
+use presenter_api::bible::console::BibleSlide;
 use presenter_api::bible::wall::{
     ClearWall, ReadBroadcast, ReadShownSlide, ReadShownToday, ReadSuggestions, ReadWall,
     ShowPreparedSlide, ShowSlide, ShowVerse, ShownPrepared, ShownSlide, ShownVerse, TapAsk,
 };
 use presenter_core::bible::wall_tap::{TapAnswer, WallState};
 use presenter_core::listen::detect::suggestions::SuggestionDto;
-use presenter_core::{BibleBroadcast, BiblePresentationSlide, BibleReference, BibleSlideOutput};
+use presenter_core::{BibleBroadcast, BibleReference, BibleSlideOutput};
 use tracing::instrument;
 
 use super::super::client::ClientIp;
@@ -140,20 +141,18 @@ async fn show_prepared_slide(
     Call { at, ask }: Call<ShowPreparedSlide>,
 ) -> Result<ShownPrepared, AppError> {
     let (presentation, slide) = at;
-    let presentation = state
-        .bible_presentation_detail(presentation)
-        .await?
-        .ok_or_else(|| AppError::not_found("Presentation not found"))?;
+    let presentation = state.preparation().presentations.find(presentation).await?;
+    let presentation = presentation.ok_or_else(|| AppError::not_found("Presentation not found"))?;
     let slides = &presentation.slides;
     let slide = slides
         .iter()
         .find(|one| one.id == slide)
         .ok_or_else(|| AppError::not_found("Slide not found in presentation"))?;
     let output = BibleSlideOutput::new(
-        slide.main.value(),
-        slide.main_reference.clone(),
-        slide.secondary.value(),
-        slide.secondary_reference.clone(),
+        slide.bible_main.as_str(),
+        slide.bible_main_reference.clone(),
+        slide.bible_translation.as_str(),
+        slide.bible_translation_reference.clone(),
         Utc::now(),
     );
     let place = place_of(slide);
@@ -198,8 +197,8 @@ fn shown(output: BibleSlideOutput) -> ShownSlide {
 }
 
 /// Which verses the slide holds, when it knows.
-fn place_of(slide: &BiblePresentationSlide) -> BibleSlideReferenceMetadata {
-    let Some(place) = &slide.metadata else {
+fn place_of(slide: &BibleSlide) -> BibleSlideReferenceMetadata {
+    let Some(place) = slide.metadata.as_ref().and_then(|all| all.bible.as_ref()) else {
         return BibleSlideReferenceMetadata::default();
     };
     let span = place.verse_span();

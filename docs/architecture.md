@@ -29,6 +29,7 @@ and access from outside need it.
 | `presenter-ai` | The AI provider: one call with its price, time and failure remembered, one question with one checked answer, whether the AI works | kit |
 | `presenter-scripture` | The Bible's text: the translations, their books, chapters and verses, the search, how each numbers its verses. The one place that knows the NLT is read over the internet | core, kit, persistence |
 | `presenter-study` | The study page: a chapter with what is marked in it, the original's words, places, people and things, bookmarks, what the AI writes, summaries of talks, the Bible read aloud. The server gives it a folder, the other hall, a key and the AI | core, api, kit, persistence, ai, scripture |
+| `presenter-sermons` | What is prepared for the wall before a service: a passage divided into slides, the preachers' sermons, the presentations with verses. The one place that writes them | core, api, kit, persistence, scripture |
 | `presenter-server` | The process: HTTP, live socket, state, integrations, the AI chat with its tools | all of the above |
 | `presenter-ui` | All pages, WebAssembly. Outside the workspace, with its own lock file and build (`scripts/build-ui.sh`) | core, api |
 

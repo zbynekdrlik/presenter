@@ -48,7 +48,7 @@ use presenter_api::live::{HearEvents, Listener};
 use presenter_api::pages::ReadNetwork;
 use presenter_api::picture::{ReadClock, ReportConnection, ReportPicture};
 use presenter_api::Endpoint;
-use presenter_study::Why;
+use presenter_kit::{Refusal, Why};
 use std::net::SocketAddr;
 use tracing::instrument;
 
@@ -380,12 +380,12 @@ impl AppError {
         Self::new(status, anyhow::anyhow!(err.to_string()))
     }
 
-    /// What the study does not do, in its own words (#1142).
-    fn by_study(refusal: &presenter_study::Refusal) -> Self {
+    /// What a part of the server does not do, in its own words (#1142).
+    fn refused(refusal: &Refusal) -> Self {
         let status = match refusal.why {
             Why::NotThere => StatusCode::NOT_FOUND,
             Why::Unfit => StatusCode::UNPROCESSABLE_ENTITY,
-            Why::Off => StatusCode::CONFLICT,
+            Why::Off | Why::Stale => StatusCode::CONFLICT,
             Why::Spent => StatusCode::TOO_MANY_REQUESTS,
             Why::Provider => StatusCode::BAD_GATEWAY,
             Why::Store => StatusCode::INTERNAL_SERVER_ERROR,
@@ -445,8 +445,8 @@ impl From<anyhow::Error> for AppError {
         if let Some(remote) = err.downcast_ref::<presenter_scripture::RemoteBibleError>() {
             return Self::remote_bible(remote);
         }
-        if let Some(refusal) = err.downcast_ref::<presenter_study::Refusal>() {
-            return Self::by_study(refusal);
+        if let Some(refusal) = err.downcast_ref::<Refusal>() {
+            return Self::refused(refusal);
         }
         match err.downcast_ref::<presenter_persistence::RepositoryError>() {
             Some(presenter_persistence::RepositoryError::NotFound(msg)) => Self::not_found(*msg),

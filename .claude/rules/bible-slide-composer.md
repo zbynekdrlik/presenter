@@ -1,11 +1,8 @@
 ---
 paths:
-  - "crates/presenter-server/src/state/slides/compose.rs"
-  - "crates/presenter-server/src/state/slides/tests.rs"
-  - "crates/presenter-server/src/state/slides/verse_split.rs"
-  - "crates/presenter-server/src/state/slides/repack.rs"
-  - "crates/presenter-server/src/state/slides/repack_tests.rs"
-  - "crates/presenter-server/src/state/bible_repack.rs"
+  - "crates/presenter-sermons/src/compose/**"
+  - "crates/presenter-sermons/src/passages.rs"
+  - "crates/presenter-sermons/src/presentations.rs"
   - "crates/presenter-ui/src/pages/bible_prepared.rs"
   - "crates/presenter-server/src/router/bible/resolve.rs"
   - "crates/presenter-ui/src/state/bible_grid.rs"
@@ -21,13 +18,12 @@ paths:
 
 ## Character limit = the LONGER text, in characters (#828)
 
-`compose_bible_slides` adds a verse to the current slide only if NEITHER the
+`compose_passage` (`presenter-sermons/src/compose/passage.rs`) adds a verse to the current slide only if NEITHER the
 main NOR the translation accumulator would exceed `character_limit`
 (`SlideDraft::would_exceed`). Count with `chars().count()`, never `.len()`:
 `.len()` is UTF-8 bytes, so every Slovak diacritic used to count twice and an
 English secondary line was never measured at all. The slide construction lives
-in `BibleSlideFrame::push_slide`; keep `compose_bible_slides` a thin loop (it
-sat at 115/120 lines before #828).
+in `Frame::push`; keep `compose_passage` a thin loop.
 
 ## Verses on one slide: ONE space, never a newline (#1039)
 
@@ -61,7 +57,7 @@ Owner, 2.12.2026 (reverses #434 "a lone oversized verse stays whole"): as many
 whole verses as fit go on a slide; a verse whose line does not fit on its own is
 split into the SMALLEST number of parts N (2, then 3, …) where every part fits —
 main AND translation into the same N, each part of both ≤ limit in `chars()`.
-One pure module, `state/slides/verse_split.rs` (`split_verse`), used by both
+One pure module, `compose/verse_split.rs` (`split_verse`), used by both
 composers; never a second splitter.
 
 - Part lines are `"{verse}{letter}. {text}"` — `16a. `, `16b. `, … (`part_letter`,
@@ -81,11 +77,11 @@ composers; never a second splitter.
   slide, packing continues after the last part. A translation with fewer words
   than parts gets empty lines; a main part with no word shows `…` (an empty main
   would drop the slide with its translation).
-- The console's "add to sermon" (`state/sermons/slides.rs::parts`) counts
+- The console's "add to sermon" (`sermons/slides.rs::parts`) counts
   the parts of a split verse once: a range starting inside the last passage merges
   into it. A card caption names its part (`Ján 3:4a`,
   `state::bible_grid::slide_verse_label`, from the `4a. ` line prefix).
-- The sermon outage fallback (`state/sermons/generate.rs::stored_verse_lines`)
+- The sermon outage fallback (`sermons/generate.rs::stored_verse_lines`)
   reads `16a. ` / `16b. ` lines back as ONE verse (parts joined with a space).
 
 The AI item composer (`VerseAccumulator::slide_texts`, main text only — AI slides
@@ -108,12 +104,11 @@ never over the limit; `data-over` is left for an edited or legacy slide).
 ## Which verses a slide's reference names (#1028)
 
 Owner, 2.12.2026: no end verse entered -> the reference names only the verse(s) ON the slide; an
-explicit start + end -> that passage's start-end. `ReferenceScope` (compose.rs) carries it:
+explicit start + end -> that passage's start-end. `Named` (`compose/passage.rs`) carries it:
 `/bible/resolve` WITHOUT `verseEnd` (the console's whole chapter, "neh 4") composes with
-`EachSlide` (`AppState::generate_bible_slides` -> `compose_bible_slides_scoped`):
-each slide's main AND secondary label is built from its own `draft.verses` (`4:14`, `4:1-2`,
-a split part `4:3a` via `SlideDraft::part`). Everything else (an explicit range, the AI tools,
-sermons, legacy paths) is `Passage`: the whole range on every slide (#292). The bug it fixes:
+`EachSlide` (`Passages::resolve`): each slide's main AND secondary label is built from its own `draft.verses` (`4:14`, `4:1-2`,
+a split part `4:3a` via `SlideDraft::part`). An explicit range is `Passage`: the whole range on
+every slide (#292); a sermon brings its own labels (`As`). The bug it fixes:
 SNV showed verse 14 of a chapter preview as "Nehemiáš 4:1-23 (ROH)" — since the #850 console
 (4bafbba3) a chapter loads with verse 1 and no end, while the old inputs mirrored the start verse
 into the end (#702), so a lone verse never carried a chapter label. The grid title
@@ -157,14 +152,12 @@ Pinned by `router/bible/resolve_reference_tests.rs` and the last two tests of
   push with the slide path. Driver-level tests reuse `tests::setup_bible_driver`
   and stay out of the over-long `resolume/tests.rs` (#487).
 
-## Caller labels: `compose_bible_slides_labelled` (#851 P2a)
+## A sermon's own labels: `Named::As` (#851 P2a)
 
-`compose_bible_slides` is a thin wrapper: it builds today's integer-range labels and calls
-`compose_bible_slides_labelled(main, secondary, passages, lookup, limit, SlideLabels { main,
-translation })`, which holds the whole #828 loop. A sermon's block passes its computed label
+One loop, `compose_passage`. A sermon's place passes its computed label
 ("Hebrejom 11:1a (SEB)") and the secondary book's plain-number label; the line format stays
 `"{verse}. {text}"` (the integer verse prefixes the verse, the label carries the letter). A new
-caller with its own labels calls the labelled form; never fork the loop. "(SEB)" comes from
+caller with its own labels passes them too; never fork the loop. "(SEB)" comes from
 `presenter_core::bible::sermon::translation_short_code` (one copy for the composer and the
 sermon labels).
 
@@ -176,12 +169,12 @@ the stored limit first; the offer carries the SAVED limit, never the field's uns
 form group's `data-saves` counts finished saves = the E2E settle marker) calls
 `POST /bible/presentations/repack` (`{characterLimit}` optional, else the saved one; outside
 `presenter_core::bible::CHARACTER_LIMIT_RANGE` (also the UI field's clamp) = 422).
-`state/bible_repack.rs` walks the ACTIVE list (`list_bible_presentation_summaries`, so archived are
+`Presentations::divide_again` walks the ACTIVE list (`list_bible_presentation_summaries`, so archived are
 skipped) minus sermons (`sermon_date`, they regenerate themselves), stores a changed one through
-`replace_bible_presentation_slides` (one txn, `BibleSlidesChanged`; a presentation deleted meanwhile
-= `NotFound` is left out, an edit racing the read-write window is overwritten — accepted), one INFO
-`presenter::bible::prepared` "bible presentation re-packed" per presentation. The pure half
-`state/slides/repack.rs` reuses the composer's `SlideDraft` (made `pub(super)`) and `split_verse` —
+`Presentations::change_slides` (one txn, the lock of every other edit, `BibleSlidesChanged`; a
+presentation deleted meanwhile is left out), one INFO
+`presenter::bible::prepared` "presentations divided again" for the whole run. The pure half
+`compose/repack.rs` reuses the composer's `SlideDraft` and `split_verse` —
 never a third packing rule:
 
 - a passage = consecutive slides with the SAME main + secondary reference whose every line is a

@@ -191,7 +191,7 @@ static REF_DASH_WS_RE: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"\
 /// text with [`ValidationRule::ReferenceFormatRequiresParens`] (#784).
 ///
 /// Accepts and normalises every reference the domain produces — including the
-/// composer's run labels (`state/slides/compose.rs::format_verse_range`, e.g.
+/// composer's run labels (`compose_bible_items_into_slides`, e.g.
 /// `Numeri 13:1-11`; since #939 one composed passage is always one run),
 /// older stored comma lists and the loose forms the model emitted at PP:
 ///
@@ -464,7 +464,7 @@ mod tests {
     // -- Rule 1 NORMALISATION (#784) --
     //
     // The PP loop (2026-09-20) was the validator REJECTING well-formed refs the
-    // composer (`state/slides/compose.rs::format_verse_range`, before #939) and Gemini
+    // composer (`compose_bible_items_into_slides`, before #939) and Gemini
     // actually produce: non-contiguous comma-lists, a lowercase code, a stray
     // duplicated chapter token. They must now NORMALISE to one canonical form,
     // not reject — while genuine garbage still fails.

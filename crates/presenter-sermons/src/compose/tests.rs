@@ -1,7 +1,29 @@
-use super::compose::{compose_bible_slides_labelled, SlideLabels};
-use super::{compose_bible_items_into_slides, compose_bible_slides, BibleItem, ComposedBibleSlide};
-use presenter_core::{BiblePassage, BibleReference, BibleTranslation};
+use super::{
+    compose_bible_items_into_slides, compose_passage, BibleItem, ComposedBibleSlide, Labels, Named,
+    Verses,
+};
+use presenter_core::slide::SlideValidationError;
+use presenter_core::{BiblePassage, BiblePresentationSlide, BibleReference, BibleTranslation};
 use std::collections::HashMap;
+
+/// A passage from its first to its last verse, as the console asks for it.
+pub(super) fn compose_bible_slides(
+    translation: &BibleTranslation,
+    second: Option<&BibleTranslation>,
+    verses: &[BiblePassage],
+    second_verses: &HashMap<u16, BiblePassage>,
+    character_limit: u32,
+    first: u16,
+    last: u16,
+) -> Result<Vec<BiblePresentationSlide>, SlideValidationError> {
+    let of = Verses {
+        translation,
+        verses,
+        second,
+        second_verses,
+    };
+    compose_passage(&of, Named::Passage(first, last), character_limit)
+}
 
 fn test_translation(code: &str) -> BibleTranslation {
     BibleTranslation {
@@ -22,7 +44,7 @@ fn test_passage(book: &str, chapter: u16, verse: u16, text: &str) -> BiblePassag
 }
 
 #[test]
-fn compose_bible_slides_sets_reference_in_stage_and_group() {
+fn compose_bible_slides_names_the_verse_with_its_translation() {
     let translation = test_translation("slk-seb");
     let passages = vec![test_passage(
         "Jób",
@@ -39,29 +61,19 @@ fn compose_bible_slides_sets_reference_in_stage_and_group() {
 
     // main = verse text (with verse number prefix)
     assert!(
-        slide.content.main.value().contains("Potom satan"),
+        slide.main.value().contains("Potom satan"),
         "main should contain verse text, got: {}",
-        slide.content.main.value()
+        slide.main.value()
     );
 
-    // stage = reference with translation code
     assert_eq!(
-        slide.content.stage.value(),
-        "Jób 2:7 (SEB)",
-        "stage should be the reference label"
-    );
-
-    // group = reference with translation code
-    let group = slide.content.group.as_ref().expect("group should be set");
-    assert_eq!(
-        group.name(),
-        "Jób 2:7 (SEB)",
-        "group should be the reference label"
+        slide.main_reference, "Jób 2:7 (SEB)",
+        "the reference with the translation's code"
     );
 
     // main must NOT contain the reference
     assert!(
-        !slide.content.main.value().contains("Jób 2:7"),
+        !slide.main.value().contains("Jób 2:7"),
         "main must not contain the reference"
     );
 }
@@ -82,13 +94,9 @@ fn compose_bible_slides_multi_verse_range_reference() {
 
     // Reference should show verse range
     assert_eq!(
-        slide.content.stage.value(),
-        "Marek 3:14-15 (SEB)",
-        "stage should show verse range reference"
+        slide.main_reference, "Marek 3:14-15 (SEB)",
+        "the range of the verses"
     );
-
-    let group = slide.content.group.as_ref().expect("group should be set");
-    assert_eq!(group.name(), "Marek 3:14-15 (SEB)");
 }
 
 #[test]
@@ -121,17 +129,17 @@ fn compose_bible_slides_with_secondary_translation() {
     let slide = &slides[0];
 
     // main = verse text
-    assert!(slide.content.main.value().contains("Boh tak miloval"));
+    assert!(slide.main.value().contains("Boh tak miloval"));
 
     // translation = secondary verse text
     assert!(
-        slide.content.translation.value().contains("God so loved"),
+        slide.secondary.value().contains("God so loved"),
         "translation should contain secondary text, got: {}",
-        slide.content.translation.value()
+        slide.secondary.value()
     );
 
-    // stage = main reference (NOT secondary)
-    assert_eq!(slide.content.stage.value(), "John 3:16 (SEB)");
+    // The main reference, not the second one.
+    assert_eq!(slide.main_reference, "John 3:16 (SEB)");
 }
 
 /// #824 (PP, 2026-10-09): SEB main + KJV secondary showed "1 Ján 1:1-10 (KJV)".
@@ -172,11 +180,7 @@ fn compose_bible_slides_secondary_label_uses_the_secondary_book_name() {
     .unwrap();
 
     assert_eq!(slides.len(), 1);
-    let bible = slides[0]
-        .metadata
-        .as_ref()
-        .and_then(|m| m.bible.as_ref())
-        .expect("bible metadata");
+    let bible = slides[0].metadata.as_ref().expect("bible metadata");
     assert_eq!(
         bible.main_reference_label.as_deref(),
         Some("1 Ján 1:1-2 (SEB)")
@@ -209,11 +213,7 @@ fn compose_bible_slides_without_secondary_passages_emits_no_translation_label() 
     )
     .unwrap();
 
-    let bible = slides[0]
-        .metadata
-        .as_ref()
-        .and_then(|m| m.bible.as_ref())
-        .expect("bible metadata");
+    let bible = slides[0].metadata.as_ref().expect("bible metadata");
     assert_eq!(bible.translation_reference_label, None);
     assert_eq!(
         bible.main_reference_label.as_deref(),
@@ -223,8 +223,7 @@ fn compose_bible_slides_without_secondary_passages_emits_no_translation_label() 
 
 // --- #828: the character limit counts the LONGER text, in characters ---
 
-/// Secondary (English) passages keyed by verse number, as `generate_bible_slides`
-/// builds them.
+/// Secondary (English) passages by their verse number.
 fn english(lines: &[(u16, &str)]) -> HashMap<u16, BiblePassage> {
     let translation = test_translation("eng-kjv");
     lines
@@ -242,13 +241,13 @@ fn english(lines: &[(u16, &str)]) -> HashMap<u16, BiblePassage> {
         .collect()
 }
 
-fn slide_texts(slides: &[presenter_core::Slide]) -> Vec<(String, String)> {
+fn slide_texts(slides: &[BiblePresentationSlide]) -> Vec<(String, String)> {
     slides
         .iter()
         .map(|slide| {
             (
-                slide.content.main.value().to_string(),
-                slide.content.translation.value().to_string(),
+                slide.main.value().to_string(),
+                slide.secondary.value().to_string(),
             )
         })
         .collect()
@@ -322,7 +321,7 @@ fn compose_bible_slides_counts_diacritics_as_one_character() {
     .unwrap();
 
     assert_eq!(slides.len(), 1);
-    assert_eq!(slides[0].content.main.value(), joined);
+    assert_eq!(slides[0].main.value(), joined);
 }
 
 /// #1026 (reverses #434): a verse longer than the limit on its own is split
@@ -833,12 +832,8 @@ fn compose_mixed_gap_splits_into_two_passages() {
     );
 }
 
-fn bible(slide: &presenter_core::Slide) -> &presenter_core::slide::BibleSlideMetadata {
-    slide
-        .metadata
-        .as_ref()
-        .and_then(|metadata| metadata.bible.as_ref())
-        .expect("bible metadata")
+fn bible(slide: &BiblePresentationSlide) -> &presenter_core::slide::BibleSlideMetadata {
+    slide.metadata.as_ref().expect("bible metadata")
 }
 
 #[test]
@@ -854,18 +849,22 @@ fn labelled_composer_puts_the_given_labels_on_every_slide() {
             "Vierou poznávame, že svety vznikli slovom.",
         ),
     ];
-    let labels = SlideLabels {
+    let labels = Labels {
         main: "Hebrejom 11:1a, 3 (SEB)".to_string(),
-        translation: Some("Hebrews 11:1, 3 (KJV)".to_string()),
+        second: Some("Hebrews 11:1, 3 (KJV)".to_string()),
     };
 
-    let slides =
-        compose_bible_slides_labelled(&seb, Some(&kjv), &passages, &HashMap::new(), 50, labels)
-            .expect("compose");
+    let of = Verses {
+        translation: &seb,
+        verses: &passages,
+        second: Some(&kjv),
+        second_verses: &HashMap::new(),
+    };
+    let slides = compose_passage(&of, Named::As(labels), 50).expect("compose");
 
     assert_eq!(slides.len(), 2, "50 chars hold one verse per slide");
     for slide in &slides {
-        assert_eq!(slide.content.stage.value(), "Hebrejom 11:1a, 3 (SEB)");
+        assert_eq!(slide.main_reference, "Hebrejom 11:1a, 3 (SEB)");
         let meta = bible(slide);
         assert_eq!(
             meta.main_reference_label.as_deref(),
@@ -878,7 +877,7 @@ fn labelled_composer_puts_the_given_labels_on_every_slide() {
         assert_eq!(meta.secondary_translation_code.as_deref(), Some("eng-kjv"));
     }
     assert_eq!(
-        slides[0].content.main.value(),
+        slides[0].main.value(),
         "1. Viera je zárukou toho, v čo dúfame"
     );
     assert_eq!(bible(&slides[1]).verses[0].start, 3);
@@ -899,22 +898,31 @@ fn labelled_composer_splits_by_the_longer_text_and_splits_a_lone_oversized_verse
     ] {
         lookup.insert(verse, test_passage("Hebrews", 11, verse, text));
     }
-    let labels = || SlideLabels {
+    let labels = || Labels {
         main: "Hebrejom 11:2-3 (SEB)".to_string(),
-        translation: Some("Hebrews 11:2-3 (KJV)".to_string()),
+        second: Some("Hebrews 11:2-3 (KJV)".to_string()),
     };
 
-    let split = compose_bible_slides_labelled(&seb, Some(&kjv), &passages, &lookup, 60, labels())
-        .expect("compose");
-    let lone =
-        compose_bible_slides_labelled(&seb, None, &passages[..1], &HashMap::new(), 12, labels())
-            .expect("compose");
+    let both = Verses {
+        translation: &seb,
+        verses: &passages,
+        second: Some(&kjv),
+        second_verses: &lookup,
+    };
+    let split = compose_passage(&both, Named::As(labels()), 60).expect("compose");
+    let one = Verses {
+        verses: &passages[..1],
+        second: None,
+        second_verses: &HashMap::new(),
+        ..both
+    };
+    let lone = compose_passage(&one, Named::As(labels()), 12).expect("compose");
 
     // The SEB lines fit 60 chars together, the KJV lines (102) do not.
     assert_eq!(split.len(), 2);
     // #1026: "2. Krátky verš." (15) is over 12, so it is split into two parts
     // that keep the caller's label.
-    let mains: Vec<&str> = lone.iter().map(|s| s.content.main.value()).collect();
+    let mains: Vec<&str> = lone.iter().map(|s| s.main.value()).collect();
     assert_eq!(mains, vec!["2a. Krátky", "2b. verš."]);
     assert!(lone
         .iter()
@@ -1032,7 +1040,7 @@ fn kjv_passage(verse: u16, text: &str) -> BiblePassage {
     )
 }
 
-fn compose_kjv(passages: &[BiblePassage], limit: u32) -> Vec<presenter_core::Slide> {
+fn compose_kjv(passages: &[BiblePassage], limit: u32) -> Vec<BiblePresentationSlide> {
     let first = passages[0].reference.verse_start;
     let last = passages[passages.len() - 1].reference.verse_end;
     compose_bible_slides(
@@ -1047,10 +1055,10 @@ fn compose_kjv(passages: &[BiblePassage], limit: u32) -> Vec<presenter_core::Sli
     .unwrap()
 }
 
-fn mains_of(slides: &[presenter_core::Slide]) -> Vec<String> {
+fn mains_of(slides: &[BiblePresentationSlide]) -> Vec<String> {
     slides
         .iter()
-        .map(|slide| slide.content.main.value().to_string())
+        .map(|slide| slide.main.value().to_string())
         .collect()
 }
 

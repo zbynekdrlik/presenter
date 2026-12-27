@@ -19,6 +19,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use presenter_api::study::audio::{Audio, Voice};
+use presenter_kit::{Refusal, Why};
 use sha2::{Digest, Sha256};
 
 use super::cache::{is_key, AudioCache, ChapterTiming, Usage};
@@ -26,7 +27,6 @@ use super::client::TtsClient;
 use super::config::AloudConfig;
 use super::{peer, LOG_TARGET, NO_VOICE};
 use crate::jobs::JobBoard;
-use crate::{Refusal, Why};
 
 /// What the page says while no key is set.
 const NOT_CONFIGURED: &str = "Čítanie nahlas nie je nastavené";

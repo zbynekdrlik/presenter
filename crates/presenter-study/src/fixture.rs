@@ -2,11 +2,11 @@
 
 use presenter_core::bible::BibleIngestionBatch;
 use presenter_core::{BiblePassage, BibleTranslation};
-use presenter_kit::Env;
+use presenter_kit::{Env, Refusal};
 use presenter_persistence::Repository;
 use presenter_scripture::{NltConfig, Scripture};
 
-use crate::{Bookmarks, Reader, Refusal};
+use crate::{Bookmarks, Reader};
 
 pub(crate) struct Site {
     pub(crate) repository: Repository,

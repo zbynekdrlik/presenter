@@ -1,6 +1,7 @@
 ---
 paths:
   - "crates/presenter-scripture/**"
+  - "crates/presenter-sermons/src/passages.rs"
   - "crates/presenter-server/src/state/bible.rs"
   - "crates/presenter-server/src/state/bible/nlt_tests.rs"
   - "tests/e2e/bible-nlt-translation.spec.ts"
@@ -104,10 +105,9 @@ remembered NLT secondary would otherwise kill every Bible load of a service the
 moment the internet drops. (The first load after the drop still waits for the
 request timeout; the fail-fast pause makes the next ones immediate.)
 
-- `generate_bible_slides` (`secondary_verse_lookup`) catches a
+- `presenter-sermons`'s `Passages::second_verses` catches a
   `RemoteBibleError` from the secondary fetch, composes main-only slides and
-  returns `GeneratedBibleSlides::secondary_warning`; `/bible/resolve` sends it as
-  `warning` and the Bible page shows it as an error toast on every load
+  returns the warning; `/bible/resolve` sends it as `warning` and the Bible page shows it as an error toast on every load
   (`load_passage`). Any OTHER secondary error still fails the load.
 - The legacy `trigger_bible_passage` logs an unreachable secondary and leaves it
   out — the main passage still goes on air.

@@ -9,8 +9,7 @@ use std::sync::LazyLock;
 use presenter_core::bible::people::{PeopleIndex, PersonMention, PersonRecord};
 use presenter_core::bible::places::{PlaceIndex, PlaceLanguage, PlaceMention, PlaceRecord};
 use presenter_core::bible::things::{ThingIndex, ThingMention, ThingRecord};
-
-use crate::Refusal;
+use presenter_kit::Refusal;
 
 const LOG_TARGET: &str = "presenter::study::tables";
 

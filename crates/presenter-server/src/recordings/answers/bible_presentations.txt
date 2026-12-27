@@ -176,7 +176,7 @@
 == PATCH /bible/presentations/<id 2>/slides/<id 1>
 {"bibleMain":"Poslal po Chírama.","bibleMainReference":"1. Kráľov 7:13","bibleTranslation":"","bibleTranslationReference":""}
 < 404
-{"message":"Slide not found in presentation"}
+{"message":"slide not found in presentation"}
 
 == POST /bible/presentations/repack
 {"characterLimit":320}

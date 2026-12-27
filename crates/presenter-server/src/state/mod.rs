@@ -32,13 +32,10 @@ mod ai_tips;
 mod api_stage;
 mod background_tasks;
 pub(crate) mod bible;
-mod bible_archive;
 mod bible_labels;
 mod bible_manager;
-mod bible_repack;
 pub(crate) mod bible_show_log;
 pub(crate) mod bible_shown;
-mod bible_slides;
 pub(crate) mod bible_suggestions;
 mod broadcasting;
 mod cache_manager;
@@ -58,8 +55,8 @@ mod osc;
 mod presentation_lock;
 mod presentations;
 mod seed;
-pub(crate) mod sermons;
 mod slide_stage_layout;
+pub(crate) mod slides;
 pub(crate) mod song_start;
 #[cfg(test)]
 mod song_start_lossy_tests;
@@ -71,11 +68,6 @@ mod song_start_rig;
 mod song_start_robust_tests;
 #[cfg(test)]
 mod song_start_tests;
-// `pub` (not `pub(crate)`): the #680 `ai_eval` Layer-1 scorer reuses the REAL
-// `compose_bible_items_into_slides`/`BibleItem`/`ComposedBibleSlide` (all
-// pure, no `AppState`/DB) from a separate crate root — see `slides.rs`'s own
-// re-export comment.
-pub mod slides;
 pub(crate) mod stage;
 mod stage_announce;
 pub(crate) mod stage_display;
@@ -123,6 +115,7 @@ use presenter_core::{
 };
 use presenter_persistence::{DatabaseSettings, Repository};
 use presenter_scripture::Scripture;
+use presenter_sermons::Preparation;
 use presenter_study::Study;
 use std::sync::{atomic::AtomicBool, atomic::Ordering, Arc};
 use tokio::sync::RwLock;
@@ -137,12 +130,20 @@ use presentation_lock::PresentationLockRegistry;
 #[cfg(test)]
 pub(crate) use seed::seed_sample_library;
 
+/// It tells the open pages of its changes by itself.
+fn preparation(repository: &Repository, scripture: &Scripture, live_hub: &LiveHub) -> Preparation {
+    let live_hub = live_hub.clone();
+    let tell = Arc::new(move |event| live_hub.publish(event));
+    Preparation::new(repository.clone(), scripture.clone(), tell)
+}
+
 #[derive(Clone)]
 pub struct AppState {
     repository: Repository,
     live_hub: LiveHub,
     /// The Bible's text.
     scripture: Scripture,
+    preparation: Preparation,
     /// What the study page reads, keeps and has written (#1142).
     study: Arc<Study>,
     /// Bible broadcast / slide-output state (see [`BibleManager`]).
@@ -289,10 +290,13 @@ impl AppState {
             scripture.clone(),
             ai.clone(),
         );
+        let live_hub = LiveHub::new();
+        let preparation = preparation(&repository, &scripture, &live_hub);
         let state = Self {
             repository,
-            live_hub: LiveHub::new(),
+            live_hub,
             scripture,
+            preparation,
             study: Arc::new(study),
             bible: BibleManager::new(),
             companion: CompanionManager::new(&config.companion),
@@ -604,6 +608,11 @@ impl AppState {
         &self.scripture
     }
 
+    /// What is prepared for the wall: passages, sermons, presentations.
+    pub fn preparation(&self) -> &Preparation {
+        &self.preparation
+    }
+
     pub fn study(&self) -> &Study {
         &self.study
     }
@@ -620,6 +629,7 @@ impl AppState {
     #[cfg(test)]
     pub(crate) fn set_test_nlt(&mut self, config: presenter_scripture::NltConfig) {
         self.scripture = Scripture::new(self.repository.clone(), config);
+        self.preparation = preparation(&self.repository, &self.scripture, &self.live_hub);
     }
 
     pub fn live_hub(&self) -> LiveHub {

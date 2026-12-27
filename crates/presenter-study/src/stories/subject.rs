@@ -5,8 +5,9 @@ use std::fmt;
 use presenter_core::bible::place_story::StoryKey;
 use presenter_core::bible::places::{PlacePhoto, PlaceRecord};
 use presenter_core::bible::things::ThingRecord;
+use presenter_kit::Refusal;
 
-use crate::{tables, Refusal};
+use crate::tables;
 
 /// By its id in the tables.
 #[derive(Debug, Clone, Copy)]

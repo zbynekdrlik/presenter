@@ -1,23 +1,15 @@
-//! What the wall shows of the Bible, the slides made for it, the saved
-//! presentations and the preferences.
+//! What the wall shows of the Bible.
 
 use super::bible_labels::{legacy_slide_output, TriggerSecondary};
 use super::bible_show_log::{log_bible_show, BibleShowOrigin};
-use super::sermons::SermonOrigin;
 use super::AppState;
 use crate::live::LiveEvent;
 use crate::resolume::BibleUpdate;
 use chrono::Utc;
 use presenter_core::bible::wall_order::WallOrder;
 use presenter_core::bible::wall_tap::{TapSource, WallState};
-use presenter_core::{
-    BibleBroadcast, BiblePreferences, BiblePreferencesDraft, BiblePresentation,
-    BiblePresentationId, BiblePresentationSummary, BibleReference, BibleSlideOutput,
-    BibleTranslation, Slide,
-};
+use presenter_core::{BibleBroadcast, BibleReference, BibleSlideOutput};
 use presenter_persistence::RepositoryError;
-use presenter_scripture::RemoteBibleError;
-use std::collections::HashMap;
 
 pub(crate) mod wall_tap;
 
@@ -37,20 +29,6 @@ pub struct BibleTriggerOverrides {
     pub main_text: Option<String>,
     pub translation_text: Option<String>,
 }
-
-/// What [`AppState::generate_bible_slides`] produced. `secondary_warning`
-/// is set when the secondary translation could not be read (the NLT API is
-/// unavailable, #826): the slides then carry the main text only, and the
-/// caller shows the warning to the operator.
-#[derive(Debug)]
-pub struct GeneratedBibleSlides {
-    pub slides: Vec<Slide>,
-    pub secondary_warning: Option<String>,
-}
-
-/// Secondary verses keyed by verse number, plus the operator warning when the
-/// secondary translation was unavailable.
-type SecondaryVerses = (HashMap<u16, presenter_core::BiblePassage>, Option<String>);
 
 /// Returns a safe placeholder BibleReference for legacy broadcast fallback.
 /// The hardcoded values (empty book, chapter=1, verses 1-1) are guaranteed valid.
@@ -90,134 +68,6 @@ pub struct BibleSlideReferenceMetadata {
 }
 
 impl AppState {
-    /// The slides of `at` in the main translation, with the second one's verses
-    /// beside them; `scope` says which verses each slide's reference names
-    /// (#1028: a whole chapter names the verses ON each slide).
-    pub(crate) async fn generate_bible_slides(
-        &self,
-        (main, secondary): (&BibleTranslation, Option<&BibleTranslation>),
-        at: &BibleReference,
-        character_limit: u32,
-        scope: super::slides::ReferenceScope,
-    ) -> anyhow::Result<GeneratedBibleSlides> {
-        let main_passages = self.scripture.verses(&main.code, at).await?;
-        let (secondary_lookup, secondary_warning) = match secondary {
-            Some(translation) => {
-                let same_book = BibleReference {
-                    book_code: main_passages
-                        .first()
-                        .and_then(|passage| passage.reference.book_code.clone()),
-                    ..at.clone()
-                };
-                self.secondary_verse_lookup(translation, &same_book).await?
-            }
-            None => (HashMap::new(), None),
-        };
-        let slides = super::slides::compose_bible_slides_scoped(
-            main,
-            secondary,
-            &main_passages,
-            &secondary_lookup,
-            character_limit,
-            (at.verse_start, at.verse_end),
-            scope,
-        )?;
-        Ok(GeneratedBibleSlides {
-            slides,
-            secondary_warning,
-        })
-    }
-
-    /// The secondary translation's verses by verse number. A remote
-    /// translation that is unavailable right now (the NLT API unreachable or
-    /// answering unusably, #826) gives no verses plus a warning for the
-    /// operator, so the main text still loads during a service; any other
-    /// error still fails the load.
-    pub(super) async fn secondary_verse_lookup(
-        &self,
-        translation: &BibleTranslation,
-        at: &BibleReference,
-    ) -> anyhow::Result<SecondaryVerses> {
-        let passages = match self.scripture.verses(&translation.code, at).await {
-            Ok(passages) => passages,
-            Err(err) => {
-                let remote = err.downcast::<RemoteBibleError>()?;
-                tracing::warn!(
-                    translation = %translation.code,
-                    error = %remote,
-                    "secondary Bible translation unavailable — loading the main text only"
-                );
-                let warning = format!("{remote} — sekundárny preklad vynechaný");
-                return Ok((HashMap::new(), Some(warning)));
-            }
-        };
-        let by_verse =
-            |passage: presenter_core::BiblePassage| (passage.reference.verse_start, passage);
-        Ok((passages.into_iter().map(by_verse).collect(), None))
-    }
-
-    // Bible presentation methods
-    pub async fn list_bible_presentations(&self) -> anyhow::Result<Vec<BiblePresentationSummary>> {
-        self.repository.list_bible_presentation_summaries().await
-    }
-
-    pub async fn bible_presentation_detail(
-        &self,
-        id: BiblePresentationId,
-    ) -> anyhow::Result<Option<BiblePresentation>> {
-        self.repository.fetch_bible_presentation(id).await
-    }
-
-    pub async fn create_bible_presentation(&self, name: &str) -> anyhow::Result<BiblePresentation> {
-        let presentation = self.repository.create_bible_presentation(name).await?;
-        self.live_hub.publish(LiveEvent::BibleSlidesChanged {
-            presentation_id: presentation.id.to_string(),
-        });
-        Ok(presentation)
-    }
-
-    pub async fn rename_bible_presentation(
-        &self,
-        id: BiblePresentationId,
-        name: &str,
-    ) -> anyhow::Result<()> {
-        self.repository.rename_bible_presentation(id, name).await?;
-        self.live_hub.publish(LiveEvent::BibleSlidesChanged {
-            presentation_id: id.to_string(),
-        });
-        Ok(())
-    }
-
-    pub async fn delete_bible_presentation(&self, id: BiblePresentationId) -> anyhow::Result<()> {
-        if self.repository.is_sermon(id).await? {
-            return self.delete_sermon(id, &SermonOrigin::system()).await;
-        }
-        self.repository.delete_bible_presentation(id).await?;
-        self.live_hub.publish(LiveEvent::BibleSlidesChanged {
-            presentation_id: id.to_string(),
-        });
-        Ok(())
-    }
-
-    /// A new character limit makes the sermons from today on anew (#851 P3).
-    pub async fn change_bible_preferences(
-        &self,
-        draft: BiblePreferencesDraft,
-    ) -> anyhow::Result<()> {
-        let tell = |stored: &BiblePreferences| {
-            self.live_hub.publish(LiveEvent::BiblePreferencesChanged {
-                character_limit: stored.character_limit,
-            });
-        };
-        let (before, after) = self.scripture.change_preferences(draft, tell).await?;
-        if before.character_limit != after.character_limit {
-            self.regenerate_future_sermons(super::sermons::local_today())
-                .await;
-        }
-        Ok(())
-    }
-
-    // Bible broadcast methods
     pub async fn active_bible_broadcast(&self) -> Option<BibleBroadcast> {
         self.bible.broadcast.read().await.clone()
     }

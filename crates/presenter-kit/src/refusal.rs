@@ -1,4 +1,4 @@
-//! Why the study does not do what was asked.
+//! Why a part of the server does not do what was asked.
 
 /// What kind of a no it is. The server gives each its HTTP status.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -9,6 +9,8 @@ pub enum Why {
     Unfit,
     /// This site does not do it.
     Off,
+    /// What was asked about has changed meanwhile.
+    Stale,
     /// The paid work of the day or the month is used up.
     Spent,
     /// Who does it for us failed.
@@ -26,16 +28,16 @@ pub struct Refusal {
 }
 
 impl Refusal {
-    pub(crate) fn new(why: Why, words: impl Into<String>) -> Self {
+    pub fn new(why: Why, words: impl Into<String>) -> Self {
         let words = words.into();
         Self { why, words }
     }
 
-    pub(crate) fn unfit(words: impl Into<String>) -> Self {
+    pub fn unfit(words: impl Into<String>) -> Self {
         Self::new(Why::Unfit, words)
     }
 
-    pub(crate) fn not_there(words: impl Into<String>) -> Self {
+    pub fn not_there(words: impl Into<String>) -> Self {
         Self::new(Why::NotThere, words)
     }
 }

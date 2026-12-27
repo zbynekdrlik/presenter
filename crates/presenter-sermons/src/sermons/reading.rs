@@ -9,7 +9,7 @@ use presenter_core::BibleTranslation;
 use presenter_persistence::SermonRecord;
 use presenter_scripture::is_remote;
 
-use super::super::AppState;
+use super::Sermons;
 
 pub(super) struct Reading {
     pub(super) document: Document,
@@ -30,8 +30,8 @@ pub(super) struct PlaceBible {
     pub(super) verses: Vec<SourceVerse>,
 }
 
-impl AppState {
-    pub(super) async fn read_sermon_text(&self, sermon: &SermonRecord) -> anyhow::Result<Reading> {
+impl Sermons {
+    pub(super) async fn read_text(&self, sermon: &SermonRecord) -> anyhow::Result<Reading> {
         let document = Document::read(&sermon.text);
         let installed = self.scripture.translations().await?;
         let mut places = Vec::with_capacity(document.places.len());

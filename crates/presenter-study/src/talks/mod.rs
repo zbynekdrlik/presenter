@@ -31,7 +31,7 @@ use presenter_core::bible::resolver::Versification;
 use presenter_core::talk_summary::{
     bind_answer, video_id, SummaryBody, SummaryStatus, TalkSummary, TalkSummaryList,
 };
-use presenter_kit::Env;
+use presenter_kit::{Env, Refusal, Why};
 use presenter_persistence::Repository;
 use presenter_scripture::{Scripture, KJV};
 
@@ -40,7 +40,7 @@ pub use self::speech::SpeechConfig;
 use self::source::talk_text;
 use self::summarize::summarize;
 use crate::jobs::{local_midnight, JobBoard};
-use crate::{Given, Refusal, Why};
+use crate::Given;
 
 const LOG_TARGET: &str = "presenter::study::talk";
 /// The list shows this many summaries.

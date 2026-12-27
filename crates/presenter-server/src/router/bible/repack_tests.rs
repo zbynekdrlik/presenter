@@ -4,11 +4,12 @@
 
 use axum::http::{Method, StatusCode};
 use presenter_core::{BiblePresentationId, BiblePresentationSlide, BibleSlideId, SlideText};
+use presenter_kit::local_today;
 use presenter_persistence::NewSermon;
+use presenter_sermons::Writer;
 use serde_json::json;
 
 use crate::router::asked::raw;
-use crate::state::sermons::local_today;
 use crate::state::AppState;
 
 const REF: &str = "Ján 3:1-3 (SEB)";
@@ -54,9 +55,17 @@ async fn mains(state: &AppState, id: BiblePresentationId) -> Vec<String> {
 #[tokio::test]
 async fn repack_changes_active_plain_presentations_only() {
     let state = AppState::in_memory().await.unwrap();
-    let plain = state.create_bible_presentation("Plain").await.unwrap().id;
+    let plain = state
+        .preparation()
+        .presentations
+        .add("Plain", Vec::new(), &Writer::server())
+        .await
+        .unwrap()
+        .id;
     let archived = state
-        .create_bible_presentation("Archived")
+        .preparation()
+        .presentations
+        .add("Archived", Vec::new(), &Writer::server())
         .await
         .unwrap()
         .id;
@@ -75,7 +84,12 @@ async fn repack_changes_active_plain_presentations_only() {
     for id in [plain, archived, sermon] {
         seeded(&state, id).await;
     }
-    state.archive_bible_presentation(archived).await.unwrap();
+    state
+        .preparation()
+        .presentations
+        .archive(archived, &Writer::server())
+        .await
+        .unwrap();
 
     let (status, body) = raw(
         &state,
@@ -110,7 +124,13 @@ async fn repack_changes_active_plain_presentations_only() {
 #[tokio::test]
 async fn repack_without_a_body_uses_the_saved_limit_and_refuses_a_bad_one() {
     let state = AppState::in_memory().await.unwrap();
-    let plain = state.create_bible_presentation("Plain").await.unwrap().id;
+    let plain = state
+        .preparation()
+        .presentations
+        .add("Plain", Vec::new(), &Writer::server())
+        .await
+        .unwrap()
+        .id;
     seeded(&state, plain).await;
     let saved = state
         .scripture()

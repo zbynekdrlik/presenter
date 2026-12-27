@@ -1,9 +1,14 @@
-//! What repeats by the clock.
+//! The clock of the computer: which day it is and what repeats.
 
 use std::future::Future;
 use std::time::Duration;
 
 use tokio::time::{interval_at, Instant, Interval, MissedTickBehavior};
+
+/// Today where the server stands.
+pub fn local_today() -> chrono::NaiveDate {
+    chrono::Local::now().date_naive()
+}
 
 /// The first tick at once, the next ones `every` after. A tick that came late
 /// moves the next ones: work that took long is not followed by a burst.
