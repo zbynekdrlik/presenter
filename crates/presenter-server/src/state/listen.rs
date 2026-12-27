@@ -338,6 +338,22 @@ mod tests {
         }
     }
 
+    /// A phone that goes away drops its request wherever it waits.
+    #[tokio::test]
+    async fn a_stored_switch_is_in_force_though_its_request_was_dropped() {
+        let state = AppState::in_memory().await.unwrap();
+        let stored =
+            async { while state.listen_recorder().await.unwrap().enabled_for.is_none() {} };
+        tokio::select! {
+            biased;
+            _ = state.set_listen_recorder(true, "phone") => {
+                panic!("the audit row waits for the database's one connection")
+            }
+            () = stored => {}
+        }
+        assert!(state.listen_status().recorder.enabled);
+    }
+
     #[tokio::test]
     async fn the_startup_resumes_a_recorder_switched_on_today_but_not_yesterdays() {
         let row = r#"{"enabledFor":"2026-10-18"}"#;
