@@ -42,7 +42,7 @@ async fn translations(
     State(state): State<AppState>,
     _: Call<ListTranslations>,
 ) -> Result<Vec<BibleTranslation>, AppError> {
-    Ok(state.list_bible_translations().await?)
+    Ok(state.scripture().translations().await?)
 }
 
 #[instrument(skip(state))]
@@ -83,7 +83,7 @@ async fn start(
 async fn books_of(state: &AppState, translation: &str) -> anyhow::Result<Vec<Book>> {
     let mut books: Vec<Book> = Vec::new();
     let mut places: HashMap<String, usize> = HashMap::new();
-    for summary in state.list_bible_books(translation).await? {
+    for summary in state.scripture().chapters(translation).await? {
         let key = summary.book_code.clone();
         let key = key.unwrap_or_else(|| summary.book.clone());
         let place = *places.entry(key).or_insert_with(|| {
@@ -120,7 +120,8 @@ async fn search(
     let translation = translation.filter(|code| !code.is_empty());
     let scope = parse_scope(ask.scope.as_deref())?;
     Ok(state
-        .search_bible_passages_cross(translation, query, (scope, order), limit)
+        .scripture()
+        .search(translation, query, (scope, order), limit)
         .await?)
 }
 

@@ -209,8 +209,8 @@
 
 == POST /bible/resolve
 {"book":"1 Kings","chapter":7,"mainTranslation":"nobody","verseStart":13}
-< 500
-{"message":"unknown main translation"}
+< 404
+{"message":"bible translation not found"}
 
 == POST /bible/resolve
 {"book":"No Book","chapter":7,"mainTranslation":"eng-kjv","verseStart":13}

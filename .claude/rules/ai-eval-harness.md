@@ -180,7 +180,7 @@ defects, all fixed (this doc section is the corrected recipe):
 - **The 5 bible env vars above are MANDATORY for bible-authoring/adversarial slices, and
   `drive` now enforces this loudly.** `PRESENTER_BIBLE_KJV/SEB/ROHACEK/SEVP/MILOST` must each
   point at the matching zip (KJV under `data/bibles/`, the other four under the private clone
-  `data/bibles-private/`, #859) — `AppState::refresh_default_bible_translations`
+  `data/bibles-private/`, #859) — `BibleIngestionService`
   reads these LOCAL files (never the network — the "needs network access" wording in an earlier
   version of this harness was simply wrong). **Unset a var and `drive` now exits NON-ZERO**,
   printing exactly which case(s) could not be seeded and why, and marks each such trace

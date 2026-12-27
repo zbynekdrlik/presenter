@@ -1,10 +1,8 @@
 ---
 paths:
-  - "crates/presenter-server/src/bible_remote/**"
-  - "crates/presenter-server/src/state/bible_source.rs"
-  - "crates/presenter-server/src/state/bible_source/**"
+  - "crates/presenter-scripture/**"
   - "crates/presenter-server/src/state/bible.rs"
-  - "crates/presenter-server/src/state/bible_manager.rs"
+  - "crates/presenter-server/src/state/bible/nlt_tests.rs"
   - "tests/e2e/bible-nlt-translation.spec.ts"
 ---
 
@@ -20,40 +18,41 @@ DISPLAY NLT text: passages are fetched on demand and cached in memory only.
 
 - **Never bulk-copy the NLT** (no "download it all into SQLite", no scraping of
   BibleGateway & co.) and **never commit NLT text** beyond the few-verse parser
-  fixtures in `bible_remote/fixtures/` (three samples, ~10 verses, attribution
-  in their header). The parser and dispatch tests may read those fixtures;
+  fixtures in `nlt/fixtures/` (three samples, ~10 verses, attribution
+  in their header). The crate's tests and `state/bible/nlt_tests.rs` may read those fixtures;
   every other test (wiremock pages, the E2E mock) uses synthetic words in the
   API's markup.
 - Tyndale's attribution rule is the `(NLT)` after every quotation — the
   existing `(CODE)` reference suffix (`translation_short_code("eng-nlt")`).
 
-## One dispatch — `state/bible_source.rs`
+## One door: `presenter_scripture::Scripture` (#1142)
 
-Every verse and book/chapter read goes through `AppState`:
-`list_bible_translations`, `bible_passage_range`, `find_bible_passage`,
-`bible_book_chapter_summaries` / `list_bible_books`,
-`search_bible_passages_cross`. `bible_remote::is_remote_translation(code)`
-picks the API, everything else the repository. `generate_bible_slides`,
-`trigger_bible_passage`, the `/bible/*` router, the Companion trigger and the
-AI tools all call these methods.
+The crate owns the Bible's text: `translations`, `find_translation` / `translation`, `verses`,
+`passage`, `neighbour`, `search`, `chapters`, `versification`, `book_name`, `numbering`. Only it knows that the
+NLT is read over the internet and everything else in the database. The server has one,
+`AppState::scripture()`.
 
-- **Never call `self.repository.bible_passage_range` / `find_bible_passage` /
-  `bible_book_chapter_summaries` / `list_bible_translations` from a new call
-  site** — the NLT would silently be missing there. Grep for them after any
-  Bible change; only `bible_source.rs` may use them.
+- **Never ask the `Repository` for a translation, a verse or a chapter list outside the crate**: the
+  NLT would silently be missing there. The study's own tables are read from
+  it: the original words (`bible_strongs_*`, only the KJV), the markup with notes and headings (KJV,
+  SEB, Roháček …) and the bookmarks, whose texts come joined with them. `is_remote(code)` is for who must refuse the
+  NLT because it is never stored (a sermon's text, reading aloud). A bookmark keeps only the place, so
+  it may name the NLT; a sermon may have it as the second language.
+- `find_translation` / `translation` also take the short code (`KJV`, `seb`), everything else the
+  whole one. So ask `is_remote` about the code FOUND, not the one that came in.
 - The NLT has NO DB rows. Its books, chapters and verse counts come from
   `eng-kjv` (`structure_source`), and so does every NLT passage's book NAME
-  (`structure_book_name`, KJV's chapter 1:1 row: "Psalms", "Song of Songs").
+  (`book_name`: "Psalms", "Song of Songs").
   That is what makes the #824 secondary label read `1 John 1:1-3 (NLT)`.
 - `eng-nlt` is listed only when `eng-kjv` is installed, and AFTER the installed
   translations — index-based E2E specs (`selectOption({ index: N })`, `nth(1)`)
   keep their meaning.
 - Search never covers the NLT (no local text): `Some("eng-nlt")` → empty, no
   request.
-- `find_bible_passage` matches single verses only (NLT passages are single
-  verses) — a multi-verse reference is `None` without a request.
+- `passage` finds a single verse of the NLT only; a multi-verse reference is
+  `None` without a request.
 
-## The client — `bible_remote/client.rs`
+## The client — `nlt/client.rs`
 
 `GET {PRESENTER_NLT_API_URL}/api/passages?ref=<Book>.<ch>.<start>-<end>&version=NLT&key=<PRESENTER_NLT_API_KEY>`
 
@@ -81,7 +80,7 @@ AI tools all call these methods.
 - Logging: every request at INFO (ref, verses, status, elapsed_ms), cache
   hit/miss at DEBUG, failures at WARN with the error.
 
-## Parser — `bible_remote/parse.rs`
+## Parser — `nlt/parse.rs`
 
 One `<verse_export ch= vn=>` = one verse. Text starts after
 `<span class="vn">N</span>`; everything before it (chapter heading, `h3`/`h4`
@@ -93,7 +92,7 @@ whitespace collapsed. No HTML-parser crate: the markup is flat and generated.
 
 ## Errors → HTTP
 
-`RemoteBibleError` (`bible_remote/mod.rs`) is mapped in the router's central
+`RemoteBibleError` (`nlt/mod.rs`) is mapped in the router's central
 `From<anyhow::Error> for AppError`: `Timeout`/`Network`/`Backoff` → 503,
 `Status`/`NoVerses` → 502, with the Slovak "NLT nedostupné — API/internet: …" message. `call(ResolvePassage, …)`
 turns a refusal into `ApiError::Refused`, so the page shows that message.
@@ -116,8 +115,7 @@ request timeout; the fail-fast pause makes the next ones immediate.)
 ## Chapters the NLT numbers longer than eng-kjv
 
 The NLT's verse counts are eng-kjv's, except the chapters in
-`bible_remote::NLT_LONGER_CHAPTERS` (`nlt_structure`, applied by
-`bible_book_chapter_summaries` for `eng-nlt`): 3 John 1 has 15 verses in the
+`NLT_LONGER_CHAPTERS` (`nlt/mod.rs`, applied by `chapters` for `eng-nlt`): 3 John 1 has 15 verses in the
 NLT (14 in the KJV) and Revelation 12 has 18 (17) — both checked live. Without
 the override a whole-chapter load with the NLT as MAIN (resolve takes
 `verse_end` from the structure) would drop that last verse. If another such
@@ -129,8 +127,8 @@ translation's range and is unaffected either way.
 
 - `PRESENTER_NLT_API_KEY` (default `TEST`), `PRESENTER_NLT_API_URL` (default
   `https://api.nlt.to`).
-- Rust tests point a client at wiremock via `NltClient::for_test` +
-  `AppState::set_test_nlt_client` — never via env (process-global, parallel
+- Rust tests point the NLT at wiremock with `NltConfig::for_test`, in the
+  server through `AppState::set_test_nlt` — never via env (process-global, parallel
   tests race).
 - `tests/e2e/support.ts` defaults `PRESENTER_NLT_API_URL` to a dead loopback
   (`http://127.0.0.1:1`); `bible-nlt-translation.spec.ts` overrides it with its

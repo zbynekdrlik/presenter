@@ -8,7 +8,6 @@ use presenter_api::bible::wall::ShownVerse;
 use presenter_core::BibleBroadcast;
 
 use super::bible_show_log::{BibleShowOrigin, BibleShowSource};
-use super::bible_source::canonical_book;
 use super::sermons::local_today;
 use super::AppState;
 
@@ -37,7 +36,7 @@ fn kept(broadcast: &BibleBroadcast, origin: &BibleShowOrigin) -> Option<ShownVer
 /// verse suggestion compares with (spec §7.2).
 pub(super) fn verse_on_wall(broadcast: &BibleBroadcast) -> Option<ShownVerse> {
     let reference = &broadcast.passage.reference;
-    let book = canonical_book(&reference.book, reference.book_code.as_deref())?;
+    let book = reference.canonical_book()?;
     Some(ShownVerse {
         label: reference.to_human_readable(),
         book: reference.book.clone(),

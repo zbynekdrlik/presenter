@@ -26,8 +26,7 @@ async fn plan(State(state): State<AppState>, call: Call<ReadPlan>) -> Result<Bou
     let mut structures = Vec::new();
     for code in plan.source_codes() {
         // A translation that is not installed has no rows: nothing binds to it.
-        let rows = state.bible_book_chapter_summaries(code).await?;
-        structures.push((code, Versification::from_chapter_summaries(&rows)));
+        structures.push((code, state.scripture().versification(code).await?));
     }
     let sources: Vec<(&str, &Versification)> = structures
         .iter()

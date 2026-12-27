@@ -3,6 +3,7 @@
 use super::label::translation_short_code;
 use crate::bible::canonical_book_by_code;
 use crate::bible::resolver::{resolve_book_name, MatchKind};
+use crate::bible::BibleReference;
 
 /// A passage of one chapter, as its line names it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -18,6 +19,19 @@ pub struct Place {
 }
 
 impl Place {
+    /// Its verses, for a read of a translation.
+    #[must_use]
+    pub fn reference(&self) -> BibleReference {
+        BibleReference {
+            book: self.book.clone(),
+            book_code: Some(self.book_code.to_string()),
+            book_number: Some(self.book_number),
+            chapter: self.chapter,
+            verse_start: self.verses.0,
+            verse_end: self.verses.1,
+        }
+    }
+
     /// The place a line names. Only a whole reference with a book's own name
     /// or short form is one: a verse that ends in `3:16` stays text.
     #[must_use]

@@ -6,7 +6,7 @@
 use presenter_core::bible::place_story::PlaceArticle;
 use presenter_core::bible::text_refs::{text_refs, ArticleLinks, TextLink, TextRef};
 
-use crate::state::study_places::Numbering;
+use presenter_scripture::Numbering;
 
 pub(crate) fn article_links(article: &PlaceArticle, numbering: Option<&Numbering>) -> ArticleLinks {
     let links = |text: &str| text_links(text, numbering);

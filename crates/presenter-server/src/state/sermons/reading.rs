@@ -7,9 +7,9 @@ use presenter_core::bible::sermon::{
 };
 use presenter_core::BibleTranslation;
 use presenter_persistence::SermonRecord;
+use presenter_scripture::is_remote;
 
 use super::super::AppState;
-use crate::bible_remote::is_remote_translation;
 
 pub(super) struct Reading {
     pub(super) document: Document,
@@ -33,7 +33,7 @@ pub(super) struct PlaceBible {
 impl AppState {
     pub(super) async fn read_sermon_text(&self, sermon: &SermonRecord) -> anyhow::Result<Reading> {
         let document = Document::read(&sermon.text);
-        let installed = self.list_bible_translations().await?;
+        let installed = self.scripture.translations().await?;
         let mut places = Vec::with_capacity(document.places.len());
         for place in &document.places {
             places.push(self.bible_of(place, sermon, &installed).await?);
@@ -56,7 +56,7 @@ impl AppState {
     ) -> anyhow::Result<PlaceBible> {
         let named = translation_of(place, &sermon.default_translation_code, installed);
         let mut bible = PlaceBible {
-            readable: named.is_some_and(|named| !is_remote_translation(&named.code)),
+            readable: named.is_some_and(|named| !is_remote(&named.code)),
             translation: named.cloned().unwrap_or_else(|| {
                 let code = place
                     .translation
@@ -70,16 +70,8 @@ impl AppState {
         if !bible.readable {
             return Ok(bible);
         }
-        let rows = self
-            .bible_passage_range(
-                &bible.translation.code,
-                &place.book,
-                Some(place.book_code),
-                place.chapter,
-                place.verses.0,
-                place.verses.1,
-            )
-            .await?;
+        let code = &bible.translation.code;
+        let rows = self.scripture.verses(code, &place.reference()).await?;
         if let Some(first) = rows.first() {
             bible.book.clone_from(&first.reference.book);
         }

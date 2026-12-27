@@ -21,15 +21,14 @@ use presenter_core::listen::ai_tips::{speaker_of, Speaker};
 use presenter_core::listen::detect::suggestions::SuggestionDto;
 use presenter_core::listen::detect::{Detection, Detector, HeardSentence, Structures};
 use presenter_core::listen::ws::{ListenWsMessage, TranscriptSentence};
-use presenter_core::LiveEvent;
+use presenter_core::{BibleReference, LiveEvent};
+use presenter_scripture::KJV;
 use tokio::sync::broadcast::error::RecvError;
 
 use super::bible_shown::verse_on_wall;
 use super::AppState;
 
 const TARGET: &str = "presenter::listen::suggest";
-/// The translation English (and every non-Slovak) speech is numbered in.
-const ENGLISH_CODE: &str = "eng-kjv";
 /// How often expired cards are dropped.
 const EXPIRY_TICK: Duration = Duration::from_secs(5);
 /// A structure is read again after this (a re-import changes it).
@@ -94,18 +93,17 @@ impl StructureCache {
             self.main = Versification::default();
             return;
         };
-        match state.bible_book_chapter_summaries(&code).await {
-            Ok(rows) => self.main = Versification::from_chapter_summaries(&rows),
+        match state.scripture.versification(&code).await {
+            Ok(structure) => self.main = structure,
             Err(err) => {
                 tracing::warn!(target: TARGET, translation = %code, error = %err, "main translation structure cannot be read");
                 return;
             }
         }
-        self.english = match state.bible_book_chapter_summaries(ENGLISH_CODE).await {
-            Ok(rows) => Versification::from_chapter_summaries(&rows),
-            // No KJV installed: every sentence reads the main numbering.
-            Err(_) => Versification::default(),
-        };
+        // English (and every non-Slovak) speech is numbered like the KJV. None
+        // installed: every sentence reads the main numbering.
+        let english = state.scripture.versification(KJV).await;
+        self.english = english.unwrap_or_default();
         tracing::info!(
             target: TARGET,
             translation = %code,
@@ -124,11 +122,11 @@ async fn main_translation(state: &AppState) -> anyhow::Result<Option<String>> {
     if let Some(code) = state.get_bible_preferences().await?.main_translation {
         return Ok(Some(code));
     }
-    let installed = state.list_bible_translations().await?;
+    let installed = state.scripture.translations().await?;
     let local: Vec<&str> = installed
         .iter()
         .map(|t| t.code.as_str())
-        .filter(|code| *code != crate::bible_remote::NLT_CODE)
+        .filter(|code| !presenter_scripture::is_remote(code))
         .collect();
     Ok(local
         .iter()
@@ -228,17 +226,15 @@ impl AppState {
         if last.saturating_sub(first) >= MAX_TEXT_VERSES {
             return String::new();
         }
-        let read = self
-            .bible_passage_range(
-                main_code,
-                &detection.book.name,
-                Some(&detection.book.code),
-                detection.chapter,
-                first,
-                last,
-            )
-            .await;
-        match read {
+        let at = BibleReference {
+            book: detection.book.name.clone(),
+            book_code: Some(detection.book.code.clone()),
+            book_number: None,
+            chapter: detection.chapter,
+            verse_start: first,
+            verse_end: last,
+        };
+        match self.scripture.verses(main_code, &at).await {
             Ok(passages) => passages
                 .iter()
                 .map(|passage| passage.text.trim())

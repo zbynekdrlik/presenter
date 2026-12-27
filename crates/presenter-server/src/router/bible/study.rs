@@ -1,5 +1,5 @@
 //! The study reader's requests (#851): a chapter, a word, what refers to a
-//! verse. Every verse is read by `state/bible_source`.
+//! verse. Every verse is read by `state/study_reading.rs`.
 
 use axum::extract::State;
 use axum::Router;

@@ -1,6 +1,6 @@
 //! Build a fresh, isolated `AppState` for one corpus case: real bible
 //! translations for bible-authoring/adversarial cases (via the REAL
-//! `AppState::refresh_default_bible_translations`, never synthetic
+//! `BibleIngestionService`, never synthetic
 //! content), then `setup.seed` worship libraries / bible presentations,
 //! then `setup.priorTurns` as literal `ChatMessage`s.
 //!
@@ -12,6 +12,7 @@ use crate::corpus::{Case, SeedBiblePresentation, SeedLibrary, SeedSlide, Setup};
 use anyhow::Context;
 use presenter_core::slide::{SlideContent, SlideGroup, SlideText};
 use presenter_core::{BiblePresentationSlide, BibleSlideId, Slide};
+use presenter_importer::bible::BibleIngestionService;
 use presenter_kit::Env;
 use presenter_server::ai::ChatMessage;
 use presenter_server::config::ServerConfig;
@@ -35,8 +36,8 @@ pub async fn build_state_for_case(case: &Case, env: &Env) -> anyhow::Result<AppS
         // other four are licence-restricted and live in the private repo
         // zbynekdrlik/presenter-bibles, cloned into `data/bibles-private/`
         // (#859).
-        state
-            .refresh_default_bible_translations()
+        BibleIngestionService::with_http(state.repository())?
+            .ingest_default_translations()
             .await
             .with_context(|| {
                 format!(

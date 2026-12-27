@@ -283,14 +283,12 @@ impl Repository {
     }
 
     #[instrument(skip_all)]
+    /// The stored passages inside `at`, found by its book code or, without one,
+    /// by the translation's own name of the book.
     pub async fn bible_passage_range(
         &self,
         translation_code: &str,
-        book: &str,
-        book_code: Option<&str>,
-        chapter: u16,
-        verse_start: u16,
-        verse_end: u16,
+        at: &BibleReference,
     ) -> anyhow::Result<Vec<BiblePassage>> {
         let translation = bible_translation::Entity::find_by_id(translation_code.to_string())
             .one(&self.db)
@@ -301,16 +299,15 @@ impl Repository {
 
         let mut query = bible_passage::Entity::find()
             .filter(bible_passage::Column::TranslationCode.eq(translation_code.to_string()))
-            .filter(bible_passage::Column::Chapter.eq(chapter as i32))
-            .filter(bible_passage::Column::VerseStart.gte(verse_start as i32))
-            .filter(bible_passage::Column::VerseEnd.lte(verse_end as i32))
+            .filter(bible_passage::Column::Chapter.eq(at.chapter as i32))
+            .filter(bible_passage::Column::VerseStart.gte(at.verse_start as i32))
+            .filter(bible_passage::Column::VerseEnd.lte(at.verse_end as i32))
             .order_by_asc(bible_passage::Column::VerseStart);
 
-        if let Some(code) = book_code {
-            query = query.filter(bible_passage::Column::BookCode.eq(code.to_string()));
-        } else {
-            query = query.filter(bible_passage::Column::Book.eq(book.to_string()));
-        }
+        query = match at.book_code.as_deref() {
+            Some(code) => query.filter(bible_passage::Column::BookCode.eq(code)),
+            None => query.filter(bible_passage::Column::Book.eq(at.book.as_str())),
+        };
 
         let rows = query.all(&self.db).await?;
         let mut passages = Vec::with_capacity(rows.len());

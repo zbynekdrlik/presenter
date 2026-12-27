@@ -52,9 +52,18 @@ async fn nehemiah() -> AppState {
 
 /// Every slide's (main, secondary) reference.
 async fn references(state: AppState, verse_end: Option<u16>, limit: u32) -> Vec<(String, String)> {
+    references_in(state, ("slk-seb", "eng-kjv"), verse_end, limit).await
+}
+
+async fn references_in(
+    state: AppState,
+    (main, secondary): (&str, &str),
+    verse_end: Option<u16>,
+    limit: u32,
+) -> Vec<(String, String)> {
     let passage = PassageAsk {
-        main_translation: "slk-seb".to_string(),
-        secondary_translation: Some("eng-kjv".to_string()),
+        main_translation: main.to_string(),
+        secondary_translation: Some(secondary.to_string()),
         book: "Nehemiáš".to_string(),
         book_code: Some("NEH".to_string()),
         chapter: 4,
@@ -93,6 +102,12 @@ async fn a_whole_chapter_labels_each_slide_with_its_own_verses() {
             pair("Nehemiáš 4:3c (SEB)", "Nehemiah 4:3c (KJV)"),
         ]
     );
+}
+
+#[tokio::test]
+async fn a_whole_chapter_reaches_its_end_also_by_the_short_codes() {
+    let named = references_in(nehemiah().await, (" seb ", "KJV"), None, 40).await;
+    assert_eq!(named, references(nehemiah().await, None, 40).await);
 }
 
 #[tokio::test]

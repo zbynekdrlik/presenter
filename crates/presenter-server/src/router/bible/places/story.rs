@@ -12,6 +12,7 @@ use presenter_api::study::stories::{
 use presenter_core::bible::canonical_book_by_code;
 use presenter_core::bible::place_story::{PlaceArticle, PlaceScene, StoryKey};
 use presenter_core::bible::places::PlaceRecord;
+use presenter_scripture::Numbering;
 use tracing::instrument;
 
 use super::super::super::contract::{Call, Serve};
@@ -19,7 +20,7 @@ use super::super::super::AppError;
 use super::links::article_links;
 use crate::place_story::StoryRefusal;
 use crate::state::place_story::StoryRequest;
-use crate::state::study_places::{self, Numbering};
+use crate::state::study_places;
 use crate::state::AppState;
 
 /// At most this many places go into a scene's prompt.
@@ -38,7 +39,7 @@ pub(in super::super) async fn numbering(
     translation: Option<&str>,
 ) -> Result<Option<std::sync::Arc<Numbering>>, AppError> {
     Ok(match translation {
-        Some(translation) => Numbering::load(state, translation).await?,
+        Some(translation) => state.scripture().numbering(translation).await?,
         None => None,
     })
 }

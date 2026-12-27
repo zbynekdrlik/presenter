@@ -13,6 +13,8 @@
 use regex::{Captures, Regex};
 use std::sync::LazyLock;
 
+use super::LOG_TARGET;
+
 /// One verse of an NLT page.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct NltVerse {
@@ -55,7 +57,7 @@ pub(crate) fn parse_verses(html: &str) -> Vec<NltVerse> {
         CHAPTER_ATTR_RE.as_ref(),
         VERSE_ATTR_RE.as_ref(),
     ) else {
-        tracing::error!("NLT parser: a built-in regex failed to compile");
+        tracing::error!(target: LOG_TARGET, "NLT parser: a built-in regex failed to compile");
         return Vec::new();
     };
     verse_re
@@ -72,7 +74,7 @@ pub(crate) fn parse_verses(html: &str) -> Vec<NltVerse> {
                     text: verse_text(inner),
                 }),
                 _ => {
-                    tracing::warn!(attributes, "NLT parser: verse_export without ch/vn skipped");
+                    tracing::warn!(target: LOG_TARGET, attributes, "NLT parser: verse_export without ch/vn skipped");
                     None
                 }
             }
