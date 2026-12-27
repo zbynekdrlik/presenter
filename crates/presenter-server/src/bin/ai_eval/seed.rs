@@ -10,10 +10,12 @@
 
 use crate::corpus::{Case, SeedBiblePresentation, SeedLibrary, SeedSlide, Setup};
 use anyhow::Context;
+use presenter_api::bible::prepared::{self, NewSlide, NewSlides};
 use presenter_core::slide::{SlideContent, SlideGroup, SlideText};
-use presenter_core::{BiblePresentationSlide, BibleSlideId, Slide};
+use presenter_core::Slide;
 use presenter_importer::bible::BibleIngestionService;
 use presenter_kit::Env;
+use presenter_sermons::Writer;
 use presenter_server::ai::ChatMessage;
 use presenter_server::config::ServerConfig;
 use presenter_server::state::AppState;
@@ -125,32 +127,30 @@ async fn seed_bible_presentations(
     state: &AppState,
     presentations: &[SeedBiblePresentation],
 ) -> anyhow::Result<()> {
+    let presentation_door = &state.preparation().presentations;
+    let by = Writer::server();
     for bp in presentations {
-        let presentation = state
-            .create_bible_presentation(&bp.name)
+        let presentation = presentation_door
+            .add(&bp.name, &by)
             .await
             .with_context(|| format!("creating seed bible presentation '{}'", bp.name))?;
         if bp.slides.is_empty() {
             continue;
         }
-        let mut new_slides = Vec::with_capacity(bp.slides.len());
-        for s in &bp.slides {
-            let main = SlideText::new(&s.main)
-                .map_err(|e| anyhow::anyhow!("seed bible slide main: {e}"))?;
-            let secondary =
-                SlideText::new("").map_err(|e| anyhow::anyhow!("empty SlideText failed: {e}"))?;
-            new_slides.push(BiblePresentationSlide {
-                id: BibleSlideId::new(),
-                order: 0,
-                main,
-                main_reference: s.main_reference.clone(),
-                secondary,
-                secondary_reference: String::new(),
-                metadata: None,
-            });
-        }
-        state
-            .append_bible_presentation_slides(presentation.id, new_slides)
+        let slides = bp.slides.iter().map(|slide| NewSlide {
+            text: prepared::SlideText {
+                bible_main: slide.main.clone(),
+                bible_main_reference: slide.main_reference.clone(),
+                ..prepared::SlideText::default()
+            },
+            metadata: None,
+        });
+        let slides = NewSlides {
+            after: None,
+            slides: slides.collect(),
+        };
+        presentation_door
+            .add_slides(presentation.id, slides, &by)
             .await
             .with_context(|| format!("appending seed bible slides to '{}'", bp.name))?;
     }

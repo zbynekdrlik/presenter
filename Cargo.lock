@@ -3115,6 +3115,7 @@ dependencies = [
  "presenter-ndi",
  "presenter-persistence",
  "presenter-scripture",
+ "presenter-sermons",
  "presenter-study",
  "qrcode",
  "rcgen",

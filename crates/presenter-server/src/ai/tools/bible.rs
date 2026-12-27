@@ -1,10 +1,10 @@
 //! Bible lookup, verse-loading, slide-resolution and trigger tools.
 
-use super::{slide_to_json, str_field, u64_field};
+use super::{str_field, u64_field};
 use crate::state::bible::BibleTriggerOverrides;
 use crate::state::bible_show_log::{BibleShowOrigin, BibleShowSource};
-use crate::state::slides::ReferenceScope;
 use crate::state::AppState;
+use presenter_api::bible::console::PassageAsk;
 use presenter_core::bible::{BookScope, SearchOrder};
 use presenter_core::BibleReference;
 use serde_json::{json, Value};
@@ -202,10 +202,7 @@ pub(super) async fn resolve_bible_slides(
     state: &AppState,
     default_char_limit: u32,
 ) -> anyhow::Result<(String, String)> {
-    let translation = state
-        .scripture()
-        .translation(&str_field(args, "translation")?)
-        .await?;
+    let translation = str_field(args, "translation")?;
     let book = str_field(args, "book")?;
     let chapter = u64_field(args, "chapter")? as u16;
     let verse_start = u64_field(args, "verse_start")? as u16;
@@ -215,18 +212,30 @@ pub(super) async fn resolve_bible_slides(
         .map(|v| v as u32)
         .unwrap_or(default_char_limit);
 
-    let at = named_verses(&book, chapter, (verse_start, verse_end));
-    let generated = state
-        .generate_bible_slides(
-            (&translation, None),
-            &at,
-            char_limit,
-            ReferenceScope::Passage,
-        )
-        .await?;
+    let ask = PassageAsk {
+        main_translation: translation,
+        book: book.clone(),
+        chapter,
+        verse_start,
+        verse_end: Some(verse_end),
+        character_limit: Some(char_limit),
+        ..PassageAsk::default()
+    };
+    let found = state.preparation().passages.resolve(&ask).await?;
 
-    let slides = &generated.slides;
-    let slide_data: Vec<Value> = slides.iter().map(|s| slide_to_json(s)).collect();
+    let slides = found.slides.iter();
+    let slide_data: Vec<Value> = slides
+        .map(|slide| {
+            json!({
+                "id": slide.id.to_string(),
+                "order": slide.order,
+                "main": slide.bible_main,
+                "translation": slide.bible_translation,
+                "stage": slide.bible_main_reference,
+                "group": slide.bible_main_reference,
+            })
+        })
+        .collect();
 
     let preview = format!(
         "{} {}:{}-{} ({}) - {} slides",
@@ -234,8 +243,8 @@ pub(super) async fn resolve_bible_slides(
         chapter,
         verse_start,
         verse_end,
-        translation.code,
-        slides.len()
+        found.main_translation.code,
+        slide_data.len()
     );
     Ok((serde_json::to_string(&slide_data)?, preview))
 }

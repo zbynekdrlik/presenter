@@ -92,7 +92,7 @@ impl AppState {
         every(self, Duration::from_secs(6 * 3600), Self::prune_trash);
 
         // #940: sermons more than a month past go to the archive (startup + daily).
-        self.spawn_sermon_archive_task();
+        tokio::spawn(self.preparation.sermons.clone().keep_archive());
 
         // #843: the playback element's Drive mirror (startup pass, every 5 min,
         // on stream config changes and on refresh).

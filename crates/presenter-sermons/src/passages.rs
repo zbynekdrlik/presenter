@@ -132,3 +132,6 @@ impl Passages {
         Ok(chapter.map_or(ask.verse_start, |chapter| chapter.verse_count))
     }
 }
+
+#[cfg(test)]
+mod tests;

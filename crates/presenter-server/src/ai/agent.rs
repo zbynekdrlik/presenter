@@ -256,7 +256,8 @@ pub async fn build_system_prompt(state: &AppState, extra: Option<&str>) -> (Stri
     };
 
     // Bible presentations (up to 20 most recent by repository order)
-    let bible_presentations = state.list_bible_presentations().await.unwrap_or_default();
+    let presentations = &state.preparation().presentations;
+    let bible_presentations = presentations.list(false).await.unwrap_or_default();
     let bible_list: Vec<String> = bible_presentations
         .iter()
         .take(20)

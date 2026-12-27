@@ -6,9 +6,9 @@
 use chrono::NaiveDate;
 use presenter_api::bible::wall::ShownVerse;
 use presenter_core::BibleBroadcast;
+use presenter_kit::local_today;
 
 use super::bible_show_log::{BibleShowOrigin, BibleShowSource};
-use super::sermons::local_today;
 use super::AppState;
 
 const MAX_SHOWN: usize = 20;

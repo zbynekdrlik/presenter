@@ -32,8 +32,8 @@ use self::config::GeminiEnv;
 use self::session::{SessionDeps, SessionIo};
 use self::stats::{CostMeter, DayMeter, SegmentTimes};
 use super::soniox::conn::TlsConnector;
-use presenter_kit::local_today;
 use super::ListenService;
+use presenter_kit::local_today;
 
 /// The target of every guest translation line.
 pub const TARGET: &str = "presenter::listen::guest";

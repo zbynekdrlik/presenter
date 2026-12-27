@@ -1,16 +1,11 @@
-//! #826: slides and the wall with the NLT as the main or the second
-//! translation, and without it when it does not answer. It comes from a mock
-//! API (an external network service, the one thing tests may mock).
+//! #826: the wall with the NLT as the main or the second translation, and
+//! without it when it does not answer. It comes from a mock API (an external
+//! network service, the one thing tests may mock).
 
-use crate::state::bible::GeneratedBibleSlides;
-use crate::state::slides::ReferenceScope;
 use crate::state::AppState;
 use presenter_core::bible::BibleIngestionBatch;
-use presenter_core::slide::BibleSlideMetadata;
-use presenter_core::{
-    BiblePassage, BiblePreferencesDraft, BibleReference, BibleTranslation, Slide,
-};
-use presenter_scripture::{NltConfig, RemoteBibleError, NLT};
+use presenter_core::{BiblePassage, BiblePreferencesDraft, BibleReference, BibleTranslation};
+use presenter_scripture::{NltConfig, NLT};
 use std::time::Duration;
 use wiremock::matchers::{path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -126,129 +121,8 @@ async fn mock_nlt(
     server
 }
 
-/// Its first three verses, by the code.
-fn first_john() -> BibleReference {
-    BibleReference::new_with_code("1 John", "1JN", 62, 1, 1, 3).expect("reference")
-}
-
-/// Its slides in two translations, as a request names them.
-async fn slides_in(
-    state: &AppState,
-    (main, secondary): (&str, Option<&str>),
-) -> anyhow::Result<GeneratedBibleSlides> {
-    let main = state.scripture().translation(main).await?;
-    let secondary = match secondary {
-        Some(named) => Some(state.scripture().translation(named).await?),
-        None => None,
-    };
-    let whole = ReferenceScope::Passage;
-    state
-        .generate_bible_slides((&main, secondary.as_ref()), &first_john(), 2000, whole)
-        .await
-}
-
 fn page(body: &str) -> ResponseTemplate {
     ResponseTemplate::new(200).set_body_string(body)
-}
-
-fn bible_metadata(slide: &Slide) -> &BibleSlideMetadata {
-    slide
-        .metadata
-        .as_ref()
-        .and_then(|metadata| metadata.bible.as_ref())
-        .expect("bible metadata")
-}
-
-#[tokio::test]
-async fn seb_main_with_nlt_secondary_names_the_book_in_english_with_nlt() {
-    let mut state = seb_and_kjv().await;
-    let server = mock_nlt(&mut state, "1Jn.1.1-3", page(FIXTURE_1JN), 1).await;
-
-    let generated = slides_in(&state, ("slk-seb", Some(NLT)))
-        .await
-        .expect("slides");
-
-    assert!(generated.secondary_warning.is_none());
-    let slides = generated.slides;
-    assert_eq!(slides.len(), 1);
-    let bible = bible_metadata(&slides[0]);
-    assert_eq!(
-        bible.main_reference_label.as_deref(),
-        Some("1 Ján 1:1-3 (SEB)")
-    );
-    assert_eq!(
-        bible.translation_reference_label.as_deref(),
-        Some("1 John 1:1-3 (NLT)")
-    );
-    let translation_text = slides[0].content.translation.value();
-    assert!(
-        translation_text.starts_with(
-            "1. We proclaim to you the one who existed from the beginning, whom we have heard"
-        ),
-        "{translation_text}"
-    );
-    assert!(
-        translation_text.contains(" 3. We proclaim to you what we ourselves"),
-        "{translation_text}"
-    );
-    assert!(!translation_text.contains('\n'), "{translation_text}");
-    server.verify().await;
-}
-
-#[tokio::test]
-async fn an_unreachable_nlt_secondary_loads_the_main_text_with_a_warning() {
-    let mut state = seb_and_kjv().await;
-    let _server = mock_nlt(&mut state, "1Jn.1.1-3", ResponseTemplate::new(500), 1).await;
-
-    let generated = slides_in(&state, ("slk-seb", Some(NLT)))
-        .await
-        .expect("the SEB text still loads");
-
-    let warning = generated.secondary_warning.expect("operator warning");
-    assert!(warning.starts_with("NLT nedostupné"), "{warning}");
-    assert!(
-        warning.contains("sekundárny preklad vynechaný"),
-        "{warning}"
-    );
-    assert_eq!(generated.slides.len(), 1);
-    let slide = &generated.slides[0];
-    assert!(slide
-        .content
-        .main
-        .value()
-        .starts_with("1. Čo bolo od počiatku."));
-    assert!(slide.content.translation.value().is_empty());
-    assert_eq!(bible_metadata(slide).translation_reference_label, None);
-
-    // Another secondary translation keeps working meanwhile.
-    let with_kjv = slides_in(&state, ("slk-seb", Some("eng-kjv")))
-        .await
-        .expect("KJV still works");
-    assert!(with_kjv.secondary_warning.is_none());
-    assert_eq!(
-        bible_metadata(&with_kjv.slides[0])
-            .translation_reference_label
-            .as_deref(),
-        Some("1 John 1:1-3 (KJV)")
-    );
-}
-
-#[tokio::test]
-async fn an_unreachable_nlt_main_translation_fails_the_load_with_a_typed_error() {
-    let mut state = seb_and_kjv().await;
-    let _server = mock_nlt(&mut state, "1Jn.1.1-3", ResponseTemplate::new(500), 1).await;
-
-    let err = slides_in(&state, (NLT, Some("slk-seb")))
-        .await
-        .expect_err("without the main text there is nothing to show");
-
-    assert!(
-        matches!(
-            err.downcast_ref::<RemoteBibleError>(),
-            Some(RemoteBibleError::Status { status: 500, .. })
-        ),
-        "{err:#}"
-    );
 }
 
 #[tokio::test]
@@ -288,7 +162,8 @@ async fn legacy_trigger_goes_on_air_without_an_unreachable_nlt_secondary() {
     let mut state = seb_and_kjv().await;
     let server = mock_nlt(&mut state, "1Jn.1.1-3", ResponseTemplate::new(503), 1).await;
     state
-        .change_bible_preferences(BiblePreferencesDraft {
+        .preparation()
+        .change_preferences(BiblePreferencesDraft {
             secondary_translation: Some(NLT.to_string()),
             ..Default::default()
         })

@@ -8,11 +8,11 @@ use axum::extract::{ConnectInfo, FromRequestParts};
 use axum::http::header::USER_AGENT;
 use axum::http::request::Parts;
 use presenter_core::interpreter_tips::clean_user_agent;
+use presenter_sermons::Writer;
 
 use super::access_identity::AccessEmail;
 use super::integrations::extract_client_ip;
 use crate::state::interpreter_tips::TipOrigin;
-use crate::state::sermons::SermonOrigin;
 
 /// The device's address by the live socket's rule: `X-Forwarded-For` only from
 /// the tunnel on this machine.
@@ -28,13 +28,17 @@ impl<S: Send + Sync> FromRequestParts<S> for ClientIp {
     }
 }
 
-impl<S: Send + Sync> FromRequestParts<S> for SermonOrigin {
+/// Who writes a sermon or a prepared presentation.
+#[derive(Debug)]
+pub(super) struct WhoWrites(pub(super) Writer);
+
+impl<S: Send + Sync> FromRequestParts<S> for WhoWrites {
     type Rejection = Infallible;
 
     async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Infallible> {
         let AccessEmail(author) = AccessEmail::from_request_parts(parts, state).await?;
         let ClientIp(client_ip) = ClientIp::from_request_parts(parts, state).await?;
-        Ok(Self { author, client_ip })
+        Ok(Self(Writer { author, client_ip }))
     }
 }
 

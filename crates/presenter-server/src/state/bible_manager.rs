@@ -44,12 +44,6 @@ pub(crate) struct BibleManager {
     /// #852 C4: the verse suggestions heard from the mics (std mutex, never
     /// held across an `.await`).
     pub(crate) suggestions: Arc<std::sync::Mutex<SuggestionList>>,
-    /// #1150: one change of a plain presentation's slides at a time
-    /// (`state/bible_slides.rs`), so two made at once are both kept.
-    pub(crate) slides_write: Arc<Mutex<()>>,
-    /// The same for a sermon's slides (`state/sermons/slides.rs`). It may wait
-    /// for a translation over the internet, plain presentations must not.
-    pub(crate) sermon_slides_write: Arc<Mutex<()>>,
 }
 
 impl BibleManager {
@@ -64,8 +58,6 @@ impl BibleManager {
             started: Instant::now(),
             shown_today: Arc::new(RwLock::new(ShownToday::default())),
             suggestions: Arc::new(std::sync::Mutex::new(SuggestionList::new())),
-            slides_write: Arc::new(Mutex::new(())),
-            sermon_slides_write: Arc::new(Mutex::new(())),
         }
     }
 

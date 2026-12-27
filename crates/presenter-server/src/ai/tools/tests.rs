@@ -96,18 +96,20 @@ async fn create_bible_presentation_splits_a_lone_oversized_verse_into_parts() {
     let pres_id_str = parsed["id"].as_str().unwrap();
     let pres_id = BiblePresentationId::from_uuid(Uuid::parse_str(pres_id_str).unwrap());
     let pres = state
-        .bible_presentation_detail(pres_id)
+        .preparation()
+        .presentations
+        .find(pres_id)
         .await
         .unwrap()
         .unwrap();
     assert_eq!(pres.slides.len(), 2);
     let mut bodies = Vec::new();
     for (slide, label) in pres.slides.iter().zip(["1a. ", "1b. "]) {
-        let main = slide.main.value();
+        let main = slide.bible_main.as_str();
         assert!(main.chars().count() <= 320, "{main}");
         assert!(main.starts_with(label), "{main}");
         bodies.push(main.trim_start_matches(label).to_string());
-        assert_eq!(slide.main_reference, "Ján 1:1 (SEB)");
+        assert_eq!(slide.bible_main_reference, "Ján 1:1 (SEB)");
     }
     assert_eq!(bodies.join(" "), long_text);
 }
@@ -140,23 +142,28 @@ async fn create_bible_presentation_with_items_composes_server_side() {
     let pres_id_str = parsed["id"].as_str().unwrap();
     let pres_id = BiblePresentationId::from_uuid(Uuid::parse_str(pres_id_str).unwrap());
     let pres = state
-        .bible_presentation_detail(pres_id)
+        .preparation()
+        .presentations
+        .find(pres_id)
         .await
         .unwrap()
         .unwrap();
     assert_eq!(pres.slides.len(), 3);
 
     // Slide 0: verses 1-2, ref shows full passage range across all verse items
-    assert_eq!(pres.slides[0].main_reference, "Ján 1:1-3 (SEB)");
-    assert!(pres.slides[0].main.value().contains("1. Na počiatku"));
-    assert!(pres.slides[0].main.value().contains("2. Ono bolo"));
+    assert_eq!(pres.slides[0].bible_main_reference, "Ján 1:1-3 (SEB)");
+    assert!(pres.slides[0]
+        .bible_main
+        .as_str()
+        .contains("1. Na počiatku"));
+    assert!(pres.slides[0].bible_main.contains("2. Ono bolo"));
 
     // Slide 1: emphasis
-    assert_eq!(pres.slides[1].main_reference, "");
-    assert_eq!(pres.slides[1].main.value(), "NOVÁ ZMLUVA");
+    assert_eq!(pres.slides[1].bible_main_reference, "");
+    assert_eq!(pres.slides[1].bible_main, "NOVÁ ZMLUVA");
 
     // Slide 2: verse 3, same full passage range as slide 0
-    assert_eq!(pres.slides[2].main_reference, "Ján 1:1-3 (SEB)");
+    assert_eq!(pres.slides[2].bible_main_reference, "Ján 1:1-3 (SEB)");
 }
 
 #[tokio::test]
@@ -263,7 +270,9 @@ async fn delete_bible_slide_removes_it() {
     let pres_id = BiblePresentationId::from_uuid(Uuid::parse_str(pres_id_str).unwrap());
 
     let presentation = state
-        .bible_presentation_detail(pres_id)
+        .preparation()
+        .presentations
+        .find(pres_id)
         .await
         .unwrap()
         .unwrap();
@@ -282,7 +291,9 @@ async fn delete_bible_slide_removes_it() {
     assert!(parsed["ok"].as_bool().unwrap());
 
     let after = state
-        .bible_presentation_detail(pres_id)
+        .preparation()
+        .presentations
+        .find(pres_id)
         .await
         .unwrap()
         .unwrap();
@@ -485,7 +496,13 @@ async fn create_bible_rejects_invalid_verse_item_missing_fields() {
     let json: Value = serde_json::from_str(&result).unwrap();
     assert_eq!(json["error"], "invalid_verse_item");
     assert!(json["got"].as_str().unwrap().contains("item[1]"));
-    assert!(state.list_bible_presentations().await.unwrap().is_empty());
+    assert!(state
+        .preparation()
+        .presentations
+        .list(false)
+        .await
+        .unwrap()
+        .is_empty());
 }
 
 #[tokio::test]
@@ -565,7 +582,9 @@ async fn create_bible_presentation_with_long_passage_composes_many_slides() {
     let pres_id_str = parsed["id"].as_str().unwrap();
     let pres_id = BiblePresentationId::from_uuid(Uuid::parse_str(pres_id_str).unwrap());
     let pres = state
-        .bible_presentation_detail(pres_id)
+        .preparation()
+        .presentations
+        .find(pres_id)
         .await
         .unwrap()
         .unwrap();
@@ -573,7 +592,7 @@ async fn create_bible_presentation_with_long_passage_composes_many_slides() {
     assert_eq!(pres.slides.len() as u64, slide_count);
 
     for (idx, slide) in pres.slides.iter().enumerate() {
-        let main = slide.main.value();
+        let main = slide.bible_main.as_str();
         // #828: the character limit counts CHARACTERS, not UTF-8 bytes — a
         // Slovak slide of 189 characters is 203 bytes and fits a 200 limit.
         let chars = main.chars().count();
@@ -594,7 +613,7 @@ async fn create_bible_presentation_with_long_passage_composes_many_slides() {
     let emphasis_slides: Vec<&_> = pres
         .slides
         .iter()
-        .filter(|s| s.main_reference.is_empty() && s.main.value() == "NOVÁ ZMLUVA")
+        .filter(|s| s.bible_main_reference.is_empty() && s.bible_main == "NOVÁ ZMLUVA")
         .collect();
     assert_eq!(
         emphasis_slides.len(),
@@ -818,15 +837,21 @@ async fn update_bible_presentation_replaces_the_slides_of_the_same_presentation(
     assert_eq!(updated["slide_count"], 2);
     assert!(preview.contains("Kázeň opravená"), "preview: {preview}");
 
-    let list = state.list_bible_presentations().await.unwrap();
+    let list = state.preparation().presentations.list(false).await.unwrap();
     assert_eq!(list.len(), 1, "a correction must not create a presentation");
     let id = BiblePresentationId::from_uuid(Uuid::parse_str(&pres_id).unwrap());
-    let detail = state.bible_presentation_detail(id).await.unwrap().unwrap();
+    let detail = state
+        .preparation()
+        .presentations
+        .find(id)
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(detail.name, "Kázeň opravená");
     let references: Vec<&str> = detail
         .slides
         .iter()
-        .map(|s| s.main_reference.as_str())
+        .map(|s| s.bible_main_reference.as_str())
         .collect();
     assert_eq!(
         references,
@@ -859,10 +884,19 @@ async fn update_bible_presentation_with_rejected_items_keeps_the_old_slides() {
     assert!(body.contains("unprocessed_bold_markers"), "body: {body}");
 
     let id = BiblePresentationId::from_uuid(Uuid::parse_str(&pres_id).unwrap());
-    let detail = state.bible_presentation_detail(id).await.unwrap().unwrap();
+    let detail = state
+        .preparation()
+        .presentations
+        .find(id)
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(detail.name, "Kázeň");
     assert_eq!(detail.slides.len(), 1);
-    assert_eq!(detail.slides[0].main_reference, "1. Samuelova 4:1 (SEB)");
+    assert_eq!(
+        detail.slides[0].bible_main_reference,
+        "1. Samuelova 4:1 (SEB)"
+    );
 }
 
 #[tokio::test]
@@ -874,5 +908,11 @@ async fn update_bible_presentation_of_an_unknown_id_creates_nothing() {
         result.is_err(),
         "unknown presentation must be an error: {result:?}"
     );
-    assert!(state.list_bible_presentations().await.unwrap().is_empty());
+    assert!(state
+        .preparation()
+        .presentations
+        .list(false)
+        .await
+        .unwrap()
+        .is_empty());
 }

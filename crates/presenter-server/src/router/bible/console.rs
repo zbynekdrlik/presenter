@@ -145,5 +145,5 @@ async fn save_preferences(
     State(state): State<AppState>,
     call: Call<SavePreferences>,
 ) -> Result<(), AppError> {
-    Ok(state.change_bible_preferences(call.ask).await?)
+    Ok(state.preparation().change_preferences(call.ask).await?)
 }

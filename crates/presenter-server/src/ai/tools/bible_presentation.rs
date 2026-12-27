@@ -2,14 +2,20 @@
 
 use super::{str_field, uuid_field, validation_error_response};
 use crate::ai::bible_validator::validate_bible_slide;
-use crate::state::slides::{compose_bible_items_into_slides, BibleItem, ComposedBibleSlide};
 use crate::state::AppState;
-use presenter_core::slide::SlideText;
-use presenter_core::{BiblePresentationId, BiblePresentationSlide, BibleSlideId};
+use presenter_api::bible::prepared::{NewSlide, NewSlides, SlideText};
+use presenter_core::{BiblePresentationId, BibleSlideId};
+use presenter_sermons::{
+    compose_bible_items_into_slides, BibleItem, ComposedBibleSlide, Presentations, Writer,
+};
 use serde_json::{json, Value};
 
+fn presentations(state: &AppState) -> &Presentations {
+    &state.preparation().presentations
+}
+
 pub(super) async fn list_bible_presentations(state: &AppState) -> anyhow::Result<(String, String)> {
-    let summaries = state.list_bible_presentations().await?;
+    let summaries = presentations(state).list(false).await?;
     let list: Vec<Value> = summaries
         .iter()
         .map(|s| {
@@ -29,7 +35,7 @@ pub(super) async fn get_bible_presentation(
     state: &AppState,
 ) -> anyhow::Result<(String, String)> {
     let pres_id = BiblePresentationId::from_uuid(uuid_field(args, "presentation_id")?);
-    match state.bible_presentation_detail(pres_id).await? {
+    match presentations(state).find(pres_id).await? {
         Some(p) => {
             let slides: Vec<Value> = p
                 .slides
@@ -38,10 +44,10 @@ pub(super) async fn get_bible_presentation(
                     json!({
                         "id": s.id.to_string(),
                         "order": s.order,
-                        "main": s.main.value(),
-                        "main_reference": s.main_reference,
-                        "secondary": s.secondary.value(),
-                        "secondary_reference": s.secondary_reference,
+                        "main": s.bible_main,
+                        "main_reference": s.bible_main_reference,
+                        "secondary": s.bible_translation,
+                        "secondary_reference": s.bible_translation_reference,
                     })
                 })
                 .collect();
@@ -144,9 +150,9 @@ pub fn parse_bible_items(
     Ok(Ok(items))
 }
 
-/// Outcome of turning a tool call's `items` into stored slides: the slides, or
+/// Outcome of turning a tool call's `items` into slides: the slides, or
 /// the `(json_body, preview)` error response to hand back to the LLM.
-type SlidesOrRejection = Result<Vec<BiblePresentationSlide>, (String, String)>;
+type SlidesOrRejection = Result<Vec<NewSlide>, (String, String)>;
 
 /// Parse `args["items"]`, compose the slides server-side with the configured
 /// character limit and validate every composed slide — the ONE path both
@@ -196,26 +202,15 @@ fn compose_validated_slides(
         }
     }
 
-    // SlideText::new only fails at ~4000 chars. Composed slides stay within
-    // default_char_limit (a long verse is split, #1026), far below the ~4000
-    // SlideText cap, so this is unreachable in practice. Propagate the error
-    // anyway so a future limit/content change does not silently drop slide
-    // content through an unwrap_or fallback.
-    let mut slides: Vec<BiblePresentationSlide> = Vec::with_capacity(composed.len());
-    for c in composed {
-        let main = SlideText::new(&c.main)
-            .map_err(|e| anyhow::anyhow!("composed slide main SlideText failed: {e}"))?;
-        slides.push(BiblePresentationSlide {
-            id: BibleSlideId::new(),
-            order: 0,
-            main,
-            main_reference: c.main_reference,
-            secondary: SlideText::from_stored_unchecked(""),
-            secondary_reference: String::new(),
-            metadata: None,
-        });
-    }
-    Ok(Ok(slides))
+    let slides = composed.into_iter().map(|slide| NewSlide {
+        text: SlideText {
+            bible_main: slide.main,
+            bible_main_reference: slide.main_reference,
+            ..SlideText::default()
+        },
+        metadata: None,
+    });
+    Ok(Ok(slides.collect()))
 }
 
 fn presentation_answer(id: BiblePresentationId, name: &str, slide_count: usize) -> String {
@@ -244,12 +239,17 @@ pub(super) async fn create_bible_presentation(
     // hand). The LLM should submit non-empty items in practice;
     // there is no explicit rejection because the prompt guides it
     // and an empty presentation is harmless.
-    let presentation = state.create_bible_presentation(&name).await?;
+    let by = Writer::chat();
+    let presentation = presentations(state).add(&name, &by).await?;
     let final_presentation = if slides.is_empty() {
         presentation
     } else {
-        state
-            .append_bible_presentation_slides(presentation.id, slides)
+        let slides = NewSlides {
+            after: None,
+            slides,
+        };
+        presentations(state)
+            .add_slides(presentation.id, slides, &by)
             .await?
     };
 
@@ -271,7 +271,7 @@ pub(super) async fn create_bible_presentation(
 /// Correct an existing Bible presentation (#939): the items are composed and
 /// validated exactly like `create_bible_presentation`, then they REPLACE every
 /// slide of that presentation (one transaction); `name`, when given, renames
-/// it. A sermon refuses (its slides come from its items). This is what the AI
+/// it. A sermon refuses (its slides come from its text). This is what the AI
 /// calls when the user asks it to fix a presentation it made — never a new
 /// presentation.
 pub(super) async fn update_bible_presentation(
@@ -289,21 +289,18 @@ pub(super) async fn update_bible_presentation(
         Err(error_response) => return Ok(error_response),
     };
     let slide_count = slides.len();
-    state
-        .replace_bible_presentation_slides(pres_id, slides)
+    let by = Writer::chat();
+    let replaced = presentations(state)
+        .replace_slides(pres_id, slides, &by)
         .await?;
     // Rename only after the slides were accepted and stored: a sermon or an
     // unknown id has already refused above, so a rename never lands alone.
     let name = match new_name {
         Some(name) => {
-            state.rename_bible_presentation(pres_id, name).await?;
+            presentations(state).rename(pres_id, name, &by).await?;
             name.to_string()
         }
-        None => state
-            .bible_presentation_detail(pres_id)
-            .await?
-            .map(|p| p.name)
-            .unwrap_or_default(),
+        None => replaced.name,
     };
     tracing::info!(
         presentation_id = %pres_id,
@@ -320,7 +317,8 @@ pub(super) async fn rename_bible_presentation(
 ) -> anyhow::Result<(String, String)> {
     let pres_id = BiblePresentationId::from_uuid(uuid_field(args, "presentation_id")?);
     let name = str_field(args, "name")?;
-    state.rename_bible_presentation(pres_id, &name).await?;
+    let by = Writer::chat();
+    presentations(state).rename(pres_id, &name, &by).await?;
     let preview = format!("Renamed bible presentation to '{name}'");
     Ok((json!({"ok": true}).to_string(), preview))
 }
@@ -330,7 +328,8 @@ pub(super) async fn delete_bible_presentation(
     state: &AppState,
 ) -> anyhow::Result<(String, String)> {
     let pres_id = BiblePresentationId::from_uuid(uuid_field(args, "presentation_id")?);
-    state.delete_bible_presentation(pres_id).await?;
+    let by = Writer::chat();
+    presentations(state).delete(pres_id, &by).await?;
     Ok((
         json!({"ok": true}).to_string(),
         "Deleted bible presentation".to_string(),
@@ -343,7 +342,10 @@ pub(super) async fn delete_bible_slide(
 ) -> anyhow::Result<(String, String)> {
     let pres_id = BiblePresentationId::from_uuid(uuid_field(args, "presentation_id")?);
     let slide_id = BibleSlideId::from_uuid(uuid_field(args, "slide_id")?);
-    state.delete_bible_slide(pres_id, slide_id).await?;
+    let by = Writer::chat();
+    presentations(state)
+        .delete_slide((pres_id, slide_id), &by)
+        .await?;
     Ok((
         json!({"ok": true}).to_string(),
         "Deleted bible slide".to_string(),

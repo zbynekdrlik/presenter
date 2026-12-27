@@ -4,6 +4,7 @@
 
 use super::*;
 use presenter_core::bible::BibleIngestionBatch;
+use presenter_core::{BiblePreferencesDraft, BibleTranslation};
 use presenter_scripture::{NltConfig, NLT};
 use std::time::Duration;
 use wiremock::matchers::path;
@@ -57,7 +58,8 @@ pub(super) async fn seb_main_kjv_secondary() -> AppState {
     )
     .await;
     state
-        .change_bible_preferences(BiblePreferencesDraft {
+        .preparation()
+        .change_preferences(BiblePreferencesDraft {
             secondary_translation: Some("eng-kjv".to_string()),
             ..Default::default()
         })
@@ -167,7 +169,8 @@ async fn an_edited_nlt_secondary_names_its_book_without_calling_the_api() {
         .await;
     state.set_test_nlt(NltConfig::for_test(&server.uri(), Duration::from_secs(5)));
     state
-        .change_bible_preferences(BiblePreferencesDraft {
+        .preparation()
+        .change_preferences(BiblePreferencesDraft {
             secondary_translation: Some(NLT.to_string()),
             ..Default::default()
         })

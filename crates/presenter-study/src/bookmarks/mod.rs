@@ -22,7 +22,6 @@ use presenter_kit::Refusal;
 use presenter_persistence::{DeletedStudyBookmark, Repository, StudyBookmarkRecord};
 use presenter_scripture::{structure_source, Scripture};
 
-
 /// The longest name, in characters.
 const MAX_NAME_CHARS: usize = 80;
 /// The most bookmarks one list keeps — one FOLDER since #952 (each folder,

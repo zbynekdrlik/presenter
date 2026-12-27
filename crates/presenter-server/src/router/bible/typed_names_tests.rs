@@ -7,7 +7,6 @@ use presenter_core::{BiblePassage, BiblePreferencesDraft, BibleReference, BibleT
 use serde_json::json;
 
 use crate::router::asked::raw;
-use crate::state::slides::ReferenceScope;
 use crate::state::AppState;
 
 const VIERA: &str = "Viera je podstatou toho, v čo dúfame";
@@ -37,7 +36,8 @@ async fn seeded() -> AppState {
     seed_book(&state, "slk-seb", "Hebrejom", &[1, 11, 13]).await;
     seed_book(&state, "eng-kjv", "Hebrews", &[1, 11, 13]).await;
     state
-        .change_bible_preferences(BiblePreferencesDraft {
+        .preparation()
+        .change_preferences(BiblePreferencesDraft {
             main_translation: Some("slk-seb".to_string()),
             ..Default::default()
         })
@@ -60,17 +60,4 @@ async fn legacy_trigger_takes_a_typed_name_and_a_short_code_and_shows_the_stored
         broadcast["passage"]["reference"]["book"], "Hebrews",
         "{broadcast}"
     );
-}
-
-#[tokio::test]
-async fn slides_resolve_from_a_typed_name_with_the_stored_label() {
-    let state = seeded().await;
-    let at = BibleReference::new("Hebr", 11, 1, 2).unwrap();
-    let seb = state.scripture().translation("SEB").await.unwrap();
-    let generated = state
-        .generate_bible_slides((&seb, None), &at, 320, ReferenceScope::Passage)
-        .await
-        .unwrap();
-    assert_eq!(generated.slides.len(), 1);
-    assert!(generated.slides[0].content.main.value().contains(VIERA));
 }

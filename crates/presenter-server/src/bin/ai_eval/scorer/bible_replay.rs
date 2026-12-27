@@ -3,10 +3,10 @@
 //! that ride on that replay's parsed items.
 
 use crate::corpus::Case;
+use presenter_sermons::{compose_bible_items_into_slides, BibleItem};
 use presenter_server::ai::bible_validator::validate_bible_slide;
 use presenter_server::ai::tools::bible_presentation::parse_bible_items;
 use presenter_server::ai::ChatMessage;
-use presenter_server::state::slides::{compose_bible_items_into_slides, BibleItem};
 use serde_json::Value;
 
 /// Default self-correction budget when a case's `expected.selfCorrectWithinRetries`

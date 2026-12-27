@@ -11,7 +11,6 @@ use presenter_core::bible::places::{PlaceIndex, PlaceLanguage, PlaceMention, Pla
 use presenter_core::bible::things::{ThingIndex, ThingMention, ThingRecord};
 use presenter_kit::Refusal;
 
-
 const LOG_TARGET: &str = "presenter::study::tables";
 
 static PLACES: LazyLock<PlaceIndex> = LazyLock::new(|| {
