@@ -5,8 +5,9 @@ use std::time::Duration;
 
 use super::agent_guard::DEFAULT_TURN_BUDGET_SECS;
 use super::context_budget::DEFAULT_CONTEXT_BUDGET_BYTES;
+use crate::config::Shared;
 use presenter_ai::ProviderConfig;
-use presenter_kit::Env;
+use presenter_kit::{Env, Peer};
 
 /// The cap of one reply, so that none can fill the conversation (#665).
 const DEFAULT_MAX_TOKENS: u32 = 8192;
@@ -28,16 +29,17 @@ pub struct AiConfig {
     pub(crate) spend: SpendConfig,
 }
 
-/// Which server this is and where the development one answers.
+/// Which server this is and who else is asked what it spent.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct SpendConfig {
     pub(crate) site: Option<String>,
-    pub(crate) development_url: Option<String>,
+    pub(crate) other_hall: Option<Peer>,
+    pub(crate) development: Option<Peer>,
 }
 
 impl AiConfig {
     /// A limit of zero would switch the AI off, so it counts as not set.
-    pub(crate) fn read(env: &Env) -> Self {
+    pub(crate) fn read(env: &Env, shared: &Shared) -> Self {
         let context_budget = env.parsed("PRESENTER_AI_CONTEXT_BUDGET_BYTES");
         let max_tokens = env.parsed("PRESENTER_AI_MAX_TOKENS");
         let turn_secs = env.parsed("PRESENTER_AI_TURN_BUDGET_SECS");
@@ -52,16 +54,18 @@ impl AiConfig {
                 turn_secs.map_or(DEFAULT_TURN_BUDGET_SECS, NonZeroU64::get),
             ),
             idle_clear: Duration::from_secs(idle_minutes.saturating_mul(60)),
-            spend: SpendConfig::read(env),
+            spend: SpendConfig::read(env, shared),
         }
     }
 }
 
 impl SpendConfig {
-    pub(crate) fn read(env: &Env) -> Self {
+    pub(crate) fn read(env: &Env, shared: &Shared) -> Self {
+        let development = env.text("PRESENTER_AI_SPEND_DEV_URL");
         Self {
             site: env.text("PRESENTER_SITE"),
-            development_url: env.text("PRESENTER_AI_SPEND_DEV_URL"),
+            other_hall: shared.peer(),
+            development: development.as_deref().and_then(Peer::at),
         }
     }
 }
@@ -71,7 +75,8 @@ mod tests {
     use super::*;
 
     fn read(variables: &[(&str, &str)]) -> AiConfig {
-        AiConfig::read(&Env::of(variables))
+        let env = Env::of(variables);
+        AiConfig::read(&env, &Shared::read(&env))
     }
 
     #[test]

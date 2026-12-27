@@ -5,7 +5,7 @@ paths:
   - "crates/presenter-server/src/router/access_identity/**"
   - "crates/presenter-server/src/router/study_site.rs"
   - "crates/presenter-server/src/router/study_site/**"
-  - "crates/presenter-server/src/router/bible/bookmarks.rs"
+  - "crates/presenter-server/src/router/study/bookmarks.rs"
   - "crates/presenter-server/src/router/bible/sermons.rs"
   - "tests/e2e/study-bookmarks-identity.spec.ts"
 ---

@@ -16,6 +16,7 @@ presenter-kit = { path = "../presenter-kit" }
 presenter-listen = { path = "../presenter-listen" }
 presenter-persistence = { path = "../presenter-persistence" }
 presenter-scripture = { path = "../presenter-scripture" }
+presenter-study = { path = "../presenter-study" }
 presenter-importer = { path = "../presenter-importer" }
 presenter-ndi = { path = "../presenter-ndi" }
 bytes = "1"
@@ -108,6 +109,7 @@ presenter-kit = { path = "../presenter-kit", features = ["test-helpers"] }
 presenter-listen = { path = "../presenter-listen", features = ["test-helpers"] }
 presenter-persistence = { path = "../presenter-persistence" }
 presenter-scripture = { path = "../presenter-scripture", features = ["test-helpers"] }
+presenter-study = { path = "../presenter-study", features = ["test-helpers"] }
 # The WebSocket client of the live routes' tests (axum's own version).
 tokio-tungstenite = "0.29"
 wiremock = "0.6"

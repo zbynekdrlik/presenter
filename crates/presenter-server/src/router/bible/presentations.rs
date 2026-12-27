@@ -148,7 +148,7 @@ async fn repack(
 ) -> Result<Repacked, AppError> {
     let limit = match call.ask.character_limit {
         Some(limit) => limit,
-        None => state.get_bible_preferences().await?.character_limit,
+        None => state.scripture().preferences().await?.character_limit,
     };
     if !CHARACTER_LIMIT_RANGE.contains(&limit) {
         return Err(AppError::unprocessable(format!(

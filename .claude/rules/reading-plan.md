@@ -4,14 +4,14 @@ paths:
   - "scripts/dev/gen_reading_plan.py"
   - "crates/presenter-core/src/bible/reading_plan.rs"
   - "crates/presenter-core/src/bible/reading_plan/**"
-  - "crates/presenter-server/src/router/bible/study_plan*"
+  - "crates/presenter-study/src/reader/plan.rs"
   - "crates/presenter-ui/src/state/reading_plan.rs"
   - "crates/presenter-ui/src/pages/study/plan.rs"
   - "crates/presenter-ui/src/pages/study/plan/**"
   - "crates/presenter-ui/src/pages/study/audio/playlist.rs"
   - "crates/presenter-ui/src/pages/study/audio/fade.rs"
-  - "crates/presenter-server/src/study_audio/mp3.rs"
-  - "crates/presenter-server/src/router/bible/study_audio.rs"
+  - "crates/presenter-study/src/aloud/mp3.rs"
+  - "crates/presenter-server/src/router/study/aloud.rs"
   - "tests/e2e/study-plan.spec.ts"
   - "crates/presenter-ui/src/pages/study/passages.rs"
   - "crates/presenter-ui/src/pages/study/folder_view.rs"
@@ -39,7 +39,7 @@ the Gospel named above every passage, MIL, read aloud.
 - **Tests bind every reference against real structures:** `resolver/testdata/structure-slk-mil.json`
   is SNV's `GET /bible/books?translation=slk-mil` (structure only). A new plan or a changed xlsx
   re-runs those tests; a reference that binds nowhere fails them.
-- **API:** `GET /bible/study/plans/{id}` (`router/bible/study_plan.rs`), 404 for an unknown id; a
+- **API:** `GET /bible/study/plans/{id}` (`reader/plan.rs`), 404 for an unknown id; a
   passage no installed translation has stays in the answer with `translation: null` (the page says
   so) and is logged once as a WARN (`presenter::study::plan`).
 - **UI:** `StudyView::Plan { day }` = `view=plan` (list) / `view=plan&day=N`; the plan is read once

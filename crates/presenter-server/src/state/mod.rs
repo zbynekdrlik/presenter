@@ -84,9 +84,6 @@ mod stage_text_mode;
 // `pub` re-export below: `StartupMode` is consumed by the `main.rs` binary
 // crate (gates the post-bind Android launch) and by `ServerConfig`, so a
 // `pub fn startup_mode()` must return a `pub` type — see startup_mode.rs (#771).
-pub(crate) mod place_captions;
-pub(crate) mod place_question;
-pub(crate) mod place_story;
 pub mod startup_mode;
 mod stream;
 pub(crate) mod stream_assets;
@@ -94,13 +91,6 @@ pub(crate) mod stream_fonts;
 pub(crate) mod stream_nameplates;
 mod stream_playback;
 mod stream_presets;
-pub(crate) mod study_audio;
-pub(crate) mod study_bookmark_folders;
-pub(crate) mod study_bookmarks;
-pub(crate) mod study_people;
-pub(crate) mod study_places;
-mod study_reading;
-pub(crate) mod study_things;
 pub(crate) mod sync;
 #[cfg(test)]
 mod sync_integration_breaker_tests;
@@ -108,7 +98,6 @@ mod sync_integration_breaker_tests;
 mod sync_integration_tests;
 #[cfg(test)]
 mod sync_race_tests;
-pub(crate) mod talk_summary;
 #[cfg(test)]
 mod tests;
 mod timers;
@@ -117,6 +106,7 @@ pub(crate) mod video_source_status;
 pub use startup_mode::StartupMode;
 
 use crate::access::AccessIdentity;
+use crate::ai::service::AiService;
 use crate::{
     ableset::AbleSetBridge,
     android_stage::AndroidStageRegistry,
@@ -133,6 +123,7 @@ use presenter_core::{
 };
 use presenter_persistence::{DatabaseSettings, Repository};
 use presenter_scripture::Scripture;
+use presenter_study::Study;
 use std::sync::{atomic::AtomicBool, atomic::Ordering, Arc};
 use tokio::sync::RwLock;
 use tracing::instrument;
@@ -152,6 +143,8 @@ pub struct AppState {
     live_hub: LiveHub,
     /// The Bible's text.
     scripture: Scripture,
+    /// What the study page reads, keeps and has written (#1142).
+    study: Arc<Study>,
     /// Bible broadcast / slide-output state (see [`BibleManager`]).
     bible: BibleManager,
     /// Companion (Bitfocus) integration state (see [`CompanionManager`]).
@@ -196,7 +189,7 @@ pub struct AppState {
     /// The AI chat's conversations, one per browser (#1076), each with its
     /// own #665 idle clear. `Arc` so every `AppState` clone shares them.
     ai_conversations: Arc<crate::ai::conversations::AiConversations>,
-    ai: crate::ai::service::AiService,
+    ai: Arc<AiService>,
     ndi_manager: Option<ndi_control::NdiManagerHandle>,
     api_stage: Arc<RwLock<presenter_api::stage::Texts>>,
     pub local_public_ip: Arc<Option<String>>,
@@ -287,13 +280,21 @@ impl AppState {
                 "NDI SDK not found — NDI features disabled"
             );
         }
-        let ai = crate::ai::service::AiService::new(repository.clone());
+        let provider = config.ai.provider.clone();
+        let ai = Arc::new(AiService::new(repository.clone(), provider));
         let scripture = Scripture::new(repository.clone(), config.nlt.clone());
+        let study = Study::new(
+            config.study.clone(),
+            repository.clone(),
+            scripture.clone(),
+            ai.clone(),
+        );
         let state = Self {
             repository,
             live_hub: LiveHub::new(),
             scripture,
-            bible: BibleManager::new(config),
+            study: Arc::new(study),
+            bible: BibleManager::new(),
             companion: CompanionManager::new(&config.companion),
             resolume_registry: ResolumeRegistry::new()?,
             android_stage_registry,
@@ -599,8 +600,20 @@ impl AppState {
     }
 
     /// The Bible's text: the translations, their verses, the search.
-    pub(crate) fn scripture(&self) -> &Scripture {
+    pub fn scripture(&self) -> &Scripture {
         &self.scripture
+    }
+
+    pub fn study(&self) -> &Study {
+        &self.study
+    }
+
+    /// The study with these settings, over what this state has now.
+    #[cfg(test)]
+    pub(crate) fn set_test_study(&mut self, config: presenter_study::StudyConfig) {
+        let (repository, scripture) = (self.repository.clone(), self.scripture.clone());
+        let study = Study::new(config, repository, scripture, self.ai.clone());
+        self.study = Arc::new(study);
     }
 
     /// The NLT at a mock API.
@@ -633,6 +646,8 @@ impl AppState {
 
     #[cfg(test)]
     pub(crate) fn set_test_ai_config(&mut self, config: crate::ai::config::AiConfig) {
+        let provider = config.provider.clone();
+        self.ai = Arc::new(AiService::new(self.repository.clone(), provider));
         self.ai_config = Arc::new(config);
     }
 
@@ -641,7 +656,7 @@ impl AppState {
         &self.ai_conversations
     }
 
-    pub(crate) fn ai_service(&self) -> &crate::ai::service::AiService {
+    pub(crate) fn ai_service(&self) -> &AiService {
         &self.ai
     }
 

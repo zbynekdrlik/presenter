@@ -28,6 +28,7 @@ and access from outside need it.
 | `presenter-listen` | The four microphones, channels of Presenter's own Dante device: recording, transcription, the guests' translation, the transcript. The server gives it a folder, a key and a place to store | core, kit |
 | `presenter-ai` | The AI provider: one call with its price, time and failure remembered, one question with one checked answer, whether the AI works | kit |
 | `presenter-scripture` | The Bible's text: the translations, their books, chapters and verses, the search, how each numbers its verses. The one place that knows the NLT is read over the internet | core, kit, persistence |
+| `presenter-study` | The study page: a chapter with what is marked in it, the original's words, places, people and things, bookmarks, what the AI writes, summaries of talks, the Bible read aloud. The server gives it a folder, the other hall, a key and the AI | core, api, kit, persistence, ai, scripture |
 | `presenter-server` | The process: HTTP, live socket, state, integrations, the AI chat with its tools | all of the above |
 | `presenter-ui` | All pages, WebAssembly. Outside the workspace, with its own lock file and build (`scripts/build-ui.sh`) | core, api |
 
@@ -38,7 +39,7 @@ and access from outside need it.
 - `state/` is `AppState`: the operations, the caches and the memory of what is on now.
 - `live.rs` is the hub of live messages; `/live/ws` sends them to the pages.
 - `companion/`, `resolume/`, `osc/`, `ableset/`, `android_stage/` each talk to one thing outside.
-- `ai/`, `place_story/`, `talk_summary/`, `study_audio/` call paid services.
+- `ai/` is the chat of the operator with its tools and the settings of the AI, a paid service.
 - `https/` and `access/` serve the public names directly in the church's network and tell who is reading.
 - `ui/home.rs` is the one page written on the server, the signpost at `/`.
 

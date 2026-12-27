@@ -6,13 +6,13 @@ use axum::extract::{Query, State};
 use axum::Json;
 use chrono::{Datelike, Local, Months};
 use presenter_api::assistant::{PurposeSpend, SiteSpend, Spend};
+use presenter_kit::Peer;
 use presenter_persistence::AiSpend;
 use serde::Deserialize;
 use std::time::Duration;
 
 use super::AppError;
 use crate::ai::config::SpendConfig;
-use crate::place_story::peer::fetch_json;
 use crate::state::AppState;
 
 /// Months shown, this one included.
@@ -41,11 +41,10 @@ pub(super) async fn read_spend(
 }
 
 async fn overview(state: &AppState, config: &SpendConfig) -> anyhow::Result<Spend> {
-    let peer = state.sync_peer_url();
     let (here, other, development) = tokio::join!(
         own_spend(state, config),
-        ask(state, peer.as_deref()),
-        ask(state, config.development_url.as_deref()),
+        ask(config.other_hall.as_ref()),
+        ask(config.development.as_ref()),
     );
     Ok(Spend {
         here: here?,
@@ -54,8 +53,8 @@ async fn overview(state: &AppState, config: &SpendConfig) -> anyhow::Result<Spen
     })
 }
 
-async fn ask(state: &AppState, base: Option<&str>) -> Option<SiteSpend> {
-    fetch_json(state.study_http(), base?, "/ai/spend?own=1", ASK_TIMEOUT).await
+async fn ask(server: Option<&Peer>) -> Option<SiteSpend> {
+    server?.ask("/ai/spend?own=1", ASK_TIMEOUT).await
 }
 
 async fn own_spend(state: &AppState, config: &SpendConfig) -> anyhow::Result<SiteSpend> {

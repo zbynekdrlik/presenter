@@ -1,0 +1,155 @@
+//! #1052: a place's verses come in the numbering of the translation being read.
+//! The dataset numbers like the KJV; the SEB numbers like the Hebrew (a psalm's
+//! title is verse 1, KJV Joel 3 is SEB Joel 4). Only the chapters' verse counts
+//! matter, so every verse here holds a placeholder, never a translation's text.
+
+use axum::http::{Method, StatusCode};
+use presenter_core::bible::BibleIngestionBatch;
+use presenter_core::{BiblePassage, BibleReference, BibleTranslation};
+use serde_json::Value;
+
+use crate::router::asked::raw;
+use crate::state::AppState;
+
+/// (book, code, number, verses per chapter).
+pub(super) type Book = (&'static str, &'static str, u16, Vec<u16>);
+
+/// Psalms 1-60: only Psalm 60 differs (its title is two SEB verses).
+fn psalms(sixty: u16) -> Book {
+    let mut chapters = vec![5; 59];
+    chapters.push(sixty);
+    ("Psalms", "PSA", 19, chapters)
+}
+
+pub(super) fn kjv() -> Vec<Book> {
+    vec![("Joel", "JOL", 29, vec![20, 32, 21]), psalms(12)]
+}
+
+/// The SEB's counts of the same chapters.
+pub(super) fn seb() -> Vec<Book> {
+    vec![("Joel", "JOL", 29, vec![20, 27, 5, 21]), psalms(14)]
+}
+
+pub(super) async fn seed(state: &AppState, code: &str, language: &str, books: Vec<Book>) {
+    let translation = BibleTranslation::new(code, code, language);
+    let mut passages = Vec::new();
+    for (book, book_code, number, chapters) in books {
+        for (at, count) in chapters.into_iter().enumerate() {
+            let chapter = u16::try_from(at + 1).expect("chapter");
+            for verse in 1..=count {
+                let reference =
+                    BibleReference::new_with_code(book, book_code, number, chapter, verse, verse)
+                        .expect("reference");
+                // A made-up line naming Moab at SEB Ps 60:10 (KJV 60:8).
+                let text = if book_code == "PSA" && chapter == 60 && verse == count - 4 {
+                    "Moáb je tu."
+                } else if book_code == "PSA" && chapter == 60 && verse == 1 {
+                    "David."
+                } else if book_code == "JOL" && chapter == 1 && verse == 1 {
+                    "Zlato je tu."
+                } else {
+                    "x"
+                };
+                passages.push(BiblePassage::new(
+                    reference,
+                    translation.clone(),
+                    text.into(),
+                ));
+            }
+        }
+    }
+    let batch = BibleIngestionBatch::new(translation, passages).expect("batch");
+    state
+        .repository()
+        .replace_bible_translation_passages(&batch)
+        .await
+        .expect("seed");
+}
+
+async fn state() -> AppState {
+    let state = AppState::in_memory().await.expect("state");
+    seed(&state, "eng-kjv", "en", kjv()).await;
+    seed(&state, "slk-seb", "sk", seb()).await;
+    state
+}
+
+async fn verses(state: &AppState, uri: &str) -> Vec<Value> {
+    let (status, json) = raw(state, Method::GET, uri, None).await;
+    assert_eq!(status, StatusCode::OK, "{uri}");
+    json["verses"].as_array().cloned().unwrap_or_default()
+}
+
+fn place(verse: &Value) -> (String, u64, u64, Option<u64>) {
+    (
+        verse["bookCode"].as_str().unwrap_or_default().to_string(),
+        verse["chapter"].as_u64().unwrap_or_default(),
+        verse["verse"].as_u64().unwrap_or_default(),
+        verse["verseEnd"].as_u64(),
+    )
+}
+
+#[tokio::test]
+async fn a_joel_verse_opens_where_the_seb_numbers_it() {
+    let state = state().await;
+    // Šeby: its last verse is KJV Joel 3:8 = SEB Joel 4:8.
+    let found = verses(&state, "/bible/study/places/a81ab85?translation=slk-seb").await;
+    assert_eq!(
+        found.last().map(place),
+        Some(("JOL".to_string(), 4, 8, None))
+    );
+}
+
+#[tokio::test]
+async fn a_psalm_title_place_opens_the_seb_title_and_first_verse() {
+    let state = state().await;
+    // Aram-naharaim: only Ps 60:1 (the title) = SEB 60:1-3 (two title verses).
+    let found = verses(&state, "/bible/study/places/a3c7b44?translation=slk-seb").await;
+    assert_eq!(
+        found.iter().map(place).collect::<Vec<_>>(),
+        vec![("PSA".to_string(), 60, 1, Some(3))]
+    );
+}
+
+#[tokio::test]
+async fn a_psalm_verse_after_the_title_shifts_by_the_title() {
+    let state = state().await;
+    // Moab, KJV Ps 60:8 = SEB 60:10.
+    let found = verses(&state, "/bible/study/places/aa0b1d6?translation=slk-seb").await;
+    let psalm_60: Vec<_> = found
+        .iter()
+        .map(place)
+        .filter(|(book, chapter, _, _)| book == "PSA" && *chapter == 60)
+        .collect();
+    assert_eq!(psalm_60, vec![("PSA".to_string(), 60, 10, None)]);
+}
+
+/// The chapter read still marks a titled psalm's place (the place index is
+/// asked with the KJV number; which number is pinned by the next tests).
+#[tokio::test]
+async fn a_titled_psalm_verse_still_marks_its_place() {
+    let state = state().await;
+    let uri = "/bible/study/chapter?translation=slk-seb&book_code=PSA&chapter=60";
+    let verses = verses(&state, uri).await;
+    let marked: Vec<_> = verses
+        .iter()
+        .filter(|verse| verse.get("places").is_some())
+        .map(|verse| (verse["verse"].as_u64(), verse["places"][0]["id"].clone()))
+        .collect();
+    assert_eq!(marked, vec![(Some(10), Value::from("aa0b1d6"))]);
+}
+
+#[tokio::test]
+async fn the_kjv_and_no_translation_keep_the_dataset_numbers() {
+    let state = state().await;
+    for uri in [
+        "/bible/study/places/a81ab85?translation=eng-kjv",
+        "/bible/study/places/a81ab85",
+    ] {
+        let found = verses(&state, uri).await;
+        assert_eq!(
+            found.last().map(place),
+            Some(("JOL".to_string(), 3, 8, None)),
+            "{uri}"
+        );
+    }
+}

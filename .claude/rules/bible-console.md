@@ -163,8 +163,8 @@ fails. The B2a/B2b reconciliation with the old inputs (`classic_loads`, `console
   untick removes, saved at once as `BiblePreferencesDraft::preferred_main|secondary` (`Some` =
   replace, normalised in core: trimmed, deduplicated, ≤ 12). Every save carries BOTH lists and
   goes one at a time (`SaveQueue`: the newest waiting change follows the one on its way); a refused
-  save re-reads the server's lists. The server applies a draft under `BibleManager::preferences_write`
-  (`AppState::update_bible_preferences`), so the console's auto-save and a settings save never
+  save re-reads the server's lists. `Scripture::change_preferences` applies one
+  draft at a time, so the console's auto-save and a settings save never
   overwrite each other's fields. Stored inside the existing
   `bible-preferences` app-setting JSON (`#[serde(default)]`, no migration); `None` = the defaults,
   never written. The console's auto-save sends no lists, so it never clears them.

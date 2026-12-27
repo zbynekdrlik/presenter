@@ -2,10 +2,10 @@
 paths:
   - "crates/presenter-core/src/talk_summary.rs"
   - "crates/presenter-core/src/talk_summary/**"
-  - "crates/presenter-server/src/talk_summary/**"
-  - "crates/presenter-server/src/state/talk_summary.rs"
-  - "crates/presenter-server/src/router/talk_summary.rs"
-  - "crates/presenter-server/src/router/talk_summary/**"
+  - "crates/presenter-study/src/talks/**"
+  - "crates/presenter-study/src/jobs.rs"
+  - "crates/presenter-server/src/router/study/talks.rs"
+  - "crates/presenter-server/src/router/study/tests/talks.rs"
   - "crates/presenter-persistence/src/repository/talk_summaries.rs"
   - "crates/presenter-ui/src/pages/study/talk_summary.rs"
   - "crates/presenter-api/src/study/talks.rs"
@@ -32,13 +32,13 @@ YouTube talk (English) as Slovak text, before a service. Study ☰ "Zhrnutie vid
   and `--ignore-config`. A run is 3 min max (`kill_on_drop`), in a fresh temp folder removed after.
 - **A summary never rides one request** (the tunnel cuts at 100 s): `POST /study/talk-summaries`
   creates the row `running` and spawns the job; the page re-reads `GET …/{id}` every 3 s (a quiet
-  GET in `request_log.rs`). One job at a time (`TalkSummaries::job`). Every end is stored (ready /
+  GET in `request_log.rs`). One job at a time (`jobs.rs`, the `JobBoard` the stories have too). Every end is stored (ready /
   failed + a Slovak reason the page shows); a restart fails the rows left `running`
-  (`close_cut_off_talk_summaries`, not in validate mode). A start is decided under ONE lock
-  (`TalkSummaries::start`: look up, count, create): a video a job runs NOW is handed back even with
+  (`Study::close_cut_off`, not in validate mode). A start is decided under ONE lock
+  (`JobBoard::decide`: look up, count, create): a video a job runs NOW is handed back even with
   `again` (one paid run per video at a time), a ready one unless `again` ("Zhrnúť znova"), a failed
-  one never. A `running` row no job of this server holds (`is_live`, set by a `LiveGuard` the job
-  owns) reads as failed (`ORPHANED`) — the page never polls a dead row forever. Daily cap
+  one never. A `running` row no job of this server holds (`JobBoard::is_live`; the job
+  holds its key) reads as failed (`ORPHANED`) — the page never polls a dead row forever. Daily cap
   `PRESENTER_TALK_DAILY_MAX` (default 20 started per local day) → 429 Slovak. The page keeps
   polling through up to 4 failed re-reads (a tunnel blip), the 5th shows the error.
 - **Paid AI gate:** `PRESENTER_TALK_SUMMARY=on` only where the deploy caller sets `talk_summary: true`
@@ -65,7 +65,7 @@ YouTube talk (English) as Slovak text, before a service. Study ☰ "Zhrnutie vid
   iG9CE55wbtY vs its human subtitles — YouTube auto captions 12.0 % WER, Soniox v6 8.1 %; the 2 h 17
   min 5Ct8xlTMhiY from audio = the same 20 laws and 25 verses as from captions, transcription 174 s,
   $0.10 per audio hour.
-- **Tests never reach YouTube, Soniox or OpenRouter:** Rust = `talk_summary::test_support::fake_ytdlp`
+- **Tests never reach YouTube, Soniox or OpenRouter:** Rust = `presenter_study::testing::fake_ytdlp`
   (a sh script honouring `-o` + the URL's id; without `--skip-download` it writes `AUDIO` to
   `<id>.webm`) + wiremock AI via the DB `ai-settings` row + wiremock Soniox (`Fake::stt_url`); E2E =
   `study-talk-summary.spec.ts` (its own sh fake + node fake AI + node fake Soniox whose file id is the

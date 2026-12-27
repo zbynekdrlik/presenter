@@ -100,7 +100,10 @@ mod preferred {
 
     #[test]
     fn a_draft_replaces_only_the_lists_it_carries() {
-        let base = BiblePreferences::default().with_main_translation(Some("slk-roh".into()));
+        let base = BiblePreferences {
+            main_translation: Some("slk-roh".into()),
+            ..Default::default()
+        };
         let draft: BiblePreferencesDraft =
             serde_json::from_str(r#"{"preferredMain":["slk-mil"," eng-ampc ","slk-mil",""]}"#)
                 .expect("draft parses");

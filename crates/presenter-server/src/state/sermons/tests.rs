@@ -11,8 +11,8 @@ use presenter_api::bible::sermons::PlaceChange;
 use presenter_core::bible::running_text::Side;
 use presenter_core::bible::BibleIngestionBatch;
 use presenter_core::{
-    BiblePassage, BiblePreferences, BiblePresentationId, BiblePresentationSlide, BibleReference,
-    BibleSlideId, BibleTranslation,
+    BiblePassage, BiblePreferencesDraft, BiblePresentationId, BiblePresentationSlide,
+    BibleReference, BibleSlideId, BibleTranslation,
 };
 use presenter_kit::capture::{quoted, Capture};
 use presenter_persistence::{NewSermon, RepositoryError, SermonRecord, SermonWrite, StoredSetting};
@@ -108,7 +108,10 @@ async fn generated(
 
 async fn set_limit(state: &AppState, limit: u32) {
     state
-        .set_bible_preferences(BiblePreferences::default().with_character_limit(limit))
+        .change_bible_preferences(BiblePreferencesDraft {
+            character_limit: Some(limit),
+            ..Default::default()
+        })
         .await
         .expect("preferences");
 }
@@ -618,11 +621,11 @@ async fn the_list_carries_the_server_dates_and_today_lists_todays_sermons() {
 async fn create_takes_the_server_dates_and_the_bible_preferences() {
     let state = hebrews().await;
     state
-        .set_bible_preferences(
-            BiblePreferences::default()
-                .with_main_translation(Some("slk-seb".to_string()))
-                .with_secondary_translation(Some("eng-kjv".to_string())),
-        )
+        .change_bible_preferences(BiblePreferencesDraft {
+            main_translation: Some("slk-seb".to_string()),
+            secondary_translation: Some("eng-kjv".to_string()),
+            ..Default::default()
+        })
         .await
         .expect("preferences");
 
@@ -683,11 +686,11 @@ async fn a_sermon_keeps_the_whole_codes_of_translations_named_by_the_short_ones(
 async fn a_new_sermon_has_no_secondary_line_unless_one_is_picked() {
     let state = hebrews().await;
     state
-        .set_bible_preferences(
-            BiblePreferences::default()
-                .with_main_translation(Some("slk-seb".to_string()))
-                .with_secondary_translation(Some("eng-kjv".to_string())),
-        )
+        .change_bible_preferences(BiblePreferencesDraft {
+            main_translation: Some("slk-seb".to_string()),
+            secondary_translation: Some("eng-kjv".to_string()),
+            ..Default::default()
+        })
         .await
         .expect("preferences");
     let created = state

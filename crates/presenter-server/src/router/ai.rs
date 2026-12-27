@@ -1,12 +1,12 @@
 use super::client::ClientIp;
 use super::contract::Call;
 use super::AppError;
-use crate::ai::{told, AI_SETTINGS};
+use crate::ai::AI_SETTINGS;
 use crate::state::AppState;
 use axum::extract::State;
 use axum::response::sse::{Event, Sse};
 use axum::response::IntoResponse;
-use presenter_ai::Health;
+use presenter_ai::{told, Health};
 use presenter_api::assistant::{
     self, AiStatus, ChangeAiSettings, ClearConversation, Message, ReadAiSettings, ReadAiStatus,
     ReadConversation, Say, Speaker, Step, ToolAction,
@@ -49,7 +49,7 @@ pub(super) async fn chat(
         return Err(AppError::bad_request_message("message cannot be empty"));
     }
 
-    let extra = state.stored_ai_settings().await?.system_prompt_extra;
+    let extra = state.ai_service().stored().await?.system_prompt_extra;
     let mut ai = state.ai().await?;
     if id.as_str() == DEPLOY_CHECK_CONVERSATION {
         ai = ai.only_for(DEPLOY_CHECK);
@@ -210,7 +210,7 @@ pub(super) async fn get_settings(
     State(state): State<AppState>,
     _: Call<ReadAiSettings>,
 ) -> Result<assistant::AiSettings, AppError> {
-    let settings = state.stored_ai_settings().await?;
+    let settings = state.ai_service().stored().await?;
     Ok(assistant::AiSettings {
         api_url: settings.api_url,
         api_key_set: settings.api_key.as_ref().is_some_and(|k| !k.is_empty()),
@@ -225,7 +225,7 @@ pub(super) async fn update_settings(
     ClientIp(actor): ClientIp,
     Call { ask, .. }: Call<ChangeAiSettings>,
 ) -> Result<(), AppError> {
-    let mut settings = state.stored_ai_settings().await?;
+    let mut settings = state.ai_service().stored().await?;
 
     if let Some(url) = ask.api_url {
         settings.api_url = url;

@@ -22,7 +22,7 @@ STAYS = {
     f"{ROUTER}/{name}.rs"
     for name in (
         "ai_spend",  # `?own=1`, what another server asks
-        "bible/study_audio",  # the address of a sound file the player loads itself
+        "study/aloud",  # the address of a sound file the player loads itself
         "integrations/audit",  # read by a person who looks for a cause
         "integrations/ndi",  # the cameras on the network, read by the same person
         "integrations/ndi_whep",  # WHEP, the browsers' own exchange of a picture
@@ -40,7 +40,7 @@ def files_with_wire_types() -> set[str]:
     found = set()
     for folder in (ROUTER, PAGES):
         for path in (REPO_ROOT / folder).rglob("*.rs"):
-            is_test = "tests" in path.stem
+            is_test = "tests" in path.stem or path.parent.name == "tests"
             if not is_test and WIRE.search(path.read_text(encoding="utf-8")):
                 found.add(path.relative_to(REPO_ROOT).as_posix())
     return found

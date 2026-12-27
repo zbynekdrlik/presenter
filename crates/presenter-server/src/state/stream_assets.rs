@@ -362,12 +362,7 @@ impl AssetStore {
 /// the database.
 pub(crate) fn dir(env: &Env, shared: &Shared) -> PathBuf {
     env.path("PRESENTER_STREAM_ASSETS_DIR")
-        .unwrap_or_else(|| dir_next_to_db(&shared.database_url, "stream-assets"))
-}
-
-/// The folder `name` next to the database.
-pub(crate) fn dir_next_to_db(db_url: &str, name: &str) -> PathBuf {
-    dir_of_db(db_url).join(name)
+        .unwrap_or_else(|| dir_of_db(&shared.database_url).join("stream-assets"))
 }
 
 /// The folder of the sqlite file named in `db_url`; `.` for an in-memory, empty

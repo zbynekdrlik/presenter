@@ -7,10 +7,9 @@ paths:
   - "crates/presenter-core/src/bible/kjv_numbering.rs"
   - "crates/presenter-core/src/bible/kjv_numbering/**"
   - "crates/presenter-bible/src/titled_psalms_tests.rs"
-  - "crates/presenter-server/src/state/study_places.rs"
+  - "crates/presenter-study/src/tables.rs"
   - "crates/presenter-scripture/src/numbering.rs"
-  - "crates/presenter-server/src/router/bible/places.rs"
-  - "crates/presenter-server/src/router/bible/places/**"
+  - "crates/presenter-study/src/reader/**"
   - "crates/presenter-ui/src/pages/study/place_sheet.rs"
   - "crates/presenter-ui/src/pages/study/era_map.rs"
   - "crates/presenter-ui/src/pages/study/photo_viewer.rs"
@@ -21,14 +20,12 @@ paths:
   - "crates/presenter-core/src/bible/text_refs*.rs"
   - "crates/presenter-core/src/bible/chronology*.rs"
   - "crates/presenter-core/src/bible/place_story/**"
-  - "crates/presenter-server/src/place_story/**"
-  - "crates/presenter-server/src/state/place_story.rs"
+  - "crates/presenter-study/src/stories/**"
+  - "crates/presenter-server/src/router/study/**"
   - "crates/presenter-persistence/src/repository/place_stories*.rs"
   - "crates/presenter-persistence/src/repository/place_questions*.rs"
-  - "crates/presenter-server/src/state/place_question.rs"
   - "crates/presenter-ui/src/pages/study/place_questions.rs"
   - "crates/presenter-persistence/src/repository/study_text_translations*.rs"
-  - "crates/presenter-server/src/state/place_captions.rs"
   - "crates/presenter-ui/src/pages/study/place_texts.rs"
   - "crates/presenter-ui/src/pages/study/video_player.rs"
   - "crates/presenter-ui/src/state/study_video.rs"
@@ -132,7 +129,7 @@ unchanged; the v1 Leaflet map, confidence chip and facts list are gone (see "Pla
   stay. `Scripture::numbering` keeps the map per translation, valid while both
   modules' import digests (`bible_translations.source_digest`) hold: a page turn reads two keys,
   never two full verse-count scans. The other KJV-numbered dataset, the OpenBible cross-references
-  (`study_crossref`), maps through the same `Numbering` (#1053, `bible-study.md` read API) — but its
+  (`reader/cross_references.rs`), maps through the same `Numbering` (#1053, `bible-study.md` read API) — but its
   targets use `Numbering::exact` (core `kjv_to_other_exact`): `None` instead of a clamp, because a
   reader showing a verse's TEXT must fall back to the KJV, never show a neighbour. A place chip keeps
   the clamp (the right chapter at least). A new KJV-numbered consumer picks one of the two on that rule.
@@ -193,7 +190,7 @@ unchanged; the v1 Leaflet map, confidence chip and facts list are gone (see "Pla
   canvas box height and that `elementFromPoint` on the map lands inside it.
 - **News dates are stored as a Slovak reader reads them** (`news_date_label`: "1. 3. 2026", "marec
   2026", "2026"; not understood or a slash date = as written); the prompt asks ISO. A prompt or schema
-  change bumps `PROMPT_VERSION` (peer copies need the same version); tests name the constant.
+  change bumps `PROMPT_VERSION`; tests name the constant.
 - **Live check on SNV:** launch headless Chromium with ALL THREE flags of the specs' `WEBGL_LAUNCH`
   (`--enable-unsafe-swiftshader --use-angle=swiftshader --ignore-gpu-blocklist`). With none it logs
   two "Automatic fallback to software WebGL has been deprecated" warnings; with the first flag alone
@@ -204,14 +201,14 @@ unchanged; the v1 Leaflet map, confidence chip and facts list are gone (see "Pla
   call; a remake of Kafarnaum: article $0.045, scene $0.0075) and the rows with `sqlite3 -readonly`
   (`place_stories`, `place_ai_calls`).
 - **Bible references in the article open the passage (#1100).** `text_refs` finds them when the article
-  is READ (`router/bible/places/links.rs`, `?translation=`), never at writing, so a stored article needs
+  is READ (`stories/links.rs`, `?translation=`), never at writing, so a stored article needs
   no remake. The AI numbers like the KJV; a link carries the reader's numbers, and a `label` where they
   differ. Offsets are BYTES. A passage opened from the sheet goes through `nav::go_from_sheet`: the sheet
   stays in its history entry and `sheets_left` restores its scroll, so Back returns to the sheet.
 - **The reader's questions (#1101)** live in `place_questions`, never in the stored article: `kept_at` lays an
   answer into the article when it is read, so "Aktualizovať" cannot lose it. A kept one is taken out
   first (`PUT {kept:false}`), only then can it be dropped. They share the article's lock, job limit and
-  daily cap (`within_daily_cap`), and never go to the sync peer.
+  daily cap, and never go to the sync peer.
 - **Captions and video titles in Slovak (#1117)** live in `study_text_translations` by their SOURCE text, laid
   over when shown (`SlovakTexts`); the stored article keeps the originals, so nothing is remade and a photo of
   two places is paid once. `translatable` (any alphabet) decides what is asked for, `photo_caption` (Latin) what

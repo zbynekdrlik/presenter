@@ -1,0 +1,40 @@
+[package]
+name = "presenter-study"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[features]
+default = []
+# `testing`: a stand-in for yt-dlp and a recording of silence.
+test-helpers = []
+
+[dependencies]
+anyhow.workspace = true
+base64 = "0.22"
+chrono.workspace = true
+futures-util.workspace = true
+presenter-ai = { path = "../presenter-ai" }
+presenter-api = { path = "../presenter-api" }
+presenter-core = { path = "../presenter-core" }
+presenter-kit = { path = "../presenter-kit" }
+presenter-persistence = { path = "../presenter-persistence" }
+presenter-scripture = { path = "../presenter-scripture" }
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2 = "0.10"
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+async-trait.workspace = true
+presenter-kit = { path = "../presenter-kit", features = ["test-helpers"] }
+presenter-scripture = { path = "../presenter-scripture", features = ["test-helpers"] }
+tempfile = "3.10"
+tokio = { workspace = true, features = ["test-util"] }
+wiremock = "0.6"

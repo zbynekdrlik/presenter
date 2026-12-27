@@ -112,7 +112,12 @@ async fn repack_without_a_body_uses_the_saved_limit_and_refuses_a_bad_one() {
     let state = AppState::in_memory().await.unwrap();
     let plain = state.create_bible_presentation("Plain").await.unwrap().id;
     seeded(&state, plain).await;
-    let saved = state.get_bible_preferences().await.unwrap().character_limit;
+    let saved = state
+        .scripture()
+        .preferences()
+        .await
+        .unwrap()
+        .character_limit;
 
     let (status, body) = raw(&state, Method::POST, "/bible/presentations/repack", None).await;
     assert_eq!(status, StatusCode::OK);

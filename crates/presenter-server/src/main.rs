@@ -58,10 +58,10 @@ async fn main() -> anyhow::Result<()> {
 
     // #830/#778: re-derive stored font weights, then warm verdicts (background).
     state.spawn_stream_font_startup();
-    // #1080: a talk summary still `running` was cut off by this restart.
-    state.close_cut_off_talk_summaries(startup_mode).await;
-    // #1089: so is a place story still `running`.
-    state.close_cut_off_place_stories(startup_mode).await;
+    // #1080, #1089: a summary or a story still `running` was cut off by this restart.
+    if startup_mode.starts_integrations() {
+        state.study().close_cut_off().await;
+    }
 
     let app = build_router(state.clone());
     let app = study_site::with_study_site(app, config.study_host, state.clone());

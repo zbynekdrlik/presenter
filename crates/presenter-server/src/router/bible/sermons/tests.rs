@@ -185,10 +185,10 @@ async fn create_records_the_author_and_delete_is_204_then_404() {
 async fn create_takes_a_secondary_only_when_the_request_names_one() {
     let state = seeded_state().await;
     state
-        .set_bible_preferences(
-            presenter_core::BiblePreferences::default()
-                .with_secondary_translation(Some("slk-seb".to_string())),
-        )
+        .change_bible_preferences(presenter_core::BiblePreferencesDraft {
+            secondary_translation: Some("slk-seb".to_string()),
+            ..Default::default()
+        })
         .await
         .expect("preferences");
     let plain = json!({ "defaultTranslation": "slk-seb" });
