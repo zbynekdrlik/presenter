@@ -380,7 +380,7 @@ impl AppError {
         Self::new(status, anyhow::anyhow!(err.to_string()))
     }
 
-    /// What the study does not do, in its own words (#1142).
+    /// What a part of the server does not do, in its own words (#1142).
     fn refused(refusal: &Refusal) -> Self {
         let status = match refusal.why {
             Why::NotThere => StatusCode::NOT_FOUND,
