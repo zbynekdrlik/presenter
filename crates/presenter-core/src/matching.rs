@@ -43,11 +43,21 @@ pub fn matches<T: PartialEq>(new: &[T], old: &[T]) -> Vec<Option<usize>> {
 }
 
 /// For every element of `new` the element of `old` it was, also a moved or a
-/// changed one: equal ones in order, then equal ones anywhere, then what
-/// stands at the same place between two that stayed.
+/// changed one: the equal ones at both ends, equal ones between them in order,
+/// then equal ones anywhere, then what stands at the same place between two
+/// that stayed.
 #[must_use]
 pub fn followed<T: PartialEq>(new: &[T], old: &[T]) -> Vec<Option<usize>> {
-    let mut found = matches(new, old);
+    let same = |(new, old): &(&T, &T)| new == old;
+    let start = new.iter().zip(old).take_while(same).count();
+    let (between, was) = (&new[start..], &old[start..]);
+    let ends = between.iter().rev().zip(was.iter().rev());
+    let end = ends.take_while(same).count();
+    let (between, was) = (&between[..between.len() - end], &was[..was.len() - end]);
+    let mut found: Vec<Option<usize>> = (0..start).map(Some).collect();
+    let inner = matches(between, was);
+    found.extend(inner.into_iter().map(|at| at.map(|at| start + at)));
+    found.extend((old.len() - end..old.len()).map(Some));
     let kept = found.clone();
     let mut free: Vec<bool> = vec![true; old.len()];
     for index in found.iter().flatten() {

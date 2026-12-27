@@ -276,7 +276,11 @@ fn verse_parts<'a>(
     let mut parts = Vec::new();
     let mut at = 0_usize;
     loop {
-        let above = at.checked_sub(1).and_then(|at| expected.get(at));
+        // Only a verse all of whose words were shown has such slides.
+        let above = at
+            .checked_sub(1)
+            .and_then(|at| expected.get(at))
+            .filter(|_| expected.get(at).is_none_or(|next| next.first_of_verse));
         let only_translation = |slide: &(usize, &str)| {
             above.is_some_and(|above| is_only_translation(slide.1, above.verse))
         };
@@ -477,9 +481,9 @@ fn typed_block(places: &[Place], held: &Block, verse: &mut u16, rows: &[&str]) -
     let start = *verse;
     let mut lines = Vec::new();
     for row in rows {
-        let row = row.trim();
+        let row = without_empty_verses(row, &known);
         // Also a number at the end, whose words were deleted, is a number.
-        let read = read_verse_text(&format!("{row} "), KnownVerses::Exact(&known));
+        let read = read_verse_text(&format!("{row} "), KnownVerses::MaySkip(&known));
         let read = read.filter(|read| {
             read.iter().all(|part| {
                 u16::try_from(part.number)
@@ -487,7 +491,7 @@ fn typed_block(places: &[Place], held: &Block, verse: &mut u16, rows: &[&str]) -
             })
         });
         let Some(read) = read else {
-            lines.push(marked_again(row, &marks));
+            lines.push(marked_again(&row, &marks));
             continue;
         };
         for part in read.iter().filter(|part| !part.text.trim().is_empty()) {
@@ -505,6 +509,23 @@ fn typed_block(places: &[Place], held: &Block, verse: &mut u16, rows: &[&str]) -
         verse: first_number(&text, verses).unwrap_or(start),
         text,
     })
+}
+
+/// `row` without the numbers whose words were deleted: `4. 5. päť` is verse 5.
+fn without_empty_verses(row: &str, known: &[u32]) -> String {
+    let number = |word: &&str| {
+        let number = word.strip_suffix('.')?.parse().ok()?;
+        known.contains(&number).then_some(number)
+    };
+    let mut kept: Vec<&str> = Vec::new();
+    for word in row.split_whitespace() {
+        let above = kept.last().and_then(number);
+        if above.is_some_and(|above| number(&word).is_some_and(|next| next > above)) {
+            kept.pop();
+        }
+        kept.push(word);
+    }
+    kept.join(" ")
 }
 
 /// The verses a block names, first the one it starts with.
