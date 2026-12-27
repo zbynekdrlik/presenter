@@ -16,30 +16,14 @@
 import { test, expect, type Page } from "@playwright/test";
 import {
   attachConsoleErrorCollector,
-  deriveTestConfig,
   headerMenu,
   openView,
-  refreshDevData,
-  startTestServer,
-  stopServer,
-  type ServerHandle,
+  useTestServer,
 } from "./support";
-
-let serverHandle: ServerHandle | undefined;
-let baseURL: string;
 
 test.describe.configure({ timeout: 180_000 });
 
-test.beforeAll(async ({}, testInfo) => {
-  const config = deriveTestConfig(testInfo);
-  baseURL = config.baseURL;
-  await refreshDevData(config.dbUrl);
-  serverHandle = await startTestServer(config.port, config.dbUrl);
-});
-
-test.afterAll(async () => {
-  await stopServer(serverHandle);
-});
+const app = useTestServer();
 
 const WIDTHS = [1024, 1280, 1366, 1440, 1600, 1920, 2560];
 
@@ -96,7 +80,7 @@ async function rowFacts(page: Page) {
 }
 
 async function openOperator(page: Page, path: string) {
-  await page.goto(`${baseURL}${path}`);
+  await page.goto(`${app.baseURL}${path}`);
   await page.waitForSelector('body[data-wasm-ready="true"]', { state: "attached" });
   await expect(page.locator("body")).toHaveAttribute("data-shell", "desktop");
 }
@@ -223,7 +207,7 @@ test("a Resolume host that is down turns the closed Pripojenia button orange wit
   );
   const label = "E2E wall down";
   // Nothing listens on port 1: the host goes to `error` on its first attempt.
-  const created = await request.post(new URL("/integrations/resolume/hosts", baseURL).toString(), {
+  const created = await request.post(new URL("/integrations/resolume/hosts", app.baseURL).toString(), {
     data: { label, host: "127.0.0.1", port: 1, isEnabled: true },
   });
   expect(created.ok()).toBeTruthy();
@@ -248,7 +232,7 @@ test("a Resolume host that is down turns the closed Pripojenia button orange wit
       connections.panel.locator(`[data-role="resolume-status-chip"][data-host-label="${label}"]`),
     ).toBeVisible();
   } finally {
-    await request.delete(new URL(`/integrations/resolume/hosts/${id}`, baseURL).toString());
+    await request.delete(new URL(`/integrations/resolume/hosts/${id}`, app.baseURL).toString());
   }
 
   expect(errors).toEqual([]);

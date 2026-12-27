@@ -5,33 +5,15 @@
  */
 
 import { test, expect } from "@playwright/test";
-import {
-  deriveTestConfig,
-  refreshDevData,
-  startTestServer,
-  stopServer,
-  type ServerHandle,
-} from "./support";
-
-let serverHandle: ServerHandle | undefined;
-let baseURL: string;
+import { useTestServer } from "./support";
 
 test.describe.configure({ timeout: 180_000 });
 
-test.beforeAll(async ({}, testInfo) => {
-  const config = deriveTestConfig(testInfo);
-  baseURL = config.baseURL;
-  await refreshDevData(config.dbUrl);
-  serverHandle = await startTestServer(config.port, config.dbUrl);
-});
-
-test.afterAll(async () => {
-  await stopServer(serverHandle);
-});
+const app = useTestServer();
 
 test.describe("WASM Operator Edge Cases", () => {
   test("empty library shows message", async ({ page }) => {
-    await page.goto(`${baseURL}/ui/operator`);
+    await page.goto(`${app.baseURL}/ui/operator`);
     await page.waitForSelector('body[data-wasm-ready="true"]', {
       timeout: 30_000,
     });
@@ -56,7 +38,7 @@ test.describe("WASM Operator Edge Cases", () => {
   });
 
   test("empty playlist shows message", async ({ page }) => {
-    await page.goto(`${baseURL}/ui/operator`);
+    await page.goto(`${app.baseURL}/ui/operator`);
     await page.waitForSelector('body[data-wasm-ready="true"]', {
       timeout: 30_000,
     });
@@ -70,7 +52,7 @@ test.describe("WASM Operator Edge Cases", () => {
   });
 
   test("no presentation selected shows prompt", async ({ page }) => {
-    await page.goto(`${baseURL}/ui/operator`);
+    await page.goto(`${app.baseURL}/ui/operator`);
     await page.waitForSelector('body[data-wasm-ready="true"]', {
       timeout: 30_000,
     });
@@ -86,7 +68,7 @@ test.describe("WASM Operator Edge Cases", () => {
   });
 
   test("toast appears on element", async ({ page }) => {
-    await page.goto(`${baseURL}/ui/operator`);
+    await page.goto(`${app.baseURL}/ui/operator`);
     await page.waitForSelector('body[data-wasm-ready="true"]', {
       timeout: 30_000,
     });
@@ -104,7 +86,7 @@ test.describe("WASM Operator Edge Cases", () => {
       }
     });
 
-    await page.goto(`${baseURL}/ui/operator`);
+    await page.goto(`${app.baseURL}/ui/operator`);
     await page.waitForSelector('body[data-wasm-ready="true"]', {
       timeout: 30_000,
     });
@@ -149,7 +131,7 @@ test.describe("WASM Operator Edge Cases", () => {
   });
 
   test("session state restored on refresh", async ({ page }) => {
-    await page.goto(`${baseURL}/ui/operator`);
+    await page.goto(`${app.baseURL}/ui/operator`);
     await page.waitForSelector('[data-role="library-item"]', {
       timeout: 30_000,
     });
@@ -188,7 +170,7 @@ test.describe("WASM Operator Edge Cases", () => {
   });
 
   test("long content scrolls correctly", async ({ page }) => {
-    await page.goto(`${baseURL}/ui/operator`);
+    await page.goto(`${app.baseURL}/ui/operator`);
     await page.waitForSelector('[data-role="library-item"]', {
       timeout: 30_000,
     });
@@ -224,7 +206,7 @@ test.describe("WASM Operator Edge Cases", () => {
   });
 
   test("test helpers are exposed", async ({ page }) => {
-    await page.goto(`${baseURL}/ui/operator`);
+    await page.goto(`${app.baseURL}/ui/operator`);
     await page.waitForSelector('body[data-wasm-ready="true"]', {
       timeout: 30_000,
     });
@@ -257,7 +239,7 @@ test.describe("WASM Operator Edge Cases", () => {
   });
 
   test("parseSongText handles verse markers", async ({ page }) => {
-    await page.goto(`${baseURL}/ui/operator`);
+    await page.goto(`${app.baseURL}/ui/operator`);
     await page.waitForSelector('body[data-wasm-ready="true"]', {
       timeout: 30_000,
     });
@@ -283,7 +265,7 @@ More content`);
   });
 
   test("stage monitor baseline can be reset", async ({ page }) => {
-    await page.goto(`${baseURL}/ui/operator`);
+    await page.goto(`${app.baseURL}/ui/operator`);
     await page.waitForSelector('body[data-wasm-ready="true"]', {
       timeout: 30_000,
     });

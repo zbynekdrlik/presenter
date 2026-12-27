@@ -20,7 +20,7 @@ pub use pipeline::{PipelineSnapshot, SessionSnapshot, StreamProfile};
 pub use whep_session::{IceCandidate, WhepConnectionState, WhepSession};
 
 use std::collections::HashMap;
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Mutex, OnceLock, PoisonError};
 
 /// Holds the outcome of the one-shot `gstreamer::init()` + plugin registration.
 /// Subsequent `init()` calls return the SAME outcome — a previously failed
@@ -219,15 +219,18 @@ impl EncoderVerdict {
 
 /// Probe `name`, reusing a previously-cached STABLE verdict. The probe is injected
 /// so the cache POLICY (what may be remembered) is unit-testable without a GPU.
+///
+/// One probe at a time: two trial encodes side by side blocked the NVIDIA driver
+/// for good while it closed one of them (#1142).
 fn cached_encoder_verdict(
     cache: &Mutex<HashMap<String, EncoderVerdict>>,
     name: &str,
     probe: impl Fn(&str) -> EncoderVerdict,
 ) -> EncoderVerdict {
-    if let Ok(guard) = cache.lock() {
-        if let Some(&verdict) = guard.get(name) {
-            return verdict;
-        }
+    // Held until the verdict is in: whoever asks meanwhile waits for it.
+    let mut verdicts = cache.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(&verdict) = verdicts.get(name) {
+        return verdict;
     }
 
     let verdict = probe(name);
@@ -244,9 +247,7 @@ fn cached_encoder_verdict(
     }
 
     if verdict.is_stable() {
-        if let Ok(mut guard) = cache.lock() {
-            guard.insert(name.to_string(), verdict);
-        }
+        verdicts.insert(name.to_string(), verdict);
     }
     verdict
 }
@@ -547,6 +548,28 @@ mod encoder_cache_tests {
             1,
             "a driver-level rejection is stable — probe it once per process"
         );
+    }
+
+    /// At its start the server asks from two places. Two trial encodes side by
+    /// side can block the NVIDIA driver for good, and the start with it (#1142).
+    #[test]
+    fn an_encoder_is_tried_once_when_several_ask_together() {
+        let cache = empty_cache();
+        let calls = AtomicUsize::new(0);
+        let probe = |_name: &str| {
+            calls.fetch_add(1, Ordering::SeqCst);
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            EncoderVerdict::Usable
+        };
+
+        std::thread::scope(|scope| {
+            for _ in 0..4 {
+                scope.spawn(|| {
+                    assert!(cached_encoder_verdict(&cache, "nvh264enc", probe).is_usable());
+                });
+            }
+        });
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
     }
 
     /// A working encoder does not stop working: cache the positive so the probe

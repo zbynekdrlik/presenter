@@ -6,11 +6,7 @@
 import { test, expect, type Page } from "@playwright/test";
 import {
   assertNoHorizontalOverflow,
-  deriveTestConfig,
-  refreshDevData,
-  startTestServer,
-  stopServer,
-  type ServerHandle,
+  useTestServer,
 } from "./support";
 import { expectChapter, field, finish, openStudy, openVerseSheet, verseNumber } from "./study-support";
 
@@ -18,25 +14,12 @@ test.describe.configure({ timeout: 180_000 });
 
 const WIDE = { viewport: { width: 1280, height: 800 } };
 
-let serverHandle: ServerHandle | undefined;
-let baseURL = "";
-
-test.beforeAll(async ({}, testInfo) => {
-  const cfg = deriveTestConfig(testInfo);
-  baseURL = cfg.baseURL;
-  await refreshDevData(cfg.dbUrl);
-  serverHandle = await startTestServer(cfg.port, cfg.dbUrl, cfg.oscPort);
-});
-
-test.afterAll(async () => {
-  await stopServer(serverHandle);
-  serverHandle = undefined;
-});
+const app = useTestServer();
 
 const role = (page: Page, name: string) => page.locator(`[data-role="${name}"]`);
 
 async function newSermon(title: string): Promise<string> {
-  const response = await fetch(`${baseURL}/bible/sermons`, {
+  const response = await fetch(`${app.baseURL}/bible/sermons`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ title, serviceDate: "2030-06-02", defaultTranslation: "slk-seb" }),
@@ -46,8 +29,8 @@ async function newSermon(title: string): Promise<string> {
 }
 
 async function addVerse(id: string, verse: number) {
-  const { revision } = (await (await fetch(`${baseURL}/bible/sermons/${id}`)).json()) as { revision: number };
-  const response = await fetch(`${baseURL}/bible/sermons/${id}/items`, {
+  const { revision } = (await (await fetch(`${app.baseURL}/bible/sermons/${id}`)).json()) as { revision: number };
+  const response = await fetch(`${app.baseURL}/bible/sermons/${id}/items`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
@@ -73,7 +56,7 @@ async function openBeside(page: Page, id: string) {
 
 test("the sermon sits beside the last place, and a verse goes across", async ({ browser }) => {
   const id = await newSermon("Vedľa čítačky");
-  const opened = await openStudy(browser, baseURL, WIDE);
+  const opened = await openStudy(browser, app.baseURL, WIDE);
   const { page } = opened;
   await openBeside(page, id);
   expect(new URL(page.url()).searchParams.get("pane")).toBe(id);
@@ -102,7 +85,7 @@ test("the sermon sits beside the last place, and a verse goes across", async ({ 
 
 test("a move in the text keeps the sermon, Back restores the place and a reload the pane", async ({ browser }) => {
   const id = await newSermon("Pri listovaní");
-  const opened = await openStudy(browser, baseURL, WIDE);
+  const opened = await openStudy(browser, app.baseURL, WIDE);
   const { page } = opened;
   await openBeside(page, id);
   const title = role(page, "sermon-title");
@@ -126,7 +109,7 @@ test("a move in the text keeps the sermon, Back restores the place and a reload 
 
 test("a narrow screen shows the sermon alone and turning back restores both", async ({ browser }) => {
   const id = await newSermon("Otočenie");
-  const opened = await openStudy(browser, baseURL, WIDE);
+  const opened = await openStudy(browser, app.baseURL, WIDE);
   const { page } = opened;
   await openBeside(page, id);
 
@@ -144,7 +127,7 @@ test("a narrow screen shows the sermon alone and turning back restores both", as
 
 test("✕ leaves the pane for the list", async ({ browser }) => {
   const id = await newSermon("Dokončenie");
-  const opened = await openStudy(browser, baseURL, WIDE);
+  const opened = await openStudy(browser, app.baseURL, WIDE);
   const { page } = opened;
   await openBeside(page, id);
   await role(page, "sermon-done").click();
@@ -156,7 +139,7 @@ test("✕ leaves the pane for the list", async ({ browser }) => {
 test("a refused order survives a rotation until ✕ has named it", async ({ browser }) => {
   const id = await newSermon("Odmietnuté");
   for (const verse of [1, 2]) await addVerse(id, verse);
-  const opened = await openStudy(browser, baseURL, WIDE);
+  const opened = await openStudy(browser, app.baseURL, WIDE);
   const { page } = opened;
   await openBeside(page, id);
   await role(page, "sermon-reorder-open").click();
@@ -180,11 +163,11 @@ test("a refused order survives a rotation until ✕ has named it", async ({ brow
 
 test("a sermon deleted elsewhere leaves the pane, and the reader stays", async ({ browser }) => {
   const id = await newSermon("Zmazaná");
-  const opened = await openStudy(browser, baseURL, WIDE);
+  const opened = await openStudy(browser, app.baseURL, WIDE);
   const { page } = opened;
   await openBeside(page, id);
   await expect(role(page, "sermon-editor")).toHaveAttribute("data-live", "true");
-  expect((await fetch(`${baseURL}/bible/sermons/${id}`, { method: "DELETE" })).status).toBe(204);
+  expect((await fetch(`${app.baseURL}/bible/sermons/${id}`, { method: "DELETE" })).status).toBe(204);
   await expect(role(page, "study-sermon-pane")).toHaveCount(0);
   expect(new URL(page.url()).searchParams.get("pane")).toBeNull();
   await expectChapter(page, "slk-seb:HEB.11");

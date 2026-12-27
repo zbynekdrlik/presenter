@@ -16,46 +16,29 @@ import {
 import {
   assertNoHorizontalOverflow,
   attachConsoleErrorCollector,
-  deriveTestConfig,
   PHONE_360,
   PHONE_390,
-  refreshDevData,
   selectPassage,
-  startTestServer,
-  stopServer,
-  type ServerHandle,
+  useTestServer,
 } from "./support";
 
 test.describe.configure({ timeout: 180_000 });
 
-let serverHandle: ServerHandle | undefined;
-let baseURL = "";
-
-test.beforeAll(async ({}, testInfo) => {
-  const cfg = deriveTestConfig(testInfo);
-  baseURL = cfg.baseURL;
-  await refreshDevData(cfg.dbUrl);
-  serverHandle = await startTestServer(cfg.port, cfg.dbUrl, cfg.oscPort);
-});
-
-test.afterAll(async () => {
-  await stopServer(serverHandle);
-  serverHandle = undefined;
-});
+const app = useTestServer();
 
 test.beforeEach(async ({ request }) => {
   // A limit no three verses reach: one slide per passage, so the preview
   // reference names the whole range.
-  const prefs = await request.put(new URL("/bible/preferences", baseURL).toString(), {
+  const prefs = await request.put(new URL("/bible/preferences", app.baseURL).toString(), {
     data: { mainTranslation: "slk-seb", secondaryTranslation: "eng-kjv", characterLimit: 2000 },
   });
   expect(prefs.ok()).toBeTruthy();
-  const clear = await request.post(new URL("/bible/clear", baseURL).toString(), { data: {} });
+  const clear = await request.post(new URL("/bible/clear", app.baseURL).toString(), { data: {} });
   expect(clear.ok()).toBeTruthy();
 });
 
 async function openConsole(browser: Browser, profile: BrowserContextOptions) {
-  const context = await browser.newContext({ ...profile, baseURL });
+  const context = await browser.newContext({ ...profile, baseURL: app.baseURL });
   const page = await context.newPage();
   const errors: string[] = [];
   attachConsoleErrorCollector(page, errors);
@@ -86,7 +69,7 @@ async function expectPicked(
 
 async function wallReference(page: Page): Promise<string | null> {
   const slide = await (
-    await page.request.get(new URL("/bible/active-slide", baseURL).toString())
+    await page.request.get(new URL("/bible/active-slide", app.baseURL).toString())
   ).json();
   return slide?.mainReference ?? null;
 }
@@ -204,7 +187,7 @@ test("a verse shown from elsewhere fills the selectors of an idle console", asyn
   const { context, page, errors } = await openConsole(browser, PHONE_390);
   try {
     // Companion / the AI: the legacy trigger names the book only.
-    const shown = await request.post(new URL("/bible/trigger", baseURL).toString(), {
+    const shown = await request.post(new URL("/bible/trigger", app.baseURL).toString(), {
       data: {
         translation: "slk-seb",
         book: "Rimanom",

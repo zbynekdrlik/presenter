@@ -143,10 +143,8 @@ test.describe("WASM Operator Drag-Drop", () => {
     // Get a playlist
     const playlist = page.locator('[data-role="playlist-item"]').first();
     const playlistCount = await playlist.count();
-    // Skip if no playlists available
     if (playlistCount === 0) {
-      test.skip(true, "No playlists available for drop test");
-      return;
+      throw new Error("No playlists available for drop test");
     }
 
     // Get playlist ID from parent element
@@ -155,10 +153,8 @@ test.describe("WASM Operator Drag-Drop", () => {
       .first()
       .getAttribute("data-playlist-id");
 
-    // Skip if no playlist ID found
     if (!playlistId) {
-      test.skip(true, "No playlist ID found");
-      return;
+      throw new Error("No playlist ID found");
     }
 
     // Get initial playlist count
@@ -176,10 +172,8 @@ test.describe("WASM Operator Drag-Drop", () => {
       .first()
       .getAttribute("data-presentation-id");
 
-    // Skip if no presentation ID found
     if (!presId) {
-      test.skip(true, "No presentation ID found");
-      return;
+      throw new Error("No presentation ID found");
     }
 
     // Use test helper to add presentation to playlist
@@ -210,10 +204,8 @@ test.describe("WASM Operator Drag-Drop", () => {
         },
         initialCount,
         { timeout: 10_000 },
-      )
-      .catch(() => {});
+      );
 
-    // Verify count increased (may be flaky due to WASM state sync)
     const newCount = await page.evaluate(async (plId) => {
       const helpers = (window as any).__presenterOperatorTestHelpers;
       if (helpers?.playlistPresentationCount) {
@@ -222,15 +214,6 @@ test.describe("WASM Operator Drag-Drop", () => {
       return 0;
     }, playlistId);
 
-    // This test is flaky due to WASM state synchronization timing
-    // Skip if the count didn't increase (helper not working as expected)
-    if (newCount <= initialCount) {
-      test.skip(
-        true,
-        "Playlist count did not increase (WASM state sync issue)",
-      );
-      return;
-    }
     expect(newCount).toBeGreaterThan(initialCount);
   });
 
@@ -520,8 +503,7 @@ test.describe("WASM Operator Drag-Drop", () => {
     const playlist = page.locator('[data-role="playlist-item"]').first();
     const playlistCount = await playlist.count();
     if (playlistCount === 0) {
-      test.skip(true, "No playlists available for this test");
-      return;
+      throw new Error("No playlists available for this test");
     }
     await playlist.click();
 
@@ -546,8 +528,7 @@ test.describe("WASM Operator Drag-Drop", () => {
       })),
     );
     if (entriesBefore.length < 2) {
-      test.skip(true, "Need at least 2 entries in playlist for this test");
-      return;
+      throw new Error("Need at least 2 entries in playlist for this test");
     }
 
     // Search for ANY presentation. We will drag the first search-result
@@ -623,31 +604,9 @@ test.describe("WASM Operator Drag-Drop", () => {
 
     // Select a playlist
     const playlist = page.locator('[data-role="playlist-item"]').first();
-    const playlistCountForEntry = await playlist.count();
-    // Skip if no playlists available (dev data dependency)
-    if (playlistCountForEntry === 0) {
-      test.skip(true, "No playlists available for entry drag test");
-      return;
-    }
     await playlist.click();
-
-    // Brief settle after playlist click for entries to render
-    await page.waitForTimeout(500);
-
-    // Check if there are entries
-    const entries = page.locator(
-      '[data-role="presentation-item"][data-entry-id]',
-    );
-    const entriesCount = await entries.count();
-    // Skip if playlist is empty (dev data dependency)
-    if (entriesCount === 0) {
-      test.skip(true, "Empty playlist - no entries available for drag test");
-      return;
-    }
-
-    // Verify entry is draggable
-    const firstEntry = entries.first();
-    await expect(firstEntry).toHaveAttribute("draggable", "true");
+    const entry = page.locator('[data-role="presentation-item"][data-entry-id]');
+    await expect(entry.first()).toHaveAttribute("draggable", "true");
   });
 
   // Edge case from #274 follow-up: dropping a search result on an
@@ -662,24 +621,13 @@ test.describe("WASM Operator Drag-Drop", () => {
       }
     });
 
+    const created = await page.request.post(
+      new URL("/playlists", baseURL).toString(),
+      { data: { name: "_E2E Empty Set", showInDashboard: true } },
+    );
+    expect(created.ok()).toBe(true);
+    const { id: emptyPlaylistId } = await created.json();
     await initPage(page);
-
-    // Find a playlist with zero entries. The fixtures may or may not have
-    // one; if none exist, skip.
-    const emptyPlaylist = page.evaluate(() => {
-      const helpers = (window as any).__presenterOperatorTestHelpers;
-      const playlists =
-        (helpers?.listPlaylists && helpers.listPlaylists()) || [];
-      const empty = playlists.find(
-        (p: any) => Array.isArray(p.entries) && p.entries.length === 0,
-      );
-      return empty?.id ?? null;
-    });
-    const emptyPlaylistId = await emptyPlaylist;
-    if (!emptyPlaylistId) {
-      test.skip(true, "No empty playlists in fixtures");
-      return;
-    }
 
     // Click the empty playlist in the sidebar.
     await page
@@ -745,8 +693,7 @@ test.describe("WASM Operator Drag-Drop", () => {
 
     const playlist = page.locator('[data-role="playlist-item"]').first();
     if ((await playlist.count()) === 0) {
-      test.skip(true, "No playlists available");
-      return;
+      throw new Error("No playlists available");
     }
     await playlist.click();
 
@@ -766,8 +713,7 @@ test.describe("WASM Operator Drag-Drop", () => {
       ).map((el) => el.getAttribute("data-presentation-id")),
     );
     if (entriesBefore.length === 0) {
-      test.skip(true, "Need at least 1 entry");
-      return;
+      throw new Error("Need at least 1 entry");
     }
 
     const searchInput = page.locator('[data-role="global-search-query"]');
@@ -825,8 +771,7 @@ test.describe("WASM Operator Drag-Drop", () => {
 
     const playlist = page.locator('[data-role="playlist-item"]').first();
     if ((await playlist.count()) === 0) {
-      test.skip(true, "No playlists available");
-      return;
+      throw new Error("No playlists available");
     }
     await playlist.click();
 
@@ -846,8 +791,7 @@ test.describe("WASM Operator Drag-Drop", () => {
       ).map((el) => el.getAttribute("data-presentation-id")),
     );
     if (entriesBefore.length === 0) {
-      test.skip(true, "Need at least 1 entry");
-      return;
+      throw new Error("Need at least 1 entry");
     }
 
     const searchInput = page.locator('[data-role="global-search-query"]');
@@ -958,8 +902,7 @@ test.describe("WASM Operator Drag-Drop", () => {
     // Now click a playlist with at least 1 entry.
     const playlist = page.locator('[data-role="playlist-item"]').first();
     if ((await playlist.count()) === 0) {
-      test.skip(true, "No playlists available");
-      return;
+      throw new Error("No playlists available");
     }
     await playlist.click();
     await page.waitForFunction(

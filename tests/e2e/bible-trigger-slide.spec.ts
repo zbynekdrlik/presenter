@@ -1,34 +1,15 @@
 import { test, expect } from "@playwright/test";
-import {
-  deriveTestConfig,
-  refreshDevData,
-  startTestServer,
-  stopServer,
-  type ServerHandle,
-} from "./support";
+import { useTestServer } from "./support";
 
 test.describe.configure({ timeout: 180_000 });
 
-let server: ServerHandle | undefined;
-let baseURL = "";
-
-test.beforeAll(async ({}, testInfo) => {
-  const cfg = deriveTestConfig(testInfo);
-  baseURL = cfg.baseURL;
-  await refreshDevData(cfg.dbUrl);
-  server = await startTestServer(cfg.port, cfg.dbUrl, cfg.oscPort);
-});
-
-test.afterAll(async () => {
-  await stopServer(server);
-  server = undefined;
-});
+const app = useTestServer();
 
 test("trigger Bible slide sends text to stage snapshot", async ({
   request,
 }) => {
   const triggerResp = await request.post(
-    new URL("/bible/trigger-slide", baseURL).toString(),
+    new URL("/bible/trigger-slide", app.baseURL).toString(),
     {
       data: {
         mainText: "For God so loved the world",
@@ -51,7 +32,7 @@ test("trigger Bible slide with optional metadata fields", async ({
   request,
 }) => {
   const triggerResp = await request.post(
-    new URL("/bible/trigger-slide", baseURL).toString(),
+    new URL("/bible/trigger-slide", app.baseURL).toString(),
     {
       data: {
         mainText: "In the beginning God created",
@@ -76,7 +57,7 @@ test("trigger Bible slide with optional metadata fields", async ({
 
 test("clear Bible broadcast after trigger", async ({ request }) => {
   // Trigger a slide
-  await request.post(new URL("/bible/trigger-slide", baseURL).toString(), {
+  await request.post(new URL("/bible/trigger-slide", app.baseURL).toString(), {
     data: {
       mainText: "The Lord is my shepherd",
       mainReference: "Psalm 23:1 (NIV)",
@@ -85,7 +66,7 @@ test("clear Bible broadcast after trigger", async ({ request }) => {
 
   // Clear
   const clearResp = await request.post(
-    new URL("/bible/clear", baseURL).toString(),
+    new URL("/bible/clear", app.baseURL).toString(),
   );
   expect(clearResp.status()).toBe(204);
 });

@@ -8,6 +8,8 @@ use tokio::{
 };
 use tracing::debug;
 
+#[cfg(test)]
+pub(crate) mod fake;
 mod fetch;
 mod song_watch;
 mod tracker;

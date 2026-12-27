@@ -11,40 +11,21 @@
  */
 
 import { test, expect, type Page } from "@playwright/test";
-import {
-  deriveTestConfig,
-  refreshDevData,
-  startTestServer,
-  stopServer,
-  type ServerHandle,
-} from "./support";
+import { useTestServer } from "./support";
 
 test.describe.configure({ timeout: 180_000 });
-
-let server: ServerHandle | undefined;
-let baseURL = "";
 
 const REFERENCE = "Ján 3:1-3 (SEB)";
 const VERSES = ["1. Prvý verš.", "2. Druhý verš.", "3. Tretí verš."];
 
-test.beforeAll(async ({}, testInfo) => {
-  const cfg = deriveTestConfig(testInfo);
-  baseURL = cfg.baseURL;
-  await refreshDevData(cfg.dbUrl);
-  server = await startTestServer(cfg.port, cfg.dbUrl, cfg.oscPort);
-});
-
-test.afterAll(async () => {
-  await stopServer(server);
-  server = undefined;
-});
+const app = useTestServer();
 
 async function api(
   path: string,
   method: string,
   body?: unknown,
 ): Promise<Response> {
-  const response = await fetch(new URL(path, baseURL), {
+  const response = await fetch(new URL(path, app.baseURL), {
     method,
     headers: { "content-type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
@@ -97,7 +78,7 @@ function collectConsoleMessages(page: Page): string[] {
 }
 
 async function openSettings(page: Page): Promise<void> {
-  await page.goto(new URL("/ui/operator/bible", baseURL).toString(), {
+  await page.goto(new URL("/ui/operator/bible", app.baseURL).toString(), {
     waitUntil: "domcontentloaded",
   });
   await page.waitForSelector('body[data-wasm-ready="true"]', {

@@ -13,30 +13,11 @@
  */
 
 import { test, expect, type Browser, type Page } from "@playwright/test";
-import {
-  deriveTestConfig,
-  refreshDevData,
-  startTestServer,
-  stopServer,
-  type ServerHandle,
-} from "./support";
+import { useTestServer } from "./support";
 
 test.describe.configure({ timeout: 180_000 });
 
-let server: ServerHandle | undefined;
-let baseURL = "";
-
-test.beforeAll(async ({}, testInfo) => {
-  const cfg = deriveTestConfig(testInfo);
-  baseURL = cfg.baseURL;
-  await refreshDevData(cfg.dbUrl);
-  server = await startTestServer(cfg.port, cfg.dbUrl, cfg.oscPort);
-});
-
-test.afterAll(async () => {
-  await stopServer(server);
-  server = undefined;
-});
+const app = useTestServer();
 
 /** A button of the verse console's translation bar (#850 B2c replaced the selects). */
 function button(page: Page, kind: "main" | "secondary", code: string) {
@@ -54,7 +35,7 @@ function pressed(page: Page, kind: "main" | "secondary") {
 
 /** Open a fresh page on the bible tab with translations loaded. */
 async function openBible(page: Page): Promise<void> {
-  await page.goto(new URL("/ui/operator/bible", baseURL).toString(), {
+  await page.goto(new URL("/ui/operator/bible", app.baseURL).toString(), {
     waitUntil: "domcontentloaded",
   });
   await page.waitForSelector('body[data-wasm-ready="true"]', {

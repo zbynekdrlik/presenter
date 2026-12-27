@@ -1,0 +1,725 @@
+== the screens are switched on
+TV camera-crew
+    current.group = "Verse 1"
+    current.groupColor = "#2040E0"
+    current.main = "Amazing grace"
+    current.stage = ""
+    current.translation = "Úžasná milosť"
+    currentPosition = 1
+    currentSlideId = "<001 Amazing Grace, slide 1>"
+    generatedAt = <time>
+    libraryName = "Hymns"
+    next.group = "Verse 1"
+    next.groupColor = "#2040E0"
+    next.main = "How sweet\nthe sound"
+    next.stage = ""
+    next.translation = "Aký sladký zvuk"
+    nextSlideId = "<001 Amazing Grace, slide 2>"
+    presentationId = "<001 Amazing Grace>"
+    presentationName = "001 Amazing Grace"
+    songName = "Amazing Grace"
+    songNumber = "001"
+    timers.countdownToStart.secondsRemaining = <running>
+    timers.countdownToStart.state = "idle"
+    timers.countdownToStart.target = <time>
+    timers.countdownToStart.targetLocal = <running>
+    timers.preachTimer.secondsElapsed = <running>
+    timers.preachTimer.state = "idle"
+    totalSlides = 3
+    upcomingGroups[0].name = "Verse 2"
+TV worship-snv
+    current.group = "Verse 1"
+    current.groupColor = "#2040E0"
+    current.main = "Amazing grace"
+    current.stage = ""
+    current.translation = "Úžasná milosť"
+    currentPosition = 1
+    currentSlideId = "<001 Amazing Grace, slide 1>"
+    generatedAt = <time>
+    libraryName = "Hymns"
+    next.group = "Verse 1"
+    next.groupColor = "#2040E0"
+    next.main = "How sweet\nthe sound"
+    next.stage = ""
+    next.translation = "Aký sladký zvuk"
+    nextSlideId = "<001 Amazing Grace, slide 2>"
+    presentationId = "<001 Amazing Grace>"
+    presentationName = "001 Amazing Grace"
+    songName = "Amazing Grace"
+    songNumber = "001"
+    timers.countdownToStart.secondsRemaining = <running>
+    timers.countdownToStart.state = "idle"
+    timers.countdownToStart.target = <time>
+    timers.countdownToStart.targetLocal = <running>
+    timers.preachTimer.secondsElapsed = <running>
+    timers.preachTimer.state = "idle"
+    totalSlides = 3
+    upcomingGroups[0].name = "Verse 2"
+buttons
+    band_name = "Hymns"
+    bible_reference = ""
+    bible_text = ""
+    bible_translation_code = ""
+    bible_translation_name = ""
+    bible_triggered_at = ""
+    broadcast_live = "false"
+    nameplate_1_name = "Ján Hosť"
+    nameplate_1_role = "guest"
+    nameplate_active_id = "-"
+    nameplate_active_name = ""
+    nameplate_active_role = ""
+    nameplate_slot_10_id = ""
+    nameplate_slot_10_name = ""
+    nameplate_slot_10_role = ""
+    nameplate_slot_11_id = ""
+    nameplate_slot_11_name = ""
+    nameplate_slot_11_role = ""
+    nameplate_slot_1_id = "1"
+    nameplate_slot_1_name = "Ján Hosť"
+    nameplate_slot_1_role = "guest"
+    nameplate_slot_2_id = ""
+    nameplate_slot_2_name = ""
+    nameplate_slot_2_role = ""
+    nameplate_slot_3_id = ""
+    nameplate_slot_3_name = ""
+    nameplate_slot_3_role = ""
+    nameplate_slot_4_id = ""
+    nameplate_slot_4_name = ""
+    nameplate_slot_4_role = ""
+    nameplate_slot_5_id = ""
+    nameplate_slot_5_name = ""
+    nameplate_slot_5_role = ""
+    nameplate_slot_6_id = ""
+    nameplate_slot_6_name = ""
+    nameplate_slot_6_role = ""
+    nameplate_slot_7_id = ""
+    nameplate_slot_7_name = ""
+    nameplate_slot_7_role = ""
+    nameplate_slot_8_id = ""
+    nameplate_slot_8_name = ""
+    nameplate_slot_8_role = ""
+    nameplate_slot_9_id = ""
+    nameplate_slot_9_name = ""
+    nameplate_slot_9_role = ""
+    nameplate_song_name = "Amazing Grace"
+    nameplate_song_role = "Hymns"
+    song_name = "Amazing Grace"
+    stage_current_group = "Verse 1"
+    stage_current_main = "Amazing grace"
+    stage_current_slide_id = "<001 Amazing Grace, slide 1>"
+    stage_current_stage = ""
+    stage_current_translation = "Úžasná milosť"
+    stage_layout_code = "worship-snv"
+    stage_layout_description = "Lyrics current/next line with group labels"
+    stage_layout_name = "WORSHIP SNV"
+    stage_next_group = "Verse 1"
+    stage_next_main = "How sweet\nthe sound"
+    stage_next_slide_id = "<001 Amazing Grace, slide 2>"
+    stage_next_stage = ""
+    stage_next_translation = "Aký sladký zvuk"
+    stage_presentation_id = "<001 Amazing Grace>"
+    stage_presentation_name = "001 Amazing Grace"
+    stream_overlays = "-"
+    stream_scene = "-"
+    timer_countdown_remaining_hhmm = <running>
+    timer_countdown_remaining_hms = <running>
+    timer_countdown_remaining_mmss = <running>
+    timer_countdown_remaining_readable = <running>
+    timer_countdown_remaining_seconds = <running>
+    timer_countdown_state = "idle"
+    timer_countdown_target = <time>
+    timer_preach_elapsed_hhmm = <running>
+    timer_preach_elapsed_hms = <running>
+    timer_preach_elapsed_mmss = <running>
+    timer_preach_elapsed_readable = <running>
+    timer_preach_elapsed_seconds = <running>
+    timer_preach_limit_seconds = ""
+    timer_preach_state = "idle"
+buttons, lists
+    layouts[0].code = "worship-snv"
+    layouts[0].name = "WORSHIP SNV"
+    layouts[1].code = "worship-pp"
+    layouts[1].name = "WORSHIP PP"
+    layouts[2].code = "timer"
+    layouts[2].name = "TIMER"
+    layouts[3].code = "preach"
+    layouts[3].name = "PREACH"
+    layouts[4].code = "ndi-fullscreen"
+    layouts[4].name = "NDI FULLSCREEN"
+    layouts[5].code = "bible"
+    layouts[5].name = "BIBLE"
+    layouts[6].code = "fulltext"
+    layouts[6].name = "FULL TEXT"
+    layouts[7].code = "api"
+    layouts[7].name = "API"
+    layouts[8].code = "api-ambient"
+    layouts[8].name = "API + CG VIDEO"
+    presets[0].active = true
+    presets[0].name = "Predvolený"
+    stream[0].name = "Stream"
+    stream[0].scenes[0].kind = "base"
+    stream[0].scenes[0].name = "Lyrics"
+    stream[0].scenes[1].kind = "base"
+    stream[0].scenes[1].name = "Welcome"
+    stream[0].scenes[2].kind = "overlay"
+    stream[0].scenes[2].name = "Verse"
+    stream[0].slug = "stream"
+    stream[1].name = "Timer overlay"
+    stream[1].scenes[0].kind = "base"
+    stream[1].scenes[0].name = "Timer"
+    stream[1].slug = "timer"
+    type = "catalog"
+buttons, nameplates
+    output = "stream"
+    plates[0].id = 1
+    plates[0].name = "Ján Hosť"
+    plates[0].role = "guest"
+    type = "nameplates"
+stream stream
+    config_revision = 3
+    output = "stream"
+stream stream, nameplate
+    output = "stream"
+stream stream, scenes
+    scenes[0].id = 2
+    scenes[0].kind = "base"
+    scenes[0].name = "Lyrics"
+    scenes[0].position = 0
+    scenes[1].id = 3
+    scenes[1].kind = "base"
+    scenes[1].name = "Welcome"
+    scenes[1].position = 1
+    scenes[2].id = 4
+    scenes[2].kind = "overlay"
+    scenes[2].name = "Verse"
+    scenes[2].position = 0
+timers
+    countdownToStart.secondsRemaining = <running>
+    countdownToStart.state = "idle"
+    countdownToStart.target = <time>
+    countdownToStart.targetLocal = <running>
+    preachTimer.secondsElapsed = <running>
+    preachTimer.state = "idle"
+wall timer
+    clip := "<running>"
+
+== AbleSet is connected
+> AbleSet plays 001 Amazing Grace
+TV camera-crew
+    nextSongName = "002 Silent Night"
+    songName = "001 Amazing Grace"
+TV worship-snv
+    nextSongName = "002 Silent Night"
+    songName = "001 Amazing Grace"
+buttons
+    song_name = "001 Amazing Grace"
+    stage_layout_code = "camera-crew", then "worship-snv"
+    stage_layout_description = "Group-focused director / camera-crew monitor", then "Lyrics current/next line with group labels"
+    stage_layout_name = "CAMERA CREW", then "WORSHIP SNV"
+
+== the note of its first slide
+> note 1
+TV camera-crew
+    current.group = (empty), then "Verse 1"
+    current.groupColor = (empty), then "#2040E0"
+    current.main = (empty), then "Amazing grace"
+    current.stage = (empty), then ""
+    current.translation = (empty), then "Úžasná milosť"
+    currentPosition = (empty), then 1
+    currentSlideId = (empty), then "<001 Amazing Grace, slide 1>"
+    libraryName = (empty), then "Hymns"
+    next.group = (empty), then "Verse 1"
+    next.groupColor = (empty), then "#2040E0"
+    next.main = (empty), then "How sweet\nthe sound"
+    next.stage = (empty), then ""
+    next.translation = (empty), then "Aký sladký zvuk"
+    nextSlideId = (empty), then "<001 Amazing Grace, slide 2>"
+    nextSongName = (empty), then "002 Silent Night"
+    presentationId = (empty), then "<001 Amazing Grace>"
+    presentationName = (empty), then "001 Amazing Grace"
+    songName = (empty), then "001 Amazing Grace"
+    songNumber = (empty), then "001"
+    songStartPending = true, then (empty)
+    totalSlides = (empty), then 3
+    upcomingGroups[0].name = (empty), then "Verse 2"
+TV worship-snv
+    current.group = (empty), then "Verse 1"
+    current.groupColor = (empty), then "#2040E0"
+    current.main = (empty), then "Amazing grace"
+    current.stage = (empty), then ""
+    current.translation = (empty), then "Úžasná milosť"
+    currentPosition = (empty), then 1
+    currentSlideId = (empty), then "<001 Amazing Grace, slide 1>"
+    libraryName = (empty), then "Hymns"
+    next.group = (empty), then "Verse 1"
+    next.groupColor = (empty), then "#2040E0"
+    next.main = (empty), then "How sweet\nthe sound"
+    next.stage = (empty), then ""
+    next.translation = (empty), then "Aký sladký zvuk"
+    nextSlideId = (empty), then "<001 Amazing Grace, slide 2>"
+    nextSongName = (empty), then "002 Silent Night"
+    presentationId = (empty), then "<001 Amazing Grace>"
+    presentationName = (empty), then "001 Amazing Grace"
+    songName = (empty), then "001 Amazing Grace"
+    songNumber = (empty), then "001"
+    songStartPending = true, then (empty)
+    totalSlides = (empty), then 3
+    upcomingGroups[0].name = (empty), then "Verse 2"
+buttons
+    band_name = "", then "Hymns"
+    nameplate_song_name = "", then "Amazing Grace"
+    nameplate_song_role = "", then "Hymns"
+    song_name = "", then "001 Amazing Grace"
+    stage_current_group = "", then "Verse 1"
+    stage_current_main = "", then "Amazing grace"
+    stage_current_slide_id = "", then "<001 Amazing Grace, slide 1>"
+    stage_current_translation = "", then "Úžasná milosť"
+    stage_layout_code = "camera-crew", then "worship-snv", then "camera-crew", then "worship-snv"
+    stage_layout_description = "Group-focused director / camera-crew monitor", then "Lyrics current/next line with group labels", then "Group-focused director / camera-crew monitor", then "Lyrics current/next line with group labels"
+    stage_layout_name = "CAMERA CREW", then "WORSHIP SNV", then "CAMERA CREW", then "WORSHIP SNV"
+    stage_next_group = "", then "Verse 1"
+    stage_next_main = "", then "How sweet\nthe sound"
+    stage_next_slide_id = "", then "<001 Amazing Grace, slide 2>"
+    stage_next_translation = "", then "Aký sladký zvuk"
+    stage_presentation_id = "", then "<001 Amazing Grace>"
+    stage_presentation_name = "", then "001 Amazing Grace"
+wall band-name
+    clip := "Hymns"
+wall main
+    a := "Amazing grace"
+    start a
+wall song-name
+    clip := "Amazing Grace"
+wall translate
+    a := "Úžasná milosť"
+    start a
+
+== the note of its second slide
+> note 2
+TV camera-crew
+    current.main = "How sweet\nthe sound"
+    current.translation = "Aký sladký zvuk"
+    currentPosition = 2
+    currentSlideId = "<001 Amazing Grace, slide 2>"
+    next.group = "Verse 2"
+    next.groupColor = "#6FE020"
+    next.main = "I once was lost"
+    next.translation = "Bol som stratený"
+    nextSlideId = "<001 Amazing Grace, slide 3>"
+TV worship-snv
+    current.main = "How sweet\nthe sound"
+    current.translation = "Aký sladký zvuk"
+    currentPosition = 2
+    currentSlideId = "<001 Amazing Grace, slide 2>"
+    next.group = "Verse 2"
+    next.groupColor = "#6FE020"
+    next.main = "I once was lost"
+    next.translation = "Bol som stratený"
+    nextSlideId = "<001 Amazing Grace, slide 3>"
+buttons
+    stage_current_main = "How sweet\nthe sound"
+    stage_current_slide_id = "<001 Amazing Grace, slide 2>"
+    stage_current_translation = "Aký sladký zvuk"
+    stage_layout_code = "camera-crew", then "worship-snv"
+    stage_layout_description = "Group-focused director / camera-crew monitor", then "Lyrics current/next line with group labels"
+    stage_layout_name = "CAMERA CREW", then "WORSHIP SNV"
+    stage_next_group = "Verse 2"
+    stage_next_main = "I once was lost"
+    stage_next_slide_id = "<001 Amazing Grace, slide 3>"
+    stage_next_translation = "Bol som stratený"
+wall main
+    b := "How sweet\nthe sound"
+    start b
+wall translate
+    b := "Aký sladký zvuk"
+    start b
+
+== a note the song has no slide for
+> note 9
+TV camera-crew
+    current.group = "Verse 2"
+    current.groupColor = "#6FE020"
+    current.main = "I once was lost"
+    current.translation = "Bol som stratený"
+    currentPosition = 3
+    currentSlideId = "<001 Amazing Grace, slide 3>"
+    next.group = (empty)
+    next.groupColor = (empty)
+    next.main = (empty)
+    next.stage = (empty)
+    next.translation = (empty)
+    nextSlideId = (empty)
+    upcomingGroups[0].name = (empty)
+TV worship-snv
+    current.group = "Verse 2"
+    current.groupColor = "#6FE020"
+    current.main = "I once was lost"
+    current.translation = "Bol som stratený"
+    currentPosition = 3
+    currentSlideId = "<001 Amazing Grace, slide 3>"
+    next.group = (empty)
+    next.groupColor = (empty)
+    next.main = (empty)
+    next.stage = (empty)
+    next.translation = (empty)
+    nextSlideId = (empty)
+    upcomingGroups[0].name = (empty)
+buttons
+    stage_current_group = "Verse 2"
+    stage_current_main = "I once was lost"
+    stage_current_slide_id = "<001 Amazing Grace, slide 3>"
+    stage_current_translation = "Bol som stratený"
+    stage_layout_code = "camera-crew", then "worship-snv"
+    stage_layout_description = "Group-focused director / camera-crew monitor", then "Lyrics current/next line with group labels"
+    stage_layout_name = "CAMERA CREW", then "WORSHIP SNV"
+    stage_next_group = ""
+    stage_next_main = ""
+    stage_next_slide_id = ""
+    stage_next_translation = ""
+wall main
+    a := "I once was lost"
+    start a
+wall translate
+    a := "Bol som stratený"
+    start a
+
+== the next song starts
+> AbleSet plays 002 Silent Night
+TV camera-crew
+    current.group = (empty)
+    current.groupColor = (empty)
+    current.main = (empty)
+    current.stage = (empty)
+    current.translation = (empty)
+    currentPosition = (empty)
+    currentSlideId = (empty)
+    nextSongName = (empty)
+    presentationId = "<002 Silent Night>"
+    presentationName = "002 Silent Night"
+    songName = "002 Silent Night"
+    songNumber = "002"
+    totalSlides = 2
+    upcomingGroups[0].name = "Verse"
+    upcomingGroups[1].name = "Chorus"
+TV worship-snv
+    current.group = (empty)
+    current.groupColor = (empty)
+    current.main = (empty)
+    current.stage = (empty)
+    current.translation = (empty)
+    currentPosition = (empty)
+    currentSlideId = (empty)
+    nextSongName = (empty)
+    presentationId = "<002 Silent Night>"
+    presentationName = "002 Silent Night"
+    songName = "002 Silent Night"
+    songNumber = "002"
+    totalSlides = 2
+    upcomingGroups[0].name = "Verse"
+    upcomingGroups[1].name = "Chorus"
+buttons
+    nameplate_song_name = "Silent Night"
+    song_name = "002 Silent Night"
+    stage_current_group = ""
+    stage_current_main = ""
+    stage_current_slide_id = ""
+    stage_current_translation = ""
+    stage_layout_code = "camera-crew", then "worship-snv"
+    stage_layout_description = "Group-focused director / camera-crew monitor", then "Lyrics current/next line with group labels"
+    stage_layout_name = "CAMERA CREW", then "WORSHIP SNV"
+    stage_presentation_id = "<002 Silent Night>"
+    stage_presentation_name = "002 Silent Night"
+
+== the note of the new song's first slide
+> note 1
+TV camera-crew
+    current.group = "Verse"
+    current.groupColor = "#45B7D1"
+    current.main = "Silent night"
+    current.stage = ""
+    current.translation = ""
+    currentPosition = 1
+    currentSlideId = "<002 Silent Night, slide 1>"
+    libraryName = (empty), then "Hymns"
+    next.group = "Chorus"
+    next.groupColor = "#96CEB4"
+    next.main = "Holy night"
+    next.stage = "Holy night (twice)"
+    next.translation = ""
+    nextSlideId = "<002 Silent Night, slide 2>"
+    presentationId = (empty), then "<002 Silent Night>"
+    presentationName = (empty), then "002 Silent Night"
+    songName = (empty), then "002 Silent Night"
+    songNumber = (empty), then "002"
+    songStartPending = true, then (empty)
+    totalSlides = (empty), then 2
+    upcomingGroups[0].name = (empty), then "Chorus"
+    upcomingGroups[1].name = (empty)
+TV worship-snv
+    current.group = "Verse"
+    current.groupColor = "#45B7D1"
+    current.main = "Silent night"
+    current.stage = ""
+    current.translation = ""
+    currentPosition = 1
+    currentSlideId = "<002 Silent Night, slide 1>"
+    libraryName = (empty), then "Hymns"
+    next.group = "Chorus"
+    next.groupColor = "#96CEB4"
+    next.main = "Holy night"
+    next.stage = "Holy night (twice)"
+    next.translation = ""
+    nextSlideId = "<002 Silent Night, slide 2>"
+    presentationId = (empty), then "<002 Silent Night>"
+    presentationName = (empty), then "002 Silent Night"
+    songName = (empty), then "002 Silent Night"
+    songNumber = (empty), then "002"
+    songStartPending = true, then (empty)
+    totalSlides = (empty), then 2
+    upcomingGroups[0].name = (empty), then "Chorus"
+    upcomingGroups[1].name = (empty)
+buttons
+    band_name = "", then "Hymns"
+    nameplate_song_name = "", then "Silent Night"
+    nameplate_song_role = "", then "Hymns"
+    song_name = "", then "002 Silent Night"
+    stage_current_group = "Verse"
+    stage_current_main = "Silent night"
+    stage_current_slide_id = "<002 Silent Night, slide 1>"
+    stage_layout_code = "camera-crew", then "worship-snv", then "camera-crew", then "worship-snv"
+    stage_layout_description = "Group-focused director / camera-crew monitor", then "Lyrics current/next line with group labels", then "Group-focused director / camera-crew monitor", then "Lyrics current/next line with group labels"
+    stage_layout_name = "CAMERA CREW", then "WORSHIP SNV", then "CAMERA CREW", then "WORSHIP SNV"
+    stage_next_group = "Chorus"
+    stage_next_main = "Holy night"
+    stage_next_slide_id = "<002 Silent Night, slide 2>"
+    stage_next_stage = "Holy night (twice)"
+    stage_presentation_id = "", then "<002 Silent Night>"
+    stage_presentation_name = "", then "002 Silent Night"
+wall main
+    b := "Silent night"
+    start b
+wall song-name
+    clip := "Silent Night"
+wall translate
+    b := ""
+    start b
+
+== the operator shows a slide of another song
+> POST /stage/state {"currentSlideId":"<Joy, slide 1>","presentationId":"<Joy>"}
+< 204
+TV camera-crew
+    current.group = (empty)
+    current.groupColor = (empty)
+    current.main = "Joy to the world"
+    currentSlideId = "<Joy, slide 1>"
+    libraryName = "Choir"
+    next.group = (empty)
+    next.groupColor = (empty)
+    next.main = (empty)
+    next.stage = (empty)
+    next.translation = (empty)
+    nextSlideId = (empty)
+    presentationId = "<Joy>"
+    presentationName = "Joy"
+    songName = "Joy"
+    songNumber = (empty)
+    totalSlides = 1
+    upcomingGroups[0].name = (empty)
+TV worship-snv
+    current.group = (empty)
+    current.groupColor = (empty)
+    current.main = "Joy to the world"
+    currentSlideId = "<Joy, slide 1>"
+    libraryName = "Choir"
+    next.group = (empty)
+    next.groupColor = (empty)
+    next.main = (empty)
+    next.stage = (empty)
+    next.translation = (empty)
+    nextSlideId = (empty)
+    presentationId = "<Joy>"
+    presentationName = "Joy"
+    songName = "Joy"
+    songNumber = (empty)
+    totalSlides = 1
+    upcomingGroups[0].name = (empty)
+buttons
+    band_name = "Choir"
+    nameplate_song_name = "Joy"
+    nameplate_song_role = "Choir"
+    song_name = "Joy"
+    stage_current_group = ""
+    stage_current_main = "Joy to the world"
+    stage_current_slide_id = "<Joy, slide 1>"
+    stage_layout_code = "camera-crew", then "worship-snv"
+    stage_layout_description = "Group-focused director / camera-crew monitor", then "Lyrics current/next line with group labels"
+    stage_layout_name = "CAMERA CREW", then "WORSHIP SNV"
+    stage_next_group = ""
+    stage_next_main = ""
+    stage_next_slide_id = ""
+    stage_next_stage = ""
+    stage_presentation_id = "<Joy>"
+    stage_presentation_name = "Joy"
+wall band-name
+    clip := "Choir"
+wall main
+    a := "Joy to the world"
+    start a
+wall song-name
+    clip := "Joy"
+wall translate
+    a := ""
+    start a
+
+== AbleSet goes back to the first song
+> AbleSet plays 001 Amazing Grace
+buttons
+    stage_layout_code = "camera-crew", then "worship-snv"
+    stage_layout_description = "Group-focused director / camera-crew monitor", then "Lyrics current/next line with group labels"
+    stage_layout_name = "CAMERA CREW", then "WORSHIP SNV"
+
+== the note of its last slide
+> note 3
+TV camera-crew
+    current.group = "Verse 2"
+    current.groupColor = "#6FE020"
+    current.main = "I once was lost"
+    current.translation = "Bol som stratený"
+    currentPosition = 3
+    currentSlideId = "<001 Amazing Grace, slide 3>"
+    libraryName = "Hymns"
+    nextSongName = "002 Silent Night"
+    presentationId = "<001 Amazing Grace>"
+    presentationName = "001 Amazing Grace"
+    songName = "001 Amazing Grace"
+    songNumber = "001"
+    totalSlides = 3
+TV worship-snv
+    current.group = "Verse 2"
+    current.groupColor = "#6FE020"
+    current.main = "I once was lost"
+    current.translation = "Bol som stratený"
+    currentPosition = 3
+    currentSlideId = "<001 Amazing Grace, slide 3>"
+    libraryName = "Hymns"
+    nextSongName = "002 Silent Night"
+    presentationId = "<001 Amazing Grace>"
+    presentationName = "001 Amazing Grace"
+    songName = "001 Amazing Grace"
+    songNumber = "001"
+    totalSlides = 3
+buttons
+    band_name = "Hymns"
+    nameplate_song_name = "Amazing Grace"
+    nameplate_song_role = "Hymns"
+    song_name = "001 Amazing Grace"
+    stage_current_group = "Verse 2"
+    stage_current_main = "I once was lost"
+    stage_current_slide_id = "<001 Amazing Grace, slide 3>"
+    stage_current_translation = "Bol som stratený"
+    stage_layout_code = "camera-crew", then "worship-snv"
+    stage_layout_description = "Group-focused director / camera-crew monitor", then "Lyrics current/next line with group labels"
+    stage_layout_name = "CAMERA CREW", then "WORSHIP SNV"
+    stage_presentation_id = "<001 Amazing Grace>"
+    stage_presentation_name = "001 Amazing Grace"
+wall band-name
+    clip := "Hymns"
+wall main
+    b := "I once was lost"
+    start b
+wall song-name
+    clip := "Amazing Grace"
+wall translate
+    b := "Bol som stratený"
+    start b
+
+== the operator clears the screens
+> POST /stage/clear
+< 204
+TV camera-crew
+    current.group = (empty)
+    current.groupColor = (empty)
+    current.main = (empty)
+    current.stage = (empty)
+    current.translation = (empty)
+    currentPosition = (empty)
+    currentSlideId = (empty)
+    upcomingGroups[0].name = "Verse 1"
+    upcomingGroups[1].name = "Verse 2"
+TV worship-snv
+    current.group = (empty)
+    current.groupColor = (empty)
+    current.main = (empty)
+    current.stage = (empty)
+    current.translation = (empty)
+    currentPosition = (empty)
+    currentSlideId = (empty)
+    upcomingGroups[0].name = "Verse 1"
+    upcomingGroups[1].name = "Verse 2"
+buttons
+    stage_current_group = ""
+    stage_current_main = ""
+    stage_current_slide_id = ""
+    stage_current_translation = ""
+    stage_layout_code = "camera-crew", then "worship-snv"
+    stage_layout_description = "Group-focused director / camera-crew monitor", then "Lyrics current/next line with group labels"
+    stage_layout_name = "CAMERA CREW", then "WORSHIP SNV"
+wall main
+    a := ""
+    start a
+wall translate
+    a := ""
+    start a
+
+== the next note
+> note 2
+TV camera-crew
+    current.group = "Verse 1"
+    current.groupColor = "#2040E0"
+    current.main = "How sweet\nthe sound"
+    current.stage = ""
+    current.translation = "Aký sladký zvuk"
+    currentPosition = 2
+    currentSlideId = "<001 Amazing Grace, slide 2>"
+    next.group = "Verse 2"
+    next.groupColor = "#6FE020"
+    next.main = "I once was lost"
+    next.stage = ""
+    next.translation = "Bol som stratený"
+    nextSlideId = "<001 Amazing Grace, slide 3>"
+    upcomingGroups[0].name = "Verse 2"
+    upcomingGroups[1].name = (empty)
+TV worship-snv
+    current.group = "Verse 1"
+    current.groupColor = "#2040E0"
+    current.main = "How sweet\nthe sound"
+    current.stage = ""
+    current.translation = "Aký sladký zvuk"
+    currentPosition = 2
+    currentSlideId = "<001 Amazing Grace, slide 2>"
+    next.group = "Verse 2"
+    next.groupColor = "#6FE020"
+    next.main = "I once was lost"
+    next.stage = ""
+    next.translation = "Bol som stratený"
+    nextSlideId = "<001 Amazing Grace, slide 3>"
+    upcomingGroups[0].name = "Verse 2"
+    upcomingGroups[1].name = (empty)
+buttons
+    stage_current_group = "Verse 1"
+    stage_current_main = "How sweet\nthe sound"
+    stage_current_slide_id = "<001 Amazing Grace, slide 2>"
+    stage_current_translation = "Aký sladký zvuk"
+    stage_layout_code = "camera-crew", then "worship-snv"
+    stage_layout_description = "Group-focused director / camera-crew monitor", then "Lyrics current/next line with group labels"
+    stage_layout_name = "CAMERA CREW", then "WORSHIP SNV"
+    stage_next_group = "Verse 2"
+    stage_next_main = "I once was lost"
+    stage_next_slide_id = "<001 Amazing Grace, slide 3>"
+    stage_next_translation = "Bol som stratený"
+wall main
+    b := "How sweet\nthe sound"
+    start b
+wall translate
+    b := "Aký sladký zvuk"
+    start b

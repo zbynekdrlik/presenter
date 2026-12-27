@@ -1,11 +1,5 @@
 import { test, expect, type BrowserContext, type Page } from "@playwright/test";
-import {
-  deriveTestConfig,
-  refreshDevData,
-  startTestServer,
-  stopServer,
-  type ServerHandle,
-} from "./support";
+import { useTestServer } from "./support";
 
 // ─────────────────────────────────────────────────────────────────────────
 // #512 — the stage shows the TRUE server→display video latency as a SEPARATE
@@ -33,32 +27,15 @@ import {
 
 test.describe.configure({ timeout: 120_000 });
 
-let serverHandle: ServerHandle | undefined;
-let baseURL = "";
-let dbUrl = "";
-let port = 0;
-
-test.beforeAll(async ({}, testInfo) => {
-  const cfg = deriveTestConfig(testInfo);
-  baseURL = cfg.baseURL;
-  dbUrl = cfg.dbUrl;
-  port = cfg.port;
-  await refreshDevData(dbUrl);
-  serverHandle = await startTestServer(port, dbUrl, cfg.oscPort);
-});
-
-test.afterAll(async () => {
-  await stopServer(serverHandle);
-  serverHandle = undefined;
-});
+const app = useTestServer();
 
 /** Open the stage on a video (NDI fullscreen) layout, ready + connected. */
 async function openVideoStage(context: BrowserContext): Promise<Page> {
-  await context.request.post(new URL("/stage/layout", baseURL).toString(), {
+  await context.request.post(new URL("/stage/layout", app.baseURL).toString(), {
     data: { code: "ndi-fullscreen" },
   });
   const stagePage = await context.newPage();
-  await stagePage.goto(new URL("/stage", baseURL).toString(), {
+  await stagePage.goto(new URL("/stage", app.baseURL).toString(), {
     waitUntil: "domcontentloaded",
   });
   await stagePage.waitForSelector('body[data-wasm-ready="true"]', {

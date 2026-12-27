@@ -1,0 +1,26 @@
+---
+paths:
+  - "crates/presenter-server/src/recordings/**"
+---
+
+# Recordings: what every command does on every output (#1142)
+
+- A recording is a text file next to the test. It fails when a command does something else on a TV,
+  the stream page, the wall or the buttons. First ask whether the change was wanted; then
+  `PRESENTER_RECORD=1 cargo test -p presenter-server --lib --features mock-integrations,test-helpers
+  recordings::` writes the files anew and the diff is what the reviewer reads.
+- The server is started from its configuration on a database file, as `main` does it, and a restart
+  ends it with everything it was doing. Do not build an `AppState` by hand here: the restart test once
+  restored the choices itself and would have passed with the server's own restore removed.
+- The recordings may use only the addresses and messages of the server. A test that calls a module of
+  the server belongs beside that module. The fakes (`fake_resolume.rs`, `ableset/fake.rs`) keep what
+  the server wrote and answer with it: an Arena that always said "opacity 1.0" hid the fade of the
+  sermon title.
+- The lines "a screen switched on now shows something else" are known differences between a screen
+  that followed the messages and one opened later. A refactoring may remove such a line, never add one.
+- Two receivers have no common order, so each has its own lines. What the clock drives (the countdown,
+  heartbeats) is recorded as `<running>` or left out.
+- A new command gets its line here in the same change.
+- **Not recorded:** switching an NDI source on (it needs the library and an encoder; the NDI browser
+  tests cover it), interpreters and guests, and the start of a song with a late or lost AbleSet answer
+  (`state/song_start_*tests.rs` cover the timing).

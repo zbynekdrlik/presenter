@@ -3,12 +3,8 @@ import path from "node:path";
 import { test, expect, type Page } from "@playwright/test";
 import {
   attachEditorConsoleCollector,
-  deriveTestConfig,
-  refreshDevData,
   REPO_ROOT,
-  startTestServer,
-  stopServer,
-  type ServerHandle,
+  useTestServer,
 } from "./support";
 
 // #1071 (owner 10.12.2026): "isiel som editovat nejaku scenu tak mi ju v
@@ -18,28 +14,15 @@ import {
 // Also: every uploaded graphic can be downloaded from the editor's image list,
 // as the original file under its uploaded name.
 
-let serverHandle: ServerHandle | undefined;
-let baseURL: string;
-
 const PNG_FIXTURE = path.join(REPO_ROOT, "tests", "e2e", "fixtures", "stream-asset-1x1.png");
 const UPLOAD_NAME = "Účet banky 1071.png";
 
 test.describe.configure({ timeout: 180_000 });
 
-test.beforeAll(async ({}, testInfo) => {
-  const config = deriveTestConfig(testInfo);
-  baseURL = config.baseURL;
-  await refreshDevData(config.dbUrl);
-  serverHandle = await startTestServer(config.port, config.dbUrl, config.oscPort);
-});
-
-test.afterAll(async () => {
-  await stopServer(serverHandle);
-  serverHandle = undefined;
-});
+const app = useTestServer();
 
 function api(p: string): string {
-  return new URL(p, baseURL).toString();
+  return new URL(p, app.baseURL).toString();
 }
 
 async function uploadAsset(page: Page): Promise<number> {
@@ -97,7 +80,7 @@ async function seedOverlays(page: Page, assetId: number) {
 }
 
 async function openEditor(page: Page) {
-  await page.goto(`${baseURL}/ui/stream?tab=scenes&output=stream`);
+  await page.goto(`${app.baseURL}/ui/stream?tab=scenes&output=stream`);
   await page.waitForSelector('body[data-wasm-ready="true"]', { timeout: 30_000 });
   await page.waitForSelector('[data-role="stream-editor"]', { timeout: 30_000 });
 }
@@ -142,7 +125,7 @@ test("the preview shows an off-air overlay scene being edited", async ({ page })
   // The real output (no preview) is untouched: the off-air overlay stays off.
   const output = await page.context().newPage();
   attachEditorConsoleCollector(output, errors);
-  await output.goto(`${baseURL}/stream/stream`);
+  await output.goto(`${app.baseURL}/stream/stream`);
   await expect(
     output.locator(`[data-role="stream-scene"][data-scene-id="${liveOverlay}"]`),
   ).toHaveCount(1, { timeout: 20_000 });

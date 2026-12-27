@@ -8,35 +8,18 @@ import { test, expect } from "@playwright/test";
 import {
   assertNoHorizontalOverflow,
   attachConsoleErrorCollector,
-  deriveTestConfig,
   PHONE_390,
-  refreshDevData,
-  startTestServer,
-  stopServer,
-  type ServerHandle,
+  useTestServer,
 } from "./support";
 
 test.describe.configure({ timeout: 180_000 });
 
-let serverHandle: ServerHandle | undefined;
-let baseURL = "";
-
-test.beforeAll(async ({}, testInfo) => {
-  const cfg = deriveTestConfig(testInfo);
-  baseURL = cfg.baseURL;
-  await refreshDevData(cfg.dbUrl);
-  serverHandle = await startTestServer(cfg.port, cfg.dbUrl, cfg.oscPort);
-});
-
-test.afterAll(async () => {
-  await stopServer(serverHandle);
-  serverHandle = undefined;
-});
+const app = useTestServer();
 
 test("the home page is a phone page: big links, most used first, the AI tab one tap away", async ({
   browser,
 }) => {
-  const context = await browser.newContext({ ...PHONE_390, baseURL });
+  const context = await browser.newContext({ ...PHONE_390, baseURL: app.baseURL });
   const page = await context.newPage();
   const errors: string[] = [];
   attachConsoleErrorCollector(page, errors);

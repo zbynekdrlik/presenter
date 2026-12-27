@@ -240,7 +240,6 @@ pub(super) async fn initialise_variable_state(state: &AppState) -> CompanionVari
 pub(super) async fn handle_incoming_message(
     state: &AppState,
     sender: &Arc<Mutex<futures_util::stream::SplitSink<WebSocket, Message>>>,
-    variables: &mut CompanionVariableState,
     message: Message,
 ) -> Result<(), CompanionSessionError> {
     match message {
@@ -257,13 +256,8 @@ pub(super) async fn handle_incoming_message(
                     .await?;
                 }
                 IncomingMessage::Command { command, payload } => {
-                    let outcome = handle_command(state, variables, &command, payload).await?;
-                    if let Some(message) = outcome.reply {
-                        send_message(sender, message).await?;
-                    }
-                    if outcome.refresh_variables {
-                        send_variables(sender, variables).await?;
-                    }
+                    let reply = handle_command(state, &command, payload).await;
+                    send_message(sender, reply).await?;
                 }
                 IncomingMessage::Ping => {
                     send_message(sender, OutgoingMessage::Pong).await?;
@@ -289,34 +283,17 @@ pub(super) async fn handle_incoming_message(
     Ok(())
 }
 
-#[derive(Default)]
-pub(super) struct CommandResponse {
-    pub(super) reply: Option<OutgoingMessage>,
-    pub(super) refresh_variables: bool,
-}
-
-impl CommandResponse {
+impl OutgoingMessage {
     fn ack(command: &str) -> Self {
-        Self {
-            reply: Some(OutgoingMessage::Ack {
-                command: command.to_string(),
-            }),
-            refresh_variables: false,
+        Self::Ack {
+            command: command.to_string(),
         }
     }
 
     fn error(message: impl Into<String>) -> Self {
-        Self {
-            reply: Some(OutgoingMessage::Error {
-                message: message.into(),
-            }),
-            refresh_variables: false,
+        Self::Error {
+            message: message.into(),
         }
-    }
-
-    fn with_refresh(mut self, refresh: bool) -> Self {
-        self.refresh_variables = refresh;
-        self
     }
 }
 
@@ -385,134 +362,68 @@ struct PreachLimitPayload {
     seconds: u64,
 }
 
+/// Carry out a command and answer whether it worked. What it changed reaches
+/// the buttons by the live messages alone, in the order in which it happened
+/// (#1142); values set here would be overtaken by a message from before them.
 pub(super) async fn handle_command(
     state: &AppState,
-    variables: &mut CompanionVariableState,
     command: &str,
     payload: Value,
-) -> Result<CommandResponse, CompanionSessionError> {
-    let parsed = match parse_command(command, payload) {
-        Ok(command) => command,
-        Err(message) => return Ok(CommandResponse::error(message)),
+) -> OutgoingMessage {
+    let done = match parse_command(command, payload) {
+        Ok(parsed) => carry_out(state, parsed).await,
+        Err(message) => Err(message),
     };
+    match done {
+        Ok(()) => OutgoingMessage::ack(command),
+        Err(message) => OutgoingMessage::error(message),
+    }
+}
 
-    match parsed {
+async fn carry_out(state: &AppState, command: CompanionCommand) -> Result<(), String> {
+    match command {
         CompanionCommand::StageSet {
             presentation_id,
             current_slide_id,
             next_slide_id,
-        } => match state
+        } => state
             .update_stage_state(presentation_id, current_slide_id, next_slide_id, None, None)
             .await
-        {
-            Ok(()) => {
-                let refresh = match state
-                    .stage_display_snapshot(DEFAULT_STAGE_LAYOUT_CODE)
-                    .await
-                {
-                    Ok(Some(snapshot)) => variables.apply_stage_snapshot(snapshot),
-                    Ok(None) => false,
-                    Err(err) => {
-                        warn!(?err, "failed to refresh stage snapshot after command");
-                        false
-                    }
-                };
-                Ok(CommandResponse::ack(command).with_refresh(refresh))
-            }
-            Err(err) => Ok(CommandResponse::error(format!(
-                "stage update failed: {}",
-                err
-            ))),
-        },
-        CompanionCommand::StageLayout { code } => match state.set_stage_layout_code(&code).await {
-            Ok(layout) => {
-                let mut refresh = variables.apply_stage_layout(layout.clone());
-
-                if layout.code == DEFAULT_STAGE_LAYOUT_CODE {
-                    match state
-                        .stage_display_snapshot(DEFAULT_STAGE_LAYOUT_CODE)
-                        .await
-                    {
-                        Ok(Some(snapshot)) => {
-                            if variables.apply_stage_snapshot(snapshot) {
-                                refresh = true;
-                            }
-                        }
-                        Ok(None) => {}
-                        Err(err) => {
-                            warn!(?err, "failed to refresh stage snapshot after layout change")
-                        }
-                    }
-                }
-
-                Ok(CommandResponse::ack(command).with_refresh(refresh))
-            }
-            Err(err) => Ok(CommandResponse::error(format!(
-                "stage layout failed: {}",
-                err
-            ))),
-        },
-        CompanionCommand::Timer(timer_command) => {
-            match state.execute_timer_command(timer_command).await {
-                Ok(overview) => {
-                    let refresh = variables.apply_timers(overview);
-                    Ok(CommandResponse::ack(command).with_refresh(refresh))
-                }
-                Err(err) => Ok(CommandResponse::error(format!(
-                    "timer command failed: {}",
-                    err
-                ))),
-            }
+            .map_err(|err| format!("stage update failed: {err}")),
+        CompanionCommand::StageLayout { code } => {
+            let switched = state.set_stage_layout_code(&code).await;
+            switched
+                .map(drop)
+                .map_err(|err| format!("stage layout failed: {err}"))
+        }
+        CompanionCommand::Timer(command) => {
+            let done = state.execute_timer_command(command).await;
+            done.map(drop)
+                .map_err(|err| format!("timer command failed: {err}"))
         }
         CompanionCommand::BibleTrigger {
             translation,
             reference,
-        } => match state
-            .trigger_bible_passage(
-                &translation,
-                &reference,
-                Default::default(),
-                BibleShowOrigin::internal(BibleShowSource::Companion),
-            )
-            .await
-        {
-            Ok(broadcast) => {
-                let refresh = variables.apply_bible(broadcast);
-                Ok(CommandResponse::ack(command).with_refresh(refresh))
-            }
-            Err(err) => Ok(CommandResponse::error(format!(
-                "bible trigger failed: {}",
-                err
-            ))),
-        },
+        } => {
+            let origin = BibleShowOrigin::internal(BibleShowSource::Companion);
+            let shown = state
+                .trigger_bible_passage(&translation, &reference, Default::default(), origin)
+                .await;
+            shown
+                .map(drop)
+                .map_err(|err| format!("bible trigger failed: {err}"))
+        }
         CompanionCommand::BibleClear => {
             state.clear_bible_broadcast().await;
-            let refresh = variables.clear_bible();
-            Ok(CommandResponse::ack(command).with_refresh(refresh))
+            Ok(())
         }
         CompanionCommand::BroadcastSetLive { enabled } => {
             state.set_broadcast_live(enabled);
-            let refresh = variables.apply_broadcast_live(enabled);
-            Ok(CommandResponse::ack(command).with_refresh(refresh))
+            Ok(())
         }
-        CompanionCommand::Stream(stream_command) => {
-            Ok(stream_command_response(state, command, stream_command).await)
+        CompanionCommand::Stream(command) => {
+            super::stream::execute_stream_command(state, command).await
         }
-    }
-}
-
-/// Run a stream command and map the outcome to an `Ack`/`Error` reply. Stream
-/// variables refresh via the `StreamState` live event the command publishes (the
-/// same session's `live_rx` receives it), so there is no `with_refresh` here —
-/// kept out of `handle_command` to hold that fn under the length gate.
-async fn stream_command_response(
-    state: &AppState,
-    command: &str,
-    stream_command: super::stream::StreamCommand,
-) -> CommandResponse {
-    match super::stream::execute_stream_command(state, stream_command).await {
-        Ok(()) => CommandResponse::ack(command),
-        Err(message) => CommandResponse::error(message),
     }
 }
 

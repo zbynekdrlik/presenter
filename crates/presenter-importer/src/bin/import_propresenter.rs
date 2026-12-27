@@ -99,5 +99,5 @@ async fn main() -> Result<()> {
         }
     }
 
-    Ok(())
+    repository.close().await
 }

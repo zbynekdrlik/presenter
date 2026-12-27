@@ -7,34 +7,16 @@
  */
 
 import { test, expect } from "@playwright/test";
-import {
-  deriveTestConfig,
-  refreshDevData,
-  startTestServer,
-  stopServer,
-  type ServerHandle,
-} from "./support";
-
-let serverHandle: ServerHandle | undefined;
-let baseURL: string;
+import { useTestServer } from "./support";
 
 test.describe.configure({ timeout: 180_000 });
 
-test.beforeAll(async ({}, testInfo) => {
-  const config = deriveTestConfig(testInfo);
-  baseURL = config.baseURL;
-  await refreshDevData(config.dbUrl);
-  serverHandle = await startTestServer(config.port, config.dbUrl);
-});
-
-test.afterAll(async () => {
-  await stopServer(serverHandle);
-});
+const app = useTestServer();
 
 async function loadPresentationInEditMode(
   page: import("@playwright/test").Page,
 ) {
-  await page.goto(`${baseURL}/ui/operator`);
+  await page.goto(`${app.baseURL}/ui/operator`);
   await page.waitForSelector('body[data-wasm-ready="true"]', { timeout: 30_000 });
 
   // Wait for libraries to load
@@ -374,7 +356,7 @@ test.describe("WASM Slide Editing - Persistence", () => {
 
 test.describe("WASM Slide Editing - Visual Feedback", () => {
   test("is-loading class appears during trigger", async ({ page }) => {
-    await page.goto(`${baseURL}/ui/operator`);
+    await page.goto(`${app.baseURL}/ui/operator`);
     await page.waitForSelector('body[data-wasm-ready="true"]', {
       timeout: 30_000,
     });

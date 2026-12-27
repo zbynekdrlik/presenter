@@ -27,35 +27,18 @@ import {
   assertNoHorizontalOverflow,
   assertVersionLabel,
   attachConsoleErrorCollector,
-  deriveTestConfig,
   PHONE_390,
-  refreshDevData,
-  startTestServer,
-  stopServer,
   TABLET_1180,
   touchDrag,
-  type ServerHandle,
+  useTestServer,
 } from "./support";
 
 test.describe.configure({ timeout: 180_000 });
 
-let serverHandle: ServerHandle | undefined;
-let baseURL = "";
-
-test.beforeAll(async ({}, testInfo) => {
-  const cfg = deriveTestConfig(testInfo);
-  baseURL = cfg.baseURL;
-  await refreshDevData(cfg.dbUrl);
-  serverHandle = await startTestServer(cfg.port, cfg.dbUrl, cfg.oscPort);
-});
-
-test.afterAll(async () => {
-  await stopServer(serverHandle);
-  serverHandle = undefined;
-});
+const app = useTestServer();
 
 test.beforeEach(async ({ request }) => {
-  const res = await request.post(new URL("/interpreter/tips/dismiss-all", baseURL).toString());
+  const res = await request.post(new URL("/interpreter/tips/dismiss-all", app.baseURL).toString());
   expect(res.ok()).toBeTruthy();
 });
 
@@ -67,7 +50,7 @@ async function open(
   path: string,
   wsRole: string,
 ): Promise<Opened> {
-  const context = await browser.newContext({ ...profile, baseURL });
+  const context = await browser.newContext({ ...profile, baseURL: app.baseURL });
   const page = await context.newPage();
   const errors: string[] = [];
   attachConsoleErrorCollector(page, errors);
@@ -101,7 +84,7 @@ const cards = (page: Page) => page.locator('[data-role="interpreter-tip"]');
 const card = (page: Page, text: string) => cards(page).filter({ hasText: text });
 
 async function apiTip(page: Page, body: Record<string, string>): Promise<number> {
-  const res = await page.request.post(new URL("/interpreter/tips", baseURL).toString(), {
+  const res = await page.request.post(new URL("/interpreter/tips", app.baseURL).toString(), {
     data: body,
   });
   expect(res.status(), JSON.stringify(body)).toBe(201);
@@ -141,7 +124,7 @@ test("an empty tablet says so, the TV layout shows a new tip without controls, t
     "absent",
   );
   await expect(page.locator('[data-role="interpreter-tips-dismiss-all"]')).toBeDisabled();
-  await assertVersionLabel(page, baseURL);
+  await assertVersionLabel(page, app.baseURL);
 
   await page.goto("/ui/interpreter?layout=tv");
   await page.waitForSelector('body[data-wasm-ready="true"]');
@@ -185,7 +168,7 @@ test("✕ hides a tip at once, Späť brings it back, the offer closes after 5 s
   await expect(undo).toHaveCount(0, { timeout: 7_000 });
   await expect(tip).toHaveCount(0);
   const active = await (
-    await page.request.get(new URL("/interpreter/tips", baseURL).toString())
+    await page.request.get(new URL("/interpreter/tips", app.baseURL).toString())
   ).json();
   expect(active.tips).toEqual([]);
   expect(interp.errors).toEqual([]);
@@ -288,7 +271,7 @@ test("Späť pressed while the hide is still in flight restores the tip after it
   release();
   await expect(tip).toBeVisible({ timeout: 10_000 });
   const active = (await (
-    await page.request.get(new URL("/interpreter/tips", baseURL).toString())
+    await page.request.get(new URL("/interpreter/tips", app.baseURL).toString())
   ).json()) as { tips: { sourceTerm: string | null }[] };
   expect(active.tips.map((entry) => entry.sourceTerm)).toContain("patience");
   expect(interp.errors).toEqual([]);
@@ -324,7 +307,7 @@ test("Skryť všetky asks first, then hides every tip", async ({ browser }) => {
 test("the interpreter catches up after a reload and after a lost live frame", async ({
   browser,
 }) => {
-  const context = await browser.newContext({ ...TABLET_1180, baseURL });
+  const context = await browser.newContext({ ...TABLET_1180, baseURL: app.baseURL });
   const page = await context.newPage();
   const errors: string[] = [];
   attachConsoleErrorCollector(page, errors);
@@ -563,7 +546,7 @@ test("the šepkár page fits a phone (T-S3) and puts the list beside the form on
   expect(phoneToday.y, "the list sits below the form").toBeGreaterThanOrEqual(
     phoneForm.y + phoneForm.height - 1,
   );
-  await assertVersionLabel(page, baseURL);
+  await assertVersionLabel(page, app.baseURL);
 
   // On a laptop it sits BESIDE it, from the same top edge.
   const laptop = await openSepkar(browser, DESKTOP_1280);
@@ -586,7 +569,7 @@ test("the šepkár page fits a phone (T-S3) and puts the list beside the form on
 test("a failed 'Dnes' fetch says so inline, never claims the list is empty, and the next good one clears it", async ({
   browser,
 }) => {
-  const context = await browser.newContext({ ...PHONE_390, baseURL });
+  const context = await browser.newContext({ ...PHONE_390, baseURL: app.baseURL });
   const page = await context.newPage();
   const errors: string[] = [];
   attachConsoleErrorCollector(page, errors);

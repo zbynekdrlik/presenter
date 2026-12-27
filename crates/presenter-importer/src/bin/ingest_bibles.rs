@@ -108,5 +108,5 @@ async fn main() -> anyhow::Result<()> {
         println!("{line}");
     }
 
-    Ok(())
+    repository.close().await
 }

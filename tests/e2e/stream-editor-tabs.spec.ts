@@ -19,15 +19,8 @@
 import { test, expect, type Page } from "@playwright/test";
 import {
   attachEditorConsoleCollector,
-  deriveTestConfig,
-  refreshDevData,
-  startTestServer,
-  stopServer,
-  type ServerHandle,
+  useTestServer,
 } from "./support";
-
-let serverHandle: ServerHandle | undefined;
-let baseURL: string;
 
 type ElementDef = { id: number; props?: { kind?: string } };
 type SceneDef = { id: number; elements: ElementDef[] };
@@ -46,21 +39,11 @@ const saveBtn = '[data-role="stream-prop-save"]';
 
 test.describe.configure({ timeout: 180_000 });
 
-test.beforeAll(async ({}, testInfo) => {
-  const config = deriveTestConfig(testInfo);
-  baseURL = config.baseURL;
-  await refreshDevData(config.dbUrl);
-  serverHandle = await startTestServer(config.port, config.dbUrl, config.oscPort);
-});
-
-test.afterAll(async () => {
-  await stopServer(serverHandle);
-  serverHandle = undefined;
-});
+const app = useTestServer();
 
 /** Open the editor and wait for its tab bar (whichever tab is active). */
 async function openEditor(page: Page, query = "") {
-  await page.goto(`${baseURL}/ui/stream${query}`);
+  await page.goto(`${app.baseURL}/ui/stream${query}`);
   await page.waitForSelector('body[data-wasm-ready="true"]', { timeout: 30_000 });
   await expect(page.locator('[data-role="stream-editor-tabs"]')).toBeVisible({ timeout: 30_000 });
 }
@@ -81,7 +64,7 @@ async function expectActiveTab(page: Page, active: Tab) {
 }
 
 async function getDef(page: Page): Promise<OutputDef> {
-  const res = await page.request.get(`${baseURL}/stream/api/outputs/stream/def`);
+  const res = await page.request.get(`${app.baseURL}/stream/api/outputs/stream/def`);
   expect(res.ok()).toBeTruthy();
   return (await res.json()) as OutputDef;
 }
@@ -194,7 +177,7 @@ test("#829 Menovky in its own tab: no scrolling, nothing lost on a switch, the t
   await expectActiveTab(page, "nameplates");
 
   // Switching the output keeps ?tab= (and the other way round).
-  const outputs = (await (await page.request.get(`${baseURL}/stream/api/outputs`)).json()) as Array<{
+  const outputs = (await (await page.request.get(`${app.baseURL}/stream/api/outputs`)).json()) as Array<{
     slug: string;
   }>;
   const other = outputs.find((o) => o.slug !== "stream")?.slug as string;
@@ -314,18 +297,18 @@ test("#970 the Menovky preview shows the last played plate on open, without Preh
   attachEditorConsoleCollector(page, errors);
 
   // A plate shown on the real output and hidden again (REST, like Companion).
-  const created = await page.request.post(`${baseURL}/stream/api/outputs/stream/nameplates`, {
+  const created = await page.request.post(`${app.baseURL}/stream/api/outputs/stream/nameplates`, {
     data: { primaryText: "Posledná Menovka", secondaryText: "kazateľ" },
   });
   expect(created.ok()).toBeTruthy();
   const plateId = ((await created.json()) as { id: number }).id;
-  const active = `${baseURL}/stream/api/outputs/stream/nameplates/active`;
+  const active = `${app.baseURL}/stream/api/outputs/stream/nameplates/active`;
   expect((await page.request.put(active, { data: { source: "person", id: plateId } })).ok()).toBeTruthy();
   expect((await page.request.put(active, { data: { source: null } })).ok()).toBeTruthy();
   expect(await (await page.request.get(active)).json()).toBeNull();
 
   // The sample is that plate, and reading it puts nothing on air.
-  const sample = await page.request.get(`${baseURL}/stream/api/outputs/stream/nameplates/sample`);
+  const sample = await page.request.get(`${app.baseURL}/stream/api/outputs/stream/nameplates/sample`);
   expect(sample.ok()).toBeTruthy();
   expect(((await sample.json()) as { primary: string }).primary).toBe("Posledná Menovka");
   expect(await (await page.request.get(active)).json()).toBeNull();

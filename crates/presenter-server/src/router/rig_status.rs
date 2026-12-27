@@ -10,8 +10,9 @@
 //! `pointer /stage_displays/<id>/health`, `equals "ok"`. Presenter's own
 //! `health` stays its own: a TV off between events must not paint it red.
 //! No new probe: the tracker, the selected layout and the launcher's last
-//! adb read are what the server already holds. `links` (#1143) names the NDI
-//! source the TVs play.
+//! adb read are what the server already holds. `links` names the NDI source
+//! the TVs play (#1143) and the LED walls; `walls` holds the verdict for each
+//! wall (#1148).
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
@@ -30,10 +31,11 @@ use crate::failure_streak::FailureStreak;
 use crate::state::{AppState, VideoSourceStatusEntry};
 use presenter_core::{
     judge_display, wants_video, AndroidStageDisplay, AndroidStageDisplayId, DisplayReading,
-    DisplayVerdict, LauncherReading, StageClientSnapshot,
+    DisplayVerdict, LauncherReading, ResolumeHost, StageClientSnapshot,
 };
 
 mod links;
+mod walls;
 
 /// The machine identity file mediabox writes on the boxes it sets up
 /// (contract §2). Elsewhere it is absent and `machine` is left out (§7).
@@ -65,6 +67,7 @@ pub(crate) struct RigStatus {
     health: &'static str,
     problems: Vec<String>,
     stage_displays: BTreeMap<String, StageDisplayStatus>,
+    walls: BTreeMap<String, walls::WallStatus>,
     links: Vec<links::RigLink>,
 }
 
@@ -110,11 +113,18 @@ pub(crate) struct LauncherStatus {
 #[instrument(skip_all)]
 pub(super) async fn rig_status(State(state): State<AppState>) -> Result<Json<RigStatus>, AppError> {
     let now = Utc::now();
-    let (displays, sources) = read_rows(&state).await?;
+    let Rows {
+        displays,
+        sources,
+        hosts,
+    } = read_rows(&state).await?;
     let statuses = state.android_stage_status_snapshot().await;
     let connections = state.stage_connections_snapshot().await;
     let selected = state.stage_layout_code().await;
     let watched = connections.iter().any(|page| wants_video(page, now));
+    let snapshots = state.resolume_status_snapshot().await;
+    let mut links = links::ndi_links(&sources, watched);
+    links.extend(walls::wall_links(&hosts, &snapshots, now));
     Ok(Json(RigStatus {
         app: "presenter",
         version: VERSION,
@@ -126,17 +136,25 @@ pub(super) async fn rig_status(State(state): State<AppState>) -> Result<Json<Rig
         health: "ok",
         problems: Vec::new(),
         stage_displays: stage_displays(displays, &statuses, &connections, &selected, now),
-        links: links::ndi_links(&sources, watched),
+        walls: walls::walls(&hosts, &snapshots, now),
+        links,
     }))
 }
 
-/// The stage TVs and the NDI sources of Settings.
-async fn read_rows(
-    state: &AppState,
-) -> Result<(Vec<AndroidStageDisplay>, Vec<VideoSourceStatusEntry>), AppError> {
+/// What of Settings the status speaks of.
+struct Rows {
+    displays: Vec<AndroidStageDisplay>,
+    sources: Vec<VideoSourceStatusEntry>,
+    hosts: Vec<ResolumeHost>,
+}
+
+async fn read_rows(state: &AppState) -> Result<Rows, AppError> {
     let read = async {
-        let displays = state.list_android_stage_displays().await?;
-        anyhow::Ok((displays, state.video_source_status().await?.sources))
+        anyhow::Ok(Rows {
+            displays: state.list_android_stage_displays().await?,
+            sources: state.video_source_status().await?.sources,
+            hosts: state.list_resolume_hosts().await?,
+        })
     };
     match read.await {
         Ok(rows) => {
@@ -274,7 +292,7 @@ mod tests {
     use crate::router::build_router;
     use axum::body::Body;
     use axum::http::{Request, StatusCode};
-    use presenter_core::{AndroidStageDisplayDraft, NdiVideoDiag};
+    use presenter_core::{AndroidStageDisplayDraft, NdiVideoDiag, ResolumeHostDraft};
     use presenter_persistence::{AndroidStageAnnounce, SettingsAuditSource};
     use serde_json::Value;
     use tower::ServiceExt;
@@ -469,6 +487,55 @@ mod tests {
         assert_eq!(tv["health"], "bad");
         assert_eq!(tv["video"]["flowing"], false);
         assert_eq!(tv["problems"][0], "posledný snímok videa pred 9 s");
+    }
+
+    /// #1148: the LED wall at SNV was not connected for four days, and this
+    /// answer said nothing of it.
+    #[tokio::test]
+    async fn a_wall_that_is_not_connected_is_said() {
+        let state = AppState::in_memory().await.unwrap();
+        let add = |label: &str, is_enabled| ResolumeHostDraft {
+            is_enabled,
+            // Nothing listens on port 1.
+            ..ResolumeHostDraft::new(label, "127.0.0.1", 1)
+        };
+        let mut walls = Vec::new();
+        for draft in [add("Bridge SNV", true), add("event only", false)] {
+            walls.push(
+                state
+                    .create_resolume_host(draft, SettingsAuditSource::HttpSetter, "test")
+                    .await
+                    .unwrap(),
+            );
+        }
+
+        let status = read_status(&state).await;
+        let wall = &status["walls"][walls[0].id.to_string()];
+        assert_eq!(wall["label"], "Bridge SNV", "{status}");
+        assert_eq!(wall["enabled"], true);
+        assert_eq!(wall["connected"], false);
+        assert_eq!(wall["health"], "bad");
+        let off = &status["walls"][walls[1].id.to_string()];
+        assert_eq!(off["enabled"], false);
+        assert_eq!(off["health"], "bad");
+        assert_eq!(
+            off["problems"],
+            serde_json::json!(["stena je vypnutá v Nastaveniach Presentera"])
+        );
+
+        let lines: Vec<&Value> = status["links"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|link| link["kind"] == "resolume")
+            .collect();
+        assert_eq!(lines.len(), 1, "a wall that is switched off has no line");
+        assert_eq!(lines[0]["id"], "resolume-bridge-snv");
+        assert_eq!(lines[0]["to"], "127.0.0.1:1");
+        assert_eq!(lines[0]["direction"], "down");
+        assert_eq!(lines[0]["state"], "on");
+        assert_eq!(lines[0]["health"], "bad");
+        assert_eq!(status["health"], "ok", "a wall is not presenter's own");
     }
 
     #[test]

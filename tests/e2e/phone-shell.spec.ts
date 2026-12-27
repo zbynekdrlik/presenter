@@ -18,32 +18,15 @@ import {
   assertMinTapTarget,
   assertNoHorizontalOverflow,
   attachConsoleErrorCollector,
-  deriveTestConfig,
   PHONE_360,
   PHONE_390,
   PHONE_LANDSCAPE,
-  refreshDevData,
-  startTestServer,
-  stopServer,
-  type ServerHandle,
+  useTestServer,
 } from "./support";
 
 test.describe.configure({ timeout: 180_000 });
 
-let serverHandle: ServerHandle | undefined;
-let baseURL = "";
-
-test.beforeAll(async ({}, testInfo) => {
-  const cfg = deriveTestConfig(testInfo);
-  baseURL = cfg.baseURL;
-  await refreshDevData(cfg.dbUrl);
-  serverHandle = await startTestServer(cfg.port, cfg.dbUrl, cfg.oscPort);
-});
-
-test.afterAll(async () => {
-  await stopServer(serverHandle);
-  serverHandle = undefined;
-});
+const app = useTestServer();
 
 const SECTIONS = [
   { view: "worship", label: "Piesne", path: "/ui/operator" },
@@ -57,7 +40,7 @@ const SECTIONS = [
 type Opened = { context: BrowserContext; page: Page; errors: string[] };
 
 async function open(browser: Browser, profile: BrowserContextOptions, path: string): Promise<Opened> {
-  const context = await browser.newContext({ ...profile, baseURL });
+  const context = await browser.newContext({ ...profile, baseURL: app.baseURL });
   const page = await context.newPage();
   const errors: string[] = [];
   attachConsoleErrorCollector(page, errors);
@@ -292,7 +275,7 @@ test("Viac opens and closes via ✕, the backdrop, Escape and Back", async ({ br
 
 test("crossing the phone width moves the chips without doubling their polls", async ({ browser }) => {
   // An iPad at 768 px is a phone, turned to 1024 px it is a desktop.
-  const context = await browser.newContext({ baseURL, viewport: { width: 1280, height: 800 } });
+  const context = await browser.newContext({ baseURL: app.baseURL, viewport: { width: 1280, height: 800 } });
   const page = await context.newPage();
   const errors: string[] = [];
   attachConsoleErrorCollector(page, errors);
@@ -405,7 +388,7 @@ test("a stage layout change from a phone needs a confirm (S5)", async ({ browser
     }
   });
   try {
-    const before = (await (await request.get(new URL("/stage/layout", baseURL).toString())).json()).code;
+    const before = (await (await request.get(new URL("/stage/layout", app.baseURL).toString())).json()).code;
     const target = before === "preach" ? "worship-snv" : "preach";
     await page.locator('[data-role="more-toggle"]').tap();
     const select = page.locator('[data-role="more-sheet"] [data-role="stage-layout-select"]');
@@ -423,9 +406,9 @@ test("a stage layout change from a phone needs a confirm (S5)", async ({ browser
     await page.locator('[data-role="stage-layout-confirm-yes"]').tap();
     await expect.poll(() => layoutPosts).toEqual([target]);
     await expect(select).toHaveValue(target);
-    const after = (await (await request.get(new URL("/stage/layout", baseURL).toString())).json()).code;
+    const after = (await (await request.get(new URL("/stage/layout", app.baseURL).toString())).json()).code;
     expect(after).toBe(target);
-    await request.post(new URL("/stage/layout", baseURL).toString(), { data: { code: before } });
+    await request.post(new URL("/stage/layout", app.baseURL).toString(), { data: { code: before } });
     expect(errors).toEqual([]);
   } finally {
     await context.close();

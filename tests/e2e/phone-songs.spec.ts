@@ -13,18 +13,13 @@ import {
   PHONE_360,
   PHONE_390,
   PHONE_LANDSCAPE,
-  deriveTestConfig,
-  refreshDevData,
-  startTestServer,
-  stopServer,
   touchDrag,
-  type ServerHandle,
+  useTestServer,
 } from "./support";
 
 test.describe.configure({ timeout: 180_000 });
 
-const app = { baseURL: "" };
-let server: ServerHandle | undefined;
+const app = useTestServer();
 const PLAYLIST = "_E2E Nedeľa";
 const LIBRARY = "_E2E Veľká knižnica";
 const SONGS = 40;
@@ -49,11 +44,7 @@ async function send(method: string, path: string, body?: unknown) {
   return text ? JSON.parse(text) : null;
 }
 
-test.beforeAll(async ({}, testInfo) => {
-  const { baseURL, dbUrl, port, oscPort } = deriveTestConfig(testInfo);
-  app.baseURL = baseURL;
-  await refreshDevData(dbUrl);
-  server = await startTestServer(port, dbUrl, oscPort);
+test.beforeAll(async () => {
   const library = await send("POST", "/libraries", { name: LIBRARY });
   await send("POST", `/libraries/${library.id}/favorite`, { favorite: true });
   // As many favourites as SNV has, so the lists alone fill the screen.
@@ -70,10 +61,6 @@ test.beforeAll(async ({}, testInfo) => {
   await send("PUT", `/playlists/${playlist.id}/entries`, {
     entries: songs.slice(0, 5).map((song) => ({ type: "presentation", presentationId: song.id })),
   });
-});
-
-test.afterAll(async () => {
-  await stopServer(server);
 });
 
 /** Piesne as it opens on a phone, nothing picked yet. */

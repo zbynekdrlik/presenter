@@ -86,21 +86,6 @@ pub async fn serve_companion_socket(state: AppState, socket: WebSocket) {
 
     loop {
         tokio::select! {
-            maybe_msg = receiver.next() => {
-                match maybe_msg {
-                    Some(Ok(message)) => {
-                        if let Err(err) = handle_incoming_message(&state, &sender, &mut variables, message).await {
-                            warn!(?err, "terminating companion session due to incoming error");
-                            break;
-                        }
-                    }
-                    Some(Err(err)) => {
-                        warn!(?err, "companion socket error");
-                        break;
-                    }
-                    None => break,
-                }
-            }
             event = live_rx.recv() => {
                 match event {
                     Ok(live_event) => {
@@ -122,6 +107,21 @@ pub async fn serve_companion_socket(state: AppState, socket: WebSocket) {
                         }
                     }
                     Err(RecvError::Closed) => break,
+                }
+            }
+            maybe_msg = receiver.next() => {
+                match maybe_msg {
+                    Some(Ok(message)) => {
+                        if let Err(err) = handle_incoming_message(&state, &sender, message).await {
+                            warn!(?err, "terminating companion session due to incoming error");
+                            break;
+                        }
+                    }
+                    Some(Err(err)) => {
+                        warn!(?err, "companion socket error");
+                        break;
+                    }
+                    None => break,
                 }
             }
         }
@@ -153,5 +153,7 @@ async fn websocket_entry(ws: WebSocketUpgrade, State(state): State<AppState>) ->
 mod catalog_tests;
 #[cfg(test)]
 mod nameplate_slot_tests;
+#[cfg(test)]
+mod session_tests;
 #[cfg(test)]
 mod tests;

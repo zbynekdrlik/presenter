@@ -1,11 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import {
-  deriveTestConfig,
-  refreshDevData,
-  startTestServer,
-  stopServer,
-  type ServerHandle,
-} from './support';
+import { useTestServer } from './support';
 
 // #459 — settings form accessibility (aria-*).
 //
@@ -18,9 +12,6 @@ import {
 //   3. `aria-invalid` flips to "true" on a rejected submit and the described-by
 //      status <p> carries the error message, and
 //   4. the browser console stays clean (browser-console-zero-errors.md).
-
-let serverHandle: ServerHandle | undefined;
-let baseURL: string;
 
 const selectors = {
   // Resolume card (data-role / form-status id).
@@ -51,20 +42,10 @@ const selectors = {
 
 test.describe.configure({ timeout: 180_000 });
 
-test.beforeAll(async ({}, testInfo) => {
-  const config = deriveTestConfig(testInfo);
-  baseURL = config.baseURL;
-  await refreshDevData(config.dbUrl);
-  serverHandle = await startTestServer(config.port, config.dbUrl, config.oscPort);
-});
-
-test.afterAll(async () => {
-  await stopServer(serverHandle);
-  serverHandle = undefined;
-});
+const app = useTestServer();
 
 async function gotoSettings(page: Page): Promise<void> {
-  await page.goto(new URL('/ui/settings', baseURL).toString());
+  await page.goto(new URL('/ui/settings', app.baseURL).toString());
   await page.waitForSelector('body[data-wasm-ready="true"]', { timeout: 30_000 });
   await page.waitForLoadState('networkidle');
 }

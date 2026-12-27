@@ -50,7 +50,7 @@ repo's scripts refuse to compile locally unless `PRESENTER_ALLOW_LOCAL_CARGO=1` 
   not higher than the latest GitHub release.
 - After a merge to `main`, merge `main` back into `dev` first. CI stops at once when `dev` is behind.
 - Push to `dev`: `pipeline.yml` runs all checks, the browser tests and the NDI tests, then deploys dev. It
-  takes about 75 minutes. Push to `main`: `deploy.yml` builds and deploys SNV (and PRBA when it is on) in about 25.
+  takes about 30 minutes. Push to `main`: `deploy.yml` builds and deploys SNV (and PRBA when it is on) in about 25.
 - **PP is not upgraded with every release** (owner, 5.11.2026). Create a GitHub Release only when the owner
   asks or PP needs a specific fix, and only with a version that has already run on SNV.
 - `deploy-watch.yml` compares SNV (and PRBA when it is on) with `main` every 15 minutes and redeploys or reports.
@@ -153,6 +153,7 @@ Resolume and Companion
 Server
 - errors and HTTP status → `.claude/rules/repository-error-pattern.md`
 - live events → `.claude/rules/live-events.md`
+- recordings of what each command does on the screens → `.claude/rules/recordings.md`
 - sync between sites → `.claude/rules/sync-lww.md`
 - AI chat loop → `.claude/rules/ai-agent-loop.md`
 - AI conversations → `.claude/rules/ai-conversations.md`

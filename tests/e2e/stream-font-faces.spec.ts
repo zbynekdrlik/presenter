@@ -32,17 +32,10 @@ import { test, expect, type Page } from "@playwright/test";
 import {
   attachConsoleErrorCollector,
   attachEditorConsoleCollector,
-  deriveTestConfig,
-  refreshDevData,
   REPO_ROOT,
-  startTestServer,
-  stopServer,
-  type ServerHandle,
+  useTestServer,
 } from "./support";
 import { withItalicFlag, withNames } from "./font-surgery";
-
-let serverHandle: ServerHandle | undefined;
-let baseURL: string;
 
 const SLUG = "stream"; // the migration-seeded default output.
 const FAMILY = "Facet830";
@@ -94,26 +87,16 @@ const SECOND_FACES: FaceFile[] = [
 
 test.describe.configure({ timeout: 180_000 });
 
-test.beforeAll(async ({}, testInfo) => {
-  const config = deriveTestConfig(testInfo);
-  baseURL = config.baseURL;
-  await refreshDevData(config.dbUrl);
-  serverHandle = await startTestServer(config.port, config.dbUrl, config.oscPort);
-});
-
-test.afterAll(async () => {
-  await stopServer(serverHandle);
-  serverHandle = undefined;
-});
+const app = useTestServer();
 
 async function openEditor(page: Page) {
-  await page.goto(`${baseURL}/ui/stream`);
+  await page.goto(`${app.baseURL}/ui/stream`);
   await page.waitForSelector('body[data-wasm-ready="true"]', { timeout: 30_000 });
   await page.waitForSelector(sel.editor, { timeout: 30_000 });
 }
 
 async function getDef(page: Page): Promise<OutputDef> {
-  const res = await page.request.get(`${baseURL}/stream/api/outputs/${SLUG}/def`, {
+  const res = await page.request.get(`${app.baseURL}/stream/api/outputs/${SLUG}/def`, {
     timeout: 30_000,
   });
   expect(res.ok()).toBeTruthy();
@@ -210,7 +193,7 @@ test("#830 every face of a mislabelled family is offered by name; Black Italic r
   await page.locator(sel.scenesTab).click();
 
   // Server: one distinct weight/style per face, each named by its style.
-  const listed = (await (await page.request.get(`${baseURL}/stream/api/fonts`)).json()) as ListedFont[];
+  const listed = (await (await page.request.get(`${app.baseURL}/stream/api/fonts`)).json()) as ListedFont[];
   const faces = listed
     .filter((f) => f.family === FAMILY)
     .map((f) => `${f.weight}/${f.italic ? "italic" : "normal"}/${f.styleName ?? ""}`)
@@ -250,7 +233,7 @@ test("#830 every face of a mislabelled family is offered by name; Black Italic r
     })
     .toEqual([FAMILY, 900, true]);
 
-  const act = await page.request.put(`${baseURL}/stream/api/outputs/${SLUG}/active-scene`, {
+  const act = await page.request.put(`${app.baseURL}/stream/api/outputs/${SLUG}/active-scene`, {
     data: { sceneId: Number(scene) },
   });
   expect(act.ok(), `activate -> ${act.status()}`).toBeTruthy();
@@ -258,7 +241,7 @@ test("#830 every face of a mislabelled family is offered by name; Black Italic r
   const outputErrors: string[] = [];
   const output = await page.context().newPage();
   attachConsoleErrorCollector(output, outputErrors);
-  await output.goto(`${baseURL}/stream/${SLUG}`);
+  await output.goto(`${app.baseURL}/stream/${SLUG}`);
   await output.waitForSelector('body[data-wasm-ready="true"]', { timeout: 30_000 });
   await expect(output.locator(`${sel.canvas}[data-fonts-ready="true"]`)).toHaveCount(1, {
     timeout: 15_000,
@@ -311,7 +294,7 @@ const FONTS_ROUTE = "**/stream/api/fonts";
 /** Upload `faces` straight through the API (an already stored face dedups). */
 async function uploadViaApi(page: Page, faces: FaceFile[]) {
   for (const f of faces) {
-    const res = await page.request.post(`${baseURL}/stream/fonts`, {
+    const res = await page.request.post(`${app.baseURL}/stream/fonts`, {
       multipart: { file: { name: f.name, mimeType: "font/ttf", buffer: f.buffer } },
     });
     expect(res.ok(), `upload ${f.name} -> ${res.status()}`).toBeTruthy();
@@ -327,12 +310,12 @@ test("#830 a saved uploaded family stays selected when the font list arrives aft
   // A countdown already saved in the uploaded family at its Regular 400 face.
   // `page.request` is not intercepted by `page.route`.
   await uploadViaApi(page, FIRST_FACES);
-  const scene = await page.request.post(`${baseURL}/stream/api/outputs/${SLUG}/scenes`, {
+  const scene = await page.request.post(`${app.baseURL}/stream/api/outputs/${SLUG}/scenes`, {
     data: { name: `SC_830_late_${Date.now()}`, kind: "base" },
   });
   expect(scene.ok(), `create scene -> ${scene.status()}`).toBeTruthy();
   const sceneId = String((await scene.json()).id);
-  const created = await page.request.post(`${baseURL}/stream/api/scenes/${sceneId}/elements`, {
+  const created = await page.request.post(`${app.baseURL}/stream/api/scenes/${sceneId}/elements`, {
     data: {
       kind: "countdown",
       timer_id: 1,
@@ -389,7 +372,7 @@ test("#830 a saved uploaded family stays selected when the font list arrives aft
 async function uploadedIds(page: Page, faces: FaceFile[]): Promise<number[]> {
   const ids: number[] = [];
   for (const f of faces) {
-    const res = await page.request.post(`${baseURL}/stream/fonts`, {
+    const res = await page.request.post(`${app.baseURL}/stream/fonts`, {
       multipart: { file: { name: f.name, mimeType: "font/ttf", buffer: f.buffer } },
     });
     expect(res.ok(), `upload ${f.name} -> ${res.status()}`).toBeTruthy();
@@ -406,7 +389,7 @@ test("#1112 an output page loads only the faces its scenes use", async ({ page }
 
   // An output of its own: Regular in one scene, Black in another (not on air).
   const slug = `faces-${Date.now()}`;
-  const made = await page.request.post(`${baseURL}/stream/api/outputs`, {
+  const made = await page.request.post(`${app.baseURL}/stream/api/outputs`, {
     data: { slug, name: slug },
   });
   expect(made.ok(), `create output -> ${made.status()}`).toBeTruthy();
@@ -424,12 +407,12 @@ test("#1112 an output page loads only the faces its scenes use", async ({ page }
     frame: { xPct: 10, yPct: 10, wPct: 50, hPct: 20 },
   });
   const addCountdownScene = async (name: string, weight: number) => {
-    const scene = await page.request.post(`${baseURL}/stream/api/outputs/${slug}/scenes`, {
+    const scene = await page.request.post(`${app.baseURL}/stream/api/outputs/${slug}/scenes`, {
       data: { name, kind: "base" },
     });
     expect(scene.ok(), `create scene -> ${scene.status()}`).toBeTruthy();
     const sceneId = (await scene.json()).id as number;
-    const element = await page.request.post(`${baseURL}/stream/api/scenes/${sceneId}/elements`, {
+    const element = await page.request.post(`${app.baseURL}/stream/api/scenes/${sceneId}/elements`, {
       data: countdown(weight),
     });
     expect(element.ok(), `create element -> ${element.status()}`).toBeTruthy();
@@ -437,7 +420,7 @@ test("#1112 an output page loads only the faces its scenes use", async ({ page }
   };
   const onAir = await addCountdownScene("Regular", 400);
   await addCountdownScene("Black", 900);
-  const act = await page.request.put(`${baseURL}/stream/api/outputs/${slug}/active-scene`, {
+  const act = await page.request.put(`${app.baseURL}/stream/api/outputs/${slug}/active-scene`, {
     data: { sceneId: onAir.sceneId },
   });
   expect(act.ok(), `activate -> ${act.status()}`).toBeTruthy();
@@ -457,7 +440,7 @@ test("#1112 an output page loads only the faces its scenes use", async ({ page }
     await route.continue();
   });
 
-  await page.goto(`${baseURL}/stream/${slug}`);
+  await page.goto(`${app.baseURL}/stream/${slug}`);
   await page.waitForSelector('body[data-wasm-ready="true"]', { timeout: 30_000 });
   await expect(page.locator(`${sel.canvas}[data-fonts-ready="true"]`)).toHaveCount(1, {
     timeout: 15_000,
@@ -481,7 +464,7 @@ test("#1112 an output page loads only the faces its scenes use", async ({ page }
   // A change to Heavy asks for Heavy alone, while the text still shows Regular.
   asked.length = 0;
   const patched = await page.request.patch(
-    `${baseURL}/stream/api/elements/${onAir.elementId}`,
+    `${app.baseURL}/stream/api/elements/${onAir.elementId}`,
     { data: countdown(800) },
   );
   expect(patched.ok(), `patch element -> ${patched.status()}`).toBeTruthy();

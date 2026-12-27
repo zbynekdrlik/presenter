@@ -5,39 +5,23 @@
  */
 import { test, expect, type BrowserContextOptions } from "@playwright/test";
 import {
-  deriveTestConfig,
   PHONE_390,
-  refreshDevData,
-  startTestServer,
-  stopServer,
-  type ServerHandle,
+  useTestServer,
 } from "./support";
 import { finish, openStudy, openVerseSheet } from "./study-support";
 
 test.describe.configure({ timeout: 180_000 });
 
 const DESKTOP: BrowserContextOptions = { viewport: { width: 1280, height: 900 } };
-let serverHandle: ServerHandle | undefined;
-let baseURL = "";
 
-test.beforeAll(async ({}, testInfo) => {
-  const cfg = deriveTestConfig(testInfo);
-  baseURL = cfg.baseURL;
-  await refreshDevData(cfg.dbUrl);
-  serverHandle = await startTestServer(cfg.port, cfg.dbUrl, cfg.oscPort);
-});
-
-test.afterAll(async () => {
-  await stopServer(serverHandle);
-  serverHandle = undefined;
-});
+const app = useTestServer();
 
 for (const [name, profile] of [
   ["phone", PHONE_390],
   ["desktop", DESKTOP],
 ] as const) {
   test(`${name}: without a key Počúvať says it is not set up`, async ({ browser }) => {
-    const opened = await openStudy(browser, baseURL, profile, "/ui/study?t=eng-kjv&p=PSA.117", "eng-kjv:PSA.117");
+    const opened = await openStudy(browser, app.baseURL, profile, "/ui/study?t=eng-kjv&p=PSA.117", "eng-kjv:PSA.117");
     const { page } = opened;
     await openVerseSheet(page, 1);
     const listen = page.locator('[data-role="verse-listen"]');

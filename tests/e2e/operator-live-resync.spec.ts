@@ -8,35 +8,18 @@
 import { test, expect, type Page, type WebSocketRoute } from "@playwright/test";
 import {
   attachConsoleErrorCollector,
-  deriveTestConfig,
-  refreshDevData,
-  startTestServer,
-  stopServer,
-  type ServerHandle,
+  useTestServer,
 } from "./support";
 
 test.describe.configure({ timeout: 180_000 });
 
-let serverHandle: ServerHandle | undefined;
-let baseURL = "";
-
-test.beforeAll(async ({}, testInfo) => {
-  const cfg = deriveTestConfig(testInfo);
-  baseURL = cfg.baseURL;
-  await refreshDevData(cfg.dbUrl);
-  serverHandle = await startTestServer(cfg.port, cfg.dbUrl, cfg.oscPort);
-});
-
-test.afterAll(async () => {
-  await stopServer(serverHandle);
-  serverHandle = undefined;
-});
+const app = useTestServer();
 
 test.beforeEach(async ({ request }) => {
-  await request.put(new URL("/bible/preferences", baseURL).toString(), {
+  await request.put(new URL("/bible/preferences", app.baseURL).toString(), {
     data: { mainTranslation: "slk-seb", characterLimit: 320 },
   });
-  await request.post(new URL("/bible/clear", baseURL).toString(), { data: {} });
+  await request.post(new URL("/bible/clear", app.baseURL).toString(), { data: {} });
 });
 
 type Routed = { routes: WebSocketRoute[]; deaf: Set<WebSocketRoute>; frames: number };
@@ -73,7 +56,7 @@ test("a show missed while the socket was down is on the strip and in the header 
   browser,
   request,
 }) => {
-  const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, baseURL });
+  const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, baseURL: app.baseURL });
   const page = await context.newPage();
   const errors: string[] = [];
   attachConsoleErrorCollector(page, errors);
@@ -84,7 +67,7 @@ test("a show missed while the socket was down is on the strip and in the header 
 
     const dying = routed.routes[routed.routes.length - 1];
     routed.deaf.add(dying);
-    const shown = await request.post(new URL("/bible/trigger-slide", baseURL).toString(), {
+    const shown = await request.post(new URL("/bible/trigger-slide", app.baseURL).toString(), {
       data: { mainText: "Viera je podstatou toho, v čo dúfame", mainReference: "Hebrejom 11:1 (SEB)" },
     });
     expect(shown.ok()).toBeTruthy();
@@ -105,7 +88,7 @@ test("a socket that goes silent is replaced within seconds, and live events flow
   browser,
   request,
 }) => {
-  const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, baseURL });
+  const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, baseURL: app.baseURL });
   const page = await context.newPage();
   const errors: string[] = [];
   attachConsoleErrorCollector(page, errors);
@@ -117,7 +100,7 @@ test("a socket that goes silent is replaced within seconds, and live events flow
     routed.deaf.add(silent); // no frames, not even the 1.5 s heartbeat
     await expect.poll(() => routed.routes.length, { timeout: 12_000 }).toBeGreaterThan(before);
 
-    await request.post(new URL("/bible/trigger-slide", baseURL).toString(), {
+    await request.post(new URL("/bible/trigger-slide", app.baseURL).toString(), {
       data: { mainText: "Lebo Boh tak miloval svet", mainReference: "Ján 3:16 (SEB)" },
     });
     await expect(page.locator('[data-role="console-on-air-reference"]')).toHaveText("Ján 3:16");
@@ -143,7 +126,7 @@ async function reconnect(routed: Routed, dying: WebSocketRoute): Promise<void> {
 }
 
 test("a failed first load of the lists recovers with the first frame", async ({ browser }) => {
-  const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, baseURL });
+  const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, baseURL: app.baseURL });
   const page = await context.newPage();
   const errors: string[] = [];
   attachConsoleErrorCollector(page, errors);
@@ -173,7 +156,7 @@ test("a presentation added while the socket was down is in the Prepared tab afte
   browser,
   request,
 }) => {
-  const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, baseURL });
+  const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, baseURL: app.baseURL });
   const page = await context.newPage();
   const errors: string[] = [];
   attachConsoleErrorCollector(page, errors);
@@ -182,7 +165,7 @@ test("a presentation added while the socket was down is in the Prepared tab afte
     await openOperatorBible(page);
     await page.locator('[data-role="bible-tab"][data-tab="prepared"]').click();
     const dying = await goDeaf(routed);
-    const created = await request.post(new URL("/bible/presentations", baseURL).toString(), {
+    const created = await request.post(new URL("/bible/presentations", app.baseURL).toString(), {
       data: { name: "Zmeškaná prezentácia" },
     });
     const id = (await created.json()).id as string;
@@ -190,7 +173,7 @@ test("a presentation added while the socket was down is in the Prepared tab afte
     await expect(card).toHaveCount(0);
     await reconnect(routed, dying);
     await expect(card).toBeVisible({ timeout: 15_000 });
-    await request.delete(new URL(`/bible/presentations/${id}`, baseURL).toString());
+    await request.delete(new URL(`/bible/presentations/${id}`, app.baseURL).toString());
     expect(errors).toEqual([]);
   } finally {
     await context.close();
@@ -201,11 +184,11 @@ test("the tablet after a reconnect: an edit it missed is shown, a clear it misse
   browser,
   request,
 }) => {
-  const context = await browser.newContext({ viewport: { width: 900, height: 700 }, baseURL });
+  const context = await browser.newContext({ viewport: { width: 900, height: 700 }, baseURL: app.baseURL });
   const page = await context.newPage();
   const errors: string[] = [];
   attachConsoleErrorCollector(page, errors);
-  const url = (path: string) => new URL(path, baseURL).toString();
+  const url = (path: string) => new URL(path, app.baseURL).toString();
   const created = await request.post(url("/bible/presentations"), {
     data: { name: "Tablet zmeškané" },
   });
@@ -252,7 +235,7 @@ test("the tablet after a reconnect: an edit it missed is shown, a clear it misse
 });
 
 test("the stream editor after a reconnect shows a plate it missed", async ({ browser, request }) => {
-  const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, baseURL });
+  const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, baseURL: app.baseURL });
   const page = await context.newPage();
   const errors: string[] = [];
   attachConsoleErrorCollector(page, errors);
@@ -263,7 +246,7 @@ test("the stream editor after a reconnect shows a plate it missed", async ({ bro
     await expect(page.locator('[data-role="stream-nameplates"]')).toBeVisible();
     const dying = await goDeaf(routed);
     const created = await request.post(
-      new URL("/stream/api/outputs/stream/nameplates", baseURL).toString(),
+      new URL("/stream/api/outputs/stream/nameplates", app.baseURL).toString(),
       { data: { primaryText: "Zmeškaná menovka", secondaryText: "" } },
     );
     expect(created.ok()).toBeTruthy();
@@ -272,7 +255,7 @@ test("the stream editor after a reconnect shows a plate it missed", async ({ bro
     await expect(row).toHaveCount(0);
     await reconnect(routed, dying);
     await expect(row).toBeVisible({ timeout: 15_000 });
-    await request.delete(new URL(`/stream/api/nameplates/${plateId}`, baseURL).toString());
+    await request.delete(new URL(`/stream/api/nameplates/${plateId}`, app.baseURL).toString());
     expect(errors).toEqual([]);
   } finally {
     await context.close();

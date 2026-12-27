@@ -27,31 +27,14 @@
 import { test, expect, type Page } from "@playwright/test";
 import {
   attachEditorConsoleCollector,
-  deriveTestConfig,
-  refreshDevData,
-  startTestServer,
-  stopServer,
-  type ServerHandle,
+  useTestServer,
 } from "./support";
-
-let serverHandle: ServerHandle | undefined;
-let baseURL: string;
 
 type OutputSummary = { slug: string; name: string };
 
 test.describe.configure({ timeout: 180_000 });
 
-test.beforeAll(async ({}, testInfo) => {
-  const config = deriveTestConfig(testInfo);
-  baseURL = config.baseURL;
-  await refreshDevData(config.dbUrl);
-  serverHandle = await startTestServer(config.port, config.dbUrl, config.oscPort);
-});
-
-test.afterAll(async () => {
-  await stopServer(serverHandle);
-  serverHandle = undefined;
-});
+const app = useTestServer();
 
 const outputSelect = (page: Page) => page.locator('[data-role="stream-output-select"]');
 const urlField = (page: Page) => page.locator('[data-role="stream-output-url"]');
@@ -70,19 +53,19 @@ const sceneCard = (page: Page, id: number) =>
   page.locator(`[data-role="stream-scene"][data-scene-id="${id}"]`);
 
 async function listOutputs(page: Page): Promise<OutputSummary[]> {
-  const res = await page.request.get(`${baseURL}/stream/api/outputs`);
+  const res = await page.request.get(`${app.baseURL}/stream/api/outputs`);
   expect(res.ok()).toBeTruthy();
   return (await res.json()) as OutputSummary[];
 }
 
 async function createOutput(page: Page, slug: string, name: string): Promise<void> {
-  const res = await page.request.post(`${baseURL}/stream/api/outputs`, { data: { slug, name } });
+  const res = await page.request.post(`${app.baseURL}/stream/api/outputs`, { data: { slug, name } });
   expect(res.ok(), `create output ${slug} -> ${res.status()}`).toBeTruthy();
 }
 
 /** HTTP status of an output's def: 200 while it exists, 404 once deleted. */
 async function defStatus(page: Page, slug: string): Promise<number> {
-  return (await page.request.get(`${baseURL}/stream/api/outputs/${slug}/def`)).status();
+  return (await page.request.get(`${app.baseURL}/stream/api/outputs/${slug}/def`)).status();
 }
 
 /** The slugs the bar's select lists, in the order the operator sees them. */
@@ -94,7 +77,7 @@ async function barSlugs(page: Page): Promise<string[]> {
 
 async function openEditor(page: Page, output?: string): Promise<void> {
   const query = output ? `?output=${output}` : "";
-  await page.goto(`${baseURL}/ui/stream${query}`);
+  await page.goto(`${app.baseURL}/ui/stream${query}`);
   await page.waitForSelector('body[data-wasm-ready="true"]', { timeout: 30_000 });
   await expect(outputSelect(page).locator("option")).not.toHaveCount(0, { timeout: 15_000 });
   if (output) {
@@ -113,7 +96,7 @@ async function openEditorSettled(page: Page, slug: string): Promise<void> {
   const answered = ["def", "nameplates", "nameplates/active"].map((tail) =>
     page.waitForResponse(
       (res) =>
-        res.url() === `${baseURL}/stream/api/outputs/${slug}/${tail}` &&
+        res.url() === `${app.baseURL}/stream/api/outputs/${slug}/${tail}` &&
         res.request().method() === "GET",
     ),
   );
@@ -131,7 +114,7 @@ test("#842 a new output is created from its name, selected, and its OBS URL show
 
   await openEditor(page);
   const current = await outputSelect(page).inputValue();
-  await expect(urlField(page)).toHaveValue(`${baseURL}/stream/${current}`);
+  await expect(urlField(page)).toHaveValue(`${app.baseURL}/stream/${current}`);
   const before = (await listOutputs(page)).length;
 
   await page.locator('[data-role="stream-output-new"]').click();
@@ -143,7 +126,7 @@ test("#842 a new output is created from its name, selected, and its OBS URL show
   await expect(outputForm(page)).toHaveCount(0);
   await expect(outputSelect(page)).toHaveValue(slug, { timeout: 15_000 });
   await expect(outputSelect(page).locator(`option[value="${slug}"]`)).toHaveText(name);
-  await expect(urlField(page)).toHaveValue(`${baseURL}/stream/${slug}`);
+  await expect(urlField(page)).toHaveValue(`${app.baseURL}/stream/${slug}`);
   await expect.poll(() => new URL(page.url()).searchParams.get("output")).toBe(slug);
   const outputs = await listOutputs(page);
   expect(outputs).toHaveLength(before + 1);
@@ -168,7 +151,7 @@ test("#842 renaming an output changes its name only; the slug and OBS URL stay",
   attachEditorConsoleCollector(page, errors);
   const n = Date.now() % 100_000;
   const slug = `ren-842-${n}`;
-  const created = await page.request.post(`${baseURL}/stream/api/outputs`, {
+  const created = await page.request.post(`${app.baseURL}/stream/api/outputs`, {
     data: { slug, name: `Pôvodný ${n}` },
   });
   expect(created.ok(), `create output -> ${created.status()}`).toBeTruthy();
@@ -187,7 +170,7 @@ test("#842 renaming an output changes its name only; the slug and OBS URL stay",
     { timeout: 15_000 },
   );
   await expect(outputSelect(page)).toHaveValue(slug);
-  await expect(urlField(page)).toHaveValue(`${baseURL}/stream/${slug}`);
+  await expect(urlField(page)).toHaveValue(`${app.baseURL}/stream/${slug}`);
   const renamed = (await listOutputs(page)).find((o) => o.slug === slug);
   expect(renamed?.name).toBe(`Nový názov ${n}`);
 
@@ -225,7 +208,7 @@ test("#842 the rename form closes when the operator switches output, so it never
     [first, `Prvý ${n}`],
     [second, `Druhý ${n}`],
   ]) {
-    const res = await page.request.post(`${baseURL}/stream/api/outputs`, { data: { slug, name } });
+    const res = await page.request.post(`${app.baseURL}/stream/api/outputs`, { data: { slug, name } });
     expect(res.ok(), `create ${slug} -> ${res.status()}`).toBeTruthy();
   }
 
@@ -278,7 +261,7 @@ test("#855 an output is deleted from the bar after a confirmation, and the edito
   const slug = `del-855-${n}`;
   const name = `Na zmazanie ${n}`;
   await createOutput(page, slug, name);
-  const scene = await page.request.post(`${baseURL}/stream/api/outputs/${slug}/scenes`, {
+  const scene = await page.request.post(`${app.baseURL}/stream/api/outputs/${slug}/scenes`, {
     data: { name: `Scéna ${n}`, kind: "base" },
   });
   expect(scene.ok(), `create scene -> ${scene.status()}`).toBeTruthy();
@@ -297,7 +280,7 @@ test("#855 an output is deleted from the bar after a confirmation, and the edito
     `Zmazať výstup „${name}“?`,
   );
   await expect(deleteConfirm(page).locator('[data-role="stream-output-delete-url"]')).toHaveText(
-    `${baseURL}/stream/${slug}`,
+    `${app.baseURL}/stream/${slug}`,
   );
   await expect(
     deleteConfirm(page).locator('[data-role="stream-output-delete-effects"]'),
@@ -322,7 +305,7 @@ test("#855 an output is deleted from the bar after a confirmation, and the edito
   // remaining output.
   const first = (await barSlugs(page)).find((candidate) => candidate !== slug);
   expect(first, "another output exists").toBeTruthy();
-  const firstDef = await page.request.get(`${baseURL}/stream/api/outputs/${first}/def`);
+  const firstDef = await page.request.get(`${app.baseURL}/stream/api/outputs/${first}/def`);
   const firstScenes = ((await firstDef.json()) as { scenes: Array<{ id: number }> }).scenes;
   await deleteButton(page).click();
   await deleteYes(page).click();
@@ -332,7 +315,7 @@ test("#855 an output is deleted from the bar after a confirmation, and the edito
     timeout: 15_000,
   });
   await expect(outputSelect(page)).toHaveValue(first as string);
-  await expect(urlField(page)).toHaveValue(`${baseURL}/stream/${first}`);
+  await expect(urlField(page)).toHaveValue(`${app.baseURL}/stream/${first}`);
   await expect.poll(() => new URL(page.url()).searchParams.get("output")).toBe(first);
   await expect(toast(page)).toHaveText(`Výstup ${name} bol zmazaný.`);
   await expect(toast(page)).toHaveAttribute("data-state", "success");
@@ -393,7 +376,7 @@ test("#855 a delete of an output another operator already removed is an error to
   const refusals: string[] = [];
   const n = Date.now() % 100_000;
   const slug = `race-855-${n}`;
-  const deleteUrl = `${baseURL}/stream/api/outputs/${slug}`;
+  const deleteUrl = `${app.baseURL}/stream/api/outputs/${slug}`;
   page.on("console", (msg) => {
     const type = msg.type();
     if (type !== "error" && type !== "warning") return;
@@ -484,7 +467,7 @@ test("#855 deleting an output asks about unsaved element edits first: declining 
   const slug = `dirty-855-${n}`;
   const name = `Rozpracovaný ${n}`;
   await createOutput(page, slug, name);
-  const scene = await page.request.post(`${baseURL}/stream/api/outputs/${slug}/scenes`, {
+  const scene = await page.request.post(`${app.baseURL}/stream/api/outputs/${slug}/scenes`, {
     data: { name: `Scéna ${n}`, kind: "base" },
   });
   expect(scene.ok(), `create scene -> ${scene.status()}`).toBeTruthy();

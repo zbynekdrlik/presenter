@@ -7,31 +7,14 @@
  */
 import { test, expect, type Locator, type Page } from "@playwright/test";
 import {
-  deriveTestConfig,
   PHONE_360,
-  refreshDevData,
-  startTestServer,
-  stopServer,
-  type ServerHandle,
+  useTestServer,
 } from "./support";
 import { expectChapter, finish, openStudy } from "./study-support";
 
 test.describe.configure({ timeout: 180_000 });
 
-let serverHandle: ServerHandle | undefined;
-let baseURL = "";
-
-test.beforeAll(async ({}, testInfo) => {
-  const cfg = deriveTestConfig(testInfo);
-  baseURL = cfg.baseURL;
-  await refreshDevData(cfg.dbUrl);
-  serverHandle = await startTestServer(cfg.port, cfg.dbUrl, cfg.oscPort);
-});
-
-test.afterAll(async () => {
-  await stopServer(serverHandle);
-  serverHandle = undefined;
-});
+const app = useTestServer();
 
 const role = (page: Page, name: string): Locator => page.locator(`[data-role="${name}"]`);
 
@@ -71,7 +54,7 @@ const AWAY_FROM_READING: Array<[string, string]> = [
 for (const [name, path] of AWAY_FROM_READING) {
   test(`Biblia leads back to reading in one tap from ${name}`, async ({ browser }) => {
     // Reading Hebrews 11 is the last place this browser read.
-    const opened = await openStudy(browser, baseURL, PHONE_360);
+    const opened = await openStudy(browser, app.baseURL, PHONE_360);
     const { page } = opened;
     await page.goto(path);
     await page.waitForSelector('body[data-wasm-ready="true"]', { state: "attached", timeout: 30_000 });
@@ -87,7 +70,7 @@ for (const [name, path] of AWAY_FROM_READING) {
 }
 
 test("the reader lights Biblia and keeps its place title", async ({ browser }) => {
-  const opened = await openStudy(browser, baseURL, PHONE_360);
+  const opened = await openStudy(browser, app.baseURL, PHONE_360);
   const { page } = opened;
   // #1058: Biblia | Kázne is one switch, Biblia lit in the reader.
   await expect(role(page, "study-bible")).toHaveAttribute("aria-pressed", "true");

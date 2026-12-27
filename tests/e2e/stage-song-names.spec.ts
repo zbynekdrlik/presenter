@@ -1,35 +1,16 @@
 import { test, expect, BrowserContext } from "@playwright/test";
-import {
-  deriveTestConfig,
-  refreshDevData,
-  startTestServer,
-  stopServer,
-  type ServerHandle,
-} from "./support";
+import { useTestServer } from "./support";
 
 test.describe.configure({ timeout: 180_000 });
 
-let server: ServerHandle | undefined;
-let baseURL = "";
-
-test.beforeAll(async ({}, testInfo) => {
-  const cfg = deriveTestConfig(testInfo);
-  baseURL = cfg.baseURL;
-  await refreshDevData(cfg.dbUrl);
-  server = await startTestServer(cfg.port, cfg.dbUrl, cfg.oscPort);
-});
-
-test.afterAll(async () => {
-  await stopServer(server);
-  server = undefined;
-});
+const app = useTestServer();
 
 async function openStageDisplay(context: BrowserContext) {
-  await context.request.post(new URL("/stage/layout", baseURL).toString(), {
+  await context.request.post(new URL("/stage/layout", app.baseURL).toString(), {
     data: { code: "worship-snv" },
   });
   const stagePage = await context.newPage();
-  await stagePage.goto(new URL("/stage", baseURL).toString(), {
+  await stagePage.goto(new URL("/stage", app.baseURL).toString(), {
     waitUntil: "domcontentloaded",
   });
   await stagePage.waitForSelector('body[data-wasm-ready="true"]', {
@@ -50,14 +31,14 @@ test("worship-snv shows current song name in amber box", async ({
 
   // Create a library with a numbered presentation
   const libResp = await request.post(
-    new URL("/libraries", baseURL).toString(),
+    new URL("/libraries", app.baseURL).toString(),
     { data: { name: `SongName Lib ${Date.now()}` } },
   );
   expect(libResp.ok()).toBeTruthy();
   const library: { id: string } = await libResp.json();
 
   const presResp = await request.post(
-    new URL(`/libraries/${library.id}/presentations`, baseURL).toString(),
+    new URL(`/libraries/${library.id}/presentations`, app.baseURL).toString(),
     { data: { name: "042 Hodny Chvaly" } },
   );
   expect(presResp.ok()).toBeTruthy();
@@ -68,7 +49,7 @@ test("worship-snv shows current song name in amber box", async ({
   const slideId = presPayload.presentation.slides[0].id;
 
   // Trigger the slide
-  await request.post(new URL("/stage/state", baseURL).toString(), {
+  await request.post(new URL("/stage/state", app.baseURL).toString(), {
     data: { presentationId, currentSlideId: slideId },
   });
 
@@ -122,13 +103,13 @@ test("worship-snv shows next song from playlist", async ({
 
   // Create a library with two presentations
   const libResp = await request.post(
-    new URL("/libraries", baseURL).toString(),
+    new URL("/libraries", app.baseURL).toString(),
     { data: { name: `NextSong Lib ${Date.now()}` } },
   );
   const library: { id: string } = await libResp.json();
 
   const pres1Resp = await request.post(
-    new URL(`/libraries/${library.id}/presentations`, baseURL).toString(),
+    new URL(`/libraries/${library.id}/presentations`, app.baseURL).toString(),
     { data: { name: "001 First Song" } },
   );
   const pres1: {
@@ -136,7 +117,7 @@ test("worship-snv shows next song from playlist", async ({
   } = await pres1Resp.json();
 
   const pres2Resp = await request.post(
-    new URL(`/libraries/${library.id}/presentations`, baseURL).toString(),
+    new URL(`/libraries/${library.id}/presentations`, app.baseURL).toString(),
     { data: { name: "002 Second Song" } },
   );
   const pres2: {
@@ -145,14 +126,14 @@ test("worship-snv shows next song from playlist", async ({
 
   // Create a playlist and add entries
   const playlistResp = await request.post(
-    new URL("/playlists", baseURL).toString(),
+    new URL("/playlists", app.baseURL).toString(),
     { data: { name: `Test Playlist ${Date.now()}` } },
   );
   expect(playlistResp.ok()).toBeTruthy();
   const playlist: { id: string } = await playlistResp.json();
 
   const entriesResp = await request.put(
-    new URL(`/playlists/${playlist.id}/entries`, baseURL).toString(),
+    new URL(`/playlists/${playlist.id}/entries`, app.baseURL).toString(),
     {
       data: {
         entries: [
@@ -165,7 +146,7 @@ test("worship-snv shows next song from playlist", async ({
   expect(entriesResp.ok()).toBeTruthy();
 
   // Trigger first song with playlist context
-  await request.post(new URL("/stage/state", baseURL).toString(), {
+  await request.post(new URL("/stage/state", app.baseURL).toString(), {
     data: {
       presentationId: pres1.presentation.id,
       currentSlideId: pres1.presentation.slides[0].id,

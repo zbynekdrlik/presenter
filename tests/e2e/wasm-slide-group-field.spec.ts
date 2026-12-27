@@ -20,34 +20,11 @@
  */
 
 import { test, expect } from "@playwright/test";
-import {
-  deriveTestConfig,
-  refreshDevData,
-  startTestServer,
-  stopServer,
-  type ServerHandle,
-} from "./support";
+import { useTestServer } from "./support";
 
 test.describe.configure({ timeout: 180_000 });
 
-let server: ServerHandle | undefined;
-let baseURL = "";
-let dbUrl = "";
-let port = 0;
-
-test.beforeAll(async ({}, testInfo) => {
-  const cfg = deriveTestConfig(testInfo);
-  baseURL = cfg.baseURL;
-  dbUrl = cfg.dbUrl;
-  port = cfg.port;
-  await refreshDevData(dbUrl);
-  server = await startTestServer(port, dbUrl, cfg.oscPort);
-});
-
-test.afterAll(async () => {
-  await stopServer(server);
-  server = undefined;
-});
+const app = useTestServer();
 
 /** Create a presentation with exactly `count` slides via the HTTP API. */
 async function createPresentationWithSlides(
@@ -55,14 +32,14 @@ async function createPresentationWithSlides(
   count: number,
   libraryName: string,
 ): Promise<{ presentationId: string; slideIds: string[] }> {
-  const libResp = await request.post(new URL("/libraries", baseURL).toString(), {
+  const libResp = await request.post(new URL("/libraries", app.baseURL).toString(), {
     data: { name: libraryName },
   });
   expect(libResp.ok()).toBeTruthy();
   const library: { id: string } = await libResp.json();
 
   const presResp = await request.post(
-    new URL(`/libraries/${library.id}/presentations`, baseURL).toString(),
+    new URL(`/libraries/${library.id}/presentations`, app.baseURL).toString(),
     { data: { name: "Group field test song" } },
   );
   expect(presResp.ok()).toBeTruthy();
@@ -74,7 +51,7 @@ async function createPresentationWithSlides(
   let slideIds = presPayload.presentation.slides.map((s) => s.id);
   while (slideIds.length < count) {
     const insertResp = await request.post(
-      new URL(`/presentations/${presentationId}/slides`, baseURL).toString(),
+      new URL(`/presentations/${presentationId}/slides`, app.baseURL).toString(),
       { data: { position: null } },
     );
     expect(insertResp.ok()).toBeTruthy();
@@ -88,7 +65,7 @@ async function createPresentationWithSlides(
   // badge needs real content to be visible at all.
   for (let i = 0; i < slideIds.length; i += 1) {
     const updateResp = await request.patch(
-      new URL(`/presentations/${presentationId}/slides/${slideIds[i]}`, baseURL).toString(),
+      new URL(`/presentations/${presentationId}/slides/${slideIds[i]}`, app.baseURL).toString(),
       { data: { main: `Slide ${i + 1}`, translation: "", stage: "" } },
     );
     expect(updateResp.ok()).toBeTruthy();
@@ -99,7 +76,7 @@ async function createPresentationWithSlides(
 
 /** Open a presentation in the operator UI via the global search box. */
 async function openPresentation(page: import("@playwright/test").Page, name: string) {
-  await page.goto(`${baseURL}/ui/operator`);
+  await page.goto(`${app.baseURL}/ui/operator`);
   await page.waitForSelector('body[data-wasm-ready="true"]', { timeout: 30_000 });
 
   const searchInput = page.locator('[data-role="global-search-query"]');

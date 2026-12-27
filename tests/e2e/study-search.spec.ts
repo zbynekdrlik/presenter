@@ -9,14 +9,10 @@ import {
   assertMinFontSize,
   assertMinTapTarget,
   assertNoHorizontalOverflow,
-  deriveTestConfig,
   PHONE_360,
   PHONE_390,
   PHONE_LANDSCAPE,
-  refreshDevData,
-  startTestServer,
-  stopServer,
-  type ServerHandle,
+  useTestServer,
 } from "./support";
 import {
   dropDeliberateNlt503,
@@ -35,27 +31,14 @@ import {
 
 test.describe.configure({ timeout: 180_000 });
 
-let serverHandle: ServerHandle | undefined;
-let baseURL = "";
-
-test.beforeAll(async ({}, testInfo) => {
-  const cfg = deriveTestConfig(testInfo);
-  baseURL = cfg.baseURL;
-  await refreshDevData(cfg.dbUrl);
-  serverHandle = await startTestServer(cfg.port, cfg.dbUrl, cfg.oscPort);
-});
-
-test.afterAll(async () => {
-  await stopServer(serverHandle);
-  serverHandle = undefined;
-});
+const app = useTestServer();
 
 const results = (page: Page) => page.locator('[data-role="search-results"]');
 const hits = (page: Page) => page.locator('[data-role="search-hit"]');
 const suggest = (page: Page) => page.locator('[data-role="study-suggest"]');
 
 test("zid 11 1 + Enter opens the reader at the verse, highlighted", async ({ browser }) => {
-  const opened = await openStudy(browser, baseURL, PHONE_390, "/ui/study?t=slk-seb&p=GEN.1", "slk-seb:GEN.1");
+  const opened = await openStudy(browser, app.baseURL, PHONE_390, "/ui/study?t=slk-seb&p=GEN.1", "slk-seb:GEN.1");
   const { page } = opened;
   await field(page).tap();
   await field(page).fill("zid 11 1");
@@ -74,7 +57,7 @@ test("zid 11 1 + Enter opens the reader at the verse, highlighted", async ({ bro
 test("a wrong book is fixed in the field; another chapter empties it (owner, 2026-11-06)", async ({
   browser,
 }) => {
-  const opened = await openStudy(browser, baseURL, PHONE_390, "/ui/study?t=slk-seb&p=GEN.1", "slk-seb:GEN.1");
+  const opened = await openStudy(browser, app.baseURL, PHONE_390, "/ui/study?t=slk-seb&p=GEN.1", "slk-seb:GEN.1");
   const { page } = opened;
   await field(page).tap();
   await field(page).fill("2 kor 5");
@@ -105,7 +88,7 @@ test("a wrong book is fixed in the field; another chapter empties it (owner, 202
 });
 
 test("✕ clears the field and ▾ fills it from the earlier searches (owner, 2026-11-06)", async ({ browser }) => {
-  const opened = await openStudy(browser, baseURL, PHONE_390, "/ui/study?t=slk-seb&p=GEN.1", "slk-seb:GEN.1");
+  const opened = await openStudy(browser, app.baseURL, PHONE_390, "/ui/study?t=slk-seb&p=GEN.1", "slk-seb:GEN.1");
   const { page } = opened;
   const recent = page.locator('[data-role="study-field-recent"]');
   const items = page.locator('[data-role="study-recent-item"]');
@@ -158,7 +141,7 @@ test("✕ clears the field and ▾ fills it from the earlier searches (owner, 20
 });
 
 test("a verse deep in a chapter is scrolled into view", async ({ browser }) => {
-  const opened = await openStudy(browser, baseURL, PHONE_390);
+  const opened = await openStudy(browser, app.baseURL, PHONE_390);
   const { page } = opened;
   await field(page).tap();
   await field(page).fill("zid 11 35");
@@ -169,7 +152,7 @@ test("a verse deep in a chapter is scrolled into view", async ({ browser }) => {
 });
 
 test("the same reference in the open chapter moves to the verse", async ({ browser }) => {
-  const opened = await openStudy(browser, baseURL, PHONE_390);
+  const opened = await openStudy(browser, app.baseURL, PHONE_390);
   const { page } = opened;
   await field(page).tap();
   await field(page).fill("zid 11 30-32");
@@ -183,7 +166,7 @@ test("the same reference in the open chapter moves to the verse", async ({ brows
 });
 
 test("tapping the row works like Enter", async ({ browser }) => {
-  const opened = await openStudy(browser, baseURL, PHONE_390);
+  const opened = await openStudy(browser, app.baseURL, PHONE_390);
   const { page } = opened;
   await field(page).tap();
   await field(page).fill("zid 11 3");
@@ -193,7 +176,7 @@ test("tapping the row works like Enter", async ({ browser }) => {
 });
 
 test("an ambiguous name opens the default and offers the other book", async ({ browser }) => {
-  const opened = await openStudy(browser, baseURL, PHONE_390);
+  const opened = await openStudy(browser, app.baseURL, PHONE_390);
   const { page } = opened;
   await field(page).tap();
   await field(page).fill("jan 3 16");
@@ -207,7 +190,7 @@ test("an ambiguous name opens the default and offers the other book", async ({ b
 });
 
 test("a reference that does not exist says why and offers the fix", async ({ browser }) => {
-  const opened = await openStudy(browser, baseURL, PHONE_390);
+  const opened = await openStudy(browser, app.baseURL, PHONE_390);
   const { page } = opened;
   await field(page).tap();
   await field(page).fill("zid 14");
@@ -222,7 +205,7 @@ test("a reference that does not exist says why and offers the fix", async ({ bro
 });
 
 test("a book alone offers its chapters", async ({ browser }) => {
-  const opened = await openStudy(browser, baseURL, PHONE_390);
+  const opened = await openStudy(browser, app.baseURL, PHONE_390);
   const { page } = opened;
   await field(page).tap();
   await field(page).fill("rim");
@@ -235,7 +218,7 @@ test("a book alone offers its chapters", async ({ browser }) => {
 });
 
 test("an empty field lists the books, and a book leads to its chapters", async ({ browser }) => {
-  const opened = await openStudy(browser, baseURL, PHONE_390);
+  const opened = await openStudy(browser, app.baseURL, PHONE_390);
   const { page } = opened;
   await field(page).tap();
   const books = page.locator('[data-role="study-book"]');
@@ -248,7 +231,7 @@ test("an empty field lists the books, and a book leads to its chapters", async (
 });
 
 test("g 26 with a space stays Genezis 26 and offers the number", async ({ browser }) => {
-  const opened = await openStudy(browser, baseURL, PHONE_390);
+  const opened = await openStudy(browser, app.baseURL, PHONE_390);
   const { page } = opened;
   await field(page).tap();
   await field(page).fill("g 26");
@@ -267,7 +250,7 @@ test("g 26 with a space stays Genezis 26 and offers the number", async ({ browse
 });
 
 test("words search the reader's translation and a hit opens the verse", async ({ browser }) => {
-  const opened = await openStudy(browser, baseURL, PHONE_390, "/ui/study?t=slk-seb&p=GEN.1", "slk-seb:GEN.1");
+  const opened = await openStudy(browser, app.baseURL, PHONE_390, "/ui/study?t=slk-seb&p=GEN.1", "slk-seb:GEN.1");
   const { page } = opened;
   await field(page).tap();
   await field(page).fill("viera zárukou");
@@ -297,7 +280,7 @@ test("words search the reader's translation and a hit opens the verse", async ({
 });
 
 test("a search URL opens by itself and a chip searches the other translation", async ({ browser }) => {
-  const opened = await openStudy(browser, baseURL, PHONE_390, "/ui/study?view=search&t=eng-kjv&q=faith", null);
+  const opened = await openStudy(browser, app.baseURL, PHONE_390, "/ui/study?view=search&t=eng-kjv&q=faith", null);
   const { page } = opened;
   await expect(results(page)).toHaveAttribute("data-loaded-for", "eng-kjv:faith");
   // #983: every hit (up to 1000), the count names them all.
@@ -314,7 +297,7 @@ test("a search URL opens by itself and a chip searches the other translation", a
 });
 
 test("nothing found and the NLT each say so", async ({ browser }) => {
-  const opened = await openStudy(browser, baseURL, PHONE_390, "/ui/study?view=search&t=slk-seb&q=qqxxzz", null);
+  const opened = await openStudy(browser, app.baseURL, PHONE_390, "/ui/study?view=search&t=slk-seb&q=qqxxzz", null);
   const { page } = opened;
   await expect(results(page)).toHaveAttribute("data-loaded-for", "slk-seb:qqxxzz");
   await expect(page.locator('[data-role="search-empty"]')).toContainText("Nič sa nenašlo");
@@ -326,7 +309,7 @@ test("nothing found and the NLT each say so", async ({ browser }) => {
 });
 
 test("Back from a hit finds the list as it was, unasked", async ({ browser }) => {
-  const opened = await openStudy(browser, baseURL, PHONE_390, "/ui/study?view=search&t=eng-kjv&q=faith", null);
+  const opened = await openStudy(browser, app.baseURL, PHONE_390, "/ui/study?view=search&t=eng-kjv&q=faith", null);
   const { page } = opened;
   await expect(hits(page).first()).toBeVisible();
   const scroll = page.locator(".study-scroll");
@@ -351,7 +334,7 @@ test("Back from a hit finds the list as it was, unasked", async ({ browser }) =>
 });
 
 test("a newer search wins over a slow older one", async ({ browser }) => {
-  const opened = await openStudy(browser, baseURL, PHONE_390);
+  const opened = await openStudy(browser, app.baseURL, PHONE_390);
   const { page } = opened;
   const late = page.waitForResponse(/\/bible\/search\?query=viera/);
   const release = await gateRoute(page, /\/bible\/search\?query=viera/);
@@ -371,7 +354,7 @@ test("a newer search wins over a slow older one", async ({ browser }) => {
 });
 
 test("a book's name can still be searched as a word, under its chapters", async ({ browser }) => {
-  const opened = await openStudy(browser, baseURL, PHONE_390);
+  const opened = await openStudy(browser, app.baseURL, PHONE_390);
   const { page } = opened;
   await field(page).tap();
   await field(page).fill("Izaiáš");
@@ -387,7 +370,7 @@ test("a book's name can still be searched as a word, under its chapters", async 
 });
 
 test("the same reference again scrolls back to the verse", async ({ browser }) => {
-  const opened = await openStudy(browser, baseURL, PHONE_390);
+  const opened = await openStudy(browser, app.baseURL, PHONE_390);
   const { page } = opened;
   await field(page).tap();
   await field(page).fill("zid 11 35");
@@ -403,7 +386,7 @@ test("the same reference again scrolls back to the verse", async ({ browser }) =
 });
 
 test("scope chips narrow a search and the URL keeps the scope", async ({ browser }) => {
-  const opened = await openStudy(browser, baseURL, PHONE_390, "/ui/study?t=slk-seb&p=HEB.11", "slk-seb:HEB.11");
+  const opened = await openStudy(browser, app.baseURL, PHONE_390, "/ui/study?t=slk-seb&p=HEB.11", "slk-seb:HEB.11");
   const { page } = opened;
   await field(page).tap();
   await field(page).fill("viera zárukou");
@@ -434,7 +417,7 @@ test("scope chips narrow a search and the URL keeps the scope", async ({ browser
 });
 
 test("a quoted query finds the phrase and marks it whole", async ({ browser }) => {
-  const opened = await openStudy(browser, baseURL, PHONE_390, "/ui/study?t=eng-kjv&p=GEN.1", "eng-kjv:GEN.1");
+  const opened = await openStudy(browser, app.baseURL, PHONE_390, "/ui/study?t=eng-kjv&p=GEN.1", "eng-kjv:GEN.1");
   const { page } = opened;
   await field(page).tap();
   await field(page).fill("„substance of things“");
@@ -447,7 +430,7 @@ test("a quoted query finds the phrase and marks it whole", async ({ browser }) =
 });
 
 test("a hit opens the comparison of its verse, and Back returns to the list", async ({ browser }) => {
-  const opened = await openStudy(browser, baseURL, PHONE_360, "/ui/study?view=search&t=slk-seb&q=viera+z%C3%A1rukou", null);
+  const opened = await openStudy(browser, app.baseURL, PHONE_360, "/ui/study?view=search&t=slk-seb&q=viera+z%C3%A1rukou", null);
   const { page } = opened;
   await expect(results(page)).toHaveAttribute("data-loaded-for", "slk-seb:viera zárukou");
   const row = page.locator(".study-hit-row").filter({ hasText: "Hebrejom 11:1" }).first();
@@ -462,7 +445,7 @@ test("a hit opens the comparison of its verse, and Back returns to the list", as
 });
 
 test("a failed search retries inline", async ({ browser }) => {
-  const opened = await openStudy(browser, baseURL, PHONE_390);
+  const opened = await openStudy(browser, app.baseURL, PHONE_390);
   const { page } = opened;
   let failed = false;
   await page.route("**/bible/search**", async (route) => {
@@ -487,7 +470,7 @@ for (const [name, profile] of [
   ["landscape", PHONE_LANDSCAPE],
 ] as const) {
   test(`search fits a phone: ${name}`, async ({ browser }) => {
-    const opened = await openStudy(browser, baseURL, profile);
+    const opened = await openStudy(browser, app.baseURL, profile);
     const { page } = opened;
     await field(page).tap();
     await assertMinFontSize(field(page), 16);
@@ -507,7 +490,7 @@ for (const [name, profile] of [
 }
 
 test("a tapped row or chapter leaves its reference in the field", async ({ browser }) => {
-  const opened = await openStudy(browser, baseURL, PHONE_390);
+  const opened = await openStudy(browser, app.baseURL, PHONE_390);
   const { page } = opened;
   await field(page).tap();
   await field(page).fill("");
@@ -534,7 +517,7 @@ test("a tapped row or chapter leaves its reference in the field", async ({ brows
 });
 
 test("a reference left behind under the finger goes when the field is left", async ({ browser }) => {
-  const opened = await openStudy(browser, baseURL, PHONE_390);
+  const opened = await openStudy(browser, app.baseURL, PHONE_390);
   const { page } = opened;
   await field(page).tap();
   await field(page).fill("rut 2");
@@ -551,7 +534,7 @@ test("a reference left behind under the finger goes when the field is left", asy
 });
 
 test("a tapped alternative leaves the whole reference, not its book", async ({ browser }) => {
-  const opened = await openStudy(browser, baseURL, PHONE_390);
+  const opened = await openStudy(browser, app.baseURL, PHONE_390);
   const { page } = opened;
   await field(page).tap();
   await field(page).fill("jan 3 16");
@@ -565,7 +548,7 @@ test("a tapped alternative leaves the whole reference, not its book", async ({ b
 });
 
 test("an open from a field left behind keeps its text", async ({ browser }) => {
-  const opened = await openStudy(browser, baseURL, PHONE_390);
+  const opened = await openStudy(browser, app.baseURL, PHONE_390);
   const { page } = opened;
   await field(page).tap();
   await field(page).fill("rut 2");

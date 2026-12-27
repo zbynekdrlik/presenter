@@ -33,31 +33,15 @@
 import { test, expect, type Page } from "@playwright/test";
 import {
   attachConsoleErrorCollector,
-  deriveTestConfig,
   openView,
   PHONE_390,
-  refreshDevData,
   selectPassage,
-  startTestServer,
-  stopServer,
-  type ServerHandle,
+  useTestServer,
 } from "./support";
-
-let serverHandle: ServerHandle | undefined;
-let baseURL: string;
 
 test.describe.configure({ timeout: 180_000 });
 
-test.beforeAll(async ({}, testInfo) => {
-  const config = deriveTestConfig(testInfo);
-  baseURL = config.baseURL;
-  await refreshDevData(config.dbUrl);
-  serverHandle = await startTestServer(config.port, config.dbUrl);
-});
-
-test.afterAll(async () => {
-  await stopServer(serverHandle);
-});
+const app = useTestServer();
 
 const VIEWPORTS = [
   { width: 1280, height: 720 },
@@ -127,7 +111,7 @@ function near(actual: number, expected: number, what: string, tolerance = 1) {
 /** Piesne with the first library, its first song, and its second slide sent to the wall. */
 async function openSongLive(page: Page, viewport: { width: number; height: number }) {
   await page.setViewportSize(viewport);
-  await page.goto(`${baseURL}/ui/operator`);
+  await page.goto(`${app.baseURL}/ui/operator`);
   await page.waitForSelector('body[data-wasm-ready="true"]', { state: "attached" });
   await expect(page.locator("body")).toHaveAttribute("data-shell", "desktop");
   await openView(page, "worship");
@@ -292,7 +276,7 @@ for (const viewport of VIEWPORTS) {
     const errors: string[] = [];
     attachConsoleErrorCollector(page, errors);
     await page.setViewportSize(viewport);
-    await page.goto(`${baseURL}/ui/operator/bible`);
+    await page.goto(`${app.baseURL}/ui/operator/bible`);
     await page.waitForSelector('body[data-wasm-ready="true"]', { state: "attached" });
     await expect(page.locator("body")).toHaveAttribute("data-shell", "desktop");
     const root = page.locator('[data-bible-panel="live"] [data-role="bible-console"]');
@@ -397,7 +381,7 @@ for (const viewport of VIEWPORTS) {
 }
 
 test("the phone keeps its own lists and slides", async ({ browser }) => {
-  const context = await browser.newContext({ ...PHONE_390, baseURL });
+  const context = await browser.newContext({ ...PHONE_390, baseURL: app.baseURL });
   const page = await context.newPage();
   const errors: string[] = [];
   attachConsoleErrorCollector(page, errors);
@@ -434,11 +418,11 @@ test("the phone keeps its own lists and slides", async ({ browser }) => {
 });
 
 test("the phone's prepared Bible card names itself, with no desktop caption", async ({ browser, request }) => {
-  const created = await request.post(new URL("/bible/presentations", baseURL).toString(), {
+  const created = await request.post(new URL("/bible/presentations", app.baseURL).toString(), {
     data: { name: "Príprava na telefóne" },
   });
   const id = (await created.json()).id as string;
-  const context = await browser.newContext({ ...PHONE_390, baseURL });
+  const context = await browser.newContext({ ...PHONE_390, baseURL: app.baseURL });
   const page = await context.newPage();
   const errors: string[] = [];
   attachConsoleErrorCollector(page, errors);
@@ -451,13 +435,13 @@ test("the phone's prepared Bible card names itself, with no desktop caption", as
   await expect(card).toBeVisible();
   await expect(card.locator(".operator__slide-trigger-ref")).toHaveText("Zobraziť");
   await expect(card.locator('[data-role="slide-caption"]')).toBeHidden();
-  await request.delete(new URL(`/bible/presentations/${id}`, baseURL).toString());
+  await request.delete(new URL(`/bible/presentations/${id}`, app.baseURL).toString());
   expect(errors).toEqual([]);
   await context.close();
 });
 
 test("the header search matches the mockup: a small lens, ✕ only over text", async ({ browser }) => {
-  const context = await browser.newContext({ viewport: { width: 1280, height: 720 }, baseURL });
+  const context = await browser.newContext({ viewport: { width: 1280, height: 720 }, baseURL: app.baseURL });
   const page = await context.newPage();
   const errors: string[] = [];
   attachConsoleErrorCollector(page, errors);
@@ -479,7 +463,7 @@ test("the header search matches the mockup: a small lens, ✕ only over text", a
 });
 
 test("search results open under the header and leave the field and ✕ free", async ({ browser }) => {
-  const context = await browser.newContext({ viewport: { width: 1280, height: 720 }, baseURL });
+  const context = await browser.newContext({ viewport: { width: 1280, height: 720 }, baseURL: app.baseURL });
   const page = await context.newPage();
   const errors: string[] = [];
   attachConsoleErrorCollector(page, errors);
@@ -511,7 +495,7 @@ test("search results open under the header and leave the field and ✕ free", as
 });
 
 test("the search field has one ✕: the browser's own clear button stays hidden", async ({ browser }) => {
-  const context = await browser.newContext({ viewport: { width: 1280, height: 720 }, baseURL });
+  const context = await browser.newContext({ viewport: { width: 1280, height: 720 }, baseURL: app.baseURL });
   const page = await context.newPage();
   await page.goto("/ui/operator");
   await page.waitForSelector('body[data-wasm-ready="true"]', { state: "attached" });
@@ -527,7 +511,7 @@ test("the search field has one ✕: the browser's own clear button stays hidden"
 });
 
 test("search results stay under the header while the new-version banner pushes it down", async ({ browser }) => {
-  const context = await browser.newContext({ viewport: { width: 1280, height: 720 }, baseURL });
+  const context = await browser.newContext({ viewport: { width: 1280, height: 720 }, baseURL: app.baseURL });
   const page = await context.newPage();
   let newer = false;
   await page.route("**/healthz", async (route) => {
@@ -562,7 +546,7 @@ test("search results stay under the header while the new-version banner pushes i
 });
 
 test("a library result has no gap where its song name would be", async ({ browser }) => {
-  const context = await browser.newContext({ viewport: { width: 1280, height: 720 }, baseURL });
+  const context = await browser.newContext({ viewport: { width: 1280, height: 720 }, baseURL: app.baseURL });
   const page = await context.newPage();
   await page.goto("/ui/operator");
   await page.waitForSelector('body[data-wasm-ready="true"]', { state: "attached" });

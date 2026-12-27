@@ -50,41 +50,6 @@ note() { printf '%s\n' "$*"; }
 warn() { warnings+=("$*"); }
 fail() { failures+=("$*"); }
 
-# 1) Router feature modules present. A feature module may be a flat file
-#    (`router/<name>.rs`) OR a directory of submodules (`router/<name>/mod.rs`
-#    — e.g. `bible/`, split in #590 the same way `router/integrations/`
-#    already was) — either form satisfies the check.
-#
-# The check itself lives in scripts/dev/feature_router_check.sh (#625) so the
-# gate self-test (tests/ci/feature-router-gate.test.sh) can invoke the EXACT
-# SAME logic this gate runs, instead of a hand-copied duplicate that stays
-# green even if this check regresses to the old flat-file-only assumption.
-set +e
-router_check_out=$(bash "$ROOT_DIR/scripts/dev/feature_router_check.sh" "$ROOT_DIR")
-router_check_rc=$?
-set -e
-if (( router_check_rc != 0 )); then
-  # F5: the checker now reports EVERY missing router (one "MISSING:<name>"
-  # line each), not just the first — walk all of them so a single run
-  # surfaces every gap instead of making the operator re-run the gate to
-  # discover the next one.
-  while IFS= read -r router_line; do
-    [[ "$router_line" == MISSING:* ]] || continue
-    missing_name="${router_line#MISSING:}"
-    fail "Missing feature router: crates/presenter-server/src/router/${missing_name}.rs (or .../${missing_name}/mod.rs)"
-  done <<< "$router_check_out"
-fi
-
-# 2) router.rs should not contain legacy presentation handlers
-if command -v rg >/dev/null 2>&1 && rg -n "(insert_slide_handler|duplicate_slide_handler|delete_slide_handler|reorder_slides_handler|update_slide_content_handler)" crates/presenter-server/src/router.rs >/dev/null; then
-  fail "router.rs still contains legacy presentation handler impls; move to router/presentations.rs"
-fi
-
-# 3) UI pages present (tablet + settings migrated to WASM in presenter-ui)
-for f in crates/presenter-server/src/ui/home.rs; do
-  [[ -f "$f" ]] || fail "Missing UI page: $f"
-done
-
 # 4) No direct playwright show-report usages (policy requires helper script)
 if command -v rg >/dev/null 2>&1 && rg -n "playwright show-report" \
       -g 'scripts/**' -g 'tests/**' -g 'crates/**' -g 'package*.json' \
@@ -94,12 +59,11 @@ if command -v rg >/dev/null 2>&1 && rg -n "playwright show-report" \
   fail "Direct 'playwright show-report' usage found; use scripts/dev/show-playwright-report.sh"
 fi
 
-# 5) No focused/skipped Playwright tests
-# Allow test.skip(true, ...) which is Playwright's conditional skip API (reports as SKIPPED in CI).
-# The skip call may span multiple lines, so exclude any line containing 'test.skip(' since the
-# conditional form always uses test.skip(true, ...). Block .only() and definition-level .skip().
-if command -v rg >/dev/null 2>&1 && rg -n "\\.(only|skip)\\(" tests/e2e --glob '*.spec.ts' | grep -vP 'test\.skip\(' >/dev/null 2>&1; then
-  fail "Found focused/skipped E2E tests ('.only' or '.skip')."
+# 5) No focused or skipped Playwright tests, also not skipped by a condition: a
+# test whose condition never held has never run, and the report stays green
+# (#1142: ten of them). What a test needs, it makes, or it fails without it.
+if command -v rg >/dev/null 2>&1 && rg -n "\\.(only|skip|fixme)\\(" tests/e2e --glob '*.spec.ts'; then
+  fail "Found focused or skipped E2E tests ('.only', '.skip', '.fixme')."
 fi
 
 # 6) No continue-on-error in CI workflows (strict mode)

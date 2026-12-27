@@ -6,35 +6,17 @@
  */
 
 import { test, expect, BrowserContext } from "@playwright/test";
-import {
-  deriveTestConfig,
-  refreshDevData,
-  startTestServer,
-  stopServer,
-  type ServerHandle,
-} from "./support";
-
-let serverHandle: ServerHandle | undefined;
-let baseURL: string;
+import { useTestServer } from "./support";
 
 test.describe.configure({ timeout: 180_000 });
 
-test.beforeAll(async ({}, testInfo) => {
-  const config = deriveTestConfig(testInfo);
-  baseURL = config.baseURL;
-  await refreshDevData(config.dbUrl);
-  serverHandle = await startTestServer(config.port, config.dbUrl);
-});
-
-test.afterAll(async () => {
-  await stopServer(serverHandle);
-});
+const app = useTestServer();
 
 async function openStageDisplay(
   context: BrowserContext,
   layout = "worship-snv",
 ) {
-  await context.request.post(new URL("/stage/layout", baseURL).toString(), {
+  await context.request.post(new URL("/stage/layout", app.baseURL).toString(), {
     data: { code: layout },
   });
   const stagePage = await context.newPage();
@@ -46,7 +28,7 @@ async function openStageDisplay(
     }
   });
 
-  await stagePage.goto(new URL("/stage", baseURL).toString(), {
+  await stagePage.goto(new URL("/stage", app.baseURL).toString(), {
     waitUntil: "domcontentloaded",
   });
   await stagePage.waitForSelector('body[data-wasm-ready="true"]', {
@@ -90,7 +72,7 @@ test.describe("WASM Stage Display", () => {
 
     // Get libraries with full presentation data
     const libsResp = await context.request.get(
-      new URL("/libraries", baseURL).toString(),
+      new URL("/libraries", app.baseURL).toString(),
     );
     const libs = await libsResp.json();
     expect(libs.length).toBeGreaterThan(0);
@@ -100,7 +82,7 @@ test.describe("WASM Stage Display", () => {
 
     // Trigger a slide via API
     const triggerResp = await context.request.post(
-      new URL("/stage/state", baseURL).toString(),
+      new URL("/stage/state", app.baseURL).toString(),
       {
         data: {
           presentationId: pres.id,
@@ -114,7 +96,7 @@ test.describe("WASM Stage Display", () => {
 
     // Verify snapshot is received — check via API (WebSocket may take a moment)
     const snapshotResp = await context.request.get(
-      new URL("/stage/snapshot", baseURL).toString(),
+      new URL("/stage/snapshot", app.baseURL).toString(),
     );
     const snapshot = await snapshotResp.json();
     expect(snapshot.current).toBeTruthy();
@@ -136,7 +118,7 @@ test.describe("WASM Stage Display", () => {
 
     // Switch to timer layout via API
     await context.request.post(
-      new URL("/stage/layout", baseURL).toString(),
+      new URL("/stage/layout", app.baseURL).toString(),
       { data: { code: "timer" } },
     );
 
@@ -147,7 +129,7 @@ test.describe("WASM Stage Display", () => {
 
     // Switch back
     await context.request.post(
-      new URL("/stage/layout", baseURL).toString(),
+      new URL("/stage/layout", app.baseURL).toString(),
       { data: { code: "worship-snv" } },
     );
     await expect(container).toHaveAttribute("data-layout", "worship-snv", {

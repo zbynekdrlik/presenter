@@ -1,0 +1,555 @@
+== the screens are switched on
+TV camera-crew
+    current.group = "Verse 1"
+    current.groupColor = "#2040E0"
+    current.main = "Amazing grace"
+    current.stage = ""
+    current.translation = "Úžasná milosť"
+    currentPosition = 1
+    currentSlideId = "<001 Amazing Grace, slide 1>"
+    generatedAt = <time>
+    libraryName = "Hymns"
+    next.group = "Verse 1"
+    next.groupColor = "#2040E0"
+    next.main = "How sweet\nthe sound"
+    next.stage = ""
+    next.translation = "Aký sladký zvuk"
+    nextSlideId = "<001 Amazing Grace, slide 2>"
+    presentationId = "<001 Amazing Grace>"
+    presentationName = "001 Amazing Grace"
+    songName = "Amazing Grace"
+    songNumber = "001"
+    timers.countdownToStart.secondsRemaining = <running>
+    timers.countdownToStart.state = "idle"
+    timers.countdownToStart.target = <time>
+    timers.countdownToStart.targetLocal = <running>
+    timers.preachTimer.secondsElapsed = <running>
+    timers.preachTimer.state = "idle"
+    totalSlides = 3
+    upcomingGroups[0].name = "Verse 2"
+TV worship-snv
+    current.group = "Verse 1"
+    current.groupColor = "#2040E0"
+    current.main = "Amazing grace"
+    current.stage = ""
+    current.translation = "Úžasná milosť"
+    currentPosition = 1
+    currentSlideId = "<001 Amazing Grace, slide 1>"
+    generatedAt = <time>
+    libraryName = "Hymns"
+    next.group = "Verse 1"
+    next.groupColor = "#2040E0"
+    next.main = "How sweet\nthe sound"
+    next.stage = ""
+    next.translation = "Aký sladký zvuk"
+    nextSlideId = "<001 Amazing Grace, slide 2>"
+    presentationId = "<001 Amazing Grace>"
+    presentationName = "001 Amazing Grace"
+    songName = "Amazing Grace"
+    songNumber = "001"
+    timers.countdownToStart.secondsRemaining = <running>
+    timers.countdownToStart.state = "idle"
+    timers.countdownToStart.target = <time>
+    timers.countdownToStart.targetLocal = <running>
+    timers.preachTimer.secondsElapsed = <running>
+    timers.preachTimer.state = "idle"
+    totalSlides = 3
+    upcomingGroups[0].name = "Verse 2"
+buttons
+    band_name = "Hymns"
+    bible_reference = ""
+    bible_text = ""
+    bible_translation_code = ""
+    bible_translation_name = ""
+    bible_triggered_at = ""
+    broadcast_live = "false"
+    nameplate_1_name = "Ján Hosť"
+    nameplate_1_role = "guest"
+    nameplate_active_id = "-"
+    nameplate_active_name = ""
+    nameplate_active_role = ""
+    nameplate_slot_10_id = ""
+    nameplate_slot_10_name = ""
+    nameplate_slot_10_role = ""
+    nameplate_slot_11_id = ""
+    nameplate_slot_11_name = ""
+    nameplate_slot_11_role = ""
+    nameplate_slot_1_id = "1"
+    nameplate_slot_1_name = "Ján Hosť"
+    nameplate_slot_1_role = "guest"
+    nameplate_slot_2_id = ""
+    nameplate_slot_2_name = ""
+    nameplate_slot_2_role = ""
+    nameplate_slot_3_id = ""
+    nameplate_slot_3_name = ""
+    nameplate_slot_3_role = ""
+    nameplate_slot_4_id = ""
+    nameplate_slot_4_name = ""
+    nameplate_slot_4_role = ""
+    nameplate_slot_5_id = ""
+    nameplate_slot_5_name = ""
+    nameplate_slot_5_role = ""
+    nameplate_slot_6_id = ""
+    nameplate_slot_6_name = ""
+    nameplate_slot_6_role = ""
+    nameplate_slot_7_id = ""
+    nameplate_slot_7_name = ""
+    nameplate_slot_7_role = ""
+    nameplate_slot_8_id = ""
+    nameplate_slot_8_name = ""
+    nameplate_slot_8_role = ""
+    nameplate_slot_9_id = ""
+    nameplate_slot_9_name = ""
+    nameplate_slot_9_role = ""
+    nameplate_song_name = "Amazing Grace"
+    nameplate_song_role = "Hymns"
+    song_name = "Amazing Grace"
+    stage_current_group = "Verse 1"
+    stage_current_main = "Amazing grace"
+    stage_current_slide_id = "<001 Amazing Grace, slide 1>"
+    stage_current_stage = ""
+    stage_current_translation = "Úžasná milosť"
+    stage_layout_code = "worship-snv"
+    stage_layout_description = "Lyrics current/next line with group labels"
+    stage_layout_name = "WORSHIP SNV"
+    stage_next_group = "Verse 1"
+    stage_next_main = "How sweet\nthe sound"
+    stage_next_slide_id = "<001 Amazing Grace, slide 2>"
+    stage_next_stage = ""
+    stage_next_translation = "Aký sladký zvuk"
+    stage_presentation_id = "<001 Amazing Grace>"
+    stage_presentation_name = "001 Amazing Grace"
+    stream_overlays = "-"
+    stream_scene = "-"
+    timer_countdown_remaining_hhmm = <running>
+    timer_countdown_remaining_hms = <running>
+    timer_countdown_remaining_mmss = <running>
+    timer_countdown_remaining_readable = <running>
+    timer_countdown_remaining_seconds = <running>
+    timer_countdown_state = "idle"
+    timer_countdown_target = <time>
+    timer_preach_elapsed_hhmm = <running>
+    timer_preach_elapsed_hms = <running>
+    timer_preach_elapsed_mmss = <running>
+    timer_preach_elapsed_readable = <running>
+    timer_preach_elapsed_seconds = <running>
+    timer_preach_limit_seconds = ""
+    timer_preach_state = "idle"
+buttons, lists
+    layouts[0].code = "worship-snv"
+    layouts[0].name = "WORSHIP SNV"
+    layouts[1].code = "worship-pp"
+    layouts[1].name = "WORSHIP PP"
+    layouts[2].code = "timer"
+    layouts[2].name = "TIMER"
+    layouts[3].code = "preach"
+    layouts[3].name = "PREACH"
+    layouts[4].code = "ndi-fullscreen"
+    layouts[4].name = "NDI FULLSCREEN"
+    layouts[5].code = "bible"
+    layouts[5].name = "BIBLE"
+    layouts[6].code = "fulltext"
+    layouts[6].name = "FULL TEXT"
+    layouts[7].code = "api"
+    layouts[7].name = "API"
+    layouts[8].code = "api-ambient"
+    layouts[8].name = "API + CG VIDEO"
+    presets[0].active = true
+    presets[0].name = "Predvolený"
+    stream[0].name = "Stream"
+    stream[0].scenes[0].kind = "base"
+    stream[0].scenes[0].name = "Lyrics"
+    stream[0].scenes[1].kind = "base"
+    stream[0].scenes[1].name = "Welcome"
+    stream[0].scenes[2].kind = "overlay"
+    stream[0].scenes[2].name = "Verse"
+    stream[0].slug = "stream"
+    stream[1].name = "Timer overlay"
+    stream[1].scenes[0].kind = "base"
+    stream[1].scenes[0].name = "Timer"
+    stream[1].slug = "timer"
+    type = "catalog"
+buttons, nameplates
+    output = "stream"
+    plates[0].id = 1
+    plates[0].name = "Ján Hosť"
+    plates[0].role = "guest"
+    type = "nameplates"
+stream stream
+    config_revision = 3
+    output = "stream"
+stream stream, nameplate
+    output = "stream"
+stream stream, scenes
+    scenes[0].id = 2
+    scenes[0].kind = "base"
+    scenes[0].name = "Lyrics"
+    scenes[0].position = 0
+    scenes[1].id = 3
+    scenes[1].kind = "base"
+    scenes[1].name = "Welcome"
+    scenes[1].position = 1
+    scenes[2].id = 4
+    scenes[2].kind = "overlay"
+    scenes[2].name = "Verse"
+    scenes[2].position = 0
+timers
+    countdownToStart.secondsRemaining = <running>
+    countdownToStart.state = "idle"
+    countdownToStart.target = <time>
+    countdownToStart.targetLocal = <running>
+    preachTimer.secondsElapsed = <running>
+    preachTimer.state = "idle"
+wall timer
+    clip := "<running>"
+
+== a slide
+> button stage.set {"currentSlideId":"<001 Amazing Grace, slide 1>","presentationId":"<001 Amazing Grace>"}
+buttons
+    stage_layout_code = "camera-crew", then "worship-snv"
+    stage_layout_description = "Group-focused director / camera-crew monitor", then "Lyrics current/next line with group labels"
+    stage_layout_name = "CAMERA CREW", then "WORSHIP SNV"
+message to the button: ack {"command":"stage.set","type":"ack"}
+wall band-name
+    clip := "Hymns"
+wall main
+    a := "Amazing grace"
+    start a
+wall song-name
+    clip := "Amazing Grace"
+wall translate
+    a := "Úžasná milosť"
+    start a
+
+== a layout
+> button stage.layout {"code":"timer"}
+TV timer
+    current.group = "Verse 1"
+    current.groupColor = "#2040E0"
+    current.main = "Amazing grace"
+    current.stage = ""
+    current.translation = "Úžasná milosť"
+    currentPosition = 1
+    currentSlideId = "<001 Amazing Grace, slide 1>"
+    generatedAt = <time>
+    libraryName = "Hymns"
+    next.group = "Verse 1"
+    next.groupColor = "#2040E0"
+    next.main = "How sweet\nthe sound"
+    next.stage = ""
+    next.translation = "Aký sladký zvuk"
+    nextSlideId = "<001 Amazing Grace, slide 2>"
+    presentationId = "<001 Amazing Grace>"
+    presentationName = "001 Amazing Grace"
+    songName = "Amazing Grace"
+    songNumber = "001"
+    timers.countdownToStart.secondsRemaining = <running>
+    timers.countdownToStart.state = "idle"
+    timers.countdownToStart.target = <time>
+    timers.countdownToStart.targetLocal = <running>
+    timers.preachTimer.secondsElapsed = <running>
+    timers.preachTimer.state = "idle"
+    totalSlides = 3
+    upcomingGroups[0].name = "Verse 2"
+buttons
+    stage_layout_code = "timer", then "camera-crew", then "timer"
+    stage_layout_description = "Countdown emphasis for service start cues", then "Group-focused director / camera-crew monitor", then "Countdown emphasis for service start cues"
+    stage_layout_name = "TIMER", then "CAMERA CREW", then "TIMER"
+stage layout
+    code = "timer"
+message to the button: ack {"command":"stage.layout","type":"ack"}
+
+== the broadcast on
+> button broadcast.set_live {"enabled":true}
+broadcast live
+    enabled = true
+buttons
+    broadcast_live = "true"
+message to the button: ack {"command":"broadcast.set_live","type":"ack"}
+
+== the broadcast off
+> button broadcast.set_live {"enabled":false}
+broadcast live
+    enabled = false
+buttons
+    broadcast_live = "false"
+message to the button: ack {"command":"broadcast.set_live","type":"ack"}
+
+== a verse
+> button bible.trigger {"book":"Nehemiah","chapter":4,"translation":"eng-kjv","verseStart":1}
+bible wall
+    wall.changedAt = <running>
+    wall.now = <running>
+    wall.serverId = "<id 1>"
+buttons
+    bible_reference = "Nehemiah 4:1", then "Nehemiah 4:1 (KJV)"
+    bible_text = "1. The people had a mind to work 1."
+    bible_translation_code = "eng-kjv", then "KJV"
+    bible_translation_name = "ENG-KJV", then "KJV"
+    bible_triggered_at = <time>
+verse
+    mainReference = "Nehemiah 4:1 (KJV)"
+    mainText = "1. The people had a mind to work 1."
+    secondaryReference = ""
+    secondaryText = ""
+    triggeredAt = <time>
+verse, old form
+    passage.reference.book = "Nehemiah"
+    passage.reference.chapter = 4
+    passage.reference.verseEnd = 1
+    passage.reference.verseStart = 1
+    passage.text = "1. The people had a mind to work 1."
+    passage.translation.code = "eng-kjv"
+    passage.translation.language = "test"
+    passage.translation.name = "ENG-KJV"
+    passage.translation.showInDashboard = true
+    triggeredAt = <time>
+message to the button: ack {"command":"bible.trigger","type":"ack"}
+wall bible
+    a := "1. The people had a mind to work 1."
+    start a
+wall bible-clear
+    opacity of clip: 0.0
+wall bible-reference
+    a := "Nehemiah 4:1 (KJV)"
+    start a
+wall bible-translate
+    a := ""
+    start a
+wall bible-translate-reference
+    a := ""
+    start a
+
+== no verse
+> button bible.clear
+buttons
+    bible_reference = ""
+    bible_text = ""
+    bible_translation_code = ""
+    bible_translation_name = ""
+    bible_triggered_at = ""
+verse
+    mainReference = (empty)
+    mainText = (empty)
+    secondaryReference = (empty)
+    secondaryText = (empty)
+    triggeredAt = (empty)
+verse, old form
+    passage.reference.book = (empty)
+    passage.reference.chapter = (empty)
+    passage.reference.verseEnd = (empty)
+    passage.reference.verseStart = (empty)
+    passage.text = (empty)
+    passage.translation.code = (empty)
+    passage.translation.language = (empty)
+    passage.translation.name = (empty)
+    passage.translation.showInDashboard = (empty)
+    triggeredAt = (empty)
+message to the button: ack {"command":"bible.clear","type":"ack"}
+message to the screens: bible_cleared
+wall bible
+    opacity of a: 0.0
+    opacity of b: 0.0
+wall bible-clear
+    opacity of clip: 1.0
+wall bible-reference
+    opacity of a: 0.0
+    opacity of b: 0.0
+wall bible-translate
+    opacity of a: 0.0
+    opacity of b: 0.0
+wall bible-translate-reference
+    opacity of a: 0.0
+    opacity of b: 0.0
+
+== the page makes a preset
+> POST /stream/api/presets {"name":"Christmas"}
+< 200
+buttons, lists
+    presets[1].active = false
+    presets[1].name = "Christmas"
+message to the screens: stream_presets_changed active_preset_id 1
+
+== a scene
+> button stream_scene_set {"scene":"Lyrics"}
+buttons
+    stream_scene = "Lyrics"
+stream stream
+    active_scene_id = 2
+message to the button: ack {"command":"stream_scene_set","type":"ack"}
+
+== an overlay
+> button stream_overlay_on {"scene":"Verse"}
+buttons
+    stream_overlays = "Verse"
+stream stream
+    active_overlay_ids[0] = 4
+message to the button: ack {"command":"stream_overlay_on","type":"ack"}
+
+== the overlay the other way
+> button stream_overlay_toggle {"scene":"verse"}
+buttons
+    stream_overlays = "-"
+stream stream
+    active_overlay_ids[0] = (empty)
+message to the button: ack {"command":"stream_overlay_toggle","type":"ack"}
+
+== the overlay on again
+> button stream_overlay_toggle {"scene":"Verse"}
+buttons
+    stream_overlays = "Verse"
+stream stream
+    active_overlay_ids[0] = 4
+message to the button: ack {"command":"stream_overlay_toggle","type":"ack"}
+
+== the overlay off
+> button stream_overlay_off {"scene":"Verse"}
+buttons
+    stream_overlays = "-"
+stream stream
+    active_overlay_ids[0] = (empty)
+message to the button: ack {"command":"stream_overlay_off","type":"ack"}
+
+== no scene
+> button stream_scene_clear {}
+buttons
+    stream_scene = "-"
+stream stream
+    active_scene_id = (empty)
+message to the button: ack {"command":"stream_scene_clear","type":"ack"}
+
+== a scene nobody knows
+> button stream_scene_set {"scene":"Nothing"}
+message to the button: error {"message":"unknown stream scene \"Nothing\" in output \"stream\"","type":"error"}
+
+== the name of the guest
+> button stream_nameplate_show {"name":"Ján Hosť"}
+buttons
+    nameplate_active_id = "1"
+    nameplate_active_name = "Ján Hosť"
+    nameplate_active_role = "guest"
+stream stream, nameplate
+    active.nameplateId = 1
+    active.primary = "Ján Hosť"
+    active.secondary = "guest"
+    active.seq = 0
+    active.source = "person"
+message to the button: ack {"command":"stream_nameplate_show","type":"ack"}
+
+== the name of the song
+> button stream_nameplate_song {}
+buttons
+    nameplate_active_id = "song"
+    nameplate_active_name = "Amazing Grace"
+    nameplate_active_role = "Hymns"
+stream stream, nameplate
+    active.nameplateId = (empty)
+    active.primary = "Amazing Grace"
+    active.secondary = "Hymns"
+    active.seq = 1
+    active.source = "song"
+message to the button: ack {"command":"stream_nameplate_song","type":"ack"}
+
+== no name
+> button stream_nameplate_hide {}
+buttons
+    nameplate_active_id = "-"
+    nameplate_active_name = ""
+    nameplate_active_role = ""
+stream stream, nameplate
+    active.primary = (empty)
+    active.secondary = (empty)
+    active.seq = (empty)
+    active.source = (empty)
+message to the button: ack {"command":"stream_nameplate_hide","type":"ack"}
+
+== the first name of the list
+> button stream_nameplate_slot {"slot":1}
+buttons
+    nameplate_active_id = "1"
+    nameplate_active_name = "Ján Hosť"
+    nameplate_active_role = "guest"
+stream stream, nameplate
+    active.nameplateId = 1
+    active.primary = "Ján Hosť"
+    active.secondary = "guest"
+    active.seq = 3
+    active.source = "person"
+message to the button: ack {"command":"stream_nameplate_slot","type":"ack"}
+
+== the first name once more
+> button stream_nameplate_slot {"slot":1}
+buttons
+    nameplate_active_id = "-"
+    nameplate_active_name = ""
+    nameplate_active_role = ""
+stream stream, nameplate
+    active.nameplateId = (empty)
+    active.primary = (empty)
+    active.secondary = (empty)
+    active.seq = (empty)
+    active.source = (empty)
+message to the button: ack {"command":"stream_nameplate_slot","type":"ack"}
+
+== a name the other way
+> button stream_nameplate_toggle {"id":1}
+buttons
+    nameplate_active_id = "1"
+    nameplate_active_name = "Ján Hosť"
+    nameplate_active_role = "guest"
+stream stream, nameplate
+    active.nameplateId = 1
+    active.primary = "Ján Hosť"
+    active.secondary = "guest"
+    active.seq = 5
+    active.source = "person"
+message to the button: ack {"command":"stream_nameplate_toggle","type":"ack"}
+
+== all graphics off
+> button stream_clear {}
+message to the button: ack {"command":"stream_clear","type":"ack"}
+
+== a preset
+> button stream_preset_switch {"preset":"Christmas"}
+buttons, lists
+    presets[0].active = false
+    presets[1].active = true
+    stream[0].scenes[0].kind = (empty)
+    stream[0].scenes[0].name = (empty)
+    stream[0].scenes[1].kind = (empty)
+    stream[0].scenes[1].name = (empty)
+    stream[0].scenes[2].kind = (empty)
+    stream[0].scenes[2].name = (empty)
+    stream[1].scenes[0].kind = (empty)
+    stream[1].scenes[0].name = (empty)
+stream stream
+    config_revision = 4
+stream timer
+    config_revision = 1
+    output = "timer"
+message to the button: ack {"command":"stream_preset_switch","type":"ack"}
+message to the screens: stream_config_changed config_revision 4, output "stream"
+message to the screens: stream_config_changed config_revision 1, output "timer"
+message to the screens: stream_presets_changed active_preset_id 2
+the stream page loads again
+stream stream, scenes
+    scenes[0].id = (empty)
+    scenes[0].kind = (empty)
+    scenes[0].name = (empty)
+    scenes[0].position = (empty)
+    scenes[1].id = (empty)
+    scenes[1].kind = (empty)
+    scenes[1].name = (empty)
+    scenes[1].position = (empty)
+    scenes[2].id = (empty)
+    scenes[2].kind = (empty)
+    scenes[2].name = (empty)
+    scenes[2].position = (empty)
+
+== a preset nobody knows
+> button stream_preset_switch {"preset":"Nothing"}
+message to the button: error {"message":"stream preset not found: Nothing","type":"error"}
+
+== a command nobody knows
+> button explode
+message to the button: error {"message":"unknown command: explode","type":"error"}

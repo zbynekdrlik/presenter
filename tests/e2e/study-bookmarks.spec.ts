@@ -12,12 +12,8 @@ import { test, expect, type BrowserContextOptions, type Locator, type Page } fro
 import {
   assertMinTapTarget,
   assertNoHorizontalOverflow,
-  deriveTestConfig,
   PHONE_390,
-  refreshDevData,
-  startTestServer,
-  stopServer,
-  type ServerHandle,
+  useTestServer,
 } from "./support";
 import {
   chapter as chapterView,
@@ -33,20 +29,7 @@ import {
 
 test.describe.configure({ timeout: 180_000 });
 
-let serverHandle: ServerHandle | undefined;
-let baseURL = "";
-
-test.beforeAll(async ({}, testInfo) => {
-  const cfg = deriveTestConfig(testInfo);
-  baseURL = cfg.baseURL;
-  await refreshDevData(cfg.dbUrl);
-  serverHandle = await startTestServer(cfg.port, cfg.dbUrl, cfg.oscPort);
-});
-
-test.afterAll(async () => {
-  await stopServer(serverHandle);
-  serverHandle = undefined;
-});
+const app = useTestServer();
 
 /** A desktop wide enough to dock the sheet as the side pane, tall enough for every row. */
 const DESKTOP: BrowserContextOptions = { viewport: { width: 1280, height: 900 } };
@@ -148,7 +131,7 @@ async function verseTexts(page: Page): Promise<(at: number) => string> {
 }
 
 async function open(browser: import("@playwright/test").Browser, profile: BrowserContextOptions): Promise<OpenedStudy> {
-  const opened = await openStudy(browser, baseURL, profile);
+  const opened = await openStudy(browser, app.baseURL, profile);
   await emptyList(opened.page);
   return opened;
 }

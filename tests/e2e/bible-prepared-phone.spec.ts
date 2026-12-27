@@ -10,35 +10,18 @@
 import { test, expect, type Browser, type CDPSession, type Page } from "@playwright/test";
 import {
   attachConsoleErrorCollector,
-  deriveTestConfig,
   PHONE_390,
-  refreshDevData,
-  startTestServer,
-  stopServer,
-  type ServerHandle,
+  useTestServer,
 } from "./support";
 
 test.describe.configure({ timeout: 180_000 });
 
-let serverHandle: ServerHandle | undefined;
-let baseURL = "";
-
-test.beforeAll(async ({}, testInfo) => {
-  const cfg = deriveTestConfig(testInfo);
-  baseURL = cfg.baseURL;
-  await refreshDevData(cfg.dbUrl);
-  serverHandle = await startTestServer(cfg.port, cfg.dbUrl, cfg.oscPort);
-});
-
-test.afterAll(async () => {
-  await stopServer(serverHandle);
-  serverHandle = undefined;
-});
+const app = useTestServer();
 
 const role = (page: Page, name: string) => page.locator(`[data-role="${name}"]`);
 
 const json = async <T>(path: string, method = "GET", body?: unknown): Promise<T> => {
-  const response = await fetch(`${baseURL}${path}`, {
+  const response = await fetch(`${app.baseURL}${path}`, {
     method,
     headers: body === undefined ? {} : { "content-type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
@@ -54,7 +37,7 @@ const json = async <T>(path: string, method = "GET", body?: unknown): Promise<T>
  */
 async function snvLikeData(): Promise<string> {
   // SNV's limit: one slide per verse, a verse over it in parts (#1026).
-  const prefs = await fetch(`${baseURL}/bible/preferences`, {
+  const prefs = await fetch(`${app.baseURL}/bible/preferences`, {
     method: "PUT",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ mainTranslation: "slk-seb", characterLimit: 150 }),
@@ -85,7 +68,7 @@ async function snvLikeData(): Promise<string> {
 }
 
 async function openPhoneOperator(browser: Browser) {
-  const context = await browser.newContext({ ...PHONE_390, baseURL });
+  const context = await browser.newContext({ ...PHONE_390, baseURL: app.baseURL });
   const page = await context.newPage();
   const errors: string[] = [];
   attachConsoleErrorCollector(page, errors);
@@ -132,7 +115,7 @@ test("opening a sermon on a phone brings its slides on screen", async ({ browser
   await expect(role(page, "sermon-slide-card").first()).toBeInViewport();
   expect(errors).toEqual([]);
   await context.close();
-  expect((await fetch(`${baseURL}/bible/sermons/${id}`, { method: "DELETE" })).status).toBe(204);
+  expect((await fetch(`${app.baseURL}/bible/sermons/${id}`, { method: "DELETE" })).status).toBe(204);
 });
 
 test("a finger on a sermon's slides scrolls the page both ways and the page still answers", async ({
@@ -197,9 +180,8 @@ test("a finger on a sermon's slides scrolls the page both ways and the page stil
 
   expect(errors).toEqual([]);
   await context.close();
-  expect((await fetch(`${baseURL}/bible/sermons/${id}`, { method: "DELETE" })).status).toBe(204);
+  expect((await fetch(`${app.baseURL}/bible/sermons/${id}`, { method: "DELETE" })).status).toBe(204);
 });
-
 
 /** A plain presentation of eight long slides. */
 async function longPresentation(name: string): Promise<string> {
@@ -273,7 +255,7 @@ test("the open never moves the page once the operator left Pripravené, nor on a
   await context.close();
 
   // A desktop: the panel never scrolls, the slide column keeps its own place.
-  const desktop = await browser.newContext({ viewport: { width: 1280, height: 800 }, baseURL });
+  const desktop = await browser.newContext({ viewport: { width: 1280, height: 800 }, baseURL: app.baseURL });
   const wide = await desktop.newPage();
   const wideErrors: string[] = [];
   attachConsoleErrorCollector(wide, wideErrors);

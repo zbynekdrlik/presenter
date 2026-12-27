@@ -75,6 +75,26 @@ impl ServerConfig {
             startup_mode: StartupMode::from_env(),
         })
     }
+
+    /// The service on this database, with nothing else set.
+    #[cfg(test)]
+    pub(crate) fn for_tests(database_url: impl Into<String>) -> Self {
+        Self {
+            http: HttpConfig { port: 0 },
+            database: DatabaseConfig {
+                url: database_url.into(),
+            },
+            companion: CompanionConfig::default(),
+            osc: OscConfig::default(),
+            stage: StageConfig {
+                heartbeat: StageHeartbeatConfig::default_values(),
+            },
+            android: AndroidConfig::default(),
+            network: NetworkConfig::default(),
+            sync: SyncConfig::default(),
+            startup_mode: StartupMode::default(),
+        }
+    }
 }
 
 impl HttpConfig {

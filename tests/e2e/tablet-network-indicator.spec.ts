@@ -1,28 +1,9 @@
 import { test, expect } from "@playwright/test";
-import {
-  deriveTestConfig,
-  refreshDevData,
-  startTestServer,
-  stopServer,
-  type ServerHandle,
-} from "./support";
+import { useTestServer } from "./support";
 
 test.describe.configure({ timeout: 180_000 });
 
-let serverHandle: ServerHandle | undefined;
-let baseURL: string;
-
-test.beforeAll(async ({}, testInfo) => {
-  const config = deriveTestConfig(testInfo);
-  baseURL = config.baseURL;
-  await refreshDevData(config.dbUrl);
-  serverHandle = await startTestServer(config.port, config.dbUrl, config.oscPort);
-});
-
-test.afterAll(async () => {
-  await stopServer(serverHandle);
-  serverHandle = undefined;
-});
+const app = useTestServer();
 
 test("tablet network indicator renders LAN for direct fetch", async ({
   page,
@@ -38,13 +19,13 @@ test("tablet network indicator renders LAN for direct fetch", async ({
   // Wait for server readiness
   await expect(async () => {
     const response = await request.get(
-      new URL("/healthz", baseURL).toString(),
+      new URL("/healthz", app.baseURL).toString(),
       { timeout: 120_000 },
     );
     expect(response.ok()).toBeTruthy();
   }).toPass({ timeout: 180_000 });
 
-  await page.goto(new URL("/ui/tablet", baseURL).toString());
+  await page.goto(new URL("/ui/tablet", app.baseURL).toString());
   await page.waitForSelector('body[data-wasm-ready="true"]', {
     timeout: 30_000,
   });
@@ -69,7 +50,7 @@ test("tablet network indicator renders LAN for direct fetch", async ({
 
   // #1121: the running server's version and channel, as on every other page.
   const health = (await (
-    await request.get(new URL("/healthz", baseURL).toString())
+    await request.get(new URL("/healthz", app.baseURL).toString())
   ).json()) as { version: string; channel: string };
   const suffix = health.channel === "release" ? "" : ` (${health.channel})`;
   await expect(popover.locator("dd").first()).toHaveText(

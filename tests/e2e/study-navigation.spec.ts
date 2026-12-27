@@ -8,15 +8,11 @@ import { test, expect, type Locator, type Page } from "@playwright/test";
 import {
   assertMinTapTarget,
   assertNoHorizontalOverflow,
-  deriveTestConfig,
   PHONE_360,
   PHONE_390,
   PHONE_LANDSCAPE,
-  refreshDevData,
-  startTestServer,
-  stopServer,
   touchDrag,
-  type ServerHandle,
+  useTestServer,
 } from "./support";
 import {
   chapter,
@@ -34,20 +30,7 @@ import {
 
 test.describe.configure({ timeout: 180_000 });
 
-let serverHandle: ServerHandle | undefined;
-let baseURL = "";
-
-test.beforeAll(async ({}, testInfo) => {
-  const cfg = deriveTestConfig(testInfo);
-  baseURL = cfg.baseURL;
-  await refreshDevData(cfg.dbUrl);
-  serverHandle = await startTestServer(cfg.port, cfg.dbUrl, cfg.oscPort);
-});
-
-test.afterAll(async () => {
-  await stopServer(serverHandle);
-  serverHandle = undefined;
-});
+const app = useTestServer();
 
 const menuSheet = (page: Page) => page.locator('[data-role="study-menu-sheet"]');
 
@@ -105,7 +88,7 @@ async function centre(page: Page, selector: string): Promise<{ x: number; y: num
 }
 
 test("one swipe turns the chapter, either way", async ({ browser }) => {
-  const opened = await openStudy(browser, baseURL, PHONE_390);
+  const opened = await openStudy(browser, app.baseURL, PHONE_390);
   const { page } = opened;
   await drag(page, -120, 0);
   await expectChapter(page, "slk-seb:HEB.12");
@@ -115,7 +98,7 @@ test("one swipe turns the chapter, either way", async ({ browser }) => {
 });
 
 test("a short or steep drag turns nothing", async ({ browser }) => {
-  const opened = await openStudy(browser, baseURL, PHONE_390);
+  const opened = await openStudy(browser, app.baseURL, PHONE_390);
   const { page } = opened;
   const scroll = page.locator('[data-role="study-scroll"]');
   await drag(page, -40, 0);
@@ -128,7 +111,7 @@ test("a short or steep drag turns nothing", async ({ browser }) => {
 });
 
 test("verse numbers select, extend, and Back clears", async ({ browser }) => {
-  const opened = await openStudy(browser, baseURL, PHONE_390);
+  const opened = await openStudy(browser, app.baseURL, PHONE_390);
   const { page } = opened;
   await openVerseSheet(page, 1);
   await expect(verse(page, 1)).toHaveAttribute("data-selected", "true");
@@ -149,7 +132,7 @@ test("verse numbers select, extend, and Back clears", async ({ browser }) => {
 });
 
 test("the sheet's ✕ closes it and only its own verse deselects", async ({ browser }) => {
-  const opened = await openStudy(browser, baseURL, PHONE_390);
+  const opened = await openStudy(browser, app.baseURL, PHONE_390);
   const { page } = opened;
   await openVerseSheet(page, 2);
   await actions(page).locator('[data-role="study-sheet-close"]').tap();
@@ -162,7 +145,7 @@ test("the sheet's ✕ closes it and only its own verse deselects", async ({ brow
 });
 
 test("the sheet offers only what works today", async ({ browser }) => {
-  const opened = await openStudy(browser, baseURL, PHONE_390);
+  const opened = await openStudy(browser, app.baseURL, PHONE_390);
   const { page } = opened;
   await openVerseSheet(page, 1);
   // #936: the range row's − / + sit above the actions; the actions are the list.
@@ -181,7 +164,7 @@ test("the sheet offers only what works today", async ({ browser }) => {
 });
 
 test("Kopírovať copies the text with its reference over plain http", async ({ browser }) => {
-  const opened = await openStudy(browser, baseURL, PHONE_390);
+  const opened = await openStudy(browser, app.baseURL, PHONE_390);
   const { page } = opened;
   // The LAN page has no navigator.clipboard: the copy is execCommand's.
   await page.evaluate(() => {
@@ -212,7 +195,7 @@ test("Kopírovať copies the text with its reference over plain http", async ({ 
 });
 
 test("◀ ▶ step through the history; ▶ ends at the newest place", async ({ browser }) => {
-  const opened = await openStudy(browser, baseURL, PHONE_390);
+  const opened = await openStudy(browser, app.baseURL, PHONE_390);
   const { page } = opened;
   await expect(await back(page)).toHaveAttribute("aria-disabled", "true");
   await expect(await forward(page)).toBeDisabled();
@@ -233,7 +216,7 @@ test("◀ ▶ step through the history; ▶ ends at the newest place", async ({ 
 });
 
 test("Back returns to the place the reader had scrolled to", async ({ browser }) => {
-  const opened = await openStudy(browser, baseURL, PHONE_390);
+  const opened = await openStudy(browser, app.baseURL, PHONE_390);
   const { page } = opened;
   const scroll = page.locator('[data-role="study-scroll"]');
   await scroll.evaluate((el) => (el.scrollTop = 900));
@@ -247,7 +230,7 @@ test("Back returns to the place the reader had scrolled to", async ({ browser })
 });
 
 test("a closed sheet lights no ▶ and a chapter step leaves no sheet behind", async ({ browser }) => {
-  const opened = await openStudy(browser, baseURL, PHONE_390);
+  const opened = await openStudy(browser, app.baseURL, PHONE_390);
   const { page } = opened;
   await openVerseSheet(page, 1);
   await page.goBack();
@@ -274,7 +257,7 @@ test("a closed sheet lights no ▶ and a chapter step leaves no sheet behind", a
 });
 
 test("Back with no stored offset goes to the place's verse", async ({ browser }) => {
-  const opened = await openStudy(browser, baseURL, PHONE_390);
+  const opened = await openStudy(browser, app.baseURL, PHONE_390);
   const { page } = opened;
   await field(page).tap();
   await field(page).fill("zid 12 20");
@@ -299,7 +282,7 @@ test("Back with no stored offset goes to the place's verse", async ({ browser })
 });
 
 test("a reload keeps the place in the chapter", async ({ browser }) => {
-  const opened = await openStudy(browser, baseURL, PHONE_390);
+  const opened = await openStudy(browser, app.baseURL, PHONE_390);
   const { page } = opened;
   await scrollToVerse(page, 25);
   await page.waitForFunction(() =>
@@ -312,7 +295,7 @@ test("a reload keeps the place in the chapter", async ({ browser }) => {
 });
 
 test("a reopen keeps the place even when the last URL had a verse", async ({ browser }) => {
-  const opened = await openStudy(browser, baseURL, PHONE_390, "/ui/study?t=slk-seb&p=HEB.11&v=1");
+  const opened = await openStudy(browser, app.baseURL, PHONE_390, "/ui/study?t=slk-seb&p=HEB.11&v=1");
   const { page } = opened;
   await scrollToVerse(page, 25);
   await page.waitForFunction(() =>
@@ -325,7 +308,7 @@ test("a reopen keeps the place even when the last URL had a verse", async ({ bro
 });
 
 test("a link's verse wins over the verse saved for its chapter", async ({ browser }) => {
-  const opened = await openStudy(browser, baseURL, PHONE_390);
+  const opened = await openStudy(browser, app.baseURL, PHONE_390);
   const { page } = opened;
   await scrollToVerse(page, 25);
   await page.waitForFunction(() =>
@@ -340,7 +323,7 @@ test("a link's verse wins over the verse saved for its chapter", async ({ browse
 test("coming back through a link starts a new list: ◀ and ✕ never leave the page", async ({
   browser,
 }) => {
-  const opened = await openStudy(browser, baseURL, PHONE_390);
+  const opened = await openStudy(browser, app.baseURL, PHONE_390);
   const { page } = opened;
   await page.locator('[data-role="study-next-chapter"]').tap();
   await expectChapter(page, "slk-seb:HEB.12");
@@ -377,7 +360,7 @@ test("coming back through a link starts a new list: ◀ and ✕ never leave the 
 });
 
 test("a sheet that came with the URL closes in place, without its verse", async ({ browser }) => {
-  const opened = await openStudy(browser, baseURL, PHONE_390, "/ui/study?t=slk-seb&p=HEB.11&v=2&s=akcie");
+  const opened = await openStudy(browser, app.baseURL, PHONE_390, "/ui/study?t=slk-seb&p=HEB.11&v=2&s=akcie");
   const { page } = opened;
   await expect(actions(page)).toBeVisible();
   await actions(page).locator('[data-role="study-sheet-close"]').tap();
@@ -393,7 +376,7 @@ test("a sheet that came with the URL closes in place, without its verse", async 
 });
 
 test("Celá história lists the places and a row goes there", async ({ browser }) => {
-  const opened = await openStudy(browser, baseURL, PHONE_390);
+  const opened = await openStudy(browser, app.baseURL, PHONE_390);
   const { page } = opened;
   await page.locator('[data-role="study-next-chapter"]').tap();
   await expectChapter(page, "slk-seb:HEB.12");
@@ -417,7 +400,7 @@ test("Celá história lists the places and a row goes there", async ({ browser }
 });
 
 test("a tap on Späť never opens the list", async ({ browser }) => {
-  const opened = await openStudy(browser, baseURL, PHONE_390);
+  const opened = await openStudy(browser, app.baseURL, PHONE_390);
   const { page } = opened;
   await page.locator('[data-role="study-next-chapter"]').tap();
   await expectChapter(page, "slk-seb:HEB.12");
@@ -428,7 +411,7 @@ test("a tap on Späť never opens the list", async ({ browser }) => {
 });
 
 test("the backdrop closes a list", async ({ browser }) => {
-  const opened = await openStudy(browser, baseURL, PHONE_390);
+  const opened = await openStudy(browser, app.baseURL, PHONE_390);
   const { page } = opened;
   await openMenu(page);
   await page.locator('[data-role="study-backdrop"]').tap({ position: { x: 100, y: 100 } });
@@ -438,7 +421,7 @@ test("the backdrop closes a list", async ({ browser }) => {
 });
 
 test("a reload and a reopen come back to the last position", async ({ browser }) => {
-  const opened = await openStudy(browser, baseURL, PHONE_390);
+  const opened = await openStudy(browser, app.baseURL, PHONE_390);
   const { page } = opened;
   await favourite(page, "eng-kjv").tap();
   await expectChapter(page, "eng-kjv:HEB.11");
@@ -464,7 +447,7 @@ test("a reload and a reopen come back to the last position", async ({ browser })
 });
 
 test("the text size has 3 steps and stays on this device", async ({ browser }) => {
-  const opened = await openStudy(browser, baseURL, PHONE_390);
+  const opened = await openStudy(browser, app.baseURL, PHONE_390);
   const { page } = opened;
   const text = page.locator(".study-verse__text").first();
   const size = () => text.evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
@@ -492,7 +475,7 @@ test("the text size has 3 steps and stays on this device", async ({ browser }) =
 });
 
 test("a long press on a chip changes that slot, a tap does not", async ({ browser }) => {
-  const opened = await openStudy(browser, baseURL, PHONE_390);
+  const opened = await openStudy(browser, app.baseURL, PHONE_390);
   const { page } = opened;
   const sheet = page.locator('[data-role="study-fav-sheet"]');
   const { x, y } = await centre(page, '[data-role="study-fav"][data-translation="slk-sevp"]');
@@ -526,7 +509,7 @@ for (const [name, profile] of [
   ["landscape", PHONE_LANDSCAPE],
 ] as const) {
   test(`every sheet fits a phone: ${name}`, async ({ browser }) => {
-    const opened = await openStudy(browser, baseURL, profile);
+    const opened = await openStudy(browser, app.baseURL, profile);
     const { page } = opened;
     await openVerseSheet(page, 1);
     await expect(actions(page)).toBeVisible();
@@ -544,7 +527,7 @@ for (const [name, profile] of [
 }
 
 test("a highlight on a closed sheet's step makes it no second row", async ({ browser }) => {
-  const opened = await openStudy(browser, baseURL, PHONE_390);
+  const opened = await openStudy(browser, app.baseURL, PHONE_390);
   const { page } = opened;
   await openVerseSheet(page, 1);
   await dragAboveSheet(page, -120);
@@ -564,7 +547,7 @@ test("a highlight on a closed sheet's step makes it no second row", async ({ bro
 });
 
 test("a list that starts on a sheet keeps a row for its place", async ({ browser }) => {
-  const opened = await openStudy(browser, baseURL, PHONE_390, "/ui/study?t=slk-seb&p=HEB.11&v=3&s=akcie");
+  const opened = await openStudy(browser, app.baseURL, PHONE_390, "/ui/study?t=slk-seb&p=HEB.11&v=3&s=akcie");
   const { page } = opened;
   await expect(actions(page)).toBeVisible();
   await dragAboveSheet(page, -120);

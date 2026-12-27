@@ -5,37 +5,21 @@
  */
 import { test, expect, type Page } from "@playwright/test";
 import {
-  deriveTestConfig,
   PHONE_390,
-  refreshDevData,
-  startTestServer,
-  stopServer,
-  type ServerHandle,
+  useTestServer,
 } from "./support";
 import { expectChapter, finish, openStudy, verse } from "./study-support";
 
 test.describe.configure({ timeout: 180_000 });
 
-let serverHandle: ServerHandle | undefined;
-let baseURL = "";
-
-test.beforeAll(async ({}, testInfo) => {
-  const cfg = deriveTestConfig(testInfo);
-  baseURL = cfg.baseURL;
-  await refreshDevData(cfg.dbUrl);
-  serverHandle = await startTestServer(cfg.port, cfg.dbUrl, cfg.oscPort);
-});
-
-test.afterAll(async () => {
-  await stopServer(serverHandle);
-});
+const app = useTestServer();
 
 const lengths = (page: Page) => page.locator('[data-role="bible-measure"]');
 
 test("phone: a tap on a length turns the whole chapter into metres and back", async ({ browser }) => {
   const opened = await openStudy(
     browser,
-    baseURL,
+    app.baseURL,
     PHONE_390,
     "/ui/study?t=slk-seb&p=1KI.7",
     "slk-seb:1KI.7",
@@ -65,7 +49,7 @@ test("phone: a tap on a length turns the whole chapter into metres and back", as
 test("desktop: the KJV reads a length cut into its tagged words once", async ({ browser }) => {
   const opened = await openStudy(
     browser,
-    baseURL,
+    app.baseURL,
     { viewport: { width: 1280, height: 800 } },
     "/ui/study?t=eng-kjv&p=1KI.7",
     "eng-kjv:1KI.7",

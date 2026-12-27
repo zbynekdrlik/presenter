@@ -256,7 +256,13 @@ readiness reads every rig thing's verdict from its own project, through the rig-
   are the contract's. A picture no TV page asks for (`wants_video`: a live page whose layout opens the
   video, also behind the text of `api` and `timer`) is `off` and never a fault; a source tried again
   every 30 s stays `bad` with the same reason between the tries.
-- **No new probe:** the route reads the tracker, `stage_layout_code` and the launcher's snapshot.
+- **The LED walls (#1148):** `walls.<Resolume host id>` with a verdict each, read by an event set like
+  a TV's, and one entry in `links` per switched-on wall (`router/rig_status/walls.rs`). From 22. to
+  27.12.2026 the SNV wall was not connected (its PC got a new address, the row in Settings held the
+  number) and nothing outside presenter said so. A connected Arena without our clips stays `ok`: the
+  songs wall has them only in the decks of some songs. Hosts are set by name (`resolume-snv.lan`).
+- **No new probe:** the route reads the tracker, `stage_layout_code`, the launcher's and the Resolume
+  workers' snapshots.
   `/api/status` is a quiet GET (`is_quiet_get_path`): dcontroller reads it every round, so a failed
   read of the Android rows WARNs on the 1st failure and every power of two, then one INFO when it
   reads again; the machine file is read once on the blocking pool and only a finished read is kept.

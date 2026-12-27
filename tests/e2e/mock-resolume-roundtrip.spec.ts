@@ -11,30 +11,11 @@
  */
 
 import { test, expect } from "@playwright/test";
-import {
-  deriveTestConfig,
-  refreshDevData,
-  startTestServer,
-  stopServer,
-  type ServerHandle,
-} from "./support";
-
-let serverHandle: ServerHandle | undefined;
-let baseURL: string;
+import { useTestServer } from "./support";
 
 test.describe.configure({ timeout: 180_000 });
 
-test.beforeAll(async ({}, testInfo) => {
-  const config = deriveTestConfig(testInfo);
-  baseURL = config.baseURL;
-  await refreshDevData(config.dbUrl);
-  serverHandle = await startTestServer(config.port, config.dbUrl, config.oscPort);
-});
-
-test.afterAll(async () => {
-  await stopServer(serverHandle);
-  serverHandle = undefined;
-});
+const app = useTestServer();
 
 test("dev resolume calls hit the mock, not real arena", async ({
   page,
@@ -48,12 +29,11 @@ test("dev resolume calls hit the mock, not real arena", async ({
   });
 
   // Skip on prod (release channel) — mock-integrations feature isn't built.
-  const healthRes = await request.get(new URL("/healthz", baseURL).toString());
+  const healthRes = await request.get(new URL("/healthz", app.baseURL).toString());
   expect(healthRes.ok()).toBeTruthy();
   const health = (await healthRes.json()) as { channel: string };
   if (health.channel === "release") {
-    test.skip(true, "mock-integrations not built into release binaries");
-    return;
+    throw new Error("mock-integrations not built into release binaries");
   }
 
   // Verify the embedded mock is reachable.
@@ -63,12 +43,10 @@ test("dev resolume calls hit the mock, not real arena", async ({
   try {
     beforeRes = await request.get(mockLogUrl, { timeout: 5_000 });
   } catch {
-    test.skip(true, "mock-resolume not reachable — binary missing mock-integrations feature");
-    return;
+    throw new Error("mock-resolume not reachable — binary missing mock-integrations feature");
   }
   if (!beforeRes.ok()) {
-    test.skip(true, "mock-resolume returned non-OK — not available in this build");
-    return;
+    throw new Error("mock-resolume returned non-OK — not available in this build");
   }
 
   const beforeEntries = (await beforeRes.json()) as Array<{
@@ -79,13 +57,13 @@ test("dev resolume calls hit the mock, not real arena", async ({
   const beforeCount = beforeEntries.length;
 
   // Open the operator UI settings page so console capture is active.
-  await page.goto(new URL("/ui/operator/settings", baseURL).toString());
+  await page.goto(new URL("/ui/operator/settings", app.baseURL).toString());
   await page.waitForLoadState("networkidle");
 
   // Create a Resolume host pointing at the embedded mock (127.0.0.1:8091).
   // The fresh test DB has no hosts, so we add one here.
   const createRes = await request.post(
-    new URL("/integrations/resolume/hosts", baseURL).toString(),
+    new URL("/integrations/resolume/hosts", app.baseURL).toString(),
     {
       data: {
         label: "E2E mock roundtrip",
@@ -104,7 +82,7 @@ test("dev resolume calls hit the mock, not real arena", async ({
   // GET /api/v1/product on 127.0.0.1:8091 (#808: never the whole
   // composition), which the embedded mock records in its request log.
   const testRes = await request.post(
-    new URL(`/integrations/resolume/hosts/${hostId}/test`, baseURL).toString(),
+    new URL(`/integrations/resolume/hosts/${hostId}/test`, app.baseURL).toString(),
   );
   expect(testRes.ok()).toBeTruthy();
 

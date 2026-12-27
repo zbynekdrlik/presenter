@@ -9,13 +9,7 @@
  */
 
 import { test, expect } from "@playwright/test";
-import {
-  deriveTestConfig,
-  refreshDevData,
-  startTestServer,
-  stopServer,
-  type ServerHandle,
-} from "./support";
+import { useTestServer } from "./support";
 
 test.describe.configure({ timeout: 180_000 });
 
@@ -41,20 +35,7 @@ function collectConsoleErrors(
   return messages;
 }
 
-let serverHandle: ServerHandle | undefined;
-let baseURL = "";
-
-test.beforeAll(async ({}, testInfo) => {
-  const cfg = deriveTestConfig(testInfo);
-  baseURL = cfg.baseURL;
-  await refreshDevData(cfg.dbUrl);
-  serverHandle = await startTestServer(cfg.port, cfg.dbUrl, cfg.oscPort);
-});
-
-test.afterAll(async () => {
-  await stopServer(serverHandle);
-  serverHandle = undefined;
-});
+const app = useTestServer();
 
 // ─── Scenario 1: Pinned layout ───────────────────────────────────────────────
 
@@ -63,7 +44,7 @@ test("pinned layout — operator switch does not flip camera view", async ({
 }) => {
   const consoleMessages = collectConsoleErrors(page);
 
-  await page.goto(new URL("/ui/camera", baseURL).toString(), {
+  await page.goto(new URL("/ui/camera", app.baseURL).toString(), {
     waitUntil: "domcontentloaded",
   });
 
@@ -90,7 +71,7 @@ test("pinned layout — operator switch does not flip camera view", async ({
   // Switch the global stage layout away from camera-crew via the REST API.
   // POST /stage/layout body: { "code": "<layout>" }
   const flip = await page.request.post(
-    new URL("/stage/layout", baseURL).toString(),
+    new URL("/stage/layout", app.baseURL).toString(),
     { data: { code: "preach" } },
   );
   expect(flip.ok()).toBeTruthy();
@@ -145,7 +126,7 @@ test("renders seeded current group label after slide-state set", async ({
 
   // ── Find a presentation that has at least one slide with an explicit group ──
   const libsResp = await page.request.get(
-    new URL("/libraries/summary", baseURL).toString(),
+    new URL("/libraries/summary", app.baseURL).toString(),
   );
   expect(libsResp.ok()).toBeTruthy();
   const libs = (await libsResp.json()) as Array<{
@@ -178,7 +159,7 @@ test("renders seeded current group label after slide-state set", async ({
   outer: for (const lib of libs) {
     for (const pres of lib.presentations) {
       const detailResp = await page.request.get(
-        new URL(`/presentations/${pres.id}`, baseURL).toString(),
+        new URL(`/presentations/${pres.id}`, app.baseURL).toString(),
       );
       if (!detailResp.ok()) continue;
       const detail = (await detailResp.json()) as PresDetailData;
@@ -204,7 +185,7 @@ test("renders seeded current group label after slide-state set", async ({
 
   // ── Set the stage state so the grouped slide is the current slide ──────────
   const stateResp = await page.request.post(
-    new URL("/stage/state", baseURL).toString(),
+    new URL("/stage/state", app.baseURL).toString(),
     {
       data: {
         presentationId: targetPresentationId,
@@ -215,7 +196,7 @@ test("renders seeded current group label after slide-state set", async ({
   expect(stateResp.status()).toBe(204);
 
   // ── Navigate to /ui/camera and wait for WASM ready ────────────────────────
-  await page.goto(new URL("/ui/camera", baseURL).toString(), {
+  await page.goto(new URL("/ui/camera", app.baseURL).toString(), {
     waitUntil: "domcontentloaded",
   });
 
@@ -260,7 +241,7 @@ test("on-air indicator toggles is-on class when broadcast_live flips", async ({
 }) => {
   const consoleMessages = collectConsoleErrors(page);
 
-  await page.goto(new URL("/ui/camera", baseURL).toString(), {
+  await page.goto(new URL("/ui/camera", app.baseURL).toString(), {
     waitUntil: "domcontentloaded",
   });
 
@@ -283,7 +264,7 @@ test("on-air indicator toggles is-on class when broadcast_live flips", async ({
 
   // ── Toggle broadcast_live ON via the REST endpoint ───────────────────────
   const onResp = await page.request.patch(
-    new URL("/stage/broadcast-live", baseURL).toString(),
+    new URL("/stage/broadcast-live", app.baseURL).toString(),
     { data: { enabled: true } },
   );
   expect(onResp.status()).toBe(204);
@@ -293,7 +274,7 @@ test("on-air indicator toggles is-on class when broadcast_live flips", async ({
 
   // ── Toggle broadcast_live OFF and confirm class is removed ───────────────
   const offResp = await page.request.patch(
-    new URL("/stage/broadcast-live", baseURL).toString(),
+    new URL("/stage/broadcast-live", app.baseURL).toString(),
     { data: { enabled: false } },
   );
   expect(offResp.status()).toBe(204);

@@ -8,14 +8,10 @@ import { test, expect, type Locator, type Page } from "@playwright/test";
 import {
   assertMinTapTarget,
   assertNoHorizontalOverflow,
-  deriveTestConfig,
   PHONE_360,
   PHONE_390,
-  refreshDevData,
-  startTestServer,
-  stopServer,
   TABLET_1180,
-  type ServerHandle,
+  useTestServer,
 } from "./support";
 import {
   expectChapter,
@@ -33,20 +29,7 @@ import {
 
 test.describe.configure({ timeout: 180_000 });
 
-let serverHandle: ServerHandle | undefined;
-let baseURL = "";
-
-test.beforeAll(async ({}, testInfo) => {
-  const cfg = deriveTestConfig(testInfo);
-  baseURL = cfg.baseURL;
-  await refreshDevData(cfg.dbUrl);
-  serverHandle = await startTestServer(cfg.port, cfg.dbUrl, cfg.oscPort);
-});
-
-test.afterAll(async () => {
-  await stopServer(serverHandle);
-  serverHandle = undefined;
-});
+const app = useTestServer();
 
 const KJV_HEB = "/ui/study?t=eng-kjv&p=HEB.11";
 /** A word opens its sheet only with Čísla on (#913), so that is where this file starts. */
@@ -88,7 +71,7 @@ async function openFaith(page: Page): Promise<void> {
 }
 
 test("a word opens its entry, highlights its verse and leaves the scroll alone", async ({ browser }) => {
-  const opened = await openStudy(browser, baseURL, PHONE_390, KJV_HEB, "eng-kjv:HEB.11");
+  const opened = await openStudy(browser, app.baseURL, PHONE_390, KJV_HEB, "eng-kjv:HEB.11");
   const { page } = opened;
   await expect(word(page, 1, 2)).toContainText("faith");
   await expect(word(page, 1, 2)).toHaveAttribute("role", "button");
@@ -117,7 +100,7 @@ test("a word opens its entry, highlights its verse and leaves the scroll alone",
 });
 
 test("closing the sheet leaves the reading position where it was", async ({ browser }) => {
-  const opened = await openStudy(browser, baseURL, PHONE_390, KJV_HEB, "eng-kjv:HEB.11");
+  const opened = await openStudy(browser, app.baseURL, PHONE_390, KJV_HEB, "eng-kjv:HEB.11");
   const { page } = opened;
   await scrollToVerse(page, 20);
   const before = await scrollTop(page);
@@ -142,7 +125,7 @@ test("closing the sheet leaves the reading position where it was", async ({ brow
 test("Čísla shows the numbers, survives a reload and a badge opens the same sheet", async ({
   browser,
 }) => {
-  const opened = await openPlainStudy(browser, baseURL, PHONE_390, KJV_HEB, "eng-kjv:HEB.11");
+  const opened = await openPlainStudy(browser, app.baseURL, PHONE_390, KJV_HEB, "eng-kjv:HEB.11");
   const { page } = opened;
   const chip = role(page, "study-numbers");
   await expect(chip).toHaveAttribute("aria-pressed", "false");
@@ -170,7 +153,7 @@ test("Čísla shows the numbers, survives a reload and a badge opens the same sh
 test("a translation without numbers has no chip and no words, and copies plain text", async ({
   browser,
 }) => {
-  const opened = await openStudy(browser, baseURL, PHONE_390);
+  const opened = await openStudy(browser, app.baseURL, PHONE_390);
   const { page } = opened;
   await expect(role(page, "study-numbers")).toHaveCount(0);
   await expect(role(page, "study-word")).toHaveCount(0);
@@ -186,7 +169,7 @@ test("a translation without numbers has no chip and no words, and copies plain t
 test("◀ ▶ walk the chapter's tagged words, stop at its ends and leave Back one step", async ({
   browser,
 }) => {
-  const opened = await openStudy(browser, baseURL, PHONE_390, KJV_HEB, "eng-kjv:HEB.11");
+  const opened = await openStudy(browser, app.baseURL, PHONE_390, KJV_HEB, "eng-kjv:HEB.11");
   const { page } = opened;
   await word(page, 1, 0).tap();
   await expect(sheet(page)).toHaveAttribute("data-strongs", "G1161");
@@ -215,7 +198,7 @@ test("◀ ▶ walk the chapter's tagged words, stop at its ends and leave Back o
 test("a derivation link opens that entry, Back returns and ✕ leaves the sheet", async ({
   browser,
 }) => {
-  const opened = await openStudy(browser, baseURL, PHONE_390, KJV_HEB, "eng-kjv:HEB.11");
+  const opened = await openStudy(browser, app.baseURL, PHONE_390, KJV_HEB, "eng-kjv:HEB.11");
   const { page } = opened;
   await openFaith(page);
   await role(page, "word-sheet-full").tap();
@@ -244,7 +227,7 @@ test("a derivation link opens that entry, Back returns and ✕ leaves the sheet"
 test("Všetky výskyty lists the verses, marks the word, and a scope chip narrows them", async ({
   browser,
 }) => {
-  const opened = await openStudy(browser, baseURL, PHONE_390, KJV_HEB, "eng-kjv:HEB.11");
+  const opened = await openStudy(browser, app.baseURL, PHONE_390, KJV_HEB, "eng-kjv:HEB.11");
   const { page } = opened;
   await openFaith(page);
   await expect(role(page, "word-sheet-occurrences")).toHaveText("Všetky výskyty (228)");
@@ -276,7 +259,7 @@ test("Všetky výskyty lists the verses, marks the word, and a scope chip narrow
 test("Ďalšie appends, a verse opens the KJV, and Back finds the list unasked", async ({ browser }) => {
   const opened = await openStudy(
     browser,
-    baseURL,
+    app.baseURL,
     PHONE_390,
     "/ui/study?view=strongs&t=slk-seb&n=G4102&scope=all",
     null,
@@ -318,7 +301,7 @@ test("Ďalšie appends, a verse opens the KJV, and Back finds the list unasked",
 test("a late page of the scope left behind does not land", async ({ browser }) => {
   const opened = await openStudy(
     browser,
-    baseURL,
+    app.baseURL,
     PHONE_390,
     "/ui/study?view=strongs&t=eng-kjv&n=G4102&scope=all",
     null,
@@ -345,7 +328,7 @@ test("a late page of the scope left behind does not land", async ({ browser }) =
 test("a Hebrew lemma reads right to left and its number links too", async ({ browser }) => {
   const opened = await openStudy(
     browser,
-    baseURL,
+    app.baseURL,
     PHONE_390,
     "/ui/study?t=eng-kjv&p=GEN.1",
     "eng-kjv:GEN.1",
@@ -368,7 +351,7 @@ test("a word opens over compare, stays in the verse on screen and survives a rel
 }) => {
   const opened = await openStudy(
     browser,
-    baseURL,
+    app.baseURL,
     PHONE_390,
     "/ui/study?view=compare&t=slk-seb&p=HEB.11.1&tt=slk-seb,eng-kjv",
     null,
@@ -408,7 +391,7 @@ test("a URL naming no word on the page leaves no sheet, a good one is kept by a 
 }) => {
   const opened = await openStudy(
     browser,
-    baseURL,
+    app.baseURL,
     PHONE_390,
     `${KJV_HEB}&w=G4102&wv=99.1`,
     "eng-kjv:HEB.11",
@@ -440,7 +423,7 @@ test("a URL naming no word on the page leaves no sheet, a good one is kept by a 
 test("a word with several numbers has a tab each", async ({ browser }) => {
   const opened = await openStudy(
     browser,
-    baseURL,
+    app.baseURL,
     PHONE_390,
     "/ui/study?t=eng-kjv&p=GEN.1",
     "eng-kjv:GEN.1",
@@ -483,7 +466,7 @@ test("a word with several numbers has a tab each", async ({ browser }) => {
 });
 
 test("no dictionary says so, and a failed read offers a retry", async ({ browser }) => {
-  const opened = await openStudy(browser, baseURL, PHONE_390, KJV_HEB, "eng-kjv:HEB.11");
+  const opened = await openStudy(browser, app.baseURL, PHONE_390, KJV_HEB, "eng-kjv:HEB.11");
   const { page } = opened;
   await page.route(/\/bible\/study\/lexicon\/G1161$/, (route) =>
     route.fulfill({ status: 404, contentType: "application/json", body: "{}" }),
@@ -511,7 +494,7 @@ test("no dictionary says so, and a failed read offers a retry", async ({ browser
 });
 
 test("a tablet docks the sheet beside the text", async ({ browser }) => {
-  const opened = await openStudy(browser, baseURL, TABLET_1180, KJV_HEB, "eng-kjv:HEB.11");
+  const opened = await openStudy(browser, app.baseURL, TABLET_1180, KJV_HEB, "eng-kjv:HEB.11");
   const { page } = opened;
   await word(page, 1, 2).click();
   const box = await sheet(page).boundingBox();
@@ -522,7 +505,7 @@ test("a tablet docks the sheet beside the text", async ({ browser }) => {
 });
 
 test("the field opens a number first, and keeps the passage for g 26", async ({ browser }) => {
-  const opened = await openStudy(browser, baseURL, PHONE_390);
+  const opened = await openStudy(browser, app.baseURL, PHONE_390);
   const { page } = opened;
   await field(page).tap();
   await expect(field(page)).toHaveAttribute("placeholder", "Odkaz, slová alebo G26…");
@@ -547,7 +530,7 @@ test("notes, italics and headings render, the words of a note stay out of the li
 }) => {
   const opened = await openStudy(
     browser,
-    baseURL,
+    app.baseURL,
     PHONE_390,
     "/ui/study?t=slk-seb&p=1CH.1",
     "slk-seb:1CH.1",
@@ -573,7 +556,7 @@ test("notes, italics and headings render, the words of a note stay out of the li
 });
 
 test("a copy of a tagged verse stays the plain text", async ({ browser }) => {
-  const opened = await openPlainStudy(browser, baseURL, PHONE_390, KJV_HEB, "eng-kjv:HEB.11");
+  const opened = await openPlainStudy(browser, app.baseURL, PHONE_390, KJV_HEB, "eng-kjv:HEB.11");
   const { page, context } = opened;
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await role(page, "study-numbers").tap();
@@ -591,7 +574,7 @@ test("a copy of a tagged verse stays the plain text", async ({ browser }) => {
 test("Back from the occurrences of a linked entry never lands on a word sheet", async ({
   browser,
 }) => {
-  const opened = await openStudy(browser, baseURL, PHONE_390, KJV_HEB, "eng-kjv:HEB.11");
+  const opened = await openStudy(browser, app.baseURL, PHONE_390, KJV_HEB, "eng-kjv:HEB.11");
   const { page } = opened;
   await openFaith(page);
   await role(page, "word-sheet-full").tap();
@@ -617,7 +600,7 @@ test("a failed chapter keeps the word in the URL and its retry brings the sheet 
   let broken = true;
   const opened = await openStudy(
     browser,
-    baseURL,
+    app.baseURL,
     PHONE_390,
     `${KJV_HEB}&w=G4102&wv=1.2`,
     null,
@@ -644,7 +627,7 @@ test("a failed KJV column in compare keeps the word too", async ({ browser }) =>
   let broken = true;
   const opened = await openStudy(
     browser,
-    baseURL,
+    app.baseURL,
     PHONE_390,
     "/ui/study?view=compare&t=slk-seb&p=HEB.11.1&tt=slk-seb,eng-kjv&w=G4102&wv=1.2",
     null,
@@ -669,7 +652,7 @@ test("many scope chips stay one row on a phone and the first verse stays on scre
 }) => {
   const opened = await openStudy(
     browser,
-    baseURL,
+    app.baseURL,
     PHONE_360,
     "/ui/study?view=strongs&t=eng-kjv&n=H3068&scope=all",
     null,
@@ -688,7 +671,7 @@ test("many scope chips stay one row on a phone and the first verse stays on scre
 test("the chips stay through a change of scope and a failed read", async ({ browser }) => {
   const opened = await openStudy(
     browser,
-    baseURL,
+    app.baseURL,
     PHONE_390,
     "/ui/study?view=strongs&t=eng-kjv&n=G4102&scope=all",
     null,
@@ -718,7 +701,7 @@ test("the word sheet at 1024 px leaves the text where it was, other sheets still
 }) => {
   const opened = await openStudy(
     browser,
-    baseURL,
+    app.baseURL,
     { viewport: { width: 1024, height: 768 } },
     KJV_HEB,
     "eng-kjv:HEB.11",
@@ -743,7 +726,7 @@ test("the word sheet at 1024 px leaves the text where it was, other sheets still
 test("✕ closes a sheet that came with the URL in one tap, links or not", async ({ browser }) => {
   const opened = await openStudy(
     browser,
-    baseURL,
+    app.baseURL,
     PHONE_390,
     `${KJV_HEB}&w=G4102&wv=1.2`,
     "eng-kjv:HEB.11",
@@ -761,7 +744,7 @@ test("✕ closes a sheet that came with the URL in one tap, links or not", async
 test("text selected with a mouse opens no sheet, a plain click still does", async ({ browser }) => {
   const opened = await openStudy(
     browser,
-    baseURL,
+    app.baseURL,
     { viewport: { width: 1180, height: 820 } },
     KJV_HEB,
     "eng-kjv:HEB.11",
@@ -785,7 +768,7 @@ test("text selected with a mouse opens no sheet, a plain click still does", asyn
 });
 
 test("a tap on a note is no tap on its verse", async ({ browser }) => {
-  const opened = await openStudy(browser, baseURL, PHONE_390, "/ui/study?t=slk-seb&p=1CH.1", "slk-seb:1CH.1");
+  const opened = await openStudy(browser, app.baseURL, PHONE_390, "/ui/study?t=slk-seb&p=1CH.1", "slk-seb:1CH.1");
   const { page } = opened;
   const note = verse(page, 3).locator('[data-role="study-note"]').first();
   await note.tap();

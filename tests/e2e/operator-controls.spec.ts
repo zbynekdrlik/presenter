@@ -12,37 +12,21 @@
 import { test, expect, type Page } from "@playwright/test";
 import {
   assertVersionLabel,
-  deriveTestConfig,
-  refreshDevData,
-  startTestServer,
-  stopServer,
-  type ServerHandle,
+  useTestServer,
 } from "./support";
 
 const abletonButtonOf = (page: Page) => page.locator('[data-role="ableset-enable"]');
 
-let serverHandle: ServerHandle | undefined;
-let baseURL: string;
-
 test.describe.configure({ timeout: 180_000 });
 
-test.beforeAll(async ({}, testInfo) => {
-  const config = deriveTestConfig(testInfo);
-  baseURL = config.baseURL;
-  await refreshDevData(config.dbUrl);
-  serverHandle = await startTestServer(config.port, config.dbUrl);
-});
-
-test.afterAll(async () => {
-  await stopServer(serverHandle);
-});
+const app = useTestServer();
 
 /** Ensure Ableton settings exist in the DB so that enable/disable works. */
 async function ensureAblesetSettings(
   request: import("@playwright/test").APIRequestContext,
   enabled: boolean,
 ) {
-  const resp = await request.put(`${baseURL}/integrations/ableset/settings`, {
+  const resp = await request.put(`${app.baseURL}/integrations/ableset/settings`, {
     data: {
       enabled,
       host: "test.lan",
@@ -79,11 +63,11 @@ test.describe("Operator Control Buttons", () => {
     // Enable Ableton via API so button starts as ON
     await ensureAblesetSettings(page.request, true);
 
-    await page.goto(`${baseURL}/ui/operator`);
+    await page.goto(`${app.baseURL}/ui/operator`);
     await page.waitForSelector('body[data-wasm-ready="true"]', {
       timeout: 30_000,
     });
-    await assertVersionLabel(page, baseURL);
+    await assertVersionLabel(page, app.baseURL);
 
     const abletonButton = page.locator('[data-role="ableset-enable"]');
     await expect(abletonButton).toBeVisible();
@@ -106,7 +90,7 @@ test.describe("Operator Control Buttons", () => {
 
     // Verify via API that server state changed
     const statusResp = await page.request.get(
-      `${baseURL}/integrations/ableset/status`,
+      `${app.baseURL}/integrations/ableset/status`,
     );
     const status = await statusResp.json();
     expect(status.enabled).toBe(false);
@@ -122,7 +106,7 @@ test.describe("Operator Control Buttons", () => {
 
     // Verify via API
     const statusResp2 = await page.request.get(
-      `${baseURL}/integrations/ableset/status`,
+      `${app.baseURL}/integrations/ableset/status`,
     );
     const status2 = await statusResp2.json();
     expect(status2.enabled).toBe(true);
@@ -140,11 +124,11 @@ test.describe("Operator Control Buttons", () => {
 
     // Enable Ableton + Follow via API
     await ensureAblesetSettings(page.request, true);
-    await page.request.post(`${baseURL}/integrations/ableset/follow`, {
+    await page.request.post(`${app.baseURL}/integrations/ableset/follow`, {
       data: { enabled: true },
     });
 
-    await page.goto(`${baseURL}/ui/operator`);
+    await page.goto(`${app.baseURL}/ui/operator`);
     await page.waitForSelector('body[data-wasm-ready="true"]', {
       timeout: 30_000,
     });
@@ -179,7 +163,7 @@ test.describe("Operator Control Buttons", () => {
 
     // Verify via API
     const statusResp = await page.request.get(
-      `${baseURL}/integrations/ableset/status`,
+      `${app.baseURL}/integrations/ableset/status`,
     );
     const status = await statusResp.json();
     expect(status.followEnabled).toBe(false);
@@ -205,11 +189,11 @@ test.describe("Operator Control Buttons", () => {
 
     // Enable both
     await ensureAblesetSettings(page.request, true);
-    await page.request.post(`${baseURL}/integrations/ableset/follow`, {
+    await page.request.post(`${app.baseURL}/integrations/ableset/follow`, {
       data: { enabled: true },
     });
 
-    await page.goto(`${baseURL}/ui/operator`);
+    await page.goto(`${app.baseURL}/ui/operator`);
     await page.waitForSelector('body[data-wasm-ready="true"]', {
       timeout: 30_000,
     });
@@ -247,11 +231,11 @@ test.describe("Operator Control Buttons", () => {
 
     // Set known state via API
     await ensureAblesetSettings(page.request, true);
-    await page.request.post(`${baseURL}/integrations/ableset/follow`, {
+    await page.request.post(`${app.baseURL}/integrations/ableset/follow`, {
       data: { enabled: true },
     });
 
-    await page.goto(`${baseURL}/ui/operator`);
+    await page.goto(`${app.baseURL}/ui/operator`);
     await page.waitForSelector('body[data-wasm-ready="true"]', {
       timeout: 30_000,
     });
@@ -295,11 +279,11 @@ test.describe("Operator Control Buttons", () => {
 
     // Enable Ableton but keep Follow OFF
     await ensureAblesetSettings(page.request, true);
-    await page.request.post(`${baseURL}/integrations/ableset/follow`, {
+    await page.request.post(`${app.baseURL}/integrations/ableset/follow`, {
       data: { enabled: false },
     });
 
-    await page.goto(`${baseURL}/ui/operator`);
+    await page.goto(`${app.baseURL}/ui/operator`);
     await page.waitForSelector('body[data-wasm-ready="true"]', {
       timeout: 30_000,
     });
@@ -324,7 +308,7 @@ test.describe("Operator Control Buttons", () => {
 
     // Get a DIFFERENT presentation to trigger on stage
     const libs = await (
-      await page.request.get(`${baseURL}/libraries`)
+      await page.request.get(`${app.baseURL}/libraries`)
     ).json();
     let otherPresId: string | null = null;
     let otherSlideId: string | null = null;
@@ -341,7 +325,7 @@ test.describe("Operator Control Buttons", () => {
     expect(otherPresId).toBeTruthy();
 
     // Trigger a different presentation on the stage
-    await page.request.post(`${baseURL}/stage/state`, {
+    await page.request.post(`${app.baseURL}/stage/state`, {
       data: {
         presentationId: otherPresId,
         currentSlideId: otherSlideId,

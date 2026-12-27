@@ -43,15 +43,8 @@
 import { test, expect, type Page } from "@playwright/test";
 import {
   attachEditorConsoleCollector,
-  deriveTestConfig,
-  refreshDevData,
-  startTestServer,
-  stopServer,
-  type ServerHandle,
+  useTestServer,
 } from "./support";
-
-let serverHandle: ServerHandle | undefined;
-let baseURL: string;
 
 type OutputSummary = { slug: string; name: string };
 type OutputDef = { scenes: Array<{ id: number; name: string }> };
@@ -61,17 +54,7 @@ const OUTPUTS_ROUTE = "**/stream/api/outputs";
 
 test.describe.configure({ timeout: 180_000 });
 
-test.beforeAll(async ({}, testInfo) => {
-  const config = deriveTestConfig(testInfo);
-  baseURL = config.baseURL;
-  await refreshDevData(config.dbUrl);
-  serverHandle = await startTestServer(config.port, config.dbUrl, config.oscPort);
-});
-
-test.afterAll(async () => {
-  await stopServer(serverHandle);
-  serverHandle = undefined;
-});
+const app = useTestServer();
 
 const outputSelect = (page: Page) => page.locator('[data-role="stream-output-select"]');
 const sceneCard = (page: Page, id: number) =>
@@ -79,7 +62,7 @@ const sceneCard = (page: Page, id: number) =>
 
 async function listOutputs(page: Page): Promise<OutputSummary[]> {
   // `page.request` is not intercepted by `page.route`.
-  const res = await page.request.get(`${baseURL}/stream/api/outputs`);
+  const res = await page.request.get(`${app.baseURL}/stream/api/outputs`);
   expect(res.ok()).toBeTruthy();
   return (await res.json()) as OutputSummary[];
 }
@@ -88,13 +71,13 @@ type PlateTexts = { id: number; primaryText: string; secondaryText: string };
 
 /** Plate `id` of the `stream` output as the server has it. */
 async function savedPlate(page: Page, id: number): Promise<PlateTexts | undefined> {
-  const res = await page.request.get(`${baseURL}/stream/api/outputs/stream/nameplates`);
+  const res = await page.request.get(`${app.baseURL}/stream/api/outputs/stream/nameplates`);
   expect(res.ok()).toBeTruthy();
   return ((await res.json()) as PlateTexts[]).find((p) => p.id === id);
 }
 
 async function getDef(page: Page, slug: string): Promise<OutputDef> {
-  const res = await page.request.get(`${baseURL}/stream/api/outputs/${slug}/def`);
+  const res = await page.request.get(`${app.baseURL}/stream/api/outputs/${slug}/def`);
   expect(res.ok(), `def ${slug} -> ${res.status()}`).toBeTruthy();
   return (await res.json()) as OutputDef;
 }
@@ -128,7 +111,7 @@ test("#827 a non-first output opened via ?output= or localStorage is the one the
 
   // A scene that exists ONLY on the target output, so the scene columns tell
   // which output the page is editing.
-  const created = await page.request.post(`${baseURL}/stream/api/outputs/${target}/scenes`, {
+  const created = await page.request.post(`${app.baseURL}/stream/api/outputs/${target}/scenes`, {
     data: { name: `SC_827_${Date.now()}`, kind: "base" },
   });
   expect(created.ok(), `create scene -> ${created.status()}`).toBeTruthy();
@@ -147,7 +130,7 @@ test("#827 a non-first output opened via ?output= or localStorage is the one the
 
   // ── ?output= with the outputs list arriving AFTER the def. ──
   let release = await holdOutputsList(page);
-  await page.goto(`${baseURL}/ui/stream?output=${target}`);
+  await page.goto(`${app.baseURL}/ui/stream?output=${target}`);
   await page.waitForSelector('body[data-wasm-ready="true"]', { timeout: 30_000 });
   await expect(sceneCard(page, targetScene)).toBeVisible({ timeout: 15_000 });
   await release();
@@ -159,7 +142,7 @@ test("#827 a non-first output opened via ?output= or localStorage is the one the
     [OUTPUT_STORAGE_KEY, target] as const,
   );
   release = await holdOutputsList(page);
-  await page.goto(`${baseURL}/ui/stream`);
+  await page.goto(`${app.baseURL}/ui/stream`);
   await page.waitForSelector('body[data-wasm-ready="true"]', { timeout: 30_000 });
   await expect(sceneCard(page, targetScene)).toBeVisible({ timeout: 15_000 });
   await release();
@@ -192,7 +175,7 @@ test("#827 a remembered output that no longer exists falls back to the first lis
   const first = (await listOutputs(page))[0].slug;
   const firstScenes = (await getDef(page, first)).scenes;
 
-  await page.goto(`${baseURL}/ui/stream?output=${GONE}`);
+  await page.goto(`${app.baseURL}/ui/stream?output=${GONE}`);
   await page.waitForSelector('body[data-wasm-ready="true"]', { timeout: 30_000 });
 
   // The editor moved to the first output and remembers that choice.
@@ -257,7 +240,7 @@ test("#1022 a preset list landing before the outputs list never reads a missing 
     await route.continue();
   });
 
-  await page.goto(`${baseURL}/ui/stream?output=${GONE}`);
+  await page.goto(`${app.baseURL}/ui/stream?output=${GONE}`);
   await page.waitForSelector('body[data-wasm-ready="true"]', { timeout: 30_000 });
   await expect
     .poll(() => new URL(page.url()).searchParams.get("output"), { timeout: 15_000 })
@@ -283,24 +266,24 @@ test("#871 an output switch drops the previous output's plates at once, before t
   expect(other, "a second output exists").toBeTruthy();
 
   // A plate of `stream`, on air.
-  const created = await page.request.post(`${baseURL}/stream/api/outputs/stream/nameplates`, {
+  const created = await page.request.post(`${app.baseURL}/stream/api/outputs/stream/nameplates`, {
     data: { primaryText: `SW_871_${Date.now() % 100_000}`, secondaryText: "hosť" },
   });
   expect(created.ok()).toBeTruthy();
   const plateId = (await created.json()).id as number;
-  const shown = await page.request.put(`${baseURL}/stream/api/outputs/stream/nameplates/active`, {
+  const shown = await page.request.put(`${app.baseURL}/stream/api/outputs/stream/nameplates/active`, {
     data: { source: "person", id: plateId },
   });
   expect(shown.status()).toBe(200);
 
-  await page.goto(`${baseURL}/ui/stream?output=stream&tab=nameplates`);
+  await page.goto(`${app.baseURL}/ui/stream?output=stream&tab=nameplates`);
   await page.waitForSelector('body[data-wasm-ready="true"]', { timeout: 30_000 });
   const plateRow = page.locator(`[data-role="stream-nameplate"][data-nameplate-id="${plateId}"]`);
   await expect(plateRow).toHaveAttribute("data-active", "true", { timeout: 15_000 });
 
   // Hold the other output's plate list: while it is on its way, nothing of
   // `stream` (its rows, its plate on air) may stay on screen.
-  const listUrl = `${baseURL}/stream/api/outputs/${other}/nameplates`;
+  const listUrl = `${app.baseURL}/stream/api/outputs/${other}/nameplates`;
   const route = `**/stream/api/outputs/${other}/nameplates`;
   let release: () => void = () => {};
   const gate = new Promise<void>((resolve) => (release = resolve));
@@ -319,11 +302,11 @@ test("#871 an output switch drops the previous output's plates at once, before t
   await page.unroute(route);
 
   // Leave `stream` as found.
-  const hidden = await page.request.put(`${baseURL}/stream/api/outputs/stream/nameplates/active`, {
+  const hidden = await page.request.put(`${app.baseURL}/stream/api/outputs/stream/nameplates/active`, {
     data: { source: null },
   });
   expect(hidden.status()).toBe(200);
-  const deleted = await page.request.delete(`${baseURL}/stream/api/nameplates/${plateId}`);
+  const deleted = await page.request.delete(`${app.baseURL}/stream/api/nameplates/${plateId}`);
   expect(deleted.ok()).toBeTruthy();
   expect(errors, `editor console: ${errors.join(" | ")}`).toEqual([]);
 });
@@ -336,7 +319,7 @@ test("#871 a plate text whose save failed is saved, not dropped, when the editor
   const other = (await listOutputs(page)).find((o) => o.slug !== "stream")?.slug as string;
   expect(other, "a second output exists").toBeTruthy();
   const name = `SW_871_FAIL_${Date.now() % 100_000}`;
-  const created = await page.request.post(`${baseURL}/stream/api/outputs/stream/nameplates`, {
+  const created = await page.request.post(`${app.baseURL}/stream/api/outputs/stream/nameplates`, {
     data: { primaryText: name, secondaryText: "hosť" },
   });
   expect(created.ok()).toBeTruthy();
@@ -359,7 +342,7 @@ test("#871 a plate text whose save failed is saved, not dropped, when the editor
     await route.continue();
   });
 
-  await page.goto(`${baseURL}/ui/stream?output=stream&tab=nameplates`);
+  await page.goto(`${app.baseURL}/ui/stream?output=stream&tab=nameplates`);
   await page.waitForSelector('body[data-wasm-ready="true"]', { timeout: 30_000 });
   const plateRow = page.locator(`[data-role="stream-nameplate"][data-nameplate-id="${plateId}"]`);
   const plateName = plateRow.locator('[data-role="stream-nameplate-name"]');
@@ -387,7 +370,7 @@ test("#871 a plate text whose save failed is saved, not dropped, when the editor
   expect(toastText ?? "", "no deleted-plate toast").not.toContain("zmazaná");
   await page.unroute(patchRoute);
 
-  const deleted = await page.request.delete(`${baseURL}/stream/api/nameplates/${plateId}`);
+  const deleted = await page.request.delete(`${app.baseURL}/stream/api/nameplates/${plateId}`);
   expect(deleted.ok()).toBeTruthy();
   // Chrome logs the one aborted fetch itself; nothing else may be logged.
   const aborted = /Failed to load resource: net::ERR_FAILED$/;
@@ -405,7 +388,7 @@ async function createStreamPlate(
   primaryText: string,
   secondaryText: string,
 ): Promise<number> {
-  const created = await page.request.post(`${baseURL}/stream/api/outputs/stream/nameplates`, {
+  const created = await page.request.post(`${app.baseURL}/stream/api/outputs/stream/nameplates`, {
     data: { primaryText, secondaryText },
   });
   expect(created.ok()).toBeTruthy();
@@ -441,7 +424,7 @@ async function switchWhileSaving(
     await route.continue();
   });
 
-  await page.goto(`${baseURL}/ui/stream?output=stream&tab=nameplates`);
+  await page.goto(`${app.baseURL}/ui/stream?output=stream&tab=nameplates`);
   await page.waitForSelector('body[data-wasm-ready="true"]', { timeout: 30_000 });
   const plateRow = page.locator(`[data-role="stream-nameplate"][data-nameplate-id="${plateId}"]`);
   const plateName = plateRow.locator('[data-role="stream-nameplate-name"]');
@@ -452,7 +435,7 @@ async function switchWhileSaving(
 
   // The editor switches output while that save is on its way: the row leaves
   // the list, and the new output's list read is answered.
-  const otherList = `${baseURL}/stream/api/outputs/${other}/nameplates`;
+  const otherList = `${app.baseURL}/stream/api/outputs/${other}/nameplates`;
   const listed = page.waitForResponse(
     (res) => res.url() === otherList && res.request().method() === "GET",
   );
@@ -501,7 +484,7 @@ test("#871 a save on its way when the editor switches output goes once, with the
     .toMatchObject({ primaryText: `${name} nová`, secondaryText: "hosť" });
   await page.unrouteAll({ behavior: "wait" });
 
-  const deleted = await page.request.delete(`${baseURL}/stream/api/nameplates/${plateId}`);
+  const deleted = await page.request.delete(`${app.baseURL}/stream/api/nameplates/${plateId}`);
   expect(deleted.ok()).toBeTruthy();
   expect(errors, `editor console: ${errors.join(" | ")}`).toEqual([]);
 });
@@ -535,7 +518,7 @@ test("#871 a save that fails after the editor switched output says to type the c
   expect(await savedPlate(page, plateId)).toMatchObject({ primaryText: name, secondaryText: "hosť" });
   await page.unrouteAll({ behavior: "wait" });
 
-  const deleted = await page.request.delete(`${baseURL}/stream/api/nameplates/${plateId}`);
+  const deleted = await page.request.delete(`${app.baseURL}/stream/api/nameplates/${plateId}`);
   expect(deleted.ok()).toBeTruthy();
   // Chrome logs the one aborted fetch itself; nothing else may be logged.
   const aborted = /Failed to load resource: net::ERR_FAILED$/;
@@ -611,8 +594,8 @@ test("#871 a Zobraziť waiting for its save is dropped when the editor switches 
   attachEditorConsoleCollector(page, errors);
   const other = (await listOutputs(page)).find((o) => o.slug !== "stream")?.slug as string;
   expect(other, "a second output exists").toBeTruthy();
-  const otherActive = `${baseURL}/stream/api/outputs/${other}/nameplates/active`;
-  const otherList = `${baseURL}/stream/api/outputs/${other}/nameplates`;
+  const otherActive = `${app.baseURL}/stream/api/outputs/${other}/nameplates/active`;
+  const otherList = `${app.baseURL}/stream/api/outputs/${other}/nameplates`;
   const cleared = await page.request.put(otherActive, { data: { source: null } });
   expect(cleared.status()).toBe(200);
   const name = `SW_871_SHOW_${Date.now() % 100_000}`;
@@ -624,7 +607,7 @@ test("#871 a Zobraziť waiting for its save is dropped when the editor switches 
     if (req.method() === "PUT" && req.url() === otherActive) otherPuts.push(req.postData() ?? "");
   });
 
-  await page.goto(`${baseURL}/ui/stream?output=stream&tab=nameplates`);
+  await page.goto(`${app.baseURL}/ui/stream?output=stream&tab=nameplates`);
   await page.waitForSelector('body[data-wasm-ready="true"]', { timeout: 30_000 });
   const plateRow = page.locator(`[data-role="stream-nameplate"][data-nameplate-id="${plateId}"]`);
   const plateName = plateRow.locator('[data-role="stream-nameplate-name"]');
@@ -671,7 +654,7 @@ test("#871 a Zobraziť waiting for its save is dropped when the editor switches 
   expect(bodies).toHaveLength(1);
   await page.unrouteAll({ behavior: "wait" });
 
-  const deleted = await page.request.delete(`${baseURL}/stream/api/nameplates/${plateId}`);
+  const deleted = await page.request.delete(`${app.baseURL}/stream/api/nameplates/${plateId}`);
   expect(deleted.ok()).toBeTruthy();
   expect(errors, `editor console: ${errors.join(" | ")}`).toEqual([]);
 });
@@ -688,7 +671,7 @@ test("#871 a save left waiting when the editor switches output goes at once when
   const { bodies, releaseFirst } = await holdFirstPatch(page, plateId);
   const newest = { primaryText: `${name} nová`, secondaryText: "pastor" };
 
-  await page.goto(`${baseURL}/ui/stream?output=stream&tab=nameplates`);
+  await page.goto(`${app.baseURL}/ui/stream?output=stream&tab=nameplates`);
   await page.waitForSelector('body[data-wasm-ready="true"]', { timeout: 30_000 });
   const plateRow = page.locator(`[data-role="stream-nameplate"][data-nameplate-id="${plateId}"]`);
   const plateName = plateRow.locator('[data-role="stream-nameplate-name"]');
@@ -732,7 +715,7 @@ test("#871 a save left waiting when the editor switches output goes at once when
   await page.unrouteAll({ behavior: "wait" });
   expect(bodies).toHaveLength(3);
 
-  const deleted = await page.request.delete(`${baseURL}/stream/api/nameplates/${plateId}`);
+  const deleted = await page.request.delete(`${app.baseURL}/stream/api/nameplates/${plateId}`);
   expect(deleted.ok()).toBeTruthy();
   expect(errors, `editor console: ${errors.join(" | ")}`).toEqual([]);
 });
@@ -751,7 +734,7 @@ test("#871 a save left waiting by an output switch goes when the tab closes, als
   const logs: string[] = [];
   page.on("console", (msg) => logs.push(msg.text()));
 
-  await page.goto(`${baseURL}/ui/stream?output=stream&tab=nameplates`);
+  await page.goto(`${app.baseURL}/ui/stream?output=stream&tab=nameplates`);
   await page.waitForSelector('body[data-wasm-ready="true"]', { timeout: 30_000 });
   const plateRow = page.locator(`[data-role="stream-nameplate"][data-nameplate-id="${plateId}"]`);
   const plateName = plateRow.locator('[data-role="stream-nameplate-name"]');
@@ -820,7 +803,7 @@ test("#871 a save left waiting by an output switch goes when the tab closes, als
   await setPageHidden(page, false);
   await page.unrouteAll({ behavior: "wait" });
 
-  const deleted = await page.request.delete(`${baseURL}/stream/api/nameplates/${plateId}`);
+  const deleted = await page.request.delete(`${app.baseURL}/stream/api/nameplates/${plateId}`);
   expect(deleted.ok()).toBeTruthy();
   expect(errors, `editor console: ${errors.join(" | ")}`).toEqual([]);
 });
@@ -837,7 +820,7 @@ test("#871 a row rebuilt while its save is on its way stands on the newest texts
   const { bodies, releaseFirst } = await holdFirstPatch(page, plateId);
   const newer = `${name} nová`;
 
-  await page.goto(`${baseURL}/ui/stream?output=stream&tab=nameplates`);
+  await page.goto(`${app.baseURL}/ui/stream?output=stream&tab=nameplates`);
   await page.waitForSelector('body[data-wasm-ready="true"]', { timeout: 30_000 });
   const plateRow = page.locator(`[data-role="stream-nameplate"][data-nameplate-id="${plateId}"]`);
   const plateName = plateRow.locator('[data-role="stream-nameplate-name"]');
@@ -889,7 +872,7 @@ test("#871 a row rebuilt while its save is on its way stands on the newest texts
   await expect(plateRole).toHaveValue("kazateľ");
   await page.unrouteAll({ behavior: "wait" });
 
-  const deleted = await page.request.delete(`${baseURL}/stream/api/nameplates/${plateId}`);
+  const deleted = await page.request.delete(`${app.baseURL}/stream/api/nameplates/${plateId}`);
   expect(deleted.ok()).toBeTruthy();
   expect(errors, `editor console: ${errors.join(" | ")}`).toEqual([]);
 });
@@ -908,7 +891,7 @@ test("#871 a name being retyped in a rebuilt row does not hold back the texts wa
   const logs: string[] = [];
   page.on("console", (msg) => logs.push(msg.text()));
 
-  await page.goto(`${baseURL}/ui/stream?output=stream&tab=nameplates`);
+  await page.goto(`${app.baseURL}/ui/stream?output=stream&tab=nameplates`);
   await page.waitForSelector('body[data-wasm-ready="true"]', { timeout: 30_000 });
   const plateRow = page.locator(`[data-role="stream-nameplate"][data-nameplate-id="${plateId}"]`);
   const plateName = plateRow.locator('[data-role="stream-nameplate-name"]');
@@ -975,7 +958,7 @@ test("#871 a name being retyped in a rebuilt row does not hold back the texts wa
   await setPageHidden(page, false);
   await page.unrouteAll({ behavior: "wait" });
 
-  const deleted = await page.request.delete(`${baseURL}/stream/api/nameplates/${plateId}`);
+  const deleted = await page.request.delete(`${app.baseURL}/stream/api/nameplates/${plateId}`);
   expect(deleted.ok()).toBeTruthy();
   expect(errors, `editor console: ${errors.join(" | ")}`).toEqual([]);
 });
@@ -1044,7 +1027,7 @@ for (const [action, trigger] of [
       await route.continue();
     });
 
-    await page.goto(`${baseURL}/ui/stream?output=stream&tab=nameplates`);
+    await page.goto(`${app.baseURL}/ui/stream?output=stream&tab=nameplates`);
     await page.waitForSelector('body[data-wasm-ready="true"]', { timeout: 30_000 });
     const plateRow = page.locator(`[data-role="stream-nameplate"][data-nameplate-id="${plateId}"]`);
     const plateName = plateRow.locator('[data-role="stream-nameplate-name"]');
@@ -1079,7 +1062,7 @@ for (const [action, trigger] of [
     if (action === "close") await setPageHidden(page, false);
     await page.unrouteAll({ behavior: "wait" });
 
-    const deleted = await page.request.delete(`${baseURL}/stream/api/nameplates/${plateId}`);
+    const deleted = await page.request.delete(`${app.baseURL}/stream/api/nameplates/${plateId}`);
     expect(deleted.ok()).toBeTruthy();
     // Chrome logs the one aborted fetch itself; nothing else may be logged.
     const aborted = /Failed to load resource: net::ERR_FAILED$/;

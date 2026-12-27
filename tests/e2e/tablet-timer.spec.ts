@@ -1,31 +1,9 @@
 import { test, expect } from "@playwright/test";
-import {
-  deriveTestConfig,
-  refreshDevData,
-  startTestServer,
-  stopServer,
-  type ServerHandle,
-} from "./support";
+import { useTestServer } from "./support";
 
 test.describe.configure({ timeout: 180_000 });
 
-let serverHandle: ServerHandle | undefined;
-let baseURL: string;
-test.beforeAll(async ({}, testInfo) => {
-  const config = deriveTestConfig(testInfo);
-  baseURL = config.baseURL;
-  await refreshDevData(config.dbUrl);
-  serverHandle = await startTestServer(
-    config.port,
-    config.dbUrl,
-    config.oscPort,
-  );
-});
-
-test.afterAll(async () => {
-  await stopServer(serverHandle);
-  serverHandle = undefined;
-});
+const app = useTestServer();
 
 test("tablet timer bar shows clock and responds to preach timer", async ({
   page,
@@ -34,7 +12,7 @@ test("tablet timer bar shows clock and responds to preach timer", async ({
   // Wait for server readiness
   await expect(async () => {
     const response = await request.get(
-      new URL("/healthz", baseURL).toString(),
+      new URL("/healthz", app.baseURL).toString(),
       { timeout: 120_000 },
     );
     expect(response.ok()).toBeTruthy();
@@ -49,7 +27,7 @@ test("tablet timer bar shows clock and responds to preach timer", async ({
   });
 
   // Navigate to tablet
-  await page.goto(new URL("/ui/tablet", baseURL).toString());
+  await page.goto(new URL("/ui/tablet", app.baseURL).toString());
   await page.waitForSelector('body[data-wasm-ready="true"]', {
     timeout: 30_000,
   });
@@ -75,7 +53,7 @@ test("tablet timer bar shows clock and responds to preach timer", async ({
 
   // --- Start preach timer via API ---
   const startResponse = await request.post(
-    new URL("/timers/command", baseURL).toString(),
+    new URL("/timers/command", app.baseURL).toString(),
     {
       data: { command: "start_preach" },
       headers: { "Content-Type": "application/json" },
@@ -95,7 +73,7 @@ test("tablet timer bar shows clock and responds to preach timer", async ({
 
   // --- Reset, set limit, then start fresh for color zone test ---
   await request.post(
-    new URL("/timers/command", baseURL).toString(),
+    new URL("/timers/command", app.baseURL).toString(),
     {
       data: { command: "reset_preach" },
       headers: { "Content-Type": "application/json" },
@@ -105,7 +83,7 @@ test("tablet timer bar shows clock and responds to preach timer", async ({
 
   // Set a 5-second limit BEFORE starting (green 0-4.4s, orange 4.5-4.9s, red 5s+)
   const limitResponse = await request.post(
-    new URL("/timers/command", baseURL).toString(),
+    new URL("/timers/command", app.baseURL).toString(),
     {
       data: { command: "set_preach_limit", seconds: 5 },
       headers: { "Content-Type": "application/json" },
@@ -116,7 +94,7 @@ test("tablet timer bar shows clock and responds to preach timer", async ({
 
   // Start fresh timer
   await request.post(
-    new URL("/timers/command", baseURL).toString(),
+    new URL("/timers/command", app.baseURL).toString(),
     {
       data: { command: "start_preach" },
       headers: { "Content-Type": "application/json" },
@@ -138,7 +116,7 @@ test("tablet timer bar shows clock and responds to preach timer", async ({
 
   // --- Pause preach timer ---
   const pauseResponse = await request.post(
-    new URL("/timers/command", baseURL).toString(),
+    new URL("/timers/command", app.baseURL).toString(),
     {
       data: { command: "pause_preach" },
       headers: { "Content-Type": "application/json" },
@@ -155,7 +133,7 @@ test("tablet timer bar shows clock and responds to preach timer", async ({
 
   // --- Reset preach timer ---
   const resetResponse = await request.post(
-    new URL("/timers/command", baseURL).toString(),
+    new URL("/timers/command", app.baseURL).toString(),
     {
       data: { command: "reset_preach" },
       headers: { "Content-Type": "application/json" },

@@ -6,32 +6,16 @@
 
 import { test, expect } from "@playwright/test";
 import {
-  deriveTestConfig,
-  refreshDevData,
-  startTestServer,
-  stopServer,
-  type ServerHandle,
   openView,
+  useTestServer,
 } from "./support";
-
-let serverHandle: ServerHandle | undefined;
-let baseURL: string;
 
 test.describe.configure({ timeout: 180_000 });
 
-test.beforeAll(async ({}, testInfo) => {
-  const config = deriveTestConfig(testInfo);
-  baseURL = config.baseURL;
-  await refreshDevData(config.dbUrl);
-  serverHandle = await startTestServer(config.port, config.dbUrl);
-});
-
-test.afterAll(async () => {
-  await stopServer(serverHandle);
-});
+const app = useTestServer();
 
 async function navigateToTimers(page: import("@playwright/test").Page) {
-  await page.goto(`${baseURL}/ui/operator`);
+  await page.goto(`${app.baseURL}/ui/operator`);
   await page.waitForSelector('body[data-wasm-ready="true"]', { timeout: 30_000 });
 
   // Navigate to timers view (#875 H1: through the header's Stránky menu)
@@ -109,7 +93,7 @@ test.describe("WASM Operator Timer Tests", () => {
     // (not Idle) and the target should match what we typed.
     await expect(async () => {
       const response = await request.get(
-        new URL("/timers/overview", baseURL).toString(),
+        new URL("/timers/overview", app.baseURL).toString(),
         { timeout: 10_000 },
       );
       const data = await response.json();
@@ -133,7 +117,7 @@ test.describe("WASM Operator Timer Tests", () => {
 
     await expect(async () => {
       const response = await request.get(
-        new URL("/timers/overview", baseURL).toString(),
+        new URL("/timers/overview", app.baseURL).toString(),
         { timeout: 10_000 },
       );
       const data = await response.json();
@@ -340,7 +324,7 @@ test.describe("WASM Operator Timer Tests", () => {
     // Verify limit is set via API
     await expect(async () => {
       const response = await request.get(
-        new URL("/timers/overview", baseURL).toString(),
+        new URL("/timers/overview", app.baseURL).toString(),
         { timeout: 10_000 },
       );
       const data = await response.json();
@@ -357,7 +341,7 @@ test.describe("WASM Operator Timer Tests", () => {
     // Verify limit is cleared via API
     await expect(async () => {
       const response = await request.get(
-        new URL("/timers/overview", baseURL).toString(),
+        new URL("/timers/overview", app.baseURL).toString(),
         { timeout: 10_000 },
       );
       const data = await response.json();
@@ -389,7 +373,7 @@ test.describe("WASM Operator Timer Tests", () => {
     const futureHour = (now.getHours() + 2) % 24;
 
     const response = await request.post(
-      new URL("/timers/command", baseURL).toString(),
+      new URL("/timers/command", app.baseURL).toString(),
       {
         data: {
           command: "set_countdown_target_local",
@@ -444,7 +428,7 @@ test.describe("WASM Operator Timer Tests", () => {
     // Set initial target
     const now = new Date();
     const futureHour = (now.getHours() + 2) % 24;
-    await request.post(new URL("/timers/command", baseURL).toString(), {
+    await request.post(new URL("/timers/command", app.baseURL).toString(), {
       data: {
         command: "set_countdown_target_local",
         hours: futureHour,
@@ -455,14 +439,14 @@ test.describe("WASM Operator Timer Tests", () => {
 
     // Get baseline
     const baselineResp = await request.get(
-      new URL("/timers/overview", baseURL).toString(),
+      new URL("/timers/overview", app.baseURL).toString(),
     );
     const baseline = await baselineResp.json();
     const baselineRemaining = baseline.countdownToStart.secondsRemaining;
 
     // Adjust +5
     const plusResp = await request.post(
-      new URL("/timers/command", baseURL).toString(),
+      new URL("/timers/command", app.baseURL).toString(),
       {
         data: { command: "adjust_countdown_target", offset_minutes: 5 },
         headers: { "Content-Type": "application/json" },
@@ -477,7 +461,7 @@ test.describe("WASM Operator Timer Tests", () => {
 
     // Adjust -5 (back to baseline)
     const minusResp = await request.post(
-      new URL("/timers/command", baseURL).toString(),
+      new URL("/timers/command", app.baseURL).toString(),
       {
         data: { command: "adjust_countdown_target", offset_minutes: -5 },
         headers: { "Content-Type": "application/json" },
@@ -505,7 +489,7 @@ test.describe("WASM Operator Timer Tests", () => {
     // Set a target and start the countdown
     const now = new Date();
     const futureHour = (now.getHours() + 1) % 24;
-    await request.post(new URL("/timers/command", baseURL).toString(), {
+    await request.post(new URL("/timers/command", app.baseURL).toString(), {
       data: {
         command: "set_countdown_target_local",
         hours: futureHour,
@@ -513,13 +497,13 @@ test.describe("WASM Operator Timer Tests", () => {
       },
       headers: { "Content-Type": "application/json" },
     });
-    await request.post(new URL("/timers/command", baseURL).toString(), {
+    await request.post(new URL("/timers/command", app.baseURL).toString(), {
       data: { command: "start_countdown" },
       headers: { "Content-Type": "application/json" },
     });
 
     // Open the timer overlay — now the stream-graphics `timer` output (#785).
-    await page.goto(new URL("/stream/timer", baseURL).toString());
+    await page.goto(new URL("/stream/timer", app.baseURL).toString());
     const countdown = page.locator('[data-role="stream-countdown-content"]');
     await countdown.waitFor({ timeout: 10_000 });
 
@@ -551,7 +535,7 @@ test.describe("WASM Operator Timer Tests", () => {
     expect(flickerCount).toBe(0);
 
     // Clean up
-    await request.post(new URL("/timers/command", baseURL).toString(), {
+    await request.post(new URL("/timers/command", app.baseURL).toString(), {
       data: { command: "reset_countdown" },
       headers: { "Content-Type": "application/json" },
     });

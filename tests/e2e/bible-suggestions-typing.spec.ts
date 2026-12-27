@@ -19,37 +19,20 @@ import {
 } from "@playwright/test";
 import {
   attachConsoleErrorCollector,
-  deriveTestConfig,
   PHONE_390,
-  refreshDevData,
-  startTestServer,
-  stopServer,
-  type ServerHandle,
+  useTestServer,
 } from "./support";
 
 test.describe.configure({ timeout: 180_000 });
 
-let serverHandle: ServerHandle | undefined;
-let baseURL = "";
-
-test.beforeAll(async ({}, testInfo) => {
-  const cfg = deriveTestConfig(testInfo);
-  baseURL = cfg.baseURL;
-  await refreshDevData(cfg.dbUrl);
-  serverHandle = await startTestServer(cfg.port, cfg.dbUrl, cfg.oscPort);
-});
-
-test.afterAll(async () => {
-  await stopServer(serverHandle);
-  serverHandle = undefined;
-});
+const app = useTestServer();
 
 test.beforeEach(async ({ request }) => {
-  const prefs = await request.put(new URL("/bible/preferences", baseURL).toString(), {
+  const prefs = await request.put(new URL("/bible/preferences", app.baseURL).toString(), {
     data: { mainTranslation: "slk-seb", characterLimit: 320 },
   });
   expect(prefs.ok()).toBeTruthy();
-  const cleared = await request.post(new URL("/bible/clear", baseURL).toString(), { data: {} });
+  const cleared = await request.post(new URL("/bible/clear", app.baseURL).toString(), { data: {} });
   expect(cleared.ok()).toBeTruthy();
 });
 
@@ -100,7 +83,7 @@ function olderSuggestion(): Record<string, unknown> {
 const DESKTOP = { viewport: { width: 1280, height: 800 } };
 
 async function openConsole(browser: Browser, profile: BrowserContextOptions) {
-  const context = await browser.newContext({ ...profile, baseURL });
+  const context = await browser.newContext({ ...profile, baseURL: app.baseURL });
   const page = await context.newPage();
   const errors: string[] = [];
   attachConsoleErrorCollector(page, errors);
@@ -169,7 +152,7 @@ for (const [name, profile] of [
       await expect
         .poll(async () => {
           const slide = await (
-            await request.get(new URL("/bible/active-slide", baseURL).toString())
+            await request.get(new URL("/bible/active-slide", app.baseURL).toString())
           ).json();
           return slide?.mainReference ?? null;
         })
@@ -212,7 +195,7 @@ test("desktop: a card heard over 30 min ago folds under Staršie návrhy, the sw
     } finally {
       await other.context().close();
     }
-    const demand = await (await request.get(new URL("/bible/suggestions/tips", baseURL).toString())).json();
+    const demand = await (await request.get(new URL("/bible/suggestions/tips", app.baseURL).toString())).json();
     expect(demand.tipsOperators.length).toBeGreaterThanOrEqual(1);
     expect(errors).toEqual([]);
   } finally {
@@ -222,7 +205,7 @@ test("desktop: a card heard over 30 min ago folds under Staršie návrhy, the sw
 
 /** A second operator's browser on the same console, switch untouched. */
 async function openSecond(browser: Browser, errors: string[]) {
-  const context = await browser.newContext({ ...DESKTOP, baseURL });
+  const context = await browser.newContext({ ...DESKTOP, baseURL: app.baseURL });
   const page = await context.newPage();
   attachConsoleErrorCollector(page, errors);
   await page.route(
