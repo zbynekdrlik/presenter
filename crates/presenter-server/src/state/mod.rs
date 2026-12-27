@@ -337,7 +337,7 @@ impl AppState {
             playback: crate::playback::PlaybackSync::new(),
             interpreter_tips: interpreter_tips::InterpreterTipsState::new(),
             interpreter_places: interpreter_places::SharedPlaces::default(),
-            listen: crate::listen::ListenService::new(),
+            listen: crate::listen::ListenService::new(&config.listen),
             startup_mode: config.startup_mode,
         };
         // #771: heartbeat broadcasting is a background task — skip it in the

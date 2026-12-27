@@ -9,6 +9,7 @@ use crate::access::AccessConfig;
 use crate::bible_remote::NltConfig;
 use crate::https::HttpsConfig;
 use crate::listen::translate::config::bare_host;
+use crate::listen::ListenConfig;
 use crate::osc::OscConfig;
 use crate::place_story::PlaceStoryConfig;
 use crate::router::study_site;
@@ -45,6 +46,7 @@ pub struct ServerConfig {
     pub(crate) study_audio: StudyAudioConfig,
     pub(crate) talk: TalkConfig,
     pub(crate) place_stories: PlaceStoryConfig,
+    pub(crate) listen: ListenConfig,
 }
 
 /// A paid service's key; its `Debug` never prints it.
@@ -94,14 +96,21 @@ impl ServerConfig {
             study_audio: StudyAudioConfig::read(env, &shared),
             talk: TalkConfig::read(env, &shared),
             place_stories: PlaceStoryConfig::read(env, &shared),
+            listen: ListenConfig::read(env, &shared),
             shared,
         })
     }
 
-    /// The service on this database, with nothing else set.
+    /// The service on this database, with nothing else set. A test never
+    /// records into the crate, and has the recorder's first clean-up at once.
     #[cfg(test)]
     pub(crate) fn for_tests(database_url: impl AsRef<str>) -> Self {
-        Self::read(&Env::of(&[("PRESENTER_DB_URL", database_url.as_ref())])).unwrap()
+        let database = ("PRESENTER_DB_URL", database_url.as_ref());
+        let mut config = Self::read(&Env::of(&[database])).unwrap();
+        let recorder = &mut config.listen.recorder;
+        recorder.root = std::env::temp_dir().join("presenter-unit-test-recordings");
+        recorder.first_pass_delay = std::time::Duration::ZERO;
+        config
     }
 }
 

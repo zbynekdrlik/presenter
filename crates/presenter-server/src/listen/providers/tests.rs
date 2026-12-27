@@ -535,7 +535,7 @@ async fn a_check_during_running_sessions_changes_neither_their_state_nor_their_m
     let listening = vec![Step::ExpectConfig, Step::GoSilent];
     let mock = MockSoniox::new(vec![listening, accepted()]);
     let fake = FakeGemini::new(vec![]);
-    let listen = ListenService::new();
+    let listen = ListenService::for_tests();
     listen.set_dante_mics(true);
     listen.transcription().load(
         TranscriptionSetting {

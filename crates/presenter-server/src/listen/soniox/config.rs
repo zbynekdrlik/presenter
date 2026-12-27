@@ -13,13 +13,14 @@
 
 use presenter_core::listen::context::ContextTerms;
 
+use crate::config::{Env, Shared};
+
 use super::wire::{config_message, SonioxConfig, DEFAULT_MODEL, DEFAULT_URL};
 
-pub const KEY_VAR: &str = "PRESENTER_LISTEN_SONIOX_API_KEY";
-pub const MODEL_VAR: &str = "PRESENTER_LISTEN_SONIOX_MODEL";
-pub const URL_VAR: &str = "PRESENTER_LISTEN_SONIOX_URL";
-pub const ENDPOINT_DELAY_VAR: &str = "PRESENTER_LISTEN_SONIOX_ENDPOINT_DELAY_MS";
-pub const TRANSLATION_VAR: &str = "PRESENTER_LISTEN_SONIOX_TRANSLATION";
+const MODEL_VAR: &str = "PRESENTER_LISTEN_SONIOX_MODEL";
+const URL_VAR: &str = "PRESENTER_LISTEN_SONIOX_URL";
+const ENDPOINT_DELAY_VAR: &str = "PRESENTER_LISTEN_SONIOX_ENDPOINT_DELAY_MS";
+const TRANSLATION_VAR: &str = "PRESENTER_LISTEN_SONIOX_TRANSLATION";
 
 #[derive(Clone, PartialEq, Eq)]
 pub struct SonioxEnv {
@@ -31,60 +32,16 @@ pub struct SonioxEnv {
     pub translate: bool,
 }
 
-/// `PRESENTER_LISTEN_SONIOX_TRANSLATION`: unset = on; `off` / `0` / `false` /
-/// `no` (any case) = off; `on` / `1` / `true` / `yes` = on; anything else = on
-/// with a WARN.
-fn translation_on(value: Option<&str>) -> bool {
-    let Some(value) = value else {
-        return true;
-    };
-    match value.to_ascii_lowercase().as_str() {
-        "off" | "0" | "false" | "no" => false,
-        "on" | "1" | "true" | "yes" => true,
-        _ => {
-            tracing::warn!(
-                target: "presenter::listen::asr",
-                variable = TRANSLATION_VAR,
-                value,
-                "not on / off, the translation stays on"
-            );
-            true
-        }
-    }
-}
-
 impl SonioxEnv {
-    pub fn from_env() -> Self {
-        Self::from_vars(|name| std::env::var(name).ok())
-    }
-
-    /// The settings from a variable lookup (the process env in production).
-    /// An endpoint delay that is not a whole number is ignored with a WARN
-    /// (endpoint detection stays off).
-    pub fn from_vars(get: impl Fn(&str) -> Option<String>) -> Self {
-        let read = |name: &str| {
-            get(name)
-                .map(|value| value.trim().to_string())
-                .filter(|value| !value.is_empty())
-        };
-        let endpoint_delay_ms = read(ENDPOINT_DELAY_VAR).and_then(|value| {
-            let parsed = value.parse::<u32>().ok();
-            if parsed.is_none() {
-                tracing::warn!(
-                    target: "presenter::listen::asr",
-                    variable = ENDPOINT_DELAY_VAR,
-                    value = value.as_str(),
-                    "not a whole number of ms, endpoint detection stays off"
-                );
-            }
-            parsed
-        });
+    pub(crate) fn read(env: &Env, shared: &Shared) -> Self {
         Self {
-            url: read(URL_VAR).unwrap_or_else(|| DEFAULT_URL.to_string()),
-            key: read(KEY_VAR),
-            model: read(MODEL_VAR).unwrap_or_else(|| DEFAULT_MODEL.to_string()),
-            endpoint_delay_ms,
-            translate: translation_on(read(TRANSLATION_VAR).as_deref()),
+            url: env.text(URL_VAR).unwrap_or_else(|| DEFAULT_URL.to_string()),
+            key: shared.soniox_key.as_ref().map(|key| key.0.clone()),
+            model: env
+                .text(MODEL_VAR)
+                .unwrap_or_else(|| DEFAULT_MODEL.to_string()),
+            endpoint_delay_ms: env.parsed(ENDPOINT_DELAY_VAR),
+            translate: env.flag(TRANSLATION_VAR).unwrap_or(true),
         }
     }
 

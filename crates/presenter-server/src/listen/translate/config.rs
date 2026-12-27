@@ -14,13 +14,16 @@
 //! translation context; default [`DEFAULT_CONTEXT`], #999 L6c). An empty or
 //! whitespace-only value counts as unset. `Debug` never prints the key.
 
-pub const KEY_VAR: &str = "PRESENTER_LISTEN_GEMINI_API_KEY";
-pub const MODEL_VAR: &str = "PRESENTER_LISTEN_GEMINI_MODEL";
-pub const URL_VAR: &str = "PRESENTER_LISTEN_GEMINI_URL";
-pub const SOURCE_MIC_VAR: &str = "PRESENTER_LISTEN_GUEST_MIC";
-pub const GUEST_HOST_VAR: &str = "PRESENTER_GUEST_HOST";
-pub const GUEST_PORT_VAR: &str = "PRESENTER_GUEST_PORT";
-pub const CONTEXT_VAR: &str = "PRESENTER_LISTEN_GEMINI_CONTEXT";
+use std::num::NonZeroU16;
+
+use crate::config::{Env, Shared};
+
+const KEY_VAR: &str = "PRESENTER_LISTEN_GEMINI_API_KEY";
+const MODEL_VAR: &str = "PRESENTER_LISTEN_GEMINI_MODEL";
+const URL_VAR: &str = "PRESENTER_LISTEN_GEMINI_URL";
+const SOURCE_MIC_VAR: &str = "PRESENTER_LISTEN_GUEST_MIC";
+const GUEST_PORT_VAR: &str = "PRESENTER_GUEST_PORT";
+const CONTEXT_VAR: &str = "PRESENTER_LISTEN_GEMINI_CONTEXT";
 
 /// Gemini Live's WebSocket (`BidiGenerateContent`, API v1beta).
 pub const DEFAULT_URL: &str = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent";
@@ -55,34 +58,19 @@ pub struct GeminiEnv {
 }
 
 impl GeminiEnv {
-    pub fn from_env() -> Self {
-        let env = Self::from_vars(|name| std::env::var(name).ok());
-        tracing::info!(target: super::TARGET, env = ?env, "guest translation settings read");
-        env
-    }
-
-    /// The settings from a variable lookup (the process env in production).
-    pub fn from_vars(get: impl Fn(&str) -> Option<String>) -> Self {
-        let read = |name: &str| {
-            get(name)
-                .map(|value| value.trim().to_string())
-                .filter(|value| !value.is_empty())
+    pub(crate) fn read(env: &Env, shared: &Shared) -> Self {
+        let text = |name, default: &str| env.text(name).unwrap_or_else(|| default.to_string());
+        let read = Self {
+            url: text(URL_VAR, DEFAULT_URL),
+            key: env.text(KEY_VAR),
+            model: text(MODEL_VAR, DEFAULT_MODEL),
+            source_mic: text(SOURCE_MIC_VAR, DEFAULT_SOURCE_MIC),
+            guest_host: shared.guest_host.clone(),
+            guest_port: env.parsed(GUEST_PORT_VAR).map(NonZeroU16::get),
+            context: text(CONTEXT_VAR, DEFAULT_CONTEXT),
         };
-        Self {
-            url: read(URL_VAR).unwrap_or_else(|| DEFAULT_URL.to_string()),
-            key: read(KEY_VAR),
-            model: read(MODEL_VAR).unwrap_or_else(|| DEFAULT_MODEL.to_string()),
-            source_mic: read(SOURCE_MIC_VAR).unwrap_or_else(|| DEFAULT_SOURCE_MIC.to_string()),
-            guest_host: read(GUEST_HOST_VAR).map(|host| bare_host(&host)),
-            guest_port: read(GUEST_PORT_VAR).and_then(|port| {
-                let parsed = port.parse::<u16>().ok().filter(|p| *p != 0);
-                if parsed.is_none() {
-                    tracing::warn!(target: super::TARGET, variable = GUEST_PORT_VAR, value = port.as_str(), "not a port number: no guest listener");
-                }
-                parsed
-            }),
-            context: read(CONTEXT_VAR).unwrap_or_else(|| DEFAULT_CONTEXT.to_string()),
-        }
+        tracing::info!(target: super::TARGET, env = ?read, "guest translation settings read");
+        read
     }
 }
 
@@ -124,14 +112,11 @@ impl std::fmt::Debug for GeminiEnv {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::collections::HashMap;
+    use crate::config::GUEST_HOST_VAR;
 
     fn env(vars: &[(&str, &str)]) -> GeminiEnv {
-        let map: HashMap<String, String> = vars
-            .iter()
-            .map(|(name, value)| (name.to_string(), value.to_string()))
-            .collect();
-        GeminiEnv::from_vars(|name| map.get(name).cloned())
+        let env = Env::of(vars);
+        GeminiEnv::read(&env, &Shared::read(&env))
     }
 
     #[test]

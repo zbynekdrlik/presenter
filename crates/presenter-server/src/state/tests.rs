@@ -819,7 +819,7 @@ async fn the_normal_boot_starts_the_vban_receiver_idle_without_mics() {
     };
     assert_eq!(
         status.socket.bind_addr,
-        Some(crate::listen::vban_bind_addr().to_string())
+        Some(state.listen.vban_addr().to_string())
     );
     assert_eq!(
         status.socket.local_addr, None,

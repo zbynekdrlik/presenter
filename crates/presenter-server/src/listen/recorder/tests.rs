@@ -41,27 +41,36 @@ fn put(root: &Path, folder: &str, file: &str, len: usize) -> PathBuf {
 #[test]
 fn the_recordings_folder_is_the_env_value_or_next_to_the_database() {
     assert_eq!(RECORDINGS_DIR_ENV, "PRESENTER_LISTEN_RECORDINGS_DIR");
-    let prod = "sqlite:///opt/presenter/presenter.db";
+    let root = |variables: &[(&str, &str)]| {
+        let env = Env::of(variables);
+        RecorderEnv::read(&env, &Shared::read(&env)).root
+    };
+    let prod = ("PRESENTER_DB_URL", "sqlite:///opt/presenter/presenter.db");
+    let dev = "sqlite:///opt/presenter-dev/presenter.db?mode=rwc";
     assert_eq!(
-        recordings_root(Some("/srv/rec".into()), prod),
+        root(&[(RECORDINGS_DIR_ENV, "/srv/rec"), prod]),
         PathBuf::from("/srv/rec")
     );
     assert_eq!(
-        recordings_root(Some(OsString::new()), prod),
+        root(&[(RECORDINGS_DIR_ENV, ""), prod]),
         PathBuf::from("/opt/presenter/recordings"),
         "an empty override is no override"
     );
     assert_eq!(
-        recordings_root(None, "sqlite:///opt/presenter-dev/presenter.db?mode=rwc"),
+        root(&[("PRESENTER_DB_URL", dev)]),
         PathBuf::from("/opt/presenter-dev/recordings")
     );
     assert_eq!(
-        recordings_root(None, "sqlite::memory:"),
+        root(&[("PRESENTER_DB_URL", "sqlite::memory:")]),
         PathBuf::from("./recordings")
     );
-    assert_eq!(recordings_root(None, ""), PathBuf::from("./recordings"));
+    assert_eq!(
+        root(&[("PRESENTER_DB_URL", "")]),
+        PathBuf::from("./recordings")
+    );
     assert!(
-        RecorderEnv::from_env()
+        ListenService::for_tests()
+            .recorder_env()
             .root
             .starts_with(std::env::temp_dir()),
         "a unit test's default folder is never inside the crate"
@@ -100,7 +109,7 @@ async fn a_started_service_prunes_at_once_and_logs_each_file() {
     let (clock, _) = clock("2026-10-15T10:00:00");
     let expired = put(root.path(), "2026-09-01", "guest_194205.wav", 1_234);
     let young = put(root.path(), "2026-10-14", "guest_194205.wav", 10);
-    let service = ListenService::new();
+    let service = ListenService::for_tests();
     service.set_recorder_env(RecorderEnv {
         root: root.path().to_path_buf(),
         clock,
@@ -160,7 +169,7 @@ async fn a_started_supervisor_prunes_nothing_until_the_first_pass_delay_is_over(
     let (clock, _) = clock("2026-10-15T10:00:00");
     let expired = put(root.path(), "2026-09-01", "guest_194205.wav", 10);
     let young = put(root.path(), "2026-10-14", "guest_194205.wav", 10);
-    let service = ListenService::new();
+    let service = ListenService::for_tests();
     service.set_recorder_env(RecorderEnv {
         root: root.path().to_path_buf(),
         clock,
@@ -296,7 +305,7 @@ async fn without_a_delay_the_first_tick_is_immediate() {
 
 #[test]
 fn the_status_says_whether_the_recorder_records_today() {
-    let service = ListenService::new();
+    let service = ListenService::for_tests();
     let (clock, now) = clock("2026-10-18T19:42:05");
     service.set_recorder_env(RecorderEnv {
         root: PathBuf::from("/srv/recordings"),
@@ -416,7 +425,7 @@ async fn recording_service(
     mics: Vec<MicConfig>,
 ) -> (ListenService, Arc<Mutex<NaiveDateTime>>) {
     let (clock, now) = clock(start);
-    let service = ListenService::new();
+    let service = ListenService::for_tests();
     service.set_recorder_env(RecorderEnv {
         root: root.to_path_buf(),
         clock,
@@ -519,7 +528,7 @@ fn the_recorder_status_lists_every_configured_mic_and_keeps_the_last_file() {
 async fn real_vban_lands_in_todays_wav_exactly_as_the_chain_made_it() {
     let root = tempfile::tempdir().unwrap();
     let (clock, _) = clock("2026-10-18T19:42:05");
-    let service = ListenService::new();
+    let service = ListenService::for_tests();
     service.set_recorder_env(RecorderEnv {
         root: root.path().to_path_buf(),
         clock,
@@ -570,7 +579,7 @@ async fn real_vban_lands_in_todays_wav_exactly_as_the_chain_made_it() {
 async fn the_recorder_is_off_by_default_and_writes_nothing() {
     let root = tempfile::tempdir().unwrap();
     let (clock, _) = clock("2026-10-18T19:42:05");
-    let service = ListenService::new();
+    let service = ListenService::for_tests();
     service.set_recorder_env(RecorderEnv {
         root: root.path().to_path_buf(),
         clock,
@@ -810,7 +819,7 @@ async fn a_same_day_restart_records_at_once_while_the_first_retention_pass_waits
     let root = tempfile::tempdir().unwrap();
     let (clock, _) = clock("2026-10-18T19:42:05.100");
     let expired = put(root.path(), "2026-09-01", "guest_194205.wav", 10);
-    let service = ListenService::new();
+    let service = ListenService::for_tests();
     service.set_recorder_env(RecorderEnv {
         root: root.path().to_path_buf(),
         clock,
@@ -857,7 +866,7 @@ async fn a_toggle_day_after_today_is_switched_off_reported_once_and_never_resume
     let root = tempfile::tempdir().unwrap();
     let mics = vec![mic("guest", "GUEST_EN")];
     let (clock, now) = clock("2026-10-18T19:42:05");
-    let service = ListenService::new();
+    let service = ListenService::for_tests();
     service.set_recorder_env(RecorderEnv {
         root: root.path().to_path_buf(),
         clock,
@@ -902,7 +911,7 @@ async fn a_toggle_day_after_today_is_switched_off_reported_once_and_never_resume
 /// looked is never undone, and nothing is reported for it.
 #[test]
 fn a_switch_made_since_wins_over_the_future_day_switch_off() {
-    let service = ListenService::new();
+    let service = ListenService::for_tests();
     let mut cleared = service.recorder_cleared();
     service.apply_recorder(Some(day("2026-10-21")));
     assert!(!service.switch_off_future_day(day("2026-10-20")));
@@ -990,7 +999,7 @@ async fn a_failed_write_closes_the_file_it_leaves_behind() {
 /// before it and the frames after it are not one stretch of audio.
 #[tokio::test]
 async fn a_batch_ends_at_a_lag_and_the_frames_after_it_come_next() {
-    let service = ListenService::new();
+    let service = ListenService::for_tests();
     service.apply(vec![mic("guest", "GUEST_EN")]);
     let (frames, mut receiver) = broadcast::channel::<MicFrame>(4);
     // six frames into a channel of four: the first two are lost, and the
@@ -1267,7 +1276,7 @@ async fn the_minute_tick_restarts_a_failed_writer_without_any_other_event() {
     let dir = tempfile::tempdir().unwrap();
     let root = unwritable_root(&dir);
     let (clock, now) = clock("2026-10-18T19:42:05");
-    let service = ListenService::new();
+    let service = ListenService::for_tests();
     service.set_recorder_env(RecorderEnv {
         root,
         clock,
@@ -1293,7 +1302,7 @@ async fn the_minute_tick_restarts_a_failed_writer_without_any_other_event() {
 async fn a_stop_with_frames_waiting_writes_nothing() {
     let root = tempfile::tempdir().unwrap();
     let (clock, _) = clock("2026-10-18T19:42:05.100");
-    let service = ListenService::new();
+    let service = ListenService::for_tests();
     service.set_recorder_env(RecorderEnv {
         root: root.path().to_path_buf(),
         clock,
