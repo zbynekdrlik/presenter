@@ -232,7 +232,7 @@ pub fn join_color(rgb: &str, alpha: u8) -> String {
     } else {
         "#000000"
     };
-    if alpha >= 255 {
+    if alpha == u8::MAX {
         rgb6.to_string()
     } else {
         format!("{rgb6}{alpha:02x}")

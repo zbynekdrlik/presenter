@@ -262,7 +262,7 @@ fn PhotoViewer(
                 class="study-viewer__arrow study-viewer__arrow--next"
                 data-role="place-photo-next"
                 aria-label="Ďalšia fotka"
-                hidden=move || is_last()
+                hidden=is_last
                 on:click=move |_| step(1)
             >
                 "\u{203a}"

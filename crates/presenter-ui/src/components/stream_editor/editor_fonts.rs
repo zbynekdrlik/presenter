@@ -110,7 +110,7 @@ pub fn FontPanel(ctx: StreamEditorCtx) -> impl IntoView {
                         let family = f.family.clone();
                         let preview_style = format!(
                             "font-family:\"{}\";font-weight:{};font-style:{};",
-                            family.replace('"', "").replace('\\', ""),
+                            family.replace(['"', '\\'], ""),
                             f.weight,
                             if f.italic { "italic" } else { "normal" },
                         );

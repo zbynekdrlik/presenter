@@ -70,7 +70,7 @@ pub(super) fn ShownTodaySection(console: Console) -> impl IntoView {
 fn shown_chip(c: Console, verse: ShownVerse) -> impl IntoView {
     let target = shown_target(&verse);
     let code = target.book.code.clone();
-    let segment = target.segment.clone();
+    let segment = target.segment;
     let selected = Memo::new(move |_| {
         c.prepared.with(Option::is_none)
             && c.target.with(|now| {

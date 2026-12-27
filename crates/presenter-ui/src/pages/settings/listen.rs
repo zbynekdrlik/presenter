@@ -620,7 +620,6 @@ mod tests {
             channel: MicChannel::Right,
             language: MicLanguage::Sk,
             role,
-            ..MicDraft::default()
         }
     }
 

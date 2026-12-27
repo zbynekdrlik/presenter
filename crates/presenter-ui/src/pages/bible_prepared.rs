@@ -26,7 +26,6 @@ pub(super) fn BiblePreparedTab() -> impl IntoView {
     let active_presentation_id = bs.active_presentation_id;
 
     let on_create = {
-        let ctx = ctx.clone();
         move |_| {
             let window = crate::utils::window::window();
             let name = match window.prompt_with_message("Názov prezentácie:") {
@@ -99,7 +98,6 @@ pub(super) fn BiblePresentationModal() -> impl IntoView {
     };
 
     let on_save = {
-        let ctx = ctx.clone();
         move |ev: web_sys::SubmitEvent| {
             ev.prevent_default();
             let Some(id) = modal_id.get_untracked() else {
@@ -132,7 +130,6 @@ pub(super) fn BiblePresentationModal() -> impl IntoView {
     // #874: an active presentation is archived, never deleted; it can be
     // deleted for good only from the archive.
     let on_archive = {
-        let ctx = ctx.clone();
         move |_: web_sys::MouseEvent| {
             let Some(id) = modal_id.get_untracked() else {
                 return;
@@ -247,7 +244,6 @@ pub(super) fn BibleSettingsTab() -> impl IntoView {
     };
 
     let on_save = {
-        let ctx = ctx.clone();
         move |_| {
             let limit = character_limit.get_untracked();
             let main = bs.selected_translation.get_untracked();

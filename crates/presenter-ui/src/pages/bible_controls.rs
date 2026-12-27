@@ -110,8 +110,6 @@ fn AddToPresentationButtons() -> impl IntoView {
     let presentations = bs.presentations;
 
     let on_add_new = {
-        let bs = bs.clone();
-        let ctx = ctx.clone();
         move |_| {
             let Some(inputs) = collect_selected_inputs(&bs) else {
                 ctx.show_toast("Nie je vybraná žiadna snímka", "error");
@@ -176,8 +174,6 @@ fn AddToPresentationButtons() -> impl IntoView {
                     Some(pres_list.into_iter().map(|p| {
                         let pres_id = p.id;
                         let label = format!("{} ({})", p.name, p.slide_count);
-                        let bs = bs.clone();
-                        let ctx = ctx.clone();
                         let on_click = move |_| {
                             let Some(inputs) = collect_selected_inputs(&bs) else {
                                 ctx.show_toast("Nie je vybraná žiadna snímka", "error");

@@ -4,9 +4,9 @@
 //! 777-line warn band). Fetches the default output's def, subscribes to the
 //! generic `/live/ws` feed, and reflects live show-state so a second operator's
 //! activation / config change updates this view:
-//!   * `StreamState`         → applied directly to `active` (activation does not
-//!                             bump `config_revision`).
+//!   * `StreamState`         → applied directly to `active`.
 //!   * `StreamConfigChanged` → refetch the def when its revision advances.
+//!
 //! The scene UI + all write actions live in `components/stream_editor`. The
 //! areas sit in Scény / Menovky / Písma tabs (#829, `editor_tabs.rs`).
 

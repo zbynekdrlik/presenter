@@ -112,10 +112,7 @@ pub fn Header() -> impl IntoView {
         .into_iter()
         .find(|(id, _)| *id == SETTINGS_VIEW)
         .map_or("Nastavenia", |(_, label)| label);
-    let on_more = {
-        let op = op.clone();
-        move |_| open_more_sheet(&op)
-    };
+    let on_more = move |_| open_more_sheet(&op);
 
     // #574: version-drift detection. An operator tab left open across a
     // deploy must recover on its own instead of silently misbehaving with
@@ -340,7 +337,7 @@ pub fn Header() -> impl IntoView {
                         class="operator__more"
                         data-role="more-toggle"
                         aria-haspopup="dialog"
-                        on:click=on_more.clone()
+                        on:click=on_more
                     >
                         "Viac"
                     </button>

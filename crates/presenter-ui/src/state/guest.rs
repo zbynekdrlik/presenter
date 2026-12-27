@@ -60,8 +60,7 @@ pub struct Transcript {
 }
 
 fn ends_sentence(text: &str) -> bool {
-    text.trim_end()
-        .ends_with(|c: char| matches!(c, '.' | '?' | '!' | '…'))
+    text.trim_end().ends_with(['.', '?', '!', '…'])
 }
 
 impl Transcript {

@@ -275,9 +275,7 @@ enum OneLoad {
 fn read(load: RwSignal<OneLoad>, id: i64, errors: u32) {
     leptos::task::spawn_local(async move {
         let answer = call(ReadTalk, id, ()).await;
-        let polling = load
-            .try_with_untracked(|shown| is_running(shown))
-            .unwrap_or(false);
+        let polling = load.try_with_untracked(is_running).unwrap_or(false);
         let (next, errors) = match answer {
             Ok(summary) => (Some(OneLoad::Ready(summary)), 0),
             Err(_) if polling && errors + 1 < POLL_ERRORS => (None, errors + 1),

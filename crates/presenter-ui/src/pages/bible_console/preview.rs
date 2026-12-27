@@ -93,10 +93,7 @@ pub(super) fn ConsolePreview(console: Console) -> impl IntoView {
                     data-role="console-preview-show"
                     on:pointerdown=|ev: web_sys::PointerEvent| ev.prevent_default()
                     on:mousedown=|ev: web_sys::MouseEvent| ev.prevent_default()
-                    on:click={
-                        let ctx = ctx.clone();
-                        move |_| show(c, ctx.clone())
-                    }
+                    on:click=move |_| show(c, ctx)
                 >
                     "Zobraziť"
                 </button>

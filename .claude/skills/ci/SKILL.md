@@ -360,9 +360,8 @@ waiter must also treat "the read itself failed" as a reason to stop and look, ne
 `crates/presenter-ui` (WASM) is in `[workspace] exclude`, so `cargo fmt --all`,
 `cargo clippy --workspace`, and `cargo test` from the root silently skip it. Run its
 checks FROM THE CRATE DIR: `cd crates/presenter-ui && cargo fmt --check && cargo clippy
---all-targets -- -D warnings && cargo test --lib`. CI's Format job checks it explicitly
-(second step, `working-directory: crates/presenter-ui`) — an unformatted presenter-ui
-file now fails CI, so always `cargo fmt` inside the crate before pushing UI changes.
+--target wasm32-unknown-unknown --all-targets -- -D warnings && cargo test --lib`. In CI the
+job "Format" checks its formatting and "Test Interface" its lint and tests.
 
 ## After a `--merge` (merge-commit) PR, ALWAYS merge main back into dev before continuing (#591)
 

@@ -19,7 +19,7 @@ use super::bible_slides::BibleSlidesColumn;
 pub fn BiblePage() -> impl IntoView {
     let ctx = use_ctx!(AppContext);
     let bs = BibleState::new();
-    provide_context(bs.clone());
+    provide_context(bs);
 
     // Flag: set to true after initial preferences + translations are loaded.
     // Prevents the auto-save effect from firing during initial hydration.

@@ -156,7 +156,7 @@ pub fn StreamOutputPage(slug: String) -> impl IntoView {
     // #778/#1112: the faces this output's text uses. The text stays hidden until
     // they are loaded (no fallback-font flash on a scene take); each read of the
     // definition loads what it names. The logic is in `components/stream/fonts.rs`.
-    let fonts = OutputFonts::new();
+    let fonts = OutputFonts::default();
 
     // Shared reactive context for the text elements: countdown (timers + a
     // ticking now), lyrics (worship `stage` snapshot) and verse (`bible` slide).

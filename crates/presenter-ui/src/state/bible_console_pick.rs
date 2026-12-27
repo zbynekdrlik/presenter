@@ -157,8 +157,7 @@ pub fn on_air_target(
     let last = passage
         .segments
         .iter()
-        .filter(|s| s.chapter == first.chapter)
-        .next_back()
+        .rfind(|s| s.chapter == first.chapter)
         .copied()
         .unwrap_or(first);
     let segment = match (first.verse_start, last.verse_end.or(last.verse_start)) {

@@ -134,7 +134,7 @@ fn RowChoices(row: Row, queue: StoredValue<SaveQueue>) -> impl IntoView {
         preferred.update(|list| *list = toggled(list, &code, on));
         let draft = both_lists(bs);
         if let Some(draft) = queue.try_update_value(|q| q.offer(draft)).flatten() {
-            send(bs, ctx.clone(), queue, draft);
+            send(bs, ctx, queue, draft);
         }
     };
 
@@ -145,7 +145,6 @@ fn RowChoices(row: Row, queue: StoredValue<SaveQueue>) -> impl IntoView {
                 each=groups
                 key=|group: &TranslationGroup| (group.label, group.codes.clone())
                 children=move |group| {
-                    let on_toggle = on_toggle.clone();
                     view! {
                         <div class="bible-preferred__group">
                             <span class="bible-preferred__group-label">{group.label}</span>
@@ -158,9 +157,8 @@ fn RowChoices(row: Row, queue: StoredValue<SaveQueue>) -> impl IntoView {
                                     let label = translation_short_code(&code);
                                     let mine = code.clone();
                                     let checked = Memo::new(move |_| {
-                                        preferred.with(|list| list.iter().any(|c| *c == mine))
+                                        preferred.with(|list| list.contains(&mine))
                                     });
-                                    let on_toggle = on_toggle.clone();
                                     let toggle_code = code.clone();
                                     view! {
                                         <label class="bible-preferred__option">

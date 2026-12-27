@@ -148,6 +148,7 @@ pub(crate) fn refresh_frames_live_staleness(stats: &FrameStats, setter: &Option<
 /// - `!frames_stale` — the last frame is still fresh, AND
 /// - `!shared_reads_live` — the shared `ndi_frames_live` signal wrongly reads
 ///   `false`.
+///
 /// That triad is the EXACT desync signature of #757: an external write (a
 /// same-source re-activation, or any future stray reset) drove the shared
 /// signal `false` while the per-session Cell / real frame flow say frames are

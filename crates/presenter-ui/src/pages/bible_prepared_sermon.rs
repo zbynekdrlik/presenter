@@ -106,7 +106,6 @@ fn SermonSlideCard(slide: BibleSlide) -> impl IntoView {
         let Some(presentation) = active.get_untracked() else {
             return;
         };
-        let ctx = ctx.clone();
         leptos::task::spawn_local(async move {
             match call(ShowPreparedSlide, (presentation, id), TapAsk::default()).await {
                 Ok(_) => ctx.show_toast("Zobrazené na stene", "success"),

@@ -262,7 +262,7 @@ impl WallTaps {
         if self.sent.len() == REMEMBERED_TAPS {
             self.sent.pop_front();
         }
-        self.sent.push_back((self.last_seq, action.clone()));
+        self.sent.push_back((self.last_seq, action));
         let after = self.clock.at_least(now).unwrap_or(0.0).floor() as i64;
         self.pending = Some(Pending {
             seq: self.last_seq,
@@ -296,7 +296,7 @@ impl WallTaps {
         pending.sent.push((now, asked));
         Some(Attempt {
             number: pending.attempts(),
-            action: pending.action.clone(),
+            action: pending.action,
             tap: WallTap {
                 page_id,
                 seq,
@@ -435,7 +435,7 @@ impl WallTaps {
         };
         let sent = self.sent.iter().find(|(sent, _)| *sent == seq);
         WallNews::Own {
-            action: sent.map(|(_, action)| action.clone()),
+            action: sent.map(|(_, action)| *action),
             confirms,
         }
     }

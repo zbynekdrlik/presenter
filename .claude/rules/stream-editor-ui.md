@@ -28,7 +28,7 @@ The full text of this rule is in `.claude/rules-reference/stream-editor-ui.md`, 
 - 63: Reorder wants the FULL id set (base ++ overlay), 422 on a partial set
 - 70: Read signals UNTRACKED inside event handlers
 - 76: Active highlight via `data-active`, not a `class:` toggle
-- 82: CI does NOT clippy `presenter-ui` — but it MUST fmt + compile
+- 82: `presenter-ui` has its own fmt, lint and tests in CI
 - 88: `#[component]` fns are EXEMPT from the function-length gate
 - 93: Property panel (#714): ONE draft `RwSignal<StreamElementProps>` + field accessors
 - 106: Surface a 422/409 body inline: a refusal of `call` carries the server's words (`ApiError::Refused`)

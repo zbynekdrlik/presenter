@@ -433,11 +433,11 @@ fn an_older_servers_answer_is_final_and_never_sent_again() {
     let old_show = r#"{"success":true,"output":{"mainText":"A"}}"#;
     for (action, status, body) in [(show("a"), 200, old_show), (TapAction::Clear, 204, "")] {
         let mut taps = taps();
-        let seq = taps.begin(action.clone(), at(0.0));
+        let seq = taps.begin(action, at(0.0));
         taps.attempt(seq, 0, at(0.0));
         let end = AttemptEnd::of_response(status, body);
         let confirmed = Step::Confirmed {
-            action: action.clone(),
+            action,
             on_wall: true,
         };
         assert_eq!(taps.finish(seq, 1, end, at(20.0)), confirmed, "{status}");

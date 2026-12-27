@@ -172,11 +172,11 @@ pub fn main_first(mut translations: Vec<BibleTranslation>, main: &str) -> Vec<Bi
 
 /// The newest place, while he reads something else, when it is new since he
 /// opened the reader (`seen` = the newest place then: id + time heard).
-pub fn new_place_banner<'a>(
-    items: &'a [PlaceDto],
+pub fn new_place_banner(
+    items: &[PlaceDto],
     reading_place: u64,
     seen: Option<(u64, i64)>,
-) -> Option<&'a PlaceDto> {
+) -> Option<&PlaceDto> {
     let newest = items.first()?;
     let key = (newest.id, newest.heard_at.timestamp_millis());
     (newest.id != reading_place && Some(key) != seen && !newest.open).then_some(newest)

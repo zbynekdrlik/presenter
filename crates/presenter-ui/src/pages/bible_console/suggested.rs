@@ -98,7 +98,6 @@ fn TipsSwitch(tips_on: Memo<bool>, me: StoredValue<String>) -> impl IntoView {
             operator_id: me.get_value(),
             enabled: !tips_on.get_untracked(),
         };
-        let ctx = ctx.clone();
         leptos::task::spawn_local(async move {
             match call(SwitchTips, (), switch).await {
                 Ok(view) => ctx.transcription_demand.set(view),

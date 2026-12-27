@@ -132,8 +132,7 @@ pub(super) fn ConsoleActions(console: Console) -> impl IntoView {
                     }
                 }
                 on:click={
-                    let ctx = ctx.clone();
-                    move |_| show(c, ctx.clone())
+                    move |_| show(c, ctx)
                 }
             >
                 {label}

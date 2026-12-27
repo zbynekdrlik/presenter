@@ -373,7 +373,7 @@ fn make_trigger_handler(
     trans_ref_sig: RwSignal<String>,
     bs_translation: RwSignal<Option<String>>,
 ) -> impl Fn(web_sys::MouseEvent) + Clone + 'static {
-    let ctx = ctx.clone();
+    let ctx = *ctx;
     let slide = slide.clone();
     move |ev: web_sys::MouseEvent| {
         ev.stop_propagation();
@@ -611,8 +611,6 @@ fn PreparedSlideCard(slide: BibleSlide, index: usize) -> impl IntoView {
 
     // -- Delete handler --
     let on_delete = {
-        let ctx = ctx.clone();
-        let bs = bs.clone();
         move |ev: web_sys::MouseEvent| {
             ev.stop_propagation();
             let pres_id = bs.active_presentation_id.get_untracked();
@@ -673,8 +671,6 @@ fn PreparedSlideCard(slide: BibleSlide, index: usize) -> impl IntoView {
     };
 
     let on_drop = {
-        let bs = bs.clone();
-        let ctx = ctx.clone();
         move |ev: web_sys::DragEvent| {
             ev.prevent_default();
             drag_over.set(None);
@@ -722,7 +718,6 @@ fn PreparedSlideCard(slide: BibleSlide, index: usize) -> impl IntoView {
 
     // -- Blur handler for edit mode: save from DOM --
     let on_field_blur = {
-        let bs = bs.clone();
         move |_ev: web_sys::FocusEvent| {
             let Some(pid) = bs.active_presentation_id.get_untracked() else {
                 return;
@@ -783,19 +778,14 @@ fn PreparedSlideCard(slide: BibleSlide, index: usize) -> impl IntoView {
             }
 
             // Edit mode: shared editor (main, translation, main ref, translation ref)
-            {
-                let on_blur = on_field_blur.clone();
-                move || {
-                    if mode.get() == "edit" {
-                        Some(bible_slide_editor_view(
-                            main_text_sig, trans_text_sig, main_ref_sig, trans_ref_sig,
-                            on_blur.clone(),
-                        ))
-                    } else {
-                        None
-                    }
-                }
-            }
+            {move || {
+                (mode.get() == "edit").then(|| {
+                    bible_slide_editor_view(
+                        main_text_sig, trans_text_sig, main_ref_sig, trans_ref_sig,
+                        on_field_blur,
+                    )
+                })
+            }}
 
             // Read-only body (live mode)
             {
@@ -820,7 +810,6 @@ fn PreparedSlideCard(slide: BibleSlide, index: usize) -> impl IntoView {
 
             // Delete button (edit mode only)
             {
-                let on_delete = on_delete.clone();
                 move || {
                     if mode.get() == "edit" {
                         Some(view! {
@@ -832,7 +821,7 @@ fn PreparedSlideCard(slide: BibleSlide, index: usize) -> impl IntoView {
                                     data-role="slide-delete"
                                     title="Zmazať snímku"
                                     aria-label="Zmazať snímku"
-                                    on:click=on_delete.clone()
+                                    on:click=on_delete
                                 >"\u{2715}"</button>
                             </div>
                         })

@@ -331,7 +331,6 @@ fn PresentationCard(presentation: PreparedRow) -> impl IntoView {
         }
     };
     let on_up = {
-        let ctx = ctx.clone();
         move |ev: PointerEvent| {
             let Some(current) = drag.get_untracked().filter(|d| d.id == id) else {
                 return;
@@ -339,7 +338,7 @@ fn PresentationCard(presentation: PreparedRow) -> impl IntoView {
             drag.set(None);
             let slot = slot_under_pointer(&ev).unwrap_or(current.slot);
             if let Some(ids) = reorder_to_slot(&current_ids(bs), &id, slot) {
-                save_order(bs, ctx.clone(), id, ids);
+                save_order(bs, ctx, id, ids);
             }
         }
     };
@@ -356,7 +355,7 @@ fn PresentationCard(presentation: PreparedRow) -> impl IntoView {
         };
         ev.prevent_default();
         if let Some(ids) = reorder_one_step(&current_ids(bs), &id, up) {
-            save_order(bs, ctx.clone(), id, ids);
+            save_order(bs, ctx, id, ids);
         }
     };
 
@@ -448,9 +447,8 @@ fn ArchivedCard(presentation: PreparedRow) -> impl IntoView {
 
     let on_restore = {
         let name = name.clone();
-        let ctx = ctx.clone();
         move |_: MouseEvent| {
-            let (name, ctx) = (name.clone(), ctx.clone());
+            let (name, ctx) = (name.clone(), ctx);
             leptos::task::spawn_local(async move {
                 match call(RestorePrepared, id, ()).await {
                     Ok(()) => toast(&ctx, "success", format!("Obnovené: {name}")),
@@ -470,7 +468,7 @@ fn ArchivedCard(presentation: PreparedRow) -> impl IntoView {
             if !confirmed {
                 return;
             }
-            let (name, ctx) = (name.clone(), ctx.clone());
+            let (name, ctx) = (name.clone(), ctx);
             leptos::task::spawn_local(async move {
                 match call(DeletePrepared, id, ()).await {
                     Ok(()) => {

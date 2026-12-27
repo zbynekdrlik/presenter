@@ -345,7 +345,6 @@ fn setup_auto_preview(c: Console, bs: &BibleState) {
         request.device = Some(device(c));
         c.preview.set(Preview::Loading { key: key.clone() });
         clear_grid();
-        let ctx = ctx.clone();
         c.show_error.set(None);
         let timer = Timeout::new(PREVIEW_DELAY_MS, move || {
             leptos::task::spawn_local(async move {

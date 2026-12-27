@@ -54,7 +54,6 @@ pub(super) fn OnAirStrip() -> impl IntoView {
             return;
         }
         clearing.set(true);
-        let ctx = ctx.clone();
         leptos::task::spawn_local(async move {
             match call(ClearWall, (), TapAsk::default()).await {
                 Ok(_) => {
@@ -97,7 +96,7 @@ pub(super) fn OnAirStrip() -> impl IntoView {
                     disabled=move || clearing.get()
                     on:pointerdown=|ev: web_sys::PointerEvent| ev.prevent_default()
                     on:mousedown=|ev: web_sys::MouseEvent| ev.prevent_default()
-                    on:click=on_clear.clone()
+                    on:click=on_clear
                 >
                     "Zhasnúť verš"
                 </button>

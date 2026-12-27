@@ -321,7 +321,7 @@ fn play_now(s: Study, media: &HtmlMediaElement) {
 fn unlock(media: &HtmlMediaElement) {
     if media.src().is_empty() {
         media.set_src(UNLOCK_CLIP);
-        start_playing(&media);
+        start_playing(media);
     }
 }
 
