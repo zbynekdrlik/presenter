@@ -324,6 +324,61 @@ test("a save that failed waits for the preacher's return, on screen", async ({ b
   await finish(opened);
 });
 
+test("a text whose answer got lost on the way is stored, and the page says so by itself", async ({ browser }) => {
+  const id = await sermons.create("Stratená odpoveď", [1]);
+  const opened = await openStudy(browser, app.baseURL, PHONE_390, sermonPage(id), null);
+  const { page } = opened;
+  await expect(role(page, "sermon-item")).toBeVisible();
+  await startEditing(page);
+
+  await page.route(WRITES, async (route) => {
+    await route.fetch();
+    await route.abort();
+  });
+  await text(page).fill(SHORT);
+  await expect.poll(async () => (await sermons.read(id)).text).toBe(SHORT);
+  await page.unroute(WRITES);
+  // The other device's verse makes the page read the sermon again at the latest.
+  await sermons.addVerses(id, 2);
+  await expect(text(page)).toHaveValue(new RegExp("Hebrejom 11:2"));
+  await saved(page);
+  await expect(role(page, "sermon-problem")).toHaveCount(0);
+  // What waits for a stored text is not refused any more.
+  await role(page, "sermon-add-field").fill("heb 11 3");
+  await role(page, "sermon-add-field").press("Enter");
+  await expect.poll(async () => sermons.order(id)).toEqual([1, 2, 3]);
+  dropDeliberate(opened, ...CUT_OFF);
+  await finish(opened);
+});
+
+test("a text the server refuses is not sent again until the preacher changes it", async ({ browser }) => {
+  const id = await sermons.create("Pridlhý slajd", [1]);
+  const opened = await openStudy(browser, app.baseURL, PHONE_390, sermonPage(id), null);
+  const { page } = opened;
+  await expect(role(page, "sermon-item")).toBeVisible();
+  await startEditing(page);
+  let sent = 0;
+  page.on("request", (request) => {
+    if (WRITES.test(request.url())) sent += 1;
+  });
+
+  await text(page).fill(`${SHORT}\n\n—\n${"slovo ".repeat(800)}`);
+  await expect(role(page, "sermon-save")).toHaveAttribute("data-save-state", "error");
+  await expect(role(page, "sermon-problem")).toContainText("4000 znakov");
+  await sermons.addVerses(id, 2);
+  await expect(text(page)).toHaveValue(new RegExp("Hebrejom 11:2"));
+  // Longer than the pause before a save.
+  await page.waitForTimeout(1_100);
+  expect(sent).toBe(1);
+  await expect(role(page, "sermon-problem")).toContainText("4000 znakov");
+
+  await text(page).fill(SHORT);
+  await saved(page);
+  expect((await sermons.read(id)).text).toBe(SHORT);
+  dropDeliberate(opened, "422");
+  await finish(opened);
+});
+
 test("a text typed while a verse is being added is saved after it", async ({ browser }) => {
   const id = await sermons.create("Pomaly", [1]);
   const opened = await openStudy(browser, app.baseURL, PHONE_390, sermonPage(id), null);
