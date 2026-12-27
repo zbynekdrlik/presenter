@@ -35,7 +35,7 @@ use presenter_core::audio::vban::{VbanAudioFormat, VbanSampleType};
 use presenter_core::listen::mics::{DanteInput, MicConfig, MicTransport};
 use presenter_core::listen::status::{DanteState, DanteStatus};
 use tokio::sync::watch;
-use tokio::time::{interval, sleep, Instant, MissedTickBehavior};
+use tokio::time::{sleep, Instant};
 use tracing::{info, warn};
 
 use self::inputs::DanteInputs;
@@ -44,6 +44,7 @@ use self::link::{DanteBackend, LinkPlan, RunningLink};
 use self::tap::tap;
 use super::{bind_retry_delay, should_log_event, ListenService, MIC_TARGET};
 use crate::config::{Env, Shared};
+use crate::jobs::ticker;
 use crate::state::stream_assets::dir_next_to_db;
 
 /// The app rate dlink converts every channel to: the chain's, so a Dante mic
@@ -244,10 +245,8 @@ async fn run(
     current: Running,
     config: &mut ConfigRx,
 ) -> RunEnd {
-    let mut drain = interval(DRAIN);
-    drain.set_missed_tick_behavior(MissedTickBehavior::Delay);
-    let mut second = interval(Duration::from_secs(1));
-    second.set_missed_tick_behavior(MissedTickBehavior::Delay);
+    let mut drain = ticker(DRAIN);
+    let mut second = ticker(Duration::from_secs(1));
     loop {
         tokio::select! {
             changed = config.changed() => {

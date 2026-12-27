@@ -50,6 +50,7 @@ mod types;
 mod untagged_clip_tests;
 mod untagged_clips;
 
+use crate::jobs::ticker;
 use anyhow::anyhow;
 use futures_util::future::join_all;
 use presenter_core::{BibleSlideOutput, ResolumeHost, ResolumeHostId};
@@ -541,10 +542,10 @@ struct PerceivedAgg {
 fn spawn_audit_writer(repo: Repository, mut rx: mpsc::Receiver<ResolumePushAuditEntry>) {
     tokio::spawn(async move {
         let mut pending: HashMap<String, PerceivedAgg> = HashMap::new();
-        let mut sweep = tokio::time::interval(PERCEIVED_SWEEP_INTERVAL);
+        let mut sweep = ticker(PERCEIVED_SWEEP_INTERVAL);
         // #489: prune the audit table on a slow cadence (first tick fires
         // immediately → a startup prune), keeping it bounded by age + row count.
-        let mut prune = tokio::time::interval(AUDIT_PRUNE_INTERVAL);
+        let mut prune = ticker(AUDIT_PRUNE_INTERVAL);
         loop {
             tokio::select! {
                 maybe = rx.recv() => {

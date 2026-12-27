@@ -13,11 +13,11 @@ use std::{
 use tokio::{
     sync::{mpsc, RwLock},
     task::JoinHandle,
-    time::{interval, MissedTickBehavior},
 };
 use tracing::{debug, error, info, warn};
 
 use crate::config::Env;
+use crate::jobs::ticker;
 use crate::stage_connections::StageConnections;
 
 mod adb;
@@ -371,8 +371,7 @@ async fn run_device_worker(
     status: Arc<RwLock<AndroidStageDisplayStatusSnapshot>>,
     mut command_rx: mpsc::Receiver<DeviceCommand>,
 ) -> anyhow::Result<()> {
-    let mut ticker = interval(RETRY_INTERVAL);
-    ticker.set_missed_tick_behavior(MissedTickBehavior::Delay);
+    let mut ticker = ticker(RETRY_INTERVAL);
     // #793: this display's adb link memory (stuck-cycle streak) across ticks.
     let mut link = AdbLinkState::default();
     // #990: whether this display's page actually connects.

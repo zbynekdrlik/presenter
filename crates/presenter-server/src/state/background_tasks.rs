@@ -1,43 +1,41 @@
 //! Long-running background task spawning for [`AppState`] — heartbeats,
 //! periodic trash pruning, timer ticking, WAL checkpointing, and the NDI
-//! auto-reconnect loop. Extracted from `state/mod.rs` (#486-style split) to
-//! keep that file under the repo's per-file size cap; pure code motion, no
-//! behavior change.
+//! auto-reconnect loop.
 
 use chrono::Utc;
 use presenter_persistence::PRUNE_HORIZON;
-use tokio::time::{interval, Duration as TokioDuration, MissedTickBehavior};
+use std::time::Duration;
 use tracing::warn;
 use uuid::Uuid;
 
 use super::AppState;
+use crate::jobs::every;
 use crate::live::LiveEvent;
 
 impl AppState {
     pub(super) fn spawn_heartbeat_tasks(&self) {
-        let hub = self.live_hub.clone();
-        let connections = self.stage_connections.clone();
-        let config = self.heartbeat_config;
-        tokio::spawn(async move {
-            let mut ticker = tokio::time::interval(config.interval);
-            ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-            loop {
-                ticker.tick().await;
-                let now = Utc::now();
-                let heartbeat_id = Uuid::new_v4();
-                connections.note_heartbeat_sent(heartbeat_id, now).await;
-                hub.publish(LiveEvent::Heartbeat {
-                    id: heartbeat_id,
-                    timestamp: now,
-                });
-                let grace = config.grace_duration();
-                let disconnect = config.disconnect_duration();
-                let changed = connections.apply_timeouts(now, grace, disconnect).await;
-                if !changed.is_empty() {
-                    tracing::debug!(count = changed.len(), "stage connection statuses updated");
-                    for snapshot in changed {
-                        hub.publish(LiveEvent::StageConnection { snapshot });
-                    }
+        // Not the whole state: this loop also runs in every test's state, and
+        // would keep each one alive.
+        let parts = (
+            self.live_hub.clone(),
+            self.stage_connections.clone(),
+            self.heartbeat_config,
+        );
+        let period = self.heartbeat_config.interval;
+        every(&parts, period, |(hub, connections, config)| async move {
+            let now = Utc::now();
+            let heartbeat_id = Uuid::new_v4();
+            connections.note_heartbeat_sent(heartbeat_id, now).await;
+            hub.publish(LiveEvent::Heartbeat {
+                id: heartbeat_id,
+                timestamp: now,
+            });
+            let (grace, disconnect) = (config.grace_duration(), config.disconnect_duration());
+            let changed = connections.apply_timeouts(now, grace, disconnect).await;
+            if !changed.is_empty() {
+                tracing::debug!(count = changed.len(), "stage connection statuses updated");
+                for snapshot in changed {
+                    hub.publish(LiveEvent::StageConnection { snapshot });
                 }
             }
         });
@@ -48,80 +46,50 @@ impl AppState {
     /// frequency (every 6h); months of use must not grow the tables unbounded.
     /// #558 round-3 T8: PRUNE_HORIZON is the SAME constant `sync_apply.rs` uses
     /// to distinguish a fresh unknown tombstone from an already-pruned one —
-    /// one shared source so the two can never drift apart. Extracted from
-    /// `spawn_background_tasks` to keep that fn under the 120-line gate (#578).
-    fn spawn_trash_prune_task(&self) {
-        let prune_state = self.clone();
-        tokio::spawn(async move {
-            let mut ticker = interval(TokioDuration::from_secs(6 * 3600));
-            ticker.set_missed_tick_behavior(MissedTickBehavior::Delay);
-            loop {
-                ticker.tick().await;
-                match prune_state
-                    .repository
-                    .prune_deleted_presentations(PRUNE_HORIZON)
-                    .await
-                {
-                    // #558 round-4 U7: log the horizon's actual VALUE (days),
-                    // not the Rust constant's name — a log reader can't look it up.
-                    Ok(n) if n > 0 => tracing::info!(
-                        pruned = n,
-                        horizon_days = PRUNE_HORIZON.num_days(),
-                        "pruned trashed songs older than the prune horizon"
-                    ),
-                    Ok(_) => {}
-                    Err(err) => warn!(?err, "trash prune failed"),
-                }
-                // #578: soft-deleted LIBRARIES age out on the SAME horizon.
-                // Runs AFTER the presentation prune so a still-live song in a
-                // to-be-pruned library is already tombstoned; the library
-                // hard-delete's FK cascade then clears whatever remains.
-                match prune_state
-                    .repository
-                    .prune_deleted_libraries(PRUNE_HORIZON)
-                    .await
-                {
-                    Ok(n) if n > 0 => tracing::info!(
-                        pruned = n,
-                        horizon_days = PRUNE_HORIZON.num_days(),
-                        "pruned trashed libraries older than the prune horizon"
-                    ),
-                    Ok(_) => {}
-                    Err(err) => warn!(?err, "library trash prune failed"),
-                }
-            }
-        });
+    /// one shared source so the two can never drift apart.
+    async fn prune_trash(self) {
+        match self
+            .repository
+            .prune_deleted_presentations(PRUNE_HORIZON)
+            .await
+        {
+            // #558 round-4 U7: log the horizon's actual VALUE (days),
+            // not the Rust constant's name — a log reader can't look it up.
+            Ok(n) if n > 0 => tracing::info!(
+                pruned = n,
+                horizon_days = PRUNE_HORIZON.num_days(),
+                "pruned trashed songs older than the prune horizon"
+            ),
+            Ok(_) => {}
+            Err(err) => warn!(?err, "trash prune failed"),
+        }
+        // #578: soft-deleted LIBRARIES age out on the SAME horizon.
+        // Runs AFTER the presentation prune so a still-live song in a
+        // to-be-pruned library is already tombstoned; the library
+        // hard-delete's FK cascade then clears whatever remains.
+        match self.repository.prune_deleted_libraries(PRUNE_HORIZON).await {
+            Ok(n) if n > 0 => tracing::info!(
+                pruned = n,
+                horizon_days = PRUNE_HORIZON.num_days(),
+                "pruned trashed libraries older than the prune horizon"
+            ),
+            Ok(_) => {}
+            Err(err) => warn!(?err, "library trash prune failed"),
+        }
     }
 
     pub(super) fn spawn_background_tasks(&self) {
-        let timers_state = self.clone();
-        tokio::spawn(async move {
-            if let Err(err) = timers_state.tick_timers().await {
+        every(self, Duration::from_secs(1), |state| async move {
+            if let Err(err) = state.tick_timers().await {
                 warn!(?err, "timer tick failed");
             }
-            let mut ticker = interval(TokioDuration::from_secs(1));
-            ticker.set_missed_tick_behavior(MissedTickBehavior::Delay);
-            loop {
-                ticker.tick().await;
-                if let Err(err) = timers_state.tick_timers().await {
-                    warn!(?err, "timer tick failed");
-                }
+        });
+        every(self, Duration::from_secs(300), |state| async move {
+            if let Err(err) = state.repository.wal_checkpoint().await {
+                warn!(?err, "periodic WAL checkpoint failed");
             }
         });
-
-        let wal_state = self.clone();
-        tokio::spawn(async move {
-            let mut ticker = interval(TokioDuration::from_secs(300));
-            ticker.set_missed_tick_behavior(MissedTickBehavior::Delay);
-            loop {
-                ticker.tick().await;
-                if let Err(err) = wal_state.repository.wal_checkpoint().await {
-                    warn!(?err, "periodic WAL checkpoint failed");
-                }
-            }
-        });
-
-        self.spawn_trash_prune_task();
+        every(self, Duration::from_secs(6 * 3600), Self::prune_trash);
 
         // #940: sermons more than a month past go to the archive (startup + daily).
         self.spawn_sermon_archive_task();
@@ -146,15 +114,9 @@ impl AppState {
         // The readiness is asked on every tick (a cheap look-up, #443), so a host
         // whose plugin registry heals itself reconnects without a restart.
         if self.ndi_manager().is_some() {
-            let ndi_state = self.clone();
-            tokio::spawn(async move {
-                let mut ticker = interval(TokioDuration::from_secs(30));
-                ticker.set_missed_tick_behavior(MissedTickBehavior::Delay);
-                loop {
-                    ticker.tick().await;
-                    if ndi_state.ndi_ready_to_restore() {
-                        ndi_state.ndi_reconnect_once().await;
-                    }
+            every(self, Duration::from_secs(30), |state| async move {
+                if state.ndi_ready_to_restore() {
+                    state.ndi_reconnect_once().await;
                 }
             });
         }

@@ -16,6 +16,7 @@ use presenter_core::listen::recorder::{MicRecording, RecordingState};
 use presenter_core::listen::status::{ListenStatus, SocketState};
 use std::path::Path;
 use std::sync::Mutex;
+use tokio::time::Instant;
 
 fn at(text: &str) -> NaiveDateTime {
     text.parse().unwrap()
@@ -202,7 +203,7 @@ async fn the_first_pass_waits_for_the_delay_then_ticks_every_minute() {
         Duration::from_secs(600),
         "a booting box gets ten minutes to set its clock"
     );
-    let mut tick = retention_tick(FIRST_PASS_DELAY);
+    let mut tick = ticker_after(FIRST_PASS_DELAY, RECONCILE_EVERY);
     let just_before = FIRST_PASS_DELAY - Duration::from_secs(1);
     assert!(
         tokio::time::timeout(just_before, tick.tick())
@@ -297,7 +298,7 @@ async fn a_folder_that_cannot_be_cleaned_warns_and_a_folder_with_foreign_files_i
 
 #[tokio::test(start_paused = true)]
 async fn without_a_delay_the_first_tick_is_immediate() {
-    let mut tick = retention_tick(Duration::ZERO);
+    let mut tick = ticker_after(Duration::ZERO, RECONCILE_EVERY);
     tokio::time::timeout(Duration::from_millis(1), tick.tick())
         .await
         .unwrap();

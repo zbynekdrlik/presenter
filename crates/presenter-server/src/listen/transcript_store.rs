@@ -14,6 +14,7 @@
 //! interpreter's EN column and no id is ever reused. Started from
 //! `AppState::start_listen` (never in validate mode), before the supervisor.
 
+use crate::jobs::ticker;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -22,7 +23,6 @@ use chrono::NaiveDate;
 use presenter_core::listen::ws::TranscriptSentence;
 use presenter_persistence::{NewTranscriptSentence, Repository};
 use tokio::sync::mpsc::{self, error::TrySendError};
-use tokio::time::{interval, MissedTickBehavior};
 
 use super::transcript_hub::SENTENCES_KEPT;
 use super::{should_log_event, ListenService};
@@ -197,8 +197,7 @@ pub(crate) async fn run_writer(
     mut rx: mpsc::Receiver<TranscriptSentence>,
     listen: ListenService,
 ) {
-    let mut ticker = interval(RETENTION_TICK);
-    ticker.set_missed_tick_behavior(MissedTickBehavior::Delay);
+    let mut ticker = ticker(RETENTION_TICK);
     let mut last_prune: Option<NaiveDate> = None;
     let mut failures: u64 = 0;
     loop {

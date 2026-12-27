@@ -37,6 +37,7 @@
 #[cfg(test)]
 mod tests;
 
+use crate::jobs::ticker;
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
 use std::time::Duration;
@@ -47,7 +48,7 @@ use presenter_core::listen::language::{mic_language, SpokenLanguage};
 use presenter_core::listen::mics::{MicConfig, MicLanguage, PULPIT_MIC_ID};
 use tokio::sync::broadcast::{self, error::RecvError};
 use tokio::sync::watch;
-use tokio::time::{interval, Instant, MissedTickBehavior};
+use tokio::time::Instant;
 use tracing::{info, warn};
 
 use super::translate::session::HANGOVER;
@@ -486,8 +487,7 @@ async fn select(
     follow_guest(&mut selector, &mut guest);
     let mut log = SwitchLog::new(Instant::now());
     let mut lagged = vec![0u64; mics.len()];
-    let mut minute = interval(SWITCH_LOG_WINDOW);
-    minute.set_missed_tick_behavior(MissedTickBehavior::Delay);
+    let mut minute = ticker(SWITCH_LOG_WINDOW);
     loop {
         let next = select_all(
             receivers

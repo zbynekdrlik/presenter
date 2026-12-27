@@ -29,12 +29,12 @@ use presenter_core::listen::recorder::RECORDING_RETENTION_DAYS;
 use tokio::sync::broadcast::error::{RecvError, TryRecvError};
 use tokio::sync::{broadcast, oneshot, watch};
 use tokio::task::JoinHandle;
-use tokio::time::{interval_at, Instant, Interval, MissedTickBehavior};
 use tracing::{info, warn};
 
 use super::recording_file::{prune_recordings, PruneReport, RecordError, RecordingFile};
 use super::{should_log_event, ListenService, MicFrame};
 use crate::config::{Env, Shared};
+use crate::jobs::ticker_after;
 use crate::state::stream_assets::dir_next_to_db;
 
 /// The target of every recorder log line.
@@ -88,14 +88,6 @@ impl RecorderEnv {
     pub(crate) fn now(&self) -> NaiveDateTime {
         (*self.clock)()
     }
-}
-
-/// The supervisor's tick: the first one `first_pass_delay` from now, then every
-/// [`RECONCILE_EVERY`].
-fn retention_tick(first_pass_delay: Duration) -> Interval {
-    let mut tick = interval_at(Instant::now() + first_pass_delay, RECONCILE_EVERY);
-    tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
-    tick
 }
 
 /// The wall-time length of `frames` frames.
@@ -297,9 +289,8 @@ pub(super) async fn supervise(service: ListenService) {
     let mut toggle = service.recorder_receiver();
     let mut writers = Writers::default();
     let mut pruned_on: Option<NaiveDate> = None;
-    let mut retention = retention_tick(service.recorder_env().first_pass_delay);
-    let mut reconcile = interval_at(Instant::now() + RECONCILE_EVERY, RECONCILE_EVERY);
-    reconcile.set_missed_tick_behavior(MissedTickBehavior::Delay);
+    let mut retention = ticker_after(service.recorder_env().first_pass_delay, RECONCILE_EVERY);
+    let mut reconcile = ticker_after(RECONCILE_EVERY, RECONCILE_EVERY);
     loop {
         let env = service.recorder_env();
         let day = recording_day(&service, &mut toggle, env.now().date());

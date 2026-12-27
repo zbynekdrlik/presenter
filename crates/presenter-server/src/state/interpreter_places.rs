@@ -20,6 +20,7 @@
 //! [`StructureCache`] type (its own copy). INFO `presenter::listen::places`
 //! per place settled; the open sentence's guesses are DEBUG.
 
+use crate::jobs::ticker;
 use std::time::Duration;
 
 use presenter_core::listen::detect::{named_translation, Detection, Detector, HeardSentence};
@@ -29,7 +30,6 @@ use presenter_core::listen::transcription::MicTranscription;
 use presenter_core::listen::ws::{ListenWsMessage, TranscriptSentence, TranscriptTail};
 use presenter_core::LiveEvent;
 use tokio::sync::broadcast::error::RecvError;
-use tokio::time::{interval, MissedTickBehavior};
 
 use super::bible_suggestions::StructureCache;
 use super::AppState;
@@ -199,8 +199,7 @@ impl AppState {
     /// subscribes again (a fresh snapshot of the sessions).
     async fn run_interpreter_places(self) {
         let hub = self.listen_transcripts();
-        let mut ticker = interval(EXPIRY_TICK);
-        ticker.set_missed_tick_behavior(MissedTickBehavior::Delay);
+        let mut ticker = ticker(EXPIRY_TICK);
         let mut reader = PlacesReader::new(Vec::new());
         loop {
             let (snapshot, mut rx) = hub.subscribe();

@@ -107,13 +107,9 @@ async fn a_late_tick_is_not_followed_by_a_burst() {
 #[tokio::test(start_paused = true)]
 async fn work_repeats_and_never_overlaps() {
     let runs = Arc::new(AtomicUsize::new(0));
-    let counted = runs.clone();
-    every(Duration::from_secs(10), move || {
-        let counted = counted.clone();
-        async move {
-            counted.fetch_add(1, Ordering::SeqCst);
-            tokio::time::sleep(Duration::from_secs(15)).await;
-        }
+    every(&runs, Duration::from_secs(10), |runs| async move {
+        runs.fetch_add(1, Ordering::SeqCst);
+        tokio::time::sleep(Duration::from_secs(15)).await;
     });
     tokio::time::sleep(Duration::from_secs(1)).await;
     assert_eq!(runs.load(Ordering::SeqCst), 1, "at once");

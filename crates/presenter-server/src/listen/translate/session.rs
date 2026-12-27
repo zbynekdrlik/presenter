@@ -24,7 +24,7 @@ use presenter_core::audio::level::{is_voiced, rms_dbfs};
 use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::{broadcast, mpsc, watch};
 use tokio::task::AbortHandle;
-use tokio::time::{Instant, MissedTickBehavior};
+use tokio::time::Instant;
 
 use super::config::GeminiEnv;
 use super::conn::{self, ConnEvent, Outgoing};
@@ -33,6 +33,7 @@ use super::wire::{
     audio_message, classify_close, classify_status, setup_message, CloseClass, ServerMessage,
 };
 use super::{GuestPacket, Language, SessionState, StopReason, TARGET};
+use crate::jobs::{ticker, ticker_after};
 use crate::listen::soniox::conn::Connector;
 use crate::listen::{should_log_event, MicChunk};
 
@@ -169,13 +170,8 @@ pub async fn run(language: Language, deps: SessionDeps, io: SessionIo) {
     let mut session = Session::new(language, deps, out, state, cost, events_tx, times);
     tracing::info!(target: TARGET, language = language.code, model = session.deps.env.model.as_str(), source_mic = session.deps.env.source_mic.as_str(), "guest translation session started");
     session.connect();
-    let mut tick = tokio::time::interval(Duration::from_secs(1));
-    tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
-    let mut summary = tokio::time::interval_at(
-        Instant::now() + Duration::from_secs(60),
-        Duration::from_secs(60),
-    );
-    summary.set_missed_tick_behavior(MissedTickBehavior::Delay);
+    let mut tick = ticker(Duration::from_secs(1));
+    let mut summary = ticker_after(Duration::from_secs(60), Duration::from_secs(60));
     loop {
         let retry_at = session.retry_at;
         let drain_at = session.draining.as_ref().map(|(_, at)| *at);

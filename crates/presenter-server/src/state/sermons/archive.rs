@@ -9,9 +9,10 @@
 //! a site-local app setting) and the next pass takes only the dates from there
 //! on. So a sermon the preacher restored stays restored.
 
+use crate::jobs::ticker_after;
 use chrono::{Days, NaiveDate};
 use presenter_persistence::StoredSetting;
-use tokio::time::{interval, Duration, MissedTickBehavior};
+use tokio::time::Duration;
 use tracing::{info, warn};
 
 use super::super::AppState;
@@ -98,9 +99,7 @@ impl AppState {
         tokio::spawn(async move {
             let mut last = local_today();
             state.archive_old_sermons_logged(last).await;
-            let mut ticker = interval(DAY_CHECK);
-            ticker.set_missed_tick_behavior(MissedTickBehavior::Delay);
-            ticker.tick().await;
+            let mut ticker = ticker_after(DAY_CHECK, DAY_CHECK);
             loop {
                 ticker.tick().await;
                 let today = local_today();

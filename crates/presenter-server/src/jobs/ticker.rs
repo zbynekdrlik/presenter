@@ -18,17 +18,19 @@ pub(crate) fn ticker_after(first: Duration, every: Duration) -> Interval {
     ticker
 }
 
-/// `work` now and then every `period`, as long as the server runs. The next
-/// one starts only after the last one ended.
-pub(crate) fn every<W: Future<Output = ()> + Send>(
-    period: Duration,
-    mut work: impl FnMut() -> W + Send + 'static,
-) {
+/// `work` on `state` now and then every `period`, as long as the server runs.
+/// The next one starts only after the last one ended.
+pub(crate) fn every<S, W>(state: &S, period: Duration, work: fn(S) -> W)
+where
+    S: Clone + Send + Sync + 'static,
+    W: Future<Output = ()> + Send + 'static,
+{
+    let state = state.clone();
     tokio::spawn(async move {
         let mut ticker = ticker(period);
         loop {
             ticker.tick().await;
-            work().await;
+            work(state.clone()).await;
         }
     });
 }
