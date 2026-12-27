@@ -1,0 +1,191 @@
+== GET /bible/active
+< 200
+null
+
+== GET /bible/active-slide
+< 200
+null
+
+== GET /bible/wall
+< 200
+{"changedAt":"<running>","now":"<running>","serverId":"<id 1>"}
+
+== GET /bible/shown-today
+< 200
+[]
+
+== POST /bible/trigger
+{"book":"1 Kings","bookCode":"1KI","bookNumber":11,"chapter":7,"translation":"eng-kjv","verseStart":13}
+< 200
+{
+  "passage": {
+    "reference": {"book":"1 Kings","bookCode":"1KI","bookNumber":11,"chapter":7,"verseEnd":13,"verseStart":13},
+    "text": "13. And king Solomon sent and fetched Hiram out of Tyre.",
+    "translation": {"code":"eng-kjv","language":"en","name":"King James Version","showInDashboard":true}
+  },
+  "triggeredAt": "<time>"
+}
+
+== POST /bible/trigger
+{"book":"1 Kings","chapter":7,"translation":"eng-kjv","verseStart":99}
+< 404
+{"message":"passage not found"}
+
+== POST /bible/trigger-slide
+{"book":"1. Kráľov","bookCode":"1KI","bookNumber":11,"chapter":7,"device":"touch","mainReference":"1. Kráľov 7:13 (SEB)","mainText":"Šalamún poslal po Chírama.","secondaryReference":"1 Kings 7:13 (KJV)","secondaryText":"Solomon fetched Hiram.","source":"console","translationCode":"slk-seb","verseEnd":13,"verseStart":13}
+< 200
+{
+  "output": {
+    "mainReference": "1. Kráľov 7:13 (SEB)",
+    "mainText": "Šalamún poslal po Chírama.",
+    "secondaryReference": "1 Kings 7:13 (KJV)",
+    "secondaryText": "Solomon fetched Hiram.",
+    "triggeredAt": "<time>"
+  },
+  "success": true
+}
+
+== POST /bible/trigger-slide
+{"mainText":"no place"}
+< 422
+"Failed to deserialize the JSON body into the target type: missing field `mainReference` at line 1 column 23"
+
+== GET /bible/active
+< 200
+{
+  "passage": {
+    "reference": {"book":"1. Kráľov","bookCode":"1KI","bookNumber":11,"chapter":7,"verseEnd":13,"verseStart":13},
+    "text": "Šalamún poslal po Chírama.",
+    "translation": {"code":"slk-seb","language":"","name":"","showInDashboard":true}
+  },
+  "referenceLabel": "1. Kráľov 7:13 (SEB)",
+  "triggeredAt": "<time>"
+}
+
+== GET /bible/active-slide
+< 200
+{
+  "mainReference": "1. Kráľov 7:13 (SEB)",
+  "mainText": "Šalamún poslal po Chírama.",
+  "secondaryReference": "1 Kings 7:13 (KJV)",
+  "secondaryText": "Solomon fetched Hiram.",
+  "triggeredAt": "<time>"
+}
+
+== GET /bible/wall
+< 200
+{"changedAt":"<running>","now":"<running>","serverId":"<id 1>"}
+
+== GET /bible/shown-today
+< 200
+[
+  {
+    "book": "1. Kráľov",
+    "bookCode": "1KI",
+    "bookNumber": 11,
+    "chapter": 7,
+    "label": "1. Kráľov 7:13",
+    "translationCode": "slk-seb",
+    "verseEnd": 13,
+    "verseStart": 13
+  }
+]
+
+== POST /bible/presentations/<Sermon>/slides/<Sermon, slide 1>/trigger
+< 200
+{
+  "output": {
+    "mainReference": "Neh 4:1",
+    "mainText": "Point 1 of the sermon",
+    "secondaryReference": "Neh 4:1 SEB",
+    "secondaryText": "Bod 1",
+    "triggeredAt": "<time>"
+  },
+  "success": true
+}
+
+== POST /bible/presentations/<Sermon>/slides/wrong/trigger
+< 400
+{"message":"Invalid slide ID"}
+
+== GET /bible/wall
+< 200
+{"changedAt":"<running>","now":"<running>","serverId":"<id 1>"}
+
+== POST /bible/presentations/<Sermon>/slides/<Sermon, slide 1>/trigger
+{"tap":{"pageId":"page-of-the-test","seq":2,"serverId":"<id 1>","tappedAfter":"<running>"}}
+< 200
+{
+  "applied": true,
+  "changedAt": "<running>",
+  "now": "<running>",
+  "otherChangedAt": "<running>",
+  "serverId": "<id 1>"
+}
+
+== POST /bible/clear
+{"tap":{"pageId":"page-of-the-test","seq":1,"serverId":"<id 1>","tappedAfter":"<running>"}}
+< 200
+{
+  "applied": false,
+  "changedAt": "<running>",
+  "now": "<running>",
+  "otherChangedAt": "<running>",
+  "refusal": "superseded",
+  "serverId": "<id 1>"
+}
+
+== POST /bible/clear
+{"tap":{"pageId":"x","seq":0}}
+< 400
+{"message":"Invalid tap"}
+
+== POST /bible/clear
+{"tap":{"pageId":"page-of-the-test","seq":3,"serverId":"<id 1>","tappedAfter":"<running>"}}
+< 200
+{
+  "applied": true,
+  "changedAt": "<running>",
+  "now": "<running>",
+  "otherChangedAt": "<running>",
+  "serverId": "<id 1>"
+}
+
+== POST /bible/clear
+< 204
+
+== GET /bible/active-slide
+< 200
+null
+
+== GET /bible/suggestions
+< 200
+[]
+
+== GET /bible/suggestions/tips
+< 200
+{
+  "active": false,
+  "day": "<today>",
+  "interpreterScreens": 0,
+  "needed": false,
+  "reason": "disabled",
+  "tipsOperators": []
+}
+
+== PUT /bible/suggestions/tips
+{"enabled":true,"operatorId":"operator-of-the-test"}
+< 200
+{
+  "active": false,
+  "day": "<today>",
+  "interpreterScreens": 0,
+  "needed": true,
+  "reason": "disabled",
+  "tipsOperators": ["operator-of-the-test"]
+}
+
+== PUT /bible/suggestions/tips
+{"enabled":true,"operatorId":""}
+< 422
+{"message":"Neplatné označenie operátora."}

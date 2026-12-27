@@ -1,0 +1,347 @@
+== GET /libraries/summary
+< 200
+[
+  {
+    "id": "<library Choir>",
+    "name": "Choir",
+    "presentationCount": 1,
+    "presentations": [{"id":"<Joy>","name":"Joy"}]
+  },
+  {
+    "id": "<library Hymns>",
+    "name": "Hymns",
+    "presentationCount": 2,
+    "presentations": [
+      {"id":"<001 Amazing Grace>","name":"001 Amazing Grace"},
+      {"id":"<002 Silent Night>","name":"002 Silent Night"}
+    ]
+  }
+]
+
+== GET /libraries/summary?q=joy
+< 200
+[]
+
+== GET /libraries/summary?q=nothing
+< 200
+[]
+
+== GET /libraries/favorites
+< 200
+{"ids":[]}
+
+== GET /libraries/trash
+< 200
+[]
+
+== GET /libraries
+< 200
+[
+  {
+    "id": "<library Choir>",
+    "name": "Choir",
+    "presentations": [
+      {
+        "id": "<Joy>",
+        "name": "Joy",
+        "slides": [
+          {
+            "content": {"main":{"value":"Joy to the world"},"stage":{"value":""},"translation":{"value":""}},
+            "id": "<Joy, slide 1>",
+            "order": 0
+          }
+        ],
+        "syncId": null
+      }
+    ]
+  },
+  {
+    "id": "<library Hymns>",
+    "name": "Hymns",
+    "presentations": [
+      {
+        "id": "<001 Amazing Grace>",
+        "name": "001 Amazing Grace",
+        "slides": [
+          {
+            "content": {
+              "group": {"name":"Verse 1"},
+              "main": {"value":"Amazing grace"},
+              "stage": {"value":""},
+              "translation": {"value":"Úžasná milosť"}
+            },
+            "id": "<001 Amazing Grace, slide 1>",
+            "order": 0
+          },
+          {
+            "content": {
+              "group": {"name":"Verse 1"},
+              "main": {"value":"How sweet\nthe sound"},
+              "stage": {"value":""},
+              "translation": {"value":"Aký sladký zvuk"}
+            },
+            "id": "<001 Amazing Grace, slide 2>",
+            "order": 1
+          },
+          {
+            "content": {
+              "group": {"name":"Verse 2"},
+              "main": {"value":"I once was lost"},
+              "stage": {"value":""},
+              "translation": {"value":"Bol som stratený"}
+            },
+            "id": "<001 Amazing Grace, slide 3>",
+            "order": 2
+          }
+        ],
+        "syncId": null
+      },
+      {
+        "id": "<002 Silent Night>",
+        "name": "002 Silent Night",
+        "slides": [
+          {
+            "content": {
+              "group": {"name":"Verse"},
+              "main": {"value":"Silent night"},
+              "stage": {"value":""},
+              "translation": {"value":""}
+            },
+            "id": "<002 Silent Night, slide 1>",
+            "order": 0
+          },
+          {
+            "content": {
+              "group": {"name":"Chorus"},
+              "main": {"value":"Holy night"},
+              "stage": {"value":"Holy night (twice)"},
+              "translation": {"value":""}
+            },
+            "id": "<002 Silent Night, slide 2>",
+            "order": 1
+          }
+        ],
+        "syncId": null
+      }
+    ]
+  }
+]
+
+== GET /group-colors
+< 200
+{
+  "1. sloha": "#2CA64A",
+  "2. sloha": "#2B6AA6",
+  "Bridge 1": "#E8831C",
+  "Bridge 2": "#A0521E",
+  "Chorus 1": "#E02020",
+  "Chorus 2": "#C43CB4",
+  "Chorus 3": "#9A9A9A",
+  "Chorus 4": "#8B1E2C",
+  "Inter Chorus": "#1E5A8B",
+  "Intro": "#F0E020",
+  "Miro": "#3CB371",
+  "Miro // vsetci": "#3CA4E0",
+  "Miro, Peta, Zuzka": "#C8304A",
+  "Miro, Stevo, Zuzka": "#5A7A7A",
+  "Miro, Tina": "#A05A2C",
+  "Miro, Tina, Patrika": "#7A2CA6",
+  "Miro, Tina, Zuzka": "#8B1E3F",
+  "Miro, Zuzka": "#8A9A3A",
+  "Miro, Zuzka // vsetci": "#8B1E3F",
+  "Muzi": "#2E2E8F",
+  "Muzi // Zeny": "#B8A82C",
+  "Muzi, Peta": "#2E8B57",
+  "Muzi, Zuzka": "#C83030",
+  "Patrika": "#D4621E",
+  "Patrika, Miro": "#8B1E3F",
+  "Patrika, Miro, Zuzka": "#C41E5A",
+  "Patrika, Stevo": "#2B5A6A",
+  "Patrika, Tina, Stevo": "#D62828",
+  "Patrika, muzi": "#D41EA6",
+  "Peta": "#8E44C4",
+  "Peta // Vsetci": "#1A1A1A",
+  "Peta, Miro": "#6A2C9E",
+  "Peta, Miro // vsetci": "#1A1A1A",
+  "Peta, Stevo, Zuzka // vsetci": "#1A1A1A",
+  "Peta, Zuzka": "#3A5AD4",
+  "Pomaly": "#1A1A1A",
+  "Postchorus": "#3CB371",
+  "PreChorus": "#5A1E9E",
+  "Rychlejsie": "#3A3A3A",
+  "Rychlo": "#9A9A9A",
+  "Stevo": "#D62828",
+  "Stevo, Miro, Tina": "#1E2B8F",
+  "Stevo, Peta": "#8B1A1A",
+  "Stevo, Peta, Zuzka": "#D81BC0",
+  "Stevo, Tina": "#4A7AD4",
+  "Stevo, Zuzka": "#2B9D9D",
+  "Stevo, zeny": "#E8A020",
+  "Tina": "#E89B7A",
+  "Tina, Patrika": "#3CB371",
+  "Tina, Zuzka": "#B83CA4",
+  "Verse 1": "#2040E0",
+  "Verse 2": "#6FE020",
+  "Verse 3": "#D41E6A",
+  "Verse 4": "#7A2CA6",
+  "Vsetci": "#E08A3C",
+  "Vsetci // Patrika, Miro": "#A89A2C",
+  "Vsetci // Peta": "#2B5AA6",
+  "Vsetci // Stevo, Peta": "#2B7AC4",
+  "Vsetci // Zuzka": "#A61E1E",
+  "Vsetci okrem Peti": "#9E8AC4",
+  "Vsetci okrem zuzky": "#D47A2C",
+  "Zeny": "#C73E9E",
+  "Zeny/Muzi": "#4A6CE0",
+  "Zuzka": "#E8631C"
+}
+
+== GET /search?q=night
+< 200
+[
+  {
+    "kind": "presentation",
+    "libraryId": "<library Hymns>",
+    "libraryName": "Hymns",
+    "matchField": "presentationName",
+    "presentationId": "<002 Silent Night>",
+    "presentationName": "002 Silent Night"
+  }
+]
+
+== GET /search?query=grace&limit=1
+< 200
+[
+  {
+    "kind": "presentation",
+    "libraryId": "<library Hymns>",
+    "libraryName": "Hymns",
+    "matchField": "presentationName",
+    "presentationId": "<001 Amazing Grace>",
+    "presentationName": "001 Amazing Grace"
+  }
+]
+
+== GET /search?q=%20
+< 200
+[]
+
+== GET /search
+< 200
+[]
+
+== GET /search?q=night&limit=wrong
+< 400
+"Failed to deserialize query string: limit: invalid digit found in string"
+
+== POST /libraries
+{"name":" Youth "}
+< 200
+{"id":"<id 1>","name":"Youth","presentations":[]}
+
+== POST /libraries
+{"name":" "}
+< 400
+{"message":"name cannot be empty"}
+
+== POST /libraries
+{"name":"Youth"}
+< 500
+{
+  "message": "Execution Error: error returned from database: (code: 2067) UNIQUE constraint failed: libraries.name"
+}
+
+== POST /libraries
+{}
+< 422
+"Failed to deserialize the JSON body into the target type: missing field `name` at line 1 column 2"
+
+== PATCH /libraries/<id 1>
+{"name":"Teens"}
+< 204
+
+== PATCH /libraries/<id 1>
+{"name":""}
+< 400
+{"message":"name cannot be empty"}
+
+== PATCH /libraries/<id 2>
+{"name":"Nobody"}
+< 404
+{"message":"library not found"}
+
+== POST /libraries/<id 1>/favorite
+{"favorite":true}
+< 204
+
+== POST /libraries/<id 1>/favorite
+{"favorite":false}
+< 204
+
+== POST /libraries/<id 1>/favorite
+{"favorite":true}
+< 204
+
+== POST /libraries/<id 2>/favorite
+{"favorite":true}
+< 500
+{
+  "message": "Execution Error: error returned from database: (code: 787) FOREIGN KEY constraint failed"
+}
+
+== GET /libraries/favorites
+< 200
+{"ids":["<id 1>"]}
+
+== DELETE /libraries/<id 1>
+< 204
+
+== DELETE /libraries/<id 2>
+< 404
+{"message":"library not found"}
+
+== DELETE /libraries/wrong
+< 400
+"Invalid URL: Cannot parse `id` with value `wrong`: UUID parsing failed: invalid character: found `w` at 1"
+
+== GET /libraries/trash
+< 200
+[{"deletedAt":"<time>","id":"<id 1>","name":"Teens"}]
+
+== DELETE /libraries/<library Hymns>
+< 204
+
+== POST /presentations/<001 Amazing Grace>/restore
+< 409
+{"message":"the presentation's library is still trashed — restore the library first"}
+
+== POST /libraries/<library Hymns>/restore
+< 204
+
+== POST /libraries/<id 1>/restore
+< 204
+
+== POST /libraries/<id 2>/restore
+< 404
+{"message":"library not found"}
+
+== GET /libraries/summary
+< 200
+[
+  {
+    "id": "<library Choir>",
+    "name": "Choir",
+    "presentationCount": 1,
+    "presentations": [{"id":"<Joy>","name":"Joy"}]
+  },
+  {
+    "id": "<library Hymns>",
+    "name": "Hymns",
+    "presentationCount": 2,
+    "presentations": [
+      {"id":"<001 Amazing Grace>","name":"001 Amazing Grace"},
+      {"id":"<002 Silent Night>","name":"002 Silent Night"}
+    ]
+  },
+  {"id":"<id 1>","name":"Teens","presentationCount":0,"presentations":[]}
+]

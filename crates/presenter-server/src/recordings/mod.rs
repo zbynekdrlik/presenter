@@ -15,6 +15,7 @@
 //! of the `.txt` files.
 
 mod ableset;
+mod answers;
 mod bible;
 mod buttons;
 mod church;
@@ -26,4 +27,5 @@ mod service;
 mod songs;
 mod stage;
 mod stream;
+mod text;
 mod timers;

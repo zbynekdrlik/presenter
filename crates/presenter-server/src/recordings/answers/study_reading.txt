@@ -1,0 +1,363 @@
+== GET /bible/translations
+< 200
+[
+  {"code":"eng-kjv","language":"en","name":"King James Version","showInDashboard":true},
+  {"code":"slk-seb","language":"sk","name":"Slovenský ekumenický preklad","showInDashboard":true},
+  {
+    "code": "eng-nlt",
+    "language": "en",
+    "name": "New Living Translation",
+    "showInDashboard": true,
+    "source": "Tyndale NLT API (api.nlt.to), fetched on demand"
+  }
+]
+
+== GET /bible/books?translation=eng-kjv
+< 200
+[{"book":"1 Kings","chapters":[{"number":7,"verseCount":14}],"code":"1KI","number":11}]
+
+== GET /bible/study/chapter?translation=eng-kjv&book_code=1KI&chapter=7
+< 200
+{
+  "book": "1 Kings",
+  "bookCode": "1KI",
+  "bookNumber": 11,
+  "chapter": 7,
+  "next": null,
+  "prev": null,
+  "translation": "eng-kjv",
+  "verseCount": 14,
+  "verses": [
+    {"text":"And the great court round about was with three rows.","verse":12},
+    {
+      "markup": [{"s":["H2438"],"t":"And king Solomon sent and fetched Hiram out of Tyre."}],
+      "people": [
+        {"id":"solomon-2sa-5-14","own":true,"word":"Solomon"},
+        {"id":"hiram-1ki-7-13","own":true,"word":"Hiram"}
+      ],
+      "places": [{"id":"a160272","word":"Tyre"}],
+      "text": "And king Solomon sent and fetched Hiram out of Tyre.",
+      "verse": 13
+    },
+    {
+      "text": "He worked in brass and cedar, an hundred cubits long.",
+      "things": [{"id":"bronze","word":"brass"},{"id":"cedar","word":"cedar"}],
+      "verse": 14
+    }
+  ]
+}
+
+== GET /bible/study/chapter?translation=slk-seb&book_code=1KI&chapter=7
+< 200
+{
+  "book": "1. Kráľov",
+  "bookCode": "1KI",
+  "bookNumber": 11,
+  "chapter": 7,
+  "next": null,
+  "prev": null,
+  "translation": "slk-seb",
+  "verseCount": 14,
+  "verses": [
+    {"text":"Okolo dvora boli tri rady.","verse":12},
+    {
+      "people": [
+        {"id":"solomon-2sa-5-14","own":true,"word":"Šalamún"},
+        {"id":"hiram-1ki-7-13","own":true,"word":"Chírama"}
+      ],
+      "places": [{"id":"a160272","word":"Týru"}],
+      "text": "Šalamún poslal po Chírama do Týru.",
+      "verse": 13
+    },
+    {
+      "text": "Robil s bronzom a s cédrom, sto lakťov.",
+      "things": [{"id":"bronze","word":"bronzom"},{"id":"cedar","word":"cédrom"}],
+      "verse": 14
+    }
+  ]
+}
+
+== GET /bible/study/chapter?translation=nobody&book_code=1KI&chapter=7
+< 404
+{"message":"Preklad alebo kniha neexistuje"}
+
+== GET /bible/study/chapter?translation=eng-kjv&book_code=1KI
+< 400
+"Failed to deserialize query string: missing field `chapter`"
+
+== GET /bible/study/lexicon/H2438
+< 200
+{
+  "definition": "Chiram, the name of two Tyrians",
+  "derivation": "",
+  "kjvRenderings": "Hiram, Huram",
+  "lemma": "חִירָם",
+  "occurrenceCount": 1,
+  "pronunciation": "",
+  "related": ["H2361"],
+  "strongs": "H2438",
+  "transliteration": "Chîyrâm"
+}
+
+== GET /bible/study/lexicon/H9999
+< 404
+{"message":"Heslo v slovníku neexistuje"}
+
+== GET /bible/study/lexicon/wrong
+< 400
+{"message":"Neplatné Strongovo číslo"}
+
+== GET /bible/study/strongs/H2438
+< 200
+{
+  "items": [
+    {
+      "book": "1 Kings",
+      "bookCode": "1KI",
+      "chapter": 7,
+      "markup": [{"s":["H2438"],"t":"And king Solomon sent and fetched Hiram out of Tyre."}],
+      "text": "And king Solomon sent and fetched Hiram out of Tyre.",
+      "verse": 13
+    }
+  ],
+  "perBook": [{"bookCode":"1KI","count":1}],
+  "strongs": "H2438",
+  "total": 1
+}
+
+== GET /bible/study/strongs/H2438?scope=nt&offset=1&limit=1
+< 200
+{"items":[],"perBook":[{"bookCode":"1KI","count":1}],"strongs":"H2438","total":0}
+
+== GET /bible/study/strongs/H2438?scope=wrong
+< 400
+{"message":"Neznámy rozsah hľadania"}
+
+== GET /bible/study/crossrefs?translation=eng-kjv&book_code=1KI&chapter=7&verse=13
+< 200
+{
+  "items": [
+    {
+      "bookCode": "1KI",
+      "chapter": 7,
+      "chapterEnd": 7,
+      "label": "1 Kings 7:14",
+      "text": "He worked in brass and cedar, an hundred cubits long.",
+      "verse": 14,
+      "verseEnd": 14,
+      "votes": 9
+    },
+    {
+      "bookCode": "1KI",
+      "chapter": 7,
+      "chapterEnd": 7,
+      "label": "1 Kings 7:12-13",
+      "text": "And the great court round about was with three rows. And king Solomon sent and fetched Hiram out of Tyre.",
+      "verse": 12,
+      "verseEnd": 13,
+      "votes": 4
+    }
+  ],
+  "total": 2
+}
+
+== GET /bible/study/crossrefs?translation=slk-seb&book_code=1KI&chapter=7&verse=13&limit=1
+< 200
+{
+  "items": [
+    {
+      "bookCode": "1KI",
+      "chapter": 7,
+      "chapterEnd": 7,
+      "label": "1. Kráľov 7:14",
+      "text": "Robil s bronzom a s cédrom, sto lakťov.",
+      "verse": 14,
+      "verseEnd": 14,
+      "votes": 9
+    }
+  ],
+  "total": 2
+}
+
+== GET /bible/study/plans/evanjelia-chronologicky
+< 200
+{
+  "days": [
+    {
+      "date": "2027-01-01",
+      "day": 1,
+      "passages": [
+        {"bookCode":null,"chapters":[],"label":"Lk 1:1-4","translation":null},
+        {"bookCode":null,"chapters":[],"label":"Ján 1:1-5, 9-14, 16-18","translation":null},
+        {"bookCode":null,"chapters":[],"label":"Mt 1:1-17","translation":null},
+        {"bookCode":null,"chapters":[],"label":"Lk 3:23-38","translation":null}
+      ]
+    },
+    {
+      "date": "2027-01-02",
+      "day": 2,
+      "passages": [
+        {"bookCode":null,"chapters":[],"label":"Lk 1:5-56","translation":null},
+        {"bookCode":null,"chapters":[],"label":"Lk 1:57-80","translation":null},
+        {"bookCode":null,"chapters":[],"label":"Mt 1:18-25","translation":null},
+        {"bookCode":null,"chapters":[],"label":"Lk 2:1-21","translation":null},
+        {"bookCode":null,"chapters":[],"label":"Mt 2:1-12","translation":null},
+        {"bookCode":null,"chapters":[],"label":"Lk 2:22-39","translation":null},
+        {"bookCode":null,"chapters":[],"label":"Mt 2:13-23","translation":null},
+        {"bookCode":null,"chapters":[],"label":"Lk 2:39-52","translation":null}
+      ]
+    },
+    {
+      "date": "2027-01-03",
+      "day": 3,
+      "passages": [
+        {"bookCode":null,"chapters":[],"label":"Lk 3:1-18","translation":null},
+        {"bookCode":null,"chapters":[],"label":"Mt 3:1-12","translation":null},
+        {"bookCode":null,"chapters":[],"label":"Mk 1:1-8","translation":null},
+        {"bookCode":null,"chapters":[],"label":"Ján 1:6-8","translation":null},
+        {"bookCode":null,"chapters":[],"label":"Lk 3:21-23","translation":null},
+        {"bookCode":null,"chapters":[],"label":"Mk 1:9-11","translation":null},
+        {"bookCode":null,"chapters":[],"label":"Mt 3:13-17","translation":null}
+      ]
+    },
+    … 56 more
+  ],
+  "id": "evanjelia-chronologicky",
+  "title": "Evanjeliá chronologicky",
+  "translation": "slk-mil",
+  "weeks": [
+    {
+      "firstDay": 1,
+      "lastDay": 7,
+      "speaker": "Adrián Šesták",
+      "topic": "Od Slova, ktoré sa stalo telom, po povolanie prvých učeníkov",
+      "week": 1
+    },
+    {
+      "firstDay": 8,
+      "lastDay": 14,
+      "speaker": "Zbyněk Drlík",
+      "topic": "Spory o sobotu, obvinenie z moci Belzebula a podobenstvá o kráľovstve",
+      "week": 2
+    },
+    {
+      "firstDay": 15,
+      "lastDay": 21,
+      "speaker": "Jaroslav Prášil",
+      "topic": "Zázraky, povolanie Matúša a Kázeň na vrchu",
+      "week": 3
+    },
+    {
+      "firstDay": 22,
+      "lastDay": 28,
+      "speaker": "Roman Lencsés",
+      "topic": "Poslanie dvanástich, rozmnoženie chlebov a Chlieb života",
+      "week": 4
+    },
+    {
+      "firstDay": 29,
+      "lastDay": 35,
+      "speaker": "Adrián Šesták",
+      "topic": "Petrovo vyznanie, premenenie a podobenstvá o milosrdenstve",
+      "week": 5
+    },
+    {
+      "firstDay": 36,
+      "lastDay": 42,
+      "speaker": "Zbyněk Drlík",
+      "topic": "Cesta do Jeruzalema, vzkriesenie Lazára a slávnostný vstup",
+      "week": 6
+    },
+    {
+      "firstDay": 43,
+      "lastDay": 51,
+      "speaker": "Jaroslav Prášil",
+      "topic": "Učenie v chráme, reč na Olivovej hore a Posledná večera",
+      "week": 7
+    },
+    {
+      "firstDay": 52,
+      "lastDay": 59,
+      "speaker": "Roman Lencsés",
+      "topic": "Utrpenie, smrť, zmŕtvychvstanie a nanebovstúpenie",
+      "week": 8
+    }
+  ]
+}
+
+== GET /bible/study/plans/nothing
+< 404
+{"message":"Plán čítania neexistuje"}
+
+== GET /bible/study/audio
+< 200
+{
+  "enabled": false,
+  "monthlyCharacters": 1000000,
+  "reason": "Čítanie nahlas nie je nastavené",
+  "usedCharacters": 0,
+  "voices": {}
+}
+
+== GET /bible/study/audio/timing/unknown
+< 404
+{"message":"Nahrávka neexistuje"}
+
+== GET /study/talk-summaries
+< 200
+{
+  "enabled": false,
+  "summaries": [
+    {
+      "body": null,
+      "createdAt": "<time>",
+      "durationS": 1800,
+      "error": null,
+      "id": 1,
+      "status": "ready",
+      "title": "A talk",
+      "url": "https://www.youtube.com/watch?v=abcdefghijk",
+      "videoId": "abcdefghijk"
+    }
+  ]
+}
+
+== GET /study/talk-summaries/1
+< 200
+{
+  "body": {
+    "meaningSk": "O múdrosti.",
+    "points": [
+      {
+        "keySentence": "He was filled with wisdom.",
+        "startS": 65,
+        "summarySk": "Múdrosť je dar.",
+        "title": "Remeselník",
+        "verses": []
+      }
+    ],
+    "source": "captions"
+  },
+  "createdAt": "<time>",
+  "durationS": 1800,
+  "error": null,
+  "id": 1,
+  "status": "ready",
+  "title": "A talk",
+  "url": "https://www.youtube.com/watch?v=abcdefghijk",
+  "videoId": "abcdefghijk"
+}
+
+== GET /study/talk-summaries/99
+< 404
+{"message":"Zhrnutie neexistuje"}
+
+== POST /bible/study/audio/chapter
+{"bookCode":"1KI","chapter":7,"translation":"slk-seb"}
+< 409
+{"message":"Čítanie nahlas nie je nastavené"}
+
+== POST /study/talk-summaries
+{"url":"https://www.youtube.com/watch?v=abcdefghijk"}
+< 409
+{"message":"Zhrnutie videa tu nie je zapnuté (platená AI, zapína ju len správca)."}

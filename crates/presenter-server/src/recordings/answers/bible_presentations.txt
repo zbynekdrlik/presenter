@@ -1,0 +1,311 @@
+== GET /bible/presentations
+< 200
+[{"id":"<Sermon>","name":"Sermon","slideCount":2}]
+
+== GET /bible/presentations/<Sermon>
+< 200
+{
+  "id": "<Sermon>",
+  "name": "Sermon",
+  "slides": [
+    {
+      "bibleMain": "Point 1 of the sermon",
+      "bibleMainReference": "Neh 4:1",
+      "bibleTranslation": "Bod 1",
+      "bibleTranslationReference": "Neh 4:1 SEB",
+      "id": "<Sermon, slide 1>",
+      "order": 0
+    },
+    {
+      "bibleMain": "Point 2 of the sermon",
+      "bibleMainReference": "Neh 4:2",
+      "bibleTranslation": "Bod 2",
+      "bibleTranslationReference": "Neh 4:2 SEB",
+      "id": "<Sermon, slide 2>",
+      "order": 1
+    }
+  ]
+}
+
+== GET /bible/presentations/<id 1>
+< 404
+{"message":"presentation not found"}
+
+== GET /bible/presentations/wrong
+< 400
+"Invalid URL: Cannot parse `id` with value `wrong`: UUID parsing failed: invalid character: found `w` at 1"
+
+== POST /bible/presentations
+{"name":" Vigil "}
+< 200
+{"id":"<id 2>","name":"Vigil","slides":[]}
+
+== POST /bible/presentations
+{"name":" "}
+< 400
+{"message":"name cannot be empty"}
+
+== POST /bible/presentations/<id 2>/append
+{"slides":[{"bibleMain":"Šalamún poslal po Chírama do Týru.","bibleMainReference":"1. Kráľov 7:13","bibleTranslation":"","bibleTranslationReference":"","metadata":{"bible":{"book":"1. Kráľov","bookCode":"1KI","bookNumber":11,"chapter":7,"translationCode":"slk-seb","verses":[{"end":13,"start":13}]}}},{"bibleMain":"Robil s bronzom a s cédrom, sto lakťov.","bibleMainReference":"1. Kráľov 7:14","bibleTranslation":"","bibleTranslationReference":"","metadata":{"bible":{"book":"1. Kráľov","bookCode":"1KI","bookNumber":11,"chapter":7,"translationCode":"slk-seb","verses":[{"end":14,"start":14}]}}}]}
+< 200
+{
+  "id": "<id 2>",
+  "name": "Vigil",
+  "slides": [
+    {
+      "bibleMain": "Šalamún poslal po Chírama do Týru.",
+      "bibleMainReference": "1. Kráľov 7:13",
+      "bibleTranslation": "",
+      "bibleTranslationReference": "",
+      "id": "<id 3>",
+      "metadata": {
+        "bible": {
+          "book": "1. Kráľov",
+          "bookCode": "1KI",
+          "bookNumber": 11,
+          "chapter": 7,
+          "translationCode": "slk-seb",
+          "verses": [{"end":13,"start":13}]
+        }
+      },
+      "order": 0
+    },
+    {
+      "bibleMain": "Robil s bronzom a s cédrom, sto lakťov.",
+      "bibleMainReference": "1. Kráľov 7:14",
+      "bibleTranslation": "",
+      "bibleTranslationReference": "",
+      "id": "<id 4>",
+      "metadata": {
+        "bible": {
+          "book": "1. Kráľov",
+          "bookCode": "1KI",
+          "bookNumber": 11,
+          "chapter": 7,
+          "translationCode": "slk-seb",
+          "verses": [{"end":14,"start":14}]
+        }
+      },
+      "order": 1
+    }
+  ]
+}
+
+== POST /bible/presentations/<id 2>/append
+{"slides":[]}
+< 400
+{"message":"slides cannot be empty"}
+
+== POST /bible/presentations/<id 2>/slides/reorder
+{"slideIds":["<id 4>","<id 3>"]}
+< 200
+{
+  "id": "<id 2>",
+  "name": "Vigil",
+  "slides": [
+    {
+      "bibleMain": "Robil s bronzom a s cédrom, sto lakťov.",
+      "bibleMainReference": "1. Kráľov 7:14",
+      "bibleTranslation": "",
+      "bibleTranslationReference": "",
+      "id": "<id 4>",
+      "metadata": {
+        "bible": {
+          "book": "1. Kráľov",
+          "bookCode": "1KI",
+          "bookNumber": 11,
+          "chapter": 7,
+          "translationCode": "slk-seb",
+          "verses": [{"end":14,"start":14}]
+        }
+      },
+      "order": 0
+    },
+    {
+      "bibleMain": "Šalamún poslal po Chírama do Týru.",
+      "bibleMainReference": "1. Kráľov 7:13",
+      "bibleTranslation": "",
+      "bibleTranslationReference": "",
+      "id": "<id 3>",
+      "metadata": {
+        "bible": {
+          "book": "1. Kráľov",
+          "bookCode": "1KI",
+          "bookNumber": 11,
+          "chapter": 7,
+          "translationCode": "slk-seb",
+          "verses": [{"end":13,"start":13}]
+        }
+      },
+      "order": 1
+    }
+  ]
+}
+
+== PATCH /bible/presentations/<id 2>/slides/<id 3>
+{"bibleMain":"Poslal po Chírama.","bibleMainReference":"1. Kráľov 7:13","bibleTranslation":"","bibleTranslationReference":""}
+< 200
+{
+  "bibleMain": "Poslal po Chírama.",
+  "bibleMainReference": "1. Kráľov 7:13",
+  "bibleTranslation": "",
+  "bibleTranslationReference": "",
+  "id": "<id 3>",
+  "metadata": {
+    "bible": {
+      "book": "1. Kráľov",
+      "bookCode": "1KI",
+      "bookNumber": 11,
+      "chapter": 7,
+      "translationCode": "slk-seb",
+      "verses": [{"end":13,"start":13}]
+    }
+  },
+  "order": 1
+}
+
+== PATCH /bible/presentations/<id 2>/slides/wrong
+{"bibleMain":"Poslal po Chírama.","bibleMainReference":"1. Kráľov 7:13","bibleTranslation":"","bibleTranslationReference":""}
+< 400
+{"message":"Invalid slide ID"}
+
+== PATCH /bible/presentations/<id 2>/slides/<id 1>
+{"bibleMain":"Poslal po Chírama.","bibleMainReference":"1. Kráľov 7:13","bibleTranslation":"","bibleTranslationReference":""}
+< 404
+{"message":"Slide not found in presentation"}
+
+== POST /bible/presentations/repack
+{"characterLimit":320}
+< 200
+{
+  "characterLimit": 320,
+  "presentations": [
+    {"changed":false,"id":"<id 2>","name":"Vigil","slidesAfter":2,"slidesBefore":2},
+    {"changed":false,"id":"<Sermon>","name":"Sermon","slidesAfter":2,"slidesBefore":2}
+  ]
+}
+
+== POST /bible/presentations/repack
+{"characterLimit":1}
+< 200
+{
+  "characterLimit": 1,
+  "presentations": [
+    {"changed":false,"id":"<id 2>","name":"Vigil","slidesAfter":2,"slidesBefore":2},
+    {"changed":false,"id":"<Sermon>","name":"Sermon","slidesAfter":2,"slidesBefore":2}
+  ]
+}
+
+== GET /bible/presentations/<id 2>
+< 200
+{
+  "id": "<id 2>",
+  "name": "Vigil",
+  "slides": [
+    {
+      "bibleMain": "Robil s bronzom a s cédrom, sto lakťov.",
+      "bibleMainReference": "1. Kráľov 7:14",
+      "bibleTranslation": "",
+      "bibleTranslationReference": "",
+      "id": "<id 4>",
+      "metadata": {
+        "bible": {
+          "book": "1. Kráľov",
+          "bookCode": "1KI",
+          "bookNumber": 11,
+          "chapter": 7,
+          "translationCode": "slk-seb",
+          "verses": [{"end":14,"start":14}]
+        }
+      },
+      "order": 0
+    },
+    {
+      "bibleMain": "Poslal po Chírama.",
+      "bibleMainReference": "1. Kráľov 7:13",
+      "bibleTranslation": "",
+      "bibleTranslationReference": "",
+      "id": "<id 3>",
+      "metadata": {
+        "bible": {
+          "book": "1. Kráľov",
+          "bookCode": "1KI",
+          "bookNumber": 11,
+          "chapter": 7,
+          "translationCode": "slk-seb",
+          "verses": [{"end":13,"start":13}]
+        }
+      },
+      "order": 1
+    }
+  ]
+}
+
+== DELETE /bible/presentations/<id 2>/slides/<id 4>
+< 200
+{
+  "id": "<id 2>",
+  "name": "Vigil",
+  "slides": [
+    {
+      "bibleMain": "Poslal po Chírama.",
+      "bibleMainReference": "1. Kráľov 7:13",
+      "bibleTranslation": "",
+      "bibleTranslationReference": "",
+      "id": "<id 3>",
+      "metadata": {
+        "bible": {
+          "book": "1. Kráľov",
+          "bookCode": "1KI",
+          "bookNumber": 11,
+          "chapter": 7,
+          "translationCode": "slk-seb",
+          "verses": [{"end":13,"start":13}]
+        }
+      },
+      "order": 0
+    }
+  ]
+}
+
+== PATCH /bible/presentations/<id 2>
+{"name":"Vigil at night"}
+< 204
+
+== PATCH /bible/presentations/<id 2>
+{"name":""}
+< 400
+{"message":"name cannot be empty"}
+
+== PUT /bible/presentations/order
+{"ids":["<id 2>","<Sermon>"]}
+< 204
+
+== PUT /bible/presentations/order
+{"ids":[]}
+< 409
+{"message":"zoznam prezentácií sa medzitým zmenil — obnovte stránku a skúste znova"}
+
+== GET /bible/presentations
+< 200
+[
+  {"id":"<id 2>","name":"Vigil at night","slideCount":1},
+  {"id":"<Sermon>","name":"Sermon","slideCount":2}
+]
+
+== POST /bible/presentations/<id 2>/archive
+< 204
+
+== GET /bible/presentations?archived=true
+< 200
+[{"id":"<id 2>","name":"Vigil at night","slideCount":1}]
+
+== POST /bible/presentations/<id 2>/restore
+< 204
+
+== DELETE /bible/presentations/<id 2>
+< 204
+
+== DELETE /bible/presentations/<id 1>
+< 404
+{"message":"bible presentation not found"}
