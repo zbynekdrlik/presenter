@@ -103,9 +103,9 @@ async fn check_providers(State(state): State<AppState>) -> Result<Json<Providers
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::router::asked::{request, sent, with};
     use crate::router::build_router;
-    use axum::body::Body;
-    use axum::http::{Method, Request, StatusCode};
+    use axum::http::{Method, StatusCode};
     use presenter_core::audio::vban::VbanSampleType;
     use presenter_core::audio::vban_encode::{tone, VbanEncoder};
     use presenter_core::listen::mics::LISTEN_MICS_KEY;
@@ -114,7 +114,6 @@ mod tests {
     use serde_json::{json, Value};
     use std::net::SocketAddr;
     use std::time::Duration;
-    use tower::ServiceExt;
 
     /// The spec §5.6 example.
     const SPEC_MICS: &str = r#"[
@@ -124,47 +123,24 @@ mod tests {
          "channel": "left", "language": "sk", "role": "interpreter"}]"#;
 
     async fn send(
-        app: &Router,
+        state: &AppState,
         method: Method,
         uri: &str,
         body: Option<Value>,
     ) -> (StatusCode, Value) {
-        let builder = Request::builder()
-            .method(method)
-            .uri(uri)
-            .header("x-forwarded-for", "203.0.113.9");
-        let request = match body {
-            Some(body) => builder
-                .header("content-type", "application/json")
-                .body(Body::from(body.to_string()))
-                .unwrap(),
-            None => builder.body(Body::empty()).unwrap(),
-        };
-        let response = app.clone().oneshot(request).await.unwrap();
-        let status = response.status();
-        let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
-            .await
-            .unwrap();
-        (
-            status,
-            serde_json::from_slice(&bytes).unwrap_or(Value::Null),
-        )
-    }
-
-    async fn app() -> (AppState, Router) {
-        let state = AppState::in_memory().await.unwrap();
-        let app = build_router(state.clone());
-        (state, app)
+        let request = request(method, uri, body.map(|body| body.to_string()));
+        let sender = [("x-forwarded-for", "203.0.113.9")];
+        sent(state, with(request, &sender)).await
     }
 
     #[tokio::test]
     async fn a_fresh_server_has_no_mics_and_an_unstarted_receiver() {
-        let (_state, app) = app().await;
+        let state = AppState::in_memory().await.unwrap();
         assert_eq!(
-            send(&app, Method::GET, "/listen/mics", None).await,
+            send(&state, Method::GET, "/listen/mics", None).await,
             (StatusCode::OK, json!([]))
         );
-        let (status, body) = send(&app, Method::GET, "/listen/status", None).await;
+        let (status, body) = send(&state, Method::GET, "/listen/status", None).await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(body["socket"]["state"], "not_started");
         assert_eq!(
@@ -175,18 +151,18 @@ mod tests {
 
     #[tokio::test]
     async fn put_stores_normalizes_audits_and_applies_the_list() {
-        let (state, app) = app().await;
+        let state = AppState::in_memory().await.unwrap();
         let mut mics: Value = serde_json::from_str(SPEC_MICS).unwrap();
         mics[0]["name"] = json!("  Hosť ");
         mics[0]["senderIp"] = json!(" 192.0.2.10 ");
-        let (status, saved) = send(&app, Method::PUT, "/listen/mics", Some(mics)).await;
+        let (status, saved) = send(&state, Method::PUT, "/listen/mics", Some(mics)).await;
         assert_eq!(status, StatusCode::OK, "{saved}");
         assert_eq!(
             (saved[0]["name"].clone(), saved[0]["senderIp"].clone()),
             (json!("Hosť"), json!("192.0.2.10"))
         );
         assert_eq!(
-            send(&app, Method::GET, "/listen/mics", None).await,
+            send(&state, Method::GET, "/listen/mics", None).await,
             (StatusCode::OK, saved.clone())
         );
         let stored = state
@@ -207,7 +183,7 @@ mod tests {
             ("203.0.113.9", None)
         );
         assert_eq!(audit[0].after_json, saved);
-        let (_, live) = send(&app, Method::GET, "/listen/status", None).await;
+        let (_, live) = send(&state, Method::GET, "/listen/status", None).await;
         let ids: Vec<&str> = live["mics"]
             .as_array()
             .unwrap()
@@ -220,7 +196,7 @@ mod tests {
 
     #[tokio::test]
     async fn refused_lists_are_422_with_the_slovak_rule_and_store_nothing() {
-        let (state, app) = app().await;
+        let state = AppState::in_memory().await.unwrap();
         let base: Value = serde_json::from_str(SPEC_MICS).unwrap();
         let mut duplicate = base.clone();
         duplicate[1]["id"] = json!("guest");
@@ -241,7 +217,7 @@ mod tests {
             (dante, "mikrofóny Dante sa nenastavujú"),
             (fixed_id, "pevnému mikrofónu Dante"),
         ] {
-            let (status, reply) = send(&app, Method::PUT, "/listen/mics", Some(body)).await;
+            let (status, reply) = send(&state, Method::PUT, "/listen/mics", Some(body)).await;
             assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{reply}");
             assert!(
                 reply["message"]
@@ -264,7 +240,7 @@ mod tests {
     #[tokio::test]
     async fn mics_stored_before_the_fixed_pair_are_left_out_quietly_and_warned_once() {
         let capture = crate::tracing_capture::Capture::install();
-        let (state, app) = app().await;
+        let state = AppState::in_memory().await.unwrap();
         let mut stored: Value = serde_json::from_str(SPEC_MICS).unwrap();
         stored[1] = json!({ "id": "interp", "name": "Tlmočník", "channel": "left",
             "language": "sk", "role": "interpreter", "transport": "dante",
@@ -278,7 +254,7 @@ mod tests {
             .set_app_setting(LISTEN_MICS_KEY, &stored.to_string())
             .await
             .unwrap();
-        let (status, reply) = send(&app, Method::GET, "/listen/mics", None).await;
+        let (status, reply) = send(&state, Method::GET, "/listen/mics", None).await;
         assert_eq!(status, StatusCode::OK, "{reply}");
         let ids: Vec<&str> = reply
             .as_array()
@@ -287,7 +263,7 @@ mod tests {
             .filter_map(|mic| mic["id"].as_str())
             .collect();
         assert_eq!(ids, ["guest"], "only the VBAN mic is read");
-        let _ = send(&app, Method::GET, "/listen/mics", None).await;
+        let _ = send(&state, Method::GET, "/listen/mics", None).await;
         let warned = || capture.events_with_message("a stored mic is ignored").len();
         assert_eq!(warned(), 0, "the polled GET stays quiet");
         assert!(state.start_listen("127.0.0.1:0".parse().unwrap()).await);
@@ -303,14 +279,14 @@ mod tests {
 
     #[tokio::test]
     async fn a_corrupt_stored_list_is_a_500_and_the_receiver_stays_idle() {
-        let (state, app) = app().await;
+        let state = AppState::in_memory().await.unwrap();
         state
             .repository()
             // not JSON (no brace in the literal: fn_length_check.py counts braces)
             .set_app_setting(LISTEN_MICS_KEY, "not a list")
             .await
             .unwrap();
-        let (status, reply) = send(&app, Method::GET, "/listen/mics", None).await;
+        let (status, reply) = send(&state, Method::GET, "/listen/mics", None).await;
         assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
         assert!(
             reply["message"]
@@ -408,13 +384,13 @@ mod tests {
 
     #[tokio::test]
     async fn put_listen_recorder_switches_it_on_for_today_audits_and_shows_in_the_status() {
-        let (state, app) = app().await;
+        let state = AppState::in_memory().await.unwrap();
         state
             .set_listen_mics(serde_json::from_str(SPEC_MICS).unwrap(), "test")
             .await
             .unwrap();
         let (status, reply) = send(
-            &app,
+            &state,
             Method::PUT,
             "/listen/recorder",
             Some(json!({"enabled": true})),
@@ -426,7 +402,7 @@ mod tests {
             chrono::NaiveDate::parse_from_str(&day, "%Y-%m-%d").is_ok(),
             "{reply}"
         );
-        let (_, live) = send(&app, Method::GET, "/listen/status", None).await;
+        let (_, live) = send(&state, Method::GET, "/listen/status", None).await;
         assert_eq!(
             (
                 live["recorder"]["enabled"].clone(),
@@ -454,7 +430,7 @@ mod tests {
         );
         assert_eq!(
             send(
-                &app,
+                &state,
                 Method::PUT,
                 "/listen/recorder",
                 Some(json!({"enabled": false}))
@@ -462,7 +438,7 @@ mod tests {
             .await,
             (StatusCode::OK, json!({"enabledFor": null}))
         );
-        let (_, live) = send(&app, Method::GET, "/listen/status", None).await;
+        let (_, live) = send(&state, Method::GET, "/listen/status", None).await;
         assert_eq!(live["recorder"]["enabled"], json!(false));
         let audit = state
             .repository()

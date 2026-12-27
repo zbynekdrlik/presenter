@@ -250,7 +250,7 @@ fn request_span(request: &Request<Body>) -> Span {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::router::build_router;
+    use crate::router::asked;
     use crate::state::AppState;
     use crate::tracing_capture::{quoted, Capture};
     use axum::routing::{delete, get, post};
@@ -276,32 +276,32 @@ mod tests {
         request
     }
 
-    /// GET `uri` through `app` as a phone behind the tunnel, drain the body (the
-    /// end-of-stream callback fires there) and return the status.
-    async fn call(app: &Router, uri: &str) -> StatusCode {
-        call_with(app, Method::GET, uri).await
+    /// As a phone behind the tunnel sends it.
+    fn from_a_phone(method: Method, uri: &str) -> Request<Body> {
+        let request = asked::request(method, uri, None);
+        let phone = [
+            ("user-agent", "Mozilla/5.0 (iPhone)"),
+            ("x-forwarded-for", "203.0.113.9"),
+        ];
+        asked::with(request, &phone)
     }
 
-    /// `method` `uri` through `app`, like [`call`].
-    async fn call_with(app: &Router, method: Method, uri: &str) -> StatusCode {
-        let response = app
-            .clone()
-            .oneshot(
-                Request::builder()
-                    .method(method)
-                    .uri(uri)
-                    .header(USER_AGENT, "Mozilla/5.0 (iPhone)")
-                    .header("x-forwarded-for", "203.0.113.9")
-                    .body(Body::empty())
-                    .expect("request"),
-            )
-            .await
-            .expect("response");
+    /// The status, with the body read: the end-of-stream callback fires there.
+    async fn drained(response: Response<Body>) -> StatusCode {
         let status = response.status();
-        axum::body::to_bytes(response.into_body(), usize::MAX)
-            .await
-            .expect("body");
+        asked::bytes_of(response).await;
         status
+    }
+
+    async fn get_page(state: &AppState, uri: &str) -> StatusCode {
+        let request = from_a_phone(Method::GET, uri);
+        drained(asked::respond(state, request).await).await
+    }
+
+    /// Through a router of the test's own.
+    async fn call(app: &Router, method: Method, uri: &str) -> StatusCode {
+        let request = from_a_phone(method, uri);
+        drained(app.clone().oneshot(request).await.unwrap()).await
     }
 
     #[test]
@@ -526,9 +526,9 @@ mod tests {
     #[tokio::test]
     async fn a_request_opens_the_request_span_with_quoted_client_fields() {
         let capture = Capture::install();
-        let app = build_router(AppState::in_memory().await.expect("state"));
+        let state = AppState::in_memory().await.expect("state");
 
-        let status = call(&app, "/bible/active-slide?probe=1").await;
+        let status = get_page(&state, "/bible/active-slide?probe=1").await;
 
         assert_eq!(status, StatusCode::OK);
         let spans = capture.spans(MAKE_SPAN);
@@ -554,9 +554,9 @@ mod tests {
     #[tokio::test]
     async fn a_response_logs_one_debug_line_and_no_end_of_stream_line() {
         let capture = Capture::install();
-        let app = build_router(AppState::in_memory().await.expect("state"));
+        let state = AppState::in_memory().await.expect("state");
 
-        call(&app, "/bible/active-slide").await;
+        get_page(&state, "/bible/active-slide").await;
 
         let responses = capture.events(ON_RESPONSE);
         assert_eq!(responses.len(), 1, "one response line: {responses:?}");
@@ -571,22 +571,22 @@ mod tests {
     #[tokio::test]
     async fn a_quiet_poll_leaves_no_span_and_no_response_line() {
         let capture = Capture::install();
-        let app = build_router(AppState::in_memory().await.expect("state"));
+        let state = AppState::in_memory().await.expect("state");
 
-        let quiet = call(&app, "/healthz").await;
+        let quiet = get_page(&state, "/healthz").await;
         assert_eq!(quiet, StatusCode::OK);
         assert!(capture.spans(MAKE_SPAN).is_empty(), "no span for /healthz");
         assert!(capture.events(ON_RESPONSE).is_empty());
         assert!(capture.events(ON_EOS).is_empty());
 
         // The tablet's 10 s list refresh is a quiet GET too (#850 O1 review).
-        let list = call(&app, "/bible/presentations").await;
+        let list = get_page(&state, "/bible/presentations").await;
         assert_eq!(list, StatusCode::OK);
         assert!(capture.spans(MAKE_SPAN).is_empty(), "no span for the poll");
         assert!(capture.events(ON_RESPONSE).is_empty());
 
         // The capture is live: the next, non-quiet request IS logged.
-        call(&app, "/bible/active-slide").await;
+        get_page(&state, "/bible/active-slide").await;
         assert_eq!(capture.spans(MAKE_SPAN).len(), 1);
         assert_eq!(capture.events(ON_RESPONSE).len(), 1);
     }
@@ -616,7 +616,7 @@ mod tests {
         let app = whep_app();
 
         // The silent broadcaster's 5 s reconnect poll: answered 204, no line.
-        let idle = call_with(&app, Method::POST, "/ndi/whep/idle").await;
+        let idle = call(&app, Method::POST, "/ndi/whep/idle").await;
         assert_eq!(idle, StatusCode::NO_CONTENT);
         assert!(
             capture.events(ON_RESPONSE).is_empty(),
@@ -633,7 +633,7 @@ mod tests {
             (Method::DELETE, "/ndi/whep/live/s1"),
             (Method::POST, "/ndi/other"),
         ] {
-            call_with(&app, method, uri).await;
+            call(&app, method, uri).await;
         }
         let responses = capture.events(ON_RESPONSE);
         let statuses: Vec<Option<&str>> =
@@ -661,10 +661,13 @@ mod tests {
         );
 
         assert_eq!(
-            call(&app, "/ndi/time").await,
+            call(&app, Method::GET, "/ndi/time").await,
             StatusCode::SERVICE_UNAVAILABLE
         );
-        assert_eq!(call(&app, "/boom").await, StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(
+            call(&app, Method::GET, "/boom").await,
+            StatusCode::SERVICE_UNAVAILABLE
+        );
 
         let failures = capture.events(ON_FAILURE);
         assert_eq!(failures.len(), 2, "both 5xx are logged: {failures:?}");

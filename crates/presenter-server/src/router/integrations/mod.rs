@@ -69,49 +69,47 @@ pub(super) fn extract_client_ip(headers: &HeaderMap, peer: Option<SocketAddr>) -
 #[cfg(test)]
 mod tests {
     use super::extract_client_ip;
-    use crate::router::build_router;
+    use crate::router::asked::raw;
     use crate::state::AppState;
-    use axum::body::{to_bytes, Body};
-    use axum::http::{HeaderMap, Request, StatusCode};
+    use axum::http::{HeaderMap, Method, StatusCode};
     use serde_json::{json, Value};
     use std::net::SocketAddr;
-    use tower::ServiceExt;
 
     /// A wrong value is a mistake of who sent it, said in the words of the rule
     /// it breaks; until #1142 a wall and a television answered 500.
     #[tokio::test]
     async fn a_wrong_value_of_a_device_is_refused_in_the_words_of_its_rule() {
-        let app = build_router(AppState::in_memory().await.unwrap());
+        let state = AppState::in_memory().await.unwrap();
         let device = |label: &str, host: &str, port: u16| json!({ "label": label, "host": host, "port": port, "isEnabled": false });
         let osc = |port: u16, address: &str| json!({ "enabled": false, "listenPort": port, "addressPattern": address, "velocityMode": "one_based" });
         let ableset = |host: &str, library: &str| json!({ "enabled": false, "host": host, "oscPort": 1, "httpPort": 1, "libraryName": library });
-        let mut wrong: Vec<(&str, &str, Value, &str)> = vec![
+        let mut wrong: Vec<(Method, &str, Value, &str)> = vec![
             (
-                "PUT",
+                Method::PUT,
                 "/integrations/osc/settings",
                 osc(0, "/note"),
                 "osc port must be between 1 and 65535",
             ),
             (
-                "PUT",
+                Method::PUT,
                 "/integrations/osc/settings",
                 osc(1, " "),
                 "osc address cannot be empty",
             ),
             (
-                "PUT",
+                Method::PUT,
                 "/integrations/ableset/settings",
                 ableset(" ", "Hymns"),
                 "ableset host cannot be empty",
             ),
             (
-                "PUT",
+                Method::PUT,
                 "/integrations/ableset/settings",
                 ableset("a.lan", " "),
                 "library name cannot be empty",
             ),
             (
-                "POST",
+                Method::POST,
                 "/integrations/video-sources",
                 json!({ "ndiName": " " }),
                 "NDI name cannot be empty",
@@ -122,39 +120,31 @@ mod tests {
             "/integrations/android-stage/displays",
         ] {
             wrong.push((
-                "POST",
+                Method::POST,
                 devices,
                 device(" ", "a.lan", 1),
                 "label cannot be empty",
             ));
             wrong.push((
-                "POST",
+                Method::POST,
                 devices,
                 device("Side", " ", 1),
                 "host cannot be empty",
             ));
             wrong.push((
-                "POST",
+                Method::POST,
                 devices,
                 device("Side", "a.lan", 0),
                 "port must be between 1 and 65535",
             ));
         }
         for (method, address, value, words) in wrong {
-            let request = Request::builder()
-                .method(method)
-                .uri(address)
-                .header("content-type", "application/json")
-                .body(Body::from(value.to_string()));
-            let response = app.clone().oneshot(request.unwrap()).await.unwrap();
-            let status = response.status();
-            let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
-            let body: Value = serde_json::from_slice(&body).unwrap();
+            let answer = raw(&state, method.clone(), address, Some(value.clone())).await;
             let refusal = (
                 StatusCode::UNPROCESSABLE_ENTITY,
                 json!({ "message": words }),
             );
-            assert_eq!((status, body), refusal, "{method} {address} {value}");
+            assert_eq!(answer, refusal, "{method} {address} {value}");
         }
     }
 

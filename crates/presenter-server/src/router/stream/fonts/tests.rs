@@ -5,7 +5,7 @@
 //! shared-cache in-memory DB is not — assertions target the specific ids/bytes a
 //! test created, never global counts.
 
-use crate::router::asked::{asked, bytes_of, raw, request, respond, sent};
+use crate::router::asked::{asked, bytes_of, raw, request, respond, sent, with};
 use crate::state::stream_fonts::test_fonts::{
     with_names, with_os2_italic, with_os2_version, with_table_length, with_table_renamed,
 };
@@ -45,15 +45,10 @@ fn multipart_body(filename: &str, declared_ct: &str, bytes: &[u8]) -> Vec<u8> {
 }
 
 fn upload_request(filename: &str, ct: &str, bytes: &[u8]) -> Request<Body> {
-    Request::builder()
-        .method("POST")
-        .uri("/stream/fonts")
-        .header(
-            header::CONTENT_TYPE,
-            format!("multipart/form-data; boundary={BOUNDARY}"),
-        )
-        .body(Body::from(multipart_body(filename, ct, bytes)))
-        .expect("request")
+    let kind = format!("multipart/form-data; boundary={BOUNDARY}");
+    let request = request(Method::POST, "/stream/fonts", None);
+    let body = multipart_body(filename, ct, bytes);
+    with(request, &[("content-type", &kind)]).map(|_| Body::from(body))
 }
 
 async fn upload(state: &AppState, filename: &str, bytes: &[u8]) -> StreamFont {

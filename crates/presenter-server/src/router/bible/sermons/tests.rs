@@ -2,12 +2,11 @@
 //! JSON shape (camelCase) and the author / client-IP wiring. The write
 //! semantics are pinned at the state level (`state/sermons/tests.rs`).
 
-use crate::router::asked::{raw, request, sent};
+use crate::router::asked::{raw, request, sent, with};
 use crate::state::sermons::local_today;
 use crate::state::AppState;
-use axum::body::Body;
 use axum::extract::ConnectInfo;
-use axum::http::{Method, Request, StatusCode};
+use axum::http::{Method, StatusCode};
 use chrono::Utc;
 use presenter_core::bible::sermon::SourceVerse;
 use presenter_core::bible::BibleIngestionBatch;
@@ -89,19 +88,6 @@ async fn with_a_sermon() -> (AppState, String) {
     (state, created.id.to_string())
 }
 
-fn with(
-    headers: &[(&'static str, &str)],
-    method: Method,
-    uri: &str,
-    body: Option<Value>,
-) -> Request<Body> {
-    let mut request = request(method, uri, body.map(|body| body.to_string()));
-    for (name, value) in headers {
-        request.headers_mut().insert(*name, value.parse().unwrap());
-    }
-    request
-}
-
 #[tokio::test]
 async fn the_reads_answer_camel_case_json() {
     let (state, id) = with_a_sermon().await;
@@ -160,7 +146,7 @@ async fn identity_trusts_a_verified_access_login_only_from_the_tunnel() {
 
     let (status, tunnel) = sent(
         &state,
-        with(&header, Method::GET, "/bible/study/identity", None),
+        with(request(Method::GET, "/bible/study/identity", None), &header),
     )
     .await;
     assert_eq!(status, StatusCode::OK);
@@ -168,11 +154,14 @@ async fn identity_trusts_a_verified_access_login_only_from_the_tunnel() {
     let spoofed = [("cf-access-authenticated-user-email", "preacher@example.org")];
     let (_, body) = sent(
         &state,
-        with(&spoofed, Method::GET, "/bible/study/identity", None),
+        with(
+            request(Method::GET, "/bible/study/identity", None),
+            &spoofed,
+        ),
     )
     .await;
     assert_eq!(body, json!({ "email": null }));
-    let mut lan = with(&header, Method::GET, "/bible/study/identity", None);
+    let mut lan = with(request(Method::GET, "/bible/study/identity", None), &header);
     let peer: SocketAddr = "192.0.2.7:40000".parse().expect("peer");
     lan.extensions_mut().insert(ConnectInfo(peer));
     let (_, body) = sent(&state, lan).await;
@@ -194,7 +183,10 @@ async fn create_records_the_author_and_delete_is_204_then_404() {
 
     let (status, created) = sent(
         &state,
-        with(&headers, Method::POST, "/bible/sermons", Some(body)),
+        with(
+            request(Method::POST, "/bible/sermons", Some(body.to_string())),
+            &headers,
+        ),
     )
     .await;
 

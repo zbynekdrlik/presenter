@@ -69,28 +69,16 @@ pub(in crate::router) mod story_tests;
 
 #[cfg(test)]
 mod tests {
-    use axum::body::{to_bytes, Body};
-    use axum::http::{Request, StatusCode};
-    use tower::ServiceExt;
+    use axum::http::{Method, StatusCode};
 
     use super::*;
-
-    async fn get_json(uri: &str) -> (StatusCode, serde_json::Value) {
-        let state = AppState::in_memory().await.expect("state");
-        let response = routes()
-            .with_state(state)
-            .oneshot(Request::get(uri).body(Body::empty()).expect("request"))
-            .await
-            .expect("response");
-        let status = response.status();
-        let body = to_bytes(response.into_body(), 1 << 20).await.expect("body");
-        let json = serde_json::from_slice(&body).unwrap_or(serde_json::Value::Null);
-        (status, json)
-    }
+    use crate::router::asked::raw;
 
     #[tokio::test]
     async fn a_place_answers_with_its_map_facts_and_verses() {
-        let (status, json) = get_json("/bible/study/places/a0a52ec").await;
+        let state = AppState::in_memory().await.expect("state");
+        let uri = "/bible/study/places/a0a52ec";
+        let (status, json) = raw(&state, Method::GET, uri, None).await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(json["name"], "Meteg-Amma");
         assert_eq!(json["sure"], false);
@@ -109,7 +97,9 @@ mod tests {
 
     #[tokio::test]
     async fn an_unknown_place_is_404() {
-        let (status, _) = get_json("/bible/study/places/a000000").await;
+        let state = AppState::in_memory().await.expect("state");
+        let uri = "/bible/study/places/a000000";
+        let (status, _) = raw(&state, Method::GET, uri, None).await;
         assert_eq!(status, StatusCode::NOT_FOUND);
     }
 }

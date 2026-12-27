@@ -4,7 +4,7 @@
 //! not — assertions therefore target the specific ids/bytes a test created,
 //! never global counts.
 
-use crate::router::asked::{asked, bytes_of, raw, request, respond, sent};
+use crate::router::asked::{asked, bytes_of, raw, request, respond, sent, with};
 use crate::state::AppState;
 use axum::body::Body;
 use axum::http::{header, Method, Request, StatusCode};
@@ -54,15 +54,9 @@ fn upload_request(filename: &str, declared_ct: &str, bytes: &[u8]) -> Request<Bo
 }
 
 fn form(body: Vec<u8>) -> Request<Body> {
-    Request::builder()
-        .method("POST")
-        .uri("/stream/assets")
-        .header(
-            header::CONTENT_TYPE,
-            format!("multipart/form-data; boundary={BOUNDARY}"),
-        )
-        .body(Body::from(body))
-        .expect("request")
+    let kind = format!("multipart/form-data; boundary={BOUNDARY}");
+    let request = request(Method::POST, "/stream/assets", None);
+    with(request, &[("content-type", &kind)]).map(|_| Body::from(body))
 }
 
 /// Upload the given bytes via the real route and return the created asset.
