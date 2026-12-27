@@ -303,7 +303,7 @@ test("a text is stored even when the preacher leaves the sermon at once", async 
   await finish(opened);
 });
 
-test("a save that failed waits for the preacher's return, on screen", async ({ browser }) => {
+test("a save that failed goes out by itself when the preacher comes back", async ({ browser }) => {
   const id = await sermons.create("Návrat", [1]);
   const opened = await openStudy(browser, app.baseURL, PHONE_390, sermonPage(id), null);
   const { page } = opened;
@@ -319,7 +319,6 @@ test("a save that failed waits for the preacher's return, on screen", async ({ b
 
   await openRow(page, id);
   await expect(role(page, "sermon-item-text")).toHaveText("je zárukou");
-  await role(page, "sermon-save-retry").tap();
   await saved(page);
   expect((await sermons.read(id)).text).toBe(SHORT);
   dropDeliberate(opened, ...CUT_OFF);
@@ -346,6 +345,7 @@ test("a text whose answer got lost on the way is stored, and the page says so by
   await saved(page);
   await expect(role(page, "sermon-problem")).toHaveCount(0);
   // What waits for a stored text is not refused any more.
+  await stopEditing(page);
   await role(page, "sermon-add-field").fill("heb 11 3");
   await role(page, "sermon-add-field").press("Enter");
   await expect.poll(async () => sermons.order(id)).toEqual([1, 2, 3]);
