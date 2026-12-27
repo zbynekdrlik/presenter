@@ -39,7 +39,6 @@ language or role to set. VBAN went with #1142 step 4b; it had never carried a se
 - **Status:** `packets` = pieces of sound the 20 ms drain took from a LIVE channel. "žiadny zvuk" comes 3 s
   after the last one. One INFO `mic minute summary` per mic and minute (dstack#261); a silent mic gets one
   `packets=0` line, then none.
-- **Dev hides** the targets `presenter::listen::mic` and `::recorder` (`gst-debug.conf`): read them on SNV.
 
 ## `pulpit`
 

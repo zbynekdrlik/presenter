@@ -43,7 +43,7 @@ engine: "FINDING R2" (`gemini-3.5-live-translate-preview`, 3.2–3.6 s phrase-en
 - No fast / latency mode exists (doc 27.11.2026: `translationConfig` = `targetLanguageCode` +
   `echoTargetLanguage` only). We send **20 ms** input chunks (#999 L6e; the doc shows 100 ms): they
   measured 60–100 ms sooner speech (3.32 vs 3.38 s, 3.33 vs 3.43 s, 5 runs each). They come from the
-  mic's CHUNK channel (`ListenService::chunk_sender`, 320 samples, cut by `Resampler16k` the moment
+  mic's CHUNK channel (`ListenService::chunk_sender`, 320 samples, cut by `frames::Cutter` the moment
   each is complete); the 100 ms frame stays the unit of everything else (Soniox, recorder, health) —
   never move the translate session back onto the frame channel, and never split frames into chunks
   inside the session (that still waits for the frame to fill).
