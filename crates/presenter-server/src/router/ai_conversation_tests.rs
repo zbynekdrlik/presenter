@@ -4,7 +4,7 @@
 //! drive the real `/ai/chat`, `/ai/conversation` and `/ai/clear` handlers
 //! through the full router against a mock AI backend.
 
-use crate::ai::{AiSettings, AI_SETTINGS};
+use crate::ai::test_support::use_ai_at;
 use crate::router::asked::raw;
 use crate::state::AppState;
 use axum::http::{Method, StatusCode};
@@ -36,18 +36,7 @@ async fn state_with_backend(reply: &str, delay: Duration) -> (AppState, MockServ
         .mount(&mock_server)
         .await;
     let state = AppState::in_memory().await.unwrap();
-    let settings = AiSettings {
-        api_url: mock_server.uri(),
-        api_key: None,
-        model: "test-model".to_string(),
-        system_prompt_extra: None,
-        spend: None,
-    };
-    state
-        .repository()
-        .store_setting(&AI_SETTINGS, &settings)
-        .await
-        .unwrap();
+    use_ai_at(&state, mock_server.uri()).await;
     (state, mock_server)
 }
 

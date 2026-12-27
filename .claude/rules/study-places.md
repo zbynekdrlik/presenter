@@ -199,7 +199,7 @@ unchanged; the v1 Leaflet map, confidence chip and facts list are gone (see "Pla
   it logs four "GL Driver Message … GPU stall due to ReadPixels" (v0.4.449, 18.12.2026: the page
   called `readPixels` 0 times, instrumented) — both the test browser's, never the page's. A finger
   test (`elementFromPoint`) counts only with the map in the viewport: a tap on Aktualizovať scrolls
-  the sheet to the button. Read the cost from the journal (`presenter::study::places` `cost_usd`, per
+  the sheet to the button. Read the cost from the journal (`presenter::ai::spend` `cost_usd`, per
   call; a remake of Kafarnaum: article $0.045, scene $0.0075) and the rows with `sqlite3 -readonly`
   (`place_stories`, `place_ai_calls`).
 - **Bible references in the article open the passage (#1100).** `text_refs` finds them when the article

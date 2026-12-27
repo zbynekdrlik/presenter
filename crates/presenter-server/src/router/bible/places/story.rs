@@ -93,10 +93,9 @@ async fn start_article(
     Call { at: id, ask }: Call<StartPlaceArticle>,
 ) -> Result<Story<PlaceArticle>, AppError> {
     let place = place(&id)?;
-    let settings = ai_settings(&state).await?;
     let request = StoryRequest::Article { place };
     let story = state
-        .start_place_story(request, ask.update, settings)
+        .start_place_story(request, ask.update)
         .await
         .map_err(refusal)?;
     with_links(&state, story, ask.translation.as_deref()).await
@@ -146,7 +145,6 @@ async fn start_scene(
             places.push((tapped.id.clone(), tapped.name.clone(), lonlat));
         }
     }
-    let settings = ai_settings(&state).await?;
     let request = StoryRequest::Scene {
         book,
         chapter,
@@ -154,19 +152,7 @@ async fn start_scene(
         tapped,
     };
     state
-        .start_place_story(request, ask.update, settings)
+        .start_place_story(request, ask.update)
         .await
         .map_err(refusal)
-}
-
-/// The AI backend, read only where this site makes stories.
-pub(in super::super) async fn ai_settings(
-    state: &AppState,
-) -> Result<Option<crate::ai::AiSettings>, AppError> {
-    if !state.place_stories_enabled() {
-        return Ok(None);
-    }
-    Ok(Some(
-        crate::router::ai::resolve_effective_settings(state).await?,
-    ))
 }

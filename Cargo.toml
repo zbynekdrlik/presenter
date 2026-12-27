@@ -1,5 +1,6 @@
 [workspace]
 members = [
+    "crates/presenter-ai",
     "crates/presenter-api",
     "crates/presenter-core",
     "crates/presenter-kit",
@@ -15,7 +16,7 @@ exclude = ["crates/presenter-ui"]
 resolver = "2"
 
 [workspace.package]
-version = "1.4.2"
+version = "1.4.3"
 edition = "2021"
 authors = ["Presenter Team <drlik.zbynek@gmail.com>"]
 license = "MIT"

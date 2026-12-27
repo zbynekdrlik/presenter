@@ -26,7 +26,8 @@ and access from outside need it.
 | `presenter-ndi` | NDI in, H.264 out to the TVs over WebRTC (GStreamer). Knows nothing about songs or the database | kit |
 | `presenter-kit` | What every part that runs by itself needs: settings from the environment, the clock, how a failing thing is tried again and logged | nothing of ours |
 | `presenter-listen` | The four microphones, channels of Presenter's own Dante device: recording, transcription, the guests' translation, the transcript. The server gives it a folder, a key and a place to store | core, kit |
-| `presenter-server` | The process: HTTP, live socket, state, integrations, AI | all of the above |
+| `presenter-ai` | The AI provider: one call with its price, time and failure remembered, one question with one checked answer, whether the AI works | kit |
+| `presenter-server` | The process: HTTP, live socket, state, integrations, the AI chat with its tools | all of the above |
 | `presenter-ui` | All pages, WebAssembly. Outside the workspace, with its own lock file and build (`scripts/build-ui.sh`) | core, api |
 
 ## Inside the server

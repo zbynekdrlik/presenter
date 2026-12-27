@@ -1,6 +1,5 @@
 mod access_identity;
 mod ai;
-mod ai_health;
 mod ai_spend;
 mod ai_tips;
 #[cfg(test)]
@@ -230,21 +229,7 @@ async fn health(
         .map(integrations::ndi::render_ndi_health_entry)
         .collect();
 
-    // #760: a backend-agnostic AI-health summary so an EXTERNAL watchdog can
-    // detect a dead AI backend within minutes (the SNV outage sat unnoticed
-    // for 14 days). Served through a per-AppState SWR cache so tab fan-out on
-    // this readiness probe never becomes a live `/models` request storm — it
-    // never blocks or hangs the readiness probe.
-    //
-    // #771: in validate (schema-probe) startup mode, return the SWR cache's
-    // cold placeholder WITHOUT invoking the producer — a schema-validation
-    // probe boot must make no outbound AI request (a cold hit would probe the
-    // AI backend inline). The `ai` schema is identical to a genuine cold hit.
-    let ai = if state.startup_mode().is_validate() {
-        crate::ai::health_cache::cold_placeholder()
-    } else {
-        ai_health::render_ai_health(&state, state.ai_health_cache()).await
-    };
+    let ai = ai::health(&state).await;
 
     let mut body = serde_json::json!({
         "status": "ok",

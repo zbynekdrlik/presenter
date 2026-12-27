@@ -563,7 +563,7 @@ jobs:
       # committed unit, never in any process argv (passed via the printf builtin
       # over ssh stdin, written under `umask 077` so 0600 from creation). The
       # PRESENTER_AI_* env vars WIN over the stored DB `ai-settings` row for the
-      # effective AI call/status path (resolve_effective_settings, #761), so this
+      # AI calls and their status (AppState::ai, #761), so this
       # file is what switches the live backend to OpenRouter WITHOUT a DB write —
       # prod DBs still hold the pre-migration bundled-proxy apiUrl. Empty secret
       # → remove the file so AI cleanly falls back to the stored DB row / default
@@ -927,7 +927,7 @@ jobs:
           # with an exhausted budget / revoked key, while completions 403. Fire
           # ONE cheap real completion so that failure is recorded server-side;
           # the /ai/status read below then reports connected:false via the
-          # shared evaluate_ai_status. Best-effort (|| true keeps set -e happy),
+          # AI's own status. Best-effort (|| true keeps set -e happy),
           # never fails the deploy on its own. Its own conversation id (#1076):
           # never one of the operators' conversations.
           curl -s -m 30 -X POST http://localhost:${{ env.HTTP_PORT }}/ai/chat \

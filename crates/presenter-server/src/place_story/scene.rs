@@ -3,24 +3,18 @@
 //! coordinates; never Bible text), checked by the core's `parse_scene`, which
 //! drops what it cannot trust and counts it.
 
+use presenter_ai::{Ai, Answer};
 use presenter_core::bible::canonical_book_by_code;
-use presenter_core::bible::place_story::{
-    parse_scene, scene_messages, scene_schema, PlaceScene, SceneDrops,
-};
+use presenter_core::bible::place_story::{parse_scene, scene_messages, scene_schema, PlaceScene};
 
 use super::PlaceStories;
-use crate::ai::client::{call_structured, CallLimits};
-use crate::ai::AiSettings;
+use crate::ai::told::Words;
 use crate::state::study_places;
 
-/// Why there is no scene, in the words the sheet shows.
-#[derive(Debug, thiserror::Error)]
-pub(crate) enum SceneFailure {
-    #[error("AI mapa obdobia zlyhala — skús znova.")]
-    Model(#[source] anyhow::Error),
-    #[error("AI nevrátila použiteľnú mapu obdobia — skús znova.")]
-    Answer(String),
-}
+const WORDS: Words = Words {
+    failed: "AI mapa obdobia zlyhala — skús znova.",
+    unusable: "AI nevrátila použiteľnú mapu obdobia — skús znova.",
+};
 
 /// A place of our table for the prompt and the route stops: its Slovak name
 /// and coordinates.
@@ -34,37 +28,22 @@ pub(crate) fn known_place(id: &str) -> Option<(String, [f64; 2])> {
 /// the tapped place's Slovak name.
 pub(crate) async fn make_scene(
     stories: &PlaceStories,
-    settings: &AiSettings,
+    ai: &Ai,
     (book, chapter): (&str, u16),
     places: &[(String, String, [f64; 2])],
     tapped: &str,
-) -> Result<(PlaceScene, SceneDrops), SceneFailure> {
-    let config = &stories.config;
+) -> Result<PlaceScene, &'static str> {
     let book_name = canonical_book_by_code(book).map_or(book, |b| b.english_name);
     let messages = scene_messages(book_name, book, chapter, places, tapped);
-    let limits = CallLimits {
-        max_tokens: config.max_tokens,
-        timeout: config.model_timeout,
-    };
-    let started = std::time::Instant::now();
-    let response = call_structured(&messages, settings, scene_schema(), limits)
+    let question = stories.config.question(&messages, scene_schema());
+    let read = |answer: Answer| parse_scene(&answer.text, &known_place);
+    let (scene, drops) = ai
+        .ask(question, read)
         .await
-        .map_err(SceneFailure::Model)?;
-    let usage = response.usage.as_ref();
-    let choice = response.choices.first();
-    let text = choice
-        .and_then(|c| c.message.content.as_deref())
-        .ok_or_else(|| SceneFailure::Answer("no content".into()))?;
-    let (scene, drops) =
-        parse_scene(text, &known_place).map_err(|err| SceneFailure::Answer(err.to_string()))?;
+        .map_err(|err| WORDS.told(&err))?;
     tracing::info!(
         target: "presenter::study::places",
         scene = %format!("{book}.{chapter}"),
-        model = %settings.model,
-        ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
-        prompt_tokens = usage.and_then(|u| u.prompt_tokens),
-        completion_tokens = usage.and_then(|u| u.completion_tokens),
-        cost_usd = usage.and_then(|u| u.cost),
         areas = scene.areas.len(),
         routes = scene.routes.len(),
         points = scene.points.len(),
@@ -73,5 +52,5 @@ pub(crate) async fn make_scene(
         dropped_points = drops.points,
         "era scene answered"
     );
-    Ok((scene, drops))
+    Ok(scene)
 }

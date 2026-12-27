@@ -12,19 +12,17 @@
 //!
 //! The normaliser (`bible_validator::normalize_reference`) fixes THAT request;
 //! this guard bounds every FUTURE format/model mismatch to seconds. A GaveUp is
-//! deliberately NOT recorded into `AiCallHealth` (`ai::last_error`) — it is not
+//! deliberately NOT recorded as a failed call — it is not
 //! a transport outage, so it must never flip the "AI down" badge.
 //!
 //! Pure and clock-driven so both the budget check and the consecutive-rejection
-//! counter are unit-testable without the full loop or a real 90 s wait — the
-//! same testability pattern as
-//! `last_error::AiCallHealth::active_failure(window)`.
+//! counter are unit-testable without the full loop or a real 90 s wait.
 
 use std::time::{Duration, Instant};
 
 /// Default per-turn wall-clock budget when `PRESENTER_AI_TURN_BUDGET_SECS` is
 /// unset or invalid. Comfortably under the 120 s client timeout
-/// (`ai::client`), so the guard always ends the turn with a friendly message
+/// (`agent::CALL_TIMEOUT`), so the guard always ends the turn with a friendly message
 /// BEFORE the transport-level timeout that flips the badge.
 pub(crate) const DEFAULT_TURN_BUDGET_SECS: u64 = 90;
 

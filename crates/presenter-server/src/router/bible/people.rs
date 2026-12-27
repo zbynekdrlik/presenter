@@ -14,7 +14,7 @@ use tracing::{debug, instrument};
 use super::super::contract::{Call, Serve};
 use super::super::AppError;
 use super::places::links::text_links;
-use super::places::story::{ai_settings, numbering, refusal};
+use super::places::story::{numbering, refusal};
 use crate::state::place_story::StoryRequest;
 use crate::state::study_people::{self, people_index};
 use crate::state::AppState;
@@ -101,9 +101,8 @@ async fn start_story(
         // Known by a relative only ("the wife of Lot"): nothing to write from.
         return Err(AppError::not_found("O tejto osobe nie je čo napísať"));
     }
-    let settings = ai_settings(&state).await?;
     let story = state
-        .start_place_story(StoryRequest::Person { person }, ask.update, settings)
+        .start_place_story(StoryRequest::Person { person }, ask.update)
         .await
         .map_err(refusal)?;
     with_links(&state, story, ask.translation.as_deref()).await

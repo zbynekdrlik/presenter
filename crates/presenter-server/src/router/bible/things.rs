@@ -15,7 +15,7 @@ use tracing::{debug, instrument};
 
 use super::super::contract::{Call, Serve};
 use super::super::AppError;
-use super::places::story::{ai_settings, numbering, refusal, with_links};
+use super::places::story::{numbering, refusal, with_links};
 use crate::state::place_captions::CaptionSubject;
 use crate::state::place_story::StoryRequest;
 use crate::state::study_things;
@@ -75,10 +75,9 @@ async fn start_article(
     Call { at: id, ask }: Call<StartThingArticle>,
 ) -> Result<Story<PlaceArticle>, AppError> {
     let thing = known(&id)?;
-    let settings = ai_settings(&state).await?;
     let request = StoryRequest::Thing { thing };
     let story = state
-        .start_place_story(request, ask.update, settings)
+        .start_place_story(request, ask.update)
         .await
         .map_err(refusal)?;
     with_links(&state, story, ask.translation.as_deref()).await
@@ -99,8 +98,7 @@ async fn start_captions(
     call: Call<StartThingCaptions>,
 ) -> Result<CaptionTexts, AppError> {
     let subject = CaptionSubject::Thing(known(&call.at)?);
-    let settings = ai_settings(&state).await?;
-    Ok(state.start_place_captions(subject, settings).await?)
+    Ok(state.start_place_captions(subject).await?)
 }
 
 #[cfg(test)]

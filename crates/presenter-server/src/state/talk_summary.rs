@@ -2,14 +2,13 @@
 //! stored one of that video), list them, read one, and the job itself, which
 //! runs in its own task, one at a time.
 
+use presenter_ai::{Ai, Limits};
 use presenter_core::bible::resolver::Versification;
 use presenter_core::talk_summary::{
     bind_answer, video_id, SummaryBody, SummaryStatus, TalkSummary, TalkSummaryList,
 };
 
 use super::AppState;
-use crate::ai::client::CallLimits;
-use crate::ai::AiSettings;
 use crate::talk_summary::captions;
 use crate::talk_summary::source::talk_text;
 use crate::talk_summary::summarize::summarize;
@@ -76,18 +75,18 @@ impl AppState {
     /// Start a summary of `url`, or hand back the one of that video a job
     /// runs now (even with `again`: one paid run per video at a time) or the
     /// stored one unless `again`. Decided under one lock, so two taps never
-    /// start two runs. `settings` = the AI backend the job uses.
+    /// start two runs.
     pub(crate) async fn start_talk_summary(
         &self,
         url: &str,
         again: bool,
         created_by: Option<&str>,
-        settings: AiSettings,
     ) -> anyhow::Result<TalkSummary> {
         if !self.talk_summaries_enabled() {
             return Err(TalkRefusal::Off.into());
         }
         let id = video_id(url).ok_or(TalkRefusal::NotYoutube)?;
+        let ai = self.ai().await?;
         let talk = self.bible.talk.clone();
         let deciding = talk.jobs.decide().await;
         if let Some(stored) = self.stored_of_video(&id, again).await? {
@@ -110,7 +109,7 @@ impl AppState {
         tracing::info!(target: "presenter::study::talk", video = %id, summary = made.id, again, "talk summary started");
         let state = self.clone();
         let summary = made.id;
-        job.run(async move { state.run_talk_summary(summary, &id, settings).await });
+        job.run(async move { state.run_talk_summary(summary, &id, ai).await });
         Ok(made)
     }
 
@@ -144,9 +143,9 @@ impl AppState {
 
     /// The job. Its end is always stored (ready or failed), a failed store is
     /// tried once more as a failure.
-    async fn run_talk_summary(&self, id: i64, video: &str, settings: AiSettings) {
+    async fn run_talk_summary(&self, id: i64, video: &str, ai: Ai) {
         let started = std::time::Instant::now();
-        let outcome = self.make_talk_summary(id, video, &settings).await;
+        let outcome = self.make_talk_summary(id, video, &ai).await;
         let mut stored = match &outcome {
             Ok(body) => self.repository().finish_talk_summary(id, body).await,
             Err(reason) => self.repository().fail_talk_summary(id, reason).await,
@@ -176,7 +175,7 @@ impl AppState {
         &self,
         id: i64,
         video: &str,
-        settings: &AiSettings,
+        ai: &Ai,
     ) -> Result<SummaryBody, String> {
         let config = &self.bible.talk.config;
         let text = talk_text(config, video, &captions::work_dir()).await?;
@@ -187,16 +186,11 @@ impl AppState {
         {
             tracing::warn!(target: "presenter::study::talk", summary = id, error = %err, "video title not stored");
         }
-        let limits = CallLimits {
+        let limits = Limits {
             max_tokens: config.max_tokens,
             timeout: config.model_timeout,
         };
-        let answer = summarize(settings, &text.title, &text.lines, text.duration_s, limits)
-            .await
-            .inspect_err(|err| {
-                tracing::warn!(target: "presenter::study::talk", video, error = ?err, "model gave no summary");
-            });
-        let answer = self.ai_told(answer)?;
+        let answer = summarize(ai, &text.title, &text.lines, text.duration_s, limits).await?;
         let structures = self.verse_structures().await.map_err(|err| {
             tracing::warn!(target: "presenter::study::talk", error = %err, "Bible structures unreadable");
             "Štruktúra Biblie sa nedala načítať.".to_string()

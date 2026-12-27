@@ -459,7 +459,7 @@ struct FaceVerdict {
 
 /// Per-process cache of [`FaceVerdict`]s for STORED fonts, keyed by content
 /// sha256 (#778 reopen). One instance per `AppState`, shared by every clone
-/// through an `Arc` (the `ai_health_cache` pattern). The lock is held only for
+/// through an `Arc`. The lock is held only for
 /// a map lookup/insert, never across an await; a poisoned lock degrades to a
 /// cache miss (the verdict is recomputed), never a panic.
 #[derive(Debug, Default)]

@@ -1,7 +1,7 @@
 //! Integration tests for `run_agent`'s token-usage capture and aggregation
 //! (#687).
 //!
-//! `client.rs` unit-tests the pure `ChatCompletionResponse` deserialization
+//! `presenter-ai` unit-tests the pure `Reply` deserialization
 //! in isolation (`usage` present / absent on a single response). These
 //! tests drive the REAL `run_agent` loop end to end (real `AppState`, real
 //! tool dispatch, a mocked provider) to prove the AGGREGATION wiring in
@@ -12,22 +12,13 @@
 //! established for context-budget wiring.
 
 use crate::ai::agent::{run_agent, TokenUsage};
-use crate::ai::{AiSettings, ChatMessage};
+use crate::ai::test_support::ai_at;
+use crate::ai::ChatMessage;
 use crate::state::AppState;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, Respond, ResponseTemplate};
-
-fn settings_for(mock_server: &MockServer) -> AiSettings {
-    AiSettings {
-        api_url: mock_server.uri(),
-        api_key: None,
-        model: "test-model".to_string(),
-        system_prompt_extra: None,
-        spend: None,
-    }
-}
 
 fn usage_json(prompt: u32, completion: u32, total: u32) -> serde_json::Value {
     serde_json::json!({
@@ -91,10 +82,10 @@ async fn run_agent_captures_usage_when_the_provider_returns_it() {
         .await;
 
     let state = AppState::in_memory().await.unwrap();
-    let settings = settings_for(&mock_server);
+    let ai = ai_at(mock_server.uri());
     let mut conversation: Vec<ChatMessage> = Vec::new();
 
-    let (_, _, _, usage) = run_agent("hello", &mut conversation, &state, &settings, None)
+    let (_, _, _, usage) = run_agent("hello", &mut conversation, &state, &ai, None, None)
         .await
         .expect("run_agent must succeed");
 
@@ -119,10 +110,10 @@ async fn run_agent_usage_is_none_when_the_provider_never_returns_it() {
         .await;
 
     let state = AppState::in_memory().await.unwrap();
-    let settings = settings_for(&mock_server);
+    let ai = ai_at(mock_server.uri());
     let mut conversation: Vec<ChatMessage> = Vec::new();
 
-    let (_, _, _, usage) = run_agent("hello", &mut conversation, &state, &settings, None)
+    let (_, _, _, usage) = run_agent("hello", &mut conversation, &state, &ai, None, None)
         .await
         .expect("run_agent must succeed");
 
@@ -135,7 +126,7 @@ async fn run_agent_usage_is_none_when_the_provider_never_returns_it() {
 
 /// Two tool-call rounds (the 2nd omits `usage` entirely) then a final text
 /// response — proves `run_agent` SUMS usage across every
-/// `call_chat_completions` call in the turn, and that a call missing
+/// call in the turn, and that a call missing
 /// `usage` altogether just doesn't contribute rather than wiping out what
 /// was already accumulated.
 struct UsageAcrossRounds {
@@ -176,14 +167,15 @@ async fn run_agent_sums_usage_across_tool_call_iterations() {
         .await;
 
     let state = AppState::in_memory().await.unwrap();
-    let settings = settings_for(&mock_server);
+    let ai = ai_at(mock_server.uri());
     let mut conversation: Vec<ChatMessage> = Vec::new();
 
     let (_, _, _, usage) = run_agent(
         "create two libraries for me",
         &mut conversation,
         &state,
-        &settings,
+        &ai,
+        None,
         None,
     )
     .await

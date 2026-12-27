@@ -194,18 +194,7 @@ pub struct AppState {
     /// The AI chat's conversations, one per browser (#1076), each with its
     /// own #665 idle clear. `Arc` so every `AppState` clone shares them.
     ai_conversations: Arc<crate::ai::conversations::AiConversations>,
-    /// #760: per-`AppState` stale-while-revalidate cache of the `/healthz` AI
-    /// verdict, so tab fan-out on the readiness probe never turns into a live
-    /// `/models` request storm. `Arc` so every `AppState` clone shares ONE
-    /// cache (a per-clone cache would defeat the purpose).
-    ai_health_cache: Arc<crate::ai::health_cache::AiHealthCache>,
-    /// #764: health of the most recent REAL AI completion call. A metered
-    /// backend serves `/models` 200 even with an exhausted budget / revoked
-    /// key while completions 403, so `list_models` alone reported a false
-    /// `connected:true`. `run_agent` records each completion's outcome here
-    /// and `evaluate_ai_status` folds a recent failure into the verdict.
-    /// `Arc` so every `AppState` clone shares ONE record.
-    ai_call_health: Arc<crate::ai::last_error::AiCallHealth>,
+    ai: crate::ai::service::AiService,
     ndi_manager: Option<ndi_control::NdiManagerHandle>,
     api_stage: Arc<RwLock<presenter_api::stage::Texts>>,
     pub local_public_ip: Arc<Option<String>>,
@@ -296,6 +285,7 @@ impl AppState {
                 "NDI SDK not found — NDI features disabled"
             );
         }
+        let ai = crate::ai::service::AiService::new(repository.clone());
         let state = Self {
             repository,
             live_hub: LiveHub::new(),
@@ -317,10 +307,7 @@ impl AppState {
             broadcast_live: Arc::new(AtomicBool::new(false)),
             ai_config: Arc::new(config.ai.clone()),
             ai_conversations: Arc::default(),
-            ai_health_cache: Arc::new(crate::ai::health_cache::AiHealthCache::new(
-                crate::ai::health_cache::AI_HEALTH_TTL,
-            )),
-            ai_call_health: Arc::new(crate::ai::last_error::AiCallHealth::default()),
+            ai,
             ndi_manager,
             api_stage: Arc::new(RwLock::default()),
             local_public_ip: Arc::new(config.local_public_ip.clone()),
@@ -629,20 +616,18 @@ impl AppState {
         &self.ai_config
     }
 
+    #[cfg(test)]
+    pub(crate) fn set_test_ai_config(&mut self, config: crate::ai::config::AiConfig) {
+        self.ai_config = Arc::new(config);
+    }
+
     /// The AI chat's per-browser conversations (#1076).
     pub(crate) fn ai_conversations(&self) -> &crate::ai::conversations::AiConversations {
         &self.ai_conversations
     }
 
-    /// #760: the shared SWR cache backing the `/healthz` `ai` verdict.
-    pub(crate) fn ai_health_cache(&self) -> &Arc<crate::ai::health_cache::AiHealthCache> {
-        &self.ai_health_cache
-    }
-
-    /// #764: the shared record of the most recent REAL AI completion's health,
-    /// recorded by `run_agent` and consulted by `evaluate_ai_status`.
-    pub(crate) fn ai_call_health(&self) -> &Arc<crate::ai::last_error::AiCallHealth> {
-        &self.ai_call_health
+    pub(crate) fn ai_service(&self) -> &crate::ai::service::AiService {
+        &self.ai
     }
 
     /// Cloudflare Realtime TURN service (#502): mints browser ICE servers for

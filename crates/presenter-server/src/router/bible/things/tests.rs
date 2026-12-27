@@ -9,6 +9,7 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use super::super::places::numbering_tests::{kjv, seb, seed};
 use super::super::places::story_tests::{fake_ai, state, Setup};
+use crate::ai::test_support::MODEL;
 use crate::router::asked::raw;
 use crate::state::AppState;
 
@@ -220,6 +221,26 @@ async fn without_the_check_the_article_has_no_photos() {
     let view = settled(&state, &uri).await;
     assert_eq!(view["state"], "ready", "{view}");
     assert!(captions(&view).is_empty(), "{view}");
+}
+
+#[tokio::test]
+async fn an_empty_account_at_the_photos_is_in_the_ais_status() {
+    let ai = cedar_ai().await;
+    answer_photos(&ai, 1, ResponseTemplate::new(402)).await;
+    Mock::given(method("GET"))
+        .and(path("/v1/models"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(json!({ "data": [{ "id": MODEL }] })),
+        )
+        .mount(&ai)
+        .await;
+    let state = state(&ai, Setup::default()).await;
+    let uri = format!("{CEDAR}/article");
+    raw(&state, Method::POST, &uri, None).await;
+    assert_eq!(settled(&state, &uri).await["state"], "ready");
+    let status = raw(&state, Method::GET, "/ai/status", None).await.1;
+    let error = status["error"].as_str().unwrap_or_default();
+    assert!(error.contains("402"), "{status}");
 }
 
 /// 26.12.2026: Commons' overloaded search answers 200 with an error for a

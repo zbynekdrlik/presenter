@@ -64,7 +64,7 @@ async fn own_spend(state: &AppState, config: &SpendConfig) -> anyhow::Result<Sit
         return Ok(SiteSpend {
             site,
             rows: Vec::new(),
-            key_month_usd: key_month_usd(state).await,
+            key_month_usd: state.ai().await?.key_month_usd().await,
         });
     }
     let today = Local::now().date_naive();
@@ -87,27 +87,6 @@ fn purpose(row: AiSpend) -> PurposeSpend {
         calls: row.calls,
         usd: row.usd,
     }
-}
-
-/// OpenRouter's own sum for this server's key; `None` for any other backend.
-async fn key_month_usd(state: &AppState) -> Option<f64> {
-    let settings = super::ai::resolve_effective_settings(state).await.ok()?;
-    let key = settings.api_key.filter(|key| !key.is_empty())?;
-    let url = format!("{}/key", settings.api_url.trim_end_matches('/'));
-    let request = state.study_http().get(url).bearer_auth(key);
-    let response = match request.timeout(ASK_TIMEOUT).send().await {
-        Ok(response) if response.status().is_success() => response,
-        Ok(response) => {
-            tracing::info!(target: "presenter::ai::spend", status = response.status().as_u16(), "the key's sum refused");
-            return None;
-        }
-        Err(err) => {
-            tracing::warn!(target: "presenter::ai::spend", error = %err.without_url(), "the key's sum not read");
-            return None;
-        }
-    };
-    let body: serde_json::Value = response.json().await.ok()?;
-    body.pointer("/data/usage_monthly")?.as_f64()
 }
 
 #[cfg(test)]

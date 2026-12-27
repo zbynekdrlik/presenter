@@ -81,8 +81,7 @@ paths:
   `events_with_message(needle)` filters events by message text across targets (the #858 silent-streak
   tests in `state/integrations.rs`). Never write a second capture subscriber: extend this one. It keeps
   a SECOND live dispatcher: tracing-core caches callsite interest, and with one dispatcher a callsite
-  first hit by a sibling test's thread is cached "never" and silently drops this test's records (same
-  trap as `ai/client.rs` `GlobalCapture`). Bind the value for the whole test; never count ALL events.
+  first hit by a sibling test's thread is cached "never" and silently drops this test's records. Bind the value for the whole test; never count ALL events.
 - **Drop-ins override the unit's `RUST_LOG`.** SNV carried `ableset-debug.conf` (`tower_http=info`)
   until #850 O1; deploy.yml / release.yml now `rm -f` it and `noresolume.conf`. Dev2 still carries
   `/etc/systemd/system/presenter-dev.service.d/gst-debug.conf` with
