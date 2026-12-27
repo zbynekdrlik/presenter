@@ -1,18 +1,17 @@
 //! #852 C1b: the recordings folder, the retention pass, the toggle's status and
 //! the writers (driven through the real supervisor, frames sent into the mic's
-//! channel or, end to end, real VBAN over loopback UDP). Folders are temp
+//! channel or, end to end, sound played into the test device). Folders are temp
 //! dirs; the clock is a settable local time.
 
 use super::*;
+use crate::listen::dante::APP_RATE_HZ;
 use crate::listen::health::ListenHealth;
 use crate::listen::recording_file::fail_appends_under;
 use presenter_core::audio::level::rms_dbfs;
-use presenter_core::audio::vban::VbanSampleType;
-use presenter_core::audio::vban_encode::{tone, VbanEncoder};
 use presenter_core::audio::wav::wav_header;
-use presenter_core::listen::mics::{MicChannel, MicLanguage, MicRole};
+use presenter_core::listen::mics::fixed_mics;
 use presenter_core::listen::recorder::{MicRecording, RecordingState};
-use presenter_core::listen::status::{ListenStatus, SocketState};
+use presenter_core::listen::status::{DanteState, ListenStatus};
 use presenter_kit::capture::{quoted, Capture};
 use std::path::Path;
 use std::sync::Mutex;
@@ -116,7 +115,7 @@ async fn a_started_service_prunes_at_once_and_logs_each_file() {
         clock,
         first_pass_delay: Duration::ZERO,
     });
-    assert!(service.start("127.0.0.1:0".parse().unwrap()));
+    assert!(service.start());
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     while expired.exists() {
         assert!(
@@ -176,7 +175,7 @@ async fn a_started_supervisor_prunes_nothing_until_the_first_pass_delay_is_over(
         clock,
         first_pass_delay: FIRST_PASS_DELAY,
     });
-    assert!(service.start("127.0.0.1:0".parse().unwrap()));
+    assert!(service.start());
     // The paused clock moves only while every task is idle, and not at all while
     // a `spawn_blocking` task runs (tokio test-util): a pass that started early
     // would have deleted the file before this sleep returns.
@@ -328,23 +327,11 @@ fn the_status_says_whether_the_recorder_records_today() {
 // ---- the writers (C1b-4) ------------------------------------------------------
 
 const DAY: &str = "2026-10-18";
+const MIC: &str = "dante-mic-1";
+const OTHER: &str = "dante-mic-2";
 
 fn day(text: &str) -> NaiveDate {
     text.parse().unwrap()
-}
-
-fn mic(id: &str, stream: &str) -> MicConfig {
-    MicConfig {
-        id: id.to_string(),
-        name: id.to_string(),
-        stream_name: stream.to_string(),
-        sender_ip: None,
-        channel: MicChannel::Left,
-        language: MicLanguage::En,
-        role: MicRole::Guest,
-        transport: presenter_core::listen::mics::MicTransport::Vban,
-        dante: None,
-    }
 }
 
 fn recording(status: &ListenStatus, id: &str) -> MicRecording {
@@ -418,78 +405,86 @@ fn read_wav(path: &Path) -> (Vec<u8>, Vec<i16>) {
     (bytes[..44].to_vec(), samples)
 }
 
-/// A service recording `mics` into `root` on `start`'s day, its supervisor
-/// running (no socket), every writer subscribed; and the clock's handle.
-async fn recording_service(
-    root: &Path,
-    start: &str,
-    mics: Vec<MicConfig>,
-) -> (ListenService, Arc<Mutex<NaiveDateTime>>) {
+/// A service recording its mics into `root` on `start`'s day, its supervisor
+/// running (no device), every writer subscribed; and the clock's handle.
+async fn recording_service(root: &Path, start: &str) -> (ListenService, Arc<Mutex<NaiveDateTime>>) {
     let (clock, now) = clock(start);
-    let service = ListenService::for_tests();
+    let service = ListenService::with_mics();
     service.set_recorder_env(RecorderEnv {
         root: root.to_path_buf(),
         clock,
         first_pass_delay: Duration::ZERO,
     });
-    let ids: Vec<String> = mics.iter().map(|m| m.id.clone()).collect();
-    service.apply(mics);
     service.apply_recorder(Some(at(start).date()));
     tokio::spawn(supervise(service.clone()));
-    for id in &ids {
-        wait_for(&service, "a writer per mic", |s| {
-            recording(s, id).state == RecordingState::Waiting
-        })
-        .await;
-    }
+    wait_for(&service, "a writer per mic", |s| {
+        let mut mics = s.recorder.mics.iter();
+        mics.all(|mic| mic.state == RecordingState::Waiting)
+    })
+    .await;
     (service, now)
 }
 
-/// 75 packets of a 1 kHz half-scale tone = 4 frames of 16 kHz (C1a-3: the 4th
-/// completes with the 75th packet).
-async fn send_tone(ready: &ListenStatus) {
-    let vban: std::net::SocketAddr = ready.socket.local_addr.as_deref().unwrap().parse().unwrap();
-    let tx = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
-    let mut encoder = VbanEncoder::new("GUEST_EN", 48_000, 1, VbanSampleType::Int16);
-    for (k, chunk) in tone(48_000, 1_000.0, 0.5, 0, 75 * 256, 1)
-        .chunks(256)
-        .enumerate()
-    {
-        tx.send_to(&encoder.packet(chunk).unwrap(), vban)
-            .await
-            .unwrap();
-        if k % 4 == 3 {
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        }
-    }
+/// Wakes the supervisor, as its minute tick would.
+fn wake(service: &ListenService) {
+    service.apply_recorder(service.status().recorder.enabled_for);
+}
+
+/// A second of a 1 kHz half-scale tone.
+fn tone() -> Vec<f64> {
+    let step = std::f64::consts::TAU * 1_000.0 / f64::from(APP_RATE_HZ);
+    (0..APP_RATE_HZ)
+        .map(|n| 0.5 * (f64::from(n) * step).sin())
+        .collect()
+}
+
+/// A started service whose clock runs and whose device plays the tone into the
+/// first mic; `recorded` = its recorder is on.
+async fn playing_service(root: &Path, recorded: bool) -> ListenService {
+    let service = ListenService::with_mics();
+    let began = Instant::now();
+    service.set_recorder_env(RecorderEnv {
+        root: root.to_path_buf(),
+        clock: Arc::new(move || {
+            at("2026-10-18T19:42:05") + TimeDelta::from_std(began.elapsed()).unwrap()
+        }),
+        first_pass_delay: Duration::ZERO,
+    });
+    service.apply_recorder(recorded.then(|| day(DAY)));
+    assert!(service.start());
+    let writer = if recorded {
+        RecordingState::Waiting
+    } else {
+        RecordingState::Off
+    };
+    wait_for(&service, "running, the writers ready", |s| {
+        s.dante.state == DanteState::Running && recording(s, MIC).state == writer
+    })
+    .await;
+    assert!(service.play(MIC, tone()));
+    service
 }
 
 #[test]
-fn the_recorder_status_lists_every_configured_mic_and_keeps_the_last_file() {
-    let mics = vec![mic("guest", "GUEST_EN"), mic("interp", "INTERP_SK")];
-    let mut health = ListenHealth::default();
+fn the_recorder_status_lists_every_mic_and_keeps_the_last_file() {
+    let mics = fixed_mics();
+    let mut health = ListenHealth::new(&mics);
     let file = "/r/2026-10-18/guest_194205.wav";
-    health.recorder.writer_started("guest");
-    health.recorder.wrote("guest", file, 6_400);
+    health.recorder.writer_started(MIC);
+    health.recorder.wrote(MIC, file, 6_400);
     assert_eq!(
-        health.recorder.dropped("guest", 22),
+        health.recorder.dropped(MIC, 22),
         (1, 22),
         "the first lag event"
     );
-    assert_eq!(
-        health.recorder.failed("interp", "zápis nahrávky x zlyhal"),
-        1
-    );
-    assert_eq!(
-        health.recorder.failed("interp", "zápis nahrávky x zlyhal"),
-        2
-    );
-    health.recorder.writer_started("interp"); // a restart keeps the error on show
+    assert_eq!(health.recorder.failed(OTHER, "zápis nahrávky x zlyhal"), 1);
+    assert_eq!(health.recorder.failed(OTHER, "zápis nahrávky x zlyhal"), 2);
+    health.recorder.writer_started(OTHER); // a restart keeps the error on show
     let status = health.snapshot(&mics, Instant::now()).recorder;
     assert_eq!(
         status.mics[0],
         MicRecording {
-            id: "guest".into(),
+            id: MIC.into(),
             state: RecordingState::Recording,
             file: Some(file.into()),
             bytes: 6_400,
@@ -498,7 +493,6 @@ fn the_recorder_status_lists_every_configured_mic_and_keeps_the_last_file() {
         }
     );
     assert_eq!(status.mics[1].state, RecordingState::Error);
-    health.end_session(); // the socket closed: the recorder's status stays
     health.recorder.all_stopped(); // switched off: every mic off, errors forgotten
     let status = health.snapshot(&mics, Instant::now()).recorder;
     assert_eq!(
@@ -514,91 +508,52 @@ fn the_recorder_status_lists_every_configured_mic_and_keeps_the_last_file() {
         (status.mics[1].state, status.mics[1].error.clone()),
         (RecordingState::Off, None)
     );
-    health.recorder.retain(&["interp"]);
-    let status = health.snapshot(&mics, Instant::now()).recorder;
-    assert_eq!(
-        status.mics[0],
-        MicRecording::off("guest"),
-        "a removed mic's entry goes"
-    );
 }
 
-/// The unit's integration test: real VBAN over loopback UDP → the chain → the
-/// frame channel → the writer → a WAV any reader opens.
+/// The unit's integration test: the device → the cutter → the frame channel →
+/// the writer → a WAV any reader opens.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn real_vban_lands_in_todays_wav_exactly_as_the_chain_made_it() {
+async fn sound_from_the_device_lands_in_todays_wav_exactly_as_it_was_cut() {
     let root = tempfile::tempdir().unwrap();
-    let (clock, _) = clock("2026-10-18T19:42:05");
-    let service = ListenService::for_tests();
-    service.set_recorder_env(RecorderEnv {
-        root: root.path().to_path_buf(),
-        clock,
-        first_pass_delay: Duration::ZERO,
-    });
-    service.apply(vec![mic("guest", "GUEST_EN")]);
-    service.apply_recorder(Some(day(DAY)));
-    assert!(service.start("127.0.0.1:0".parse().unwrap()));
-    let ready = wait_for(&service, "bound and waiting", |s| {
-        s.socket.state == SocketState::Bound
-            && recording(s, "guest").state == RecordingState::Waiting
+    let service = playing_service(root.path(), true).await;
+    wait_for(&service, "4 frames recorded", |s| {
+        recording(s, MIC).bytes >= 4 * 3_200
     })
     .await;
-    send_tone(&ready).await;
-    let status = wait_for(&service, "4 frames recorded", |s| {
-        recording(s, "guest").bytes == 4 * 3_200
+    assert!(service.play(MIC, Vec::new()));
+    let status = wait_for(&service, "every frame that was cut is in the file", |s| {
+        recording(s, MIC).bytes == s.mics[0].frames_out * 3_200
     })
     .await;
-    // the clock stands at 19:42:05; the 4 frames began at most 0.4 s before it
-    let path = day_file(root.path(), "guest_194204.wav");
-    assert_eq!(day_files(root.path()), vec!["guest_194204.wav"]);
-    let rec = recording(&status, "guest");
+    let rec = recording(&status, MIC);
     assert_eq!(rec.state, RecordingState::Recording);
-    assert_eq!(
-        rec.file.as_deref(),
-        Some(path.display().to_string().as_str())
-    );
     assert!(status.recorder.enabled);
+    let path = PathBuf::from(rec.file.unwrap());
+    assert_eq!(path.parent(), Some(root.path().join(DAY).as_path()));
     let (header, samples) = read_wav(&path);
     assert_eq!(
         header,
-        wav_header(12_800).to_vec(),
+        wav_header(u32::try_from(rec.bytes).unwrap()).to_vec(),
         "the header covers the audio before any close"
     );
-    assert_eq!(samples.len(), 6_400);
-    let level = rms_dbfs(&samples[4_800..]);
+    assert_eq!(samples.len() as u64 * 2, rec.bytes);
+    let level = rms_dbfs(&samples[4_800..6_400]);
     assert!(
         (-9.6..=-8.5).contains(&level),
         "the 4th frame of a 1 kHz half-scale tone ≈ −9.03 dBFS: {level}"
-    );
-    assert_eq!(
-        status.mics[0].frames_out, 4,
-        "every frame the chain made is in the file"
     );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_recorder_is_off_by_default_and_writes_nothing() {
     let root = tempfile::tempdir().unwrap();
-    let (clock, _) = clock("2026-10-18T19:42:05");
-    let service = ListenService::for_tests();
-    service.set_recorder_env(RecorderEnv {
-        root: root.path().to_path_buf(),
-        clock,
-        first_pass_delay: Duration::ZERO,
-    });
-    service.apply(vec![mic("guest", "GUEST_EN")]);
-    assert!(service.start("127.0.0.1:0".parse().unwrap()));
-    let ready = wait_for(&service, "bound", |s| s.socket.state == SocketState::Bound).await;
-    send_tone(&ready).await;
-    let status = wait_for(&service, "4 frames made", |s| {
-        s.mics[0].frames_out == 4 && s.mics[0].packets == 75
-    })
-    .await;
+    let service = playing_service(root.path(), false).await;
+    let status = wait_for(&service, "4 frames made", |s| s.mics[0].frames_out >= 4).await;
     assert_eq!(
         (status.recorder.enabled, status.recorder.enabled_for),
         (false, None)
     );
-    assert_eq!(recording(&status, "guest").state, RecordingState::Off);
+    assert_eq!(recording(&status, MIC).state, RecordingState::Off);
     assert!(!root.path().join(DAY).exists(), "nothing written");
 }
 
@@ -607,31 +562,28 @@ async fn a_restart_the_same_day_records_into_a_new_file_and_keeps_the_old_one() 
     let root = tempfile::tempdir().unwrap();
     // one-frame batches begin 0.1 s before the clock: at 19:42:05.000
     let start = "2026-10-18T19:42:05.100";
-    let (service, _) = recording_service(root.path(), start, vec![mic("guest", "GUEST_EN")]).await;
-    send(&service, "guest", 100);
-    wait_for(&service, "first file", |s| {
-        recording(s, "guest").bytes == 3_200
-    })
-    .await;
+    let (service, _) = recording_service(root.path(), start).await;
+    send(&service, MIC, 100);
+    wait_for(&service, "first file", |s| recording(s, MIC).bytes == 3_200).await;
     service.apply_recorder(None);
     wait_for(&service, "switched off", |s| {
-        recording(s, "guest").state == RecordingState::Off
+        recording(s, MIC).state == RecordingState::Off
     })
     .await;
     service.apply_recorder(Some(day(DAY))); // a new writer, in the same second
     wait_for(&service, "a new writer", |s| {
-        recording(s, "guest").state == RecordingState::Waiting
+        recording(s, MIC).state == RecordingState::Waiting
     })
     .await;
-    send(&service, "guest", -100);
-    let second = day_file(root.path(), "guest_194205-2.wav")
+    send(&service, MIC, -100);
+    let second = day_file(root.path(), "dante-mic-1_194205-2.wav")
         .display()
         .to_string();
     wait_for(&service, "second file", |s| {
-        recording(s, "guest").file.as_deref() == Some(second.as_str())
+        recording(s, MIC).file.as_deref() == Some(second.as_str())
     })
     .await;
-    let (header, samples) = read_wav(&day_file(root.path(), "guest_194205.wav"));
+    let (header, samples) = read_wav(&day_file(root.path(), "dante-mic-1_194205.wav"));
     assert_eq!(
         (header, samples.len(), samples[0]),
         (wav_header(3_200).to_vec(), 1_600, 100),
@@ -646,8 +598,8 @@ async fn a_writer_that_falls_behind_loses_the_oldest_frames_and_counts_them() {
     let capture = Capture::install();
     let root = tempfile::tempdir().unwrap();
     let start = "2026-10-18T19:42:05.100";
-    let (service, _) = recording_service(root.path(), start, vec![mic("guest", "GUEST_EN")]).await;
-    let frames = service.frame_sender("guest");
+    let (service, _) = recording_service(root.path(), start).await;
+    let frames = service.frame_sender(MIC);
     // a disk stall: 15 s of frames while the writer cannot run (nothing is
     // awaited in between on this current-thread runtime); every send returns at once
     for k in 0..150i16 {
@@ -657,14 +609,14 @@ async fn a_writer_that_falls_behind_loses_the_oldest_frames_and_counts_them() {
         &service,
         "the channel's 12.8 s written, the rest counted",
         |s| {
-            let rec = recording(s, "guest");
+            let rec = recording(s, MIC);
             rec.bytes == 128 * 3_200 && rec.dropped_frames == 22
         },
     )
     .await;
     // the 128 frames left began 12.8 s before the clock: 19:41:52.300
-    assert_eq!(day_files(root.path()), vec!["guest_194152.wav"]);
-    let (_, samples) = read_wav(&day_file(root.path(), "guest_194152.wav"));
+    assert_eq!(day_files(root.path()), vec!["dante-mic-1_194152.wav"]);
+    let (_, samples) = read_wav(&day_file(root.path(), "dante-mic-1_194152.wav"));
     assert_eq!(samples[0], 22, "the oldest 22 frames went");
     assert_eq!(samples[samples.len() - 1], 149, "the newest are all there");
     assert_eq!(capture.events_with_message("recorder fell behind").len(), 1);
@@ -673,23 +625,22 @@ async fn a_writer_that_falls_behind_loses_the_oldest_frames_and_counts_them() {
 #[tokio::test]
 async fn the_recording_ends_at_midnight_and_no_writer_starts_the_next_day() {
     let root = tempfile::tempdir().unwrap();
-    let mics = vec![mic("guest", "GUEST_EN")];
     let start = "2026-10-18T23:59:58.100";
-    let (service, now) = recording_service(root.path(), start, mics.clone()).await;
-    send(&service, "guest", 1);
+    let (service, now) = recording_service(root.path(), start).await;
+    send(&service, MIC, 1);
     wait_for(&service, "before midnight", |s| {
-        recording(s, "guest").bytes == 3_200
+        recording(s, MIC).bytes == 3_200
     })
     .await;
     *now.lock().unwrap() = at("2026-10-19T00:00:01.100");
-    send(&service, "guest", 2);
+    send(&service, MIC, 2);
     wait_for(&service, "the day ended", |s| {
-        recording(s, "guest").state == RecordingState::Off
+        recording(s, MIC).state == RecordingState::Off
     })
     .await;
-    service.apply(mics); // a reconcile on the new day starts nothing
+    wake(&service); // a reconcile on the new day starts nothing
     tokio::time::sleep(Duration::from_millis(100)).await;
-    let frames = service.frame_sender("guest");
+    let frames = service.frame_sender(MIC);
     assert_eq!(
         frames.receiver_count(),
         0,
@@ -701,7 +652,7 @@ async fn the_recording_ends_at_midnight_and_no_writer_starts_the_next_day() {
         !root.path().join("2026-10-19").exists(),
         "nothing recorded after midnight"
     );
-    let (header, samples) = read_wav(&day_file(root.path(), "guest_235958.wav"));
+    let (header, samples) = read_wav(&day_file(root.path(), "dante-mic-1_235958.wav"));
     assert_eq!(
         (header, samples.len()),
         (wav_header(3_200).to_vec(), 1_600),
@@ -712,32 +663,6 @@ async fn the_recording_ends_at_midnight_and_no_writer_starts_the_next_day() {
         (status.enabled, status.enabled_for),
         (false, Some(day(DAY)))
     );
-}
-
-#[tokio::test]
-async fn a_mic_removed_from_the_list_stops_its_writer_and_leaves_the_status() {
-    let root = tempfile::tempdir().unwrap();
-    let guest = mic("guest", "GUEST_EN");
-    let mics = vec![guest.clone(), mic("interp", "INTERP_SK")];
-    let start = "2026-10-18T19:42:05.100";
-    let (service, _) = recording_service(root.path(), start, mics).await;
-    send(&service, "interp", 5);
-    wait_for(&service, "interp records", |s| {
-        recording(s, "interp").bytes == 3_200
-    })
-    .await;
-    service.apply(vec![guest]);
-    let interp = service.frame_sender("interp");
-    wait_until("interp's writer ended", || interp.receiver_count() == 0).await;
-    let status = service.status();
-    assert_eq!(status.recorder.mics.len(), 1);
-    assert_eq!(
-        recording(&status, "guest").state,
-        RecordingState::Waiting,
-        "the other mic records on"
-    );
-    let (header, _) = read_wav(&day_file(root.path(), "interp_194205.wav"));
-    assert_eq!(header, wav_header(3_200).to_vec());
 }
 
 /// One failed write in a writer: wait for it to listen, send a frame, wait
@@ -753,17 +678,12 @@ async fn fail_once(frames: &broadcast::Sender<MicFrame>) {
 
 /// Let the supervisor collect the ended writer, move the clock past its pause
 /// (C1b-5's back-off), and reconcile again.
-async fn restart_after(
-    service: &ListenService,
-    mics: &[MicConfig],
-    now: &Mutex<NaiveDateTime>,
-    pause: TimeDelta,
-) {
-    service.apply(mics.to_vec());
+async fn restart_after(service: &ListenService, now: &Mutex<NaiveDateTime>, pause: TimeDelta) {
+    wake(service);
     tokio::time::sleep(Duration::from_millis(100)).await;
     let later = *now.lock().unwrap() + pause + TimeDelta::seconds(1);
     *now.lock().unwrap() = later;
-    service.apply(mics.to_vec());
+    wake(service);
 }
 
 #[tokio::test]
@@ -772,15 +692,14 @@ async fn a_failed_write_is_shown_warned_on_power_of_two_failures_and_restarted()
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().join("not-a-folder");
     std::fs::write(&root, b"a file where the folder should be").unwrap();
-    let mics = vec![mic("guest", "GUEST_EN")];
-    let (service, now) = recording_service(&root, "2026-10-18T19:42:05", mics.clone()).await;
-    let frames = service.frame_sender("guest");
+    let (service, now) = recording_service(&root, "2026-10-18T19:42:05").await;
+    let frames = service.frame_sender(MIC);
     fail_once(&frames).await;
-    restart_after(&service, &mics, &now, TimeDelta::minutes(1)).await;
+    restart_after(&service, &now, TimeDelta::minutes(1)).await;
     fail_once(&frames).await;
-    restart_after(&service, &mics, &now, TimeDelta::minutes(2)).await;
+    restart_after(&service, &now, TimeDelta::minutes(2)).await;
     fail_once(&frames).await;
-    let rec = recording(&service.status(), "guest");
+    let rec = recording(&service.status(), MIC);
     assert_eq!(rec.state, RecordingState::Error);
     assert!(
         rec.error
@@ -799,15 +718,15 @@ async fn a_failed_write_is_shown_warned_on_power_of_two_failures_and_restarted()
         "3 failures in a row: 2 lines, not 3"
     );
     std::fs::remove_file(&root).unwrap(); // the disk is fine again
-    restart_after(&service, &mics, &now, TimeDelta::minutes(4)).await;
+    restart_after(&service, &now, TimeDelta::minutes(4)).await;
     wait_until("a writer listens", || frames.receiver_count() == 1).await;
     frames.send(frame(7)).unwrap();
     let status = wait_for(&service, "recording again", |s| {
-        recording(s, "guest").state == RecordingState::Recording
+        recording(s, MIC).state == RecordingState::Recording
     })
     .await;
     assert_eq!(
-        recording(&status, "guest").error,
+        recording(&status, MIC).error,
         None,
         "a good write clears the error"
     );
@@ -819,26 +738,22 @@ async fn a_failed_write_is_shown_warned_on_power_of_two_failures_and_restarted()
 async fn a_same_day_restart_records_at_once_while_the_first_retention_pass_waits() {
     let root = tempfile::tempdir().unwrap();
     let (clock, _) = clock("2026-10-18T19:42:05.100");
-    let expired = put(root.path(), "2026-09-01", "guest_194205.wav", 10);
-    let service = ListenService::for_tests();
+    let expired = put(root.path(), "2026-09-01", "dante-mic-1_194205.wav", 10);
+    let service = ListenService::with_mics();
     service.set_recorder_env(RecorderEnv {
         root: root.path().to_path_buf(),
         clock,
         first_pass_delay: FIRST_PASS_DELAY,
     });
-    service.apply(vec![mic("guest", "GUEST_EN")]);
     service.apply_recorder(Some(day(DAY)));
     let started = tokio::time::Instant::now();
     tokio::spawn(supervise(service.clone()));
     wait_for(&service, "a writer at once", |s| {
-        recording(s, "guest").state == RecordingState::Waiting
+        recording(s, MIC).state == RecordingState::Waiting
     })
     .await;
-    send(&service, "guest", 5);
-    wait_for(&service, "recording", |s| {
-        recording(s, "guest").bytes == 3_200
-    })
-    .await;
+    send(&service, MIC, 5);
+    wait_for(&service, "recording", |s| recording(s, MIC).bytes == 3_200).await;
     assert!(
         started.elapsed() < FIRST_PASS_DELAY,
         "the writers never wait for the retention delay"
@@ -853,7 +768,7 @@ async fn a_same_day_restart_records_at_once_while_the_first_retention_pass_waits
     })
     .await;
     assert!(
-        day_file(root.path(), "guest_194205.wav").exists(),
+        day_file(root.path(), "dante-mic-1_194205.wav").exists(),
         "retention never touches today's recording"
     );
 }
@@ -865,15 +780,13 @@ async fn a_same_day_restart_records_at_once_while_the_first_retention_pass_waits
 async fn a_toggle_day_after_today_is_switched_off_reported_once_and_never_resumes() {
     let capture = Capture::install();
     let root = tempfile::tempdir().unwrap();
-    let mics = vec![mic("guest", "GUEST_EN")];
     let (clock, now) = clock("2026-10-18T19:42:05");
-    let service = ListenService::for_tests();
+    let service = ListenService::with_mics();
     service.set_recorder_env(RecorderEnv {
         root: root.path().to_path_buf(),
         clock,
         first_pass_delay: Duration::ZERO,
     });
-    service.apply(mics.clone());
     // switched on while the clock was three days ahead
     service.apply_recorder(Some(day("2026-10-21")));
     let mut cleared = service.recorder_cleared();
@@ -892,15 +805,15 @@ async fn a_toggle_day_after_today_is_switched_off_reported_once_and_never_resume
         (status.recorder.enabled, status.recorder.enabled_for),
         (false, None)
     );
-    assert_eq!(recording(&status, "guest").state, RecordingState::Off);
+    assert_eq!(recording(&status, MIC).state, RecordingState::Off);
     // the day the old switch named arrives: nothing starts by itself
     *now.lock().unwrap() = at("2026-10-21T08:00:00");
-    service.apply(mics); // wakes the supervisor, as the next minute tick would
+    wake(&service); // wakes the supervisor, as the next minute tick would
     tokio::time::sleep(Duration::from_millis(100)).await;
     let status = service.status();
     assert!(!status.recorder.enabled);
-    assert_eq!(recording(&status, "guest").state, RecordingState::Off);
-    assert_eq!(service.frame_sender("guest").receiver_count(), 0);
+    assert_eq!(recording(&status, MIC).state, RecordingState::Off);
+    assert_eq!(service.frame_sender(MIC).receiver_count(), 0);
     let warned = capture.events_with_message("names a day in the future");
     assert_eq!(warned.len(), 1, "{warned:?}");
     assert_eq!(warned[0].target, RECORDER_TARGET);
@@ -912,7 +825,7 @@ async fn a_toggle_day_after_today_is_switched_off_reported_once_and_never_resume
 /// looked is never undone, and nothing is reported for it.
 #[test]
 fn a_switch_made_since_wins_over_the_future_day_switch_off() {
-    let service = ListenService::for_tests();
+    let service = ListenService::with_mics();
     let mut cleared = service.recorder_cleared();
     service.apply_recorder(Some(day("2026-10-21")));
     assert!(!service.switch_off_future_day(day("2026-10-20")));
@@ -939,18 +852,20 @@ fn a_switch_made_since_wins_over_the_future_day_switch_off() {
 #[tokio::test]
 async fn a_switch_on_for_the_next_day_replaces_the_old_days_writer() {
     let root = tempfile::tempdir().unwrap();
-    let mics = vec![mic("guest", "GUEST_EN")];
-    let (service, now) = recording_service(root.path(), "2026-10-18T23:59:30", mics).await;
+    let (service, now) = recording_service(root.path(), "2026-10-18T23:59:30").await;
     *now.lock().unwrap() = at("2026-10-19T00:00:10.100");
     service.apply_recorder(Some(day("2026-10-19"))); // wakes the supervisor
     tokio::time::sleep(Duration::from_millis(100)).await;
-    send(&service, "guest", 7);
+    send(&service, MIC, 7);
     wait_for(&service, "the new day's first frame", |s| {
-        recording(s, "guest").bytes == 3_200
+        recording(s, MIC).bytes == 3_200
     })
     .await;
     // the frame began 0.1 s before the clock: 00:00:10.000
-    let file = root.path().join("2026-10-19").join("guest_000010.wav");
+    let file = root
+        .path()
+        .join("2026-10-19")
+        .join("dante-mic-1_000010.wav");
     assert_eq!(read_wav(&file).1[0], 7);
     assert!(
         !root.path().join(DAY).exists(),
@@ -965,16 +880,16 @@ async fn a_failed_write_closes_the_file_it_leaves_behind() {
     let capture = Capture::install();
     let root = tempfile::tempdir().unwrap();
     let start = "2026-10-18T19:42:05.100";
-    let (service, _) = recording_service(root.path(), start, vec![mic("guest", "GUEST_EN")]).await;
-    send(&service, "guest", 1);
+    let (service, _) = recording_service(root.path(), start).await;
+    send(&service, MIC, 1);
     wait_for(&service, "first frame", |s| {
-        recording(s, "guest").bytes == 3_200
+        recording(s, MIC).bytes == 3_200
     })
     .await;
     fail_appends_under(root.path());
-    send(&service, "guest", 2);
+    send(&service, MIC, 2);
     wait_for(&service, "the write failed", |s| {
-        recording(s, "guest").state == RecordingState::Error
+        recording(s, MIC).state == RecordingState::Error
     })
     .await;
     wait_until("the file was closed", || {
@@ -988,7 +903,7 @@ async fn a_failed_write_closes_the_file_it_leaves_behind() {
         Some(quoted("a write failed").as_str())
     );
     assert_eq!(stopped[0].field("bytes"), Some("3200"));
-    let (header, samples) = read_wav(&day_file(root.path(), "guest_194205.wav"));
+    let (header, samples) = read_wav(&day_file(root.path(), "dante-mic-1_194205.wav"));
     assert_eq!(
         (header, samples.len()),
         (wav_header(3_200).to_vec(), 1_600),
@@ -1000,17 +915,16 @@ async fn a_failed_write_closes_the_file_it_leaves_behind() {
 /// before it and the frames after it are not one stretch of audio.
 #[tokio::test]
 async fn a_batch_ends_at_a_lag_and_the_frames_after_it_come_next() {
-    let service = ListenService::for_tests();
-    service.apply(vec![mic("guest", "GUEST_EN")]);
+    let service = ListenService::with_mics();
     let (frames, mut receiver) = broadcast::channel::<MicFrame>(4);
     // six frames into a channel of four: the first two are lost, and the
     // receiver is told at its next read
     for k in 0..6i16 {
         frames.send(frame(k)).unwrap();
     }
-    let batch = collect_batch(&service, "guest", frame(100), &mut receiver);
+    let batch = collect_batch(&service, MIC, frame(100), &mut receiver);
     assert_eq!(batch.len(), 1, "the batch ends where frames were lost");
-    assert_eq!(recording(&service.status(), "guest").dropped_frames, 2);
+    assert_eq!(recording(&service.status(), MIC).dropped_frames, 2);
     assert_eq!(
         receiver.try_recv().unwrap()[0],
         2,
@@ -1075,29 +989,28 @@ async fn a_pause_of_the_sender_starts_a_new_file_named_by_its_start() {
     let capture = Capture::install();
     let root = tempfile::tempdir().unwrap();
     let start = "2026-10-18T19:42:05.100";
-    let (service, now) =
-        recording_service(root.path(), start, vec![mic("guest", "GUEST_EN")]).await;
-    send(&service, "guest", 1);
+    let (service, now) = recording_service(root.path(), start).await;
+    send(&service, MIC, 1);
     wait_for(&service, "first frame", |s| {
-        recording(s, "guest").bytes == 3_200
+        recording(s, MIC).bytes == 3_200
     })
     .await;
     *now.lock().unwrap() = at("2026-10-18T19:42:05.800"); // a 0.6 s pause: the same file
-    send(&service, "guest", 2);
+    send(&service, MIC, 2);
     wait_for(&service, "second frame", |s| {
-        recording(s, "guest").bytes == 6_400
+        recording(s, MIC).bytes == 6_400
     })
     .await;
     *now.lock().unwrap() = at("2026-10-18T19:42:07.300"); // a 1.5 s pause: a new file
-    send(&service, "guest", 3);
-    let second = day_file(root.path(), "guest_194207.wav")
+    send(&service, MIC, 3);
+    let second = day_file(root.path(), "dante-mic-1_194207.wav")
         .display()
         .to_string();
     wait_for(&service, "a new file", |s| {
-        recording(s, "guest").file.as_deref() == Some(second.as_str())
+        recording(s, MIC).file.as_deref() == Some(second.as_str())
     })
     .await;
-    let (header, samples) = read_wav(&day_file(root.path(), "guest_194205.wav"));
+    let (header, samples) = read_wav(&day_file(root.path(), "dante-mic-1_194205.wav"));
     assert_eq!((header, samples[1_600]), (wav_header(6_400).to_vec(), 2));
     assert_eq!(
         read_wav(Path::new(&second)).1[0],
@@ -1126,37 +1039,36 @@ async fn a_pause_of_the_sender_starts_a_new_file_named_by_its_start() {
 async fn a_lag_in_the_middle_of_a_file_starts_a_new_one_at_the_right_time() {
     let root = tempfile::tempdir().unwrap();
     let start = "2026-10-18T19:42:05.100";
-    let (service, now) =
-        recording_service(root.path(), start, vec![mic("guest", "GUEST_EN")]).await;
-    send(&service, "guest", -1);
+    let (service, now) = recording_service(root.path(), start).await;
+    send(&service, MIC, -1);
     wait_for(&service, "first frame", |s| {
-        recording(s, "guest").bytes == 3_200
+        recording(s, MIC).bytes == 3_200
     })
     .await;
     // 15 s later the writer gets 15 s of frames at once (a stall): 22 are lost
     *now.lock().unwrap() = at("2026-10-18T19:42:20.100");
-    let frames = service.frame_sender("guest");
+    let frames = service.frame_sender(MIC);
     for k in 0..150i16 {
         frames.send(frame(k)).unwrap();
     }
     wait_for(&service, "the rest written", |s| {
-        let rec = recording(s, "guest");
+        let rec = recording(s, MIC);
         rec.bytes == 128 * 3_200 && rec.dropped_frames == 22
     })
     .await;
     // the 128 frames kept began 12.8 s before the clock: 19:42:07.300
     assert_eq!(
         day_files(root.path()),
-        vec!["guest_194205.wav", "guest_194207.wav"]
+        vec!["dante-mic-1_194205.wav", "dante-mic-1_194207.wav"]
     );
-    let (_, first) = read_wav(&day_file(root.path(), "guest_194205.wav"));
+    let (_, first) = read_wav(&day_file(root.path(), "dante-mic-1_194205.wav"));
     assert_eq!(
         first.len(),
         1_600,
         "the file before the lag ends where its audio ended"
     );
     assert_eq!(
-        read_wav(&day_file(root.path(), "guest_194207.wav")).1[0],
+        read_wav(&day_file(root.path(), "dante-mic-1_194207.wav")).1[0],
         22
     );
 }
@@ -1165,24 +1077,23 @@ async fn a_lag_in_the_middle_of_a_file_starts_a_new_one_at_the_right_time() {
 async fn a_batch_across_midnight_keeps_only_the_frames_heard_before_it() {
     let root = tempfile::tempdir().unwrap();
     let start = "2026-10-18T23:59:58.100";
-    let (service, now) =
-        recording_service(root.path(), start, vec![mic("guest", "GUEST_EN")]).await;
-    send(&service, "guest", -1);
+    let (service, now) = recording_service(root.path(), start).await;
+    send(&service, MIC, -1);
     wait_for(&service, "first frame", |s| {
-        recording(s, "guest").bytes == 3_200
+        recording(s, MIC).bytes == 3_200
     })
     .await;
     // 3 s of frames arrive at once at 00:00:01.100: they began at 23:59:58.100
     *now.lock().unwrap() = at("2026-10-19T00:00:01.100");
-    let frames = service.frame_sender("guest");
+    let frames = service.frame_sender(MIC);
     for k in 0..30i16 {
         frames.send(frame(k)).unwrap();
     }
     wait_for(&service, "the day ended", |s| {
-        recording(s, "guest").state == RecordingState::Off
+        recording(s, MIC).state == RecordingState::Off
     })
     .await;
-    let (header, samples) = read_wav(&day_file(root.path(), "guest_235958.wav"));
+    let (header, samples) = read_wav(&day_file(root.path(), "dante-mic-1_235958.wav"));
     assert_eq!(
         header,
         wav_header(20 * 3_200).to_vec(),
@@ -1203,19 +1114,18 @@ fn unwritable_root(dir: &tempfile::TempDir) -> PathBuf {
 async fn a_failed_writer_is_not_restarted_before_its_pause() {
     let dir = tempfile::tempdir().unwrap();
     let root = unwritable_root(&dir);
-    let mics = vec![mic("guest", "GUEST_EN")];
-    let (service, now) = recording_service(&root, "2026-10-18T19:42:05", mics.clone()).await;
-    let frames = service.frame_sender("guest");
+    let (service, now) = recording_service(&root, "2026-10-18T19:42:05").await;
+    let frames = service.frame_sender(MIC);
     fail_once(&frames).await;
-    service.apply(mics.clone()); // collected: back off 1 min
+    wake(&service); // collected: back off 1 min
     tokio::time::sleep(Duration::from_millis(100)).await;
     assert_eq!(frames.receiver_count(), 0, "no restart at once");
     *now.lock().unwrap() = at("2026-10-18T19:42:35");
-    service.apply(mics.clone());
+    wake(&service);
     tokio::time::sleep(Duration::from_millis(100)).await;
     assert_eq!(frames.receiver_count(), 0, "30 s later: still backing off");
     *now.lock().unwrap() = at("2026-10-18T19:43:06");
-    service.apply(mics);
+    wake(&service);
     wait_until("restarted after its minute", || {
         frames.receiver_count() == 1
     })
@@ -1229,20 +1139,19 @@ async fn a_failed_writer_is_not_restarted_before_its_pause() {
 async fn the_pause_counts_from_the_failure_and_not_from_the_reconcile() {
     let dir = tempfile::tempdir().unwrap();
     let root = unwritable_root(&dir);
-    let mics = vec![mic("guest", "GUEST_EN")];
-    let (service, now) = recording_service(&root, "2026-10-18T19:42:05", mics.clone()).await;
-    let frames = service.frame_sender("guest");
+    let (service, now) = recording_service(&root, "2026-10-18T19:42:05").await;
+    let frames = service.frame_sender(MIC);
     fail_once(&frames).await;
     *now.lock().unwrap() = at("2026-10-18T19:42:55");
-    service.apply(mics.clone()); // the first reconcile after the failure: 50 s later
+    wake(&service); // the first reconcile after the failure: 50 s later
     tokio::time::sleep(Duration::from_millis(100)).await;
     assert_eq!(frames.receiver_count(), 0, "50 s after the failure");
     *now.lock().unwrap() = at("2026-10-18T19:43:04");
-    service.apply(mics.clone());
+    wake(&service);
     tokio::time::sleep(Duration::from_millis(100)).await;
     assert_eq!(frames.receiver_count(), 0, "59 s after the failure");
     *now.lock().unwrap() = at("2026-10-18T19:43:05");
-    service.apply(mics);
+    wake(&service);
     wait_until("restarted exactly 1 min after the failure", || {
         frames.receiver_count() == 1
     })
@@ -1253,13 +1162,12 @@ async fn the_pause_counts_from_the_failure_and_not_from_the_reconcile() {
 async fn switching_the_recorder_off_forgets_the_pause_of_a_failed_writer() {
     let dir = tempfile::tempdir().unwrap();
     let root = unwritable_root(&dir);
-    let mics = vec![mic("guest", "GUEST_EN")];
-    let (service, _) = recording_service(&root, "2026-10-18T19:42:05", mics).await;
-    let frames = service.frame_sender("guest");
+    let (service, _) = recording_service(&root, "2026-10-18T19:42:05").await;
+    let frames = service.frame_sender(MIC);
     fail_once(&frames).await;
     service.apply_recorder(None);
     wait_for(&service, "switched off", |s| {
-        recording(s, "guest").state == RecordingState::Off
+        recording(s, MIC).state == RecordingState::Off
     })
     .await;
     service.apply_recorder(Some(day(DAY)));
@@ -1270,23 +1178,22 @@ async fn switching_the_recorder_off_forgets_the_pause_of_a_failed_writer() {
 }
 
 /// The 60 s reconcile tick alone restarts a failed writer once its pause is
-/// over: no mic-list or toggle change wakes the supervisor, and the retention
+/// over: no change of the toggle wakes the supervisor, and the retention
 /// tick (10 min after the start) is not what does it.
 #[tokio::test(start_paused = true)]
 async fn the_minute_tick_restarts_a_failed_writer_without_any_other_event() {
     let dir = tempfile::tempdir().unwrap();
     let root = unwritable_root(&dir);
     let (clock, now) = clock("2026-10-18T19:42:05");
-    let service = ListenService::for_tests();
+    let service = ListenService::with_mics();
     service.set_recorder_env(RecorderEnv {
         root,
         clock,
         first_pass_delay: FIRST_PASS_DELAY,
     });
-    service.apply(vec![mic("guest", "GUEST_EN")]);
     service.apply_recorder(Some(day(DAY)));
     tokio::spawn(supervise(service.clone()));
-    let frames = service.frame_sender("guest");
+    let frames = service.frame_sender(MIC);
     fail_once(&frames).await;
     *now.lock().unwrap() = at("2026-10-18T19:43:06"); // past the 1 min pause
     tokio::time::sleep(RECONCILE_EVERY + Duration::from_secs(1)).await;
@@ -1303,7 +1210,7 @@ async fn the_minute_tick_restarts_a_failed_writer_without_any_other_event() {
 async fn a_stop_with_frames_waiting_writes_nothing() {
     let root = tempfile::tempdir().unwrap();
     let (clock, _) = clock("2026-10-18T19:42:05.100");
-    let service = ListenService::for_tests();
+    let service = ListenService::with_mics();
     service.set_recorder_env(RecorderEnv {
         root: root.path().to_path_buf(),
         clock,
@@ -1311,7 +1218,7 @@ async fn a_stop_with_frames_waiting_writes_nothing() {
     });
     for _ in 0..20 {
         let job = WriterJob {
-            mic_id: "guest".to_string(),
+            mic_id: MIC.to_string(),
             day: day(DAY),
             root: root.path().to_path_buf(),
         };
@@ -1337,16 +1244,15 @@ async fn a_stop_with_frames_waiting_writes_nothing() {
 async fn a_quiet_writer_open_at_midnight_is_closed_as_the_day_ended() {
     let capture = Capture::install();
     let root = tempfile::tempdir().unwrap();
-    let mics = vec![mic("guest", "GUEST_EN")];
     let start = "2026-10-18T23:59:58.100";
-    let (service, now) = recording_service(root.path(), start, mics.clone()).await;
-    send(&service, "guest", 1);
+    let (service, now) = recording_service(root.path(), start).await;
+    send(&service, MIC, 1);
     wait_for(&service, "first frame", |s| {
-        recording(s, "guest").bytes == 3_200
+        recording(s, MIC).bytes == 3_200
     })
     .await;
     *now.lock().unwrap() = at("2026-10-19T00:00:30");
-    service.apply(mics); // the minute tick would do the same
+    wake(&service); // the minute tick would do the same
     wait_until("the file was closed", || {
         !capture.events_with_message("recording stopped").is_empty()
     })
@@ -1358,10 +1264,10 @@ async fn a_quiet_writer_open_at_midnight_is_closed_as_the_day_ended() {
         Some(quoted("the day ended").as_str())
     );
     assert_eq!(stopped[0].field("bytes"), Some("3200"));
-    let (header, _) = read_wav(&day_file(root.path(), "guest_235958.wav"));
+    let (header, _) = read_wav(&day_file(root.path(), "dante-mic-1_235958.wav"));
     assert_eq!(header, wav_header(3_200).to_vec(), "closed with its header");
     wait_for(&service, "the writer ended", |s| {
-        recording(s, "guest").state == RecordingState::Off
+        recording(s, MIC).state == RecordingState::Off
     })
     .await;
 }
@@ -1374,11 +1280,11 @@ async fn a_first_append_that_fails_leaves_no_file_behind() {
     let capture = Capture::install();
     let root = tempfile::tempdir().unwrap();
     let start = "2026-10-18T19:42:05.100";
-    let (service, _) = recording_service(root.path(), start, vec![mic("guest", "GUEST_EN")]).await;
+    let (service, _) = recording_service(root.path(), start).await;
     fail_appends_under(root.path());
-    send(&service, "guest", 1);
+    send(&service, MIC, 1);
     wait_for(&service, "the write failed", |s| {
-        recording(s, "guest").state == RecordingState::Error
+        recording(s, MIC).state == RecordingState::Error
     })
     .await;
     assert_eq!(
@@ -1386,7 +1292,7 @@ async fn a_first_append_that_fails_leaves_no_file_behind() {
         Vec::<String>::new(),
         "no 44-byte file is kept"
     );
-    let rec = recording(&service.status(), "guest");
+    let rec = recording(&service.status(), MIC);
     assert_eq!((rec.file, rec.bytes), (None, 0));
     tokio::time::sleep(Duration::from_millis(100)).await;
     assert!(

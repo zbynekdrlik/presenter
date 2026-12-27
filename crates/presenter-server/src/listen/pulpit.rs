@@ -12,7 +12,7 @@
 //! ([`SpokenLanguage`]: the Slovak one is the interpreter), then the loudest
 //! recent level, then the channel order. A mic's language is the one its own
 //! transcript shows (#852 T2: the dominant token language of its last final
-//! words, `ListenService::spoken_languages`), else its configured language.
+//! words, `ListenService::spoken_languages`).
 //!
 //! [`decide`] puts the transcription's sticky guest choice first (#999, owner
 //! 6.12.2026; `ListenService::guest_mic`, written by the supervisor from core
@@ -23,7 +23,7 @@
 //! ended) or none chosen leaves [`choose`] in charge.
 //!
 //! [`supervise`] (started by `ListenService::start`) subscribes the 20 ms
-//! chunk channel of every published Dante mic, judges each chunk the moment it
+//! chunk channel of every microphone, judges each chunk the moment it
 //! arrives (`rms_dbfs` > `VOICED_DBFS`, the one voicing rule) and forwards the
 //! chosen mic's chunks to `pulpit`'s chunk channel; every 5 forwarded chunks
 //! are `pulpit`'s 100 ms frame. A mic not forwarded keeps its last 2 s, so on a
@@ -32,7 +32,7 @@
 //! mic whose chunks stop (unpatched, lagging) never holds up another: its last
 //! voiced chunk just ages until the policy leaves it. `pulpit` is not in the
 //! mic list (no status row, no recording: the handhelds themselves are
-//! recorded); a box without Dante mics has no `pulpit`.
+//! recorded); a box without microphones has no `pulpit`.
 
 #[cfg(test)]
 mod tests;
@@ -40,27 +40,27 @@ mod tests;
 use presenter_kit::ticker;
 use presenter_kit::worth_a_line;
 use std::collections::{BTreeMap, VecDeque};
-use std::sync::Arc;
 use std::time::Duration;
 
 use futures_util::future::select_all;
 use presenter_core::audio::level::{is_voiced, rms_dbfs, SILENCE_DBFS};
-use presenter_core::listen::language::{mic_language, SpokenLanguage};
-use presenter_core::listen::mics::{MicConfig, MicLanguage, PULPIT_MIC_ID};
+use presenter_core::listen::language::SpokenLanguage;
+use presenter_core::listen::mics::{Mic, PULPIT_MIC_ID};
 use tokio::sync::broadcast::{self, error::RecvError};
 use tokio::sync::watch;
 use tokio::time::Instant;
 use tracing::{info, warn};
 
+use super::frames::{Cut, MicChunk};
 use super::translate::session::HANGOVER;
-use super::{ListenService, MicChunk, MicFrame, MIC_TARGET};
+use super::{ListenService, MIC_TARGET};
 
 /// A mic whose last voiced chunk is this recent is a candidate (a few chunks:
 /// one stray voiced chunk of a quiet mic ages out at once).
 pub(crate) const CANDIDATE_WINDOW: Duration = Duration::from_millis(100);
 /// The chunks a mic's "recent level" is the loudest of (200 ms).
 pub(crate) const LEVEL_WINDOW_CHUNKS: usize = 10;
-/// Chunks per frame (5 × 20 ms = 100 ms, the resampler's own cut).
+/// Chunks per frame (5 × 20 ms = 100 ms, the cutter's own cut).
 const CHUNKS_PER_FRAME: usize = 5;
 /// How long the chosen guest's mic may be silent and still be the only one
 /// forwarded (#999): far longer than an interpreter's turn in his pause, so
@@ -78,7 +78,6 @@ pub(crate) const ONSET_BUFFER_CHUNKS: usize = 100;
 /// (200 ms: the start of the word below the voicing level).
 pub(crate) const SWITCH_PRE_ROLL_CHUNKS: usize = 10;
 
-type ConfigRx = watch::Receiver<Arc<Vec<MicConfig>>>;
 type SpokenRx = watch::Receiver<BTreeMap<String, SpokenLanguage>>;
 type GuestRx = watch::Receiver<Option<String>>;
 
@@ -228,10 +227,8 @@ struct Input {
     id: String,
     last_voiced: Option<Instant>,
     levels: VecDeque<f32>,
-    /// The mic's configured language (the Dante mics: `off` = unknown).
-    configured: MicLanguage,
-    /// From its transcript (#852 T2); wins over `configured`.
-    detected: Option<SpokenLanguage>,
+    /// From its transcript (#852 T2).
+    language: Option<SpokenLanguage>,
     /// Its last [`ONSET_BUFFER_CHUNKS`] chunks while it is not forwarded, and
     /// whether each was voiced: a mic that starts while the forwarded one is
     /// still in its hangover loses nothing — its onset goes out on the switch.
@@ -239,13 +236,12 @@ struct Input {
 }
 
 impl Input {
-    fn new(mic: &MicConfig) -> Self {
+    fn new(mic: &Mic) -> Self {
         Self {
             id: mic.id.clone(),
             last_voiced: None,
             levels: VecDeque::with_capacity(LEVEL_WINDOW_CHUNKS),
-            configured: mic.language,
-            detected: None,
+            language: None,
             held: VecDeque::with_capacity(ONSET_BUFFER_CHUNKS),
         }
     }
@@ -254,7 +250,7 @@ impl Input {
         MicView {
             voiced_ago: self.last_voiced.map(|at| now.saturating_duration_since(at)),
             recent_dbfs: self.levels.iter().copied().fold(SILENCE_DBFS, f32::max),
-            language: mic_language(self.detected, self.configured),
+            language: self.language,
         }
     }
 
@@ -291,17 +287,16 @@ pub(crate) struct Selector {
 pub(crate) struct Forwarded {
     /// `pulpit`'s chunks, in order: the arriving one when it is the forwarded
     /// mic's; after a switch first the new mic's held onset.
-    pub(crate) chunks: Vec<MicChunk>,
-    /// The frames those chunks completed. A frame cut across a switch holds
-    /// both mics' chunks: the stream stays continuous.
-    pub(crate) frames: Vec<MicFrame>,
+    /// The frames are those these chunks completed; one cut across a switch
+    /// holds both mics' chunks: the stream stays continuous.
+    pub(crate) cut: Cut,
     /// A switch this chunk caused: (from, to, reason).
     pub(crate) switch: Option<(Option<String>, String, SwitchReason)>,
 }
 
 impl Selector {
-    /// One input per mic, in order (their ids and configured languages).
-    pub(crate) fn new(mics: &[MicConfig]) -> Self {
+    /// One input per mic, in order.
+    pub(crate) fn new(mics: &[Mic]) -> Self {
         Self {
             inputs: mics.iter().map(Input::new).collect(),
             current: None,
@@ -336,7 +331,7 @@ impl Selector {
         }
         let mut out = Forwarded::default();
         if forwarded_now {
-            out.chunks.push(chunk);
+            out.cut.chunks.push(chunk);
         } else {
             if input.held.len() == ONSET_BUFFER_CHUNKS {
                 input.held.pop_front();
@@ -349,15 +344,15 @@ impl Selector {
             self.mark_release(self.current, to);
             self.current = Some(to);
             if let Some(input) = self.inputs.get_mut(to) {
-                out.chunks.extend(input.take_onset());
+                out.cut.chunks.extend(input.take_onset());
                 out.switch = Some((from, input.id.clone(), reason));
             }
         }
-        for chunk in &out.chunks {
+        for chunk in &out.cut.chunks {
             self.frame.extend_from_slice(chunk);
             self.frame_chunks += 1;
             if self.frame_chunks == CHUNKS_PER_FRAME {
-                out.frames.push(Arc::from(std::mem::take(&mut self.frame)));
+                out.cut.frames.push(std::mem::take(&mut self.frame).into());
                 self.frame_chunks = 0;
             }
         }
@@ -386,14 +381,14 @@ impl Selector {
         }
     }
 
-    /// Every input's language from its transcript (`None` = not known, the
-    /// configured one counts); `true` when one changed.
-    pub(crate) fn set_detected(&mut self, spoken: &BTreeMap<String, SpokenLanguage>) -> bool {
+    /// Every input's language from its transcript (`None` = not known); `true`
+    /// when one changed.
+    pub(crate) fn set_languages(&mut self, spoken: &BTreeMap<String, SpokenLanguage>) -> bool {
         let mut changed = false;
         for input in &mut self.inputs {
-            let detected = spoken.get(&input.id).copied();
-            if input.detected != detected {
-                input.detected = detected;
+            let language = spoken.get(&input.id).copied();
+            if input.language != language {
+                input.language = language;
                 changed = true;
             }
         }
@@ -443,47 +438,21 @@ impl SwitchLog {
     }
 }
 
-/// The Dante mics of a list, in list (= channel) order.
-fn input_mics(mics: &[MicConfig]) -> Vec<MicConfig> {
-    mics.iter().filter(|mic| mic.is_dante()).cloned().collect()
-}
-
 /// The `pulpit` task: see the module.
 pub(crate) async fn supervise(service: ListenService) {
-    let mut config = service.config_receiver();
-    loop {
-        let mics = input_mics(&config.borrow_and_update());
-        if mics.is_empty() {
-            if config.changed().await.is_err() {
-                return;
-            }
-            continue;
-        }
-        let ids: Vec<&str> = mics.iter().map(|mic| mic.id.as_str()).collect();
-        info!(target: MIC_TARGET, mic = PULPIT_MIC_ID, inputs = ?ids, "pulpit selects one of the Dante mics");
-        let Some(last) = select(&service, &mut config, &mics).await else {
-            return;
-        };
-        info!(target: MIC_TARGET, mic = PULPIT_MIC_ID, last = last.as_deref(), "the Dante mics changed — pulpit restarts its selection");
+    let mics = service.mics();
+    if mics.is_empty() {
+        return;
     }
-}
-
-/// Forward from `mics` until the Dante mics change (`Some(the last forwarded
-/// mic)`) or the service is gone (`None`).
-async fn select(
-    service: &ListenService,
-    config: &mut ConfigRx,
-    mics: &[MicConfig],
-) -> Option<Option<String>> {
-    let chunks_out = service.chunk_sender(PULPIT_MIC_ID);
-    let frames_out = service.frame_sender(PULPIT_MIC_ID);
+    let ids: Vec<&str> = mics.iter().map(|mic| mic.id.as_str()).collect();
+    info!(target: MIC_TARGET, mic = PULPIT_MIC_ID, inputs = ?ids, "pulpit selects one of the Dante mics");
     let mut receivers: Vec<broadcast::Receiver<MicChunk>> = mics
         .iter()
         .map(|mic| service.subscribe_chunks(&mic.id))
         .collect();
     let mut spoken = service.spoken_languages();
     let mut selector = Selector::new(mics);
-    let _changed = selector.set_detected(&spoken.borrow_and_update());
+    let _changed = selector.set_languages(&spoken.borrow_and_update());
     let mut guest = service.guest_mic();
     follow_guest(&mut selector, &mut guest);
     let mut log = SwitchLog::new(Instant::now());
@@ -497,14 +466,6 @@ async fn select(
                 .map(|(index, rx)| Box::pin(async move { (index, rx.recv().await) })),
         );
         let (index, received) = tokio::select! {
-            changed = config.changed() => {
-                changed.ok()?;
-                // a VBAN save leaves the Dante mics and the selection as they are
-                if input_mics(&config.borrow_and_update()) == mics {
-                    continue;
-                }
-                return Some(selector.current().map(str::to_string));
-            }
             changed = spoken.changed() => {
                 // the sender lives in the service: never closed
                 if changed.is_ok() {
@@ -537,22 +498,21 @@ async fn select(
                 continue;
             }
             // a mic's channel lives as long as the service: not reached
-            Err(RecvError::Closed) => return None,
+            Err(RecvError::Closed) => return,
         };
         let now = Instant::now();
         let out = selector.push(index, chunk, now);
         if let Some((from, to, reason)) = out.switch {
             log_switch(&mut log, now, from.as_deref(), &to, reason);
         }
-        send_all(&chunks_out, out.chunks);
-        send_all(&frames_out, out.frames);
+        service.send_on(PULPIT_MIC_ID, out.cut);
     }
 }
 
 /// Take the inputs' new transcript languages (logged: the rank changed).
 fn follow_languages(selector: &mut Selector, spoken: &mut SpokenRx) {
     let languages = spoken.borrow_and_update().clone();
-    if selector.set_detected(&languages) {
+    if selector.set_languages(&languages) {
         let ranked: Vec<(String, &str)> = languages
             .iter()
             .map(|(mic, language)| (mic.clone(), language.as_str()))
@@ -568,16 +528,6 @@ fn follow_guest(selector: &mut Selector, guest: &mut GuestRx) {
     let chosen = guest.borrow_and_update().clone();
     if selector.set_guest(chosen.as_deref()) {
         info!(target: MIC_TARGET, mic = PULPIT_MIC_ID, guest = chosen.as_deref().unwrap_or("none"), "pulpit follows the guest mic");
-    }
-}
-
-/// To every reader of `pulpit`; never waits.
-fn send_all(out: &broadcast::Sender<Arc<[i16]>>, pieces: Vec<Arc<[i16]>>) {
-    if out.receiver_count() == 0 {
-        return;
-    }
-    for piece in pieces {
-        let _receivers = out.send(piece);
     }
 }
 

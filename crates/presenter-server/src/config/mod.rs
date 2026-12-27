@@ -111,6 +111,14 @@ impl ServerConfig {
         recorder.first_pass_delay = std::time::Duration::ZERO;
         config
     }
+
+    /// The same, with the four microphones on the test device.
+    #[cfg(test)]
+    pub(crate) fn with_mics(mut self) -> Self {
+        let played = crate::listen::dante::played::INTERFACE;
+        self.listen.dante.interface = Some(played.to_string());
+        self
+    }
 }
 
 impl Shared {

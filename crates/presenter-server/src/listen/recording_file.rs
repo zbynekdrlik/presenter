@@ -31,7 +31,7 @@ use presenter_core::listen::recorder::{
     recording_file_name, RECORDING_NAMES_PER_SECOND,
 };
 
-use super::MicFrame;
+use super::frames::MicFrame;
 
 /// Why a recording could not be written (Slovak: the status shows it).
 #[derive(Debug, thiserror::Error)]

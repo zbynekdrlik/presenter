@@ -12,7 +12,6 @@ use chrono::{NaiveDate, NaiveDateTime, Utc};
 use presenter_core::listen::ai_tips::AiTipsRow;
 use presenter_core::listen::context::ContextInputs;
 use presenter_core::listen::language::SpokenLanguage;
-use presenter_core::listen::mics::MicConfig;
 use presenter_core::listen::transcript::{AsrToken, TokenBatch};
 use presenter_core::listen::transcription::{
     next_override, MicUsage, OffReason, SessionMode, SessionOverride, TranscriptionSetting,
@@ -27,11 +26,16 @@ use super::{TranscriptionDeps, TranscriptionStore};
 use crate::listen::asr::{
     AsrEvent, AsrInput, AsrSession, AsrSessionConfig, StreamingAsr, EVENT_CAPACITY, INPUT_CAPACITY,
 };
+use crate::listen::frames::MicFrame;
 use crate::listen::recorder::RecorderEnv;
-use crate::listen::{ListenService, MicFrame};
+use crate::listen::ListenService;
 use presenter_kit::capture::Capture;
 
 const DAY: &str = "2026-11-22";
+/// The microphones of a rig, in the order their sessions are opened: the first
+/// start opens sessions 0 to 3, a start of all of them again 4 to 7.
+const MICS: [&str; 4] = ["dante-mic-1", "dante-mic-2", "dante-mic-3", "dante-mic-4"];
+const MIC: &str = MICS[0];
 
 /// One session the fake opened.
 struct Opened {
@@ -136,20 +140,9 @@ struct Rig {
     screen: Option<ScreenGuard>,
 }
 
-fn mics() -> Vec<MicConfig> {
-    serde_json::from_str(
-        r#"[{"id": "guest", "name": "Hosť", "streamName": "GUEST_EN", "senderIp": null,
-             "channel": "left", "language": "en", "role": "guest"},
-            {"id": "interp", "name": "Tlmočník", "streamName": "INTERP_SK", "senderIp": null,
-             "channel": "left", "language": "sk", "role": "interpreter"}]"#,
-    )
-    .unwrap()
-}
-
 fn on(cap: u32) -> TranscriptionSetting {
     TranscriptionSetting {
         enabled: true,
-        guest_mic: Some("guest".to_string()),
         daily_cap_minutes: cap,
     }
 }
@@ -166,7 +159,7 @@ fn choice(mode: SessionMode) -> SessionOverride {
     }
 }
 
-/// A service with the two mics, `setting`, `usage` and the supervisor started.
+/// A service with its mics, `setting`, `usage` and the supervisor started.
 fn rig_with(
     setting: TranscriptionSetting,
     usage: Option<UsageRow>,
@@ -174,11 +167,13 @@ fn rig_with(
     asr: FakeAsr,
     inputs: ContextInputs,
 ) -> Rig {
-    rig_built(setting, usage, key, asr, inputs, true)
+    let listen = ListenService::with_mics();
+    rig_built(listen, setting, usage, key, asr, inputs, true)
 }
 
 /// `screen`: an interpreter screen is open from the start (#1043).
 fn rig_built(
+    listen: ListenService,
     setting: TranscriptionSetting,
     usage: Option<UsageRow>,
     key: bool,
@@ -186,7 +181,6 @@ fn rig_built(
     inputs: ContextInputs,
     screen: bool,
 ) -> Rig {
-    let listen = ListenService::for_tests();
     let now = Arc::new(Mutex::new(
         format!("{DAY}T10:00:00").parse::<NaiveDateTime>().unwrap(),
     ));
@@ -196,7 +190,6 @@ fn rig_built(
         clock: Arc::new(move || *read.lock().unwrap()),
         first_pass_delay: Duration::ZERO,
     });
-    listen.apply(mics());
     listen.transcription().load(setting, None);
     listen.transcription().load_usage(usage, day());
     let screen = screen.then(|| ScreenGuard::open(listen.clone()));
@@ -254,11 +247,9 @@ impl Rig {
         (shown.state, shown.reason)
     }
 
-    /// The guest's status line: (state, reason).
-    fn guest(&self) -> (TranscriptionState, Option<OffReason>) {
-        let status = self.listen.transcription().status(day());
-        let guest = status.mics.first().expect("the guest mic is shown");
-        (guest.state, guest.reason)
+    /// The first mic's status line: (state, reason).
+    fn first(&self) -> (TranscriptionState, Option<OffReason>) {
+        self.state_of(MIC)
     }
 
     fn send(&self, mic: &str, value: i16) {
@@ -269,14 +260,10 @@ impl Rig {
 
 #[tokio::test(start_paused = true)]
 async fn nothing_starts_without_the_switch_a_mic_the_key_or_under_the_cap() {
-    let missing = TranscriptionSetting {
-        guest_mic: Some("nobody".to_string()),
-        ..on(240)
-    };
     let full = Some(UsageRow {
         day: day(),
         mics: [(
-            "guest".to_string(),
+            MIC.to_string(),
             MicUsage {
                 audio_ms: 0,
                 connected_ms: 240 * 60_000,
@@ -294,7 +281,6 @@ async fn nothing_starts_without_the_switch_a_mic_the_key_or_under_the_cap() {
             true,
             OffReason::Disabled,
         ),
-        (missing, None, true, OffReason::GuestMicMissing),
         (on(240), None, false, OffReason::NoKey),
         (on(240), full, true, OffReason::CapReached),
     ];
@@ -308,12 +294,17 @@ async fn nothing_starts_without_the_switch_a_mic_the_key_or_under_the_cap() {
         );
         wait(3).await;
         assert_eq!(rig.asr.opens(), 0, "{reason:?}");
-        assert_eq!(rig.guest(), (TranscriptionState::Off, Some(reason)));
+        assert_eq!(rig.first(), (TranscriptionState::Off, Some(reason)));
     }
-    let no_mic = rig(TranscriptionSetting {
-        guest_mic: None,
-        ..on(240)
-    });
+    let no_mic = rig_built(
+        ListenService::for_tests(),
+        on(240),
+        None,
+        true,
+        FakeAsr::default(),
+        ContextInputs::default(),
+        true,
+    );
     wait(3).await;
     assert_eq!(no_mic.asr.opens(), 0);
     assert!(no_mic.listen.transcription().status(day()).mics.is_empty());
@@ -325,7 +316,7 @@ async fn nothing_starts_without_the_switch_a_mic_the_key_or_under_the_cap() {
     wait(3).await;
     assert_eq!(stopped_today.asr.opens(), 0);
     assert_eq!(
-        stopped_today.guest(),
+        stopped_today.first(),
         (TranscriptionState::Off, Some(OffReason::OverrideOff))
     );
 }
@@ -334,8 +325,8 @@ async fn nothing_starts_without_the_switch_a_mic_the_key_or_under_the_cap() {
 async fn automatic_runs_at_every_service_whatever_the_stage_shows() {
     let rig = rig(on(240));
     wait(1).await;
-    assert_eq!(rig.asr.opens(), 1, "no Kázeň layout gate since #852 T1");
-    assert_eq!(rig.guest(), (TranscriptionState::Armed, None));
+    assert_eq!(rig.asr.opens(), 4, "no Kázeň layout gate since #852 T1");
+    assert_eq!(rig.first(), (TranscriptionState::Armed, None));
     wait(120).await;
     assert!(
         !rig.asr.closed(0),
@@ -347,48 +338,33 @@ async fn automatic_runs_at_every_service_whatever_the_stage_shows() {
 async fn an_on_choice_keeps_the_session_and_off_stops_it_for_the_rest_of_the_day() {
     let rig = rig(on(240));
     wait(1).await;
-    assert_eq!(rig.asr.opens(), 1, "automatic already runs");
+    assert_eq!(rig.asr.opens(), 4, "automatic already runs");
     let generation = rig
         .listen
         .transcription()
         .set_override(choice(SessionMode::On));
     // What a PUT does before it answers: the answer shows the started session.
     rig.listen.transcription_decided_on(generation).await;
-    assert_eq!(rig.asr.opens(), 1, "on keeps the running session");
-    assert_eq!(rig.guest(), (TranscriptionState::Armed, None));
+    assert_eq!(rig.asr.opens(), 4, "on keeps the running sessions");
+    assert_eq!(rig.first(), (TranscriptionState::Armed, None));
     rig.listen
         .transcription()
         .set_override(choice(SessionMode::Off));
     wait(5).await;
     assert!(rig.asr.closed(0));
-    assert_eq!(rig.asr.opens(), 1, "off stops it for today");
+    assert_eq!(rig.asr.opens(), 4, "off stops them for today");
     assert_eq!(
-        rig.guest().1,
+        rig.first().1,
         Some(OffReason::OverrideOff),
         "today's choice is shown"
     );
     *rig.now.lock().unwrap() = "2026-11-23T08:00:00".parse().unwrap();
     wait(2).await;
-    assert_eq!(rig.asr.opens(), 2, "the next day is automatic again");
+    assert_eq!(rig.asr.opens(), 8, "the next day is automatic again");
 }
 
 #[tokio::test(start_paused = true)]
-async fn only_the_guest_mic_frames_reach_the_session() {
-    let rig = rig(on(240));
-    rig.listen
-        .transcription()
-        .set_override(choice(SessionMode::On));
-    wait(1).await;
-    for _ in 0..5 {
-        rig.send("interp", 7);
-        rig.send("guest", 3);
-    }
-    wait(1).await;
-    assert_eq!(rig.asr.frames(0), [3; 5]);
-}
-
-#[tokio::test(start_paused = true)]
-async fn the_daily_cap_stops_the_guest_session_and_a_start_adds_an_hour() {
+async fn the_daily_cap_stops_the_sessions_and_a_start_adds_an_hour() {
     let rig = rig(on(10));
     let transcription = rig.listen.transcription();
     transcription.set_override(choice(SessionMode::On));
@@ -404,7 +380,7 @@ async fn the_daily_cap_stops_the_guest_session_and_a_start_adds_an_hour() {
     wait(2).await;
     assert!(rig.asr.closed(0), "10 connected minutes reach the cap");
     assert_eq!(
-        rig.guest(),
+        rig.first(),
         (TranscriptionState::Off, Some(OffReason::CapReached))
     );
     assert!(transcription.cap_reached(day()));
@@ -419,7 +395,7 @@ async fn the_daily_cap_stops_the_guest_session_and_a_start_adds_an_hour() {
     wait(1).await;
     assert_eq!(
         rig.asr.opens(),
-        2,
+        8,
         "a start after the cap runs one more hour"
     );
     let status = transcription.status(day());
@@ -449,7 +425,7 @@ async fn usage_survives_a_restart_the_same_day() {
     let saved = first.store.saved.lock().unwrap().last().cloned();
     let row = saved.expect("the session end writes listen.usage");
     assert_eq!(row.day, day());
-    assert_eq!(row.mics["guest"].connected_ms, 600_000);
+    assert_eq!(row.mics[MIC].connected_ms, 600_000);
     let second = rig_with(
         on(10),
         Some(row),
@@ -467,7 +443,7 @@ async fn usage_survives_a_restart_the_same_day() {
         0,
         "the cap stays reached after a restart"
     );
-    assert_eq!(second.guest().1, Some(OffReason::CapReached));
+    assert_eq!(second.first().1, Some(OffReason::CapReached));
 }
 
 #[tokio::test(start_paused = true)]
@@ -489,17 +465,17 @@ async fn a_provider_stop_blocks_the_mic_until_the_setting_changes() {
         .await
         .unwrap();
     wait(10).await;
-    assert_eq!(rig.asr.opens(), 1, "no restart loop");
+    assert_eq!(rig.asr.opens(), 4, "no restart loop");
     let status = transcription.status(day());
     assert_eq!(status.mics[0].state, TranscriptionState::Stopped);
     assert_eq!(status.mics[0].reason, Some(OffReason::Auth));
     assert_eq!(status.mics[0].error.as_deref(), Some("401 unauthorized"));
     transcription.set_setting(on(300));
     wait(2).await;
-    assert_eq!(rig.asr.opens(), 1, "the cap is not what a person fixes");
+    assert_eq!(rig.asr.opens(), 4, "the cap is not what a person fixes");
     transcription.set_override(choice(SessionMode::On));
     wait(1).await;
-    assert_eq!(rig.asr.opens(), 2, "a new choice runs it again");
+    assert_eq!(rig.asr.opens(), 8, "a new choice runs it again");
 }
 
 #[tokio::test(start_paused = true)]
@@ -512,7 +488,7 @@ async fn the_context_carries_todays_prepared_references_and_tip_terms() {
     wait(1).await;
     let opened = rig.asr.opened.lock().unwrap();
     let cfg = &opened[0].cfg;
-    assert_eq!(cfg.mic_id, "guest");
+    assert_eq!(cfg.mic_id, MIC);
     let terms = &cfg.context.terms;
     let at = |t: &str| terms.iter().position(|term| term == t);
     assert_eq!(at("Genesis"), Some(0), "the books come first");
@@ -566,7 +542,7 @@ async fn tokens_become_hub_sentences_and_a_tail() {
     assert_eq!(snapshot.tails[0].partial_text, " we");
     let status = rig.listen.transcription().status(day());
     assert_eq!(status.mics[0].connections, 1);
-    assert_eq!(snapshot.sessions[0].mic_id, "guest");
+    assert_eq!(snapshot.sessions[0].mic_id, MIC);
     rig.listen
         .transcription()
         .set_override(choice(SessionMode::Off));
@@ -594,9 +570,9 @@ async fn a_slow_session_never_blocks_the_chain() {
         .transcription()
         .set_override(choice(SessionMode::On));
     wait(1).await;
-    let mut other = rig.listen.subscribe_frames("guest");
+    let mut other = rig.listen.subscribe_frames(MIC);
     for value in 0..100 {
-        rig.send("guest", value);
+        rig.send(MIC, value);
         tokio::task::yield_now().await;
     }
     wait(1).await;
@@ -623,7 +599,7 @@ async fn usage_totals_add_up_as_deltas_across_events_and_sessions() {
     let stored = UsageRow {
         day: day(),
         mics: [(
-            "guest".to_string(),
+            MIC.to_string(),
             MicUsage {
                 audio_ms: 1_000,
                 connected_ms: 10_000,
@@ -654,8 +630,8 @@ async fn usage_totals_add_up_as_deltas_across_events_and_sessions() {
     wait(2).await;
     transcription.set_override(choice(SessionMode::On));
     wait(1).await;
-    assert_eq!(rig.asr.opens(), 2);
-    usage(&rig.asr.events(1), 500, 50_000).await;
+    assert_eq!(rig.asr.opens(), 8);
+    usage(&rig.asr.events(4), 500, 50_000).await;
     wait(1).await;
     let second = transcription.status(day()).mics[0].clone();
     assert_eq!(
@@ -664,7 +640,7 @@ async fn usage_totals_add_up_as_deltas_across_events_and_sessions() {
         "a new session's totals start at 0"
     );
     let saved = rig.store.saved.lock().unwrap().clone();
-    assert_eq!(saved.last().unwrap().mics["guest"].connected_ms, 260_000);
+    assert_eq!(saved.last().unwrap().mics[MIC].connected_ms, 260_000);
 }
 
 #[tokio::test(start_paused = true)]
@@ -680,45 +656,19 @@ async fn a_session_that_does_not_end_within_five_seconds_is_ended() {
     wait(1).await;
     transcription.set_override(choice(SessionMode::Off)); // t = 1.1 s
     tokio::time::sleep(Duration::from_millis(4_800)).await;
-    assert_eq!(rig.guest().0, TranscriptionState::Armed, "still waiting");
+    assert_eq!(rig.first().0, TranscriptionState::Armed, "still waiting");
     tokio::time::sleep(Duration::from_millis(400)).await; // 5.2 s after the stop
     assert_eq!(
-        rig.guest(),
+        rig.first(),
         (TranscriptionState::Off, Some(OffReason::OverrideOff))
     );
     let ended = capture.events_with_message("did not end within 5 s");
-    assert_eq!(ended.len(), 1, "{ended:?}");
+    assert_eq!(ended.len(), MICS.len(), "{ended:?}");
     assert_eq!(ended[0].level, tracing::Level::WARN);
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_new_guest_mic_stops_the_old_session_and_shows_it_off() {
-    let rig = rig(on(240));
-    let transcription = rig.listen.transcription();
-    transcription.set_override(choice(SessionMode::On));
-    wait(1).await;
-    transcription.set_setting(TranscriptionSetting {
-        guest_mic: Some("interp".to_string()),
-        ..on(240)
-    });
-    wait(2).await;
-    assert!(rig.asr.closed(0), "the old guest's session ended");
-    assert_eq!(rig.asr.opens(), 2);
-    assert_eq!(rig.asr.opened.lock().unwrap()[1].cfg.mic_id, "interp");
-    let sessions = rig.listen.transcripts().snapshot().sessions;
-    let old = sessions.iter().find(|s| s.mic_id == "guest").unwrap();
-    assert_eq!(
-        (old.state, old.reason),
-        (TranscriptionState::Off, None),
-        "off with no reason: a mic that left the list is no fault"
-    );
-    let status = transcription.status(day());
-    assert_eq!(status.mics.len(), 1, "only the current guest is shown");
-    assert_eq!(status.mics[0].mic_id, "interp");
-}
-
-#[tokio::test(start_paused = true)]
-async fn a_provider_stop_is_lifted_by_a_new_guest_mic_or_a_new_day() {
+async fn a_provider_stop_is_lifted_by_the_switch_or_a_new_day() {
     let rig = rig(on(240));
     let transcription = rig.listen.transcription();
     transcription.set_override(choice(SessionMode::On));
@@ -732,19 +682,21 @@ async fn a_provider_stop_is_lifted_by_a_new_guest_mic_or_a_new_day() {
     };
     refuse(0).await;
     wait(3).await;
-    assert_eq!(rig.guest().1, Some(OffReason::Payment));
+    assert_eq!(rig.first().1, Some(OffReason::Payment));
     transcription.set_setting(TranscriptionSetting {
-        guest_mic: Some("interp".to_string()),
+        enabled: false,
         ..on(240)
     });
     wait(1).await;
-    assert_eq!(rig.asr.opens(), 2, "another guest mic runs");
-    refuse(1).await;
+    transcription.set_setting(on(240));
+    wait(1).await;
+    assert_eq!(rig.asr.opens(), 8, "switched off and on, it runs again");
+    refuse(4).await;
     wait(3).await;
-    assert_eq!(rig.asr.opens(), 2, "no restart loop");
+    assert_eq!(rig.asr.opens(), 8, "no restart loop");
     *rig.now.lock().unwrap() = "2026-11-23T08:00:00".parse().unwrap();
     wait(2).await;
-    assert_eq!(rig.asr.opens(), 3, "a new day runs again");
+    assert_eq!(rig.asr.opens(), 12, "a new day runs again");
 }
 
 #[tokio::test(start_paused = true)]
@@ -761,36 +713,36 @@ async fn an_unexpected_end_is_retried_after_a_growing_pause() {
         .await
         .unwrap();
     tokio::time::sleep(Duration::from_millis(100)).await;
-    assert_eq!(rig.asr.opens(), 1, "never reopened on the next tick");
+    assert_eq!(rig.asr.opens(), 4, "never reopened on the next tick");
     assert_eq!(
-        rig.guest(),
+        rig.first(),
         (TranscriptionState::Reconnecting, None),
         "the pause is shown as a retry"
     );
     wait(2).await; // t = 3.3 s; the 1 s pause ended at the 3 s tick
-    assert_eq!(rig.asr.opens(), 2, "retried after 1 s");
+    assert_eq!(rig.asr.opens(), 5, "retried after 1 s");
     rig.asr
-        .events(1)
+        .events(4)
         .send(AsrEvent::Finished(None))
         .await
         .unwrap();
     // t = 5.1 s: a 1 s pause would have restarted at the 5 s tick.
     tokio::time::sleep(Duration::from_millis(1_800)).await;
-    assert_eq!(rig.asr.opens(), 2, "the second pause is 2 s");
+    assert_eq!(rig.asr.opens(), 5, "the second pause is 2 s");
     wait(1).await;
-    assert_eq!(rig.asr.opens(), 3);
+    assert_eq!(rig.asr.opens(), 6);
     rig.asr
-        .events(2)
+        .events(5)
         .send(AsrEvent::Finished(None))
         .await
         .unwrap();
     tokio::time::sleep(Duration::from_millis(100)).await;
-    assert_eq!(rig.asr.opens(), 3, "the third pause is 4 s");
+    assert_eq!(rig.asr.opens(), 6, "the third pause is 4 s");
     rig.listen
         .transcription()
         .set_override(choice(SessionMode::On));
     tokio::time::sleep(Duration::from_millis(100)).await;
-    assert_eq!(rig.asr.opens(), 4, "a new choice starts at once");
+    assert_eq!(rig.asr.opens(), 7, "a new choice starts at once");
     let warned = capture.events_with_message("ended unexpectedly");
     let ends: Vec<_> = warned.iter().map(|e| e.field("ends")).collect();
     assert_eq!(ends, [Some("1"), Some("2")]);
@@ -817,7 +769,7 @@ async fn onsets_reconnects_and_lost_frames_reach_the_status_and_the_log() {
         events.send(AsrEvent::State { state, error }).await.unwrap();
     }
     for value in 0..200 {
-        rig.send("guest", value);
+        rig.send(MIC, value);
     }
     wait(1).await;
     let status = transcription.status(day()).mics[0].clone();
@@ -836,32 +788,26 @@ async fn onsets_reconnects_and_lost_frames_reach_the_status_and_the_log() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_refusal_returned_by_a_stop_never_blocks_the_new_guest_mic() {
+async fn a_refusal_returned_by_a_stop_neither_hides_the_choice_nor_blocks_the_next_one() {
     let refusing = FakeAsr {
         refuse_on_stop: Some(OffReason::Payment),
         ..FakeAsr::default()
     };
     let rig = rig_with(on(240), None, true, refusing, ContextInputs::default());
     let transcription = rig.listen.transcription();
-    transcription.set_override(choice(SessionMode::On));
     wait(1).await;
-    let generation = transcription.set_setting(TranscriptionSetting {
-        guest_mic: Some("interp".to_string()),
-        ..on(240)
-    });
+    let generation = transcription.set_override(choice(SessionMode::Off));
     rig.listen.transcription_decided_on(generation).await;
     assert!(rig.asr.closed(0));
     assert_eq!(
-        rig.asr.opens(),
-        2,
-        "the new guest mic starts in the same decision"
+        rig.first(),
+        (TranscriptionState::Off, Some(OffReason::OverrideOff)),
+        "the refusal names the rows before the choice"
     );
-    assert_eq!(
-        transcription.status(day()).mics[0].mic_id,
-        "interp",
-        "the answer names the new mic"
-    );
-    assert_eq!(rig.guest(), (TranscriptionState::Armed, None));
+    let generation = transcription.set_override(choice(SessionMode::On));
+    rig.listen.transcription_decided_on(generation).await;
+    assert_eq!(rig.asr.opens(), 8);
+    assert_eq!(rig.first(), (TranscriptionState::Armed, None));
 }
 
 #[tokio::test(start_paused = true)]
@@ -887,48 +833,31 @@ async fn usage_after_midnight_counts_for_the_new_day() {
     );
 }
 
-/// A rig whose box also publishes the four fixed Dante handhelds (#852 T1).
-async fn handheld_rig(setting: TranscriptionSetting) -> Rig {
-    let rig = rig(setting);
-    rig.listen.set_dante_mics(true);
-    wait(1).await;
-    rig
-}
-
-const HANDHELDS: [&str; 4] = ["dante-mic-1", "dante-mic-2", "dante-mic-3", "dante-mic-4"];
-
 #[tokio::test(start_paused = true)]
 async fn every_handheld_gets_its_own_session_with_only_its_frames() {
-    let rig = handheld_rig(on(240)).await;
-    assert_eq!(rig.asr.opens(), 5, "four handhelds and the VBAN guest mic");
-    for (n, mic) in HANDHELDS.iter().enumerate() {
+    let rig = rig(on(240));
+    wait(1).await;
+    assert_eq!(rig.asr.opens(), 4);
+    for (n, mic) in MICS.iter().enumerate() {
         rig.send(mic, n as i16 + 1);
     }
-    rig.send("guest", 9);
-    rig.send("interp", 7);
     wait(1).await;
-    for (n, mic) in HANDHELDS.iter().enumerate() {
+    for (n, mic) in MICS.iter().enumerate() {
         assert_eq!(rig.asr.frames(rig.session_of(mic)), [n as i16 + 1], "{mic}");
     }
-    assert_eq!(rig.asr.frames(rig.session_of("guest")), [9]);
     let status = rig.listen.transcription().status(day());
     let shown: Vec<&str> = status.mics.iter().map(|m| m.mic_id.as_str()).collect();
-    assert_eq!(shown, [HANDHELDS.as_slice(), &["guest"]].concat());
+    assert_eq!(shown, MICS);
     assert!(status
         .mics
         .iter()
         .all(|m| m.state == TranscriptionState::Armed));
-    rig.listen.set_dante_mics(false);
-    wait(2).await;
-    for mic in HANDHELDS {
-        assert!(rig.asr.closed(rig.session_of(mic)), "{mic} left the list");
-    }
-    assert!(!rig.asr.closed(rig.session_of("guest")));
 }
 
 #[tokio::test(start_paused = true)]
 async fn one_daily_cap_counts_every_mics_connected_time() {
-    let rig = handheld_rig(on(10)).await;
+    let rig = rig(on(10));
+    wait(1).await;
     usage(
         &rig.asr.events(rig.session_of("dante-mic-1")),
         1_000,
@@ -944,7 +873,7 @@ async fn one_daily_cap_counts_every_mics_connected_time() {
     )
     .await;
     wait(2).await;
-    for mic in HANDHELDS.iter().chain(&["guest"]) {
+    for mic in MICS {
         assert!(rig.asr.closed(rig.session_of(mic)), "{mic}");
         assert_eq!(
             rig.state_of(mic),
@@ -965,7 +894,8 @@ async fn one_daily_cap_counts_every_mics_connected_time() {
 
 #[tokio::test(start_paused = true)]
 async fn a_refusal_on_one_mic_stops_every_mic_without_a_restart_loop() {
-    let rig = handheld_rig(on(240)).await;
+    let rig = rig(on(240));
+    wait(1).await;
     let events = rig.asr.events(rig.session_of("dante-mic-3"));
     events
         .send(AsrEvent::State {
@@ -979,8 +909,8 @@ async fn a_refusal_on_one_mic_stops_every_mic_without_a_restart_loop() {
         .await
         .unwrap();
     wait(10).await;
-    assert_eq!(rig.asr.opens(), 5, "no restart loop");
-    for mic in HANDHELDS.iter().chain(&["guest"]) {
+    assert_eq!(rig.asr.opens(), 4, "no restart loop");
+    for mic in MICS {
         assert!(rig.asr.closed(rig.session_of(mic)), "{mic}");
         assert_eq!(
             rig.state_of(mic),
@@ -996,12 +926,13 @@ async fn a_refusal_on_one_mic_stops_every_mic_without_a_restart_loop() {
         .transcription()
         .set_override(choice(SessionMode::On));
     wait(1).await;
-    assert_eq!(rig.asr.opens(), 10, "a new choice runs every mic again");
+    assert_eq!(rig.asr.opens(), 8, "a new choice runs every mic again");
 }
 
 #[tokio::test(start_paused = true)]
 async fn an_unexpected_end_retries_only_its_own_mic() {
-    let rig = handheld_rig(on(240)).await;
+    let rig = rig(on(240));
+    wait(1).await;
     let first = rig.session_of("dante-mic-2");
     rig.asr
         .events(first)
@@ -1018,9 +949,9 @@ async fn an_unexpected_end_retries_only_its_own_mic() {
         (TranscriptionState::Armed, None)
     );
     wait(2).await;
-    assert_eq!(rig.asr.opens(), 6, "only mic 2 was opened again");
+    assert_eq!(rig.asr.opens(), 5, "only mic 2 was opened again");
     assert_ne!(rig.session_of("dante-mic-2"), first);
-    for mic in ["dante-mic-1", "dante-mic-3", "dante-mic-4", "guest"] {
+    for mic in ["dante-mic-1", "dante-mic-3", "dante-mic-4"] {
         assert!(!rig.asr.closed(rig.session_of(mic)), "{mic} kept running");
     }
 }
@@ -1047,7 +978,8 @@ async fn words(rig: &Rig, mic: &str, language: &str, n: usize) {
 #[tokio::test(start_paused = true)]
 async fn a_mics_final_token_language_becomes_its_spoken_language() {
     let capture = Capture::install();
-    let rig = handheld_rig(on(240)).await;
+    let rig = rig(on(240));
+    wait(1).await;
     let spoken = rig.listen.spoken_languages();
     words(&rig, "dante-mic-1", "en", 5).await;
     assert!(spoken.borrow().is_empty(), "five words are not enough yet");
@@ -1093,13 +1025,12 @@ fn shown_languages_on(rig: &Rig, on: NaiveDate) -> Vec<(String, Option<SpokenLan
 
 #[tokio::test(start_paused = true)]
 async fn the_session_carries_each_mics_spoken_language_and_is_sent_on_a_change() {
-    // #1031: the transcript language wins, else the mic's configured one
-    // (the `pulpit` rule); a Dante mic with neither is unknown.
-    let rig = handheld_rig(on(240)).await;
+    // #1031: what a mic speaks is what its transcript shows, else unknown
+    let rig = rig(on(240));
+    wait(1).await;
     let (_, mut rx) = rig.listen.transcripts().subscribe();
     words(&rig, "dante-mic-1", "en", 8).await;
     words(&rig, "dante-mic-2", "sk", 8).await;
-    words(&rig, "guest", "sk", 8).await;
     wait(1).await;
     let foreign = Some(SpokenLanguage::Foreign);
     let slovak = Some(SpokenLanguage::Slovak);
@@ -1110,9 +1041,7 @@ async fn the_session_carries_each_mics_spoken_language_and_is_sent_on_a_change()
             ("dante-mic-2".to_string(), slovak),
             ("dante-mic-3".to_string(), None),
             ("dante-mic-4".to_string(), None),
-            ("guest".to_string(), slovak),
-        ],
-        "the transcript's language beats the guest mic's configured `en`"
+        ]
     );
     let mut sent: Vec<(String, Option<SpokenLanguage>)> = Vec::new();
     while let Ok(message) = rx.try_recv() {
@@ -1123,7 +1052,6 @@ async fn the_session_carries_each_mics_spoken_language_and_is_sent_on_a_change()
     for expected in [
         ("dante-mic-1".to_string(), foreign),
         ("dante-mic-2".to_string(), slovak),
-        ("guest".to_string(), slovak),
     ] {
         assert!(
             sent.contains(&expected),
@@ -1145,33 +1073,29 @@ async fn the_session_carries_each_mics_spoken_language_and_is_sent_on_a_change()
             ("dante-mic-2".to_string(), slovak),
             ("dante-mic-3".to_string(), None),
             ("dante-mic-4".to_string(), None),
-            ("guest".to_string(), slovak),
         ],
         "stopping the transcription forgets nobody shown today"
     );
-    // the next day starts from the configured languages (the guest mic: en)
     *rig.now.lock().unwrap() = "2026-11-23T08:00:00".parse().unwrap();
     wait(2).await;
     let languages = shown_languages_on(&rig, day().succ_opt().unwrap());
-    assert_eq!(languages.last(), Some(&("guest".to_string(), foreign)));
     assert!(
-        languages[..4]
-            .iter()
-            .all(|(_, language)| language.is_none()),
+        languages.iter().all(|(_, language)| language.is_none()),
         "yesterday's speakers are forgotten: {languages:?}"
     );
 }
 
 #[tokio::test(start_paused = true)]
 async fn too_many_connections_on_one_handheld_stops_only_that_mic() {
-    let rig = handheld_rig(on(240)).await;
+    let rig = rig(on(240));
+    wait(1).await;
     let events = rig.asr.events(rig.session_of("dante-mic-4"));
     events
         .send(AsrEvent::Finished(Some(OffReason::TooManyConnections)))
         .await
         .unwrap();
     wait(5).await;
-    assert_eq!(rig.asr.opens(), 5, "not reopened");
+    assert_eq!(rig.asr.opens(), 4, "not reopened");
     assert_eq!(
         rig.state_of("dante-mic-4"),
         (
@@ -1179,7 +1103,7 @@ async fn too_many_connections_on_one_handheld_stops_only_that_mic() {
             Some(OffReason::TooManyConnections)
         )
     );
-    for mic in ["dante-mic-1", "dante-mic-2", "dante-mic-3", "guest"] {
+    for mic in ["dante-mic-1", "dante-mic-2", "dante-mic-3"] {
         assert!(!rig.asr.closed(rig.session_of(mic)), "{mic} keeps running");
         assert_eq!(rig.state_of(mic), (TranscriptionState::Armed, None));
     }
@@ -1187,31 +1111,7 @@ async fn too_many_connections_on_one_handheld_stops_only_that_mic() {
         .transcription()
         .set_override(choice(SessionMode::On));
     wait(1).await;
-    assert_eq!(rig.asr.opens(), 6, "a new choice runs that mic again");
-}
-
-#[tokio::test(start_paused = true)]
-async fn a_mic_that_is_no_longer_transcribed_forgets_its_language() {
-    let rig = handheld_rig(on(240)).await;
-    let spoken = rig.listen.spoken_languages();
-    words(&rig, "dante-mic-1", "en", 8).await;
-    words(&rig, "guest", "en", 8).await;
-    assert_eq!(spoken.borrow().len(), 2);
-    rig.listen.set_dante_mics(false);
-    wait(2).await;
-    assert_eq!(
-        spoken.borrow().keys().collect::<Vec<_>>(),
-        ["guest"],
-        "the unpublished handheld's speaker is forgotten"
-    );
-    rig.listen
-        .transcription()
-        .set_override(choice(SessionMode::Off));
-    wait(2).await;
-    assert!(
-        spoken.borrow().is_empty(),
-        "nothing transcribed, nothing ranked"
-    );
+    assert_eq!(rig.asr.opens(), 5, "a new choice runs that mic again");
 }
 
 #[tokio::test(start_paused = true)]
@@ -1222,9 +1122,8 @@ async fn every_mic_stops_within_one_five_second_wait() {
         ..FakeAsr::default()
     };
     let rig = rig_with(on(240), None, true, stuck, ContextInputs::default());
-    rig.listen.set_dante_mics(true);
     wait(1).await;
-    assert_eq!(rig.asr.opens(), 5);
+    assert_eq!(rig.asr.opens(), 4);
     let started = tokio::time::Instant::now();
     let generation = rig
         .listen
@@ -1234,11 +1133,11 @@ async fn every_mic_stops_within_one_five_second_wait() {
     let took = started.elapsed();
     assert!(
         took < Duration::from_millis(6_500),
-        "five stuck sessions end together, not one after another: {took:?}"
+        "four stuck sessions end together, not one after another: {took:?}"
     );
     let ended = capture.events_with_message("did not end within 5 s");
-    assert_eq!(ended.len(), 5, "{ended:?}");
-    for mic in HANDHELDS.iter().chain(&["guest"]) {
+    assert_eq!(ended.len(), 4, "{ended:?}");
+    for mic in MICS {
         assert_eq!(
             rig.state_of(mic),
             (TranscriptionState::Off, Some(OffReason::OverrideOff))
@@ -1260,7 +1159,8 @@ async fn the_steady_foreign_mic_is_published_as_the_guest_and_a_flipping_one_nev
     // #1031 round 2: the guest preaches English on mic 2; the interpreter's
     // mic 1 hears him too, so its language flips every 3-4 s
     let capture = Capture::install();
-    let rig = handheld_rig(on(240)).await;
+    let rig = rig(on(240));
+    wait(1).await;
     streaming(&rig, "dante-mic-1").await;
     streaming(&rig, "dante-mic-2").await;
     let mut rx = None;
@@ -1311,6 +1211,7 @@ async fn the_steady_foreign_mic_is_published_as_the_guest_and_a_flipping_one_nev
 /// A rig nobody needs yet: no interpreter screen, no operator's tips (#1043).
 fn demand_rig() -> Rig {
     rig_built(
+        ListenService::with_mics(),
         on(240),
         None,
         true,
@@ -1334,7 +1235,7 @@ async fn nothing_runs_while_nobody_needs_it_and_an_interpreter_screen_starts_it(
     wait(3).await;
     assert_eq!(rig.asr.opens(), 0, "no interpreter, no operator's tips");
     assert_eq!(
-        rig.guest(),
+        rig.first(),
         (TranscriptionState::Off, Some(OffReason::NoDemand))
     );
     let view = rig.listen.transcription().demand();
@@ -1344,7 +1245,7 @@ async fn nothing_runs_while_nobody_needs_it_and_an_interpreter_screen_starts_it(
     tokio::time::sleep(Duration::from_millis(50)).await;
     assert_eq!(
         rig.asr.opens(),
-        1,
+        4,
         "the screen wakes the supervisor at once"
     );
     let view = rig.listen.transcription().demand();
@@ -1358,7 +1259,7 @@ async fn nothing_runs_while_nobody_needs_it_and_an_interpreter_screen_starts_it(
     wait(6).await;
     assert!(rig.asr.closed(0), "a minute after the last screen it stops");
     assert_eq!(
-        rig.guest(),
+        rig.first(),
         (TranscriptionState::Off, Some(OffReason::NoDemand))
     );
     assert!(!rig.listen.transcription().demand().needed);
@@ -1376,7 +1277,7 @@ async fn an_operators_tips_run_it_until_switched_off_or_midnight() {
     let transcription = rig.listen.transcription();
     let generation = transcription.set_ai_tips(Some(tips_on(day())));
     transcription.decided_on(generation).await;
-    assert_eq!(rig.asr.opens(), 1);
+    assert_eq!(rig.asr.opens(), 4);
     assert_eq!(
         transcription.demand().tips_operators,
         vec!["operator-a1".to_string()]
@@ -1391,11 +1292,11 @@ async fn an_operators_tips_run_it_until_switched_off_or_midnight() {
     // On again, then the night: every switch is off without a write.
     let generation = transcription.set_ai_tips(Some(tips_on(day())));
     transcription.decided_on(generation).await;
-    assert_eq!(rig.asr.opens(), 2);
+    assert_eq!(rig.asr.opens(), 8);
     let mut changes = transcription.demand_changes();
     *rig.now.lock().unwrap() = "2026-11-23T00:00:01".parse().unwrap();
     wait(2).await;
-    assert!(rig.asr.closed(1), "the row names yesterday: nobody's tips");
+    assert!(rig.asr.closed(4), "the row names yesterday: nobody's tips");
     assert!(changes.has_changed().unwrap(), "the reset is published");
     let view = changes.borrow_and_update().clone();
     assert!(view.tips_operators.is_empty());
@@ -1412,13 +1313,13 @@ async fn an_on_choice_still_needs_someone_and_todays_stop_is_the_reason_shown() 
     assert_eq!(rig.asr.opens(), 0, "`on` is past the cap, never for nobody");
     assert_eq!(transcription.demand().reason, Some(OffReason::NoDemand));
     assert_eq!(
-        rig.guest(),
+        rig.first(),
         (TranscriptionState::Off, Some(OffReason::NoDemand))
     );
     let generation = transcription.set_override(choice(SessionMode::Off));
     transcription.decided_on(generation).await;
     assert_eq!(
-        rig.guest(),
+        rig.first(),
         (TranscriptionState::Off, Some(OffReason::OverrideOff)),
         "today's stop is the reason the Settings show"
     );

@@ -1,7 +1,7 @@
 //! The external boundary of the Dante mics (#852): starting and stopping
 //! Presenter's own Dante device. [`DanteBackend`] is the seam — the real one
 //! ([`DlinkBackend`]) embeds dstack's `dlink`; tests use a fake that drives the
-//! real `Tap`, drain, chain and health.
+//! real `Tap`, drain, cutter and health.
 //!
 //! `dlink::Link::start` must run OUTSIDE any tokio runtime (it runs its own,
 //! dlink's docs), and a `spawn_blocking` thread has one entered. So the link
@@ -18,10 +18,9 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use dlink::{Config, Link, Map, Place, RxChannel, SubState};
-use presenter_core::listen::mics::DanteInput;
 
 use super::tap::Tap;
-use super::DANTE_APP_RATE_HZ;
+use super::APP_RATE_HZ;
 
 /// How long a start may take before it counts as failed: a `Link::start`
 /// that never returns must not hold the supervisor (the late device is then
@@ -40,8 +39,8 @@ pub(crate) struct LinkPlan {
     pub(crate) network_rate: u32,
     /// Where the device keeps what Dante Controller sets.
     pub(crate) state_file: PathBuf,
-    /// One RX channel per Dante mic, in mic order.
-    pub(crate) channels: Vec<DanteInput>,
+    /// The RX channels' names, one per microphone, in their order.
+    pub(crate) channels: Vec<String>,
 }
 
 /// One RX channel as the device reports it.
@@ -57,7 +56,7 @@ pub(crate) struct ChannelFlow {
 pub(crate) type Flows = Arc<Mutex<Vec<ChannelFlow>>>;
 
 /// A running device.
-pub(crate) trait RunningLink: Send {
+pub(crate) trait RunningLink: Send + Sync {
     /// Each RX channel's latest counts, in plan order (never waits on the
     /// device: a copy of the last poll).
     fn flows(&self) -> Vec<ChannelFlow>;
@@ -78,14 +77,10 @@ pub(crate) trait DanteBackend: Send + Sync {
 /// Dante patching; a subscription made in Dante Controller / by dstack is kept
 /// in the state file).
 pub(crate) fn dlink_config(plan: &LinkPlan) -> Config {
-    let names: Vec<&str> = plan
-        .channels
-        .iter()
-        .map(|input| input.channel.as_str())
-        .collect();
+    let names: Vec<&str> = plan.channels.iter().map(String::as_str).collect();
     Config::new(plan.device.clone(), plan.state_file.clone())
         .rx(names)
-        .sample_rate(DANTE_APP_RATE_HZ)
+        .sample_rate(APP_RATE_HZ)
         .network_rate(plan.network_rate)
         .product("Presenter", "presenter-listen")
         .flow_slots(plan.channels.len().max(1))

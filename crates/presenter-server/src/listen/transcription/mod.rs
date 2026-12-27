@@ -1,16 +1,15 @@
 //! The transcription supervisor (#852 C3-7, plan Tasks 7.3–7.5, Decisions
-//! 9–11; #852 T1): ONE task decides with core `start_decision` which mics'
-//! sessions run — every published Dante handheld plus the chosen guest mic,
-//! at every service (no Kázeň layout gate since T1) — on every rows /
-//! mic-list change and on a 1 s tick. Each running session is ONE mic task
+//! 9–11; #852 T1): ONE task decides with core `start_decision` whether the
+//! microphones are transcribed — all of them or none, at every service (no
+//! Kázeň layout gate since T1) — on every change of the rows and on a 1 s
+//! tick. Each running session is ONE mic task
 //! (`mic`): the mic's frames in, the provider's events out into the
 //! transcript hub, the meter (`meter`) and the mic's spoken language (T2).
 //! A session connects only while its mic is voiced (the provider's own gate
 //! and park), so a silent handheld costs nothing; ONE daily cap counts every
 //! mic's connected time. A session the provider stopped for a person to fix
 //! (key, account, request, too many connections) stops EVERY mic until the
-//! switch, the guest mic or today's choice changes or the day ends — never a
-//! restart loop. A session that ends by itself is retried per mic after its
+//! switch or today's choice changes or the day ends — never a restart loop. A session that ends by itself is retried per mic after its
 //! own back-off. [`Transcription`] (owned by `ListenService`) holds the rows,
 //! the meter and each mic's state for `GET /listen/status`; its std mutex is
 //! never held across an `.await`. #1043: only while someone needs it (`demand`).
@@ -35,11 +34,10 @@ use futures_util::future::{join_all, select_all};
 use presenter_core::listen::ai_tips::AiTipsRow;
 use presenter_core::listen::context::{context_terms, ContextInputs};
 use presenter_core::listen::language::SpokenLanguage;
-use presenter_core::listen::mics::MicConfig;
+use presenter_core::listen::mics::Mic;
 use presenter_core::listen::transcription::{
-    cap_ms, cost_usd, start_decision, today_mode, transcribed_mics, MicTranscription, OffReason,
-    SessionOverride, StartInputs, TranscriptionSetting, TranscriptionState, TranscriptionStatus,
-    UsageRow,
+    cap_ms, cost_usd, start_decision, today_mode, MicTranscription, OffReason, SessionOverride,
+    StartInputs, TranscriptionSetting, TranscriptionState, TranscriptionStatus, UsageRow,
 };
 use tokio::sync::watch;
 use tokio::time::Instant;
@@ -52,7 +50,7 @@ use self::mic::MicTask;
 use super::asr::{AsrSessionConfig, StreamingAsr};
 use super::soniox::config::SonioxEnv;
 use super::transcript_hub::TranscriptHub;
-use super::{bind_retry_delay, ListenService};
+use super::{retry_delay, ListenService};
 
 /// The target of every transcription log line (plan Decision 16).
 pub(crate) const ASR_TARGET: &str = "presenter::listen::asr";
@@ -116,7 +114,7 @@ pub(crate) struct TranscriptionDeps {
     pub(crate) store: Arc<dyn TranscriptionStore>,
 }
 
-/// One transcribed mic's state as the status shows it.
+/// One mic's state as the status shows it.
 #[derive(Debug, Clone)]
 struct SessionView {
     mic_id: String,
@@ -135,7 +133,7 @@ struct View {
     key_configured: bool,
     model: String,
     meter: Meter,
-    /// The shown mics in `transcribed_mics` order.
+    /// The microphones, in channel order.
     sessions: Vec<SessionView>,
 }
 
@@ -312,7 +310,6 @@ struct Block {
 struct BlockKey {
     day: NaiveDate,
     enabled: bool,
-    guest: Option<String>,
     choice: u64,
 }
 
@@ -321,7 +318,6 @@ impl BlockKey {
         Self {
             day,
             enabled: rows.setting.enabled,
-            guest: rows.setting.guest_mic.clone(),
             choice: rows.choice,
         }
     }
@@ -384,9 +380,7 @@ struct Supervisor {
     last_key: Option<BlockKey>,
     last_saved: Instant,
     save_failures: u64,
-    /// The mics whose state the hub shows (one no longer shown is sent off).
-    shown: Vec<String>,
-    /// What each shown mic was known to speak today (#1031).
+    /// What each mic was known to speak today (#1031).
     languages: KnownLanguages,
     /// The guest preacher's mic the interpreter's column follows (#1031).
     guest: GuestChoice,
@@ -436,7 +430,6 @@ pub(crate) async fn supervise(listen: ListenService, deps: TranscriptionDeps) {
         view.model = deps.model.clone();
     });
     let mut rows = listen.transcription().rows.subscribe();
-    let mut mics = listen.config_receiver();
     let mut screens = listen.transcription().demand.screens.subscribe();
     let mut tick = ticker(TICK);
     let mut sup = Supervisor {
@@ -449,7 +442,6 @@ pub(crate) async fn supervise(listen: ListenService, deps: TranscriptionDeps) {
         last_key: None,
         last_saved: Instant::now(),
         save_failures: 0,
-        shown: Vec::new(),
         languages: KnownLanguages::default(),
         guest: GuestChoice::default(),
     };
@@ -459,7 +451,6 @@ pub(crate) async fn supervise(listen: ListenService, deps: TranscriptionDeps) {
             (mic, joined) = sup.join_running() => Wake::Finished(mic, joined),
             // The senders live in the service the supervisor holds: never closed.
             _ = rows.changed() => Wake::Check,
-            _ = mics.changed() => Wake::Check,
             _ = screens.changed() => Wake::Check,
             _ = tick.tick() => Wake::Check,
         };
@@ -504,14 +495,13 @@ impl Supervisor {
         let transcription = self.listen.transcription();
         let today = self.listen.today();
         let rows = transcription.rows();
-        let published = self.listen.mics();
         let screens = *transcription.demand.screens.borrow();
         let demand = demand::needed(&rows, screens, today, Instant::now());
         let decision = transcription.with_view(|view| {
             view.meter.roll(today);
             start_decision(&StartInputs {
                 setting: &rows.setting,
-                published: &published,
+                mics: !self.listen.mics().is_empty(),
                 key: self.deps.key,
                 today,
                 over: rows.over.as_ref(),
@@ -520,50 +510,28 @@ impl Supervisor {
             })
         });
         let off = decision.as_ref().err().copied();
-        let want = decision.unwrap_or_default();
-        // A mic not transcribed now keeps no language: pulpit must not rank
-        // a handheld by a speaker of an earlier service or day (#852 T2).
-        self.listen.keep_spoken_languages(&want);
+        if off.is_some() {
+            // Nothing is transcribed now: pulpit must not rank a handheld by a
+            // speaker of an earlier service or day (#852 T2).
+            self.listen.forget_spoken_languages();
+        }
         let key = BlockKey::of(&rows, today);
         self.follow_rows(&key);
-        // A block or a back-off only exists while no session of that mic runs.
-        let unwanted: Vec<String> = self
-            .running
-            .keys()
-            .filter(|mic| self.blocked.is_some() || !want.contains(mic))
-            .cloned()
-            .collect();
-        if !unwanted.is_empty() {
-            let why = match (off, self.blocked.is_some()) {
-                (Some(_), _) => "the decision is off",
-                (None, true) => "blocked",
-                (None, false) => "the mic is no longer transcribed",
+        if !self.running.is_empty() && (off.is_some() || self.blocked.is_some()) {
+            let why = if off.is_some() {
+                "the decision is off"
+            } else {
+                "blocked"
             };
-            self.stop(&unwanted, why, off).await;
+            self.stop_all(why, off).await;
             // That stop may have come back refused: its block names the rows
             // the session ran under, so rows changed since lift it at once.
             self.follow_rows(&key);
         }
-        if self.blocked.is_none() {
-            let now = Instant::now();
-            let starting: Vec<&String> = want
-                .iter()
-                .filter(|mic| {
-                    !self.running.contains_key(*mic)
-                        && !self.mic_blocks.contains_key(*mic)
-                        && !self.retries.get(*mic).is_some_and(|r| r.backing_off(now))
-                })
-                .collect();
-            if !starting.is_empty() {
-                // One read for every mic that starts now (a decision's answer
-                // waits for it, `decided_on`).
-                let inputs = read_context(self.deps.store.as_ref(), today).await;
-                for mic in starting {
-                    self.start(mic.clone(), &inputs, &published, key.clone());
-                }
-            }
+        if off.is_none() && self.blocked.is_none() {
+            self.start_missing(today, &key).await;
         }
-        self.show(&rows, off, &published, today);
+        self.show(&rows, off, today);
         let view = demand::decided(demand, off, self.blocked.as_ref().map(|b| b.reason));
         demand::publish(&self.listen.transcription().demand, view);
         self.save_usage(false).await;
@@ -574,8 +542,8 @@ impl Supervisor {
             .send_replace(rows.generation);
     }
 
-    /// The rows changed (the day, the switch, the guest mic or a new choice):
-    /// a provider block is lifted and the back-off starts over.
+    /// The rows changed (the day, the switch or a new choice): a provider block
+    /// is lifted and the back-off starts over.
     fn follow_rows(&mut self, key: &BlockKey) {
         if self.blocked.as_ref().is_some_and(|block| block.key != *key) {
             tracing::info!(target: ASR_TARGET, "the setting changed, the stopped transcription may run again");
@@ -588,22 +556,41 @@ impl Supervisor {
         }
     }
 
-    fn start(
-        &mut self,
-        mic: String,
-        inputs: &ContextInputs,
-        published: &[MicConfig],
-        key: BlockKey,
-    ) {
-        let context = context_terms(inputs);
-        let name = published
+    /// Start every mic that does not run and is neither blocked nor backing off.
+    async fn start_missing(&mut self, today: NaiveDate, key: &BlockKey) {
+        let now = Instant::now();
+        let starting: Vec<Mic> = self
+            .listen
+            .mics()
             .iter()
-            .find(|m| m.id == mic)
-            .map_or("", |m| m.name.as_str());
+            .filter(|mic| {
+                !self.running.contains_key(&mic.id)
+                    && !self.mic_blocks.contains_key(&mic.id)
+                    && !self
+                        .retries
+                        .get(&mic.id)
+                        .is_some_and(|retry| retry.backing_off(now))
+            })
+            .cloned()
+            .collect();
+        if starting.is_empty() {
+            return;
+        }
+        // One read for every mic that starts now (a decision's answer waits for
+        // it, `decided_on`).
+        let inputs = read_context(self.deps.store.as_ref(), today).await;
+        for mic in starting {
+            self.start(mic, &inputs, key.clone());
+        }
+    }
+
+    fn start(&mut self, mic: Mic, inputs: &ContextInputs, key: BlockKey) {
+        let Mic { id: mic, name, .. } = mic;
+        let context = context_terms(inputs);
         // A retry after unexpected ends logs with the same power-of-two gate.
         let retry = self.retries.get(&mic).map_or(0, |r| r.ends);
         if retry == 0 || worth_a_line(retry) {
-            tracing::info!(target: ASR_TARGET, mic = mic.as_str(), name, terms = context.terms.len(), refs = inputs.prepared_refs.len(), tips = inputs.tip_terms.len(), retry, "transcription started");
+            tracing::info!(target: ASR_TARGET, mic = mic.as_str(), name = name.as_str(), terms = context.terms.len(), refs = inputs.prepared_refs.len(), tips = inputs.tip_terms.len(), retry, "transcription started");
         }
         let frames = self.listen.subscribe_frames(&mic);
         let session = self.deps.asr.open(AsrSessionConfig {
@@ -639,13 +626,10 @@ impl Supervisor {
         let _previous = self.running.insert(mic, running);
     }
 
-    /// End these mics' sessions together: their last words go out, then they
-    /// are gone (each gets [`STOP_WAIT`], all at once).
-    async fn stop(&mut self, mics: &[String], why: &str, reason: Option<OffReason>) {
-        let mut stopping: Vec<Running> = mics
-            .iter()
-            .filter_map(|mic| self.running.remove(mic))
-            .collect();
+    /// End every session together: their last words go out, then they are gone
+    /// (each gets [`STOP_WAIT`], all at once).
+    async fn stop_all(&mut self, why: &str, reason: Option<OffReason>) {
+        let mut stopping: Vec<Running> = std::mem::take(&mut self.running).into_values().collect();
         for running in &mut stopping {
             running.task.stop();
         }
@@ -701,7 +685,7 @@ impl Supervisor {
             Ended::Unexpected => {
                 let retry = self.retries.entry(mic.to_string()).or_default();
                 retry.ends = retry.ends.saturating_add(1);
-                let wait = bind_retry_delay(retry.ends);
+                let wait = retry_delay(retry.ends);
                 retry.at = Some(Instant::now() + wait);
                 if worth_a_line(retry.ends) {
                     tracing::warn!(target: ASR_TARGET, mic, ends = retry.ends, retry_in_s = wait.as_secs(), "the transcription ended unexpectedly — retried after a pause");
@@ -712,29 +696,10 @@ impl Supervisor {
         self.save_usage(true).await;
     }
 
-    /// Set every shown mic's state for the status and send it to
-    /// `/listen/ws`: the transcribed mics, or — with none — the chosen guest
-    /// mic with the reason; a mic no longer shown is sent once as `off`.
-    fn show(
-        &mut self,
-        rows: &Rows,
-        off: Option<OffReason>,
-        published: &[MicConfig],
-        today: NaiveDate,
-    ) {
+    /// Set every mic's state for the status and send it to `/listen/ws`.
+    fn show(&mut self, rows: &Rows, off: Option<OffReason>, today: NaiveDate) {
         let transcription = self.listen.transcription();
-        let mut shown = transcribed_mics(&rows.setting, published);
-        if shown.is_empty() {
-            shown.extend(rows.setting.guest_mic.clone());
-        }
         let hub = self.listen.transcripts();
-        for old in self.shown.iter().filter(|old| !shown.contains(old)) {
-            // off, no reason: a handheld no longer published is no fault
-            hub.set_session(MicTranscription {
-                mic_id: old.clone(),
-                ..MicTranscription::default()
-            });
-        }
         let cap = cap_ms(&rows.setting, rows.over.as_ref(), today);
         let blocked = self.blocked.as_ref().map(|b| (b.reason, b.error.clone()));
         let mic_blocks: BTreeMap<&String, (OffReason, Option<String>)> = self
@@ -743,13 +708,16 @@ impl Supervisor {
             .map(|(mic, b)| (mic, (b.reason, b.error.clone())))
             .collect();
         let now = Instant::now();
-        let detected = self.listen.spoken_languages().borrow().clone();
-        let languages = self.languages.resolve(today, &shown, published, &detected);
+        let languages = self
+            .languages
+            .known(today, &self.listen.spoken_languages().borrow());
         transcription.with_view(|view| {
             let mut previous = std::mem::take(&mut view.sessions);
-            view.sessions = shown
+            view.sessions = self
+                .listen
+                .mics()
                 .iter()
-                .map(|mic| {
+                .map(|Mic { id: mic, .. }| {
                     let live = previous
                         .iter()
                         .position(|s| &s.mic_id == mic && self.running.contains_key(mic))
@@ -759,7 +727,7 @@ impl Supervisor {
                     .then_some(TranscriptionState::Reconnecting);
                     let block = blocked.as_ref().or_else(|| mic_blocks.get(mic));
                     SessionView {
-                        spoken_language: languages.get(mic).copied().flatten(),
+                        spoken_language: languages.get(mic).copied(),
                         ..shown_session(mic, live, block, off, waiting, cap)
                     }
                 })
@@ -769,12 +737,12 @@ impl Supervisor {
         // the old one is cleared, never a moment without one (#1031)
         let guest = mark_guest(transcription, &mut self.guest, today);
         let _pulpit_follows = self.listen.set_guest_mic(guest.as_deref()); // #999
-        let (first, rest): (Vec<&String>, Vec<&String>) =
-            shown.iter().partition(|mic| guest.as_ref() == Some(*mic));
+        let ids = self.listen.mics().iter().map(|mic| mic.id.as_str());
+        let (first, rest): (Vec<&str>, Vec<&str>) =
+            ids.partition(|id| guest.as_deref() == Some(id));
         for mic in first.into_iter().chain(rest) {
             transcription.publish_mic(&hub, mic);
         }
-        self.shown = shown;
     }
 
     /// Write `listen.usage` when it changed: every 60 s, or now (`force`).

@@ -1,7 +1,7 @@
 //! The recorder (#852 C1b, spec §5.5, §12): with the per-day toggle on, every
-//! configured mic's 16 kHz frames — exactly what the ASR gets — go to
+//! mic's 16 kHz frames — exactly what the ASR gets — go to
 //! `<root>/<YYYY-MM-DD>/<mic id>_<HHMMSS>.wav` (`recording_file`). A writer per
-//! mic reads the mic's frame channel and never slows its chain (12.8 s behind,
+//! mic reads the mic's frame channel and never slows the device (12.8 s behind,
 //! the oldest frames go and are counted); each batch (≤ 5 s) is written in
 //! `spawn_blocking`. A file opens with the mic's first frame and is named by the
 //! time it was heard, and is continuous audio from that time: a batch that
@@ -15,8 +15,8 @@
 //! The folder: `PRESENTER_LISTEN_RECORDINGS_DIR`, else `recordings` next to the
 //! sqlite file of `PRESENTER_DB_URL` (prod / PP `/opt/presenter/recordings`, the
 //! spec's path; dev `/opt/presenter-dev/recordings`; both inside the units'
-//! `ReadWritePaths`), else `./recordings`. One supervisor task, started with the
-//! socket task (never in validate mode); see [`supervise`].
+//! `ReadWritePaths`), else `./recordings`. One supervisor task (never in validate
+//! mode); see [`supervise`].
 
 use presenter_kit::worth_a_line;
 use std::collections::{hash_map::Entry, HashMap};
@@ -25,15 +25,15 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use chrono::{NaiveDate, NaiveDateTime, TimeDelta};
-use presenter_core::listen::mics::MicConfig;
 use presenter_core::listen::recorder::RECORDING_RETENTION_DAYS;
 use tokio::sync::broadcast::error::{RecvError, TryRecvError};
 use tokio::sync::{broadcast, oneshot, watch};
 use tokio::task::JoinHandle;
 use tracing::{info, warn};
 
+use super::frames::MicFrame;
 use super::recording_file::{prune_recordings, PruneReport, RecordError, RecordingFile};
-use super::{ListenService, MicFrame};
+use super::ListenService;
 use crate::config::Shared;
 use crate::state::stream_assets::dir_next_to_db;
 use presenter_kit::ticker_after;
@@ -180,8 +180,7 @@ impl Writer {
     /// itself (a failed write, its day over) and is collected; its day is not
     /// `today` — checked BEFORE the toggle, which still names yesterday at
     /// midnight and would make the mic look switched off, so a writer left open
-    /// without frames ends as "the day ended"; or its mic is no longer wanted
-    /// (the toggle is off or the mic was removed).
+    /// without frames ends as "the day ended"; or the toggle is off.
     fn ending(&self, wanted: bool, today: NaiveDate) -> Option<Ended> {
         if self.task.is_finished() {
             Some(Ended::Stopped)
@@ -210,7 +209,7 @@ struct Writers {
 }
 
 impl Writers {
-    /// One writer per configured mic while recording `day`, none otherwise; a
+    /// One writer per mic while recording `day`, none otherwise; a
     /// writer of another day is ended, one that ended by itself (its day over, a
     /// failed write) is replaced — a failed one only after its back-off.
     async fn reconcile(
@@ -218,16 +217,13 @@ impl Writers {
         service: &ListenService,
         env: &RecorderEnv,
         day: Option<NaiveDate>,
-        mics: &[MicConfig],
     ) {
-        let configured: Vec<&str> = mics.iter().map(|mic| mic.id.as_str()).collect();
-        let wanted: &[&str] = if day.is_some() { &configured } else { &[] };
         let now = env.now();
         let ended: Vec<(String, Ended)> = self
             .running
             .iter()
             .filter_map(|(id, writer)| {
-                let ending = writer.ending(wanted.contains(&id.as_str()), now.date());
+                let ending = writer.ending(day.is_some(), now.date());
                 ending.map(|why| (id.clone(), why))
             })
             .collect();
@@ -236,15 +232,14 @@ impl Writers {
                 writer.stop(why).await;
             }
         }
-        service.with_health(|health| health.recorder.retain(&configured));
         let Some(day) = day else {
             service.with_health(|health| health.recorder.all_stopped());
             return;
         };
-        for id in wanted {
-            if let Entry::Vacant(slot) = self.running.entry((*id).to_string()) {
-                if !backing_off(service, id, now) {
-                    slot.insert(Writer::start(service, id, day, &env.root));
+        for mic in service.mics() {
+            if let Entry::Vacant(slot) = self.running.entry(mic.id.clone()) {
+                if !backing_off(service, &mic.id, now) {
+                    slot.insert(Writer::start(service, &mic.id, day, &env.root));
                 }
             }
         }
@@ -284,10 +279,9 @@ fn recording_day(
 
 /// The supervisor: two independent gates. Retention runs once per local date,
 /// the first pass [`FIRST_PASS_DELAY`] after the start; the writers follow the
-/// mic list, the toggle and the date AT ONCE after the start (a same-day restart
+/// toggle and the date AT ONCE after the start (a same-day restart
 /// records on without that delay), on every change and every minute.
 pub(super) async fn supervise(service: ListenService) {
-    let mut config = service.config_receiver();
     let mut toggle = service.recorder_receiver();
     let mut writers = Writers::default();
     let mut pruned_on: Option<NaiveDate> = None;
@@ -296,15 +290,13 @@ pub(super) async fn supervise(service: ListenService) {
     loop {
         let env = service.recorder_env();
         let day = recording_day(&service, &mut toggle, env.now().date());
-        let mics = Arc::clone(&config.borrow_and_update());
-        writers.reconcile(&service, &env, day, &mics).await;
+        writers.reconcile(&service, &env, day).await;
         let gone = tokio::select! {
             _ = reconcile.tick() => false,
             _ = retention.tick() => {
                 prune_if_new_day(&service.recorder_env(), &mut pruned_on).await;
                 false
             }
-            changed = config.changed() => changed.is_err(),
             changed = toggle.changed() => changed.is_err(),
         };
         if gone {
@@ -346,7 +338,7 @@ enum Ended {
 impl Ended {
     fn as_str(self) -> &'static str {
         match self {
-            Self::Stopped => "switched off or the mic was removed",
+            Self::Stopped => "switched off",
             Self::Gap => "a gap in the audio",
             Self::DayOver => "the day ended",
             Self::Failed => "a write failed",

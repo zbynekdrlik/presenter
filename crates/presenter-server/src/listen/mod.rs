@@ -1,41 +1,34 @@
-//! Sermon listening, the audio ingest (#852 C1a, spec §5): ONE UDP socket
-//! receives the VBAN microphones (`vban_rx`); `GET /listen/status` reads
-//! `health`. [`ListenService`] (in `AppState`) holds the current `listen.mics`
-//! (a `watch`), the health (a std mutex, never held across an `.await`), the
-//! start-once flag and the save lock. Started from `spawn_background_tasks`
-//! only, so validate mode never binds. Each mic has a chain (counter rule →
-//! 16 kHz → level, `mic_chain`) that hands its frames to the mic's frame
-//! channel (#852 C1b): one `broadcast` per mic id that never makes the chain
-//! wait, read by the recorder (C1b) and later the ASR (C3). The recorder
-//! (`recorder`, `recording_file`) has its own supervisor task, started with the
-//! socket task: it keeps one writer per configured mic while the per-day toggle
-//! names today and deletes day folders older than 30 days once per local date.
-//! The four fixed Dante mics (#852, #933, `dante`) arrive through Presenter's
-//! own in-process Dante device (dstack's `dlink`) and feed the same chain:
-//! the mic list every consumer reads ([`ListenService::mics`]) is the saved
-//! VBAN list followed by those four, whenever the box names a Dante interface.
-//! The virtual mic `pulpit` ([`pulpit`], #852 28.11) forwards ONE of them at a
-//! time (the voiced handheld) on its own chunk / frame channels; it is a
-//! source ([`ListenService::has_source`]) but not in the mic list.
-//! The guest's transcript (#852 C3-6) lives in the [`transcript_hub`] the
-//! service owns; `GET /listen/ws` serves it. The guest's transcription
-//! (#852 C3-7, [`transcription`]): one supervisor decides whether the guest
-//! mic's Soniox session runs; its rows, meter and state live in the service.
-//! The transcript's 7-day store (#852 C3-persist, [`transcript_store`]): one
-//! writer fed by the hub, seeded into the hub at startup.
-//! The live check of both cloud providers (#852 C7a, [`providers`]) opens its
-//! own short connections, only when a deploy asks for it.
+//! Listening to the microphones. Their sound arrives through Presenter's own
+//! Dante device ([`dante`]: four fixed channels, core `fixed_mics`) and leaves as
+//! 20 ms chunks and 100 ms frames ([`frames`]) on one channel per microphone that
+//! never makes the device wait. [`ListenService`] (in `AppState`) holds what
+//! every reader shares: those channels, the health behind `GET /listen/status`
+//! ([`health`], a std mutex never held across an `.await`), the switches' current
+//! values and the transcript.
+//!
+//! The readers, each a task of its own started by [`ListenService::start`] (never
+//! in validate mode):
+//! - [`pulpit`]: a virtual microphone that forwards ONE voiced microphone at a
+//!   time on channels of its own (#852 28.11); a source
+//!   ([`ListenService::has_source`]) that is not in the list;
+//! - [`recorder`]: while the per-day switch names today, a WAV per microphone;
+//! - [`minute_summary`]: a line per microphone and minute for the journal;
+//! - [`transcription`]: the Soniox sessions, one per microphone. The transcript
+//!   lives in [`transcript_hub`] (served by `GET /listen/ws`) and 7 days in
+//!   [`transcript_store`].
+//!
+//! The guests' live translation is [`translate`]; [`providers`] checks both cloud
+//! services on short connections of its own when a deploy asks for it.
 
 mod asr;
-mod dante;
+pub(crate) mod dante;
+pub(crate) mod frames;
 pub(crate) mod health;
-mod mic_chain;
 mod minute_summary;
 pub(crate) mod providers;
 mod pulpit;
 pub(crate) mod recorder;
 mod recording_file;
-mod resample;
 mod soniox;
 #[cfg(test)]
 mod tests;
@@ -43,25 +36,23 @@ pub(crate) mod transcript_hub;
 pub(crate) mod transcript_store;
 pub(crate) mod transcription;
 pub(crate) mod translate;
-mod vban_rx;
 
 use presenter_kit::retry_pause;
 use std::collections::{BTreeMap, HashMap};
-use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use chrono::NaiveDate;
-use presenter_core::audio::vban::VBAN_DEFAULT_PORT;
 use presenter_core::listen::language::SpokenLanguage;
-use presenter_core::listen::mics::{fixed_dante_mics, MicConfig, PULPIT_MIC_ID};
+use presenter_core::listen::mics::{fixed_mics, Mic, PULPIT_MIC_ID};
 use presenter_core::listen::recorder::RecorderSetting;
 use presenter_core::listen::status::ListenStatus;
 use tokio::sync::{broadcast, watch};
 use tokio::time::Instant;
 
 use self::dante::DanteEnv;
+use self::frames::{Cut, MicChunk, MicFrame};
 use self::health::ListenHealth;
 use self::providers::ProviderChecks;
 use self::recorder::RecorderEnv;
@@ -74,27 +65,15 @@ use self::translate::GuestTranslate;
 use crate::config::Shared;
 use presenter_kit::Env;
 
-/// The target of every receiver log line (spec §14 `presenter::listen::mic`).
+/// The target of every line about the microphones (spec §14).
 pub(crate) const MIC_TARGET: &str = "presenter::listen::mic";
-/// Overrides where the VBAN socket binds (tests / E2E: `127.0.0.1:0`).
-const VBAN_ADDR_ENV: &str = "PRESENTER_LISTEN_VBAN_ADDR";
-/// Every interface, the VBAN default port (spec §5.1).
-pub(crate) const DEFAULT_VBAN_ADDR: SocketAddr =
-    SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), VBAN_DEFAULT_PORT);
-/// A mic whose last packet is this old has no audio ("žiadny zvuk" within 3 s, C-S1).
+/// A microphone not heard for this long has no audio ("žiadny zvuk" within 3 s, C-S1).
 pub(crate) const NO_AUDIO_AFTER: Duration = Duration::from_secs(3);
-const BIND_RETRY_CAP: Duration = Duration::from_secs(60);
-/// One 100 ms frame of a mic: 1600 samples of 16 kHz mono s16 — exactly what
-/// the ASR gets (spec §5.4). Shared: every consumer reads the same buffer.
-pub(crate) type MicFrame = Arc<[i16]>;
-/// A consumer that falls this many frames (12.8 s) behind loses the oldest ones
-/// and is told how many (`RecvError::Lagged`): no consumer can slow a chain.
+const RETRY_CAP: Duration = Duration::from_secs(60);
+/// A reader that falls this many frames (12.8 s) behind loses the oldest ones
+/// and is told how many (`RecvError::Lagged`): no reader can slow the device.
 /// tokio rounds a broadcast capacity up to a power of two, so this is one.
 pub(crate) const FRAME_CHANNEL_CAPACITY: usize = 128;
-/// One 20 ms chunk of a mic: 320 samples of 16 kHz mono s16, the same stream
-/// as its frames, sent the moment it is complete (#999 L6e: the guests'
-/// translation sends these, so an onset never waits for a 100 ms frame).
-pub(crate) type MicChunk = Arc<[i16]>;
 /// The chunk channel's capacity: 512 chunks (10.24 s, a power of two).
 pub(crate) const CHUNK_CHANNEL_CAPACITY: usize = 512;
 
@@ -105,23 +84,22 @@ pub(crate) struct ListenService {
 }
 
 struct Inner {
-    /// The published mic list: [`Mics::published`].
-    config: watch::Sender<Arc<Vec<MicConfig>>>,
-    /// Its two sources, changed together under this lock.
-    sources: Mutex<Mics>,
+    /// The microphones of this box: the fixed four, or none without a Dante
+    /// interface.
+    mics: Vec<Mic>,
     health: Mutex<ListenHealth>,
     started: AtomicBool,
     save_lock: tokio::sync::Mutex<()>,
-    /// One frame channel per mic id, kept for the life of the process: every
-    /// chain of a mic (a save that changes its stream starts a new one) sends
-    /// into the same channel, so a consumer never re-subscribes (#852 C1b).
+    /// One frame channel per mic id, kept for the life of the process.
     frames: Mutex<HashMap<String, broadcast::Sender<MicFrame>>>,
     /// The same per mic for the 20 ms chunks (#999 L6e), kept the same way.
     chunks: Mutex<HashMap<String, broadcast::Sender<MicChunk>>>,
     /// Where the recorder writes and what time it is (#852 C1b).
     recorder_env: Mutex<RecorderEnv>,
-    vban_addr: SocketAddr,
     dante: DanteEnv,
+    /// What the test device plays instead of a Dante network.
+    #[cfg(any(test, feature = "test-helpers"))]
+    player: dante::played::Player,
     /// The day the recorder records (`listen.recorder`); `None` = off.
     recorder: watch::Sender<Option<NaiveDate>>,
     /// The day the supervisor switched the recorder off because it lay after
@@ -147,26 +125,8 @@ struct Inner {
     guest_mic: watch::Sender<Option<String>>,
 }
 
-/// Where the published mic list comes from (#933).
-#[derive(Default)]
-struct Mics {
-    /// The saved list (`listen.mics`): VBAN mics only.
-    saved: Vec<MicConfig>,
-    /// The fixed Dante mics; empty on a box without a Dante interface.
-    dante: Vec<MicConfig>,
-}
-
-impl Mics {
-    /// The saved mics, then the fixed Dante mics.
-    fn published(&self) -> Vec<MicConfig> {
-        self.saved.iter().chain(&self.dante).cloned().collect()
-    }
-}
-
 /// The settings of the listening.
 pub(crate) struct ListenConfig {
-    /// Where the VBAN socket binds.
-    pub(crate) vban_addr: SocketAddr,
     pub(crate) soniox: SonioxEnv,
     pub(crate) guest: GeminiEnv,
     pub(crate) recorder: RecorderEnv,
@@ -176,7 +136,6 @@ pub(crate) struct ListenConfig {
 impl ListenConfig {
     pub(crate) fn read(env: &Env, shared: &Shared) -> Self {
         Self {
-            vban_addr: env.parsed(VBAN_ADDR_ENV).unwrap_or(DEFAULT_VBAN_ADDR),
             soniox: SonioxEnv::read(env, shared),
             guest: GeminiEnv::read(env, shared),
             recorder: RecorderEnv::read(env, shared),
@@ -186,13 +145,25 @@ impl ListenConfig {
 }
 
 impl ListenService {
+    /// A box without microphones.
     #[cfg(test)]
     pub(crate) fn for_tests() -> Self {
         Self::new(&crate::config::ServerConfig::for_tests("sqlite::memory:").listen)
     }
 
+    /// A box with the four microphones on the test device.
+    #[cfg(test)]
+    pub(crate) fn with_mics() -> Self {
+        let config = crate::config::ServerConfig::for_tests("sqlite::memory:").with_mics();
+        Self::new(&config.listen)
+    }
+
     pub(crate) fn new(settings: &ListenConfig) -> Self {
-        let (config, _) = watch::channel(Arc::new(Vec::new()));
+        let mics = if settings.dante.interface.is_some() {
+            fixed_mics()
+        } else {
+            Vec::new()
+        };
         let (recorder, _) = watch::channel(None);
         let (recorder_cleared, _) = watch::channel(None);
         let (spoken, _) = watch::channel(BTreeMap::new());
@@ -203,16 +174,16 @@ impl ListenService {
         let providers = ProviderChecks::production(soniox.clone(), guest.env().clone());
         Self {
             inner: Arc::new(Inner {
-                config,
-                sources: Mutex::new(Mics::default()),
-                health: Mutex::new(ListenHealth::default()),
+                health: Mutex::new(ListenHealth::new(&mics)),
+                mics,
                 started: AtomicBool::new(false),
                 save_lock: tokio::sync::Mutex::new(()),
                 frames: Mutex::new(HashMap::new()),
                 chunks: Mutex::new(HashMap::new()),
                 recorder_env: Mutex::new(settings.recorder.clone()),
-                vban_addr: settings.vban_addr,
                 dante: settings.dante.clone(),
+                #[cfg(any(test, feature = "test-helpers"))]
+                player: dante::played::Player::default(),
                 recorder,
                 recorder_cleared,
                 transcripts: TranscriptHub::new(),
@@ -227,51 +198,16 @@ impl ListenService {
         }
     }
 
-    /// The mics the receivers use now: the saved ones, then the fixed Dante
-    /// mics (#933).
-    pub(crate) fn mics(&self) -> Arc<Vec<MicConfig>> {
-        Arc::clone(&self.inner.config.borrow())
+    /// The microphones of this box, in channel order.
+    pub(crate) fn mics(&self) -> &[Mic] {
+        &self.inner.mics
     }
 
-    /// Hand a validated (VBAN) list to the receivers; they update their mics
-    /// at once. A Dante mic in it is never taken: the Dante mics are fixed.
-    pub(crate) fn apply(&self, mics: Vec<MicConfig>) {
-        self.change_mics(|sources| {
-            sources.saved = mics.into_iter().filter(|mic| !mic.is_dante()).collect();
-        });
-    }
-
-    /// Publish the four fixed Dante mics (`true`: the box names a Dante
-    /// interface) or none (#933: independent of the saved list).
-    pub(crate) fn set_dante_mics(&self, on: bool) {
-        self.change_mics(|sources| {
-            sources.dante = if on { fixed_dante_mics() } else { Vec::new() };
-        });
-    }
-
-    /// Change a source and publish the list, both under the sources' lock, so
-    /// two changes can never publish out of order.
-    fn change_mics(&self, change: impl FnOnce(&mut Mics)) {
-        let mut sources = self
-            .inner
-            .sources
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        change(&mut sources);
-        let _previous = self
-            .inner
-            .config
-            .send_replace(Arc::new(sources.published()));
-    }
-
-    /// Whether a consumer can read `mic_id`'s audio here: a published mic, or
-    /// `pulpit` while a Dante mic is published (#852 28.11).
+    /// Whether `mic_id`'s sound can be read here: one of the microphones, or
+    /// `pulpit` on a box that has them (#852 28.11).
     pub(crate) fn has_source(&self, mic_id: &str) -> bool {
         let mics = self.mics();
-        if mic_id == PULPIT_MIC_ID {
-            return mics.iter().any(MicConfig::is_dante);
-        }
-        mics.iter().any(|mic| mic.id == mic_id)
+        (mic_id == PULPIT_MIC_ID && !mics.is_empty()) || mics.iter().any(|mic| mic.id == mic_id)
     }
 
     /// The transcript hub (#852 C3-6): the same hub on every call.
@@ -318,7 +254,7 @@ impl ListenService {
     }
 
     /// A mic's spoken language as its transcript shows it (#852 T2; the
-    /// supervisor forgets it, [`Self::keep_spoken_languages`]). `true` when
+    /// supervisor forgets it, [`Self::forget_spoken_languages`]). `true` when
     /// it changed.
     pub(crate) fn set_spoken_language(&self, mic_id: &str, language: SpokenLanguage) -> bool {
         self.inner.spoken.send_if_modified(|spoken| {
@@ -326,12 +262,12 @@ impl ListenService {
         })
     }
 
-    /// Forget the language of every mic not in `mics` (not transcribed now).
-    pub(crate) fn keep_spoken_languages(&self, mics: &[String]) {
+    /// Forget every mic's language (nothing is transcribed now).
+    pub(crate) fn forget_spoken_languages(&self) {
         self.inner.spoken.send_if_modified(|spoken| {
-            let before = spoken.len();
-            spoken.retain(|mic, _| mics.contains(mic));
-            spoken.len() != before
+            let known = !spoken.is_empty();
+            spoken.clear();
+            known
         });
     }
 
@@ -413,8 +349,7 @@ impl ListenService {
     /// `GET /listen/status`, ages measured now; the recorder records while its
     /// day is today.
     pub(crate) fn status(&self) -> ListenStatus {
-        let mics = self.mics();
-        let mut status = self.with_health(|health| health.snapshot(&mics, Instant::now()));
+        let mut status = self.with_health(|health| health.snapshot(self.mics(), Instant::now()));
         let env = self.recorder_env();
         let enabled_for = *self.inner.recorder.borrow();
         status.recorder.enabled = RecorderSetting { enabled_for }.records_on(env.now().date());
@@ -424,24 +359,15 @@ impl ListenService {
         status
     }
 
-    /// Where the VBAN socket binds: `PRESENTER_LISTEN_VBAN_ADDR`, else 0.0.0.0:6980.
-    pub(crate) fn vban_addr(&self) -> SocketAddr {
-        self.inner.vban_addr
-    }
-
-    /// Start the socket task, the Dante device's supervisor (#933: the device
-    /// with its four fixed channels whenever the box names a Dante interface),
-    /// the `pulpit` selector and the recorder's supervisor once; `false` when they were already
-    /// started.
-    pub(crate) fn start(&self, bind: SocketAddr) -> bool {
+    /// Start the device and its readers once (see the module); `false` when they
+    /// were already started.
+    pub(crate) fn start(&self) -> bool {
         if self.inner.started.swap(true, Ordering::SeqCst) {
             return false;
         }
-        self.with_health(|health| health.socket.bind_addr = Some(bind));
-        tokio::spawn(vban_rx::supervise(self.clone(), bind));
         tokio::spawn(dante::supervise(
             self.clone(),
-            Arc::new(dante::DlinkBackend),
+            self.dante_backend(),
             self.inner.dante.clone(),
         ));
         tokio::spawn(pulpit::supervise(self.clone()));
@@ -450,8 +376,34 @@ impl ListenService {
         true
     }
 
-    /// Serializes `listen.mics` writers AND the startup read, so the stored and
-    /// the applied list always agree.
+    /// dstack's `dlink`; in a test build also the device that plays what a test
+    /// hands it, on an interface of that name.
+    fn dante_backend(&self) -> Arc<dyn dante::DanteBackend> {
+        #[cfg(any(test, feature = "test-helpers"))]
+        if self.inner.dante.interface.as_deref() == Some(dante::played::INTERFACE) {
+            return Arc::new(self.inner.player.clone());
+        }
+        Arc::new(dante::DlinkBackend)
+    }
+
+    /// Play `sound` (16 kHz) into `mic_id`'s channel of the test device, round and
+    /// round in place of what it played; an empty one stops it. `false` = no such
+    /// mic, or the test device does not run.
+    #[cfg(any(test, feature = "test-helpers"))]
+    pub(crate) fn play(&self, mic_id: &str, sound: Vec<f64>) -> bool {
+        let channel = self.mics().iter().position(|mic| mic.id == mic_id);
+        channel.is_some_and(|channel| self.inner.player.play(channel, sound))
+    }
+
+    /// `cut` of `mic_id` to its readers: the chunks before the frame they
+    /// complete, a fixed order for every piece. Never waits.
+    fn send_on(&self, mic_id: &str, cut: Cut) {
+        send_all(&self.chunk_sender(mic_id), cut.chunks);
+        send_all(&self.frame_sender(mic_id), cut.frames);
+    }
+
+    /// Serializes the writers of the stored switches AND the startup read, so a
+    /// stored and an applied value always agree.
     pub(crate) async fn save_guard(&self) -> tokio::sync::MutexGuard<'_, ()> {
         self.inner.save_lock.lock().await
     }
@@ -463,10 +415,6 @@ impl ListenService {
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
         f(&mut health)
-    }
-
-    fn config_receiver(&self) -> watch::Receiver<Arc<Vec<MicConfig>>> {
-        self.inner.config.subscribe()
     }
 
     /// The mic's frame channel, created on first use.
@@ -482,7 +430,7 @@ impl ListenService {
             .clone()
     }
 
-    /// A consumer's receiver of the mic's frames (the recorder; C3: the ASR).
+    /// A reader's receiver of the mic's frames.
     fn subscribe_frames(&self, mic_id: &str) -> broadcast::Receiver<MicFrame> {
         self.frame_sender(mic_id).subscribe()
     }
@@ -500,7 +448,7 @@ impl ListenService {
             .clone()
     }
 
-    /// A consumer's receiver of the mic's 20 ms chunks (the guests' translation).
+    /// A reader's receiver of the mic's chunks.
     fn subscribe_chunks(&self, mic_id: &str) -> broadcast::Receiver<MicChunk> {
         self.chunk_sender(mic_id).subscribe()
     }
@@ -546,7 +494,18 @@ impl ListenService {
     }
 }
 
+/// To every reader of one channel; `broadcast` overwrites the oldest piece a slow
+/// one has not read yet.
+fn send_all(out: &broadcast::Sender<Arc<[i16]>>, pieces: Vec<Arc<[i16]>>) {
+    if out.receiver_count() == 0 {
+        return;
+    }
+    for piece in pieces {
+        let _readers = out.send(piece);
+    }
+}
+
 /// The pause after the `failures`-th failure in a row: 1, 2, 4 … s, at most 60 s.
-pub(crate) fn bind_retry_delay(failures: u32) -> Duration {
-    retry_pause(Duration::from_secs(1), failures, BIND_RETRY_CAP)
+pub(crate) fn retry_delay(failures: u32) -> Duration {
+    retry_pause(Duration::from_secs(1), failures, RETRY_CAP)
 }

@@ -18,15 +18,18 @@ use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
 type Client = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
 /// A served router whose guest translation talks to `fake` (key set or not)
-/// and whose box publishes the Dante mics (`source` = true).
+/// and whose box has the Dante mics (`source` = true).
 async fn serve(
     fake: &std::sync::Arc<FakeGemini>,
     key: Option<&str>,
     source: bool,
 ) -> (SocketAddr, AppState) {
-    let state = AppState::in_memory().await.unwrap();
+    let state = if source {
+        AppState::in_memory_with_mics().await.unwrap()
+    } else {
+        AppState::in_memory().await.unwrap()
+    };
     state.set_guest_translate(guest(fake, key, DayMeter::default()));
-    state.listen_service().set_dante_mics(source);
     let app = build_router(state.clone());
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
@@ -69,7 +72,7 @@ async fn next_text(client: &mut Client) -> GuestWsMessage {
 }
 
 /// A voiced 20 ms chunk, what the mic chain hands the session (#999 L6e).
-fn voiced_chunk() -> crate::listen::MicChunk {
+fn voiced_chunk() -> crate::listen::frames::MicChunk {
     (0..320)
         .map(|i| if i % 20 < 10 { 8_000 } else { -8_000 })
         .collect::<Vec<i16>>()
@@ -338,7 +341,7 @@ async fn the_guest_listener_serves_only_the_guest_surface() {
         "/ui/settings",
         "/settings",
         "/listen/status",
-        "/listen/mics",
+        "/listen/recorder",
         "/listen/guest/qr",
         "/ui/guest-qr",
         "/bible/presentations",
@@ -363,11 +366,11 @@ async fn the_guest_listener_serves_only_the_guest_surface() {
         StatusCode::NOT_FOUND
     );
     // a write is never answered either (only GET routes exist)
-    let post = axum::http::Request::post("/listen/mics")
-        .body(axum::body::Body::from("[]"))
+    let put = axum::http::Request::put("/listen/recorder")
+        .body(axum::body::Body::from("{}"))
         .unwrap();
     assert_ne!(
-        app.clone().oneshot(post).await.unwrap().status(),
+        app.clone().oneshot(put).await.unwrap().status(),
         StatusCode::OK
     );
     // the guest router's own path parameter (never a 500)
@@ -418,9 +421,8 @@ async fn the_main_port_never_serves_the_guest_page() {
 #[tokio::test]
 async fn the_guest_listener_streams_over_a_real_socket() {
     let fake = FakeGemini::new(vec![]);
-    let state = AppState::in_memory().await.unwrap();
+    let state = AppState::in_memory_with_mics().await.unwrap();
     state.set_guest_translate(guest(&fake, Some("test-key-not-real"), DayMeter::default()));
-    state.listen_service().set_dante_mics(true);
     let app = crate::router::build_guest_router(state);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();

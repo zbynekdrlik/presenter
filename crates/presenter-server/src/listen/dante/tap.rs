@@ -4,15 +4,14 @@
 //! device clock). It must not lock, allocate, make syscalls or log (dstack
 //! I7), so each RX channel goes into its own wait-free `rtrb` ring; a full
 //! ring drops the samples that do not fit and counts them (an atomic). The
-//! tokio side ([`TapOutputs::drain`]) takes whatever a ring holds and turns it
-//! into one `mic_chain::Block` for the mic's chain.
+//! tokio side ([`TapOutputs::drain`]) takes whatever a ring holds.
 //!
 //! Lost audio: dstack's pump calls `discontinuity` whenever it skipped blocks
 //! or started its schedule again (dlink's `Rated` passes it on), so that call
 //! is the loss signal and is counted as a resync. Between two such calls the
 //! media time runs on contiguously; a jump it shows anyway (a pump that did
-//! not signal it) is handled by VBAN's counter rule (spec §5.3): up to 1 s is
-//! written as silence, more is a resync.
+//! not signal it) is judged by [`continuity`] (spec §5.3): up to 1 s is written
+//! as silence, more is a resync.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
@@ -20,11 +19,11 @@ use std::sync::Arc;
 use dlink::{Block as DanteBlock, Process};
 use rtrb::{Consumer, Producer, RingBuffer};
 
-use super::DANTE_APP_RATE_HZ;
+use super::APP_RATE_HZ;
 
 /// One second of 16 kHz per channel: the drain runs every 20 ms, so a ring
 /// fills only when the tokio side stalls for a whole second.
-pub(crate) const RING_SAMPLES: usize = DANTE_APP_RATE_HZ as usize;
+pub(crate) const RING_SAMPLES: usize = APP_RATE_HZ as usize;
 
 /// What the media thread counted; the tokio side reads and logs it.
 #[derive(Debug, Default)]
@@ -111,7 +110,7 @@ impl Process for Tap {
     fn process(&mut self, block: &mut DanteBlock<'_>) {
         let frames = block.frames();
         let start = block.start();
-        let silence = match continuity(self.next_start, start, DANTE_APP_RATE_HZ) {
+        let silence = match continuity(self.next_start, start, APP_RATE_HZ) {
             Continuity::InOrder => 0,
             Continuity::Gap(skipped) => {
                 self.counters.gaps.fetch_add(1, Ordering::Relaxed);

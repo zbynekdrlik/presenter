@@ -4,14 +4,13 @@
 //! the daily cap and the cost (plan Decisions 9–11).
 //!
 //! #852 T1 (ROZHODNUTÉ 28.11.2026, option b): the transcript runs at EVERY
-//! service on EACH handheld ([`transcribed_mics`]: every published Dante mic,
-//! plus the chosen guest mic), one session per mic, each connected only while
+//! service on EACH microphone, one session per mic, each connected only while
 //! its mic is voiced (the session's own gate / park) — no Kázeň layout gate
 //! any more; the switch, today's choice and ONE daily cap over all mics stay
 //! the cost guard.
 //!
 //! Rows (absent = the default, so a box nobody set up runs nothing):
-//! `listen.transcription` `{enabled, guestMic, dailyCapMinutes}` (the paid
+//! `listen.transcription` `{enabled, dailyCapMinutes}` (the paid
 //! switch, off by default); `listen.session` `{day, mode, extraMinutes}`
 //! (today's choice, it overrides the automatic mode for the rest of the
 //! day); `listen.usage` `{day, mics}` (today's metered time, so the cap
@@ -25,7 +24,6 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::listen::language::SpokenLanguage;
-use crate::listen::mics::MicConfig;
 
 /// The `app_settings` key of [`TranscriptionSetting`].
 pub const TRANSCRIPTION_KEY: &str = "listen.transcription";
@@ -73,10 +71,8 @@ pub enum TranscriptionState {
 pub enum OffReason {
     /// The paid switch is off.
     Disabled,
-    /// No handheld (Dante) mic is published and no guest mic is chosen.
-    NoGuestMic,
-    /// The chosen guest mic is not in the published list.
-    GuestMicMissing,
+    /// The box has no microphones: it names no Dante interface.
+    NoMics,
     /// No Soniox key on this box.
     NoKey,
     /// Today's cap of connected minutes is reached.
@@ -114,9 +110,9 @@ pub struct MicTranscription {
     pub latency_last_ms: Option<u32>,
     pub latency_p50_ms: Option<u32>,
     pub latency_p90_ms: Option<u32>,
-    /// The mic's spoken language (#1031): its transcript's, else its
-    /// configured one; `None` = not known yet. The interpreter's column shows
-    /// only a foreign mic's text. Absent from an older server.
+    /// The mic's spoken language (#1031), from its transcript; `None` = not
+    /// known yet. The interpreter's column shows only a foreign mic's text.
+    /// Absent from an older server.
     #[serde(default)]
     pub spoken_language: Option<SpokenLanguage>,
     /// The interpreter's column follows this mic: the guest preacher's,
@@ -131,8 +127,7 @@ impl OffReason {
     pub fn slovak(&self) -> &'static str {
         match self {
             Self::Disabled => "Prepis je vypnutý",
-            Self::NoGuestMic => "Nie je žiadny ručný mikrofón ani mikrofón hosťa",
-            Self::GuestMicMissing => "Mikrofón hosťa nie je v zozname mikrofónov",
+            Self::NoMics => "Tento počítač nemá žiadne mikrofóny",
             Self::NoKey => "Chýba kľúč služby prepisu (Soniox)",
             Self::CapReached => "Denný limit prepisu dosiahnutý",
             Self::OverrideOff => "Prepis je dnes zastavený",
@@ -147,15 +142,12 @@ impl OffReason {
     }
 }
 
-/// The stored `listen.transcription` row; absent = off, no guest mic, 240 min.
+/// The stored `listen.transcription` row; absent = off, 240 min.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct TranscriptionSetting {
     /// The paid switch.
     pub enabled: bool,
-    /// A mic transcribed besides the handhelds (any published mic, e.g. a
-    /// VBAN guest mic; a Dante one is transcribed anyway).
-    pub guest_mic: Option<String>,
     pub daily_cap_minutes: u32,
 }
 
@@ -163,7 +155,6 @@ impl Default for TranscriptionSetting {
     fn default() -> Self {
         Self {
             enabled: false,
-            guest_mic: None,
             daily_cap_minutes: DEFAULT_DAILY_CAP_MINUTES,
         }
     }
@@ -229,53 +220,30 @@ pub struct TranscriptionStatus {
 #[derive(Debug, Clone, Copy)]
 pub struct StartInputs<'a> {
     pub setting: &'a TranscriptionSetting,
-    /// The published mic list (saved VBAN mics and the fixed Dante mics).
-    pub published: &'a [MicConfig],
+    /// The box has microphones.
+    pub mics: bool,
     /// A provider key exists.
     pub key: bool,
     pub today: NaiveDate,
     pub over: Option<&'a SessionOverride>,
-    /// Every transcribed mic's connected time today (ONE cap for all).
+    /// Every mic's connected time today (ONE cap for all).
     pub connected_ms_today: u64,
     /// Someone needs the transcript now (#1043): an interpreter screen is
     /// open or an operator has AI tips on today.
     pub needed: bool,
 }
 
-/// The mics a session runs for (#852 T1): every published Dante mic in
-/// channel order, then the chosen guest mic when it is published and not one
-/// of them.
-pub fn transcribed_mics(setting: &TranscriptionSetting, published: &[MicConfig]) -> Vec<String> {
-    let mut mics: Vec<String> = published
-        .iter()
-        .filter(|mic| mic.is_dante())
-        .map(|mic| mic.id.clone())
-        .collect();
-    if let Some(guest) = setting.guest_mic.as_deref() {
-        if !mics.iter().any(|id| id == guest) && published.iter().any(|mic| mic.id == guest) {
-            mics.push(guest.to_string());
-        }
-    }
-    mics
-}
-
-/// Whether the sessions run, and for which mics. Checked in this order (plan
-/// Decision 9, #852 T1): the switch, a mic to transcribe (none: the chosen
-/// guest mic is missing, or none is chosen), a key, today's cap over all
-/// mics, today's choice (`off` stops; `on` and `auto` run — each session
-/// connects only while its mic is voiced), and last whether anybody needs
-/// the transcript (#1043: `on` also needs it — it only means "past the cap").
-pub fn start_decision(i: &StartInputs) -> Result<Vec<String>, OffReason> {
+/// Whether the sessions run. Checked in this order (plan Decision 9, #852 T1):
+/// the switch, microphones, a key, today's cap over all mics, today's choice
+/// (`off` stops; `on` and `auto` run — each session connects only while its mic
+/// is voiced), and last whether anybody needs the transcript (#1043: `on` also
+/// needs it — it only means "past the cap").
+pub fn start_decision(i: &StartInputs) -> Result<(), OffReason> {
     if !i.setting.enabled {
         return Err(OffReason::Disabled);
     }
-    let mics = transcribed_mics(i.setting, i.published);
-    if mics.is_empty() {
-        return Err(if i.setting.guest_mic.is_some() {
-            OffReason::GuestMicMissing
-        } else {
-            OffReason::NoGuestMic
-        });
+    if !i.mics {
+        return Err(OffReason::NoMics);
     }
     if !i.key {
         return Err(OffReason::NoKey);
@@ -286,7 +254,7 @@ pub fn start_decision(i: &StartInputs) -> Result<Vec<String>, OffReason> {
     match today_mode(i.over, i.today) {
         SessionMode::Off => Err(OffReason::OverrideOff),
         SessionMode::On | SessionMode::Auto if !i.needed => Err(OffReason::NoDemand),
-        SessionMode::On | SessionMode::Auto => Ok(mics),
+        SessionMode::On | SessionMode::Auto => Ok(()),
     }
 }
 
@@ -337,45 +305,17 @@ pub fn next_override(
     }
 }
 
-/// Why a `listen.transcription` row was refused (HTTP 422, shown as it is).
+/// A `listen.transcription` row was refused (HTTP 422, shown as it is).
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
-pub enum TranscriptionValidationError {
-    #[error("Denný limit prepisu môže byť 10 až 600 minút (zadané {0}).")]
-    CapOutOfRange(u32),
-    #[error("Mikrofón hosťa „{0}“ nie je v zozname mikrofónov.")]
-    UnknownMic(String),
-}
+#[error("Denný limit prepisu môže byť 10 až 600 minút (zadané {0}).")]
+pub struct CapOutOfRange(pub u32);
 
-/// Validate a new row: the cap in 10–600 minutes, the guest mic one of the
-/// published mics (or none).
-pub fn validate_transcription(
-    s: &TranscriptionSetting,
-    published: &[MicConfig],
-) -> Result<(), TranscriptionValidationError> {
-    validate_transcription_change(s, None, published)
-}
-
-/// Validate a row replacing `stored`. A guest mic the stored row already
-/// names is kept even while it is not published (spec gap 7: it comes back
-/// with the mic, status `GuestMicMissing`), so the switch can still be turned
-/// off and the cap changed while it is missing; a NEWLY chosen mic must be
-/// published.
-pub fn validate_transcription_change(
-    s: &TranscriptionSetting,
-    stored: Option<&TranscriptionSetting>,
-    published: &[MicConfig],
-) -> Result<(), TranscriptionValidationError> {
-    if !DAILY_CAP_MINUTES_RANGE.contains(&s.daily_cap_minutes) {
-        return Err(TranscriptionValidationError::CapOutOfRange(
-            s.daily_cap_minutes,
-        ));
-    }
-    let kept = |id: &str| stored.and_then(|row| row.guest_mic.as_deref()) == Some(id);
-    match s.guest_mic.as_deref() {
-        Some(id) if !kept(id) && !published.iter().any(|mic| mic.id == id) => {
-            Err(TranscriptionValidationError::UnknownMic(id.to_string()))
-        }
-        _ => Ok(()),
+/// The daily cap is within [`DAILY_CAP_MINUTES_RANGE`].
+pub fn validate_transcription(setting: &TranscriptionSetting) -> Result<(), CapOutOfRange> {
+    if DAILY_CAP_MINUTES_RANGE.contains(&setting.daily_cap_minutes) {
+        Ok(())
+    } else {
+        Err(CapOutOfRange(setting.daily_cap_minutes))
     }
 }
 

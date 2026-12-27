@@ -6,11 +6,11 @@ use std::time::Duration;
 use super::stats::{cost_nano_usd, DayMeter, DAILY_CAP_MINUTES};
 use super::test_fake::{guest, today, FakeGemini, Script, LATE_MARK, SECOND};
 use super::*;
-use crate::listen::{ListenService, MicChunk};
+use crate::listen::frames::MicChunk;
+use crate::listen::ListenService;
 
 fn listen_with_source() -> ListenService {
-    let listen = ListenService::for_tests();
-    listen.set_dante_mics(true);
+    let listen = ListenService::with_mics();
     listen
 }
 

@@ -34,8 +34,8 @@ use super::wire::{
     audio_message, classify_close, classify_status, setup_message, CloseClass, ServerMessage,
 };
 use super::{GuestPacket, Language, SessionState, StopReason, TARGET};
+use crate::listen::frames::MicChunk;
 use crate::listen::soniox::conn::Connector;
-use crate::listen::MicChunk;
 use presenter_kit::{ticker, ticker_after};
 
 /// Quiet after the last voiced chunk before the send pauses: the model hears
@@ -60,7 +60,7 @@ pub const NO_ANSWER: Duration = Duration::from_secs(10);
 /// trusted as idle: it backs off like any other end, so a server that cuts at
 /// once can never make the session loop on connects.
 pub const IDLE_CUT_MIN_AGE: Duration = Duration::from_secs(60);
-/// One input chunk's audio (`resample::CHUNK_OUT` samples at 16 kHz): what
+/// One input chunk's audio (`frames::CHUNK_SAMPLES` samples at 16 kHz): what
 /// `sent_ms` and the day's cap count per chunk that goes out.
 const CHUNK_MS: u64 = 20;
 /// Output above this RMS is translated speech (#999 L6a). The model streams

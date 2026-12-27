@@ -1,8 +1,8 @@
-//! The Dante mics (#852): the tap's continuity rule and rings, the reframing
-//! of dlink-sized blocks into the chain's exact 100 ms frames, dlink's own
-//! config check of the device Presenter asks for, and the supervisor driven
-//! through a fake device (the only mock: the external `dlink` boundary — the
-//! tap, drain, chain, health and frame channel are the real ones).
+//! The Dante device (#852): the tap's continuity rule and rings, dlink-sized
+//! blocks through the cutter, dlink's own config check of the device Presenter
+//! asks for, and the supervisor driven through a fake device (the only mock: the
+//! external `dlink` boundary — the tap, drain, cutter, health and frame channel
+//! are the real ones).
 
 use std::f32::consts::PI;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -10,19 +10,17 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use presenter_core::audio::level::rms_dbfs;
-use presenter_core::audio::vban::f32_to_int16;
-use presenter_core::listen::mics::{
-    DanteInput, MicChannel, MicConfig, MicLanguage, MicRole, MicTransport,
-};
 use presenter_core::listen::status::{DanteState, MicState};
 
 use super::link::{dlink_config, ChannelFlow, DanteBackend, LinkPlan, RunningLink};
 use super::tap::{continuity, tap, Continuity, Tap, RING_SAMPLES};
 use super::*;
-use crate::listen::mic_chain::{Block, MicChain};
+use crate::listen::frames::{to_i16, Cutter, MicFrame};
 
 /// dlink's app block at 16 kHz on a 48 kHz network: 128 device frames → 42⅔.
 const DLINK_BLOCKS: [usize; 3] = [43, 43, 42];
+/// The device's RX channels.
+const CHANNELS: [&str; 4] = ["mic 1", "mic 2", "mic 3", "mic 4"];
 
 fn tone(samples: usize, offset: usize) -> Vec<f64> {
     (0..samples)
@@ -70,9 +68,9 @@ fn the_continuity_rule_inserts_up_to_one_second_and_resyncs_beyond() {
 #[test]
 fn dlink_sized_blocks_become_exact_100_ms_frames_with_nothing_lost() {
     let (mut tap, mut outputs) = tap(1);
-    let mut chain = MicChain::new(MicChannel::Left);
+    let mut cutter = Cutter::default();
     let mut fed: Vec<f32> = Vec::new();
-    let mut frames: Vec<Vec<i16>> = Vec::new();
+    let mut frames: Vec<MicFrame> = Vec::new();
     let mut start = 0u64;
     // 1 s of audio: 375 blocks of 43/43/42 frames, drained every ~20 ms
     // (8 blocks ≈ 341 samples) as the supervisor does.
@@ -83,31 +81,14 @@ fn dlink_sized_blocks_become_exact_100_ms_frames_with_nothing_lost() {
         feed(&mut tap, &input, 1, Some(start));
         start += size as u64;
         if k % 8 == 7 {
-            let samples = outputs.drain(0);
-            frames.extend(
-                chain
-                    .push(&Block {
-                        format: DANTE_BLOCK_FORMAT,
-                        silence_frames: 0,
-                        samples,
-                    })
-                    .frames,
-            );
+            frames.extend(cutter.push(&outputs.drain(0)).frames);
         }
     }
-    frames.extend(
-        chain
-            .push(&Block {
-                format: DANTE_BLOCK_FORMAT,
-                silence_frames: 0,
-                samples: outputs.drain(0),
-            })
-            .frames,
-    );
+    frames.extend(cutter.push(&outputs.drain(0)).frames);
     assert_eq!(fed.len(), 16_000, "375 blocks of 42⅔ frames = 1 s");
     assert_eq!(frames.len(), 10, "ten whole 100 ms frames");
     assert!(frames.iter().all(|frame| frame.len() == 1_600));
-    let expected: Vec<i16> = fed.iter().copied().map(f32_to_int16).collect();
+    let expected: Vec<i16> = fed.iter().copied().map(to_i16).collect();
     assert_eq!(
         frames.concat(),
         expected,
@@ -173,24 +154,13 @@ fn a_full_ring_drops_what_does_not_fit_and_counts_it() {
     assert_eq!(dropped, start - RING_SAMPLES as u64);
 }
 
-fn input(channel: &str) -> DanteInput {
-    DanteInput {
-        channel: channel.to_string(),
-    }
-}
-
 fn plan(rate: u32, device: &str) -> LinkPlan {
     LinkPlan {
         device: device.to_string(),
         interface: "enp2s0.70".to_string(),
         network_rate: rate,
         state_file: std::env::temp_dir().join("presenter-dante-test.toml"),
-        channels: vec![
-            input("mic 1"),
-            input("mic 2"),
-            input("mic 3"),
-            input("mic 4"),
-        ],
+        channels: CHANNELS.map(str::to_string).to_vec(),
     }
 }
 
@@ -302,22 +272,6 @@ impl RunningLink for FakeLink {
     }
 }
 
-fn dante(id: &str, name: &str, channel: &str) -> MicConfig {
-    MicConfig {
-        id: id.to_string(),
-        name: name.to_string(),
-        stream_name: String::new(),
-        sender_ip: None,
-        channel: MicChannel::Left,
-        language: MicLanguage::En,
-        role: MicRole::Guest,
-        transport: MicTransport::Dante,
-        dante: Some(DanteInput {
-            channel: channel.to_string(),
-        }),
-    }
-}
-
 fn env(interface: Option<&str>) -> DanteEnv {
     read(&[(IFACE_ENV, interface.unwrap_or("")), (RATE_ENV, "48000")])
 }
@@ -353,67 +307,28 @@ fn play(device: &FakeDevice, start: &mut u64, blocks: usize) {
     }
 }
 
-/// A VBAN mic of a saved list.
-fn vban(id: &str, stream: &str) -> MicConfig {
-    MicConfig {
-        transport: MicTransport::Vban,
-        dante: None,
-        stream_name: stream.to_string(),
-        ..dante(id, id, "x")
-    }
-}
-
-/// The published mics' ids, in order.
-fn mic_ids(service: &ListenService) -> Vec<String> {
-    service
-        .status()
-        .mics
-        .into_iter()
-        .map(|mic| mic.config.id)
-        .collect()
-}
-
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn the_device_starts_with_its_four_fixed_channels_and_no_saved_mic() {
-    let service = ListenService::for_tests();
+async fn the_device_starts_with_its_four_fixed_channels_and_feeds_their_mics() {
+    let service = ListenService::with_mics();
     let device = Arc::new(FakeDevice::default());
     let backend: Arc<dyn DanteBackend> = Arc::new(FakeBackend(Arc::clone(&device)));
     let mut frames = service.subscribe_frames("dante-mic-1");
     let mut frames_2 = service.subscribe_frames("dante-mic-2");
     tokio::spawn(supervise(service.clone(), backend, env(Some("enp2s0.70"))));
-    // #933: the saved list stays empty, the device starts anyway
     wait_until("the device starts", || started(&device) == 1).await;
     let plan = lock(&device.starts)[0].clone();
-    assert_eq!(
-        plan.channels,
-        vec![
-            input("mic 1"),
-            input("mic 2"),
-            input("mic 3"),
-            input("mic 4")
-        ]
-    );
+    assert_eq!(plan.channels, CHANNELS);
     assert_eq!(
         (plan.interface.as_str(), plan.network_rate),
         ("enp2s0.70", 48_000)
-    );
-    assert_eq!(
-        mic_ids(&service),
-        ["dante-mic-1", "dante-mic-2", "dante-mic-3", "dante-mic-4"]
     );
     wait_until("running", || {
         service.status().dante.state == DanteState::Running
     })
     .await;
     let status = service.status();
-    assert!(status.mics.iter().all(|mic| mic.config.is_dante()
-        && mic.config.role == MicRole::Moderator
-        && mic.state == MicState::Waiting));
-    assert_eq!(
-        status.recorder.mics.len(),
-        4,
-        "the recorder counts every fixed mic"
-    );
+    assert_eq!((status.mics.len(), status.recorder.mics.len()), (4, 4));
+    assert!(status.mics.iter().all(|mic| mic.state == MicState::Waiting));
 
     let mut start = 0;
     let mut got = (Vec::new(), Vec::new());
@@ -441,48 +356,16 @@ async fn the_device_starts_with_its_four_fixed_channels_and_no_saved_mic() {
     let mic = &status.mics[0];
     assert_eq!(mic.state, MicState::Receiving);
     assert_eq!(mic.sender.as_deref(), Some("Mic 1@stagebox-1 (prijíma)"));
-    assert_eq!(mic.format, Some(DANTE_BLOCK_FORMAT));
     assert!(mic.frames_out >= 3 && mic.packets > 0, "{mic:?}");
     assert!(
         mic.level_dbfs.is_some_and(|l| (l - -9.03).abs() < 0.1),
         "{mic:?}"
     );
-
-    // a saved VBAN list comes first and touches neither the device nor the
-    // Dante mics' counters; a Dante mic in a list is never taken
-    service.apply(vec![
-        vban("guest", "GUEST_EN"),
-        dante("interp", "Tlmočník", "Host EN"),
-    ]);
-    tokio::time::sleep(Duration::from_millis(100)).await;
-    assert_eq!(
-        mic_ids(&service),
-        [
-            "guest",
-            "dante-mic-1",
-            "dante-mic-2",
-            "dante-mic-3",
-            "dante-mic-4"
-        ]
-    );
-    assert_eq!(started(&device), 1, "the device keeps running");
-    assert!(service.status().mics[1].frames_out >= mic.frames_out);
-    service.apply(Vec::new());
-    tokio::time::sleep(Duration::from_millis(100)).await;
-    assert_eq!(
-        mic_ids(&service),
-        ["dante-mic-1", "dante-mic-2", "dante-mic-3", "dante-mic-4"]
-    );
-    assert_eq!(
-        (started(&device), device.stops.load(Ordering::SeqCst)),
-        (1, 0),
-        "an empty saved list never stops the device"
-    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_silent_channel_never_reads_as_receiving() {
-    let service = ListenService::for_tests();
+    let service = ListenService::with_mics();
     let device = Arc::new(FakeDevice::default());
     tokio::spawn(supervise(
         service.clone(),
@@ -506,7 +389,7 @@ async fn a_silent_channel_never_reads_as_receiving() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn without_a_dante_interface_there_is_no_device_and_no_dante_mic() {
+async fn without_a_dante_interface_there_is_no_device_and_no_mic() {
     let service = ListenService::for_tests();
     let device = Arc::new(FakeDevice::default());
     tokio::spawn(supervise(
@@ -514,7 +397,6 @@ async fn without_a_dante_interface_there_is_no_device_and_no_dante_mic() {
         Arc::new(FakeBackend(Arc::clone(&device))),
         env(None),
     ));
-    service.apply(vec![vban("guest", "GUEST_EN")]);
     wait_until("no interface", || {
         service.status().dante.state == DanteState::NoInterface
     })
@@ -525,13 +407,13 @@ async fn without_a_dante_interface_there_is_no_device_and_no_dante_mic() {
         .error
         .as_deref()
         .is_some_and(|e| e.contains("PRESENTER_LISTEN_DANTE_IFACE")));
-    assert_eq!(mic_ids(&service), ["guest"], "only the saved VBAN mic");
+    assert!(status.mics.is_empty());
     assert_eq!(started(&device), 0);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_refused_start_is_retried_and_shown() {
-    let service = ListenService::for_tests();
+    let service = ListenService::with_mics();
     let device = Arc::new(FakeDevice::default());
     *lock(&device.refuse) = Some("no such interface".into());
     tokio::spawn(supervise(
@@ -549,112 +431,18 @@ async fn a_refused_start_is_retried_and_shown() {
         .error
         .as_deref()
         .is_some_and(|e| e.contains("no such interface")));
-    assert!(status.mics[0]
-        .error
-        .as_deref()
-        .is_some_and(|e| e.contains("no such interface")));
     *lock(&device.refuse) = None;
     wait_until("the retry after 1 s starts it", || started(&device) == 1).await;
     wait_until("running", || {
         service.status().dante.state == DanteState::Running
     })
     .await;
-    assert_eq!(service.status().mics[0].error, None);
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_vban_mic_beside_a_dante_mic_keeps_both_counters() {
-    let service = ListenService::for_tests();
-    let device = Arc::new(FakeDevice::default());
-    tokio::spawn(supervise(
-        service.clone(),
-        Arc::new(FakeBackend(Arc::clone(&device))),
-        env(Some("enp2s0.70")),
-    ));
-    // the REAL VBAN socket task beside it, on a loopback port
-    tokio::spawn(crate::listen::vban_rx::supervise(
-        service.clone(),
-        "127.0.0.1:0".parse().unwrap(),
-    ));
-    let vban = vban("interp", "INTERP_SK");
-    service.apply(vec![vban.clone()]);
-    wait_until("the device starts", || started(&device) == 1).await;
-    assert_eq!(
-        lock(&device.starts)[0].channels.len(),
-        4,
-        "only the fixed four are channels"
-    );
-    wait_until("the VBAN socket binds", || {
-        service.status().socket.state == presenter_core::listen::status::SocketState::Bound
-    })
-    .await;
-    let mut start = 0;
-    wait_until_frames(&service, &device, &mut start).await;
-    let frames_of = |service: &ListenService, id: &str| {
-        service
-            .status()
-            .mics
-            .into_iter()
-            .find(|m| m.config.id == id)
-            .map(|m| m.frames_out)
-    };
-    let before = frames_of(&service, "dante-mic-1").unwrap_or(0);
-    assert!(before > 0);
-    // the VBAN mic goes: its socket closes and ends its session
-    service.apply(Vec::new());
-    wait_until("the VBAN socket closes", || {
-        service.status().socket.state == presenter_core::listen::status::SocketState::Idle
-    })
-    .await;
-    assert!(
-        frames_of(&service, "dante-mic-1").is_some_and(|n| n >= before),
-        "a closed VBAN socket keeps the Dante mic's counters"
-    );
-    assert_eq!(started(&device), 1, "and the Dante device runs on");
-    // the VBAN mic comes back beside the Dante mic: the device is not touched
-    service.apply(vec![vban]);
-    wait_until("the VBAN socket binds again", || {
-        service.status().socket.state == presenter_core::listen::status::SocketState::Bound
-    })
-    .await;
-    assert!(frames_of(&service, "dante-mic-1").is_some_and(|n| n >= before));
-    assert_eq!(frames_of(&service, "interp"), Some(0));
-    assert_eq!(started(&device), 1);
-}
-
-#[test]
-fn one_mic_id_switching_transport_is_owned_by_one_receiver_at_a_time() {
-    use crate::listen::health::ListenHealth;
-    for vban_first in [true, false] {
-        let mut health = ListenHealth::default();
-        let dante_gen = health.set_transport_mics(MicTransport::Dante, &[], &["guest"]);
-        health.record_dante_block("guest", 43, None, false, Instant::now());
-        // the save makes it a VBAN mic: each receiver applies its own list
-        let apply_vban = |h: &mut ListenHealth| h.set_mics(&[], &["guest"]);
-        let apply_dante =
-            |h: &mut ListenHealth| h.set_transport_mics(MicTransport::Dante, &[], &[]);
-        let vban_gen = if vban_first {
-            let g = apply_vban(&mut health);
-            apply_dante(&mut health);
-            g
-        } else {
-            apply_dante(&mut health);
-            apply_vban(&mut health)
-        };
-        assert!(
-            !health.record_chain("guest", dante_gen, 1, None, None),
-            "the old Dante chain can no longer write ({vban_first})"
-        );
-        assert!(health.record_chain("guest", vban_gen, 1, None, None));
-        health.record_dante_block("guest", 43, None, false, Instant::now());
-        let status = health.snapshot(&[dante("guest", "Hosť", "x")], Instant::now());
-        assert_eq!(status.mics[0].packets, 0, "a VBAN mic takes no Dante block");
-    }
+    assert_eq!(service.status().dante.error, None);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_device_that_ends_by_itself_is_restarted_and_a_new_device_starts_silent() {
-    let service = ListenService::for_tests();
+    let service = ListenService::with_mics();
     let device = Arc::new(FakeDevice::default());
     tokio::spawn(supervise(
         service.clone(),
@@ -692,17 +480,12 @@ async fn a_device_that_ends_by_itself_is_restarted_and_a_new_device_starts_silen
     assert_eq!(service.status().mics[0].packets, packets);
 }
 
-/// Plays until the chain of `dante-mic-1` wrote frames. Every mic is fed and has a
-/// chain of its own, so "any mic" could be mic 2 while mic 1 still had none.
+/// Plays until frames of the first mic were cut.
 async fn wait_until_frames(service: &ListenService, device: &FakeDevice, start: &mut u64) {
     for _ in 0..300 {
         play(device, start, 9);
         tokio::time::sleep(Duration::from_millis(15)).await;
-        let mics = service.status().mics;
-        if mics
-            .iter()
-            .any(|m| m.config.id == "dante-mic-1" && m.frames_out > 0)
-        {
+        if service.status().mics[0].frames_out > 0 {
             return;
         }
     }

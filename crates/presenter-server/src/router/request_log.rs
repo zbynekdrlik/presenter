@@ -171,15 +171,14 @@ pub(super) fn is_quiet_request(method: &Method, path: &str) -> bool {
 /// presentation list (`pages/tablet.rs`) and the Settings tab's 5 s pollers (the
 /// Resolume and Android lists in `list_card.rs`, AbleSet + OSC status in
 /// `ableton.rs`, NDI source status in `video_sources.rs`) and the listening
-/// card's microphone list + status (`/listen/mics` 5 s, `/listen/status` 2 s,
-/// #852 C1b). Only the GET is quiet: the same paths take a person's POST / PUT /
+/// card's status (`/listen/status` 2 s, #852 C1b). Only the GET is quiet: the same paths take a person's POST / PUT /
 /// DELETE (create, edit, remove), and those stay logged. A running talk
 /// summary (#1080) is re-read every 3 s by the Study page until it ends
 /// (`/study/talk-summaries/{id}`); its POST (a person's start) stays logged.
 /// So is a place story being made (#1089, `is_place_story_poll`), and
 /// dcontroller's rig-service status read every round (#1092, `/api/status`).
 pub(super) fn is_quiet_get_path(path: &str) -> bool {
-    const POLLED_GETS: [&str; 9] = [
+    const POLLED_GETS: [&str; 8] = [
         "/bible/presentations",
         "/integrations/resolume/hosts",
         "/integrations/android-stage/displays",
@@ -187,7 +186,6 @@ pub(super) fn is_quiet_get_path(path: &str) -> bool {
         "/integrations/osc/status",
         "/integrations/video-sources/status",
         "/listen/status",
-        "/listen/mics",
         "/api/status",
     ];
     POLLED_GETS.contains(&path)
@@ -402,7 +400,6 @@ mod tests {
             "/integrations/osc/status",
             "/integrations/video-sources/status",
             "/listen/status",
-            "/listen/mics",
             "/api/status",
         ] {
             assert!(is_quiet_request(&Method::GET, path), "GET {path} is polled");
@@ -472,7 +469,6 @@ mod tests {
             "/integrations/osc/status/extra",
             "/settings/features",
             "/listen/recorder",
-            "/listen/mics/guest",
             "/listen/providers/check",
         ] {
             assert!(

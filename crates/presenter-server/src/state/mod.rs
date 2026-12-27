@@ -246,7 +246,7 @@ pub struct AppState {
     interpreter_tips: interpreter_tips::InterpreterTipsState,
     /// #1042: the Bible places the guest named, for the interpreter.
     interpreter_places: interpreter_places::SharedPlaces,
-    /// #852 C1a: the VBAN microphones (`listen.mics`) + `/listen/status`.
+    /// #852: the microphones and everything that reads them.
     listen: crate::listen::ListenService,
     /// #771: how this process booted. In [`StartupMode::Validate`] the
     /// constructor + `from_config` skip every integration/background task and
@@ -590,6 +590,12 @@ impl AppState {
     #[cfg(test)]
     pub(crate) async fn in_memory() -> anyhow::Result<Self> {
         Self::in_memory_with(&ServerConfig::for_tests("sqlite::memory:")).await
+    }
+
+    /// With the four microphones on the test device.
+    #[cfg(test)]
+    pub(crate) async fn in_memory_with_mics() -> anyhow::Result<Self> {
+        Self::in_memory_with(&ServerConfig::for_tests("sqlite::memory:").with_mics()).await
     }
 
     // OSC methods are in osc.rs

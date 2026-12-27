@@ -11,7 +11,7 @@ use presenter_core::listen::transcript::TokenBatch;
 use presenter_core::listen::transcription::{OffReason, TranscriptionState};
 use tokio::sync::mpsc;
 
-use super::MicFrame;
+use super::frames::MicFrame;
 
 /// Frames a session buffers (6.4 s of audio). The mic task uses `try_send`
 /// and counts a full channel as a drop — it never waits.

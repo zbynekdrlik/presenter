@@ -12,6 +12,7 @@ use presenter_core::listen::transcription::{TranscriptionSetting, TranscriptionS
 use tokio_tungstenite::tungstenite::handshake::client::Request;
 
 use super::*;
+use crate::listen::frames::{MicChunk, MicFrame};
 use crate::listen::soniox::conn::{TlsConnector, WsStream};
 use crate::listen::soniox::session::SonioxAsr;
 use crate::listen::soniox::tests::mock::{
@@ -25,7 +26,7 @@ use crate::listen::translate::test_fake::{
     env as gemini_env, guest, today, DuplexConnector as GeminiConnector, FakeGemini, Script,
 };
 use crate::listen::translate::SessionState;
-use crate::listen::{ListenService, MicChunk, MicFrame};
+use crate::listen::ListenService;
 use presenter_kit::capture::Capture;
 
 const EMPTY: &str = r#"{"tokens":[],"final_audio_proc_ms":0,"total_audio_proc_ms":0}"#;
@@ -535,12 +536,10 @@ async fn a_check_during_running_sessions_changes_neither_their_state_nor_their_m
     let listening = vec![Step::ExpectConfig, Step::GoSilent];
     let mock = MockSoniox::new(vec![listening, accepted()]);
     let fake = FakeGemini::new(vec![]);
-    let listen = ListenService::for_tests();
-    listen.set_dante_mics(true);
+    let listen = ListenService::with_mics();
     listen.transcription().load(
         TranscriptionSetting {
             enabled: true,
-            guest_mic: None,
             daily_cap_minutes: 240,
         },
         None,

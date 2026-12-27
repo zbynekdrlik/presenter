@@ -8,30 +8,12 @@ use super::*;
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn listening() {
     let mut on = Answers::start("listening").await;
-    on.get("/listen/mics").await;
-    let mic = |id: &str, stream: &str| {
-        json!({ "id": id, "name": "Preacher", "streamName": stream, "senderIp": null,
-            "channel": "left", "language": "sk", "role": "preacher" })
-    };
-    let mut elsewhere = mic("b", "Mic2");
-    elsewhere["senderIp"] = json!("not an address");
-    for mics in [
-        json!([mic("a", "Mic1")]),
-        json!([mic("a", "Mic1"), mic("a", "Mic2")]),
-        json!([mic("a", "")]),
-        json!([elsewhere]),
-        json!([{ "id": "a" }]),
-        json!([]),
-    ] {
-        on.put("/listen/mics", mics).await;
-    }
     for on_or_off in [json!(true), json!(false), json!("wrong")] {
         on.put("/listen/recorder", json!({ "enabled": on_or_off }))
             .await;
     }
     for setting in [
         json!({ "enabled": false, "dailyCapMinutes": 60 }),
-        json!({ "enabled": false, "guestMic": "nobody" }),
         json!({ "enabled": false, "dailyCapMinutes": 0 }),
         json!({}),
         json!({ "enabled": "wrong" }),

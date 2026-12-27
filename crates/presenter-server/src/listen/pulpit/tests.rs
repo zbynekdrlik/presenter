@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 
 use super::*;
+use presenter_core::listen::mics::fixed_mics;
 use presenter_kit::capture::Capture;
 
 const MS: fn(u64) -> Duration = Duration::from_millis;
@@ -33,12 +34,9 @@ fn chunk(level: i16) -> MicChunk {
         .into()
 }
 
-/// The first `n` fixed Dante mics (language `off` = unknown).
-fn mics(n: usize) -> Vec<MicConfig> {
-    presenter_core::listen::mics::fixed_dante_mics()
-        .into_iter()
-        .take(n)
-        .collect()
+/// The first `n` of the fixed mics.
+fn mics(n: usize) -> Vec<Mic> {
+    fixed_mics().into_iter().take(n).collect()
 }
 
 #[test]
@@ -168,13 +166,13 @@ fn the_selector_forwards_only_the_chosen_mics_chunks_and_cuts_frames_of_five() {
                 Some((None, "dante-mic-1".to_string(), SwitchReason::First))
             );
             assert_eq!(
-                first.chunks.len(),
+                first.cut.chunks.len(),
                 2,
                 "the onset: the quiet chunk before it, then the voiced one"
             );
         }
-        chunks += first.chunks.len();
-        frames.extend(first.frames);
+        chunks += first.cut.chunks.len();
+        frames.extend(first.cut.frames);
         // the second mic also speaks, louder: never forwarded while mic 1 speaks
         let second = selector.push(1, chunk(16_000), at);
         assert_eq!(second, Forwarded::default());
@@ -201,8 +199,8 @@ fn after_the_hangover_the_selector_moves_to_the_voiced_mic_and_sends_its_held_on
         let level = if step <= 10 { 0 } else { 8_000 };
         let second = selector.push(1, chunk(level), at);
         if at - t0 <= HANGOVER {
-            assert_eq!(first.chunks.len(), 1, "{step}");
-            assert!(second.chunks.is_empty(), "{step}");
+            assert_eq!(first.cut.chunks.len(), 1, "{step}");
+            assert!(second.cut.chunks.is_empty(), "{step}");
         } else {
             let (from, to, reason) = first
                 .switch
@@ -217,11 +215,11 @@ fn after_the_hangover_the_selector_moves_to_the_voiced_mic_and_sends_its_held_on
             );
             // mic 1's last silent chunk, then mic 2's held 2 s (100 chunks:
             // steps 1..=100), from 10 quiet chunks before its first voiced one
-            assert_eq!(first.chunks.len(), 1 + 100);
-            assert_eq!(first.chunks[0][0], 0);
-            assert!(first.chunks[1..11].iter().all(|c| c[0] == 0));
-            assert!(first.chunks[11..].iter().all(|c| c[0] == 8_000));
-            assert_eq!(second.chunks.len(), 1, "then mic 2 live");
+            assert_eq!(first.cut.chunks.len(), 1 + 100);
+            assert_eq!(first.cut.chunks[0][0], 0);
+            assert!(first.cut.chunks[1..11].iter().all(|c| c[0] == 0));
+            assert!(first.cut.chunks[11..].iter().all(|c| c[0] == 8_000));
+            assert_eq!(second.cut.chunks.len(), 1, "then mic 2 live");
             assert_eq!(selector.push(0, chunk(0), at), Forwarded::default());
             break;
         }
@@ -244,7 +242,7 @@ fn the_held_onset_leaves_the_quiet_before_its_pre_roll_behind() {
     let out = selector.push(0, chunk(0), t0 + MS(20) * 101);
     assert!(out.switch.is_some());
     assert_eq!(
-        out.chunks.len(),
+        out.cut.chunks.len(),
         1 + SWITCH_PRE_ROLL_CHUNKS + 20,
         "mic 1's chunk, 200 ms pre-roll, the 20 voiced chunks"
     );
@@ -257,8 +255,8 @@ fn a_labelled_mic_is_picked_by_the_selector_too() {
         ("dante-mic-1".to_string(), SpokenLanguage::Slovak),
         ("dante-mic-2".to_string(), SpokenLanguage::Foreign),
     ]);
-    assert!(selector.set_detected(&spoken));
-    assert!(!selector.set_detected(&spoken), "nothing new");
+    assert!(selector.set_languages(&spoken));
+    assert!(!selector.set_languages(&spoken), "nothing new");
     let t0 = Instant::now();
     // both speak in the same 20 ms: the Slovak (louder) one arrives first
     selector.push(0, chunk(16_000), t0);
@@ -269,29 +267,6 @@ fn a_labelled_mic_is_picked_by_the_selector_too() {
     );
     selector.push(1, chunk(4_000), t0);
     assert_eq!(selector.current(), Some("dante-mic-1"), "sticky");
-}
-
-#[test]
-fn a_mic_configured_slovak_or_english_carries_that_language() {
-    use presenter_core::listen::mics::MicLanguage;
-    let mut configured = mics(3);
-    configured[0].language = MicLanguage::Sk;
-    configured[1].language = MicLanguage::En;
-    let selector = Selector::new(&configured);
-    let now = Instant::now();
-    let languages: Vec<Option<SpokenLanguage>> = selector
-        .inputs
-        .iter()
-        .map(|input| input.view(now).language)
-        .collect();
-    assert_eq!(
-        languages,
-        [
-            Some(SpokenLanguage::Slovak),
-            Some(SpokenLanguage::Foreign),
-            None
-        ]
-    );
 }
 
 #[test]
@@ -316,10 +291,9 @@ fn switch_lines_are_limited_per_minute_and_the_rest_summarised() {
 }
 
 #[test]
-fn pulpit_is_a_source_only_while_a_dante_mic_is_published() {
-    let listen = ListenService::for_tests();
-    assert!(!listen.has_source(PULPIT_MIC_ID));
-    listen.set_dante_mics(true);
+fn pulpit_is_a_source_only_on_a_box_with_mics() {
+    assert!(!ListenService::for_tests().has_source(PULPIT_MIC_ID));
+    let listen = ListenService::with_mics();
     assert!(listen.has_source(PULPIT_MIC_ID));
     assert!(listen.has_source("dante-mic-4"));
     assert!(!listen.has_source("guest"));
@@ -348,8 +322,7 @@ fn drain(rx: &mut broadcast::Receiver<MicChunk>) -> Vec<MicChunk> {
 #[tokio::test(start_paused = true)]
 async fn a_mic_that_stops_sending_never_stalls_pulpit() {
     let capture = Capture::install();
-    let listen = ListenService::for_tests();
-    listen.set_dante_mics(true);
+    let listen = ListenService::with_mics();
     let mut pulpit = listen.subscribe_chunks(PULPIT_MIC_ID);
     let mut frames = listen.subscribe_frames(PULPIT_MIC_ID);
     tokio::spawn(supervise(listen.clone()));
@@ -372,13 +345,6 @@ async fn a_mic_that_stops_sending_never_stalls_pulpit() {
         frame_count += 1;
     }
     assert_eq!(frame_count, (10 + 149) / 5);
-    // a saved-list change leaves the Dante mics and the selection alone
-    listen.apply(Vec::new());
-    send_for(&listen, "dante-mic-2", 12_000, 5).await;
-    assert_eq!(drain(&mut pulpit).len(), 5);
-    assert!(capture
-        .events_with_message("pulpit restarts its selection")
-        .is_empty());
     let switches = capture.events_with_message("pulpit switched mic");
     let last = switches.last().expect("a switch line");
     assert_eq!(last.field("from"), Some("\"dante-mic-1\""));
@@ -393,8 +359,7 @@ async fn a_mic_that_stops_sending_never_stalls_pulpit() {
 #[tokio::test(start_paused = true)]
 async fn a_lagging_input_is_skipped_and_warned_about_once_and_never_stalls_pulpit() {
     let capture = Capture::install();
-    let listen = ListenService::for_tests();
-    listen.set_dante_mics(true);
+    let listen = ListenService::with_mics();
     let mut pulpit = listen.subscribe_chunks(PULPIT_MIC_ID);
     tokio::spawn(supervise(listen.clone()));
     tokio::time::sleep(MS(1)).await;
@@ -426,28 +391,26 @@ fn rank_after_hangover(selector: &mut Selector, t0: Instant) -> Option<String> {
 }
 
 #[test]
-fn a_transcript_language_wins_over_the_configured_one() {
-    let mut configured = mics(3);
-    configured[0].language = MicLanguage::En;
+fn after_the_hangover_the_transcripts_language_decides() {
     let t0 = Instant::now();
-    let mut by_config = Selector::new(&configured);
+    let mut unknown = Selector::new(&mics(3));
     assert_eq!(
-        rank_after_hangover(&mut by_config, t0).as_deref(),
+        rank_after_hangover(&mut unknown, t0).as_deref(),
         Some("dante-mic-1"),
-        "configured English beats the unknown mic 2"
+        "nothing known: the louder one"
     );
-    let mut by_transcript = Selector::new(&configured);
+    let mut by_transcript = Selector::new(&mics(3));
     let spoken = BTreeMap::from([
         ("dante-mic-1".to_string(), SpokenLanguage::Slovak),
         ("dante-mic-2".to_string(), SpokenLanguage::Foreign),
     ]);
-    assert!(by_transcript.set_detected(&spoken));
+    assert!(by_transcript.set_languages(&spoken));
     assert_eq!(
         rank_after_hangover(&mut by_transcript, t0).as_deref(),
         Some("dante-mic-2"),
         "the transcript says mic 1 is the Slovak interpreter: the quieter original wins"
     );
-    assert!(by_transcript.set_detected(&BTreeMap::new()), "forgotten");
+    assert!(by_transcript.set_languages(&BTreeMap::new()), "forgotten");
 }
 
 /// #852 T2 end to end: a language the transcription publishes reaches the
@@ -456,8 +419,7 @@ fn a_transcript_language_wins_over_the_configured_one() {
 #[tokio::test(start_paused = true)]
 async fn the_running_pulpit_ranks_by_the_published_transcript_language() {
     let capture = Capture::install();
-    let listen = ListenService::for_tests();
-    listen.set_dante_mics(true);
+    let listen = ListenService::with_mics();
     let mut pulpit = listen.subscribe_chunks(PULPIT_MIC_ID);
     tokio::spawn(supervise(listen.clone()));
     tokio::time::sleep(MS(1)).await;
@@ -516,7 +478,7 @@ fn replay_sermon(
                 ("dante-mic-1".to_string(), interpreter),
                 ("dante-mic-2".to_string(), SpokenLanguage::Foreign),
             ]);
-            let _changed = selector.set_detected(&spoken);
+            let _changed = selector.set_languages(&spoken);
         }
         let at = t0 + MS(20) * step;
         let (interpreter, guest) = sermon_step(step);
@@ -694,8 +656,7 @@ fn the_selector_releases_a_silent_guest_and_ignores_his_mics_pickup() {
 #[tokio::test(start_paused = true)]
 async fn the_running_pulpit_follows_the_published_guest_mic() {
     let capture = Capture::install();
-    let listen = ListenService::for_tests();
-    listen.set_dante_mics(true);
+    let listen = ListenService::with_mics();
     let mut pulpit = listen.subscribe_chunks(PULPIT_MIC_ID);
     tokio::spawn(supervise(listen.clone()));
     tokio::time::sleep(MS(1)).await;
