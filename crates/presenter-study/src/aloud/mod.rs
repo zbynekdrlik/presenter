@@ -111,9 +111,16 @@ impl Aloud {
 
     /// The verses `from..=to` of a stored recording as their own file, cut at
     /// their frames (#1067).
-    pub async fn verses(&self, key: &str, from: u16, to: u16) -> anyhow::Result<Vec<u8>> {
+    pub async fn verses(
+        &self,
+        key: &str,
+        range: (Option<u16>, Option<u16>),
+    ) -> anyhow::Result<Vec<u8>> {
         let missing = || Refusal::not_there("Taký úsek nahrávka nemá");
         let path = self.file(key).await?;
+        let (Some(from), Some(to)) = range else {
+            return Err(Refusal::unfit("Úsek nahrávky potrebuje from aj to").into());
+        };
         let timing = self.recordings.stored_timing(key).await?;
         let timing = timing.ok_or_else(missing)?;
         let (start, end) = range_times(&timing.verses, from, to).ok_or_else(missing)?;

@@ -12,6 +12,8 @@ use presenter_core::bible::things::{ThingIndex, ThingMention, ThingRecord};
 
 use crate::Refusal;
 
+const LOG_TARGET: &str = "presenter::study::tables";
+
 static PLACES: LazyLock<PlaceIndex> = LazyLock::new(|| {
     let table = include_str!("../../../data/places/places.json");
     or_empty("places", PlaceIndex::parse(table), PlaceIndex::len)
@@ -33,11 +35,11 @@ fn or_empty<T: Default>(
 ) -> T {
     match parsed {
         Ok(index) => {
-            tracing::info!(table, entries = entries(&index), "study table loaded");
+            tracing::info!(target: LOG_TARGET, table, entries = entries(&index), "study table loaded");
             index
         }
         Err(err) => {
-            tracing::error!(table, error = %err, "study table unreadable: nothing of it is marked");
+            tracing::error!(target: LOG_TARGET, table, error = %err, "study table unreadable: nothing of it is marked");
             T::default()
         }
     }

@@ -9,7 +9,7 @@
 //!   only what is stored: 404 when there is none, never a synthesis.
 
 use axum::extract::{Path, Query, State};
-use axum::http::{header, HeaderMap, StatusCode};
+use axum::http::{header, HeaderMap};
 use axum::response::Response;
 use axum::routing::get;
 use axum::{Json, Router};
@@ -70,14 +70,10 @@ async fn file(
     let range = headers.get(header::RANGE).and_then(|v| v.to_str().ok());
     match (verses.from, verses.to) {
         (None, None) => file_response(&aloud.file(key).await?, MP3, range).await,
-        (Some(from), Some(to)) => {
-            let bytes = aloud.verses(key, from, to).await?;
+        cut => {
+            let bytes = aloud.verses(key, cut).await?;
             Ok(bytes_response(bytes, MP3, range))
         }
-        _ => Err(AppError::new(
-            StatusCode::UNPROCESSABLE_ENTITY,
-            anyhow::anyhow!("Úsek nahrávky potrebuje from aj to"),
-        )),
     }
 }
 

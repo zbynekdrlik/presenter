@@ -27,7 +27,7 @@ classification and no `requiresClaudeAuth`.
 
 - **Every call goes through `presenter_ai::Ai`, and `AppState::ai()` is the one place that makes it.** `complete` is
   for the chat with its tools, `ask` for one question with a shaped answer. Both log the real cause of a failure once, at
-  `presenter::ai`; the sentence for the reader is made in `ai/told.rs` (empty account: `OUT_OF_CREDIT`, #1133).
+  `presenter::ai`; the sentence for the reader is made in `presenter-ai/src/told.rs` (empty account: `OUT_OF_CREDIT`, #1133).
 - **Every paid call leaves one `presenter::ai::spend` line** (purpose, model, tokens, `cost_usd`, time, finish):
   `journalctl -u presenter.service | grep presenter::ai::spend` answers "what went the credit on". The same call is a
   row of `ai_calls` (#1137, `GET /ai/spend`, Settings → „Náklady AI"). A new
@@ -36,7 +36,7 @@ classification and no `requiresClaudeAuth`.
   26.12.2026): `GET https://openrouter.ai/api/v1/models` (public, prices and `structured_outputs`), compare
   Slovak and facts on our own prompts, and let the owner choose the model.
 - **`PRESENTER_AI_{API_URL,API_KEY,MODEL}` win over the stored `ai-settings` row, and only in `AppState::ai()`.** Show
-  and store `stored_ai_settings()`, never what `ai()` holds: "open Settings → Save" would write the environment's
+  and store `ai_service().stored()`, never what `ai()` holds: "open Settings → Save" would write the environment's
   address and key into the database (#679, #683). The rows at SNV and PP still hold the address of the old bundled
   proxy, so without the environment the AI there is off. An empty value is no override.
 

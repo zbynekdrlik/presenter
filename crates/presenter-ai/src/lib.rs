@@ -64,11 +64,3 @@ impl Ai {
 pub trait AiInUse: Send + Sync {
     async fn now(&self) -> anyhow::Result<Ai>;
 }
-
-/// One that nobody changes.
-#[async_trait]
-impl AiInUse for Ai {
-    async fn now(&self) -> anyhow::Result<Ai> {
-        Ok(self.clone())
-    }
-}

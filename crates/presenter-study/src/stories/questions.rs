@@ -99,6 +99,8 @@ impl Stories {
         question: String,
         replaces: Option<i32>,
     ) -> anyhow::Result<()> {
+        // Before the turn is taken: another request may ask the other hall.
+        self.on()?;
         let deciding = self.jobs.decide().await;
         let key = live_key(&place.id, &question);
         if self.jobs.is_live(&key) {

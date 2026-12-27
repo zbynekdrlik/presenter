@@ -260,13 +260,17 @@ impl Stories {
         Ok(story)
     }
 
+    /// Refused where the site makes no stories.
+    fn on(&self) -> Result<(), Refusal> {
+        let words = "AI tu nie je zapnutá — zobrazujem len mapu, fotky a verše.";
+        let off = || Refusal::new(Why::Off, words);
+        self.config.enabled.then_some(()).ok_or_else(off)
+    }
+
     /// The AI for one more paid call; refused where the site makes no stories
     /// and past the day's limit.
     async fn paid_ai(&self) -> anyhow::Result<Ai> {
-        if !self.config.enabled {
-            let words = "AI tu nie je zapnutá — zobrazujem len mapu, fotky a verše.";
-            return Err(Refusal::new(Why::Off, words).into());
-        }
+        self.on()?;
         let ai = self.ai.now().await?;
         let daily_max = self.config.daily_max;
         let used = self.repository.count_place_ai_calls_since(local_midnight());

@@ -21,6 +21,7 @@ paths:
   - "crates/presenter-core/src/bible/chronology*.rs"
   - "crates/presenter-core/src/bible/place_story/**"
   - "crates/presenter-study/src/stories/**"
+  - "crates/presenter-server/src/router/study/**"
   - "crates/presenter-persistence/src/repository/place_stories*.rs"
   - "crates/presenter-persistence/src/repository/place_questions*.rs"
   - "crates/presenter-ui/src/pages/study/place_questions.rs"
@@ -128,7 +129,7 @@ unchanged; the v1 Leaflet map, confidence chip and facts list are gone (see "Pla
   stay. `Scripture::numbering` keeps the map per translation, valid while both
   modules' import digests (`bible_translations.source_digest`) hold: a page turn reads two keys,
   never two full verse-count scans. The other KJV-numbered dataset, the OpenBible cross-references
-  (`study_crossref`), maps through the same `Numbering` (#1053, `bible-study.md` read API) — but its
+  (`reader/cross_references.rs`), maps through the same `Numbering` (#1053, `bible-study.md` read API) — but its
   targets use `Numbering::exact` (core `kjv_to_other_exact`): `None` instead of a clamp, because a
   reader showing a verse's TEXT must fall back to the KJV, never show a neighbour. A place chip keeps
   the clamp (the right chapter at least). A new KJV-numbered consumer picks one of the two on that rule.
@@ -189,7 +190,7 @@ unchanged; the v1 Leaflet map, confidence chip and facts list are gone (see "Pla
   canvas box height and that `elementFromPoint` on the map lands inside it.
 - **News dates are stored as a Slovak reader reads them** (`news_date_label`: "1. 3. 2026", "marec
   2026", "2026"; not understood or a slash date = as written); the prompt asks ISO. A prompt or schema
-  change bumps `PROMPT_VERSION` (peer copies need the same version); tests name the constant.
+  change bumps `PROMPT_VERSION`; tests name the constant.
 - **Live check on SNV:** launch headless Chromium with ALL THREE flags of the specs' `WEBGL_LAUNCH`
   (`--enable-unsafe-swiftshader --use-angle=swiftshader --ignore-gpu-blocklist`). With none it logs
   two "Automatic fallback to software WebGL has been deprecated" warnings; with the first flag alone

@@ -2,12 +2,16 @@
 //! the `-o` template, writes the caption files a real run would and prints
 //! the video's JSON. Never a real YouTube request.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use super::*;
 
-use crate::talks::test_support::{fake_ytdlp as fake, JSON3};
+use crate::talks::test_support::{fake_ytdlp, JSON3};
+
+fn fake(dir: &Path, files: &[&str], exit: i32, stderr: &str, sleep: u32) -> PathBuf {
+    fake_ytdlp(dir, files, exit, stderr, sleep, 8258.4)
+}
 
 #[tokio::test]
 async fn the_english_captions_title_and_length_are_read_and_the_folder_removed() {

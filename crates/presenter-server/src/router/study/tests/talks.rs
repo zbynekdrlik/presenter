@@ -16,7 +16,7 @@ use crate::config::ServerConfig;
 use crate::router::asked::raw;
 use crate::state::AppState;
 use presenter_kit::ApiKey;
-use presenter_study::testing::{fake_ytdlp_lasting, AUDIO};
+use presenter_study::testing::{fake_ytdlp, AUDIO};
 
 const VIDEO: &str = "5Ct8xlTMhiY";
 
@@ -101,7 +101,7 @@ async fn state_with(
     if let Some(ai) = ai {
         use_ai_at(&state, format!("{}/v1", ai.uri())).await;
     }
-    let ytdlp = fake_ytdlp_lasting(bin, files, 0, "", fake.sleep_s, fake.duration_s);
+    let ytdlp = fake_ytdlp(bin, files, 0, "", fake.sleep_s, fake.duration_s);
     let mut study = ServerConfig::for_tests("").study;
     let talks = &mut study.talks;
     talks.enabled = enabled;

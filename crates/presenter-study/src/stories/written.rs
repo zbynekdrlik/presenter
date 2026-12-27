@@ -15,6 +15,7 @@ use presenter_core::bible::place_story::{StoryKey, StoryStatus, PROMPT_VERSION};
 use presenter_kit::Peer;
 use presenter_persistence::PlaceStoryRow;
 use serde::de::DeserializeOwned;
+use serde::Deserialize;
 use serde_json::Value;
 
 use super::article::make_article;
@@ -64,13 +65,21 @@ impl Request {
     }
 }
 
+/// What is taken over from the other hall's answer. Not the whole [`Story`]:
+/// the halls run different releases, and what a newer one says about the rest
+/// is no reason to pay for the story again (#1115).
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct Theirs {
+    pub(super) body: Option<Value>,
+    pub(super) model: Option<String>,
+    pub(super) prompt_version: Option<u32>,
+    pub(super) ready_at: Option<String>,
+}
+
 /// The story another server of ours has ready at `address`.
-pub(super) async fn ready_there(
-    peer: &Peer,
-    address: &str,
-    within: Duration,
-) -> Option<Story<Value>> {
-    let story: Story<Value> = peer.ask(address, within).await?;
+pub(super) async fn ready_there(peer: &Peer, address: &str, within: Duration) -> Option<Theirs> {
+    let story: Theirs = peer.ask(address, within).await?;
     let ready = story.body.as_ref().is_some_and(Value::is_object) && story.ready_at.is_some();
     ready.then_some(story)
 }

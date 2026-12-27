@@ -7,7 +7,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 /// The captions the fake writes: one line at 0:01.
-pub const JSON3: &str = r#"{"events":[{"tStartMs":1000,"segs":[{"utf8":"hello"}]},{"tStartMs":61000,"segs":[{"utf8":"Proverbs 29:18"}]}]}"#;
+pub(crate) const JSON3: &str = r#"{"events":[{"tStartMs":1000,"segs":[{"utf8":"hello"}]},{"tStartMs":61000,"segs":[{"utf8":"Proverbs 29:18"}]}]}"#;
 
 /// What the fake's audio download writes (`<id>.webm`).
 pub const AUDIO: &str = "FAKE-AUDIO";
@@ -15,13 +15,8 @@ pub const AUDIO: &str = "FAKE-AUDIO";
 /// `files` = the suffixes it writes (`en.json3`), `exit` its status,
 /// `stderr` what it says, `sleep` seconds before answering. The id in the
 /// file names is whatever the `-o` template's `%(id)s` stands for: the fake
-/// takes it from the URL's `v=`.
-pub fn fake_ytdlp(dir: &Path, files: &[&str], exit: i32, stderr: &str, sleep: u32) -> PathBuf {
-    fake_ytdlp_lasting(dir, files, exit, stderr, sleep, 8258.4)
-}
-
-/// [`fake_ytdlp`] for a video of `duration` seconds.
-pub fn fake_ytdlp_lasting(
+/// takes it from the URL's `v=`. `duration` = the length of the video.
+pub fn fake_ytdlp(
     dir: &Path,
     files: &[&str],
     exit: i32,

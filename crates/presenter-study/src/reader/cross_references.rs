@@ -19,6 +19,7 @@ use presenter_scripture::{structure_source, Numbering, KJV};
 use super::structure::Structure;
 use super::Reader;
 
+const LOG_TARGET: &str = "presenter::study::references";
 const MAX_CROSS_REFERENCES: usize = 500;
 
 /// `Heb 11:1`, `Heb 11:1-3`, `Heb 11:39-12:2`, `2 Jn 1:13 - 3 Jn 1:2`.
@@ -164,7 +165,9 @@ impl Reader {
                 .await?
             {
                 Some(item) => items.push(item),
-                None => tracing::warn!(?row, "cross-reference outside the KJV — left out"),
+                None => {
+                    tracing::warn!(target: LOG_TARGET, ?row, "cross-reference outside the KJV — left out")
+                }
             }
         }
         Ok(CrossReferences { total, items })
