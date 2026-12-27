@@ -24,7 +24,7 @@ QC_TARGETS="<touched-file>" python3 scripts/dev/fn_length_check.py .   # fn-leng
 
 `presenter-ui` is OUTSIDE the workspace (its own `Cargo.lock`, WASM target).
 
-CI (`pipeline.yml`, push to `dev`, ~38 min) then does the FULL loop for you: WASM build
+CI (`pipeline.yml`, push to `dev`, ~30 min) then does the FULL loop for you: WASM build
 (`scripts/build-ui.sh` under nightly + `-Zbuild-std`), the server release build, E2E, and
 the `presenter-dev` systemd swap on the self-hosted runner. There is no separate manual
 "build it yourself, then deploy it yourself" step for routine work — the ONLY sanctioned
