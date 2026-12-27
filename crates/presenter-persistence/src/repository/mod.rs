@@ -160,6 +160,18 @@ impl Repository {
         Ok(Self { db })
     }
 
+    /// For a program that ends: everything written is then in the one file.
+    /// Without it the end of the process races with SQLite, which may leave a
+    /// write-ahead log beside the file.
+    pub async fn close(self) -> anyhow::Result<()> {
+        // `Pool::close` of sqlx 0.8.6 forgets a pool's only connection when it is
+        // just being given back, so that one is waited for and closed first.
+        let pool = self.db.get_sqlite_connection_pool();
+        pool.acquire().await?.close().await?;
+        pool.close().await;
+        Ok(())
+    }
+
     /// The database of the tests and the AI eval. Closing its only
     /// connection would also drop the database, which no timer does here.
     #[instrument(skip_all)]
