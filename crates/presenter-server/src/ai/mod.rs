@@ -29,9 +29,21 @@ mod agent_budget_tests;
 #[cfg(test)]
 mod agent_usage_tests;
 
+use presenter_persistence::StoredSetting;
 use serde::{Deserialize, Serialize};
 
-pub(crate) const AI_SETTINGS_KEY: &str = "ai-settings";
+/// The audit says who changed what and when, and must not be a second place the
+/// API key could leak from: it shows only whether a key is set, as
+/// `GET /ai/settings` does.
+pub(crate) const AI_SETTINGS: StoredSetting<AiSettings> = StoredSetting::json("ai-settings")
+    .audited_as(|settings| {
+        serde_json::json!({
+            "apiUrl": settings.api_url,
+            "apiKeySet": settings.api_key.as_ref().is_some_and(|key| !key.is_empty()),
+            "model": settings.model,
+            "systemPromptExtra": settings.system_prompt_extra,
+        })
+    });
 
 /// Default AI provider endpoint used when neither a DB `ai-settings` row nor
 /// the `PRESENTER_AI_API_URL` env var is set. Since #762 removed the bundled

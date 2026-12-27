@@ -844,9 +844,9 @@ async fn validate_startup_mode_never_starts_the_vban_receiver() {
         )
         .await
         .expect("seed connection");
-        repo.set_app_setting(
-            LISTEN_MICS_KEY,
-            r#"[{"id":"guest","name":"Hosť","streamName":"GUEST_EN","senderIp":null,"channel":"left","language":"en","role":"guest"}]"#,
+        repo.store_setting(
+            &presenter_persistence::StoredSetting::text(LISTEN_MICS_KEY),
+            &r#"[{"id":"guest","name":"Hosť","streamName":"GUEST_EN","senderIp":null,"channel":"left","language":"en","role":"guest"}]"#.to_string(),
         )
         .await
         .expect("seed listen.mics");

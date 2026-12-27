@@ -16,7 +16,7 @@ use presenter_core::{
     BiblePassage, BiblePreferences, BiblePresentationId, BiblePresentationSlide, BibleReference,
     BibleSlideId, BibleTranslation,
 };
-use presenter_persistence::{NewSermon, RepositoryError, SermonRecord, SermonWrite};
+use presenter_persistence::{NewSermon, RepositoryError, SermonRecord, SermonWrite, StoredSetting};
 use std::time::Duration;
 use wiremock::matchers::path;
 use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -1529,7 +1529,10 @@ async fn an_unreadable_archive_mark_starts_from_the_beginning() {
         .id;
     state
         .repository()
-        .set_app_setting(super::archive::ARCHIVED_THROUGH_KEY, "not a date")
+        .store_setting(
+            &StoredSetting::text(super::archive::ARCHIVED_THROUGH.key()),
+            &"not a date".to_string(),
+        )
         .await
         .expect("mark");
     assert_eq!(state.archive_old_sermons(today).await.expect("pass"), 1);
@@ -1544,10 +1547,9 @@ async fn an_unreadable_archive_mark_starts_from_the_beginning() {
     assert_eq!(
         state
             .repository()
-            .get_app_setting(super::archive::ARCHIVED_THROUGH_KEY)
+            .setting(&super::archive::ARCHIVED_THROUGH)
             .await
-            .expect("read")
-            .as_deref(),
-        Some("2026-10-13")
+            .expect("read"),
+        Some(date("2026-10-13"))
     );
 }

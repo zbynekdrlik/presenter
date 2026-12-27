@@ -7,7 +7,7 @@
 //! due), so one wrapped read pins a worker thread for good. Upstream fixed it
 //! in sqlx 0.9.1 (launchbadge/sqlx#4289).
 
-use super::{DatabaseSettings, Repository};
+use super::{DatabaseSettings, Repository, StoredSetting};
 use sea_orm::Database;
 
 #[tokio::test]
@@ -86,6 +86,10 @@ async fn the_production_pool_keeps_sea_orms_other_options() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+fn numbered(i: u32) -> StoredSetting<u32> {
+    StoredSetting::text(format!("k{i}").leak())
+}
+
 /// The file database still works across many concurrent tasks on a
 /// multi-threaded runtime with the timers off (the #1010 stall shape).
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -95,11 +99,10 @@ async fn the_production_pool_serves_concurrent_tasks() {
     for i in 0..16 {
         let repo = repo.clone();
         tasks.spawn(async move {
+            let setting = numbered(i);
             for j in 0..25 {
-                repo.set_app_setting(&format!("k{i}"), &format!("{j}"))
-                    .await
-                    .unwrap();
-                repo.get_app_setting(&format!("k{i}")).await.unwrap();
+                repo.store_setting(&setting, &j).await.unwrap();
+                repo.setting(&setting).await.unwrap();
             }
         });
     }
@@ -111,10 +114,7 @@ async fn the_production_pool_serves_concurrent_tasks() {
     tokio::time::timeout(std::time::Duration::from_secs(60), all)
         .await
         .expect("the pool stalled");
-    assert_eq!(
-        repo.get_app_setting("k15").await.unwrap().as_deref(),
-        Some("24")
-    );
+    assert_eq!(repo.setting(&numbered(15)).await.unwrap(), Some(24));
     drop(repo);
     std::fs::remove_dir_all(dir).unwrap();
 }

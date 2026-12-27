@@ -43,7 +43,7 @@ async fn put_ai_settings_records_a_settings_audit_row_with_the_actor() {
         .repository()
         .list_settings_audit(
             Some("app_settings"),
-            Some(crate::ai::AI_SETTINGS_KEY),
+            Some(crate::ai::AI_SETTINGS.key()),
             None,
             10,
         )
@@ -80,7 +80,7 @@ async fn put_ai_settings_falls_back_to_anonymous_actor_with_no_forwarding_header
         .repository()
         .list_settings_audit(
             Some("app_settings"),
-            Some(crate::ai::AI_SETTINGS_KEY),
+            Some(crate::ai::AI_SETTINGS.key()),
             None,
             10,
         )
@@ -123,7 +123,7 @@ async fn put_ai_settings_with_no_api_url_never_mutates_the_stored_default() {
 // no-apiUrl save — this pins that persist-path invariant directly).
 #[tokio::test]
 async fn put_ai_settings_never_touches_a_stored_custom_api_url() {
-    use crate::ai::AI_SETTINGS_KEY;
+    use crate::ai::AI_SETTINGS;
     use crate::state::AppState;
 
     const FOREIGN_URL: &str = "http://192.168.1.50:11434/v1";
@@ -138,10 +138,7 @@ async fn put_ai_settings_never_touches_a_stored_custom_api_url() {
     };
     state
         .repository()
-        .set_app_setting(
-            AI_SETTINGS_KEY,
-            &serde_json::to_string(&non_bundled).unwrap(),
-        )
+        .store_setting(&AI_SETTINGS, &non_bundled)
         .await
         .unwrap();
 
@@ -180,7 +177,7 @@ async fn put_ai_settings_with_a_real_api_key_never_writes_it_into_the_audit_row(
         .repository()
         .list_settings_audit(
             Some("app_settings"),
-            Some(crate::ai::AI_SETTINGS_KEY),
+            Some(crate::ai::AI_SETTINGS.key()),
             None,
             10,
         )
@@ -348,7 +345,7 @@ fn friendly_ai_error_message_forwards_other_errors_via_display() {
 
 #[tokio::test]
 async fn post_ai_chat_never_leaks_prompt_is_too_long_when_the_budget_is_exceeded() {
-    use crate::ai::AI_SETTINGS_KEY;
+    use crate::ai::AI_SETTINGS;
     use crate::state::AppState;
     use wiremock::matchers::{method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -375,7 +372,7 @@ async fn post_ai_chat_never_leaks_prompt_is_too_long_when_the_budget_is_exceeded
     };
     state
         .repository()
-        .set_app_setting(AI_SETTINGS_KEY, &serde_json::to_string(&settings).unwrap())
+        .store_setting(&AI_SETTINGS, &settings)
         .await
         .unwrap();
 
@@ -431,7 +428,7 @@ async fn drive_idle_clear_scenario(
     age_ago: std::time::Duration,
     reply: &str,
 ) -> Vec<crate::ai::ChatMessage> {
-    use crate::ai::{ChatMessage, AI_SETTINGS_KEY};
+    use crate::ai::{ChatMessage, AI_SETTINGS};
     use crate::state::AppState;
     use wiremock::matchers::{method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -453,7 +450,7 @@ async fn drive_idle_clear_scenario(
     };
     state
         .repository()
-        .set_app_setting(AI_SETTINGS_KEY, &serde_json::to_string(&settings).unwrap())
+        .store_setting(&AI_SETTINGS, &settings)
         .await
         .unwrap();
 

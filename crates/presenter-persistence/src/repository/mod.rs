@@ -33,6 +33,7 @@ mod search_flood_tests;
 mod search_trash_tests;
 mod slide_stage_layout;
 mod stage_state;
+mod stored_setting;
 mod stream;
 mod stream_assets;
 #[cfg(test)]
@@ -92,6 +93,7 @@ pub use interpreter_tips::NewInterpreterTip;
 pub use library::TrashedLibrary;
 pub use library_sync::SyncLibraryManifestRow;
 pub use listen_transcript::{ListenTranscriptError, NewTranscriptSentence};
+pub use stored_setting::{StoredSetting, UnreadableSetting};
 pub use stream_assets::NewStreamAsset;
 pub use stream_fonts::NewStreamFont;
 pub use sync::{SyncManifestRow, SyncPresentation, TrashedPresentation};
@@ -107,7 +109,7 @@ use util::{
 };
 
 use crate::audit::SettingsAuditSource;
-use crate::entities::{ableset_settings, app_settings, osc_settings, timers};
+use crate::entities::{ableset_settings, osc_settings, timers};
 use anyhow::{anyhow, Context};
 use chrono::Utc;
 use presenter_core::{
@@ -251,41 +253,6 @@ impl Repository {
     #[cfg(test)]
     pub fn connection_for_tests(&self) -> &DatabaseConnection {
         &self.db
-    }
-
-    #[instrument(skip_all)]
-    pub async fn get_app_setting(&self, key: &str) -> anyhow::Result<Option<String>> {
-        let result = app_settings::Entity::find_by_id(key.to_string())
-            .one(&self.db)
-            .await?;
-        Ok(result.map(|model| model.value))
-    }
-
-    #[instrument(skip_all)]
-    pub async fn set_app_setting(&self, key: &str, value: &str) -> anyhow::Result<()> {
-        let model = app_settings::ActiveModel {
-            key: Set(key.to_string()),
-            value: Set(value.to_string()),
-            updated_at: Set(Utc::now().into()),
-        };
-
-        app_settings::Entity::insert(model)
-            .on_conflict(
-                OnConflict::column(app_settings::Column::Key)
-                    .update_columns([app_settings::Column::Value, app_settings::Column::UpdatedAt])
-                    .to_owned(),
-            )
-            .exec(&self.db)
-            .await?;
-        Ok(())
-    }
-
-    #[instrument(skip_all)]
-    pub async fn delete_app_setting(&self, key: &str) -> anyhow::Result<()> {
-        app_settings::Entity::delete_by_id(key.to_string())
-            .exec(&self.db)
-            .await?;
-        Ok(())
     }
 
     #[instrument(skip_all)]

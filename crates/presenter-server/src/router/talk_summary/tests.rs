@@ -11,7 +11,7 @@ use serde_json::{json, Value};
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-use crate::ai::{AiSettings, AI_SETTINGS_KEY};
+use crate::ai::{AiSettings, AI_SETTINGS};
 use crate::router::asked::raw;
 use crate::state::AppState;
 use crate::talk_summary::speech::SpeechConfig;
@@ -108,7 +108,7 @@ async fn state_with(
         };
         state
             .repository()
-            .set_app_setting(AI_SETTINGS_KEY, &serde_json::to_string(&settings).unwrap())
+            .store_setting(&AI_SETTINGS, &settings)
             .await
             .expect("ai settings");
     }

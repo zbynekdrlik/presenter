@@ -1000,32 +1000,6 @@ async fn delete_presentation_not_found_returns_error() {
     assert!(result.is_err());
 }
 
-// ── app_setting tests ───────────────────────────────────────────────
-
-#[tokio::test]
-async fn app_setting_round_trip_set_get_delete() {
-    let repo = Repository::connect_in_memory().await.unwrap();
-
-    // Initially absent
-    let val = repo.get_app_setting("theme").await.unwrap();
-    assert!(val.is_none());
-
-    // Set
-    repo.set_app_setting("theme", "dark").await.unwrap();
-    let val = repo.get_app_setting("theme").await.unwrap();
-    assert_eq!(val.as_deref(), Some("dark"));
-
-    // Overwrite
-    repo.set_app_setting("theme", "light").await.unwrap();
-    let val = repo.get_app_setting("theme").await.unwrap();
-    assert_eq!(val.as_deref(), Some("light"));
-
-    // Delete
-    repo.delete_app_setting("theme").await.unwrap();
-    let val = repo.get_app_setting("theme").await.unwrap();
-    assert!(val.is_none());
-}
-
 // ── update_slide_content_with_metadata tests ────────────────────────
 
 #[tokio::test]

@@ -143,7 +143,7 @@ const BUDGET_403_BODY: &str =
     "{\"error\":{\"message\":\"Workspace daily budget of $1.00 exceeded. Contact your org admin.\",\"code\":403}}";
 
 async fn seed_openrouter_like_state(mock_uri: &str, model: &str) -> crate::state::AppState {
-    use crate::ai::AI_SETTINGS_KEY;
+    use crate::ai::AI_SETTINGS;
     let state = crate::state::AppState::in_memory().await.unwrap();
     let settings = crate::ai::AiSettings {
         api_url: mock_uri.to_string(),
@@ -154,7 +154,7 @@ async fn seed_openrouter_like_state(mock_uri: &str, model: &str) -> crate::state
     };
     state
         .repository()
-        .set_app_setting(AI_SETTINGS_KEY, &serde_json::to_string(&settings).unwrap())
+        .store_setting(&AI_SETTINGS, &settings)
         .await
         .unwrap();
     state

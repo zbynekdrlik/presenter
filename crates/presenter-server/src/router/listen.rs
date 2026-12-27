@@ -111,6 +111,7 @@ mod tests {
     use presenter_core::listen::mics::LISTEN_MICS_KEY;
     use presenter_core::listen::recorder::LISTEN_RECORDER_KEY;
     use presenter_core::listen::status::SocketState;
+    use presenter_persistence::StoredSetting;
     use serde_json::{json, Value};
     use std::net::SocketAddr;
     use std::time::Duration;
@@ -167,11 +168,11 @@ mod tests {
         );
         let stored = state
             .repository()
-            .get_app_setting(LISTEN_MICS_KEY)
+            .setting(&StoredSetting::<Value>::json(LISTEN_MICS_KEY))
             .await
             .unwrap()
             .unwrap();
-        assert_eq!(serde_json::from_str::<Value>(&stored).unwrap(), saved);
+        assert_eq!(stored, saved);
         let audit = state
             .repository()
             .list_settings_audit(Some("app_settings"), Some(LISTEN_MICS_KEY), None, 10)
@@ -230,7 +231,7 @@ mod tests {
         assert_eq!(
             state
                 .repository()
-                .get_app_setting(LISTEN_MICS_KEY)
+                .setting(&StoredSetting::<Value>::json(LISTEN_MICS_KEY))
                 .await
                 .unwrap(),
             None
@@ -251,7 +252,7 @@ mod tests {
         stored.as_array_mut().unwrap().push(reserved);
         state
             .repository()
-            .set_app_setting(LISTEN_MICS_KEY, &stored.to_string())
+            .store_setting(&StoredSetting::json(LISTEN_MICS_KEY), &stored)
             .await
             .unwrap();
         let (status, reply) = send(&state, Method::GET, "/listen/mics", None).await;
@@ -283,7 +284,10 @@ mod tests {
         state
             .repository()
             // not JSON (no brace in the literal: fn_length_check.py counts braces)
-            .set_app_setting(LISTEN_MICS_KEY, "not a list")
+            .store_setting(
+                &StoredSetting::text(LISTEN_MICS_KEY),
+                &"not a list".to_string(),
+            )
             .await
             .unwrap();
         let (status, reply) = send(&state, Method::GET, "/listen/mics", None).await;
@@ -420,14 +424,11 @@ mod tests {
         );
         let stored = state
             .repository()
-            .get_app_setting(LISTEN_RECORDER_KEY)
+            .setting(&StoredSetting::<Value>::json(LISTEN_RECORDER_KEY))
             .await
             .unwrap()
             .unwrap();
-        assert_eq!(
-            serde_json::from_str::<Value>(&stored).unwrap(),
-            json!({"enabledFor": day})
-        );
+        assert_eq!(stored, json!({"enabledFor": day}));
         assert_eq!(
             send(
                 &state,

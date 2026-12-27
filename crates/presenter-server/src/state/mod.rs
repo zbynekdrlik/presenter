@@ -143,9 +143,7 @@ use tracing::instrument;
 
 use bible_manager::BibleManager;
 use cache_manager::CacheManager;
-use companion::{
-    parse_bool_flag, COMPANION_FEATURE_KEY, COMPANION_PORT_KEY, DEFAULT_COMPANION_PORT,
-};
+use companion::{Switch, COMPANION_ENABLED, COMPANION_PORT, DEFAULT_COMPANION_PORT};
 use companion_manager::CompanionManager;
 use presentation_lock::PresentationLockRegistry;
 #[cfg(test)]
@@ -281,41 +279,24 @@ async fn resolve_companion_settings(
     enabled_override: Option<bool>,
     port_override: Option<u16>,
 ) -> anyhow::Result<(bool, u16)> {
-    let stored_companion = repo
-        .get_app_setting(COMPANION_FEATURE_KEY)
-        .await?
-        .and_then(|value| parse_bool_flag(&value))
-        .unwrap_or(false);
-
-    let companion_enabled = enabled_override.unwrap_or(stored_companion);
-
-    if let Some(value) = enabled_override {
-        repo.set_app_setting(COMPANION_FEATURE_KEY, if value { "1" } else { "0" })
+    let enabled = if let Some(enabled) = enabled_override {
+        repo.store_setting(&COMPANION_ENABLED, &Switch(enabled))
             .await?;
+        enabled
+    } else {
+        let stored = repo.setting_if_readable(&COMPANION_ENABLED).await?;
+        stored.is_some_and(|switch| switch.0)
+    };
+
+    let stored_port = repo.setting_if_readable(&COMPANION_PORT).await?;
+    let stored_port = stored_port.filter(|port| *port >= 1);
+    let port = port_override.or(stored_port);
+    let port = port.unwrap_or(DEFAULT_COMPANION_PORT);
+    if stored_port != Some(port) {
+        repo.store_setting(&COMPANION_PORT, &port).await?;
     }
 
-    let raw_port = repo.get_app_setting(COMPANION_PORT_KEY).await?;
-    let mut persist_port = false;
-    let stored_port = raw_port
-        .as_deref()
-        .and_then(|value| value.parse::<u16>().ok())
-        .filter(|port| *port >= 1);
-    let mut companion_port = stored_port.unwrap_or(DEFAULT_COMPANION_PORT);
-    if stored_port.is_none() {
-        persist_port = true;
-    }
-
-    if let Some(port_override) = port_override {
-        companion_port = port_override;
-        persist_port = true;
-    }
-
-    if persist_port {
-        repo.set_app_setting(COMPANION_PORT_KEY, &companion_port.to_string())
-            .await?;
-    }
-
-    Ok((companion_enabled, companion_port))
+    Ok((enabled, port))
 }
 
 impl AppState {
@@ -877,11 +858,7 @@ impl AppState {
 
         self.configure_companion_service(enabled, port).await?;
 
-        if let Err(err) = self
-            .repository
-            .set_app_setting(COMPANION_PORT_KEY, &port.to_string())
-            .await
-        {
+        if let Err(err) = self.repository.store_setting(&COMPANION_PORT, &port).await {
             if let Err(rollback_err) = self
                 .configure_companion_service(previous_enabled, previous_port)
                 .await
@@ -896,12 +873,12 @@ impl AppState {
 
         if let Err(err) = self
             .repository
-            .set_app_setting(COMPANION_FEATURE_KEY, if enabled { "1" } else { "0" })
+            .store_setting(&COMPANION_ENABLED, &Switch(enabled))
             .await
         {
             if let Err(rollback_err) = self
                 .repository
-                .set_app_setting(COMPANION_PORT_KEY, &previous_port.to_string())
+                .store_setting(&COMPANION_PORT, &previous_port)
                 .await
             {
                 tracing::error!(

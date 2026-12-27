@@ -10,6 +10,7 @@
 //! on. So a sermon the preacher restored stays restored.
 
 use chrono::{Days, NaiveDate};
+use presenter_persistence::StoredSetting;
 use tokio::time::{interval, Duration, MissedTickBehavior};
 use tracing::{info, warn};
 
@@ -21,9 +22,8 @@ use super::local_today;
 pub(crate) const ARCHIVE_AFTER_DAYS: u64 = 30;
 
 /// The cutoff of the last complete pass: dates before it were handled.
-pub(crate) const ARCHIVED_THROUGH_KEY: &str = "sermons.autoArchivedThrough";
-
-const DATE_FORMAT: &str = "%Y-%m-%d";
+pub(crate) const ARCHIVED_THROUGH: StoredSetting<NaiveDate> =
+    StoredSetting::text("sermons.autoArchivedThrough");
 
 /// How often the task looks whether the local date moved on.
 const DAY_CHECK: Duration = Duration::from_secs(3600);
@@ -36,37 +36,17 @@ pub(crate) fn archive_cutoff(today: NaiveDate) -> NaiveDate {
 }
 
 impl AppState {
-    /// The stored cutoff of the last complete pass; an unreadable value counts
-    /// as none (every older sermon is looked at again, once).
-    async fn archived_through(&self) -> anyhow::Result<Option<NaiveDate>> {
-        let Some(raw) = self
-            .repository
-            .get_app_setting(ARCHIVED_THROUGH_KEY)
-            .await?
-        else {
-            return Ok(None);
-        };
-        match NaiveDate::parse_from_str(&raw, DATE_FORMAT) {
-            Ok(date) => Ok(Some(date)),
-            Err(err) => {
-                warn!(
-                    target: "presenter::bible::sermon",
-                    value = raw.as_str(),
-                    %err,
-                    "unreadable sermon archive mark, starting from the beginning"
-                );
-                Ok(None)
-            }
-        }
-    }
-
     /// Archive every active sermon dated before [`archive_cutoff`]`(today)`
     /// that no earlier pass handled. Answers how many were archived; one that
     /// fails is logged, the rest still go, and the mark stays where it was so
     /// the next pass tries it again.
     pub(crate) async fn archive_old_sermons(&self, today: NaiveDate) -> anyhow::Result<usize> {
         let cutoff = archive_cutoff(today);
-        let from = self.archived_through().await?;
+        // An unreadable mark counts as none: every older sermon is looked at once more.
+        let from = self
+            .repository
+            .setting_if_readable(&ARCHIVED_THROUGH)
+            .await?;
         if from.is_some_and(|from| from >= cutoff) {
             return Ok(0);
         }
@@ -98,9 +78,8 @@ impl AppState {
             }
         }
         if !failed {
-            let mark = cutoff.format(DATE_FORMAT).to_string();
             self.repository
-                .set_app_setting(ARCHIVED_THROUGH_KEY, &mark)
+                .store_setting(&ARCHIVED_THROUGH, &cutoff)
                 .await?;
         }
         Ok(archived)

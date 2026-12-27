@@ -150,6 +150,7 @@ fn sentence_from_model(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::repository::StoredSetting;
     use chrono::{DateTime, TimeZone};
     use sea_orm::{ConnectionTrait, DbBackend, Statement};
 
@@ -286,7 +287,8 @@ mod tests {
         repo.insert_listen_transcript(&[row(14, 1, "a"), row(15, 2, "b"), row(16, 3, "c")])
             .await
             .unwrap();
-        repo.set_app_setting("listen.mics", "[]").await.unwrap();
+        let other = StoredSetting::<u8>::text("test.other");
+        repo.store_setting(&other, &7).await.unwrap();
         assert_eq!(
             repo.prune_listen_transcript_before(date(15)).await.unwrap(),
             1
@@ -305,11 +307,8 @@ mod tests {
             "the cutoff date itself is kept"
         );
         assert_eq!(
-            repo.get_app_setting("listen.mics")
-                .await
-                .unwrap()
-                .as_deref(),
-            Some("[]"),
+            repo.setting(&other).await.unwrap(),
+            Some(7),
             "no other table is touched"
         );
     }
