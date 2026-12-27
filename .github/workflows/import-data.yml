@@ -1,7 +1,8 @@
 name: Import Data
 # Manual trigger only — workflow_dispatch. The one way from song files to a site (#1146): the
 # church's songs come from the private repository presenter-songs, always its newest state. No
-# deploy brings any; a site edits its songs in its own database.
+# deploy brings any; a site edits its songs in its own database. An import REPLACES every library
+# that has the name of a folder there, with the edits made in it and its place in playlists.
 
 on:
   workflow_dispatch:
@@ -15,7 +16,7 @@ on:
           - production
           - pp
       import_type:
-        description: "What to import"
+        description: "What to import (songs REPLACE the libraries of the same names, with their edits)"
         required: true
         type: choice
         options:
@@ -145,8 +146,8 @@ jobs:
           command -v rsync >/dev/null || sudo apt-get update -qq && sudo apt-get install -y -qq rsync
           SU=${{ steps.su.outputs.service_user }}
           ssh deploy-target "sudo install -d -o $SU -g $SU ${{ steps.env.outputs.deploy_dir }}/libraries"
-          # #929: written as root on the host, owned by the service user.
-          rsync -avz --delete --exclude=.git --rsync-path="sudo rsync" --chown=$SU:$SU -e "ssh -i ~/.ssh/id_deploy" \
+          # #929: written as root on the host, owned by the service user. Not verbose: the log is public.
+          rsync -az --delete --exclude=.git --rsync-path="sudo rsync" --chown=$SU:$SU -e "ssh -i ~/.ssh/id_deploy" \
             data/songs-private/ \
             deploy-target:${{ steps.env.outputs.deploy_dir }}/libraries/
 

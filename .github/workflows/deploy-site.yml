@@ -358,14 +358,10 @@ jobs:
           # #929: the deploy dir is not the deploy user's — write as root (the swap step hands
           # the copies to the service user); root's umask 022 keeps them readable by the admin login.
           sudo mkdir -p "$BACKUP_DIR"
-          if [ -f "$DB_PATH" ] && [ -s "$DB_PATH" ]; then
-            TIMESTAMP=$(date +%Y%m%d-%H%M%S)
-            sudo cp "$DB_PATH" "${BACKUP_DIR}/presenter-${TIMESTAMP}.db"
-            echo "Database backed up to ${BACKUP_DIR}/presenter-${TIMESTAMP}.db"
-            ls -t "$BACKUP_DIR"/presenter-*.db 2>/dev/null | tail -n +6 | xargs -r sudo rm --
-          else
-            echo "No existing database to back up"
-          fi
+          TIMESTAMP=$(date +%Y%m%d-%H%M%S)
+          sudo cp "$DB_PATH" "${BACKUP_DIR}/presenter-${TIMESTAMP}.db"
+          echo "Database backed up to ${BACKUP_DIR}/presenter-${TIMESTAMP}.db"
+          ls -t "$BACKUP_DIR"/presenter-*.db 2>/dev/null | tail -n +6 | xargs -r sudo rm --
           REMOTE_SCRIPT
 
       - name: Validate database schema
@@ -373,10 +369,6 @@ jobs:
           ssh deploy-target << 'REMOTE_SCRIPT'
           set -e
           DB_PATH="${{ env.DEPLOY_DIR }}/presenter.db"
-          if [ ! -f "$DB_PATH" ] || [ ! -s "$DB_PATH" ]; then
-            echo "No database - will be created on first start"
-            exit 0
-          fi
           echo "Validating schema compatibility with new binary (validate mode)..."
           # #771: probe the STAGED (incoming) binary, NOT the running one. The
           # new binary lives at staging.new/ until the later "Swap staged

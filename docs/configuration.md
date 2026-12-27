@@ -367,8 +367,10 @@ refused (#1146).
 
 The church's ProPresenter files are in the private repository `zbynekdrlik/presenter-songs`, one folder for
 each library. Only the workflow **Import Data**, started by hand, reads them (deploy key
-`SONGS_DEPLOY_KEY`): it copies them to `$DEPLOY_DIR/libraries` of the chosen site and imports them. The tests
-run on invented songs in `tests/fixtures/libraries`.
+`SONGS_DEPLOY_KEY`): it copies them to `$DEPLOY_DIR/libraries` of the chosen site and imports them. **An
+import replaces every library of the site that has the name of a folder, with the operators' edits in it and
+its entries in playlists**; one new song is added in the operator page instead. The tests run on invented songs
+in `tests/fixtures/libraries`.
 
 Bible files are synced to `$DEPLOY_DIR/bibles/` during deploy. Only the public-domain KJV is
 stored in this repo (`data/bibles/kjv.usfm.zip`). SEB, Roháček, SEVP and Milosť are
@@ -381,8 +383,7 @@ into the gitignored `data/bibles-private/` with the read-only deploy key `BIBLES
 Uploaded stream-graphics images are stored content-addressed on disk as
 `$DEPLOY_DIR/stream-assets/<sha256>.<ext>` (a sibling of `presenter.db`), with a
 `stream_assets` metadata row per image. Unlike `video_sources` (wiped on every dev deploy),
-these are authored content and **survive deploys**: no deploy step deletes anything in the
-deploy dir but its own staging folder, and Import Data's `rsync --delete` is scoped to
+these are authored content and **survive deploys**: no deploy step touches the folder, and Import Data's `rsync --delete` is scoped to
 `$DEPLOY_DIR/libraries/`. The directory is created by the server at startup (and on demand by the
 upload handler); if ever lost, every asset is re-uploadable from the editor.
 

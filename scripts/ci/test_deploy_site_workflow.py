@@ -161,7 +161,7 @@ class DeploySiteWorkflowTest(unittest.TestCase):
         """#1146: a site's songs are in its database; only a person imports files (import-data.yml)."""
         for name in ("deploy-site.yml", "deploy.yml", "release.yml", "pipeline.yml"):
             text = code_lines((ROOT / ".github/workflows" / name).read_text(encoding="utf-8"))
-            for word in ("data/libraries", "songs-private", "--root", "library_sync"):
+            for word in ("data/libraries", "-dev/libraries", "}}/libraries", "songs-private", "--root", "library_sync"):
                 self.assertNotIn(word, text, f"{name}: {word}")
 
     def test_prba_runs_after_snv(self) -> None:

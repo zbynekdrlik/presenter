@@ -19,7 +19,7 @@ Schema is mutable during pre-release:
 - Deploys NEVER delete the database — only binaries and service files are updated
 - Database is backed up automatically before each deploy (5 retained in `backups/`)
 - Imports happen only via the explicit Import Data workflow. Deploys never touch the database.
-- New server installations start with an empty libraries table. Run the Import Data workflow once after first deploy to populate it.
+- A site without a database is not deployed to at all (`scripts/deploy/require_site_db.sh`): see "Library Management".
 
 ## Inspecting a production database (read-only)
 
@@ -91,8 +91,9 @@ To re-import source data (ProPresenter libraries, Bibles):
 
 1. Go to Actions > "Import Data" > Run workflow
 2. Select environment (dev/production) and import type
-3. Default mode (`--keep`) preserves existing data
-4. `--purge` mode replaces all libraries (WARNING: destroys playlists via FK cascade)
+3. Without `purge`, every library that has the name of a folder is **replaced**: its songs, the operators'
+   edits in them and their entries in playlists are gone (cascade); other libraries stay
+4. With `purge`, all libraries and playlists go first
 
 ## A song's name inside its `.pro` file can be junk (#875)
 
@@ -125,10 +126,11 @@ A site's songs live in its database: operators write and edit them there, and SN
 ProPresenter files are in the private repository `zbynekdrlik/presenter-songs` (#1146: the texts belong to
 many authors and this repository is public). No deploy brings songs.
 
-**To import songs from ProPresenter files:** push the `.pro` files to `presenter-songs`
-(`<LIBRARY_NAME>/<song>.pro`, noreply commit e-mail), then start the workflow **Import Data** with the site and
-`propresenter`. It always takes the newest state of that repository, and `purge` deletes the site's playlists.
-One song is imported faster in the operator page (new song → `.pro` file).
+**To add songs from ProPresenter files:** in the operator page, new song → `.pro` file. Nothing else changes.
+
+**Import Data with `propresenter` is not for adding songs.** It takes the whole repository `presenter-songs`,
+whose files are from June 2026, and puts them over the site's libraries of the same names (see "Manual Import"),
+so on SNV and PP it throws away what was edited since. Use it there only when the owner asks for exactly that.
 
 **A new site** is seeded with a copy of a running site's database, as `scripts/ops/seed_prba_from_snv.sh` did
 for PRBA. Its deploy is refused until the database is there (`scripts/deploy/require_site_db.sh`). A site that

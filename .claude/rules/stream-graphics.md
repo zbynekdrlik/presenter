@@ -43,7 +43,7 @@ The full text of this rule is in `.claude/rules-reference/stream-graphics.md`, w
   - 156: axum default body limit is 2 MiB
   - 160: `tokio::fs` works in presenter-server
   - 162: Serve/delete are id-addressed, traversal-safe:
-  - 167: **Deploy survival:** no deploy step deletes in the deploy dir; only Import Data does, inside `…/libraries/`.
+  - 167: **Deploy survival:** no deploy step touches the folder; Import Data deletes only inside `…/libraries/`.
   - 170: `NewStreamAsset` is now re-exported at the persistence crate root
 - 172: WASM output page (`/stream/{slug}`, #709+) — page-lane gotchas
   - 174: OBS transparency needs an `html` override, not just `body`.
