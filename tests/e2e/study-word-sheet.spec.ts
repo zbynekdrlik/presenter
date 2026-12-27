@@ -308,8 +308,8 @@ test("a late page of the scope left behind does not land", async ({ browser }) =
   );
   const { page } = opened;
   await expect(results(page)).toHaveAttribute("data-loaded-for", "G4102:all");
-  const release = await gateRoute(page, /strongs\/G4102\?scope=all&offset=100/);
-  const late = page.waitForResponse(/strongs\/G4102\?scope=all&offset=100/);
+  const release = await gateRoute(page, /strongs\/G4102\?.*offset=100&scope=all/);
+  const late = page.waitForResponse(/strongs\/G4102\?.*offset=100&scope=all/);
   await role(page, "strongs-more").tap();
   await expect(role(page, "strongs-more")).toBeDisabled();
 
@@ -428,12 +428,13 @@ test("a word with several numbers has a tab each", async ({ browser }) => {
     "/ui/study?t=eng-kjv&p=GEN.1",
     "eng-kjv:GEN.1",
     async (page) => {
-      await page.route(/\/bible\/study\/chapter\?.*book_code=GEN/, (route) =>
-        route.fulfill({
+      await page.route(/\/bible\/study\/chapter\?.*book_code=GEN/, async (route) => {
+        const chapter = await (await route.fetch()).json();
+        await route.fulfill({
           status: 200,
           contentType: "application/json",
           body: JSON.stringify({
-            book: "Genesis",
+            ...chapter,
             verses: [
               {
                 verse: 1,
@@ -446,8 +447,8 @@ test("a word with several numbers has a tab each", async ({ browser }) => {
               },
             ],
           }),
-        }),
-      );
+        });
+      });
     },
   );
   const { page } = opened;
