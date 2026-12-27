@@ -43,6 +43,12 @@ pub fn outgoing<E: Endpoint>(_: E, at: &E::At, ask: &E::Ask) -> Result<Outgoing,
 
 pub async fn call<E: Endpoint>(request: E, at: E::At, ask: E::Ask) -> Result<E::Answer, ApiError> {
     let sent = outgoing(request, &at, &ask)?;
+    parsed::<E>(&exchange(sent).await?)
+}
+
+/// The part of [`call`] that is the same for every request, once in the page:
+/// what depends on `E` is in the page as many times as there are requests.
+async fn exchange(sent: Outgoing) -> Result<String, ApiError> {
     let request = RequestBuilder::new(&sent.address).method(sent.method);
     let request = match sent.body {
         Some(body) => request
@@ -51,7 +57,7 @@ pub async fn call<E: Endpoint>(request: E, at: E::At, ask: E::Ask) -> Result<E::
         None => request.build(),
     };
     let response = request.map_err(ApiError::Serialize)?.send().await;
-    answer::<E>(response.map_err(ApiError::Network)?).await
+    answer(response.map_err(ApiError::Network)?).await
 }
 
 /// A request that sends one file. The browser writes the header of the form,
@@ -67,7 +73,7 @@ pub async fn upload<E: Endpoint<Ask = OneFile>>(
     let address = address::<E>(&at, &OneFile).map_err(unsendable)?;
     let request = RequestBuilder::new(&address).method(HttpMethod::POST);
     let request = request.body(form).map_err(ApiError::Serialize)?;
-    answer::<E>(request.send().await.map_err(ApiError::Network)?).await
+    parsed::<E>(&answer(request.send().await.map_err(ApiError::Network)?).await?)
 }
 
 /// [`call`] that ends within `limit_ms` (#1009).
@@ -77,11 +83,16 @@ pub async fn call_within<E: Endpoint>(
     ask: E::Ask,
     limit_ms: u32,
 ) -> Result<E::Answer, ApiError> {
+    let sent = outgoing(request, &at, &ask)?;
+    parsed::<E>(&exchange_within(sent, limit_ms).await?)
+}
+
+async fn exchange_within(sent: Outgoing, limit_ms: u32) -> Result<String, ApiError> {
     let abort = web_sys::AbortController::new().map_err(js_error)?;
-    let answer = send_limited(&outgoing(request, &at, &ask)?, limit_ms, &abort).await;
+    let answer = send_limited(&sent, limit_ms, &abort).await;
     let (status, body) = answer.ok_or_else(|| js_error(JsValue::from_str("no answer")))?;
     if (200..300).contains(&status) {
-        return parsed::<E>(&body).map_err(unreadable);
+        return Ok(body);
     }
     Err(match error_message_of(&body) {
         Some(message) => ApiError::Refused(status, message),
@@ -97,28 +108,32 @@ pub fn send<E: Endpoint>(
     at: E::At,
     ask: E::Ask,
 ) -> impl Future<Output = Result<E::Answer, ApiError>> {
-    let started = outgoing(request, &at, &ask).and_then(|sent| {
-        let (method, body) = (sent.method.as_str(), sent.body.as_deref());
-        start_keepalive(method, &sent.address, body, SEND_TIMEOUT_MS)
-    });
-    async move {
-        let value = wasm_bindgen_futures::JsFuture::from(started?).await;
-        let response = value.map_err(js_error)?.dyn_into::<web_sys::Response>();
-        answer::<E>(Response::from(response.map_err(js_error)?)).await
-    }
+    let started = outgoing(request, &at, &ask).and_then(started);
+    async move { parsed::<E>(&finished(started?).await?) }
 }
 
-async fn answer<E: Endpoint>(response: Response) -> Result<E::Answer, ApiError> {
+fn started(sent: Outgoing) -> Result<js_sys::Promise, ApiError> {
+    let (method, body) = (sent.method.as_str(), sent.body.as_deref());
+    start_keepalive(method, &sent.address, body, SEND_TIMEOUT_MS)
+}
+
+async fn finished(started: js_sys::Promise) -> Result<String, ApiError> {
+    let value = wasm_bindgen_futures::JsFuture::from(started).await;
+    let response = value.map_err(js_error)?.dyn_into::<web_sys::Response>();
+    answer(Response::from(response.map_err(js_error)?)).await
+}
+
+/// The body of a success, or the refusal.
+async fn answer(response: Response) -> Result<String, ApiError> {
     if !response.ok() {
         return Err(status_with_refusal(response).await);
     }
-    let body = response.text().await.map_err(ApiError::Network)?;
-    parsed::<E>(&body).map_err(unreadable)
+    response.text().await.map_err(ApiError::Network)
 }
 
 /// An empty body (204) is the answer of a request that answers nothing.
-fn parsed<E: Endpoint>(body: &str) -> Result<E::Answer, serde_json::Error> {
-    serde_json::from_str(if body.is_empty() { "null" } else { body })
+fn parsed<E: Endpoint>(body: &str) -> Result<E::Answer, ApiError> {
+    serde_json::from_str(if body.is_empty() { "null" } else { body }).map_err(unreadable)
 }
 
 fn unsendable(err: serde_json::Error) -> ApiError {

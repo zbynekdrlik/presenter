@@ -70,20 +70,27 @@ const KEPT: &AsciiSet = &NON_ALPHANUMERIC
 /// When a value has no text form (a list in a query), or `at` does not have as
 /// many values as the path has variable parts: a mistake in the contract.
 pub fn address<E: Endpoint>(at: &E::At, ask: &E::Ask) -> Result<String, serde_json::Error> {
-    let mut address = path(E::PATH, at)?;
-    if E::METHOD.asks_in_the_address() {
-        for (index, (name, value)) in fields(ask)?.iter().enumerate() {
-            address.push(if index == 0 { '?' } else { '&' });
-            address.push_str(name);
-            address.push('=');
-            address.push_str(value);
-        }
+    let ask = if E::METHOD.asks_in_the_address() {
+        serde_json::to_value(ask)?
+    } else {
+        Value::Null
+    };
+    address_of(E::PATH, serde_json::to_value(at)?, ask)
+}
+
+fn address_of(pattern: &str, at: Value, ask: Value) -> Result<String, serde_json::Error> {
+    let mut address = path(pattern, at)?;
+    for (index, (name, value)) in fields(ask)?.iter().enumerate() {
+        address.push(if index == 0 { '?' } else { '&' });
+        address.push_str(name);
+        address.push('=');
+        address.push_str(value);
     }
     Ok(address)
 }
 
-fn path(pattern: &str, at: &impl Serialize) -> Result<String, serde_json::Error> {
-    let values = match serde_json::to_value(at)? {
+fn path(pattern: &str, at: Value) -> Result<String, serde_json::Error> {
+    let values = match at {
         Value::Null => Vec::new(),
         Value::Array(values) => values,
         one => vec![one],
@@ -109,8 +116,8 @@ fn path(pattern: &str, at: &impl Serialize) -> Result<String, serde_json::Error>
 }
 
 /// The fields that have a value; one that is `None` is left out.
-fn fields(ask: &impl Serialize) -> Result<Vec<(String, String)>, serde_json::Error> {
-    let fields = match serde_json::to_value(ask)? {
+fn fields(ask: Value) -> Result<Vec<(String, String)>, serde_json::Error> {
+    let fields = match ask {
         Value::Null => return Ok(Vec::new()),
         Value::Object(fields) => fields,
         _ => return Err(serde_json::Error::custom("a query is a struct")),
@@ -226,7 +233,7 @@ mod tests {
     fn a_path_without_its_value_is_an_error() {
         let error = address::<Wrong>(&(), &()).unwrap_err().to_string();
         assert!(error.contains("no value for {id}"), "{error}");
-        let error = path("/words", &"sk").unwrap_err().to_string();
+        let error = path("/words", Value::from("sk")).unwrap_err().to_string();
         assert!(error.contains("a value too many"), "{error}");
     }
 

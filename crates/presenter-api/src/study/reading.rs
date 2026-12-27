@@ -18,6 +18,7 @@ crate::endpoints! {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub struct ChapterAsk {
     pub translation: String,
     pub book_code: String,
@@ -67,6 +68,7 @@ pub struct Verse {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub struct CrossReferencesAsk {
     pub translation: String,
     pub book_code: String,
