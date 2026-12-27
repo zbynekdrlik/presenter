@@ -19,6 +19,7 @@
 //! failure's reason becomes the manifest's `last_error`. A download that would
 //! push the whole mirror past its byte budget is refused before it starts.
 
+use presenter_kit::worth_a_line;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
@@ -30,7 +31,7 @@ use super::manifest::{
     failure_summary, needs_download, playable, read_manifest, retire, write_manifest, FileFailure,
     Manifest, ManifestItem, RetiredFile, MANIFEST_FILE,
 };
-use super::{retry_backoff, should_log_failure, Budget};
+use super::{retry_backoff, Budget};
 use crate::drive::{DriveClient, DriveEntry, DriveError, RemoteFile};
 
 /// Prefix of an in-flight download's temp file inside a folder directory.
@@ -298,8 +299,8 @@ impl FolderSync<'_> {
     ) {
         let streak = prior.map_or(0, |f| f.streak).saturating_add(1);
         let backoff = retry_backoff(streak);
-        if should_log_failure(streak) {
-            tracing::warn!(file_id = %entry.id, name = %entry.name, streak, retry_in_min = backoff.num_minutes(), error = %err, "playback: file fetch failed");
+        if worth_a_line(streak) {
+            tracing::warn!(file_id = %entry.id, name = %entry.name, streak, retry_in_min = backoff.as_secs() / 60, error = %err, "playback: file fetch failed");
         } else {
             tracing::debug!(file_id = %entry.id, name = %entry.name, streak, error = %err, "playback: file fetch failed again");
         }
@@ -307,7 +308,7 @@ impl FolderSync<'_> {
             file_id: entry.id.clone(),
             name: entry.name.clone(),
             streak,
-            retry_at: self.now.checked_add_signed(backoff).unwrap_or(self.now),
+            retry_at: self.now + backoff,
             reason: err.to_string(),
         });
     }

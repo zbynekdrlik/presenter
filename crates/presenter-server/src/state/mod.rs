@@ -246,8 +246,8 @@ pub struct AppState {
     interpreter_tips: interpreter_tips::InterpreterTipsState,
     /// #1042: the Bible places the guest named, for the interpreter.
     interpreter_places: interpreter_places::SharedPlaces,
-    /// #852 C1a: the VBAN microphones (`listen.mics`) + `/listen/status`.
-    listen: crate::listen::ListenService,
+    /// #852: the microphones and everything that reads them.
+    listen: presenter_listen::ListenService,
     /// #771: how this process booted. In [`StartupMode::Validate`] the
     /// constructor + `from_config` skip every integration/background task and
     /// `/healthz` skips the live AI probe. Defaults to `Normal` for every
@@ -337,7 +337,7 @@ impl AppState {
             playback: crate::playback::PlaybackSync::new(&config.playback),
             interpreter_tips: interpreter_tips::InterpreterTipsState::new(),
             interpreter_places: interpreter_places::SharedPlaces::default(),
-            listen: crate::listen::ListenService::new(&config.listen),
+            listen: presenter_listen::ListenService::new(&config.listen),
             startup_mode: config.startup_mode,
         };
         // #771: heartbeat broadcasting is a background task — skip it in the
@@ -590,6 +590,12 @@ impl AppState {
     #[cfg(test)]
     pub(crate) async fn in_memory() -> anyhow::Result<Self> {
         Self::in_memory_with(&ServerConfig::for_tests("sqlite::memory:")).await
+    }
+
+    /// With the four microphones on the test device.
+    #[cfg(test)]
+    pub(crate) async fn in_memory_with_mics() -> anyhow::Result<Self> {
+        Self::in_memory_with(&ServerConfig::for_tests("sqlite::memory:").with_mics()).await
     }
 
     // OSC methods are in osc.rs

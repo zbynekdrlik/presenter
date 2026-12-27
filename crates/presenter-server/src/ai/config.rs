@@ -9,7 +9,7 @@ use super::agent_guard::DEFAULT_TURN_BUDGET_SECS;
 use super::client::DEFAULT_MAX_TOKENS;
 use super::context_budget::DEFAULT_CONTEXT_BUDGET_BYTES;
 use super::{AiSettings, DEFAULT_AI_API_URL, DEFAULT_AI_MODEL};
-use crate::config::Env;
+use presenter_kit::Env;
 
 /// A conversation left untouched between services must not keep growing toward
 /// its next question.

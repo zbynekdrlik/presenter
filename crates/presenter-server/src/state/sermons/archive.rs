@@ -9,8 +9,8 @@
 //! a site-local app setting) and the next pass takes only the dates from there
 //! on. So a sermon the preacher restored stays restored.
 
-use crate::jobs::ticker_after;
 use chrono::{Days, NaiveDate};
+use presenter_kit::ticker_after;
 use presenter_persistence::StoredSetting;
 use tokio::time::Duration;
 use tracing::{info, warn};

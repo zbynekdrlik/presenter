@@ -8,8 +8,8 @@
 //!
 //! The manager counts the repeats HERE — the consecutive `SourceSilent` outcomes
 //! per source — and hands the count out as `SourceSilent { attempt }`. Every line
-//! about a silent attempt is gated on it with [`should_log_silent_attempt`] (the
-//! `should_log_contention` / resolume #484 idiom), and the ONE line that ends a
+//! about a silent attempt is gated on it with [`presenter_kit::worth_a_line`] (a
+//! 24 h night of 30 s ticks: 12 lines at INFO, the others at DEBUG), and the ONE line that ends a
 //! streak, [`log_pipeline_streaming`], reports how long it was.
 //!
 //! A std mutex, held only for an increment / reset / retain and never across an
@@ -19,14 +19,6 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 
 use super::PipelineStartError;
-
-/// Whether a silent start attempt (1-based) logs at INFO: the first attempt and
-/// then only the power-of-two milestones, so a long silence is ~log2(N)+1 lines
-/// (a 24 h night of 30 s ticks: 12) instead of one per tick. Every other attempt
-/// logs at DEBUG. `0` is not a power of two, so it never logs. Pure → unit-tested.
-pub fn should_log_silent_attempt(attempt: u32) -> bool {
-    attempt.is_power_of_two()
-}
 
 /// One source's silent streak: how many starts in a row were silent, and — for the
 /// LAST of them — the advertised address no connection reached (#925).
@@ -215,36 +207,6 @@ mod tests {
                 panic!("expected SourceSilent, got {err:?}")
             }
         }
-    }
-
-    // The log gate is the resolume `should_log_error` idiom (#484): the first
-    // attempt and then only the power-of-two milestones, so a night of silence
-    // (~2880 attempts) logs ~12 INFO lines instead of one per 30 s tick.
-    #[test]
-    fn gate_logs_the_first_attempt_and_the_power_of_two_milestones() {
-        for attempt in [1, 2, 4, 8, 16, 32, 1024, 1 << 31] {
-            assert!(
-                should_log_silent_attempt(attempt),
-                "attempt #{attempt} is a milestone and must log at INFO"
-            );
-        }
-        for attempt in [0, 3, 5, 6, 7, 9, 100, 1000, u32::MAX] {
-            assert!(
-                !should_log_silent_attempt(attempt),
-                "attempt #{attempt} must stay at DEBUG"
-            );
-        }
-    }
-
-    #[test]
-    fn gate_logs_exactly_log2_plus_one_lines_over_a_long_streak() {
-        let logged = (1..=2880u32)
-            .filter(|attempt| should_log_silent_attempt(*attempt))
-            .count();
-        assert_eq!(
-            logged, 12,
-            "a 24 h silent night (2880 x 30 s) logs attempts 1,2,4,...,2048"
-        );
     }
 
     #[test]

@@ -283,7 +283,7 @@ async fn a_late_change_after_an_outage_is_still_corrected() {
 /// #655 F16: a note while AbleSet is switched off leaves a trace.
 #[tokio::test]
 async fn a_note_while_ableset_is_off_is_warned_about_and_recorded() {
-    let capture = crate::tracing_capture::Capture::install();
+    let capture = presenter_kit::capture::Capture::install();
     let rig = Rig::playing_alpha().await;
     let settings = rig.state.ableset_settings().await.unwrap();
     let draft = presenter_core::AbleSetSettingsDraft {

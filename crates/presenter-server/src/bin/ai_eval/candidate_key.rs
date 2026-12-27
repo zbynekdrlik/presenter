@@ -20,7 +20,7 @@
 //! keep working with the var absent OR blank), never sent as `Bearer ` with an
 //! empty token.
 
-use presenter_server::config::Env;
+use presenter_kit::Env;
 
 /// Env vars checked, in precedence order, for the candidate Bearer key.
 const KEY_ENV_VARS: [&str; 2] = ["OPENROUTER_API_KEY", "PRESENTER_AI_API_KEY"];

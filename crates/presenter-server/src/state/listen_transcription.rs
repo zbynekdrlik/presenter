@@ -1,6 +1,5 @@
 //! #852 C3-7: the guest transcription's three `app_settings` rows ↔ the
-//! supervisor. `listen.transcription` (the paid switch, the guest mic, the
-//! daily cap) and `listen.session` (today's choice) are written only by
+//! supervisor. `listen.transcription` (the paid switch and the daily cap) and `listen.session` (today's choice) are written only by
 //! `PUT /listen/transcription` / `PUT /listen/session`, under the listen save
 //! lock; `listen.usage` is the meter's own row, written by the supervisor
 //! through [`TranscriptionStore`]. All three are read at startup under the
@@ -13,17 +12,16 @@ use async_trait::async_trait;
 use chrono::NaiveDate;
 use presenter_api::interpreter::TipScope;
 use presenter_core::bible::sermon::Document;
-use presenter_core::listen::context::{context_terms, reference_term, ContextInputs};
+use presenter_core::listen::context::{reference_term, ContextInputs};
 use presenter_core::listen::transcription::{
-    next_override, validate_transcription_change, SessionMode, SessionOverride,
-    TranscriptionSetting, TranscriptionStatus, UsageRow, SESSION_KEY, TRANSCRIPTION_KEY, USAGE_KEY,
+    next_override, validate_transcription, SessionMode, SessionOverride, TranscriptionSetting,
+    TranscriptionStatus, UsageRow, SESSION_KEY, TRANSCRIPTION_KEY, USAGE_KEY,
 };
+use presenter_listen::{ProvidersReport, TranscriptionStore, ASR_TARGET};
 use presenter_persistence::{SettingsAuditSource, StoredSetting};
 
 use super::ai_tips::AI_TIPS;
 use super::AppState;
-use crate::listen::providers::ProvidersReport;
-use crate::listen::transcription::{read_context, TranscriptionStore, ASR_TARGET};
 
 const TRANSCRIPTION: StoredSetting<TranscriptionSetting> = StoredSetting::json(TRANSCRIPTION_KEY);
 const SESSION: StoredSetting<SessionOverride> = StoredSetting::json(SESSION_KEY);
@@ -57,22 +55,15 @@ impl AppState {
         transcription.load_usage(usage, self.listen.today());
     }
 
-    /// `PUT /listen/transcription`: validated against the stored row and the
-    /// published mics (→ `TranscriptionValidationError`, 422), stored,
+    /// `PUT /listen/transcription`: validated (→ `CapOutOfRange`, 422), stored,
     /// applied, audited.
     pub(crate) async fn set_listen_transcription(
         &self,
         setting: TranscriptionSetting,
         actor: &str,
     ) -> anyhow::Result<TranscriptionStatus> {
+        validate_transcription(&setting)?;
         let save = self.listen.save_guard().await;
-        // Nothing readable stored: the setting in use (the default) is the one before.
-        let stored = self
-            .repository
-            .setting_if_readable(&TRANSCRIPTION)
-            .await?
-            .unwrap_or_else(|| self.listen.transcription().rows().setting);
-        validate_transcription_change(&setting, Some(&stored), &self.listen.mics())?;
         let by = SettingsAuditSource::HttpSetter;
         let apply = || self.listen.transcription().set_setting(setting.clone());
         let generation = self
@@ -82,7 +73,6 @@ impl AppState {
         tracing::info!(
             target: ASR_TARGET,
             enabled = setting.enabled,
-            guest_mic = setting.guest_mic.as_deref().unwrap_or(""),
             daily_cap_minutes = setting.daily_cap_minutes,
             actor,
             "guest transcription setting saved"
@@ -134,10 +124,7 @@ impl AppState {
         if !self.startup_mode().starts_integrations() {
             return Ok(None);
         }
-        let state = self.clone();
-        let today = self.listen.today();
-        let context = async move { context_terms(&read_context(&state, today).await) };
-        Ok(Some(self.listen.providers().check(context).await?))
+        Ok(Some(self.listen.check_providers(self.clone()).await?))
     }
 
     /// The references of today's sermons, in the order of their texts.

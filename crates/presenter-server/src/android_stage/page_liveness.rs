@@ -19,6 +19,7 @@
 //! launch-now endpoint), so a display whose app is NOT foreground relaunches
 //! as before either way.
 
+use presenter_kit::worth_a_line;
 use std::net::IpAddr;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -238,10 +239,10 @@ pub(super) async fn forced_launch(
 }
 
 /// INFO on the 1st, 2nd, 4th, 8th … relaunch of a streak, DEBUG otherwise
-/// (`should_log_adb_streak`, the #484 power-of-two gate).
+/// ([`worth_a_line`]).
 fn log_page_relaunch(config: &AndroidStageDisplay, silent_for: Duration, relaunches: u32) {
     let next_in_min = relaunch_gap(relaunches).as_secs() / 60;
-    if super::should_log_adb_streak(relaunches) {
+    if worth_a_line(relaunches) {
         info!(
             display = %config.label,
             host = %config.host,

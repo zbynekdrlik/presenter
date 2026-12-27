@@ -1,8 +1,7 @@
 //! `GET /listen/ws` (#852 C3-6, spec §4, plan Decision 8): the guest's live
 //! transcript. On connect ONE `snapshot`, then every `sentence` / `tail` /
 //! `session` message of the [`TranscriptHub`]. A reader that fell
-//! [`HUB_CAPACITY`](crate::listen::transcript_hub::HUB_CAPACITY) messages
-//! behind gets a fresh `snapshot` (a resync, INFO). What the client sends is
+//! further behind than the hub keeps messages gets a fresh `snapshot` (a resync, INFO). What the client sends is
 //! read only to notice the close and that it is alive. Outside a sermon the hub
 //! sends nothing, so a WS Ping goes out every [`KEEPALIVE`] (under Cloudflare's
 //! 100 s idle cut); a client that sent no frame — not even the automatic
@@ -25,10 +24,10 @@ use tokio::sync::broadcast::error::RecvError;
 use tokio::time::Instant;
 
 use super::integrations::extract_client_ip;
-use crate::jobs::ticker_after;
-use crate::listen::transcript_hub::TranscriptHub;
 use crate::live::{close_frame_reason, WsEndReason};
 use crate::state::AppState;
+use presenter_kit::ticker_after;
+use presenter_listen::TranscriptHub;
 
 /// The target of the reader lines (plan Decision 16).
 pub(crate) const LISTEN_WS_TARGET: &str = "presenter::listen::ws";

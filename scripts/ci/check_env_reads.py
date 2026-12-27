@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The server reads the process environment in one file, ``config/env.rs``.
+"""The server and its parts read the process environment in one file, ``Env``'s own.
 
 Every part gets its settings from an ``Env``. A second read is a setting that
 ``ServerConfig`` does not know, with its own idea of an empty or a wrong value,
@@ -17,21 +17,22 @@ import re
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-SERVER = ROOT / "crates/presenter-server/src"
+CRATES = ROOT / "crates"
+PARTS = ("presenter-kit", "presenter-listen", "presenter-server")
 PAGE = "docs/configuration.md"
-READER = "config/env.rs"
+READER = "presenter-kit/src/env.rs"
 
 BEFORE_THE_LOG = "the log takes it from the environment, so it is set before anything else"
 ONCE = "the program makes its one snapshot here"
 
 # (file, what it may name) -> why.
 EXCEPTIONS = {
-    ("main.rs", '"RUST_LOG"'): BEFORE_THE_LOG,
-    ("main.rs", "of_process"): ONCE,
-    ("bin/ai_eval/main.rs", '"RUST_LOG"'): BEFORE_THE_LOG,
-    ("bin/ai_eval/main.rs", "of_process"): ONCE,
-    ("panic_policy.rs", "VAR"): "a test runs itself again in a child process and tells it so",
-    ("recordings/text.rs", "RECORD"): "the person who runs the tests asks for new recordings",
+    ("presenter-server/src/main.rs", '"RUST_LOG"'): BEFORE_THE_LOG,
+    ("presenter-server/src/main.rs", "of_process"): ONCE,
+    ("presenter-server/src/bin/ai_eval/main.rs", '"RUST_LOG"'): BEFORE_THE_LOG,
+    ("presenter-server/src/bin/ai_eval/main.rs", "of_process"): ONCE,
+    ("presenter-server/src/panic_policy.rs", "VAR"): "a test runs itself again in a child process and tells it so",
+    ("presenter-server/src/recordings/text.rs", "RECORD"): "the person who runs the tests asks for new recordings",
 }
 
 # No setting of a running server -> why.
@@ -90,8 +91,9 @@ def undocumented(files: dict, page: str) -> list:
 
 def main() -> int:
     files = {
-        path.relative_to(SERVER).as_posix(): path.read_text(encoding="utf-8")
-        for path in SERVER.rglob("*.rs")
+        path.relative_to(CRATES).as_posix(): path.read_text(encoding="utf-8")
+        for part in PARTS
+        for path in (CRATES / part / "src").rglob("*.rs")
     }
     missing = undocumented(files, (ROOT / PAGE).read_text(encoding="utf-8"))
     found = problems(files)

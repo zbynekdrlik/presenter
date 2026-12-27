@@ -27,6 +27,7 @@
 //!
 //! Pure data, synthetic `Instant`s, no I/O: unit-tested on any CI host.
 
+use presenter_kit::worth_a_line;
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
@@ -172,7 +173,7 @@ impl DriftGuard {
                 DriftAction::Suppressed {
                     lead_min_ms: lead,
                     reason,
-                    log: self.suppressed_streak.is_power_of_two(),
+                    log: worth_a_line(self.suppressed_streak),
                 }
             }
         }

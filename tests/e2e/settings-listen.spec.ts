@@ -1,11 +1,8 @@
 import { test, expect, type Page } from "@playwright/test";
-import { spawn, type ChildProcess } from "node:child_process";
-import { once } from "node:events";
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import {
-  REPO_ROOT,
   attachConsoleErrorCollector,
   deriveTestConfig,
   refreshDevData,
@@ -14,27 +11,21 @@ import {
   type ServerHandle,
   openView,
 } from "./support";
+import { MIC, MICS, TEST_IFACE, fallSilent, speak } from "./test-mics";
 
-// #852 C1b — Settings → "Počúvanie": the listening microphones card.
-// A real browser adds a microphone in the shared inline editor (the three selects
-// through their real `change` events), gets the server's Slovak 422 rule inline
-// naming the id the editor showed, saves (the id comes from the role), edits a
-// mic in place (the other mic comes back unchanged: the whole-list PUT) and
-// removes one; the card fits a 360 px phone, also with the editor open. Two more
-// tests (C1b-7) cover the live part of the card: one plays a 1 kHz tone from the
-// real VBAN sender scripts/dev/listen/vban_send.py into this server's loopback
-// socket, watches the row's health, switches the recorder on for today and off
-// again and reads the WAV back from this file's temp folder; one fails the status
-// poll twice and sees the card show nothing instead of stale numbers; one hides the
-// operator's Settings panel (mounted under display: none) and sees it fetch nothing
-// and open again without the status it held.
+// #852 C1b, #933 — Settings → "Počúvanie": the four microphones, the channels
+// "mic 1" … "mic 4" of Presenter's own Dante device. The card only shows them: what
+// feeds a channel is Dante patching. This server has the test device, so a 1 kHz tone
+// plays into the first microphone: its row shows the health, the recorder is switched
+// on for today and off again and the WAV is read back from this file's temp folder.
+// One test fails the status poll twice and sees the card show nothing instead of stale
+// numbers; one hides the operator's Settings panel (mounted under display: none) and
+// sees it fetch nothing and open again without the status it held. A box without the
+// device: settings-listen-dante.spec.ts.
 
 let serverHandle: ServerHandle | undefined;
 let baseURL: string;
 let recordings: string | undefined;
-const STREAM = "E2E_INTERP";
-// The guest the real sender plays as (a stream of its own, like STREAM).
-const GUEST_STREAM = "E2E_GUEST";
 
 test.describe.configure({ timeout: 120_000 });
 
@@ -44,10 +35,12 @@ test.beforeAll(async ({}, testInfo) => {
   await refreshDevData(config.dbUrl);
   recordings = mkdtempSync(path.join(os.tmpdir(), "presenter-recordings-"));
   process.env.PRESENTER_LISTEN_RECORDINGS_DIR = recordings;
+  process.env.PRESENTER_LISTEN_DANTE_IFACE = TEST_IFACE;
   try {
     serverHandle = await startTestServer(config.port, config.dbUrl, config.oscPort);
   } finally {
     delete process.env.PRESENTER_LISTEN_RECORDINGS_DIR;
+    delete process.env.PRESENTER_LISTEN_DANTE_IFACE;
   }
 });
 
@@ -59,50 +52,10 @@ test.afterAll(async () => {
 
 test.beforeEach(async ({ request }) => {
   expect((await request.put(url("/listen/recorder"), { data: { enabled: false } })).ok()).toBe(true);
-  expect((await request.put(url("/listen/mics"), { data: [] })).ok()).toBe(true);
 });
 
 function url(p: string): string {
   return new URL(p, baseURL).toString();
-}
-
-type Mic = {
-  id: string;
-  name: string;
-  streamName: string;
-  senderIp: string | null;
-  channel: string;
-  language: string;
-  role: string;
-};
-
-const GUEST: Mic = {
-  id: "guest",
-  name: "Hosť",
-  streamName: "GUEST_EN",
-  senderIp: null,
-  channel: "left",
-  language: "en",
-  role: "guest",
-};
-const INTERP: Mic = {
-  id: "interp",
-  name: "Tlmočník",
-  streamName: "INTERP_SK",
-  senderIp: "192.0.2.10",
-  channel: "right",
-  language: "sk",
-  role: "interpreter",
-};
-
-async function seed(page: Page, mics: Mic[]): Promise<void> {
-  expect((await page.request.put(url("/listen/mics"), { data: mics })).ok()).toBe(true);
-}
-
-async function storedMics(page: Page): Promise<unknown[]> {
-  const reply = await page.request.get(url("/listen/mics"));
-  expect(reply.ok()).toBe(true);
-  return reply.json();
 }
 
 async function openSettings(page: Page): Promise<void> {
@@ -121,186 +74,33 @@ async function assertFitsPhone(page: Page): Promise<void> {
   expect(fit.scrollWidth).toBeLessThanOrEqual(fit.clientWidth);
 }
 
-// Exactly the real 422 lines of the refused saves are allowed; nothing else.
-function assertOnly422(errors: string[], refusals: number): void {
-  const refused = /Failed to load resource: the server responded with a status of 422\b/;
-  expect(errors.filter((line) => refused.test(line))).toHaveLength(refusals);
-  expect(errors.filter((line) => !refused.test(line))).toEqual([]);
-}
-
-test("a microphone is added, refused inline, saved and removed", async ({ page }) => {
+test("the four microphones show read-only, their device runs, and the card fits a phone", async ({ page }) => {
   const errors: string[] = [];
   attachConsoleErrorCollector(page, errors);
-  await openSettings(page);
-  const card = page.locator('[data-role="listen-card"]');
-  await expect(card.locator('[data-role="listen-empty"]')).toBeVisible();
-
-  // "+ Pridať mikrofón" opens the shared inline editor at the top of the list
-  await card.locator('[data-role="listen-add"]').click();
-  const editor = card.locator('[data-role="listen-new-item"] [data-role="listen-editor"]');
-  const idLine = editor.locator('[data-role="listen-id"]');
-  await expect(editor.locator('[data-role="listen-name"]')).toBeFocused();
-  await expect(idLine).toHaveText("Identifikátor: guest (podľa roly, nemení sa)");
-  await editor.locator('[data-role="listen-name"]').fill("Hosť E2E");
-  await editor.locator('[data-role="listen-stream"]').fill("HOSŤ_EN"); // not ASCII: the server refuses
-  await editor.locator('[data-role="listen-submit"]').click();
-  const message = card.locator('[data-role="listen-form-status"]');
-  await expect(message).toHaveAttribute("data-state", "error");
-  // the refusal names the id the editor showed
-  await expect(message).toContainText("Mikrofón „guest“: názov VBAN streamu môže mať 1–16 znakov ASCII");
-  expect(await storedMics(page)).toEqual([]);
-
-  // corrected, and the three selects moved off their defaults through real
-  // `change` events: an interpreter's id is "interp" (spec §5.6)
-  await editor.locator('[data-role="listen-name"]').fill("Tlmočník E2E");
-  await editor.locator('[data-role="listen-stream"]').fill(STREAM);
-  await editor.locator('[data-role="listen-role"]').selectOption("interpreter");
-  await editor.locator('[data-role="listen-language"]').selectOption("sk");
-  await editor.locator('[data-role="listen-channel"]').selectOption("mix");
-  await expect(idLine).toHaveText("Identifikátor: interp (podľa roly, nemení sa)");
-  await editor.locator('[data-role="listen-submit"]').click();
-  const row = card.locator('[data-role="listen-mic-list"] li[data-id="interp"]');
-  await expect(row.locator(".settings__host-label")).toHaveText("Tlmočník E2E");
-  await expect(row.locator('[data-role="listen-config"]')).toHaveText(
-    "slovenčina · tlmočník · kanál zmes · id interp",
-  );
-  await expect(card.locator('[data-role="listen-count"]')).toHaveText("1");
-  expect(await storedMics(page)).toEqual([
-    { id: "interp", name: "Tlmočník E2E", streamName: STREAM, senderIp: null, channel: "mix", language: "sk", role: "interpreter" },
-  ]);
-
-  // removed: the confirm names the mic, the list is empty again
-  page.once("dialog", async (dialog) => {
-    expect(dialog.message()).toBe("Odstrániť mikrofón „Tlmočník E2E“? Presenter ho prestane počúvať.");
-    await dialog.accept();
-  });
-  await row.locator('[data-role="listen-delete"]').click();
-  await expect(card.locator('[data-role="listen-empty"]')).toBeVisible();
-  expect(await storedMics(page)).toEqual([]);
-
-  assertOnly422(errors, 1);
-});
-
-test("the editor saves VBAN mics only and a box without a Dante interface shows no Dante mic", async ({ page }) => {
-  // #933: the Dante mics are two fixed channels, never a setting — the editor has
-  // no transport choice and no Dante fields. The test server names no Dante
-  // interface (PRESENTER_LISTEN_DANTE_IFACE unset, as on dev and CI): no Dante
-  // device, no Dante mic, and the card says why. The fixed pair on a box WITH an
-  // interface: settings-listen-dante.spec.ts.
-  const errors: string[] = [];
-  attachConsoleErrorCollector(page, errors);
-  await openSettings(page);
-  const card = page.locator('[data-role="listen-card"]');
-  await card.locator('[data-role="listen-add"]').click();
-  const editor = card.locator('[data-role="listen-new-item"] [data-role="listen-editor"]');
-  await expect(editor.locator('[data-role="listen-stream"]')).toBeVisible();
-  await expect(editor.locator('[data-role="listen-transport"]')).toHaveCount(0);
-  await expect(editor.locator('[data-role="listen-dante-channel"]')).toHaveCount(0);
-  await expect(editor.locator('[data-role="listen-dante-source"]')).toHaveCount(0);
-  await expect(editor.locator('[data-role="listen-role"] option')).toHaveText(["hosť", "tlmočník", "kazateľ"]);
-  await editor.locator('[data-role="listen-name"]').fill("Hosť");
-  await editor.locator('[data-role="listen-stream"]').fill("GUEST_EN");
-  await editor.locator('[data-role="listen-submit"]').click();
-  const row = card.locator('[data-role="listen-mic-list"] li[data-id="guest"]');
-  await expect(row.locator('[data-role="listen-config"]')).toHaveText("angličtina · hosť · kanál ľavý (1) · id guest");
-  expect(await storedMics(page)).toEqual([
-    { id: "guest", name: "Hosť", streamName: "GUEST_EN", senderIp: null, channel: "left", language: "en", role: "guest" },
-  ]);
-
-  await expect(card.locator('[data-role="listen-dante"]')).toContainText("PRESENTER_LISTEN_DANTE_IFACE");
-  await expect(card.locator('[data-role="listen-dante-mics"]')).toHaveCount(0);
-  const status = await (await page.request.get(url("/listen/status"))).json();
-  expect(status.dante.state).toBe("no_interface");
-  expect(status.mics.map((mic: { id: string }) => mic.id)).toEqual(["guest"]);
-
-  expect(errors).toEqual([]);
-});
-
-test("a second guest shows the id it will get and a refusal names that id", async ({ page }) => {
-  const errors: string[] = [];
-  attachConsoleErrorCollector(page, errors);
-  await seed(page, [GUEST]);
-  await openSettings(page);
-  const card = page.locator('[data-role="listen-card"]');
-  await expect(card.locator('li[data-id="guest"]')).toBeVisible();
-
-  await card.locator('[data-role="listen-add"]').click();
-  const editor = card.locator('[data-role="listen-new-item"] [data-role="listen-editor"]');
-  const idLine = editor.locator('[data-role="listen-id"]');
-  // a guest already exists: the next guest id, from the listed ids
-  await expect(idLine).toHaveText("Identifikátor: guest-2 (podľa roly, nemení sa)");
-  await editor.locator('[data-role="listen-name"]').fill("Druhý hosť");
-  await editor.locator('[data-role="listen-stream"]').fill("HOSŤ_EN"); // not ASCII: the server refuses
-  await editor.locator('[data-role="listen-submit"]').click();
-  const message = card.locator('[data-role="listen-form-status"]');
-  await expect(message).toHaveAttribute("data-state", "error");
-  await expect(message).toContainText("Mikrofón „guest-2“: názov VBAN streamu môže mať 1–16 znakov ASCII");
-  expect(await storedMics(page)).toEqual([GUEST]);
-
-  // the line follows the role select and back
-  await editor.locator('[data-role="listen-role"]').selectOption("interpreter");
-  await expect(idLine).toHaveText("Identifikátor: interp (podľa roly, nemení sa)");
-  await editor.locator('[data-role="listen-role"]').selectOption("guest");
-  await expect(idLine).toHaveText("Identifikátor: guest-2 (podľa roly, nemení sa)");
-
-  await editor.locator('[data-role="listen-stream"]').fill("E2E_GUEST2");
-  await editor.locator('[data-role="listen-submit"]').click();
-  const row = card.locator('li[data-id="guest-2"]');
-  await expect(row.locator(".settings__host-label")).toHaveText("Druhý hosť");
-  await expect(row.locator('[data-role="listen-config"]')).toHaveText(
-    "angličtina · hosť · kanál ľavý (1) · id guest-2",
-  );
-  await expect(card.locator('[data-role="listen-count"]')).toHaveText("2");
-  expect(await storedMics(page)).toEqual([
-    GUEST,
-    { id: "guest-2", name: "Druhý hosť", streamName: "E2E_GUEST2", senderIp: null, channel: "left", language: "en", role: "guest" },
-  ]);
-
-  assertOnly422(errors, 1);
-});
-
-test("a microphone is edited in place, the other stays, and the card fits a 360 px phone", async ({ page }) => {
-  const errors: string[] = [];
-  attachConsoleErrorCollector(page, errors);
-  await seed(page, [GUEST, INTERP]);
   await page.setViewportSize({ width: 360, height: 800 });
   await openSettings(page);
   const card = page.locator('[data-role="listen-card"]');
-  const row = () => card.locator('li[data-id="interp"]');
-  await expect(row().locator('[data-role="listen-config"]')).toHaveText(
-    "slovenčina · tlmočník · kanál pravý (2) · id interp",
+  await expect(card.locator('[data-role="listen-count"]')).toHaveText("4");
+  await expect(card.locator('[data-role="listen-dante"]')).toHaveText(
+    "Dante: zariadenie presenter-listen beží na test — kanály „mic 1“ až „mic 4“, zdroj sa zapája v Dante.",
   );
-  await expect(row().locator(".settings__host-addr")).toContainText("INTERP_SK · od 192.0.2.10");
-  await expect(card.locator('[data-role="listen-count"]')).toHaveText("2");
-
-  await row().locator('[data-role="listen-edit"]').click();
-  const editor = row().locator('[data-role="listen-editor"]');
-  await expect(editor.locator('[data-role="listen-sender-ip"]')).toHaveValue("192.0.2.10");
-  await expect(editor.locator('[data-role="listen-channel"]')).toHaveValue("right");
-  await expect(editor.locator('[data-role="listen-language"]')).toHaveValue("sk");
-  await expect(editor.locator('[data-role="listen-role"]')).toHaveValue("interpreter");
-  // an edited mic keeps its id: the line shows it
-  await expect(editor.locator('[data-role="listen-id"]')).toHaveText("Identifikátor: interp (nemení sa)");
-  await editor.locator('[data-role="listen-name"]').fill("Tlmočník booth");
-  await editor.locator('[data-role="listen-sender-ip"]').fill("");
-  await editor.locator('[data-role="listen-channel"]').selectOption("mix");
-  await editor.locator('[data-role="listen-role"]').selectOption("preacher");
-  // still the same id after the role changed
-  await expect(editor.locator('[data-role="listen-id"]')).toHaveText("Identifikátor: interp (nemení sa)");
-  // the open editor (three selects, the id line) fits the phone before it is saved
-  await assertFitsPhone(page);
-  await editor.locator('[data-role="listen-submit"]').click();
-  await expect(row().locator(".settings__host-label")).toHaveText("Tlmočník booth");
-  await expect(row().locator('[data-role="listen-config"]')).toHaveText(
-    "slovenčina · kazateľ · kanál zmes · id interp",
-  );
-  // the whole list was written back: the other mic is exactly what it was, the
-  // edited one changed in place (its id kept, the selects stored)
-  expect(await storedMics(page)).toEqual([
-    GUEST,
-    { id: "interp", name: "Tlmočník booth", streamName: "INTERP_SK", senderIp: null, channel: "mix", language: "sk", role: "preacher" },
+  const rows = card.locator('[data-role="listen-mics"] [data-role="listen-mic"]');
+  await expect(rows.locator(".settings__host-label")).toHaveText([
+    "Dante mic 1",
+    "Dante mic 2",
+    "Dante mic 3",
+    "Dante mic 4",
   ]);
-
+  await expect(rows.locator('[data-role="listen-channel"]')).toHaveText([
+    "kanál Dante „mic 1“",
+    "kanál Dante „mic 2“",
+    "kanál Dante „mic 3“",
+    "kanál Dante „mic 4“",
+  ]);
+  await expect(rows.locator('[data-role="listen-config"]')).toHaveText(MICS.map((id) => `id ${id}`));
+  await expect(rows.locator('[data-role="listen-health"]').last()).toHaveText("Zatiaľ žiadny zvuk z Dante.");
+  // nothing to edit, add or delete
+  await expect(rows.locator("button")).toHaveCount(0);
   await assertFitsPhone(page);
   expect(errors).toEqual([]);
 });
@@ -315,7 +115,6 @@ type RecorderMic = {
 };
 
 type ListenStatus = {
-  socket: { state: string; localAddr: string | null };
   recorder: { enabled: boolean; mics: RecorderMic[] };
 };
 
@@ -329,33 +128,6 @@ async function listenStatus(page: Page): Promise<ListenStatus> {
 function recordingsRoot(): string {
   if (!recordings) throw new Error("the recordings folder was not created");
   return recordings;
-}
-
-/**
- * A 1 kHz half-scale tone, 48 kHz INT16, into the test server's VBAN socket.
- * `stopSender` ends it on every path (a `finally`); `seconds` only keeps a leaked
- * process finite, the test's own timeout bounds the test.
- */
-function startSender(port: number, seconds: number): ChildProcess {
-  return spawn(
-    "python3",
-    [
-      path.join(REPO_ROOT, "scripts", "dev", "listen", "vban_send.py"),
-      "--to",
-      `127.0.0.1:${port}`,
-      "--stream",
-      GUEST_STREAM,
-      "--seconds",
-      String(seconds),
-    ],
-    { stdio: "inherit" },
-  );
-}
-
-async function stopSender(sender: ChildProcess): Promise<void> {
-  if (sender.exitCode !== null || sender.signalCode !== null) return;
-  sender.kill("SIGTERM");
-  await once(sender, "exit");
 }
 
 /**
@@ -384,35 +156,33 @@ test("a received microphone shows its health and the recorder writes today's WAV
   const card = page.locator('[data-role="listen-card"]');
   const toggle = card.locator('[data-role="listen-recorder-toggle"]');
   const recorderState = card.locator('[data-role="listen-recorder-state"]');
-  // no mic: no socket, and nothing to record — the switch says so
-  await expect(card.locator('[data-role="listen-socket"]')).toContainText("nečinný");
-  await expect(recorderState).toContainText("Najprv pridaj mikrofón");
-  await expect(toggle).toBeDisabled();
+  await expect(recorderState).toContainText("Zapína sa vždy len na dnešný deň");
   // #852 C3-9: this server has no Soniox key — the guest transcription says so
   await expect(card.locator('[data-role="listen-transcription-key"]')).toContainText(
     "Chýba kľúč služby prepisu (Soniox)",
   );
 
-  await seed(page, [{ ...GUEST, name: "Hosť E2E", streamName: GUEST_STREAM }]);
-  const row = card.locator('li[data-id="guest"]');
+  const row = card.locator(`li[data-id="${MIC}"]`);
   const state = row.locator('[data-role="listen-state"]');
   await expect(state).toHaveAttribute("data-state", "waiting");
-  await expect(card.locator('[data-role="listen-socket"]')).toContainText("Počúva na 127.0.0.1:");
   await expect(toggle).toBeEnabled();
-  const localAddr = (await listenStatus(page)).socket.localAddr ?? "";
-  const port = Number(localAddr.split(":").pop());
-  expect(port).toBeGreaterThan(0);
 
-  const sender = startSender(port, 100);
+  await speak(page.request, baseURL);
   try {
     await expect(state).toHaveAttribute("data-state", "receiving");
     await expect(row.locator('[data-role="listen-health"]')).toContainText("dBFS ● hlas");
-    await expect(row.locator('[data-role="listen-health"]')).toContainText("48000 Hz · 1 kan. · int16");
+    // half scale; and the microphones nobody speaks into stay as they were
+    await expect(row.locator('[data-role="listen-health"]')).toContainText("-9,0 dBFS");
+    await expect(row.locator('[data-role="listen-health"]')).toContainText("od 1@test (prijíma)");
+    await expect(card.locator(`li[data-id="${MICS[1]}"] [data-role="listen-state"]`)).toHaveAttribute(
+      "data-state",
+      "waiting",
+    );
 
     // the recorder: on for today
     await toggle.check();
     await expect(recorderState).toContainText("vypne sa samo o polnoci");
-    await expect(row.locator('[data-role="listen-recording"]')).toContainText(/Nahráva: guest_\d{6}(-\d)?\.wav/);
+    await expect(row.locator('[data-role="listen-recording"]')).toContainText(/Nahráva: dante-mic-1_\d{6}(-\d)?\.wav/);
     expect((await listenStatus(page)).recorder.enabled).toBe(true);
     // more than half a second recorded before it is switched off
     await expect
@@ -424,7 +194,7 @@ test("a received microphone shows its health and the recorder writes today's WAV
     await expect(recorderState).toContainText("Nahrávanie je vypnuté");
     await expect.poll(async () => (await listenStatus(page)).recorder.mics[0].state).toBe("off");
   } finally {
-    await stopSender(sender);
+    await fallSilent(page.request, baseURL);
   }
 
   // The WAVs on disk: one day folder; one file per continuous stretch (a stall of
@@ -437,7 +207,7 @@ test("a received microphone shows its health and the recorder writes today's WAV
   const dayDir = path.join(root, days[0]);
   const files = readdirSync(dayDir);
   expect(files.length).toBeGreaterThanOrEqual(1);
-  for (const name of files) expect(name).toMatch(/^guest_\d{6}(-\d)?\.wav$/);
+  for (const name of files) expect(name).toMatch(/^dante-mic-1_\d{6}(-\d)?\.wav$/);
   const audio = files.map((name) => readWav(path.join(dayDir, name)));
   expect(audio.reduce((sum, data) => sum + data.length, 0)).toBeGreaterThan(16_000);
   // the status names the last file and its audio bytes: the file's own data size
@@ -453,20 +223,21 @@ test("a received microphone shows its health and the recorder writes today's WAV
   }
   expect(peak).toBeGreaterThan(8_000);
   await expect(row.locator('[data-role="listen-recording"]')).toContainText("Posledná nahrávka:");
+  // its channel stopped: 3 s later it is no longer said to receive
+  await expect(state).toHaveAttribute("data-state", "no_audio");
   expect(errors).toEqual([]);
 });
 
 test("a status poll that fails twice shows the card as unknown, not stale, and it recovers", async ({ page }) => {
   const errors: string[] = [];
   attachConsoleErrorCollector(page, errors);
-  await seed(page, [GUEST]);
   await openSettings(page);
   const card = page.locator('[data-role="listen-card"]');
   const toggle = card.locator('[data-role="listen-recorder-toggle"]');
-  const row = card.locator('li[data-id="guest"]');
+  const row = card.locator(`li[data-id="${MICS[3]}"]`);
   const state = row.locator('[data-role="listen-state"]');
   await expect(state).toHaveAttribute("data-state", "waiting");
-  await expect(card.locator('[data-role="listen-socket"]')).toContainText("Počúva na");
+  await expect(card.locator('[data-role="listen-dante"]')).toContainText("beží na test");
   await expect(toggle).toBeEnabled();
   await expect(toggle).toHaveJSProperty("indeterminate", false);
 
@@ -480,8 +251,7 @@ test("a status poll that fails twice shows the card as unknown, not stale, and i
   });
   await expect(state).toHaveAttribute("data-state", "unknown");
   await expect(state).toHaveText("—");
-  await expect(row.locator('[data-role="listen-health"]')).toHaveText("");
-  await expect(card.locator('[data-role="listen-socket"]')).toHaveText("");
+  await expect(card.locator('[data-role="listen-dante"]')).toHaveText("");
   // the switch is neither on nor off now, and the line says why
   await expect(card.locator('[data-role="listen-recorder-state"]')).toHaveText("Stav nahrávania nie je známy.");
   await expect(toggle).toBeDisabled();
@@ -491,7 +261,7 @@ test("a status poll that fails twice shows the card as unknown, not stale, and i
   // it answers again: the card is back with what the server says
   await page.unroute("**/listen/status");
   await expect(state).toHaveAttribute("data-state", "waiting");
-  await expect(card.locator('[data-role="listen-socket"]')).toContainText("Počúva na");
+  await expect(card.locator('[data-role="listen-dante"]')).toContainText("beží na test");
   await expect(toggle).toBeEnabled();
   await expect(toggle).toHaveJSProperty("indeterminate", false);
 
@@ -504,7 +274,6 @@ test("a status poll that fails twice shows the card as unknown, not stale, and i
 test("the operator's hidden Settings panel fetches nothing and shows no old status when it opens again", async ({ page }) => {
   const errors: string[] = [];
   attachConsoleErrorCollector(page, errors);
-  await seed(page, [GUEST]);
   let statusRequests = 0;
   page.on("request", (request) => {
     if (new URL(request.url()).pathname === "/listen/status") statusRequests += 1;
@@ -512,7 +281,7 @@ test("the operator's hidden Settings panel fetches nothing and shows no old stat
   await page.goto(url("/ui/operator/settings"));
   await page.waitForSelector('body[data-wasm-ready="true"]', { timeout: 30_000 });
   const card = page.locator('[data-role="listen-card"]');
-  const state = card.locator('li[data-id="guest"] [data-role="listen-state"]');
+  const state = card.locator(`li[data-id="${MICS[3]}"] [data-role="listen-state"]`);
   const toggle = card.locator('[data-role="listen-recorder-toggle"]');
   await expect(card).toBeVisible();
   await expect(state).toHaveAttribute("data-state", "waiting");

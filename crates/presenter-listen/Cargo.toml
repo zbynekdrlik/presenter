@@ -1,0 +1,43 @@
+[package]
+name = "presenter-listen"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[features]
+default = []
+# `testing` (scripted providers) and the Dante device that plays what a test
+# hands it.
+test-helpers = []
+
+[dependencies]
+anyhow.workspace = true
+async-trait.workspace = true
+base64 = "0.22"
+chrono.workspace = true
+# #852: the microphones over Dante, received in-process — dstack's `dlink`
+# (the Dante device an app embeds: discovery, ARC/CMC, RX flows, the PTP
+# follower, the rate conversion to 16 kHz on the device clock). Public, our own
+# (MIT OR Apache-2.0); no C dependency. Pinned to a release tag.
+dlink = { git = "https://github.com/zbynekdrlik/dstack", tag = "v1.0.7" }
+futures-util.workspace = true
+presenter-core = { path = "../presenter-core" }
+presenter-kit = { path = "../presenter-kit" }
+# The wait-free single-producer ring between dlink's media thread (which must
+# not lock or allocate) and the tokio side (MIT OR Apache-2.0, no deps).
+rtrb = "0.3"
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["net", "io-util"] }
+# #852 C3: the Soniox and Gemini real-time WebSocket clients, with rustls + the
+# webpki root set (reqwest's).
+tokio-tungstenite = { version = "0.29", features = ["rustls-tls-webpki-roots"] }
+tracing.workspace = true
+
+[dev-dependencies]
+presenter-kit = { path = "../presenter-kit", features = ["test-helpers"] }
+tempfile = "3.10"
+tokio = { workspace = true, features = ["test-util"] }

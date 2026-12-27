@@ -26,9 +26,9 @@ use super::proxy::ProxyProtocol;
 use super::test_support::{now, served_end, TestCa, TlsClient, DAY, NAME};
 use super::*;
 use crate::access;
-use crate::config::Env;
 use crate::router::{build_guest_router, build_router};
 use crate::state::AppState;
+use presenter_kit::Env;
 
 /// The certificate as `wstack_https::keep` gives it, changed by the test.
 #[derive(Debug, Default)]
@@ -333,7 +333,7 @@ async fn a_websocket_from_another_sites_page_is_refused() {
 #[tokio::test]
 async fn a_client_cannot_set_its_address_or_where_it_is() {
     let site = site().await;
-    let capture = crate::tracing_capture::Capture::install();
+    let capture = presenter_kit::capture::Capture::install();
     let spoofed = "GET /api/network-mode\nX-Forwarded-For: 203.0.113.9\n\
                    CF-Connecting-IP: 203.0.113.9\nX-Real-IP: 203.0.113.9";
     let (status, _, body) = site.https(spoofed).await;
@@ -558,7 +558,7 @@ fn v2_header(command: ppp::v2::Command, client: &str) -> Vec<u8> {
 /// One request after `first`; the status and the request log's client.
 async fn proxied_request(
     site: &Site,
-    capture: &crate::tracing_capture::Capture,
+    capture: &presenter_kit::capture::Capture,
     first: &[u8],
 ) -> (u16, String) {
     let mut stream = site
@@ -575,7 +575,7 @@ async fn proxied_request(
     (split(&answer).0, client)
 }
 
-fn refused_peers(capture: &crate::tracing_capture::Capture) -> Vec<String> {
+fn refused_peers(capture: &presenter_kit::capture::Capture) -> Vec<String> {
     capture
         .events_with_message("an HTTPS connection was not accepted")
         .iter()
@@ -587,7 +587,7 @@ fn refused_peers(capture: &crate::tracing_capture::Capture) -> Vec<String> {
 async fn behind_the_proxy_the_app_sees_the_client_the_header_names() {
     use ppp::v2::Command;
     let site = proxied_site().await;
-    let capture = crate::tracing_capture::Capture::install();
+    let capture = presenter_kit::capture::Capture::install();
     let header = v2_header(Command::Proxy, "192.0.2.10:51000");
     let (status, client) = proxied_request(&site, &capture, &header).await;
     assert_eq!((status, client.as_str()), (200, r#""192.0.2.10""#));
@@ -617,7 +617,7 @@ async fn behind_the_proxy_the_app_sees_the_client_the_header_names() {
 #[tokio::test]
 async fn behind_the_proxy_a_connection_without_a_good_header_is_closed() {
     let site = proxied_site().await;
-    let capture = crate::tracing_capture::Capture::install();
+    let capture = presenter_kit::capture::Capture::install();
     // A client straight to the port (no header): its ClientHello is no header.
     assert!(site.client().connect(site.addr, NAME).await.is_err());
     // A v1 header, and a v2 signature with a broken rest.
@@ -680,7 +680,7 @@ async fn without_the_setting_a_proxy_header_is_never_read() {
 #[tokio::test]
 async fn without_the_setting_a_failed_handshake_is_logged_once_with_the_socket_peer() {
     let site = site().await;
-    let capture = crate::tracing_capture::Capture::install();
+    let capture = presenter_kit::capture::Capture::install();
     let client = site.client();
     assert!(client.connect(site.addr, "evil.example.org").await.is_err());
     for _ in 0..200 {

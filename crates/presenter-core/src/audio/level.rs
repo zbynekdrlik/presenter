@@ -38,7 +38,6 @@ pub fn is_voiced(dbfs: f32) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::audio::vban::f32_to_int16;
 
     #[test]
     fn the_levels_match_songplayers_pcm_dbfs() {
@@ -55,7 +54,7 @@ mod tests {
         let tone: Vec<i16> = (0..1600)
             .map(|n| {
                 let x = 0.5 * (std::f64::consts::TAU * 1000.0 * f64::from(n) / 16_000.0).sin();
-                f32_to_int16(x as f32)
+                (x * 32_767.0).round() as i16
             })
             .collect();
         assert_eq!(rms_dbfs(&tone), -9.03);

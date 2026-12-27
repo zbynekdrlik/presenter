@@ -14,9 +14,10 @@
 //! one of them down, its host found the other Arena on the next port and
 //! both hosts drove the same composition.
 
-use super::driver::{should_log_error, FetchReason, HostDriver};
+use super::driver::{FetchReason, HostDriver};
 use super::port_claims::SiblingPorts;
 use super::{PortDriftEvent, ResolumeConnectionSnapshot};
+use presenter_kit::worth_a_line;
 use reqwest::Client;
 use std::{sync::Arc, time::Duration};
 use tokio::sync::RwLock;
@@ -82,7 +83,7 @@ pub(super) fn drift_candidates(configured_port: u16, siblings: &SiblingPorts) ->
 /// (the 1st, 2nd, 4th, 8th failure and so on); DEBUG otherwise. Pure, so the
 /// gate is unit-tested.
 pub(super) fn sibling_skip_is_warn(consecutive_failures: u32) -> bool {
-    should_log_error(consecutive_failures)
+    worth_a_line(consecutive_failures)
 }
 
 /// Resolume's `GET /api/v1/product` identifies the running instance as

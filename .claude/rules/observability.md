@@ -1,7 +1,7 @@
 ---
 paths:
   - "crates/presenter-server/src/router/request_log.rs"
-  - "crates/presenter-server/src/tracing_capture.rs"
+  - "crates/presenter-kit/src/capture.rs"
   - "crates/presenter-server/src/router/integrations/ndi_whep.rs"
   - "crates/presenter-server/src/router.rs"
   - "crates/presenter-server/src/state/bible_show_log.rs"
@@ -43,7 +43,7 @@ paths:
   stage display repeats every 2–15 s — and `is_quiet_get_path` (GET ONLY) — the list / status GETs a
   page re-fetches on a timer: `/bible/presentations` (tablet, 10 s), `/integrations/resolume/hosts`,
   `/integrations/android-stage/displays`, `/integrations/ableset/status`, `/integrations/osc/status`,
-  `/integrations/video-sources/status` (Settings tab, 5 s), `/listen/mics` and `/listen/status` (the
+  `/integrations/video-sources/status` (Settings tab, 5 s) and `/listen/status` (the
   Počúvanie card, #852 C1b). The GET split matters: the same paths take
   a person's POST / PUT / DELETE (create, edit, remove a host / display / presentation), and those stay
   logged. `RequestOnResponse` skips its line when `span.is_disabled()`. A new timer-polled route
@@ -74,8 +74,8 @@ paths:
   `BibleShowOrigin::internal`, client IP `-`). A new caller adds
   its `BibleShowSource` variant in the same PR that constructs it — `state::bible_show_log` is
   `pub(crate)`, so an unconstructed variant fails `dead_code` under `-D warnings`.
-- **Log tests use the ONE helper, `src/tracing_capture.rs`** (`#[cfg(test)] mod tracing_capture` in
-  `lib.rs`; `crate::tracing_capture::{Capture, quoted}`). `Capture::install()` records spans + events of
+- **Log tests use the ONE helper, `presenter_kit::capture::{Capture, quoted}`** (feature
+  `test-helpers`, only in `[dev-dependencies]`). `Capture::install()` records spans + events of
   the test's thread, field values as the fmt layer prints them (`field("attempt")` is the text `"3"`,
   a `&str` field is quoted). `events(target)` / `spans(target)` filter by TARGET;
   `events_with_message(needle)` filters events by message text across targets (the #858 silent-streak

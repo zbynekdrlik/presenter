@@ -27,7 +27,7 @@ paths:
   cache (> 1 h) refreshes in a background task; an UNCACHED `kid` (first start, rotation) waits for the
   fetch in flight or starts one, so a first login is never "nobody" while keys load (a bookmark would land
   in the shared list). `last_attempt` is stamped when a fetch ENDS; no two fetches within a minute.
-  Refused tokens log WARN on the #484 power-of-two streak (`listen::should_log_event`), DEBUG otherwise.
+  Refused tokens log WARN on the #484 power-of-two streak (`worth_a_line`), DEBUG otherwise.
 - **The device cookie** (`access/device_cookie.rs`): `presenter_device=b64url(v1|issued|email).b64url(HMAC)`,
   HttpOnly, SameSite=Lax, 1 year, `Secure` when `X-Forwarded-Proto: https`; issued after a verified login
   when the browser has no cookie for that e-mail or one ≥ 30 days old. **Never on a cacheable response**

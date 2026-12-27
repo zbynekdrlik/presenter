@@ -10,16 +10,16 @@ from check_env_reads import problems, undocumented  # noqa: E402
 
 # Every named exception in use, and the one reader.
 ALLOWED = {
-    "config/env.rs": "std::env::vars_os().collect()",
-    "main.rs": """
+    "presenter-kit/src/env.rs": "std::env::vars_os().collect()",
+    "presenter-server/src/main.rs": """
         if std::env::var_os("RUST_LOG").is_none() {
             std::env::set_var("RUST_LOG", "info");
         }
         let env = Env::of_process();
     """,
-    "bin/ai_eval/main.rs": 'std::env::var("RUST_LOG"); Env::of_process()',
-    "panic_policy.rs": "std::env::var(VAR).is_ok()",
-    "recordings/text.rs": "std::env::var_os(RECORD).is_some()",
+    "presenter-server/src/bin/ai_eval/main.rs": 'std::env::var("RUST_LOG"); Env::of_process()',
+    "presenter-server/src/panic_policy.rs": "std::env::var(VAR).is_ok()",
+    "presenter-server/src/recordings/text.rs": "std::env::var_os(RECORD).is_some()",
 }
 
 
@@ -72,13 +72,13 @@ class EnvReadsTests(unittest.TestCase):
 
     def test_an_exception_is_for_its_file_and_its_variable_only(self):
         self.assertEqual(len(with_file("ai/mod.rs", 'std::env::var("RUST_LOG")')), 1)
-        more = ALLOWED["main.rs"] + 'std::env::var("PRESENTER_PORT")'
-        self.assertEqual(len(with_file("main.rs", more)), 1)
+        more = ALLOWED["presenter-server/src/main.rs"] + 'std::env::var("PRESENTER_PORT")'
+        self.assertEqual(len(with_file("presenter-server/src/main.rs", more)), 1)
 
     def test_an_exception_that_is_not_used_is_named(self):
         self.assertEqual(
-            with_file("panic_policy.rs", ""),
-            ["panic_policy.rs: the exception for VAR is no longer used, remove it"],
+            with_file("presenter-server/src/panic_policy.rs", ""),
+            ["presenter-server/src/panic_policy.rs: the exception for VAR is no longer used, remove it"],
         )
 
 

@@ -335,8 +335,7 @@ impl AbleSetBridge {
 #[cfg(test)]
 mod tests {
     use super::tracker::{
-        ableset_backoff_interval, poll_pause, should_log_ableset_failure, ABLESET_BACKOFF_CAP,
-        POLL_INTERVAL_MS,
+        ableset_backoff_interval, poll_pause, ABLESET_BACKOFF_CAP, POLL_INTERVAL_MS,
     };
     use super::*;
     use std::time::Duration;
@@ -380,26 +379,6 @@ mod tests {
             assert_eq!(poll_pause(Some(pace), failures, Some(second)), pace);
         }
         assert_eq!(poll_pause(None, 100, None), ABLESET_BACKOFF_CAP);
-    }
-
-    #[test]
-    fn ableset_failure_log_is_power_of_two_gated() {
-        // #735: the 244,039-line flood came from logging EVERY failed tick.
-        // Now only the 1st failure + power-of-two milestones emit a WARN, so a
-        // host down for N ticks produces ~log2(N)+1 lines instead of N.
-        assert!(
-            !should_log_ableset_failure(0),
-            "a never-failed poll must not log"
-        );
-        assert!(should_log_ableset_failure(1));
-        assert!(should_log_ableset_failure(2));
-        assert!(!should_log_ableset_failure(3));
-        assert!(should_log_ableset_failure(4));
-        assert!(!should_log_ableset_failure(5));
-        assert!(!should_log_ableset_failure(6));
-        assert!(!should_log_ableset_failure(7));
-        assert!(should_log_ableset_failure(8));
-        assert!(!should_log_ableset_failure(9));
     }
 
     #[tokio::test]

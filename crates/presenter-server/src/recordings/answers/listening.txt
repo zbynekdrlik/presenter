@@ -1,49 +1,3 @@
-== GET /listen/mics
-< 200
-[]
-
-== PUT /listen/mics
-[{"channel":"left","id":"a","language":"sk","name":"Preacher","role":"preacher","senderIp":null,"streamName":"Mic1"}]
-< 200
-[
-  {
-    "channel": "left",
-    "id": "a",
-    "language": "sk",
-    "name": "Preacher",
-    "role": "preacher",
-    "senderIp": null,
-    "streamName": "Mic1"
-  }
-]
-
-== PUT /listen/mics
-[{"channel":"left","id":"a","language":"sk","name":"Preacher","role":"preacher","senderIp":null,"streamName":"Mic1"},{"channel":"left","id":"a","language":"sk","name":"Preacher","role":"preacher","senderIp":null,"streamName":"Mic2"}]
-< 422
-{"message":"Identifikátor „a“ je použitý dvakrát."}
-
-== PUT /listen/mics
-[{"channel":"left","id":"a","language":"sk","name":"Preacher","role":"preacher","senderIp":null,"streamName":""}]
-< 422
-{"message":"Mikrofón „a“: názov VBAN streamu môže mať 1–16 znakov ASCII bez medzery na kraji."}
-
-== PUT /listen/mics
-[{"channel":"left","id":"b","language":"sk","name":"Preacher","role":"preacher","senderIp":"not an address","streamName":"Mic2"}]
-< 422
-{"message":"Mikrofón „b“: neplatná IP adresa odosielateľa."}
-
-== PUT /listen/mics
-[{"id":"a"}]
-< 422
-{
-  "message": "Failed to deserialize the JSON body into the target type: [0]: missing field `name` at line 1 column 11"
-}
-
-== PUT /listen/mics
-[]
-< 200
-[]
-
 == PUT /listen/recorder
 {"enabled":true}
 < 200
@@ -69,13 +23,8 @@
   "mics": [],
   "mode": "auto",
   "model": "stt-rt-v6",
-  "setting": {"dailyCapMinutes":60,"enabled":false,"guestMic":null}
+  "setting": {"dailyCapMinutes":60,"enabled":false}
 }
-
-== PUT /listen/transcription
-{"enabled":false,"guestMic":"nobody"}
-< 422
-{"message":"Mikrofón hosťa „nobody“ nie je v zozname mikrofónov."}
 
 == PUT /listen/transcription
 {"dailyCapMinutes":0,"enabled":false}
@@ -90,7 +39,7 @@
   "mics": [],
   "mode": "auto",
   "model": "stt-rt-v6",
-  "setting": {"dailyCapMinutes":240,"enabled":false,"guestMic":null}
+  "setting": {"dailyCapMinutes":240,"enabled":false}
 }
 
 == PUT /listen/transcription
@@ -108,7 +57,7 @@
   "mics": [],
   "mode": "off",
   "model": "stt-rt-v6",
-  "setting": {"dailyCapMinutes":240,"enabled":false,"guestMic":null}
+  "setting": {"dailyCapMinutes":240,"enabled":false}
 }
 
 == PUT /listen/session
@@ -119,7 +68,7 @@
   "mics": [],
   "mode": "auto",
   "model": "stt-rt-v6",
-  "setting": {"dailyCapMinutes":240,"enabled":false,"guestMic":null}
+  "setting": {"dailyCapMinutes":240,"enabled":false}
 }
 
 == PUT /listen/session
@@ -140,16 +89,13 @@
   },
   "mics": [],
   "recorder": {"enabled":false,"enabledFor":null,"mics":[],"root":"/tmp/presenter-unit-test-recordings"},
-  "rejected": [],
-  "socket": {"bindAddr":"0.0.0.0:6980","error":null,"localAddr":null,"state":"idle"},
   "transcription": {
     "keyConfigured": false,
     "mics": [],
     "mode": "auto",
     "model": "stt-rt-v6",
-    "setting": {"dailyCapMinutes":240,"enabled":false,"guestMic":null}
-  },
-  "unmatched": []
+    "setting": {"dailyCapMinutes":240,"enabled":false}
+  }
 }
 
 == GET /listen/guest/languages

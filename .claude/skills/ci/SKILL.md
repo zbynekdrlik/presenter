@@ -311,8 +311,8 @@ correctly (past `#[cfg(test)] mod tests;`). Two pre-existing-debt landmines:
 When a fix is about WHEN something happens (log frequency, retry spacing, backoff), make the
 decision a PURE helper and unit-test it — don't bury it in the async path:
 
-- **Decision as a pure `pub(super)` fn** (`backoff_interval(consecutive_failures)->Duration`,
-  `should_log_error(consecutive_failures)->bool` in `resolume/driver.rs`) → deterministic unit tests
+- **Decision as a pure `pub(super)` fn** (`retry_pause` and `worth_a_line` in
+  `presenter-kit`) → deterministic unit tests
   pin the exact schedule with NO sleeping (mirrors `duration_ms`/`count_clips` from #483). Strong
   mutation killer too.
 - **Assert on actual ERROR-log frequency** with a minimal scoped subscriber: a tiny

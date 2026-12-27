@@ -12,11 +12,12 @@ use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use crate::ai::{AiSettings, AI_SETTINGS};
-use crate::config::{Env, Shared};
+use crate::config::Shared;
 use crate::router::asked::raw;
 use crate::state::AppState;
 use crate::talk_summary::test_support::{fake_ytdlp_lasting, AUDIO};
 use crate::talk_summary::{TalkConfig, TalkSummaries};
+use presenter_kit::Env;
 
 const VIDEO: &str = "5Ct8xlTMhiY";
 

@@ -13,8 +13,9 @@ use super::media::{check_videos, commons_photo, commons_photos, open_licence, pl
 use super::peer::fetch_ready;
 use super::{PlaceStoryConfig, DEFAULT_DAILY_MAX};
 use crate::ai::client::ChatCompletionResponse;
-use crate::config::{Env, Shared};
+use crate::config::Shared;
 use crate::state::study_places;
+use presenter_kit::Env;
 
 fn config(pairs: &[(&str, &str)]) -> PlaceStoryConfig {
     let env = Env::of(pairs);

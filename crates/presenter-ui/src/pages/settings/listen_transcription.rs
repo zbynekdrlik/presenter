@@ -1,16 +1,13 @@
 //! Settings → "Počúvanie" → "Prepis mikrofónov" (#852 C3-9, spec §22.5 / §6.4): the
-//! owner's controls of the paid live transcript — since #852 T1 of EVERY
-//! handheld (the Dante mics) plus an optional extra mic ("Ďalší mikrofón",
-//! every published mic by name; a Dante one is transcribed anyway), the
-//! switch, the daily cap in minutes (one cap for all mics), today's choice
-//! "Spustiť teraz" / "Zastaviť" / "Automaticky" (`PUT /listen/session`), a
-//! warning when the box has no Soniox key, and ONE status line (the most
-//! active mic's state and reason, every mic's minutes against the cap and
-//! today's cost, the latency). Everything it shows comes from the
-//! card's one `GET /listen/status` poll (no second poll); a change is a
-//! `PUT /listen/transcription` of the whole setting, its answer is shown at
-//! once and the poll confirms. A refused PUT (the server's Slovak 422 rule)
-//! toasts and puts the controls back to what is stored. All copy is Slovak.
+//! owner's controls of the paid live transcript of EVERY microphone: the switch,
+//! the daily cap in minutes (one cap for all mics), today's choice "Spustiť teraz" /
+//! "Zastaviť" / "Automaticky" (`PUT /listen/session`), a warning when the box has
+//! no Soniox key, and ONE status line (the most active mic's state and reason,
+//! every mic's minutes against the cap and today's cost, the latency). Everything
+//! it shows comes from the card's one `GET /listen/status` poll (no second poll); a
+//! change is a `PUT /listen/transcription` of the whole setting, its answer is
+//! shown at once and the poll confirms. A refused PUT (the server's Slovak 422
+//! rule) toasts and puts the controls back to what is stored. All copy is Slovak.
 
 use leptos::prelude::*;
 use presenter_api::listening::{ChooseSession, SessionChoice, SetTranscription};
@@ -73,7 +70,7 @@ fn activity(state: TranscriptionState) -> u8 {
 /// every mic's time and cost today (ONE cap counts them all, #852 T1); with
 /// no mic in the status (none to transcribe), an `off` one whose reason the
 /// setting gives.
-fn guest_session(t: &TranscriptionStatus) -> MicTranscription {
+fn line_session(t: &TranscriptionStatus) -> MicTranscription {
     let most_active = t.mics.iter().rev().max_by_key(|mic| activity(mic.state));
     if let Some(mic) = most_active {
         let sum = |f: fn(&MicTranscription) -> u64| t.mics.iter().map(f).sum::<u64>();
@@ -85,12 +82,11 @@ fn guest_session(t: &TranscriptionStatus) -> MicTranscription {
         };
     }
     let reason = if t.setting.enabled {
-        OffReason::NoGuestMic
+        OffReason::NoMics
     } else {
         OffReason::Disabled
     };
     MicTranscription {
-        mic_id: t.setting.guest_mic.clone().unwrap_or_default(),
         reason: Some(reason),
         cap_ms: u64::from(t.setting.daily_cap_minutes) * MS_PER_MINUTE,
         ..MicTranscription::default()
@@ -125,23 +121,6 @@ fn status_line(mic: &MicTranscription) -> String {
     parts.join(" · ")
 }
 
-/// The guest-mic choices: every published mic by name; a stored guest mic that
-/// is not published (any more) stays listed so the select can show it (spec
-/// gap 7: the setting is kept, the mic comes back).
-fn guest_options(status: &ListenStatus) -> Vec<(String, String)> {
-    let mut options: Vec<(String, String)> = status
-        .mics
-        .iter()
-        .map(|mic| (mic.config.id.clone(), mic.config.name.clone()))
-        .collect();
-    if let Some(id) = status.transcription.setting.guest_mic.as_deref() {
-        if !options.iter().any(|(listed, _)| listed == id) {
-            options.push((id.to_string(), format!("{id} — nie je v zozname")));
-        }
-    }
-    options
-}
-
 /// The cap field's text as minutes, `None` when it is not a whole number in
 /// range (the server would refuse it).
 fn parse_cap(text: &str) -> Option<u32> {
@@ -161,7 +140,6 @@ struct Section {
     /// write and answered after it is dropped, never shown over the answer.
     refresh: Callback<()>,
     switch_ref: NodeRef<leptos::html::Input>,
-    mic_ref: NodeRef<leptos::html::Select>,
     cap_ref: NodeRef<leptos::html::Input>,
 }
 
@@ -179,9 +157,6 @@ impl Section {
         };
         if let Some(el) = self.switch_ref.get_untracked() {
             el.set_checked(setting.enabled);
-        }
-        if let Some(el) = self.mic_ref.get_untracked() {
-            el.set_value(setting.guest_mic.as_deref().unwrap_or_default());
         }
         if let Some(el) = self.cap_ref.get_untracked() {
             el.set_value(&setting.daily_cap_minutes.to_string());
@@ -282,7 +257,7 @@ fn mode_button(
 
 /// The "Prepis mikrofónov" part of the Počúvanie card.
 #[component]
-pub(super) fn GuestTranscription(
+pub(super) fn Transcription(
     status: RwSignal<Option<ListenStatus>>,
     toast: ToastHandle,
     refresh: Callback<()>,
@@ -293,20 +268,12 @@ pub(super) fn GuestTranscription(
         toast,
         refresh,
         switch_ref: NodeRef::new(),
-        mic_ref: NodeRef::new(),
         cap_ref: NodeRef::new(),
     };
     let transcription =
         Memo::new(move |_| status.with(|s| s.as_ref().map(|s| s.transcription.clone())));
     let setting = Memo::new(move |_| transcription.with(|t| t.as_ref().map(|t| t.setting.clone())));
     let enabled = Memo::new(move |_| setting.with(|s| s.as_ref().is_some_and(|s| s.enabled)));
-    let guest = Memo::new(move |_| {
-        setting.with(|s| {
-            s.as_ref()
-                .and_then(|s| s.guest_mic.clone())
-                .unwrap_or_default()
-        })
-    });
     let cap = Memo::new(move |_| {
         setting.with(|s| {
             s.as_ref()
@@ -315,12 +282,10 @@ pub(super) fn GuestTranscription(
         })
     });
     let mode = Memo::new(move |_| transcription.with(|t| t.as_ref().map(|t| t.mode)));
-    let options =
-        Memo::new(move |_| status.with(|s| s.as_ref().map(guest_options).unwrap_or_default()));
     let locked = Memo::new(move |_| section.busy.get() || transcription.with(Option::is_none));
     let no_key =
         Memo::new(move |_| transcription.with(|t| t.as_ref().is_some_and(|t| !t.key_configured)));
-    let session = Memo::new(move |_| transcription.with(|t| t.as_ref().map(guest_session)));
+    let session = Memo::new(move |_| transcription.with(|t| t.as_ref().map(line_session)));
     let badge = move || {
         session.with(|m| match m {
             Some(m) => (badge_modifier(m.state), state_token(m.state)),
@@ -360,26 +325,6 @@ pub(super) fn GuestTranscription(
                         } />
                     <span>"Prepis mikrofónov (Soniox)"</span>
                 </label>
-                <label>
-                    "Ďalší mikrofón"
-                    <select node_ref=section.mic_ref data-role="listen-guest-mic"
-                        prop:disabled=move || locked.get()
-                        on:change=move |ev| {
-                            let id = event_target_value(&ev);
-                            section.save(move |s| s.guest_mic = (!id.is_empty()).then_some(id));
-                        }>
-                        <option value="" prop:selected=move || guest.with(String::is_empty)>"— nevybraný —"</option>
-                        <For each=move || options.get() key=|option| option.clone() let:option>
-                            {
-                                let (id, name) = option;
-                                let value = id.clone();
-                                view! {
-                                    <option value=value prop:selected=move || guest.with(|g| *g == id)>{name}</option>
-                                }
-                            }
-                        </For>
-                    </select>
-                </label>
                 <label class="settings__form-control--tiny">
                     "Denný limit (min)"
                     <input type="number" node_ref=section.cap_ref data-role="listen-transcription-cap"
@@ -412,94 +357,11 @@ pub(super) fn GuestTranscription(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use presenter_core::listen::mics::{MicChannel, MicConfig, MicLanguage, MicRole, MicTransport};
-    use presenter_core::listen::recorder::RecorderStatus;
-    use presenter_core::listen::status::{
-        DanteStatus, MicState, MicStatus, SocketState, SocketStatus,
-    };
-
-    fn mic(id: &str, name: &str) -> MicStatus {
-        MicStatus {
-            config: MicConfig {
-                id: id.into(),
-                name: name.into(),
-                stream_name: "E2E_GUEST".into(),
-                sender_ip: None,
-                channel: MicChannel::Left,
-                language: MicLanguage::En,
-                role: MicRole::Guest,
-                transport: MicTransport::Vban,
-                dante: None,
-            },
-            state: MicState::Waiting,
-            sender: None,
-            format: None,
-            frames_per_packet: None,
-            packets: 0,
-            packets_per_sec: 0.0,
-            last_packet_age_ms: None,
-            lost_packets: 0,
-            late_packets: 0,
-            resyncs: 0,
-            dropped_blocks: 0,
-            other_sender_packets: 0,
-            frames_out: 0,
-            level_dbfs: None,
-            voiced: false,
-            error: None,
-        }
-    }
-
-    fn status(mics: Vec<MicStatus>, guest: Option<&str>) -> ListenStatus {
-        let mut status = ListenStatus {
-            socket: SocketStatus {
-                state: SocketState::Idle,
-                bind_addr: None,
-                local_addr: None,
-                error: None,
-            },
-            mics,
-            unmatched: Vec::new(),
-            rejected: Vec::new(),
-            recorder: RecorderStatus::default(),
-            dante: DanteStatus::default(),
-            transcription: TranscriptionStatus::default(),
-        };
-        status.transcription.setting.guest_mic = guest.map(str::to_string);
-        status
-    }
-
-    #[test]
-    fn the_guest_choices_are_the_published_mics_plus_a_stored_missing_one() {
-        let listed = status(
-            vec![mic("guest", "Hosť"), mic("dante-mic-1", "mic 1")],
-            None,
-        );
-        assert_eq!(
-            guest_options(&listed),
-            [
-                ("guest".to_string(), "Hosť".to_string()),
-                ("dante-mic-1".to_string(), "mic 1".to_string())
-            ]
-        );
-        let missing = status(vec![mic("guest", "Hosť")], Some("old"));
-        assert_eq!(
-            guest_options(&missing)[1],
-            ("old".to_string(), "old — nie je v zozname".to_string()),
-            "the stored mic stays visible in the select"
-        );
-        let chosen = status(vec![mic("guest", "Hosť")], Some("guest"));
-        assert_eq!(
-            guest_options(&chosen).len(),
-            1,
-            "a listed guest mic is not doubled"
-        );
-    }
 
     #[test]
     fn the_status_line_reads_reason_minutes_cost_and_latency_in_slovak() {
         let mic = MicTranscription {
-            mic_id: "guest".into(),
+            mic_id: "dante-mic-1".into(),
             state: TranscriptionState::Streaming,
             connected_ms_today: 12 * 60_000 + 59_000,
             cap_ms: 240 * 60_000,
@@ -523,24 +385,24 @@ mod tests {
     }
 
     #[test]
-    fn without_a_guest_session_the_setting_says_why_nothing_runs() {
+    fn without_a_session_the_setting_says_why_nothing_runs() {
         let mut t = TranscriptionStatus::default();
-        assert_eq!(guest_session(&t).reason, Some(OffReason::Disabled));
+        assert_eq!(line_session(&t).reason, Some(OffReason::Disabled));
         assert_eq!(
-            status_line(&guest_session(&t)),
+            status_line(&line_session(&t)),
             "Prepis je vypnutý · pripojené 0 / 240 min dnes · ≈ $0,00 dnes",
             "the cap is the setting's before any session"
         );
         t.setting.enabled = true;
-        assert_eq!(guest_session(&t).reason, Some(OffReason::NoGuestMic));
-        assert_eq!(guest_session(&t).state, TranscriptionState::Off);
+        assert_eq!(line_session(&t).reason, Some(OffReason::NoMics));
+        assert_eq!(line_session(&t).state, TranscriptionState::Off);
         t.mics.push(MicTranscription {
-            mic_id: "guest".into(),
+            mic_id: "dante-mic-1".into(),
             state: TranscriptionState::Gated,
             ..MicTranscription::default()
         });
         assert_eq!(
-            guest_session(&t).state,
+            line_session(&t).state,
             TranscriptionState::Gated,
             "the server's own session wins"
         );
@@ -563,17 +425,17 @@ mod tests {
             mic("dante-mic-2", TranscriptionState::Streaming, 120_000, 0.02),
             mic("dante-mic-3", TranscriptionState::Gated, 0, 0.0),
         ];
-        let line = guest_session(&t);
+        let line = line_session(&t);
         assert_eq!(line.mic_id, "dante-mic-2", "the one that streams");
         assert_eq!(line.state, TranscriptionState::Streaming);
         assert_eq!(line.connected_ms_today, 180_000, "one cap counts every mic");
         assert_eq!(line.audio_ms_today, 90_000);
         assert!((line.cost_usd_today - 0.03).abs() < 1e-9);
         t.mics[1].state = TranscriptionState::Armed;
-        assert_eq!(guest_session(&t).mic_id, "dante-mic-3", "gated beats armed");
+        assert_eq!(line_session(&t).mic_id, "dante-mic-3", "gated beats armed");
         t.mics[2].state = TranscriptionState::Armed;
         assert_eq!(
-            guest_session(&t).mic_id,
+            line_session(&t).mic_id,
             "dante-mic-1",
             "the first of equals"
         );

@@ -73,7 +73,7 @@ clips. Arena has no instance id (every Arena answers `{"name": "Arena"}`), so
   siblings)`: the #564 window minus sibling-owned ports. The host's own
   configured port is never dropped (heal-back must stay possible). The skip
   logs a WARN when `sibling_skip_is_warn(consecutive_failures)` (the #484
-  power-of-two gate, `should_log_error`) is true, and at DEBUG otherwise.
+  power-of-two gate, `worth_a_line`) is true, and at DEBUG otherwise.
 - **Adoption is check-and-claim under one lock** (`PortClaims::try_claim` via
   `claim_dial_port`), so two workers probing at once cannot take the same port.
   The loser gets `false`, the table stays unchanged, and the probe moves on.

@@ -2,7 +2,6 @@
 //! guests who read it in their language.
 
 use presenter_core::listen::guest::GuestLanguages;
-use presenter_core::listen::mics::MicConfig;
 use presenter_core::listen::recorder::{RecorderSetting, RecorderToggle};
 use presenter_core::listen::status::ListenStatus;
 use presenter_core::listen::transcription::{
@@ -11,9 +10,6 @@ use presenter_core::listen::transcription::{
 use serde::{Deserialize, Serialize};
 
 crate::endpoints! {
-    ReadMics = Get "/listen/mics" () => Vec<MicConfig>;
-    /// The whole list; answers with what was stored.
-    WriteMics = Put "/listen/mics" (ask: Vec<MicConfig>) => Vec<MicConfig>;
     /// What is heard now.
     ReadListening = Get "/listen/status" () => ListenStatus;
     /// Recording to files, for today only.

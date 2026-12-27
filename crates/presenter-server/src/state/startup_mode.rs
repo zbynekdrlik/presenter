@@ -16,7 +16,7 @@
 //! threaded through `AppState::from_config`, and gated at the single startup
 //! seam — never sprinkled as per-module `if` checks.
 
-use crate::config::Env;
+use presenter_kit::Env;
 
 /// The environment variable that selects the startup mode.
 pub const STARTUP_MODE_ENV: &str = "PRESENTER_STARTUP_MODE";

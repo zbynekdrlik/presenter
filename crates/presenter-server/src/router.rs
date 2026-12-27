@@ -125,10 +125,16 @@ pub fn build_router(state: AppState) -> Router {
                 .delete(integrations::ndi_whep::delete_whep_session),
         );
     #[cfg(feature = "test-helpers")]
-    let router = router.route(
-        "/test/ndi/kill-pipeline/{source_id}",
-        post(integrations::ndi_whep::kill_pipeline_for_test),
-    );
+    let router = router
+        .route(
+            "/test/ndi/kill-pipeline/{source_id}",
+            post(integrations::ndi_whep::kill_pipeline_for_test),
+        )
+        .route(
+            "/test/listen/{mic_id}",
+            post(listen::play_for_test)
+                .layer(axum::extract::DefaultBodyLimit::max(listen::PLAYED_BYTES)),
+        );
     let router = router
         // #555 sync + trash. The STATIC /presentations/trash route MUST be
         // registered before the dynamic /presentations/{id} route so matchit

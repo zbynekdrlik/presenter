@@ -86,10 +86,8 @@ mod bible_remote;
 mod companion;
 pub mod config;
 mod drive;
-mod failure_streak;
 pub mod https;
 mod jobs;
-mod listen;
 mod live;
 mod log_budget;
 #[cfg(feature = "mock-integrations")]
@@ -106,8 +104,6 @@ mod stage_connections;
 pub mod state;
 mod study_audio;
 mod talk_summary;
-#[cfg(test)]
-mod tracing_capture;
 mod turn;
 mod ui;
 

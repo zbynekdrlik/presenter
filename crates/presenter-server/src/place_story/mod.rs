@@ -26,8 +26,9 @@ pub(crate) mod thing;
 
 use std::time::Duration;
 
-use crate::config::{Env, Shared};
+use crate::config::Shared;
 use crate::jobs::JobBoard;
+use presenter_kit::Env;
 
 /// Paid AI calls per local day unless `PRESENTER_STUDY_PLACES_DAILY_MAX` says
 /// otherwise (owner-approved design: 40).

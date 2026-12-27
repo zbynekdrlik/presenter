@@ -18,7 +18,6 @@
 mod rate_limit;
 
 use super::AppState;
-use crate::jobs::ticker;
 use crate::live::LiveEvent;
 use chrono::{DateTime, Local, NaiveDate, Utc};
 use presenter_api::interpreter::TipScope;
@@ -26,6 +25,8 @@ use presenter_core::interpreter_tips::{
     find_recent_duplicate, is_active, service_date_string, validate_tip, NewTipRequest, TipDto,
     TipValidationError, TipsList, ValidTip, TIP_LIVE_LIST_CAP, TIP_RETENTION_DAYS,
 };
+use presenter_kit::ticker;
+use presenter_kit::worth_a_line;
 use presenter_persistence::NewInterpreterTip;
 use rate_limit::{RateScope, RateVerdict, TipRateLimiter};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -475,7 +476,7 @@ impl AppState {
             }
             Err(err) => {
                 memory.tick_failures = memory.tick_failures.saturating_add(1);
-                if memory.tick_failures.is_power_of_two() {
+                if worth_a_line(memory.tick_failures) {
                     tracing::warn!(
                         target: "presenter::interpreter::tip",
                         ?err,
@@ -570,7 +571,7 @@ pub(crate) mod test_support {
 mod tests {
     use super::test_support::{last_tips_event, ManualTipClock};
     use super::*;
-    use crate::tracing_capture::{quoted, Capture};
+    use presenter_kit::capture::{quoted, Capture};
     use tokio::sync::broadcast::error::RecvError;
 
     fn origin() -> TipOrigin {

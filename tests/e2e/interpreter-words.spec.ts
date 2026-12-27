@@ -1,6 +1,4 @@
 import { test, expect, type Browser, type BrowserContextOptions, type Page } from "@playwright/test";
-import { spawn, type ChildProcess } from "node:child_process";
-import { once } from "node:events";
 import path from "node:path";
 import {
   PHONE_390,
@@ -16,6 +14,7 @@ import {
   type ServerHandle,
 } from "./support";
 import { startFakeSoniox, type FakeSoniox } from "./fake-soniox";
+import { TEST_IFACE, speak } from "./test-mics";
 
 // #852 tap-a-word (owner 07.12 + 08.12.2026): the interpreter's column shows
 // only the guest's ORIGINAL English; he taps an English word and the right
@@ -23,26 +22,16 @@ import { startFakeSoniox, type FakeSoniox } from "./fake-soniox";
 // Soniox's one-way translation in the same stream. The scripted fake Soniox
 // (tests/e2e/fake-soniox.ts) plays `soniox-translation.jsonl` in a loop, as
 // the real one answers (measured 08.12.2026): final originals, then their
-// translation as final `translation_status: "translation"` tokens. The real
-// VBAN sender plays a voiced tone as the guest's mic (configured `en`).
+// translation as final `translation_status: "translation"` tokens. A
+// voiced tone plays into a microphone as the guest.
 
 const KEY = "e2e-test-key-not-real";
-const GUEST_STREAM = "E2E_WORDS";
-const GUEST = {
-  id: "guest",
-  name: "Hosť (test)",
-  streamName: GUEST_STREAM,
-  senderIp: null,
-  channel: "left",
-  language: "en",
-  role: "guest",
-};
 const FIXTURE = path.join(REPO_ROOT, "tests", "e2e", "fixtures", "listen", "soniox-translation.jsonl");
 
 let serverHandle: ServerHandle | undefined;
 let baseURL: string;
 let fake: FakeSoniox;
-let sender: ChildProcess | undefined;
+let speaking = false;
 
 test.describe.configure({ mode: "serial", timeout: 180_000 });
 
@@ -53,19 +42,17 @@ test.beforeAll(async ({}, testInfo) => {
   fake = await startFakeSoniox(FIXTURE);
   process.env.PRESENTER_LISTEN_SONIOX_URL = fake.url;
   process.env.PRESENTER_LISTEN_SONIOX_API_KEY = KEY;
+  process.env.PRESENTER_LISTEN_DANTE_IFACE = TEST_IFACE;
   try {
     serverHandle = await startTestServer(config.port, config.dbUrl, config.oscPort);
   } finally {
     delete process.env.PRESENTER_LISTEN_SONIOX_URL;
     delete process.env.PRESENTER_LISTEN_SONIOX_API_KEY;
+    delete process.env.PRESENTER_LISTEN_DANTE_IFACE;
   }
 });
 
 test.afterAll(async () => {
-  if (sender && sender.exitCode === null && sender.signalCode === null) {
-    sender.kill("SIGTERM");
-    await once(sender, "exit");
-  }
   await stopServer(serverHandle);
   serverHandle = undefined;
   await fake?.stop();
@@ -89,37 +76,14 @@ async function openPage(
   return page;
 }
 
-/** The guest speaks (once per file): mic + transcription on, the tone sent. */
+/** The guest speaks (from the first test on): the transcription on, the tone played. */
 async function guestSpeaks(page: Page): Promise<void> {
-  if (sender) return;
-  expect((await page.request.put(url("/listen/mics"), { data: [GUEST] })).ok()).toBe(true);
-  const setting = { enabled: true, guestMic: "guest", dailyCapMinutes: 30 };
+  if (speaking) return;
+  const setting = { enabled: true, dailyCapMinutes: 30 };
   expect((await page.request.put(url("/listen/transcription"), { data: setting })).ok()).toBe(true);
   expect((await page.request.put(url("/listen/session"), { data: { mode: "on" } })).ok()).toBe(true);
-  let port = 0;
-  await expect
-    .poll(async () => {
-      const reply = await page.request.get(url("/listen/status"));
-      const localAddr: string = (await reply.json()).socket.localAddr ?? "";
-      port = Number(localAddr.split(":").pop());
-      return port;
-    })
-    .toBeGreaterThan(0);
-  sender = spawn(
-    "python3",
-    [
-      path.join(REPO_ROOT, "scripts", "dev", "listen", "vban_send.py"),
-      "--to",
-      `127.0.0.1:${port}`,
-      "--stream",
-      GUEST_STREAM,
-      "--seconds",
-      "170",
-      "--amplitude",
-      "0.5",
-    ],
-    { stdio: "inherit" },
-  );
+  await speak(page.request, baseURL);
+  speaking = true;
 }
 
 function sentenceWord(page: Page, sentence: string, word: string) {

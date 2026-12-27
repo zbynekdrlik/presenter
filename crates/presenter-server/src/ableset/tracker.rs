@@ -5,6 +5,7 @@
 //! known number. Only an AbleSet that does not answer at all is asked less
 //! often (#735), and never less than once a second while notes come.
 
+use presenter_kit::{retry_pause, worth_a_line};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -224,29 +225,18 @@ pub(super) fn poll_pause(
     }
 }
 
-/// Minimum spacing before the next AbleSet poll given `consecutive_failures`
-/// consecutive unanswered reads (1-based). `0` → the normal [`POLL_INTERVAL_MS`]
-/// cadence; otherwise exponential (0.5 s, 1 s, 2 s, …) capped at
-/// [`ABLESET_BACKOFF_CAP`], so a down host stops being hammered every 250 ms
-/// (#735). Mirrors the resolume driver's `backoff_interval` (#484). Pure +
-/// deterministic → unit-tested without sleeping.
+/// The spacing of the polls after `consecutive_failures` unanswered reads: the
+/// normal [`POLL_INTERVAL_MS`], then 0.5 s, 1 s, 2 s … up to
+/// [`ABLESET_BACKOFF_CAP`], so a down host is not asked every 250 ms (#735).
 pub(super) fn ableset_backoff_interval(consecutive_failures: u32) -> Duration {
     if consecutive_failures == 0 {
         return Duration::from_millis(POLL_INTERVAL_MS);
     }
-    // 500 ms * 2^(n-1), saturating, then capped. Shift clamped well under 64.
-    let shift = consecutive_failures.saturating_sub(1).min(32);
-    let ms = 500u64.saturating_mul(1u64 << shift);
-    Duration::from_millis(ms).min(ABLESET_BACKOFF_CAP)
-}
-
-/// Whether to emit the WARN log line for the AbleSet poll failure with this
-/// 1-based `consecutive_failures` count. Logs the first failure and then only at
-/// power-of-two milestones, so a host down for N ticks produces ~log2(N)+1 WARN
-/// lines instead of N — the resolume `should_log_error` idiom (#484), fixing the
-/// 244,039-line flood of #735.
-pub(super) fn should_log_ableset_failure(consecutive_failures: u32) -> bool {
-    consecutive_failures > 0 && consecutive_failures.is_power_of_two()
+    retry_pause(
+        Duration::from_millis(500),
+        consecutive_failures,
+        ABLESET_BACKOFF_CAP,
+    )
 }
 
 /// The failed reads since the last good one.
@@ -274,7 +264,7 @@ impl Failures {
         let may_begin = self
             .last_warn
             .is_none_or(|at| now.duration_since(at) >= WARN_SPACING);
-        let log = should_log_ableset_failure(self.streak) && (self.logged || may_begin);
+        let log = worth_a_line(self.streak) && (self.logged || may_begin);
         if log {
             self.logged = true;
             self.last_warn = Some(now);

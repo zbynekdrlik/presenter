@@ -126,7 +126,7 @@ Study pages
 - talk summaries → `.claude/rules/talk-summary.md`
 
 Listening and interpreting
-- microphones, VBAN and Dante input → `.claude/rules/listen-vban.md`
+- microphones (Dante), recorder, test sound → `.claude/rules/listen-mics.md`
 - transcription → `.claude/rules/listen-asr.md`
 - live translation for guests → `.claude/rules/listen-guest-translate.md`
 - interpreter tips → `.claude/rules/interpreter-tips.md`

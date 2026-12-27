@@ -4,11 +4,11 @@
 
 use super::*;
 use crate::router::build_router;
-use crate::tracing_capture::Capture;
 use chrono::{DateTime, TimeZone, Utc};
 use futures_util::{SinkExt, StreamExt};
 use presenter_core::listen::transcript::{ClosedSentence, TailText};
 use presenter_core::listen::transcription::{MicTranscription, TranscriptionState};
+use presenter_kit::capture::Capture;
 use std::time::Duration;
 use tokio::net::TcpStream;
 use tokio_tungstenite::tungstenite::Message as WsMessage;
@@ -212,7 +212,7 @@ async fn a_lagging_reader_gets_a_fresh_snapshot() {
 }
 
 /// The first disconnect line on the reader target, waited for up to 8 s.
-async fn disconnect_line(capture: &Capture) -> crate::tracing_capture::Captured {
+async fn disconnect_line(capture: &Capture) -> presenter_kit::capture::Captured {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(8);
     loop {
         let lines = capture.events(LISTEN_WS_TARGET);

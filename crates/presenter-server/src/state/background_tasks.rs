@@ -9,8 +9,8 @@ use tracing::warn;
 use uuid::Uuid;
 
 use super::AppState;
-use crate::jobs::every;
 use crate::live::LiveEvent;
+use presenter_kit::every;
 
 impl AppState {
     pub(super) fn spawn_heartbeat_tasks(&self) {
@@ -101,7 +101,7 @@ impl AppState {
         // #852: šepkár tips — midnight / 4 h boundary event + 30-day retention.
         self.spawn_interpreter_tips_task();
 
-        // #852 C1a: the VBAN receiver — binds only while listen.mics is non-empty.
+        // #852: the microphones (Presenter's Dante device) and their readers.
         self.spawn_listen_task();
 
         // #1062: stage displays announce themselves; their Android rows follow.

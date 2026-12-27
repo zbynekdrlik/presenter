@@ -18,8 +18,9 @@
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
-use crate::config::{Env, Shared};
+use crate::config::Shared;
 use crate::state::AppState;
+use presenter_kit::Env;
 
 /// Business cap on a single uploaded asset (20 MiB). The upload route's
 /// `DefaultBodyLimit` is set a little higher (a DoS ceiling on the raw body);
@@ -364,17 +365,20 @@ pub(crate) fn dir(env: &Env, shared: &Shared) -> PathBuf {
         .unwrap_or_else(|| dir_next_to_db(&shared.database_url, "stream-assets"))
 }
 
-/// Pure: the folder `name` next to the sqlite file named in `db_url` (#852 C1b:
-/// the listening recordings go there too); `./<name>` for an in-memory / empty /
-/// relative-filename url.
+/// The folder `name` next to the database.
 pub(crate) fn dir_next_to_db(db_url: &str, name: &str) -> PathBuf {
-    let parent = sqlite_file_path(db_url)
+    dir_of_db(db_url).join(name)
+}
+
+/// The folder of the sqlite file named in `db_url`; `.` for an in-memory, empty
+/// or relative-filename url.
+pub(crate) fn dir_of_db(db_url: &str) -> PathBuf {
+    sqlite_file_path(db_url)
         .as_deref()
         .and_then(Path::parent)
         .filter(|p| !p.as_os_str().is_empty())
         .map(Path::to_path_buf)
-        .unwrap_or_else(|| PathBuf::from("."));
-    parent.join(name)
+        .unwrap_or_else(|| PathBuf::from("."))
 }
 
 pub(crate) fn sqlite_file_path(db_url: &str) -> Option<PathBuf> {
