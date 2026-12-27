@@ -404,6 +404,21 @@ body.tablet {
   background: rgba(15, 23, 42, 0.9);
 }
 
+/* An empty slide between two topics (#1150): low, but as easy to tap. */
+.tablet-slide--gap {
+  min-height: 44px;
+  padding: 0.7rem 1.25rem;
+  border: 1px dashed #475569;
+  background: transparent;
+}
+
+.tablet-slide__gap {
+  margin: 0;
+  color: #94a3b8;
+  font-size: calc(1rem * var(--tablet-scale));
+  text-align: center;
+}
+
 /* Big separator line between reference groups */
 .tablet-slide--group-start {
   margin-top: 2.5rem;

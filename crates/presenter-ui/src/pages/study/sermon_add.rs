@@ -2,12 +2,12 @@
 //! of the reader's.
 
 use leptos::prelude::*;
-use presenter_api::bible::sermons::{AddItem, NewItem, SermonPassage};
+use presenter_api::bible::sermons::{AddPassage, NewPassage, SermonPassage};
 
 use super::add_to_sermon::{begin_add, set_active};
 use super::nav;
 use super::scroll::ScrollPlan;
-use super::sermon_editor::{run_write, Editor, WriteEnd};
+use super::sermon_state::{run_write, Editor, WriteEnd};
 use crate::api::call::call;
 use crate::state::study::{suggest, StudyRoute};
 
@@ -55,21 +55,16 @@ fn add_from_field(e: Editor, text: RwSignal<String>) {
             return;
         }
         leptos::task::spawn_local(async move {
-            let end = run_write(
-                e,
-                "Kázeň sa medzitým zmenila — skús znova",
-                move |id, expected_revision| async move {
-                    let item = NewItem {
-                        expected_revision,
-                        position: None,
-                        passage,
-                    };
-                    call(AddItem, id, item).await
-                },
-            )
+            let end = run_write(e, move |id, expected_revision| {
+                let added = NewPassage {
+                    expected_revision,
+                    passage,
+                };
+                call(AddPassage, id, added)
+            })
             .await;
             e.s.adding.set_value(None);
-            if end == WriteEnd::Landed {
+            if matches!(end, WriteEnd::Landed(_)) {
                 text.update(|shown| {
                     if *shown == input {
                         shown.clear();

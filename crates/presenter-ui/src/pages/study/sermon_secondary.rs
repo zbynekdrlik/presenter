@@ -7,7 +7,7 @@
 use leptos::prelude::*;
 use presenter_api::bible::sermons::{EditSermon, SermonEdit};
 
-use super::sermon_editor::{run_write, Editor};
+use super::sermon_state::{run_write, Editor};
 use crate::api::call::call;
 
 /// The `<select>` value of "žiadny".
@@ -27,19 +27,15 @@ fn pick(e: Editor, value: String) {
         return;
     }
     leptos::task::spawn_local(async move {
-        run_write(
-            e,
-            "Kázeň sa medzitým zmenila — skús znova",
-            move |id, expected_revision| {
-                let edit = SermonEdit {
-                    expected_revision,
-                    title: None,
-                    service_date: None,
-                    secondary_translation: Some(wanted),
-                };
-                call(EditSermon, id, edit)
-            },
-        )
+        run_write(e, move |id, expected_revision| {
+            let edit = SermonEdit {
+                expected_revision,
+                title: None,
+                service_date: None,
+                secondary_translation: Some(wanted),
+            };
+            call(EditSermon, id, edit)
+        })
         .await;
     });
 }

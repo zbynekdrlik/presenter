@@ -41,13 +41,14 @@ mod results;
 mod scroll;
 mod sermon_add;
 mod sermon_editor;
-mod sermon_item;
 mod sermon_live;
 mod sermon_pane;
 mod sermon_preview;
+mod sermon_read;
 mod sermon_reorder;
 mod sermon_secondary;
-mod sermon_undo;
+mod sermon_state;
+mod sermon_text;
 mod sermons;
 mod sheet;
 mod sheet_left;
@@ -62,7 +63,7 @@ mod video_player;
 mod word_sheet;
 
 use presenter_api::bible::console::{BooksAsk, ListTranslations, ReadBooks};
-use presenter_api::bible::sermons::{SermonItem, SermonPassage};
+use presenter_api::bible::sermons::SermonPassage;
 use presenter_api::study::reading::Chapter as ChapterText;
 use presenter_api::study::{bookmarks as bookmarks_api, words};
 use std::collections::HashMap;
@@ -72,11 +73,11 @@ use leptos::html::Main;
 use leptos::prelude::*;
 use presenter_core::bible::resolver::Versification;
 use presenter_core::{BiblePassage, BiblePresentationId, BibleTranslation};
-use uuid::Uuid;
 
 use crate::api::call::call;
 use crate::api::study::{load_chapter, ChapterCache};
 use crate::state::bible_console::versification;
+use crate::state::sermon_edit::TextChange;
 use crate::state::session;
 use crate::state::study::search_marker;
 use crate::state::study::{
@@ -105,10 +106,11 @@ use plan::{PlanState, PlanView};
 use reader::{ChapterBar, Reader};
 use results::{fetch_search, SearchResults};
 use scroll::ScrollPlan;
-use sermon_editor::{open_editor, Editor, SermonEditor};
+use sermon_editor::SermonEditor;
 use sermon_pane::SermonPane;
 use sermon_preview::PreviewSheet;
 use sermon_reorder::ReorderSheet;
+use sermon_state::{open_editor, Editor};
 use sermons::SermonListView;
 use sheet_left::SheetLeft;
 use strongs_view::{Occurrences, StrongsView};
@@ -166,20 +168,10 @@ enum Search {
 /// What Späť on a toast takes back.
 #[derive(Clone)]
 enum Undo {
-    Added {
+    /// A change of a sermon's text (#1150).
+    Sermon {
         sermon: BiblePresentationId,
-        item: Uuid,
-    },
-    Removed {
-        sermon: BiblePresentationId,
-        item: Box<SermonItem>,
-        position: usize,
-    },
-    /// The preacher's own text of a sermon's item, before "Pôvodný" (#1111).
-    SermonText {
-        sermon: BiblePresentationId,
-        item: Uuid,
-        text: String,
+        change: Box<TextChange>,
     },
     /// A deleted bookmark, back at its index with its text (#951, #1110).
     Bookmark {
@@ -374,17 +366,7 @@ fn run_undo(s: Study) {
     };
     end_undo_toast(s);
     match undo {
-        Undo::Added { sermon, item } => {
-            sermon_undo::undo_added(s, sermon, item);
-        }
-        Undo::Removed {
-            sermon,
-            item,
-            position,
-        } => sermon_undo::undo_removed(s, sermon, *item, position),
-        Undo::SermonText { sermon, item, text } => {
-            sermon_undo::undo_original(s, sermon, item, text)
-        }
+        Undo::Sermon { sermon, change } => sermon_state::undo(s, sermon, *change),
         Undo::Bookmark {
             folder,
             bookmark,
@@ -696,7 +678,7 @@ pub fn StudyPage() -> impl IntoView {
         scroll::plan_for_route(s);
     }
     nav::install(s);
-    sermon_editor::install(s);
+    sermon_state::install(s);
     bookmark_writes::install(s);
     compare::install(s);
     crossrefs::install(s);

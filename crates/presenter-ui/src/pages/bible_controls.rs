@@ -137,7 +137,16 @@ fn AddToPresentationButtons() -> impl IntoView {
                 };
                 let pres_id = detail.id;
                 let count = inputs.len();
-                match call(AppendSlides, pres_id, NewSlides { slides: inputs }).await {
+                match call(
+                    AppendSlides,
+                    pres_id,
+                    NewSlides {
+                        slides: inputs,
+                        after: None,
+                    },
+                )
+                .await
+                {
                     Ok(_) => {
                         toast_variant.set("success".to_string());
                         toast_message.set(Some(format!(
@@ -185,7 +194,7 @@ fn AddToPresentationButtons() -> impl IntoView {
                             let toast_variant = ctx.toast_variant;
                             leptos::task::spawn_local(async move {
                                 let count = inputs.len();
-                                match call(AppendSlides, pres_id, NewSlides { slides: inputs }).await {
+                                match call(AppendSlides, pres_id, NewSlides { slides: inputs, after: None }).await {
                                     Ok(_) => {
                                         toast_variant.set("success".to_string());
                                         toast_message.set(Some(format!("Pridané snímky: {count}")));

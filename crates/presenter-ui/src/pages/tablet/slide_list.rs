@@ -25,32 +25,34 @@ struct SlideRowMeta {
     id: BibleSlideId,
     is_light: bool,
     is_group_start: bool,
+    /// An empty slide between two topics (#1150): a gap in the list.
+    is_gap: bool,
 }
 
+/// A run of slides with one reference is a group: the groups take turns in
+/// their shade, with a line between them. A gap ends a group by itself, so
+/// what follows it needs no line.
 fn compute_row_meta(slides: &[BibleSlide]) -> Vec<SlideRowMeta> {
-    let mut last_reference: Option<String> = None;
-    let mut group_index: usize = 0;
+    let mut before: Option<&BibleSlide> = None;
+    let mut group = 0;
     let mut rows = Vec::with_capacity(slides.len());
-
     for slide in slides {
-        let effective_ref = if slide.bible_main_reference.is_empty() {
-            None
-        } else {
-            Some(slide.bible_main_reference.clone())
+        let is_gap = slide.is_empty();
+        let same = |before: &BibleSlide| {
+            before.is_empty() == is_gap && before.bible_main_reference == slide.bible_main_reference
         };
-        let is_new_group = effective_ref.as_deref() != last_reference.as_deref();
-        if is_new_group && last_reference.is_some() {
-            group_index += 1;
+        let is_new = before.is_some_and(|before| !same(before));
+        if is_new && !is_gap {
+            group += 1;
         }
-        last_reference = effective_ref;
-
         rows.push(SlideRowMeta {
             id: slide.id,
-            is_light: group_index % 2 == 0,
-            is_group_start: is_new_group && group_index > 0,
+            is_light: group % 2 == 0,
+            is_group_start: is_new && !is_gap && !before.is_some_and(BibleSlide::is_empty),
+            is_gap,
         });
+        before = Some(slide);
     }
-
     rows
 }
 
@@ -140,6 +142,7 @@ fn TabletSlideCard(slide_id: BibleSlideId, row_meta: Memo<Vec<SlideRowMeta>>) ->
     let is_light = row_flag(row_meta, slide_id, |m| m.is_light, true);
     let is_dark = row_flag(row_meta, slide_id, |m| !m.is_light, false);
     let is_group_start = row_flag(row_meta, slide_id, |m| m.is_group_start, false);
+    let is_gap = Memo::new(move |_| row_flag(row_meta, slide_id, |m| m.is_gap, false)());
 
     let is_active = move || {
         slides.with(|list| {
@@ -185,6 +188,7 @@ fn TabletSlideCard(slide_id: BibleSlideId, row_meta: Memo<Vec<SlideRowMeta>>) ->
             class:tablet-slide--light=is_light
             class:tablet-slide--dark=is_dark
             class:tablet-slide--group-start=is_group_start
+            class:tablet-slide--gap=move || is_gap.get()
             class:is-active=is_active
             class:is-pending=is_pending
             class:is-failed=is_failed
@@ -192,11 +196,58 @@ fn TabletSlideCard(slide_id: BibleSlideId, row_meta: Memo<Vec<SlideRowMeta>>) ->
             data-slide-id=slide_id.to_string()
             on:click=on_click
         >
+            {move || {
+                is_gap
+                    .get()
+                    .then(|| view! { <p class="tablet-slide__gap" data-role="tablet-gap">"prázdny slajd"</p> })
+            }}
             {ref_view}
             <section class="tablet-slide__body">
                 {main_view}
                 {translation_view}
             </section>
         </article>
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::state::test_ids;
+
+    fn slide(id: &str, reference: &str) -> BibleSlide {
+        BibleSlide {
+            id: test_ids::slide(id),
+            order: 0,
+            bible_main: reference.to_string(),
+            bible_translation: String::new(),
+            metadata: None,
+            bible_main_reference: reference.to_string(),
+            bible_translation_reference: String::new(),
+        }
+    }
+
+    #[test]
+    fn a_gap_separates_two_topics_without_a_line() {
+        let slides = [
+            slide("a", "Ján 3:16"),
+            slide("b", "Ján 3:16"),
+            slide("c", "Ján 4:1"),
+            slide("gap", ""),
+            slide("d", "Ján 5:1"),
+            slide("gap 2", ""),
+            slide("gap 3", ""),
+            slide("e", "Ján 5:1"),
+        ];
+        let rows = compute_row_meta(&slides);
+        let shades: Vec<bool> = rows.iter().map(|row| row.is_light).collect();
+        let lines: Vec<bool> = rows.iter().map(|row| row.is_group_start).collect();
+        let gaps: Vec<bool> = rows.iter().map(|row| row.is_gap).collect();
+        assert_eq!(shades, [true, true, false, false, true, true, true, false]);
+        assert_eq!(
+            lines,
+            [false, false, true, false, false, false, false, false]
+        );
+        assert_eq!(gaps, [false, false, false, true, false, true, true, false]);
     }
 }

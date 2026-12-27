@@ -12,6 +12,7 @@ use wasm_bindgen::JsCast;
 use crate::api::call::{call, call_within};
 use crate::components::info_popover::InfoPopover;
 use crate::components::version_label::VersionLabel;
+use crate::state::sermon_list::sermon_badge;
 use crate::state::tablet::TabletContext;
 use crate::state::wall_tap::TapAction;
 use crate::ws;
@@ -395,7 +396,7 @@ fn PresentationList() -> impl IntoView {
                     let pres_id = pres.id;
                     let pres_name = pres.name.clone();
                     let slide_count = pres.slide_count;
-                    let sermon_label = crate::pages::bible_prepared_sermon::sermon_badge(&pres);
+                    let sermon_label = pres.sermon_date.map(sermon_badge);
                     let is_active = move || ctx.current_presentation_id.get() == Some(pres_id);
                     let on_click = {
                         let pname = pres_name.clone();

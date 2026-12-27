@@ -33,6 +33,14 @@ pub(super) fn ConsolePreview(console: Console) -> impl IntoView {
                 warning,
                 ..
             } => slides.get(*index).map(|slide| {
+                if slide.is_empty() {
+                    return view! {
+                        <p class="console-preview__status" data-role="console-preview-empty-slide">
+                            "Prázdna snímka \u{2014} verš zo steny zmizne"
+                        </p>
+                    }
+                    .into_any();
+                }
                 let secondary = (!slide.bible_translation.is_empty()).then(|| {
                     view! {
                         <p class="console-preview__secondary" data-role="console-preview-secondary">
