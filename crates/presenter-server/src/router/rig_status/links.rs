@@ -16,15 +16,16 @@ use crate::state::VideoSourceStatusEntry;
 #[derive(Debug, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub(super) struct RigLink {
-    id: String,
-    /// The stream's name without its machine, as its sender names it.
-    to: String,
-    kind: &'static str,
-    direction: &'static str,
-    state: &'static str,
-    health: &'static str,
-    problems: Vec<String>,
-    detail: String,
+    pub(super) id: String,
+    /// An NDI stream's name without its machine, as its sender names it; a
+    /// wall's `host:port`.
+    pub(super) to: String,
+    pub(super) kind: &'static str,
+    pub(super) direction: &'static str,
+    pub(super) state: &'static str,
+    pub(super) health: &'static str,
+    pub(super) problems: Vec<String>,
+    pub(super) detail: String,
 }
 
 /// A link for the source that is switched on; the other mapped ones are only
@@ -85,7 +86,7 @@ fn fault(source: &VideoSourceStatusEntry) -> Option<(&'static str, String)> {
 }
 
 /// "SP-program" → "sp-program".
-fn slug(name: &str) -> String {
+pub(super) fn slug(name: &str) -> String {
     let words: Vec<String> = name
         .split(|c: char| !c.is_alphanumeric())
         .filter(|word| !word.is_empty())
