@@ -154,4 +154,6 @@ mod catalog_tests;
 #[cfg(test)]
 mod nameplate_slot_tests;
 #[cfg(test)]
+mod session_tests;
+#[cfg(test)]
 mod tests;

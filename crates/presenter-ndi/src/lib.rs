@@ -549,6 +549,28 @@ mod encoder_cache_tests {
         );
     }
 
+    /// At its start the server asks from two places. Two trial encodes side by
+    /// side can block the NVIDIA driver for good, and the start with it (#1142).
+    #[test]
+    fn an_encoder_is_tried_once_when_several_ask_together() {
+        let cache = empty_cache();
+        let calls = AtomicUsize::new(0);
+        let probe = |_name: &str| {
+            calls.fetch_add(1, Ordering::SeqCst);
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            EncoderVerdict::Usable
+        };
+
+        std::thread::scope(|scope| {
+            for _ in 0..4 {
+                scope.spawn(|| {
+                    assert!(cached_encoder_verdict(&cache, "nvh264enc", probe).is_usable());
+                });
+            }
+        });
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+    }
+
     /// A working encoder does not stop working: cache the positive so the probe
     /// stays off the 30s reconnect tick.
     #[test]
