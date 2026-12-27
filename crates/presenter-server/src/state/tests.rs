@@ -920,10 +920,10 @@ async fn validate_startup_mode_never_checks_the_listening_providers() {
 /// `DEFAULT_STAGE_LAYOUT_CODE` — blanking NDI stage displays after every deploy
 /// (found during 2026-06-12 prod testing of PR #382).
 ///
-/// The existing router test `stage_layout_endpoint_reports_and_sets_layout`
-/// uses ONE in-memory AppState and never simulates a restart, so it could not
-/// catch this. This test constructs a SECOND AppState from the SAME on-disk DB
-/// and asserts the persisted layout is restored, not the default.
+/// The recorded answers (`stage.txt`) come from ONE in-memory AppState without a
+/// restart, so they cannot catch this. This test constructs a SECOND AppState
+/// from the SAME on-disk DB and asserts the persisted layout is restored, not
+/// the default.
 #[tokio::test]
 async fn stage_layout_persists_across_restart() {
     let tmp = tempfile::NamedTempFile::new().expect("temp file");

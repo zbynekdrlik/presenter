@@ -55,7 +55,8 @@ pub(super) async fn network(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use axum::http::HeaderValue;
+    use crate::router::asked::{request, sent};
+    use axum::http::{HeaderValue, Method};
 
     fn headers_with(name: &str, value: &str) -> HeaderMap {
         let mut h = HeaderMap::new();
@@ -108,6 +109,16 @@ mod tests {
 
         let h_public = headers_with("cf-connecting-ip", "198.51.100.10");
         assert_eq!(detect_network_mode(&h_public, None), NetworkMode::Remote);
+    }
+
+    #[tokio::test]
+    async fn a_page_opened_over_the_internet_is_told_so() {
+        let state = AppState::in_memory().await.unwrap();
+        let mut request = request(Method::GET, "/api/network-mode", None);
+        let headers = headers_with("cf-connecting-ip", "198.51.100.10");
+        request.headers_mut().extend(headers);
+        let (_, network) = sent(&state, request).await;
+        assert_eq!(network["mode"], "remote");
     }
 
     #[test]

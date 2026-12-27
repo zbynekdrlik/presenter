@@ -1,6 +1,6 @@
-//! A change of a slide that is not there any more, or of a song that is not
-//! there, is refused and not a failure of the server (#611): 404 for what the
-//! address names, 422 for a slide the body names.
+//! What an edit stores. A change of a slide that is not there any more, or of a
+//! song that is not there, is refused and not a failure of the server (#611):
+//! 404 for what the address names, 422 for a slide the body names.
 
 use axum::http::StatusCode;
 use presenter_api::library::slides::{
@@ -45,6 +45,32 @@ fn texts() -> SlideTexts {
     SlideTexts {
         main: "x".to_string(),
         ..SlideTexts::default()
+    }
+}
+
+#[tokio::test]
+async fn an_edit_is_answered_with_what_is_stored() {
+    let state = AppState::in_memory().await.unwrap();
+    let (song, [first, _]) = seed(&state).await;
+    let texts = SlideTexts {
+        main: "API main".to_string(),
+        translation: "API translation".to_string(),
+        stage: "API stage".to_string(),
+        group: Some("API Group".to_string()),
+        metadata: None,
+    };
+    let edited = asked(&state, EditSlide, (song, first), texts)
+        .await
+        .unwrap();
+    let (_, _, song) = state.presentation_detail(song).await.unwrap().unwrap();
+    let stored = song.slides.into_iter().find(|slide| slide.id == first);
+    for slide in [edited, stored.unwrap()] {
+        assert_eq!(slide.id, first);
+        assert_eq!(slide.content.main.value(), "API main");
+        assert_eq!(slide.content.translation.value(), "API translation");
+        assert_eq!(slide.content.stage.value(), "API stage");
+        let group = slide.content.group.as_ref();
+        assert_eq!(group.map(|group| group.name()), Some("API Group"));
     }
 }
 

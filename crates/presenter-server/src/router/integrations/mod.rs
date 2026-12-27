@@ -1,6 +1,8 @@
 mod ableton;
 mod android_stage;
 pub(super) mod audit;
+#[cfg(test)]
+mod devices_tests;
 pub(super) mod ndi;
 pub(super) mod ndi_whep;
 mod resolume;

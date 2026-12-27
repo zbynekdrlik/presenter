@@ -8,11 +8,15 @@ use crate::state::AppState;
 
 pub(super) mod bookmarks;
 mod console;
+#[cfg(test)]
+mod console_tests;
 pub(super) mod people;
 pub(super) mod places;
 #[cfg(test)]
 mod presentation_order_tests;
 mod presentations;
+#[cfg(test)]
+mod presentations_tests;
 #[cfg(test)]
 mod repack_tests;
 mod resolve;
@@ -28,6 +32,8 @@ pub(super) mod things;
 #[cfg(test)]
 mod typed_names_tests;
 mod wall;
+#[cfg(test)]
+mod wall_tests;
 
 /// Only at the main address.
 pub(super) fn routes() -> Router<AppState> {
