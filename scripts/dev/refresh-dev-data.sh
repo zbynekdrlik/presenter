@@ -3,10 +3,9 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
-REPO_PARENT="$(cd "${REPO_ROOT}/.." && pwd)"
-DEFAULT_LIB_ROOT="${PRESENTER_LIBRARY_ROOT:-${REPO_PARENT}/presenter-libraries}"
 export PRESENTER_DB_URL="${PRESENTER_DB_URL:-sqlite://$REPO_ROOT/var/data/dev/presenter_dev.db}"
-ROOT_DIR="${1:-$DEFAULT_LIB_ROOT}"
+# The invented songs of the tests (#1146); another folder of libraries as the argument.
+ROOT_DIR="${1:-$REPO_ROOT/tests/fixtures/libraries}"
 
 # shellcheck source=scripts/dev/lib/local-cargo.sh
 source "${SCRIPT_DIR}/lib/local-cargo.sh"

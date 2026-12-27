@@ -59,6 +59,9 @@ ops/cloudflare/*.json
 #   git clone git@github.com:zbynekdrlik/presenter-bibles data/bibles-private
 data/bibles-private/
 
+# #1146: checkout of the PRIVATE repo zbynekdrlik/presenter-songs (Import Data only).
+data/songs-private/
+
 # Runtime data folders that sit next to the sqlite file: a dev checkout run with a
 # RELATIVE PRESENTER_DB_URL (e.g. sqlite://presenter_dev.db) puts them in the repo
 # root. The listening recordings (#852 C1b, sermon audio) and the stream-graphics

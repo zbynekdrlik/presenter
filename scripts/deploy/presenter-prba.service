@@ -16,7 +16,6 @@ TimeoutStartSec=120
 # Environment — a site without devices: no Companion, no sync peer, no stage TVs.
 Environment=PRESENTER_PORT=8081
 Environment=PRESENTER_DB_URL=sqlite:///opt/presenter-prba/presenter.db
-Environment=PRESENTER_LIBRARY_ROOT=/opt/presenter-prba/libraries
 Environment=PRESENTER_COMPANION_ENABLED=0
 Environment=PRESENTER_LISTEN_RECORDINGS_DIR=/opt/presenter-prba/recordings
 Environment=RUST_LOG=info,tower_http=debug,sqlx=warn

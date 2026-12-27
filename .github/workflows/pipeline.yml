@@ -491,13 +491,13 @@ jobs:
           python3 -m unittest discover -s scripts/dev/bibles -p 'test_web_overlays_to_usfm.py' -v
 
       # #918: the reusable site deploy (SNV keeps its steps, PRBA skips the device steps), the
-      # PRBA seeded-DB guard, the one-time SNV→PRBA seed cleaner and the service user (#929).
+      # guard against an empty site, the one-time SNV→PRBA seed cleaner and the service user (#929).
       - name: Test the site deploy + PRBA seed (#918)
         run: |
           set -euo pipefail
           python3 -m unittest discover -s scripts/ci -p 'test_deploy_site_workflow.py' -v
           python3 -m unittest discover -s scripts/ci -p 'test_deploy_watch.py' -v
-          python3 -m unittest discover -s scripts/deploy -p 'test_require_seeded_db.py' -v
+          python3 -m unittest discover -s scripts/deploy -p 'test_require_site_db.py' -v
           python3 -m unittest discover -s scripts/deploy -p 'test_ensure_service_user.py' -v
           python3 -m unittest discover -s scripts/deploy -p 'test_ensure_cloudflared.py' -v
           python3 -m unittest discover -s scripts/deploy -p 'test_check_listen_providers.py' -v
@@ -962,7 +962,6 @@ jobs:
         run: npx playwright test --shard=${{ matrix.shard }} --grep-invert "@synthetic-ndi" --reporter=blob
         env:
           CI: true
-          PRESENTER_LIBRARY_ROOT: ${{ github.workspace }}/data/libraries
           PRESENTER_BIBLE_KJV: ${{ github.workspace }}/data/bibles/kjv.usfm.zip
           PRESENTER_BIBLE_SEB: ${{ github.workspace }}/data/bibles-private/seb.bbl.mybible.zip
           PRESENTER_BIBLE_ROHACEK: ${{ github.workspace }}/data/bibles-private/rohacek.bbl.mybible.zip
@@ -1102,7 +1101,6 @@ jobs:
           # presenter-dev service already running on this self-hosted runner.
           # The NDI test doesn't use those mocks.
           PRESENTER_SKIP_MOCK_INTEGRATIONS: "1"
-          PRESENTER_LIBRARY_ROOT: ${{ github.workspace }}/data/libraries
           PRESENTER_BIBLE_KJV: ${{ github.workspace }}/data/bibles/kjv.usfm.zip
           PRESENTER_BIBLE_SEB: ${{ github.workspace }}/data/bibles-private/seb.bbl.mybible.zip
           PRESENTER_BIBLE_ROHACEK: ${{ github.workspace }}/data/bibles-private/rohacek.bbl.mybible.zip
@@ -1624,28 +1622,6 @@ jobs:
             data/bibles-private/csp.usfm.zip \
             deploy-target:${{ env.DEPLOY_DIR }}/bibles/
 
-      - name: Sync ProPresenter libraries from git
-        run: |
-          command -v rsync >/dev/null || sudo apt-get update -qq && sudo apt-get install -y -qq rsync
-          ssh deploy-target "mkdir -p ${{ env.DEPLOY_DIR }}/libraries"
-          rsync -avz --delete -e "ssh -i ~/.ssh/id_deploy" \
-            data/libraries/ \
-            deploy-target:${{ env.DEPLOY_DIR }}/libraries/
-
-      - name: Import ProPresenter (safety net — only if DB missing)
-        run: |
-          ssh deploy-target << 'REMOTE_SCRIPT'
-          set -e
-          DB_PATH="/opt/presenter-dev/presenter.db"
-          if [ ! -f "$DB_PATH" ] || [ ! -s "$DB_PATH" ]; then
-            echo "No database after prod snapshot copy — falling back to ProPresenter import"
-            PRESENTER_DB_URL=sqlite:///opt/presenter-dev/presenter.db \
-              /opt/presenter-dev/import_propresenter --root "/opt/presenter-dev/libraries"
-          else
-            echo "Database present from production snapshot — skipping ProPresenter import"
-          fi
-          REMOTE_SCRIPT
-
       - name: Import Bible translations
         run: |
           ssh deploy-target << 'REMOTE_SCRIPT'
@@ -1960,16 +1936,6 @@ jobs:
             else
               echo "NDI fan-out self-heal: pipeline healthy after rebuild"
             fi
-          fi
-          REMOTE_SCRIPT
-
-      - name: Cleanup old library paths
-        run: |
-          ssh deploy-target << 'REMOTE_SCRIPT'
-          OLD_LIB_PATH="/home/newlevel/devel/presenter/presenter-libraries"
-          if [ -d "$OLD_LIB_PATH" ]; then
-            echo "Removing old library path: $OLD_LIB_PATH"
-            rm -rf "$OLD_LIB_PATH"
           fi
           REMOTE_SCRIPT
 

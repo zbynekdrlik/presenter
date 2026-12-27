@@ -116,19 +116,18 @@ jobs:
 
       # #859: the tarball is a PUBLIC release asset, so it carries only the
       # public-domain modules: data/bibles/ holds exactly the allow-list of
-      # scripts/ci/check_public_bibles.py (today kjv.usfm.zip). SEB / Roháček /
+      # scripts/ci/check_public_data.py (today kjv.usfm.zip). SEB / Roháček /
       # SEVP / Milosť are licence-restricted: this job never checks out the
       # private repo (the checker fails if it does), and PP gets them from
-      # deploy-pp's "Deploy Bible files".
+      # deploy-pp's "Deploy Bible files". #1146: nor does it carry any song.
       - name: Create release archive
         run: |
-          mkdir -p release/bibles release/libraries
+          mkdir -p release/bibles
           cp target/release/presenter-server release/
           cp target/release/import_propresenter release/
           cp target/release/ingest_bibles release/
           cp target/release/presenter-stage.apk release/
           cp data/bibles/*.zip release/bibles/
-          cp -r data/libraries/* release/libraries/
           # #850 A1a: the binaries embed the book-name table generated from MIT /
           # CC BY sources, so the notices and the MIT text ship with them (same
           # relative path the notices name).
@@ -181,7 +180,6 @@ jobs:
       etc_dir: /etc/presenter
       http_port: "80"
       hardware: true
-      library_sync: true
       # #469: PP is GPU-less (no working VA-API), vah264enc is legitimately absent.
       vaapi_required: false
       # #915: PP's Access app 68322373 (prpp.newlevel.media).

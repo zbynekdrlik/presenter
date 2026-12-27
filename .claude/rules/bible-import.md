@@ -9,8 +9,8 @@ paths:
   - "crates/presenter-importer/src/study_sources.rs"
   - "crates/presenter-persistence/src/repository/bible/study_sources.rs"
   - "scripts/dev/fetch_study_sources.py"
-  - "scripts/ci/check_public_bibles.py"
-  - "scripts/ci/test_check_public_bibles.py"
+  - "scripts/ci/check_public_data.py"
+  - "scripts/ci/test_check_public_data.py"
 ---
 
 # Bible import (#851 D1)
@@ -58,7 +58,7 @@ paths:
 - **The public release tarball** (release.yml `build-release`) ships `data/bibles/*.zip`, which
   is the allow-list only; that job never checks out the private repo. PP gets the four from
   `deploy-pp`'s "Deploy Bible files".
-- **`scripts/ci/check_public_bibles.py`** (+ its self-test, Quality job) fails when a tracked
+- **`scripts/ci/check_public_data.py`** (+ its self-test, Quality job; also guards the songs, #1146) fails when a tracked
   file under `data/bibles/` is off the allow-list (`PUBLIC_MODULES`), when anything under
   `data/bibles-private/` is tracked, when a release-asset job or an `upload-artifact` step
   touches the private modules (public downloads), when a checkout is unpinned or the pins

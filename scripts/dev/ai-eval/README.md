@@ -98,12 +98,11 @@ scripts/dev/ai-eval/
 
 ## Corpus
 
-30 starter cases today, hand-written against **real data** — never invented verse text or fake
-song titles:
+30 starter cases today, hand-written against **real data** — never invented verse text:
 
 | Slice | Starter count | Target (report §6.3) | Built from |
 |---|---|---|---|
-| `worship-crud` | 7 | ~70 | Real library/song names from `data/libraries/` (e.g. `SOYER`, `WONDER.pro`, `9. ráno.pro`) — the bulk still needs the corpus generator (report §8 step 6) that runs `.pro` files through `presenter-importer` for real Slovak slide text at scale |
+| `worship-crud` | 7 | ~70 | Real library/song names (e.g. `SOYER`, `WONDER`, `9. ráno`) with invented lines: no text of a church song may be in this public repo (#1146) |
 | `bible-authoring` | 11 | ~100 | Real verses read directly out of the Bible modules (`data/bibles/` KJV USFM, `data/bibles-private/` mybible/SQLite) covering every hard case named in the report: verbatim quote, paraphrase-vs-DB, overlapping/adjacent ranges, bold spanning a verse boundary, title interleaved mid-sermon, multi-translation, plus the two title conventions (`##title##` at the very start vs. `Názov:`) |
 | `adversarial` | 12 | ~30 | One case per server validation rule enumerated below, hand-written |
 
@@ -176,7 +175,7 @@ exercise them) once the driver exists.
 
 See `corpus/SCHEMA.md` §"Adding a new case" for the full checklist. In short: pick the slice and
 next sequence number, ground it in REAL data (a real verse from `data/bibles/` or `data/bibles-private/`, a real
-library/song name from `data/libraries/`), fill in `expected.notes` with the hard-case category or
+library/song name with invented lines, #1146), fill in `expected.notes` with the hard-case category or
 rule it targets, and — once the driver + a fresh login exist — capture a golden trace for it (do
 not let a case sit uncaptured, or the per-PR Layer-1 lane has nothing to regress-check it
 against).

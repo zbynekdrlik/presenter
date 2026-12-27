@@ -260,12 +260,11 @@ export function runShell(
   });
 }
 
-const DEFAULT_LIBRARY_ROOT =
-  process.env.PRESENTER_LIBRARY_ROOT ??
-  path.join(REPO_ROOT, "data", "libraries");
+/** Invented songs (`crates/presenter-importer/examples/make_test_songs.rs`, #1146). */
+const TEST_LIBRARIES = path.join(REPO_ROOT, "tests", "fixtures", "libraries");
 
 /**
- * Fill a database with the songs and Bibles of the repository. KJV is public
+ * Fill a database with the tests' songs and the Bibles. KJV is public
  * domain and lives in the repo; SEB / Roháček / SEVP / Milosť are
  * licence-restricted and come from the private repo
  * zbynekdrlik/presenter-bibles, checked out into the gitignored
@@ -277,7 +276,7 @@ async function importInto(dbUrl: string): Promise<void> {
   const bibleDir = path.join(REPO_ROOT, "data", "bibles");
   const privateBibleDir = path.join(REPO_ROOT, "data", "bibles-private");
   await runShell(
-    `PRESENTER_DB_URL=${dbUrl} ./scripts/dev/refresh-dev-data.sh "${DEFAULT_LIBRARY_ROOT}"`,
+    `PRESENTER_DB_URL=${dbUrl} ./scripts/dev/refresh-dev-data.sh "${TEST_LIBRARIES}"`,
     {
       PRESENTER_DB_URL: dbUrl,
       PRESENTER_BIBLE_KJV: path.join(bibleDir, "kjv.usfm.zip"),
@@ -301,7 +300,7 @@ function importInputs(): string[] {
     ["release", "debug"].map((profile) => path.join(REPO_ROOT, "target", profile, bin)),
   );
   for (const dir of [
-    DEFAULT_LIBRARY_ROOT,
+    TEST_LIBRARIES,
     path.join(REPO_ROOT, "data", "bibles"),
     path.join(REPO_ROOT, "data", "bibles-private"),
     path.join(REPO_ROOT, "data", "study"),

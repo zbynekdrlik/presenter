@@ -69,7 +69,8 @@ repo's scripts refuse to compile locally unless `PRESENTER_ALLOW_LOCAL_CARGO=1` 
 - **Size limits, checked in CI:** a file at most 1000 lines, a function at most 120. Migrations and tests are
   exempt; for functions also UI renders and router builders.
 - **The repository is public.** Only the public-domain KJV may be in `data/bibles/`. The other translations
-  come from the private repo `presenter-bibles` into `data/bibles-private/`, which is git-ignored. No keys,
+  come from the private repo `presenter-bibles` into `data/bibles-private/`, which is git-ignored. The church's
+  songs are in the private repo `presenter-songs`; the tests use invented ones, also in a pasted text. No keys,
   e-mails or site secrets in the repo; those reach a site through deploy secrets.
 - **Production databases hold the church's own songs and edits.** Every schema change is a new incremental
   migration, which the server runs at startup. A deploy backs the database up first and never deletes it.

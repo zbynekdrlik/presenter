@@ -1,5 +1,7 @@
 name: Import Data
-# Manual trigger only — workflow_dispatch.
+# Manual trigger only — workflow_dispatch. The one way from song files to a site (#1146): the
+# church's songs come from the private repository presenter-songs, always its newest state. No
+# deploy brings any; a site edits its songs in its own database.
 
 on:
   workflow_dispatch:
@@ -44,6 +46,15 @@ jobs:
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
+
+      - name: Check out the church's songs (#1146)
+        if: inputs.import_type == 'all' || inputs.import_type == 'propresenter'
+        uses: actions/checkout@v4
+        with:
+          repository: zbynekdrlik/presenter-songs
+          ssh-key: ${{ secrets.SONGS_DEPLOY_KEY }}
+          path: data/songs-private
+          persist-credentials: false
 
       - name: Set environment variables
         id: env
@@ -128,15 +139,15 @@ jobs:
         run: |
           ssh deploy-target "if systemctl is-active --quiet ${{ steps.env.outputs.service_name }}; then sudo systemctl stop ${{ steps.env.outputs.service_name }}; echo 'Service stopped'; else echo 'Service not running'; fi"
 
-      - name: Sync ProPresenter libraries from git
+      - name: Copy the songs to the site
         if: inputs.import_type == 'all' || inputs.import_type == 'propresenter'
         run: |
           command -v rsync >/dev/null || sudo apt-get update -qq && sudo apt-get install -y -qq rsync
           SU=${{ steps.su.outputs.service_user }}
           ssh deploy-target "sudo install -d -o $SU -g $SU ${{ steps.env.outputs.deploy_dir }}/libraries"
           # #929: written as root on the host, owned by the service user.
-          rsync -avz --delete --rsync-path="sudo rsync" --chown=$SU:$SU -e "ssh -i ~/.ssh/id_deploy" \
-            data/libraries/ \
+          rsync -avz --delete --exclude=.git --rsync-path="sudo rsync" --chown=$SU:$SU -e "ssh -i ~/.ssh/id_deploy" \
+            data/songs-private/ \
             deploy-target:${{ steps.env.outputs.deploy_dir }}/libraries/
 
       - name: Import ProPresenter libraries

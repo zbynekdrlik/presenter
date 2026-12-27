@@ -67,7 +67,7 @@ the PREVIOUS job's alias — SNV prod (10.77.9.205). Harmless only because auth 
   (#859)" right after its main checkout (`path: data/bibles-private`,
   `persist-credentials: false`) and reads `data/bibles-private/<file>`; release.yml
   `build-release` (the public tarball) never checks it out. Enforced by
-  `scripts/ci/check_public_bibles.py`; details in `.claude/rules/bible-import.md`.
+  `scripts/ci/check_public_data.py`; details in `.claude/rules/bible-import.md`.
 - **Every service deploy job has the canonical "Configure listening transcription" step before the
   start** (invariant 7, #852 C3-8): the step must equal `LISTEN_STEP_ENV` / `LISTEN_STEP_RUN` in the
   checker line for line (only the etc dir varies: `/etc/presenter`, `/etc/presenter-prba`,
@@ -162,9 +162,8 @@ the PREVIOUS job's alias — SNV prod (10.77.9.205). Harmless only because auth 
 
 ## One reusable site deploy (#918)
 
-- **deploy.yml only CALLS `deploy-site.yml` (`workflow_call`) once per site**: SNV (`hardware: true`,
-  `library_sync: true`), then PRBA on dev1 (`needs: [build, deploy]`, `hardware: false`,
-  `library_sync: false`). Every SNV path/port/service is an input (`/opt/presenter`, `80`,
+- **deploy.yml only CALLS `deploy-site.yml` (`workflow_call`) once per site**: SNV (`hardware: true`),
+  then PRBA on dev1 (`needs: [build, deploy]`, `hardware: false`). Every SNV path/port/service is an input (`/opt/presenter`, `80`,
   `presenter`, `/etc/presenter`), so a step edit lands in `deploy-site.yml`, never deploy.yml.
 - **PRBA is switched off (#1103, owner 22.12.2026: nobody used it).** `deploy-prba` and the deploy watch run
   for it only while the repository variable `PRBA_DEPLOY` is `true`. Its database stays on dev1. To switch it on:
@@ -176,7 +175,7 @@ the PREVIOUS job's alias — SNV prod (10.77.9.205). Harmless only because auth 
   (invariant 10), so on such a run GitHub skips it (its default `success()` counts SNV's failure
   upstream); the provider check is no deploy gate, re-run that job alone once SNV is back.
 - **release.yml (PP) CALLS it too (#1004)**: job `deploy-pp` = site `PP`, `hardware: true`,
-  `library_sync: true`, `service_user: presenter`, `vaapi_required: false` (GPU-less: vah264enc
+  `service_user: presenter`, `vaapi_required: false` (GPU-less: vah264enc
   missing is a `::warning::`), guest port 8099 + `vars.PP_GUEST_HOST`, `stage_url` /
   `sync_peer_url` inputs (SNV's come from deploy.yml). Site-name branches inside deploy-site.yml:
   the SSH key (`DEPLOY_SSH_KEY_PP` for PP) and the cloudflared token (`_PROD` / `_PP`) are picked
@@ -187,8 +186,8 @@ the PREVIOUS job's alias — SNV prod (10.77.9.205). Harmless only because auth 
 - `scripts/ci/test_deploy_site_workflow.py` pins SNV's exact step list (PP runs the same list) and PRBA's skips; the
   shell guards `tests/ci/adb-install-set-e.test.sh` and `tests/deploy/deploy-config.test.sh` read
   `deploy-site.yml` (a guard that greps deploy.yml for a step finds nothing since #918).
-- PRBA without the library sync must already hold its seeded DB (`require_seeded_db.sh`, seed:
-  `scripts/ops/seed_prba_from_snv.sh`, run once). Its tunnel is `cloudflared-prba.service` (never
+- No deploy brings songs, and every site must already hold its database (`require_site_db.sh`, #1146; PRBA's
+  was seeded once by `scripts/ops/seed_prba_from_snv.sh`). PRBA's tunnel is `cloudflared-prba.service` (never
   `cloudflared service install` on dev1). A Cloudflare firewall rule blocks non-GET requests to
   the device / AI / sync routes on `prba.newlevel.media` — dev1 sits on the SNV LAN.
 
@@ -207,11 +206,10 @@ the PREVIOUS job's alias — SNV prod (10.77.9.205). Harmless only because auth 
   every TV after the next reboot.
 - **Ownership:** nothing takes a file the running service WRITES away from it before the stop (on
   the first deploy it still runs as the old user): no `chown -R` before the swap, and an existing
-  deploy dir keeps its owner (only `bibles/` + `libraries/`, which the server only reads, are
+  deploy dir keeps its owner (only `bibles/`, which the server only reads, is
   re-owned early). `staging.new` is the deploy user's; every other write goes through
-  `sudo` (backups, Bible files via `staging.new/bibles` + `install`, rsync `--rsync-path="sudo rsync"
-  --chown`); the swap step does `sudo mv` + `sudo chown -R <service_user>:` between stop and start;
-  DB writers (`import_propresenter`, `ingest_bibles`) run `sudo -u <service_user> env …`. "Verify
+  `sudo` (backups, Bible files via `staging.new/bibles` + `install`); the swap step does `sudo mv` + `sudo chown -R <service_user>:` between stop and start;
+  the DB writer `ingest_bibles` runs `sudo -u <service_user> env …`. "Verify
   deployment" fails unless the unit User and the MainPID's user are the service user.
 - **Other writers of SNV's tree follow it:** `import-data.yml` reads the service user from the
   host's unit (`systemctl show -p User --value`, step "Read the service user", #1004 — right before

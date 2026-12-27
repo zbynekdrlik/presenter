@@ -361,14 +361,14 @@ deliberately, so a runtime enable on dev is reset by the next service restart).
 
 ### Data & Backup
 
-ProPresenter libraries are stored in git at `data/libraries/` and synced to deployment servers during deploy. No runtime configuration is needed - libraries are imported from `$DEPLOY_DIR/libraries` on each target.
+A site's songs are in its own database, where the operators write and edit them; SNV and PP exchange them
+over the network. No deploy and no release carries songs, and a deploy to a site without a database is
+refused (#1146).
 
-| Location     | Path                           |
-| ------------ | ------------------------------ |
-| Git repo     | `data/libraries/`              |
-| Production   | `/opt/presenter/libraries`     |
-| Dev          | `/opt/presenter-dev/libraries` |
-| PP (release) | `/opt/presenter/libraries`     |
+The church's ProPresenter files are in the private repository `zbynekdrlik/presenter-songs`, one folder for
+each library. Only the workflow **Import Data**, started by hand, reads them (deploy key
+`SONGS_DEPLOY_KEY`): it copies them to `$DEPLOY_DIR/libraries` of the chosen site and imports them. The tests
+run on invented songs in `tests/fixtures/libraries`.
 
 Bible files are synced to `$DEPLOY_DIR/bibles/` during deploy. Only the public-domain KJV is
 stored in this repo (`data/bibles/kjv.usfm.zip`). SEB, Roháček, SEVP and Milosť are
@@ -381,10 +381,9 @@ into the gitignored `data/bibles-private/` with the read-only deploy key `BIBLES
 Uploaded stream-graphics images are stored content-addressed on disk as
 `$DEPLOY_DIR/stream-assets/<sha256>.<ext>` (a sibling of `presenter.db`), with a
 `stream_assets` metadata row per image. Unlike `video_sources` (wiped on every dev deploy),
-these are authored content and **survive deploys**: the deploy `rsync --delete` steps are
-scoped to the `$DEPLOY_DIR/libraries/` subdirectory only — never the deploy-dir root — so
-`stream-assets/` is never in any delete scope, and the binary is delivered via `scp` (which
-deletes nothing). The directory is created by the server at startup (and on demand by the
+these are authored content and **survive deploys**: no deploy step deletes anything in the
+deploy dir but its own staging folder, and Import Data's `rsync --delete` is scoped to
+`$DEPLOY_DIR/libraries/`. The directory is created by the server at startup (and on demand by the
 upload handler); if ever lost, every asset is re-uploadable from the editor.
 
 | Location     | Path                              |

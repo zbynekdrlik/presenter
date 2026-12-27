@@ -121,17 +121,21 @@ the prod line, rerun the test, see if it fails) does.
 
 ## Library Management
 
-ProPresenter libraries are stored in `data/libraries/` as the single source of truth.
+A site's songs live in its database: operators write and edit them there, and SNV and PP exchange them. The
+ProPresenter files are in the private repository `zbynekdrlik/presenter-songs` (#1146: the texts belong to
+many authors and this repository is public). No deploy brings songs.
 
-**To update songs:**
+**To import songs from ProPresenter files:** push the `.pro` files to `presenter-songs`
+(`<LIBRARY_NAME>/<song>.pro`, noreply commit e-mail), then start the workflow **Import Data** with the site and
+`propresenter`. It always takes the newest state of that repository, and `purge` deletes the site's playlists.
+One song is imported faster in the operator page (new song → `.pro` file).
 
-1. Export from ProPresenter on Mac
-2. Copy `.pro` files to `data/libraries/<LIBRARY_NAME>/`
-3. Commit and push to dev
-4. Deploy syncs libraries to servers via `rsync`
-5. Run Import Data workflow if needed
+**A new site** is seeded with a copy of a running site's database, as `scripts/ops/seed_prba_from_snv.sh` did
+for PRBA. Its deploy is refused until the database is there (`scripts/deploy/require_site_db.sh`). A site that
+lost its database gets the newest file of its `backups/` folder back; ask the owner first, edits are lost.
 
-Deploy workflows automatically sync `data/libraries/` to `/opt/presenter*/libraries/` on target servers.
+**Songs of the tests** are invented: `cargo run -p presenter-importer --example make_test_songs --
+tests/fixtures/libraries`. `scripts/ci/check_public_data.py` refuses any other tracked `.pro` file.
 
 ## SeaORM test seeding: NEVER `ActiveModel::insert()` on String-PK entities (#658)
 

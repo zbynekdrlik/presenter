@@ -1,4 +1,4 @@
-"""Tests for require_seeded_db.sh (#918): a PRBA deploy never starts on a missing database."""
+"""Tests for require_site_db.sh (#918, #1146): no deploy starts a site on a missing database."""
 
 from __future__ import annotations
 
@@ -7,14 +7,14 @@ import tempfile
 import unittest
 from pathlib import Path
 
-SCRIPT = Path(__file__).resolve().parent / "require_seeded_db.sh"
+SCRIPT = Path(__file__).resolve().parent / "require_site_db.sh"
 
 
 def run(*args: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(["bash", str(SCRIPT), *args], capture_output=True, text=True, check=False)
 
 
-class RequireSeededDbTests(unittest.TestCase):
+class RequireSiteDbTests(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
         self.dir = Path(self.tmp.name)
@@ -22,11 +22,11 @@ class RequireSeededDbTests(unittest.TestCase):
     def tearDown(self) -> None:
         self.tmp.cleanup()
 
-    def test_missing_database_fails_with_the_seed_hint(self) -> None:
+    def test_missing_database_says_where_the_backups_are(self) -> None:
         result = run(str(self.dir / "presenter.db"))
         self.assertEqual(result.returncode, 1)
         self.assertIn("::error::database missing or empty", result.stdout)
-        self.assertIn("seed_prba_from_snv.sh", result.stdout)
+        self.assertIn(f"{self.dir}/backups", result.stdout)
         self.assertFalse((self.dir / "presenter.db").exists())
 
     def test_empty_database_fails(self) -> None:
@@ -34,12 +34,12 @@ class RequireSeededDbTests(unittest.TestCase):
         db.write_bytes(b"")
         self.assertEqual(run(str(db)).returncode, 1)
 
-    def test_seeded_database_passes(self) -> None:
+    def test_a_site_with_its_database_passes(self) -> None:
         db = self.dir / "presenter.db"
         db.write_bytes(b"SQLite format 3\0" + b"\0" * 100)
         result = run(str(db))
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("Seeded database present", result.stdout)
+        self.assertIn("Database present", result.stdout)
 
     def test_no_argument_fails(self) -> None:
         self.assertNotEqual(run().returncode, 0)
