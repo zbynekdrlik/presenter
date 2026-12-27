@@ -274,6 +274,7 @@ async fn store_text(e: Editor) -> Result<(), ApiError> {
         answer => answer?,
     };
     e.apply(answer);
+    e.draft.update(SermonDraft::answered);
     Ok(())
 }
 
@@ -346,6 +347,10 @@ pub(super) fn reload(e: Editor) {
             Ok(detail) => {
                 e.apply(detail);
                 e.loaded.set(Loaded::Ready);
+                // The server answers again, or its text is not ours any more.
+                if e.timer.with_value(Option::is_none) {
+                    save_now(e);
+                }
             }
             Err(err) if err.is_not_found() => {
                 e.timer.set_value(None);

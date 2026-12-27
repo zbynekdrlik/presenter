@@ -25,7 +25,7 @@ pub use marks::{text_of_marks, VerseMarks, WordMarks};
 pub use merge::merged;
 pub use place::Place;
 pub use render::{render_place, RenderedBlock, RenderedPlace, RenderedVerse};
-pub use slides::SermonSlides;
+pub use slides::{SermonSlides, NO_WORDS};
 
 use serde::{Deserialize, Serialize};
 

@@ -49,7 +49,7 @@ pub struct Document {
 pub enum Row {
     Place,
     OwnText,
-    /// The first `number` bytes are the verse number.
+    /// The first `number` bytes are the verse number, with a space before it.
     Text {
         number: usize,
     },
@@ -594,7 +594,12 @@ impl Reader {
         }
         let own = matches!(self.document.blocks.last(), Some(Block::Own(_)));
         let verses = self.above().map(|place| place.verses).filter(|_| !own);
-        let number = verses.map_or(0, |verses| number_length(row, verses));
+        let before = row.len() - row.trim_start().len();
+        let row = row.trim();
+        let number = match verses.map_or(0, |verses| number_length(row, verses)) {
+            0 => 0,
+            number => before + number,
+        };
         if let Some(verse) = verses.and_then(|verses| first_number(row, verses)) {
             self.verse = verse;
         }

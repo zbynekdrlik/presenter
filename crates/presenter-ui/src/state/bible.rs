@@ -39,6 +39,8 @@ pub struct BibleState {
     pub presentations: RwSignal<Vec<PreparedRow>>,
     /// The archive under the active list (#874), most recently archived first.
     pub archived_presentations: RwSignal<Vec<PreparedRow>>,
+    /// Goes up when both lists were read again: something changed.
+    pub presentation_lists_read: RwSignal<u64>,
     /// A presentation card being dragged to a new place (#874).
     pub presentation_drag: RwSignal<Option<PresentationDrag>>,
     /// Bumped by every list request and every local order change: a list
@@ -91,6 +93,7 @@ impl BibleState {
 
             presentations: RwSignal::new(Vec::new()),
             archived_presentations: RwSignal::new(Vec::new()),
+            presentation_lists_read: RwSignal::new(0),
             presentation_drag: RwSignal::new(None),
             presentation_list_gen: RwSignal::new(0),
             presentation_order_sending: RwSignal::new(false),

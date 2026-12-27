@@ -189,12 +189,11 @@ pub(super) fn PreparedSlides() -> impl IntoView {
     let ctx = use_ctx!(AppContext);
     let cards = Cards::new(bs, ctx);
     let open = bs.active_presentation_id;
-    let version = ctx.bible_presentations_version;
-    // Another one was opened, or this one was changed: here, on another device
+    // Another one was opened, or something was changed: here, on another device
     // or in the sermon's own editor.
     Effect::new(
         move |before: Option<Option<BiblePresentationId>>| -> Option<BiblePresentationId> {
-            version.track();
+            bs.presentation_lists_read.track();
             let now = open.get();
             let is_opened = before.is_some_and(|before| before != now);
             if is_opened {

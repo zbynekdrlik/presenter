@@ -5,9 +5,14 @@
 //!
 //! `bible_sermon_items` stays as it is for one release, so the version before
 //! this one still finds its sermons; a later migration drops it.
+//!
+//! The column and all its texts come in one transaction: on SQLite the
+//! migrator opens none, and a column without texts would look finished.
 use presenter_core::bible::sermon::{source_text, text_of_marks, Place, SourceVerse, WordMarks};
 use sea_orm_migration::prelude::*;
-use sea_orm_migration::sea_orm::{ConnectionTrait, DbBackend, QueryResult, Statement};
+use sea_orm_migration::sea_orm::{
+    ConnectionTrait, DbBackend, QueryResult, Statement, TransactionTrait,
+};
 
 #[derive(DeriveMigrationName)]
 pub struct Migration;
@@ -28,10 +33,6 @@ impl MigrationTrait for Migration {
         if db.query_one(there).await?.is_some() {
             return Ok(());
         }
-        db.execute_unprepared(
-            r#"ALTER TABLE "bible_sermons" ADD COLUMN "text" text NOT NULL DEFAULT ''"#,
-        )
-        .await?;
         let items = Statement::from_string(DbBackend::Sqlite, ITEMS.to_string());
         let mut sermons: Vec<(String, Vec<String>)> = Vec::new();
         for row in db.query_all(items).await? {
@@ -42,16 +43,18 @@ impl MigrationTrait for Migration {
                 _ => sermons.push((sermon, vec![text])),
             }
         }
+        let whole = db.begin().await?;
+        whole
+            .execute_unprepared(
+                r#"ALTER TABLE "bible_sermons" ADD COLUMN "text" text NOT NULL DEFAULT ''"#,
+            )
+            .await?;
         for (id, texts) in sermons {
             let values = [texts.join("\n\n").into(), id.into()];
-            db.execute(Statement::from_sql_and_values(
-                DbBackend::Sqlite,
-                WRITE,
-                values,
-            ))
-            .await?;
+            let write = Statement::from_sql_and_values(DbBackend::Sqlite, WRITE, values);
+            whole.execute(write).await?;
         }
-        Ok(())
+        whole.commit().await
     }
 
     async fn down(&self, _manager: &SchemaManager) -> Result<(), DbErr> {

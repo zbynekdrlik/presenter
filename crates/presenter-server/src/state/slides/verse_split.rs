@@ -8,6 +8,8 @@
 //! than the limit is ever cut inside (the last resort that keeps the maximum
 //! hard).
 
+use presenter_core::bible::sermon::NO_WORDS;
+
 /// One part of a split verse: the main line and, when the verse has a
 /// translation, its translation line (empty when the translation has fewer
 /// words than there are parts).
@@ -99,7 +101,7 @@ fn build_parts(
 /// The main line of a part is never empty, or the slide would be dropped
 /// with its translation: a main text with fewer words than parts shows `…`.
 fn main_part_line(verse: u32, index: usize, text: &str) -> String {
-    let text = if text.is_empty() { "…" } else { text };
+    let text = if text.is_empty() { NO_WORDS } else { text };
     part_line(verse, index, text)
 }
 

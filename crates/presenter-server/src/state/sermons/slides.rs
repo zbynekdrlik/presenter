@@ -43,7 +43,8 @@ impl AppState {
             .ok_or(RepositoryError::NotFound("bible presentation not found"))?)
     }
 
-    /// Write `main` on one slide and answer it.
+    /// Write `main` on one slide and answer it: the slide, or the one that is
+    /// in its place now.
     pub(crate) async fn write_sermon_slide(
         &self,
         id: BiblePresentationId,
@@ -51,15 +52,18 @@ impl AppState {
         main: &str,
         origin: &SermonOrigin,
     ) -> anyhow::Result<BiblePresentationSlide> {
+        let mut index = 0;
         let change = |held: &mut Held| {
-            let index = held.index(slide)?;
+            index = held.index(slide)?;
             held.slides.write(index, main);
             Ok(())
         };
-        let changed = self
+        let slides = self
             .change_sermon_slides(id, SermonOp::WriteSlide, origin, change)
-            .await?;
-        let written = changed.slides.into_iter().find(|one| one.id == slide);
+            .await?
+            .slides;
+        let same = slides.iter().find(|one| one.id == slide);
+        let written = same.or_else(|| slides.get(index)).cloned();
         Ok(written.ok_or(RepositoryError::NotFound(SLIDE_NOT_FOUND))?)
     }
 
@@ -130,8 +134,9 @@ impl AppState {
             .await
     }
 
-    /// One change of the slides, made in the text and committed; a change that
-    /// changes nothing writes nothing.
+    /// One change of the slides, made in the text and committed, one at a time:
+    /// two made at once are both kept. A change that changes nothing writes
+    /// nothing.
     async fn change_sermon_slides(
         &self,
         id: BiblePresentationId,
@@ -139,6 +144,7 @@ impl AppState {
         origin: &SermonOrigin,
         change: impl FnOnce(&mut Held) -> anyhow::Result<()>,
     ) -> anyhow::Result<BiblePresentation> {
+        let _one_at_a_time = self.bible.sermon_slides_write.lock().await;
         let mut sermon = self.load_sermon(id).await?;
         let stored = self.sermon_presentation(id).await?;
         let reading = self.read_sermon_text(&sermon).await?;

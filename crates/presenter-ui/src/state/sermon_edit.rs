@@ -24,13 +24,16 @@ impl SaveState {
     }
 }
 
+/// The texts sent while the network is away; the older ones are forgotten.
+const MOST_SENT: usize = 20;
+
 /// The preacher's text, and what the server has of it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SermonDraft {
     text: String,
     stored: String,
-    /// Sent, its answer not here: the server may have it already.
-    sent: Option<String>,
+    /// Sent on `stored` without an answer: the server may have any of them.
+    sent: Vec<String>,
 }
 
 impl SermonDraft {
@@ -39,7 +42,7 @@ impl SermonDraft {
     }
 
     pub fn is_unsaved(&self) -> bool {
-        self.text != self.stored
+        self.text != self.stored || self.sent.iter().any(|sent| *sent != self.text)
     }
 
     pub fn write(&mut self, text: String) {
@@ -48,12 +51,18 @@ impl SermonDraft {
 
     /// The text goes out now.
     pub fn send(&mut self) -> String {
-        self.sent = Some(self.text.clone());
+        self.sent.retain(|sent| *sent != self.text);
+        self.sent.push(self.text.clone());
+        if self.sent.len() > MOST_SENT {
+            self.sent.remove(0);
+        }
         self.text.clone()
     }
 
-    /// The server answered: nothing sent is on its way any more.
-    pub fn answered(&mut self) {}
+    /// The server answered: what was sent is `stored` now.
+    pub fn answered(&mut self) {
+        self.sent.clear();
+    }
 
     /// The server's text: ours, or one another device wrote. Then what both
     /// wrote stays, line by line; of one line this page's. `true` = another
@@ -62,12 +71,15 @@ impl SermonDraft {
         if theirs == self.stored {
             return false;
         }
-        // The answer to what was sent may have got lost: `theirs` was written
-        // on it, or on what was stored before.
-        let base = match self.sent.take() {
-            Some(sent) if distance(&sent, theirs) < distance(&self.stored, theirs) => sent,
-            _ => std::mem::take(&mut self.stored),
-        };
+        // The answers to what was sent may have got lost: `theirs` is one of
+        // those texts, or was written on one, or on what was stored before.
+        let known = std::iter::once(&self.stored).chain(&self.sent);
+        let base = known
+            .min_by_key(|known| distance(known, theirs))
+            .cloned()
+            .unwrap_or_default();
+        // They were stored before this text, or the server refuses them now.
+        self.sent.clear();
         let both = self.text != base && theirs != base;
         self.text = merged(&base, &self.text, theirs);
         self.stored = theirs.to_string();
@@ -75,8 +87,11 @@ impl SermonDraft {
     }
 }
 
-/// How many lines only one of the texts has.
+/// How many lines only one of the texts has; 0 = the same text.
 fn distance(a: &str, b: &str) -> usize {
+    if a == b {
+        return 0;
+    }
     let a: Vec<&str> = a.split('\n').collect();
     let b: Vec<&str> = b.split('\n').collect();
     a.len() + b.len() - 2 * matches(&a, &b).iter().flatten().count()

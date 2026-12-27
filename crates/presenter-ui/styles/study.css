@@ -1192,15 +1192,16 @@ body .study textarea.sermon-text__field {
   content: "";
 }
 
+/* Between its two empty rows, with air above and below. */
 .sermon-text__row[data-row="empty"]::after {
   position: absolute;
-  top: 0;
+  top: -10px;
   right: -14px;
-  bottom: 0;
   left: -14px;
+  height: 20px;
   background: #0b1020;
   color: #a8b8cd;
-  font: 600 13px/28px system-ui, sans-serif;
+  font: 600 13px/20px system-ui, sans-serif;
   text-align: center;
   content: "prázdny slajd";
 }
@@ -2032,8 +2033,10 @@ button.study-menu__row {
     background: var(--study-bg);
   }
 
-  /* Written, the sermon has the whole window: its text and its slides. */
+  /* Written, the sermon has the whole window: its text and its slides. Over
+     the reader's header (9), under the sheets, which come after it. */
   .study-sermon-pane[data-writing="true"] {
+    z-index: 9;
     width: 100%;
     border-left: 0;
   }

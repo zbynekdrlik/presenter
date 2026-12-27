@@ -337,14 +337,14 @@ body.operator.operator--bible .operator__panel--bible {
 }
 
 /* ---------- An empty slide between two topics (#1150) ---------- */
-/* A band over the whole row, so the groups of verses are seen at a glance. */
-body.operator .operator__slide-card--bible[data-empty="true"] {
+/* A band over the whole row, so the groups of verses are seen at a glance; the
+   same one in Live and in Edit, where it holds a field of one row. */
+body.operator .operator__slides .operator__slide-card--bible[data-empty="true"] {
   grid-column: 1 / -1;
   flex-direction: row;
   align-items: center;
-  aspect-ratio: auto;
   min-height: 44px;
-  padding: 6px 12px;
+  padding: 3px 12px;
   border-style: dashed;
   background: #0b1020;
 }
@@ -352,6 +352,30 @@ body.operator .operator__slide-card--bible[data-empty="true"] {
 .operator__slide-card--bible[data-empty="true"] .operator__slide-trigger-zone,
 .operator__slide-card--bible[data-empty="true"] .bible__slide-handle {
   border-bottom: 0;
+}
+
+.operator__slides .operator__slide-card--bible[data-empty="true"] .operator__slide-editor--bible {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0;
+}
+
+.operator__slides .operator__slide-card--bible[data-empty="true"] .operator__slide-actions {
+  flex: none;
+  padding: 0;
+}
+
+.operator__slide-card--bible[data-empty="true"] .bible__computed {
+  display: none;
+}
+
+/* The label's words only for a screen reader: the band has room for a field. */
+.operator__slide-card--bible[data-empty="true"] .operator__slide-editor--bible label > span {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
 }
 
 .bible__empty-slide {

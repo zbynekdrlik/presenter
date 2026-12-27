@@ -288,9 +288,10 @@ fn typed(ev: &web_sys::Event) -> Option<String> {
     }
 }
 
-/// One text of a card to write into.
+/// One text of a card to write into; `nothing` = what no text there means.
 fn text_area(
     label: &'static str,
+    nothing: Option<&'static str>,
     field: &'static str,
     role: &'static str,
     text: RwSignal<String>,
@@ -302,6 +303,7 @@ fn text_area(
             <textarea
                 data-field=field
                 data-role=role
+                placeholder=nothing
                 rows="2"
                 prop:value=move || text.get()
                 on:input=move |ev: web_sys::Event| {
@@ -351,6 +353,7 @@ pub(super) fn card_editor(
 ) -> impl IntoView {
     let main = text_area(
         "Hlavný text",
+        main_only.then_some("prázdna snímka"),
         "main",
         "slide-main-edit",
         fields.main,
@@ -368,6 +371,7 @@ pub(super) fn card_editor(
         view! {
             {text_area(
                 "Preklad",
+                None,
                 "translation",
                 "slide-translation-edit",
                 fields.translation,

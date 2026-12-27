@@ -5,6 +5,7 @@
 //! were not touched stay as the preacher wrote them.
 
 use std::collections::HashMap;
+use std::iter::Peekable;
 use std::ops::Range;
 
 use super::document::{first_number, Block, Document, ShownBlock, ShownDocument};
@@ -12,6 +13,9 @@ use super::place::Place;
 use super::render::RenderedVerse;
 use crate::bible::running_text::{number_length, pieces};
 use crate::bible::verse_text::{read_verse_text, KnownVerses};
+
+/// The main text of a verse's part that has only a translation.
+pub const NO_WORDS: &str = "…";
 
 /// The slides of a sermon with the text each is made of.
 #[derive(Debug, Clone)]
@@ -25,7 +29,8 @@ struct Part {
     /// The stored slide; None = a block that shows nothing, or a new one.
     slide: Option<usize>,
     block: Block,
-    /// Which words of which block of the document it is.
+    /// Which words of which block of the document it is; no words = the slide
+    /// has only the translation, longer than the words above it.
     of: Option<Slice>,
 }
 
@@ -61,7 +66,7 @@ impl SermonSlides {
     #[must_use]
     pub fn new(document: Document, shown: &ShownDocument, slides: &[&str]) -> Option<Self> {
         let mut parts = Vec::with_capacity(slides.len());
-        let mut left = slides.iter().copied().enumerate();
+        let mut left = slides.iter().copied().enumerate().peekable();
         for (index, (block, shown)) in document.blocks.iter().zip(&shown.blocks).enumerate() {
             let whole = |slide: Option<usize>| Part {
                 slide,
@@ -170,6 +175,9 @@ impl SermonSlides {
         let mut blocks: Vec<Block> = Vec::with_capacity(self.parts.len());
         let mut last: Option<Slice> = None;
         for part in &self.parts {
+            if part.of.as_ref().is_some_and(|here| here.words.is_empty()) {
+                continue;
+            }
             // Parts of one block side by side are one text again.
             let joined = match (&last, &part.of) {
                 (Some(above), Some(here))
@@ -246,7 +254,7 @@ fn verse_parts<'a>(
     document: &Document,
     index: usize,
     verses: &[RenderedVerse],
-    slides: &mut impl Iterator<Item = (usize, &'a str)>,
+    slides: &mut Peekable<impl Iterator<Item = (usize, &'a str)>>,
 ) -> Option<Vec<Part>> {
     let expected: Vec<Expected> = verses
         .iter()
@@ -262,9 +270,33 @@ fn verse_parts<'a>(
                 })
         })
         .collect();
+    let Some(Block::Verses { place, verse, text }) = document.blocks.get(index) else {
+        return None;
+    };
     let mut parts = Vec::new();
-    let mut at = 0;
-    while at < expected.len() {
+    let mut at = 0_usize;
+    loop {
+        let above = at.checked_sub(1).and_then(|at| expected.get(at));
+        let only_translation = |slide: &(usize, &str)| {
+            above.is_some_and(|above| is_only_translation(slide.1, above.verse))
+        };
+        while let Some((slide, _)) = slides.next_if(only_translation) {
+            parts.push(Part {
+                slide: Some(slide),
+                block: Block::Verses {
+                    place: *place,
+                    verse: above.map_or(*verse, |above| above.verse),
+                    text: String::new(),
+                },
+                of: Some(Slice {
+                    block: index,
+                    words: at..at,
+                }),
+            });
+        }
+        if at == expected.len() {
+            break;
+        }
         let (slide, text) = slides.next()?;
         let from = at;
         let mut tokens = text.split_whitespace();
@@ -304,9 +336,6 @@ fn verse_parts<'a>(
             of: Some(slice),
         });
     }
-    let Some(Block::Verses { place, text, .. }) = document.blocks.get(index) else {
-        return None;
-    };
     let written = words(text, document.places.get(*place)?.verses);
     (written.len() == expected.len()
         && written
@@ -314,6 +343,16 @@ fn verse_parts<'a>(
             .zip(&expected)
             .all(|(word, expected)| word.shown == expected.word))
     .then_some(parts)
+}
+
+/// `16b. …`, a further part of `verse` that has no more words.
+fn is_only_translation(slide: &str, verse: u16) -> bool {
+    let letter = slide
+        .strip_prefix(&verse.to_string())
+        .and_then(|rest| rest.strip_suffix(&format!(". {NO_WORDS}")));
+    letter.is_some_and(|letter| {
+        !matches!(letter, "" | "a") && letter.chars().all(|c| c.is_ascii_lowercase())
+    })
 }
 
 /// The words of a block's text, its verse numbers left out.
@@ -339,9 +378,12 @@ fn words(text: &str, verses: (u16, u16)) -> Vec<Word> {
                     continue;
                 }
                 if !open {
-                    let starts_mark = piece.marked && offset == 0;
+                    let before = piece.text.get(..offset).unwrap_or_default();
+                    let starts_mark = piece.marked && before.trim().is_empty();
+                    // Of a mark's first word its hashtag.
+                    let from = if starts_mark { piece.at - 1 } else { at };
                     words.push(Word {
-                        at: line_at + at - usize::from(starts_mark),
+                        at: line_at + from,
                         shown: String::new(),
                         written: String::new(),
                         inside: piece.marked && !starts_mark,
@@ -399,7 +441,7 @@ fn typed_blocks(places: &[Place], held: &Block, typed: &str) -> Vec<Block> {
             continue;
         }
         if !rows.is_empty() {
-            blocks.push(typed_block(places, held, &mut verse, &rows));
+            blocks.extend(typed_block(places, held, &mut verse, &rows));
             rows.clear();
         }
         blanks += 1;
@@ -410,12 +452,13 @@ fn typed_blocks(places: &[Place], held: &Block, typed: &str) -> Vec<Block> {
     blocks
 }
 
-/// One block of `rows` in the place of `held`. A row without a number goes on
-/// with `verse`: a verse whose number was deleted is still that verse.
-fn typed_block(places: &[Place], held: &Block, verse: &mut u16, rows: &[&str]) -> Block {
+/// One block of `rows` in the place of `held`; `None` = verse numbers without
+/// words. A row without a number goes on with `verse`: a verse whose number was
+/// deleted is still that verse.
+fn typed_block(places: &[Place], held: &Block, verse: &mut u16, rows: &[&str]) -> Option<Block> {
     let own = |marks: &HashMap<String, String>| {
         let rows: Vec<String> = rows.iter().map(|row| marked_again(row, marks)).collect();
-        Block::Own(rows.join("\n"))
+        Some(Block::Own(rows.join("\n")))
     };
     let (place, text) = match held {
         Block::Empty => return own(&HashMap::new()),
@@ -435,7 +478,9 @@ fn typed_block(places: &[Place], held: &Block, verse: &mut u16, rows: &[&str]) -
     let mut lines = Vec::new();
     for row in rows {
         let row = row.trim();
-        let read = read_verse_text(row, KnownVerses::Exact(&known)).filter(|read| {
+        // Also a number at the end, whose words were deleted, is a number.
+        let read = read_verse_text(&format!("{row} "), KnownVerses::Exact(&known));
+        let read = read.filter(|read| {
             read.iter().all(|part| {
                 u16::try_from(part.number)
                     .is_ok_and(|number| (verses.0..=verses.1).contains(&number))
@@ -445,7 +490,7 @@ fn typed_block(places: &[Place], held: &Block, verse: &mut u16, rows: &[&str]) -
             lines.push(marked_again(row, &marks));
             continue;
         };
-        for part in read {
+        for part in read.iter().filter(|part| !part.text.trim().is_empty()) {
             *verse = u16::try_from(part.number).unwrap_or(*verse);
             let text = marked_again(&part.text, &marks);
             lines.push(match verses.1 > verses.0 {
@@ -455,11 +500,11 @@ fn typed_block(places: &[Place], held: &Block, verse: &mut u16, rows: &[&str]) -
         }
     }
     let text = lines.join("\n");
-    Block::Verses {
+    (!text.is_empty()).then(|| Block::Verses {
         place,
         verse: first_number(&text, verses).unwrap_or(start),
         text,
-    }
+    })
 }
 
 /// The verses a block names, first the one it starts with.

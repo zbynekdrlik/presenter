@@ -30,6 +30,8 @@ const PRIMARY_BUTTON: i16 = 0;
 /// Re-read both lists: the active one in its order and the archive. An
 /// answer applies only while it is the newest request and no reorder is on
 /// its way (an older answer must not undo an order the page just showed).
+/// An open presentation that is in neither any more closes; the slides of one
+/// that is follow the lists.
 pub(crate) async fn reload_presentation_lists(bs: BibleState) {
     let gen = bs.presentation_list_gen.get_untracked() + 1;
     bs.presentation_list_gen.set(gen);
@@ -42,12 +44,22 @@ pub(crate) async fn reload_presentation_lists(bs: BibleState) {
     {
         return;
     }
+    if let (Ok(active), Ok(archived), Some(open)) = (
+        &active,
+        &archived,
+        bs.active_presentation_id.get_untracked(),
+    ) {
+        if !active.iter().chain(archived).any(|row| row.id == open) {
+            bs.active_presentation_id.set(None);
+        }
+    }
     if let Ok(list) = active {
         bs.presentations.set(list);
     }
     if let Ok(list) = archived {
         bs.archived_presentations.set(list);
     }
+    bs.presentation_lists_read.update(|read| *read += 1);
 }
 
 fn toast(ctx: &AppContext, variant: &str, message: String) {
