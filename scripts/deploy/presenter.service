@@ -93,8 +93,8 @@ EnvironmentFile=-/etc/presenter/turn.env
 # 0600 root-only EnvironmentFile from the OPENROUTER_API_KEY_<site> secret + AI_MODEL
 # variable. Leading `-` makes it optional: absent → the server falls back to the
 # DB `ai-settings` row / bundled defaults (AI simply not on OpenRouter), service
-# still starts. These env vars WIN over the stored DB row for the effective AI
-# call/status path (resolve_effective_settings), so this file is what switches
+# still starts. These env vars WIN over the stored DB row for the AI
+# calls and their status (AppState::ai), so this file is what switches
 # the live backend without a DB write.
 EnvironmentFile=-/etc/presenter/ai.env
 # #852 C3-8: the listening transcription key (PRESENTER_LISTEN_SONIOX_API_KEY

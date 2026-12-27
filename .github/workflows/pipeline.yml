@@ -1860,7 +1860,7 @@ jobs:
           # with an exhausted budget / revoked key, while completions 403. Fire
           # ONE cheap real completion so that failure is recorded server-side;
           # the /ai/status read below then reports connected:false via the
-          # shared evaluate_ai_status. Best-effort (|| true keeps set -e happy),
+          # AI's own status. Best-effort (|| true keeps set -e happy),
           # never fails the deploy on its own. Its own conversation id (#1076):
           # never one of the operators' conversations.
           curl -s -m 30 -X POST http://localhost:8080/ai/chat \

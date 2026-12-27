@@ -199,10 +199,10 @@ defects, all fixed (this doc section is the corrected recipe):
 
 ## Real token-usage capture (#687)
 
-`client::ChatCompletionResponse.usage: Option<client::Usage>` parses the OpenAI-compatible
+`presenter_ai::Reply.usage: Option<Usage>` parses the OpenAI-compatible
 `usage` object per call (`prompt_tokens`/`completion_tokens`/`total_tokens`, each independently
 `Option<u32>` — a provider may omit the whole object, or just one field, and a missing count is
-never read as `0`). `agent::run_agent` SUMS it across every `call_chat_completions` call the turn
+never read as `0`). `agent::run_agent` SUMS it across every call the turn
 makes (a turn can call the candidate more than once via the tool-call loop) into
 `agent::TokenUsage` — its OWN type, deliberately reused directly by `ai_eval` (`trace.rs` imports
 `presenter_server::ai::agent::TokenUsage` for `Trace::usage`, exactly like it already does for
@@ -323,14 +323,11 @@ problem, e.g. an unset `PRESENTER_BIBLE_*` var, not a model result).
 ## OpenRouter candidate sweep (#662, 2026-09-12) — env-key, two caps, scoring caveats
 
 The #662 rescope pointed the harness at hosted OpenRouter models instead of local llama.cpp.
-Everything OpenRouter-specific lives in `bin/ai_eval/**` — the SHARED client (`ai/client.rs`,
-`ai/mod.rs`) was already OpenRouter-capable and is OWNED by #761; do NOT change it from this lane.
+Everything OpenRouter-specific lives in `bin/ai_eval/**` — the shared client is the crate `presenter-ai`; do NOT change it from this lane.
 
-- **Bearer key comes from the env, resolved in `bin/ai_eval/candidate_key.rs`.** `drive` used to
-  hard-code `AiSettings.api_key = None` (keyless local endpoint). Now it reads `OPENROUTER_API_KEY`
+- **Bearer key comes from the env, resolved in `bin/ai_eval/candidate_key.rs`.** It reads `OPENROUTER_API_KEY`
   (precedence) then `PRESENTER_AI_API_KEY`, trims (the key file `~/.secrets/openrouter-presenter-dev`, the
-  development's own key since #1137, has a trailing newline), treats empty/whitespace as unset. `ai::client` already sends
-  `Authorization: Bearer <key>` when `api_key` is `Some(non-empty)`. The base-URL join
+  development's own key since #1137, has a trailing newline), treats empty/whitespace as unset. The base-URL join
   (`{api_url}/chat/completions`, trailing slash trimmed) and a `/`-containing model id
   (`google/gemini-3.8-flash`) need NO special handling — the model is a plain JSON string field.
   Never pass the key on argv (`ps`-visible); export it in the shell, or use a script that reads the

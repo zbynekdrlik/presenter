@@ -262,7 +262,7 @@ esac
 
 # 11) Async anti-patterns in server (blocking in async paths)
 if command -v rg >/dev/null 2>&1 && rg -n "std::thread::sleep|block_on\\(" \
-    crates/presenter-kit/src crates/presenter-listen/src crates/presenter-server/src \
+    crates/presenter-ai/src crates/presenter-kit/src crates/presenter-listen/src crates/presenter-server/src \
     -g '!**/tests/**' >/tmp/qc-async-blocking.txt 2>/dev/null; then
   if [[ -s /tmp/qc-async-blocking.txt ]]; then
     fail "Found blocking calls in async paths (see /tmp/qc-async-blocking.txt)"

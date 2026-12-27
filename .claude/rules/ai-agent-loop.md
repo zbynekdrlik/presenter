@@ -34,7 +34,7 @@ rejects only genuine garbage; `validate_bible_slide` returns the canonical strin
 and calls `run_agent_with_guard(.., guard: AgentGuard)`; tests pass an explicit
 `AgentGuard::new(Duration, max_consecutive)` for a deterministic budget/threshold. The
 pure budget/streak logic is also unit-tested in `agent_guard.rs` with an explicit `Duration::ZERO`
-/ generous budget — no real 90 s wait, mirroring `last_error::AiCallHealth::active_failure(window)`.
+/ generous budget — no real 90 s wait.
 
 ## Forcing a deterministic validation rejection in an agent test uses `##` bold markers
 
@@ -48,13 +48,12 @@ result the wiremock/E2E give-up tests rely on (`agent_budget_tests.rs`
 ## A GaveUp is NOT an outage — it must not flip the "AI down" badge
 
 The turn-budget / consecutive-rejection give-up returns a normal Slovak text response via
-`conclude_turn` (Ok, not Err) and records NOTHING into `AiCallHealth` — the provider calls
-themselves succeeded, the backend is healthy. Only a real transport failure records a failure
-(`record_completion_health`) that `evaluate_ai_status` folds into `connected:false`.
+`conclude_turn` (Ok, not Err): the provider's calls themselves succeeded, so `presenter-ai` remembers
+no failure and the status stays green.
 
 ## Header chip fold-vs-probe wording depends on a cross-crate string prefix
 
-`router/ai_health.rs::apply_last_completion_failure` prefixes a fold-window last-completion
+`presenter-ai` `status.rs::verdict` prefixes the last call's
 failure with exactly `"posledné AI volanie zlyhalo"`. `presenter-ui/components/ai_status.rs`'s
 `LAST_CALL_FAILED_PREFIX` must match that literal byte-for-byte to render the softer
 "AI: posledné volanie zlyhalo" (yellow) state instead of "AI nedostupná" (red, a genuine probe
