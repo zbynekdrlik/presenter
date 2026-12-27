@@ -23,6 +23,7 @@ mod mic;
 #[cfg(test)]
 mod tests;
 
+use crate::jobs::ticker;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -40,7 +41,7 @@ use presenter_core::listen::transcription::{
     UsageRow,
 };
 use tokio::sync::watch;
-use tokio::time::{interval, Instant, MissedTickBehavior};
+use tokio::time::Instant;
 
 use self::demand::DemandState;
 use self::guest_choice::{mark_guest, GuestChoice};
@@ -436,8 +437,7 @@ pub(crate) async fn supervise(listen: ListenService, deps: TranscriptionDeps) {
     let mut rows = listen.transcription().rows.subscribe();
     let mut mics = listen.config_receiver();
     let mut screens = listen.transcription().demand.screens.subscribe();
-    let mut tick = interval(TICK);
-    tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
+    let mut tick = ticker(TICK);
     let mut sup = Supervisor {
         listen,
         deps,

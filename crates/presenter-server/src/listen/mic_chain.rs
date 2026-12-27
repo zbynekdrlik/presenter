@@ -440,7 +440,7 @@ mod tests {
 
     #[tokio::test]
     async fn the_chain_task_counts_its_frames_and_keeps_the_last_level() {
-        let service = ListenService::new();
+        let service = ListenService::for_tests();
         let generation = service.with_health(|health| health.set_mics(&[], &["guest"]));
         let queue = Arc::new(BlockQueue::new(QUEUE_CAPACITY));
         let task = tokio::spawn(run_chain(
@@ -481,7 +481,7 @@ mod tests {
         // task would convert all of them before any other task on this
         // current-thread runtime got to run.
         const BLOCKS: u64 = 300;
-        let service = ListenService::new();
+        let service = ListenService::for_tests();
         let generation = service.with_health(|health| health.set_mics(&[], &["guest"]));
         let queue = Arc::new(BlockQueue::new(512));
         for _ in 0..BLOCKS {
@@ -521,7 +521,7 @@ mod tests {
     #[tokio::test]
     async fn alternating_formats_log_the_converter_line_on_power_of_two_counts() {
         let capture = Capture::install();
-        let service = ListenService::new();
+        let service = ListenService::for_tests();
         let generation = service.with_health(|health| health.set_mics(&[], &["guest"]));
         let queue = Arc::new(BlockQueue::new(QUEUE_CAPACITY));
         let at_44k = VbanAudioFormat {
@@ -558,7 +558,7 @@ mod tests {
 
     #[tokio::test]
     async fn the_current_chain_hands_its_frames_on_and_a_stale_chain_does_not() {
-        let service = ListenService::new();
+        let service = ListenService::for_tests();
         let stale = service.with_health(|health| health.set_mics(&[], &["guest"]));
         let current = service.with_health(|health| health.set_mics(&[], &["guest"]));
         let mut frames = service.frame_sender("guest").subscribe();
@@ -596,7 +596,7 @@ mod tests {
     /// chain sends no chunk either.
     #[tokio::test]
     async fn the_current_chain_hands_each_20_ms_chunk_on_at_once() {
-        let service = ListenService::new();
+        let service = ListenService::for_tests();
         let stale = service.with_health(|health| health.set_mics(&[], &["guest"]));
         let current = service.with_health(|health| health.set_mics(&[], &["guest"]));
         let mut chunks = service.chunk_sender("guest").subscribe();

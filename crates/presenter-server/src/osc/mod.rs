@@ -2,9 +2,10 @@ mod handler;
 mod parser;
 mod song_start;
 
+use std::num::NonZeroU16;
 use std::sync::Arc;
 
-use crate::{config::OscConfig, state::AppState};
+use crate::{config::Env, state::AppState};
 use chrono::{DateTime, Utc};
 use presenter_api::devices::ableton::OscStatusSnapshot;
 use presenter_core::{OscSettings, VelocityMode};
@@ -17,6 +18,23 @@ use tokio::{
 use tracing::debug;
 
 use handler::{run_listener, ListenerConfig};
+
+pub(crate) struct OscConfig {
+    /// Goes into the stored setting at the start.
+    pub(crate) listen_port: Option<u16>,
+    /// Only shown in the OSC status.
+    pub(crate) host_port: Option<u16>,
+}
+
+impl OscConfig {
+    pub(crate) fn read(env: &Env) -> Self {
+        let port = env.parsed::<NonZeroU16>("PRESENTER_OSC_LISTEN_PORT");
+        Self {
+            listen_port: port.map(NonZeroU16::get),
+            host_port: env.parsed("PRESENTER_OSC_HOST_PORT"),
+        }
+    }
+}
 
 #[derive(Clone)]
 pub struct OscBridge {
@@ -91,7 +109,7 @@ impl From<&OscStatusInner> for OscStatusSnapshot {
 }
 
 impl OscBridge {
-    pub fn new(config: &OscConfig) -> Self {
+    pub(crate) fn new(config: &OscConfig) -> Self {
         Self {
             inner: Arc::new(OscBridgeInner {
                 status: RwLock::new(OscStatusInner::with_host_override(config.host_port)),

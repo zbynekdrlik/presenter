@@ -9,11 +9,14 @@
 //! Everything here that changes the stage runs under `stage_trigger_lock`, so
 //! a note, a click, a song change and a broadcast never interleave.
 
+use std::fmt;
 use std::future::Future;
+use std::str::FromStr;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use anyhow::Context;
 use presenter_core::{PresentationId, SlideId, StageDisplaySlide, StageState};
+use presenter_persistence::StoredSetting;
 use tokio::sync::watch;
 use tokio::time::Instant;
 use tracing::Instrument;
@@ -22,8 +25,8 @@ use super::stage::StageResolution;
 use super::AppState;
 use crate::ableset::{AbleSetBridge, ReadPace, SongObservation, STEADY};
 
-/// `app_settings` key of the stage's owner, so it survives a restart.
-const STAGE_DRIVER_KEY: &str = "feature.stage.driver";
+/// The stage's owner, so that it survives a restart.
+const STAGE_DRIVER: StoredSetting<StageDriver> = StoredSetting::text("feature.stage.driver");
 
 /// Who put the current slide on the stage. The broom does not change it.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -37,24 +40,24 @@ enum StageDriver {
     Manual,
 }
 
-impl StageDriver {
-    const ABLESET: &'static str = "ableset";
-    const MANUAL: &'static str = "manual";
-
-    fn parse(value: &str) -> Self {
-        match value {
-            Self::ABLESET => Self::AbleSet,
-            Self::MANUAL => Self::Manual,
-            _ => Self::Unknown,
-        }
+impl fmt::Display for StageDriver {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Unknown => "unknown",
+            Self::AbleSet => "ableset",
+            Self::Manual => "manual",
+        })
     }
+}
 
-    /// What is saved; `Unknown` never is.
-    fn saved(self) -> Option<&'static str> {
-        match self {
-            Self::Unknown => None,
-            Self::AbleSet => Some(Self::ABLESET),
-            Self::Manual => Some(Self::MANUAL),
+impl FromStr for StageDriver {
+    type Err = &'static str;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        match value {
+            "ableset" => Ok(Self::AbleSet),
+            "manual" => Ok(Self::Manual),
+            _ => Err("not an owner of the stage"),
         }
     }
 }
@@ -359,15 +362,10 @@ impl AppState {
     /// song change after a restart would go by it, and the next trigger tries
     /// again.
     async fn save_stage_driver(&self, driver: StageDriver) {
-        let Some(value) = driver.saved() else { return };
-        if self.song_start.lock().saved_driver == driver {
+        if driver == StageDriver::Unknown || self.song_start.lock().saved_driver == driver {
             return;
         }
-        match self
-            .repository
-            .set_app_setting(STAGE_DRIVER_KEY, value)
-            .await
-        {
+        match self.repository.store_setting(&STAGE_DRIVER, &driver).await {
             Ok(()) => self.song_start.lock().saved_driver = driver,
             Err(err) => tracing::warn!(?err, "failed to save who owns the stage"),
         }
@@ -376,9 +374,8 @@ impl AppState {
     /// Who owned the stage when the server stopped. Call it at startup, before
     /// AbleSet is read. A pure read.
     pub(super) async fn load_stage_driver(&self) {
-        match self.repository.get_app_setting(STAGE_DRIVER_KEY).await {
-            Ok(value) => {
-                let driver = value.as_deref().map(StageDriver::parse);
+        match self.repository.setting_if_readable(&STAGE_DRIVER).await {
+            Ok(driver) => {
                 let driver = driver.unwrap_or_default();
                 let mut gate = self.song_start.lock();
                 gate.driver = driver;
@@ -625,10 +622,12 @@ mod tests {
     #[test]
     fn the_saved_owner_reads_back_and_unknown_is_never_saved() {
         for driver in [StageDriver::AbleSet, StageDriver::Manual] {
-            let value = driver.saved().unwrap_or_default();
-            assert_eq!(StageDriver::parse(value), driver);
+            assert_eq!(driver.to_string().parse(), Ok(driver));
         }
-        assert_eq!(StageDriver::Unknown.saved(), None);
-        assert_eq!(StageDriver::parse("something else"), StageDriver::Unknown);
+        assert!("something else".parse::<StageDriver>().is_err());
+        assert!(StageDriver::Unknown
+            .to_string()
+            .parse::<StageDriver>()
+            .is_err());
     }
 }

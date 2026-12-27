@@ -8,6 +8,8 @@ use presenter_api::devices::walls::{AddWall, DeleteWall, EditWall, ListWalls};
 use presenter_core::{ResolumeHostDraft, DEFAULT_LAUNCH_PACKAGE};
 use serde_json::json;
 
+use crate::android_stage::AndroidStageConfig;
+use crate::config::{Env, ServerConfig};
 use crate::router::asked::{asked, raw};
 use crate::state::AppState;
 
@@ -43,8 +45,10 @@ async fn a_wall_is_added_changed_and_removed() {
 
 #[tokio::test]
 async fn a_television_is_added_changed_and_removed() {
-    std::env::set_var("PRESENTER_ANDROID_ADB_BIN", "true");
-    let state = AppState::in_memory().await.unwrap();
+    let no_adb = Env::of(&[("PRESENTER_ANDROID_ADB_BIN", "true")]);
+    let mut config = ServerConfig::for_tests("sqlite::memory:");
+    config.android_stage = AndroidStageConfig::read(&no_adb);
+    let state = AppState::in_memory_with(&config).await.unwrap();
     let before = asked(&state, ListDisplays, (), ()).await.unwrap();
 
     let kiosk = "com.fullykiosk.videokiosk/de.ozerov.fully.MainActivity";

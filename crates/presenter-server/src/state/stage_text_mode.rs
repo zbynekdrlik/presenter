@@ -10,12 +10,13 @@
 use super::AppState;
 use crate::live::LiveEvent;
 use presenter_core::StageTextMode;
+use presenter_persistence::StoredSetting;
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::Arc;
 
-/// `app_settings` key of the persisted text mode. Same generic k/v mechanism
-/// (and the same no-audit rationale) as `STAGE_LAYOUT_KEY`.
-pub(crate) const STAGE_TEXT_MODE_KEY: &str = "feature.stage.text_mode";
+/// The persisted text mode, not audited like `STAGE_LAYOUT`.
+pub(crate) const STAGE_TEXT_MODE: StoredSetting<StageTextMode> =
+    StoredSetting::text("feature.stage.text_mode");
 
 /// Shared holder of the current [`StageTextMode`]: a lock-free value for
 /// readers (safe under the stage-layout lock) plus a setter mutex that
@@ -59,12 +60,12 @@ impl AppState {
     /// when none is stored, the stored value is unknown, or the read fails.
     /// Pure read — never writes (second-startup-no-audit invariant).
     pub(crate) async fn load_persisted_stage_text_mode(&self) -> StageTextMode {
-        match self.repository().get_app_setting(STAGE_TEXT_MODE_KEY).await {
-            Ok(Some(stored)) => stored.parse::<StageTextMode>().unwrap_or_else(|err| {
-                tracing::warn!(%err, "persisted stage text mode unknown — using default");
-                StageTextMode::default()
-            }),
-            Ok(None) => StageTextMode::default(),
+        let stored = self
+            .repository()
+            .setting_if_readable(&STAGE_TEXT_MODE)
+            .await;
+        match stored {
+            Ok(mode) => mode.unwrap_or_default(),
             Err(err) => {
                 tracing::warn!(
                     ?err,
@@ -101,7 +102,7 @@ impl AppState {
         );
         if let Err(err) = self
             .repository()
-            .set_app_setting(STAGE_TEXT_MODE_KEY, mode.as_str())
+            .store_setting(&STAGE_TEXT_MODE, &mode)
             .await
         {
             tracing::warn!(
@@ -129,11 +130,7 @@ mod tests {
             state.load_persisted_stage_text_mode().await,
             StageTextMode::Both
         );
-        let stored = state
-            .repository()
-            .get_app_setting(STAGE_TEXT_MODE_KEY)
-            .await
-            .unwrap();
+        let stored = state.repository().setting(&STAGE_TEXT_MODE).await.unwrap();
         assert!(stored.is_none(), "a pure read must not write the default");
     }
 
@@ -145,7 +142,7 @@ mod tests {
         assert_eq!(
             state
                 .repository()
-                .get_app_setting(STAGE_TEXT_MODE_KEY)
+                .setting(&StoredSetting::<String>::text(STAGE_TEXT_MODE.key()))
                 .await
                 .unwrap()
                 .as_deref(),
@@ -163,7 +160,10 @@ mod tests {
         let state = AppState::in_memory().await.unwrap();
         state
             .repository()
-            .set_app_setting(STAGE_TEXT_MODE_KEY, "klingon")
+            .store_setting(
+                &StoredSetting::text(STAGE_TEXT_MODE.key()),
+                &"klingon".to_string(),
+            )
             .await
             .unwrap();
         assert_eq!(

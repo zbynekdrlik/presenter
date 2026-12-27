@@ -186,7 +186,7 @@ fn rig_built(
     inputs: ContextInputs,
     screen: bool,
 ) -> Rig {
-    let listen = ListenService::new();
+    let listen = ListenService::for_tests();
     let now = Arc::new(Mutex::new(
         format!("{DAY}T10:00:00").parse::<NaiveDateTime>().unwrap(),
     ));

@@ -21,8 +21,8 @@ mod synth;
 #[cfg(test)]
 mod tests;
 
-use std::collections::BTreeMap;
-use std::sync::Arc;
+use std::collections::{BTreeMap, HashMap};
+use std::sync::{Arc, PoisonError};
 use std::time::Instant;
 
 use sha2::{Digest, Sha256};
@@ -31,6 +31,8 @@ use thiserror::Error;
 use cache::{AudioCache, ChapterTiming, Usage};
 use client::TtsClient;
 use config::{StudyAudioConfig, NOT_CONFIGURED};
+
+use crate::jobs::JobBoard;
 
 /// Verses asked at once (Soniox: 3 concurrent streams, 100 requests a minute).
 const PARALLEL_VERSES: usize = 3;
@@ -91,42 +93,10 @@ pub(crate) enum ChapterOutcome {
     Preparing,
 }
 
-/// How long an ask waits for a synthesis before it answers "preparing".
-const ANSWER_WITHIN: std::time::Duration = std::time::Duration::from_secs(20);
 /// A failed synthesis is told to EVERY ask within this long (two phones
 /// polling the same chapter both hear it; no ask restarts a failing synthesis
 /// at the poll rate); later the chapter is simply tried again.
 const FAILURE_KEPT: std::time::Duration = std::time::Duration::from_secs(30);
-
-/// A synthesis started by an ask, by recording key.
-#[derive(Debug, Clone)]
-enum Job {
-    Running,
-    Failed(StudyAudioError, Instant),
-}
-
-/// Marks a synthesis failed when its task ends without `end_job` (a panic,
-/// an abort at shutdown).
-struct JobGuard {
-    audio: Arc<StudyAudio>,
-    key: String,
-    ended: bool,
-}
-
-impl Drop for JobGuard {
-    fn drop(&mut self) {
-        if !self.ended {
-            tracing::warn!(target: "presenter::study::audio", key = %self.key, "synthesis task stopped early");
-            self.audio.jobs_lock().insert(
-                self.key.clone(),
-                Job::Failed(
-                    StudyAudioError::Store("príprava sa prerušila".to_string()),
-                    Instant::now(),
-                ),
-            );
-        }
-    }
-}
 
 /// A chapter past the cache and the peer: what a synthesis needs.
 struct Pending {
@@ -158,11 +128,9 @@ pub(crate) struct StudyAudio {
     cache: AudioCache,
     /// The sync peer's cache, asked before any synthesis.
     peer: Option<peer::PeerCache>,
-    synthesis: tokio::sync::Mutex<()>,
-    /// The syntheses asks started (#1067).
-    jobs: std::sync::Mutex<std::collections::HashMap<String, Job>>,
-    /// How long an ask waits before it answers "preparing".
-    answer_within: std::time::Duration,
+    /// The syntheses (#1067), one at a time, by recording key.
+    jobs: JobBoard,
+    failed: std::sync::Mutex<HashMap<String, (StudyAudioError, Instant)>>,
 }
 
 impl StudyAudio {
@@ -196,29 +164,9 @@ impl StudyAudio {
             client,
             cache,
             peer,
-            synthesis: tokio::sync::Mutex::new(()),
-            jobs: std::sync::Mutex::new(std::collections::HashMap::new()),
-            answer_within: ANSWER_WITHIN,
+            jobs: JobBoard::new(1),
+            failed: std::sync::Mutex::default(),
         }
-    }
-
-    /// `PRESENTER_STUDY_TTS_ANSWER_WITHIN_MS` shortens the wait before a
-    /// "preparing" answer (the E2E specs exercise the page's asking again).
-    pub(crate) fn from_env() -> Self {
-        let mut audio = Self::new(StudyAudioConfig::from_env());
-        if let Some(ms) = std::env::var("PRESENTER_STUDY_TTS_ANSWER_WITHIN_MS")
-            .ok()
-            .and_then(|raw| raw.trim().parse::<u64>().ok())
-        {
-            audio.answer_within = std::time::Duration::from_millis(ms);
-        }
-        audio
-    }
-
-    #[cfg(test)]
-    pub(crate) fn with_answer_within(mut self, within: std::time::Duration) -> Self {
-        self.answer_within = within;
-        self
     }
 
     fn month() -> String {
@@ -271,20 +219,18 @@ impl StudyAudio {
             Found::Ready(found) => return Ok(found),
             Found::Pending(pending) => pending,
         };
+        let job = self.jobs.decide().await.hold(&pending.key);
         let me = Arc::clone(self);
-        tokio::spawn(async move {
-            me.fill(pending.source, pending.voice, pending.verses, pending.key)
-                .await
-        })
-        .await
-        .map_err(|err| StudyAudioError::Store(err.to_string()))?
+        job.run(async move { me.fill(pending).await })
+            .await
+            .map_err(|err| StudyAudioError::Store(err.to_string()))?
     }
 
     /// A chapter asked by the page (#1067): the recording from this site's
     /// cache, else the peer's, else a synthesis in its own task. An ask waits
     /// `answer_within` for it and then answers `Preparing`; the synthesis goes
     /// on (and counts, and stores, whatever Soniox billed) and the next ask
-    /// finds it running, stored, or failed (told once).
+    /// finds it running, stored, or failed.
     pub(crate) async fn ask(
         self: &Arc<Self>,
         source: ChapterSource,
@@ -295,27 +241,27 @@ impl StudyAudio {
             Found::Pending(pending) => pending,
         };
         let key = pending.key.clone();
-        if let Some(earlier) = self.take_job(&key) {
-            return earlier;
+        let deciding = self.jobs.decide().await;
+        if self.jobs.is_live(&key) {
+            return Ok(ChapterOutcome::Preparing);
         }
+        if let Some(err) = self.failed_lately(&key) {
+            return Err(err);
+        }
+        let job = deciding.hold(&key);
+        drop(deciding);
         let me = Arc::clone(self);
-        let mut task = tokio::spawn(async move {
-            // A panic or an abort never leaves the key "running" for ever.
-            let mut guard = JobGuard {
-                audio: Arc::clone(&me),
-                key: pending.key.clone(),
-                ended: false,
-            };
-            let result = me
-                .fill(pending.source, pending.voice, pending.verses, pending.key)
-                .await;
-            me.end_job(&guard.key, &result);
-            guard.ended = true;
+        let mut task = job.run(async move {
+            let key = pending.key.clone();
+            let result = me.fill(pending).await;
+            if let Err(err) = &result {
+                let failed = (err.clone(), Instant::now());
+                me.failures().insert(key, failed);
+            }
             result
         });
-        match tokio::time::timeout(self.answer_within, &mut task).await {
-            // Answered here; `end_job` already left a failure for the other
-            // askers (30 s), a success in the cache.
+        match tokio::time::timeout(self.config.answer_within, &mut task).await {
+            // The other askers find a failure kept, a success in the cache.
             Ok(joined) => joined
                 .map_err(|err| StudyAudioError::Store(err.to_string()))?
                 .map(ChapterOutcome::Ready),
@@ -330,40 +276,14 @@ impl StudyAudio {
         }
     }
 
-    fn jobs_lock(&self) -> std::sync::MutexGuard<'_, std::collections::HashMap<String, Job>> {
-        self.jobs
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    fn failures(&self) -> std::sync::MutexGuard<'_, HashMap<String, (StudyAudioError, Instant)>> {
+        self.failed.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// A synthesis an earlier ask started: still running (`Preparing`), or
-    /// failed lately (its error, told once). `None` = start one (marked
-    /// running here).
-    fn take_job(&self, key: &str) -> Option<Result<ChapterOutcome, StudyAudioError>> {
-        let mut jobs = self.jobs_lock();
-        // Failures nobody asked about again go.
-        jobs.retain(|_, job| !matches!(job, Job::Failed(_, at) if at.elapsed() >= FAILURE_KEPT));
-        match jobs.get(key).cloned() {
-            Some(Job::Running) => Some(Ok(ChapterOutcome::Preparing)),
-            Some(Job::Failed(err, _)) => Some(Err(err)),
-            None => {
-                jobs.insert(key.to_string(), Job::Running);
-                None
-            }
-        }
-    }
-
-    /// The synthesis ended: stored (the cache answers from now on) or failed.
-    fn end_job(&self, key: &str, result: &Result<ChapterAudio, StudyAudioError>) {
-        let mut jobs = self.jobs_lock();
-        match result {
-            Ok(_) => {
-                jobs.remove(key);
-            }
-            Err(err) => {
-                jobs.insert(key.to_string(), Job::Failed(err.clone(), Instant::now()));
-            }
-        }
+    fn failed_lately(&self, key: &str) -> Option<StudyAudioError> {
+        let mut failures = self.failures();
+        failures.retain(|_, (_, at)| at.elapsed() < FAILURE_KEPT);
+        failures.get(key).map(|(err, _)| err.clone())
     }
 
     /// The checks before any synthesis, then this site's cache, then the peer.
@@ -390,9 +310,8 @@ impl StudyAudio {
             return Ok(Found::Ready(found));
         }
         // A synthesis already running here: the peer was asked when it began.
-        let running = matches!(self.jobs_lock().get(&key), Some(Job::Running));
-        // Outside the synthesis lock: a slow peer never holds up other chapters.
-        if !running {
+        // Before deciding: a slow peer never holds up other chapters.
+        if !self.jobs.is_live(&key) {
             if let Some(found) = self.copy_from_peer(&source, &key).await {
                 return Ok(Found::Ready(found));
             }
@@ -405,16 +324,15 @@ impl StudyAudio {
         }))
     }
 
-    /// One synthesis at a time; the cache is read again under the lock, so a
-    /// second phone asking the same chapter waits and pays nothing.
-    async fn fill(
-        &self,
-        source: ChapterSource,
-        voice: String,
-        verses: Vec<VerseText>,
-        key: String,
-    ) -> Result<ChapterAudio, StudyAudioError> {
-        let _turn = self.synthesis.lock().await;
+    /// The job. The cache is read again now that its turn came: the job before
+    /// it may have been the same chapter, and then nothing is paid.
+    async fn fill(&self, pending: Pending) -> Result<ChapterAudio, StudyAudioError> {
+        let Pending {
+            source,
+            voice,
+            verses,
+            key,
+        } = pending;
         if let Some(found) = self.cached(&key).await? {
             return Ok(found);
         }

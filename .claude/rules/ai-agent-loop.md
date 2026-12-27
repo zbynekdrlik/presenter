@@ -28,16 +28,13 @@ rejects a legitimate composed form loops the agent on the composer's OWN output 
 rejects only genuine garbage; `validate_bible_slide` returns the canonical string and
 `create_bible_presentation` writes it back into the slide so Resolume gets one form.
 
-## Test the agent turn budget via `run_agent_with_guard`, NEVER env (parallel tests race)
+## Test the agent turn budget via `run_agent_with_guard`
 
-`PRESENTER_AI_TURN_BUDGET_SECS` drives the production budget, but `std::env::set_var` is
-process-global and the `#[tokio::test]` suite runs in parallel — a stray small budget makes OTHER
-`run_agent` tests give up early and false-fail. `run_agent` is a thin env wrapper over
-`run_agent_with_guard(.., guard: AgentGuard)`; tests pass an explicit
-`AgentGuard::new(Duration, max_consecutive)` for a deterministic, race-free budget/threshold. The
+`run_agent` takes the production budget (`PRESENTER_AI_TURN_BUDGET_SECS`) from the state's `AiConfig`
+and calls `run_agent_with_guard(.., guard: AgentGuard)`; tests pass an explicit
+`AgentGuard::new(Duration, max_consecutive)` for a deterministic budget/threshold. The
 pure budget/streak logic is also unit-tested in `agent_guard.rs` with an explicit `Duration::ZERO`
-/ generous budget — no real 90 s wait, mirroring `context_budget::parse_context_budget_bytes` and
-`last_error::AiCallHealth::active_failure(window)`.
+/ generous budget — no real 90 s wait, mirroring `last_error::AiCallHealth::active_failure(window)`.
 
 ## Forcing a deterministic validation rejection in an agent test uses `##` bold markers
 

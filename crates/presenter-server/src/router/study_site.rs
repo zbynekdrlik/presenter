@@ -27,10 +27,11 @@ use std::net::SocketAddr;
 use tower::ServiceExt;
 
 use super::{bible, integrations, study_pwa, tablet_pwa, talk_summary, ui_usage, wasm_ui};
+use crate::config::Env;
 use crate::listen::translate::config::bare_host;
 use crate::state::AppState;
 
-pub const STUDY_HOST_VAR: &str = "PRESENTER_STUDY_HOST";
+const STUDY_HOST_VAR: &str = "PRESENTER_STUDY_HOST";
 
 /// Everything the study page asks for, but the live socket.
 pub(super) fn study_routes() -> Router<AppState> {
@@ -80,10 +81,9 @@ async fn study_websocket(
     ws.on_upgrade(move |socket| crate::live::serve_study_websocket(hub, socket, client_ip))
 }
 
-/// The study's host name from the environment; `None` = the site has none.
-#[must_use]
-pub fn host_from_env() -> Option<String> {
-    let host = bare_host(&std::env::var(STUDY_HOST_VAR).ok()?);
+/// The study's host name; `None` = the site has none.
+pub(crate) fn host(env: &Env) -> Option<String> {
+    let host = bare_host(&env.text(STUDY_HOST_VAR)?);
     (!host.is_empty()).then(|| {
         tracing::info!(host, "the study is served alone at its own address");
         host

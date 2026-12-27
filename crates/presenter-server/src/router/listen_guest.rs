@@ -31,11 +31,12 @@ use presenter_api::live::{GuestLanguage, HearTranslation};
 use presenter_api::pages::ReadHealth;
 use presenter_api::Endpoint;
 use tokio::sync::broadcast::error::RecvError;
-use tokio::time::{Instant, MissedTickBehavior};
+use tokio::time::Instant;
 
 use super::contract::{Call, Reply, Serve};
 use super::integrations::extract_client_ip;
 use super::AppError;
+use crate::jobs::ticker_after;
 use crate::listen::translate::wire::OUTPUT_RATE;
 use crate::listen::translate::{GuestPacket, Listener, TARGET};
 use crate::live::{close_frame_reason, WsEndReason};
@@ -290,11 +291,9 @@ async fn forward(
     if let Err(err) = socket.send(cost_message(cost_sent)).await {
         return WsEndReason::SendFailed(err.to_string());
     }
-    let mut cost_tick = tokio::time::interval_at(Instant::now() + COST_EVERY, COST_EVERY);
-    cost_tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
+    let mut cost_tick = ticker_after(COST_EVERY, COST_EVERY);
     let mut last_heard = Instant::now();
-    let mut keepalive = tokio::time::interval_at(last_heard + KEEPALIVE, KEEPALIVE);
-    keepalive.set_missed_tick_behavior(MissedTickBehavior::Delay);
+    let mut keepalive = ticker_after(KEEPALIVE, KEEPALIVE);
     loop {
         tokio::select! {
             packet = listener.packets.recv() => match packet {

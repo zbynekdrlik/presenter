@@ -106,7 +106,7 @@ impl Rig {
             }
             None => None,
         };
-        let state = AppState::from_config(ServerConfig::for_tests(url))
+        let state = AppState::from_config(&ServerConfig::for_tests(url))
             .await
             .unwrap();
         match before {

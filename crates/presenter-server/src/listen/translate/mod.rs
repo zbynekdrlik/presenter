@@ -153,9 +153,9 @@ pub(crate) struct GuestStatus {
 }
 
 impl GuestTranslate {
-    pub(crate) fn production() -> Self {
+    pub(crate) fn production(env: GeminiEnv) -> Self {
         Self::with_deps(SessionDeps {
-            env: GeminiEnv::from_env(),
+            env,
             connector: Arc::new(TlsConnector),
             meter: DayMeter::default(),
             today: local_today,

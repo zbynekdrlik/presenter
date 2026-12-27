@@ -1,7 +1,7 @@
 use super::client::ClientIp;
 use super::contract::Call;
 use super::AppError;
-use crate::ai::{AiAgentError, AiSettings, AI_SETTINGS_KEY};
+use crate::ai::{AiAgentError, AiSettings, AI_SETTINGS};
 use crate::state::AppState;
 use axum::extract::State;
 use axum::response::sse::{Event, Sse};
@@ -13,40 +13,10 @@ use presenter_api::assistant::{
 use presenter_persistence::SettingsAuditSource;
 use std::convert::Infallible;
 use std::time::{Duration, SystemTime};
-use tracing::{error, info_span, instrument, warn, Instrument};
+use tracing::{error, info_span, instrument, Instrument};
 
 /// The conversation of the deploy workflows' own check of the AI.
 const DEPLOY_CHECK_CONVERSATION: &str = "deploy-ai-check";
-
-/// Idle window after which a conversation is auto-cleared on its next
-/// `chat()` call, when `PRESENTER_AI_IDLE_CLEAR_MINUTES` is unset. A
-/// conversation left untouched between services shouldn't silently keep
-/// growing toward its next question (#665; per conversation since #1076).
-pub(super) const DEFAULT_IDLE_CLEAR_MINUTES: u64 = 30;
-
-/// Pure parser for the idle-clear-window env var — takes the raw value
-/// directly rather than reading `std::env` itself, so it is unit-testable
-/// without mutating process-global state (which would race against every
-/// OTHER test in this binary reading the same key; #665 review finding,
-/// same rationale as `context_budget::parse_context_budget_bytes`).
-pub(super) fn parse_idle_clear_minutes(raw: Option<&str>) -> u64 {
-    raw.and_then(|v| v.parse::<u64>().ok())
-        .filter(|&n| n > 0)
-        .unwrap_or(DEFAULT_IDLE_CLEAR_MINUTES)
-}
-
-/// Read the configured idle-clear window: env override, else the
-/// conservative default. `saturating_mul` avoids an overflow panic (debug)
-/// or silent wraparound (release) if an operator sets an absurdly large
-/// minute count.
-pub(super) fn idle_clear_window() -> Duration {
-    let minutes = parse_idle_clear_minutes(
-        std::env::var("PRESENTER_AI_IDLE_CLEAR_MINUTES")
-            .ok()
-            .as_deref(),
-    );
-    Duration::from_secs(minutes.saturating_mul(60))
-}
 
 /// Pure decision function: given when the AI conversation was last touched
 /// and "now", should it be cleared before appending the new message?
@@ -109,7 +79,7 @@ pub(super) async fn chat(
             // #1076: one turn at a time per conversation — a second turn
             // waits here, so no turn's messages are lost. #665: a conversation
             // idle past the window is cleared first.
-            let window = idle_clear_window();
+            let window = state_clone.ai_config().idle_clear;
             let (turn, mut messages) = conversation
                 .begin_turn(|last| should_idle_clear(last, SystemTime::now(), window))
                 .await;
@@ -266,30 +236,6 @@ pub(super) async fn get_settings(
     })
 }
 
-/// The generic `app_settings` table's actual name — used as the audit
-/// trail's `setting_table` label (#661). ai-settings has no dedicated table
-/// of its own (unlike ableset/osc/resolume/android/video-source), so this
-/// names the REAL underlying table rather than a domain name that doesn't
-/// exist in the schema.
-const AI_SETTINGS_AUDIT_TABLE: &str = "app_settings";
-
-/// Audit-safe JSON snapshot of `AiSettings` (#661) — `api_key` is NEVER
-/// persisted verbatim into the `settings_audit` table. This project's
-/// standing "never log token contents" discipline (see `ai::redact`) applies
-/// equally to the AI provider API key: the
-/// audit trail's whole point is a forensic "who changed what, when", not a
-/// second place a credential could leak from. Only WHETHER a key is set is
-/// preserved — the same signal `GET /ai/settings`
-/// already exposes as `apiKeySet`, never the raw value.
-fn redact_settings_for_audit(settings: &AiSettings) -> serde_json::Value {
-    serde_json::json!({
-        "apiUrl": settings.api_url,
-        "apiKeySet": settings.api_key.as_ref().is_some_and(|k| !k.is_empty()),
-        "model": settings.model,
-        "systemPromptExtra": settings.system_prompt_extra,
-    })
-}
-
 #[instrument(skip_all)]
 pub(super) async fn update_settings(
     State(state): State<AppState>,
@@ -297,7 +243,6 @@ pub(super) async fn update_settings(
     Call { ask, .. }: Call<ChangeAiSettings>,
 ) -> Result<(), AppError> {
     let mut settings = get_settings_internal(&state).await?;
-    let before_json = redact_settings_for_audit(&settings);
 
     if let Some(url) = ask.api_url {
         settings.api_url = url;
@@ -312,46 +257,11 @@ pub(super) async fn update_settings(
         settings.system_prompt_extra = ask.system_prompt_extra;
     }
 
-    let json = serde_json::to_string(&settings).map_err(|e| anyhow::anyhow!(e))?;
+    let by = SettingsAuditSource::HttpSetter;
     state
         .repository()
-        .set_app_setting(AI_SETTINGS_KEY, &json)
+        .change_setting(&AI_SETTINGS, &settings, by, &actor)
         .await?;
-
-    // #661: bring ai-settings under the same append-only audit trail every
-    // OTHER settings family already has — before this, ai-settings was the
-    // ONE family that could never produce a settings_audit row, which is
-    // why the undiagnosed 2026-08-02 prod model-id edit left no forensic
-    // trail of who/what made it.
-    //
-    // Deliberately NOT wrapped in the same transaction as the
-    // `set_app_setting` write above (unlike the `*_on` variants
-    // ableset/osc use) — `set_app_setting` is a generic single-statement
-    // upsert with no transactional variant, and adding one purely for this
-    // call is out of this ticket's scope (see the design comment). A best-
-    // effort audit failure is therefore logged, not propagated: the
-    // setting write itself already succeeded by this point, and returning
-    // a 500 to the caller here would misleadingly suggest their change was
-    // rejected when it was not.
-    let after_json = redact_settings_for_audit(&settings);
-    if let Err(err) = state
-        .repository()
-        .record_settings_audit(
-            AI_SETTINGS_AUDIT_TABLE,
-            AI_SETTINGS_KEY,
-            SettingsAuditSource::HttpSetter,
-            &actor,
-            Some(before_json),
-            after_json,
-        )
-        .await
-    {
-        warn!(
-            ?err,
-            "failed to record ai-settings audit row (the settings write itself already succeeded)"
-        );
-    }
-
     Ok(())
 }
 
@@ -517,11 +427,8 @@ pub(super) async fn evaluate_ai_status(state: &AppState) -> Result<(AiStatus, St
 /// `resolve_effective_settings` and must never leak into a saved/displayed
 /// row (the #679/#683 data-loss class).
 pub(super) async fn get_settings_internal(state: &AppState) -> anyhow::Result<AiSettings> {
-    let settings = match state.repository().get_app_setting(AI_SETTINGS_KEY).await? {
-        Some(json) => serde_json::from_str(&json)?,
-        None => AiSettings::default(),
-    };
-    Ok(settings)
+    let stored = state.repository().setting(&AI_SETTINGS).await?;
+    Ok(stored.unwrap_or_else(|| state.ai_config().settings()))
 }
 
 /// Resolve the EFFECTIVE settings for actually reaching the AI provider
@@ -540,7 +447,7 @@ pub(crate) async fn resolve_effective_settings(state: &AppState) -> anyhow::Resu
     // EFFECTIVE path. Prod DBs still hold the pre-migration bundled-proxy
     // `apiUrl`, so the deploy-written `/etc/presenter/ai.env` (the OpenRouter
     // switch) must take effect without a DB write.
-    super::ai_env::apply_env_overrides(&mut settings);
+    state.ai_config().put_over(&mut settings);
     settings.spend = Some(crate::ai::spend::SpendLog::new(state.repository().clone()));
 
     Ok(settings)

@@ -16,11 +16,11 @@ use presenter_core::{
     StreamElementProps,
 };
 use tokio::sync::broadcast::error::RecvError;
-use tokio::time::{interval, MissedTickBehavior};
 
 use super::AppState;
 #[cfg(test)]
 use crate::drive::DriveClient;
+use crate::jobs::ticker;
 use crate::live::LiveEvent;
 use crate::playback::manifest::{
     read_manifest, to_playlist, write_manifest, Manifest, ManifestItem,
@@ -72,8 +72,7 @@ impl AppState {
         let app = self.clone();
         let mut config_changes = self.playback.config_changes();
         tokio::spawn(async move {
-            let mut ticker = interval(SYNC_INTERVAL);
-            ticker.set_missed_tick_behavior(MissedTickBehavior::Delay);
+            let mut ticker = ticker(SYNC_INTERVAL);
             loop {
                 let trigger = tokio::select! {
                     _ = ticker.tick() => SyncTrigger::Periodic,

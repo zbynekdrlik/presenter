@@ -16,10 +16,12 @@ use presenter_core::{
     BiblePresentationSummary, BibleReference, BibleSlideOutput, BibleTranslation, Slide,
 };
 use presenter_importer::bible::BibleIngestionService;
-use presenter_persistence::RepositoryError;
+use presenter_persistence::{RepositoryError, StoredSetting};
 use std::collections::HashMap;
 
 pub(crate) mod wall_tap;
+
+const PREFERENCES: StoredSetting<BiblePreferences> = StoredSetting::json("bible-preferences");
 
 /// What a wall change does.
 enum WallChange {
@@ -292,11 +294,11 @@ impl AppState {
 
     // Bible preferences (persisted via app_settings)
     pub async fn get_bible_preferences(&self) -> anyhow::Result<BiblePreferences> {
-        let key = "bible-preferences";
-        match self.repository.get_app_setting(key).await? {
-            Some(json) => Ok(serde_json::from_str(&json)?),
-            None => Ok(BiblePreferences::default()),
-        }
+        Ok(self
+            .repository
+            .setting(&PREFERENCES)
+            .await?
+            .unwrap_or_default())
     }
 
     /// `PUT /bible/preferences`: read, apply the draft, store — one at a time
@@ -311,7 +313,6 @@ impl AppState {
     }
 
     pub async fn set_bible_preferences(&self, prefs: BiblePreferences) -> anyhow::Result<()> {
-        let key = "bible-preferences";
         // #851 P3: a new character limit regenerates the sermons from today on;
         // an unreadable stored row counts as a change.
         let previous_limit = self
@@ -319,8 +320,7 @@ impl AppState {
             .await
             .ok()
             .map(|preferences| preferences.character_limit);
-        let json = serde_json::to_string(&prefs)?;
-        self.repository.set_app_setting(key, &json).await?;
+        self.repository.store_setting(&PREFERENCES, &prefs).await?;
         self.live_hub.publish(LiveEvent::BiblePreferencesChanged {
             character_limit: prefs.character_limit,
         });

@@ -67,11 +67,11 @@ async fn put_transcription_validates_and_audits() {
     assert_eq!(body["mode"], "auto");
     let stored = state
         .repository()
-        .get_app_setting(TRANSCRIPTION_KEY)
+        .setting(&StoredSetting::<Value>::json(TRANSCRIPTION_KEY))
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(serde_json::from_str::<Value>(&stored).unwrap(), row);
+    assert_eq!(stored, row);
     let rows = audit(&state, TRANSCRIPTION_KEY).await;
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].actor, "203.0.113.9");
@@ -97,14 +97,9 @@ async fn put_session_sets_todays_mode() {
     .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["mode"], "on");
-    let stored = state
-        .repository()
-        .get_app_setting(SESSION_KEY)
-        .await
-        .unwrap()
-        .unwrap();
+    let stored = state.repository().setting(&SESSION).await.unwrap().unwrap();
     assert_eq!(
-        serde_json::from_str::<SessionOverride>(&stored).unwrap(),
+        stored,
         SessionOverride {
             day: state.listen.today(),
             mode: SessionMode::On,

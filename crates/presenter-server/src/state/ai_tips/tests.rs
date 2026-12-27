@@ -28,10 +28,7 @@ async fn a_switch_is_stored_for_today_audited_and_a_bad_id_refused() {
     .await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
     assert!(body.to_string().contains("operátora"), "{body}");
-    assert_eq!(
-        state.repository.get_app_setting(AI_TIPS_KEY).await.unwrap(),
-        None
-    );
+    assert_eq!(state.repository.setting(&AI_TIPS).await.unwrap(), None);
 
     let (status, _) = send(
         &state,
@@ -40,15 +37,7 @@ async fn a_switch_is_stored_for_today_audited_and_a_bad_id_refused() {
     )
     .await;
     assert_eq!(status, StatusCode::OK);
-    let stored: AiTipsRow = serde_json::from_str(
-        &state
-            .repository
-            .get_app_setting(AI_TIPS_KEY)
-            .await
-            .unwrap()
-            .unwrap(),
-    )
-    .unwrap();
+    let stored = state.repository.setting(&AI_TIPS).await.unwrap().unwrap();
     assert_eq!(stored.day, state.listen.today());
     assert_eq!(stored.operators, ["operator-a1".to_string()].into());
     assert_eq!(
@@ -112,7 +101,7 @@ async fn the_stored_switches_are_read_at_startup() {
     };
     state
         .repository
-        .set_app_setting(AI_TIPS_KEY, &serde_json::to_string(&row).unwrap())
+        .store_setting(&AI_TIPS, &row)
         .await
         .unwrap();
     state.load_transcription_rows().await;

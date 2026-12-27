@@ -22,9 +22,10 @@ use axum::response::IntoResponse;
 use axum::Extension;
 use presenter_core::listen::ws::{ListenWsMessage, TranscriptSnapshot};
 use tokio::sync::broadcast::error::RecvError;
-use tokio::time::{Instant, MissedTickBehavior};
+use tokio::time::Instant;
 
 use super::integrations::extract_client_ip;
+use crate::jobs::ticker_after;
 use crate::listen::transcript_hub::TranscriptHub;
 use crate::live::{close_frame_reason, WsEndReason};
 use crate::state::AppState;
@@ -98,8 +99,7 @@ async fn forward(
     }
     // Set before the interval's start, so the 2nd tick is ≥ 2 intervals after it.
     let mut last_heard = Instant::now();
-    let mut keepalive = tokio::time::interval_at(last_heard + KEEPALIVE, KEEPALIVE);
-    keepalive.set_missed_tick_behavior(MissedTickBehavior::Delay);
+    let mut keepalive = ticker_after(KEEPALIVE, KEEPALIVE);
     loop {
         tokio::select! {
             message = messages.recv() => match message {

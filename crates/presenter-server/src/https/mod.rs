@@ -36,15 +36,15 @@ use wstack_https::{Certificate, Store};
 pub(crate) use guard::DirectHttps;
 pub use status::HttpsStatus;
 
-use crate::state::StartupMode;
+use crate::config::ServerConfig;
 use cert::CertSlot;
-use config::{HttpsConfig, RawEnv};
+pub(crate) use config::HttpsConfig;
 use listener::{Listener, Open};
 use supervise::Supervisor;
 
 pub(crate) const LOG_TARGET: &str = "presenter::https";
 
-/// What the environment asks for. `None` from [`Https::from_env`] = off.
+/// What the settings ask for. `None` from [`Https::new`] = off.
 pub struct Https {
     status: HttpsStatus,
     /// `None` = a setting that cannot be used (the status says which).
@@ -54,15 +54,11 @@ pub struct Https {
 impl Https {
     /// Always `None` for the schema probe: it binds nothing and asks nobody.
     #[must_use]
-    pub fn from_env(mode: StartupMode, db_url: &str) -> Option<Self> {
-        Self::from_raw(mode, &RawEnv::read(), db_url)
-    }
-
-    fn from_raw(mode: StartupMode, raw: &RawEnv, db_url: &str) -> Option<Self> {
-        if !mode.starts_integrations() {
+    pub fn new(config: &ServerConfig) -> Option<Self> {
+        if !config.startup_mode.starts_integrations() {
             return None;
         }
-        match config::parse(raw, db_url)? {
+        match config.https.clone()? {
             Ok(config) => Some(Self {
                 status: HttpsStatus::new(&config.name, config.port),
                 config: Some(config),

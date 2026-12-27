@@ -2,7 +2,7 @@
 //! see that file's doc comment for why). This file wires startup only.
 
 use anyhow::Context;
-use presenter_server::config::ServerConfig;
+use presenter_server::config::{Env, ServerConfig};
 use presenter_server::https;
 use presenter_server::router::{build_router, study_site};
 use presenter_server::state::AppState;
@@ -19,18 +19,18 @@ async fn main() -> anyhow::Result<()> {
 
     init_ndi();
 
-    let config = ServerConfig::load()?;
+    let config = ServerConfig::read(&Env::of_process())?;
     let startup_mode = config.startup_mode;
-    let addr: SocketAddr = SocketAddr::from(([0, 0, 0, 0], config.http.port));
+    let addr: SocketAddr = SocketAddr::from(([0, 0, 0, 0], config.port));
     // #1011: local HTTPS, off unless a name is set (always off in validate mode).
-    let https = https::Https::from_env(startup_mode, &config.database.url);
+    let https = https::Https::new(&config);
     // #771: in validate (schema-probe) mode, `from_config` runs migrations +
     // opens the DB but starts no integrations. Any error here is therefore a
     // DB/migration failure — emit a STABLE, greppable marker so the deploy
     // "Validate database schema" step can distinguish a real broken migration
     // from a process that failed to start for another reason, instead of the
     // old blanket "migration is broken".
-    let state = match AppState::from_config(config).await {
+    let state = match AppState::from_config(&config).await {
         Ok(state) => state,
         Err(err) => {
             if startup_mode.is_validate() {
@@ -63,7 +63,7 @@ async fn main() -> anyhow::Result<()> {
     state.close_cut_off_place_stories(startup_mode).await;
 
     let app = build_router(state.clone());
-    let app = study_site::with_study_site(app, study_site::host_from_env(), state.clone());
+    let app = study_site::with_study_site(app, config.study_host, state.clone());
     let app = https::with_status(app, https.as_ref());
 
     let listener = TcpListener::bind(addr)
@@ -99,7 +99,7 @@ async fn main() -> anyhow::Result<()> {
     #[cfg(feature = "mock-integrations")]
     if !startup_mode.starts_integrations() {
         tracing::info!("startup mode: validate — mock integrations skipped");
-    } else if std::env::var_os("PRESENTER_SKIP_MOCK_INTEGRATIONS").is_none() {
+    } else if !config.skip_mock_integrations {
         presenter_server::mock_integrations::start_all().await?;
     } else {
         tracing::info!("PRESENTER_SKIP_MOCK_INTEGRATIONS set — skipping mock integrations");

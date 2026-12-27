@@ -5,43 +5,32 @@
 //! methods, only relocated.
 
 use super::AppState;
-use crate::osc::OscBridge;
 use presenter_api::devices::ableton::OscStatusSnapshot;
 use presenter_core::{OscSettings, OscSettingsDraft};
-use std::env;
 
 impl AppState {
-    pub(super) async fn apply_osc_settings(
-        state: &Self,
-        osc_bridge: &OscBridge,
-    ) -> anyhow::Result<()> {
-        let mut osc_settings = state.repository.get_osc_settings().await?;
-        if let Ok(port_raw) = env::var("PRESENTER_OSC_LISTEN_PORT") {
-            match port_raw.parse::<u16>() {
-                Ok(port) if port != 0 && port != osc_settings.listen_port => {
-                    let draft = OscSettingsDraft {
-                        enabled: osc_settings.enabled,
-                        listen_port: port,
-                        address_pattern: osc_settings.address_pattern.clone(),
-                        velocity_mode: osc_settings.velocity_mode,
-                    };
-                    osc_settings = state
-                        .repository
-                        .upsert_osc_settings(
-                            &draft,
-                            presenter_persistence::SettingsAuditSource::StartupDefault,
-                            "system",
-                        )
-                        .await?;
-                }
-                Ok(_) => {}
-                Err(err) => {
-                    tracing::warn!(value = %port_raw, ?err, "invalid PRESENTER_OSC_LISTEN_PORT")
-                }
-            }
+    /// `listen_port` is what `PRESENTER_OSC_LISTEN_PORT` asks for; it is stored.
+    pub(super) async fn apply_osc_settings(&self, listen_port: Option<u16>) -> anyhow::Result<()> {
+        let mut osc_settings = self.repository.get_osc_settings().await?;
+        if let Some(port) = listen_port.filter(|port| *port != osc_settings.listen_port) {
+            let draft = OscSettingsDraft {
+                enabled: osc_settings.enabled,
+                listen_port: port,
+                address_pattern: osc_settings.address_pattern.clone(),
+                velocity_mode: osc_settings.velocity_mode,
+            };
+            osc_settings = self
+                .repository
+                .upsert_osc_settings(
+                    &draft,
+                    presenter_persistence::SettingsAuditSource::StartupDefault,
+                    "system",
+                )
+                .await?;
         }
-        if let Err(err) = osc_bridge
-            .apply_settings(osc_settings.clone(), state.clone())
+        if let Err(err) = self
+            .osc_bridge
+            .apply_settings(osc_settings.clone(), self.clone())
             .await
         {
             tracing::warn!(?err, "failed to initialise OSC listener");

@@ -9,7 +9,7 @@ use super::*;
 use crate::listen::{ListenService, MicChunk};
 
 fn listen_with_source() -> ListenService {
-    let listen = ListenService::new();
+    let listen = ListenService::for_tests();
     listen.set_dante_mics(true);
     listen
 }
@@ -163,7 +163,7 @@ async fn refusals_unknown_language_no_key_no_source_full_and_the_daily_cap() {
     assert_eq!(no_key.status(&listen).refusal, Some(Refusal::NoKey));
 
     let no_source = guest(&fake, Some("test-key-not-real"), DayMeter::default());
-    let bare = ListenService::new();
+    let bare = ListenService::for_tests();
     assert_eq!(no_source.join(&bare, "en").err(), Some(Refusal::NoSource));
 
     let spent = DayMeter::default();
@@ -653,7 +653,7 @@ async fn the_default_source_pulpit_translates_whichever_handheld_speaks() {
     let service = GuestTranslate::with_deps(deps);
     assert_eq!(service.status(&listen).refusal, None);
     assert_eq!(
-        service.status(&ListenService::new()).refusal,
+        service.status(&ListenService::for_tests()).refusal,
         Some(Refusal::NoSource),
         "no Dante mic, no pulpit"
     );

@@ -1,3 +1,6 @@
+use presenter_persistence::StoredSetting;
+use std::fmt;
+use std::str::FromStr;
 use std::sync::Arc;
 use tokio::{
     net::TcpListener,
@@ -8,15 +11,28 @@ use tracing::{debug, error, info};
 
 use super::AppState;
 
-pub(crate) const COMPANION_FEATURE_KEY: &str = "feature.companion.enabled";
-pub(crate) const COMPANION_PORT_KEY: &str = "feature.companion.port";
+pub(crate) const COMPANION_ENABLED: StoredSetting<Switch> =
+    StoredSetting::text("feature.companion.enabled");
+pub(crate) const COMPANION_PORT: StoredSetting<u16> = StoredSetting::text("feature.companion.port");
 pub(crate) const DEFAULT_COMPANION_PORT: u16 = 18_175;
 
-pub(crate) fn parse_bool_flag(value: &str) -> Option<bool> {
-    match value.trim().to_ascii_lowercase().as_str() {
-        "1" | "true" | "yes" | "on" => Some(true),
-        "0" | "false" | "no" | "off" => Some(false),
-        _ => None,
+/// On or off, stored as `1` or `0`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Switch(pub(crate) bool);
+
+impl fmt::Display for Switch {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(if self.0 { "1" } else { "0" })
+    }
+}
+
+impl FromStr for Switch {
+    type Err = &'static str;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        crate::config::parse_bool_flag(value)
+            .map(Self)
+            .ok_or("neither on nor off")
     }
 }
 

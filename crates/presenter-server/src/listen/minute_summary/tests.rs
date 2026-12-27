@@ -96,7 +96,7 @@ async fn a_silent_mic_gets_one_zero_line_then_nothing_until_packets_return() {
 #[tokio::test(start_paused = true)]
 async fn the_supervisor_logs_one_info_line_per_mic_per_minute() {
     let capture = Capture::install();
-    let service = ListenService::new();
+    let service = ListenService::for_tests();
     service.with_health(|health| {
         let generation = health.set_mics(&[], &["guest"]);
         packet(health, "guest", SequenceVerdict::InOrder);

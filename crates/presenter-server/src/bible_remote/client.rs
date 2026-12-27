@@ -24,6 +24,7 @@ use super::books::nlt_book_abbreviation;
 use super::cache::{ChunkCache, ChunkKey};
 use super::parse::{parse_verses, NltVerse};
 use super::RemoteBibleError;
+use crate::config::Env;
 
 /// Tyndale's NLT API.
 const DEFAULT_API_URL: &str = "https://api.nlt.to";
@@ -42,7 +43,8 @@ const CACHE_CAPACITY: usize = 256;
 const UNREACHABLE_BACKOFF: Duration = Duration::from_secs(30);
 
 /// Where and how the client talks to the API.
-pub(super) struct NltConfig {
+#[derive(Clone)]
+pub(crate) struct NltConfig {
     pub(super) base_url: String,
     pub(super) api_key: String,
     pub(super) timeout: Duration,
@@ -52,22 +54,14 @@ pub(super) struct NltConfig {
 impl NltConfig {
     /// `PRESENTER_NLT_API_URL` (default `https://api.nlt.to`; tests point it
     /// at a mock) and `PRESENTER_NLT_API_KEY` (default `TEST`, anonymous).
-    fn from_env() -> Self {
+    pub(crate) fn read(env: &Env) -> Self {
         Self {
-            base_url: env_or("PRESENTER_NLT_API_URL", DEFAULT_API_URL),
-            api_key: env_or("PRESENTER_NLT_API_KEY", DEFAULT_API_KEY),
+            base_url: env.text_or("PRESENTER_NLT_API_URL", DEFAULT_API_URL),
+            api_key: env.text_or("PRESENTER_NLT_API_KEY", DEFAULT_API_KEY),
             timeout: REQUEST_TIMEOUT,
             unreachable_backoff: UNREACHABLE_BACKOFF,
         }
     }
-}
-
-fn env_or(name: &str, default: &str) -> String {
-    std::env::var(name)
-        .ok()
-        .map(|value| value.trim().to_string())
-        .filter(|value| !value.is_empty())
-        .unwrap_or_else(|| default.to_string())
 }
 
 /// One shared client per `AppState` (held in `BibleManager`).
@@ -80,17 +74,12 @@ pub(crate) struct NltClient {
 }
 
 impl NltClient {
-    pub(crate) fn from_env() -> Self {
-        let config = NltConfig::from_env();
+    pub(crate) fn new(config: NltConfig) -> Self {
         tracing::info!(
             api_url = %config.base_url,
             anonymous_key = config.api_key == DEFAULT_API_KEY,
             "NLT: eng-nlt is served on demand from the NLT API"
         );
-        Self::new(config)
-    }
-
-    pub(super) fn new(config: NltConfig) -> Self {
         Self {
             http: reqwest::Client::new(),
             config,

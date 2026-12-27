@@ -1,6 +1,7 @@
 //! #555 song-sync engine: a symmetric pull loop against the peer instance, plus a
 //! debounced nudge after local mutations. Reuses the AbleSet-tracker background-task
 //! shape (interval + oneshot shutdown). Applied rows carry the PEER timestamp → no echo.
+use crate::jobs::ticker;
 use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
@@ -8,7 +9,7 @@ use presenter_core::PresentationId;
 use presenter_persistence::SyncPresentation;
 use serde::{Deserialize, Serialize};
 use tokio::sync::{mpsc, oneshot, Mutex, RwLock};
-use tokio::time::{interval, Duration, MissedTickBehavior};
+use tokio::time::Duration;
 use tracing::{info, warn};
 
 use super::AppState;
@@ -346,8 +347,7 @@ impl AppState {
                 s.peer_url = Some(peer_url.clone());
             }
 
-            let mut ticker = interval(SYNC_INTERVAL);
-            ticker.set_missed_tick_behavior(MissedTickBehavior::Skip);
+            let mut ticker = ticker(SYNC_INTERVAL);
 
             loop {
                 tokio::select! {

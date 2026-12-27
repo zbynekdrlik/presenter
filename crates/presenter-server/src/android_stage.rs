@@ -6,7 +6,6 @@ use presenter_api::devices::displays::{
 use presenter_core::{AndroidStageDisplay, AndroidStageDisplayId, DEFAULT_LAUNCH_PACKAGE};
 use std::{
     collections::HashMap,
-    env,
     path::PathBuf,
     sync::{Arc, OnceLock},
     time::{Duration, Instant},
@@ -14,10 +13,11 @@ use std::{
 use tokio::{
     sync::{mpsc, RwLock},
     task::JoinHandle,
-    time::{interval, MissedTickBehavior},
 };
 use tracing::{debug, error, info, warn};
 
+use crate::config::Env;
+use crate::jobs::ticker;
 use crate::stage_connections::StageConnections;
 
 mod adb;
@@ -92,20 +92,63 @@ fn validate_stage_url(raw: &str) -> Option<String> {
     }
 }
 
-/// Resolve the Presenter Stage APK path from [`STAGE_APK_ENV`] (default
-/// [`DEFAULT_STAGE_APK_PATH`]). Returns `Some(path)` only when the file actually
-/// exists, so the watchdog never attempts an `adb install` of a missing file.
-/// Resolve the Presenter Stage APK path from the [`STAGE_APK_ENV`] value: fall
-/// back to [`DEFAULT_STAGE_APK_PATH`] when empty/unset, then return the path only
-/// if the file actually exists (so the watchdog never tries to install a missing
-/// file). Kept as a pure function of its argument so it is testable without
-/// touching the process environment; the caller passes `env::var(...).ok()`.
-fn resolve_apk_path_from(raw: Option<String>) -> Option<PathBuf> {
-    let raw = raw
-        .filter(|v| !v.trim().is_empty())
-        .unwrap_or_else(|| DEFAULT_STAGE_APK_PATH.to_string());
-    let path = PathBuf::from(raw);
-    path.is_file().then_some(path)
+/// The settings of the Android stage displays.
+pub(crate) struct AndroidStageConfig {
+    adb_bin: PathBuf,
+    stage_url: Option<String>,
+    apk_path: Option<PathBuf>,
+}
+
+impl AndroidStageConfig {
+    pub(crate) fn read(env: &Env) -> Self {
+        let adb_bin = env.path("PRESENTER_ANDROID_ADB_BIN");
+        Self {
+            adb_bin: adb_bin.unwrap_or_else(|| PathBuf::from("adb")),
+            stage_url: read_stage_url(env),
+            apk_path: read_apk_path(env),
+        }
+    }
+}
+
+fn read_stage_url(env: &Env) -> Option<String> {
+    let raw = env.text(STAGE_URL_ENV);
+    let stage_url = raw.as_deref().and_then(validate_stage_url);
+    match (&stage_url, raw) {
+        (Some(url), _) => {
+            debug!(env = STAGE_URL_ENV, %url, "android stage launcher URL configured");
+        }
+        (None, Some(raw)) => {
+            warn!(
+                env = STAGE_URL_ENV,
+                raw,
+                "android stage launcher URL is malformed (not a well-formed http(s):// URL) — \
+                 treating as unset; displays will not be launched until it is corrected"
+            );
+        }
+        (None, None) => {
+            warn!(
+                env = STAGE_URL_ENV,
+                "android stage launcher URL is unset — displays will not be launched until it is set"
+            );
+        }
+    }
+    stage_url
+}
+
+/// [`STAGE_APK_ENV`] or the default, and only a file that exists: the watchdog
+/// must never try to install a missing one.
+fn read_apk_path(env: &Env) -> Option<PathBuf> {
+    let path = env.path(STAGE_APK_ENV);
+    let path = path.unwrap_or_else(|| PathBuf::from(DEFAULT_STAGE_APK_PATH));
+    if path.is_file() {
+        debug!(env = STAGE_APK_ENV, path = %path.display(), "presenter stage APK available for auto-install");
+        return Some(path);
+    }
+    debug!(
+        env = STAGE_APK_ENV,
+        "presenter stage APK not found — TVs must already have the app or a browser package configured"
+    );
+    None
 }
 
 #[derive(Clone)]
@@ -113,8 +156,7 @@ pub struct AndroidStageRegistry {
     /// adb invocation seam (#421). Production wraps `Command::new(adb)`; tests
     /// inject a fake. Shared by every spawned device worker.
     runner: Arc<dyn AdbRunner>,
-    /// The stage URL opened on every display, read once from
-    /// `PRESENTER_ANDROID_STAGE_URL` at construction. `None` when unset/empty —
+    /// The stage URL opened on every display. `None` when unset/empty —
     /// the launcher then warns and skips rather than firing a broken intent.
     stage_url: Arc<Option<String>>,
     /// Path to the Presenter Stage APK to install on TVs that should run our own
@@ -162,45 +204,11 @@ enum DeviceCommand {
 }
 
 impl AndroidStageRegistry {
-    pub fn new() -> Self {
-        let runner: Arc<dyn AdbRunner> = adb::make_process_runner();
-        let raw_stage_url = env::var(STAGE_URL_ENV).ok();
-        let stage_url = raw_stage_url.as_deref().and_then(validate_stage_url);
-        match (&stage_url, raw_stage_url.as_deref().map(str::trim)) {
-            (Some(url), _) => {
-                debug!(env = STAGE_URL_ENV, %url, "android stage launcher URL configured");
-            }
-            (None, Some(raw)) if !raw.is_empty() => {
-                warn!(
-                    env = STAGE_URL_ENV,
-                    raw,
-                    "android stage launcher URL is malformed (not a well-formed http(s):// URL) — \
-                     treating as unset; displays will not be launched until it is corrected"
-                );
-            }
-            _ => {
-                warn!(
-                    env = STAGE_URL_ENV,
-                    "android stage launcher URL is unset — displays will not be launched until it is set"
-                );
-            }
-        }
-        let apk_path = resolve_apk_path_from(env::var(STAGE_APK_ENV).ok());
-        match &apk_path {
-            Some(path) => {
-                debug!(env = STAGE_APK_ENV, path = %path.display(), "presenter stage APK available for auto-install");
-            }
-            None => {
-                debug!(
-                    env = STAGE_APK_ENV,
-                    "presenter stage APK not found — TVs must already have the app or a browser package configured"
-                );
-            }
-        }
+    pub(crate) fn new(config: &AndroidStageConfig) -> Self {
         Self {
-            runner,
-            stage_url: Arc::new(stage_url),
-            apk_path: Arc::new(apk_path),
+            runner: adb::make_process_runner(config.adb_bin.clone()),
+            stage_url: Arc::new(config.stage_url.clone()),
+            apk_path: Arc::new(config.apk_path.clone()),
             stage_connections: Arc::new(OnceLock::new()),
             displays: Arc::new(RwLock::new(HashMap::new())),
         }
@@ -363,8 +371,7 @@ async fn run_device_worker(
     status: Arc<RwLock<AndroidStageDisplayStatusSnapshot>>,
     mut command_rx: mpsc::Receiver<DeviceCommand>,
 ) -> anyhow::Result<()> {
-    let mut ticker = interval(RETRY_INTERVAL);
-    ticker.set_missed_tick_behavior(MissedTickBehavior::Delay);
+    let mut ticker = ticker(RETRY_INTERVAL);
     // #793: this display's adb link memory (stuck-cycle streak) across ticks.
     let mut link = AdbLinkState::default();
     // #990: whether this display's page actually connects.
@@ -708,7 +715,7 @@ mod tests {
 
     #[tokio::test]
     async fn launch_now_errors_on_unknown_id() {
-        let registry = AndroidStageRegistry::new();
+        let registry = AndroidStageRegistry::new(&AndroidStageConfig::read(&Env::of(&[])));
         let unknown = AndroidStageDisplayId::from_uuid(Uuid::new_v4());
         let err = registry.launch_now(unknown).await;
         assert!(err.is_err(), "launch_now must error on unknown id");
@@ -1660,19 +1667,20 @@ mod tests {
         let f =
             std::env::temp_dir().join(format!("presenter-stage-test-{}.apk", std::process::id()));
         std::fs::write(&f, b"x").unwrap();
+        let apk = |value: &str| read_apk_path(&Env::of(&[(STAGE_APK_ENV, value)]));
         assert_eq!(
-            resolve_apk_path_from(Some(f.to_string_lossy().into_owned())),
+            apk(f.to_str().unwrap()),
             Some(f.clone()),
             "an existing configured APK path must resolve to itself",
         );
         std::fs::remove_file(&f).ok();
         assert_eq!(
-            resolve_apk_path_from(Some("/no/such/dir/presenter-stage.apk".to_string())),
+            apk("/no/such/dir/presenter-stage.apk"),
             None,
             "a missing APK path must resolve to None (install skipped)",
         );
         assert_eq!(
-            resolve_apk_path_from(Some(String::new())),
+            apk(""),
             None,
             "empty falls back to the default path, which is absent under test → None",
         );

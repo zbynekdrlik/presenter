@@ -11,6 +11,7 @@ use serde::Deserialize;
 use std::time::Duration;
 
 use super::AppError;
+use crate::ai::config::SpendConfig;
 use crate::place_story::peer::fetch_json;
 use crate::state::AppState;
 
@@ -21,23 +22,6 @@ const ASK_TIMEOUT: Duration = Duration::from_secs(4);
 /// deploy, so its rows are not its own and only its key's sum is told.
 const DEVELOPMENT: &str = "DEV";
 
-/// Which server this is and where the development one answers.
-#[derive(Debug, Clone, Default)]
-pub(super) struct SpendConfig {
-    site: Option<String>,
-    development_url: Option<String>,
-}
-
-impl SpendConfig {
-    fn from_lookup(lookup: impl Fn(&str) -> Option<String>) -> Self {
-        let set = |name| lookup(name).filter(|value| !value.trim().is_empty());
-        Self {
-            site: set("PRESENTER_SITE"),
-            development_url: set("PRESENTER_AI_SPEND_DEV_URL"),
-        }
-    }
-}
-
 #[derive(Debug, Deserialize)]
 pub(super) struct SpendQuery {
     own: Option<String>,
@@ -47,11 +31,11 @@ pub(super) async fn read_spend(
     State(state): State<AppState>,
     Query(query): Query<SpendQuery>,
 ) -> Result<Json<serde_json::Value>, AppError> {
-    let config = SpendConfig::from_lookup(|name| std::env::var(name).ok());
+    let config = &state.ai_config().spend;
     let answer = if query.own.is_some() {
-        serde_json::to_value(own_spend(&state, &config).await?)
+        serde_json::to_value(own_spend(&state, config).await?)
     } else {
-        serde_json::to_value(overview(&state, &config).await?)
+        serde_json::to_value(overview(&state, config).await?)
     };
     Ok(Json(answer.map_err(anyhow::Error::from)?))
 }

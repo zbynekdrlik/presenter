@@ -35,7 +35,7 @@ use presenter_core::audio::vban::{VbanAudioFormat, VbanSampleType};
 use presenter_core::listen::mics::{DanteInput, MicConfig, MicTransport};
 use presenter_core::listen::status::{DanteState, DanteStatus};
 use tokio::sync::watch;
-use tokio::time::{interval, sleep, Instant, MissedTickBehavior};
+use tokio::time::{sleep, Instant};
 use tracing::{info, warn};
 
 use self::inputs::DanteInputs;
@@ -43,6 +43,9 @@ pub(crate) use self::link::DlinkBackend;
 use self::link::{DanteBackend, LinkPlan, RunningLink};
 use self::tap::tap;
 use super::{bind_retry_delay, should_log_event, ListenService, MIC_TARGET};
+use crate::config::{Env, Shared};
+use crate::jobs::ticker;
+use crate::state::stream_assets::dir_next_to_db;
 
 /// The app rate dlink converts every channel to: the chain's, so a Dante mic
 /// passes through its converter untouched.
@@ -69,7 +72,7 @@ pub(crate) const LIVE_WINDOW: Duration = Duration::from_secs(1);
 const NO_INTERFACE: &str =
     "Na tomto počítači nie je nastavené rozhranie Dante (PRESENTER_LISTEN_DANTE_IFACE) — kanály „mic 1“ až „mic 4“ tu nie sú.";
 
-/// The box's Dante settings (env; tests set their own).
+/// The box's Dante settings.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct DanteEnv {
     pub(crate) interface: Option<String>,
@@ -79,40 +82,12 @@ pub(crate) struct DanteEnv {
 }
 
 impl DanteEnv {
-    pub(crate) fn from_env() -> Self {
-        Self::parse(
-            std::env::var(IFACE_ENV).ok().as_deref(),
-            std::env::var(NAME_ENV).ok().as_deref(),
-            std::env::var(RATE_ENV).ok().as_deref(),
-            &std::env::var("PRESENTER_DB_URL").unwrap_or_default(),
-        )
-    }
-
-    /// Blank = unset; a rate that is not a number WARNs and takes the default.
-    pub(crate) fn parse(
-        iface: Option<&str>,
-        name: Option<&str>,
-        rate: Option<&str>,
-        db_url: &str,
-    ) -> Self {
-        let set = |value: Option<&str>| {
-            value
-                .map(str::trim)
-                .filter(|value| !value.is_empty())
-                .map(str::to_string)
-        };
-        let network_rate = match set(rate) {
-            None => DEFAULT_NETWORK_RATE,
-            Some(raw) => raw.parse().unwrap_or_else(|_| {
-                warn!(target: MIC_TARGET, value = raw.as_str(), "invalid PRESENTER_LISTEN_DANTE_RATE — using 96000");
-                DEFAULT_NETWORK_RATE
-            }),
-        };
+    pub(crate) fn read(env: &Env, shared: &Shared) -> Self {
         Self {
-            interface: set(iface),
-            device: set(name).unwrap_or_else(|| DEFAULT_DEVICE_NAME.to_string()),
-            network_rate,
-            state_file: crate::state::stream_assets::dir_next_to_db(db_url, "dante-listen.toml"),
+            interface: env.text(IFACE_ENV),
+            device: env.text_or(NAME_ENV, DEFAULT_DEVICE_NAME),
+            network_rate: env.parsed(RATE_ENV).unwrap_or(DEFAULT_NETWORK_RATE),
+            state_file: dir_next_to_db(&shared.database_url, "dante-listen.toml"),
         }
     }
 
@@ -270,10 +245,8 @@ async fn run(
     current: Running,
     config: &mut ConfigRx,
 ) -> RunEnd {
-    let mut drain = interval(DRAIN);
-    drain.set_missed_tick_behavior(MissedTickBehavior::Delay);
-    let mut second = interval(Duration::from_secs(1));
-    second.set_missed_tick_behavior(MissedTickBehavior::Delay);
+    let mut drain = ticker(DRAIN);
+    let mut second = ticker(Duration::from_secs(1));
     loop {
         tokio::select! {
             changed = config.changed() => {

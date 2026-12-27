@@ -18,6 +18,7 @@
 mod rate_limit;
 
 use super::AppState;
+use crate::jobs::ticker;
 use crate::live::LiveEvent;
 use chrono::{DateTime, Local, NaiveDate, Utc};
 use presenter_api::interpreter::TipScope;
@@ -29,7 +30,7 @@ use presenter_persistence::NewInterpreterTip;
 use rate_limit::{RateScope, RateVerdict, TipRateLimiter};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
-use tokio::time::{interval, Duration, Instant, MissedTickBehavior};
+use tokio::time::{Duration, Instant};
 
 /// Where "now" and "today" come from. Production: the system clock and the
 /// server's LOCAL calendar date (`chrono::Local`); tests inject a manual one.
@@ -494,8 +495,7 @@ impl AppState {
         tokio::spawn(async move {
             state.publish_interpreter_tips_logged().await;
             let mut memory = TipMaintenance::default();
-            let mut ticker = interval(Duration::from_secs(60));
-            ticker.set_missed_tick_behavior(MissedTickBehavior::Delay);
+            let mut ticker = ticker(Duration::from_secs(60));
             loop {
                 ticker.tick().await;
                 state.interpreter_tips_maintenance(&mut memory).await;

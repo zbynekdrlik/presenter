@@ -2,7 +2,7 @@
 //! peer address, what a client can spoof, certificate changes, a taken port,
 //! and the modes in which it must not run.
 
-use std::path::PathBuf;
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, RwLock};
 use std::time::Duration;
@@ -26,6 +26,7 @@ use super::proxy::ProxyProtocol;
 use super::test_support::{now, served_end, TestCa, TlsClient, DAY, NAME};
 use super::*;
 use crate::access;
+use crate::config::Env;
 use crate::router::{build_guest_router, build_router};
 use crate::state::AppState;
 
@@ -419,12 +420,10 @@ async fn a_taken_port_shows_never_touches_port_80_and_is_taken_over_later() {
     assert_eq!(site.https("GET /healthz").await.0, 200);
 }
 
-fn raw(dir: PathBuf) -> RawEnv {
-    RawEnv {
-        name: Some(NAME.into()),
-        dir: Some(dir.into()),
-        ..RawEnv::default()
-    }
+/// The settings of a site with these variables and its files in `dir`.
+fn settings(dir: &Path, variables: &[(&str, &str)]) -> ServerConfig {
+    let dir = [("PRESENTER_TLS_DIR", dir.to_str().expect("UTF-8"))];
+    ServerConfig::read(&Env::of(&[&dir[..], variables].concat())).expect("settings")
 }
 
 /// #1138: the first start after the change uses the certificate that is there,
@@ -440,7 +439,8 @@ async fn the_certificate_of_the_old_folder_is_served_and_carried_over_once() {
     for days in [60, 80] {
         let pem = ca.leaf(&[NAME], now() - DAY, now() + days * DAY);
         std::fs::write(&old, &pem).expect("write");
-        let https = Https::from_raw(StartupMode::Normal, &raw(dir.path().into()), "").expect("on");
+        let settings = settings(dir.path(), &[("PRESENTER_TLS_NAME", NAME)]);
+        let https = Https::new(&settings).expect("on");
         let status = https.status.clone();
         let app = with_status(main_router().await, Some(&https));
         let (addr, open) = reserved_port();
@@ -463,10 +463,11 @@ async fn the_certificate_of_the_old_folder_is_served_and_carried_over_once() {
 fn the_token_is_kept_for_the_certificate_and_forgotten_without_the_setting() {
     let dir = tempfile::tempdir().expect("dir");
     let token = "t".repeat(40);
-    let mut raw = raw(dir.path().into());
     for set in [Some(token), None] {
-        raw.token = set.clone();
-        let config = config::parse(&raw, "").expect("on").expect("ok");
+        let given = set.as_deref().unwrap_or("");
+        let given = [("PRESENTER_TLS_NAME", NAME), (config::TOKEN_VAR, given)];
+        let config = settings(dir.path(), &given).https;
+        let config = config.expect("on").expect("ok");
         let kept = store(&config).token().expect("readable");
         assert_eq!(kept.map(|token| token.secret().to_string()), set);
     }
@@ -475,11 +476,16 @@ fn the_token_is_kept_for_the_certificate_and_forgotten_without_the_setting() {
 #[tokio::test]
 async fn the_schema_probe_and_an_unset_name_start_nothing() {
     let dir = tempfile::tempdir().expect("dir");
-    let mut raw_env = raw(dir.path().join("tls"));
-    let probe = Https::from_raw(StartupMode::Validate, &raw_env, "");
+    let files = dir.path().join("tls");
+    let probe = [
+        ("PRESENTER_TLS_NAME", NAME),
+        ("PRESENTER_STARTUP_MODE", "validate"),
+    ];
+    let probe = settings(&files, &probe);
+    assert!(probe.https.is_some(), "it has a name");
+    let probe = Https::new(&probe);
     assert!(probe.is_none(), "no listener, no client, no status");
-    raw_env.name = None;
-    let unset = Https::from_raw(StartupMode::Normal, &raw_env, "");
+    let unset = Https::new(&settings(&files, &[]));
     assert!(unset.is_none());
     let app = with_status(main_router().await, unset.as_ref());
     let request = Request::builder().uri("/healthz").body(Body::empty());
@@ -491,14 +497,13 @@ async fn the_schema_probe_and_an_unset_name_start_nothing() {
     let body: Value = serde_json::from_slice(&body.await.expect("body")).expect("JSON");
     assert_eq!(body["status"], "ok");
     assert!(body.get("https").is_none(), "{body}");
-    assert!(!dir.path().join("tls").exists(), "nothing is written");
+    assert!(!files.exists(), "nothing is written");
 }
 
 #[tokio::test]
 async fn a_bad_setting_is_on_healthz_and_port_80_goes_on() {
-    let mut raw_env = raw("/nowhere".into());
-    raw_env.name = Some("10.0.0.5".into());
-    let https = Https::from_raw(StartupMode::Normal, &raw_env, "").expect("on");
+    let name = ("PRESENTER_TLS_NAME", "10.0.0.5");
+    let https = Https::new(&settings(Path::new("/nowhere"), &[name])).expect("on");
     let app = with_status(main_router().await, Some(&https));
     let request = Request::builder().uri("/healthz").body(Body::empty());
     let answer = app.clone().oneshot(request.expect("request")).await;

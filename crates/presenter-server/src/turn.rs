@@ -33,6 +33,8 @@ use std::time::{Duration, Instant};
 use serde_json::{json, Value};
 use tokio::sync::Mutex;
 
+use crate::config::Env;
+
 /// Cloudflare Realtime TURN credentials endpoint base.
 const CLOUDFLARE_TURN_BASE: &str = "https://rtc.live.cloudflare.com/v1/turn/keys";
 /// Credential lifetime requested from Cloudflare (24h; max allowed is 48h).
@@ -47,26 +49,20 @@ const MIN_RETRY_AFTER: Duration = Duration::from_secs(60);
 /// when Cloudflare hangs (so concurrent WHEP POSTs can't wedge indefinitely).
 const MINT_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// The long-lived Cloudflare TURN key (id + API token) read from env.
+/// The long-lived Cloudflare TURN key (id + API token).
 #[derive(Clone)]
-struct TurnKey {
+pub(crate) struct TurnKey {
     key_id: String,
     api_token: String,
 }
 
 impl TurnKey {
-    /// Read `PRESENTER_TURN_KEY_ID` + `PRESENTER_TURN_KEY_API_TOKEN`. Returns
-    /// `None` (TURN disabled) if EITHER is unset or blank.
-    fn from_env() -> Option<Self> {
-        let key_id = std::env::var("PRESENTER_TURN_KEY_ID")
-            .ok()
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty())?;
-        let api_token = std::env::var("PRESENTER_TURN_KEY_API_TOKEN")
-            .ok()
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty())?;
-        Some(Self { key_id, api_token })
+    /// `None` (no TURN) when either of the two is not set.
+    pub(crate) fn read(env: &Env) -> Option<Self> {
+        Some(Self {
+            key_id: env.text("PRESENTER_TURN_KEY_ID")?,
+            api_token: env.text("PRESENTER_TURN_KEY_API_TOKEN")?,
+        })
     }
 }
 
@@ -111,10 +107,8 @@ struct Inner {
 }
 
 impl TurnService {
-    /// Build from the process environment. When the key vars are unset the
-    /// service is permanently disabled (graceful no-op, on-LAN unaffected).
-    pub fn from_env() -> Self {
-        let key = TurnKey::from_env();
+    /// Without a key it does nothing, and the direct path on the LAN works.
+    pub(crate) fn new(key: Option<TurnKey>) -> Self {
         if key.is_some() {
             tracing::info!("TURN: Cloudflare Realtime TURN enabled (creds minted on demand)");
         } else {
@@ -331,6 +325,16 @@ mod tests {
     }
 
     #[test]
+    fn the_key_needs_both_its_variables() {
+        let id = ("PRESENTER_TURN_KEY_ID", "the-id");
+        let token = ("PRESENTER_TURN_KEY_API_TOKEN", " the-token\n");
+        let key = TurnKey::read(&Env::of(&[id, token])).expect("both are set");
+        assert_eq!((&*key.key_id, &*key.api_token), ("the-id", "the-token"));
+        assert!(TurnKey::read(&Env::of(&[id])).is_none());
+        assert!(TurnKey::read(&Env::of(&[(id.0, " "), token])).is_none());
+    }
+
+    #[test]
     fn build_turn_uri_prefers_udp_and_encodes_userinfo() {
         let urls = vec![
             "turn:turn.cloudflare.com:3478?transport=tcp".to_string(),
@@ -409,15 +413,7 @@ mod tests {
 
     #[tokio::test]
     async fn disabled_service_returns_empty_and_no_uri() {
-        // Force-disabled regardless of ambient env.
-        let svc = TurnService {
-            inner: Arc::new(Inner {
-                key: None,
-                client: reqwest::Client::new(),
-                cache: Mutex::new(CacheState::default()),
-                base_url: CLOUDFLARE_TURN_BASE.to_string(),
-            }),
-        };
+        let svc = TurnService::new(None);
         assert_eq!(svc.ice_servers().await, json!([]));
         assert!(svc.turn_uri().await.is_none());
     }

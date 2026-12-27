@@ -23,13 +23,13 @@ pub(crate) mod test_support;
 #[cfg(test)]
 mod tests;
 
-use std::ffi::OsString;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use axum::http::HeaderMap;
 
+use crate::config::{Env, Shared};
 pub(crate) use device_cookie::{CookieState, DeviceClaims, DeviceKey};
 pub(crate) use jwt::{JwtConfig, JwtVerifier, KeyTiming};
 
@@ -39,10 +39,31 @@ const MAX_EMAIL_LEN: usize = 254;
 /// The key file's name next to the site's sqlite file.
 const DEVICE_KEY_FILE_NAME: &str = "access-device.key";
 
-pub(crate) const TEAM_DOMAIN_ENV: &str = "PRESENTER_ACCESS_TEAM_DOMAIN";
-pub(crate) const AUD_ENV: &str = "PRESENTER_ACCESS_AUD";
-pub(crate) const CERTS_URL_ENV: &str = "PRESENTER_ACCESS_CERTS_URL";
-pub(crate) const DEVICE_KEY_FILE_ENV: &str = "PRESENTER_ACCESS_DEVICE_KEY_FILE";
+const TEAM_DOMAIN_ENV: &str = "PRESENTER_ACCESS_TEAM_DOMAIN";
+const AUD_ENV: &str = "PRESENTER_ACCESS_AUD";
+const CERTS_URL_ENV: &str = "PRESENTER_ACCESS_CERTS_URL";
+const DEVICE_KEY_FILE_ENV: &str = "PRESENTER_ACCESS_DEVICE_KEY_FILE";
+
+pub(crate) struct AccessConfig {
+    /// The site's Access application; `Err` = what is missing or malformed.
+    jwt: Result<JwtConfig, &'static str>,
+    /// `None` = the key lives as long as the process.
+    device_key_file: Option<PathBuf>,
+}
+
+impl AccessConfig {
+    pub(crate) fn read(env: &Env, shared: &Shared) -> Self {
+        let device_key_file = env.path(DEVICE_KEY_FILE_ENV);
+        Self {
+            jwt: JwtConfig::parse(
+                env.text(TEAM_DOMAIN_ENV).as_deref(),
+                env.text(AUD_ENV).as_deref(),
+                env.text(CERTS_URL_ENV).as_deref(),
+            ),
+            device_key_file: device_key_file.or_else(|| device_key_next_to(&shared.database_url)),
+        }
+    }
+}
 
 /// Where an identity came from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -105,30 +126,16 @@ impl AccessIdentity {
 
     /// The site's service (`AppState::from_config`): the validate probe
     /// (`StartupMode::Validate`) writes no key file.
-    pub(crate) fn for_site(db_url: &str, mode: crate::state::StartupMode) -> Arc<Self> {
-        Arc::new(Self::from_env(db_url, mode.starts_integrations()))
+    pub(crate) fn for_site(config: &AccessConfig, mode: crate::state::StartupMode) -> Arc<Self> {
+        let key_file = config.device_key_file.as_deref();
+        let key_file = key_file.filter(|_| mode.starts_integrations());
+        let jwt = Self::verifier(&config.jwt);
+        Arc::new(Self::new(jwt, DeviceKey::open(key_file)))
     }
 
-    /// From the process environment: the team + AUD of this site's Access app
-    /// (missing → no verified logins, one WARN) and the device key next to the
-    /// sqlite file of `db_url`. `persist_key = false` never writes a key file.
-    fn from_env(db_url: &str, persist_key: bool) -> Self {
-        let jwt = Self::verifier_from_env();
-        let location = if persist_key {
-            device_key_location(std::env::var_os(DEVICE_KEY_FILE_ENV), db_url)
-        } else {
-            None
-        };
-        Self::new(jwt, DeviceKey::open(location.as_deref()))
-    }
-
-    fn verifier_from_env() -> Option<JwtVerifier> {
-        let config = match JwtConfig::parse(
-            env_value(TEAM_DOMAIN_ENV).as_deref(),
-            env_value(AUD_ENV).as_deref(),
-            env_value(CERTS_URL_ENV).as_deref(),
-        ) {
-            Ok(config) => config,
+    fn verifier(config: &Result<JwtConfig, &'static str>) -> Option<JwtVerifier> {
+        let config = match config {
+            Ok(config) => config.clone(),
             Err(reason) => {
                 tracing::warn!(
                     target: LOG_TARGET,
@@ -274,12 +281,9 @@ pub(crate) fn normalize_email(raw: &str) -> Option<String> {
     (email.contains('@') && email.chars().count() <= MAX_EMAIL_LEN).then_some(email)
 }
 
-/// The device key file: `explicit` when set, else `access-device.key` next to
-/// the sqlite file of `db_url`; `None` for an in-memory or empty url.
-pub(crate) fn device_key_location(explicit: Option<OsString>, db_url: &str) -> Option<PathBuf> {
-    if let Some(path) = explicit.filter(|path| !path.is_empty()) {
-        return Some(PathBuf::from(path));
-    }
+/// `access-device.key` next to the sqlite file of `db_url`; `None` for an
+/// in-memory or empty url.
+fn device_key_next_to(db_url: &str) -> Option<PathBuf> {
     let db_file = crate::state::stream_assets::sqlite_file_path(db_url)?;
     let parent = db_file
         .parent()
@@ -287,11 +291,4 @@ pub(crate) fn device_key_location(explicit: Option<OsString>, db_url: &str) -> O
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from("."));
     Some(parent.join(DEVICE_KEY_FILE_NAME))
-}
-
-fn env_value(name: &str) -> Option<String> {
-    std::env::var(name)
-        .ok()
-        .map(|value| value.trim().to_string())
-        .filter(|value| !value.is_empty())
 }
