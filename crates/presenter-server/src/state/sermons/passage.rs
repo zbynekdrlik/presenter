@@ -36,13 +36,14 @@ impl AppState {
         online: Online,
     ) -> anyhow::Result<BibleTranslation> {
         let found = self.scripture.find_translation(named).await?;
-        let found = found
-            .ok_or_else(|| SermonRefusal::new(format!("Preklad {named} nie je nainštalovaný")))?;
-        if online == Online::Refused && is_remote(&found.code) {
+        // The NLT is refused as such also where the site does not offer it.
+        let code = found.as_ref().map_or(named, |found| &found.code);
+        if online == Online::Refused && is_remote(code) {
             let refusal = "NLT sa do kázne neukladá — vyber iný preklad";
             return Err(SermonRefusal::new(refusal).into());
         }
-        Ok(found)
+        let missing = || SermonRefusal::new(format!("Preklad {named} nie je nainštalovaný"));
+        Ok(found.ok_or_else(missing)?)
     }
 
     /// The place of `range` and its verses; 422 with a Slovak message for an
