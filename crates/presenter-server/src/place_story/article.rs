@@ -12,7 +12,7 @@ use presenter_core::bible::place_story::{
 use presenter_core::bible::places::{parse_place_verse, PlaceRecord, PlaceVerse};
 
 use super::{media, PlaceStories};
-use crate::ai::told::Words;
+use presenter_ai::told::Words;
 
 /// At most this many references go into the prompt.
 pub(super) const MAX_REFERENCES: usize = 24;

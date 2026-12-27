@@ -1,7 +1,7 @@
 //! #1089: the place stories' settings, media checks and the peer read —
 //! against wiremock fakes, never YouTube, Wikimedia or the other site.
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use presenter_ai::Cited;
 use presenter_core::bible::place_story::PROMPT_VERSION;
@@ -15,7 +15,7 @@ use super::peer::fetch_ready;
 use super::{PlaceStoryConfig, DEFAULT_DAILY_MAX};
 use crate::config::Shared;
 use crate::state::study_places;
-use presenter_kit::Env;
+use presenter_kit::{Env, Peer};
 
 fn config(pairs: &[(&str, &str)]) -> PlaceStoryConfig {
     let env = Env::of(pairs);
@@ -42,8 +42,8 @@ fn only_on_turns_it_on_and_the_cap_defaults_to_forty() {
         40
     );
     let peer = config(&[("PRESENTER_SYNC_PEER_URL", " http://pp:80/ ")]);
-    assert_eq!(peer.peer_url.as_deref(), Some("http://pp:80"));
-    assert_eq!(config(&[("PRESENTER_SYNC_PEER_URL", "  ")]).peer_url, None);
+    assert_eq!(peer.peer.unwrap().base(), "http://pp:80");
+    assert!(config(&[("PRESENTER_SYNC_PEER_URL", "  ")]).peer.is_none());
     assert_eq!(config(&[]).oembed_url, "https://www.youtube.com/oembed");
 }
 
@@ -236,62 +236,21 @@ async fn a_ready_peer_story_is_fetched_and_a_missing_one_is_none() {
         })))
         .mount(&peer)
         .await;
-    let http = reqwest::Client::new();
-    let timeout = Duration::from_secs(2);
+    let there = Peer::at(&peer.uri()).expect("an address");
+    let story = async |id: &str| {
+        let path = format!("/bible/study/places/{id}/article");
+        fetch_ready(&there, &path, Duration::from_secs(2)).await
+    };
 
-    let ready = fetch_ready(
-        &http,
-        &peer.uri(),
-        "/bible/study/places/af2161c/article",
-        timeout,
-    )
-    .await
-    .expect("a ready story");
-    let missing = fetch_ready(
-        &http,
-        &peer.uri(),
-        "/bible/study/places/a160272/article",
-        timeout,
-    )
-    .await;
-    let unknown = fetch_ready(
-        &http,
-        &peer.uri(),
-        "/bible/study/places/zzz/article",
-        timeout,
-    )
-    .await;
+    let ready = story("af2161c").await.expect("a ready story");
+    let missing = story("a160272").await;
+    let unknown = story("zzz").await;
 
     assert_eq!(ready.model.as_deref(), Some("google/gemini-3.8-flash"));
     assert_eq!(ready.prompt_version, Some(PROMPT_VERSION));
     assert_eq!(ready.ready_at.as_deref(), Some("2026-12-17T09:30:00+00:00"));
     assert_eq!(missing, None);
     assert_eq!(unknown, None);
-}
-
-#[tokio::test]
-async fn an_unreachable_peer_answers_none_within_its_timeout() {
-    let peer = MockServer::start().await;
-    Mock::given(method("GET"))
-        .respond_with(ResponseTemplate::new(200).set_delay(Duration::from_secs(10)))
-        .mount(&peer)
-        .await;
-    let started = Instant::now();
-
-    let answer = fetch_ready(
-        &reqwest::Client::new(),
-        &peer.uri(),
-        "/bible/study/places/af2161c/article",
-        Duration::from_millis(300),
-    )
-    .await;
-
-    assert_eq!(answer, None);
-    assert!(
-        started.elapsed() < Duration::from_secs(3),
-        "{:?}",
-        started.elapsed()
-    );
 }
 
 #[test]

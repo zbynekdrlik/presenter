@@ -8,8 +8,8 @@ use presenter_core::bible::canonical_book_by_code;
 use presenter_core::bible::place_story::{parse_scene, scene_messages, scene_schema, PlaceScene};
 
 use super::PlaceStories;
-use crate::ai::told::Words;
 use crate::state::study_places;
+use presenter_ai::told::Words;
 
 const WORDS: Words = Words {
     failed: "AI mapa obdobia zlyhala — skús znova.",

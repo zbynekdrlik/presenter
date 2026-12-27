@@ -8,6 +8,8 @@
 
 use std::time::Duration;
 
+use presenter_kit::Peer;
+
 use super::cache::ChapterTiming;
 use super::mp3;
 
@@ -26,79 +28,41 @@ pub(crate) enum PeerAnswer {
     Failed(String),
 }
 
-pub(crate) struct PeerCache {
-    http: reqwest::Client,
-    base: String,
+/// What the peer holds under `key`.
+pub(crate) async fn fetch(peer: &Peer, key: &str) -> PeerAnswer {
+    let timing = match get(peer, &format!("timing/{key}"), TIMING_TIMEOUT).await {
+        Ok(Some(bytes)) => bytes,
+        Ok(None) => return PeerAnswer::Miss,
+        Err(err) => return PeerAnswer::Failed(err),
+    };
+    let Ok(timing) = serde_json::from_slice::<ChapterTiming>(&timing) else {
+        return PeerAnswer::Failed("the peer's timing is no timing".to_string());
+    };
+    let bytes = match get(peer, &format!("file/{key}.mp3"), FILE_TIMEOUT).await {
+        Ok(Some(bytes)) => bytes,
+        Ok(None) => return PeerAnswer::Miss,
+        Err(err) => return PeerAnswer::Failed(err),
+    };
+    match check_copy(&bytes, &timing) {
+        Ok(()) => PeerAnswer::Hit(bytes, timing),
+        Err(err) => PeerAnswer::Failed(err),
+    }
 }
 
-impl PeerCache {
-    pub(crate) fn new(base: &str) -> Option<Self> {
-        let base = base.trim().trim_end_matches('/');
-        if base.is_empty() {
-            return None;
-        }
-        let http = reqwest::Client::builder()
-            .connect_timeout(TIMING_TIMEOUT)
-            .build()
-            .ok()?;
-        Some(Self {
-            http,
-            base: base.to_string(),
-        })
+async fn get(peer: &Peer, path: &str, within: Duration) -> Result<Option<Vec<u8>>, String> {
+    let path = format!("/bible/study/audio/{path}");
+    let Some(response) = peer.get(&path, within).await? else {
+        return Ok(None);
+    };
+    if response
+        .content_length()
+        .is_some_and(|len| len > MAX_ANSWER_BYTES)
+    {
+        return Err("the peer's answer is too big for a chapter".to_string());
     }
-
-    pub(crate) fn base(&self) -> &str {
-        &self.base
-    }
-
-    pub(crate) async fn fetch(&self, key: &str) -> PeerAnswer {
-        let timing = match self.get(&format!("timing/{key}"), TIMING_TIMEOUT).await {
-            Ok(Some(bytes)) => bytes,
-            Ok(None) => return PeerAnswer::Miss,
-            Err(err) => return PeerAnswer::Failed(err),
-        };
-        let Ok(timing) = serde_json::from_slice::<ChapterTiming>(&timing) else {
-            return PeerAnswer::Failed("the peer's timing is no timing".to_string());
-        };
-        let bytes = match self.get(&format!("file/{key}.mp3"), FILE_TIMEOUT).await {
-            Ok(Some(bytes)) => bytes,
-            Ok(None) => return PeerAnswer::Miss,
-            Err(err) => return PeerAnswer::Failed(err),
-        };
-        match check_copy(&bytes, &timing) {
-            Ok(()) => PeerAnswer::Hit(bytes, timing),
-            Err(err) => PeerAnswer::Failed(err),
-        }
-    }
-
-    /// `Ok(None)` = 404.
-    async fn get(&self, path: &str, timeout: Duration) -> Result<Option<Vec<u8>>, String> {
-        let url = format!("{}/bible/study/audio/{path}", self.base);
-        let response = self
-            .http
-            .get(url)
-            .timeout(timeout)
-            .send()
-            .await
-            .map_err(|err| err.without_url().to_string())?;
-        if response.status() == reqwest::StatusCode::NOT_FOUND {
-            return Ok(None);
-        }
-        if !response.status().is_success() {
-            return Err(format!("HTTP {}", response.status().as_u16()));
-        }
-        if response
-            .content_length()
-            .is_some_and(|len| len > MAX_ANSWER_BYTES)
-        {
-            return Err("the peer's answer is too big for a chapter".to_string());
-        }
-        let bytes = response
-            .bytes()
-            .await
-            .map_err(|err| err.without_url().to_string())?;
-        Ok(Some(bytes.to_vec()))
-    }
+    let bytes = response.bytes().await;
+    let bytes = bytes.map_err(|err| err.without_url().to_string())?;
+    Ok(Some(bytes.to_vec()))
 }
 
 /// A copy is kept only when its frames last what its timing says, and its
@@ -159,14 +123,5 @@ mod tests {
         assert!(check_copy(&bytes, &timing(1.2, &[(1, 0.0), (2, 5.0)])).is_err());
         assert!(check_copy(&bytes, &timing(1.2, &[])).is_err());
         assert!(check_copy(b"html", &timing(1.2, &[(1, 0.0)])).is_err());
-    }
-
-    #[test]
-    fn no_peer_url_is_no_peer() {
-        assert!(PeerCache::new(" ").is_none());
-        assert_eq!(
-            PeerCache::new("http://snv:80/").unwrap().base(),
-            "http://snv:80"
-        );
     }
 }

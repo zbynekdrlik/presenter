@@ -111,15 +111,6 @@ impl AppState {
         self.bible.stories.config.enabled
     }
 
-    /// The other hall's server (`PRESENTER_SYNC_PEER_URL`).
-    pub(crate) fn sync_peer_url(&self) -> Option<String> {
-        self.bible.stories.config.peer_url.clone()
-    }
-
-    pub(crate) fn study_http(&self) -> &reqwest::Client {
-        &self.bible.stories.http
-    }
-
     /// The stored story of `key` as the sheet reads it; its links are the router's.
     pub(crate) async fn place_story_view<T: DeserializeOwned>(
         &self,
@@ -131,7 +122,7 @@ impl AppState {
 
     fn present_story<T: DeserializeOwned>(&self, row: Option<PlaceStoryRow>) -> Story<T> {
         let Some(row) = row else {
-            let elsewhere = self.bible.stories.config.peer_url.is_some();
+            let elsewhere = self.bible.stories.config.peer.is_some();
             return Story::unwritten(if self.place_stories_enabled() || elsewhere {
                 StoryState::Missing
             } else {
@@ -262,19 +253,13 @@ impl AppState {
         key: &StoryKey,
     ) -> Option<Story<T>> {
         let config = &self.bible.stories.config;
-        let base = config.peer_url.as_deref()?;
+        let peer = config.peer.as_ref()?;
         let PeerStory {
             body,
             model,
             prompt_version,
             ready_at,
-        } = fetch_ready(
-            &self.bible.stories.http,
-            base,
-            &request.peer_path(),
-            config.peer_timeout,
-        )
-        .await?;
+        } = fetch_ready(peer, &request.peer_path(), config.peer_timeout).await?;
         if !copy_fits(key, &body) {
             tracing::warn!(target: "presenter::study::places", key = %key.as_text(), ?prompt_version, "peer story not copied: another shape");
             return None;

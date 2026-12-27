@@ -16,7 +16,7 @@ use crate::state::AppState;
 use crate::study_audio::config::{StudyAudioConfig, ANSWER_WITHIN};
 use crate::study_audio::mp3::silent_frames;
 use crate::study_audio::StudyAudio;
-use presenter_kit::ApiKey;
+use presenter_kit::{ApiKey, Peer};
 
 fn answer(request: &MockRequest) -> ResponseTemplate {
     let body: Value = serde_json::from_slice(&request.body).unwrap_or_default();
@@ -73,7 +73,7 @@ async fn site_with(
         cache_bytes: 1 << 30,
         dir: dir.to_path_buf(),
         api_url: soniox.map_or_else(|| "http://127.0.0.1:9".to_string(), |g| g.uri()),
-        peer_url: None,
+        peer: None,
         answer_within: within.unwrap_or(ANSWER_WITHIN),
     });
     state.set_test_study_audio(audio);
@@ -238,7 +238,7 @@ async fn the_other_site_copies_a_chapter_from_this_router_for_nothing() {
         cache_bytes: 0,
         dir: here_dir.path().to_path_buf(),
         api_url: soniox.uri(),
-        peer_url: Some(peer_url),
+        peer: Peer::at(&peer_url),
         answer_within: ANSWER_WITHIN,
     }));
     let (status, audio) = raw(&state, Method::POST, CHAPTER, Some(matthew_1())).await;

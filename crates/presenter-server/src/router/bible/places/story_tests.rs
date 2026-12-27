@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 
 use axum::http::{Method, StatusCode};
 use presenter_core::bible::place_story::{StoryKey, PROMPT_VERSION};
+use presenter_kit::Peer;
 use serde_json::{json, Value};
 use wiremock::matchers::{body_string_contains, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -175,7 +176,7 @@ pub(in crate::router) async fn state(ai: &MockServer, setup: Setup) -> AppState 
     config.oembed_url = format!("{}/oembed", ai.uri());
     config.wikidata_url = format!("{}/wikidata", ai.uri());
     config.commons_url = format!("{}/commons", ai.uri());
-    config.peer_url = setup.peer;
+    config.peer = setup.peer.as_deref().and_then(Peer::at);
     config.peer_timeout = setup.peer_timeout;
     state.set_test_place_stories(PlaceStories::new(config));
     state

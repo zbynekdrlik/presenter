@@ -1,15 +1,15 @@
 //! What a person is told when the AI gave no answer. The real cause is in the
 //! log (`presenter::ai`).
 
-use presenter_ai::AiError;
+use crate::AiError;
 
 /// Trying again cannot help (#1133).
-pub(crate) const OUT_OF_CREDIT: &str =
+pub const OUT_OF_CREDIT: &str =
     "Na účte AI došiel kredit. Nové texty sa vytvoria až po jeho dobití, uložené fungujú ďalej.";
 
 /// The operator, when a turn of the chat fails. A conversation that is too
 /// long has its own advice in the error (#665).
-pub(crate) fn to_operator(err: &anyhow::Error) -> String {
+pub fn to_operator(err: &anyhow::Error) -> String {
     match err.downcast_ref::<AiError>() {
         Some(AiError::OutOfCredit(_)) => OUT_OF_CREDIT.to_string(),
         Some(err) => err.to_string(),
@@ -17,15 +17,15 @@ pub(crate) fn to_operator(err: &anyhow::Error) -> String {
     }
 }
 
-/// The reader of a page that asked one question.
-pub(crate) struct Words {
-    pub(crate) failed: &'static str,
+/// What the reader of a page that asked one question is told.
+pub struct Words {
+    pub failed: &'static str,
     /// The AI answered, and the answer cannot be used.
-    pub(crate) unusable: &'static str,
+    pub unusable: &'static str,
 }
 
 impl Words {
-    pub(crate) fn told(&self, err: &AiError) -> &'static str {
+    pub fn told(&self, err: &AiError) -> &'static str {
         match err {
             AiError::OutOfCredit(_) => OUT_OF_CREDIT,
             AiError::Unusable(_) => self.unusable,
@@ -37,7 +37,7 @@ impl Words {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use presenter_ai::Refusal;
+    use crate::Refusal;
 
     fn empty_account() -> AiError {
         AiError::OutOfCredit(Refusal {

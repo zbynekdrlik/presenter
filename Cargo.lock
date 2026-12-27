@@ -2966,8 +2966,11 @@ dependencies = [
 name = "presenter-kit"
 version = "1.4.4"
 dependencies = [
+ "reqwest",
+ "serde",
  "tokio",
  "tracing",
+ "wiremock",
 ]
 
 [[package]]

@@ -12,8 +12,11 @@ default = []
 test-helpers = []
 
 [dependencies]
+reqwest.workspace = true
+serde.workspace = true
 tokio.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["test-util"] }
+wiremock = "0.6"

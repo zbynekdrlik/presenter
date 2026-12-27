@@ -10,8 +10,8 @@ use presenter_core::bible::place_story::{
 
 use super::article::english_references;
 use super::PlaceStories;
-use crate::ai::told::Words;
 use crate::state::study_people;
+use presenter_ai::told::Words;
 
 const WORDS: Words = Words {
     failed: "AI text o osobe zlyhal — skús znova.",

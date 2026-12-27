@@ -15,7 +15,7 @@ use crate::study_audio::config::StudyAudioConfig;
 use crate::talk_summary::TalkConfig;
 use crate::turn::TurnKey;
 use anyhow::Context;
-use presenter_kit::{ApiKey, Env};
+use presenter_kit::{ApiKey, Env, Peer};
 use presenter_listen::{Given, ListenConfig};
 use presenter_scripture::NltConfig;
 use std::path::PathBuf;
@@ -94,7 +94,7 @@ impl ServerConfig {
             android_stage: AndroidStageConfig::read(env),
             playback: PlaybackConfig::read(env),
             stream_assets_dir: stream_assets::dir(env, &shared),
-            ai: AiConfig::read(env),
+            ai: AiConfig::read(env, &shared),
             shared,
         })
     }
@@ -129,6 +129,11 @@ impl Shared {
             guest_host: env.text(GUEST_HOST_VAR).map(|host| bare_host(&host)),
             soniox_key: env.text("PRESENTER_LISTEN_SONIOX_API_KEY").map(ApiKey),
         }
+    }
+
+    /// The other hall's server.
+    pub(crate) fn peer(&self) -> Option<Peer> {
+        self.sync_peer_url.as_deref().and_then(Peer::at)
     }
 
     fn for_listening(&self) -> Given {

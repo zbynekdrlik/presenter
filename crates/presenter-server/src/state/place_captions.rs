@@ -15,7 +15,6 @@ use presenter_core::bible::things::ThingRecord;
 
 use super::AppState;
 use crate::place_story::captions::translate_texts;
-use crate::place_story::peer::fetch_json;
 use crate::place_story::StoryRefusal;
 
 /// A text the AI left without an answer is asked about again after this long:
@@ -145,7 +144,7 @@ impl AppState {
 
     fn present_captions(&self, known: Known) -> CaptionTexts {
         let config = &self.bible.stories.config;
-        let may_come = config.enabled || config.peer_url.is_some();
+        let may_come = config.enabled || config.peer.is_some();
         CaptionTexts {
             running: known.running,
             missing: !known.running && may_come && !known.unknown.is_empty(),
@@ -206,12 +205,11 @@ impl AppState {
     /// Keep the sync peer's translations of `unknown`; whether there were any.
     async fn copy_captions(&self, subject: CaptionSubject, unknown: &[String]) -> bool {
         let config = &self.bible.stories.config;
-        let Some(base) = config.peer_url.as_deref() else {
+        let Some(peer) = &config.peer else {
             return false;
         };
         let path = subject.peer_path();
-        let http = &self.bible.stories.http;
-        let theirs = fetch_json::<CaptionTexts>(http, base, &path, config.peer_timeout).await;
+        let theirs = peer.ask::<CaptionTexts>(&path, config.peer_timeout).await;
         let copied: BTreeMap<String, String> = theirs
             .map(|view| view.texts)
             .unwrap_or_default()

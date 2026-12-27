@@ -117,6 +117,7 @@ pub(crate) mod video_source_status;
 pub use startup_mode::StartupMode;
 
 use crate::access::AccessIdentity;
+use crate::ai::service::AiService;
 use crate::{
     ableset::AbleSetBridge,
     android_stage::AndroidStageRegistry,
@@ -196,7 +197,7 @@ pub struct AppState {
     /// The AI chat's conversations, one per browser (#1076), each with its
     /// own #665 idle clear. `Arc` so every `AppState` clone shares them.
     ai_conversations: Arc<crate::ai::conversations::AiConversations>,
-    ai: crate::ai::service::AiService,
+    ai: Arc<AiService>,
     ndi_manager: Option<ndi_control::NdiManagerHandle>,
     api_stage: Arc<RwLock<presenter_api::stage::Texts>>,
     pub local_public_ip: Arc<Option<String>>,
@@ -287,7 +288,8 @@ impl AppState {
                 "NDI SDK not found — NDI features disabled"
             );
         }
-        let ai = crate::ai::service::AiService::new(repository.clone());
+        let provider = config.ai.provider.clone();
+        let ai = Arc::new(AiService::new(repository.clone(), provider));
         let scripture = Scripture::new(repository.clone(), config.nlt.clone());
         let state = Self {
             repository,
@@ -633,6 +635,8 @@ impl AppState {
 
     #[cfg(test)]
     pub(crate) fn set_test_ai_config(&mut self, config: crate::ai::config::AiConfig) {
+        let provider = config.provider.clone();
+        self.ai = Arc::new(AiService::new(self.repository.clone(), provider));
         self.ai_config = Arc::new(config);
     }
 
@@ -641,7 +645,7 @@ impl AppState {
         &self.ai_conversations
     }
 
-    pub(crate) fn ai_service(&self) -> &crate::ai::service::AiService {
+    pub(crate) fn ai_service(&self) -> &AiService {
         &self.ai
     }
 

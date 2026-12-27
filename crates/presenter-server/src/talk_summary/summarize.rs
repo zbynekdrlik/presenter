@@ -8,7 +8,7 @@ use presenter_core::talk_summary::{
     PARAGRAPH_SECONDS, SYSTEM_PROMPT,
 };
 
-use crate::ai::told::Words;
+use presenter_ai::told::Words;
 
 const WORDS: Words = Words {
     failed: "AI zhrnutie zlyhalo — skús znova.",

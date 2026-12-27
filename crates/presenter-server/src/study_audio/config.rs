@@ -25,7 +25,7 @@ use std::time::Duration;
 
 use crate::config::Shared;
 use crate::state::stream_assets::dir_next_to_db;
-use presenter_kit::{ApiKey, Env};
+use presenter_kit::{ApiKey, Env, Peer};
 
 pub(crate) const DEFAULT_API_URL: &str = "https://tts-rt.soniox.com";
 pub(crate) const DEFAULT_MODEL: &str = "tts-rt-v2";
@@ -82,8 +82,8 @@ pub(crate) struct StudyAudioConfig {
     pub(crate) cache_bytes: u64,
     pub(crate) dir: PathBuf,
     pub(crate) api_url: String,
-    /// The sync peer's base URL (`PRESENTER_SYNC_PEER_URL`).
-    pub(crate) peer_url: Option<String>,
+    /// The other site (`PRESENTER_SYNC_PEER_URL`), asked before a synthesis.
+    pub(crate) peer: Option<Peer>,
     pub(crate) answer_within: Duration,
 }
 
@@ -116,7 +116,7 @@ impl StudyAudioConfig {
                 .text_or("PRESENTER_STUDY_TTS_URL", DEFAULT_API_URL)
                 .trim_end_matches('/')
                 .to_string(),
-            peer_url: shared.sync_peer_url.clone(),
+            peer: shared.peer(),
             answer_within: env
                 .millis("PRESENTER_STUDY_TTS_ANSWER_WITHIN_MS")
                 .unwrap_or(ANSWER_WITHIN),
@@ -157,7 +157,7 @@ mod tests {
         assert_eq!(config.model, "tts-rt-v2");
         assert_eq!(config.monthly_chars, 1_000_000);
         assert_eq!(config.cache_bytes, 0, "no cap: paid recordings stay");
-        assert_eq!(config.peer_url, None);
+        assert!(config.peer.is_none());
         assert_eq!(config.dir, PathBuf::from("/opt/presenter/study-audio"));
         assert_eq!(config.api_url, DEFAULT_API_URL);
         assert_eq!(config.answer_within, Duration::from_secs(20));
@@ -190,7 +190,7 @@ mod tests {
         assert_eq!(config.api_url, "http://127.0.0.1:5");
         assert_eq!(config.voices.len(), 1);
         assert_eq!(config.answer_within, Duration::ZERO);
-        assert_eq!(config.peer_url.as_deref(), Some("http://pp.lan"));
+        assert_eq!(config.peer.unwrap().base(), "http://pp.lan");
     }
 
     #[test]

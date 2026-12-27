@@ -12,7 +12,7 @@ use super::cache::Usage;
 use super::config::{StudyAudioConfig, ANSWER_WITHIN};
 use super::mp3::silent_frames;
 use super::*;
-use presenter_kit::ApiKey;
+use presenter_kit::{ApiKey, Peer};
 
 const VOICE: &str = "Adrian";
 
@@ -30,7 +30,7 @@ fn config(dir: &Path, url: &str, key: Option<ApiKey>, cap: u64) -> StudyAudioCon
         cache_bytes: 1 << 30,
         dir: dir.to_path_buf(),
         api_url: url.to_string(),
-        peer_url: None,
+        peer: None,
         answer_within: ANSWER_WITHIN,
     }
 }
@@ -380,7 +380,7 @@ async fn a_chapter_the_peer_holds_is_copied_and_never_paid() {
         .await;
     let dir = tempfile::tempdir().unwrap();
     let mut here_config = config(dir.path(), &soniox.uri(), key_credential(), 1_000);
-    here_config.peer_url = Some(peer.uri());
+    here_config.peer = Peer::at(&peer.uri());
     let here = StudyAudio::shared(here_config);
     let copied = here.chapter(source.clone(), None).await.unwrap();
     assert_eq!(copied.key, made.key, "both sites name the chapter alike");
@@ -405,7 +405,7 @@ async fn a_chapter_the_peer_lacks_is_synthesised_once() {
         .await;
     let dir = tempfile::tempdir().unwrap();
     let mut with_peer = config(dir.path(), &soniox.uri(), key_credential(), 1_000);
-    with_peer.peer_url = Some(peer.uri());
+    with_peer.peer = Peer::at(&peer.uri());
     let audio = StudyAudio::shared(with_peer);
     let source = chapter(&[(1, "abc"), (2, "def")]);
     assert!(!audio.chapter(source.clone(), None).await.unwrap().cached);
@@ -431,7 +431,7 @@ async fn an_unreachable_or_broken_peer_falls_back_to_synthesis() {
         .await;
     let dir = tempfile::tempdir().unwrap();
     let mut dead = config(dir.path(), &soniox.uri(), key_credential(), 1_000);
-    dead.peer_url = Some("http://127.0.0.1:9".to_string());
+    dead.peer = Peer::at("http://127.0.0.1:9");
     let audio = StudyAudio::shared(dead);
     audio.chapter(chapter(&[(1, "abc")]), None).await.unwrap();
     assert_eq!(soniox_calls(&soniox).await, 1);
@@ -451,7 +451,7 @@ async fn an_unreachable_or_broken_peer_falls_back_to_synthesis() {
     let peer = peer_with(Some((key, lying, silent_frames(3)))).await;
     let other = tempfile::tempdir().unwrap();
     let mut broken = config(other.path(), &soniox.uri(), key_credential(), 1_000);
-    broken.peer_url = Some(peer.uri());
+    broken.peer = Peer::at(&peer.uri());
     let audio = StudyAudio::shared(broken);
     let made = audio.chapter(source, None).await.unwrap();
     assert!((made.timing.duration - 3.0 * 0.024).abs() < 1e-9);

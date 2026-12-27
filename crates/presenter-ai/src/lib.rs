@@ -12,6 +12,7 @@ mod redact;
 mod status;
 #[cfg(test)]
 mod tests;
+pub mod told;
 
 pub use ask::{Answer, Cited, Question, WebSearch};
 pub use call::{
@@ -24,6 +25,8 @@ pub use record::{CallRecord, Paid, SpendBook};
 pub use status::Status;
 
 use std::sync::Arc;
+
+use async_trait::async_trait;
 
 /// The provider as it is set up now, and where its calls are remembered.
 #[derive(Clone)]
@@ -50,5 +53,22 @@ impl Ai {
 
     pub fn model(&self) -> &str {
         &self.provider.model
+    }
+}
+
+/// The AI as it is set up at this moment. The owner changes the setting while
+/// the server runs, so what asks now and then holds this and never an [`Ai`].
+// See `SpendBook`.
+#[allow(clippy::double_must_use)]
+#[async_trait]
+pub trait AiInUse: Send + Sync {
+    async fn now(&self) -> anyhow::Result<Ai>;
+}
+
+/// One that nobody changes.
+#[async_trait]
+impl AiInUse for Ai {
+    async fn now(&self) -> anyhow::Result<Ai> {
+        Ok(self.clone())
     }
 }

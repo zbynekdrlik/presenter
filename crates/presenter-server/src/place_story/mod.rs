@@ -29,7 +29,7 @@ use std::time::Duration;
 use crate::config::Shared;
 use crate::jobs::JobBoard;
 use presenter_ai::{Limits, Question, WebSearch};
-use presenter_kit::Env;
+use presenter_kit::{Env, Peer};
 use serde_json::Value;
 
 /// Paid AI calls per local day unless `PRESENTER_STUDY_PLACES_DAILY_MAX` says
@@ -44,7 +44,7 @@ pub(crate) const OFF: &str = "AI tu nie je zapnutá — zobrazujem len mapu, fot
 pub(crate) const CUT_OFF: &str = "Prerušil ho reštart servera.";
 
 /// The stories' settings.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub(crate) struct PlaceStoryConfig {
     pub(crate) enabled: bool,
     pub(crate) daily_max: u32,
@@ -59,7 +59,7 @@ pub(crate) struct PlaceStoryConfig {
     pub(crate) wikidata_url: String,
     pub(crate) commons_url: String,
     /// The other site (`PRESENTER_SYNC_PEER_URL`), asked before a paid call.
-    pub(crate) peer_url: Option<String>,
+    pub(crate) peer: Option<Peer>,
     /// How long the sync peer may take to answer.
     pub(crate) peer_timeout: Duration,
 }
@@ -87,7 +87,7 @@ impl PlaceStoryConfig {
                 "PRESENTER_STUDY_PLACES_COMMONS_URL",
                 "https://commons.wikimedia.org/w/api.php",
             ),
-            peer_url: shared.sync_peer_url.clone(),
+            peer: shared.peer(),
             peer_timeout: Duration::from_secs(5),
         };
         tracing::info!(

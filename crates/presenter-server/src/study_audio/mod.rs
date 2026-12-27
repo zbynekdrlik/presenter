@@ -126,8 +126,6 @@ pub(crate) struct StudyAudio {
     config: StudyAudioConfig,
     client: Option<TtsClient>,
     cache: AudioCache,
-    /// The sync peer's cache, asked before any synthesis.
-    peer: Option<peer::PeerCache>,
     /// The syntheses (#1067), one at a time, by recording key.
     jobs: JobBoard,
     failed: std::sync::Mutex<HashMap<String, (StudyAudioError, Instant)>>,
@@ -158,12 +156,10 @@ impl StudyAudio {
             );
         }
         let cache = AudioCache::new(config.dir.clone(), config.cache_bytes);
-        let peer = config.peer_url.as_deref().and_then(peer::PeerCache::new);
         Self {
             config,
             client,
             cache,
-            peer,
             jobs: JobBoard::new(1),
             failed: std::sync::Mutex::default(),
         }
@@ -345,9 +341,9 @@ impl StudyAudio {
     /// The sync peer's copy of this recording, stored here; `None` = synthesise
     /// (the peer has none, is unreachable or sent a broken copy — logged).
     async fn copy_from_peer(&self, source: &ChapterSource, key: &str) -> Option<ChapterAudio> {
-        let peer = self.peer.as_ref()?;
+        let peer = self.config.peer.as_ref()?;
         let started = Instant::now();
-        let answer = peer.fetch(key).await;
+        let answer = peer::fetch(peer, key).await;
         let ms = started.elapsed().as_millis() as u64;
         let (bytes, timing) = match answer {
             peer::PeerAnswer::Hit(bytes, timing) => (bytes, timing),

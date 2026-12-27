@@ -9,7 +9,7 @@ use presenter_core::bible::places::PlaceRecord;
 
 use super::article::{cited_sources, references};
 use super::PlaceStories;
-use crate::ai::told::Words;
+use presenter_ai::told::Words;
 
 const WORDS: Words = Words {
     failed: "AI na otázku neodpovedala — skús znova.",

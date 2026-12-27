@@ -7,7 +7,6 @@ pub mod config;
 pub(crate) mod context_budget;
 pub(crate) mod conversations;
 pub(crate) mod service;
-pub(crate) mod told;
 pub(crate) mod tool_defs;
 pub mod tools;
 
