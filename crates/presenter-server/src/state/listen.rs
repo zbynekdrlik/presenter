@@ -41,10 +41,11 @@ impl AppState {
             enabled_for: enabled.then(|| self.listen.today()),
         };
         let _save = self.listen.save_guard().await;
+        let by = SettingsAuditSource::HttpSetter;
+        let apply = || self.listen.apply_recorder(setting.enabled_for);
         self.repository
-            .change_setting(&RECORDER, &setting, SettingsAuditSource::HttpSetter, actor)
+            .change_setting(&RECORDER, &setting, by, actor, apply)
             .await?;
-        self.listen.apply_recorder(setting.enabled_for);
         match setting.enabled_for {
             Some(day) => tracing::info!(
                 target: RECORDER_TARGET,
@@ -88,7 +89,7 @@ impl AppState {
         let by = SettingsAuditSource::StartupDefault;
         let stored = self
             .repository
-            .change_setting(&RECORDER, &cleared, by, "system")
+            .change_setting(&RECORDER, &cleared, by, "system", || ())
             .await;
         if let Err(err) = stored {
             tracing::warn!(
@@ -299,6 +300,22 @@ mod tests {
             clock: Arc::new(move || now),
             first_pass_delay: Duration::ZERO,
         }
+    }
+
+    /// A phone that goes away drops its request wherever it waits.
+    #[tokio::test]
+    async fn a_stored_switch_is_in_force_though_its_request_was_dropped() {
+        let state = AppState::in_memory().await.unwrap();
+        let stored =
+            async { while state.listen_recorder().await.unwrap().enabled_for.is_none() {} };
+        tokio::select! {
+            biased;
+            _ = state.set_listen_recorder(true, "phone") => {
+                panic!("the audit row waits for the database's one connection")
+            }
+            () = stored => {}
+        }
+        assert!(state.listen_status().recorder.enabled);
     }
 
     #[tokio::test]

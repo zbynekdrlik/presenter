@@ -65,10 +65,11 @@ impl AppState {
         validate_transcription(&setting)?;
         let save = self.listen.save_guard().await;
         let by = SettingsAuditSource::HttpSetter;
-        self.repository
-            .change_setting(&TRANSCRIPTION, &setting, by, actor)
+        let apply = || self.listen.transcription().set_setting(setting.clone());
+        let generation = self
+            .repository
+            .change_setting(&TRANSCRIPTION, &setting, by, actor, apply)
             .await?;
-        let generation = self.listen.transcription().set_setting(setting.clone());
         tracing::info!(
             target: ASR_TARGET,
             enabled = setting.enabled,
@@ -98,10 +99,12 @@ impl AppState {
             mode,
             transcription.cap_reached(today),
         );
-        self.repository
-            .change_setting(&SESSION, &row, SettingsAuditSource::HttpSetter, actor)
+        let by = SettingsAuditSource::HttpSetter;
+        let apply = || transcription.set_override(row.clone());
+        let generation = self
+            .repository
+            .change_setting(&SESSION, &row, by, actor, apply)
             .await?;
-        let generation = transcription.set_override(row.clone());
         tracing::info!(
             target: ASR_TARGET,
             mode = ?mode,

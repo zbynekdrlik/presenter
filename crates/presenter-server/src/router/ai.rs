@@ -260,7 +260,8 @@ pub(super) async fn update_settings(
     let by = SettingsAuditSource::HttpSetter;
     state
         .repository()
-        .change_setting(&AI_SETTINGS, &settings, by, &actor)
+        // The chat reads the stored settings each time.
+        .change_setting(&AI_SETTINGS, &settings, by, &actor, || ())
         .await?;
     Ok(())
 }
