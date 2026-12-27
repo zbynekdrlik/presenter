@@ -4,10 +4,14 @@
 
 use std::time::Duration;
 
+use presenter_api::library::libraries::Name;
+use presenter_api::library::slides::{EditSlide, SlideTexts};
+use presenter_api::library::songs::RenameSong;
 use presenter_core::AbleSetSettingsDraft;
 use presenter_persistence::SettingsAuditSource;
 
 use super::AppState;
+use crate::router::asked::asked;
 
 /// #601 end-to-end: a genuine title disagreement between the live setlist and
 /// the library is in the status.
@@ -86,6 +90,51 @@ async fn disabled_resolution_still_records_attempt_in_ring_buffer() {
         "a disabled-path resolution attempt must still be recorded, not silently dropped"
     );
     assert!(!snapshot.recent_attempts[0].found);
+}
+
+/// #1142: a word corrected during the service must not make the next note wait
+/// for all the libraries; a new name must be found at once.
+#[tokio::test]
+async fn the_songs_are_read_again_for_a_new_name_and_not_for_a_new_word() {
+    let state = AppState::in_memory().await.unwrap();
+    let library = state.create_library("Hymnal").await.unwrap();
+    let (_, _, song, _) = state
+        .create_presentation(library.id, "001 Amazing Grace", None)
+        .await
+        .unwrap();
+    let draft = AbleSetSettingsDraft {
+        enabled: true,
+        host: "ableset.invalid".to_string(),
+        osc_port: 39051,
+        http_port: 80,
+        library_name: "Hymnal".to_string(),
+        song_prefix_length: 3,
+    };
+    state
+        .update_ableset_settings(draft, SettingsAuditSource::HttpSetter, "test")
+        .await
+        .unwrap();
+    let song_of = async |number: &str| state.resolve_ableset_presentation(number).await.unwrap();
+    let read_at = async || state.ableset_status_snapshot().await.cache_last_updated;
+    assert_eq!(song_of("001").await, Some(song.id));
+    let first_read = read_at().await;
+
+    let texts = SlideTexts {
+        main: "opravené".to_string(),
+        ..SlideTexts::default()
+    };
+    let slide = (song.id, song.slides[0].id);
+    asked(&state, EditSlide, slide, texts).await.unwrap();
+    assert_eq!(song_of("001").await, Some(song.id));
+    assert_eq!(read_at().await, first_read, "read again for one word");
+
+    let name = Name {
+        name: "002 Amazing Grace".to_string(),
+    };
+    asked(&state, RenameSong, song.id, name).await.unwrap();
+    assert_eq!(song_of("002").await, Some(song.id));
+    assert_eq!(song_of("001").await, None);
+    assert_ne!(read_at().await, first_read);
 }
 
 /// #655 F7/F10: races many concurrent resolves (each capable of triggering

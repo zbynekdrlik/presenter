@@ -17,6 +17,33 @@ async fn add_slide_rejects_missing_required_main() {
     );
 }
 
+/// #1142: the text went into the song's last slide and its words were lost.
+#[tokio::test]
+async fn a_slide_added_at_a_place_leaves_the_others_as_they_were() {
+    let state = AppState::in_memory().await.unwrap();
+    let do_it = async |tool: &str, args: Value| {
+        let (answer, _) = execute_tool(tool, &args.to_string(), &state, 320)
+            .await
+            .unwrap();
+        serde_json::from_str::<Value>(&answer).unwrap()
+    };
+    let library = do_it("create_library", json!({"name": "Chvály"})).await;
+    let slides = json!([{"main": "prvý"}, {"main": "posledný"}]);
+    let song = json!({"library_id": library["id"], "name": "Pieseň", "slides": slides});
+    let song = do_it("create_presentation", song).await["id"].clone();
+
+    let added = json!({"presentation_id": song, "main": "nový", "stage": "potichu", "position": 1});
+    assert_eq!(do_it("add_slide", added).await["slide_count"], 3);
+    let added = json!({"presentation_id": song, "main": "koniec"});
+    assert_eq!(do_it("add_slide", added).await["slide_count"], 4);
+
+    let song = do_it("get_presentation", json!({"presentation_id": song})).await;
+    let slides = song["slides"].as_array().unwrap();
+    let texts: Vec<_> = slides.iter().map(|slide| &slide["main"]).collect();
+    assert_eq!(texts, ["prvý", "nový", "posledný", "koniec"]);
+    assert_eq!(slides[1]["stage"], "potichu");
+}
+
 #[tokio::test]
 async fn get_bible_passage_rejects_missing_required_chapter() {
     let state = AppState::in_memory().await.unwrap();

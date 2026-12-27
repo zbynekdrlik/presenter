@@ -10,6 +10,7 @@ use presenter_api::library::slides::{
 use presenter_api::Endpoint;
 use presenter_core::{PresentationId, SlideId};
 
+use crate::live::LiveEvent;
 use crate::router::asked::asked;
 use crate::state::AppState;
 
@@ -72,6 +73,32 @@ async fn an_edit_is_answered_with_what_is_stored() {
         let group = slide.content.group.as_ref();
         assert_eq!(group.map(|group| group.name()), Some("API Group"));
     }
+}
+
+/// #1142: the page is closed right after the edit was sent. What was stored
+/// without the rest stayed old on the stage until the next slide.
+#[tokio::test]
+async fn an_edit_is_stored_and_told_also_when_the_page_leaves_at_once() {
+    let state = AppState::in_memory().await.unwrap();
+    let (song, [first, _]) = seed(&state).await;
+    let mut events = state.live_hub().subscribe();
+    let request = asked(&state, EditSlide, (song, first), texts());
+    tokio::select! {
+        biased;
+        _ = request => panic!("answered before the page left"),
+        () = std::future::ready(()) => {}
+    }
+    let told = async {
+        loop {
+            if let Ok(LiveEvent::BibleSlidesChanged { presentation_id }) = events.recv().await {
+                return presentation_id;
+            }
+        }
+    };
+    let told = tokio::time::timeout(std::time::Duration::from_secs(5), told).await;
+    assert_eq!(told, Ok(song.to_string()));
+    let (_, _, song) = state.presentation_detail(song).await.unwrap().unwrap();
+    assert_eq!(song.slides[0].content.main.value(), "x");
 }
 
 #[tokio::test]
