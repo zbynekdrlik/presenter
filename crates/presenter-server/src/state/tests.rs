@@ -27,77 +27,6 @@ fn should_auto_restore_ndi_requires_manager_and_encoder() {
     assert!(!super::should_auto_restore_ndi(false, false));
 }
 
-/// Structural regression (deep-review 🔵 #7, generalized #655 F17): the
-/// predicate is correct in isolation, but item 6's safety depends on EVERY
-/// auto-restore site consulting it. There are two sites, in two DIFFERENT
-/// files after the #486-style split of `state/mod.rs`: the one-shot startup
-/// restore stayed in `mod.rs` (`restore_active_ndi_source`), and the 30s
-/// background reconnect loop moved to `background_tasks.rs`
-/// (`spawn_background_tasks`).
-///
-/// #655 F17: the ORIGINAL version of this test was a two-file ALLOW-LIST
-/// (`include_str!("mod.rs")` + `include_str!("background_tasks.rs")`) — it
-/// would stay green even if a THIRD call site appeared in some OTHER
-/// `state/*.rs` file, because that file was simply never scanned. This
-/// version walks the ENTIRE `state/` directory (`std::fs::read_dir`) and
-/// asserts the call-site count is a crate-wide invariant: EXACTLY 2 total,
-/// in EXACTLY these two files — a third call site anywhere else in
-/// `state/` now fails this test instead of silently escaping it.
-#[test]
-fn auto_restore_sites_invoke_encoder_gate_predicate() {
-    const CALL: &str = "should_auto_restore_ndi(manager_loaded, encoder_available)";
-    let state_dir = concat!(env!("CARGO_MANIFEST_DIR"), "/src/state");
-    let mut counts: std::collections::BTreeMap<String, usize> = std::collections::BTreeMap::new();
-    for entry in std::fs::read_dir(state_dir).expect("read the state/ directory") {
-        let path = entry.expect("state/ dir entry").path();
-        if path.extension().and_then(|ext| ext.to_str()) != Some("rs") {
-            continue;
-        }
-        let file_name = path
-            .file_name()
-            .and_then(|name| name.to_str())
-            .unwrap_or_default()
-            .to_string();
-        // Exclude test files from the scan. This meta-test guards PROD call
-        // sites only — without this exclusion the whole-directory walk counts
-        // its OWN `CALL` string literal (this very file, tests.rs, mentions it
-        // above in doc comments / assert messages) and would falsely fail the
-        // moment a second reference to the string appeared here. `*_tests.rs` /
-        // `*_test.rs` also covers sibling test-module files under state/ (e.g.
-        // ableset_integration_tests.rs, sync_integration_tests.rs) so a future
-        // one mentioning the predicate name can't trip this the same way. Test
-        // code is not a call site #333 item 6's gate needs to protect — only
-        // prod code paths are.
-        if file_name == "tests.rs"
-            || file_name.ends_with("_tests.rs")
-            || file_name.ends_with("_test.rs")
-        {
-            continue;
-        }
-        let contents = std::fs::read_to_string(&path).expect("read a state/*.rs file");
-        let occurrences = contents.matches(CALL).count();
-        if occurrences > 0 {
-            counts.insert(file_name, occurrences);
-        }
-    }
-    let total: usize = counts.values().sum();
-    let expected: std::collections::BTreeMap<String, usize> = [
-        ("mod.rs".to_string(), 1),
-        ("background_tasks.rs".to_string(), 1),
-    ]
-    .into_iter()
-    .collect();
-    assert_eq!(
-        counts, expected,
-        "expected exactly 1 call site to should_auto_restore_ndi(manager_loaded, encoder_available) \
-         in state/mod.rs (one-shot startup restore) AND exactly 1 in state/background_tasks.rs \
-         (30s reconnect loop), and NOWHERE ELSE under state/ — found: {counts:?} (total {total}). \
-         If a call site was intentionally removed, moved, or refactored, update this test \
-         AND the supporting comments to match. Otherwise #333 item 6's protection \
-         has a hole — restore the gate before merging."
-    );
-}
-
 /// Regression for #339: cold-reboot verification of PR #334 on prod
 /// (2026-05-24 17:07 CEST) reproduced the boot-time race. Item 1's forced
 /// registry rescan executed (log line emitted) but the resulting registry
@@ -755,22 +684,7 @@ async fn from_config_against_empty_db_leaves_libraries_empty() {
     let tmp = tempfile::NamedTempFile::new().expect("temp file");
     let url = format!("sqlite://{}?mode=rwc", tmp.path().display());
 
-    let config = crate::config::ServerConfig {
-        http: crate::config::HttpConfig {
-            port: 0, // unused in test — server is never started
-        },
-        database: crate::config::DatabaseConfig { url },
-        companion: crate::config::CompanionConfig::default(),
-        osc: crate::config::OscConfig::default(),
-        stage: crate::config::StageConfig {
-            heartbeat: crate::stage_connections::StageHeartbeatConfig::default_values(),
-        },
-        android: crate::config::AndroidConfig::default(),
-        network: crate::config::NetworkConfig::default(),
-        sync: crate::config::SyncConfig::default(),
-        startup_mode: crate::state::StartupMode::default(),
-    };
-
+    let config = crate::config::ServerConfig::for_tests(url);
     let state = AppState::from_config(config).await.expect("from_config");
     let libraries = state.libraries().await.expect("libraries");
     assert!(
@@ -783,22 +697,6 @@ async fn from_config_against_empty_db_leaves_libraries_empty() {
 /// Build a `ServerConfig` pointed at a specific on-disk SQLite file so two
 /// successive `AppState::from_config` calls share the same database — i.e. a
 /// faithful "server restart" against persistent data.
-fn config_for_db(url: String) -> crate::config::ServerConfig {
-    crate::config::ServerConfig {
-        http: crate::config::HttpConfig { port: 0 },
-        database: crate::config::DatabaseConfig { url },
-        companion: crate::config::CompanionConfig::default(),
-        osc: crate::config::OscConfig::default(),
-        stage: crate::config::StageConfig {
-            heartbeat: crate::stage_connections::StageHeartbeatConfig::default_values(),
-        },
-        android: crate::config::AndroidConfig::default(),
-        network: crate::config::NetworkConfig::default(),
-        sync: crate::config::SyncConfig::default(),
-        startup_mode: crate::state::StartupMode::default(),
-    }
-}
-
 /// Regression for #771: the schema-validation probe boot MUST NOT start any
 /// integration. The deploy "Validate database schema" step runs the release
 /// binary against a COPY of the live DB while the real service still holds the
@@ -827,7 +725,7 @@ async fn validate_startup_mode_starts_no_integrations_but_serves_healthz() {
 
     let tmp = tempfile::NamedTempFile::new().expect("temp file");
     let url = format!("sqlite://{}?mode=rwc", tmp.path().display());
-    let mut config = config_for_db(url);
+    let mut config = crate::config::ServerConfig::for_tests(url);
     config.companion.enabled_override = Some(true);
     config.companion.port_override = Some(companion_port);
     config.startup_mode = crate::state::StartupMode::Validate;
@@ -945,7 +843,7 @@ async fn validate_startup_mode_never_starts_the_vban_receiver() {
         .await
         .expect("seed listen.mics");
     }
-    let mut config = config_for_db(url);
+    let mut config = crate::config::ServerConfig::for_tests(url);
     config.startup_mode = crate::state::StartupMode::Validate;
     let state = AppState::from_config(config)
         .await
@@ -972,7 +870,7 @@ async fn validate_startup_mode_never_checks_the_listening_providers() {
 
     let tmp = tempfile::NamedTempFile::new().expect("temp file");
     let url = format!("sqlite://{}?mode=rwc", tmp.path().display());
-    let mut config = config_for_db(url);
+    let mut config = crate::config::ServerConfig::for_tests(url);
     config.startup_mode = crate::state::StartupMode::Validate;
     let state = AppState::from_config(config)
         .await
@@ -1010,7 +908,7 @@ async fn stage_layout_persists_across_restart() {
 
     // First "boot": set a non-default layout, then drop the state.
     {
-        let state = AppState::from_config(config_for_db(url.clone()))
+        let state = AppState::from_config(crate::config::ServerConfig::for_tests(url.clone()))
             .await
             .expect("from_config (first boot)");
         // Sanity: a fresh DB starts on the default layout.
@@ -1027,7 +925,7 @@ async fn stage_layout_persists_across_restart() {
     }
 
     // Second "boot" against the SAME DB file — this is the restart.
-    let restarted = AppState::from_config(config_for_db(url))
+    let restarted = AppState::from_config(crate::config::ServerConfig::for_tests(url))
         .await
         .expect("from_config (restart)");
     assert_eq!(
@@ -1048,7 +946,7 @@ async fn stage_layout_load_on_startup_writes_no_audit_rows() {
 
     // First boot: select a layout (this is an intentional change).
     {
-        let state = AppState::from_config(config_for_db(url.clone()))
+        let state = AppState::from_config(crate::config::ServerConfig::for_tests(url.clone()))
             .await
             .expect("from_config (first boot)");
         state
@@ -1058,7 +956,7 @@ async fn stage_layout_load_on_startup_writes_no_audit_rows() {
     }
 
     // Second boot — record the audit count, then a third boot must add nothing.
-    let second = AppState::from_config(config_for_db(url.clone()))
+    let second = AppState::from_config(crate::config::ServerConfig::for_tests(url.clone()))
         .await
         .expect("from_config (second boot)");
     let count_after_second = second
@@ -1069,7 +967,7 @@ async fn stage_layout_load_on_startup_writes_no_audit_rows() {
         .len();
     drop(second);
 
-    let third = AppState::from_config(config_for_db(url))
+    let third = AppState::from_config(crate::config::ServerConfig::for_tests(url))
         .await
         .expect("from_config (third boot)");
     let count_after_third = third

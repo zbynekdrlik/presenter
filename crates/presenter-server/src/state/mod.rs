@@ -261,15 +261,10 @@ pub struct AppState {
     startup_mode: StartupMode,
 }
 
-/// Gate predicate for the startup NDI auto-restore branch.
-///
-/// Auto-restore must be skipped when either the NDI manager failed to load
-/// (SDK missing) OR no hardware H264 encoder is registered. The latter
-/// directly prevents the 2026-05-24 prod incident from recurring: even
-/// with the registry rescan from item 1, encoder availability still has
-/// to be confirmed before re-activating a source — otherwise the
-/// supervisor would build a pipeline that immediately errors and the
-/// browser Watchdog (PR #332) would retry-loop until the host wedges.
+/// May the server start an NDI source by itself? Not without the NDI library,
+/// and not without a hardware H264 encoder: a pipeline built without one errors
+/// at once and the screens' watchdog retries until the host wedges, which took
+/// production down on 2026-05-24 (#333 item 6).
 pub(crate) fn should_auto_restore_ndi(manager_loaded: bool, encoder_available: bool) -> bool {
     manager_loaded && encoder_available
 }
@@ -495,17 +490,7 @@ impl AppState {
             .unwrap_or_default();
         *state.caches.group_color.write().await = group_colors;
 
-        // Restore the operator-selected stage layout from the database (#384).
-        // Without this, every restart/deploy reset the layout to the default
-        // (worship-snv), silently blanking NDI stage displays after each deploy.
-        // This is a pure read — it writes nothing on an unchanged DB, preserving
-        // the second-startup-no-audit invariant (CLAUDE.md).
-        {
-            let persisted = state.load_persisted_stage_layout().await;
-            *state.stage_layout.write().await = persisted;
-        }
-        // #799: same restore for the API layouts' text mode (pure read).
-        state.restore_stage_text_mode().await;
+        state.restore_operator_choices().await;
 
         state.ensure_demo_playlist().await?;
 
@@ -582,6 +567,28 @@ impl AppState {
         }
     }
 
+    /// What the operator chose stays chosen after a restart: the layout of the
+    /// TVs (#384: every deploy used to put them back to worship-snv, which
+    /// blanked the video) and the text mode of the API layouts (#799). Reads
+    /// only, so a second start writes nothing.
+    async fn restore_operator_choices(&self) {
+        let layout = self.load_persisted_stage_layout().await;
+        *self.stage_layout.write().await = layout;
+        self.restore_stage_text_mode().await;
+    }
+
+    /// The one question both automatic starts of an NDI source ask (at startup
+    /// and every 30 s): are the library and a hardware encoder there now?
+    fn ndi_ready_to_restore(&self) -> bool {
+        let manager_loaded = self.ndi_manager().is_some();
+        // `init` is idempotent. main.rs has called it before; a test may not
+        // have, and the encoder lookup panics without it.
+        let encoder_available = manager_loaded
+            && presenter_ndi::init().is_ok()
+            && presenter_ndi::hw_h264_encoder().is_some();
+        should_auto_restore_ndi(manager_loaded, encoder_available)
+    }
+
     /// Restore the active NDI video source on startup, gated on BOTH the NDI
     /// manager being available AND a hardware H264 encoder being registered
     /// (#333 item 6: without the encoder gate a stale GStreamer registry would
@@ -590,17 +597,7 @@ impl AppState {
     /// structured warning is logged. Extracted from `from_config` to keep that
     /// constructor under the function-length cap.
     async fn restore_active_ndi_source(&self) {
-        let manager_loaded = self.ndi_manager().is_some();
-        // Encoder probe requires gstreamer::init() to have run. In production
-        // main.rs calls presenter_ndi::init() before AppState is built; in tests
-        // (AppState::in_memory) it doesn't, so gst::ElementFactory::find would
-        // panic. We re-call init() here — idempotent via OnceLock — so the probe
-        // is safe regardless of caller. If init fails the encoder is treated as
-        // unavailable and the auto-restore branch is skipped (the safer default).
-        let encoder_available = manager_loaded
-            && presenter_ndi::init().is_ok()
-            && presenter_ndi::hw_h264_encoder().is_some();
-        if should_auto_restore_ndi(manager_loaded, encoder_available) {
+        if self.ndi_ready_to_restore() {
             match self.repository.get_active_video_source().await {
                 Ok(Some(source)) => {
                     let ndi_name = source.ndi_name.clone();
@@ -626,7 +623,7 @@ impl AppState {
                     tracing::warn!(?err, "failed to query active video source on startup");
                 }
             }
-        } else if manager_loaded && !encoder_available {
+        } else if self.ndi_manager().is_some() {
             tracing::warn!(
                 "NDI auto-restore skipped: no hardware H264 encoder registered. \
                  Saved active source will NOT be re-activated on startup. \

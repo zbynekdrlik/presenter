@@ -97,6 +97,8 @@ mod osc;
 pub mod panic_policy;
 mod place_story;
 mod playback;
+#[cfg(test)]
+mod recordings;
 mod resolume;
 pub mod router;
 mod stage_connections;

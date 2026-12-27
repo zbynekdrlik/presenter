@@ -1,0 +1,422 @@
+== the screens are switched on
+TV camera-crew
+    current.group = "Verse 1"
+    current.groupColor = "#2040E0"
+    current.main = "Amazing grace"
+    current.stage = ""
+    current.translation = "Úžasná milosť"
+    currentPosition = 1
+    currentSlideId = "<001 Amazing Grace, slide 1>"
+    generatedAt = <time>
+    libraryName = "Hymns"
+    next.group = "Verse 1"
+    next.groupColor = "#2040E0"
+    next.main = "How sweet\nthe sound"
+    next.stage = ""
+    next.translation = "Aký sladký zvuk"
+    nextSlideId = "<001 Amazing Grace, slide 2>"
+    presentationId = "<001 Amazing Grace>"
+    presentationName = "001 Amazing Grace"
+    songName = "Amazing Grace"
+    songNumber = "001"
+    timers.countdownToStart.secondsRemaining = <running>
+    timers.countdownToStart.state = "idle"
+    timers.countdownToStart.target = <time>
+    timers.countdownToStart.targetLocal = <running>
+    timers.preachTimer.secondsElapsed = <running>
+    timers.preachTimer.state = "idle"
+    totalSlides = 3
+    upcomingGroups[0].name = "Verse 2"
+TV worship-snv
+    current.group = "Verse 1"
+    current.groupColor = "#2040E0"
+    current.main = "Amazing grace"
+    current.stage = ""
+    current.translation = "Úžasná milosť"
+    currentPosition = 1
+    currentSlideId = "<001 Amazing Grace, slide 1>"
+    generatedAt = <time>
+    libraryName = "Hymns"
+    next.group = "Verse 1"
+    next.groupColor = "#2040E0"
+    next.main = "How sweet\nthe sound"
+    next.stage = ""
+    next.translation = "Aký sladký zvuk"
+    nextSlideId = "<001 Amazing Grace, slide 2>"
+    presentationId = "<001 Amazing Grace>"
+    presentationName = "001 Amazing Grace"
+    songName = "Amazing Grace"
+    songNumber = "001"
+    timers.countdownToStart.secondsRemaining = <running>
+    timers.countdownToStart.state = "idle"
+    timers.countdownToStart.target = <time>
+    timers.countdownToStart.targetLocal = <running>
+    timers.preachTimer.secondsElapsed = <running>
+    timers.preachTimer.state = "idle"
+    totalSlides = 3
+    upcomingGroups[0].name = "Verse 2"
+buttons
+    band_name = "Hymns"
+    bible_reference = ""
+    bible_text = ""
+    bible_translation_code = ""
+    bible_translation_name = ""
+    bible_triggered_at = ""
+    broadcast_live = "false"
+    nameplate_1_name = "Ján Hosť"
+    nameplate_1_role = "guest"
+    nameplate_active_id = "-"
+    nameplate_active_name = ""
+    nameplate_active_role = ""
+    nameplate_slot_10_id = ""
+    nameplate_slot_10_name = ""
+    nameplate_slot_10_role = ""
+    nameplate_slot_11_id = ""
+    nameplate_slot_11_name = ""
+    nameplate_slot_11_role = ""
+    nameplate_slot_1_id = "1"
+    nameplate_slot_1_name = "Ján Hosť"
+    nameplate_slot_1_role = "guest"
+    nameplate_slot_2_id = ""
+    nameplate_slot_2_name = ""
+    nameplate_slot_2_role = ""
+    nameplate_slot_3_id = ""
+    nameplate_slot_3_name = ""
+    nameplate_slot_3_role = ""
+    nameplate_slot_4_id = ""
+    nameplate_slot_4_name = ""
+    nameplate_slot_4_role = ""
+    nameplate_slot_5_id = ""
+    nameplate_slot_5_name = ""
+    nameplate_slot_5_role = ""
+    nameplate_slot_6_id = ""
+    nameplate_slot_6_name = ""
+    nameplate_slot_6_role = ""
+    nameplate_slot_7_id = ""
+    nameplate_slot_7_name = ""
+    nameplate_slot_7_role = ""
+    nameplate_slot_8_id = ""
+    nameplate_slot_8_name = ""
+    nameplate_slot_8_role = ""
+    nameplate_slot_9_id = ""
+    nameplate_slot_9_name = ""
+    nameplate_slot_9_role = ""
+    nameplate_song_name = "Amazing Grace"
+    nameplate_song_role = "Hymns"
+    song_name = "Amazing Grace"
+    stage_current_group = "Verse 1"
+    stage_current_main = "Amazing grace"
+    stage_current_slide_id = "<001 Amazing Grace, slide 1>"
+    stage_current_stage = ""
+    stage_current_translation = "Úžasná milosť"
+    stage_layout_code = "worship-snv"
+    stage_layout_description = "Lyrics current/next line with group labels"
+    stage_layout_name = "WORSHIP SNV"
+    stage_next_group = "Verse 1"
+    stage_next_main = "How sweet\nthe sound"
+    stage_next_slide_id = "<001 Amazing Grace, slide 2>"
+    stage_next_stage = ""
+    stage_next_translation = "Aký sladký zvuk"
+    stage_presentation_id = "<001 Amazing Grace>"
+    stage_presentation_name = "001 Amazing Grace"
+    stream_overlays = "-"
+    stream_scene = "-"
+    timer_countdown_remaining_hhmm = <running>
+    timer_countdown_remaining_hms = <running>
+    timer_countdown_remaining_mmss = <running>
+    timer_countdown_remaining_readable = <running>
+    timer_countdown_remaining_seconds = <running>
+    timer_countdown_state = "idle"
+    timer_countdown_target = <time>
+    timer_preach_elapsed_hhmm = <running>
+    timer_preach_elapsed_hms = <running>
+    timer_preach_elapsed_mmss = <running>
+    timer_preach_elapsed_readable = <running>
+    timer_preach_elapsed_seconds = <running>
+    timer_preach_limit_seconds = ""
+    timer_preach_state = "idle"
+buttons, lists
+    layouts[0].code = "worship-snv"
+    layouts[0].name = "WORSHIP SNV"
+    layouts[1].code = "worship-pp"
+    layouts[1].name = "WORSHIP PP"
+    layouts[2].code = "timer"
+    layouts[2].name = "TIMER"
+    layouts[3].code = "preach"
+    layouts[3].name = "PREACH"
+    layouts[4].code = "ndi-fullscreen"
+    layouts[4].name = "NDI FULLSCREEN"
+    layouts[5].code = "bible"
+    layouts[5].name = "BIBLE"
+    layouts[6].code = "fulltext"
+    layouts[6].name = "FULL TEXT"
+    layouts[7].code = "api"
+    layouts[7].name = "API"
+    layouts[8].code = "api-ambient"
+    layouts[8].name = "API + CG VIDEO"
+    presets[0].active = true
+    presets[0].name = "Predvolený"
+    stream[0].name = "Stream"
+    stream[0].scenes[0].kind = "base"
+    stream[0].scenes[0].name = "Lyrics"
+    stream[0].scenes[1].kind = "base"
+    stream[0].scenes[1].name = "Welcome"
+    stream[0].scenes[2].kind = "overlay"
+    stream[0].scenes[2].name = "Verse"
+    stream[0].slug = "stream"
+    stream[1].name = "Timer overlay"
+    stream[1].scenes[0].kind = "base"
+    stream[1].scenes[0].name = "Timer"
+    stream[1].slug = "timer"
+    type = "catalog"
+buttons, nameplates
+    output = "stream"
+    plates[0].id = 1
+    plates[0].name = "Ján Hosť"
+    plates[0].role = "guest"
+    type = "nameplates"
+stream stream
+    config_revision = 3
+    output = "stream"
+stream stream, nameplate
+    output = "stream"
+stream stream, scenes
+    scenes[0].id = 2
+    scenes[0].kind = "base"
+    scenes[0].name = "Lyrics"
+    scenes[0].position = 0
+    scenes[1].id = 3
+    scenes[1].kind = "base"
+    scenes[1].name = "Welcome"
+    scenes[1].position = 1
+    scenes[2].id = 4
+    scenes[2].kind = "overlay"
+    scenes[2].name = "Verse"
+    scenes[2].position = 0
+timers
+    countdownToStart.secondsRemaining = <running>
+    countdownToStart.state = "idle"
+    countdownToStart.target = <time>
+    countdownToStart.targetLocal = <running>
+    preachTimer.secondsElapsed = <running>
+    preachTimer.state = "idle"
+wall timer
+    clip := "<running>"
+
+== a slide with a chosen next one is on
+> POST /stage/state {"currentSlideId":"<001 Amazing Grace, slide 1>","nextSlideId":"<001 Amazing Grace, slide 3>","presentationId":"<001 Amazing Grace>"}
+< 204
+TV camera-crew
+    next.group = "Verse 2"
+    next.groupColor = "#6FE020"
+    next.main = "I once was lost"
+    next.translation = "Bol som stratený"
+    nextSlideId = "<001 Amazing Grace, slide 3>"
+TV worship-snv
+    next.group = "Verse 2"
+    next.groupColor = "#6FE020"
+    next.main = "I once was lost"
+    next.translation = "Bol som stratený"
+    nextSlideId = "<001 Amazing Grace, slide 3>"
+buttons
+    stage_layout_code = "camera-crew", then "worship-snv"
+    stage_layout_description = "Group-focused director / camera-crew monitor", then "Lyrics current/next line with group labels"
+    stage_layout_name = "CAMERA CREW", then "WORSHIP SNV"
+    stage_next_group = "Verse 2"
+    stage_next_main = "I once was lost"
+    stage_next_slide_id = "<001 Amazing Grace, slide 3>"
+    stage_next_translation = "Bol som stratený"
+wall band-name
+    clip := "Hymns"
+wall main
+    a := "Amazing grace"
+    start a
+wall song-name
+    clip := "Amazing Grace"
+wall translate
+    a := "Úžasná milosť"
+    start a
+
+== a verse is on
+> POST /bible/trigger-slide {"mainReference":"Neh 4:2","mainText":"One language"}
+< 200
+bible wall
+    wall.changedAt = <running>
+    wall.now = <running>
+    wall.serverId = "<id 1>"
+buttons
+    bible_reference = " 1:1", then "Neh 4:2"
+    bible_text = "One language"
+    bible_triggered_at = <time>
+verse
+    mainReference = "Neh 4:2"
+    mainText = "One language"
+    secondaryReference = ""
+    secondaryText = ""
+    triggeredAt = <time>
+verse, old form
+    passage.reference.book = ""
+    passage.reference.chapter = 1
+    passage.reference.verseEnd = 1
+    passage.reference.verseStart = 1
+    passage.text = "One language"
+    passage.translation.code = ""
+    passage.translation.language = ""
+    passage.translation.name = ""
+    passage.translation.showInDashboard = true
+    referenceLabel = "Neh 4:2"
+    triggeredAt = <time>
+wall bible
+    a := "One language"
+    start a
+wall bible-clear
+    opacity of clip: 0.0
+wall bible-reference
+    a := "Neh 4:2"
+    start a
+wall bible-translate
+    a := ""
+    start a
+wall bible-translate-reference
+    a := ""
+    start a
+
+== a layout is chosen
+> POST /stage/layout {"code":"fulltext"}
+< 200
+TV fulltext
+    current.group = "Verse 1"
+    current.groupColor = "#2040E0"
+    current.main = "Amazing grace"
+    current.stage = ""
+    current.translation = "Úžasná milosť"
+    currentPosition = 1
+    currentSlideId = "<001 Amazing Grace, slide 1>"
+    generatedAt = <time>
+    libraryName = "Hymns"
+    next.group = "Verse 2"
+    next.groupColor = "#6FE020"
+    next.main = "I once was lost"
+    next.stage = ""
+    next.translation = "Bol som stratený"
+    nextSlideId = "<001 Amazing Grace, slide 3>"
+    presentationId = "<001 Amazing Grace>"
+    presentationName = "001 Amazing Grace"
+    songName = "Amazing Grace"
+    songNumber = "001"
+    timers.countdownToStart.secondsRemaining = <running>
+    timers.countdownToStart.state = "idle"
+    timers.countdownToStart.target = <time>
+    timers.countdownToStart.targetLocal = <running>
+    timers.preachTimer.secondsElapsed = <running>
+    timers.preachTimer.state = "idle"
+    totalSlides = 3
+    upcomingGroups[0].name = "Verse 2"
+buttons
+    stage_layout_code = "fulltext", then "camera-crew", then "fulltext"
+    stage_layout_description = "Current slide's stage text auto-scaled across the whole screen", then "Group-focused director / camera-crew monitor", then "Current slide's stage text auto-scaled across the whole screen"
+    stage_layout_name = "FULL TEXT", then "CAMERA CREW", then "FULL TEXT"
+stage layout
+    code = "fulltext"
+
+== a scene is on
+> PUT /stream/api/outputs/stream/active-scene {"sceneId":2}
+< 200
+buttons
+    stream_scene = "Lyrics"
+stream stream
+    active_scene_id = 2
+
+== the sermon timer runs
+> POST /timers/command {"command":"start_preach"}
+< 200
+TV camera-crew
+    timers.preachTimer.state = "running"
+TV fulltext
+    timers.preachTimer.state = "running"
+buttons
+    stage_layout_code = "camera-crew", then "fulltext"
+    stage_layout_description = "Group-focused director / camera-crew monitor", then "Current slide's stage text auto-scaled across the whole screen"
+    stage_layout_name = "CAMERA CREW", then "FULL TEXT"
+    timer_preach_state = "running"
+timers
+    preachTimer.state = "running"
+
+== the server is restarted
+buttons
+    bible_reference = ""
+    bible_text = ""
+    bible_triggered_at = ""
+    stage_layout_code = "worship-snv"
+    stage_layout_description = "Lyrics current/next line with group labels"
+    stage_layout_name = "WORSHIP SNV"
+verse
+    mainReference = (empty)
+    mainText = (empty)
+    secondaryReference = (empty)
+    secondaryText = (empty)
+    triggeredAt = (empty)
+verse, old form
+    passage.reference.book = (empty)
+    passage.reference.chapter = (empty)
+    passage.reference.verseEnd = (empty)
+    passage.reference.verseStart = (empty)
+    passage.text = (empty)
+    passage.translation.code = (empty)
+    passage.translation.language = (empty)
+    passage.translation.name = (empty)
+    passage.translation.showInDashboard = (empty)
+    referenceLabel = (empty)
+    triggeredAt = (empty)
+
+== the next slide after the restart
+> POST /stage/state {"currentSlideId":"<001 Amazing Grace, slide 2>","presentationId":"<001 Amazing Grace>"}
+< 204
+TV camera-crew
+    current.main = "How sweet\nthe sound"
+    current.translation = "Aký sladký zvuk"
+    currentPosition = 2
+    currentSlideId = "<001 Amazing Grace, slide 2>"
+TV fulltext
+    current.main = "How sweet\nthe sound"
+    current.translation = "Aký sladký zvuk"
+    currentPosition = 2
+    currentSlideId = "<001 Amazing Grace, slide 2>"
+buttons
+    stage_current_main = "How sweet\nthe sound"
+    stage_current_slide_id = "<001 Amazing Grace, slide 2>"
+    stage_current_translation = "Aký sladký zvuk"
+    stage_layout_code = "camera-crew", then "fulltext"
+    stage_layout_description = "Group-focused director / camera-crew monitor", then "Current slide's stage text auto-scaled across the whole screen"
+    stage_layout_name = "CAMERA CREW", then "FULL TEXT"
+wall band-name
+    clip := "Hymns"
+wall main
+    a := "How sweet\nthe sound"
+    start a
+wall song-name
+    clip := "Amazing Grace"
+wall translate
+    a := "Aký sladký zvuk"
+    start a
+
+== the verse is cleared after the restart
+> POST /bible/clear
+< 204
+bible wall
+    wall.serverId = "<id 2>"
+message to the screens: bible_cleared
+wall bible
+    opacity of a: 0.0
+    opacity of b: 0.0
+wall bible-clear
+    opacity of clip: 1.0
+wall bible-reference
+    opacity of a: 0.0
+    opacity of b: 0.0
+wall bible-translate
+    opacity of a: 0.0
+    opacity of b: 0.0
+wall bible-translate-reference
+    opacity of a: 0.0
+    opacity of b: 0.0

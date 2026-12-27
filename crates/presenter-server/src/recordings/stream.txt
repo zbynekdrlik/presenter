@@ -1,0 +1,352 @@
+== the screens are switched on
+TV camera-crew
+    current.group = "Verse 1"
+    current.groupColor = "#2040E0"
+    current.main = "Amazing grace"
+    current.stage = ""
+    current.translation = "Úžasná milosť"
+    currentPosition = 1
+    currentSlideId = "<001 Amazing Grace, slide 1>"
+    generatedAt = <time>
+    libraryName = "Hymns"
+    next.group = "Verse 1"
+    next.groupColor = "#2040E0"
+    next.main = "How sweet\nthe sound"
+    next.stage = ""
+    next.translation = "Aký sladký zvuk"
+    nextSlideId = "<001 Amazing Grace, slide 2>"
+    presentationId = "<001 Amazing Grace>"
+    presentationName = "001 Amazing Grace"
+    songName = "Amazing Grace"
+    songNumber = "001"
+    timers.countdownToStart.secondsRemaining = <running>
+    timers.countdownToStart.state = "idle"
+    timers.countdownToStart.target = <time>
+    timers.countdownToStart.targetLocal = <running>
+    timers.preachTimer.secondsElapsed = <running>
+    timers.preachTimer.state = "idle"
+    totalSlides = 3
+    upcomingGroups[0].name = "Verse 2"
+TV worship-snv
+    current.group = "Verse 1"
+    current.groupColor = "#2040E0"
+    current.main = "Amazing grace"
+    current.stage = ""
+    current.translation = "Úžasná milosť"
+    currentPosition = 1
+    currentSlideId = "<001 Amazing Grace, slide 1>"
+    generatedAt = <time>
+    libraryName = "Hymns"
+    next.group = "Verse 1"
+    next.groupColor = "#2040E0"
+    next.main = "How sweet\nthe sound"
+    next.stage = ""
+    next.translation = "Aký sladký zvuk"
+    nextSlideId = "<001 Amazing Grace, slide 2>"
+    presentationId = "<001 Amazing Grace>"
+    presentationName = "001 Amazing Grace"
+    songName = "Amazing Grace"
+    songNumber = "001"
+    timers.countdownToStart.secondsRemaining = <running>
+    timers.countdownToStart.state = "idle"
+    timers.countdownToStart.target = <time>
+    timers.countdownToStart.targetLocal = <running>
+    timers.preachTimer.secondsElapsed = <running>
+    timers.preachTimer.state = "idle"
+    totalSlides = 3
+    upcomingGroups[0].name = "Verse 2"
+buttons
+    band_name = "Hymns"
+    bible_reference = ""
+    bible_text = ""
+    bible_translation_code = ""
+    bible_translation_name = ""
+    bible_triggered_at = ""
+    broadcast_live = "false"
+    nameplate_1_name = "Ján Hosť"
+    nameplate_1_role = "guest"
+    nameplate_active_id = "-"
+    nameplate_active_name = ""
+    nameplate_active_role = ""
+    nameplate_slot_10_id = ""
+    nameplate_slot_10_name = ""
+    nameplate_slot_10_role = ""
+    nameplate_slot_11_id = ""
+    nameplate_slot_11_name = ""
+    nameplate_slot_11_role = ""
+    nameplate_slot_1_id = "1"
+    nameplate_slot_1_name = "Ján Hosť"
+    nameplate_slot_1_role = "guest"
+    nameplate_slot_2_id = ""
+    nameplate_slot_2_name = ""
+    nameplate_slot_2_role = ""
+    nameplate_slot_3_id = ""
+    nameplate_slot_3_name = ""
+    nameplate_slot_3_role = ""
+    nameplate_slot_4_id = ""
+    nameplate_slot_4_name = ""
+    nameplate_slot_4_role = ""
+    nameplate_slot_5_id = ""
+    nameplate_slot_5_name = ""
+    nameplate_slot_5_role = ""
+    nameplate_slot_6_id = ""
+    nameplate_slot_6_name = ""
+    nameplate_slot_6_role = ""
+    nameplate_slot_7_id = ""
+    nameplate_slot_7_name = ""
+    nameplate_slot_7_role = ""
+    nameplate_slot_8_id = ""
+    nameplate_slot_8_name = ""
+    nameplate_slot_8_role = ""
+    nameplate_slot_9_id = ""
+    nameplate_slot_9_name = ""
+    nameplate_slot_9_role = ""
+    nameplate_song_name = "Amazing Grace"
+    nameplate_song_role = "Hymns"
+    song_name = "Amazing Grace"
+    stage_current_group = "Verse 1"
+    stage_current_main = "Amazing grace"
+    stage_current_slide_id = "<001 Amazing Grace, slide 1>"
+    stage_current_stage = ""
+    stage_current_translation = "Úžasná milosť"
+    stage_layout_code = "worship-snv"
+    stage_layout_description = "Lyrics current/next line with group labels"
+    stage_layout_name = "WORSHIP SNV"
+    stage_next_group = "Verse 1"
+    stage_next_main = "How sweet\nthe sound"
+    stage_next_slide_id = "<001 Amazing Grace, slide 2>"
+    stage_next_stage = ""
+    stage_next_translation = "Aký sladký zvuk"
+    stage_presentation_id = "<001 Amazing Grace>"
+    stage_presentation_name = "001 Amazing Grace"
+    stream_overlays = "-"
+    stream_scene = "-"
+    timer_countdown_remaining_hhmm = <running>
+    timer_countdown_remaining_hms = <running>
+    timer_countdown_remaining_mmss = <running>
+    timer_countdown_remaining_readable = <running>
+    timer_countdown_remaining_seconds = <running>
+    timer_countdown_state = "idle"
+    timer_countdown_target = <time>
+    timer_preach_elapsed_hhmm = <running>
+    timer_preach_elapsed_hms = <running>
+    timer_preach_elapsed_mmss = <running>
+    timer_preach_elapsed_readable = <running>
+    timer_preach_elapsed_seconds = <running>
+    timer_preach_limit_seconds = ""
+    timer_preach_state = "idle"
+buttons, lists
+    layouts[0].code = "worship-snv"
+    layouts[0].name = "WORSHIP SNV"
+    layouts[1].code = "worship-pp"
+    layouts[1].name = "WORSHIP PP"
+    layouts[2].code = "timer"
+    layouts[2].name = "TIMER"
+    layouts[3].code = "preach"
+    layouts[3].name = "PREACH"
+    layouts[4].code = "ndi-fullscreen"
+    layouts[4].name = "NDI FULLSCREEN"
+    layouts[5].code = "bible"
+    layouts[5].name = "BIBLE"
+    layouts[6].code = "fulltext"
+    layouts[6].name = "FULL TEXT"
+    layouts[7].code = "api"
+    layouts[7].name = "API"
+    layouts[8].code = "api-ambient"
+    layouts[8].name = "API + CG VIDEO"
+    presets[0].active = true
+    presets[0].name = "Predvolený"
+    stream[0].name = "Stream"
+    stream[0].scenes[0].kind = "base"
+    stream[0].scenes[0].name = "Lyrics"
+    stream[0].scenes[1].kind = "base"
+    stream[0].scenes[1].name = "Welcome"
+    stream[0].scenes[2].kind = "overlay"
+    stream[0].scenes[2].name = "Verse"
+    stream[0].slug = "stream"
+    stream[1].name = "Timer overlay"
+    stream[1].scenes[0].kind = "base"
+    stream[1].scenes[0].name = "Timer"
+    stream[1].slug = "timer"
+    type = "catalog"
+buttons, nameplates
+    output = "stream"
+    plates[0].id = 1
+    plates[0].name = "Ján Hosť"
+    plates[0].role = "guest"
+    type = "nameplates"
+stream stream
+    config_revision = 3
+    output = "stream"
+stream stream, nameplate
+    output = "stream"
+stream stream, scenes
+    scenes[0].id = 2
+    scenes[0].kind = "base"
+    scenes[0].name = "Lyrics"
+    scenes[0].position = 0
+    scenes[1].id = 3
+    scenes[1].kind = "base"
+    scenes[1].name = "Welcome"
+    scenes[1].position = 1
+    scenes[2].id = 4
+    scenes[2].kind = "overlay"
+    scenes[2].name = "Verse"
+    scenes[2].position = 0
+timers
+    countdownToStart.secondsRemaining = <running>
+    countdownToStart.state = "idle"
+    countdownToStart.target = <time>
+    countdownToStart.targetLocal = <running>
+    preachTimer.secondsElapsed = <running>
+    preachTimer.state = "idle"
+wall timer
+    clip := "<running>"
+
+== the scene with the song text
+> PUT /stream/api/outputs/stream/active-scene {"sceneId":2}
+< 200
+buttons
+    stream_scene = "Lyrics"
+stream stream
+    active_scene_id = 2
+
+== the welcome scene
+> PUT /stream/api/outputs/stream/active-scene {"sceneId":3}
+< 200
+buttons
+    stream_scene = "Welcome"
+stream stream
+    active_scene_id = 3
+
+== an overlay as the scene is refused
+> PUT /stream/api/outputs/stream/active-scene {"sceneId":4}
+< 422 {"message":"scene is not a base scene"}
+
+== the verse over it
+> PUT /stream/api/outputs/stream/overlays/4 {"active":true}
+< 200
+buttons
+    stream_overlays = "Verse"
+stream stream
+    active_overlay_ids[0] = 4
+
+== the verse over it once more
+> PUT /stream/api/outputs/stream/overlays/4 {"active":true}
+< 200
+
+== no verse
+> PUT /stream/api/outputs/stream/overlays/4 {"active":false}
+< 200
+buttons
+    stream_overlays = "-"
+stream stream
+    active_overlay_ids[0] = (empty)
+
+== no scene
+> PUT /stream/api/outputs/stream/active-scene {"sceneId":null}
+< 200
+buttons
+    stream_scene = "-"
+stream stream
+    active_scene_id = (empty)
+
+== the song text again
+> PUT /stream/api/outputs/stream/active-scene {"sceneId":2}
+< 200
+buttons
+    stream_scene = "Lyrics"
+stream stream
+    active_scene_id = 2
+
+== with the verse
+> PUT /stream/api/outputs/stream/overlays/4 {"active":true}
+< 200
+buttons
+    stream_overlays = "Verse"
+stream stream
+    active_overlay_ids[0] = 4
+
+== everything is off
+> POST /stream/api/outputs/stream/clear
+< 200
+buttons
+    stream_overlays = "-"
+    stream_scene = "-"
+stream stream
+    active_overlay_ids[0] = (empty)
+    active_scene_id = (empty)
+
+== the song text once more
+> PUT /stream/api/outputs/stream/active-scene {"sceneId":2}
+< 200
+buttons
+    stream_scene = "Lyrics"
+stream stream
+    active_scene_id = 2
+
+== the scene that is on gets another name
+> PATCH /stream/api/scenes/2 {"name":"Song text"}
+< 200
+buttons, lists
+    stream[0].scenes[0].name = "Song text"
+message to the screens: stream_config_changed config_revision 4, output "stream"
+the stream page loads again
+stream stream
+    config_revision = 4
+stream stream, scenes
+    scenes[0].name = "Song text"
+
+== a colour is added to the scene that is on
+> POST /stream/api/scenes/2/elements {"color":"#102030","frame":{"hPct":20.0,"wPct":100.0,"xPct":0.0,"yPct":80.0},"kind":"color","opacity":0.5}
+< 200
+message to the screens: stream_config_changed config_revision 5, output "stream"
+the stream page loads again
+stream stream
+    config_revision = 5
+stream stream, scenes
+    scenes[0].elements[0].id = 2
+    scenes[0].elements[0].props.color = "#102030"
+    scenes[0].elements[0].props.frame.hPct = 20.0
+    scenes[0].elements[0].props.frame.wPct = 100.0
+    scenes[0].elements[0].props.frame.xPct = 0.0
+    scenes[0].elements[0].props.frame.yPct = 80.0
+    scenes[0].elements[0].props.kind = "color"
+    scenes[0].elements[0].props.opacity = 0.5
+    scenes[0].elements[0].zOrder = 0
+
+== the scene that is on is deleted
+> DELETE /stream/api/scenes/2
+< 204
+buttons, lists
+    stream[0].scenes[0].name = "Welcome"
+    stream[0].scenes[1].kind = "overlay"
+    stream[0].scenes[1].name = "Verse"
+    stream[0].scenes[2].kind = (empty)
+    stream[0].scenes[2].name = (empty)
+message to the screens: stream_config_changed config_revision 6, output "stream"
+the stream page loads again
+stream stream
+    active_scene_id = (empty)
+    config_revision = 6
+stream stream, scenes
+    scenes[0].elements[0].id = (empty)
+    scenes[0].elements[0].props.color = (empty)
+    scenes[0].elements[0].props.frame.hPct = (empty)
+    scenes[0].elements[0].props.frame.wPct = (empty)
+    scenes[0].elements[0].props.frame.xPct = (empty)
+    scenes[0].elements[0].props.frame.yPct = (empty)
+    scenes[0].elements[0].props.kind = (empty)
+    scenes[0].elements[0].props.opacity = (empty)
+    scenes[0].elements[0].zOrder = (empty)
+    scenes[0].id = 3
+    scenes[0].name = "Welcome"
+    scenes[0].position = 1
+    scenes[1].id = 4
+    scenes[1].kind = "overlay"
+    scenes[1].name = "Verse"
+    scenes[1].position = 0
+    scenes[2].id = (empty)
+    scenes[2].kind = (empty)
+    scenes[2].name = (empty)
+    scenes[2].position = (empty)

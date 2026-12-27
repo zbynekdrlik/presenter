@@ -10,7 +10,7 @@ use tokio::time::{interval, Duration as TokioDuration, MissedTickBehavior};
 use tracing::warn;
 use uuid::Uuid;
 
-use super::{should_auto_restore_ndi, AppState};
+use super::AppState;
 use crate::live::LiveEvent;
 
 impl AppState {
@@ -143,15 +143,8 @@ impl AppState {
         // is running, retry activation every 30 seconds. Handles the case where
         // the NDI source comes online after server startup.
         //
-        // #333 item 6 (deep-review): the per-tick encoder gate. The one-shot
-        // startup auto-restore is gated by should_auto_restore_ndi() above,
-        // but this 30s loop was NOT gated and would re-trigger the wedge
-        // state every 30 seconds on an encoder-missing host. We probe
-        // hw_h264_encoder() PER TICK (a cheap instantiate-and-discard
-        // loadability probe — #443; GStreamer element construction only
-        // allocates the GObject, hardware opens at the READY transition) so a
-        // host whose plugin registry self-heals can resume reconnect without a
-        // process restart.
+        // The readiness is asked on every tick (a cheap look-up, #443), so a host
+        // whose plugin registry heals itself reconnects without a restart.
         if self.ndi_manager().is_some() {
             let ndi_state = self.clone();
             tokio::spawn(async move {
@@ -159,10 +152,7 @@ impl AppState {
                 ticker.set_missed_tick_behavior(MissedTickBehavior::Delay);
                 loop {
                     ticker.tick().await;
-                    let manager_loaded = ndi_state.ndi_manager().is_some();
-                    let encoder_available =
-                        manager_loaded && presenter_ndi::hw_h264_encoder().is_some();
-                    if should_auto_restore_ndi(manager_loaded, encoder_available) {
+                    if ndi_state.ndi_ready_to_restore() {
                         ndi_state.ndi_reconnect_once().await;
                     }
                 }

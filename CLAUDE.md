@@ -153,6 +153,7 @@ Resolume and Companion
 Server
 - errors and HTTP status → `.claude/rules/repository-error-pattern.md`
 - live events → `.claude/rules/live-events.md`
+- recordings of what each command does on the screens → `.claude/rules/recordings.md`
 - sync between sites → `.claude/rules/sync-lww.md`
 - AI chat loop → `.claude/rules/ai-agent-loop.md`
 - AI conversations → `.claude/rules/ai-conversations.md`
