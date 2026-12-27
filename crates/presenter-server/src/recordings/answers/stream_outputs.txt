@@ -54,7 +54,9 @@
 == POST /stream/api/outputs
 {"slug":"hall"}
 < 422
-"Failed to deserialize the JSON body into the target type: missing field `name` at line 1 column 15"
+{
+  "message": "Failed to deserialize the JSON body into the target type: missing field `name` at line 1 column 15"
+}
 
 == PATCH /stream/api/outputs/hall
 {"name":"The hall"}

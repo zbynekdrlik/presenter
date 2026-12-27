@@ -103,7 +103,9 @@
 
 == GET /interpreter/tips?scope=wrong
 < 400
-"Failed to deserialize query string: scope: unknown variant `wrong`, expected `active` or `today`"
+{
+  "message": "Failed to deserialize query string: scope: unknown variant `wrong`, expected `active` or `today`"
+}
 
 == POST /interpreter/tips/1/dismiss
 < 200

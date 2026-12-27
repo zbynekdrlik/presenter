@@ -15,7 +15,9 @@
 == POST /stream/api/outputs/stream/nameplates
 {}
 < 422
-"Failed to deserialize the JSON body into the target type: missing field `primaryText` at line 1 column 2"
+{
+  "message": "Failed to deserialize the JSON body into the target type: missing field `primaryText` at line 1 column 2"
+}
 
 == POST /stream/api/outputs/nothing/nameplates
 {"primaryText":"x"}
@@ -72,7 +74,9 @@ null
 == PUT /stream/api/outputs/stream/nameplates/active
 {"source":"wrong"}
 < 422
-{"message":"unknown nameplate source \"wrong\""}
+{
+  "message": "Failed to deserialize the JSON body into the target type: source: unknown variant `wrong`, expected `person` or `song` at line 1 column 17"
+}
 
 == PUT /stream/api/outputs/stream/nameplates/active
 {"source":null}

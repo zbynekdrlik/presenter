@@ -232,7 +232,7 @@
 
 == GET /search?q=night&limit=wrong
 < 400
-"Failed to deserialize query string: limit: invalid digit found in string"
+{"message":"Failed to deserialize query string: limit: invalid digit found in string"}
 
 == POST /libraries
 {"name":" Youth "}
@@ -254,7 +254,9 @@
 == POST /libraries
 {}
 < 422
-"Failed to deserialize the JSON body into the target type: missing field `name` at line 1 column 2"
+{
+  "message": "Failed to deserialize the JSON body into the target type: missing field `name` at line 1 column 2"
+}
 
 == PATCH /libraries/<id 1>
 {"name":"Teens"}
@@ -302,7 +304,9 @@
 
 == DELETE /libraries/wrong
 < 400
-"Invalid URL: Cannot parse `id` with value `wrong`: UUID parsing failed: invalid character: found `w` at 1"
+{
+  "message": "Invalid URL: Cannot parse `id` with value `wrong`: UUID parsing failed: invalid character: found `w` at 1"
+}
 
 == GET /libraries/trash
 < 200

@@ -25,7 +25,9 @@
 == POST /stream/api/presets
 {}
 < 422
-"Failed to deserialize the JSON body into the target type: missing field `name` at line 1 column 2"
+{
+  "message": "Failed to deserialize the JSON body into the target type: missing field `name` at line 1 column 2"
+}
 
 == PATCH /stream/api/presets/2
 {"name":"Young people"}

@@ -179,12 +179,16 @@
 
 == GET /presentations/wrong
 < 400
-{"message":"presentationId must be a valid UUID"}
+{
+  "message": "Invalid URL: Cannot parse `id` with value `wrong`: UUID parsing failed: invalid character: found `w` at 1"
+}
 
 == PATCH /presentations/wrong
 {"name":"003 Renamed"}
 < 400
-{"message":"presentationId must be a valid UUID"}
+{
+  "message": "Invalid URL: Cannot parse `id` with value `wrong`: UUID parsing failed: invalid character: found `w` at 1"
+}
 
 == PATCH /presentations/<id 1>
 {"name":" "}
@@ -198,7 +202,9 @@
 == POST /presentations/<id 1>/copy
 {"targetLibraryId":null}
 < 422
-"Failed to deserialize the JSON body into the target type: targetLibraryId: invalid type: null, expected a string at line 1 column 23"
+{
+  "message": "Failed to deserialize the JSON body into the target type: targetLibraryId: invalid type: null, expected a formatted UUID string at line 1 column 23"
+}
 
 == POST /presentations/<id 1>/copy
 {"targetLibraryId":"<library Hymns>"}
@@ -237,8 +243,10 @@
 
 == POST /presentations/<id 1>/copy
 {"targetLibraryId":"wrong"}
-< 400
-{"message":"targetLibraryId must be a valid UUID"}
+< 422
+{
+  "message": "Failed to deserialize the JSON body into the target type: targetLibraryId: UUID parsing failed: invalid character: found `w` at 1 at line 1 column 26"
+}
 
 == PATCH /presentations/<001 Amazing Grace>/slides/<001 Amazing Grace, slide 1>
 {"group":"Verse 1","main":"Amazing","stage":"","translation":"Úžasná"}
@@ -262,7 +270,9 @@
 == PATCH /presentations/<001 Amazing Grace>/slides/wrong
 {"group":"Verse 1","main":"Amazing","stage":"","translation":"Úžasná"}
 < 400
-{"message":"slideId must be a valid UUID"}
+{
+  "message": "Invalid URL: Cannot parse `slide_id` with value `wrong`: UUID parsing failed: invalid character: found `w` at 1"
+}
 
 == PATCH /presentations/<001 Amazing Grace>/slides/<001 Amazing Grace, slide 1>
 {"main":"Amazing","stage":"loud","translation":""}
@@ -276,7 +286,9 @@
 == PATCH /presentations/<001 Amazing Grace>/slides/<001 Amazing Grace, slide 1>
 {"main":"Only this"}
 < 422
-"Failed to deserialize the JSON body into the target type: missing field `translation` at line 1 column 20"
+{
+  "message": "Failed to deserialize the JSON body into the target type: missing field `translation` at line 1 column 20"
+}
 
 == PUT /presentations/<001 Amazing Grace>/slides/<001 Amazing Grace, slide 2>/stage-layout
 {"layoutCode":"fulltext"}
@@ -310,7 +322,9 @@
 
 == GET /presentations/wrong/slide-stage-layouts
 < 400
-{"message":"presentationId must be a valid UUID"}
+{
+  "message": "Invalid URL: Cannot parse `presentation_id` with value `wrong`: UUID parsing failed: invalid character: found `w` at 1"
+}
 
 == POST /presentations/<001 Amazing Grace>/slides
 {"position":1}
@@ -575,7 +589,9 @@
 == POST /presentations/<001 Amazing Grace>/slides/paste
 {"position":1,"slideIds":["<001 Amazing Grace, slide 1>"]}
 < 422
-"Failed to deserialize the JSON body into the target type: position: unknown field `position`, expected `slideIds` or `anchorSlideId` at line 1 column 11"
+{
+  "message": "Failed to deserialize the JSON body into the target type: position: unknown field `position`, expected `slideIds` or `anchorSlideId` at line 1 column 11"
+}
 
 == DELETE /presentations/<001 Amazing Grace>/slides/<001 Amazing Grace, slide 1>
 < 200
@@ -716,7 +732,9 @@
 
 == DELETE /presentations/wrong
 < 400
-{"message":"presentationId must be a valid UUID"}
+{
+  "message": "Invalid URL: Cannot parse `id` with value `wrong`: UUID parsing failed: invalid character: found `w` at 1"
+}
 
 == GET /presentations/trash
 < 200
@@ -731,4 +749,6 @@
 
 == POST /presentations/wrong/restore
 < 400
-{"message":"presentationId must be a valid UUID"}
+{
+  "message": "Invalid URL: Cannot parse `id` with value `wrong`: UUID parsing failed: invalid character: found `w` at 1"
+}

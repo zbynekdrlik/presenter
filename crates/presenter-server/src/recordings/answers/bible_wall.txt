@@ -48,7 +48,9 @@ null
 == POST /bible/trigger-slide
 {"mainText":"no place"}
 < 422
-"Failed to deserialize the JSON body into the target type: missing field `mainReference` at line 1 column 23"
+{
+  "message": "Failed to deserialize the JSON body into the target type: missing field `mainReference` at line 1 column 23"
+}
 
 == GET /bible/active
 < 200
@@ -106,7 +108,9 @@ null
 
 == POST /bible/presentations/<Sermon>/slides/wrong/trigger
 < 400
-{"message":"Invalid slide ID"}
+{
+  "message": "Invalid URL: Cannot parse `slide_id` with value `wrong`: UUID parsing failed: invalid character: found `w` at 1"
+}
 
 == GET /bible/wall
 < 200

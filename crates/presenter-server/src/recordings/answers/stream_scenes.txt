@@ -6,7 +6,9 @@
 == POST /stream/api/outputs/stream/scenes
 {"kind":"wrong","name":"Offering"}
 < 422
-"Failed to deserialize the JSON body into the target type: kind: unknown variant `wrong`, expected `base` or `overlay` at line 1 column 15"
+{
+  "message": "Failed to deserialize the JSON body into the target type: kind: unknown variant `wrong`, expected `base` or `overlay` at line 1 column 15"
+}
 
 == POST /stream/api/outputs/stream/scenes
 {"kind":"base","name":" "}
@@ -21,7 +23,9 @@
 == POST /stream/api/outputs/stream/scenes
 {"kind":"base"}
 < 422
-"Failed to deserialize the JSON body into the target type: missing field `name` at line 1 column 15"
+{
+  "message": "Failed to deserialize the JSON body into the target type: missing field `name` at line 1 column 15"
+}
 
 == PATCH /stream/api/scenes/5
 {"name":"The offering"}
@@ -69,7 +73,9 @@
 == PUT /stream/api/outputs/stream/scenes/order
 {"ids":"wrong"}
 < 422
-"Failed to deserialize the JSON body into the target type: ids: invalid type: string \"wrong\", expected a sequence at line 1 column 14"
+{
+  "message": "Failed to deserialize the JSON body into the target type: ids: invalid type: string \"wrong\", expected a sequence at line 1 column 14"
+}
 
 == POST /stream/api/scenes/5/elements
 {"color":"#102030","frame":{"hPct":20.0,"wPct":100.0,"xPct":0.0,"yPct":80.0},"kind":"color","opacity":0.5}
@@ -107,7 +113,9 @@
 == POST /stream/api/scenes/5/elements
 {"kind":"wrong"}
 < 422
-"Failed to deserialize the JSON body into the target type: kind: unknown variant `wrong`, expected one of `image`, `countdown`, `lyrics`, `verse`, `color`, `lower_third`, `playback` at line 1 column 15"
+{
+  "message": "Failed to deserialize the JSON body into the target type: kind: unknown variant `wrong`, expected one of `image`, `countdown`, `lyrics`, `verse`, `color`, `lower_third`, `playback` at line 1 column 15"
+}
 
 == POST /stream/api/scenes/99999/elements
 {"color":"#102030","frame":{"hPct":20.0,"wPct":100.0,"xPct":0.0,"yPct":80.0},"kind":"color","opacity":0.5}
@@ -182,7 +190,9 @@
 == PUT /stream/api/outputs/stream/overlays/4
 {"active":"wrong"}
 < 422
-"Failed to deserialize the JSON body into the target type: active: invalid type: string \"wrong\", expected a boolean at line 1 column 17"
+{
+  "message": "Failed to deserialize the JSON body into the target type: active: invalid type: string \"wrong\", expected a boolean at line 1 column 17"
+}
 
 == GET /stream/api/outputs/stream/def
 < 200

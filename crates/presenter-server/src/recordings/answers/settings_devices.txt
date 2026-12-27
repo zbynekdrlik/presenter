@@ -25,23 +25,25 @@
 
 == POST /integrations/resolume/hosts
 {"host":" ","isEnabled":false,"label":"Side"}
-< 500
+< 422
 {"message":"host cannot be empty"}
 
 == POST /integrations/resolume/hosts
 {"host":"side.example","isEnabled":false,"label":" "}
-< 500
+< 422
 {"message":"label cannot be empty"}
 
 == POST /integrations/resolume/hosts
 {"host":"side.example","isEnabled":false,"label":"Side","port":0}
-< 500
+< 422
 {"message":"port must be between 1 and 65535"}
 
 == POST /integrations/resolume/hosts
 {"label":"Side"}
 < 422
-"Failed to deserialize the JSON body into the target type: missing field `host` at line 1 column 16"
+{
+  "message": "Failed to deserialize the JSON body into the target type: missing field `host` at line 1 column 16"
+}
 
 == PUT /integrations/resolume/hosts/<id 1>
 {"host":"side.example","isEnabled":false,"label":"Side"}
@@ -67,7 +69,9 @@
 == PUT /integrations/resolume/hosts/<id 1>
 {}
 < 422
-"Failed to deserialize the JSON body into the target type: missing field `label` at line 1 column 2"
+{
+  "message": "Failed to deserialize the JSON body into the target type: missing field `label` at line 1 column 2"
+}
 
 == PUT /integrations/resolume/hosts/<id 2>
 {"host":"side.example","isEnabled":false,"label":"Side"}
@@ -77,7 +81,9 @@
 == PUT /integrations/resolume/hosts/wrong
 {"host":"side.example","isEnabled":false,"label":"Side"}
 < 400
-"Invalid URL: Cannot parse `id` with value `wrong`: UUID parsing failed: invalid character: found `w` at 1"
+{
+  "message": "Invalid URL: Cannot parse `id` with value `wrong`: UUID parsing failed: invalid character: found `w` at 1"
+}
 
 == GET /integrations/resolume/hosts
 < 200
@@ -248,23 +254,25 @@
 
 == POST /integrations/android-stage/displays
 {"host":" ","isEnabled":false,"label":"Side"}
-< 500
+< 422
 {"message":"host cannot be empty"}
 
 == POST /integrations/android-stage/displays
 {"host":"side.example","isEnabled":false,"label":" "}
-< 500
+< 422
 {"message":"label cannot be empty"}
 
 == POST /integrations/android-stage/displays
 {"host":"side.example","isEnabled":false,"label":"Side","port":0}
-< 500
+< 422
 {"message":"port must be between 1 and 65535"}
 
 == POST /integrations/android-stage/displays
 {"label":"Side"}
 < 422
-"Failed to deserialize the JSON body into the target type: missing field `host` at line 1 column 16"
+{
+  "message": "Failed to deserialize the JSON body into the target type: missing field `host` at line 1 column 16"
+}
 
 == PUT /integrations/android-stage/displays/<id 8>
 {"host":"tv.example","isEnabled":false,"label":"Side"}
@@ -287,7 +295,9 @@
 == PUT /integrations/android-stage/displays/<id 8>
 {}
 < 422
-"Failed to deserialize the JSON body into the target type: missing field `label` at line 1 column 2"
+{
+  "message": "Failed to deserialize the JSON body into the target type: missing field `label` at line 1 column 2"
+}
 
 == PUT /integrations/android-stage/displays/<id 2>
 {"host":"tv.example","isEnabled":false,"label":"Side"}
@@ -297,7 +307,9 @@
 == PUT /integrations/android-stage/displays/wrong
 {"host":"tv.example","isEnabled":false,"label":"Side"}
 < 400
-"Invalid URL: Cannot parse `id` with value `wrong`: UUID parsing failed: invalid character: found `w` at 1"
+{
+  "message": "Invalid URL: Cannot parse `id` with value `wrong`: UUID parsing failed: invalid character: found `w` at 1"
+}
 
 == GET /integrations/android-stage/displays
 < 200
@@ -509,7 +521,9 @@
 == POST /integrations/video-sources
 {}
 < 422
-"Failed to deserialize the JSON body into the target type: missing field `ndiName` at line 1 column 2"
+{
+  "message": "Failed to deserialize the JSON body into the target type: missing field `ndiName` at line 1 column 2"
+}
 
 == PUT /integrations/video-sources/<id 9>
 {"ndiName":"HALL (Camera 1)"}
@@ -525,7 +539,9 @@
 == PUT /integrations/video-sources/<id 9>
 {}
 < 422
-"Failed to deserialize the JSON body into the target type: missing field `ndiName` at line 1 column 2"
+{
+  "message": "Failed to deserialize the JSON body into the target type: missing field `ndiName` at line 1 column 2"
+}
 
 == PUT /integrations/video-sources/<id 2>
 {"ndiName":"HALL (Camera 1)"}
@@ -535,7 +551,9 @@
 == PUT /integrations/video-sources/wrong
 {"ndiName":"HALL (Camera 1)"}
 < 400
-"Invalid URL: Cannot parse `id` with value `wrong`: UUID parsing failed: invalid character: found `w` at 1"
+{
+  "message": "Invalid URL: Cannot parse `id` with value `wrong`: UUID parsing failed: invalid character: found `w` at 1"
+}
 
 == GET /integrations/video-sources
 < 200
@@ -565,4 +583,59 @@
 {"message":"video source not found"}
 
 == POST /integrations/video-sources/deactivate
+< 204
+
+== POST /integrations/video-sources
+{"ndiName":"HALL (Camera 2)"}
 < 200
+{
+  "createdAt": "<time>",
+  "id": "<id 10>",
+  "isActive": false,
+  "ndiName": "HALL (Camera 2)",
+  "updatedAt": "<time>"
+}
+
+== GET /integrations/video-sources/status
+< 200
+{
+  "discovered": [],
+  "ndiAvailable": false,
+  "sources": [
+    {
+      "detail": null,
+      "id": "<id 10>",
+      "isActive": false,
+      "ndiName": "HALL (Camera 2)",
+      "state": "unknown",
+      "unreachableAddress": null
+    }
+  ]
+}
+
+== GET /ndi/time
+< 200
+{"serverTimeMs":"<running>"}
+
+== POST /ndi/client-stats
+{"clockRttMs":null,"fps":50,"sourceId":"<id 2>"}
+< 204
+
+== POST /ndi/client-stats
+{}
+< 422
+{
+  "message": "Failed to deserialize the JSON body into the target type: missing field `sourceId` at line 1 column 2"
+}
+
+== POST /ndi/sessions/<id 2>/client-stats
+{"framesDecoded":250,"framesLive":true,"maxPresentGapMs":21,"presentedFps":50}
+< 503
+{"message":"NDI SDK not available"}
+
+== POST /ndi/sessions/<id 2>/client-stats
+{}
+< 422
+{
+  "message": "Failed to deserialize the JSON body into the target type: missing field `presentedFps` at line 1 column 2"
+}

@@ -42,7 +42,7 @@
 
 == GET /bible/books
 < 400
-"Failed to deserialize query string: missing field `translation`"
+{"message":"Failed to deserialize query string: missing field `translation`"}
 
 == GET /bible/search?translation=eng-kjv&query=Hiram
 < 200
@@ -84,7 +84,9 @@
 
 == GET /bible/search?translation=eng-kjv&query=Hiram&order=wrong
 < 400
-{"message":"Neznáme poradie výsledkov"}
+{
+  "message": "Failed to deserialize query string: order: unknown variant `wrong`, expected `relevance` or `bible`"
+}
 
 == PUT /bible/preferences
 {"characterLimit":120,"mainTranslation":"slk-seb","preferredMain":["slk-seb"],"secondaryTranslation":"eng-kjv"}
@@ -234,4 +236,6 @@
 == POST /bible/resolve
 {"book":"1 Kings"}
 < 422
-"Failed to deserialize the JSON body into the target type: missing field `mainTranslation` at line 1 column 18"
+{
+  "message": "Failed to deserialize the JSON body into the target type: missing field `mainTranslation` at line 1 column 18"
+}

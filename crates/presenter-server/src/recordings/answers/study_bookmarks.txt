@@ -70,7 +70,9 @@
 == POST /bible/study/bookmarks
 {"name":"no place"}
 < 422
-"Failed to deserialize the JSON body into the target type: missing field `translation` at line 1 column 19"
+{
+  "message": "Failed to deserialize the JSON body into the target type: missing field `translation` at line 1 column 19"
+}
 
 == GET /bible/study/bookmarks
 < 200

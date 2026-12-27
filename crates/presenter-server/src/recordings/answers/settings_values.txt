@@ -23,23 +23,27 @@
 
 == PUT /integrations/osc/settings
 {"addressPattern":"/note","enabled":false,"listenPort":0,"velocityMode":"one_based"}
-< 400
-{"message":"listener port must be between 1 and 65535"}
+< 422
+{"message":"osc port must be between 1 and 65535"}
 
 == PUT /integrations/osc/settings
 {"addressPattern":" ","enabled":false,"listenPort":39052,"velocityMode":"one_based"}
-< 400
-{"message":"address pattern cannot be empty"}
+< 422
+{"message":"osc address cannot be empty"}
 
 == PUT /integrations/osc/settings
 {"addressPattern":"/note","enabled":false,"listenPort":39052,"velocityMode":"wrong"}
 < 422
-"Failed to deserialize the JSON body into the target type: velocityMode: unknown variant `wrong`, expected `zero_based` or `one_based` at line 1 column 83"
+{
+  "message": "Failed to deserialize the JSON body into the target type: velocityMode: unknown variant `wrong`, expected `zero_based` or `one_based` at line 1 column 83"
+}
 
 == PUT /integrations/osc/settings
 {}
 < 422
-"Failed to deserialize the JSON body into the target type: missing field `enabled` at line 1 column 2"
+{
+  "message": "Failed to deserialize the JSON body into the target type: missing field `enabled` at line 1 column 2"
+}
 
 == GET /integrations/osc/status
 < 200
@@ -80,12 +84,12 @@
 
 == PUT /integrations/ableset/settings
 {"enabled":false,"host":" ","httpPort":39053,"libraryName":"Hymns","oscPort":39051,"songPrefixLength":3}
-< 400
+< 422
 {"message":"ableset host cannot be empty"}
 
 == PUT /integrations/ableset/settings
 {"enabled":false,"host":"127.0.0.1","httpPort":0,"libraryName":"Hymns","oscPort":39051,"songPrefixLength":3}
-< 400
+< 422
 {"message":"ableset osc/http ports must be between 1 and 65535"}
 
 == PUT /integrations/ableset/settings
@@ -105,7 +109,9 @@
 == PUT /integrations/ableset/settings
 {}
 < 422
-"Failed to deserialize the JSON body into the target type: missing field `enabled` at line 1 column 2"
+{
+  "message": "Failed to deserialize the JSON body into the target type: missing field `enabled` at line 1 column 2"
+}
 
 == GET /integrations/ableset/status
 < 200
@@ -158,7 +164,9 @@
 == POST /integrations/ableset/follow
 {"enabled":"wrong"}
 < 422
-"Failed to deserialize the JSON body into the target type: enabled: invalid type: string \"wrong\", expected a boolean at line 1 column 18"
+{
+  "message": "Failed to deserialize the JSON body into the target type: enabled: invalid type: string \"wrong\", expected a boolean at line 1 column 18"
+}
 
 == POST /settings/features
 {"companionEnabled":false,"companionPort":39054}
@@ -167,7 +175,7 @@
 
 == POST /settings/features
 {"companionEnabled":false,"companionPort":0}
-< 400
+< 422
 {"message":"companionPort must be between 1 and 65535"}
 
 == POST /settings/features
@@ -178,7 +186,9 @@
 == POST /settings/features
 {}
 < 422
-"Failed to deserialize the JSON body into the target type: missing field `companionEnabled` at line 1 column 2"
+{
+  "message": "Failed to deserialize the JSON body into the target type: missing field `companionEnabled` at line 1 column 2"
+}
 
 == GET /settings/features
 < 200
@@ -188,13 +198,29 @@
 < 200
 {"mode":"local"}
 
+== GET /healthz
+< 200
+{
+  "ai": {
+    "connected": false,
+    "error": "AI backend unreachable: AI nie je nakonfigurované: chýba API kľúč (PRESENTER_AI_API_KEY alebo Nastavenia → AI)",
+    "model": "google/gemini-3.8-flash"
+  },
+  "channel": "dev",
+  "ndi_parked": [],
+  "ndi_pipelines": [],
+  "ndi_pipelines_busy": false,
+  "status": "ok",
+  "version": "<version>"
+}
+
 == POST /ui/usage
 [{"count":3,"page":"/ui/operator","role":"clear-slide","shell":"phone"},{"count":1,"page":"a page?","role":"clear-slide","shell":"phone"},{"count":0,"page":"/ui/operator","role":"clear-slide","shell":"phone"}]
 < 204
 
 == POST /ui/usage
 [{"page":"/ui/operator"}]
-< 400
+< 204
 
 == POST /ui/usage
 {}

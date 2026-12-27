@@ -130,24 +130,28 @@
 
 == POST /timers/command
 {"command":"set_preach_limit"}
-< 500
-{"message":"missing field `seconds`"}
+< 422
+{"message":"Failed to deserialize the JSON body into the target type: missing field `seconds`"}
 
 == POST /timers/command
 {"command":"wrong"}
-< 500
+< 422
 {
-  "message": "unknown variant `wrong`, expected one of `set_countdown_target`, `set_countdown_target_local`, `adjust_countdown_target`, `start_countdown`, `pause_countdown`, `reset_countdown`, `start_preach`, `pause_preach`, `reset_preach`, `set_preach_limit`, `clear_preach_limit`"
+  "message": "Failed to deserialize the JSON body into the target type: command: unknown variant `wrong`, expected one of `set_countdown_target`, `set_countdown_target_local`, `adjust_countdown_target`, `start_countdown`, `pause_countdown`, `reset_countdown`, `start_preach`, `pause_preach`, `reset_preach`, `set_preach_limit`, `clear_preach_limit` at line 1 column 18"
 }
 
 == POST /timers/command
 {}
-< 500
-{"message":"missing field `command`"}
+< 422
+{
+  "message": "Failed to deserialize the JSON body into the target type: missing field `command` at line 1 column 2"
+}
 
 == POST /timers/command
-< 415
-"Expected request with `Content-Type: application/json`"
+< 422
+{
+  "message": "Failed to deserialize the JSON body into the target type: missing field `command` at line 1 column 2"
+}
 
 == GET /timers/overview
 < 200

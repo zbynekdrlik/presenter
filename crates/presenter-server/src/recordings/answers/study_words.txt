@@ -296,15 +296,18 @@
 < 200
 {"missing":false,"running":false,"texts":{"The old harbour":"Starý prístav"}}
 
-== POST /bible/study/places/a160272/article?update=1
+== POST /bible/study/places/a160272/article
+{"update":true}
 < 409
 {"message":"AI tu nie je zapnutá — zobrazujem len mapu, fotky a verše."}
 
 == POST /bible/study/places/a0a52ec/article
+{}
 < 409
 {"message":"AI tu nie je zapnutá — zobrazujem len mapu, fotky a verše."}
 
-== POST /bible/study/places/a160272/scene?book=1KI&chapter=8
+== POST /bible/study/places/a160272/scene
+{"book":"1KI","chapter":8}
 < 409
 {"message":"AI tu nie je zapnutá — zobrazujem len mapu, fotky a verše."}
 
@@ -316,11 +319,13 @@
   "texts": {"The old harbour":"Starý prístav","ruins at Tyre":"zrúcaniny Týru"}
 }
 
-== POST /bible/study/people/hiram-1ki-7-13/story?update=1
+== POST /bible/study/people/hiram-1ki-7-13/story
+{"update":true}
 < 409
 {"message":"AI tu nie je zapnutá — zobrazujem len mapu, fotky a verše."}
 
-== POST /bible/study/things/cedar/article?update=1
+== POST /bible/study/things/cedar/article
+{"update":true}
 < 409
 {"message":"AI tu nie je zapnutá — zobrazujem len mapu, fotky a verše."}
 

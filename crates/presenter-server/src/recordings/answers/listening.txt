@@ -35,7 +35,9 @@
 == PUT /listen/mics
 [{"id":"a"}]
 < 422
-"Failed to deserialize the JSON body into the target type: [0]: missing field `name` at line 1 column 11"
+{
+  "message": "Failed to deserialize the JSON body into the target type: [0]: missing field `name` at line 1 column 11"
+}
 
 == PUT /listen/mics
 []
@@ -55,7 +57,9 @@
 == PUT /listen/recorder
 {"enabled":"wrong"}
 < 422
-"Failed to deserialize the JSON body into the target type: enabled: invalid type: string \"wrong\", expected a boolean at line 1 column 18"
+{
+  "message": "Failed to deserialize the JSON body into the target type: enabled: invalid type: string \"wrong\", expected a boolean at line 1 column 18"
+}
 
 == PUT /listen/transcription
 {"dailyCapMinutes":60,"enabled":false}
@@ -92,7 +96,9 @@
 == PUT /listen/transcription
 {"enabled":"wrong"}
 < 422
-"Failed to deserialize the JSON body into the target type: enabled: invalid type: string \"wrong\", expected a boolean at line 1 column 18"
+{
+  "message": "Failed to deserialize the JSON body into the target type: enabled: invalid type: string \"wrong\", expected a boolean at line 1 column 18"
+}
 
 == PUT /listen/session
 {"mode":"off"}
@@ -119,7 +125,32 @@
 == PUT /listen/session
 {"mode":"wrong"}
 < 422
-"Failed to deserialize the JSON body into the target type: mode: unknown variant `wrong`, expected one of `on`, `off`, `auto` at line 1 column 15"
+{
+  "message": "Failed to deserialize the JSON body into the target type: mode: unknown variant `wrong`, expected one of `on`, `off`, `auto` at line 1 column 15"
+}
+
+== GET /listen/status
+< 200
+{
+  "dante": {
+    "device": "presenter-listen",
+    "error": "Na tomto počítači nie je nastavené rozhranie Dante (PRESENTER_LISTEN_DANTE_IFACE) — kanály „mic 1“ až „mic 4“ tu nie sú.",
+    "interface": null,
+    "state": "no_interface"
+  },
+  "mics": [],
+  "recorder": {"enabled":false,"enabledFor":null,"mics":[],"root":"/tmp/presenter-unit-test-recordings"},
+  "rejected": [],
+  "socket": {"bindAddr":"0.0.0.0:6980","error":null,"localAddr":null,"state":"idle"},
+  "transcription": {
+    "keyConfigured": false,
+    "mics": [],
+    "mode": "auto",
+    "model": "stt-rt-v6",
+    "setting": {"dailyCapMinutes":240,"enabled":false,"guestMic":null}
+  },
+  "unmatched": []
+}
 
 == GET /listen/guest/languages
 < 200

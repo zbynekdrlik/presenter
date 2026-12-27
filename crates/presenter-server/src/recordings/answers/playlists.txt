@@ -50,7 +50,9 @@
 
 == GET /playlists/wrong
 < 400
-"Invalid URL: Cannot parse `id` with value `wrong`: UUID parsing failed: invalid character: found `w` at 1"
+{
+  "message": "Invalid URL: Cannot parse `id` with value `wrong`: UUID parsing failed: invalid character: found `w` at 1"
+}
 
 == POST /playlists
 {"name":" Vigil ","showInDashboard":true}
@@ -158,12 +160,16 @@
 == PUT /playlists/<id 4>/entries
 {"entries":[{"type":"presentation"}]}
 < 422
-"Failed to deserialize the JSON body into the target type: entries[0]: missing field `presentationId` at line 1 column 36"
+{
+  "message": "Failed to deserialize the JSON body into the target type: entries[0]: missing field `presentationId` at line 1 column 36"
+}
 
 == PUT /playlists/<id 4>/entries
 {"entries":[{"type":"nothing"}]}
 < 422
-"Failed to deserialize the JSON body into the target type: entries[0].type: unknown variant `nothing`, expected `presentation` or `separator` at line 1 column 29"
+{
+  "message": "Failed to deserialize the JSON body into the target type: entries[0].type: unknown variant `nothing`, expected `presentation` or `separator` at line 1 column 29"
+}
 
 == PUT /playlists/<id 4>/entries
 {"entries":[{"entryId":"<id 5>","name":"Praise","type":"separator"},{"entryId":"<id 5>","name":"Praise","type":"separator"}]}

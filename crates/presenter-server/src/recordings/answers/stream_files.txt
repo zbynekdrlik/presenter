@@ -44,7 +44,7 @@
 
 == GET /stream/api/playback
 < 400
-"Failed to deserialize query string: missing field `url`"
+{"message":"Failed to deserialize query string: missing field `url`"}
 
 == POST /stream/api/playback/refresh
 {"url":"https://example.org/films"}
