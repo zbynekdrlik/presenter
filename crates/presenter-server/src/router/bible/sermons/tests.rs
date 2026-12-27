@@ -234,41 +234,37 @@ async fn create_takes_a_secondary_only_when_the_request_names_one() {
     assert_eq!(created["secondaryTranslation"], "slk-seb");
 }
 
+/// #1150 (owner 27.12.2026): the preacher parts his topics by empty slides, and
+/// Presenter's own slide editor changes a sermon like any other presentation.
 #[tokio::test]
-async fn a_sermons_slides_refuse_the_presentation_slide_routes() {
+async fn the_slide_editor_changes_a_sermon() {
     let (state, id) = with_a_sermon().await;
-    let (_, sermon) = raw(&state, Method::GET, &format!("/bible/sermons/{id}"), None).await;
-    let slide_id = sermon["slides"][0]["id"]
-        .as_str()
-        .expect("slide id")
-        .to_string();
-    let slide_uri = format!("/bible/presentations/{id}/slides/{slide_id}");
-    // #917: append, delete and reorder map to the items (tests below); only the
-    // slide text stays generated.
-    let refused = [(
-        Method::PATCH,
-        slide_uri.clone(),
-        Some(json!({ "bibleMain": "x", "bibleTranslation": "",
-            "bibleMainReference": "", "bibleTranslationReference": "" })),
-    )];
-
-    for (method, uri, body) in refused {
-        let (status, answer) = raw(&state, method.clone(), &uri, body).await;
-        assert_eq!(status, StatusCode::CONFLICT, "{method} {uri}: {answer}");
-        assert_eq!(
-            answer["message"],
-            "Slajdy kázne sa generujú z jej položiek — upravuje sa v /ui/study"
-        );
-    }
-    let rename = json!({ "name": "Premenovaná" });
     let uri = format!("/bible/presentations/{id}");
+    let (_, before) = raw(&state, Method::GET, &uri, None).await;
+    let slide_id = before["slides"][0]["id"].as_str().expect("slide id");
+    let slide_uri = format!("{uri}/slides/{slide_id}");
+
+    let text = json!({ "bibleMain": "1. VIERA je zárukou", "bibleTranslation": "",
+        "bibleMainReference": "", "bibleTranslationReference": "" });
+    let (status, edited) = raw(&state, Method::PATCH, &slide_uri, Some(text)).await;
+    assert_eq!(status, StatusCode::OK, "{edited}");
+    assert_eq!(edited["bibleMain"], "1. VIERA je zárukou");
+    assert_eq!(edited["bibleMainReference"], "Hebrejom 11:1a (SEB)");
+
+    let empty = json!({ "slides": [{ "bibleMain": "", "bibleTranslation": "",
+        "bibleMainReference": "", "bibleTranslationReference": "" }] });
+    let append = format!("{uri}/append");
+    let (status, longer) = raw(&state, Method::POST, &append, Some(empty)).await;
+    assert_eq!(status, StatusCode::OK, "{longer}");
+    assert_eq!(longer["slides"][0]["bibleMain"], "1. VIERA je zárukou");
+    assert_eq!(longer["slides"][1]["bibleMain"], "");
+
+    let rename = json!({ "name": "Premenovaná" });
     let (status, _) = raw(&state, Method::PATCH, &uri, Some(rename)).await;
-    assert_eq!(status, StatusCode::NO_CONTENT, "rename stays allowed");
+    assert_eq!(status, StatusCode::NO_CONTENT);
     let (_, list) = raw(&state, Method::GET, "/bible/presentations", None).await;
     assert_eq!(list[0]["name"], "Premenovaná");
     assert_eq!(list[0]["sermonDate"], json!(local_today()));
-    let (_, detail) = raw(&state, Method::GET, &uri, None).await;
-    assert_eq!(detail["sermonDate"], json!(local_today()));
 }
 
 // ---- #851 P4c: add and edit items ----------------------------------------------
