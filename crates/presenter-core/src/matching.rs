@@ -105,6 +105,16 @@ mod tests {
         );
         // One became two: the first one is it.
         assert_eq!(followed(&["x", "y"], &["xy"]), [Some(0), None]);
+        // The one between two that stand where they stood is it, also when it
+        // looks like its neighbour now.
+        assert_eq!(
+            followed(&["a", "", ""], &["a", "b", ""]),
+            [Some(0), Some(1), Some(2)]
+        );
+        assert_eq!(
+            followed(&["", "", "a"], &["", "b", "a"]),
+            [Some(0), Some(1), Some(2)]
+        );
         // Of equal ones each is followed once.
         assert_eq!(
             followed(&["", "a", "", ""], &["", "a", ""]),

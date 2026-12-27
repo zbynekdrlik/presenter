@@ -142,6 +142,13 @@ fn a_number_whose_words_were_deleted_is_no_text() {
     let one = "Žalm 103:2-5 (SEB)\n2 prvý\n\n4 tretí";
     assert_eq!(write(0, "2. prvý 3."), one);
     assert_eq!(write(0, "2. prvý\n\n3."), one);
+    // Of two verses the first one's words, its number left there.
+    let four = "Žalm 103:2-5 (SEB)\n3 tri\n4 štyri\n5 päť";
+    let typed = |typed: &str| changed(four, 30, |slides| slides.write(0, typed));
+    let without = "Žalm 103:2-5 (SEB)\n3 tri\n5 päť";
+    assert_eq!(typed("3. tri 4. 5. päť"), without);
+    assert_eq!(typed("3. 4. 5. päť"), "Žalm 103:2-5 (SEB)\n5 päť");
+    assert_eq!(typed("4. 5. päť"), "Žalm 103:2-5 (SEB)\n5 päť");
     // The words of a verse may end with a number.
     assert_eq!(
         write(1, "4. deň 10."),
@@ -173,6 +180,21 @@ fn a_slide_with_only_the_translation_is_a_part_of_its_verse() {
     });
     let text = changed(|slides| slides.insert(Some(2), Document::read("\n\n")));
     assert_eq!(text, "Ján 3:16-17 (SEB)\n16 Amen\n\n\n17 iný");
+    // The verse's own last word may be that sign.
+    let own = Document::read("Ján 3:16-17 (SEB)\n16 Amen …\n17 iný");
+    let shown_own = own.shown(&[Vec::new()]);
+    for slides in [
+        &["16a. Amen", "16b. …", "17. iný"][..],
+        &["16a. Amen", "16b. …", "16c. …", "17. iný"],
+        &["16a. Amen …", "16b. …", "17. iný"],
+    ] {
+        let read = SermonSlides::new(own.clone(), &shown_own, slides);
+        assert_eq!(
+            read.expect("its own slides").text(),
+            own.text(),
+            "{slides:?}"
+        );
+    }
     // Only after the first part, and only of the same verse.
     let made = |slides: &[&str]| SermonSlides::new(document.clone(), &shown, slides).is_some();
     assert!(!made(&["16a. Amen", "17b. …", "17. iný"]));
