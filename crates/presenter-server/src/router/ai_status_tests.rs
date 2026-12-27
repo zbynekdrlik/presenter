@@ -11,6 +11,7 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 use crate::ai::config::AiConfig;
 use crate::ai::test_support::{use_ai_at, MODEL};
 use crate::ai::AiSettings;
+use crate::config::Shared;
 use crate::router::asked::raw;
 use crate::state::AppState;
 
@@ -78,7 +79,7 @@ async fn the_environment_wins_only_for_the_calls() {
         ("PRESENTER_AI_API_KEY", "key-of-the-environment"),
         ("PRESENTER_AI_MODEL", "env/model"),
     ]);
-    state.set_test_ai_config(AiConfig::read(&env));
+    state.set_test_ai_config(AiConfig::read(&env, &Shared::read(&env)));
 
     let default = AiSettings::from(Provider::default());
     for stored in [default.model.as_str(), MODEL] {
@@ -88,9 +89,9 @@ async fn the_environment_wins_only_for_the_calls() {
         use_ai_at(&state, "http://stored/v1".to_string()).await;
     }
     let mut state = AppState::in_memory().await.unwrap();
-    state.set_test_ai_config(AiConfig::read(&env));
+    state.set_test_ai_config(AiConfig::read(&env, &Shared::read(&env)));
     let ask = json!({ "systemPromptExtra": "Odpovedaj stručne." });
     raw(&state, Method::PUT, "/ai/settings", Some(ask)).await;
-    let written = state.stored_ai_settings().await.unwrap();
+    let written = state.ai_service().stored().await.unwrap();
     assert_eq!((written.api_key, written.model), (None, default.model));
 }

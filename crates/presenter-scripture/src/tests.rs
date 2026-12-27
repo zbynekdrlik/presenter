@@ -6,7 +6,9 @@ use std::collections::BTreeSet;
 use std::time::Duration;
 
 use presenter_core::bible::{BibleIngestionBatch, BookScope, SearchOrder};
-use presenter_core::{BiblePassage, BibleReference, BibleTranslation};
+use presenter_core::{
+    BiblePassage, BiblePreferences, BiblePreferencesDraft, BibleReference, BibleTranslation,
+};
 use presenter_kit::capture::{quoted, Capture, Captured};
 use presenter_persistence::{Repository, RepositoryError};
 use wiremock::matchers::{path, query_param};
@@ -304,4 +306,33 @@ async fn a_numbering_maps_both_ways_and_is_kept_until_a_reimport() {
         let found = church.scripture.numbering(none).await.unwrap();
         assert!(found.is_none(), "{none:?}");
     }
+}
+
+#[tokio::test]
+async fn two_changes_of_the_preferences_at_once_are_both_kept() {
+    let repository = Repository::connect_in_memory().await.unwrap();
+    let scripture = Scripture::new(
+        repository,
+        NltConfig::for_test("http://127.0.0.1:9", Duration::from_secs(1)),
+    );
+    let main = BiblePreferencesDraft {
+        main_translation: Some(SEB.to_string()),
+        ..Default::default()
+    };
+    let limit = BiblePreferencesDraft {
+        character_limit: Some(200),
+        ..Default::default()
+    };
+    let told = std::sync::Mutex::new(Vec::new());
+    let tell = |stored: &BiblePreferences| told.lock().unwrap().push(stored.clone());
+    let (first, second) = tokio::join!(
+        scripture.change_preferences(main, tell),
+        scripture.change_preferences(limit, tell),
+    );
+    let (before, after) = second.unwrap();
+    assert_eq!(first.unwrap().1, before);
+    assert_eq!((before.character_limit, after.character_limit), (320, 200));
+    assert_eq!(after.main_translation.as_deref(), Some(SEB));
+    assert_eq!(scripture.preferences().await.unwrap(), after);
+    assert_eq!(told.into_inner().unwrap(), [before, after]);
 }

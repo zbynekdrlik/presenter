@@ -86,14 +86,12 @@ mod companion;
 pub mod config;
 mod drive;
 pub mod https;
-mod jobs;
 mod live;
 mod log_budget;
 #[cfg(feature = "mock-integrations")]
 pub mod mock_integrations;
 mod osc;
 pub mod panic_policy;
-mod place_story;
 mod playback;
 #[cfg(test)]
 mod recordings;
@@ -101,8 +99,6 @@ mod resolume;
 pub mod router;
 mod stage_connections;
 pub mod state;
-mod study_audio;
-mod talk_summary;
 mod turn;
 mod ui;
 

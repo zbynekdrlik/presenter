@@ -1,8 +1,9 @@
 //! #1137: the spending over HTTP, with a fake AI that names its price.
 
 use super::*;
+use crate::config::Shared;
 use crate::router::asked::raw;
-use crate::router::bible::places::story_tests::{fake_ai, state, Setup};
+use crate::router::study::tests::stories::{fake_ai, state, Setup};
 use axum::http::{Method, StatusCode};
 use presenter_kit::Env;
 use serde_json::{json, Value};
@@ -101,14 +102,11 @@ async fn the_other_hall_and_the_development_stand_beside_this_one() {
             .mount(&ai)
             .await;
     }
-    let setup = Setup {
-        peer: Some(format!("{}/pp", ai.uri())),
-        ..Setup::default()
-    };
-    let state = state(&ai, setup).await;
+    let state = state(&ai, Setup::default()).await;
     let config = SpendConfig {
         site: Some("SNV".into()),
-        development_url: Some(format!("{}/dev", ai.uri())),
+        other_hall: Peer::at(&format!("{}/pp", ai.uri())),
+        development: Peer::at(&format!("{}/dev", ai.uri())),
     };
     let view = overview(&state, &config).await.expect("overview");
     assert_eq!(view.here.site.as_deref(), Some("SNV"));
@@ -128,7 +126,7 @@ async fn the_development_tells_only_what_its_key_cost() {
     chat(&state, "the-operator-1").await;
     let config = SpendConfig {
         site: Some(DEVELOPMENT.into()),
-        development_url: None,
+        ..SpendConfig::default()
     };
     let spend = own_spend(&state, &config).await.expect("own");
     assert_eq!(spend.rows, []);
@@ -138,22 +136,24 @@ async fn the_development_tells_only_what_its_key_cost() {
 #[tokio::test]
 async fn a_hall_that_does_not_answer_is_left_out() {
     let ai = priced_ai().await;
-    let setup = Setup {
-        peer: Some(format!("{}/old-version", ai.uri())),
-        ..Setup::default()
+    let state = state(&ai, Setup::default()).await;
+    let config = SpendConfig {
+        other_hall: Peer::at(&format!("{}/old-version", ai.uri())),
+        ..SpendConfig::default()
     };
-    let view = overview(&state(&ai, setup).await, &SpendConfig::default())
-        .await
-        .expect("overview");
+    let view = overview(&state, &config).await.expect("overview");
     assert!(view.other.is_none() && view.development.is_none());
 }
 
 #[test]
 fn an_empty_setting_is_no_setting() {
-    let config = SpendConfig::read(&Env::of(&[
+    let env = Env::of(&[
         ("PRESENTER_SITE", "SNV"),
         ("PRESENTER_AI_SPEND_DEV_URL", " "),
-    ]));
+        ("PRESENTER_SYNC_PEER_URL", "http://pp:80/"),
+    ]);
+    let config = SpendConfig::read(&env, &Shared::read(&env));
     assert_eq!(config.site.as_deref(), Some("SNV"));
-    assert_eq!(config.development_url, None);
+    assert!(config.development.is_none());
+    assert_eq!(config.other_hall.unwrap().base(), "http://pp:80");
 }

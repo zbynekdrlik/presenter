@@ -119,7 +119,7 @@ impl StructureCache {
 /// The server's main translation; without a stored one the first installed
 /// Slovak translation, else the first installed one (never the remote NLT).
 async fn main_translation(state: &AppState) -> anyhow::Result<Option<String>> {
-    if let Some(code) = state.get_bible_preferences().await?.main_translation {
+    if let Some(code) = state.scripture().preferences().await?.main_translation {
         return Ok(Some(code));
     }
     let installed = state.scripture.translations().await?;

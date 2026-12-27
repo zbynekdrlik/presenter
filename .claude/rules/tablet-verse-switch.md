@@ -163,8 +163,7 @@ with another device's.
   `refused`, `failed` or `replaced` (a newer tap came first).
 - One INFO line per APPLIED tap, target `presenter::bible::tap`. A refused tap or a late retry logs
   `presenter::bible::late_tap` (`OtherServer` / `Expired` there can be a first tap after a restart
-  or a long pause, which is sent again at once). Dev's `gst-debug.conf` hides both
-  (`observability.md`).
+  or a long pause, which is sent again at once).
 - After a service:
   `journalctl -u presenter --since today | grep -E 'presenter::bible::(tap|late_tap)'`.
   `attempts` > 1 or a long `round_trip_ms` next to a 0–3 ms server latency = the time was lost

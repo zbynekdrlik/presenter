@@ -57,9 +57,10 @@ pub(super) async fn seb_main_kjv_secondary() -> AppState {
     )
     .await;
     state
-        .set_bible_preferences(
-            BiblePreferences::default().with_secondary_translation(Some("eng-kjv".to_string())),
-        )
+        .change_bible_preferences(BiblePreferencesDraft {
+            secondary_translation: Some("eng-kjv".to_string()),
+            ..Default::default()
+        })
         .await
         .expect("preferences");
     state
@@ -166,9 +167,10 @@ async fn an_edited_nlt_secondary_names_its_book_without_calling_the_api() {
         .await;
     state.set_test_nlt(NltConfig::for_test(&server.uri(), Duration::from_secs(5)));
     state
-        .set_bible_preferences(
-            BiblePreferences::default().with_secondary_translation(Some(NLT.to_string())),
-        )
+        .change_bible_preferences(BiblePreferencesDraft {
+            secondary_translation: Some(NLT.to_string()),
+            ..Default::default()
+        })
         .await
         .expect("preferences");
     let reference = BibleReference::new_with_code("1 Ján", "1JN", 62, 1, 1, 1).expect("reference");

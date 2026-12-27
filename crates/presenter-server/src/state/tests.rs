@@ -664,9 +664,9 @@ async fn trigger_bible_passage_without_secondary_text_has_no_secondary_reference
         .await
         .unwrap();
     state
-        .set_bible_preferences(presenter_core::BiblePreferences {
+        .change_bible_preferences(presenter_core::BiblePreferencesDraft {
             secondary_translation: Some("test".to_string()),
-            ..presenter_core::BiblePreferences::default()
+            ..Default::default()
         })
         .await
         .unwrap();

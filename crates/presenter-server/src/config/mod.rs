@@ -6,18 +6,16 @@ use crate::ai::config::AiConfig;
 use crate::android_stage::AndroidStageConfig;
 use crate::https::HttpsConfig;
 use crate::osc::OscConfig;
-use crate::place_story::PlaceStoryConfig;
 use crate::playback::PlaybackConfig;
 use crate::router::study_site;
 use crate::stage_connections::StageHeartbeatConfig;
 use crate::state::{stream_assets, CompanionConfig, StartupMode};
-use crate::study_audio::config::StudyAudioConfig;
-use crate::talk_summary::TalkConfig;
 use crate::turn::TurnKey;
 use anyhow::Context;
-use presenter_kit::{ApiKey, Env};
-use presenter_listen::{Given, ListenConfig};
+use presenter_kit::{ApiKey, Env, Peer};
+use presenter_listen::ListenConfig;
 use presenter_scripture::NltConfig;
+use presenter_study::StudyConfig;
 use std::path::PathBuf;
 
 pub const DEFAULT_SERVER_PORT: u16 = 80;
@@ -43,9 +41,7 @@ pub struct ServerConfig {
     /// `None` = off, `Err` = on, but a value cannot be used.
     pub(crate) https: Option<Result<HttpsConfig, String>>,
     pub(crate) nlt: NltConfig,
-    pub(crate) study_audio: StudyAudioConfig,
-    pub(crate) talk: TalkConfig,
-    pub(crate) place_stories: PlaceStoryConfig,
+    pub(crate) study: StudyConfig,
     pub(crate) listen: ListenConfig,
     pub(crate) android_stage: AndroidStageConfig,
     pub(crate) playback: PlaybackConfig,
@@ -87,14 +83,12 @@ impl ServerConfig {
             access: AccessConfig::read(env, &shared),
             https: HttpsConfig::read(env, &shared),
             nlt: NltConfig::read(env),
-            study_audio: StudyAudioConfig::read(env, &shared),
-            talk: TalkConfig::read(env, &shared),
-            place_stories: PlaceStoryConfig::read(env, &shared),
+            study: StudyConfig::read(env, &shared.for_study()),
             listen: ListenConfig::read(env, &shared.for_listening()),
             android_stage: AndroidStageConfig::read(env),
             playback: PlaybackConfig::read(env),
             stream_assets_dir: stream_assets::dir(env, &shared),
-            ai: AiConfig::read(env),
+            ai: AiConfig::read(env, &shared),
             shared,
         })
     }
@@ -131,10 +125,23 @@ impl Shared {
         }
     }
 
-    fn for_listening(&self) -> Given {
-        Given {
+    /// The other hall's server.
+    pub(crate) fn peer(&self) -> Option<Peer> {
+        self.sync_peer_url.as_deref().and_then(Peer::at)
+    }
+
+    fn for_listening(&self) -> presenter_listen::Given {
+        presenter_listen::Given {
             folder: stream_assets::dir_of_db(&self.database_url),
             guest_host: self.guest_host.clone(),
+            soniox_key: self.soniox_key.clone(),
+        }
+    }
+
+    fn for_study(&self) -> presenter_study::Given {
+        presenter_study::Given {
+            folder: stream_assets::dir_of_db(&self.database_url),
+            peer: self.peer(),
             soniox_key: self.soniox_key.clone(),
         }
     }
@@ -276,6 +283,29 @@ mod tests {
             ("PRESENTER_LISTEN_SONIOX_API_KEY", "  "),
         ]);
         assert!(blank.guest_host.is_none() && blank.soniox_key.is_none());
+    }
+
+    #[test]
+    fn the_study_is_given_the_databases_folder_the_other_hall_and_the_key() {
+        let config = read(&[
+            (
+                "PRESENTER_DB_URL",
+                "sqlite:///opt/presenter-dev/presenter.db",
+            ),
+            ("PRESENTER_SYNC_PEER_URL", "http://hall.example.org/"),
+            ("PRESENTER_LISTEN_SONIOX_API_KEY", "test-key-not-real"),
+        ]);
+        let (aloud, stories) = (&config.study.aloud, &config.study.stories);
+        assert!(aloud.dir.starts_with("/opt/presenter-dev"));
+        for peer in [&aloud.peer, &stories.peer] {
+            let peer = peer.as_ref().map(presenter_kit::Peer::base);
+            assert_eq!(peer, Some("http://hall.example.org"));
+        }
+        let speech = &config.study.talks.speech;
+        for key in [&aloud.key, &speech.key] {
+            let key = key.as_ref().map(|key| key.0.as_str());
+            assert_eq!(key, Some("test-key-not-real"));
+        }
     }
 
     #[test]

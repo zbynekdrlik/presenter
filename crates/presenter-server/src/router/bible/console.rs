@@ -9,13 +9,13 @@ use presenter_api::bible::console::{
     Book, BookChapter, ConsoleStart, ListTranslations, ReadBooks, ReadPreferences, ResolvePassage,
     SavePreferences, SearchBible, StartConsole,
 };
+use presenter_core::bible::BookScope;
 use presenter_core::{BiblePassage, BiblePreferences, BibleTranslation};
 use tracing::instrument;
 
 use super::super::contract::{Call, Serve};
 use super::super::AppError;
 use super::resolve::resolve_passage;
-use super::study::parse_scope;
 use crate::state::AppState;
 
 const MIN_QUERY_BYTES: usize = 2;
@@ -35,6 +35,13 @@ pub(crate) fn study_routes() -> Router<AppState> {
         .serve(ReadBooks, books)
         .serve(SearchBible, search)
         .serve(ResolvePassage, resolve_passage)
+}
+
+/// The part of the Bible to search in, as the search and the study's word list
+/// ask for it.
+pub(in crate::router) fn parse_scope(scope: Option<&str>) -> Result<BookScope, AppError> {
+    BookScope::parse(scope.unwrap_or_default())
+        .ok_or_else(|| AppError::bad_request_message("Neznámy rozsah hľadania"))
 }
 
 #[instrument(skip(state))]
@@ -60,7 +67,7 @@ async fn start(
     State(state): State<AppState>,
     call: Call<StartConsole>,
 ) -> Result<ConsoleStart, AppError> {
-    let preferences = state.get_bible_preferences().await?;
+    let preferences = state.scripture().preferences().await?;
     let asked = call.ask.translation.filter(|code| !code.is_empty());
     let translation = asked.or_else(|| preferences.main_translation.clone());
     let books = match &translation {
@@ -130,7 +137,7 @@ async fn preferences(
     State(state): State<AppState>,
     _: Call<ReadPreferences>,
 ) -> Result<BiblePreferences, AppError> {
-    Ok(state.get_bible_preferences().await?)
+    Ok(state.scripture().preferences().await?)
 }
 
 #[instrument(skip(state))]
@@ -138,5 +145,5 @@ async fn save_preferences(
     State(state): State<AppState>,
     call: Call<SavePreferences>,
 ) -> Result<(), AppError> {
-    Ok(state.update_bible_preferences(call.ask).await?)
+    Ok(state.change_bible_preferences(call.ask).await?)
 }

@@ -9,7 +9,7 @@ use std::time::Instant;
 
 use chrono::NaiveDate;
 use presenter_api::bible::sermons::PlaceChange;
-use presenter_core::bible::running_text::Side;
+use presenter_core::bible::running_text::{own_text, Side};
 use presenter_core::bible::sermon::{
     default_sermon_title, default_service_date, source_text, Document, Place,
 };
@@ -19,7 +19,6 @@ use presenter_persistence::{
 };
 use presenter_scripture::is_remote;
 
-use super::super::study_bookmarks::check_text;
 use super::super::AppState;
 use super::commit::{log_sermon_write, SermonChange, SermonLine};
 use super::passage::{Online, VerseRange};
@@ -117,7 +116,7 @@ impl AppState {
         origin: &SermonOrigin,
     ) -> anyhow::Result<SermonDetail> {
         let started = Instant::now();
-        let preferences = self.get_bible_preferences().await?;
+        let preferences = self.scripture.preferences().await?;
         let default_translation = match draft.default_translation.as_deref() {
             Some(named) => self.sermon_translation(named, Online::Refused).await?.code,
             None => self.usual_translation(preferences).await?,
@@ -197,7 +196,7 @@ impl AppState {
         origin: &SermonOrigin,
     ) -> anyhow::Result<SermonDetail> {
         let mut sermon = self.seen_sermon(id, expected_revision).await?;
-        let own = check_text(text).map_err(|refusal| SermonRefusal::new(refusal.0))?;
+        let own = own_text(text).map_err(|refusal| SermonRefusal::new(refusal.to_string()))?;
         let (place, verses) = self.sermon_passage(range).await?;
         let mut document = Document::read(&sermon.text);
         document.append(match own {

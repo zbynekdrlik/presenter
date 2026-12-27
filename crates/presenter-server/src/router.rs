@@ -21,11 +21,11 @@ mod rig_status;
 mod stage;
 mod stage_shell;
 mod stream;
+mod study;
 mod study_pwa;
 pub mod study_site;
 mod sync;
 mod tablet_pwa;
-mod talk_summary;
 mod timers;
 mod ui_routes;
 mod ui_usage;
@@ -48,6 +48,7 @@ use presenter_api::live::{HearEvents, Listener};
 use presenter_api::pages::ReadNetwork;
 use presenter_api::picture::{ReadClock, ReportConnection, ReportPicture};
 use presenter_api::Endpoint;
+use presenter_study::Why;
 use std::net::SocketAddr;
 use tracing::instrument;
 
@@ -379,6 +380,19 @@ impl AppError {
         Self::new(status, anyhow::anyhow!(err.to_string()))
     }
 
+    /// What the study does not do, in its own words (#1142).
+    fn by_study(refusal: &presenter_study::Refusal) -> Self {
+        let status = match refusal.why {
+            Why::NotThere => StatusCode::NOT_FOUND,
+            Why::Unfit => StatusCode::UNPROCESSABLE_ENTITY,
+            Why::Off => StatusCode::CONFLICT,
+            Why::Spent => StatusCode::TOO_MANY_REQUESTS,
+            Why::Provider => StatusCode::BAD_GATEWAY,
+            Why::Store => StatusCode::INTERNAL_SERVER_ERROR,
+        };
+        Self::new(status, anyhow::anyhow!(refusal.words.clone()))
+    }
+
     /// 429 with `Retry-After`: who asks so often waits.
     fn too_many_requests(message: impl Into<String>, retry_after_secs: u64) -> Self {
         Self {
@@ -430,6 +444,9 @@ impl From<anyhow::Error> for AppError {
     fn from(err: anyhow::Error) -> Self {
         if let Some(remote) = err.downcast_ref::<presenter_scripture::RemoteBibleError>() {
             return Self::remote_bible(remote);
+        }
+        if let Some(refusal) = err.downcast_ref::<presenter_study::Refusal>() {
+            return Self::by_study(refusal);
         }
         match err.downcast_ref::<presenter_persistence::RepositoryError>() {
             Some(presenter_persistence::RepositoryError::NotFound(msg)) => Self::not_found(*msg),

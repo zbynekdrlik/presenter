@@ -55,7 +55,7 @@ pub async fn drive_case(
         }
     };
 
-    let char_limit = match state.get_bible_preferences().await {
+    let char_limit = match state.scripture().preferences().await {
         Ok(prefs) => prefs.character_limit,
         Err(e) => {
             return failed_trace(

@@ -5,25 +5,48 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use chrono::Local;
-use presenter_ai::{Ai, CallRecord, HealthCache, Paid, Provider, SpendBook};
+use presenter_ai::{
+    Ai, AiInUse, CallRecord, HealthCache, Paid, Provider, ProviderConfig, SpendBook,
+};
 use presenter_persistence::{AiCall, Repository};
 
 use super::{AiSettings, AI_SETTINGS};
 use crate::state::AppState;
 
-/// What lasts between the calls.
-#[derive(Clone)]
 pub(crate) struct AiService {
-    pub(crate) calls: Arc<CallRecord>,
+    repository: Repository,
+    environment: ProviderConfig,
+    calls: Arc<CallRecord>,
     pub(crate) health: Arc<HealthCache>,
 }
 
 impl AiService {
-    pub(crate) fn new(repository: Repository) -> Self {
+    pub(crate) fn new(repository: Repository, environment: ProviderConfig) -> Self {
+        let book = Arc::new(PaidCalls(repository.clone()));
         Self {
-            calls: Arc::new(CallRecord::kept_in(Arc::new(PaidCalls(repository)))),
+            repository,
+            environment,
+            calls: Arc::new(CallRecord::kept_in(book)),
             health: Arc::default(),
         }
+    }
+
+    /// What the settings page keeps.
+    pub(crate) async fn stored(&self) -> anyhow::Result<AiSettings> {
+        let stored = self.repository.setting(&AI_SETTINGS).await?;
+        Ok(stored.unwrap_or_else(|| Provider::default().into()))
+    }
+}
+
+#[async_trait]
+impl AiInUse for AiService {
+    /// The environment wins here and only here: what is stored or shown is
+    /// [`Self::stored`], so that a save on the settings page never writes the
+    /// environment's address or key down (#679).
+    async fn now(&self) -> anyhow::Result<Ai> {
+        let stored = Provider::from(self.stored().await?);
+        let provider = self.environment.over(stored);
+        Ok(Ai::new(provider, Arc::clone(&self.calls)))
     }
 }
 
@@ -45,17 +68,8 @@ impl SpendBook for PaidCalls {
 }
 
 impl AppState {
-    /// Who is asked now. The environment wins here and only here: what is
-    /// stored or shown is `stored_ai_settings`, so that a save on the settings
-    /// page never writes the environment's address or key down (#679).
+    /// Who is asked now.
     pub(crate) async fn ai(&self) -> anyhow::Result<Ai> {
-        let stored = Provider::from(self.stored_ai_settings().await?);
-        let provider = self.ai_config().provider.over(stored);
-        Ok(Ai::new(provider, Arc::clone(&self.ai_service().calls)))
-    }
-
-    pub(crate) async fn stored_ai_settings(&self) -> anyhow::Result<AiSettings> {
-        let stored = self.repository().setting(&AI_SETTINGS).await?;
-        Ok(stored.unwrap_or_else(|| Provider::default().into()))
+        self.ai_service().now().await
     }
 }

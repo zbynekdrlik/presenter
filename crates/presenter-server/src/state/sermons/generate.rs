@@ -68,7 +68,7 @@ impl AppState {
         reading: &Reading,
         stored: &[BiblePresentationSlide],
     ) -> anyhow::Result<GeneratedSermon> {
-        let character_limit = self.get_bible_preferences().await?.character_limit;
+        let character_limit = self.scripture.preferences().await?.character_limit;
         let translations = self.scripture.translations().await?;
         let secondary = sermon
             .secondary_translation_code

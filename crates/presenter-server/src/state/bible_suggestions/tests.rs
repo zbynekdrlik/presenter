@@ -8,7 +8,9 @@ use chrono::Utc;
 use presenter_core::bible::BibleIngestionBatch;
 use presenter_core::listen::detect::Confidence;
 use presenter_core::listen::transcript::ClosedSentence;
-use presenter_core::{BiblePassage, BiblePreferences, BibleReference, BibleTranslation, LiveEvent};
+use presenter_core::{
+    BiblePassage, BiblePreferencesDraft, BibleReference, BibleTranslation, LiveEvent,
+};
 use tokio::sync::broadcast;
 
 use super::*;
@@ -36,9 +38,10 @@ async fn seb_and_kjv() -> AppState {
     seed(&state, "slk-seb", "sk", "Ján").await;
     seed(&state, "eng-kjv", "en", "John").await;
     state
-        .set_bible_preferences(
-            BiblePreferences::default().with_main_translation(Some("slk-seb".to_string())),
-        )
+        .change_bible_preferences(BiblePreferencesDraft {
+            main_translation: Some("slk-seb".to_string()),
+            ..Default::default()
+        })
         .await
         .expect("preferences");
     state

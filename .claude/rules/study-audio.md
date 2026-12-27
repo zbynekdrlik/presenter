@@ -1,8 +1,7 @@
 ---
 paths:
-  - "crates/presenter-server/src/study_audio/**"
-  - "crates/presenter-server/src/state/study_audio.rs"
-  - "crates/presenter-server/src/router/bible/study_audio*.rs"
+  - "crates/presenter-study/src/aloud/**"
+  - "crates/presenter-server/src/router/study/aloud.rs"
   - "crates/presenter-ui/src/pages/study/audio.rs"
   - "crates/presenter-ui/src/state/study_audio.rs"
   - "crates/presenter-api/src/study/audio.rs"
@@ -46,12 +45,12 @@ credit), voice **Adrian** for every translation (owner pick).
   the chapter fails later. Logs `presenter::study::audio`: one INFO per synthesis (characters, ms,
   outcome), WARN on cap / failure with Soniox's `error_message (error_type)`. Never the key, never
   the verse text (licensed translations).
-- **API** (`router/bible/study_audio.rs`): `GET /bible/study/audio`, `POST …/chapter`
+- **API** (`router/study/aloud.rs`): `GET /bible/study/audio`, `POST …/chapter`
   `{translation, bookCode, chapter, voice?}` (a POST: a prefetch never pays),
   `GET …/file/<64 hex>.mp3` Range-aware (`stream_playback::parse_range`; Safari needs 206).
   Refusals: off/NLT 409, voice/empty 422, cap 429, Soniox 502.
 - **A synthesis never rides one request (#1067):** a chapter can take 120 s and the Cloudflare tunnel
-  cuts an origin request at 100 s. `POST …/chapter` goes through `StudyAudio::ask`: cache → peer →
+  cuts an origin request at 100 s. `POST …/chapter` goes through `Aloud::chapter`: cache → peer →
   a synthesis in its own task (the same `fill`: one at a time, cache re-read under the lock, cap
   checked first); the ask waits `answer_within` (20 s; `PRESENTER_STUDY_TTS_ANSWER_WITHIN_MS`, the
   plan spec sets 0) and then answers **202** `{preparing: true, message: "Pripravujem čítanie…"}`.
@@ -61,8 +60,7 @@ credit), voice **Adrian** for every translation (owner pick).
   without recording its end (a panic, an abort) is marked failed by a drop guard (`JobGuard`), never
   left "running". The page stops asking after 5 min ("Nahrávka sa nepripravila — skús znova", ↻). The page asks
   again every 2 s while `ChapterAnswer::Preparing`, the bar says "Pripravujem čítanie…", and only
-  the newest ask (`ticket`) may land. `StudyAudio::chapter` (waits for the whole synthesis) is
-  test-only.
+  the newest ask (`ticket`) may land.
 - **UI** (`pages/study/audio.rs`, pure half `state/study_audio.rs`): `VerseAction::Listen` LAST in
   the verse sheet, the ONLY entry point (owner 09.12.2026: "za mna je hore uz hrozne malo miesta
   cize ak by to bolo len cez kliknutie na vers tak je to ok … a to iste pocuvat sa dostalo na prve
