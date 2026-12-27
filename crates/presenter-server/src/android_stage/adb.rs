@@ -611,3 +611,41 @@ pub(super) async fn install_stage_apk(
         ))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// #1156: a TV that hangs left two more processes behind every 20 s.
+    #[tokio::test]
+    async fn a_command_nobody_waits_for_any_more_is_ended() {
+        let dir = tempfile::tempdir().unwrap();
+        let started = dir.path().join("started");
+        let runner = ProcessAdbRunner {
+            adb_bin: Arc::new("/bin/sh".into()),
+        };
+        let hangs = format!("echo $$ > '{}'; exec sleep 60", started.display());
+        let args = adb_args(["-c", &hangs]);
+        let pid = async {
+            loop {
+                let written = std::fs::read_to_string(&started).unwrap_or_default();
+                if written.ends_with('\n') {
+                    break written.trim().to_string();
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        };
+        let pid = tokio::select! {
+            pid = pid => pid,
+            ended = runner.run(&args) => panic!("it sleeps for a minute: {ended:?}"),
+        };
+        let process = Path::new("/proc").join(&pid);
+        for _ in 0..250 {
+            if !process.exists() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert!(!process.exists(), "process {pid} still runs");
+    }
+}
