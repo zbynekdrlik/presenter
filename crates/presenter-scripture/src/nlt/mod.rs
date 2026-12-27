@@ -24,6 +24,9 @@ pub(crate) use client::NltClient;
 pub use client::NltConfig;
 pub(crate) use parse::NltVerse;
 
+/// Its lines in the log.
+pub(crate) const LOG_TARGET: &str = "presenter::bible::nlt";
+
 /// The NLT's code.
 pub const NLT: &str = "eng-nlt";
 

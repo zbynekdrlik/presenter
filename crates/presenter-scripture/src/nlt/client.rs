@@ -23,7 +23,7 @@ use std::time::{Duration, Instant};
 use super::books::nlt_book_abbreviation;
 use super::cache::{ChunkCache, ChunkKey};
 use super::parse::{parse_verses, NltVerse};
-use super::RemoteBibleError;
+use super::{RemoteBibleError, LOG_TARGET};
 use presenter_core::BibleReference;
 use presenter_kit::Env;
 
@@ -88,6 +88,7 @@ pub(crate) struct NltClient {
 impl NltClient {
     pub(crate) fn new(config: NltConfig) -> Self {
         tracing::info!(
+            target: LOG_TARGET,
             api_url = %config.base_url,
             anonymous_key = config.api_key == DEFAULT_API_KEY,
             "NLT: eng-nlt is served on demand from the NLT API"
@@ -110,7 +111,7 @@ impl NltClient {
         at: &BibleReference,
     ) -> Result<Vec<NltVerse>, RemoteBibleError> {
         let Some(abbreviation) = nlt_book_abbreviation(book_code) else {
-            tracing::debug!(book_code, "NLT: book outside the canon — no verses");
+            tracing::debug!(target: LOG_TARGET, book_code, "NLT: book outside the canon — no verses");
             return Ok(Vec::new());
         };
         let start = at.verse_start.max(1);
@@ -144,11 +145,12 @@ impl NltClient {
     ) -> Result<Arc<Vec<NltVerse>>, RemoteBibleError> {
         let cached = self.lock_cache().get(&key);
         if let Some(verses) = cached {
-            tracing::debug!(reference, verses = verses.len(), "NLT cache hit");
+            tracing::debug!(target: LOG_TARGET, reference, verses = verses.len(), "NLT cache hit");
             return Ok(verses);
         }
         if let Some(retry_in) = self.backoff_remaining() {
             tracing::debug!(
+                target: LOG_TARGET,
                 reference,
                 ?retry_in,
                 "NLT API was unreachable — failing fast"
@@ -158,7 +160,7 @@ impl NltClient {
                 retry_secs: retry_in.as_secs().max(1),
             });
         }
-        tracing::debug!(reference, "NLT cache miss");
+        tracing::debug!(target: LOG_TARGET, reference, "NLT cache miss");
         let fetched = self.request(&key, reference).await;
         self.note_reachability(&fetched);
         let verses = Arc::new(fetched?);
@@ -212,7 +214,7 @@ impl NltClient {
                     RemoteBibleError::Status { status, .. } => Some(*status),
                     _ => None,
                 };
-                tracing::warn!(reference, ?status, elapsed_ms, error = %err, "NLT API request failed");
+                tracing::warn!(target: LOG_TARGET, reference, ?status, elapsed_ms, error = %err, "NLT API request failed");
                 return Err(err);
             }
         };
@@ -222,6 +224,7 @@ impl NltClient {
                 reference: reference.to_string(),
             };
             tracing::warn!(
+                target: LOG_TARGET,
                 reference,
                 status,
                 elapsed_ms,
@@ -233,6 +236,7 @@ impl NltClient {
         }
         let verses = in_range(parsed, key);
         tracing::info!(
+            target: LOG_TARGET,
             reference,
             verses = verses.len(),
             status,
