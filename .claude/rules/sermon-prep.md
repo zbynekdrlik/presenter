@@ -54,7 +54,8 @@ paths:
   the slides that were not touched stay. Slides made by older rules of the text do not match it: they are made
   again and the change is refused with "Slajdy kázne sa medzitým zmenili".
 - Of a sermon's slide only the main text is written; reference and second language are computed. A verse number deleted on
-  the slide comes back: it is the place's, not a word. A slide `16b. …` is only a translation longer than its verse.
+  the slide comes back: it is the place's, not a word. A slide `16b. …` after the verse's last word is only a translation
+  longer than its verse; before it, the ellipsis is a word.
 - The whole set of slides cannot be replaced (`refuse_if_sermon`, 409): the AI's `update_bible_presentation` would throw
   the text away.
 - **Slide ids survive**: `commit.rs::keep_ids` gives every slide the id of the stored one it is, moved or reworded too, so
@@ -83,11 +84,15 @@ paths:
 - **`Editor` (`sermon_state.rs`) is the one owner of the open text.** The text goes out 800 ms after the last key; a change
   only the server can make (add a passage, one more verse, another translation) waits for it (`settle_saves`). Every other
   change (delete, order, empty slide, Späť) is a change of the text.
-- **Nothing written is thrown away.** Another device's change is merged (`bible::sermon::merged`): lines belong to their place,
-  a moved place takes along what the other device wrote in it, of one line this page's words win. A line-by-line merge
-  without places doubled a moved place or put a verse under another reference. A conflict reads the sermon again, merges
-  and sends once more. A lost answer is recognised by comparing with every text SENT since the stored one, or an own
-  change would come in twice. Späť takes back its change and keeps what was typed since.
+- **Nothing written is thrown away.** Another device's change is merged (`bible::sermon::merged`): every row has an identity
+  in all three texts, and its words, its place, its verse and the cut before it are each chosen by themselves. Two merges
+  that compared lines of text lost the first line, doubled a moved place or put a verse under another reference; examples
+  alone never showed it, so change the merge only with its random test (`nothing_is_lost_doubled_…`), once with far more
+  `ROUNDS`. A conflict reads the sermon again, merges and sends once more. A lost answer is recognised by comparing with
+  every text SENT since the stored one, or an own change would come in twice. Späť takes back its change and keeps what
+  was typed since, also words typed under the passage whose adding it takes back.
+- A text the server refused (422) goes out again only by the preacher's key or button; any other failure also when the
+  server answers again.
 - **The page owns the editors** (`editor_for`, created under `Study::owner`). A view's cleanup must not reach them: it cancelled the
   save's timer (typing lost) and disposed what an answer on its way reads (`get_value` on a disposed value PANICS in
   release).

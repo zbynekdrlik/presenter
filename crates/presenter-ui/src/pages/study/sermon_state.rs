@@ -3,7 +3,8 @@
 //! text goes out 800 ms after the last key, a change only the server can make
 //! waits for it. Another device's change is merged into the text, and a text
 //! that could not be stored stays and goes out on the next key, on the button
-//! or when the network returns: nothing written is ever thrown away.
+//! or, unless the server refused it, when the server answers again: nothing
+//! written is ever thrown away.
 //!
 //! The page owns each editor (`editor_for`), so a save on its way finishes
 //! after the preacher left the sermon.
@@ -50,6 +51,8 @@ pub(super) struct Editor {
     pub(super) save: RwSignal<SaveState>,
     /// Why the text is not stored.
     pub(super) problem: RwSignal<Option<String>>,
+    /// The server refused the text (too long): only the preacher sends it again.
+    refused: StoredValue<bool>,
     /// A write is on its way: the next one waits.
     busy: StoredValue<bool>,
     timer: StoredValue<Option<Timeout>, LocalStorage>,
@@ -83,6 +86,7 @@ pub(super) fn editor_for(s: Study, id: BiblePresentationId) -> Editor {
                 editing: RwSignal::new(false),
                 save: RwSignal::new(SaveState::Saved),
                 problem: RwSignal::new(None),
+                refused: StoredValue::new(false),
                 busy: StoredValue::new(false),
                 timer: StoredValue::new_local(None),
                 behind: StoredValue::new(false),
@@ -122,7 +126,7 @@ fn every_editor(s: Study) -> Vec<Editor> {
 /// The page-wide moments an unsaved text must not wait for: the network came
 /// back, the phone left the app, the tab goes away.
 pub(super) fn install(s: Study) {
-    let save_all = move || every_editor(s).into_iter().for_each(save_now);
+    let save_all = move || every_editor(s).into_iter().for_each(try_again);
     let _ = window_event_listener(leptos::ev::online, move |_| save_all());
     let _ = window_event_listener(leptos::ev::pagehide, move |_| save_all());
     let _ = window_event_listener_untyped("visibilitychange", move |_| {
@@ -184,8 +188,11 @@ impl Editor {
         }
         self.draft.update(|draft| draft.write(text));
         self.save.set(SaveState::Saving);
-        self.timer
-            .set_value(Some(Timeout::new(SAVE_AFTER_MS, move || flush(self))));
+        let out = move || {
+            self.timer.set_value(None);
+            flush(self);
+        };
+        self.timer.set_value(Some(Timeout::new(SAVE_AFTER_MS, out)));
     }
 
     /// One change of the text with a Späť.
@@ -214,12 +221,21 @@ pub(super) fn save_now(e: Editor) {
     }
 }
 
+/// The server answers again: what it did not refuse goes out, and a text it
+/// holds by now is stored.
+fn try_again(e: Editor) {
+    if !(e.refused.get_value() && e.is_unsaved()) {
+        flush(e);
+    }
+}
+
 /// Store the text, and what was typed meanwhile after it.
 fn flush(e: Editor) {
     if e.busy.get_value() {
         return;
     }
     e.timer.set_value(None);
+    e.refused.set_value(false);
     if !e.is_unsaved() {
         e.save.set(SaveState::Saved);
         e.problem.set(None);
@@ -237,6 +253,7 @@ fn flush(e: Editor) {
             Err(err) if err.is_not_found() => reload(e),
             Err(err) => {
                 let message = sermon_error(&err);
+                e.refused.set_value(err.is_refused_write());
                 e.save.set(SaveState::Error);
                 e.problem.set(Some(message.clone()));
                 e.s.tell(message);
@@ -347,9 +364,8 @@ pub(super) fn reload(e: Editor) {
             Ok(detail) => {
                 e.apply(detail);
                 e.loaded.set(Loaded::Ready);
-                // The server answers again, or its text is not ours any more.
                 if e.timer.with_value(Option::is_none) {
-                    save_now(e);
+                    try_again(e);
                 }
             }
             Err(err) if err.is_not_found() => {
