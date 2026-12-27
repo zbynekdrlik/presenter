@@ -398,7 +398,7 @@ and did exactly this. Symptom: "the view jumps up/down whenever the operator edi
 
 Fix (see `pages/tablet.rs` `SlideList`/`TabletSlideCard`): render with a keyed `<For>` keyed by
 a UNIQUE, STABLE id. A Bible slide's `id` is preserved across a content edit
-(`state/slides/edit_ops.rs::update_slide_content` re-`with_id`s it; the `update_bible_slide`
+(`state/slides.rs::update_slide_content` re-`with_id`s it; the `update_bible_slide`
 handler only changes text/refs), so matching keys reconcile IN PLACE — DOM nodes, scroll offset
 and active-row position all survive. Then, per the keyed-`<For>` gotcha above (#496), read every
 mutable value (text, reference, active state, and positional striping via a
@@ -462,7 +462,7 @@ gate to match (see the `(pointer: coarse)` note above).
 
 The two Bible request paths disagree on what an absent `verse_end` means, and it is a real trap:
 
-- **RESOLVE** (`router/bible/resolve.rs`, used by the operator Bible page's `load_passage` →
+- **RESOLVE** (`presenter-sermons`'s `Passages::resolve`, used by the operator Bible page's `load_passage` →
   `resolve_slides`): `verse_end = None` is expanded to the **chapter's LAST verse** (whole chapter
   from `verse_start`). `Some(N)` → exactly `N.max(verse_start)`.
 - **BROADCAST / BROWSE** (`router/bible/{broadcast,browse}.rs`): `verse_end = None` →

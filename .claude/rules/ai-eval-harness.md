@@ -37,12 +37,11 @@ split the LOGIC inside already-existing files across later commits.
 ## Minimal `pub(crate)`→`pub` widening — don't ride extra items on the same re-export line
 
 `ai_eval` only needs: `ai::agent` (`run_agent`), `ai::bible_validator` (module only — its contents
-were already fully `pub`, pure, no `AppState`), `ai::tools` (`execute_tool`),
-`ai::tools::bible_presentation::parse_bible_items`, and `state::slides`'s
-`BibleItem`/`ComposedBibleSlide`/`compose_bible_items_into_slides` (pure, no DB). A first pass
-widened two MORE items (`compose_bible_slides`, `PasteSlidesError`) on the same re-export line
-"for consistency" — a review caught this immediately since neither is used from
-`src/bin/ai_eval/` (grep before widening, not after). Keep re-export lines split by actual need,
+were already fully `pub`, pure, no `AppState`), `ai::tools` (`execute_tool`) and
+`ai::tools::bible_presentation::parse_bible_items`; the composer's
+`BibleItem`/`ComposedBibleSlide`/`compose_bible_items_into_slides` come from `presenter-sermons`. A
+first pass once widened two MORE items on the same re-export line "for consistency": grep
+`src/bin/ai_eval/` before widening, not after. Keep re-export lines split by actual need,
 not by "it's the same statement anyway" convenience — `pub use compose::{A, B};` +
 `pub(crate) use compose::C;` on separate lines is correct when only A/B are genuinely external.
 

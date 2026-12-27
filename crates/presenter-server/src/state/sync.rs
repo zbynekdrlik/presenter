@@ -231,7 +231,7 @@ impl AppState {
     }
 
     /// #558 V2: acquire the shared per-presentation lock for a sync apply —
-    /// the SAME registry `slides/edit_ops.rs`'s snapshot-replace ops use, so
+    /// the SAME registry `slides.rs`'s snapshot-replace ops use, so
     /// the two families of writers can never interleave on one presentation.
     pub(crate) async fn presentation_lock_for_sync(
         &self,
@@ -746,7 +746,7 @@ async fn process_manifest_entry(
 /// gained the `peer_sync_ids` single-shot exclusion `try_adopt_by_name`
 /// picked up in round-4 U2). The lock is acquired immediately before the
 /// real apply transaction and holds the SAME per-presentation lock a
-/// snapshot-replace edit op takes (`slides/edit_ops.rs`), so the two can
+/// snapshot-replace edit op takes (`slides.rs`), so the two can
 /// never interleave. A genuinely new identity (no existing local row at
 /// all) has no lock target — nothing else could be concurrently editing a
 /// presentation id nobody has learned yet.

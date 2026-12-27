@@ -5,6 +5,7 @@ use crate::state::bible::BibleTriggerOverrides;
 use crate::state::bible_show_log::{BibleShowOrigin, BibleShowSource};
 use crate::state::AppState;
 use presenter_api::bible::console::PassageAsk;
+use presenter_core::bible::sermon::translation_short_code;
 use presenter_core::bible::{BookScope, SearchOrder};
 use presenter_core::BibleReference;
 use serde_json::{json, Value};
@@ -129,12 +130,7 @@ pub(super) async fn load_bible_verses(
             ));
         }
     };
-    let short_code = main_trans
-        .code
-        .rsplit('-')
-        .next()
-        .unwrap_or(&main_trans.code)
-        .to_uppercase();
+    let short_code = translation_short_code(&main_trans.code);
 
     // No code from us: `Scripture::verses` reads the translation's own
     // stored name first and only on a miss asks the resolver, so

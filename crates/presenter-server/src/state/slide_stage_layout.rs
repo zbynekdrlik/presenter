@@ -23,7 +23,7 @@ impl AppState {
     ) -> anyhow::Result<()> {
         // #629: presentation_id/slide_id are URL-path resources — a missing
         // one is a typed 404, matching the same check everywhere else in the
-        // codebase (state/slides/edit_ops.rs, state/bible.rs), never a bare
+        // codebase (state/slides.rs, state/bible.rs), never a bare
         // anyhow! that falls through to the router's default 500.
         let Some((_, _, presentation)) = self.presentation_detail(presentation_id).await? else {
             return Err(RepositoryError::NotFound("presentation not found").into());

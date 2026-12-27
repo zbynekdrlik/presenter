@@ -13,7 +13,7 @@ paths:
 ## The bible reference the validator sees is COMPOSED server-side, not typed by the model
 
 `create_bible_presentation` takes verse ITEMS (number/text/book/chapter/translation) and calls
-`state/slides/compose.rs::compose_bible_items_into_slides` → `format_verse_range`. Since #939 a
+`presenter-sermons`'s `compose/items.rs::compose_bible_items_into_slides` → `format_verse_range`. Since #939 a
 PASSAGE is a run of verse items of one book/chapter/translation whose numbers repeat or step by
 one (an emphasis between them does not end it); a gap or a step back starts a NEW passage with its
 own slides and label — the owner's 1Sa 4:1-11 + 4:20-22 are `4:1-11` and `4:20-22`, never the

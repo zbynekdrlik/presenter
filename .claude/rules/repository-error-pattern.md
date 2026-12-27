@@ -91,8 +91,8 @@ listing is `/presentations/{id}/slide-stage-layouts`) before concluding the fix 
 
 A "500 instead of 404" ticket's issue body often only lists `repository/*.rs` sites. But
 `state/*.rs` methods sometimes do their OWN existence check independent of (or in ADDITION to) the
-repository layer — e.g. `state/bible.rs`'s `delete_bible_slide`/`reorder_bible_slides` fetch the
-presentation themselves and raise their own `anyhow!("bible presentation not found")`, never
+repository layer — they fetched the
+presentation themselves and raised their own `anyhow!("bible presentation not found")`, never
 touching the repository-layer refusal the issue body pointed at. Before fixing, grep every HTTP
 route's full call chain (router handler → state method → repository method) for `anyhow!(` — don't
 assume the issue body's site list is complete, especially after a file-split refactor (#590)
