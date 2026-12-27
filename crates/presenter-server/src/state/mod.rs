@@ -180,6 +180,9 @@ pub struct AppState {
     /// `broadcast_stage_snapshots_locked` / `broadcast_stage_resolution`, never
     /// through `broadcast_stage_snapshots` (not re-entrant).
     stage_trigger_lock: Arc<tokio::sync::Mutex<()>>,
+    /// Held from reading the timers until their change is written and announced,
+    /// by a command and by the tick of every second (#1142).
+    timers_turn: Arc<tokio::sync::Mutex<()>>,
     /// #1010: a song start that waits for AbleSet, and who drives the stage.
     song_start: song_start::SongStartGate,
     /// Serializes `activate_video_source` (#745 item a) so two concurrent
@@ -402,6 +405,7 @@ impl AppState {
             stage_layout: Arc::new(RwLock::new(default_layout)),
             stage_text_mode: stage_text_mode::StageTextModeCell::new(),
             stage_trigger_lock: Arc::new(tokio::sync::Mutex::new(())),
+            timers_turn: Arc::new(tokio::sync::Mutex::new(())),
             song_start: song_start::SongStartGate::default(),
             activation_lock: Arc::new(tokio::sync::Mutex::new(())),
             osc_bridge,

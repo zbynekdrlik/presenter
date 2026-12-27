@@ -153,6 +153,20 @@ fn stage_variables_update_across_layouts() {
     assert_eq!(updated.get("band_name"), Some(&"Beta Library".to_string()));
 }
 
+impl CompanionVariableState {
+    /// Take in every live message that has arrived, as a session does.
+    fn follow(&mut self, live: &mut tokio::sync::broadcast::Receiver<LiveEvent>) {
+        while let Ok(event) = live.try_recv() {
+            self.apply_live_event(event);
+        }
+    }
+}
+
+fn shown(variables: &CompanionVariableState, name: &str) -> String {
+    let mut values = variables.to_variables().into_iter();
+    values.find(|value| value.name == name).unwrap().value
+}
+
 #[tokio::test]
 async fn stage_set_command_updates_state_and_emits_event() {
     let state = AppState::in_memory().await.unwrap();
@@ -173,30 +187,15 @@ async fn stage_set_command_updates_state_and_emits_event() {
     let mut variables = CompanionVariableState::default();
     let mut rx = state.live_hub().subscribe();
 
-    let response = handle_command(&state, &mut variables, "stage.set", payload)
-        .await
-        .unwrap();
+    let response = handle_command(&state, "stage.set", payload).await;
 
-    match response.reply {
-        Some(OutgoingMessage::Ack { ref command }) => assert_eq!(command, "stage.set"),
+    match response {
+        OutgoingMessage::Ack { ref command } => assert_eq!(command, "stage.set"),
         other => panic!("unexpected response: {other:?}"),
     }
-    assert!(response.refresh_variables);
+    variables.follow(&mut rx);
     let stage = variables.stage.as_ref().expect("stage variables present");
     assert_eq!(stage.current_slide_id.as_deref(), Some(current_id.as_str()));
-
-    let mut saw_stage = false;
-    for _ in 0..5 {
-        let event = timeout(Duration::from_millis(250), rx.recv())
-            .await
-            .expect("event")
-            .unwrap();
-        if matches!(event, LiveEvent::Stage { .. }) {
-            saw_stage = true;
-            break;
-        }
-    }
-    assert!(saw_stage, "expected stage live event");
 }
 
 #[tokio::test]
@@ -207,37 +206,17 @@ async fn timer_command_updates_overview_and_broadcasts() {
     let mut variables = CompanionVariableState::default();
     let mut rx = state.live_hub().subscribe();
 
-    let response = handle_command(
-        &state,
-        &mut variables,
-        "timer.set_countdown_target",
-        payload,
-    )
-    .await
-    .unwrap();
+    let response = handle_command(&state, "timer.set_countdown_target", payload).await;
 
-    match response.reply {
-        Some(OutgoingMessage::Ack { ref command }) => {
+    match response {
+        OutgoingMessage::Ack { ref command } => {
             assert_eq!(command, "timer.set_countdown_target")
         }
         other => panic!("unexpected response: {other:?}"),
     }
-    assert!(response.refresh_variables);
+    variables.follow(&mut rx);
     let timers = variables.timers.as_ref().expect("timers populated");
     assert_eq!(timers.countdown_to_start.target.to_rfc3339(), target);
-
-    let mut saw_timers = false;
-    for _ in 0..5 {
-        let event = timeout(Duration::from_millis(250), rx.recv())
-            .await
-            .expect("event")
-            .unwrap();
-        if matches!(event, LiveEvent::Timers { .. }) {
-            saw_timers = true;
-            break;
-        }
-    }
-    assert!(saw_timers, "expected timers event");
 }
 
 #[tokio::test]
@@ -269,57 +248,21 @@ async fn bible_trigger_and_clear_flow_updates_variables() {
         "verseStart": 16,
     });
 
-    let trigger_response = handle_command(&state, &mut variables, "bible.trigger", trigger_payload)
-        .await
-        .unwrap();
+    let trigger_response = handle_command(&state, "bible.trigger", trigger_payload).await;
     assert!(matches!(
-        trigger_response.reply,
-        Some(OutgoingMessage::Ack { ref command }) if command == "bible.trigger"
+        trigger_response,
+        OutgoingMessage::Ack { ref command } if command == "bible.trigger"
     ));
-    assert!(trigger_response.refresh_variables);
-    assert!(variables.bible.is_some());
+    variables.follow(&mut rx);
+    assert_eq!(shown(&variables, "bible_reference"), "John 3:16 (KJV)");
 
-    let mut saw_bible = false;
-    for _ in 0..5 {
-        let event = timeout(Duration::from_millis(250), rx.recv())
-            .await
-            .expect("event")
-            .unwrap();
-        match event {
-            LiveEvent::Bible { .. } => {
-                saw_bible = true;
-                break;
-            }
-            _ => continue,
-        }
-    }
-    assert!(saw_bible, "expected bible broadcast");
-
-    let clear_response = handle_command(&state, &mut variables, "bible.clear", Value::Null)
-        .await
-        .unwrap();
+    let clear_response = handle_command(&state, "bible.clear", Value::Null).await;
     assert!(matches!(
-        clear_response.reply,
-        Some(OutgoingMessage::Ack { ref command }) if command == "bible.clear"
+        clear_response,
+        OutgoingMessage::Ack { ref command } if command == "bible.clear"
     ));
-    assert!(clear_response.refresh_variables);
-    assert!(variables.bible.is_none());
-
-    let mut saw_clear = false;
-    for _ in 0..5 {
-        let event = timeout(Duration::from_millis(250), rx.recv())
-            .await
-            .expect("event")
-            .unwrap();
-        match event {
-            LiveEvent::BibleCleared => {
-                saw_clear = true;
-                break;
-            }
-            _ => continue,
-        }
-    }
-    assert!(saw_clear, "expected bible cleared event");
+    variables.follow(&mut rx);
+    assert_eq!(shown(&variables, "bible_reference"), "");
 }
 
 #[test]
@@ -428,12 +371,9 @@ async fn seed_stream(state: &AppState, slug: &str) -> (i64, i64) {
 }
 
 pub(super) async fn expect_ack(state: &AppState, command: &str, payload: Value) {
-    let mut variables = CompanionVariableState::default();
-    let response = handle_command(state, &mut variables, command, payload)
-        .await
-        .unwrap();
-    match response.reply {
-        Some(OutgoingMessage::Ack { command: acked }) => {
+    let response = handle_command(state, command, payload).await;
+    match response {
+        OutgoingMessage::Ack { command: acked } => {
             assert_eq!(acked, command, "ack command mismatch")
         }
         other => panic!("expected ack for {command}, got {other:?}"),
@@ -441,12 +381,9 @@ pub(super) async fn expect_ack(state: &AppState, command: &str, payload: Value) 
 }
 
 pub(super) async fn expect_error(state: &AppState, command: &str, payload: Value) -> String {
-    let mut variables = CompanionVariableState::default();
-    let response = handle_command(state, &mut variables, command, payload)
-        .await
-        .unwrap();
-    match response.reply {
-        Some(OutgoingMessage::Error { message }) => message,
+    let response = handle_command(state, command, payload).await;
+    match response {
+        OutgoingMessage::Error { message } => message,
         other => panic!("expected error reply for {command}, got {other:?}"),
     }
 }
@@ -1152,15 +1089,12 @@ async fn bible_trigger_reads_a_short_code_and_any_form_of_the_book() {
         .replace_bible_translation_passages(&batch)
         .await
         .unwrap();
-    let mut variables = CompanionVariableState::default();
     let payload = json!({ "translation": "SEB", "book": "Židom", "chapter": 11, "verseStart": 1 });
 
-    let response = handle_command(&state, &mut variables, "bible.trigger", payload)
-        .await
-        .unwrap();
+    let response = handle_command(&state, "bible.trigger", payload).await;
 
-    match response.reply {
-        Some(OutgoingMessage::Ack { ref command }) => assert_eq!(command, "bible.trigger"),
+    match response {
+        OutgoingMessage::Ack { ref command } => assert_eq!(command, "bible.trigger"),
         other => panic!("unexpected response: {other:?}"),
     }
     let active = state.active_bible_broadcast().await.unwrap();
@@ -1174,13 +1108,10 @@ async fn bible_trigger_reads_a_short_code_and_any_form_of_the_book() {
 #[tokio::test]
 async fn a_layout_chosen_on_companion_is_newer_than_the_notes_before_it() {
     let state = AppState::in_memory().await.unwrap();
-    let mut variables = CompanionVariableState::default();
     for code in ["timer", "timer"] {
         let before = state.ableset_note_arrived();
         let payload = json!({ "code": code });
-        handle_command(&state, &mut variables, "stage.layout", payload)
-            .await
-            .unwrap();
+        handle_command(&state, "stage.layout", payload).await;
         assert_eq!(state.stage_layout_code().await, code);
         assert_ne!(state.ableset_note_arrived(), before);
     }

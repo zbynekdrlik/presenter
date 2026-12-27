@@ -11,6 +11,7 @@ impl AppState {
         &self,
         command: TimerCommand,
     ) -> anyhow::Result<TimersOverview> {
+        let turn = self.timers_turn.lock().await;
         let now = Utc::now();
         let mut state = self.load_or_init_timers(now).await?;
         state.apply_command(&command, now)?;
@@ -19,11 +20,13 @@ impl AppState {
         self.live_hub.publish(LiveEvent::Timers {
             overview: overview.clone(),
         });
+        drop(turn);
         self.broadcast_stage_snapshots().await?;
         Ok(overview)
     }
 
     pub async fn tick_timers(&self) -> anyhow::Result<()> {
+        let turn = self.timers_turn.lock().await;
         let now = Utc::now();
         let mut state = self.load_or_init_timers(now).await?;
         let mut state_changed = false;
@@ -40,12 +43,12 @@ impl AppState {
         }
 
         let formatted = format_countdown_text(overview.countdown_to_start.seconds_remaining);
+        self.live_hub.publish(LiveEvent::Timers { overview });
+        drop(turn);
+
         self.resolume_registry
             .timer_update(TimerFrame::new(formatted))
             .await;
-
-        self.live_hub.publish(LiveEvent::Timers { overview });
-
         Ok(())
     }
 

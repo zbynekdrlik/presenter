@@ -86,10 +86,6 @@ pub async fn serve_companion_socket(state: AppState, socket: WebSocket) {
 
     loop {
         tokio::select! {
-            // What has already happened comes before the next press. A press
-            // puts its result on the buttons at once, so a live message of an
-            // earlier one read after it would bring the old value back.
-            biased;
             event = live_rx.recv() => {
                 match event {
                     Ok(live_event) => {
@@ -116,7 +112,7 @@ pub async fn serve_companion_socket(state: AppState, socket: WebSocket) {
             maybe_msg = receiver.next() => {
                 match maybe_msg {
                     Some(Ok(message)) => {
-                        if let Err(err) = handle_incoming_message(&state, &sender, &mut variables, message).await {
+                        if let Err(err) = handle_incoming_message(&state, &sender, message).await {
                             warn!(?err, "terminating companion session due to incoming error");
                             break;
                         }
