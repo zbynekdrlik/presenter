@@ -9,11 +9,6 @@ use super::*;
 use crate::listen::frames::MicChunk;
 use crate::listen::ListenService;
 
-fn listen_with_source() -> ListenService {
-    let listen = ListenService::with_mics();
-    listen
-}
-
 /// A 20 ms chunk (320 samples, what the mic chain hands the session, #999
 /// L6e): a loud square wave (voiced) or digital silence.
 fn chunk(voiced: bool) -> MicChunk {
@@ -58,7 +53,7 @@ fn audio_count(packets: &[GuestPacket]) -> usize {
 #[tokio::test(start_paused = true)]
 async fn a_guest_hears_the_translation_and_silence_is_never_sent() {
     let fake = FakeGemini::new(vec![]);
-    let listen = listen_with_source();
+    let listen = ListenService::with_mics();
     let service = guest(&fake, Some("test-key-not-real"), DayMeter::default());
     let mut listener = service.join(&listen, "de").expect("joined");
     tokio::time::sleep(Duration::from_millis(50)).await;
@@ -106,7 +101,7 @@ async fn a_guest_hears_the_translation_and_silence_is_never_sent() {
 #[tokio::test(start_paused = true)]
 async fn listeners_share_one_session_and_the_last_one_ends_it_after_the_linger() {
     let fake = FakeGemini::new(vec![]);
-    let listen = listen_with_source();
+    let listen = ListenService::with_mics();
     let service = guest(&fake, Some("test-key-not-real"), DayMeter::default());
     let mut first = service.join(&listen, "en").expect("first");
     let mut second = service.join(&listen, "en").expect("second");
@@ -140,7 +135,7 @@ async fn listeners_share_one_session_and_the_last_one_ends_it_after_the_linger()
 #[tokio::test(start_paused = true)]
 async fn refusals_unknown_language_no_key_no_source_full_and_the_daily_cap() {
     let fake = FakeGemini::new(vec![]);
-    let listen = listen_with_source();
+    let listen = ListenService::with_mics();
     let service = guest(&fake, Some("test-key-not-real"), DayMeter::default());
     assert_eq!(
         service.join(&listen, "sk").err(),
@@ -176,7 +171,7 @@ async fn refusals_unknown_language_no_key_no_source_full_and_the_daily_cap() {
 #[tokio::test(start_paused = true)]
 async fn the_cap_reached_mid_session_stops_the_language() {
     let fake = FakeGemini::new(vec![]);
-    let listen = listen_with_source();
+    let listen = ListenService::with_mics();
     let meter = DayMeter::default();
     assert!(meter.spend(today(), DAILY_CAP_MINUTES * 60_000 - 300));
     let service = guest(&fake, Some("test-key-not-real"), meter);
@@ -201,7 +196,7 @@ async fn a_go_away_moves_the_audio_to_a_resumed_connection_without_a_gap() {
         go_away_after: Some(12),
         ..Script::default()
     }]);
-    let listen = listen_with_source();
+    let listen = ListenService::with_mics();
     let service = guest(&fake, Some("test-key-not-real"), DayMeter::default());
     let mut listener = service.join(&listen, "en").expect("joined");
     feed(&listen, true, 30).await;
@@ -229,7 +224,7 @@ async fn an_idle_cut_reconnects_at_once_with_the_handle() {
         idle_cut_after: Some(Duration::from_secs(120)),
         ..Script::default()
     }]);
-    let listen = listen_with_source();
+    let listen = ListenService::with_mics();
     let service = guest(&fake, Some("test-key-not-real"), DayMeter::default());
     let listener = service.join(&listen, "en").expect("joined");
     feed(&listen, true, 5).await;
@@ -255,7 +250,7 @@ async fn an_idle_cut_of_a_young_connection_backs_off() {
         },
         Script::default(),
     ]);
-    let listen = listen_with_source();
+    let listen = ListenService::with_mics();
     let service = guest(&fake, Some("test-key-not-real"), DayMeter::default());
     let listener = service.join(&listen, "en").expect("joined");
     tokio::time::sleep(Duration::from_millis(5_100)).await;
@@ -275,7 +270,7 @@ async fn a_connection_that_answers_nothing_is_replaced() {
         deaf_after: Some(3),
         ..Script::default()
     }]);
-    let listen = listen_with_source();
+    let listen = ListenService::with_mics();
     let service = guest(&fake, Some("test-key-not-real"), DayMeter::default());
     let mut listener = service.join(&listen, "en").expect("joined");
     feed(&listen, true, 95).await;
@@ -314,7 +309,7 @@ async fn the_old_backlog_plays_while_the_new_connection_is_only_silent() {
             ..Script::default()
         },
     ]);
-    let listen = listen_with_source();
+    let listen = ListenService::with_mics();
     let service = guest(&fake, Some("test-key-not-real"), DayMeter::default());
     let mut listener = service.join(&listen, "en").expect("joined");
     feed(&listen, true, 30).await;
@@ -342,7 +337,7 @@ async fn a_replaced_connection_never_speaks_over_the_new_one() {
         late_speech_after_go_away: Some(Duration::from_millis(1_500)),
         ..Script::default()
     }]);
-    let listen = listen_with_source();
+    let listen = ListenService::with_mics();
     let service = guest(&fake, Some("test-key-not-real"), DayMeter::default());
     let mut listener = service.join(&listen, "en").expect("joined");
     feed(&listen, true, 30).await;
@@ -366,7 +361,7 @@ async fn a_refused_key_stops_for_good_and_a_server_error_backs_off() {
         close_on_setup: Some((1007, "API key not valid. Please pass a valid API key.")),
         ..Script::default()
     }]);
-    let listen = listen_with_source();
+    let listen = ListenService::with_mics();
     let service = guest(&refused, Some("test-key-not-real"), DayMeter::default());
     let listener = service.join(&listen, "en").expect("joined");
     tokio::time::sleep(Duration::from_millis(50)).await;
@@ -408,7 +403,7 @@ fn the_retry_delay_doubles_up_to_30_s() {
 #[tokio::test(start_paused = true)]
 async fn a_rejoin_restarts_the_linger() {
     let fake = FakeGemini::new(vec![]);
-    let listen = listen_with_source();
+    let listen = ListenService::with_mics();
     let service = guest(&fake, Some("test-key-not-real"), DayMeter::default());
     drop(service.join(&listen, "en").expect("first"));
     tokio::time::sleep(LINGER / 2).await;
@@ -427,7 +422,7 @@ async fn a_rejoin_restarts_the_linger() {
 #[tokio::test(start_paused = true)]
 async fn the_listener_cap_refuses_the_next_guest() {
     let fake = FakeGemini::new(vec![]);
-    let listen = listen_with_source();
+    let listen = ListenService::with_mics();
     let service = guest(&fake, Some("test-key-not-real"), DayMeter::default());
     let held: Vec<Listener> = (0..MAX_LISTENERS)
         .map(|i| service.join(&listen, ["en", "de"][i % 2]).expect("joined"))
@@ -478,7 +473,7 @@ async fn every_onset_is_timed_to_the_first_voiced_translation() {
         quiet: vec![1..31, 41..81],
         ..Script::default()
     }]);
-    let listen = listen_with_source();
+    let listen = ListenService::with_mics();
     let service = guest(&fake, Some("test-key-not-real"), DayMeter::default());
     let _listener = service.join(&listen, "en").expect("joined");
     feed(&listen, false, 30).await;
@@ -511,7 +506,7 @@ async fn an_onset_during_the_backlog_is_not_timed_on_it() {
         quiet: std::iter::once(1..21).collect(),
         ..Script::default()
     }]);
-    let listen = listen_with_source();
+    let listen = ListenService::with_mics();
     let service = guest(&fake, Some("test-key-not-real"), DayMeter::default());
     let _listener = service.join(&listen, "en").expect("joined");
     feed(&listen, false, 30).await;
@@ -537,7 +532,7 @@ async fn only_silence_back_is_a_stall_and_the_onset_expires() {
         quiet: std::iter::once(1..10_000).collect(),
         ..Script::default()
     }]);
-    let listen = listen_with_source();
+    let listen = ListenService::with_mics();
     let service = guest(&fake, Some("test-key-not-real"), DayMeter::default());
     let _listener = service.join(&listen, "en").expect("joined");
     feed(&listen, true, 80).await;
@@ -560,7 +555,7 @@ async fn only_silence_back_is_a_stall_and_the_onset_expires() {
 async fn the_frames_to_gemini_are_timed_and_summarised() {
     let capture = presenter_kit::capture::Capture::install();
     let fake = FakeGemini::new(vec![]);
-    let listen = listen_with_source();
+    let listen = ListenService::with_mics();
     let service = guest(&fake, Some("test-key-not-real"), DayMeter::default());
     let listener = service.join(&listen, "en").expect("joined");
     feed(&listen, false, 30).await;
@@ -598,7 +593,7 @@ async fn the_frames_to_gemini_are_timed_and_summarised() {
 async fn the_audio_goes_out_in_20_ms_chunks_without_waiting_for_100_ms() {
     let capture = presenter_kit::capture::Capture::install();
     let fake = FakeGemini::new(vec![]);
-    let listen = listen_with_source();
+    let listen = ListenService::with_mics();
     let service = guest(&fake, Some("test-key-not-real"), DayMeter::default());
     let listener = service.join(&listen, "en").expect("joined");
     tokio::time::sleep(Duration::from_millis(50)).await;
@@ -643,7 +638,7 @@ async fn the_default_source_pulpit_translates_whichever_handheld_speaks() {
     // here the 2nd handheld; the 1st stays digital silence
     assert_eq!(super::config::DEFAULT_SOURCE_MIC, "pulpit");
     let fake = FakeGemini::new(vec![]);
-    let listen = listen_with_source();
+    let listen = ListenService::with_mics();
     tokio::spawn(crate::listen::pulpit::supervise(listen.clone()));
     let mut deps = guest(&fake, Some("test-key-not-real"), DayMeter::default())
         .inner
@@ -681,7 +676,7 @@ async fn the_default_source_pulpit_translates_whichever_handheld_speaks() {
 async fn the_cost_is_split_between_the_guests_and_silence_costs_nothing() {
     let second = cost_nano_usd(SECOND);
     let fake = FakeGemini::new(vec![]);
-    let listen = listen_with_source();
+    let listen = ListenService::with_mics();
     let service = guest(&fake, Some("test-key-not-real"), DayMeter::default());
     let first = service.join(&listen, "en").expect("first");
     tokio::time::sleep(Duration::from_millis(50)).await;
@@ -738,7 +733,7 @@ async fn a_resumed_session_adds_up_every_connections_tokens_once() {
         late_speech_after_go_away: Some(Duration::from_millis(1_500)),
         ..Script::default()
     }]);
-    let listen = listen_with_source();
+    let listen = ListenService::with_mics();
     let service = guest(&fake, Some("test-key-not-real"), DayMeter::default());
     let listener = service.join(&listen, "en").expect("joined");
     feed(&listen, true, 40).await;
@@ -761,7 +756,7 @@ async fn a_reconnect_keeps_the_cost_and_never_counts_it_twice() {
         close_after: Some((10, 1011, "Internal error")),
         ..Script::default()
     }]);
-    let listen = listen_with_source();
+    let listen = ListenService::with_mics();
     let service = guest(&fake, Some("test-key-not-real"), DayMeter::default());
     let listener = service.join(&listen, "en").expect("joined");
     tokio::time::sleep(Duration::from_millis(50)).await;
