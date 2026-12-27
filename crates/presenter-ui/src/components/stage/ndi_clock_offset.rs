@@ -25,6 +25,8 @@ use std::rc::Rc;
 
 use leptos::wasm_bindgen::{closure::Closure, JsCast, JsValue};
 use leptos::web_sys::{HtmlVideoElement, Response};
+use presenter_api::picture::{Clock, ReadClock};
+use presenter_api::Endpoint;
 use wasm_bindgen_futures::{spawn_local, JsFuture};
 
 use super::ndi_frame_stats::{
@@ -183,29 +185,27 @@ async fn round_trip(estimator: &Rc<ClockOffsetEstimator>) {
     let Some(window) = leptos::web_sys::window() else {
         return;
     };
-    let Ok(resp_value) = JsFuture::from(window.fetch_with_str("/ndi/time")).await else {
-        return;
-    };
+    // Not `api::call`: `t2` is the moment the answer came, before it is read.
+    let answer = JsFuture::from(window.fetch_with_str(ReadClock::PATH)).await;
     let t2 = now_ms();
-    let Ok(response) = resp_value.dyn_into::<Response>() else {
+    let Ok(response) = answer.and_then(|answer| answer.dyn_into::<Response>()) else {
         return;
     };
     if !response.ok() {
         return;
     }
-    let Ok(json_promise) = response.json() else {
+    let Ok(text) = response.text() else {
         return;
     };
-    let Ok(json) = JsFuture::from(json_promise).await else {
-        return;
-    };
-    let server_ms = js_sys::Reflect::get(&json, &JsValue::from_str("serverTimeMs"))
+    let text = JsFuture::from(text)
+        .await
         .ok()
-        .and_then(|v| v.as_f64());
-    let Some(server_ms) = server_ms else {
+        .and_then(|text| text.as_string());
+    let clock = text.and_then(|text| serde_json::from_str::<Clock>(&text).ok());
+    let Some(Clock { server_time_ms }) = clock else {
         return;
     };
-    estimator.push_sample(compute_sample(t0, server_ms, t2));
+    estimator.push_sample(compute_sample(t0, server_time_ms, t2));
 }
 
 /// If a handshake is due and none is already in flight, fire one — and once

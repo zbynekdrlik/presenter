@@ -203,15 +203,6 @@ fn error_message_of(body: &str) -> Option<String> {
         .filter(|message| !message.is_empty())
 }
 
-/// Response from the /healthz endpoint.
-#[derive(serde::Deserialize)]
-pub struct HealthzResponse {
-    #[serde(default)]
-    pub version: String,
-    #[serde(default)]
-    pub channel: String,
-}
-
 #[derive(Debug)]
 pub enum ApiError {
     Network(gloo_net::Error),

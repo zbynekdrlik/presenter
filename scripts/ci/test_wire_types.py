@@ -24,6 +24,8 @@ STAYS = {
     for name in (
         "bible/study_audio",  # the address of a sound file the player loads itself
         "integrations/audit",  # read by a person who looks for a cause
+        "integrations/ndi",  # the cameras on the network, read by the same person
+        "integrations/ndi_whep",  # WHEP, the browsers' own exchange of a picture
         "integrations/resolume_push_audit",
         "rig_status",  # read by the map of the rig (dcontroller)
         "rig_status/links",
@@ -36,13 +38,13 @@ WAITING = {
     *(
         f"{ROUTER}/{name}.rs"
         for name in """
-        ai ai_spend integrations/ndi integrations/ndi_whep listen_guest
+        ai ai_spend listen_guest
         """.split()
     ),
     *(
         f"{PAGES}/{name}.rs"
         for name in """
-        ai mod
+        ai
         """.split()
     ),
 }

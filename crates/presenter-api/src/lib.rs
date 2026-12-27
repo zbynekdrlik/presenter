@@ -13,6 +13,7 @@ pub mod interpreter;
 pub mod library;
 pub mod listening;
 pub mod pages;
+pub mod picture;
 pub mod stage;
 pub mod stream;
 pub mod study;

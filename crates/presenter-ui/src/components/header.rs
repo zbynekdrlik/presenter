@@ -1,5 +1,7 @@
 use leptos::prelude::*;
+use presenter_api::pages::ReadHealth;
 
+use crate::api::call::call;
 use crate::components::ableset_status::AbleSetStatusChip;
 use crate::components::header_menus::{HeaderMenus, DIRECT_VIEWS, SETTINGS_VIEW};
 use crate::components::more_sheet::open_more_sheet;
@@ -132,15 +134,8 @@ pub fn Header() -> impl IntoView {
     let new_version_available = RwSignal::new(false);
     {
         leptos::task::spawn_local(async move {
-            if let Ok(health) =
-                crate::api::get_json::<crate::api::HealthzResponse>("/healthz").await
-            {
-                let text = if health.channel.is_empty() || health.channel == "release" {
-                    format!("v{}", health.version)
-                } else {
-                    format!("v{} ({})", health.version, health.channel)
-                };
-                version_text.set(text);
+            if let Ok(health) = call(ReadHealth, (), ()).await {
+                version_text.set(health.label());
                 // #640 review: route through the SAME classifier as the
                 // periodic poll below — normally this is always
                 // `SeedBaseline` (baseline is empty at mount), but if the
@@ -185,9 +180,7 @@ pub fn Header() -> impl IntoView {
     {
         let interval = gloo_timers::callback::Interval::new(VERSION_POLL_INTERVAL_MS, move || {
             leptos::task::spawn_local(async move {
-                if let Ok(health) =
-                    crate::api::get_json::<crate::api::HealthzResponse>("/healthz").await
-                {
+                if let Ok(health) = call(ReadHealth, (), ()).await {
                     let baseline = known_version.get_untracked();
                     match classify_version_poll(&health.version, &baseline) {
                         VersionPollOutcome::SeedBaseline => known_version.set(health.version),

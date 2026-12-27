@@ -20,6 +20,7 @@ use std::rc::Rc;
 
 use leptos::prelude::*;
 use presenter_api::listening::ReadGuestLanguages;
+use presenter_api::pages::ReadHealth;
 use presenter_core::listen::guest::{
     guest_language, GuestLanguages, GuestRefusal, GuestSessionState, GuestWsMessage,
 };
@@ -128,7 +129,7 @@ pub fn GuestPage() -> impl IntoView {
     let version = RwSignal::new(String::new());
     load_languages(languages, load_failed);
     leptos::task::spawn_local(async move {
-        if let Ok(health) = crate::api::get_json::<crate::api::HealthzResponse>("/healthz").await {
+        if let Ok(health) = call(ReadHealth, (), ()).await {
             version.set(format!("v{}", health.version));
         }
     });

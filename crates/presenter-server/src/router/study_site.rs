@@ -20,6 +20,8 @@ use axum::http::{header, HeaderMap};
 use axum::response::Response;
 use axum::routing::get;
 use axum::Router;
+use presenter_api::pages::ReadHealth;
+use presenter_api::Endpoint;
 use std::net::SocketAddr;
 use tower::ServiceExt;
 
@@ -32,7 +34,7 @@ pub const STUDY_HOST_VAR: &str = "PRESENTER_STUDY_HOST";
 /// Everything the study page asks for, but the live socket.
 pub(super) fn study_routes() -> Router<AppState> {
     Router::new()
-        .route("/healthz", get(super::health))
+        .route(ReadHealth::PATH, get(super::health))
         .route("/ui-pkg/{*path}", get(wasm_ui::wasm_ui_asset))
         // The Bible's text and the sermons (#851).
         .merge(bible::study_routes())

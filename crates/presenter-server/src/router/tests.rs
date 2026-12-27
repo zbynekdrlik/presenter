@@ -13,6 +13,7 @@ use tower::ServiceExt;
 use crate::tracing_capture::{quoted, Capture};
 use presenter_api::library::playlists::PlaylistEdit;
 use presenter_api::library::songs::{AddedSong, Song};
+use presenter_api::pages::ReadHealth;
 use presenter_core::playlist::PlaylistEntryKind;
 use presenter_core::TimersOverview;
 use presenter_core::{Playlist, PlaylistEntry, PlaylistEntryId};
@@ -102,19 +103,16 @@ async fn delete_no_content(app: &Router, uri: &str) {
     assert_eq!(response.status(), StatusCode::NO_CONTENT, "DELETE {uri}");
 }
 
+/// The answer has more in it than a page reads (`presenter_api::pages::Health`).
 #[tokio::test]
-async fn health_endpoint_returns_ok() {
-    let app = build_router(AppState::in_memory().await.unwrap());
-    let response = app
-        .oneshot(
-            Request::builder()
-                .uri("/healthz")
-                .body(Body::empty())
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-    assert_eq!(response.status(), StatusCode::OK);
+async fn a_page_reads_the_version_and_the_cameras_of_the_health() {
+    let state = AppState::in_memory().await.unwrap();
+    let health = asked::asked(&state, ReadHealth, (), ()).await.unwrap();
+    assert_eq!(
+        (&*health.version, &*health.channel),
+        (VERSION, BUILD_CHANNEL)
+    );
+    assert!(health.ndi_pipelines.is_empty() && !health.ndi_pipelines_busy);
 }
 
 /// Regression for #333 item 7: `/healthz` must report NDI pipeline state so

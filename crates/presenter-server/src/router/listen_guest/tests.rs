@@ -373,7 +373,8 @@ async fn the_guest_listener_serves_only_the_guest_surface() {
     let health: serde_json::Value =
         serde_json::from_str(&guest_get(&app, "/healthz").await.1).unwrap();
     assert_eq!(health["status"], "ok");
-    assert!(health["version"].is_string());
+    let read: presenter_api::pages::Health = serde_json::from_value(health.clone()).unwrap();
+    assert_eq!(read.version, crate::router::VERSION);
     assert!(
         health.get("ndi_pipelines").is_none() && health.get("ai").is_none(),
         "{health}"

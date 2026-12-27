@@ -27,6 +27,8 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Extension, Json, Router};
 use presenter_api::listening::{GuestCode, ReadGuestCode, ReadGuestLanguages};
+use presenter_api::pages::ReadHealth;
+use presenter_api::Endpoint;
 use serde::Deserialize;
 use tokio::sync::broadcast::error::RecvError;
 use tokio::time::{Instant, MissedTickBehavior};
@@ -79,7 +81,7 @@ pub(super) fn guest_routes() -> Router<AppState> {
         .route("/icon-192.png", get(|| async { png(ICON_192) }))
         .route("/icon-512.png", get(|| async { png(ICON_512) }))
         .route("/ui-pkg/{*path}", get(super::wasm_ui::wasm_ui_asset))
-        .route("/healthz", get(guest_health))
+        .route(ReadHealth::PATH, get(guest_health))
         .serve(ReadGuestLanguages, languages)
         .route("/listen/guest/ws", get(guest_websocket))
         .fallback(guest_not_found)
