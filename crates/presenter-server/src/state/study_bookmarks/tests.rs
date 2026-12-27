@@ -139,6 +139,16 @@ async fn the_nlt_is_checked_against_its_structure_without_a_request() {
 }
 
 #[tokio::test]
+async fn a_translation_named_by_its_short_code_is_stored_whole() {
+    let state = hebrews().await;
+    let made = state
+        .create_study_bookmark(None, None, "SEB", &place("SEB", "HEB", 11, 2), None)
+        .await
+        .expect("create");
+    assert_eq!(made.translation, "slk-seb");
+}
+
+#[tokio::test]
 async fn an_empty_or_too_long_name_is_refused() {
     let state = hebrews().await;
     let heb = place("slk-seb", "HEB", 11, 1);

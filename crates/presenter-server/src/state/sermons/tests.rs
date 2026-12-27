@@ -825,6 +825,10 @@ async fn passage_refusals_name_the_problem_in_slovak() {
             "NLT sa do kázne neukladá — vyber iný preklad",
         ),
         (
+            range("nlt", "HEB", 1..=1),
+            "NLT sa do kázne neukladá — vyber iný preklad",
+        ),
+        (
             range("slk-seb", "HEB", 1..=61),
             "Naraz sa dá pridať najviac 60 veršov",
         ),
