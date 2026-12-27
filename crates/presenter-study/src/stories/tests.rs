@@ -1,6 +1,7 @@
 //! #1089: the place stories' settings, media checks and the peer read —
 //! against wiremock fakes, never YouTube, Wikimedia or the other site.
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use presenter_ai::Cited;
@@ -12,8 +13,11 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 use super::article::{cited_sources, references};
 use super::media::{check_videos, commons_photo, commons_photos, open_licence, plain_text};
 use super::written::ready_there;
-use super::{StoriesConfig, DEFAULT_DAILY_MAX};
-use crate::{tables, Given};
+use super::{Stories, StoriesConfig, DEFAULT_DAILY_MAX};
+use crate::fixture::{refusal, Site};
+use crate::{tables, Given, Why};
+use presenter_ai::{Ai, AiInUse};
+use presenter_api::study::stories::Question;
 use presenter_kit::{Env, Peer};
 
 fn config(pairs: &[(&str, &str)]) -> StoriesConfig {
@@ -246,6 +250,58 @@ async fn a_ready_peer_story_is_fetched_and_a_missing_one_is_none() {
     assert_eq!(ready.ready_at.as_deref(), Some("2026-12-17T09:30:00+00:00"));
     assert_eq!(missing, None);
     assert_eq!(unknown, None);
+}
+
+/// The halls run different releases (#1115): what is copied is the body, its
+/// model and its dates, whatever else a newer release answers.
+#[tokio::test]
+async fn a_story_of_a_newer_release_is_taken_over_not_paid_for_again() {
+    let peer = MockServer::start().await;
+    Mock::given(method("GET"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "state": "checked", "updating": { "since": "2027-02-01" },
+            "body": { "sections": [] }, "links": ["another shape"],
+            "model": "a/model", "readyAt": "2027-02-01T09:30:00+00:00"
+        })))
+        .mount(&peer)
+        .await;
+    let there = Peer::at(&peer.uri()).expect("an address");
+
+    let story = ready_there(&there, "/story", Duration::from_secs(2)).await;
+
+    let story = story.expect("a story that is ready there");
+    assert_eq!(story.body, Some(json!({ "sections": [] })));
+    assert_eq!(story.model.as_deref(), Some("a/model"));
+}
+
+struct NeverAsked;
+
+#[async_trait::async_trait]
+impl AiInUse for NeverAsked {
+    async fn now(&self) -> anyhow::Result<Ai> {
+        anyhow::bail!("the AI is off here")
+    }
+}
+
+/// Another request may wait 5 s for the other hall meanwhile.
+#[tokio::test]
+async fn a_question_where_the_ai_is_off_is_refused_without_waiting() {
+    let site = Site::empty().await;
+    let (off, ai) = (config(&[]), Arc::new(NeverAsked));
+    let stories = Stories::new(off, site.repository, site.scripture, ai);
+    let stories = Arc::new(stories);
+    let _another = stories.jobs.decide().await;
+    let question = Question {
+        question: "Kto tu býval?".to_string(),
+        replaces: None,
+        translation: None,
+    };
+
+    let asked = stories.ask("af2161c", &question);
+    let asked = tokio::time::timeout(Duration::from_secs(2), asked).await;
+
+    let refused = asked.expect("an answer at once").expect_err("refused");
+    assert_eq!(refusal(&refused).why, Why::Off);
 }
 
 #[test]

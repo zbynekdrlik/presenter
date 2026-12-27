@@ -3131,6 +3131,7 @@ name = "presenter-study"
 version = "1.4.5"
 dependencies = [
  "anyhow",
+ "async-trait",
  "base64 0.22.1",
  "chrono",
  "futures-util",

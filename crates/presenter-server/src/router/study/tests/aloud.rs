@@ -261,6 +261,12 @@ async fn a_verse_range_is_served_as_its_own_file_of_exactly_its_frames() {
         let (status, ..) = file(&state, &format!("{url}?{query}"), None).await;
         assert!(status.is_client_error(), "{query}: {status}");
     }
+    // Half a range; a recording that is not there is told first.
+    let (status, ..) = file(&state, &format!("{url}?from=1"), None).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let unknown = format!("/bible/study/audio/file/{}.mp3?from=1", "0".repeat(64));
+    let (status, ..) = file(&state, &unknown, None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
 }
 
 /// #1067: a chapter synthesis can take 120 s and the Cloudflare tunnel cuts a
