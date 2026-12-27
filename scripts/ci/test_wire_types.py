@@ -22,7 +22,7 @@ STAYS = {
     f"{ROUTER}/{name}.rs"
     for name in (
         "ai_spend",  # `?own=1`, what another server asks
-        "bible/study_audio",  # the address of a sound file the player loads itself
+        "study/aloud",  # the address of a sound file the player loads itself
         "integrations/audit",  # read by a person who looks for a cause
         "integrations/ndi",  # the cameras on the network, read by the same person
         "integrations/ndi_whep",  # WHEP, the browsers' own exchange of a picture
