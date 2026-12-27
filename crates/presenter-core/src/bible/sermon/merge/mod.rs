@@ -1,7 +1,9 @@
 //! One sermon's text written on two devices at once (#1150).
 //!
-//! The texts are read into rows that know their place ([`side`]), so every
-//! rule is one about rows, never about letters or empty lines:
+//! Where the two changed lines that do not touch, both changes stay to the letter
+//! ([`lines`]). Where they meet, the texts are read into rows that know their
+//! place ([`side`]), so every rule is one about rows, never about letters or
+//! empty lines:
 //!
 //! - What either device wrote anew stays.
 //! - A row one of them deleted goes, unless this device reworded it.
@@ -12,14 +14,15 @@
 //! How the rows are written (references, verse numbers, empty lines) is the
 //! document's work.
 
+mod lines;
 mod side;
 
 use std::collections::BTreeMap;
 
+use self::lines::{joined, Near};
 use self::side::{source, Id, Row, Side};
-use super::document::{Block, Document, OWN_TEXT};
+use super::document::{Block, Document};
 use super::place::Place;
-use crate::matching::matches;
 
 /// `mine` with what `theirs` changed in `base`.
 #[must_use]
@@ -30,40 +33,29 @@ pub fn merged(base: &str, mine: &str, theirs: &str) -> String {
     if mine == base {
         return theirs.to_string();
     }
-    let merge = Merge::new(base, mine, theirs);
-    let order = merge.order();
-    let text = merge.document(&order).text();
-    let written = text.trim_end();
-    // The rows the caret waits on at the end are no slides yet.
-    let end = if merge.end(&order) == merge.end(&merge.mine.ids) {
-        &mine[end_of_words(mine)..]
-    } else {
-        &text[written.len()..]
-    };
-    format!("{}{end}", as_typed(written, mine))
+    if let Some(both) = joined(base, mine, theirs, Near::Apart) {
+        return both;
+    }
+    let rows = Merge::new(base, mine, theirs).text();
+    let both = joined(base, mine, theirs, Near::Touching);
+    if let Some(both) = both.filter(|both| is_same(both, &rows)) {
+        return both;
+    }
+    as_typed(as_typed(rows, theirs), mine)
 }
 
-/// Where the last words end; a last line that only says [`OWN_TEXT`] waits
-/// for its words.
-fn end_of_words(text: &str) -> usize {
-    let words = text.trim_end();
-    let alone = |rest: &&str| rest.is_empty() || rest.ends_with('\n');
-    let before = words.strip_suffix(OWN_TEXT).filter(alone);
-    before.unwrap_or(words).trim_end().len()
+/// The two texts make the same slides.
+fn is_same(a: &str, b: &str) -> bool {
+    Document::read(a) == Document::read(b)
 }
 
-/// The rows as `mine` has them: the caret may stand behind a space.
-fn as_typed(text: &str, mine: &str) -> String {
-    let rows: Vec<&str> = text.split('\n').collect();
-    let typed: Vec<&str> = mine.split('\n').collect();
-    let trimmed: Vec<&str> = typed.iter().map(|row| row.trim()).collect();
-    let found = matches(&rows, &trimmed);
-    let rows = rows.iter().zip(found);
-    let rows: Vec<&str> = rows
-        .map(|(row, found)| found.and_then(|at| typed.get(at)).unwrap_or(row))
-        .copied()
-        .collect();
-    rows.join("\n")
+/// `rows`, with the spaces, the empty rows and the signs `typed` has beside its
+/// own rows: a caret may stand there.
+fn as_typed(rows: String, typed: &str) -> String {
+    let plain = Document::read(typed).text();
+    joined(&plain, typed, &rows, Near::Touching)
+        .filter(|text| is_same(text, &rows))
+        .unwrap_or(rows)
 }
 
 /// Of a thing both have, the changed one; changed in both: mine.
@@ -123,11 +115,28 @@ impl Merge {
                 self.theirs.row(id).is_some()
                     || mine.words != base.words
                     || mine.place.is_some_and(|place| self.is_held(place))
+                    || self.is_after_a_deleted_place(id)
             }
             (Some(_), None) => true,
             (None, Some(_)) => false,
             (None, None) => self.there(id).is_some(),
         }
+    }
+
+    /// An empty slide right after a place the other device deleted and that
+    /// stays here: it went with the place.
+    fn is_after_a_deleted_place(&self, id: Id) -> bool {
+        let is_empty = |id: Id| self.mine.row(id).is_some_and(|row| row.words.is_none());
+        let above = self.mine.at(id).and_then(|at| at.checked_sub(1));
+        let place = above
+            .and_then(|above| self.mine.ids.get(above))
+            .and_then(|above| self.mine.place_of(*above));
+        let deleted = |place: Id| !self.theirs.places.contains_key(&place) && self.is_held(place);
+        is_empty(id) && place.is_some_and(deleted)
+    }
+
+    fn text(&self) -> String {
+        self.document(&self.order()).text()
     }
 
     /// Some rows of the common text stand in another order.
@@ -171,7 +180,19 @@ impl Merge {
     fn now(&self, id: Id) -> Option<Row> {
         let (base, mine, theirs) = (self.base.row(id), self.mine.row(id), self.there(id));
         let whose = |row: &Row| (row.place, row.verse, row.numbered);
-        let (place, verse, numbered) = pick(base.map(whose), mine.map(whose), theirs.map(whose))?;
+        let (mut place, mut verse, numbered) =
+            pick(base.map(whose), mine.map(whose), theirs.map(whose))?;
+        if base.is_none() {
+            let side = if mine.is_some() {
+                &self.mine
+            } else {
+                &self.theirs
+            };
+            if let Some(along) = self.taken_along(side, id) {
+                verse = place.map_or(along.1, |_| verse);
+                place = along.0;
+            }
+        }
         let words = |row: &Row| row.words.clone();
         Some(Row {
             words: pick(base.map(words), mine.map(words), theirs.map(words))?,
@@ -180,6 +201,26 @@ impl Merge {
             numbered,
             starts: mine.or(theirs)?.starts,
         })
+    }
+
+    /// The place (and verse) a new row of `side` has now because the row it was
+    /// written under is in another place by now.
+    fn taken_along(&self, side: &Side, id: Id) -> Option<(Option<Id>, u16)> {
+        let place = side.place_of(id);
+        let above = side.ids.get(..side.at(id)?)?.iter().rev();
+        let mut block = above.take_while(|above| {
+            let row = side.row(**above);
+            row.is_some_and(|row| row.words.is_some() && row.place == place)
+        });
+        let anchor = *block.find(|above| self.base.row(**above).is_some())?;
+        let whose = |row: &Row| (row.place, row.verse);
+        let (base, mine) = (self.base.row(anchor), self.mine.row(anchor));
+        let now = pick(
+            base.map(whose),
+            mine.map(whose),
+            self.there(anchor).map(whose),
+        )?;
+        (now.0 != place).then_some(now)
     }
 
     /// A slide starts between two rows that stand under each other now.
@@ -262,12 +303,6 @@ impl Merge {
             }
         }
         document
-    }
-
-    /// The last row with words and the empty slides under it.
-    fn end<'a>(&self, ids: &'a [Id]) -> &'a [Id] {
-        let has_words = |id: &Id| self.now(*id).is_some_and(|row| row.words.is_some());
-        &ids[ids.iter().rposition(has_words).unwrap_or(0)..]
     }
 }
 

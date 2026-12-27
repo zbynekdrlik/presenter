@@ -128,28 +128,35 @@ impl Names {
         }
     }
 
-    /// The most alike two of a gap are one; then those above them, and below.
+    /// The rows of a gap, in their order, so that the pairs have the most in
+    /// common; as many pairs as can be.
     fn pair(&mut self, new: &[Id], old: Option<&[Id]>, alike: &impl Fn(Id, Id) -> Option<usize>) {
-        let Some(old) = old else {
-            return;
-        };
-        let mut best: Option<(usize, usize, usize)> = None;
-        for (n, new) in new.iter().enumerate() {
-            for (o, old) in old
-                .iter()
-                .enumerate()
-                .filter(|(_, old)| self.is_free(**old))
-            {
-                let found = alike(*new, *old).map(|alike| (alike, n, o));
-                if found.is_some_and(|found| best.is_none_or(|best| found.0 > best.0)) {
-                    best = found;
-                }
+        let free = old.unwrap_or_default().iter().copied();
+        let old: Vec<Id> = free.filter(|old| self.is_free(*old)).collect();
+        let width = old.len() + 1;
+        // What the pairs from (n, o) on have in common, and what these two do.
+        let mut best = vec![0_usize; (new.len() + 1) * width];
+        let mut both = vec![None; new.len() * width];
+        for (n, new) in new.iter().enumerate().rev() {
+            for (o, old) in old.iter().enumerate().rev() {
+                let skip = best[(n + 1) * width + o].max(best[n * width + o + 1]);
+                let below = best[(n + 1) * width + o + 1];
+                let taken = alike(*new, *old).map(|alike| alike + 1 + below);
+                both[n * width + o] = taken;
+                best[n * width + o] = taken.map_or(skip, |taken| taken.max(skip));
             }
         }
-        if let Some((_, n, o)) = best {
-            self.set(new[n], old[o]);
-            self.pair(&new[..n], old.get(..o), alike);
-            self.pair(&new[n + 1..], old.get(o + 1..), alike);
+        let (mut n, mut o) = (0, 0);
+        while n < new.len() && o < old.len() {
+            let here = best[n * width + o];
+            if both[n * width + o] == Some(here) {
+                self.set(new[n], old[o]);
+                (n, o) = (n + 1, o + 1);
+            } else if best[(n + 1) * width + o] == here {
+                n += 1;
+            } else {
+                o += 1;
+            }
         }
     }
 }

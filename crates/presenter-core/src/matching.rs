@@ -1,6 +1,8 @@
 //! What stayed the same between two versions of a list: the words of a verse,
 //! the slides of a sermon, the lines of a text.
 
+use std::ops::Range;
+
 /// For every element of `new` the element of `old` it is: as many as can be
 /// matched in order; of those matches the one that breaks into the fewest runs
 /// (a kept "a uzdravil" is the verse's end, not its first "a"), then the
@@ -42,22 +44,62 @@ pub fn matches<T: PartialEq>(new: &[T], old: &[T]) -> Vec<Option<usize>> {
     matched
 }
 
+/// How many elements the two begin and end with alike.
+fn common_ends<T: PartialEq>(a: &[T], b: &[T]) -> (usize, usize) {
+    let same = |(a, b): &(&T, &T)| a == b;
+    let start = a.iter().zip(b).take_while(same).count();
+    let ends = a[start..].iter().rev().zip(b[start..].iter().rev());
+    (start, ends.take_while(same).count())
+}
+
+/// `matches`, but what stands at both ends of the two is matched first.
+fn matches_between_ends<T: PartialEq>(new: &[T], old: &[T]) -> Vec<Option<usize>> {
+    let (start, end) = common_ends(new, old);
+    let between = matches(&new[start..new.len() - end], &old[start..old.len() - end]);
+    let mut found: Vec<Option<usize>> = (0..start).map(Some).collect();
+    found.extend(between.into_iter().map(|at| at.map(|at| start + at)));
+    found.extend((old.len() - end..old.len()).map(Some));
+    found
+}
+
+/// A run of the old list and the run that stands there now; one of the two may
+/// be empty.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Change {
+    pub was: Range<usize>,
+    pub now: Range<usize>,
+}
+
+/// What changed between two versions, from the first to the last. Between two
+/// changes something stayed.
+#[must_use]
+pub fn changes<T: PartialEq>(old: &[T], new: &[T]) -> Vec<Change> {
+    let mut changes = Vec::new();
+    let (mut was, mut now) = (0, 0);
+    let found = matches_between_ends(new, old);
+    let ends = std::iter::once((new.len(), Some(old.len())));
+    for (at, stayed) in found.into_iter().enumerate().chain(ends) {
+        let Some(stayed) = stayed else {
+            continue;
+        };
+        if stayed > was || at > now {
+            changes.push(Change {
+                was: was..stayed,
+                now: now..at,
+            });
+        }
+        (was, now) = (stayed + 1, at + 1);
+    }
+    changes
+}
+
 /// For every element of `new` the element of `old` it was, also a moved or a
 /// changed one: the equal ones at both ends, equal ones between them in order,
 /// then equal ones anywhere, then what stands at the same place between two
 /// that stayed.
 #[must_use]
 pub fn followed<T: PartialEq>(new: &[T], old: &[T]) -> Vec<Option<usize>> {
-    let same = |(new, old): &(&T, &T)| new == old;
-    let start = new.iter().zip(old).take_while(same).count();
-    let (between, was) = (&new[start..], &old[start..]);
-    let ends = between.iter().rev().zip(was.iter().rev());
-    let end = ends.take_while(same).count();
-    let (between, was) = (&between[..between.len() - end], &was[..was.len() - end]);
-    let mut found: Vec<Option<usize>> = (0..start).map(Some).collect();
-    let inner = matches(between, was);
-    found.extend(inner.into_iter().map(|at| at.map(|at| start + at)));
-    found.extend((old.len() - end..old.len()).map(Some));
+    let mut found = matches_between_ends(new, old);
     let kept = found.clone();
     let mut free: Vec<bool> = vec![true; old.len()];
     for index in found.iter().flatten() {
@@ -102,6 +144,21 @@ mod tests {
         );
         assert_eq!(matches(&["x"], &["a"]), [None]);
         assert!(matches::<u8>(&[], &[1]).is_empty());
+    }
+
+    #[test]
+    fn the_changes_name_what_was_and_what_is() {
+        let found = |old: &str, new: &str| -> Vec<(Range<usize>, Range<usize>)> {
+            let (old, new): (Vec<char>, Vec<char>) = (old.chars().collect(), new.chars().collect());
+            let changes = changes(&old, &new).into_iter();
+            changes.map(|change| (change.was, change.now)).collect()
+        };
+        assert_eq!(found("abc", "abc"), []);
+        assert_eq!(found("abc", "aBc"), [(1..2, 1..2)]);
+        assert_eq!(found("abcd", "xbc"), [(0..1, 0..1), (3..4, 3..3)]);
+        assert_eq!(found("ab", "abc"), [(2..2, 2..3)]);
+        assert_eq!(found("", "ab"), [(0..0, 0..2)]);
+        assert_eq!(found("ab", ""), [(0..2, 0..0)]);
     }
 
     #[test]

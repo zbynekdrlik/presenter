@@ -512,17 +512,23 @@ fn typed_block(places: &[Place], held: &Block, verse: &mut u16, rows: &[&str]) -
 }
 
 /// `row` without the numbers whose words were deleted: `4. 5. päť` is verse 5.
+/// A number that is no further verse is a word (`2. 3. 1980`).
 fn without_empty_verses(row: &str, known: &[u32]) -> String {
-    let number = |word: &&str| {
+    let number = |word: &str| {
         let number = word.strip_suffix('.')?.parse().ok()?;
         known.contains(&number).then_some(number)
     };
     let mut kept: Vec<&str> = Vec::new();
+    // The last verse, and whether its number is the last word so far.
+    let mut verse: Option<u32> = None;
+    let mut is_bare = false;
     for word in row.split_whitespace() {
-        let above = kept.last().and_then(number);
-        if above.is_some_and(|above| number(&word).is_some_and(|next| next > above)) {
+        let next = number(word).filter(|next| verse.is_none_or(|verse| *next > verse));
+        if next.is_some() && is_bare {
             kept.pop();
         }
+        is_bare = next.is_some();
+        verse = next.or(verse);
         kept.push(word);
     }
     kept.join(" ")

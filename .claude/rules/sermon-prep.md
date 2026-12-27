@@ -84,10 +84,13 @@ paths:
 - **`Editor` (`sermon_state.rs`) is the one owner of the open text.** The text goes out 800 ms after the last key; a change
   only the server can make (add a passage, one more verse, another translation) waits for it (`settle_saves`). Every other
   change (delete, order, empty slide, Späť) is a change of the text.
-- **Nothing written is thrown away.** Another device's change is merged (`bible::sermon::merged`): every row has an identity
-  in all three texts, and its words, its place, its verse and the cut before it are each chosen by themselves. Two merges
-  that compared lines of text lost the first line, doubled a moved place or put a verse under another reference; examples
-  alone never showed it, so change the merge only with its random test (`nothing_is_lost_doubled_…`), once with far more
+- **Nothing written is thrown away.** Another device's change is merged (`bible::sermon::merged`) in two steps. Changes that do
+  not meet are joined line by line, TO THE LETTER (`merge/lines.rs`): a space, an empty row or half a reference under the
+  caret is no row of a sermon yet. Changes that meet, and every move, go through rows with an identity in all three texts
+  (`merge/side.rs`), whose words, place, verse and cut are each chosen by themselves; there a line-by-line text is taken only
+  when it makes the same slides. Lines alone lost the first line or put a verse under another reference; rows alone doubled
+  a space at every save and glued two words. Examples never showed either, so change the merge only with its random test
+  (`nothing_is_lost_doubled_…`) and `what_two_devices_type_…_to_the_letter`, the first once with far more
   `ROUNDS`. A conflict reads the sermon again, merges and sends once more. A lost answer is recognised by comparing with
   every text SENT since the stored one, or an own change would come in twice. Späť takes back its change and keeps what
   was typed since, also words typed under the passage whose adding it takes back.
