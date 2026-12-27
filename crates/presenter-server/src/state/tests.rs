@@ -560,6 +560,28 @@ async fn tick_timers_emits_live_event() {
     assert!(saw_timers, "expected timers live event from tick");
 }
 
+/// The tick that ends the countdown writes the timers, and so does a command.
+/// A tick that began before the command must not write back what it had read.
+#[tokio::test]
+async fn a_tick_never_takes_a_timer_command_back() {
+    let state = AppState::in_memory().await.unwrap();
+    let an_hour_ago = chrono::Utc::now() - chrono::Duration::hours(1);
+    let mut timers = presenter_core::TimersState::default(an_hour_ago);
+    let start = TimerCommand::StartCountdown;
+    timers.apply_command(&start, an_hour_ago).unwrap();
+    let written = state.repository().upsert_timers_state(&timers);
+    written.await.unwrap();
+
+    let limit = state.execute_timer_command(TimerCommand::SetPreachLimit { seconds: 600 });
+    let (limit, tick) = tokio::join!(limit, state.tick_timers());
+    limit.unwrap();
+    tick.unwrap();
+
+    let timers = state.timers_overview().await.unwrap();
+    assert_eq!(timers.countdown_to_start.state, TimerState::Completed);
+    assert_eq!(timers.preach_timer.limit_seconds, Some(600));
+}
+
 #[tokio::test]
 async fn trigger_bible_passage_publishes_event_and_state() {
     let state = AppState::in_memory().await.unwrap();
