@@ -112,4 +112,19 @@ mod tests {
         assert_eq!(keys.0.len(), 1);
         assert_eq!(keys.0[0].name, "clips");
     }
+
+    /// Somebody sets the key itself instead of its hash.
+    #[test]
+    fn a_key_set_by_mistake_is_not_in_the_log() {
+        let capture = presenter_kit::capture::Capture::install();
+        let key = "0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0";
+        assert!(read(&format!("clips:{ONE}x,{key},{key}:clips")).is_empty());
+        let warned = capture.events_with_message("lets nobody in");
+        let entries: Vec<_> = warned
+            .iter()
+            .filter_map(|line| line.field("entry"))
+            .collect();
+        assert_eq!(entries, ["1", "2", "3"], "which one it was: {warned:?}");
+        assert!(!format!("{warned:?}").contains(key), "{warned:?}");
+    }
 }

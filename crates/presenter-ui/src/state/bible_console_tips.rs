@@ -170,7 +170,7 @@ mod tests {
         );
         let off_nobody = demand_line(&demand(&[], 0, false, false), "me-123456");
         assert!(off_nobody.ends_with(
-            "Prepis teraz nebeží (žiadny operátor nemá tipy zapnuté, tlmočník nie je otvorený)."
+            "Prepis teraz nebeží (nevidno nahrávanie, žiadny operátor nemá tipy zapnuté, tlmočník nie je otvorený)."
         ));
         assert!(off_nobody.starts_with("Vypnuté = kvôli tvojim tipom sa nič neprepisuje"));
         assert!(demand_line(&demand(&[], 1, true, true), "me-123456")

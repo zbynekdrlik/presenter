@@ -97,9 +97,23 @@ async fn without_the_key_nobody_reads_what_was_said() {
     assert_eq!(refused.headers()[header::WWW_AUTHENTICATE], "Bearer");
 }
 
+/// Who has no key learns nothing, also not that the date was wrong.
+#[tokio::test]
+async fn a_wrong_date_is_told_only_to_a_reader() {
+    let state = read_by(READERS).await;
+    let wrong = "/listen/transcripts/31.12.2026";
+    let (status, answer) = get(&state, wrong, Some("Bearer one")).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(answer["message"].as_str().unwrap().contains("2026-12-31"));
+    let (status, _) = get(&state, wrong, None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+}
+
 #[tokio::test]
 async fn where_no_reader_is_set_there_is_nothing_to_read() {
     let state = read_by("").await;
-    let (status, _) = get(&state, ADDRESS, Some("Bearer one")).await;
-    assert_eq!(status, StatusCode::NOT_FOUND);
+    for address in [ADDRESS, "/listen/transcripts/31.12.2026"] {
+        let (status, _) = get(&state, address, Some("Bearer one")).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{address}");
+    }
 }

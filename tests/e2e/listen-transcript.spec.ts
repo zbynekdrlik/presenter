@@ -153,7 +153,7 @@ test("the owner switches the guest transcription on in Settings", async ({ brows
   // operator's AI tips), so nothing runs and the line says why
   const line = section.locator('[data-role="listen-transcription-line"]');
   const state = section.locator('[data-role="listen-transcription-state"]');
-  await expect(line).toContainText("Prepis nikto nepotrebuje");
+  await expect(line).toContainText("Prepis nikto nepotrebuje (nevidno nahrávanie, ");
   await expect(state).toHaveAttribute("data-state", "off");
   // an interpreter screen opens: auto runs at every service (#852 T1), armed,
   // it connects on the first voiced frame; the three choices show today's mode
