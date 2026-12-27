@@ -1,4 +1,5 @@
 use leptos::prelude::*;
+use presenter_api::bible::wall::ReadShownSlide;
 use std::rc::Rc;
 use wasm_bindgen::prelude::*;
 
@@ -6,6 +7,7 @@ use super::stage_events::{
     apply_layout_code, apply_stage_event, apply_stage_snapshot, StageSyncGeneration,
 };
 use crate::api;
+use crate::api::call::call;
 use crate::components::stage::{
     api_ambient::ApiAmbient, api_stage::ApiStage, bible_layout::BibleLayout,
     fulltext_layout::FulltextLayout, ndi_fullscreen::NdiFullscreen, preach_layout::PreachLayout,
@@ -330,7 +332,7 @@ fn resync_stage_state(ctx: StageContext, generation: StageSyncGeneration) {
         if let Ok(broadcast) = api::stage::get_broadcast_live().await {
             ctx.broadcast_live.set(broadcast.enabled);
         }
-        if let Ok(output) = api::bible::get_active_slide_output().await {
+        if let Ok(output) = call(ReadShownSlide, (), ()).await {
             ctx.bible_overlay.set(output);
         }
     });

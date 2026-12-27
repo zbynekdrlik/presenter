@@ -10,8 +10,10 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use leptos::prelude::*;
+use presenter_api::bible::wall::{ReadBroadcast, ReadShownSlide, ReadSuggestions, ReadTips};
 use presenter_core::LiveEvent;
 
+use crate::api::call::call;
 use crate::components::stage_follow::on_stage_snapshot;
 use crate::state::AppContext;
 use crate::ws::passive::{LiveEventHandler, PassiveWsHandle};
@@ -143,20 +145,20 @@ fn resync(ctx: AppContext, gens: SyncGenerations, reconnected: bool) {
         let demand_at = gens.demand.get();
         // Every open Prepared list and the console's section re-read theirs.
         ctx.bible_presentations_version.update(|v| *v += 1);
-        let slide = crate::api::bible::get_active_slide_output().await;
-        let broadcast = crate::api::bible::get_broadcast().await;
+        let slide = call(ReadShownSlide, (), ()).await;
+        let broadcast = call(ReadBroadcast, (), ()).await;
         if gens.bible.get() == bible_at {
             if let (Ok(slide), Ok(broadcast)) = (slide, broadcast) {
                 ctx.active_bible_slide.set(slide);
                 ctx.active_bible_broadcast.set(broadcast);
             }
         }
-        if let Ok(items) = crate::api::bible::suggestions().await {
+        if let Ok(items) = call(ReadSuggestions, (), ()).await {
             if gens.suggestions.get() == suggestions_at {
                 ctx.bible_suggestions.set(items);
             }
         }
-        if let Ok(demand) = crate::api::bible::ai_tips().await {
+        if let Ok(demand) = call(ReadTips, (), ()).await {
             if gens.demand.get() == demand_at {
                 ctx.transcription_demand.set(demand);
             }

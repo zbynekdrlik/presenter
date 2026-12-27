@@ -5,10 +5,11 @@
 //! and while the field has text.
 
 use leptos::prelude::*;
+use presenter_api::bible::wall::{ReadShownToday, ShownVerse};
 
 use super::prepared::local_date_signal;
 use super::{Console, Picked, Preview};
-use crate::api::bible::{self as api, ShownVerse};
+use crate::api::call::call;
 use crate::state::bible_console_shown::shown_target;
 use crate::state::bible_console_step::rebase;
 use crate::state::AppContext;
@@ -26,7 +27,7 @@ pub(super) fn ShownTodaySection(console: Console) -> impl IntoView {
         let mine = asked.get_value().wrapping_add(1);
         asked.set_value(mine);
         leptos::task::spawn_local(async move {
-            let answer = api::shown_today().await;
+            let answer = call(ReadShownToday, (), ()).await;
             // An older answer never replaces a newer one; `try_`: the console
             // may have unmounted while this was on its way.
             if asked.try_get_value() != Some(mine) {

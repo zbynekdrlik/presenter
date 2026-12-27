@@ -10,10 +10,11 @@
 //! refused save puts the lists back to what the server holds.
 
 use leptos::prelude::*;
+use presenter_api::bible::console::{ReadPreferences, SavePreferences};
 use presenter_core::bible::sermon::translation_short_code;
 use presenter_core::BiblePreferencesDraft;
 
-use crate::api::bible;
+use crate::api::call::call;
 use crate::state::bible::BibleState;
 use crate::state::bible_translations::{
     console_chip_cap, offered_as_main, translation_groups, translation_name, TranslationGroup,
@@ -68,9 +69,9 @@ fn send(
     leptos::task::spawn_local(async move {
         let mut next = Some(draft);
         while let Some(draft) = next {
-            if let Err(e) = bible::update_preferences(&draft).await {
+            if let Err(e) = call(SavePreferences, (), draft).await {
                 ctx.show_toast(&format!("Uloženie zlyhalo: {e}"), "error");
-                if let Ok(stored) = bible::get_preferences().await {
+                if let Ok(stored) = call(ReadPreferences, (), ()).await {
                     bs.preferred_main.set(stored.preferred_main_or_default());
                     bs.preferred_secondary
                         .set(stored.preferred_secondary_or_default());

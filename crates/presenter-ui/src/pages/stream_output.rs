@@ -22,12 +22,14 @@
 
 use gloo_timers::callback::Timeout;
 use leptos::prelude::*;
+use presenter_api::bible::wall::ReadShownSlide;
 use presenter_core::{
     ActiveNameplate, BibleSlideOutput, SceneKind, StageDisplaySnapshot, StreamElementProps,
     StreamOutputDef, StreamSceneDef, StreamShowState,
 };
 
 use crate::api;
+use crate::api::call::call;
 use crate::components::stream::draft_preview::{install_preview_listener, StreamDraftOverride};
 use crate::components::stream::fonts::OutputFonts;
 use crate::components::stream::nameplate_preview::install_nameplate_preview_listener;
@@ -599,7 +601,7 @@ fn spawn_refetch_stage(stage: RwSignal<Option<StageDisplaySnapshot>>) {
 /// (no active slide) is the cleared/transparent state.
 fn spawn_refetch_bible(bible: RwSignal<Option<BibleSlideOutput>>) {
     leptos::task::spawn_local(async move {
-        if let Ok(output) = api::bible::get_active_slide_output().await {
+        if let Ok(output) = call(ReadShownSlide, (), ()).await {
             bible.set(output);
         }
     });

@@ -28,7 +28,6 @@ use super::sheet_left::{self, chapter_label, open_verse, verse_label, SheetLeft}
 use super::sheet_story::{follow, stored_line, Ask, Held};
 use super::{nav, reader, study_error, Study};
 use crate::api::call::call;
-use crate::api::sermons::is_not_found;
 use crate::api::study::Subject;
 use crate::state::study::{place_id, place_number, StudySheet};
 use crate::state::study_place_story::area_colour;
@@ -538,7 +537,7 @@ pub(super) fn PlaceSheet(s: Study, number: u32) -> impl IntoView {
             leptos::task::spawn_local(async move {
                 let answer = match call(ReadPlace, id, Reader::of(&asked)).await {
                     Ok(detail) => Loaded::Ready(Box::new(detail)),
-                    Err(err) if is_not_found(&err) => Loaded::Missing,
+                    Err(err) if err.is_not_found() => Loaded::Missing,
                     Err(err) => Loaded::Failed(study_error(&err)),
                 };
                 // The sheet may be gone (Back during the read), and only the

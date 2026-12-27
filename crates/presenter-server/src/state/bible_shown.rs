@@ -4,8 +4,8 @@
 //! `GET /bible/shown-today` when the wall changes.
 
 use chrono::NaiveDate;
+use presenter_api::bible::wall::ShownVerse;
 use presenter_core::BibleBroadcast;
-use serde::Serialize;
 
 use super::bible_show_log::{BibleShowOrigin, BibleShowSource};
 use super::bible_source::canonical_book;
@@ -14,58 +14,40 @@ use super::AppState;
 
 const MAX_SHOWN: usize = 20;
 
-/// One verse the console can bring back; the code keeps it valid in another
-/// translation.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct ShownVerse {
-    /// `Hebrejom 11:1`, in the words of the translation it was shown in.
-    pub(crate) label: String,
-    pub(crate) book: String,
-    pub(crate) book_code: String,
-    pub(crate) book_number: u16,
-    pub(crate) chapter: u16,
-    pub(crate) verse_start: u16,
-    pub(crate) verse_end: u16,
-    pub(crate) translation_code: String,
+fn same_passage(one: &ShownVerse, other: &ShownVerse) -> bool {
+    one.book_code == other.book_code
+        && one.chapter == other.chapter
+        && one.verse_start == other.verse_start
+        && one.verse_end == other.verse_end
 }
 
-impl ShownVerse {
-    fn same_passage(&self, other: &Self) -> bool {
-        self.book_code == other.book_code
-            && self.chapter == other.chapter
-            && self.verse_start == other.verse_start
-            && self.verse_end == other.verse_end
+/// `None` for a show the console could not bring back: a book nobody knows
+/// (a placeholder reference), or a sermon's slide. That one holds the
+/// preacher's cut, which a preview of the verse would lose, and it already
+/// has its row under "Pripravené kazateľom". Companion and the AI name only
+/// the book, so the code comes from its name.
+fn kept(broadcast: &BibleBroadcast, origin: &BibleShowOrigin) -> Option<ShownVerse> {
+    if matches!(origin.source, BibleShowSource::Sermon) {
+        return None;
     }
+    verse_on_wall(broadcast)
+}
 
-    /// `None` for a show the console could not bring back: a book nobody knows
-    /// (a placeholder reference), or a sermon's slide. That one holds the
-    /// preacher's cut, which a preview of the verse would lose, and it already
-    /// has its row under "Pripravené kazateľom". Companion and the AI name only
-    /// the book, so the code comes from its name.
-    fn of_show(broadcast: &BibleBroadcast, origin: &BibleShowOrigin) -> Option<Self> {
-        if matches!(origin.source, BibleShowSource::Sermon) {
-            return None;
-        }
-        Self::of_broadcast(broadcast)
-    }
-
-    /// The passage on the wall, whatever showed it (a sermon's slide too):
-    /// what a verse suggestion compares with (spec §7.2).
-    pub(super) fn of_broadcast(broadcast: &BibleBroadcast) -> Option<Self> {
-        let reference = &broadcast.passage.reference;
-        let book = canonical_book(&reference.book, reference.book_code.as_deref())?;
-        Some(Self {
-            label: reference.to_human_readable(),
-            book: reference.book.clone(),
-            book_code: book.code.to_string(),
-            book_number: book.number,
-            chapter: reference.chapter,
-            verse_start: reference.verse_start,
-            verse_end: reference.verse_end,
-            translation_code: broadcast.passage.translation.code.clone(),
-        })
-    }
+/// The passage on the wall, whatever showed it (a sermon's slide too): what a
+/// verse suggestion compares with (spec §7.2).
+pub(super) fn verse_on_wall(broadcast: &BibleBroadcast) -> Option<ShownVerse> {
+    let reference = &broadcast.passage.reference;
+    let book = canonical_book(&reference.book, reference.book_code.as_deref())?;
+    Some(ShownVerse {
+        label: reference.to_human_readable(),
+        book: reference.book.clone(),
+        book_code: book.code.to_string(),
+        book_number: book.number,
+        chapter: reference.chapter,
+        verse_start: reference.verse_start,
+        verse_end: reference.verse_end,
+        translation_code: broadcast.passage.translation.code.clone(),
+    })
 }
 
 /// Newest first, one entry per passage (another translation's name for it is
@@ -82,7 +64,7 @@ impl ShownToday {
             self.date = Some(today);
             self.verses.clear();
         }
-        self.verses.retain(|held| !held.same_passage(&verse));
+        self.verses.retain(|held| !same_passage(held, &verse));
         self.verses.insert(0, verse);
         self.verses.truncate(MAX_SHOWN);
     }
@@ -104,7 +86,7 @@ impl AppState {
         broadcast: &BibleBroadcast,
         origin: &BibleShowOrigin,
     ) {
-        if let Some(verse) = ShownVerse::of_show(broadcast, origin) {
+        if let Some(verse) = kept(broadcast, origin) {
             self.bible
                 .shown_today
                 .write()
@@ -114,7 +96,7 @@ impl AppState {
         // After the record: a detection that reads the list meanwhile finds
         // the verse there, or its card is marked here. A sermon's slide is
         // not in the list but it is on the wall, so its card is marked too.
-        if let Some(verse) = ShownVerse::of_broadcast(broadcast) {
+        if let Some(verse) = verse_on_wall(broadcast) {
             self.mark_suggestions_shown(&verse);
         }
     }
@@ -209,7 +191,7 @@ mod tests {
     #[test]
     fn a_console_show_is_kept_with_its_code_and_translation() {
         let origin = BibleShowOrigin::internal(BibleShowSource::Console);
-        let shown = ShownVerse::of_show(&broadcast(Some("PSA")), &origin).expect("a verse");
+        let shown = kept(&broadcast(Some("PSA")), &origin).expect("a verse");
         assert_eq!(shown.label, "Žalm 23:1-2");
         assert_eq!(shown.book_code, "PSA");
         assert_eq!(shown.book_number, 19);
@@ -220,16 +202,16 @@ mod tests {
     #[test]
     fn a_sermon_slide_is_not_kept_a_plain_presentation_slide_is() {
         let sermon = BibleShowOrigin::internal(BibleShowSource::Sermon);
-        assert_eq!(ShownVerse::of_show(&broadcast(Some("PSA")), &sermon), None);
+        assert_eq!(kept(&broadcast(Some("PSA")), &sermon), None);
         let plain = BibleShowOrigin::internal(BibleShowSource::Prepared);
-        assert!(ShownVerse::of_show(&broadcast(Some("PSA")), &plain).is_some());
+        assert!(kept(&broadcast(Some("PSA")), &plain).is_some());
     }
 
     #[test]
     fn a_show_without_a_code_is_kept_by_its_book_name() {
         // Companion and the AI name only the book.
         let companion = BibleShowOrigin::internal(BibleShowSource::Companion);
-        let shown = ShownVerse::of_show(&broadcast(None), &companion).expect("a verse");
+        let shown = kept(&broadcast(None), &companion).expect("a verse");
         assert_eq!(shown.book_code, "PSA");
         assert_eq!(shown.book_number, 19);
     }
@@ -239,6 +221,6 @@ mod tests {
         let origin = BibleShowOrigin::internal(BibleShowSource::Api);
         let mut unknown = broadcast(None);
         unknown.passage.reference.book = "Neznáma kniha".to_string();
-        assert_eq!(ShownVerse::of_show(&unknown, &origin), None);
+        assert_eq!(kept(&unknown, &origin), None);
     }
 }

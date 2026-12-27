@@ -1,5 +1,4 @@
 pub mod ai;
-pub mod bible;
 pub mod call;
 pub mod guest;
 pub mod interpreter_places;
@@ -11,7 +10,6 @@ pub mod ndi;
 pub mod network;
 pub mod playlists;
 pub mod presentations;
-pub mod sermons;
 pub mod settings;
 pub mod stage;
 pub mod stream;
@@ -48,18 +46,6 @@ pub async fn get_text(path: &str) -> Result<String, ApiError> {
         return Err(ApiError::Status(response.status(), response.status_text()));
     }
     response.text().await.map_err(ApiError::Network)
-}
-
-/// `get_json`, but a non-2xx carries the server's message ("NLT nedostupné…").
-pub async fn get_json_detail<T: DeserializeOwned>(path: &str) -> Result<T, ApiError> {
-    let response = Request::get(&api_url(path))
-        .send()
-        .await
-        .map_err(ApiError::Network)?;
-    if !response.ok() {
-        return Err(status_with_detail(response).await);
-    }
-    response.json().await.map_err(ApiError::Deserialize)
 }
 
 pub async fn post_json<B: serde::Serialize, T: DeserializeOwned>(
@@ -130,17 +116,17 @@ pub fn start_patch_keepalive<B: serde::Serialize>(
     body: &B,
     timeout_ms: u32,
 ) -> Result<js_sys::Promise, ApiError> {
-    start_keepalive("PATCH", path, body, timeout_ms)
+    let json = serde_json::to_string(body).map_err(|e| ApiError::Serialize(e.into()))?;
+    start_keepalive("PATCH", &api_url(path), Some(&json), timeout_ms)
 }
 
-/// [`start_patch_keepalive`] for another method: the sermon edits' PUT.
-pub fn start_keepalive<B: serde::Serialize>(
+/// [`start_patch_keepalive`] for any request (`call::send`).
+fn start_keepalive(
     method: &str,
-    path: &str,
-    body: &B,
+    address: &str,
+    json: Option<&str>,
     timeout_ms: u32,
 ) -> Result<js_sys::Promise, ApiError> {
-    let json = serde_json::to_string(body).map_err(|e| ApiError::Serialize(e.into()))?;
     let headers = web_sys::Headers::new().map_err(js_error)?;
     headers
         .set("Content-Type", "application/json")
@@ -149,11 +135,12 @@ pub fn start_keepalive<B: serde::Serialize>(
     let init = web_sys::RequestInit::new();
     init.set_method(method);
     init.set_headers(&headers);
-    init.set_body(&JsValue::from_str(&json));
+    if let Some(json) = json {
+        init.set_body(&JsValue::from_str(json));
+    }
     init.set_signal(Some(&abort.signal()));
     let _ = js_sys::Reflect::set(&init, &"keepalive".into(), &JsValue::TRUE);
-    let request =
-        web_sys::Request::new_with_str_and_init(&api_url(path), &init).map_err(js_error)?;
+    let request = web_sys::Request::new_with_str_and_init(address, &init).map_err(js_error)?;
     let window = web_sys::window().ok_or_else(|| js_error(JsValue::from_str("no window")))?;
     let fetch = window.fetch_with_request(&request);
     // Aborting a fetch that already answered does nothing.
@@ -402,47 +389,6 @@ pub async fn patch_json_detail<B: serde::Serialize, T: DeserializeOwned>(
     response.json().await.map_err(ApiError::Deserialize)
 }
 
-/// PATCH with the [`post_json_refusal`] error shape.
-pub async fn patch_json_refusal<B: serde::Serialize, T: DeserializeOwned>(
-    path: &str,
-    body: &B,
-) -> Result<T, ApiError> {
-    let response = Request::patch(&api_url(path))
-        .json(body)
-        .map_err(ApiError::Serialize)?
-        .send()
-        .await
-        .map_err(ApiError::Network)?;
-    if !response.ok() {
-        return Err(status_with_refusal(response).await);
-    }
-    response.json().await.map_err(ApiError::Deserialize)
-}
-
-/// DELETE answering JSON, with the [`post_json_refusal`] error shape.
-pub async fn delete_json_refusal<T: DeserializeOwned>(path: &str) -> Result<T, ApiError> {
-    let response = Request::delete(&api_url(path))
-        .send()
-        .await
-        .map_err(ApiError::Network)?;
-    if !response.ok() {
-        return Err(status_with_refusal(response).await);
-    }
-    response.json().await.map_err(ApiError::Deserialize)
-}
-
-/// DELETE with no answer body, with the [`post_json_refusal`] error shape.
-pub async fn delete_refusal(path: &str) -> Result<(), ApiError> {
-    let response = Request::delete(&api_url(path))
-        .send()
-        .await
-        .map_err(ApiError::Network)?;
-    if !response.ok() {
-        return Err(status_with_refusal(response).await);
-    }
-    Ok(())
-}
-
 /// `delete`, but a non-2xx carries the server error-body message (the guarded
 /// asset-delete 409 names the referencing scenes).
 pub async fn delete_detail(path: &str) -> Result<(), ApiError> {
@@ -488,6 +434,30 @@ impl ApiError {
             Self::Deserialize(err) => err.to_string().contains("Failed to fetch"),
             _ => false,
         }
+    }
+}
+
+impl ApiError {
+    /// The HTTP status of an answer that was no success.
+    fn status(&self) -> Option<u16> {
+        match self {
+            Self::Refused(status, _) | Self::Status(status, _) => Some(*status),
+            _ => None,
+        }
+    }
+
+    /// Did the write lose to another device?
+    pub fn is_conflict(&self) -> bool {
+        self.status() == Some(409)
+    }
+
+    /// The server read this write and will never take it: no retry can store it.
+    pub fn is_refused_write(&self) -> bool {
+        self.status() == Some(422)
+    }
+
+    pub fn is_not_found(&self) -> bool {
+        self.status() == Some(404)
     }
 }
 

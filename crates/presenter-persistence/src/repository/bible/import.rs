@@ -9,12 +9,9 @@ use uuid::Uuid;
 
 use super::markup::{insert_markup, MarkupRow};
 use crate::entities::{bible_passage, bible_translation};
-use presenter_core::{
-    bible::{canonical_book_by_name, BibleIngestionBatch, VerseMarkup},
-    BibleTranslation,
-};
+use presenter_core::bible::{canonical_book_by_name, BibleIngestionBatch, VerseMarkup};
 
-use crate::repository::util::{to_domain_translation, BIBLE_INSERT_CHUNK};
+use crate::repository::util::BIBLE_INSERT_CHUNK;
 use crate::repository::Repository;
 
 impl Repository {
@@ -131,34 +128,6 @@ impl Repository {
         active.source_digest = Set(Some(digest.to_string()));
         active.update(&self.db).await?;
         Ok(())
-    }
-
-    #[instrument(skip_all)]
-    pub async fn update_bible_translation(
-        &self,
-        code: &str,
-        name: Option<&str>,
-        language: Option<&str>,
-        show_in_dashboard: Option<bool>,
-    ) -> anyhow::Result<Option<BibleTranslation>> {
-        let model = bible_translation::Entity::find_by_id(code.to_string())
-            .one(&self.db)
-            .await?;
-        let Some(model) = model else {
-            return Ok(None);
-        };
-        let mut active: bible_translation::ActiveModel = model.into();
-        if let Some(name) = name {
-            active.name = Set(name.to_string());
-        }
-        if let Some(language) = language {
-            active.language = Set(language.to_string());
-        }
-        if let Some(show_in_dashboard) = show_in_dashboard {
-            active.show_in_dashboard = Set(show_in_dashboard);
-        }
-        let saved = active.update(&self.db).await?;
-        Ok(Some(to_domain_translation(saved)))
     }
 
     #[instrument(skip_all)]

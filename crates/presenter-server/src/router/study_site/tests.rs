@@ -109,8 +109,8 @@ async fn nothing_else_of_presenter_answers_there() {
         ("GET", "/bible/preferences"),
         ("POST", "/bible/trigger"),
         ("POST", "/bible/clear"),
-        ("POST", "/bible/translations/refresh"),
-        ("PATCH", "/bible/translations/eng-kjv"),
+        ("GET", "/bible/presentations"),
+        ("GET", "/bible/console-start"),
         ("POST", "/stage/layout"),
         ("GET", "/stream/stream"),
     ] {

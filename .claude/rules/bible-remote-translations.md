@@ -95,9 +95,8 @@ whitespace collapsed. No HTML-parser crate: the markup is flat and generated.
 
 `RemoteBibleError` (`bible_remote/mod.rs`) is mapped in the router's central
 `From<anyhow::Error> for AppError`: `Timeout`/`Network`/`Backoff` → 503,
-`Status`/`NoVerses` → 502, with the Slovak "NLT nedostupné — API/internet: …" message. The UI's
-`resolve_slides` uses `post_json_detail`, so the "Failed to load passage" toast
-shows that message.
+`Status`/`NoVerses` → 502, with the Slovak "NLT nedostupné — API/internet: …" message. `call(ResolvePassage, …)`
+turns a refusal into `ApiError::Refused`, so the page shows that message.
 
 That hard failure is only for the NLT as MAIN translation (nothing to show).
 An unavailable SECONDARY translation (any `RemoteBibleError`: unreachable, or an

@@ -61,6 +61,8 @@ mod verses_by_book;
 mod video_player;
 mod word_sheet;
 
+use presenter_api::bible::console::{BooksAsk, ListTranslations, ReadBooks};
+use presenter_api::bible::sermons::{SermonItem, SermonPassage};
 use presenter_api::study::reading::Chapter as ChapterText;
 use presenter_api::study::{bookmarks as bookmarks_api, words};
 use std::collections::HashMap;
@@ -69,10 +71,10 @@ use gloo_timers::callback::Timeout;
 use leptos::html::Main;
 use leptos::prelude::*;
 use presenter_core::bible::resolver::Versification;
-use presenter_core::BibleTranslation;
+use presenter_core::{BiblePassage, BiblePresentationId, BibleTranslation};
+use uuid::Uuid;
 
-use crate::api::bible::{self as bible_api, BibleSearchHit};
-use crate::api::sermons::{is_not_found, SermonItem, SermonPassage};
+use crate::api::call::call;
 use crate::api::study::{load_chapter, ChapterCache};
 use crate::state::bible_console::versification;
 use crate::state::session;
@@ -153,7 +155,7 @@ enum Search {
     Idle,
     Ready {
         key: String,
-        hits: Vec<BibleSearchHit>,
+        hits: Vec<BiblePassage>,
     },
     Failed {
         key: String,
@@ -165,18 +167,18 @@ enum Search {
 #[derive(Clone)]
 enum Undo {
     Added {
-        sermon: String,
-        item: String,
+        sermon: BiblePresentationId,
+        item: Uuid,
     },
     Removed {
-        sermon: String,
+        sermon: BiblePresentationId,
         item: Box<SermonItem>,
         position: usize,
     },
     /// The preacher's own text of a sermon's item, before "Pôvodný" (#1111).
     SermonText {
-        sermon: String,
-        item: String,
+        sermon: BiblePresentationId,
+        item: Uuid,
         text: String,
     },
     /// A deleted bookmark, back at its index with its text (#951, #1110).
@@ -218,7 +220,7 @@ struct Study {
     later: StoredValue<Option<String>>,
     /// The sermon last chosen or opened (`study.activeSermon`): marked
     /// "naposledy" in the add sheet, never chosen for the preacher (#936).
-    active_sermon: RwSignal<Option<String>>,
+    active_sermon: RwSignal<Option<BiblePresentationId>>,
     /// The passage the add sheet is asking about.
     pending_passage: RwSignal<Option<SermonPassage>>,
     /// The sheet the add sheet replaced and returns to after the add (only the
@@ -255,7 +257,7 @@ struct Study {
     adding: StoredValue<Option<SermonPassage>>,
     /// One editor per opened sermon, owned by the page: its save queue outlives
     /// the view, so leaving a sermon never drops an edit.
-    editors: StoredValue<HashMap<String, Editor>, LocalStorage>,
+    editors: StoredValue<HashMap<BiblePresentationId, Editor>, LocalStorage>,
     owner: StoredValue<Owner, LocalStorage>,
     /// The live socket's connects so far; `None` until the first sermon opens
     /// it, so reading alone keeps no socket awake on the phone.
@@ -381,7 +383,7 @@ fn run_undo(s: Study) {
             position,
         } => sermon_undo::undo_removed(s, sermon, *item, position),
         Undo::SermonText { sermon, item, text } => {
-            sermon_undo::undo_original(s, &sermon, &item, text)
+            sermon_undo::undo_original(s, sermon, item, text)
         }
         Undo::Bookmark {
             folder,
@@ -430,7 +432,7 @@ fn fetch_chapter(s: Study, place: ChapterPlace) {
                 Chapter::Ready(place, text)
             }
             // An unknown book is a place this translation lacks, not a network fault.
-            Err(err) if is_not_found(&err) => Chapter::Missing(place),
+            Err(err) if err.is_not_found() => Chapter::Missing(place),
             Err(err) => Chapter::Failed(place, study_error(&err)),
         };
         show_chapter(s, chapter);
@@ -455,7 +457,10 @@ fn ensure_structure(s: Study, code: String) {
     }
     s.structures_failed.set(None);
     leptos::task::spawn_local(async move {
-        match bible_api::list_books(&code).await {
+        let asked = BooksAsk {
+            translation: code.clone(),
+        };
+        match call(ReadBooks, (), asked).await {
             Ok(books) => {
                 let structure = versification(&books);
                 s.structures.update(|map| {
@@ -470,7 +475,7 @@ fn ensure_structure(s: Study, code: String) {
 fn fetch_translations(s: Study) {
     s.translations_failed.set(None);
     leptos::task::spawn_local(async move {
-        match bible_api::list_translations().await {
+        match call(ListTranslations, (), ()).await {
             Ok(list) if list.is_empty() => {
                 s.translations_failed
                     .set(Some("Nie je nainštalovaný žiaden preklad.".to_string()));
@@ -610,7 +615,7 @@ enum ViewKind {
     Compare,
     Strongs,
     Sermons,
-    Sermon(String),
+    Sermon(BiblePresentationId),
     Plan,
     Folder(Option<i64>),
     Summary(Option<i64>),
@@ -651,7 +656,9 @@ pub fn StudyPage() -> impl IntoView {
         notice: RwSignal::new(None),
         undo: RwSignal::new(None),
         later: StoredValue::new(None),
-        active_sermon: RwSignal::new(session::get_persistent(KEY_ACTIVE_SERMON)),
+        active_sermon: RwSignal::new(
+            session::get_persistent(KEY_ACTIVE_SERMON).and_then(|id| id.parse().ok()),
+        ),
         pending_passage: RwSignal::new(None),
         add_return: StoredValue::new(None),
         bookmark_from: StoredValue::new(None),
@@ -757,7 +764,7 @@ pub fn StudyPage() -> impl IntoView {
             StudyView::Compare { .. } => ViewKind::Compare,
             StudyView::Strongs { .. } => ViewKind::Strongs,
             StudyView::Sermons => ViewKind::Sermons,
-            StudyView::Sermon { id } => ViewKind::Sermon(id.clone()),
+            StudyView::Sermon { id } => ViewKind::Sermon(*id),
             StudyView::Plan { .. } => ViewKind::Plan,
             StudyView::Folder { folder } => ViewKind::Folder(*folder),
             StudyView::Summary { id } => ViewKind::Summary(*id),

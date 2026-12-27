@@ -18,7 +18,7 @@
 use axum::extract::{Request, State, WebSocketUpgrade};
 use axum::http::{header, HeaderMap};
 use axum::response::Response;
-use axum::routing::{get, post};
+use axum::routing::get;
 use axum::Router;
 use std::net::SocketAddr;
 use tower::ServiceExt;
@@ -34,21 +34,13 @@ pub(super) fn study_routes() -> Router<AppState> {
     Router::new()
         .route("/healthz", get(super::health))
         .route("/ui-pkg/{*path}", get(wasm_ui::wasm_ui_asset))
-        .route(
-            "/bible/translations",
-            get(bible::translations::list_bible_translations),
-        )
-        .route("/bible/books", get(bible::browse::list_bible_books))
-        .route("/bible/search", get(bible::browse::search_bible_passages))
-        .route("/bible/resolve", post(bible::resolve::resolve_bible_slides))
+        // The Bible's text and the sermons (#851).
+        .merge(bible::study_routes())
         // #851: the page, its manifest and service worker.
         .merge(study_pwa::routes())
         // #1080: the talk summaries.
         .merge(talk_summary::routes())
         .merge(ui_usage::router())
-        // #851: sermons + the Access identity (`/bible/sermons*`,
-        // `/bible/study/identity`); static `/today` wins over `/{id}`; #915 bookmarks.
-        .merge(bible::sermons::routes())
         .merge(bible::study::routes())
         // #1051: the Bible read aloud (`/bible/study/audio*`).
         .merge(bible::study_audio::routes())

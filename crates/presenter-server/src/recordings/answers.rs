@@ -132,9 +132,18 @@ impl Answers {
 /// A request that nobody recorded could change unnoticed.
 #[test]
 fn every_request_of_the_contract_is_recorded() {
+    use presenter_api::bible::{console, prepared, sermons, wall};
     use presenter_api::study::{audio, bookmarks, reading, sheets, stories, talks, words};
 
-    let files = ["study_reading", "study_words", "study_bookmarks"];
+    let files = [
+        "study_reading",
+        "study_words",
+        "study_bookmarks",
+        "bible_console",
+        "bible_wall",
+        "bible_presentations",
+        "sermons",
+    ];
     let recorded = files.map(|file| text::recorded(&format!("answers/{file}")).unwrap_or_default());
     let asked: Vec<(&str, &str)> = recorded
         .iter()
@@ -157,6 +166,10 @@ fn every_request_of_the_contract_is_recorded() {
         stories::ALL,
         talks::ALL,
         words::ALL,
+        console::ALL,
+        wall::ALL,
+        prepared::ALL,
+        sermons::ALL,
     ];
     let missing: Vec<_> = contract
         .into_iter()

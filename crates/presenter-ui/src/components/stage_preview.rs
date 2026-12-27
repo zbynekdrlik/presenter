@@ -1,5 +1,7 @@
+use crate::api::call::call;
 use crate::state::{save_baseline_to_storage, AppContext};
 use leptos::prelude::*;
+use presenter_api::bible::wall::{ClearWall, TapAsk};
 
 /// Where a copy of the stage preview is mounted (#875 H2). Exactly one copy is
 /// mounted at a time: on a phone the header row (`Phone`); on a desktop the
@@ -108,7 +110,7 @@ pub fn StagePreview(place: PreviewPlace) -> impl IntoView {
         move |_| {
             leptos::task::spawn_local(async move {
                 let _ = crate::api::stage::clear().await;
-                let _ = crate::api::bible::clear_broadcast().await;
+                let _ = call(ClearWall, (), TapAsk::default()).await;
                 stage_snapshot.set(None);
                 active_bible_broadcast.set(None);
                 toast_variant.set("info".to_string());

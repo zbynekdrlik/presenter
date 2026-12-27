@@ -2,13 +2,14 @@
 //! [`Resolution`] shows as rows and chips, and the requests the console sends.
 //! No `web_sys` here — host-tested with `cargo test --lib`.
 
+use presenter_api::bible::console::{BibleSlide, Book, PassageAsk};
+use presenter_api::bible::wall::SlideAsk;
 use presenter_core::bible::resolver::{
     segment_label, BookRef, BookStructure, Passage, Resolution, Segment, Versification,
 };
 use presenter_core::bible::sermon::translation_short_code;
+use presenter_core::slide::BibleSlideMetadata;
 use presenter_core::BibleSlideOutput;
-
-use crate::api::bible::{BibleBookDto, BibleSlideDto, ResolveRequest, TriggerSlideRequest};
 
 /// Chapters beyond this in a `/bible/books` row are malformed and skipped.
 const MAX_CHAPTER: u16 = 200;
@@ -213,7 +214,7 @@ fn passage_text(passage: &Passage) -> String {
 
 /// The main translation's structure from its `/bible/books` answer; each
 /// verse count goes to its chapter NUMBER (the list may skip or reorder).
-pub fn versification(books: &[BibleBookDto]) -> Versification {
+pub fn versification(books: &[Book]) -> Versification {
     Versification::new(
         books
             .iter()
@@ -249,7 +250,7 @@ pub fn resolve_request(
     main: &str,
     secondary: Option<&str>,
     character_limit: u32,
-) -> ResolveRequest {
+) -> PassageAsk {
     let (verse_start, verse_end) = match target.segment.verse_start {
         Some(start) => (
             start,
@@ -257,7 +258,7 @@ pub fn resolve_request(
         ),
         None => (1, None),
     };
-    ResolveRequest {
+    PassageAsk {
         main_translation: main.to_string(),
         secondary_translation: secondary
             .filter(|code| !code.is_empty())
@@ -287,25 +288,25 @@ pub fn preview_key(
     )
 }
 
-/// The `/bible/trigger-slide` request for one previewed slide: exactly the
-/// text and labels the preview card shows.
-pub fn trigger_request(slide: &BibleSlideDto, main: &str) -> TriggerSlideRequest {
-    let meta = slide.metadata.as_ref().and_then(|m| m.bible.as_ref());
-    let non_empty = |text: &str| (!text.is_empty()).then(|| text.to_string());
-    TriggerSlideRequest {
+/// What the wall is asked for one slide: exactly the text and labels its card
+/// shows. `main` is the translation of a slide that does not say its own.
+pub fn trigger_request(slide: &BibleSlide, main: &str) -> SlideAsk {
+    let place = slide.metadata.as_ref().and_then(|m| m.bible.as_ref());
+    let verses = place.and_then(BibleSlideMetadata::verse_span);
+    SlideAsk {
         main_text: slide.bible_main.clone(),
         main_reference: slide.bible_main_reference.clone(),
-        secondary_text: non_empty(&slide.bible_translation),
-        secondary_reference: non_empty(&slide.bible_translation_reference),
-        translation_code: meta
-            .and_then(|m| m.translation_code.clone())
-            .or_else(|| non_empty(main)),
-        book: meta.and_then(|m| m.book.clone()),
-        book_code: meta.and_then(|m| m.book_code.clone()),
-        book_number: meta.and_then(|m| m.book_number),
-        chapter: meta.and_then(|m| m.chapter),
-        verse_start: meta.and_then(|m| m.effective_verse_start()),
-        verse_end: meta.and_then(|m| m.effective_verse_end()),
+        secondary_text: slide.bible_translation.clone(),
+        secondary_reference: slide.bible_translation_reference.clone(),
+        translation_code: place
+            .map(|place| place.translation_code.clone())
+            .or_else(|| (!main.is_empty()).then(|| main.to_string())),
+        book: place.map(|place| place.book.clone()),
+        book_code: place.and_then(|place| place.book_code.clone()),
+        book_number: place.and_then(|place| place.book_number),
+        chapter: place.map(|place| place.chapter),
+        verse_start: verses.map(|(start, _)| start),
+        verse_end: verses.map(|(_, end)| end),
         ..Default::default()
     }
 }
@@ -336,7 +337,7 @@ mod tests {
     use presenter_core::bible::resolver::lookup;
 
     fn seb() -> Versification {
-        let books: Vec<BibleBookDto> = serde_json::from_str(include_str!(
+        let books: Vec<Book> = serde_json::from_str(include_str!(
             "../../../presenter-core/src/bible/resolver/testdata/structure-slk-seb.json"
         ))
         .expect("the SEB structure fixture is the /bible/books shape");
@@ -512,8 +513,8 @@ mod tests {
 
     #[test]
     fn the_trigger_request_sends_the_slide_exactly_as_previewed() {
-        let slide: BibleSlideDto = serde_json::from_value(serde_json::json!({
-            "id": "s1", "order": 0,
+        let slide: BibleSlide = serde_json::from_value(serde_json::json!({
+            "id": crate::state::test_ids::slide("s1"), "order": 0,
             "bibleMain": "1 Viera je podstatou toho, v čo dúfame",
             "bibleTranslation": "",
             "bibleMainReference": "Hebrejom 11:1 (SEB)",
@@ -529,7 +530,7 @@ mod tests {
         assert_eq!(request.main_text, "1 Viera je podstatou toho, v čo dúfame");
         assert_eq!(
             (request.secondary_text, request.secondary_reference),
-            (None, None)
+            (String::new(), String::new())
         );
         assert_eq!(request.book_code.as_deref(), Some("HEB"));
         assert_eq!(
@@ -560,7 +561,7 @@ mod tests {
 
     #[test]
     fn a_translation_switch_renames_the_row_and_changes_its_key() {
-        let kjv: Vec<BibleBookDto> = serde_json::from_str(include_str!(
+        let kjv: Vec<Book> = serde_json::from_str(include_str!(
             "../../../presenter-core/src/bible/resolver/testdata/structure-eng-kjv.json"
         ))
         .expect("the KJV structure fixture");
@@ -574,7 +575,7 @@ mod tests {
 
     #[test]
     fn versification_puts_each_count_at_its_chapter_number() {
-        let books: Vec<BibleBookDto> = serde_json::from_value(serde_json::json!([
+        let books: Vec<Book> = serde_json::from_value(serde_json::json!([
             { "book": "Rút", "code": "RUT", "number": 8,
               "chapters": [{ "number": 2, "verseCount": 23 }, { "number": 1, "verseCount": 22 }] },
             { "book": "Bez kódu", "code": "", "number": 0, "chapters": [] }

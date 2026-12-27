@@ -3,14 +3,13 @@
 //! http a browser opens six connections per server, and six hung requests
 //! would keep every later one, a tap included, from leaving the tablet.
 
-use super::{api_url, js_error, ApiError};
+use super::call::Outgoing;
 use futures_util::future::{select, Either};
 use gloo_timers::future::TimeoutFuture;
-use serde::de::DeserializeOwned;
 use wasm_bindgen::{JsCast, JsValue};
 use wasm_bindgen_futures::JsFuture;
 
-/// Sends `body` as JSON (a GET has none) and reads the whole response.
+/// Sends the request and reads the whole response.
 /// `None`: nothing came within `limit_ms`, no connection, or cancelled
 /// through `abort`.
 ///
@@ -20,13 +19,11 @@ use wasm_bindgen_futures::JsFuture;
 /// in time and only the connection stays busy. (`AbortSignal.timeout()`
 /// needs Safari 16.)
 pub async fn send_limited(
-    method: &str,
-    path: &str,
-    body: Option<&str>,
+    request: &Outgoing,
     limit_ms: u32,
     abort: &web_sys::AbortController,
 ) -> Option<(u16, String)> {
-    let answer = Box::pin(send(method, path, body, abort));
+    let answer = Box::pin(send(request, abort));
     match select(answer, TimeoutFuture::new(limit_ms)).await {
         Either::Left((answer, _)) => answer.ok(),
         Either::Right(((), _)) => {
@@ -37,13 +34,15 @@ pub async fn send_limited(
 }
 
 async fn send(
-    method: &str,
-    path: &str,
-    body: Option<&str>,
+    Outgoing {
+        method,
+        address,
+        body,
+    }: &Outgoing,
     abort: &web_sys::AbortController,
 ) -> Result<(u16, String), JsValue> {
     let init = web_sys::RequestInit::new();
-    init.set_method(method);
+    init.set_method(method.as_str());
     init.set_signal(Some(&abort.signal()));
     if let Some(body) = body {
         let headers = web_sys::Headers::new()?;
@@ -51,26 +50,11 @@ async fn send(
         init.set_headers(&headers);
         init.set_body(&JsValue::from_str(body));
     }
-    let request = web_sys::Request::new_with_str_and_init(&api_url(path), &init)?;
+    let request = web_sys::Request::new_with_str_and_init(address, &init)?;
     let window = web_sys::window().ok_or("no window")?;
     let response: web_sys::Response = JsFuture::from(window.fetch_with_request(&request))
         .await?
         .dyn_into()?;
     let text = JsFuture::from(response.text()?).await?;
     Ok((response.status(), text.as_string().unwrap_or_default()))
-}
-
-/// `get_json` with a time limit.
-pub async fn get_json_within<T: DeserializeOwned>(
-    path: &str,
-    limit_ms: u32,
-) -> Result<T, ApiError> {
-    let abort = web_sys::AbortController::new().map_err(js_error)?;
-    let (status, body) = send_limited("GET", path, None, limit_ms, &abort)
-        .await
-        .ok_or_else(|| js_error(JsValue::from_str("no answer")))?;
-    if !(200..300).contains(&status) {
-        return Err(ApiError::Status(status, String::new()));
-    }
-    serde_json::from_str(&body).map_err(|err| ApiError::Deserialize(err.into()))
 }

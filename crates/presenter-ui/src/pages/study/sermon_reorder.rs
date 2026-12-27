@@ -4,11 +4,14 @@
 //! list's (`components/nameplates/drag.rs`); the decisions are `order`'s.
 
 use leptos::prelude::*;
+use presenter_api::bible::sermons::{ItemOrder, OrderItems};
+use uuid::Uuid;
 use web_sys::PointerEvent;
 
 use super::sermon_editor::{refuse, run_write, Editor, OrderDraft, WriteEnd};
 use super::sheet::Sheet;
-use crate::api::{sermons, ApiError};
+use crate::api::call::send;
+use crate::api::ApiError;
 use crate::components::drag_rows;
 use crate::components::nameplates::order::{drop_marker, reorder_one_step, reorder_to_slot};
 
@@ -49,13 +52,17 @@ pub(super) fn send_order(e: Editor) {
     leptos::task::spawn_local(async move {
         let sent = draft.ids.clone();
         let base = draft.base;
-        let ids = draft.ids;
-        let end = run_write(e, ORDER_REFUSED, move |id, revision| async move {
+        let item_ids = draft.ids;
+        let end = run_write(e, ORDER_REFUSED, move |id, expected_revision| async move {
             // The turn may have waited for edits, and for a newer sermon.
             if e.held_order() != base {
                 return Err(ApiError::Refused(409, ORDER_REFUSED.to_string()));
             }
-            sermons::reorder_items(&id, revision, &ids).await
+            let order = ItemOrder {
+                expected_revision,
+                item_ids,
+            };
+            send(OrderItems, id, order).await
         })
         .await;
         e.order_sending.set_value(false);
@@ -70,7 +77,7 @@ pub(super) fn send_order(e: Editor) {
 
 /// `stored` is in: moves made since stay and go next. A sheet still open keeps
 /// its rows; a closed one leaves nothing behind.
-fn settle_order(e: Editor, stored: &[String]) {
+fn settle_order(e: Editor, stored: &[Uuid]) {
     let open = e.order_open.get_value();
     e.order_failed.set(false);
     e.order.update(|draft| {
@@ -98,14 +105,14 @@ fn slot_under(ev: &PointerEvent) -> Option<usize> {
     )
 }
 
-fn ids_now(e: Editor) -> Vec<String> {
+fn ids_now(e: Editor) -> Vec<Uuid> {
     e.order
         .with_untracked(|draft| draft.as_ref().map(|held| held.ids.clone()))
         .unwrap_or_default()
 }
 
 /// The rows move: the draft takes the new order.
-fn set_ids(e: Editor, ids: Vec<String>) {
+fn set_ids(e: Editor, ids: Vec<Uuid>) {
     e.order.update(|draft| {
         if let Some(draft) = draft {
             draft.ids = ids;
@@ -114,9 +121,9 @@ fn set_ids(e: Editor, ids: Vec<String>) {
 }
 
 #[component]
-fn OrderRow(e: Editor, id: String, drag: RwSignal<Option<(String, usize)>>) -> impl IntoView {
+fn OrderRow(e: Editor, id: Uuid, drag: RwSignal<Option<(Uuid, usize)>>) -> impl IntoView {
     let label = e
-        .item(&id)
+        .item(id)
         .map(|item| {
             e.drafts.with_untracked(|drafts| {
                 drafts.get(&id).map_or_else(
@@ -126,13 +133,10 @@ fn OrderRow(e: Editor, id: String, drag: RwSignal<Option<(String, usize)>>) -> i
             })
         })
         .unwrap_or_default();
-    let position = {
-        let id = id.clone();
-        Memo::new(move |_| {
-            e.order
-                .with(|draft| draft.as_ref()?.ids.iter().position(|held| *held == id))
-        })
-    };
+    let position = Memo::new(move |_| {
+        e.order
+            .with(|draft| draft.as_ref()?.ids.iter().position(|held| *held == id))
+    });
     let count = Memo::new(move |_| {
         e.order
             .with(|draft| draft.as_ref().map_or(0, |held| held.ids.len()))
@@ -142,17 +146,11 @@ fn OrderRow(e: Editor, id: String, drag: RwSignal<Option<(String, usize)>>) -> i
         let from = ids_now(e).iter().position(|held| *held == dragged)?;
         drop_marker(from, slot, position.get()?, count.get())
     };
-    let step = {
-        let id = id.clone();
-        move |up: bool| {
-            if let Some(moved) = reorder_one_step(&ids_now(e), &id, up) {
-                set_ids(e, moved);
-            }
+    let step = move |up: bool| {
+        if let Some(moved) = reorder_one_step(&ids_now(e), &id, up) {
+            set_ids(e, moved);
         }
     };
-    let step_up = step.clone();
-    let dragged_id = id.clone();
-    let row_id = id.clone();
     let on_down = move |ev: PointerEvent| {
         if ev.button() != PRIMARY_BUTTON {
             return;
@@ -163,7 +161,7 @@ fn OrderRow(e: Editor, id: String, drag: RwSignal<Option<(String, usize)>>) -> i
         ev.prevent_default();
         let _ = handle.set_pointer_capture(ev.pointer_id());
         let slot = position.get_untracked().unwrap_or(0);
-        drag.set(Some((dragged_id.clone(), slot)));
+        drag.set(Some((id, slot)));
     };
     let on_move = move |ev: PointerEvent| {
         if ev.buttons() == 0 {
@@ -191,7 +189,7 @@ fn OrderRow(e: Editor, id: String, drag: RwSignal<Option<(String, usize)>>) -> i
         <div
             class="sermon-order__row"
             data-role="sermon-order-row"
-            data-item-id=row_id
+            data-item-id=id.to_string()
             data-drop=marker
             data-dragging=move || {
                 drag.with(|held| held.as_ref().is_some_and(|(dragged, _)| *dragged == id))
@@ -218,7 +216,7 @@ fn OrderRow(e: Editor, id: String, drag: RwSignal<Option<(String, usize)>>) -> i
                 data-role="sermon-order-up"
                 aria-label="Vyššie"
                 disabled=move || position.get() == Some(0)
-                on:click=move |_| step_up(true)
+                on:click=move |_| step(true)
             >
                 "\u{25B2}"
             </button>
@@ -281,7 +279,7 @@ pub(super) fn ReorderSheet(e: Editor) -> impl IntoView {
             <div class="sermon-order" data-role="sermon-order">
                 <For
                     each=shown
-                    key=|id: &String| id.clone()
+                    key=|id: &Uuid| *id
                     children=move |id| view! { <OrderRow e=e id=id drag=drag /> }
                 />
             </div>

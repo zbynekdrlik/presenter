@@ -15,7 +15,6 @@ use super::scroll::ScrollPlan;
 use super::sheet::Sheet;
 use super::{nav, reader, study_error, Chapter, Study};
 use crate::api::call::call;
-use crate::api::sermons::is_not_found;
 use crate::state::study::{StudyRoute, StudyView};
 use crate::state::study_word::{
     find_word, first_sentence, linked_parts, neighbour_word, WordInfo, WordPlace, SCOPE_ALL,
@@ -87,7 +86,7 @@ fn fetch_entry(s: Study, number: String) {
     leptos::task::spawn_local(async move {
         let entry = match call(ReadWord, number.clone(), ()).await {
             Ok(entry) => Lexicon::Ready(Box::new(entry)),
-            Err(err) if is_not_found(&err) => Lexicon::Missing,
+            Err(err) if err.is_not_found() => Lexicon::Missing,
             Err(err) => Lexicon::Failed(study_error(&err)),
         };
         s.lexicon.update(|entries| {

@@ -6,7 +6,6 @@
 //! - `slide_output`: single-source-of-truth Bible slide output
 //! - `nlt`: the NLT API client serving the remote `eng-nlt` translation (#826)
 //! - `study_audio`: the study page's read-aloud (#1051)
-//! - `ingestion_override` (test-only): swaps the ingestion service in tests
 //!
 //! Pure relocation: the two `Arc<RwLock<_>>` handles keep their exact types, so
 //! the documented single-lock-at-a-time acquisition policy (see the `state`
@@ -32,8 +31,7 @@ use uuid::Uuid;
 
 /// Owns the Bible broadcast / slide-output state.
 ///
-/// `Clone` shares the `Arc<RwLock<_>>` handles (and, in tests, the override
-/// `Arc`), matching the previous inline semantics on `AppState`.
+/// `Clone` shares the `Arc<RwLock<_>>` handles.
 #[derive(Clone)]
 pub(crate) struct BibleManager {
     /// Current active Bible passage broadcast (legacy `/bible/active`).
@@ -62,9 +60,6 @@ pub(crate) struct BibleManager {
     pub(crate) talk: Arc<crate::talk_summary::TalkSummaries>,
     /// #1089: the place stories of the study reader (settings + jobs).
     pub(crate) stories: Arc<crate::place_story::PlaceStories>,
-    /// Test-only ingestion override (swaps the real ingestion service).
-    #[cfg(test)]
-    pub(crate) ingestion_override: Option<Arc<dyn super::seed::TestBibleIngestion + Send + Sync>>,
 }
 
 impl BibleManager {
@@ -86,8 +81,6 @@ impl BibleManager {
             study_audio: Arc::new(crate::study_audio::StudyAudio::from_env()),
             talk: Arc::new(crate::talk_summary::TalkSummaries::from_env()),
             stories: Arc::new(crate::place_story::PlaceStories::from_env()),
-            #[cfg(test)]
-            ingestion_override: None,
         }
     }
 

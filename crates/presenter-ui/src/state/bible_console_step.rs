@@ -82,12 +82,12 @@ pub fn short_label(target: &PreviewTarget) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::api::bible::BibleBookDto;
     use crate::state::bible_console::{console_view, versification, RowTarget};
+    use presenter_api::bible::console::Book;
     use presenter_core::bible::resolver::lookup;
 
     fn seb() -> Versification {
-        let books: Vec<BibleBookDto> = serde_json::from_str(include_str!(
+        let books: Vec<Book> = serde_json::from_str(include_str!(
             "../../../presenter-core/src/bible/resolver/testdata/structure-slk-seb.json"
         ))
         .expect("the SEB structure fixture");

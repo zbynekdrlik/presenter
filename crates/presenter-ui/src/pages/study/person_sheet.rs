@@ -20,7 +20,6 @@ use super::sheet_story::{follow, stored_line, Ask, Held};
 use super::verses_by_book::{books_view, reader_translation, Opened};
 use super::{nav, place_sheet, study_error, Study};
 use crate::api::call::call;
-use crate::api::sermons::is_not_found;
 use crate::state::study::StudySheet;
 use crate::state::study_people::{years_words, TableId};
 
@@ -270,7 +269,7 @@ pub(super) fn PersonSheet(s: Study, id: TableId) -> impl IntoView {
         leptos::task::spawn_local(async move {
             let answer = match call(ReadPerson, id.as_str().to_string(), Reader::of(&asked)).await {
                 Ok(person) => Loaded::Ready(Box::new(person)),
-                Err(err) if is_not_found(&err) => Loaded::Missing,
+                Err(err) if err.is_not_found() => Loaded::Missing,
                 Err(err) => Loaded::Failed(study_error(&err)),
             };
             // The sheet may be gone, or another translation read by now.

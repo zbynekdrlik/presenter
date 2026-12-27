@@ -4,6 +4,7 @@
 //! its verse. The translation row runs the search again in another one.
 
 use leptos::prelude::*;
+use presenter_api::bible::console::{SearchAsk, SearchBible};
 use presenter_core::bible::sermon::translation_short_code;
 use presenter_core::bible::SearchOrder;
 
@@ -11,7 +12,7 @@ use super::favourites::switch;
 use super::hit::Hit;
 use super::scroll::{self, ScrollPlan};
 use super::{nav, study_error, Chapter, Search, Study, REMOTE_TRANSLATION};
-use crate::api::bible as bible_api;
+use crate::api::call::call;
 use crate::state::study::{search_marker, visible_favourites, StudySheet, StudyView};
 use crate::state::study_search::search_translation_row;
 use crate::state::study_word::{search_scopes, SCOPE_ALL};
@@ -24,14 +25,14 @@ const SEARCH_LIMIT: u32 = 1_000;
 pub(super) fn fetch_search(s: Study, translation: String, query: String, scope: String) {
     let key = search_marker(&translation, &query, &scope);
     leptos::task::spawn_local(async move {
-        let scoped = (scope != SCOPE_ALL).then_some(scope.as_str());
-        let answer = bible_api::search(
-            &query,
-            &translation,
-            (Some(SEARCH_LIMIT), scoped),
-            SearchOrder::Bible,
-        )
-        .await;
+        let asked = SearchAsk {
+            query: query.clone(),
+            translation: Some(translation.clone()),
+            limit: Some(SEARCH_LIMIT),
+            scope: (scope != SCOPE_ALL).then(|| scope.clone()),
+            order: Some(SearchOrder::Bible),
+        };
+        let answer = call(SearchBible, (), asked).await;
         if s.search_key() != Some((translation, query, scope)) {
             return;
         }

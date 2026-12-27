@@ -8,10 +8,12 @@
 //! the codes run on with the reference to stay within them.
 
 use leptos::prelude::*;
+use presenter_api::bible::wall::{ClearWall, ReadShownSlide, TapAsk};
 use presenter_core::BibleSlideOutput;
 use wasm_bindgen::closure::Closure;
 use wasm_bindgen::JsCast;
 
+use crate::api::call::call;
 use crate::state::bible_console::on_air_parts;
 use crate::state::AppContext;
 
@@ -34,7 +36,7 @@ pub(super) fn setup_on_air_sync(on_air: RwSignal<Option<BibleSlideOutput>>) {
 pub fn refresh(on_air: RwSignal<Option<BibleSlideOutput>>) {
     let asked_over = on_air.get_untracked();
     leptos::task::spawn_local(async move {
-        if let Ok(output) = crate::api::bible::get_active_slide_output().await {
+        if let Ok(output) = call(ReadShownSlide, (), ()).await {
             if on_air.with_untracked(|now| *now == asked_over) {
                 on_air.set(output);
             }
@@ -54,8 +56,8 @@ pub(super) fn OnAirStrip() -> impl IntoView {
         clearing.set(true);
         let ctx = ctx.clone();
         leptos::task::spawn_local(async move {
-            match crate::api::bible::clear_broadcast().await {
-                Ok(()) => {
+            match call(ClearWall, (), TapAsk::default()).await {
+                Ok(_) => {
                     ctx.active_bible_slide.set(None);
                     ctx.active_bible_broadcast.set(None);
                 }

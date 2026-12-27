@@ -7,40 +7,84 @@
 
 use std::future::Future;
 
-use gloo_net::http::{RequestBuilder, Response};
+use gloo_net::http::{Method as HttpMethod, RequestBuilder, Response};
 use presenter_api::{address, Endpoint, Method};
-use wasm_bindgen::JsCast;
+use wasm_bindgen::{JsCast, JsValue};
 
-use super::{js_error, start_keepalive, status_with_refusal, ApiError};
+use super::limited::send_limited;
+use super::{error_message_of, js_error, start_keepalive, status_with_refusal, ApiError};
 
 /// A [`send`] that never answers turns into a failure instead of holding the
 /// writes that wait for it.
 const SEND_TIMEOUT_MS: u32 = 15_000;
 
-pub async fn call<E: Endpoint>(_: E, at: E::At, ask: E::Ask) -> Result<E::Answer, ApiError> {
-    let address = address::<E>(&at, &ask).map_err(unsendable)?;
-    let request = RequestBuilder::new(&address).method(method(E::METHOD));
-    let request = if E::METHOD.asks_in_the_address() {
-        request.build()
-    } else {
-        request.json(&ask)
+/// A request as it leaves the page.
+pub struct Outgoing {
+    pub method: HttpMethod,
+    pub address: String,
+    /// JSON; a `GET` and a `DELETE` ask in the address and have none.
+    pub body: Option<String>,
+}
+
+pub fn outgoing<E: Endpoint>(_: E, at: &E::At, ask: &E::Ask) -> Result<Outgoing, ApiError> {
+    let body = (!E::METHOD.asks_in_the_address()).then(|| serde_json::to_string(ask));
+    Ok(Outgoing {
+        method: match E::METHOD {
+            Method::Get => HttpMethod::GET,
+            Method::Post => HttpMethod::POST,
+            Method::Put => HttpMethod::PUT,
+            Method::Patch => HttpMethod::PATCH,
+            Method::Delete => HttpMethod::DELETE,
+        },
+        address: address::<E>(at, ask).map_err(unsendable)?,
+        body: body.transpose().map_err(unsendable)?,
+    })
+}
+
+pub async fn call<E: Endpoint>(request: E, at: E::At, ask: E::Ask) -> Result<E::Answer, ApiError> {
+    let sent = outgoing(request, &at, &ask)?;
+    let request = RequestBuilder::new(&sent.address).method(sent.method);
+    let request = match sent.body {
+        Some(body) => request
+            .header("Content-Type", "application/json")
+            .body(body),
+        None => request.build(),
     };
     let response = request.map_err(ApiError::Serialize)?.send().await;
     answer::<E>(response.map_err(ApiError::Network)?).await
+}
+
+/// [`call`] that ends within `limit_ms` (#1009).
+pub async fn call_within<E: Endpoint>(
+    request: E,
+    at: E::At,
+    ask: E::Ask,
+    limit_ms: u32,
+) -> Result<E::Answer, ApiError> {
+    let abort = web_sys::AbortController::new().map_err(js_error)?;
+    let answer = send_limited(&outgoing(request, &at, &ask)?, limit_ms, &abort).await;
+    let (status, body) = answer.ok_or_else(|| js_error(JsValue::from_str("no answer")))?;
+    if (200..300).contains(&status) {
+        return parsed::<E>(&body).map_err(unreadable);
+    }
+    Err(match error_message_of(&body) {
+        Some(message) => ApiError::Refused(status, message),
+        None => ApiError::Status(status, String::new()),
+    })
 }
 
 /// A write that must not be lost: handed to the browser before this returns,
 /// so it is finished also when the page closes, and nobody has to await it
 /// ([`start_keepalive`]).
 pub fn send<E: Endpoint>(
-    _: E,
+    request: E,
     at: E::At,
     ask: E::Ask,
 ) -> impl Future<Output = Result<E::Answer, ApiError>> {
-    let name = method(E::METHOD);
-    let started = address::<E>(&at, &ask)
-        .map_err(unsendable)
-        .and_then(|address| start_keepalive(name.as_str(), &address, &ask, SEND_TIMEOUT_MS));
+    let started = outgoing(request, &at, &ask).and_then(|sent| {
+        let (method, body) = (sent.method.as_str(), sent.body.as_deref());
+        start_keepalive(method, &sent.address, body, SEND_TIMEOUT_MS)
+    });
     async move {
         let value = wasm_bindgen_futures::JsFuture::from(started?).await;
         let response = value.map_err(js_error)?.dyn_into::<web_sys::Response>();
@@ -53,7 +97,7 @@ async fn answer<E: Endpoint>(response: Response) -> Result<E::Answer, ApiError> 
         return Err(status_with_refusal(response).await);
     }
     let body = response.text().await.map_err(ApiError::Network)?;
-    parsed::<E>(&body).map_err(|err| ApiError::Deserialize(err.into()))
+    parsed::<E>(&body).map_err(unreadable)
 }
 
 /// An empty body (204) is the answer of a request that answers nothing.
@@ -65,19 +109,14 @@ fn unsendable(err: serde_json::Error) -> ApiError {
     ApiError::Serialize(err.into())
 }
 
-fn method(method: Method) -> gloo_net::http::Method {
-    match method {
-        Method::Get => gloo_net::http::Method::GET,
-        Method::Post => gloo_net::http::Method::POST,
-        Method::Put => gloo_net::http::Method::PUT,
-        Method::Patch => gloo_net::http::Method::PATCH,
-        Method::Delete => gloo_net::http::Method::DELETE,
-    }
+fn unreadable(err: serde_json::Error) -> ApiError {
+    ApiError::Deserialize(err.into())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use presenter_api::bible::wall::{ClearWall, ReadWall, TapAsk};
     use presenter_api::study::bookmarks::{ListBookmarks, RewriteBookmark};
 
     #[test]
@@ -85,5 +124,13 @@ mod tests {
         assert!(parsed::<RewriteBookmark>("").is_ok());
         assert!(parsed::<ListBookmarks>("").is_err(), "a list was promised");
         assert_eq!(parsed::<ListBookmarks>("[]").unwrap(), []);
+    }
+
+    #[test]
+    fn only_a_request_that_does_not_ask_in_its_address_has_a_body() {
+        let read = outgoing(ReadWall, &(), &()).unwrap();
+        assert_eq!((read.address.as_str(), read.body), ("/bible/wall", None));
+        let plain = outgoing(ClearWall, &(), &TapAsk::default()).unwrap();
+        assert_eq!(plain.body.as_deref(), Some("{}"));
     }
 }

@@ -206,11 +206,11 @@ pub fn verse_options(structure: &Versification, code: &str, chapter: u16, from: 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::api::bible::BibleBookDto;
     use crate::state::bible_console::{console_view, versification};
+    use presenter_api::bible::console::Book;
 
     fn structure(json: &str) -> Versification {
-        let books: Vec<BibleBookDto> =
+        let books: Vec<Book> =
             serde_json::from_str(json).expect("a /bible/books structure fixture");
         versification(&books)
     }

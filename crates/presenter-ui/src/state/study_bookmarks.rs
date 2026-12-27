@@ -7,7 +7,7 @@ use presenter_api::study::bookmarks::Bookmark;
 use presenter_core::bible::reading_plan::{BoundPassage, PassageChapter};
 use presenter_core::bible::sermon::translation_short_code;
 
-use crate::api::sermons::SermonPassage;
+use presenter_api::bible::sermons::SermonPassage;
 
 use crate::state::study::{StudyRoute, StudyView};
 

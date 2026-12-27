@@ -15,10 +15,12 @@
 //! screen even without cards: it carries the switch.
 
 use leptos::prelude::*;
+use presenter_api::bible::wall::SwitchTips;
 use presenter_core::listen::ai_tips::AiTipsSwitch;
 use presenter_core::listen::detect::suggestions::SuggestionDto;
 
 use super::{Console, Picked, Preview};
+use crate::api::call::call;
 use crate::state::bible_console_step::rebase;
 use crate::state::bible_console_suggested::{suggestion_key, suggestion_target, NUMBERING_NOTE};
 use crate::state::bible_console_tips::{
@@ -98,7 +100,7 @@ fn TipsSwitch(tips_on: Memo<bool>, me: StoredValue<String>) -> impl IntoView {
         };
         let ctx = ctx.clone();
         leptos::task::spawn_local(async move {
-            match crate::api::bible::set_ai_tips(&switch).await {
+            match call(SwitchTips, (), switch).await {
                 Ok(view) => ctx.transcription_demand.set(view),
                 Err(err) => {
                     ctx.show_toast(&format!("AI tipy sa nepodarilo prepnúť: {err}"), "error")

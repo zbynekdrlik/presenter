@@ -13,6 +13,7 @@ use presenter_core::bible::wall_tap::{
     TapAnswer, TapOutcome, TapRefusal, TapReport, WallState, WallTap, MAX_REPORTED_ATTEMPTS,
     MAX_REPORTED_MS, TAP_LIFETIME_MS,
 };
+use presenter_core::{BiblePresentationId, BibleSlideId};
 use std::collections::VecDeque;
 
 /// One absolute deadline for a tap and all its attempts. The server holds
@@ -46,20 +47,20 @@ const MAX_SWITCHES: u32 = 2;
 const REMEMBERED_TAPS: usize = 8;
 
 /// What a tap asks for.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TapAction {
     Show {
-        presentation_id: String,
-        slide_id: String,
+        presentation_id: BiblePresentationId,
+        slide_id: BibleSlideId,
     },
     Clear,
 }
 
 impl TapAction {
     /// The slide of a show.
-    pub fn slide_id(&self) -> Option<&str> {
+    pub fn slide_id(&self) -> Option<BibleSlideId> {
         match self {
-            Self::Show { slide_id, .. } => Some(slide_id),
+            Self::Show { slide_id, .. } => Some(*slide_id),
             Self::Clear => None,
         }
     }

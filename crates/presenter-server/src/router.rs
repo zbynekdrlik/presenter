@@ -6,6 +6,7 @@ mod ai_spend;
 mod ai_tips;
 mod api_stage;
 mod bible;
+mod client;
 mod contract;
 mod features;
 mod integrations;
@@ -87,96 +88,8 @@ pub fn build_router(state: AppState) -> Router {
             "/libraries/{id}/presentations/import",
             post(libraries::import_presentation),
         )
-        .route(
-            "/bible/translations/{code}",
-            patch(bible::translations::update_bible_translation),
-        )
-        .route(
-            "/bible/console-start",
-            get(bible::browse::bible_console_start),
-        )
-        .route("/bible/passage", get(bible::browse::get_bible_passage))
-        .route("/bible/lookup", get(bible::lookup::bible_lookup))
-        .route(
-            "/bible/translations/refresh",
-            post(bible::translations::refresh_bible_translations),
-        )
-        .route(
-            "/bible/presentations",
-            get(bible::presentations::list_bible_presentations)
-                .post(bible::presentations::create_bible_presentation_handler),
-        )
-        .route(
-            "/bible/presentations/{id}",
-            get(bible::presentations::get_bible_presentation)
-                .patch(bible::presentations::rename_bible_presentation_handler)
-                .delete(bible::presentations::delete_bible_presentation_handler),
-        )
-        .route(
-            "/bible/presentations/repack",
-            post(bible::presentations::repack_bible_presentations_handler),
-        )
-        .route(
-            "/bible/presentations/order",
-            put(bible::presentations::reorder_bible_presentations_handler),
-        )
-        .route(
-            "/bible/presentations/{id}/archive",
-            post(bible::presentations::archive_bible_presentation_handler),
-        )
-        .route(
-            "/bible/presentations/{id}/restore",
-            post(bible::presentations::restore_bible_presentation_handler),
-        )
-        .route(
-            "/bible/presentations/{id}/append",
-            post(bible::presentations::append_bible_presentation_handler),
-        )
-        .route(
-            "/bible/presentations/{id}/slides/reorder",
-            post(bible::presentations::reorder_bible_presentation_slides),
-        )
-        .route(
-            "/bible/presentations/{id}/slides/{slide_id}",
-            patch(bible::presentations::update_bible_slide)
-                .delete(bible::presentations::delete_bible_presentation_slide),
-        )
-        .route(
-            "/bible/presentations/{id}/slides/{slide_id}/trigger",
-            post(bible::broadcast::trigger_presentation_slide),
-        )
-        .route(
-            "/bible/active",
-            get(bible::broadcast::get_active_bible_broadcast),
-        )
-        .route(
-            "/bible/active-slide",
-            get(bible::broadcast::get_active_bible_slide_output),
-        )
-        .route("/bible/shown-today", get(bible::broadcast::get_shown_today))
-        .route("/bible/suggestions", get(bible::broadcast::get_suggestions))
-        .route(
-            "/bible/suggestions/tips",
-            get(ai_tips::get_tips).put(ai_tips::put_tips),
-        )
-        .route(
-            "/bible/trigger",
-            post(bible::broadcast::trigger_bible_broadcast),
-        )
-        .route(
-            "/bible/trigger-slide",
-            post(bible::broadcast::trigger_bible_slide),
-        )
-        .route("/bible/wall", get(bible::broadcast::get_bible_wall))
-        .route(
-            "/bible/clear",
-            post(bible::broadcast::clear_bible_broadcast),
-        )
-        .route(
-            "/bible/preferences",
-            get(bible::broadcast::get_bible_preferences)
-                .put(bible::broadcast::update_bible_preferences),
-        )
+        .merge(bible::routes())
+        .merge(ai_tips::routes())
         .route(
             "/playlists",
             get(playlists::list_playlists).post(playlists::create_playlist),

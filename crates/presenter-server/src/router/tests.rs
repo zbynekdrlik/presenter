@@ -10,7 +10,6 @@ use serde::Deserialize;
 use serde_json::json;
 use tower::ServiceExt;
 // Bring types from feature modules and core used only in tests
-use crate::router::bible::translations::BibleImportSummaryDto;
 use crate::router::libraries::CreateLibraryPresentationResponse;
 use crate::router::playlists::UpdatePlaylistRequest;
 use crate::router::presentations::PresentationDetailDto;
@@ -1261,35 +1260,6 @@ async fn bible_search_endpoint_returns_matches() {
 }
 
 #[tokio::test]
-async fn bible_passage_endpoint_returns_reference() {
-    let state = AppState::in_memory().await.unwrap();
-    state
-        .repository()
-        .replace_bible_translation_passages(&sample_ingestion_batch())
-        .await
-        .unwrap();
-    let app = build_router(state);
-    let response = app
-        .clone()
-        .oneshot(
-            Request::builder()
-                .uri("/bible/passage?translation=test&book=John&chapter=3&verse_start=16")
-                .body(Body::empty())
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-    assert_eq!(response.status(), StatusCode::OK);
-    let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
-        .await
-        .unwrap();
-    let payload: Option<BiblePassage> = serde_json::from_slice(&bytes).unwrap();
-    assert!(payload.is_some());
-    let passage = payload.unwrap();
-    assert_eq!(passage.translation.code, "test");
-}
-
-#[tokio::test]
 async fn tablet_ui_endpoint_serves_wasm_shell() {
     let state = AppState::in_memory().await.unwrap();
     let app = build_router(state);
@@ -1968,31 +1938,6 @@ async fn timers_overview_includes_target_local() {
 }
 
 #[tokio::test]
-async fn refresh_bible_translations_endpoint_uses_ingestion() {
-    let mut state = AppState::in_memory().await.unwrap();
-    state.set_test_bible_ingestion(mock_ingestion());
-    let app = build_router(state);
-    let response = app
-        .clone()
-        .oneshot(
-            Request::builder()
-                .method("POST")
-                .uri("/bible/translations/refresh")
-                .body(Body::empty())
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-    assert_eq!(response.status(), StatusCode::OK);
-    let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
-        .await
-        .unwrap();
-    let payload: Vec<BibleImportSummaryDto> = serde_json::from_slice(&bytes).unwrap();
-    assert_eq!(payload.len(), 1);
-    assert_eq!(payload[0].translation_code, "mock");
-}
-
-#[tokio::test]
 async fn bible_trigger_endpoint_returns_broadcast() {
     let state = AppState::in_memory().await.unwrap();
     state
@@ -2129,23 +2074,6 @@ fn sample_ingestion_batch() -> presenter_core::bible::BibleIngestionBatch {
     let reference = BibleReference::new("John", 3, 16, 16).unwrap();
     let passage = BiblePassage::new(reference, translation.clone(), "Text".to_string());
     presenter_core::bible::BibleIngestionBatch::new(translation, vec![passage]).unwrap()
-}
-
-fn mock_ingestion() -> std::sync::Arc<dyn crate::state::TestBibleIngestion + Send + Sync + 'static>
-{
-    struct Mock;
-    #[async_trait::async_trait]
-    impl crate::state::TestBibleIngestion for Mock {
-        async fn ingest_default_translations(
-            &self,
-        ) -> anyhow::Result<Vec<presenter_bible::BibleImportSummary>> {
-            Ok(vec![presenter_bible::BibleImportSummary {
-                translation_code: "mock".to_string(),
-                passage_count: 1,
-            }])
-        }
-    }
-    std::sync::Arc::new(Mock)
 }
 
 #[tokio::test]

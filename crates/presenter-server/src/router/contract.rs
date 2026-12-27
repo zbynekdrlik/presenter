@@ -12,8 +12,10 @@
 use std::any::TypeId;
 use std::future::Future;
 
-use axum::extract::rejection::{JsonRejection, PathRejection, QueryRejection};
+use axum::body::{Body, Bytes};
+use axum::extract::rejection::{BytesRejection, JsonRejection, PathRejection, QueryRejection};
 use axum::extract::{FromRequest, FromRequestParts, Path, Query, Request, State};
+use axum::http::header::{HeaderValue, CACHE_CONTROL};
 use axum::http::request::Parts;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
@@ -31,19 +33,40 @@ pub(super) struct Call<E: Endpoint> {
     pub(super) ask: E::Ask,
 }
 
-/// An answer with a status other than the usual one.
+/// An answer that is not sent the usual way.
 pub(super) struct Reply<A> {
     status: StatusCode,
+    from_a_cache: bool,
     answer: A,
 }
 
 impl<A> Reply<A> {
-    /// 202: the work goes on, the page asks again.
-    pub(super) fn accepted(answer: A) -> Self {
+    fn new(status: StatusCode, answer: A) -> Self {
         Self {
-            status: StatusCode::ACCEPTED,
+            status,
+            from_a_cache: true,
             answer,
         }
+    }
+
+    /// 202: the work goes on, the page asks again.
+    pub(super) fn accepted(answer: A) -> Self {
+        Self::new(StatusCode::ACCEPTED, answer)
+    }
+
+    /// Only this moment's answer has a meaning: no cache may give it again.
+    pub(super) fn of_now(answer: A) -> Self {
+        Self {
+            from_a_cache: false,
+            ..Self::new(StatusCode::OK, answer)
+        }
+    }
+}
+
+impl<A> Reply<Option<A>> {
+    /// 204: done, and there is nothing to say about it.
+    pub(super) fn done() -> Self {
+        Self::new(StatusCode::NO_CONTENT, None)
     }
 }
 
@@ -54,17 +77,21 @@ impl<A: Wire> From<A> for Reply<A> {
         } else {
             StatusCode::OK
         };
-        Self { status, answer }
+        Self::new(status, answer)
     }
 }
 
 impl<A: Wire> IntoResponse for Reply<A> {
     fn into_response(self) -> Response {
-        if is_nothing::<A>() {
-            self.status.into_response()
-        } else {
-            (self.status, Json(self.answer)).into_response()
+        if self.status == StatusCode::NO_CONTENT {
+            return self.status.into_response();
         }
+        let mut response = (self.status, Json(self.answer)).into_response();
+        if !self.from_a_cache {
+            let no_store = HeaderValue::from_static("no-store");
+            response.headers_mut().insert(CACHE_CONTROL, no_store);
+        }
+        response
     }
 }
 
@@ -83,11 +110,7 @@ fn filter(method: Method) -> MethodFilter {
 }
 
 impl<E: Endpoint> Call<E> {
-    async fn read(
-        mut head: Parts,
-        request: axum::body::Body,
-        state: &AppState,
-    ) -> Result<Self, AppError> {
+    async fn read(mut head: Parts, body: Body, state: &AppState) -> Result<Self, AppError> {
         let Path(at) = Path::from_request_parts(&mut head, state).await?;
         let ask = if is_nothing::<E::Ask>() {
             serde_json::from_value(serde_json::Value::Null)
@@ -95,9 +118,15 @@ impl<E: Endpoint> Call<E> {
         } else if E::METHOD.asks_in_the_address() {
             Query::from_request_parts(&mut head, state).await?.0
         } else {
-            Json::from_request(Request::from_parts(head, request), state)
-                .await?
-                .0
+            let sent = Bytes::from_request(Request::from_parts(head.clone(), body), state).await?;
+            if sent.is_empty() {
+                // Nothing said is everything left out.
+                Json::from_bytes(b"{}")?.0
+            } else {
+                Json::from_request(Request::from_parts(head, sent.into()), state)
+                    .await?
+                    .0
+            }
         };
         Ok(Self { at, ask })
     }
@@ -184,4 +213,4 @@ macro_rules! refused {
     )*};
 }
 
-refused!(PathRejection, QueryRejection, JsonRejection);
+refused!(BytesRejection, PathRejection, QueryRejection, JsonRejection);

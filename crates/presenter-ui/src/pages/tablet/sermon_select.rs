@@ -5,15 +5,18 @@
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use leptos::prelude::*;
+use presenter_api::bible::console::BibleSlide;
+use presenter_api::bible::prepared::{PreparedRow, ReadPrepared};
+use presenter_core::BiblePresentationId;
 
-use crate::api::bible::{get_presentation_within, BiblePresentationSummary, BibleSlideDto};
+use crate::api::call::call_within;
 use crate::state::tablet::TabletContext;
 
 /// Today's sermon if there is one in the list, else the first presentation.
 pub(super) fn initial_presentation<'a>(
-    presentations: &'a [BiblePresentationSummary],
-    todays_sermons: &[String],
-) -> Option<&'a BiblePresentationSummary> {
+    presentations: &'a [PreparedRow],
+    todays_sermons: &[BiblePresentationId],
+) -> Option<&'a PreparedRow> {
     presentations
         .iter()
         .find(|presentation| todays_sermons.contains(&presentation.id))
@@ -22,7 +25,7 @@ pub(super) fn initial_presentation<'a>(
 
 /// What the tablet shows differs from the stored slides. A sermon's text
 /// changes under the same ids and the same count.
-pub(super) fn slides_differ(shown: &[BibleSlideDto], stored: &[BibleSlideDto]) -> bool {
+pub(super) fn slides_differ(shown: &[BibleSlide], stored: &[BibleSlide]) -> bool {
     shown.len() != stored.len()
         || shown.iter().zip(stored).any(|(shown, stored)| {
             shown.id != stored.id
@@ -47,24 +50,24 @@ pub(super) fn is_newest_slide_read(ticket: u32) -> bool {
 }
 
 /// The live event's reload of the open presentation.
-pub(super) async fn reload_open_slides(ctx: &TabletContext, id: &str) {
+pub(super) async fn reload_open_slides(ctx: &TabletContext, id: BiblePresentationId) {
     let mine = next_slide_read();
-    let Ok(detail) = get_presentation_within(id, super::READ_LIMIT_MS).await else {
+    let Ok(detail) = call_within(ReadPrepared, id, (), super::READ_LIMIT_MS).await else {
         return;
     };
     if !is_newest_slide_read(mine) {
         return;
     }
     ctx.slides_cache
-        .update(|cache| drop(cache.insert(id.to_string(), detail.slides.clone())));
-    if ctx.current_presentation_id.get_untracked().as_deref() == Some(id) {
+        .update(|cache| drop(cache.insert(id, detail.slides.clone())));
+    if ctx.current_presentation_id.get_untracked() == Some(id) {
         ctx.slides.set(detail.slides);
     }
 }
 
 /// A sermon cut after the tablet read it keeps its ids and its count: the open
 /// one is compared with what is stored, and redrawn only when it differs.
-pub(super) async fn refresh_open_sermon(ctx: &TabletContext, fresh: &[BiblePresentationSummary]) {
+pub(super) async fn refresh_open_sermon(ctx: &TabletContext, fresh: &[PreparedRow]) {
     let Some(id) = ctx.current_presentation_id.get_untracked() else {
         return;
     };
@@ -75,18 +78,18 @@ pub(super) async fn refresh_open_sermon(ctx: &TabletContext, fresh: &[BiblePrese
         return;
     }
     let mine = next_slide_read();
-    let Ok(detail) = get_presentation_within(&id, super::READ_LIMIT_MS).await else {
+    let Ok(detail) = call_within(ReadPrepared, id, (), super::READ_LIMIT_MS).await else {
         return;
     };
     if !is_newest_slide_read(mine) {
         return;
     }
-    if ctx.current_presentation_id.get_untracked().as_deref() != Some(id.as_str()) {
+    if ctx.current_presentation_id.get_untracked() != Some(id) {
         return;
     }
     if slides_differ(&ctx.slides.get_untracked(), &detail.slides) {
         ctx.slides_cache
-            .update(|cache| drop(cache.insert(id.clone(), detail.slides.clone())));
+            .update(|cache| drop(cache.insert(id, detail.slides.clone())));
         ctx.slides.set(detail.slides);
     }
 }
@@ -94,19 +97,20 @@ pub(super) async fn refresh_open_sermon(ctx: &TabletContext, fresh: &[BiblePrese
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::state::test_ids;
 
-    fn presentation(id: &str) -> BiblePresentationSummary {
-        BiblePresentationSummary {
-            id: id.to_string(),
+    fn presentation(id: &str) -> PreparedRow {
+        PreparedRow {
+            id: test_ids::presentation(id),
             name: id.to_string(),
             slide_count: 1,
             sermon_date: None,
         }
     }
 
-    fn slide(id: &str, main: &str) -> BibleSlideDto {
-        BibleSlideDto {
-            id: id.to_string(),
+    fn slide(id: &str, main: &str) -> BibleSlide {
+        BibleSlide {
+            id: test_ids::slide(id),
             order: 0,
             bible_main: main.to_string(),
             bible_translation: String::new(),
@@ -119,18 +123,18 @@ mod tests {
     #[test]
     fn todays_sermon_wins_over_the_first_name() {
         let list = [presentation("a"), presentation("b")];
-        let picked = initial_presentation(&list, &["b".to_string()]);
-        assert_eq!(picked.map(|p| p.id.as_str()), Some("b"));
+        let picked = initial_presentation(&list, &[test_ids::presentation("b")]);
+        assert_eq!(picked.map(|p| p.name.as_str()), Some("b"));
     }
 
     #[test]
     fn without_a_sermon_it_is_the_first_presentation() {
         let list = [presentation("a"), presentation("b")];
         assert_eq!(
-            initial_presentation(&list, &[]).map(|p| p.id.as_str()),
+            initial_presentation(&list, &[]).map(|p| p.name.as_str()),
             Some("a")
         );
-        assert!(initial_presentation(&[], &["b".to_string()]).is_none());
+        assert!(initial_presentation(&[], &[test_ids::presentation("b")]).is_none());
     }
 
     #[test]

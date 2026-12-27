@@ -46,6 +46,8 @@ pub mod study_text_size;
 pub mod study_video;
 pub mod study_word;
 pub mod tablet;
+#[cfg(test)]
+pub mod test_ids;
 pub mod ui_usage;
 pub mod view_nav;
 pub mod wall_tap;

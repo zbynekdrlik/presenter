@@ -19,7 +19,6 @@ use super::sheet_story::{follow, stored_line, Ask, Held};
 use super::verses_by_book::{books_view, reader_translation, Opened};
 use super::{place_sheet, study_error, Study};
 use crate::api::call::call;
-use crate::api::sermons::is_not_found;
 use crate::api::study::Subject;
 use crate::state::study::StudySheet;
 use crate::state::study_people::TableId;
@@ -194,7 +193,7 @@ pub(super) fn ThingSheet(s: Study, id: TableId) -> impl IntoView {
         leptos::task::spawn_local(async move {
             let answer = match call(ReadThing, id.as_str().to_string(), Reader::of(&asked)).await {
                 Ok(thing) => Loaded::Ready(thing),
-                Err(err) if is_not_found(&err) => Loaded::Missing,
+                Err(err) if err.is_not_found() => Loaded::Missing,
                 Err(err) => Loaded::Failed(study_error(&err)),
             };
             // The sheet may be gone, or another translation read by now.

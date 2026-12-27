@@ -5,41 +5,19 @@
 //! transaction (`replace_bible_presentation_slides`) and publishes
 //! `BibleSlidesChanged`; the slide on the wall is not re-shown.
 
+use presenter_api::bible::prepared::{Repacked, RepackedPresentation};
 use presenter_persistence::RepositoryError;
-use serde::Serialize;
 use tracing::info;
 
 use super::slides::repack_bible_slides;
 use super::AppState;
-
-/// One presentation's result.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct RepackedPresentation {
-    pub(crate) id: String,
-    pub(crate) name: String,
-    pub(crate) slides_before: usize,
-    pub(crate) slides_after: usize,
-    pub(crate) changed: bool,
-}
-
-/// The whole run: the limit used and every presentation looked at.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct RepackReport {
-    pub(crate) character_limit: u32,
-    pub(crate) presentations: Vec<RepackedPresentation>,
-}
 
 impl AppState {
     /// Re-pack the active plain presentations to `limit` (the caller checks
     /// it). A presentation deleted meanwhile is left out; an operator edit
     /// landing between the read and the write of one presentation is
     /// overwritten (accepted: a deliberate one-click action, seconds long).
-    pub(crate) async fn repack_bible_presentations(
-        &self,
-        limit: u32,
-    ) -> anyhow::Result<RepackReport> {
+    pub(crate) async fn repack_bible_presentations(&self, limit: u32) -> anyhow::Result<Repacked> {
         let summaries = self.repository.list_bible_presentation_summaries().await?;
         let mut presentations = Vec::new();
         for summary in summaries.into_iter().filter(|s| s.sermon_date.is_none()) {
@@ -77,14 +55,14 @@ impl AppState {
                 "bible presentation re-packed"
             );
             presentations.push(RepackedPresentation {
-                id: presentation.id.to_string(),
+                id: presentation.id,
                 name: presentation.name,
                 slides_before,
                 slides_after,
                 changed: repacked.changed,
             });
         }
-        Ok(RepackReport {
+        Ok(Repacked {
             character_limit: limit,
             presentations,
         })

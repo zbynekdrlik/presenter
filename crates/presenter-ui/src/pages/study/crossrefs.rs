@@ -11,10 +11,10 @@ use super::scroll::ScrollPlan;
 use super::sheet::Sheet;
 use super::{add_to_sermon, nav, study_error, Chapter, Study, REMOTE_TRANSLATION};
 use crate::api::call::call;
-use crate::api::sermons::SermonPassage;
 use crate::state::study::{
     crossref_target, hidden_crossrefs, verse_reference, StudyRoute, StudySheet, FIRST_CROSSREFS,
 };
+use presenter_api::bible::sermons::SermonPassage;
 
 /// The most the server answers for a verse.
 const MAX_CROSS_REFERENCES: usize = 500;

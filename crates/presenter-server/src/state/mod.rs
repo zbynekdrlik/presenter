@@ -30,7 +30,6 @@ mod ableset_integration_tests;
 mod ableset_mismatch;
 mod api_stage;
 pub(crate) use api_stage::ApiStageState;
-pub(crate) use bible_repack::RepackReport;
 mod ai_tips;
 mod background_tasks;
 pub(crate) mod bible;
@@ -151,8 +150,6 @@ use companion_manager::CompanionManager;
 use presentation_lock::PresentationLockRegistry;
 #[cfg(test)]
 pub(crate) use seed::seed_sample_library;
-#[cfg(test)]
-pub use seed::TestBibleIngestion;
 
 #[derive(Clone)]
 pub struct AppState {

@@ -5,7 +5,7 @@ paths:
   - "crates/presenter-ui/src/state/study_history.rs"
   - "crates/presenter-ui/src/state/study_search.rs"
   - "crates/presenter-persistence/src/repository/bible/query.rs"
-  - "crates/presenter-server/src/router/bible/browse.rs"
+  - "crates/presenter-server/src/router/bible/console.rs"
   - "crates/presenter-ui/src/state/study_word.rs"
   - "crates/presenter-ui/src/state/study_field.rs"
   - "crates/presenter-ui/src/api/study.rs"

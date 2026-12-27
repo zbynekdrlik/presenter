@@ -876,7 +876,7 @@ mod tests {
         // the live clock). The Cell stays `true` throughout (a frame presented).
         let shared = Rc::new(Cell::new(false));
         let emits = Rc::new(Cell::new(0u32));
-        let mut tick = || {
+        let tick = || {
             if should_reassert_frames_live(true, false, shared.get()) {
                 shared.set(true);
                 emits.set(emits.get() + 1);

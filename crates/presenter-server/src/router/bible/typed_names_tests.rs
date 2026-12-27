@@ -1,5 +1,5 @@
 //! #850 §5.8, S2: every form of a book and a translation works through the
-//! server's entry points; S10: the lines a lookup leaves.
+//! server's entry points.
 
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
@@ -65,100 +65,32 @@ async fn get(state: &AppState, uri: &str) -> (StatusCode, Value) {
     )
 }
 
-#[tokio::test]
-async fn lookup_answers_a_typed_reference_with_the_stored_name() {
-    let state = seeded().await;
-    let (status, body) = get(&state, "/bible/lookup?q=zid%2011%201").await;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(body["query"], "zid 11 1");
-    assert_eq!(body["translation"], "slk-seb");
-    assert_eq!(body["kind"], "passage");
-    assert_eq!(body["default"]["bookCode"], "HEB");
-    assert_eq!(body["default"]["book"], "Hebrejom");
-    assert_eq!(body["default"]["label"], "Hebrejom 11:1");
-    assert_eq!(
-        body["default"]["segments"],
-        json!([{ "chapter": 11, "verseStart": 1, "verseEnd": 1 }])
-    );
-    assert_eq!(body["hint"], Value::Null);
+async fn verse(state: &AppState, translation: &str, book: &str) -> Option<BiblePassage> {
+    let code = state.resolve_translation(translation).await.unwrap();
+    let named = BibleReference::new(book, 11, 1, 1).unwrap();
+    state.find_bible_passage(&code, &named).await.unwrap()
 }
 
 #[tokio::test]
-async fn lookup_past_the_book_end_gives_a_hint_and_a_fix() {
+async fn every_form_of_the_name_finds_the_verse_on_seb() {
     let state = seeded().await;
-    let (status, body) = get(&state, "/bible/lookup?q=zid%2014").await;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(body["kind"], "outOfRange");
-    assert_eq!(body["hint"], "Kniha má len 13 kapitol");
-    assert_eq!(body["fix"]["label"], "Hebrejom 13");
-}
-
-#[tokio::test]
-async fn lookup_refuses_an_empty_query_and_an_unknown_translation() {
-    let state = seeded().await;
-    assert_eq!(
-        get(&state, "/bible/lookup?q=%20").await.0,
-        StatusCode::BAD_REQUEST
-    );
-    assert_eq!(
-        get(&state, "/bible/lookup?q=zid&translation=nope").await.0,
-        StatusCode::NOT_FOUND
-    );
-}
-
-#[tokio::test]
-async fn lookup_takes_a_translation_by_its_short_code() {
-    let state = seeded().await;
-    let (_, body) = get(&state, "/bible/lookup?q=Heb%2011:1&translation=KJV").await;
-    assert_eq!(body["translation"], "eng-kjv");
-    assert_eq!(body["default"]["label"], "Hebrews 11:1");
-}
-
-#[tokio::test]
-async fn lookup_leaves_one_line_with_what_was_typed() {
-    let state = seeded().await;
-    let capture = Capture::install();
-    get(&state, "/bible/lookup?q=zid%2011%201").await;
-    let lines = capture.events("presenter::bible::lookup");
-    assert_eq!(lines.len(), 1, "{lines:?}");
-    assert_eq!(lines[0].field("q"), Some(quoted("zid 11 1").as_str()));
-    assert_eq!(lines[0].field("kind"), Some(quoted("passage").as_str()));
-    assert_eq!(lines[0].field("book"), Some(quoted("HEB").as_str()));
-    assert_eq!(lines[0].field("chapter"), Some("11"));
-    assert_eq!(lines[0].field("verses"), Some(quoted("1-1").as_str()));
-}
-
-#[tokio::test]
-async fn passage_endpoint_reads_every_form_of_the_name_on_seb() {
-    let state = seeded().await;
-    for form in ["Hebrejom", "%C5%BDidom", "zid", "Hebr", "Hebrews", "HEB"] {
-        let uri = format!("/bible/passage?translation=SEB&book={form}&chapter=11&verse_start=1");
-        let (status, body) = get(&state, &uri).await;
-        assert_eq!(status, StatusCode::OK, "{form}");
-        assert_eq!(body["reference"]["book"], "Hebrejom", "{form}: {body}");
+    for form in ["Hebrejom", "Židom", "zid", "Hebr", "Hebrews", "HEB"] {
+        let found = verse(&state, "SEB", form).await;
+        let found = found.map(|passage| passage.reference.book);
+        assert_eq!(found.as_deref(), Some("Hebrejom"), "{form}");
     }
-}
-
-#[tokio::test]
-async fn passage_endpoint_gives_404_for_an_unknown_translation_and_none_for_an_unknown_book() {
-    let state = seeded().await;
-    let unknown = "/bible/passage?translation=nope&book=zid&chapter=11&verse_start=1";
-    assert_eq!(get(&state, unknown).await.0, StatusCode::NOT_FOUND);
-    let no_book = "/bible/passage?translation=SEB&book=qqqqqqqq&chapter=11&verse_start=1";
-    let (status, body) = get(&state, no_book).await;
-    assert_eq!((status, body), (StatusCode::OK, Value::Null));
+    assert_eq!(verse(&state, "SEB", "qqqqqqqq").await, None);
+    assert!(state.resolve_translation("nope").await.is_err());
 }
 
 #[tokio::test]
 async fn a_typed_name_logs_what_it_meant_and_the_stored_name_logs_nothing() {
     let state = seeded().await;
     let capture = Capture::install();
-    let stored = "/bible/passage?translation=slk-seb&book=Hebrejom&chapter=11&verse_start=1";
-    get(&state, stored).await;
+    verse(&state, "slk-seb", "Hebrejom").await;
     assert!(capture.events("presenter::bible::name").is_empty());
 
-    let typed = "/bible/passage?translation=slk-seb&book=zid&chapter=11&verse_start=1";
-    get(&state, typed).await;
+    verse(&state, "slk-seb", "zid").await;
     let lines = capture.events("presenter::bible::name");
     assert_eq!(lines.len(), 1, "{lines:?}");
     assert_eq!(lines[0].level, tracing::Level::INFO);

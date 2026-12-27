@@ -95,6 +95,5 @@ Jonah, Job …) are skipped by the generator.
   `trigger_bible_passage` calls it, so `/bible/trigger`, Companion and the AI trigger all get it.
 - **A legacy broadcast shows the stored book name, never the typed one.** The request's code and
   number stay as sent (a request without a code has none), so `zid` shows as `Hebrejom` on the wall.
-- `GET /bible/passage` for an unknown translation is now 404; an unknown book is still 200 `null`.
 - `bible_book_chapter_summaries` = canonical order (`book_number`): `/bible/books`, the console and
   the old book list. Never rely on the first book being alphabetical.

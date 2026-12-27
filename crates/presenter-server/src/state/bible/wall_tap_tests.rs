@@ -362,14 +362,8 @@ async fn requests_without_tap_fields_behave_as_before() {
     assert_eq!(shown["success"], true);
     assert_eq!(shown["output"]["mainText"], "B");
 
-    // Whatever else an old client sends (or nothing at all) is still ignored.
-    for body in [
-        None,
-        Some(""),
-        Some("not json"),
-        Some("[]"),
-        Some(r#"{"tap":null}"#),
-    ] {
+    // Nothing at all is an ordinary command too.
+    for body in [None, Some(""), Some("{}"), Some(r#"{"tap":null}"#)] {
         let uri = wall.trigger_uri(2);
         let body = body.map(str::to_string);
         let (status, shown) = call(&wall.state, Method::POST, &uri, body.clone()).await;
@@ -399,7 +393,8 @@ async fn malformed_tap_fields_are_refused_and_change_nothing() {
         let body = json!({ "tap": tap });
         for uri in [wall.trigger_uri(0), "/bible/clear".to_string()] {
             let (status, _) = wall.post(&uri, body.clone()).await;
-            assert_eq!(status, StatusCode::BAD_REQUEST, "{uri} {body}");
+            // The page drops the tap on any refusal of its own request.
+            assert!(status.is_client_error(), "{status} {uri} {body}");
         }
     }
     assert_eq!(wall.text().await, None);

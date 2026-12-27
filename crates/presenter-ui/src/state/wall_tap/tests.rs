@@ -1,6 +1,7 @@
 //! The state machine on its own; `scenarios.rs` has it with the real server.
 
 use super::*;
+use crate::state::test_ids;
 use presenter_core::bible::wall_order::{TapVerdict, WallOrder};
 use presenter_core::bible::wall_tap::TapSource;
 
@@ -16,8 +17,8 @@ fn at(ms: f64) -> PageTime {
 
 fn show(slide: &str) -> TapAction {
     TapAction::Show {
-        presentation_id: "p".to_string(),
-        slide_id: slide.to_string(),
+        presentation_id: test_ids::presentation("p"),
+        slide_id: test_ids::slide(slide),
     }
 }
 

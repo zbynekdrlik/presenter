@@ -96,18 +96,6 @@ impl AppState {
     // Translation listing and every verse/structure read live in
     // `bible_source.rs` (#826: the repository-or-remote dispatch).
 
-    pub async fn update_bible_translation(
-        &self,
-        code: &str,
-        name: Option<&str>,
-        language: Option<&str>,
-        show_in_dashboard: Option<bool>,
-    ) -> anyhow::Result<Option<BibleTranslation>> {
-        self.repository
-            .update_bible_translation(code, name, language, show_in_dashboard)
-            .await
-    }
-
     /// The slides of a passage, every slide labelled with the whole passage
     /// (`ReferenceScope::Passage`).
     pub async fn generate_bible_slides(
@@ -835,21 +823,8 @@ impl AppState {
     pub async fn refresh_default_bible_translations(
         &self,
     ) -> anyhow::Result<Vec<BibleImportSummary>> {
-        #[cfg(test)]
-        if let Some(ingestion) = &self.bible.ingestion_override {
-            return ingestion.ingest_default_translations().await;
-        }
-
         let service = BibleIngestionService::with_http(&self.repository)?;
         service.ingest_default_translations().await
-    }
-
-    #[cfg(test)]
-    pub fn set_test_bible_ingestion(
-        &mut self,
-        ingestion: std::sync::Arc<dyn super::seed::TestBibleIngestion + Send + Sync>,
-    ) {
-        self.bible.ingestion_override = Some(ingestion);
     }
 }
 

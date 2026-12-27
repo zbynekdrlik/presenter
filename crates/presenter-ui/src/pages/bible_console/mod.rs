@@ -25,9 +25,13 @@ use std::rc::Rc;
 
 use gloo_timers::callback::Timeout;
 use leptos::prelude::*;
+use presenter_api::bible::console::{BibleSlide, ResolvePassage};
+use presenter_api::bible::wall::{ShowPreparedSlide, ShowSlide, ShownPrepared, SlideAsk, TapAsk};
 use presenter_core::bible::resolver::{lookup, Resolution, Versification};
+use presenter_core::{BiblePresentationId, BibleSlideId, BibleSlideOutput};
 
-use crate::api::bible::{self as api, BibleSlideDto};
+use crate::api::call::call;
+use crate::api::ApiError;
 use crate::state::bible::BibleState;
 use crate::state::bible_console::{
     console_view, preview_key, resolve_request, trigger_request, versification, ConsoleView,
@@ -63,7 +67,7 @@ enum Preview {
     },
     Ready {
         key: String,
-        slides: Vec<BibleSlideDto>,
+        slides: Vec<BibleSlide>,
         index: usize,
         warning: Option<String>,
     },
@@ -82,7 +86,7 @@ impl Preview {
     }
 
     /// The slide ZOBRAZIŤ would send, while the preview is ready.
-    fn slide(&self) -> Option<&BibleSlideDto> {
+    fn slide(&self) -> Option<&BibleSlide> {
         match self {
             Self::Ready { slides, index, .. } => slides.get(*index),
             _ => None,
@@ -345,7 +349,7 @@ fn setup_auto_preview(c: Console, bs: &BibleState) {
         c.show_error.set(None);
         let timer = Timeout::new(PREVIEW_DELAY_MS, move || {
             leptos::task::spawn_local(async move {
-                let answer = api::resolve_slides(&request).await;
+                let answer = call(ResolvePassage, (), request).await;
                 if c.target_key.get_untracked().as_deref() != Some(key.as_str()) {
                     return;
                 }
@@ -434,28 +438,24 @@ fn show(c: Console, ctx: AppContext) {
     let (Some(slide), false) = (ready, c.showing.get_untracked()) else {
         return;
     };
-    let sermon = c
+    let stored = c
         .prepared
-        .with_untracked(|p| p.as_ref().map(|p| p.sermon.id.clone()));
+        .with_untracked(|p| p.as_ref().map(|p| (p.sermon.id, slide.id)));
     let mut request = trigger_request(&slide, &c.main.get_untracked().unwrap_or_default());
     request.source = Some("console".to_string());
     request.device = Some(device(c));
     c.showing.set(true);
     leptos::task::spawn_local(async move {
-        let answer = match sermon {
-            Some(sermon) => api::trigger_presentation_slide(&sermon, &slide.id).await,
-            None => api::trigger_slide(&request).await,
-        };
-        match answer {
-            Ok(resp) => {
+        match send_to_wall(stored, request).await {
+            Ok(output) => {
                 // A verse sent while the answer travelled is the wall's truth;
                 // an empty strip may be a clear, so the server gets the last word.
                 let on_air = ctx.active_bible_slide.get_untracked();
                 if on_air
                     .as_ref()
-                    .is_none_or(|now| now.triggered_at <= resp.output.triggered_at)
+                    .is_none_or(|now| now.triggered_at <= output.triggered_at)
                 {
-                    ctx.active_bible_slide.set(Some(resp.output));
+                    ctx.active_bible_slide.set(Some(output));
                 }
                 if on_air.is_none() {
                     refresh_on_air(ctx.active_bible_slide);
@@ -475,6 +475,23 @@ fn show(c: Console, ctx: AppContext) {
         }
         c.showing.set(false);
     });
+}
+
+/// A stored slide goes by its id, another one as the preview has it.
+async fn send_to_wall(
+    stored: Option<(BiblePresentationId, BibleSlideId)>,
+    request: SlideAsk,
+) -> Result<BibleSlideOutput, ApiError> {
+    let Some(stored) = stored else {
+        return Ok(call(ShowSlide, (), request).await?.output);
+    };
+    match call(ShowPreparedSlide, stored, TapAsk::default()).await? {
+        ShownPrepared::Shown(shown) => Ok(shown.output),
+        ShownPrepared::Tapped(_) => Err(ApiError::Status(
+            200,
+            "answered as a tablet's tap".to_string(),
+        )),
+    }
 }
 
 /// The show / lookup log's device (#850 §8).

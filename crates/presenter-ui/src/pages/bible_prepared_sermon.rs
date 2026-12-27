@@ -4,15 +4,18 @@
 //! stored slide; "Upraviť v Štúdiu" leads to where it is edited.
 
 use leptos::prelude::*;
+use presenter_api::bible::console::BibleSlide;
+use presenter_api::bible::prepared::{PreparedRow, ReadPrepared};
+use presenter_api::bible::wall::{ShowPreparedSlide, TapAsk};
 
-use crate::api::bible::{self, BibleSlideDto};
+use crate::api::call::call;
 use crate::pages::bible_slides::slide_body_view;
 use crate::state::bible::BibleState;
 use crate::state::sermon_list::short_date;
 use crate::state::AppContext;
 
 /// `Kázeň · ne 19. 10.`
-pub(crate) fn sermon_badge(presentation: &bible::BiblePresentationSummary) -> Option<String> {
+pub(crate) fn sermon_badge(presentation: &PreparedRow) -> Option<String> {
     presentation
         .sermon_date
         .map(|date| format!("Kázeň · {}", short_date(date)))
@@ -52,11 +55,11 @@ pub(super) fn SermonSlides(badge: String) -> impl IntoView {
         let mine = asked.get_value().wrapping_add(1);
         asked.set_value(mine);
         leptos::task::spawn_local(async move {
-            let answer = bible::get_presentation(&id).await;
+            let answer = call(ReadPrepared, id, ()).await;
             if asked.try_get_value() != Some(mine) {
                 return;
             }
-            if active.get_untracked().as_deref() != Some(id.as_str()) {
+            if active.get_untracked() != Some(id) {
                 return;
             }
             if let Ok(detail) = answer {
@@ -80,7 +83,7 @@ pub(super) fn SermonSlides(badge: String) -> impl IntoView {
             each=move || slides.get()
             key=|slide| {
                 (
-                    slide.id.clone(),
+                    slide.id,
                     slide.bible_main.clone(),
                     slide.bible_translation.clone(),
                     slide.bible_main_reference.clone(),
@@ -93,19 +96,19 @@ pub(super) fn SermonSlides(badge: String) -> impl IntoView {
 }
 
 #[component]
-fn SermonSlideCard(slide: BibleSlideDto) -> impl IntoView {
+fn SermonSlideCard(slide: BibleSlide) -> impl IntoView {
     let bs = use_ctx!(BibleState);
     let ctx = use_ctx!(AppContext);
     let active = bs.active_presentation_id;
     let limit = bs.character_limit;
-    let id = slide.id.clone();
+    let id = slide.id;
     let on_click = move |_| {
         let Some(presentation) = active.get_untracked() else {
             return;
         };
-        let (id, ctx) = (id.clone(), ctx.clone());
+        let ctx = ctx.clone();
         leptos::task::spawn_local(async move {
-            match bible::trigger_presentation_slide(&presentation, &id).await {
+            match call(ShowPreparedSlide, (presentation, id), TapAsk::default()).await {
                 Ok(_) => ctx.show_toast("Zobrazené na stene", "success"),
                 Err(err) => ctx.show_toast(&format!("Verš sa nezobrazil: {err}"), "error"),
             }
@@ -115,7 +118,7 @@ fn SermonSlideCard(slide: BibleSlideDto) -> impl IntoView {
         <div
             class="operator__slide-card operator__slide-card--bible"
             data-role="sermon-slide-card"
-            data-slide-id=slide.id.clone()
+            data-slide-id=id.to_string()
             on:click=on_click
         >
             {move || {

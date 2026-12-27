@@ -6,9 +6,9 @@
 use presenter_core::bible::resolver::{
     parse, segment_label, BookRef, MatchKind, Resolution, Segment,
 };
+use presenter_core::BiblePassage;
 
 use super::bible_console::PreviewTarget;
-use crate::api::bible::BibleSearchHit;
 
 /// Fewer letters than this never search (`11:1`, `ž`).
 const MIN_LETTERS: usize = 3;
@@ -36,7 +36,7 @@ pub fn wants_text_search(input: &str, resolution: &Resolution) -> bool {
 }
 
 /// The passage a search hit names; `None` for a hit without a book code.
-pub fn hit_target(hit: &BibleSearchHit) -> Option<PreviewTarget> {
+pub fn hit_target(hit: &BiblePassage) -> Option<PreviewTarget> {
     let reference = &hit.reference;
     let segment = Segment::verses(
         reference.chapter,
@@ -57,12 +57,12 @@ pub fn hit_target(hit: &BibleSearchHit) -> Option<PreviewTarget> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::api::bible::BibleBookDto;
     use crate::state::bible_console::versification;
+    use presenter_api::bible::console::Book;
     use presenter_core::bible::resolver::lookup;
 
     fn wants(input: &str) -> bool {
-        let books: Vec<BibleBookDto> = serde_json::from_str(include_str!(
+        let books: Vec<Book> = serde_json::from_str(include_str!(
             "../../../presenter-core/src/bible/resolver/testdata/structure-slk-seb.json"
         ))
         .expect("the SEB structure fixture");
@@ -85,7 +85,7 @@ mod tests {
 
     #[test]
     fn a_hit_previews_its_own_passage() {
-        let hit: BibleSearchHit = serde_json::from_value(serde_json::json!({
+        let hit: BiblePassage = serde_json::from_value(serde_json::json!({
             "reference": { "book": "Hebrejom", "bookCode": "HEB", "bookNumber": 58,
                            "chapter": 11, "verseStart": 1, "verseEnd": 1 },
             "translation": { "code": "slk-seb", "name": "SEB", "language": "sk" },

@@ -1,6 +1,10 @@
 use leptos::prelude::*;
+use presenter_api::bible::console::{
+    Book, BooksAsk, ConsoleAsk, ListTranslations, ReadBooks, SavePreferences, StartConsole,
+};
+use presenter_api::bible::wall::ReadBroadcast;
 
-use crate::api::bible;
+use crate::api::call::call;
 use crate::components::stage_preview::{PreviewPlace, StagePreview};
 use crate::state::bible::BibleState;
 use crate::state::AppContext;
@@ -21,7 +25,7 @@ pub fn BiblePage() -> impl IntoView {
     // Prevents the auto-save effect from firing during initial hydration.
     let translations_loaded = RwSignal::new(false);
     // The books that came with the console start, until the effect takes them.
-    let prepared_books = StoredValue::new(None::<(String, Vec<bible::BibleBookDto>)>);
+    let prepared_books = StoredValue::new(None::<(String, Vec<Book>)>);
 
     // Load translations + preferences on mount
     {
@@ -37,7 +41,10 @@ pub fn BiblePage() -> impl IntoView {
             // Load preferences first to set saved translation choices. The
             // same answer brings the books (#850 S8), kept before the
             // translation is set so the books effect below finds them.
-            if let Ok(start) = bible::console_start(own_main.as_deref()).await {
+            let ask = ConsoleAsk {
+                translation: own_main.clone(),
+            };
+            if let Ok(start) = call(StartConsole, (), ask).await {
                 if let (Some(code), Some(list)) = (start.books_translation, start.books) {
                     prepared_books.set_value(Some((code, list)));
                 }
@@ -67,7 +74,7 @@ pub fn BiblePage() -> impl IntoView {
                 // Absent key = never chosen for this browser; keep server/default.
                 None => {}
             }
-            if let Ok(trans) = bible::list_translations().await {
+            if let Ok(trans) = call(ListTranslations, (), ()).await {
                 // Set default if preferences didn't set one
                 if selected_translation.get_untracked().is_none() {
                     if let Some(first) = trans.first() {
@@ -115,7 +122,7 @@ pub fn BiblePage() -> impl IntoView {
                     character_limit: Some(limit),
                     ..Default::default()
                 };
-                if let Err(e) = bible::update_preferences(&draft).await {
+                if let Err(e) = call(SavePreferences, (), draft).await {
                     web_sys::console::warn_1(&format!("auto-save preferences failed: {e}").into());
                 }
             });
@@ -126,7 +133,7 @@ pub fn BiblePage() -> impl IntoView {
     {
         let active_broadcast = ctx.active_bible_broadcast;
         leptos::task::spawn_local(async move {
-            if let Ok(broadcast) = bible::get_broadcast().await {
+            if let Ok(broadcast) = call(ReadBroadcast, (), ()).await {
                 active_broadcast.set(broadcast);
             }
         });
@@ -160,10 +167,15 @@ pub fn BiblePage() -> impl IntoView {
                     .filter(|(prepared_for, _)| *prepared_for == code);
                 let book_list = match prepared {
                     Some((_, list)) => list,
-                    None => match bible::list_books(&code).await {
-                        Ok(list) => list,
-                        Err(_) => return,
-                    },
+                    None => {
+                        let ask = BooksAsk {
+                            translation: code.clone(),
+                        };
+                        match call(ReadBooks, (), ask).await {
+                            Ok(list) => list,
+                            Err(_) => return,
+                        }
+                    }
                 };
                 // A newer translation switch may have started while this
                 // request was in flight: the last-SELECTED translation wins,
