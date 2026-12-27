@@ -1,5 +1,7 @@
 name: Pipeline
 
+# On a branch in work (`gh workflow run pipeline.yml --ref <branch>`) it runs the
+# checks and the browser tests; what needs dev2 runs only on `dev`.
 on:
   push:
     branches: [dev]
@@ -357,6 +359,16 @@ jobs:
         run: cargo llvm-cov --workspace --all-features --no-report
         env:
           RUST_LOG: debug
+
+      - name: Keep the recordings that are not as before
+        # A wanted change is taken from here, no local build is needed.
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: recordings
+          path: target/recordings/
+          retention-days: 7
+          if-no-files-found: ignore
 
       - name: Sum up the coverage
         run: cargo llvm-cov report --json --summary-only --output-path coverage.json
@@ -1010,6 +1022,7 @@ jobs:
   # ============================================
   e2e-ndi:
     name: NDI WebRTC E2E (synthetic, self-hosted)
+    if: github.ref == 'refs/heads/dev'
     runs-on: self-hosted
     needs:
       - build
@@ -1186,6 +1199,7 @@ jobs:
   # ============================================
   deploy-dev:
     name: Deploy to Dev
+    if: github.ref == 'refs/heads/dev'
     runs-on: self-hosted
     # Every check, also those the browser tests did not wait for.
     needs:

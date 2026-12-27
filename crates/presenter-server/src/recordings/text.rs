@@ -54,7 +54,8 @@ pub(super) fn of(value: &Value) -> String {
     format!("{}\n  {inside}\n{}", brackets[0], brackets[1])
 }
 
-/// Compare with the file, or write it when asked to.
+/// Compare with the file, or write it when asked to. What is not as recorded is
+/// kept in `target/recordings/`, which a failed job in CI uploads.
 pub(super) fn finish(file: &str, text: &str) {
     if std::env::var_os(RECORD).is_some() {
         std::fs::write(path_of(file), text).unwrap();
@@ -62,6 +63,11 @@ pub(super) fn finish(file: &str, text: &str) {
     }
     let expected = recorded(file).unwrap_or_default();
     if expected != text {
+        let now = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../target/recordings")
+            .join(format!("{file}.txt"));
+        std::fs::create_dir_all(now.parent().unwrap()).unwrap();
+        std::fs::write(now, text).unwrap();
         panic!("{}", difference(file, &expected, text));
     }
 }
@@ -83,7 +89,8 @@ fn difference(file: &str, expected: &str, actual: &str) -> String {
     let nothing = "(nothing)".to_string();
     format!(
         "recordings/{file}.txt: this is not as recorded.\n\n--- recorded\n{}\n\n--- now\n{}\n\n\
-         If the change is wanted, record it with {RECORD}=1 and read the diff of the file.",
+         If the change is wanted, record it with {RECORD}=1, or take the file from the \
+         artifact \"recordings\" of the failed run, and read its diff.",
         expected.get(at).unwrap_or(&nothing),
         actual.get(at).unwrap_or(&nothing),
     )
