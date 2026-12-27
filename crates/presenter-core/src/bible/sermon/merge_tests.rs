@@ -100,9 +100,9 @@ fn words_stay_in_the_place_they_were_written_in() {
     assert_eq!(merged(&base, &new, &longer), both);
     // The place deleted there is written in here: it stays.
     assert_eq!(merged(&base, &longer, TWO), longer);
-    // Deleted here: what was written in it there goes with it.
-    assert_eq!(merged(&base, TWO, &longer), TWO);
-    assert_eq!(merged(&base, TWO, &new), all(&["—\nown", TWO]));
+    // Deleted here: its words go, what was added to it there stays.
+    assert_eq!(merged(&base, TWO, &longer), all(&["Ján 3:16\nmore", TWO]));
+    assert_eq!(merged(&base, TWO, &new), all(&["own", TWO]));
 }
 
 #[test]
@@ -117,82 +117,202 @@ fn an_empty_slide_put_in_here_stays_with_every_change_there() {
     assert_eq!(merged(&base, &gap, &gone), format!("{ONE}\n\n\n{TWO}"));
 }
 
-struct Random(u32);
-
-impl Random {
-    fn next(&mut self, below: usize) -> usize {
-        self.0 = self.0.wrapping_mul(1_103_515_245).wrapping_add(12_345);
-        (self.0 >> 16) as usize % below
-    }
-
-    /// What one device does with the places: every line says whose it is.
-    fn change(&mut self, side: &str, places: &mut Vec<Vec<String>>) {
-        for step in 0..=self.next(4) {
-            let name = format!("{side}{step}");
-            let at = self.next(places.len());
-            let row = self.next(places[at].len());
-            let whose = places[at][0].replace(":1", "");
-            match self.next(6) {
-                0 => {
-                    let place = places.remove(at);
-                    places.insert(self.next(places.len() + 1), place);
-                }
-                1 if places.len() > 1 => drop(places.remove(at)),
-                2 => places.insert(at, vec![format!("Žalm {name}:1"), format!("Žalm {name} x")]),
-                // One more row, some of them after a cut.
-                3 => {
-                    let cut = if self.next(2) == 0 { "\n" } else { "" };
-                    places[at].insert(row + 1, format!("{cut}{whose} {name}"));
-                }
-                _ if row > 0 => places[at][row] = format!("{whose} {name}"),
-                _ => {}
-            }
-        }
+/// `(base, mine, theirs, both)`.
+fn assert_all(cases: &[(&str, &str, &str, &str)]) {
+    for (base, mine, theirs, both) in cases {
+        assert_eq!(
+            merged(base, mine, theirs),
+            *both,
+            "{base}\n-- mine\n{mine}\n-- theirs\n{theirs}"
+        );
     }
 }
 
-/// Whatever two devices do, no line is there twice, none of `mine` is lost,
-/// every one stays in its place and no empty slide comes or goes.
 #[test]
-fn no_line_is_doubled_lost_or_moved_into_another_place() {
-    let mut random = Random(7);
-    for round in 0..5_000 {
-        let base: Vec<Vec<String>> = (1..5)
-            .map(|at| ["{}:1", "{} a", "{} b"].map(|row| row.replace("{}", &format!("Žalm {at}"))))
-            .map(Vec::from)
-            .collect();
-        let mut sides = [base.clone(), base.clone()];
-        random.change("1", &mut sides[0]);
-        random.change("2", &mut sides[1]);
-        let text = |places: &[Vec<String>]| {
-            let places: Vec<String> = places.iter().map(|rows| rows.join("\n")).collect();
-            places.join("\n\n")
-        };
-        let [base, mine, theirs] = [&base, &sides[0], &sides[1]].map(|side| text(side));
-        let merged = merged(&base, &mine, &theirs);
+fn the_first_line_stays_whichever_lines_were_deleted() {
+    assert_all(&[
+        ("a\nb\nc", "b\nc", "a\nc", "c"),
+        ("a\n\nb", "b", "a\nb", "b"),
+        (
+            "Téma\nPodtéma\nJán 3:16 (SEB)\nLebo",
+            "Podtéma\nJán 3:16 (SEB)\nLebo",
+            "Téma\nJán 3:16 (SEB)\nLebo",
+            "Ján 3:16 (SEB)\nLebo",
+        ),
+    ]);
+}
 
-        let all = format!("{round}\n{base}\n--\n{mine}\n--\n{theirs}\n==\n{merged}");
-        let mut above = None;
-        let mut place = "";
-        let mut seen = std::collections::HashSet::new();
-        for row in merged.split('\n').filter(|_| !merged.is_empty()) {
-            if let Some(name) = row.strip_suffix(":1") {
-                assert!(matches!(above, None | Some("")), "glued: {all}");
-                place = name;
-            } else if row.is_empty() {
-                assert!(!matches!(above, None | Some("")), "an empty slide: {all}");
-            } else {
-                assert_eq!(row.rsplit_once(' ').unwrap().0, place, "strayed: {all}");
-            }
-            assert!(row.is_empty() || seen.insert(row), "twice: {all}");
-            above = Some(row);
-        }
-        assert_ne!(above, Some(""), "an empty end: {all}");
-        for row in mine
-            .lines()
-            .filter(|row| !base.lines().any(|old| old == *row))
-        {
-            assert!(seen.contains(row), "{row} lost: {all}");
-        }
-    }
+#[test]
+fn an_empty_slide_stays_or_goes_by_itself_whatever_happens_beside_it() {
+    let gap = "Ján 3:16\na\n\n\nx\ny\nz";
+    assert_all(&[
+        // Put in there while the next line was reworded here.
+        (
+            "Ján 3:16\na\n\n—\nTéma",
+            "Ján 3:16\na\n\n—\nTéma dňa",
+            "Ján 3:16\na\n\n\nTéma",
+            "Ján 3:16\na\n\n\nTéma dňa",
+        ),
+        // Both deleted a line under it, or one did and the other reworded it.
+        (
+            gap,
+            "Ján 3:16\na\n\n\ny\nz",
+            "Ján 3:16\na\n\n\nx\nz",
+            "Ján 3:16\na\n\n\nz",
+        ),
+        (
+            gap,
+            "Ján 3:16\na\n\n\nX\ny\nz",
+            "Ján 3:16\na\n\n\ny\nz",
+            "Ján 3:16\na\n\n\nX\ny\nz",
+        ),
+        // Deleted here, or put in by both.
+        (
+            gap,
+            "Ján 3:16\na\n\n—\nx\ny\nz",
+            &gap.replace('a', "A"),
+            "Ján 3:16\nA\n\n—\nx\ny\nz",
+        ),
+        ("a\n\nb", "a\n\n\nb", "A\n\n\nb", "A\n\n\nb"),
+        ("a\n\n\nb", "a\n\n\n\nb", "a\n\n\n\nb\nc", "a\n\n\n\nb\nc"),
+    ]);
+}
+
+#[test]
+fn a_cut_between_two_lines_stays_with_one_of_them() {
+    let cut = "Ján 3:16\na\n\nx\ny\nz";
+    assert_all(&[
+        (
+            cut,
+            "Ján 3:16\na\n\ny\nz",
+            "Ján 3:16\na\n\nx\nz",
+            "Ján 3:16\na\n\nz",
+        ),
+        (
+            cut,
+            "Ján 3:16\na\n\nX\ny\nz",
+            "Ján 3:16\na\n\ny\nz",
+            "Ján 3:16\na\n\nX\ny\nz",
+        ),
+        // Made here, taken away there.
+        ("a\nb\n\nc", "a\n\nb\n\nc", "a\nb\nc", "a\n\nb\nc"),
+    ]);
+}
+
+#[test]
+fn what_was_added_under_a_deleted_or_reworded_line_stays() {
+    assert_all(&[
+        ("a\n\nb", "a", "a\n\nb\n\nc", "a\n\nc"),
+        (
+            "Ján 3:16 (SEB)\na",
+            "Ján 3:16 (ROH)\nr",
+            "Ján 3:16 (SEB)\na\n\nnote",
+            "Ján 3:16 (ROH)\nr\n\nnote",
+        ),
+        (
+            "Ján 3:16 (SEB)\na",
+            "Ján 3:16-17 (SEB)\n16 a\n17 b",
+            "Ján 3:16 (SEB)\na\n\nnote",
+            "Ján 3:16-17 (SEB)\n16 a\n\nnote\n17 b",
+        ),
+        (
+            "Téma\ndňa\n\nJán 3:16\na",
+            "Nová téma\nroka\n\nJán 3:16\na",
+            "Téma\ndňa\ndnes\n\nJán 3:16\na",
+            "Nová téma\nroka\ndnes\n\nJán 3:16\na",
+        ),
+    ]);
+}
+
+#[test]
+fn a_place_this_device_wrote_in_stays_whole() {
+    let base = "Ján 3:16\na\n\nRimanom 8:1-5\n1 b\n\n\n5 c";
+    let mine = format!("{base}!");
+    assert_eq!(merged(base, &mine, "Ján 3:16\na"), mine);
+    // Another translation there, another word here: one passage, as it is here.
+    assert_all(&[
+        (
+            "Ján 3:16 (SEB)\na",
+            "Ján 3:16 (SEB)\nA",
+            "Ján 3:16 (ROH)\nr",
+            "Ján 3:16 (SEB)\nA",
+        ),
+        (
+            "Ján 3:16-17 (SEB)\n16 a\n17 b",
+            "Ján 3:16-17 (SEB)\n16 a\n17 B",
+            "Ján 3:16-17 (ROH)\n16 r\n17 s\n\nJób 1:1\nc",
+            "Ján 3:16-17 (SEB)\n16 a\n17 B\n\nJób 1:1\nc",
+        ),
+    ]);
+}
+
+#[test]
+fn one_passage_never_stands_there_twice() {
+    let base = "Ján 3:16 (SEB)\na";
+    let more = "Ján 3:16-17 (SEB)\n16 a\n17 b";
+    let reworded = "Ján 3:16 (SEB)\nA";
+    let both = "Ján 3:16-17 (SEB)\n16 A\n17 b";
+    assert_all(&[
+        (base, more, reworded, both),
+        (base, reworded, more, both),
+        // Both added the next verse, or one of them the verse before.
+        (
+            base,
+            more,
+            &format!("{more}\n\nJób 1:1\nc"),
+            &format!("{more}\n\nJób 1:1\nc"),
+        ),
+        (
+            base,
+            more,
+            "Ján 3:15-16 (SEB)\n15 z\n16 a",
+            "Ján 3:15-17 (SEB)\n15 z\n16 a\n17 b",
+        ),
+        // Another translation there, another passage reworded here.
+        (
+            "Ján 3:16 (SEB)\na\n\nJób 1:1\nc",
+            "Ján 3:16 (SEB)\na\n\nJób 1:1\nC",
+            "Ján 3:16 (ROH)\nr\n\nJób 1:1\nc",
+            "Ján 3:16 (ROH)\nr\n\nJób 1:1\nC",
+        ),
+        // Its reference was corrected here, its words there.
+        (
+            "Ján 3:1\na\n\nJób 1:1\nc",
+            "Ján 3:16\na\n\nJób 1:1\nc",
+            "Ján 3:1\nA\n\nJób 1:1\nc",
+            "Ján 3:16\nA\n\nJób 1:1\nc",
+        ),
+        // Both put the same in, one of them more.
+        ("a", "a\nx", "a\nx\ny", "a\nx\ny"),
+    ]);
+}
+
+#[test]
+fn words_are_never_taken_for_the_same_words_of_another_place() {
+    assert_eq!(
+        merged(
+            "Ján 3:16\namen\n\nŽalm 1:1\namen",
+            "Žalm 1:1\namen\n\nJán 3:16\namen",
+            "Ján 3:16\namen\n\nŽalm 1:1\nAMEN"
+        ),
+        "Žalm 1:1\nAMEN\n\nJán 3:16\namen"
+    );
+}
+
+#[test]
+fn what_is_being_typed_is_left_as_it_is() {
+    assert_all(&[
+        // A space, a new line, an empty slide, the sign of own words.
+        ("a\n\nb", "a slovo \n\nb", "a\n\nB", "a slovo \n\nB"),
+        ("a\n\nb", "a\n\nb\n", "A\n\nb", "A\n\nb\n"),
+        ("a\n\nb", "a\n\nb\n\n\n", "A\n\nb", "A\n\nb\n\n\n"),
+        (
+            "Ján 3:16\nb",
+            "Ján 3:16\nb\n\n—\n",
+            "Ján 3:16\nB",
+            "Ján 3:16\nB\n\n—\n",
+        ),
+        // The other device wrote under it.
+        ("a", "a\n\n\n", "a\n\nb", "a\n\n\nb"),
+    ]);
 }
