@@ -1,6 +1,6 @@
 //! `ai_eval`'s own tracing/log filter (#688).
 //!
-//! `AppState::in_memory()` boots fresh once per corpus case (30 boots in a
+//! `AppState::in_memory_with()` boots fresh once per corpus case (30 boots in a
 //! 30-case run), and `seed::build_state_for_case` re-ingests the full 5-file
 //! default bible translation set from scratch on every bible-authoring /
 //! adversarial case (23/30 in the #662 smoke-run). Both re-fire the SAME
@@ -44,7 +44,7 @@ use tracing_subscriber::EnvFilter;
 ///   demoting this target cannot hide that class of failure.
 /// - `presenter_server::android_stage=error` — `AndroidStageRegistry::new()`'s
 ///   "launcher URL is unset" WARN (`android_stage.rs`), fired once per fresh
-///   `AppState::in_memory()` boot because `PRESENTER_ANDROID_STAGE_URL` is
+///   `AppState::in_memory_with()` boot because `PRESENTER_ANDROID_STAGE_URL` is
 ///   never set for `ai_eval` (no Android TVs in an eval run — always
 ///   expected there). Grep-verified: no `ai/tools/*` code path this harness
 ///   drives ever touches `AndroidStageRegistry` beyond construction
@@ -60,7 +60,7 @@ use tracing_subscriber::EnvFilter;
 ///   so a module-wide directive would risk silently swallowing an unrelated
 ///   WARN some OTHER state submodule adds later. The custom target keeps the
 ///   blast radius to exactly the one line that actually fires during
-///   `AppState::in_memory()` boot.
+///   `AppState::in_memory_with()` boot.
 const EVAL_NOISE_DIRECTIVES: &str = "presenter_bible::parsers=error,\
      presenter_server::android_stage=error,\
      presenter_server::state::ndi_probe=error";

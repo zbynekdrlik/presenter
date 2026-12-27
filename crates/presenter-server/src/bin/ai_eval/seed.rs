@@ -4,7 +4,7 @@
 //! content), then `setup.seed` worship libraries / bible presentations,
 //! then `setup.priorTurns` as literal `ChatMessage`s.
 //!
-//! Every case gets its OWN fresh `AppState::in_memory()` — no
+//! Every case gets its OWN fresh `AppState::in_memory_with()` — no
 //! cross-case state leakage, matching `setup.seed`'s framing as state
 //! established BEFORE this one turn.
 
@@ -13,12 +13,13 @@ use anyhow::Context;
 use presenter_core::slide::{SlideContent, SlideGroup, SlideText};
 use presenter_core::{BiblePresentationSlide, BibleSlideId, Slide};
 use presenter_server::ai::ChatMessage;
+use presenter_server::config::{Env, ServerConfig};
 use presenter_server::state::AppState;
 
 /// Build the fresh `AppState` for `case`: bible-translation ingestion (when
 /// the slice needs it) + `setup.seed`.
-pub async fn build_state_for_case(case: &Case) -> anyhow::Result<AppState> {
-    let state = AppState::in_memory()
+pub async fn build_state_for_case(case: &Case, env: &Env) -> anyhow::Result<AppState> {
+    let state = AppState::in_memory_with(&ServerConfig::read(env)?)
         .await
         .context("building fresh in-memory AppState")?;
 

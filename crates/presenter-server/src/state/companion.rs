@@ -12,14 +12,6 @@ pub(crate) const COMPANION_FEATURE_KEY: &str = "feature.companion.enabled";
 pub(crate) const COMPANION_PORT_KEY: &str = "feature.companion.port";
 pub(crate) const DEFAULT_COMPANION_PORT: u16 = 18_175;
 
-pub(crate) fn parse_bool_flag(value: &str) -> Option<bool> {
-    match value.trim().to_ascii_lowercase().as_str() {
-        "1" | "true" | "yes" | "on" => Some(true),
-        "0" | "false" | "no" | "off" => Some(false),
-        _ => None,
-    }
-}
-
 #[derive(Clone, Default)]
 pub(crate) struct CompanionServerManager {
     handle: Arc<Mutex<Option<CompanionServerHandle>>>,

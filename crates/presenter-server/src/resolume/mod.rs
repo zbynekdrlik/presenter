@@ -266,6 +266,7 @@ impl ResolumeRegistry {
 
     /// Start, reconfigure and stop the host workers. Returns once every
     /// worker has its new configuration in its queue.
+    #[cfg(test)]
     pub async fn set_hosts(&self, hosts: Vec<ResolumeHost>) {
         let set = self.change_hosts(|| async move { Ok(((), hosts)) }).await;
         if let Err(err) = set {

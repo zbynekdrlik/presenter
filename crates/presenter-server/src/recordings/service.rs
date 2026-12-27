@@ -32,9 +32,9 @@ impl Service {
         config.companion.enabled_override = Some(true);
         config.companion.port_override = Some(port);
         // Known, so the start does not ask the internet for it.
-        config.network.local_public_ip = Some("203.0.113.7".to_string());
+        config.local_public_ip = Some("203.0.113.7".to_string());
         let started = runtime.spawn(async move {
-            let state = AppState::from_config(config).await.unwrap();
+            let state = AppState::from_config(&config).await.unwrap();
             let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
             let address = listener.local_addr().unwrap();
             let app = build_router(state).into_make_service_with_connect_info::<SocketAddr>();

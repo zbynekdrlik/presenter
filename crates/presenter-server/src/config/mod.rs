@@ -1,0 +1,217 @@
+//! The settings the server starts with. Each part keeps its own beside its
+//! code; [`ServerConfig`] reads them all from one [`Env`].
+
+mod env;
+
+pub use env::{parse_bool_flag, Env};
+
+use crate::access::AccessConfig;
+use crate::https::HttpsConfig;
+use crate::listen::translate::config::bare_host;
+use crate::osc::OscConfig;
+use crate::router::study_site;
+use crate::stage_connections::StageHeartbeatConfig;
+use crate::state::{CompanionConfig, StartupMode};
+use crate::turn::TurnKey;
+use anyhow::Context;
+
+pub const DEFAULT_SERVER_PORT: u16 = 80;
+pub(crate) const GUEST_HOST_VAR: &str = "PRESENTER_GUEST_HOST";
+const DEFAULT_DATABASE_URL: &str = "sqlite://presenter_dev.db";
+
+pub struct ServerConfig {
+    pub port: u16,
+    pub startup_mode: StartupMode,
+    /// Another server on this machine may already hold their fixed ports.
+    pub skip_mock_integrations: bool,
+    /// The name under which the study stands alone.
+    pub study_host: Option<String>,
+    pub(crate) shared: Shared,
+    pub(crate) companion: CompanionConfig,
+    pub(crate) osc: OscConfig,
+    pub(crate) heartbeat: StageHeartbeatConfig,
+    /// The church's public address as Cloudflare sees it (`/api/network-mode`).
+    /// The start asks the internet for it when it is not set.
+    pub(crate) local_public_ip: Option<String>,
+    pub(crate) turn: Option<TurnKey>,
+    pub(crate) access: AccessConfig,
+    /// `None` = off, `Err` = on, but a value cannot be used.
+    pub(crate) https: Option<Result<HttpsConfig, String>>,
+}
+
+/// What more than one part needs.
+pub(crate) struct Shared {
+    pub(crate) database_url: String,
+    /// The other site, without a slash at the end. Not set: no song sync.
+    pub(crate) sync_peer_url: Option<String>,
+    /// The guests' public name, as [`bare_host`] gives it.
+    pub(crate) guest_host: Option<String>,
+}
+
+impl ServerConfig {
+    /// A wrong port refuses the start. Any other wrong value counts as not set.
+    pub fn read(env: &Env) -> anyhow::Result<Self> {
+        let port = match env.raw("PRESENTER_PORT") {
+            Some(raw) => raw
+                .parse()
+                .with_context(|| format!("invalid PRESENTER_PORT value: {raw}"))?,
+            None => DEFAULT_SERVER_PORT,
+        };
+        let shared = Shared::read(env);
+        Ok(Self {
+            port,
+            startup_mode: StartupMode::read(env),
+            skip_mock_integrations: env.raw("PRESENTER_SKIP_MOCK_INTEGRATIONS").is_some(),
+            companion: CompanionConfig::read(env),
+            osc: OscConfig::read(env),
+            heartbeat: StageHeartbeatConfig::read(env),
+            local_public_ip: env.text("PRESENTER_LOCAL_PUBLIC_IP"),
+            study_host: study_site::host(env),
+            turn: TurnKey::read(env),
+            access: AccessConfig::read(env, &shared),
+            https: HttpsConfig::read(env, &shared),
+            shared,
+        })
+    }
+
+    /// The service on this database, with nothing else set.
+    #[cfg(test)]
+    pub(crate) fn for_tests(database_url: impl AsRef<str>) -> Self {
+        Self::read(&Env::of(&[("PRESENTER_DB_URL", database_url.as_ref())])).unwrap()
+    }
+}
+
+impl Shared {
+    pub(crate) fn read(env: &Env) -> Self {
+        // An empty address stays empty and refuses the start: the default would
+        // open a new, empty database in place of the site's own.
+        let database_url = env.raw("PRESENTER_DB_URL").unwrap_or(DEFAULT_DATABASE_URL);
+        let peer = env.text("PRESENTER_SYNC_PEER_URL");
+        let peer = peer.map(|url| url.trim_end_matches('/').to_string());
+        Self {
+            database_url: database_url.to_string(),
+            sync_peer_url: peer.filter(|url| !url.is_empty()),
+            guest_host: env.text(GUEST_HOST_VAR).map(|host| bare_host(&host)),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    fn read(variables: &[(&str, &str)]) -> ServerConfig {
+        ServerConfig::read(&Env::of(variables)).unwrap()
+    }
+
+    #[test]
+    fn an_empty_environment_gives_the_defaults() {
+        let config = read(&[]);
+        assert_eq!(config.port, 80);
+        assert_eq!(config.shared.database_url, "sqlite://presenter_dev.db");
+        assert_eq!(config.startup_mode, StartupMode::Normal);
+        assert!(!config.skip_mock_integrations);
+        assert_eq!(config.companion.token, None);
+        assert_eq!(config.companion.enabled_override, None);
+        assert_eq!(config.companion.port_override, None);
+        assert_eq!(config.osc.listen_port, None);
+        assert_eq!(config.osc.host_port, None);
+        assert_eq!(config.heartbeat.interval, Duration::from_millis(1500));
+    }
+
+    #[test]
+    fn a_wrong_port_refuses_the_start() {
+        for wrong in ["", "http", "70000"] {
+            let read = ServerConfig::read(&Env::of(&[("PRESENTER_PORT", wrong)]));
+            let said = read.err().expect(wrong).to_string();
+            assert_eq!(said, format!("invalid PRESENTER_PORT value: {wrong}"));
+        }
+        assert_eq!(read(&[("PRESENTER_PORT", "0")]).port, 0);
+    }
+
+    #[test]
+    fn an_empty_database_address_is_not_the_default_one() {
+        assert_eq!(read(&[("PRESENTER_DB_URL", "")]).shared.database_url, "");
+    }
+
+    #[test]
+    fn the_mock_integrations_are_skipped_whatever_the_value() {
+        for value in ["1", "0", ""] {
+            let config = read(&[("PRESENTER_SKIP_MOCK_INTEGRATIONS", value)]);
+            assert!(config.skip_mock_integrations, "{value:?}");
+        }
+    }
+
+    #[test]
+    fn a_companion_setting_overrides_and_a_wrong_one_does_not() {
+        let config = read(&[
+            ("PRESENTER_COMPANION_TOKEN", "abc"),
+            ("PRESENTER_COMPANION_ENABLED", "0"),
+            ("PRESENTER_COMPANION_PORT", "28175"),
+        ]);
+        assert_eq!(config.companion.token.as_deref(), Some("abc"));
+        assert_eq!(config.companion.enabled_override, Some(false));
+        assert_eq!(config.companion.port_override, Some(28_175));
+        let config = read(&[
+            ("PRESENTER_COMPANION_TOKEN", ""),
+            ("PRESENTER_COMPANION_ENABLED", "maybe"),
+            ("PRESENTER_COMPANION_PORT", "0"),
+        ]);
+        // An empty token still refuses a client that sends another one.
+        assert_eq!(config.companion.token.as_deref(), Some(""));
+        assert_eq!(config.companion.enabled_override, None);
+        assert_eq!(config.companion.port_override, None);
+    }
+
+    #[test]
+    fn the_osc_listen_port_is_a_positive_port() {
+        let port = |value| {
+            read(&[("PRESENTER_OSC_LISTEN_PORT", value)])
+                .osc
+                .listen_port
+        };
+        assert_eq!(port("1200"), Some(1200));
+        assert_eq!(port("0"), None);
+        assert_eq!(port("bad"), None);
+        let host = read(&[("PRESENTER_OSC_HOST_PORT", "39052")]);
+        assert_eq!(host.osc.host_port, Some(39_052));
+    }
+
+    #[test]
+    fn the_heartbeat_takes_milliseconds_and_keeps_the_default_for_a_wrong_value() {
+        let config = read(&[
+            ("PRESENTER_HEARTBEAT_INTERVAL_MS", "not-a-number"),
+            ("PRESENTER_HEARTBEAT_GRACE_MS", "0"),
+            ("PRESENTER_HEARTBEAT_DISCONNECT_MS", "9000"),
+        ]);
+        assert_eq!(config.heartbeat.interval, Duration::from_millis(1500));
+        assert_eq!(config.heartbeat.grace, Duration::ZERO);
+        assert_eq!(config.heartbeat.disconnect_after, Duration::from_secs(9));
+    }
+
+    #[test]
+    fn the_public_ip_is_trimmed_and_an_empty_one_is_not_set() {
+        let ip = |value| read(&[("PRESENTER_LOCAL_PUBLIC_IP", value)]).local_public_ip;
+        assert_eq!(read(&[]).local_public_ip, None);
+        assert_eq!(ip(""), None);
+        assert_eq!(ip("   "), None);
+        assert_eq!(ip("  203.0.113.50  ").as_deref(), Some("203.0.113.50"));
+    }
+
+    #[test]
+    fn the_sync_peer_is_trimmed_without_its_last_slash_and_an_empty_one_is_not_set() {
+        let peer = |url| {
+            read(&[("PRESENTER_SYNC_PEER_URL", url)])
+                .shared
+                .sync_peer_url
+        };
+        assert_eq!(read(&[]).shared.sync_peer_url, None);
+        assert_eq!(peer(""), None);
+        assert_eq!(peer("   "), None);
+        assert_eq!(
+            peer("  http://100.101.72.101/ ").as_deref(),
+            Some("http://100.101.72.101")
+        );
+    }
+}

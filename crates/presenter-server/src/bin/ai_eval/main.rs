@@ -19,6 +19,7 @@ mod seed;
 mod trace;
 
 use cli::{Args, Mode};
+use presenter_server::config::Env;
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
@@ -91,6 +92,7 @@ async fn run_drive(args: &Args) -> anyhow::Result<()> {
         }
     );
 
+    let env = Env::of_process();
     let mut traces = Vec::with_capacity(cases.len());
     for case in &cases {
         println!("  {} ({})...", case.id, case.slice);
@@ -106,9 +108,9 @@ async fn run_drive(args: &Args) -> anyhow::Result<()> {
         // path (response_format json_schema, no tool loop); default is the real
         // run_agent tool loop.
         let trace = if args.constrained {
-            drive::drive_case_constrained(case, candidate_url, candidate_model).await
+            drive::drive_case_constrained(case, candidate_url, candidate_model, &env).await
         } else {
-            drive::drive_case(case, candidate_url, candidate_model).await
+            drive::drive_case(case, candidate_url, candidate_model, &env).await
         };
         if trace.seed_failed {
             eprintln!(

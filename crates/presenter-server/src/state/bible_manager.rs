@@ -70,8 +70,6 @@ pub(crate) struct BibleManager {
 
 impl BibleManager {
     /// Build a fresh manager with empty broadcast/slide-output state.
-    /// Mirrors the previous inline initialisation in
-    /// `AppState::new_with_heartbeat`.
     pub(crate) fn new() -> Self {
         Self {
             broadcast: Arc::new(RwLock::new(None)),

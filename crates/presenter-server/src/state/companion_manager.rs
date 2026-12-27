@@ -13,12 +13,37 @@
 //! reconfigure/rollback flow in `AppState::set_companion_settings` are
 //! unchanged.
 
+use std::num::NonZeroU16;
 use std::sync::{
-    atomic::{AtomicBool, AtomicU16},
+    atomic::{AtomicBool, AtomicU16, Ordering},
     Arc,
 };
 
-use super::companion::CompanionServerManager;
+use presenter_persistence::Repository;
+
+use super::companion::{
+    CompanionServerManager, COMPANION_FEATURE_KEY, COMPANION_PORT_KEY, DEFAULT_COMPANION_PORT,
+};
+use crate::config::{parse_bool_flag, Env};
+
+/// What the environment says. Both overrides go into the stored settings.
+pub(crate) struct CompanionConfig {
+    pub(crate) token: Option<String>,
+    pub(crate) enabled_override: Option<bool>,
+    pub(crate) port_override: Option<u16>,
+}
+
+impl CompanionConfig {
+    pub(crate) fn read(env: &Env) -> Self {
+        let port = env.parsed::<NonZeroU16>("PRESENTER_COMPANION_PORT");
+        Self {
+            // As it stands: an empty token still refuses a client that sends one.
+            token: env.raw("PRESENTER_COMPANION_TOKEN").map(str::to_string),
+            enabled_override: env.flag("PRESENTER_COMPANION_ENABLED"),
+            port_override: port.map(NonZeroU16::get),
+        }
+    }
+}
 
 /// Owns the Companion integration's runtime state.
 ///
@@ -37,15 +62,51 @@ pub(crate) struct CompanionManager {
 }
 
 impl CompanionManager {
-    /// Build the manager from the resolved startup token/enabled/port.
-    /// Mirrors the previous inline initialisation in
-    /// `AppState::new_with_heartbeat`.
-    pub(crate) fn new(token: Option<String>, enabled: bool, port: u16) -> Self {
+    /// What the environment says; [`Self::restore`] adds what is stored.
+    pub(crate) fn new(config: &CompanionConfig) -> Self {
+        let enabled = config.enabled_override.unwrap_or(false);
+        let port = config.port_override.unwrap_or(DEFAULT_COMPANION_PORT);
         Self {
-            token,
+            token: config.token.clone(),
             enabled: Arc::new(AtomicBool::new(enabled)),
             port: Arc::new(AtomicU16::new(port)),
             server: CompanionServerManager::default(),
         }
+    }
+
+    /// The stored settings, and over them what the environment says, which is
+    /// stored too.
+    pub(crate) async fn restore(
+        &self,
+        repo: &Repository,
+        config: &CompanionConfig,
+    ) -> anyhow::Result<()> {
+        let enabled = match config.enabled_override {
+            Some(enabled) => {
+                repo.set_app_setting(COMPANION_FEATURE_KEY, if enabled { "1" } else { "0" })
+                    .await?;
+                enabled
+            }
+            None => repo
+                .get_app_setting(COMPANION_FEATURE_KEY)
+                .await?
+                .and_then(|value| parse_bool_flag(&value))
+                .unwrap_or(false),
+        };
+
+        let stored_port = repo.get_app_setting(COMPANION_PORT_KEY).await?;
+        let stored_port = stored_port
+            .and_then(|value| value.parse::<u16>().ok())
+            .filter(|port| *port >= 1);
+        let port = config.port_override.or(stored_port);
+        let port = port.unwrap_or(DEFAULT_COMPANION_PORT);
+        if config.port_override.is_some() || stored_port.is_none() {
+            repo.set_app_setting(COMPANION_PORT_KEY, &port.to_string())
+                .await?;
+        }
+
+        self.enabled.store(enabled, Ordering::SeqCst);
+        self.port.store(port, Ordering::SeqCst);
+        Ok(())
     }
 }
