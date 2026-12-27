@@ -171,7 +171,7 @@ Provider facts, measured figures and the
   Tests (`soniox/tests/`): the scripted server (`soniox/test_mock.rs`: `Step`s, upgrade headers, a log of every
   client frame) on `start_paused`; a tungstenite upgrade callback needs `#[allow(clippy::result_large_err)]`
   (the http error response is its fixed type).
-- **Transcript hub + `GET /listen/ws` (#852 C3-6, server `listen/transcript_hub.rs`, `router/listen_ws.rs`):**
+- **Transcript hub + `GET /listen/ws` (#852 C3-6, `presenter-listen`'s `transcript_hub.rs`, server `router/listen_ws.rs`):**
   ONE `TranscriptHub` (a cheap clone of one `Arc`) owned by `ListenService` (`transcripts()`), never a
   `LiveEvent`. Every message is sent WHILE the hub's std mutex is held, and `subscribe` takes the snapshot
   AND `tx.subscribe()` under that same lock — the only way a reader's snapshot + stream join with no gap and
@@ -192,17 +192,17 @@ Provider facts, measured figures and the
 - **Transcription supervisor (#852 C3-7, `presenter-listen`, `transcription/{mod,mic,meter}.rs`,
   `state/listen_transcription.rs`):** ONE supervisor task (`ListenService::start_transcription`, from
   `start_listen` after the three rows are read under the save lock — never in validate mode) runs core
-  `start_decision` on every rows / mic-list change and a 1 s tick; it never adds a channel into `state/mod.rs`. A
+  `start_decision` on every rows change and a 1 s tick; it never adds a channel into `state/mod.rs`. A
   running session = ONE mic task: frames → `rms_dbfs` → `try_send` (a full input = a counted drop, a lagging
   frame channel = counted lost frames, both #484-gated WARNs — the chain never waits), events → assembler →
   hub (`push_sentence` / `set_tail`), `State` / `Usage` (session RUNNING TOTALS → the mic task adds deltas
   to the meter) / `Onset` → `Transcription`'s std-mutex view. Stop = `AsrInput::Stop` + drop the sender,
   wait ≤ 5 s for the task's `Finished` reason, else abort. Any `Finished(Some(reason))` blocks the rows the
-  session STARTED under (`Running.key`) until `BlockKey` changes (day, switch, guest mic, or a NEW
+  session STARTED under (`Running.key`) until `BlockKey` changes (day, switch, or a NEW
   `PUT /listen/session` — `Rows.choice` counts them, so repeating "on" retries; a cap change does not); the
   block check runs again AFTER a stop (a refusal returned by that stop names the OLD rows and is lifted at
-  once, so the new guest mic starts in the same decision). A session that ends by itself without a reason,
-  or whose task panicked, is retried after `bind_retry_delay` (1, 2, 4 … 60 s; reset by a session that ran
+  once). A session that ends by itself without a reason,
+  or whose task panicked, is retried after `retry_delay` (1, 2, 4 … 60 s; reset by a session that ran
   ≥ 60 s and by ANY rows change — an operator's "on" starts at once), shown as `reconnecting` meanwhile,
   WARN and the restart INFO on power-of-two ends only — never reopened on the next tick. A PUT answers only after the
   supervisor decided on its rows generation (`Transcription::decided_on`, ≤ 7 s; no wait when no
@@ -210,8 +210,7 @@ Provider facts, measured figures and the
   `reconnects` = entries into `reconnecting` (an outage, not each retry), lost frames summed. `listen.usage` = the meter's row, written every 60 s while
   it changed and at every session end (a failure keeps it dirty, WARN gated); `listen.transcription` /
   `listen.session` are written only by the PUTs (`validate_transcription_change` → 422, one audit row each,
-  audit WARN under `presenter::listen::asr`). The status shows every transcribed mic (#852 T1; with none, the chosen
-  guest mic with its reason); a mic no longer shown is sent to `/listen/ws` once as `off` with no reason.
+  audit WARN under `presenter::listen::asr`). The status shows every transcribed mic (#852 T1); a mic no longer shown is sent to `/listen/ws` once as `off` with no reason.
   Context = today's sermon items (`reference_term(book_number − 1, …)`) + active tips' `source_term`, read
   ONCE per reconcile that starts sessions (a read error = fixed terms only + WARN). Tests: `transcription/tests.rs` (real `ListenService`, fake `StreamingAsr`
   answering a Stop / closed input with `Finished(None)`, fake store, `start_paused`, settable day clock via
@@ -242,8 +241,7 @@ Provider facts, measured figures and the
   speaks a foreign language (#1031, owner 3.12.2026): the mic decides, never a sentence's / tail's own
   `language` (Soniox's real-time tags flip — the interpreter's words flashed in and vanished). Each
   session carries `spokenLanguage` (`"foreign"` / `"slovak"`, `#[serde(default)]`): the transcript's
-  `LanguageWindow` language, else the mic's configured one — ONE rule, core `language::mic_language`,
-  shared with `pulpit`; the supervisor's `show()` fills it on every reconcile (1 s tick) and the hub
+  `LanguageWindow` language, else none; the supervisor's `show()` fills it on every reconcile (1 s tick) and the hub
   re-sends a session when it changes. The transcript language the session carries is what the mic
   was known to speak TODAY (`transcription/languages.rs::KnownLanguages`): `pulpit`'s map forgets a
   mic whose session stops (the cap, "off today"), the column must not lose text it showed mid-sermon;
@@ -256,8 +254,8 @@ Provider facts, measured figures and the
   filter; the 300-sentence cap counts every mic's sentences. **One guest mic (#1031 round 2, 2.12 data: the interpreter's handheld hears the guest, its language flipped 1135× in 102 min, foreign 44 %):** the per-mic language alone made the whole interpreter mic blink. The supervisor's `show()` feeds core `listen/guest_mic.rs::GuestMicChoice` (owned by `transcription/guest_choice.rs`, reset each day, INFO `guest mic changed` from / to) with each shown mic's language, counting only `streaming` time (a silent handheld keeps an old speaker's language and must never win). Qualify over 3 min: ≥ 60 s streamed, ≥ 85 % foreign, ≤ 2 language changes, none in the last 60 s, foreign now; the chosen mic stays while shown and ≥ 50 % foreign with ≤ 6 changes, judged only once it streamed ≥ 30 s in the window (less = a pause: a few words after a video decide nothing; a pausing mic yields to one that qualifies). On a switch the server publishes the new guest's session FIRST and the page takes the newest received `guest` (`rev().find`), so it never sees a moment without one. The chosen mic's session carries `guest: true` (`#[serde(default)]`, in the hub's change gate); the page (`shows_text`) then shows ONLY that mic and hides its sentences / tails tagged `sk`/`cs` (untagged shows; a sentence's tag is its FIRST token's — a guest sentence whose first word Soniox tagged `sk` is hidden, an accepted limit); with no guest the per-mic rule above applies (the first ~2.5 min of a sermon that follows Slovak on the same mic) — but ALSO without its `sk`/`cs`-tagged text (#1031 round 3, ROZHODNUTÉ 15.12.2026 option A: in the DEV replay at -8 dB bleed the choice let go and 10 Slovak sentences filled the column). **The tail never carries the interpreter's words (#1031 round 3):** the assembler marks where the open sentence's FIRST `sk`/`cs`-tagged token starts (`TailText.slovak_at` → wire `TranscriptTail.slovakAt`, a byte offset into final + partial, moved with the partial's trim / connection space); the interpreter page (`apply_tail`, the snapshot) and the places probe hold `TranscriptTail::without_slovak()` — a PREFIX, so tap-a-word offsets stay those of the whole sentence. The hub, the store and the operator's verse suggestions keep the full tail (they read the interpreter's Slovak too). Known limits of the prefix cut (review of the #1031 round-3 PR, to be read on the DEV replay): a CLOSED sentence carries no Slovak mark, so Slovak words inside a sentence Soniox did not end before them (no period between the guest's words and the interpreter's) show once it closes; one guest word mis-tagged `sk` hides the rest of the open tail until the sentence closes; a word split into pieces with different tags is cut inside the word. Never fix these by a second filter in the page: per-run marks on the tail AND the closed sentence (wire + store) are the shape, a design decision of its own. `pulpit` follows the same choice (#999, below; `ListenService::set_guest_mic` from `show()`). E2E: a fresh server per test, ~70 s until chosen. The column now really UNMOUNTS (the page's
   `<Show when=present>`) when its only mic with text turns out Slovak: a `request_animation_frame` /
   timer closure of the column reads its `NodeRef` and signals through `try_` (run 47089011128: a
-  disposed `NodeRef` read panicked "Tried to access a reactive value that has already been disposed"). E2E: no Dante device, so only the ONE
-  guest mic is transcribed — two-mic cases live in the server / UI unit tests; `fake-soniox.ts`'s
+  disposed `NodeRef` read panicked "Tried to access a reactive value that has already been disposed"). E2E: the test device plays
+  into its four microphones (`listen-mics.md`); `fake-soniox.ts`'s
   `tag(text)` sets each token's `language` (reset to `en` in `beforeEach`). The column opens only with
   text or a banner — a session that merely runs (every service since T1) opens nothing. The `/listen/ws` client is NOT `ws::passive` (that one drops a socket silent for 5 s;
   `/listen/ws` is quiet outside a sermon, only server pings the page never sees) but shares its back-off,
@@ -272,7 +270,7 @@ Provider facts, measured figures and the
 - **The transcription switch is per site and starts OFF:** a deployed key is not enough (PP had the key but
   `setting.enabled=false` until 29.11.2026, so no transcript and no verse cards). After a site's first listen release
   read `transcription.setting` on `GET /listen/status` and one voiced mic `streaming`; it persists across restarts.
-- **Live provider check (#852 C7a, `listen/providers.rs`, `POST /listen/providers/check`, main port only;
+- **Live provider check (#852 C7a, `presenter-listen`'s `providers.rs`, `POST /listen/providers/check`, main port only;
   full facts in `docs/listen-providers.md` "Live gate"):** one connection per provider through the
   sessions' own `conn` / `wire` code, never audio, 10 s each, side by side.
   - **What is a pass:** Soniox answers an accepted config + end with **400 `invalid_request` "No audio

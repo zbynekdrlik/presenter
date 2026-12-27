@@ -1580,7 +1580,7 @@ jobs:
           # deleted (no row = off), so a dev server records nothing even on the day
           # prod's switch names. Re-running on a cleared DB is a no-op.
           # #852 C3-8: the same for the guest transcription rows (C3-7): prod's
-          # switch + guest mic (`listen.transcription`), its start/stop override
+          # switch (`listen.transcription`), its start/stop override
           # (`listen.session`) and its daily meter (`listen.usage`). No row = off
           # and a fresh meter, so a dev server never starts a paid Soniox session
           # because prod's switch was on, and never eats into prod's daily cap.
