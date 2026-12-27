@@ -11,6 +11,7 @@ use super::{
     BibleUpdate, MappingRefreshResult, PortDriftEvent, ResolumeConnectionSnapshot,
     ResolumeConnectionState, ResolumeErrorKind, StageUpdate, TimerFrame,
 };
+use crate::jobs::ticker;
 use anyhow::{anyhow, Context};
 use chrono::Utc;
 use futures_util::stream::FuturesUnordered;
@@ -26,7 +27,7 @@ use std::{
 use tokio::{
     net::lookup_host,
     sync::{mpsc, oneshot, RwLock},
-    time::{Instant, MissedTickBehavior},
+    time::Instant,
 };
 use tracing::{debug, error};
 
@@ -172,10 +173,7 @@ pub(super) async fn run_host_worker(
     driver.port_claims = port_claims;
     driver.apply_dial_config(&status).await;
 
-    let mut liveness_timer = tokio::time::interval(LIVENESS_INTERVAL);
-    // A long push burst must not leave a queue of missed ticks that then probe
-    // back to back.
-    liveness_timer.set_missed_tick_behavior(MissedTickBehavior::Delay);
+    let mut liveness_timer = ticker(LIVENESS_INTERVAL);
     loop {
         tokio::select! {
             // #808: when a command and a tick are both ready, the command (a

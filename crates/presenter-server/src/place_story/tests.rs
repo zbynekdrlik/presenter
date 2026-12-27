@@ -13,19 +13,12 @@ use super::media::{check_videos, commons_photo, commons_photos, open_licence, pl
 use super::peer::fetch_ready;
 use super::{PlaceStoryConfig, DEFAULT_DAILY_MAX};
 use crate::ai::client::ChatCompletionResponse;
+use crate::config::{Env, Shared};
 use crate::state::study_places;
 
 fn config(pairs: &[(&str, &str)]) -> PlaceStoryConfig {
-    let pairs: Vec<(String, String)> = pairs
-        .iter()
-        .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
-        .collect();
-    PlaceStoryConfig::from_lookup(|name| {
-        pairs
-            .iter()
-            .find(|(key, _)| key == name)
-            .map(|(_, value)| value.clone())
-    })
+    let env = Env::of(pairs);
+    PlaceStoryConfig::read(&env, &Shared::read(&env))
 }
 
 #[test]
@@ -51,23 +44,6 @@ fn only_on_turns_it_on_and_the_cap_defaults_to_forty() {
     assert_eq!(peer.peer_url.as_deref(), Some("http://pp:80"));
     assert_eq!(config(&[("PRESENTER_SYNC_PEER_URL", "  ")]).peer_url, None);
     assert_eq!(config(&[]).oembed_url, "https://www.youtube.com/oembed");
-}
-
-/// An update starting while the previous job's guard still lives: the old
-/// guard going must not take the new job's mark with it.
-#[test]
-fn a_story_stays_live_while_any_job_holds_it() {
-    let stories = super::PlaceStories::new(config(&[]));
-    let ending = stories.hold("article:af2161c");
-    let update = stories.hold("article:af2161c");
-
-    drop(ending);
-    let still = stories.is_live("article:af2161c");
-    drop(update);
-
-    assert!(still, "the update still holds it");
-    assert!(!stories.is_live("article:af2161c"));
-    assert!(!stories.is_live("article:a160272"));
 }
 
 #[test]

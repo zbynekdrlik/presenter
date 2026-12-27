@@ -12,7 +12,7 @@ use anyhow::anyhow;
 use async_trait::async_trait;
 use std::collections::HashMap;
 use std::ffi::{OsStr, OsString};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Output;
 use std::sync::Arc;
 use std::time::Duration;
@@ -58,7 +58,7 @@ fn time_for(args: &[OsString]) -> Duration {
 /// identically to a spawn failure, and ends the process: a TV that hangs would
 /// otherwise leave two more behind every cycle, up to the limit of the service.
 struct ProcessAdbRunner {
-    adb_bin: Arc<OsString>,
+    adb_bin: PathBuf,
 }
 
 #[async_trait]
@@ -66,7 +66,7 @@ impl AdbRunner for ProcessAdbRunner {
     async fn run(&self, args: &[OsString]) -> std::io::Result<Output> {
         match tokio::time::timeout(
             time_for(args),
-            tokio::process::Command::new(self.adb_bin.as_os_str())
+            tokio::process::Command::new(&self.adb_bin)
                 .args(args)
                 .kill_on_drop(true)
                 .output(),
@@ -82,13 +82,9 @@ impl AdbRunner for ProcessAdbRunner {
     }
 }
 
-/// Build the production [`AdbRunner`] from the `PRESENTER_ANDROID_ADB_BIN` env
-/// (default `adb`). Kept with the adb layer so `android_stage.rs` never needs to
-/// name `ProcessAdbRunner` / `OsString` directly.
-pub(super) fn make_process_runner() -> Arc<dyn AdbRunner> {
-    let adb_bin = std::env::var_os("PRESENTER_ANDROID_ADB_BIN")
-        .map(Arc::from)
-        .unwrap_or_else(|| Arc::new(OsString::from("adb")));
+/// The production [`AdbRunner`]. Kept with the adb layer so `android_stage.rs`
+/// never needs to name `ProcessAdbRunner` directly.
+pub(super) fn make_process_runner(adb_bin: PathBuf) -> Arc<dyn AdbRunner> {
     Arc::new(ProcessAdbRunner { adb_bin })
 }
 
@@ -644,7 +640,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let started = dir.path().join("started");
         let runner = ProcessAdbRunner {
-            adb_bin: Arc::new("/bin/sh".into()),
+            adb_bin: "/bin/sh".into(),
         };
         let hangs = format!("echo $$ > '{}'; exec sleep 60", started.display());
         let args = adb_args(["-c", &hangs]);

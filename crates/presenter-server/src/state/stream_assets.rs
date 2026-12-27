@@ -18,6 +18,7 @@
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
+use crate::config::{Env, Shared};
 use crate::state::AppState;
 
 /// Business cap on a single uploaded asset (20 MiB). The upload route's
@@ -356,26 +357,11 @@ impl AssetStore {
     }
 }
 
-/// Resolve the stream-assets directory: an explicit `PRESENTER_STREAM_ASSETS_DIR`
-/// override, else the `stream-assets` sibling of the sqlite db named in
-/// `PRESENTER_DB_URL`, else `./stream-assets` (cwd). For prod/dev all three
-/// resolve to `<deploy-dir>/stream-assets` (the unit sets both
-/// `WorkingDirectory` and `PRESENTER_DB_URL`).
-pub(crate) fn resolve_dir() -> PathBuf {
-    if let Some(explicit) = std::env::var_os("PRESENTER_STREAM_ASSETS_DIR") {
-        if !explicit.is_empty() {
-            return PathBuf::from(explicit);
-        }
-    }
-    let db_url = std::env::var("PRESENTER_DB_URL").unwrap_or_default();
-    stream_assets_dir_from_db_url(&db_url)
-}
-
-/// Pure: the `stream-assets` dir that sits next to the sqlite file named in
-/// `db_url`. An in-memory / empty / relative-filename url falls back to
-/// `./stream-assets`.
-pub(crate) fn stream_assets_dir_from_db_url(db_url: &str) -> PathBuf {
-    dir_next_to_db(db_url, "stream-assets")
+/// The stream-assets folder: `PRESENTER_STREAM_ASSETS_DIR`, else the one beside
+/// the database.
+pub(crate) fn dir(env: &Env, shared: &Shared) -> PathBuf {
+    env.path("PRESENTER_STREAM_ASSETS_DIR")
+        .unwrap_or_else(|| dir_next_to_db(&shared.database_url, "stream-assets"))
 }
 
 /// Pure: the folder `name` next to the sqlite file named in `db_url` (#852 C1b:
@@ -608,22 +594,36 @@ mod tests {
     }
 
     #[test]
-    fn dir_from_db_url_resolves_sibling_of_the_db_file() {
+    fn the_folder_is_the_env_value_or_beside_the_database() {
+        let dir_of = |variables: &[(&str, &str)]| {
+            let env = Env::of(variables);
+            dir(&env, &Shared::read(&env))
+        };
+        let prod = ("PRESENTER_DB_URL", "sqlite:///opt/presenter/presenter.db");
         assert_eq!(
-            stream_assets_dir_from_db_url("sqlite:///opt/presenter/presenter.db"),
+            dir_of(&[prod]),
             PathBuf::from("/opt/presenter/stream-assets")
         );
         assert_eq!(
-            stream_assets_dir_from_db_url("sqlite://presenter_dev.db"),
-            PathBuf::from("./stream-assets")
+            dir_of(&[prod, ("PRESENTER_STREAM_ASSETS_DIR", "")]),
+            PathBuf::from("/opt/presenter/stream-assets"),
+            "an empty override is no override"
         );
         assert_eq!(
-            stream_assets_dir_from_db_url("sqlite::memory:?cache=shared"),
-            PathBuf::from("./stream-assets")
+            dir_of(&[prod, ("PRESENTER_STREAM_ASSETS_DIR", "/srv/assets")]),
+            PathBuf::from("/srv/assets")
         );
-        assert_eq!(
-            stream_assets_dir_from_db_url(""),
-            PathBuf::from("./stream-assets")
-        );
+        for url in [
+            "sqlite://presenter_dev.db",
+            "sqlite::memory:?cache=shared",
+            "",
+        ] {
+            assert_eq!(
+                dir_of(&[("PRESENTER_DB_URL", url)]),
+                PathBuf::from("./stream-assets"),
+                "{url}"
+            );
+        }
+        assert_eq!(dir_of(&[]), PathBuf::from("./stream-assets"));
     }
 }

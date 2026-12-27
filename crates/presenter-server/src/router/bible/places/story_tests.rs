@@ -11,8 +11,9 @@ use wiremock::matchers::{body_string_contains, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use super::numbering_tests::{kjv, seb, seed};
-use crate::ai::{AiSettings, AI_SETTINGS_KEY};
-use crate::place_story::{PlaceStories, PlaceStoryConfig, CUT_OFF};
+use crate::ai::{AiSettings, AI_SETTINGS};
+use crate::config::ServerConfig;
+use crate::place_story::{PlaceStories, CUT_OFF};
 use crate::router::asked::raw;
 use crate::state::startup_mode::StartupMode;
 use crate::state::AppState;
@@ -175,13 +176,10 @@ pub(in crate::router) async fn state(ai: &MockServer, setup: Setup) -> AppState 
     };
     state
         .repository()
-        .set_app_setting(
-            AI_SETTINGS_KEY,
-            &serde_json::to_string(&settings).expect("json"),
-        )
+        .store_setting(&AI_SETTINGS, &settings)
         .await
         .expect("ai settings");
-    let mut config = PlaceStoryConfig::from_lookup(|_| None);
+    let mut config = ServerConfig::for_tests("").place_stories;
     config.enabled = setup.enabled;
     config.daily_max = setup.daily_max;
     config.model_timeout = Duration::from_secs(10);

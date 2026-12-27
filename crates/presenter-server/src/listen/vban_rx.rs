@@ -10,6 +10,7 @@
 //! Repeated log lines go through the #484 power-of-two gate, read from the
 //! health counters.
 
+use crate::jobs::ticker;
 use std::collections::HashMap;
 use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
@@ -21,7 +22,7 @@ use presenter_core::listen::mics::MicConfig;
 use presenter_core::listen::status::SocketState;
 use tokio::net::UdpSocket;
 use tokio::sync::watch;
-use tokio::time::{interval, sleep, Instant, MissedTickBehavior};
+use tokio::time::{sleep, Instant};
 use tracing::{debug, info, warn};
 
 use super::health::{
@@ -181,8 +182,7 @@ pub(super) async fn receive(
     }
     let mut router = MicRouter::new(service, &mics);
     let mut buf = vec![0u8; RECV_BUFFER_LEN];
-    let mut tick = interval(TICK);
-    tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
+    let mut tick = ticker(TICK);
     let mut received = false;
     loop {
         tokio::select! {

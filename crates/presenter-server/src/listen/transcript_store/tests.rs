@@ -46,7 +46,7 @@ fn day(text: &str) -> NaiveDate {
 fn service_at(now: &str) -> (ListenService, Arc<Mutex<NaiveDateTime>>) {
     let clock = Arc::new(Mutex::new(now.parse::<NaiveDateTime>().expect("time")));
     let read = Arc::clone(&clock);
-    let listen = ListenService::new();
+    let listen = ListenService::for_tests();
     listen.set_recorder_env(RecorderEnv {
         root: std::env::temp_dir().join("presenter-transcript-store-never-written"),
         clock: Arc::new(move || *read.lock().expect("clock")),

@@ -9,9 +9,10 @@ use wiremock::matchers::{body_string_contains, header, method, path};
 use wiremock::{Mock, MockServer, Request, ResponseTemplate};
 
 use super::cache::Usage;
-use super::config::{ApiKey, StudyAudioConfig};
+use super::config::{StudyAudioConfig, ANSWER_WITHIN};
 use super::mp3::silent_frames;
 use super::*;
+use crate::config::ApiKey;
 
 const VOICE: &str = "Adrian";
 
@@ -30,6 +31,7 @@ fn config(dir: &Path, url: &str, key: Option<ApiKey>, cap: u64) -> StudyAudioCon
         dir: dir.to_path_buf(),
         api_url: url.to_string(),
         peer_url: None,
+        answer_within: ANSWER_WITHIN,
     }
 }
 

@@ -88,6 +88,7 @@ pub mod config;
 mod drive;
 mod failure_streak;
 pub mod https;
+mod jobs;
 mod listen;
 mod live;
 mod log_budget;

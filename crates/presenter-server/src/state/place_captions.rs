@@ -16,7 +16,7 @@ use super::AppState;
 use crate::ai::AiSettings;
 use crate::place_story::captions::translate_texts;
 use crate::place_story::peer::fetch_json;
-use crate::place_story::{LiveGuard, StoryRefusal};
+use crate::place_story::StoryRefusal;
 
 /// A text the AI left without an answer is asked about again after this long:
 /// a broken answer must not take a paid call at every opening of the place.
@@ -117,7 +117,7 @@ impl AppState {
 
     async fn known_captions(&self, subject: CaptionSubject) -> anyhow::Result<Known> {
         // Before the texts: a job ending in between has stored its own by then.
-        let running = self.bible.stories.is_live(&subject.live_key());
+        let running = self.bible.stories.jobs.is_live(&subject.live_key());
         let sources = self.place_texts(subject).await?;
         let mut held = self.repository().text_translations(&sources).await?;
         let now = chrono::Utc::now();
@@ -170,7 +170,7 @@ impl AppState {
         settings: Option<AiSettings>,
     ) -> anyhow::Result<CaptionTexts> {
         let stories = self.bible.stories.clone();
-        let _deciding = stories.start.lock().await;
+        let deciding = stories.jobs.decide().await;
         let mut known = self.known_captions(subject).await?;
         if known.running || known.unknown.is_empty() {
             return Ok(self.present_captions(known));
@@ -196,16 +196,12 @@ impl AppState {
         self.repository()
             .record_place_captions_call(&subject.id())
             .await?;
-        let guard = stories.hold(&subject.live_key());
+        let job = deciding.hold(subject.live_key());
         known.running = true;
         let texts = known.unknown.clone();
         tracing::info!(target: "presenter::study::places", subject = %subject.id(), texts = texts.len(), "place captions started");
         let state = self.clone();
-        tokio::spawn(async move {
-            state
-                .run_place_captions(subject, texts, settings, guard)
-                .await;
-        });
+        job.run(async move { state.run_place_captions(subject, texts, settings).await });
         Ok(self.present_captions(known))
     }
 
@@ -245,13 +241,8 @@ impl AppState {
         subject: CaptionSubject,
         texts: Vec<String>,
         settings: AiSettings,
-        _live: LiveGuard,
     ) {
-        let stories = self.bible.stories.clone();
-        let Ok(_turn) = stories.jobs.clone().acquire_owned().await else {
-            return;
-        };
-        let found = translate_texts(&stories, &settings, subject, &texts)
+        let found = translate_texts(&self.bible.stories, &settings, subject, &texts)
             .await
             .inspect_err(|err| {
                 tracing::warn!(target: "presenter::study::places", subject = %subject.id(), ?err, "place captions failed");

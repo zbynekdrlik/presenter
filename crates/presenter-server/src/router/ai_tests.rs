@@ -13,16 +13,13 @@
 //! tests.
 
 use crate::ai::AiAgentError;
-use crate::router::ai::{
-    friendly_ai_error_message, parse_idle_clear_minutes, render_connectivity_error,
-    should_idle_clear, DEFAULT_IDLE_CLEAR_MINUTES,
-};
+use crate::router::ai::{friendly_ai_error_message, render_connectivity_error, should_idle_clear};
 use crate::router::asked::{bytes_of, raw, request, respond, sent, with};
 use axum::http::{Method, StatusCode};
 use std::time::{Duration, SystemTime};
 
 // #661 item 3: `PUT /ai/settings` used to write through the bare
-// `set_app_setting` upsert with zero audit hook — the ONE settings family
+// raw upsert with zero audit hook — the ONE settings family
 // that could never produce a `settings_audit` row, which is why the
 // undiagnosed 2026-08-02 prod model-id edit left no forensic trail. Drives
 // the REAL HTTP handler through the full router (not just a pure
@@ -43,7 +40,7 @@ async fn put_ai_settings_records_a_settings_audit_row_with_the_actor() {
         .repository()
         .list_settings_audit(
             Some("app_settings"),
-            Some(crate::ai::AI_SETTINGS_KEY),
+            Some(crate::ai::AI_SETTINGS.key()),
             None,
             10,
         )
@@ -80,7 +77,7 @@ async fn put_ai_settings_falls_back_to_anonymous_actor_with_no_forwarding_header
         .repository()
         .list_settings_audit(
             Some("app_settings"),
-            Some(crate::ai::AI_SETTINGS_KEY),
+            Some(crate::ai::AI_SETTINGS.key()),
             None,
             10,
         )
@@ -111,7 +108,7 @@ async fn put_ai_settings_with_no_api_url_never_mutates_the_stored_default() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(
         body.get("apiUrl").and_then(|v| v.as_str()),
-        Some(crate::ai::AiSettings::default().api_url.as_str()),
+        Some(crate::ai::DEFAULT_AI_API_URL),
         "a PUT that never mentioned apiUrl must leave the stored value at \
          the literal default, not a substituted live-proxy URL: {body:?}"
     );
@@ -123,7 +120,7 @@ async fn put_ai_settings_with_no_api_url_never_mutates_the_stored_default() {
 // no-apiUrl save — this pins that persist-path invariant directly).
 #[tokio::test]
 async fn put_ai_settings_never_touches_a_stored_custom_api_url() {
-    use crate::ai::AI_SETTINGS_KEY;
+    use crate::ai::AI_SETTINGS;
     use crate::state::AppState;
 
     const FOREIGN_URL: &str = "http://192.168.1.50:11434/v1";
@@ -138,10 +135,7 @@ async fn put_ai_settings_never_touches_a_stored_custom_api_url() {
     };
     state
         .repository()
-        .set_app_setting(
-            AI_SETTINGS_KEY,
-            &serde_json::to_string(&non_bundled).unwrap(),
-        )
+        .store_setting(&AI_SETTINGS, &non_bundled)
         .await
         .unwrap();
 
@@ -180,7 +174,7 @@ async fn put_ai_settings_with_a_real_api_key_never_writes_it_into_the_audit_row(
         .repository()
         .list_settings_audit(
             Some("app_settings"),
-            Some(crate::ai::AI_SETTINGS_KEY),
+            Some(crate::ai::AI_SETTINGS.key()),
             None,
             10,
         )
@@ -292,25 +286,6 @@ fn idle_clear_is_false_exactly_at_the_boundary() {
     );
 }
 
-#[test]
-fn idle_clear_minutes_env_override_and_default() {
-    // Pure-parser coverage, no env mutation (a mutated env var races
-    // against every other test in this binary that reads the same key —
-    // #665 review finding).
-    assert_eq!(parse_idle_clear_minutes(None), DEFAULT_IDLE_CLEAR_MINUTES);
-    assert_eq!(parse_idle_clear_minutes(Some("5")), 5);
-    // Invalid / zero values fall back to the default rather than disabling
-    // the idle-clear entirely.
-    assert_eq!(
-        parse_idle_clear_minutes(Some("0")),
-        DEFAULT_IDLE_CLEAR_MINUTES
-    );
-    assert_eq!(
-        parse_idle_clear_minutes(Some("not-a-number")),
-        DEFAULT_IDLE_CLEAR_MINUTES
-    );
-}
-
 // #665: `chat()`'s SSE error branch used to leak the provider's raw
 // "prompt is too long" text straight to the operator. `friendly_ai_error_message`
 // is the one place that must show `AiAgentError::ContextBudgetExceeded`'s
@@ -348,7 +323,7 @@ fn friendly_ai_error_message_forwards_other_errors_via_display() {
 
 #[tokio::test]
 async fn post_ai_chat_never_leaks_prompt_is_too_long_when_the_budget_is_exceeded() {
-    use crate::ai::AI_SETTINGS_KEY;
+    use crate::ai::AI_SETTINGS;
     use crate::state::AppState;
     use wiremock::matchers::{method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -375,7 +350,7 @@ async fn post_ai_chat_never_leaks_prompt_is_too_long_when_the_budget_is_exceeded
     };
     state
         .repository()
-        .set_app_setting(AI_SETTINGS_KEY, &serde_json::to_string(&settings).unwrap())
+        .store_setting(&AI_SETTINGS, &settings)
         .await
         .unwrap();
 
@@ -431,7 +406,7 @@ async fn drive_idle_clear_scenario(
     age_ago: std::time::Duration,
     reply: &str,
 ) -> Vec<crate::ai::ChatMessage> {
-    use crate::ai::{ChatMessage, AI_SETTINGS_KEY};
+    use crate::ai::{ChatMessage, AI_SETTINGS};
     use crate::state::AppState;
     use wiremock::matchers::{method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -453,7 +428,7 @@ async fn drive_idle_clear_scenario(
     };
     state
         .repository()
-        .set_app_setting(AI_SETTINGS_KEY, &serde_json::to_string(&settings).unwrap())
+        .store_setting(&AI_SETTINGS, &settings)
         .await
         .unwrap();
 
@@ -545,7 +520,7 @@ async fn a_refusal_for_money_says_so_and_another_403_does_not() {
             spend: None,
         };
         let messages = vec![serde_json::json!({"role": "user", "content": "hi"})];
-        let err = crate::ai::client::call_chat_completions(&messages, None, &settings)
+        let err = crate::ai::client::call_chat_completions(&messages, None, &settings, 100)
             .await
             .expect_err("a refusal is an error");
         let said = friendly_ai_error_message(&err);

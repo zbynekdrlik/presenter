@@ -43,29 +43,6 @@ pub(crate) const TRUNCATED_STUB: &str = "[result truncated — call the tool aga
 /// reasoning about the rest of the turn.
 pub(crate) const TRUNCATED_ARGUMENTS: &str = "[arguments truncated]";
 
-/// Pure parser for the context-budget env var — takes the raw value
-/// directly (rather than reading `std::env` itself) so it is unit-testable
-/// without mutating process-global state, which would race against every
-/// OTHER test in this binary that reads the SAME env var concurrently
-/// (Rust runs `#[test]`s in parallel by default; #665 review finding).
-fn parse_context_budget_bytes(raw: Option<&str>) -> usize {
-    raw.and_then(|v| v.parse::<usize>().ok())
-        .filter(|&n| n > 0)
-        .unwrap_or(DEFAULT_CONTEXT_BUDGET_BYTES)
-}
-
-/// Read the configured context budget: env override, else the conservative
-/// default. Re-read on every call (cheap, and lets ops override without a
-/// restart-sensitive cache). Thin env-reading wrapper around the pure,
-/// directly-testable [`parse_context_budget_bytes`].
-pub(crate) fn context_budget_bytes() -> usize {
-    parse_context_budget_bytes(
-        std::env::var("PRESENTER_AI_CONTEXT_BUDGET_BYTES")
-            .ok()
-            .as_deref(),
-    )
-}
-
 /// Cheap size estimate for one message: its `content` string plus its
 /// serialized `tool_calls` (if any). This mirrors exactly what
 /// `build_api_messages` puts on the wire for that message — the system
@@ -515,28 +492,5 @@ mod tests {
             "the current round's tool result must remain intact"
         );
         assert!(estimate_conversation_bytes(&conv) > 100);
-    }
-
-    // --- context_budget_bytes: pure-parser coverage, no env mutation (a
-    // mutated env var races against every other test in this binary that
-    // reads the same key — #665 review finding) ---
-
-    #[test]
-    fn parse_context_budget_bytes_env_override_and_default() {
-        assert_eq!(
-            parse_context_budget_bytes(None),
-            DEFAULT_CONTEXT_BUDGET_BYTES
-        );
-        assert_eq!(parse_context_budget_bytes(Some("12345")), 12345);
-        // Invalid / zero values fall back to the default rather than
-        // disabling the budget entirely.
-        assert_eq!(
-            parse_context_budget_bytes(Some("not-a-number")),
-            DEFAULT_CONTEXT_BUDGET_BYTES
-        );
-        assert_eq!(
-            parse_context_budget_bytes(Some("0")),
-            DEFAULT_CONTEXT_BUDGET_BYTES
-        );
     }
 }

@@ -17,7 +17,7 @@ use tokio::time::timeout;
 
 use crate::live::LiveEvent;
 use crate::router::asked::{asked, raw};
-use crate::state::stage_display::STAGE_LAYOUT_KEY;
+use crate::state::stage_display::STAGE_LAYOUT;
 use crate::state::{seed_sample_library, AppState};
 
 async fn a_song() -> (AppState, Presentation) {
@@ -119,7 +119,7 @@ async fn a_failed_switch_changes_nothing() {
     let shown = asked(&state, ReadLayout, (), ()).await.unwrap();
     assert_eq!(shown.code, "timer");
     let repository = state.repository();
-    let stored = repository.get_app_setting(STAGE_LAYOUT_KEY).await.unwrap();
+    let stored = repository.setting(&STAGE_LAYOUT).await.unwrap();
     assert_eq!(stored.as_deref(), Some("timer"));
     let sent = timeout(Duration::from_millis(50), events.recv()).await;
     assert!(sent.is_err(), "{sent:?}");

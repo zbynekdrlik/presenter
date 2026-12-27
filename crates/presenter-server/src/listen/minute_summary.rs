@@ -5,10 +5,11 @@
 //! minute. A mic that went silent gets ONE line with `packets=0`, then none
 //! until packets return (the #484 log-flood rule).
 
+use crate::jobs::ticker_after;
 use std::time::Duration;
 
 use presenter_core::audio::level::{is_voiced, SILENCE_DBFS};
-use tokio::time::{interval_at, Instant, MissedTickBehavior};
+use tokio::time::Instant;
 use tracing::info;
 
 use super::{ListenService, MIC_TARGET};
@@ -122,8 +123,7 @@ pub(super) fn log_minute(service: &ListenService, now: Instant) {
 /// The summary clock: one line set every [`SUMMARY_EVERY`], for as long as the
 /// service lives (a tokio interval, so tests pause and advance time).
 pub(super) async fn supervise(service: ListenService) {
-    let mut tick = interval_at(Instant::now() + SUMMARY_EVERY, SUMMARY_EVERY);
-    tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
+    let mut tick = ticker_after(SUMMARY_EVERY, SUMMARY_EVERY);
     loop {
         tick.tick().await;
         log_minute(&service, Instant::now());

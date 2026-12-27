@@ -6,6 +6,7 @@ use crate::live::LiveEvent;
 use presenter_core::{
     is_api_stage_layout, StageDisplayLayout, StageDisplaySnapshot, DEFAULT_STAGE_LAYOUT_CODE,
 };
+use presenter_persistence::StoredSetting;
 use thiserror::Error;
 
 /// A `POST /stage/layout` request refused a `code` that is not a valid,
@@ -37,21 +38,16 @@ pub(super) enum LayoutChange {
     Marker { layouts_seen: Option<u64> },
 }
 
-/// `app_settings` key under which the operator-selected stage layout code is
-/// persisted so it survives a server restart/deploy (issue #384). Stored via
-/// the same generic k/v mechanism as the Companion feature flags
-/// (`feature.companion.*`), which intentionally bypass `settings_audit` — only
-/// the typed singleton settings tables (osc/ableset/resolume/video_source) are
-/// audited. Reading this key on startup is a pure read; on an unchanged DB it
-/// writes nothing, preserving the second-startup-no-audit invariant.
-pub(crate) const STAGE_LAYOUT_KEY: &str = "feature.stage.layout";
+/// The layout the operator chose, so that it survives a restart (issue #384).
+/// It is changed during a service like a slide, so it is not audited.
+pub(crate) const STAGE_LAYOUT: StoredSetting<String> = StoredSetting::text("feature.stage.layout");
 
 impl AppState {
     /// Load the persisted stage layout code from the database, falling back to
     /// [`DEFAULT_STAGE_LAYOUT_CODE`] when none is stored or the stored value no
     /// longer matches a built-in layout. Pure read — never writes.
     pub(crate) async fn load_persisted_stage_layout(&self) -> String {
-        match self.repository().get_app_setting(STAGE_LAYOUT_KEY).await {
+        match self.repository().setting(&STAGE_LAYOUT).await {
             Ok(Some(code)) => {
                 // Guard against a stored code that no longer exists (e.g. a
                 // layout removed in a later release) — fall back to default
@@ -279,7 +275,7 @@ impl AppState {
         // DB write only seeds the RwLock on the next startup.
         if let Err(err) = self
             .repository()
-            .set_app_setting(STAGE_LAYOUT_KEY, &layout.code)
+            .store_setting(&STAGE_LAYOUT, &layout.code)
             .await
         {
             tracing::warn!(

@@ -1,3 +1,4 @@
+use crate::config::Env;
 use chrono::{DateTime, Duration, Utc};
 use presenter_core::{NdiVideoDiag, StageClientSnapshot, StageClientStatus};
 use std::{collections::HashMap, net::IpAddr, sync::Arc};
@@ -530,6 +531,19 @@ impl StageHeartbeatConfig {
             std::time::Duration::from_millis(4_500),
             std::time::Duration::from_millis(12_000),
         )
+    }
+
+    pub(crate) fn read(env: &Env) -> Self {
+        let defaults = Self::default_values();
+        let millis = |name, default| env.millis(name).unwrap_or(default);
+        Self {
+            interval: millis("PRESENTER_HEARTBEAT_INTERVAL_MS", defaults.interval),
+            grace: millis("PRESENTER_HEARTBEAT_GRACE_MS", defaults.grace),
+            disconnect_after: millis(
+                "PRESENTER_HEARTBEAT_DISCONNECT_MS",
+                defaults.disconnect_after,
+            ),
+        }
     }
 
     pub fn grace_duration(&self) -> Duration {

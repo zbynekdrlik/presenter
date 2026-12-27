@@ -46,13 +46,11 @@ widened two MORE items (`compose_bible_slides`, `PasteSlidesError`) on the same 
 not by "it's the same statement anyway" convenience — `pub use compose::{A, B};` +
 `pub(crate) use compose::C;` on separate lines is correct when only A/B are genuinely external.
 
-## `AppState::in_memory()` — cfg-widened, not duplicated
+## `AppState::in_memory_with(&config)` — one constructor for the tests and for `ai_eval`
 
-`#[cfg(test)]` → `#[cfg(any(test, feature = "ai-eval"))]` (`state/mod.rs`), same widening applied
-to the `OscConfig` import it needs (`in_memory()`'s body uses `OscConfig::default()` — both cfg
-gates must move together or the non-test/ai-eval-only build fails on a missing import). This lets
-`ai_eval` build a fresh isolated `AppState` per corpus case the exact same way the existing test
-suite already proves works — never add a SECOND constructor; widen the cfg on the existing one.
+It exists with `cfg(any(test, feature = "ai-eval"))`. The tests' `in_memory()` calls it with an empty
+environment, `ai_eval` with its own (`Env::of_process()` in its `main`), so a `PRESENTER_AI_*` variable
+counts there as it does in the server. Never add a second constructor.
 
 ## Local eval endpoint on dev2 (report §8 steps 1–3 — installed 2026-08-13)
 
@@ -102,7 +100,7 @@ ai-eval/{corpus,golden,traces,report}/` unchanged from #662's original layout.
 
 ## Per-case boot/ingest WARN noise — demoted for ai_eval only, never for production (#688)
 
-A 30-case corpus run built 30 fresh `AppState::in_memory()` instances and, for the 23/30
+A 30-case corpus run built 30 fresh in-memory `AppState`s and, for the 23/30
 bible-authoring/adversarial cases, re-ingested the full 5-file default bible translation set from
 scratch on EVERY case — firing the SAME three non-buggy `tracing::warn!` sources over and over
 (~880 WARN lines in the #662 smoke-run, even at `RUST_LOG=warn`): `presenter_bible::parsers`'s
@@ -330,8 +328,8 @@ Everything OpenRouter-specific lives in `bin/ai_eval/**` — the SHARED client (
 
 - **Bearer key comes from the env, resolved in `bin/ai_eval/candidate_key.rs`.** `drive` used to
   hard-code `AiSettings.api_key = None` (keyless local endpoint). Now it reads `OPENROUTER_API_KEY`
-  (precedence) then `PRESENTER_AI_API_KEY`, trims (the `~/.secrets/openrouter-api-key` file has a
-  trailing newline), treats empty/whitespace as unset. `ai::client` already sends
+  (precedence) then `PRESENTER_AI_API_KEY`, trims (the key file `~/.secrets/openrouter-presenter-dev`, the
+  development's own key since #1137, has a trailing newline), treats empty/whitespace as unset. `ai::client` already sends
   `Authorization: Bearer <key>` when `api_key` is `Some(non-empty)`. The base-URL join
   (`{api_url}/chat/completions`, trailing slash trimmed) and a `/`-containing model id
   (`google/gemini-3.8-flash`) need NO special handling — the model is a plain JSON string field.

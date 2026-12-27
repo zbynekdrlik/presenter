@@ -32,9 +32,9 @@ pub use repository::{
     DeletedStudyBookmark, ListenTranscriptError, NeighbourVerse, NewInterpreterTip, NewSermon,
     NewStreamAsset, NewStreamFont, NewTranscriptSentence, PlaceQuestionRow, PlaceStoryRow,
     PlaceStoryRowError, Repository, RepositoryError, SermonRecord, SermonSummary, SermonWrite,
-    StrongsVerse, StudyBookmarkFolderRecord, StudyBookmarkRecord, SyncApplyOutcome,
+    StoredSetting, StrongsVerse, StudyBookmarkFolderRecord, StudyBookmarkRecord, SyncApplyOutcome,
     SyncLibraryManifestRow, SyncManifestRow, SyncPresentation, TextTranslation, TrashedLibrary,
-    TrashedPresentation, UiUsageControl, UiUsageCount, ANNOUNCE_STALE, BOOKMARK_NOT_FOUND,
-    FOLDER_NAME_TAKEN, FOLDER_NOT_FOUND, FOLDER_ORDER_STALE, PRUNE_HORIZON, SERMON_CONFLICT,
-    SERMON_NOT_FOUND,
+    TrashedPresentation, UiUsageControl, UiUsageCount, UnreadableSetting, ANNOUNCE_STALE,
+    BOOKMARK_NOT_FOUND, FOLDER_NAME_TAKEN, FOLDER_NOT_FOUND, FOLDER_ORDER_STALE, PRUNE_HORIZON,
+    SERMON_CONFLICT, SERMON_NOT_FOUND,
 };

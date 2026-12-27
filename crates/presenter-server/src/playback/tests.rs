@@ -15,9 +15,10 @@ use super::manifest::{
 };
 use super::sync::{sync_folder, SyncReport};
 use super::{
-    budget_gib, retry_backoff, should_log_failure, should_prune_unreferenced, should_sync, Budget,
-    SyncTrigger,
+    retry_backoff, should_log_failure, should_prune_unreferenced, should_sync, Budget,
+    PlaybackConfig, SyncTrigger,
 };
+use crate::config::Env;
 use crate::drive::{DriveClient, DriveError, RemoteFile};
 
 const FOLDER_ID: &str = "1SynthRootFolderZZZZZZZZZZZZZZZZ9";
@@ -651,11 +652,15 @@ fn the_retry_backoff_doubles_up_to_six_hours() {
 
 #[test]
 fn the_budget_comes_from_whole_gib() {
-    assert_eq!(budget_gib(None), 20);
-    assert_eq!(budget_gib(Some("5")), 5);
-    assert_eq!(budget_gib(Some(" 100 ")), 100);
-    assert_eq!(budget_gib(Some("0")), 20);
-    assert_eq!(budget_gib(Some("lots")), 20);
+    let gib = |value| {
+        let env = Env::of(&[("PRESENTER_PLAYBACK_MAX_GB", value)]);
+        PlaybackConfig::read(&env).budget_gib
+    };
+    assert_eq!(gib(""), 20);
+    assert_eq!(gib("5"), 5);
+    assert_eq!(gib(" 100 "), 100);
+    assert_eq!(gib("0"), 20);
+    assert_eq!(gib("lots"), 20);
     let budget = Budget {
         limit: 10,
         used: 12,

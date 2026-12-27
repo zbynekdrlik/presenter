@@ -15,6 +15,7 @@ All environment variables and feature flags for Presenter.
 | `PRESENTER_SYNC_PEER_URL`   | unset                       | Base URL of the peer Presenter instance for two-way song sync (#555). Set per env in the deploy units over Tailscale: SNV → `http://100.101.72.101` (PP), PP → `http://100.122.204.47` (SNV). Unset → sync disabled (dev + E2E). |
 | `PRESENTER_STREAM_ASSETS_DIR` | unset                     | Override for the stream-graphics asset directory (#708). Unset → the `stream-assets/` sibling of the `PRESENTER_DB_URL` sqlite file (i.e. `$DEPLOY_DIR/stream-assets`), else `./stream-assets` (cwd). The server creates it at startup. |
 | `PRESENTER_STARTUP_MODE`      | `normal`                    | `normal` (default) boots every integration + background task. `validate` (#771) is the deploy "Validate database schema" probe mode: run migrations, open the DB, and serve `/healthz` on `PRESENTER_PORT`, but start NO integration — no NDI source restore, Companion websocket, OSC listener, AbleSet/Resolume pollers, song-sync loop, Android stage launcher, or background tickers — and `/healthz` returns the cold AI placeholder without probing the AI backend. Lets the probe run against a COPY of the live DB while the real service is running, without colliding on the fixed Companion port (18175) or duplicating the NDI pipeline. Case-insensitive; any unrecognised value → `normal` (with a WARN). On a migration/DB failure the binary prints a `SCHEMA-VALIDATION-FAILED:` marker so the deploy step distinguishes a broken migration from another startup failure. |
+| `PRESENTER_SKIP_MOCK_INTEGRATIONS` | unset | Set to anything, a test build leaves out its mock integrations, whose fixed ports another server on the same machine may hold. |
 
 ### AI Assistant
 
@@ -26,6 +27,7 @@ All environment variables and feature flags for Presenter.
 | `PRESENTER_AI_CONTEXT_BUDGET_BYTES`   | `300000`                        | Conservative byte-size ceiling on the request-side conversation, enforced on every agent-loop iteration (#665). Invalid/zero falls back to default. |
 | `PRESENTER_AI_MAX_TOKENS`             | `8192`                          | Cap on the PROVIDER's own reply size, sent as `max_tokens` on every chat completion request (#665). Invalid/zero falls back to default.             |
 | `PRESENTER_AI_IDLE_CLEAR_MINUTES`     | `30`                            | Idle window after which a browser's AI conversation is auto-cleared on its next `/ai/chat` call (#665; per conversation since #1076). Invalid/zero falls back to default.          |
+| `PRESENTER_AI_TURN_BUDGET_SECS`       | `90`                            | How long one answer of the AI chat may take in all, its tool calls included. Below the 120 s limit of one call, so the chat ends with a sentence and not with a broken connection. |
 | `PRESENTER_SITE`                      | unset                           | The name the AI cost overview (`GET /ai/spend`, #1137) shows for this server: `SNV`, `PP`, or `DEV`, which tells only the month's sum of its own key. Written to `ai.env` by the deploy. |
 | `PRESENTER_AI_SPEND_DEV_URL`          | unset                           | The development server the overview asks for its sum. Unset = no line for the development. |
 
@@ -265,6 +267,10 @@ env vars; the transcription ships OFF.
 | `PRESENTER_STUDY_TTS_MONTHLY_CHARS` | `1000000` | #1051: characters synthesised per calendar month at most (≈ 20 h of speech); past it the page shows the Slovak limit message, cached chapters still play. |
 | `PRESENTER_STUDY_TTS_DIR` / `PRESENTER_STUDY_TTS_CACHE_MB` | `study-audio` next to the sqlite file / unset | #1051: the chapter recordings (`<sha256>.mp3` + `.json`, `usage.json`), kept for good (paid once); a set size is an opt-in LRU cap, each eviction a WARN. Before any synthesis the site asks its `PRESENTER_SYNC_PEER_URL` for the same recording. |
 | `PRESENTER_STUDY_TTS_URL` | `https://tts-rt.soniox.com` | #1051: the Soniox TTS base (tests: a fake). |
+| `PRESENTER_STUDY_TTS_ANSWER_WITHIN_MS` | `20000` | #1051: how long a tap on play waits for a piece of a chapter; after that the page is told that it is being prepared and asks again, the synthesis goes on. |
+| `PRESENTER_STUDY_PLACES_AI` | unset | `on` = this site makes the study's stories of places, people and things (one paid AI call each, stored for good). Written by deploy-site.yml. |
+| `PRESENTER_STUDY_PLACES_DAILY_MAX` | `40` | Stories, translated captions and answered questions started per day at most, together. |
+| `PRESENTER_STUDY_PLACES_WIKIDATA_URL` / `PRESENTER_STUDY_PLACES_COMMONS_URL` / `PRESENTER_STUDY_PLACES_OEMBED_URL` | Wikidata / Wikimedia Commons / YouTube | Where a story's facts, pictures and videos are looked up (tests: a fake). |
 | `PRESENTER_LISTEN_SONIOX_MODEL` | `stt-rt-v6` | The real-time model id (`stt-rt-v5` is removed 2026-12-15, so a rename is a variable edit + redeploy). |
 | `PRESENTER_LISTEN_SONIOX_URL` | `wss://stt-rt.soniox.com/transcribe-websocket` | The WebSocket endpoint; `ws://` allowed. Tests point it at a mock; the E2E harness defaults it to the dead loopback `ws://127.0.0.1:9` with no key. |
 | `PRESENTER_LISTEN_SONIOX_ENDPOINT_DELAY_MS` | unset | Unset → endpoint detection OFF (the measured config). Any whole number, `0` included, turns it ON (`enable_endpoint_detection: true`) with `max_endpoint_delay_ms` clamped to 500–3000. Not a whole number → WARN, stays off. |
@@ -332,6 +338,19 @@ override, daily meter or the operators' AI-tips switches (#1043).
 | -------------- | ------- | ------- |
 | `DANTE_SUBNET` | unset   | The site's Dante VLAN subnet as CIDR (dstack `docs/two-networks.md` §4, the same name in every project). An NDI sender address inside it is never dialled; presenter looks up the sender's LAN address instead. SNV and dev `10.77.7.0/24` (deploy-site drop-in `dante-subnet.conf`, dev unit); PP unset. A malformed value is logged as a WARN and ignored. |
 
+### NDI video away from the church (#502)
+
+| Variable | Default | Purpose |
+| -------- | ------- | ------- |
+| `PRESENTER_TURN_KEY_ID` / `PRESENTER_TURN_KEY_API_TOKEN` | unset | The Cloudflare Realtime TURN key. Both set = a viewer outside the church's network gets the video through the relay; one missing = no relay. |
+
+### OSC from Ableton
+
+| Variable | Default | Purpose |
+| -------- | ------- | ------- |
+| `PRESENTER_OSC_LISTEN_PORT` | the stored setting, first `39051` | The port the server listens on. A set value is stored at every start, over the one in the settings. |
+| `PRESENTER_OSC_HOST_PORT` | unset | Only shown in the OSC status: the port the sender uses when something stands between the two. |
+
 ### Companion Integration
 
 | Variable                      | Default | Description                      |
@@ -352,12 +371,16 @@ deliberately, so a runtime enable on dev is reset by the next service restart).
 | Variable                          | Default | Description                    |
 | --------------------------------- | ------- | ------------------------------ |
 | `PRESENTER_HEARTBEAT_INTERVAL_MS` | `1500`  | Stage heartbeat frequency (ms) |
+| `PRESENTER_HEARTBEAT_GRACE_MS` | `4500` | A stage display silent for this long is shown as late (ms) |
+| `PRESENTER_HEARTBEAT_DISCONNECT_MS` | `12000` | A stage display silent for this long counts as disconnected (ms) |
 
 ### Android Stage Launchers
 
 | Variable                    | Default      | Description            |
 | --------------------------- | ------------ | ---------------------- |
 | `PRESENTER_ANDROID_ADB_BIN` | `adb` (PATH) | Custom adb binary path |
+| `PRESENTER_ANDROID_STAGE_URL` | unset | The address the site's stage TVs open. Unset or not an `http(s)` address = the launcher opens nothing |
+| `PRESENTER_ANDROID_STAGE_APK` | `/opt/presenter/presenter-stage.apk` | The stage app installed on a TV that lacks it |
 
 ### Data & Backup
 

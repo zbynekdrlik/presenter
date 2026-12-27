@@ -19,7 +19,6 @@
 //! socket task (never in validate mode); see [`supervise`].
 
 use std::collections::{hash_map::Entry, HashMap};
-use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -30,11 +29,13 @@ use presenter_core::listen::recorder::RECORDING_RETENTION_DAYS;
 use tokio::sync::broadcast::error::{RecvError, TryRecvError};
 use tokio::sync::{broadcast, oneshot, watch};
 use tokio::task::JoinHandle;
-use tokio::time::{interval_at, Instant, Interval, MissedTickBehavior};
 use tracing::{info, warn};
 
 use super::recording_file::{prune_recordings, PruneReport, RecordError, RecordingFile};
 use super::{should_log_event, ListenService, MicFrame};
+use crate::config::{Env, Shared};
+use crate::jobs::ticker_after;
+use crate::state::stream_assets::dir_next_to_db;
 
 /// The target of every recorder log line.
 pub(crate) const RECORDER_TARGET: &str = "presenter::listen::recorder";
@@ -56,8 +57,8 @@ const RESTART_CAP_MINUTES: i64 = 60;
 /// How long a production start waits before its first retention pass. A box that
 /// boots with a wrong clock (RTC lost, NTP not yet synced) can read a date more
 /// than 30 days ahead, and a pass at that moment would delete every recording;
-/// ten minutes gives NTP time to set the clock first. Tests start at once (the
-/// `cfg(test)` default of [`RecorderEnv::first_pass_delay`] is zero).
+/// ten minutes gives NTP time to set the clock first. Tests start at once
+/// (`ServerConfig::for_tests`).
 pub(crate) const FIRST_PASS_DELAY: Duration = Duration::from_secs(10 * 60);
 
 /// The server's local wall time (tests inject a settable one).
@@ -73,13 +74,13 @@ pub(crate) struct RecorderEnv {
 }
 
 impl RecorderEnv {
-    /// The folder from the environment and the local clock. A unit test's
-    /// default folder is a temp dir, never `./recordings` inside the crate.
-    pub(crate) fn from_env() -> Self {
+    pub(crate) fn read(env: &Env, shared: &Shared) -> Self {
         Self {
-            root: default_root(),
+            root: env
+                .path(RECORDINGS_DIR_ENV)
+                .unwrap_or_else(|| dir_next_to_db(&shared.database_url, RECORDINGS_DIR_NAME)),
             clock: Arc::new(|| chrono::Local::now().naive_local()),
-            first_pass_delay: default_first_pass_delay(),
+            first_pass_delay: FIRST_PASS_DELAY,
         }
     }
 
@@ -87,50 +88,6 @@ impl RecorderEnv {
     pub(crate) fn now(&self) -> NaiveDateTime {
         (*self.clock)()
     }
-}
-
-#[cfg(not(test))]
-fn default_root() -> PathBuf {
-    recordings_root(
-        std::env::var_os(RECORDINGS_DIR_ENV),
-        &std::env::var("PRESENTER_DB_URL").unwrap_or_default(),
-    )
-}
-
-/// A unit test that never sets its own folder (`set_recorder_env`) still never
-/// writes into the crate.
-#[cfg(test)]
-fn default_root() -> PathBuf {
-    std::env::temp_dir().join("presenter-unit-test-recordings")
-}
-
-/// Production waits [`FIRST_PASS_DELAY`] before the first retention pass.
-#[cfg(not(test))]
-fn default_first_pass_delay() -> Duration {
-    FIRST_PASS_DELAY
-}
-
-/// A unit test that starts a service wants its retention pass at once.
-#[cfg(test)]
-fn default_first_pass_delay() -> Duration {
-    Duration::ZERO
-}
-
-/// The recordings folder: `explicit` (`PRESENTER_LISTEN_RECORDINGS_DIR`) when
-/// set, else `recordings` next to the sqlite file of `db_url`.
-pub(crate) fn recordings_root(explicit: Option<OsString>, db_url: &str) -> PathBuf {
-    match explicit.filter(|dir| !dir.is_empty()) {
-        Some(dir) => PathBuf::from(dir),
-        None => crate::state::stream_assets::dir_next_to_db(db_url, RECORDINGS_DIR_NAME),
-    }
-}
-
-/// The supervisor's tick: the first one `first_pass_delay` from now, then every
-/// [`RECONCILE_EVERY`].
-fn retention_tick(first_pass_delay: Duration) -> Interval {
-    let mut tick = interval_at(Instant::now() + first_pass_delay, RECONCILE_EVERY);
-    tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
-    tick
 }
 
 /// The wall-time length of `frames` frames.
@@ -332,9 +289,8 @@ pub(super) async fn supervise(service: ListenService) {
     let mut toggle = service.recorder_receiver();
     let mut writers = Writers::default();
     let mut pruned_on: Option<NaiveDate> = None;
-    let mut retention = retention_tick(service.recorder_env().first_pass_delay);
-    let mut reconcile = interval_at(Instant::now() + RECONCILE_EVERY, RECONCILE_EVERY);
-    reconcile.set_missed_tick_behavior(MissedTickBehavior::Delay);
+    let mut retention = ticker_after(service.recorder_env().first_pass_delay, RECONCILE_EVERY);
+    let mut reconcile = ticker_after(RECONCILE_EVERY, RECONCILE_EVERY);
     loop {
         let env = service.recorder_env();
         let day = recording_day(&service, &mut toggle, env.now().date());

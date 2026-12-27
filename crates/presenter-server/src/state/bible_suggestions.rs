@@ -11,6 +11,7 @@
 //! passage shown on the wall is marked, never repeated. Every detection is
 //! one INFO line on `presenter::listen::suggest` (mic, heard text, label).
 
+use crate::jobs::ticker;
 use std::time::{Duration, Instant};
 
 use presenter_api::bible::wall::ShownVerse;
@@ -21,7 +22,6 @@ use presenter_core::listen::detect::{Detection, Detector, HeardSentence, Structu
 use presenter_core::listen::ws::{ListenWsMessage, TranscriptSentence};
 use presenter_core::LiveEvent;
 use tokio::sync::broadcast::error::RecvError;
-use tokio::time::{interval, MissedTickBehavior};
 
 use super::bible_shown::verse_on_wall;
 use super::AppState;
@@ -301,8 +301,7 @@ impl AppState {
         let hub = self.listen_transcripts();
         let mut detector = Detector::new();
         let mut cache = StructureCache::default();
-        let mut ticker = interval(EXPIRY_TICK);
-        ticker.set_missed_tick_behavior(MissedTickBehavior::Delay);
+        let mut ticker = ticker(EXPIRY_TICK);
         loop {
             let (_snapshot, mut rx) = hub.subscribe();
             loop {

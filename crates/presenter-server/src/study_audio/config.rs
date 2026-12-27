@@ -16,9 +16,15 @@
 //! - `PRESENTER_SYNC_PEER_URL`: the other site (the song sync's), asked for a
 //!   recording before any synthesis.
 //! - `PRESENTER_STUDY_TTS_URL`: the API base (default Soniox; tests a fake).
+//! - `PRESENTER_STUDY_TTS_ANSWER_WITHIN_MS`: a shorter wait before a
+//!   "preparing" answer (the browser tests exercise the page's asking again).
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+use std::time::Duration;
+
+use crate::config::{ApiKey, Env, Shared};
+use crate::state::stream_assets::dir_next_to_db;
 
 pub(crate) const DEFAULT_API_URL: &str = "https://tts-rt.soniox.com";
 pub(crate) const DEFAULT_MODEL: &str = "tts-rt-v2";
@@ -26,18 +32,10 @@ pub(crate) const DEFAULT_MONTHLY_CHARS: u64 = 1_000_000;
 /// No size cap: every paid recording is kept.
 const DEFAULT_CACHE_MB: u64 = 0;
 const DEFAULT_VOICES: &str = "sk:Adrian;en:Adrian;cs:Adrian";
+/// How long an ask waits for a synthesis before it answers "preparing".
+pub(crate) const ANSWER_WITHIN: Duration = Duration::from_secs(20);
 /// What the page says while no key is set.
 pub(crate) const NOT_CONFIGURED: &str = "Čítanie nahlas nie je nastavené";
-
-/// The Soniox key; its `Debug` never prints it.
-#[derive(Clone, PartialEq, Eq)]
-pub(crate) struct ApiKey(pub(crate) String);
-
-impl std::fmt::Debug for ApiKey {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("ApiKey(..)")
-    }
-}
 
 /// A language the translations use (`sk`), if Soniox is asked in it.
 pub(crate) fn is_language(language: &str) -> bool {
@@ -74,7 +72,6 @@ pub(crate) fn parse_voices(raw: &str) -> (BTreeMap<String, Vec<String>>, Vec<Str
     (voices, skipped)
 }
 
-/// The settings, from a lookup (the process env, or a test map).
 #[derive(Debug, Clone)]
 pub(crate) struct StudyAudioConfig {
     pub(crate) key: Option<ApiKey>,
@@ -86,23 +83,13 @@ pub(crate) struct StudyAudioConfig {
     pub(crate) api_url: String,
     /// The sync peer's base URL (`PRESENTER_SYNC_PEER_URL`).
     pub(crate) peer_url: Option<String>,
+    pub(crate) answer_within: Duration,
 }
 
 impl StudyAudioConfig {
-    pub(crate) fn from_lookup(get: impl Fn(&str) -> Option<String>, db_url: &str) -> Self {
-        let value = |name: &str| {
-            get(name)
-                .map(|v| v.trim().to_string())
-                .filter(|v| !v.is_empty())
-        };
-        let number = |name: &str, default: u64| {
-            value(name)
-                .and_then(|raw| raw.parse::<u64>().ok())
-                .unwrap_or(default)
-        };
-        let raw_voices =
-            value("PRESENTER_STUDY_TTS_VOICES").unwrap_or_else(|| DEFAULT_VOICES.to_string());
-        let (voices, skipped) = parse_voices(&raw_voices);
+    pub(crate) fn read(env: &Env, shared: &Shared) -> Self {
+        let (voices, skipped) =
+            parse_voices(&env.text_or("PRESENTER_STUDY_TTS_VOICES", DEFAULT_VOICES));
         if !skipped.is_empty() {
             tracing::warn!(
                 target: "presenter::study::audio",
@@ -111,27 +98,28 @@ impl StudyAudioConfig {
             );
         }
         Self {
-            key: value("PRESENTER_LISTEN_SONIOX_API_KEY").map(ApiKey),
-            model: value("PRESENTER_STUDY_TTS_MODEL").unwrap_or_else(|| DEFAULT_MODEL.to_string()),
+            key: shared.soniox_key.clone(),
+            model: env.text_or("PRESENTER_STUDY_TTS_MODEL", DEFAULT_MODEL),
             voices,
-            monthly_chars: number("PRESENTER_STUDY_TTS_MONTHLY_CHARS", DEFAULT_MONTHLY_CHARS),
-            cache_bytes: number("PRESENTER_STUDY_TTS_CACHE_MB", DEFAULT_CACHE_MB)
+            monthly_chars: env
+                .parsed("PRESENTER_STUDY_TTS_MONTHLY_CHARS")
+                .unwrap_or(DEFAULT_MONTHLY_CHARS),
+            cache_bytes: env
+                .parsed("PRESENTER_STUDY_TTS_CACHE_MB")
+                .unwrap_or(DEFAULT_CACHE_MB)
                 .saturating_mul(1024 * 1024),
-            dir: value("PRESENTER_STUDY_TTS_DIR").map_or_else(
-                || crate::state::stream_assets::dir_next_to_db(db_url, "study-audio"),
-                PathBuf::from,
-            ),
-            api_url: value("PRESENTER_STUDY_TTS_URL")
-                .unwrap_or_else(|| DEFAULT_API_URL.to_string())
+            dir: env
+                .path("PRESENTER_STUDY_TTS_DIR")
+                .unwrap_or_else(|| dir_next_to_db(&shared.database_url, "study-audio")),
+            api_url: env
+                .text_or("PRESENTER_STUDY_TTS_URL", DEFAULT_API_URL)
                 .trim_end_matches('/')
                 .to_string(),
-            peer_url: value("PRESENTER_SYNC_PEER_URL"),
+            peer_url: shared.sync_peer_url.clone(),
+            answer_within: env
+                .millis("PRESENTER_STUDY_TTS_ANSWER_WITHIN_MS")
+                .unwrap_or(ANSWER_WITHIN),
         }
-    }
-
-    pub(crate) fn from_env() -> Self {
-        let db_url = std::env::var("PRESENTER_DB_URL").unwrap_or_default();
-        Self::from_lookup(|name| std::env::var(name).ok(), &db_url)
     }
 }
 
@@ -139,10 +127,9 @@ impl StudyAudioConfig {
 mod tests {
     use super::*;
 
-    #[test]
-    fn a_key_debug_print_hides_the_key() {
-        let printed = format!("{:?}", ApiKey("SECRETKEY".to_string()));
-        assert!(!printed.contains("SECRETKEY"));
+    fn read(variables: &[(&str, &str)]) -> StudyAudioConfig {
+        let env = Env::of(variables);
+        StudyAudioConfig::read(&env, &Shared::read(&env))
     }
 
     #[test]
@@ -163,8 +150,8 @@ mod tests {
 
     #[test]
     fn defaults_cover_the_installed_languages() {
-        let config =
-            StudyAudioConfig::from_lookup(|_| None, "sqlite:///opt/presenter/presenter.db");
+        let database = "sqlite:///opt/presenter/presenter.db";
+        let config = read(&[("PRESENTER_DB_URL", database)]);
         assert_eq!(config.key, None);
         assert_eq!(config.model, "tts-rt-v2");
         assert_eq!(config.monthly_chars, 1_000_000);
@@ -172,6 +159,7 @@ mod tests {
         assert_eq!(config.peer_url, None);
         assert_eq!(config.dir, PathBuf::from("/opt/presenter/study-audio"));
         assert_eq!(config.api_url, DEFAULT_API_URL);
+        assert_eq!(config.answer_within, Duration::from_secs(20));
         for language in ["sk", "en", "cs"] {
             assert_eq!(
                 config.voices.get(language).unwrap(),
@@ -182,23 +170,17 @@ mod tests {
 
     #[test]
     fn the_env_overrides_every_default() {
-        let env = |name: &str| {
-            Some(
-                match name {
-                    "PRESENTER_LISTEN_SONIOX_API_KEY" => " key-1 ",
-                    "PRESENTER_STUDY_TTS_MODEL" => "tts-rt-v3",
-                    "PRESENTER_STUDY_TTS_MONTHLY_CHARS" => "500",
-                    "PRESENTER_STUDY_TTS_CACHE_MB" => "3",
-                    "PRESENTER_STUDY_TTS_DIR" => "/tmp/tts",
-                    "PRESENTER_STUDY_TTS_URL" => "http://127.0.0.1:5/",
-                    "PRESENTER_STUDY_TTS_VOICES" => "sk:Iris",
-                    "PRESENTER_SYNC_PEER_URL" => "http://pp.lan/",
-                    _ => return None,
-                }
-                .to_string(),
-            )
-        };
-        let config = StudyAudioConfig::from_lookup(env, "");
+        let config = read(&[
+            ("PRESENTER_LISTEN_SONIOX_API_KEY", " key-1 "),
+            ("PRESENTER_STUDY_TTS_MODEL", "tts-rt-v3"),
+            ("PRESENTER_STUDY_TTS_MONTHLY_CHARS", "500"),
+            ("PRESENTER_STUDY_TTS_CACHE_MB", "3"),
+            ("PRESENTER_STUDY_TTS_DIR", "/tmp/tts"),
+            ("PRESENTER_STUDY_TTS_URL", "http://127.0.0.1:5/"),
+            ("PRESENTER_STUDY_TTS_VOICES", "sk:Iris"),
+            ("PRESENTER_STUDY_TTS_ANSWER_WITHIN_MS", "0"),
+            ("PRESENTER_SYNC_PEER_URL", "http://pp.lan/"),
+        ]);
         assert_eq!(config.key, Some(ApiKey("key-1".to_string())));
         assert_eq!(config.model, "tts-rt-v3");
         assert_eq!(config.monthly_chars, 500);
@@ -206,13 +188,12 @@ mod tests {
         assert_eq!(config.dir, PathBuf::from("/tmp/tts"));
         assert_eq!(config.api_url, "http://127.0.0.1:5");
         assert_eq!(config.voices.len(), 1);
-        assert_eq!(config.peer_url.as_deref(), Some("http://pp.lan/"));
+        assert_eq!(config.answer_within, Duration::ZERO);
+        assert_eq!(config.peer_url.as_deref(), Some("http://pp.lan"));
     }
 
     #[test]
     fn an_empty_key_is_no_key() {
-        let env =
-            |name: &str| (name == "PRESENTER_LISTEN_SONIOX_API_KEY").then(|| "  ".to_string());
-        assert_eq!(StudyAudioConfig::from_lookup(env, "").key, None);
+        assert_eq!(read(&[("PRESENTER_LISTEN_SONIOX_API_KEY", "  ")]).key, None);
     }
 }

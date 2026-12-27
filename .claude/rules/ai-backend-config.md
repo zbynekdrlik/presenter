@@ -1,7 +1,7 @@
 ---
 paths:
   - "crates/presenter-server/src/router/ai.rs"
-  - "crates/presenter-server/src/router/ai_env.rs"
+  - "crates/presenter-server/src/ai/config.rs"
   - "crates/presenter-server/src/ai/mod.rs"
   - "crates/presenter-server/src/ai/client.rs"
   - "crates/presenter-server/src/ai/spend.rs"
@@ -36,23 +36,18 @@ classification and no `requiresClaudeAuth`.
 - **`PRESENTER_AI_{API_URL,API_KEY,MODEL}` WIN over the persisted DB `ai-settings`
   row — but ONLY on the EFFECTIVE call/status path.** The override is applied in
   `resolve_effective_settings` (`router/ai.rs`) via
-  `router::ai_env::apply_env_overrides`, NEVER in `get_settings_internal`. The
+  `AiConfig::put_over` (`ai/config.rs`), NEVER in `get_settings_internal`. The
   persist/display path (`get_settings`/`update_settings`) stays RAW so env never
   leaks into a saved or displayed DB row — leaking it would let the next ordinary
   "open Settings → Save" rewrite the stored `apiUrl` to the env value (the
   #679/#683 data-loss class). The root cause the precedence fixes:
   `get_settings_internal` reads the DB row first and only falls back to the
-  env-aware `AiSettings::default()` when NO row exists, and every prod DB
+  env-aware `AiConfig::settings()` when NO row exists, and every prod DB
   (SNV/PP/dev) still holds a pre-migration row pinning `apiUrl` to the old
   bundled proxy (`http://127.0.0.1:18787/v1`), so env was ignored.
 
-- **Precedence helpers are PARAMETERIZED on the override values, not reading env
-  themselves** (`apply_settings_overrides(settings, url, key, model)`), so they
-  are unit-testable WITHOUT mutating process-global env — a mutated env var races
-  every other test in this binary reading the same key (same rationale as
-  `parse_idle_clear_minutes`). `apply_env_overrides` is the thin env-reading
-  production wrapper. An empty env value (`…=`) maps to `None` (no override), so a
-  deploy that clears the key does not send an empty key.
+- An empty env value (`…=`) is no override, so a deploy that clears the key does
+  not send an empty key.
 
 - **Deploy writes `/etc/presenter/ai.env` (0600 root-only), never the committed
   unit.** All three deploy workflows (`deploy.yml` SNV, `pipeline.yml` dev,
