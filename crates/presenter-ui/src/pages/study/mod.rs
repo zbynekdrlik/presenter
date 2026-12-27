@@ -61,6 +61,8 @@ mod verses_by_book;
 mod video_player;
 mod word_sheet;
 
+use presenter_api::study::reading::Chapter as ChapterText;
+use presenter_api::study::{bookmarks as bookmarks_api, words};
 use std::collections::HashMap;
 
 use gloo_timers::callback::Timeout;
@@ -71,7 +73,7 @@ use presenter_core::BibleTranslation;
 
 use crate::api::bible::{self as bible_api, BibleSearchHit};
 use crate::api::sermons::{is_not_found, SermonItem, SermonPassage};
-use crate::api::study::{load_chapter, BookCount, ChapterCache, ChapterText};
+use crate::api::study::{load_chapter, ChapterCache};
 use crate::state::bible_console::versification;
 use crate::state::session;
 use crate::state::study::search_marker;
@@ -181,7 +183,7 @@ enum Undo {
     Bookmark {
         /// The folder it came from (#952; `None` = the default one).
         folder: Option<i64>,
-        bookmark: Box<crate::api::bookmarks::Bookmark>,
+        bookmark: Box<bookmarks_api::Bookmark>,
         index: usize,
     },
     /// The reader's own text of a place, before "Pôvodný" (#1110).
@@ -246,7 +248,7 @@ struct Study {
     occurrences: RwSignal<Occurrences>,
     /// `perBook` of the last number answered: the scope chips outlive a change
     /// of scope and a failed read.
-    book_counts: RwSignal<Option<(String, Vec<BookCount>)>>,
+    book_counts: RwSignal<Option<(String, Vec<words::BookCount>)>>,
     /// What a walk through the history leaves for its `popstate`.
     after_pop: StoredValue<Option<nav::AfterPop>>,
     /// The passage being added: a double tap adds it once.
@@ -262,7 +264,7 @@ struct Study {
     bookmarks: RwSignal<BookmarkList>,
     /// The reader's own bookmark folders (#952), as last read; `None` until
     /// they answered.
-    bookmark_folders: RwSignal<Option<crate::api::bookmarks::FolderList>>,
+    bookmark_folders: RwSignal<Option<bookmarks_api::Folders>>,
     /// Their reads: only the newest lands (#952).
     folder_reads: RwSignal<bookmark_folders::FolderReads>,
     /// Their writes, one at a time, outliving the sheet (#951).
@@ -395,9 +397,9 @@ fn run_undo(s: Study) {
 fn study_error(err: &crate::api::ApiError) -> String {
     use crate::api::ApiError;
     match err {
-        ApiError::Status(_, detail) => failure_text(detail),
         // The server's own sentence (the daily cap, AI off); a 5xx is a fault.
         ApiError::Refused(400..=499, reason) if !reason.trim().is_empty() => reason.clone(),
+        ApiError::Status(_, detail) | ApiError::Refused(_, detail) => failure_text(detail),
         _ => failure_text(""),
     }
 }

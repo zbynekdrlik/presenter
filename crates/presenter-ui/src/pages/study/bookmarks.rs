@@ -13,6 +13,7 @@
 //! used, and the default one after 4 hours without the bookmarks
 //! ([`sheet_to_open`]). Every write goes through `bookmark_writes.rs`.
 
+use presenter_api::study::bookmarks::{Bookmark, BookmarkPlace, InFolder, ListBookmarks};
 use std::collections::HashSet;
 
 use leptos::prelude::*;
@@ -26,8 +27,8 @@ use super::bookmark_writes::{self as writes, with_unsent};
 use super::place_text::{shown_text, EditHint};
 use super::scroll::{self, ScrollPlan};
 use super::sheet::Sheet;
-use super::{nav, reader, sermon_error, Chapter, Study};
-use crate::api::bookmarks::{self as api, Bookmark, BookmarkPlace};
+use super::{nav, reader, study_error, Chapter, Study};
+use crate::api::call::call;
 use crate::state::session;
 use crate::state::study::{StudyRoute, StudySheet, StudyView};
 use crate::state::study_bookmarks::{
@@ -73,7 +74,7 @@ pub(super) fn load(s: Study, folder: Option<i64>) {
     leptos::task::spawn_local(async move {
         loop {
             let edits = s.bookmark_edits.try_get_untracked();
-            let answer = api::list(folder).await;
+            let answer = call(ListBookmarks, (), InFolder { folder }).await;
             let shown = s.route.try_with_untracked(|route| route.sheet);
             if shown != Some(Some(StudySheet::Bookmarks(folder))) {
                 return;
@@ -86,7 +87,7 @@ pub(super) fn load(s: Study, folder: Option<i64>) {
                     with_unsent(s, &mut rows);
                     BookmarkList::Ready(rows)
                 }
-                Err(err) => BookmarkList::Failed(sermon_error(&err)),
+                Err(err) => BookmarkList::Failed(study_error(&err)),
             });
             return;
         }
@@ -173,7 +174,7 @@ fn add_here(ui: ListUi, shown: Option<(ReadingPlace, String)>, adding: RwSignal<
         book_code: place.book,
         chapter: place.chapter,
         verse: place.verses.0,
-        verse_end: place.verses.1,
+        verse_end: Some(place.verses.1),
         edited: None,
     };
     writes::create(s, ui.folder, (place, name), folder_name, adding);

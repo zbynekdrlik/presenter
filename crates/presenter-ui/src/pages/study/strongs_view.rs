@@ -4,15 +4,17 @@
 //! scroll included, without asking again.
 
 use leptos::prelude::*;
+use presenter_api::study::words::{self, Occurrence, OccurrencesAsk, ReadOccurrences};
 
 use super::scroll::{self, ScrollPlan};
 use super::word_sheet::Lexicon;
 use super::{nav, study_error, Study};
-use crate::api::study::{load_occurrences, Occurrence, OccurrencePage};
+use crate::api::call::call;
+use crate::api::ApiError;
 use crate::state::study::StudyRoute;
 use crate::state::study::StudyView;
 use crate::state::study_word::{
-    marked_segments, occurrences_key, scope_chips, ScopeChip, STRONGS_TRANSLATION,
+    marked_segments, occurrences_key, scope_chips, ScopeChip, OCCURRENCES_PAGE, STRONGS_TRANSLATION,
 };
 
 /// The "Ďalšie" button's state.
@@ -60,10 +62,23 @@ pub(super) fn settled(s: Study) -> bool {
     })
 }
 
+async fn read_page(
+    number: &str,
+    scope: &str,
+    offset: usize,
+) -> Result<words::Occurrences, ApiError> {
+    let ask = OccurrencesAsk {
+        scope: Some(scope.to_string()),
+        offset: u32::try_from(offset).unwrap_or(u32::MAX),
+        limit: Some(OCCURRENCES_PAGE),
+    };
+    call(ReadOccurrences, number.to_string(), ask).await
+}
+
 fn fetch_first(s: Study, number: String, scope: String) {
     let key = occurrences_key(&number, &scope);
     leptos::task::spawn_local(async move {
-        let answer = load_occurrences(&number, &scope, 0).await;
+        let answer = read_page(&number, &scope, 0).await;
         // A scope left behind has no place to land.
         if untrack(|| route_key(s)).as_ref() != Some(&key) {
             return;
@@ -107,7 +122,7 @@ pub(super) fn install(s: Study) {
 }
 
 /// A page lands only on the list that asked for it, right after what it holds.
-fn land_page(s: Study, key: &str, offset: usize, answer: Result<OccurrencePage, String>) {
+fn land_page(s: Study, key: &str, offset: usize, answer: Result<words::Occurrences, String>) {
     s.occurrences.update(|held| {
         let Occurrences::Ready {
             key: shown,
@@ -155,7 +170,7 @@ fn load_more(s: Study) {
         return;
     };
     leptos::task::spawn_local(async move {
-        let answer = load_occurrences(&number, &scope, offset)
+        let answer = read_page(&number, &scope, offset)
             .await
             .map_err(|err| study_error(&err));
         land_page(s, &key, offset, answer);

@@ -1,5 +1,6 @@
 [workspace]
 members = [
+    "crates/presenter-api",
     "crates/presenter-core",
     "crates/presenter-server",
     "crates/presenter-persistence",

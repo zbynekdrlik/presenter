@@ -7,6 +7,7 @@
 //! when he returns. A failed save keeps the local state and tries again on the
 //! next key, on the button or when the network returns.
 
+use presenter_core::bible::running_text::Side;
 use std::collections::{BTreeSet, HashMap};
 
 use gloo_timers::callback::Timeout;
@@ -22,7 +23,6 @@ use super::sermon_live::listen_live;
 use super::sermon_reorder::{order_moved, send_order};
 use super::sermon_secondary::SecondaryChoice;
 use super::{end_undo_toast, ensure_structure, nav, sermon_error, Study, Undo};
-use crate::api::bookmarks::Side;
 use crate::api::sermons::{
     self, is_conflict, is_not_found, is_refused_edit, SermonDetail, SermonItem,
 };

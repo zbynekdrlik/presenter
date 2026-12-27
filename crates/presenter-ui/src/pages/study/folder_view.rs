@@ -12,12 +12,13 @@
 //! `folder-view[data-folder][data-state=loading|ready|error]`.
 
 use leptos::prelude::*;
+use presenter_api::study::bookmarks::{Bookmark, InFolder, ListBookmarks};
 
 use super::audio::stop_if_stale;
 use super::bookmark_folders::{folder_by_id, load_folders};
 use super::passages::{follow_reading, ListCopy, ListenButton, PassageList, Texts};
 use super::{nav, study_error, Study};
-use crate::api::bookmarks::{self as api, Bookmark};
+use crate::api::call::call;
 use crate::api::ApiError;
 use crate::state::reading_plan::play_items;
 use crate::state::study::{StudySheet, StudyView};
@@ -57,7 +58,14 @@ impl Reads {
             return;
         };
         leptos::task::spawn_local(async move {
-            let answer = api::list(self.folder).await;
+            let answer = call(
+                ListBookmarks,
+                (),
+                InFolder {
+                    folder: self.folder,
+                },
+            )
+            .await;
             // The view may be gone (Biblia, Back) or a newer read asked.
             if self.asked.try_get_value() != Some(read) {
                 return;

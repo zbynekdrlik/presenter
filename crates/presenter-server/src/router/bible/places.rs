@@ -1,19 +1,15 @@
-//! `GET /bible/study/places/{id}` (#1048): one Bible place of the study reader,
-//! what its sheet shows. The marks themselves ride on `/bible/study/chapter`.
-//! `?translation=` numbers the verses as that translation does (#1052): the
-//! dataset numbers like the KJV.
+//! One Bible place of the study reader (#1048), what its sheet shows. The marks
+//! in the text come with the chapter. The dataset numbers its verses like the
+//! KJV; they are answered in the numbers of the translation being read (#1052).
 
-use axum::extract::{Path, Query, State};
-use axum::routing::get;
-use axum::{Json, Router};
-use presenter_core::bible::places::{
-    parse_place_verse, PlaceFact, PlacePhoto, PlaceRecord, PlaceVerse,
-};
-use serde::{Deserialize, Serialize};
+use axum::extract::State;
+use axum::Router;
+use presenter_api::study::sheets::{Place, ReadPlace};
+use presenter_core::bible::places::{parse_place_verse, PlaceRecord};
 use tracing::{debug, instrument};
 
+use super::super::contract::{Call, Serve};
 use super::super::AppError;
-use crate::state::study_places::{self, Numbering};
 use crate::state::AppState;
 
 /// What the sheet credits.
@@ -21,7 +17,7 @@ pub(crate) const SOURCE: &str = "OpenBible.info (CC BY 4.0)";
 
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
-        .route("/bible/study/places/{id}", get(place))
+        .serve(ReadPlace, place)
         .merge(story::routes())
         .merge(questions::routes())
         .merge(captions::routes())
@@ -32,84 +28,36 @@ pub(super) mod links;
 mod questions;
 pub(super) mod story;
 
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct PlaceDetailDto {
-    id: String,
-    name: String,
-    english: String,
-    kind: String,
-    facts: Vec<PlaceFact>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    lonlat: Option<[f64; 2]>,
-    /// `None` = no location at all.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    sure: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    radius: Option<u32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    today: Option<String>,
-    photos: Vec<PlacePhoto>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    wikidata: Option<String>,
-    verses: Vec<PlaceVerse>,
-    source: &'static str,
-}
-
-impl From<&PlaceRecord> for PlaceDetailDto {
-    fn from(place: &PlaceRecord) -> Self {
-        Self {
-            id: place.id.clone(),
-            name: place.name.clone(),
-            english: place.english.clone(),
-            kind: place.kind.clone(),
-            facts: place.facts.clone(),
-            lonlat: place.lonlat,
-            sure: place.lonlat.and(place.sure),
-            radius: place.radius,
-            today: place.today.clone(),
-            photos: place.photos.clone(),
-            wikidata: place.wikidata.clone(),
-            verses: place
-                .verses
-                .iter()
-                .filter_map(|raw| parse_place_verse(raw))
-                .collect(),
-            source: SOURCE,
-        }
+fn sheet(place: &PlaceRecord) -> Place {
+    let verses = place.verses.iter();
+    Place {
+        id: place.id.clone(),
+        name: place.name.clone(),
+        english: place.english.clone(),
+        kind: place.kind.clone(),
+        facts: place.facts.clone(),
+        lonlat: place.lonlat,
+        sure: place.lonlat.and(place.sure),
+        radius: place.radius,
+        today: place.today.clone(),
+        photos: place.photos.clone(),
+        wikidata: place.wikidata.clone(),
+        verses: verses.filter_map(|raw| parse_place_verse(raw)).collect(),
+        source: SOURCE.to_string(),
     }
-}
-
-#[derive(Debug, Deserialize)]
-struct PlaceQuery {
-    /// The translation being read; none = the dataset's (KJV) numbers.
-    translation: Option<String>,
 }
 
 #[instrument(skip(state))]
 async fn place(
     State(state): State<AppState>,
-    Path(id): Path<String>,
-    Query(query): Query<PlaceQuery>,
-) -> Result<Json<PlaceDetailDto>, AppError> {
-    let place = study_places::place(&id).ok_or_else(|| {
-        debug!(id = %id, "no such study place");
-        AppError::not_found("Miesto neexistuje")
-    })?;
-    let mut detail = PlaceDetailDto::from(place);
-    let numbering = match query.translation.as_deref() {
-        Some(translation) => Numbering::load(&state, translation).await?,
-        None => None,
-    };
-    if let Some(numbering) = numbering {
-        detail.verses = detail
-            .verses
-            .into_iter()
-            .map(|verse| numbering.renumber(verse))
-            .collect();
-        debug!(id = %id, translation = ?query.translation, "place verses renumbered");
+    Call { at: id, ask }: Call<ReadPlace>,
+) -> Result<Place, AppError> {
+    let mut sheet = sheet(story::place(&id)?);
+    if let Some(numbering) = story::numbering(&state, ask.translation.as_deref()).await? {
+        sheet.verses = numbering.renumber_all(sheet.verses);
+        debug!(%id, translation = ?ask.translation, "place verses renumbered");
     }
-    Ok(Json(detail))
+    Ok(sheet)
 }
 
 #[cfg(test)]

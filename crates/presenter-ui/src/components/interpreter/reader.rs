@@ -16,13 +16,13 @@
 
 use super::places::PlacesModel;
 use crate::api;
-use crate::api::study::{ChapterPlace, ChapterText};
 use crate::state::interpreter_places::{
     main_first, new_place_banner, newest_key, reader_subtitle, translation_chip, verse_at_top,
     Reading,
 };
 use leptos::html::Div;
 use leptos::prelude::*;
+use presenter_api::study::reading::{Chapter as ChapterText, ChapterPlace};
 use presenter_core::BibleTranslation;
 use wasm_bindgen::JsCast;
 

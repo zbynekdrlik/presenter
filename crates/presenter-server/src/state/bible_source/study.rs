@@ -15,63 +15,24 @@
 
 use std::collections::HashMap;
 
-use presenter_core::bible::{
-    canonical_book_by_code, canonical_book_by_number, BibleBookCanonical, BibleBookChapterSummary,
-    BookScope, CrossReference, LexiconEntry, VerseMarkup,
+use presenter_api::study::reading::{
+    Chapter, ChapterAsk, ChapterPlace, CrossReference, CrossReferences, CrossReferencesAsk, Verse,
 };
-use presenter_persistence::StrongsVerse;
+use presenter_api::study::words::{BookCount, Occurrence, Occurrences, Word};
+use presenter_core::bible::places::PlaceLanguage;
+use presenter_core::bible::{
+    self, canonical_book_by_code, canonical_book_by_number, BibleBookCanonical,
+    BibleBookChapterSummary, BookScope, VerseMarkup,
+};
 
+use super::super::study_people::{verse_marks, VerseMarks};
 use super::super::study_places::Numbering;
 use super::super::AppState;
 use crate::bible_remote::{self, STRUCTURE_TRANSLATION_CODE};
 
 /// Strong's numbers live in the KJV only.
 const STRONGS_TRANSLATION: &str = STRUCTURE_TRANSLATION_CODE;
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct ChapterPlace {
-    pub(crate) book_code: String,
-    pub(crate) chapter: u16,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct StudyVerse {
-    pub(crate) verse: u16,
-    pub(crate) text: String,
-    pub(crate) markup: Option<VerseMarkup>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct StudyChapter {
-    pub(crate) book_code: String,
-    pub(crate) book_number: u16,
-    pub(crate) book: String,
-    pub(crate) chapter: u16,
-    pub(crate) verse_count: u16,
-    pub(crate) prev: Option<ChapterPlace>,
-    pub(crate) next: Option<ChapterPlace>,
-    pub(crate) verses: Vec<StudyVerse>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct StrongsPage {
-    pub(crate) total: u64,
-    pub(crate) per_book: Vec<(String, u64)>,
-    pub(crate) items: Vec<StrongsVerse>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct StudyCrossReference {
-    pub(crate) label: String,
-    pub(crate) book_code: String,
-    pub(crate) chapter: u16,
-    pub(crate) verse: u16,
-    pub(crate) chapter_end: u16,
-    pub(crate) verse_end: u16,
-    pub(crate) votes: i32,
-    pub(crate) text: String,
-    pub(crate) fallback_translation: Option<String>,
-}
+const MAX_CROSS_REFERENCES: usize = 500;
 
 /// The chapters of one translation, by book number.
 struct Structure {
@@ -174,7 +135,7 @@ enum StartVerse {
 /// place.
 fn place_reference(
     structure: &Structure,
-    row: &CrossReference,
+    row: &bible::CrossReference,
     start_verse: StartVerse,
 ) -> Option<Placed> {
     let number = |value: i32| u16::try_from(value).ok();
@@ -218,7 +179,7 @@ fn place_reference(
 /// clamped (in the translation's numbering, so a chapter a moved boundary
 /// shifted is still the right one); with no counterpart at all it keeps the
 /// KJV's numbers, which `place_reference` keeps inside the book.
-fn renumbered(numbering: &Numbering, row: &CrossReference) -> Option<CrossReference> {
+fn renumbered(numbering: &Numbering, row: &bible::CrossReference) -> Option<bible::CrossReference> {
     let number = |value: i32| u16::try_from(value).ok();
     let code = |book: i32| Some(canonical_book_by_number(number(book)?)?.code);
     let start = (number(row.to_chapter)?, number(row.to_verse)?);
@@ -233,7 +194,7 @@ fn renumbered(numbering: &Numbering, row: &CrossReference) -> Option<CrossRefere
         .map_or(end, |found| {
             (found.chapter, found.verse_end.unwrap_or(found.verse))
         });
-    Some(CrossReference {
+    Some(bible::CrossReference {
         to_chapter: i32::from(start.chapter),
         to_verse: i32::from(start.verse),
         to_chapter_end: i32::from(end.0),
@@ -251,13 +212,9 @@ impl AppState {
     /// `None`: no such translation or book. A chapter the translation lacks
     /// (a partial translation, Malachi 4 in the SEB) has no verses, so the
     /// reader can say why and move on.
-    pub(crate) async fn study_chapter(
-        &self,
-        translation: &str,
-        book_code: &str,
-        chapter: u16,
-    ) -> anyhow::Result<Option<StudyChapter>> {
-        let Some(canon) = canonical_book_by_code(book_code) else {
+    pub(crate) async fn study_chapter(&self, ask: &ChapterAsk) -> anyhow::Result<Option<Chapter>> {
+        let (translation, chapter) = (ask.translation.as_str(), ask.chapter);
+        let Some(canon) = canonical_book_by_code(&ask.book_code) else {
             return Ok(None);
         };
         if !self.knows_translation(translation).await? {
@@ -277,7 +234,8 @@ impl AppState {
             self.study_verses(translation, canon, &book, chapter, verse_count)
                 .await?
         };
-        Ok(Some(StudyChapter {
+        Ok(Some(Chapter {
+            translation: translation.to_string(),
             book_code: canon.code.to_string(),
             book_number: canon.number,
             book,
@@ -296,7 +254,12 @@ impl AppState {
         book: &str,
         chapter: u16,
         verse_count: u16,
-    ) -> anyhow::Result<Vec<StudyVerse>> {
+    ) -> anyhow::Result<Vec<Verse>> {
+        // Only a translation with place forms needs the KJV's numbering.
+        let numbering = match PlaceLanguage::of_translation(translation) {
+            Some(_) => Numbering::load(self, translation).await?,
+            None => None,
+        };
         let mut markup: HashMap<u16, VerseMarkup> =
             if bible_remote::is_remote_translation(translation) {
                 HashMap::new()
@@ -314,64 +277,100 @@ impl AppState {
             .into_iter()
             .map(|passage| {
                 let verse = passage.reference.verse_start;
-                StudyVerse {
+                // The place table numbers like the KJV (#1052).
+                let (kjv_chapter, kjv_verse) =
+                    numbering.as_deref().map_or((chapter, verse), |numbering| {
+                        numbering.kjv_place(canon.code, (chapter, verse))
+                    });
+                let at = (canon.code, kjv_chapter, kjv_verse);
+                let VerseMarks {
+                    places,
+                    people,
+                    things,
+                } = verse_marks(translation, at, &passage.text);
+                Verse {
                     verse,
                     text: passage.text,
                     markup: markup.remove(&verse),
+                    places,
+                    people,
+                    things,
                 }
             })
             .collect())
     }
 
-    /// The entry and the number of KJV verses holding it.
-    pub(crate) async fn study_lexicon(
-        &self,
-        strongs: &str,
-    ) -> anyhow::Result<Option<(LexiconEntry, u64)>> {
+    /// `strongs` in its normal form.
+    pub(crate) async fn study_word(&self, strongs: &str) -> anyhow::Result<Option<Word>> {
         let Some(entry) = self.repository.bible_lexicon_entry(strongs).await? else {
             return Ok(None);
         };
-        let count = self
+        let occurrence_count = self
             .repository
             .bible_strongs_verse_count(STRONGS_TRANSLATION, strongs, BookScope::All)
             .await?;
-        Ok(Some((entry, count)))
+        Ok(Some(Word {
+            strongs: entry.strongs,
+            lemma: entry.lemma,
+            transliteration: entry.transliteration,
+            pronunciation: entry.pronunciation,
+            definition: entry.definition,
+            derivation: entry.derivation,
+            kjv_renderings: entry.kjv_renderings,
+            related: entry.related,
+            occurrence_count,
+        }))
     }
 
     /// One page of a scope. `per_book` always counts the whole Bible: the
     /// scope chips show it whichever scope is chosen.
-    pub(crate) async fn study_strongs(
+    pub(crate) async fn study_occurrences(
         &self,
         strongs: &str,
         scope: BookScope,
         offset: u32,
         limit: u32,
-    ) -> anyhow::Result<StrongsPage> {
+    ) -> anyhow::Result<Occurrences> {
         let repository = &self.repository;
-        Ok(StrongsPage {
-            total: repository
-                .bible_strongs_verse_count(STRONGS_TRANSLATION, strongs, scope)
-                .await?,
-            per_book: repository
-                .bible_strongs_book_counts(STRONGS_TRANSLATION, strongs)
-                .await?,
-            items: repository
-                .bible_strongs_verses(STRONGS_TRANSLATION, strongs, scope, offset, limit)
-                .await?,
+        let total = repository
+            .bible_strongs_verse_count(STRONGS_TRANSLATION, strongs, scope)
+            .await?;
+        let per_book = repository
+            .bible_strongs_book_counts(STRONGS_TRANSLATION, strongs)
+            .await?;
+        let verses = repository
+            .bible_strongs_verses(STRONGS_TRANSLATION, strongs, scope, offset, limit)
+            .await?;
+        Ok(Occurrences {
+            strongs: strongs.to_string(),
+            total,
+            per_book: per_book
+                .into_iter()
+                .map(|(book_code, count)| BookCount { book_code, count })
+                .collect(),
+            items: verses
+                .into_iter()
+                .map(|verse| Occurrence {
+                    book_code: verse.book_code,
+                    book: verse.book,
+                    chapter: verse.chapter,
+                    verse: verse.verse,
+                    text: verse.text,
+                    markup: verse.markup,
+                })
+                .collect(),
         })
     }
 
-    /// The total and the `limit` most voted references; `None`: no such
-    /// translation or book. A verse without references is an empty list.
-    pub(crate) async fn study_crossrefs(
+    /// `None`: no such translation or book. A verse without references is an
+    /// empty list.
+    pub(crate) async fn study_cross_references(
         &self,
-        translation: &str,
-        book_code: &str,
-        chapter: u16,
-        verse: u16,
-        limit: usize,
-    ) -> anyhow::Result<Option<(usize, Vec<StudyCrossReference>)>> {
-        let Some(canon) = canonical_book_by_code(book_code) else {
+        ask: &CrossReferencesAsk,
+    ) -> anyhow::Result<Option<CrossReferences>> {
+        let translation = ask.translation.as_str();
+        let limit = ask.limit.unwrap_or(10).clamp(1, MAX_CROSS_REFERENCES);
+        let Some(canon) = canonical_book_by_code(&ask.book_code) else {
             return Ok(None);
         };
         if !self.knows_translation(translation).await? {
@@ -379,9 +378,11 @@ impl AppState {
         }
         // The table numbers like the KJV (#1053): ask with the KJV's verse.
         let numbering = Numbering::load(self, translation).await?;
-        let (chapter, verse) = numbering.as_deref().map_or((chapter, verse), |numbering| {
-            numbering.kjv_place(canon.code, (chapter, verse))
-        });
+        let (chapter, verse) = numbering
+            .as_deref()
+            .map_or((ask.chapter, ask.verse), |numbering| {
+                numbering.kjv_place(canon.code, (ask.chapter, ask.verse))
+            });
         let rows = self
             .repository
             .bible_cross_references_from(
@@ -409,7 +410,7 @@ impl AppState {
                 None => tracing::warn!(?row, "cross-reference outside the KJV — left out"),
             }
         }
-        Ok(Some((total, items)))
+        Ok(Some(CrossReferences { total, items }))
     }
 
     async fn study_crossref(
@@ -418,8 +419,8 @@ impl AppState {
         reader: &str,
         (own, numbering): (&Structure, Option<&Numbering>),
         kjv: &Structure,
-        row: &CrossReference,
-    ) -> anyhow::Result<Option<StudyCrossReference>> {
+        row: &bible::CrossReference,
+    ) -> anyhow::Result<Option<CrossReference>> {
         let Some(book) = u16::try_from(row.to_book)
             .ok()
             .and_then(canonical_book_by_number)
@@ -455,7 +456,7 @@ impl AppState {
                 .or(canonical_book_by_number(number).map(|end| end.english_name))
                 .unwrap_or_default()
         });
-        Ok(Some(StudyCrossReference {
+        Ok(Some(CrossReference {
             label: range_label(name, end_name, place.start, place.label_end),
             book_code: book.code.to_string(),
             chapter: place.start.0,

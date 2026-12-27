@@ -197,11 +197,22 @@ pub(in crate::router) async fn state(ai: &MockServer, setup: Setup) -> AppState 
     state
 }
 
+/// A request that asks for nothing special: the writing ones carry an empty ask.
 pub(in crate::router) async fn call(app: &Router, method: &str, uri: &str) -> (StatusCode, Value) {
+    send(app, method, uri, json!({})).await
+}
+
+pub(in crate::router) async fn send(
+    app: &Router,
+    method: &str,
+    uri: &str,
+    body: Value,
+) -> (StatusCode, Value) {
     let request = Request::builder()
         .method(method)
         .uri(uri)
-        .body(Body::empty())
+        .header("content-type", "application/json")
+        .body(Body::from(body.to_string()))
         .expect("request");
     let response = app.clone().oneshot(request).await.expect("response");
     let status = response.status();
@@ -294,12 +305,8 @@ async fn update_keeps_the_stored_body_visible_until_ready() {
     settled(&app, &article_uri(CAPERNAUM)).await;
 
     let (_, stored_again) = call(&app, "POST", &article_uri(CAPERNAUM)).await;
-    let (_, updating) = call(
-        &app,
-        "POST",
-        &format!("{}?update=1", article_uri(CAPERNAUM)),
-    )
-    .await;
+    let again = json!({ "update": true });
+    let (_, updating) = send(&app, "POST", &article_uri(CAPERNAUM), again).await;
     let (_, meanwhile) = call(&app, "GET", &article_uri(CAPERNAUM)).await;
     let done = settled(&app, &article_uri(CAPERNAUM)).await;
 
@@ -327,12 +334,8 @@ async fn a_failed_update_keeps_the_body_and_says_so() {
         .mount(&ai)
         .await;
 
-    call(
-        &app,
-        "POST",
-        &format!("{}?update=1", article_uri(CAPERNAUM)),
-    )
-    .await;
+    let again = json!({ "update": true });
+    send(&app, "POST", &article_uri(CAPERNAUM), again).await;
     let after = settled(&app, &article_uri(CAPERNAUM)).await;
 
     assert_eq!(after["state"], "ready");
@@ -409,8 +412,9 @@ async fn the_daily_cap_counts_every_call_and_refuses_with_429() {
     let app = build_router(state(&ai, setup).await);
 
     let (first, _) = call(&app, "POST", &article_uri(CAPERNAUM)).await;
-    let scene = format!("/bible/study/places/{CAPERNAUM}/scene?book=MAT&chapter=4");
-    let (second, _) = call(&app, "POST", &scene).await;
+    let scene = format!("/bible/study/places/{CAPERNAUM}/scene");
+    let matthew = json!({ "book": "MAT", "chapter": 4 });
+    let (second, _) = send(&app, "POST", &scene, matthew).await;
     let (third, refused) = call(&app, "POST", &article_uri(TYRE)).await;
 
     assert_eq!((first, second), (StatusCode::OK, StatusCode::OK));
@@ -480,7 +484,9 @@ async fn the_seb_joel_4_scene_is_the_kjv_joel_3_scene() {
         format!("/bible/study/places/{TYRE}/scene?book=JOL&chapter=4&translation=slk-seb");
     let kjv_uri = format!("/bible/study/places/{TYRE}/scene?book=JOL&chapter=3");
 
-    let (status, _) = call(&app, "POST", &seb_uri).await;
+    let start = format!("/bible/study/places/{TYRE}/scene");
+    let joel = json!({ "book": "JOL", "chapter": 4, "translation": "slk-seb" });
+    let (status, _) = send(&app, "POST", &start, joel).await;
     let from_seb = settled(&app, &seb_uri).await;
     let (_, from_kjv) = call(&app, "GET", &kjv_uri).await;
 
@@ -740,33 +746,16 @@ async fn an_article_links_its_references_in_the_readers_numbering() {
 async fn the_map_prompt_says_when_the_chapter_happens() {
     let ai = fake_ai(Duration::ZERO).await;
     let app = build_router(state(&ai, Setup::default()).await);
-    let uri = format!("/bible/study/places/{CAPERNAUM}/scene?book=JOS&chapter=9");
-    call(&app, "POST", &uri).await;
-    settled(&app, &uri).await;
+    let uri = format!("/bible/study/places/{CAPERNAUM}/scene");
+    let joshua = json!({ "book": "JOS", "chapter": 9 });
+    send(&app, "POST", &uri, joshua).await;
+    settled(&app, &format!("{uri}?book=JOS&chapter=9")).await;
 
     let asked = ai.received_requests().await.expect("requests");
     let told = asked
         .iter()
         .any(|req| String::from_utf8_lossy(&req.body).contains("okolo 1406 – 1400 pred Kr."));
     assert!(told, "the map is drawn for the year the sheet shows");
-}
-
-async fn send(app: &Router, method: &str, uri: &str, body: Value) -> (StatusCode, Value) {
-    let request = Request::builder()
-        .method(method)
-        .uri(uri)
-        .header("content-type", "application/json")
-        .body(Body::from(body.to_string()))
-        .expect("request");
-    let response = app.clone().oneshot(request).await.expect("response");
-    let status = response.status();
-    let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
-        .await
-        .expect("body");
-    (
-        status,
-        serde_json::from_slice(&bytes).unwrap_or(Value::Null),
-    )
 }
 
 async fn answered(app: &Router, uri: &str) -> Value {
@@ -819,8 +808,8 @@ async fn a_question_is_answered_and_kept_through_an_update_of_the_article() {
     assert_eq!(kept["questions"][0]["kept"], true);
     let (refused, _) = call(&app, "DELETE", &one).await;
     assert_eq!(refused, StatusCode::NOT_FOUND, "kept: taken out first");
-    let update = format!("{}?update=1", article_uri(CAPERNAUM));
-    let (status, _) = call(&app, "POST", &update).await;
+    let again = json!({ "update": true });
+    let (status, _) = send(&app, "POST", &article_uri(CAPERNAUM), again).await;
     assert_eq!(status, StatusCode::OK);
     let made = settled(&app, &article_uri(CAPERNAUM)).await;
     assert_eq!(made["state"], "ready");

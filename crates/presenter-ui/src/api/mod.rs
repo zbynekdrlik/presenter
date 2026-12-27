@@ -1,6 +1,6 @@
 pub mod ai;
 pub mod bible;
-pub mod bookmarks;
+pub mod call;
 pub mod guest;
 pub mod interpreter_places;
 pub mod interpreter_tips;
@@ -16,9 +16,7 @@ pub mod settings;
 pub mod stage;
 pub mod stream;
 pub mod study;
-pub mod study_audio;
 pub mod sync;
-pub mod talk_summary;
 pub mod timers;
 
 use gloo_net::http::{Request, Response};
@@ -182,35 +180,6 @@ pub async fn finish_json<T: DeserializeOwned>(
     response.json().await.map_err(ApiError::Deserialize)
 }
 
-/// The answer of a fetch started by [`start_keepalive`], with the
-/// [`post_json_refusal`] error shape.
-async fn finish_refusal(started: Result<js_sys::Promise, ApiError>) -> Result<Response, ApiError> {
-    let value = wasm_bindgen_futures::JsFuture::from(started?)
-        .await
-        .map_err(js_error)?;
-    let response = Response::from(value.dyn_into::<web_sys::Response>().map_err(js_error)?);
-    if response.ok() {
-        Ok(response)
-    } else {
-        Err(status_with_refusal(response).await)
-    }
-}
-
-/// [`finish_json`] with the server's own refusal sentence.
-pub async fn finish_json_refusal<T: DeserializeOwned>(
-    started: Result<js_sys::Promise, ApiError>,
-) -> Result<T, ApiError> {
-    let response = finish_refusal(started).await?;
-    response.json().await.map_err(ApiError::Deserialize)
-}
-
-/// [`finish_json_refusal`] of an answer with no body.
-pub async fn finish_no_content_refusal(
-    started: Result<js_sys::Promise, ApiError>,
-) -> Result<(), ApiError> {
-    finish_refusal(started).await.map(|_| ())
-}
-
 /// A JavaScript failure of a fetch we started ourselves (a refused fetch is
 /// a `TypeError: Failed to fetch`) as a network error.
 fn js_error(value: JsValue) -> ApiError {
@@ -299,15 +268,6 @@ pub async fn post_form_data<T: DeserializeOwned>(
     response.json().await.map_err(ApiError::Deserialize)
 }
 
-/// The server's JSON error body (`router.rs` `ErrorBody { message }`). Read by
-/// the `*_detail` helpers below so a 422/409 message reaches the UI instead of
-/// the bare HTTP status text.
-#[derive(serde::Deserialize)]
-struct ErrorDetail {
-    #[serde(default)]
-    message: String,
-}
-
 /// Build an [`ApiError::Status`] carrying the server's error-body `message`
 /// (falling back to the raw body, then the status text) for a non-2xx
 /// response. Used by the `*_detail` helpers so an inline error can show the
@@ -365,9 +325,9 @@ async fn error_parts(response: Response) -> ErrorParts {
 /// The `message` of the server's JSON error body, `None` for anything else
 /// (an HTML gateway page, an empty body, JSON without a message).
 fn error_message_of(body: &str) -> Option<String> {
-    serde_json::from_str::<ErrorDetail>(body)
+    serde_json::from_str::<presenter_api::Refusal>(body)
         .ok()
-        .map(|detail| detail.message)
+        .map(|refusal| refusal.message)
         .filter(|message| !message.is_empty())
 }
 

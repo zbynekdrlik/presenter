@@ -532,6 +532,12 @@ jobs:
           set -euo pipefail
           python3 -m unittest discover -s scripts/ci -p 'test_no_local_cargo_fallback.py' -v
 
+      # #1142: a wire type beside a handler or in the pages' api/ has a twin nobody compares.
+      - name: Check that new wire types stand in presenter-api (#1142)
+        run: |
+          set -euo pipefail
+          python3 -m unittest discover -s scripts/ci -p 'test_wire_types.py' -v
+
       # quality-check.sh hung on a stdin that never closes (an rg without a path).
       - name: Test that quality-check.sh never reads its stdin
         run: |

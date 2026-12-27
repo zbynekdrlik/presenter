@@ -12,14 +12,16 @@
 //! Settle markers `talk-summaries[data-state]`, `talk-summary[data-status]`.
 
 use leptos::prelude::*;
+use presenter_api::study::talks::{ListTalks, ReadTalk, StartTalk};
 use presenter_core::bible::reading_plan::BoundPassage;
 use presenter_core::talk_summary::{
-    clock, time_link, SummaryPoint, SummaryStatus, TalkSummary, TalkSummaryList, TranscriptSource,
+    clock, time_link, SummaryPoint, SummaryStatus, TalkSummary, TalkSummaryList,
+    TalkSummaryRequest, TranscriptSource,
 };
 
 use super::scroll::ScrollPlan;
 use super::{nav, study_error, Study};
-use crate::api::talk_summary as api;
+use crate::api::call::call;
 use crate::api::ApiError;
 use crate::state::study::StudyRoute;
 
@@ -27,13 +29,6 @@ use crate::state::study::StudyRoute;
 const POLL_MS: u32 = 3_000;
 /// This many failed re-reads in a row show the error.
 const POLL_ERRORS: u32 = 5;
-
-fn refusal(err: &ApiError) -> String {
-    match err {
-        ApiError::Refused(_, message) => message.clone(),
-        other => study_error(other),
-    }
-}
 
 fn open(s: Study, id: Option<i64>) {
     let translation = s.route.with_untracked(|route| route.translation.clone());
@@ -109,7 +104,7 @@ enum ListLoad {
 fn SummaryList(s: Study) -> impl IntoView {
     let load = RwSignal::new(ListLoad::Loading);
     leptos::task::spawn_local(async move {
-        let next = match api::list().await {
+        let next = match call(ListTalks, (), ()).await {
             Ok(list) => ListLoad::Ready(list),
             Err(err) => ListLoad::Failed(study_error(&err)),
         };
@@ -204,10 +199,19 @@ fn StartForm(s: Study, enabled: Memo<bool>) -> impl IntoView {
             // A started summary moves the page on: this form is left as it
             // is (a write here would run its effects while the list is
             // being replaced). Only a refusal is written back.
-            match api::start(&link, false).await {
+            match call(
+                StartTalk,
+                (),
+                TalkSummaryRequest {
+                    url: link,
+                    again: false,
+                },
+            )
+            .await
+            {
                 Ok(summary) => open(s, Some(summary.id)),
                 Err(err) => {
-                    let _ = error.try_set(Some(refusal(&err)));
+                    let _ = error.try_set(Some(study_error(&err)));
                     let _ = busy.try_set(false);
                 }
             }
@@ -270,7 +274,7 @@ enum OneLoad {
 /// and only [`POLL_ERRORS`] failures in a row show the error.
 fn read(load: RwSignal<OneLoad>, id: i64, errors: u32) {
     leptos::task::spawn_local(async move {
-        let answer = api::one(id).await;
+        let answer = call(ReadTalk, id, ()).await;
         let polling = load
             .try_with_untracked(|shown| is_running(shown))
             .unwrap_or(false);
@@ -463,10 +467,10 @@ fn AgainButton(s: Study, summary: TalkSummary) -> impl IntoView {
         busy.set(true);
         let url = url.clone();
         leptos::task::spawn_local(async move {
-            match api::start(&url, true).await {
+            match call(StartTalk, (), TalkSummaryRequest { url, again: true }).await {
                 Ok(made) => open(s, Some(made.id)),
                 Err(err) => {
-                    let _ = error.try_set(Some(refusal(&err)));
+                    let _ = error.try_set(Some(study_error(&err)));
                     let _ = busy.try_set(false);
                 }
             }

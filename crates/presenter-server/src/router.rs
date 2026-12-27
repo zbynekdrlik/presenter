@@ -6,6 +6,7 @@ mod ai_spend;
 mod ai_tips;
 mod api_stage;
 mod bible;
+mod contract;
 mod features;
 mod integrations;
 mod interpreter_tips;
@@ -46,7 +47,6 @@ use axum::{
     routing::{get, patch, post, put},
     Extension, Json, Router,
 };
-use serde::Serialize;
 use std::net::SocketAddr;
 use tracing::instrument;
 use uuid::Uuid;
@@ -785,14 +785,9 @@ impl From<anyhow::Error> for AppError {
     }
 }
 
-#[derive(Serialize)]
-struct ErrorBody {
-    message: String,
-}
-
 impl IntoResponse for AppError {
     fn into_response(self) -> Response {
-        let body = Json(ErrorBody {
+        let body = Json(presenter_api::Refusal {
             message: self.error.to_string(),
         });
         let mut resp = (self.status, body).into_response();

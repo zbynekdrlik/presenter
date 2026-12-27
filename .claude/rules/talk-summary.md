@@ -8,7 +8,7 @@ paths:
   - "crates/presenter-server/src/router/talk_summary/**"
   - "crates/presenter-persistence/src/repository/talk_summaries.rs"
   - "crates/presenter-ui/src/pages/study/talk_summary.rs"
-  - "crates/presenter-ui/src/api/talk_summary.rs"
+  - "crates/presenter-api/src/study/talks.rs"
   - "scripts/deploy/yt_dlp_pin.json"
   - "tests/e2e/study-talk-summary.spec.ts"
 ---

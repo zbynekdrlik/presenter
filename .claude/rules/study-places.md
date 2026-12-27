@@ -166,8 +166,7 @@ unchanged; the v1 Leaflet map, confidence chip and facts list are gone (see "Pla
 - **Two stored stories, made at the FIRST tap, stored, reused, remade on "Aktualizovať"** (owner
   ROZHODNUTÉ 17.12.2026 on the ticket): the ARTICLE per place id, the era SCENE per (book, KJV
   chapter) — a SEB chapter maps through `Numbering::kjv_place` (SEB Joel 4 = KJV Joel 3). Never a
-  bulk generation. API `GET|POST /bible/study/places/{id}/article` and `…/scene?book=&chapter=&
-  translation=` (`?update=1` remakes); the page POSTs only when the GET says `missing` and polls the
+  bulk generation. API `GET|POST /bible/study/places/{id}/article` and `…/scene` (a GET asks with `?book=&chapter=&translation=`) (a POST asks in its body; `"update": true` remakes); the page POSTs only when the GET says `missing` and polls the
   GET while `running` / `updating` (`follow` in `place_sheet.rs`, `poll_delay_ms`, `MAX_POLLS`).
 - **Table `place_stories`** (one row per key `article:<id>` / `scene:<BOOK>.<n>`: the latest attempt's
   status + the last READY body, kept while an update runs and after it fails) and `place_ai_calls`

@@ -4,13 +4,13 @@
 //! leave it.
 
 use leptos::prelude::*;
+use presenter_api::study::stories::{Story, StoryState};
 use presenter_core::bible::place_story::{ArticleSource, ArticleVideo, PlaceArticle};
 use presenter_core::bible::text_refs::{link_pieces, ArticleLinks, LinkPiece, TextLink};
 
 use super::place_texts::SlovakTexts;
 use super::sheet_story::Held;
 use super::video_player::VideoPlayer;
-use crate::api::study::StoryView;
 
 /// What the article area calls itself and says.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -28,7 +28,7 @@ pub(super) struct ArticleWords {
 pub(super) enum ArticleState {
     /// The first read is on its way.
     Asking,
-    View(StoryView<PlaceArticle>),
+    View(Story<PlaceArticle>),
     /// The read or the start failed (the server's Slovak reason).
     Failed(String),
 }
@@ -48,7 +48,7 @@ impl ArticleState {
         match self {
             Self::Asking => "loading",
             Self::View(view) if view.body.is_some() => "ready",
-            Self::View(view) if view.state == "off" => "off",
+            Self::View(view) if view.state == StoryState::Off => "off",
             Self::View(view) if view.running() => "loading",
             Self::View(_) | Self::Failed(_) => "error",
         }
@@ -224,7 +224,7 @@ pub(super) fn PlaceArticleView(
     let body = move || {
         state.with(|held| match held {
             ArticleState::Asking => gathering(words).into_any(),
-            ArticleState::View(view) => match (&view.body, view.state.as_str()) {
+            ArticleState::View(view) => match (&view.body, view.state) {
                 (Some(article), _) => {
                     let failed_update =
                         view.error.clone().filter(|_| !view.updating).map(|reason| {
@@ -235,9 +235,9 @@ pub(super) fn PlaceArticleView(
                                 </p>
                             }
                         });
-                    view! { {failed_update} {article_body(words.label, article, &view.links, open, added.run())} }.into_any()
+                    view! { {failed_update} {article_body(words.label, article, &view.links.clone().unwrap_or_default(), open, added.run())} }.into_any()
                 }
-                (None, "off") => view! {
+                (None, StoryState::Off) => view! {
                     <p class="study-sheet__hint" data-role="place-article-off">
                         {words.off}
                     </p>

@@ -1,0 +1,12 @@
+//! What the server and its pages say to each other (#1142): every request with
+//! its address, what it asks and what it answers, written once for both.
+//!
+//! The server registers a request with `.serve(Chapter, handler)`, a page makes
+//! it with `call(Chapter, at, ask)`. A type here is the wire itself: renaming a
+//! field changes it for both sides at once, and the recorded answers
+//! (`presenter-server/src/recordings/answers/`) show the change.
+
+mod endpoint;
+pub mod study;
+
+pub use endpoint::{address, Endpoint, Method, Refusal, Wire};

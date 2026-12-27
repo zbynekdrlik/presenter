@@ -2,38 +2,20 @@
 
 use std::time::{Duration, Instant};
 
-use axum::body::Body;
-use axum::http::{Request, StatusCode};
+use axum::http::StatusCode;
 use axum::Router;
 use serde_json::{json, Value};
-use tower::ServiceExt;
 use wiremock::matchers::{body_string_contains, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use super::super::places::numbering_tests::{kjv, seb, seed};
+use super::super::places::story_tests::call;
 use crate::ai::{AiSettings, AI_SETTINGS_KEY};
 use crate::place_story::{PlaceStories, PlaceStoryConfig};
 use crate::router::build_router;
 use crate::state::AppState;
 
 const DAVID: &str = "/bible/study/people/david-rut-4-17";
-
-async fn call(app: &Router, method: &str, uri: &str) -> (StatusCode, Value) {
-    let request = Request::builder()
-        .method(method)
-        .uri(uri)
-        .body(Body::empty())
-        .expect("request");
-    let response = app.clone().oneshot(request).await.expect("response");
-    let status = response.status();
-    let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
-        .await
-        .expect("body");
-    (
-        status,
-        serde_json::from_slice(&bytes).unwrap_or(Value::Null),
-    )
-}
 
 async fn plain_app() -> Router {
     build_router(AppState::in_memory().await.expect("state"))

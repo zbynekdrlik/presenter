@@ -7,13 +7,9 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use presenter_core::bible::canonical_book_by_code;
-use presenter_core::bible::people::PersonMention;
-use presenter_core::bible::places::PlaceMention;
+use presenter_core::bible::normalize_strongs;
 use presenter_core::bible::resolver::{Step, Versification};
 use presenter_core::bible::sermon::translation_short_code;
-use presenter_core::bible::things::ThingMention;
-use presenter_core::bible::{normalize_strongs, VerseMarkup};
-use serde::{Deserialize, Serialize};
 
 pub use crate::state::study_field::{
     chapter_grid, preview_target, suggest, suggest_unresolved, ChapterGrid, FieldEnter,
@@ -869,26 +865,6 @@ fn fold_char(c: char) -> char {
         'ž' => 'z',
         other => other,
     }
-}
-
-/// One verse of a chapter, also the unit of the chapter cache.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct StudyVerse {
-    pub verse: u16,
-    pub text: String,
-    /// The segments of a verse with anything more than text (spec §5.2). `text`
-    /// stays what a copy or a sermon takes.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub markup: Option<VerseMarkup>,
-    /// The Bible places the verse names (#1048).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub places: Vec<PlaceMention>,
-    /// The people it names (#1102).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub people: Vec<PersonMention>,
-    /// The plants, metals, animals … it names (#1129).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub things: Vec<ThingMention>,
 }
 
 /// The chapter cache's key and the reader's settle marker: `slk-seb:HEB.11`.

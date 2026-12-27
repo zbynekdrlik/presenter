@@ -5,15 +5,19 @@
 //! (`v=1&s=odkazy`), so the sheet survives a reload like the others.
 
 use leptos::prelude::*;
+use presenter_api::study::reading::{CrossReference, CrossReferencesAsk, ReadCrossReferences};
 
 use super::scroll::ScrollPlan;
 use super::sheet::Sheet;
 use super::{add_to_sermon, nav, study_error, Chapter, Study, REMOTE_TRANSLATION};
+use crate::api::call::call;
 use crate::api::sermons::SermonPassage;
-use crate::api::study::{load_cross_references, CrossReference};
 use crate::state::study::{
     crossref_target, hidden_crossrefs, verse_reference, StudyRoute, StudySheet, FIRST_CROSSREFS,
 };
+
+/// The most the server answers for a verse.
+const MAX_CROSS_REFERENCES: usize = 500;
 
 /// `translation`, book, chapter, verse.
 type RefKey = (String, String, u16, u16);
@@ -59,8 +63,15 @@ fn holds(s: Study, wanted: &RefKey) -> bool {
 
 fn fetch(s: Study, key: RefKey) {
     leptos::task::spawn_local(async move {
-        let (translation, book, chapter, verse) = key.clone();
-        let answer = load_cross_references(&translation, &book, (chapter, verse)).await;
+        let (translation, book_code, chapter, verse) = key.clone();
+        let ask = CrossReferencesAsk {
+            translation,
+            book_code,
+            chapter,
+            verse,
+            limit: Some(MAX_CROSS_REFERENCES),
+        };
+        let answer = call(ReadCrossReferences, (), ask).await;
         if untrack(|| wanted(s)).as_ref() != Some(&key) {
             return;
         }

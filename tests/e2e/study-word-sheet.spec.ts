@@ -632,7 +632,7 @@ test("a failed KJV column in compare keeps the word too", async ({ browser }) =>
     "/ui/study?view=compare&t=slk-seb&p=HEB.11.1&tt=slk-seb,eng-kjv&w=G4102&wv=1.2",
     null,
     async (page) => {
-      await page.route(/\/bible\/study\/chapter\?translation=eng-kjv/, async (route) => {
+      await page.route(/\/bible\/study\/chapter\?.*translation=eng-kjv/, async (route) => {
         if (broken) await route.fulfill({ status: 200, contentType: "application/json", body: "nie" });
         else await route.fallback();
       });
@@ -678,14 +678,14 @@ test("the chips stay through a change of scope and a failed read", async ({ brow
   );
   const { page } = opened;
   await expect(results(page)).toHaveAttribute("data-loaded-for", "G4102:all");
-  const release = await gateRoute(page, /strongs\/G4102\?scope=ROM/);
+  const release = await gateRoute(page, /strongs\/G4102\?.*scope=ROM/);
   await scopeChip(page, "ROM").tap();
   await expect(results(page)).toHaveAttribute("data-state", "loading");
   await expect(scopeChip(page, "HEB")).toContainText("(31)");
   release();
   await expect(results(page)).toHaveAttribute("data-loaded-for", "G4102:ROM");
 
-  await page.route(/strongs\/G4102\?scope=GAL/, (route) =>
+  await page.route(/strongs\/G4102\?.*scope=GAL/, (route) =>
     route.fulfill({ status: 200, contentType: "application/json", body: "nie" }),
   );
   await scopeChip(page, "GAL").tap();

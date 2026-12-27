@@ -3,7 +3,7 @@
 //! translation.
 
 use crate::state::bible_translations::favourite_row;
-use crate::state::study::StudyVerse;
+use presenter_api::study::reading::Verse;
 
 /// The translation chips above the hits: the reader's favourites that can be
 /// searched (a remote translation has no text on this box), the open one in
@@ -33,7 +33,7 @@ pub fn hit_translations(favourites: &[(usize, String)], original: &str) -> Vec<S
 
 /// The text of `first..=last` in a chapter, one verse after the other. `None`
 /// when the chapter has none of them (that translation lacks the verse).
-pub fn passage_text(verses: &[StudyVerse], first: u16, last: u16) -> Option<String> {
+pub fn passage_text(verses: &[Verse], first: u16, last: u16) -> Option<String> {
     let last = last.max(first);
     let texts: Vec<&str> = verses
         .iter()
@@ -56,14 +56,11 @@ mod tests {
             .collect()
     }
 
-    fn verse(number: u16, text: &str) -> StudyVerse {
-        StudyVerse {
+    fn verse(number: u16, text: &str) -> Verse {
+        Verse {
             verse: number,
             text: text.to_string(),
-            markup: None,
-            places: Vec::new(),
-            people: Vec::new(),
-            things: Vec::new(),
+            ..Verse::default()
         }
     }
 

@@ -151,6 +151,7 @@ Resolume and Companion
 - Companion upgrade scripts → `.claude/rules/companion-upgrade-scripts.md`
 
 Server
+- requests between the server and the pages → `.claude/rules/api-contract.md`
 - errors and HTTP status → `.claude/rules/repository-error-pattern.md`
 - live events → `.claude/rules/live-events.md`
 - recordings of what each command does on the screens → `.claude/rules/recordings.md`

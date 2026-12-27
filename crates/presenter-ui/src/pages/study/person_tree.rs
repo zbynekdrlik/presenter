@@ -4,9 +4,9 @@
 //! their other parent. A tap on anybody opens them.
 
 use leptos::prelude::*;
+use presenter_api::study::sheets::Person;
 use presenter_core::bible::people::{Family, FatherIs, PersonRef, Sex, Union};
 
-use crate::api::study::PersonDetail;
 use crate::state::study_people::{fold_line, folded, partners_label, siblings_line};
 
 /// So many children of one group show before "+ N".
@@ -143,7 +143,7 @@ fn ancestors_view(family: &Family, actions: TreeActions) -> AnyView {
     .into_any()
 }
 
-fn own_row(person: &PersonDetail, actions: TreeActions) -> AnyView {
+fn own_row(person: &Person, actions: TreeActions) -> AnyView {
     let family = &person.family;
     let year = PersonRef {
         id: person.id.clone(),
@@ -227,7 +227,7 @@ fn children_view(
     .into_any()
 }
 
-fn unions_view(person: &PersonDetail, actions: TreeActions) -> AnyView {
+fn unions_view(person: &Person, actions: TreeActions) -> AnyView {
     let family = &person.family;
     let with_children: Vec<&Union> = family
         .unions
@@ -292,7 +292,7 @@ fn unions_view(person: &PersonDetail, actions: TreeActions) -> AnyView {
 }
 
 /// Nothing for somebody whose family the Bible does not give (#1130).
-pub(super) fn tree_view(person: &PersonDetail, actions: TreeActions) -> AnyView {
+pub(super) fn tree_view(person: &Person, actions: TreeActions) -> AnyView {
     if person.family.is_empty() {
         return ().into_any();
     }

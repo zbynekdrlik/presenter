@@ -362,7 +362,7 @@ test("phone: a question about the place is answered and put into its information
   await expect(card).toHaveCount(0);
   // The cap's own sentence, and the text stays for tomorrow.
   const cap = "Dnes už bolo použitých 40 AI volaní pre miesta (denný limit) — skús zajtra.";
-  await page.route(/\/questions\?/, (route) =>
+  await page.route(/\/questions$/, (route) =>
     route.request().method() === "POST"
       ? route.fulfill({ status: 429, json: { message: cap } })
       : route.fallback(),

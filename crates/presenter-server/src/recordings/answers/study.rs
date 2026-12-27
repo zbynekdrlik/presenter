@@ -64,16 +64,19 @@ async fn study_words() {
         on.get(&format!("/bible/study/{path}")).await;
     }
     // Nobody may be asked here: the stored text comes, or why there is none.
-    for path in [
-        &format!("{place}/article?update=1"),
-        "places/a0a52ec/article",
-        &format!("{place}/scene?book=1KI&chapter=8"),
-        &format!("{place}/captions"),
-        &format!("{person}/story?update=1"),
-        "things/cedar/article?update=1",
-        "things/cedar/captions",
+    let again = json!({ "update": true });
+    let next = json!({ "book": "1KI", "chapter": 8 });
+    for (of, part, ask) in [
+        (place, "article", &again),
+        ("places/a0a52ec", "article", &json!({})),
+        (place, "scene", &next),
+        (place, "captions", &Value::Null),
+        (person, "story", &again),
+        ("things/cedar", "article", &again),
+        ("things/cedar", "captions", &Value::Null),
     ] {
-        on.post(&format!("/bible/study/{path}"), Value::Null).await;
+        let path = format!("/bible/study/{of}/{part}");
+        on.post(&path, ask.clone()).await;
     }
     let questions = format!("/bible/study/{place}/questions");
     for question in ["Čo sa tam dnes nachádza?", "?"] {

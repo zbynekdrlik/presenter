@@ -1,11 +1,7 @@
-//! The study page's read-aloud API (#1051). JSON camelCase like the other
-//! study routes:
+//! The Bible read aloud in the study page (#1051). Asking for a chapter's
+//! recording may cost money, so it is a write and no prefetch ever triggers it.
+//! Two reads are not requests of the contract:
 //!
-//! - `GET /bible/study/audio` — on or off (and why), the voices per language,
-//!   the characters used this month and the cap.
-//! - `POST /bible/study/audio/chapter` `{translation, bookCode, chapter, voice?}`
-//!   — the chapter's recording (synthesised on the first ask; a POST because
-//!   it may cost money, so no prefetch ever triggers it).
 //! - `GET /bible/study/audio/file/{key}.mp3` — the recording, Range aware
 //!   (Safari plays audio only from a server answering ranges).
 //! - `GET /bible/study/audio/timing/{key}` — a stored recording's verse starts,
@@ -14,122 +10,68 @@
 
 use axum::extract::{Path, Query, State};
 use axum::http::{header, HeaderMap, StatusCode};
-use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post};
+use axum::response::Response;
+use axum::routing::get;
 use axum::{Json, Router};
-use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use presenter_api::study::audio::{
+    Audio, ChapterAudio, Preparing, ReadAloud, ReadAudio, Recording, VerseStart, Voice,
+};
+use serde::Deserialize;
 use tracing::instrument;
 
+use super::super::contract::{Call, Reply, Serve};
 use super::super::stream_playback::{bytes_response, file_response};
 use super::super::AppError;
 use crate::state::study_audio::AudioRefusal;
 use crate::state::AppState;
 use crate::study_audio::cache::range_times;
 use crate::study_audio::mp3::slice;
-use crate::study_audio::{ChapterAudio, ChapterOutcome, StudyAudioError};
+use crate::study_audio::{self, ChapterOutcome, StudyAudioError};
 
 /// What the page shows while a chapter is synthesised (#1067).
 const PREPARING: &str = "Pripravujem čítanie…";
 
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
-        .route("/bible/study/audio", get(status))
-        .route("/bible/study/audio/chapter", post(chapter))
+        .serve(ReadAudio, status)
+        .serve(ReadAloud, chapter)
         .route("/bible/study/audio/file/{name}", get(file))
         .route("/bible/study/audio/timing/{key}", get(timing))
 }
 
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct VoiceDto {
-    /// What the server is asked for (`Adrian`).
-    name: String,
-    /// What the page shows (today the same name).
-    label: String,
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct StatusDto {
-    enabled: bool,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    reason: Option<String>,
-    voices: BTreeMap<String, Vec<VoiceDto>>,
-    used_characters: u64,
-    monthly_characters: u64,
-}
-
 #[instrument(skip_all)]
-async fn status(State(state): State<AppState>) -> Json<StatusDto> {
+async fn status(State(state): State<AppState>, _: Call<ReadAudio>) -> Result<Audio, AppError> {
     let status = state.study_audio_status().await;
-    Json(StatusDto {
+    let voice = |name: String| Voice {
+        label: name.clone(),
+        name,
+    };
+    let voices = status.voices.into_iter();
+    Ok(Audio {
         enabled: status.enabled,
         reason: status.reason,
-        voices: status
-            .voices
-            .into_iter()
-            .map(|(language, names)| {
-                let list = names
-                    .into_iter()
-                    .map(|name| VoiceDto {
-                        label: name.clone(),
-                        name,
-                    })
-                    .collect();
-                (language, list)
-            })
+        voices: voices
+            .map(|(language, names)| (language, names.into_iter().map(voice).collect()))
             .collect(),
         used_characters: status.used,
         monthly_characters: status.cap,
     })
 }
 
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct ChapterBody {
-    translation: String,
-    book_code: String,
-    chapter: u16,
-    #[serde(default)]
-    voice: Option<String>,
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct VerseStartDto {
-    verse: u16,
-    start: f64,
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct ChapterAudioDto {
-    url: String,
-    voice: String,
-    duration: f64,
-    cached: bool,
-    verses: Vec<VerseStartDto>,
-}
-
-impl From<ChapterAudio> for ChapterAudioDto {
-    fn from(audio: ChapterAudio) -> Self {
-        Self {
-            url: format!("/bible/study/audio/file/{}.mp3", audio.key),
-            voice: audio.timing.voice,
-            duration: audio.timing.duration,
-            cached: audio.cached,
-            verses: audio
-                .timing
-                .verses
-                .into_iter()
-                .map(|v| VerseStartDto {
-                    verse: v.verse,
-                    start: v.start,
-                })
-                .collect(),
-        }
-    }
+fn recording(audio: study_audio::ChapterAudio) -> Recording {
+    let verses = audio.timing.verses.into_iter();
+    Recording::Ready(ChapterAudio {
+        url: format!("/bible/study/audio/file/{}.mp3", audio.key),
+        voice: audio.timing.voice,
+        duration: audio.timing.duration,
+        cached: audio.cached,
+        verses: verses
+            .map(|v| VerseStart {
+                verse: v.verse,
+                start: v.start,
+            })
+            .collect(),
+    })
 }
 
 /// The HTTP status of a refusal; its text is the page's sentence.
@@ -145,28 +87,24 @@ pub(super) fn audio_status(err: &StudyAudioError) -> StatusCode {
     }
 }
 
-#[instrument(skip_all, fields(translation = %body.translation, book = %body.book_code, chapter = body.chapter))]
+#[instrument(skip_all, fields(translation = %ask.translation, book = %ask.book_code, chapter = ask.chapter))]
 async fn chapter(
     State(state): State<AppState>,
-    Json(body): Json<ChapterBody>,
-) -> Result<Response, AppError> {
-    let voice = body
-        .voice
-        .as_deref()
-        .map(str::trim)
-        .filter(|v| !v.is_empty());
+    Call { ask, .. }: Call<ReadAloud>,
+) -> Result<Reply<Recording>, AppError> {
+    let voice = ask.voice.as_deref().map(str::trim);
+    let voice = voice.filter(|v| !v.is_empty());
     match state
-        .study_chapter_audio(&body.translation, &body.book_code, body.chapter, voice)
+        .study_chapter_audio(&ask.translation, &ask.book_code, ask.chapter, voice)
         .await
     {
-        Ok(ChapterOutcome::Ready(audio)) => Ok(Json(ChapterAudioDto::from(audio)).into_response()),
+        Ok(ChapterOutcome::Ready(audio)) => Ok(recording(audio).into()),
         // #1067: a synthesis still running — never one request past the
         // tunnel's 100 s; the page asks again.
-        Ok(ChapterOutcome::Preparing) => Ok((
-            StatusCode::ACCEPTED,
-            Json(serde_json::json!({"preparing": true, "message": PREPARING})),
-        )
-            .into_response()),
+        Ok(ChapterOutcome::Preparing) => Ok(Reply::accepted(Recording::Preparing(Preparing {
+            preparing: true,
+            message: PREPARING.to_string(),
+        }))),
         Err(AudioRefusal::Audio(err)) => Err(AppError::new(
             audio_status(&err),
             anyhow::anyhow!(err.to_string()),

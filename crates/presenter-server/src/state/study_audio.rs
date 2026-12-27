@@ -2,6 +2,8 @@
 //! through `bible_source` like every other study read, the NLT never (its text
 //! is never stored, so it is never synthesised either).
 
+use presenter_api::study::reading::ChapterAsk;
+
 use super::AppState;
 use crate::bible_remote;
 use crate::study_audio::{
@@ -66,13 +68,18 @@ impl AppState {
             return Err(AudioRefusal::NotFound);
         };
         let language = found.language.clone();
+        let ask = ChapterAsk {
+            translation: translation.to_string(),
+            book_code: book_code.to_string(),
+            chapter,
+        };
         let text = self
-            .study_chapter(translation, book_code, chapter)
+            .study_chapter(&ask)
             .await
             .map_err(AudioRefusal::Read)?
             .ok_or(AudioRefusal::NotFound)?;
         let source = ChapterSource {
-            translation: translation.to_string(),
+            translation: ask.translation,
             language,
             book_code: text.book_code,
             chapter,

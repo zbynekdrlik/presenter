@@ -3,6 +3,7 @@
 //! own code goes back), "Porovnať" and "+".
 
 use leptos::prelude::*;
+use presenter_api::study::reading::Verse;
 use presenter_core::bible::sermon::translation_short_code;
 
 use super::scroll::ScrollPlan;
@@ -55,11 +56,7 @@ impl Shown {
     }
 }
 
-fn passage_shown(
-    code: String,
-    verses: &[crate::state::study::StudyVerse],
-    (first, last): (u16, u16),
-) -> Shown {
+fn passage_shown(code: String, verses: &[Verse], (first, last): (u16, u16)) -> Shown {
     match passage_text(verses, first, last) {
         Some(passage) => Shown::Other(code, passage),
         None => Shown::Missing(code),

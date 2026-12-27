@@ -2,6 +2,10 @@
 //! "Zapracovať do informácií o mieste", and the answers that already are part
 //! of the information, shown inside the article.
 
+use presenter_api::study::sheets::Reader;
+use presenter_api::study::stories::{
+    AskQuestion, DropQuestion, Keep, KeepQuestion, Question, ReadQuestions,
+};
 use std::future::Future;
 
 use leptos::prelude::*;
@@ -12,7 +16,7 @@ use presenter_core::bible::text_refs::TextLink;
 
 use super::place_article::{paragraphs, sources_view};
 use super::study_error;
-use crate::api::study::{ask_question, drop_question, keep_question, load_questions};
+use crate::api::call::call;
 use crate::api::ApiError;
 use crate::state::study_place_story::{poll_delay_ms, MAX_POLLS};
 
@@ -111,7 +115,7 @@ impl Questions {
             else {
                 return true;
             };
-            let answer = load_questions(&place, &reader).await;
+            let answer = call(ReadQuestions, place, Reader::of(&reader)).await;
             // A change was sent or answered meanwhile: this list is old.
             let current = self.changes.try_get_value() == Some(asked_at);
             match answer {
@@ -167,9 +171,12 @@ impl Questions {
             return;
         };
         leptos::task::spawn_local(async move {
-            let sent = self
-                .send(ask_question(&place, &reader, &question, replaces))
-                .await;
+            let ask = Question {
+                question: question.clone(),
+                replaces,
+                translation: Some(reader),
+            };
+            let sent = self.send(call(AskQuestion, place, ask)).await;
             // Only what was sent goes: the reader may have typed on meanwhile.
             let same = self.draft.try_with_untracked(|draft| *draft == question);
             if sent && same == Some(true) {
@@ -183,7 +190,11 @@ impl Questions {
             return;
         };
         leptos::task::spawn_local(async move {
-            let done = self.send(keep_question(&place, &reader, id, kept)).await;
+            let ask = Keep {
+                kept,
+                translation: Some(reader),
+            };
+            let done = self.send(call(KeepQuestion, (place, id), ask)).await;
             let _ = self.moved.try_set(done && kept);
         });
     }
@@ -193,7 +204,8 @@ impl Questions {
             return;
         };
         leptos::task::spawn_local(async move {
-            self.send(drop_question(&place, &reader, id)).await;
+            let ask = Reader::of(&reader);
+            self.send(call(DropQuestion, (place, id), ask)).await;
         });
     }
 

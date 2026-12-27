@@ -3,25 +3,16 @@
 //! article numbers like the KJV; a link carries the numbers of the translation
 //! being read, and its label where they differ.
 
+use presenter_core::bible::place_story::PlaceArticle;
 use presenter_core::bible::text_refs::{text_refs, ArticleLinks, TextLink, TextRef};
-use serde_json::Value;
 
 use crate::state::study_places::Numbering;
 
-/// The links of a stored article's body (`sections[].text`, `news[].text`).
-pub(crate) fn article_links(body: &Value, numbering: Option<&Numbering>) -> ArticleLinks {
-    let of = |list: &str| {
-        body[list]
-            .as_array()
-            .map(Vec::as_slice)
-            .unwrap_or_default()
-            .iter()
-            .map(|item| text_links(item["text"].as_str().unwrap_or_default(), numbering))
-            .collect()
-    };
+pub(crate) fn article_links(article: &PlaceArticle, numbering: Option<&Numbering>) -> ArticleLinks {
+    let links = |text: &str| text_links(text, numbering);
     ArticleLinks {
-        sections: of("sections"),
-        news: of("news"),
+        sections: article.sections.iter().map(|s| links(&s.text)).collect(),
+        news: article.news.iter().map(|n| links(&n.text)).collect(),
     }
 }
 

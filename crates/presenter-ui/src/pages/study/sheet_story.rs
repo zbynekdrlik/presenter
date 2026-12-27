@@ -4,10 +4,10 @@
 use std::future::Future;
 
 use leptos::prelude::*;
+use presenter_api::study::stories::{Story, StoryState};
 use wasm_bindgen::JsValue;
 
 use super::study_error;
-use crate::api::study::StoryView;
 use crate::api::ApiError;
 use crate::state::study_place_story::{poll_delay_ms, stored_label, MAX_POLLS};
 
@@ -22,7 +22,7 @@ pub(super) enum Ask {
     Update,
 }
 
-pub(super) type Held<T> = RwSignal<Option<Result<StoryView<T>, String>>>;
+pub(super) type Held<T> = RwSignal<Option<Result<Story<T>, String>>>;
 
 /// A refusal (the daily cap, a network blip) never wipes a stored story off
 /// the sheet: it is kept with the reason; only a sheet with nothing to show
@@ -52,15 +52,17 @@ pub(super) async fn follow<T, R, RF, S, SF>(target: Held<T>, read: R, start: S, 
 where
     T: Clone + Send + Sync + 'static,
     R: Fn() -> RF,
-    RF: Future<Output = Result<StoryView<T>, ApiError>>,
+    RF: Future<Output = Result<Story<T>, ApiError>>,
     S: Fn(bool) -> SF,
-    SF: Future<Output = Result<StoryView<T>, ApiError>>,
+    SF: Future<Output = Result<Story<T>, ApiError>>,
 {
     let first = match ask {
         Ask::Update => start(true).await,
         Ask::Open | Ask::Retry => match read().await {
-            Ok(view) if view.state == "missing" => start(false).await,
-            Ok(view) if ask == Ask::Retry && view.state == "failed" && view.body.is_none() => {
+            Ok(view) if view.state == StoryState::Missing => start(false).await,
+            Ok(view)
+                if ask == Ask::Retry && view.state == StoryState::Failed && view.body.is_none() =>
+            {
                 start(false).await
             }
             other => other,
@@ -93,7 +95,7 @@ where
 }
 
 /// "Uložené 17. 12. 2026 · model …", the device's own date.
-pub(super) fn stored_line<T>(view: &StoryView<T>) -> Option<String> {
+pub(super) fn stored_line<T>(view: &Story<T>) -> Option<String> {
     let ready_at = view.ready_at.as_deref()?;
     let date = js_sys::Date::new(&JsValue::from_str(ready_at));
     if date.get_time().is_nan() {

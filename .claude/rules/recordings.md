@@ -24,6 +24,10 @@ paths:
 - Two receivers have no common order, so each has its own lines. What the clock drives (the countdown,
   heartbeats) is recorded as `<running>` or left out.
 - A new command gets its line here in the same change.
+- `answers/<area>.txt` (`recordings/answers/`) holds what the server answers to the pages, one request of
+  `presenter-api` after the other: what each one says for a stored thing, for nothing and for a wrong
+  question. An area is recorded BEFORE its types move into `presenter-api`; the answers then stay the same
+  byte for byte. A request of the contract that is not in these files fails a test.
 - **Not recorded:** switching an NDI source on (it needs the library and an encoder; the NDI browser
   tests cover it), interpreters and guests, and the start of a song with a late or lost AbleSet answer
   (`state/song_start_*tests.rs` cover the timing).

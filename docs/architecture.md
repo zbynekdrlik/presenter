@@ -18,17 +18,19 @@ and access from outside need it.
 | Crate | What it owns | Uses |
 |---|---|---|
 | `presenter-core` | Domain types and pure logic, the live messages (`LiveEvent`). Compiled for the server and for the browser | nothing of ours |
+| `presenter-api` | What the server and the pages say to each other: every request with its address, question and answer, written once. No input or output. Moved here area by area (#1142): study so far | core |
 | `presenter-migration` | The database schema, one incremental migration per change | core |
 | `presenter-persistence` | `Repository`: every read and write of the database | core, migration |
 | `presenter-bible` | Reading Bible modules into our form | core |
 | `presenter-importer` | Command-line imports of ProPresenter songs and of Bibles | core, bible, persistence |
 | `presenter-ndi` | NDI in, H.264 out to the TVs over WebRTC (GStreamer). Knows nothing about songs or the database | nothing of ours |
 | `presenter-server` | The process: HTTP, live socket, state, integrations, AI | all of the above |
-| `presenter-ui` | All pages, WebAssembly. Outside the workspace, with its own lock file and build (`scripts/build-ui.sh`) | core |
+| `presenter-ui` | All pages, WebAssembly. Outside the workspace, with its own lock file and build (`scripts/build-ui.sh`) | core, api |
 
 ## Inside the server
 
-- `router/` turns HTTP into calls on `AppState`; one module per area.
+- `router/` turns HTTP into calls on `AppState`; one module per area. `router/contract.rs` serves the requests
+  of `presenter-api`; `presenter-ui/src/api/call.rs` makes them.
 - `state/` is `AppState`: the operations, the caches and the memory of what is on now.
 - `live.rs` is the hub of live messages; `/live/ws` sends them to the pages.
 - `companion/`, `resolume/`, `osc/`, `ableset/`, `android_stage/` each talk to one thing outside.

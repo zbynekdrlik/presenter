@@ -3,6 +3,7 @@
 //! number. Each translation loads on its own, so a failed NLT costs only its
 //! rows. A step replaces the entry: Back returns to where compare was opened.
 
+use presenter_api::study::reading::{Chapter as ChapterText, Verse};
 use std::collections::HashMap;
 
 use leptos::prelude::*;
@@ -15,10 +16,8 @@ use super::scroll::{self, ScrollPlan};
 use super::swipe::SwipeTracker;
 use super::{nav, study_error, ChapterPlace, Study};
 use crate::api::sermons::is_not_found;
-use crate::api::study::{load_chapter, ChapterText};
-use crate::state::study::{
-    chapter_key, step_chapter, visible_favourites, StudyRoute, StudyVerse, StudyView,
-};
+use crate::api::study::load_chapter;
+use crate::state::study::{chapter_key, step_chapter, visible_favourites, StudyRoute, StudyView};
 use crate::state::study_compare::{
     fitted, listed_translations, switch_column, verse_numbers, CompareLayout, MISSING_VERSE,
 };
@@ -90,7 +89,7 @@ pub(super) enum NumberedText {
     Failed,
     /// `only` = the one verse a phone shows.
     Here {
-        verses: Vec<StudyVerse>,
+        verses: Vec<Verse>,
         only: Option<u16>,
     },
 }
@@ -178,12 +177,7 @@ async fn fetch(s: Study, place: ChapterPlace, key: String) {
     }
     let cell = match answer {
         Ok(text) => CompareCell::Ready(text),
-        Err(err) if is_not_found(&err) => CompareCell::Ready(ChapterText {
-            book: String::new(),
-            verses: Vec::new(),
-            prev: None,
-            next: None,
-        }),
+        Err(err) if is_not_found(&err) => CompareCell::Ready(ChapterText::default()),
         Err(err) => CompareCell::Failed(study_error(&err)),
     };
     s.compare.update(|cells| {

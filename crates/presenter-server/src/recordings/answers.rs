@@ -128,3 +128,45 @@ impl Answers {
         text::finish(&self.file, &self.written.join("\n"));
     }
 }
+
+/// A request that nobody recorded could change unnoticed.
+#[test]
+fn every_request_of_the_contract_is_recorded() {
+    use presenter_api::study::{audio, bookmarks, reading, sheets, stories, talks, words};
+
+    let files = ["study_reading", "study_words", "study_bookmarks"];
+    let recorded = files.map(|file| text::recorded(&format!("answers/{file}")).unwrap_or_default());
+    let asked: Vec<(&str, &str)> = recorded
+        .iter()
+        .flat_map(|file| file.lines())
+        .filter_map(|line| line.strip_prefix("== ")?.split_once(' '))
+        .map(|(method, address)| (method, address.split('?').next().unwrap_or(address)))
+        .collect();
+    let same = |pattern: &str, address: &str| {
+        let (mut parts, mut given) = (pattern.split('/'), address.split('/'));
+        parts.by_ref().all(|part| {
+            let given = given.next();
+            given.is_some_and(|given| part.starts_with('{') || part == given)
+        }) && given.next().is_none()
+    };
+    let contract = [
+        audio::ALL,
+        bookmarks::ALL,
+        reading::ALL,
+        sheets::ALL,
+        stories::ALL,
+        talks::ALL,
+        words::ALL,
+    ];
+    let missing: Vec<_> = contract
+        .into_iter()
+        .flatten()
+        .filter(|(method, pattern)| {
+            let method = format!("{method:?}").to_uppercase();
+            !asked
+                .iter()
+                .any(|(name, address)| *name == method && same(pattern, address))
+        })
+        .collect();
+    assert_eq!(missing, Vec::<&(presenter_api::Method, &str)>::new());
+}

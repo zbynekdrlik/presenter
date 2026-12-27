@@ -3,10 +3,10 @@
 //! button keeps (#996), and which folder the sheet opens on. No `web_sys` here,
 //! host-tested with `cargo test --lib`.
 
+use presenter_api::study::bookmarks::Bookmark;
 use presenter_core::bible::reading_plan::{BoundPassage, PassageChapter};
 use presenter_core::bible::sermon::translation_short_code;
 
-use crate::api::bookmarks::Bookmark;
 use crate::api::sermons::SermonPassage;
 
 use crate::state::study::{StudyRoute, StudyView};
@@ -248,18 +248,13 @@ mod tests {
     fn bookmark(id: i64, translation: &str, book: &str, chapter: u16, verse: u16) -> Bookmark {
         Bookmark {
             id,
-            name: String::new(),
             translation: translation.to_string(),
             book_code: "HEB".to_string(),
             book: book.to_string(),
             chapter,
             verse,
             verse_end: verse,
-            text: None,
-            text_translation: None,
-            verse_before: None,
-            verse_after: None,
-            edited: None,
+            ..Bookmark::default()
         }
     }
 

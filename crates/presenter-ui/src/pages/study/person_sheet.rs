@@ -6,6 +6,8 @@
 //! URL `s=osoba-david-rut-4-17`.
 
 use leptos::prelude::*;
+use presenter_api::study::sheets::{Person, ReadPerson, Reader};
+use presenter_api::study::stories::{ReadPersonStory, StartPersonStory, StoryAsk, StoryState};
 use presenter_core::bible::place_story::PersonStory;
 use presenter_core::bible::text_refs::TextLink;
 use wasm_bindgen::JsCast;
@@ -17,8 +19,8 @@ use super::sheet_left::{self, open_verse};
 use super::sheet_story::{follow, stored_line, Ask, Held};
 use super::verses_by_book::{books_view, reader_translation, Opened};
 use super::{nav, place_sheet, study_error, Study};
+use crate::api::call::call;
 use crate::api::sermons::is_not_found;
-use crate::api::study::{load_person, load_person_story, start_person_story, PersonDetail};
 use crate::state::study::StudySheet;
 use crate::state::study_people::{years_words, TableId};
 
@@ -27,7 +29,7 @@ const PERSON: &str = "[data-role=\"bible-person\"]";
 #[derive(Debug, Clone, PartialEq)]
 enum Loaded {
     Loading,
-    Ready(Box<PersonDetail>),
+    Ready(Box<Person>),
     Missing,
     Failed(String),
 }
@@ -66,7 +68,7 @@ pub(super) fn open_person(s: Study) -> Memo<Option<TableId>> {
 }
 
 /// The first lines: when, and who it was.
-fn who_view(person: &PersonDetail) -> AnyView {
+fn who_view(person: &Person) -> AnyView {
     let when = match &person.years {
         Some(years) => {
             view! { {years_words(years, person.sex)} " " <b>{years.label.clone()}</b> }.into_any()
@@ -121,7 +123,8 @@ fn story_view(story: Held<PersonStory>, ask: Callback<Ask>, open: Callback<TextL
             Some(Err(message)) => failed(message.clone()).into_any(),
             Some(Ok(view)) => match &view.body {
                 Some(told) => {
-                    let links = view.links.sections.first().cloned().unwrap_or_default();
+                    let links = view.links.as_ref().and_then(|links| links.sections.first());
+                    let links = links.cloned().unwrap_or_default();
                     let running = view.running();
                     let warning = view.error.clone().filter(|_| !running).map(|reason| {
                         view! {
@@ -152,7 +155,7 @@ fn story_view(story: Held<PersonStory>, ask: Callback<Ask>, open: Callback<TextL
                     }
                     .into_any()
                 }
-                None if view.state == "off" => view! {
+                None if view.state == StoryState::Off => view! {
                     <p class="study-sheet__hint" data-role="person-story-off">
                         "AI tu nie je zapnutá — zobrazujem rodokmeň a verše."
                     </p>
@@ -172,14 +175,22 @@ fn story_view(story: Held<PersonStory>, ask: Callback<Ask>, open: Callback<TextL
     .into_any()
 }
 
-fn detail_view(s: Study, id: TableId, person: &PersonDetail) -> AnyView {
+fn detail_view(s: Study, id: TableId, person: &Person) -> AnyView {
     let opened = Opened::new();
     let story: Held<PersonStory> = RwSignal::new(None);
     let ask = Callback::new(move |ask: Ask| {
         let translation = reader_translation(s);
         leptos::task::spawn_local(async move {
-            let read = || load_person_story(id.as_str(), &translation);
-            let start = |update| start_person_story(id.as_str(), &translation, update);
+            let (person, reader) = (id.as_str().to_string(), translation);
+            let read = || call(ReadPersonStory, person.clone(), Reader::of(&reader));
+            let start = |update| {
+                let translation = Some(reader.clone());
+                let ask = StoryAsk {
+                    translation,
+                    update,
+                };
+                call(StartPersonStory, person.clone(), ask)
+            };
             follow(story, read, start, ask).await;
         });
     });
@@ -257,7 +268,7 @@ pub(super) fn PersonSheet(s: Study, id: TableId) -> impl IntoView {
         let asked = translation.get();
         loaded.set(Loaded::Loading);
         leptos::task::spawn_local(async move {
-            let answer = match load_person(id.as_str(), &asked).await {
+            let answer = match call(ReadPerson, id.as_str().to_string(), Reader::of(&asked)).await {
                 Ok(person) => Loaded::Ready(Box::new(person)),
                 Err(err) if is_not_found(&err) => Loaded::Missing,
                 Err(err) => Loaded::Failed(study_error(&err)),

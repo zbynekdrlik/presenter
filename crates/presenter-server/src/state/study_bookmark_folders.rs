@@ -9,6 +9,7 @@
 //! The rules live here (`BookmarkRefusal` → 422); the repository refuses a
 //! name in use (409) and another owner's folder (404).
 
+use presenter_api::study::bookmarks::{Folder, Folders};
 use presenter_persistence::StudyBookmarkFolderRecord;
 
 use super::study_bookmarks::{BookmarkRefusal, LOG_TARGET};
@@ -21,22 +22,12 @@ pub(crate) const MAX_FOLDER_NAME_CHARS: usize = 40;
 /// The most folders one reader keeps.
 pub(crate) const MAX_FOLDERS: usize = 30;
 
-/// A folder as the API shows it; `count` = its bookmarks.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct BookmarkFolder {
-    pub(crate) id: i64,
-    pub(crate) name: String,
-    pub(crate) count: usize,
-}
-
-impl From<StudyBookmarkFolderRecord> for BookmarkFolder {
-    fn from(row: StudyBookmarkFolderRecord) -> Self {
-        Self {
-            id: row.id,
-            name: row.name,
-            // A COUNT(*) is never negative.
-            count: usize::try_from(row.count).unwrap_or(0),
-        }
+fn read_row(row: StudyBookmarkFolderRecord) -> Folder {
+    Folder {
+        id: row.id,
+        name: row.name,
+        // A COUNT(*) is never negative.
+        count: usize::try_from(row.count).unwrap_or(0),
     }
 }
 
@@ -60,25 +51,15 @@ pub(crate) fn check_folder_name(name: &str) -> Result<String, BookmarkRefusal> {
 }
 
 impl AppState {
-    pub(crate) async fn list_study_bookmark_folders(
+    pub(crate) async fn study_bookmark_folders(
         &self,
         owner: Option<&str>,
-    ) -> anyhow::Result<Vec<BookmarkFolder>> {
-        Ok(self
-            .repository
-            .list_study_bookmark_folders(owner)
-            .await?
-            .into_iter()
-            .map(BookmarkFolder::from)
-            .collect())
-    }
-
-    /// How many bookmarks the default folder holds.
-    pub(crate) async fn count_default_study_bookmarks(
-        &self,
-        owner: Option<&str>,
-    ) -> anyhow::Result<usize> {
-        self.repository.count_study_bookmarks(owner, None).await
+    ) -> anyhow::Result<Folders> {
+        let folders = self.repository.list_study_bookmark_folders(owner).await?;
+        Ok(Folders {
+            default_count: self.repository.count_study_bookmarks(owner, None).await?,
+            folders: folders.into_iter().map(read_row).collect(),
+        })
     }
 
     /// A new folder at the end of the reader's list.
@@ -86,7 +67,7 @@ impl AppState {
         &self,
         owner: Option<&str>,
         name: &str,
-    ) -> anyhow::Result<BookmarkFolder> {
+    ) -> anyhow::Result<Folder> {
         let name = check_folder_name(name)?;
         if self
             .repository
@@ -105,7 +86,7 @@ impl AppState {
             .insert_study_bookmark_folder(owner, &name)
             .await?;
         log_folder("create", owner, &row);
-        Ok(row.into())
+        Ok(read_row(row))
     }
 
     pub(crate) async fn rename_study_bookmark_folder(
@@ -113,14 +94,14 @@ impl AppState {
         owner: Option<&str>,
         id: i64,
         name: &str,
-    ) -> anyhow::Result<BookmarkFolder> {
+    ) -> anyhow::Result<Folder> {
         let name = check_folder_name(name)?;
         let row = self
             .repository
             .rename_study_bookmark_folder(owner, id, &name)
             .await?;
         log_folder("rename", owner, &row);
-        Ok(row.into())
+        Ok(read_row(row))
     }
 
     /// Deletes the folder and its bookmarks; answers the folder as it was
@@ -129,13 +110,13 @@ impl AppState {
         &self,
         owner: Option<&str>,
         id: i64,
-    ) -> anyhow::Result<BookmarkFolder> {
+    ) -> anyhow::Result<Folder> {
         let row = self
             .repository
             .delete_study_bookmark_folder(owner, id)
             .await?;
         log_folder("delete", owner, &row);
-        Ok(row.into())
+        Ok(read_row(row))
     }
 
     /// The folders in a new order, the whole list (a stale set is 409).
@@ -174,7 +155,7 @@ fn log_folder(op: &str, owner: Option<&str>, row: &StudyBookmarkFolderRecord) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::state::study_bookmarks::PlaceRequest;
+    use presenter_api::study::bookmarks::BookmarkPlace;
     use presenter_core::bible::BibleIngestionBatch;
     use presenter_core::{BiblePassage, BibleReference, BibleTranslation};
     use presenter_persistence::RepositoryError;
@@ -199,8 +180,8 @@ mod tests {
         state
     }
 
-    fn heb(verse: u16) -> PlaceRequest {
-        PlaceRequest {
+    fn heb(verse: u16) -> BookmarkPlace {
+        BookmarkPlace {
             translation: "slk-seb".to_string(),
             book_code: "HEB".to_string(),
             chapter: 11,
@@ -258,13 +239,11 @@ mod tests {
         assert_eq!(list.len(), 1);
         assert_eq!(list[0].name, "Hebrejom 11:2");
         assert_eq!(list[0].text.as_deref(), Some("verš 2"));
-        let folders = state
-            .list_study_bookmark_folders(me)
-            .await
-            .expect("folders");
+        let all = state.study_bookmark_folders(me).await.expect("folders");
+        assert_eq!(all.default_count, 1);
         assert_eq!(
-            folders,
-            vec![BookmarkFolder {
+            all.folders,
+            vec![Folder {
                 id: viera.id,
                 name: "Viera".to_string(),
                 count: 1
@@ -281,9 +260,10 @@ mod tests {
             .expect("delete");
         assert_eq!(gone.count, 1);
         assert!(state
-            .list_study_bookmark_folders(me)
+            .study_bookmark_folders(me)
             .await
             .expect("folders")
+            .folders
             .is_empty());
         let default = state.list_study_bookmarks(me, None).await.expect("default");
         assert_eq!(default.len(), 1, "the default folder is untouched");

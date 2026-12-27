@@ -3,10 +3,10 @@
 //! keeps the server's Slovak text (`ApiError::Refused`).
 
 use chrono::NaiveDate;
+use presenter_core::bible::running_text::Side;
 use presenter_core::bible::sermon::SourceVerse;
 use serde::{Deserialize, Serialize};
 
-use super::bookmarks::Side;
 use super::{
     delete_json_refusal, delete_refusal, finish_json, get_json, patch_json_refusal,
     post_json_refusal, start_keepalive, ApiError,
