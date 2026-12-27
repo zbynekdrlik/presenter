@@ -9,6 +9,8 @@
 //!
 //! One place for the page and the server, so both always show the same text.
 
+use serde::{Deserialize, Serialize};
+
 /// One line as it is shown: the capitals made, the verse number apart.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TextLine {
@@ -97,7 +99,8 @@ pub fn passage_text(verses: (u16, u16), lines: &[(u16, String)]) -> String {
 }
 
 /// Which side of a passage gets one more verse.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Side {
     Before,
     After,

@@ -9,7 +9,6 @@ paths:
   - "crates/presenter-ui/src/pages/guest/**"
   - "crates/presenter-ui/src/state/guest.rs"
   - "crates/presenter-ui/src/ws/guest.rs"
-  - "crates/presenter-ui/src/api/guest.rs"
   - "crates/presenter-ui/guest-player.js"
   - "crates/presenter-ui/styles/guest.css"
   - "tests/e2e/guest-translate.spec.ts"

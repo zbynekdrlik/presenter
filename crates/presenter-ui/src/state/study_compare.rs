@@ -1,7 +1,7 @@
 //! The compare view's pure half (#851 spec §6.5): which translations it shows
 //! and which verse numbers its rows have. Host-tested with `cargo test --lib`.
 
-use crate::state::study::StudyVerse;
+use presenter_api::study::reading::Verse;
 
 /// A translation lacks this verse (numbering differs, Mal 4:5 vs the SEB).
 pub const MISSING_VERSE: &str = "— (v tomto preklade tento verš nie je; číslovanie sa môže líšiť)";
@@ -85,7 +85,7 @@ pub fn switch_column(shown: &[String], column: usize, code: &str) -> Vec<String>
 }
 
 /// Every verse number any column has, in order: the rows of the grid.
-pub fn verse_numbers<'a>(columns: impl Iterator<Item = &'a [StudyVerse]>) -> Vec<u16> {
+pub fn verse_numbers<'a>(columns: impl Iterator<Item = &'a [Verse]>) -> Vec<u16> {
     let mut numbers: Vec<u16> = columns.flatten().map(|verse| verse.verse).collect();
     numbers.sort_unstable();
     numbers.dedup();
@@ -100,16 +100,12 @@ mod tests {
         list.iter().map(ToString::to_string).collect()
     }
 
-    fn verses(numbers: &[u16]) -> Vec<StudyVerse> {
+    fn verses(numbers: &[u16]) -> Vec<Verse> {
         numbers
             .iter()
-            .map(|verse| StudyVerse {
+            .map(|verse| Verse {
                 verse: *verse,
-                text: String::new(),
-                markup: None,
-                places: Vec::new(),
-                people: Vec::new(),
-                things: Vec::new(),
+                ..Verse::default()
             })
             .collect()
     }

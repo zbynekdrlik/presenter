@@ -21,6 +21,7 @@
 //! - **Idle clear per conversation (#665)** at the start of each turn.
 
 use super::ChatMessage;
+use presenter_api::assistant::ConversationId;
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::SystemTime;
@@ -30,27 +31,6 @@ use tracing::{info, warn};
 /// How many conversations the server keeps at once (one per browser that
 /// used the AI recently). SNV has a handful of operators.
 pub(crate) const MAX_CONVERSATIONS: usize = 32;
-
-/// A conversation id a browser sent: 8–64 characters of `[A-Za-z0-9_-]`
-/// (the page sends a UUID v4).
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub(crate) struct ConversationId(String);
-
-impl ConversationId {
-    /// `None` for anything that is not a valid id.
-    pub(crate) fn parse(raw: &str) -> Option<Self> {
-        let valid_len = (8..=64).contains(&raw.len());
-        let valid_chars = raw
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
-        (valid_len && valid_chars).then(|| Self(raw.to_string()))
-    }
-
-    /// The first 8 characters, for log lines.
-    pub(crate) fn prefix(&self) -> &str {
-        self.0.get(..8).unwrap_or(&self.0)
-    }
-}
 
 /// One browser's conversation.
 #[derive(Default)]
@@ -243,18 +223,6 @@ mod tests {
 
     fn id(n: usize) -> ConversationId {
         ConversationId::parse(&format!("browser-{n:04}")).unwrap()
-    }
-
-    #[test]
-    fn ids_are_8_to_64_safe_characters() {
-        assert!(ConversationId::parse("0f8e9a2c-4b1d-4e7f-9a3b-1c2d3e4f5a6b").is_some());
-        assert!(ConversationId::parse("abc_DEF-12").is_some());
-        assert!(ConversationId::parse(&"a".repeat(64)).is_some());
-        assert!(ConversationId::parse("short").is_none());
-        assert!(ConversationId::parse(&"a".repeat(65)).is_none());
-        assert!(ConversationId::parse("has space1").is_none());
-        assert!(ConversationId::parse("../../etc/x").is_none());
-        assert!(ConversationId::parse("").is_none());
     }
 
     #[test]

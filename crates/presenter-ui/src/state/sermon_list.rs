@@ -2,8 +2,7 @@
 //! into upcoming and older. Today always comes from the server, never the phone.
 
 use chrono::{Datelike, NaiveDate, Weekday};
-
-use crate::api::sermons::SermonSummary;
+use presenter_api::bible::sermons::SermonRow;
 
 /// "Staršie" keeps this many rows.
 const OLDER_ROWS: usize = 20;
@@ -42,10 +41,7 @@ pub fn count_text(items: usize, slides: usize) -> String {
 
 /// Upcoming (`service_date ≥ today`, soonest first) and the last 20 older ones
 /// (newest first).
-pub fn split_sermons(
-    sermons: &[SermonSummary],
-    today: NaiveDate,
-) -> (Vec<SermonSummary>, Vec<SermonSummary>) {
+pub fn split_sermons(sermons: &[SermonRow], today: NaiveDate) -> (Vec<SermonRow>, Vec<SermonRow>) {
     let (mut upcoming, mut older): (Vec<_>, Vec<_>) = sermons
         .iter()
         .cloned()
@@ -67,13 +63,13 @@ pub fn split_sermons(
 /// The "Pridať do kázne" choice (#936): every upcoming sermon and the 20 newest
 /// older ones, the newest service date first, so the sermon being prepared
 /// sits right under "Nová kázeň".
-pub fn add_choices(sermons: &[SermonSummary], today: NaiveDate) -> Vec<SermonSummary> {
+pub fn add_choices(sermons: &[SermonRow], today: NaiveDate) -> Vec<SermonRow> {
     let (upcoming, older) = split_sermons(sermons, today);
     upcoming.into_iter().rev().chain(older).collect()
 }
 
 /// "Moje": only the sermons this Access e-mail wrote.
-pub fn only_mine(sermons: &[SermonSummary], email: &str) -> Vec<SermonSummary> {
+pub fn only_mine(sermons: &[SermonRow], email: &str) -> Vec<SermonRow> {
     sermons
         .iter()
         .filter(|sermon| sermon.author_email.as_deref() == Some(email))
@@ -84,19 +80,21 @@ pub fn only_mine(sermons: &[SermonSummary], email: &str) -> Vec<SermonSummary> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::state::test_ids;
 
     fn date(y: i32, m: u32, d: u32) -> NaiveDate {
         NaiveDate::from_ymd_opt(y, m, d).expect("a date")
     }
 
-    fn sermon(title: &str, service_date: NaiveDate, author: Option<&str>) -> SermonSummary {
-        SermonSummary {
-            id: title.to_string(),
+    fn sermon(title: &str, service_date: NaiveDate, author: Option<&str>) -> SermonRow {
+        SermonRow {
+            id: test_ids::presentation(title),
             title: title.to_string(),
             service_date,
             author_email: author.map(str::to_string),
             item_count: 0,
             slide_count: 0,
+            updated_at: chrono::DateTime::default(),
             revision: 0,
         }
     }
@@ -126,8 +124,7 @@ mod tests {
             sermon("dávno", date(2026, 1, 1), None),
         ];
         let (upcoming, older) = split_sermons(&list, today);
-        let titles =
-            |rows: &[SermonSummary]| rows.iter().map(|r| r.title.clone()).collect::<Vec<_>>();
+        let titles = |rows: &[SermonRow]| rows.iter().map(|r| r.title.clone()).collect::<Vec<_>>();
         assert_eq!(titles(&upcoming), ["dnes", "neskôr"]);
         assert_eq!(titles(&older), ["včera", "dávno"]);
     }

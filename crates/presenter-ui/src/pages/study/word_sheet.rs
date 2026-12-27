@@ -3,6 +3,8 @@
 //! page closes the sheet. ◀ ▶ and the number tabs replace the entry, a
 //! derivation link adds one, so Back returns through the links.
 
+use presenter_api::study::reading::Verse;
+use presenter_api::study::words::{ReadWord, Word};
 use std::collections::HashMap;
 
 use leptos::prelude::*;
@@ -12,9 +14,8 @@ use super::compare::{self, NumberedText};
 use super::scroll::ScrollPlan;
 use super::sheet::Sheet;
 use super::{nav, reader, study_error, Chapter, Study};
-use crate::api::sermons::is_not_found;
-use crate::api::study::{load_word_entry, WordEntry};
-use crate::state::study::{StudyRoute, StudyVerse, StudyView};
+use crate::api::call::call;
+use crate::state::study::{StudyRoute, StudyView};
 use crate::state::study_word::{
     find_word, first_sentence, linked_parts, neighbour_word, WordInfo, WordPlace, SCOPE_ALL,
 };
@@ -23,7 +24,7 @@ use crate::state::study_word::{
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum Lexicon {
     Loading,
-    Ready(Box<WordEntry>),
+    Ready(Box<Word>),
     /// No such entry here: the dictionary was not imported.
     Missing,
     Failed(String),
@@ -43,7 +44,7 @@ enum WordOnPage {
     Here(WordInfo),
 }
 
-fn among(verses: &[StudyVerse], word: &WordPlace, only: Option<u16>) -> WordOnPage {
+fn among(verses: &[Verse], word: &WordPlace, only: Option<u16>) -> WordOnPage {
     find_word(verses, word, only).map_or(WordOnPage::Gone, WordOnPage::Here)
 }
 
@@ -83,9 +84,9 @@ fn fetch_entry(s: Study, number: String) {
         entries.insert(number.clone(), Lexicon::Loading);
     });
     leptos::task::spawn_local(async move {
-        let entry = match load_word_entry(&number).await {
+        let entry = match call(ReadWord, number.clone(), ()).await {
             Ok(entry) => Lexicon::Ready(Box::new(entry)),
-            Err(err) if is_not_found(&err) => Lexicon::Missing,
+            Err(err) if err.is_not_found() => Lexicon::Missing,
             Err(err) => Lexicon::Failed(study_error(&err)),
         };
         s.lexicon.update(|entries| {
@@ -184,7 +185,7 @@ fn derivation_view(s: Study, text: &str) -> impl IntoView {
         .collect_view()
 }
 
-fn entry_view(s: Study, entry: &WordEntry, full: RwSignal<bool>) -> impl IntoView {
+fn entry_view(s: Study, entry: &Word, full: RwSignal<bool>) -> impl IntoView {
     let rtl = entry.strongs.starts_with('H').then_some("rtl");
     let whole = entry.definition.clone();
     let peek = first_sentence(&entry.definition).to_string();

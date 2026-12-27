@@ -360,6 +360,16 @@ jobs:
         env:
           RUST_LOG: debug
 
+      - name: Keep the recordings that are not as before
+        # A wanted change is taken from here, no local build is needed.
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: recordings
+          path: target/recordings/
+          retention-days: 7
+          if-no-files-found: ignore
+
       - name: Sum up the coverage
         run: cargo llvm-cov report --json --summary-only --output-path coverage.json
 
@@ -405,6 +415,9 @@ jobs:
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+          targets: wasm32-unknown-unknown
 
       - name: Setup Rust cache
         uses: Swatinem/rust-cache@v2
@@ -412,6 +425,11 @@ jobs:
           shared-key: test-ui
           workspaces: crates/presenter-ui
           cache-on-failure: false
+
+      # The job "Clippy" lints the workspace, which this crate is not a part of.
+      - name: Lint the interface
+        run: cargo clippy --target wasm32-unknown-unknown --all-targets -- -D warnings -W clippy::all
+        working-directory: crates/presenter-ui
 
       - name: Run presenter-ui unit tests
         run: cargo test --lib
@@ -515,6 +533,12 @@ jobs:
         run: |
           set -euo pipefail
           python3 -m unittest discover -s scripts/ci -p 'test_no_local_cargo_fallback.py' -v
+
+      # #1142: a wire type beside a handler or in the pages' api/ has a twin nobody compares.
+      - name: Check that new wire types stand in presenter-api (#1142)
+        run: |
+          set -euo pipefail
+          python3 -m unittest discover -s scripts/ci -p 'test_wire_types.py' -v
 
       # quality-check.sh hung on a stdin that never closes (an rg without a path).
       - name: Test that quality-check.sh never reads its stdin

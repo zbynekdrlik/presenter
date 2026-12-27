@@ -1,10 +1,11 @@
 //! The place stories (#1089) on `AppState`: what the sheet reads (the stored
-//! story of a key as a `StoryView`), a start (hand back the running or stored
+//! story of a key as the contract's `Story`), a start (hand back the running or stored
 //! one, else a copy from the sync peer, else the daily cap, then a paid job in
 //! its own task) and the job itself.
 
 use std::time::Instant;
 
+use presenter_api::study::stories::{Story, StoryState};
 use presenter_core::bible::people::PersonRecord;
 use presenter_core::bible::place_story::{
     PersonStory, PlaceArticle, PlaceScene, StoryKey, StoryStatus, PROMPT_VERSION,
@@ -12,7 +13,7 @@ use presenter_core::bible::place_story::{
 use presenter_core::bible::places::PlaceRecord;
 use presenter_core::bible::things::ThingRecord;
 use presenter_persistence::PlaceStoryRow;
-use serde::Serialize;
+use serde::de::DeserializeOwned;
 
 use super::AppState;
 use crate::ai::AiSettings;
@@ -23,39 +24,14 @@ use crate::place_story::scene::make_scene;
 use crate::place_story::thing::make_thing;
 use crate::place_story::{LiveGuard, StoryRefusal, CUT_OFF};
 
-/// What the sheet reads about one story.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct StoryView {
-    /// `missing` / `running` / `ready` / `failed` / `off`.
-    pub(crate) state: &'static str,
-    /// A stored story is being remade (it stays shown meanwhile).
-    pub(crate) updating: bool,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub(crate) body: Option<serde_json::Value>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub(crate) model: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub(crate) prompt_version: Option<u32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub(crate) ready_at: Option<String>,
-    /// The latest attempt's Slovak reason (a failed update keeps the body).
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub(crate) error: Option<String>,
-}
-
-impl StoryView {
-    fn empty(state: &'static str) -> Self {
-        Self {
-            state,
-            updating: false,
-            body: None,
-            model: None,
-            prompt_version: None,
-            ready_at: None,
-            error: None,
-        }
-    }
+/// The stored body, when this release still reads its shape.
+fn read_body<T: DeserializeOwned>(row: &PlaceStoryRow) -> Option<T> {
+    serde_json::from_str(row.body.as_deref()?)
+        .inspect_err(|err| {
+            let key = row.key.as_text();
+            tracing::warn!(target: "presenter::study::places", %key, %err, "stored story not readable");
+        })
+        .ok()
 }
 
 /// What a story is made for.
@@ -144,42 +120,42 @@ impl AppState {
         &self.bible.stories.http
     }
 
-    /// The stored story of `key` as the sheet reads it.
-    pub(crate) async fn place_story_view(&self, key: &StoryKey) -> anyhow::Result<StoryView> {
+    /// The stored story of `key` as the sheet reads it; its links are the router's.
+    pub(crate) async fn place_story_view<T: DeserializeOwned>(
+        &self,
+        key: &StoryKey,
+    ) -> anyhow::Result<Story<T>> {
         let row = self.repository().place_story(key).await?;
         Ok(self.present_story(row))
     }
 
-    fn present_story(&self, row: Option<PlaceStoryRow>) -> StoryView {
+    fn present_story<T: DeserializeOwned>(&self, row: Option<PlaceStoryRow>) -> Story<T> {
         let Some(row) = row else {
-            let state =
-                if self.place_stories_enabled() || self.bible.stories.config.peer_url.is_some() {
-                    "missing"
-                } else {
-                    "off"
-                };
-            return StoryView::empty(state);
+            let elsewhere = self.bible.stories.config.peer_url.is_some();
+            return Story::unwritten(if self.place_stories_enabled() || elsewhere {
+                StoryState::Missing
+            } else {
+                StoryState::Off
+            });
         };
         let live = self.bible.stories.is_live(&row.key.as_text());
-        let body = row
-            .body
-            .as_deref()
-            .and_then(|json| serde_json::from_str::<serde_json::Value>(json).ok());
+        let body = read_body(&row);
+        // A try that failed keeps the story it was to replace.
+        let kept = if body.is_some() {
+            StoryState::Ready
+        } else {
+            StoryState::Failed
+        };
         let (state, updating, error) = match (row.status, live, body.is_some()) {
-            (StoryStatus::Running, true, true) => ("ready", true, None),
-            (StoryStatus::Running, true, false) => ("running", false, None),
-            (StoryStatus::Running, false, has_body) => {
-                let state = if has_body { "ready" } else { "failed" };
-                (state, false, Some(CUT_OFF.to_string()))
-            }
-            (StoryStatus::Ready, _, true) => ("ready", false, None),
-            (StoryStatus::Ready, _, false) => ("failed", false, row.error.clone()),
-            (StoryStatus::Failed, _, has_body) => {
-                let state = if has_body { "ready" } else { "failed" };
-                (state, false, row.error.clone())
+            (StoryStatus::Running, true, true) => (StoryState::Ready, true, None),
+            (StoryStatus::Running, true, false) => (StoryState::Running, false, None),
+            (StoryStatus::Running, false, _) => (kept, false, Some(CUT_OFF.to_string())),
+            (StoryStatus::Ready, _, true) => (StoryState::Ready, false, None),
+            (StoryStatus::Ready, _, false) | (StoryStatus::Failed, _, _) => {
+                (kept, false, row.error.clone())
             }
         };
-        StoryView {
+        Story {
             state,
             updating,
             body,
@@ -187,6 +163,7 @@ impl AppState {
             prompt_version: row.prompt_version,
             ready_at: row.ready_at,
             error,
+            links: None,
         }
     }
 
@@ -224,12 +201,12 @@ impl AppState {
     /// `update`). Decided under one lock, so two taps never pay twice for one
     /// key. `settings` = the AI backend the job uses (`None` = not needed:
     /// this site makes no stories).
-    pub(crate) async fn start_place_story(
+    pub(crate) async fn start_place_story<T: DeserializeOwned>(
         &self,
         request: StoryRequest,
         update: bool,
         settings: Option<AiSettings>,
-    ) -> anyhow::Result<StoryView> {
+    ) -> anyhow::Result<Story<T>> {
         let stories = self.bible.stories.clone();
         let key = request.key();
         let text = key.as_text();
@@ -278,7 +255,11 @@ impl AppState {
     }
 
     /// The sync peer's stored copy, kept with its model and date.
-    async fn copy_from_peer(&self, request: &StoryRequest, key: &StoryKey) -> Option<StoryView> {
+    async fn copy_from_peer<T: DeserializeOwned>(
+        &self,
+        request: &StoryRequest,
+        key: &StoryKey,
+    ) -> Option<Story<T>> {
         let config = &self.bible.stories.config;
         let base = config.peer_url.as_deref()?;
         let PeerStory {

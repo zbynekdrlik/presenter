@@ -1,17 +1,14 @@
-//! In-editor web-font upload + delete panel (#778), a sibling of
-//! `editor_assets.rs`. Uploads one or more `.ttf`/`.otf` files (each via a
-//! single multipart `POST /stream/fonts`, field `file`), lists the uploaded
-//! faces grouped by their parsed family/weight/italic, and deletes via
-//! `DELETE /stream/fonts/{id}` — surfacing the guarded 409 (a family's last
-//! face still used by a text element) as a toast. After any change it reloads
-//! the ctx font list and re-injects the generated `@font-face` stylesheet so
-//! the font picker's in-face previews update.
+//! The uploaded fonts (#778): upload some, delete one. A family's last face that
+//! a text is written in is not deleted; the refusal is a toast. After a change
+//! the list and the `@font-face` rules are read again, so the previews follow.
 
 use leptos::prelude::*;
+use presenter_api::stream::files::AddFont;
 use presenter_core::StreamFont;
 use wasm_bindgen::JsCast;
 
 use super::StreamEditorCtx;
+use crate::api::call::upload;
 
 /// The assets-panel section for uploading + managing web fonts.
 #[component]
@@ -48,13 +45,7 @@ pub fn FontPanel(ctx: StreamEditorCtx) -> impl IntoView {
             let mut errors: Vec<String> = Vec::new();
             for file in &selected {
                 let name = file.name();
-                let Ok(form) = web_sys::FormData::new() else {
-                    continue;
-                };
-                if form.append_with_blob("file", file).is_err() {
-                    continue;
-                }
-                match crate::api::post_form_data::<StreamFont>("/stream/fonts", &form).await {
+                match upload(AddFont, (), file).await {
                     Ok(_) => ok += 1,
                     Err(e) => errors.push(format!("{name}: {e}")),
                 }
@@ -119,7 +110,7 @@ pub fn FontPanel(ctx: StreamEditorCtx) -> impl IntoView {
                         let family = f.family.clone();
                         let preview_style = format!(
                             "font-family:\"{}\";font-weight:{};font-style:{};",
-                            family.replace('"', "").replace('\\', ""),
+                            family.replace(['"', '\\'], ""),
                             f.weight,
                             if f.italic { "italic" } else { "normal" },
                         );

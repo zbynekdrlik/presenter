@@ -17,37 +17,13 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 
 use gloo_timers::callback::Timeout;
-use serde::Serialize;
+use presenter_api::pages::{RecordUse, Shell, Use, Used, MAX_NAME};
 use wasm_bindgen::prelude::*;
 use wasm_bindgen::JsCast;
 
-const URL: &str = "/ui/usage";
+use crate::api::call::{outgoing, Outgoing};
+
 const SEND_AFTER_MS: u32 = 10_000;
-/// The server's bound on a row's name.
-const MAX_NAME: usize = 80;
-
-/// How a control was used: the DOM event the listener heard.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-enum Kind {
-    Click,
-    Change,
-    Submit,
-    Input,
-}
-
-impl Kind {
-    const ALL: [Kind; 4] = [Kind::Click, Kind::Change, Kind::Submit, Kind::Input];
-
-    /// The DOM event's name, which is also the name the server stores.
-    fn as_str(self) -> &'static str {
-        match self {
-            Kind::Click => "click",
-            Kind::Change => "change",
-            Kind::Submit => "submit",
-            Kind::Input => "input",
-        }
-    }
-}
 
 /// What a control is, for which of its events names the gesture.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -77,11 +53,11 @@ fn field_of(tag: &str, input_type: Option<&str>) -> Field {
 }
 
 /// Whether `kind` on a `field` is the one count of its gesture.
-fn counted(kind: Kind, field: Field) -> bool {
+fn counted(kind: Use, field: Field) -> bool {
     match field {
-        Field::Text => kind == Kind::Input,
-        Field::Choice => kind == Kind::Change,
-        Field::Other => matches!(kind, Kind::Click | Kind::Submit),
+        Field::Text => kind == Use::Input,
+        Field::Choice => kind == Use::Change,
+        Field::Other => matches!(kind, Use::Click | Use::Submit),
     }
 }
 
@@ -117,18 +93,9 @@ impl<T: PartialEq> InputRun<T> {
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 struct Control {
     page: String,
-    shell: String,
+    shell: Shell,
     role: String,
-    kind: Kind,
-}
-
-#[derive(Debug, PartialEq, Eq, Serialize)]
-struct Row<'a> {
-    page: &'a str,
-    shell: &'a str,
-    role: &'a str,
-    kind: &'static str,
-    count: u32,
+    kind: Use,
 }
 
 #[derive(Default)]
@@ -145,18 +112,18 @@ thread_local! {
     static TYPING: RefCell<InputRun<web_sys::Element>> = const { RefCell::new(InputRun::new()) };
 }
 
-fn batch_json(counts: &BTreeMap<Control, u32>) -> Option<String> {
-    let rows: Vec<Row<'_>> = counts
-        .iter()
-        .map(|(control, count)| Row {
-            page: &control.page,
-            shell: &control.shell,
-            role: &control.role,
-            kind: control.kind.as_str(),
-            count: *count,
+fn batch(counts: BTreeMap<Control, u32>) -> Option<Outgoing> {
+    let used: Vec<Used> = counts
+        .into_iter()
+        .map(|(control, count)| Used {
+            page: control.page,
+            shell: control.shell,
+            role: control.role,
+            kind: control.kind,
+            count,
         })
         .collect();
-    serde_json::to_string(&rows).ok()
+    outgoing(RecordUse, &(), &used).ok()
 }
 
 fn send_now() {
@@ -168,11 +135,11 @@ fn send_now() {
     if counts.is_empty() {
         return;
     }
-    if let (Some(window), Some(batch)) = (web_sys::window(), batch_json(&counts)) {
+    if let (Some(window), Some(batch)) = (web_sys::window(), batch(counts)) {
         // `false` = the browser's queue is full: those counts are simply lost.
         let _ = window
             .navigator()
-            .send_beacon_with_opt_str(URL, Some(&batch));
+            .send_beacon_with_opt_str(&batch.address, batch.body.as_deref());
     }
 }
 
@@ -189,16 +156,16 @@ fn count(control: Control) {
     });
 }
 
-fn used_control(kind: Kind, ev: &web_sys::Event) -> Option<Control> {
+fn used_control(kind: Use, ev: &web_sys::Event) -> Option<Control> {
     let target = ev.target()?.dyn_into::<web_sys::Element>().ok()?;
-    if kind == Kind::Submit {
+    if kind == Use::Submit {
         end_typing();
     }
     let input_type = target.get_attribute("type");
     if !counted(kind, field_of(&target.tag_name(), input_type.as_deref())) {
         return None;
     }
-    if kind == Kind::Input {
+    if kind == Use::Input {
         let chars = text_length(&target);
         if !TYPING.with(|typing| typing.borrow_mut().starts(target.clone(), chars)) {
             return None;
@@ -213,7 +180,7 @@ fn used_control(kind: Kind, ev: &web_sys::Event) -> Option<Control> {
     let shell = document.body()?.get_attribute("data-shell");
     (role.len() <= MAX_NAME).then_some(Control {
         page,
-        shell: shell_name(shell.as_deref()).to_string(),
+        shell: shell_of(shell.as_deref()),
         role,
         kind,
     })
@@ -232,10 +199,10 @@ fn end_typing() {
 }
 
 /// Pages without the phone shell are desktop pages.
-fn shell_name(shell: Option<&str>) -> &'static str {
+fn shell_of(shell: Option<&str>) -> Shell {
     match shell {
-        Some("phone") => "phone",
-        _ => "desktop",
+        Some("phone") => Shell::Phone,
+        _ => Shell::Desktop,
     }
 }
 
@@ -251,7 +218,7 @@ pub fn install() {
     let Some(document) = window.document() else {
         return;
     };
-    for kind in Kind::ALL {
+    for kind in Use::ALL {
         let on_use = Closure::<dyn FnMut(web_sys::Event)>::new(move |ev: web_sys::Event| {
             if let Some(control) = used_control(kind, &ev) {
                 count(control);
@@ -317,24 +284,20 @@ mod tests {
         counts.insert(
             Control {
                 page: "/ui/study".to_string(),
-                shell: "phone".to_string(),
+                shell: Shell::Phone,
                 role: "study-fav".to_string(),
-                kind: Kind::Click,
+                kind: Use::Click,
             },
             3,
         );
+        let batch = batch(counts).unwrap();
+        assert_eq!(batch.address, "/ui/usage");
         assert_eq!(
-            batch_json(&counts).as_deref(),
+            batch.body.as_deref(),
             Some(
                 r#"[{"page":"/ui/study","shell":"phone","role":"study-fav","kind":"click","count":3}]"#
             )
         );
-    }
-
-    #[test]
-    fn each_kind_is_named_as_its_dom_event() {
-        let names: Vec<&str> = Kind::ALL.iter().map(|kind| kind.as_str()).collect();
-        assert_eq!(names, ["click", "change", "submit", "input"]);
     }
 
     #[test]
@@ -360,30 +323,30 @@ mod tests {
     #[test]
     fn one_gesture_counts_once_in_the_kind_that_names_it() {
         let all = |field| {
-            Kind::ALL
+            Use::ALL
                 .into_iter()
                 .filter(|kind| counted(*kind, field))
                 .collect::<Vec<_>>()
         };
-        assert_eq!(all(field_of("BUTTON", None)), [Kind::Click, Kind::Submit]);
-        assert_eq!(all(field_of("A", None)), [Kind::Click, Kind::Submit]);
-        assert_eq!(all(field_of("FORM", None)), [Kind::Click, Kind::Submit]);
-        assert_eq!(all(field_of("INPUT", None)), [Kind::Input]);
-        assert_eq!(all(field_of("INPUT", Some("search"))), [Kind::Input]);
-        assert_eq!(all(field_of("TEXTAREA", None)), [Kind::Input]);
-        assert_eq!(all(field_of("SELECT", None)), [Kind::Change]);
-        assert_eq!(all(field_of("INPUT", Some("Checkbox"))), [Kind::Change]);
-        assert_eq!(all(field_of("INPUT", Some("range"))), [Kind::Change]);
+        assert_eq!(all(field_of("BUTTON", None)), [Use::Click, Use::Submit]);
+        assert_eq!(all(field_of("A", None)), [Use::Click, Use::Submit]);
+        assert_eq!(all(field_of("FORM", None)), [Use::Click, Use::Submit]);
+        assert_eq!(all(field_of("INPUT", None)), [Use::Input]);
+        assert_eq!(all(field_of("INPUT", Some("search"))), [Use::Input]);
+        assert_eq!(all(field_of("TEXTAREA", None)), [Use::Input]);
+        assert_eq!(all(field_of("SELECT", None)), [Use::Change]);
+        assert_eq!(all(field_of("INPUT", Some("Checkbox"))), [Use::Change]);
+        assert_eq!(all(field_of("INPUT", Some("range"))), [Use::Change]);
         assert_eq!(
             all(field_of("INPUT", Some("submit"))),
-            [Kind::Click, Kind::Submit]
+            [Use::Click, Use::Submit]
         );
     }
 
     #[test]
     fn only_the_phone_shell_is_a_phone() {
-        assert_eq!(shell_name(Some("phone")), "phone");
-        assert_eq!(shell_name(Some("desktop")), "desktop");
-        assert_eq!(shell_name(None), "desktop");
+        assert_eq!(shell_of(Some("phone")), Shell::Phone);
+        assert_eq!(shell_of(Some("desktop")), Shell::Desktop);
+        assert_eq!(shell_of(None), Shell::Desktop);
     }
 }

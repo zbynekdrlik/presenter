@@ -3,7 +3,8 @@
 
 use leptos::prelude::*;
 
-use crate::api::ai::{self, AiSiteSpend, AiSpendOverview};
+use crate::api::call::call;
+use presenter_api::assistant::{ReadSpend, SiteSpend, Spend};
 
 /// The owner's word for what a call was for.
 fn purpose_label(purpose: &str) -> &'static str {
@@ -76,7 +77,7 @@ struct Month {
 }
 
 /// The sites' rows as months, the newest first.
-fn months(sites: &[AiSiteSpend]) -> Vec<Month> {
+fn months(sites: &[SiteSpend]) -> Vec<Month> {
     let mut found: Vec<(String, Month)> = Vec::new();
     for (column, site) in sites.iter().enumerate() {
         for row in &site.rows {
@@ -114,7 +115,7 @@ fn months(sites: &[AiSiteSpend]) -> Vec<Month> {
 }
 
 /// Why the other site has no column, when this one is named.
-fn missing_site(overview: &AiSpendOverview) -> Option<String> {
+fn missing_site(overview: &Spend) -> Option<String> {
     let other = match overview.here.site.as_deref()? {
         "SNV" => "PP",
         "PP" => "SNV",
@@ -139,7 +140,7 @@ fn cells(sums: &[Sum]) -> Vec<impl IntoView + use<>> {
     sums.iter().map(cell).collect()
 }
 
-fn month_view(month: Month, sites: &[AiSiteSpend]) -> impl IntoView + use<> {
+fn month_view(month: Month, sites: &[SiteSpend]) -> impl IntoView + use<> {
     let heads: Vec<_> = (sites.iter())
         .map(|site| {
             let name = site.site.clone().unwrap_or_else(|| "Tu".to_string());
@@ -172,7 +173,7 @@ fn month_view(month: Month, sites: &[AiSiteSpend]) -> impl IntoView + use<> {
     }
 }
 
-fn overview_view(overview: AiSpendOverview) -> impl IntoView {
+fn overview_view(overview: Spend) -> impl IntoView {
     let missing = missing_site(&overview);
     let development = (overview.development.as_ref()).and_then(|site| site.key_month_usd);
     let mut sites = vec![overview.here];
@@ -197,9 +198,9 @@ fn overview_view(overview: AiSpendOverview) -> impl IntoView {
 
 #[component]
 pub fn AiSpendCard() -> impl IntoView {
-    let overview = RwSignal::new(None::<Result<AiSpendOverview, String>>);
+    let overview = RwSignal::new(None::<Result<Spend, String>>);
     leptos::task::spawn_local(async move {
-        let answer = ai::get_spend().await;
+        let answer = call(ReadSpend, (), ()).await;
         overview.set(Some(answer.map_err(|err| err.user_text("Načítanie"))));
     });
     view! {
@@ -221,16 +222,16 @@ pub fn AiSpendCard() -> impl IntoView {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::api::ai::AiSpendRow;
+    use presenter_api::assistant::PurposeSpend;
 
-    fn site(name: &str, rows: &[(&str, &str, i64, f64)]) -> AiSiteSpend {
-        let row = |&(month, purpose, calls, usd): &(&str, &str, i64, f64)| AiSpendRow {
+    fn site(name: &str, rows: &[(&str, &str, i64, f64)]) -> SiteSpend {
+        let row = |&(month, purpose, calls, usd): &(&str, &str, i64, f64)| PurposeSpend {
             month: month.into(),
             purpose: purpose.into(),
             calls,
             usd,
         };
-        AiSiteSpend {
+        SiteSpend {
             site: Some(name.into()),
             rows: rows.iter().map(row).collect(),
             key_month_usd: None,
@@ -274,7 +275,7 @@ mod tests {
 
     #[test]
     fn a_missing_site_is_named() {
-        let mut overview = AiSpendOverview {
+        let mut overview = Spend {
             here: site("SNV", &[]),
             other: None,
             development: None,

@@ -1,0 +1,241 @@
+== GET /bible/translations
+< 200
+[
+  {"code":"eng-kjv","language":"en","name":"King James Version","showInDashboard":true},
+  {"code":"slk-seb","language":"sk","name":"Slovenský ekumenický preklad","showInDashboard":true},
+  {
+    "code": "eng-nlt",
+    "language": "en",
+    "name": "New Living Translation",
+    "showInDashboard": true,
+    "source": "Tyndale NLT API (api.nlt.to), fetched on demand"
+  }
+]
+
+== GET /bible/preferences
+< 200
+{"characterLimit":320}
+
+== GET /bible/console-start
+< 200
+{"books":null,"booksTranslation":null,"preferences":{"characterLimit":320}}
+
+== GET /bible/console-start?translation=slk-seb
+< 200
+{
+  "books": [{"book":"1. Kráľov","chapters":[{"number":7,"verseCount":14}],"code":"1KI","number":11}],
+  "booksTranslation": "slk-seb",
+  "preferences": {"characterLimit":320}
+}
+
+== GET /bible/console-start?translation=nobody
+< 200
+{"books":[],"booksTranslation":"nobody","preferences":{"characterLimit":320}}
+
+== GET /bible/books?translation=slk-seb
+< 200
+[{"book":"1. Kráľov","chapters":[{"number":7,"verseCount":14}],"code":"1KI","number":11}]
+
+== GET /bible/books?translation=nobody
+< 200
+[]
+
+== GET /bible/books
+< 400
+{"message":"Failed to deserialize query string: missing field `translation`"}
+
+== GET /bible/search?translation=eng-kjv&query=Hiram
+< 200
+[
+  {
+    "reference": {"book":"1 Kings","bookCode":"1KI","bookNumber":11,"chapter":7,"verseEnd":13,"verseStart":13},
+    "text": "And king Solomon sent and fetched Hiram out of Tyre.",
+    "translation": {"code":"eng-kjv","language":"en","name":"King James Version","showInDashboard":true}
+  }
+]
+
+== GET /bible/search?translation=slk-seb&query=lak%C5%A5ov&scope=1KI&order=bible&limit=1
+< 200
+[
+  {
+    "reference": {"book":"1. Kráľov","bookCode":"1KI","bookNumber":11,"chapter":7,"verseEnd":14,"verseStart":14},
+    "text": "Robil s bronzom a s cédrom, sto lakťov.",
+    "translation": {"code":"slk-seb","language":"sk","name":"Slovenský ekumenický preklad","showInDashboard":true}
+  }
+]
+
+== GET /bible/search?query=cedar
+< 200
+[
+  {
+    "reference": {"book":"1 Kings","bookCode":"1KI","bookNumber":11,"chapter":7,"verseEnd":14,"verseStart":14},
+    "text": "He worked in brass and cedar, an hundred cubits long.",
+    "translation": {"code":"eng-kjv","language":"en","name":"King James Version","showInDashboard":true}
+  }
+]
+
+== GET /bible/search?translation=eng-kjv&query=a
+< 400
+{"message":"query must be at least 2 characters"}
+
+== GET /bible/search?translation=eng-kjv&query=Hiram&scope=wrong
+< 400
+{"message":"Neznámy rozsah hľadania"}
+
+== GET /bible/search?translation=eng-kjv&query=Hiram&order=wrong
+< 400
+{
+  "message": "Failed to deserialize query string: order: unknown variant `wrong`, expected `relevance` or `bible`"
+}
+
+== PUT /bible/preferences
+{"characterLimit":120,"mainTranslation":"slk-seb","preferredMain":["slk-seb"],"secondaryTranslation":"eng-kjv"}
+< 204
+
+== PUT /bible/preferences
+{"characterLimit":1}
+< 204
+
+== GET /bible/console-start
+< 200
+{
+  "books": [{"book":"1. Kráľov","chapters":[{"number":7,"verseCount":14}],"code":"1KI","number":11}],
+  "booksTranslation": "slk-seb",
+  "preferences": {
+    "characterLimit": 1,
+    "mainTranslation": "slk-seb",
+    "preferredMain": ["slk-seb"],
+    "secondaryTranslation": "eng-kjv"
+  }
+}
+
+== POST /bible/resolve
+{"book":"1. Kráľov","bookCode":"1KI","chapter":7,"characterLimit":200,"device":"touch","mainTranslation":"slk-seb","query":"1kr 7 13-14","secondaryTranslation":"eng-kjv","verseEnd":14,"verseStart":13}
+< 200
+{
+  "mainTranslation": {"code":"slk-seb","language":"sk","name":"Slovenský ekumenický preklad","showInDashboard":true},
+  "secondaryTranslation": {"code":"eng-kjv","language":"en","name":"King James Version","showInDashboard":true},
+  "slides": [
+    {
+      "bibleMain": "13. Šalamún poslal po Chírama do Týru. 14. Robil s bronzom a s cédrom, sto lakťov.",
+      "bibleMainReference": "1. Kráľov 7:13-14 (SEB)",
+      "bibleTranslation": "13. And king Solomon sent and fetched Hiram out of Tyre. 14. He worked in brass and cedar, an hundred cubits long.",
+      "bibleTranslationReference": "1 Kings 7:13-14 (KJV)",
+      "id": "<id 1>",
+      "metadata": {
+        "bible": {
+          "book": "1. Kráľov",
+          "bookCode": "1KI",
+          "bookNumber": 11,
+          "chapter": 7,
+          "mainReferenceLabel": "1. Kráľov 7:13-14 (SEB)",
+          "secondaryTranslationCode": "eng-kjv",
+          "translationCode": "slk-seb",
+          "translationReferenceLabel": "1 Kings 7:13-14 (KJV)",
+          "verses": [{"end":13,"start":13},{"end":14,"start":14}]
+        }
+      },
+      "order": 0
+    }
+  ]
+}
+
+== POST /bible/resolve
+{"book":"1 Kings","chapter":7,"mainTranslation":"eng-kjv","verseStart":12}
+< 200
+{
+  "mainTranslation": {"code":"eng-kjv","language":"en","name":"King James Version","showInDashboard":true},
+  "slides": [
+    {
+      "bibleMain": "12a. And the gr",
+      "bibleMainReference": "1 Kings 7:12a (KJV)",
+      "bibleTranslation": "",
+      "bibleTranslationReference": "",
+      "id": "<id 2>",
+      "metadata": {
+        "bible": {
+          "book": "1 Kings",
+          "bookCode": "1KI",
+          "bookNumber": 11,
+          "chapter": 7,
+          "mainReferenceLabel": "1 Kings 7:12a (KJV)",
+          "translationCode": "eng-kjv",
+          "verses": [{"end":12,"start":12}]
+        }
+      },
+      "order": 0
+    },
+    {
+      "bibleMain": "12b. eat court r",
+      "bibleMainReference": "1 Kings 7:12b (KJV)",
+      "bibleTranslation": "",
+      "bibleTranslationReference": "",
+      "id": "<id 3>",
+      "metadata": {
+        "bible": {
+          "book": "1 Kings",
+          "bookCode": "1KI",
+          "bookNumber": 11,
+          "chapter": 7,
+          "mainReferenceLabel": "1 Kings 7:12b (KJV)",
+          "translationCode": "eng-kjv",
+          "verses": [{"end":12,"start":12}]
+        }
+      },
+      "order": 1
+    },
+    {
+      "bibleMain": "12c. ound abou",
+      "bibleMainReference": "1 Kings 7:12c (KJV)",
+      "bibleTranslation": "",
+      "bibleTranslationReference": "",
+      "id": "<id 4>",
+      "metadata": {
+        "bible": {
+          "book": "1 Kings",
+          "bookCode": "1KI",
+          "bookNumber": 11,
+          "chapter": 7,
+          "mainReferenceLabel": "1 Kings 7:12c (KJV)",
+          "translationCode": "eng-kjv",
+          "verses": [{"end":12,"start":12}]
+        }
+      },
+      "order": 2
+    },
+    … 12 more
+  ]
+}
+
+== POST /bible/resolve
+{"book":"1 Kings","chapter":7,"mainTranslation":"nobody","verseStart":13}
+< 500
+{"message":"unknown main translation"}
+
+== POST /bible/resolve
+{"book":"No Book","chapter":7,"mainTranslation":"eng-kjv","verseStart":13}
+< 200
+{
+  "mainTranslation": {"code":"eng-kjv","language":"en","name":"King James Version","showInDashboard":true},
+  "slides": []
+}
+
+== POST /bible/resolve
+{"book":"1 Kings","chapter":7,"mainTranslation":"eng-kjv","verseStart":99}
+< 200
+{
+  "mainTranslation": {"code":"eng-kjv","language":"en","name":"King James Version","showInDashboard":true},
+  "slides": []
+}
+
+== POST /bible/resolve
+{"book":"1 Kings","chapter":7,"mainTranslation":" ","verseStart":13}
+< 400
+{"message":"mainTranslation is required"}
+
+== POST /bible/resolve
+{"book":"1 Kings"}
+< 422
+{
+  "message": "Failed to deserialize the JSON body into the target type: missing field `mainTranslation` at line 1 column 18"
+}

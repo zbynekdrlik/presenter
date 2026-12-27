@@ -2,15 +2,14 @@
 
 use std::time::{Duration, Instant};
 
-use axum::http::StatusCode;
-use axum::Router;
+use axum::http::{Method, StatusCode};
 use serde_json::{json, Value};
 use wiremock::matchers::{body_string_contains, method, path, path_regex, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use super::super::places::numbering_tests::{kjv, seb, seed};
-use super::super::places::story_tests::{call, fake_ai, state, Setup};
-use crate::router::build_router;
+use super::super::places::story_tests::{fake_ai, state, Setup};
+use crate::router::asked::raw;
 use crate::state::AppState;
 
 const CEDAR: &str = "/bible/study/things/cedar";
@@ -112,10 +111,10 @@ async fn cedar_ai() -> MockServer {
     ai
 }
 
-async fn settled(app: &Router, uri: &str) -> Value {
+async fn settled(state: &AppState, uri: &str) -> Value {
     let deadline = Instant::now() + Duration::from_secs(10);
     loop {
-        let (status, view) = call(app, "GET", uri).await;
+        let (status, view) = raw(state, Method::GET, uri, None).await;
         assert_eq!(status, StatusCode::OK, "{uri}");
         if view["state"] != "running" {
             return view;
@@ -130,32 +129,46 @@ async fn a_thing_answers_with_its_words_and_verses() {
     let state = AppState::in_memory().await.expect("state");
     seed(&state, "eng-kjv", "en", kjv()).await;
     seed(&state, "slk-seb", "sk", seb()).await;
-    let app = build_router(state);
-    let (status, bronze) = call(&app, "GET", "/bible/study/things/bronze").await;
+    let (status, bronze) = raw(&state, Method::GET, "/bible/study/things/bronze", None).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(bronze["name"], "Bronz");
     assert_eq!(bronze["kindLabel"], "kov");
     assert_eq!(bronze["also"], json!(["meď"]));
     assert_eq!(bronze["verses"][0]["bookCode"], "GEN");
     assert!(bronze.get("sk").is_none(), "matching words stay here");
-    let numbered = call(&app, "GET", &format!("{CEDAR}?translation=slk-seb")).await;
+    let numbered = raw(
+        &state,
+        Method::GET,
+        &format!("{CEDAR}?translation=slk-seb"),
+        None,
+    )
+    .await;
     assert_eq!(numbered.1["verses"].as_array().map(Vec::len), Some(70));
     for tail in ["", "/article", "/captions"] {
         let uri = format!("/bible/study/things/wine{tail}");
-        assert_eq!(call(&app, "GET", &uri).await.0, StatusCode::NOT_FOUND);
+        assert_eq!(
+            raw(&state, Method::GET, &uri, None).await.0,
+            StatusCode::NOT_FOUND
+        );
     }
 }
 
 #[tokio::test]
 async fn the_article_is_made_once_with_the_photos_its_searches_found() {
     let ai = cedar_ai().await;
-    let app = build_router(state(&ai, Setup::default()).await);
+    let state = state(&ai, Setup::default()).await;
     let uri = format!("{CEDAR}/article");
-    assert_eq!(call(&app, "GET", &uri).await.1["state"], "missing");
+    assert_eq!(
+        raw(&state, Method::GET, &uri, None).await.1["state"],
+        "missing"
+    );
 
-    assert_eq!(call(&app, "POST", &uri).await.0, StatusCode::OK);
-    let view = settled(&app, &uri).await;
-    call(&app, "POST", &uri).await;
+    assert_eq!(
+        raw(&state, Method::POST, &uri, None).await.0,
+        StatusCode::OK
+    );
+    let view = settled(&state, &uri).await;
+    raw(&state, Method::POST, &uri, None).await;
 
     assert_eq!(view["state"], "ready", "{view}");
     let photos = captions(&view);
@@ -179,10 +192,10 @@ async fn the_article_is_made_once_with_the_photos_its_searches_found() {
 async fn the_ai_looks_at_the_photos_and_chooses_them() {
     let ai = cedar_ai().await;
     answer_photos(&ai, 1, chosen(&[5, 9, 2, 5])).await;
-    let app = build_router(state(&ai, Setup::default()).await);
+    let state = state(&ai, Setup::default()).await;
     let uri = format!("{CEDAR}/article");
-    call(&app, "POST", &uri).await;
-    let view = settled(&app, &uri).await;
+    raw(&state, Method::POST, &uri, None).await;
+    let view = settled(&state, &uri).await;
     // Its order; a number it was not given or said twice is left out.
     assert_eq!(captions(&view), ["coffin", "third"]);
 
@@ -201,10 +214,10 @@ async fn the_ai_looks_at_the_photos_and_chooses_them() {
 async fn without_the_check_the_article_has_no_photos() {
     let ai = cedar_ai().await;
     answer_photos(&ai, 1, ResponseTemplate::new(500)).await;
-    let app = build_router(state(&ai, Setup::default()).await);
+    let state = state(&ai, Setup::default()).await;
     let uri = format!("{CEDAR}/article");
-    call(&app, "POST", &uri).await;
-    let view = settled(&app, &uri).await;
+    raw(&state, Method::POST, &uri, None).await;
+    let view = settled(&state, &uri).await;
     assert_eq!(view["state"], "ready", "{view}");
     assert!(captions(&view).is_empty(), "{view}");
 }
@@ -226,10 +239,10 @@ async fn an_overloaded_photo_search_is_asked_again() {
         .with_priority(1)
         .mount(&ai)
         .await;
-    let app = build_router(state(&ai, Setup::default()).await);
+    let state = state(&ai, Setup::default()).await;
     let uri = format!("{CEDAR}/article");
-    call(&app, "POST", &uri).await;
-    let view = settled(&app, &uri).await;
+    raw(&state, Method::POST, &uri, None).await;
+    let view = settled(&state, &uri).await;
     let photos = view["body"]["photos"].as_array().map(Vec::len);
     assert_eq!(photos, Some(4), "{view}");
 }
@@ -265,10 +278,10 @@ async fn photos_come_from_the_categories_while_the_search_is_down() {
             .mount(&ai)
             .await;
     }
-    let app = build_router(state(&ai, Setup::default()).await);
+    let state = state(&ai, Setup::default()).await;
     let uri = format!("{CEDAR}/article");
-    call(&app, "POST", &uri).await;
-    let view = settled(&app, &uri).await;
+    raw(&state, Method::POST, &uri, None).await;
+    let view = settled(&state, &uri).await;
     let photos = captions(&view);
     // A photograph before a drawing.
     assert_eq!(photos, ["tree", "range map", "coffin"]);
@@ -290,15 +303,18 @@ async fn the_captions_of_its_photos_and_videos_are_translated() {
         .with_priority(1)
         .mount(&ai)
         .await;
-    let app = build_router(state(&ai, Setup::default()).await);
-    call(&app, "POST", &format!("{CEDAR}/article")).await;
-    settled(&app, &format!("{CEDAR}/article")).await;
+    let state = state(&ai, Setup::default()).await;
+    raw(&state, Method::POST, &format!("{CEDAR}/article"), None).await;
+    settled(&state, &format!("{CEDAR}/article")).await;
 
     let uri = format!("{CEDAR}/captions");
-    assert_eq!(call(&app, "POST", &uri).await.0, StatusCode::OK);
+    assert_eq!(
+        raw(&state, Method::POST, &uri, None).await.0,
+        StatusCode::OK
+    );
     let deadline = Instant::now() + Duration::from_secs(10);
     let texts = loop {
-        let (_, view) = call(&app, "GET", &uri).await;
+        let (_, view) = raw(&state, Method::GET, &uri, None).await;
         if view["running"] == false {
             break view["texts"].clone();
         }
@@ -317,9 +333,8 @@ async fn a_chapter_marks_the_things_of_a_verse() {
     let state = AppState::in_memory().await.expect("state");
     seed(&state, "eng-kjv", "en", kjv()).await;
     seed(&state, "slk-seb", "sk", seb()).await;
-    let app = build_router(state);
     let uri = "/bible/study/chapter?translation=slk-seb&book_code=JOL&chapter=1";
-    let (status, chapter) = call(&app, "GET", uri).await;
+    let (status, chapter) = raw(&state, Method::GET, uri, None).await;
     assert_eq!(status, StatusCode::OK, "{chapter}");
     let first = json!([{ "id": "gold", "word": "Zlato" }]);
     assert_eq!(chapter["verses"][0]["things"], first);

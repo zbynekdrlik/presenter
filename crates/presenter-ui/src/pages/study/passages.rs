@@ -13,6 +13,7 @@
 //! The roles carry the list's prefix (`plan-verse`, `folder-verse`), so
 //! `/ui/usage` counts each list's controls on their own.
 
+use presenter_api::study::reading::Verse;
 use std::collections::HashMap;
 
 use leptos::prelude::*;
@@ -30,7 +31,7 @@ use super::{nav, study_error, Study};
 use crate::api::study::load_chapter;
 use crate::state::bible_translations::REMOTE;
 use crate::state::reading_plan::{readable_items, PlayItem};
-use crate::state::study::{chapter_key, StudyRoute, StudySheet, StudyVerse};
+use crate::state::study::{chapter_key, StudyRoute, StudySheet};
 
 /// What differs between the lists: the roles' prefix and the words.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -52,7 +53,7 @@ impl ListCopy {
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Text {
     Loading,
-    Ready(Vec<StudyVerse>),
+    Ready(Vec<Verse>),
     Failed(String),
 }
 
@@ -375,7 +376,7 @@ fn ListVerse(
     translation: String,
     book: String,
     chapter: u16,
-    verse: StudyVerse,
+    verse: Verse,
 ) -> impl IntoView {
     let number = verse.verse;
     let s = place.s;

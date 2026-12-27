@@ -4,9 +4,9 @@
 //! 777-line warn band). Fetches the default output's def, subscribes to the
 //! generic `/live/ws` feed, and reflects live show-state so a second operator's
 //! activation / config change updates this view:
-//!   * `StreamState`         → applied directly to `active` (activation does not
-//!                             bump `config_revision`).
+//!   * `StreamState`         → applied directly to `active`.
 //!   * `StreamConfigChanged` → refetch the def when its revision advances.
+//!
 //! The scene UI + all write actions live in `components/stream_editor`. The
 //! areas sit in Scény / Menovky / Písma tabs (#829, `editor_tabs.rs`).
 
@@ -23,7 +23,7 @@ use crate::components::stream_editor::editor_tabs::{
     initial_tab, mirror_tab_to_url, EditorTab, EditorTabs, TabPanel,
 };
 use crate::components::stream_editor::output_manage::OutputManage;
-use crate::components::stream_editor::output_paths::{initial_output_slug, OutputSelect};
+use crate::components::stream_editor::output_select::{initial_output_slug, OutputSelect};
 use crate::components::stream_editor::{show_editor_toast, StreamEditorCtx, TOAST_HIDE_MS};
 use crate::components::toast::hide_after_last_message;
 use crate::components::version_label::VersionLabel;

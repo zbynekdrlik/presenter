@@ -3,15 +3,12 @@
 //! title is verse 1, KJV Joel 3 is SEB Joel 4). Only the chapters' verse counts
 //! matter, so every verse here holds a placeholder, never a translation's text.
 
-use axum::body::Body;
-use axum::http::{Request, StatusCode};
-use axum::Router;
+use axum::http::{Method, StatusCode};
 use presenter_core::bible::BibleIngestionBatch;
 use presenter_core::{BiblePassage, BibleReference, BibleTranslation};
 use serde_json::Value;
-use tower::ServiceExt;
 
-use crate::router::build_router;
+use crate::router::asked::raw;
 use crate::state::study_places::Numbering;
 use crate::state::AppState;
 
@@ -70,21 +67,16 @@ pub(in super::super) async fn seed(state: &AppState, code: &str, language: &str,
         .expect("seed");
 }
 
-async fn app() -> Router {
+async fn state() -> AppState {
     let state = AppState::in_memory().await.expect("state");
     seed(&state, "eng-kjv", "en", kjv()).await;
     seed(&state, "slk-seb", "sk", seb()).await;
-    build_router(state)
+    state
 }
 
-async fn verses(app: &Router, uri: &str) -> Vec<Value> {
-    let request = Request::get(uri).body(Body::empty()).expect("request");
-    let response = app.clone().oneshot(request).await.expect("response");
-    assert_eq!(response.status(), StatusCode::OK, "{uri}");
-    let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
-        .await
-        .expect("body");
-    let json: Value = serde_json::from_slice(&bytes).expect("json");
+async fn verses(state: &AppState, uri: &str) -> Vec<Value> {
+    let (status, json) = raw(state, Method::GET, uri, None).await;
+    assert_eq!(status, StatusCode::OK, "{uri}");
     json["verses"].as_array().cloned().unwrap_or_default()
 }
 
@@ -99,9 +91,9 @@ fn place(verse: &Value) -> (String, u64, u64, Option<u64>) {
 
 #[tokio::test]
 async fn a_joel_verse_opens_where_the_seb_numbers_it() {
-    let app = app().await;
+    let state = state().await;
     // Šeby: its last verse is KJV Joel 3:8 = SEB Joel 4:8.
-    let found = verses(&app, "/bible/study/places/a81ab85?translation=slk-seb").await;
+    let found = verses(&state, "/bible/study/places/a81ab85?translation=slk-seb").await;
     assert_eq!(
         found.last().map(place),
         Some(("JOL".to_string(), 4, 8, None))
@@ -110,9 +102,9 @@ async fn a_joel_verse_opens_where_the_seb_numbers_it() {
 
 #[tokio::test]
 async fn a_psalm_title_place_opens_the_seb_title_and_first_verse() {
-    let app = app().await;
+    let state = state().await;
     // Aram-naharaim: only Ps 60:1 (the title) = SEB 60:1-3 (two title verses).
-    let found = verses(&app, "/bible/study/places/a3c7b44?translation=slk-seb").await;
+    let found = verses(&state, "/bible/study/places/a3c7b44?translation=slk-seb").await;
     assert_eq!(
         found.iter().map(place).collect::<Vec<_>>(),
         vec![("PSA".to_string(), 60, 1, Some(3))]
@@ -121,9 +113,9 @@ async fn a_psalm_title_place_opens_the_seb_title_and_first_verse() {
 
 #[tokio::test]
 async fn a_psalm_verse_after_the_title_shifts_by_the_title() {
-    let app = app().await;
+    let state = state().await;
     // Moab, KJV Ps 60:8 = SEB 60:10.
-    let found = verses(&app, "/bible/study/places/aa0b1d6?translation=slk-seb").await;
+    let found = verses(&state, "/bible/study/places/aa0b1d6?translation=slk-seb").await;
     let psalm_60: Vec<_> = found
         .iter()
         .map(place)
@@ -136,9 +128,9 @@ async fn a_psalm_verse_after_the_title_shifts_by_the_title() {
 /// asked with the KJV number; which number is pinned by the next tests).
 #[tokio::test]
 async fn a_titled_psalm_verse_still_marks_its_place() {
-    let app = app().await;
+    let state = state().await;
     let uri = "/bible/study/chapter?translation=slk-seb&book_code=PSA&chapter=60";
-    let verses = verses(&app, uri).await;
+    let verses = verses(&state, uri).await;
     let marked: Vec<_> = verses
         .iter()
         .filter(|verse| verse.get("places").is_some())
@@ -187,12 +179,12 @@ async fn the_seb_numbering_maps_both_ways_and_is_kept_until_a_reimport() {
 
 #[tokio::test]
 async fn the_kjv_and_no_translation_keep_the_dataset_numbers() {
-    let app = app().await;
+    let state = state().await;
     for uri in [
         "/bible/study/places/a81ab85?translation=eng-kjv",
         "/bible/study/places/a81ab85",
     ] {
-        let found = verses(&app, uri).await;
+        let found = verses(&state, uri).await;
         assert_eq!(
             found.last().map(place),
             Some(("JOL".to_string(), 3, 8, None)),

@@ -1,10 +1,10 @@
 //! "Táto bohoslužba" (#850 B2d): a verse shown today as the console's preview
 //! target. Pure — host-tested.
 
+use presenter_api::bible::wall::ShownVerse;
 use presenter_core::bible::resolver::{segment_label, BookRef, Segment};
 
 use super::bible_console::PreviewTarget;
-use crate::api::bible::ShownVerse;
 
 pub fn shown_target(verse: &ShownVerse) -> PreviewTarget {
     let segment = Segment::verses(verse.chapter, verse.verse_start, verse.verse_end);

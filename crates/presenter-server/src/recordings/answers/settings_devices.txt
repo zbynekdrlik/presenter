@@ -1,0 +1,641 @@
+== GET /integrations/resolume/hosts
+< 200
+[]
+
+== POST /integrations/resolume/hosts
+{"host":"side.example","isEnabled":false,"label":"Side"}
+< 200
+{
+  "createdAt": "<time>",
+  "host": "side.example",
+  "id": "<id 1>",
+  "isEnabled": false,
+  "label": "Side",
+  "port": 8090,
+  "status": {
+    "consecutiveFailures": 0,
+    "errorSince": null,
+    "lastAttempt": null,
+    "lastLatencyMs": null,
+    "lastSuccess": null,
+    "state": "disabled"
+  },
+  "updatedAt": "<time>"
+}
+
+== POST /integrations/resolume/hosts
+{"host":" ","isEnabled":false,"label":"Side"}
+< 422
+{"message":"host cannot be empty"}
+
+== POST /integrations/resolume/hosts
+{"host":"side.example","isEnabled":false,"label":" "}
+< 422
+{"message":"label cannot be empty"}
+
+== POST /integrations/resolume/hosts
+{"host":"side.example","isEnabled":false,"label":"Side","port":0}
+< 422
+{"message":"port must be between 1 and 65535"}
+
+== POST /integrations/resolume/hosts
+{"label":"Side"}
+< 422
+{
+  "message": "Failed to deserialize the JSON body into the target type: missing field `host` at line 1 column 16"
+}
+
+== PUT /integrations/resolume/hosts/<id 1>
+{"host":"side.example","isEnabled":false,"label":"Side"}
+< 200
+{
+  "createdAt": "<time>",
+  "host": "side.example",
+  "id": "<id 1>",
+  "isEnabled": false,
+  "label": "Side",
+  "port": 8090,
+  "status": {
+    "consecutiveFailures": 0,
+    "errorSince": null,
+    "lastAttempt": null,
+    "lastLatencyMs": null,
+    "lastSuccess": null,
+    "state": "disabled"
+  },
+  "updatedAt": "<time>"
+}
+
+== PUT /integrations/resolume/hosts/<id 1>
+{}
+< 422
+{
+  "message": "Failed to deserialize the JSON body into the target type: missing field `label` at line 1 column 2"
+}
+
+== PUT /integrations/resolume/hosts/<id 2>
+{"host":"side.example","isEnabled":false,"label":"Side"}
+< 404
+{"message":"resolume host not found"}
+
+== PUT /integrations/resolume/hosts/wrong
+{"host":"side.example","isEnabled":false,"label":"Side"}
+< 400
+{
+  "message": "Invalid URL: Cannot parse `id` with value `wrong`: UUID parsing failed: invalid character: found `w` at 1"
+}
+
+== GET /integrations/resolume/hosts
+< 200
+[
+  {
+    "createdAt": "<time>",
+    "host": "side.example",
+    "id": "<id 1>",
+    "isEnabled": false,
+    "label": "Side",
+    "port": 8090,
+    "status": {
+      "consecutiveFailures": 0,
+      "errorSince": null,
+      "lastAttempt": null,
+      "lastLatencyMs": null,
+      "lastSuccess": null,
+      "state": "disabled"
+    },
+    "updatedAt": "<time>"
+  }
+]
+
+== DELETE /integrations/resolume/hosts/<id 1>
+< 204
+
+== DELETE /integrations/resolume/hosts/<id 1>
+< 404
+{"message":"resolume host not found"}
+
+== GET /integrations/resolume/hosts
+< 200
+[]
+
+== POST /integrations/resolume/hosts
+{"host":"127.0.0.1","isEnabled":false,"label":"Side"}
+< 200
+{
+  "createdAt": "<time>",
+  "host": "127.0.0.1",
+  "id": "<id 3>",
+  "isEnabled": false,
+  "label": "Side",
+  "port": 8090,
+  "status": {
+    "consecutiveFailures": 0,
+    "errorSince": null,
+    "lastAttempt": null,
+    "lastLatencyMs": null,
+    "lastSuccess": null,
+    "state": "disabled"
+  },
+  "updatedAt": "<time>"
+}
+
+== GET /integrations/resolume/status
+< 200
+[
+  {
+    "activePort": null,
+    "configuredPort": 8090,
+    "consecutiveFailures": 0,
+    "failingForSecs": null,
+    "hostId": "<id 3>",
+    "isEnabled": false,
+    "label": "Side",
+    "lastError": null,
+    "lastErrorKind": null,
+    "lastLatencyMs": null,
+    "lastSuccess": null,
+    "missingClips": [],
+    "nextRetryInSecs": null,
+    "portDrifted": false,
+    "state": "disabled"
+  }
+]
+
+== POST /integrations/resolume/hosts/<id 2>/test
+< 404
+{"message":"resolume host not found"}
+
+== POST /integrations/resolume/hosts/<id 2>/refresh-mapping
+< 404
+{"message":"resolume host not found"}
+
+== POST /integrations/resolume/hosts/<id 3>/refresh-mapping
+< 200
+{"error":"the Resolume host is disabled","missingClips":[],"success":false}
+
+== GET /integrations/android-stage/displays
+< 200
+[
+  {
+    "announcedAt": null,
+    "announcedHost": null,
+    "createdAt": "<time>",
+    "deviceBound": false,
+    "host": "sd1l.lan",
+    "id": "<id 4>",
+    "isEnabled": true,
+    "label": "Stage SD1",
+    "launchComponent": "sk.newlevel.presenterstage",
+    "port": 5555,
+    "status": {"lastAttempt":null,"lastSuccess":null,"state":"disabled"},
+    "updatedAt": "<time>"
+  },
+  {
+    "announcedAt": null,
+    "announcedHost": null,
+    "createdAt": "<time>",
+    "deviceBound": false,
+    "host": "sd2l.lan",
+    "id": "<id 5>",
+    "isEnabled": true,
+    "label": "Stage SD2",
+    "launchComponent": "sk.newlevel.presenterstage",
+    "port": 5555,
+    "status": {"lastAttempt":null,"lastSuccess":null,"state":"disabled"},
+    "updatedAt": "<time>"
+  },
+  {
+    "announcedAt": null,
+    "announcedHost": null,
+    "createdAt": "<time>",
+    "deviceBound": false,
+    "host": "sd3l.lan",
+    "id": "<id 6>",
+    "isEnabled": true,
+    "label": "Stage SD3",
+    "launchComponent": "sk.newlevel.presenterstage",
+    "port": 5555,
+    "status": {"lastAttempt":null,"lastSuccess":null,"state":"disabled"},
+    "updatedAt": "<time>"
+  },
+  {
+    "announcedAt": null,
+    "announcedHost": null,
+    "createdAt": "<time>",
+    "deviceBound": false,
+    "host": "sd4l.lan",
+    "id": "<id 7>",
+    "isEnabled": true,
+    "label": "Stage SD4",
+    "launchComponent": "sk.newlevel.presenterstage",
+    "port": 5555,
+    "status": {"lastAttempt":null,"lastSuccess":null,"state":"disabled"},
+    "updatedAt": "<time>"
+  }
+]
+
+== POST /integrations/android-stage/displays
+{"host":"tv.example","isEnabled":false,"label":"Side"}
+< 200
+{
+  "announcedAt": null,
+  "announcedHost": null,
+  "createdAt": "<time>",
+  "deviceBound": false,
+  "host": "tv.example",
+  "id": "<id 8>",
+  "isEnabled": false,
+  "label": "Side",
+  "launchComponent": "sk.newlevel.presenterstage",
+  "port": 5555,
+  "status": {"lastAttempt":null,"lastSuccess":null,"state":"disabled"},
+  "updatedAt": "<time>"
+}
+
+== POST /integrations/android-stage/displays
+{"host":" ","isEnabled":false,"label":"Side"}
+< 422
+{"message":"host cannot be empty"}
+
+== POST /integrations/android-stage/displays
+{"host":"side.example","isEnabled":false,"label":" "}
+< 422
+{"message":"label cannot be empty"}
+
+== POST /integrations/android-stage/displays
+{"host":"side.example","isEnabled":false,"label":"Side","port":0}
+< 422
+{"message":"port must be between 1 and 65535"}
+
+== POST /integrations/android-stage/displays
+{"label":"Side"}
+< 422
+{
+  "message": "Failed to deserialize the JSON body into the target type: missing field `host` at line 1 column 16"
+}
+
+== PUT /integrations/android-stage/displays/<id 8>
+{"host":"tv.example","isEnabled":false,"label":"Side"}
+< 200
+{
+  "announcedAt": null,
+  "announcedHost": null,
+  "createdAt": "<time>",
+  "deviceBound": false,
+  "host": "tv.example",
+  "id": "<id 8>",
+  "isEnabled": false,
+  "label": "Side",
+  "launchComponent": "sk.newlevel.presenterstage",
+  "port": 5555,
+  "status": {"lastAttempt":null,"lastSuccess":null,"state":"disabled"},
+  "updatedAt": "<time>"
+}
+
+== PUT /integrations/android-stage/displays/<id 8>
+{}
+< 422
+{
+  "message": "Failed to deserialize the JSON body into the target type: missing field `label` at line 1 column 2"
+}
+
+== PUT /integrations/android-stage/displays/<id 2>
+{"host":"tv.example","isEnabled":false,"label":"Side"}
+< 404
+{"message":"android stage display not found"}
+
+== PUT /integrations/android-stage/displays/wrong
+{"host":"tv.example","isEnabled":false,"label":"Side"}
+< 400
+{
+  "message": "Invalid URL: Cannot parse `id` with value `wrong`: UUID parsing failed: invalid character: found `w` at 1"
+}
+
+== GET /integrations/android-stage/displays
+< 200
+[
+  {
+    "announcedAt": null,
+    "announcedHost": null,
+    "createdAt": "<time>",
+    "deviceBound": false,
+    "host": "tv.example",
+    "id": "<id 8>",
+    "isEnabled": false,
+    "label": "Side",
+    "launchComponent": "sk.newlevel.presenterstage",
+    "port": 5555,
+    "status": {"lastAttempt":null,"lastSuccess":null,"state":"disabled"},
+    "updatedAt": "<time>"
+  },
+  {
+    "announcedAt": null,
+    "announcedHost": null,
+    "createdAt": "<time>",
+    "deviceBound": false,
+    "host": "sd1l.lan",
+    "id": "<id 4>",
+    "isEnabled": true,
+    "label": "Stage SD1",
+    "launchComponent": "sk.newlevel.presenterstage",
+    "port": 5555,
+    "status": {
+      "lastAttempt": null,
+      "lastError": "PRESENTER_ANDROID_STAGE_URL not configured — launch skipped",
+      "lastSuccess": null,
+      "state": "error"
+    },
+    "updatedAt": "<time>"
+  },
+  {
+    "announcedAt": null,
+    "announcedHost": null,
+    "createdAt": "<time>",
+    "deviceBound": false,
+    "host": "sd2l.lan",
+    "id": "<id 5>",
+    "isEnabled": true,
+    "label": "Stage SD2",
+    "launchComponent": "sk.newlevel.presenterstage",
+    "port": 5555,
+    "status": {
+      "lastAttempt": null,
+      "lastError": "PRESENTER_ANDROID_STAGE_URL not configured — launch skipped",
+      "lastSuccess": null,
+      "state": "error"
+    },
+    "updatedAt": "<time>"
+  },
+  {
+    "announcedAt": null,
+    "announcedHost": null,
+    "createdAt": "<time>",
+    "deviceBound": false,
+    "host": "sd3l.lan",
+    "id": "<id 6>",
+    "isEnabled": true,
+    "label": "Stage SD3",
+    "launchComponent": "sk.newlevel.presenterstage",
+    "port": 5555,
+    "status": {
+      "lastAttempt": null,
+      "lastError": "PRESENTER_ANDROID_STAGE_URL not configured — launch skipped",
+      "lastSuccess": null,
+      "state": "error"
+    },
+    "updatedAt": "<time>"
+  },
+  {
+    "announcedAt": null,
+    "announcedHost": null,
+    "createdAt": "<time>",
+    "deviceBound": false,
+    "host": "sd4l.lan",
+    "id": "<id 7>",
+    "isEnabled": true,
+    "label": "Stage SD4",
+    "launchComponent": "sk.newlevel.presenterstage",
+    "port": 5555,
+    "status": {
+      "lastAttempt": null,
+      "lastError": "PRESENTER_ANDROID_STAGE_URL not configured — launch skipped",
+      "lastSuccess": null,
+      "state": "error"
+    },
+    "updatedAt": "<time>"
+  }
+]
+
+== DELETE /integrations/android-stage/displays/<id 8>
+< 204
+
+== DELETE /integrations/android-stage/displays/<id 8>
+< 404
+{"message":"android stage display not found"}
+
+== GET /integrations/android-stage/displays
+< 200
+[
+  {
+    "announcedAt": null,
+    "announcedHost": null,
+    "createdAt": "<time>",
+    "deviceBound": false,
+    "host": "sd1l.lan",
+    "id": "<id 4>",
+    "isEnabled": true,
+    "label": "Stage SD1",
+    "launchComponent": "sk.newlevel.presenterstage",
+    "port": 5555,
+    "status": {
+      "lastAttempt": null,
+      "lastError": "PRESENTER_ANDROID_STAGE_URL not configured — launch skipped",
+      "lastSuccess": null,
+      "state": "error"
+    },
+    "updatedAt": "<time>"
+  },
+  {
+    "announcedAt": null,
+    "announcedHost": null,
+    "createdAt": "<time>",
+    "deviceBound": false,
+    "host": "sd2l.lan",
+    "id": "<id 5>",
+    "isEnabled": true,
+    "label": "Stage SD2",
+    "launchComponent": "sk.newlevel.presenterstage",
+    "port": 5555,
+    "status": {
+      "lastAttempt": null,
+      "lastError": "PRESENTER_ANDROID_STAGE_URL not configured — launch skipped",
+      "lastSuccess": null,
+      "state": "error"
+    },
+    "updatedAt": "<time>"
+  },
+  {
+    "announcedAt": null,
+    "announcedHost": null,
+    "createdAt": "<time>",
+    "deviceBound": false,
+    "host": "sd3l.lan",
+    "id": "<id 6>",
+    "isEnabled": true,
+    "label": "Stage SD3",
+    "launchComponent": "sk.newlevel.presenterstage",
+    "port": 5555,
+    "status": {
+      "lastAttempt": null,
+      "lastError": "PRESENTER_ANDROID_STAGE_URL not configured — launch skipped",
+      "lastSuccess": null,
+      "state": "error"
+    },
+    "updatedAt": "<time>"
+  },
+  {
+    "announcedAt": null,
+    "announcedHost": null,
+    "createdAt": "<time>",
+    "deviceBound": false,
+    "host": "sd4l.lan",
+    "id": "<id 7>",
+    "isEnabled": true,
+    "label": "Stage SD4",
+    "launchComponent": "sk.newlevel.presenterstage",
+    "port": 5555,
+    "status": {
+      "lastAttempt": null,
+      "lastError": "PRESENTER_ANDROID_STAGE_URL not configured — launch skipped",
+      "lastSuccess": null,
+      "state": "error"
+    },
+    "updatedAt": "<time>"
+  }
+]
+
+== POST /integrations/android-stage/displays/<id 2>/launch-now
+< 400
+{"message":"unknown android stage display <id 2>"}
+
+== GET /integrations/video-sources
+< 200
+[]
+
+== POST /integrations/video-sources
+{"ndiName":"HALL (Camera 1)"}
+< 200
+{
+  "createdAt": "<time>",
+  "id": "<id 9>",
+  "isActive": false,
+  "ndiName": "HALL (Camera 1)",
+  "updatedAt": "<time>"
+}
+
+== POST /integrations/video-sources
+{"ndiName":" "}
+< 422
+{"message":"NDI name cannot be empty"}
+
+== POST /integrations/video-sources
+{}
+< 422
+{
+  "message": "Failed to deserialize the JSON body into the target type: missing field `ndiName` at line 1 column 2"
+}
+
+== PUT /integrations/video-sources/<id 9>
+{"ndiName":"HALL (Camera 1)"}
+< 200
+{
+  "createdAt": "<time>",
+  "id": "<id 9>",
+  "isActive": false,
+  "ndiName": "HALL (Camera 1)",
+  "updatedAt": "<time>"
+}
+
+== PUT /integrations/video-sources/<id 9>
+{}
+< 422
+{
+  "message": "Failed to deserialize the JSON body into the target type: missing field `ndiName` at line 1 column 2"
+}
+
+== PUT /integrations/video-sources/<id 2>
+{"ndiName":"HALL (Camera 1)"}
+< 404
+{"message":"video source not found"}
+
+== PUT /integrations/video-sources/wrong
+{"ndiName":"HALL (Camera 1)"}
+< 400
+{
+  "message": "Invalid URL: Cannot parse `id` with value `wrong`: UUID parsing failed: invalid character: found `w` at 1"
+}
+
+== GET /integrations/video-sources
+< 200
+[
+  {
+    "createdAt": "<time>",
+    "id": "<id 9>",
+    "isActive": false,
+    "ndiName": "HALL (Camera 1)",
+    "updatedAt": "<time>"
+  }
+]
+
+== DELETE /integrations/video-sources/<id 9>
+< 204
+
+== DELETE /integrations/video-sources/<id 9>
+< 404
+{"message":"video source not found"}
+
+== GET /integrations/video-sources
+< 200
+[]
+
+== POST /integrations/video-sources/<id 2>/activate
+< 404
+{"message":"video source not found"}
+
+== POST /integrations/video-sources/deactivate
+< 204
+
+== POST /integrations/video-sources
+{"ndiName":"HALL (Camera 2)"}
+< 200
+{
+  "createdAt": "<time>",
+  "id": "<id 10>",
+  "isActive": false,
+  "ndiName": "HALL (Camera 2)",
+  "updatedAt": "<time>"
+}
+
+== GET /integrations/video-sources/status
+< 200
+{
+  "discovered": [],
+  "ndiAvailable": false,
+  "sources": [
+    {
+      "detail": null,
+      "id": "<id 10>",
+      "isActive": false,
+      "ndiName": "HALL (Camera 2)",
+      "state": "unknown",
+      "unreachableAddress": null
+    }
+  ]
+}
+
+== GET /ndi/time
+< 200
+{"serverTimeMs":"<running>"}
+
+== POST /ndi/client-stats
+{"clockRttMs":null,"fps":50,"sourceId":"<id 2>"}
+< 204
+
+== POST /ndi/client-stats
+{}
+< 422
+{
+  "message": "Failed to deserialize the JSON body into the target type: missing field `sourceId` at line 1 column 2"
+}
+
+== POST /ndi/sessions/<id 2>/client-stats
+{"framesDecoded":250,"framesLive":true,"maxPresentGapMs":21,"presentedFps":50}
+< 503
+{"message":"NDI SDK not available"}
+
+== POST /ndi/sessions/<id 2>/client-stats
+{}
+< 422
+{
+  "message": "Failed to deserialize the JSON body into the target type: missing field `presentedFps` at line 1 column 2"
+}

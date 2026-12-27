@@ -15,38 +15,20 @@ use axum::{
     Json, Router,
 };
 use chrono::{Duration, Local, TimeZone};
+use presenter_api::pages::{RecordUse, Used, MAX_NAME, MAX_USES};
+use presenter_api::Endpoint;
 use presenter_persistence::{UiUsageControl, UiUsageCount};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use tracing::{debug, instrument};
 
-const MAX_ROWS: usize = 200;
-const MAX_NAME: usize = 80;
-const MAX_COUNT: i64 = 10_000;
+const MAX_COUNT: u32 = 10_000;
 const KEPT_DAYS: i64 = 400;
 const DEFAULT_DAYS: i64 = 30;
 
 pub fn router() -> Router<AppState> {
-    Router::new().route("/ui/usage", post(record_usage).get(read_usage))
+    Router::new().route(RecordUse::PATH, post(record_usage).get(read_usage))
 }
-
-#[derive(Debug, Deserialize)]
-struct UsageRow {
-    page: String,
-    shell: String,
-    role: String,
-    /// Missing in a batch from a page loaded before #1061: a click.
-    #[serde(default = "click")]
-    kind: String,
-    count: i64,
-}
-
-fn click() -> String {
-    "click".to_string()
-}
-
-/// The action kinds a page records (`presenter-ui::state::ui_usage`).
-const KINDS: [&str; 4] = ["click", "change", "submit", "input"];
 
 fn is_name(text: &str) -> bool {
     !text.is_empty()
@@ -57,18 +39,15 @@ fn is_name(text: &str) -> bool {
 }
 
 /// A control's name and a sane count, never free text.
-fn accepted(row: UsageRow) -> Option<UiUsageCount> {
-    let fits = is_name(&row.page)
-        && matches!(row.shell.as_str(), "phone" | "desktop")
-        && is_name(&row.role)
-        && KINDS.contains(&row.kind.as_str())
-        && (1..=MAX_COUNT).contains(&row.count);
-    fits.then_some(UiUsageCount {
+fn accepted(row: Value) -> Option<UiUsageCount> {
+    let row: Used = serde_json::from_value(row).ok()?;
+    let fits = is_name(&row.page) && is_name(&row.role) && (1..=MAX_COUNT).contains(&row.count);
+    fits.then(|| UiUsageCount {
         page: row.page,
-        shell: row.shell,
+        shell: row.shell.as_str().to_string(),
         role: row.role,
-        kind: row.kind,
-        count: row.count,
+        kind: row.kind.as_str().to_string(),
+        count: i64::from(row.count),
     })
 }
 
@@ -85,13 +64,13 @@ fn day_before(now: chrono::DateTime<Local>, days: i64) -> String {
 
 #[instrument(skip_all)]
 async fn record_usage(State(state): State<AppState>, body: Bytes) -> Result<StatusCode, AppError> {
-    let Ok(rows) = serde_json::from_slice::<Vec<UsageRow>>(&body) else {
+    let Ok(rows) = serde_json::from_slice::<Vec<Value>>(&body) else {
         debug!(bytes = body.len(), "ui usage: unreadable batch");
         return Ok(StatusCode::BAD_REQUEST);
     };
     let rows: Vec<UiUsageCount> = rows
         .into_iter()
-        .take(MAX_ROWS)
+        .take(MAX_USES)
         .filter_map(accepted)
         .collect();
     debug!(rows = rows.len(), "ui usage: batch");
@@ -155,34 +134,22 @@ fn control_json(row: UiUsageControl) -> Value {
 
 #[cfg(test)]
 mod tests {
-    use crate::router::build_router;
+    use crate::router::asked::{raw, request, sent, with};
     use crate::state::AppState;
-    use axum::body::Body;
-    use axum::http::{Method, Request, StatusCode};
+    use axum::http::{Method, StatusCode};
     use serde_json::{json, Value};
-    use tower::ServiceExt;
 
-    async fn post(app: &axum::Router, body: &str) -> StatusCode {
-        let request = Request::builder()
-            .method(Method::POST)
-            .uri("/ui/usage")
-            .header("content-type", "text/plain;charset=UTF-8")
-            .body(Body::from(body.to_string()))
-            .unwrap();
-        app.clone().oneshot(request).await.unwrap().status()
+    /// A beacon of the browser says that its body is text.
+    async fn post(state: &AppState, body: &str) -> StatusCode {
+        let beacon = request(Method::POST, "/ui/usage", Some(body.to_string()));
+        let text = [("content-type", "text/plain;charset=UTF-8")];
+        sent(state, with(beacon, &text)).await.0
     }
 
-    async fn read(app: &axum::Router) -> Value {
-        let request = Request::builder()
-            .uri("/ui/usage?days=7")
-            .body(Body::empty())
-            .unwrap();
-        let response = app.clone().oneshot(request).await.unwrap();
-        assert_eq!(response.status(), StatusCode::OK);
-        let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
-            .await
-            .unwrap();
-        serde_json::from_slice(&bytes).unwrap()
+    async fn read(state: &AppState) -> Value {
+        let (status, usage) = raw(state, Method::GET, "/ui/usage?days=7", None).await;
+        assert_eq!(status, StatusCode::OK);
+        usage
     }
 
     fn row(role: &str, count: i64) -> Value {
@@ -205,11 +172,11 @@ mod tests {
 
     #[tokio::test]
     async fn a_batch_as_a_beacon_sends_it_is_counted_and_read_back() {
-        let app = build_router(AppState::in_memory().await.unwrap());
+        let state = AppState::in_memory().await.unwrap();
         let batch = json!([row("study-fav", 3), row("study-sermons", 1)]).to_string();
-        assert_eq!(post(&app, &batch).await, StatusCode::NO_CONTENT);
-        assert_eq!(post(&app, &batch).await, StatusCode::NO_CONTENT);
-        let read = read(&app).await;
+        assert_eq!(post(&state, &batch).await, StatusCode::NO_CONTENT);
+        assert_eq!(post(&state, &batch).await, StatusCode::NO_CONTENT);
+        let read = read(&state).await;
         assert_eq!(read["days"], 7);
         assert_eq!(
             counts(&read),
@@ -219,15 +186,15 @@ mod tests {
 
     #[tokio::test]
     async fn each_control_reads_its_kinds_days_and_first_and_last_use() {
-        let app = build_router(AppState::in_memory().await.unwrap());
+        let state = AppState::in_memory().await.unwrap();
         let batch = json!([
             row_of("study-field", "input", 2),
             row_of("study-field", "change", 1),
             row_of("study-form", "submit", 1),
         ])
         .to_string();
-        assert_eq!(post(&app, &batch).await, StatusCode::NO_CONTENT);
-        let read = read(&app).await;
+        assert_eq!(post(&state, &batch).await, StatusCode::NO_CONTENT);
+        let read = read(&state).await;
         let field = &read["rows"][0];
         assert_eq!(field["role"], "study-field");
         assert_eq!(field["count"], 3);
@@ -250,17 +217,17 @@ mod tests {
 
     #[tokio::test]
     async fn a_row_without_a_kind_is_a_click_and_a_foreign_kind_is_dropped() {
-        let app = build_router(AppState::in_memory().await.unwrap());
+        let state = AppState::in_memory().await.unwrap();
         let batch = json!([row("study-fav", 2), row_of("study-hover", "hover", 1)]).to_string();
-        assert_eq!(post(&app, &batch).await, StatusCode::NO_CONTENT);
-        let read = read(&app).await;
+        assert_eq!(post(&state, &batch).await, StatusCode::NO_CONTENT);
+        let read = read(&state).await;
         assert_eq!(counts(&read), json!([row("study-fav", 2)]));
         assert_eq!(read["rows"][0]["kinds"], json!({"click": 2}));
     }
 
     #[tokio::test]
     async fn a_bad_row_costs_only_itself_and_free_text_is_never_kept() {
-        let app = build_router(AppState::in_memory().await.unwrap());
+        let state = AppState::in_memory().await.unwrap();
         let batch = json!([
             row("study-fav", 1),
             row("Ján 3,16 text verša", 1),
@@ -270,14 +237,14 @@ mod tests {
             {"page": "/ui/study", "shell": "tv", "role": "study-shell", "count": 1},
         ])
         .to_string();
-        assert_eq!(post(&app, &batch).await, StatusCode::NO_CONTENT);
-        assert_eq!(counts(&read(&app).await), json!([row("study-fav", 1)]));
+        assert_eq!(post(&state, &batch).await, StatusCode::NO_CONTENT);
+        assert_eq!(counts(&read(&state).await), json!([row("study-fav", 1)]));
     }
 
     #[tokio::test]
     async fn an_unreadable_batch_is_refused_and_adds_nothing() {
-        let app = build_router(AppState::in_memory().await.unwrap());
-        assert_eq!(post(&app, "not json").await, StatusCode::BAD_REQUEST);
-        assert_eq!(read(&app).await["rows"], json!([]));
+        let state = AppState::in_memory().await.unwrap();
+        assert_eq!(post(&state, "not json").await, StatusCode::BAD_REQUEST);
+        assert_eq!(read(&state).await["rows"], json!([]));
     }
 }

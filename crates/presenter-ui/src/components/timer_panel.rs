@@ -1,6 +1,8 @@
+use crate::api::call::call;
 use crate::state::operator::OperatorState;
 use crate::state::AppContext;
 use leptos::prelude::*;
+use presenter_api::timers::CommandTimers;
 use presenter_core::{TimerCommand, TimerState};
 
 /// Operator-facing label of the preach timer state (#875 H3).
@@ -32,10 +34,10 @@ pub fn TimerPanel() -> impl IntoView {
     let op = use_ctx!(OperatorState);
 
     let send_timer_cmd = move |cmd: TimerCommand| {
-        let timers = ctx.timers;
         leptos::task::spawn_local(async move {
-            if let Ok(overview) = crate::api::timers::send_command(&cmd).await {
-                timers.set(Some(overview));
+            match call(CommandTimers, (), cmd).await {
+                Ok(overview) => ctx.timers.set(Some(overview)),
+                Err(err) => ctx.show_toast(&format!("Časovač sa nezmenil: {err}"), "error"),
             }
         });
     };

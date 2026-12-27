@@ -1,0 +1,27 @@
+---
+paths:
+  - "crates/presenter-api/**"
+  - "crates/presenter-server/src/router/contract.rs"
+  - "crates/presenter-ui/src/api/**"
+---
+
+# The contract between the server and the pages (#1142)
+
+- A request is one line of `endpoints!` in `presenter-api`: method, address, what fills its braces (`at`),
+  what it asks (`ask`) and what it answers. The server serves it with `.serve(ReadChapter, chapter)`, a
+  page makes it with `call(ReadChapter, at, ask)`. No address and no wire struct is written anywhere else.
+  `scripts/ci/test_wire_types.py` refuses a second one on the page. An address that no page asks (Companion,
+  dcontroller, a script) stays a plain route until a page does. The live messages are types of
+  `presenter-core`; the contract names their sockets (`live.rs`).
+- `GET` and `DELETE` ask in the address, the others in a JSON body, never both. In the address the fields
+  stand in the order of their names and one that is `None` is left out: a browser test that catches a
+  request must not count on another order.
+- **Keep the wire while changing it:** its answers are recorded (`.claude/rules/recordings.md`). Pages
+  that are open during a deploy, Companion, dcontroller, songplayer and the stage launcher use the same
+  addresses.
+- A type of the contract is what travels. When the state keeps the same fields, the state uses the
+  contract's type; a second struct with the same fields is what this crate removed.
+- Every refusal has the body `{ "message": … }`, a sentence for the reader. On the page
+  `ApiError::Refused(status, sentence)` carries it; `Status` means that the answer had no sentence.
+- `send` instead of `call` for a save that must outlive the page (`keepalive`): it hands the request to the
+  browser before it returns.

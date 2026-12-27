@@ -3,50 +3,40 @@
 use leptos::prelude::*;
 
 use super::ToastHandle;
-use crate::api::ndi::{self, VideoSourceDto, VideoSourceStatusDto};
+use crate::api::call::call;
 use crate::components::modal::confirm;
-use presenter_core::ndi_name_parts;
+use presenter_api::devices::cameras::{
+    ActivateCamera, AddCamera, CameraStatus, DeactivateCameras, DeleteCamera, ListCameras,
+    ReadCameras, VideoSourceState,
+};
+use presenter_core::{ndi_name_parts, VideoSource, VideoSourceDraft, VideoSourceId};
 
 /// The badge text for a source state (#546).
 ///
 /// Plain operator language, not protocol language: the person reading this is standing
 /// in a church about to run a service, and the words have to tell them what to DO.
 ///
-/// The empty string means "this row has no status yet" — the first paint, or a row added
-/// since the last poll. That is NOT the same as `unknown` ("this server cannot see the
+/// `None` means "this row has no status yet" — the first paint, or a row added
+/// since the last poll. That is NOT the same as `Unknown` ("this server cannot see the
 /// NDI network"), and printing the latter for the former would tell an operator with a
-/// perfectly healthy server that NDI is unavailable. Anything unrecognised degrades to
-/// the same honest "Checking…" rather than rendering a raw wire token.
-pub(crate) fn status_label(state: &str) -> &'static str {
+/// perfectly healthy server that NDI is unavailable.
+pub(crate) fn status_label(state: Option<VideoSourceState>) -> &'static str {
     match state {
-        "live" => "Naživo",
-        "not-broadcasting" => "Nevysiela",
-        "not-found" => "Nie je v sieti",
-        "unreachable" => "Nedá sa pripojiť",
-        "ready" => "Pripravené",
-        "connecting" => "Pripája sa…",
-        "parked" => "Čaká na obrazovku",
-        "unknown" => "NDI nedostupné",
-        _ => "Zisťujem…",
+        None => "Zisťujem…",
+        Some(VideoSourceState::Live) => "Naživo",
+        Some(VideoSourceState::NotBroadcasting) => "Nevysiela",
+        Some(VideoSourceState::NotFound) => "Nie je v sieti",
+        Some(VideoSourceState::Unreachable) => "Nedá sa pripojiť",
+        Some(VideoSourceState::Ready) => "Pripravené",
+        Some(VideoSourceState::Connecting) => "Pripája sa…",
+        Some(VideoSourceState::Parked) => "Čaká na obrazovku",
+        Some(VideoSourceState::Unknown) => "NDI nedostupné",
     }
 }
 
-/// The CSS class pair for a source state (#546). An unrecognised (or not-yet-loaded)
-/// state falls back to `--checking` rather than injecting whatever the server said into
-/// a class name.
-pub(crate) fn status_class(state: &str) -> String {
-    let known = matches!(
-        state,
-        "live"
-            | "not-broadcasting"
-            | "not-found"
-            | "unreachable"
-            | "ready"
-            | "connecting"
-            | "parked"
-            | "unknown"
-    );
-    let modifier = if known { state } else { "checking" };
+/// The CSS class pair for a source state (#546).
+pub(crate) fn status_class(state: Option<VideoSourceState>) -> String {
+    let modifier = state.map_or("checking", VideoSourceState::as_str);
     format!("settings__status settings__status--{modifier}")
 }
 
@@ -96,24 +86,27 @@ pub(crate) fn header_badge_class(available: Option<bool>) -> &'static str {
 /// stage and no idea whether to look at the server, the network, the TV, or the sending
 /// machine. The answer was the sending machine — and now the page says so.
 ///
-/// #925: `unreachable` names the address the source is on the network at but the
+/// #925: `Unreachable` names the address the source is on the network at but the
 /// server could not connect to (`address`) — at SNV the sender's Dante address.
-pub(crate) fn status_hint(state: &str, address: Option<&str>) -> Option<String> {
-    match state {
-        "not-found" => Some(
+pub(crate) fn status_hint(
+    state: Option<VideoSourceState>,
+    address: Option<&str>,
+) -> Option<String> {
+    match state? {
+        VideoSourceState::NotFound => Some(
             "Tento názov NDI nie je v sieti. Skontroluj, či je vysielací počítač zapnutý a má \
              zapnutý výstup NDI — alebo vyber jeden z názvov nižšie."
                 .to_string(),
         ),
-        "not-broadcasting" => Some(
+        VideoSourceState::NotBroadcasting => Some(
             "V sieti je, ale neposiela obraz. Zapni výstup NDI na vysielacom počítači.".to_string(),
         ),
-        "parked" => Some(
+        VideoSourceState::Parked => Some(
             "Žiadna obrazovka ho práve nezobrazuje, preto server obraz neprijíma. Spustí sa \
              sám, keď ho niektorá obrazovka otvorí."
                 .to_string(),
         ),
-        "unreachable" => {
+        VideoSourceState::Unreachable => {
             let address = address
                 .map(|addr| format!(" (adresa {addr})"))
                 .unwrap_or_default();
@@ -128,11 +121,11 @@ pub(crate) fn status_hint(state: &str, address: Option<&str>) -> Option<String> 
 
 #[component]
 pub fn VideoSourcesCard(toast: ToastHandle) -> impl IntoView {
-    let sources = RwSignal::new(Vec::<VideoSourceDto>::new());
+    let sources = RwSignal::new(Vec::<VideoSource>::new());
     // `None` until the first poll answers — see `header_badge_label`.
     let ndi_available = RwSignal::new(None::<bool>);
     let discovered = RwSignal::new(Vec::<String>::new());
-    let statuses = RwSignal::new(Vec::<VideoSourceStatusDto>::new());
+    let statuses = RwSignal::new(Vec::<CameraStatus>::new());
     let new_ndi_name = RwSignal::new(String::new());
     // Consecutive status-poll failures — see `STALE_AFTER_FAILURES`.
     let poll_failures = RwSignal::new(0u32);
@@ -143,7 +136,7 @@ pub fn VideoSourcesCard(toast: ToastHandle) -> impl IntoView {
     // source can go silent at any moment, including mid-service.
     let poll_status = move || {
         leptos::task::spawn_local(async move {
-            match ndi::get_video_source_status().await {
+            match call(ReadCameras, (), ()).await {
                 Ok(status) => {
                     poll_failures.set(0);
                     ndi_available.set(Some(status.ndi_available));
@@ -174,7 +167,7 @@ pub fn VideoSourcesCard(toast: ToastHandle) -> impl IntoView {
     };
 
     leptos::task::spawn_local(async move {
-        if let Ok(list) = ndi::list_video_sources().await {
+        if let Ok(list) = call(ListCameras, (), ()).await {
             sources.set(list);
         }
     });
@@ -191,7 +184,7 @@ pub fn VideoSourcesCard(toast: ToastHandle) -> impl IntoView {
 
     let refresh = move || {
         leptos::task::spawn_local(async move {
-            if let Ok(list) = ndi::list_video_sources().await {
+            if let Ok(list) = call(ListCameras, (), ()).await {
                 sources.set(list);
             }
         });
@@ -204,7 +197,7 @@ pub fn VideoSourcesCard(toast: ToastHandle) -> impl IntoView {
     // endpoint that the poll would overwrite 5s later anyway.
     let scan = move |_| {
         leptos::task::spawn_local(async move {
-            match ndi::get_video_source_status().await {
+            match call(ReadCameras, (), ()).await {
                 Ok(status) => {
                     let count = status.discovered.len();
                     ndi_available.set(Some(status.ndi_available));
@@ -242,12 +235,12 @@ pub fn VideoSourcesCard(toast: ToastHandle) -> impl IntoView {
         }
         adding.set(true);
         leptos::task::spawn_local(async move {
-            match ndi::create_video_source(&ndi_name).await {
+            match call(AddCamera, (), VideoSourceDraft { ndi_name }).await {
                 Ok(_) => {
                     if clear_input {
                         new_ndi_name.set(String::new());
                     }
-                    if let Ok(list) = ndi::list_video_sources().await {
+                    if let Ok(list) = call(ListCameras, (), ()).await {
                         sources.set(list);
                     }
                     poll_status();
@@ -268,9 +261,9 @@ pub fn VideoSourcesCard(toast: ToastHandle) -> impl IntoView {
         create_source(ndi_name, true);
     };
 
-    let activate = move |id: String| {
+    let activate = move |id: VideoSourceId| {
         leptos::task::spawn_local(async move {
-            match ndi::activate_video_source(&id).await {
+            match call(ActivateCamera, id, ()).await {
                 Ok(_) => {
                     refresh();
                     toast.show("Zdroj je aktívny", "success");
@@ -282,7 +275,7 @@ pub fn VideoSourcesCard(toast: ToastHandle) -> impl IntoView {
 
     let deactivate = move |_| {
         leptos::task::spawn_local(async move {
-            match ndi::deactivate_video_sources().await {
+            match call(DeactivateCameras, (), ()).await {
                 Ok(()) => {
                     refresh();
                     toast.show("Zdroje sú vypnuté", "success");
@@ -292,12 +285,12 @@ pub fn VideoSourcesCard(toast: ToastHandle) -> impl IntoView {
         });
     };
 
-    let delete_source = move |id: String| {
+    let delete_source = move |id: VideoSourceId| {
         if !confirm("Odstrániť tento zdroj videa?") {
             return;
         }
         leptos::task::spawn_local(async move {
-            match ndi::delete_video_source(&id).await {
+            match call(DeleteCamera, id, ()).await {
                 Ok(()) => {
                     refresh();
                     toast.show("Zdroj je odstránený", "success");
@@ -327,23 +320,19 @@ pub fn VideoSourcesCard(toast: ToastHandle) -> impl IntoView {
                     // Keyed on identity, NOT on the live state: the badge, hint and detail
                     // below read `statuses` through reactive closures, so they update on
                     // every poll without destroying and rebuilding the row (and its buttons).
-                    key=|s: &VideoSourceDto| s.id.clone()
-                    children=move |source: VideoSourceDto| {
-                        let id_activate = source.id.clone();
-                        let id_delete = source.id.clone();
-                        let id_status = source.id.clone();
-                        let id_hint = source.id.clone();
+                    key=|s: &VideoSource| s.id
+                    children=move |source: VideoSource| {
+                        let id = source.id;
                         let listed_active = source.is_active;
 
                         // This row's live status, re-read on every poll. A `Memo` (not a plain
                         // closure) because it is `Copy`, so the badge, the class, the hint and
-                        // the detail can each hold it. An id with no entry yet yields "" —
-                        // rendered as "Checking…", never as "NDI unavailable".
-                        let row_id = source.id.clone();
+                        // the detail can each hold it. An id with no entry yet has no state:
+                        // "Checking…", never "NDI unavailable".
                         let status = Memo::new(move |_| {
-                            statuses.with(|list| list.iter().find(|st| st.id == row_id).cloned())
+                            statuses.with(|list| list.iter().find(|st| st.id == id).cloned())
                         });
-                        let state_str = move || status.get().map(|st| st.state).unwrap_or_default();
+                        let state = move || status.with(|st| st.as_ref().map(|st| st.state));
                         let detail = move || status.get().and_then(|st| st.detail);
                         let unreachable_at =
                             move || status.get().and_then(|st| st.unreachable_address);
@@ -363,14 +352,14 @@ pub fn VideoSourcesCard(toast: ToastHandle) -> impl IntoView {
                         };
                         view! {
                             <div class="settings__source-item" data-role="video-source-row"
-                                data-source-id=source.id.clone()>
+                                data-source-id=id.to_string()>
                                 <div class=dot_class></div>
                                 <div class="settings__source-info">
                                     <NdiNameParts ndi_name=source.ndi_name.clone() chip=false />
-                                    {move || status_hint(&state_str(), unreachable_at().as_deref()).map(|text| view! {
+                                    {move || status_hint(state(), unreachable_at().as_deref()).map(|text| view! {
                                         <div class="settings__source-hint"
                                             data-role="video-source-hint"
-                                            data-source-id=id_hint.clone()>{text}</div>
+                                            data-source-id=id.to_string()>{text}</div>
                                     })}
                                     // The pipeline's own error text, when it has one — the most
                                     // specific "why" the server can give.
@@ -379,11 +368,11 @@ pub fn VideoSourcesCard(toast: ToastHandle) -> impl IntoView {
                                             data-role="video-source-detail">{text}</div>
                                     })}
                                 </div>
-                                <span class=move || status_class(&state_str())
+                                <span class=move || status_class(state())
                                     data-role="video-source-status"
-                                    data-source-id=id_status.clone()
-                                    data-state=state_str>
-                                    {move || status_label(&state_str())}
+                                    data-source-id=id.to_string()
+                                    data-state=move || state().map(VideoSourceState::as_str).unwrap_or_default()>
+                                    {move || status_label(state())}
                                 </span>
                                 // #875 H4: ONE label, the state is the look (the shared
                                 // `ui-toggle`, H3's Ableton pattern): on = this source is
@@ -406,11 +395,11 @@ pub fn VideoSourcesCard(toast: ToastHandle) -> impl IntoView {
                                         if active_now {
                                             deactivate(());
                                         } else {
-                                            activate(id_activate.clone());
+                                            activate(id);
                                         }
                                     }>"Aktívny"</button>
                                 <button class="ui-button ui-button--danger" data-role="video-source-delete"
-                                    on:click=move |_| delete_source(id_delete.clone())>"Odstrániť"</button>
+                                    on:click=move |_| delete_source(id)>"Odstrániť"</button>
                             </div>
                         }
                     }
@@ -523,20 +512,23 @@ fn NdiNameParts(ndi_name: String, chip: bool) -> impl IntoView {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use VideoSourceState::{
+        Connecting, Live, NotBroadcasting, NotFound, Parked, Ready, Unknown, Unreachable,
+    };
 
     /// The words the operator reads. The PP outage was not caused by a missing feature —
     /// it was caused by the UI saying NOTHING while the server knew the answer. So the
     /// copy is the deliverable, and it is pinned.
     #[test]
     fn every_state_has_plain_operator_copy() {
-        assert_eq!(status_label("live"), "Naživo");
-        assert_eq!(status_label("not-broadcasting"), "Nevysiela");
-        assert_eq!(status_label("not-found"), "Nie je v sieti");
-        assert_eq!(status_label("ready"), "Pripravené");
-        assert_eq!(status_label("connecting"), "Pripája sa…");
-        assert_eq!(status_label("unknown"), "NDI nedostupné");
-        assert_eq!(status_label("unreachable"), "Nedá sa pripojiť");
-        assert_eq!(status_label("parked"), "Čaká na obrazovku");
+        assert_eq!(status_label(Some(Live)), "Naživo");
+        assert_eq!(status_label(Some(NotBroadcasting)), "Nevysiela");
+        assert_eq!(status_label(Some(NotFound)), "Nie je v sieti");
+        assert_eq!(status_label(Some(Ready)), "Pripravené");
+        assert_eq!(status_label(Some(Connecting)), "Pripája sa…");
+        assert_eq!(status_label(Some(Unknown)), "NDI nedostupné");
+        assert_eq!(status_label(Some(Unreachable)), "Nedá sa pripojiť");
+        assert_eq!(status_label(Some(Parked)), "Čaká na obrazovku");
     }
 
     /// #979: a parked source is fine — it says why no video is pulled and that it
@@ -544,19 +536,12 @@ mod tests {
     #[test]
     fn a_parked_source_explains_itself_in_the_neutral_colour() {
         assert_eq!(
-            status_class("parked"),
+            status_class(Some(Parked)),
             "settings__status settings__status--parked"
         );
-        let hint = status_hint("parked", None).expect("parked must explain itself");
+        let hint = status_hint(Some(Parked), None).expect("parked must explain itself");
         assert!(hint.contains("Žiadna obrazovka"), "{hint}");
         assert!(hint.contains("Spustí sa"), "{hint}");
-    }
-
-    /// A state we do not know must not render a raw wire token at the operator, and must
-    /// not panic the WASM app.
-    #[test]
-    fn an_unknown_state_degrades_instead_of_leaking_or_panicking() {
-        assert_eq!(status_label("wat"), "Zisťujem…");
     }
 
     /// A row whose status has not arrived yet (first paint, or a source added since the
@@ -564,9 +549,9 @@ mod tests {
     /// operator with a perfectly healthy server to go hunt a phantom fault.
     #[test]
     fn a_not_yet_loaded_status_reads_checking_not_ndi_unavailable() {
-        assert_eq!(status_label(""), "Zisťujem…");
+        assert_eq!(status_label(None), "Zisťujem…");
         assert_eq!(
-            status_class(""),
+            status_class(None),
             "settings__status settings__status--checking"
         );
     }
@@ -616,19 +601,19 @@ mod tests {
     /// (and whoever they call) knows WHICH network is wrong; red like `not-found`.
     #[test]
     fn unreachable_names_the_address_it_cannot_reach() {
-        let hint = status_hint("unreachable", Some("10.77.7.107:5961"))
+        let hint = status_hint(Some(Unreachable), Some("10.77.7.107:5961"))
             .expect("unreachable must explain itself");
         assert!(
             hint.starts_with("Zdroj je v sieti, ale nedá sa pripojiť (adresa 10.77.7.107:5961)."),
             "{hint}"
         );
-        let no_address = status_hint("unreachable", None).expect("still explains itself");
+        let no_address = status_hint(Some(Unreachable), None).expect("still explains itself");
         assert!(
             no_address.starts_with("Zdroj je v sieti, ale nedá sa pripojiť. "),
             "no empty parentheses without an address: {no_address}"
         );
         assert_eq!(
-            status_class("unreachable"),
+            status_class(Some(Unreachable)),
             "settings__status settings__status--unreachable"
         );
     }
@@ -636,44 +621,39 @@ mod tests {
     #[test]
     fn class_is_built_from_the_state() {
         assert_eq!(
-            status_class("not-found"),
+            status_class(Some(NotFound)),
             "settings__status settings__status--not-found"
         );
         assert_eq!(
-            status_class("live"),
+            status_class(Some(Live)),
             "settings__status settings__status--live"
-        );
-        assert_eq!(
-            status_class("nonsense"),
-            "settings__status settings__status--checking",
-            "an unrecognised state must not inject an arbitrary class name"
         );
     }
 
     /// Only the BROKEN states get a hint — a hint under a working source is noise.
     #[test]
     fn only_the_broken_states_tell_the_operator_what_to_do() {
-        let not_found = status_hint("not-found", None).expect("not-found must explain itself");
+        let not_found = status_hint(Some(NotFound), None).expect("not-found must explain itself");
         assert!(
             not_found.contains("nie je v sieti"),
             "the hint must name the actual problem: {not_found}"
         );
 
         let silent =
-            status_hint("not-broadcasting", None).expect("not-broadcasting must explain itself");
+            status_hint(Some(NotBroadcasting), None).expect("not-broadcasting must explain itself");
         assert!(
             silent.contains("vysielacom počítači"),
             "the hint must point at the sending machine: {silent}"
         );
 
-        assert_eq!(status_hint("live", None), None);
+        assert_eq!(status_hint(Some(Live), None), None);
         assert_eq!(
-            status_hint("live", Some("10.77.9.201:5961")),
+            status_hint(Some(Live), Some("10.77.9.201:5961")),
             None,
             "a working source never gets a hint, address or not"
         );
-        assert_eq!(status_hint("ready", None), None);
-        assert_eq!(status_hint("connecting", None), None);
-        assert_eq!(status_hint("unknown", None), None);
+        assert_eq!(status_hint(Some(Ready), None), None);
+        assert_eq!(status_hint(Some(Connecting), None), None);
+        assert_eq!(status_hint(Some(Unknown), None), None);
     }
 }

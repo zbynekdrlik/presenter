@@ -82,7 +82,7 @@ fn used_faces(def: &StreamOutputDef) -> BTreeSet<String> {
 }
 
 /// The faces of one output page: which are loaded, and whether text may show.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Default)]
 pub struct OutputFonts {
     /// False until the faces of the first definition are loaded.
     pub ready: RwSignal<bool>,
@@ -90,13 +90,6 @@ pub struct OutputFonts {
 }
 
 impl OutputFonts {
-    pub fn new() -> Self {
-        Self {
-            ready: RwSignal::new(false),
-            loaded: StoredValue::new(BTreeSet::new()),
-        }
-    }
-
     /// Bring the `@font-face` rules up to date. Call it BEFORE the definition is
     /// read: a definition must be shown right after its read, or an activation
     /// that comes in between is undone.

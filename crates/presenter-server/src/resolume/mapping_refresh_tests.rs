@@ -19,8 +19,8 @@ use super::{
     ResolumeConnectionSnapshot, ResolumeConnectionState, ResolumeRegistry, StageUpdate,
     CONNECT_TIMEOUT,
 };
-use axum::body::Body;
-use axum::http::{Method, Request as HttpRequest, StatusCode};
+use crate::router::asked::raw;
+use axum::http::{Method, StatusCode};
 use chrono::Utc;
 use presenter_core::{ResolumeHost, ResolumeHostId};
 use reqwest::Client;
@@ -29,7 +29,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::RwLock;
-use tower::ServiceExt;
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, Request, Respond, ResponseTemplate};
 
@@ -198,28 +197,6 @@ fn stage_with_meta(main: &str, song: &str, band: &str) -> Push {
 /// Let the next tick or push run as if the #484 backoff window had elapsed.
 fn backoff_elapsed(driver: &mut HostDriver) {
     driver.next_retry_at = None;
-}
-
-/// POST `uri` (with an optional JSON body) through the real router. Returns
-/// the status and the JSON reply (`Null` when the body is not JSON).
-async fn post(app: &axum::Router, uri: &str, body: Option<Value>) -> (StatusCode, Value) {
-    let builder = HttpRequest::builder().method(Method::POST).uri(uri);
-    let request = match body {
-        Some(json) => builder
-            .header("content-type", "application/json")
-            .body(Body::from(json.to_string())),
-        None => builder.body(Body::empty()),
-    }
-    .expect("request");
-    let response = app.clone().oneshot(request).await.expect("router response");
-    let status = response.status();
-    let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
-        .await
-        .expect("response body");
-    (
-        status,
-        serde_json::from_slice(&bytes).unwrap_or(Value::Null),
-    )
 }
 
 /// Wait (bounded) until the mock has seen at least `n` composition GETs.
@@ -604,10 +581,10 @@ async fn the_refresh_mapping_endpoint_refetches_the_composition_on_each_call() {
     let server = MockServer::start().await;
     MockArena::start(&server, composition(vec![clip(100, "#main-a", 1)])).await;
     let state = crate::state::AppState::in_memory().await.expect("state");
-    let app = crate::router::build_router(state);
     let addr = server.address();
-    let (created_status, created) = post(
-        &app,
+    let (created_status, created) = raw(
+        &state,
+        Method::POST,
         "/integrations/resolume/hosts",
         Some(json!({
             "label": "Mock Arena",
@@ -623,7 +600,7 @@ async fn the_refresh_mapping_endpoint_refetches_the_composition_on_each_call() {
     let refresh_uri = format!("/integrations/resolume/hosts/{id}/refresh-mapping");
 
     for expected_gets in [2, 3] {
-        let (status, reply) = post(&app, &refresh_uri, None).await;
+        let (status, reply) = raw(&state, Method::POST, &refresh_uri, None).await;
         assert_eq!(status, StatusCode::OK, "{reply}");
         assert_eq!(reply["success"], json!(true), "{reply}");
         let missing = reply["missingClips"]
@@ -645,7 +622,7 @@ async fn the_refresh_mapping_endpoint_refetches_the_composition_on_each_call() {
         "/integrations/resolume/hosts/{}/refresh-mapping",
         uuid::Uuid::new_v4()
     );
-    let (status, _) = post(&app, &unknown, None).await;
+    let (status, _) = raw(&state, Method::POST, &unknown, None).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
 

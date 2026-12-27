@@ -48,16 +48,11 @@ pair always needs BOTH entries, never just the directory glob.
    the right status for free. `downcast_ref` walks the WHOLE `.context(...)` chain (not just the
    outermost layer, see the anyhow-internals section below), so this stays correct no matter how much
    context gets added between the repository and the router.
-3. **There is no per-file `map_repository_not_found`/`map_repository_error` helper anymore** — #633
-   deleted all 10 of them (`router/libraries.rs`, `router/presentations.rs`, `router/playlists.rs`,
-   `router/sync.rs`, `router/bible/presentations.rs`, `router/bible/broadcast.rs`,
-   `router/integrations/{resolume,android_stage,video_source}.rs`, `router/stage.rs`) and converted
-   every call site to a bare `?` (one non-`?` tail expression, `bible/broadcast.rs`'s
-   `trigger_bible_broadcast`, uses `.map_err(AppError::from)` instead, since it's the function's
-   return value rather than a `?`-propagated one — same centralized mapping, just invoked
-   explicitly). **Never reintroduce a per-file downcast-and-map helper for `RepositoryError`** — the
-   whole point of #633 was making the centralized mapping the only path, so a new call site can't
-   silently skip it again. A DOMAIN error that is NOT `RepositoryError` (see "Not every refusal is a
+3. **There is no per-file `map_repository_not_found`/`map_repository_error` helper anymore** (#633
+   deleted all 10): every call site is a bare `?`, or `.map_err(AppError::from)` where the call is the
+   function's own return value. **Never reintroduce a per-file downcast-and-map helper for
+   `RepositoryError`** — the centralized mapping is the only path, so a new call site can't silently
+   skip it. A DOMAIN error that is NOT `RepositoryError` (see "Not every refusal is a
    `RepositoryError`" below) still gets its own small per-file downcast — that part is unchanged;
    only the `RepositoryError` case moved to the router's blanket `From` impl.
 
@@ -118,7 +113,7 @@ Before #633, a "sweep" batch (#586/#587) converting several sites across many fi
 it easy to add a `map_repository_not_found` helper to a file for site A while a DIFFERENT call in
 that same file (site B) still had a bare `?` — the helper existed and compiled fine, it just wasn't
 wired everywhere it could be. Both #608 misses (`router/integrations/resolume.rs`'s
-`test_resolume_host`, `router/playlists.rs`'s `replace_playlist_entries`) were exactly this. #633
+`test_resolume_host`, the playlists' `replace_playlist_entries`) were exactly this. #633
 removed the opt-in step entirely — a bare `?` now gets the correct status by construction, so this
 whole failure class (four more incidents after #608: #610, #611, #615, #630, #636) cannot recur for
 `RepositoryError`. Kept here as the reason the per-file-helper pattern was abandoned, not as

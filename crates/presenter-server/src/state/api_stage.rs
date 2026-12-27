@@ -8,35 +8,9 @@
 use super::AppState;
 use crate::live::LiveEvent;
 use chrono::Utc;
+use presenter_api::stage::Texts;
 use presenter_core::{StageDisplayLayout, StageDisplaySlide, StageDisplaySnapshot, TimersOverview};
 use std::collections::HashMap;
-
-/// External API-driven stage state (`PUT /api/stage`). All fields default to
-/// empty strings when missing. The translation lines (#799) are optional, so
-/// older clients that never send them keep working unchanged.
-#[derive(Debug, Clone, Default, serde::Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct ApiStageState {
-    #[serde(default)]
-    pub(crate) current_text: String,
-    #[serde(default)]
-    pub(crate) next_text: String,
-    /// #799: translation of `current_text` (e.g. the Slovak line songplayer
-    /// sends alongside the original). Empty = no translation.
-    #[serde(default)]
-    pub(crate) current_translation: String,
-    /// #799: translation of `next_text`.
-    #[serde(default)]
-    pub(crate) next_translation: String,
-    #[serde(default)]
-    pub(crate) current_group: String,
-    #[serde(default)]
-    pub(crate) next_group: String,
-    #[serde(default)]
-    pub(crate) current_song: String,
-    #[serde(default)]
-    pub(crate) next_song: String,
-}
 
 impl AppState {
     pub(crate) async fn get_all_group_colors(&self) -> HashMap<String, String> {
@@ -60,15 +34,15 @@ impl AppState {
         }
     }
 
-    pub(crate) async fn update_api_stage(&self, state: ApiStageState) -> anyhow::Result<()> {
-        let snapshot = self.build_api_stage_snapshot(&state).await;
-        *self.api_stage.write().await = state;
+    /// The texts of another program (`PUT /api/stage`).
+    pub(crate) async fn show_texts(&self, texts: Texts) {
+        let snapshot = self.build_api_stage_snapshot(&texts).await;
+        *self.api_stage.write().await = texts;
         // Issue #281: only publish a Stage event when the operator's current
         // layout is an API layout (`api` / `api-ambient`, #799). Otherwise the
         // api state is stored but does not affect the live preview, mirroring
         // the inverse gate in `broadcasting.rs::publish_stage_context`.
         self.publish_api_snapshot(snapshot).await;
-        Ok(())
     }
 
     /// Re-publish the stored api snapshot when an API layout is selected —
@@ -76,7 +50,7 @@ impl AppState {
     /// so displays reflect it without waiting for the next `PUT /api/stage`.
     ///
     /// The `api_stage` READ guard is held across build + publish: a concurrent
-    /// `update_api_stage` must take the WRITE lock before publishing its new
+    /// `show_texts` must take the WRITE lock before publishing its new
     /// text, so it can never publish first and then be overwritten by this
     /// (older) snapshot. Lock order: `api_stage` (read) → group-color cache /
     /// timers → `stage_layout` (read); no path acquires `api_stage` while
@@ -124,7 +98,7 @@ impl AppState {
         snapshot
     }
 
-    async fn build_api_stage_snapshot(&self, state: &ApiStageState) -> StageDisplaySnapshot {
+    async fn build_api_stage_snapshot(&self, state: &Texts) -> StageDisplaySnapshot {
         // `publish_api_snapshot` / `api_stage_snapshot_for` stamp the actual
         // selected API layout + text mode; `api` is only the build default.
         let layout = StageDisplayLayout::api();

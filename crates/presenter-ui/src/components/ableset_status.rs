@@ -11,9 +11,10 @@
 //! Mounted once for both shells (`header.rs`), so it polls once.
 
 use leptos::prelude::*;
+use presenter_api::devices::ableton::ReadSongPlayed;
 use presenter_core::AbleSetStatusSnapshot;
 
-use crate::api::settings::get_ableset_status;
+use crate::api::call::call;
 use crate::components::ai_status::is_stale;
 
 const REFRESH_MS: u32 = 2_000;
@@ -55,7 +56,7 @@ pub fn AbleSetStatusChip() -> impl IntoView {
         }
         in_flight.set(true);
         leptos::task::spawn_local(async move {
-            let answer = get_ableset_status().await;
+            let answer = call(ReadSongPlayed, (), ()).await;
             // The header may have unmounted while this answer was on its way.
             if in_flight.try_get_untracked().is_none() {
                 return;

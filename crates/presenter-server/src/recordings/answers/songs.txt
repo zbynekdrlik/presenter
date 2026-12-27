@@ -1,0 +1,754 @@
+== POST /libraries/<library Hymns>/presentations
+{"name":" 003 New Song ","slides":[{"group":"Verse 1","main":"One\nline","stage":"one","translation":"Jeden"},{"group":"","main":"Two"}]}
+< 200
+{
+  "libraryId": "<library Hymns>",
+  "librarySummary": {
+    "id": "<library Hymns>",
+    "name": "Hymns",
+    "presentationCount": 3,
+    "presentations": [
+      {"id":"<001 Amazing Grace>","name":"001 Amazing Grace"},
+      {"id":"<002 Silent Night>","name":"002 Silent Night"},
+      {"id":"<id 1>","name":"003 New Song"}
+    ]
+  },
+  "presentation": {
+    "id": "<id 1>",
+    "name": "003 New Song",
+    "slides": [
+      {
+        "content": {
+          "group": {"name":"Verse 1"},
+          "main": {"value":"One\nline"},
+          "stage": {"value":"one"},
+          "translation": {"value":"Jeden"}
+        },
+        "id": "<id 2>",
+        "order": 0
+      },
+      {
+        "content": {"main":{"value":"Two"},"stage":{"value":""},"translation":{"value":""}},
+        "id": "<id 3>",
+        "order": 1
+      }
+    ],
+    "syncId": null
+  }
+}
+
+== POST /libraries/<library Hymns>/presentations
+{"name":"004 Empty"}
+< 200
+{
+  "libraryId": "<library Hymns>",
+  "librarySummary": {
+    "id": "<library Hymns>",
+    "name": "Hymns",
+    "presentationCount": 4,
+    "presentations": [
+      {"id":"<001 Amazing Grace>","name":"001 Amazing Grace"},
+      {"id":"<002 Silent Night>","name":"002 Silent Night"},
+      {"id":"<id 1>","name":"003 New Song"},
+      {"id":"<id 4>","name":"004 Empty"}
+    ]
+  },
+  "presentation": {
+    "id": "<id 4>",
+    "name": "004 Empty",
+    "slides": [
+      {
+        "content": {"main":{"value":""},"stage":{"value":""},"translation":{"value":""}},
+        "id": "<id 5>",
+        "order": 0
+      }
+    ],
+    "syncId": null
+  }
+}
+
+== POST /libraries/<library Hymns>/presentations
+{"name":" "}
+< 400
+{"message":"name cannot be empty"}
+
+== POST /libraries/<library Hymns>/presentations
+{"slides":[]}
+< 400
+{"message":"name cannot be empty"}
+
+== POST /libraries/<id 6>/presentations
+{"name":"Nowhere"}
+< 500
+{
+  "message": "Execution Error: error returned from database: (code: 787) FOREIGN KEY constraint failed"
+}
+
+== POST /libraries/<library Hymns>/presentations/import
+(a file as "file")
+< 200
+{
+  "libraryId": "<library Hymns>",
+  "librarySummary": {
+    "id": "<library Hymns>",
+    "name": "Hymns",
+    "presentationCount": 5,
+    "presentations": [
+      {"id":"<001 Amazing Grace>","name":"001 Amazing Grace"},
+      {"id":"<002 Silent Night>","name":"002 Silent Night"},
+      {"id":"<id 1>","name":"003 New Song"},
+      {"id":"<id 4>","name":"004 Empty"},
+      {"id":"<id 7>","name":"088 Alive with you"}
+    ]
+  },
+  "presentation": {
+    "id": "<id 7>",
+    "name": "088 Alive with you",
+    "slides": [
+      {
+        "content": {"group":{"name":""},"main":{"value":""},"stage":{"value":""},"translation":{"value":""}},
+        "id": "<id 8>",
+        "order": 0
+      },
+      {
+        "content": {"main":{"value":""},"stage":{"value":""},"translation":{"value":""}},
+        "id": "<id 9>",
+        "order": 1
+      },
+      {
+        "content": {"main":{"value":""},"stage":{"value":""},"translation":{"value":""}},
+        "id": "<id 10>",
+        "order": 2
+      }
+    ],
+    "syncId": null
+  }
+}
+
+== POST /libraries/<library Hymns>/presentations/import
+(a file as "file")
+< 400
+{"message":"failed to decode ProPresenter protobuf data"}
+
+== POST /libraries/<library Hymns>/presentations/import
+(a file as "other")
+< 400
+{"message":"missing file field"}
+
+== GET /presentations/<id 1>
+< 200
+{
+  "libraryId": "<library Hymns>",
+  "libraryName": "Hymns",
+  "presentation": {
+    "id": "<id 1>",
+    "name": "003 New Song",
+    "slides": [
+      {
+        "content": {
+          "group": {"name":"Verse 1"},
+          "main": {"value":"One\nline"},
+          "stage": {"value":"one"},
+          "translation": {"value":"Jeden"}
+        },
+        "id": "<id 2>",
+        "order": 0
+      },
+      {
+        "content": {"main":{"value":"Two"},"stage":{"value":""},"translation":{"value":""}},
+        "id": "<id 3>",
+        "order": 1
+      }
+    ],
+    "syncId": null
+  }
+}
+
+== PATCH /presentations/<id 1>
+{"name":"003 Renamed"}
+< 204
+
+== GET /presentations/<id 6>
+< 404
+{"message":"presentation <id 6> not found"}
+
+== PATCH /presentations/<id 6>
+{"name":"003 Renamed"}
+< 404
+{"message":"presentation not found"}
+
+== GET /presentations/wrong
+< 400
+{
+  "message": "Invalid URL: Cannot parse `id` with value `wrong`: UUID parsing failed: invalid character: found `w` at 1"
+}
+
+== PATCH /presentations/wrong
+{"name":"003 Renamed"}
+< 400
+{
+  "message": "Invalid URL: Cannot parse `id` with value `wrong`: UUID parsing failed: invalid character: found `w` at 1"
+}
+
+== PATCH /presentations/<id 1>
+{"name":" "}
+< 400
+{"message":"name cannot be empty"}
+
+== GET /libraries/summary?q=joy
+< 200
+[]
+
+== POST /presentations/<id 1>/copy
+{"targetLibraryId":null}
+< 422
+{
+  "message": "Failed to deserialize the JSON body into the target type: targetLibraryId: invalid type: null, expected a formatted UUID string at line 1 column 23"
+}
+
+== POST /presentations/<id 1>/copy
+{"targetLibraryId":"<library Hymns>"}
+< 201
+{
+  "libraryId": "<library Hymns>",
+  "libraryName": "Hymns",
+  "presentation": {
+    "id": "<id 11>",
+    "name": "003 Renamed",
+    "slides": [
+      {
+        "content": {
+          "group": {"name":"Verse 1"},
+          "main": {"value":"One\nline"},
+          "stage": {"value":"one"},
+          "translation": {"value":"Jeden"}
+        },
+        "id": "<id 12>",
+        "order": 0
+      },
+      {
+        "content": {"main":{"value":"Two"},"stage":{"value":""},"translation":{"value":""}},
+        "id": "<id 13>",
+        "order": 1
+      }
+    ],
+    "syncId": null
+  }
+}
+
+== POST /presentations/<id 1>/copy
+{"targetLibraryId":"<id 6>"}
+< 422
+{"message":"target library not found"}
+
+== POST /presentations/<id 1>/copy
+{"targetLibraryId":"wrong"}
+< 422
+{
+  "message": "Failed to deserialize the JSON body into the target type: targetLibraryId: UUID parsing failed: invalid character: found `w` at 1 at line 1 column 26"
+}
+
+== PATCH /presentations/<001 Amazing Grace>/slides/<001 Amazing Grace, slide 1>
+{"group":"Verse 1","main":"Amazing","stage":"","translation":"Úžasná"}
+< 200
+{
+  "content": {
+    "group": {"name":"Verse 1"},
+    "main": {"value":"Amazing"},
+    "stage": {"value":""},
+    "translation": {"value":"Úžasná"}
+  },
+  "id": "<001 Amazing Grace, slide 1>",
+  "order": 0
+}
+
+== PATCH /presentations/<001 Amazing Grace>/slides/<id 6>
+{"group":"Verse 1","main":"Amazing","stage":"","translation":"Úžasná"}
+< 404
+{"message":"slide not found"}
+
+== PATCH /presentations/<001 Amazing Grace>/slides/wrong
+{"group":"Verse 1","main":"Amazing","stage":"","translation":"Úžasná"}
+< 400
+{
+  "message": "Invalid URL: Cannot parse `slide_id` with value `wrong`: UUID parsing failed: invalid character: found `w` at 1"
+}
+
+== PATCH /presentations/<001 Amazing Grace>/slides/<001 Amazing Grace, slide 1>
+{"main":"Amazing","stage":"loud","translation":""}
+< 200
+{
+  "content": {"main":{"value":"Amazing"},"stage":{"value":"loud"},"translation":{"value":""}},
+  "id": "<001 Amazing Grace, slide 1>",
+  "order": 0
+}
+
+== PATCH /presentations/<001 Amazing Grace>/slides/<001 Amazing Grace, slide 1>
+{"main":"Only this"}
+< 422
+{
+  "message": "Failed to deserialize the JSON body into the target type: missing field `translation` at line 1 column 20"
+}
+
+== PUT /presentations/<001 Amazing Grace>/slides/<001 Amazing Grace, slide 2>/stage-layout
+{"layoutCode":"fulltext"}
+< 204
+
+== PUT /presentations/<001 Amazing Grace>/slides/<001 Amazing Grace, slide 2>/stage-layout
+{"layoutCode":"no-such-layout"}
+< 400
+{"message":"unknown stage layout: no-such-layout"}
+
+== PUT /presentations/<001 Amazing Grace>/slides/<001 Amazing Grace, slide 2>/stage-layout
+{"layoutCode":null}
+< 204
+
+== PUT /presentations/<001 Amazing Grace>/slides/<001 Amazing Grace, slide 3>/stage-layout
+{"layoutCode":"timer"}
+< 204
+
+== PUT /presentations/<001 Amazing Grace>/slides/<id 6>/stage-layout
+{"layoutCode":"timer"}
+< 404
+{"message":"slide not found"}
+
+== GET /presentations/<001 Amazing Grace>/slide-stage-layouts
+< 200
+{"<001 Amazing Grace, slide 3>":"timer"}
+
+== GET /presentations/<id 6>/slide-stage-layouts
+< 404
+{"message":"presentation not found"}
+
+== GET /presentations/wrong/slide-stage-layouts
+< 400
+{
+  "message": "Invalid URL: Cannot parse `presentation_id` with value `wrong`: UUID parsing failed: invalid character: found `w` at 1"
+}
+
+== POST /presentations/<001 Amazing Grace>/slides
+{"position":1}
+< 200
+[
+  {
+    "content": {"main":{"value":"Amazing"},"stage":{"value":"loud"},"translation":{"value":""}},
+    "id": "<001 Amazing Grace, slide 1>",
+    "order": 0
+  },
+  {
+    "content": {"main":{"value":""},"stage":{"value":""},"translation":{"value":""}},
+    "id": "<id 14>",
+    "order": 1
+  },
+  {
+    "content": {
+      "group": {"name":"Verse 1"},
+      "main": {"value":"How sweet\nthe sound"},
+      "stage": {"value":""},
+      "translation": {"value":"Aký sladký zvuk"}
+    },
+    "id": "<001 Amazing Grace, slide 2>",
+    "order": 2
+  },
+  {
+    "content": {
+      "group": {"name":"Verse 2"},
+      "main": {"value":"I once was lost"},
+      "stage": {"value":""},
+      "translation": {"value":"Bol som stratený"}
+    },
+    "id": "<001 Amazing Grace, slide 3>",
+    "order": 3
+  }
+]
+
+== POST /presentations/<001 Amazing Grace>/slides
+{}
+< 200
+[
+  {
+    "content": {"main":{"value":"Amazing"},"stage":{"value":"loud"},"translation":{"value":""}},
+    "id": "<001 Amazing Grace, slide 1>",
+    "order": 0
+  },
+  {
+    "content": {"main":{"value":""},"stage":{"value":""},"translation":{"value":""}},
+    "id": "<id 14>",
+    "order": 1
+  },
+  {
+    "content": {
+      "group": {"name":"Verse 1"},
+      "main": {"value":"How sweet\nthe sound"},
+      "stage": {"value":""},
+      "translation": {"value":"Aký sladký zvuk"}
+    },
+    "id": "<001 Amazing Grace, slide 2>",
+    "order": 2
+  },
+  {
+    "content": {
+      "group": {"name":"Verse 2"},
+      "main": {"value":"I once was lost"},
+      "stage": {"value":""},
+      "translation": {"value":"Bol som stratený"}
+    },
+    "id": "<001 Amazing Grace, slide 3>",
+    "order": 3
+  },
+  {
+    "content": {"main":{"value":""},"stage":{"value":""},"translation":{"value":""}},
+    "id": "<id 15>",
+    "order": 4
+  }
+]
+
+== POST /presentations/<001 Amazing Grace>/slides/<001 Amazing Grace, slide 1>/duplicate
+{}
+< 200
+[
+  {
+    "content": {"main":{"value":"Amazing"},"stage":{"value":"loud"},"translation":{"value":""}},
+    "id": "<001 Amazing Grace, slide 1>",
+    "order": 0
+  },
+  {
+    "content": {"main":{"value":"Amazing"},"stage":{"value":"loud"},"translation":{"value":""}},
+    "id": "<id 16>",
+    "order": 1
+  },
+  {
+    "content": {"main":{"value":""},"stage":{"value":""},"translation":{"value":""}},
+    "id": "<id 14>",
+    "order": 2
+  },
+  {
+    "content": {
+      "group": {"name":"Verse 1"},
+      "main": {"value":"How sweet\nthe sound"},
+      "stage": {"value":""},
+      "translation": {"value":"Aký sladký zvuk"}
+    },
+    "id": "<001 Amazing Grace, slide 2>",
+    "order": 3
+  },
+  {
+    "content": {
+      "group": {"name":"Verse 2"},
+      "main": {"value":"I once was lost"},
+      "stage": {"value":""},
+      "translation": {"value":"Bol som stratený"}
+    },
+    "id": "<001 Amazing Grace, slide 3>",
+    "order": 4
+  },
+  {
+    "content": {"main":{"value":""},"stage":{"value":""},"translation":{"value":""}},
+    "id": "<id 15>",
+    "order": 5
+  }
+]
+
+== POST /presentations/<001 Amazing Grace>/slides/<id 6>/duplicate
+{}
+< 404
+{"message":"slide not found"}
+
+== POST /presentations/<001 Amazing Grace>/slides/paste
+{"anchorSlideId":"<001 Amazing Grace, slide 1>","slideIds":["<001 Amazing Grace, slide 3>"]}
+< 200
+[
+  {
+    "content": {
+      "group": {"name":"Verse 2"},
+      "main": {"value":"I once was lost"},
+      "stage": {"value":""},
+      "translation": {"value":"Bol som stratený"}
+    },
+    "id": "<id 17>",
+    "order": 0
+  },
+  {
+    "content": {"main":{"value":"Amazing"},"stage":{"value":"loud"},"translation":{"value":""}},
+    "id": "<001 Amazing Grace, slide 1>",
+    "order": 1
+  },
+  {
+    "content": {"main":{"value":"Amazing"},"stage":{"value":"loud"},"translation":{"value":""}},
+    "id": "<id 16>",
+    "order": 2
+  },
+  {
+    "content": {"main":{"value":""},"stage":{"value":""},"translation":{"value":""}},
+    "id": "<id 14>",
+    "order": 3
+  },
+  {
+    "content": {
+      "group": {"name":"Verse 1"},
+      "main": {"value":"How sweet\nthe sound"},
+      "stage": {"value":""},
+      "translation": {"value":"Aký sladký zvuk"}
+    },
+    "id": "<001 Amazing Grace, slide 2>",
+    "order": 4
+  },
+  {
+    "content": {
+      "group": {"name":"Verse 2"},
+      "main": {"value":"I once was lost"},
+      "stage": {"value":""},
+      "translation": {"value":"Bol som stratený"}
+    },
+    "id": "<001 Amazing Grace, slide 3>",
+    "order": 5
+  },
+  {
+    "content": {"main":{"value":""},"stage":{"value":""},"translation":{"value":""}},
+    "id": "<id 15>",
+    "order": 6
+  }
+]
+
+== POST /presentations/<001 Amazing Grace>/slides/paste
+{"anchorSlideId":null,"slideIds":["<001 Amazing Grace, slide 3>"]}
+< 200
+[
+  {
+    "content": {
+      "group": {"name":"Verse 2"},
+      "main": {"value":"I once was lost"},
+      "stage": {"value":""},
+      "translation": {"value":"Bol som stratený"}
+    },
+    "id": "<id 17>",
+    "order": 0
+  },
+  {
+    "content": {"main":{"value":"Amazing"},"stage":{"value":"loud"},"translation":{"value":""}},
+    "id": "<001 Amazing Grace, slide 1>",
+    "order": 1
+  },
+  {
+    "content": {"main":{"value":"Amazing"},"stage":{"value":"loud"},"translation":{"value":""}},
+    "id": "<id 16>",
+    "order": 2
+  },
+  {
+    "content": {"main":{"value":""},"stage":{"value":""},"translation":{"value":""}},
+    "id": "<id 14>",
+    "order": 3
+  },
+  {
+    "content": {
+      "group": {"name":"Verse 1"},
+      "main": {"value":"How sweet\nthe sound"},
+      "stage": {"value":""},
+      "translation": {"value":"Aký sladký zvuk"}
+    },
+    "id": "<001 Amazing Grace, slide 2>",
+    "order": 4
+  },
+  {
+    "content": {
+      "group": {"name":"Verse 2"},
+      "main": {"value":"I once was lost"},
+      "stage": {"value":""},
+      "translation": {"value":"Bol som stratený"}
+    },
+    "id": "<001 Amazing Grace, slide 3>",
+    "order": 5
+  },
+  {
+    "content": {"main":{"value":""},"stage":{"value":""},"translation":{"value":""}},
+    "id": "<id 15>",
+    "order": 6
+  },
+  {
+    "content": {
+      "group": {"name":"Verse 2"},
+      "main": {"value":"I once was lost"},
+      "stage": {"value":""},
+      "translation": {"value":"Bol som stratený"}
+    },
+    "id": "<id 18>",
+    "order": 7
+  }
+]
+
+== POST /presentations/<001 Amazing Grace>/slides/paste
+{"anchorSlideId":null,"slideIds":["<id 6>"]}
+< 422
+{"message":"one or more slides no longer exist"}
+
+== POST /presentations/<001 Amazing Grace>/slides/paste
+{"anchorSlideId":"<id 6>","slideIds":["<001 Amazing Grace, slide 3>"]}
+< 409
+{"message":"the paste position no longer exists — refresh and try again"}
+
+== POST /presentations/<001 Amazing Grace>/slides/paste
+{"position":1,"slideIds":["<001 Amazing Grace, slide 1>"]}
+< 422
+{
+  "message": "Failed to deserialize the JSON body into the target type: position: unknown field `position`, expected `slideIds` or `anchorSlideId` at line 1 column 11"
+}
+
+== DELETE /presentations/<001 Amazing Grace>/slides/<001 Amazing Grace, slide 1>
+< 200
+[
+  {
+    "content": {
+      "group": {"name":"Verse 2"},
+      "main": {"value":"I once was lost"},
+      "stage": {"value":""},
+      "translation": {"value":"Bol som stratený"}
+    },
+    "id": "<id 17>",
+    "order": 0
+  },
+  {
+    "content": {"main":{"value":"Amazing"},"stage":{"value":"loud"},"translation":{"value":""}},
+    "id": "<id 16>",
+    "order": 1
+  },
+  {
+    "content": {"main":{"value":""},"stage":{"value":""},"translation":{"value":""}},
+    "id": "<id 14>",
+    "order": 2
+  },
+  {
+    "content": {
+      "group": {"name":"Verse 1"},
+      "main": {"value":"How sweet\nthe sound"},
+      "stage": {"value":""},
+      "translation": {"value":"Aký sladký zvuk"}
+    },
+    "id": "<001 Amazing Grace, slide 2>",
+    "order": 3
+  },
+  {
+    "content": {
+      "group": {"name":"Verse 2"},
+      "main": {"value":"I once was lost"},
+      "stage": {"value":""},
+      "translation": {"value":"Bol som stratený"}
+    },
+    "id": "<001 Amazing Grace, slide 3>",
+    "order": 4
+  },
+  {
+    "content": {"main":{"value":""},"stage":{"value":""},"translation":{"value":""}},
+    "id": "<id 15>",
+    "order": 5
+  },
+  {
+    "content": {
+      "group": {"name":"Verse 2"},
+      "main": {"value":"I once was lost"},
+      "stage": {"value":""},
+      "translation": {"value":"Bol som stratený"}
+    },
+    "id": "<id 18>",
+    "order": 6
+  }
+]
+
+== DELETE /presentations/<001 Amazing Grace>/slides/<001 Amazing Grace, slide 1>
+< 404
+{"message":"slide not found"}
+
+== POST /presentations/<001 Amazing Grace>/slides/reorder
+{"slideIds":["<id 18>","<id 15>","<001 Amazing Grace, slide 3>","<001 Amazing Grace, slide 2>","<id 14>","<id 16>","<id 17>"]}
+< 200
+[
+  {
+    "content": {
+      "group": {"name":"Verse 2"},
+      "main": {"value":"I once was lost"},
+      "stage": {"value":""},
+      "translation": {"value":"Bol som stratený"}
+    },
+    "id": "<id 18>",
+    "order": 0
+  },
+  {
+    "content": {"main":{"value":""},"stage":{"value":""},"translation":{"value":""}},
+    "id": "<id 15>",
+    "order": 1
+  },
+  {
+    "content": {
+      "group": {"name":"Verse 2"},
+      "main": {"value":"I once was lost"},
+      "stage": {"value":""},
+      "translation": {"value":"Bol som stratený"}
+    },
+    "id": "<001 Amazing Grace, slide 3>",
+    "order": 2
+  },
+  {
+    "content": {
+      "group": {"name":"Verse 1"},
+      "main": {"value":"How sweet\nthe sound"},
+      "stage": {"value":""},
+      "translation": {"value":"Aký sladký zvuk"}
+    },
+    "id": "<001 Amazing Grace, slide 2>",
+    "order": 3
+  },
+  {
+    "content": {"main":{"value":""},"stage":{"value":""},"translation":{"value":""}},
+    "id": "<id 14>",
+    "order": 4
+  },
+  {
+    "content": {"main":{"value":"Amazing"},"stage":{"value":"loud"},"translation":{"value":""}},
+    "id": "<id 16>",
+    "order": 5
+  },
+  {
+    "content": {
+      "group": {"name":"Verse 2"},
+      "main": {"value":"I once was lost"},
+      "stage": {"value":""},
+      "translation": {"value":"Bol som stratený"}
+    },
+    "id": "<id 17>",
+    "order": 6
+  }
+]
+
+== POST /presentations/<001 Amazing Grace>/slides/reorder
+{"slideIds":["<001 Amazing Grace, slide 2>"]}
+< 409
+{"message":"slide order length mismatch"}
+
+== DELETE /presentations/<id 1>
+< 204
+
+== DELETE /presentations/<id 6>
+< 404
+{"message":"presentation not found"}
+
+== DELETE /presentations/wrong
+< 400
+{
+  "message": "Invalid URL: Cannot parse `id` with value `wrong`: UUID parsing failed: invalid character: found `w` at 1"
+}
+
+== GET /presentations/trash
+< 200
+[{"deletedAt":"<time>","id":"<id 1>","libraryName":"Hymns","name":"003 Renamed","syncId":"<id 19>"}]
+
+== POST /presentations/<id 1>/restore
+< 204
+
+== POST /presentations/<id 6>/restore
+< 404
+{"message":"no trashed presentation to restore"}
+
+== POST /presentations/wrong/restore
+< 400
+{
+  "message": "Invalid URL: Cannot parse `id` with value `wrong`: UUID parsing failed: invalid character: found `w` at 1"
+}

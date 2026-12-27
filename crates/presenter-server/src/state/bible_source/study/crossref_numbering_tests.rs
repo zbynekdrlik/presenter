@@ -57,8 +57,8 @@ async fn seed(state: &AppState, code: &str, books: Vec<Book>) {
 }
 
 /// A KJV-numbered row: `(book, chapter, verse)` → `to`..=`end`.
-fn row(from: (i32, i32, i32), to: (i32, i32, i32), end: (i32, i32)) -> CrossReference {
-    CrossReference {
+fn row(from: (i32, i32, i32), to: (i32, i32, i32), end: (i32, i32)) -> bible::CrossReference {
+    bible::CrossReference {
         from_book: from.0,
         from_chapter: from.1,
         from_verse: from.2,
@@ -72,11 +72,11 @@ fn row(from: (i32, i32, i32), to: (i32, i32, i32), end: (i32, i32)) -> CrossRefe
     }
 }
 
-async fn state(rows: &[CrossReference]) -> AppState {
+async fn state(rows: &[bible::CrossReference]) -> AppState {
     state_with(seb(), rows).await
 }
 
-async fn state_with(seb: Vec<Book>, rows: &[CrossReference]) -> AppState {
+async fn state_with(seb: Vec<Book>, rows: &[bible::CrossReference]) -> AppState {
     let state = AppState::in_memory().await.expect("state");
     seed(&state, KJV, kjv()).await;
     seed(&state, SEB, seb).await;
@@ -94,13 +94,16 @@ async fn state_with(seb: Vec<Book>, rows: &[CrossReference]) -> AppState {
     state
 }
 
-async fn refs(
-    state: &AppState,
-    translation: &str,
-    at: (&str, u16, u16),
-) -> Vec<StudyCrossReference> {
-    let (total, items) = state
-        .study_crossrefs(translation, at.0, at.1, at.2, 10)
+async fn refs(state: &AppState, translation: &str, at: (&str, u16, u16)) -> Vec<CrossReference> {
+    let ask = CrossReferencesAsk {
+        translation: translation.to_string(),
+        book_code: at.0.to_string(),
+        chapter: at.1,
+        verse: at.2,
+        limit: None,
+    };
+    let CrossReferences { total, items } = state
+        .study_cross_references(&ask)
         .await
         .expect("read")
         .expect("known");
@@ -108,7 +111,7 @@ async fn refs(
     items
 }
 
-fn shown(item: &StudyCrossReference) -> (&str, u16, u16, u16, u16) {
+fn shown(item: &CrossReference) -> (&str, u16, u16, u16, u16) {
     (
         item.book_code.as_str(),
         item.chapter,
@@ -151,7 +154,7 @@ async fn a_titled_psalm_verse_asks_the_kjv_verse_behind_the_title() {
         row((19, 60, 3), (44, 2, 1), (2, 1)),
     ])
     .await;
-    let texts = |items: Vec<StudyCrossReference>| -> Vec<String> {
+    let texts = |items: Vec<CrossReference>| -> Vec<String> {
         items.into_iter().map(|item| item.text).collect()
     };
     assert_eq!(

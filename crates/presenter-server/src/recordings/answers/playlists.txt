@@ -1,0 +1,226 @@
+== GET /playlists
+< 200
+[
+  {
+    "entries": [
+      {
+        "id": "<id 1>",
+        "presentation_id": "<001 Amazing Grace>",
+        "presentation_name": "001 Amazing Grace",
+        "type": "presentation"
+      },
+      {
+        "id": "<id 2>",
+        "presentation_id": "<002 Silent Night>",
+        "presentation_name": "002 Silent Night",
+        "type": "presentation"
+      }
+    ],
+    "id": "<playlist Sunday>",
+    "name": "Sunday",
+    "showInDashboard": false
+  }
+]
+
+== GET /playlists/<playlist Sunday>
+< 200
+{
+  "entries": [
+    {
+      "id": "<id 1>",
+      "presentation_id": "<001 Amazing Grace>",
+      "presentation_name": "001 Amazing Grace",
+      "type": "presentation"
+    },
+    {
+      "id": "<id 2>",
+      "presentation_id": "<002 Silent Night>",
+      "presentation_name": "002 Silent Night",
+      "type": "presentation"
+    }
+  ],
+  "id": "<playlist Sunday>",
+  "name": "Sunday",
+  "showInDashboard": false
+}
+
+== GET /playlists/<id 3>
+< 404
+{"message":"playlist not found"}
+
+== GET /playlists/wrong
+< 400
+{
+  "message": "Invalid URL: Cannot parse `id` with value `wrong`: UUID parsing failed: invalid character: found `w` at 1"
+}
+
+== POST /playlists
+{"name":" Vigil ","showInDashboard":true}
+< 200
+{"entries":[],"id":"<id 4>","name":"Vigil","showInDashboard":true}
+
+== POST /playlists
+{"name":"Vigil"}
+< 409
+{"message":"Playlist s týmto názvom už existuje"}
+
+== POST /playlists
+{"name":" "}
+< 400
+{"message":"name cannot be empty"}
+
+== PATCH /playlists/<id 4>
+{"showInDashboard":false}
+< 200
+{"entries":[],"id":"<id 4>","name":"Vigil","showInDashboard":false}
+
+== PATCH /playlists/<id 4>
+{"name":"Night"}
+< 200
+{"entries":[],"id":"<id 4>","name":"Night","showInDashboard":false}
+
+== PATCH /playlists/<id 4>
+{"name":"Sunday","showInDashboard":true}
+< 409
+{"message":"Playlist s týmto názvom už existuje"}
+
+== PATCH /playlists/<id 4>
+{"name":" "}
+< 400
+{"message":"name cannot be empty"}
+
+== PATCH /playlists/<id 4>
+{}
+< 200
+{"entries":[],"id":"<id 4>","name":"Night","showInDashboard":false}
+
+== PATCH /playlists/<id 3>
+{"name":"Nobody"}
+< 404
+{"message":"playlist not found"}
+
+== PUT /playlists/<id 4>/entries
+{"entries":[{"name":" Praise ","type":"separator"},{"midiNote":12,"presentationId":"<001 Amazing Grace>","type":"presentation"},{"presentationId":"<002 Silent Night>","type":"presentation"}]}
+< 200
+{
+  "entries": [
+    {"id":"<id 5>","name":"Praise","type":"separator"},
+    {
+      "id": "<id 6>",
+      "midi_binding": {"note":12},
+      "presentation_id": "<001 Amazing Grace>",
+      "presentation_name": "001 Amazing Grace",
+      "type": "presentation"
+    },
+    {
+      "id": "<id 7>",
+      "presentation_id": "<002 Silent Night>",
+      "presentation_name": "002 Silent Night",
+      "type": "presentation"
+    }
+  ],
+  "id": "<id 4>",
+  "name": "Night",
+  "showInDashboard": false
+}
+
+== PUT /playlists/<id 4>/entries
+{"entries":[{"entryId":"<id 7>","presentationId":"<002 Silent Night>","type":"presentation"},{"entryId":"<id 5>","name":"Praise","type":"separator"}]}
+< 200
+{
+  "entries": [
+    {
+      "id": "<id 7>",
+      "presentation_id": "<002 Silent Night>",
+      "presentation_name": "002 Silent Night",
+      "type": "presentation"
+    },
+    {"id":"<id 5>","name":"Praise","type":"separator"}
+  ],
+  "id": "<id 4>",
+  "name": "Night",
+  "showInDashboard": false
+}
+
+== PUT /playlists/<id 4>/entries
+{"entries":[{"name":" ","type":"separator"}]}
+< 400
+{"message":"separator name cannot be empty"}
+
+== PUT /playlists/<id 4>/entries
+{"entries":[{"presentationId":"<id 3>","type":"presentation"}]}
+< 422
+{"message":"one or more playlist entries reference an unknown presentation"}
+
+== PUT /playlists/<id 4>/entries
+{"entries":[{"midiNote":200,"presentationId":"<001 Amazing Grace>","type":"presentation"}]}
+< 400
+{"message":"midi note 200 out of supported range 0-127"}
+
+== PUT /playlists/<id 4>/entries
+{"entries":[{"type":"presentation"}]}
+< 422
+{
+  "message": "Failed to deserialize the JSON body into the target type: entries[0]: missing field `presentationId` at line 1 column 36"
+}
+
+== PUT /playlists/<id 4>/entries
+{"entries":[{"type":"nothing"}]}
+< 422
+{
+  "message": "Failed to deserialize the JSON body into the target type: entries[0].type: unknown variant `nothing`, expected `presentation` or `separator` at line 1 column 29"
+}
+
+== PUT /playlists/<id 4>/entries
+{"entries":[{"entryId":"<id 5>","name":"Praise","type":"separator"},{"entryId":"<id 5>","name":"Praise","type":"separator"}]}
+< 422
+{"message":"duplicate playlist entry id"}
+
+== PUT /playlists/<id 3>/entries
+{"entries":[]}
+< 404
+{"message":"playlist not found"}
+
+== GET /playlists
+< 200
+[
+  {
+    "entries": [
+      {
+        "id": "<id 1>",
+        "presentation_id": "<001 Amazing Grace>",
+        "presentation_name": "001 Amazing Grace",
+        "type": "presentation"
+      },
+      {
+        "id": "<id 2>",
+        "presentation_id": "<002 Silent Night>",
+        "presentation_name": "002 Silent Night",
+        "type": "presentation"
+      }
+    ],
+    "id": "<playlist Sunday>",
+    "name": "Sunday",
+    "showInDashboard": false
+  },
+  {
+    "entries": [
+      {
+        "id": "<id 7>",
+        "presentation_id": "<002 Silent Night>",
+        "presentation_name": "002 Silent Night",
+        "type": "presentation"
+      },
+      {"id":"<id 5>","name":"Praise","type":"separator"}
+    ],
+    "id": "<id 4>",
+    "name": "Night",
+    "showInDashboard": false
+  }
+]
+
+== DELETE /playlists/<id 4>
+< 204
+
+== DELETE /playlists/<id 3>
+< 204

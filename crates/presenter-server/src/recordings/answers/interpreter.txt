@@ -1,0 +1,176 @@
+== GET /interpreter/tips
+< 200
+{"activeIds":[],"serviceDate":"<today>","tips":[]}
+
+== POST /interpreter/tips
+{"senderName":"Eva","sourceTerm":"milosť","targetTerm":"grace"}
+< 201
+{
+  "createdAt": "<time>",
+  "dismissedAt": null,
+  "duplicate": false,
+  "id": 1,
+  "note": null,
+  "senderName": "Eva",
+  "serviceDate": "<today>",
+  "sourceTerm": "milosť",
+  "targetTerm": "grace"
+}
+
+== POST /interpreter/tips
+{"senderName":"Eva","sourceTerm":"milosť","targetTerm":"grace"}
+< 200
+{
+  "createdAt": "<time>",
+  "dismissedAt": null,
+  "duplicate": true,
+  "id": 1,
+  "note": null,
+  "senderName": "Eva",
+  "serviceDate": "<today>",
+  "sourceTerm": "milosť",
+  "targetTerm": "grace"
+}
+
+== POST /interpreter/tips
+{"note":"Slower, please","senderName":"Eva"}
+< 201
+{
+  "createdAt": "<time>",
+  "dismissedAt": null,
+  "duplicate": false,
+  "id": 2,
+  "note": "Slower, please",
+  "senderName": "Eva",
+  "serviceDate": "<today>",
+  "sourceTerm": null,
+  "targetTerm": null
+}
+
+== POST /interpreter/tips
+{"senderName":"Eva","sourceTerm":"milosť"}
+< 422
+{"message":"Vyplň slovo aj preklad, alebo ani jedno."}
+
+== POST /interpreter/tips
+{"note":"x","senderName":" "}
+< 422
+{"message":"Napíš svoje meno."}
+
+== POST /interpreter/tips
+{"senderName":"Eva"}
+< 422
+{"message":"Napíš slovo s prekladom alebo poznámku."}
+
+== POST /interpreter/tips
+{}
+< 422
+{"message":"Napíš svoje meno."}
+
+== POST /interpreter/tips
+[]
+< 422
+{"message":"Napíš svoje meno."}
+
+== GET /interpreter/tips?scope=today
+< 200
+{
+  "activeIds": [2,1],
+  "serviceDate": "<today>",
+  "tips": [
+    {
+      "createdAt": "<time>",
+      "dismissedAt": null,
+      "id": 2,
+      "note": "Slower, please",
+      "senderName": "Eva",
+      "serviceDate": "<today>",
+      "sourceTerm": null,
+      "targetTerm": null
+    },
+    {
+      "createdAt": "<time>",
+      "dismissedAt": null,
+      "id": 1,
+      "note": null,
+      "senderName": "Eva",
+      "serviceDate": "<today>",
+      "sourceTerm": "milosť",
+      "targetTerm": "grace"
+    }
+  ]
+}
+
+== GET /interpreter/tips?scope=wrong
+< 400
+{
+  "message": "Failed to deserialize query string: scope: unknown variant `wrong`, expected `active` or `today`"
+}
+
+== POST /interpreter/tips/1/dismiss
+< 200
+{
+  "createdAt": "<time>",
+  "dismissedAt": "<time>",
+  "id": 1,
+  "note": null,
+  "senderName": "Eva",
+  "serviceDate": "<today>",
+  "sourceTerm": "milosť",
+  "targetTerm": "grace"
+}
+
+== POST /interpreter/tips/1/dismiss
+< 200
+{
+  "createdAt": "<time>",
+  "dismissedAt": "<time>",
+  "id": 1,
+  "note": null,
+  "senderName": "Eva",
+  "serviceDate": "<today>",
+  "sourceTerm": "milosť",
+  "targetTerm": "grace"
+}
+
+== POST /interpreter/tips/1/restore
+< 200
+{
+  "createdAt": "<time>",
+  "dismissedAt": null,
+  "id": 1,
+  "note": null,
+  "senderName": "Eva",
+  "serviceDate": "<today>",
+  "sourceTerm": "milosť",
+  "targetTerm": "grace"
+}
+
+== POST /interpreter/tips/1/restore
+< 200
+{
+  "createdAt": "<time>",
+  "dismissedAt": null,
+  "id": 1,
+  "note": null,
+  "senderName": "Eva",
+  "serviceDate": "<today>",
+  "sourceTerm": "milosť",
+  "targetTerm": "grace"
+}
+
+== POST /interpreter/tips/99999/dismiss
+< 404
+{"message":"Tip neexistuje."}
+
+== POST /interpreter/tips/dismiss-all
+< 200
+{"dismissed":2}
+
+== GET /interpreter/tips
+< 200
+{"activeIds":[],"serviceDate":"<today>","tips":[]}
+
+== GET /interpreter/places
+< 200
+[]

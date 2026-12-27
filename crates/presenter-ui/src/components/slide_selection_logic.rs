@@ -5,6 +5,7 @@
 //! workspace; run `cd crates/presenter-ui && cargo test --lib`).
 
 use std::collections::HashSet;
+use std::hash::Hash;
 
 /// The clipboard action a guarded keydown maps to (#554).
 #[derive(Debug, PartialEq, Eq)]
@@ -32,21 +33,19 @@ pub(super) fn shortcut_action(key: &str, ctrl_or_meta: bool) -> Option<ShortcutA
 /// `ids[min(anchor,clicked)..=max(anchor,clicked)]` to `current` (order of the
 /// two indices does not matter). Existing selection is preserved (additive).
 /// Out-of-range indices contribute nothing.
-pub(super) fn range_select(
-    ids: &[String],
+pub(super) fn range_select<Id: Copy + Eq + Hash>(
+    ids: &[Id],
     anchor: usize,
     clicked: usize,
-    current: &HashSet<String>,
-) -> HashSet<String> {
+    current: &HashSet<Id>,
+) -> HashSet<Id> {
     let (lo, hi) = if anchor <= clicked {
         (anchor, clicked)
     } else {
         (clicked, anchor)
     };
     let mut next = current.clone();
-    for id in ids.iter().skip(lo).take(hi.saturating_sub(lo) + 1) {
-        next.insert(id.clone());
-    }
+    next.extend(ids.iter().skip(lo).take(hi.saturating_sub(lo) + 1));
     next
 }
 
@@ -58,13 +57,13 @@ pub(super) fn range_select(
 /// slide no longer exists, returns `None` so the caller falls back to
 /// treating the click as a plain click (select just the clicked slide, and
 /// the clicked slide becomes the new anchor).
-pub(super) fn range_select_by_anchor_id(
-    ids: &[String],
-    anchor_id: &str,
+pub(super) fn range_select_by_anchor_id<Id: Copy + Eq + Hash>(
+    ids: &[Id],
+    anchor: Id,
     clicked: usize,
-    current: &HashSet<String>,
-) -> Option<HashSet<String>> {
-    let anchor_index = ids.iter().position(|id| id == anchor_id)?;
+    current: &HashSet<Id>,
+) -> Option<HashSet<Id>> {
+    let anchor_index = ids.iter().position(|id| *id == anchor)?;
     Some(range_select(ids, anchor_index, clicked, current))
 }
 
@@ -74,30 +73,30 @@ pub(super) fn range_select_by_anchor_id(
 /// 0 = before first, len = after last). Returns `None` if `cut_ids` is empty or
 /// names an id absent from `current` (a stale cut). The result is a permutation
 /// of `current`, so the existing reorder endpoint accepts it unchanged.
-pub(super) fn cut_splice_order(
-    current: &[String],
-    cut_ids: &[String],
+pub(super) fn cut_splice_order<Id: Copy + Eq + Hash>(
+    current: &[Id],
+    cut_ids: &[Id],
     position: usize,
-) -> Option<Vec<String>> {
+) -> Option<Vec<Id>> {
     if cut_ids.is_empty() {
         return None;
     }
-    let cut_set: HashSet<String> = cut_ids.iter().cloned().collect();
+    let cut_set: HashSet<Id> = cut_ids.iter().copied().collect();
     if !cut_set.iter().all(|id| current.contains(id)) {
         return None;
     }
     let clamped = position.min(current.len());
-    let mut block: Vec<String> = Vec::new();
-    let mut remaining: Vec<String> = Vec::new();
+    let mut block: Vec<Id> = Vec::new();
+    let mut remaining: Vec<Id> = Vec::new();
     let mut removed_before = 0usize;
     for (idx, id) in current.iter().enumerate() {
         if cut_set.contains(id) {
-            block.push(id.clone());
+            block.push(*id);
             if idx < clamped {
                 removed_before += 1;
             }
         } else {
-            remaining.push(id.clone());
+            remaining.push(*id);
         }
     }
     let insert_at = clamped - removed_before; // <= remaining.len() by construction
@@ -109,11 +108,11 @@ pub(super) fn cut_splice_order(
 mod tests {
     use super::*;
 
-    fn ids(items: &[&str]) -> Vec<String> {
-        items.iter().map(|s| s.to_string()).collect()
+    fn ids(items: &[&'static str]) -> Vec<&'static str> {
+        items.to_vec()
     }
-    fn set(items: &[&str]) -> HashSet<String> {
-        items.iter().map(|s| s.to_string()).collect()
+    fn set(items: &[&'static str]) -> HashSet<&'static str> {
+        items.iter().copied().collect()
     }
 
     #[test]
@@ -142,13 +141,13 @@ mod tests {
         // the WRONG slide ("x", the pasted one) on the next Shift+click.
         // Anchoring by SLIDE ID resolves "b"'s CURRENT index instead.
         let before = ids(&["a", "b", "c"]);
-        let anchor_id = before[1].clone(); // "b", captured at anchor time.
+        let anchor_id = before[1]; // "b", captured at anchor time.
 
         // A paste inserts a new slide "x" above "b": list becomes [a, x, b, c].
         let after = ids(&["a", "x", "b", "c"]);
 
         // Shift+click "c" (now index 3): the correct range is b..=c.
-        let out = range_select_by_anchor_id(&after, &anchor_id, 3, &HashSet::new())
+        let out = range_select_by_anchor_id(&after, anchor_id, 3, &HashSet::new())
             .expect("the anchor slide still exists in the shifted list");
         assert_eq!(
             out,

@@ -3,16 +3,14 @@
 
 use std::collections::BTreeMap;
 
-use axum::body::Body;
-use axum::http::{header, Request, StatusCode};
-use axum::Router;
+use axum::http::{header, HeaderMap, Method, StatusCode};
 use presenter_core::bible::BibleIngestionBatch;
 use presenter_core::{BiblePassage, BibleReference, BibleTranslation};
 use serde_json::{json, Value};
-use tower::ServiceExt;
 use wiremock::matchers::method;
 use wiremock::{Mock, MockServer, Request as MockRequest, ResponseTemplate};
 
+use crate::router::asked::{bytes_of, raw, request, respond, with};
 use crate::router::build_router;
 use crate::state::AppState;
 use crate::study_audio::config::{ApiKey, StudyAudioConfig};
@@ -26,26 +24,26 @@ fn answer(request: &MockRequest) -> ResponseTemplate {
 }
 
 /// KJV Matthew 1:1-2; the read-aloud on (a fake Soniox) or off.
-async fn app(soniox: Option<&MockServer>, dir: &std::path::Path, cap: u64) -> Router {
-    app_with(soniox, dir, cap, None).await
+async fn site(soniox: Option<&MockServer>, dir: &std::path::Path, cap: u64) -> AppState {
+    site_with(soniox, dir, cap, None).await
 }
 
-/// `app`, whose chapter asks wait only `within` for a synthesis (#1067).
-async fn app_answering_within(
+/// `site`, whose chapter asks wait only `within` for a synthesis (#1067).
+async fn site_answering_within(
     soniox: Option<&MockServer>,
     dir: &std::path::Path,
     cap: u64,
     within: std::time::Duration,
-) -> Router {
-    app_with(soniox, dir, cap, Some(within)).await
+) -> AppState {
+    site_with(soniox, dir, cap, Some(within)).await
 }
 
-async fn app_with(
+async fn site_with(
     soniox: Option<&MockServer>,
     dir: &std::path::Path,
     cap: u64,
     within: Option<std::time::Duration>,
-) -> Router {
+) -> AppState {
     let mut state = AppState::in_memory().await.expect("state");
     let translation = BibleTranslation::new("eng-kjv", "KJV", "en");
     let verse = |verse: u16, text: &str| {
@@ -81,35 +79,26 @@ async fn app_with(
         None => audio,
     };
     state.set_test_study_audio(audio);
-    build_router(state)
+    state
 }
 
-async fn call(
-    app: &Router,
-    request: Request<Body>,
-) -> (StatusCode, Vec<u8>, axum::http::HeaderMap) {
-    let response = app.clone().oneshot(request).await.expect("response");
-    let status = response.status();
-    let headers = response.headers().clone();
-    let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
-        .await
-        .expect("body")
-        .to_vec();
-    (status, bytes, headers)
+const CHAPTER: &str = "/bible/study/audio/chapter";
+
+fn matthew_1() -> Value {
+    json!({"translation": "eng-kjv", "bookCode": "MAT", "chapter": 1})
 }
 
-fn ask(body: Value) -> Request<Body> {
-    Request::post("/bible/study/audio/chapter")
-        .header(header::CONTENT_TYPE, "application/json")
-        .body(Body::from(body.to_string()))
-        .expect("request")
-}
-
-fn message(bytes: &[u8]) -> String {
-    serde_json::from_slice::<Value>(bytes).expect("json")["message"]
-        .as_str()
-        .unwrap_or_default()
-        .to_string()
+/// A recording, or with `range` a part of it.
+async fn file(
+    state: &AppState,
+    url: &str,
+    range: Option<&str>,
+) -> (StatusCode, Vec<u8>, HeaderMap) {
+    let range: Vec<_> = range.map(|range| ("range", range)).into_iter().collect();
+    let request = with(request(Method::GET, url, None), &range);
+    let response = respond(state, request).await;
+    let (status, headers) = (response.status(), response.headers().clone());
+    (status, bytes_of(response).await, headers)
 }
 
 #[tokio::test]
@@ -121,33 +110,16 @@ async fn a_chapter_answers_its_verse_starts_and_a_ranged_file() {
         .mount(&soniox)
         .await;
     let dir = tempfile::tempdir().unwrap();
-    let app = app(Some(&soniox), dir.path(), 1_000).await;
+    let state = site(Some(&soniox), dir.path(), 1_000).await;
 
-    let (status, bytes, _) = call(
-        &app,
-        Request::get("/bible/study/audio")
-            .body(Body::empty())
-            .unwrap(),
-    )
-    .await;
+    let (status, config) = raw(&state, Method::GET, "/bible/study/audio", None).await;
     assert_eq!(status, StatusCode::OK);
-    let config: Value = serde_json::from_slice(&bytes).unwrap();
     assert_eq!(config["enabled"], true);
     assert_eq!(config["voices"]["en"][0]["label"], "Adrian");
     assert_eq!(config["monthlyCharacters"], 1_000);
 
-    let (status, bytes, _) = call(
-        &app,
-        ask(json!({"translation": "eng-kjv", "bookCode": "MAT", "chapter": 1})),
-    )
-    .await;
-    assert_eq!(
-        status,
-        StatusCode::OK,
-        "{}",
-        String::from_utf8_lossy(&bytes)
-    );
-    let audio: Value = serde_json::from_slice(&bytes).unwrap();
+    let (status, audio) = raw(&state, Method::POST, CHAPTER, Some(matthew_1())).await;
+    assert_eq!(status, StatusCode::OK, "{audio}");
     assert_eq!(audio["voice"], "Adrian");
     assert_eq!(audio["verses"][0], json!({"verse": 1, "start": 0.0}));
     assert_eq!(audio["verses"][1]["verse"], 2);
@@ -156,14 +128,7 @@ async fn a_chapter_answers_its_verse_starts_and_a_ranged_file() {
     let url = audio["url"].as_str().unwrap().to_string();
     assert!(url.starts_with("/bible/study/audio/file/") && url.ends_with(".mp3"));
 
-    let (status, bytes, headers) = call(
-        &app,
-        Request::get(&url)
-            .header(header::RANGE, "bytes=0-95")
-            .body(Body::empty())
-            .unwrap(),
-    )
-    .await;
+    let (status, bytes, headers) = file(&state, &url, Some("bytes=0-95")).await;
     assert_eq!(status, StatusCode::PARTIAL_CONTENT);
     assert_eq!(bytes.len(), 96);
     assert_eq!(headers[header::CONTENT_TYPE], "audio/mpeg");
@@ -171,42 +136,24 @@ async fn a_chapter_answers_its_verse_starts_and_a_ranged_file() {
         headers[header::CONTENT_RANGE],
         format!("bytes 0-95/{}", 144 + 12 * 96)
     );
-    let (status, bytes, _) = call(&app, Request::get(&url).body(Body::empty()).unwrap()).await;
+    let (status, bytes, _) = file(&state, &url, None).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(
         crate::study_audio::mp3::audio_frames(&bytes).unwrap().bytes,
         silent_frames(12)
     );
-    let (status, ..) = call(
-        &app,
-        Request::get(&url)
-            .header(header::RANGE, "bytes=99999-")
-            .body(Body::empty())
-            .unwrap(),
-    )
-    .await;
+    let (status, ..) = file(&state, &url, Some("bytes=99999-")).await;
     assert_eq!(status, StatusCode::RANGE_NOT_SATISFIABLE);
 }
 
 #[tokio::test]
 async fn refusals_carry_the_pages_sentence() {
     let dir = tempfile::tempdir().unwrap();
-    let off = app(None, dir.path(), 1_000).await;
-    let (status, bytes, _) = call(
-        &off,
-        ask(json!({"translation": "eng-kjv", "bookCode": "MAT", "chapter": 1})),
-    )
-    .await;
+    let off = site(None, dir.path(), 1_000).await;
+    let (status, refusal) = raw(&off, Method::POST, CHAPTER, Some(matthew_1())).await;
     assert_eq!(status, StatusCode::CONFLICT);
-    assert_eq!(message(&bytes), "Čítanie nahlas nie je nastavené");
-    let (_, bytes, _) = call(
-        &off,
-        Request::get("/bible/study/audio")
-            .body(Body::empty())
-            .unwrap(),
-    )
-    .await;
-    let config: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(refusal["message"], "Čítanie nahlas nie je nastavené");
+    let (_, config) = raw(&off, Method::GET, "/bible/study/audio", None).await;
     assert_eq!(config["enabled"], false);
     assert_eq!(config["reason"], "Čítanie nahlas nie je nastavené");
 
@@ -216,46 +163,31 @@ async fn refusals_carry_the_pages_sentence() {
         .expect(0)
         .mount(&soniox)
         .await;
-    let capped = app(Some(&soniox), dir.path(), 5).await;
-    let (status, bytes, _) = call(
-        &capped,
-        ask(json!({"translation": "eng-kjv", "bookCode": "MAT", "chapter": 1})),
-    )
-    .await;
+    let capped = site(Some(&soniox), dir.path(), 5).await;
+    let (status, refusal) = raw(&capped, Method::POST, CHAPTER, Some(matthew_1())).await;
     assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
-    assert!(message(&bytes).starts_with("Mesačný limit čítania nahlas je vyčerpaný (0 z 5 znakov)"));
+    let message = refusal["message"].as_str().unwrap();
+    assert!(message.starts_with("Mesačný limit čítania nahlas je vyčerpaný (0 z 5 znakov)"));
 
-    let (status, bytes, _) = call(
-        &capped,
-        ask(json!({"translation": "eng-nlt", "bookCode": "MAT", "chapter": 1})),
-    )
-    .await;
+    let nlt = json!({"translation": "eng-nlt", "bookCode": "MAT", "chapter": 1});
+    let (status, refusal) = raw(&capped, Method::POST, CHAPTER, Some(nlt)).await;
     assert_eq!(status, StatusCode::CONFLICT);
-    assert!(message(&bytes).contains("NLT"));
-    let (status, ..) = call(
-        &capped,
-        ask(json!({"translation": "eng-xyz", "bookCode": "MAT", "chapter": 1})),
-    )
-    .await;
+    assert!(refusal["message"].as_str().unwrap().contains("NLT"));
+    let wrong = json!({"translation": "eng-xyz", "bookCode": "MAT", "chapter": 1});
+    let (status, _) = raw(&capped, Method::POST, CHAPTER, Some(wrong)).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
-    let (status, ..) = call(
-        &capped,
-        ask(json!({"translation": "eng-kjv", "bookCode": "XXX", "chapter": 1})),
-    )
-    .await;
+    let wrong = json!({"translation": "eng-kjv", "bookCode": "XXX", "chapter": 1});
+    let (status, _) = raw(&capped, Method::POST, CHAPTER, Some(wrong)).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
-    let (status, ..) = call(
-        &capped,
-        ask(json!({"translation": "eng-kjv", "bookCode": "MAT", "chapter": 1, "voice": "Puck"})),
-    )
-    .await;
+    let wrong = json!({"translation": "eng-kjv", "bookCode": "MAT", "chapter": 1, "voice": "Puck"});
+    let (status, _) = raw(&capped, Method::POST, CHAPTER, Some(wrong)).await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
     for bad in [
         "/bible/study/audio/file/..%2Fusage.json",
         "/bible/study/audio/file/abc.mp3",
         "/bible/study/audio/file/usage",
     ] {
-        let (status, ..) = call(&capped, Request::get(bad).body(Body::empty()).unwrap()).await;
+        let (status, ..) = file(&capped, bad, None).await;
         assert_eq!(status, StatusCode::NOT_FOUND, "{bad}");
     }
 }
@@ -269,16 +201,15 @@ async fn the_other_site_copies_a_chapter_from_this_router_for_nothing() {
         .mount(&soniox)
         .await;
     let there_dir = tempfile::tempdir().unwrap();
-    let there = app(Some(&soniox), there_dir.path(), 1_000).await;
-    let ask_body = json!({"translation": "eng-kjv", "bookCode": "MAT", "chapter": 1});
-    let (status, ..) = call(&there, ask(ask_body.clone())).await;
+    let there = site(Some(&soniox), there_dir.path(), 1_000).await;
+    let (status, _) = raw(&there, Method::POST, CHAPTER, Some(matthew_1())).await;
     assert_eq!(status, StatusCode::OK);
     let paid_there = soniox.received_requests().await.unwrap().len();
     assert_eq!(paid_there, 2);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let peer_url = format!("http://{}", listener.local_addr().unwrap());
     tokio::spawn(async move {
-        let _ = axum::serve(listener, there).await;
+        let _ = axum::serve(listener, build_router(there)).await;
     });
 
     let mut state = AppState::in_memory().await.expect("state");
@@ -311,20 +242,13 @@ async fn the_other_site_copies_a_chapter_from_this_router_for_nothing() {
         api_url: soniox.uri(),
         peer_url: Some(peer_url),
     }));
-    let here = build_router(state);
-    let (status, bytes, _) = call(&here, ask(ask_body)).await;
-    assert_eq!(
-        status,
-        StatusCode::OK,
-        "{}",
-        String::from_utf8_lossy(&bytes)
-    );
+    let (status, audio) = raw(&state, Method::POST, CHAPTER, Some(matthew_1())).await;
+    assert_eq!(status, StatusCode::OK, "{audio}");
     assert_eq!(
         soniox.received_requests().await.unwrap().len(),
         paid_there,
         "the copy cost nothing"
     );
-    let audio: Value = serde_json::from_slice(&bytes).unwrap();
     assert_eq!(audio["verses"][1]["verse"], 2);
 }
 
@@ -340,24 +264,13 @@ async fn a_verse_range_is_served_as_its_own_file_of_exactly_its_frames() {
         .mount(&soniox)
         .await;
     let dir = tempfile::tempdir().unwrap();
-    let app = app(Some(&soniox), dir.path(), 1_000).await;
-    let (status, bytes, _) = call(
-        &app,
-        ask(json!({"translation": "eng-kjv", "bookCode": "MAT", "chapter": 1})),
-    )
-    .await;
+    let state = site(Some(&soniox), dir.path(), 1_000).await;
+    let (status, audio) = raw(&state, Method::POST, CHAPTER, Some(matthew_1())).await;
     assert_eq!(status, StatusCode::OK);
-    let audio: Value = serde_json::from_slice(&bytes).unwrap();
     let url = audio["url"].as_str().unwrap().to_string();
 
     // Verse 1 = 4 frames ("abcd"), verse 2 = 8 frames ("efghijkl").
-    let (status, first, headers) = call(
-        &app,
-        Request::get(format!("{url}?from=1&to=1"))
-            .body(Body::empty())
-            .unwrap(),
-    )
-    .await;
+    let (status, first, headers) = file(&state, &format!("{url}?from=1&to=1"), None).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(headers[header::CONTENT_TYPE], "audio/mpeg");
     let read = crate::study_audio::mp3::audio_frames(&first).unwrap();
@@ -365,13 +278,7 @@ async fn a_verse_range_is_served_as_its_own_file_of_exactly_its_frames() {
     assert_eq!(read.samples, 4 * 576);
 
     // The chapter's last verse runs to the file's end.
-    let (status, last, _) = call(
-        &app,
-        Request::get(format!("{url}?from=2&to=2"))
-            .body(Body::empty())
-            .unwrap(),
-    )
-    .await;
+    let (status, last, _) = file(&state, &format!("{url}?from=2&to=2"), None).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(
         crate::study_audio::mp3::audio_frames(&last).unwrap().bytes,
@@ -379,14 +286,8 @@ async fn a_verse_range_is_served_as_its_own_file_of_exactly_its_frames() {
     );
 
     // Range-aware like the whole file (Safari asks in ranges).
-    let (status, part, headers) = call(
-        &app,
-        Request::get(format!("{url}?from=2&to=2"))
-            .header(header::RANGE, "bytes=0-9")
-            .body(Body::empty())
-            .unwrap(),
-    )
-    .await;
+    let (status, part, headers) =
+        file(&state, &format!("{url}?from=2&to=2"), Some("bytes=0-9")).await;
     assert_eq!(status, StatusCode::PARTIAL_CONTENT);
     assert_eq!(part, last[..10].to_vec());
     assert_eq!(
@@ -396,13 +297,7 @@ async fn a_verse_range_is_served_as_its_own_file_of_exactly_its_frames() {
 
     // A verse the recording does not hold, or a reversed range: no audio.
     for query in ["from=3&to=3", "from=2&to=1", "from=x&to=1"] {
-        let (status, ..) = call(
-            &app,
-            Request::get(format!("{url}?{query}"))
-                .body(Body::empty())
-                .unwrap(),
-        )
-        .await;
+        let (status, ..) = file(&state, &format!("{url}?{query}"), None).await;
         assert!(status.is_client_error(), "{query}: {status}");
     }
 }
@@ -422,40 +317,33 @@ async fn a_slow_synthesis_answers_preparing_and_the_next_asks_find_it() {
         .mount(&soniox)
         .await;
     let dir = tempfile::tempdir().unwrap();
-    let app = app_answering_within(
+    let state = site_answering_within(
         Some(&soniox),
         dir.path(),
         1_000,
         std::time::Duration::from_millis(50),
     )
     .await;
-    let body = json!({"translation": "eng-kjv", "bookCode": "MAT", "chapter": 1});
 
-    let (status, bytes, _) = call(&app, ask(body.clone())).await;
-    assert_eq!(
-        status,
-        StatusCode::ACCEPTED,
-        "{}",
-        String::from_utf8_lossy(&bytes)
-    );
-    let preparing: Value = serde_json::from_slice(&bytes).unwrap();
+    let (status, preparing) = raw(&state, Method::POST, CHAPTER, Some(matthew_1())).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{preparing}");
     assert_eq!(preparing["preparing"], true);
     assert_eq!(preparing["message"], "Pripravujem čítanie…");
     // Asked again while it runs: still preparing, nothing paid twice.
-    let (status, ..) = call(&app, ask(body.clone())).await;
+    let (status, _) = raw(&state, Method::POST, CHAPTER, Some(matthew_1())).await;
     assert_eq!(status, StatusCode::ACCEPTED);
 
     let mut ready = None;
     for _ in 0..60 {
         tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-        let (status, bytes, _) = call(&app, ask(body.clone())).await;
+        let (status, audio) = raw(&state, Method::POST, CHAPTER, Some(matthew_1())).await;
         if status == StatusCode::OK {
-            ready = Some(bytes);
+            ready = Some(audio);
             break;
         }
         assert_eq!(status, StatusCode::ACCEPTED);
     }
-    let audio: Value = serde_json::from_slice(&ready.expect("the recording came")).unwrap();
+    let audio = ready.expect("the recording came");
     assert_eq!(audio["verses"][1]["verse"], 2);
     assert!(audio["url"].as_str().unwrap().ends_with(".mp3"));
 }
@@ -474,26 +362,26 @@ async fn a_failed_background_synthesis_is_told_to_the_next_ask() {
         .mount(&soniox)
         .await;
     let dir = tempfile::tempdir().unwrap();
-    let app = app_answering_within(
+    let state = site_answering_within(
         Some(&soniox),
         dir.path(),
         1_000,
         std::time::Duration::from_millis(20),
     )
     .await;
-    let body = json!({"translation": "eng-kjv", "bookCode": "MAT", "chapter": 1});
-    let (status, ..) = call(&app, ask(body.clone())).await;
+    let (status, _) = raw(&state, Method::POST, CHAPTER, Some(matthew_1())).await;
     assert_eq!(status, StatusCode::ACCEPTED);
     let mut told = None;
     for _ in 0..60 {
         tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-        let (status, bytes, _) = call(&app, ask(body.clone())).await;
+        let (status, refusal) = raw(&state, Method::POST, CHAPTER, Some(matthew_1())).await;
         if status != StatusCode::ACCEPTED {
-            told = Some((status, bytes));
+            told = Some((status, refusal));
             break;
         }
     }
-    let (status, bytes) = told.expect("the failure came");
+    let (status, refusal) = told.expect("the failure came");
     assert_eq!(status, StatusCode::BAD_GATEWAY);
-    assert!(message(&bytes).starts_with("Nahrávku sa nepodarilo pripraviť"));
+    let message = refusal["message"].as_str().unwrap();
+    assert!(message.starts_with("Nahrávku sa nepodarilo pripraviť"));
 }

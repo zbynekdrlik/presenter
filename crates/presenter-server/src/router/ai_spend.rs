@@ -5,8 +5,9 @@
 use axum::extract::{Query, State};
 use axum::Json;
 use chrono::{Datelike, Local, Months};
+use presenter_api::assistant::{PurposeSpend, SiteSpend, Spend};
 use presenter_persistence::AiSpend;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use std::time::Duration;
 
 use super::AppError;
@@ -37,33 +38,6 @@ impl SpendConfig {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub(super) struct Purpose {
-    month: String,
-    purpose: String,
-    calls: i64,
-    usd: f64,
-}
-
-/// One server's spending.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(super) struct SiteSpend {
-    /// `SNV`, `PP`, `DEV`; `None` where no deploy named it.
-    site: Option<String>,
-    rows: Vec<Purpose>,
-    /// What the provider charged the development's key this month (UTC).
-    key_month_usd: Option<f64>,
-}
-
-#[derive(Debug, Serialize)]
-pub(super) struct Overview {
-    here: SiteSpend,
-    /// `None` = not reached, or its version has no overview yet.
-    other: Option<SiteSpend>,
-    development: Option<SiteSpend>,
-}
-
 #[derive(Debug, Deserialize)]
 pub(super) struct SpendQuery {
     own: Option<String>,
@@ -82,14 +56,14 @@ pub(super) async fn read_spend(
     Ok(Json(answer.map_err(anyhow::Error::from)?))
 }
 
-async fn overview(state: &AppState, config: &SpendConfig) -> anyhow::Result<Overview> {
+async fn overview(state: &AppState, config: &SpendConfig) -> anyhow::Result<Spend> {
     let peer = state.sync_peer_url();
     let (here, other, development) = tokio::join!(
         own_spend(state, config),
         ask(state, peer.as_deref()),
         ask(state, config.development_url.as_deref()),
     );
-    Ok(Overview {
+    Ok(Spend {
         here: here?,
         other,
         development,
@@ -117,19 +91,17 @@ async fn own_spend(state: &AppState, config: &SpendConfig) -> anyhow::Result<Sit
     let rows = state.repository().ai_spend(&since).await?;
     Ok(SiteSpend {
         site,
-        rows: rows.into_iter().map(Purpose::from).collect(),
+        rows: rows.into_iter().map(purpose).collect(),
         key_month_usd: None,
     })
 }
 
-impl From<AiSpend> for Purpose {
-    fn from(row: AiSpend) -> Self {
-        Self {
-            month: row.month,
-            purpose: row.purpose,
-            calls: row.calls,
-            usd: row.usd,
-        }
+fn purpose(row: AiSpend) -> PurposeSpend {
+    PurposeSpend {
+        month: row.month,
+        purpose: row.purpose,
+        calls: row.calls,
+        usd: row.usd,
     }
 }
 

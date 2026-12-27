@@ -26,9 +26,11 @@ use tracing::{info, instrument, warn};
 use uuid::Uuid;
 
 use super::{AppError, VERSION};
-use crate::android_stage::{AndroidStageDisplayState, AndroidStageDisplayStatusSnapshot};
 use crate::failure_streak::FailureStreak;
 use crate::state::{AppState, VideoSourceStatusEntry};
+use presenter_api::devices::displays::{
+    AndroidStageDisplayState, AndroidStageDisplayStatusSnapshot,
+};
 use presenter_core::{
     judge_display, wants_video, AndroidStageDisplay, AndroidStageDisplayId, DisplayReading,
     DisplayVerdict, LauncherReading, ResolumeHost, StageClientSnapshot,
@@ -289,24 +291,16 @@ fn read_machine(path: &Path) -> Option<Machine> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::router::build_router;
-    use axum::body::Body;
-    use axum::http::{Request, StatusCode};
+    use crate::router::asked::raw;
+    use axum::http::{Method, StatusCode};
     use presenter_core::{AndroidStageDisplayDraft, NdiVideoDiag, ResolumeHostDraft};
     use presenter_persistence::{AndroidStageAnnounce, SettingsAuditSource};
     use serde_json::Value;
-    use tower::ServiceExt;
 
     pub(super) async fn read_status(state: &AppState) -> Value {
-        let response = build_router(state.clone())
-            .oneshot(Request::get("/api/status").body(Body::empty()).unwrap())
-            .await
-            .unwrap();
-        assert_eq!(response.status(), StatusCode::OK);
-        let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
-            .await
-            .unwrap();
-        serde_json::from_slice(&bytes).unwrap()
+        let (status, rig) = raw(state, Method::GET, "/api/status", None).await;
+        assert_eq!(status, StatusCode::OK);
+        rig
     }
 
     async fn add_display(state: &AppState, label: &str, page: Option<Uuid>) -> AndroidStageDisplay {

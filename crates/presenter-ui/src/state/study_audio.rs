@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::api::study_audio::{AudioConfig, AudioVoice, VerseStart};
+use presenter_api::study::audio::{Audio, VerseStart, Voice};
 
 /// The NLT is fetched on demand and never stored, so it is never read aloud.
 pub const REMOTE_TRANSLATION: &str = "eng-nlt";
@@ -100,13 +100,13 @@ pub fn voices_text(voices: &BTreeMap<String, String>) -> String {
 }
 
 /// The voices on offer for a translation's language.
-pub fn voices_for<'a>(config: &'a AudioConfig, language: &str) -> &'a [AudioVoice] {
+pub fn voices_for<'a>(config: &'a Audio, language: &str) -> &'a [Voice] {
     config.voices.get(language).map_or(&[], Vec::as_slice)
 }
 
 /// The voice the reader chose for this translation, if it is still on offer.
 pub fn chosen_voice(
-    config: &AudioConfig,
+    config: &Audio,
     language: &str,
     stored: &BTreeMap<String, String>,
     translation: &str,
@@ -121,7 +121,7 @@ pub fn chosen_voice(
 /// Why "Počúvať" cannot read this translation; `None` = it can. `config`:
 /// `None` while it loads, `Some(Err)` when it failed.
 pub fn unavailable(
-    config: Option<&Result<AudioConfig, String>>,
+    config: Option<&Result<Audio, String>>,
     translation: &str,
     language: Option<&str>,
 ) -> Option<String> {
@@ -203,22 +203,22 @@ mod tests {
             .collect()
     }
 
-    fn config(enabled: bool) -> AudioConfig {
+    fn config(enabled: bool) -> Audio {
         let mut voices = BTreeMap::new();
         voices.insert(
             "sk".to_string(),
             vec![
-                AudioVoice {
+                Voice {
                     name: "Adrian".into(),
                     label: "Adrian".into(),
                 },
-                AudioVoice {
+                Voice {
                     name: "Iris".into(),
                     label: "Iris".into(),
                 },
             ],
         );
-        AudioConfig {
+        Audio {
             enabled,
             reason: (!enabled).then(|| NOT_CONFIGURED.to_string()),
             voices: if enabled { voices } else { BTreeMap::new() },

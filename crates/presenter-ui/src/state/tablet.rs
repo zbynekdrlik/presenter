@@ -1,9 +1,10 @@
 use leptos::prelude::*;
-use presenter_core::{BibleBroadcast, TimersOverview};
+use presenter_api::bible::console::BibleSlide;
+use presenter_api::bible::prepared::PreparedRow;
+use presenter_core::{BibleBroadcast, BiblePresentationId, BibleSlideId, TimersOverview};
 use std::collections::HashMap;
 use wasm_bindgen::{JsCast, UnwrapThrowExt};
 
-use crate::api::bible::{BiblePresentationSummary, BibleSlideDto};
 use crate::state::session;
 use crate::state::wall_tap::TapAction;
 
@@ -12,18 +13,18 @@ const SCALE_KEY: &str = "tablet-scale";
 
 #[derive(Clone)]
 pub struct TabletContext {
-    pub presentations: RwSignal<Vec<BiblePresentationSummary>>,
-    pub current_presentation_id: RwSignal<Option<String>>,
+    pub presentations: RwSignal<Vec<PreparedRow>>,
+    pub current_presentation_id: RwSignal<Option<BiblePresentationId>>,
     pub current_presentation_name: RwSignal<String>,
-    pub slides: RwSignal<Vec<BibleSlideDto>>,
-    pub slides_cache: RwSignal<HashMap<String, Vec<BibleSlideDto>>>,
+    pub slides: RwSignal<Vec<BibleSlide>>,
+    pub slides_cache: RwSignal<HashMap<BiblePresentationId, Vec<BibleSlide>>>,
     pub active_broadcast: RwSignal<Option<BibleBroadcast>>,
     pub sidebar_open: RwSignal<bool>,
     pub text_scale: RwSignal<u32>,
     pub toast_message: RwSignal<Option<String>>,
     pub toast_variant: RwSignal<String>,
     pub toast_timer_handle: RwSignal<Option<i32>>,
-    pub active_slide_id: RwSignal<Option<String>>,
+    pub active_slide_id: RwSignal<Option<BibleSlideId>>,
     /// #1009: tapped, not confirmed yet. Never a sign of what is on the wall.
     pub pending_tap: RwSignal<Option<TapAction>>,
     /// #1009: the last tap when it failed; kept until the next tap.

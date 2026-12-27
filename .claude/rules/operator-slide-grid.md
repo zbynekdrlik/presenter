@@ -79,8 +79,9 @@ paths:
   What they send is `state::arrow_step::arrow_target` (#1010, rules in
   `song-start.md`): from an EMPTY stage only → starts a song, and only one the
   operator opened that the stage has not shown since (`AppContext::song_to_start`:
-  `song_opened` on a list or search click; ended by the song on the stage or a
-  Follow open). A new way to open a song by hand must call `song_opened`.
+  set by `song_load::open`, a list or search click; ended by the song on the
+  stage or a Follow open). A new way to open a song by hand goes through
+  `song_load::open`.
 - **In Edit mode a stage change never moves the operator's place (#853).**
   AbleSet advances the stage every few seconds during a rehearsal; on SNV an
   operator editing slides on the FOH PC saw "the page refresh and jump to the
@@ -101,7 +102,7 @@ paths:
   key never sends a slide of the song that was being edited; the Follow ON
   click also opens in Edit mode, but nothing opens once Follow is off. An open
   is recorded in `AppContext::follow_pending` (token, request number, the
-  selection and the library/playlist context it started from, forced, entry
+  selection and the open library or playlist it started from, forced, entry
   index, last request time) while its song loads; the selection, `currentPresentationId`,
   `selected_entry_index` and the content are applied TOGETHER only when the
   song arrives, the token is current and the selection unchanged. NEVER move
@@ -137,17 +138,17 @@ paths:
   answer may predate an edit (#515). The decisions are pure functions with host unit tests: `sync_step`,
   `may_navigate`, `songless_api_frame`, `stage_left_open`,
   `answer_ends_open`.
-  The library context (library id, playlist clear, `activeLibraryId`,
-  `activePlaylistId` removed, `context_title`, song list) is applied together
-  after `get_library`, only if the song is still selected and the library /
-  playlist are unchanged since the OPEN STARTED (a pick while the song loads
-  counts); Follow's own library step moves a still-pending open's
-  `context_at_start` along, so it is never taken for an operator pick. Accepted: during that `/libraries/summary` round trip the trigger
-  context still carries the old playlist id (clearing it earlier would flash
-  the old list), and if `get_library` fails the old context stays.
+  The library of the song is opened (`Catalog::open`) after the libraries were
+  read again, only if the song is still selected and what is open has not
+  changed since the OPEN STARTED (a pick while the song loads counts); Follow's
+  own library step moves a still-pending open's `opened_at_start` along, so it
+  is never taken for an operator pick. Accepted: during that
+  `/libraries/summary` round trip a trigger still carries the old playlist id
+  (closing the playlist earlier would flash the old list), and if the read
+  fails the old one stays open.
 - **No late answer may replace a newer song.** A song-list click, a search
-  result and the session restore load through
-  `state::song_load::show_when_loaded` (the #515 seq guard, the #556 F6
+  result and the session restore load through `state::song_load`
+  (`show_when_loaded`: the #515 seq guard, the #556 F6
   retry, `is_still_selected`); a song that cannot be shown never stays
   selected: the shown song (if any) becomes the selection again with the
   occurrence it is shown as — `AppContext::shown_entry_index`: when a song is
@@ -166,9 +167,9 @@ paths:
   becomes the shown one. A Follow open that started while the failing song
   was selected is re-pointed at the new selection (the move is not an
   operator pick);
-  every structural edit (insert / duplicate / delete /
-  paste via `slide_save::apply_structural_slides`, reorder and the reconcile
-  refetch via `is_shown`) applies only while its song is still SHOWN.
+  every change of the number or order of the slides (`slide_save::change_slides`:
+  insert, duplicate, delete, paste, reorder) is shown only while its song is
+  still SHOWN, and saves what is being typed before the list is built again.
   Otherwise the shown and selected songs disagree, or one song's slides land
   in another, and an arrow key sends the wrong slide.
 - **Scroll on a newly shown song** (`slide_list_scroll::setup_scroll_on_song_shown`,

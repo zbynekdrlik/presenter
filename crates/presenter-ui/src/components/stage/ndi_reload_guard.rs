@@ -10,13 +10,14 @@
 //!
 //! This module decides, given the server's pipeline state, whether the reload
 //! can even help. The decision is split into small pure functions
-//! (`should_reload_given_pipeline_state`, `healthz_body_has_streaming_pipeline`)
+//! (`should_reload_given_pipeline_state`, `server_plays`)
 //! so the gate is unit-testable on host without a browser or a running server;
-//! `fetch_healthz_has_streaming_pipeline` is the browser-only wiring. Split
+//! `server_plays_now` is the browser-only wiring. Split
 //! into its own file to keep `ndi_watchdog.rs` under the size cap.
 
-use leptos::wasm_bindgen::JsCast;
-use wasm_bindgen_futures::JsFuture;
+use presenter_api::pages::{Health, Pipeline, PipelineState, ReadHealth};
+
+use crate::api::call::call;
 
 /// LAST-RESORT reload gate (#410): given whether the SERVER currently has an
 /// actively-streaming NDI pipeline, should the stuck stage page reload?
@@ -35,59 +36,25 @@ pub(crate) fn should_reload_given_pipeline_state(server_has_streaming_pipeline: 
     server_has_streaming_pipeline
 }
 
-/// Parse a `/healthz` JSON body and decide whether the server has at least one
-/// actively-streaming NDI pipeline. An entry counts as "streaming" when its
-/// `state` is `"streaming"` or `"starting"` (about to deliver frames) — a
-/// `"stopped"` / `"errored"` pipeline, or an empty/absent `ndi_pipelines`
-/// array, means the source is NOT delivering media — unless the server flags
-/// `ndi_pipelines_busy` (it could not look), which counts as streaming.
-///
-/// Pure over the response text so it is unit-testable on host. A body that
-/// fails to parse returns `false` here — but callers treat a FAILED fetch
-/// (network error, non-2xx) as "reload anyway", so a parse-of-garbage that
-/// only happens on a successful-but-malformed response stays conservative
-/// (no reload) rather than masking a real stuck consumer.
-pub(crate) fn healthz_body_has_streaming_pipeline(body: &str) -> bool {
-    let Ok(json) = serde_json::from_str::<serde_json::Value>(body) else {
-        return false;
-    };
-    // The server could not read its pipelines in time (`ndi_pipelines_busy`):
-    // the empty list says nothing about the source, so it must not veto the
-    // reload — the same "unknown → reload" default as a failed fetch.
-    if json.get("ndi_pipelines_busy").and_then(|v| v.as_bool()) == Some(true) {
-        return true;
-    }
-    let Some(pipelines) = json.get("ndi_pipelines").and_then(|v| v.as_array()) else {
-        return false;
-    };
-    pipelines.iter().any(|p| {
+/// Does the server play a camera, or start one? If it could not look
+/// (`ndi_pipelines_busy`), the empty list says nothing about the source and must
+/// not veto the reload: the same "unknown, so reload" as without an answer.
+pub(crate) fn server_plays(health: &Health) -> bool {
+    let alive = |pipeline: &Pipeline| {
         matches!(
-            p.get("state").and_then(|s| s.as_str()),
-            Some("streaming") | Some("starting")
+            pipeline.state,
+            PipelineState::Streaming | PipelineState::Starting
         )
-    })
+    };
+    health.ndi_pipelines_busy || health.ndi_pipelines.iter().any(alive)
 }
 
-/// Fetch `/healthz` and report whether the server has an actively-streaming NDI
-/// pipeline. Returns `true` on ANY fetch/response failure so a transient
-/// `/healthz` outage never SUPPRESSES a genuinely-needed last-resort reload
-/// (#410 — additive guard, must not break #401 recovery).
-pub(crate) async fn fetch_healthz_has_streaming_pipeline() -> bool {
-    async fn try_fetch() -> Option<bool> {
-        let window = leptos::web_sys::window()?;
-        let resp_val = JsFuture::from(window.fetch_with_str("/healthz"))
-            .await
-            .ok()?;
-        let resp: leptos::web_sys::Response = resp_val.dyn_into().ok()?;
-        if !resp.ok() {
-            return None;
-        }
-        let text = JsFuture::from(resp.text().ok()?).await.ok()?;
-        let body = text.as_string()?;
-        Some(healthz_body_has_streaming_pipeline(&body))
-    }
-    // Fetch/parse failure → default to TRUE (reload), preserving #401 behavior.
-    try_fetch().await.unwrap_or(true)
+/// [`server_plays`], asked now. `true` when there is no readable answer, so an
+/// outage of `/healthz` never SUPPRESSES a genuinely needed last-resort reload
+/// (#410: an additive guard, it must not break the #401 recovery).
+pub(crate) async fn server_plays_now() -> bool {
+    let health = call(ReadHealth, (), ()).await;
+    health.map_or(true, |health| server_plays(&health))
 }
 
 /// LAST-RESORT escalation decision (#401): should the stage page perform a full
@@ -186,8 +153,8 @@ mod tests {
     }
 
     use super::{
-        healthz_body_has_streaming_pipeline, should_perform_post_await_reload,
-        should_reload_given_pipeline_state,
+        server_plays, should_perform_post_await_reload, should_reload_given_pipeline_state, Health,
+        Pipeline, PipelineState,
     };
 
     // ─────────────────────────────────────────────────────────────────────
@@ -218,54 +185,38 @@ mod tests {
         assert!(!should_reload_given_pipeline_state(false));
     }
 
-    #[test]
-    fn healthz_with_streaming_pipeline_means_server_is_streaming() {
-        let body = r#"{"status":"ok","version":"0.4.138","channel":"dev",
-            "ndi_pipelines":[{"source_id":"abc","state":"streaming"}]}"#;
-        assert!(healthz_body_has_streaming_pipeline(body));
+    fn health(states: &[PipelineState], busy: bool) -> Health {
+        let pipeline = |state: &PipelineState| Pipeline {
+            source_id: "abc".to_string(),
+            state: *state,
+        };
+        Health {
+            version: "0.4.138".to_string(),
+            channel: "dev".to_string(),
+            ndi_pipelines: states.iter().map(pipeline).collect(),
+            ndi_pipelines_busy: busy,
+        }
     }
 
     #[test]
-    fn healthz_with_starting_pipeline_counts_as_streaming() {
-        // A "starting" pipeline is about to deliver frames — treat it as live
-        // so we still attempt the consumer-stuck reload.
-        let body = r#"{"ndi_pipelines":[{"source_id":"abc","state":"starting"}]}"#;
-        assert!(healthz_body_has_streaming_pipeline(body));
+    fn a_camera_that_plays_or_is_about_to_means_the_page_is_stuck() {
+        assert!(server_plays(&health(&[PipelineState::Streaming], false)));
+        assert!(server_plays(&health(&[PipelineState::Starting], false)));
     }
 
     #[test]
-    fn healthz_empty_pipelines_means_source_down() {
+    fn no_camera_or_only_a_broken_one_means_the_source_is_down() {
         // The exact #410 symptom: source offline → empty ndi_pipelines.
-        let body = r#"{"status":"ok","ndi_pipelines":[]}"#;
-        assert!(!healthz_body_has_streaming_pipeline(body));
+        assert!(!server_plays(&health(&[], false)));
+        let broken = [PipelineState::Errored, PipelineState::Stopped];
+        assert!(!server_plays(&health(&broken, false)));
     }
 
     #[test]
-    fn healthz_only_errored_or_stopped_pipeline_means_source_down() {
-        let body = r#"{"ndi_pipelines":[
-            {"source_id":"a","state":"errored","last_error":"no source"},
-            {"source_id":"b","state":"stopped"}]}"#;
-        assert!(!healthz_body_has_streaming_pipeline(body));
-    }
-
-    #[test]
-    fn healthz_busy_manager_does_not_suppress_the_reload() {
-        // The server could not read its pipelines within the lock budget (a
-        // source switch tearing the old pipeline down) — an EMPTY list then
+    fn a_server_that_could_not_look_does_not_suppress_the_reload() {
+        // A source switch tearing the old pipeline down: an EMPTY list then
         // says nothing about the source, so it must not veto the reload.
-        let body = r#"{"status":"ok","ndi_pipelines":[],"ndi_pipelines_busy":true}"#;
-        assert!(healthz_body_has_streaming_pipeline(body));
-        let read = r#"{"status":"ok","ndi_pipelines":[],"ndi_pipelines_busy":false}"#;
-        assert!(!healthz_body_has_streaming_pipeline(read));
-    }
-
-    #[test]
-    fn healthz_missing_field_or_garbage_means_not_streaming() {
-        // No ndi_pipelines key, or unparseable body → not streaming (the
-        // SUCCESSFUL-but-malformed case; a FAILED fetch is the caller's
-        // reload-anyway default, not this function's).
-        assert!(!healthz_body_has_streaming_pipeline(r#"{"status":"ok"}"#));
-        assert!(!healthz_body_has_streaming_pipeline("not json at all"));
+        assert!(server_plays(&health(&[], true)));
     }
 
     // ─────────────────────────────────────────────────────────────────────

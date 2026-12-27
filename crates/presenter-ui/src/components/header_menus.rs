@@ -10,6 +10,7 @@
 //! chips keep polling and the Pripojenia button reads their state while closed.
 
 use leptos::prelude::*;
+use presenter_api::devices::walls::ResolumeConnectionState;
 use wasm_bindgen::JsCast;
 
 use crate::components::ai_status::AiStatusChip;
@@ -48,7 +49,7 @@ pub(crate) enum Health {
 pub(crate) fn summarize(hosts: &[HostLink], ai_state: &str) -> Health {
     let mut down: Vec<String> = hosts
         .iter()
-        .filter(|h| h.state == "error")
+        .filter(|h| h.state == ResolumeConnectionState::Error)
         .map(|h| h.label.clone())
         .collect();
     if ai_state == "unavailable" {
@@ -56,7 +57,11 @@ pub(crate) fn summarize(hosts: &[HostLink], ai_state: &str) -> Health {
     }
     if !down.is_empty() {
         Health::Down(down)
-    } else if ai_state == "ok" && hosts.iter().all(|h| h.state == "connected") {
+    } else if ai_state == "ok"
+        && hosts
+            .iter()
+            .all(|h| h.state == ResolumeConnectionState::Connected)
+    {
         Health::Ok
     } else {
         Health::Checking
@@ -253,10 +258,10 @@ pub fn HeaderMenus(version: RwSignal<String>) -> impl IntoView {
 mod tests {
     use super::*;
 
-    fn host(label: &str, state: &str) -> HostLink {
+    fn host(label: &str, state: ResolumeConnectionState) -> HostLink {
         HostLink {
             label: label.to_string(),
-            state: state.to_string(),
+            state,
         }
     }
 
@@ -268,7 +273,10 @@ mod tests {
 
     #[test]
     fn everything_answered_is_ok() {
-        let health = summarize(&[host("Bridge SNV", "connected")], "ok");
+        let health = summarize(
+            &[host("Bridge SNV", ResolumeConnectionState::Connected)],
+            "ok",
+        );
         assert_eq!(health, Health::Ok);
         assert_eq!(health_label(&health), "Pripojenia");
         assert_eq!(health_state(&health), "ok");
@@ -283,8 +291,8 @@ mod tests {
     fn a_host_in_error_names_itself_on_the_button() {
         let health = summarize(
             &[
-                host("Bridge SNV", "connected"),
-                host("CG Resolume", "error"),
+                host("Bridge SNV", ResolumeConnectionState::Connected),
+                host("CG Resolume", ResolumeConnectionState::Error),
             ],
             "ok",
         );
@@ -295,7 +303,10 @@ mod tests {
 
     #[test]
     fn ai_unavailable_is_down_and_listed_after_the_hosts() {
-        let health = summarize(&[host("CG Resolume", "error")], "unavailable");
+        let health = summarize(
+            &[host("CG Resolume", ResolumeConnectionState::Error)],
+            "unavailable",
+        );
         assert_eq!(health_label(&health), "Odpojené: CG Resolume, AI");
     }
 
@@ -304,7 +315,10 @@ mod tests {
         assert_eq!(summarize(&[], "checking"), Health::Checking);
         assert_eq!(summarize(&[], "last_call_failed"), Health::Checking);
         assert_eq!(
-            summarize(&[host("Bridge SNV", "connecting")], "ok"),
+            summarize(
+                &[host("Bridge SNV", ResolumeConnectionState::Connecting)],
+                "ok"
+            ),
             Health::Checking
         );
     }

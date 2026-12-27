@@ -1,0 +1,580 @@
+== GET /stage-displays
+< 200
+[
+  {
+    "code": "worship-snv",
+    "description": "Lyrics current/next line with group labels",
+    "name": "WORSHIP SNV"
+  },
+  {
+    "code": "worship-pp",
+    "description": "Lyrics view plus presentation overview sidebar",
+    "name": "WORSHIP PP"
+  },
+  {"code":"timer","description":"Countdown emphasis for service start cues","name":"TIMER"},
+  … 6 more
+]
+
+== GET /stage/layout
+< 200
+{
+  "code": "worship-snv",
+  "layout": {
+    "code": "worship-snv",
+    "description": "Lyrics current/next line with group labels",
+    "name": "WORSHIP SNV"
+  }
+}
+
+== GET /stage/connections
+< 200
+[]
+
+== GET /stage/snapshot
+< 200
+{
+  "current": {
+    "group": "Verse 1",
+    "groupColor": "#2040E0",
+    "main": "Amazing grace",
+    "stage": "",
+    "translation": "Úžasná milosť"
+  },
+  "currentPosition": 1,
+  "currentSlideId": "<001 Amazing Grace, slide 1>",
+  "generatedAt": "<time>",
+  "layout": {
+    "code": "worship-snv",
+    "description": "Lyrics current/next line with group labels",
+    "name": "WORSHIP SNV"
+  },
+  "libraryName": "Hymns",
+  "next": {
+    "group": "Verse 1",
+    "groupColor": "#2040E0",
+    "main": "How sweet\nthe sound",
+    "stage": "",
+    "translation": "Aký sladký zvuk"
+  },
+  "nextSlideId": "<001 Amazing Grace, slide 2>",
+  "presentationId": "<001 Amazing Grace>",
+  "presentationName": "001 Amazing Grace",
+  "songName": "Amazing Grace",
+  "songNumber": "001",
+  "timers": {
+    "countdownToStart": {"secondsRemaining":"<running>","state":"idle","target":"<time>","targetLocal":"<running>"},
+    "preachTimer": {"limitSeconds":null,"secondsElapsed":"<running>","state":"idle"}
+  },
+  "totalSlides": 3,
+  "upcomingGroups": [{"name":"Verse 2"}]
+}
+
+== GET /stage/broadcast-live
+< 200
+{"enabled":false}
+
+== GET /stage/text-mode
+< 200
+{"mode":"both"}
+
+== POST /stage/state
+{"currentSlideId":"<001 Amazing Grace, slide 1>","presentationId":"<001 Amazing Grace>"}
+< 204
+
+== POST /stage/state
+{"currentSlideId":"<001 Amazing Grace, slide 1>","nextSlideId":"<001 Amazing Grace, slide 3>","presentationId":"<001 Amazing Grace>"}
+< 204
+
+== POST /stage/state
+{"currentSlideId":"<001 Amazing Grace, slide 1>","nextSlideId":"<id 1>","presentationId":"<001 Amazing Grace>"}
+< 422
+{"message":"next slide not found in presentation"}
+
+== POST /stage/state
+{"currentSlideId":"<001 Amazing Grace, slide 1>","nextSlideId":"wrong","presentationId":"<001 Amazing Grace>"}
+< 422
+{
+  "message": "Failed to deserialize the JSON body into the target type: nextSlideId: UUID parsing failed: invalid character: found `w` at 1 at line 1 column 78"
+}
+
+== POST /stage/state
+{"currentSlideId":"<001 Amazing Grace, slide 1>","nextSlideId":null,"presentationId":"<001 Amazing Grace>"}
+< 204
+
+== POST /stage/state
+{"currentSlideId":"<001 Amazing Grace, slide 1>","playlistId":"<id 1>","presentationId":"<001 Amazing Grace>"}
+< 204
+
+== POST /stage/state
+{"currentSlideId":"<001 Amazing Grace, slide 1>","playlistId":"wrong","presentationId":"<001 Amazing Grace>"}
+< 422
+{
+  "message": "Failed to deserialize the JSON body into the target type: playlistId: UUID parsing failed: invalid character: found `w` at 1 at line 1 column 77"
+}
+
+== POST /stage/state
+{"currentSlideId":"<001 Amazing Grace, slide 1>","entryIndex":-1,"presentationId":"<001 Amazing Grace>"}
+< 422
+{
+  "message": "Failed to deserialize the JSON body into the target type: entryIndex: invalid value: integer `-1`, expected u32 at line 1 column 72"
+}
+
+== POST /stage/state
+{"currentSlideId":"<id 1>","presentationId":"<001 Amazing Grace>"}
+< 422
+{"message":"current slide not found in presentation"}
+
+== POST /stage/state
+{"currentSlideId":"wrong","presentationId":"<001 Amazing Grace>"}
+< 422
+{
+  "message": "Failed to deserialize the JSON body into the target type: currentSlideId: UUID parsing failed: invalid character: found `w` at 1 at line 1 column 25"
+}
+
+== POST /stage/state
+{"currentSlideId":"<001 Amazing Grace, slide 1>","presentationId":"<id 1>"}
+< 404
+{"message":"presentation not found"}
+
+== POST /stage/state
+{"presentationId":"<001 Amazing Grace>"}
+< 422
+{
+  "message": "Failed to deserialize the JSON body into the target type: missing field `currentSlideId` at line 1 column 57"
+}
+
+== POST /stage/state
+{"currentSlideId":"<001 Amazing Grace, slide 2>","entryIndex":0,"playlistId":"<playlist Sunday>","presentationId":"<001 Amazing Grace>"}
+< 204
+
+== GET /stage/snapshot
+< 200
+{
+  "activeEntryIndex": 0,
+  "current": {
+    "group": "Verse 1",
+    "groupColor": "#2040E0",
+    "main": "How sweet\nthe sound",
+    "stage": "",
+    "translation": "Aký sladký zvuk"
+  },
+  "currentPosition": 2,
+  "currentSlideId": "<001 Amazing Grace, slide 2>",
+  "generatedAt": "<time>",
+  "layout": {
+    "code": "worship-snv",
+    "description": "Lyrics current/next line with group labels",
+    "name": "WORSHIP SNV"
+  },
+  "libraryName": "Hymns",
+  "next": {
+    "group": "Verse 2",
+    "groupColor": "#6FE020",
+    "main": "I once was lost",
+    "stage": "",
+    "translation": "Bol som stratený"
+  },
+  "nextSlideId": "<001 Amazing Grace, slide 3>",
+  "nextSongName": "Silent Night",
+  "playlistEntries": [
+    {
+      "entryType": "presentation",
+      "isActive": true,
+      "name": "Amazing Grace",
+      "presentationId": "<001 Amazing Grace>"
+    },
+    {
+      "entryType": "presentation",
+      "isActive": false,
+      "name": "Silent Night",
+      "presentationId": "<002 Silent Night>"
+    }
+  ],
+  "playlistId": "<playlist Sunday>",
+  "playlistName": "Sunday",
+  "presentationId": "<001 Amazing Grace>",
+  "presentationName": "001 Amazing Grace",
+  "songName": "Amazing Grace",
+  "songNumber": "001",
+  "timers": {
+    "countdownToStart": {"secondsRemaining":"<running>","state":"idle","target":"<time>","targetLocal":"<running>"},
+    "preachTimer": {"limitSeconds":null,"secondsElapsed":"<running>","state":"idle"}
+  },
+  "totalSlides": 3,
+  "upcomingGroups": [{"name":"Verse 2"}]
+}
+
+== GET /stage/snapshot?layout=camera-crew
+< 200
+{
+  "activeEntryIndex": 0,
+  "current": {
+    "group": "Verse 1",
+    "groupColor": "#2040E0",
+    "main": "How sweet\nthe sound",
+    "stage": "",
+    "translation": "Aký sladký zvuk"
+  },
+  "currentPosition": 2,
+  "currentSlideId": "<001 Amazing Grace, slide 2>",
+  "generatedAt": "<time>",
+  "layout": {
+    "code": "camera-crew",
+    "description": "Group-focused director / camera-crew monitor",
+    "name": "CAMERA CREW"
+  },
+  "libraryName": "Hymns",
+  "next": {
+    "group": "Verse 2",
+    "groupColor": "#6FE020",
+    "main": "I once was lost",
+    "stage": "",
+    "translation": "Bol som stratený"
+  },
+  "nextSlideId": "<001 Amazing Grace, slide 3>",
+  "nextSongName": "Silent Night",
+  "playlistEntries": [
+    {
+      "entryType": "presentation",
+      "isActive": true,
+      "name": "Amazing Grace",
+      "presentationId": "<001 Amazing Grace>"
+    },
+    {
+      "entryType": "presentation",
+      "isActive": false,
+      "name": "Silent Night",
+      "presentationId": "<002 Silent Night>"
+    }
+  ],
+  "playlistId": "<playlist Sunday>",
+  "playlistName": "Sunday",
+  "presentationId": "<001 Amazing Grace>",
+  "presentationName": "001 Amazing Grace",
+  "songName": "Amazing Grace",
+  "songNumber": "001",
+  "timers": {
+    "countdownToStart": {"secondsRemaining":"<running>","state":"idle","target":"<time>","targetLocal":"<running>"},
+    "preachTimer": {"limitSeconds":null,"secondsElapsed":"<running>","state":"idle"}
+  },
+  "totalSlides": 3,
+  "upcomingGroups": [{"name":"Verse 2"}]
+}
+
+== GET /stage/snapshot?layout=worship-pp
+< 200
+{
+  "activeEntryIndex": 0,
+  "current": {
+    "group": "Verse 1",
+    "groupColor": "#2040E0",
+    "main": "How sweet\nthe sound",
+    "stage": "",
+    "translation": "Aký sladký zvuk"
+  },
+  "currentPosition": 2,
+  "currentSlideId": "<001 Amazing Grace, slide 2>",
+  "generatedAt": "<time>",
+  "layout": {
+    "code": "worship-pp",
+    "description": "Lyrics view plus presentation overview sidebar",
+    "name": "WORSHIP PP"
+  },
+  "libraryName": "Hymns",
+  "next": {
+    "group": "Verse 2",
+    "groupColor": "#6FE020",
+    "main": "I once was lost",
+    "stage": "",
+    "translation": "Bol som stratený"
+  },
+  "nextSlideId": "<001 Amazing Grace, slide 3>",
+  "nextSongName": "Silent Night",
+  "playlistEntries": [
+    {
+      "entryType": "presentation",
+      "isActive": true,
+      "name": "Amazing Grace",
+      "presentationId": "<001 Amazing Grace>"
+    },
+    {
+      "entryType": "presentation",
+      "isActive": false,
+      "name": "Silent Night",
+      "presentationId": "<002 Silent Night>"
+    }
+  ],
+  "playlistId": "<playlist Sunday>",
+  "playlistName": "Sunday",
+  "presentationId": "<001 Amazing Grace>",
+  "presentationName": "001 Amazing Grace",
+  "songName": "Amazing Grace",
+  "songNumber": "001",
+  "timers": {
+    "countdownToStart": {"secondsRemaining":"<running>","state":"idle","target":"<time>","targetLocal":"<running>"},
+    "preachTimer": {"limitSeconds":null,"secondsElapsed":"<running>","state":"idle"}
+  },
+  "totalSlides": 3,
+  "upcomingGroups": [{"name":"Verse 2"}]
+}
+
+== GET /stage/snapshot?layout=api
+< 200
+{
+  "current": null,
+  "generatedAt": "<time>",
+  "layout": {"code":"api","description":"External API-driven stage display","name":"API"},
+  "next": null,
+  "textMode": "both",
+  "timers": {
+    "countdownToStart": {"secondsRemaining":"<running>","state":"idle","target":"<time>","targetLocal":"<running>"},
+    "preachTimer": {"limitSeconds":null,"secondsElapsed":"<running>","state":"idle"}
+  }
+}
+
+== GET /stage/snapshot?layout=nothing
+< 404
+{"message":"Stage display unavailable"}
+
+== GET /stage/snapshot?layout=
+< 404
+{"message":"Stage display unavailable"}
+
+== POST /stage/layout
+{"code":"timer"}
+< 200
+{
+  "code": "timer",
+  "layout": {"code":"timer","description":"Countdown emphasis for service start cues","name":"TIMER"}
+}
+
+== POST /stage/layout
+{"code":" preach "}
+< 200
+{
+  "code": "preach",
+  "layout": {
+    "code": "preach",
+    "description": "Stopwatch view for preacher with overtime indicator",
+    "name": "PREACH"
+  }
+}
+
+== POST /stage/layout
+{"code":"nothing"}
+< 404
+{"message":"unknown stage layout: nothing"}
+
+== POST /stage/layout
+{"code":" "}
+< 400
+{"message":"code cannot be empty"}
+
+== POST /stage/layout
+{"code":"api-ambient"}
+< 200
+{
+  "code": "api-ambient",
+  "layout": {
+    "code": "api-ambient",
+    "description": "Fullscreen NDI video with API lyrics overlaid only while text is present",
+    "name": "API + CG VIDEO"
+  }
+}
+
+== POST /stage/layout
+{}
+< 422
+{
+  "message": "Failed to deserialize the JSON body into the target type: missing field `code` at line 1 column 2"
+}
+
+== GET /stage/layout
+< 200
+{
+  "code": "api-ambient",
+  "layout": {
+    "code": "api-ambient",
+    "description": "Fullscreen NDI video with API lyrics overlaid only while text is present",
+    "name": "API + CG VIDEO"
+  }
+}
+
+== PUT /api/stage
+{"currentGroup":"Verse 1","currentSong":"Song of another program","currentText":"Hallelujah","currentTranslation":"Haleluja","nextText":"Amen"}
+< 204
+
+== GET /stage/snapshot
+< 200
+{
+  "current": {"group":"Verse 1","groupColor":"#2040E0","main":"Hallelujah","stage":"","translation":"Haleluja"},
+  "generatedAt": "<time>",
+  "layout": {
+    "code": "api-ambient",
+    "description": "Fullscreen NDI video with API lyrics overlaid only while text is present",
+    "name": "API + CG VIDEO"
+  },
+  "next": {"group":null,"main":"Amen","stage":"","translation":""},
+  "songName": "Song of another program",
+  "textMode": "both",
+  "timers": {
+    "countdownToStart": {"secondsRemaining":"<running>","state":"idle","target":"<time>","targetLocal":"<running>"},
+    "preachTimer": {"limitSeconds":null,"secondsElapsed":"<running>","state":"idle"}
+  }
+}
+
+== PUT /api/stage
+{}
+< 204
+
+== GET /stage/snapshot
+< 200
+{
+  "current": null,
+  "generatedAt": "<time>",
+  "layout": {
+    "code": "api-ambient",
+    "description": "Fullscreen NDI video with API lyrics overlaid only while text is present",
+    "name": "API + CG VIDEO"
+  },
+  "next": null,
+  "textMode": "both",
+  "timers": {
+    "countdownToStart": {"secondsRemaining":"<running>","state":"idle","target":"<time>","targetLocal":"<running>"},
+    "preachTimer": {"limitSeconds":null,"secondsElapsed":"<running>","state":"idle"}
+  }
+}
+
+== PUT /api/stage
+{"currentText":7}
+< 422
+{
+  "message": "Failed to deserialize the JSON body into the target type: currentText: invalid type: integer `7`, expected a string at line 1 column 16"
+}
+
+== GET /stage/snapshot
+< 200
+{
+  "current": null,
+  "generatedAt": "<time>",
+  "layout": {
+    "code": "api-ambient",
+    "description": "Fullscreen NDI video with API lyrics overlaid only while text is present",
+    "name": "API + CG VIDEO"
+  },
+  "next": null,
+  "textMode": "both",
+  "timers": {
+    "countdownToStart": {"secondsRemaining":"<running>","state":"idle","target":"<time>","targetLocal":"<running>"},
+    "preachTimer": {"limitSeconds":null,"secondsElapsed":"<running>","state":"idle"}
+  }
+}
+
+== PUT /stage/text-mode
+{"mode":"translation"}
+< 200
+{"mode":"translation"}
+
+== PUT /stage/text-mode
+{"mode":"wrong"}
+< 422
+{
+  "message": "Failed to deserialize the JSON body into the target type: mode: unknown variant `wrong`, expected one of `original`, `translation`, `both` at line 1 column 15"
+}
+
+== PUT /stage/text-mode
+{"mode":"both"}
+< 200
+{"mode":"both"}
+
+== GET /stage/text-mode
+< 200
+{"mode":"both"}
+
+== PATCH /stage/broadcast-live
+{"enabled":true}
+< 204
+
+== GET /stage/broadcast-live
+< 200
+{"enabled":true}
+
+== PATCH /stage/broadcast-live
+{"enabled":"wrong"}
+< 422
+{
+  "message": "Failed to deserialize the JSON body into the target type: enabled: invalid type: string \"wrong\", expected a boolean at line 1 column 18"
+}
+
+== GET /stage/broadcast-live
+< 200
+{"enabled":true}
+
+== PATCH /stage/broadcast-live
+{"enabled":false}
+< 204
+
+== GET /stage/broadcast-live
+< 200
+{"enabled":false}
+
+== POST /stage/layout
+{"code":"worship-snv"}
+< 200
+{
+  "code": "worship-snv",
+  "layout": {
+    "code": "worship-snv",
+    "description": "Lyrics current/next line with group labels",
+    "name": "WORSHIP SNV"
+  }
+}
+
+== POST /stage/clear
+{}
+< 204
+
+== POST /stage/clear
+< 204
+
+== GET /stage/snapshot
+< 200
+{
+  "activeEntryIndex": 0,
+  "current": null,
+  "generatedAt": "<time>",
+  "layout": {
+    "code": "worship-snv",
+    "description": "Lyrics current/next line with group labels",
+    "name": "WORSHIP SNV"
+  },
+  "libraryName": "Hymns",
+  "next": null,
+  "nextSongName": "Silent Night",
+  "playlistEntries": [
+    {
+      "entryType": "presentation",
+      "isActive": true,
+      "name": "Amazing Grace",
+      "presentationId": "<001 Amazing Grace>"
+    },
+    {
+      "entryType": "presentation",
+      "isActive": false,
+      "name": "Silent Night",
+      "presentationId": "<002 Silent Night>"
+    }
+  ],
+  "playlistId": "<playlist Sunday>",
+  "playlistName": "Sunday",
+  "presentationId": "<001 Amazing Grace>",
+  "presentationName": "001 Amazing Grace",
+  "songName": "Amazing Grace",
+  "songNumber": "001",
+  "timers": {
+    "countdownToStart": {"secondsRemaining":"<running>","state":"idle","target":"<time>","targetLocal":"<running>"},
+    "preachTimer": {"limitSeconds":null,"secondsElapsed":"<running>","state":"idle"}
+  },
+  "totalSlides": 3,
+  "upcomingGroups": [{"name":"Verse 1"},{"name":"Verse 2"}]
+}

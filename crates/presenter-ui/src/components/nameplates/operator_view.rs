@@ -17,12 +17,14 @@
 //! the plate on air).
 
 use leptos::prelude::*;
+use presenter_api::stream::outputs::{InPreset, ReadOutput};
 use presenter_core::LiveEvent;
 use std::rc::Rc;
 
 use super::numbering::any_beyond_grid;
 use super::plate_list::{NameplateAddForm, NameplateRows, NameplateSongRow, RowOptions};
 use super::{def_has_lower_third, NameplateStore};
+use crate::api::call::call;
 use crate::pages::operator_live::LiveSink;
 use crate::state::AppContext;
 
@@ -67,7 +69,8 @@ pub fn OperatorNameplates(live_sink: LiveSink, connects: ReadSignal<u32>) -> imp
 /// row); a def older than the one already applied is dropped.
 fn load_layer(has_layer: RwSignal<Option<bool>>, revision: StoredValue<u64>) {
     leptos::task::spawn_local(async move {
-        match crate::api::stream::get_output_def(OPERATOR_OUTPUT).await {
+        let slug = OPERATOR_OUTPUT.to_string();
+        match call(ReadOutput, slug, InPreset::default()).await {
             Ok(def) if def.config_revision >= revision.get_value() => {
                 revision.set_value(def.config_revision);
                 has_layer.set(Some(def_has_lower_third(&def)));

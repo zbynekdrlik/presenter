@@ -3,9 +3,10 @@ use std::collections::HashMap;
 use gloo_timers::callback::Interval;
 use leptos::prelude::*;
 
+use presenter_api::library::slides::ReadGroupColors;
 use presenter_core::format_elapsed;
 
-use crate::api;
+use crate::api::call::call;
 use crate::components::version_label::VersionLabel;
 use crate::state::stage::StageContext;
 use crate::ws::stage::StageWsState;
@@ -18,13 +19,11 @@ pub fn CameraCrew(
     let ctx = use_context::<StageContext>().expect("StageContext provided by CameraPage");
 
     let group_colors = RwSignal::new(HashMap::<String, String>::new());
-    {
-        leptos::task::spawn_local(async move {
-            if let Ok(colors) = api::presentations::fetch_group_colors().await {
-                group_colors.set(colors);
-            }
-        });
-    }
+    leptos::task::spawn_local(async move {
+        if let Ok(colors) = call(ReadGroupColors, (), ()).await {
+            group_colors.set(colors);
+        }
+    });
 
     let color_for =
         move |name: &str| -> Option<String> { group_colors.with(|map| map.get(name).cloned()) };

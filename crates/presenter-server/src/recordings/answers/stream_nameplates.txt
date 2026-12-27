@@ -1,0 +1,104 @@
+== GET /stream/api/outputs/stream/nameplates
+< 200
+[{"id":1,"kind":"person","primaryText":"Ján Hosť","secondaryText":"guest","sortOrder":0}]
+
+== POST /stream/api/outputs/stream/nameplates
+{"primaryText":"Anna Nová"}
+< 200
+{"id":2,"kind":"person","primaryText":"Anna Nová","secondaryText":"","sortOrder":1}
+
+== POST /stream/api/outputs/stream/nameplates
+{"primaryText":" "}
+< 422
+{"message":"primary_text must be non-empty"}
+
+== POST /stream/api/outputs/stream/nameplates
+{}
+< 422
+{
+  "message": "Failed to deserialize the JSON body into the target type: missing field `primaryText` at line 1 column 2"
+}
+
+== POST /stream/api/outputs/nothing/nameplates
+{"primaryText":"x"}
+< 404
+{"message":"stream output not found"}
+
+== PATCH /stream/api/nameplates/2
+{"primaryText":"Anna","secondaryText":"choir"}
+< 200
+{"id":2,"kind":"person","primaryText":"Anna","secondaryText":"choir","sortOrder":1}
+
+== PATCH /stream/api/nameplates/99999
+{"primaryText":"x"}
+< 404
+{"message":"stream nameplate not found"}
+
+== PUT /stream/api/outputs/stream/nameplates/order
+{"ids":[2,1]}
+< 204
+
+== PUT /stream/api/outputs/stream/nameplates/order
+{"ids":[2]}
+< 422
+{"message":"nameplate order id set does not match"}
+
+== GET /stream/api/outputs/stream/nameplates/active
+< 200
+null
+
+== GET /stream/api/outputs/stream/nameplates/sample
+< 200
+{"primary":"Amazing Grace","secondary":"Hymns","seq":0,"source":"song"}
+
+== PUT /stream/api/outputs/stream/nameplates/active
+{"id":2,"source":"person"}
+< 200
+{"nameplateId":2,"primary":"Anna","secondary":"choir","seq":0,"source":"person"}
+
+== PUT /stream/api/outputs/stream/nameplates/active
+{"source":"person"}
+< 422
+{"message":"source \"person\" requires an id"}
+
+== PUT /stream/api/outputs/stream/nameplates/active
+{"id":99999,"source":"person"}
+< 404
+{"message":"stream nameplate not found"}
+
+== PUT /stream/api/outputs/stream/nameplates/active
+{"source":"song"}
+< 200
+{"primary":"Amazing Grace","secondary":"Hymns","seq":1,"source":"song"}
+
+== PUT /stream/api/outputs/stream/nameplates/active
+{"source":"wrong"}
+< 422
+{
+  "message": "Failed to deserialize the JSON body into the target type: source: unknown variant `wrong`, expected `person` or `song` at line 1 column 17"
+}
+
+== PUT /stream/api/outputs/stream/nameplates/active
+{"source":null}
+< 200
+null
+
+== PUT /stream/api/outputs/stream/nameplates/active
+{}
+< 200
+null
+
+== GET /stream/api/outputs/stream/nameplates/sample
+< 200
+{"primary":"Amazing Grace","secondary":"Hymns","seq":1,"source":"song"}
+
+== DELETE /stream/api/nameplates/2
+< 204
+
+== DELETE /stream/api/nameplates/2
+< 404
+{"message":"stream nameplate not found"}
+
+== GET /stream/api/outputs/stream/nameplates
+< 200
+[{"id":1,"kind":"person","primaryText":"Ján Hosť","secondaryText":"guest","sortOrder":1}]

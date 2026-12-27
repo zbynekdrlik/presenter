@@ -6,17 +6,6 @@
 //! it only reads. Connects `/live/ws?surface=stream` (`&preview=1` in preview
 //! mode so the server can exclude the editor's preview iframe from real-output
 //! counts, mirroring the `/stage?preview=1` precedent, #460).
-//!
-//! ## Why raw-JSON parsing for the two NEW events
-//!
-//! The `stream_state` / `stream_config_changed` LiveEvents are added to
-//! `presenter-core::live::LiveEvent` by #706, which lands on a DIFFERENT branch
-//! (parallel lane). This lane cannot import those variants and still compile, so
-//! it parses those two frames from raw JSON into LOCAL mirror structs whose
-//! fields exactly match the #706 wire shape (serde `tag = "type"`, snake_case).
-//! Content events that ALREADY exist (`Timers`, `Heartbeat`) are parsed through
-//! the real `LiveEvent` type. The wire shape IS the contract — after #706 merges
-//! the same bytes still parse, so nothing here needs to change at integration.
 
 use gloo_net::websocket::{futures::WebSocket, Message};
 use gloo_timers::callback::Timeout;
@@ -24,7 +13,6 @@ use leptos::prelude::*;
 use presenter_core::{
     ActiveNameplate, BibleSlideOutput, LiveEvent, StageDisplaySnapshot, TimersOverview,
 };
-use serde::Deserialize;
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -42,35 +30,26 @@ pub enum StreamWsState {
     Disconnected,
 }
 
-/// Client mirror of #706's `LiveEvent::StreamState` payload (wire tag
-/// `"stream_state"`). The extra `type` field on the wire is ignored (no
-/// `deny_unknown_fields`).
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+/// What an output shows now ([`LiveEvent::StreamState`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StreamStateMsg {
     pub output: String,
-    #[serde(default)]
     pub active_scene_id: Option<i64>,
-    #[serde(default)]
     pub active_overlay_ids: Vec<i64>,
     pub config_revision: u64,
 }
 
-/// Client mirror of #706's `LiveEvent::StreamConfigChanged` payload (wire tag
-/// `"stream_config_changed"`).
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+/// How an output looks was changed ([`LiveEvent::StreamConfigChanged`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ConfigChangedMsg {
     pub output: String,
     pub config_revision: u64,
 }
 
-/// Client mirror of #779's `LiveEvent::StreamNameplate` payload (wire tag
-/// `"stream_nameplate"`): the plate on air for one output (`active: None` = the
-/// plate was hidden / auto-hidden). `active` deserialises straight into the real
-/// [`ActiveNameplate`] DTO (camelCase, matching the event's wire shape).
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+/// The nameplate on air, `None` = hidden ([`LiveEvent::StreamNameplate`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NameplateMsg {
     pub output: String,
-    #[serde(default)]
     pub active: Option<ActiveNameplate>,
 }
 
@@ -178,7 +157,7 @@ fn spawn_stream_ws(
     let last_hb = last_heartbeat_at.clone();
 
     leptos::task::spawn_local(async move {
-        let url = ws_url();
+        let url = super::events_for("stream");
 
         match WebSocket::open(&url) {
             Ok(ws) => {
@@ -251,95 +230,43 @@ async fn run_read_loop(
     }
 }
 
-/// Dispatch one inbound text frame. Any frame (heartbeat or event) counts as
-/// liveness and resets the zombie deadline.
+/// One message. Any, also one this page does not know, says the link is alive.
 fn handle_text(text: &str, setters: StreamWsSetters, last_hb: &Rc<RefCell<f64>>) {
     let now = js_sys::Date::now();
-    let Ok(value) = serde_json::from_str::<serde_json::Value>(text) else {
+    *last_hb.borrow_mut() = now;
+    let Ok(event) = serde_json::from_str::<LiveEvent>(text) else {
         return;
     };
-    // Extract the tag as an OWNED string so the `value.get(...)` borrow is
-    // released before an arm moves `value` into `serde_json::from_value`.
-    let tag = value
-        .get("type")
-        .and_then(|t| t.as_str())
-        .map(str::to_string);
-    match tag.as_deref() {
-        Some("stream_state") => {
-            if let Ok(msg) = serde_json::from_value::<StreamStateMsg>(value) {
-                *last_hb.borrow_mut() = now;
-                setters.stream_state.set(Some(msg));
-            }
+    match event {
+        LiveEvent::StreamState {
+            output,
+            active_scene_id,
+            active_overlay_ids,
+            config_revision,
+        } => setters.stream_state.set(Some(StreamStateMsg {
+            output,
+            active_scene_id,
+            active_overlay_ids,
+            config_revision,
+        })),
+        LiveEvent::StreamConfigChanged {
+            output,
+            config_revision,
+        } => setters.config_changed.set(Some(ConfigChangedMsg {
+            output,
+            config_revision,
+        })),
+        LiveEvent::StreamNameplate { output, active } => {
+            setters.nameplate.set(Some(NameplateMsg { output, active }));
         }
-        Some("stream_config_changed") => {
-            if let Ok(msg) = serde_json::from_value::<ConfigChangedMsg>(value) {
-                *last_hb.borrow_mut() = now;
-                setters.config_changed.set(Some(msg));
-            }
-        }
-        // #779: which lower-third plate is on air (`active: None` = hidden).
-        Some("stream_nameplate") => {
-            if let Ok(msg) = serde_json::from_value::<NameplateMsg>(value) {
-                *last_hb.borrow_mut() = now;
-                setters.nameplate.set(Some(msg));
-            }
-        }
-        Some("timers") => {
-            // Parse through the real LiveEvent type (exists today), reusing the
-            // already-parsed `value` rather than re-parsing `text`.
-            if let Ok(LiveEvent::Timers { overview }) = serde_json::from_value::<LiveEvent>(value) {
-                *last_hb.borrow_mut() = now;
-                setters.timers.set(Some(TimersReceipt {
-                    overview,
-                    received_at_ms: now,
-                }));
-            }
-        }
-        // Worship-stage snapshot drives the lyrics element (#710). These events
-        // exist in `presenter-core::live` on this tree, so — unlike the
-        // stream_state/config frames above — they are parsed through the REAL
-        // `LiveEvent` type, not a mirror struct.
-        Some("stage") => {
-            if let Ok(LiveEvent::Stage { snapshot }) = serde_json::from_value::<LiveEvent>(value) {
-                *last_hb.borrow_mut() = now;
-                setters.stage.set(Some(snapshot));
-            }
-        }
-        // Bible slide drives the verse element (#710): a `bible_slide` sets the
-        // current output, `bible_cleared` clears it (verse gone).
-        Some("bible_slide") => {
-            if let Ok(LiveEvent::BibleSlide { output }) = serde_json::from_value::<LiveEvent>(value)
-            {
-                *last_hb.borrow_mut() = now;
-                setters.bible.set(Some(output));
-            }
-        }
-        Some("bible_cleared") => {
-            *last_hb.borrow_mut() = now;
-            setters.bible.set(None);
-        }
-        Some("heartbeat") => {
-            *last_hb.borrow_mut() = now;
-            setters.state.set(StreamWsState::Connected);
-        }
-        // Any other event still proves the link is alive.
-        _ => {
-            *last_hb.borrow_mut() = now;
-        }
+        LiveEvent::Timers { overview } => setters.timers.set(Some(TimersReceipt {
+            overview,
+            received_at_ms: now,
+        })),
+        LiveEvent::Stage { snapshot } => setters.stage.set(Some(snapshot)),
+        LiveEvent::BibleSlide { output } => setters.bible.set(Some(output)),
+        LiveEvent::BibleCleared => setters.bible.set(None),
+        LiveEvent::Heartbeat { .. } => setters.state.set(StreamWsState::Connected),
+        _ => {}
     }
-}
-
-/// Build the `/live/ws` URL, tagging `surface=stream` and `preview=1` when the
-/// page is in editor-preview mode.
-fn ws_url() -> String {
-    let window = web_sys::window().expect("no global window");
-    let location = window.location();
-    let protocol = location.protocol().unwrap_or_else(|_| "http:".to_string());
-    let host = location.host().unwrap_or_else(|_| "localhost".to_string());
-    let ws_protocol = if protocol == "https:" { "wss:" } else { "ws:" };
-    let mut url = format!("{ws_protocol}//{host}/live/ws?surface=stream");
-    if crate::utils::window::url_flag_enabled("preview") {
-        url.push_str("&preview=1");
-    }
-    url
 }

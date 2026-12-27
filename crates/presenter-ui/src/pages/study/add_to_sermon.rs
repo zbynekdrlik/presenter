@@ -7,18 +7,23 @@
 //! by one more try.
 
 use leptos::prelude::*;
+use presenter_api::bible::sermons::{
+    AddItem, AddSermon, ListSermons, NewItem, NewSermon, ReadSermon, Sermon, SermonPassage,
+};
+use presenter_core::BiblePresentationId;
+use uuid::Uuid;
 
 use super::sheet::Sheet;
 use super::{nav, sermon_error, snapshot_translation, Study, Undo};
-use crate::api::sermons::{self, is_conflict, is_not_found, SermonDetail, SermonPassage};
+use crate::api::call::call;
 use crate::api::ApiError;
 use crate::state::sermon_list::{add_choices, short_date};
 use crate::state::session;
 use crate::state::study::{verse_reference, StudySheet, KEY_ACTIVE_SERMON};
 
-pub(super) fn set_active(s: Study, id: Option<String>) {
-    match &id {
-        Some(id) => session::set_persistent(KEY_ACTIVE_SERMON, id),
+pub(super) fn set_active(s: Study, id: Option<BiblePresentationId>) {
+    match id {
+        Some(id) => session::set_persistent(KEY_ACTIVE_SERMON, &id.to_string()),
         None => session::remove_persistent(KEY_ACTIVE_SERMON),
     }
     s.active_sermon.set(id);
@@ -79,17 +84,20 @@ fn passage_label(s: Study, passage: &SermonPassage) -> String {
 /// The sermon's answer and the new item's id. `position` is kept inside the
 /// list: another device may have shortened it.
 pub(super) async fn add_with_retry(
-    id: &str,
+    id: BiblePresentationId,
     position: Option<usize>,
     passage: &SermonPassage,
-) -> Result<(SermonDetail, String), ApiError> {
-    let at = |held: &SermonDetail| position.map(|wanted| wanted.min(held.items.len()));
-    let before = sermons::get_sermon(id).await?;
-    let (before, answer) = match sermons::add_item(id, before.revision, at(&before), passage).await
-    {
-        Err(err) if is_conflict(&err) => {
-            let fresh = sermons::get_sermon(id).await?;
-            let answer = sermons::add_item(id, fresh.revision, at(&fresh), passage).await?;
+) -> Result<(Sermon, Option<Uuid>), ApiError> {
+    let asked = |held: &Sermon| NewItem {
+        expected_revision: held.revision,
+        position: position.map(|wanted| wanted.min(held.items.len())),
+        passage: passage.clone(),
+    };
+    let before = call(ReadSermon, id, ()).await?;
+    let (before, answer) = match call(AddItem, id, asked(&before)).await {
+        Err(err) if err.is_conflict() => {
+            let fresh = call(ReadSermon, id, ()).await?;
+            let answer = call(AddItem, id, asked(&fresh)).await?;
             (fresh, answer)
         }
         other => (before, other?),
@@ -98,8 +106,7 @@ pub(super) async fn add_with_retry(
         .items
         .iter()
         .find(|item| !before.items.iter().any(|held| held.id == item.id))
-        .map(|item| item.id.clone())
-        .unwrap_or_default();
+        .map(|item| item.id);
     Ok((answer, added))
 }
 
@@ -112,13 +119,14 @@ pub(super) fn begin_add(s: Study, passage: &SermonPassage) -> bool {
     true
 }
 
-async fn add_now(s: Study, id: String, passage: SermonPassage) {
-    match add_with_retry(&id, None, &passage).await {
+async fn add_now(s: Study, id: BiblePresentationId, passage: SermonPassage) {
+    match add_with_retry(id, None, &passage).await {
         Ok((sermon, item)) => {
-            s.tell_undo(
-                format!("Pridané do kázne „{}“", sermon.title),
-                Undo::Added { sermon: id, item },
-            );
+            let message = format!("Pridané do kázne „{}“", sermon.title);
+            match item {
+                Some(item) => s.tell_undo(message, Undo::Added { sermon: id, item }),
+                None => s.tell(message),
+            }
             let sheet = s.route.with_untracked(|route| route.sheet);
             if sheet == Some(StudySheet::AddToSermon) {
                 match s.add_return.try_update_value(Option::take).flatten() {
@@ -134,7 +142,7 @@ async fn add_now(s: Study, id: String, passage: SermonPassage) {
         }
         // The sermon was deleted elsewhere: this device must choose again, and
         // the sheet reads the list again (`ask_where` sets the passage).
-        Err(err) if is_not_found(&err) => {
+        Err(err) if err.is_not_found() => {
             set_active(s, None);
             s.tell("Kázeň už neexistuje — vyber inú".to_string());
             ask_where(s, passage);
@@ -143,7 +151,7 @@ async fn add_now(s: Study, id: String, passage: SermonPassage) {
     }
 }
 
-fn add_to(s: Study, id: String, passage: SermonPassage) {
+fn add_to(s: Study, id: BiblePresentationId, passage: SermonPassage) {
     if begin_add(s, &passage) {
         leptos::task::spawn_local(async move {
             add_now(s, id, passage).await;
@@ -163,15 +171,15 @@ pub(super) fn AddToSermonSheet(s: Study) -> impl IntoView {
         let mine = ticket.get_value().wrapping_add(1);
         ticket.set_value(mine);
         leptos::task::spawn_local(async move {
-            let answer = sermons::list_sermons().await;
+            let answer = call(ListSermons, (), ()).await;
             if ticket.try_get_value() == Some(mine) {
                 list.set(Some(answer.map_err(|err| sermon_error(&err))));
             }
         });
     });
-    let choose = move |id: String| {
+    let choose = move |id: BiblePresentationId| {
         if let Some(passage) = s.pending_passage.get_untracked() {
-            set_active(s, Some(id.clone()));
+            set_active(s, Some(id));
             add_to(s, id, passage);
         }
     };
@@ -183,11 +191,13 @@ pub(super) fn AddToSermonSheet(s: Study) -> impl IntoView {
             return;
         }
         leptos::task::spawn_local(async move {
-            match sermons::create_sermon(None, None, snapshot_translation(&passage.translation))
-                .await
-            {
+            let sermon = NewSermon {
+                default_translation: snapshot_translation(&passage.translation).map(str::to_string),
+                ..NewSermon::default()
+            };
+            match call(AddSermon, (), sermon).await {
                 Ok(sermon) => {
-                    set_active(s, Some(sermon.id.clone()));
+                    set_active(s, Some(sermon.id));
                     add_now(s, sermon.id, passage).await;
                 }
                 Err(err) => s.tell(sermon_error(&err)),
@@ -200,7 +210,7 @@ pub(super) fn AddToSermonSheet(s: Study) -> impl IntoView {
             .with(|held| held.as_ref().map(|passage| passage_label(s, passage)))
             .unwrap_or_default()
     };
-    let last = move |id: &str| s.active_sermon.with(|active| active.as_deref() == Some(id));
+    let last = move |id: BiblePresentationId| s.active_sermon.get() == Some(id);
     view! {
         <Sheet s=s role="add-to-sermon" title=Signal::derive(|| "Pridať do kázne".to_string())>
             <p class="study-add__passage" data-role="add-to-sermon-passage">{passage}</p>
@@ -226,8 +236,8 @@ pub(super) fn AddToSermonSheet(s: Study) -> impl IntoView {
                                     {choices
                                         .into_iter()
                                         .map(|sermon| {
-                                            let id = sermon.id.clone();
-                                            let detail = if last(&sermon.id) {
+                                            let id = sermon.id;
+                                            let detail = if last(id) {
                                                 format!("{} · naposledy", short_date(sermon.service_date))
                                             } else {
                                                 short_date(sermon.service_date)
@@ -237,8 +247,8 @@ pub(super) fn AddToSermonSheet(s: Study) -> impl IntoView {
                                                     type="button"
                                                     class="study-row"
                                                     data-role="add-to-sermon-row"
-                                                    data-sermon-id=sermon.id.clone()
-                                                    on:click=move |_| choose(id.clone())
+                                                    data-sermon-id=id.to_string()
+                                                    on:click=move |_| choose(id)
                                                 >
                                                     <span class="study-row__label">{sermon.title.clone()}</span>
                                                     <span class="study-row__detail">{detail}</span>

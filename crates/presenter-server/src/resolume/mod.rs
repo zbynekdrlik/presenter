@@ -51,12 +51,10 @@ mod untagged_clip_tests;
 mod untagged_clips;
 
 use anyhow::anyhow;
-use chrono::{DateTime, Utc};
 use futures_util::future::join_all;
 use presenter_core::{BibleSlideOutput, ResolumeHost, ResolumeHostId};
 use presenter_persistence::{Repository, ResolumePushAuditEntry};
 use reqwest::Client;
-use serde::Serialize;
 use std::future::Future;
 use std::{
     collections::HashMap,
@@ -68,8 +66,10 @@ use tokio::task::JoinHandle;
 use tracing::{error, warn};
 use uuid::Uuid;
 
-pub(crate) use error_kind::ResolumeErrorKind;
-pub(crate) use mapping_refresh::MappingRefreshResult;
+pub(crate) use presenter_api::devices::walls::{
+    MappingRefreshResult, ResolumeConnectionSnapshot, ResolumeConnectionState, ResolumeErrorKind,
+    TestConnectionResult,
+};
 
 use driver::{run_host_worker, HostCommand};
 use port_claims::{DroppedSeed, PortClaims};
@@ -97,73 +97,6 @@ const PERCEIVED_SWEEP_INTERVAL: Duration = Duration::from_millis(500);
 const AUDIT_PRUNE_INTERVAL: Duration = Duration::from_secs(3600);
 const AUDIT_RETENTION_DAYS: i64 = 30;
 const AUDIT_RETENTION_MAX_ROWS: u64 = 10_000;
-
-#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
-pub enum ResolumeConnectionState {
-    Disabled,
-    Connecting,
-    Connected,
-    Error,
-}
-
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ResolumeConnectionSnapshot {
-    pub state: ResolumeConnectionState,
-    pub last_success: Option<DateTime<Utc>>,
-    pub last_latency_ms: Option<f64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub last_error: Option<String>,
-    /// #563c: timeout / connect-refused / connect-other / reset / other —
-    /// distinguishes the FAILURE CLASS, not just its text.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub last_error_kind: Option<ResolumeErrorKind>,
-    pub consecutive_failures: u32,
-    pub last_attempt: Option<DateTime<Utc>>,
-    pub error_since: Option<DateTime<Utc>>,
-    /// #563d: absolute time the next retry is allowed, while in a post-error
-    /// backoff window. Stored as an absolute instant (not a pre-computed
-    /// "seconds remaining") so [`Self::next_retry_in_secs`] is always fresh
-    /// at read time instead of going stale between the write and the poll.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub next_retry_at: Option<DateTime<Utc>>,
-    /// #564: the runtime-discovered port, when a port-drift probe found
-    /// Resolume actually listening somewhere other than the host's
-    /// configured `port`. `None` means "dialing the configured port".
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub active_port: Option<u16>,
-    /// #563g/h: expected clip names missing from the last-fetched
-    /// composition (e.g. `"#timer"`, `"#song-name"`) — empty when nothing is
-    /// missing, or nothing has been fetched yet.
-    #[serde(skip_serializing_if = "Vec::is_empty", default)]
-    pub missing_clips: Vec<String>,
-}
-
-impl ResolumeConnectionSnapshot {
-    pub fn disabled() -> Self {
-        Self {
-            state: ResolumeConnectionState::Disabled,
-            last_success: None,
-            last_latency_ms: None,
-            last_error: None,
-            last_error_kind: None,
-            consecutive_failures: 0,
-            last_attempt: None,
-            error_since: None,
-            next_retry_at: None,
-            active_port: None,
-            missing_clips: Vec::new(),
-        }
-    }
-
-    /// #563d: seconds until the next retry is allowed, or `None` when not in
-    /// a backoff window. Clamped at 0 rather than going negative when read
-    /// slightly after the retry became due.
-    pub fn next_retry_in_secs(&self, now: DateTime<Utc>) -> Option<i64> {
-        self.next_retry_at.map(|at| (at - now).num_seconds().max(0))
-    }
-}
 
 #[derive(Debug, Clone)]
 pub struct StageUpdate {
@@ -701,14 +634,6 @@ fn flush_perceived(pending: &mut HashMap<String, PerceivedAgg>, force: bool) {
             true
         }
     });
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct TestConnectionResult {
-    pub success: bool,
-    pub latency_ms: Option<f64>,
-    pub error: Option<String>,
 }
 
 /// The settings "Test" button. #808: asks for the ~64 B `/product` info, never

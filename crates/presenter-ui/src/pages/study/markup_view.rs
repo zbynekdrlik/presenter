@@ -4,12 +4,13 @@
 //! here, once, for the whole verse: a chapter has hundreds of them.
 
 use leptos::prelude::*;
+use presenter_api::study::reading::Verse;
 use presenter_core::bible::{MarkupSegment, SegmentKind};
 use wasm_bindgen::JsCast;
 
 use super::{person_sheet, place_sheet, thing_sheet, word_sheet, Study};
 use crate::state::session;
-use crate::state::study::{place_number, StudyVerse};
+use crate::state::study::place_number;
 use crate::state::study_measures::{chapter_place, line_pieces, verse_measures, LinePiece};
 use crate::state::study_people::TableId;
 use crate::state::study_places::{place_pieces, PlacePiece};
@@ -289,7 +290,7 @@ fn line_of(segments: &[MarkupSegment]) -> (String, Vec<usize>) {
 pub(super) fn VerseBody(
     s: Study,
     chapter: String,
-    verse: StudyVerse,
+    verse: Verse,
     class: &'static str,
     #[prop(optional)] kind: Option<&'static str>,
     #[prop(optional)] on_tap: Option<Callback<bool>>,

@@ -484,9 +484,7 @@ async fn trashing_one_of_two_independently_created_same_name_songs_never_cross_c
     // Restoring A's copy on B brings back A's content under A's sync_id,
     // WITHOUT touching B's own song.
     tokio::time::sleep(std::time::Duration::from_millis(5)).await;
-    let restore_id =
-        presenter_core::PresentationId::from_uuid(uuid::Uuid::parse_str(&b_trash[0].id).unwrap());
-    b.restore_presentation(restore_id).await.unwrap();
+    b.restore_presentation(b_trash[0].id).await.unwrap();
 
     let b_libs_after_restore = b.libraries().await.unwrap();
     let b_songs_after_restore: Vec<_> = b_libs_after_restore

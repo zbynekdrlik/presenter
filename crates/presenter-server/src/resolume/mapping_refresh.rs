@@ -21,11 +21,13 @@
 use super::clip_map::{sorted_text_param_ids, ClipMapping};
 use super::driver::{FetchReason, HostCommand, HostDriver};
 use super::port_drift::is_resolume_product_body;
-use super::{BibleUpdate, ResolumeConnectionSnapshot, ResolumeRegistry, StageUpdate, TimerFrame};
+use super::{
+    BibleUpdate, MappingRefreshResult, ResolumeConnectionSnapshot, ResolumeRegistry, StageUpdate,
+    TimerFrame,
+};
 use anyhow::{anyhow, Context};
 use presenter_core::ResolumeHostId;
 use reqwest::StatusCode;
-use serde::Serialize;
 use std::{fmt, sync::Arc, time::Duration};
 use tokio::{
     sync::{mpsc, oneshot, RwLock},
@@ -114,33 +116,19 @@ pub(super) fn is_stale_id_error(err: &anyhow::Error) -> bool {
     err.chain().any(|cause| cause.is::<StaleIdError>())
 }
 
-/// The reply to an operator-requested mapping refresh, returned as JSON by
-/// `POST /integrations/resolume/hosts/{id}/refresh-mapping`.
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct MappingRefreshResult {
-    pub(crate) success: bool,
-    /// Expected clip names the refreshed composition lacks (e.g. `"#timer"`).
-    pub(crate) missing_clips: Vec<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub(crate) error: Option<String>,
+fn refreshed(missing_clips: Vec<String>) -> MappingRefreshResult {
+    MappingRefreshResult {
+        success: true,
+        missing_clips,
+        error: None,
+    }
 }
 
-impl MappingRefreshResult {
-    fn refreshed(missing_clips: Vec<String>) -> Self {
-        Self {
-            success: true,
-            missing_clips,
-            error: None,
-        }
-    }
-
-    fn failed(error: impl Into<String>) -> Self {
-        Self {
-            success: false,
-            missing_clips: Vec::new(),
-            error: Some(error.into()),
-        }
+fn failed(error: impl Into<String>) -> MappingRefreshResult {
+    MappingRefreshResult {
+        success: false,
+        missing_clips: Vec::new(),
+        error: Some(error.into()),
     }
 }
 
@@ -322,18 +310,18 @@ impl HostDriver {
     /// for it. It also re-arms stale-id refetches.
     pub(super) async fn manual_refresh(&mut self, status: &Status) -> MappingRefreshResult {
         if !self.config.is_enabled {
-            return MappingRefreshResult::failed("the Resolume host is disabled");
+            return failed("the Resolume host is disabled");
         }
         self.stale_refetch_paused_until = None;
         match self.refresh_mapping().await {
             Ok(()) => {
                 self.mark_connected(status).await;
-                MappingRefreshResult::refreshed(self.missing_clips.clone())
+                refreshed(self.missing_clips.clone())
             }
             Err(err) => {
                 let detail = format!("{err:#}");
                 self.record_error(err, status).await;
-                MappingRefreshResult::failed(detail)
+                failed(detail)
             }
         }
     }
@@ -373,12 +361,12 @@ impl ResolumeRegistry {
             Some(entry) => entry
                 .command_tx
                 .try_send(HostCommand::RefreshMapping(reply_tx)),
-            None => return MappingRefreshResult::failed("no worker runs for this Resolume host"),
+            None => return failed("no worker runs for this Resolume host"),
         };
         if let Err(err) = queued {
             let busy = matches!(err, mpsc::error::TrySendError::Full(_));
             warn!(host_id = %id, busy, "resolume mapping refresh not queued");
-            return MappingRefreshResult::failed(if busy {
+            return failed(if busy {
                 "the Resolume host worker is busy; try again"
             } else {
                 "the Resolume host worker stopped"
@@ -386,10 +374,8 @@ impl ResolumeRegistry {
         }
         match tokio::time::timeout(MANUAL_REFRESH_REPLY_TIMEOUT, reply_rx).await {
             Ok(Ok(result)) => result,
-            Ok(Err(_)) => MappingRefreshResult::failed("the Resolume host worker stopped"),
-            Err(_) => {
-                MappingRefreshResult::failed("timed out waiting for the Resolume host worker")
-            }
+            Ok(Err(_)) => failed("the Resolume host worker stopped"),
+            Err(_) => failed("timed out waiting for the Resolume host worker"),
         }
     }
 }

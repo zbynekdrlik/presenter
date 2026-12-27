@@ -4,18 +4,15 @@
 
 use std::time::Duration;
 
-use axum::body::Body;
-use axum::http::{header, Request, StatusCode};
-use axum::Router;
+use axum::http::{Method, StatusCode};
 use presenter_core::bible::BibleIngestionBatch;
 use presenter_core::{BiblePassage, BibleReference, BibleTranslation};
 use serde_json::{json, Value};
-use tower::ServiceExt;
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use crate::ai::{AiSettings, AI_SETTINGS_KEY};
-use crate::router::build_router;
+use crate::router::asked::raw;
 use crate::state::AppState;
 use crate::talk_summary::speech::SpeechConfig;
 use crate::talk_summary::test_support::{fake_ytdlp_lasting, AUDIO};
@@ -43,18 +40,18 @@ fn model_answer() -> Value {
     })
 }
 
-/// An app whose summaries run (`enabled`) with the fake yt-dlp writing
+/// A server whose summaries run (`enabled`) with the fake yt-dlp writing
 /// `files`, the AI at `ai` and the KJV's Proverbs 29:18 stored.
-async fn app(
+async fn state(
     enabled: bool,
     files: &[&str],
     ai: Option<&MockServer>,
     bin: &std::path::Path,
-) -> Router {
-    build_router(app_state(enabled, files, ai, bin, Fake::default()).await)
+) -> AppState {
+    state_with(enabled, files, ai, bin, Fake::default()).await
 }
 
-/// How the fake yt-dlp answers and how many runs a day the app allows.
+/// How the fake yt-dlp answers and how many runs a day the server allows.
 #[derive(Clone)]
 struct Fake {
     sleep_s: u32,
@@ -76,7 +73,7 @@ impl Default for Fake {
     }
 }
 
-async fn app_state(
+async fn state_with(
     enabled: bool,
     files: &[&str],
     ai: Option<&MockServer>,
@@ -143,33 +140,18 @@ async fn answering_ai() -> MockServer {
     ai
 }
 
-async fn send(app: &Router, request: Request<Body>) -> (StatusCode, Value) {
-    let response = app.clone().oneshot(request).await.expect("response");
-    let status = response.status();
-    let bytes = axum::body::to_bytes(response.into_body(), 1 << 20)
-        .await
-        .expect("body");
-    (
-        status,
-        serde_json::from_slice(&bytes).unwrap_or(Value::Null),
-    )
+async fn post(state: &AppState, body: Value) -> (StatusCode, Value) {
+    raw(state, Method::POST, "/study/talk-summaries", Some(body)).await
 }
 
-fn post(body: Value) -> Request<Body> {
-    Request::post("/study/talk-summaries")
-        .header(header::CONTENT_TYPE, "application/json")
-        .body(Body::from(body.to_string()))
-        .expect("request")
-}
-
-fn get(uri: &str) -> Request<Body> {
-    Request::get(uri).body(Body::empty()).expect("request")
+async fn get(state: &AppState, uri: &str) -> (StatusCode, Value) {
+    raw(state, Method::GET, uri, None).await
 }
 
 /// Read the summary until it leaves `running` (≤ 10 s).
-async fn settled(app: &Router, id: i64) -> Value {
+async fn settled(state: &AppState, id: i64) -> Value {
     for _ in 0..200 {
-        let (status, body) = send(app, get(&format!("/study/talk-summaries/{id}"))).await;
+        let (status, body) = get(state, &format!("/study/talk-summaries/{id}")).await;
         assert_eq!(status, StatusCode::OK);
         if body["status"] != "running" {
             return body;
@@ -182,14 +164,14 @@ async fn settled(app: &Router, id: i64) -> Value {
 #[tokio::test]
 async fn off_at_this_site_says_so_and_starts_nothing() {
     let bin = tempfile::tempdir().unwrap();
-    let app = app(false, &["en.json3"], None, bin.path()).await;
-    let (status, list) = send(&app, get("/study/talk-summaries")).await;
+    let state = state(false, &["en.json3"], None, bin.path()).await;
+    let (status, list) = get(&state, "/study/talk-summaries").await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(list["enabled"], false);
-    let (status, body) = send(&app, post(json!({"url": VIDEO}))).await;
+    let (status, body) = post(&state, json!({"url": VIDEO})).await;
     assert_eq!(status, StatusCode::CONFLICT);
     assert!(body.to_string().contains("nie je zapnuté"), "{body}");
-    let (_, list) = send(&app, get("/study/talk-summaries")).await;
+    let (_, list) = get(&state, "/study/talk-summaries").await;
     assert_eq!(list["summaries"], json!([]));
 }
 
@@ -197,8 +179,8 @@ async fn off_at_this_site_says_so_and_starts_nothing() {
 async fn a_link_that_is_not_youtube_is_refused() {
     let bin = tempfile::tempdir().unwrap();
     let ai = MockServer::start().await;
-    let app = app(true, &["en.json3"], Some(&ai), bin.path()).await;
-    let (status, body) = send(&app, post(json!({"url": "https://vimeo.com/1234"}))).await;
+    let state = state(true, &["en.json3"], Some(&ai), bin.path()).await;
+    let (status, body) = post(&state, json!({"url": "https://vimeo.com/1234"})).await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
     assert!(body.to_string().contains("YouTube"), "{body}");
     assert!(ai.received_requests().await.unwrap().is_empty());
@@ -213,15 +195,15 @@ async fn a_summary_runs_to_points_with_bound_verses_and_time_links() {
         .respond_with(ResponseTemplate::new(200).set_body_json(model_answer()))
         .mount(&ai)
         .await;
-    let app = app(true, &["en.json3"], Some(&ai), bin.path()).await;
+    let state = state(true, &["en.json3"], Some(&ai), bin.path()).await;
     let url = format!("https://www.youtube.com/watch?v={VIDEO}");
-    let (status, started) = send(&app, post(json!({"url": url}))).await;
+    let (status, started) = post(&state, json!({"url": url})).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(started["status"], "running");
     assert_eq!(started["videoId"], VIDEO);
     let id = started["id"].as_i64().unwrap();
 
-    let done = settled(&app, id).await;
+    let done = settled(&state, id).await;
     assert_eq!(done["status"], "ready", "{done}");
     assert_eq!(done["title"], "A talk");
     assert_eq!(done["durationS"], 8258);
@@ -250,7 +232,7 @@ async fn a_summary_runs_to_points_with_bound_verses_and_time_links() {
     assert!(user.contains("[0:01] hello"), "{user}");
     assert!(user.contains("[1:01] Proverbs 29:18"), "{user}");
 
-    let (_, list) = send(&app, get("/study/talk-summaries")).await;
+    let (_, list) = get(&state, "/study/talk-summaries").await;
     assert_eq!(list["enabled"], true);
     assert_eq!(list["summaries"][0]["id"], id);
     assert_eq!(
@@ -268,21 +250,17 @@ async fn the_same_video_is_handed_back_unless_again() {
         .respond_with(ResponseTemplate::new(200).set_body_json(model_answer()))
         .mount(&ai)
         .await;
-    let app = app(true, &["en.json3"], Some(&ai), bin.path()).await;
-    let (_, first) = send(&app, post(json!({"url": VIDEO}))).await;
+    let state = state(true, &["en.json3"], Some(&ai), bin.path()).await;
+    let (_, first) = post(&state, json!({"url": VIDEO})).await;
     let id = first["id"].as_i64().unwrap();
-    settled(&app, id).await;
-    let (_, same) = send(
-        &app,
-        post(json!({"url": format!("https://youtu.be/{VIDEO}")})),
-    )
-    .await;
+    settled(&state, id).await;
+    let (_, same) = post(&state, json!({"url": format!("https://youtu.be/{VIDEO}")})).await;
     assert_eq!(same["id"], id, "stored one, nothing asked");
     assert_eq!(ai.received_requests().await.unwrap().len(), 1);
-    let (_, again) = send(&app, post(json!({"url": VIDEO, "again": true}))).await;
+    let (_, again) = post(&state, json!({"url": VIDEO, "again": true})).await;
     let again_id = again["id"].as_i64().unwrap();
     assert_ne!(again_id, id);
-    assert_eq!(settled(&app, again_id).await["status"], "ready");
+    assert_eq!(settled(&state, again_id).await["status"], "ready");
     assert_eq!(ai.received_requests().await.unwrap().len(), 2);
 }
 
@@ -290,16 +268,16 @@ async fn the_same_video_is_handed_back_unless_again() {
 async fn a_video_without_captions_fails_with_its_reason_and_no_model_call() {
     let bin = tempfile::tempdir().unwrap();
     let ai = MockServer::start().await;
-    let app = app(true, &[], Some(&ai), bin.path()).await;
-    let (_, started) = send(&app, post(json!({"url": VIDEO}))).await;
-    let done = settled(&app, started["id"].as_i64().unwrap()).await;
+    let state = state(true, &[], Some(&ai), bin.path()).await;
+    let (_, started) = post(&state, json!({"url": VIDEO})).await;
+    let done = settled(&state, started["id"].as_i64().unwrap()).await;
     assert_eq!(done["status"], "failed");
     assert_eq!(
         done["error"], "Video nemá anglické titulky a prepis zvuku tu nie je nastavený.",
         "no Soniox key at this site: the refusal says so"
     );
     assert!(ai.received_requests().await.unwrap().is_empty());
-    let (_, retry) = send(&app, post(json!({"url": VIDEO}))).await;
+    let (_, retry) = post(&state, json!({"url": VIDEO})).await;
     assert_ne!(
         retry["id"], started["id"],
         "a failed one is never handed back"
@@ -316,9 +294,9 @@ async fn a_model_error_fails_the_summary() {
         })))
         .mount(&ai)
         .await;
-    let app = app(true, &["en.json3"], Some(&ai), bin.path()).await;
-    let (_, started) = send(&app, post(json!({"url": VIDEO}))).await;
-    let done = settled(&app, started["id"].as_i64().unwrap()).await;
+    let state = state(true, &["en.json3"], Some(&ai), bin.path()).await;
+    let (_, started) = post(&state, json!({"url": VIDEO})).await;
+    let done = settled(&state, started["id"].as_i64().unwrap()).await;
     assert_eq!(done["status"], "failed");
     assert_eq!(
         done["error"],
@@ -335,9 +313,9 @@ async fn an_empty_ai_account_is_named_on_the_summary() {
         .respond_with(ResponseTemplate::new(402).set_body_string("more credits needed"))
         .mount(&ai)
         .await;
-    let app = app(true, &["en.json3"], Some(&ai), bin.path()).await;
-    let (_, started) = send(&app, post(json!({"url": VIDEO}))).await;
-    let done = settled(&app, started["id"].as_i64().unwrap()).await;
+    let state = state(true, &["en.json3"], Some(&ai), bin.path()).await;
+    let (_, started) = post(&state, json!({"url": VIDEO})).await;
+    let done = settled(&state, started["id"].as_i64().unwrap()).await;
     assert_eq!(done["status"], "failed");
     let said = done["error"].as_str().unwrap_or_default();
     assert!(said.contains("došiel kredit"), "{said}");
@@ -346,8 +324,8 @@ async fn an_empty_ai_account_is_named_on_the_summary() {
 #[tokio::test]
 async fn an_unknown_id_is_404() {
     let bin = tempfile::tempdir().unwrap();
-    let app = app(true, &[], None, bin.path()).await;
-    let (status, _) = send(&app, get("/study/talk-summaries/999")).await;
+    let state = state(true, &[], None, bin.path()).await;
+    let (status, _) = get(&state, "/study/talk-summaries/999").await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
 
@@ -376,16 +354,16 @@ async fn a_second_ask_while_a_video_runs_gets_that_run_even_with_again() {
         sleep_s: 1,
         ..Fake::default()
     };
-    let app = build_router(app_state(true, &["en.json3"], Some(&ai), bin.path(), fake).await);
-    let (_, first) = send(&app, post(json!({"url": VIDEO}))).await;
-    let (_, second) = send(&app, post(json!({"url": VIDEO, "again": true}))).await;
+    let state = state_with(true, &["en.json3"], Some(&ai), bin.path(), fake).await;
+    let (_, first) = post(&state, json!({"url": VIDEO})).await;
+    let (_, second) = post(&state, json!({"url": VIDEO, "again": true})).await;
     assert_eq!(
         second["id"], first["id"],
         "one paid run per video at a time"
     );
     assert_eq!(second["status"], "running");
     assert_eq!(
-        settled(&app, first["id"].as_i64().unwrap()).await["status"],
+        settled(&state, first["id"].as_i64().unwrap()).await["status"],
         "ready"
     );
     assert_eq!(ai.received_requests().await.unwrap().len(), 1);
@@ -399,17 +377,17 @@ async fn the_days_cap_refuses_one_more_paid_run() {
         daily_max: 1,
         ..Fake::default()
     };
-    let app = build_router(app_state(true, &["en.json3"], Some(&ai), bin.path(), fake).await);
-    let (status, first) = send(&app, post(json!({"url": VIDEO}))).await;
+    let state = state_with(true, &["en.json3"], Some(&ai), bin.path(), fake).await;
+    let (status, first) = post(&state, json!({"url": VIDEO})).await;
     assert_eq!(status, StatusCode::OK);
-    settled(&app, first["id"].as_i64().unwrap()).await;
+    settled(&state, first["id"].as_i64().unwrap()).await;
     // The stored one is still handed back past the cap: it costs nothing.
-    let (status, same) = send(&app, post(json!({"url": VIDEO}))).await;
+    let (status, same) = post(&state, json!({"url": VIDEO})).await;
     assert_eq!(
         (status, same["id"].clone()),
         (StatusCode::OK, first["id"].clone())
     );
-    let (status, body) = send(&app, post(json!({"url": "dQw4w9WgXcQ"}))).await;
+    let (status, body) = post(&state, json!({"url": "dQw4w9WgXcQ"})).await;
     assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
     assert!(body.to_string().contains("denný limit"), "{body}");
     assert_eq!(ai.received_requests().await.unwrap().len(), 1);
@@ -419,23 +397,22 @@ async fn the_days_cap_refuses_one_more_paid_run() {
 async fn a_running_row_no_job_holds_reads_as_failed_and_can_be_made_again() {
     let bin = tempfile::tempdir().unwrap();
     let ai = answering_ai().await;
-    let state = app_state(true, &["en.json3"], Some(&ai), bin.path(), Fake::default()).await;
+    let state = state_with(true, &["en.json3"], Some(&ai), bin.path(), Fake::default()).await;
     // A row left `running` (its end could not be stored): no job holds it.
     let orphan = state
         .repository()
         .create_talk_summary("u", VIDEO, None)
         .await
         .unwrap();
-    let app = build_router(state);
-    let (_, read) = send(&app, get(&format!("/study/talk-summaries/{}", orphan.id))).await;
+    let (_, read) = get(&state, &format!("/study/talk-summaries/{}", orphan.id)).await;
     assert_eq!(read["status"], "failed");
     assert_eq!(read["error"], crate::talk_summary::ORPHANED);
-    let (_, list) = send(&app, get("/study/talk-summaries")).await;
+    let (_, list) = get(&state, "/study/talk-summaries").await;
     assert_eq!(list["summaries"][0]["status"], "failed");
-    let (_, made) = send(&app, post(json!({"url": VIDEO}))).await;
+    let (_, made) = post(&state, json!({"url": VIDEO})).await;
     assert_ne!(made["id"], orphan.id, "a new run, not the orphan");
     assert_eq!(
-        settled(&app, made["id"].as_i64().unwrap()).await["status"],
+        settled(&state, made["id"].as_i64().unwrap()).await["status"],
         "ready"
     );
 }
@@ -489,9 +466,9 @@ async fn a_video_without_captions_is_summarised_from_its_audio() {
         stt_url: Some(soniox.uri()),
         ..Fake::default()
     };
-    let app = build_router(app_state(true, &[], Some(&ai), bin.path(), fake).await);
-    let (_, started) = send(&app, post(json!({"url": VIDEO}))).await;
-    let done = settled(&app, started["id"].as_i64().unwrap()).await;
+    let state = state_with(true, &[], Some(&ai), bin.path(), fake).await;
+    let (_, started) = post(&state, json!({"url": VIDEO})).await;
+    let done = settled(&state, started["id"].as_i64().unwrap()).await;
     assert_eq!(done["status"], "ready", "{done}");
     assert_eq!(done["body"]["source"], "audio");
     assert_eq!(done["title"], "A talk");
@@ -535,9 +512,9 @@ async fn a_failed_transcription_fails_the_summary_with_its_reason_and_no_model_c
         stt_url: Some(soniox.uri()),
         ..Fake::default()
     };
-    let app = build_router(app_state(true, &[], Some(&ai), bin.path(), fake).await);
-    let (_, started) = send(&app, post(json!({"url": "dQw4w9WgXcQ"}))).await;
-    let done = settled(&app, started["id"].as_i64().unwrap()).await;
+    let state = state_with(true, &[], Some(&ai), bin.path(), fake).await;
+    let (_, started) = post(&state, json!({"url": "dQw4w9WgXcQ"})).await;
+    let done = settled(&state, started["id"].as_i64().unwrap()).await;
     assert_eq!(done["status"], "failed");
     assert_eq!(done["error"], "Prepis zvuku zlyhal: Audio decoding failed.");
     assert!(ai.received_requests().await.unwrap().is_empty());
@@ -552,9 +529,9 @@ async fn a_video_with_captions_never_reaches_soniox() {
         stt_url: Some(soniox.uri()),
         ..Fake::default()
     };
-    let app = build_router(app_state(true, &["en.json3"], Some(&ai), bin.path(), fake).await);
-    let (_, started) = send(&app, post(json!({"url": VIDEO}))).await;
-    let done = settled(&app, started["id"].as_i64().unwrap()).await;
+    let state = state_with(true, &["en.json3"], Some(&ai), bin.path(), fake).await;
+    let (_, started) = post(&state, json!({"url": VIDEO})).await;
+    let done = settled(&state, started["id"].as_i64().unwrap()).await;
     assert_eq!(done["status"], "ready");
     assert_eq!(done["body"]["source"], "captions");
     assert!(soniox.received_requests().await.unwrap().is_empty());
@@ -576,9 +553,9 @@ async fn a_caption_less_talk_over_300_minutes_is_refused_before_any_download() {
             duration_s,
             ..Fake::default()
         };
-        let app = build_router(app_state(true, &[], Some(&ai), bin.path(), fake).await);
-        let (_, started) = send(&app, post(json!({"url": video}))).await;
-        let done = settled(&app, started["id"].as_i64().unwrap()).await;
+        let state = state_with(true, &[], Some(&ai), bin.path(), fake).await;
+        let (_, started) = post(&state, json!({"url": video})).await;
+        let done = settled(&state, started["id"].as_i64().unwrap()).await;
         let soniox_calls = soniox.received_requests().await.unwrap().len();
         let ai_calls = ai.received_requests().await.unwrap().len();
         if refused {

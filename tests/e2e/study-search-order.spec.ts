@@ -192,13 +192,14 @@ for (const [name, profile, touch] of [
       url.searchParams.get("translation") === "eng-kjv" &&
       url.searchParams.get("book_code") === "HEB" &&
       url.searchParams.get("chapter") === "11";
-    await page.route(kjvChapter, (route) =>
-      route.fulfill({
+    await page.route(kjvChapter, async (route) => {
+      const chapter = await (await route.fetch()).json();
+      await route.fulfill({
         status: 200,
         contentType: "application/json",
-        body: JSON.stringify({ book: "Hebrews", verses: [] }),
-      }),
-    );
+        body: JSON.stringify({ ...chapter, verses: [] }),
+      });
+    });
     const row = page.locator('[data-role="search-hit-row"]').filter({ hasText: "Hebrejom 11:1" }).first();
     const hit = row.locator('[data-role="search-hit"]');
     const text = row.locator('[data-role="search-hit-text"]');

@@ -5,15 +5,15 @@
 //! through the full router against a mock AI backend.
 
 use crate::ai::{AiSettings, AI_SETTINGS_KEY};
-use crate::router::build_router;
+use crate::router::asked::raw;
 use crate::state::AppState;
-use axum::body::Body;
-use axum::http::{Method, Request, StatusCode};
+use axum::http::{Method, StatusCode};
 use std::time::Duration;
-use tower::ServiceExt;
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
+const CHAT: &str = "/ai/chat";
+const CLEAR: &str = "/ai/clear";
 const ID_A: &str = "browser-a-0001";
 const ID_B: &str = "browser-b-0002";
 
@@ -51,47 +51,14 @@ async fn state_with_backend(reply: &str, delay: Duration) -> (AppState, MockServ
     (state, mock_server)
 }
 
-/// POST `/ai/chat` with `body` and drain the SSE answer (the turn has
-/// finished when this returns). Returns the status.
-async fn post_chat(state: &AppState, body: serde_json::Value) -> StatusCode {
-    let response = build_router(state.clone())
-        .oneshot(
-            Request::builder()
-                .method(Method::POST)
-                .uri("/ai/chat")
-                .header(axum::http::header::CONTENT_TYPE, "application/json")
-                .body(Body::from(body.to_string()))
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-    let status = response.status();
-    let _ = axum::body::to_bytes(response.into_body(), usize::MAX)
-        .await
-        .unwrap();
-    status
-}
-
 /// GET `/ai/conversation` for `query` (e.g. `?conversationId=x`): the status
 /// and the user messages' texts.
 async fn user_messages(state: &AppState, query: &str) -> (StatusCode, Vec<String>) {
-    let response = build_router(state.clone())
-        .oneshot(
-            Request::builder()
-                .method(Method::GET)
-                .uri(format!("/ai/conversation{query}"))
-                .body(Body::empty())
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-    let status = response.status();
-    let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
-        .await
-        .unwrap();
-    let texts = serde_json::from_slice::<serde_json::Value>(&bytes)
-        .ok()
-        .and_then(|v| v.get("messages").cloned())
+    let uri = format!("/ai/conversation{query}");
+    let (status, conversation) = raw(state, Method::GET, &uri, None).await;
+    let texts = conversation
+        .get("messages")
+        .cloned()
         .and_then(|m| m.as_array().cloned())
         .unwrap_or_default()
         .into_iter()
@@ -101,35 +68,14 @@ async fn user_messages(state: &AppState, query: &str) -> (StatusCode, Vec<String
     (status, texts)
 }
 
-async fn post_clear(state: &AppState, body: serde_json::Value) -> StatusCode {
-    build_router(state.clone())
-        .oneshot(
-            Request::builder()
-                .method(Method::POST)
-                .uri("/ai/clear")
-                .header(axum::http::header::CONTENT_TYPE, "application/json")
-                .body(Body::from(body.to_string()))
-                .unwrap(),
-        )
-        .await
-        .unwrap()
-        .status()
-}
-
 #[tokio::test]
 async fn two_conversation_ids_never_see_each_others_turns() {
     let (state, _mock) = state_with_backend("hotovo", Duration::ZERO).await;
 
-    let a = post_chat(
-        &state,
-        serde_json::json!({"message": "sermon verses", "conversationId": ID_A}),
-    )
-    .await;
-    let b = post_chat(
-        &state,
-        serde_json::json!({"message": "offering verses", "conversationId": ID_B}),
-    )
-    .await;
+    let a = serde_json::json!({"message": "sermon verses", "conversationId": ID_A});
+    let (a, _) = raw(&state, Method::POST, CHAT, Some(a)).await;
+    let b = serde_json::json!({"message": "offering verses", "conversationId": ID_B});
+    let (b, _) = raw(&state, Method::POST, CHAT, Some(b)).await;
     assert_eq!((a, b), (StatusCode::OK, StatusCode::OK));
 
     let (status_a, seen_a) = user_messages(&state, &format!("?conversationId={ID_A}")).await;
@@ -142,21 +88,14 @@ async fn two_conversation_ids_never_see_each_others_turns() {
 #[tokio::test]
 async fn clearing_one_conversation_keeps_the_other() {
     let (state, _mock) = state_with_backend("hotovo", Duration::ZERO).await;
-    post_chat(
-        &state,
-        serde_json::json!({"message": "one", "conversationId": ID_A}),
-    )
-    .await;
-    post_chat(
-        &state,
-        serde_json::json!({"message": "two", "conversationId": ID_B}),
-    )
-    .await;
+    let one = serde_json::json!({"message": "one", "conversationId": ID_A});
+    raw(&state, Method::POST, CHAT, Some(one)).await;
+    let two = serde_json::json!({"message": "two", "conversationId": ID_B});
+    raw(&state, Method::POST, CHAT, Some(two)).await;
 
-    assert_eq!(
-        post_clear(&state, serde_json::json!({"conversationId": ID_A})).await,
-        StatusCode::NO_CONTENT
-    );
+    let cleared = serde_json::json!({"conversationId": ID_A});
+    let (status, _) = raw(&state, Method::POST, CLEAR, Some(cleared)).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
 
     let (_, seen_a) = user_messages(&state, &format!("?conversationId={ID_A}")).await;
     let (_, seen_b) = user_messages(&state, &format!("?conversationId={ID_B}")).await;
@@ -173,15 +112,11 @@ async fn clearing_one_conversation_keeps_the_other() {
 #[tokio::test]
 async fn concurrent_turns_of_one_conversation_both_keep_their_messages() {
     let (state, _mock) = state_with_backend("hotovo", Duration::from_millis(300)).await;
-    let first = post_chat(
-        &state,
-        serde_json::json!({"message": "first", "conversationId": ID_A}),
-    );
-    let second = post_chat(
-        &state,
-        serde_json::json!({"message": "second", "conversationId": ID_A}),
-    );
-    let (s1, s2) = tokio::join!(first, second);
+    let first = serde_json::json!({"message": "first", "conversationId": ID_A});
+    let first = raw(&state, Method::POST, CHAT, Some(first));
+    let second = serde_json::json!({"message": "second", "conversationId": ID_A});
+    let second = raw(&state, Method::POST, CHAT, Some(second));
+    let ((s1, _), (s2, _)) = tokio::join!(first, second);
     assert_eq!((s1, s2), (StatusCode::OK, StatusCode::OK));
 
     let (_, mut seen) = user_messages(&state, &format!("?conversationId={ID_A}")).await;
@@ -190,37 +125,21 @@ async fn concurrent_turns_of_one_conversation_both_keep_their_messages() {
 }
 
 #[tokio::test]
-async fn a_request_without_a_valid_conversation_id_is_refused_with_422() {
+async fn a_request_without_a_valid_conversation_id_is_refused() {
     let (state, mock) = state_with_backend("hotovo", Duration::ZERO).await;
 
-    assert_eq!(
-        post_chat(&state, serde_json::json!({"message": "no id"})).await,
-        StatusCode::UNPROCESSABLE_ENTITY
-    );
-    assert_eq!(
-        post_chat(
-            &state,
-            serde_json::json!({"message": "bad id", "conversationId": "x"})
-        )
-        .await,
-        StatusCode::UNPROCESSABLE_ENTITY
-    );
-    assert_eq!(
-        post_chat(
-            &state,
-            serde_json::json!({"message": "bad id", "conversationId": "has space 123"})
-        )
-        .await,
-        StatusCode::UNPROCESSABLE_ENTITY
-    );
-    assert_eq!(
-        user_messages(&state, "").await.0,
-        StatusCode::UNPROCESSABLE_ENTITY
-    );
-    assert_eq!(
-        post_clear(&state, serde_json::json!({})).await,
-        StatusCode::UNPROCESSABLE_ENTITY
-    );
+    for wrong in [
+        serde_json::json!({"message": "no id"}),
+        serde_json::json!({"message": "bad id", "conversationId": "x"}),
+        serde_json::json!({"message": "bad id", "conversationId": "has space 123"}),
+    ] {
+        let (status, _) = raw(&state, Method::POST, CHAT, Some(wrong.clone())).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{wrong}");
+    }
+    assert_eq!(user_messages(&state, "").await.0, StatusCode::BAD_REQUEST);
+    let nothing = serde_json::json!({});
+    let (status, _) = raw(&state, Method::POST, CLEAR, Some(nothing)).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
     assert!(
         mock.received_requests().await.unwrap().is_empty(),
         "a refused chat never reaches the AI backend"
@@ -243,21 +162,17 @@ async fn a_clear_during_a_running_turn_stays_cleared() {
     let chat = tokio::spawn({
         let state = state.clone();
         async move {
-            post_chat(
-                &state,
-                serde_json::json!({"message": "slow one", "conversationId": ID_A}),
-            )
-            .await
+            let slow = serde_json::json!({"message": "slow one", "conversationId": ID_A});
+            raw(&state, Method::POST, CHAT, Some(slow)).await.0
         }
     });
     // The turn is running once its call reached the backend.
     while mock.received_requests().await.unwrap().is_empty() {
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
-    assert_eq!(
-        post_clear(&state, serde_json::json!({"conversationId": ID_A})).await,
-        StatusCode::NO_CONTENT
-    );
+    let cleared = serde_json::json!({"conversationId": ID_A});
+    let (status, _) = raw(&state, Method::POST, CLEAR, Some(cleared)).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
     assert_eq!(chat.await.unwrap(), StatusCode::OK);
 
     let (_, seen) = user_messages(&state, &format!("?conversationId={ID_A}")).await;
@@ -271,16 +186,6 @@ async fn a_clear_during_a_running_turn_stays_cleared() {
 #[tokio::test]
 async fn a_clear_without_a_body_is_422() {
     let (state, _mock) = state_with_backend("hotovo", Duration::ZERO).await;
-    let status = build_router(state.clone())
-        .oneshot(
-            Request::builder()
-                .method(Method::POST)
-                .uri("/ai/clear")
-                .body(Body::empty())
-                .unwrap(),
-        )
-        .await
-        .unwrap()
-        .status();
+    let (status, _) = raw(&state, Method::POST, CLEAR, None).await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
 }

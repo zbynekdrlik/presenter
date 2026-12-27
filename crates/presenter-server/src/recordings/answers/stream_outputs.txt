@@ -1,0 +1,171 @@
+== GET /stream/api/outputs
+< 200
+[
+  {
+    "activeSceneId": null,
+    "configRevision": 3,
+    "defaultTransitionMs": 400,
+    "id": 1,
+    "name": "Stream",
+    "slug": "stream"
+  },
+  {
+    "activeSceneId": 1,
+    "configRevision": 0,
+    "defaultTransitionMs": 400,
+    "id": 2,
+    "name": "Timer overlay",
+    "slug": "timer"
+  }
+]
+
+== POST /stream/api/outputs
+{"name":"Hall","slug":"hall"}
+< 200
+{
+  "activeSceneId": null,
+  "configRevision": 0,
+  "defaultTransitionMs": 400,
+  "id": 3,
+  "name": "Hall",
+  "slug": "hall"
+}
+
+== POST /stream/api/outputs
+{"name":"Hall again","slug":"hall"}
+< 409
+{"message":"stream output slug already exists"}
+
+== POST /stream/api/outputs
+{"name":"A kept word","slug":"api"}
+< 422
+{"message":"reserved slug \"api\": not allowed"}
+
+== POST /stream/api/outputs
+{"name":"Hall","slug":"Wrong slug"}
+< 422
+{"message":"invalid slug \"Wrong slug\": must match ^[a-z0-9-]{1,64}$"}
+
+== POST /stream/api/outputs
+{"name":" ","slug":"nameless"}
+< 422
+{"message":"output name must be 1..=100 characters"}
+
+== POST /stream/api/outputs
+{"slug":"hall"}
+< 422
+{
+  "message": "Failed to deserialize the JSON body into the target type: missing field `name` at line 1 column 15"
+}
+
+== PATCH /stream/api/outputs/hall
+{"name":"The hall"}
+< 200
+{
+  "activeSceneId": null,
+  "configRevision": 1,
+  "defaultTransitionMs": 400,
+  "id": 3,
+  "name": "The hall",
+  "slug": "hall"
+}
+
+== PATCH /stream/api/outputs/hall
+{"defaultTransitionMs":300}
+< 200
+{
+  "activeSceneId": null,
+  "configRevision": 2,
+  "defaultTransitionMs": 300,
+  "id": 3,
+  "name": "The hall",
+  "slug": "hall"
+}
+
+== PATCH /stream/api/outputs/hall
+{"baseTransitionMs":0,"overlayTransitionMs":700}
+< 200
+{
+  "activeSceneId": null,
+  "baseTransitionMs": 0,
+  "configRevision": 3,
+  "defaultTransitionMs": 300,
+  "id": 3,
+  "name": "The hall",
+  "overlayTransitionMs": 700,
+  "slug": "hall"
+}
+
+== PATCH /stream/api/outputs/hall
+{"baseTransitionMs":null}
+< 200
+{
+  "activeSceneId": null,
+  "configRevision": 4,
+  "defaultTransitionMs": 300,
+  "id": 3,
+  "name": "The hall",
+  "overlayTransitionMs": 700,
+  "slug": "hall"
+}
+
+== PATCH /stream/api/outputs/hall
+{"defaultTransitionMs":99999999}
+< 422
+{"message":"transition 99999999ms out of range (expected <=10000)"}
+
+== PATCH /stream/api/outputs/hall
+{}
+< 400
+{"message":"patch requires name, defaultTransitionMs, baseTransitionMs, or overlayTransitionMs"}
+
+== PATCH /stream/api/outputs/nothing
+{"name":"x"}
+< 404
+{"message":"stream output not found"}
+
+== GET /stream/api/outputs/hall/def
+< 200
+{
+  "activeSceneId": null,
+  "configRevision": 4,
+  "defaultTransitionMs": 300,
+  "id": 3,
+  "name": "The hall",
+  "overlayTransitionMs": 700,
+  "presetId": 1,
+  "scenes": [],
+  "slug": "hall"
+}
+
+== GET /stream/api/outputs/stream/def
+< 200
+{
+  "activeSceneId": null,
+  "configRevision": 3,
+  "defaultTransitionMs": 400,
+  "id": 1,
+  "name": "Stream",
+  "presetId": 1,
+  "scenes": [
+    {"elements":[],"id":2,"isActive":false,"kind":"base","name":"Lyrics","position":0},
+    {"elements":[],"id":3,"isActive":false,"kind":"base","name":"Welcome","position":1},
+    {"elements":[],"id":4,"isActive":false,"kind":"overlay","name":"Verse","position":0}
+  ],
+  "slug": "stream"
+}
+
+== GET /stream/api/outputs/stream/def?preset=99999
+< 404
+{"message":"stream preset not found"}
+
+== GET /stream/api/outputs/nothing/def
+< 404
+{"message":"stream output not found"}
+
+== DELETE /stream/api/outputs/hall
+< 204
+
+== DELETE /stream/api/outputs/hall
+< 404
+{"message":"stream output not found"}

@@ -215,7 +215,9 @@ test("phone: a song found by the search shows its slides, and the list that come
     await expect(slide(page, 7, 0)).toBeInViewport({ ratio: 1 });
     await expect(song(page, SONGS)).toBeAttached();
     await expect(slide(page, 7, 0)).toBeInViewport({ ratio: 1 });
-    await page.unrouteAll({ behavior: "wait" });
+    // The page may be asking twice (at the start and when the live connection
+    // comes): Playwright then lets the second one through itself.
+    await page.unrouteAll({ behavior: "ignoreErrors" });
     expect(errors).toEqual([]);
   } finally {
     await context.close();

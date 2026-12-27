@@ -14,7 +14,7 @@
 
 use leptos::prelude::*;
 
-use super::output_paths::{read_stored, write_stored};
+use super::output_select::{read_stored, write_stored};
 use super::StreamEditorCtx;
 use crate::utils::dom_attr::bool_attr;
 

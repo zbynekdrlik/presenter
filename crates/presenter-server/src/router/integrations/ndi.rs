@@ -1,8 +1,10 @@
-use axum::http::StatusCode;
 use axum::{extract::State, Json};
-use serde::{Deserialize, Serialize};
+use presenter_api::pages::{Pipeline, PipelineState};
+use presenter_api::picture::{Clock, Picture, ReadClock, ReportConnection, ReportPicture};
+use serde::Serialize;
 use tracing::instrument;
 
+use super::super::contract::Call;
 use super::super::AppError;
 use crate::state::AppState;
 
@@ -33,14 +35,6 @@ pub(crate) async fn ndi_status(State(state): State<AppState>) -> Json<serde_json
     Json(serde_json::json!({ "available": state.ndi_manager().is_some() }))
 }
 
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct NdiTimeDto {
-    /// The server's GStreamer PIPELINE-CLOCK time, in milliseconds — NOT
-    /// `SystemTime::now()` wall-clock. See the `ndi_time` doc below.
-    server_time_ms: f64,
-}
-
 /// `GET /ndi/time` (#510, T3 of the NDI true-latency rework) — returns the
 /// server's GStreamer **pipeline-clock** time, the EXACT clock domain the
 /// RTCP Sender Reports encode (`rtpbin ntp-time-source=clock-time`, set in
@@ -58,10 +52,10 @@ pub(crate) struct NdiTimeDto {
 /// `gstreamer::init()` has run once (idempotent, lazily triggered here on the
 /// first call if no NDI pipeline has started yet).
 #[instrument(skip_all)]
-pub(crate) async fn ndi_time() -> Result<Json<NdiTimeDto>, AppError> {
+pub(crate) async fn ndi_time(_: Call<ReadClock>) -> Result<Clock, AppError> {
     let server_time_ms = presenter_ndi::pipeline_clock_now_ms()
         .map_err(|e| AppError::service_unavailable(format!("pipeline clock unavailable: {e}")))?;
-    Ok(Json(NdiTimeDto { server_time_ms }))
+    Ok(Clock { server_time_ms })
 }
 
 /// `GET /ndi/ice-servers` (#502) — returns the browser-ready WebRTC ICE
@@ -109,109 +103,9 @@ pub(crate) async fn ndi_snapshot(
     Ok(Json(body))
 }
 
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct NdiClientStatsBeacon {
-    pub source_id: String,
-    /// Persistent random per-display id (localStorage `ndiDisplayId`) — the
-    /// attribution key that makes per-TV health traceable across sessions.
-    pub display_id: Option<String>,
-    /// Negotiated video codec mimeType from getStats ("video/H264" for every
-    /// consumer — there is a single shared 720p H264 stream).
-    pub codec: Option<String>,
-    /// Stream profile the display requested ("default"/"compat"). The server
-    /// always serves the single shared 720p H264 stream regardless of this
-    /// value (see `StreamProfile::from_query`); it is logged only to record
-    /// which mode a display's WASM watchdog was in when it reported health.
-    pub profile: Option<String>,
-    /// Physical screen size as "WxH" — tells TV models apart in the logs.
-    pub screen: Option<String>,
-    pub frames_decoded: Option<f64>,
-    pub fps: Option<f64>,
-    pub jitter_buffer_ms: Option<f64>,
-    pub freeze_count: Option<f64>,
-    pub frames_dropped: Option<f64>,
-    // DIAG (temporary): raw cumulative inbound-rtp counters to locate the
-    // synchronized ~20s hitch mechanism — deltas reveal delivery (RTP arriving?)
-    // vs decode vs jitter-buffer-readjust.
-    pub packets_received: Option<f64>,
-    pub packets_lost: Option<f64>,
-    pub frames_received: Option<f64>,
-    pub jitter_buffer_delay: Option<f64>,
-    pub jitter_buffer_emitted: Option<f64>,
-    pub jitter_buffer_target_delay: Option<f64>,
-    pub frames_rendered: Option<f64>,
-    pub pause_count: Option<f64>,
-    pub total_pauses_duration: Option<f64>,
-    pub total_freezes_duration: Option<f64>,
-    pub key_frames_decoded: Option<f64>,
-    /// Largest inter-present gap (ms) the display observed this beacon
-    /// interval — the RENDER-side metric the decode-side fields above are
-    /// blind to. A frame can decode on time yet be PRESENTED late (WebView
-    /// compositor / main-thread hitch); this captures the user-visible
-    /// "lag every ~20s" that `framesDecoded`/`fps` cannot. A high value here
-    /// with healthy `fps` means the stall is presentation-side, not decode.
-    pub max_present_gap_ms: Option<f64>,
-    /// Count of inter-present gaps > 100ms this beacon interval (perceptible
-    /// hitches). 0 = smooth presentation; rising = repeated render-side stalls.
-    pub present_gaps_over100: Option<f64>,
-    /// Render-side fps for this interval (frames PRESENTED / interval-seconds,
-    /// from the rVFC callback rate) — distinct from `fps` (decode-side
-    /// getStats). presentedFps below decode fps points at the compositor.
-    pub presented_fps: Option<f64>,
-    /// Legacy beacon flag from the retired plain-JS "lite" stage experiment
-    /// (#379). The standard WASM stage never sets it, so it is always absent
-    /// (`None`); retained for backward-compatible beacon parsing.
-    pub lite: Option<bool>,
-    /// (#509 T0 probe) `estimatedPlayoutTimestamp` from the SAME inbound-rtp
-    /// getStats snapshot — the field T4's true server→display metric would read.
-    /// `null` = the WebView doesn't expose it (metric permanently n/a there);
-    /// `0.0` = present but pre-first-SR (must not be read as a real timestamp).
-    /// Logged raw every beacon so advancement across consecutive beacons is
-    /// readable server-side; also classified via `classify_playout`.
-    pub estimated_playout_timestamp: Option<f64>,
-    /// (#509 T0 probe) The inbound-rtp stat's OWN Unix-epoch `.timestamp` (ms)
-    /// from the same snapshot — the epoch reference `estimatedPlayoutTimestamp`
-    /// is checked against to prove it shares the Unix-epoch domain.
-    pub report_timestamp: Option<f64>,
-    /// (#509 T0 probe) Full browser `navigator.userAgent` — records the exact
-    /// WebView/Chrome version per real stage TV (SD1, Hyundai), which decides
-    /// whether the playout field is available on the devices that matter.
-    pub user_agent: Option<String>,
-    /// (#514) The smoothed TRUE server→display latency (ms) this display is
-    /// currently SHOWING (#512: render residual + network RTT/2). `null` = the
-    /// readout is `n/a` (no fresh /ndi/time offset) — honest, never a residual.
-    pub video_latency_ms: Option<f64>,
-    /// (#514) The display's current browser→server-pipeline-clock offset (ms)
-    /// from the /ndi/time handshake (#510) — lets the server correlate
-    /// timestamps across devices in ONE clock domain.
-    pub clock_offset_ms: Option<f64>,
-    /// (#514) The min round-trip time (ms) behind that offset — the network
-    /// half of the displayed latency (one-way ≈ RTT/2) and its quality bound.
-    pub clock_rtt_ms: Option<f64>,
-    /// (#525 step 1 probe) `decoderImplementation` from the SAME inbound-rtp
-    /// getStats snapshot — the exact decoder backend the browser picked
-    /// ("ffmpeg" software, or a hardware backend name like "MediaCodec" on
-    /// Android). `None` when the WebView doesn't expose the field at all.
-    /// This is the field that answers "is this display's ~90ms decode+present
-    /// residual a software-decode cost, or something else?" before any
-    /// playback change is made.
-    pub decoder_implementation: Option<String>,
-    /// (#525 step 1 probe) `powerEfficientDecoder` from the same snapshot —
-    /// true when the browser reports the decode path as power-efficient
-    /// (typically hardware-accelerated). `None` when unsupported by the
-    /// WebView.
-    pub power_efficient_decoder: Option<bool>,
-    /// (#1021, interim) Set ONLY on the one report a display sends when it
-    /// restarts a half-rate WHEP session (receives ~30 fps, decodes ~15,
-    /// drops the rest): why, with the rates and the reconnect count. Logged
-    /// as its own WARN line instead of the ordinary INFO beacon.
-    pub reconnect_reason: Option<String>,
-}
-
 /// #1021: ONE WARN line per half-rate WHEP session a display restarted, so the
 /// journal shows every such reconnect (`grep 'half-rate WHEP'`).
-fn log_half_rate_reconnect(beacon: &NdiClientStatsBeacon, reason: &str) {
+fn log_half_rate_reconnect(beacon: &Picture, reason: &str) {
     tracing::warn!(
         display_id = beacon.display_id.as_deref(),
         source_id = %beacon.source_id,
@@ -295,10 +189,14 @@ pub(crate) fn classify_playout(
 /// journald keeps the history, so "the stage was laggy at 19:40" is
 /// answerable from data (fps, jitter buffer, freezes per display).
 #[instrument(skip_all)]
-pub(crate) async fn ndi_client_stats(Json(beacon): Json<NdiClientStatsBeacon>) -> StatusCode {
+pub(crate) async fn ndi_client_stats(call: Call<ReportPicture>) -> Result<(), AppError> {
+    log_picture(&call.ask);
+    Ok(())
+}
+
+fn log_picture(beacon: &Picture) {
     if let Some(reason) = beacon.reconnect_reason.as_deref() {
-        log_half_rate_reconnect(&beacon, reason);
-        return StatusCode::NO_CONTENT;
+        return log_half_rate_reconnect(beacon, reason);
     }
     let playout_class =
         classify_playout(beacon.estimated_playout_timestamp, beacon.report_timestamp).as_str();
@@ -316,18 +214,7 @@ pub(crate) async fn ndi_client_stats(Json(beacon): Json<NdiClientStatsBeacon>) -
         max_present_gap_ms = beacon.max_present_gap_ms,
         present_gaps_over100 = beacon.present_gaps_over100,
         presented_fps = beacon.presented_fps,
-        packets_received = beacon.packets_received,
-        packets_lost = beacon.packets_lost,
         frames_received = beacon.frames_received,
-        jitter_buffer_delay = beacon.jitter_buffer_delay,
-        jitter_buffer_emitted = beacon.jitter_buffer_emitted,
-        jitter_buffer_target_delay = beacon.jitter_buffer_target_delay,
-        frames_rendered = beacon.frames_rendered,
-        pause_count = beacon.pause_count,
-        total_pauses_duration = beacon.total_pauses_duration,
-        total_freezes_duration = beacon.total_freezes_duration,
-        key_frames_decoded = beacon.key_frames_decoded,
-        lite = beacon.lite,
         estimated_playout_timestamp = beacon.estimated_playout_timestamp,
         report_timestamp = beacon.report_timestamp,
         playout_class,
@@ -339,23 +226,6 @@ pub(crate) async fn ndi_client_stats(Json(beacon): Json<NdiClientStatsBeacon>) -
         user_agent = beacon.user_agent.as_deref(),
         "NDI stage-display client stats beacon"
     );
-    StatusCode::NO_CONTENT
-}
-
-/// Compact per-session client frame-stats report (#768 D6) POSTed by the stage
-/// every ~5s to `POST /ndi/sessions/{session_id}/client-stats`. Distinct from
-/// the rich `/ndi/client-stats` beacon above: that one is a `display_id`-keyed
-/// LOG beacon, this one is keyed by the WHEP `session_id` and is STORED on the
-/// session so it surfaces in `GET /ndi/snapshot/{id}` — making stage-side
-/// stutter visible server-side without physical presence.
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct NdiClientStatsReport {
-    pub presented_fps: f64,
-    pub max_present_gap_ms: f64,
-    pub jitter_buffer_ms: Option<f64>,
-    pub frames_decoded: f64,
-    pub frames_live: bool,
 }
 
 /// `POST /ndi/sessions/:session_id/client-stats` — store the latest client
@@ -364,12 +234,12 @@ pub(crate) struct NdiClientStatsReport {
 /// 204 — stored. 404 — no active pipeline has this session (unknown/expired);
 /// the stage reporter stops for good on it. 503 — NDI SDK not available on
 /// this host, or the manager was busy (the reporter retries next tick).
-#[instrument(skip_all, fields(session_id = %session_id))]
+#[instrument(skip_all, fields(session_id = %call.at))]
 pub(crate) async fn ndi_session_client_stats(
-    axum::extract::Path(session_id): axum::extract::Path<String>,
     State(state): State<AppState>,
-    Json(report): Json<NdiClientStatsReport>,
-) -> Result<StatusCode, AppError> {
+    call: Call<ReportConnection>,
+) -> Result<(), AppError> {
+    let report = call.ask;
     let manager = state
         .ndi_manager()
         .ok_or_else(|| AppError::service_unavailable("NDI SDK not available"))?;
@@ -381,10 +251,8 @@ pub(crate) async fn ndi_session_client_stats(
         frames_live: report.frames_live,
         received_at: std::time::Instant::now(),
     };
-    match manager.record_client_stats(&session_id, sample).await {
-        Ok(()) => Ok(StatusCode::NO_CONTENT),
-        Err(err) => Err(client_stats_error(err)),
-    }
+    let kept = manager.record_client_stats(&call.at, sample).await;
+    kept.map_err(client_stats_error)
 }
 
 /// Render one NDI pipeline snapshot as a JSON object for the `/healthz`
@@ -399,16 +267,16 @@ fn render_ndi_pipeline_entry(
     source_id: &str,
     pipeline_state: &presenter_ndi::pipeline::PipelineState,
 ) -> serde_json::Value {
-    use presenter_ndi::pipeline::PipelineState;
-    let (state_label, last_error) = match pipeline_state {
-        PipelineState::Starting => ("starting", None),
-        PipelineState::Streaming => ("streaming", None),
-        PipelineState::Stopped => ("stopped", None),
-        PipelineState::Errored(detail) => ("errored", Some(detail.as_str())),
+    use presenter_ndi::pipeline::PipelineState as Now;
+    let (state, last_error) = match pipeline_state {
+        Now::Starting => (PipelineState::Starting, None),
+        Now::Streaming => (PipelineState::Streaming, None),
+        Now::Stopped => (PipelineState::Stopped, None),
+        Now::Errored(detail) => (PipelineState::Errored, Some(detail.as_str())),
     };
-    let mut entry = serde_json::json!({
-        "source_id": source_id,
-        "state": state_label,
+    let mut entry = serde_json::json!(Pipeline {
+        source_id: source_id.to_string(),
+        state,
     });
     if let Some(err) = last_error {
         entry["last_error"] = serde_json::Value::String(err.to_string());
@@ -478,8 +346,30 @@ fn client_stats_error(err: presenter_ndi::manager::NdiSessionError) -> AppError 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use axum::http::StatusCode;
+    use crate::router::asked::raw;
+    use axum::http::{Method, StatusCode};
     use axum::response::IntoResponse;
+
+    #[tokio::test]
+    async fn the_report_of_a_television_is_taken() {
+        let state = AppState::in_memory().await.unwrap();
+        // `lite` is of an old page and not of the contract.
+        let report = serde_json::json!({
+            "sourceId": "test-src",
+            "displayId": "a1b2c3d4e5f60718",
+            "codec": "video/H264",
+            "profile": "compat",
+            "screen": "1280x720",
+            "framesDecoded": 100,
+            "fps": 30.0,
+            "jitterBufferMs": 12.5,
+            "freezeCount": 0,
+            "framesDropped": 1,
+            "lite": true
+        });
+        let (status, _) = raw(&state, Method::POST, "/ndi/client-stats", Some(report)).await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+    }
 
     /// Schema regression for #333 item 7 (deep-review 🟡 #3): the snapshot
     /// renderer must produce stable JSON for every PipelineState variant and
@@ -660,10 +550,7 @@ mod tests {
             "framesDropped": 350.0,
             "reconnectReason": reason,
         });
-        let beacon: NdiClientStatsBeacon =
-            serde_json::from_value(body).expect("reconnect beacon parses");
-        assert_eq!(beacon.reconnect_reason.as_deref(), Some(reason));
-        assert_eq!(ndi_client_stats(Json(beacon)).await, StatusCode::NO_CONTENT);
+        log_picture(&serde_json::from_value(body).expect("reconnect beacon parses"));
 
         let warns = capture.events_with_message("restarts a half-rate WHEP session");
         assert_eq!(warns.len(), 1, "{warns:?}");
@@ -677,151 +564,6 @@ mod tests {
                 .is_empty(),
             "a reconnect report is not an ordinary beacon"
         );
-    }
-
-    #[test]
-    fn client_stats_beacon_parses_lite_field() {
-        let beacon: NdiClientStatsBeacon =
-            serde_json::from_str(r#"{"sourceId":"src-1","profile":"compat","lite":true}"#)
-                .expect("beacon JSON with lite field parses");
-        assert_eq!(beacon.lite, Some(true));
-        // WASM-stage beacons don't send the field — it must stay optional.
-        let wasm_beacon: NdiClientStatsBeacon =
-            serde_json::from_str(r#"{"sourceId":"src-1"}"#).expect("beacon without lite parses");
-        assert_eq!(wasm_beacon.lite, None);
-    }
-
-    #[test]
-    fn client_stats_beacon_parses_present_gap_fields() {
-        // A full beacon as the stage client now sends it: decode-side getStats
-        // fields PLUS the render-side present-gap metrics (camelCase wire keys).
-        let beacon: NdiClientStatsBeacon = serde_json::from_str(
-            r#"{
-                "sourceId":"src-1",
-                "framesDecoded":900.0,
-                "fps":30.0,
-                "maxPresentGapMs":312.5,
-                "presentGapsOver100":4.0,
-                "presentedFps":29.7
-            }"#,
-        )
-        .expect("beacon JSON with present-gap fields parses");
-        assert_eq!(beacon.max_present_gap_ms, Some(312.5));
-        assert_eq!(beacon.present_gaps_over100, Some(4.0));
-        assert_eq!(beacon.presented_fps, Some(29.7));
-
-        // Older clients / the proxy path may omit them — they must stay
-        // optional so a beacon without present-gap data still parses.
-        let no_gap: NdiClientStatsBeacon = serde_json::from_str(r#"{"sourceId":"src-1"}"#)
-            .expect("beacon without present-gap fields parses");
-        assert_eq!(no_gap.max_present_gap_ms, None);
-        assert_eq!(no_gap.present_gaps_over100, None);
-        assert_eq!(no_gap.presented_fps, None);
-    }
-
-    #[test]
-    fn client_stats_beacon_parses_t0_probe_fields() {
-        // #509 T0: the device-capability probe fields the stage now sends.
-        let beacon: NdiClientStatsBeacon = serde_json::from_str(
-            r#"{
-                "sourceId":"src-1",
-                "estimatedPlayoutTimestamp":1750000000080.0,
-                "reportTimestamp":1750000000000.0,
-                "userAgent":"Mozilla/5.0 (Linux; Android 11; SmartTV) Chrome/90"
-            }"#,
-        )
-        .expect("beacon JSON with T0 probe fields parses");
-        assert_eq!(
-            beacon.estimated_playout_timestamp,
-            Some(1_750_000_000_080.0)
-        );
-        assert_eq!(beacon.report_timestamp, Some(1_750_000_000_000.0));
-        assert_eq!(
-            beacon.user_agent.as_deref(),
-            Some("Mozilla/5.0 (Linux; Android 11; SmartTV) Chrome/90")
-        );
-        // A literal 0 playout (pre-first-SR) must round-trip as Some(0.0), not None.
-        let zero: NdiClientStatsBeacon =
-            serde_json::from_str(r#"{"sourceId":"src-1","estimatedPlayoutTimestamp":0.0}"#)
-                .expect("beacon with zero playout parses");
-        assert_eq!(zero.estimated_playout_timestamp, Some(0.0));
-        // Older clients omit them → all optional.
-        let bare: NdiClientStatsBeacon =
-            serde_json::from_str(r#"{"sourceId":"src-1"}"#).expect("bare beacon parses");
-        assert_eq!(bare.estimated_playout_timestamp, None);
-        assert_eq!(bare.report_timestamp, None);
-        assert_eq!(bare.user_agent, None);
-    }
-
-    #[test]
-    fn client_stats_beacon_parses_true_latency_fields() {
-        // #514: the true-latency observability fields the stage now sends —
-        // the displayed server→display latency (#512) + the /ndi/time clock
-        // offset and RTT it was built from (#510).
-        let beacon: NdiClientStatsBeacon = serde_json::from_str(
-            r#"{
-                "sourceId":"src-1",
-                "videoLatencyMs":21.4,
-                "clockOffsetMs":996834481.7,
-                "clockRttMs":2.1
-            }"#,
-        )
-        .expect("beacon JSON with true-latency fields parses");
-        assert_eq!(beacon.video_latency_ms, Some(21.4));
-        assert_eq!(beacon.clock_offset_ms, Some(996_834_481.7));
-        assert_eq!(beacon.clock_rtt_ms, Some(2.1));
-
-        // n/a readout → explicit null on the wire → None (still parses).
-        let na: NdiClientStatsBeacon = serde_json::from_str(
-            r#"{"sourceId":"src-1","videoLatencyMs":null,"clockOffsetMs":null,"clockRttMs":null}"#,
-        )
-        .expect("beacon with null latency fields parses");
-        assert_eq!(na.video_latency_ms, None);
-        assert_eq!(na.clock_offset_ms, None);
-        assert_eq!(na.clock_rtt_ms, None);
-
-        // Older clients omit them entirely → optional (back-compat).
-        let bare: NdiClientStatsBeacon =
-            serde_json::from_str(r#"{"sourceId":"src-1"}"#).expect("bare beacon parses");
-        assert_eq!(bare.video_latency_ms, None);
-        assert_eq!(bare.clock_offset_ms, None);
-        assert_eq!(bare.clock_rtt_ms, None);
-    }
-
-    #[test]
-    fn client_stats_beacon_parses_decoder_probe_fields() {
-        // #525 step 1: the decoder-implementation probe fields the stage now
-        // sends — locates whether a display's decode+present residual is a
-        // software-decode cost before any playback change is made.
-        let beacon: NdiClientStatsBeacon = serde_json::from_str(
-            r#"{
-                "sourceId":"src-1",
-                "decoderImplementation":"ffmpeg",
-                "powerEfficientDecoder":false
-            }"#,
-        )
-        .expect("beacon JSON with decoder-probe fields parses");
-        assert_eq!(beacon.decoder_implementation.as_deref(), Some("ffmpeg"));
-        assert_eq!(beacon.power_efficient_decoder, Some(false));
-
-        // A hardware-backed display reports a HW decoder name + true.
-        let hw: NdiClientStatsBeacon = serde_json::from_str(
-            r#"{
-                "sourceId":"src-1",
-                "decoderImplementation":"MediaCodec",
-                "powerEfficientDecoder":true
-            }"#,
-        )
-        .expect("beacon JSON with hardware decoder-probe fields parses");
-        assert_eq!(hw.decoder_implementation.as_deref(), Some("MediaCodec"));
-        assert_eq!(hw.power_efficient_decoder, Some(true));
-
-        // Older clients / unsupported WebViews omit them entirely → optional
-        // (back-compat) — this must never break beacon parsing.
-        let bare: NdiClientStatsBeacon =
-            serde_json::from_str(r#"{"sourceId":"src-1"}"#).expect("bare beacon parses");
-        assert_eq!(bare.decoder_implementation, None);
-        assert_eq!(bare.power_efficient_decoder, None);
     }
 
     #[test]
@@ -877,13 +619,14 @@ mod tests {
         // #510 T3: the offset estimator's NTP-style round trip depends on
         // /ndi/time returning a sane, ADVANCING value — a stuck or garbage
         // clock would silently poison every downstream offset sample.
-        let Json(first) = ndi_time().await.expect("first /ndi/time call");
+        let clock = || Call { at: (), ask: () };
+        let first = ndi_time(clock()).await.expect("first /ndi/time call");
         assert!(
             first.server_time_ms.is_finite() && first.server_time_ms >= 0.0,
             "expected a finite, non-negative pipeline-clock ms value, got {}",
             first.server_time_ms
         );
-        let Json(second) = ndi_time().await.expect("second /ndi/time call");
+        let second = ndi_time(clock()).await.expect("second /ndi/time call");
         assert!(
             second.server_time_ms >= first.server_time_ms,
             "pipeline clock must never go backwards: first={} second={}",

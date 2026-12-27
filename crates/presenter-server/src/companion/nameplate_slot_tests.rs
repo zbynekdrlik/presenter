@@ -14,16 +14,16 @@ use super::tests::{expect_ack, expect_error};
 use super::variables::CompanionVariableState;
 use super::*;
 use crate::live::LiveEvent;
-use axum::body::Body;
-use axum::http::{Method, Request, StatusCode};
+use crate::router::asked::raw;
+use axum::http::{Method, StatusCode};
 use futures_util::SinkExt;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use tokio_tungstenite::tungstenite::Message as WsMessage;
-use tower::ServiceExt;
 
 /// The output with slot variables (the migration-seeded default output).
 const STREAM: &str = "stream";
+const STREAM_ADDRESS: &str = "/stream/api/outputs/stream";
 
 fn plate(id: i64, name: &str, role: &str) -> NameplatePlate {
     NameplatePlate {
@@ -83,20 +83,6 @@ async fn on_air_id(state: &AppState, slug: &str) -> Option<i64> {
         .stream_nameplate_active(slug)
         .await
         .and_then(|active| active.nameplate_id)
-}
-
-/// `DELETE /stream/api/outputs/{slug}` through the real router.
-async fn delete_output_via_api(state: &AppState, slug: &str) -> StatusCode {
-    let request = Request::builder()
-        .method(Method::DELETE)
-        .uri(format!("/stream/api/outputs/{slug}"))
-        .body(Body::empty())
-        .unwrap();
-    crate::router::build_router(state.clone())
-        .oneshot(request)
-        .await
-        .unwrap()
-        .status()
 }
 
 // ---- Slot variables -------------------------------------------------------
@@ -447,12 +433,13 @@ async fn deleting_the_stream_output_announces_its_plate_list_change() {
         .unwrap();
     let mut rx = state.live_hub().subscribe();
 
+    let gone = "/stream/api/outputs/t870-gone";
     assert_eq!(
-        delete_output_via_api(&state, "t870-gone").await,
+        raw(&state, Method::DELETE, gone, None).await.0,
         StatusCode::NO_CONTENT
     );
     assert_eq!(
-        delete_output_via_api(&state, STREAM).await,
+        raw(&state, Method::DELETE, STREAM_ADDRESS, None).await.0,
         StatusCode::NO_CONTENT
     );
 
@@ -475,7 +462,7 @@ async fn deleting_the_stream_output_with_a_plate_on_air_announces_it_hidden() {
     let mut rx = state.live_hub().subscribe();
 
     assert_eq!(
-        delete_output_via_api(&state, STREAM).await,
+        raw(&state, Method::DELETE, STREAM_ADDRESS, None).await.0,
         StatusCode::NO_CONTENT
     );
 
@@ -602,7 +589,7 @@ async fn companion_socket_sends_the_plate_list_first_and_live_slot_labels() {
 
     // Deleting the output (its plates cascade) → an empty list, blank labels.
     assert_eq!(
-        delete_output_via_api(&state, STREAM).await,
+        raw(&state, Method::DELETE, STREAM_ADDRESS, None).await.0,
         StatusCode::NO_CONTENT
     );
     let (before, vars) = until_slot_one(&mut ws, "").await;

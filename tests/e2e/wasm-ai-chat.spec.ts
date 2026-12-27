@@ -468,13 +468,13 @@ test.describe("AI Chat API Endpoints", () => {
   });
 
   // #1076: there is no shared conversation to fall back to.
-  test("the AI endpoints refuse a request without a conversation id (422)", async ({
+  test("the AI endpoints refuse a request without a conversation id", async ({
     page,
   }) => {
     const clear = await page.request.post(`${baseURL}/ai/clear`, { data: {} });
     expect(clear.status()).toBe(422);
     const read = await page.request.get(`${baseURL}/ai/conversation`);
-    expect(read.status()).toBe(422);
+    expect(read.status()).toBe(400);
     const chat = await page.request.post(`${baseURL}/ai/chat`, {
       data: { message: "hello" },
     });
@@ -483,14 +483,14 @@ test.describe("AI Chat API Endpoints", () => {
 
   test("POST /ai/chat with empty message returns 400", async ({ page }) => {
     const response = await page.request.post(`${baseURL}/ai/chat`, {
-      data: { message: "" },
+      data: { message: "", conversationId: "e2e-empty-0001" },
     });
     expect(response.status()).toBe(400);
   });
 
   test("POST /ai/chat with whitespace returns 400", async ({ page }) => {
     const response = await page.request.post(`${baseURL}/ai/chat`, {
-      data: { message: "   " },
+      data: { message: "   ", conversationId: "e2e-empty-0001" },
     });
     expect(response.status()).toBe(400);
   });

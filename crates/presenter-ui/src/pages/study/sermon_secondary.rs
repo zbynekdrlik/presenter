@@ -5,9 +5,10 @@
 //! generates the slides again.
 
 use leptos::prelude::*;
+use presenter_api::bible::sermons::{EditSermon, SermonEdit};
 
 use super::sermon_editor::{run_write, Editor};
-use crate::api::sermons;
+use crate::api::call::call;
 
 /// The `<select>` value of "žiadny".
 const NONE: &str = "";
@@ -29,8 +30,14 @@ fn pick(e: Editor, value: String) {
         run_write(
             e,
             "Kázeň sa medzitým zmenila — skús znova",
-            move |id, revision| async move {
-                sermons::set_secondary(&id, revision, wanted.as_deref()).await
+            move |id, expected_revision| {
+                let edit = SermonEdit {
+                    expected_revision,
+                    title: None,
+                    service_date: None,
+                    secondary_translation: Some(wanted),
+                };
+                call(EditSermon, id, edit)
             },
         )
         .await;

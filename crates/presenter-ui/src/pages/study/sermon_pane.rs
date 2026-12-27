@@ -4,6 +4,7 @@
 //! it does alone, and a move in the text leaves the editor where it is.
 
 use leptos::prelude::*;
+use presenter_core::BiblePresentationId;
 
 use super::add_to_sermon::set_active;
 use super::scroll::{saved_verse, settle, ScrollPlan};
@@ -39,7 +40,7 @@ pub(super) fn follow_width(s: Study) {
         };
         if let StudyView::Sermon { id } = &route.view {
             // The sermon beside the text is the add sheet's "naposledy" (#936).
-            set_active(s, Some(id.clone()));
+            set_active(s, Some(*id));
             let verse = saved_verse(&next);
             s.scroll_plan
                 .set_value(verse.map_or(ScrollPlan::Top, ScrollPlan::Verse));
@@ -50,16 +51,16 @@ pub(super) fn follow_width(s: Study) {
 }
 
 /// A sermon deleted elsewhere must not stay in the way of the reading.
-fn close_when_gone(s: Study, id: String) {
+fn close_when_gone(s: Study, id: BiblePresentationId) {
     Effect::new(move |_| {
-        if !is_gone(s, &id) {
+        if !is_gone(s, id) {
             return;
         }
         let route = s.route.get_untracked();
-        if route.pane.as_deref() != Some(id.as_str()) {
+        if route.pane != Some(id) {
             return;
         }
-        if s.active_sermon.get_untracked().as_deref() == Some(id.as_str()) {
+        if s.active_sermon.get_untracked() == Some(id) {
             set_active(s, None);
         }
         let mut reading = route;
@@ -73,11 +74,11 @@ fn close_when_gone(s: Study, id: String) {
 pub(super) fn SermonPane(s: Study) -> impl IntoView {
     let open = Memo::new(move |_| {
         s.route
-            .with(|route| route.shows_pane().then(|| route.pane.clone()).flatten())
+            .with(|route| route.pane.filter(|_| route.shows_pane()))
     });
     move || {
         open.get().map(|id| {
-            close_when_gone(s, id.clone());
+            close_when_gone(s, id);
             view! {
                 <aside class="study-sermon-pane" data-role="study-sermon-pane">
                     <SermonEditor s=s id=id />

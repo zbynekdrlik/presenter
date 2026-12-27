@@ -76,7 +76,7 @@ test("video source CRUD lifecycle", async ({ request }) => {
   const deactivated = await request.post(
     new URL("/integrations/video-sources/deactivate", baseURL).toString(),
   );
-  expect(deactivated.status()).toBe(200);
+  expect(deactivated.status()).toBe(204);
 
   // Delete
   const deleted = await request.delete(

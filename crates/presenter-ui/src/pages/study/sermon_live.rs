@@ -13,7 +13,7 @@ use crate::ws::passive::{use_passive_websocket, LiveEventHandler};
 
 fn follow(s: Study, sermon: Option<&str>) {
     if let Some(e) = open_editor(s) {
-        if sermon.is_none_or(|id| id == e.id()) {
+        if sermon.is_none_or(|id| id.parse() == Ok(e.id())) {
             e.follow();
         }
     }

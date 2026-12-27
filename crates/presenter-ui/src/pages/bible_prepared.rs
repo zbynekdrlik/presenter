@@ -1,7 +1,12 @@
 use leptos::prelude::*;
+use presenter_api::bible::console::{ReadPreferences, SavePreferences};
+use presenter_api::bible::prepared::{
+    AddPrepared, ArchivePrepared, ListAsk, ListPrepared, Name, RenamePrepared, RepackAsk,
+    RepackPrepared,
+};
 use wasm_bindgen::JsCast;
 
-use crate::api::bible;
+use crate::api::call::call;
 use crate::pages::bible_prepared_list::{
     reload_presentation_lists, PresentationArchive, PresentationList,
 };
@@ -21,7 +26,6 @@ pub(super) fn BiblePreparedTab() -> impl IntoView {
     let active_presentation_id = bs.active_presentation_id;
 
     let on_create = {
-        let ctx = ctx.clone();
         move |_| {
             let window = crate::utils::window::window();
             let name = match window.prompt_with_message("Názov prezentácie:") {
@@ -31,13 +35,12 @@ pub(super) fn BiblePreparedTab() -> impl IntoView {
             let toast_message = ctx.toast_message;
             let toast_variant = ctx.toast_variant;
             leptos::task::spawn_local(async move {
-                match bible::create_presentation(&name).await {
+                match call(AddPrepared, (), Name { name }).await {
                     Ok(detail) => {
-                        let new_id = detail.id.clone();
                         toast_variant.set("success".to_string());
                         toast_message.set(Some(format!("Vytvorené: {}", detail.name)));
                         reload_presentation_lists(bs).await;
-                        active_presentation_id.set(Some(new_id));
+                        active_presentation_id.set(Some(detail.id));
                     }
                     Err(e) => {
                         toast_variant.set("error".to_string());
@@ -95,7 +98,6 @@ pub(super) fn BiblePresentationModal() -> impl IntoView {
     };
 
     let on_save = {
-        let ctx = ctx.clone();
         move |ev: web_sys::SubmitEvent| {
             ev.prevent_default();
             let Some(id) = modal_id.get_untracked() else {
@@ -108,7 +110,7 @@ pub(super) fn BiblePresentationModal() -> impl IntoView {
             let toast_message = ctx.toast_message;
             let toast_variant = ctx.toast_variant;
             leptos::task::spawn_local(async move {
-                match bible::rename_presentation(&id, &new_name).await {
+                match call(RenamePrepared, id, Name { name: new_name }).await {
                     Ok(()) => {
                         toast_variant.set("success".to_string());
                         toast_message.set(Some("Premenované".to_string()));
@@ -128,7 +130,6 @@ pub(super) fn BiblePresentationModal() -> impl IntoView {
     // #874: an active presentation is archived, never deleted; it can be
     // deleted for good only from the archive.
     let on_archive = {
-        let ctx = ctx.clone();
         move |_: web_sys::MouseEvent| {
             let Some(id) = modal_id.get_untracked() else {
                 return;
@@ -138,9 +139,9 @@ pub(super) fn BiblePresentationModal() -> impl IntoView {
             let toast_message = ctx.toast_message;
             let toast_variant = ctx.toast_variant;
             leptos::task::spawn_local(async move {
-                match bible::archive_presentation(&id).await {
+                match call(ArchivePrepared, id, ()).await {
                     Ok(()) => {
-                        if active_id.get_untracked().as_ref() == Some(&id) {
+                        if active_id.get_untracked() == Some(id) {
                             active_id.set(None);
                             active_slides.set(Vec::new());
                         }
@@ -243,7 +244,6 @@ pub(super) fn BibleSettingsTab() -> impl IntoView {
     };
 
     let on_save = {
-        let ctx = ctx.clone();
         move |_| {
             let limit = character_limit.get_untracked();
             let main = bs.selected_translation.get_untracked();
@@ -261,11 +261,11 @@ pub(super) fn BibleSettingsTab() -> impl IntoView {
             leptos::task::spawn_local(async move {
                 // #1039: the limit stored before this save, to offer the
                 // re-pack only when the save changed it.
-                let previous = bible::get_preferences()
+                let previous = call(ReadPreferences, (), ())
                     .await
                     .ok()
                     .map(|p| p.character_limit);
-                match bible::update_preferences(&draft).await {
+                match call(SavePreferences, (), draft).await {
                     Ok(()) => {
                         let _ = toast_variant.try_set("success".to_string());
                         let _ = toast_message.try_set(Some("Nastavenie uložené".to_string()));
@@ -326,7 +326,7 @@ struct RepackOffer {
 /// #1039: count the presentations a re-pack covers (active, not sermons) and
 /// offer the button for the saved `limit` when there is any.
 async fn offer_repack(offer: RwSignal<Option<RepackOffer>>, limit: u32) {
-    let count = bible::list_presentations()
+    let count = call(ListPrepared, (), ListAsk::default())
         .await
         .map(|list| list.iter().filter(|p| p.sermon_date.is_none()).count())
         .unwrap_or(0);
@@ -352,7 +352,10 @@ fn RepackPresentationsButton(offer: RwSignal<Option<RepackOffer>>) -> impl IntoV
         let toast_message = ctx.toast_message;
         let toast_variant = ctx.toast_variant;
         leptos::task::spawn_local(async move {
-            match bible::repack_presentations(limit).await {
+            let ask = RepackAsk {
+                character_limit: Some(limit),
+            };
+            match call(RepackPrepared, (), ask).await {
                 Ok(report) => {
                     let changed = report.presentations.iter().filter(|p| p.changed).count();
                     let _ = toast_variant.try_set("success".to_string());

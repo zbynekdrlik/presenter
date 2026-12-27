@@ -71,7 +71,7 @@ impl AppState {
     pub async fn slide_stage_layouts(
         &self,
         presentation_id: PresentationId,
-    ) -> anyhow::Result<HashMap<String, String>> {
+    ) -> anyhow::Result<HashMap<SlideId, String>> {
         if self.presentation_detail(presentation_id).await?.is_none() {
             return Err(RepositoryError::NotFound("presentation not found").into());
         }
@@ -173,10 +173,7 @@ mod tests {
             .unwrap();
 
         let map = state.slide_stage_layouts(presentation.id).await.unwrap();
-        assert_eq!(
-            map.get(&slide_id.to_string()).map(String::as_str),
-            Some("fulltext")
-        );
+        assert_eq!(map.get(&slide_id).map(String::as_str), Some("fulltext"));
     }
 
     #[tokio::test]
@@ -312,15 +309,12 @@ mod tests {
 
         let map = state.slide_stage_layouts(presentation.id).await.unwrap();
         assert_eq!(
-            map.get(&duplicate.to_string()).map(String::as_str),
+            map.get(&duplicate).map(String::as_str),
             Some("fulltext"),
             "duplicate must carry the source slide's marker"
         );
         // The source keeps its own marker too.
-        assert_eq!(
-            map.get(&source.to_string()).map(String::as_str),
-            Some("fulltext")
-        );
+        assert_eq!(map.get(&source).map(String::as_str), Some("fulltext"));
     }
 
     /// A stale marker (its layout no longer usable) must never fail the slide

@@ -79,11 +79,10 @@ Set `data-active=move || if is_active() {"true"} else {"false"}` and style
 CSS highlight and the E2E assertion; avoids the `class:name--active` double-hyphen
 directive question entirely.
 
-## CI does NOT clippy `presenter-ui` — but it MUST fmt + compile
-`presenter-ui` is a workspace `exclude`, so CI's `cargo clippy --workspace` never
-lints it. It IS gated by: `cargo fmt --check` (run separately in
-`crates/presenter-ui`), the wasm `trunk build`, and host `cargo test --lib`. So a
-clippy-only nit won't red CI here, but a compile error or fmt drift will.
+## `presenter-ui` has its own fmt, lint and tests in CI
+`presenter-ui` is a workspace `exclude`, so the root `cargo clippy --workspace` never
+lints it. The job "Test Interface" does (`cargo clippy --target wasm32-unknown-unknown
+--all-targets -- -D warnings`), next to its tests; "Format" checks its formatting.
 
 ## `#[component]` fns are EXEMPT from the function-length gate
 `scripts/dev/fn_length_check.py` skips Leptos `#[component]` fns (view! DSL), so

@@ -1,8 +1,8 @@
 use leptos::prelude::*;
-use presenter_core::BibleTranslation;
+use presenter_api::bible::console::{BibleSlide, Book};
+use presenter_api::bible::prepared::PreparedRow;
+use presenter_core::{BiblePresentationId, BibleSlideId, BibleTranslation};
 use std::collections::HashSet;
-
-use crate::api::bible::{BibleBookDto, BiblePresentationSummary, BibleSlideDto};
 
 /// Bible page specific state.
 #[derive(Clone, Copy)]
@@ -24,19 +24,19 @@ pub struct BibleState {
     pub books_translation: RwSignal<Option<String>>,
 
     /// The main translation's books: the console's versification.
-    pub books: RwSignal<Vec<BibleBookDto>>,
+    pub books: RwSignal<Vec<Book>>,
 
     // -- Slides: the console's current target only (#850 B2c) --
-    pub slides: RwSignal<Vec<BibleSlideDto>>,
-    pub selected_slide_ids: RwSignal<HashSet<String>>,
+    pub slides: RwSignal<Vec<BibleSlide>>,
+    pub selected_slide_ids: RwSignal<HashSet<BibleSlideId>>,
 
     // -- Tabs --
     pub bible_tab: RwSignal<String>,
 
     // -- Presentations --
-    pub presentations: RwSignal<Vec<BiblePresentationSummary>>,
+    pub presentations: RwSignal<Vec<PreparedRow>>,
     /// The archive under the active list (#874), most recently archived first.
-    pub archived_presentations: RwSignal<Vec<BiblePresentationSummary>>,
+    pub archived_presentations: RwSignal<Vec<PreparedRow>>,
     /// A presentation card being dragged to a new place (#874).
     pub presentation_drag: RwSignal<Option<PresentationDrag>>,
     /// Bumped by every list request and every local order change: a list
@@ -45,9 +45,9 @@ pub struct BibleState {
     /// A reorder PUT is on its way; list answers wait until the queue drains.
     pub presentation_order_sending: RwSignal<bool>,
     /// The newest order chosen while a PUT was on its way (sent next).
-    pub presentation_order_waiting: RwSignal<Option<Vec<String>>>,
-    pub active_presentation_id: RwSignal<Option<String>>,
-    pub active_presentation_slides: RwSignal<Vec<BibleSlideDto>>,
+    pub presentation_order_waiting: RwSignal<Option<Vec<BiblePresentationId>>>,
+    pub active_presentation_id: RwSignal<Option<BiblePresentationId>>,
+    pub active_presentation_slides: RwSignal<Vec<BibleSlide>>,
 
     // -- Preferences --
     pub character_limit: RwSignal<u32>,
@@ -57,15 +57,15 @@ pub struct BibleState {
     pub drag_over_idx: RwSignal<Option<usize>>,
 
     // -- Presentation edit modal --
-    pub modal_presentation_id: RwSignal<Option<String>>,
+    pub modal_presentation_id: RwSignal<Option<BiblePresentationId>>,
     pub modal_presentation_name: RwSignal<String>,
 }
 
 /// One presentation-card drag in progress (#874): the dragged card and the
 /// slot it would drop into now (`order::drop_slot`).
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PresentationDrag {
-    pub id: String,
+    pub id: BiblePresentationId,
     pub slot: usize,
 }
 

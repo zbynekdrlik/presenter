@@ -8,7 +8,10 @@ paths:
 - A recording is a text file next to the test. It fails when a command does something else on a TV,
   the stream page, the wall or the buttons. First ask whether the change was wanted; then
   `PRESENTER_RECORD=1 cargo test -p presenter-server --lib --features mock-integrations,test-helpers
-  recordings::` writes the files anew and the diff is what the reviewer reads.
+  recordings::` writes the files anew and the diff is what the reviewer reads. Without a build on dev2:
+  `gh workflow run pipeline.yml --ref <branch>`, and the failed job "Test" keeps the new files in its
+  artifact `recordings`. On a branch other than `dev` the pipeline runs the checks and the browser
+  tests, and neither the camera tests nor the deploy.
 - The server is started from its configuration on a database file, as `main` does it, and a restart
   ends it with everything it was doing. Do not build an `AppState` by hand here: the restart test once
   restored the choices itself and would have passed with the server's own restore removed.
@@ -21,6 +24,10 @@ paths:
 - Two receivers have no common order, so each has its own lines. What the clock drives (the countdown,
   heartbeats) is recorded as `<running>` or left out.
 - A new command gets its line here in the same change.
+- `answers/<area>.txt` (`recordings/answers/`) holds what the server answers to the pages, one request of
+  `presenter-api` after the other: what each one says for a stored thing, for nothing and for a wrong
+  question. An area is recorded BEFORE its types move into `presenter-api`; the answers then stay the same
+  byte for byte. A request of the contract that is not in these files fails a test.
 - **Not recorded:** switching an NDI source on (it needs the library and an encoder; the NDI browser
   tests cover it), interpreters and guests, and the start of a song with a late or lost AbleSet answer
   (`state/song_start_*tests.rs` cover the timing).

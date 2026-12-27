@@ -4,31 +4,25 @@ mod ai_env;
 mod ai_health;
 mod ai_spend;
 mod ai_tips;
-mod api_stage;
+#[cfg(test)]
+pub(crate) mod asked;
 mod bible;
+mod client;
+mod contract;
 mod features;
 mod integrations;
 mod interpreter_tips;
-mod libraries;
+mod library;
 mod listen;
 mod listen_guest;
 mod listen_ws;
 pub mod network_mode;
-mod playlists;
-mod presentations;
+mod ranges;
 mod request_log;
 mod rig_status;
-mod search;
-mod slide_stage_layout;
-pub(crate) mod stage;
+mod stage;
 mod stage_shell;
 mod stream;
-mod stream_assets;
-mod stream_fonts;
-mod stream_nameplates;
-mod stream_page;
-mod stream_playback;
-mod stream_presets;
 mod study_pwa;
 pub mod study_site;
 mod sync;
@@ -43,154 +37,30 @@ use axum::{
     extract::{ws::WebSocketUpgrade, ConnectInfo, Query, State},
     http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
-    routing::{get, patch, post, put},
+    routing::{get, post},
     Extension, Json, Router,
 };
-use serde::Serialize;
+use contract::Serve;
+use presenter_api::assistant::{
+    ChangeAiSettings, ClearConversation, ReadAiSettings, ReadAiStatus, ReadConversation, ReadSpend,
+    Say,
+};
+use presenter_api::devices::buttons::{ReadButtons, SetButtons};
+use presenter_api::live::{HearEvents, Listener};
+use presenter_api::pages::ReadNetwork;
+use presenter_api::picture::{ReadClock, ReportConnection, ReportPicture};
+use presenter_api::Endpoint;
 use std::net::SocketAddr;
 use tracing::instrument;
-use uuid::Uuid;
-// Feature modules host their own request/DTO types
 
 pub fn build_router(state: AppState) -> Router {
     let router = Router::new()
         .route("/", get(ui_routes::home))
-        .route("/search", get(search::search_presenter_endpoint))
-        .route("/libraries/summary", get(libraries::list_library_summaries))
-        .route(
-            "/libraries",
-            get(libraries::list_libraries).post(libraries::create_library),
-        )
-        // #644: the STATIC /libraries/trash route MUST be registered before
-        // the dynamic /libraries/{id} route so it is never swallowed by the
-        // {id} param (same lesson as /presentations/trash — router.rs's
-        // sync-route block below, and #555's own doc comment there).
-        .route("/libraries/trash", get(libraries::list_trashed_libraries))
-        .route(
-            "/libraries/{id}",
-            patch(libraries::rename_library).delete(libraries::delete_library),
-        )
-        .route(
-            "/libraries/favorites",
-            get(libraries::list_library_favorites),
-        )
-        .route(
-            "/libraries/{id}/favorite",
-            post(libraries::set_library_favorite),
-        )
-        .route("/libraries/{id}/restore", post(libraries::restore_library))
-        .route(
-            "/libraries/{id}/presentations",
-            post(libraries::create_library_presentation),
-        )
-        .route(
-            "/libraries/{id}/presentations/import",
-            post(libraries::import_presentation),
-        )
-        .route(
-            "/bible/translations/{code}",
-            patch(bible::translations::update_bible_translation),
-        )
-        .route(
-            "/bible/console-start",
-            get(bible::browse::bible_console_start),
-        )
-        .route("/bible/passage", get(bible::browse::get_bible_passage))
-        .route("/bible/lookup", get(bible::lookup::bible_lookup))
-        .route(
-            "/bible/translations/refresh",
-            post(bible::translations::refresh_bible_translations),
-        )
-        .route(
-            "/bible/presentations",
-            get(bible::presentations::list_bible_presentations)
-                .post(bible::presentations::create_bible_presentation_handler),
-        )
-        .route(
-            "/bible/presentations/{id}",
-            get(bible::presentations::get_bible_presentation)
-                .patch(bible::presentations::rename_bible_presentation_handler)
-                .delete(bible::presentations::delete_bible_presentation_handler),
-        )
-        .route(
-            "/bible/presentations/repack",
-            post(bible::presentations::repack_bible_presentations_handler),
-        )
-        .route(
-            "/bible/presentations/order",
-            put(bible::presentations::reorder_bible_presentations_handler),
-        )
-        .route(
-            "/bible/presentations/{id}/archive",
-            post(bible::presentations::archive_bible_presentation_handler),
-        )
-        .route(
-            "/bible/presentations/{id}/restore",
-            post(bible::presentations::restore_bible_presentation_handler),
-        )
-        .route(
-            "/bible/presentations/{id}/append",
-            post(bible::presentations::append_bible_presentation_handler),
-        )
-        .route(
-            "/bible/presentations/{id}/slides/reorder",
-            post(bible::presentations::reorder_bible_presentation_slides),
-        )
-        .route(
-            "/bible/presentations/{id}/slides/{slide_id}",
-            patch(bible::presentations::update_bible_slide)
-                .delete(bible::presentations::delete_bible_presentation_slide),
-        )
-        .route(
-            "/bible/presentations/{id}/slides/{slide_id}/trigger",
-            post(bible::broadcast::trigger_presentation_slide),
-        )
-        .route(
-            "/bible/active",
-            get(bible::broadcast::get_active_bible_broadcast),
-        )
-        .route(
-            "/bible/active-slide",
-            get(bible::broadcast::get_active_bible_slide_output),
-        )
-        .route("/bible/shown-today", get(bible::broadcast::get_shown_today))
-        .route("/bible/suggestions", get(bible::broadcast::get_suggestions))
-        .route(
-            "/bible/suggestions/tips",
-            get(ai_tips::get_tips).put(ai_tips::put_tips),
-        )
-        .route(
-            "/bible/trigger",
-            post(bible::broadcast::trigger_bible_broadcast),
-        )
-        .route(
-            "/bible/trigger-slide",
-            post(bible::broadcast::trigger_bible_slide),
-        )
-        .route("/bible/wall", get(bible::broadcast::get_bible_wall))
-        .route(
-            "/bible/clear",
-            post(bible::broadcast::clear_bible_broadcast),
-        )
-        .route(
-            "/bible/preferences",
-            get(bible::broadcast::get_bible_preferences)
-                .put(bible::broadcast::update_bible_preferences),
-        )
-        .route(
-            "/playlists",
-            get(playlists::list_playlists).post(playlists::create_playlist),
-        )
-        .route(
-            "/playlists/{id}",
-            get(playlists::get_playlist)
-                .patch(playlists::update_playlist)
-                .delete(playlists::delete_playlist),
-        )
-        .route(
-            "/playlists/{id}/entries",
-            put(playlists::replace_playlist_entries),
-        )
+        .merge(library::routes())
+        .merge(bible::routes())
+        .merge(stage::routes())
+        .merge(timers::routes())
+        .merge(ai_tips::routes())
         // WASM UI is the default operator interface
         .route("/ui/operator", get(wasm_ui::wasm_ui_shell))
         .route(
@@ -221,117 +91,9 @@ pub fn build_router(state: AppState) -> Router {
             get(|| async { axum::response::Redirect::permanent("/ui/operator/bible") }),
         )
         .route("/overlays/timer", get(ui_routes::timer_overlay_redirect))
-        .route("/stage-displays", get(stage::list_stage_displays))
-        .route(
-            "/stage/layout",
-            get(stage::get_stage_layout).post(stage::set_stage_layout),
-        )
-        .route("/stage/connections", get(stage::list_stage_connections))
         .route("/stage", get(stage_shell::stage_shell))
-        // Stream-graphics OBS output page (#709). `/stream/api/*` (#707) and
-        // `/stream/assets/*` (#708) are deeper static prefixes and take
-        // precedence over this `{slug}` param; `api`/`assets` are reserved slugs.
-        .route("/stream/{slug}", get(stream_page::stream_page))
-        .route(
-            "/stage/snapshot",
-            get(stage::stage_display_selected_snapshot_json),
-        )
-        .route("/stage/state", post(stage::update_stage_state))
-        .route("/stage/clear", post(stage::clear_stage_state))
-        .route(
-            "/stage/broadcast-live",
-            get(stage::get_broadcast_live).patch(stage::set_broadcast_live),
-        )
-        .route("/api/stage", put(api_stage::update_api_stage))
         .route("/api/status", get(rig_status::rig_status))
-        // #799: which lyric text(s) the API layouts show (original/translation/both).
-        .route(
-            "/stage/text-mode",
-            get(api_stage::get_stage_text_mode).put(api_stage::set_stage_text_mode),
-        )
-        .route(
-            "/integrations/resolume/hosts",
-            get(integrations::resolume::list_resolume_hosts)
-                .post(integrations::resolume::create_resolume_host),
-        )
-        .route(
-            "/integrations/resolume/hosts/{id}",
-            put(integrations::resolume::update_resolume_host)
-                .delete(integrations::resolume::delete_resolume_host),
-        )
-        .route(
-            "/integrations/resolume/hosts/{id}/test",
-            post(integrations::resolume::test_resolume_host),
-        )
-        .route(
-            "/integrations/resolume/hosts/{id}/refresh-mapping",
-            post(integrations::resolume::refresh_resolume_mapping),
-        )
-        .route(
-            "/integrations/resolume/status",
-            get(integrations::resolume::resolume_connection_status),
-        )
-        .route(
-            "/integrations/android-stage/displays",
-            get(integrations::android_stage::list_android_stage_displays)
-                .post(integrations::android_stage::create_android_stage_display),
-        )
-        .route(
-            "/integrations/android-stage/displays/{id}",
-            put(integrations::android_stage::update_android_stage_display)
-                .delete(integrations::android_stage::delete_android_stage_display),
-        )
-        .route(
-            "/integrations/android-stage/displays/{id}/launch-now",
-            post(integrations::android_stage::launch_now_android_stage_display),
-        )
-        .route(
-            "/integrations/osc/settings",
-            get(integrations::osc::get_osc_settings).put(integrations::osc::update_osc_settings),
-        )
-        .route(
-            "/integrations/osc/status",
-            get(integrations::osc::get_osc_status),
-        )
-        .route(
-            "/integrations/ableset/settings",
-            get(integrations::ableset::get_ableset_settings)
-                .put(integrations::ableset::update_ableset_settings),
-        )
-        .route(
-            "/integrations/ableset/status",
-            get(integrations::ableset::get_ableset_status),
-        )
-        .route(
-            "/integrations/ableset/follow",
-            post(integrations::ableset::set_ableset_follow),
-        )
-        .route(
-            "/integrations/video-sources",
-            get(integrations::video_source::list_video_sources)
-                .post(integrations::video_source::create_video_source),
-        )
-        .route(
-            "/integrations/video-sources/deactivate",
-            post(integrations::video_source::deactivate_video_sources),
-        )
-        // #546: static segment, so it must not be swallowed by `/{id}` below — axum's
-        // matchit gives static segments priority, and
-        // `video_source_status_route_is_not_shadowed_by_the_id_route` in state/tests.rs
-        // pins that by driving the real router.
-        .route(
-            "/integrations/video-sources/status",
-            get(integrations::video_source::video_source_status),
-        )
-        .route(
-            "/integrations/video-sources/{id}",
-            put(integrations::video_source::update_video_source)
-                .delete(integrations::video_source::delete_video_source),
-        )
-        .route(
-            "/integrations/video-sources/{id}/activate",
-            post(integrations::video_source::activate_video_source),
-        )
+        .merge(integrations::devices())
         .route(
             "/integrations/audit",
             get(integrations::audit::list_settings_audit),
@@ -343,14 +105,11 @@ pub fn build_router(state: AppState) -> Router {
         .route("/ndi/sources", get(integrations::ndi::discover_ndi_sources))
         .route("/ndi/status", get(integrations::ndi::ndi_status))
         .route("/ndi/ice-servers", get(integrations::ndi::ndi_ice_servers))
-        .route("/ndi/time", get(integrations::ndi::ndi_time))
-        .route(
-            "/ndi/client-stats",
-            post(integrations::ndi::ndi_client_stats),
-        )
-        .route(
-            "/ndi/sessions/{session_id}/client-stats",
-            post(integrations::ndi::ndi_session_client_stats),
+        .serve(ReadClock, integrations::ndi::ndi_time)
+        .serve(ReportPicture, integrations::ndi::ndi_client_stats)
+        .serve(
+            ReportConnection,
+            integrations::ndi::ndi_session_client_stats,
         )
         .route(
             "/ndi/snapshot/{source_id}",
@@ -372,7 +131,6 @@ pub fn build_router(state: AppState) -> Router {
         post(integrations::ndi_whep::kill_pipeline_for_test),
     );
     let router = router
-        .route("/group-colors", get(presentations::get_group_colors))
         // #555 sync + trash. The STATIC /presentations/trash route MUST be
         // registered before the dynamic /presentations/{id} route so matchit
         // does not swallow it (same lesson as /integrations/video-sources/status).
@@ -389,96 +147,23 @@ pub fn build_router(state: AppState) -> Router {
             get(sync::get_sync_presentation),
         )
         .route("/integrations/sync/status", get(sync::get_sync_status))
-        .route("/presentations/trash", get(sync::list_trash))
-        .route(
-            "/presentations/{id}/restore",
-            post(sync::restore_presentation),
-        )
-        .route(
-            "/presentations/{id}/copy",
-            post(presentations::copy_presentation),
-        )
-        .route(
-            "/presentations/{id}",
-            get(presentations::get_presentation_detail)
-                .patch(presentations::update_presentation)
-                .delete(presentations::delete_presentation),
-        )
-        .route(
-            "/presentations/{presentation_id}/slides",
-            post(presentations::insert_slide),
-        )
-        .route(
-            "/presentations/{presentation_id}/slides/{slide_id}/stage-layout",
-            put(slide_stage_layout::set_slide_stage_layout),
-        )
-        .route(
-            "/presentations/{presentation_id}/slide-stage-layouts",
-            get(slide_stage_layout::list_slide_stage_layouts),
-        )
-        .route(
-            "/presentations/{presentation_id}/slides/{slide_id}/duplicate",
-            post(presentations::duplicate_slide),
-        )
-        .route(
-            "/presentations/{presentation_id}/slides/{slide_id}",
-            patch(presentations::update_slide_content).delete(presentations::delete_slide),
-        )
-        .route(
-            "/presentations/{presentation_id}/slides/reorder",
-            post(presentations::reorder_slides),
-        )
-        .route(
-            "/presentations/{presentation_id}/slides/paste",
-            post(presentations::paste_slides),
-        )
-        .route("/timers/overview", get(timers::get_timers_overview))
-        .route("/timers/command", post(timers::execute_timer_command))
-        .route("/live/ws", get(live_websocket))
-        .route(
-            "/settings/features",
-            get(features::get_feature_settings).post(features::update_feature_settings),
-        )
-        .route("/ai/chat", post(ai::chat))
-        .route(
-            "/ai/settings",
-            get(ai::get_settings).put(ai::update_settings),
-        )
-        .route("/ai/conversation", get(ai::get_conversation))
-        .route("/ai/clear", post(ai::clear_conversation))
-        .route("/ai/status", get(ai::check_status))
-        .route("/ai/spend", get(ai_spend::read_spend))
-        .route("/api/network-mode", get(network_mode::get_network_mode))
+        .route(HearEvents::PATH, get(live_websocket))
+        .serve(ReadButtons, features::buttons)
+        .serve(SetButtons, features::set_buttons)
+        .route(Say::PATH, post(ai::chat))
+        .serve(ReadConversation, ai::get_conversation)
+        .serve(ClearConversation, ai::clear_conversation)
+        .serve(ReadAiSettings, ai::get_settings)
+        .serve(ChangeAiSettings, ai::update_settings)
+        .serve(ReadAiStatus, ai::check_status)
+        .route(ReadSpend::PATH, get(ai_spend::read_spend))
+        .serve(ReadNetwork, network_mode::network)
         // Everything the study page asks for (#1114: also served alone, at its own address).
         .merge(study_site::study_routes())
-        // #999: the guest endpoints `/listen/guest/*` + the operator's QR page.
         .merge(listen_guest::routes())
-        // #852: šepkár tips for the interpreter (/interpreter/tips*).
-        .merge(interpreter_tips::router())
-        // #852 C1a: listening microphones + the VBAN receiver status.
-        .merge(listen::router())
-        // Stream-graphics REST API (/stream/api/*) — epic #718 PR-3 (#707).
-        .merge(stream::router())
-        // #1022: composition presets (/stream/api/presets*).
-        .merge(stream_presets::router())
-        // #779: lower-third nameplate list + show-state (/stream/api/*). Static
-        // prefixes, collision-free with `/stream/{slug}` (reserved `api` slug).
-        .merge(stream_nameplates::router())
-        // #708: stream-graphics asset upload/serve/delete/list. Static
-        // `/stream/assets` + `/stream/api/assets` prefixes; matchit gives them
-        // priority over #706+'s `/stream/{slug}` catch, and both are reserved
-        // slugs — collision-free regardless of merge order.
-        .merge(stream_assets::routes())
-        // #778: stream-graphics web-font upload/serve/delete/list + generated
-        // /stream/fonts.css. Static `/stream/fonts*` prefixes; matchit gives
-        // them priority over `/stream/{slug}`, and "fonts" is a reserved slug —
-        // collision-free regardless of merge order.
-        .merge(stream_fonts::routes())
-        // #843: playback element — Drive mirror playlist / refresh / cached
-        // files. Static `/stream/api/playback*` + `/stream/playback/*`
-        // prefixes; "playback" is a reserved slug, so `/stream/{slug}` never
-        // collides.
-        .merge(stream_playback::routes());
+        .merge(interpreter_tips::routes())
+        .merge(listen::routes())
+        .merge(stream::routes());
     served(router, state)
 }
 
@@ -592,43 +277,10 @@ async fn health(
 
 // stage state request moved to stage.rs
 
-/// Query string of the `/live/ws` upgrade. The connecting UI tags itself with
-/// `?surface=operator|tablet|stage` so the connect/disconnect log records which
-/// surface opened the socket (see #471). `/live/ws` is shared by every UI and
-/// the handshake carries no other surface signal, so it travels as a query param.
-#[derive(serde::Deserialize, Default)]
-struct LiveWsQuery {
-    #[serde(default)]
-    surface: Option<String>,
-    /// `?preview=1` marks a PREVIEW stage client — the small live mirror the
-    /// operator header embeds (`/stage?preview=1`, see stage_preview.rs / #460).
-    /// A preview client receives every live event (so it renders live) but MUST
-    /// NOT register in the stage-connection tracker: it is not a real stage TV
-    /// and would otherwise inflate the operator's "N stage displays connected"
-    /// monitor count. The exclusion is enforced server-side in serve_websocket.
-    #[serde(default)]
-    preview: Option<String>,
-}
-
-/// Normalise the `?surface=` query param to a non-empty label for logging.
-/// A missing or empty value becomes `"unknown"`.
-fn normalize_ws_surface(surface: Option<String>) -> String {
-    match surface {
-        Some(s) if !s.is_empty() => s,
-        _ => "unknown".to_string(),
-    }
-}
-
-/// True when the `?preview=` query param marks a preview stage client (`1` or
-/// `true`). Preview clients are excluded from the stage-monitor count (#460).
-fn ws_is_preview(preview: Option<String>) -> bool {
-    matches!(preview.as_deref(), Some("1") | Some("true"))
-}
-
 #[instrument(skip_all)]
 async fn live_websocket(
     ws: WebSocketUpgrade,
-    Query(query): Query<LiveWsQuery>,
+    Query(listener): Query<Listener>,
     headers: HeaderMap,
     connect_info: Option<Extension<ConnectInfo<SocketAddr>>>,
     State(state): State<AppState>,
@@ -642,8 +294,9 @@ async fn live_websocket(
     // router served without it (tests) still upgrades.
     let peer = connect_info.map(|Extension(ConnectInfo(addr))| addr);
     let client_ip = integrations::extract_client_ip(&headers, peer);
-    let surface = normalize_ws_surface(query.surface);
-    let preview = ws_is_preview(query.preview);
+    let named = listener.surface.filter(|surface| !surface.is_empty());
+    let surface = named.unwrap_or_else(|| "unknown".to_string());
+    let preview = listener.preview == Some(1);
     ws.on_upgrade(move |socket| async move {
         crate::live::serve_websocket(hub, connections, socket, client_ip, peer, surface, preview)
             .await;
@@ -690,6 +343,18 @@ impl AppError {
         )
     }
 
+    /// A broken rule `R` of the core is said in its own words (422); anything
+    /// else by the conversion below.
+    fn by_rule<R>(err: anyhow::Error) -> Self
+    where
+        R: std::fmt::Display + std::fmt::Debug + Send + Sync + 'static,
+    {
+        match err.downcast_ref::<R>() {
+            Some(rule) => Self::unprocessable(rule.to_string()),
+            None => Self::from(err),
+        }
+    }
+
     /// 409: the request targeted state that changed underneath it (#558 V8 —
     /// a paste's `anchorSlideId` no longer exists because a concurrent
     /// structural edit removed it). The client should refresh and retry,
@@ -722,6 +387,17 @@ impl AppError {
             StatusCode::BAD_GATEWAY
         };
         Self::new(status, anyhow::anyhow!(err.to_string()))
+    }
+
+    /// 429 with `Retry-After`: who asks so often waits.
+    fn too_many_requests(message: impl Into<String>, retry_after_secs: u64) -> Self {
+        Self {
+            retry_after: Some(retry_after_secs),
+            ..Self::new(
+                StatusCode::TOO_MANY_REQUESTS,
+                anyhow::anyhow!(message.into()),
+            )
+        }
     }
 
     /// 503 with `Retry-After: <retry_after_secs>` header.
@@ -785,14 +461,9 @@ impl From<anyhow::Error> for AppError {
     }
 }
 
-#[derive(Serialize)]
-struct ErrorBody {
-    message: String,
-}
-
 impl IntoResponse for AppError {
     fn into_response(self) -> Response {
-        let body = Json(ErrorBody {
+        let body = Json(presenter_api::Refusal {
             message: self.error.to_string(),
         });
         let mut resp = (self.status, body).into_response();
@@ -805,11 +476,6 @@ impl IntoResponse for AppError {
     }
 }
 
-fn parse_uuid(field: &str, value: &str) -> Result<Uuid, AppError> {
-    Uuid::parse_str(value)
-        .map_err(|_| AppError::bad_request_message(format!("{field} must be a valid UUID")))
-}
-
 #[cfg(test)]
 mod ai_conversation_tests;
 #[cfg(test)]
@@ -818,18 +484,6 @@ mod ai_status_tests;
 mod ai_tests;
 #[cfg(test)]
 mod app_error_from_anyhow_tests;
-#[cfg(test)]
-mod libraries_trash_tests;
-#[cfg(test)]
-mod presentations_copy_tests;
-#[cfg(test)]
-mod presentations_paste_tests;
-#[cfg(test)]
-mod presentations_slide_edit_tests;
-#[cfg(test)]
-mod stream_presets_tests;
-#[cfg(test)]
-mod stream_tests;
 #[cfg(test)]
 mod sync_tests;
 #[cfg(test)]

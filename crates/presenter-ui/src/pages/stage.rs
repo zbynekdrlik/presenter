@@ -1,11 +1,14 @@
 use leptos::prelude::*;
+use presenter_api::bible::wall::ReadShownSlide;
+use presenter_api::devices::cameras::ListCameras;
+use presenter_api::stage::{InLayout, ReadBroadcastLive, ReadLayout, ReadSnapshot};
 use std::rc::Rc;
 use wasm_bindgen::prelude::*;
 
 use super::stage_events::{
     apply_layout_code, apply_stage_event, apply_stage_snapshot, StageSyncGeneration,
 };
-use crate::api;
+use crate::api::call::call;
 use crate::components::stage::{
     api_ambient::ApiAmbient, api_stage::ApiStage, bible_layout::BibleLayout,
     fulltext_layout::FulltextLayout, ndi_fullscreen::NdiFullscreen, preach_layout::PreachLayout,
@@ -316,21 +319,21 @@ pub fn StagePage() -> impl IntoView {
 fn resync_stage_state(ctx: StageContext, generation: StageSyncGeneration) {
     leptos::task::spawn_local(async move {
         let before = generation.current();
-        if let Ok(layout_resp) = api::stage::get_layout().await {
+        if let Ok(layout_resp) = call(ReadLayout, (), ()).await {
             if generation.current() == before {
                 apply_layout_code(&ctx, &layout_resp.code);
             }
         }
         let before = generation.current();
-        if let Ok(snapshot) = api::stage::get_snapshot().await {
+        if let Ok(snapshot) = call(ReadSnapshot, (), InLayout::default()).await {
             if generation.current() == before {
                 apply_stage_snapshot(&ctx, snapshot);
             }
         }
-        if let Ok(broadcast) = api::stage::get_broadcast_live().await {
+        if let Ok(broadcast) = call(ReadBroadcastLive, (), ()).await {
             ctx.broadcast_live.set(broadcast.enabled);
         }
-        if let Ok(output) = api::bible::get_active_slide_output().await {
+        if let Ok(output) = call(ReadShownSlide, (), ()).await {
             ctx.bible_overlay.set(output);
         }
     });
@@ -344,12 +347,12 @@ fn resync_stage_state(ctx: StageContext, generation: StageSyncGeneration) {
 /// reactivate, different source) propagates.
 fn sync_ndi_source_state(ctx: StageContext) {
     leptos::task::spawn_local(async move {
-        let Ok(sources) = api::ndi::list_video_sources().await else {
+        let Ok(sources) = call(ListCameras, (), ()).await else {
             return;
         };
         match sources.iter().find(|s| s.is_active) {
             Some(active) => {
-                let id = Some(active.id.clone());
+                let id = Some(active.id.to_string());
                 if ctx.ndi_active_source_id.get_untracked() != id {
                     // New/changed source (incl. every FRESH page load / stage
                     // relaunch, where the prior id is None): start in the

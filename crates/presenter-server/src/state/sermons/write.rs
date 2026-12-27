@@ -20,23 +20,11 @@ use super::super::AppState;
 use super::commit::{log_sermon_write, SermonChange, SermonLine};
 use super::snapshot::ItemRange;
 use super::view::SermonDetail;
-use super::{SermonOp, SermonOrigin, SermonRefusal};
+use super::{SermonDraft, SermonOp, SermonOrigin, SermonRefusal};
 use crate::bible_remote;
 use crate::live::LiveEvent;
 
 const ITEM_NOT_FOUND: &str = "sermon item not found";
-
-/// `POST /bible/sermons`: every field optional (spec §7.6 defaults).
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub(crate) struct SermonDraft {
-    pub(crate) title: Option<String>,
-    pub(crate) service_date: Option<NaiveDate>,
-    pub(crate) default_translation: Option<String>,
-    /// `None` = no second language (#937: never the Bible preference's
-    /// secondary, which is the live console's; the preacher picks one in the
-    /// editor).
-    pub(crate) secondary_translation: Option<String>,
-}
 
 pub(super) fn check_revision(snapshot: &SermonSnapshot, expected: i64) -> anyhow::Result<()> {
     if snapshot.sermon.revision == expected {
@@ -116,7 +104,9 @@ impl AppState {
 
     /// A new, empty sermon (revision 0) with the spec §7.6 defaults: the next
     /// Sunday, "Kázeň D. M. YYYY", the Bible preference's MAIN translation and
-    /// no second language unless the request names one (#937).
+    /// no second language unless the request names one (#937: never the
+    /// preference's secondary, which is the live console's; the preacher picks
+    /// one in the editor).
     pub(crate) async fn create_sermon(
         &self,
         draft: SermonDraft,

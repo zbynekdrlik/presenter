@@ -19,9 +19,13 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use leptos::wasm_bindgen::{closure::Closure, JsCast, JsValue};
-use leptos::web_sys::{Response, RtcPeerConnection};
+use leptos::wasm_bindgen::{closure::Closure, JsCast};
+use leptos::web_sys::RtcPeerConnection;
+use presenter_api::picture::{Connection, ReportConnection};
 use wasm_bindgen_futures::{spawn_local, JsFuture};
+
+use crate::api::call::call;
+use crate::api::ApiError;
 
 use super::ndi_beacon::extract_inbound_video;
 use super::ndi_frame_stats::FrameStats;
@@ -64,60 +68,12 @@ pub(crate) fn session_presented_fps(
     Some(f64::from(count_now - prev_count) / (elapsed_ms / 1000.0))
 }
 
-/// Build the compact `POST /ndi/sessions/{id}/client-stats` body. Pure —
-/// host-testable; camelCase keys match the server `NdiClientStatsReport` DTO.
-pub(crate) fn build_client_stats_body(
-    presented_fps: f64,
-    max_present_gap_ms: f64,
-    jitter_buffer_ms: Option<f64>,
-    frames_decoded: f64,
-    frames_live: bool,
-) -> String {
-    serde_json::json!({
-        "presentedFps": presented_fps,
-        "maxPresentGapMs": max_present_gap_ms,
-        "jitterBufferMs": jitter_buffer_ms,
-        "framesDecoded": frames_decoded,
-        "framesLive": frames_live,
-    })
-    .to_string()
-}
-
-/// Whether the reporter keeps POSTing after a client-stats response with
-/// `status` (`None` = no response at all: the request could not be built or
-/// the fetch failed). Only a 404 stops it: the server answers 404 only for a
-/// session it no longer has (reaped), and that id never comes back, so every
-/// further POST would be one more console error. Stored (204), no NDI SDK or
-/// a busy manager (503), any other status and a network error say nothing
-/// final about the session. Pure — host-testable.
-pub(crate) fn keep_reporting_after(status: Option<u16>) -> bool {
-    status != Some(404)
-}
-
-/// POST the compact sample to the session-keyed endpoint and return the HTTP
-/// status, or `None` when no response arrived. Errors are otherwise tolerated
-/// silently; the caller decides via `keep_reporting_after`.
-async fn post_session_stats(session_id: &str, body: String) -> Option<u16> {
-    let init = leptos::web_sys::RequestInit::new();
-    init.set_method("POST");
-    init.set_body(&JsValue::from_str(&body));
-    let Ok(headers) = leptos::web_sys::Headers::new() else {
-        return None;
-    };
-    let _ = headers.set("Content-Type", "application/json");
-    init.set_headers(&headers);
-    let url = format!("/ndi/sessions/{session_id}/client-stats");
-    let Ok(request) = leptos::web_sys::Request::new_with_str_and_init(&url, &init) else {
-        return None;
-    };
-    let window = leptos::web_sys::window()?;
-    let Ok(response) = JsFuture::from(window.fetch_with_request(&request)).await else {
-        return None;
-    };
-    let Ok(response) = response.dyn_into::<Response>() else {
-        return None;
-    };
-    Some(response.status())
+/// Does the server no longer have this session? Only a 404 says so, and that id
+/// never comes back, so every further report would be one more console error.
+/// Any other refusal (no NDI library, a busy manager: 503) and an answer that
+/// never came say nothing final about the session.
+fn is_gone(answer: &Result<(), ApiError>) -> bool {
+    answer.as_ref().is_err_and(ApiError::is_not_found)
 }
 
 /// Start the ~5s per-session stats reporter. Returns the `setInterval` handle
@@ -160,20 +116,20 @@ pub(crate) fn start_session_stats_reporter(
         spawn_local(async move {
             if let Ok(report) = JsFuture::from(pc.get_stats()).await {
                 let inbound = extract_inbound_video(&report);
-                let body = build_client_stats_body(
+                let connection = Connection {
                     presented_fps,
                     max_present_gap_ms,
-                    inbound.jitter_buffer_ms,
-                    inbound.frames_decoded.unwrap_or(0.0),
+                    jitter_buffer_ms: inbound.jitter_buffer_ms,
+                    frames_decoded: inbound.frames_decoded.unwrap_or(0.0),
                     frames_live,
-                );
+                };
                 // An earlier POST's 404 may have landed during the getStats await.
                 if gone.get() {
                     return;
                 }
-                let status = post_session_stats(&session_id, body).await;
+                let answer = call(ReportConnection, session_id.clone(), connection).await;
                 // `replace` keeps the log to one line even if two POSTs race.
-                if !keep_reporting_after(status) && !gone.replace(true) {
+                if is_gone(&answer) && !gone.replace(true) {
                     leptos::logging::log!(
                         "ndi session stats: session {session_id} gone (404), reporter stopped"
                     );
@@ -251,44 +207,18 @@ mod tests {
     }
 
     #[test]
-    fn body_is_camelcase_matching_the_server_dto() {
-        let body = build_client_stats_body(29.5, 42.0, Some(11.0), 900.0, true);
-        assert!(body.contains("\"presentedFps\":29.5"), "{body}");
-        assert!(body.contains("\"maxPresentGapMs\":42.0"), "{body}");
-        assert!(body.contains("\"jitterBufferMs\":11.0"), "{body}");
-        assert!(body.contains("\"framesDecoded\":900.0"), "{body}");
-        assert!(body.contains("\"framesLive\":true"), "{body}");
-    }
-
-    #[test]
-    fn body_serializes_absent_jitter_as_null() {
-        let body = build_client_stats_body(30.0, 33.0, None, 100.0, false);
-        assert!(body.contains("\"jitterBufferMs\":null"), "{body}");
-    }
-
-    #[test]
     fn a_404_means_the_session_is_gone_so_reporting_stops() {
-        assert!(
-            !keep_reporting_after(Some(404)),
-            "a reaped session answers 404 forever — every further POST is one more console error"
-        );
+        let reaped = "NDI session not found".to_string();
+        assert!(is_gone(&Err(ApiError::Refused(404, reaped))));
+        assert!(is_gone(&Err(ApiError::Status(404, String::new()))));
     }
 
     #[test]
-    fn stored_and_transient_statuses_keep_reporting() {
-        for status in [200, 204, 400, 429, 500, 502, 503] {
-            assert!(
-                keep_reporting_after(Some(status)),
-                "status {status} does not mean the session is gone"
-            );
+    fn a_stored_report_and_every_other_refusal_keep_reporting() {
+        assert!(!is_gone(&Ok(())));
+        for status in [400, 429, 500, 502, 503] {
+            let refused = Err(ApiError::Refused(status, "busy".to_string()));
+            assert!(!is_gone(&refused), "{status} does not say it is gone");
         }
-    }
-
-    #[test]
-    fn a_network_error_keeps_reporting() {
-        assert!(
-            keep_reporting_after(None),
-            "a dropped fetch (no response at all) must not stop the reporter"
-        );
     }
 }

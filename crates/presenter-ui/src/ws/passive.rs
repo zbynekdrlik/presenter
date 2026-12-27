@@ -125,7 +125,7 @@ pub fn use_passive_websocket(surface: &'static str, on_event: LiveEventHandler) 
 fn connect(shared: Rc<Shared>) {
     let generation = shared.generation.begin();
     leptos::task::spawn_local(async move {
-        match WebSocket::open(&super::ws_url(shared.surface)) {
+        match WebSocket::open(&super::events_for(shared.surface)) {
             Ok(socket) => {
                 use futures_util::StreamExt;
                 // `_write` stays bound: dropping the write half could close the socket.

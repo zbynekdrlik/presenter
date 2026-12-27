@@ -31,8 +31,8 @@ paths:
 - **Dates:** `service_date` is TEXT `YYYY-MM-DD` (the server's LOCAL date, `TipClock`). Filter by
   equality / lexical order (active list, duplicate check, retention `service_date < today − 30`);
   compare timestamps in Rust, never in SQL.
-- **Refusals:** validation + rate limits are decided in the state layer → `TipRefusal`, mapped in
-  `router/interpreter_tips.rs::map_tip_error` (422 Slovak rule / 429 + `Retry-After`). Unknown id
+- **Refusals:** validation + rate limits are decided in the state layer → `TipRefusal`, answered in
+  `router/interpreter_tips.rs::refused` (422 Slovak rule / 429 + `Retry-After`). Unknown id
   (404) and another day's restore (409) are `RepositoryError` through the central mapping. Never
   route the state refusals through `RepositoryError`.
 - **Create order:** validate → duplicate → rate limit → insert → publish. A 422 or a duplicate never
@@ -107,9 +107,9 @@ paths:
   would retarget that click). A hide is optimistic: `pending_dismiss` keeps the tip out of every list
   until its POST answered, and a Späť pressed meanwhile waits for it (`restore_after`). The undo
   offer is a ticketed 5 s `Timeout` (`try_` signal calls inside timers).
-- **Errors:** the tips client's writes use `api::post_json_refusal`: a non-2xx whose body IS the
-  server's JSON error body is `ApiError::Refused(code, message)`, any other body (a proxy / gateway
-  page) stays `ApiError::Status`. `state::interpreter::failure_status` maps that to the helpers'
+- **Errors:** `call` makes a non-2xx whose body IS the server's JSON error body
+  `ApiError::Refused(code, message)`, any other body (a proxy / gateway page) stays
+  `ApiError::Status`. `state::interpreter::failure_status` maps that to the helpers'
   input (the text is empty for a `Status`), so the tablet's `tip_error_text` (server text only for a
   404 / 409 / 422 / 429 refusal) and the šepkár page's `sepkar_error_text` (verbatim for a 422 / 429
   refusal only; the fields are kept) show a fixed Slovak line for a proxy page, never its text. The

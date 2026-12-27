@@ -336,8 +336,8 @@ test("Back from a hit finds the list as it was, unasked", async ({ browser }) =>
 test("a newer search wins over a slow older one", async ({ browser }) => {
   const opened = await openStudy(browser, app.baseURL, PHONE_390);
   const { page } = opened;
-  const late = page.waitForResponse(/\/bible\/search\?query=viera/);
-  const release = await gateRoute(page, /\/bible\/search\?query=viera/);
+  const late = page.waitForResponse(/\/bible\/search\?(.*&)?query=viera/);
+  const release = await gateRoute(page, /\/bible\/search\?(.*&)?query=viera/);
   await field(page).tap();
   await field(page).fill("viera");
   await field(page).press("Enter");

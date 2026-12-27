@@ -228,12 +228,10 @@ fn on_escape(ctx: StreamEditorCtx, gesture: StoredValue<Gesture>) {
             leptos::logging::log!("stream canvas: Escape cancelled the gesture, frame restored");
             ctx.set_draft_frame(frame);
         }
-        Some(EscapeAction::Deselect) => {
-            if ctx.deselect_element() {
-                leptos::logging::log!("stream canvas: Escape deselected the element");
-            }
+        Some(EscapeAction::Deselect) if ctx.deselect_element() => {
+            leptos::logging::log!("stream canvas: Escape deselected the element");
         }
-        None => {}
+        Some(EscapeAction::Deselect) | None => {}
     }
 }
 

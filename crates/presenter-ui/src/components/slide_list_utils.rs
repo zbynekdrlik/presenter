@@ -1,4 +1,4 @@
-use presenter_core::{resolve_sequence, Presentation};
+use presenter_core::{resolve_sequence, Presentation, SlideId};
 
 /// Format text with `<br>` for line breaks and highlight lines exceeding limit.
 pub(super) fn format_multiline(text: &str, limit: u32) -> String {
@@ -58,7 +58,7 @@ pub(super) struct GroupDisplay {
 /// Resolve `slide_id`'s badge/placeholder by re-running the group cascade
 /// over the FULL, current `pres.slides` — a fresh, cheap O(n) computation
 /// rather than depending on a stale snapshot captured at a full-list render.
-pub(super) fn resolve_group_display(pres: &Presentation, slide_id: &str) -> GroupDisplay {
+pub(super) fn resolve_group_display(pres: &Presentation, slide: SlideId) -> GroupDisplay {
     let resolved = resolve_sequence(&pres.slides);
     let mut prev_effective: Option<String> = None;
     for (raw, resolved_slide) in pres.slides.iter().zip(resolved.iter()) {
@@ -67,7 +67,7 @@ pub(super) fn resolve_group_display(pres: &Presentation, slide_id: &str) -> Grou
             .as_ref()
             .map(|g| g.name().to_string());
         let is_new = effective_group_name != prev_effective;
-        if raw.id.to_string() == slide_id {
+        if raw.id == slide {
             let explicit_group_name = raw.content.group.as_ref().map(|g| g.name().to_string());
             let main_is_empty = resolved_slide.main.value().is_empty();
             let badge_text = if main_is_empty && explicit_group_name.is_none() {
@@ -121,7 +121,7 @@ mod group_display_tests {
     #[test]
     fn first_slide_with_explicit_group_is_not_inherited() {
         let pres = presentation(vec![slide("A", Some("Verse 1"))]);
-        let display = resolve_group_display(&pres, &pres.slides[0].id.to_string());
+        let display = resolve_group_display(&pres, pres.slides[0].id);
         assert_eq!(display.badge_text, Some("Verse 1".to_string()));
         assert!(!display.badge_inherited);
         assert_eq!(display.edit_placeholder, "");
@@ -130,8 +130,8 @@ mod group_display_tests {
     #[test]
     fn following_slide_without_its_own_group_inherits_and_is_marked_inherited() {
         let pres = presentation(vec![slide("A", Some("Verse 1")), slide("B", None)]);
-        let second_id = pres.slides[1].id.to_string();
-        let display = resolve_group_display(&pres, &second_id);
+        let second_id = pres.slides[1].id;
+        let display = resolve_group_display(&pres, second_id);
         assert_eq!(display.badge_text, Some("Verse 1".to_string()));
         assert!(display.badge_inherited);
         assert_eq!(
@@ -147,8 +147,8 @@ mod group_display_tests {
             slide("B", None),
             slide("C", Some("Chorus")),
         ]);
-        let third_id = pres.slides[2].id.to_string();
-        let display = resolve_group_display(&pres, &third_id);
+        let third_id = pres.slides[2].id;
+        let display = resolve_group_display(&pres, third_id);
         assert_eq!(display.badge_text, Some("Chorus".to_string()));
         assert!(!display.badge_inherited);
     }
@@ -158,15 +158,15 @@ mod group_display_tests {
         // #275: an empty main AND no explicit group must render NO badge,
         // even though it would otherwise inherit the previous group.
         let pres = presentation(vec![slide("A", Some("Verse 1")), slide("", None)]);
-        let blank_id = pres.slides[1].id.to_string();
-        let display = resolve_group_display(&pres, &blank_id);
+        let blank_id = pres.slides[1].id;
+        let display = resolve_group_display(&pres, blank_id);
         assert_eq!(display.badge_text, None);
     }
 
     #[test]
     fn unknown_slide_id_returns_default() {
         let pres = presentation(vec![slide("A", Some("Verse 1"))]);
-        let display = resolve_group_display(&pres, "does-not-exist");
+        let display = resolve_group_display(&pres, SlideId::new());
         assert_eq!(display, GroupDisplay::default());
     }
 
@@ -181,8 +181,8 @@ mod group_display_tests {
         // Simulate the save: slide[0] now carries an explicit group.
         pres.slides[0].content.group = Some(SlideGroup::new("Verse 1".to_string()));
 
-        let second_id = pres.slides[1].id.to_string();
-        let display = resolve_group_display(&pres, &second_id);
+        let second_id = pres.slides[1].id;
+        let display = resolve_group_display(&pres, second_id);
         assert_eq!(display.badge_text, Some("Verse 1".to_string()));
         assert!(display.badge_inherited);
     }
@@ -195,16 +195,16 @@ mod group_display_tests {
 /// drags land BEFORE. This guarantees every distinct drag visibly moves the
 /// slide (the previous drop-position heuristic could be a no-op on forward
 /// drags into a target's upper half).
-pub(super) fn reorder_slide_ids(
-    ids: Vec<String>,
-    dragged: &str,
-    target: &str,
-) -> Option<Vec<String>> {
+pub(super) fn reorder_slide_ids<Id: Copy + PartialEq>(
+    ids: Vec<Id>,
+    dragged: Id,
+    target: Id,
+) -> Option<Vec<Id>> {
     if dragged == target {
         return None;
     }
-    let drag_pos = ids.iter().position(|id| id == dragged)?;
-    let target_pos = ids.iter().position(|id| id == target)?;
+    let drag_pos = ids.iter().position(|id| *id == dragged)?;
+    let target_pos = ids.iter().position(|id| *id == target)?;
     let forward = drag_pos < target_pos;
     let mut new_ids = ids;
     new_ids.remove(drag_pos);
@@ -215,7 +215,7 @@ pub(super) fn reorder_slide_ids(
     } else {
         adjusted_target
     };
-    new_ids.insert(insert_idx, dragged.to_string());
+    new_ids.insert(insert_idx, dragged);
     Some(new_ids)
 }
 
@@ -311,8 +311,8 @@ mod tests {
         assert!(!field_has_warning(long, 0));
     }
 
-    fn ids(items: &[&str]) -> Vec<String> {
-        items.iter().map(|s| s.to_string()).collect()
+    fn ids(items: &[&'static str]) -> Vec<&'static str> {
+        items.to_vec()
     }
 
     #[test]

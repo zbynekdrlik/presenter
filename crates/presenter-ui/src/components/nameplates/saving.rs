@@ -1,21 +1,19 @@
 //! The store's side of the plate saves (#871): it hands every commit,
 //! answer, retry and Zobraziť to the ONE controller ([`SaveControl`],
-//! pure) and carries out what it asks for: a keepalive PATCH with a 15 s
-//! timeout, a retry timer, a toast, a show, a list reload, and the
+//! pure) and carries out what it asks for: a PATCH that outlives the page and
+//! fails after 15 s ([`send`]), a retry timer, a toast, a show, a list reload, and the
 //! [`PlateSave`] each row reads (its „neuložené" marker, the texts it may
 //! stop holding as drafts, and the newest texts it stands on while busy).
 
 use gloo_timers::future::TimeoutFuture;
 use leptos::prelude::*;
+use presenter_api::stream::nameplates::{EditNameplate, PlateText};
 use presenter_core::Nameplate;
 
 use super::save_control::{Commit, Patch, SaveControl, SaveOutcome, Settle, Step, TextLeft, Texts};
-use super::{nameplate_path, NameplateStore, NameplateTextReq};
+use super::NameplateStore;
+use crate::api::call::send;
 use crate::api::ApiError;
-
-/// A plate PATCH that has not answered after this is aborted (a failure),
-/// so a save that never answers never holds its plate (#871 review).
-const SAVE_TIMEOUT_MS: u32 = 15_000;
 
 /// What a row reads about its plate's saves.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -267,18 +265,16 @@ impl NameplateStore {
         });
     }
 
-    /// Start a plate PATCH: a keepalive fetch, handed to the browser before
-    /// this returns (a page closed right after still sends it), aborted
-    /// after [`SAVE_TIMEOUT_MS`].
+    /// Start a plate PATCH; it is with the browser before this returns.
     fn send_patch(self, id: i64, Patch { token, texts }: Patch) {
         let (primary_text, secondary_text) = texts;
-        let req = NameplateTextReq {
+        let text = PlateText {
             primary_text,
             secondary_text,
         };
-        let fetch = crate::api::start_patch_keepalive(&nameplate_path(id), &req, SAVE_TIMEOUT_MS);
+        let sent = send(EditNameplate, id, text);
         leptos::task::spawn_local(async move {
-            let result = crate::api::finish_json::<Nameplate>(fetch).await;
+            let result = sent.await;
             self.finish_save(id, token, result);
         });
     }

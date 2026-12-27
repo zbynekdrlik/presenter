@@ -1,28 +1,26 @@
-//! `GET /bible/study/plans/{id}` (#1067): a committed reading plan, every
+//! A committed reading plan (#1067), every
 //! reference bound to the installed translations (the plan's own first, then
 //! its fallbacks) with the one resolver. References only: the page reads the
-//! text through `/bible/study/chapter` like any chapter.
+//! text like any chapter.
 
-use axum::extract::{Path, State};
-use axum::routing::get;
-use axum::{Json, Router};
+use axum::extract::State;
+use axum::Router;
+use presenter_api::study::reading::ReadPlan;
 use presenter_core::bible::reading_plan::{bind_plan, committed_plan, BoundPlan};
 use presenter_core::bible::resolver::Versification;
 use tracing::instrument;
 
+use super::super::contract::{Call, Serve};
 use super::super::AppError;
 use crate::state::AppState;
 
 pub(crate) fn routes() -> Router<AppState> {
-    Router::new().route("/bible/study/plans/{id}", get(plan))
+    Router::new().serve(ReadPlan, plan)
 }
 
 #[instrument(skip(state))]
-async fn plan(
-    State(state): State<AppState>,
-    Path(id): Path<String>,
-) -> Result<Json<BoundPlan>, AppError> {
-    let plan = committed_plan(&id)
+async fn plan(State(state): State<AppState>, call: Call<ReadPlan>) -> Result<BoundPlan, AppError> {
+    let plan = committed_plan(&call.at)
         .map_err(|err| anyhow::anyhow!("committed reading plan does not parse: {err}"))?
         .ok_or_else(|| AppError::not_found("Plán čítania neexistuje"))?;
     let mut structures = Vec::new();
@@ -54,7 +52,7 @@ async fn plan(
             "plan passages no installed translation has"
         );
     }
-    Ok(Json(bound))
+    Ok(bound)
 }
 
 #[cfg(test)]

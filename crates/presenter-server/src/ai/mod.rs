@@ -117,14 +117,6 @@ pub struct ToolCallFunction {
     pub arguments: String,
 }
 
-/// Summary of a tool execution for the frontend.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ToolAction {
-    pub tool: String,
-    pub result_preview: String,
-}
-
 /// Agent-loop errors that need a specific, friendly translation at the HTTP
 /// boundary — unlike most agent failures (network errors, provider 5xx),
 /// which are simply forwarded via `anyhow`'s `Display` as before.

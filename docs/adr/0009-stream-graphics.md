@@ -41,9 +41,9 @@ companion/stream.rs ──► AppState (state/stream.rs: StreamManager, own lock
                               ▼
                         LiveHub (/live/ws) ────────────────┐
                                                            ▼
-Operator editor (/ui/stream, WASM) ──REST──► router/stream.rs   /stream/{slug} output page (WASM,
+Operator editor (/ui/stream, WASM) ──REST──► router/stream/     /stream/{slug} output page (WASM,
    │ preview iframe /stream/{slug}?preview=1&scene=..            transparent, in OBS browser source)
-   └─ asset upload ──► router/stream_assets.rs ──► <workdir>/stream-assets/<sha256>.<ext>
+   └─ asset upload ──► router/stream/assets.rs ──► <workdir>/stream-assets/<sha256>.<ext>
                                                            ▲
 Existing pipelines feed content UNCHANGED:                 │
   LiveEvent::Timers (countdown), LiveEvent::Stage{snapshot}│(lyrics),

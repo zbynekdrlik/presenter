@@ -8,29 +8,14 @@
 //! copy, which „Znova zdieľať“ drops again.
 
 use leptos::prelude::*;
-use presenter_core::{StreamPresetSummary, StreamSceneDef};
-use serde::Serialize;
+use presenter_api::stream::presets::{
+    AddPreset, DeletePreset, ForkScene, ListPresets, NewPreset, PresetName, RenamePreset,
+    ReshareScene, SwitchPreset, UnlinkScene,
+};
+use presenter_core::StreamPresetSummary;
 
-use super::output_paths::def_path;
 use super::StreamEditorCtx;
-
-const PRESETS_PATH: &str = "/stream/api/presets";
-
-/// The def of `slug` as `preset` shows it (`None` = the active preset).
-pub(super) fn def_path_for(slug: &str, preset: Option<i64>) -> String {
-    match preset {
-        Some(id) => format!("{}?preset={id}", def_path(slug)),
-        None => def_path(slug),
-    }
-}
-
-fn preset_path(id: i64) -> String {
-    format!("{PRESETS_PATH}/{id}")
-}
-
-fn scene_ref_path(preset: i64, scene: i64) -> String {
-    format!("{PRESETS_PATH}/{preset}/scenes/{scene}")
-}
+use crate::api::call::call;
 
 /// The preset to edit once the list is known: the current choice while it
 /// still exists, else the active preset, else the first one.
@@ -80,18 +65,6 @@ pub fn delete_scene_question(shared_with: &[String]) -> String {
     }
 }
 
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct CreatePresetReq {
-    name: String,
-    from_preset_id: Option<i64>,
-}
-
-#[derive(Serialize)]
-struct RenamePresetReq {
-    name: String,
-}
-
 fn confirm(question: &str) -> bool {
     crate::utils::window::window()
         .confirm_with_message(question)
@@ -123,7 +96,7 @@ impl StreamEditorCtx {
     /// deleted one falls back to the active preset and reloads the def).
     pub fn reload_presets(self) {
         leptos::task::spawn_local(async move {
-            match crate::api::get_json::<Vec<StreamPresetSummary>>(PRESETS_PATH).await {
+            match call(ListPresets, (), ()).await {
                 Ok(list) => {
                     let current = self.preset.get_untracked();
                     let next = preset_to_edit(current, &list);
@@ -174,9 +147,7 @@ impl StreamEditorCtx {
             return;
         }
         leptos::task::spawn_local(async move {
-            let path = format!("{}/switch", preset_path(preset.id));
-            let body = serde_json::json!({});
-            match crate::api::post_json_detail::<_, StreamPresetSummary>(&path, &body).await {
+            match call(SwitchPreset, preset.id, ()).await {
                 Ok(_) => {
                     self.reload_presets();
                     self.refresh();
@@ -192,12 +163,12 @@ impl StreamEditorCtx {
 
     /// A new preset from the edited one (all scenes linked), then edit it.
     pub fn create_preset(self, name: String) {
-        let req = CreatePresetReq {
+        let preset = NewPreset {
             name: name.trim().to_string(),
             from_preset_id: self.preset.get_untracked(),
         };
         leptos::task::spawn_local(async move {
-            match crate::api::post_json_detail::<_, StreamPresetSummary>(PRESETS_PATH, &req).await {
+            match call(AddPreset, (), preset).await {
                 Ok(created) => {
                     self.presets.update(|list| list.push(created.clone()));
                     self.select_preset(created.id);
@@ -216,13 +187,9 @@ impl StreamEditorCtx {
         let Some(id) = self.preset.get_untracked() else {
             return;
         };
-        let req = RenamePresetReq {
-            name: name.trim().to_string(),
-        };
+        let name = name.trim().to_string();
         leptos::task::spawn_local(async move {
-            match crate::api::patch_json_detail::<_, StreamPresetSummary>(&preset_path(id), &req)
-                .await
-            {
+            match call(RenamePreset, id, PresetName { name }).await {
                 Ok(_) => {
                     self.reload_presets();
                     self.show_toast("Predvoľba premenovaná.", "success");
@@ -243,7 +210,7 @@ impl StreamEditorCtx {
             return;
         }
         leptos::task::spawn_local(async move {
-            match crate::api::delete_detail(&preset_path(preset.id)).await {
+            match call(DeletePreset, preset.id, ()).await {
                 Ok(()) => {
                     self.reload_presets();
                     self.show_toast("Predvoľba zmazaná.", "success");
@@ -259,9 +226,7 @@ impl StreamEditorCtx {
             return;
         };
         leptos::task::spawn_local(async move {
-            let path = format!("{}/fork", scene_ref_path(preset, scene_id));
-            let body = serde_json::json!({});
-            match crate::api::post_json_detail::<_, StreamSceneDef>(&path, &body).await {
+            match call(ForkScene, (preset, scene_id), ()).await {
                 Ok(_) => {
                     self.refresh();
                     self.show_toast("Scéna je teraz vlastná kópia tejto predvoľby.", "success");
@@ -283,9 +248,7 @@ impl StreamEditorCtx {
             self.close_panel();
         }
         leptos::task::spawn_local(async move {
-            let path = format!("{}/reshare", scene_ref_path(preset, scene_id));
-            let body = serde_json::json!({});
-            match crate::api::post_no_content(&path, &body).await {
+            match call(ReshareScene, (preset, scene_id), ()).await {
                 Ok(()) => {
                     self.refresh();
                     self.show_toast("Scéna je znova zdieľaná.", "success");
@@ -304,7 +267,7 @@ impl StreamEditorCtx {
             return;
         }
         leptos::task::spawn_local(async move {
-            match crate::api::delete_detail(&scene_ref_path(preset, scene_id)).await {
+            match call(UnlinkScene, (preset, scene_id), ()).await {
                 Ok(()) => {
                     self.refresh();
                     self.show_toast("Scéna odobratá z predvoľby.", "success");
@@ -509,12 +472,7 @@ mod tests {
     }
 
     #[test]
-    fn the_def_path_names_the_preset_and_the_live_preset_is_marked() {
-        assert_eq!(def_path_for("pre", None), "/stream/api/outputs/pre/def");
-        assert_eq!(
-            def_path_for("pre", Some(3)),
-            "/stream/api/outputs/pre/def?preset=3"
-        );
+    fn the_live_preset_is_marked() {
         assert_eq!(preset_label(&preset(1, "SNV", true)), "SNV (naživo)");
         assert_eq!(preset_label(&preset(2, "PP", false)), "PP");
     }

@@ -2,44 +2,16 @@
 //! the active plain presentation is re-packed, an archived one and a sermon
 //! are left alone.
 
-use axum::body::{to_bytes, Body};
-use axum::http::{Method, Request, StatusCode};
+use axum::http::{Method, StatusCode};
 use presenter_core::{BiblePresentationId, BiblePresentationSlide, BibleSlideId, SlideText};
 use presenter_persistence::NewSermon;
-use serde_json::{json, Value};
-use tower::ServiceExt;
+use serde_json::json;
 
-use crate::router::build_router;
+use crate::router::asked::raw;
 use crate::state::sermons::local_today;
 use crate::state::AppState;
 
 const REF: &str = "Ján 3:1-3 (SEB)";
-
-async fn call(
-    state: &AppState,
-    method: Method,
-    uri: &str,
-    body: Option<Value>,
-) -> (StatusCode, Value) {
-    let mut builder = Request::builder().method(method).uri(uri);
-    let body = match body {
-        Some(value) => {
-            builder = builder.header("content-type", "application/json");
-            Body::from(value.to_string())
-        }
-        None => Body::empty(),
-    };
-    let response = build_router(state.clone())
-        .oneshot(builder.body(body).unwrap())
-        .await
-        .unwrap();
-    let status = response.status();
-    let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
-    (
-        status,
-        serde_json::from_slice(&bytes).unwrap_or(Value::Null),
-    )
-}
 
 fn verse_slides() -> Vec<BiblePresentationSlide> {
     ["1. Prvý verš.", "2. Druhý verš.", "3. Tretí verš."]
@@ -105,7 +77,7 @@ async fn repack_changes_active_plain_presentations_only() {
     }
     state.archive_bible_presentation(archived).await.unwrap();
 
-    let (status, body) = call(
+    let (status, body) = raw(
         &state,
         Method::POST,
         "/bible/presentations/repack",
@@ -130,7 +102,7 @@ async fn repack_changes_active_plain_presentations_only() {
     assert_eq!(mains(&state, sermon).await, untouched);
 
     // A second run finds nothing to change.
-    let (status, again) = call(&state, Method::POST, "/bible/presentations/repack", None).await;
+    let (status, again) = raw(&state, Method::POST, "/bible/presentations/repack", None).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(again["presentations"][0]["changed"], false, "{again}");
 }
@@ -142,11 +114,11 @@ async fn repack_without_a_body_uses_the_saved_limit_and_refuses_a_bad_one() {
     seeded(&state, plain).await;
     let saved = state.get_bible_preferences().await.unwrap().character_limit;
 
-    let (status, body) = call(&state, Method::POST, "/bible/presentations/repack", None).await;
+    let (status, body) = raw(&state, Method::POST, "/bible/presentations/repack", None).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["characterLimit"], saved);
 
-    let (status, _) = call(
+    let (status, _) = raw(
         &state,
         Method::POST,
         "/bible/presentations/repack",

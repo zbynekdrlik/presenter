@@ -7,13 +7,10 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use presenter_core::bible::canonical_book_by_code;
-use presenter_core::bible::people::PersonMention;
-use presenter_core::bible::places::PlaceMention;
+use presenter_core::bible::normalize_strongs;
 use presenter_core::bible::resolver::{Step, Versification};
 use presenter_core::bible::sermon::translation_short_code;
-use presenter_core::bible::things::ThingMention;
-use presenter_core::bible::{normalize_strongs, VerseMarkup};
-use serde::{Deserialize, Serialize};
+use presenter_core::BiblePresentationId;
 
 pub use crate::state::study_field::{
     chapter_grid, preview_target, suggest, suggest_unresolved, ChapterGrid, FieldEnter,
@@ -85,7 +82,7 @@ pub enum StudyView {
     },
     Sermons,
     Sermon {
-        id: String,
+        id: BiblePresentationId,
     },
     /// A reading plan (#1067): its days (`day: None`) or one day's passages.
     Plan {
@@ -114,7 +111,7 @@ pub struct StudyRoute {
     /// The word under `StudySheet::Word`.
     pub word: Option<WordPlace>,
     /// The sermon open beside the reader or the search on a wide screen.
-    pub pane: Option<String>,
+    pub pane: Option<BiblePresentationId>,
 }
 
 impl StudyRoute {
@@ -185,8 +182,8 @@ impl StudyRoute {
         Self::of_view(translation, StudyView::Summary { id })
     }
 
-    pub fn sermon(translation: Option<String>, id: &str) -> Self {
-        Self::of_view(translation, StudyView::Sermon { id: id.to_string() })
+    pub fn sermon(translation: Option<String>, id: BiblePresentationId) -> Self {
+        Self::of_view(translation, StudyView::Sermon { id })
     }
 
     pub fn with_verses(mut self, verses: Option<(u16, u16)>) -> Self {
@@ -250,7 +247,7 @@ impl StudyRoute {
                 "v" => verses = parse_verses(&value),
                 "s" => sheet = StudySheet::parse(&value),
                 "id" => id = Some(value).filter(|id| !id.is_empty()),
-                "pane" => pane = Some(value).filter(|id| !id.is_empty()),
+                "pane" => pane = value.parse().ok(),
                 "n" => number = normalize_strongs(&value),
                 "scope" => scope = Some(normalize_scope(&value)),
                 "w" => word_number = Some(value),
@@ -279,7 +276,9 @@ impl StudyRoute {
                 scope: scope.unwrap_or_else(|| SCOPE_ALL.to_string()),
             },
             Some("sermons") => StudyView::Sermons,
-            Some("sermon") => StudyView::Sermon { id: id? },
+            Some("sermon") => StudyView::Sermon {
+                id: id?.parse().ok()?,
+            },
             Some("plan") => StudyView::Plan { day },
             Some("folder") => StudyView::Folder { folder },
             Some("zhrnutie") => StudyView::Summary {
@@ -377,15 +376,15 @@ impl StudyRoute {
                 params.push(format!("scope={}", urlencoding::encode(scope)));
             }
             StudyView::Sermons => {}
-            StudyView::Sermon { id } => params.push(format!("id={}", urlencoding::encode(id))),
+            StudyView::Sermon { id } => params.push(format!("id={id}")),
             StudyView::Plan { day } => params.extend(day.map(|day| format!("day={day}"))),
             StudyView::Folder { folder } => {
                 params.extend(folder.map(|id| format!("folder={id}")));
             }
             StudyView::Summary { id } => params.extend(id.map(|id| format!("id={id}"))),
         }
-        if let Some(id) = &self.pane {
-            params.push(format!("pane={}", urlencoding::encode(id)));
+        if let Some(id) = self.pane {
+            params.push(format!("pane={id}"));
         }
         if let Some(param) = self.sheet.and_then(StudySheet::to_param) {
             params.push(format!("s={param}"));
@@ -402,10 +401,10 @@ impl StudyRoute {
     }
 
     /// The sermon on this route, as the whole view or beside the text.
-    pub fn open_sermon(&self) -> Option<&str> {
-        match &self.view {
+    pub fn open_sermon(&self) -> Option<BiblePresentationId> {
+        match self.view {
             StudyView::Sermon { id } => Some(id),
-            _ => self.pane.as_deref(),
+            _ => self.pane,
         }
     }
 
@@ -417,7 +416,7 @@ impl StudyRoute {
     /// A move inside the text keeps the sermon beside it.
     pub fn keeping_pane(mut self, current: &Self) -> Self {
         if keeps_sermon(&self.view) && self.pane.is_none() {
-            self.pane.clone_from(&current.pane);
+            self.pane = current.pane;
         }
         self
     }
@@ -426,14 +425,14 @@ impl StudyRoute {
     /// wide screen reads `reading` with the sermon beside it, a narrow one
     /// shows the sermon alone. So a rotation loses neither.
     pub fn for_width(&self, wide: bool, reading: Self) -> Option<Self> {
-        match (&self.view, &self.pane) {
+        match (&self.view, self.pane) {
             (StudyView::Sermon { id }, _) if wide => Some(Self {
                 translation: self.translation.clone().or(reading.translation),
                 view: reading.view,
                 verses: None,
                 sheet: self.sheet,
                 word: None,
-                pane: Some(id.clone()),
+                pane: Some(*id),
             }),
             (_, Some(id)) if !wide && self.shows_pane() => {
                 let mut alone = Self::sermon(self.translation.clone(), id);
@@ -871,26 +870,6 @@ fn fold_char(c: char) -> char {
     }
 }
 
-/// One verse of a chapter, also the unit of the chapter cache.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct StudyVerse {
-    pub verse: u16,
-    pub text: String,
-    /// The segments of a verse with anything more than text (spec §5.2). `text`
-    /// stays what a copy or a sermon takes.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub markup: Option<VerseMarkup>,
-    /// The Bible places the verse names (#1048).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub places: Vec<PlaceMention>,
-    /// The people it names (#1102).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub people: Vec<PersonMention>,
-    /// The plants, metals, animals … it names (#1129).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub things: Vec<ThingMention>,
-}
-
 /// The chapter cache's key and the reader's settle marker: `slk-seb:HEB.11`.
 pub fn chapter_key(translation: &str, book: &str, chapter: u16) -> String {
     format!("{translation}:{book}.{chapter}")
@@ -899,9 +878,10 @@ pub fn chapter_key(translation: &str, book: &str, chapter: u16) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::api::bible::BibleBookDto;
     use crate::state::bible_console::versification;
     use crate::state::study_people::TableId;
+    use crate::state::test_ids;
+    use presenter_api::bible::console::Book;
 
     fn structure(name: &str) -> Versification {
         let raw = match name {
@@ -912,12 +892,12 @@ mod tests {
                 "../../../presenter-core/src/bible/resolver/testdata/structure-eng-kjv.json"
             ),
         };
-        let books: Vec<BibleBookDto> = serde_json::from_str(raw).expect("a structure fixture");
+        let books: Vec<Book> = serde_json::from_str(raw).expect("a structure fixture");
         versification(&books)
     }
 
     fn gospels() -> Versification {
-        let books: Vec<BibleBookDto> = serde_json::from_value(serde_json::json!([
+        let books: Vec<Book> = serde_json::from_value(serde_json::json!([
             { "book": "Ján", "code": "JHN", "number": 43,
               "chapters": [{ "number": 1, "verseCount": 51 }, { "number": 2, "verseCount": 25 }] },
             { "book": "Marek", "code": "MRK", "number": 41,
@@ -1158,11 +1138,12 @@ mod tests {
 
     #[test]
     fn the_sermon_stays_beside_the_strongs_view() {
-        let reader = StudyRoute::parse("t=eng-kjv&p=HEB.11&pane=abc").expect("a route");
+        let id = test_ids::presentation("abc");
+        let reader = StudyRoute::parse(&format!("t=eng-kjv&p=HEB.11&pane={id}")).expect("a route");
         let view =
             StudyRoute::strongs(reader.translation.clone(), "G26", "all").keeping_pane(&reader);
-        assert_eq!(view.pane.as_deref(), Some("abc"));
-        assert!(view.to_url().contains("pane=abc"));
+        assert_eq!(view.pane, Some(id));
+        assert!(view.to_url().contains(&format!("pane={id}")));
     }
 
     #[test]
@@ -1619,15 +1600,18 @@ mod tests {
         let list = StudyRoute::sermons(Some("slk-seb".to_string()));
         assert_eq!(list.to_url(), "/ui/study?view=sermons&t=slk-seb");
         assert_eq!(StudyRoute::parse("view=sermons&t=slk-seb"), Some(list));
-        let editor = StudyRoute::sermon(None, "abc-1");
-        assert_eq!(editor.to_url(), "/ui/study?view=sermon&id=abc-1");
-        assert_eq!(StudyRoute::parse("view=sermon&id=abc-1"), Some(editor));
+        let id = test_ids::presentation("abc-1");
+        let editor = StudyRoute::sermon(None, id);
+        let query = format!("view=sermon&id={id}");
+        assert_eq!(editor.to_url(), format!("/ui/study?{query}"));
+        assert_eq!(StudyRoute::parse(&query), Some(editor));
     }
 
     #[test]
     fn a_sermon_view_needs_its_id() {
         assert_eq!(StudyRoute::parse("view=sermon"), None);
         assert_eq!(StudyRoute::parse("view=sermon&id="), None);
+        assert_eq!(StudyRoute::parse("view=sermon&id=abc-1"), None);
     }
 
     #[test]
@@ -1647,30 +1631,32 @@ mod tests {
     #[test]
     fn a_pane_survives_the_url_beside_text_only() {
         let mut route = StudyRoute::reader("slk-seb", "HEB", 11);
-        route.pane = Some("abc-1".to_string());
+        let id = test_ids::presentation("abc-1");
+        route.pane = Some(id);
         let url = route.to_url();
-        assert!(url.contains("pane=abc-1"), "{url}");
+        assert!(url.contains(&format!("pane={id}")), "{url}");
         assert_eq!(
             StudyRoute::parse(url.split_once('?').unwrap().1),
             Some(route)
         );
-        let list = StudyRoute::parse("view=sermons&pane=abc-1").unwrap();
+        let list = StudyRoute::parse(&format!("view=sermons&pane={id}")).unwrap();
         assert_eq!(list.pane, None);
     }
 
     #[test]
     fn a_move_in_the_text_keeps_the_sermon_and_a_move_to_the_list_leaves_it() {
         let mut current = StudyRoute::reader("slk-seb", "HEB", 11);
-        current.pane = Some("abc-1".to_string());
+        current.pane = Some(test_ids::presentation("abc-1"));
         let next = StudyRoute::reader("slk-seb", "HEB", 12).keeping_pane(&current);
-        assert_eq!(next.open_sermon(), Some("abc-1"));
+        assert_eq!(next.open_sermon(), current.pane);
         let list = StudyRoute::sermons(None).keeping_pane(&current);
         assert_eq!(list.open_sermon(), None);
     }
 
     #[test]
     fn a_wide_screen_opens_the_sermon_beside_the_last_place() {
-        let mut sermon = StudyRoute::sermon(Some("slk-seb".to_string()), "abc-1");
+        let id = test_ids::presentation("abc-1");
+        let mut sermon = StudyRoute::sermon(Some("slk-seb".to_string()), id);
         sermon.sheet = Some(StudySheet::Reorder);
         let last = StudyRoute::reader("eng-kjv", "JHN", 3).with_verses(Some((16, 16)));
         let wide = sermon.for_width(true, last).unwrap();
@@ -1678,22 +1664,18 @@ mod tests {
         assert_eq!(wide.translation.as_deref(), Some("slk-seb"));
         assert_eq!(wide.verses, None);
         assert_eq!(wide.sheet, Some(StudySheet::Reorder));
-        assert_eq!(wide.pane.as_deref(), Some("abc-1"));
+        assert_eq!(wide.pane, Some(id));
     }
 
     #[test]
     fn a_narrow_screen_shows_the_sermon_alone_and_drops_a_verse_sheet() {
         let mut beside = StudyRoute::reader("slk-seb", "HEB", 11).with_verses(Some((1, 1)));
-        beside.pane = Some("abc-1".to_string());
+        let id = test_ids::presentation("abc-1");
+        beside.pane = Some(id);
         beside.sheet = Some(StudySheet::Actions);
         let reading = StudyRoute::reader("slk-seb", "JHN", 3);
         let narrow = beside.for_width(false, reading.clone()).unwrap();
-        assert_eq!(
-            narrow.view,
-            StudyView::Sermon {
-                id: "abc-1".to_string()
-            }
-        );
+        assert_eq!(narrow.view, StudyView::Sermon { id });
         assert_eq!(narrow.sheet, None);
         assert_eq!(narrow.for_width(false, reading.clone()), None);
         assert_eq!(beside.for_width(true, reading), None);
@@ -1766,10 +1748,11 @@ mod tests {
 
     #[test]
     fn compare_keeps_the_sermon_for_the_way_back_without_showing_it() {
-        let reader = StudyRoute::parse("t=slk-seb&p=HEB.11&pane=abc").expect("a route");
+        let id = test_ids::presentation("abc");
+        let reader = StudyRoute::parse(&format!("t=slk-seb&p=HEB.11&pane={id}")).expect("a route");
         let compare = StudyRoute::compare(Some("slk-seb".to_string()), ("HEB", 11, 1), Vec::new())
             .keeping_pane(&reader);
-        assert_eq!(compare.pane.as_deref(), Some("abc"));
+        assert_eq!(compare.pane, Some(id));
         assert!(!compare.shows_pane());
         assert_eq!(
             compare.for_width(false, reader.clone()),
@@ -1777,7 +1760,7 @@ mod tests {
             "a rotation stays"
         );
         let back = StudyRoute::reader("slk-seb", "HEB", 11).keeping_pane(&compare);
-        assert_eq!(back.pane.as_deref(), Some("abc"));
+        assert_eq!(back.pane, Some(id));
         assert!(back.shows_pane());
     }
 }

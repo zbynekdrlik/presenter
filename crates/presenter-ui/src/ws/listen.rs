@@ -24,6 +24,7 @@ use super::passive::{
 use gloo_net::websocket::{futures::WebSocket, Message};
 use gloo_timers::callback::Timeout;
 use leptos::prelude::*;
+use presenter_api::live::HearTranscript;
 use presenter_core::listen::ws::ListenWsMessage;
 use std::cell::Cell;
 use std::rc::Rc;
@@ -61,16 +62,12 @@ pub fn use_listen_websocket(on_message: ListenMessageHandler) -> ReadSignal<Pass
     state
 }
 
-fn listen_ws_url() -> String {
-    format!("{}/listen/ws", super::ws_origin())
-}
-
 /// Open a socket as a NEW generation; when it ends, the next attempt after the
 /// back-off, unless a newer attempt took over.
 fn connect(shared: Rc<Shared>) {
     let generation = shared.generation.begin();
     leptos::task::spawn_local(async move {
-        match WebSocket::open(&listen_ws_url()) {
+        match WebSocket::open(&super::socket(HearTranscript, &())) {
             Ok(socket) => {
                 use futures_util::StreamExt;
                 // `_write` stays bound: dropping the write half could close the socket.

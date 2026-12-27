@@ -4,39 +4,24 @@
 //! `listen-transcript.spec.ts`).
 
 use super::*;
-use crate::router::build_router;
-use axum::body::Body;
-use axum::http::{Method, Request, StatusCode};
+use crate::router::asked::{request, sent};
+use axum::http::{HeaderValue, Method, StatusCode};
 use serde_json::{json, Value};
-use tower::ServiceExt;
 
 const URI: &str = "/bible/suggestions/tips";
 
-async fn send(app: &axum::Router, method: Method, body: Value) -> (StatusCode, Value) {
-    let request = Request::builder()
-        .method(method)
-        .uri(URI)
-        .header("x-forwarded-for", "203.0.113.9")
-        .header("content-type", "application/json")
-        .body(Body::from(body.to_string()))
-        .unwrap();
-    let response = app.clone().oneshot(request).await.unwrap();
-    let status = response.status();
-    let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
-        .await
-        .unwrap();
-    (
-        status,
-        serde_json::from_slice(&bytes).unwrap_or(Value::Null),
-    )
+async fn send(state: &AppState, method: Method, body: Value) -> (StatusCode, Value) {
+    let mut request = request(method, URI, Some(body.to_string()));
+    let sender = HeaderValue::from_static("203.0.113.9");
+    request.headers_mut().insert("x-forwarded-for", sender);
+    sent(state, request).await
 }
 
 #[tokio::test]
 async fn a_switch_is_stored_for_today_audited_and_a_bad_id_refused() {
     let state = AppState::in_memory().await.unwrap();
-    let app = build_router(state.clone());
     let (status, body) = send(
-        &app,
+        &state,
         Method::PUT,
         json!({"operatorId": "bad id", "enabled": true}),
     )
@@ -49,7 +34,7 @@ async fn a_switch_is_stored_for_today_audited_and_a_bad_id_refused() {
     );
 
     let (status, _) = send(
-        &app,
+        &state,
         Method::PUT,
         json!({"operatorId": "operator-a1", "enabled": true}),
     )
@@ -80,7 +65,7 @@ async fn a_switch_is_stored_for_today_audited_and_a_bad_id_refused() {
     assert_eq!(audit[0].actor, "203.0.113.9");
 
     let (status, _) = send(
-        &app,
+        &state,
         Method::PUT,
         json!({"operatorId": "operator-a1", "enabled": false}),
     )
@@ -88,7 +73,7 @@ async fn a_switch_is_stored_for_today_audited_and_a_bad_id_refused() {
     assert_eq!(status, StatusCode::OK);
     let rows = state.listen.transcription().rows().ai_tips.unwrap();
     assert!(rows.operators.is_empty());
-    let (status, body) = send(&app, Method::GET, Value::Null).await;
+    let (status, body) = send(&state, Method::GET, Value::Null).await;
     assert_eq!(status, StatusCode::OK);
     assert!(body.get("tipsOperators").is_some(), "{body}");
 }
@@ -96,10 +81,9 @@ async fn a_switch_is_stored_for_today_audited_and_a_bad_id_refused() {
 #[tokio::test]
 async fn the_33rd_operator_is_refused_and_stores_nothing() {
     let state = AppState::in_memory().await.unwrap();
-    let app = build_router(state.clone());
     for n in 0..presenter_core::listen::ai_tips::MAX_TIPS_OPERATORS {
         let (status, _) = send(
-            &app,
+            &state,
             Method::PUT,
             json!({"operatorId": format!("operator-{n:03}"), "enabled": true}),
         )
@@ -107,7 +91,7 @@ async fn the_33rd_operator_is_refused_and_stores_nothing() {
         assert_eq!(status, StatusCode::OK, "operator {n}");
     }
     let (status, body) = send(
-        &app,
+        &state,
         Method::PUT,
         json!({"operatorId": "operator-one-more", "enabled": true}),
     )

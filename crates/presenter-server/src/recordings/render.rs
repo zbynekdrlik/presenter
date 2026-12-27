@@ -55,7 +55,15 @@ fn is_running(key: &str) -> bool {
     ["remaining", "elapsed"]
         .iter()
         .any(|part| key.contains(part))
-        || ["now", "changedat", "targetlocal"].contains(&key.as_str())
+        || [
+            "now",
+            "changedat",
+            "otherchangedat",
+            "tappedafter",
+            "targetlocal",
+            "servertimems",
+        ]
+        .contains(&key.as_str())
 }
 
 /// `clip := "2h 14m"` → `clip := "<running>"`: whether a clock is there, not
@@ -79,6 +87,33 @@ fn is_time(text: &str) -> bool {
     text.len() >= 20
         && !text.starts_with("2099")
         && chrono::DateTime::parse_from_rfc3339(text).is_ok()
+}
+
+/// An answer as it goes into a file: ids by their names, no clock of the test.
+pub(super) fn an_answer(answer: &Value, names: &mut Names) -> Value {
+    let today = chrono::Local::now().format("%Y-%m-%d").to_string();
+    match answer {
+        Value::Object(fields) => {
+            let field = |(key, value): (&String, &Value)| {
+                let known = match value {
+                    Value::Null => None,
+                    _ if is_measurement(key) => Some("<measured>"),
+                    _ if is_running(key) => Some("<running>"),
+                    _ if key == "defaultServiceDate" => Some("<the next Sunday>"),
+                    _ => None,
+                };
+                let value = known.map_or_else(|| an_answer(value, names), Value::from);
+                (names.replace_in(key), value)
+            };
+            Value::Object(fields.iter().map(field).collect())
+        }
+        Value::Array(items) => items.iter().map(|item| an_answer(item, names)).collect(),
+        Value::String(text) if is_time(text) => Value::from("<time>"),
+        Value::String(text) if *text == today => Value::from("<today>"),
+        Value::String(text) if text == env!("CARGO_PKG_VERSION") => Value::from("<version>"),
+        Value::String(text) => Value::from(names.replace_in(text)),
+        other => other.clone(),
+    }
 }
 
 pub(super) fn values_of(message: &Value, names: &mut Names) -> Values {

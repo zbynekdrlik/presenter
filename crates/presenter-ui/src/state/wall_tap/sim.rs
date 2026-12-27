@@ -7,6 +7,7 @@ use super::{
     AttemptEnd, Confirms, Step, TapAction, WallNews, WallTaps, ATTEMPT_PATIENCE_MS, TAP_LIFETIME,
 };
 use crate::state::server_clock::{Asked, PageTime, CLOCK_SLACK_MS};
+use crate::state::test_ids::{self, slide_name};
 use presenter_core::bible::wall_order::{TapVerdict, WallOrder};
 use presenter_core::bible::wall_tap::{TapAnswer, WallState, WallTap};
 
@@ -193,8 +194,8 @@ impl Sim {
 
     pub fn tap(&mut self, slide: &str, at: f64) {
         let action = TapAction::Show {
-            presentation_id: "p".to_string(),
-            slide_id: slide.to_string(),
+            presentation_id: test_ids::presentation("p"),
+            slide_id: test_ids::slide(slide),
         };
         self.queue.push((at, Event::Tap(action)));
     }
@@ -327,7 +328,7 @@ impl Sim {
     fn play(&mut self, event: Event) {
         match event {
             Event::Tap(action) => {
-                let name = action.slide_id().unwrap_or("clear").to_string();
+                let name = action.slide_id().map_or("clear".to_string(), slide_name);
                 if let Some(last) = self.taps.last_mut().filter(|tap| tap.end == End::Waiting) {
                     last.end = End::Replaced;
                     last.ended_at = self.now;
@@ -497,7 +498,7 @@ impl Sim {
             TapVerdict::Answer(answer) => answer,
             TapVerdict::Apply => {
                 order.record(Some(tap.source()), uptime);
-                self.wall = action.slide_id().map(str::to_string);
+                self.wall = action.slide_id().map(slide_name);
                 self.changes.push(Change {
                     at: self.now,
                     tap: Some(tap.seq),

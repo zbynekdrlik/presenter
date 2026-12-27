@@ -157,8 +157,7 @@ pub fn on_air_target(
     let last = passage
         .segments
         .iter()
-        .filter(|s| s.chapter == first.chapter)
-        .next_back()
+        .rfind(|s| s.chapter == first.chapter)
         .copied()
         .unwrap_or(first);
     let segment = match (first.verse_start, last.verse_end.or(last.verse_start)) {
@@ -206,11 +205,11 @@ pub fn verse_options(structure: &Versification, code: &str, chapter: u16, from: 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::api::bible::BibleBookDto;
     use crate::state::bible_console::{console_view, versification};
+    use presenter_api::bible::console::Book;
 
     fn structure(json: &str) -> Versification {
-        let books: Vec<BibleBookDto> =
+        let books: Vec<Book> =
             serde_json::from_str(json).expect("a /bible/books structure fixture");
         versification(&books)
     }

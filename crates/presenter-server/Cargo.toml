@@ -9,6 +9,7 @@ repository.workspace = true
 [dependencies]
 anyhow.workspace = true
 axum.workspace = true
+presenter-api = { path = "../presenter-api" }
 presenter-core = { path = "../presenter-core" }
 presenter-persistence = { path = "../presenter-persistence" }
 presenter-importer = { path = "../presenter-importer" }

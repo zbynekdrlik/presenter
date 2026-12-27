@@ -1,11 +1,16 @@
 use std::collections::HashMap;
 
 use leptos::prelude::*;
-use presenter_core::{resolve_sequence, ResolvedSlide};
+use presenter_api::library::slides::{
+    AddSlide, DeleteSlide, DuplicateSlide, Position, ReadGroupColors,
+};
+use presenter_core::{resolve_sequence, PresentationId, ResolvedSlide, Slide, SlideId};
 use wasm_bindgen::JsCast;
 
-use crate::api;
+use crate::api::call::call;
+use crate::api::ApiError;
 use crate::state::operator::{OperatorState, SaveStatus};
+use crate::state::show_slide::show_slide;
 use crate::state::AppContext;
 use crate::utils::color::group_pill_style;
 
@@ -18,7 +23,7 @@ use super::slide_list_utils::{
     slide_has_any_warning,
 };
 use super::slide_reorder::{handle_slide_drop, render_song_bubble};
-use super::slide_save::{apply_structural_slides, capture_selection, save_all_fields_from_dom};
+use super::slide_save::{change_slides, save_fields};
 use super::slide_selection::{
     cut_memo, render_insertion_bar, render_select_checkbox, selected_memo,
     setup_clipboard_keyboard, setup_paste_chooser_clear_on_live, setup_selection_clear_on_switch,
@@ -31,19 +36,17 @@ pub fn SlideList() -> impl IntoView {
     let op = use_ctx!(OperatorState);
 
     let group_colors = RwSignal::new(HashMap::<String, String>::new());
-    {
-        leptos::task::spawn_local(async move {
-            if let Ok(colors) = api::presentations::fetch_group_colors().await {
-                group_colors.set(colors);
-            }
-        });
-    }
+    leptos::task::spawn_local(async move {
+        if let Ok(colors) = call(ReadGroupColors, (), ()).await {
+            group_colors.set(colors);
+        }
+    });
 
     // #515: per-slide stage-layout markers of the open presentation
     // (slide_id → layout_code), maintained by the picker module (clears on
     // presentation switch + stale-response guard).
     let slide_stage_markers =
-        crate::components::slide_stage_layout_picker::use_slide_stage_markers(&ctx);
+        crate::components::slide_stage_layout_picker::use_slide_stage_markers(ctx);
 
     // Scroll active slide into view when stage's current slide changes —
     // in Live mode only. #853: in Edit mode the operator owns the scroll; AbleSet
@@ -53,16 +56,14 @@ pub fn SlideList() -> impl IntoView {
     {
         let stage_snapshot = ctx.stage_snapshot;
         let mode = ctx.mode;
-        Effect::new(move |prev_id: Option<Option<String>>| {
-            let current_id = stage_snapshot
-                .get()
-                .and_then(|s| s.current_slide_id.map(|id| id.to_string()));
+        Effect::new(move |prev_id: Option<Option<SlideId>>| {
+            let current_id =
+                stage_snapshot.with(|stage| stage.as_ref().and_then(|s| s.current_slide_id));
             let is_live = mode.get_untracked() == "live";
             if is_live && current_id != prev_id.flatten() {
-                if let Some(ref slide_id) = current_id {
-                    let slide_id = slide_id.clone();
+                if let Some(slide_id) = current_id {
                     gloo_timers::callback::Timeout::new(0, move || {
-                        scroll_slide_into_view(&slide_id);
+                        scroll_slide_into_view(slide_id);
                     })
                     .forget();
                 }
@@ -72,63 +73,29 @@ pub fn SlideList() -> impl IntoView {
     }
 
     // #271 / #853: scroll a newly shown song to its top, or to the stage slide.
-    setup_scroll_on_song_shown(&ctx);
+    setup_scroll_on_song_shown(ctx);
 
     // #554: clear selection/clipboard on song switch + the window C/X/V/Escape
     // shortcut listener. F1: also disarm the paste-target chooser on a
     // switch to live mode (Escape/Clear can't reach it there — see
     // `setup_paste_chooser_clear_on_live`). All one-time setups.
-    setup_selection_clear_on_switch(ctx.clone(), op.clone());
-    setup_clipboard_keyboard(ctx.clone(), op.clone());
-    setup_paste_chooser_clear_on_live(ctx.clone(), op.clone());
+    setup_selection_clear_on_switch(ctx, op);
+    setup_clipboard_keyboard(ctx, op);
+    setup_paste_chooser_clear_on_live(ctx, op);
 
-    let trigger_slide = move |pres_id: String, slide_id: String, next_slide_id: Option<String>| {
-        let playlist_id = ctx.selected_playlist_id.get_untracked();
-        // #496: send the selected playlist-entry index so the server marks the
-        // triggered occurrence of a repeated song active (None outside a playlist).
-        let entry_index = ctx.selected_entry_index.get_untracked();
-        op.triggering_slide_id.set(Some(slide_id.clone()));
-        let triggering_signal = op.triggering_slide_id;
+    let trigger_slide = move |song: PresentationId, slide: SlideId, next: Option<SlideId>| {
+        op.triggering_slide_id.set(Some(slide));
+        let shown = show_slide(ctx, song, slide, next);
         leptos::task::spawn_local(async move {
-            let _ = api::stage::update_state(&api::stage::StageStateRequest {
-                presentation_id: pres_id,
-                current_slide_id: slide_id,
-                next_slide_id,
-                playlist_id,
-                entry_index,
-            })
-            .await;
-            triggering_signal.set(None);
+            shown.await;
+            op.triggering_slide_id.set(None);
         });
     };
 
     let add_slide = move |_: web_sys::MouseEvent| {
-        let pres = ctx.selected_presentation.get_untracked();
-        if let Some(p) = pres {
-            let pres_id = p.id.to_string();
-            let pres_id_for_reconcile = pres_id.clone();
-            let selected_presentation_signal = ctx.selected_presentation;
-            // #556 F3: bump slide_edit_seq the same way every other
-            // slide-structure mutation does, so a slower concurrent
-            // reorder/edit response can't silently resurrect stale
-            // structure once this insert lands.
-            op.slide_edit_seq.update(|seq| *seq += 1);
-            let my_seq = op.slide_edit_seq.get_untracked();
-            let slide_edit_seq = op.slide_edit_seq;
-            let save_status = op.save_status;
-            leptos::task::spawn_local(async move {
-                if let Ok(slides) = api::presentations::insert_slide(&pres_id, None).await {
-                    apply_structural_slides(
-                        pres_id_for_reconcile,
-                        slides,
-                        selected_presentation_signal,
-                        slide_edit_seq,
-                        save_status,
-                        my_seq,
-                    )
-                    .await;
-                }
-            });
+        let song = ctx.selected_presentation;
+        if let Some(song) = song.with_untracked(|song| song.as_ref().map(|song| song.id)) {
+            change(ctx, op, song, call(AddSlide, song, Position::default()));
         }
     };
 
@@ -139,7 +106,7 @@ pub fn SlideList() -> impl IntoView {
             // and "Snímok v riadku − N +". The phone keeps its sticky bubble
             // and the floating "+" over the slides.
             <div class="operator__slides-toolbar operator__slides-toolbar--minimal operator__worktop">
-                {render_song_bubble(ctx.clone(), op.clone(), false)}
+                {render_song_bubble(ctx, op, false)}
                 <Show
                     when=move || {
                         !ctx.phone_shell.get() && ctx.selected_presentation.with(|p| p.is_some())
@@ -179,10 +146,6 @@ pub fn SlideList() -> impl IntoView {
                 </Show>
                 <SlideSelectionPanel />
                 {
-                    // Clone op for each handler that moves it into a closure
-                    let op_dragover = op.clone();
-                    let op_drop = op.clone();
-                    let op_bubble = op.clone();
                     let choosing_paste_target_for_class = op.choosing_paste_target;
                     view! {
                         <div
@@ -204,7 +167,7 @@ pub fn SlideList() -> impl IntoView {
                             data-role="slides"
                             on:wheel=handle_wheel_event
                         on:dragover=move |ev: web_sys::DragEvent| {
-                            if op_dragover.dragging_slide_id.get_untracked().is_some() {
+                            if op.dragging_slide_id.get_untracked().is_some() {
                                 ev.prevent_default();
                             }
                         }
@@ -213,7 +176,7 @@ pub fn SlideList() -> impl IntoView {
                         // order-merge reconciliation, in-flight-typing flush +
                         // focus restore) lives in `slide_reorder::handle_slide_drop`.
                         on:drop=move |ev: web_sys::DragEvent| {
-                            handle_slide_drop(ev, ctx.selected_presentation, &op_drop);
+                            handle_slide_drop(ev, ctx, op);
                         }
                     >
                     // #556 F5: the song bubble is now an IN-FLOW, sticky first
@@ -228,12 +191,8 @@ pub fn SlideList() -> impl IntoView {
                     // real grid item that reserves its own row means no
                     // slide card is ever laid out underneath it, regardless
                     // of scroll position.
-                    {render_song_bubble(ctx.clone(), op_bubble.clone(), true)}
+                    {render_song_bubble(ctx, op, true)}
                     {
-                    // Clone op + ctx inside the block so we can use them in
-                    // nested closures (#554 needs the whole ctx per card).
-                    let op = op.clone();
-                    let ctx = ctx.clone();
                     move || {
                     let mode = ctx.mode.get();
                     let pres = ctx.selected_presentation.get();
@@ -249,8 +208,8 @@ pub fn SlideList() -> impl IntoView {
                         return view! { <p class="empty">"Vyber pieseň vľavo."</p> }.into_any();
                     };
 
-                    let pres_id = presentation.id.to_string();
-                    let raw_slides = presentation.slides.clone();
+                    let song = presentation.id;
+                    let raw_slides = presentation.slides;
                     let resolved: Vec<ResolvedSlide> = resolve_sequence(&raw_slides);
                     let is_live = mode == "live";
                     let is_edit = !is_live;
@@ -263,18 +222,17 @@ pub fn SlideList() -> impl IntoView {
                     // the bars disappear the moment a paste completes even
                     // when Copy deliberately keeps the clipboard alive.
                     let clipboard_active = op.choosing_paste_target.get();
-                    let slide_count = raw_slides.len();
+                    let order: Vec<SlideId> = raw_slides.iter().map(|slide| slide.id).collect();
+                    let slide_count = order.len();
 
                     let mut prev_effective: Option<String> = None;
 
                     let cards = raw_slides
-                        .iter()
-                        .cloned()
-                        .zip(resolved.into_iter())
+                        .into_iter()
+                        .zip(resolved)
                         .enumerate()
                         .map(|(i, (raw_slide, resolved_slide))| {
-                        let card_slide_id = resolved_slide.id;
-                        let slide_id = card_slide_id.to_string();
+                        let slide = resolved_slide.id;
                         let main_text = resolved_slide.main.value().to_string();
                         let translation_text = resolved_slide.translation.value().to_string();
                         let stage_text = resolved_slide.stage.value().to_string();
@@ -317,7 +275,6 @@ pub fn SlideList() -> impl IntoView {
                         // fine-grained Memo, gated on `groups_version`
                         // (bumped after every save) — the same isolation
                         // trick this file already uses for `stage_snapshot`.
-                        let sid_for_group_display = slide_id.clone();
                         let selected_pres_for_group = ctx.selected_presentation;
                         let groups_version = op.groups_version;
                         let group_display = Memo::new(move |_| {
@@ -325,7 +282,7 @@ pub fn SlideList() -> impl IntoView {
                             selected_pres_for_group
                                 .read_untracked()
                                 .as_ref()
-                                .map(|p| resolve_group_display(p, &sid_for_group_display))
+                                .map(|p| resolve_group_display(p, slide))
                                 .unwrap_or_default()
                         });
 
@@ -349,55 +306,21 @@ pub fn SlideList() -> impl IntoView {
                         let translation_html = format_multiline(&translation_text, line_limit);
                         let stage_html = format_multiline(&stage_text, 0);
 
-                        let next_slide_id = presentation.slides.get(i + 1).map(|s| s.id.to_string());
-
-                        let pres_id_edit = pres_id.clone();
-                        let slide_id_edit = slide_id.clone();
-                        let pres_id_dup = pres_id.clone();
-                        let slide_id_dup = slide_id.clone();
-                        let pres_id_del = pres_id.clone();
-                        let slide_id_del = slide_id.clone();
-                        let slide_id_for_article = slide_id.clone();
-                        let slide_index = i;
-
-                        let trigger = trigger_slide;
-
-                        // Clone for drag
-                        let slide_id_drag = slide_id.clone();
-
-                        // Clone for on:click handler
-                        let pres_id_click = pres_id.clone();
-                        let slide_id_click = slide_id.clone();
-                        let next_slide_click = next_slide_id.clone();
-
-                        // Clone for on:pointerdown handler
-                        let pres_id_pointer = pres_id.clone();
-                        let slide_id_pointer = slide_id.clone();
-                        let next_slide_pointer = next_slide_id.clone();
+                        let next_slide = order.get(i + 1).copied();
                         // #850 §6.5: where this card's pointer went down, so a
                         // finger that scrolled is not taken for a tap.
                         let down_at = std::rc::Rc::new(std::cell::Cell::new(None::<(i32, i32)>));
                         let down_at_click = down_at.clone();
 
-                        // Clone for class closure (is-loading check)
-                        let slide_id_class = slide_id.clone();
-
                         // #554: per-card selection/cut markers — fine-grained
                         // Memos so checking a box never rebuilds the list.
-                        let selected_marker = selected_memo(&op, slide_id.clone());
-                        let cut_marker = cut_memo(&op, slide_id.clone());
-
-                        // Clone for save-status badge in slide header
-                        let slide_id_for_badge = slide_id.clone();
-
-                        // Clones for the per-slide stage-layout control (#515)
-                        let pres_id_for_marker = pres_id.clone();
-                        let slide_id_for_marker = slide_id.clone();
+                        let selected_marker = selected_memo(op, slide);
+                        let cut_marker = cut_memo(op, slide);
 
                         // #554: a "paste here" bar before this card while the
                         // clipboard is active (gap i = before slide i).
                         let insertion_bar =
-                            clipboard_active.then(|| render_insertion_bar(ctx.clone(), op.clone(), i));
+                            clipboard_active.then(|| render_insertion_bar(ctx, op, i));
 
                         view! {
                             {insertion_bar}
@@ -411,7 +334,7 @@ pub fn SlideList() -> impl IntoView {
                                     let is_active = ctx.stage_snapshot.with(|snap| {
                                         snap.as_ref()
                                             .and_then(|s| s.current_slide_id)
-                                            == Some(card_slide_id)
+                                            == Some(slide)
                                     });
                                     if is_active {
                                         c.push_str(" is-active");
@@ -419,11 +342,11 @@ pub fn SlideList() -> impl IntoView {
                                     // #853: is-focused is derived here too (not poked into
                                     // the DOM), so a stage event rewriting this class can't
                                     // drop it; only this attribute updates on a focus change.
-                                    if op.focused_slide_id.get().as_deref() == Some(&slide_id_class) {
+                                    if op.focused_slide_id.get() == Some(slide) {
                                         c.push_str(" is-focused");
                                     }
                                     // Add is-loading class during trigger operation
-                                    if op.triggering_slide_id.get().as_deref() == Some(&slide_id_class) {
+                                    if op.triggering_slide_id.get() == Some(slide) {
                                         c.push_str(" is-loading");
                                     }
                                     // #554: selection + cut marking.
@@ -435,15 +358,10 @@ pub fn SlideList() -> impl IntoView {
                                     }
                                     c
                                 }
-                                data-slide-id=slide_id_for_article.clone()
-                                data-slide-index=slide_index
+                                data-slide-id=slide.to_string()
+                                data-slide-index=i
                                 data-group-inherited=if group_inherited { "true" } else { "false" }
                                 on:click={
-                                    let slide_id = slide_id_click.clone();
-                                    let pres_id_trigger = pres_id_click.clone();
-                                    let slide_id_trigger = slide_id_click.clone();
-                                    let next_slide_trigger = next_slide_click.clone();
-                                    let op = op.clone();
                                     move |ev: web_sys::MouseEvent| {
                                         // Skip if click target is an interactive element
                                         if let Some(target) = ev.target() {
@@ -459,8 +377,7 @@ pub fn SlideList() -> impl IntoView {
                                         }
 
                                         // CRITICAL #4 fix: Always update focused_slide_id (both modes)
-                                        op.focused_slide_id.set(Some(slide_id.clone()));
-                                        crate::state::session::set("focusedSlideId", &slide_id);
+                                        focused(op, slide);
 
                                         // A finger that moved more than 10 px scrolled (#850).
                                         let moved = down_at_click.take().is_some_and(|from| {
@@ -470,19 +387,15 @@ pub fn SlideList() -> impl IntoView {
                                         if is_live && !moved {
                                             // CRITICAL #3: Skip-click-trigger debounce check
                                             if let Some((skip_id, expires)) = op.skip_click_trigger.get_untracked() {
-                                                if skip_id == slide_id && js_sys::Date::now() < expires {
+                                                if skip_id == slide && js_sys::Date::now() < expires {
                                                     return;
                                                 }
                                             }
-                                            trigger(pres_id_trigger.clone(), slide_id_trigger.clone(), next_slide_trigger.clone());
+                                            trigger_slide(song, slide, next_slide);
                                         }
                                     }
                                 }
                                 on:pointerdown={
-                                    let slide_id = slide_id_pointer.clone();
-                                    let pres_id = pres_id_pointer.clone();
-                                    let next_slide = next_slide_pointer.clone();
-                                    let op = op.clone();
                                     move |ev: web_sys::PointerEvent| {
                                         // Skip if not left click
                                         if ev.button() != 0 { return; }
@@ -501,8 +414,8 @@ pub fn SlideList() -> impl IntoView {
                                         // for the click, which a scroll never produces (#850).
                                         if is_live && ev.pointer_type() == "mouse" {
                                             let now = js_sys::Date::now();
-                                            op.skip_click_trigger.set(Some((slide_id.clone(), now + 250.0)));
-                                            trigger(pres_id.clone(), slide_id.clone(), next_slide.clone());
+                                            op.skip_click_trigger.set(Some((slide, now + 250.0)));
+                                            trigger_slide(song, slide, next_slide);
                                         }
                                     }
                                 }
@@ -510,17 +423,9 @@ pub fn SlideList() -> impl IntoView {
                                 <header class="operator__slide-header">
                                     <div class="operator__slide-header-left">
                                         // #554: multi-select checkbox (edit mode only)
-                                        {is_edit.then(|| render_select_checkbox(
-                                            ctx.clone(),
-                                            op.clone(),
-                                            slide_id.clone(),
-                                            i,
-                                        ))}
+                                        {is_edit.then(|| render_select_checkbox(ctx, op, slide, i))}
                                         // BLOCKER #5: Drag handle for reordering
                                         {is_edit.then(|| {
-                                            let slide_id = slide_id_drag.clone();
-                                            let op_start = op.clone();
-                                            let op_end = op.clone();
                                             view! {
                                                 <button
                                                     type="button"
@@ -531,13 +436,13 @@ pub fn SlideList() -> impl IntoView {
                                                     aria-label="Presunúť snímku"
                                                     on:dragstart=move |ev: web_sys::DragEvent| {
                                                         if let Some(dt) = ev.data_transfer() {
-                                                            let _ = dt.set_data("application/x-slide-id", &slide_id);
+                                                            let _ = dt.set_data("application/x-slide-id", &slide.to_string());
                                                             dt.set_effect_allowed("move");
                                                         }
-                                                        op_start.dragging_slide_id.set(Some(slide_id.clone()));
+                                                        op.dragging_slide_id.set(Some(slide));
                                                     }
                                                     on:dragend=move |_| {
-                                                        op_end.dragging_slide_id.set(None);
+                                                        op.dragging_slide_id.set(None);
                                                     }
                                                 >
                                                     "\u{2195}"
@@ -588,8 +493,8 @@ pub fn SlideList() -> impl IntoView {
                                     // #515: per-slide stage-layout marker —
                                     // selector in edit mode, badge in live mode.
                                     <crate::components::slide_stage_layout_picker::SlideStageLayoutControl
-                                        pres_id=pres_id_for_marker
-                                        slide_id=slide_id_for_marker
+                                        pres_id=song
+                                        slide_id=slide
                                         is_edit=is_edit
                                         markers=slide_stage_markers
                                     />
@@ -599,10 +504,9 @@ pub fn SlideList() -> impl IntoView {
                                         // only NOTIFIES subscribers when THIS slide's value
                                         // changes — so `<Show>` and its render closure only
                                         // re-evaluate when our own status changes.
-                                        let sid_for_memo = slide_id_for_badge.clone();
                                         let save_status = op.save_status;
                                         let badge_status = Memo::new(move |_| {
-                                            save_status.get().get(&sid_for_memo).map(|(s, _)| *s)
+                                            save_status.with(|notes| notes.get(&slide).map(|(status, _)| *status))
                                         });
                                         view! {
                                             <Show when=move || badge_status.get().is_some()>
@@ -637,58 +541,23 @@ pub fn SlideList() -> impl IntoView {
                                             </Show>
                                         }
                                     }
-                                    {is_edit.then(|| {
-                                        let selected_pres_dup = ctx.selected_presentation;
-                                        let selected_pres_del = ctx.selected_presentation;
-                                        let slide_edit_seq_dup = op.slide_edit_seq;
-                                        let slide_edit_seq_del = op.slide_edit_seq;
-                                        let save_status_dup = op.save_status;
-                                        let save_status_del = op.save_status;
-                                        view! {
-                                            <div class="operator__slide-controls">
-                                                <button type="button" data-action="duplicate"
-                                                    on:click=move |_| {
-                                                        let pres_id = pres_id_dup.clone();
-                                                        let pres_id_for_reconcile = pres_id.clone();
-                                                        let sid = slide_id_dup.clone();
-                                                        let selected_pres = selected_pres_dup;
-                                                        // #556 F3: bump slide_edit_seq + apply the same
-                                                        // guard+merge policy as the reorder response (F1),
-                                                        // so a slower concurrent reorder/edit response can't
-                                                        // silently resurrect stale structure once this
-                                                        // duplicate lands.
-                                                        slide_edit_seq_dup.update(|seq| *seq += 1);
-                                                        let my_seq = slide_edit_seq_dup.get_untracked();
-                                                        leptos::task::spawn_local(async move {
-                                                            if let Ok(slides) = api::presentations::duplicate_slide(&pres_id, &sid).await {
-                                                                apply_structural_slides(pres_id_for_reconcile, slides, selected_pres, slide_edit_seq_dup, save_status_dup, my_seq).await;
-                                                            }
-                                                        });
+                                    {is_edit.then(|| view! {
+                                        <div class="operator__slide-controls">
+                                            <button type="button" data-action="duplicate"
+                                                on:click=move |_| {
+                                                    change(ctx, op, song, call(DuplicateSlide, (song, slide), ()));
+                                                }
+                                            >"Duplikovať"</button>
+                                            <button type="button" data-action="delete"
+                                                on:click=move |_| {
+                                                    let question = format!("Zmazať snímku {}?", i + 1);
+                                                    let window = crate::utils::window::window();
+                                                    if window.confirm_with_message(&question).unwrap_or(false) {
+                                                        change(ctx, op, song, call(DeleteSlide, (song, slide), ()));
                                                     }
-                                                >"Duplikovať"</button>
-                                                <button type="button" data-action="delete"
-                                                    on:click=move |_| {
-                                                        // CRITICAL #1: Add delete confirmation
-                                                        let window = crate::utils::window::window();
-                                                        let confirmed = window.confirm_with_message(&format!("Zmazať snímku {}?", slide_index + 1)).unwrap_or(false);
-                                                        if !confirmed { return; }
-
-                                                        let pres_id = pres_id_del.clone();
-                                                        let pres_id_for_reconcile = pres_id.clone();
-                                                        let sid = slide_id_del.clone();
-                                                        let selected_pres = selected_pres_del;
-                                                        // #556 F3: same seq bump + guard+merge as duplicate.
-                                                        slide_edit_seq_del.update(|seq| *seq += 1);
-                                                        let my_seq = slide_edit_seq_del.get_untracked();
-                                                        leptos::task::spawn_local(async move {
-                                                            if let Ok(slides) = api::presentations::delete_slide(&pres_id, &sid).await {
-                                                                apply_structural_slides(pres_id_for_reconcile, slides, selected_pres, slide_edit_seq_del, save_status_del, my_seq).await;
-                                                            }
-                                                        });
-                                                    }
-                                                >"Zmazať"</button>
-                                            </div>
-                                        }
+                                                }
+                                            >"Zmazať"</button>
+                                        </div>
                                     })}
                                 </header>
                                 <section class="operator__slide-bodies">
@@ -778,25 +647,8 @@ pub fn SlideList() -> impl IntoView {
                                                                 let s = stage_warn_sig.get_untracked();
                                                                 any_warn_sig.set(main_warn_sig.get_untracked() || t || s);
                                                             }
-                                                        on:blur={
-                                                            let pres_id = pres_id_edit.clone();
-                                                            let sid = slide_id_edit.clone();
-                                                            let op = op.clone();
-                                                            move |ev| {
-                                                                let (sel_start, sel_end) = capture_selection(&ev);
-                                                                // Use unified save that gets ALL fields from DOM
-                                                                save_all_fields_from_dom(&pres_id, &sid, "main", sel_start, sel_end, ctx.selected_presentation, &op);
-                                                            }
-                                                        }
-                                                        on:focus={
-                                                            let sid = slide_id.clone();
-                                                            move |_| {
-                                                                op.focused_slide_id.set(Some(sid.clone()));
-                                                                op.focused_field.set(Some("main".to_string()));
-                                                                crate::state::session::set("focusedSlideId", &sid);
-                                                                crate::state::session::set("focusedField", "main");
-                                                            }
-                                                        }
+                                                        on:blur=move |_| save_fields(ctx, op, song, slide)
+                                                        on:focus=move |_| focused(op, slide)
                                                     />
                                                 </label>
                                                 <label>
@@ -812,25 +664,8 @@ pub fn SlideList() -> impl IntoView {
                                                                 let s = stage_warn_sig.get_untracked();
                                                                 any_warn_sig.set(m || trans_warn_sig.get_untracked() || s);
                                                             }
-                                                        on:blur={
-                                                            let pres_id = pres_id_edit.clone();
-                                                            let sid = slide_id_edit.clone();
-                                                            let op = op.clone();
-                                                            move |ev| {
-                                                                let (sel_start, sel_end) = capture_selection(&ev);
-                                                                // Use unified save that gets ALL fields from DOM
-                                                                save_all_fields_from_dom(&pres_id, &sid, "translation", sel_start, sel_end, ctx.selected_presentation, &op);
-                                                            }
-                                                        }
-                                                        on:focus={
-                                                            let sid = slide_id.clone();
-                                                            move |_| {
-                                                                op.focused_slide_id.set(Some(sid.clone()));
-                                                                op.focused_field.set(Some("translation".to_string()));
-                                                                crate::state::session::set("focusedSlideId", &sid);
-                                                                crate::state::session::set("focusedField", "translation");
-                                                            }
-                                                        }
+                                                        on:blur=move |_| save_fields(ctx, op, song, slide)
+                                                        on:focus=move |_| focused(op, slide)
                                                     />
                                                 </label>
                                                 <label>
@@ -847,25 +682,8 @@ pub fn SlideList() -> impl IntoView {
                                                                 let t = trans_warn_sig.get_untracked();
                                                                 any_warn_sig.set(m || t);
                                                             }
-                                                        on:blur={
-                                                            let pres_id = pres_id_edit.clone();
-                                                            let sid = slide_id_edit.clone();
-                                                            let op = op.clone();
-                                                            move |ev| {
-                                                                let (sel_start, sel_end) = capture_selection(&ev);
-                                                                // Use unified save that gets ALL fields from DOM
-                                                                save_all_fields_from_dom(&pres_id, &sid, "stage", sel_start, sel_end, ctx.selected_presentation, &op);
-                                                            }
-                                                        }
-                                                        on:focus={
-                                                            let sid = slide_id.clone();
-                                                            move |_| {
-                                                                op.focused_slide_id.set(Some(sid.clone()));
-                                                                op.focused_field.set(Some("stage".to_string()));
-                                                                crate::state::session::set("focusedSlideId", &sid);
-                                                                crate::state::session::set("focusedField", "stage");
-                                                            }
-                                                        }
+                                                        on:blur=move |_| save_fields(ctx, op, song, slide)
+                                                        on:focus=move |_| focused(op, slide)
                                                     />
                                                 </label>
                                                 <label>
@@ -879,35 +697,8 @@ pub fn SlideList() -> impl IntoView {
                                                         // earlier slide's group save updates this placeholder
                                                         // live instead of only after a reload.
                                                         placeholder=move || group_display.get().edit_placeholder
-                                                        on:blur={
-                                                            let pres_id = pres_id_edit.clone();
-                                                            let sid = slide_id_edit.clone();
-                                                            let op = op.clone();
-                                                            move |ev| {
-                                                                let (sel_start, sel_end) = capture_selection(&ev);
-                                                                // #552/#553: this used to be a bespoke path that did a
-                                                                // full presentation refetch + tracked `.set()` on every
-                                                                // save (forcing a full slide-list rebuild) and a manual
-                                                                // async focus-restore to fight the resulting teardown —
-                                                                // which lost the race badly enough to freeze the page
-                                                                // (any click elsewhere re-blurred the just-refocused
-                                                                // input, retriggering the same cycle forever). Use the
-                                                                // same unified, untracked save path as every other
-                                                                // field: no full rebuild, so no focus to restore, and
-                                                                // its slide_edit_seq guard now also protects group edits
-                                                                // from a stale response overwriting a newer one.
-                                                                save_all_fields_from_dom(&pres_id, &sid, "group", sel_start, sel_end, ctx.selected_presentation, &op);
-                                                            }
-                                                        }
-                                                        on:focus={
-                                                            let sid = slide_id.clone();
-                                                            move |_| {
-                                                                op.focused_slide_id.set(Some(sid.clone()));
-                                                                op.focused_field.set(Some("group".to_string()));
-                                                                crate::state::session::set("focusedSlideId", &sid);
-                                                                crate::state::session::set("focusedField", "group");
-                                                            }
-                                                        }
+                                                        on:blur=move |_| save_fields(ctx, op, song, slide)
+                                                        on:focus=move |_| focused(op, slide)
                                                     />
                                                 </label>
                                             </div>
@@ -920,7 +711,7 @@ pub fn SlideList() -> impl IntoView {
 
                     // #554: the trailing gap (after the last slide).
                     let trailing_bar = clipboard_active
-                        .then(|| render_insertion_bar(ctx.clone(), op.clone(), slide_count));
+                        .then(|| render_insertion_bar(ctx, op, slide_count));
                     view! {
                         {cards}
                         {trailing_bar}
@@ -933,4 +724,24 @@ pub fn SlideList() -> impl IntoView {
             </div>
         </section>
     }
+}
+
+/// The slide the operator works with, also after the page is loaded again.
+fn focused(op: OperatorState, slide: SlideId) {
+    op.focused_slide_id.set(Some(slide));
+    crate::state::session::set("focusedSlideId", &slide.to_string());
+}
+
+/// Sends a change of the slides; the operator is told when it was refused.
+fn change(
+    ctx: AppContext,
+    op: OperatorState,
+    song: PresentationId,
+    sent: impl std::future::Future<Output = Result<Vec<Slide>, ApiError>> + 'static,
+) {
+    leptos::task::spawn_local(async move {
+        if let Err(err) = change_slides(ctx, op, song, sent).await {
+            ctx.show_toast(&format!("Snímky sa nezmenili: {err}"), "error");
+        }
+    });
 }

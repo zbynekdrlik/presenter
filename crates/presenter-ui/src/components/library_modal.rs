@@ -1,230 +1,115 @@
 use leptos::prelude::*;
-use wasm_bindgen::JsCast;
+use presenter_api::library::libraries::{
+    AddLibrary, DeleteLibrary, Favorite, Name, RenameLibrary, SetFavorite,
+};
+use presenter_core::LibraryId;
 
-use crate::components::catalog_open::CatalogOpen;
+use super::catalog_open::open_library;
+use super::modal::{confirm, is_beside, submit, ticked, Dialog};
+use crate::api::call::call;
 use crate::state::operator::OperatorState;
 use crate::state::AppContext;
 
-/// Library list modal + library edit/create modal.
+/// The dialog with all libraries, and the one that makes or changes a library.
 #[component]
 pub fn LibraryModals() -> impl IntoView {
     let ctx = use_ctx!(AppContext);
     let op = use_ctx!(OperatorState);
+    let catalog = ctx.catalog;
+    let dialog = op.dialog;
 
-    let libraries = ctx.libraries;
-    let open_modal_sig = op.open_modal;
-    let favorite_ids = ctx.favorite_library_ids;
+    let name = RwSignal::new(String::new());
+    let favorite = RwSignal::new(false);
 
-    // Edit modal form signals
-    let name_value = RwSignal::new(String::new());
-    let favorite_value = RwSignal::new(false);
-
-    let is_lib_list_open = move || open_modal_sig.get().as_deref() == Some("library-list");
-    let is_lib_edit_open = move || {
-        matches!(
-            open_modal_sig.get().as_deref(),
-            Some("library-edit") | Some("library-create")
-        )
+    let lists = move || dialog.get() == Some(Dialog::Libraries);
+    let edits = move || matches!(dialog.get(), Some(Dialog::Library(_) | Dialog::NewLibrary));
+    let is_new = move || dialog.get() == Some(Dialog::NewLibrary);
+    let name_of = move |id: LibraryId| {
+        catalog.libraries.with_untracked(|libraries| {
+            let library = libraries.iter().find(|library| library.id == id)?;
+            Some(library.name.clone())
+        })
     };
-    let edit_mode = move || {
-        if open_modal_sig.get().as_deref() == Some("library-create") {
-            "create"
-        } else {
-            "edit"
+
+    Effect::new(move || match dialog.get() {
+        Some(Dialog::Library(id)) => {
+            if let Some(now) = name_of(id) {
+                name.set(now);
+                favorite.set(catalog.favorites.with_untracked(|all| all.contains(&id)));
+            }
         }
+        Some(Dialog::NewLibrary) => {
+            name.set(String::new());
+            favorite.set(false);
+        }
+        _ => {}
+    });
+
+    let on_save = move |ev: web_sys::SubmitEvent| {
+        ev.prevent_default();
+        let name = name.get_untracked().trim().to_string();
+        if name.is_empty() {
+            return;
+        }
+        let favorite = favorite.get_untracked();
+        let edited = match dialog.get_untracked() {
+            Some(Dialog::Library(id)) => Some(id),
+            _ => None,
+        };
+        submit(ctx, op, "Chyba", async move {
+            let id = match edited {
+                Some(id) => {
+                    call(RenameLibrary, id, Name { name }).await?;
+                    id
+                }
+                None => {
+                    let made = call(AddLibrary, (), Name { name }).await?.id;
+                    // From now on the dialog is about the library it has made:
+                    // trying again after a failed star makes no second one.
+                    dialog.set(Some(Dialog::Library(made)));
+                    made
+                }
+            };
+            call(SetFavorite, id, Favorite { favorite }).await?;
+            catalog.read_again().await;
+            Ok("Knižnica uložená".to_string())
+        });
     };
 
-    // Populate form when modal opens
-    {
-        let op = op.clone();
-        Effect::new(move || {
-            let modal = op.open_modal.get();
-            match modal.as_deref() {
-                Some("library-edit") => {
-                    if let Some(target_id) = op.modal_target_id.get_untracked() {
-                        let libs = libraries.get_untracked();
-                        if let Some(lib) = libs.iter().find(|l| l.id.to_string() == target_id) {
-                            name_value.set(lib.name.clone());
-                            let favs = favorite_ids.get_untracked();
-                            favorite_value.set(favs.contains(&target_id));
-                        }
-                    }
-                }
-                Some("library-create") => {
-                    name_value.set(String::new());
-                    favorite_value.set(false);
-                }
-                _ => {}
+    let on_delete = move |_| {
+        let Some(Dialog::Library(id)) = dialog.get_untracked() else {
+            return;
+        };
+        let name = name_of(id).unwrap_or_default();
+        if !confirm(&format!("Zmazať knižnicu „{name}“?")) {
+            return;
+        }
+        submit(ctx, op, "Knižnica sa nezmazala", async move {
+            call(DeleteLibrary, id, ()).await?;
+            catalog.read_again().await;
+            Ok("Knižnica zmazaná".to_string())
+        });
+    };
+
+    let star = move |id: LibraryId, favorite: bool| {
+        leptos::task::spawn_local(async move {
+            match call(SetFavorite, id, Favorite { favorite }).await {
+                Ok(()) => catalog.read_again().await,
+                Err(err) => ctx.show_toast(&format!("Chyba: {err}"), "error"),
             }
         });
-    }
-
-    // Save handler
-    let on_save = {
-        let op = op.clone();
-        move |ev: web_sys::SubmitEvent| {
-            ev.prevent_default();
-            // #571: re-entry guard — this handler also runs in "create"
-            // mode, which is NOT idempotent, so a double-submit during the
-            // round-trip must not fire twice (the button is also disabled
-            // off this signal; belt and braces).
-            if op.submitting.get_untracked() {
-                return;
-            }
-            let name = name_value.get_untracked().trim().to_string();
-            if name.is_empty() {
-                return;
-            }
-            let mode = edit_mode();
-            let fav = favorite_value.get_untracked();
-            let target_id = op.modal_target_id.get_untracked().unwrap_or_default();
-            op.submitting.set(true);
-
-            let libraries = ctx.libraries;
-            let favorite_ids = ctx.favorite_library_ids;
-            let toast_message = ctx.toast_message;
-            let toast_variant = ctx.toast_variant;
-            let submitting = op.submitting;
-            let open_modal = op.open_modal;
-            let modal_target = op.modal_target_id;
-
-            leptos::task::spawn_local(async move {
-                let result = if mode == "create" {
-                    match crate::api::libraries::create_library(&name).await {
-                        Ok(lib) => {
-                            let id = lib.id.to_string();
-                            if fav {
-                                let _ = crate::api::libraries::set_favorite(&id, true).await;
-                            }
-                            Ok(())
-                        }
-                        Err(e) => Err(e),
-                    }
-                } else {
-                    // Handle rename and favorite errors instead of silently discarding
-                    match crate::api::libraries::rename_library(&target_id, &name).await {
-                        Ok(()) => crate::api::libraries::set_favorite(&target_id, fav)
-                            .await
-                            .map(|_| ()),
-                        Err(e) => Err(e),
-                    }
-                };
-
-                // Reload
-                if let Ok(libs) = crate::api::libraries::list_libraries().await {
-                    libraries.set(libs);
-                }
-                if let Ok(favs) = crate::api::libraries::get_favorites().await {
-                    favorite_ids.set(favs.into_iter().collect());
-                }
-
-                submitting.set(false);
-                open_modal.set(None);
-                modal_target.set(None);
-                if let Some(body) = crate::utils::window::document_body() {
-                    body.dataset().delete("modalOpen");
-                }
-
-                match result {
-                    Ok(()) => {
-                        toast_variant.set("success".to_string());
-                        toast_message.set(Some("Knižnica uložená".to_string()));
-                    }
-                    Err(e) => {
-                        toast_variant.set("error".to_string());
-                        toast_message.set(Some(format!("Chyba: {e}")));
-                    }
-                }
-            });
-        }
     };
-
-    // Delete handler
-    let on_delete = {
-        let op = op.clone();
-        move |_| {
-            let target_id = op.modal_target_id.get_untracked().unwrap_or_default();
-            let libs = libraries.get_untracked();
-            let lib_name = libs
-                .iter()
-                .find(|l| l.id.to_string() == target_id)
-                .map(|l| l.name.clone())
-                .unwrap_or_default();
-
-            if !crate::components::modal::confirm(&format!("Zmazať knižnicu „{lib_name}“?")) {
-                return;
-            }
-
-            let libraries = ctx.libraries;
-            let open_modal = op.open_modal;
-            let modal_target = op.modal_target_id;
-            let toast_message = ctx.toast_message;
-            let toast_variant = ctx.toast_variant;
-
-            leptos::task::spawn_local(async move {
-                let _ = crate::api::libraries::delete_library(&target_id).await;
-                if let Ok(libs) = crate::api::libraries::list_libraries().await {
-                    libraries.set(libs);
-                }
-                open_modal.set(None);
-                modal_target.set(None);
-                if let Some(body) = crate::utils::window::document_body() {
-                    body.dataset().delete("modalOpen");
-                }
-                toast_variant.set("success".to_string());
-                toast_message.set(Some("Knižnica zmazaná".to_string()));
-            });
-        }
-    };
-
-    // Cancel handler
-    let on_cancel = {
-        let op = op.clone();
-        move |_| {
-            crate::components::modal::close_modal(&op);
-        }
-    };
-
-    // Library list: select a library
-    let on_list_select = {
-        let op = op.clone();
-        let open = CatalogOpen::of(&ctx);
-        move |id: String, name: String| {
-            crate::components::modal::close_modal(&op);
-            open.library(id, name);
-        }
-    };
-
-    // Backdrop close handlers
-    let close_list = {
-        let op = op.clone();
-        move |ev: web_sys::MouseEvent| {
-            let target = ev
-                .target()
-                .and_then(|t| t.dyn_into::<web_sys::HtmlElement>().ok());
-            if let Some(el) = target {
-                if el.class_list().contains("operator__library-modal") {
-                    crate::components::modal::close_modal(&op);
-                }
-            }
-        }
-    };
-
-    let close_list_btn = {
-        let op = op.clone();
-        move |_| crate::components::modal::close_modal(&op)
-    };
-
-    // #571: disable the mutating buttons while a request is in flight.
-    let submitting_sig = op.submitting;
-    let is_submitting = move || submitting_sig.get();
 
     view! {
         // Library list modal
         <div class="operator__library-modal" data-role="library-modal"
-            data-open=move || if is_lib_list_open() { "true" } else { "false" }
-            style:display=move || if is_lib_list_open() { "flex" } else { "none" }
-            on:click=close_list
+            data-open=move || if lists() { "true" } else { "false" }
+            style:display=move || if lists() { "flex" } else { "none" }
+            on:click=move |ev| {
+                if is_beside(&ev, "operator__library-modal") {
+                    dialog.set(None);
+                }
+            }
         >
             <div class="operator__library-modal-panel">
                 <header class="operator__library-modal-header">
@@ -234,56 +119,39 @@ pub fn LibraryModals() -> impl IntoView {
                         class="operator__library-modal-close"
                         data-role="library-modal-close"
                         aria-label="Zavrieť"
-                        on:click=close_list_btn
+                        on:click=move |_| dialog.set(None)
                     >{"\u{00D7}"}</button>
                 </header>
                 <div class="operator__library-modal-body" data-role="library-modal-list">
                     {move || {
-                        let favs = favorite_ids.get();
-                        libraries.get().into_iter().map(|lib| {
-                            let id = lib.id.to_string();
-                            let name = lib.name.clone();
-                            let count = lib.presentation_count;
-                            let is_fav = favs.contains(&id);
-                            let id_click = id.clone();
-                            let name_click = name.clone();
-                            let id_fav = id.clone();
-                            let on_select = on_list_select.clone();
+                        let favorites = catalog.favorites.get();
+                        catalog.libraries.get().into_iter().map(|library| {
+                            let id = library.id;
+                            let is_favorite = favorites.contains(&id);
                             view! {
                                 <div class="operator__library-modal-item operator__list-row"
                                     data-role="library-row"
-                                    data-library-id=id
+                                    data-library-id=id.to_string()
                                 >
                                     <button
                                         type="button"
                                         class="operator__list-action operator__list-action--icon operator__list-action--star"
                                         data-action="library-toggle-favorite"
                                         data-role="library-row-favorite"
-                                        attr:aria-pressed=if is_fav { "true" } else { "false" }
+                                        attr:aria-pressed=if is_favorite { "true" } else { "false" }
                                         on:click=move |ev: leptos::ev::MouseEvent| {
                                             ev.stop_propagation();
-                                            let id = id_fav.clone();
-                                            let new_fav = !is_fav;
-                                            let fav_ids = favorite_ids;
-                                            let libs = libraries;
-                                            leptos::task::spawn_local(async move {
-                                                let _ = crate::api::libraries::set_favorite(&id, new_fav).await;
-                                                if let Ok(favs) = crate::api::libraries::get_favorites().await {
-                                                    fav_ids.set(favs.into_iter().collect());
-                                                }
-                                                if let Ok(ls) = crate::api::libraries::list_libraries().await {
-                                                    libs.set(ls);
-                                                }
-                                            });
+                                            star(id, !is_favorite);
                                         }
                                     >
-                                        {if is_fav { "\u{2605}" } else { "\u{2606}" }}
+                                        {if is_favorite { "\u{2605}" } else { "\u{2606}" }}
                                     </button>
                                     <button type="button" class="operator__list-button" data-role="library-row-open" on:click=move |_| {
-                                        on_select(id_click.clone(), name_click.clone());
+                                        dialog.set(None);
+                                        open_library(ctx, id);
                                     }>
-                                        <span class="operator__list-label">{name}</span>
-                                        <span class="operator__list-meta">{count}</span>
+                                        <span class="operator__list-label">{library.name}</span>
+                                        <span class="operator__list-meta">{library.presentation_count}</span>
                                     </button>
                                 </div>
                             }
@@ -295,9 +163,9 @@ pub fn LibraryModals() -> impl IntoView {
 
         // Library edit/create modal
         <div class="operator__library-edit" data-role="library-edit-modal"
-            data-mode=edit_mode
-            data-open=move || if is_lib_edit_open() { "true" } else { "false" }
-            style:display=move || if is_lib_edit_open() { "flex" } else { "none" }
+            data-mode=move || if is_new() { "create" } else { "edit" }
+            data-open=move || if edits() { "true" } else { "false" }
+            style:display=move || if edits() { "flex" } else { "none" }
         >
             <div class="operator__library-edit-panel">
                 <form class="operator__library-edit-form" data-role="library-edit-form"
@@ -305,7 +173,7 @@ pub fn LibraryModals() -> impl IntoView {
                 >
                     <header class="operator__library-edit-header">
                         <h3 data-role="library-edit-title">
-                            {move || if edit_mode() == "create" { "Nová knižnica" } else { "Upraviť knižnicu" }}
+                            {move || if is_new() { "Nová knižnica" } else { "Upraviť knižnicu" }}
                         </h3>
                     </header>
                     <div class="operator__library-edit-body">
@@ -318,18 +186,16 @@ pub fn LibraryModals() -> impl IntoView {
                                 required
                                 minlength="1"
                                 maxlength="120"
-                                prop:value=move || name_value.get()
-                                on:input=move |ev| name_value.set(event_target_value(&ev))
+                                prop:value=move || name.get()
+                                on:input=move |ev| name.set(event_target_value(&ev))
                             />
                         </label>
                         <label class="operator__library-edit-favorite">
                             <input
                                 type="checkbox"
                                 data-role="library-edit-favorite"
-                                prop:checked=move || favorite_value.get()
-                                on:change=move |ev| {
-                                    favorite_value.set(checkbox_checked(&ev));
-                                }
+                                prop:checked=move || favorite.get()
+                                on:change=move |ev| favorite.set(ticked(&ev))
                             />
                             <span>"Zobraziť v zozname vľavo"</span>
                         </label>
@@ -339,16 +205,16 @@ pub fn LibraryModals() -> impl IntoView {
                             type="button"
                             class="operator__library-edit-delete"
                             data-role="library-edit-delete"
-                            style:display=move || if edit_mode() == "edit" { "inline-block" } else { "none" }
-                            prop:disabled=is_submitting
+                            style:display=move || if is_new() { "none" } else { "inline-block" }
+                            prop:disabled=move || op.submitting.get()
                             on:click=on_delete
                         >"Zmazať knižnicu"</button>
                         <div class="operator__library-edit-actions">
                             <button type="button" data-role="library-edit-cancel"
-                                on:click=on_cancel
+                                on:click=move |_| dialog.set(None)
                             >"Zrušiť"</button>
                             <button type="submit" data-role="library-edit-save"
-                                prop:disabled=is_submitting
+                                prop:disabled=move || op.submitting.get()
                             >"Uložiť"</button>
                         </div>
                     </footer>
@@ -356,12 +222,4 @@ pub fn LibraryModals() -> impl IntoView {
             </div>
         </div>
     }
-}
-
-fn checkbox_checked(ev: &leptos::ev::Event) -> bool {
-    use wasm_bindgen::JsCast;
-    ev.target()
-        .and_then(|t| t.dyn_into::<web_sys::HtmlInputElement>().ok())
-        .map(|el| el.checked())
-        .unwrap_or(false)
 }

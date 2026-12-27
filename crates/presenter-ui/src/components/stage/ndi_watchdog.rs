@@ -214,8 +214,7 @@ impl ReloadEscalation {
         self.check_in_flight.set(true);
         let escalation = Rc::clone(self);
         spawn_local(async move {
-            let has_streaming =
-                super::ndi_reload_guard::fetch_healthz_has_streaming_pipeline().await;
+            let has_streaming = super::ndi_reload_guard::server_plays_now().await;
             escalation.check_in_flight.set(false);
             // The post-await reload decision (incl. the #417 page-teardown gate)
             // is centralized in `should_reload_after_check`. If it says no, the

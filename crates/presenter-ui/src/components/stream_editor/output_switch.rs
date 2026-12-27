@@ -1,12 +1,12 @@
 //! The editor's output LIST and output SWITCH (#785, #827, #842, #855): the
-//! `ctx` methods that reload `GET /stream/api/outputs` and move the editor to
-//! another output. Split out of `mod.rs` (the #742 pattern) to keep it under
-//! the file-size gate; the pure helpers they call live in `output_paths.rs`.
+//! `ctx` methods that reload the list and move the editor to another output.
+//! The pure helpers they call are in `output_select.rs`.
 
 use leptos::prelude::*;
-use presenter_core::StreamOutputSummary;
+use presenter_api::stream::outputs::ListOutputs;
 
-use super::{empty_show_state, output_paths, StreamEditorCtx};
+use super::{empty_show_state, output_select, StreamEditorCtx};
+use crate::api::call::call;
 
 impl StreamEditorCtx {
     /// Re-fetch the output list for the header switcher (mount + after a config
@@ -21,21 +21,20 @@ impl StreamEditorCtx {
     /// created since and trigger that fallback), and an unchanged list is not
     /// set again (that would rebuild an open `<select>`).
     pub fn reload_outputs(self) {
-        let request = output_paths::next_outputs_request();
+        let request = output_select::next_outputs_request();
         leptos::task::spawn_local(async move {
-            let result =
-                crate::api::get_json::<Vec<StreamOutputSummary>>("/stream/api/outputs").await;
-            if !output_paths::is_latest_outputs_request(request) {
+            let result = call(ListOutputs, (), ()).await;
+            if !output_select::is_latest_outputs_request(request) {
                 leptos::logging::log!("stream editor: dropping an outdated output list");
                 return;
             }
             match result {
                 Ok(list) => {
                     let current = self.output_slug.get_untracked();
-                    let fallback = output_paths::fallback_output(&current, &list);
+                    let fallback = output_select::fallback_output(&current, &list);
                     if !self
                         .outputs
-                        .with_untracked(|shown| output_paths::same_entries(shown, &list))
+                        .with_untracked(|shown| output_select::same_entries(shown, &list))
                     {
                         self.outputs.set(list);
                     }
@@ -68,8 +67,8 @@ impl StreamEditorCtx {
     /// exists (the output bar after a DELETE, the list fallback; #855).
     pub(super) fn enter_output(self, slug: String) {
         self.output_slug.set(slug.clone());
-        output_paths::persist_output_slug(&slug);
-        output_paths::mirror_output_to_url(&slug);
+        output_select::persist_output_slug(&slug);
+        output_select::mirror_output_to_url(&slug);
         // Drop the previous output's element/scene selection + draft, and its
         // def (#787): until the new def lands the scene list shows „Načítavam…"
         // and nothing can act on the previous output's scenes.

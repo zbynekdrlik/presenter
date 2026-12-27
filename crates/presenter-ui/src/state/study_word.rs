@@ -3,17 +3,16 @@
 //! the scope chips and how the field reads a number. No `web_sys` here,
 //! host-tested with `cargo test --lib`.
 
+use presenter_api::study::reading::Verse;
 use presenter_core::bible::resolver::Step;
 use presenter_core::bible::{normalize_strongs, BookScope, MarkupSegment, SegmentKind};
-
-use crate::state::study::StudyVerse;
 
 /// The one translation with Strong's numbers: the Strong's view reads it.
 pub const STRONGS_TRANSLATION: &str = "eng-kjv";
 /// localStorage key of the "Čísla" chip, after `presenter:`.
 pub const KEY_NUMBERS: &str = "study.strongsNumbers";
 /// A page of the Strong's view (spec §6.6), the server's maximum.
-pub const OCCURRENCES_PAGE: usize = 100;
+pub const OCCURRENCES_PAGE: u32 = 100;
 /// The whole Bible, the scope a Strong's view opens with.
 pub const SCOPE_ALL: &str = "all";
 
@@ -71,7 +70,7 @@ fn tagged(segment: &MarkupSegment) -> bool {
 
 /// Every tagged word of these verses in reading order: `(verse, token, segment)`.
 fn tagged_words<'a>(
-    verses: &'a [StudyVerse],
+    verses: &'a [Verse],
     only: Option<u16>,
 ) -> impl Iterator<Item = (u16, usize, &'a MarkupSegment)> + 'a {
     verses
@@ -91,7 +90,7 @@ fn tagged_words<'a>(
 /// The word a place names among the words on the page. `only` = the one verse
 /// a phone's compare view shows. `None`: no such word here, so no sheet. ◀ ▶
 /// walk these words and stop at the ends: the sheet never leaves the page.
-pub fn find_word(verses: &[StudyVerse], place: &WordPlace, only: Option<u16>) -> Option<WordInfo> {
+pub fn find_word(verses: &[Verse], place: &WordPlace, only: Option<u16>) -> Option<WordInfo> {
     let words: Vec<_> = tagged_words(verses, only).collect();
     let index = words
         .iter()
@@ -114,7 +113,7 @@ pub fn find_word(verses: &[StudyVerse], place: &WordPlace, only: Option<u16>) ->
 }
 
 /// Does this text have anything for the "Čísla" chip to show?
-pub fn has_numbers(verses: &[StudyVerse]) -> bool {
+pub fn has_numbers(verses: &[Verse]) -> bool {
     tagged_words(verses, None).next().is_some()
 }
 
@@ -334,18 +333,16 @@ mod tests {
         }
     }
 
-    fn verse(number: u16, segments: Vec<MarkupSegment>) -> StudyVerse {
-        StudyVerse {
+    fn verse(number: u16, segments: Vec<MarkupSegment>) -> Verse {
+        Verse {
             verse: number,
             text: VerseMarkup(segments.clone()).plain_text(),
             markup: Some(VerseMarkup(segments)),
-            places: Vec::new(),
-            people: Vec::new(),
-            things: Vec::new(),
+            ..Verse::default()
         }
     }
 
-    fn chapter() -> Vec<StudyVerse> {
+    fn chapter() -> Vec<Verse> {
         vec![
             verse(
                 1,
@@ -356,13 +353,10 @@ mod tests {
                     word("faith", &["G4102", "G9999"]),
                 ],
             ),
-            StudyVerse {
+            Verse {
                 verse: 2,
                 text: "Plain.".to_string(),
-                markup: None,
-                places: Vec::new(),
-                people: Vec::new(),
-                things: Vec::new(),
+                ..Verse::default()
             },
             verse(3, vec![word("hope", &["G1680"])]),
         ]
@@ -423,13 +417,11 @@ mod tests {
     #[test]
     fn numbers_are_only_in_a_text_that_has_them() {
         assert!(has_numbers(&chapter()));
-        let plain = [StudyVerse {
+        let plain = [Verse {
             verse: 1,
             text: "Viera.".to_string(),
             markup: Some(VerseMarkup(vec![MarkupSegment::note("Pozn.")])),
-            places: Vec::new(),
-            people: Vec::new(),
-            things: Vec::new(),
+            ..Verse::default()
         }];
         assert!(!has_numbers(&plain));
     }

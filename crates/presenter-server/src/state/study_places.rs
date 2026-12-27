@@ -119,9 +119,17 @@ impl Numbering {
         })
     }
 
+    /// The verses of a sheet as the translation numbers them.
+    pub(crate) fn renumber_all(&self, verses: Vec<PlaceVerse>) -> Vec<PlaceVerse> {
+        verses
+            .into_iter()
+            .map(|verse| self.renumber(verse))
+            .collect()
+    }
+
     /// A dataset verse as the translation numbers it; with no counterpart (a
     /// book or chapter the translation lacks) it keeps the KJV's number.
-    pub(crate) fn renumber(&self, verse: PlaceVerse) -> PlaceVerse {
+    fn renumber(&self, verse: PlaceVerse) -> PlaceVerse {
         let mapped = self
             .counts(&verse.book_code)
             .and_then(|counts| counts.kjv_to_other((verse.chapter, verse.verse)));

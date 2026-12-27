@@ -70,21 +70,6 @@ impl Handle {
         }
     }
 
-    /// Parse a `data-handle` token back into a [`Handle`].
-    pub fn from_str(s: &str) -> Option<Handle> {
-        Some(match s {
-            "n" => Handle::N,
-            "s" => Handle::S,
-            "e" => Handle::E,
-            "w" => Handle::W,
-            "ne" => Handle::Ne,
-            "nw" => Handle::Nw,
-            "se" => Handle::Se,
-            "sw" => Handle::Sw,
-            _ => return None,
-        })
-    }
-
     /// All eight handles, for rendering the overlay's handle set.
     pub const ALL: [Handle; 8] = [
         Handle::Nw,
@@ -498,13 +483,5 @@ mod tests {
         assert_eq!(clamp_pos(-9999.0), STREAM_FRAME_POS_MIN_PCT);
         assert_eq!(clamp_size(0.0), MIN_SIZE_PCT);
         assert_eq!(clamp_size(9999.0), STREAM_FRAME_SIZE_MAX_PCT);
-    }
-
-    #[test]
-    fn handle_str_roundtrips() {
-        for h in Handle::ALL {
-            assert_eq!(Handle::from_str(h.as_str()), Some(h));
-        }
-        assert_eq!(Handle::from_str("bogus"), None);
     }
 }

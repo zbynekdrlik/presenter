@@ -7,9 +7,11 @@
 use std::collections::HashMap;
 
 use leptos::prelude::*;
+use presenter_api::library::slides::{ReadSlideLayouts, SetSlideLayout, SlideLayout};
+use presenter_core::{PresentationId, SlideId};
 use wasm_bindgen::JsCast;
 
-use crate::api;
+use crate::api::call::call;
 use crate::state::AppContext;
 
 /// Badge / option label for a layout code: the layout's display name when the
@@ -32,8 +34,8 @@ pub fn marker_label(code: &str, layouts: &[presenter_core::StageDisplayLayout]) 
 /// otherwise a slow response for presentation A could clobber the map after
 /// the operator already switched to presentation B (out-of-order responses).
 /// A failed fetch leaves the map empty — the honest pessimistic state.
-pub fn use_slide_stage_markers(ctx: &AppContext) -> RwSignal<HashMap<String, String>> {
-    let markers = RwSignal::new(HashMap::<String, String>::new());
+pub fn use_slide_stage_markers(ctx: AppContext) -> RwSignal<HashMap<SlideId, String>> {
+    let markers = RwSignal::new(HashMap::new());
     let selected_presentation_id = ctx.selected_presentation_id;
     Effect::new(move |_| {
         let Some(pres_id) = selected_presentation_id.get() else {
@@ -42,10 +44,10 @@ pub fn use_slide_stage_markers(ctx: &AppContext) -> RwSignal<HashMap<String, Str
         };
         markers.set(HashMap::new());
         leptos::task::spawn_local(async move {
-            let result = api::presentations::fetch_slide_stage_layouts(&pres_id).await;
+            let result = call(ReadSlideLayouts, pres_id, ()).await;
             // Stale-response guard: only the still-open presentation may
             // populate the map.
-            if selected_presentation_id.get_untracked().as_deref() != Some(pres_id.as_str()) {
+            if selected_presentation_id.get_untracked() != Some(pres_id) {
                 return;
             }
             if let Ok(map) = result {
@@ -58,20 +60,17 @@ pub fn use_slide_stage_markers(ctx: &AppContext) -> RwSignal<HashMap<String, Str
 
 #[component]
 pub fn SlideStageLayoutControl(
-    pres_id: String,
-    slide_id: String,
+    pres_id: PresentationId,
+    slide_id: SlideId,
     is_edit: bool,
-    markers: RwSignal<HashMap<String, String>>,
+    markers: RwSignal<HashMap<SlideId, String>>,
 ) -> impl IntoView {
     let ctx = use_ctx!(AppContext);
     let layouts = ctx.stage_layouts;
 
-    let sid_for_memo = slide_id.clone();
-    let current_code = Memo::new(move |_| markers.get().get(&sid_for_memo).cloned());
+    let current_code = Memo::new(move |_| markers.with(|codes| codes.get(&slide_id).cloned()));
 
     if is_edit {
-        let pres_id_change = pres_id.clone();
-        let slide_id_change = slide_id.clone();
         // Options carry per-<option> prop:selected (the header layout picker's
         // pattern) instead of prop:value on the <select>: a select's value can
         // only stick when a matching <option> already exists, and this
@@ -102,18 +101,18 @@ pub fn SlideStageLayoutControl(
         let on_change = move |ev: leptos::ev::Event| {
             let value = event_target_value(&ev);
             let code = if value.is_empty() { None } else { Some(value) };
-            let pres_id = pres_id_change.clone();
-            let slide_id = slide_id_change.clone();
             let select = ev
                 .target()
                 .and_then(|t| t.dyn_into::<web_sys::HtmlSelectElement>().ok());
-            let code_for_map = code.clone();
+            let ask = SlideLayout {
+                layout_code: code.clone(),
+            };
             leptos::task::spawn_local(async move {
-                match api::presentations::set_slide_stage_layout(&pres_id, &slide_id, code).await {
+                match call(SetSlideLayout, (pres_id, slide_id), ask).await {
                     Ok(()) => {
-                        markers.update(|map| match code_for_map {
+                        markers.update(|map| match code {
                             Some(code) => {
-                                map.insert(slide_id.clone(), code);
+                                map.insert(slide_id, code);
                             }
                             None => {
                                 map.remove(&slide_id);

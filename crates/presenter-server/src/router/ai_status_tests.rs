@@ -10,7 +10,10 @@
 //! the #762 payload-shape regression. `ai_tests.rs` keeps the
 //! chat/settings-audit/idle-clear tests.
 
+use axum::http::Method;
+
 use crate::router::ai::{compute_ai_connected, compute_ai_status_error, get_settings_internal};
+use crate::router::asked::raw;
 
 // ── compute_ai_connected: connected IFF connectivity AND model both OK ──
 
@@ -157,56 +160,18 @@ async fn seed_openrouter_like_state(mock_uri: &str, model: &str) -> crate::state
     state
 }
 
-/// POST `/ai/chat` and fully drain the SSE response, so `run_agent` (and its
-/// completion-health recording) has genuinely finished before we read status.
+/// Ends when the whole answer was streamed, so the health of the completion is
+/// recorded before the status is read.
 async fn drive_ai_chat(state: &crate::state::AppState) {
-    use crate::router::build_router;
-    use axum::body::Body;
-    use axum::http::{Method, Request};
-    use tower::ServiceExt;
-
-    let app = build_router(state.clone());
-    let response = app
-        .oneshot(
-            Request::builder()
-                .method(Method::POST)
-                .uri("/ai/chat")
-                .header(axum::http::header::CONTENT_TYPE, "application/json")
-                .body(Body::from(
-                    serde_json::json!({"message": "Odpovedz iba: OK", "conversationId": "status-test-1"})
-                        .to_string(),
-                ))
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-    let _ = axum::body::to_bytes(response.into_body(), usize::MAX)
-        .await
-        .unwrap();
+    let ask = serde_json::json!({
+        "message": "Odpovedz iba: OK",
+        "conversationId": "status-test-1",
+    });
+    raw(state, Method::POST, "/ai/chat", Some(ask)).await;
 }
 
-/// GET `/ai/status` through the real handler and return the parsed JSON.
 async fn read_ai_status(state: &crate::state::AppState) -> serde_json::Value {
-    use crate::router::build_router;
-    use axum::body::Body;
-    use axum::http::{Method, Request};
-    use tower::ServiceExt;
-
-    let app = build_router(state.clone());
-    let response = app
-        .oneshot(
-            Request::builder()
-                .method(Method::GET)
-                .uri("/ai/status")
-                .body(Body::empty())
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-    let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
-        .await
-        .unwrap();
-    serde_json::from_slice(&bytes).unwrap()
+    raw(state, Method::GET, "/ai/status", None).await.1
 }
 
 #[tokio::test]

@@ -13,6 +13,7 @@
 
 use std::time::{Duration, Instant};
 
+use presenter_api::bible::wall::ShownVerse;
 use presenter_core::bible::resolver::Versification;
 use presenter_core::listen::ai_tips::{speaker_of, Speaker};
 use presenter_core::listen::detect::suggestions::SuggestionDto;
@@ -22,7 +23,7 @@ use presenter_core::LiveEvent;
 use tokio::sync::broadcast::error::RecvError;
 use tokio::time::{interval, MissedTickBehavior};
 
-use super::bible_shown::ShownVerse;
+use super::bible_shown::verse_on_wall;
 use super::AppState;
 
 const TARGET: &str = "presenter::listen::suggest";
@@ -201,7 +202,7 @@ impl AppState {
         let mut shown = self.shown_verses_today().await;
         // The wall itself: a sermon's slide is never in "Táto bohoslužba".
         let on_wall = self.bible.broadcast.read().await.clone();
-        shown.extend(on_wall.as_ref().and_then(ShownVerse::of_broadcast));
+        shown.extend(on_wall.as_ref().and_then(verse_on_wall));
         let speaker = self.speaker_of_mic(&sentence.mic_id);
         {
             let mut list = self.bible.suggestions_lock();

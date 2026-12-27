@@ -1,49 +1,42 @@
-use axum::{extract::State, Json};
+//! The buttons of Companion.
+
+use axum::extract::State;
+use presenter_api::devices::buttons::{ReadButtons, SetButtons};
 use presenter_core::FeatureFlags;
-use serde::Deserialize;
 use tracing::instrument;
 
+use super::contract::Call;
 use super::AppError;
 use crate::state::AppState;
 
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(super) struct FeatureSettingsRequest {
-    #[serde(alias = "enabled", alias = "companion_enabled")]
-    pub(super) companion_enabled: bool,
-    #[serde(default, alias = "companion_port", alias = "port")]
-    pub(super) companion_port: Option<u16>,
-}
-
-#[instrument(skip_all)]
-pub(super) async fn get_feature_settings(
-    State(state): State<AppState>,
-) -> Result<Json<FeatureFlags>, AppError> {
-    Ok(Json(FeatureFlags {
+fn now(state: &AppState) -> FeatureFlags {
+    FeatureFlags {
         companion_enabled: state.companion_enabled(),
         companion_port: state.companion_port(),
-    }))
+    }
 }
 
 #[instrument(skip_all)]
-pub(super) async fn update_feature_settings(
+pub(super) async fn buttons(
     State(state): State<AppState>,
-    Json(payload): Json<FeatureSettingsRequest>,
-) -> Result<Json<FeatureFlags>, AppError> {
-    let requested_port = payload
-        .companion_port
-        .unwrap_or_else(|| state.companion_port());
-    if requested_port == 0 {
-        return Err(AppError::bad_request_message(
+    _: Call<ReadButtons>,
+) -> Result<FeatureFlags, AppError> {
+    Ok(now(&state))
+}
+
+#[instrument(skip_all)]
+pub(super) async fn set_buttons(
+    State(state): State<AppState>,
+    Call { ask, .. }: Call<SetButtons>,
+) -> Result<FeatureFlags, AppError> {
+    let port = ask.companion_port.unwrap_or_else(|| state.companion_port());
+    if port == 0 {
+        return Err(AppError::unprocessable(
             "companionPort must be between 1 and 65535",
         ));
     }
-
     state
-        .set_companion_settings(payload.companion_enabled, requested_port)
+        .set_companion_settings(ask.companion_enabled, port)
         .await?;
-    Ok(Json(FeatureFlags {
-        companion_enabled: state.companion_enabled(),
-        companion_port: state.companion_port(),
-    }))
+    Ok(now(&state))
 }

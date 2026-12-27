@@ -1,7 +1,14 @@
 use leptos::prelude::*;
+use presenter_api::devices::ableton::ReadSongPlayed;
+use presenter_api::stage::{
+    InLayout, ReadBroadcastLive, ReadConnections, ReadLayout, ReadLayouts, ReadSnapshot,
+    ReadTextMode,
+};
+use presenter_api::timers::ReadTimers;
 use wasm_bindgen::closure::Closure;
 use wasm_bindgen::JsCast;
 
+use crate::api::call::call;
 use crate::components::catalog_resizer::{CatalogResizer, LibraryResizer};
 use crate::components::header::Header;
 use crate::components::library_list::LibraryList;
@@ -27,7 +34,8 @@ use crate::pages::settings::SettingsPage;
 use crate::state::arrow_step::arrow_target;
 use crate::state::global_keys::{global_key, GlobalKey, KeyScope};
 use crate::state::operator::OperatorState;
-use crate::state::AppContext;
+use crate::state::show_slide::show_slide;
+use crate::state::{song_load, AppContext};
 use crate::ws;
 
 /// True from the first time `view` is `name`, for the rest of the page's life.
@@ -46,11 +54,11 @@ pub fn OperatorPage(#[prop(default = String::new())] initial_view: String) -> im
     }
 
     // Provide context for all child components
-    provide_context(ctx.clone());
-    provide_context(op.clone());
+    provide_context(ctx);
+    provide_context(op);
 
     // Set body attributes
-    setup_body_attributes(&ctx);
+    setup_body_attributes(ctx);
     // #850 §6.1: phone or desktop shell (`body[data-shell]`).
     crate::state::phone_shell::install_phone_shell(ctx.phone_shell);
     crate::state::keyboard_inset::install_keyboard_inset();
@@ -91,77 +99,22 @@ pub fn OperatorPage(#[prop(default = String::new())] initial_view: String) -> im
     let live_sink: super::operator_live::LiveSink = StoredValue::new_local(None);
     let live = ws::passive::use_passive_websocket(
         "operator",
-        super::operator_live::live_event_handler(&ctx, &gens, live_sink),
+        super::operator_live::live_event_handler(ctx, &gens, live_sink),
     );
-    super::operator_live::setup_live_sync(&ctx, live, &gens);
-    setup_follow_on_live(&ctx);
+    super::operator_live::setup_live_sync(ctx, live, &gens);
+    setup_follow_on_live(ctx);
 
-    // Load initial data (libraries, playlists, etc.)
-    load_initial_data(&ctx);
-
-    // Load session state - runs after initial data starts loading
-    // The session restoration handles its own data fetching
-    load_session_presentation(&ctx, &op);
+    load_initial_data(ctx);
+    song_load::restore(ctx, op);
 
     // Stage monitor polling
-    setup_stage_monitor(ctx.clone());
+    setup_stage_monitor(ctx);
 
     // Keyboard shortcuts
-    setup_keyboard_shortcuts(ctx.clone(), op.clone());
+    setup_keyboard_shortcuts(ctx, op);
 
     // Popstate listener for browser back/forward (GAP 7)
-    setup_popstate_listener(ctx.clone(), op.clone());
-
-    // Build presentation index when libraries load (GAP 5)
-    {
-        let libraries = ctx.libraries;
-        let pres_index = ctx.presentation_index;
-        Effect::new(move || {
-            let libs = libraries.get();
-            let mut index = std::collections::HashMap::new();
-            for lib in &libs {
-                for pres in &lib.presentations {
-                    index.insert(pres.id.to_string(), lib.name.clone());
-                }
-            }
-            pres_index.set(index);
-        });
-    }
-
-    // Build playlist indexes when playlists load
-    {
-        let playlists = ctx.playlists;
-        let playlist_lookup = ctx.playlist_lookup;
-        let pres_playlist_index = ctx.presentation_playlist_index;
-        Effect::new(move || {
-            let pls = playlists.get();
-            let mut lookup = std::collections::HashMap::new();
-            let mut pres_index: std::collections::HashMap<String, Vec<String>> =
-                std::collections::HashMap::new();
-
-            for pl in &pls {
-                let pl_id = pl.id.to_string();
-                lookup.insert(pl_id.clone(), pl.clone());
-
-                // Build reverse index: presentation_id -> [playlist_ids]
-                for entry in &pl.entries {
-                    if let presenter_core::playlist::PlaylistEntryKind::Presentation {
-                        presentation_id,
-                        ..
-                    } = &entry.kind
-                    {
-                        pres_index
-                            .entry(presentation_id.to_string())
-                            .or_default()
-                            .push(pl_id.clone());
-                    }
-                }
-            }
-
-            playlist_lookup.set(lookup);
-            pres_playlist_index.set(pres_index);
-        });
-    }
+    setup_popstate_listener(ctx, op);
 
     // Expose test helpers
     crate::utils::test_helpers::expose_globals(&ctx, &op);
@@ -252,7 +205,7 @@ pub fn OperatorPage(#[prop(default = String::new())] initial_view: String) -> im
     }
 }
 
-fn setup_body_attributes(ctx: &AppContext) {
+fn setup_body_attributes(ctx: AppContext) {
     if let Some(body) = crate::utils::window::document_body() {
         let _ = body.set_attribute("class", "operator");
         let _ = body.set_attribute("data-view", &ctx.view.get_untracked());
@@ -260,37 +213,22 @@ fn setup_body_attributes(ctx: &AppContext) {
     }
 }
 
-fn load_initial_data(ctx: &AppContext) {
-    // Libraries
-    let libraries = ctx.libraries;
-    let libraries_loaded = ctx.libraries_loaded;
+fn load_initial_data(ctx: AppContext) {
+    let catalog = ctx.catalog;
     leptos::task::spawn_local(async move {
-        if let Ok(libs) = crate::api::libraries::list_libraries().await {
-            libraries.set(libs);
-            libraries_loaded.set(true);
-        }
+        let _ = catalog.read_libraries().await;
     });
-
-    // Favorites
-    let fav_ids = ctx.favorite_library_ids;
     leptos::task::spawn_local(async move {
-        if let Ok(favs) = crate::api::libraries::get_favorites().await {
-            fav_ids.set(favs.into_iter().collect());
-        }
+        let _ = catalog.read_favorites().await;
     });
-
-    // Playlists
-    let playlists = ctx.playlists;
     leptos::task::spawn_local(async move {
-        if let Ok(pls) = crate::api::playlists::list_playlists().await {
-            playlists.set(pls);
-        }
+        let _ = catalog.read_playlists().await;
     });
 
     // Stage snapshot
     let stage_snapshot = ctx.stage_snapshot;
     leptos::task::spawn_local(async move {
-        if let Ok(snap) = crate::api::stage::get_snapshot().await {
+        if let Ok(snap) = call(ReadSnapshot, (), InLayout::default()).await {
             stage_snapshot.set(Some(snap));
         }
     });
@@ -299,7 +237,7 @@ fn load_initial_data(ctx: &AppContext) {
     // Timers
     let timers = ctx.timers;
     leptos::task::spawn_local(async move {
-        if let Ok(t) = crate::api::timers::get_timers().await {
+        if let Ok(t) = call(ReadTimers, (), ()).await {
             timers.set(Some(t));
         }
     });
@@ -308,10 +246,10 @@ fn load_initial_data(ctx: &AppContext) {
     let layouts = ctx.stage_layouts;
     let layout_code = ctx.stage_layout_code;
     leptos::task::spawn_local(async move {
-        if let Ok(ls) = crate::api::stage::get_layouts().await {
+        if let Ok(ls) = call(ReadLayouts, (), ()).await {
             layouts.set(ls);
         }
-        if let Ok(resp) = crate::api::stage::get_layout().await {
+        if let Ok(resp) = call(ReadLayout, (), ()).await {
             layout_code.set(resp.code);
         }
     });
@@ -319,7 +257,7 @@ fn load_initial_data(ctx: &AppContext) {
     // #799: API layouts' text mode (original / translation / both)
     let text_mode = ctx.stage_text_mode;
     leptos::task::spawn_local(async move {
-        if let Ok(resp) = crate::api::stage::get_text_mode().await {
+        if let Ok(resp) = call(ReadTextMode, (), ()).await {
             text_mode.set(resp.mode);
         }
     });
@@ -327,7 +265,7 @@ fn load_initial_data(ctx: &AppContext) {
     // AbleSet status
     let ableset_status = ctx.ableset_status;
     leptos::task::spawn_local(async move {
-        if let Ok(status) = crate::api::settings::get_ableset_status().await {
+        if let Ok(status) = call(ReadSongPlayed, (), ()).await {
             ableset_status.set(Some(status));
         }
     });
@@ -335,98 +273,10 @@ fn load_initial_data(ctx: &AppContext) {
     // Broadcast live
     let broadcast_live = ctx.broadcast_live;
     leptos::task::spawn_local(async move {
-        if let Ok(resp) = crate::api::stage::get_broadcast_live().await {
+        if let Ok(resp) = call(ReadBroadcastLive, (), ()).await {
             broadcast_live.set(resp.enabled);
         }
     });
-}
-
-fn load_session_presentation(ctx: &AppContext, op: &OperatorState) {
-    if let Some(pres_id) = ctx.selected_presentation_id.get_untracked() {
-        // The session's song, through the same guarded load as a song-list
-        // click (#515 seq guard, #556 F6 retry, #853 still-selected); if it
-        // cannot be shown, a song shown meanwhile becomes the selection, else
-        // the selection clears (so Follow can open the stage song) and the
-        // session key stays for the next load.
-        let load = crate::state::song_load::SongLoad {
-            id: pres_id,
-            selected_id: ctx.selected_presentation_id,
-            shown: ctx.selected_presentation,
-            slides_cache: None,
-            slide_edit_seq: op.slide_edit_seq,
-            save_status: op.save_status,
-            seq_at_select: op.slide_edit_seq.get_untracked(),
-            on_failure: crate::state::song_load::OnFailure::ClearSelection,
-            follow_pending: ctx.follow_pending,
-            selected_entry_index: ctx.selected_entry_index,
-            shown_entry_index: ctx.shown_entry_index,
-        };
-        leptos::task::spawn_local(crate::state::song_load::show_when_loaded(load));
-    }
-
-    if let Some(lib_id) = ctx.selected_library_id.get_untracked() {
-        let presentations = ctx.presentations;
-        let context_title = ctx.context_title;
-        let libraries = ctx.libraries;
-        let selected_library_id = ctx.selected_library_id;
-        leptos::task::spawn_local(async move {
-            if let Ok(libs) = crate::api::libraries::list_libraries().await {
-                if let Some(lib) = libs.iter().find(|l| l.id.to_string() == lib_id) {
-                    context_title.set(lib.name.clone());
-                    presentations.set(lib.presentations.clone());
-                } else if selected_library_id.get_untracked().as_deref() == Some(lib_id.as_str()) {
-                    // #561: stale `activeLibraryId` — the library no longer
-                    // exists (deleted / DB swap). Clear it so it doesn't
-                    // keep pointing at a dead id on every future reload.
-                    // Re-check the CURRENT signal value first: if the user
-                    // already selected something else while this fetch was
-                    // in flight, don't clobber that fresh selection.
-                    crate::state::session::remove("activeLibraryId");
-                    selected_library_id.set(None);
-                }
-                libraries.set(libs);
-            }
-        });
-    }
-
-    if let Some(pl_id) = ctx.selected_playlist_id.get_untracked() {
-        let playlists = ctx.playlists;
-        let context_title = ctx.context_title;
-        let selected_playlist = ctx.selected_playlist;
-        let selected_playlist_id = ctx.selected_playlist_id;
-        leptos::task::spawn_local(async move {
-            // #561: fetch the playlist LIST first so a stale sessionStorage
-            // id (the playlist was deleted, or the dev DB was swapped)
-            // never fires a per-id fetch. The browser's OWN network stack
-            // logs "Failed to load resource: ... 404" the instant a fetch()
-            // resolves with a non-2xx status — BEFORE our Rust `Err` handling
-            // even runs — so catching the error gracefully cannot keep the
-            // console clean. The only way is to never issue a request we
-            // already know will 404.
-            let Ok(pls) = crate::api::playlists::list_playlists().await else {
-                return;
-            };
-            if pls.iter().any(|p| p.id.to_string() == pl_id) {
-                // Fetch full playlist for entry rendering. The response now
-                // includes presentation_name on each entry, so the operator
-                // no longer needs to fake a presentations summary list.
-                if let Ok(pl) = crate::api::playlists::get_playlist(&pl_id).await {
-                    context_title.set(pl.name.clone());
-                    selected_playlist.set(Some(pl));
-                }
-            } else if selected_playlist_id.get_untracked().as_deref() == Some(pl_id.as_str()) {
-                // Stale `activePlaylistId`: a normal condition (deleted
-                // playlist / DB swap), not an error. Clear it and start
-                // with no active playlist instead of firing a doomed fetch.
-                // Re-check the CURRENT signal value first: if the user
-                // already selected a different playlist while this fetch
-                // was in flight, don't clobber that fresh selection.
-                crate::state::session::remove("activePlaylistId");
-                selected_playlist_id.set(None);
-            }
-            playlists.set(pls);
-        });
-    }
 }
 
 fn setup_stage_monitor(ctx: AppContext) {
@@ -434,7 +284,7 @@ fn setup_stage_monitor(ctx: AppContext) {
 
     // Initial fetch
     leptos::task::spawn_local(async move {
-        if let Ok(conns) = crate::api::stage::get_connections().await {
+        if let Ok(conns) = call(ReadConnections, (), ()).await {
             connections.set(conns);
         }
     });
@@ -444,7 +294,7 @@ fn setup_stage_monitor(ctx: AppContext) {
     let interval = Closure::<dyn Fn()>::new(move || {
         let connections = connections;
         leptos::task::spawn_local(async move {
-            if let Ok(conns) = crate::api::stage::get_connections().await {
+            if let Ok(conns) = call(ReadConnections, (), ()).await {
                 connections.set(conns);
             }
         });
@@ -470,8 +320,8 @@ fn setup_keyboard_shortcuts(ctx: AppContext, op: OperatorState) {
                     ev.prevent_default();
                     return;
                 }
-                if op.open_modal.get_untracked().is_some() {
-                    crate::components::modal::close_modal(&op);
+                if op.dialog.get_untracked().is_some() {
+                    op.dialog.set(None);
                     ev.prevent_default();
                     return;
                 }
@@ -499,13 +349,13 @@ fn setup_keyboard_shortcuts(ctx: AppContext, op: OperatorState) {
                 live: ctx.mode.get_untracked() == "live",
                 bible_live_tab: element("[data-bible-panel='live'][data-visible='true']").is_some(),
                 focus: crate::utils::keyboard::focus_kind(),
-                overlay_open: op.open_modal.get_untracked().is_some()
+                overlay_open: op.dialog.get_untracked().is_some()
                     || op.more_sheet_open.get_untracked()
                     || presentation_modal_open()
                     // #921: the open ▾ translation list takes the keys too.
                     || element(".console-translations__popover").is_some(),
             };
-            run_global_key(&ctx, &ev, global_key(scope, &key));
+            run_global_key(ctx, &ev, global_key(scope, &key));
         });
 
     let window = crate::utils::window::window();
@@ -514,7 +364,7 @@ fn setup_keyboard_shortcuts(ctx: AppContext, op: OperatorState) {
 }
 
 /// Carry out a window key's action (#850 B2d, `state::global_keys`).
-fn run_global_key(ctx: &AppContext, ev: &web_sys::KeyboardEvent, action: GlobalKey) {
+fn run_global_key(ctx: AppContext, ev: &web_sys::KeyboardEvent, action: GlobalKey) {
     match action {
         GlobalKey::SongSlide { forward } => {
             ev.prevent_default();
@@ -587,35 +437,22 @@ fn setup_popstate_listener(ctx: AppContext, op: OperatorState) {
     handler.forget();
 }
 
-fn navigate_slides(ctx: &AppContext, forward: bool) {
-    let pres = ctx.selected_presentation.get_untracked();
-    let playlist_id = ctx.selected_playlist_id.get_untracked();
-    // #496: keep targeting the same playlist occurrence as the operator
-    // advances slides within the selected song (None outside a playlist).
-    let entry_index = ctx.selected_entry_index.get_untracked();
-
-    let Some(presentation) = pres else { return };
+fn navigate_slides(ctx: AppContext, forward: bool) {
+    let Some(presentation) = ctx.selected_presentation.get_untracked() else {
+        return;
+    };
     let slides = &presentation.slides;
-    let pres_id = presentation.id.to_string();
-    let slide_ids: Vec<String> = slides.iter().map(|s| s.id.to_string()).collect();
+    let pres_id = presentation.id;
+    let slide_ids: Vec<_> = slides.iter().map(|slide| slide.id).collect();
     let stage = crate::components::stage_follow::arrow_stage(ctx);
     let may_start = ctx
         .song_to_start
-        .with_value(|to_start| to_start.may_start(&pres_id));
+        .with_value(|to_start| to_start.may_start(pres_id));
 
-    if let Some(idx) = arrow_target(forward, &slide_ids, &stage, may_start) {
-        let slide_id = slide_ids[idx].clone();
-        let next_slide_id = slide_ids.get(idx + 1).cloned();
+    if let Some(idx) = arrow_target(forward, &slide_ids, stage, may_start) {
+        let slide_id = slide_ids[idx];
+        let next_slide_id = slide_ids.get(idx + 1).copied();
 
-        leptos::task::spawn_local(async move {
-            let _ = crate::api::stage::update_state(&crate::api::stage::StageStateRequest {
-                presentation_id: pres_id,
-                current_slide_id: slide_id,
-                next_slide_id,
-                playlist_id,
-                entry_index,
-            })
-            .await;
-        });
+        leptos::task::spawn_local(show_slide(ctx, pres_id, slide_id, next_slide_id));
     }
 }

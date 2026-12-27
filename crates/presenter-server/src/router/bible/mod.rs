@@ -1,33 +1,48 @@
-//! Bible feature: translation admin, browsing, broadcast/trigger endpoints,
-//! slide resolution, and presentation CRUD. Split into per-concern
-//! submodules (#590 — `router/bible.rs` crossed the 800-line warning cap) —
-//! same pattern as `router/integrations/`: each submodule is a
-//! self-contained handler group with `pub(crate)` items so `router.rs`'s
-//! route table can reference them directly.
+//! The Bible's requests: the verse console, the wall, the prepared
+//! presentations, the sermons and the study. The addresses and the types are
+//! those of `presenter_api::bible` and `presenter_api::study`.
 
-mod bookmark_folders;
+use axum::Router;
+
+use crate::state::AppState;
+
 pub(super) mod bookmarks;
-pub(super) mod broadcast;
-pub(super) mod browse;
-pub(super) mod lookup;
+mod console;
 #[cfg(test)]
-mod lookup_tests;
+mod console_tests;
 pub(super) mod people;
 pub(super) mod places;
 #[cfg(test)]
 mod presentation_order_tests;
-pub(super) mod presentations;
+mod presentations;
+#[cfg(test)]
+mod presentations_tests;
 #[cfg(test)]
 mod repack_tests;
-pub(super) mod resolve;
+mod resolve;
 #[cfg(test)]
 mod resolve_reference_tests;
-pub(super) mod sermons;
+mod sermons;
 pub(super) mod study;
 pub(super) mod study_audio;
 #[cfg(test)]
 mod study_audio_tests;
 pub(super) mod study_plan;
-mod tapped;
 pub(super) mod things;
-pub(super) mod translations;
+#[cfg(test)]
+mod typed_names_tests;
+mod wall;
+#[cfg(test)]
+mod wall_tests;
+
+/// Only at the main address.
+pub(super) fn routes() -> Router<AppState> {
+    console::routes()
+        .merge(presentations::routes())
+        .merge(wall::routes())
+}
+
+/// What the study asks too.
+pub(super) fn study_routes() -> Router<AppState> {
+    console::study_routes().merge(sermons::routes())
+}

@@ -1,8 +1,7 @@
-//! #555 song-sync + trash HTTP surface: the two peer-facing read endpoints, the
-//! operator status endpoint, and the trash list/restore endpoints.
+//! #555 song-sync HTTP surface: what the other site reads, and the status of
+//! the last cycle.
 use axum::{
     extract::{Path, State},
-    http::StatusCode,
     Json,
 };
 use tracing::instrument;
@@ -10,10 +9,8 @@ use tracing::instrument;
 use super::AppError;
 use crate::state::sync::{
     SyncLibraryManifestEntryDto, SyncManifestEntryDto, SyncPresentationDto, SyncStatus,
-    TrashedPresentationDto,
 };
 use crate::state::AppState;
-use presenter_core::PresentationId;
 
 #[instrument(skip_all)]
 pub(super) async fn get_sync_manifest(
@@ -77,27 +74,4 @@ pub(super) async fn get_sync_status(
     State(state): State<AppState>,
 ) -> Result<Json<SyncStatus>, AppError> {
     Ok(Json(state.sync_status_snapshot().await))
-}
-
-#[instrument(skip_all)]
-pub(super) async fn list_trash(
-    State(state): State<AppState>,
-) -> Result<Json<Vec<TrashedPresentationDto>>, AppError> {
-    let rows = state.repository().list_trashed_presentations().await?;
-    Ok(Json(rows.into_iter().map(Into::into).collect()))
-}
-
-#[instrument(skip_all)]
-pub(super) async fn restore_presentation(
-    State(state): State<AppState>,
-    Path(id): Path<String>,
-) -> Result<StatusCode, AppError> {
-    let uuid = super::parse_uuid("presentationId", &id)?;
-    // #633: `RepositoryError::NotFound`/`Conflict` (the parent library still
-    // tombstoned, #636) map to 404/409 by default via the centralized
-    // `From<anyhow::Error> for AppError` — no per-call-site helper needed.
-    state
-        .restore_presentation(PresentationId::from_uuid(uuid))
-        .await?;
-    Ok(StatusCode::NO_CONTENT)
 }

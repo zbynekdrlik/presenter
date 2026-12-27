@@ -1,6 +1,8 @@
 use leptos::prelude::*;
+use presenter_api::stage::{SetTextMode, TextMode};
 use presenter_core::{is_api_stage_layout, StageTextMode};
 
+use crate::api::call::call;
 use crate::state::AppContext;
 
 /// Operator-facing label of a text mode.
@@ -31,13 +33,12 @@ pub fn StageTextModePicker() -> impl IntoView {
         let previous = text_mode.get_untracked();
         text_mode.set(mode);
         leptos::task::spawn_local(async move {
-            match crate::api::stage::set_text_mode(mode).await {
-                Ok(resp) => text_mode.set(resp.mode),
-                Err(_) => {
-                    // Revert: the server never took the change, so the picker
-                    // must not claim a mode the displays are not showing.
-                    leptos::logging::warn!("failed to set stage text mode {mode}");
+            match call(SetTextMode, (), TextMode { mode }).await {
+                Ok(set) => text_mode.set(set.mode),
+                Err(err) => {
+                    // The displays still show the one before.
                     text_mode.set(previous);
+                    ctx.show_toast(&format!("Text na pódiu sa nezmenil: {err}"), "error");
                 }
             }
         });

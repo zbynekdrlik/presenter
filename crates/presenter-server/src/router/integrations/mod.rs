@@ -1,31 +1,28 @@
-pub(super) mod ableset;
-pub(super) mod android_stage;
+mod ableton;
+mod android_stage;
 pub(super) mod audit;
+#[cfg(test)]
+mod devices_tests;
 pub(super) mod ndi;
 pub(super) mod ndi_whep;
-pub(super) mod osc;
-pub(super) mod resolume;
+mod resolume;
 pub(super) mod resolume_push_audit;
-pub(super) mod video_source;
+mod video_source;
 
-use axum::http::HeaderMap;
 use std::net::SocketAddr;
 
-/// Serde default for boolean fields that should default to `true`.
-pub(super) const fn default_true() -> bool {
-    true
-}
+use axum::http::HeaderMap;
+use axum::Router;
 
-/// Best-effort actor identification for settings audit rows.
-///
-/// Prefers the first hop from `X-Forwarded-For`, falls back to `X-Real-IP`,
-/// and finally returns `"anonymous"` if neither header is present.
-///
-/// Audit rows stay header-only; the live WS logs use [`extract_client_ip`],
-/// which also falls back to the socket peer (`ConnectInfo`, re-wired in
-/// `main.rs` for #793).
-pub(super) fn extract_actor(headers: &HeaderMap) -> String {
-    forwarded_client_ip(headers).unwrap_or_else(|| "anonymous".to_string())
+use crate::state::AppState;
+
+/// The devices of Settings.
+pub(super) fn devices() -> Router<AppState> {
+    Router::new()
+        .merge(resolume::routes())
+        .merge(android_stage::routes())
+        .merge(ableton::routes())
+        .merge(video_source::routes())
 }
 
 /// The client IP a reverse proxy reported: the first `X-Forwarded-For` hop,
@@ -53,7 +50,7 @@ pub(in crate::router) fn is_tunnel_peer(peer: Option<SocketAddr>) -> bool {
     peer.is_none_or(|addr| addr.ip().is_loopback())
 }
 
-/// Best-effort client IP for the live WS connect/disconnect logs (#793). A
+/// Best-effort client IP for the logs, the settings audit and the live WS (#793). A
 /// non-loopback socket peer IS the client (LAN stage TVs send no forwarding
 /// header — they were all logged as `anonymous` before) and a header it sends
 /// is ignored, so a LAN client cannot spoof its logged IP. Only from a
@@ -71,36 +68,95 @@ pub(super) fn extract_client_ip(headers: &HeaderMap, peer: Option<SocketAddr>) -
 
 #[cfg(test)]
 mod tests {
-    use super::{extract_actor, extract_client_ip};
-    use axum::http::HeaderMap;
+    use super::extract_client_ip;
+    use crate::router::asked::raw;
+    use crate::state::AppState;
+    use axum::http::{HeaderMap, Method, StatusCode};
+    use serde_json::{json, Value};
     use std::net::SocketAddr;
 
-    #[test]
-    fn extract_actor_prefers_first_x_forwarded_for_hop() {
-        let mut headers = HeaderMap::new();
-        headers.insert("x-forwarded-for", "1.2.3.4, 10.0.0.1".parse().unwrap());
-        assert_eq!(extract_actor(&headers), "1.2.3.4");
+    /// A wrong value is a mistake of who sent it, said in the words of the rule
+    /// it breaks; until #1142 a wall and a television answered 500.
+    #[tokio::test]
+    async fn a_wrong_value_of_a_device_is_refused_in_the_words_of_its_rule() {
+        let state = AppState::in_memory().await.unwrap();
+        let device = |label: &str, host: &str, port: u16| json!({ "label": label, "host": host, "port": port, "isEnabled": false });
+        let osc = |port: u16, address: &str| json!({ "enabled": false, "listenPort": port, "addressPattern": address, "velocityMode": "one_based" });
+        let ableset = |host: &str, library: &str| json!({ "enabled": false, "host": host, "oscPort": 1, "httpPort": 1, "libraryName": library });
+        let mut wrong: Vec<(Method, &str, Value, &str)> = vec![
+            (
+                Method::PUT,
+                "/integrations/osc/settings",
+                osc(0, "/note"),
+                "osc port must be between 1 and 65535",
+            ),
+            (
+                Method::PUT,
+                "/integrations/osc/settings",
+                osc(1, " "),
+                "osc address cannot be empty",
+            ),
+            (
+                Method::PUT,
+                "/integrations/ableset/settings",
+                ableset(" ", "Hymns"),
+                "ableset host cannot be empty",
+            ),
+            (
+                Method::PUT,
+                "/integrations/ableset/settings",
+                ableset("a.lan", " "),
+                "library name cannot be empty",
+            ),
+            (
+                Method::POST,
+                "/integrations/video-sources",
+                json!({ "ndiName": " " }),
+                "NDI name cannot be empty",
+            ),
+        ];
+        for devices in [
+            "/integrations/resolume/hosts",
+            "/integrations/android-stage/displays",
+        ] {
+            wrong.push((
+                Method::POST,
+                devices,
+                device(" ", "a.lan", 1),
+                "label cannot be empty",
+            ));
+            wrong.push((
+                Method::POST,
+                devices,
+                device("Side", " ", 1),
+                "host cannot be empty",
+            ));
+            wrong.push((
+                Method::POST,
+                devices,
+                device("Side", "a.lan", 0),
+                "port must be between 1 and 65535",
+            ));
+        }
+        for (method, address, value, words) in wrong {
+            let answer = raw(&state, method.clone(), address, Some(value.clone())).await;
+            let refusal = (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                json!({ "message": words }),
+            );
+            assert_eq!(answer, refusal, "{method} {address} {value}");
+        }
     }
 
+    /// A name of the proxy that is there but empty is no name.
     #[test]
-    fn extract_actor_falls_back_to_x_real_ip() {
-        let mut headers = HeaderMap::new();
-        headers.insert("x-real-ip", "5.6.7.8".parse().unwrap());
-        assert_eq!(extract_actor(&headers), "5.6.7.8");
-    }
-
-    #[test]
-    fn extract_actor_returns_anonymous_when_no_headers_present() {
-        let headers = HeaderMap::new();
-        assert_eq!(extract_actor(&headers), "anonymous");
-    }
-
-    #[test]
-    fn extract_actor_skips_empty_x_forwarded_for() {
+    fn client_ip_skips_an_empty_forwarded_header() {
         let mut headers = HeaderMap::new();
         headers.insert("x-forwarded-for", "".parse().unwrap());
         headers.insert("x-real-ip", "9.9.9.9".parse().unwrap());
-        assert_eq!(extract_actor(&headers), "9.9.9.9");
+        assert_eq!(extract_client_ip(&headers, None), "9.9.9.9");
+        headers.insert("x-forwarded-for", "1.2.3.4, 10.0.0.1".parse().unwrap());
+        assert_eq!(extract_client_ip(&headers, None), "1.2.3.4");
     }
 
     // #793: live WS clients were all logged as `client_ip=anonymous` (LAN TVs

@@ -1,0 +1,231 @@
+== GET /bible/study/identity
+< 200
+{"email":null}
+
+== POST /bible/study/bookmark-folders
+{"name":"Múdrosť"}
+< 200
+{"count":0,"id":1,"name":"Múdrosť"}
+
+== POST /bible/study/bookmark-folders
+{"name":"Múdrosť"}
+< 409
+{"message":"Priečinok s týmto názvom už existuje"}
+
+== POST /bible/study/bookmark-folders
+{"name":""}
+< 422
+{"message":"Priečinok potrebuje názov"}
+
+== POST /bible/study/bookmark-folders
+{"name":"Chrám"}
+< 200
+{"count":0,"id":2,"name":"Chrám"}
+
+== POST /bible/study/bookmarks
+{"bookCode":"1KI","chapter":7,"folder":null,"name":"verse 13","translation":"slk-seb","verse":13}
+< 200
+{
+  "book": "1. Kráľov",
+  "bookCode": "1KI",
+  "chapter": 7,
+  "edited": null,
+  "id": 1,
+  "name": "verse 13",
+  "text": null,
+  "textTranslation": null,
+  "translation": "slk-seb",
+  "updatedAt": "<time>",
+  "verse": 13,
+  "verseAfter": null,
+  "verseBefore": null,
+  "verseEnd": 13
+}
+
+== POST /bible/study/bookmarks
+{"bookCode":"1KI","chapter":7,"folder":1,"name":"verse 13","translation":"slk-seb","verse":13}
+< 200
+{
+  "book": "1. Kráľov",
+  "bookCode": "1KI",
+  "chapter": 7,
+  "edited": null,
+  "id": 2,
+  "name": "verse 13",
+  "text": null,
+  "textTranslation": null,
+  "translation": "slk-seb",
+  "updatedAt": "<time>",
+  "verse": 13,
+  "verseAfter": null,
+  "verseBefore": null,
+  "verseEnd": 13
+}
+
+== POST /bible/study/bookmarks
+{"bookCode":"1KI","chapter":7,"folder":1,"name":"verse 99","translation":"slk-seb","verse":99}
+< 422
+{"message":"1. Kráľov 7:99 v preklade SEB nie je"}
+
+== POST /bible/study/bookmarks
+{"name":"no place"}
+< 422
+{
+  "message": "Failed to deserialize the JSON body into the target type: missing field `translation` at line 1 column 19"
+}
+
+== GET /bible/study/bookmarks
+< 200
+[
+  {
+    "book": "1. Kráľov",
+    "bookCode": "1KI",
+    "chapter": 7,
+    "edited": null,
+    "id": 1,
+    "name": "verse 13",
+    "text": "Šalamún poslal po Chírama do Týru.",
+    "textTranslation": "slk-seb",
+    "translation": "slk-seb",
+    "updatedAt": "<time>",
+    "verse": 13,
+    "verseAfter": 14,
+    "verseBefore": 12,
+    "verseEnd": 13
+  }
+]
+
+== GET /bible/study/bookmarks?folder=1
+< 200
+[
+  {
+    "book": "1. Kráľov",
+    "bookCode": "1KI",
+    "chapter": 7,
+    "edited": null,
+    "id": 2,
+    "name": "verse 13",
+    "text": "Šalamún poslal po Chírama do Týru.",
+    "textTranslation": "slk-seb",
+    "translation": "slk-seb",
+    "updatedAt": "<time>",
+    "verse": 13,
+    "verseAfter": 14,
+    "verseBefore": 12,
+    "verseEnd": 13
+  }
+]
+
+== GET /bible/study/bookmarks?folder=9
+< 404
+{"message":"Priečinok neexistuje"}
+
+== PUT /bible/study/bookmarks/text
+{"folder":1,"id":2,"text":"Poslal po #Chírama#."}
+< 204
+
+== PUT /bible/study/bookmarks/text
+{"folder":1,"id":9,"text":"nobody's"}
+< 404
+{"message":"Záložka neexistuje"}
+
+== POST /bible/study/bookmarks/extend
+{"folder":1,"id":2,"side":"after"}
+< 200
+{
+  "book": "1. Kráľov",
+  "bookCode": "1KI",
+  "chapter": 7,
+  "edited": "13 Poslal po #Chírama#.\n14 Robil s bronzom a s cédrom, sto lakťov.",
+  "id": 2,
+  "name": "1. Kráľov 7:13–14",
+  "text": "13 Šalamún poslal po Chírama do Týru.\n14 Robil s bronzom a s cédrom, sto lakťov.",
+  "textTranslation": "slk-seb",
+  "translation": "slk-seb",
+  "updatedAt": "<time>",
+  "verse": 13,
+  "verseAfter": null,
+  "verseBefore": 12,
+  "verseEnd": 14
+}
+
+== POST /bible/study/bookmarks/extend
+{"folder":1,"id":2,"side":"before"}
+< 200
+{
+  "book": "1. Kráľov",
+  "bookCode": "1KI",
+  "chapter": 7,
+  "edited": "12 Okolo dvora boli tri rady.\n13 Poslal po #Chírama#.\n14 Robil s bronzom a s cédrom, sto lakťov.",
+  "id": 2,
+  "name": "1. Kráľov 7:12–14",
+  "text": "12 Okolo dvora boli tri rady.\n13 Šalamún poslal po Chírama do Týru.\n14 Robil s bronzom a s cédrom, sto lakťov.",
+  "textTranslation": "slk-seb",
+  "translation": "slk-seb",
+  "updatedAt": "<time>",
+  "verse": 12,
+  "verseAfter": null,
+  "verseBefore": null,
+  "verseEnd": 14
+}
+
+== POST /bible/study/bookmarks/extend
+{"folder":2,"id":2,"side":"before"}
+< 404
+{"message":"Záložka neexistuje"}
+
+== PUT /bible/study/bookmarks/text
+{"folder":1,"id":2,"text":null}
+< 204
+
+== POST /bible/study/bookmarks/delete
+{"folder":1,"ids":[2,9]}
+< 404
+{"message":"Záložka neexistuje"}
+
+== POST /bible/study/bookmarks/delete
+{"folder":1,"ids":[2]}
+< 200
+[
+  {
+    "bookmark": {
+      "book": "1. Kráľov",
+      "bookCode": "1KI",
+      "chapter": 7,
+      "edited": null,
+      "id": 2,
+      "name": "1. Kráľov 7:12–14",
+      "text": null,
+      "textTranslation": null,
+      "translation": "slk-seb",
+      "updatedAt": "<time>",
+      "verse": 12,
+      "verseAfter": null,
+      "verseBefore": null,
+      "verseEnd": 14
+    },
+    "index": 0
+  }
+]
+
+== GET /bible/study/bookmark-folders
+< 200
+{"defaultCount":1,"folders":[{"count":0,"id":1,"name":"Múdrosť"},{"count":0,"id":2,"name":"Chrám"}]}
+
+== PUT /bible/study/bookmark-folders/1
+{"name":"Remeslo"}
+< 200
+{"count":0,"id":1,"name":"Remeslo"}
+
+== PUT /bible/study/bookmark-folders/order
+{"ids":[2,1]}
+< 204
+
+== POST /bible/study/bookmark-folders/delete
+{"id":1}
+< 200
+{"count":0,"id":1,"name":"Remeslo"}
+
+== GET /bible/study/bookmark-folders
+< 200
+{"defaultCount":1,"folders":[{"count":0,"id":2,"name":"Chrám"}]}

@@ -7,12 +7,18 @@
 //! when he returns. A failed save keeps the local state and tries again on the
 //! next key, on the button or when the network returns.
 
+use presenter_core::bible::running_text::Side;
 use std::collections::{BTreeSet, HashMap};
 
 use gloo_timers::callback::Timeout;
 use gloo_timers::future::TimeoutFuture;
 use leptos::prelude::*;
+use presenter_api::bible::sermons::{
+    DeleteItem, ExtendItem, ItemText, OneMoreVerse, ReadSermon, Seen, Sermon, SermonItem, WriteItem,
+};
 use presenter_core::bible::sermon::SourceVerse;
+use presenter_core::BiblePresentationId;
+use uuid::Uuid;
 
 use super::place_text::EditHint;
 use super::scroll::ScrollPlan;
@@ -22,10 +28,7 @@ use super::sermon_live::listen_live;
 use super::sermon_reorder::{order_moved, send_order};
 use super::sermon_secondary::SecondaryChoice;
 use super::{end_undo_toast, ensure_structure, nav, sermon_error, Study, Undo};
-use crate::api::bookmarks::Side;
-use crate::api::sermons::{
-    self, is_conflict, is_not_found, is_refused_edit, SermonDetail, SermonItem,
-};
+use crate::api::call::{call, send};
 use crate::api::ApiError;
 use crate::state::sermon_edit::{ItemDraft, SaveState};
 use crate::state::sermon_list::{count_text, short_date};
@@ -47,18 +50,18 @@ enum Loaded {
 #[derive(Clone, Copy)]
 pub(super) struct Editor {
     pub(super) s: Study,
-    id: StoredValue<String>,
+    id: BiblePresentationId,
     loaded: RwSignal<Loaded>,
-    pub(super) detail: RwSignal<Option<SermonDetail>>,
-    pub(super) drafts: RwSignal<HashMap<String, ItemDraft>>,
+    pub(super) detail: RwSignal<Option<Sermon>>,
+    pub(super) drafts: RwSignal<HashMap<Uuid, ItemDraft>>,
     /// "Upraviť" is on: every text is a field.
     pub(super) editing: RwSignal<bool>,
     pub(super) save: RwSignal<SaveState>,
-    dirty: StoredValue<BTreeSet<String>>,
+    dirty: StoredValue<BTreeSet<Uuid>>,
     /// A write is on its way: the next one waits.
     busy: StoredValue<bool>,
     /// Items whose delete is on its way: a double tap deletes once.
-    removing: StoredValue<BTreeSet<String>>,
+    removing: StoredValue<BTreeSet<Uuid>>,
     timer: StoredValue<Option<Timeout>, LocalStorage>,
     /// The order on Poradie: the sheet's rows, and what is sent as it leaves. It
     /// outlives the sheet until it is stored.
@@ -77,8 +80,8 @@ pub(super) struct Editor {
 /// Poradie's rows, and the order they started from.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct OrderDraft {
-    pub(super) base: Vec<String>,
-    pub(super) ids: Vec<String>,
+    pub(super) base: Vec<Uuid>,
+    pub(super) ids: Vec<Uuid>,
 }
 
 /// How a queued write ended.
@@ -93,14 +96,14 @@ pub(super) enum WriteEnd {
 
 /// This sermon's editor, created under the page's owner: no view's cleanup
 /// cancels its timer or disposes what an answer on its way reads.
-pub(super) fn editor_for(s: Study, id: &str) -> Editor {
-    if let Some(held) = s.editors.with_value(|editors| editors.get(id).copied()) {
+pub(super) fn editor_for(s: Study, id: BiblePresentationId) -> Editor {
+    if let Some(held) = s.editors.with_value(|editors| editors.get(&id).copied()) {
         return held;
     }
     let e = s.owner.with_value(|owner| {
         owner.with(|| Editor {
             s,
-            id: StoredValue::new(id.to_string()),
+            id,
             loaded: RwSignal::new(Loaded::Waiting),
             detail: RwSignal::new(None),
             drafts: RwSignal::new(HashMap::new()),
@@ -119,7 +122,7 @@ pub(super) fn editor_for(s: Study, id: &str) -> Editor {
         })
     });
     s.editors.update_value(|editors| {
-        editors.insert(id.to_string(), e);
+        editors.insert(id, e);
     });
     e
 }
@@ -127,14 +130,14 @@ pub(super) fn editor_for(s: Study, id: &str) -> Editor {
 /// The preacher opened this sermon anew: it opens to read, and an old refusal is
 /// no longer news. Not on a mount: a rotation remounts the editor, and a refusal
 /// lives until ✕ has named it.
-pub(super) fn open_anew(s: Study, id: &str) {
+pub(super) fn open_anew(s: Study, id: BiblePresentationId) {
     let e = editor_for(s, id);
     e.editing.set(false);
     e.refused.set_value(None);
 }
 
 /// This sermon does not exist any more (tracked).
-pub(super) fn is_gone(s: Study, id: &str) -> bool {
+pub(super) fn is_gone(s: Study, id: BiblePresentationId) -> bool {
     editor_for(s, id)
         .loaded
         .with(|loaded| matches!(loaded, Loaded::Missing))
@@ -142,10 +145,8 @@ pub(super) fn is_gone(s: Study, id: &str) -> bool {
 
 /// The editor of the sermon on the route.
 pub(super) fn open_editor(s: Study) -> Option<Editor> {
-    let id = s
-        .route
-        .with_untracked(|route| route.open_sermon().map(str::to_string))?;
-    Some(editor_for(s, &id))
+    let id = s.route.with_untracked(StudyRoute::open_sermon)?;
+    Some(editor_for(s, id))
 }
 
 fn every_editor(s: Study) -> Vec<Editor> {
@@ -189,8 +190,8 @@ pub(super) fn install(s: Study) {
 }
 
 impl Editor {
-    pub(super) fn id(self) -> String {
-        self.id.get_value()
+    pub(super) fn id(self) -> BiblePresentationId {
+        self.id
     }
 
     /// Another device wrote: read again, after a write of ours is back.
@@ -203,11 +204,11 @@ impl Editor {
     }
 
     /// The items' ids in the stored order.
-    pub(super) fn held_order(self) -> Vec<String> {
+    pub(super) fn held_order(self) -> Vec<Uuid> {
         self.detail.with_untracked(|detail| {
             detail
                 .as_ref()
-                .map(|held| held.items.iter().map(|item| item.id.clone()).collect())
+                .map(|held| held.items.iter().map(|item| item.id).collect())
                 .unwrap_or_default()
         })
     }
@@ -220,7 +221,7 @@ impl Editor {
     /// The server's sermon. An item with an unsaved text keeps it, unless the
     /// Bible's text under it changed. An answer older than
     /// what is held is ignored: it would take back a saved edit.
-    pub(super) fn apply(self, detail: SermonDetail) {
+    pub(super) fn apply(self, detail: Sermon) {
         if detail.revision < self.revision() {
             return;
         }
@@ -233,13 +234,13 @@ impl Editor {
                     Some(held) if dirty.contains(&item.id) && held.source == item.source => held,
                     Some(_) => {
                         if dirty.contains(&item.id) {
-                            lost.push(item.id.clone());
+                            lost.push(item.id);
                         }
                         ItemDraft::new(item.source.clone(), item.edited.clone())
                     }
                     None => ItemDraft::new(item.source.clone(), item.edited.clone()),
                 };
-                next.insert(item.id.clone(), draft);
+                next.insert(item.id, draft);
             }
             *drafts = next;
         });
@@ -258,7 +259,7 @@ impl Editor {
         self.detail.set(Some(detail));
     }
 
-    pub(super) fn item(self, id: &str) -> Option<SermonItem> {
+    pub(super) fn item(self, id: Uuid) -> Option<SermonItem> {
         self.detail.with_untracked(|detail| {
             detail
                 .as_ref()?
@@ -270,16 +271,16 @@ impl Editor {
     }
 
     /// Change a draft with a gesture; a change is saved after the last key.
-    pub(super) fn edit(self, id: &str, gesture: impl FnOnce(&mut ItemDraft) -> bool) {
+    pub(super) fn edit(self, id: Uuid, gesture: impl FnOnce(&mut ItemDraft) -> bool) {
         let mut changed = false;
         self.drafts.update(|drafts| {
-            if let Some(draft) = drafts.get_mut(id) {
+            if let Some(draft) = drafts.get_mut(&id) {
                 changed = gesture(draft);
             }
         });
         if changed {
             self.dirty.update_value(|dirty| {
-                dirty.insert(id.to_string());
+                dirty.insert(id);
             });
             self.save.set(SaveState::Saving);
             self.timer
@@ -301,9 +302,9 @@ const CHANGED_ELSEWHERE: &str =
     "Položka sa medzitým zmenila na inom zariadení — tvoja úprava sa neuložila";
 
 /// The item's text as it is on screen; the outer `None` = no such item.
-fn drafted_text(e: Editor, id: &str) -> Option<Option<String>> {
+fn drafted_text(e: Editor, id: Uuid) -> Option<Option<String>> {
     e.drafts
-        .with_untracked(|drafts| drafts.get(id).map(|draft| draft.edited.clone()))
+        .with_untracked(|drafts| drafts.get(&id).map(|draft| draft.edited.clone()))
 }
 
 /// What another device wrote during our write.
@@ -319,12 +320,12 @@ fn flush(e: Editor) {
     if e.busy.get_value() {
         return;
     }
-    let Some(item) = e.dirty.with_value(|dirty| dirty.first().cloned()) else {
+    let Some(item) = e.dirty.with_value(|dirty| dirty.first().copied()) else {
         e.save.set(SaveState::Saved);
         catch_up(e);
         return;
     };
-    let Some(text) = drafted_text(e, &item) else {
+    let Some(text) = drafted_text(e, item) else {
         e.dirty.update_value(|dirty| {
             dirty.remove(&item);
         });
@@ -332,14 +333,17 @@ fn flush(e: Editor) {
         return;
     };
     // The Bible's text this one was made on: a reload may replace it during the PUT.
-    let sent_on = e.item(&item).map(|held| (held.translation, held.source));
+    let sent_on = e.item(item).map(|held| (held.translation, held.source));
     e.busy.set_value(true);
     e.save.set(SaveState::Saving);
     leptos::task::spawn_local(async move {
-        let answer = sermons::put_text(&e.id(), &item, e.revision(), text.as_deref()).await;
-        let answer = match answer {
-            Err(err) if is_conflict(&err) => {
-                resend_after_conflict(e, &item, text.as_deref(), sent_on).await
+        let written = ItemText {
+            expected_revision: e.revision(),
+            text: text.clone(),
+        };
+        let answer = match send(WriteItem, (e.id, item), written).await {
+            Err(err) if err.is_conflict() => {
+                resend_after_conflict(e, item, text.clone(), sent_on).await
             }
             other => other.map(Some),
         };
@@ -347,7 +351,7 @@ fn flush(e: Editor) {
         match answer {
             Ok(detail) => {
                 // Typed during the request: it goes out next.
-                if drafted_text(e, &item).as_ref() == Some(&text) {
+                if drafted_text(e, item).as_ref() == Some(&text) {
                     e.dirty.update_value(|dirty| {
                         dirty.remove(&item);
                     });
@@ -358,7 +362,7 @@ fn flush(e: Editor) {
                 flush(e);
             }
             // The item or the sermon is gone: no retry can store this.
-            Err(err) if is_not_found(&err) => {
+            Err(err) if err.is_not_found() => {
                 e.dirty.update_value(|dirty| {
                     dirty.remove(&item);
                 });
@@ -367,7 +371,7 @@ fn flush(e: Editor) {
                 flush(e);
             }
             // Retrying would only block every other write behind it.
-            Err(err) if is_refused_edit(&err) => {
+            Err(err) if err.is_refused_write() => {
                 e.dirty.update_value(|dirty| {
                     dirty.remove(&item);
                 });
@@ -388,11 +392,11 @@ fn flush(e: Editor) {
 /// text gets this edit once on the new revision (per-item last writer wins).
 async fn resend_after_conflict(
     e: Editor,
-    item: &str,
-    text: Option<&str>,
+    item: Uuid,
+    text: Option<String>,
     sent_on: Option<(String, Vec<SourceVerse>)>,
-) -> Result<Option<SermonDetail>, ApiError> {
-    let fresh = sermons::get_sermon(&e.id()).await?;
+) -> Result<Option<Sermon>, ApiError> {
+    let fresh = call(ReadSermon, e.id, ()).await?;
     let same = fresh
         .items
         .iter()
@@ -401,12 +405,16 @@ async fn resend_after_conflict(
             sent_on.as_ref() == Some(&(held.translation.clone(), held.source.clone()))
         });
     if same {
-        let answer = sermons::put_text(&e.id(), item, fresh.revision, text).await?;
+        let written = ItemText {
+            expected_revision: fresh.revision,
+            text,
+        };
+        let answer = send(WriteItem, (e.id, item), written).await?;
         e.s.tell("Zmeny z iného zariadenia načítané · tvoja úprava je uložená".to_string());
         Ok(Some(answer))
     } else {
         e.dirty.update_value(|dirty| {
-            dirty.remove(item);
+            dirty.remove(&item);
         });
         e.apply(fresh);
         refuse(e, CHANGED_ELSEWHERE);
@@ -455,21 +463,21 @@ fn show_held(e: Editor) {
 /// A write that is not an edit: never replayed after a 409 (spec §7.6).
 pub(super) async fn run_write<F, Fut>(e: Editor, refused: &'static str, op: F) -> WriteEnd
 where
-    F: FnOnce(String, i64) -> Fut + 'static,
-    Fut: std::future::Future<Output = Result<SermonDetail, ApiError>> + 'static,
+    F: FnOnce(BiblePresentationId, i64) -> Fut + 'static,
+    Fut: std::future::Future<Output = Result<Sermon, ApiError>> + 'static,
 {
     if !take_turn(e).await {
         e.s.tell(SAVE_FIRST.to_string());
         show_held(e);
         return WriteEnd::Failed;
     }
-    let answer = op(e.id(), e.revision()).await;
+    let answer = op(e.id, e.revision()).await;
     let end = match answer {
         Ok(detail) => {
             e.apply(detail);
             WriteEnd::Landed
         }
-        Err(err) if is_conflict(&err) || is_not_found(&err) => {
+        Err(err) if err.is_conflict() || err.is_not_found() => {
             refuse(e, refused);
             reload(e);
             WriteEnd::Refused
@@ -486,8 +494,8 @@ where
 
 pub(super) fn write<F, Fut>(e: Editor, refused: &'static str, op: F)
 where
-    F: FnOnce(String, i64) -> Fut + 'static,
-    Fut: std::future::Future<Output = Result<SermonDetail, ApiError>> + 'static,
+    F: FnOnce(BiblePresentationId, i64) -> Fut + 'static,
+    Fut: std::future::Future<Output = Result<Sermon, ApiError>> + 'static,
 {
     leptos::task::spawn_local(async move {
         run_write(e, refused, op).await;
@@ -496,12 +504,12 @@ where
 
 pub(super) fn reload(e: Editor) {
     leptos::task::spawn_local(async move {
-        match sermons::get_sermon(&e.id()).await {
+        match call(ReadSermon, e.id, ()).await {
             Ok(detail) => {
                 e.apply(detail);
                 e.loaded.set(Loaded::Ready);
             }
-            Err(err) if is_not_found(&err) => {
+            Err(err) if err.is_not_found() => {
                 e.timer.set_value(None);
                 e.dirty.update_value(BTreeSet::clear);
                 e.detail.set(None);
@@ -531,24 +539,23 @@ pub(super) fn delete_item(e: Editor, item: SermonItem) {
     };
     // Read now: a text still waiting for its save is part of what Späť restores.
     let item = SermonItem {
-        edited: drafted_text(e, &item.id).flatten(),
+        edited: drafted_text(e, item.id).flatten(),
         ..item
     };
-    let id = item.id.clone();
+    let id = item.id;
     let first = e
         .removing
-        .try_update_value(|removing| removing.insert(id.clone()))
+        .try_update_value(|removing| removing.insert(id))
         .unwrap_or(false);
     if !first {
         return;
     }
     leptos::task::spawn_local(async move {
-        let target = id.clone();
         let end = run_write(
             e,
             "Položka sa medzitým zmenila — skús znova",
-            move |sermon, revision| async move {
-                sermons::delete_item(&sermon, &target, revision).await
+            move |sermon, expected_revision| {
+                call(DeleteItem, (sermon, id), Seen { expected_revision })
             },
         )
         .await;
@@ -556,7 +563,7 @@ pub(super) fn delete_item(e: Editor, item: SermonItem) {
             e.s.tell_undo(
                 "Odstránené".to_string(),
                 Undo::Removed {
-                    sermon: e.id(),
+                    sermon: e.id,
                     item: Box::new(item),
                     position,
                 },
@@ -570,11 +577,11 @@ pub(super) fn delete_item(e: Editor, item: SermonItem) {
 
 /// Ends a waiting Späť of "Pôvodný": the item's verses or translation change
 /// now, and the text it would bring back belongs to the ones before.
-pub(super) fn end_text_undo(e: Editor, id: &str) {
+pub(super) fn end_text_undo(e: Editor, id: Uuid) {
     let stale = e
         .s
         .undo
-        .with_untracked(|undo| matches!(undo, Some(Undo::SermonText { item, .. }) if item == id));
+        .with_untracked(|undo| matches!(undo, Some(Undo::SermonText { item, .. }) if *item == id));
     if stale {
         end_undo_toast(e.s);
     }
@@ -582,15 +589,19 @@ pub(super) fn end_text_undo(e: Editor, id: &str) {
 
 /// "+ verš N": the texts typed before it go first, then the server adds the
 /// verse to the text it holds.
-pub(super) fn extend_item(e: Editor, id: String, side: Side, busy: RwSignal<bool>) {
-    end_text_undo(e, &id);
+pub(super) fn extend_item(e: Editor, id: Uuid, side: Side, busy: RwSignal<bool>) {
+    end_text_undo(e, id);
     busy.set(true);
     leptos::task::spawn_local(async move {
         run_write(
             e,
             "Položka sa medzitým zmenila — skús znova",
-            move |sermon, revision| async move {
-                sermons::extend_item(&sermon, &id, revision, side).await
+            move |sermon, expected_revision| {
+                let verse = OneMoreVerse {
+                    expected_revision,
+                    side,
+                };
+                call(ExtendItem, (sermon, id), verse)
             },
         )
         .await;
@@ -618,7 +629,7 @@ fn finish(e: Editor) {
             e.s.tell(message);
             return;
         }
-        if open_editor(e.s).is_none_or(|open| open.id() != e.id()) {
+        if open_editor(e.s).is_none_or(|open| open.id != e.id) {
             return;
         }
         let translation = e.s.route.with_untracked(|route| route.translation.clone());
@@ -632,8 +643,8 @@ fn finish(e: Editor) {
 }
 
 #[component]
-pub(super) fn SermonEditor(s: Study, id: String) -> impl IntoView {
-    let e = editor_for(s, &id);
+pub(super) fn SermonEditor(s: Study, id: BiblePresentationId) -> impl IntoView {
+    let e = editor_for(s, id);
     listen_live(s);
     if e.detail.with_untracked(Option::is_none) {
         e.loaded.set(Loaded::Waiting);
@@ -672,7 +683,7 @@ pub(super) fn SermonEditor(s: Study, id: String) -> impl IntoView {
         e.detail.with(|detail| {
             detail
                 .as_ref()
-                .map(|held| held.items.iter().map(|item| item.id.clone()).collect())
+                .map(|held| held.items.iter().map(|item| item.id).collect())
                 .unwrap_or_else(Vec::new)
         })
     };
@@ -825,7 +836,7 @@ pub(super) fn SermonEditor(s: Study, id: String) -> impl IntoView {
                 >
                     <For
                         each=item_ids
-                        key=|id: &String| id.clone()
+                        key=|id: &Uuid| *id
                         children=move |id| view! { <SermonItemCard e=e id=id /> }
                     />
                 </div>

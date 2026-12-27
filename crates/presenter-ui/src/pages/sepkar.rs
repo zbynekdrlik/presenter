@@ -8,7 +8,8 @@
 //!
 //! Every tip is rendered as a text node, never as HTML (`<b>` shows as `<b>`).
 
-use crate::api::{self, interpreter_tips::TipsScope, ApiError};
+use crate::api::call::call;
+use crate::api::ApiError;
 use crate::components::version_label::VersionLabel;
 use crate::state::interpreter::{
     failure_status, note_counter, optional_text, row_states, sepkar_error_text, sepkar_notice,
@@ -19,6 +20,7 @@ use crate::ws::passive::{use_passive_websocket, LiveEventHandler, PassiveWsState
 use gloo_timers::callback::Timeout;
 use leptos::html::Input;
 use leptos::prelude::*;
+use presenter_api::interpreter::{AddTip, ListTips, OfTips, TipScope};
 use presenter_core::interpreter_tips::{NewTipRequest, TipDto, TipsList};
 use presenter_core::LiveEvent;
 use std::rc::Rc;
@@ -98,7 +100,10 @@ impl SepkarForm {
             .try_update_value(FetchGuard::begin)
             .unwrap_or_default();
         leptos::task::spawn_local(async move {
-            let answer = api::interpreter_tips::list(TipsScope::Today).await;
+            let today = OfTips {
+                scope: TipScope::Today,
+            };
+            let answer = call(ListTips, (), today).await;
             if !self.today_guard.with_value(|guard| guard.accepts(ticket)) {
                 return;
             }
@@ -149,7 +154,7 @@ impl SepkarForm {
         self.error.set(None);
         self.notice.set(None);
         leptos::task::spawn_local(async move {
-            let result = api::interpreter_tips::create(&request).await;
+            let result = call(AddTip, (), request).await;
             self.sending.set(false);
             match result {
                 Ok(response) => {

@@ -4,6 +4,8 @@
 //! place sheet's. URL `s=vec-cedar`.
 
 use leptos::prelude::*;
+use presenter_api::study::sheets::{ReadThing, Reader, Thing};
+use presenter_api::study::stories::StoryState;
 use presenter_core::bible::place_story::PlaceArticle;
 use presenter_core::bible::text_refs::TextLink;
 use wasm_bindgen::JsCast;
@@ -16,8 +18,8 @@ use super::sheet_left::{self, open_verse};
 use super::sheet_story::{follow, stored_line, Ask, Held};
 use super::verses_by_book::{books_view, reader_translation, Opened};
 use super::{place_sheet, study_error, Study};
-use crate::api::sermons::is_not_found;
-use crate::api::study::{load_article, load_thing, start_article, Subject, ThingDetail};
+use crate::api::call::call;
+use crate::api::study::Subject;
 use crate::state::study::StudySheet;
 use crate::state::study_people::TableId;
 
@@ -32,7 +34,7 @@ const WORDS: ArticleWords = ArticleWords {
 #[derive(Debug, Clone, PartialEq)]
 enum Loaded {
     Loading,
-    Ready(ThingDetail),
+    Ready(Thing),
     Missing,
     Failed(String),
 }
@@ -71,7 +73,7 @@ pub(super) fn open_thing(s: Study) -> Memo<Option<TableId>> {
 }
 
 /// "kov · v Biblii aj meď · spomína sa v 143 veršoch".
-fn kind_line(thing: &ThingDetail) -> String {
+fn kind_line(thing: &Thing) -> String {
     let also = (!thing.also.is_empty()).then(|| format!("v Biblii aj {}", thing.also.join(", ")));
     let verses = match thing.verses.len() {
         1 => "spomína sa v 1 verši".to_string(),
@@ -81,14 +83,17 @@ fn kind_line(thing: &ThingDetail) -> String {
     parts.into_iter().flatten().collect::<Vec<_>>().join(" · ")
 }
 
-fn detail_view(s: Study, id: TableId, thing: &ThingDetail) -> AnyView {
+fn detail_view(s: Study, id: TableId, thing: &Thing) -> AnyView {
     let opened = Opened::new();
     let article: Held<PlaceArticle> = RwSignal::new(None);
     let ask = Callback::new(move |ask: Ask| {
-        let (subject, reader) = (Subject::thing(id.as_str()), reader_translation(s));
+        let (subject, reader) = (
+            Subject::Thing(id.as_str().to_string()),
+            reader_translation(s),
+        );
         leptos::task::spawn_local(async move {
-            let read = || load_article(&subject, &reader);
-            let start = |update| start_article(&subject, &reader, update);
+            let read = || subject.read_article(&reader);
+            let start = |update| subject.start_article(&reader, update);
             follow(article, read, start, ask).await;
         });
     });
@@ -109,12 +114,12 @@ fn detail_view(s: Study, id: TableId, thing: &ThingDetail) -> AnyView {
     let videos = Memo::new(move |_| {
         state.with(|held| held.article().map(|a| a.videos.clone()).unwrap_or_default())
     });
-    let texts = slovak_texts(Subject::thing(id.as_str()), article);
+    let texts = slovak_texts(Subject::Thing(id.as_str().to_string()), article);
     let updating = move || article.with(|held| matches!(held, Some(Ok(view)) if view.updating));
     let fixed = move || {
         article.with(|held| match held {
             None => true,
-            Some(Ok(view)) => view.running() || view.state == "off",
+            Some(Ok(view)) => view.running() || view.state == StoryState::Off,
             Some(Err(_)) => false,
         })
     };
@@ -186,9 +191,9 @@ pub(super) fn ThingSheet(s: Study, id: TableId) -> impl IntoView {
         let asked = translation.get();
         loaded.set(Loaded::Loading);
         leptos::task::spawn_local(async move {
-            let answer = match load_thing(id.as_str(), &asked).await {
+            let answer = match call(ReadThing, id.as_str().to_string(), Reader::of(&asked)).await {
                 Ok(thing) => Loaded::Ready(thing),
-                Err(err) if is_not_found(&err) => Loaded::Missing,
+                Err(err) if err.is_not_found() => Loaded::Missing,
                 Err(err) => Loaded::Failed(study_error(&err)),
             };
             // The sheet may be gone, or another translation read by now.
