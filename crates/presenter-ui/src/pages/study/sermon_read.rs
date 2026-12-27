@@ -12,8 +12,8 @@ use presenter_core::BiblePresentationId;
 use super::nav;
 use super::place_text::shown_text;
 use super::scroll::ScrollPlan;
-use super::sermon_state::{run_write, Editor, WriteEnd, CHANGED};
-use crate::api::call::call;
+use super::sermon_state::{run_write, Editor, WriteEnd, ANSWER_WITHIN_MS, CHANGED};
+use crate::api::call::call_within;
 use crate::api::ApiError;
 use crate::state::sermon_edit::{known_places, pieces, Piece};
 use crate::state::study::StudyRoute;
@@ -63,7 +63,7 @@ fn change(e: Editor, index: usize, place: Place, change: PlaceChange, told: Opti
             expected_revision,
             change,
         };
-        call(ChangePlace, (id, index), edit).await
+        call_within(ChangePlace, (id, index), edit, ANSWER_WITHIN_MS).await
     };
     leptos::task::spawn_local(async move {
         if let (WriteEnd::Landed(done), Some(told)) = (run_write(e, op).await, told) {

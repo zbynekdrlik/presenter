@@ -28,6 +28,7 @@ STAYS = {
         "integrations/ndi_whep",  # WHEP, the browsers' own exchange of a picture
         "integrations/resolume_push_audit",
         "rig_status",  # read by the map of the rig (dcontroller)
+        "rig_status/displays",
         "rig_status/links",
         "rig_status/walls",
         "ui_usage",  # the summary; what the pages send is in the contract

@@ -433,6 +433,58 @@ fn the_empty_slide_after_a_topic_that_stays_stays_too() {
     assert_eq!(merged(base, &mine, "T1\n\n\nT3"), mine);
 }
 
+/// A verse written under own words, away from its passage, stays there
+/// whatever the other device does elsewhere, and is the same verse.
+#[test]
+fn a_verse_written_in_another_topic_stays_in_it() {
+    let topics =
+        "Žalm 1:1-5 (SEB)\n1 prvý\n\n\nTéma\n\n\nJán 3:16 (SEB)\nverš\n\n\nMarek 1:1 (SEB)\niný";
+    let written = |text: &str| text.replace("Téma", "Téma\n\n\n3 tretí");
+    let away = |text: &str| text.replace("Téma", "Téma\n\n\nŽalm 1:1-5 (SEB)\n3 tretí");
+    let spaced = topics.replace("verš", "verš ");
+    let ordered =
+        "Žalm 1:1-5 (SEB)\n1 prvý\n\n\nTéma\n\n\nMarek 1:1 (SEB)\niný\n\n\nJán 3:16 (SEB)\nverš";
+    let above = topics.replace("Téma", "Ján 3:1-4 (SEB)\n1 iný\n\n\nTéma");
+    let gone = topics.replace("Žalm 1:1-5 (SEB)\n1 prvý\n\n\n", "");
+    let more = topics.replace("Žalm 1:1-5 (SEB)", "Žalm 1:1 (SEB)");
+    let own = more.replace("Téma", "Téma\n\n\n2 veci");
+    let next = more.replace(
+        "Žalm 1:1 (SEB)\n1 prvý",
+        "Žalm 1:1-2 (SEB)\n1 prvý\n2 druhý",
+    );
+    assert_eq!(
+        wrong(&[
+            // Only a space here, or another order of other topics.
+            (topics, &spaced, &written(topics), &written(&spaced)),
+            (topics, ordered, &written(topics), &written(ordered)),
+            // Another passage put in above it, or its own one deleted.
+            (topics, &above, &written(topics), &away(&above)),
+            (topics, &gone, &written(topics), &away(&gone)),
+            // Own words that begin with a number are no verse.
+            (
+                &more,
+                &next,
+                &own,
+                &next.replace("Téma", "Téma\n\n\n—\n2 veci"),
+            ),
+        ]),
+        ""
+    );
+}
+
+/// New words over a line the other device deleted are new words. The empty
+/// slide it deleted goes.
+#[test]
+fn what_was_written_over_a_deleted_line_stays() {
+    let base = "Úvod\n\n\nTéma";
+    let anew = "Úvod\n\n\nCelkom nový bod";
+    let both = "Úvod\n\nCelkom nový bod";
+    assert_eq!(
+        wrong(&[(base, "Úvod", anew, both), (base, anew, "Úvod", both)]),
+        ""
+    );
+}
+
 /// One row of a random sermon.
 #[derive(Clone, PartialEq, Eq, Debug)]
 struct Line {

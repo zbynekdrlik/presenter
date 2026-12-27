@@ -88,12 +88,14 @@ fn has_moved(old: &[&str], new: &[&str], changes: &[Change]) -> bool {
         .iter()
         .map(|change| words(old.get(change.was.clone())))
         .collect();
-    let mut came = changes
-        .iter()
-        .map(|change| words(new.get(change.now.clone())));
-    came.any(|came| {
-        came.iter()
-            .any(|line| gone.iter().any(|gone| gone.contains(line)))
+    // In its own change a line only got a space, or a neighbour.
+    let from_another = |at: usize, line: &String| {
+        let mut others = gone.iter().enumerate().filter(|(gone, _)| *gone != at);
+        others.any(|(_, gone)| gone.contains(line))
+    };
+    changes.iter().enumerate().any(|(at, change)| {
+        let came = words(new.get(change.now.clone()));
+        came.iter().any(|line| from_another(at, line))
     })
 }
 

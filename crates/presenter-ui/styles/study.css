@@ -1164,8 +1164,10 @@ body .study textarea.sermon-text__field {
   padding-left: 11px;
 }
 
+/* Its rows stand above the field, so a tap must go through them. */
 .sermon-text__copy {
   color: #fff;
+  pointer-events: none;
 }
 
 .sermon-text__row {
