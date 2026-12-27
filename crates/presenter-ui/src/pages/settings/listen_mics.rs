@@ -5,6 +5,7 @@
 //! lines, all from the card's one `GET /listen/status` poll. All copy is Slovak.
 
 use leptos::prelude::*;
+use presenter_core::listen::mics::Mic;
 use presenter_core::listen::recorder::{MicRecording, RecordingState};
 use presenter_core::listen::status::{DanteState, DanteStatus, ListenStatus, MicState, MicStatus};
 
@@ -100,9 +101,19 @@ fn recording_line(rec: &MicRecording) -> String {
     }
 }
 
-/// One microphone, read-only: everything through `Memo`s over the one status
-/// signal, so a poll never rebuilds the row.
-fn mic_row(id: String, status: RwSignal<Option<ListenStatus>>) -> impl IntoView {
+/// The microphones to list: those of this status; without one the last known ones
+/// stay, with a "—" instead of a state.
+fn listed(now: Option<&[MicStatus]>, before: Option<&Vec<Mic>>) -> Vec<Mic> {
+    match now {
+        Some(mics) => mics.iter().map(|m| m.mic.clone()).collect(),
+        None => before.cloned().unwrap_or_default(),
+    }
+}
+
+/// One microphone, read-only: what changes comes through `Memo`s over the one
+/// status signal, so a poll never rebuilds the row.
+fn mic_row(mic: Mic, status: RwSignal<Option<ListenStatus>>) -> impl IntoView {
+    let id = mic.id;
     let health = {
         let id = id.clone();
         Memo::new(move |_| {
@@ -134,20 +145,20 @@ fn mic_row(id: String, status: RwSignal<Option<ListenStatus>>) -> impl IntoView 
         })
     };
     view! {
-        <li class="settings__list-item" data-role="listen-mic" data-id=id>
+        <li class="settings__list-item" data-role="listen-mic" data-id=id.clone()>
             <div class="settings__list-summary">
                 <div class="settings__list-primary">
                     <div class="settings__list-title">
-                        <span class="settings__host-label">{move || text(|m| m.mic.name.clone())}</span>
+                        <span class="settings__host-label">{mic.name}</span>
                     </div>
                     <p class="settings__list-line">
                         <span class="settings__host-addr" data-role="listen-channel">
-                            {move || text(|m| format!("kanál Dante „{}“", m.mic.channel))}
+                            {format!("kanál Dante „{}“", mic.channel)}
                         </span>
                         <span class=move || format!("settings__status settings__status--{}", badge().0)
                             data-role="listen-state" data-state=move || badge().2>{move || badge().1}</span>
                         <span class="settings__list-aside" data-role="listen-config">
-                            {move || text(|m| format!("id {}", m.mic.id))}
+                            {format!("id {id}")}
                         </span>
                     </p>
                     <p class="settings__list-meta settings__list-meta--muted" data-role="listen-health">
@@ -166,18 +177,16 @@ fn mic_row(id: String, status: RwSignal<Option<ListenStatus>>) -> impl IntoView 
 /// The device's line and the microphones.
 #[component]
 pub(super) fn Mics(status: RwSignal<Option<ListenStatus>>) -> impl IntoView {
-    let ids = Memo::new(move |_| {
-        let ids = |s: &ListenStatus| s.mics.iter().map(|m| m.mic.id.clone()).collect::<Vec<_>>();
-        status.with(|s| s.as_ref().map(ids).unwrap_or_default())
-    });
+    let mics =
+        Memo::new(move |before| status.with(|s| listed(s.as_ref().map(|s| &s.mics[..]), before)));
     view! {
         <p class="settings__list-meta" data-role="listen-dante">
             {move || status.with(|s| s.as_ref().map(|s| dante_line(&s.dante)).unwrap_or_default())}
         </p>
-        <Show when=move || ids.with(|ids| !ids.is_empty())>
+        <Show when=move || mics.with(|mics| !mics.is_empty())>
             <ul class="settings__list" data-role="listen-mics">
-                <For each=move || ids.get() key=|id| id.clone() let:id>
-                    {mic_row(id, status)}
+                <For each=move || mics.get() key=|mic| mic.id.clone() let:mic>
+                    {mic_row(mic, status)}
                 </For>
             </ul>
         </Show>
@@ -222,6 +231,19 @@ mod tests {
             ("not-broadcasting", "žiadny zvuk", "no_audio")
         );
         assert_eq!(mic_badge(None).1, "—", "no status: no claim");
+    }
+
+    #[test]
+    fn without_a_status_the_known_microphones_stay_listed() {
+        assert_eq!(listed(None, None), vec![], "nothing was heard yet");
+        let known = listed(Some(&[receiving()]), None);
+        assert_eq!(known, vec![fixed_mics().remove(0)]);
+        assert_eq!(listed(None, Some(&known)), known);
+        assert_eq!(
+            listed(Some(&[]), Some(&known)),
+            vec![],
+            "a server that says it has none has none"
+        );
     }
 
     #[test]
