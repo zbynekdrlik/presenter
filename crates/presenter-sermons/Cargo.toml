@@ -1,0 +1,25 @@
+[package]
+name = "presenter-sermons"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+chrono.workspace = true
+futures-util.workspace = true
+presenter-api = { path = "../presenter-api" }
+presenter-core = { path = "../presenter-core" }
+presenter-kit = { path = "../presenter-kit" }
+presenter-persistence = { path = "../presenter-persistence" }
+presenter-scripture = { path = "../presenter-scripture" }
+tokio.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+presenter-kit = { path = "../presenter-kit", features = ["test-helpers"] }
+presenter-scripture = { path = "../presenter-scripture", features = ["test-helpers"] }
+tokio = { workspace = true, features = ["test-util"] }
+wiremock = "0.6"

@@ -32,6 +32,7 @@ use self::config::GeminiEnv;
 use self::session::{SessionDeps, SessionIo};
 use self::stats::{CostMeter, DayMeter, SegmentTimes};
 use super::soniox::conn::TlsConnector;
+use presenter_kit::local_today;
 use super::ListenService;
 
 /// The target of every guest translation line.
@@ -325,8 +326,4 @@ impl GuestTranslate {
             }
         }
     }
-}
-
-fn local_today() -> chrono::NaiveDate {
-    chrono::Local::now().date_naive()
 }

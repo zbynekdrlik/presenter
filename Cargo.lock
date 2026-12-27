@@ -2966,8 +2966,10 @@ dependencies = [
 name = "presenter-kit"
 version = "1.4.5"
 dependencies = [
+ "chrono",
  "reqwest",
  "serde",
+ "thiserror 1.0.69",
  "tokio",
  "tracing",
  "wiremock",
@@ -3063,6 +3065,23 @@ dependencies = [
  "regex",
  "reqwest",
  "thiserror 1.0.69",
+ "tokio",
+ "tracing",
+ "wiremock",
+]
+
+[[package]]
+name = "presenter-sermons"
+version = "1.4.5"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "futures-util",
+ "presenter-api",
+ "presenter-core",
+ "presenter-kit",
+ "presenter-persistence",
+ "presenter-scripture",
  "tokio",
  "tracing",
  "wiremock",

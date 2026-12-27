@@ -25,7 +25,7 @@ use presenter_core::slide::{BibleSlideMetadata, BibleSlideVerseRef};
 use presenter_core::{BiblePresentationSlide, BibleSlideId, SlideText};
 use std::collections::{HashMap, HashSet};
 
-use super::compose::SlideDraft;
+use super::draft::SlideDraft;
 use super::verse_split::{part_letter, split_verse};
 use presenter_core::bible::verse_text::{
     metadata_verse_numbers, read_verse_text, KnownVerses, VerseSegment,

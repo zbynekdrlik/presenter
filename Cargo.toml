@@ -6,6 +6,7 @@ members = [
     "crates/presenter-kit",
     "crates/presenter-listen",
     "crates/presenter-scripture",
+    "crates/presenter-sermons",
     "crates/presenter-server",
     "crates/presenter-study",
     "crates/presenter-persistence",

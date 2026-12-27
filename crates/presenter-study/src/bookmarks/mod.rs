@@ -18,10 +18,10 @@ use presenter_api::study::bookmarks::{
 use presenter_core::bible::canonical_book_by_code;
 use presenter_core::bible::running_text::{own_text, with_verse};
 use presenter_core::bible::sermon::{translation_short_code, MAX_ITEM_VERSES};
+use presenter_kit::Refusal;
 use presenter_persistence::{DeletedStudyBookmark, Repository, StudyBookmarkRecord};
 use presenter_scripture::{structure_source, Scripture};
 
-use crate::Refusal;
 
 /// The longest name, in characters.
 const MAX_NAME_CHARS: usize = 80;

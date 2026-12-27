@@ -5,9 +5,9 @@
 use anyhow::anyhow;
 use presenter_core::bible::reading_plan::{bind_plan, committed_plan, BoundPlan};
 use presenter_core::bible::resolver::Versification;
+use presenter_kit::Refusal;
 
 use super::Reader;
-use crate::Refusal;
 
 const LOG_TARGET: &str = "presenter::study::plan";
 

@@ -12,13 +12,14 @@ use presenter_core::bible::place_story::{
     QuestionAnswer, QuestionList, StoryStatus, MAX_QUESTION, MIN_QUESTION,
 };
 use presenter_core::bible::places::PlaceRecord;
+use presenter_kit::Refusal;
 use presenter_persistence::PlaceQuestionRow;
 
 use super::article::{cited_sources, references};
 use super::links::text_links;
 use super::{Stories, CUT_OFF, LOG_TARGET};
 use crate::reader::numbering;
-use crate::{tables, Refusal};
+use crate::tables;
 
 const WORDS: Words = Words {
     failed: "AI na otázku neodpovedala — skús znova.",
