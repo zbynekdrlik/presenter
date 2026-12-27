@@ -1,8 +1,7 @@
 //! #1022 presets over HTTP: create-from links, fork + edit leaves the owner
 //! alone, def `?preset=`, switch, refusals (409 / 404 / 422).
 
-use super::tests::req;
-use crate::router::build_router;
+use crate::router::asked::raw;
 use crate::state::AppState;
 use axum::http::{Method, StatusCode};
 use serde_json::{json, Value};
@@ -13,30 +12,30 @@ fn color(hex: &str) -> Value {
 }
 
 /// The seeded preset, an output `h-pre` with one scene (one element) and a
-/// preset "PP" made from the seeded one. Returns `(app, seeded, scene, pp)`.
-async fn seed() -> (axum::Router, i64, i64, i64) {
-    let app = build_router(AppState::in_memory().await.unwrap());
-    let (s, _) = req(
-        &app,
+/// preset "PP" made from the seeded one. Returns `(state, seeded, scene, pp)`.
+async fn seed() -> (AppState, i64, i64, i64) {
+    let state = AppState::in_memory().await.unwrap();
+    let (s, _) = raw(
+        &state,
         Method::POST,
         "/stream/api/outputs",
         Some(json!({"slug": "h-pre", "name": "Pre"})),
     )
     .await;
     assert_eq!(s, StatusCode::OK);
-    let (_, list) = req(&app, Method::GET, "/stream/api/presets", None).await;
+    let (_, list) = raw(&state, Method::GET, "/stream/api/presets", None).await;
     let snv = list[0]["id"].as_i64().unwrap();
     assert_eq!(list[0]["isActive"], true);
-    let (_, scene) = req(
-        &app,
+    let (_, scene) = raw(
+        &state,
         Method::POST,
         "/stream/api/outputs/h-pre/scenes",
         Some(json!({"name": "pre-snv", "kind": "base"})),
     )
     .await;
     let scene_id = scene["id"].as_i64().unwrap();
-    let (_, el) = req(
-        &app,
+    let (_, el) = raw(
+        &state,
         Method::POST,
         &format!("/stream/api/scenes/{scene_id}/elements"),
         Some(color("#111111")),
@@ -44,8 +43,8 @@ async fn seed() -> (axum::Router, i64, i64, i64) {
     .await;
     assert!(el["id"].is_i64());
 
-    let (s, pp) = req(
-        &app,
+    let (s, pp) = raw(
+        &state,
         Method::POST,
         "/stream/api/presets",
         Some(json!({"name": "PP", "fromPresetId": snv})),
@@ -54,8 +53,8 @@ async fn seed() -> (axum::Router, i64, i64, i64) {
     assert_eq!(s, StatusCode::OK);
     assert_eq!(pp["isActive"], false);
     let pp_id = pp["id"].as_i64().unwrap();
-    let (_, def) = req(
-        &app,
+    let (_, def) = raw(
+        &state,
         Method::GET,
         &format!("/stream/api/outputs/h-pre/def?preset={pp_id}"),
         None,
@@ -64,26 +63,26 @@ async fn seed() -> (axum::Router, i64, i64, i64) {
     assert_eq!(def["presetId"], pp_id);
     assert_eq!(def["scenes"][0]["id"], scene_id);
     assert_eq!(def["scenes"][0]["sharedFrom"]["name"], "Predvolený");
-    (app, snv, scene_id, pp_id)
+    (state, snv, scene_id, pp_id)
 }
 
 #[tokio::test]
 async fn a_scene_created_in_a_preset_stays_there_and_cannot_go_on_air() {
-    let (app, _snv, _scene, pp_id) = seed().await;
+    let (state, _snv, _scene, pp_id) = seed().await;
     // A scene created in PP belongs to PP only.
-    let (s, own) = req(
-        &app,
+    let (s, own) = raw(
+        &state,
         Method::POST,
         "/stream/api/outputs/h-pre/scenes",
         Some(json!({"name": "pre-pp", "kind": "base", "presetId": pp_id})),
     )
     .await;
     assert_eq!(s, StatusCode::OK);
-    let (_, live) = req(&app, Method::GET, "/stream/api/outputs/h-pre/def", None).await;
+    let (_, live) = raw(&state, Method::GET, "/stream/api/outputs/h-pre/def", None).await;
     assert_eq!(live["scenes"].as_array().unwrap().len(), 1);
     // A scene outside the active preset cannot go on air.
-    let (s, _) = req(
-        &app,
+    let (s, _) = raw(
+        &state,
         Method::PUT,
         "/stream/api/outputs/h-pre/active-scene",
         Some(json!({"sceneId": own["id"]})),
@@ -94,17 +93,17 @@ async fn a_scene_created_in_a_preset_stays_there_and_cannot_go_on_air() {
 
 #[tokio::test]
 async fn fork_edit_reorder_and_switch_over_http() {
-    let (app, _snv, scene_id, pp_id) = seed().await;
-    let (_, own) = req(
-        &app,
+    let (state, _snv, scene_id, pp_id) = seed().await;
+    let (_, own) = raw(
+        &state,
         Method::POST,
         "/stream/api/outputs/h-pre/scenes",
         Some(json!({"name": "pre-pp", "kind": "base", "presetId": pp_id})),
     )
     .await;
     // Fork, edit the copy: the owner keeps its element.
-    let (s, copy) = req(
-        &app,
+    let (s, copy) = raw(
+        &state,
         Method::POST,
         &format!("/stream/api/presets/{pp_id}/scenes/{scene_id}/fork"),
         None,
@@ -113,15 +112,15 @@ async fn fork_edit_reorder_and_switch_over_http() {
     assert_eq!(s, StatusCode::OK);
     assert_eq!(copy["forkedFromSceneId"], scene_id);
     let copy_el = copy["elements"][0]["id"].as_i64().unwrap();
-    let (s, _) = req(
-        &app,
+    let (s, _) = raw(
+        &state,
         Method::PATCH,
         &format!("/stream/api/elements/{copy_el}"),
         Some(color("#222222")),
     )
     .await;
     assert_eq!(s, StatusCode::OK);
-    let (_, live) = req(&app, Method::GET, "/stream/api/outputs/h-pre/def", None).await;
+    let (_, live) = raw(&state, Method::GET, "/stream/api/outputs/h-pre/def", None).await;
     assert_eq!(
         live["scenes"][0]["elements"][0]["props"]["color"],
         "#111111"
@@ -129,8 +128,8 @@ async fn fork_edit_reorder_and_switch_over_http() {
 
     // Order within PP: the full set of the scenes PP shows.
     let ids = json!([own["id"], copy["id"]]);
-    let (s, _) = req(
-        &app,
+    let (s, _) = raw(
+        &state,
         Method::PUT,
         "/stream/api/outputs/h-pre/scenes/order",
         Some(json!({"ids": ids, "presetId": pp_id})),
@@ -139,8 +138,8 @@ async fn fork_edit_reorder_and_switch_over_http() {
     assert_eq!(s, StatusCode::NO_CONTENT);
 
     // Switch: the output now shows PP.
-    let (s, active) = req(
-        &app,
+    let (s, active) = raw(
+        &state,
         Method::POST,
         &format!("/stream/api/presets/{pp_id}/switch"),
         None,
@@ -148,7 +147,7 @@ async fn fork_edit_reorder_and_switch_over_http() {
     .await;
     assert_eq!(s, StatusCode::OK);
     assert_eq!(active["id"], pp_id);
-    let (_, live) = req(&app, Method::GET, "/stream/api/outputs/h-pre/def", None).await;
+    let (_, live) = raw(&state, Method::GET, "/stream/api/outputs/h-pre/def", None).await;
     let names: Vec<&str> = live["scenes"]
         .as_array()
         .unwrap()
@@ -160,58 +159,58 @@ async fn fork_edit_reorder_and_switch_over_http() {
 
 #[tokio::test]
 async fn preset_refusals_over_http() {
-    let (app, snv, _scene, _pp) = seed().await;
+    let (state, snv, _scene, _pp) = seed().await;
     // The active preset cannot be deleted; an unused inactive one can.
-    let (s, _) = req(
-        &app,
+    let (s, _) = raw(
+        &state,
         Method::DELETE,
         &format!("/stream/api/presets/{snv}"),
         None,
     )
     .await;
     assert_eq!(s, StatusCode::CONFLICT);
-    let (s, spare) = req(
-        &app,
+    let (s, spare) = raw(
+        &state,
         Method::POST,
         "/stream/api/presets",
         Some(json!({"name": "Navyše"})),
     )
     .await;
     assert_eq!(s, StatusCode::OK);
-    let (s, _) = req(
-        &app,
+    let (s, _) = raw(
+        &state,
         Method::DELETE,
         &format!("/stream/api/presets/{}", spare["id"]),
         None,
     )
     .await;
     assert_eq!(s, StatusCode::NO_CONTENT);
-    let (s, _) = req(
-        &app,
+    let (s, _) = raw(
+        &state,
         Method::POST,
         "/stream/api/presets/999999/switch",
         None,
     )
     .await;
     assert_eq!(s, StatusCode::NOT_FOUND);
-    let (s, _) = req(
-        &app,
+    let (s, _) = raw(
+        &state,
         Method::POST,
         "/stream/api/presets",
         Some(json!({"name": "X", "fromPresetId": 999999})),
     )
     .await;
     assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
-    let (s, _) = req(
-        &app,
+    let (s, _) = raw(
+        &state,
         Method::POST,
         "/stream/api/presets",
         Some(json!({"name": "pp"})),
     )
     .await;
     assert_eq!(s, StatusCode::CONFLICT);
-    let (s, renamed) = req(
-        &app,
+    let (s, renamed) = raw(
+        &state,
         Method::PATCH,
         &format!("/stream/api/presets/{snv}"),
         Some(json!({"name": "SNV"})),

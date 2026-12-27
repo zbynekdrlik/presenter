@@ -36,3 +36,6 @@ async fn command(
         None => err.into(),
     })
 }
+
+#[cfg(test)]
+mod tests;

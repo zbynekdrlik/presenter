@@ -3,39 +3,15 @@
 //! were tapped in.
 
 use super::*;
-use crate::router::build_router;
+use crate::router::asked::{raw, request, respond, sent};
 use crate::tracing_capture::{quoted, Capture};
-use axum::body::{to_bytes, Body};
-use axum::http::{Method, Request, StatusCode};
+use axum::http::{Method, StatusCode};
 use presenter_core::bible::wall_tap::{TapSource, WallState, TAP_LIFETIME_MS};
 use serde_json::{json, Value};
 use std::time::Duration;
 use tokio::sync::broadcast::{error::TryRecvError, Receiver};
-use tower::ServiceExt;
 
 const PAGE: &str = "page-a1b2c3d4";
-
-async fn call(
-    state: &AppState,
-    method: Method,
-    uri: &str,
-    body: Option<String>,
-) -> (StatusCode, Value) {
-    let mut builder = Request::builder().method(method).uri(uri);
-    if body.is_some() {
-        builder = builder.header("content-type", "application/json");
-    }
-    let request = builder
-        .body(body.map_or_else(Body::empty, Body::from))
-        .unwrap();
-    let response = build_router(state.clone()).oneshot(request).await.unwrap();
-    let status = response.status();
-    let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
-    (
-        status,
-        serde_json::from_slice(&bytes).unwrap_or(Value::Null),
-    )
-}
 
 /// What a page knows: this start of the server and a time on its clock.
 #[derive(Debug, Clone, Copy)]
@@ -54,19 +30,19 @@ struct Wall {
 impl Wall {
     async fn new() -> Self {
         let state = AppState::in_memory().await.unwrap();
-        let name = Some(json!({ "name": "Kázeň" }).to_string());
-        let (_, created) = call(&state, Method::POST, "/bible/presentations", name).await;
+        let name = Some(json!({ "name": "Kázeň" }));
+        let (_, created) = raw(&state, Method::POST, "/bible/presentations", name).await;
         let presentation = created["id"].as_str().unwrap().to_string();
         let slides: Vec<Value> = ["A", "B", "C"]
             .iter()
             .map(|text| json!({ "bibleMain": text, "bibleTranslation": "" }))
             .collect();
         let append = format!("/bible/presentations/{presentation}/append");
-        let body = Some(json!({ "slides": slides }).to_string());
-        let (status, _) = call(&state, Method::POST, &append, body).await;
+        let body = Some(json!({ "slides": slides }));
+        let (status, _) = raw(&state, Method::POST, &append, body).await;
         assert!(status.is_success());
         let detail = format!("/bible/presentations/{presentation}");
-        let (_, detail) = call(&state, Method::GET, &detail, None).await;
+        let (_, detail) = raw(&state, Method::GET, &detail, None).await;
         let slides = detail["slides"]
             .as_array()
             .unwrap()
@@ -88,7 +64,7 @@ impl Wall {
     }
 
     async fn post(&self, uri: &str, body: Value) -> (StatusCode, Value) {
-        call(&self.state, Method::POST, uri, Some(body.to_string())).await
+        raw(&self.state, Method::POST, uri, Some(body)).await
     }
 
     async fn tap(&self, slide: usize, page: &str, seq: u64, seen: Seen) -> Value {
@@ -111,12 +87,12 @@ impl Wall {
     }
 
     async fn plain_clear(&self) {
-        let (status, _) = call(&self.state, Method::POST, "/bible/clear", None).await;
+        let (status, _) = raw(&self.state, Method::POST, "/bible/clear", None).await;
         assert_eq!(status, StatusCode::NO_CONTENT);
     }
 
     async fn state_now(&self) -> Value {
-        call(&self.state, Method::GET, "/bible/wall", None).await.1
+        raw(&self.state, Method::GET, "/bible/wall", None).await.1
     }
 
     /// What a page learns when it loads or reconnects. A tap with it was
@@ -301,8 +277,8 @@ async fn another_devices_show_beats_a_tap_made_before_it() {
 #[tokio::test]
 async fn the_wall_is_never_read_from_a_cache() {
     let state = AppState::in_memory().await.unwrap();
-    let request = Request::get("/bible/wall").body(Body::empty()).unwrap();
-    let response = build_router(state).oneshot(request).await.unwrap();
+    let request = request(Method::GET, "/bible/wall", None);
+    let response = respond(&state, request).await;
     assert_eq!(response.status(), StatusCode::OK);
     assert_eq!(response.headers()["cache-control"], "no-store");
 }
@@ -366,10 +342,12 @@ async fn requests_without_tap_fields_behave_as_before() {
     for body in [None, Some(""), Some("{}"), Some(r#"{"tap":null}"#)] {
         let uri = wall.trigger_uri(2);
         let body = body.map(str::to_string);
-        let (status, shown) = call(&wall.state, Method::POST, &uri, body.clone()).await;
+        let show = request(Method::POST, &uri, body.clone());
+        let (status, shown) = sent(&wall.state, show).await;
         assert_eq!(status, StatusCode::OK, "{body:?}");
         assert_eq!(shown["success"], true, "{body:?}");
-        let (status, _) = call(&wall.state, Method::POST, "/bible/clear", body).await;
+        let clear = request(Method::POST, "/bible/clear", body);
+        let (status, _) = sent(&wall.state, clear).await;
         assert_eq!(status, StatusCode::NO_CONTENT);
     }
     assert_eq!(wall.text().await, None);
@@ -411,8 +389,8 @@ async fn concurrent_taps_end_with_the_newest_one_on_the_wall_and_in_the_events()
         let taps = [(0, 1), (1, 2), (0, 3), (1, 4), (0, 5), (2, 6)];
         let sent = taps.iter().rev().map(|(slide, seq)| {
             let (state, uri) = (wall.state.clone(), wall.trigger_uri(*slide));
-            let body = tap_body(&page, *seq, seen).to_string();
-            tokio::spawn(async move { call(&state, Method::POST, &uri, Some(body)).await })
+            let body = tap_body(&page, *seq, seen);
+            tokio::spawn(async move { raw(&state, Method::POST, &uri, Some(body)).await })
         });
         for answer in futures_util::future::join_all(sent).await {
             assert_eq!(answer.unwrap().0, StatusCode::OK);

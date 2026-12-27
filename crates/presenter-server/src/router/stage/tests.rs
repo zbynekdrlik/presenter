@@ -1,18 +1,22 @@
 use std::time::Duration;
 
-use axum::http::StatusCode;
+use axum::http::{Method, StatusCode};
 use presenter_api::stage::{
-    BroadcastLive, Code, InLayout, ReadBroadcastLive, ReadLayout, ReadSnapshot, ReadTextMode,
-    SelectLayout, SetBroadcastLive, SetTextMode, ShowSlide, ShowTexts, SlideOnStage, TextMode,
-    Texts,
+    BroadcastLive, Code, InLayout, ReadBroadcastLive, ReadLayout, ReadLayouts, ReadSnapshot,
+    ReadTextMode, SelectLayout, SetBroadcastLive, SetTextMode, ShowSlide, ShowTexts, SlideOnStage,
+    TextMode, Texts,
 };
-use presenter_core::{Presentation, PresentationId, SlideId, StageDisplaySnapshot, StageTextMode};
+use presenter_core::{
+    Presentation, PresentationId, SlideId, StageDisplaySnapshot, StageTextMode,
+    DEFAULT_STAGE_LAYOUT_CODE,
+};
 use sea_orm::ConnectionTrait;
+use serde_json::json;
 use tokio::sync::broadcast::Receiver;
 use tokio::time::timeout;
 
 use crate::live::LiveEvent;
-use crate::router::asked::asked;
+use crate::router::asked::{asked, raw};
 use crate::state::stage_display::STAGE_LAYOUT_KEY;
 use crate::state::{seed_sample_library, AppState};
 
@@ -41,6 +45,26 @@ async fn break_the_database(state: &AppState, statement: &str) {
 }
 
 const BREAK_THE_TIMERS: &str = "UPDATE timers SET countdown_state = 'corrupted-state'";
+
+/// The camera crew's layout is only for its own page.
+#[tokio::test]
+async fn an_operator_may_select_every_layout_but_the_one_of_the_cameras() {
+    let state = AppState::in_memory().await.unwrap();
+    let layouts = asked(&state, ReadLayouts, (), ()).await.unwrap();
+    let codes: Vec<&str> = layouts.iter().map(|layout| layout.code.as_str()).collect();
+    assert_eq!(codes.len(), 9, "{codes:?}");
+    for code in [
+        DEFAULT_STAGE_LAYOUT_CODE,
+        "ndi-fullscreen",
+        "bible",
+        "fulltext",
+        "api",
+        "api-ambient",
+    ] {
+        assert!(codes.contains(&code), "{code}: {codes:?}");
+    }
+    assert!(!codes.contains(&"camera-crew"));
+}
 
 #[tokio::test]
 async fn a_page_reads_its_own_layout_whatever_is_selected() {
@@ -131,6 +155,19 @@ async fn a_slide_that_cannot_be_shown_says_why() {
     break_the_database(&state, "DROP TABLE stage_state").await;
     let failed = asked(&state, ShowSlide, (), slide).await;
     assert_eq!(failed.unwrap_err().0, StatusCode::INTERNAL_SERVER_ERROR);
+}
+
+#[tokio::test]
+async fn an_id_that_is_none_is_refused_by_its_name() {
+    let state = AppState::in_memory().await.unwrap();
+    let slide = json!({
+        "presentationId": "not-a-uuid",
+        "currentSlideId": SlideId::new(),
+    });
+    let (status, refusal) = raw(&state, Method::POST, "/stage/state", Some(slide)).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let words = refusal["message"].as_str().unwrap();
+    assert!(words.contains("presentationId"), "{words}");
 }
 
 /// The next message for the displays in a layout an operator may select.

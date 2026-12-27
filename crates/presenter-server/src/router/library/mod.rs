@@ -8,6 +8,8 @@ use crate::state::AppState;
 
 mod libraries;
 #[cfg(test)]
+mod libraries_tests;
+#[cfg(test)]
 mod libraries_trash_tests;
 mod playlists;
 #[cfg(test)]
@@ -22,6 +24,8 @@ mod slides_paste_tests;
 mod songs;
 #[cfg(test)]
 mod songs_copy_tests;
+#[cfg(test)]
+mod songs_tests;
 
 pub(super) fn routes() -> Router<AppState> {
     libraries::routes()

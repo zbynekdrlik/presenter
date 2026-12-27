@@ -4,12 +4,12 @@
 //! not — assertions therefore target the specific ids/bytes a test created,
 //! never global counts.
 
-use crate::router::build_router;
+use crate::router::asked::{asked, bytes_of, raw, request, respond, sent};
 use crate::state::AppState;
 use axum::body::Body;
-use axum::http::{header, Request, StatusCode};
+use axum::http::{header, Method, Request, StatusCode};
+use presenter_api::stream::files::{DeleteAsset, ListAssets};
 use presenter_core::stream::{Frame, ImageFit, SceneKind, StreamAsset, StreamElementProps};
-use tower::ServiceExt;
 
 const BOUNDARY: &str = "TESTBOUNDARY708";
 
@@ -50,6 +50,10 @@ fn multipart_body(filename: &str, declared_ct: &str, bytes: &[u8]) -> Vec<u8> {
 }
 
 fn upload_request(filename: &str, declared_ct: &str, bytes: &[u8]) -> Request<Body> {
+    form(multipart_body(filename, declared_ct, bytes))
+}
+
+fn form(body: Vec<u8>) -> Request<Body> {
     Request::builder()
         .method("POST")
         .uri("/stream/assets")
@@ -57,29 +61,15 @@ fn upload_request(filename: &str, declared_ct: &str, bytes: &[u8]) -> Request<Bo
             header::CONTENT_TYPE,
             format!("multipart/form-data; boundary={BOUNDARY}"),
         )
-        .body(Body::from(multipart_body(filename, declared_ct, bytes)))
+        .body(Body::from(body))
         .expect("request")
-}
-
-async fn body_bytes(response: axum::response::Response) -> Vec<u8> {
-    axum::body::to_bytes(response.into_body(), usize::MAX)
-        .await
-        .expect("body")
-        .to_vec()
-}
-
-async fn body_json(response: axum::response::Response) -> serde_json::Value {
-    serde_json::from_slice(&body_bytes(response).await).expect("json")
 }
 
 /// Upload the given bytes via the real route and return the created asset.
 async fn upload(state: &AppState, filename: &str, ct: &str, bytes: &[u8]) -> StreamAsset {
-    let response = build_router(state.clone())
-        .oneshot(upload_request(filename, ct, bytes))
-        .await
-        .expect("upload");
-    assert_eq!(response.status(), StatusCode::OK, "upload should succeed");
-    serde_json::from_value(body_json(response).await).expect("StreamAsset")
+    let (status, asset) = sent(state, upload_request(filename, ct, bytes)).await;
+    assert_eq!(status, StatusCode::OK, "upload should succeed");
+    serde_json::from_value(asset).expect("StreamAsset")
 }
 
 #[tokio::test]
@@ -122,15 +112,12 @@ async fn re_upload_same_bytes_dedups_to_same_asset() {
 async fn upload_with_bad_magic_bytes_is_rejected_422() {
     let (state, _dir) = test_state().await;
     // Declares image/png but the bytes are not any accepted image.
-    let response = build_router(state.clone())
-        .oneshot(upload_request(
-            "fake.png",
-            "image/png",
-            b"this is not an image",
-        ))
-        .await
-        .unwrap();
-    assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    let (status, _) = sent(
+        &state,
+        upload_request("fake.png", "image/png", b"this is not an image"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
 }
 
 #[tokio::test]
@@ -140,11 +127,8 @@ async fn upload_over_20_mib_is_rejected_413() {
     // and reaches the handler, which enforces the 20 MiB business cap.
     let mut bytes = png_bytes(8, 8);
     bytes.resize(21 * 1024 * 1024, 0);
-    let response = build_router(state.clone())
-        .oneshot(upload_request("huge.png", "image/png", &bytes))
-        .await
-        .unwrap();
-    assert_eq!(response.status(), StatusCode::PAYLOAD_TOO_LARGE);
+    let (status, _) = sent(&state, upload_request("huge.png", "image/png", &bytes)).await;
+    assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
 }
 
 #[tokio::test]
@@ -153,15 +137,11 @@ async fn serve_returns_bytes_with_immutable_cache_header() {
     let bytes = png_bytes(32, 32);
     let asset = upload(&state, "s.png", "image/png", &bytes).await;
 
-    let response = build_router(state.clone())
-        .oneshot(
-            Request::builder()
-                .uri(format!("/stream/assets/{}", asset.id))
-                .body(Body::empty())
-                .unwrap(),
-        )
-        .await
-        .unwrap();
+    let response = respond(
+        &state,
+        request(Method::GET, &format!("/stream/assets/{}", asset.id), None),
+    )
+    .await;
 
     assert_eq!(response.status(), StatusCode::OK);
     assert_eq!(
@@ -172,26 +152,14 @@ async fn serve_returns_bytes_with_immutable_cache_header() {
         response.headers().get(header::CONTENT_TYPE).unwrap(),
         "image/png"
     );
-    assert_eq!(
-        body_bytes(response).await,
-        bytes,
-        "served bytes match upload"
-    );
+    assert_eq!(bytes_of(response).await, bytes, "served bytes match upload");
 }
 
 #[tokio::test]
 async fn serve_missing_asset_is_404() {
     let (state, _dir) = test_state().await;
-    let response = build_router(state.clone())
-        .oneshot(
-            Request::builder()
-                .uri("/stream/assets/999999")
-                .body(Body::empty())
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-    assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    let (status, _) = raw(&state, Method::GET, "/stream/assets/999999", None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
 }
 
 #[tokio::test]
@@ -199,17 +167,7 @@ async fn list_contains_the_uploaded_asset() {
     let (state, _dir) = test_state().await;
     let asset = upload(&state, "l.png", "image/png", &png_bytes(10, 20)).await;
 
-    let response = build_router(state.clone())
-        .oneshot(
-            Request::builder()
-                .uri("/stream/api/assets")
-                .body(Body::empty())
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-    assert_eq!(response.status(), StatusCode::OK);
-    let list: Vec<StreamAsset> = serde_json::from_value(body_json(response).await).unwrap();
+    let list = asked(&state, ListAssets, (), ()).await.unwrap();
     assert!(
         list.iter()
             .any(|a| a.id == asset.id && a.sha256 == asset.sha256),
@@ -226,30 +184,25 @@ async fn delete_unreferenced_removes_row_and_file() {
         .join(format!("{}.png", asset.sha256));
     assert!(path.exists());
 
-    let response = build_router(state.clone())
-        .oneshot(
-            Request::builder()
-                .method("DELETE")
-                .uri(format!("/stream/assets/{}", asset.id))
-                .body(Body::empty())
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-    assert_eq!(response.status(), StatusCode::NO_CONTENT);
+    let (status, _) = raw(
+        &state,
+        Method::DELETE,
+        &format!("/stream/assets/{}", asset.id),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
 
     assert!(!path.exists(), "file removed from disk");
     // Row gone → serve 404.
-    let serve = build_router(state.clone())
-        .oneshot(
-            Request::builder()
-                .uri(format!("/stream/assets/{}", asset.id))
-                .body(Body::empty())
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-    assert_eq!(serve.status(), StatusCode::NOT_FOUND);
+    let (status, _) = raw(
+        &state,
+        Method::GET,
+        &format!("/stream/assets/{}", asset.id),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
 }
 
 #[tokio::test]
@@ -282,22 +235,12 @@ async fn delete_referenced_asset_is_409_naming_the_scene() {
         .await
         .unwrap();
 
-    let response = build_router(state.clone())
-        .oneshot(
-            Request::builder()
-                .method("DELETE")
-                .uri(format!("/stream/assets/{}", asset.id))
-                .body(Body::empty())
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-
-    assert_eq!(response.status(), StatusCode::CONFLICT);
-    let body = String::from_utf8(body_bytes(response).await).unwrap();
+    let refused = asked(&state, DeleteAsset, asset.id, ()).await;
+    let (status, words) = refused.unwrap_err();
+    assert_eq!(status, StatusCode::CONFLICT);
     assert!(
-        body.contains("Referenced Scene 708"),
-        "409 body names the referencing scene: {body}"
+        words.contains("Referenced Scene 708"),
+        "409 names the referencing scene: {words}"
     );
 
     // The file must still be on disk — a refused delete removes nothing.
@@ -310,17 +253,8 @@ async fn delete_referenced_asset_is_409_naming_the_scene() {
 #[tokio::test]
 async fn delete_missing_asset_is_404() {
     let (state, _dir) = test_state().await;
-    let response = build_router(state.clone())
-        .oneshot(
-            Request::builder()
-                .method("DELETE")
-                .uri("/stream/assets/424242")
-                .body(Body::empty())
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-    assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    let (status, _) = raw(&state, Method::DELETE, "/stream/assets/424242", None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
 }
 
 #[tokio::test]
@@ -332,21 +266,8 @@ async fn upload_missing_file_field_is_400() {
     body.extend_from_slice(b"Content-Disposition: form-data; name=\"other\"\r\n\r\n");
     body.extend_from_slice(b"x");
     body.extend_from_slice(format!("\r\n--{BOUNDARY}--\r\n").as_bytes());
-    let response = build_router(state.clone())
-        .oneshot(
-            Request::builder()
-                .method("POST")
-                .uri("/stream/assets")
-                .header(
-                    header::CONTENT_TYPE,
-                    format!("multipart/form-data; boundary={BOUNDARY}"),
-                )
-                .body(Body::from(body))
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    let (status, _) = sent(&state, form(body)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
 }
 
 /// #1071: `GET /stream/assets/{id}/download` answers the stored bytes as an
@@ -358,15 +279,15 @@ async fn download_answers_the_original_file_as_an_attachment() {
     let bytes = png_bytes(1071, 3);
     let asset = upload(&state, "Účet banky.png", "image/png", &bytes).await;
 
-    let response = build_router(state.clone())
-        .oneshot(
-            Request::builder()
-                .uri(format!("/stream/assets/{}/download", asset.id))
-                .body(Body::empty())
-                .unwrap(),
-        )
-        .await
-        .unwrap();
+    let response = respond(
+        &state,
+        request(
+            Method::GET,
+            &format!("/stream/assets/{}/download", asset.id),
+            None,
+        ),
+    )
+    .await;
     assert_eq!(response.status(), StatusCode::OK);
     let headers = response.headers().clone();
     assert_eq!(headers[header::CONTENT_TYPE], "image/png");
@@ -375,33 +296,21 @@ async fn download_answers_the_original_file_as_an_attachment() {
         "attachment; filename=\"__et banky.png\"; filename*=UTF-8''%C3%9A%C4%8Det%20banky.png"
     );
     assert_eq!(headers[header::X_CONTENT_TYPE_OPTIONS], "nosniff");
-    assert_eq!(body_bytes(response).await, bytes, "the original bytes");
+    assert_eq!(bytes_of(response).await, bytes, "the original bytes");
 
-    let inline = build_router(state.clone())
-        .oneshot(
-            Request::builder()
-                .uri(format!("/stream/assets/{}", asset.id))
-                .body(Body::empty())
-                .unwrap(),
-        )
-        .await
-        .unwrap();
+    let inline = respond(
+        &state,
+        request(Method::GET, &format!("/stream/assets/{}", asset.id), None),
+    )
+    .await;
     assert!(inline.headers().get(header::CONTENT_DISPOSITION).is_none());
 }
 
 #[tokio::test]
 async fn download_of_a_missing_asset_is_404() {
     let (state, _dir) = test_state().await;
-    let response = build_router(state.clone())
-        .oneshot(
-            Request::builder()
-                .uri("/stream/assets/987654/download")
-                .body(Body::empty())
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-    assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    let (status, _) = raw(&state, Method::GET, "/stream/assets/987654/download", None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
 }
 
 #[test]

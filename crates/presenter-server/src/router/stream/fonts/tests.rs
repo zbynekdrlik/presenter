@@ -5,16 +5,17 @@
 //! shared-cache in-memory DB is not — assertions target the specific ids/bytes a
 //! test created, never global counts.
 
-use crate::router::build_router;
+use crate::router::asked::{asked, bytes_of, raw, request, respond, sent};
 use crate::state::stream_fonts::test_fonts::{
     with_names, with_os2_italic, with_os2_version, with_table_length, with_table_renamed,
 };
 use crate::state::AppState;
 use axum::body::Body;
-use axum::http::{header, Request, StatusCode};
+use axum::http::{header, Method, Request, StatusCode};
+use axum::response::Response;
+use presenter_api::stream::files::{DeleteFont, ListFonts};
 use presenter_core::stream::{SceneKind, StreamElementProps, StreamFont, TextAlign, TextStyle};
 use presenter_persistence::NewStreamFont;
-use tower::ServiceExt;
 
 const BOUNDARY: &str = "TESTBOUNDARY778";
 
@@ -55,24 +56,18 @@ fn upload_request(filename: &str, ct: &str, bytes: &[u8]) -> Request<Body> {
         .expect("request")
 }
 
-async fn body_bytes(response: axum::response::Response) -> Vec<u8> {
-    axum::body::to_bytes(response.into_body(), usize::MAX)
-        .await
-        .expect("body")
-        .to_vec()
-}
-
-async fn body_json(response: axum::response::Response) -> serde_json::Value {
-    serde_json::from_slice(&body_bytes(response).await).expect("json")
-}
-
 async fn upload(state: &AppState, filename: &str, bytes: &[u8]) -> StreamFont {
-    let response = build_router(state.clone())
-        .oneshot(upload_request(filename, "font/ttf", bytes))
-        .await
-        .expect("upload");
-    assert_eq!(response.status(), StatusCode::OK, "upload should succeed");
-    serde_json::from_value(body_json(response).await).expect("StreamFont")
+    let (status, font) = sent(state, upload_request(filename, "font/ttf", bytes)).await;
+    assert_eq!(status, StatusCode::OK, "upload should succeed");
+    serde_json::from_value(font).expect("StreamFont")
+}
+
+async fn text(response: Response) -> String {
+    String::from_utf8(bytes_of(response).await).unwrap()
+}
+
+async fn css(state: &AppState) -> String {
+    text(respond(state, request(Method::GET, "/stream/fonts.css", None)).await).await
 }
 
 fn text_style(family: &str) -> TextStyle {
@@ -124,15 +119,12 @@ async fn re_upload_same_bytes_dedups() {
 #[tokio::test]
 async fn upload_garbage_is_422() {
     let (state, _dir) = test_state().await;
-    let response = build_router(state.clone())
-        .oneshot(upload_request(
-            "fake.ttf",
-            "font/ttf",
-            b"this is not a font",
-        ))
-        .await
-        .unwrap();
-    assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    let (status, _) = sent(
+        &state,
+        upload_request("fake.ttf", "font/ttf", b"this is not a font"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
 }
 
 #[tokio::test]
@@ -141,11 +133,12 @@ async fn upload_ttc_collection_is_422() {
     // A TrueType Collection ("ttcf") — a browser cannot @font-face it.
     let mut bytes = b"ttcf".to_vec();
     bytes.extend_from_slice(&[0u8; 64]);
-    let response = build_router(state.clone())
-        .oneshot(upload_request("coll.ttc", "font/collection", &bytes))
-        .await
-        .unwrap();
-    assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    let (status, _) = sent(
+        &state,
+        upload_request("coll.ttc", "font/collection", &bytes),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
 }
 
 #[tokio::test]
@@ -153,11 +146,8 @@ async fn upload_woff2_is_422() {
     let (state, _dir) = test_state().await;
     let mut bytes = b"wOF2".to_vec();
     bytes.extend_from_slice(&[0u8; 64]);
-    let response = build_router(state.clone())
-        .oneshot(upload_request("web.woff2", "font/woff2", &bytes))
-        .await
-        .unwrap();
-    assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    let (status, _) = sent(&state, upload_request("web.woff2", "font/woff2", &bytes)).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
 }
 
 #[tokio::test]
@@ -167,28 +157,15 @@ async fn upload_over_5mib_is_413() {
     // body-limit layer so the handler's precise 413 fires).
     let mut bytes = vec![0x00, 0x01, 0x00, 0x00];
     bytes.resize(5 * 1024 * 1024 + 16, 0);
-    let response = build_router(state.clone())
-        .oneshot(upload_request("huge.ttf", "font/ttf", &bytes))
-        .await
-        .unwrap();
-    assert_eq!(response.status(), StatusCode::PAYLOAD_TOO_LARGE);
+    let (status, _) = sent(&state, upload_request("huge.ttf", "font/ttf", &bytes)).await;
+    assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
 }
 
 #[tokio::test]
 async fn list_contains_the_uploaded_font() {
     let (state, _dir) = test_state().await;
     let font = upload(&state, "l.ttf", FIXTURE_TTF).await;
-    let response = build_router(state.clone())
-        .oneshot(
-            Request::builder()
-                .uri("/stream/api/fonts")
-                .body(Body::empty())
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-    assert_eq!(response.status(), StatusCode::OK);
-    let list: Vec<StreamFont> = serde_json::from_value(body_json(response).await).unwrap();
+    let list = asked(&state, ListFonts, (), ()).await.unwrap();
     assert!(list.iter().any(|f| f.id == font.id && f.family == "Gruppo"));
 }
 
@@ -196,15 +173,11 @@ async fn list_contains_the_uploaded_font() {
 async fn serve_returns_bytes_with_immutable_cache_and_font_mime() {
     let (state, _dir) = test_state().await;
     let font = upload(&state, "s.ttf", FIXTURE_TTF).await;
-    let response = build_router(state.clone())
-        .oneshot(
-            Request::builder()
-                .uri(format!("/stream/fonts/{}", font.id))
-                .body(Body::empty())
-                .unwrap(),
-        )
-        .await
-        .unwrap();
+    let response = respond(
+        &state,
+        request(Method::GET, &format!("/stream/fonts/{}", font.id), None),
+    )
+    .await;
     assert_eq!(response.status(), StatusCode::OK);
     assert_eq!(
         response.headers().get(header::CACHE_CONTROL).unwrap(),
@@ -221,26 +194,14 @@ async fn serve_returns_bytes_with_immutable_cache_and_font_mime() {
             .unwrap(),
         "nosniff"
     );
-    assert_eq!(
-        body_bytes(response).await,
-        FIXTURE_TTF,
-        "served bytes match"
-    );
+    assert_eq!(bytes_of(response).await, FIXTURE_TTF, "served bytes match");
 }
 
 #[tokio::test]
 async fn serve_missing_font_is_404() {
     let (state, _dir) = test_state().await;
-    let response = build_router(state.clone())
-        .oneshot(
-            Request::builder()
-                .uri("/stream/fonts/999999")
-                .body(Body::empty())
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-    assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    let (status, _) = raw(&state, Method::GET, "/stream/fonts/999999", None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
 }
 
 #[tokio::test]
@@ -276,17 +237,14 @@ async fn delete_unused_font_removes_row_and_file() {
         .join(format!("{}.ttf", font.sha256));
     assert!(path.exists());
 
-    let response = build_router(state.clone())
-        .oneshot(
-            Request::builder()
-                .method("DELETE")
-                .uri(format!("/stream/fonts/{}", font.id))
-                .body(Body::empty())
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-    assert_eq!(response.status(), StatusCode::NO_CONTENT);
+    let (status, _) = raw(
+        &state,
+        Method::DELETE,
+        &format!("/stream/fonts/{}", font.id),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
     assert!(!path.exists(), "file removed from disk");
 }
 
@@ -321,21 +279,12 @@ async fn delete_last_in_use_font_is_409_naming_scene() {
         .await
         .unwrap();
 
-    let response = build_router(state.clone())
-        .oneshot(
-            Request::builder()
-                .method("DELETE")
-                .uri(format!("/stream/fonts/{}", font.id))
-                .body(Body::empty())
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-    assert_eq!(response.status(), StatusCode::CONFLICT);
-    let body = String::from_utf8(body_bytes(response).await).unwrap();
+    let refused = asked(&state, DeleteFont, font.id, ()).await;
+    let (status, words) = refused.unwrap_err();
+    assert_eq!(status, StatusCode::CONFLICT);
     assert!(
-        body.contains("Uses Gruppo 778"),
-        "409 body names the referencing scene: {body}"
+        words.contains("Uses Gruppo 778"),
+        "409 names the referencing scene: {words}"
     );
 
     // A refused delete removes nothing.
@@ -351,15 +300,7 @@ async fn fonts_css_has_face_rule_and_etag_revalidation() {
     let (state, _dir) = test_state().await;
     let font = upload(&state, "css.ttf", FIXTURE_TTF).await;
 
-    let response = build_router(state.clone())
-        .oneshot(
-            Request::builder()
-                .uri("/stream/fonts.css")
-                .body(Body::empty())
-                .unwrap(),
-        )
-        .await
-        .unwrap();
+    let response = respond(&state, request(Method::GET, "/stream/fonts.css", None)).await;
     assert_eq!(response.status(), StatusCode::OK);
     assert_eq!(
         response.headers().get(header::CACHE_CONTROL).unwrap(),
@@ -369,10 +310,8 @@ async fn fonts_css_has_face_rule_and_etag_revalidation() {
         .headers()
         .get(header::ETAG)
         .expect("etag present")
-        .to_str()
-        .unwrap()
-        .to_string();
-    let css = String::from_utf8(body_bytes(response).await).unwrap();
+        .clone();
+    let css = text(response).await;
     assert!(css.contains("@font-face"), "css has a face rule: {css}");
     assert!(css.contains("\"Gruppo\""), "css names the family: {css}");
     assert!(
@@ -385,17 +324,9 @@ async fn fonts_css_has_face_rule_and_etag_revalidation() {
     );
 
     // A conditional GET with the same ETag → 304 (revalidation, no transfer).
-    let cond = build_router(state.clone())
-        .oneshot(
-            Request::builder()
-                .uri("/stream/fonts.css")
-                .header(header::IF_NONE_MATCH, &etag)
-                .body(Body::empty())
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-    assert_eq!(cond.status(), StatusCode::NOT_MODIFIED);
+    let mut again = request(Method::GET, "/stream/fonts.css", None);
+    again.headers_mut().insert(header::IF_NONE_MATCH, etag);
+    assert_eq!(sent(&state, again).await.0, StatusCode::NOT_MODIFIED);
 }
 
 // ── #778 reopen: fonts a browser's OpenType sanitiser (OTS) would refuse ──
@@ -405,13 +336,6 @@ async fn fonts_css_has_face_rule_and_etag_revalidation() {
 // ("OTS parsing error: OS/2: Failed to read version 5-specific fields"), and
 // every page loading /stream/fonts.css logged the rejection. The broken bytes
 // are derived in memory from the OFL fixture (`state::stream_fonts::test_fonts`).
-
-async fn get(state: &AppState, uri: &str) -> axum::response::Response {
-    build_router(state.clone())
-        .oneshot(Request::builder().uri(uri).body(Body::empty()).unwrap())
-        .await
-        .unwrap()
-}
 
 /// Seed an ALREADY-STORED face directly (row + file), bypassing the upload
 /// gate — the state SNV/PP are in for font id 71. `family` must be unique per
@@ -458,19 +382,14 @@ async fn upload_font_browsers_would_refuse_is_422_with_reason() {
         ),
     ];
     for (label, bytes, names) in cases {
-        let response = build_router(state.clone())
-            .oneshot(upload_request(&format!("{label}.ttf"), "font/ttf", &bytes))
-            .await
-            .unwrap();
+        let upload = upload_request(&format!("{label}.ttf"), "font/ttf", &bytes);
+        let (status, refusal) = sent(&state, upload).await;
         assert_eq!(
-            response.status(),
+            status,
             StatusCode::UNPROCESSABLE_ENTITY,
             "{label}: a font the browser sanitiser refuses must be rejected at upload"
         );
-        let message = body_json(response).await["message"]
-            .as_str()
-            .unwrap_or_default()
-            .to_string();
+        let message = refusal["message"].as_str().unwrap_or_default();
         assert!(
             message.contains(names),
             "{label}: the 422 message names the defect ({names}): {message}"
@@ -494,8 +413,7 @@ async fn stored_font_browsers_refuse_is_hidden_from_list_and_css_but_kept() {
     broken_bytes.extend_from_slice(&[0, 0, 0, 0]);
     let broken = seed_stored_font(&state, "BrokenOs2Face778", &broken_bytes).await;
 
-    let list: Vec<StreamFont> =
-        serde_json::from_value(body_json(get(&state, "/stream/api/fonts").await).await).unwrap();
+    let list = asked(&state, ListFonts, (), ()).await.unwrap();
     assert!(
         list.iter().any(|f| f.id == good.id),
         "a valid face stays listed"
@@ -505,7 +423,7 @@ async fn stored_font_browsers_refuse_is_hidden_from_list_and_css_but_kept() {
         "a face the browser refuses is NOT offered in the font list/picker"
     );
 
-    let css = String::from_utf8(body_bytes(get(&state, "/stream/fonts.css").await).await).unwrap();
+    let css = css(&state).await;
     assert!(
         css.contains(&format!("/stream/fonts/{}\")", good.id)),
         "the valid face keeps its @font-face rule: {css}"
@@ -551,13 +469,12 @@ async fn stored_font_with_missing_file_is_hidden_from_list_and_css() {
         .await
         .unwrap();
 
-    let list: Vec<StreamFont> =
-        serde_json::from_value(body_json(get(&state, "/stream/api/fonts").await).await).unwrap();
+    let list = asked(&state, ListFonts, (), ()).await.unwrap();
     assert!(
         !list.iter().any(|f| f.id == font.id),
         "a face with no file is not listed"
     );
-    let css = String::from_utf8(body_bytes(get(&state, "/stream/fonts.css").await).await).unwrap();
+    let css = css(&state).await;
     assert!(
         !css.contains(&format!("/stream/fonts/{}\")", font.id)),
         "no @font-face for a face with no file: {css}"
@@ -612,9 +529,8 @@ async fn a_mislabelled_family_lists_one_weight_per_face() {
         ids.push(upload(&state, filename, bytes).await.id);
     }
 
-    let response = get(&state, "/stream/api/fonts").await;
-    assert_eq!(response.status(), StatusCode::OK);
-    let listed = body_json(response).await;
+    let (status, listed) = raw(&state, Method::GET, "/stream/api/fonts", None).await;
+    assert_eq!(status, StatusCode::OK);
     let mut faces_listed: Vec<(u64, bool, String)> = listed
         .as_array()
         .expect("font list is an array")
@@ -641,7 +557,7 @@ async fn a_mislabelled_family_lists_one_weight_per_face() {
         "one distinct weight/style per face, named by its style: {listed}"
     );
 
-    let css = String::from_utf8(body_bytes(get(&state, "/stream/fonts.css").await).await).unwrap();
+    let css = css(&state).await;
     let expected = [
         (ids[0], 400, "normal"),
         (ids[1], 300, "normal"),
@@ -670,17 +586,14 @@ async fn deleting_the_black_face_moves_heavy_back_to_900() {
     let black = upload(&state, "Drop830-Black.ttf", &family_face(family, "Black")).await;
     assert_eq!(stored_weight(&state, heavy.id).await, 800, "below Black");
 
-    let response = build_router(state.clone())
-        .oneshot(
-            Request::builder()
-                .method("DELETE")
-                .uri(format!("/stream/fonts/{}", black.id))
-                .body(Body::empty())
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-    assert_eq!(response.status(), StatusCode::NO_CONTENT);
+    let (status, _) = raw(
+        &state,
+        Method::DELETE,
+        &format!("/stream/fonts/{}", black.id),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
     assert_eq!(
         stored_weight(&state, heavy.id).await,
         900,

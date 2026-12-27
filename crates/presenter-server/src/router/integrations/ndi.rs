@@ -346,8 +346,30 @@ fn client_stats_error(err: presenter_ndi::manager::NdiSessionError) -> AppError 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use axum::http::StatusCode;
+    use crate::router::asked::raw;
+    use axum::http::{Method, StatusCode};
     use axum::response::IntoResponse;
+
+    #[tokio::test]
+    async fn the_report_of_a_television_is_taken() {
+        let state = AppState::in_memory().await.unwrap();
+        // `lite` is of an old page and not of the contract.
+        let report = serde_json::json!({
+            "sourceId": "test-src",
+            "displayId": "a1b2c3d4e5f60718",
+            "codec": "video/H264",
+            "profile": "compat",
+            "screen": "1280x720",
+            "framesDecoded": 100,
+            "fps": 30.0,
+            "jitterBufferMs": 12.5,
+            "freezeCount": 0,
+            "framesDropped": 1,
+            "lite": true
+        });
+        let (status, _) = raw(&state, Method::POST, "/ndi/client-stats", Some(report)).await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+    }
 
     /// Schema regression for #333 item 7 (deep-review 🟡 #3): the snapshot
     /// renderer must produce stable JSON for every PipelineState variant and

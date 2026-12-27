@@ -5,7 +5,7 @@ mod ai_health;
 mod ai_spend;
 mod ai_tips;
 #[cfg(test)]
-mod asked;
+pub(crate) mod asked;
 mod bible;
 mod client;
 mod contract;

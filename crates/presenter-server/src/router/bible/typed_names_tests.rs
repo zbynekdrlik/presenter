@@ -1,14 +1,12 @@
 //! #850 §5.8, S2: every form of a book and a translation works through the
 //! server's entry points.
 
-use axum::body::Body;
-use axum::http::{Request, StatusCode};
+use axum::http::{Method, StatusCode};
 use presenter_core::bible::BibleIngestionBatch;
 use presenter_core::{BiblePassage, BiblePreferences, BibleReference, BibleTranslation};
-use serde_json::{json, Value};
-use tower::ServiceExt;
+use serde_json::json;
 
-use crate::router::build_router;
+use crate::router::asked::raw;
 use crate::state::AppState;
 use crate::tracing_capture::{quoted, Capture};
 
@@ -50,21 +48,6 @@ async fn seeded() -> AppState {
     state
 }
 
-async fn get(state: &AppState, uri: &str) -> (StatusCode, Value) {
-    let response = build_router(state.clone())
-        .oneshot(Request::builder().uri(uri).body(Body::empty()).unwrap())
-        .await
-        .unwrap();
-    let status = response.status();
-    let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
-        .await
-        .unwrap();
-    (
-        status,
-        serde_json::from_slice(&bytes).unwrap_or(Value::Null),
-    )
-}
-
 async fn verse(state: &AppState, translation: &str, book: &str) -> Option<BiblePassage> {
     let code = state.resolve_translation(translation).await.unwrap();
     let named = BibleReference::new(book, 11, 1, 1).unwrap();
@@ -103,22 +86,12 @@ async fn a_typed_name_logs_what_it_meant_and_the_stored_name_logs_nothing() {
 async fn legacy_trigger_takes_a_typed_name_and_a_short_code_and_shows_the_stored_name() {
     let state = seeded().await;
     let body = json!({ "translation": "KJV", "book": "zid", "chapter": 11, "verseStart": 1 });
-    let response = build_router(state.clone())
-        .oneshot(
-            Request::builder()
-                .method("POST")
-                .uri("/bible/trigger")
-                .header("content-type", "application/json")
-                .body(Body::from(body.to_string()))
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-    assert_eq!(response.status(), StatusCode::OK);
-    let (_, active) = get(&state, "/bible/active-slide").await;
+    let (status, _) = raw(&state, Method::POST, "/bible/trigger", Some(body)).await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, active) = raw(&state, Method::GET, "/bible/active-slide", None).await;
     let reference = active["mainReference"].as_str().unwrap_or_default();
     assert!(reference.starts_with("Hebrews 11:1"), "{active}");
-    let (_, broadcast) = get(&state, "/bible/active").await;
+    let (_, broadcast) = raw(&state, Method::GET, "/bible/active", None).await;
     assert_eq!(
         broadcast["passage"]["reference"]["book"], "Hebrews",
         "{broadcast}"
