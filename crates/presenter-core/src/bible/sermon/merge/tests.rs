@@ -105,7 +105,7 @@ fn words_stay_in_the_place_they_were_written_in() {
     assert_eq!(merged(&base, &longer, TWO), longer);
     // Deleted here: its words go, what was added to it there stays.
     assert_eq!(merged(&base, TWO, &longer), all(&["Ján 3:16\nmore", TWO]));
-    assert_eq!(merged(&base, TWO, &new), all(&["own", TWO]));
+    assert_eq!(merged(&base, TWO, &new), all(&["—\nown", TWO]));
 }
 
 #[test]
@@ -120,111 +120,123 @@ fn an_empty_slide_put_in_here_stays_with_every_change_there() {
     assert_eq!(merged(&base, &gap, &gone), format!("{ONE}\n\n\n{TWO}"));
 }
 
-/// `(base, mine, theirs, both)`.
-fn assert_all(cases: &[(&str, &str, &str, &str)]) {
-    for (base, mine, theirs, both) in cases {
-        assert_eq!(
-            merged(base, mine, theirs),
-            *both,
-            "{base}\n-- mine\n{mine}\n-- theirs\n{theirs}"
-        );
-    }
+/// The cases `(base, mine, theirs, both)` that do not end as `both`.
+fn wrong(cases: &[(&str, &str, &str, &str)]) -> String {
+    let result = |(base, mine, theirs, both): &(&str, &str, &str, &str)| {
+        let now = merged(base, mine, theirs);
+        (now != *both).then(|| {
+            format!("{base}\n-- mine\n{mine}\n-- theirs\n{theirs}\n-- both\n{both}\n-- is\n{now}\n")
+        })
+    };
+    cases.iter().filter_map(result).collect()
 }
 
 #[test]
 fn the_first_line_stays_whichever_lines_were_deleted() {
-    assert_all(&[
-        ("a\nb\nc", "b\nc", "a\nc", "c"),
-        ("a\n\nb", "b", "a\nb", "b"),
-        (
-            "Téma\nPodtéma\nJán 3:16 (SEB)\nLebo",
-            "Podtéma\nJán 3:16 (SEB)\nLebo",
-            "Téma\nJán 3:16 (SEB)\nLebo",
-            "Ján 3:16 (SEB)\nLebo",
-        ),
-    ]);
+    assert_eq!(
+        wrong(&[
+            ("a\nb\nc", "b\nc", "a\nc", "c"),
+            ("a\n\nb", "b", "a\nb", "b"),
+            (
+                "Téma\nPodtéma\nJán 3:16 (SEB)\nLebo",
+                "Podtéma\nJán 3:16 (SEB)\nLebo",
+                "Téma\nJán 3:16 (SEB)\nLebo",
+                "Ján 3:16 (SEB)\nLebo",
+            ),
+        ]),
+        ""
+    );
 }
 
 #[test]
 fn an_empty_slide_stays_or_goes_by_itself_whatever_happens_beside_it() {
     let gap = "Ján 3:16\na\n\n\nx\ny\nz";
-    assert_all(&[
-        // Put in there while the next line was reworded here.
-        (
-            "Ján 3:16\na\n\n—\nTéma",
-            "Ján 3:16\na\n\n—\nTéma dňa",
-            "Ján 3:16\na\n\n\nTéma",
-            "Ján 3:16\na\n\n\nTéma dňa",
-        ),
-        // Both deleted a line under it, or one did and the other reworded it.
-        (
-            gap,
-            "Ján 3:16\na\n\n\ny\nz",
-            "Ján 3:16\na\n\n\nx\nz",
-            "Ján 3:16\na\n\n\nz",
-        ),
-        (
-            gap,
-            "Ján 3:16\na\n\n\nX\ny\nz",
-            "Ján 3:16\na\n\n\ny\nz",
-            "Ján 3:16\na\n\n\nX\ny\nz",
-        ),
-        // Deleted here, or put in by both.
-        (
-            gap,
-            "Ján 3:16\na\n\n—\nx\ny\nz",
-            &gap.replace('a', "A"),
-            "Ján 3:16\nA\n\n—\nx\ny\nz",
-        ),
-        ("a\n\nb", "a\n\n\nb", "A\n\n\nb", "A\n\n\nb"),
-        ("a\n\n\nb", "a\n\n\n\nb", "a\n\n\n\nb\nc", "a\n\n\n\nb\nc"),
-    ]);
+    assert_eq!(
+        wrong(&[
+            // Put in there while the next line was reworded here.
+            (
+                "Ján 3:16\na\n\n—\nTéma",
+                "Ján 3:16\na\n\n—\nTéma dňa",
+                "Ján 3:16\na\n\n\nTéma",
+                "Ján 3:16\na\n\n\nTéma dňa",
+            ),
+            // Both deleted a line under it, or one did and the other reworded it.
+            (
+                gap,
+                "Ján 3:16\na\n\n\ny\nz",
+                "Ján 3:16\na\n\n\nx\nz",
+                "Ján 3:16\na\n\n\nz",
+            ),
+            (
+                gap,
+                "Ján 3:16\na\n\n\nX\ny\nz",
+                "Ján 3:16\na\n\n\ny\nz",
+                "Ján 3:16\na\n\n\nX\ny\nz",
+            ),
+            // Deleted here, or put in by both.
+            (
+                gap,
+                "Ján 3:16\na\n\n—\nx\ny\nz",
+                &gap.replace('a', "A"),
+                "Ján 3:16\nA\n\n—\nx\ny\nz",
+            ),
+            ("a\n\nb", "a\n\n\nb", "A\n\n\nb", "A\n\n\nb"),
+            ("a\n\n\nb", "a\n\n\n\nb", "a\n\n\n\nb\nc", "a\n\n\n\nb\nc"),
+        ]),
+        ""
+    );
 }
 
 #[test]
 fn a_cut_between_two_lines_stays_with_one_of_them() {
     let cut = "Ján 3:16\na\n\nx\ny\nz";
-    assert_all(&[
-        (
-            cut,
-            "Ján 3:16\na\n\ny\nz",
-            "Ján 3:16\na\n\nx\nz",
-            "Ján 3:16\na\n\nz",
-        ),
-        (
-            cut,
-            "Ján 3:16\na\n\nX\ny\nz",
-            "Ján 3:16\na\n\ny\nz",
-            "Ján 3:16\na\n\nX\ny\nz",
-        ),
-        // Made here, taken away there.
-        ("a\nb\n\nc", "a\n\nb\n\nc", "a\nb\nc", "a\n\nb\nc"),
-    ]);
+    assert_eq!(
+        wrong(&[
+            (
+                cut,
+                "Ján 3:16\na\n\ny\nz",
+                "Ján 3:16\na\n\nx\nz",
+                "Ján 3:16\na\n\nz",
+            ),
+            (
+                cut,
+                "Ján 3:16\na\n\nX\ny\nz",
+                "Ján 3:16\na\n\ny\nz",
+                "Ján 3:16\na\n\nX\ny\nz",
+            ),
+            // Made here, taken away there.
+            ("a\nb\n\nc", "a\n\nb\n\nc", "a\nb\nc", "a\n\nb\nc"),
+        ]),
+        ""
+    );
 }
 
 #[test]
 fn what_was_added_under_a_deleted_or_reworded_line_stays() {
-    assert_all(&[
-        ("a\n\nb", "a", "a\n\nb\n\nc", "a\n\nc"),
-        (
-            "Ján 3:16 (SEB)\na",
-            "Ján 3:16 (ROH)\nr",
-            "Ján 3:16 (SEB)\na\n\nnote",
-            "Ján 3:16 (ROH)\nr\n\nnote",
-        ),
-        (
-            "Ján 3:16 (SEB)\na",
-            "Ján 3:16-17 (SEB)\n16 a\n17 b",
-            "Ján 3:16 (SEB)\na\n\nnote",
-            "Ján 3:16-17 (SEB)\n16 a\n\nnote\n17 b",
-        ),
-        (
-            "Téma\ndňa\n\nJán 3:16\na",
-            "Nová téma\nroka\n\nJán 3:16\na",
-            "Téma\ndňa\ndnes\n\nJán 3:16\na",
-            "Nová téma\nroka\ndnes\n\nJán 3:16\na",
-        ),
-    ]);
+    assert_eq!(
+        wrong(&[
+            ("a\n\nb", "a", "a\n\nb\n\nc", "a\n\nc"),
+            (
+                "Ján 3:16 (SEB)\na",
+                "Ján 3:16 (ROH)\nr",
+                "Ján 3:16 (SEB)\na\n\nnote",
+                "Ján 3:16 (ROH)\nr\n\nnote",
+            ),
+            (
+                "Ján 3:16 (SEB)\na",
+                "Ján 3:16-17 (SEB)\n16 a\n17 b",
+                "Ján 3:16 (SEB)\na\n\nnote",
+                "Ján 3:16-17 (SEB)\n16 a\n\nnote\n17 b",
+            ),
+            (
+                "Téma\ndňa\n\nJán 3:16\na",
+                "Nová téma\nroka\n\nJán 3:16\na",
+                "Téma\ndňa\ndnes\n\nJán 3:16\na",
+                "Nová téma\nroka\ndnes\n\nJán 3:16\na",
+            ),
+        ]),
+        ""
+    );
 }
 
 #[test]
@@ -233,20 +245,23 @@ fn a_place_this_device_wrote_in_stays_whole() {
     let mine = format!("{base}!");
     assert_eq!(merged(base, &mine, "Ján 3:16\na"), mine);
     // Another translation there, another word here: one passage, as it is here.
-    assert_all(&[
-        (
-            "Ján 3:16 (SEB)\na",
-            "Ján 3:16 (SEB)\nA",
-            "Ján 3:16 (ROH)\nr",
-            "Ján 3:16 (SEB)\nA",
-        ),
-        (
-            "Ján 3:16-17 (SEB)\n16 a\n17 b",
-            "Ján 3:16-17 (SEB)\n16 a\n17 B",
-            "Ján 3:16-17 (ROH)\n16 r\n17 s\n\nJób 1:1\nc",
-            "Ján 3:16-17 (SEB)\n16 a\n17 B\n\nJób 1:1\nc",
-        ),
-    ]);
+    assert_eq!(
+        wrong(&[
+            (
+                "Ján 3:16 (SEB)\na",
+                "Ján 3:16 (SEB)\nA",
+                "Ján 3:16 (ROH)\nr",
+                "Ján 3:16 (SEB)\nA",
+            ),
+            (
+                "Ján 3:16-17 (SEB)\n16 a\n17 b",
+                "Ján 3:16-17 (SEB)\n16 a\n17 B",
+                "Ján 3:16-17 (ROH)\n16 r\n17 s\n\nJób 1:1\nc",
+                "Ján 3:16-17 (SEB)\n16 a\n17 B\n\nJób 1:1\nc",
+            ),
+        ]),
+        ""
+    );
 }
 
 #[test]
@@ -255,39 +270,42 @@ fn one_passage_never_stands_there_twice() {
     let more = "Ján 3:16-17 (SEB)\n16 a\n17 b";
     let reworded = "Ján 3:16 (SEB)\nA";
     let both = "Ján 3:16-17 (SEB)\n16 A\n17 b";
-    assert_all(&[
-        (base, more, reworded, both),
-        (base, reworded, more, both),
-        // Both added the next verse, or one of them the verse before.
-        (
-            base,
-            more,
-            &format!("{more}\n\nJób 1:1\nc"),
-            &format!("{more}\n\nJób 1:1\nc"),
-        ),
-        (
-            base,
-            more,
-            "Ján 3:15-16 (SEB)\n15 z\n16 a",
-            "Ján 3:15-17 (SEB)\n15 z\n16 a\n17 b",
-        ),
-        // Another translation there, another passage reworded here.
-        (
-            "Ján 3:16 (SEB)\na\n\nJób 1:1\nc",
-            "Ján 3:16 (SEB)\na\n\nJób 1:1\nC",
-            "Ján 3:16 (ROH)\nr\n\nJób 1:1\nc",
-            "Ján 3:16 (ROH)\nr\n\nJób 1:1\nC",
-        ),
-        // Its reference was corrected here, its words there.
-        (
-            "Ján 3:1\na\n\nJób 1:1\nc",
-            "Ján 3:16\na\n\nJób 1:1\nc",
-            "Ján 3:1\nA\n\nJób 1:1\nc",
-            "Ján 3:16\nA\n\nJób 1:1\nc",
-        ),
-        // Both put the same in, one of them more.
-        ("a", "a\nx", "a\nx\ny", "a\nx\ny"),
-    ]);
+    assert_eq!(
+        wrong(&[
+            (base, more, reworded, both),
+            (base, reworded, more, both),
+            // Both added the next verse, or one of them the verse before.
+            (
+                base,
+                more,
+                &format!("{more}\n\nJób 1:1\nc"),
+                &format!("{more}\n\nJób 1:1\nc"),
+            ),
+            (
+                base,
+                more,
+                "Ján 3:15-16 (SEB)\n15 z\n16 a",
+                "Ján 3:15-17 (SEB)\n15 z\n16 a\n17 b",
+            ),
+            // Another translation there, another passage reworded here.
+            (
+                "Ján 3:16 (SEB)\na\n\nJób 1:1\nc",
+                "Ján 3:16 (SEB)\na\n\nJób 1:1\nC",
+                "Ján 3:16 (ROH)\nr\n\nJób 1:1\nc",
+                "Ján 3:16 (ROH)\nr\n\nJób 1:1\nC",
+            ),
+            // Its reference was corrected here, its words there.
+            (
+                "Ján 3:1\na\n\nJób 1:1\nc",
+                "Ján 3:16\na\n\nJób 1:1\nc",
+                "Ján 3:1\nA\n\nJób 1:1\nc",
+                "Ján 3:16\nA\n\nJób 1:1\nc",
+            ),
+            // Both put the same in, one of them more.
+            ("a", "a\nx", "a\nx\ny", "a\nx\ny"),
+        ]),
+        ""
+    );
 }
 
 #[test]
@@ -304,20 +322,23 @@ fn words_are_never_taken_for_the_same_words_of_another_place() {
 
 #[test]
 fn what_is_being_typed_is_left_as_it_is() {
-    assert_all(&[
-        // A space, a new line, an empty slide, the sign of own words.
-        ("a\n\nb", "a slovo \n\nb", "a\n\nB", "a slovo \n\nB"),
-        ("a\n\nb", "a\n\nb\n", "A\n\nb", "A\n\nb\n"),
-        ("a\n\nb", "a\n\nb\n\n\n", "A\n\nb", "A\n\nb\n\n\n"),
-        (
-            "Ján 3:16\nb",
-            "Ján 3:16\nb\n\n—\n",
-            "Ján 3:16\nB",
-            "Ján 3:16\nB\n\n—\n",
-        ),
-        // The other device wrote under it.
-        ("a", "a\n\n\n", "a\n\nb", "a\n\n\nb"),
-    ]);
+    assert_eq!(
+        wrong(&[
+            // A space, a new line, an empty slide, the sign of own words.
+            ("a\n\nb", "a slovo \n\nb", "a\n\nB", "a slovo \n\nB"),
+            ("a\n\nb", "a\n\nb\n", "A\n\nb", "A\n\nb\n"),
+            ("a\n\nb", "a\n\nb\n\n\n", "A\n\nb", "A\n\nb\n\n\n"),
+            (
+                "Ján 3:16\nb",
+                "Ján 3:16\nb\n\n—\n",
+                "Ján 3:16\nB",
+                "Ján 3:16\nB\n\n—\n",
+            ),
+            // The other device wrote under it.
+            ("a", "a\n\n\n", "a\n\nb", "a\n\n\nb"),
+        ]),
+        ""
+    );
 }
 
 /// Another pause, another change of the other device: a space is one space.
@@ -340,7 +361,8 @@ fn what_two_devices_type_in_different_topics_stays_to_the_letter() {
     let own = "Ján 3:16 (SEB)\nLebo\n\n—\nTéma dva\nprvá myšlienka\ndruhá";
     let psalm = "x\n\nŽalm 2:1-3 (SEB)\n1 Prečo\n\n2 Králi\n3 Potrhajme\n\nKoniec";
     let topics = "A\n\n\nB\n\n\nC";
-    let cases: &[(&str, (&str, &str), (&str, &str))] = &[
+    type Change = (&'static str, &'static str);
+    let cases: &[(&str, Change, Change)] = &[
         // The caret waits behind a space or on an empty row.
         ("x\n\na", ("a", "a slovo "), ("x", "X")),
         ("x\n\na", ("a", "a\n"), ("x", "X")),
@@ -386,6 +408,20 @@ fn what_two_devices_type_in_different_topics_stays_to_the_letter() {
             "{base}\n--\n{both}"
         );
     }
+}
+
+/// One slide of a passage was moved away or parted from it and has its own
+/// reference now; the words written under it meanwhile are its words.
+#[test]
+fn words_written_in_a_slide_go_where_the_slide_goes() {
+    let base = "Žalm 1:1-9\n1 a\n\n\n2 b\n\nJób 1:1\nc";
+    let written = base.replace("2 b", "2 b\nnew");
+    let moved = "Žalm 1:1-9\n1 a\n\nJób 1:1\nc\n\nŽalm 1:1-9\n2 b";
+    let both = format!("{moved}\nnew");
+    assert_eq!(merged(base, &written, moved), both);
+    assert_eq!(merged(base, moved, &written), both);
+    // Späť of the move.
+    assert_eq!(merged(moved, base, &both), written);
 }
 
 /// The other device deleted a topic with its empty slide, here a word was
