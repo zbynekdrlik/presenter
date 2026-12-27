@@ -4,7 +4,6 @@
 use crate::access::AccessConfig;
 use crate::ai::config::AiConfig;
 use crate::android_stage::AndroidStageConfig;
-use crate::bible_remote::NltConfig;
 use crate::https::HttpsConfig;
 use crate::osc::OscConfig;
 use crate::place_story::PlaceStoryConfig;
@@ -18,6 +17,7 @@ use crate::turn::TurnKey;
 use anyhow::Context;
 use presenter_kit::{ApiKey, Env};
 use presenter_listen::{Given, ListenConfig};
+use presenter_scripture::NltConfig;
 use std::path::PathBuf;
 
 pub const DEFAULT_SERVER_PORT: u16 = 80;

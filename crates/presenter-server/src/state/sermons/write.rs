@@ -13,19 +13,19 @@ use presenter_core::bible::running_text::Side;
 use presenter_core::bible::sermon::{
     default_sermon_title, default_service_date, source_text, Document, Place,
 };
-use presenter_core::{BiblePresentationId, BibleTranslation};
+use presenter_core::{BiblePreferences, BiblePresentationId};
 use presenter_persistence::{
     NewSermon, RepositoryError, SermonRecord, SERMON_CONFLICT, SERMON_NOT_FOUND,
 };
+use presenter_scripture::is_remote;
 
 use super::super::study_bookmarks::check_text;
 use super::super::AppState;
 use super::commit::{log_sermon_write, SermonChange, SermonLine};
-use super::passage::VerseRange;
+use super::passage::{Online, VerseRange};
 use super::reading::Reading;
 use super::view::SermonDetail;
 use super::{SermonDraft, SermonOp, SermonOrigin, SermonRefusal};
-use crate::bible_remote;
 use crate::live::LiveEvent;
 
 /// About a hundred pages.
@@ -46,24 +46,6 @@ fn non_empty_title(title: &str) -> Result<String, SermonRefusal> {
         return Err(SermonRefusal::new("Názov kázne nesmie byť prázdny"));
     }
     Ok(trimmed.to_string())
-}
-
-/// An installed translation's own code; the NLT only when `allow_remote`.
-fn installed(
-    translations: &[BibleTranslation],
-    code: &str,
-    allow_remote: bool,
-) -> Result<String, SermonRefusal> {
-    if !allow_remote && bible_remote::is_remote_translation(code) {
-        return Err(SermonRefusal::new(
-            "NLT sa do kázne neukladá — vyber iný preklad",
-        ));
-    }
-    translations
-        .iter()
-        .find(|translation| translation.code.eq_ignore_ascii_case(code.trim()))
-        .map(|translation| translation.code.clone())
-        .ok_or_else(|| SermonRefusal::new(format!("Preklad {code} nie je nainštalovaný")))
 }
 
 impl AppState {
@@ -91,6 +73,26 @@ impl AppState {
         Ok(sermon)
     }
 
+    async fn second_language(&self, named: Option<&str>) -> anyhow::Result<Option<String>> {
+        Ok(match named {
+            Some(named) => Some(self.sermon_translation(named, Online::Allowed).await?.code),
+            None => None,
+        })
+    }
+
+    /// The preference's main translation, else the first whose text is here.
+    async fn usual_translation(&self, preferences: BiblePreferences) -> anyhow::Result<String> {
+        let mut here = self.scripture.translations().await?;
+        here.retain(|one| !is_remote(&one.code));
+        let main = preferences.main_translation.unwrap_or_default();
+        let usual = here
+            .iter()
+            .find(|one| one.code.eq_ignore_ascii_case(main.trim()))
+            .or(here.first());
+        let usual = usual.map(|one| one.code.clone());
+        Ok(usual.ok_or_else(|| SermonRefusal::new("Žiadny preklad nie je nainštalovaný"))?)
+    }
+
     /// Commit, then answer the stored sermon with the write's warnings.
     async fn commit_and_view(&self, change: SermonChange<'_>) -> anyhow::Result<SermonDetail> {
         let id = change.sermon.id;
@@ -116,25 +118,13 @@ impl AppState {
     ) -> anyhow::Result<SermonDetail> {
         let started = Instant::now();
         let preferences = self.get_bible_preferences().await?;
-        let translations = self.list_bible_translations().await?;
         let default_translation = match draft.default_translation.as_deref() {
-            Some(code) => installed(&translations, code, false)?,
-            None => preferences
-                .main_translation
-                .as_deref()
-                .and_then(|code| installed(&translations, code, false).ok())
-                .or_else(|| {
-                    translations
-                        .iter()
-                        .find(|t| !bible_remote::is_remote_translation(&t.code))
-                        .map(|t| t.code.clone())
-                })
-                .ok_or_else(|| SermonRefusal::new("Žiadny preklad nie je nainštalovaný"))?,
+            Some(named) => self.sermon_translation(named, Online::Refused).await?.code,
+            None => self.usual_translation(preferences).await?,
         };
-        let secondary = match draft.secondary_translation.as_deref() {
-            Some(code) => Some(installed(&translations, code, true)?),
-            None => None,
-        };
+        let secondary = self
+            .second_language(draft.secondary_translation.as_deref())
+            .await?;
         let service_date = draft
             .service_date
             .unwrap_or_else(|| default_service_date(today));
@@ -307,11 +297,7 @@ impl AppState {
             sermon.service_date = date;
         }
         if let Some(secondary) = patch.secondary_translation {
-            let translations = self.list_bible_translations().await?;
-            sermon.secondary_translation_code = match secondary {
-                Some(code) => Some(installed(&translations, &code, true)?),
-                None => None,
-            };
+            sermon.secondary_translation_code = self.second_language(secondary.as_deref()).await?;
         }
         self.commit_and_view(SermonChange {
             op: SermonOp::Update,

@@ -370,7 +370,7 @@ impl AppError {
     /// #826: a failed remote Bible fetch — 503 when the API could not be
     /// reached, 502 when it answered unusably. The message is the error's own
     /// text, never an outer `.context(...)` layer.
-    fn remote_bible(err: &crate::bible_remote::RemoteBibleError) -> Self {
+    fn remote_bible(err: &presenter_scripture::RemoteBibleError) -> Self {
         let status = if err.is_unreachable() {
             StatusCode::SERVICE_UNAVAILABLE
         } else {
@@ -422,13 +422,13 @@ impl AppError {
 /// citation.
 ///
 /// #826: a remote Bible translation (the NLT API) that cannot serve a passage
-/// carries a typed `bible_remote::RemoteBibleError`. It can surface from any
+/// carries a typed `presenter_scripture::RemoteBibleError`. It can surface from any
 /// handler that reads verses (resolve, passage lookup, trigger), so it is
 /// mapped HERE too: 503 when the API is unreachable, 502 when it answered
 /// unusably — with the error's own Slovak message for the operator's toast.
 impl From<anyhow::Error> for AppError {
     fn from(err: anyhow::Error) -> Self {
-        if let Some(remote) = err.downcast_ref::<crate::bible_remote::RemoteBibleError>() {
+        if let Some(remote) = err.downcast_ref::<presenter_scripture::RemoteBibleError>() {
             return Self::remote_bible(remote);
         }
         match err.downcast_ref::<presenter_persistence::RepositoryError>() {

@@ -1,0 +1,27 @@
+[package]
+name = "presenter-scripture"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[features]
+default = []
+# `NltConfig::for_test`: the NLT at a mock address.
+test-helpers = []
+
+[dependencies]
+anyhow.workspace = true
+presenter-core = { path = "../presenter-core" }
+presenter-kit = { path = "../presenter-kit" }
+presenter-persistence = { path = "../presenter-persistence" }
+regex = "1"
+reqwest.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+presenter-kit = { path = "../presenter-kit", features = ["test-helpers"] }
+wiremock = "0.6"

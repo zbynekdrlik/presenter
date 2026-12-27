@@ -38,7 +38,7 @@ use tracing_subscriber::EnvFilter;
 ///   deterministic content quirks re-logged 23 times over in a 30-case run,
 ///   not a harness/environment signal. A genuine ingestion FAILURE (a
 ///   missing/unreadable archive) still surfaces structurally through
-///   `refresh_default_bible_translations`'s `anyhow::Result` ->
+///   `BibleIngestionService`'s `anyhow::Result` ->
 ///   `Trace.seed_failed`/`error` (#662 defect 1) and `main.rs`'s own
 ///   `eprintln!` per-case reporting — neither is log-level-gated, so
 ///   demoting this target cannot hide that class of failure.

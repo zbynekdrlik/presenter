@@ -6,7 +6,9 @@ use std::time::{Duration, Instant};
 use axum::extract::State;
 use presenter_api::bible::console::{BibleSlide, PassageAsk, PassageSlides, ResolvePassage};
 use presenter_core::slide::SlideMetadata;
-use presenter_core::{BiblePresentationSlide, BibleSlideId, Slide};
+use presenter_core::{
+    BiblePresentationSlide, BibleReference, BibleSlideId, BibleTranslation, Slide,
+};
 use tracing::instrument;
 
 use super::super::contract::Call;
@@ -59,9 +61,14 @@ pub(super) async fn resolve_passage(
         return Err(AppError::bad_request_message("mainTranslation is required"));
     }
     let started = Instant::now();
+    let main = state.scripture().translation(main_translation).await?;
+    let secondary = match ask.secondary_translation.as_deref() {
+        Some(named) => state.scripture().find_translation(named).await?,
+        None => None,
+    };
     let verse_end = match ask.verse_end {
         Some(end) => end,
-        None => last_verse(&state, &ask).await?,
+        None => last_verse(&state, &main, &ask).await?,
     }
     .max(ask.verse_start);
     let character_limit = match ask.character_limit {
@@ -76,23 +83,22 @@ pub(super) async fn resolve_passage(
     } else {
         ReferenceScope::EachSlide
     };
+    let at = BibleReference {
+        book: ask.book.trim().to_string(),
+        book_code: ask.book_code.clone(),
+        book_number: None,
+        chapter: ask.chapter,
+        verse_start: ask.verse_start,
+        verse_end,
+    };
     let composed = state
-        .generate_bible_slides_scoped(
-            main_translation,
-            ask.secondary_translation.as_deref(),
-            ask.book.trim(),
-            code_of(&ask),
-            ask.chapter,
-            (ask.verse_start, verse_end),
-            character_limit,
-            scope,
-        )
+        .generate_bible_slides((&main, secondary.as_ref()), &at, character_limit, scope)
         .await?;
     log_console_lookup(&ask, verse_end, started.elapsed());
     Ok(PassageSlides {
         slides: composed.slides.iter().map(composed_slide).collect(),
-        main_translation: composed.main_translation,
-        secondary_translation: composed.secondary_translation,
+        main_translation: main,
+        secondary_translation: secondary,
         warning: composed.secondary_warning,
     })
 }
@@ -103,10 +109,12 @@ fn code_of(ask: &PassageAsk) -> Option<&str> {
 }
 
 /// The end of the chapter; an unknown one ends where it starts.
-async fn last_verse(state: &AppState, ask: &PassageAsk) -> anyhow::Result<u16> {
-    let chapters = state
-        .bible_book_chapter_summaries(ask.main_translation.trim())
-        .await?;
+async fn last_verse(
+    state: &AppState,
+    translation: &BibleTranslation,
+    ask: &PassageAsk,
+) -> anyhow::Result<u16> {
+    let chapters = state.scripture().chapters(&translation.code).await?;
     let chapter = chapters.iter().find(|one| {
         one.chapter == ask.chapter
             && match code_of(ask) {

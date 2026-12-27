@@ -18,7 +18,6 @@ use std::{collections::HashMap, sync::Arc};
 use tokio::sync::RwLock;
 
 use super::ableset::AbleSetLibraryCache;
-use super::study_places::Numbering;
 
 /// Owns the in-memory caches threaded through `AppState`.
 ///
@@ -30,15 +29,6 @@ pub(crate) struct CacheManager {
     pub(crate) group_color: Arc<RwLock<HashMap<String, String>>>,
     /// Cached AbleSet library-to-playlist mapping.
     pub(crate) ableset: Arc<RwLock<AbleSetLibraryCache>>,
-    /// A translation's numbering against the KJV's (#1052), keyed by the
-    /// translation code and valid while both modules' import digests hold.
-    pub(crate) numbering: Arc<RwLock<HashMap<String, NumberingEntry>>>,
-}
-
-/// One cached numbering and the digests it was built from.
-pub(crate) struct NumberingEntry {
-    pub(crate) digests: (Option<String>, Option<String>),
-    pub(crate) numbering: Arc<Numbering>,
 }
 
 impl CacheManager {
@@ -47,7 +37,6 @@ impl CacheManager {
         Self {
             group_color: Arc::new(RwLock::new(HashMap::new())),
             ableset: Arc::new(RwLock::new(AbleSetLibraryCache::default())),
-            numbering: Arc::new(RwLock::new(HashMap::new())),
         }
     }
 }

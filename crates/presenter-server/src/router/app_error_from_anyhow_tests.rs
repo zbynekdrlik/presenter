@@ -62,7 +62,7 @@ fn non_repository_error_still_defaults_to_500() {
 
 #[test]
 fn unreachable_remote_bible_maps_to_503_with_its_slovak_message() {
-    let err: anyhow::Error = crate::bible_remote::RemoteBibleError::Timeout {
+    let err: anyhow::Error = presenter_scripture::RemoteBibleError::Timeout {
         reference: "1Jn.1.1-3".to_string(),
         timeout: std::time::Duration::from_secs(10),
     }
@@ -78,7 +78,7 @@ fn unreachable_remote_bible_maps_to_503_with_its_slovak_message() {
 
 #[test]
 fn unusable_remote_bible_answer_maps_to_502_even_under_context() {
-    let err: anyhow::Error = anyhow::Error::from(crate::bible_remote::RemoteBibleError::Status {
+    let err: anyhow::Error = anyhow::Error::from(presenter_scripture::RemoteBibleError::Status {
         reference: "1Jn.1.1-3".to_string(),
         status: 500,
     })

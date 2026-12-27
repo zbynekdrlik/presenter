@@ -86,13 +86,15 @@ Jonah, Job …) are skipped by the generator.
 
 ## On the server (A2a, spec §5.8)
 
-- **One choke point:** `AppState::bible_passage_range` and `find_bible_passage`
-  (`state/bible_source.rs`). A code wins; else the translation's own stored name; only a miss asks
+- **One choke point:** `Scripture::verses` and `passage`
+  (`presenter-scripture/src/read.rs`). A code wins; else the translation's own stored name; only a miss asks
   `resolve_book_name`. So a stored name keeps working even if the resolver would read it otherwise.
 - `presenter::bible::name` logs only when the resolver found the verses. It has no `caller` field
   from the spec: the #850 O1 request span already prefixes the line with the path.
-- `AppState::resolve_translation` (`state/bible_lookup.rs`): `KJV`, `seb`, `slk-seb`; none → 404.
-  `trigger_bible_passage` calls it, so `/bible/trigger`, Companion and the AI trigger all get it.
+- `Scripture::translation`: `KJV`, `seb`, `slk-seb`; none → 404. `find_translation` is the same for
+  who has its own answer to a miss. The slides, the wall, sermons and bookmarks look the name up once
+  and go on with the code found; the study chapter, reading aloud, `/bible/books` and `/bible/search`
+  take the whole code only.
 - **A legacy broadcast shows the stored book name, never the typed one.** The request's code and
   number stay as sent (a request without a code has none), so `zid` shows as `Hebrejom` on the wall.
 - `bible_book_chapter_summaries` = canonical order (`book_number`): `/bible/books`, the console and

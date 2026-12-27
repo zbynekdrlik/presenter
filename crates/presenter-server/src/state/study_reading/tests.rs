@@ -1,9 +1,9 @@
 //! #851 D4: the study reads through a real in-memory database (spec §6.7, §11).
 
 use super::*;
-use crate::bible_remote::{NltClient, NLT_CODE};
 use presenter_core::bible::{BibleIngestionBatch, MarkupSegment, StudySource};
 use presenter_core::{BiblePassage, BibleReference, BibleTranslation};
+use presenter_scripture::{NltConfig, RemoteBibleError, NLT};
 use std::time::Duration;
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -261,16 +261,12 @@ async fn an_nlt_chapter_has_no_markup_and_a_failure_is_the_typed_error() {
         .respond_with(ResponseTemplate::new(500))
         .mount(&server)
         .await;
-    state.set_test_nlt_client(NltClient::for_test(&server.uri(), Duration::from_secs(2)));
+    state.set_test_nlt(NltConfig::for_test(&server.uri(), Duration::from_secs(2)));
     let err = state
-        .study_chapter(&chapter_ask(NLT_CODE, "GEN", 1))
+        .study_chapter(&chapter_ask(NLT, "GEN", 1))
         .await
         .expect_err("the API failed");
-    assert!(
-        err.downcast_ref::<bible_remote::RemoteBibleError>()
-            .is_some(),
-        "{err:#}"
-    );
+    assert!(err.downcast_ref::<RemoteBibleError>().is_some(), "{err:#}");
 }
 
 #[tokio::test]
@@ -400,10 +396,10 @@ async fn nlt_references_read_the_kjv_without_a_single_request() {
         .expect(0)
         .mount(&server)
         .await;
-    state.set_test_nlt_client(NltClient::for_test(&server.uri(), Duration::from_secs(2)));
+    state.set_test_nlt(NltConfig::for_test(&server.uri(), Duration::from_secs(2)));
     seed_references(&state, &[reference((58, 11, 1), (58, 11, 1), 9)]).await;
     let CrossReferences { items, .. } = state
-        .study_cross_references(&references_ask(NLT_CODE, "GEN", (1, 1), 10))
+        .study_cross_references(&references_ask(NLT, "GEN", (1, 1), 10))
         .await
         .unwrap()
         .unwrap();

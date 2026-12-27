@@ -15,7 +15,8 @@ paths:
   - "crates/presenter-server/src/ui/study_sw.js"
   - "tests/e2e/study-*.ts"
   - "crates/presenter-server/src/router/bible/study.rs"
-  - "crates/presenter-server/src/state/bible_source/study.rs"
+  - "crates/presenter-server/src/state/study_reading.rs"
+  - "crates/presenter-server/src/state/study_reading/**"
   - "crates/presenter-ui/src/pages/study/bookmarks.rs"
   - "crates/presenter-ui/src/state/study_bookmarks.rs"
   - "crates/presenter-core/src/bible/running_text.rs"
@@ -299,7 +300,7 @@ preparation (the sermon views are in `sermon-prep.md`).
 - **`study-*` local E2E pace:** every test fails `finish()` on the local `integrity` line, so each one
   starts a new worker and re-imports: ~30 s per test.
 
-## The read API (#851 D4, `router/bible/study.rs`, `state/bible_source/study.rs`)
+## The read API (#851 D4, `router/bible/study.rs`, `state/study_reading.rs`)
 
 - **Counts are verses, not words.** `occurrenceCount`, `total` and `perBook` count rows of
   `bible_strongs_occurrences`, the same rows the list shows. `perBook` always covers the whole Bible,

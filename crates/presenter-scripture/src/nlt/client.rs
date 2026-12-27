@@ -24,6 +24,7 @@ use super::books::nlt_book_abbreviation;
 use super::cache::{ChunkCache, ChunkKey};
 use super::parse::{parse_verses, NltVerse};
 use super::RemoteBibleError;
+use presenter_core::BibleReference;
 use presenter_kit::Env;
 
 /// Tyndale's NLT API.
@@ -44,7 +45,7 @@ const UNREACHABLE_BACKOFF: Duration = Duration::from_secs(30);
 
 /// Where and how the client talks to the API.
 #[derive(Clone)]
-pub(crate) struct NltConfig {
+pub struct NltConfig {
     pub(super) base_url: String,
     pub(super) api_key: String,
     pub(super) timeout: Duration,
@@ -54,7 +55,7 @@ pub(crate) struct NltConfig {
 impl NltConfig {
     /// `PRESENTER_NLT_API_URL` (default `https://api.nlt.to`; tests point it
     /// at a mock) and `PRESENTER_NLT_API_KEY` (default `TEST`, anonymous).
-    pub(crate) fn read(env: &Env) -> Self {
+    pub fn read(env: &Env) -> Self {
         Self {
             base_url: env.text_or("PRESENTER_NLT_API_URL", DEFAULT_API_URL),
             api_key: env.text_or("PRESENTER_NLT_API_KEY", DEFAULT_API_KEY),
@@ -62,9 +63,20 @@ impl NltConfig {
             unreachable_backoff: UNREACHABLE_BACKOFF,
         }
     }
+
+    /// A mock API at `base_url`, with the anonymous key.
+    #[cfg(any(test, feature = "test-helpers"))]
+    pub fn for_test(base_url: &str, timeout: Duration) -> Self {
+        Self {
+            base_url: base_url.to_string(),
+            api_key: DEFAULT_API_KEY.to_string(),
+            timeout,
+            unreachable_backoff: UNREACHABLE_BACKOFF,
+        }
+    }
 }
 
-/// One shared client per `AppState` (held in `BibleManager`).
+/// One for the whole server: it is asked by all and its verses are kept.
 pub(crate) struct NltClient {
     http: reqwest::Client,
     config: NltConfig,
@@ -88,44 +100,33 @@ impl NltClient {
         }
     }
 
-    /// A client for a mock API at `base_url`, with the anonymous key.
-    #[cfg(test)]
-    pub(crate) fn for_test(base_url: &str, timeout: Duration) -> Self {
-        Self::new(NltConfig {
-            base_url: base_url.to_string(),
-            api_key: DEFAULT_API_KEY.to_string(),
-            timeout,
-            unreachable_backoff: UNREACHABLE_BACKOFF,
-        })
-    }
-
-    /// The NLT verses `verse_start..=verse_end` of one chapter, in order.
+    /// The NLT's verses of `at` in the book `book_code`, in order.
     /// Empty when the book is outside the canon or the range lies past the
     /// end of the chapter (the repository's "no rows" answer). An error when
     /// the API cannot be reached or answers without any verse.
     pub(crate) async fn fetch_verses(
         &self,
         book_code: &str,
-        chapter: u16,
-        verse_start: u16,
-        verse_end: u16,
+        at: &BibleReference,
     ) -> Result<Vec<NltVerse>, RemoteBibleError> {
         let Some(abbreviation) = nlt_book_abbreviation(book_code) else {
             tracing::debug!(book_code, "NLT: book outside the canon — no verses");
             return Ok(Vec::new());
         };
-        let start = verse_start.max(1);
-        let end = verse_end.min(start.saturating_add(MAX_VERSES_PER_FETCH - 1));
+        let start = at.verse_start.max(1);
+        let end = at
+            .verse_end
+            .min(start.saturating_add(MAX_VERSES_PER_FETCH - 1));
         let mut verses = Vec::new();
         for (from, to) in chunk_ranges(start, end, MAX_VERSES_PER_REQUEST) {
             let key = ChunkKey {
                 book_code: book_code.trim().to_ascii_uppercase(),
-                chapter,
+                chapter: at.chapter,
                 verse_start: from,
                 verse_end: to,
             };
             let chunk = self
-                .fetch_chunk(key, &api_reference(abbreviation, chapter, from, to))
+                .fetch_chunk(key, &api_reference(abbreviation, at.chapter, from, to))
                 .await?;
             if chunk.is_empty() {
                 // The chapter ended before `from`; later chunks are empty too.

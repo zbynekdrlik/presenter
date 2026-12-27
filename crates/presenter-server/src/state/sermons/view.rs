@@ -141,8 +141,8 @@ impl AppState {
         let (start, end) = place.verses;
         let chapter = (place.book_code, place.chapter);
         let found = self
-            .repository
-            .neighbour_verse(&bible.translation.code, chapter, place.verses, side)
+            .scripture
+            .neighbour(&bible.translation.code, chapter, place.verses, side)
             .await?;
         Ok(found.filter(|verse| {
             let adjacent = match side {

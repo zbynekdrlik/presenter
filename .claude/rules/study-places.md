@@ -8,6 +8,7 @@ paths:
   - "crates/presenter-core/src/bible/kjv_numbering/**"
   - "crates/presenter-bible/src/titled_psalms_tests.rs"
   - "crates/presenter-server/src/state/study_places.rs"
+  - "crates/presenter-scripture/src/numbering.rs"
   - "crates/presenter-server/src/router/bible/places.rs"
   - "crates/presenter-server/src/router/bible/places/**"
   - "crates/presenter-ui/src/pages/study/place_sheet.rs"
@@ -115,7 +116,7 @@ unchanged; the v1 Leaflet map, confidence chip and facts list are gone (see "Pla
 - **Numbering (#1052):** the dataset's verse lists are KJV-numbered; the SEB numbers like the Hebrew
   (143 chapters differ), Roháček only in titled psalms and a few splits (84). `GET
   /bible/study/places/{id}?translation=` answers the verses in THAT translation's numbering
-  (`study_places::Numbering`, the core `kjv_numbering::BookCounts`), from both translations' verse
+  (`presenter_scripture::Numbering`, the core `kjv_numbering::BookCounts`), from both translations' verse
   counts alone — no text, so every installed translation works and nothing licensed is read. Three
   shapes: a titled psalm (`KJV_TITLED_PSALMS` = the KJV USFM's `\d` psalms, pinned by
   presenter-bible's `titled_psalms_tests`) shifts by its extra verses and KJV verse 1 becomes the
@@ -128,7 +129,7 @@ unchanged; the v1 Leaflet map, confidence chip and facts list are gone (see "Pla
   reader's translation (a `Memo`, so another verse asks nothing; a late answer for a translation no
   longer read is dropped). The chapter read maps each verse BACK to KJV numbering (`Numbering::kjv_place`) before
   `PlaceIndex::mentions`, so a titled psalm's own places rank first; the ±1 chapter neighbours
-  stay. `Numbering::load` is cached per translation in `CacheManager::numbering`, valid while both
+  stay. `Scripture::numbering` keeps the map per translation, valid while both
   modules' import digests (`bible_translations.source_digest`) hold: a page turn reads two keys,
   never two full verse-count scans. The other KJV-numbered dataset, the OpenBible cross-references
   (`study_crossref`), maps through the same `Numbering` (#1053, `bible-study.md` read API) — but its

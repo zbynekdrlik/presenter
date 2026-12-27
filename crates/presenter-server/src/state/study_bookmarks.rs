@@ -15,7 +15,7 @@ use presenter_core::bible::sermon::{translation_short_code, MAX_ITEM_VERSES};
 use presenter_persistence::{DeletedStudyBookmark, StudyBookmarkRecord};
 
 use super::AppState;
-use crate::bible_remote::structure_source;
+use presenter_scripture::structure_source;
 
 /// The longest name, in characters.
 pub(crate) const MAX_NAME_CHARS: usize = 80;
@@ -168,8 +168,8 @@ impl AppState {
         let added = match held.text_translation.as_deref() {
             Some(translation) => {
                 let chapter = (held.book_code.as_str(), held.chapter);
-                self.repository
-                    .neighbour_verse(translation, chapter, verses, side)
+                self.scripture
+                    .neighbour(translation, chapter, verses, side)
                     .await?
             }
             None => None,
@@ -275,14 +275,9 @@ impl AppState {
         let verse_end = place.verse_end.unwrap_or(place.verse).max(place.verse);
         check_length((place.verse, verse_end))?;
         let translation = self
-            .list_bible_translations()
+            .scripture
+            .find_translation(&place.translation)
             .await?
-            .into_iter()
-            .find(|candidate| {
-                candidate
-                    .code
-                    .eq_ignore_ascii_case(place.translation.trim())
-            })
             .ok_or_else(|| {
                 BookmarkRefusal(format!(
                     "Preklad {} nie je nainštalovaný",
@@ -292,7 +287,8 @@ impl AppState {
         let canon = canonical_book_by_code(&place.book_code)
             .ok_or_else(|| BookmarkRefusal(format!("Neznáma kniha {}", place.book_code)))?;
         let book: Vec<_> = self
-            .bible_book_chapter_summaries(&translation.code)
+            .scripture
+            .chapters(&translation.code)
             .await?
             .into_iter()
             .filter(|summary| summary.book_code.as_deref() == Some(canon.code))

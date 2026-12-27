@@ -3,11 +3,23 @@
 use super::{slide_to_json, str_field, u64_field};
 use crate::state::bible::BibleTriggerOverrides;
 use crate::state::bible_show_log::{BibleShowOrigin, BibleShowSource};
+use crate::state::slides::ReferenceScope;
 use crate::state::AppState;
-use presenter_core::bible::resolver::resolve_translation_code;
 use presenter_core::bible::{BookScope, SearchOrder};
 use presenter_core::BibleReference;
 use serde_json::{json, Value};
+
+/// The verses as the model names them: the book by its name.
+fn named_verses(book: &str, chapter: u16, (first, last): (u16, u16)) -> BibleReference {
+    BibleReference {
+        book: book.to_string(),
+        book_code: None,
+        book_number: None,
+        chapter,
+        verse_start: first,
+        verse_end: last,
+    }
+}
 
 pub(super) async fn search_bible(
     args: &Value,
@@ -15,11 +27,12 @@ pub(super) async fn search_bible(
 ) -> anyhow::Result<(String, String)> {
     let query = str_field(args, "query")?;
     let translation = match args["translation"].as_str() {
-        Some(named) => Some(state.resolve_translation(named).await?),
+        Some(named) => Some(state.scripture().translation(named).await?.code),
         None => None,
     };
     let passages = state
-        .search_bible_passages_cross(
+        .scripture()
+        .search(
             translation.as_deref(),
             &query,
             (BookScope::All, SearchOrder::Relevance),
@@ -45,8 +58,10 @@ pub(super) async fn get_bible_passage(
     state: &AppState,
 ) -> anyhow::Result<(String, String)> {
     let translation = state
-        .resolve_translation(&str_field(args, "translation")?)
-        .await?;
+        .scripture()
+        .translation(&str_field(args, "translation")?)
+        .await?
+        .code;
     let book = str_field(args, "book")?;
     let chapter = u64_field(args, "chapter")? as u16;
     let verse_start = u64_field(args, "verse_start")? as u16;
@@ -55,16 +70,9 @@ pub(super) async fn get_bible_passage(
         .map(|v| v as u16)
         .unwrap_or(verse_start);
 
-    let reference = BibleReference {
-        book: book.clone(),
-        book_code: None,
-        book_number: None,
-        chapter,
-        verse_start,
-        verse_end,
-    };
+    let reference = named_verses(&book, chapter, (verse_start, verse_end));
 
-    let passage = state.find_bible_passage(&translation, &reference).await?;
+    let passage = state.scripture().passage(&translation, &reference).await?;
     match passage {
         Some(p) => {
             let preview = format!("{} {}:{}", book, chapter, verse_start);
@@ -86,7 +94,7 @@ pub(super) async fn get_bible_passage(
 }
 
 pub(super) async fn list_bible_translations(state: &AppState) -> anyhow::Result<(String, String)> {
-    let translations = state.list_bible_translations().await?;
+    let translations = state.scripture().translations().await?;
     let results: Vec<Value> = translations
         .iter()
         .map(|t| {
@@ -112,14 +120,8 @@ pub(super) async fn load_bible_verses(
     let verse_end = args["verse_end"].as_u64().unwrap_or(verse_start as u64) as u16;
 
     // Resolve the translation to get its short code for reference labels.
-    let translations = state.list_bible_translations().await?;
-    let listed: Vec<&str> = translations.iter().map(|t| t.code.as_str()).collect();
-    let named = resolve_translation_code(&translation, &listed);
-    let main_trans = match translations
-        .iter()
-        .find(|t| named.as_deref() == Some(t.code.as_str()))
-    {
-        Some(t) => t.clone(),
+    let main_trans = match state.scripture().find_translation(&translation).await? {
+        Some(found) => found,
         None => {
             return Ok((
                 json!({"error": "translation not found", "translation": translation}).to_string(),
@@ -134,7 +136,7 @@ pub(super) async fn load_bible_verses(
         .unwrap_or(&main_trans.code)
         .to_uppercase();
 
-    // No code from us: `bible_passage_range` reads the translation's own
+    // No code from us: `Scripture::verses` reads the translation's own
     // stored name first and only on a miss asks the resolver, so
     // "1. Mojžišova" still finds SEB's "Genezis" (#310) and a stored name
     // the resolver would read as another book keeps working.
@@ -144,16 +146,8 @@ pub(super) async fn load_bible_verses(
     // entries — the LLM sees exactly which verses are missing
     // and can decide whether to use the sermon's text as-is,
     // shorten the range, or report back to the user.
-    let loaded = state
-        .bible_passage_range(
-            &main_trans.code,
-            &book,
-            None,
-            chapter,
-            verse_start,
-            verse_end,
-        )
-        .await?;
+    let at = named_verses(&book, chapter, (verse_start, verse_end));
+    let loaded = state.scripture().verses(&main_trans.code, &at).await?;
     let loaded_by_number: std::collections::HashMap<u16, &presenter_core::BiblePassage> = loaded
         .iter()
         .map(|p| (p.reference.verse_start, p))
@@ -209,7 +203,8 @@ pub(super) async fn resolve_bible_slides(
     default_char_limit: u32,
 ) -> anyhow::Result<(String, String)> {
     let translation = state
-        .resolve_translation(&str_field(args, "translation")?)
+        .scripture()
+        .translation(&str_field(args, "translation")?)
         .await?;
     let book = str_field(args, "book")?;
     let chapter = u64_field(args, "chapter")? as u16;
@@ -220,16 +215,13 @@ pub(super) async fn resolve_bible_slides(
         .map(|v| v as u32)
         .unwrap_or(default_char_limit);
 
+    let at = named_verses(&book, chapter, (verse_start, verse_end));
     let generated = state
         .generate_bible_slides(
-            &translation,
-            None,
-            &book,
-            None,
-            chapter,
-            verse_start,
-            verse_end,
+            (&translation, None),
+            &at,
             char_limit,
+            ReferenceScope::Passage,
         )
         .await?;
 
@@ -242,7 +234,7 @@ pub(super) async fn resolve_bible_slides(
         chapter,
         verse_start,
         verse_end,
-        generated.main_translation.code,
+        translation.code,
         slides.len()
     );
     Ok((serde_json::to_string(&slide_data)?, preview))
@@ -261,14 +253,7 @@ pub(super) async fn trigger_bible_verse(
         .map(|v| v as u16)
         .unwrap_or(verse_start);
 
-    let reference = BibleReference {
-        book: book.clone(),
-        book_code: None,
-        book_number: None,
-        chapter,
-        verse_start,
-        verse_end,
-    };
+    let reference = named_verses(&book, chapter, (verse_start, verse_end));
 
     let overrides = BibleTriggerOverrides::default();
     state
