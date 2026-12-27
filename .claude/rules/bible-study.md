@@ -14,18 +14,12 @@ paths:
   - "crates/presenter-server/src/router/study_pwa.rs"
   - "crates/presenter-server/src/ui/study_sw.js"
   - "tests/e2e/study-*.ts"
-  - "crates/presenter-server/src/router/bible/study.rs"
-  - "crates/presenter-server/src/state/study_reading.rs"
-  - "crates/presenter-server/src/state/study_reading/**"
+  - "crates/presenter-server/src/router/study/**"
+  - "crates/presenter-study/**"
   - "crates/presenter-ui/src/pages/study/bookmarks.rs"
   - "crates/presenter-ui/src/state/study_bookmarks.rs"
   - "crates/presenter-core/src/bible/running_text.rs"
   - "crates/presenter-persistence/src/repository/bible/study_bookmark*.rs"
-  - "crates/presenter-server/src/router/bible/bookmarks.rs"
-  - "crates/presenter-server/src/state/study_bookmarks.rs"
-  - "crates/presenter-persistence/src/repository/bible/study_bookmarks.rs"
-  - "crates/presenter-persistence/src/repository/bible/study_bookmark_folders.rs"
-  - "crates/presenter-server/src/state/study_bookmark_folders.rs"
   - "crates/presenter-ui/src/pages/study/bookmark_folders.rs"
 ---
 
@@ -222,7 +216,7 @@ preparation (the sermon views are in `sermon-prep.md`).
   (every API index is TOP-FIRST, a create with no index goes to the top).
 - **A place's text comes from its own translation, else the main one** (`study_bookmark_texts.rs`, one query; the remote
   NLT reads its structure source); `textTranslation` says which and the row's tag shows it.
-- **Rules live in `state/study_bookmarks.rs`** (`BookmarkRefusal` → 422, Slovak): ≤ 100 per folder, ≤ 60 verses, a place
+- **Rules live in `presenter-study`'s `bookmarks/`** (a `Refusal`, 422, Slovak): ≤ 100 per folder, ≤ 60 verses, a place
   the translation really has.
 - **The bookmark is added in the Záložky sheet, in ONE tap** (#996): the highlighted verses (`v=`), else the verse at the
   top of the reader, once `reader::chapter_settled`. The verse sheet has NO bookmark button.
@@ -233,7 +227,7 @@ preparation (the sermon views are in `sermon-prep.md`).
   (m20261120, incremental; never edit m20261108). Every bookmark call names its folder (`?folder=` on the list, a
   `folder` body field on writes; absent = default) and the repository checks the folder is the owner's FIRST
   (`ensure_folder`, inside the write's transaction) — another reader's folder is 404 for any use. Folder rules in
-  `state/study_bookmark_folders.rs` (1–40 chars, ≤ 30, the default name reserved → 422); a name in use (case-blind)
+  `bookmarks/folders.rs` (1–40 chars, ≤ 30, the default name reserved → 422); a name in use (case-blind)
   is the repository's 409; a folder delete takes its bookmarks in one transaction.
   `PUT …/bookmark-folders/order` exists (the design's folder
   reorder) with no UI caller yet: server-only on purpose, tested over HTTP. The folder is in the sheet's URL:
@@ -300,14 +294,28 @@ preparation (the sermon views are in `sermon-prep.md`).
 - **`study-*` local E2E pace:** every test fails `finish()` on the local `integrity` line, so each one
   starts a new worker and re-imports: ~30 s per test.
 
-## The read API (#851 D4, `router/bible/study.rs`, `state/study_reading.rs`)
+## One door: `presenter_study::Study` (#1142)
+
+The server has one, `AppState::study()`, with five parts: `reader` (chapter, cross-references, words, plan, sheets of
+places, people and things), `bookmarks`, `stories` (what the AI writes, the captions, the reader's questions), `talks`,
+`aloud`. `router/study/` has a file for each and decides nothing.
+
+- **What the study does not do is a `Refusal { why, words }`**; the status comes from `Why` in ONE place
+  (`AppError::by_study`), the words are what the page shows. Never a status inside the crate.
+- **It gets what it needs from outside:** the folder, the other hall and the Soniox key in `Given`, the AI of now through
+  `presenter_ai::AiInUse` (so a change of the AI's settings needs no restart). The other hall is `presenter_kit::Peer`.
+- A run left `running` by a restart is closed by `Study::close_cut_off`, only when the integrations start.
+- The rules are tested in the crate (`cargo test -p presenter-study` fits on dev2), the addresses and statuses in
+  `router/study/tests/`. A server test sets the study with `AppState::set_test_study(StudyConfig)`.
+
+## The read API (#851 D4, `presenter-study`'s `reader/`)
 
 - **Counts are verses, not words.** `occurrenceCount`, `total` and `perBook` count rows of
   `bible_strongs_occurrences`, the same rows the list shows. `perBook` always covers the whole Bible,
   `total` follows the scope.
 - **Cross-references never call a remote API.** The NLT reads the KJV's text and says so with
   `fallbackTranslation`: ten rows would spend ten of 500 daily requests and fail whole with the API.
-- **Cross-references are KJV-numbered, the reader is not (#1053):** `study_crossrefs` asks with
+- **Cross-references are KJV-numbered, the reader is not (#1053):** `reader/cross_references.rs` asks with
   `Numbering::kjv_place` (SEB Joel 4:8 → KJV 3:8, SEB Ps 51:3 → KJV 51:1, a title verse → KJV verse 1)
   and places every target through `renumbered` (`Numbering::exact`): KJV Joel 2:28-32 = SEB "Joel 3:1-5"
   from the SEB's own text, KJV Ps 60:1 = SEB 60:1-3 (title + verse). The UI never maps: it asks with

@@ -7,9 +7,9 @@ paths:
   - "crates/presenter-core/src/bible/people.rs"
   - "crates/presenter-core/src/bible/people/**"
   - "crates/presenter-core/src/bible/place_story/person.rs"
-  - "crates/presenter-server/src/state/study_people.rs"
-  - "crates/presenter-server/src/router/bible/people.rs"
-  - "crates/presenter-server/src/router/bible/people/**"
+  - "crates/presenter-study/src/tables.rs"
+  - "crates/presenter-study/src/reader/**"
+  - "crates/presenter-study/src/stories/person.rs"
   - "crates/presenter-ui/src/pages/study/person_*.rs"
   - "crates/presenter-ui/src/pages/study/sheet_left.rs"
   - "crates/presenter-ui/src/pages/study/sheet_story.rs"
@@ -26,7 +26,7 @@ paths:
   repository public). `python3 scripts/dev/gen_study_people.py` needs `data/bibles-private/`.
 - **Everybody with several verses and a Slovak name is tappable (#1130),** a relative is not needed (Paul, Elijah
   and Hiram have none in the data); without a family the sheet has no tree. A word is one mark: the place
-  wins where it lists the verse, else the person (`state/study_people.rs::verse_marks`). Two people of one name
+  wins where it lists the verse, else the person (`reader/mod.rs`). Two people of one name
   in a verse = no mark. Who has one verse and no relative stays in `namesakes`: opens nothing, but the name must
   not open somebody else. A wrong stem (another name of the same verses) is corrected in `curated.json` `stems`.
 - **Years:** `lived` / `reigned` / `appears` are curated; everybody else has the first lifetime of the chapters

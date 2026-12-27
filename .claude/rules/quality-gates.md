@@ -334,7 +334,7 @@ fits (~20 min cold, a filter after `--`):
 
 ```bash
 CARGO_PROFILE_TEST_DEBUG=0 CARGO_PROFILE_TEST_OPT_LEVEL=0 CARGO_TARGET_DIR=target/lowmem \
-  cargo test -p presenter-server --lib -j 2 -- place_story story_tests
+  cargo test -p presenter-server --lib -j 2 -- router::study
 ```
 
 Its own target dir keeps the normal one untouched; `rm -rf target/lowmem` afterwards (~4 GB).

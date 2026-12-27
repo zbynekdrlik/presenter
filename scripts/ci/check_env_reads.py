@@ -24,6 +24,7 @@ PARTS = (
     "presenter-listen",
     "presenter-scripture",
     "presenter-server",
+    "presenter-study",
 )
 PAGE = "docs/configuration.md"
 READER = "presenter-kit/src/env.rs"
