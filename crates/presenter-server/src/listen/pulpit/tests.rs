@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 
 use super::*;
-use crate::tracing_capture::Capture;
+use presenter_kit::capture::Capture;
 
 const MS: fn(u64) -> Duration = Duration::from_millis;
 

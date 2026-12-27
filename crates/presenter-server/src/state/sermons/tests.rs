@@ -7,7 +7,6 @@ use super::*;
 use crate::bible_remote::{NltClient, NLT_CODE};
 use crate::live::LiveEvent;
 use crate::state::AppState;
-use crate::tracing_capture::{quoted, Capture};
 use chrono::{Days, Utc};
 use presenter_api::bible::sermons::PlaceChange;
 use presenter_core::bible::running_text::Side;
@@ -16,6 +15,7 @@ use presenter_core::{
     BiblePassage, BiblePreferences, BiblePresentationId, BiblePresentationSlide, BibleReference,
     BibleSlideId, BibleTranslation,
 };
+use presenter_kit::capture::{quoted, Capture};
 use presenter_persistence::{NewSermon, RepositoryError, SermonRecord, SermonWrite, StoredSetting};
 use std::time::Duration;
 use wiremock::matchers::path;

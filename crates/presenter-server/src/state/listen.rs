@@ -293,9 +293,9 @@ impl AppState {
 mod tests {
     use super::*;
     use crate::listen::recorder::RecorderEnv;
-    use crate::tracing_capture::{quoted, Capture};
     use chrono::NaiveDateTime;
     use presenter_core::listen::status::SocketState;
+    use presenter_kit::capture::{quoted, Capture};
     use serde_json::json;
     use std::sync::Arc;
     use std::time::Duration;

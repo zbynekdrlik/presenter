@@ -259,8 +259,8 @@ mod tests {
     use super::*;
     use crate::router::asked;
     use crate::state::AppState;
-    use crate::tracing_capture::{quoted, Capture};
     use axum::routing::{delete, get, post};
+    use presenter_kit::capture::{quoted, Capture};
     use tower::ServiceExt;
 
     const MAKE_SPAN: &str = "tower_http::trace::make_span";

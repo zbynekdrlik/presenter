@@ -8,7 +8,7 @@ use serde_json::json;
 
 use crate::router::asked::raw;
 use crate::state::AppState;
-use crate::tracing_capture::{quoted, Capture};
+use presenter_kit::capture::{quoted, Capture};
 
 const VIERA: &str = "Viera je podstatou toho, v čo dúfame";
 

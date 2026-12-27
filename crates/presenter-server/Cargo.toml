@@ -11,6 +11,7 @@ anyhow.workspace = true
 axum.workspace = true
 presenter-api = { path = "../presenter-api" }
 presenter-core = { path = "../presenter-core" }
+presenter-kit = { path = "../presenter-kit" }
 presenter-persistence = { path = "../presenter-persistence" }
 presenter-importer = { path = "../presenter-importer" }
 presenter-bible = { path = "../presenter-bible" }
@@ -121,6 +122,7 @@ sea-orm.workspace = true
 # tokio features; only affects the test build.
 tokio = { workspace = true, features = ["test-util"] }
 tower.workspace = true
+presenter-kit = { path = "../presenter-kit", features = ["test-helpers"] }
 presenter-persistence = { path = "../presenter-persistence" }
 # #852 C1a: the ported songplayer VBAN encoder (presenter_core::audio::vban_encode)
 # generates the packets of the receiver tests.

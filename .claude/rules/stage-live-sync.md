@@ -52,7 +52,7 @@ missing/stuck target gets a plain `adb connect`; `adb disconnect` only after
 `unauthorized`/`authorizing` never get disconnected (that re-shows the TV's RSA prompt while
 someone may be accepting it). The old unconditional disconnect+connect every 20 s itself produced
 the offline/authorizing states. Repeating adb WARN/INFO lines (unknown package state, stale
-reconnects) go through `should_log_adb_streak` (1st + powers of two) + one recovery line. Also: SNV had a legacy, repo-unmanaged
+reconnects) go through `worth_a_line` (1st + powers of two) + one recovery line. Also: SNV had a legacy, repo-unmanaged
 `stage-watchdog.timer` (`/opt/presenter/stage-watchdog.sh`) fighting the same adb server — it was
 disabled on 2026-09-27 (rollback `sudo systemctl enable --now stage-watchdog.timer`); if adb flaps
 again, check `systemctl list-timers` for a second adb client first.
@@ -172,7 +172,7 @@ dark 11 h with our app foreground. Three layers, each sees a failure the others 
   back off 5, 10, 20, 40, 60 min per display (`relaunch_gap`; only a FIRED relaunch counts — a TV that is off all night must
   not start the morning at a 60 min gap; a #419-gate launch or `forced_launch` ends the streak) — a page that connects from an address the `host` does not resolve to
   (two NICs) must not blink every 5 min forever. The relaunch line goes through
-  `should_log_adb_streak` (INFO on the 1st, 2nd, 4th …, only when the intent fired), plus ONE
+  `worth_a_line` (INFO on the 1st, 2nd, 4th …, only when the intent fired), plus ONE
   `connected again` INFO when a live connection ends a streak. Unknown liveness (no registry, host
   does not resolve within 2 s) changes nothing. Any launch (`forced_launch` too) gives the fresh
   page the full 3 min. `connect_and_launch` returns whether it launched; the #419 gate lives in

@@ -25,8 +25,9 @@ pub(crate) mod test_support;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use crate::config::{Env, Shared};
+use crate::config::Shared;
 use crate::jobs::JobBoard;
+use presenter_kit::Env;
 
 /// What the page says while the site does not run summaries.
 pub(crate) const OFF: &str =

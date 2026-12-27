@@ -7,11 +7,11 @@ use crate::constrained;
 use crate::corpus::Case;
 use crate::seed::{build_state_for_case, prior_turns_to_messages};
 use crate::trace::{now_rfc3339, Trace};
+use presenter_kit::Env;
 use presenter_server::ai::agent::{build_system_prompt, run_agent};
 use presenter_server::ai::{
     call_chat_completions_with_options, AiSettings, ChatMessage, ToolCallFunction, ToolCallMessage,
 };
-use presenter_server::config::Env;
 use std::time::Instant;
 
 /// Drive one case through the real agent loop and capture its trace. Never

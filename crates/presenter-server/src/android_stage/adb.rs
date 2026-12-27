@@ -10,6 +10,7 @@
 
 use anyhow::anyhow;
 use async_trait::async_trait;
+use presenter_kit::worth_a_line;
 use std::collections::HashMap;
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
@@ -105,18 +106,11 @@ pub(super) struct AdbLinkState {
     unknown_package_cycles: u32,
 }
 
-/// Rate-limit gate for a streak of repeated adb failures: log the 1st and
-/// every power-of-two milestone only (~log2(N)+1 lines instead of N) — the
-/// resolume #484 / ableset #735 pattern (`.claude/rules/log-flood-backoff.md`).
-pub(super) fn should_log_adb_streak(streak: u32) -> bool {
-    streak > 0 && streak.is_power_of_two()
-}
-
 /// Count one more cycle with an unreadable package state and report whether
-/// this one should be logged (per [`should_log_adb_streak`]).
+/// this one is [`worth_a_line`].
 pub(super) fn note_unknown_package(link: &mut AdbLinkState) -> bool {
     link.unknown_package_cycles = link.unknown_package_cycles.saturating_add(1);
-    should_log_adb_streak(link.unknown_package_cycles)
+    worth_a_line(link.unknown_package_cycles)
 }
 
 /// What the keep-alive does with the adb connection this cycle (#793).
@@ -221,7 +215,7 @@ pub(super) async fn adb_connect(
         }
         ConnectAction::Reconnect => {
             link.reconnects = link.reconnects.saturating_add(1);
-            if should_log_adb_streak(link.reconnects) {
+            if worth_a_line(link.reconnects) {
                 info!(
                     serial,
                     state = ?listed,

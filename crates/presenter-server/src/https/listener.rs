@@ -2,6 +2,7 @@
 //! serve (before that a client is refused at once instead of waiting), retries
 //! a taken port, and picks up a renewed certificate from the [`CertSlot`].
 
+use presenter_kit::worth_a_line;
 use std::io;
 use std::net::{SocketAddr, TcpListener};
 use std::sync::Arc;
@@ -15,7 +16,6 @@ use super::cert::CertSlot;
 use super::proxy::{log_refused, PeerAcceptor, ProxyProtocol};
 use super::status::HttpsStatus;
 use super::{guard, LOG_TARGET};
-use crate::listen::should_log_event;
 
 /// The pause before a taken port is tried again.
 pub(super) const BIND_RETRY: Duration = Duration::from_secs(60);
@@ -56,7 +56,7 @@ impl Listener {
             };
             self.status.set_listening(Err(error.clone()));
             failures += 1;
-            if should_log_event(failures) {
+            if worth_a_line(failures) {
                 tracing::error!(
                     target: LOG_TARGET, name = %self.name, %error, failures,
                     "no HTTPS (port 80 is not affected): trying again"

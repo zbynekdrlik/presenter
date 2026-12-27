@@ -10,7 +10,7 @@ use serde_json::json;
 
 use crate::router::asked::{asked, request, sent};
 use crate::state::AppState;
-use crate::tracing_capture::{quoted, Capture};
+use presenter_kit::capture::{quoted, Capture};
 
 #[tokio::test]
 async fn a_verse_is_on_the_wall_until_it_is_cleared() {

@@ -5,6 +5,7 @@
 //! read / write error ends it with ONE [`ConnEvent::Closed`]. Never a client
 //! ping (tungstenite answers the server's).
 
+use presenter_kit::worth_a_line;
 use std::sync::Arc;
 
 use futures_util::{SinkExt, StreamExt};
@@ -180,7 +181,7 @@ fn read(conn: u32, bytes: &[u8], unreadable: &mut u64) -> Option<ConnEvent> {
         }),
         Err(error) => {
             *unreadable += 1;
-            if crate::listen::should_log_event(*unreadable) {
+            if worth_a_line(*unreadable) {
                 tracing::warn!(target: TARGET, conn, bytes = bytes.len(), count = *unreadable, error = %error, "unreadable Gemini message ignored");
             }
             None

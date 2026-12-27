@@ -11,11 +11,12 @@ use super::{
     BibleUpdate, MappingRefreshResult, PortDriftEvent, ResolumeConnectionSnapshot,
     ResolumeConnectionState, ResolumeErrorKind, StageUpdate, TimerFrame,
 };
-use crate::jobs::ticker;
 use anyhow::{anyhow, Context};
 use chrono::Utc;
 use futures_util::stream::FuturesUnordered;
 use presenter_core::ResolumeHost;
+use presenter_kit::ticker;
+use presenter_kit::{retry_pause, worth_a_line};
 use presenter_persistence::ResolumePushAuditEntry;
 use reqwest::{header::HOST, Client, RequestBuilder, StatusCode};
 use std::{
@@ -66,28 +67,10 @@ const CACHE_INVALIDATION_THRESHOLD: u32 = 3;
 /// line per second (507/hour observed in the field for a single host).
 pub(super) const MISSING_CLIP_WARN_INTERVAL: Duration = Duration::from_secs(300);
 
-/// Minimum spacing before the next retry for a host with `consecutive_failures`
-/// recorded failures (1-based). Exponential (1 s, 2 s, 4 s, …) capped at
-/// `BACKOFF_CAP`, so a down host stops hammering every push + every 10 s tick.
-///
-/// Pure + deterministic so the schedule is unit-tested without sleeping (#484).
+/// The spacing before the next retry of a host that failed so many times in a
+/// row, so a down host is not asked on every push and every 10 s tick (#484).
 pub(super) fn backoff_interval(consecutive_failures: u32) -> Duration {
-    if consecutive_failures == 0 {
-        return Duration::ZERO;
-    }
-    // 2^(n-1) seconds, saturating, then capped. Shift clamped well under 64.
-    let shift = consecutive_failures.saturating_sub(1).min(32);
-    let secs = BACKOFF_BASE.as_secs().saturating_mul(1u64 << shift);
-    Duration::from_secs(secs).min(BACKOFF_CAP)
-}
-
-/// Whether `record_error` should emit the ERROR-level log line for the failure
-/// with this 1-based `consecutive_failures` count. Logs on the first failure
-/// (the transition into `Error`) and then only at power-of-two milestones, so a
-/// host that fails N times in a row produces ~log2(N)+1 ERROR lines instead of
-/// N — the #484 incident saw 163,943 identical lines from one down host.
-pub(super) fn should_log_error(consecutive_failures: u32) -> bool {
-    consecutive_failures > 0 && consecutive_failures.is_power_of_two()
+    retry_pause(BACKOFF_BASE, consecutive_failures, BACKOFF_CAP)
 }
 
 /// Why the composition was fetched — logged on every fetch (#483), so a refetch
@@ -738,7 +721,7 @@ impl HostDriver {
         // then only at widening milestones, so a down host produces O(log N)
         // lines, not one per attempt (163,943 in the incident). Suppressed
         // failures keep a DEBUG trace so the detail isn't lost.
-        if should_log_error(failures) {
+        if worth_a_line(failures) {
             error!(
                 host = %self.config.host,
                 consecutive_failures = failures,

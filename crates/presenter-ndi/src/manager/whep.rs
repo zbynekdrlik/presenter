@@ -4,6 +4,7 @@
 //! exposes the `/healthz` + `/ndi/snapshot/:id` snapshot helpers. Split out
 //! of the manager god-file (#357).
 
+use presenter_kit::worth_a_line;
 use std::sync::atomic::Ordering;
 
 use anyhow::{anyhow, Result};
@@ -11,16 +12,6 @@ use anyhow::{anyhow, Result};
 use crate::pipeline::{AddConsumerError, NdiPipeline, PipelineState, StreamProfile};
 
 use super::{ActiveSource, NdiManager, NdiSessionError, WhepOp, WhepReply};
-
-/// Whether to emit the probe-reader contention WARN for this 1-based
-/// consecutive-timeout `streak`. Logs the first timeout and then only at
-/// power-of-two milestones, so a long `start_pipeline`/`rebuild_pipeline` window
-/// (which holds `active` for up to 8 s) produces ~log2(N)+1 WARN lines instead
-/// of one per status poll — the resolume `should_log_error` idiom (#484), fixing
-/// the thousands-of-lines flood this ticket addresses (#736). Pure → unit-tested.
-fn should_log_contention(streak: u32) -> bool {
-    streak > 0 && streak.is_power_of_two()
-}
 
 impl NdiManager {
     /// Snapshot of every active pipeline's state, `(source_id, PipelineState)`
@@ -86,7 +77,7 @@ impl NdiManager {
             .snapshot_contention_streak
             .fetch_add(1, Ordering::Relaxed)
             .saturating_add(1);
-        if should_log_contention(streak) {
+        if worth_a_line(streak) {
             tracing::warn!(
                 streak,
                 reader,
@@ -451,25 +442,6 @@ fn translate_add_consumer_error(err: AddConsumerError) -> anyhow::Error {
 mod tests {
     use super::*;
     use crate::pipeline::MAX_CONSUMERS_PER_SOURCE;
-
-    #[test]
-    fn contention_warn_is_power_of_two_gated() {
-        // #736: the WARN used to fire on EVERY 200 ms lock-acquisition timeout,
-        // flooding the journal with thousands of identical lines during the 8 s
-        // pipeline start/rebuild windows. Now only the 1st timeout + power-of-two
-        // milestones log, so a streak of N contentions produces ~log2(N)+1 lines
-        // instead of N.
-        assert!(!should_log_contention(0), "no contention must not log");
-        assert!(should_log_contention(1));
-        assert!(should_log_contention(2));
-        assert!(!should_log_contention(3));
-        assert!(should_log_contention(4));
-        assert!(!should_log_contention(5));
-        assert!(!should_log_contention(6));
-        assert!(!should_log_contention(7));
-        assert!(should_log_contention(8));
-        assert!(!should_log_contention(9));
-    }
 
     /// #616 Gap A: `translate_add_consumer_error` is the ONLY place
     /// `AddConsumerError::CapReached` becomes

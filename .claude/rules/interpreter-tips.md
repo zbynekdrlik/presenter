@@ -70,7 +70,7 @@ paths:
 - **Client IP** = `integrations::extract_client_ip` (#793). `sender_ip` / `user_agent` are audit
   columns and never appear in a DTO.
 - **Logs:** INFO `presenter::interpreter::tip` (`action` create/dismiss/restore/dismiss_all, `id`,
-  `sender_name`, `client_ip`, `chars`, `duplicate`), pinned with `tracing_capture::Capture`. A
+  `sender_name`, `client_ip`, `chars`, `duplicate`), pinned with `presenter_kit::capture::Capture`. A
   duplicate create logs the REQUESTER's `sender_name` and `client_ip` plus `duplicate_of` (the earlier
   tip's id), never the earlier sender. The
   routes are person-triggered (no timer polling), so `router/request_log.rs` quiet lists stay as they

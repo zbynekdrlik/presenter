@@ -23,7 +23,8 @@ mod mic;
 #[cfg(test)]
 mod tests;
 
-use crate::jobs::ticker;
+use presenter_kit::ticker;
+use presenter_kit::worth_a_line;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -51,7 +52,7 @@ use self::mic::MicTask;
 use super::asr::{AsrSessionConfig, StreamingAsr};
 use super::soniox::config::SonioxEnv;
 use super::transcript_hub::TranscriptHub;
-use super::{bind_retry_delay, should_log_event, ListenService};
+use super::{bind_retry_delay, ListenService};
 
 /// The target of every transcription log line (plan Decision 16).
 pub(crate) const ASR_TARGET: &str = "presenter::listen::asr";
@@ -601,7 +602,7 @@ impl Supervisor {
             .map_or("", |m| m.name.as_str());
         // A retry after unexpected ends logs with the same power-of-two gate.
         let retry = self.retries.get(&mic).map_or(0, |r| r.ends);
-        if retry == 0 || should_log_event(u64::from(retry)) {
+        if retry == 0 || worth_a_line(retry) {
             tracing::info!(target: ASR_TARGET, mic = mic.as_str(), name, terms = context.terms.len(), refs = inputs.prepared_refs.len(), tips = inputs.tip_terms.len(), retry, "transcription started");
         }
         let frames = self.listen.subscribe_frames(&mic);
@@ -702,7 +703,7 @@ impl Supervisor {
                 retry.ends = retry.ends.saturating_add(1);
                 let wait = bind_retry_delay(retry.ends);
                 retry.at = Some(Instant::now() + wait);
-                if should_log_event(u64::from(retry.ends)) {
+                if worth_a_line(retry.ends) {
                     tracing::warn!(target: ASR_TARGET, mic, ends = retry.ends, retry_in_s = wait.as_secs(), "the transcription ended unexpectedly — retried after a pause");
                 }
             }
@@ -791,7 +792,7 @@ impl Supervisor {
             Err(err) => {
                 transcription.with_view(|view| view.meter.mark_dirty());
                 self.save_failures += 1;
-                if should_log_event(self.save_failures) {
+                if worth_a_line(self.save_failures) {
                     tracing::warn!(target: ASR_TARGET, error = %err, failures = self.save_failures, "listen.usage cannot be written — retried in 60 s");
                 }
             }

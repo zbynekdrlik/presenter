@@ -12,6 +12,7 @@
 //! a `tokio::io::duplex` pipe; both go through the one [`handshake`], so the
 //! upgrade headers the tests read are the ones production sends.
 
+use presenter_kit::worth_a_line;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -254,7 +255,7 @@ fn response(conn: u32, text: &str, unreadable: &mut u64) -> Option<Report> {
             // Never Soniox's normal output; its text is not logged (size
             // only); WARN on power-of-two counts (#484 gate).
             *unreadable += 1;
-            if crate::listen::should_log_event(*unreadable) {
+            if worth_a_line(*unreadable) {
                 tracing::warn!(target: TARGET, conn, bytes = text.len(), count = *unreadable, error = %error, "unreadable Soniox response ignored");
             }
             None

@@ -5,7 +5,7 @@ use presenter_core::audio::vban::{VbanAudioFormat, VbanSampleType};
 
 use super::*;
 use crate::listen::health::{ListenHealth, PacketSeen};
-use crate::tracing_capture::Capture;
+use presenter_kit::capture::Capture;
 
 const FORMAT: VbanAudioFormat = VbanAudioFormat {
     rate_hz: 48_000,

@@ -13,6 +13,7 @@
 //! mic's current one; `broadcast::send` never waits — a consumer that falls
 //! behind loses the oldest ones.
 
+use presenter_kit::worth_a_line;
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -23,7 +24,7 @@ use tokio::sync::{broadcast, Notify};
 use tracing::{info, warn};
 
 use super::resample::{Converted, Resampler16k};
-use super::{should_log_event, ListenService, MIC_TARGET};
+use super::{ListenService, MIC_TARGET};
 
 /// ≈ 340 ms of 256-frame packets at 48 kHz — far above the ≥ 6 × 256
 /// samples a Voicemeeter receiver keeps (songplayer `vban-out.md`).
@@ -205,7 +206,7 @@ pub(crate) async fn run_chain(
         let Converted { chunks, frames } = chain.push(&block);
         if before != chain.format() {
             let formats = service.with_health(|health| health.record_format(&mic_id, generation));
-            if should_log_event(formats) {
+            if worth_a_line(formats) {
                 log_format(&mic_id, before, block.format, chain.error(), formats);
             }
         }
@@ -271,11 +272,11 @@ fn log_format(
 mod tests {
     use super::*;
     use crate::listen::health::PacketSeen;
-    use crate::tracing_capture::Capture;
     use presenter_core::audio::sequence::SequenceVerdict;
     use presenter_core::audio::vban::{f32_to_int16, VbanSampleType};
     use presenter_core::audio::vban_encode::tone;
     use presenter_core::listen::mics::{MicConfig, MicLanguage, MicRole};
+    use presenter_kit::capture::Capture;
     use std::time::Duration;
     use tokio::time::Instant;
 

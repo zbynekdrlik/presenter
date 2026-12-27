@@ -37,7 +37,8 @@
 #[cfg(test)]
 mod tests;
 
-use crate::jobs::ticker;
+use presenter_kit::ticker;
+use presenter_kit::worth_a_line;
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
 use std::time::Duration;
@@ -52,7 +53,7 @@ use tokio::time::Instant;
 use tracing::{info, warn};
 
 use super::translate::session::HANGOVER;
-use super::{should_log_event, ListenService, MicChunk, MicFrame, MIC_TARGET};
+use super::{ListenService, MicChunk, MicFrame, MIC_TARGET};
 
 /// A mic whose last voiced chunk is this recent is a candidate (a few chunks:
 /// one stray voiced chunk of a quiet mic ages out at once).
@@ -529,7 +530,7 @@ async fn select(
             Err(RecvError::Lagged(missed)) => {
                 if let (Some(count), Some(mic)) = (lagged.get_mut(index), mics.get(index)) {
                     *count += 1;
-                    if should_log_event(*count) {
+                    if worth_a_line(*count) {
                         warn!(target: MIC_TARGET, mic = PULPIT_MIC_ID, input = mic.id.as_str(), missed, events = *count, "pulpit fell behind a Dante mic — chunks skipped");
                     }
                 }

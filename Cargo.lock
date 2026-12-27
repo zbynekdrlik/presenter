@@ -2955,6 +2955,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "presenter-kit"
+version = "1.4.0"
+dependencies = [
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "presenter-migration"
 version = "1.4.0"
 dependencies = [
@@ -2984,6 +2992,7 @@ dependencies = [
  "gstreamer-webrtc",
  "libloading 0.8.9",
  "nix 0.29.0",
+ "presenter-kit",
  "serde",
  "serde_json",
  "thiserror 1.0.69",
@@ -3034,6 +3043,7 @@ dependencies = [
  "presenter-bible",
  "presenter-core",
  "presenter-importer",
+ "presenter-kit",
  "presenter-ndi",
  "presenter-persistence",
  "qrcode",

@@ -11,6 +11,7 @@
 //! place that sets `ConnectInfo` and logs a refused connection, in both modes,
 //! so a failed handshake names the real client too.
 
+use presenter_kit::worth_a_line;
 use std::future::Future;
 use std::io;
 use std::net::SocketAddr;
@@ -29,7 +30,6 @@ use tokio::net::TcpStream;
 use tower::Layer;
 
 use super::LOG_TARGET;
-use crate::listen::should_log_event;
 
 /// The fixed part of a v2 header: the 12-byte signature, version + command,
 /// family + protocol, and the 2-byte length of the rest.
@@ -178,7 +178,7 @@ where
 pub(super) fn log_refused(refused: &AtomicU64, peer: Option<&SocketAddr>, error: &io::Error) {
     let count = refused.fetch_add(1, Ordering::Relaxed) + 1;
     let peer = peer.map_or_else(|| "-".to_string(), |peer| peer.ip().to_string());
-    if should_log_event(count) {
+    if worth_a_line(count) {
         tracing::warn!(target: LOG_TARGET, %peer, %error, count, "an HTTPS connection was not accepted");
     } else {
         tracing::debug!(target: LOG_TARGET, %peer, %error, count, "an HTTPS connection was not accepted");

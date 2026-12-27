@@ -502,7 +502,7 @@ async fn five_gated_minutes_end_the_connection_with_an_empty_text_frame() {
 
 #[tokio::test(start_paused = true)]
 async fn reconnect_warnings_restart_per_outage_and_never_show_the_key() {
-    let capture = crate::tracing_capture::Capture::install();
+    let capture = presenter_kit::capture::Capture::install();
     // Outage 1 hits a gated connection: the back-off ends in silence, so the
     // session parks — never streaming between the outages. The park must
     // end the streak, or outage 2 (a connect that times out) would count on

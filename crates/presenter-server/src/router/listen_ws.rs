@@ -25,10 +25,10 @@ use tokio::sync::broadcast::error::RecvError;
 use tokio::time::Instant;
 
 use super::integrations::extract_client_ip;
-use crate::jobs::ticker_after;
 use crate::listen::transcript_hub::TranscriptHub;
 use crate::live::{close_frame_reason, WsEndReason};
 use crate::state::AppState;
+use presenter_kit::ticker_after;
 
 /// The target of the reader lines (plan Decision 16).
 pub(crate) const LISTEN_WS_TARGET: &str = "presenter::listen::ws";

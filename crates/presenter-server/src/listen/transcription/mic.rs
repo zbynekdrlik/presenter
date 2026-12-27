@@ -13,6 +13,7 @@ use presenter_core::audio::level::rms_dbfs;
 use presenter_core::listen::language::{LanguageWindow, SpokenLanguage};
 use presenter_core::listen::transcript::{AssemblyOutput, TranscriptAssembler};
 use presenter_core::listen::transcription::{OffReason, TranscriptionState};
+use presenter_kit::worth_a_line;
 use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::mpsc::error::TrySendError;
 use tokio::sync::{broadcast, mpsc, oneshot};
@@ -20,7 +21,7 @@ use tokio::task::JoinHandle;
 
 use super::ASR_TARGET;
 use crate::listen::asr::{AsrEvent, AsrInput, AsrSession};
-use crate::listen::{should_log_event, ListenService, MicFrame};
+use crate::listen::{ListenService, MicFrame};
 
 pub(super) struct MicTask {
     pub(super) mic_id: String,
@@ -130,7 +131,7 @@ impl MicRun {
         let dbfs = rms_dbfs(&pcm);
         if let Err(TrySendError::Full(_)) = input.try_send(AsrInput::Frame { pcm, dbfs }) {
             self.dropped += 1;
-            if should_log_event(self.dropped) {
+            if worth_a_line(self.dropped) {
                 tracing::warn!(target: ASR_TARGET, mic = self.mic_id.as_str(), dropped = self.dropped, "the transcription session is behind — frames dropped");
             }
         }
@@ -139,7 +140,7 @@ impl MicRun {
     fn lagged(&mut self, lost: u64) {
         self.lag_events += 1;
         self.lost = self.lost.saturating_add(lost);
-        if should_log_event(self.lag_events) {
+        if worth_a_line(self.lag_events) {
             tracing::warn!(target: ASR_TARGET, mic = self.mic_id.as_str(), lost, lost_total = self.lost, events = self.lag_events, "the transcription task fell behind the mic — frames lost");
         }
     }

@@ -16,6 +16,7 @@
 //! Any other end backs off 1, 2, 4 … 30 s. A refused key / model, or the
 //! day's minute cap, stops the session for good (the listeners are told).
 
+use presenter_kit::{retry_pause, worth_a_line};
 use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::Duration;
@@ -33,9 +34,9 @@ use super::wire::{
     audio_message, classify_close, classify_status, setup_message, CloseClass, ServerMessage,
 };
 use super::{GuestPacket, Language, SessionState, StopReason, TARGET};
-use crate::jobs::{ticker, ticker_after};
 use crate::listen::soniox::conn::Connector;
-use crate::listen::{should_log_event, MicChunk};
+use crate::listen::MicChunk;
+use presenter_kit::{ticker, ticker_after};
 
 /// Quiet after the last voiced chunk before the send pauses: the model hears
 /// the end of the phrase (and its pause) before nothing more arrives.
@@ -232,10 +233,9 @@ pub fn after_pause(quiet_ms: u64, last_output: Option<Instant>, now: Instant) ->
         || last_output.is_none_or(|at| now - at >= OUTPUT_GAP)
 }
 
-/// The pause before reconnect attempt `failures + 1`: 1, 2, 4 … s, ≤ 30 s.
+/// The pause after the `failures`-th failure in a row: 1, 2, 4 … s, ≤ 30 s.
 pub fn retry_delay(failures: u32) -> Duration {
-    let shift = failures.saturating_sub(1).min(16);
-    Duration::from_secs(1_u64 << shift).min(RETRY_CAP)
+    retry_pause(Duration::from_secs(1), failures, RETRY_CAP)
 }
 
 impl Session {
@@ -359,7 +359,7 @@ impl Session {
 
     fn on_lagged(&mut self, missed: u64) {
         self.stats.dropped_chunks += missed;
-        if should_log_event(self.stats.dropped_chunks) {
+        if worth_a_line(self.stats.dropped_chunks) {
             tracing::warn!(target: TARGET, language = self.language.code, missed, "guest translation fell behind the mic — chunks lost");
         }
     }
@@ -718,7 +718,7 @@ impl Session {
         self.failures += 1;
         self.stats.reconnects += 1;
         let delay = retry_delay(self.failures);
-        if should_log_event(u64::from(self.failures)) {
+        if worth_a_line(self.failures) {
             tracing::warn!(target: TARGET, language = self.language.code, failures = self.failures, retry_in_s = delay.as_secs(), "Gemini reconnect scheduled");
         }
         self.retry_at = Some(Instant::now() + delay);

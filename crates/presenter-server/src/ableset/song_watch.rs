@@ -533,7 +533,7 @@ mod tests {
     }
 
     /// The lines of a gap: `(level, gap_ms)`.
-    fn gap_lines(capture: &crate::tracing_capture::Capture) -> Vec<(tracing::Level, String)> {
+    fn gap_lines(capture: &presenter_kit::capture::Capture) -> Vec<(tracing::Level, String)> {
         let lines = capture.events(LOG).into_iter();
         lines
             .filter_map(|line| Some((line.level, line.field("gap_ms")?.to_string())))
@@ -542,7 +542,7 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn a_gap_is_logged_once_with_its_length_and_only_while_notes_come() {
-        let capture = crate::tracing_capture::Capture::install();
+        let capture = presenter_kit::capture::Capture::install();
         let watch = SongWatch::new();
         watch.succeeded(Instant::now(), Some("a".into()), song("001"));
         // The night: nobody plays, so nobody needs the song.

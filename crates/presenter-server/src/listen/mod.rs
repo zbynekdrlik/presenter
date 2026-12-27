@@ -45,6 +45,7 @@ pub(crate) mod transcription;
 pub(crate) mod translate;
 mod vban_rx;
 
+use presenter_kit::retry_pause;
 use std::collections::{BTreeMap, HashMap};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -70,7 +71,8 @@ use self::transcript_hub::TranscriptHub;
 use self::transcription::{Transcription, TranscriptionDeps, TranscriptionStore};
 use self::translate::config::GeminiEnv;
 use self::translate::GuestTranslate;
-use crate::config::{Env, Shared};
+use crate::config::Shared;
+use presenter_kit::Env;
 
 /// The target of every receiver log line (spec §14 `presenter::listen::mic`).
 pub(crate) const MIC_TARGET: &str = "presenter::listen::mic";
@@ -544,14 +546,7 @@ impl ListenService {
     }
 }
 
-/// The #484 log gate: the 1st event and every power-of-two one.
-pub(crate) fn should_log_event(count: u64) -> bool {
-    count.is_power_of_two()
-}
-
-/// The pause before bind attempt `failures + 1`: 1, 2, 4 … s, at most 60 s
-/// (the #484 `backoff_interval` shape).
+/// The pause after the `failures`-th failure in a row: 1, 2, 4 … s, at most 60 s.
 pub(crate) fn bind_retry_delay(failures: u32) -> Duration {
-    let shift = failures.saturating_sub(1).min(32);
-    Duration::from_secs(1u64.checked_shl(shift).unwrap_or(u64::MAX)).min(BIND_RETRY_CAP)
+    retry_pause(Duration::from_secs(1), failures, BIND_RETRY_CAP)
 }

@@ -5,7 +5,7 @@
 //! minute. A mic that went silent gets ONE line with `packets=0`, then none
 //! until packets return (the #484 log-flood rule).
 
-use crate::jobs::ticker_after;
+use presenter_kit::ticker_after;
 use std::time::Duration;
 
 use presenter_core::audio::level::{is_voiced, SILENCE_DBFS};

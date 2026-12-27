@@ -1,7 +1,7 @@
 ---
 paths:
   - "crates/presenter-server/src/router/request_log.rs"
-  - "crates/presenter-server/src/tracing_capture.rs"
+  - "crates/presenter-kit/src/capture.rs"
   - "crates/presenter-server/src/router/integrations/ndi_whep.rs"
   - "crates/presenter-server/src/router.rs"
   - "crates/presenter-server/src/state/bible_show_log.rs"
@@ -74,8 +74,8 @@ paths:
   `BibleShowOrigin::internal`, client IP `-`). A new caller adds
   its `BibleShowSource` variant in the same PR that constructs it — `state::bible_show_log` is
   `pub(crate)`, so an unconstructed variant fails `dead_code` under `-D warnings`.
-- **Log tests use the ONE helper, `src/tracing_capture.rs`** (`#[cfg(test)] mod tracing_capture` in
-  `lib.rs`; `crate::tracing_capture::{Capture, quoted}`). `Capture::install()` records spans + events of
+- **Log tests use the ONE helper, `presenter_kit::capture::{Capture, quoted}`** (feature
+  `test-helpers`, only in `[dev-dependencies]`). `Capture::install()` records spans + events of
   the test's thread, field values as the fmt layer prints them (`field("attempt")` is the text `"3"`,
   a `&str` field is quoted). `events(target)` / `spans(target)` filter by TARGET;
   `events_with_message(needle)` filters events by message text across targets (the #858 silent-streak

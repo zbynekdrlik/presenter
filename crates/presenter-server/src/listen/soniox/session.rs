@@ -10,6 +10,7 @@
 //! reconnects WARN on power-of-two attempts of a streak (#484) with the
 //! wait, one recovery line, one summary per session.
 
+use presenter_kit::worth_a_line;
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 use std::time::Duration;
@@ -26,7 +27,6 @@ use super::wire::redact;
 use crate::listen::asr::{
     AsrEvent, AsrInput, AsrSession, AsrSessionConfig, StreamingAsr, EVENT_CAPACITY, INPUT_CAPACITY,
 };
-use crate::listen::should_log_event;
 
 const TARGET: &str = "presenter::listen::asr";
 /// Reports from all connection tasks of one session.
@@ -287,7 +287,7 @@ impl Driver {
         match state {
             TranscriptionState::Reconnecting => {
                 self.streak += 1;
-                if should_log_event(self.streak) {
+                if worth_a_line(self.streak) {
                     // 0 = the retry runs at once (no back-off).
                     let wait = self.core.retry_at().map_or(Duration::ZERO, |at| {
                         at.saturating_duration_since(conn::now())

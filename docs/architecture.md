@@ -23,7 +23,8 @@ and access from outside need it.
 | `presenter-persistence` | `Repository`: every read and write of the database | core, migration |
 | `presenter-bible` | Reading Bible modules into our form | core |
 | `presenter-importer` | Command-line imports of ProPresenter songs and of Bibles | core, bible, persistence |
-| `presenter-ndi` | NDI in, H.264 out to the TVs over WebRTC (GStreamer). Knows nothing about songs or the database | nothing of ours |
+| `presenter-ndi` | NDI in, H.264 out to the TVs over WebRTC (GStreamer). Knows nothing about songs or the database | kit |
+| `presenter-kit` | What every part that runs by itself needs: settings from the environment, the clock, how a failing thing is tried again and logged | nothing of ours |
 | `presenter-server` | The process: HTTP, live socket, state, integrations, AI | all of the above |
 | `presenter-ui` | All pages, WebAssembly. Outside the workspace, with its own lock file and build (`scripts/build-ui.sh`) | core, api |
 

@@ -458,7 +458,7 @@ fn speech_follows_a_pause_of_750_ms_audio_or_wall_time() {
 }
 
 /// The per-onset DEBUG lines' values (`… after an onset`).
-fn timed_onsets(capture: &crate::tracing_capture::Capture) -> Vec<String> {
+fn timed_onsets(capture: &presenter_kit::capture::Capture) -> Vec<String> {
     capture
         .events_with_message("after an onset")
         .iter()
@@ -471,7 +471,7 @@ fn timed_onsets(capture: &crate::tracing_capture::Capture) -> Vec<String> {
 /// pause — every onset, never the first chunk of any level.
 #[tokio::test(start_paused = true)]
 async fn every_onset_is_timed_to_the_first_voiced_translation() {
-    let capture = crate::tracing_capture::Capture::install();
+    let capture = presenter_kit::capture::Capture::install();
     // Audio messages 1–30 and 41–80 are answered with the model's
     // near-silence: its latency to speech.
     let fake = FakeGemini::new(vec![Script {
@@ -504,7 +504,7 @@ async fn every_onset_is_timed_to_the_first_voiced_translation() {
 /// is never timed on that backlog (it would read as ~0 s).
 #[tokio::test(start_paused = true)]
 async fn an_onset_during_the_backlog_is_not_timed_on_it() {
-    let capture = crate::tracing_capture::Capture::install();
+    let capture = presenter_kit::capture::Capture::install();
     // After the first second the model answers speech to everything: no
     // pause to time the second onset from.
     let fake = FakeGemini::new(vec![Script {
@@ -532,7 +532,7 @@ async fn an_onset_during_the_backlog_is_not_timed_on_it() {
 /// answered, is counted as expired after 20 s — never silently lost.
 #[tokio::test(start_paused = true)]
 async fn only_silence_back_is_a_stall_and_the_onset_expires() {
-    let capture = crate::tracing_capture::Capture::install();
+    let capture = presenter_kit::capture::Capture::install();
     let fake = FakeGemini::new(vec![Script {
         quiet: std::iter::once(1..10_000).collect(),
         ..Script::default()
@@ -558,7 +558,7 @@ async fn only_silence_back_is_a_stall_and_the_onset_expires() {
 /// minute summary.
 #[tokio::test(start_paused = true)]
 async fn the_frames_to_gemini_are_timed_and_summarised() {
-    let capture = crate::tracing_capture::Capture::install();
+    let capture = presenter_kit::capture::Capture::install();
     let fake = FakeGemini::new(vec![]);
     let listen = listen_with_source();
     let service = guest(&fake, Some("test-key-not-real"), DayMeter::default());
@@ -596,7 +596,7 @@ async fn the_frames_to_gemini_are_timed_and_summarised() {
 /// (and with it the day's cap) counts 20 ms per chunk.
 #[tokio::test(start_paused = true)]
 async fn the_audio_goes_out_in_20_ms_chunks_without_waiting_for_100_ms() {
-    let capture = crate::tracing_capture::Capture::install();
+    let capture = presenter_kit::capture::Capture::install();
     let fake = FakeGemini::new(vec![]);
     let listen = listen_with_source();
     let service = guest(&fake, Some("test-key-not-real"), DayMeter::default());

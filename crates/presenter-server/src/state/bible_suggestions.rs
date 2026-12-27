@@ -11,7 +11,8 @@
 //! passage shown on the wall is marked, never repeated. Every detection is
 //! one INFO line on `presenter::listen::suggest` (mic, heard text, label).
 
-use crate::jobs::ticker;
+use presenter_kit::ticker;
+use presenter_kit::{retry_pause, worth_a_line};
 use std::time::{Duration, Instant};
 
 use presenter_api::bible::wall::ShownVerse;
@@ -41,13 +42,6 @@ const MAX_TEXT_VERSES: u16 = 12;
 /// per restart up to [`RESTART_PAUSE_MAX`].
 const RESTART_PAUSE: Duration = Duration::from_secs(5);
 const RESTART_PAUSE_MAX: Duration = Duration::from_secs(300);
-
-fn restart_pause(restarts: u32) -> Duration {
-    let doublings = restarts.saturating_sub(1).min(16);
-    RESTART_PAUSE
-        .saturating_mul(1 << doublings)
-        .min(RESTART_PAUSE_MAX)
-}
 
 /// The structures the detector resolves against, read from the database.
 #[derive(Default)]
@@ -281,7 +275,7 @@ impl AppState {
                         restarts = restarts.saturating_add(1);
                         // #484: a pass that panics every time logs on power-of-two
                         // restarts only, and waits longer each time (5 s … 5 min).
-                        if restarts.is_power_of_two() {
+                        if worth_a_line(restarts) {
                             tracing::warn!(
                                 target: TARGET,
                                 error = %err,
@@ -289,7 +283,8 @@ impl AppState {
                                 "verse detection stopped unexpectedly — starting it again"
                             );
                         }
-                        tokio::time::sleep(restart_pause(restarts)).await;
+                        tokio::time::sleep(retry_pause(RESTART_PAUSE, restarts, RESTART_PAUSE_MAX))
+                            .await;
                     }
                 }
             }

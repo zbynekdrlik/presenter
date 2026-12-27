@@ -8,6 +8,7 @@
 //! for a LIVE channel (its `written` count advanced within `LIVE_WINDOW`) hands
 //! them to the chain as one block (a full queue drops its oldest, counted).
 
+use presenter_kit::worth_a_line;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
@@ -19,7 +20,7 @@ use super::link::ChannelFlow;
 use super::tap::TapOutputs;
 use super::{DANTE_BLOCK_FORMAT, LIVE_WINDOW};
 use crate::listen::mic_chain::{run_chain, Block, BlockQueue, QUEUE_CAPACITY};
-use crate::listen::{should_log_event, ListenService, MIC_TARGET, NO_AUDIO_AFTER};
+use crate::listen::{ListenService, MIC_TARGET, NO_AUDIO_AFTER};
 
 /// One Dante mic's receive side.
 struct DanteMic {
@@ -189,7 +190,7 @@ impl DanteInputs {
                         health.record_dante_loss(&mic.id, gap);
                     }
                 });
-                if should_log_event(*before) {
+                if worth_a_line(*before) {
                     warn!(target: MIC_TARGET, events = *before, gap, "the Dante device skipped audio (gap = silence inserted, else a resync)");
                 }
             }
@@ -197,7 +198,7 @@ impl DanteInputs {
         if overflow > self.reported.overflow {
             self.reported.overflow = overflow;
             self.reported.overflow_events += 1;
-            if should_log_event(self.reported.overflow_events) {
+            if worth_a_line(self.reported.overflow_events) {
                 warn!(target: MIC_TARGET, samples = overflow, events = self.reported.overflow_events, "a Dante ring was full — samples dropped");
             }
         }

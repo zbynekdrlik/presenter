@@ -14,7 +14,8 @@
 //! interpreter's EN column and no id is ever reused. Started from
 //! `AppState::start_listen` (never in validate mode), before the supervisor.
 
-use crate::jobs::ticker;
+use presenter_kit::ticker;
+use presenter_kit::worth_a_line;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -25,7 +26,7 @@ use presenter_persistence::{NewTranscriptSentence, Repository};
 use tokio::sync::mpsc::{self, error::TrySendError};
 
 use super::transcript_hub::SENTENCES_KEPT;
-use super::{should_log_event, ListenService};
+use super::ListenService;
 
 /// The target of every store line.
 pub(crate) const STORE_TARGET: &str = "presenter::listen::transcript";
@@ -116,7 +117,7 @@ impl StoreFeed {
         };
         self.streak = self.streak.saturating_add(1);
         self.dropped = self.dropped.saturating_add(1);
-        if should_log_event(self.streak) {
+        if worth_a_line(self.streak) {
             tracing::warn!(
                 target: STORE_TARGET,
                 why,
@@ -261,7 +262,7 @@ async fn write_batch(
         }
         Err(err) => {
             *failures = failures.saturating_add(1);
-            if should_log_event(*failures) {
+            if worth_a_line(*failures) {
                 tracing::warn!(
                     target: STORE_TARGET,
                     error = %err,

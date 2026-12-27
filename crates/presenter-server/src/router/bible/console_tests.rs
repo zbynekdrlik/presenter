@@ -9,7 +9,7 @@ use serde_json::json;
 
 use crate::router::asked::{asked, raw};
 use crate::state::AppState;
-use crate::tracing_capture::{quoted, Capture};
+use presenter_kit::capture::{quoted, Capture};
 
 /// #921: the preferred translations are the same on every device.
 #[tokio::test]

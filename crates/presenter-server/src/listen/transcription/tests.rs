@@ -29,7 +29,7 @@ use crate::listen::asr::{
 };
 use crate::listen::recorder::RecorderEnv;
 use crate::listen::{ListenService, MicFrame};
-use crate::tracing_capture::Capture;
+use presenter_kit::capture::Capture;
 
 const DAY: &str = "2026-11-22";
 

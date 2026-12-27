@@ -240,7 +240,7 @@ mod tests {
 
     #[tokio::test]
     async fn mics_stored_before_the_fixed_pair_are_left_out_quietly_and_warned_once() {
-        let capture = crate::tracing_capture::Capture::install();
+        let capture = presenter_kit::capture::Capture::install();
         let state = AppState::in_memory().await.unwrap();
         let mut stored: Value = serde_json::from_str(SPEC_MICS).unwrap();
         stored[1] = json!({ "id": "interp", "name": "Tlmočník", "channel": "left",

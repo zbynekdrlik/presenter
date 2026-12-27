@@ -18,6 +18,7 @@
 //! `ReadWritePaths`), else `./recordings`. One supervisor task, started with the
 //! socket task (never in validate mode); see [`supervise`].
 
+use presenter_kit::worth_a_line;
 use std::collections::{hash_map::Entry, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -32,10 +33,11 @@ use tokio::task::JoinHandle;
 use tracing::{info, warn};
 
 use super::recording_file::{prune_recordings, PruneReport, RecordError, RecordingFile};
-use super::{should_log_event, ListenService, MicFrame};
-use crate::config::{Env, Shared};
-use crate::jobs::ticker_after;
+use super::{ListenService, MicFrame};
+use crate::config::Shared;
 use crate::state::stream_assets::dir_next_to_db;
+use presenter_kit::ticker_after;
+use presenter_kit::Env;
 
 /// The target of every recorder log line.
 pub(crate) const RECORDER_TARGET: &str = "presenter::listen::recorder";
@@ -524,7 +526,7 @@ fn note_written(service: &ListenService, job: &WriterJob, written: &OpenFile, cr
 fn note_dropped(service: &ListenService, mic_id: &str, missed: u64) {
     let (events, dropped_frames) =
         service.with_health(|health| health.recorder.dropped(mic_id, missed));
-    if should_log_event(events) {
+    if worth_a_line(events) {
         warn!(
             target: RECORDER_TARGET,
             mic = mic_id,
@@ -544,7 +546,7 @@ fn note_failed(service: &ListenService, job: &WriterJob, error: &str) {
         health.recorder.failed_at(&job.mic_id, failed_at);
         health.recorder.failed(&job.mic_id, error)
     });
-    if should_log_event(failures) {
+    if worth_a_line(failures) {
         warn!(
             target: RECORDER_TARGET,
             mic = job.mic_id.as_str(),

@@ -6,7 +6,6 @@
 use super::*;
 use crate::listen::health::ListenHealth;
 use crate::listen::recording_file::fail_appends_under;
-use crate::tracing_capture::{quoted, Capture};
 use presenter_core::audio::level::rms_dbfs;
 use presenter_core::audio::vban::VbanSampleType;
 use presenter_core::audio::vban_encode::{tone, VbanEncoder};
@@ -14,6 +13,7 @@ use presenter_core::audio::wav::wav_header;
 use presenter_core::listen::mics::{MicChannel, MicLanguage, MicRole};
 use presenter_core::listen::recorder::{MicRecording, RecordingState};
 use presenter_core::listen::status::{ListenStatus, SocketState};
+use presenter_kit::capture::{quoted, Capture};
 use std::path::Path;
 use std::sync::Mutex;
 use tokio::time::Instant;

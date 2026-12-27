@@ -13,7 +13,8 @@
 
 use presenter_core::listen::context::ContextTerms;
 
-use crate::config::{Env, Shared};
+use crate::config::Shared;
+use presenter_kit::Env;
 
 use super::wire::{config_message, SonioxConfig, DEFAULT_MODEL, DEFAULT_URL};
 

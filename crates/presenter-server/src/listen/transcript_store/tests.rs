@@ -4,10 +4,10 @@
 use super::*;
 use crate::listen::recorder::RecorderEnv;
 use crate::listen::transcript_hub::TranscriptHub;
-use crate::tracing_capture::{quoted, Capture};
 use chrono::{NaiveDateTime, TimeZone, Utc};
 use presenter_core::listen::transcript::ClosedSentence;
 use presenter_core::listen::ws::ListenWsMessage;
+use presenter_kit::capture::{quoted, Capture};
 use std::sync::Mutex;
 
 fn closed(text: &str) -> ClosedSentence {

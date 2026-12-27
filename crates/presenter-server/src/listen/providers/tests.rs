@@ -26,7 +26,7 @@ use crate::listen::translate::test_fake::{
 };
 use crate::listen::translate::SessionState;
 use crate::listen::{ListenService, MicChunk, MicFrame};
-use crate::tracing_capture::Capture;
+use presenter_kit::capture::Capture;
 
 const EMPTY: &str = r#"{"tokens":[],"final_audio_proc_ms":0,"total_audio_proc_ms":0}"#;
 

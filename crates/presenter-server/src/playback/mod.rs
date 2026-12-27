@@ -23,6 +23,7 @@ pub(crate) mod sync;
 #[cfg(test)]
 mod tests;
 
+use presenter_kit::retry_pause;
 use std::collections::{HashMap, HashSet};
 use std::num::NonZeroU64;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
@@ -32,8 +33,8 @@ use chrono::{DateTime, Utc};
 use presenter_core::DriveFolder;
 
 use self::manifest::Manifest;
-use crate::config::Env;
 use crate::drive::{DriveClient, DriveConfig};
+use presenter_kit::Env;
 
 /// The cache's subdirectory of the stream-assets directory.
 pub(crate) const PLAYBACK_DIR: &str = "playback";
@@ -98,24 +99,15 @@ pub(crate) fn should_prune_unreferenced(manifest: Option<&Manifest>, now: DateTi
     }
 }
 
-/// #484 log gate: log the 1st failure and the power-of-two milestones only.
-pub(crate) fn should_log_failure(consecutive_failures: u32) -> bool {
-    consecutive_failures > 0 && consecutive_failures.is_power_of_two()
-}
-
 /// First retry delay of a file that failed; doubles per consecutive failure.
-const FILE_RETRY_BASE_SECS: i64 = 300;
+const FILE_RETRY_BASE: Duration = Duration::from_secs(300);
 /// Longest wait before a failing file is tried again.
-const FILE_RETRY_MAX_SECS: i64 = 6 * 3600;
+const FILE_RETRY_MAX: Duration = Duration::from_secs(6 * 3600);
 
 /// How long a file that failed `streak` syncs in a row waits before the next
 /// try: 5 min, 10, 20, … capped at 6 h. ("Obnoviť" retries at once.)
-pub(crate) fn retry_backoff(streak: u32) -> chrono::Duration {
-    let shift = streak.saturating_sub(1).min(16);
-    let secs = FILE_RETRY_BASE_SECS
-        .saturating_mul(1_i64 << shift)
-        .min(FILE_RETRY_MAX_SECS);
-    chrono::Duration::seconds(secs)
+pub(crate) fn retry_backoff(streak: u32) -> Duration {
+    retry_pause(FILE_RETRY_BASE, streak, FILE_RETRY_MAX)
 }
 
 /// Default byte budget of the whole mirror (all folders together), in GiB.

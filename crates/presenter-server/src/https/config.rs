@@ -8,7 +8,8 @@ use std::path::PathBuf;
 use wstack_https::Token;
 
 use super::proxy::ProxyProtocol;
-use crate::config::{Env, Shared, GUEST_HOST_VAR};
+use crate::config::{Shared, GUEST_HOST_VAR};
+use presenter_kit::Env;
 
 pub(crate) const NAME_VAR: &str = "PRESENTER_TLS_NAME";
 pub(crate) const PORT_VAR: &str = "PRESENTER_TLS_PORT";

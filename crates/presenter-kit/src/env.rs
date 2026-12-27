@@ -1,4 +1,4 @@
-//! The process environment. This is the only file of the server that reads it
+//! The process environment. This is the only file of the programs that reads it
 //! (`scripts/ci/check_env_reads.py`): every part reads its settings from an
 //! [`Env`], so a test makes its own and never changes the one all tests share.
 
@@ -75,6 +75,16 @@ impl Env {
     }
 }
 
+/// A paid service's key; its `Debug` never prints it.
+#[derive(Clone, PartialEq, Eq)]
+pub struct ApiKey(pub String);
+
+impl std::fmt::Debug for ApiKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("ApiKey(..)")
+    }
+}
+
 /// `PRESENTER_AI_MAX_TOKENS` is a number, `PRESENTER_ACME_DNS_TOKEN` a secret.
 fn is_secret(name: &str) -> bool {
     name.split('_')
@@ -132,7 +142,7 @@ mod tests {
     #[test]
     fn an_unreadable_value_is_said_with_its_name_and_a_secret_is_not_shown() {
         let env = Env::of(&[("PORT", "eighty"), ("THE_TOKEN", "s3cret"), ("BLANK", " ")]);
-        let capture = crate::tracing_capture::Capture::install();
+        let capture = crate::capture::Capture::install();
         assert_eq!(env.parsed::<u16>("PORT"), None);
         assert_eq!(env.flag("THE_TOKEN"), None);
         assert_eq!(env.flag("BLANK"), None);

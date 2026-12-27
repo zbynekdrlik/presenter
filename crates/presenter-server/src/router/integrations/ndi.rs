@@ -541,7 +541,7 @@ mod tests {
     /// in ONE WARN line carrying the reason, not in the ordinary INFO beacon.
     #[tokio::test]
     async fn a_half_rate_reconnect_beacon_is_one_warn_line_with_its_reason() {
-        let capture = crate::tracing_capture::Capture::install();
+        let capture = presenter_kit::capture::Capture::install();
         let reason = "half-rate decode: 16.0 of 30.0 fps decoded, 47% dropped, reconnect 1 of 3";
         let body = serde_json::json!({
             "sourceId": "src-1",
@@ -555,7 +555,7 @@ mod tests {
         let warns = capture.events_with_message("restarts a half-rate WHEP session");
         assert_eq!(warns.len(), 1, "{warns:?}");
         assert_eq!(warns[0].level, tracing::Level::WARN);
-        let quoted = crate::tracing_capture::quoted(reason);
+        let quoted = presenter_kit::capture::quoted(reason);
         assert_eq!(warns[0].field("reconnect_reason"), Some(quoted.as_str()));
         assert_eq!(warns[0].field("frames_dropped"), Some("Some(350.0)"));
         assert!(

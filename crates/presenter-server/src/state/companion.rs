@@ -30,7 +30,7 @@ impl FromStr for Switch {
     type Err = &'static str;
 
     fn from_str(value: &str) -> Result<Self, Self::Err> {
-        crate::config::parse_bool_flag(value)
+        presenter_kit::parse_bool_flag(value)
             .map(Self)
             .ok_or("neither on nor off")
     }

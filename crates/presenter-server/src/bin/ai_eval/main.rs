@@ -19,7 +19,7 @@ mod seed;
 mod trace;
 
 use cli::{Args, Mode};
-use presenter_server::config::Env;
+use presenter_kit::Env;
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {

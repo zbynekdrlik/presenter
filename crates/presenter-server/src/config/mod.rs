@@ -1,10 +1,6 @@
 //! The settings the server starts with. Each part keeps its own beside its
 //! code; [`ServerConfig`] reads them all from one [`Env`].
 
-mod env;
-
-pub use env::{parse_bool_flag, Env};
-
 use crate::access::AccessConfig;
 use crate::ai::config::AiConfig;
 use crate::android_stage::AndroidStageConfig;
@@ -22,6 +18,7 @@ use crate::study_audio::config::StudyAudioConfig;
 use crate::talk_summary::TalkConfig;
 use crate::turn::TurnKey;
 use anyhow::Context;
+use presenter_kit::{ApiKey, Env};
 use std::path::PathBuf;
 
 pub const DEFAULT_SERVER_PORT: u16 = 80;
@@ -55,16 +52,6 @@ pub struct ServerConfig {
     pub(crate) playback: PlaybackConfig,
     pub(crate) stream_assets_dir: PathBuf,
     pub(crate) ai: AiConfig,
-}
-
-/// A paid service's key; its `Debug` never prints it.
-#[derive(Clone, PartialEq, Eq)]
-pub(crate) struct ApiKey(pub(crate) String);
-
-impl std::fmt::Debug for ApiKey {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("ApiKey(..)")
-    }
 }
 
 /// What more than one part needs.

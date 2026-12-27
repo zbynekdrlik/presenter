@@ -16,7 +16,8 @@
 
 use std::num::NonZeroU16;
 
-use crate::config::{Env, Shared};
+use crate::config::Shared;
+use presenter_kit::Env;
 
 const KEY_VAR: &str = "PRESENTER_LISTEN_GEMINI_API_KEY";
 const MODEL_VAR: &str = "PRESENTER_LISTEN_GEMINI_MODEL";

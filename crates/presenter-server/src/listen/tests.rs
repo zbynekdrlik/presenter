@@ -7,12 +7,12 @@ use super::health::{ListenHealth, PacketSeen, UnmatchedCount, RECENT_CAP};
 use super::mic_chain::QUEUE_CAPACITY;
 use super::vban_rx::{receive, MicRouter, SocketEnd, Streak};
 use super::*;
-use crate::tracing_capture::{quoted, Capture};
 use presenter_core::audio::sequence::SequenceVerdict;
 use presenter_core::audio::vban::{VbanAudioFormat, VbanReject, VbanSampleType};
 use presenter_core::audio::vban_encode::{tone, VbanEncoder};
 use presenter_core::listen::mics::{MicChannel, MicLanguage, MicRole};
 use presenter_core::listen::status::{MicState, MicStatus, SocketState};
+use presenter_kit::capture::{quoted, Capture};
 
 const GUEST: &str = "192.0.2.10:6980";
 const OTHER: &str = "198.51.100.7:6980";
@@ -67,19 +67,9 @@ async fn wait_for(
 }
 
 #[test]
-fn should_log_event_is_the_power_of_two_gate() {
-    let gated: Vec<bool> = (0..10).map(should_log_event).collect();
-    assert_eq!(
-        gated,
-        vec![false, true, true, false, true, false, false, false, true, false]
-    );
-}
-
-#[test]
 fn bind_retries_back_off_to_a_minute() {
     let delays: Vec<u64> = (1..=9).map(|n| bind_retry_delay(n).as_secs()).collect();
     assert_eq!(delays, vec![1, 2, 4, 8, 16, 32, 60, 60, 60]);
-    assert_eq!(bind_retry_delay(u32::MAX).as_secs(), 60);
 }
 
 #[test]

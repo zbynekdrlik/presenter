@@ -16,9 +16,9 @@ use tokio::{
 };
 use tracing::{debug, error, info, warn};
 
-use crate::config::Env;
-use crate::jobs::ticker;
 use crate::stage_connections::StageConnections;
+use presenter_kit::ticker;
+use presenter_kit::Env;
 
 mod adb;
 use adb::*;
@@ -2294,16 +2294,6 @@ mod tests {
         }
     }
 
-    // .claude/rules/log-flood-backoff.md: log the 1st + power-of-two milestones.
-    #[test]
-    fn adb_log_gate_is_first_plus_powers_of_two() {
-        let logged: Vec<bool> = (0..=9).map(should_log_adb_streak).collect();
-        assert_eq!(
-            logged,
-            [false, true, true, false, true, false, false, false, true, false]
-        );
-    }
-
     // The per-cycle "package state unknown" WARN must not flood journald for a
     // TV stuck in an adb error (~180 lines/h/TV before).
     #[test]
@@ -2414,7 +2404,7 @@ mod tests {
 
     #[tokio::test]
     async fn foreground_page_without_a_connection_for_3_min_is_relaunched() {
-        let capture = crate::tracing_capture::Capture::install();
+        let capture = presenter_kit::capture::Capture::install();
         let runner = FakeAdbRunner::new(Foreground::StagePage);
         let connections = StageConnections::new();
         let t0 = std::time::Instant::now();
@@ -2508,7 +2498,7 @@ mod tests {
         // connects from an address its host does not resolve to every 5 min
         // forever (a blink + an INFO line each, ~288/day). Fruitless
         // relaunches now back off 5, 10, 20, 40, 60 min (the #484 pattern).
-        let capture = crate::tracing_capture::Capture::install();
+        let capture = presenter_kit::capture::Capture::install();
         let runner = FakeAdbRunner::new(Foreground::StagePage);
         let connections = StageConnections::new();
         let t0 = std::time::Instant::now();
@@ -2615,7 +2605,7 @@ mod tests {
         // was off all night reach the 60 min gap, so its first dead page of
         // the morning waited an hour. Only a fired relaunch counts now; a
         // forced cycle costs nothing the plain 20 s tick does not run anyway.
-        let capture = crate::tracing_capture::Capture::install();
+        let capture = presenter_kit::capture::Capture::install();
         let runner = FakeAdbRunner::with_connect_failure(Foreground::StagePage);
         let connections = StageConnections::new();
         let t0 = std::time::Instant::now();

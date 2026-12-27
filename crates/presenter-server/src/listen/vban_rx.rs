@@ -10,7 +10,8 @@
 //! Repeated log lines go through the #484 power-of-two gate, read from the
 //! health counters.
 
-use crate::jobs::ticker;
+use presenter_kit::ticker;
+use presenter_kit::worth_a_line;
 use std::collections::HashMap;
 use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
@@ -29,7 +30,7 @@ use super::health::{
     ListenHealth, PacketSeen, PacketTally, RejectSeen, UnmatchedCount, RECENT_CAP,
 };
 use super::mic_chain::{run_chain, Block, BlockQueue, QUEUE_CAPACITY};
-use super::{bind_retry_delay, should_log_event, ListenService, MIC_TARGET, NO_AUDIO_AFTER};
+use super::{bind_retry_delay, ListenService, MIC_TARGET, NO_AUDIO_AFTER};
 
 /// Big enough for any datagram (a conformant VBAN packet is ≤ 1464 bytes).
 const RECV_BUFFER_LEN: usize = 65_536;
@@ -85,7 +86,7 @@ impl Streak {
     /// Log "VBAN socket bound": every bind of a healthy run (a port freed after
     /// bind retries included), then on power-of-two counts of early ends.
     pub(super) fn log_bound(&self) -> bool {
-        should_log_event(u64::from(self.early_ends) + 1)
+        worth_a_line(u64::from(self.early_ends) + 1)
     }
 }
 
@@ -117,7 +118,7 @@ pub(super) async fn supervise(service: ListenService, bind: SocketAddr) {
             }
         };
         let delay = bind_retry_delay(streak.failures);
-        if should_log_event(u64::from(streak.failures)) {
+        if worth_a_line(streak.failures) {
             warn!(
                 target: MIC_TARGET,
                 %bind,
@@ -422,10 +423,10 @@ impl MicRouter {
 /// are the same).
 fn unmatched_lines(seen: UnmatchedCount) -> (bool, bool) {
     if seen.fresh {
-        (should_log_event(seen.names), seen.names == FIRST_EVICTION)
+        (worth_a_line(seen.names), seen.names == FIRST_EVICTION)
     } else {
         (
-            should_log_event(seen.packets) && should_log_event(seen.total),
+            worth_a_line(seen.packets) && worth_a_line(seen.total),
             false,
         )
     }
@@ -448,17 +449,11 @@ fn unmatched_lines(seen: UnmatchedCount) -> (bool, bool) {
 /// the summary, which marks the 17th counted sender once per session.
 fn reject_lines(seen: RejectSeen) -> (bool, bool) {
     if seen.senders < FIRST_EVICTION {
-        (should_log_event(seen.count), false)
+        (worth_a_line(seen.count), false)
     } else if seen.count == 1 {
-        (
-            should_log_event(seen.senders),
-            seen.senders == FIRST_EVICTION,
-        )
+        (worth_a_line(seen.senders), seen.senders == FIRST_EVICTION)
     } else {
-        (
-            should_log_event(seen.count) && should_log_event(seen.total),
-            false,
-        )
+        (worth_a_line(seen.count) && worth_a_line(seen.total), false)
     }
 }
 
@@ -548,7 +543,7 @@ impl MicInput {
 
     fn other_sender(&self, service: &ListenService, from: SocketAddr) {
         let packets = service.with_health(|health| health.record_other_sender(&self.config.id));
-        if should_log_event(packets) {
+        if worth_a_line(packets) {
             warn!(
                 target: MIC_TARGET,
                 mic = self.config.id.as_str(),
@@ -564,7 +559,7 @@ impl MicInput {
     /// health counters (`PacketTally`), never from a second set of counters.
     fn log_verdict(&self, verdict: SequenceVerdict, counter: u32, tally: PacketTally) {
         let mic = self.config.id.as_str();
-        if should_log_event(tally.events) {
+        if worth_a_line(tally.events) {
             match verdict {
                 SequenceVerdict::Gap { missing, .. } => warn!(
                     target: MIC_TARGET,
@@ -590,7 +585,7 @@ impl MicInput {
                 SequenceVerdict::InOrder => {}
             }
         }
-        if should_log_event(tally.dropped_blocks) {
+        if worth_a_line(tally.dropped_blocks) {
             warn!(
                 target: MIC_TARGET,
                 mic,

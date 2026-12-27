@@ -27,6 +27,7 @@ mod tap;
 #[cfg(test)]
 mod tests;
 
+use presenter_kit::worth_a_line;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -42,10 +43,11 @@ use self::inputs::DanteInputs;
 pub(crate) use self::link::DlinkBackend;
 use self::link::{DanteBackend, LinkPlan, RunningLink};
 use self::tap::tap;
-use super::{bind_retry_delay, should_log_event, ListenService, MIC_TARGET};
-use crate::config::{Env, Shared};
-use crate::jobs::ticker;
+use super::{bind_retry_delay, ListenService, MIC_TARGET};
+use crate::config::Shared;
 use crate::state::stream_assets::dir_next_to_db;
+use presenter_kit::ticker;
+use presenter_kit::Env;
 
 /// The app rate dlink converts every channel to: the chain's, so a Dante mic
 /// passes through its converter untouched.
@@ -282,7 +284,7 @@ async fn retry_later(
     error: String,
 ) -> bool {
     let delay = bind_retry_delay(failures);
-    if should_log_event(u64::from(failures)) {
+    if worth_a_line(failures) {
         warn!(
             target: MIC_TARGET,
             device = plan.device.as_str(),
