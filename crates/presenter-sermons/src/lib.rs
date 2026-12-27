@@ -105,8 +105,9 @@ impl Preparation {
     }
 
     /// A new character limit divides the slides of the sermons from today on
-    /// anew (#851 spec §7.4). A failure there is only logged: the preference is
-    /// stored.
+    /// anew (#851 spec §7.4), also when the page leaves meanwhile and its
+    /// request ends: the limit is stored by then. A sermon that fails is only
+    /// logged.
     ///
     /// # Errors
     /// The preferences could not be read or stored.
@@ -118,7 +119,9 @@ impl Preparation {
         };
         let (before, after) = self.scripture.change_preferences(draft, told).await?;
         if before.character_limit != after.character_limit {
-            self.sermons.divide_again_from(local_today()).await;
+            let sermons = self.sermons.clone();
+            let work = async move { sermons.divide_again_from(local_today()).await };
+            tokio::spawn(work).await?;
         }
         Ok(())
     }
