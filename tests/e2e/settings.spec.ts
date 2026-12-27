@@ -119,9 +119,7 @@ async function getFeatureFlags() {
   expect(response.ok).toBeTruthy();
   return (await response.json()) as {
     companionEnabled?: boolean;
-    companion_enabled?: boolean;
     companionPort?: number;
-    companion_port?: number;
   };
 }
 
@@ -463,11 +461,8 @@ test('companion settings reflect feature flags', async ({ page }) => {
   const portInput = page.locator(selectors.companionPort);
 
   const initialFeatures = await getFeatureFlags();
-  const initiallyEnabled = Boolean(
-    initialFeatures.companionEnabled ?? initialFeatures.companion_enabled
-  );
-  const initialPort =
-    initialFeatures.companionPort ?? initialFeatures.companion_port ?? 18175;
+  const initiallyEnabled = Boolean(initialFeatures.companionEnabled);
+  const initialPort = initialFeatures.companionPort ?? 18175;
 
   const randomPort = () => 20000 + Math.floor(Math.random() * 10000);
   let desiredPort = randomPort();

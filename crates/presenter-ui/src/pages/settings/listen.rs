@@ -97,13 +97,14 @@ fn row_key(mic: &MicConfig) -> MicKey {
 }
 
 impl CardItem for MicConfig {
+    type Id = String;
     type Form = MicForm;
     /// Health comes from the card's own `/listen/status` poll, not the list.
     type Status = ();
     type Key = MicKey;
 
-    fn id(&self) -> &str {
-        &self.id
+    fn id(&self) -> String {
+        self.id.clone()
     }
 
     fn key(&self) -> MicKey {

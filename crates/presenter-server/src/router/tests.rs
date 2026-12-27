@@ -1680,7 +1680,7 @@ async fn stage_state_rejects_invalid_uuids() {
                 .body(Body::from(
                     json!({
                         "presentationId": "not-a-uuid",
-                        "currentSlideId": SlideId::new(),
+                        "currentSlideId": presenter_core::SlideId::new(),
                     })
                     .to_string(),
                 ))

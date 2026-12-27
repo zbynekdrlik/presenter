@@ -2,14 +2,14 @@ use super::batch::drain;
 use super::bible_clear::TrackedOpacities;
 use super::bible_clear_cover::{cover_fade_deadline, CoverState};
 use super::clip_map::{count_clips, ClipMapping};
-use super::error_kind::{classify_error, ResolumeErrorKind};
-use super::mapping_refresh::{is_stale_id_error, MappingRefreshResult, Push, StaleIdError};
+use super::error_kind::classify_error;
+use super::mapping_refresh::{is_stale_id_error, Push, StaleIdError};
 use super::port_claims::PortClaims;
 use super::provisional_mapping::{follow_up_deadline, selected_deck_id, ProvisionalMapping};
 use super::types::{ClipTarget, ResolvedEndpoint, SlotState};
 use super::{
-    BibleUpdate, PortDriftEvent, ResolumeConnectionSnapshot, ResolumeConnectionState, StageUpdate,
-    TimerFrame,
+    BibleUpdate, MappingRefreshResult, PortDriftEvent, ResolumeConnectionSnapshot,
+    ResolumeConnectionState, ResolumeErrorKind, StageUpdate, TimerFrame,
 };
 use anyhow::{anyhow, Context};
 use chrono::Utc;

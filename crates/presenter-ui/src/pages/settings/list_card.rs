@@ -22,7 +22,8 @@ use std::hash::Hash;
 use leptos::prelude::*;
 
 use super::host_editor::{
-    focus_on_close, render_editor, EditTarget, EditorForm, EditorSpec, ListEditor, TriggerLock,
+    focus_on_close, render_editor, EditTarget, EditorForm, EditorSpec, ListEditor, RowId,
+    TriggerLock,
 };
 use super::list_sync::ResponseOrder;
 use super::{ToastHandle, STATUS_REFRESH_MS};
@@ -34,6 +35,7 @@ use crate::components::modal::confirm;
 // need to be `Send`.
 #[allow(async_fn_in_trait)]
 pub(super) trait CardItem: Clone + Send + Sync + 'static {
+    type Id: RowId;
     /// What the inline editor edits.
     type Form: EditorForm;
     /// The live status the row reads through a `Memo`.
@@ -42,7 +44,7 @@ pub(super) trait CardItem: Clone + Send + Sync + 'static {
     /// the live status, so a poll never rebuilds a row (or touches its editor).
     type Key: Eq + Hash + 'static;
 
-    fn id(&self) -> &str;
+    fn id(&self) -> Self::Id;
     fn key(&self) -> Self::Key;
     /// The row's title; it also names the item in the delete confirmation.
     fn label(&self) -> &str;
@@ -62,10 +64,10 @@ pub(super) trait CardItem: Clone + Send + Sync + 'static {
     async fn list() -> Result<Vec<Self>, ApiError>;
     /// Create (`id` is `None`) or update an item from a validated editor submission.
     async fn save(
-        id: Option<String>,
+        id: Option<Self::Id>,
         submission: <Self::Form as EditorForm>::Submission,
     ) -> Result<(), ApiError>;
-    async fn delete(id: String) -> Result<(), ApiError>;
+    async fn delete(id: Self::Id) -> Result<(), ApiError>;
 }
 
 /// A list card's copy, roles and form config. `editor.role` prefixes the shared
@@ -129,7 +131,7 @@ pub(super) struct ListCard<T: CardItem> {
     /// The last applied list. Written only by [`Self::fetch`]; cards read it through
     /// [`Self::items`].
     items: RwSignal<Vec<T>>,
-    editor: ListEditor<T::Form>,
+    editor: ListEditor<T::Form, T::Id>,
     order: ResponseOrder,
     toast: ToastHandle,
     text: &'static CardText<T::Form>,
@@ -189,12 +191,12 @@ impl<T: CardItem> ListCard<T> {
         self.editor.open_new();
     }
 
-    fn open_edit(self, id: &str) {
+    fn open_edit(self, id: &T::Id) {
         let values = self
             .items
-            .with_untracked(|list| list.iter().find(|item| item.id() == id).map(T::values));
+            .with_untracked(|list| list.iter().find(|item| item.id() == *id).map(T::values));
         if let Some(values) = values {
-            self.editor.open_item(id.to_string(), values);
+            self.editor.open_item(id.clone(), values);
         }
     }
 
@@ -228,7 +230,7 @@ impl<T: CardItem> ListCard<T> {
         });
     }
 
-    fn delete(self, id: String) {
+    fn delete(self, id: T::Id) {
         let name = self
             .items
             .with_untracked(|list| {
@@ -315,7 +317,7 @@ impl<T: CardItem> ListCard<T> {
         let editor = self.editor;
         let spec = self.text.editor;
         let items = self.items;
-        let id = item.id().to_string();
+        let id = item.id();
         let editing_this = {
             let id = id.clone();
             Memo::new(move |_| editor.is_open_on(&id))
@@ -337,7 +339,7 @@ impl<T: CardItem> ListCard<T> {
         let summary = move || self.render_summary(&item, status, timestamps, row);
 
         view! {
-            <li class="settings__list-item" data-id=id data-enabled=enabled
+            <li class="settings__list-item" data-id=id.to_string() data-enabled=enabled
                 data-editing=move || editing_this.get().to_string()>
                 {move || if editing_this.get() {
                     render_editor(spec, editor, false, save)
@@ -365,7 +367,7 @@ impl<T: CardItem> ListCard<T> {
         let text = self.text;
         let spec = text.editor;
         let role = spec.role;
-        let id = item.id().to_string();
+        let id = item.id();
         let edit_ref = NodeRef::<leptos::html::Button>::new();
         focus_on_close(editor, edit_ref, EditTarget::Item(id.clone()));
         let lock = {
@@ -399,13 +401,13 @@ impl<T: CardItem> ListCard<T> {
                 <div class="settings__list-actions">
                     {parts.actions}
                     <button type="button" class="ui-button"
-                        node_ref=edit_ref data-role=format!("{role}-edit") data-id=id_edit.clone()
+                        node_ref=edit_ref data-role=format!("{role}-edit") data-id=id_edit.to_string()
                         data-lock=move || lock.get().map(TriggerLock::data_lock)
                         title=move || lock.get().and_then(|lock| lock.title(&spec))
                         prop:disabled=move || lock.get().is_some()
                         on:click=move |_| self.open_edit(&id_edit)>{text.edit_text}</button>
                     <button type="button" class="ui-button ui-button--danger"
-                        data-role=format!("{role}-delete") data-id=id_delete.clone()
+                        data-role=format!("{role}-delete") data-id=id_delete.to_string()
                         on:click=move |_| self.delete(id_delete.clone())>{text.delete_text}</button>
                 </div>
             </div>

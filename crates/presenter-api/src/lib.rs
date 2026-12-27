@@ -7,10 +7,12 @@
 //! (`presenter-server/src/recordings/answers/`) show the change.
 
 pub mod bible;
+pub mod devices;
 mod endpoint;
 pub mod interpreter;
 pub mod library;
 pub mod listening;
+pub mod pages;
 pub mod stage;
 pub mod stream;
 pub mod study;

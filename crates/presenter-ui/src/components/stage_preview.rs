@@ -1,8 +1,13 @@
 use crate::api::call::call;
+use crate::api::ApiError;
 use crate::state::{save_baseline_to_storage, AppContext};
 use leptos::prelude::*;
 use presenter_api::bible::wall::{ClearWall, TapAsk};
+use presenter_api::devices::ableton::{
+    Follow, FollowSong, ReadAbleSet, ReadSongPlayed, SetAbleSet,
+};
 use presenter_api::stage::ClearStage;
+use presenter_core::{AbleSetSettingsDraft, AbleSetStatusSnapshot};
 
 /// Where a copy of the stage preview is mounted (#875 H2). Exactly one copy is
 /// mounted at a time: on a phone the header row (`Phone`); on a desktop the
@@ -53,6 +58,25 @@ pub fn shows_ableset(place: PreviewPlace, view: &str) -> bool {
 /// The verse on the wall (#700): the Biblia tab only.
 pub fn shows_verse(place: PreviewPlace, view: &str) -> bool {
     place == PreviewPlace::Bible || (place == PreviewPlace::Phone && view == "bible")
+}
+
+/// Everything else of Ableton's settings stays as it is.
+async fn switch_ableton(enabled: bool) -> Result<AbleSetStatusSnapshot, ApiError> {
+    let now = call(ReadAbleSet, (), ()).await?;
+    let ask = AbleSetSettingsDraft {
+        enabled,
+        host: now.host,
+        osc_port: now.osc_port,
+        http_port: now.http_port,
+        library_name: now.library_name,
+        song_prefix_length: now.song_prefix_length,
+    };
+    call(SetAbleSet, (), ask).await?;
+    call(ReadSongPlayed, (), ()).await
+}
+
+fn say_ableton_refused(ctx: AppContext, err: &ApiError) {
+    ctx.show_toast(&format!("Ovládanie z Abletonu sa nepreplo: {err}"), "error");
 }
 
 /// Stage preview panel: the counter of stage displays and the broom on every
@@ -121,45 +145,38 @@ pub fn StagePreview(place: PreviewPlace) -> impl IntoView {
     };
 
     let on_ableset_enable = move |_| {
-        let status = ctx.ableset_status.get_untracked();
-        let currently_enabled = status.map(|s| s.enabled).unwrap_or(false);
-        let ableset_status = ctx.ableset_status;
+        let on = ctx
+            .ableset_status
+            .with_untracked(|s| s.as_ref().is_some_and(|s| s.enabled));
         leptos::task::spawn_local(async move {
-            if let Ok(settings) = crate::api::settings::get_ableset_settings().await {
-                let draft = presenter_core::AbleSetSettingsDraft {
-                    enabled: !currently_enabled,
-                    host: settings.host,
-                    osc_port: settings.osc_port,
-                    http_port: settings.http_port,
-                    library_name: settings.library_name,
-                    song_prefix_length: settings.song_prefix_length,
-                };
-                let _ = crate::api::settings::update_ableset_settings(&draft).await;
-                if let Ok(s) = crate::api::settings::get_ableset_status().await {
-                    ableset_status.set(Some(s));
-                }
+            match switch_ableton(!on).await {
+                Ok(status) => ctx.ableset_status.set(Some(status)),
+                Err(err) => say_ableton_refused(ctx, &err),
             }
         });
     };
 
     let on_ableset_follow = {
         move |_| {
-            let status = ctx.ableset_status.get_untracked();
-            let currently_following = status.map(|s| s.follow_enabled).unwrap_or(false);
+            let followed = ctx
+                .ableset_status
+                .with_untracked(|s| s.as_ref().is_some_and(|s| s.follow_enabled));
             leptos::task::spawn_local(async move {
-                if let Ok(s) = crate::api::settings::set_ableset_follow(!currently_following).await
-                {
-                    let now_following = s.follow_enabled;
-                    ctx.ableset_status.set(Some(s));
-                    // Turning Follow ON syncs to the stage at once, in any mode (an
-                    // explicit operator action; stage events alone never switch
-                    // songs in Edit mode, #853).
-                    if now_following {
-                        if let Some(snapshot) = ctx.follow_stage.get_value() {
-                            crate::components::stage_follow::sync_to_stage(ctx, &snapshot, true);
-                            if snapshot.presentation_id.is_some() {
-                                super::phone_column::show_slides(ctx.phone_shell);
-                            }
+                let ask = Follow { enabled: !followed };
+                let status = match call(FollowSong, (), ask).await {
+                    Ok(status) => status,
+                    Err(err) => return say_ableton_refused(ctx, &err),
+                };
+                let now_following = status.follow_enabled;
+                ctx.ableset_status.set(Some(status));
+                // Turning Follow ON syncs to the stage at once, in any mode (an
+                // explicit operator action; stage events alone never switch
+                // songs in Edit mode, #853).
+                if now_following {
+                    if let Some(snapshot) = ctx.follow_stage.get_value() {
+                        crate::components::stage_follow::sync_to_stage(ctx, &snapshot, true);
+                        if snapshot.presentation_id.is_some() {
+                            super::phone_column::show_slides(ctx.phone_shell);
                         }
                     }
                 }

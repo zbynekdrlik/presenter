@@ -8,16 +8,24 @@
 //! Stage app. Rows are keyed on identity plus the fields they show or edit ([`row_key`]),
 //! never on the live launch status.
 
+use chrono::{DateTime, Utc};
 use leptos::prelude::*;
+use presenter_api::devices::displays::{
+    AddDisplay, AndroidStageDisplayStatusSnapshot, DeleteDisplay, Display, DisplayDraft,
+    EditDisplay, LaunchDisplay, ListDisplays,
+};
+use presenter_core::AndroidStageDisplayId;
 
 use super::connection_form::{
     ConnectionForm, ConnectionSpec, DraftValues, Submission, SAVING_TITLE, UNSAVED_TITLE,
 };
 use super::host_editor::EditorSpec;
 use super::list_card::{CardItem, CardText, ListCard, RowParts};
-use super::row_status::{android_announced, android_attempts, android_state, updated_created};
+use super::row_status::{
+    android_announced, android_attempts, android_state, state_label, updated_created,
+};
 use super::ToastHandle;
-use crate::api::settings::{self, AndroidDisplayDraft, AndroidDisplayDto, AndroidStatusDto};
+use crate::api::call::call;
 use crate::api::ApiError;
 
 static TEXT: CardText<ConnectionForm> = CardText {
@@ -58,38 +66,35 @@ static TEXT: CardText<ConnectionForm> = CardText {
 
 /// A row's `<For>` key: its id plus every field the row shows or edits — never the
 /// live launch status, so a poll never rebuilds a row.
-fn row_key(d: &AndroidDisplayDto) -> RowKey {
+fn row_key(d: &Display) -> RowKey {
     (
-        d.id.clone(),
+        d.id,
         d.label.clone(),
         d.host.clone(),
         d.port,
         d.is_enabled,
-        (
-            d.device_bound,
-            d.announced_host.clone(),
-            d.announced_at.clone(),
-        ),
+        (d.device_bound, d.announced_host.clone(), d.announced_at),
     )
 }
 
 /// Identity, the edited fields and (#1062) the announcement the row shows.
 type RowKey = (
-    String,
+    AndroidStageDisplayId,
     String,
     String,
     u16,
     bool,
-    (bool, Option<String>, Option<String>),
+    (bool, Option<String>, Option<DateTime<Utc>>),
 );
 
-impl CardItem for AndroidDisplayDto {
+impl CardItem for Display {
+    type Id = AndroidStageDisplayId;
     type Form = ConnectionForm;
-    type Status = AndroidStatusDto;
+    type Status = AndroidStageDisplayStatusSnapshot;
     type Key = RowKey;
 
-    fn id(&self) -> &str {
-        &self.id
+    fn id(&self) -> AndroidStageDisplayId {
+        self.id
     }
 
     fn key(&self) -> Self::Key {
@@ -117,45 +122,47 @@ impl CardItem for AndroidDisplayDto {
         self.is_enabled
     }
 
-    fn status(&self) -> Option<AndroidStatusDto> {
-        self.status.clone()
+    fn status(&self) -> Option<AndroidStageDisplayStatusSnapshot> {
+        Some(self.status.clone())
     }
 
     fn timestamps(&self) -> Option<String> {
-        Some(updated_created(&self.updated_at, &self.created_at))
+        Some(updated_created(self.updated_at, self.created_at))
     }
 
     async fn list() -> Result<Vec<Self>, ApiError> {
-        settings::list_android_displays().await
+        call(ListDisplays, (), ()).await
     }
 
-    async fn save(id: Option<String>, submission: Submission) -> Result<(), ApiError> {
-        let draft = AndroidDisplayDraft {
+    async fn save(
+        id: Option<AndroidStageDisplayId>,
+        submission: Submission,
+    ) -> Result<(), ApiError> {
+        let draft = DisplayDraft {
             label: submission.fields.label,
             host: submission.fields.host,
             port: submission.fields.port,
+            launch_component: None,
             is_enabled: submission.enabled,
         };
         match id {
-            Some(id) => settings::update_android_display(&id, &draft)
-                .await
-                .map(drop),
-            None => settings::create_android_display(&draft).await.map(drop),
+            Some(id) => call(EditDisplay, id, draft).await.map(drop),
+            None => call(AddDisplay, (), draft).await.map(drop),
         }
     }
 
-    async fn delete(id: String) -> Result<(), ApiError> {
-        settings::delete_android_display(&id).await
+    async fn delete(id: AndroidStageDisplayId) -> Result<(), ApiError> {
+        call(DeleteDisplay, id, ()).await
     }
 }
 
 #[component]
 pub fn AndroidCard(toast: ToastHandle) -> impl IntoView {
-    let card = ListCard::<AndroidDisplayDto>::new(toast, &TEXT);
+    let card = ListCard::<Display>::new(toast, &TEXT);
 
-    let test_display = move |id: String| {
+    let test_display = move |id: AndroidStageDisplayId| {
         leptos::task::spawn_local(async move {
-            match settings::launch_android_display(&id).await {
+            match call(LaunchDisplay, id, ()).await {
                 Ok(()) => {
                     toast.show("Spustenie je zaradené — obnovujem stav…", "success");
                     gloo_timers::future::TimeoutFuture::new(600).await;
@@ -168,12 +175,11 @@ pub fn AndroidCard(toast: ToastHandle) -> impl IntoView {
 
     // The Android parts of a row: launch status badge, the
     // attempts line, the error, and Test before the shared Edit / Delete.
-    let row = move |d: &AndroidDisplayDto, status: Memo<Option<AndroidStatusDto>>| {
-        let is_enabled = d.is_enabled;
-        let badge = move || status.with(|s| android_state(s.as_ref(), is_enabled));
-        let status_class = move || format!("settings__status settings__status--{}", badge().0);
-        let status_state = move || badge().0;
-        let status_label = move || badge().1;
+    let row = move |d: &Display, status: Memo<Option<AndroidStageDisplayStatusSnapshot>>| {
+        let (id, is_enabled) = (d.id, d.is_enabled);
+        let state = move || status.with(|s| android_state(s.as_ref(), is_enabled).as_str());
+        let status_class = move || format!("settings__status settings__status--{}", state());
+        let status_label = move || state_label(state());
         let attempts = move || status.with(|s| android_attempts(s.as_ref()));
         let warning = move || {
             status
@@ -185,15 +191,11 @@ pub fn AndroidCard(toast: ToastHandle) -> impl IntoView {
                     }
                 })
         };
-        let id_test = d.id.clone();
-        let announced = android_announced(
-            d.device_bound,
-            d.announced_host.as_deref(),
-            d.announced_at.as_deref(),
-        );
+        let announced =
+            android_announced(d.device_bound, d.announced_host.as_deref(), d.announced_at);
         RowParts {
             line: view! {
-                <span class=status_class data-role="android-status" data-state=status_state>
+                <span class=status_class data-role="android-status" data-state=state>
                     {status_label}
                 </span>
             }
@@ -210,8 +212,8 @@ pub fn AndroidCard(toast: ToastHandle) -> impl IntoView {
             warning: warning.into_any(),
             actions: view! {
                 <button type="button" class="ui-button"
-                    data-role="android-test" data-id=id_test.clone()
-                    on:click=move |_| test_display(id_test.clone())>"Otestovať"</button>
+                    data-role="android-test" data-id=id.to_string()
+                    on:click=move |_| test_display(id)>"Otestovať"</button>
             }
             .into_any(),
         }
@@ -240,23 +242,25 @@ pub fn AndroidCard(toast: ToastHandle) -> impl IntoView {
 #[cfg(test)]
 mod tests {
     use super::row_key;
-    use crate::api::settings::{AndroidDisplayDto, AndroidStatusDto};
+    use presenter_api::devices::displays::{
+        AndroidStageDisplayState, AndroidStageDisplayStatusSnapshot, Display,
+    };
+    use presenter_core::{AndroidStageDisplayId, DEFAULT_LAUNCH_PACKAGE};
 
-    fn display(state: &str, updated_at: &str) -> AndroidDisplayDto {
-        AndroidDisplayDto {
-            id: "d1".into(),
+    fn display(state: AndroidStageDisplayState, updated_at: &str) -> Display {
+        Display {
+            id: AndroidStageDisplayId::from_uuid(uuid::Uuid::nil()),
             label: "Stage Left".into(),
             host: "sd1l.lan".into(),
             port: 5555,
+            launch_component: DEFAULT_LAUNCH_PACKAGE.into(),
             is_enabled: true,
-            created_at: "c".into(),
-            updated_at: updated_at.into(),
-            status: Some(AndroidStatusDto {
-                state: state.into(),
-                last_attempt: None,
-                last_success: None,
-                last_error: None,
-            }),
+            created_at: "2026-12-24T18:00:00Z".parse().unwrap(),
+            updated_at: updated_at.parse().unwrap(),
+            status: AndroidStageDisplayStatusSnapshot {
+                state,
+                ..AndroidStageDisplayStatusSnapshot::disabled()
+            },
             device_bound: false,
             announced_host: None,
             announced_at: None,
@@ -266,37 +270,43 @@ mod tests {
     #[test]
     fn a_launch_status_change_keeps_the_row() {
         assert_eq!(
-            row_key(&display("connecting", "t1")),
-            row_key(&display("running", "t2"))
+            row_key(&display(
+                AndroidStageDisplayState::Connecting,
+                "2026-12-27T07:00:00Z"
+            )),
+            row_key(&display(
+                AndroidStageDisplayState::Running,
+                "2026-12-27T08:00:00Z"
+            ))
         );
     }
 
     #[test]
     fn every_shown_or_edited_field_re_keys_the_row() {
-        let base = display("running", "t1");
+        let base = display(AndroidStageDisplayState::Running, "2026-12-27T07:00:00Z");
         let changed = [
-            AndroidDisplayDto {
+            Display {
                 label: "Stage Right".into(),
                 ..base.clone()
             },
-            AndroidDisplayDto {
+            Display {
                 host: "sd1r.lan".into(),
                 ..base.clone()
             },
-            AndroidDisplayDto {
+            Display {
                 port: 5556,
                 ..base.clone()
             },
-            AndroidDisplayDto {
+            Display {
                 is_enabled: false,
                 ..base.clone()
             },
-            AndroidDisplayDto {
+            Display {
                 device_bound: true,
                 ..base.clone()
             },
-            AndroidDisplayDto {
-                announced_host: Some("10.77.8.101".into()),
+            Display {
+                announced_host: Some("tv.example".into()),
                 ..base.clone()
             },
         ];

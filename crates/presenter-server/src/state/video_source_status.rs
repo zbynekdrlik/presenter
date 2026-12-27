@@ -16,49 +16,7 @@
 //! part that is easy to get subtly wrong, and the part that lies to the operator when
 //! it is wrong) is pinned by unit tests with no hardware and no AppState.
 
-/// What we can honestly say about one mapped NDI source right now.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum VideoSourceState {
-    /// This server has no NDI SDK, so it cannot see the network at all. We say so —
-    /// we never claim a source is missing from a network we cannot look at.
-    Unknown,
-    /// The mapped name is NOT on the network. THE PP CASE: the sending machine is
-    /// off, or its NDI output is off, or the name was renamed.
-    NotFound,
-    /// On the network, but the operator has not activated it.
-    Ready,
-    /// Activated, pipeline still coming up.
-    Connecting,
-    /// On the network AND activated — but no frames are arriving. The broadcaster is
-    /// silent (#448), or the pipeline stopped/errored.
-    NotBroadcasting,
-    /// On the network at an address the finder reports, activated, and silent for a
-    /// whole reconnect cycle (#925): this server most likely cannot connect to that
-    /// address (SNV: the sender's Dante address). The Settings row names the address.
-    Unreachable,
-    /// Activated, but no stage screen watches it, so its receiver is parked and
-    /// no video is pulled (#979). The first screen that opens it starts it again.
-    Parked,
-    /// Activated and streaming. Video is flowing.
-    Live,
-}
-
-impl VideoSourceState {
-    /// The wire value. Kebab-case, because the UI builds its CSS modifier straight
-    /// from it (`settings__status--not-found`).
-    pub(crate) fn as_str(self) -> &'static str {
-        match self {
-            Self::Unknown => "unknown",
-            Self::NotFound => "not-found",
-            Self::Ready => "ready",
-            Self::Connecting => "connecting",
-            Self::NotBroadcasting => "not-broadcasting",
-            Self::Unreachable => "unreachable",
-            Self::Parked => "parked",
-            Self::Live => "live",
-        }
-    }
-}
+use presenter_api::devices::cameras::{CameraStatus, VideoSourceState};
 
 /// What this server can see of the NDI network right now.
 #[derive(Debug, Clone, Copy)]
@@ -170,15 +128,17 @@ pub(crate) fn status_entry(
     let state = classify(row.is_active, &row.ndi_name, discovery, fact);
     let state = with_silence(state, fact, unreachable.is_some());
     super::integrations::VideoSourceStatusEntry {
-        id: row.id.to_string(),
-        ndi_name: row.ndi_name,
-        is_active: row.is_active,
-        state,
-        detail: pipeline.flatten().and_then(|(_, err)| err),
-        // Named only while the row says so — never next to a working state.
-        unreachable_address: unreachable
-            .filter(|_| state == VideoSourceState::Unreachable)
-            .map(str::to_string),
+        camera: CameraStatus {
+            id: row.id,
+            ndi_name: row.ndi_name,
+            is_active: row.is_active,
+            state,
+            detail: pipeline.flatten().and_then(|(_, err)| err),
+            // Named only while the row says so — never next to a working state.
+            unreachable_address: unreachable
+                .filter(|_| state == VideoSourceState::Unreachable)
+                .map(str::to_string),
+        },
         streak: streak.clone(),
     }
 }

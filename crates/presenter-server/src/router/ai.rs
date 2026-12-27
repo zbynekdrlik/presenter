@@ -1,11 +1,11 @@
-use super::integrations::extract_actor;
+use super::client::ClientIp;
 use super::AppError;
 use crate::ai::agent::ProgressEvent;
 use crate::ai::conversations::ConversationId;
 use crate::ai::{AiAgentError, AiSettings, ToolAction, AI_SETTINGS_KEY};
 use crate::state::AppState;
 use axum::extract::{Query, State};
-use axum::http::{HeaderMap, StatusCode};
+use axum::http::StatusCode;
 use axum::response::sse::{Event, Sse};
 use axum::response::IntoResponse;
 use axum::Json;
@@ -357,7 +357,7 @@ fn redact_settings_for_audit(settings: &AiSettings) -> serde_json::Value {
 #[instrument(skip_all)]
 pub(super) async fn update_settings(
     State(state): State<AppState>,
-    headers: HeaderMap,
+    ClientIp(actor): ClientIp,
     Json(payload): Json<UpdateSettingsRequest>,
 ) -> Result<StatusCode, AppError> {
     let mut settings = get_settings_internal(&state).await?;
@@ -397,7 +397,6 @@ pub(super) async fn update_settings(
     // setting write itself already succeeded by this point, and returning
     // a 500 to the caller here would misleadingly suggest their change was
     // rejected when it was not.
-    let actor = extract_actor(&headers);
     let after_json = redact_settings_for_audit(&settings);
     if let Err(err) = state
         .repository()

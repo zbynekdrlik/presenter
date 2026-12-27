@@ -18,23 +18,31 @@ ROUTER = "crates/presenter-server/src/router"
 PAGES = "crates/presenter-ui/src/api"
 WIRE = re.compile(r"derive\([^)]*\b(?:Serialize|Deserialize)\b")
 
-# Not a request of a page: the address of a sound file the player loads itself.
-STAYS = {f"{ROUTER}/bible/study_audio.rs"}
+# No page asks for these, so there is no twin on the other side.
+STAYS = {
+    f"{ROUTER}/{name}.rs"
+    for name in (
+        "bible/study_audio",  # the address of a sound file the player loads itself
+        "integrations/audit",  # read by a person who looks for a cause
+        "integrations/resolume_push_audit",
+        "rig_status",  # read by the map of the rig (dcontroller)
+        "rig_status/links",
+        "rig_status/walls",
+        "ui_usage",  # the summary; what the pages send is in the contract
+    )
+}
 
 WAITING = {
     *(
         f"{ROUTER}/{name}.rs"
         for name in """
-        ai ai_spend features integrations/ableset integrations/android_stage
-        integrations/audit integrations/ndi integrations/ndi_whep integrations/osc
-        integrations/resolume integrations/resolume_push_audit integrations/video_source
-        listen_guest network_mode rig_status rig_status/links rig_status/walls ui_usage
+        ai ai_spend integrations/ndi integrations/ndi_whep listen_guest
         """.split()
     ),
     *(
         f"{PAGES}/{name}.rs"
         for name in """
-        ai mod ndi network settings
+        ai mod
         """.split()
     ),
 }

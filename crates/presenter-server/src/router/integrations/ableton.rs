@@ -1,53 +1,91 @@
-use axum::{extract::State, http::HeaderMap, Json};
-use serde::Deserialize;
+//! Ableton: the notes that switch the slides and the song AbleSet plays.
+
+use axum::extract::State;
+use axum::Router;
+use presenter_api::devices::ableton::{
+    FollowSong, OscStatusSnapshot, ReadAbleSet, ReadLastNote, ReadNotes, ReadSongPlayed,
+    SetAbleSet, SetNotes,
+};
+use presenter_core::{
+    AbleSetSettings, AbleSetSettingsValidationError, AbleSetStatusSnapshot, OscSettings,
+    OscSettingsValidationError,
+};
+use presenter_persistence::SettingsAuditSource;
 use tracing::instrument;
 
-use super::super::AppError;
-use super::extract_actor;
+use crate::router::client::ClientIp;
+use crate::router::contract::{Call, Serve};
+use crate::router::AppError;
 use crate::state::AppState;
-use presenter_core::{AbleSetSettings, AbleSetSettingsDraft};
-use presenter_persistence::SettingsAuditSource;
 
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct AbleSetFollowPayload {
-    pub(super) enabled: bool,
+pub(super) fn routes() -> Router<AppState> {
+    Router::new()
+        .serve(ReadNotes, notes)
+        .serve(SetNotes, set_notes)
+        .serve(ReadLastNote, last_note)
+        .serve(ReadAbleSet, ableset)
+        .serve(SetAbleSet, set_ableset)
+        .serve(ReadSongPlayed, song_played)
+        .serve(FollowSong, follow_song)
 }
 
 #[instrument(skip_all)]
-pub(crate) async fn get_ableset_settings(
-    State(state): State<AppState>,
-) -> Result<Json<AbleSetSettings>, AppError> {
-    let settings = state.ableset_settings().await?;
-    Ok(Json(settings))
+async fn notes(State(state): State<AppState>, _: Call<ReadNotes>) -> Result<OscSettings, AppError> {
+    Ok(state.osc_settings().await?)
 }
 
 #[instrument(skip_all)]
-pub(crate) async fn update_ableset_settings(
+async fn set_notes(
     State(state): State<AppState>,
-    headers: HeaderMap,
-    Json(payload): Json<AbleSetSettingsDraft>,
-) -> Result<Json<AbleSetSettings>, AppError> {
-    let actor = extract_actor(&headers);
-    let settings = state
-        .update_ableset_settings(payload, SettingsAuditSource::HttpSetter, &actor)
+    ClientIp(actor): ClientIp,
+    Call { ask, .. }: Call<SetNotes>,
+) -> Result<OscSettings, AppError> {
+    state
+        .update_osc_settings(ask, SettingsAuditSource::HttpSetter, &actor)
         .await
-        .map_err(|err| AppError::bad_request_message(err.to_string()))?;
-    Ok(Json(settings))
+        .map_err(AppError::by_rule::<OscSettingsValidationError>)
 }
 
 #[instrument(skip_all)]
-pub(crate) async fn get_ableset_status(
+async fn last_note(
     State(state): State<AppState>,
-) -> Result<Json<crate::ableset::AbleSetStatusSnapshot>, AppError> {
-    Ok(Json(state.ableset_status_snapshot().await))
+    _: Call<ReadLastNote>,
+) -> Result<OscStatusSnapshot, AppError> {
+    Ok(state.osc_status_snapshot().await)
 }
 
 #[instrument(skip_all)]
-pub(crate) async fn set_ableset_follow(
+async fn ableset(
     State(state): State<AppState>,
-    Json(payload): Json<AbleSetFollowPayload>,
-) -> Result<Json<crate::ableset::AbleSetStatusSnapshot>, AppError> {
-    let snapshot = state.set_ableset_follow(payload.enabled).await;
-    Ok(Json(snapshot))
+    _: Call<ReadAbleSet>,
+) -> Result<AbleSetSettings, AppError> {
+    Ok(state.ableset_settings().await?)
+}
+
+#[instrument(skip_all)]
+async fn set_ableset(
+    State(state): State<AppState>,
+    ClientIp(actor): ClientIp,
+    Call { ask, .. }: Call<SetAbleSet>,
+) -> Result<AbleSetSettings, AppError> {
+    state
+        .update_ableset_settings(ask, SettingsAuditSource::HttpSetter, &actor)
+        .await
+        .map_err(AppError::by_rule::<AbleSetSettingsValidationError>)
+}
+
+#[instrument(skip_all)]
+async fn song_played(
+    State(state): State<AppState>,
+    _: Call<ReadSongPlayed>,
+) -> Result<AbleSetStatusSnapshot, AppError> {
+    Ok(state.ableset_status_snapshot().await)
+}
+
+#[instrument(skip_all)]
+async fn follow_song(
+    State(state): State<AppState>,
+    Call { ask, .. }: Call<FollowSong>,
+) -> Result<AbleSetStatusSnapshot, AppError> {
+    Ok(state.set_ableset_follow(ask.enabled).await)
 }

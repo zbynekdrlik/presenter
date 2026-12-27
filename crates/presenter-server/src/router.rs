@@ -37,12 +37,14 @@ use axum::{
     extract::{ws::WebSocketUpgrade, ConnectInfo, Query, State},
     http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
-    routing::{get, post, put},
+    routing::{get, post},
     Extension, Json, Router,
 };
+use contract::Serve;
+use presenter_api::devices::buttons::{ReadButtons, SetButtons};
+use presenter_api::pages::ReadNetwork;
 use std::net::SocketAddr;
 use tracing::instrument;
-// Feature modules host their own request/DTO types
 
 pub fn build_router(state: AppState) -> Router {
     let router = Router::new()
@@ -84,89 +86,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/overlays/timer", get(ui_routes::timer_overlay_redirect))
         .route("/stage", get(stage_shell::stage_shell))
         .route("/api/status", get(rig_status::rig_status))
-        .route(
-            "/integrations/resolume/hosts",
-            get(integrations::resolume::list_resolume_hosts)
-                .post(integrations::resolume::create_resolume_host),
-        )
-        .route(
-            "/integrations/resolume/hosts/{id}",
-            put(integrations::resolume::update_resolume_host)
-                .delete(integrations::resolume::delete_resolume_host),
-        )
-        .route(
-            "/integrations/resolume/hosts/{id}/test",
-            post(integrations::resolume::test_resolume_host),
-        )
-        .route(
-            "/integrations/resolume/hosts/{id}/refresh-mapping",
-            post(integrations::resolume::refresh_resolume_mapping),
-        )
-        .route(
-            "/integrations/resolume/status",
-            get(integrations::resolume::resolume_connection_status),
-        )
-        .route(
-            "/integrations/android-stage/displays",
-            get(integrations::android_stage::list_android_stage_displays)
-                .post(integrations::android_stage::create_android_stage_display),
-        )
-        .route(
-            "/integrations/android-stage/displays/{id}",
-            put(integrations::android_stage::update_android_stage_display)
-                .delete(integrations::android_stage::delete_android_stage_display),
-        )
-        .route(
-            "/integrations/android-stage/displays/{id}/launch-now",
-            post(integrations::android_stage::launch_now_android_stage_display),
-        )
-        .route(
-            "/integrations/osc/settings",
-            get(integrations::osc::get_osc_settings).put(integrations::osc::update_osc_settings),
-        )
-        .route(
-            "/integrations/osc/status",
-            get(integrations::osc::get_osc_status),
-        )
-        .route(
-            "/integrations/ableset/settings",
-            get(integrations::ableset::get_ableset_settings)
-                .put(integrations::ableset::update_ableset_settings),
-        )
-        .route(
-            "/integrations/ableset/status",
-            get(integrations::ableset::get_ableset_status),
-        )
-        .route(
-            "/integrations/ableset/follow",
-            post(integrations::ableset::set_ableset_follow),
-        )
-        .route(
-            "/integrations/video-sources",
-            get(integrations::video_source::list_video_sources)
-                .post(integrations::video_source::create_video_source),
-        )
-        .route(
-            "/integrations/video-sources/deactivate",
-            post(integrations::video_source::deactivate_video_sources),
-        )
-        // #546: static segment, so it must not be swallowed by `/{id}` below — axum's
-        // matchit gives static segments priority, and
-        // `video_source_status_route_is_not_shadowed_by_the_id_route` in state/tests.rs
-        // pins that by driving the real router.
-        .route(
-            "/integrations/video-sources/status",
-            get(integrations::video_source::video_source_status),
-        )
-        .route(
-            "/integrations/video-sources/{id}",
-            put(integrations::video_source::update_video_source)
-                .delete(integrations::video_source::delete_video_source),
-        )
-        .route(
-            "/integrations/video-sources/{id}/activate",
-            post(integrations::video_source::activate_video_source),
-        )
+        .merge(integrations::devices())
         .route(
             "/integrations/audit",
             get(integrations::audit::list_settings_audit),
@@ -224,10 +144,8 @@ pub fn build_router(state: AppState) -> Router {
         )
         .route("/integrations/sync/status", get(sync::get_sync_status))
         .route("/live/ws", get(live_websocket))
-        .route(
-            "/settings/features",
-            get(features::get_feature_settings).post(features::update_feature_settings),
-        )
+        .serve(ReadButtons, features::buttons)
+        .serve(SetButtons, features::set_buttons)
         .route("/ai/chat", post(ai::chat))
         .route(
             "/ai/settings",
@@ -237,7 +155,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/ai/clear", post(ai::clear_conversation))
         .route("/ai/status", get(ai::check_status))
         .route("/ai/spend", get(ai_spend::read_spend))
-        .route("/api/network-mode", get(network_mode::get_network_mode))
+        .serve(ReadNetwork, network_mode::network)
         // Everything the study page asks for (#1114: also served alone, at its own address).
         .merge(study_site::study_routes())
         .merge(listen_guest::routes())

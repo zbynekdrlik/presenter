@@ -5,12 +5,13 @@
 //! flags), operator Preferences (line-limit pref persisted in localStorage,
 //! #272), Resolume hosts, Android stage launchers, Ableton/OSC, and NDI video
 //! sources, plus (#852 C1b) the listening microphones ("Počúvanie") — using
-//! Leptos signals + `on:*` handlers + the `api::settings` / `api::ndi` client
-//! fns. A 5s interval polls live status (matching the old
+//! Leptos signals + `on:*` handlers + the contract's requests
+//! (`presenter_api::devices`). A 5s interval polls live status (matching the old
 //! `STATUS_REFRESH_MS`), and a toast (the original `settings__toast` element)
 //! gives feedback. The server `/integrations/*` + `/settings/features`
 //! contracts are unchanged.
 
+use chrono::{DateTime, Local, Utc};
 use leptos::prelude::*;
 
 use crate::components::version_label::VersionLabel;
@@ -65,23 +66,10 @@ pub(super) fn parse_port_in_range(raw: &str) -> Option<u16> {
     }
 }
 
-/// Format an RFC3339 timestamp string as `dd.mm.yyyy HH:MM:SS` in local time,
-/// matching the old `Intl.DateTimeFormat('sk-SK', …)` output. Returns the raw
-/// string unchanged when it cannot be parsed. Thin wrapper over the shared
-/// `utils::timestamp::format_local_timestamp` (#622 post-merge review
-/// finding 10 — this used to duplicate the AI login banner's `format_expiry`
-/// parse/format/fallback body wholesale, differing only in the strftime
-/// pattern; the banner was removed in #762).
-pub(super) fn format_timestamp(value: &str) -> String {
-    crate::utils::timestamp::format_local_timestamp(value, "%d.%m.%Y %H:%M:%S")
-}
-
-pub(super) fn capitalize(s: &str) -> String {
-    let mut chars = s.chars();
-    match chars.next() {
-        Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
-        None => String::new(),
-    }
+/// A time as the operator's clock shows it, to the second.
+pub(super) fn format_timestamp(at: DateTime<Utc>) -> String {
+    let at = at.with_timezone(&Local);
+    at.format("%d.%m.%Y %H:%M:%S").to_string()
 }
 
 /// Shared toast handle threaded into every card. `RwSignal` is `Copy + Send +

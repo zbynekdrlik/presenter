@@ -1,9 +1,6 @@
 pub mod ai;
 pub mod call;
 pub mod limited;
-pub mod ndi;
-pub mod network;
-pub mod settings;
 pub mod study;
 
 use gloo_net::http::{Request, Response};

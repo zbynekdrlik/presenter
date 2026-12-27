@@ -1,31 +1,26 @@
-pub(super) mod ableset;
-pub(super) mod android_stage;
+mod ableton;
+mod android_stage;
 pub(super) mod audit;
 pub(super) mod ndi;
 pub(super) mod ndi_whep;
-pub(super) mod osc;
-pub(super) mod resolume;
+mod resolume;
 pub(super) mod resolume_push_audit;
-pub(super) mod video_source;
+mod video_source;
 
-use axum::http::HeaderMap;
 use std::net::SocketAddr;
 
-/// Serde default for boolean fields that should default to `true`.
-pub(super) const fn default_true() -> bool {
-    true
-}
+use axum::http::HeaderMap;
+use axum::Router;
 
-/// Best-effort actor identification for settings audit rows.
-///
-/// Prefers the first hop from `X-Forwarded-For`, falls back to `X-Real-IP`,
-/// and finally returns `"anonymous"` if neither header is present.
-///
-/// Audit rows stay header-only; the live WS logs use [`extract_client_ip`],
-/// which also falls back to the socket peer (`ConnectInfo`, re-wired in
-/// `main.rs` for #793).
-pub(super) fn extract_actor(headers: &HeaderMap) -> String {
-    forwarded_client_ip(headers).unwrap_or_else(|| "anonymous".to_string())
+use crate::state::AppState;
+
+/// The devices of Settings.
+pub(super) fn devices() -> Router<AppState> {
+    Router::new()
+        .merge(resolume::routes())
+        .merge(android_stage::routes())
+        .merge(ableton::routes())
+        .merge(video_source::routes())
 }
 
 /// The client IP a reverse proxy reported: the first `X-Forwarded-For` hop,
@@ -53,7 +48,7 @@ pub(in crate::router) fn is_tunnel_peer(peer: Option<SocketAddr>) -> bool {
     peer.is_none_or(|addr| addr.ip().is_loopback())
 }
 
-/// Best-effort client IP for the live WS connect/disconnect logs (#793). A
+/// Best-effort client IP for the logs, the settings audit and the live WS (#793). A
 /// non-loopback socket peer IS the client (LAN stage TVs send no forwarding
 /// header — they were all logged as `anonymous` before) and a header it sends
 /// is ignored, so a LAN client cannot spoof its logged IP. Only from a
@@ -71,7 +66,7 @@ pub(super) fn extract_client_ip(headers: &HeaderMap, peer: Option<SocketAddr>) -
 
 #[cfg(test)]
 mod tests {
-    use super::{extract_actor, extract_client_ip};
+    use super::extract_client_ip;
     use crate::router::build_router;
     use crate::state::AppState;
     use axum::body::{to_bytes, Body};
@@ -161,32 +156,15 @@ mod tests {
         }
     }
 
+    /// A name of the proxy that is there but empty is no name.
     #[test]
-    fn extract_actor_prefers_first_x_forwarded_for_hop() {
-        let mut headers = HeaderMap::new();
-        headers.insert("x-forwarded-for", "1.2.3.4, 10.0.0.1".parse().unwrap());
-        assert_eq!(extract_actor(&headers), "1.2.3.4");
-    }
-
-    #[test]
-    fn extract_actor_falls_back_to_x_real_ip() {
-        let mut headers = HeaderMap::new();
-        headers.insert("x-real-ip", "5.6.7.8".parse().unwrap());
-        assert_eq!(extract_actor(&headers), "5.6.7.8");
-    }
-
-    #[test]
-    fn extract_actor_returns_anonymous_when_no_headers_present() {
-        let headers = HeaderMap::new();
-        assert_eq!(extract_actor(&headers), "anonymous");
-    }
-
-    #[test]
-    fn extract_actor_skips_empty_x_forwarded_for() {
+    fn client_ip_skips_an_empty_forwarded_header() {
         let mut headers = HeaderMap::new();
         headers.insert("x-forwarded-for", "".parse().unwrap());
         headers.insert("x-real-ip", "9.9.9.9".parse().unwrap());
-        assert_eq!(extract_actor(&headers), "9.9.9.9");
+        assert_eq!(extract_client_ip(&headers, None), "9.9.9.9");
+        headers.insert("x-forwarded-for", "1.2.3.4, 10.0.0.1".parse().unwrap());
+        assert_eq!(extract_client_ip(&headers, None), "1.2.3.4");
     }
 
     // #793: live WS clients were all logged as `client_ip=anonymous` (LAN TVs

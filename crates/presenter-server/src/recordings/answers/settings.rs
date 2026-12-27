@@ -64,6 +64,9 @@ async fn devices_in_the_settings() {
     on.post(&format!("{cameras}/{NOBODY}/activate"), Value::Null)
         .await;
     on.post(&format!("{cameras}/deactivate"), Value::Null).await;
+    on.post(cameras, json!({ "ndiName": "HALL (Camera 2)" }))
+        .await;
+    on.get(&format!("{cameras}/status")).await;
     on.finish();
 }
 

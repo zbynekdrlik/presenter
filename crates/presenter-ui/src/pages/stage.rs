@@ -1,5 +1,6 @@
 use leptos::prelude::*;
 use presenter_api::bible::wall::ReadShownSlide;
+use presenter_api::devices::cameras::ListCameras;
 use presenter_api::stage::{InLayout, ReadBroadcastLive, ReadLayout, ReadSnapshot};
 use std::rc::Rc;
 use wasm_bindgen::prelude::*;
@@ -7,7 +8,6 @@ use wasm_bindgen::prelude::*;
 use super::stage_events::{
     apply_layout_code, apply_stage_event, apply_stage_snapshot, StageSyncGeneration,
 };
-use crate::api;
 use crate::api::call::call;
 use crate::components::stage::{
     api_ambient::ApiAmbient, api_stage::ApiStage, bible_layout::BibleLayout,
@@ -347,12 +347,12 @@ fn resync_stage_state(ctx: StageContext, generation: StageSyncGeneration) {
 /// reactivate, different source) propagates.
 fn sync_ndi_source_state(ctx: StageContext) {
     leptos::task::spawn_local(async move {
-        let Ok(sources) = api::ndi::list_video_sources().await else {
+        let Ok(sources) = call(ListCameras, (), ()).await else {
             return;
         };
         match sources.iter().find(|s| s.is_active) {
             Some(active) => {
-                let id = Some(active.id.clone());
+                let id = Some(active.id.to_string());
                 if ctx.ndi_active_source_id.get_untracked() != id {
                     // New/changed source (incl. every FRESH page load / stage
                     // relaunch, where the prior id is None): start in the

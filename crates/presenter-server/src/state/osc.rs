@@ -5,7 +5,8 @@
 //! methods, only relocated.
 
 use super::AppState;
-use crate::osc::{OscBridge, OscStatusSnapshot};
+use crate::osc::OscBridge;
+use presenter_api::devices::ableton::OscStatusSnapshot;
 use presenter_core::{OscSettings, OscSettingsDraft};
 use std::env;
 

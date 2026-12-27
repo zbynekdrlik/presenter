@@ -1,7 +1,9 @@
 use anyhow::anyhow;
-use chrono::{DateTime, Utc};
+use chrono::Utc;
+use presenter_api::devices::displays::{
+    AndroidStageDisplayState, AndroidStageDisplayStatusSnapshot,
+};
 use presenter_core::{AndroidStageDisplay, AndroidStageDisplayId, DEFAULT_LAUNCH_PACKAGE};
-use serde::Serialize;
 use std::{
     collections::HashMap,
     env,
@@ -104,37 +106,6 @@ fn resolve_apk_path_from(raw: Option<String>) -> Option<PathBuf> {
         .unwrap_or_else(|| DEFAULT_STAGE_APK_PATH.to_string());
     let path = PathBuf::from(raw);
     path.is_file().then_some(path)
-}
-
-#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
-pub enum AndroidStageDisplayState {
-    Disabled,
-    Connecting,
-    Launching,
-    Running,
-    Error,
-}
-
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct AndroidStageDisplayStatusSnapshot {
-    pub state: AndroidStageDisplayState,
-    pub last_attempt: Option<DateTime<Utc>>,
-    pub last_success: Option<DateTime<Utc>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub last_error: Option<String>,
-}
-
-impl AndroidStageDisplayStatusSnapshot {
-    pub fn disabled() -> Self {
-        Self {
-            state: AndroidStageDisplayState::Disabled,
-            last_attempt: None,
-            last_success: None,
-            last_error: None,
-        }
-    }
 }
 
 #[derive(Clone)]

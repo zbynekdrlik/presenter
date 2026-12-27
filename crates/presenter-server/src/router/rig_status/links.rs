@@ -5,11 +5,11 @@
 //! here it only gets the contract's words. A picture nobody wants is `off`,
 //! never a fault: between events the sender is off and no TV is on.
 
+use presenter_api::devices::cameras::VideoSourceState;
 use presenter_core::ndi_name_parts;
 use presenter_ndi::manager::unreachable_address;
 use serde::Serialize;
 
-use crate::state::video_source_status::VideoSourceState;
 use crate::state::VideoSourceStatusEntry;
 
 /// The contract's wire is snake_case, like the rest of `/api/status`.
@@ -33,15 +33,15 @@ pub(super) struct RigLink {
 pub(super) fn ndi_links(sources: &[VideoSourceStatusEntry], watched: bool) -> Vec<RigLink> {
     sources
         .iter()
-        .filter(|source| source.is_active)
+        .filter(|source| source.camera.is_active)
         .map(|source| ndi_link(source, watched))
         .collect()
 }
 
 fn ndi_link(source: &VideoSourceStatusEntry, watched: bool) -> RigLink {
-    let (_, stream) = ndi_name_parts(&source.ndi_name);
+    let (_, stream) = ndi_name_parts(&source.camera.ndi_name);
     let (state, health, problem) = match fault(source) {
-        None if source.state == VideoSourceState::Parked => ("off", "ok", None),
+        None if source.camera.state == VideoSourceState::Parked => ("off", "ok", None),
         None => ("on", "ok", None),
         Some(_) if !watched => ("off", "ok", None),
         Some((health, problem)) => ("on", health, Some(problem)),
@@ -54,7 +54,7 @@ fn ndi_link(source: &VideoSourceStatusEntry, watched: bool) -> RigLink {
         state,
         health,
         problems: problem.into_iter().collect(),
-        detail: source.ndi_name.clone(),
+        detail: source.camera.ndi_name.clone(),
     }
 }
 
@@ -63,7 +63,7 @@ fn ndi_link(source: &VideoSourceStatusEntry, watched: bool) -> RigLink {
 /// again every 30 s and reads as connecting for some seconds: it is still the
 /// silent one, with the same reason.
 fn fault(source: &VideoSourceStatusEntry) -> Option<(&'static str, String)> {
-    let problem = match source.state {
+    let problem = match source.camera.state {
         VideoSourceState::Live | VideoSourceState::Parked | VideoSourceState::Ready => return None,
         VideoSourceState::Connecting if source.streak.attempts == 0 => return None,
         VideoSourceState::Unknown => {
@@ -73,7 +73,7 @@ fn fault(source: &VideoSourceStatusEntry) -> Option<(&'static str, String)> {
         VideoSourceState::Connecting
         | VideoSourceState::NotBroadcasting
         | VideoSourceState::Unreachable => {
-            match (&source.detail, unreachable_address(&source.streak)) {
+            match (&source.camera.detail, unreachable_address(&source.streak)) {
                 (Some(error), _) => format!("obraz nejde: {error}"),
                 (None, Some(address)) => {
                     format!("zdroj je v sieti, ale na adrese {address} neodpovedá")
@@ -100,7 +100,8 @@ mod tests {
     use super::*;
     use crate::state::{AppState, FakeNdiControl, NdiManagerHandle, StartOutcome};
     use chrono::Utc;
-    use presenter_core::VideoSourceDraft;
+    use presenter_api::devices::cameras::CameraStatus;
+    use presenter_core::{VideoSourceDraft, VideoSourceId};
     use presenter_ndi::manager::SilentStreak;
     use presenter_ndi::pipeline::PipelineState;
     use presenter_persistence::SettingsAuditSource;
@@ -111,12 +112,14 @@ mod tests {
 
     fn source(state: VideoSourceState) -> VideoSourceStatusEntry {
         VideoSourceStatusEntry {
-            id: "1".to_string(),
-            ndi_name: PROGRAM.to_string(),
-            is_active: true,
-            state,
-            detail: None,
-            unreachable_address: None,
+            camera: CameraStatus {
+                id: VideoSourceId::new(),
+                ndi_name: PROGRAM.to_string(),
+                is_active: true,
+                state,
+                detail: None,
+                unreachable_address: None,
+            },
             streak: SilentStreak::default(),
         }
     }
@@ -177,10 +180,8 @@ mod tests {
             source(VideoSourceState::NotBroadcasting),
             "zdroj je v sieti, ale obraz z neho nejde",
         );
-        let failed = VideoSourceStatusEntry {
-            detail: Some("no encoder".to_string()),
-            ..source(VideoSourceState::NotBroadcasting)
-        };
+        let mut failed = source(VideoSourceState::NotBroadcasting);
+        failed.camera.detail = Some("no encoder".to_string());
         bad(failed, "obraz nejde: no encoder");
         assert_eq!(
             said(source(VideoSourceState::Unknown), true),
@@ -230,11 +231,9 @@ mod tests {
 
     #[test]
     fn only_the_source_that_is_on_is_a_link() {
-        let other = VideoSourceStatusEntry {
-            ndi_name: "RESOLUME-PP (SP-program)".to_string(),
-            is_active: false,
-            ..source(VideoSourceState::Ready)
-        };
+        let mut other = source(VideoSourceState::Ready);
+        other.camera.ndi_name = "RESOLUME-PP (SP-program)".to_string();
+        other.camera.is_active = false;
         let links = ndi_links(&[other, source(VideoSourceState::Live)], true);
         assert_eq!(links.len(), 1);
         assert_eq!(links[0].detail, PROGRAM);
@@ -244,10 +243,8 @@ mod tests {
     fn a_name_without_a_machine_is_its_own_stream() {
         assert_eq!(slug("SP-program"), "sp-program");
         assert_eq!(slug("Scéna (1) / b"), "scéna-1-b");
-        let plain = VideoSourceStatusEntry {
-            ndi_name: "camera".to_string(),
-            ..source(VideoSourceState::Live)
-        };
+        let mut plain = source(VideoSourceState::Live);
+        plain.camera.ndi_name = "camera".to_string();
         let link = &ndi_links(&[plain], true)[0];
         assert_eq!(
             (link.id.as_str(), link.to.as_str()),

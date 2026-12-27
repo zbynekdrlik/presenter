@@ -26,9 +26,11 @@ use tracing::{info, instrument, warn};
 use uuid::Uuid;
 
 use super::{AppError, VERSION};
-use crate::android_stage::{AndroidStageDisplayState, AndroidStageDisplayStatusSnapshot};
 use crate::failure_streak::FailureStreak;
 use crate::state::{AppState, VideoSourceStatusEntry};
+use presenter_api::devices::displays::{
+    AndroidStageDisplayState, AndroidStageDisplayStatusSnapshot,
+};
 use presenter_core::{
     judge_display, wants_video, AndroidStageDisplay, AndroidStageDisplayId, DisplayReading,
     DisplayVerdict, LauncherReading, ResolumeHost, StageClientSnapshot,

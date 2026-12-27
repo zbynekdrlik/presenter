@@ -3,6 +3,7 @@ use presenter_api::bible::console::BibleSlide;
 use presenter_api::bible::prepared::{ListAsk, ListPrepared, ReadPrepared};
 use presenter_api::bible::sermons::ReadTodaysSermons;
 use presenter_api::bible::wall::ReadBroadcast;
+use presenter_api::pages::{NetworkMode, ReadNetwork};
 use presenter_core::{
     BibleBroadcast, BiblePresentationId, BibleSlideId, LiveEvent, TimerState, TimersOverview,
 };
@@ -270,10 +271,10 @@ fn TabletTimerBar() -> impl IntoView {
 
     let zone = move || ctx.timers.get().as_ref().map_or("neutral", compute_zone);
 
-    let (network_mode, set_network_mode) = leptos::prelude::signal(String::new());
+    let (network_mode, set_network_mode) = leptos::prelude::signal(None::<NetworkMode>);
     leptos::task::spawn_local(async move {
-        if let Ok(mode) = crate::api::network::fetch_network_mode().await {
-            let _ = set_network_mode.try_set(mode);
+        if let Ok(network) = call(ReadNetwork, (), ()).await {
+            let _ = set_network_mode.try_set(Some(network.mode));
         }
     });
 
@@ -281,19 +282,15 @@ fn TabletTimerBar() -> impl IntoView {
         <div class="tablet-timer-bar" data-zone=zone data-role="timer-bar">
             <span class="tablet-timer-bar__clock" data-role="timer-clock">{move || clock.get()}</span>
             <span class="tablet-timer-bar__elapsed" data-role="timer-elapsed">{elapsed_text}</span>
-            <Show when=move || !network_mode.get().is_empty() fallback=|| ()>
-                {move || {
-                    let mode = network_mode.get();
-                    let (class, label) = if mode == "local" {
-                        ("network-indicator network-indicator--local", "LAN")
-                    } else {
-                        ("network-indicator network-indicator--remote", "WAN")
-                    };
-                    view! {
-                        <span class=class data-role="network-indicator">{label}</span>
-                    }
-                }}
-            </Show>
+            {move || network_mode.get().map(|mode| {
+                let (class, label) = match mode {
+                    NetworkMode::Local => ("network-indicator network-indicator--local", "LAN"),
+                    NetworkMode::Remote => ("network-indicator network-indicator--remote", "WAN"),
+                };
+                view! {
+                    <span class=class data-role="network-indicator">{label}</span>
+                }
+            })}
             <span class="tablet-timer-bar__state" data-role="timer-state">{state_label}</span>
             <InfoPopover network_mode=network_mode />
         </div>

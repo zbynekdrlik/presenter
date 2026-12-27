@@ -78,7 +78,7 @@ pub fn TrashCard(toast: ToastHandle) -> impl IntoView {
                                         <span class="settings__row-sub">
                                             {item.library_name.clone()}
                                             " · "
-                                            {format_timestamp(&item.deleted_at.to_rfc3339())}
+                                            {format_timestamp(item.deleted_at)}
                                         </span>
                                     </div>
                                     <button
@@ -125,7 +125,7 @@ pub fn TrashCard(toast: ToastHandle) -> impl IntoView {
                                     <div>
                                         <span class="settings__row-title">{item.name.clone()}</span>
                                         <span class="settings__row-sub">
-                                            {format_timestamp(&item.deleted_at.to_rfc3339())}
+                                            {format_timestamp(item.deleted_at)}
                                         </span>
                                     </div>
                                     <button

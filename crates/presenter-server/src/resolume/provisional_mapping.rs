@@ -37,8 +37,8 @@
 
 use super::clip_map::{MAIN_KINDS, TRANSLATION_KINDS};
 use super::driver::{duration_ms, FetchReason, HostDriver, MappingFetchOutcome, ACTION_TIMEOUT};
-use super::error_kind::{classify_error, ResolumeErrorKind};
-use super::{ResolumeConnectionSnapshot, StageUpdate};
+use super::error_kind::classify_error;
+use super::{ResolumeConnectionSnapshot, ResolumeErrorKind, StageUpdate};
 use anyhow::{anyhow, Context};
 use reqwest::StatusCode;
 use serde_json::Value;

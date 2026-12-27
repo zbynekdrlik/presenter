@@ -397,7 +397,7 @@ pub(super) fn GuestTranscription(
             <p class="settings__list-meta" data-role="listen-transcription-status">
                 <span class=move || format!("settings__status settings__status--{}", badge().0)
                     data-role="listen-transcription-state" data-state=move || badge().1>
-                    {move || session.with(|m| m.as_ref().map(|m| state_label(state_token(m.state))).unwrap_or_else(|| "—".to_string()))}
+                    {move || session.with(|m| m.as_ref().map(|m| state_label(state_token(m.state))).unwrap_or("—"))}
                 </span>
                 " "
                 <span data-role="listen-transcription-line">

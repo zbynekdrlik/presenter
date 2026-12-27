@@ -1,4 +1,5 @@
 use leptos::prelude::*;
+use presenter_api::devices::ableton::ReadSongPlayed;
 use presenter_api::stage::{
     InLayout, ReadBroadcastLive, ReadConnections, ReadLayout, ReadLayouts, ReadSnapshot,
     ReadTextMode,
@@ -264,7 +265,7 @@ fn load_initial_data(ctx: AppContext) {
     // AbleSet status
     let ableset_status = ctx.ableset_status;
     leptos::task::spawn_local(async move {
-        if let Ok(status) = crate::api::settings::get_ableset_status().await {
+        if let Ok(status) = call(ReadSongPlayed, (), ()).await {
             ableset_status.set(Some(status));
         }
     });
