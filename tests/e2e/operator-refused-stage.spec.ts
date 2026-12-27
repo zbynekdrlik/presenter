@@ -28,10 +28,10 @@ async function openOperator(page: Page, view = "") {
   await page.waitForSelector('body[data-wasm-ready="true"]', { timeout: 30_000 });
 }
 
-/** The server says no to `POST url`. */
-async function refuse(page: Page, url: string) {
+/** The server says no to `method url`. */
+async function refuse(page: Page, url: string, method = "POST") {
   await page.route(url, (route) =>
-    route.request().method() === "POST"
+    route.request().method() === method
       ? route.fulfill({ status: 500, json: { message: "disk je plný" } })
       : route.fallback(),
   );
@@ -75,4 +75,19 @@ test("a timer that did not change is said", async ({ page }) => {
   await refuse(page, "**/timers/command");
   await page.locator('[data-role="preach-start"]').click();
   await expectRefusalSaid(page);
+});
+
+test("a switch of Ableton that did not go through is said", async ({ page }) => {
+  await openOperator(page);
+  await refuse(page, "**/integrations/ableset/settings", "PUT");
+  await refuse(page, "**/integrations/ableset/follow");
+  for (const role of ["ableset-enable", "ableset-follow"]) {
+    const button = page.locator(`[data-role="${role}"]`);
+    const shown = (await button.getAttribute("data-state"))!;
+    await button.click();
+    await expectRefusalSaid(page);
+    await expect(button).toHaveAttribute("data-state", shown);
+    // The next one is said anew, not left over from this one.
+    await expect(page.locator('[data-role="toast"]')).toHaveAttribute("data-visible", "false", { timeout: 15_000 });
+  }
 });
