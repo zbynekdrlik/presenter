@@ -454,6 +454,29 @@ async fn a_limit_whose_page_has_left_still_makes_the_sermons_again() {
     assert_eq!(site.sermon(id).await.revision, 1, "it lacks its NLT line");
 }
 
+/// The limit is stored even though nobody waits for it, so the sermons follow.
+#[tokio::test]
+async fn a_limit_whose_page_leaves_at_once_still_makes_the_sermons_again() {
+    let site = Site::hebrews().await;
+    let id = stored_sermon(&site, local_today(), None, &passage(1, 3)).await;
+
+    // One look at the request, then it is gone.
+    tokio::select! {
+        biased;
+        () = site.set_limit(60) => panic!("the store waits for its one connection"),
+        () = std::future::ready(()) => {}
+    }
+
+    let made = async {
+        while site.sermon(id).await.revision == 1 {
+            sleep(Duration::from_millis(20)).await;
+        }
+    };
+    let made = timeout(Duration::from_secs(5), made).await;
+    assert!(made.is_ok(), "the sermon still has its old slides");
+    assert_eq!(site.sermon(id).await.slides.len(), 4);
+}
+
 // ---- #851 P4a: the sermon reads ---------------------------------------------
 
 #[tokio::test]

@@ -702,6 +702,49 @@ async fn load_bible_verses_handler_is_registered() {
     }
 }
 
+/// The model sometimes gives the end before the start.
+#[tokio::test]
+async fn a_range_whose_end_comes_first_is_its_first_verse() {
+    use presenter_core::bible::BibleIngestionBatch;
+    use presenter_core::{BiblePassage, BibleReference, BibleTranslation};
+
+    let state = AppState::in_memory().await.unwrap();
+    let translation = BibleTranslation::new("slk-seb", "SEB", "sk");
+    let reference = BibleReference::new("Genezis", 20, 2, 2).unwrap();
+    let verse = BiblePassage::new(reference, translation.clone(), "Slová".to_string());
+    let batch = BibleIngestionBatch::new(translation, vec![verse]).unwrap();
+    let stored = state.repository();
+    let stored = stored.replace_bible_translation_passages(&batch).await;
+    stored.unwrap();
+    let args = json!({
+        "translation": "slk-seb", "book": "Genezis", "chapter": 20,
+        "verse_start": 2, "verse_end": 1,
+    })
+    .to_string();
+
+    for tool in ["load_bible_verses", "resolve_bible_slides"] {
+        let (body, preview) = execute_tool(tool, &args, &state, 320).await.unwrap();
+        let found: Vec<Value> = serde_json::from_str(&body).unwrap();
+        assert_eq!(found.len(), 1, "{tool}: {body}");
+        assert!(body.contains("Slová"), "{tool}: {body}");
+        assert!(preview.contains("20:2-2"), "{tool}: {preview}");
+    }
+}
+
+/// A character limit above what one slide may hold.
+#[tokio::test]
+async fn slides_that_are_refused_leave_no_empty_presentation() {
+    let state = AppState::in_memory().await.unwrap();
+    let words = "slovo ".repeat(750);
+    let args = json!({ "name": "Kázeň", "items": [{ "kind": "emphasis", "text": words }] });
+
+    let made = execute_tool("create_bible_presentation", &args.to_string(), &state, 5000).await;
+
+    assert!(made.is_err(), "{made:?}");
+    let left = state.preparation().presentations.list(false).await;
+    assert!(left.unwrap().is_empty(), "nothing was made");
+}
+
 /// `make_slide` used to build its empty fallback with `SlideText::new("").unwrap()` —
 /// an `unwrap` in production code. The fallback is infallible now; the behaviour is
 /// unchanged: a missing field and an over-the-cap field both become an empty text, a
