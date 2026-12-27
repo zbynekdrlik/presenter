@@ -22,7 +22,7 @@ use crate::place_story::peer::{fetch_ready, PeerStory};
 use crate::place_story::person::make_person;
 use crate::place_story::scene::make_scene;
 use crate::place_story::thing::make_thing;
-use crate::place_story::{LiveGuard, StoryRefusal, CUT_OFF};
+use crate::place_story::{StoryRefusal, CUT_OFF};
 
 /// The stored body, when this release still reads its shape.
 fn read_body<T: DeserializeOwned>(row: &PlaceStoryRow) -> Option<T> {
@@ -138,7 +138,7 @@ impl AppState {
                 StoryState::Off
             });
         };
-        let live = self.bible.stories.is_live(&row.key.as_text());
+        let live = self.bible.stories.jobs.is_live(&row.key.as_text());
         let body = read_body(&row);
         // A try that failed keeps the story it was to replace.
         let kept = if body.is_some() {
@@ -210,10 +210,10 @@ impl AppState {
         let stories = self.bible.stories.clone();
         let key = request.key();
         let text = key.as_text();
-        let _deciding = stories.start.lock().await;
+        let deciding = stories.jobs.decide().await;
         let stored = self.repository().place_story(&key).await?;
         if let Some(row) = &stored {
-            let running = row.status == StoryStatus::Running && stories.is_live(&text);
+            let running = row.status == StoryStatus::Running && stories.jobs.is_live(&text);
             if running || (!update && row.body.is_some()) {
                 tracing::info!(target: "presenter::study::places", key = %text, running, "place story handed back");
                 return Ok(self.present_story(stored));
@@ -229,14 +229,12 @@ impl AppState {
             _ => return Err(StoryRefusal::Off.into()),
         };
         self.within_daily_cap().await?;
-        // Live BEFORE the row says running: a read in between never sees a
-        // cut-off job (the guard lets go if the writes fail).
-        let guard = stories.hold(&text);
+        let job = deciding.hold(&text);
         let row = self.repository().begin_place_story(&key).await?;
         self.repository().record_place_ai_call(&key).await?;
         tracing::info!(target: "presenter::study::places", key = %text, update, "place story started");
         let state = self.clone();
-        tokio::spawn(async move { state.run_place_story(request, settings, guard).await });
+        job.run(async move { state.run_place_story(request, settings).await });
         Ok(self.present_story(Some(row)))
     }
 
@@ -296,13 +294,8 @@ impl AppState {
         self.place_story_view(key).await.ok()
     }
 
-    /// The job: at most `RUNNING_AT_ONCE` at a time; its end is always stored
-    /// (ready, or failed with the body kept).
-    async fn run_place_story(&self, request: StoryRequest, settings: AiSettings, _live: LiveGuard) {
-        let jobs = self.bible.stories.jobs.clone();
-        let Ok(_turn) = jobs.acquire_owned().await else {
-            return;
-        };
+    /// The job. Its end is always stored (ready, or failed with the body kept).
+    async fn run_place_story(&self, request: StoryRequest, settings: AiSettings) {
         let key = request.key();
         let started = Instant::now();
         let outcome = self.make_place_story(&request, &settings).await;

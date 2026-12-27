@@ -24,13 +24,10 @@ pub(crate) mod scene;
 mod tests;
 pub(crate) mod thing;
 
-use std::collections::HashMap;
-use std::sync::Arc;
 use std::time::Duration;
 
-use tokio::sync::{Mutex, Semaphore};
-
 use crate::config::{Env, Shared};
+use crate::jobs::JobBoard;
 
 /// Paid AI calls per local day unless `PRESENTER_STUDY_PLACES_DAILY_MAX` says
 /// otherwise (owner-approved design: 40).
@@ -100,19 +97,13 @@ impl PlaceStoryConfig {
     }
 }
 
-/// The stories' service on `AppState`: its settings, the lock a start
-/// decides under (look up, peer, count, begin: two taps never start two
-/// paid runs of one key), the jobs that may run at once and the keys a job
-/// of THIS server holds.
+/// The stories' service on `AppState`. Stories, captions and questions share
+/// one board and one daily limit.
 #[derive(Debug)]
 pub(crate) struct PlaceStories {
     pub(crate) config: PlaceStoryConfig,
-    pub(crate) start: Mutex<()>,
-    pub(crate) jobs: Arc<Semaphore>,
+    pub(crate) jobs: JobBoard,
     pub(crate) http: reqwest::Client,
-    /// Holders per key: a job ending while the next one (an update) starts
-    /// must not let go of the new one's mark.
-    live: Arc<std::sync::Mutex<HashMap<String, usize>>>,
 }
 
 impl PlaceStories {
@@ -128,53 +119,8 @@ impl PlaceStories {
             .unwrap_or_default();
         Self {
             config,
-            start: Mutex::new(()),
-            jobs: Arc::new(Semaphore::new(RUNNING_AT_ONCE)),
+            jobs: JobBoard::new(RUNNING_AT_ONCE),
             http,
-            live: Arc::new(std::sync::Mutex::new(HashMap::new())),
-        }
-    }
-
-    fn live_set(&self) -> std::sync::MutexGuard<'_, HashMap<String, usize>> {
-        self.live
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-    }
-
-    /// A job of this server holds the story `key` (its stored text).
-    pub(crate) fn is_live(&self, key: &str) -> bool {
-        self.live_set().get(key).is_some_and(|holders| *holders > 0)
-    }
-
-    /// Hold `key` until the returned guard drops (the job's end, a panic or
-    /// an abort alike).
-    pub(crate) fn hold(&self, key: &str) -> LiveGuard {
-        *self.live_set().entry(key.to_string()).or_insert(0) += 1;
-        LiveGuard {
-            live: self.live.clone(),
-            key: key.to_string(),
-        }
-    }
-}
-
-/// Holds a story as live; dropping it lets go.
-#[derive(Debug)]
-pub(crate) struct LiveGuard {
-    live: Arc<std::sync::Mutex<HashMap<String, usize>>>,
-    key: String,
-}
-
-impl Drop for LiveGuard {
-    fn drop(&mut self) {
-        let mut live = self
-            .live
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if let Some(holders) = live.get_mut(&self.key) {
-            *holders = holders.saturating_sub(1);
-            if *holders == 0 {
-                live.remove(&self.key);
-            }
         }
     }
 }

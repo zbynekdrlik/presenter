@@ -9,13 +9,10 @@ use presenter_persistence::PlaceQuestionRow;
 use super::AppState;
 use crate::ai::AiSettings;
 use crate::place_story::question::make_answer;
-use crate::place_story::{LiveGuard, StoryRefusal, CUT_OFF};
+use crate::place_story::{StoryRefusal, CUT_OFF};
 
-/// A row is stored a moment before its job holds it as live.
-const STARTING: chrono::Duration = chrono::Duration::seconds(10);
-
-fn live_key(id: i32) -> String {
-    format!("question:{id}")
+fn live_key(place_id: &str, question: &str) -> String {
+    format!("question:{place_id}:{question}")
 }
 
 impl AppState {
@@ -36,10 +33,9 @@ impl AppState {
             .answer
             .as_deref()
             .and_then(|json| serde_json::from_str::<QuestionAnswer>(json).ok());
-        let cut_off = row.status == StoryStatus::Running
-            && !self.bible.stories.is_live(&live_key(row.id))
-            && chrono::Utc::now().signed_duration_since(row.asked_at) > STARTING;
-        let (state, error) = if cut_off {
+        let live = live_key(&row.place_id, &row.question);
+        let live = self.bible.stories.jobs.is_live(&live);
+        let (state, error) = if row.status == StoryStatus::Running && !live {
             (StoryStatus::Failed, Some(CUT_OFF.to_string()))
         } else {
             (row.status, row.error)
@@ -69,26 +65,22 @@ impl AppState {
             Some(settings) if self.place_stories_enabled() => settings,
             _ => return Err(StoryRefusal::Off.into()),
         };
-        let _deciding = stories.start.lock().await;
-        let running = self
-            .place_question_list(&place.id)
-            .await?
-            .iter()
-            .any(|asked| asked.state == StoryStatus::Running && asked.question == question);
-        if running {
+        let deciding = stories.jobs.decide().await;
+        let key = live_key(&place.id, &question);
+        if stories.jobs.is_live(&key) {
             return Ok(());
         }
         self.within_daily_cap().await?;
+        let job = deciding.hold(key);
         let row = self
             .repository()
             .begin_place_question(&place.id, &question, replaces)
             .await?;
-        let guard = stories.hold(&live_key(row.id));
         tracing::info!(target: "presenter::study::places", place = %place.id, id = row.id, "place question asked");
         let state = self.clone();
-        tokio::spawn(async move {
+        job.run(async move {
             state
-                .answer_place_question(place, row.id, question, settings, guard)
+                .answer_place_question(place, row.id, question, settings)
                 .await;
         });
         Ok(())
@@ -100,13 +92,8 @@ impl AppState {
         id: i32,
         question: String,
         settings: AiSettings,
-        _live: LiveGuard,
     ) {
-        let stories = self.bible.stories.clone();
-        let Ok(_turn) = stories.jobs.clone().acquire_owned().await else {
-            return;
-        };
-        let answer = make_answer(&stories, &settings, place, &question)
+        let answer = make_answer(&self.bible.stories, &settings, place, &question)
             .await
             .inspect_err(|err| {
                 tracing::warn!(target: "presenter::study::places", place = %place.id, id, ?err, "place question failed");

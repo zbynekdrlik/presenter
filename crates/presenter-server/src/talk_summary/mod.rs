@@ -22,14 +22,11 @@ pub(crate) mod summarize;
 #[cfg(test)]
 pub(crate) mod test_support;
 
-use std::collections::HashSet;
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::time::Duration;
 
-use tokio::sync::Mutex;
-
 use crate::config::{Env, Shared};
+use crate::jobs::JobBoard;
 
 /// What the page says while the site does not run summaries.
 pub(crate) const OFF: &str =
@@ -103,63 +100,20 @@ fn default_ytdlp() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("yt-dlp"))
 }
 
-/// The summaries' service on `AppState`: its settings, the lock that runs
-/// one summary at a time (a second waits; the page shows it as running), the
-/// lock a start decides under (look up, count, create: two taps never start
-/// two paid runs) and the summaries a job of THIS server holds.
+/// The summaries' service on `AppState`. One summary runs at a time, a second
+/// waits and the page shows it as running. A job's key is the video.
 #[derive(Debug)]
 pub(crate) struct TalkSummaries {
     pub(crate) config: TalkConfig,
-    pub(crate) job: Arc<Mutex<()>>,
-    pub(crate) start: Mutex<()>,
-    live: Arc<std::sync::Mutex<HashSet<i64>>>,
+    pub(crate) jobs: JobBoard,
 }
 
 impl TalkSummaries {
     pub(crate) fn new(config: TalkConfig) -> Self {
         Self {
             config,
-            job: Arc::new(Mutex::new(())),
-            start: Mutex::new(()),
-            live: Arc::new(std::sync::Mutex::new(HashSet::new())),
+            jobs: JobBoard::new(1),
         }
-    }
-
-    fn live_set(&self) -> std::sync::MutexGuard<'_, HashSet<i64>> {
-        self.live
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-    }
-
-    /// A job of this server holds summary `id`.
-    pub(crate) fn is_live(&self, id: i64) -> bool {
-        self.live_set().contains(&id)
-    }
-
-    /// Mark `id` held until the returned guard drops (the job's end, a
-    /// panic or an abort alike).
-    pub(crate) fn hold(&self, id: i64) -> LiveGuard {
-        self.live_set().insert(id);
-        LiveGuard {
-            live: self.live.clone(),
-            id,
-        }
-    }
-}
-
-/// Holds a summary as live; dropping it lets go.
-#[derive(Debug)]
-pub(crate) struct LiveGuard {
-    live: Arc<std::sync::Mutex<HashSet<i64>>>,
-    id: i64,
-}
-
-impl Drop for LiveGuard {
-    fn drop(&mut self) {
-        self.live
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .remove(&self.id);
     }
 }
 
@@ -208,15 +162,5 @@ mod tests {
         assert_eq!(config(&[]).daily_max, DEFAULT_DAILY_MAX);
         assert_eq!(cap(" 3 "), 3);
         assert_eq!(cap("x"), DEFAULT_DAILY_MAX);
-    }
-
-    #[test]
-    fn a_summary_is_live_while_its_guard_lives() {
-        let talk = TalkSummaries::new(config(&[]));
-        let guard = talk.hold(7);
-        assert!(talk.is_live(7));
-        assert!(!talk.is_live(8));
-        drop(guard);
-        assert!(!talk.is_live(7));
     }
 }
