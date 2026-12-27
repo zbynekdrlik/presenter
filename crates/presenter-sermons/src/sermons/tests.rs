@@ -2,6 +2,8 @@
 //! is stored (spec §7.4, §7.5, §13). The NLT comes from a mock API (an external
 //! network service, the one thing tests may mock).
 
+use std::time::Duration;
+
 use chrono::{Days, Utc};
 use presenter_api::bible::sermons::{NewPassage, SermonEdit, SermonPassage};
 use presenter_core::bible::running_text::Side;
@@ -13,6 +15,9 @@ use presenter_kit::capture::{quoted, Capture};
 use presenter_kit::Why;
 use presenter_persistence::{NewSermon as Decided, SermonWrite, StoredSetting};
 use presenter_scripture::NLT;
+use tokio::time::{sleep, timeout};
+use wiremock::matchers::any;
+use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use super::generate::Made;
 use super::*;
@@ -420,6 +425,33 @@ async fn a_new_character_limit_regenerates_future_sermons_only() {
     site.set_limit(60).await;
     let same = site.sermon(future).await.revision;
     assert_eq!(same, 2, "same limit, no pass");
+}
+
+/// A browser that leaves ends its request, and the limit is stored by then: the
+/// sermons are made again all the same.
+#[tokio::test]
+async fn a_limit_whose_page_has_left_still_makes_the_sermons_again() {
+    let site = Site::hebrews().await;
+    let id = stored_sermon(&site, local_today(), Some(NLT), &passage(1, 3)).await;
+    let server = MockServer::start().await;
+    let slow = ResponseTemplate::new(503).set_delay(Duration::from_millis(300));
+    Mock::given(any()).respond_with(slow).mount(&server).await;
+    let site = site.with_nlt(&server.uri());
+    let two = stored_sermon(&site, local_today(), None, &passage(1, 3)).await;
+
+    let request = site.set_limit(60);
+    let left = timeout(Duration::from_millis(100), request).await;
+    assert!(left.is_err(), "the page left while the NLT was read");
+
+    let made = async {
+        while site.sermon(two).await.revision == 1 {
+            sleep(Duration::from_millis(20)).await;
+        }
+    };
+    let made = timeout(Duration::from_secs(5), made).await;
+    assert!(made.is_ok(), "the second sermon still has its old slides");
+    assert_eq!(site.sermon(two).await.slides.len(), 4);
+    assert_eq!(site.sermon(id).await.revision, 1, "it lacks its NLT line");
 }
 
 // ---- #851 P4a: the sermon reads ---------------------------------------------
