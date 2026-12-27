@@ -12,7 +12,6 @@ use wiremock::{Mock, MockServer, Request, Respond, ResponseTemplate};
 
 use super::stories::{fake_ai, state, Setup, CAPERNAUM};
 use crate::router::asked::raw;
-use crate::state::study_places;
 use crate::state::AppState;
 
 const HEBREW: &str = "שמורת טבע";
@@ -90,13 +89,14 @@ async fn settled(state: &AppState) -> Value {
 }
 
 /// The place's table captions worth translating, each once.
-fn table_texts() -> Vec<&'static str> {
-    let place = study_places::place(CAPERNAUM).expect("place");
-    let mut texts: Vec<&str> = Vec::new();
-    for photo in &place.photos {
+async fn table_texts() -> Vec<String> {
+    let state = AppState::in_memory().await.expect("state");
+    let place = state.study().reader.place(CAPERNAUM, None).await;
+    let mut texts: Vec<String> = Vec::new();
+    for photo in place.expect("place").photos {
         if let Some(text) = translatable(&photo.caption) {
-            if !texts.contains(&text) {
-                texts.push(text);
+            if !texts.iter().any(|known| known == text) {
+                texts.push(text.to_string());
             }
         }
     }
@@ -141,8 +141,8 @@ async fn one_call_translates_every_text_of_the_place_and_is_paid_once() {
     let calls = paid(&ai).await;
     assert_eq!(calls.len(), 1, "one call for all of them");
     let sent: Vec<&str> = calls[0].iter().filter_map(|t| t["text"].as_str()).collect();
-    let mut wanted = table_texts();
-    wanted.extend([HEBREW, "Capernaum - The town of Jesus"]);
+    let mut wanted = table_texts().await;
+    wanted.extend([HEBREW, "Capernaum - The town of Jesus"].map(str::to_string));
     assert_eq!(sent, wanted, "never a file name or a catalogue line");
     let last = format!("Po slovensky {}", wanted.len());
     assert_eq!(ready["texts"]["Capernaum - The town of Jesus"], last);
@@ -156,7 +156,7 @@ async fn a_place_without_an_article_gets_its_table_captions() {
     raw(&state, Method::POST, &uri(), None).await;
     let ready = settled(&state).await;
     let texts = ready["texts"].as_object().expect("texts");
-    assert_eq!(texts.len(), table_texts().len());
+    assert_eq!(texts.len(), table_texts().await.len());
     assert!(!texts.is_empty(), "the table has captions for Capernaum");
 }
 
@@ -226,7 +226,7 @@ async fn off_shows_what_is_stored_and_reaches_nothing() {
         ..Setup::default()
     };
     let state = state(&ai, off).await;
-    let known = table_texts()[0].to_string();
+    let known = table_texts().await[0].clone();
     state
         .repository()
         .store_text_translations(&BTreeMap::from([(known.clone(), "Známe".into())]), None)
@@ -244,7 +244,7 @@ async fn off_shows_what_is_stored_and_reaches_nothing() {
 async fn the_other_halls_translations_are_copied_and_only_the_rest_is_paid() {
     let ai = translating_ai(false, Duration::ZERO).await;
     let peer = MockServer::start().await;
-    let theirs = table_texts()[0];
+    let theirs = &table_texts().await[0];
     Mock::given(method("GET"))
         .and(path(uri()))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
@@ -266,7 +266,7 @@ async fn the_other_halls_translations_are_copied_and_only_the_rest_is_paid() {
     assert_eq!(ready["texts"].get("never asked"), None);
     let calls = paid(&ai).await;
     assert_eq!(calls.len(), 1);
-    assert!(calls[0].iter().all(|item| item["text"] != theirs));
+    assert!(calls[0].iter().all(|item| item["text"] != *theirs));
     assert!(calls[0].iter().any(|item| item["text"] == HEBREW));
 }
 

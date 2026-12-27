@@ -9,7 +9,7 @@ use presenter_core::bible::{BibleIngestionBatch, BookScope, SearchOrder};
 use presenter_core::{
     BiblePassage, BiblePreferences, BiblePreferencesDraft, BibleReference, BibleTranslation,
 };
-use presenter_kit::capture::{quoted, Capture};
+use presenter_kit::capture::{quoted, Capture, Captured};
 use presenter_persistence::{Repository, RepositoryError};
 use wiremock::matchers::{path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -30,8 +30,9 @@ const SEB_BOOKS: [Book; 4] = [
     ("Žalmy", "PSA", 19, &[6, 12, 9]),
 ];
 /// It calls the book "Psalms"; the canonical English name is "Psalm".
-const KJV_BOOKS: [Book; 4] = [
+const KJV_BOOKS: [Book; 5] = [
     ("1 John", "1JN", 62, &[3]),
+    ("3 John", "3JN", 64, &[14]),
     ("Hebrews", "HEB", 58, &[3, 3]),
     ("Joel", "JOL", 29, &[20, 32, 21]),
     ("Psalms", "PSA", 19, &[6, 12, 8]),
@@ -225,6 +226,7 @@ async fn one_verse_of_the_nlt_is_a_passage_and_several_are_none() {
 
 #[tokio::test]
 async fn an_nlt_that_does_not_answer_is_said_as_such() {
+    let log = Capture::install();
     let church = Church::with_nlt("1Jn.1.1-3", ResponseTemplate::new(500)).await;
     let err = church
         .scripture
@@ -238,6 +240,9 @@ async fn an_nlt_that_does_not_answer_is_said_as_such() {
         ),
         "{err:#}"
     );
+    let said = log.events("presenter::bible::nlt");
+    let failed = |line: &Captured| line.field("message") == Some("NLT API request failed");
+    assert!(said.iter().any(failed), "{said:?}");
 }
 
 #[tokio::test]
@@ -245,8 +250,14 @@ async fn chapters_names_and_words_of_the_nlt_cost_no_request() {
     let church = Church::new().await;
     let scripture = &church.scripture;
     let kjv = scripture.chapters(KJV).await.unwrap();
-    assert_eq!(kjv.len(), 9);
-    assert_eq!(scripture.chapters(NLT).await.unwrap(), kjv);
+    let nlt = scripture.chapters(NLT).await.unwrap();
+    assert_eq!((kjv.len(), nlt.len()), (10, 10));
+    for (kjv, nlt) in kjv.iter().zip(&nlt) {
+        let of = |code: &str| nlt.book_code.as_deref() == Some(code);
+        let longer = u16::from(of("3JN"));
+        let expected = (&kjv.book_code, kjv.chapter, kjv.verse_count + longer);
+        assert_eq!((&nlt.book_code, nlt.chapter, nlt.verse_count), expected);
+    }
     let joel = scripture.versification(NLT).await.unwrap();
     assert_eq!(joel.book("JOL").unwrap().verse_counts, [20, 32, 21]);
     let psalm = verses("Žalm", 3, 1, 3);
@@ -274,6 +285,11 @@ async fn a_numbering_maps_both_ways_and_is_kept_until_a_reimport() {
     let numbering = seb().await;
     assert_eq!(numbering.kjv_place("JOL", (4, 8)), (3, 8));
     assert_eq!(numbering.kjv_place("JOL", (3, 1)), (2, 28));
+    assert_eq!(
+        numbering.kjv_place("PSA", (3, 9)),
+        (3, 8),
+        "a title counted"
+    );
     assert_eq!(numbering.kjv_place("GEN", (1, 1)), (1, 1), "no such book");
     let exact = numbering.exact("JOL", (2, 28)).unwrap();
     assert_eq!((exact.chapter, exact.verse), (3, 1));

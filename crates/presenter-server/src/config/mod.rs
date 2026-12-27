@@ -286,6 +286,29 @@ mod tests {
     }
 
     #[test]
+    fn the_study_is_given_the_databases_folder_the_other_hall_and_the_key() {
+        let config = read(&[
+            (
+                "PRESENTER_DB_URL",
+                "sqlite:///opt/presenter-dev/presenter.db",
+            ),
+            ("PRESENTER_SYNC_PEER_URL", "http://hall.example.org/"),
+            ("PRESENTER_LISTEN_SONIOX_API_KEY", "test-key-not-real"),
+        ]);
+        let (aloud, stories) = (&config.study.aloud, &config.study.stories);
+        assert!(aloud.dir.starts_with("/opt/presenter-dev"));
+        for peer in [&aloud.peer, &stories.peer] {
+            let peer = peer.as_ref().map(presenter_kit::Peer::base);
+            assert_eq!(peer, Some("http://hall.example.org"));
+        }
+        let speech = &config.study.talks.speech;
+        for key in [&aloud.key, &speech.key] {
+            let key = key.as_ref().map(|key| key.0.as_str());
+            assert_eq!(key, Some("test-key-not-real"));
+        }
+    }
+
+    #[test]
     fn a_host_is_compared_lowercase_without_its_port() {
         assert_eq!(bare_host("Listen.Example.org"), "listen.example.org");
         assert_eq!(bare_host("listen.example.org:8080"), "listen.example.org");

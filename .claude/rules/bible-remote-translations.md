@@ -33,8 +33,9 @@ NLT is read over the internet and everything else in the database. The server ha
 `AppState::scripture()`.
 
 - **Never ask the `Repository` for a translation, a verse or a chapter list outside the crate**: the
-  NLT would silently be missing there. The tables of the original words (`bible_strongs_*`, the
-  markup) are the study's own and only the KJV has them. `is_remote(code)` is for who must refuse the
+  NLT would silently be missing there. The study's own tables are read from
+  it: the original words (`bible_strongs_*`, only the KJV), the markup with notes and headings (KJV,
+  SEB, Roháček …) and the bookmarks, whose texts come joined with them. `is_remote(code)` is for who must refuse the
   NLT because it is never stored (a sermon's text, reading aloud). A bookmark keeps only the place, so
   it may name the NLT; a sermon may have it as the second language.
 - `find_translation` / `translation` also take the short code (`KJV`, `seb`), everything else the

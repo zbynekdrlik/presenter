@@ -10,7 +10,7 @@ use presenter_core::bible::{BibleBookChapterSummary, BookScope, SearchOrder};
 use presenter_core::{BiblePassage, BibleReference, BibleTranslation};
 use presenter_persistence::{NeighbourVerse, RepositoryError};
 
-use crate::nlt::{self, is_remote, structure_source, KJV, NLT};
+use crate::nlt::{self, is_remote, structure_source, KJV, LOG_TARGET, NLT};
 use crate::Scripture;
 
 /// A typed name in a log line is cut here: it is client input.
@@ -143,7 +143,7 @@ impl Scripture {
         limit: u32,
     ) -> anyhow::Result<Vec<BiblePassage>> {
         if translation.is_some_and(is_remote) {
-            tracing::debug!(translation, "the NLT cannot be searched");
+            tracing::debug!(target: LOG_TARGET, translation, "the NLT cannot be searched");
             return Ok(Vec::new());
         }
         self.repository
@@ -184,6 +184,7 @@ impl Scripture {
             Ok(verses) => Some(verses.into_iter().next()?.reference.book),
             Err(err) => {
                 tracing::warn!(
+                    target: "presenter::bible::name",
                     translation = source,
                     book = %at.book,
                     error = %err,
@@ -196,7 +197,7 @@ impl Scripture {
 
     async fn nlt_verses(&self, at: &BibleReference) -> anyhow::Result<Vec<BiblePassage>> {
         let Some(book) = at.canonical_book() else {
-            tracing::debug!(book = %at.book, code = ?at.book_code, "NLT: unknown book, no verses");
+            tracing::debug!(target: LOG_TARGET, book = %at.book, code = ?at.book_code, "NLT: unknown book, no verses");
             return Ok(Vec::new());
         };
         let verses = self.nlt.fetch_verses(book.code, at).await?;

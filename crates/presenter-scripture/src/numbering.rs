@@ -51,7 +51,7 @@ impl Scripture {
             other: self.versification(translation).await?,
             kjv: self.versification(KJV).await?,
         });
-        tracing::info!(translation, "KJV numbering map built");
+        tracing::info!(target: "presenter::bible::numbering", translation, "KJV numbering map built");
         let kept = Kept {
             digests,
             numbering: Arc::clone(&numbering),

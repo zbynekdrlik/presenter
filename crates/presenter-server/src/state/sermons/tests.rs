@@ -657,6 +657,28 @@ async fn create_takes_the_server_dates_and_the_bible_preferences() {
     );
 }
 
+#[tokio::test]
+async fn a_sermon_keeps_the_whole_codes_of_translations_named_by_the_short_ones() {
+    let state = hebrews().await;
+    let draft = SermonDraft {
+        default_translation: Some("SEB".to_string()),
+        secondary_translation: Some("kjv".to_string()),
+        ..SermonDraft::default()
+    };
+
+    let created = state
+        .create_sermon(draft, date("2026-10-14"), &preacher())
+        .await
+        .expect("create");
+
+    let sermon = &created.sermon;
+    assert_eq!(sermon.default_translation_code, "slk-seb");
+    assert_eq!(
+        sermon.secondary_translation_code.as_deref(),
+        Some("eng-kjv")
+    );
+}
+
 /// #937 (owner 2026-11-12: "vyrobilo to nejake dvojjazicne slidy"): a sermon
 /// made with no secondary has single-language slides even while the Bible
 /// preference names one.
