@@ -274,7 +274,7 @@ mod tests {
     use crate::router::build_router;
     use axum::body::Body;
     use axum::http::{Request, StatusCode};
-    use presenter_core::{AndroidStageDisplayDraft, NdiVideoDiag};
+    use presenter_core::{AndroidStageDisplayDraft, NdiVideoDiag, ResolumeHostDraft};
     use presenter_persistence::{AndroidStageAnnounce, SettingsAuditSource};
     use serde_json::Value;
     use tower::ServiceExt;
@@ -469,6 +469,55 @@ mod tests {
         assert_eq!(tv["health"], "bad");
         assert_eq!(tv["video"]["flowing"], false);
         assert_eq!(tv["problems"][0], "posledný snímok videa pred 9 s");
+    }
+
+    /// #1148: the LED wall at SNV was not connected for four days, and this
+    /// answer said nothing of it.
+    #[tokio::test]
+    async fn a_wall_that_is_not_connected_is_said() {
+        let state = AppState::in_memory().await.unwrap();
+        let add = |label: &str, is_enabled| ResolumeHostDraft {
+            is_enabled,
+            // Nothing listens on port 1.
+            ..ResolumeHostDraft::new(label, "127.0.0.1", 1)
+        };
+        let mut walls = Vec::new();
+        for draft in [add("Bridge SNV", true), add("event only", false)] {
+            walls.push(
+                state
+                    .create_resolume_host(draft, SettingsAuditSource::HttpSetter, "test")
+                    .await
+                    .unwrap(),
+            );
+        }
+
+        let status = read_status(&state).await;
+        let wall = &status["walls"][walls[0].id.to_string()];
+        assert_eq!(wall["label"], "Bridge SNV", "{status}");
+        assert_eq!(wall["enabled"], true);
+        assert_eq!(wall["connected"], false);
+        assert_eq!(wall["health"], "bad");
+        let off = &status["walls"][walls[1].id.to_string()];
+        assert_eq!(off["enabled"], false);
+        assert_eq!(off["health"], "bad");
+        assert_eq!(
+            off["problems"],
+            serde_json::json!(["stena je vypnutá v Nastaveniach Presentera"])
+        );
+
+        let lines: Vec<&Value> = status["links"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|link| link["kind"] == "resolume")
+            .collect();
+        assert_eq!(lines.len(), 1, "a wall that is switched off has no line");
+        assert_eq!(lines[0]["id"], "resolume-bridge-snv");
+        assert_eq!(lines[0]["to"], "127.0.0.1:1");
+        assert_eq!(lines[0]["direction"], "down");
+        assert_eq!(lines[0]["state"], "on");
+        assert_eq!(lines[0]["health"], "bad");
+        assert_eq!(status["health"], "ok", "a wall is not presenter's own");
     }
 
     #[test]
