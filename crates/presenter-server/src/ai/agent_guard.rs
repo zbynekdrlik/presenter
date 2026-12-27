@@ -72,8 +72,7 @@ pub(crate) struct AgentGuard {
 }
 
 impl AgentGuard {
-    /// Explicit budget + threshold — used by tests for a deterministic, fast
-    /// budget without touching env or waiting a real 90 s.
+    /// The clock starts here, so make one for every turn.
     pub(crate) fn new(budget: Duration, max_consecutive: u32) -> Self {
         Self {
             start: Instant::now(),
