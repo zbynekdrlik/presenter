@@ -53,10 +53,11 @@ impl AppState {
     ) -> anyhow::Result<Vec<MicConfig>> {
         let mics = validate_mics(mics)?;
         let _save = self.listen.save_guard().await;
+        let by = SettingsAuditSource::HttpSetter;
+        let apply = || self.listen.apply(mics.clone());
         self.repository
-            .change_setting(&MICS, &mics, SettingsAuditSource::HttpSetter, actor)
+            .change_setting(&MICS, &mics, by, actor, apply)
             .await?;
-        self.listen.apply(mics.clone());
         tracing::info!(
             target: MIC_TARGET,
             mics = mics.len(),
@@ -86,10 +87,11 @@ impl AppState {
             enabled_for: enabled.then(|| self.listen.today()),
         };
         let _save = self.listen.save_guard().await;
+        let by = SettingsAuditSource::HttpSetter;
+        let apply = || self.listen.apply_recorder(setting.enabled_for);
         self.repository
-            .change_setting(&RECORDER, &setting, SettingsAuditSource::HttpSetter, actor)
+            .change_setting(&RECORDER, &setting, by, actor, apply)
             .await?;
-        self.listen.apply_recorder(setting.enabled_for);
         match setting.enabled_for {
             Some(day) => tracing::info!(
                 target: RECORDER_TARGET,
@@ -133,7 +135,7 @@ impl AppState {
         let by = SettingsAuditSource::StartupDefault;
         let stored = self
             .repository
-            .change_setting(&RECORDER, &cleared, by, "system")
+            .change_setting(&RECORDER, &cleared, by, "system", || ())
             .await;
         if let Err(err) = stored {
             tracing::warn!(

@@ -113,18 +113,21 @@ impl Repository {
             .await
     }
 
-    /// Store the value and say in the settings audit who changed it from what. The
-    /// change is done once the value is stored, so an audit row that cannot be
-    /// written is only a WARN.
-    pub async fn change_setting<T>(
+    /// Store the value, `apply` it to what runs, and say in the settings audit who
+    /// changed it from what. Nothing waits between the store and `apply`: a request
+    /// dropped later leaves no stored value that is not in force. The change is done
+    /// by then, so an audit row that cannot be written is only a WARN.
+    pub async fn change_setting<T, R>(
         &self,
         setting: &StoredSetting<T>,
         value: &T,
         source: SettingsAuditSource,
         actor: &str,
-    ) -> anyhow::Result<()> {
+        apply: impl FnOnce() -> R,
+    ) -> anyhow::Result<R> {
         let before = self.raw_setting(setting.key).await?;
         self.store_setting(setting, value).await?;
+        let applied = apply();
         let before = before.map(|raw| match setting.parse(&raw) {
             Ok(before) => (setting.audited)(&before),
             Err(_) => Value::String("unreadable".to_string()),
@@ -136,7 +139,7 @@ impl Repository {
         if let Err(err) = recorded {
             tracing::warn!(target: "presenter::settings", ?err, key = setting.key, "the audit row of a stored setting could not be written (the setting itself is stored)");
         }
-        Ok(())
+        Ok(applied)
     }
 
     async fn raw_setting(&self, key: &str) -> anyhow::Result<Option<String>> {
@@ -229,10 +232,10 @@ mod tests {
         repo.store_setting(&RAW, &"s3cret and broken".to_string())
             .await
             .unwrap();
-        repo.change_setting(&shown, &lamp("red"), by, "tablet")
+        repo.change_setting(&shown, &lamp("red"), by, "tablet", || ())
             .await
             .unwrap();
-        repo.change_setting(&shown, &lamp("blue"), by, "phone")
+        repo.change_setting(&shown, &lamp("blue"), by, "phone", || ())
             .await
             .unwrap();
         let rows = repo
@@ -269,9 +272,11 @@ mod tests {
         sea_orm::ConnectionTrait::execute_unprepared(conn, "DROP TABLE settings_audit")
             .await
             .unwrap();
-        repo.change_setting(&PORT, &8080, SettingsAuditSource::HttpSetter, "tablet")
-            .await
-            .unwrap();
+        let by = SettingsAuditSource::HttpSetter;
+        let applied = repo
+            .change_setting(&PORT, &8080, by, "tablet", || "applied")
+            .await;
+        assert_eq!(applied.unwrap(), "applied");
         assert_eq!(repo.setting(&PORT).await.unwrap(), Some(8080));
     }
 }

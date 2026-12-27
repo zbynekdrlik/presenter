@@ -267,7 +267,7 @@ env vars; the transcription ships OFF.
 | `PRESENTER_STUDY_TTS_MONTHLY_CHARS` | `1000000` | #1051: characters synthesised per calendar month at most (≈ 20 h of speech); past it the page shows the Slovak limit message, cached chapters still play. |
 | `PRESENTER_STUDY_TTS_DIR` / `PRESENTER_STUDY_TTS_CACHE_MB` | `study-audio` next to the sqlite file / unset | #1051: the chapter recordings (`<sha256>.mp3` + `.json`, `usage.json`), kept for good (paid once); a set size is an opt-in LRU cap, each eviction a WARN. Before any synthesis the site asks its `PRESENTER_SYNC_PEER_URL` for the same recording. |
 | `PRESENTER_STUDY_TTS_URL` | `https://tts-rt.soniox.com` | #1051: the Soniox TTS base (tests: a fake). |
-| `PRESENTER_STUDY_TTS_ANSWER_WITHIN_MS` | `20000` | #1051: how long the service may take to answer a piece of a chapter before the reading fails. |
+| `PRESENTER_STUDY_TTS_ANSWER_WITHIN_MS` | `20000` | #1051: how long a tap on play waits for a piece of a chapter; after that the page is told that it is being prepared and asks again, the synthesis goes on. |
 | `PRESENTER_STUDY_PLACES_AI` | unset | `on` = this site makes the study's stories of places, people and things (one paid AI call each, stored for good). Written by deploy-site.yml. |
 | `PRESENTER_STUDY_PLACES_DAILY_MAX` | `40` | Stories, translated captions and answered questions started per day at most, together. |
 | `PRESENTER_STUDY_PLACES_WIKIDATA_URL` / `PRESENTER_STUDY_PLACES_COMMONS_URL` / `PRESENTER_STUDY_PLACES_OEMBED_URL` | Wikidata / Wikimedia Commons / YouTube | Where a story's facts, pictures and videos are looked up (tests: a fake). |

@@ -41,16 +41,18 @@ impl AppState {
         let transcription = self.listen.transcription();
         let current = transcription.rows().ai_tips;
         let row: AiTipsRow = switch_tips(current.as_ref(), today, &switch)?;
-        self.repository
-            .change_setting(&AI_TIPS, &row, SettingsAuditSource::HttpSetter, actor)
+        let by = SettingsAuditSource::HttpSetter;
+        let generation = self
+            .repository
+            .change_setting(&AI_TIPS, &row, by, actor, || {
+                transcription.set_ai_tips(Some(row.clone()))
+            })
             .await?;
-        let operators = row.operators.len();
-        let generation = transcription.set_ai_tips(Some(row));
         tracing::info!(
             target: ASR_TARGET,
             operator = switch.operator_id.as_str(),
             enabled = switch.enabled,
-            operators,
+            operators = row.operators.len(),
             actor,
             "AI tips switched"
         );
