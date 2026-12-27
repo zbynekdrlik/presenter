@@ -1,0 +1,128 @@
+== GET /stream/api/presets
+< 200
+[{"id":1,"isActive":true,"name":"Predvolený","position":0}]
+
+== POST /stream/api/presets
+{"fromPresetId":1,"name":"Youth"}
+< 200
+{"id":2,"isActive":false,"name":"Youth","position":1}
+
+== POST /stream/api/presets
+{"name":"Youth"}
+< 409
+{"message":"a preset with this name already exists"}
+
+== POST /stream/api/presets
+{"name":" "}
+< 422
+{"message":"preset name must be 1..=100 characters"}
+
+== POST /stream/api/presets
+{"fromPresetId":99999,"name":"Kids"}
+< 422
+{"message":"stream preset not found"}
+
+== POST /stream/api/presets
+{}
+< 422
+"Failed to deserialize the JSON body into the target type: missing field `name` at line 1 column 2"
+
+== PATCH /stream/api/presets/2
+{"name":"Young people"}
+< 200
+{"id":2,"isActive":false,"name":"Young people","position":1}
+
+== PATCH /stream/api/presets/99999
+{"name":"x"}
+< 404
+{"message":"stream preset not found"}
+
+== POST /stream/api/presets/2/scenes/2/fork
+< 200
+{
+  "elements": [],
+  "forkedFromSceneId": 2,
+  "id": 5,
+  "isActive": false,
+  "kind": "base",
+  "name": "Lyrics",
+  "position": 0
+}
+
+== POST /stream/api/presets/2/scenes/2/fork
+< 404
+{"message":"scene not in this preset"}
+
+== POST /stream/api/presets/2/scenes/5/reshare
+< 204
+
+== POST /stream/api/presets/2/scenes/5/reshare
+< 404
+{"message":"scene not in this preset"}
+
+== DELETE /stream/api/presets/2/scenes/2
+< 204
+
+== DELETE /stream/api/presets/2/scenes/2
+< 404
+{"message":"scene not in this preset"}
+
+== POST /stream/api/presets/2/switch
+< 200
+{"id":2,"isActive":true,"name":"Young people","position":1}
+
+== POST /stream/api/presets/99999/switch
+< 404
+{"message":"stream preset not found"}
+
+== GET /stream/api/outputs/stream/def?preset=1
+< 200
+{
+  "activeSceneId": null,
+  "configRevision": 4,
+  "defaultTransitionMs": 400,
+  "id": 1,
+  "name": "Stream",
+  "presetId": 1,
+  "scenes": [
+    {"elements":[],"id":2,"isActive":false,"kind":"base","name":"Lyrics","position":0},
+    {
+      "elements": [],
+      "id": 3,
+      "isActive": false,
+      "kind": "base",
+      "name": "Welcome",
+      "position": 1,
+      "sharedWith": ["Young people"]
+    },
+    {
+      "elements": [],
+      "id": 4,
+      "isActive": false,
+      "kind": "overlay",
+      "name": "Verse",
+      "position": 0,
+      "sharedWith": ["Young people"]
+    }
+  ],
+  "slug": "stream"
+}
+
+== DELETE /stream/api/presets/2
+< 409
+{"message":"the active preset cannot be deleted"}
+
+== POST /stream/api/presets/1/switch
+< 200
+{"id":1,"isActive":true,"name":"Predvolený","position":0}
+
+== DELETE /stream/api/presets/2
+< 204
+
+== DELETE /stream/api/presets/2
+< 404
+{"message":"stream preset not found"}
+
+== GET /stream/api/presets
+< 200
+[{"id":1,"isActive":true,"name":"Predvolený","position":0}]

@@ -1,0 +1,141 @@
+== GET /listen/mics
+< 200
+[]
+
+== PUT /listen/mics
+[{"channel":"left","id":"a","language":"sk","name":"Preacher","role":"preacher","senderIp":null,"streamName":"Mic1"}]
+< 200
+[
+  {
+    "channel": "left",
+    "id": "a",
+    "language": "sk",
+    "name": "Preacher",
+    "role": "preacher",
+    "senderIp": null,
+    "streamName": "Mic1"
+  }
+]
+
+== PUT /listen/mics
+[{"channel":"left","id":"a","language":"sk","name":"Preacher","role":"preacher","senderIp":null,"streamName":"Mic1"},{"channel":"left","id":"a","language":"sk","name":"Preacher","role":"preacher","senderIp":null,"streamName":"Mic2"}]
+< 422
+{"message":"Identifikátor „a“ je použitý dvakrát."}
+
+== PUT /listen/mics
+[{"channel":"left","id":"a","language":"sk","name":"Preacher","role":"preacher","senderIp":null,"streamName":""}]
+< 422
+{"message":"Mikrofón „a“: názov VBAN streamu môže mať 1–16 znakov ASCII bez medzery na kraji."}
+
+== PUT /listen/mics
+[{"channel":"left","id":"b","language":"sk","name":"Preacher","role":"preacher","senderIp":"not an address","streamName":"Mic2"}]
+< 422
+{"message":"Mikrofón „b“: neplatná IP adresa odosielateľa."}
+
+== PUT /listen/mics
+[{"id":"a"}]
+< 422
+"Failed to deserialize the JSON body into the target type: [0]: missing field `name` at line 1 column 11"
+
+== PUT /listen/mics
+[]
+< 200
+[]
+
+== PUT /listen/recorder
+{"enabled":true}
+< 200
+{"enabledFor":"<today>"}
+
+== PUT /listen/recorder
+{"enabled":false}
+< 200
+{"enabledFor":null}
+
+== PUT /listen/recorder
+{"enabled":"wrong"}
+< 422
+"Failed to deserialize the JSON body into the target type: enabled: invalid type: string \"wrong\", expected a boolean at line 1 column 18"
+
+== PUT /listen/transcription
+{"dailyCapMinutes":60,"enabled":false}
+< 200
+{
+  "keyConfigured": false,
+  "mics": [],
+  "mode": "auto",
+  "model": "stt-rt-v6",
+  "setting": {"dailyCapMinutes":60,"enabled":false,"guestMic":null}
+}
+
+== PUT /listen/transcription
+{"enabled":false,"guestMic":"nobody"}
+< 422
+{"message":"Mikrofón hosťa „nobody“ nie je v zozname mikrofónov."}
+
+== PUT /listen/transcription
+{"dailyCapMinutes":0,"enabled":false}
+< 422
+{"message":"Denný limit prepisu môže byť 10 až 600 minút (zadané 0)."}
+
+== PUT /listen/transcription
+{}
+< 200
+{
+  "keyConfigured": false,
+  "mics": [],
+  "mode": "auto",
+  "model": "stt-rt-v6",
+  "setting": {"dailyCapMinutes":240,"enabled":false,"guestMic":null}
+}
+
+== PUT /listen/transcription
+{"enabled":"wrong"}
+< 422
+"Failed to deserialize the JSON body into the target type: enabled: invalid type: string \"wrong\", expected a boolean at line 1 column 18"
+
+== PUT /listen/session
+{"mode":"off"}
+< 200
+{
+  "keyConfigured": false,
+  "mics": [],
+  "mode": "off",
+  "model": "stt-rt-v6",
+  "setting": {"dailyCapMinutes":240,"enabled":false,"guestMic":null}
+}
+
+== PUT /listen/session
+{"mode":"auto"}
+< 200
+{
+  "keyConfigured": false,
+  "mics": [],
+  "mode": "auto",
+  "model": "stt-rt-v6",
+  "setting": {"dailyCapMinutes":240,"enabled":false,"guestMic":null}
+}
+
+== PUT /listen/session
+{"mode":"wrong"}
+< 422
+"Failed to deserialize the JSON body into the target type: mode: unknown variant `wrong`, expected one of `on`, `off`, `auto` at line 1 column 15"
+
+== GET /listen/guest/languages
+< 200
+{
+  "active": [],
+  "available": false,
+  "languages": [
+    {"code":"en","name":"English"},
+    {"code":"de","name":"German (Deutsch)"},
+    {"code":"hu","name":"Hungarian (Magyar)"},
+    … 9 more
+  ],
+  "maxLanguages": 4,
+  "refusal": "noKey"
+}
+
+== GET /listen/guest/qr
+< 200
+{"svg":null,"url":null}
