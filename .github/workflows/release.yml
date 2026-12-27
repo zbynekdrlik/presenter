@@ -202,6 +202,8 @@ jobs:
       # #470/#538: PP's stage TV opens PP; #555: PP pulls songs from SNV over tailscale.
       stage_url: ${{ vars.PP_STAGE_URL || 'http://10.77.8.205/stage' }}
       sync_peer_url: http://100.122.204.47
+      # #1163: like SNV. OBS still records at PP; it starts to work once vswitcher does.
+      recorder_url: http://strih-pp.lan:8780
 
   # #1011: local HTTPS as a church device gets it, from the runner (another machine on the
   # LAN): opt-in once the router entry exists. A job of its own, so a failure here never

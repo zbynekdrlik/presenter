@@ -113,6 +113,7 @@ async fn nothing_else_of_presenter_answers_there() {
         ("GET", "/bible/console-start"),
         ("POST", "/stage/layout"),
         ("GET", "/stream/stream"),
+        ("GET", "/listen/transcripts/2026-12-31"),
     ] {
         let (status, _) = ask(&app, method, HOST, path).await;
         assert_eq!(status, StatusCode::NOT_FOUND, "{method} {path}");

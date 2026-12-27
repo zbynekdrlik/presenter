@@ -1,6 +1,7 @@
 //! Who needs the transcript (#1043): the open interpreter screens
-//! (`/listen/ws` readers, [`ScreenGuard`]) and the operators' AI tips (the
-//! `listen.aiTips` row in [`super::Rows`]). The supervisor reads [`needed`]
+//! (`/listen/ws` readers, [`ScreenGuard`]), the operators' AI tips (the
+//! `listen.aiTips` row in [`super::Rows`]) and a service that is recorded
+//! (#1163, `service_recording`). The supervisor reads [`needed`]
 //! on every decision and publishes the [`TranscriptionDemand`] view on every
 //! change — the midnight reset of every switch included (an id counts only
 //! on its day) — INFO `transcription demand changed`.
@@ -39,9 +40,11 @@ impl Screens {
     }
 }
 
-/// The screens and the published view, owned by `Transcription`.
+/// The reasons and the published view, owned by `Transcription`.
 pub(crate) struct DemandState {
     pub(super) screens: watch::Sender<Screens>,
+    /// The service is being recorded.
+    pub(super) recorded: watch::Sender<bool>,
     pub(super) view: watch::Sender<TranscriptionDemand>,
 }
 
@@ -49,6 +52,7 @@ impl DemandState {
     pub(crate) fn new() -> Self {
         Self {
             screens: watch::channel(Screens::default()).0,
+            recorded: watch::channel(false).0,
             view: watch::channel(TranscriptionDemand::default()).0,
         }
     }
@@ -59,6 +63,17 @@ impl Transcription {
     /// the generation to wait for (`decided_on`).
     pub fn set_ai_tips(&self, row: Option<AiTipsRow>) -> u64 {
         self.change(|rows| rows.ai_tips = row)
+    }
+
+    /// Whether the service is being recorded now (#1163).
+    pub(super) fn set_recorded(&self, recorded: bool) {
+        let changed = self.demand.recorded.send_if_modified(|current| {
+            let before = std::mem::replace(current, recorded);
+            before != recorded
+        });
+        if changed {
+            tracing::info!(target: ASR_TARGET, recorded, "the recording of the service changed");
+        }
     }
 
     /// Who needs the transcript, as the supervisor last decided.
@@ -117,15 +132,17 @@ impl Drop for ScreenGuard {
 pub(super) fn needed(
     rows: &Rows,
     screens: Screens,
+    recorded: bool,
     today: NaiveDate,
     now: Instant,
 ) -> TranscriptionDemand {
     let tips_operators = tips_operators(rows.ai_tips.as_ref(), today);
     TranscriptionDemand {
         day: Some(today),
-        needed: screens.wanted(now) || !tips_operators.is_empty(),
+        needed: recorded || screens.wanted(now) || !tips_operators.is_empty(),
         tips_operators,
         interpreter_screens: screens.open,
+        recording: recorded,
         active: false,
         reason: None,
     }
@@ -157,6 +174,7 @@ pub(super) fn publish(state: &DemandState, view: TranscriptionDemand) {
             target: ASR_TARGET,
             needed = view.needed,
             active = view.active,
+            recording = view.recording,
             interpreter_screens = view.interpreter_screens,
             tips_operators = view.tips_operators.len(),
             day = ?view.day,

@@ -255,6 +255,30 @@ env vars; the transcription ships OFF.
 | `PRESENTER_LISTEN_SONIOX_ENDPOINT_DELAY_MS` | unset | Unset → endpoint detection OFF (the measured config). Any whole number, `0` included, turns it ON (`enable_endpoint_detection: true`) with `max_endpoint_delay_ms` clamped to 500–3000. Not a whole number → WARN, stays off. |
 | `PRESENTER_LISTEN_SONIOX_TRANSLATION` | on | #852 (owner 08.12.2026): the one-way translation into Slovak in the SAME Soniox stream (`translation: {"type": "one_way", "target_language": "sk"}`), shown when the interpreter taps a word of the English transcript (the sentence in Slovak). `off` / `0` / `false` / `no` (any case) switches it off — e.g. when it costs too much; `on` / `1` / `true` / `yes` or unset = on; any other value = on + WARN. Read at startup; not deployed (on by default where a Soniox key is). |
 
+### The transcript of a recorded service (#1163)
+
+| Variable | Default | Purpose |
+| -------- | ------- | ------- |
+| `PRESENTER_RECORDER_URL` | unset | The program that records the picture (vswitcher on the strih, SNV `http://strih-snv.lan:8780`). It is asked every 5 s (`GET /api/v1/state`, `recording.active`); while it records, the transcription runs with nobody else asking. Without an answer a running recording counts for 15 more minutes. Unset → a recording is no reason to transcribe. Drop-in `transcript.conf`, deploy-site.yml input `recorder_url`. |
+| `PRESENTER_TRANSCRIPT_READERS` | unset | The programs that may read a day's transcript: `name:sha256` of each one's key, split by commas. Unset → `GET /listen/transcripts/{date}` is a 404. From the repository variable `TRANSCRIPT_READERS`; an entry that is no `name:sha256` lets nobody in (WARN with its position, never its text: it may be a key). |
+
+`GET /listen/transcripts/2026-12-31` with `Authorization: Bearer <key>` answers
+
+```
+{"date": "2026-12-31", "sentences": [{"id", "micId", "language", "text", "translation", "closedAt",
+  "words": [{"text", "startMs", "endMs"}]}]}
+```
+
+`startMs` and `endMs` are ms since 1970 by the server's clock (NTP), the same time vswitcher gives as
+`atMs`, so a word is found in a recording by its start time, to about a quarter of a second. A sentence
+stands under the server's local day on which it was finished: a service over midnight is read as two
+days. A day is kept for 7 days. Only the handheld microphones are heard. The guests' port and the
+study's own address do not have it.
+
+**A new reader** makes a random key (`openssl rand -hex 32`), keeps it, and gives its hash
+(`printf %s "$KEY" | sha256sum`). The hash goes into the variable `TRANSCRIPT_READERS`; the next
+deploy lets it in.
+
 ### Guests' live translation, Gemini Live Translate (#999)
 
 The root of the guest-only listener (the guests' public hostname points there)

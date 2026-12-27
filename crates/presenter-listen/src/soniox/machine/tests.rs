@@ -975,3 +975,105 @@ fn late_finals_of_earlier_speech_do_not_answer_an_onset() {
     );
     assert!(actions.contains(&Action::Onset { latency_ms: 400 }));
 }
+
+/// What `actions` say of when their tokens were spoken, in ms after `epoch`.
+fn spoken(actions: &[Action], epoch: DateTime<Utc>) -> Vec<(i64, i64)> {
+    let batches = actions.iter().filter_map(|action| match action {
+        Action::Emit(batch) => Some(&batch.tokens),
+        _ => None,
+    });
+    let spoken = batches.flatten().filter_map(|token| token.spoken);
+    let after = |ms: i64| ms - epoch.timestamp_millis();
+    spoken
+        .map(|spoken| (after(spoken.start_ms), after(spoken.end_ms)))
+        .collect()
+}
+
+/// One final token answered at `ms`, the clock being `epoch` at `t0`.
+fn answered(
+    core: &mut SonioxCore,
+    (t0, epoch): (Instant, DateTime<Utc>),
+    conn: u32,
+    (start, end): (u64, u64),
+    ms: u64,
+) -> Vec<(i64, i64)> {
+    let actions = core.on_report(Report::Response {
+        conn,
+        resp: response(vec![token(" amen", start, end, true)]),
+        at: at(t0, ms),
+        received_at: epoch + Duration::from_millis(ms),
+    });
+    spoken(&actions, epoch)
+}
+
+/// #1163: silence is not sent and a reconnect starts a new count, so the ms of a
+/// token say nothing of the clock. Frame `i` arrives at `i * 100` ms and holds
+/// the sound of the 100 ms before.
+#[test]
+fn a_word_has_the_time_it_was_spoken_after_a_pause_and_a_reconnect() {
+    let t0 = Instant::now();
+    let clock = (t0, Utc::now());
+    let mut core = streaming(t0);
+    let mut frames = 1;
+    for i in 1..30 {
+        frames += sent(&feed(&mut core, t0, i, true)).len() as u64;
+    }
+    let first = answered(&mut core, clock, 1, (2_000, 2_350), 2_950);
+    assert_eq!(first, [(1_900, 2_250)]);
+
+    // Quiet for a long while, then a word: only its pre-roll is sent.
+    for i in 30..400 {
+        frames += sent(&feed(&mut core, t0, i, false)).len() as u64;
+    }
+    assert_eq!(core.state(), TranscriptionState::Gated);
+    let resumed = sent(&feed(&mut core, t0, 400, true));
+    let (_, first_frame) = resumed[0];
+    let start = frames * 100;
+    let word = answered(&mut core, clock, 1, (start + 50, start + 250), 40_100);
+    let heard = i64::from(first_frame) * 100 - 100;
+    assert_eq!(word, [(heard + 50, heard + 250)]);
+
+    // The connection breaks; what was sent after that word goes again.
+    let _ = core.on_report(Report::Closed {
+        conn: 1,
+        code: None,
+        reason: "reset".to_string(),
+        at: at(t0, 40_200),
+    });
+    let again = connects(&core.on_tick(at(t0, 41_200)));
+    assert_eq!(again, [(2, start + 250, ConnectKind::Retry)]);
+    let _ = connected(&mut core, t0, 2, 41_300);
+    let word = answered(&mut core, clock, 2, (100, 300), 41_400);
+    assert_eq!(word, [(heard + 350, heard + 550)], "its first time");
+    assert_eq!(core.clock.stretches(), 1, "the pause before is forgotten");
+}
+
+/// #1163: a long service goes on over a second connection.
+#[test]
+fn a_word_has_the_time_it_was_spoken_after_a_rollover() {
+    let t0 = Instant::now();
+    let clock = (t0, Utc::now());
+    let mut core = streaming(t0);
+    let _ = stream_answered(&mut core, t0, 1, 1, ROLL);
+    for i in ROLL..ROLL + 10 {
+        let _ = feed(&mut core, t0, i, true);
+    }
+    let start = u64::from(ROLL) * 100;
+    let again = connects(&core.on_tick(at(t0, start + 3_000)));
+    assert_eq!(again, [(2, start - 200, ConnectKind::Rollover)]);
+    let _ = connected(&mut core, t0, 2, start + 3_050);
+    let from = i64::from(ROLL) * 100;
+    // Sent for the second time, then sound that waited for the connection.
+    let word = answered(&mut core, clock, 2, (0, 150), start + 3_100);
+    assert_eq!(word, [(from - 300, from - 150)]);
+    let word = answered(&mut core, clock, 2, (500, 700), start + 3_200);
+    assert_eq!(word, [(from + 200, from + 400)]);
+}
+
+#[test]
+fn a_token_without_times_has_none_by_the_clock() {
+    let t0 = Instant::now();
+    let mut core = streaming(t0);
+    let actions = respond(&mut core, t0, 1, response(vec![fin()]), 500);
+    assert_eq!(spoken(&actions, Utc::now()), []);
+}

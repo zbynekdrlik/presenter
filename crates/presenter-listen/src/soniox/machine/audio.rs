@@ -4,9 +4,12 @@
 use super::*;
 
 impl SonioxCore {
-    /// Sends a frame that never went out: it gets the next session ms.
-    pub(super) fn send_new(&mut self, pcm: MicFrame, out: &mut Vec<Action>) {
+    /// Sends a frame that never went out: it gets the next session ms. It
+    /// arrived when it was full, so its sound began its own length earlier.
+    pub(super) fn send_new(&mut self, (at, pcm): (Instant, MicFrame), out: &mut Vec<Action>) {
         let ms = frame_ms(&pcm);
+        let heard = at.checked_sub(Duration::from_millis(ms)).unwrap_or(at);
+        self.clock.sent(self.sent_end_ms, heard);
         self.replay.push_back(Sent {
             start_ms: self.sent_end_ms,
             pcm: pcm.clone(),
@@ -41,6 +44,7 @@ impl SonioxCore {
 
     pub(super) fn confirm(&mut self, ms: u64) {
         self.confirmed_ms = self.confirmed_ms.max(ms);
+        self.clock.forget_before(self.confirmed_ms);
         self.trim_replay();
     }
 
@@ -75,15 +79,21 @@ impl SonioxCore {
             .collect()
     }
 
-    pub(super) fn queue(&mut self, pcm: MicFrame) {
+    pub(super) fn queue(&mut self, (at, pcm): (Instant, MicFrame)) {
         self.pending_ms += frame_ms(&pcm);
-        self.pending.push_back(pcm);
+        self.pending.push_back((at, pcm));
         while self.pending_ms > QUEUE_MAX_MS {
-            let Some(old) = self.pending.pop_front() else {
+            let Some((_, old)) = self.pending.pop_front() else {
                 break;
             };
             self.pending_ms = self.pending_ms.saturating_sub(frame_ms(&old));
             self.stats.dropped_frames += 1;
+        }
+    }
+
+    pub(super) fn queue_preroll(&mut self, now: Instant) {
+        for frame in self.take_preroll(now) {
+            self.queue(frame);
         }
     }
 
@@ -95,11 +105,10 @@ impl SonioxCore {
     }
 
     /// The pre-roll of an onset at `now`: the frames of the last second.
-    pub(super) fn take_preroll(&mut self, now: Instant) -> Vec<MicFrame> {
+    pub(super) fn take_preroll(&mut self, now: Instant) -> Vec<(Instant, MicFrame)> {
         self.preroll
             .drain(..)
             .filter(|(at, _)| now.saturating_duration_since(*at) < PRE_ROLL)
-            .map(|(_, pcm)| pcm)
             .collect()
     }
 }

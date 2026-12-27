@@ -97,7 +97,7 @@ pub(crate) mod video_source_status;
 
 pub use startup_mode::StartupMode;
 
-use crate::access::AccessIdentity;
+use crate::access::{AccessIdentity, ProgramKeys};
 use crate::ai::service::AiService;
 use crate::{
     ableset::AbleSetBridge,
@@ -199,6 +199,7 @@ pub struct AppState {
     turn: TurnService,
     /// #915: who a request is (verified Access token / remembered device).
     access_identity: Arc<AccessIdentity>,
+    transcript_readers: Arc<ProgramKeys>,
     /// #555 song-sync coordinator (nudge channel + status). Loop spawned only when
     /// PRESENTER_SYNC_PEER_URL is set.
     sync: sync::SyncCoordinator,
@@ -322,6 +323,7 @@ impl AppState {
             local_public_ip: Arc::new(config.local_public_ip.clone()),
             turn: TurnService::new(config.turn.clone()),
             access_identity: Arc::new(AccessIdentity::unconfigured()),
+            transcript_readers: Arc::new(config.transcript_readers.clone()),
             sync: sync::SyncCoordinator::new(),
             presentation_locks: PresentationLockRegistry::new(),
             ableset_disabled_warn_shown: Arc::new(AtomicBool::new(false)),
@@ -679,6 +681,15 @@ impl AppState {
     /// #915: the reader of a request (router `access_identity` middleware).
     pub(crate) fn access_identity(&self) -> &AccessIdentity {
         &self.access_identity
+    }
+
+    pub(crate) fn transcript_readers(&self) -> &ProgramKeys {
+        &self.transcript_readers
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_transcript_readers(&mut self, readers: ProgramKeys) {
+        self.transcript_readers = Arc::new(readers);
     }
 
     /// Test-only: a site whose Access app is the test one (`access::test_support`).

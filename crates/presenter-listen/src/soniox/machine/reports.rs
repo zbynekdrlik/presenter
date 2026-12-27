@@ -1,7 +1,7 @@
 //! The connection reports: connected, responses, closes, failed connects
 //! and what each error class does (#852 C3-4).
 
-use presenter_core::listen::transcript::AsrToken;
+use presenter_core::listen::transcript::{AsrToken, Spoken};
 
 use super::super::wire::{classify, classify_close, classify_status, to_tokens, ErrorClass};
 use super::*;
@@ -29,9 +29,8 @@ impl SonioxCore {
             self.send_audio(frame, ms, out);
         }
         let onset_ms = self.sent_end_ms;
-        let pending: Vec<MicFrame> = self.pending.drain(..).collect();
         self.pending_ms = 0;
-        for frame in pending {
+        for frame in std::mem::take(&mut self.pending) {
             self.send_new(frame, out);
         }
         self.next_usage_at.get_or_insert(at + USAGE_EVERY);
@@ -68,7 +67,10 @@ impl SonioxCore {
             return;
         }
         self.backoff_step = 0;
-        let tokens = to_tokens(&resp);
+        let mut tokens = to_tokens(&resp);
+        for token in &mut tokens {
+            token.spoken = self.spoken(token, offset_ms, (at, received_at));
+        }
         let fin = self.take_tokens(conn, offset_ms, tokens, at, received_at, out);
         if fin {
             if let Some(covered) = self.finalizes.pop_front() {
@@ -80,6 +82,25 @@ impl SonioxCore {
         } else if fin && matches!(self.phase, Phase::Rolling { .. }) {
             self.switch_rollover(at, true, out);
         }
+    }
+
+    /// When a token was spoken: `now` is the same moment on both clocks. Its
+    /// length is its own, so a word before a pause does not end after it.
+    fn spoken(
+        &self,
+        token: &AsrToken,
+        offset_ms: u64,
+        now: (Instant, DateTime<Utc>),
+    ) -> Option<Spoken> {
+        let start = token.start_ms?;
+        let heard = self.clock.heard(offset_ms.saturating_add(start))?;
+        let ago = ms_i64(now.0.saturating_duration_since(heard));
+        let start_ms = now.1.timestamp_millis().saturating_sub(ago);
+        let length = token.end_ms.unwrap_or(start).saturating_sub(start);
+        Some(Spoken {
+            start_ms,
+            end_ms: start_ms.saturating_add(ms_i64(Duration::from_millis(length))),
+        })
     }
 
     /// Emits the batch; returns whether it holds `<fin>`.

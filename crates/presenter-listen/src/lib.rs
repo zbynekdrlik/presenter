@@ -49,7 +49,7 @@ use presenter_core::listen::language::SpokenLanguage;
 use presenter_core::listen::mics::{fixed_mics, Mic, PULPIT_MIC_ID};
 use presenter_core::listen::recorder::RecorderSetting;
 use presenter_core::listen::status::ListenStatus;
-use presenter_kit::{retry_pause, ApiKey, Env};
+use presenter_kit::{retry_pause, ApiKey, Env, Peer};
 use tokio::sync::{broadcast, watch};
 use tokio::task::JoinError;
 use tokio::time::Instant;
@@ -72,7 +72,7 @@ use self::providers::ProviderChecks;
 use self::recorder::RecorderEnv;
 use self::soniox::config::SonioxEnv;
 use self::soniox::session::SonioxAsr;
-use self::transcription::{read_context, TranscriptionDeps};
+use self::transcription::{read_context, service_recording, TranscriptionDeps};
 use self::translate::config::GeminiEnv;
 
 /// The scripted providers and the settings of a test.
@@ -133,6 +133,8 @@ struct Inner {
     /// The guest's transcription rows, meter and state (#852 C3-7).
     transcription: Transcription,
     transcription_started: AtomicBool,
+    /// The program that records the picture of the service (#1163).
+    service_recorder: Option<Peer>,
     /// The guests' live translation sessions (#999).
     guest: Mutex<GuestTranslate>,
     /// The live check of both providers (#852 C7a); it never touches a
@@ -162,6 +164,8 @@ pub struct ListenConfig {
     guest: GeminiEnv,
     recorder: RecorderEnv,
     dante: DanteEnv,
+    /// `None`: a recording is no reason to transcribe here.
+    service_recorder: Option<Peer>,
 }
 
 impl ListenConfig {
@@ -171,6 +175,9 @@ impl ListenConfig {
             guest: GeminiEnv::read(env, given),
             recorder: RecorderEnv::read(env, given),
             dante: DanteEnv::read(env, given),
+            service_recorder: env
+                .text("PRESENTER_RECORDER_URL")
+                .and_then(|url| Peer::at(&url)),
         }
     }
 
@@ -242,6 +249,7 @@ impl ListenService {
                 soniox,
                 transcription,
                 transcription_started: AtomicBool::new(false),
+                service_recorder: settings.service_recorder.clone(),
                 guest: Mutex::new(guest),
                 providers: Mutex::new(providers),
                 spoken,
@@ -371,12 +379,16 @@ impl ListenService {
     /// (never in validate mode); `false` when it was already started.
     pub fn start_transcription(&self, store: Arc<dyn TranscriptionStore>) -> bool {
         let env = self.inner.soniox.clone();
-        self.start_transcription_with(TranscriptionDeps {
+        let started = self.start_transcription_with(TranscriptionDeps {
             key: env.key.is_some(),
             model: env.model.clone(),
             asr: Arc::new(SonioxAsr::production(env)),
             store,
-        })
+        });
+        if let Some(recorder) = self.inner.service_recorder.clone().filter(|_| started) {
+            tokio::spawn(service_recording::follow(recorder, self.clone()));
+        }
+        started
     }
 
     /// After a rows write: wait until the supervisor decided on it (no wait

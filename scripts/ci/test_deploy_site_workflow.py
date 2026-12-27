@@ -759,6 +759,38 @@ class PpReleaseTest(unittest.TestCase):
         self.assertIn("PRESENTER_ANDROID_STAGE_URL=%s\\n' \"$STAGE_URL\"", run)
         self.assertIn("PRESENTER_SYNC_PEER_URL=%s\\n' \"$SYNC_PEER_URL\"", run)
 
+    def test_a_recorded_service_is_transcribed_and_named_programs_read_it(self) -> None:
+        for inputs, strih in ((call_inputs("deploy"), "strih-snv.lan"), (pp_inputs(), "strih-pp.lan")):
+            self.assertEqual(inputs["recorder_url"], f"http://{strih}:8780")
+        service = step("Deploy systemd service")
+        self.assertEqual(service["env"]["TRANSCRIPT_READERS"], "${{ vars.TRANSCRIPT_READERS }}")
+        lines = str(service["run"]).splitlines()
+        first = next(i for i, line in enumerate(lines) if 'case "$RECORDER_URL"' in line)
+        block = "\n".join(lines[first:first + 4]).replace("${{ env.SERVICE_NAME }}", "presenter")
+        self.assertIn("transcript.conf", block)
+        with tempfile.TemporaryDirectory() as folder:
+            out = Path(folder) / "dropin"
+            script = f'ssh() {{ cat > "{out}"; }}\n{block}'
+
+            def write(url: str, readers: str) -> subprocess.CompletedProcess:
+                out.unlink(missing_ok=True)
+                env = {**os.environ, "RECORDER_URL": url, "TRANSCRIPT_READERS": readers}
+                return subprocess.run(["bash", "-euo", "pipefail", "-c", script], env=env, capture_output=True, text=True)
+
+            readers = f"clips:{'a1' * 32},notes:{'b2' * 32}"
+            for url, who in (("http://strih-snv.lan:8780", readers), ("", "")):
+                done = write(url, who)
+                self.assertEqual(done.returncode, 0, done.stderr)
+                self.assertEqual(
+                    out.read_text(encoding="utf-8"),
+                    f"[Service]\nEnvironment=PRESENTER_RECORDER_URL={url}\nEnvironment=PRESENTER_TRANSCRIPT_READERS={who}\n",
+                )
+            for url, who in (("http://a b", ""), ("http://a\nExecStart=x", ""), ("", "clips:a\nb"), ("", "%n:ab"), ("", "clips:$(id)")):
+                done = write(url, who)
+                self.assertNotEqual(done.returncode, 0, (url, who))
+                self.assertIn("::error::", done.stdout)
+                self.assertFalse(out.exists(), "nothing is written")
+
     def test_release_has_no_deploy_steps_of_its_own(self) -> None:
         jobs = load(RELEASE)["jobs"]
         # #1011 / #852 C7a: the 443 and provider checks are jobs of their own that deploy nothing.

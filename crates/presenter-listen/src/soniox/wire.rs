@@ -361,6 +361,8 @@ pub fn to_tokens(r: &SonioxResponse) -> Vec<AsrToken> {
             text: t.text.clone(),
             start_ms: t.start_ms,
             end_ms: t.end_ms,
+            // the machine knows when it was
+            spoken: None,
             confidence: t.confidence.unwrap_or(1.0),
             is_final: t.is_final.unwrap_or(false),
             language: t.language.clone(),

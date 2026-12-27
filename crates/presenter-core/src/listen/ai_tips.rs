@@ -9,7 +9,8 @@
 //! spends tokens on a later day). Absent row = everybody off.
 //!
 //! The transcription runs only while someone needs it: an interpreter screen
-//! is open or at least one operator has tips on ([`TranscriptionDemand`]).
+//! is open, at least one operator has tips on, or the service is recorded
+//! (#1163) ([`TranscriptionDemand`]).
 //! The speaker of a heard reference ([`Speaker`]) is the card's chip.
 
 use std::collections::BTreeSet;
@@ -57,8 +58,10 @@ pub struct TranscriptionDemand {
     pub tips_operators: Vec<String>,
     /// Interpreter screens open now (`/listen/ws` readers).
     pub interpreter_screens: u32,
+    /// The service is being recorded (#1163).
+    pub recording: bool,
     /// Someone needs the transcript (an interpreter screen open now or a
-    /// moment ago, or an operator's tips on).
+    /// moment ago, an operator's tips on, or a recording).
     pub needed: bool,
     /// The transcription is allowed to run now (needed, and nothing else —
     /// the switch, the key, the cap — stops it).

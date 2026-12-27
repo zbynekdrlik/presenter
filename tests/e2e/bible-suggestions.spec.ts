@@ -102,7 +102,7 @@ test("a reference the guest says becomes a card; a tap previews and only Zobrazi
   await expect(tips).toHaveAttribute("data-state", "off");
   await expect(tips).toHaveText("AI tipy: vypnuté");
   await expect(tipsLine).toContainText(
-    "Prepis teraz nebeží (žiadny operátor nemá tipy zapnuté, tlmočník nie je otvorený).",
+    "Prepis teraz nebeží (nevidno nahrávanie, žiadny operátor nemá tipy zapnuté, tlmočník nie je otvorený).",
   );
   await expect(page.locator('[data-role="console-suggestion"]')).toHaveCount(0);
   const triggers: Request[] = [];
