@@ -23,6 +23,10 @@ use presenter_core::{stage_app_install_action, StageAppInstallAction};
 use super::{EXPECTED_STAGE_APK_VERSION_CODE, KIOSK_PACKAGES_TO_SUPPRESS};
 
 const ADB_COMMAND_TIMEOUT: Duration = Duration::from_secs(10);
+/// An install sends the app and waits until the TV has put it in place. One
+/// that ran over the 10 s used to finish by itself; since #1156 a command that
+/// runs over its time is ended.
+const ADB_INSTALL_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// Injection seam for adb invocation (#421). All device I/O goes through this
 /// trait so the keep-alive wiring (`run_device_worker` → `connect_and_launch`
@@ -31,7 +35,7 @@ const ADB_COMMAND_TIMEOUT: Duration = Duration::from_secs(10);
 /// that records the invocations and returns canned `Output`.
 ///
 /// `args` is the full adb argument vector (e.g. `["-s", serial, "shell", …]`).
-/// The implementation is responsible for applying `ADB_COMMAND_TIMEOUT`.
+/// The implementation ends a command that runs longer than [`time_for`] it.
 // async-trait's expansion marks each bodiless method `#[must_use]` while the
 // boxed future it returns is already must-use — clippy::double_must_use
 // false positive on the macro output, not on our code.
@@ -41,9 +45,18 @@ pub(super) trait AdbRunner: Send + Sync {
     async fn run(&self, args: &[OsString]) -> std::io::Result<Output>;
 }
 
+fn time_for(args: &[OsString]) -> Duration {
+    if args.iter().any(|arg| arg == "install") {
+        ADB_INSTALL_TIMEOUT
+    } else {
+        ADB_COMMAND_TIMEOUT
+    }
+}
+
 /// Production [`AdbRunner`]: spawns the configured `adb` binary with a timeout.
 /// A timeout maps to an `io::Error` of kind `TimedOut` so callers handle it
-/// identically to a spawn failure.
+/// identically to a spawn failure, and ends the process: a TV that hangs would
+/// otherwise leave two more behind every cycle, up to the limit of the service.
 struct ProcessAdbRunner {
     adb_bin: Arc<OsString>,
 }
@@ -52,9 +65,10 @@ struct ProcessAdbRunner {
 impl AdbRunner for ProcessAdbRunner {
     async fn run(&self, args: &[OsString]) -> std::io::Result<Output> {
         match tokio::time::timeout(
-            ADB_COMMAND_TIMEOUT,
+            time_for(args),
             tokio::process::Command::new(self.adb_bin.as_os_str())
                 .args(args)
+                .kill_on_drop(true)
                 .output(),
         )
         .await
@@ -615,6 +629,14 @@ pub(super) async fn install_stage_apk(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_an_install_gets_more_time() {
+        let time = |parts: &[&str]| time_for(&adb_args(parts)).as_secs();
+        assert_eq!(time(&["-s", "tv:5555", "install", "-r", "app.apk"]), 60);
+        assert_eq!(time(&["-s", "tv:5555", "uninstall", "app"]), 10);
+        assert_eq!(time(&["connect", "tv:5555"]), 10);
+    }
 
     /// #1156: a TV that hangs left two more processes behind every 20 s.
     #[tokio::test]
