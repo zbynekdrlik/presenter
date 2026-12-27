@@ -110,15 +110,25 @@ class SongFilesTest(unittest.TestCase):
     """#1146: the church's songs are in a private repo, the tests have invented ones."""
 
     def test_a_song_file_is_flagged_wherever_it_lies(self) -> None:
-        for path in ("data/libraries/TYMY/001 Song.pro", "docs/Song.PRO", "tests/e2e/fixtures/other.pro"):
+        for path in ("data/libraries/TYMY/001 Song.pro", "docs/Song.PRO", "tests/e2e/fixtures/other.pro", "Songs.probundle", "old/Song.pro6", "backup/presenter.db"):
             with self.subTest(path=path):
-                found = cpb.song_violations([path])
+                found = cpb.song_violations(REPO_ROOT, [path])
                 self.assertEqual([v.file for v in found], [path])
                 self.assertIn("zbynekdrlik/presenter-songs", found[0].message)
 
     def test_the_invented_songs_of_the_tests_pass(self) -> None:
-        paths = ["tests/fixtures/libraries/NEW LEVEL/001 Song.pro", "tests/e2e/fixtures/test-import.pro", "crates/x/src/lib.rs"]
-        self.assertEqual(cpb.song_violations(paths), [])
+        generated = cpb.tracked_files(REPO_ROOT, cpb.INVENTED_FOLDER)
+        self.assertGreater(len(generated), 100)
+        paths = [*generated, "tests/e2e/fixtures/test-import.pro", "crates/x/src/lib.rs", "x/proto/slide.proto"]
+        self.assertEqual(cpb.song_violations(REPO_ROOT, paths), [])
+
+    def test_a_real_song_among_the_invented_ones_is_flagged(self) -> None:
+        with tempfile.TemporaryDirectory() as root:
+            path = cpb.INVENTED_FOLDER + "TYMY/001 Song.pro"
+            os.makedirs(os.path.dirname(os.path.join(root, path)))
+            with open(os.path.join(root, path), "wb") as handle:
+                handle.write(b"\n\x24C0FFEE00-0000-4000-8000-000000000001")
+            self.assertEqual([v.file for v in cpb.song_violations(root, [path])], [path])
 
     def test_a_tracked_private_song_is_flagged(self) -> None:
         self.assertEqual(len(cpb.private_dir_violations(["data/songs-private/TYMY/001 Song.pro"])), 1)
@@ -141,6 +151,27 @@ class SongFilesTest(unittest.TestCase):
           path: data/songs-private/
 """
         self.assertEqual(len(_violations(SONGS_CHECKOUT + upload)), 1)
+
+    def test_a_folder_above_the_songs_is_not_uploaded_or_cached(self) -> None:
+        step = """
+      - uses: {uses}
+        with:
+          path: {path}
+"""
+        takes = ("data/", ".", "./data", "data/**", "**/*.pro", "${{ github.workspace }}/data")
+        for uses in ("actions/upload-artifact@v4", "actions/cache@v4", "actions/cache/save@v4"):
+            for path, found in [(path, 1) for path in takes] + [("database/", 0), ("target/", 0), ("~/.cargo", 0)]:
+                with self.subTest(uses=uses, path=path):
+                    asked = step.replace("{uses}", uses).replace("{path}", f'"{path}"')
+                    self.assertEqual(len(_violations(SONGS_CHECKOUT + asked)), found)
+                    self.assertEqual(_violations(asked), [])
+
+    def test_a_release_job_that_clones_the_songs_itself_is_flagged(self) -> None:
+        clone = """
+      - name: Fetch
+        run: git clone git@github.com:zbynekdrlik/presenter-songs songs
+"""
+        self.assertEqual(len(_violations(clone + RELEASE_UPLOAD)), 1)
 
 
 class TrackedFilesTest(unittest.TestCase):

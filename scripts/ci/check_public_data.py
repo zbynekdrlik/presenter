@@ -14,16 +14,19 @@ Invariants:
 1. Every tracked file under ``data/bibles/`` is on the public-domain allow-list
    (``PUBLIC_MODULES``). Anything else (a ``*.mybible.zip``, a nested copy, a
    stray file) fails: once pushed it stays in the public history for good.
-   A song file (``*.pro``) is tracked only among the invented ones of the tests
-   (``INVENTED_SONGS``).
+   A song file (``*.pro``) is tracked only among the invented ones of the tests:
+   in ``INVENTED_FOLDER`` with the mark its generator writes, or
+   ``INVENTED_FILE``. ProPresenter's other forms and a database
+   (``SONG_ARCHIVES``) are never tracked.
 2. Nothing under a private folder is tracked. The paths are gitignored; a
    ``git add -f`` would publish the files.
 3. Nothing public is built from the private files. A job that publishes a
    GitHub Release asset (``softprops/action-gh-release``, ``gh release
    create|upload``) never checks out a private repo and never names a private
    folder (the release tarball is a public download), and no
-   ``actions/upload-artifact`` step uploads a path under one (the artifacts of a
-   public repo can be downloaded by any GitHub user).
+   ``actions/upload-artifact`` or ``actions/cache`` step takes a path under one,
+   or above one that the job checked out (the artifacts of a public repo can be
+   downloaded by any GitHub user, its caches read by any pull request).
 4. A job that needs private files checks their repo out in an EARLIER step,
    into its folder with ``persist-credentials: false`` (the deploy key must not
    stay in the checkout's git config on the shared self-hosted runner). A job
@@ -66,9 +69,13 @@ import yaml
 PUBLIC_DIR = "data/bibles"
 # Public-domain modules that may stay in the public repo, relative to PUBLIC_DIR.
 PUBLIC_MODULES = frozenset({"kjv.usfm.zip"})
-# The song files of the tests, every word made up: the generated libraries and
-# one empty song that ProPresenter itself wrote.
-INVENTED_SONGS = ("tests/fixtures/libraries/", "tests/e2e/fixtures/test-import.pro")
+# The song files of the tests, every word made up: the generated libraries, whose
+# ids all begin like this (make_test_songs.rs), and one empty song that
+# ProPresenter itself wrote.
+INVENTED_FOLDER = "tests/fixtures/libraries/"
+INVENTED_MARK = b"00001146-0000-4000-8000-"
+INVENTED_FILE = "tests/e2e/fixtures/test-import.pro"
+SONG_ARCHIVES = (".pro4", ".pro5", ".pro6", ".pro6x", ".probundle", ".proplaylist", ".db", ".sqlite", ".sqlite3")
 PRIVATE_VARS = (
     "PRESENTER_BIBLE_SEB",
     "PRESENTER_BIBLE_ROHACEK",
@@ -156,12 +163,24 @@ def public_dir_violations(paths: list[str]) -> list[Violation]:
     return violations
 
 
-def song_violations(paths: list[str]) -> list[Violation]:
+def _is_song(root: str, path: str) -> bool:
+    """A tracked file with songs in it that the tests' generator did not write."""
+    if path.lower().endswith(SONG_ARCHIVES):
+        return True
+    if not path.lower().endswith(".pro") or path == INVENTED_FILE:
+        return False
+    if not path.startswith(INVENTED_FOLDER):
+        return True
+    with open(os.path.join(root, path), "rb") as handle:
+        return INVENTED_MARK not in handle.read()
+
+
+def song_violations(root: str, paths: list[str]) -> list[Violation]:
     """Invariant 1 for the songs: a tracked `.pro` file is an invented one."""
     return [
         Violation(path, f"a song file may not be in this public repo; the church's songs belong in the private repo {SONGS.repo}, and the tests' invented ones are written by crates/presenter-importer/examples/make_test_songs.rs (#1146)")
         for path in paths
-        if path.lower().endswith(".pro") and not path.startswith(INVENTED_SONGS)
+        if _is_song(root, path)
     ]
 
 
@@ -246,6 +265,19 @@ def _step_name(step: dict[str, Any], index: int) -> str:
     return str(step.get("name") or step.get("id") or step.get("uses") or f"step #{index + 1}")
 
 
+def _takes(paths: str, folder: str) -> bool:
+    """Whether an upload or a cache of `paths` (one a line) takes `folder` with it."""
+    for line in paths.splitlines():
+        line = line.strip().replace("${{ github.workspace }}/", "")
+        if not line or line.startswith("!"):
+            continue
+        start = line.split("*", 1)[0]
+        whole = os.path.normpath(start) if start and not start.endswith("*") else "."
+        if whole == "." or f"{folder}/".startswith(f"{whole}/"):
+            return True
+    return False
+
+
 def _old_public_path(name: str, value: str) -> bool:
     return name in PRIVATE_VARS and f"{PUBLIC_DIR}/" in value
 
@@ -273,14 +305,17 @@ def check_job(workflow: str, job: str, spec: dict[str, Any]) -> list[Violation]:
     if any(_publishes_release(step) for step in steps):
         for index, step in enumerate(steps):
             checked_out = _private_checkout(step)
-            for private in [checked_out] if checked_out else _mentioned(step):
+            cloned = [private for private in PRIVATE if private.repo in _script(step)]
+            for private in [checked_out] if checked_out else _mentioned(step) or cloned:
                 violations.append(Violation(workflow, f"[{job}] {_step_name(step, index)}: this job publishes a GitHub Release asset (a public download) and must never check out {private.repo} or read {private.folder}/"))
+    there = {private.repo for private in map(_private_checkout, steps) if private}
     for index, step in enumerate(steps):
-        if not _uses(step, "actions/upload-artifact"):
+        if not (_uses(step, "actions/upload-artifact") or str(step.get("uses", "")).startswith("actions/cache")):
             continue
+        paths = _text(_with(step).get("path"))
         for private in PRIVATE:
-            if private.mark in _text(_with(step).get("path")):
-                violations.append(Violation(workflow, f"[{job}] {_step_name(step, index)}: uploads {private.folder}/ as a workflow artifact, which any GitHub user can download from a public repo"))
+            if private.mark in paths or (private.repo in there and _takes(paths, private.folder)):
+                violations.append(Violation(workflow, f"[{job}] {_step_name(step, index)}: takes {private.folder}/ into a workflow artifact or cache, which others can read in a public repo"))
 
     checked_out_before: set[str] = set()
     for index, step in enumerate(steps):
@@ -352,7 +387,7 @@ def workflow_paths(root: str) -> list[str]:
 
 def check_repository(root: str) -> list[Violation]:
     violations = public_dir_violations(tracked_files(root, PUBLIC_DIR))
-    violations.extend(song_violations(tracked_files(root, ":(icase)*.pro")))
+    violations.extend(song_violations(root, tracked_files(root, ".")))
     for private in PRIVATE:
         violations.extend(private_dir_violations(tracked_files(root, private.folder)))
     checkouts: list[Checkout] = []
