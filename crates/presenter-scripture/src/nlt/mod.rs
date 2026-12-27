@@ -29,10 +29,10 @@ pub const NLT: &str = "eng-nlt";
 
 /// The KJV: the NLT has its books and chapters, and the study's tables (the
 /// words, the places, the cross-references) number like it.
-pub const STRUCTURE: &str = "eng-kjv";
+pub const KJV: &str = "eng-kjv";
 
 /// Read over the internet: its text is never stored, so it cannot be searched,
-/// marked, read aloud or put into a sermon.
+/// read aloud or be the text of a sermon.
 pub fn is_remote(code: &str) -> bool {
     code.trim().eq_ignore_ascii_case(NLT)
 }
@@ -48,7 +48,7 @@ pub(crate) fn translation() -> BibleTranslation {
 /// KJV for the NLT, else itself.
 pub fn structure_source(code: &str) -> &str {
     if is_remote(code) {
-        STRUCTURE
+        KJV
     } else {
         code
     }

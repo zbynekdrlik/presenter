@@ -1,4 +1,5 @@
-//! Bible search, broadcast, and ingestion methods for [`AppState`].
+//! What the wall shows of the Bible, the slides made for it, the saved
+//! presentations and the preferences.
 
 use super::bible_labels::{legacy_slide_output, TriggerSecondary};
 use super::bible_show_log::{log_bible_show, BibleShowOrigin};
@@ -44,8 +45,6 @@ pub struct BibleTriggerOverrides {
 /// caller shows the warning to the operator.
 #[derive(Debug)]
 pub struct GeneratedBibleSlides {
-    pub main_translation: BibleTranslation,
-    pub secondary_translation: Option<BibleTranslation>,
     pub slides: Vec<Slide>,
     pub secondary_warning: Option<String>,
 }
@@ -97,22 +96,13 @@ impl AppState {
     /// (#1028: a whole chapter names the verses ON each slide).
     pub(crate) async fn generate_bible_slides(
         &self,
-        (main, secondary): (&str, Option<&str>),
+        (main, secondary): (&BibleTranslation, Option<&BibleTranslation>),
         at: &BibleReference,
         character_limit: u32,
         scope: super::slides::ReferenceScope,
     ) -> anyhow::Result<GeneratedBibleSlides> {
-        let main_translation = self
-            .scripture
-            .find_translation(main)
-            .await?
-            .ok_or_else(|| anyhow::anyhow!("unknown main translation"))?;
-        let secondary_translation = match secondary {
-            Some(code) => self.scripture.find_translation(code).await?,
-            None => None,
-        };
-        let main_passages = self.scripture.verses(&main_translation.code, at).await?;
-        let (secondary_lookup, secondary_warning) = match &secondary_translation {
+        let main_passages = self.scripture.verses(&main.code, at).await?;
+        let (secondary_lookup, secondary_warning) = match secondary {
             Some(translation) => {
                 let same_book = BibleReference {
                     book_code: main_passages
@@ -125,8 +115,8 @@ impl AppState {
             None => (HashMap::new(), None),
         };
         let slides = super::slides::compose_bible_slides_scoped(
-            &main_translation,
-            secondary_translation.as_ref(),
+            main,
+            secondary,
             &main_passages,
             &secondary_lookup,
             character_limit,
@@ -134,8 +124,6 @@ impl AppState {
             scope,
         )?;
         Ok(GeneratedBibleSlides {
-            main_translation,
-            secondary_translation,
             slides,
             secondary_warning,
         })

@@ -17,7 +17,6 @@ presenter-listen = { path = "../presenter-listen" }
 presenter-persistence = { path = "../presenter-persistence" }
 presenter-scripture = { path = "../presenter-scripture" }
 presenter-importer = { path = "../presenter-importer" }
-presenter-bible = { path = "../presenter-bible" }
 presenter-ndi = { path = "../presenter-ndi" }
 bytes = "1"
 chrono.workspace = true

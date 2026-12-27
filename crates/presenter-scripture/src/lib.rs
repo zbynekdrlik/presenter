@@ -9,7 +9,7 @@ mod read;
 #[cfg(test)]
 mod tests;
 
-pub use nlt::{is_remote, structure_source, NltConfig, RemoteBibleError, NLT, STRUCTURE};
+pub use nlt::{is_remote, structure_source, NltConfig, RemoteBibleError, KJV, NLT};
 pub use numbering::Numbering;
 
 use std::sync::Arc;

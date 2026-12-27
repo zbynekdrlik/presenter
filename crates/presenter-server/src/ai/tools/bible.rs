@@ -205,8 +205,7 @@ pub(super) async fn resolve_bible_slides(
     let translation = state
         .scripture()
         .translation(&str_field(args, "translation")?)
-        .await?
-        .code;
+        .await?;
     let book = str_field(args, "book")?;
     let chapter = u64_field(args, "chapter")? as u16;
     let verse_start = u64_field(args, "verse_start")? as u16;
@@ -235,7 +234,7 @@ pub(super) async fn resolve_bible_slides(
         chapter,
         verse_start,
         verse_end,
-        generated.main_translation.code,
+        translation.code,
         slides.len()
     );
     Ok((serde_json::to_string(&slide_data)?, preview))

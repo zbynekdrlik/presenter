@@ -3086,7 +3086,6 @@ dependencies = [
  "ppp",
  "presenter-ai",
  "presenter-api",
- "presenter-bible",
  "presenter-core",
  "presenter-importer",
  "presenter-kit",

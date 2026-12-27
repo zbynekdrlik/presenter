@@ -2,7 +2,7 @@
 paths:
   - "crates/presenter-scripture/**"
   - "crates/presenter-server/src/state/bible.rs"
-  - "crates/presenter-server/src/state/bible_manager.rs"
+  - "crates/presenter-server/src/state/bible/nlt_tests.rs"
   - "tests/e2e/bible-nlt-translation.spec.ts"
 ---
 
@@ -28,13 +28,15 @@ DISPLAY NLT text: passages are fetched on demand and cached in memory only.
 ## One door: `presenter_scripture::Scripture` (#1142)
 
 The crate owns the Bible's text: `translations`, `find_translation` / `translation`, `verses`,
-`passage`, `search`, `chapters`, `versification`, `book_name`, `numbering`. Only it knows that the
+`passage`, `neighbour`, `search`, `chapters`, `versification`, `book_name`, `numbering`. Only it knows that the
 NLT is read over the internet and everything else in the database. The server has one,
 `AppState::scripture()`.
 
 - **Never ask the `Repository` for a translation, a verse or a chapter list outside the crate**: the
-  NLT would silently be missing there. `is_remote(code)` is for who must refuse the NLT because it is
-  never stored (sermons, bookmarks, reading aloud).
+  NLT would silently be missing there. The tables of the original words (`bible_strongs_*`, the
+  markup) are the study's own and only the KJV has them. `is_remote(code)` is for who must refuse the
+  NLT because it is never stored (a sermon's text, reading aloud). A bookmark keeps only the place, so
+  it may name the NLT; a sermon may have it as the second language.
 - `find_translation` / `translation` also take the short code (`KJV`, `seb`), everything else the
   whole one. So ask `is_remote` about the code FOUND, not the one that came in.
 - The NLT has NO DB rows. Its books, chapters and verse counts come from

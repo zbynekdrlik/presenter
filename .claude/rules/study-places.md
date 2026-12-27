@@ -129,7 +129,7 @@ unchanged; the v1 Leaflet map, confidence chip and facts list are gone (see "Pla
   reader's translation (a `Memo`, so another verse asks nothing; a late answer for a translation no
   longer read is dropped). The chapter read maps each verse BACK to KJV numbering (`Numbering::kjv_place`) before
   `PlaceIndex::mentions`, so a titled psalm's own places rank first; the ±1 chapter neighbours
-  stay. `Numbering::load` is cached per translation in `CacheManager::numbering`, valid while both
+  stay. `Scripture::numbering` keeps the map per translation, valid while both
   modules' import digests (`bible_translations.source_digest`) hold: a page turn reads two keys,
   never two full verse-count scans. The other KJV-numbered dataset, the OpenBible cross-references
   (`study_crossref`), maps through the same `Numbering` (#1053, `bible-study.md` read API) — but its

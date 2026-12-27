@@ -27,10 +27,10 @@ use presenter_core::bible::{
 
 use super::study_people::{verse_marks, VerseMarks};
 use super::AppState;
-use presenter_scripture::{is_remote, structure_source, Numbering, STRUCTURE};
+use presenter_scripture::{is_remote, structure_source, Numbering, KJV};
 
 /// Strong's numbers live in the KJV only.
-const STRONGS_TRANSLATION: &str = STRUCTURE;
+const STRONGS_TRANSLATION: &str = KJV;
 const MAX_CROSS_REFERENCES: usize = 500;
 
 /// The chapters of one translation, by book number.
@@ -390,7 +390,7 @@ impl AppState {
         let total = rows.len();
         let reader = structure_source(translation);
         let own = Structure::new(&self.scripture.chapters(reader).await?);
-        let kjv = Structure::new(&self.scripture.chapters(STRUCTURE).await?);
+        let kjv = Structure::new(&self.scripture.chapters(KJV).await?);
         let mut items = Vec::with_capacity(limit.min(total));
         for row in rows.iter().take(limit) {
             match self
@@ -434,8 +434,8 @@ impl AppState {
                 let Some(place) = place_reference(kjv, row, StartVerse::Clamped) else {
                     return Ok(None);
                 };
-                let text = self.range_text(STRUCTURE, book, &place).await?;
-                (place, kjv, text, STRUCTURE)
+                let text = self.range_text(KJV, book, &place).await?;
+                (place, kjv, text, KJV)
             }
         };
         let name = names.name(book.number).unwrap_or(book.english_name);

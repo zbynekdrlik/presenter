@@ -22,14 +22,13 @@ use presenter_core::listen::detect::suggestions::SuggestionDto;
 use presenter_core::listen::detect::{Detection, Detector, HeardSentence, Structures};
 use presenter_core::listen::ws::{ListenWsMessage, TranscriptSentence};
 use presenter_core::{BibleReference, LiveEvent};
+use presenter_scripture::KJV;
 use tokio::sync::broadcast::error::RecvError;
 
 use super::bible_shown::verse_on_wall;
 use super::AppState;
 
 const TARGET: &str = "presenter::listen::suggest";
-/// The translation English (and every non-Slovak) speech is numbered in.
-const ENGLISH_CODE: &str = "eng-kjv";
 /// How often expired cards are dropped.
 const EXPIRY_TICK: Duration = Duration::from_secs(5);
 /// A structure is read again after this (a re-import changes it).
@@ -101,8 +100,9 @@ impl StructureCache {
                 return;
             }
         }
-        // No KJV installed: every sentence reads the main numbering.
-        let english = state.scripture.versification(ENGLISH_CODE).await;
+        // English (and every non-Slovak) speech is numbered like the KJV. None
+        // installed: every sentence reads the main numbering.
+        let english = state.scripture.versification(KJV).await;
         self.english = english.unwrap_or_default();
         tracing::info!(
             target: TARGET,

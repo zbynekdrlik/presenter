@@ -68,8 +68,9 @@ async fn legacy_trigger_takes_a_typed_name_and_a_short_code_and_shows_the_stored
 async fn slides_resolve_from_a_typed_name_with_the_stored_label() {
     let state = seeded().await;
     let at = BibleReference::new("Hebr", 11, 1, 2).unwrap();
+    let seb = state.scripture().translation("SEB").await.unwrap();
     let generated = state
-        .generate_bible_slides(("slk-seb", None), &at, 320, ReferenceScope::Passage)
+        .generate_bible_slides((&seb, None), &at, 320, ReferenceScope::Passage)
         .await
         .unwrap();
     assert_eq!(generated.slides.len(), 1);

@@ -8,6 +8,8 @@ use presenter_core::talk_summary::{
     bind_answer, video_id, SummaryBody, SummaryStatus, TalkSummary, TalkSummaryList,
 };
 
+use presenter_scripture::KJV;
+
 use super::AppState;
 use crate::talk_summary::captions;
 use crate::talk_summary::source::talk_text;
@@ -16,8 +18,6 @@ use crate::talk_summary::{TalkRefusal, CUT_OFF, ORPHANED};
 
 /// The list shows this many summaries.
 const LIST_LIMIT: u64 = 50;
-/// Verses fall back to this translation when the main one lacks them.
-const FALLBACK_TRANSLATION: &str = "eng-kjv";
 
 impl AppState {
     pub(crate) fn talk_summaries_enabled(&self) -> bool {
@@ -210,8 +210,9 @@ impl AppState {
         if let Some(main) = self.get_bible_preferences().await?.main_translation {
             codes.push(self.scripture.translation(&main).await?.code);
         }
-        if !codes.iter().any(|code| code == FALLBACK_TRANSLATION) {
-            codes.push(FALLBACK_TRANSLATION.to_string());
+        // For the verses the main one lacks.
+        if !codes.iter().any(|code| code == KJV) {
+            codes.push(KJV.to_string());
         }
         let mut structures = Vec::new();
         for code in codes {

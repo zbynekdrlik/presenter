@@ -9,7 +9,7 @@ use presenter_core::bible::places::PlaceVerse;
 use presenter_core::bible::resolver::Versification;
 use tokio::sync::RwLock;
 
-use crate::{structure_source, Scripture, STRUCTURE};
+use crate::{structure_source, Scripture, KJV};
 
 /// A translation's numbering against the KJV's, from both translations' verse
 /// counts.
@@ -34,13 +34,13 @@ impl Scripture {
     /// rebuilds it), so a page turn costs two key lookups, not two scans of
     /// every verse.
     pub async fn numbering(&self, translation: &str) -> anyhow::Result<Option<Arc<Numbering>>> {
-        if translation.trim().is_empty() || structure_source(translation) == STRUCTURE {
+        if translation.trim().is_empty() || structure_source(translation) == KJV {
             return Ok(None);
         }
         let repository = &self.repository;
         let digests = (
             repository.get_bible_source_digest(translation).await?,
-            repository.get_bible_source_digest(STRUCTURE).await?,
+            repository.get_bible_source_digest(KJV).await?,
         );
         if let Some(kept) = self.numberings.read().await.get(translation) {
             if kept.digests == digests {
@@ -49,7 +49,7 @@ impl Scripture {
         }
         let numbering = Arc::new(Numbering {
             other: self.versification(translation).await?,
-            kjv: self.versification(STRUCTURE).await?,
+            kjv: self.versification(KJV).await?,
         });
         tracing::info!(translation, "KJV numbering map built");
         let kept = Kept {
@@ -63,11 +63,6 @@ impl Scripture {
 }
 
 impl Numbering {
-    #[cfg(any(test, feature = "test-helpers"))]
-    pub fn new(kjv: Versification, other: Versification) -> Self {
-        Self { kjv, other }
-    }
-
     fn counts<'a>(&'a self, book_code: &'a str) -> Option<BookCounts<'a>> {
         Some(BookCounts {
             book_code,

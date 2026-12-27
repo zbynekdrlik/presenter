@@ -2,6 +2,7 @@
 //! and the numbering kept against the KJV (#1052). The NLT is a mock API (an
 //! external service, the one thing tests may mock).
 
+use std::collections::BTreeSet;
 use std::time::Duration;
 
 use presenter_core::bible::{BibleIngestionBatch, BookScope, SearchOrder};
@@ -11,7 +12,7 @@ use presenter_persistence::{Repository, RepositoryError};
 use wiremock::matchers::{path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-use crate::{NltConfig, RemoteBibleError, Scripture, NLT, STRUCTURE};
+use crate::{NltConfig, RemoteBibleError, Scripture, KJV, NLT};
 
 const FIRST_JOHN: &str = include_str!("nlt/fixtures/nlt_1jn_1_1-3.html");
 const THIRD_PSALM: &str = include_str!("nlt/fixtures/nlt_ps_3_1-3.html");
@@ -70,7 +71,7 @@ impl Church {
             .await;
         let repository = Repository::connect_in_memory().await.unwrap();
         seed(&repository, SEB, &SEB_BOOKS).await;
-        seed(&repository, STRUCTURE, &KJV_BOOKS).await;
+        seed(&repository, KJV, &KJV_BOOKS).await;
         let config = NltConfig::for_test(&nlt.uri(), Duration::from_secs(5));
         Self {
             scripture: Scripture::new(repository.clone(), config),
@@ -109,7 +110,7 @@ async fn the_nlt_is_listed_last_and_only_with_the_kjv() {
         listed.into_iter().map(|one| one.code).collect()
     };
     let listed = codes(church.scripture.translations().await.unwrap());
-    assert_eq!(listed, [STRUCTURE, SEB, NLT]);
+    assert_eq!(listed, [KJV, SEB, NLT]);
 
     let alone = Repository::connect_in_memory().await.unwrap();
     seed(&alone, SEB, &SEB_BOOKS).await;
@@ -121,12 +122,7 @@ async fn the_nlt_is_listed_last_and_only_with_the_kjv() {
 #[tokio::test]
 async fn a_translation_is_found_by_its_code_or_its_short_one() {
     let church = Church::new().await;
-    for (named, code) in [
-        ("KJV", STRUCTURE),
-        (" seb ", SEB),
-        ("SLK-SEB", SEB),
-        ("nlt", NLT),
-    ] {
+    for (named, code) in [("KJV", KJV), (" seb ", SEB), ("SLK-SEB", SEB), ("nlt", NLT)] {
         let found = church.scripture.translation(named).await.unwrap();
         assert_eq!(found.code, code, "{named}");
     }
@@ -246,7 +242,7 @@ async fn an_nlt_that_does_not_answer_is_said_as_such() {
 async fn chapters_names_and_words_of_the_nlt_cost_no_request() {
     let church = Church::new().await;
     let scripture = &church.scripture;
-    let kjv = scripture.chapters(STRUCTURE).await.unwrap();
+    let kjv = scripture.chapters(KJV).await.unwrap();
     assert_eq!(kjv.len(), 9);
     assert_eq!(scripture.chapters(NLT).await.unwrap(), kjv);
     let joel = scripture.versification(NLT).await.unwrap();
@@ -257,9 +253,12 @@ async fn chapters_names_and_words_of_the_nlt_cost_no_request() {
         assert_eq!(found.as_deref(), name, "{translation}");
     }
     let how = (BookScope::All, SearchOrder::Relevance);
-    for (translation, hits) in [(Some(NLT), 0), (Some(SEB), 10), (None, 10)] {
-        let found = scripture.search(translation, "beginning", how, 10).await;
-        assert_eq!(found.unwrap().len(), hits, "{translation:?}");
+    let cases: [(_, &[&str]); 3] = [(Some(NLT), &[]), (Some(SEB), &[SEB]), (None, &[KJV, SEB])];
+    for (translation, expected) in cases {
+        let found = scripture.search(translation, "beginning", how, 500).await;
+        let found = found.unwrap().into_iter().map(|hit| hit.translation.code);
+        let found: BTreeSet<String> = found.collect();
+        assert!(found.iter().eq(expected), "{translation:?}: {found:?}");
     }
     assert_eq!(church.asked_nlt().await, 0);
 }
@@ -285,7 +284,7 @@ async fn a_numbering_maps_both_ways_and_is_kept_until_a_reimport() {
         (2, 28),
         "built again"
     );
-    for none in [STRUCTURE, NLT, "", " "] {
+    for none in [KJV, NLT, "", " "] {
         let found = church.scripture.numbering(none).await.unwrap();
         assert!(found.is_none(), "{none:?}");
     }

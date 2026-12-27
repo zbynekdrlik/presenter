@@ -2,6 +2,7 @@
 //! translation, and without it when it does not answer. It comes from a mock
 //! API (an external network service, the one thing tests may mock).
 
+use crate::state::bible::GeneratedBibleSlides;
 use crate::state::slides::ReferenceScope;
 use crate::state::AppState;
 use presenter_core::bible::BibleIngestionBatch;
@@ -128,6 +129,22 @@ fn first_john() -> BibleReference {
     BibleReference::new_with_code("1 John", "1JN", 62, 1, 1, 3).expect("reference")
 }
 
+/// Its slides in two translations, as a request names them.
+async fn slides_in(
+    state: &AppState,
+    (main, secondary): (&str, Option<&str>),
+) -> anyhow::Result<GeneratedBibleSlides> {
+    let main = state.scripture().translation(main).await?;
+    let secondary = match secondary {
+        Some(named) => Some(state.scripture().translation(named).await?),
+        None => None,
+    };
+    let whole = ReferenceScope::Passage;
+    state
+        .generate_bible_slides((&main, secondary.as_ref()), &first_john(), 2000, whole)
+        .await
+}
+
 fn page(body: &str) -> ResponseTemplate {
     ResponseTemplate::new(200).set_body_string(body)
 }
@@ -145,21 +162,10 @@ async fn seb_main_with_nlt_secondary_names_the_book_in_english_with_nlt() {
     let mut state = seb_and_kjv().await;
     let server = mock_nlt(&mut state, "1Jn.1.1-3", page(FIXTURE_1JN), 1).await;
 
-    let generated = state
-        .generate_bible_slides(
-            ("slk-seb", Some(NLT)),
-            &first_john(),
-            2000,
-            ReferenceScope::Passage,
-        )
+    let generated = slides_in(&state, ("slk-seb", Some(NLT)))
         .await
         .expect("slides");
 
-    assert_eq!(generated.main_translation.code, "slk-seb");
-    assert_eq!(
-        generated.secondary_translation.map(|t| t.code).as_deref(),
-        Some(NLT)
-    );
     assert!(generated.secondary_warning.is_none());
     let slides = generated.slides;
     assert_eq!(slides.len(), 1);
@@ -192,13 +198,7 @@ async fn an_unreachable_nlt_secondary_loads_the_main_text_with_a_warning() {
     let mut state = seb_and_kjv().await;
     let _server = mock_nlt(&mut state, "1Jn.1.1-3", ResponseTemplate::new(500), 1).await;
 
-    let generated = state
-        .generate_bible_slides(
-            ("slk-seb", Some(NLT)),
-            &first_john(),
-            2000,
-            ReferenceScope::Passage,
-        )
+    let generated = slides_in(&state, ("slk-seb", Some(NLT)))
         .await
         .expect("the SEB text still loads");
 
@@ -219,13 +219,7 @@ async fn an_unreachable_nlt_secondary_loads_the_main_text_with_a_warning() {
     assert_eq!(bible_metadata(slide).translation_reference_label, None);
 
     // Another secondary translation keeps working meanwhile.
-    let with_kjv = state
-        .generate_bible_slides(
-            ("slk-seb", Some("eng-kjv")),
-            &first_john(),
-            2000,
-            ReferenceScope::Passage,
-        )
+    let with_kjv = slides_in(&state, ("slk-seb", Some("eng-kjv")))
         .await
         .expect("KJV still works");
     assert!(with_kjv.secondary_warning.is_none());
@@ -242,13 +236,7 @@ async fn an_unreachable_nlt_main_translation_fails_the_load_with_a_typed_error()
     let mut state = seb_and_kjv().await;
     let _server = mock_nlt(&mut state, "1Jn.1.1-3", ResponseTemplate::new(500), 1).await;
 
-    let err = state
-        .generate_bible_slides(
-            (NLT, Some("slk-seb")),
-            &first_john(),
-            2000,
-            ReferenceScope::Passage,
-        )
+    let err = slides_in(&state, (NLT, Some("slk-seb")))
         .await
         .expect_err("without the main text there is nothing to show");
 

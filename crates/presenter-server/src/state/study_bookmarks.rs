@@ -168,8 +168,8 @@ impl AppState {
         let added = match held.text_translation.as_deref() {
             Some(translation) => {
                 let chapter = (held.book_code.as_str(), held.chapter);
-                self.repository
-                    .neighbour_verse(translation, chapter, verses, side)
+                self.scripture
+                    .neighbour(translation, chapter, verses, side)
                     .await?
             }
             None => None,

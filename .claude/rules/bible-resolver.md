@@ -92,7 +92,9 @@ Jonah, Job …) are skipped by the generator.
 - `presenter::bible::name` logs only when the resolver found the verses. It has no `caller` field
   from the spec: the #850 O1 request span already prefixes the line with the path.
 - `Scripture::translation`: `KJV`, `seb`, `slk-seb`; none → 404. `find_translation` is the same for
-  who has its own answer to a miss. Every request that names one translation goes through them.
+  who has its own answer to a miss. The slides, the wall, sermons and bookmarks look the name up once
+  and go on with the code found; the study chapter, reading aloud, `/bible/books` and `/bible/search`
+  take the whole code only.
 - **A legacy broadcast shows the stored book name, never the typed one.** The request's code and
   number stay as sent (a request without a code has none), so `zid` shows as `Hebrejom` on the wall.
 - `bible_book_chapter_summaries` = canonical order (`book_number`): `/bible/books`, the console and

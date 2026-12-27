@@ -5,15 +5,23 @@
 use presenter_core::bible::resolver::{
     resolve_book_name, resolve_translation_code, BookCandidate, Versification,
 };
+use presenter_core::bible::running_text::Side;
 use presenter_core::bible::{BibleBookChapterSummary, BookScope, SearchOrder};
 use presenter_core::{BiblePassage, BibleReference, BibleTranslation};
-use presenter_persistence::RepositoryError;
+use presenter_persistence::{NeighbourVerse, RepositoryError};
 
-use crate::nlt::{self, is_remote, structure_source, NLT, STRUCTURE};
+use crate::nlt::{self, is_remote, structure_source, KJV, NLT};
 use crate::Scripture;
 
 /// A typed name in a log line is cut here: it is client input.
 const TYPED_NAME_MAX_CHARS: usize = 120;
+
+/// The stored passages inside a reference, or the one that is exactly it.
+#[derive(Clone, Copy)]
+enum Which {
+    Inside,
+    Exactly,
+}
 
 impl Scripture {
     /// The installed translations, then the NLT: it needs the internet. It is
@@ -21,7 +29,7 @@ impl Scripture {
     pub async fn translations(&self) -> anyhow::Result<Vec<BibleTranslation>> {
         let mut translations = self.repository.list_bible_translations().await?;
         let mut codes = translations.iter().map(|one| one.code.as_str());
-        if codes.any(|code| code.eq_ignore_ascii_case(STRUCTURE)) {
+        if codes.any(|code| code.eq_ignore_ascii_case(KJV)) {
             translations.push(nlt::translation());
         }
         Ok(translations)
@@ -51,29 +59,47 @@ impl Scripture {
         if is_remote(translation) {
             return self.nlt_verses(at).await;
         }
-        self.stored_verses(translation, at).await
+        self.stored(translation, at, Which::Inside).await
     }
 
-    async fn stored_verses(
+    /// What is stored under the book as `at` gives it, or, for a name under
+    /// which nothing is, under the book a person means by it.
+    async fn stored(
         &self,
         translation: &str,
         at: &BibleReference,
+        which: Which,
     ) -> anyhow::Result<Vec<BiblePassage>> {
-        let own = with_code(at, at.given_code());
-        let repository = &self.repository;
-        let found = repository.bible_passage_range(translation, &own).await?;
-        if own.book_code.is_some() || !found.is_empty() {
+        let given = with_code(at, at.given_code());
+        let found = self.stored_under(translation, &given, which).await?;
+        if given.book_code.is_some() || !found.is_empty() {
             return Ok(found);
         }
         let Some(meant) = resolve_book_name(&at.book) else {
             return Ok(found);
         };
         let other = with_code(at, Some(&meant.code));
-        let found = repository.bible_passage_range(translation, &other).await?;
+        let found = self.stored_under(translation, &other, which).await?;
         if !found.is_empty() {
             log_typed_book(&at.book, &meant);
         }
         Ok(found)
+    }
+
+    async fn stored_under(
+        &self,
+        translation: &str,
+        at: &BibleReference,
+        which: Which,
+    ) -> anyhow::Result<Vec<BiblePassage>> {
+        let repository = &self.repository;
+        match which {
+            Which::Inside => repository.bible_passage_range(translation, at).await,
+            Which::Exactly => {
+                let one = repository.find_bible_passage(translation, at).await?;
+                Ok(Vec::from_iter(one))
+            }
+        }
     }
 
     /// The one passage whose verses are exactly those of `at`. The NLT's
@@ -89,21 +115,22 @@ impl Scripture {
             }
             return Ok(self.nlt_verses(at).await?.into_iter().next());
         }
-        let own = with_code(at, at.given_code());
-        let repository = &self.repository;
-        let found = repository.find_bible_passage(translation, &own).await?;
-        if own.book_code.is_some() || found.is_some() {
-            return Ok(found);
-        }
-        let Some(meant) = resolve_book_name(&at.book) else {
-            return Ok(None);
-        };
-        let other = with_code(at, Some(&meant.code));
-        let found = repository.find_bible_passage(translation, &other).await?;
-        if found.is_some() {
-            log_typed_book(&at.book, &meant);
-        }
-        Ok(found)
+        let found = self.stored(translation, at, Which::Exactly).await?;
+        Ok(found.into_iter().next())
+    }
+
+    /// The nearest verse the translation has on one side of `verses`; `None` at
+    /// the chapter's end and for the NLT, which has no text here.
+    pub async fn neighbour(
+        &self,
+        translation: &str,
+        chapter: (&str, u16),
+        verses: (u16, u16),
+        side: Side,
+    ) -> anyhow::Result<Option<NeighbourVerse>> {
+        self.repository
+            .neighbour_verse(translation, chapter, verses, side)
+            .await
     }
 
     /// Words in the installed translations, or in one of them. The NLT has no
@@ -153,14 +180,14 @@ impl Scripture {
             verse_end: at.verse_start,
             ..at.clone()
         };
-        match self.stored_verses(source, &first).await {
+        match self.stored(source, &first, Which::Inside).await {
             Ok(verses) => Some(verses.into_iter().next()?.reference.book),
             Err(err) => {
                 tracing::warn!(
                     translation = source,
                     book = %at.book,
                     error = %err,
-                    "the book's name cannot be read"
+                    "the book's name cannot be read — another name of it is shown"
                 );
                 None
             }
