@@ -12,9 +12,9 @@ use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use crate::ai::{AiSettings, AI_SETTINGS_KEY};
+use crate::config::{Env, Shared};
 use crate::router::asked::raw;
 use crate::state::AppState;
-use crate::talk_summary::speech::SpeechConfig;
 use crate::talk_summary::test_support::{fake_ytdlp_lasting, AUDIO};
 use crate::talk_summary::{TalkConfig, TalkSummaries};
 
@@ -113,20 +113,22 @@ async fn state_with(
             .expect("ai settings");
     }
     let ytdlp = fake_ytdlp_lasting(bin, files, 0, "", fake.sleep_s, fake.duration_s);
-    let mut config = TalkConfig::from_values(enabled.then_some("on"), ytdlp.to_str());
+    let stt_url = fake.stt_url.as_deref();
+    let env = Env::of(&[
+        ("PRESENTER_TALK_SUMMARY", if enabled { "on" } else { "" }),
+        ("PRESENTER_TALK_YTDLP", ytdlp.to_str().expect("UTF-8")),
+        ("PRESENTER_TALK_STT_URL", stt_url.unwrap_or("")),
+        (
+            "PRESENTER_LISTEN_SONIOX_API_KEY",
+            stt_url.map_or("", |_| "fake-soniox"),
+        ),
+    ]);
+    let mut config = TalkConfig::read(&env, &Shared::read(&env));
     config.fetch_timeout = Duration::from_secs(10);
     config.model_timeout = Duration::from_secs(10);
     config.daily_max = fake.daily_max;
-    if let Some(url) = fake.stt_url {
-        let mut speech = SpeechConfig::from_lookup(|name| match name {
-            "PRESENTER_LISTEN_SONIOX_API_KEY" => Some("fake-soniox".into()),
-            "PRESENTER_TALK_STT_URL" => Some(url.clone()),
-            _ => None,
-        });
-        speech.poll = Duration::from_millis(20);
-        speech.max_wait = Duration::from_secs(5);
-        config.speech = speech;
-    }
+    config.speech.poll = Duration::from_millis(20);
+    config.speech.max_wait = Duration::from_secs(5);
     state.set_test_talk_summaries(TalkSummaries::new(config));
     state
 }

@@ -29,6 +29,8 @@ use std::time::Duration;
 
 use tokio::sync::Mutex;
 
+use crate::config::{Env, Shared};
+
 /// What the page says while the site does not run summaries.
 pub(crate) const OFF: &str =
     "Zhrnutie videa tu nie je zapnuté (platená AI, zapína ju len správca).";
@@ -62,61 +64,21 @@ pub(crate) struct TalkConfig {
 }
 
 impl TalkConfig {
-    #[cfg(test)]
-    pub(crate) fn from_values(enabled: Option<&str>, ytdlp: Option<&str>) -> Self {
-        Self::with_daily_max(enabled, ytdlp, None)
-    }
-
-    #[cfg(test)]
-    pub(crate) fn with_daily_max(
-        enabled: Option<&str>,
-        ytdlp: Option<&str>,
-        daily_max: Option<&str>,
-    ) -> Self {
-        Self::with_speech(
-            enabled,
-            ytdlp,
-            daily_max,
-            speech::SpeechConfig::from_lookup(|_| None),
-        )
-    }
-
-    fn with_speech(
-        enabled: Option<&str>,
-        ytdlp: Option<&str>,
-        daily_max: Option<&str>,
-        speech: speech::SpeechConfig,
-    ) -> Self {
-        let ytdlp = ytdlp
-            .map(str::trim)
-            .filter(|path| !path.is_empty())
-            .map(PathBuf::from)
-            .unwrap_or_else(default_ytdlp);
-        Self {
-            enabled: enabled.map(str::trim) == Some("on"),
-            ytdlp,
+    pub(crate) fn read(env: &Env, shared: &Shared) -> Self {
+        let config = Self {
+            enabled: env.text("PRESENTER_TALK_SUMMARY").as_deref() == Some("on"),
+            ytdlp: env
+                .path("PRESENTER_TALK_YTDLP")
+                .unwrap_or_else(default_ytdlp),
             fetch_timeout: Duration::from_secs(180),
             model_timeout: Duration::from_secs(300),
             max_tokens: 32_000,
-            daily_max: daily_max
-                .and_then(|raw| raw.trim().parse().ok())
+            daily_max: env
+                .parsed("PRESENTER_TALK_DAILY_MAX")
                 .unwrap_or(DEFAULT_DAILY_MAX),
             audio_timeout: Duration::from_secs(300),
-            speech,
-        }
-    }
-
-    pub(crate) fn from_env() -> Self {
-        let enabled = std::env::var("PRESENTER_TALK_SUMMARY").ok();
-        let ytdlp = std::env::var("PRESENTER_TALK_YTDLP").ok();
-        let daily = std::env::var("PRESENTER_TALK_DAILY_MAX").ok();
-        let speech = speech::SpeechConfig::from_lookup(|name| std::env::var(name).ok());
-        let config = Self::with_speech(
-            enabled.as_deref(),
-            ytdlp.as_deref(),
-            daily.as_deref(),
-            speech,
-        );
+            speech: speech::SpeechConfig::read(env, shared),
+        };
         tracing::info!(
             target: "presenter::study::talk",
             enabled = config.enabled,
@@ -183,10 +145,6 @@ impl TalkSummaries {
             id,
         }
     }
-
-    pub(crate) fn from_env() -> Self {
-        Self::new(TalkConfig::from_env())
-    }
 }
 
 /// Holds a summary as live; dropping it lets go.
@@ -220,42 +178,41 @@ pub(crate) enum TalkRefusal {
 mod tests {
     use super::*;
 
+    fn config(variables: &[(&str, &str)]) -> TalkConfig {
+        let env = Env::of(variables);
+        TalkConfig::read(&env, &Shared::read(&env))
+    }
+
     #[test]
     fn only_on_turns_it_on() {
-        assert!(TalkConfig::from_values(Some("on"), None).enabled);
-        assert!(TalkConfig::from_values(Some(" on "), None).enabled);
-        for value in [None, Some(""), Some("off"), Some("1"), Some("ON!")] {
-            assert!(!TalkConfig::from_values(value, None).enabled, "{value:?}");
+        let enabled = |value| config(&[("PRESENTER_TALK_SUMMARY", value)]).enabled;
+        assert!(enabled("on"));
+        assert!(enabled(" on "));
+        for value in ["", "off", "1", "ON!"] {
+            assert!(!enabled(value), "{value:?}");
         }
+        assert!(!config(&[]).enabled);
     }
 
     #[test]
     fn the_binary_is_the_setting_or_a_default() {
-        let set = TalkConfig::from_values(None, Some("/opt/x/yt-dlp"));
+        let set = config(&[("PRESENTER_TALK_YTDLP", "/opt/x/yt-dlp")]);
         assert_eq!(set.ytdlp, PathBuf::from("/opt/x/yt-dlp"));
-        let unset = TalkConfig::from_values(None, Some("  "));
+        let unset = config(&[("PRESENTER_TALK_YTDLP", "  ")]);
         assert!(unset.ytdlp.ends_with("yt-dlp"));
     }
 
     #[test]
     fn the_daily_cap_is_the_setting_or_the_default() {
-        assert_eq!(
-            TalkConfig::from_values(None, None).daily_max,
-            DEFAULT_DAILY_MAX
-        );
-        assert_eq!(
-            TalkConfig::with_daily_max(None, None, Some(" 3 ")).daily_max,
-            3
-        );
-        assert_eq!(
-            TalkConfig::with_daily_max(None, None, Some("x")).daily_max,
-            DEFAULT_DAILY_MAX
-        );
+        let cap = |value| config(&[("PRESENTER_TALK_DAILY_MAX", value)]).daily_max;
+        assert_eq!(config(&[]).daily_max, DEFAULT_DAILY_MAX);
+        assert_eq!(cap(" 3 "), 3);
+        assert_eq!(cap("x"), DEFAULT_DAILY_MAX);
     }
 
     #[test]
     fn a_summary_is_live_while_its_guard_lives() {
-        let talk = TalkSummaries::new(TalkConfig::from_values(Some("on"), None));
+        let talk = TalkSummaries::new(config(&[]));
         let guard = talk.hold(7);
         assert!(talk.is_live(7));
         assert!(!talk.is_live(8));

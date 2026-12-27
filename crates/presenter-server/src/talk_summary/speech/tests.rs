@@ -11,12 +11,16 @@ use super::*;
 
 const KEY: &str = "fake-soniox";
 
+fn read(variables: &[(&str, &str)]) -> SpeechConfig {
+    let env = Env::of(variables);
+    SpeechConfig::read(&env, &Shared::read(&env))
+}
+
 fn config(server: &MockServer) -> SpeechConfig {
-    let mut config = SpeechConfig::from_lookup(|name| match name {
-        "PRESENTER_LISTEN_SONIOX_API_KEY" => Some(format!(" {KEY} ")),
-        "PRESENTER_TALK_STT_URL" => Some(format!("{}/", server.uri())),
-        _ => None,
-    });
+    let mut config = read(&[
+        ("PRESENTER_LISTEN_SONIOX_API_KEY", &format!(" {KEY} ")),
+        ("PRESENTER_TALK_STT_URL", &format!("{}/", server.uri())),
+    ]);
     config.poll = Duration::from_millis(20);
     config.max_wait = Duration::from_secs(5);
     config.request_timeout = Duration::from_secs(5);
@@ -48,21 +52,15 @@ async fn files_and_deletes(server: &MockServer) {
 
 #[test]
 fn the_settings_default_to_the_newest_async_model_and_need_a_key() {
-    let none = SpeechConfig::from_lookup(|_| None);
+    let none = read(&[]);
     assert_eq!(none.key, None);
     assert_eq!(none.model, "stt-async-v6");
     assert_eq!(none.api_url, "https://api.soniox.com");
-    let blank = SpeechConfig::from_lookup(|name| {
-        (name == "PRESENTER_LISTEN_SONIOX_API_KEY").then(|| "  ".to_string())
-    });
+    let blank = read(&[("PRESENTER_LISTEN_SONIOX_API_KEY", "  ")]);
     assert_eq!(blank.key, None, "a blank key is no key");
-    let set = SpeechConfig::from_lookup(|name| {
-        (name == "PRESENTER_TALK_STT_MODEL").then(|| "stt-async-v7".to_string())
-    });
+    let set = read(&[("PRESENTER_TALK_STT_MODEL", "stt-async-v7")]);
     assert_eq!(set.model, "stt-async-v7");
-    let keyed = SpeechConfig::from_lookup(|name| {
-        (name == "PRESENTER_LISTEN_SONIOX_API_KEY").then(|| "secret-x".to_string())
-    });
+    let keyed = read(&[("PRESENTER_LISTEN_SONIOX_API_KEY", "secret-x")]);
     assert!(keyed.key.is_some());
     assert!(
         !format!("{keyed:?}").contains("secret-x"),

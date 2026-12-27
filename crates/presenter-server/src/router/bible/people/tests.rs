@@ -9,7 +9,8 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use super::super::places::numbering_tests::{kjv, seb, seed};
 use crate::ai::{AiSettings, AI_SETTINGS_KEY};
-use crate::place_story::{PlaceStories, PlaceStoryConfig};
+use crate::config::ServerConfig;
+use crate::place_story::PlaceStories;
 use crate::router::asked::raw;
 use crate::state::AppState;
 
@@ -99,7 +100,7 @@ async fn story_site(ai: &MockServer, enabled: bool) -> AppState {
         .set_app_setting(AI_SETTINGS_KEY, &settings)
         .await
         .expect("ai settings");
-    let mut config = PlaceStoryConfig::from_lookup(|_| None);
+    let mut config = ServerConfig::for_tests("").place_stories;
     config.enabled = enabled;
     state.set_test_place_stories(PlaceStories::new(config));
     state

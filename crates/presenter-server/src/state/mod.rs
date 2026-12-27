@@ -300,7 +300,7 @@ impl AppState {
         let state = Self {
             repository,
             live_hub: LiveHub::new(),
-            bible: BibleManager::new(),
+            bible: BibleManager::new(config),
             companion: CompanionManager::new(&config.companion),
             resolume_registry: ResolumeRegistry::new()?,
             android_stage_registry,

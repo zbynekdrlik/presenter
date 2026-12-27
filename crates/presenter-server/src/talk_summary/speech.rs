@@ -21,7 +21,7 @@ use serde::Deserialize;
 use serde_json::json;
 use tokio::io::AsyncReadExt;
 
-use crate::study_audio::config::ApiKey;
+use crate::config::{ApiKey, Env, Shared};
 
 pub(crate) const DEFAULT_API_URL: &str = "https://api.soniox.com";
 pub(crate) const DEFAULT_MODEL: &str = "stt-async-v6";
@@ -43,16 +43,14 @@ pub(crate) struct SpeechConfig {
 }
 
 impl SpeechConfig {
-    pub(crate) fn from_lookup(get: impl Fn(&str) -> Option<String>) -> Self {
-        let value = |name: &str| {
-            get(name)
-                .map(|v| v.trim().to_string())
-                .filter(|v| !v.is_empty())
-        };
+    pub(crate) fn read(env: &Env, shared: &Shared) -> Self {
         Self {
-            key: value("PRESENTER_LISTEN_SONIOX_API_KEY").map(ApiKey),
-            model: value("PRESENTER_TALK_STT_MODEL").unwrap_or_else(|| DEFAULT_MODEL.to_string()),
-            api_url: value("PRESENTER_TALK_STT_URL")
+            key: shared.soniox_key.clone(),
+            model: env
+                .text("PRESENTER_TALK_STT_MODEL")
+                .unwrap_or_else(|| DEFAULT_MODEL.to_string()),
+            api_url: env
+                .text("PRESENTER_TALK_STT_URL")
                 .unwrap_or_else(|| DEFAULT_API_URL.to_string())
                 .trim_end_matches('/')
                 .to_string(),

@@ -6,12 +6,16 @@ mod env;
 pub use env::{parse_bool_flag, Env};
 
 use crate::access::AccessConfig;
+use crate::bible_remote::NltConfig;
 use crate::https::HttpsConfig;
 use crate::listen::translate::config::bare_host;
 use crate::osc::OscConfig;
+use crate::place_story::PlaceStoryConfig;
 use crate::router::study_site;
 use crate::stage_connections::StageHeartbeatConfig;
 use crate::state::{CompanionConfig, StartupMode};
+use crate::study_audio::config::StudyAudioConfig;
+use crate::talk_summary::TalkConfig;
 use crate::turn::TurnKey;
 use anyhow::Context;
 
@@ -37,6 +41,20 @@ pub struct ServerConfig {
     pub(crate) access: AccessConfig,
     /// `None` = off, `Err` = on, but a value cannot be used.
     pub(crate) https: Option<Result<HttpsConfig, String>>,
+    pub(crate) nlt: NltConfig,
+    pub(crate) study_audio: StudyAudioConfig,
+    pub(crate) talk: TalkConfig,
+    pub(crate) place_stories: PlaceStoryConfig,
+}
+
+/// A paid service's key; its `Debug` never prints it.
+#[derive(Clone, PartialEq, Eq)]
+pub(crate) struct ApiKey(pub(crate) String);
+
+impl std::fmt::Debug for ApiKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("ApiKey(..)")
+    }
 }
 
 /// What more than one part needs.
@@ -46,6 +64,8 @@ pub(crate) struct Shared {
     pub(crate) sync_peer_url: Option<String>,
     /// The guests' public name, as [`bare_host`] gives it.
     pub(crate) guest_host: Option<String>,
+    /// Listening, reading aloud and the transcripts of talks are all Soniox.
+    pub(crate) soniox_key: Option<ApiKey>,
 }
 
 impl ServerConfig {
@@ -70,6 +90,10 @@ impl ServerConfig {
             turn: TurnKey::read(env),
             access: AccessConfig::read(env, &shared),
             https: HttpsConfig::read(env, &shared),
+            nlt: NltConfig::read(env),
+            study_audio: StudyAudioConfig::read(env, &shared),
+            talk: TalkConfig::read(env, &shared),
+            place_stories: PlaceStoryConfig::read(env, &shared),
             shared,
         })
     }
@@ -92,6 +116,7 @@ impl Shared {
             database_url: database_url.to_string(),
             sync_peer_url: peer.filter(|url| !url.is_empty()),
             guest_host: env.text(GUEST_HOST_VAR).map(|host| bare_host(&host)),
+            soniox_key: env.text("PRESENTER_LISTEN_SONIOX_API_KEY").map(ApiKey),
         }
     }
 }
@@ -118,6 +143,12 @@ mod tests {
         assert_eq!(config.osc.listen_port, None);
         assert_eq!(config.osc.host_port, None);
         assert_eq!(config.heartbeat.interval, Duration::from_millis(1500));
+    }
+
+    #[test]
+    fn a_key_debug_print_hides_the_key() {
+        let printed = format!("{:?}", ApiKey("SECRETKEY".to_string()));
+        assert!(!printed.contains("SECRETKEY"));
     }
 
     #[test]
