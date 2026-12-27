@@ -92,10 +92,8 @@ pub(super) async fn play_for_test(
     body: bytes::Bytes,
 ) -> Result<axum::http::StatusCode, AppError> {
     let samples = body.chunks_exact(2);
-    let sound = samples
-        .map(|pair| f64::from(i16::from_le_bytes([pair[0], pair[1]])) / 32_767.0)
-        .collect();
-    if state.play(&mic_id, sound) {
+    let sound = samples.map(|pair| i16::from_le_bytes([pair[0], pair[1]]));
+    if state.play(&mic_id, sound.collect()) {
         Ok(axum::http::StatusCode::NO_CONTENT)
     } else {
         Err(AppError::not_found(
@@ -139,8 +137,9 @@ mod tests {
     async fn sound_on_a_dante_channel_shows_in_the_status_of_its_mic() {
         let state = AppState::in_memory_with_mics().await.unwrap();
         assert!(state.start_listen().await);
-        let tone: Vec<f64> = (0..16_000)
-            .map(|n| 0.5 * (f64::from(n) * std::f64::consts::TAU / 16.0).sin())
+        let tone: Vec<i16> = (0..16_000)
+            .map(|n| 16_383.5 * (f64::from(n) * std::f64::consts::TAU / 16.0).sin())
+            .map(|sample| sample.round() as i16)
             .collect();
         let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
         let mut playing = false;

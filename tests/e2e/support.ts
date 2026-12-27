@@ -412,11 +412,9 @@ export async function startTestServer(
       process.env.PRESENTER_DRIVE_URL ?? "http://127.0.0.1:1",
     PRESENTER_DRIVE_DOWNLOAD_URL:
       process.env.PRESENTER_DRIVE_DOWNLOAD_URL ?? "http://127.0.0.1:1",
-    // #852 C1a: a test server's VBAN receiver must never take the dev
-    // service's 0.0.0.0:6980 (the runner host) — a copied DB may carry
-    // listen.mics. A spec that sends VBAN reads the port from /listen/status.
-    PRESENTER_LISTEN_VBAN_ADDR:
-      process.env.PRESENTER_LISTEN_VBAN_ADDR ?? "127.0.0.1:0",
+    // No Dante device, so no microphones, unless a spec names an interface
+    // (tests/e2e/test-mics.ts: `test` = the device a spec plays sound into).
+    PRESENTER_LISTEN_DANTE_IFACE: process.env.PRESENTER_LISTEN_DANTE_IFACE ?? "",
     // #852 C3-8: the guest transcription (Soniox) gets a dead loopback and NO
     // key by default (an empty value counts as unset), so no spec ever dials
     // stt-rt.soniox.com or spends a paid minute. A spec that needs it sets
@@ -426,14 +424,12 @@ export async function startTestServer(
     PRESENTER_LISTEN_SONIOX_API_KEY:
       process.env.PRESENTER_LISTEN_SONIOX_API_KEY ?? "",
     // #999: the guests' live translation (Gemini Live) the same way: a dead
-    // loopback and NO key unless a spec sets its own fake + key, and the
-    // translated mic defaults to the Dante preacher (absent on a test server);
-    // no guest listener / hostname unless a spec names them.
+    // loopback and NO key unless a spec sets its own fake + key; no guest
+    // listener / hostname unless a spec names them.
     PRESENTER_LISTEN_GEMINI_URL:
       process.env.PRESENTER_LISTEN_GEMINI_URL ?? "ws://127.0.0.1:9",
     PRESENTER_LISTEN_GEMINI_API_KEY:
       process.env.PRESENTER_LISTEN_GEMINI_API_KEY ?? "",
-    PRESENTER_LISTEN_GUEST_MIC: process.env.PRESENTER_LISTEN_GUEST_MIC ?? "",
     PRESENTER_GUEST_HOST: process.env.PRESENTER_GUEST_HOST ?? "",
     PRESENTER_GUEST_PORT: process.env.PRESENTER_GUEST_PORT ?? "",
     // #1080: no talk summaries (paid AI + YouTube) unless a spec turns them on

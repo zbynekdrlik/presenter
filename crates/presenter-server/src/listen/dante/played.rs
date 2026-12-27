@@ -1,7 +1,7 @@
 //! A Dante device for tests: it plays what a test hands it into its channels at
 //! the speed of sound, through the real tap, cutter and health. Only a test
 //! build has it, on a box whose interface is called [`INTERFACE`]; the browser
-//! tests reach it by `POST /test/listen/{channel}`.
+//! tests and a replayed recording reach it by `POST /test/listen/{mic}`.
 
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -17,11 +17,12 @@ use super::APP_RATE_HZ;
 pub(crate) const INTERFACE: &str = "test";
 /// How often the device hands sound over.
 const EVERY: Duration = Duration::from_millis(10);
+const FULL_SCALE: f64 = 32_767.0;
 
 /// What one channel plays: the sound, round and round, and where it is in it.
 #[derive(Debug, Default)]
 struct Playing {
-    sound: Vec<f64>,
+    sound: Vec<i16>,
     at: usize,
     written: u64,
 }
@@ -35,8 +36,10 @@ impl Playing {
         let from = self.at;
         self.at = (from + frames) % self.sound.len();
         self.written += frames as u64;
-        let round = self.sound.iter().copied().cycle();
-        round.skip(from).take(frames).collect()
+        let round = self.sound.iter().cycle().skip(from).take(frames);
+        round
+            .map(|&sample| f64::from(sample) / FULL_SCALE)
+            .collect()
     }
 }
 
@@ -53,7 +56,7 @@ impl Player {
 
     /// Play `sound` (16 kHz) into `channel` round and round, in place of what it
     /// played; an empty one stops it. `false` = the device has no such channel.
-    pub(crate) fn play(&self, channel: usize, sound: Vec<f64>) -> bool {
+    pub(crate) fn play(&self, channel: usize, sound: Vec<i16>) -> bool {
         match self.channels().get_mut(channel) {
             Some(playing) => {
                 playing.sound = sound;

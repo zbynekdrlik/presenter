@@ -390,7 +390,7 @@ impl ListenService {
     /// round in place of what it played; an empty one stops it. `false` = no such
     /// mic, or the test device does not run.
     #[cfg(any(test, feature = "test-helpers"))]
-    pub(crate) fn play(&self, mic_id: &str, sound: Vec<f64>) -> bool {
+    pub(crate) fn play(&self, mic_id: &str, sound: Vec<i16>) -> bool {
         let channel = self.mics().iter().position(|mic| mic.id == mic_id);
         channel.is_some_and(|channel| self.inner.player.play(channel, sound))
     }

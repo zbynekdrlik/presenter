@@ -622,25 +622,6 @@ jobs:
           set -euo pipefail
           python3 -m unittest discover -s scripts/dev -p 'test_fn_length_check.py' -v
 
-      # #852 C1a: the VBAN box tools (scripts/dev/listen). The sender's golden
-      # packet is the one the Rust decoder test pins (presenter-core
-      # audio/vban/tests.rs).
-      # The sender's file replay decodes with the real `ffmpeg` binary (its test
-      # must FAIL, never skip, without it). gstreamer1.0-libav ships the libraries,
-      # not the binary. The apt lists are fresh: the job's first step ran
-      # `apt-get update`.
-      - name: Install ffmpeg for the VBAN replay test (#852)
-        timeout-minutes: 10
-        run: |
-          set -euo pipefail
-          sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 install -y -qq ffmpeg
-          ffmpeg -version | sed -n '1p'
-
-      - name: Test VBAN box tools (#852)
-        run: |
-          set -euo pipefail
-          python3 -m unittest discover -s scripts/dev/listen -p 'test_vban_*.py' -v
-
       - name: Run CI shell tests
         run: |
           # Regression guard for #374: the function-length gate was a silent
@@ -1772,6 +1753,14 @@ jobs:
             echo "No listening key set — transcription and guest translation have no key; any stale $SECRET_FILE removed"
           fi
           ssh deploy-target "sudo systemctl daemon-reload"
+
+      # The dev instance is a test build: its microphones are the device a recording is
+      # played into (.claude/rules/listen-mics.md), never a device on the Dante network.
+      - name: Give the dev instance its test microphones (#1142)
+        run: |
+          set -euo pipefail
+          printf '[Service]\nEnvironment=PRESENTER_LISTEN_DANTE_IFACE=test\n' |
+            ssh deploy-target "sudo tee /etc/systemd/system/${{ env.SERVICE_NAME }}.service.d/dante-listen.conf >/dev/null && sudo systemctl daemon-reload"
 
       - name: Start service
         run: |

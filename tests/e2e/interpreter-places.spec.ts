@@ -1,6 +1,4 @@
 import { test, expect, type Browser, type BrowserContextOptions, type Page } from "@playwright/test";
-import { spawn, type ChildProcess } from "node:child_process";
-import { once } from "node:events";
 import path from "node:path";
 import {
   REPO_ROOT,
@@ -15,6 +13,7 @@ import {
   type ServerHandle,
 } from "./support";
 import { startFakeSoniox, type FakeSoniox } from "./fake-soniox";
+import { TEST_IFACE, fallSilent, speak } from "./test-mics";
 import { watchWallRequests } from "./study-support";
 
 // #1042 (owner 6.12.2026, mockup v1 @47aeea92): the interpreter's screen
@@ -24,24 +23,14 @@ import { watchWallRequests } from "./study-support";
 // Soniox (tests/e2e/fake-soniox.ts) plays `soniox-places.jsonl` in a loop:
 // "Luke chapter 24, from verse 38, I'm reading from the NIV." / "Mark
 // 10:45" / "John 3:16 in the King James" (the E2E main translation, the
-// Milosť sample, has only the four gospels: a place it lacks is dropped). The real VBAN sender plays a
-// voiced tone as the guest's mic (configured `en`: its speaker is foreign).
+// Milosť sample, has only the four gospels: a place it lacks is dropped). A voiced
+// tone plays into a microphone as the guest (tagged `en`: its speaker is foreign).
 //
 // Latency (the owner's "extremely low latency"): from the moment the fake
 // SENT the words "…verse 38" (still an open sentence) to the place on the
 // tablet, polled every 25 ms — budget 1 s.
 
 const KEY = "e2e-test-key-not-real";
-const GUEST_STREAM = "E2E_GUEST";
-const GUEST = {
-  id: "guest",
-  name: "Hosť (test)",
-  streamName: GUEST_STREAM,
-  senderIp: null,
-  channel: "left",
-  language: "en",
-  role: "guest",
-};
 const FIXTURE = path.join(REPO_ROOT, "tests", "e2e", "fixtures", "listen", "soniox-places.jsonl");
 const LATENCY_BUDGET_MS = 1_000;
 
@@ -58,11 +47,13 @@ test.beforeAll(async ({}, testInfo) => {
   fake = await startFakeSoniox(FIXTURE);
   process.env.PRESENTER_LISTEN_SONIOX_URL = fake.url;
   process.env.PRESENTER_LISTEN_SONIOX_API_KEY = KEY;
+  process.env.PRESENTER_LISTEN_DANTE_IFACE = TEST_IFACE;
   try {
     serverHandle = await startTestServer(config.port, config.dbUrl, config.oscPort);
   } finally {
     delete process.env.PRESENTER_LISTEN_SONIOX_URL;
     delete process.env.PRESENTER_LISTEN_SONIOX_API_KEY;
+    delete process.env.PRESENTER_LISTEN_DANTE_IFACE;
   }
 });
 
@@ -90,50 +81,12 @@ async function openPage(
   return page;
 }
 
-async function vbanPort(page: Page): Promise<number> {
-  let port = 0;
-  await expect
-    .poll(async () => {
-      const reply = await page.request.get(url("/listen/status"));
-      const localAddr: string = (await reply.json()).socket.localAddr ?? "";
-      port = Number(localAddr.split(":").pop());
-      return port;
-    })
-    .toBeGreaterThan(0);
-  return port;
-}
-
-function startSender(port: number, seconds: number): ChildProcess {
-  return spawn(
-    "python3",
-    [
-      path.join(REPO_ROOT, "scripts", "dev", "listen", "vban_send.py"),
-      "--to",
-      `127.0.0.1:${port}`,
-      "--stream",
-      GUEST_STREAM,
-      "--seconds",
-      String(seconds),
-      "--amplitude",
-      "0.5",
-    ],
-    { stdio: "inherit" },
-  );
-}
-
-async function stopSender(sender: ChildProcess): Promise<void> {
-  if (sender.exitCode !== null || sender.signalCode !== null) return;
-  sender.kill("SIGTERM");
-  await once(sender, "exit");
-}
-
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 test("the interpreter sees the guest's places at once and reads them on his own", async ({ browser }) => {
   const errors: string[] = [];
   const owner = await openPage(browser, { viewport: { width: 1400, height: 900 } }, "/ui/settings", errors);
-  expect((await owner.request.put(url("/listen/mics"), { data: [GUEST] })).ok()).toBe(true);
-  const setting = { enabled: true, guestMic: "guest", dailyCapMinutes: 30 };
+  const setting = { enabled: true, dailyCapMinutes: 30 };
   expect((await owner.request.put(url("/listen/transcription"), { data: setting })).ok()).toBe(true);
   expect((await owner.request.put(url("/listen/session"), { data: { mode: "on" } })).ok()).toBe(true);
   const tablet = await openPage(browser, TABLET_1180, "/ui/interpreter", errors);
@@ -141,7 +94,7 @@ test("the interpreter sees the guest's places at once and reads them on his own"
   const places = tablet.locator('[data-role="interpreter-place"]');
   const luke = places.filter({ has: tablet.locator('[data-role="interpreter-place-label"]', { hasText: /24:38$/ }) });
   const sentBefore = fake.sent.length;
-  const sender = startSender(await vbanPort(owner), 220);
+  await speak(owner.request, baseURL);
   try {
     // LATENCY: the words "… verse 38" were sent (the sentence still open)
     // → the place on the tablet, polled every 25 ms.
@@ -277,7 +230,7 @@ test("the interpreter sees the guest's places at once and reads them on his own"
     // nothing on the interpreter's page ever touched the wall
     expect(wallRequests).toEqual([]);
   } finally {
-    await stopSender(sender);
+    await fallSilent(owner.request, baseURL);
   }
   expect((await owner.request.put(url("/listen/session"), { data: { mode: "off" } })).ok()).toBe(true);
   expect((await owner.request.post(url("/bible/clear"), { data: {} })).ok()).toBe(true);

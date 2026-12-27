@@ -163,7 +163,7 @@ impl AppState {
 
     /// Play into a microphone's channel of the test device.
     #[cfg(any(test, feature = "test-helpers"))]
-    pub(crate) fn play(&self, mic_id: &str, sound: Vec<f64>) -> bool {
+    pub(crate) fn play(&self, mic_id: &str, sound: Vec<i16>) -> bool {
         self.listen.play(mic_id, sound)
     }
 

@@ -75,7 +75,7 @@ engine: "FINDING R2" (`gemini-3.5-live-translate-preview`, 3.2–3.6 s phrase-en
 - Source = `PRESENTER_LISTEN_GUEST_MIC` (default `pulpit`, #852 28.11: the ONE voiced Dante handheld,
   `listen/pulpit.rs` — Gemini detects the spoken language, so a Slovak pastor or a foreign guest needs
   no switch), its 16 kHz 20 ms chunks. A box without that source refuses (`noSource`,
-  `ListenService::has_source`) — PRBA, CI; dev names a VBAN mic (PP has `pulpit` from its first release with #1004).
+  `ListenService::has_source`) — a box without microphones (PRBA, CI).
 - Audio goes out only while the mic is voiced: a chunk > −50 dBFS opens the gate, `HANGOVER` 2 s of
   quiet closes it, the last 1 s (`PRE_ROLL_CHUNKS` = 50) is sent with every onset. A silent mic = no
   messages = no reported tokens (FINDING C1). Chunks before a connection is ready wait in `pending` (≤ 5 s = 250, oldest
@@ -157,7 +157,7 @@ engine: "FINDING R2" (`gemini-3.5-live-translate-preview`, 3.2–3.6 s phrase-en
   removes it). SNV: `guest_port: "8099"` in deploy.yml + the repository variable `SNV_GUEST_HOST`
   (`listen.newlevel.media`); PP (#1004): the same inputs in release.yml + `PP_GUEST_HOST`
   (`listen-pp.newlevel.media`); PRBA / dev have none. "Verify deployment" curls the guest port:
-  `/` = 200, `/ui/operator`, `/ui/settings`, `/settings`, `/listen/status`, `/listen/mics`,
+  `/` = 200, `/ui/operator`, `/ui/settings`, `/settings`, `/listen/status`,
   `/libraries/summary` = 404, and fails if the main port's `/` is the WASM shell.
 - The hostname itself (DNS + tunnel ingress to the guest port) is airuleset's publish-app lane
   (airuleset#1403), not here.
@@ -219,7 +219,7 @@ engine: "FINDING R2" (`gemini-3.5-live-translate-preview`, 3.2–3.6 s phrase-en
 - E2E `guest-translate.spec.ts` + `fake-gemini.ts`: the test server gets `PRESENTER_GUEST_PORT`
   (a free port) and the page is `http://127.0.0.1:<guest port>/` (a secure context, so the
   AudioWorklet exists); phone, pick → Play →
-  `waiting` (nothing sent) → the real VBAN sender → `live`, chunks + played samples, transcript,
+  `waiting` (nothing sent) → a tone in the first microphone → `live`, chunks + played samples, transcript,
   original toggle; the guest listener 404s everything else; zero console errors. The PLAYED-samples
   proof runs in Firefox through a private null-sink PulseAudio (`startNullSink`): the runner has no
   sound server (a browser never resumes its AudioContext without one), and dev2's Chromium never

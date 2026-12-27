@@ -35,8 +35,8 @@ and access from outside need it.
 - `state/` is `AppState`: the operations, the caches and the memory of what is on now.
 - `live.rs` is the hub of live messages; `/live/ws` sends them to the pages.
 - `companion/`, `resolume/`, `osc/`, `ableset/`, `android_stage/` each talk to one thing outside.
-- `listen/` receives the preacher's microphone (Dante; VBAN carries the recordings of the tests), sends it to
-  transcription and translation, and keeps the transcript.
+- `listen/` is the four microphones, the channels of Presenter's own Dante device: it sends them to transcription
+  and translation, records them and keeps the transcript.
 - `ai/`, `place_story/`, `talk_summary/`, `study_audio/`, `bible_remote/` call paid or remote services.
 - `https/` and `access/` serve the public names directly in the church's network and tell who is reading.
 - `ui/home.rs` is the one page written on the server, the signpost at `/`.

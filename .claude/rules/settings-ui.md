@@ -122,54 +122,13 @@ Everything else is shared: put a new list behaviour or guard in `list_card.rs` /
   matches the editor: same open generation AND same target (`save_is_current`,
   unit-tested); otherwise the card toasts the error.
 
-## Listening microphones card (#852 C1b-6): whole list behind per-mic save / delete
+## Microphones card "Počúvanie" (#852 C1b, #933)
 
-`settings/listen.rs` is a thin `ListCard<MicConfig>` with Slovak copy in its
-`CardText` (incl. `unsaved_title` / `saving_title`); its `EditorForm` lives in
-`settings/listen_form.rs` (`MicForm`: name, VBAN stream, optional sender IP,
-channel / language / role `<select>`s with `prop:selected` per option, the #827
-rule; split out so `listen.rs` can grow the health / switch lines under 800).
+`listen.rs` (the poll, the recorder switch), `listen_mics.rs` (the device line and the four read-only rows)
+and `listen_transcription.rs` (the paid transcript) share ONE `GET /listen/status` poll. There is nothing
+to add or edit: what feeds a channel is patched in Dante.
 
-- The API is the WHOLE list (`GET|PUT /listen/mics`). `CardItem::save` / `delete`
-  read the list, change one mic (`apply_draft`) and `PUT` it back. Two tabs saving
-  within that one round trip can lose one edit: accepted for one Settings card and
-  ≤ 4 mics — do not add per-mic endpoints or ETags for it. A save of a mic deleted
-  meanwhile is refused with `ApiError::NotFound("Tento mikrofón medzitým niekto
-  odstránil.")`, never re-added.
-- The server validates the whole list; its 422 text shows in the editor line
-  (`ApiError::Refused` → `failure_text`). The card checks only
-  name and stream itself.
-- A new mic's id is `mic_id_for_role` (`guest` / `interp` / `preacher`, then `-2` …),
-  never derived from the name; it never changes on edit (it names the recordings)
-  and the row's aside ends with "id <id>". The editor shows it too (`listen-id`,
-  `id_line`): an existing mic's own id, a new mic's `mic_id_for_role` over the listed
-  ids, recomputed from the role select — so the server's refusal ("Mikrofón „guest-2“:
-  …") names an id the operator has seen. The listed ids reach `MicForm::new` through
-  the `TakenIds` context `ListenCard` provides (a form cannot see the list): a
-  `Signal` DERIVED from the list, never an `RwSignal` mirrored by an `Effect` (that
-  lags a tick behind the list). The form is built inside `ListCard::new`, before the
-  list exists, so the signal reads a cell `ListenCard` fills right after the card;
-  the save still assigns the id from the list it just read.
-- `GET /listen/mics` is a quiet GET (`request_log.rs`): the card's 5 s list poll.
-- Dante (#933): the editor saves VBAN mics only — no transport select, no Dante field
-  (`into_config` always writes `transport: vban`, no `dante`); `ROLES` never offers `moderator`
-  (`FIXED_ROLES` only captions it). The two fixed Dante mics are a read-only part of the card,
-  `listen_dante.rs` (`DanteMics`): the `listen-dante` device line (`dante_line`) and one
-  `listen-dante-mic` row per Dante mic of `/listen/status` (`listen-dante-channel`, the shared
-  `listen-state` / `listen-config` / `listen-health` / `listen-recording` / `listen-error` parts,
-  no buttons), all through `Memo`s over the card's one status signal, keyed by id. Its rows reuse
-  the list classes; add no class without CSS.
-- E2E `settings-listen.spec.ts` drives the three selects with real `selectOption`
-  (a broken `on_change` must fail it), reads the stored list back through the API
-  (a whole-list PUT must leave the other mic unchanged) and measures `.settings-layout`
-  at 360 px with the editor open. The two tests that provoke a refused save
-  count-assert its `Failed to load resource … 422` line (one each), then
-  `toEqual([])` on the rest; the edit test has none and asserts `toEqual([])`.
-  Every test resets the mics and the recorder through `request.put` first
-  (order-independent, no serial mode), and the server records into a temp folder
-  (`PRESENTER_LISTEN_RECORDINGS_DIR` set around `startTestServer`).
-
-Health, socket and recorder (#852 C1b-7):
+The poll and the recorder:
 - One `GET /listen/status` poll every 2 s (`start_status_poll`), numbered by
   `ResponseOrder`. `tick(visible, holds_status)` decides each tick (pure, unit-tested):
   the card is on screen (`offsetParent`) → fetch; hidden → fetch NOTHING and drop the
@@ -186,18 +145,14 @@ Health, socket and recorder (#852 C1b-7):
   never re-renders it. It PUTs `/listen/recorder`; once the PUT is answered the box
   shows what the server stored (`enabled_for.is_some()`), a failed PUT restores the
   state from before the click, and the next fetch confirms. It is disabled with no
-  status, and when it is off and no mic exists ("Najprv pridaj mikrofón") — an ON
+  status, and when it is off and the box has no microphones — an ON
   switch always stays switchable off. With no status it is `indeterminate`
   (`prop:indeterminate` on a `Memo<bool>`) and the line says "Stav nahrávania nie je
   známy." — a disabled, unchecked box must never read as "not recording". The
   retention in its text is core's `RECORDING_RETENTION_DAYS`, not a copy.
 - Badges reuse the existing `.settings__status--<state>` modifiers (`live`,
   `not-broadcasting`, `error`, `checking`, `unknown`); add none for the card.
-- The E2E plays a real tone with `scripts/dev/listen/vban_send.py` (a
-  `child_process` with its own guest stream, `--to 127.0.0.1:<port>`, the port from
-  `/listen/status` `socket.localAddr`; stopped with SIGTERM and awaited in a
-  `finally`, `--seconds` only bounds a leaked process) into the test server's
-  loopback socket, waits until the status shows > 16 000 recorded bytes BEFORE it
+- The E2E plays a tone into the first microphone (`tests/e2e/test-mics.ts`), waits until the status shows > 16 000 recorded bytes BEFORE it
   switches off, then reads the WAV header from the temp folder. A stall on a loaded
   runner can split the recording: assert ONE day folder and ≥ 1 file, check every
   header against its file, and compare the status's last `file` / `bytes` with THAT

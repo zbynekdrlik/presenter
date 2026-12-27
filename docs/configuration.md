@@ -182,17 +182,13 @@ Needs internet only to sync.
 | `PRESENTER_DRIVE_DOWNLOAD_URL` | `https://drive.usercontent.google.com` | File-download base URL (same test treatment). |
 | `PRESENTER_PLAYBACK_MAX_GB`    | `20`                                   | Byte budget of the whole playback mirror, in whole GiB. A download that would pass it is refused and the editor shows „úložisko prehrávania je plné". |
 
-### Sermon listening — VBAN microphones (#852)
+### Sermon listening — the microphones (#852, #933)
 
-Presenter receives the guest and interpreter microphones as VBAN audio on ONE UDP socket, bound only
-while at least one microphone is configured (`listen.mics`, `GET|PUT /listen/mics`). The list ships
-EMPTY: no port is bound until the microphones are saved (PP stays empty; SNV gets its two microphones
-on the routing day). `GET /listen/status` shows the socket, every microphone's packets, packets per
-second, lost / late packets, resyncs, dropped blocks, packets of a second sender, 16 kHz frames,
-level, format, sender and state (`waiting`, `receiving`, `no_audio` 3 s after the last packet, `error`
-for a refused sample rate), the streams seen but not assigned and the senders whose datagrams were
-refused. Senders: VB-Matrix or Voicemeeter on the FOH PC, 48 kHz, 16-bit, stream names
-`GUEST_EN` / `INTERP_SK` (spec §5.7). `scripts/dev/listen/vban_send.py` sends a test tone.
+Presenter has a Dante device of its own with four mono channels, `mic 1` … `mic 4`, one per handheld
+microphone. What feeds them is patched in Dante; there is nothing to set up in Presenter. `GET
+/listen/status` shows the device, and for every microphone what its channel is subscribed to, its level,
+the pieces of sound received (one every 20 ms), the skipped stretches and its state (`waiting`,
+`receiving`, `no_audio` 3 s after the last sound).
 
 Recordings (spec §5.5, §12) live in day folders `<recordings folder>/<YYYY-MM-DD>/`. A day folder is
 kept for 30 days and deleted on the 31st day after its day. The retention pass runs once per local
@@ -200,7 +196,7 @@ date: the first one 10 minutes after the service starts (so a box that boots wit
 read a date weeks ahead and delete everything), then in the first minute after each midnight. It
 deletes only the recorder's own `<mic id>_<HHMMSS>.wav` files, never a link or a foreign file, and
 removes the folder once nothing else is left in it. There is no free-space check: recordings share
-the disk with the database (two microphones left on all day ≈ 5.5 GB), so the switch is meant for the
+the disk with the database (four microphones left on all day ≈ 11 GB), so the switch is meant for the
 service days only. The day boundary and the retention follow the box clock — keep NTP on (SNV's
 `systemd-timesyncd` was inactive on 2026-10-15; enable it before the first recording).
 
@@ -214,44 +210,27 @@ While it is on, every microphone that receives audio is written to
 `<folder>/<YYYY-MM-DD>/<mic id>_<HHMMSS>.wav` (16 kHz mono 16-bit, exactly what the speech recognition
 gets; ≈ 115 MB per hour), named by the time its first sample was heard; a microphone without audio
 leaves no file. A gap of more than 1 s between the audio in the file and the clock — either way: the
-sender paused, the recorder fell behind, or the sender's clock runs fast — starts a new file, so every
+channel paused, the recorder fell behind, or the device's clock runs fast — starts a new file, so every
 file is continuous audio from the time in its name. Frames heard after midnight are not written.
 `GET /listen/status` → `recorder` shows the switch (`enabled`, `enabledFor`), the folder (`root`) and
 one entry per microphone (`off`, `waiting` for its first audio, `recording`, `error`) with its current or
 last `file`, the audio `bytes` in it, the `droppedFrames` lost when the disk fell behind (since the
-server started) and a Slovak `error`. What exists so far, by unit of #852 C1b:
-
-- C1b-3: the API switch and the status.
-- C1b-4: the writers — each microphone's `file`, `bytes`, `droppedFrames` and `error` are live.
-- C1b-6: Settings → "Počúvanie" lists, adds, edits and deletes the microphones (the whole-list
-  `PUT /listen/mics`); a new microphone's id comes from its role (`guest`, `interp`, `preacher`, then
-  `-2` …) and is shown in the editor before saving; a refused list shows the server's Slovak message.
-- C1b-5: the day-after-today check on a running server; a new file whenever the audio is more than a
-  second from the clock; the split at midnight; a failed write restarted after 1, 2, 4 … 60 minutes,
-  counted from the failure (the status shows `error` until a write succeeds); no empty file is left when
-  not even its header can be written.
-- C1b-7: Settings → "Počúvanie" shows each microphone's state (`prijíma`, `žiadny zvuk`, `čaká na zvuk`,
-  `chyba`), its health and recording line and the socket line, refreshed every 2 s while the card is on
-  screen (after two failed refreshes, or while its panel is hidden in the operator, it shows nothing
-  instead of old numbers), and has the "Nahrávať dnes" switch — the same per-day switch as
-  `PUT /listen/recorder`, locked until a microphone exists and shown as undecided while the state is
-  unknown.
+server started) and a Slovak `error`. A failed write is tried again 1, 2, 4 … 60 minutes after the failure.
+Settings → "Počúvanie" shows all of this and has the same switch, "Nahrávať dnes".
 
 | Variable                          | Default                               | Purpose |
 | --------------------------------- | ------------------------------------- | ------- |
-| `PRESENTER_LISTEN_VBAN_ADDR`      | `0.0.0.0:6980`                        | Bind address of the VBAN socket. The E2E harness uses `127.0.0.1:0`, so a test server never takes the dev service's port. |
 | `PRESENTER_LISTEN_RECORDINGS_DIR` | `recordings` next to the sqlite file  | Folder of the listening recordings: prod / PP `/opt/presenter/recordings`, dev `/opt/presenter-dev/recordings` (inside the units' `ReadWritePaths`). Unit tests use a temp folder. |
-| `PRESENTER_LISTEN_DANTE_IFACE` | unset | #852: the box's Dante interface (SNV: `enp2s0.70`, deploy-site drop-in `dante-listen.conf`); #933: whenever it is set, the in-process Dante device (dstack `dlink`) runs on it with four FIXED mono RX channels `mic 1` … `mic 4` (listening mics `dante-mic-1` … `dante-mic-4`, one per handheld, recorded like any mic; an unpatched channel is silent and logs nothing), independent of the saved mic list; what feeds them is Dante patching (dstack), never a Presenter setting. Unset → no Dante device and no Dante mics; `/listen/status` `dante.state = no_interface` (dev, CI, PP). |
+| `PRESENTER_LISTEN_DANTE_IFACE` | unset | The box's Dante interface (SNV and PP: `enp2s0.70`, deploy-site drop-in `dante-listen.conf`): the in-process Dante device (dstack `dlink`) runs on it, microphones `dante-mic-1` … `dante-mic-4`. An unpatched channel is silent and logs nothing. Unset → no device and no microphones, `/listen/status` `dante.state = no_interface` (CI). `test` in a test build (dev, the browser tests) = a device that plays what `POST /test/listen/{mic}` gives it. |
 | `PRESENTER_LISTEN_DANTE_NAME` | `presenter-listen` | #852: the Dante device's name in Dante Controller (1–31 of A–Z a–z 0–9 `-`). #1017, #1019: every site's name carries the site (owner 30.11): PP's deploy sets `presenter-listen-pp` (`release.yml`), SNV's `presenter-listen-snv` (`deploy.yml`), both as `dante_name` in the same `dante-listen.conf` drop-in; the two meet on one Dante network. The default stays for dev, CI and PRBA (no Dante device). dlink keeps a name set in Dante Controller in `dante-listen.toml` next to the DB; a changed setting wins at the next start. |
 | `PRESENTER_LISTEN_DANTE_RATE` | `96000` | #852: the Dante network's sample rate (dstack #90: the site runs 96 kHz); dlink converts to the mics' 16 kHz on the device clock. Not a number → WARN, default. |
 
 ### Sermon listening — guest transcription, Soniox (#852 C3)
 
-The live transcript of every handheld (the Dante mics) and the chosen guest mic
-runs on Soniox real-time (`stt-rt-v6`, Slovak and English with language
+The live transcript of every microphone runs on Soniox real-time (`stt-rt-v6`, Slovak and English with language
 identification, #852 T1; provider notes in [listen-providers.md](listen-providers.md)). Each variable is
 read once at startup; an empty or whitespace-only value counts as unset. The
-switch, the guest mic and the daily cap are settings (Settings → Počúvanie), not
+switch and the daily cap are settings (Settings → Počúvanie), not
 env vars; the transcription ships OFF.
 
 | Variable | Default | Purpose |
@@ -287,7 +266,7 @@ plays the sermon translated into the guest's language. Read once at startup; an 
 | `PRESENTER_LISTEN_GEMINI_MODEL` | `gemini-4-live-translate` | The Live Translate model id. |
 | `PRESENTER_LISTEN_GEMINI_URL` | Gemini Live `BidiGenerateContent` (v1beta) | Tests point it at a fake; the E2E harness defaults it to `ws://127.0.0.1:9` with no key. |
 | `PRESENTER_LISTEN_GEMINI_CONTEXT` | the built-in church context | The setup's `systemInstruction` — the translation context the model gets (glossary, terminology, register). The default says it is a live sermon at "Newlevel Church" (also written "New Level Church") and that the name stays "Newlevel Church" in every language; another site sets its own text (a systemd drop-in). Proven on Slovak speech (#999 L6c): without it the model writes "New Level Church", once "New Level Chair", and translates "zbor" as a choir. |
-| `PRESENTER_LISTEN_GUEST_MIC` | `pulpit` | The mic whose 20 ms chunks are translated. `pulpit` (#852) forwards exactly one voiced Dante handheld at a time — it stays on the one speaking until it has been quiet 2 s, then takes the loudest other voiced one; never a mix (a guest and his interpreter on two handhelds). It exists whenever the box has Dante mics; a box without Dante names a mic id (dev: a VBAN mic). |
+| `PRESENTER_LISTEN_GUEST_MIC` | `pulpit` | The mic whose 20 ms chunks are translated. `pulpit` (#852) forwards exactly one voiced Dante handheld at a time — it stays on the one speaking until it has been quiet 2 s, then takes the loudest other voiced one; never a mix (a guest and his interpreter on two handhelds). It exists whenever the box has microphones. |
 | `PRESENTER_GUEST_PORT` | unset | The guest-only listener (per-site drop-in, SNV 8099): a second TCP port serving ONLY the guest surface — `/` (the guest page), `/manifest.json`, `/sw.js`, `/icon-*.png`, `/ui-pkg/*`, a version-only `/healthz`, `/listen/guest/languages`, `/listen/guest/ws` — and a 404 for every other path. The public no-login tunnel of the guests' hostname points HERE, so a missing setting means no listener (the tunnel answers 502), never the operator app. Unset → no guest page. |
 | `PRESENTER_GUEST_HOST` | unset | The guests' public hostname, only printed by the operator's QR page `/ui/guest-qr` (`https://<host>/`); it routes nothing. |
 

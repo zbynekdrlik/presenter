@@ -431,10 +431,10 @@ fn wake(service: &ListenService) {
 }
 
 /// A second of a 1 kHz half-scale tone.
-fn tone() -> Vec<f64> {
+fn tone() -> Vec<i16> {
     let step = std::f64::consts::TAU * 1_000.0 / f64::from(APP_RATE_HZ);
     (0..APP_RATE_HZ)
-        .map(|n| 0.5 * (f64::from(n) * step).sin())
+        .map(|n| (16_383.5 * (f64::from(n) * step).sin()).round() as i16)
         .collect()
 }
 
