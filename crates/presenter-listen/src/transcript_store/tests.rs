@@ -5,7 +5,7 @@ use super::*;
 use crate::recorder::RecorderEnv;
 use crate::transcript_hub::TranscriptHub;
 use chrono::{NaiveDateTime, TimeZone, Utc};
-use presenter_core::listen::transcript::ClosedSentence;
+use presenter_core::listen::transcript::{ClosedSentence, HeardWord};
 use presenter_core::listen::ws::ListenWsMessage;
 use presenter_kit::capture::{quoted, Capture};
 use std::sync::Mutex;
@@ -21,6 +21,7 @@ fn closed(text: &str) -> ClosedSentence {
             .expect("time"),
         language: Some("en".to_string()),
         translation: None,
+        words: Vec::new(),
     }
 }
 
@@ -35,6 +36,17 @@ fn sentence(id: u64, text: &str) -> TranscriptSentence {
         closed_at: closed.closed_at,
         language: closed.language,
         translation: None,
+    }
+}
+
+fn kept(id: u64, text: &str) -> KeptSentence {
+    KeptSentence {
+        sentence: sentence(id, text),
+        words: vec![HeardWord {
+            text: text.to_string(),
+            start_ms: 1_798_398_000_000,
+            end_ms: 1_798_398_000_400,
+        }],
     }
 }
 
@@ -59,7 +71,7 @@ fn service_at(now: &str) -> (ListenService, Arc<Mutex<NaiveDateTime>>) {
 #[derive(Default)]
 struct FakeRows {
     cutoffs: Mutex<Vec<NaiveDate>>,
-    inserted: Mutex<Vec<(NaiveDate, TranscriptSentence)>>,
+    inserted: Mutex<Vec<(NaiveDate, KeptSentence)>>,
     fail: Mutex<bool>,
     /// What `newest_on` answers.
     today: Vec<TranscriptSentence>,
@@ -71,7 +83,7 @@ struct FakeRows {
 
 #[async_trait]
 impl TranscriptRows for FakeRows {
-    async fn insert(&self, day: NaiveDate, sentences: &[TranscriptSentence]) -> anyhow::Result<()> {
+    async fn insert(&self, day: NaiveDate, sentences: &[KeptSentence]) -> anyhow::Result<()> {
         if *self.fail.lock().expect("fail") {
             anyhow::bail!("disk full");
         }
@@ -107,6 +119,26 @@ async fn settle() {
 }
 
 #[tokio::test]
+async fn the_words_go_to_the_store_and_not_to_the_pages() {
+    let hub = TranscriptHub::new();
+    let (tx, mut rx) = mpsc::channel(2);
+    hub.attach_store(StoreFeed::new(tx));
+    let (_, mut pages) = hub.subscribe();
+    let words = kept(1, "Amen.").words;
+    let said = ClosedSentence {
+        words: words.clone(),
+        ..closed("Amen.")
+    };
+    let id = hub.push_sentence("guest", said);
+    let stored = rx.try_recv().expect("offered to the store");
+    assert_eq!((stored.sentence.id, stored.words), (id, words));
+    let message = pages.try_recv().expect("sent to the pages");
+    let message = serde_json::to_string(&message).expect("json");
+    assert!(message.contains("Amen."), "{message}");
+    assert!(!message.contains("words"), "{message}");
+}
+
+#[tokio::test]
 async fn a_full_store_channel_drops_and_counts_but_never_blocks_the_hub() {
     let capture = Capture::install();
     let hub = TranscriptHub::new();
@@ -118,8 +150,8 @@ async fn a_full_store_channel_drops_and_counts_but_never_blocks_the_hub() {
         .collect();
     assert_eq!(ids, vec![1, 2, 3, 4, 5]);
     assert_eq!(hub.store_dropped(), 3, "rows 3, 4, 5 dropped and counted");
-    assert_eq!(rx.try_recv().map(|s| s.id).ok(), Some(1));
-    assert_eq!(rx.try_recv().map(|s| s.id).ok(), Some(2));
+    assert_eq!(rx.try_recv().map(|s| s.sentence.id).ok(), Some(1));
+    assert_eq!(rx.try_recv().map(|s| s.sentence.id).ok(), Some(2));
     assert!(rx.try_recv().is_err(), "nothing else was queued");
     let warns = capture.events_with_message("a transcript sentence was not stored");
     assert_eq!(
@@ -132,7 +164,7 @@ async fn a_full_store_channel_drops_and_counts_but_never_blocks_the_hub() {
 
     let _six = hub.push_sentence("guest", closed("s6"));
     assert_eq!(
-        rx.try_recv().map(|s| s.id).ok(),
+        rx.try_recv().map(|s| s.sentence.id).ok(),
         Some(6),
         "room again: stored"
     );
@@ -170,24 +202,24 @@ async fn the_writer_stores_batches_under_the_write_time_local_date_and_ends_with
         listen,
     ));
     for id in 1..=3 {
-        tx.send(sentence(id, "today")).await.expect("send");
+        tx.send(kept(id, "today")).await.expect("send");
     }
     settle().await;
     *clock.lock().expect("clock") = "2026-11-23T00:00:01".parse().expect("time");
-    tx.send(sentence(4, "after midnight")).await.expect("send");
+    tx.send(kept(4, "after midnight")).await.expect("send");
     drop(tx);
     tokio::time::timeout(Duration::from_secs(5), writer)
         .await
         .expect("the writer ends when its sender is gone")
         .expect("no panic");
-    let today = |id| (day("2026-11-22"), sentence(id, "today"));
+    let today = |id| (day("2026-11-22"), kept(id, "today"));
     assert_eq!(
         *rows.inserted.lock().expect("inserted"),
         vec![
             today(1),
             today(2),
             today(3),
-            (day("2026-11-23"), sentence(4, "after midnight")),
+            (day("2026-11-23"), kept(4, "after midnight")),
         ]
     );
 }
@@ -239,7 +271,7 @@ async fn a_failed_write_loses_the_batch_and_warns_on_power_of_two_failures() {
         listen,
     ));
     for id in 1..=3 {
-        tx.send(sentence(id, "x")).await.expect("send");
+        tx.send(kept(id, "x")).await.expect("send");
         settle().await;
     }
     assert_eq!(
@@ -250,7 +282,7 @@ async fn a_failed_write_loses_the_batch_and_warns_on_power_of_two_failures() {
         "failures 1 and 2 WARN, the 3rd is quiet"
     );
     *rows.fail.lock().expect("fail") = false;
-    tx.send(sentence(4, "y")).await.expect("send");
+    tx.send(kept(4, "y")).await.expect("send");
     settle().await;
     assert_eq!(
         capture
@@ -260,7 +292,8 @@ async fn a_failed_write_loses_the_batch_and_warns_on_power_of_two_failures() {
     );
     let inserted = rows.inserted.lock().expect("inserted").clone();
     assert_eq!(inserted.len(), 1, "the failed batches are not retried");
-    assert_eq!((inserted[0].0, inserted[0].1.id), (day("2026-11-22"), 4));
+    let (on, stored) = &inserted[0];
+    assert_eq!((*on, stored.sentence.id), (day("2026-11-22"), 4));
     writer.abort();
 }
 

@@ -90,13 +90,14 @@ fn the_wire_shapes_are_camel_case() {
         day: Some(day(6)),
         tips_operators: vec!["operator-a1".into()],
         interpreter_screens: 1,
+        recording: true,
         needed: true,
         active: false,
         reason: Some(OffReason::CapReached),
     };
     assert_eq!(
         serde_json::to_value(&demand).unwrap(),
-        json!({"day": "2026-12-06", "tipsOperators": ["operator-a1"], "interpreterScreens": 1, "needed": true, "active": false, "reason": "capReached"})
+        json!({"day": "2026-12-06", "tipsOperators": ["operator-a1"], "interpreterScreens": 1, "recording": true, "needed": true, "active": false, "reason": "capReached"})
     );
     assert!(demand.tips_on("operator-a1"));
     assert!(!demand.tips_on("operator-b2"));

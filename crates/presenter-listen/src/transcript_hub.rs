@@ -20,7 +20,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
-use presenter_core::listen::transcript::{ClosedSentence, TailText};
+use presenter_core::listen::transcript::{ClosedSentence, KeptSentence, TailText};
 use presenter_core::listen::transcription::MicTranscription;
 use presenter_core::listen::ws::{
     ListenWsMessage, TranscriptSentence, TranscriptSnapshot, TranscriptTail,
@@ -89,6 +89,7 @@ impl TranscriptHub {
 
     /// Keep and send a closed sentence; its id.
     pub fn push_sentence(&self, mic_id: &str, sentence: ClosedSentence) -> u64 {
+        let words = sentence.words;
         let mut state = self.shared.lock();
         let id = state.next_id;
         state.next_id += 1;
@@ -107,7 +108,10 @@ impl TranscriptHub {
         }
         state.sentences.push_back(sentence.clone());
         if let Some(store) = state.store.as_mut() {
-            store.offer(&sentence);
+            store.offer(KeptSentence {
+                sentence: sentence.clone(),
+                words,
+            });
         }
         // The stored tail held the words just closed: clear it, so neither a
         // snapshot nor a pending flush shows them twice. The publisher's next

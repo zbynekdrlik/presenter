@@ -21,6 +21,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use chrono::NaiveDate;
+use presenter_core::listen::transcript::KeptSentence;
 use presenter_core::listen::ws::TranscriptSentence;
 use tokio::sync::mpsc::{self, error::TrySendError};
 
@@ -46,7 +47,7 @@ const RETENTION_TICK: Duration = Duration::from_secs(60);
 #[async_trait]
 pub trait TranscriptRows: Send + Sync {
     /// Add closed sentences of the service day `day`.
-    async fn insert(&self, day: NaiveDate, sentences: &[TranscriptSentence]) -> anyhow::Result<()>;
+    async fn insert(&self, day: NaiveDate, sentences: &[KeptSentence]) -> anyhow::Result<()>;
     /// The newest `limit` sentences of `day`, oldest first.
     async fn newest_on(
         &self,
@@ -62,7 +63,7 @@ pub trait TranscriptRows: Send + Sync {
 /// The hub's end of the writer's channel; lives in the hub's state, called
 /// under its lock (never waits).
 pub(crate) struct StoreFeed {
-    tx: mpsc::Sender<TranscriptSentence>,
+    tx: mpsc::Sender<KeptSentence>,
     /// Rows dropped in a row (a full or closed channel); reset by a send.
     streak: u64,
     /// Rows dropped since the start.
@@ -70,7 +71,7 @@ pub(crate) struct StoreFeed {
 }
 
 impl StoreFeed {
-    pub(crate) fn new(tx: mpsc::Sender<TranscriptSentence>) -> Self {
+    pub(crate) fn new(tx: mpsc::Sender<KeptSentence>) -> Self {
         Self {
             tx,
             streak: 0,
@@ -79,8 +80,9 @@ impl StoreFeed {
     }
 
     /// Hand a sentence to the writer, or drop and count it.
-    pub(crate) fn offer(&mut self, sentence: &TranscriptSentence) {
-        let why = match self.tx.try_send(sentence.clone()) {
+    pub(crate) fn offer(&mut self, kept: KeptSentence) {
+        let id = kept.sentence.id;
+        let why = match self.tx.try_send(kept) {
             Ok(()) => {
                 if self.streak > 0 {
                     tracing::info!(
@@ -103,7 +105,7 @@ impl StoreFeed {
                 why,
                 streak = self.streak,
                 dropped_total = self.dropped,
-                sentence = sentence.id,
+                sentence = id,
                 "a transcript sentence was not stored"
             );
         }
@@ -175,7 +177,7 @@ async fn read_seed(store: &dyn TranscriptRows, today: NaiveDate) -> (Vec<Transcr
 /// the sender, lives as long as the process); a test drops its own sender.
 pub(crate) async fn run_writer(
     store: Arc<dyn TranscriptRows>,
-    mut rx: mpsc::Receiver<TranscriptSentence>,
+    mut rx: mpsc::Receiver<KeptSentence>,
     listen: ListenService,
 ) {
     let mut ticker = ticker(RETENTION_TICK);
@@ -200,10 +202,7 @@ pub(crate) async fn run_writer(
 }
 
 /// `first` and whatever else is already waiting, up to [`WRITE_BATCH`].
-fn collect_batch(
-    first: TranscriptSentence,
-    rx: &mut mpsc::Receiver<TranscriptSentence>,
-) -> Vec<TranscriptSentence> {
+fn collect_batch(first: KeptSentence, rx: &mut mpsc::Receiver<KeptSentence>) -> Vec<KeptSentence> {
     let mut batch = vec![first];
     while batch.len() < WRITE_BATCH {
         match rx.try_recv() {
@@ -218,7 +217,7 @@ fn collect_batch(
 /// power-of-two failures in a row, INFO when writes work again).
 async fn write_batch(
     store: &dyn TranscriptRows,
-    batch: Vec<TranscriptSentence>,
+    batch: Vec<KeptSentence>,
     today: NaiveDate,
     failures: &mut u64,
 ) {

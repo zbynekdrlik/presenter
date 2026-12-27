@@ -19,6 +19,7 @@ fn tok(text: &str, ms: u64, is_final: bool) -> AsrToken {
         language: Some("en".into()),
         is_translation: false,
         untranslated: false,
+        spoken: None,
     }
 }
 
@@ -190,6 +191,7 @@ fn tr(text: &str) -> AsrToken {
         language: Some("sk".into()),
         is_translation: true,
         untranslated: false,
+        spoken: None,
     }
 }
 
@@ -738,6 +740,7 @@ fn the_fixture_log_keeps_every_final_word_once_in_order() {
                 language: None,
                 is_translation: false,
                 untranslated: false,
+                spoken: None,
             })
             .collect();
         for t in tokens.iter().filter(|t| t.is_final && t.text != FIN_MARKER) {
@@ -867,4 +870,80 @@ fn the_slovak_mark_follows_the_partials_trim_and_the_connection_space() {
     // the partial goes: so does its mark
     let tail = a.apply(batch(2, 300, vec![])).tail.unwrap();
     assert_eq!(tail.slovak_at, None);
+}
+
+/// A final token whose times by the clock are its own ones plus an hour.
+fn heard(text: &str, ms: u64) -> AsrToken {
+    let start_ms = 3_600_000 + ms as i64;
+    AsrToken {
+        spoken: Some(Spoken {
+            start_ms,
+            end_ms: start_ms + 60,
+        }),
+        ..fin(text, ms)
+    }
+}
+
+fn words(sentence: &ClosedSentence) -> Vec<(&str, i64, i64)> {
+    let after = |ms: i64| ms - 3_600_000;
+    let words = sentence.words.iter();
+    words
+        .map(|word| (word.text.as_str(), after(word.start_ms), after(word.end_ms)))
+        .collect()
+}
+
+#[test]
+fn a_sentence_has_its_words_with_the_time_of_each() {
+    let mut a = TranscriptAssembler::new();
+    let tokens = vec![
+        heard("Po", 0),
+        heard("koj", 100),
+        heard(" vám", 300),
+        heard(",", 400),
+        heard(" bratia", 900),
+        heard(".", 1_000),
+        heard(" Amen", 5_000),
+    ];
+    let out = a.apply(batch(1, 0, tokens));
+    assert_eq!(texts(&out), ["Pokoj vám, bratia."]);
+    assert_eq!(
+        words(&out.closed[0]),
+        [
+            ("Pokoj", 0, 160),
+            ("vám,", 300, 460),
+            ("bratia.", 900, 1_060)
+        ]
+    );
+    let rest = a.flush(at(9));
+    assert_eq!(words(&rest.closed[0]), [("Amen", 5_000, 5_060)]);
+}
+
+#[test]
+fn a_word_of_another_connection_and_one_without_a_time_are_words_of_their_own() {
+    let mut a = TranscriptAssembler::new();
+    let _open = a.apply(batch(1, 0, vec![heard("Milosť", 0)]));
+    let _joined = a.apply(batch(2, 500, vec![heard("vám", 200), fin(" všetkým", 300)]));
+    let out = a.flush(at(9));
+    assert_eq!(texts(&out), ["Milosť vám všetkým"]);
+    assert_eq!(
+        words(&out.closed[0]),
+        [("Milosť", 0, 60), ("vám", 200, 260), ("všetkým", 260, 260)],
+        "without a time it was said right after the word before it"
+    );
+}
+
+#[test]
+fn a_sentence_that_waits_for_its_translation_keeps_its_words() {
+    let mut a = TranscriptAssembler::new();
+    let _translating = a.apply(batch(1, 0, vec![heard("Grace.", 0), tr("Milosť.")]));
+    let waits = a.apply(batch(1, 0, vec![heard(" Amen.", 100), heard(" So", 200)]));
+    let out = a.apply(batch(1, 0, vec![tr(" Amen.")]));
+    let last = a.flush(at(9));
+    let mut closed: Vec<ClosedSentence> = waits.closed;
+    closed.extend(out.closed);
+    closed.extend(last.closed);
+    let amen = closed.iter().find(|sentence| sentence.text == "Amen.");
+    let amen = amen.expect("the sentence that waited");
+    assert_eq!(words(amen), [("Amen.", 100, 160)]);
+    assert_eq!(amen.translation.as_deref(), Some("Amen."));
 }
