@@ -7,6 +7,7 @@ use std::time::Instant;
 
 use futures_util::stream::{self, StreamExt};
 use presenter_api::study::audio::VerseStart;
+use presenter_kit::{Refusal, Why};
 use sha2::{Digest, Sha256};
 
 use super::super::cache::{ChapterTiming, Usage};
@@ -14,7 +15,6 @@ use super::super::client::TtsClient;
 use super::super::{mp3, LOG_TARGET};
 use super::{blocking, log_evicted, request_parts, spoken_text};
 use super::{ChapterSource, Made, Recordings, VerseText};
-use crate::{Refusal, Why};
 
 /// Verses asked at once (Soniox: 3 concurrent streams, 100 requests a minute).
 const PARALLEL_VERSES: usize = 3;

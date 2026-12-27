@@ -6,6 +6,7 @@ use presenter_api::bible::prepared::{
     RenamePrepared, SlideOrder, SlideText,
 };
 use presenter_core::{BiblePresentationId, BibleSlideId};
+use presenter_sermons::Writer;
 
 use crate::router::asked::asked;
 use crate::state::AppState;
@@ -55,7 +56,13 @@ fn text(main: &str) -> SlideText {
 #[tokio::test]
 async fn changes_made_at_once_are_all_kept() {
     let state = AppState::in_memory().await.unwrap();
-    let id = state.create_bible_presentation("Kázeň").await.unwrap().id;
+    let id = state
+        .preparation()
+        .presentations
+        .add("Kázeň", Vec::new(), &Writer::server())
+        .await
+        .unwrap()
+        .id;
     let slides = ["prvá", "druhá", "tretia"]
         .map(|main| NewSlide {
             text: text(main),

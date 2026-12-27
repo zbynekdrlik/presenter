@@ -38,7 +38,8 @@ async fn seb_and_kjv() -> AppState {
     seed(&state, "slk-seb", "sk", "Ján").await;
     seed(&state, "eng-kjv", "en", "John").await;
     state
-        .change_bible_preferences(BiblePreferencesDraft {
+        .preparation()
+        .change_preferences(BiblePreferencesDraft {
             main_translation: Some("slk-seb".to_string()),
             ..Default::default()
         })

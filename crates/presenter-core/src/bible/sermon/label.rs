@@ -1,8 +1,6 @@
-//! Reference labels of sermon items (#851 spec §7.3). [`translation_short_code`]
-//! is the shared "(SEB)" formatter; new code calls it, never a copy. Three older
-//! copies remain today: the live composer's private one in
-//! `state/slides/compose.rs` (P2a switches the composer to this function), an
-//! inline one in `ai/tools/bible.rs`, and `resolume/handlers.rs`'s own.
+//! Reference labels of a sermon's places (#851 spec §7.3).
+//! [`translation_short_code`] is the one "(SEB)" formatter: call it, never copy
+//! it.
 
 /// "eng-kjv" → "KJV", "slk-seb" → "SEB": the part after the last dash, upper
 /// case.

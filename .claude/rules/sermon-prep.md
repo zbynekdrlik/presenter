@@ -7,8 +7,8 @@ paths:
   - "crates/presenter-migration/src/m20261227_000001_sermon_text.rs"
   - "crates/presenter-persistence/src/entities/sermon.rs"
   - "crates/presenter-persistence/src/repository/bible/sermons.rs"
-  - "crates/presenter-server/src/state/sermons/**"
-  - "crates/presenter-server/src/state/bible_slides.rs"
+  - "crates/presenter-sermons/**"
+  - "crates/presenter-server/src/router/bible/presentations.rs"
   - "crates/presenter-server/src/router/bible/sermons.rs"
   - "crates/presenter-ui/src/pages/study/sermon*.rs"
   - "crates/presenter-ui/src/pages/study/add_to_sermon.rs"
@@ -33,7 +33,7 @@ paths:
   one = an EMPTY slide; `#text#` = capitals. After an empty slide and before the first place a line is the
   preacher's own words, except one that starts with a verse number of the place above; `—` alone on a line starts
   own words anywhere (`Document::text` writes it where they would otherwise continue a verse).
-- **The words on the wall are the preacher's.** The Bible's text beside it (`state/sermons/reading.rs`) only names the
+- **The words on the wall are the preacher's.** The Bible's text beside it (`sermons/reading.rs`) only names the
   book, tells which verses are cut and whether "↺ Text z Biblie" is offered. So a re-import, or a translation
   that was removed, never changes a sermon. The NLT is never a sermon's text, only its second language.
 - **An empty slide clears the wall** (`WallChange::Clear`). It is a gap in the study page, the slide editor, the console
@@ -50,18 +50,25 @@ paths:
 
 ## A slide changed in the slide editor changes the text
 
-- `state/sermons/slides.rs` finds the slide's words in the text (`SermonSlides`) and writes the block back; the marks and
+- `sermons/slides.rs` finds the slide's words in the text (`SermonSlides`) and writes the block back; the marks and
   the slides that were not touched stay. Slides made by older rules of the text do not match it: they are made
   again and the change is refused with "Slajdy kázne sa medzitým zmenili".
 - Of a sermon's slide only the main text is written; reference and second language are computed. A verse number deleted on
   the slide comes back: it is the place's, not a word. A slide `16b. …` after the verse's last word is only a translation
   longer than its verse; before it, the ellipsis is a word.
-- The whole set of slides cannot be replaced (`refuse_if_sermon`, 409): the AI's `update_bible_presentation` would throw
-  the text away.
+- The whole set of slides cannot be replaced (422): the AI's `update_bible_presentation` would throw the text away.
 - **Slide ids survive**: `commit.rs::keep_ids` gives every slide the id of the stored one it is, moved or reworded too, so
   what the console or the tablet selected survives an edit elsewhere.
-- Slides are changed one change at a time (`change_bible_slides`, a sermon's `change_sermon_slides`, a lock each): leaving a
-  field and tapping "+ Prázdna" are two requests of one moment, and the later one used to be thrown away or refused.
+- Slides are changed one change at a time (`Presentations::change_slides`, a sermon's `Sermons::change_slides`, a lock each):
+  leaving a field and tapping "+ Prázdna" are two requests of one moment, and the later one used to be thrown away or refused.
+
+## One door (#1142)
+
+- `presenter-sermons` holds all of it behind `Preparation`: `passages`, `sermons`, `presentations`, reached through
+  `AppState::preparation()`. **`Presentations` alone decides whether an id is a sermon** and passes the change on; a caller never
+  asks first. Every change takes a `Writer` (who, for the journal) and is one line in the log, `prepared write` or `sermon write`; one that
+  changes nothing is none.
+- Its tests need no server: `cargo test -p presenter-sermons` fits on dev2 (3 s). The server's tests hold the statuses.
 
 ## Writes
 
@@ -69,12 +76,13 @@ paths:
   the one write: its FIRST statement is the conditional `UPDATE … revision = revision + 1 WHERE revision = expected`.
   Never read-then-update: two readers upgrading to writers end in SQLITE_BUSY (500), not in a 409.
 - `bible_sermon_items` and its marks are only history since m20261227: nothing reads or writes the table.
-- Every write names `expectedRevision` and answers the whole `Sermon`; `sermon_error` is the one place a handler turns an
-  error into a response (`SermonRefusal` = 422 with a Slovak message). `rename_bible_presentation` moves the revision too.
+- Every write names `expectedRevision` and answers the whole `Sermon`. What is not done is a `presenter_kit::Refusal` with the
+  words the page shows; the server maps it to a status in one place (`AppError`). A new name moves the revision too.
 - **Secondary language: none unless the preacher picks one** (#937), never the console's preference. It carries the FULL
-  verses of the kept numbers. An outage never takes a stored line; the server's own pass (`origin.is_system()`) stores
+  verses of the kept numbers. An outage never takes a stored line; the server's own pass (`Writer::server`) stores
   nothing it cannot complete, and `secondaryMissing` offers "Skús znova" after a reload too.
-- A new character limit makes the slides of sermons dated today or later again (`regenerate_future_sermons`).
+- A new character limit makes the slides of sermons dated today or later again (`Preparation::change_preferences`). Storing and
+  dividing are one task of their own: the page that set it may leave at any moment.
 - A sermon is archived once, 30 days after its date (#940, `archive.rs`); a restored one stays restored.
 - Sermons do not sync between SNV and PP.
 - Dev's journal shows no `presenter::bible::sermon` lines (its log filter); look on SNV.

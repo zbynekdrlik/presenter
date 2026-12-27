@@ -301,7 +301,7 @@ places, people and things), `bookmarks`, `stories` (what the AI writes, the capt
 `aloud`. `router/study/` has a file for each and decides nothing.
 
 - **What the study does not do is a `Refusal { why, words }`**; the status comes from `Why` in ONE place
-  (`AppError::by_study`), the words are what the page shows. Never a status inside the crate.
+  (`AppError::refused`), the words are what the page shows. Never a status inside the crate.
 - **It gets what it needs from outside:** the folder, the other hall and the Soniox key in `Given`, the AI of now through
   `presenter_ai::AiInUse` (so a change of the AI's settings needs no restart). The other hall is `presenter_kit::Peer`.
 - A run left `running` by a restart is closed by `Study::close_cut_off`, only when the integrations start.

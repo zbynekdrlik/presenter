@@ -23,6 +23,7 @@ PARTS = (
     "presenter-kit",
     "presenter-listen",
     "presenter-scripture",
+    "presenter-sermons",
     "presenter-server",
     "presenter-study",
 )

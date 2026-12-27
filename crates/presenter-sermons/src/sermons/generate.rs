@@ -1,13 +1,11 @@
-//! Sermon slides (#851 spec §7.4, #1150). Every block of the sermon's text is
-//! composed on its own: verses by the live composer
-//! (`compose_bible_slides_labelled`, so the #828 rules hold unchanged: the
-//! LONGER of main/secondary decides, in `chars()`), the preacher's own words
-//! and an empty slide as one slide each. The secondary line carries the FULL
-//! verses of the kept verse numbers in the sermon's secondary translation,
-//! labelled with the secondary book and plain numbers; an unavailable NLT gives
-//! slides without the line plus a warning, never a failed write, and a line
-//! stored earlier stays. NLT text stored this way is bounded to the sermon's
-//! verses, exactly like the operator's append path.
+//! The slides of a sermon's text (#851 spec §7.4, #1150). Every block of it is
+//! composed on its own: verses as the console's are (`compose_passage`), the
+//! preacher's own words and an empty slide as one slide each. The secondary
+//! line carries the FULL verses of the kept verse numbers in the sermon's
+//! secondary translation, labelled with the secondary book and plain numbers;
+//! an unavailable NLT gives slides without the line plus a warning, never a
+//! failed write, and a line stored earlier stays. NLT text stored this way is
+//! bounded to the sermon's verses, like what the operator adds from the console.
 
 use std::collections::HashMap;
 
@@ -18,22 +16,21 @@ use presenter_core::bible::sermon::{
 use presenter_core::bible::verse_text::{metadata_verse_numbers, read_verse_text, KnownVerses};
 use presenter_core::slide::SlideValidationError;
 use presenter_core::{
-    BiblePassage, BiblePresentationSlide, BibleReference, BibleSlideId, BibleTranslation, Slide,
-    SlideText,
+    BiblePassage, BiblePresentationSlide, BibleReference, BibleSlideId, BibleTranslation, SlideText,
 };
+use presenter_kit::Refusal;
 use presenter_persistence::SermonRecord;
 
-use super::super::slides::{compose_bible_slides_labelled, SlideLabels};
-use super::super::AppState;
 use super::reading::{PlaceBible, Reading};
-use super::SermonRefusal;
+use super::Sermons;
+use crate::compose::{compose_passage, Labels, Named, Verses};
+use crate::passages::SecondVerses;
 
 /// The slides of a whole sermon, in the order of its text.
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) struct GeneratedSermon {
-    pub(crate) slides: Vec<BiblePresentationSlide>,
-    /// Operator-facing warnings (an unavailable secondary translation).
-    pub(crate) warnings: Vec<String>,
+pub(super) struct Made {
+    pub(super) slides: Vec<BiblePresentationSlide>,
+    /// For the preacher: a secondary translation is unavailable.
+    pub(super) warnings: Vec<String>,
 }
 
 /// The secondary rows of one place's whole range, and the warning when the
@@ -41,7 +38,7 @@ pub(crate) struct GeneratedSermon {
 /// is struck: the remote cache keys on the range, so an edit stays a cache hit.
 #[derive(Debug, Default)]
 struct PlaceSecondary {
-    verses: HashMap<u16, BiblePassage>,
+    verses: SecondVerses,
     warning: Option<String>,
 }
 
@@ -57,17 +54,17 @@ struct PlaceSlides<'a> {
     character_limit: u32,
 }
 
-impl AppState {
+impl Sermons {
     /// The slides of the sermon's text under the current character limit;
     /// `stored` are the slides it has. Lookups run at once: a sermon of ten
     /// places must not ask a slow remote API ten times in a row while its
     /// revision stays open.
-    pub(super) async fn generate_sermon_slides(
+    pub(super) async fn make_slides(
         &self,
         sermon: &SermonRecord,
         reading: &Reading,
         stored: &[BiblePresentationSlide],
-    ) -> anyhow::Result<GeneratedSermon> {
+    ) -> anyhow::Result<Made> {
         let character_limit = self.scripture.preferences().await?.character_limit;
         let translations = self.scripture.translations().await?;
         let secondary = sermon
@@ -89,18 +86,18 @@ impl AppState {
                 stored_lines(slide, translation, &mut held)?;
             }
         }
-        let mut generated = GeneratedSermon {
+        let mut made = Made {
             slides: Vec::new(),
             warnings: Vec::new(),
         };
         for block in reading.shown.blocks.iter().flatten() {
             let (place, verses, suffix) = match block {
                 ShownBlock::Empty => {
-                    generated.slides.push(own_slide("")?);
+                    made.slides.push(own_slide("")?);
                     continue;
                 }
                 ShownBlock::Own(text) => {
-                    generated.slides.push(own_slide(text)?);
+                    made.slides.push(own_slide(text)?);
                     continue;
                 }
                 ShownBlock::Verses {
@@ -124,11 +121,10 @@ impl AppState {
                 stored: &held,
                 character_limit,
             };
-            generated
-                .slides
-                .extend(slides.of_block(verses, suffix, &mut generated.warnings)?);
+            let slides = slides.of_block(verses, suffix, &mut made.warnings)?;
+            made.slides.extend(slides);
         }
-        Ok(generated)
+        Ok(made)
     }
 
     /// The secondary verses of a place; nothing for a place without slides or
@@ -169,7 +165,7 @@ impl AppState {
             verse_end: place.verses.1.min(last).max(place.verses.0),
             ..place.reference()
         };
-        let (verses, warning) = self.secondary_verse_lookup(translation, &at).await?;
+        let (verses, warning) = self.passages.second_verses(translation, &at).await?;
         Ok(PlaceSecondary { verses, warning })
     }
 }
@@ -179,7 +175,7 @@ fn own_slide(text: &str) -> anyhow::Result<BiblePresentationSlide> {
     Ok(BiblePresentationSlide {
         id: BibleSlideId::new(),
         order: 0,
-        main: SlideText::new(text).map_err(|err| too_long(err.into()))?,
+        main: SlideText::new(text).map_err(too_long)?,
         main_reference: String::new(),
         secondary: SlideText::from_stored_unchecked(""),
         secondary_reference: String::new(),
@@ -187,14 +183,10 @@ fn own_slide(text: &str) -> anyhow::Result<BiblePresentationSlide> {
     })
 }
 
-fn too_long(err: anyhow::Error) -> anyhow::Error {
-    match err.downcast_ref::<SlideValidationError>() {
-        Some(SlideValidationError::TextTooLong { limit }) => SermonRefusal::new(format!(
-            "Jeden slajd môže mať najviac {limit} znakov — oddeľ text prázdnym riadkom"
-        ))
-        .into(),
-        _ => err,
-    }
+fn too_long(SlideValidationError::TextTooLong { limit }: SlideValidationError) -> Refusal {
+    Refusal::unfit(format!(
+        "Jeden slajd môže mať najviac {limit} znakov — oddeľ text prázdnym riadkom"
+    ))
 }
 
 /// Adds the `"{verse}. {text}"` lines of `slide`'s secondary text to `stored`,
@@ -275,25 +267,23 @@ impl PlaceSlides<'_> {
         suffix: &str,
         warnings: &mut Vec<String>,
     ) -> anyhow::Result<Vec<BiblePresentationSlide>> {
-        let (verses, translation_label) = match self.secondary {
+        let (second_verses, second_label) = match self.secondary {
             Some(translation) => self.kept_secondary(translation, shown, warnings),
             None => (HashMap::new(), None),
         };
-        let main = &self.bible.translation;
-        let labels = SlideLabels {
-            main: item_label(&self.bible.book, self.place.chapter, suffix, &main.code),
-            translation: translation_label,
+        let translation = &self.bible.translation;
+        let of = Verses {
+            translation,
+            verses: &self.passages(shown)?,
+            second: self.secondary.filter(|_| second_label.is_some()),
+            second_verses: &second_verses,
         };
-        let slides = compose_bible_slides_labelled(
-            main,
-            self.secondary.filter(|_| labels.translation.is_some()),
-            &self.passages(shown)?,
-            &verses,
-            self.character_limit,
-            labels,
-        )
-        .map_err(too_long)?;
-        Ok(slides.into_iter().map(presentation_slide).collect())
+        let (book, chapter) = (&self.bible.book, self.place.chapter);
+        let labels = Labels {
+            main: item_label(book, chapter, suffix, &translation.code),
+            second: second_label,
+        };
+        Ok(compose_passage(&of, Named::As(labels), self.character_limit).map_err(too_long)?)
     }
 
     /// The secondary verses of the KEPT verse numbers and their plain label. A
@@ -304,7 +294,7 @@ impl PlaceSlides<'_> {
         translation: &BibleTranslation,
         shown: &[RenderedVerse],
         warnings: &mut Vec<String>,
-    ) -> (HashMap<u16, BiblePassage>, Option<String>) {
+    ) -> (SecondVerses, Option<String>) {
         let kept: Vec<u16> = shown.iter().map(|verse| verse.verse).collect();
         let mut verses = self.lookup.verses.clone();
         verses.retain(|verse, _| kept.contains(verse));
@@ -368,30 +358,6 @@ fn translation_or_code(translations: &[BibleTranslation], code: &str) -> BibleTr
         .find(|translation| translation.code.eq_ignore_ascii_case(code))
         .cloned()
         .unwrap_or_else(|| BibleTranslation::new(code, code, ""))
-}
-
-/// A composed slide as a stored presentation slide; the labels come from the
-/// composer's metadata, like the `/bible/resolve` DTO. The commit gives the id.
-fn presentation_slide(slide: Slide) -> BiblePresentationSlide {
-    let bible = slide.metadata.and_then(|metadata| metadata.bible);
-    let (main_reference, secondary_reference) = bible
-        .as_ref()
-        .map(|meta| {
-            (
-                meta.main_reference_label.clone().unwrap_or_default(),
-                meta.translation_reference_label.clone().unwrap_or_default(),
-            )
-        })
-        .unwrap_or_default();
-    BiblePresentationSlide {
-        id: BibleSlideId::new(),
-        order: 0,
-        main: slide.content.main,
-        main_reference,
-        secondary: slide.content.translation,
-        secondary_reference,
-        metadata: bible,
-    }
 }
 
 #[cfg(test)]

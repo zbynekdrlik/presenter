@@ -15,10 +15,10 @@ use super::media::{check_videos, commons_photo, commons_photos, open_licence, pl
 use super::written::ready_there;
 use super::{Stories, StoriesConfig, DEFAULT_DAILY_MAX};
 use crate::fixture::{refusal, Site};
-use crate::{tables, Given, Why};
+use crate::{tables, Given};
 use presenter_ai::{Ai, AiInUse};
 use presenter_api::study::stories::Question;
-use presenter_kit::{Env, Peer};
+use presenter_kit::{Env, Peer, Why};
 
 fn config(pairs: &[(&str, &str)]) -> StoriesConfig {
     StoriesConfig::read(&Env::of(pairs), &Given::default())

@@ -8,10 +8,11 @@ use presenter_api::study::stories::SceneAsk;
 use presenter_core::bible::canonical_book_by_code;
 use presenter_core::bible::place_story::{parse_scene, scene_messages, scene_schema, PlaceScene};
 use presenter_core::bible::places::PlaceRecord;
+use presenter_kit::Refusal;
 
 use super::{Stories, LOG_TARGET};
 use crate::reader::numbering;
-use crate::{tables, Refusal};
+use crate::tables;
 
 /// At most this many places go into the prompt.
 const MAX_PLACES: usize = 40;

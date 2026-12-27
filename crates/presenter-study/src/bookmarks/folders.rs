@@ -8,10 +8,10 @@
 //! The repository refuses a name in use and another reader's folder.
 
 use presenter_api::study::bookmarks::{Folder, Folders};
+use presenter_kit::Refusal;
 use presenter_persistence::StudyBookmarkFolderRecord;
 
 use super::{Bookmarks, LOG_TARGET};
-use crate::Refusal;
 
 /// The default folder's name, reserved: no own folder may take it.
 const DEFAULT_FOLDER_NAME: &str = "Kde som skončil";

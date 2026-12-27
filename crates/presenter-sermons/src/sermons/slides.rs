@@ -2,19 +2,15 @@
 //! changed in the sermon's TEXT (`SermonSlides`), so the sermon's own editor
 //! goes on from it. The slide's reference and second language are computed.
 
+use presenter_api::bible::sermons::SermonPassage;
 use presenter_core::bible::sermon::{Block, Document, SermonSlides, MAX_ITEM_VERSES};
 use presenter_core::{
     BiblePresentation, BiblePresentationId, BiblePresentationSlide, BibleSlideId,
 };
-use presenter_persistence::RepositoryError;
+use presenter_kit::{Refusal, Why};
 
-use super::super::AppState;
-use super::commit::SermonChange;
-use super::passage::VerseRange;
-use super::{SermonOp, SermonOrigin};
-
-const SLIDE_NOT_FOUND: &str = "slide not found in presentation";
-const SLIDES_MADE_AGAIN: &str = "Slajdy kázne sa medzitým zmenili — otvor ju znova";
+use super::Sermons;
+use crate::{no_slide, Writer, NO_PRESENTATION};
 
 /// The sermon's slides by the places its text gives them.
 struct Held {
@@ -23,34 +19,26 @@ struct Held {
 }
 
 impl Held {
-    fn index(&self, slide: BibleSlideId) -> anyhow::Result<usize> {
-        self.ids
-            .iter()
-            .position(|id| *id == slide)
-            .ok_or_else(|| RepositoryError::NotFound(SLIDE_NOT_FOUND).into())
+    fn index(&self, slide: BibleSlideId) -> Result<usize, Refusal> {
+        let at = self.ids.iter().position(|id| *id == slide);
+        at.ok_or_else(no_slide)
     }
 }
 
-impl AppState {
-    pub(super) async fn sermon_presentation(
-        &self,
-        id: BiblePresentationId,
-    ) -> anyhow::Result<BiblePresentation> {
-        Ok(self
-            .repository
-            .fetch_bible_presentation(id)
-            .await?
-            .ok_or(RepositoryError::NotFound("bible presentation not found"))?)
+impl Sermons {
+    /// The presentation the sermon is stored as.
+    pub(super) async fn held(&self, id: BiblePresentationId) -> anyhow::Result<BiblePresentation> {
+        let held = self.repository.fetch_bible_presentation(id).await?;
+        Ok(held.ok_or(NO_PRESENTATION)?)
     }
 
     /// Write `main` on one slide and answer it: the slide, or the one that is
     /// in its place now.
-    pub(crate) async fn write_sermon_slide(
+    pub(crate) async fn write_slide(
         &self,
-        id: BiblePresentationId,
-        slide: BibleSlideId,
+        (id, slide): (BiblePresentationId, BibleSlideId),
         main: &str,
-        origin: &SermonOrigin,
+        by: &Writer,
     ) -> anyhow::Result<BiblePresentationSlide> {
         let mut index = 0;
         let change = |held: &mut Held| {
@@ -58,36 +46,32 @@ impl AppState {
             held.slides.write(index, main);
             Ok(())
         };
-        let slides = self
-            .change_sermon_slides(id, SermonOp::WriteSlide, origin, change)
-            .await?
-            .slides;
+        let changed = self.change_slides(id, ("write_slide", by), change).await?;
+        let slides = changed.slides;
         let same = slides.iter().find(|one| one.id == slide);
         let written = same.or_else(|| slides.get(index)).cloned();
-        Ok(written.ok_or(RepositoryError::NotFound(SLIDE_NOT_FOUND))?)
+        Ok(written.ok_or_else(no_slide)?)
     }
 
-    pub(crate) async fn delete_sermon_slide(
+    pub(crate) async fn delete_slide(
         &self,
-        id: BiblePresentationId,
-        slide: BibleSlideId,
-        origin: &SermonOrigin,
+        (id, slide): (BiblePresentationId, BibleSlideId),
+        by: &Writer,
     ) -> anyhow::Result<BiblePresentation> {
         let change = |held: &mut Held| {
             let index = held.index(slide)?;
             held.slides.remove(index);
             Ok(())
         };
-        self.change_sermon_slides(id, SermonOp::DeleteSlide, origin, change)
-            .await
+        self.change_slides(id, ("delete_slide", by), change).await
     }
 
     /// The slides in the order of `order`; those it does not name follow.
-    pub(crate) async fn reorder_sermon_slides(
+    pub(crate) async fn order_slides(
         &self,
         id: BiblePresentationId,
         order: &[BibleSlideId],
-        origin: &SermonOrigin,
+        by: &Writer,
     ) -> anyhow::Result<BiblePresentation> {
         let change = |held: &mut Held| {
             let order: Vec<usize> = order
@@ -97,20 +81,19 @@ impl AppState {
             held.slides.order(&order);
             Ok(())
         };
-        self.change_sermon_slides(id, SermonOp::Reorder, origin, change)
-            .await
+        self.change_slides(id, ("reorder", by), change).await
     }
 
     /// `slides` after the slide `after` (None = at the end): verses as the
     /// Bible's own text of their place, words without a verse as the
-    /// preacher's own, no words as an empty slide. 422 (`SermonRefusal`) for
-    /// verses a sermon cannot hold (the NLT, verses the translation lacks).
-    pub(crate) async fn add_to_sermon(
+    /// preacher's own, no words as an empty slide. Verses a sermon cannot hold
+    /// (the NLT, verses the translation lacks) are refused.
+    pub(crate) async fn add_slides(
         &self,
         id: BiblePresentationId,
         after: Option<BibleSlideId>,
         slides: &[BiblePresentationSlide],
-        origin: &SermonOrigin,
+        by: &Writer,
     ) -> anyhow::Result<BiblePresentation> {
         let mut added = Document::default();
         for part in parts(slides) {
@@ -119,8 +102,8 @@ impl AppState {
                     places: Vec::new(),
                     blocks: vec![block],
                 },
-                Part::Verses(range) => {
-                    let (place, verses) = self.sermon_passage(&range).await?;
+                Part::Verses(passage) => {
+                    let (place, verses) = self.passage(&passage).await?;
                     Document::of_passage(&place, &verses)
                 }
             });
@@ -130,24 +113,22 @@ impl AppState {
             held.slides.insert(after, added);
             Ok(())
         };
-        self.change_sermon_slides(id, SermonOp::Add, origin, change)
-            .await
+        self.change_slides(id, ("add", by), change).await
     }
 
     /// One change of the slides, made in the text and committed, one at a time:
     /// two made at once are both kept. A change that changes nothing writes
     /// nothing.
-    async fn change_sermon_slides(
+    async fn change_slides(
         &self,
         id: BiblePresentationId,
-        op: SermonOp,
-        origin: &SermonOrigin,
+        (op, by): (&'static str, &Writer),
         change: impl FnOnce(&mut Held) -> anyhow::Result<()>,
     ) -> anyhow::Result<BiblePresentation> {
-        let _one_at_a_time = self.bible.sermon_slides_write.lock().await;
-        let mut sermon = self.load_sermon(id).await?;
-        let stored = self.sermon_presentation(id).await?;
-        let reading = self.read_sermon_text(&sermon).await?;
+        let _one_at_a_time = self.slides_turn.lock().await;
+        let mut sermon = self.load(id).await?;
+        let stored = self.held(id).await?;
+        let reading = self.read_text(&sermon).await?;
         let texts: Vec<&str> = stored
             .slides
             .iter()
@@ -156,8 +137,9 @@ impl AppState {
         let Some(slides) = SermonSlides::new(reading.document.clone(), &reading.shown, &texts)
         else {
             // Made by older rules of the text: make them again, change then.
-            self.regenerate_current(id, origin).await?;
-            return Err(RepositoryError::Conflict(SLIDES_MADE_AGAIN).into());
+            self.remake_newest(id, by).await?;
+            let words = "Slajdy kázne sa medzitým zmenili — otvor ju znova";
+            return Err(Refusal::new(Why::Stale, words).into());
         };
         let ids = stored.slides.iter().map(|slide| slide.id).collect();
         let mut held = Held { slides, ids };
@@ -167,14 +149,8 @@ impl AppState {
             return Ok(stored);
         }
         sermon.text = text;
-        self.commit_sermon(SermonChange {
-            op,
-            origin,
-            expected_revision: sermon.revision,
-            sermon,
-        })
-        .await?;
-        self.sermon_presentation(id).await
+        self.commit(op, sermon, by).await?;
+        self.held(id).await
     }
 }
 
@@ -182,7 +158,7 @@ impl AppState {
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Part {
     Own(Block),
-    Verses(VerseRange),
+    Verses(SermonPassage),
 }
 
 /// The parts of `slides` in order; the verses of slides that follow each
@@ -206,12 +182,13 @@ fn parts(slides: &[BiblePresentationSlide]) -> Vec<Part> {
             continue;
         };
         for verse in &meta.verses {
-            let next = VerseRange {
+            let next = SermonPassage {
                 translation: translation.to_string(),
                 book_code: book_code.to_string(),
                 chapter: meta.chapter,
                 verse_start: verse.start,
                 verse_end: verse.end,
+                text: None,
             };
             match parts.last_mut() {
                 Some(Part::Verses(last)) if continues(last, &next) => {
@@ -228,7 +205,7 @@ fn parts(slides: &[BiblePresentationSlide]) -> Vec<Part> {
 /// or at its very next verse — the parts of a split verse (#1026: 16a, 16b)
 /// carry the same verse, so a range `last` already covers adds nothing — and
 /// the merged passage stays within `MAX_ITEM_VERSES`.
-fn continues(last: &VerseRange, next: &VerseRange) -> bool {
+fn continues(last: &SermonPassage, next: &SermonPassage) -> bool {
     last.translation.eq_ignore_ascii_case(&next.translation)
         && last.book_code.eq_ignore_ascii_case(&next.book_code)
         && last.chapter == next.chapter

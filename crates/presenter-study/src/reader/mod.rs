@@ -18,12 +18,12 @@ use presenter_api::study::reading::{Chapter, ChapterAsk, Verse};
 use presenter_api::study::words::{BookCount, Occurrence, Occurrences, Word};
 use presenter_core::bible::places::PlaceLanguage;
 use presenter_core::bible::{canonical_book_by_code, BibleBookCanonical, BookScope, VerseMarkup};
+use presenter_kit::Refusal;
 use presenter_persistence::Repository;
 use presenter_scripture::{is_remote, Numbering, Scripture, KJV};
 
 use self::structure::Structure;
 use crate::tables::{verse_marks, VerseMarks};
-use crate::Refusal;
 
 /// Strong's numbers live in the KJV only.
 const STRONGS_TRANSLATION: &str = KJV;

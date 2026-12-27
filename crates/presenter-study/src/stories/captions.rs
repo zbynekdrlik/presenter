@@ -13,10 +13,10 @@ use presenter_core::bible::place_story::{
     captions_messages, captions_schema, parse_captions, translatable, usable_slovak, CaptionTexts,
     PlaceArticle,
 };
+use presenter_kit::{Refusal, Why};
 
 use super::subject::{About, Subject};
 use super::{Stories, LOG_TARGET};
-use crate::{Refusal, Why};
 
 /// A text the AI left without an answer is asked about again after this long:
 /// a broken answer must not take a paid call at every opening of the place.

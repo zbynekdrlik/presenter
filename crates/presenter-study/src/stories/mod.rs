@@ -37,7 +37,7 @@ use presenter_ai::{Ai, AiInUse, Limits, Question, WebSearch};
 use presenter_api::study::stories::{SceneAsk, SceneStart, Story, StoryAsk};
 use presenter_core::bible::place_story::{PersonStory, PlaceArticle, PlaceScene, StoryKey};
 use presenter_core::bible::text_refs::ArticleLinks;
-use presenter_kit::{Env, Peer};
+use presenter_kit::{Env, Peer, Refusal, Why};
 use presenter_persistence::Repository;
 use presenter_scripture::{Numbering, Scripture};
 use serde_json::Value;
@@ -48,7 +48,7 @@ use self::subject::Subject;
 use self::written::Request;
 use crate::jobs::{local_midnight, JobBoard};
 use crate::reader::numbering;
-use crate::{tables, Given, Refusal, Why};
+use crate::{tables, Given};
 
 pub use self::subject::About;
 

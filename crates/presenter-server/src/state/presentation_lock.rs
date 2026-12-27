@@ -11,7 +11,7 @@
 //! if the (destroyed) local state were the newer copy.
 //!
 //! This registry gives both sides (every snapshot-replace edit op in
-//! `slides/edit_ops.rs`, and the sync-apply call site in `sync.rs`) ONE
+//! `slides.rs`, and the sync-apply call site in `sync.rs`) ONE
 //! mutex per presentation id to hold across their entire
 //! read-snapshot + write sequence, so the two can never
 //! interleave — whichever side acquires the lock second always observes

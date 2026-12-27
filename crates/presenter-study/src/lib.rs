@@ -3,7 +3,7 @@
 //! recorded talks and the chapters read aloud (#851, #1142).
 //!
 //! [`Study`] is the only way in. Each part answers with the contract's own
-//! types; what it does not do it says as a [`Refusal`] with the words the page
+//! types; what it does not do it says as a [`presenter_kit::Refusal`] with the words the page
 //! shows. The text of the Bible is `presenter-scripture`'s.
 
 mod aloud;
@@ -12,7 +12,6 @@ mod bookmarks;
 mod fixture;
 mod jobs;
 mod reader;
-mod refusal;
 mod stories;
 mod tables;
 mod talks;
@@ -30,7 +29,6 @@ use presenter_scripture::Scripture;
 pub use aloud::{Aloud, AloudConfig, ChapterTiming};
 pub use bookmarks::Bookmarks;
 pub use reader::Reader;
-pub use refusal::{Refusal, Why};
 pub use stories::{About, Stories, StoriesConfig};
 pub use talks::{SpeechConfig, Talks, TalksConfig};
 

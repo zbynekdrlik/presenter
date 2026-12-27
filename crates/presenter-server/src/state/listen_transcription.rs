@@ -11,7 +11,6 @@
 use async_trait::async_trait;
 use chrono::NaiveDate;
 use presenter_api::interpreter::TipScope;
-use presenter_core::bible::sermon::Document;
 use presenter_core::listen::context::{reference_term, ContextInputs};
 use presenter_core::listen::transcription::{
     next_override, validate_transcription, SessionMode, SessionOverride, TranscriptionSetting,
@@ -129,21 +128,13 @@ impl AppState {
 
     /// The references of today's sermons, in the order of their texts.
     async fn todays_references(&self, today: NaiveDate) -> anyhow::Result<Vec<String>> {
-        let mut refs = Vec::new();
-        for id in self.repository.sermon_ids_on(today).await? {
-            let Some(sermon) = self.repository.fetch_sermon(id).await? else {
-                continue;
-            };
-            for place in Document::read(&sermon.text).places {
-                let index = u8::try_from(place.book_number.saturating_sub(1)).unwrap_or(u8::MAX);
-                let (first, last) = place.verses;
-                let term = reference_term(index, place.chapter, Some(first), Some(last));
-                if !term.is_empty() {
-                    refs.push(term);
-                }
-            }
-        }
-        Ok(refs)
+        let places = self.preparation.sermons.places_on(today).await?;
+        let terms = places.into_iter().map(|place| {
+            let index = u8::try_from(place.book_number.saturating_sub(1)).unwrap_or(u8::MAX);
+            let (first, last) = place.verses;
+            reference_term(index, place.chapter, Some(first), Some(last))
+        });
+        Ok(terms.filter(|term| !term.is_empty()).collect())
     }
 }
 

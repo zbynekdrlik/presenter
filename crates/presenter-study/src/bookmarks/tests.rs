@@ -4,10 +4,10 @@
 use presenter_api::study::bookmarks::Side;
 use presenter_core::bible::running_text::MAX_OWN_TEXT_CHARS;
 use presenter_core::{BiblePassage, BiblePreferencesDraft, BibleReference, BibleTranslation};
+use presenter_kit::Why;
 
 use super::*;
 use crate::fixture::{refusal, Site};
-use crate::Why;
 
 async fn seed(site: &Site, code: &str, book: &str) {
     seed_verses(site, code, book, &[1, 2, 3]).await;

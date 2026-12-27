@@ -99,13 +99,14 @@ fn each_refusal_of_the_study_has_its_status_and_keeps_its_words() {
         (Why::NotThere, StatusCode::NOT_FOUND),
         (Why::Unfit, StatusCode::UNPROCESSABLE_ENTITY),
         (Why::Off, StatusCode::CONFLICT),
+        (Why::Stale, StatusCode::CONFLICT),
         (Why::Spent, StatusCode::TOO_MANY_REQUESTS),
         (Why::Provider, StatusCode::BAD_GATEWAY),
         (Why::Store, StatusCode::INTERNAL_SERVER_ERROR),
     ];
     for (why, status) in cases {
         let words = "Miesto neexistuje".to_string();
-        let err = anyhow::Error::from(presenter_study::Refusal { why, words });
+        let err = anyhow::Error::from(Refusal::new(why, words));
         let app_err: AppError = err.context("while reading a place").into();
         assert_eq!(app_err.status, status, "{why:?}");
         assert_eq!(app_err.error.to_string(), "Miesto neexistuje");

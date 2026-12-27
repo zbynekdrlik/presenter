@@ -11,7 +11,8 @@ use presenter_core::{
 use std::collections::HashMap;
 
 use super::repack::repack_bible_slides;
-use super::{compose_bible_items_into_slides, compose_bible_slides, BibleItem};
+use super::tests::compose_bible_slides;
+use super::{compose_bible_items_into_slides, BibleItem};
 
 fn translation(code: &str) -> BibleTranslation {
     BibleTranslation {
@@ -56,8 +57,8 @@ fn compose(main: &[(u16, &str)], secondary: &[(u16, &str)], limit: u32) -> Vec<(
     .iter()
     .map(|slide| {
         (
-            slide.content.main.value().to_string(),
-            slide.content.translation.value().to_string(),
+            slide.main.value().to_string(),
+            slide.secondary.value().to_string(),
         )
     })
     .collect()

@@ -1,7 +1,7 @@
 # Rubric: slide-splitting reasonableness
 
 Layer-2 (LLM-as-judge) dimension. The server's greedy packer
-(`state/slides/compose.rs::compose_bible_items_into_slides`) decides the MECHANICAL slide breaks —
+(`presenter-sermons`: `compose_bible_items_into_slides`) decides the MECHANICAL slide breaks —
 this rubric is not about re-deriving the packer's arithmetic (Layer-1 already replays the real
 packer), it is about whether the candidate's INPUT to that packer (the shape and order of its
 `items[]` stream) produces a reasonable result for a human reading the slides live during a

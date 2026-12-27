@@ -13,7 +13,7 @@ paths:
 ## The bible reference the validator sees is COMPOSED server-side, not typed by the model
 
 `create_bible_presentation` takes verse ITEMS (number/text/book/chapter/translation) and calls
-`state/slides/compose.rs::compose_bible_items_into_slides` → `format_verse_range`. Since #939 a
+`presenter-sermons`'s `compose/items.rs::compose_bible_items_into_slides` → `format_verse_range`. Since #939 a
 PASSAGE is a run of verse items of one book/chapter/translation whose numbers repeat or step by
 one (an emphasis between them does not end it); a gap or a step back starts a NEW passage with its
 own slides and label — the owner's 1Sa 4:1-11 + 4:20-22 are `4:1-11` and `4:20-22`, never the
@@ -63,7 +63,7 @@ outage). Change one, change both — they are in different crates with no shared
 
 `create_bible_presentation` makes a NEW presentation; `update_bible_presentation(presentation_id,
 items, name?)` composes + validates through the SAME `compose_validated_slides` and replaces every
-slide (`AppState::replace_bible_presentation_slides`: `refuse_if_sermon` first, one repository
+slide (`Presentations::replace_slides` in `presenter-sermons`: a sermon refuses, one repository
 transaction, `BibleSlidesChanged`). It is not a `delete_*` tool, so the delete-intent gate does not
 block it — before it existed the AI's only way to "fix" was another create (#939: five junk
 presentations incl. `test-grouping`). The system prompt (`PROMPT_RULES`, rule 10) sends every
