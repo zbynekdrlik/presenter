@@ -320,6 +320,83 @@ fn what_is_being_typed_is_left_as_it_is() {
     ]);
 }
 
+/// Another pause, another change of the other device: a space is one space.
+#[test]
+fn a_space_at_the_end_never_grows() {
+    let mut mine = "x\n\na slovo ".to_string();
+    let mut base = "x\n\na".to_string();
+    for word in ["X", "Y", "Z"] {
+        let theirs = format!("{word}\n\na");
+        mine = merged(&base, &mine, &theirs);
+        assert_eq!(mine, format!("{word}\n\na slovo "));
+        base = theirs;
+    }
+}
+
+/// `one` and `other` changed `base` in different topics: whichever of them is
+/// this device, both texts stay to the letter.
+#[test]
+fn what_two_devices_type_in_different_topics_stays_to_the_letter() {
+    let own = "Ján 3:16 (SEB)\nLebo\n\n—\nTéma dva\nprvá myšlienka\ndruhá";
+    let psalm = "x\n\nŽalm 2:1-3 (SEB)\n1 Prečo\n\n2 Králi\n3 Potrhajme\n\nKoniec";
+    let topics = "A\n\n\nB\n\n\nC";
+    let cases: &[(&str, (&str, &str), (&str, &str))] = &[
+        // The caret waits behind a space or on an empty row.
+        ("x\n\na", ("a", "a slovo "), ("x", "X")),
+        ("x\n\na", ("a", "a\n"), ("x", "X")),
+        ("x\n\na", ("a", "a\n\n\n"), ("x", "X")),
+        ("x\n\na\n\nb", ("a", "a slovo "), ("b", "B")),
+        ("Úvod\n\nb", ("Úvod", "\nÚvod"), ("b", "B")),
+        // The sign of own words, its topic not written yet.
+        (own, ("Lebo\n", "Lebo\n\n\n"), ("druhá", "tretia")),
+        (own, ("Lebo\n", "Lebo\n\n"), ("druhá", "tretia")),
+        (own, ("Lebo\n", "Lebo\n\n—\n\n"), ("druhá", "tretia")),
+        // A verse emptied to be written anew, and its number left there.
+        (psalm, ("1 Prečo\n", "\n"), ("x", "X")),
+        (psalm, ("1 Prečo\n", "1 \n"), ("x", "X")),
+        (psalm, ("(SEB)\n", "(SEB)\n\n"), ("x", "X")),
+        // A reference in the middle of being written, or its line deleted.
+        (psalm, ("2:1-3", "2:1-"), ("Králi", "Králi zeme")),
+        (
+            psalm,
+            ("2:1-3", "2:1-"),
+            ("Potrhajme", "Potrhajme\npoznámka"),
+        ),
+        (psalm, ("Žalm 2:1-3 (SEB)\n", ""), ("Králi", "Králi zeme")),
+        // The same words, or the same passage, in two topics.
+        (topics, ("A", "A\nAmen"), ("C", "C\nAmen")),
+        (
+            topics,
+            ("A", "A\n\nJán 3:16 (SEB)\nLebo"),
+            ("C", "C\n\nJán 3:16 (SEB)\nLebo"),
+        ),
+    ];
+    for (base, (was, one), (held, other)) in cases {
+        let one = |text: &str| text.replacen(was, one, 1);
+        let other = |text: &str| text.replacen(held, other, 1);
+        let both = one(&other(base));
+        assert_eq!(
+            merged(base, &one(base), &other(base)),
+            both,
+            "{base}\n--\n{both}"
+        );
+        assert_eq!(
+            merged(base, &other(base), &one(base)),
+            both,
+            "{base}\n--\n{both}"
+        );
+    }
+}
+
+/// The other device deleted a topic with its empty slide, here a word was
+/// written in it: the topic stays as it is here.
+#[test]
+fn the_empty_slide_after_a_topic_that_stays_stays_too() {
+    let base = "T1\n\n\nJán 3:16 (SEB)\nLebo\n\n\nT3";
+    let mine = base.replace("Lebo", "Lebo tak");
+    assert_eq!(merged(base, &mine, "T1\n\n\nT3"), mine);
+}
+
 /// One row of a random sermon.
 #[derive(Clone, PartialEq, Eq, Debug)]
 struct Line {

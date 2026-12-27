@@ -149,6 +149,11 @@ fn a_number_whose_words_were_deleted_is_no_text() {
     assert_eq!(typed("3. tri 4. 5. päť"), without);
     assert_eq!(typed("3. 4. 5. päť"), "Žalm 103:2-5 (SEB)\n5 päť");
     assert_eq!(typed("4. 5. päť"), "Žalm 103:2-5 (SEB)\n5 päť");
+    // A date in a verse keeps all its numbers.
+    assert_eq!(
+        typed("3. tri 3. 4. 1980 5. päť"),
+        "Žalm 103:2-5 (SEB)\n3 tri 3.\n4 1980\n5 päť"
+    );
     // The words of a verse may end with a number.
     assert_eq!(
         write(1, "4. deň 10."),
