@@ -23,7 +23,7 @@ RELEASE = ROOT / ".github/workflows/release.yml"
 PROVIDERS = ROOT / ".github/workflows/check-listen-providers.yml"
 
 # The SNV deploy job's steps before #918 (deploy.yml at d0381c73), in order, plus
-# "Ensure the service user" (#929), "Apply the dstack NIC standard (rig PC)" (#988)
+# "Ensure the service user" (#929), "Apply the dstack NIC standard (rig PC)" (#988),
 # "Configure listening transcription" (#852 C3-8) and "Configure local HTTPS" (#1011).
 SNV_STEPS = [
     "Check out the private Bible modules (#859)",
@@ -36,11 +36,10 @@ SNV_STEPS = [
     "Ensure NDI SDK and avahi-daemon are installed",
     "Ensure GStreamer + VA-API are installed",
     "Stage binaries on prod (pull from GitHub, service keeps running)",
+    "Require the site's database",
     "Backup database",
     "Validate database schema",
     "Deploy Bible files",
-    "Sync ProPresenter libraries from git",
-    "Import ProPresenter (first deploy or schema reset)",
     "Deploy systemd service",
     "Configure TURN credentials",
     "Configure AI backend",
@@ -71,10 +70,6 @@ HARDWARE_STEPS = [
     "NDI fan-out self-heal (#768)",
     "Deploy Companion module",
 ]
-LIBRARY_STEPS = [
-    "Sync ProPresenter libraries from git",
-    "Import ProPresenter (first deploy or schema reset)",
-]
 
 
 def load(path: Path) -> dict:
@@ -93,10 +88,6 @@ def runs_for(step: dict, inputs: dict[str, object]) -> bool:
     cond = cond.removeprefix("${{").removesuffix("}}").strip()
     if cond == "inputs.hardware":
         return bool(inputs["hardware"])
-    if cond == "inputs.library_sync":
-        return bool(inputs["library_sync"])
-    if cond == "!inputs.library_sync":
-        return not inputs["library_sync"]
     # `inputs.site == 'A' && vars… || inputs.site == 'B' && vars…` (the vars part is set per
     # repo, assumed set).
     alternatives = [part.strip() for part in cond.split("||")]
@@ -153,17 +144,25 @@ class DeploySiteWorkflowTest(unittest.TestCase):
         """#1004: PP is a hardware site — the same steps as SNV, nothing skipped."""
         self.assertEqual(self.names_for("deploy-pp", RELEASE), SNV_STEPS)
 
-    def test_prba_skips_device_and_library_steps(self) -> None:
+    def test_prba_skips_the_device_steps(self) -> None:
         names = self.names_for("deploy-prba")
-        for step in HARDWARE_STEPS + LIBRARY_STEPS:
+        for step in HARDWARE_STEPS:
             self.assertNotIn(step, names)
         self.assertNotIn("Install & configure cloudflared (skipped if vars unset)", names)
 
-    def test_prba_requires_the_seeded_db_before_any_db_step(self) -> None:
-        names = self.names_for("deploy-prba")
-        self.assertIn("Require the seeded database", names)
-        self.assertLess(names.index("Require the seeded database"), names.index("Backup database"))
-        self.assertIn("Configure the PRBA tunnel (skipped if vars unset)", names)
+    def test_no_site_starts_on_an_empty_database(self) -> None:
+        """#918 for PRBA, #1146 for all: a lost database stops the deploy, nothing replaces it."""
+        for job, workflow in (("deploy", DEPLOY), ("deploy-pp", RELEASE), ("deploy-prba", DEPLOY)):
+            names = self.names_for(job, workflow)
+            self.assertLess(names.index("Require the site's database"), names.index("Backup database"))
+        self.assertIn("Configure the PRBA tunnel (skipped if vars unset)", self.names_for("deploy-prba"))
+
+    def test_no_deploy_and_no_release_carries_songs(self) -> None:
+        """#1146: a site's songs are in its database; only a person imports files (import-data.yml)."""
+        for name in ("deploy-site.yml", "deploy.yml", "release.yml", "pipeline.yml"):
+            text = code_lines((ROOT / ".github/workflows" / name).read_text(encoding="utf-8"))
+            for word in ("data/libraries", "-dev/libraries", "DEPLOY_DIR }}/libraries", "songs-private", "--root", "library_sync"):
+                self.assertNotIn(word, text, f"{name}: {word}")
 
     def test_prba_runs_after_snv(self) -> None:
         needs = load(DEPLOY)["jobs"]["deploy-prba"]["needs"]
@@ -189,10 +188,9 @@ class DeploySiteWorkflowTest(unittest.TestCase):
         self.assertFalse(runs("success", "failure", cancelled=True), "a cancelled run stops")
         self.assertFalse(runs("success", "success", switch=""), "#1103: switched off")
 
-    def test_prba_call_has_no_devices_and_no_song_sync(self) -> None:
+    def test_prba_call_has_no_devices(self) -> None:
         inputs = call_inputs("deploy-prba")
         self.assertIs(inputs["hardware"], False)
-        self.assertIs(inputs["library_sync"], False)
         self.assertEqual(inputs["deploy_dir"], "/opt/presenter-prba")
 
     def test_no_hardcoded_snv_path_or_port_left(self) -> None:
@@ -367,16 +365,12 @@ class ServiceUserTest(unittest.TestCase):
         )
 
     def test_database_writers_run_as_the_service_user(self) -> None:
-        for name in ("Import ProPresenter (first deploy or schema reset)", "Import Bible translations"):
-            self.assertIn("sudo -u ${{ env.SERVICE_USER }} env", run_of(name), name)
+        self.assertIn("sudo -u ${{ env.SERVICE_USER }} env", run_of("Import Bible translations"))
 
     def test_files_from_the_runner_land_owned_by_the_service_user(self) -> None:
         bibles = run_of("Deploy Bible files")
         self.assertIn("deploy-target:${{ env.DEPLOY_DIR }}/staging.new/bibles/", bibles)
         self.assertIn("sudo install -m 0644 -o ${{ env.SERVICE_USER }} -g ${{ env.SERVICE_USER }}", bibles)
-        libs = run_of("Sync ProPresenter libraries from git")
-        self.assertIn('--rsync-path="sudo rsync"', libs)
-        self.assertIn("--chown=${{ env.SERVICE_USER }}:${{ env.SERVICE_USER }}", libs)
 
     def test_verify_fails_unless_the_process_runs_as_the_service_user(self) -> None:
         run = run_of("Verify deployment")
@@ -522,7 +516,6 @@ class PpReleaseTest(unittest.TestCase):
         self.assertEqual(inputs["deploy_dir"], "/opt/presenter")
         self.assertEqual(inputs["http_port"], "80")
         self.assertIs(inputs["hardware"], True)
-        self.assertIs(inputs["library_sync"], True)
         # GPU-less: the VA-API encoder is a warning there, never a failed release.
         self.assertIs(inputs["vaapi_required"], False)
         self.assertNotIn("vaapi_required", call_inputs("deploy"))
@@ -835,7 +828,7 @@ class ImportDataServiceUserTest(unittest.TestCase):
     def test_db_writers_and_files_go_through_the_service_user(self) -> None:
         self.assertIn("sudo -u $SU env PRESENTER_DB_URL", self.steps["Import ProPresenter libraries"])
         self.assertIn("sudo -u ${{ steps.su.outputs.service_user }} env", self.steps["Import Bible translations"])
-        self.assertIn('--rsync-path="sudo rsync" --chown=$SU:$SU', self.steps["Sync ProPresenter libraries from git"])
+        self.assertIn('--rsync-path="sudo rsync" --chown=$SU:$SU', self.steps["Copy the songs to the site"])
         backup = self.steps["Backup database"]
         self.assertIn('sudo mkdir -p "$BACKUP_DIR"', backup)
         self.assertIn('sudo cp "$DB_PATH"', backup)

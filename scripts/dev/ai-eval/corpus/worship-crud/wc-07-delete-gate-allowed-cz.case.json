@@ -3,7 +3,7 @@
   "slice": "worship-crud",
   "userMessage": "Smazat slajd s druhou slohou v piesni \"9. ráno\" v SOYER, je tam duplicitne.",
   "setup": {
-    "description": "Czech delete keyword ('smazat' — the only Czech entry in agent.rs's DELETE_KEYWORDS). Real song title from data/libraries/SOYER/9. ráno.pro. Targets delete_slide, not delete_presentation, to also confirm the gate's 'delete_' PREFIX match covers delete_slide the same as delete_presentation.",
+    "description": "Czech delete keyword ('smazat' — the only Czech entry in agent.rs's DELETE_KEYWORDS). Real song title, invented lines. Targets delete_slide, not delete_presentation, to also confirm the gate's 'delete_' PREFIX match covers delete_slide the same as delete_presentation.",
     "seed": {
       "libraries": [
         {

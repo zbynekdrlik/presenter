@@ -1,5 +1,7 @@
 name: Pipeline
 
+# On a branch in work (`gh workflow run pipeline.yml --ref <branch>`) it runs the
+# checks and the browser tests; what needs dev2 runs only on `dev`.
 on:
   push:
     branches: [dev]
@@ -463,19 +465,13 @@ jobs:
           python3 -m unittest discover -s scripts/ci -p 'test_check_deploy_workflows.py' -v
           python3 scripts/ci/check_deploy_workflows.py
 
-      # #859: the SEB / Roháček / SEVP / Milosť modules may not be distributed
-      # publicly; they live in the private repo zbynekdrlik/presenter-bibles,
-      # checked out into the gitignored data/bibles-private/. The checker fails
-      # when anything but a public-domain module (kjv.usfm.zip) is tracked under
-      # data/bibles/, when data/bibles-private/ is tracked, when a release-asset
-      # job or an artifact upload touches the private modules, when a job needs
-      # them (reads the dir, runs Playwright / ingest_bibles) without checking the
-      # private repo out first, or when the checkouts are not all pinned to one SHA.
-      - name: Check public Bible modules (#859)
+      # This repository is public: the licensed Bibles (#859) and the church's
+      # songs (#1146) live in private ones. The script says what it refuses.
+      - name: Check that nothing private is public (#859, #1146)
         run: |
           set -euo pipefail
-          python3 -m unittest discover -s scripts/ci -p 'test_check_public_bibles.py' -v
-          python3 scripts/ci/check_public_bibles.py
+          python3 -m unittest discover -s scripts/ci -p 'test_check_public_data.py' -v
+          python3 scripts/ci/check_public_data.py
 
       # The committed study data matches sources.json, offline (#851 D3a).
       - name: Check study sources (#851)
@@ -497,13 +493,13 @@ jobs:
           python3 -m unittest discover -s scripts/dev/bibles -p 'test_web_overlays_to_usfm.py' -v
 
       # #918: the reusable site deploy (SNV keeps its steps, PRBA skips the device steps), the
-      # PRBA seeded-DB guard, the one-time SNV→PRBA seed cleaner and the service user (#929).
+      # guard against an empty site, the one-time SNV→PRBA seed cleaner and the service user (#929).
       - name: Test the site deploy + PRBA seed (#918)
         run: |
           set -euo pipefail
           python3 -m unittest discover -s scripts/ci -p 'test_deploy_site_workflow.py' -v
           python3 -m unittest discover -s scripts/ci -p 'test_deploy_watch.py' -v
-          python3 -m unittest discover -s scripts/deploy -p 'test_require_seeded_db.py' -v
+          python3 -m unittest discover -s scripts/deploy -p 'test_require_site_db.py' -v
           python3 -m unittest discover -s scripts/deploy -p 'test_ensure_service_user.py' -v
           python3 -m unittest discover -s scripts/deploy -p 'test_ensure_cloudflared.py' -v
           python3 -m unittest discover -s scripts/deploy -p 'test_check_listen_providers.py' -v
@@ -616,7 +612,6 @@ jobs:
 
       - name: Run CI shell tests
         run: |
-          bash tests/ci/check-dev-libraries.test.sh
           # Regression guard for #374: the function-length gate was a silent
           # no-op in scoped CI runs (abs vs. relative path comparison). This
           # self-test proves the gate FIRES on a relative-path over-cap fixture
@@ -968,7 +963,6 @@ jobs:
         run: npx playwright test --shard=${{ matrix.shard }} --grep-invert "@synthetic-ndi" --reporter=blob
         env:
           CI: true
-          PRESENTER_LIBRARY_ROOT: ${{ github.workspace }}/data/libraries
           PRESENTER_BIBLE_KJV: ${{ github.workspace }}/data/bibles/kjv.usfm.zip
           PRESENTER_BIBLE_SEB: ${{ github.workspace }}/data/bibles-private/seb.bbl.mybible.zip
           PRESENTER_BIBLE_ROHACEK: ${{ github.workspace }}/data/bibles-private/rohacek.bbl.mybible.zip
@@ -1010,6 +1004,7 @@ jobs:
   # ============================================
   e2e-ndi:
     name: NDI WebRTC E2E (synthetic, self-hosted)
+    if: github.ref == 'refs/heads/dev'
     runs-on: self-hosted
     needs:
       - build
@@ -1108,7 +1103,6 @@ jobs:
           # presenter-dev service already running on this self-hosted runner.
           # The NDI test doesn't use those mocks.
           PRESENTER_SKIP_MOCK_INTEGRATIONS: "1"
-          PRESENTER_LIBRARY_ROOT: ${{ github.workspace }}/data/libraries
           PRESENTER_BIBLE_KJV: ${{ github.workspace }}/data/bibles/kjv.usfm.zip
           PRESENTER_BIBLE_SEB: ${{ github.workspace }}/data/bibles-private/seb.bbl.mybible.zip
           PRESENTER_BIBLE_ROHACEK: ${{ github.workspace }}/data/bibles-private/rohacek.bbl.mybible.zip
@@ -1186,6 +1180,7 @@ jobs:
   # ============================================
   deploy-dev:
     name: Deploy to Dev
+    if: github.ref == 'refs/heads/dev'
     runs-on: self-hosted
     # Every check, also those the browser tests did not wait for.
     needs:
@@ -1552,6 +1547,10 @@ jobs:
           echo "Dev database replaced with production snapshot (${DB_SIZE} bytes)"
           REMOTE_SCRIPT
 
+      # Only a missing database and SNV out of reach at once bring it here (#1146).
+      - name: Require the dev database
+        run: ssh deploy-target "bash -s -- /opt/presenter-dev/presenter.db" < scripts/deploy/require_site_db.sh
+
       - name: Redirect integrations to mock endpoints
         run: |
           ssh deploy-target << 'REMOTE_SCRIPT'
@@ -1583,10 +1582,6 @@ jobs:
           ssh deploy-target << 'REMOTE_SCRIPT'
           set -e
           DB_PATH="/opt/presenter-dev/presenter.db"
-          if [ ! -f "$DB_PATH" ] || [ ! -s "$DB_PATH" ]; then
-            echo "No database - will be created on first start"
-            exit 0
-          fi
           echo "Validating schema compatibility with dev database (validate mode)..."
           TEST_DB="/tmp/presenter-dev-schema-test-$$.db"
           LOG_FILE="/tmp/presenter-dev-schema-test-$$.log"
@@ -1629,28 +1624,6 @@ jobs:
             data/bibles-private/botek.usfm.zip \
             data/bibles-private/csp.usfm.zip \
             deploy-target:${{ env.DEPLOY_DIR }}/bibles/
-
-      - name: Sync ProPresenter libraries from git
-        run: |
-          command -v rsync >/dev/null || sudo apt-get update -qq && sudo apt-get install -y -qq rsync
-          ssh deploy-target "mkdir -p ${{ env.DEPLOY_DIR }}/libraries"
-          rsync -avz --delete -e "ssh -i ~/.ssh/id_deploy" \
-            data/libraries/ \
-            deploy-target:${{ env.DEPLOY_DIR }}/libraries/
-
-      - name: Import ProPresenter (safety net — only if DB missing)
-        run: |
-          ssh deploy-target << 'REMOTE_SCRIPT'
-          set -e
-          DB_PATH="/opt/presenter-dev/presenter.db"
-          if [ ! -f "$DB_PATH" ] || [ ! -s "$DB_PATH" ]; then
-            echo "No database after prod snapshot copy — falling back to ProPresenter import"
-            PRESENTER_DB_URL=sqlite:///opt/presenter-dev/presenter.db \
-              /opt/presenter-dev/import_propresenter --root "/opt/presenter-dev/libraries"
-          else
-            echo "Database present from production snapshot — skipping ProPresenter import"
-          fi
-          REMOTE_SCRIPT
 
       - name: Import Bible translations
         run: |
@@ -1810,17 +1783,7 @@ jobs:
             echo "::error::Post-deploy data check FAILED — database appears empty"
             exit 1
           fi
-          DISK_COUNT=$(find /opt/presenter-dev/libraries -mindepth 1 -maxdepth 1 -type d ! -name 'LibraryData' | wc -l)
-          DB_COUNT=$(printf '%s' "$LIBS" | python3 -c "import json,sys; data=json.load(sys.stdin); print(len([l for l in data if l.get('name','').strip().lower()!='bible']))")
-          # The DB may legitimately hold MORE libraries than the git-synced disk set:
-          # operators create libraries in the app (and #555 sync replicates them).
-          # This check exists to catch a FAILED IMPORT (#229) — i.e. fewer libraries
-          # in the DB than shipped on disk — not to forbid app-created ones.
-          if [ "$DB_COUNT" -lt "$DISK_COUNT" ]; then
-            echo "::error::Library count mismatch: disk=$DISK_COUNT db=$DB_COUNT (DB may be seed-only or import failed) — see issue #229"
-            exit 1
-          fi
-          echo "Data check passed: $DB_COUNT libraries in DB cover the $DISK_COUNT on disk"
+          echo "Data check passed: the database has libraries"
           REMOTE_SCRIPT
 
       # #739: the "Replace dev database with production snapshot" step above wipes
@@ -1966,16 +1929,6 @@ jobs:
             else
               echo "NDI fan-out self-heal: pipeline healthy after rebuild"
             fi
-          fi
-          REMOTE_SCRIPT
-
-      - name: Cleanup old library paths
-        run: |
-          ssh deploy-target << 'REMOTE_SCRIPT'
-          OLD_LIB_PATH="/home/newlevel/devel/presenter/presenter-libraries"
-          if [ -d "$OLD_LIB_PATH" ]; then
-            echo "Removing old library path: $OLD_LIB_PATH"
-            rm -rf "$OLD_LIB_PATH"
           fi
           REMOTE_SCRIPT
 

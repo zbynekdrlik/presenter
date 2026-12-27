@@ -37,11 +37,4 @@ echo "== install the DB on PRBA"
 scp -q "$WORK/presenter.db" "$PRBA:$REMOTE_TMP"
 ssh "$PRBA" "sudo install -o $PRBA_USER -g $PRBA_USER -m 640 $REMOTE_TMP $PRBA_DIR/presenter.db && rm -f $REMOTE_TMP"
 
-echo "== copy the SNV libraries folder"
-mkdir -p "$WORK/libraries"
-rsync -a "$SNV:/opt/presenter/libraries/" "$WORK/libraries/"
-ssh "$PRBA" "mkdir -p /tmp/prba-libraries-$$"
-rsync -a "$WORK/libraries/" "$PRBA:/tmp/prba-libraries-$$/"
-ssh "$PRBA" "sudo rm -rf $PRBA_DIR/libraries && sudo mv /tmp/prba-libraries-$$ $PRBA_DIR/libraries && sudo chown -R $PRBA_USER:$PRBA_USER $PRBA_DIR/libraries"
-
 echo "== done: $(ssh "$PRBA" "sudo ls -l $PRBA_DIR/presenter.db")"
