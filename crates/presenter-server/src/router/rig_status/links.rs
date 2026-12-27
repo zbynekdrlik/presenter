@@ -18,7 +18,7 @@ use crate::state::VideoSourceStatusEntry;
 pub(super) struct RigLink {
     pub(super) id: String,
     /// An NDI stream's name without its machine, as its sender names it; a
-    /// wall's `host:port`.
+    /// wall's `host:port`; a TV's address as it is set.
     pub(super) to: String,
     pub(super) kind: &'static str,
     pub(super) direction: &'static str,
@@ -320,12 +320,16 @@ mod tests {
         assert_eq!(links(&state).await[0]["state"], "off");
     }
 
+    /// The NDI links alone: a new database has its stage TVs switched on, and
+    /// each of them is a link too.
     async fn links(state: &AppState) -> Value {
         let status = super::super::tests::read_status(state).await;
         assert_eq!(
             status["health"], "ok",
             "a link is not presenter's own health"
         );
-        status["links"].clone()
+        let mut links = status["links"].as_array().unwrap().clone();
+        links.retain(|link| link["kind"] == "ndi");
+        Value::Array(links)
     }
 }

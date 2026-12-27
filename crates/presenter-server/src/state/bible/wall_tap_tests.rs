@@ -20,7 +20,8 @@ struct Seen {
     now: i64,
 }
 
-/// A server with one prepared presentation of the slides A, B and C.
+/// A server with one prepared presentation: the slides A, B, C and an empty
+/// one.
 struct Wall {
     state: AppState,
     presentation: String,
@@ -33,7 +34,7 @@ impl Wall {
         let name = Some(json!({ "name": "Kázeň" }));
         let (_, created) = raw(&state, Method::POST, "/bible/presentations", name).await;
         let presentation = created["id"].as_str().unwrap().to_string();
-        let slides: Vec<Value> = ["A", "B", "C"]
+        let slides: Vec<Value> = ["A", "B", "C", ""]
             .iter()
             .map(|text| json!({ "bibleMain": text, "bibleTranslation": "" }))
             .collect();
@@ -231,6 +232,26 @@ async fn a_late_clear_never_wipes_a_newer_verse() {
     let (_, late) = wall.tap_clear(PAGE, 3, seen).await;
     assert_eq!(wall.text().await.as_deref(), Some("C"));
     assert_eq!(late["refusal"], "notNewest");
+}
+
+/// #1150: an empty slide is a pause between two topics, a tap on it is a Clear
+/// like any other.
+#[tokio::test]
+async fn an_empty_slide_takes_the_verse_off_the_wall() {
+    let wall = Wall::new().await;
+    let seen = wall.seen().await;
+    wall.tap(0, PAGE, 1, seen).await;
+    let mut rx = wall.state.live_hub().subscribe();
+
+    let empty = wall.tap(3, PAGE, 2, seen).await;
+    assert_eq!(empty["applied"], true);
+    assert_eq!(wall.text().await, None);
+    let published = events(&mut rx);
+    assert_eq!(shows(&published), 0, "{published:?}");
+
+    wall.tap(1, PAGE, 3, seen).await;
+    wall.plain_show(3).await;
+    assert_eq!(wall.text().await, None);
 }
 
 #[tokio::test]

@@ -4,6 +4,8 @@ use presenter_api::bible::prepared::PreparedRow;
 use presenter_core::{BiblePresentationId, BibleSlideId, BibleTranslation};
 use std::collections::HashSet;
 
+use crate::state::newest::Newest;
+
 /// Bible page specific state.
 #[derive(Clone, Copy)]
 pub struct BibleState {
@@ -37,6 +39,8 @@ pub struct BibleState {
     pub presentations: RwSignal<Vec<PreparedRow>>,
     /// The archive under the active list (#874), most recently archived first.
     pub archived_presentations: RwSignal<Vec<PreparedRow>>,
+    /// Goes up when both lists were read again: something changed.
+    pub presentation_lists_read: RwSignal<u64>,
     /// A presentation card being dragged to a new place (#874).
     pub presentation_drag: RwSignal<Option<PresentationDrag>>,
     /// Bumped by every list request and every local order change: a list
@@ -48,13 +52,10 @@ pub struct BibleState {
     pub presentation_order_waiting: RwSignal<Option<Vec<BiblePresentationId>>>,
     pub active_presentation_id: RwSignal<Option<BiblePresentationId>>,
     pub active_presentation_slides: RwSignal<Vec<BibleSlide>>,
+    pub active_slides_answers: RwSignal<Newest>,
 
     // -- Preferences --
     pub character_limit: RwSignal<u32>,
-
-    // -- Drag state for prepared slide reorder --
-    pub drag_source_idx: RwSignal<Option<usize>>,
-    pub drag_over_idx: RwSignal<Option<usize>>,
 
     // -- Presentation edit modal --
     pub modal_presentation_id: RwSignal<Option<BiblePresentationId>>,
@@ -92,16 +93,16 @@ impl BibleState {
 
             presentations: RwSignal::new(Vec::new()),
             archived_presentations: RwSignal::new(Vec::new()),
+            presentation_lists_read: RwSignal::new(0),
             presentation_drag: RwSignal::new(None),
             presentation_list_gen: RwSignal::new(0),
             presentation_order_sending: RwSignal::new(false),
             presentation_order_waiting: RwSignal::new(None),
             active_presentation_id: RwSignal::new(None),
             active_presentation_slides: RwSignal::new(Vec::new()),
+            active_slides_answers: RwSignal::new(Newest::default()),
 
             character_limit: RwSignal::new(320),
-            drag_source_idx: RwSignal::new(None),
-            drag_over_idx: RwSignal::new(None),
             modal_presentation_id: RwSignal::new(None),
             modal_presentation_name: RwSignal::new(String::new()),
         }

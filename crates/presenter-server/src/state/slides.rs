@@ -10,7 +10,6 @@ mod compose;
 mod edit_ops;
 mod repack;
 mod verse_split;
-mod verse_text;
 
 // `pub use` (not `pub(crate) use`) for exactly the three items the #680
 // `ai_eval` Layer-1 scorer replays a captured `create_bible_presentation`
@@ -26,9 +25,6 @@ pub(crate) use compose::{
 };
 pub(crate) use edit_ops::PasteSlidesError;
 pub(crate) use repack::repack_bible_slides;
-pub(crate) use verse_text::{
-    metadata_verse_numbers, read_verse_text, KnownVerses, VERSE_SEPARATOR,
-};
 
 #[cfg(test)]
 mod repack_tests;

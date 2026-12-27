@@ -21,6 +21,7 @@ mod study_sources;
 pub mod text_refs;
 pub mod things;
 mod translation;
+pub mod verse_text;
 pub mod wall_order;
 pub mod wall_tap;
 

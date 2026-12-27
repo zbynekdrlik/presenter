@@ -13,6 +13,7 @@
 use async_trait::async_trait;
 use chrono::NaiveDate;
 use presenter_api::interpreter::TipScope;
+use presenter_core::bible::sermon::Document;
 use presenter_core::listen::ai_tips::{AiTipsRow, AI_TIPS_KEY};
 use presenter_core::listen::context::{context_terms, reference_term, ContextInputs};
 use presenter_core::listen::transcription::{
@@ -164,21 +165,17 @@ impl AppState {
         Ok(Some(self.listen.providers().check(context).await?))
     }
 
-    /// The references of today's sermons, in sermon and item order.
+    /// The references of today's sermons, in the order of their texts.
     async fn todays_references(&self, today: NaiveDate) -> anyhow::Result<Vec<String>> {
         let mut refs = Vec::new();
         for id in self.repository.sermon_ids_on(today).await? {
             let Some(sermon) = self.repository.fetch_sermon(id).await? else {
                 continue;
             };
-            for item in sermon.items {
-                let index = u8::try_from(item.book_number.saturating_sub(1)).unwrap_or(u8::MAX);
-                let term = reference_term(
-                    index,
-                    item.chapter,
-                    Some(item.verse_start),
-                    Some(item.verse_end),
-                );
+            for place in Document::read(&sermon.text).places {
+                let index = u8::try_from(place.book_number.saturating_sub(1)).unwrap_or(u8::MAX);
+                let (first, last) = place.verses;
+                let term = reference_term(index, place.chapter, Some(first), Some(last));
                 if !term.is_empty() {
                     refs.push(term);
                 }

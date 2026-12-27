@@ -1,17 +1,14 @@
 use leptos::prelude::*;
 use presenter_api::bible::console::BibleSlide;
-use presenter_api::bible::prepared::{
-    AppendSlides, DeleteSlide, EditSlide, NewSlide, NewSlides, OrderSlides, ReadPrepared,
-    SlideOrder, SlideText,
-};
+use presenter_api::bible::prepared::SlideText;
 use presenter_api::bible::wall::{ReadBroadcast, ShowSlide};
-use presenter_core::{BiblePresentationId, BibleSlideId};
 use wasm_bindgen::JsCast;
 
 use crate::api::call::call;
+use crate::api::ApiError;
 use crate::components::slide_columns::SlideColumnsControl;
 use crate::pages::bible_controls::SelectionControls;
-use crate::pages::bible_prepared_sermon::{active_sermon_badge, SermonSlides};
+use crate::pages::bible_prepared_slides::{Cards, PreparedSlides};
 use crate::state::bible::{slide_char_count, BibleState};
 use crate::state::bible_console::trigger_request;
 use crate::state::bible_grid::{is_on_wall, passage_title, slide_caption};
@@ -25,7 +22,6 @@ use crate::state::AppContext;
 pub fn BibleSlidesColumn() -> impl IntoView {
     let bs = use_ctx!(BibleState);
     let bible_tab = bs.bible_tab;
-    let sermon = active_sermon_badge(&bs);
     let phone = use_ctx!(AppContext).phone_shell;
     let title = worktop_title(&bs);
 
@@ -46,10 +42,7 @@ pub fn BibleSlidesColumn() -> impl IntoView {
                 </Show>
                 // On a desktop "+ Snímka" goes into the open prepared
                 // presentation, so it is offered on the Prepared tab only.
-                <Show when=move || {
-                    sermon.with(Option::is_none)
-                        && (phone.get() || bible_tab.with(|t| t == "prepared"))
-                }>
+                <Show when=move || phone.get() || bible_tab.with(|t| t == "prepared")>
                     <AddEmptySlideButton />
                 </Show>
                 // Multi-select + add to a prepared presentation, over the grid
@@ -68,12 +61,8 @@ pub fn BibleSlidesColumn() -> impl IntoView {
             </div>
             <div class="operator__slides" data-role="slides">
                 {move || {
-                    let tab = bible_tab.get();
-                    if tab == "prepared" {
-                        match sermon.get() {
-                            Some(badge) => view! { <SermonSlides badge=badge /> }.into_any(),
-                            None => view! { <PreparedSlides /> }.into_any(),
-                        }
+                    if bible_tab.with(|tab| tab == "prepared") {
+                        view! { <PreparedSlides /> }.into_any()
                     } else {
                         view! { <LiveSlides /> }.into_any()
                     }
@@ -115,36 +104,11 @@ fn AddEmptySlideButton() -> impl IntoView {
     let phone = ctx.phone_shell;
 
     let on_click = move |_| {
-        let pres_id = bs.active_presentation_id.get_untracked();
-        let Some(id) = pres_id else {
+        if bs.active_presentation_id.with_untracked(Option::is_none) {
             ctx.show_toast("Najprv vyber prezentáciu", "error");
             return;
-        };
-        let active_slides = bs.active_presentation_slides;
-        let toast_message = ctx.toast_message;
-        let toast_variant = ctx.toast_variant;
-
-        let empty = NewSlide {
-            text: SlideText::default(),
-            metadata: None,
-        };
-        let ask = NewSlides {
-            slides: vec![empty],
-        };
-
-        leptos::task::spawn_local(async move {
-            match call(AppendSlides, id, ask).await {
-                Ok(detail) => {
-                    active_slides.set(detail.slides);
-                    toast_variant.set("success".to_string());
-                    toast_message.set(Some("Pridaná prázdna snímka".to_string()));
-                }
-                Err(e) => {
-                    toast_variant.set("error".to_string());
-                    toast_message.set(Some(format!("Zlyhalo: {e}")));
-                }
-            }
-        });
+        }
+        Cards::new(bs, ctx).add_empty(None);
     };
 
     view! {
@@ -186,27 +150,6 @@ fn LiveSlides() -> impl IntoView {
     }
 }
 
-#[component]
-fn PreparedSlides() -> impl IntoView {
-    let bs = use_ctx!(BibleState);
-    let slides = bs.active_presentation_slides;
-
-    view! {
-        {move || {
-            let slide_list = slides.get();
-            if slide_list.is_empty() {
-                view! {
-                    <p class="operator__slides-empty">"Vyber prezentáciu vľavo."</p>
-                }.into_any()
-            } else {
-                slide_list.into_iter().enumerate().map(|(idx, slide)| {
-                    view! { <PreparedSlideCard slide=slide index=idx /> }
-                }).collect_view().into_any()
-            }
-        }}
-    }
-}
-
 /// #828: the small character-count badge of one slide text; warning-coloured
 /// (`data-over="true"`) when the count is over the Bible character limit.
 fn char_count_badge(field: &'static str, text: &str, limit: u32) -> impl IntoView {
@@ -234,13 +177,13 @@ fn char_count_badge(field: &'static str, text: &str, limit: u32) -> impl IntoVie
 /// Bible slides have 4 fields: Main, Translation, Main Reference, Translation Reference.
 /// Group is a worship field — not used here. `limit` is the Bible character
 /// limit the count badges compare against (#828).
-pub(super) fn slide_body_view(
-    main: String,
-    trans: String,
-    main_ref: String,
-    trans_ref: String,
-    limit: u32,
-) -> impl IntoView {
+fn slide_body_view(text: SlideText, limit: u32) -> impl IntoView {
+    let SlideText {
+        bible_main: main,
+        bible_translation: trans,
+        bible_main_reference: main_ref,
+        bible_translation_reference: trans_ref,
+    } = text;
     let main_badge = char_count_badge("main", &main, limit);
     let translation_badge =
         (!trans.is_empty()).then(|| char_count_badge("translation", &trans, limit));
@@ -277,142 +220,231 @@ pub(super) fn slide_body_view(
     }
 }
 
-/// Shared editor section for Bible slide cards (Main, Translation, Main Reference, Translation Reference).
-/// Used by both LiveSlideCard and PreparedSlideCard to ensure one consistent editor layout.
-fn bible_slide_editor_view(
-    main_text_sig: RwSignal<String>,
-    trans_text_sig: RwSignal<String>,
-    main_ref_sig: RwSignal<String>,
-    trans_ref_sig: RwSignal<String>,
-    on_blur: impl Fn(web_sys::FocusEvent) + Clone + 'static,
-) -> impl IntoView {
-    let on_blur2 = on_blur.clone();
-    let on_blur3 = on_blur.clone();
-    let on_blur4 = on_blur.clone();
-    view! {
-        <section class="operator__slide-editor operator__slide-editor--bible">
-            <label>
-                <span>"Hlavný text"</span>
-                <textarea
-                    data-field="main"
-                    data-role="slide-main-edit"
-                    rows="2"
-                    prop:value=move || main_text_sig.get()
-                    on:input=move |ev: web_sys::Event| {
-                        let target = ev.target().and_then(|t| t.dyn_into::<web_sys::HtmlTextAreaElement>().ok());
-                        if let Some(ta) = target { main_text_sig.set(ta.value()); }
-                    }
-                    on:blur={
-                        let on_blur = on_blur.clone();
-                        move |ev| on_blur(ev)
-                    }
-                ></textarea>
-            </label>
-            <label>
-                <span>"Preklad"</span>
-                <textarea
-                    data-field="translation"
-                    data-role="slide-translation-edit"
-                    rows="2"
-                    prop:value=move || trans_text_sig.get()
-                    on:input=move |ev: web_sys::Event| {
-                        let target = ev.target().and_then(|t| t.dyn_into::<web_sys::HtmlTextAreaElement>().ok());
-                        if let Some(ta) = target { trans_text_sig.set(ta.value()); }
-                    }
-                    on:blur={
-                        let on_blur = on_blur2.clone();
-                        move |ev| on_blur(ev)
-                    }
-                ></textarea>
-            </label>
-            <div class="operator__slide-editor-grid">
-                <label>
-                    <span>"Odkaz hlavného textu"</span>
-                    <input type="text"
-                        data-field="main-ref"
-                        data-role="slide-main-ref"
-                        prop:value=move || main_ref_sig.get()
-                        on:input=move |ev: web_sys::Event| {
-                            let target = ev.target().and_then(|t| t.dyn_into::<web_sys::HtmlInputElement>().ok());
-                            if let Some(el) = target { main_ref_sig.set(el.value()); }
-                        }
-                        on:blur={
-                            let on_blur = on_blur3.clone();
-                            move |ev| on_blur(ev)
-                        }
-                    />
-                </label>
-                <label>
-                    <span>"Odkaz prekladu"</span>
-                    <input type="text"
-                        data-field="translation-ref"
-                        data-role="slide-translation-ref"
-                        prop:value=move || trans_ref_sig.get()
-                        on:input=move |ev: web_sys::Event| {
-                            let target = ev.target().and_then(|t| t.dyn_into::<web_sys::HtmlInputElement>().ok());
-                            if let Some(el) = target { trans_ref_sig.set(el.value()); }
-                        }
-                        on:blur={
-                            let on_blur = on_blur4.clone();
-                            move |ev| on_blur(ev)
-                        }
-                    />
-                </label>
-            </div>
-        </section>
+/// The four texts of a card as they stand in it, also half-way through an edit.
+#[derive(Clone, Copy)]
+pub(super) struct CardFields {
+    main: RwSignal<String>,
+    translation: RwSignal<String>,
+    main_ref: RwSignal<String>,
+    translation_ref: RwSignal<String>,
+}
+
+impl CardFields {
+    pub(super) fn new(text: SlideText) -> Self {
+        Self {
+            main: RwSignal::new(text.bible_main),
+            translation: RwSignal::new(text.bible_translation),
+            main_ref: RwSignal::new(text.bible_main_reference),
+            translation_ref: RwSignal::new(text.bible_translation_reference),
+        }
+    }
+
+    pub(super) fn text(&self) -> SlideText {
+        SlideText {
+            bible_main: self.main.get(),
+            bible_translation: self.translation.get(),
+            bible_main_reference: self.main_ref.get(),
+            bible_translation_reference: self.translation_ref.get(),
+        }
+    }
+
+    pub(super) fn set(&self, text: SlideText) {
+        self.main.set(text.bible_main);
+        self.translation.set(text.bible_translation);
+        self.main_ref.set(text.bible_main_reference);
+        self.translation_ref.set(text.bible_translation_reference);
+    }
+
+    /// Whether the wall shows what this card would send.
+    pub(super) fn on_wall(self, ctx: &AppContext) -> Memo<bool> {
+        let on_air = ctx.active_bible_slide;
+        Memo::new(move |_| {
+            let (main, main_ref) = (self.main.get(), self.main_ref.get());
+            on_air.with(|output| is_on_wall(output.as_ref(), &main, &main_ref))
+        })
+    }
+
+    /// The texts to read.
+    pub(super) fn body(self, limit: RwSignal<u32>) -> impl IntoView {
+        move || slide_body_view(self.text(), limit.get())
     }
 }
 
-/// Trigger handler shared between live and prepared cards.
+pub(super) fn text_of(slide: &BibleSlide) -> SlideText {
+    SlideText {
+        bible_main: slide.bible_main.clone(),
+        bible_translation: slide.bible_translation.clone(),
+        bible_main_reference: slide.bible_main_reference.clone(),
+        bible_translation_reference: slide.bible_translation_reference.clone(),
+    }
+}
+
+/// What was typed into a field or an area.
+fn typed(ev: &web_sys::Event) -> Option<String> {
+    let target = ev.target()?;
+    match target.dyn_into::<web_sys::HtmlTextAreaElement>() {
+        Ok(area) => Some(area.value()),
+        Err(target) => Some(target.dyn_into::<web_sys::HtmlInputElement>().ok()?.value()),
+    }
+}
+
+/// One text of a card to write into; `nothing` = what no text there means.
+fn text_area(
+    label: &'static str,
+    nothing: Option<&'static str>,
+    field: &'static str,
+    role: &'static str,
+    text: RwSignal<String>,
+    on_blur: impl Fn(web_sys::FocusEvent) + 'static,
+) -> impl IntoView {
+    view! {
+        <label>
+            <span>{label}</span>
+            <textarea
+                data-field=field
+                data-role=role
+                placeholder=nothing
+                rows="2"
+                prop:value=move || text.get()
+                on:input=move |ev: web_sys::Event| {
+                    if let Some(value) = typed(&ev) {
+                        text.set(value);
+                    }
+                }
+                on:blur=on_blur
+            ></textarea>
+        </label>
+    }
+}
+
+fn reference_field(
+    label: &'static str,
+    field: &'static str,
+    role: &'static str,
+    text: RwSignal<String>,
+    on_blur: impl Fn(web_sys::FocusEvent) + 'static,
+) -> impl IntoView {
+    view! {
+        <label>
+            <span>{label}</span>
+            <input
+                type="text"
+                data-field=field
+                data-role=role
+                prop:value=move || text.get()
+                on:input=move |ev: web_sys::Event| {
+                    if let Some(value) = typed(&ev) {
+                        text.set(value);
+                    }
+                }
+                on:blur=on_blur
+            />
+        </label>
+    }
+}
+
+/// The card's texts to write into, the same on the Live and the Prepared tab.
+/// Of a sermon's slide (`main_only`) only the main text: the reference and the
+/// second language are computed from the sermon, so they are there to read.
+pub(super) fn card_editor(
+    fields: CardFields,
+    main_only: bool,
+    on_blur: impl Fn(web_sys::FocusEvent) + Clone + 'static,
+) -> impl IntoView {
+    let main = text_area(
+        "Hlavný text",
+        main_only.then_some("prázdna snímka"),
+        "main",
+        "slide-main-edit",
+        fields.main,
+        on_blur.clone(),
+    );
+    let others = if main_only {
+        view! {
+            <div class="bible__computed" data-role="slide-computed">
+                <p>{move || fields.main_ref.get()}</p>
+                <p>{move || fields.translation.get()}</p>
+            </div>
+        }
+        .into_any()
+    } else {
+        view! {
+            {text_area(
+                "Preklad",
+                None,
+                "translation",
+                "slide-translation-edit",
+                fields.translation,
+                on_blur.clone(),
+            )}
+            <div class="operator__slide-editor-grid">
+                {reference_field(
+                    "Odkaz hlavného textu",
+                    "main-ref",
+                    "slide-main-ref",
+                    fields.main_ref,
+                    on_blur.clone(),
+                )}
+                {reference_field(
+                    "Odkaz prekladu",
+                    "translation-ref",
+                    "slide-translation-ref",
+                    fields.translation_ref,
+                    on_blur,
+                )}
+            </div>
+        }
+        .into_any()
+    };
+    view! {
+        <section class="operator__slide-editor operator__slide-editor--bible">{main}{others}</section>
+    }
+}
+
+/// Show a passage's slide with the texts as they stand in its card.
 fn make_trigger_handler(
     ctx: &AppContext,
     slide: &BibleSlide,
-    main_text_sig: RwSignal<String>,
-    main_ref_sig: RwSignal<String>,
-    trans_text_sig: RwSignal<String>,
-    trans_ref_sig: RwSignal<String>,
+    fields: CardFields,
     bs_translation: RwSignal<Option<String>>,
 ) -> impl Fn(web_sys::MouseEvent) + Clone + 'static {
     let ctx = *ctx;
     let slide = slide.clone();
     move |ev: web_sys::MouseEvent| {
         ev.stop_propagation();
-        // The texts as they stand in the card, also half-way through an edit.
+        let text = untrack(|| fields.text());
         let edited = BibleSlide {
-            bible_main: main_text_sig.get_untracked(),
-            bible_main_reference: main_ref_sig.get_untracked(),
-            bible_translation: trans_text_sig.get_untracked(),
-            bible_translation_reference: trans_ref_sig.get_untracked(),
+            bible_main: text.bible_main,
+            bible_main_reference: text.bible_main_reference,
+            bible_translation: text.bible_translation,
+            bible_translation_reference: text.bible_translation_reference,
             ..slide.clone()
         };
         let main = bs_translation.get_untracked().unwrap_or_default();
         let ask = trigger_request(&edited, &main);
-
-        let toast_message = ctx.toast_message;
-        let toast_variant = ctx.toast_variant;
-        let active_broadcast = ctx.active_bible_broadcast;
         leptos::task::spawn_local(async move {
-            match call(ShowSlide, (), ask).await {
-                Ok(_) => {
-                    toast_variant.set("success".to_string());
-                    toast_message.set(Some("Zobrazené na stene".to_string()));
-                    if let Ok(broadcast) = call(ReadBroadcast, (), ()).await {
-                        active_broadcast.set(broadcast);
-                    }
-                }
-                Err(e) => {
-                    toast_variant.set("error".to_string());
-                    toast_message.set(Some(format!("Zobrazenie zlyhalo: {e}")));
-                }
-            }
+            tell_shown(&ctx, call(ShowSlide, (), ask).await.map(drop)).await;
         });
+    }
+}
+
+/// How a show from the grid ended.
+pub(super) async fn tell_shown(ctx: &AppContext, answer: Result<(), ApiError>) {
+    match answer {
+        Ok(()) => {
+            ctx.show_toast("Zobrazené na stene", "success");
+            if let Ok(broadcast) = call(ReadBroadcast, (), ()).await {
+                ctx.active_bible_broadcast.set(broadcast);
+            }
+        }
+        Err(err) => ctx.show_toast(&format!("Zobrazenie zlyhalo: {err}"), "error"),
     }
 }
 
 /// The trigger zone's content. The phone shows "▶ Ján 3:16-18 (SEB)" as
 /// before; the desktop (#875 v3) shows the mockup's caption instead,
 /// "1 · Ján 3:16", plus "NA STENE" while the card is on the wall (CSS picks).
-fn trigger_zone_content(main_ref: String, caption: String) -> impl IntoView {
+pub(super) fn trigger_zone_content(main_ref: String, caption: String) -> impl IntoView {
     let shown_ref = if main_ref.is_empty() {
         "Zobraziť".to_string()
     } else {
@@ -424,20 +456,6 @@ fn trigger_zone_content(main_ref: String, caption: String) -> impl IntoView {
         <span class="operator__slide-caption" data-role="slide-caption">{caption}</span>
         <span class="operator__slide-live-tag" data-role="slide-live-tag">"NA STENE"</span>
     }
-}
-
-/// Whether the wall shows what this card would send (its current text).
-fn on_wall_memo(
-    ctx: &AppContext,
-    main_text_sig: RwSignal<String>,
-    main_ref_sig: RwSignal<String>,
-) -> Memo<bool> {
-    let on_air = ctx.active_bible_slide;
-    Memo::new(move |_| {
-        let main = main_text_sig.get();
-        let main_ref = main_ref_sig.get();
-        on_air.with(|output| is_on_wall(output.as_ref(), &main, &main_ref))
-    })
 }
 
 // ---------------------------------------------------------------------------
@@ -452,30 +470,16 @@ fn LiveSlideCard(slide: BibleSlide, index: usize) -> impl IntoView {
 
     let slide_id = slide.id;
     let main_ref = slide.bible_main_reference.clone();
-    let trans_ref_initial = slide.bible_translation_reference.clone();
-
-    let main_text_sig = RwSignal::new(slide.bible_main.clone());
-    let trans_text_sig = RwSignal::new(slide.bible_translation.clone());
-    let main_ref_sig = RwSignal::new(main_ref.clone());
-    let trans_ref_sig = RwSignal::new(trans_ref_initial);
-    let character_limit = bs.character_limit;
+    let fields = CardFields::new(text_of(&slide));
     let caption = slide_caption(index, &slide);
-    let on_wall = on_wall_memo(&ctx, main_text_sig, main_ref_sig);
+    let on_wall = fields.on_wall(&ctx);
 
     let is_selected = move || {
         bs.selected_slide_ids
             .with(|selected| selected.contains(&slide_id))
     };
 
-    let on_trigger = make_trigger_handler(
-        &ctx,
-        &slide,
-        main_text_sig,
-        main_ref_sig,
-        trans_text_sig,
-        trans_ref_sig,
-        bs.selected_translation,
-    );
+    let on_trigger = make_trigger_handler(&ctx, &slide, fields, bs.selected_translation);
 
     let on_select = move |_| {
         bs.selected_slide_ids.update(|selected| {
@@ -526,310 +530,9 @@ fn LiveSlideCard(slide: BibleSlide, index: usize) -> impl IntoView {
                         >"Zobraziť"</button>
                     </div>
                 </header>
-                {bible_slide_editor_view(
-                    main_text_sig, trans_text_sig, main_ref_sig, trans_ref_sig,
-                    |_: web_sys::FocusEvent| {},
-                )}
-                {move || {
-                    let main = main_text_sig.get();
-                    let trans = trans_text_sig.get();
-                    let mref = main_ref_sig.get();
-                    let tref = trans_ref_sig.get();
-                    slide_body_view(main, trans, mref, tref, character_limit.get())
-                }}
+                {card_editor(fields, false, |_: web_sys::FocusEvent| {})}
+                {fields.body(bs.character_limit)}
             </div>
-        </div>
-    }
-}
-
-// ---------------------------------------------------------------------------
-// Helper: read a field value from the DOM by data-slide-id + data-field
-// ---------------------------------------------------------------------------
-
-fn get_bible_field_value(doc: &web_sys::Document, slide_id: BibleSlideId, field: &str) -> String {
-    let selector = format!(
-        "[data-slide-id=\"{}\"] [data-field=\"{}\"]",
-        slide_id, field
-    );
-    if let Ok(Some(el)) = doc.query_selector(&selector) {
-        if let Ok(ta) = el.clone().dyn_into::<web_sys::HtmlTextAreaElement>() {
-            return ta.value();
-        }
-        if let Ok(inp) = el.dyn_into::<web_sys::HtmlInputElement>() {
-            return inp.value();
-        }
-    }
-    String::new()
-}
-
-/// Save all editable fields from DOM atomically — prevents stale signal bugs.
-/// Uses the Bible-specific PATCH endpoint that updates text + metadata references.
-/// Does NOT send stage or group (server handles stage for Resolume compatibility).
-fn save_bible_slide_from_dom(pres_id: BiblePresentationId, slide_id: BibleSlideId) {
-    let doc = crate::utils::window::document();
-    let text = SlideText {
-        bible_main: get_bible_field_value(&doc, slide_id, "main"),
-        bible_translation: get_bible_field_value(&doc, slide_id, "translation"),
-        bible_main_reference: get_bible_field_value(&doc, slide_id, "main-ref"),
-        bible_translation_reference: get_bible_field_value(&doc, slide_id, "translation-ref"),
-    };
-    leptos::task::spawn_local(async move {
-        let _ = call(EditSlide, (pres_id, slide_id), text).await;
-    });
-}
-
-// ---------------------------------------------------------------------------
-// Prepared slide card — drag-drop reordering + edit mode + delete
-// ---------------------------------------------------------------------------
-
-#[component]
-fn PreparedSlideCard(slide: BibleSlide, index: usize) -> impl IntoView {
-    let bs = use_ctx!(BibleState);
-    let ctx = use_ctx!(AppContext);
-    let mode = ctx.mode;
-
-    let slide_id = slide.id;
-    let main_ref = slide.bible_main_reference.clone();
-
-    let main_text_sig = RwSignal::new(slide.bible_main.clone());
-    let trans_text_sig = RwSignal::new(slide.bible_translation.clone());
-    let main_ref_sig = RwSignal::new(main_ref.clone());
-    let trans_ref_sig = RwSignal::new(slide.bible_translation_reference.clone());
-    let character_limit = bs.character_limit;
-    let caption = slide_caption(index, &slide);
-    let on_wall = on_wall_memo(&ctx, main_text_sig, main_ref_sig);
-
-    let on_trigger = make_trigger_handler(
-        &ctx,
-        &slide,
-        main_text_sig,
-        main_ref_sig,
-        trans_text_sig,
-        trans_ref_sig,
-        bs.selected_translation,
-    );
-
-    // -- Delete handler --
-    let on_delete = {
-        move |ev: web_sys::MouseEvent| {
-            ev.stop_propagation();
-            let pres_id = bs.active_presentation_id.get_untracked();
-            let Some(pid) = pres_id else { return };
-
-            let window = crate::utils::window::window();
-            if let Ok(confirmed) = window.confirm_with_message("Zmazať túto snímku?") {
-                if !confirmed {
-                    return;
-                }
-            }
-
-            let active_slides = bs.active_presentation_slides;
-            let toast_message = ctx.toast_message;
-            let toast_variant = ctx.toast_variant;
-            leptos::task::spawn_local(async move {
-                match call(DeleteSlide, (pid, slide_id), ()).await {
-                    Ok(detail) => {
-                        active_slides.set(detail.slides);
-                        toast_variant.set("success".to_string());
-                        toast_message.set(Some("Snímka zmazaná".to_string()));
-                    }
-                    Err(e) => {
-                        toast_variant.set("error".to_string());
-                        toast_message.set(Some(format!("Zmazanie zlyhalo: {e}")));
-                    }
-                }
-            });
-        }
-    };
-
-    // -- Drag-drop handlers for reorder --
-    let drag_source = bs.drag_source_idx;
-    let drag_over = bs.drag_over_idx;
-
-    let on_dragstart = move |ev: web_sys::DragEvent| {
-        drag_source.set(Some(index));
-        if let Some(dt) = ev.data_transfer() {
-            let _ = dt.set_data("text/plain", &index.to_string());
-            dt.set_effect_allowed("move");
-        }
-    };
-
-    let on_dragover = move |ev: web_sys::DragEvent| {
-        ev.prevent_default();
-        drag_over.set(Some(index));
-        if let Some(dt) = ev.data_transfer() {
-            dt.set_drop_effect("move");
-        }
-    };
-
-    let on_dragleave = move |_ev: web_sys::DragEvent| {
-        drag_over.update(|v| {
-            if *v == Some(index) {
-                *v = None;
-            }
-        });
-    };
-
-    let on_drop = {
-        move |ev: web_sys::DragEvent| {
-            ev.prevent_default();
-            drag_over.set(None);
-            let src = drag_source.get_untracked();
-            drag_source.set(None);
-
-            let Some(from_idx) = src else { return };
-            let to_idx = index;
-            if from_idx == to_idx {
-                return;
-            }
-
-            let pres_id = bs.active_presentation_id.get_untracked();
-            let Some(pid) = pres_id else { return };
-
-            let mut current_slides = bs.active_presentation_slides.get_untracked();
-            if from_idx >= current_slides.len() || to_idx >= current_slides.len() {
-                return;
-            }
-            let slide = current_slides.remove(from_idx);
-            current_slides.insert(to_idx, slide);
-
-            let slide_ids = current_slides.iter().map(|slide| slide.id).collect();
-            bs.active_presentation_slides.set(current_slides);
-
-            let active_slides = bs.active_presentation_slides;
-            let toast_message = ctx.toast_message;
-            let toast_variant = ctx.toast_variant;
-            leptos::task::spawn_local(async move {
-                match call(OrderSlides, pid, SlideOrder { slide_ids }).await {
-                    Ok(detail) => active_slides.set(detail.slides),
-                    Err(e) => {
-                        toast_variant.set("error".to_string());
-                        toast_message.set(Some(format!("Zmena poradia zlyhala: {e}")));
-                        if let Ok(detail) = call(ReadPrepared, pid, ()).await {
-                            active_slides.set(detail.slides);
-                        }
-                    }
-                }
-            });
-        }
-    };
-
-    let is_drag_over = move || drag_over.get() == Some(index);
-
-    // -- Blur handler for edit mode: save from DOM --
-    let on_field_blur = {
-        move |_ev: web_sys::FocusEvent| {
-            let Some(pid) = bs.active_presentation_id.get_untracked() else {
-                return;
-            };
-            save_bible_slide_from_dom(pid, slide_id);
-        }
-    };
-
-    // Static values for read-only body view
-    let main_ro = main_text_sig.get_untracked();
-    let trans_ro = trans_text_sig.get_untracked();
-    let main_ref_ro = main_ref.clone();
-    let trans_ref_ro = trans_ref_sig.get_untracked();
-
-    view! {
-        <div
-            class="operator__slide-card operator__slide-card--bible"
-            class:operator__slide-card--drag-over=is_drag_over
-            class:operator__slide-card--edit=move || mode.get() == "edit"
-            class:is-on-wall=move || on_wall.get()
-            data-on-wall=move || if on_wall.get() { "true" } else { "false" }
-            data-role="slide-card"
-            data-slide-id=slide_id.to_string()
-            on:dragover=on_dragover
-            on:dragleave=on_dragleave
-            on:drop=on_drop
-        >
-            // Drag handle — initiates the drag
-            <div
-                class="bible__slide-handle"
-                data-role="slide-drag-handle"
-                draggable="true"
-                on:dragstart=on_dragstart
-                title="Potiahnutím zmeníš poradie"
-            >"\u{2630}"</div>
-
-            // Trigger zone (live mode only)
-            {
-                let on_trigger = on_trigger.clone();
-                let main_ref_trigger = main_ref.clone();
-                let caption = caption.clone();
-                move || {
-                    if mode.get() != "edit" {
-                        Some(view! {
-                            <div
-                                class="operator__slide-trigger-zone operator__slide-trigger-zone--full"
-                                data-role="slide-trigger-zone"
-                                on:click=on_trigger.clone()
-                                title="Kliknutím zobrazíš snímku na stene"
-                            >
-                                {trigger_zone_content(main_ref_trigger.clone(), caption.clone())}
-                            </div>
-                        })
-                    } else {
-                        None
-                    }
-                }
-            }
-
-            // Edit mode: shared editor (main, translation, main ref, translation ref)
-            {move || {
-                (mode.get() == "edit").then(|| {
-                    bible_slide_editor_view(
-                        main_text_sig, trans_text_sig, main_ref_sig, trans_ref_sig,
-                        on_field_blur,
-                    )
-                })
-            }}
-
-            // Read-only body (live mode)
-            {
-                let main = main_ro.clone();
-                let trans = trans_ro.clone();
-                let mref = main_ref_ro.clone();
-                let tref = trans_ref_ro.clone();
-                move || {
-                    if mode.get() != "edit" {
-                        Some(slide_body_view(
-                            main.clone(),
-                            trans.clone(),
-                            mref.clone(),
-                            tref.clone(),
-                            character_limit.get(),
-                        ))
-                    } else {
-                        None
-                    }
-                }
-            }
-
-            // Delete button (edit mode only)
-            {
-                move || {
-                    if mode.get() == "edit" {
-                        Some(view! {
-                            <div class="operator__slide-actions">
-                                <button
-                                    type="button"
-                                    class="operator__slide-delete-btn"
-                                    data-action="delete"
-                                    data-role="slide-delete"
-                                    title="Zmazať snímku"
-                                    aria-label="Zmazať snímku"
-                                    on:click=on_delete
-                                >"\u{2715}"</button>
-                            </div>
-                        })
-                    } else {
-                        None
-                    }
-                }
-            }
         </div>
     }
 }

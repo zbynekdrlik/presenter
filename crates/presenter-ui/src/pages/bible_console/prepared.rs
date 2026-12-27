@@ -1,5 +1,5 @@
 //! "Pripravené kazateľom" (#851 H1, spec §8.1): today's sermons under the
-//! field. A tap previews the item's first STORED slide, nothing goes to the
+//! field. A tap previews the row's first STORED slide, nothing goes to the
 //! wall; ZOBRAZIŤ plays it through the stored-slide trigger, ĎALŠÍ and ◀ / ▶
 //! walk the sermon in the prepared order. The list comes on mount, on every
 //! `bible_presentations_version` bump (a sermon write publishes one) and when
@@ -168,8 +168,8 @@ fn PreparedButton(console: Console, sermon: PreparedSermon, row: PreparedItem) -
         <button
             type="button"
             class="console-row"
-            data-role="console-prepared-row"
-            data-key=row.key.to_string()
+            class:console-row--gap=row.is_gap
+            data-role=if row.is_gap { "console-prepared-gap" } else { "console-prepared-row" }
             aria-pressed=move || if selected.get() { "true" } else { "false" }
             on:click=on_tap
         >

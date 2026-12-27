@@ -1,7 +1,8 @@
 //! Word marks: how a sermon item was edited before #1111. The preacher struck
-//! and emphasized single words (`edits_json`, token indices per verse); now an
-//! item has one running text. An item stored with marks is read as the text
-//! that says the same ([`text_of_marks`]), so its slides stay what they were:
+//! and emphasized single words (`edits_json`, token indices per verse). Only the
+//! migration that makes one text of a sermon (#1150) reads them: an item stored
+//! with marks becomes the text that says the same ([`text_of_marks`]), so its
+//! slides stay what they were:
 //!
 //! - the end cut of the last verse of a run loses its trailing `, ; : – —` or
 //!   standalone spaced ` - `; a start cut on the first verse of a run is bare;

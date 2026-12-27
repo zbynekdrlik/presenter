@@ -18,26 +18,55 @@ pub struct TextLine {
     pub text: String,
 }
 
+/// A piece of a line, `marked` when it stands between hashtags.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Piece<'a> {
+    /// The byte of the line it starts at.
+    pub at: usize,
+    pub text: &'a str,
+    pub marked: bool,
+}
+
+/// The line without its hashtags, in pieces.
+#[must_use]
+pub fn pieces(line: &str) -> Vec<Piece<'_>> {
+    let mut pieces = Vec::new();
+    let mut plain = 0;
+    let mut from = 0;
+    while let Some(open) = line[from..].find('#').map(|at| from + at) {
+        let start = open + 1;
+        match line[start..].find('#').map(|at| start + at) {
+            Some(close) if close > start => {
+                pieces.push((plain, open, false));
+                pieces.push((start, close, true));
+                (plain, from) = (close + 1, close + 1);
+            }
+            // No partner, or nothing between: a hashtag like any letter.
+            _ => from = start,
+        }
+    }
+    pieces.push((plain, line.len(), false));
+    pieces
+        .into_iter()
+        .filter(|(from, to, _)| to > from)
+        .map(|(from, to, marked)| Piece {
+            at: from,
+            text: &line[from..to],
+            marked,
+        })
+        .collect()
+}
+
 /// `#text#` in capitals, the hashtags gone.
 #[must_use]
 pub fn capitals(line: &str) -> String {
-    let mut out = String::with_capacity(line.len());
-    let mut rest = line;
-    while let Some((before, after)) = rest.split_once('#') {
-        out.push_str(before);
-        match after.split_once('#') {
-            Some((marked, tail)) if !marked.is_empty() => {
-                out.push_str(&marked.to_uppercase());
-                rest = tail;
-            }
-            _ => {
-                out.push('#');
-                rest = after;
-            }
-        }
-    }
-    out.push_str(rest);
-    out
+    pieces(line)
+        .into_iter()
+        .map(|piece| match piece.marked {
+            true => piece.text.to_uppercase(),
+            false => piece.text.to_string(),
+        })
+        .collect()
 }
 
 /// The verse number a line starts with and the text after it, when the passage
@@ -57,6 +86,27 @@ fn verse_line(line: &str, (first, last): (u16, u16)) -> (Option<u16>, &str) {
         }
         _ => (None, line),
     }
+}
+
+/// The bytes of the verse number `line` starts with; 0 = it is text.
+#[must_use]
+pub fn number_length(line: &str, verses: (u16, u16)) -> usize {
+    match verse_line(line, verses) {
+        (Some(_), _) => line.len() - line.trim_start_matches(|c: char| c.is_ascii_digit()).len(),
+        (None, _) => 0,
+    }
+}
+
+/// `text` whose first line has a number: one without it (a single verse has
+/// none) is the first verse's, or it would continue what comes before it.
+#[must_use]
+pub fn numbered(text: &str, verses: (u16, u16)) -> String {
+    let text = text.trim();
+    let first = text.lines().next().unwrap_or_default();
+    if text.is_empty() || number_length(first, verses) > 0 {
+        return text.to_string();
+    }
+    format!("{} {text}", verses.0)
 }
 
 /// The text in its blocks (parted by empty lines), each of its lines.
@@ -106,9 +156,7 @@ pub enum Side {
     After,
 }
 
-/// The edited text of the passage `verses` with one more verse on a side. A
-/// first line without a number (a single verse has none) is the first verse's
-/// and gets it, or it would continue the added one.
+/// The edited text of the passage `verses` with one more verse on a side.
 #[must_use]
 pub fn with_verse(text: &str, verses: (u16, u16), side: Side, added: (u16, &str)) -> String {
     let text = text.trim();
@@ -116,11 +164,7 @@ pub fn with_verse(text: &str, verses: (u16, u16), side: Side, added: (u16, &str)
     if text.is_empty() {
         return line;
     }
-    let first = text.lines().next().unwrap_or_default();
-    let held = match verse_line(first, verses) {
-        (None, _) => format!("{} {text}", verses.0),
-        (Some(_), _) => text.to_string(),
-    };
+    let held = numbered(text, verses);
     match side {
         Side::Before => format!("{line}\n{held}"),
         Side::After => format!("{held}\n{line}"),

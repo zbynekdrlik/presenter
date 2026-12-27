@@ -16,6 +16,7 @@ use presenter_core::bible::resolver::Step;
 
 use super::stepping::{apply_move, neighbour, Move};
 use super::{show, Console, Preview};
+use crate::state::bible_console_prepared::slide_name;
 use crate::state::bible_console_step::short_label;
 use crate::state::AppContext;
 
@@ -65,8 +66,7 @@ pub(super) fn ConsoleActions(console: Console) -> impl IntoView {
             .map(|(i, n)| format!(" {i}/{n}"))
             .unwrap_or_default();
         let next = if c.prepared.with(Option::is_some) {
-            c.preview
-                .with(|p| p.slide().map(|slide| slide.bible_main_reference.clone()))
+            c.preview.with(|p| p.slide().map(slide_name))
         } else {
             c.target.get().map(|target| short_label(&target))
         };

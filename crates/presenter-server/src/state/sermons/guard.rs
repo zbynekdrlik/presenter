@@ -1,8 +1,6 @@
-//! Sermon slides are generated from the items (#851 spec §8.2): editing a slide's
-//! text (HTTP and the AI tools alike, both call the same `AppState` method)
-//! refuses a sermon's presentation with 409. Since #917 append, delete and
-//! reorder map to the items instead (`append.rs`, `slides.rs`); renaming (= the
-//! sermon title) and deleting the sermon stay allowed.
+//! A sermon's slides are made from its text (#1150): one slide is changed in
+//! the text (`slides.rs`), the whole set cannot be replaced (the AI's
+//! correction of a presentation it made).
 
 use presenter_core::BiblePresentationId;
 use presenter_persistence::RepositoryError;
@@ -10,7 +8,7 @@ use presenter_persistence::RepositoryError;
 use super::super::AppState;
 
 pub(super) const SERMON_SLIDES_REFUSAL: &str =
-    "Slajdy kázne sa generujú z jej položiek — upravuje sa v /ui/study";
+    "Toto je kázeň: mení sa jej text alebo jednotlivé slajdy, nie všetky naraz";
 
 impl AppState {
     /// 409 (`RepositoryError::Conflict`, central mapping) when the presentation

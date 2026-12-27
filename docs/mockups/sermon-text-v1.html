@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="sk"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Kázeň ako jeden text – návrh</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;height:100%}
+body{background:#1e293b;color:#e2e8f0;font:16px/1.5 "Segoe UI",system-ui,sans-serif;display:flex;flex-direction:column}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;touch-action:manipulation}
+button:focus-visible{outline:2px solid #60a5fa;outline-offset:1px}
+.intro{flex:none;margin:0;padding:8px 16px;background:#0b1020;color:#94a3b8;font-size:13px}.intro b{color:#e2e8f0}
+.top{flex:none;display:flex;align-items:center;gap:4px;height:56px;padding:0 8px 0 16px;border-bottom:1px solid #334155}
+.name{flex:1;min-width:0;font-size:19px;font-weight:650;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.act{height:44px;min-width:44px;padding:0 13px;border-radius:10px;color:#93c5fd;font-weight:600;white-space:nowrap}.act.on{background:#3b82f6;color:#fff}
+.page{flex:1;min-height:0;display:flex}
+.text{flex:1;min-width:0;overflow:auto;-webkit-overflow-scrolling:touch}
+.in{max-width:760px;margin:0 auto;padding:10px 8px 40px}
+.slides{flex:none;width:380px;overflow:auto;border-left:1px solid #334155;background:#172033;padding:8px 14px 40px}
+.tip{flex:1;margin:0;color:#a8b8cd;font-size:14px;line-height:1.4}.tip b{color:#e2e8f0}.tip code{color:#fde68a;font-size:14px}
+/* one text: a textarea over its own coloured copy, both with the same letters */
+.sheet{position:relative;display:grid;border-radius:10px;background:#41587f}
+.sheet>*{grid-area:1/1;min-width:0;margin:0;padding:12px 14px 40px;font:18px/1.55 Georgia,"Noto Serif",serif;white-space:pre-wrap;overflow-wrap:break-word;word-break:normal;letter-spacing:0;border:0}
+.copy{color:#fff;pointer-events:none}
+.copy .l{min-height:1.55em}
+.copy .ref{color:#fde68a}
+.copy .n{color:#a9c7ff}
+.copy .cap{color:#fde68a}
+.copy .cut{position:relative}.copy .cut::after{content:"";position:absolute;left:0;right:0;top:50%;border-top:1px dashed rgba(255,255,255,.38)}
+.copy .empty{position:relative}
+.copy .empty::after{content:"prázdny slajd";position:absolute;left:-14px;right:-14px;top:-.77em;height:1.5em;background:#0b1020;display:flex;align-items:center;justify-content:center;color:#94a3b8;font:600 13px "Segoe UI",system-ui,sans-serif}
+textarea{display:block;width:100%;height:100%;resize:none;overflow:hidden;background:none;border-radius:10px;color:transparent;-webkit-text-fill-color:transparent;caret-color:#fff;outline:0}
+textarea::selection{background:rgba(147,197,253,.45)}
+.sheet:focus-within{box-shadow:0 0 0 2px #93c5fd}
+.bar{flex:none;display:flex;align-items:center;gap:12px;padding:8px 8px 8px 16px;border-bottom:1px solid #334155}
+.bar button{flex:none;min-height:44px;padding:0 14px;border-radius:10px;background:#0b1020;border:1px solid #475569;color:#e2e8f0;font-weight:600}
+/* reading */
+.item{padding:12px 8px 10px;border-top:1px solid #2b3a52}.item:first-child{border:0}
+.item .r{font-size:13.5px;font-weight:600;color:#93a9c6}.item .r em{font-style:normal;font-weight:400;color:#74869f;margin-left:5px}
+.item p{margin:2px 0 0;font:18px/1.55 Georgia,"Noto Serif",serif;color:#f1f5f9}.item p+p{margin-top:12px}
+.item sup,.slide sup{font:11px sans-serif;color:#60a5fa;margin-right:3px}
+.gap{margin:6px 0;height:30px;border-radius:6px;background:#0b1020;color:#94a3b8;font:600 13px/30px "Segoe UI",system-ui,sans-serif;text-align:center}
+.no{margin:12px 2px 3px;color:#94a3b8;font-size:13px}
+.slide{padding:14px;background:#000;border:1px solid #334155;border-radius:10px;font:600 15px/1.45 "Segoe UI",system-ui,sans-serif;color:#fff;text-align:center}.slide small{display:block;margin-top:7px;color:#94a3b8;font-weight:400;font-size:12.5px}
+.slide.none{min-height:52px;color:#64748b;font-weight:400;font-size:13px}
+@media(max-width:899px){.slides{display:none}.show .text{display:none}.show .slides{display:block;width:100%;border:0}.intro{font-size:12px;padding:6px 16px}.tip{font-size:13px}}
+@media(min-width:900px){#play{display:none}}
+[hidden]{display:none!important}
+</style></head><body>
+<p class="intro"><b>Návrh: celá kázeň je jeden text.</b> Dá sa do nej písať. Texty veršov sú vymyslené, nič sa neukladá.</p>
+<div class="top"><span class="name">Kázeň 3. 1. 2027</span><button class="act on" id="edit" type="button">Hotovo</button><button class="act" id="play" type="button">Slajdy</button></div>
+<div class="bar" id="bar"><p class="tip"><b>Prázdny riadok</b> = ďalší slajd. <b>Dva prázdne riadky</b> = prázdny slajd medzi témami. Veľké písmená: <code>#slovo#</code>.</p><button type="button" id="gap">+ Prázdny slajd</button></div>
+<div class="page" id="page"><div class="text" id="scroll"><div class="in">
+<div class="sheet" id="sheet"><div class="copy" id="copy" aria-hidden="true"></div><textarea id="t" spellcheck="false" autocapitalize="off" aria-label="Text celej kázne"></textarea></div>
+<div id="read" hidden></div></div></div>
+<div class="slides" id="slides" aria-label="Slajdy"></div></div>
+<script>
+"use strict";
+const $=id=>document.getElementById(id),t=$("t"),LIMIT=230;
+t.value=`Žalm 103:2-5 (SEB)
+2 Vymyslený text: chváľ Pána, moja duša, a nezabudni na nič dobré, čo pre teba urobil.
+3 On ti odpúšťa každú vinu a #uzdravuje# všetky tvoje choroby.
+
+4 On vykupuje tvoj život z jamy a zahŕňa ťa láskou a milosrdenstvom.
+5 On sýti tvoje roky dobrom a mladosť sa ti vracia ako orlovi.
+
+Jakub 5:14-15 (SEB)
+14 Vymyslený text: kto je medzi vami chorý, nech si zavolá starších, aby sa nad ním modlili.
+15 Modlitba viery chorého zachráni a Pán ho pozdvihne.
+
+
+Jozue 1:6-9 (ROH)
+6 Vymyslený text: buď silný a odvážny, lebo ty rozdelíš tomuto ľudu krajinu za dedičstvo.
+7 Len buď silný a veľmi odvážny, aby si dbal konať podľa celého zákona.
+8 Nech sa táto kniha nevzdiali od tvojich úst, rozjímaj o nej vo dne i v noci.
+9 #Neboj sa a nestrachuj sa#, lebo Pán, tvoj Boh, je s tebou všade, kam pôjdeš.
+
+
+Filipským 4:13 (SEB)
+Vymyslený text: všetko môžem v tom, ktorý mi dáva silu.`;
+const esc=s=>s.replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));
+const REF=/^(\d?\.? ?[^\d(]+ \d+):(\d+)(?:[-–](\d+))? \(([A-Z]+)\)$/;
+const caps=s=>s.replace(/#([^#]+)#/g,(_,w)=>w.toUpperCase());
+/* the text → places, their slides and the empty ones */
+function read(text){const out=[];let ref=null,block=[],blank=0;
+ const end=()=>{if(block.length){out.push({ref,lines:block});block=[]}};
+ for(const raw of text.split("\n")){const l=raw.trim();
+  if(!l){end();blank++;continue}
+  const m=l.match(REF);
+  if(blank>1&&out.length)for(let i=1;i<blank;i++)out.push({empty:true});blank=0;
+  if(m){end();ref={label:m[1],a:+m[2],b:+(m[3]||m[2]),tag:m[4]};out.push({head:true,ref});continue}
+  const v=ref&&ref.a!==ref.b&&l.match(/^(\d+)\s+(.*)$/);
+  block.push(v&&+v[1]>=ref.a&&+v[1]<=ref.b?{n:+v[1],t:caps(v[2])}:{n:null,t:caps(l)})}
+ end();return out}
+/* as many verses on a slide as fit, like the wall does it */
+function slides(parts){const out=[];for(const p of parts){if(p.head)continue;if(p.empty){out.push(p);continue}
+  let held=[],size=0;const flush=()=>{if(held.length)out.push({ref:p.ref,lines:held});held=[];size=0};
+  for(const l of p.lines){if(held.length&&size+l.t.length>LIMIT)flush();held.push(l);size+=l.t.length+1}flush()}return out}
+const verse=l=>(l.n?`<sup>${l.n}</sup>`:"")+esc(l.t);
+function label(s){if(!s.ref)return"";const ns=s.lines.map(l=>l.n).filter(Boolean),a=ns[0]||s.ref.a,b=ns[ns.length-1]||s.ref.a;return`${s.ref.label}:${a}${a!==b?"-"+b:""} (${s.ref.tag})`}
+function draw(){
+ let blank=0,seen=false;const rows=t.value.split("\n");
+ $("copy").innerHTML=rows.map((raw,i)=>{const l=raw.trim();
+  if(!l){blank++;const more=rows.slice(i).some(x=>x.trim());
+   const kind=!seen||!more?"":blank>1?"empty":rows[i+1]!==undefined&&!rows[i+1].trim()?"":"cut";return`<div class="l ${kind}">${raw?esc(raw):"&#8203;"}</div>`}
+  blank=0;seen=true;
+  if(REF.test(l))return`<div class="l ref">${esc(raw)}</div>`;
+  return`<div class="l">${esc(raw).replace(/^(\d+)(?=\s)/,'<span class="n">$1</span>').replace(/#[^#]+#/g,m=>`<span class="cap">${m}</span>`)}</div>`}).join("");
+ const parts=read(t.value);let n=0;
+ $("slides").innerHTML=slides(parts).map(s=>`<div class="no">${++n}</div>`+(s.empty?'<div class="slide none">prázdny slajd</div>':`<div class="slide">${s.lines.map(verse).join(" ")}<small>${esc(label(s))}</small></div>`)).join("");
+ let html="",open=false;for(const p of parts){if(p.head){if(open)html+="</div>";html+=`<div class="item"><div class="r">${esc(p.ref.label)}:${p.ref.a}${p.ref.a!==p.ref.b?"-"+p.ref.b:""}<em>${p.ref.tag}</em></div>`;open=true}
+  else if(p.empty)html+='<div class="gap">prázdny slajd</div>';else html+=`<p>${p.lines.map(verse).join(" ")}</p>`}
+ $("read").innerHTML=html+(open?"</div>":"")}
+t.addEventListener("input",draw);
+/* after the block the caret is in; on a place's line before that place */
+$("gap").onclick=()=>{t.focus();const v=t.value;let at=t.selectionEnd;const from=v.lastIndexOf("\n",at-1)+1,nl=v.indexOf("\n",at);let end=nl<0?v.length:nl;
+ if(REF.test(v.slice(from,end).trim()))end=from;else{while(end<v.length&&v[end+1]!=="\n"&&v[end+1]!==undefined&&!REF.test(v.slice(end+1).split("\n")[0].trim())){const k=v.indexOf("\n",end+1);end=k<0?v.length:k}}
+ let a=end,b=end;while(v[a-1]==="\n")a--;while(v[b]==="\n")b++;
+ t.setSelectionRange(a,b);const put="\n".repeat(Math.max(b-a,2)+1);if(!document.execCommand("insertText",false,put)){t.setRangeText(put,a,b,"end");draw()}};
+let editing=true;$("edit").onclick=()=>{editing=!editing;$("edit").textContent=editing?"Hotovo":"Upraviť";$("edit").classList.toggle("on",editing);for(const id of["sheet","bar"])$(id).hidden=!editing;$("read").hidden=editing;$("page").classList.remove("show");$("play").classList.remove("on")};
+$("play").onclick=()=>{$("play").classList.toggle("on",$("page").classList.toggle("show"));$("bar").hidden=$("page").classList.contains("show")||!editing};
+draw();
+</script></body></html>

@@ -1,19 +1,20 @@
 //! The one write path of a sermon (#851 spec §7.5): generate the slides from
-//! the new item list, store items + slides in ONE transaction guarded by the
-//! expected revision, publish `BibleSlidesChanged`, log one INFO line.
+//! its text, store text + slides in ONE transaction guarded by the expected
+//! revision, publish `BibleSlidesChanged`, log one INFO line.
 
 use std::time::{Duration, Instant};
 
 use chrono::NaiveDate;
-use presenter_core::BiblePresentationId;
-use presenter_persistence::{
-    RepositoryError, SermonItemRecord, SermonRecord, SermonWrite, SERMON_NOT_FOUND,
-};
-use uuid::Uuid;
+use presenter_core::matching::followed;
+use presenter_core::{BiblePresentationId, BiblePresentationSlide};
+use presenter_persistence::{RepositoryError, SermonRecord, SermonWrite};
 
 use super::super::AppState;
-use super::{SermonOp, SermonOrigin};
+use super::{SermonOp, SermonOrigin, SermonRefusal};
 use crate::live::LiveEvent;
+
+/// No sermon has so many; a held Enter key would.
+const MAX_SLIDES: usize = 1_000;
 
 /// What a committed write produced.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -28,21 +29,16 @@ pub(crate) struct SermonChange<'a> {
     pub(crate) op: SermonOp,
     pub(crate) origin: &'a SermonOrigin,
     pub(crate) expected_revision: i64,
-    /// The sermon with its new title, date and secondary translation.
+    /// The sermon with its new title, date, secondary translation and text.
     pub(crate) sermon: SermonRecord,
-    /// The new item list, in order; `slide_count` is filled in here.
-    pub(crate) items: Vec<SermonItemRecord>,
-    /// The item the write is about (the log line's `item_id`).
-    pub(crate) item_id: Option<Uuid>,
 }
 
 /// The fields of one `presenter::bible::sermon` line (spec §13).
 pub(super) struct SermonLine<'a> {
     pub(super) op: SermonOp,
     pub(super) sermon_id: BiblePresentationId,
-    pub(super) item_id: Option<Uuid>,
     pub(super) revision: i64,
-    pub(super) items: usize,
+    pub(super) places: usize,
     pub(super) slides: usize,
     pub(super) origin: &'a SermonOrigin,
     pub(super) elapsed: Duration,
@@ -50,8 +46,8 @@ pub(super) struct SermonLine<'a> {
 }
 
 impl<'a> SermonLine<'a> {
-    /// A line for a write outside `commit_sermon` (create, delete): no item,
-    /// revision 0, no items or slides until the caller fills them in.
+    /// A line for a write outside `commit_sermon` (create, delete): revision 0,
+    /// no places or slides until the caller fills them in.
     pub(super) fn new(
         op: SermonOp,
         sermon_id: BiblePresentationId,
@@ -61,9 +57,8 @@ impl<'a> SermonLine<'a> {
         Self {
             op,
             sermon_id,
-            item_id: None,
             revision: 0,
-            items: 0,
+            places: 0,
             slides: 0,
             origin,
             elapsed: started.elapsed(),
@@ -73,16 +68,12 @@ impl<'a> SermonLine<'a> {
 }
 
 pub(super) fn log_sermon_write(line: &SermonLine<'_>) {
-    let item_id = line
-        .item_id
-        .map_or_else(|| "-".to_string(), |id| id.to_string());
     tracing::info!(
         target: "presenter::bible::sermon",
         op = line.op.as_str(),
         sermon_id = %line.sermon_id,
-        item_id = %item_id,
         revision = line.revision,
-        items = line.items,
+        places = line.places,
         slides = line.slides,
         author = line.origin.author.as_deref().unwrap_or("-"),
         client_ip = line.origin.client_ip.as_str(),
@@ -90,6 +81,26 @@ pub(super) fn log_sermon_write(line: &SermonLine<'_>) {
         warning = line.warning.unwrap_or("-"),
         "sermon write"
     );
+}
+
+/// Every slide gets the id of the stored one it is, moved or reworded too, so
+/// what the tablet or the console selected survives an edit elsewhere.
+fn keep_ids(slides: &mut [BiblePresentationSlide], stored: &[BiblePresentationSlide]) {
+    fn seen(slide: &BiblePresentationSlide) -> [&str; 3] {
+        [
+            slide.main.value(),
+            &slide.main_reference,
+            slide.secondary.value(),
+        ]
+    }
+    let new: Vec<_> = slides.iter().map(seen).collect();
+    let old: Vec<_> = stored.iter().map(seen).collect();
+    let was = followed(&new, &old);
+    for (slide, was) in slides.iter_mut().zip(was) {
+        if let Some(stored) = was.and_then(|index| stored.get(index)) {
+            slide.id = stored.id;
+        }
+    }
 }
 
 fn is_conflict(err: &anyhow::Error) -> bool {
@@ -106,9 +117,17 @@ impl AppState {
         change: SermonChange<'_>,
     ) -> anyhow::Result<CommittedSermon> {
         let started = Instant::now();
-        let generated = self
-            .generate_sermon_slides(&change.sermon, &change.items)
+        let id = change.sermon.id;
+        let reading = self.read_sermon_text(&change.sermon).await?;
+        let stored = self.sermon_presentation(id).await?.slides;
+        let mut generated = self
+            .generate_sermon_slides(&change.sermon, &reading, &stored)
             .await?;
+        if generated.slides.len() > MAX_SLIDES {
+            return Err(
+                SermonRefusal::new(format!("Kázeň môže mať najviac {MAX_SLIDES} slajdov")).into(),
+            );
+        }
         // The server's own pass never stores slides with a line missing: the
         // operator did not ask for this write and nobody would see the warning.
         if change.origin.is_system() {
@@ -116,31 +135,24 @@ impl AppState {
                 anyhow::bail!("{warning}");
             }
         }
-        let mut items = change.items;
-        for (item, count) in items.iter_mut().zip(&generated.slide_counts) {
-            item.slide_count = *count;
-        }
+        keep_ids(&mut generated.slides, &stored);
         let write = SermonWrite {
             expected_revision: change.expected_revision,
-            title: change.sermon.title.clone(),
+            title: change.sermon.title,
             service_date: change.sermon.service_date,
-            secondary_translation_code: change.sermon.secondary_translation_code.clone(),
-            items,
+            secondary_translation_code: change.sermon.secondary_translation_code,
+            text: change.sermon.text,
             slides: generated.slides,
         };
-        let revision = self
-            .repository
-            .save_sermon_change(change.sermon.id, &write)
-            .await?;
+        let revision = self.repository.save_sermon_change(id, &write).await?;
         self.live_hub.publish(LiveEvent::BibleSlidesChanged {
-            presentation_id: change.sermon.id.to_string(),
+            presentation_id: id.to_string(),
         });
         log_sermon_write(&SermonLine {
             op: change.op,
-            sermon_id: change.sermon.id,
-            item_id: change.item_id,
+            sermon_id: id,
             revision,
-            items: write.items.len(),
+            places: reading.document.places.len(),
             slides: write.slides.len(),
             origin: change.origin,
             elapsed: started.elapsed(),
@@ -152,25 +164,19 @@ impl AppState {
         })
     }
 
-    /// Generate the slides of the sermon's CURRENT items again, at its current
-    /// revision (the character-limit pass).
-    async fn regenerate_current(
+    /// Generate the slides of the sermon's CURRENT text again, at its current
+    /// revision.
+    pub(super) async fn regenerate_current(
         &self,
         id: BiblePresentationId,
         origin: &SermonOrigin,
     ) -> anyhow::Result<CommittedSermon> {
-        let snapshot = self
-            .repository
-            .fetch_sermon(id)
-            .await?
-            .ok_or(RepositoryError::NotFound(SERMON_NOT_FOUND))?;
+        let sermon = self.load_sermon(id).await?;
         self.commit_sermon(SermonChange {
             op: SermonOp::Regenerate,
             origin,
-            expected_revision: snapshot.sermon.revision,
-            sermon: snapshot.sermon,
-            items: snapshot.items,
-            item_id: None,
+            expected_revision: sermon.revision,
+            sermon,
         })
         .await
     }

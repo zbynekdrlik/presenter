@@ -1,7 +1,7 @@
 //! Sermons (#851 spec §7.1, §7.5). A sermon IS a Bible presentation (its slides
 //! are what the operator, the tablet and the walls already play) plus a
-//! `bible_sermons` row and its source items. The server generates the slides
-//! from the items; [`Repository::save_sermon_change`] stores items and slides
+//! `bible_sermons` row with its text (#1150). The server generates the slides
+//! from the text; [`Repository::save_sermon_change`] stores text and slides
 //! in ONE transaction guarded by the sermon's `revision`, so a stale write from
 //! a second device is a 409 and never half-applied.
 
@@ -16,14 +16,13 @@ use sea_orm::{
     QuerySelect, Set, TransactionTrait,
 };
 use tracing::instrument;
-use uuid::Uuid;
 
 use super::presentation_order::move_to_top;
 use super::presentations::bible_slide_to_active_model;
-use crate::entities::{bible_presentation, bible_sermon, bible_sermon_item, bible_slide};
+use crate::entities::{bible_presentation, bible_sermon, bible_slide};
 use crate::repository::util::{parse_uuid, RepositoryError};
 use crate::repository::Repository;
-use presenter_core::bible::sermon::{text_of_marks, SourceVerse, WordMarks};
+use presenter_core::bible::sermon::Document;
 use presenter_core::{BiblePresentationId, BiblePresentationSlide};
 
 /// The 409 of every stale sermon write (spec §7.5).
@@ -50,36 +49,10 @@ pub struct SermonRecord {
     pub default_translation_code: String,
     pub secondary_translation_code: Option<String>,
     pub author_email: Option<String>,
+    pub text: String,
     pub revision: i64,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
-}
-
-/// One source item; its order is its position in the sermon's item list.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SermonItemRecord {
-    pub id: Uuid,
-    pub translation_code: String,
-    pub book_code: String,
-    pub book_number: u16,
-    pub book_name: String,
-    pub chapter: u16,
-    pub verse_start: u16,
-    pub verse_end: u16,
-    pub source: Vec<SourceVerse>,
-    /// The text as the preacher rewrote it (`running_text`); `None` = the
-    /// Bible's own, blank = no slides.
-    pub edited: Option<String>,
-    pub slide_count: u32,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
-}
-
-/// A sermon with its items in order.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SermonSnapshot {
-    pub sermon: SermonRecord,
-    pub items: Vec<SermonItemRecord>,
 }
 
 /// One row of the sermon list.
@@ -89,29 +62,28 @@ pub struct SermonSummary {
     pub title: String,
     pub service_date: NaiveDate,
     pub author_email: Option<String>,
-    pub item_count: usize,
+    pub place_count: usize,
     pub slide_count: usize,
     pub revision: i64,
     pub updated_at: DateTime<Utc>,
 }
 
-/// The whole new state of one sermon write: meta, items in order (each with
-/// its `slide_count`) and the generated slides.
+/// The whole new state of one sermon write: meta, text and the slides generated
+/// from it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SermonWrite {
     pub expected_revision: i64,
     pub title: String,
     pub service_date: NaiveDate,
     pub secondary_translation_code: Option<String>,
-    pub items: Vec<SermonItemRecord>,
+    pub text: String,
     pub slides: Vec<BiblePresentationSlide>,
 }
 
 #[derive(Debug, FromQueryResult)]
-struct ItemTotals {
+struct SlideTotal {
     presentation_id: String,
-    item_count: i64,
-    slide_count: Option<i64>,
+    slide_count: i64,
 }
 
 impl Repository {
@@ -138,6 +110,7 @@ impl Repository {
             default_translation_code: Set(new.default_translation_code.clone()),
             secondary_translation_code: Set(new.secondary_translation_code.clone()),
             author_email: Set(new.author_email.clone()),
+            text: Set(String::new()),
             revision: Set(0),
             created_at: Set(now.into()),
             updated_at: Set(now.into()),
@@ -152,18 +125,19 @@ impl Repository {
             default_translation_code: new.default_translation_code.clone(),
             secondary_translation_code: new.secondary_translation_code.clone(),
             author_email: new.author_email.clone(),
+            text: String::new(),
             revision: 0,
             created_at: now,
             updated_at: now,
         })
     }
 
-    /// The sermon with its items in order; `None` when `id` is no sermon.
+    /// The sermon; `None` when `id` is no sermon.
     #[instrument(skip_all)]
     pub async fn fetch_sermon(
         &self,
         id: BiblePresentationId,
-    ) -> anyhow::Result<Option<SermonSnapshot>> {
+    ) -> anyhow::Result<Option<SermonRecord>> {
         let id_str = id.to_string();
         let Some(row) = bible_sermon::Entity::find_by_id(id_str.clone())
             .one(&self.db)
@@ -176,21 +150,10 @@ impl Repository {
             .await?
             .map(|presentation| presentation.name)
             .ok_or(RepositoryError::NotFound(SERMON_NOT_FOUND))?;
-        let items = bible_sermon_item::Entity::find()
-            .filter(bible_sermon_item::Column::PresentationId.eq(id_str))
-            .order_by_asc(bible_sermon_item::Column::ItemOrder)
-            .all(&self.db)
-            .await?
-            .into_iter()
-            .map(item_from_model)
-            .collect::<anyhow::Result<Vec<_>>>()?;
-        Ok(Some(SermonSnapshot {
-            sermon: sermon_from_model(row, title)?,
-            items,
-        }))
+        sermon_from_model(row, title).map(Some)
     }
 
-    /// Every sermon not archived, by service date, with its item and slide
+    /// Every sermon not archived, by service date, with its place and slide
     /// counts. An archived sermon (by hand or after a month, #940) leaves the
     /// study's list and its „Pridať do kázne“ choice; the Prepared tab's
     /// archive brings it back.
@@ -212,11 +175,10 @@ impl Repository {
             .into_iter()
             .map(|presentation| (presentation.id, presentation.name))
             .collect();
-        let totals = item_totals(&self.db).await?;
+        let totals = slide_totals(&self.db).await?;
         let mut summaries = Vec::with_capacity(rows.len());
         for row in rows {
-            let (item_count, slide_count) =
-                totals.get(&row.presentation_id).copied().unwrap_or((0, 0));
+            let slide_count = totals.get(&row.presentation_id).copied().unwrap_or(0);
             // Not among the names = its presentation is archived.
             let Some(title) = names.get(&row.presentation_id).cloned() else {
                 continue;
@@ -227,7 +189,7 @@ impl Repository {
                 title: sermon.title,
                 service_date: sermon.service_date,
                 author_email: sermon.author_email,
-                item_count,
+                place_count: Document::read(&sermon.text).places.len(),
                 slide_count,
                 revision: sermon.revision,
                 updated_at: sermon.updated_at,
@@ -337,7 +299,7 @@ impl Repository {
 
     /// Store one sermon write (spec §7.5) in ONE transaction: bump the revision
     /// only when it still equals `expected_revision` (else `Conflict` → 409, or
-    /// `NotFound` → 404 when the sermon is gone), then the meta, the items and
+    /// `NotFound` → 404 when the sermon is gone), then the meta, the text and
     /// the slides. Returns the new revision.
     #[instrument(skip_all)]
     pub async fn save_sermon_change(
@@ -362,6 +324,7 @@ impl Repository {
                 bible_sermon::Column::SecondaryTranslationCode,
                 Expr::value(write.secondary_translation_code.clone()),
             )
+            .col_expr(bible_sermon::Column::Text, Expr::value(write.text.clone()))
             .filter(bible_sermon::Column::PresentationId.eq(id_str.clone()))
             .filter(bible_sermon::Column::Revision.eq(write.expected_revision))
             .exec(&txn)
@@ -386,28 +349,10 @@ impl Repository {
             .filter(bible_presentation::Column::Id.eq(id_str.clone()))
             .exec(&txn)
             .await?;
-        replace_items(&txn, &id_str, &write.items).await?;
         replace_slides(&txn, &id_str, &write.slides).await?;
         txn.commit().await?;
         Ok(write.expected_revision + 1)
     }
-}
-
-async fn replace_items<C: ConnectionTrait>(
-    txn: &C,
-    presentation_id: &str,
-    items: &[SermonItemRecord],
-) -> anyhow::Result<()> {
-    bible_sermon_item::Entity::delete_many()
-        .filter(bible_sermon_item::Column::PresentationId.eq(presentation_id.to_string()))
-        .exec(txn)
-        .await?;
-    for (order, item) in items.iter().enumerate() {
-        bible_sermon_item::Entity::insert(item_to_active(item, presentation_id, order)?)
-            .exec(txn)
-            .await?;
-    }
-    Ok(())
 }
 
 async fn replace_slides<C: ConnectionTrait>(
@@ -429,31 +374,21 @@ async fn replace_slides<C: ConnectionTrait>(
     Ok(())
 }
 
-/// Items and summed slide counts per sermon.
-async fn item_totals<C: ConnectionTrait>(
-    db: &C,
-) -> anyhow::Result<HashMap<String, (usize, usize)>> {
-    let rows = bible_sermon_item::Entity::find()
+/// The number of slides of every presentation that has some.
+async fn slide_totals<C: ConnectionTrait>(db: &C) -> anyhow::Result<HashMap<String, usize>> {
+    let rows = bible_slide::Entity::find()
         .select_only()
-        .column(bible_sermon_item::Column::PresentationId)
-        .column_as(
-            Expr::col(bible_sermon_item::Column::Id).count(),
-            "item_count",
-        )
-        .column_as(
-            Expr::col(bible_sermon_item::Column::SlideCount).sum(),
-            "slide_count",
-        )
-        .group_by(bible_sermon_item::Column::PresentationId)
-        .into_model::<ItemTotals>()
+        .column(bible_slide::Column::PresentationId)
+        .column_as(Expr::col(bible_slide::Column::Id).count(), "slide_count")
+        .group_by(bible_slide::Column::PresentationId)
+        .into_model::<SlideTotal>()
         .all(db)
         .await?;
     Ok(rows
         .into_iter()
         .map(|row| {
-            let items = usize::try_from(row.item_count).unwrap_or(0);
-            let slides = usize::try_from(row.slide_count.unwrap_or(0)).unwrap_or(0);
-            (row.presentation_id, (items, slides))
+            let slides = usize::try_from(row.slide_count).unwrap_or(0);
+            (row.presentation_id, slides)
         })
         .collect())
 }
@@ -481,66 +416,10 @@ fn sermon_from_model(model: bible_sermon::Model, title: String) -> anyhow::Resul
         default_translation_code: model.default_translation_code,
         secondary_translation_code: model.secondary_translation_code,
         author_email: model.author_email,
+        text: model.text,
         revision: model.revision,
         created_at: model.created_at.with_timezone(&Utc),
         updated_at: model.updated_at.with_timezone(&Utc),
-    })
-}
-
-fn stored_u16(value: i32, column: &str) -> anyhow::Result<u16> {
-    u16::try_from(value).with_context(|| format!("sermon item {column} {value} out of range"))
-}
-
-fn item_from_model(model: bible_sermon_item::Model) -> anyhow::Result<SermonItemRecord> {
-    let source: Vec<SourceVerse> =
-        serde_json::from_str(&model.source_json).context("sermon item source_json")?;
-    let edited = match model.edited_text {
-        Some(text) => Some(text),
-        None => {
-            let marks: WordMarks =
-                serde_json::from_str(&model.edits_json).context("sermon item edits_json")?;
-            text_of_marks(&source, &marks)
-        }
-    };
-    Ok(SermonItemRecord {
-        id: parse_uuid(&model.id)?,
-        translation_code: model.translation_code,
-        book_code: model.book_code,
-        book_number: stored_u16(model.book_number, "book_number")?,
-        book_name: model.book_name,
-        chapter: stored_u16(model.chapter, "chapter")?,
-        verse_start: stored_u16(model.verse_start, "verse_start")?,
-        verse_end: stored_u16(model.verse_end, "verse_end")?,
-        source,
-        edited,
-        slide_count: u32::try_from(model.slide_count).context("sermon item slide_count")?,
-        created_at: model.created_at.with_timezone(&Utc),
-        updated_at: model.updated_at.with_timezone(&Utc),
-    })
-}
-
-fn item_to_active(
-    item: &SermonItemRecord,
-    presentation_id: &str,
-    order: usize,
-) -> anyhow::Result<bible_sermon_item::ActiveModel> {
-    Ok(bible_sermon_item::ActiveModel {
-        id: Set(item.id.to_string()),
-        presentation_id: Set(presentation_id.to_string()),
-        item_order: Set(i32::try_from(order).context("too many sermon items")?),
-        translation_code: Set(item.translation_code.clone()),
-        book_code: Set(item.book_code.clone()),
-        book_number: Set(i32::from(item.book_number)),
-        book_name: Set(item.book_name.clone()),
-        chapter: Set(i32::from(item.chapter)),
-        verse_start: Set(i32::from(item.verse_start)),
-        verse_end: Set(i32::from(item.verse_end)),
-        source_json: Set(serde_json::to_string(&item.source)?),
-        edits_json: Set("{}".to_string()),
-        edited_text: Set(item.edited.clone()),
-        slide_count: Set(i32::try_from(item.slide_count).context("sermon item slide_count")?),
-        created_at: Set(item.created_at.into()),
-        updated_at: Set(item.updated_at.into()),
     })
 }
 

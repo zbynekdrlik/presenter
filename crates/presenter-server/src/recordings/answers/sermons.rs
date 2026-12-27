@@ -19,43 +19,39 @@ async fn sermons() {
     let wrong = json!({ "title": "Wrong", "defaultTranslation": "nobody" });
     on.post(all, wrong).await;
 
-    let items = format!("{sermon}/items");
+    let passages = format!("{sermon}/passages");
     let verses = |revision: i64, from: u16, to: u16| {
         json!({ "expectedRevision": revision, "translation": "slk-seb", "bookCode": "1KI",
             "chapter": 7, "verseStart": from, "verseEnd": to })
     };
-    on.post(&items, verses(revision(&made), 13, 13)).await;
-    // Written on a page that has not seen the first item yet.
-    on.post(&items, verses(revision(&made), 14, 14)).await;
+    on.post(&passages, verses(revision(&made), 13, 13)).await;
+    // Written on a page that has not seen the first place yet.
+    on.post(&passages, verses(revision(&made), 14, 14)).await;
     let now = on.get(&sermon).await;
     let mut own = verses(revision(&now), 14, 14);
     own["text"] = json!("Robil s #bronzom#.");
-    own["position"] = json!(0);
-    let now = on.post(&items, own).await;
-    on.post(&items, verses(revision(&now), 99, 99)).await;
+    let now = on.post(&passages, own).await;
+    on.post(&passages, verses(revision(&now), 99, 99)).await;
 
-    let item = |index: usize| {
-        let id = now["items"][index]["id"].as_str().unwrap();
-        format!("{items}/{id}")
-    };
-    let (brass, hiram) = (item(0), item(1));
-    let order = json!([now["items"][1]["id"], now["items"][0]["id"]]);
-    let order = json!({ "expectedRevision": revision(&now), "itemIds": order });
-    let now = on.post(&format!("{items}/reorder"), order).await;
-    let text = json!({ "expectedRevision": revision(&now), "text": "Poslal po #Chírama#." });
-    let now = on.put(&format!("{hiram}/text"), text).await;
-    let bible_again = json!({ "expectedRevision": revision(&now), "text": null });
-    let now = on.put(&format!("{hiram}/text"), bible_again).await;
-    let more = json!({ "expectedRevision": revision(&now), "side": "before" });
-    let now = on.post(&format!("{hiram}/extend"), more).await;
-    let more = json!({ "expectedRevision": revision(&now), "side": "after" });
-    on.post(&format!("{brass}/extend"), more).await;
-    let english = json!({ "expectedRevision": revision(&now), "translation": "eng-kjv" });
-    let now = on.patch(&brass, english).await;
-    let fresh = json!({ "expectedRevision": revision(&now), "refreshSource": true });
-    let now = on.patch(&hiram, fresh).await;
-    on.patch(&hiram, json!({ "expectedRevision": revision(&now) }))
-        .await;
+    // One text: the topic, an empty slide, the two places the other way round.
+    let written = now["text"].as_str().unwrap();
+    let (hiram, bronze) = written.split_once("\n\n").unwrap();
+    let text = format!("Majster z Týru\n\n\n{bronze}\n\n{hiram}");
+    let page = format!("{sermon}/text");
+    let whole = json!({ "expectedRevision": revision(&now), "text": text });
+    let now = on.put(&page, whole).await;
+    let change =
+        |now: &Value, change: Value| json!({ "expectedRevision": revision(now), "change": change });
+    let place = |index: usize| format!("{sermon}/places/{index}");
+    let before = change(&now, json!({ "oneMoreVerse": "before" }));
+    let now = on.post(&place(1), before).await;
+    let after = change(&now, json!({ "oneMoreVerse": "after" }));
+    on.post(&place(0), after).await;
+    let english = json!({ "bibleText": { "translation": "eng-kjv" } });
+    let now = on.post(&place(0), change(&now, english)).await;
+    let bible_again = json!({ "bibleText": { "translation": null } });
+    let now = on.post(&place(1), change(&now, bible_again.clone())).await;
+    on.post(&place(9), change(&now, bible_again)).await;
 
     let two = json!({ "expectedRevision": revision(&now), "title": "O múdrosti",
         "secondaryTranslation": "eng-kjv" });
@@ -64,9 +60,20 @@ async fn sermons() {
     let now = on.patch(&sermon, one).await;
     let again = json!({ "expectedRevision": revision(&now) });
     let now = on.post(&format!("{sermon}/regenerate"), again).await;
-    let last = format!("{brass}?expectedRevision={}", revision(&now));
-    on.delete(&last).await;
-    on.delete(&last).await;
+
+    // The same slides in Presenter's slide editor.
+    let prepared = sermon.replace("sermons", "presentations");
+    let slide = |index: usize| now["slides"][index]["id"].as_str().unwrap().to_string();
+    let shorter = json!({ "bibleMain": "Majster", "bibleTranslation": "",
+        "bibleMainReference": "", "bibleTranslationReference": "" });
+    let first = format!("{prepared}/slides/{}", slide(0));
+    on.patch(&first, shorter).await;
+    let gap = json!({ "after": slide(2), "slides": [
+        { "bibleMain": "", "bibleTranslation": "" }] });
+    on.post(&format!("{prepared}/append"), gap).await;
+    on.delete(&first).await;
+    on.delete(&first).await;
+    on.get(&sermon).await;
     on.get(all).await;
     on.delete(&sermon).await;
     on.delete(&nobody).await;

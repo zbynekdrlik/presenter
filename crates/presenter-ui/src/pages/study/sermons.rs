@@ -9,7 +9,7 @@ use presenter_core::BiblePresentationId;
 
 use super::add_to_sermon::set_active;
 use super::scroll::ScrollPlan;
-use super::sermon_editor::open_anew;
+use super::sermon_state::open_anew;
 use super::{nav, sermon_error, snapshot_translation, Study};
 use crate::api::call::call;
 use crate::state::sermon_list::{count_text, only_mine, short_date, split_sermons};
@@ -68,9 +68,9 @@ fn SermonRow(s: Study, sermon: contract::SermonRow, list: RwSignal<Loaded>) -> i
     let detail = match &sermon.author_email {
         Some(author) => format!(
             "{} · {author}",
-            count_text(sermon.item_count, sermon.slide_count)
+            count_text(sermon.place_count, sermon.slide_count)
         ),
-        None => count_text(sermon.item_count, sermon.slide_count),
+        None => count_text(sermon.place_count, sermon.slide_count),
     };
     view! {
         <div

@@ -471,9 +471,41 @@ message to the screens: bible_slides_changed presentation_id "<Sermon>"
 < 200
 message to the screens: bible_slides_changed presentation_id "<Sermon>"
 
-== the verse is cleared
-> POST /bible/clear
-< 204
+== an empty slide is added after the last one
+> POST /bible/presentations/<Sermon>/append {"after":"<Sermon, slide 2>","slides":[{"bibleMain":"","bibleTranslation":""}]}
+< 200
+message to the screens: bible_slides_changed presentation_id "<Sermon>"
+
+== the slide before the empty one
+> POST /bible/presentations/<Sermon>/slides/<Sermon, slide 2>/trigger
+< 200
+buttons
+    bible_reference = " 1:1", then "Neh 4:2"
+    bible_text = "Point 2 of the sermon"
+verse
+    mainReference = "Neh 4:2"
+    mainText = "Point 2 of the sermon"
+    secondaryReference = "Neh 4:2 SEB"
+    secondaryText = "Bod 2"
+verse, old form
+    passage.text = "Point 2 of the sermon"
+    referenceLabel = "Neh 4:2"
+wall bible
+    a := "Point 2 of the sermon"
+    start a
+wall bible-reference
+    a := "Neh 4:2"
+    start a
+wall bible-translate
+    a := "Bod 2"
+    start a
+wall bible-translate-reference
+    a := "Neh 4:2 SEB"
+    start a
+
+== the empty slide
+> POST /bible/presentations/<Sermon>/slides/<id 2>/trigger
+< 200
 buttons
     bible_reference = ""
     bible_text = ""
@@ -512,6 +544,11 @@ wall bible-translate-reference
     opacity of a: 0.0
     opacity of b: 0.0
 
+== the verse is cleared
+> POST /bible/clear
+< 204
+message to the screens: bible_cleared
+
 == nothing is on and it is cleared
 > POST /bible/clear
 < 204
@@ -546,23 +583,23 @@ verse, old form
     passage.translation.showInDashboard = true
     triggeredAt = <time>
 wall bible
-    a := "1. The people had a mind to work 1."
-    opacity of a: 1.0
-    start a
+    b := "1. The people had a mind to work 1."
+    opacity of b: 1.0
+    start b
 wall bible-clear
     opacity of clip: 0.0
 wall bible-reference
-    a := "Nehemiah 4:1 (KJV)"
-    opacity of a: 1.0
-    start a
+    b := "Nehemiah 4:1 (KJV)"
+    opacity of b: 1.0
+    start b
 wall bible-translate
-    a := "1. Skúšobný text 1."
-    opacity of a: 1.0
-    start a
+    b := "1. Skúšobný text 1."
+    opacity of b: 1.0
+    start b
 wall bible-translate-reference
-    a := "Nehemiáš 4:1 (SEB)"
-    opacity of a: 1.0
-    start a
+    b := "Nehemiáš 4:1 (SEB)"
+    opacity of b: 1.0
+    start b
 
 == a song while the verse is on
 > POST /stage/state {"currentSlideId":"<001 Amazing Grace, slide 1>","presentationId":"<001 Amazing Grace>"}
@@ -601,21 +638,21 @@ verse, old form
     passage.translation.name = ""
     referenceLabel = "Neh 4:1 KJV"
 wall bible
-    b := "The first line\nthe second line"
-    opacity of b: 1.0
-    start b
+    a := "The first line\nthe second line"
+    opacity of a: 1.0
+    start a
 wall bible-reference
-    b := "Neh 4:1 KJV"
-    opacity of b: 1.0
-    start b
+    a := "Neh 4:1 KJV"
+    opacity of a: 1.0
+    start a
 wall bible-translate
-    b := "Prvý riadok"
-    opacity of b: 1.0
-    start b
+    a := "Prvý riadok"
+    opacity of a: 1.0
+    start a
 wall bible-translate-reference
-    b := "Neh 4:1 SEB"
-    opacity of b: 1.0
-    start b
+    a := "Neh 4:1 SEB"
+    opacity of a: 1.0
+    start a
 
 == the song is cleared
 > POST /stage/clear

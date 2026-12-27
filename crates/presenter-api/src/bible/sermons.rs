@@ -4,10 +4,8 @@
 
 use chrono::{DateTime, NaiveDate, Utc};
 use presenter_core::bible::running_text::Side;
-use presenter_core::bible::sermon::SourceVerse;
 use presenter_core::{BiblePresentationId, BibleSlideId};
 use serde::{Deserialize, Deserializer, Serialize};
-use uuid::Uuid;
 
 crate::endpoints! {
     ListSermons = Get "/bible/sermons" () => Sermons;
@@ -17,12 +15,13 @@ crate::endpoints! {
     ReadSermon = Get "/bible/sermons/{id}" (at: BiblePresentationId) => Sermon;
     EditSermon = Patch "/bible/sermons/{id}" (at: BiblePresentationId, ask: SermonEdit) => Sermon;
     DeleteSermon = Delete "/bible/sermons/{id}" (at: BiblePresentationId);
-    AddItem = Post "/bible/sermons/{id}/items" (at: BiblePresentationId, ask: NewItem) => Sermon;
-    OrderItems = Post "/bible/sermons/{id}/items/reorder" (at: BiblePresentationId, ask: ItemOrder) => Sermon;
-    EditItem = Patch "/bible/sermons/{id}/items/{item_id}" (at: (BiblePresentationId, Uuid), ask: ItemEdit) => Sermon;
-    DeleteItem = Delete "/bible/sermons/{id}/items/{item_id}" (at: (BiblePresentationId, Uuid), ask: Seen) => Sermon;
-    WriteItem = Put "/bible/sermons/{id}/items/{item_id}/text" (at: (BiblePresentationId, Uuid), ask: ItemText) => Sermon;
-    ExtendItem = Post "/bible/sermons/{id}/items/{item_id}/extend" (at: (BiblePresentationId, Uuid), ask: OneMoreVerse) => Sermon;
+    /// The whole text of the sermon (`presenter_core::bible::sermon::Document`).
+    WriteSermon = Put "/bible/sermons/{id}/text" (at: BiblePresentationId, ask: SermonText) => Sermon;
+    /// Another passage at the end of the text.
+    AddPassage = Post "/bible/sermons/{id}/passages" (at: BiblePresentationId, ask: NewPassage) => Sermon;
+    /// What only the Bible knows about a place of the text; the number is its
+    /// index in `Sermon::places`.
+    ChangePlace = Post "/bible/sermons/{id}/places/{place}" (at: (BiblePresentationId, usize), ask: PlaceEdit) => Sermon;
     /// Make the slides again, by the preferences of now.
     RemakeSlides = Post "/bible/sermons/{id}/regenerate" (at: BiblePresentationId, ask: Seen) => Sermon;
     /// Who is reading: the e-mail of the login, `null` in the church's network.
@@ -45,7 +44,7 @@ pub struct SermonRow {
     pub title: String,
     pub service_date: NaiveDate,
     pub author_email: Option<String>,
-    pub item_count: usize,
+    pub place_count: usize,
     pub slide_count: usize,
     pub updated_at: DateTime<Utc>,
     pub revision: i64,
@@ -62,7 +61,9 @@ pub struct Sermon {
     /// The second language under every slide; None = none (#937).
     pub secondary_translation: Option<String>,
     pub revision: i64,
-    pub items: Vec<SermonItem>,
+    pub text: String,
+    /// The places of the text, in the order of their lines.
+    pub places: Vec<SermonPlace>,
     pub slides: Vec<SermonSlide>,
     pub warnings: Vec<String>,
     pub secondary_missing: bool,
@@ -70,26 +71,20 @@ pub struct Sermon {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct SermonItem {
-    pub id: Uuid,
-    pub order: usize,
-    pub translation: String,
+pub struct SermonPlace {
+    /// `Hebrejom 11:1a (SEB)`, the verses its words show.
+    pub label: String,
+    /// `slk-seb`; None = it cannot be read here (not installed, the NLT).
+    pub translation: Option<String>,
     pub book_code: String,
-    pub book_number: u16,
-    pub book: String,
     pub chapter: u16,
     pub verse_start: u16,
     pub verse_end: u16,
-    pub source: Vec<SourceVerse>,
-    /// The preacher's own text; None = the Bible's.
-    pub edited: Option<String>,
-    /// The verses beside the item it may grow by.
+    /// The verses beside the place it may grow by.
     pub verse_before: Option<u16>,
     pub verse_after: Option<u16>,
-    pub label: String,
-    pub rendered_text: String,
-    pub source_changed: bool,
-    pub slide_ids: Vec<BibleSlideId>,
+    /// The words are the Bible's own, uncut.
+    pub bible_text: bool,
 }
 
 /// A stored slide, as the wall would get it.
@@ -97,7 +92,9 @@ pub struct SermonItem {
 #[serde(rename_all = "camelCase")]
 pub struct SermonSlide {
     pub id: BibleSlideId,
-    pub item_id: Uuid,
+    /// Index in `Sermon::places`; None = the preacher's own words, or an empty
+    /// slide.
+    pub place: Option<usize>,
     pub main_text: String,
     pub main_reference: String,
     pub secondary_text: String,
@@ -147,18 +144,22 @@ fn null_is_a_value<'de, D: Deserializer<'de>>(sent: D) -> Result<Option<Option<S
     Option::deserialize(sent).map(Some)
 }
 
-/// A passage of one chapter.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct NewItem {
+pub struct SermonText {
     pub expected_revision: i64,
-    /// None = at the end.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub position: Option<usize>,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NewPassage {
+    pub expected_revision: i64,
     #[serde(flatten)]
     pub passage: SermonPassage,
 }
 
+/// Verses of one chapter.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SermonPassage {
@@ -174,35 +175,19 @@ pub struct SermonPassage {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ItemOrder {
+pub struct PlaceEdit {
     pub expected_revision: i64,
-    pub item_ids: Vec<Uuid>,
-}
-
-/// Another translation, or the verses read again from the same one.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ItemEdit {
-    pub expected_revision: i64,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub translation: Option<String>,
-    #[serde(default)]
-    pub refresh_source: bool,
+    pub change: PlaceChange,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ItemText {
-    pub expected_revision: i64,
-    /// None or blank = the Bible's own text again.
-    pub text: Option<String>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct OneMoreVerse {
-    pub expected_revision: i64,
-    pub side: Side,
+pub enum PlaceChange {
+    /// The verse right beside it.
+    OneMoreVerse(Side),
+    /// The Bible's own words instead of the preacher's; None = in the
+    /// translation it is in.
+    BibleText { translation: Option<String> },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

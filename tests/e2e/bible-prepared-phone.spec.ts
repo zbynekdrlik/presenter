@@ -52,7 +52,7 @@ async function snvLikeData(): Promise<string> {
     defaultTranslation: "slk-seb",
   });
   const { revision } = await json<{ revision: number }>(`/bible/sermons/${id}`);
-  await json(`/bible/sermons/${id}/items`, "POST", {
+  await json(`/bible/sermons/${id}/passages`, "POST", {
     expectedRevision: revision,
     translation: "slk-seb",
     bookCode: "1SA",
@@ -103,7 +103,7 @@ async function openSermon(browser: Browser, id: string) {
   const opened = await openPhoneOperator(browser);
   await opened.page.locator('[data-role="bible-tab"][data-tab="prepared"]').tap();
   await opened.page.locator(`[data-role="presentation-card"][data-presentation-id="${id}"]`).tap();
-  await expect(role(opened.page, "sermon-slide-card")).toHaveCount(14);
+  await expect(role(opened.page, "slide-card")).toHaveCount(14);
   return opened;
 }
 
@@ -112,7 +112,7 @@ test("opening a sermon on a phone brings its slides on screen", async ({ browser
   const { context, page, errors } = await openSermon(browser, id);
   await expect.poll(() => slidesOnScreen(page)).toBe("on screen");
   await expect(role(page, "sermon-badge")).toBeInViewport();
-  await expect(role(page, "sermon-slide-card").first()).toBeInViewport();
+  await expect(role(page, "slide-card").first()).toBeInViewport();
   expect(errors).toEqual([]);
   await context.close();
   expect((await fetch(`${app.baseURL}/bible/sermons/${id}`, { method: "DELETE" })).status).toBe(204);
@@ -129,7 +129,7 @@ test("a finger on a sermon's slides scrolls the page both ways and the page stil
   // on (scrollTop stuck at 880 of 5870); this suite's Chromium chains it anyway
   // on the test data, so the cause itself is pinned here as well.
   const grid = await role(page, "slides")
-    .filter({ has: role(page, "sermon-slide-card") })
+    .filter({ has: role(page, "slide-card") })
     .evaluate((element) => {
       const style = getComputedStyle(element);
       return `${style.overflowY} ${style.overscrollBehaviorY}`;
@@ -137,15 +137,15 @@ test("a finger on a sermon's slides scrolls the page both ways and the page stil
   expect(grid, "the phone's slide grid must not be a scroller of its own").toBe("visible auto");
   // Wherever the open left the page, put the first slide card under the finger.
   await page.locator(".operator__panel--bible").evaluate((panel) => {
-    const card = panel.querySelector('[data-role="sermon-slide-card"]');
+    const card = panel.querySelector('[data-role="slide-card"]');
     if (card) panel.scrollTop += card.getBoundingClientRect().top - 100;
   });
-  const card = await role(page, "sermon-slide-card").first().boundingBox();
+  const card = await role(page, "slide-card").first().boundingBox();
   expect(card).not.toBeNull();
   const x = Math.round((card?.x ?? 0) + (card?.width ?? 0) / 2);
   const onCard = (y: number) =>
     page.evaluate(
-      ([px, py]) => document.elementFromPoint(px, py)?.closest('[data-role="sermon-slide-card"]') !== null,
+      ([px, py]) => document.elementFromPoint(px, py)?.closest('[data-role="slide-card"]') !== null,
       [x, y],
     );
   expect(await onCard(650)).toBe(true);

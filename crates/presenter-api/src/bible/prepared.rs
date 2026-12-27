@@ -21,9 +21,10 @@ crate::endpoints! {
     /// Divide the text of all of them again (#1039); archived ones and sermons
     /// stay as they are.
     RepackPrepared = Post "/bible/presentations/repack" (ask: RepackAsk) => Repacked;
-    /// A sermon takes them as its items (#917).
+    /// A sermon takes them into its text (#1150).
     AppendSlides = Post "/bible/presentations/{id}/append" (at: BiblePresentationId, ask: NewSlides) => Prepared;
     OrderSlides = Post "/bible/presentations/{id}/slides/reorder" (at: BiblePresentationId, ask: SlideOrder) => Prepared;
+    /// Of a sermon's slide only the main text: the rest is computed.
     EditSlide = Patch "/bible/presentations/{id}/slides/{slide_id}" (at: (BiblePresentationId, BibleSlideId), ask: SlideText) => BibleSlide;
     DeleteSlide = Delete "/bible/presentations/{id}/slides/{slide_id}" (at: (BiblePresentationId, BibleSlideId)) => Prepared;
 }
@@ -96,6 +97,9 @@ pub struct RepackedPresentation {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NewSlides {
     pub slides: Vec<NewSlide>,
+    /// None = at the end.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after: Option<BibleSlideId>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

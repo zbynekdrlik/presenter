@@ -19,6 +19,7 @@ pub mod interpreter_strip;
 pub mod interpreter_view;
 pub mod interpreter_words;
 pub mod keyboard_inset;
+pub mod newest;
 pub mod operator;
 pub mod phone_shell;
 pub mod playlist_edit;
