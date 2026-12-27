@@ -18,8 +18,8 @@ use tracing::instrument;
 use super::client::ClientIp;
 use super::contract::{Call, Serve};
 use super::AppError;
-use crate::listen::providers::ProvidersReport;
 use crate::state::AppState;
+use presenter_listen::ProvidersReport;
 
 pub(super) fn routes() -> Router<AppState> {
     Router::new()

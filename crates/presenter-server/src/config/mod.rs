@@ -6,8 +6,6 @@ use crate::ai::config::AiConfig;
 use crate::android_stage::AndroidStageConfig;
 use crate::bible_remote::NltConfig;
 use crate::https::HttpsConfig;
-use crate::listen::translate::config::bare_host;
-use crate::listen::ListenConfig;
 use crate::osc::OscConfig;
 use crate::place_story::PlaceStoryConfig;
 use crate::playback::PlaybackConfig;
@@ -19,6 +17,7 @@ use crate::talk_summary::TalkConfig;
 use crate::turn::TurnKey;
 use anyhow::Context;
 use presenter_kit::{ApiKey, Env};
+use presenter_listen::{Given, ListenConfig};
 use std::path::PathBuf;
 
 pub const DEFAULT_SERVER_PORT: u16 = 80;
@@ -91,7 +90,7 @@ impl ServerConfig {
             study_audio: StudyAudioConfig::read(env, &shared),
             talk: TalkConfig::read(env, &shared),
             place_stories: PlaceStoryConfig::read(env, &shared),
-            listen: ListenConfig::read(env, &shared),
+            listen: ListenConfig::read(env, &shared.for_listening()),
             android_stage: AndroidStageConfig::read(env),
             playback: PlaybackConfig::read(env),
             stream_assets_dir: stream_assets::dir(env, &shared),
@@ -100,23 +99,19 @@ impl ServerConfig {
         })
     }
 
-    /// The service on this database, with nothing else set. A test never
-    /// records into the crate, and has the recorder's first clean-up at once.
+    /// The service on this database, with nothing else set.
     #[cfg(test)]
     pub(crate) fn for_tests(database_url: impl AsRef<str>) -> Self {
         let database = ("PRESENTER_DB_URL", database_url.as_ref());
         let mut config = Self::read(&Env::of(&[database])).unwrap();
-        let recorder = &mut config.listen.recorder;
-        recorder.root = std::env::temp_dir().join("presenter-unit-test-recordings");
-        recorder.first_pass_delay = std::time::Duration::ZERO;
+        config.listen = config.listen.for_tests();
         config
     }
 
     /// The same, with the four microphones on the test device.
     #[cfg(test)]
     pub(crate) fn with_mics(mut self) -> Self {
-        let played = crate::listen::dante::played::INTERFACE;
-        self.listen.dante.interface = Some(played.to_string());
+        self.listen = self.listen.with_mics();
         self
     }
 }
@@ -135,6 +130,30 @@ impl Shared {
             soniox_key: env.text("PRESENTER_LISTEN_SONIOX_API_KEY").map(ApiKey),
         }
     }
+
+    fn for_listening(&self) -> Given {
+        Given {
+            folder: stream_assets::dir_of_db(&self.database_url),
+            guest_host: self.guest_host.clone(),
+            soniox_key: self.soniox_key.clone(),
+        }
+    }
+}
+
+/// A `Host` value as a site's name is compared: lowercase, no port, no
+/// trailing dot.
+pub(crate) fn bare_host(host: &str) -> String {
+    let host = host.trim().to_ascii_lowercase();
+    let without_port = match host.rsplit_once(':') {
+        Some((name, port))
+            if (!name.contains(':') || name.ends_with(']'))
+                && port.chars().all(|c| c.is_ascii_digit()) =>
+        {
+            name
+        }
+        _ => host.as_str(),
+    };
+    without_port.trim_end_matches('.').to_string()
 }
 
 #[cfg(test)]
@@ -235,6 +254,37 @@ mod tests {
         assert_eq!(config.heartbeat.interval, Duration::from_millis(1500));
         assert_eq!(config.heartbeat.grace, Duration::ZERO);
         assert_eq!(config.heartbeat.disconnect_after, Duration::from_secs(9));
+    }
+
+    #[test]
+    fn the_listening_is_given_the_databases_folder_the_guests_name_and_the_key() {
+        let given = |variables: &[(&str, &str)]| Shared::read(&Env::of(variables)).for_listening();
+        let folder = |url| given(&[("PRESENTER_DB_URL", url)]).folder;
+        let dev = "sqlite:///opt/presenter-dev/presenter.db?mode=rwc";
+        assert_eq!(folder(dev), PathBuf::from("/opt/presenter-dev"));
+        assert_eq!(folder("sqlite::memory:"), PathBuf::from("."));
+        assert_eq!(folder(""), PathBuf::from("."));
+        let set = given(&[
+            (GUEST_HOST_VAR, " Listen.Example.org:443 "),
+            ("PRESENTER_LISTEN_SONIOX_API_KEY", " test-key-not-real\n"),
+        ]);
+        assert_eq!(set.guest_host.as_deref(), Some("listen.example.org"));
+        let key = set.soniox_key.map(|key| key.0);
+        assert_eq!(key.as_deref(), Some("test-key-not-real"));
+        let blank = given(&[
+            (GUEST_HOST_VAR, " "),
+            ("PRESENTER_LISTEN_SONIOX_API_KEY", "  "),
+        ]);
+        assert!(blank.guest_host.is_none() && blank.soniox_key.is_none());
+    }
+
+    #[test]
+    fn a_host_is_compared_lowercase_without_its_port() {
+        assert_eq!(bare_host("Listen.Example.org"), "listen.example.org");
+        assert_eq!(bare_host("listen.example.org:8080"), "listen.example.org");
+        assert_eq!(bare_host("listen.example.org."), "listen.example.org");
+        assert_eq!(bare_host("localhost:18999"), "localhost");
+        assert_eq!(bare_host("[::1]:80"), "[::1]");
     }
 
     #[test]

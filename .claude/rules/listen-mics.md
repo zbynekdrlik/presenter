@@ -2,7 +2,7 @@
 paths:
   - "crates/presenter-core/src/audio/**"
   - "crates/presenter-core/src/listen/**"
-  - "crates/presenter-server/src/listen/**"
+  - "crates/presenter-listen/src/**"
   - "crates/presenter-server/src/state/listen.rs"
   - "crates/presenter-server/src/router/listen.rs"
   - "crates/presenter-server/src/router/listen_ws.rs"
@@ -16,7 +16,11 @@ Four mono channels `mic 1` … `mic 4`, one per handheld, post-fader (a muted on
 What feeds them is Dante patching, never a setting (owner 11.11.2026): there is no microphone list, no
 language or role to set. VBAN went with #1142 step 4b; it had never carried a service.
 
-- **The device** (`listen/dante/`): one in-process `dlink` device for as long as the server lives, on a
+- **The crate `presenter-listen`** is all of it: device, recorder, transcription, guests' translation,
+  transcript. The server hands it a folder, the guests' host, the Soniox key and a place to store (`Given`,
+  `TranscriptionStore`, `TranscriptRows`) and uses what `lib.rs` exports. Its tests take seconds, also on
+  dev2: `cargo test -p presenter-listen`. Scripted providers for the server's tests: `presenter_listen::testing`.
+- **The device** (`dante/`): one in-process `dlink` device for as long as the server lives, on a
   box that names `PRESENTER_LISTEN_DANTE_IFACE`. No interface = no device and no microphones (CI).
 - **dlink facts read in its source:** the app rate `16_000` needs `.network_rate(<site rate>)` too, or the
   DEVICE runs at 16 kHz. `Link::start` must run outside any tokio runtime, so the link lives on its own

@@ -36,12 +36,11 @@ use tokio::time::Instant;
 use super::contract::{Call, Reply, Serve};
 use super::integrations::extract_client_ip;
 use super::AppError;
-use crate::listen::translate::wire::OUTPUT_RATE;
-use crate::listen::translate::{GuestPacket, Listener, TARGET};
 use crate::live::{close_frame_reason, WsEndReason};
 use crate::state::AppState;
 use presenter_core::listen::guest::{GuestLanguages, GuestWsMessage};
 use presenter_kit::ticker_after;
+use presenter_listen::{GuestPacket, Listener, GUEST_TARGET as TARGET, OUTPUT_RATE};
 
 const SERVICE_WORKER: &str = include_str!("../ui/guest/sw.js");
 const ICON_192: &[u8] = include_bytes!("../ui/guest/icon-192.png");

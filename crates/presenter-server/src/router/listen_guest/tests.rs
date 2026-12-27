@@ -4,13 +4,13 @@
 //! speech / text, refusals, the language list and the operator's QR code.
 
 use super::*;
-use crate::listen::translate::stats::{cost_nano_usd, DayMeter};
-use crate::listen::translate::test_fake::{guest, FakeGemini, SECOND};
 use crate::router::asked::{bytes_of, request, respond, with};
 use crate::router::build_router;
 use axum::http::Method;
 use futures_util::StreamExt;
 use presenter_core::listen::guest::{GuestRefusal, GuestSessionState};
+use presenter_listen::testing::gemini::{guest, FakeGemini, SECOND};
+use presenter_listen::testing::{cost_nano_usd, DayMeter};
 use tokio::net::TcpStream;
 use tokio_tungstenite::tungstenite::Message as WsMessage;
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
@@ -72,7 +72,7 @@ async fn next_text(client: &mut Client) -> GuestWsMessage {
 }
 
 /// A voiced 20 ms chunk, what the mic chain hands the session (#999 L6e).
-fn voiced_chunk() -> crate::listen::frames::MicChunk {
+fn voiced_chunk() -> presenter_listen::testing::MicChunk {
     (0..320)
         .map(|i| if i % 20 < 10 { 8_000 } else { -8_000 })
         .collect::<Vec<i16>>()

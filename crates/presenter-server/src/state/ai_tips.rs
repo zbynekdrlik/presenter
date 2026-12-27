@@ -10,11 +10,10 @@ use presenter_core::listen::ai_tips::{
     switch_tips, AiTipsRow, AiTipsSwitch, TranscriptionDemand, AI_TIPS_KEY,
 };
 use presenter_core::LiveEvent;
+use presenter_listen::{ScreenGuard, ASR_TARGET};
 use presenter_persistence::{SettingsAuditSource, StoredSetting};
 
 use super::AppState;
-use crate::listen::transcription::demand::ScreenGuard;
-use crate::listen::transcription::ASR_TARGET;
 
 pub(crate) const AI_TIPS: StoredSetting<AiTipsRow> = StoredSetting::json(AI_TIPS_KEY);
 

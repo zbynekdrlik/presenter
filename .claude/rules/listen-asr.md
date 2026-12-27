@@ -1,19 +1,19 @@
 ---
 paths:
-  - "crates/presenter-server/src/listen/soniox/**"
-  - "crates/presenter-server/src/listen/asr.rs"
-  - "crates/presenter-server/src/listen/providers.rs"
-  - "crates/presenter-server/src/listen/providers/**"
+  - "crates/presenter-listen/src/soniox/**"
+  - "crates/presenter-listen/src/asr.rs"
+  - "crates/presenter-listen/src/providers.rs"
+  - "crates/presenter-listen/src/providers/**"
   - ".github/workflows/check-listen-providers.yml"
   - "scripts/deploy/check_listen_providers.py"
   - "scripts/deploy/test_check_listen_providers.py"
-  - "crates/presenter-server/src/listen/transcription/**"
+  - "crates/presenter-listen/src/transcription/**"
   - "crates/presenter-core/src/listen/ai_tips.rs"
   - "crates/presenter-server/src/state/ai_tips.rs"
-  - "crates/presenter-server/src/listen/transcript_hub.rs"
-  - "crates/presenter-server/src/listen/transcript_hub/**"
-  - "crates/presenter-server/src/listen/transcript_store.rs"
-  - "crates/presenter-server/src/listen/transcript_store/**"
+  - "crates/presenter-listen/src/transcript_hub.rs"
+  - "crates/presenter-listen/src/transcript_hub/**"
+  - "crates/presenter-listen/src/transcript_store.rs"
+  - "crates/presenter-listen/src/transcript_store/**"
   - "crates/presenter-persistence/src/repository/listen_transcript.rs"
   - "crates/presenter-server/src/state/listen_transcription.rs"
   - "crates/presenter-server/src/state/listen_transcription/**"
@@ -56,7 +56,7 @@ Provider facts, measured figures and the
   is a measured decision (C3-10 / the owner), never a tweak. Since 08.12.2026 (#852 tap-a-word, the
   main's decision, measured): `translation: {"type": "one_way", "target_language": "sk"}` unless
   `PRESENTER_LISTEN_SONIOX_TRANSLATION=off` — its rules: `.claude/rules/interpreter-words.md`.
-- **The numbers** (`listen/soniox/machine.rs` consts, each pinned by a test): lazy connect on the first
+- **The numbers** (`presenter-listen`, `soniox/machine.rs` consts, each pinned by a test): lazy connect on the first
   voiced frame (> −50 dBFS) with a 1 s pre-roll; gate after 10 s without voice → ONE `finalize`, then
   keepalives; park after 5 min gated (empty TEXT frame = end), the next voice reconnects without
   backoff; reconnect after 1, 5, 20, 60, 60 … s and resend from the end of the last FINAL (≤ 5 s
@@ -89,7 +89,7 @@ Provider facts, measured figures and the
   changed`), the midnight reset included. Supervisor tests hold a `ScreenGuard` in the `Rig`
   (`demand_rig` = `rig_built(.., false)` opens none: DROPPING a rig's guard starts the 60 s linger, so the
   rig still "needs" the transcript for a minute); `NoDemand` is no interpreter banner.
-- **The mock seam:** tests never reach Soniox — the scripted server `listen/soniox/tests/mock.rs`
+- **The mock seam:** tests never reach Soniox — the scripted server `presenter-listen`, `soniox/test_mock.rs`
   (`Connector` over `tokio::io::duplex`), a fake `StreamingAsr` for the supervisor, and in E2E
   `tests/e2e/support.ts` points `PRESENTER_LISTEN_SONIOX_URL` at the dead loopback `ws://127.0.0.1:9`
   with an EMPTY key (empty = unset); a spec that needs Soniox sets its own fake URL + a
@@ -130,7 +130,7 @@ Provider facts, measured figures and the
   8 000-char cap counts compact serde_json chars (`context_json_chars`, pinned against serde_json — core
   has serde_json only as a dev-dependency); a new wire field of `ListenStatus` is `#[serde(default)]`
   and every `ListenStatus {` literal (server `health.rs`, two presenter-ui tests) gets it.
-- **Soniox wire + env (#852 C3-3, server `listen/soniox/{wire,config}.rs`, pure):** the key goes ONLY in
+- **Soniox wire + env (#852 C3-3, `presenter-listen`, `soniox/{wire,config}.rs`, pure):** the key goes ONLY in
   the upgrade's `Authorization: Bearer` header — never an `api_key` config field (deprecated, refused
   from 2027-01-15), never in `Debug` (`SonioxEnv` prints `<set>`/`<unset>`) or a log (`wire::redact`).
   An empty TEXT frame ENDS a Soniox stream, so no message builder may ever fall back to `""`.
@@ -142,7 +142,7 @@ Provider facts, measured figures and the
   convention otherwise fails it for missing camelCase. `tokio-tungstenite` 0.29 with
   `rustls-tls-webpki-roots` is a normal dependency (adds only `webpki-roots 0.26.11`; rustls's
   provider stays `ring`). Tests use `test-key-not-real` and loopback URLs only.
-- **Soniox session machine (#852 C3-4, server `listen/soniox/machine.rs` + `machine/{reports,timers,audio}.rs`,
+- **Soniox session machine (#852 C3-4, `presenter-listen`, `soniox/machine.rs` + `machine/{reports,timers,audio}.rs`,
   pure):** `SonioxCore` = `on_input` / `on_report` / `on_tick(now)` → `Vec<Action>` + `next_deadline()`; no
   tokio, no clock read (a `Response` report brings its own `received_at`). Session ms = the position in the
   audio SENT: a frame gets its ms at its FIRST send (a gated or dropped frame never gets one, a resend keeps
@@ -157,7 +157,7 @@ Provider facts, measured figures and the
   timeout. Child modules hold `impl SonioxCore` blocks: their methods are `pub(super)`, the parent's helpers
   stay private (`pub(super)` there leaks the private `Live` type → `private_interfaces` under `-D warnings`).
   Tests: hand-made `Instant`s, a frame's first two samples carry its index.
-- **Soniox driver (#852 C3-5, server `listen/asr.rs`, `listen/soniox/{conn,session}.rs`):** `StreamingAsr::open`
+- **Soniox driver (#852 C3-5, `presenter-listen`, `asr.rs`, `soniox/{conn,session}.rs`):** `StreamingAsr::open`
   = one task per session (`SonioxAsr`), channels in/out; the driver only executes `SonioxCore`'s actions (no
   rule of its own) and feeds it `tokio::time::Instant::now().into_std()` (the paused test clock drives it).
   One connection = one task (`conn::spawn_connection`): 10 s connect timeout → `ConnectFailed` (status of a
@@ -168,7 +168,7 @@ Provider facts, measured figures and the
   `Authorization` is `set_sensitive`, the `State` error text is redacted at the SOURCE (the status shows it),
   and `main.rs` caps `tungstenite::handshake` at INFO — its TRACE line prints the raw upgrade with the key.
   The reconnect WARN streak ends on EVERY state but `reconnecting` (a park between outages too, #484 reset).
-  Tests (`listen/soniox/tests/`): the scripted server (`mock.rs`: `Step`s, upgrade headers, a log of every
+  Tests (`soniox/tests/`): the scripted server (`soniox/test_mock.rs`: `Step`s, upgrade headers, a log of every
   client frame) on `start_paused`; a tungstenite upgrade callback needs `#[allow(clippy::result_large_err)]`
   (the http error response is its fixed type).
 - **Transcript hub + `GET /listen/ws` (#852 C3-6, server `listen/transcript_hub.rs`, `router/listen_ws.rs`):**
@@ -189,7 +189,7 @@ Provider facts, measured figures and the
   disconnect with `reason` / `resyncs` / `connected_ms`, resync). The upgrade is NOT a poll: it stays out of
   `request_log.rs`'s quiet lists. Tests: a real axum server on loopback + `tokio_tungstenite`; the lag test
   runs on the CURRENT-thread runtime (600 synchronous pushes → exactly 88 missed) with `Capture`.
-- **Transcription supervisor (#852 C3-7, server `listen/transcription/{mod,mic,meter}.rs`,
+- **Transcription supervisor (#852 C3-7, `presenter-listen`, `transcription/{mod,mic,meter}.rs`,
   `state/listen_transcription.rs`):** ONE supervisor task (`ListenService::start_transcription`, from
   `start_listen` after the three rows are read under the save lock — never in validate mode) runs core
   `start_decision` on every rows / mic-list change and a 1 s tick; it never adds a channel into `state/mod.rs`. A
@@ -213,11 +213,11 @@ Provider facts, measured figures and the
   audit WARN under `presenter::listen::asr`). The status shows every transcribed mic (#852 T1; with none, the chosen
   guest mic with its reason); a mic no longer shown is sent to `/listen/ws` once as `off` with no reason.
   Context = today's sermon items (`reference_term(book_number − 1, …)`) + active tips' `source_term`, read
-  ONCE per reconcile that starts sessions (a read error = fixed terms only + WARN). Tests: `listen/transcription/tests.rs` (real `ListenService`, fake `StreamingAsr`
+  ONCE per reconcile that starts sessions (a read error = fixed terms only + WARN). Tests: `transcription/tests.rs` (real `ListenService`, fake `StreamingAsr`
   answering a Stop / closed input with `Finished(None)`, fake store, `start_paused`, settable day clock via
   `set_recorder_env`); endpoints + the real sermon/tip context read in `state/listen_transcription/tests.rs`.
 - **Transcript store (#852 C3-persist, migration `m20261121_000001_create_listen_transcript`, persistence
-  `repository/listen_transcript.rs`, server `listen/transcript_store.rs`):** table `listen_transcript` (the
+  `repository/listen_transcript.rs`, `presenter-listen`, `transcript_store.rs`):** table `listen_transcript` (the
   sentence fields + TEXT `service_date`, index service_date + id), never an edit of the applied migration. The
   hub offers every closed sentence to ONE writer through a bounded channel (`STORE_CAPACITY` 256, `try_send`
   UNDER the hub lock — never an `.await`, never a DB call in `push_sentence`): full / closed = the row is

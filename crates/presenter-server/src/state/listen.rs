@@ -1,4 +1,4 @@
-//! The listening's stored switches ↔ [`crate::listen::ListenService`]. Startup
+//! The listening's stored switches ↔ [`presenter_listen::ListenService`]. Startup
 //! only READS them (never in validate mode). C1b: the recorder's per-day toggle
 //! `listen.recorder` is written by `set_listen_recorder` and cleared when the
 //! clock steps back before its day. C3-7: the transcription rows
@@ -7,11 +7,15 @@
 //! its writer before the supervisor.
 
 use super::AppState;
-use crate::listen::recorder::RECORDER_TARGET;
+use async_trait::async_trait;
 use chrono::NaiveDate;
+use presenter_core::listen::guest::GuestRefusal;
 use presenter_core::listen::recorder::{RecorderSetting, LISTEN_RECORDER_KEY};
 use presenter_core::listen::status::ListenStatus;
-use presenter_persistence::{SettingsAuditSource, StoredSetting};
+use presenter_core::listen::ws::TranscriptSentence;
+use presenter_listen::{GuestStatus, Listener, TranscriptHub, TranscriptRows, RECORDER_TARGET};
+use presenter_persistence::{NewTranscriptSentence, SettingsAuditSource, StoredSetting};
+use std::sync::Arc;
 use tokio::sync::watch;
 
 const RECORDER: StoredSetting<RecorderSetting> = StoredSetting::json(LISTEN_RECORDER_KEY);
@@ -126,10 +130,7 @@ impl AppState {
     }
 
     /// Count a guest in for a language's live translation (#999).
-    pub(crate) fn guest_join(
-        &self,
-        code: &str,
-    ) -> Result<crate::listen::translate::Listener, crate::listen::translate::Refusal> {
+    pub(crate) fn guest_join(&self, code: &str) -> Result<Listener, GuestRefusal> {
         self.listen.guest().join(&self.listen, code)
     }
 
@@ -145,19 +146,19 @@ impl AppState {
     }
 
     /// Whether guests can listen now and which languages run (#999).
-    pub(crate) fn guest_status(&self) -> crate::listen::translate::GuestStatus {
+    pub(crate) fn guest_status(&self) -> GuestStatus {
         self.listen.guest().status(&self.listen)
     }
 
     /// Point the guest translation at a test fake (#999).
     #[cfg(test)]
-    pub(crate) fn set_guest_translate(&self, guest: crate::listen::translate::GuestTranslate) {
+    pub(crate) fn set_guest_translate(&self, guest: presenter_listen::GuestTranslate) {
         self.listen.set_guest(guest);
     }
 
     /// The listen service (tests feed sound through it).
     #[cfg(test)]
-    pub(crate) fn listen_service(&self) -> &crate::listen::ListenService {
+    pub(crate) fn listen_service(&self) -> &presenter_listen::ListenService {
         &self.listen
     }
 
@@ -168,7 +169,7 @@ impl AppState {
     }
 
     /// The transcript `GET /listen/ws` serves (#852 C3-6).
-    pub(crate) fn listen_transcripts(&self) -> crate::listen::transcript_hub::TranscriptHub {
+    pub(crate) fn listen_transcripts(&self) -> TranscriptHub {
         self.listen.transcripts()
     }
 
@@ -201,15 +202,9 @@ impl AppState {
         if started {
             self.spawn_recorder_row_cleaner(cleared);
             // #852 C3-persist: seeded before the supervisor can close a sentence.
-            crate::listen::transcript_store::start(
-                &self.listen,
-                std::sync::Arc::new(self.repository.clone()),
-            )
-            .await;
+            self.listen.keep_transcript(Arc::new(self.clone())).await;
             // #852 C3-7: after the rows above, so it decides on the stored ones.
-            let _first = self
-                .listen
-                .start_transcription(std::sync::Arc::new(self.clone()));
+            let _first = self.listen.start_transcription(Arc::new(self.clone()));
             // #1043: who needs the transcript → `LiveEvent::TranscriptionDemand`.
             self.spawn_demand_publisher();
             // #852 C4: every closed sentence of every mic → verse suggestions.
@@ -229,16 +224,46 @@ impl AppState {
     }
 }
 
+#[async_trait]
+impl TranscriptRows for AppState {
+    async fn insert(&self, day: NaiveDate, sentences: &[TranscriptSentence]) -> anyhow::Result<()> {
+        let row = |sentence: &TranscriptSentence| NewTranscriptSentence {
+            service_date: day,
+            sentence: sentence.clone(),
+        };
+        let rows: Vec<_> = sentences.iter().map(row).collect();
+        self.repository.insert_listen_transcript(&rows).await?;
+        Ok(())
+    }
+
+    async fn newest_on(
+        &self,
+        day: NaiveDate,
+        limit: u64,
+    ) -> anyhow::Result<Vec<TranscriptSentence>> {
+        self.repository
+            .newest_listen_transcript_on(day, limit)
+            .await
+    }
+
+    async fn max_sentence_id(&self) -> anyhow::Result<Option<u64>> {
+        self.repository.max_listen_transcript_sentence_id().await
+    }
+
+    async fn prune_before(&self, cutoff: NaiveDate) -> anyhow::Result<u64> {
+        self.repository.prune_listen_transcript_before(cutoff).await
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::listen::recorder::RecorderEnv;
     use chrono::NaiveDateTime;
     use presenter_core::listen::status::DanteState;
     use presenter_core::listen::transcription::{TranscriptionSetting, TRANSCRIPTION_KEY};
     use presenter_kit::capture::{quoted, Capture};
+    use presenter_listen::testing::RecorderEnv;
     use serde_json::json;
-    use std::sync::Arc;
     use std::time::Duration;
 
     /// The recorder's row as its text.
@@ -312,27 +337,24 @@ mod tests {
     async fn the_startup_seeds_the_transcript_from_the_store_and_stores_new_sentences() {
         let state = AppState::in_memory().await.unwrap();
         state.listen.set_recorder_env(fixed("2026-11-22T10:00:00"));
-        let stored = presenter_persistence::NewTranscriptSentence {
-            service_date: "2026-11-22".parse().unwrap(),
-            sentence: presenter_core::listen::ws::TranscriptSentence {
-                id: 12,
-                mic_id: "guest".into(),
-                text: "Grace and peace.".into(),
-                start_ms: 0,
-                end_ms: 900,
-                closed_at: chrono::Utc::now(),
-                language: Some("en".into()),
-                translation: None,
-            },
+        let day = |text: &str| text.parse::<NaiveDate>().unwrap();
+        let sentence = |id| TranscriptSentence {
+            id,
+            mic_id: "guest".into(),
+            text: "Grace and peace.".into(),
+            start_ms: 0,
+            end_ms: 900,
+            closed_at: chrono::Utc::now(),
+            language: Some("en".into()),
+            translation: None,
         };
-        state
-            .repository()
-            .insert_listen_transcript(std::slice::from_ref(&stored))
-            .await
-            .unwrap();
+        let (yesterday, today) = (sentence(50), [sentence(7), sentence(8)]);
+        for (on, sentences) in [("2026-11-21", &[yesterday][..]), ("2026-11-22", &today)] {
+            state.insert(day(on), sentences).await.unwrap();
+        }
         assert!(state.start_listen().await);
         let hub = state.listen_transcripts();
-        assert_eq!(hub.snapshot().sentences, vec![stored.sentence.clone()]);
+        assert_eq!(hub.snapshot().sentences, today, "today's only");
         let closed = presenter_core::listen::transcript::ClosedSentence {
             text: "Amen.".into(),
             start_ms: 1_000,
@@ -341,21 +363,21 @@ mod tests {
             language: None,
             translation: None,
         };
-        assert_eq!(hub.push_sentence("guest", closed), 13);
-        let day = "2026-11-22".parse().unwrap();
-        let mut rows = Vec::new();
+        assert_eq!(
+            hub.push_sentence("guest", closed),
+            51,
+            "after the highest stored id of any day"
+        );
+        let mut ids = Vec::new();
         for _ in 0..200 {
-            rows = state
-                .repository()
-                .newest_listen_transcript_on(day, 10)
-                .await
-                .unwrap();
-            if rows.len() == 2 {
+            let rows = state.newest_on(day("2026-11-22"), 10).await.unwrap();
+            ids = rows.iter().map(|row| row.id).collect();
+            if ids.len() == 3 {
                 break;
             }
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
-        assert_eq!(rows.iter().map(|s| s.id).collect::<Vec<_>>(), vec![12, 13]);
+        assert_eq!(ids, [7, 8, 51]);
     }
 
     #[tokio::test]

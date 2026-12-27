@@ -155,7 +155,7 @@ fn init_ndi() {
 /// failure = ERROR and no listener — the public tunnel then answers 502, it
 /// never reaches the app.
 async fn spawn_guest_listener(state: &AppState, main: SocketAddr) {
-    const TARGET: &str = "presenter::listen::guest";
+    use presenter_listen::GUEST_TARGET as TARGET;
     let Some(port) = state.guest_port() else {
         tracing::info!(target: TARGET, "no guest listener (PRESENTER_GUEST_PORT unset): the guest page is not served");
         return;

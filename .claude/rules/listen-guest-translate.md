@@ -1,6 +1,6 @@
 ---
 paths:
-  - "crates/presenter-server/src/listen/translate/**"
+  - "crates/presenter-listen/src/translate/**"
   - "crates/presenter-server/src/router/listen_guest.rs"
   - "crates/presenter-server/src/router/listen_guest/**"
   - "crates/presenter-server/src/ui/guest/**"
@@ -22,7 +22,7 @@ ROZHODNUTÉ 27.11 — never a path like `/poslech`) on their own phone, picks a 
 sermon translated live, with the text on screen. Design: #999 comment "DESIGN D1";
 engine: "FINDING R2" (`gemini-3.5-live-translate-preview`, 3.2–3.6 s phrase-end lag EN/DE); since R3 (#1033, 4.12.2026) `gemini-4-live-translate` — better quality in EN/DE/HU, start ~1.7 s, HU keeps speaking through pauses (+1–2 s content lag).
 
-## The wire (raw probes 2026-11-27, no SDK — `listen/translate/wire.rs`)
+## The wire (raw probes 2026-11-27, no SDK — `presenter-listen`, `translate/wire.rs`)
 
 - URL `wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent`,
   the key ONLY in the `x-goog-api-key` upgrade header (`set_sensitive`; never `?key=`, never a log /
@@ -51,7 +51,7 @@ engine: "FINDING R2" (`gemini-3.5-live-translate-preview`, 3.2–3.6 s phrase-en
   `PRESENTER_LISTEN_GEMINI_CONTEXT`) took "Newlevel Church" from 0/36 to 36/36 on Slovak TTS clips and
   removed "veríme" → "in Rome" and "zbor" → "choir" (#999 comment "FINDING L6c"). It also improves the
   INPUT transcription. Keep only public facts in it (the repo is public).
-- The provider check after each site's deploy (#852 C7a, `listen/providers.rs`) opens one extra connection, without
+- The provider check after each site's deploy (#852 C7a, `presenter-listen`, `providers.rs`) opens one extra connection, without
   audio, outside the registry and the meters. It shares `wire::classify_status` / `classify_close` with
   the session; its rules are in `listen-asr.md`. The guest listener answers 404 to its route.
 - Parallel sessions on one key: past the account's concurrency quota the server closes **1011 "You
@@ -66,14 +66,14 @@ engine: "FINDING R2" (`gemini-3.5-live-translate-preview`, 3.2–3.6 s phrase-en
   whether Google bills that output is unproven, and so are long sessions and an overlapping `goAway`.
   Read leniently (`read_usage`): an odd count never loses the message's speech.
 
-## The session (`listen/translate/session.rs`, `mod.rs`)
+## The session (`presenter-listen`, `translate/session.rs`, `mod.rs`)
 
 - ONE session per ACTIVE language shared by every listener (`GuestTranslate::join`); the first
   listener starts it, it ends `LINGER` (60 s) after the last left (a reload keeps it). ≤ 4
   languages (`MAX_LANGUAGES`; a running language takes more guests when full). Cost scales with
   languages, never listeners.
 - Source = `PRESENTER_LISTEN_GUEST_MIC` (default `pulpit`, #852 28.11: the ONE voiced Dante handheld,
-  `listen/pulpit.rs` — Gemini detects the spoken language, so a Slovak pastor or a foreign guest needs
+  `pulpit.rs` — Gemini detects the spoken language, so a Slovak pastor or a foreign guest needs
   no switch), its 16 kHz 20 ms chunks. A box without that source refuses (`noSource`,
   `ListenService::has_source`) — a box without microphones (PRBA, CI).
 - Audio goes out only while the mic is voiced: a chunk > −50 dBFS opens the gate, `HANGOVER` 2 s of
@@ -203,7 +203,7 @@ engine: "FINDING R2" (`gemini-3.5-live-translate-preview`, 3.2–3.6 s phrase-en
 
 ## Tests
 
-- Rust: `listen/translate/test_fake.rs` = the scripted fake Gemini (duplex `Connector`, records
+- Rust: `translate/test_fake.rs` = the scripted fake Gemini (duplex `Connector`, records
   headers / setups / audio SAMPLES per connection and every message's size + arrival; counts in
   100 ms "units" of input whatever the chunk size: answers 100 ms of audio + `w<n> ` + a handle the
   moment unit n STARTS, `Script` triggers (goAway / close after n, deaf after n, `quiet` ranges)

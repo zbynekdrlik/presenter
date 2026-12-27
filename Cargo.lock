@@ -2954,6 +2954,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "presenter-listen"
+version = "1.4.1"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "base64 0.22.1",
+ "chrono",
+ "dlink",
+ "futures-util",
+ "presenter-core",
+ "presenter-kit",
+ "rtrb",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 1.0.69",
+ "tokio",
+ "tokio-tungstenite",
+ "tracing",
+]
+
+[[package]]
 name = "presenter-migration"
 version = "1.4.1"
 dependencies = [
@@ -3022,7 +3044,6 @@ dependencies = [
  "base64 0.22.1",
  "bytes",
  "chrono",
- "dlink",
  "futures-util",
  "getrandom 0.2.17",
  "h2",
@@ -3035,6 +3056,7 @@ dependencies = [
  "presenter-core",
  "presenter-importer",
  "presenter-kit",
+ "presenter-listen",
  "presenter-ndi",
  "presenter-persistence",
  "qrcode",
@@ -3044,7 +3066,6 @@ dependencies = [
  "reqwest",
  "rosc",
  "rsa",
- "rtrb",
  "rustls",
  "sea-orm",
  "serde",

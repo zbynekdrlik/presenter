@@ -247,7 +247,7 @@ pub struct AppState {
     /// #1042: the Bible places the guest named, for the interpreter.
     interpreter_places: interpreter_places::SharedPlaces,
     /// #852: the microphones and everything that reads them.
-    listen: crate::listen::ListenService,
+    listen: presenter_listen::ListenService,
     /// #771: how this process booted. In [`StartupMode::Validate`] the
     /// constructor + `from_config` skip every integration/background task and
     /// `/healthz` skips the live AI probe. Defaults to `Normal` for every
@@ -337,7 +337,7 @@ impl AppState {
             playback: crate::playback::PlaybackSync::new(&config.playback),
             interpreter_tips: interpreter_tips::InterpreterTipsState::new(),
             interpreter_places: interpreter_places::SharedPlaces::default(),
-            listen: crate::listen::ListenService::new(&config.listen),
+            listen: presenter_listen::ListenService::new(&config.listen),
             startup_mode: config.startup_mode,
         };
         // #771: heartbeat broadcasting is a background task — skip it in the

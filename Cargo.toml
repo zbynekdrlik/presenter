@@ -3,6 +3,7 @@ members = [
     "crates/presenter-api",
     "crates/presenter-core",
     "crates/presenter-kit",
+    "crates/presenter-listen",
     "crates/presenter-server",
     "crates/presenter-persistence",
     "crates/presenter-migration",

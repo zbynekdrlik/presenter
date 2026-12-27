@@ -122,7 +122,7 @@ async fn status_reports_key_state_without_the_key() {
 #[tokio::test]
 async fn the_provider_check_answers_on_the_main_port_by_post_only() {
     let state = AppState::in_memory().await.unwrap();
-    let (checks, connects) = crate::listen::providers::tests::refused_checks();
+    let (checks, connects) = presenter_listen::testing::refused_checks();
     state.listen.set_providers(checks);
     let uri = "/listen/providers/check";
     let refused = |model: &str| json!({"result": "rejected", "model": model, "error": "the provider refused the upgrade with HTTP 401"});
@@ -157,7 +157,7 @@ async fn the_provider_check_sends_the_context_a_session_would_get() {
         user_agent: None,
     };
     let _created = state.create_interpreter_tip(&tip, origin).await.unwrap();
-    let (checks, start_message) = crate::listen::providers::tests::accepted_checks();
+    let (checks, start_message) = presenter_listen::testing::accepted_checks();
     state.listen.set_providers(checks);
     let uri = "/listen/providers/check";
     let (status, body) = send(&state, Method::POST, uri, Value::Null).await;

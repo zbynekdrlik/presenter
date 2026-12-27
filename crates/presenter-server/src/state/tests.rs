@@ -848,7 +848,7 @@ async fn validate_startup_mode_never_checks_the_listening_providers() {
     let state = AppState::from_config(&config)
         .await
         .expect("from_config (validate)");
-    let (checks, connects) = crate::listen::providers::tests::refused_checks();
+    let (checks, connects) = presenter_listen::testing::refused_checks();
     state.listen.set_providers(checks);
     let (status, _) = raw(&state, Method::POST, "/listen/providers/check", None).await;
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);

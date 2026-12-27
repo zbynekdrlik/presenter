@@ -12,17 +12,16 @@ use async_trait::async_trait;
 use chrono::NaiveDate;
 use presenter_api::interpreter::TipScope;
 use presenter_core::bible::sermon::Document;
-use presenter_core::listen::context::{context_terms, reference_term, ContextInputs};
+use presenter_core::listen::context::{reference_term, ContextInputs};
 use presenter_core::listen::transcription::{
     next_override, validate_transcription, SessionMode, SessionOverride, TranscriptionSetting,
     TranscriptionStatus, UsageRow, SESSION_KEY, TRANSCRIPTION_KEY, USAGE_KEY,
 };
+use presenter_listen::{ProvidersReport, TranscriptionStore, ASR_TARGET};
 use presenter_persistence::{SettingsAuditSource, StoredSetting};
 
 use super::ai_tips::AI_TIPS;
 use super::AppState;
-use crate::listen::providers::ProvidersReport;
-use crate::listen::transcription::{read_context, TranscriptionStore, ASR_TARGET};
 
 const TRANSCRIPTION: StoredSetting<TranscriptionSetting> = StoredSetting::json(TRANSCRIPTION_KEY);
 const SESSION: StoredSetting<SessionOverride> = StoredSetting::json(SESSION_KEY);
@@ -122,10 +121,7 @@ impl AppState {
         if !self.startup_mode().starts_integrations() {
             return Ok(None);
         }
-        let state = self.clone();
-        let today = self.listen.today();
-        let context = async move { context_terms(&read_context(&state, today).await) };
-        Ok(Some(self.listen.providers().check(context).await?))
+        Ok(Some(self.listen.check_providers(self.clone()).await?))
     }
 
     /// The references of today's sermons, in the order of their texts.
