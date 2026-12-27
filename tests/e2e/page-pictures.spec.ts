@@ -41,6 +41,8 @@ const HIDDEN = `
   [class*="latency"], [class*="stage__connection"] { visibility: hidden !important; }
   /* the address with the test server's port */
   [data-role="stream-output-url"] { visibility: hidden !important; }
+  /* the time the countdown ends at: its server counts from the real clock */
+  #countdown-target { visibility: hidden !important; }
 `;
 
 const STREAM_TEXT = {
@@ -167,6 +169,19 @@ type Picture = {
   act?: (page: Page) => Promise<void>;
 };
 
+/** The pages show whether their live socket is open, so the picture waits for it. */
+async function connected(page: Page): Promise<void> {
+  await page.waitForFunction(() => {
+    const said = (part: string, attribute: string, open: string) =>
+      [...document.querySelectorAll(`${part}[${attribute}]`)].every((one) => one.getAttribute(attribute) === open);
+    return (
+      said('[data-role="ws-dot"]', "data-connected", "true") &&
+      said("", "data-ws", "connected") &&
+      said("", "data-ws-state", "connected")
+    );
+  });
+}
+
 async function picture(browser: Browser, name: string, profile: BrowserContextOptions, { url, ready, act }: Picture): Promise<void> {
   await startsIn(2);
   const page = await open(browser, profile, url);
@@ -174,13 +189,12 @@ async function picture(browser: Browser, name: string, profile: BrowserContextOp
   attachConsoleErrorCollector(page, errors);
   await page.waitForSelector(ready, { state: "attached", timeout: 30_000 });
   if (act) await act(page);
+  await connected(page);
   await page.evaluate(() => document.fonts.ready);
   await page.addStyleTag({ content: HIDDEN });
   await expect(page).toHaveScreenshot(`${name}.png`, {
     animations: "disabled",
     caret: "hide",
-    // The time the countdown ends at; its server counts from the real clock.
-    mask: [page.getByText(/^Začiatok \d/)],
     timeout: 30_000,
   });
   expect(errors, "browser console").toEqual([]);
