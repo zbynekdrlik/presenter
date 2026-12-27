@@ -381,6 +381,8 @@ mod tests {
         assert_eq!(caret_in("a\nč", "nové\na\nč", 3), 8);
         assert_eq!(caret_in("a\nb", "a\nb\nnové", 1), 1);
         assert_eq!(caret_in("a 👍 b", "x a 👍 b", 4), 6);
+        // Above and under it at once.
+        assert_eq!(caret_in("a\nčo b\nc", "nové\na\nčo b\nC", 5), 10);
         assert_eq!(caret_in("celý text", "", 4), 0);
         assert_eq!(caret_in("", "text", 0), 0);
     }

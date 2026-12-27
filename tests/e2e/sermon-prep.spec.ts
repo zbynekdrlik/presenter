@@ -52,6 +52,8 @@ async function deleteFirst(page: Page) {
 }
 
 const SHORT = `${HEB_11_1_LINE}\nje zárukou`;
+/** One slide of it is longer than the server takes. */
+const TOO_LONG = `${SHORT}\n\n—\n${"slovo ".repeat(800)}`;
 const WRITES = /\/bible\/sermons\/[^/]+\/text$/;
 
 test("a verse goes from the reader to a new sermon and is cut into a truthful slide", async ({ browser }) => {
@@ -362,7 +364,7 @@ test("a text the server refuses is not sent again until the preacher changes it"
     if (WRITES.test(request.url())) sent += 1;
   });
 
-  await text(page).fill(`${SHORT}\n\n—\n${"slovo ".repeat(800)}`);
+  await text(page).fill(TOO_LONG);
   await expect(role(page, "sermon-save")).toHaveAttribute("data-save-state", "error");
   await expect(role(page, "sermon-problem")).toContainText("4000 znakov");
   await sermons.addVerses(id, 2);
@@ -376,6 +378,86 @@ test("a text the server refuses is not sent again until the preacher changes it"
   await saved(page);
   expect((await sermons.read(id)).text).toBe(SHORT);
   dropDeliberate(opened, "422");
+  await finish(opened);
+});
+
+test("a text shortened while the server is refusing the long one is stored", async ({ browser }) => {
+  const id = await sermons.create("Skrátený včas", [1]);
+  const opened = await openStudy(browser, app.baseURL, PHONE_390, sermonPage(id), null);
+  const { page } = opened;
+  await expect(role(page, "sermon-item")).toBeVisible();
+  await startEditing(page);
+
+  const release = await gateRoute(page, WRITES);
+  const long = page.waitForRequest(WRITES);
+  await text(page).fill(TOO_LONG);
+  await long;
+  await text(page).fill(SHORT);
+  // Past the save's pause, so its timer finds the long text on its way.
+  await page.waitForTimeout(1_100);
+  release();
+  await saved(page);
+  expect((await sermons.read(id)).text).toBe(SHORT);
+  await expect(role(page, "sermon-problem")).toHaveCount(0);
+  dropDeliberate(opened, "422");
+  await finish(opened);
+});
+
+test("a shortened text goes out at once when the page is left", async ({ browser }) => {
+  const id = await sermons.create("Skrátený a preč", [1]);
+  const opened = await openStudy(browser, app.baseURL, PHONE_390, sermonPage(id), null);
+  const { page } = opened;
+  await expect(role(page, "sermon-item")).toBeVisible();
+  await startEditing(page);
+  await text(page).fill(TOO_LONG);
+  await expect(role(page, "sermon-save")).toHaveAttribute("data-save-state", "error");
+
+  // The page's own clock: the save's pause is longer than this wait.
+  const sent = await page.evaluate(async (written) => {
+    const asked = window.fetch;
+    let writes = 0;
+    window.fetch = (input, init) => {
+      const method = init?.method ?? (input instanceof Request ? input.method : "GET");
+      if (method === "PUT") writes += 1;
+      return asked(input, init);
+    };
+    const field = document.querySelector('[data-role="sermon-text-edit"]') as HTMLTextAreaElement;
+    field.value = written;
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+    window.dispatchEvent(new Event("pagehide"));
+    await new Promise((done) => setTimeout(done, 100));
+    window.fetch = asked;
+    return writes;
+  }, SHORT);
+  expect(sent).toBe(1);
+  await saved(page);
+  expect((await sermons.read(id)).text).toBe(SHORT);
+  dropDeliberate(opened, "422");
+  await finish(opened);
+});
+
+test("a server with an older sermon than the page is not asked without end", async ({ browser }) => {
+  const id = await sermons.create("Obnovená záloha", [1]);
+  await sermons.write(id, `${HEB_11_1_LINE}\nViera je`);
+  const opened = await openStudy(browser, app.baseURL, PHONE_390, sermonPage(id), null);
+  const { page } = opened;
+  await expect(role(page, "sermon-item")).toBeVisible();
+  await startEditing(page);
+
+  // As after a restored backup: every write conflicts with an older revision.
+  const older = { ...(await sermons.read(id)), revision: 0 };
+  let sent = 0;
+  await page.route(WRITES, async (route) => {
+    sent += 1;
+    await route.fulfill({ status: 409, json: { message: "sermon changed on another device" } });
+  });
+  await page.route(new RegExp(`/bible/sermons/${id}$`), (route) => route.fulfill({ json: older }));
+  await text(page).fill(SHORT);
+  await expect(role(page, "sermon-save")).toHaveAttribute("data-save-state", "error");
+  await page.waitForTimeout(1_100);
+  expect(sent).toBe(1);
+  await expect(text(page)).toHaveValue(SHORT);
+  dropDeliberate(opened, "409");
   await finish(opened);
 });
 
