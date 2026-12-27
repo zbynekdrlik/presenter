@@ -51,7 +51,9 @@ fn turn(e: Editor, scroller: NodeRef<Main>) {
         .and_then(|main| place_in_view(&main));
     e.editing.update(|on| *on = !*on);
     request_animation_frame(move || {
-        let (Some(main), Some((place, at))) = (scroller.get_untracked(), held) else {
+        // The sermon may be closed by now, and its scroller with it.
+        let main = scroller.try_get_untracked().flatten();
+        let (Some(main), Some((place, at))) = (main, held) else {
             return;
         };
         let found = main.query_selector(&format!("[data-place=\"{place}\"]"));
