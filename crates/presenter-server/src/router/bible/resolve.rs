@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use axum::extract::State;
 use presenter_api::bible::console::{BibleSlide, PassageAsk, PassageSlides, ResolvePassage};
 use presenter_core::slide::SlideMetadata;
-use presenter_core::{BiblePresentationSlide, BibleSlideId, Slide};
+use presenter_core::{BiblePresentationSlide, BibleReference, BibleSlideId, Slide};
 use tracing::instrument;
 
 use super::super::contract::Call;
@@ -76,17 +76,17 @@ pub(super) async fn resolve_passage(
     } else {
         ReferenceScope::EachSlide
     };
+    let at = BibleReference {
+        book: ask.book.trim().to_string(),
+        book_code: ask.book_code.clone(),
+        book_number: None,
+        chapter: ask.chapter,
+        verse_start: ask.verse_start,
+        verse_end,
+    };
+    let translations = (main_translation, ask.secondary_translation.as_deref());
     let composed = state
-        .generate_bible_slides_scoped(
-            main_translation,
-            ask.secondary_translation.as_deref(),
-            ask.book.trim(),
-            code_of(&ask),
-            ask.chapter,
-            (ask.verse_start, verse_end),
-            character_limit,
-            scope,
-        )
+        .generate_bible_slides(translations, &at, character_limit, scope)
         .await?;
     log_console_lookup(&ask, verse_end, started.elapsed());
     Ok(PassageSlides {
@@ -105,7 +105,8 @@ fn code_of(ask: &PassageAsk) -> Option<&str> {
 /// The end of the chapter; an unknown one ends where it starts.
 async fn last_verse(state: &AppState, ask: &PassageAsk) -> anyhow::Result<u16> {
     let chapters = state
-        .bible_book_chapter_summaries(ask.main_translation.trim())
+        .scripture()
+        .chapters(ask.main_translation.trim())
         .await?;
     let chapter = chapters.iter().find(|one| {
         one.chapter == ask.chapter

@@ -3,8 +3,8 @@
 //! it in `#bible-translate-reference` ("1 John …", not the main "1 Ján …").
 
 use super::*;
-use crate::bible_remote::{NltClient, NLT_CODE};
 use presenter_core::bible::BibleIngestionBatch;
+use presenter_scripture::{NltConfig, NLT};
 use std::time::Duration;
 use wiremock::matchers::path;
 use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -164,10 +164,10 @@ async fn an_edited_nlt_secondary_names_its_book_without_calling_the_api() {
         .expect(0)
         .mount(&server)
         .await;
-    state.set_test_nlt_client(NltClient::for_test(&server.uri(), Duration::from_secs(5)));
+    state.set_test_nlt(NltConfig::for_test(&server.uri(), Duration::from_secs(5)));
     state
         .set_bible_preferences(
-            BiblePreferences::default().with_secondary_translation(Some(NLT_CODE.to_string())),
+            BiblePreferences::default().with_secondary_translation(Some(NLT.to_string())),
         )
         .await
         .expect("preferences");

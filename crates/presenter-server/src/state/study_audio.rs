@@ -1,11 +1,10 @@
 //! The study page's read-aloud (#1051) on `AppState`: the chapter's text comes
-//! through `bible_source` like every other study read, the NLT never (its text
+//! through `Scripture` like every other verse, the NLT never (its text
 //! is never stored, so it is never synthesised either).
 
 use presenter_api::study::reading::ChapterAsk;
 
 use super::AppState;
-use crate::bible_remote;
 use crate::study_audio::{
     AudioStatus, ChapterOutcome, ChapterSource, StudyAudioError, VerseText, NO_VOICE,
 };
@@ -55,19 +54,16 @@ impl AppState {
         chapter: u16,
         voice: Option<&str>,
     ) -> Result<ChapterOutcome, AudioRefusal> {
-        if bible_remote::is_remote_translation(translation) {
+        if presenter_scripture::is_remote(translation) {
             return Err(AudioRefusal::Audio(StudyAudioError::Off(format!(
                 "{NO_VOICE} (NLT sa nikdy neukladá)"
             ))));
         }
-        let translations = self
-            .list_bible_translations()
-            .await
-            .map_err(AudioRefusal::Read)?;
-        let Some(found) = translations.iter().find(|t| t.code == translation) else {
+        let translations = self.scripture.translations().await;
+        let mut translations = translations.map_err(AudioRefusal::Read)?.into_iter();
+        let Some(found) = translations.find(|one| one.code == translation) else {
             return Err(AudioRefusal::NotFound);
         };
-        let language = found.language.clone();
         let ask = ChapterAsk {
             translation: translation.to_string(),
             book_code: book_code.to_string(),
@@ -80,7 +76,7 @@ impl AppState {
             .ok_or(AudioRefusal::NotFound)?;
         let source = ChapterSource {
             translation: ask.translation,
-            language,
+            language: found.language,
             book_code: text.book_code,
             chapter,
             verses: text

@@ -1,13 +1,13 @@
 //! The Bible's own text of one verse range, as a sermon takes it in (#851
-//! spec §7.1). Reads go through the `AppState` dispatch in `bible_source.rs`
-//! (bible-remote rule); the NLT is never stored as a sermon's text.
+//! spec §7.1). The NLT is never stored as a sermon's text.
 
 use presenter_core::bible::canonical_book_by_code;
 use presenter_core::bible::sermon::{translation_short_code, Place, SourceVerse, MAX_ITEM_VERSES};
+use presenter_core::BibleTranslation;
+use presenter_scripture::is_remote;
 
 use super::super::AppState;
 use super::SermonRefusal;
-use crate::bible_remote;
 
 /// One contiguous verse range of one chapter, as a request names it. A
 /// cross-chapter selection is one range per chapter (the client splits it).
@@ -20,7 +20,31 @@ pub(crate) struct VerseRange {
     pub(crate) verse_end: u16,
 }
 
+/// May a translation be one that is read over the internet and never stored?
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Online {
+    /// As the second language: its lines are made with the slides.
+    Allowed,
+    Refused,
+}
+
 impl AppState {
+    /// The installed translation a request names, else 422.
+    pub(super) async fn sermon_translation(
+        &self,
+        named: &str,
+        online: Online,
+    ) -> anyhow::Result<BibleTranslation> {
+        let found = self.scripture.find_translation(named).await?;
+        let found = found
+            .ok_or_else(|| SermonRefusal::new(format!("Preklad {named} nie je nainštalovaný")))?;
+        if online == Online::Refused && is_remote(&found.code) {
+            let refusal = "NLT sa do kázne neukladá — vyber iný preklad";
+            return Err(SermonRefusal::new(refusal).into());
+        }
+        Ok(found)
+    }
+
     /// The place of `range` and its verses; 422 with a Slovak message for an
     /// invalid range, more than 60 verses, the NLT, an unknown translation or
     /// book, or verses the translation lacks.
@@ -30,32 +54,12 @@ impl AppState {
     ) -> anyhow::Result<(Place, Vec<SourceVerse>)> {
         check_range(range)?;
         let translation = self
-            .list_bible_translations()
-            .await?
-            .into_iter()
-            .find(|candidate| {
-                candidate
-                    .code
-                    .eq_ignore_ascii_case(range.translation.trim())
-            })
-            .ok_or_else(|| {
-                SermonRefusal::new(format!(
-                    "Preklad {} nie je nainštalovaný",
-                    range.translation
-                ))
-            })?;
+            .sermon_translation(&range.translation, Online::Refused)
+            .await?;
         let canon = canonical_book_by_code(&range.book_code)
             .ok_or_else(|| SermonRefusal::new(format!("Neznáma kniha {}", range.book_code)))?;
-        let rows = self
-            .bible_passage_range(
-                &translation.code,
-                canon.english_name,
-                Some(canon.code),
-                range.chapter,
-                range.verse_start,
-                range.verse_end,
-            )
-            .await?;
+        let at = canon.verses(range.chapter, (range.verse_start, range.verse_end));
+        let rows = self.scripture.verses(&translation.code, &at).await?;
         let complete = rows
             .first()
             .is_some_and(|first| first.reference.verse_start == range.verse_start)
@@ -99,11 +103,6 @@ fn check_range(range: &VerseRange) -> Result<(), SermonRefusal> {
         return Err(SermonRefusal::new(format!(
             "Naraz sa dá pridať najviac {MAX_ITEM_VERSES} veršov"
         )));
-    }
-    if bible_remote::is_remote_translation(&range.translation) {
-        return Err(SermonRefusal::new(
-            "NLT sa do kázne neukladá — vyber iný preklad",
-        ));
     }
     Ok(())
 }

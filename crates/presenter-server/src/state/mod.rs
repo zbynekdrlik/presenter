@@ -34,13 +34,11 @@ mod background_tasks;
 pub(crate) mod bible;
 mod bible_archive;
 mod bible_labels;
-mod bible_lookup;
 mod bible_manager;
 mod bible_repack;
 pub(crate) mod bible_show_log;
 pub(crate) mod bible_shown;
 mod bible_slides;
-pub(crate) mod bible_source;
 pub(crate) mod bible_suggestions;
 mod broadcasting;
 mod cache_manager;
@@ -101,6 +99,7 @@ pub(crate) mod study_bookmark_folders;
 pub(crate) mod study_bookmarks;
 pub(crate) mod study_people;
 pub(crate) mod study_places;
+mod study_reading;
 pub(crate) mod study_things;
 pub(crate) mod sync;
 #[cfg(test)]
@@ -133,6 +132,7 @@ use presenter_core::{
     StageClientSnapshot, StageDisplayLayout, TimersOverview, DEFAULT_STAGE_LAYOUT_CODE,
 };
 use presenter_persistence::{DatabaseSettings, Repository};
+use presenter_scripture::Scripture;
 use std::sync::{atomic::AtomicBool, atomic::Ordering, Arc};
 use tokio::sync::RwLock;
 use tracing::instrument;
@@ -150,6 +150,8 @@ pub(crate) use seed::seed_sample_library;
 pub struct AppState {
     repository: Repository,
     live_hub: LiveHub,
+    /// The Bible's text.
+    scripture: Scripture,
     /// Bible broadcast / slide-output state (see [`BibleManager`]).
     bible: BibleManager,
     /// Companion (Bitfocus) integration state (see [`CompanionManager`]).
@@ -158,7 +160,7 @@ pub struct AppState {
     android_stage_registry: AndroidStageRegistry,
     stage_connections: StageConnections,
     heartbeat_config: StageHeartbeatConfig,
-    /// In-memory caches: group-color / ableset / numbering (see [`CacheManager`]).
+    /// In-memory caches: group-color / ableset (see [`CacheManager`]).
     caches: CacheManager,
     stage_layout: Arc<RwLock<String>>,
     /// #799: API-layout text mode (original/translation/both), lock-free.
@@ -286,9 +288,11 @@ impl AppState {
             );
         }
         let ai = crate::ai::service::AiService::new(repository.clone());
+        let scripture = Scripture::new(repository.clone(), config.nlt.clone());
         let state = Self {
             repository,
             live_hub: LiveHub::new(),
+            scripture,
             bible: BibleManager::new(config),
             companion: CompanionManager::new(&config.companion),
             resolume_registry: ResolumeRegistry::new()?,
@@ -592,6 +596,17 @@ impl AppState {
     #[cfg_attr(not(test), allow(dead_code))]
     pub fn repository(&self) -> &Repository {
         &self.repository
+    }
+
+    /// The Bible's text: the translations, their verses, the search.
+    pub(crate) fn scripture(&self) -> &Scripture {
+        &self.scripture
+    }
+
+    /// The NLT at a mock API.
+    #[cfg(test)]
+    pub(crate) fn set_test_nlt(&mut self, config: presenter_scripture::NltConfig) {
+        self.scripture = Scripture::new(self.repository.clone(), config);
     }
 
     pub fn live_hub(&self) -> LiveHub {

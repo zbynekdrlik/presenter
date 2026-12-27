@@ -1,6 +1,9 @@
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+use super::canonical::{canonical_book_by_code, BibleBookCanonical};
+use super::resolver::resolve_book_name;
+
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum BibleReferenceError {
     #[error("chapter must be positive")]
@@ -67,6 +70,21 @@ impl BibleReference {
             return Err(BibleReferenceError::InvalidVerseRange);
         }
         Ok(())
+    }
+
+    /// The book it names: by the code, else by whatever a person calls it (`1
+    /// John`, `1 Ján`, `zid`). A blank code counts as none.
+    pub fn canonical_book(&self) -> Option<BibleBookCanonical> {
+        match self.given_code() {
+            Some(code) => canonical_book_by_code(code),
+            None => canonical_book_by_code(&resolve_book_name(&self.book)?.code),
+        }
+    }
+
+    /// The book's code, when it says something.
+    pub fn given_code(&self) -> Option<&str> {
+        let code = self.book_code.as_deref().map(str::trim);
+        code.filter(|code| !code.is_empty())
     }
 
     pub fn to_human_readable(&self) -> String {

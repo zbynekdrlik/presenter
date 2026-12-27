@@ -200,7 +200,7 @@ fn nlt_passages_carry_the_given_book_name_and_the_canonical_code() {
         verse: 2,
         text: "synthetic".to_string(),
     };
-    let passages = nlt_passages(&[verse], "1 John", canon);
+    let passages = passages(&[verse], "1 John", canon);
     assert_eq!(passages.len(), 1);
     let reference = &passages[0].reference;
     assert_eq!(reference.book, "1 John");
@@ -214,7 +214,7 @@ fn nlt_passages_carry_the_given_book_name_and_the_canonical_code() {
         ),
         (1, 2, 2)
     );
-    assert_eq!(passages[0].translation.code, NLT_CODE);
+    assert_eq!(passages[0].translation.code, NLT);
     assert_eq!(passages[0].text, "synthetic");
 }
 
@@ -234,7 +234,7 @@ fn nlt_structure_extends_only_the_chapters_the_nlt_numbers_longer() {
         summary("1JN", 1, 10),
     ];
 
-    let counts: Vec<u16> = nlt_structure(kjv)
+    let counts: Vec<u16> = structure(kjv)
         .iter()
         .map(|chapter| chapter.verse_count)
         .collect();
@@ -244,9 +244,9 @@ fn nlt_structure_extends_only_the_chapters_the_nlt_numbers_longer() {
 
 #[test]
 fn only_eng_nlt_is_remote_and_it_borrows_the_kjv_structure() {
-    assert!(is_remote_translation("eng-nlt"));
-    assert!(is_remote_translation(" ENG-NLT "));
-    assert!(!is_remote_translation("eng-kjv"));
+    assert!(is_remote("eng-nlt"));
+    assert!(is_remote(" ENG-NLT "));
+    assert!(!is_remote("eng-kjv"));
     assert_eq!(structure_source("eng-nlt"), "eng-kjv");
     assert_eq!(structure_source("slk-seb"), "slk-seb");
 }
@@ -300,8 +300,12 @@ async fn mount_page(server: &MockServer, reference: &str, body: String) {
         .await;
 }
 
+fn verses_of(chapter: u16, verse_start: u16, verse_end: u16) -> BibleReference {
+    BibleReference::new("", chapter, verse_start, verse_end).expect("a reference")
+}
+
 fn mock_client(server: &MockServer) -> NltClient {
-    NltClient::for_test(&server.uri(), Duration::from_secs(5))
+    NltClient::new(NltConfig::for_test(&server.uri(), Duration::from_secs(5)))
 }
 
 #[tokio::test]
@@ -311,7 +315,7 @@ async fn a_long_range_is_requested_in_fifty_verse_chunks() {
     mount_page(&server, "Ps.119.51-60", synthetic_page(119, 51, 60)).await;
 
     let verses = mock_client(&server)
-        .fetch_verses("PSA", 119, 1, 60)
+        .fetch_verses("PSA", &verses_of(119, 1, 60))
         .await
         .expect("verses");
 
@@ -327,8 +331,14 @@ async fn a_cached_range_is_not_requested_again() {
     mount_page(&server, "1Jn.1.1-3", FIXTURE_1JN.to_string()).await;
     let client = mock_client(&server);
 
-    let first = client.fetch_verses("1JN", 1, 1, 3).await.expect("first");
-    let second = client.fetch_verses("1jn", 1, 1, 3).await.expect("second");
+    let first = client
+        .fetch_verses("1JN", &verses_of(1, 1, 3))
+        .await
+        .expect("first");
+    let second = client
+        .fetch_verses("1jn", &verses_of(1, 1, 3))
+        .await
+        .expect("second");
 
     assert_eq!(first.len(), 3);
     assert_eq!(first, second);
@@ -343,7 +353,7 @@ async fn verses_past_the_end_of_the_chapter_are_empty_not_an_error() {
     mount_page(&server, "1Jn.1.12-15", synthetic_page(1, 10, 10)).await;
 
     let verses = mock_client(&server)
-        .fetch_verses("1JN", 1, 12, 15)
+        .fetch_verses("1JN", &verses_of(1, 12, 15))
         .await
         .expect("no error");
 
@@ -365,7 +375,7 @@ async fn a_range_past_the_chapter_end_stops_at_the_first_empty_chunk() {
         .await;
 
     let verses = mock_client(&server)
-        .fetch_verses("1JN", 1, 1, 120)
+        .fetch_verses("1JN", &verses_of(1, 1, 120))
         .await
         .expect("verses");
 
@@ -382,7 +392,7 @@ async fn a_nonsense_range_is_capped_to_a_bounded_number_of_requests() {
         .await;
 
     let verses = mock_client(&server)
-        .fetch_verses("PSA", 119, 1, 9999)
+        .fetch_verses("PSA", &verses_of(119, 1, 9999))
         .await
         .expect("verses");
 
@@ -403,7 +413,7 @@ async fn an_http_error_status_is_a_typed_bad_gateway_error() {
         .await;
 
     let err = mock_client(&server)
-        .fetch_verses("1JN", 1, 1, 3)
+        .fetch_verses("1JN", &verses_of(1, 1, 3))
         .await
         .expect_err("a 500 must fail");
 
@@ -425,7 +435,7 @@ async fn an_empty_page_is_an_error_not_an_empty_passage() {
         .await;
 
     let err = mock_client(&server)
-        .fetch_verses("1JN", 1, 1, 3)
+        .fetch_verses("1JN", &verses_of(1, 1, 3))
         .await
         .expect_err("no verses must fail");
 
@@ -444,10 +454,13 @@ async fn a_slow_api_is_a_typed_timeout() {
         )
         .mount(&server)
         .await;
-    let client = NltClient::for_test(&server.uri(), Duration::from_millis(200));
+    let client = NltClient::new(NltConfig::for_test(
+        &server.uri(),
+        Duration::from_millis(200),
+    ));
 
     let err = client
-        .fetch_verses("1JN", 1, 1, 3)
+        .fetch_verses("1JN", &verses_of(1, 1, 3))
         .await
         .expect_err("timeout");
 
@@ -457,10 +470,13 @@ async fn a_slow_api_is_a_typed_timeout() {
 
 #[tokio::test]
 async fn an_unreachable_api_is_a_typed_network_error_that_never_shows_the_key() {
-    let client = NltClient::for_test("http://127.0.0.1:1", Duration::from_secs(5));
+    let client = NltClient::new(NltConfig::for_test(
+        "http://127.0.0.1:1",
+        Duration::from_secs(5),
+    ));
 
     let err = client
-        .fetch_verses("1JN", 1, 1, 3)
+        .fetch_verses("1JN", &verses_of(1, 1, 3))
         .await
         .expect_err("connection refused");
 
@@ -497,11 +513,11 @@ async fn after_an_unreachable_api_later_requests_fail_fast_without_asking() {
     let client = client_with_backoff(&server, Duration::from_millis(200), Duration::from_secs(60));
 
     let first = client
-        .fetch_verses("1JN", 1, 1, 3)
+        .fetch_verses("1JN", &verses_of(1, 1, 3))
         .await
         .expect_err("timeout");
     let second = client
-        .fetch_verses("1JN", 1, 4, 6)
+        .fetch_verses("1JN", &verses_of(1, 4, 6))
         .await
         .expect_err("fails fast");
 
@@ -538,10 +554,10 @@ async fn the_fail_fast_pause_ends_and_the_api_is_asked_again() {
         Duration::from_millis(100),
     );
 
-    let first = client.fetch_verses("1JN", 1, 1, 3).await;
+    let first = client.fetch_verses("1JN", &verses_of(1, 1, 3)).await;
     tokio::time::sleep(Duration::from_millis(150)).await;
     let verses = client
-        .fetch_verses("1JN", 1, 1, 3)
+        .fetch_verses("1JN", &verses_of(1, 1, 3))
         .await
         .expect("the API is asked again after the pause");
 
@@ -564,8 +580,14 @@ async fn a_failed_request_is_not_cached() {
     mount_page(&server, "1Jn.1.1-3", FIXTURE_1JN.to_string()).await;
     let client = mock_client(&server);
 
-    assert!(client.fetch_verses("1JN", 1, 1, 3).await.is_err());
-    let verses = client.fetch_verses("1JN", 1, 1, 3).await.expect("retry");
+    assert!(client
+        .fetch_verses("1JN", &verses_of(1, 1, 3))
+        .await
+        .is_err());
+    let verses = client
+        .fetch_verses("1JN", &verses_of(1, 1, 3))
+        .await
+        .expect("retry");
 
     assert_eq!(verses.len(), 3);
     server.verify().await;
@@ -581,7 +603,7 @@ async fn a_book_outside_the_canon_needs_no_request() {
         .await;
 
     let verses = mock_client(&server)
-        .fetch_verses("TOB", 1, 1, 3)
+        .fetch_verses("TOB", &verses_of(1, 1, 3))
         .await
         .expect("no error");
 

@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::sync::LazyLock;
 
+use super::reference::BibleReference;
 use super::search::normalise_book_key;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -8,6 +9,21 @@ pub struct BibleBookCanonical {
     pub code: &'static str,
     pub number: u16,
     pub english_name: &'static str,
+}
+
+impl BibleBookCanonical {
+    /// Verses of one chapter of it, for a read: found by the code, whatever the
+    /// translation calls the book.
+    pub fn verses(self, chapter: u16, (first, last): (u16, u16)) -> BibleReference {
+        BibleReference {
+            book: self.english_name.to_string(),
+            book_code: Some(self.code.to_string()),
+            book_number: Some(self.number),
+            chapter,
+            verse_start: first,
+            verse_end: last,
+        }
+    }
 }
 
 const CANONICAL_BOOKS: [BibleBookCanonical; 66] = [

@@ -9,7 +9,7 @@
 //! gaps (3 John 15) stay inside the chapter.
 //!
 //! The cross-references number like the KJV (#1053): the verse asked and every
-//! verse listed go through the reader's `study_places::Numbering`, so SEB Joel
+//! verse listed go through the reader's `Numbering`, so SEB Joel
 //! 4:8 asks KJV Joel 3:8 and KJV Joel 2:28 shows as SEB Joel 3:1. Only a verse
 //! with no exact counterpart falls back to the KJV.
 
@@ -25,13 +25,12 @@ use presenter_core::bible::{
     BibleBookChapterSummary, BookScope, VerseMarkup,
 };
 
-use super::super::study_people::{verse_marks, VerseMarks};
-use super::super::study_places::Numbering;
-use super::super::AppState;
-use crate::bible_remote::{self, STRUCTURE_TRANSLATION_CODE};
+use super::study_people::{verse_marks, VerseMarks};
+use super::AppState;
+use presenter_scripture::{is_remote, structure_source, Numbering, STRUCTURE};
 
 /// Strong's numbers live in the KJV only.
-const STRONGS_TRANSLATION: &str = STRUCTURE_TRANSLATION_CODE;
+const STRONGS_TRANSLATION: &str = STRUCTURE;
 const MAX_CROSS_REFERENCES: usize = 500;
 
 /// The chapters of one translation, by book number.
@@ -205,7 +204,7 @@ fn renumbered(numbering: &Numbering, row: &bible::CrossReference) -> Option<bibl
 
 impl AppState {
     async fn knows_translation(&self, translation: &str) -> anyhow::Result<bool> {
-        let translations = self.list_bible_translations().await?;
+        let translations = self.scripture.translations().await?;
         Ok(translations.iter().any(|known| known.code == translation))
     }
 
@@ -220,7 +219,7 @@ impl AppState {
         if !self.knows_translation(translation).await? {
             return Ok(None);
         }
-        let summaries = self.bible_book_chapter_summaries(translation).await?;
+        let summaries = self.scripture.chapters(translation).await?;
         let structure = Structure::new(&summaries);
         let (prev, next) = structure.neighbours(canon.number, chapter);
         let book = structure
@@ -231,7 +230,7 @@ impl AppState {
         let verses = if verse_count == 0 {
             Vec::new()
         } else {
-            self.study_verses(translation, canon, &book, chapter, verse_count)
+            self.study_verses(translation, canon, chapter, verse_count)
                 .await?
         };
         Ok(Some(Chapter {
@@ -251,28 +250,25 @@ impl AppState {
         &self,
         translation: &str,
         canon: BibleBookCanonical,
-        book: &str,
         chapter: u16,
         verse_count: u16,
     ) -> anyhow::Result<Vec<Verse>> {
         // Only a translation with place forms needs the KJV's numbering.
         let numbering = match PlaceLanguage::of_translation(translation) {
-            Some(_) => Numbering::load(self, translation).await?,
+            Some(_) => self.scripture.numbering(translation).await?,
             None => None,
         };
-        let mut markup: HashMap<u16, VerseMarkup> =
-            if bible_remote::is_remote_translation(translation) {
-                HashMap::new()
-            } else {
-                self.repository
-                    .bible_chapter_markup(translation, canon.code, chapter)
-                    .await?
-                    .into_iter()
-                    .collect()
-            };
-        let passages = self
-            .bible_passage_range(translation, book, Some(canon.code), chapter, 1, verse_count)
-            .await?;
+        let mut markup: HashMap<u16, VerseMarkup> = if is_remote(translation) {
+            HashMap::new()
+        } else {
+            self.repository
+                .bible_chapter_markup(translation, canon.code, chapter)
+                .await?
+                .into_iter()
+                .collect()
+        };
+        let whole = canon.verses(chapter, (1, verse_count));
+        let passages = self.scripture.verses(translation, &whole).await?;
         Ok(passages
             .into_iter()
             .map(|passage| {
@@ -377,7 +373,7 @@ impl AppState {
             return Ok(None);
         }
         // The table numbers like the KJV (#1053): ask with the KJV's verse.
-        let numbering = Numbering::load(self, translation).await?;
+        let numbering = self.scripture.numbering(translation).await?;
         let (chapter, verse) = numbering
             .as_deref()
             .map_or((ask.chapter, ask.verse), |numbering| {
@@ -392,14 +388,9 @@ impl AppState {
             )
             .await?;
         let total = rows.len();
-        let reader = bible_remote::structure_source(translation);
-        let own = Structure::new(&self.repository.bible_book_chapter_summaries(reader).await?);
-        let kjv = Structure::new(
-            &self
-                .repository
-                .bible_book_chapter_summaries(STRUCTURE_TRANSLATION_CODE)
-                .await?,
-        );
+        let reader = structure_source(translation);
+        let own = Structure::new(&self.scripture.chapters(reader).await?);
+        let kjv = Structure::new(&self.scripture.chapters(STRUCTURE).await?);
         let mut items = Vec::with_capacity(limit.min(total));
         for row in rows.iter().take(limit) {
             match self
@@ -434,7 +425,7 @@ impl AppState {
         };
         let own_place = own_row.and_then(|row| place_reference(own, &row, StartVerse::Exact));
         let own_text = match &own_place {
-            Some(place) => self.range_text(reader, book.code, place).await?,
+            Some(place) => self.range_text(reader, book, place).await?,
             None => String::new(),
         };
         let (place, names, text, read_from) = match own_place {
@@ -443,10 +434,8 @@ impl AppState {
                 let Some(place) = place_reference(kjv, row, StartVerse::Clamped) else {
                     return Ok(None);
                 };
-                let text = self
-                    .range_text(STRUCTURE_TRANSLATION_CODE, book.code, &place)
-                    .await?;
-                (place, kjv, text, STRUCTURE_TRANSLATION_CODE)
+                let text = self.range_text(STRUCTURE, book, &place).await?;
+                (place, kjv, text, STRUCTURE)
             }
         };
         let name = names.name(book.number).unwrap_or(book.english_name);
@@ -473,7 +462,7 @@ impl AppState {
     async fn range_text(
         &self,
         reader: &str,
-        book_code: &str,
+        book: BibleBookCanonical,
         place: &Placed,
     ) -> anyhow::Result<String> {
         let mut parts = Vec::new();
@@ -488,10 +477,8 @@ impl AppState {
             } else {
                 u16::MAX
             };
-            let passages = self
-                .repository
-                .bible_passage_range(reader, "", Some(book_code), chapter, from, to)
-                .await?;
+            let at = book.verses(chapter, (from, to));
+            let passages = self.scripture.verses(reader, &at).await?;
             parts.extend(passages.into_iter().map(|passage| passage.text));
         }
         Ok(parts.join(" "))

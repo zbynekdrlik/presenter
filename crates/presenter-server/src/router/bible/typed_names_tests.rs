@@ -7,8 +7,8 @@ use presenter_core::{BiblePassage, BiblePreferences, BibleReference, BibleTransl
 use serde_json::json;
 
 use crate::router::asked::raw;
+use crate::state::slides::ReferenceScope;
 use crate::state::AppState;
-use presenter_kit::capture::{quoted, Capture};
 
 const VIERA: &str = "Viera je podstatou toho, v čo dúfame";
 
@@ -48,40 +48,6 @@ async fn seeded() -> AppState {
     state
 }
 
-async fn verse(state: &AppState, translation: &str, book: &str) -> Option<BiblePassage> {
-    let code = state.resolve_translation(translation).await.unwrap();
-    let named = BibleReference::new(book, 11, 1, 1).unwrap();
-    state.find_bible_passage(&code, &named).await.unwrap()
-}
-
-#[tokio::test]
-async fn every_form_of_the_name_finds_the_verse_on_seb() {
-    let state = seeded().await;
-    for form in ["Hebrejom", "Židom", "zid", "Hebr", "Hebrews", "HEB"] {
-        let found = verse(&state, "SEB", form).await;
-        let found = found.map(|passage| passage.reference.book);
-        assert_eq!(found.as_deref(), Some("Hebrejom"), "{form}");
-    }
-    assert_eq!(verse(&state, "SEB", "qqqqqqqq").await, None);
-    assert!(state.resolve_translation("nope").await.is_err());
-}
-
-#[tokio::test]
-async fn a_typed_name_logs_what_it_meant_and_the_stored_name_logs_nothing() {
-    let state = seeded().await;
-    let capture = Capture::install();
-    verse(&state, "slk-seb", "Hebrejom").await;
-    assert!(capture.events("presenter::bible::name").is_empty());
-
-    verse(&state, "slk-seb", "zid").await;
-    let lines = capture.events("presenter::bible::name");
-    assert_eq!(lines.len(), 1, "{lines:?}");
-    assert_eq!(lines[0].level, tracing::Level::INFO);
-    assert_eq!(lines[0].field("name"), Some(quoted("zid").as_str()));
-    assert_eq!(lines[0].field("code"), Some(quoted("HEB").as_str()));
-    assert!(lines[0].field("match").is_some());
-}
-
 #[tokio::test]
 async fn legacy_trigger_takes_a_typed_name_and_a_short_code_and_shows_the_stored_name() {
     let state = seeded().await;
@@ -101,8 +67,9 @@ async fn legacy_trigger_takes_a_typed_name_and_a_short_code_and_shows_the_stored
 #[tokio::test]
 async fn slides_resolve_from_a_typed_name_with_the_stored_label() {
     let state = seeded().await;
+    let at = BibleReference::new("Hebr", 11, 1, 2).unwrap();
     let generated = state
-        .generate_bible_slides("slk-seb", None, "Hebr", None, 11, 1, 2, 320)
+        .generate_bible_slides(("slk-seb", None), &at, 320, ReferenceScope::Passage)
         .await
         .unwrap();
     assert_eq!(generated.slides.len(), 1);

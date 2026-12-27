@@ -69,7 +69,7 @@ impl AppState {
         stored: &[BiblePresentationSlide],
     ) -> anyhow::Result<GeneratedSermon> {
         let character_limit = self.get_bible_preferences().await?.character_limit;
-        let translations = self.list_bible_translations().await?;
+        let translations = self.scripture.translations().await?;
         let secondary = sermon
             .secondary_translation_code
             .as_deref()
@@ -165,16 +165,11 @@ impl AppState {
             || place.verses.0.saturating_add(MAX_ITEM_VERSES - 1),
             |last| last.verse,
         );
-        let (verses, warning) = self
-            .secondary_verse_lookup(
-                translation,
-                &bible.book,
-                Some(place.book_code),
-                place.chapter,
-                place.verses.0,
-                place.verses.1.min(last).max(place.verses.0),
-            )
-            .await?;
+        let at = BibleReference {
+            verse_end: place.verses.1.min(last).max(place.verses.0),
+            ..place.reference()
+        };
+        let (verses, warning) = self.secondary_verse_lookup(translation, &at).await?;
         Ok(PlaceSecondary { verses, warning })
     }
 }

@@ -110,7 +110,7 @@ never over the limit; `data-over` is left for an edited or legacy slide).
 Owner, 2.12.2026: no end verse entered -> the reference names only the verse(s) ON the slide; an
 explicit start + end -> that passage's start-end. `ReferenceScope` (compose.rs) carries it:
 `/bible/resolve` WITHOUT `verseEnd` (the console's whole chapter, "neh 4") composes with
-`EachSlide` (`AppState::generate_bible_slides_scoped` -> `compose_bible_slides_scoped`):
+`EachSlide` (`AppState::generate_bible_slides` -> `compose_bible_slides_scoped`):
 each slide's main AND secondary label is built from its own `draft.verses` (`4:14`, `4:1-2`,
 a split part `4:3a` via `SlideDraft::part`). Everything else (an explicit range, the AI tools,
 sermons, legacy paths) is `Passage`: the whole range on every slide (#292). The bug it fixes:
@@ -145,12 +145,11 @@ Pinned by `router/bible/resolve_reference_tests.rs` and the last two tests of
   `BibleShowOrigin::internal`, client IP `-`).
 - A legacy reference may carry ONLY the main-language name ("1 Ján", no or a
   blank `book_code`): look the secondary translation up by the canonical code
-  (`secondary_book_code` → `bible_source::canonical_book`), never by the main
+  (`BibleReference::canonical_book`), never by the main
   name — eng-kjv has no "1 Ján" rows, so the secondary text was silently empty
   before.
-- The edited-text branch reads the book name from the translation's STRUCTURE
-  source (`bible_remote::structure_source`): for the NLT that is eng-kjv, so it
-  never waits on an API request before going on air.
+- The edited-text branch reads the book name with `Scripture::book_name`, the
+  NLT's from eng-kjv, so it never waits on an API request before going on air.
 - Build a `BibleUpdate` only through `BibleUpdate::from_slide_output`. Legacy-path
   wall tests live in `state/bible/legacy_wall_tests.rs`: real host workers
   (`resolume_registry.set_hosts`) against `resolume::tests::mount_full_composition`

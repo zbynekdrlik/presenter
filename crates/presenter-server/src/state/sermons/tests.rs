@@ -4,7 +4,6 @@
 //! service, the one thing tests may mock).
 
 use super::*;
-use crate::bible_remote::{NltClient, NLT_CODE};
 use crate::live::LiveEvent;
 use crate::state::AppState;
 use chrono::{Days, Utc};
@@ -17,6 +16,7 @@ use presenter_core::{
 };
 use presenter_kit::capture::{quoted, Capture};
 use presenter_persistence::{NewSermon, RepositoryError, SermonRecord, SermonWrite, StoredSetting};
+use presenter_scripture::{NltConfig, NLT};
 use std::time::Duration;
 use wiremock::matchers::path;
 use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -359,7 +359,7 @@ async fn an_unavailable_nlt_gives_slides_without_the_line_and_a_warning() {
     let mut state = hebrews().await;
     let _server = nlt_down(&mut state).await;
 
-    let made = generated(&state, Some(NLT_CODE), &passage(1, 2), &[]).await;
+    let made = generated(&state, Some(NLT), &passage(1, 2), &[]).await;
 
     assert_eq!(made.slides.len(), 1);
     assert_eq!(made.slides[0].secondary.value(), "");
@@ -406,7 +406,7 @@ async fn nlt_down(state: &mut AppState) -> MockServer {
         .respond_with(ResponseTemplate::new(503))
         .mount(&server)
         .await;
-    state.set_test_nlt_client(NltClient::for_test(&server.uri(), Duration::from_secs(5)));
+    state.set_test_nlt(NltConfig::for_test(&server.uri(), Duration::from_secs(5)));
     server
 }
 
@@ -417,12 +417,12 @@ async fn an_outage_keeps_the_secondary_line_stored_earlier() {
     let mut stored = generated(&state, Some("eng-kjv"), &text, &[]).await.slides;
     for slide in &mut stored {
         if let Some(meta) = slide.metadata.as_mut() {
-            meta.secondary_translation_code = Some(NLT_CODE.to_string());
+            meta.secondary_translation_code = Some(NLT.to_string());
         }
     }
     let _server = nlt_down(&mut state).await;
 
-    let made = generated(&state, Some(NLT_CODE), &text, &stored).await;
+    let made = generated(&state, Some(NLT), &text, &stored).await;
 
     assert_eq!(made.warnings, Vec::<String>::new());
     assert_eq!(
@@ -435,7 +435,7 @@ async fn an_outage_keeps_the_secondary_line_stored_earlier() {
 #[tokio::test]
 async fn the_limit_pass_leaves_a_sermon_it_cannot_complete() {
     let mut state = hebrews().await;
-    let id = stored_sermon(&state, local_today(), Some(NLT_CODE), &passage(1, 3)).await;
+    let id = stored_sermon(&state, local_today(), Some(NLT), &passage(1, 3)).await;
     let _server = nlt_down(&mut state).await;
 
     state.regenerate_future_sermons(local_today()).await;
@@ -448,7 +448,7 @@ async fn the_limit_pass_leaves_a_sermon_it_cannot_complete() {
 async fn a_missing_line_shows_on_a_read() {
     let mut state = hebrews().await;
     let text = format!("{}\n\n\nTéma", passage(1, 1));
-    let id = stored_sermon(&state, local_today(), Some(NLT_CODE), &text).await;
+    let id = stored_sermon(&state, local_today(), Some(NLT), &text).await;
     let _server = nlt_down(&mut state).await;
     let warned = state
         .regenerate_sermon(id, 1, &preacher())
@@ -641,7 +641,7 @@ async fn create_takes_the_server_dates_and_the_bible_preferences() {
     assert_eq!(sermon.author_email.as_deref(), Some("preacher@example.org"));
     assert_eq!(sermon.revision, 0);
     let nlt = SermonDraft {
-        default_translation: Some(NLT_CODE.to_string()),
+        default_translation: Some(NLT.to_string()),
         ..SermonDraft::default()
     };
     let err = state
@@ -821,7 +821,7 @@ async fn passage_refusals_name_the_problem_in_slovak() {
     let id = new_sermon(&state).await.sermon.id;
     let cases = [
         (
-            range(NLT_CODE, "HEB", 1..=1),
+            range(NLT, "HEB", 1..=1),
             "NLT sa do kázne neukladá — vyber iný preklad",
         ),
         (
@@ -1323,7 +1323,7 @@ async fn console_verses_join_a_sermon_as_passages() {
     );
     assert_eq!(now.sermon.revision, 2);
     assert_eq!(longer.slides, slides_of(&now));
-    let nlt = vec![console_slide(NLT_CODE, &[(1, 1)])];
+    let nlt = vec![console_slide(NLT, &[(1, 1)])];
     let err = state
         .append_bible_presentation_slides(id, nlt)
         .await

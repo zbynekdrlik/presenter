@@ -208,15 +208,15 @@ impl AppState {
     async fn verse_structures(&self) -> anyhow::Result<Vec<(String, Versification)>> {
         let mut codes = Vec::new();
         if let Some(main) = self.get_bible_preferences().await?.main_translation {
-            codes.push(self.resolve_translation(&main).await?);
+            codes.push(self.scripture.translation(&main).await?.code);
         }
         if !codes.iter().any(|code| code == FALLBACK_TRANSLATION) {
             codes.push(FALLBACK_TRANSLATION.to_string());
         }
         let mut structures = Vec::new();
         for code in codes {
-            let rows = self.bible_book_chapter_summaries(&code).await?;
-            structures.push((code, Versification::from_chapter_summaries(&rows)));
+            let structure = self.scripture.versification(&code).await?;
+            structures.push((code, structure));
         }
         Ok(structures)
     }

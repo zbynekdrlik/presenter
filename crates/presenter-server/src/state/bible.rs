@@ -4,19 +4,17 @@ use super::bible_labels::{legacy_slide_output, TriggerSecondary};
 use super::bible_show_log::{log_bible_show, BibleShowOrigin};
 use super::sermons::SermonOrigin;
 use super::AppState;
-use crate::bible_remote::RemoteBibleError;
 use crate::live::LiveEvent;
 use crate::resolume::BibleUpdate;
 use chrono::Utc;
-use presenter_bible::BibleImportSummary;
 use presenter_core::bible::wall_order::WallOrder;
 use presenter_core::bible::wall_tap::{TapSource, WallState};
 use presenter_core::{
     BibleBroadcast, BiblePreferences, BiblePresentation, BiblePresentationId,
     BiblePresentationSummary, BibleReference, BibleSlideOutput, BibleTranslation, Slide,
 };
-use presenter_importer::bible::BibleIngestionService;
 use presenter_persistence::{RepositoryError, StoredSetting};
+use presenter_scripture::RemoteBibleError;
 use std::collections::HashMap;
 
 pub(crate) mod wall_tap;
@@ -94,104 +92,47 @@ pub struct BibleSlideReferenceMetadata {
 }
 
 impl AppState {
-    // Translation listing and every verse/structure read live in
-    // `bible_source.rs` (#826: the repository-or-remote dispatch).
-
-    /// The slides of a passage, every slide labelled with the whole passage
-    /// (`ReferenceScope::Passage`).
-    pub async fn generate_bible_slides(
+    /// The slides of `at` in the main translation, with the second one's verses
+    /// beside them; `scope` says which verses each slide's reference names
+    /// (#1028: a whole chapter names the verses ON each slide).
+    pub(crate) async fn generate_bible_slides(
         &self,
-        main_translation_code: &str,
-        secondary_translation_code: Option<&str>,
-        book: &str,
-        book_code: Option<&str>,
-        chapter: u16,
-        verse_start: u16,
-        verse_end: u16,
-        character_limit: u32,
-    ) -> anyhow::Result<GeneratedBibleSlides> {
-        self.generate_bible_slides_scoped(
-            main_translation_code,
-            secondary_translation_code,
-            book,
-            book_code,
-            chapter,
-            (verse_start, verse_end),
-            character_limit,
-            super::slides::ReferenceScope::Passage,
-        )
-        .await
-    }
-
-    /// The slides of `verses` of a chapter; `scope` says which verses each
-    /// slide's reference names (#1028: a whole chapter loaded without an end
-    /// verse names the verses ON each slide).
-    pub(crate) async fn generate_bible_slides_scoped(
-        &self,
-        main_translation_code: &str,
-        secondary_translation_code: Option<&str>,
-        book: &str,
-        book_code: Option<&str>,
-        chapter: u16,
-        (verse_start, verse_end): (u16, u16),
+        (main, secondary): (&str, Option<&str>),
+        at: &BibleReference,
         character_limit: u32,
         scope: super::slides::ReferenceScope,
     ) -> anyhow::Result<GeneratedBibleSlides> {
-        let translations = self.list_bible_translations().await?;
-        let main_translation = translations
-            .iter()
-            .find(|t| t.code.eq_ignore_ascii_case(main_translation_code))
-            .cloned()
+        let main_translation = self
+            .scripture
+            .find_translation(main)
+            .await?
             .ok_or_else(|| anyhow::anyhow!("unknown main translation"))?;
-
-        let secondary_translation = if let Some(code) = secondary_translation_code {
-            translations
-                .into_iter()
-                .find(|t| t.code.eq_ignore_ascii_case(code))
-        } else {
-            None
+        let secondary_translation = match secondary {
+            Some(code) => self.scripture.find_translation(code).await?,
+            None => None,
         };
-
-        let main_passages = self
-            .bible_passage_range(
-                &main_translation.code,
-                book,
-                book_code,
-                chapter,
-                verse_start,
-                verse_end,
-            )
-            .await?;
-
-        let canonical_book_code = main_passages
-            .first()
-            .and_then(|p| p.reference.book_code.clone());
-
-        let (secondary_lookup, secondary_warning) = match secondary_translation {
-            Some(ref tr) => {
-                self.secondary_verse_lookup(
-                    tr,
-                    book,
-                    canonical_book_code.as_deref(),
-                    chapter,
-                    verse_start,
-                    verse_end,
-                )
-                .await?
+        let main_passages = self.scripture.verses(&main_translation.code, at).await?;
+        let (secondary_lookup, secondary_warning) = match &secondary_translation {
+            Some(translation) => {
+                let same_book = BibleReference {
+                    book_code: main_passages
+                        .first()
+                        .and_then(|passage| passage.reference.book_code.clone()),
+                    ..at.clone()
+                };
+                self.secondary_verse_lookup(translation, &same_book).await?
             }
             None => (HashMap::new(), None),
         };
-
         let slides = super::slides::compose_bible_slides_scoped(
             &main_translation,
             secondary_translation.as_ref(),
             &main_passages,
             &secondary_lookup,
             character_limit,
-            (verse_start, verse_end),
+            (at.verse_start, at.verse_end),
             scope,
         )?;
-
         Ok(GeneratedBibleSlides {
             main_translation,
             secondary_translation,
@@ -208,45 +149,24 @@ impl AppState {
     pub(super) async fn secondary_verse_lookup(
         &self,
         translation: &BibleTranslation,
-        book: &str,
-        book_code: Option<&str>,
-        chapter: u16,
-        verse_start: u16,
-        verse_end: u16,
+        at: &BibleReference,
     ) -> anyhow::Result<SecondaryVerses> {
-        let fetched = self
-            .bible_passage_range(
-                &translation.code,
-                book,
-                book_code,
-                chapter,
-                verse_start,
-                verse_end,
-            )
-            .await;
-        match fetched {
-            Ok(passages) => Ok((
-                passages
-                    .into_iter()
-                    .map(|p| (p.reference.verse_start, p))
-                    .collect(),
-                None,
-            )),
-            Err(err) => match err.downcast_ref::<RemoteBibleError>() {
-                Some(remote) => {
-                    tracing::warn!(
-                        translation = %translation.code,
-                        error = %remote,
-                        "secondary Bible translation unavailable — loading the main text only"
-                    );
-                    Ok((
-                        HashMap::new(),
-                        Some(format!("{remote} — sekundárny preklad vynechaný")),
-                    ))
-                }
-                None => Err(err),
-            },
-        }
+        let passages = match self.scripture.verses(&translation.code, at).await {
+            Ok(passages) => passages,
+            Err(err) => {
+                let remote = err.downcast::<RemoteBibleError>()?;
+                tracing::warn!(
+                    translation = %translation.code,
+                    error = %remote,
+                    "secondary Bible translation unavailable — loading the main text only"
+                );
+                let warning = format!("{remote} — sekundárny preklad vynechaný");
+                return Ok((HashMap::new(), Some(warning)));
+            }
+        };
+        let by_verse =
+            |passage: presenter_core::BiblePassage| (passage.reference.verse_start, passage);
+        Ok((passages.into_iter().map(by_verse).collect(), None))
     }
 
     // Bible presentation methods
@@ -347,9 +267,9 @@ impl AppState {
         overrides: BibleTriggerOverrides,
         origin: BibleShowOrigin,
     ) -> anyhow::Result<BibleBroadcast> {
-        let translation_code = self.resolve_translation(translation_code).await?;
+        let translation = self.scripture.translation(translation_code).await?;
         let passage = self
-            .trigger_main_passage(&translation_code, reference, overrides.main_text)
+            .trigger_main_passage(&translation.code, reference, overrides.main_text)
             .await?;
         let secondary = self
             .trigger_secondary_text(reference, overrides.translation_text)
@@ -364,7 +284,6 @@ impl AppState {
 
     /// The main passage of a legacy trigger: the client's edited text, else
     /// the verse range as numbered paragraphs, else the exact passage row.
-    /// Read through the #826 dispatch, so a remote translation works too.
     async fn trigger_main_passage(
         &self,
         translation_code: &str,
@@ -372,22 +291,14 @@ impl AppState {
         main_text: Option<String>,
     ) -> anyhow::Result<presenter_core::BiblePassage> {
         // Try to find a range of verses first (for multi-verse slides)
-        let range = self
-            .bible_passage_range(
-                translation_code,
-                reference.book.as_str(),
-                reference.book_code.as_deref(),
-                reference.chapter,
-                reference.verse_start,
-                reference.verse_end,
-            )
-            .await?;
+        let range = self.scripture.verses(translation_code, reference).await?;
         let found = match range.first() {
             Some(first) => first.clone(),
             // Fall back to exact match for single-verse passages
             None => {
                 let exact = self
-                    .find_bible_passage(translation_code, reference)
+                    .scripture
+                    .passage(translation_code, reference)
                     .await?
                     .ok_or(RepositoryError::NotFound("passage not found"))?;
                 if main_text.is_none() {
@@ -431,13 +342,15 @@ impl AppState {
         };
         // The main reference may carry only the MAIN book name ("1 Ján" from
         // the AI tool); the secondary rows are found by the canonical code.
-        let book_code = secondary_book_code(reference);
+        let reference = &BibleReference {
+            book_code: reference.canonical_book().map(|book| book.code.to_string()),
+            ..reference.clone()
+        };
         if let Some(text) = translation_text {
             let book = if text.is_empty() {
                 None
             } else {
-                self.first_verse_book(&code, reference, book_code.as_deref())
-                    .await
+                self.scripture.book_name(&code, reference).await
             };
             return Ok(TriggerSecondary {
                 text: (!text.is_empty()).then_some(text),
@@ -446,14 +359,8 @@ impl AppState {
             });
         }
         let range = self
-            .bible_passage_range(
-                &code,
-                reference.book.as_str(),
-                book_code.as_deref(),
-                reference.chapter,
-                reference.verse_start,
-                reference.verse_end,
-            )
+            .scripture
+            .verses(&code, reference)
             .await
             .unwrap_or_else(|err| {
                 tracing::warn!(
@@ -472,43 +379,6 @@ impl AppState {
             text: Some(numbered_verse_text(&range)),
             translation_code: Some(code),
         })
-    }
-
-    /// The book name `translation_code` uses for `reference`'s book, read from
-    /// the passage's first verse (one cheap local lookup); `None` when
-    /// unreadable. A remote translation names its books like its structure
-    /// translation (#826), so that one is read — never an API request.
-    async fn first_verse_book(
-        &self,
-        translation_code: &str,
-        reference: &BibleReference,
-        book_code: Option<&str>,
-    ) -> Option<String> {
-        let source = crate::bible_remote::structure_source(translation_code);
-        let first = self
-            .bible_passage_range(
-                source,
-                reference.book.as_str(),
-                book_code,
-                reference.chapter,
-                reference.verse_start,
-                reference.verse_start,
-            )
-            .await;
-        match first {
-            Ok(passages) => passages
-                .into_iter()
-                .next()
-                .map(|passage| passage.reference.book),
-            Err(err) => {
-                tracing::warn!(
-                    translation = source,
-                    error = %err,
-                    "secondary book name unreadable — the translate reference keeps the main name"
-                );
-                None
-            }
-        }
     }
 
     /// Trigger a Bible slide using the single-source-of-truth output.
@@ -609,14 +479,6 @@ impl AppState {
         let mut order = self.bible.wall_order.lock().await;
         self.change_wall(&mut order, WallChange::Clear, None).await;
     }
-
-    // Bible ingestion
-    pub async fn refresh_default_bible_translations(
-        &self,
-    ) -> anyhow::Result<Vec<BibleImportSummary>> {
-        let service = BibleIngestionService::with_http(&self.repository)?;
-        service.ingest_default_translations().await
-    }
 }
 
 /// What a slide does to the wall: an empty one takes the verse off it (#1150).
@@ -682,14 +544,6 @@ fn slide_broadcast(
     .with_reference_label(output.main_reference.clone())
 }
 
-/// The canonical book code to look a SECONDARY translation up by: the
-/// reference's own code (a blank one counts as none), else the code of its
-/// main-language book name — the same resolution as the #826 dispatch.
-fn secondary_book_code(reference: &BibleReference) -> Option<String> {
-    super::bible_source::canonical_book(&reference.book, reference.book_code.as_deref())
-        .map(|book| book.code.to_string())
-}
-
 /// Verses as `"N. text"` continuing in one text, separated by one space
 /// (#1039 ROZHODNUTÉ: never a newline) — the legacy trigger's multi-verse
 /// text.
@@ -703,6 +557,8 @@ fn numbered_verse_text(range: &[presenter_core::BiblePassage]) -> String {
 
 #[cfg(test)]
 mod legacy_wall_tests;
+#[cfg(test)]
+mod nlt_tests;
 #[cfg(test)]
 mod trigger_tests;
 #[cfg(test)]

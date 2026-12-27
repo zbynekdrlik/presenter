@@ -26,7 +26,7 @@ hardware constraints, and the serving-stack recommendation live in the research 
 production functions replayed — see `scorer/tests.rs`). It has **not** been run end-to-end against
 a live candidate endpoint (`./run.sh --candidate-url <url> --model <name>`) — that needs network
 access to both the candidate model and the real bible-translation ingestion
-(`AppState::refresh_default_bible_translations`), which this environment did not have. This is the
+(`BibleIngestionService`), which this environment did not have. This is the
 next concrete step: run `./run.sh --candidate-url <bundled-proxy-url> --model claude-opus-4-6`
 against the 30 starter fixtures and confirm `traces/*.json` + `report/results.json` come out sane.
 

@@ -1,18 +1,19 @@
-//! #826: the translation-source dispatch. SEB and KJV rows are seeded into
-//! the in-memory repository; the NLT comes from a mock API (an external
-//! network service — the one thing tests may mock).
+//! #826: slides and the wall with the NLT as the main or the second
+//! translation, and without it when it does not answer. It comes from a mock
+//! API (an external network service, the one thing tests may mock).
 
-use crate::bible_remote::{NltClient, RemoteBibleError, NLT_CODE};
+use crate::state::slides::ReferenceScope;
 use crate::state::AppState;
-use presenter_core::bible::{BibleIngestionBatch, BookScope, SearchOrder};
+use presenter_core::bible::BibleIngestionBatch;
 use presenter_core::slide::BibleSlideMetadata;
 use presenter_core::{BiblePassage, BiblePreferences, BibleReference, BibleTranslation, Slide};
+use presenter_scripture::{NltConfig, RemoteBibleError, NLT};
 use std::time::Duration;
 use wiremock::matchers::{path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-const FIXTURE_1JN: &str = include_str!("../../bible_remote/fixtures/nlt_1jn_1_1-3.html");
-const FIXTURE_PS3: &str = include_str!("../../bible_remote/fixtures/nlt_ps_3_1-3.html");
+const FIXTURE_1JN: &str =
+    include_str!("../../../../presenter-scripture/src/nlt/fixtures/nlt_1jn_1_1-3.html");
 
 /// One book of one translation: `(name, code, number, chapter, verse texts)`.
 struct SeedBook<'a> {
@@ -118,8 +119,13 @@ async fn mock_nlt(
         .expect(expect)
         .mount(&server)
         .await;
-    state.set_test_nlt_client(NltClient::for_test(&server.uri(), Duration::from_secs(5)));
+    state.set_test_nlt(NltConfig::for_test(&server.uri(), Duration::from_secs(5)));
     server
+}
+
+/// Its first three verses, by the code.
+fn first_john() -> BibleReference {
+    BibleReference::new_with_code("1 John", "1JN", 62, 1, 1, 3).expect("reference")
 }
 
 fn page(body: &str) -> ResponseTemplate {
@@ -135,57 +141,16 @@ fn bible_metadata(slide: &Slide) -> &BibleSlideMetadata {
 }
 
 #[tokio::test]
-async fn nlt_is_listed_once_and_last_when_kjv_is_installed() {
-    let state = seb_and_kjv().await;
-
-    let codes: Vec<String> = state
-        .list_bible_translations()
-        .await
-        .expect("translations")
-        .into_iter()
-        .map(|translation| translation.code)
-        .collect();
-
-    assert_eq!(
-        codes.last().map(String::as_str),
-        Some(NLT_CODE),
-        "{codes:?}"
-    );
-    assert_eq!(codes.iter().filter(|code| *code == NLT_CODE).count(), 1);
-    assert!(codes.contains(&"slk-seb".to_string()));
-}
-
-#[tokio::test]
-async fn nlt_is_not_listed_without_kjv_its_book_structure() {
-    let state = AppState::in_memory().await.expect("state");
-    seed_seb(&state).await;
-
-    let codes: Vec<String> = state
-        .list_bible_translations()
-        .await
-        .expect("translations")
-        .into_iter()
-        .map(|translation| translation.code)
-        .collect();
-
-    assert_eq!(codes, vec!["slk-seb".to_string()]);
-}
-
-#[tokio::test]
 async fn seb_main_with_nlt_secondary_names_the_book_in_english_with_nlt() {
     let mut state = seb_and_kjv().await;
     let server = mock_nlt(&mut state, "1Jn.1.1-3", page(FIXTURE_1JN), 1).await;
 
     let generated = state
         .generate_bible_slides(
-            "slk-seb",
-            Some(NLT_CODE),
-            "1 Ján",
-            Some("1JN"),
-            1,
-            1,
-            3,
+            ("slk-seb", Some(NLT)),
+            &first_john(),
             2000,
+            ReferenceScope::Passage,
         )
         .await
         .expect("slides");
@@ -193,7 +158,7 @@ async fn seb_main_with_nlt_secondary_names_the_book_in_english_with_nlt() {
     assert_eq!(generated.main_translation.code, "slk-seb");
     assert_eq!(
         generated.secondary_translation.map(|t| t.code).as_deref(),
-        Some(NLT_CODE)
+        Some(NLT)
     );
     assert!(generated.secondary_warning.is_none());
     let slides = generated.slides;
@@ -223,61 +188,16 @@ async fn seb_main_with_nlt_secondary_names_the_book_in_english_with_nlt() {
 }
 
 #[tokio::test]
-async fn nlt_passages_take_the_kjv_book_name() {
-    let mut state = seb_and_kjv().await;
-    let server = mock_nlt(&mut state, "Ps.3.1-3", page(FIXTURE_PS3), 1).await;
-
-    let passages = state
-        .bible_passage_range(NLT_CODE, "Psalm", Some("PSA"), 3, 1, 3)
-        .await
-        .expect("passages");
-
-    assert_eq!(passages.len(), 3);
-    assert!(passages.iter().all(|p| p.reference.book == "Psalms"));
-    assert!(passages.iter().all(|p| p.translation.code == NLT_CODE));
-    assert_eq!(
-        passages[0].text,
-        "O LORD, I have so many enemies; so many are against me."
-    );
-    server.verify().await;
-}
-
-#[tokio::test]
-async fn nlt_book_and_chapter_structure_is_the_kjv_one_without_a_request() {
-    let mut state = seb_and_kjv().await;
-    let server = mock_nlt(&mut state, "never", page(""), 0).await;
-
-    let nlt = state
-        .bible_book_chapter_summaries(NLT_CODE)
-        .await
-        .expect("nlt");
-    let kjv = state
-        .bible_book_chapter_summaries("eng-kjv")
-        .await
-        .expect("kjv");
-    let books = state.list_bible_books(NLT_CODE).await.expect("books");
-
-    assert!(!nlt.is_empty());
-    assert_eq!(nlt, kjv);
-    assert_eq!(books, kjv);
-    server.verify().await;
-}
-
-#[tokio::test]
 async fn an_unreachable_nlt_secondary_loads_the_main_text_with_a_warning() {
     let mut state = seb_and_kjv().await;
     let _server = mock_nlt(&mut state, "1Jn.1.1-3", ResponseTemplate::new(500), 1).await;
 
     let generated = state
         .generate_bible_slides(
-            "slk-seb",
-            Some(NLT_CODE),
-            "1 Ján",
-            Some("1JN"),
-            1,
-            1,
-            3,
+            ("slk-seb", Some(NLT)),
+            &first_john(),
             2000,
+            ReferenceScope::Passage,
         )
         .await
         .expect("the SEB text still loads");
@@ -301,14 +221,10 @@ async fn an_unreachable_nlt_secondary_loads_the_main_text_with_a_warning() {
     // Another secondary translation keeps working meanwhile.
     let with_kjv = state
         .generate_bible_slides(
-            "slk-seb",
-            Some("eng-kjv"),
-            "1 Ján",
-            Some("1JN"),
-            1,
-            1,
-            3,
+            ("slk-seb", Some("eng-kjv")),
+            &first_john(),
             2000,
+            ReferenceScope::Passage,
         )
         .await
         .expect("KJV still works");
@@ -328,14 +244,10 @@ async fn an_unreachable_nlt_main_translation_fails_the_load_with_a_typed_error()
 
     let err = state
         .generate_bible_slides(
-            NLT_CODE,
-            Some("slk-seb"),
-            "1 John",
-            Some("1JN"),
-            1,
-            1,
-            3,
+            (NLT, Some("slk-seb")),
+            &first_john(),
             2000,
+            ReferenceScope::Passage,
         )
         .await
         .expect_err("without the main text there is nothing to show");
@@ -350,61 +262,6 @@ async fn an_unreachable_nlt_main_translation_fails_the_load_with_a_typed_error()
 }
 
 #[tokio::test]
-async fn searching_the_nlt_is_empty_and_makes_no_request() {
-    let mut state = seb_and_kjv().await;
-    let server = mock_nlt(&mut state, "never", page(""), 0).await;
-
-    let nlt_hits = state
-        .search_bible_passages_cross(
-            Some(NLT_CODE),
-            "beginning",
-            (BookScope::All, SearchOrder::Relevance),
-            10,
-        )
-        .await
-        .expect("no error");
-    let all_hits = state
-        .search_bible_passages_cross(
-            None,
-            "beginning",
-            (BookScope::All, SearchOrder::Relevance),
-            10,
-        )
-        .await
-        .expect("cross search");
-
-    assert!(nlt_hits.is_empty());
-    assert!(all_hits.iter().any(|p| p.translation.code == "eng-kjv"));
-    server.verify().await;
-}
-
-#[tokio::test]
-async fn find_by_english_book_name_reads_one_nlt_verse() {
-    let mut state = seb_and_kjv().await;
-    let server = mock_nlt(&mut state, "1Jn.1.2", page(FIXTURE_1JN), 1).await;
-
-    let single = BibleReference::new("1 John", 1, 2, 2).expect("reference");
-    let passage = state
-        .find_bible_passage(NLT_CODE, &single)
-        .await
-        .expect("no error")
-        .expect("verse 2");
-    // A multi-verse span matches no single NLT verse — and costs no request.
-    let span = BibleReference::new("1 John", 1, 1, 3).expect("reference");
-    let none = state
-        .find_bible_passage(NLT_CODE, &span)
-        .await
-        .expect("no error");
-
-    assert_eq!(passage.reference.book, "1 John");
-    assert_eq!(passage.reference.book_code.as_deref(), Some("1JN"));
-    assert_eq!(passage.reference.verse_start, 2);
-    assert!(passage.text.starts_with("This one who is life itself"));
-    assert!(none.is_none());
-    server.verify().await;
-}
-
-#[tokio::test]
 async fn legacy_trigger_reads_the_nlt_as_main_translation() {
     let mut state = seb_and_kjv().await;
     let server = mock_nlt(&mut state, "1Jn.1.1-3", page(FIXTURE_1JN), 1).await;
@@ -412,7 +269,7 @@ async fn legacy_trigger_reads_the_nlt_as_main_translation() {
 
     let broadcast = state
         .trigger_bible_passage(
-            NLT_CODE,
+            NLT,
             &reference,
             Default::default(),
             crate::state::bible_show_log::BibleShowOrigin::internal(
@@ -422,7 +279,7 @@ async fn legacy_trigger_reads_the_nlt_as_main_translation() {
         .await
         .expect("trigger");
 
-    assert_eq!(broadcast.passage.translation.code, NLT_CODE);
+    assert_eq!(broadcast.passage.translation.code, NLT);
     assert!(
         broadcast.passage.text.starts_with("1. We proclaim to you"),
         "{}",
@@ -442,7 +299,7 @@ async fn legacy_trigger_goes_on_air_without_an_unreachable_nlt_secondary() {
     let server = mock_nlt(&mut state, "1Jn.1.1-3", ResponseTemplate::new(503), 1).await;
     state
         .set_bible_preferences(
-            BiblePreferences::default().with_secondary_translation(Some(NLT_CODE.to_string())),
+            BiblePreferences::default().with_secondary_translation(Some(NLT.to_string())),
         )
         .await
         .expect("preferences");

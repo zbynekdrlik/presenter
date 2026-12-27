@@ -18,7 +18,7 @@
 //! (`ai`, `state`, `config`, `router`, `mock_integrations`) — everything
 //! else stays exactly as private as it was under `main.rs`. `AppState`'s
 //! own `pub` methods (already fully `pub` before this split, e.g.
-//! `create_library`, `refresh_default_bible_translations`) are callable
+//! `create_library`, `create_bible_presentation`) are callable
 //! from any crate that has the `AppState` type, with no need to import
 //! the private submodule whose `impl AppState` block happens to define
 //! them — so widening `state` itself to `pub mod` did not require also
@@ -82,7 +82,6 @@ mod ableset;
 mod access;
 pub mod ai;
 mod android_stage;
-mod bible_remote;
 mod companion;
 pub mod config;
 mod drive;

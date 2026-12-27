@@ -270,7 +270,7 @@ pub async fn build_system_prompt(state: &AppState, extra: Option<&str>) -> (Stri
 
     // Bible translations — just the codes (model doesn't need the long names
     // on the hot path; get_style_guide has the human-readable mapping)
-    let translations = state.list_bible_translations().await.unwrap_or_default();
+    let translations = state.scripture().translations().await.unwrap_or_default();
     let translation_codes: Vec<String> = translations.iter().map(|t| t.code.clone()).collect();
     let translations_str = if translation_codes.is_empty() {
         "(none)".to_string()
