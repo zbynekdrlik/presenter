@@ -18,7 +18,7 @@ and access from outside need it.
 | Crate | What it owns | Uses |
 |---|---|---|
 | `presenter-core` | Domain types and pure logic, the live messages (`LiveEvent`). Compiled for the server and for the browser | nothing of ours |
-| `presenter-api` | What the server and the pages say to each other: every request with its address, question and answer, written once. No input or output. Moved here area by area (#1142): study so far | core |
+| `presenter-api` | What the server and the pages say to each other: every request with its address, question and answer, written once. No input or output (#1142) | core |
 | `presenter-migration` | The database schema, one incremental migration per change | core |
 | `presenter-persistence` | `Repository`: every read and write of the database | core, migration |
 | `presenter-bible` | Reading Bible modules into our form | core |
@@ -95,9 +95,7 @@ The layers above are sound. What is wrong is ownership, and #1142 repairs it ste
 - **`AppState` has no inner borders.** Any part can call any other. Target: contexts that own their data
   (songs, Bible, sermons, program, stream, study, listening, cues, sync, platform) and are reached only
   through their interface, which the compiler enforces. There is no target for their number.
-- **The contract between server and pages is written twice.** Target: one crate, `presenter-api`, with every
-  request, answer and live message.
 - **The pages have no common design.** Target: one set of tokens and one kit of controls.
 
 New code follows the target: it does not add a field to `AppState` for another area's data, does not write a
-second copy of a wire type, and does not add a colour or a font size beside the existing ones.
+type of the wire outside `presenter-api`, and does not add a colour or a font size beside the existing ones.
