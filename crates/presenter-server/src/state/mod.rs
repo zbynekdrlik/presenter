@@ -190,9 +190,9 @@ pub struct AppState {
     osc_bridge: OscBridge,
     ableset_bridge: AbleSetBridge,
     broadcast_live: Arc<AtomicBool>,
+    ai_config: Arc<crate::ai::config::AiConfig>,
     /// The AI chat's conversations, one per browser (#1076), each with its
     /// own #665 idle clear. `Arc` so every `AppState` clone shares them.
-    ai_config: Arc<crate::ai::config::AiConfig>,
     ai_conversations: Arc<crate::ai::conversations::AiConversations>,
     /// #760: per-`AppState` stale-while-revalidate cache of the `/healthz` AI
     /// verdict, so tab fan-out on the readiness probe never turns into a live
