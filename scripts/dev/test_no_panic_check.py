@@ -212,6 +212,29 @@ class NoPanicCheckTest(unittest.TestCase):
             [v.file for v in self.scan(files)], ["crates/demo/src/router/other.rs"]
         )
 
+    def test_a_test_module_that_names_its_file_is_ignored(self):
+        files = {
+            "crates/a/src/lib.rs": "pub mod slides;",
+            "crates/a/src/deep/slides.rs": """\
+                fn live(x: Option<u8>) -> u8 {
+                    x.unwrap()
+                }
+
+                #[cfg(test)]
+                #[path = "slides_tests.rs"]
+                mod tests;
+                """,
+            "crates/a/src/deep/slides_tests.rs": """\
+                fn helper(x: Option<u8>) -> u8 {
+                    x.expect("in a test")
+                }
+                """,
+        }
+        self.assertEqual(
+            [(v.file, v.line) for v in self.scan(files)],
+            [("crates/a/src/deep/slides.rs", 2)],
+        )
+
     def test_mod_dir_form_of_a_declared_test_file_is_ignored(self):
         files = {
             LIB: "#[cfg(test)]\nmod fixtures;\n",
