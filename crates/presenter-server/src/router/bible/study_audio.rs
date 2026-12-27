@@ -20,7 +20,7 @@ use serde::Deserialize;
 use tracing::instrument;
 
 use super::super::contract::{Call, Reply, Serve};
-use super::super::stream_playback::{bytes_response, file_response};
+use super::super::ranges::{bytes_response, file_response};
 use super::super::AppError;
 use crate::state::study_audio::AudioRefusal;
 use crate::state::AppState;

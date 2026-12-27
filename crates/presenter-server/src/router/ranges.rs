@@ -1,120 +1,20 @@
-//! PLAYBACK element HTTP surface (#843) — the Drive mirror's playlist, the
-//! „Obnoviť" trigger and the cached files.
-//!
-//! Routes (mounted with one `.merge(routes())` in `router.rs::build_router`):
-//! - `GET  /stream/api/playback?url=<link>` → `PlaybackPlaylist` (422 for a
-//!   link that is not a Drive folder);
-//! - `POST /stream/api/playback/refresh` `{url?}` (or a bare POST) → 202, a
-//!   sync pass is queued;
-//! - `GET  /stream/playback/{folder_id}/{file_id}` → the cached file, with a
-//!   single `Range: bytes=…` honoured (206). `tower-http`'s `fs` feature is not
-//!   enabled here, and a moov-at-end MP4 needs ranges to play in Chromium/OBS.
-//!
-//! Files are id-addressed: both path segments must be Drive ids (`[-\w]+`)
-//! and the file must be listed in the folder's manifest, which supplies the
-//! extension and the `Content-Type` — client text never reaches a path join.
-//! `playback` is a reserved output slug, so `/stream/playback/…` never
-//! shadows an output page.
+//! A file as the browser plays it: whole, or the part it asked for with
+//! `Range: bytes=…`. A film whose index is at its end does not start without that.
 
 use std::io::SeekFrom;
 use std::path::Path;
 
-use axum::{
-    body::Body,
-    extract::{Path as UrlPath, Query, State},
-    http::{header, HeaderMap, HeaderValue, StatusCode},
-    response::{IntoResponse, Response},
-    routing::{get, post},
-    Json, Router,
-};
+use axum::body::Body;
+use axum::http::{header, HeaderValue, StatusCode};
+use axum::response::{IntoResponse, Response};
 use bytes::Bytes;
 use futures_util::Stream;
-use presenter_core::{
-    is_valid_drive_file_id, is_valid_drive_folder_id, parse_drive_folder_url, DriveFolder,
-    PlaybackPlaylist,
-};
-use serde::Deserialize;
 use tokio::io::{AsyncReadExt, AsyncSeekExt};
-use tracing::instrument;
 
 use super::AppError;
-use crate::state::AppState;
 
-/// Read size of one streamed body chunk.
+/// Bytes read from disk per body chunk.
 const CHUNK_BYTES: usize = 64 * 1024;
-
-pub(crate) fn routes() -> Router<AppState> {
-    Router::new()
-        .route("/stream/api/playback", get(get_playlist))
-        .route("/stream/api/playback/refresh", post(refresh))
-        .route("/stream/playback/{folder_id}/{file_id}", get(serve_file))
-}
-
-#[derive(Debug, Deserialize)]
-pub(super) struct PlaylistQuery {
-    url: String,
-}
-
-#[derive(Debug, Default, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(super) struct RefreshRequest {
-    #[serde(default)]
-    url: Option<String>,
-}
-
-/// A pasted link → its folder, or a 422 naming why it is not one.
-fn folder_of(url: &str) -> Result<DriveFolder, AppError> {
-    parse_drive_folder_url(url).map_err(|err| {
-        AppError::unprocessable(format!("neplatný odkaz na priečinok Google Drive: {err}"))
-    })
-}
-
-/// `GET /stream/api/playback?url=<link>` — the folder's cached playlist.
-#[instrument(skip_all)]
-async fn get_playlist(
-    State(state): State<AppState>,
-    Query(query): Query<PlaylistQuery>,
-) -> Result<Json<PlaybackPlaylist>, AppError> {
-    let folder = folder_of(&query.url)?;
-    Ok(Json(state.playback_playlist(&folder).await))
-}
-
-/// `POST /stream/api/playback/refresh` — queue a full sync pass now (plus the
-/// given link's folder, even if no saved element names it yet).
-#[instrument(skip_all)]
-async fn refresh(
-    State(state): State<AppState>,
-    request: Option<Json<RefreshRequest>>,
-) -> Result<StatusCode, AppError> {
-    // A bare POST (no Content-Type, no body) refreshes every referenced folder.
-    let request = request.map(|Json(request)| request).unwrap_or_default();
-    let extra = match request.url.as_deref().map(str::trim) {
-        Some(url) if !url.is_empty() => Some(folder_of(url)?),
-        _ => None,
-    };
-    state.request_playback_refresh(extra).await;
-    Ok(StatusCode::ACCEPTED)
-}
-
-/// `GET /stream/playback/{folder_id}/{file_id}` — a cached file (Range aware).
-#[instrument(skip_all)]
-async fn serve_file(
-    State(state): State<AppState>,
-    UrlPath((folder_id, file_id)): UrlPath<(String, String)>,
-    headers: HeaderMap,
-) -> Result<Response, AppError> {
-    if !is_valid_drive_folder_id(&folder_id) || !is_valid_drive_file_id(&file_id) {
-        return Err(AppError::not_found("playback file not found"));
-    }
-    let (path, mime) = state
-        .playback_file(&folder_id, &file_id)
-        .await
-        .ok_or_else(|| AppError::not_found("playback file not found"))?;
-    let range = headers
-        .get(header::RANGE)
-        .and_then(|value| value.to_str().ok());
-    file_response(&path, &mime, range).await
-}
 
 /// The response for `path`: 200 (no / ignored range), 206 (one range) or 416.
 /// Also the study read-aloud's chapter files (#1051).
@@ -241,7 +141,7 @@ fn file_chunks(
 
 /// A parsed `Range` header for a file of a known length.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum ByteRange {
+enum ByteRange {
     /// No range, or one this handler ignores (multi-range, another unit, a
     /// malformed or reversed spec — RFC 9110 lets a server ignore those).
     Full,
@@ -252,7 +152,7 @@ pub(super) enum ByteRange {
 }
 
 /// Parse a single `bytes=a-b` / `bytes=a-` / `bytes=-n` range.
-pub(super) fn parse_range(header: Option<&str>, len: u64) -> ByteRange {
+fn parse_range(header: Option<&str>, len: u64) -> ByteRange {
     let Some(spec) = header
         .map(str::trim)
         .and_then(|h| h.strip_prefix("bytes="))
@@ -301,4 +201,52 @@ pub(super) fn parse_range(header: Option<&str>, len: u64) -> ByteRange {
 }
 
 #[cfg(test)]
-mod tests;
+mod tests {
+    use super::{parse_range, ByteRange};
+
+    #[test]
+    fn ranges_are_parsed_like_rfc_9110() {
+        let len = 100;
+        assert_eq!(parse_range(None, len), ByteRange::Full);
+        assert_eq!(
+            parse_range(Some("bytes=0-9"), len),
+            ByteRange::Partial { start: 0, end: 9 }
+        );
+        assert_eq!(
+            parse_range(Some("bytes=90-"), len),
+            ByteRange::Partial { start: 90, end: 99 }
+        );
+        assert_eq!(
+            parse_range(Some("bytes=95-500"), len),
+            ByteRange::Partial { start: 95, end: 99 }
+        );
+        assert_eq!(
+            parse_range(Some("bytes=-10"), len),
+            ByteRange::Partial { start: 90, end: 99 }
+        );
+        assert_eq!(
+            parse_range(Some("bytes=-500"), len),
+            ByteRange::Partial { start: 0, end: 99 }
+        );
+        assert_eq!(
+            parse_range(Some("bytes=100-"), len),
+            ByteRange::Unsatisfiable
+        );
+        assert_eq!(parse_range(Some("bytes=-0"), len), ByteRange::Unsatisfiable);
+        assert_eq!(parse_range(Some("bytes=0-"), 0), ByteRange::Unsatisfiable);
+        // Ignored (served whole): multi-range, another unit, junk, reversed.
+        for ignored in [
+            "bytes=0-1,5-6",
+            "items=0-1",
+            "bytes=abc",
+            "bytes=9-3",
+            "bytes",
+        ] {
+            assert_eq!(
+                parse_range(Some(ignored), len),
+                ByteRange::Full,
+                "{ignored}"
+            );
+        }
+    }
+}

@@ -29,7 +29,7 @@ WAITING = {
         integrations/audit integrations/ndi integrations/ndi_whep integrations/osc
         integrations/resolume integrations/resolume_push_audit integrations/video_source
         interpreter_tips listen listen_guest network_mode rig_status rig_status/links
-        rig_status/walls stream stream_nameplates stream_playback stream_presets ui_usage
+        rig_status/walls ui_usage
         """.split()
     ),
     *(

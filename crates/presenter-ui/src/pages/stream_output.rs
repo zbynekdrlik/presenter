@@ -24,13 +24,14 @@ use gloo_timers::callback::Timeout;
 use leptos::prelude::*;
 use presenter_api::bible::wall::ReadShownSlide;
 use presenter_api::stage::{InLayout, ReadSnapshot};
+use presenter_api::stream::nameplates::{ReadSample, ReadShown};
+use presenter_api::stream::outputs::{InPreset, ReadOutput};
 use presenter_api::timers::ReadTimers;
 use presenter_core::{
     ActiveNameplate, BibleSlideOutput, SceneKind, StageDisplaySnapshot, StreamElementProps,
     StreamOutputDef, StreamSceneDef, StreamShowState,
 };
 
-use crate::api;
 use crate::api::call::call;
 use crate::components::stream::draft_preview::{install_preview_listener, StreamDraftOverride};
 use crate::components::stream::fonts::OutputFonts;
@@ -537,7 +538,8 @@ fn spawn_refetch_def(
         if !first {
             fonts.refresh_rules().await;
         }
-        let Ok(mut latest) = api::stream::get_output_def(&slug).await else {
+        let on_air = InPreset::default();
+        let Ok(mut latest) = call(ReadOutput, slug.clone(), on_air).await else {
             return;
         };
         if first {
@@ -547,7 +549,7 @@ fn spawn_refetch_def(
             return;
         }
         if fonts.load_for(&latest).await {
-            if let Ok(newer) = api::stream::get_output_def(&slug).await {
+            if let Ok(newer) = call(ReadOutput, slug, on_air).await {
                 latest = newer;
             }
         }
@@ -614,7 +616,7 @@ fn spawn_refetch_bible(bible: RwSignal<Option<BibleSlideOutput>>) {
 /// none — a plate the editor's Prehrať already put there is never replaced.
 fn spawn_load_sample_nameplate(slug: String, nameplate: RwSignal<Option<ActiveNameplate>>) {
     leptos::task::spawn_local(async move {
-        if let Ok(Some(sample)) = api::stream::get_sample_nameplate(&slug).await {
+        if let Ok(Some(sample)) = call(ReadSample, slug, ()).await {
             if nameplate.get_untracked().is_none() {
                 nameplate.set(Some(sample));
             }
@@ -626,7 +628,7 @@ fn spawn_load_sample_nameplate(slug: String, nameplate: RwSignal<Option<ActiveNa
 /// source recovers the live plate at once. `None` = nothing on air.
 fn spawn_refetch_nameplate(slug: String, nameplate: RwSignal<Option<ActiveNameplate>>) {
     leptos::task::spawn_local(async move {
-        if let Ok(active) = api::stream::get_active_nameplate(&slug).await {
+        if let Ok(active) = call(ReadShown, slug, ()).await {
             nameplate.set(active);
         }
     });

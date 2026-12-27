@@ -34,6 +34,7 @@ use gloo_timers::callback::Timeout;
 use leptos::prelude::*;
 use leptos::wasm_bindgen::JsValue;
 use leptos::web_sys::{HtmlVideoElement, VisibilityState};
+use presenter_api::stream::files::{Folder, ReadPlayback};
 use presenter_core::{ContentTransition, Frame, ImageFit, PlaybackItem, PlaybackItemKind};
 use wasm_bindgen_futures::JsFuture;
 
@@ -41,7 +42,7 @@ use super::playback_model::{
     clear, hold_ms, refetch_delay_ms, replay_of, settle, show, video_watchdog_ms, Change, Cursor,
     MediaLayer, Replay, FADE_REMOVE_BUFFER_MS,
 };
-use crate::api;
+use crate::api::call::call;
 
 /// A video that errors (or will not start) is skipped after this long — a
 /// pause instead of a tight loop when every item of a folder is broken.
@@ -331,7 +332,10 @@ fn PlaybackVideo(
 /// once the element is gone).
 fn fetch_playlist(player: Player, source_url: String) {
     leptos::task::spawn_local(async move {
-        match api::stream::get_playback_playlist(&source_url).await {
+        let folder = Folder {
+            url: source_url.clone(),
+        };
+        match call(ReadPlayback, (), folder).await {
             Ok(playlist) => apply_playlist(player, playlist.items),
             Err(err) => leptos::logging::log!("stream playback: playlist fetch failed: {err}"),
         }

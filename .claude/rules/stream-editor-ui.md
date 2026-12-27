@@ -31,7 +31,7 @@ The full text of this rule is in `.claude/rules-reference/stream-editor-ui.md`, 
 - 82: CI does NOT clippy `presenter-ui` — but it MUST fmt + compile
 - 88: `#[component]` fns are EXEMPT from the function-length gate
 - 93: Property panel (#714): ONE draft `RwSignal<StreamElementProps>` + field accessors
-- 106: Surface a 422/409 body inline with `crate::api::*_detail`
+- 106: Surface a 422/409 body inline: a refusal of `call` carries the server's words (`ApiError::Refused`)
 - 113: Element reorder needs the FULL element-id set (like scene reorder)
 - 120: Countdown `timer_id`: fixed 2-timer dropdown, conventional ids 1/2
 - 128: Output switcher — design ANY output, `ctx.output_slug` not `DEFAULT_OUTPUT_SLUG` (#785)
@@ -85,7 +85,7 @@ The full text of this rule is in `.claude/rules-reference/stream-editor-ui.md`, 
   - 485: „Premenovať" PATCHes `{name}` only. The slug NEVER changes, so Companion buttons (they store the slug, default `stream`) and OBS sources…
   - 488: The OBS URL is a read-only input that stays fully selected on every click: `focus` selects (first click / Tab), `mousedown` on the ALREADY…
   - 495: `slug_from_name` pulls the NFD tables of `unicode-normalization` into the WASM bundle: +50.8 KB (0.9 % of 5.6 MB, measured dev vs prod…
-  - 498: `components/stream_editor/mod.rs` is at ~728 production lines (800 = warning; #855 moved the output list / switch methods to…
+  - 498: `components/stream_editor/mod.rs` is at ~680 production lines (800 = warning; #855 moved the output list / switch methods to…
   - 501: Live check on SNV/PP: never press „Vytvoriť" with a fresh name.
   - 505: E2E `stream-editor-outputs.spec.ts`: create (preview, selected, `?output=`, URL, server name), duplicate refused inline, rename (prefilled…
   - 510: Delete an output (#855, `output_manage.rs`)
@@ -114,7 +114,7 @@ The full text of this rule is in `.claude/rules-reference/stream-editor-ui.md`, 
 - `slug_from_name` pulls the NFD tables of `unicode-normalization` into the WASM bundle: +50.8 KB
   (0.9 % of 5.6 MB, measured dev vs prod 2026-10-12). Accepted; a hand-written fold table would
   save that if the bundle size ever matters.
-- `components/stream_editor/mod.rs` is at ~728 production lines (800 = warning; #855 moved the
+- `components/stream_editor/mod.rs` is at ~680 production lines (800 = warning; #855 moved the
   output list / switch methods to `output_switch.rs`). Move something into a sibling module (the
   #742 split pattern) BEFORE it nears 800 again.
 - **Live check on SNV/PP: never press „Vytvoriť" with a fresh name.** The duplicate refusal

@@ -8,7 +8,6 @@ pub mod listen;
 pub mod ndi;
 pub mod network;
 pub mod settings;
-pub mod stream;
 pub mod study;
 
 use gloo_net::http::{Request, Response};
@@ -74,47 +73,13 @@ pub async fn put_json<B: serde::Serialize, T: DeserializeOwned>(
     response.json().await.map_err(ApiError::Deserialize)
 }
 
-pub async fn patch_json<B: serde::Serialize, T: DeserializeOwned>(
-    path: &str,
-    body: &B,
-) -> Result<T, ApiError> {
-    let response = Request::patch(&api_url(path))
-        .json(body)
-        .map_err(ApiError::Serialize)?
-        .send()
-        .await
-        .map_err(ApiError::Network)?;
-    if !response.ok() {
-        return Err(ApiError::Status(response.status(), response.status_text()));
-    }
-    response.json().await.map_err(ApiError::Deserialize)
-}
-
-/// Start a JSON `PATCH` NOW, as a `keepalive` fetch (#871 review: the
-/// nameplate saves).
+/// A request that outlives the page (`call::send`, #871). Chrome cancels a plain
+/// fetch when the page unloads, so a save made as the page is closed never
+/// reached the server; one with `keepalive` finishes. (Safari before 13 ignores it.)
 ///
-/// The helpers above start their fetch on the first poll of the returned
-/// future, and Chrome cancels a plain fetch when the page unloads, so a save
-/// made as the page is reloaded or closed never reached the server. This one
-/// is handed to the browser before the function returns, with `keepalive`
-/// set the way `stage::ndi_video::dispatch_delete` sends its DELETE, so it
-/// finishes after a reload or a closed tab too. Await its result with
-/// [`finish_json`]. (Safari before 13 ignores `keepalive`.)
-///
-/// A fetch with no answer after `timeout_ms` is aborted, so its result is a
-/// [`ApiError::Network`] instead of never coming. An `AbortController` and
-/// a timer, not `AbortSignal.timeout()`: Safari before 16 (iPad Air 2,
-/// iPad mini 4) lacks that, and the call would throw into the WASM.
-pub fn start_patch_keepalive<B: serde::Serialize>(
-    path: &str,
-    body: &B,
-    timeout_ms: u32,
-) -> Result<js_sys::Promise, ApiError> {
-    let json = serde_json::to_string(body).map_err(|e| ApiError::Serialize(e.into()))?;
-    start_keepalive("PATCH", &api_url(path), Some(&json), timeout_ms)
-}
-
-/// [`start_patch_keepalive`] for any request (`call::send`).
+/// With no answer after `timeout_ms` it is aborted, so its result comes always.
+/// An `AbortController` and a timer, not `AbortSignal.timeout()`: Safari before 16
+/// (iPad Air 2, iPad mini 4) lacks that, and the call would throw into the WASM.
 fn start_keepalive(
     method: &str,
     address: &str,
@@ -145,22 +110,6 @@ fn start_keepalive(
     Ok(fetch)
 }
 
-/// The JSON body of a fetch started by [`start_patch_keepalive`], or its
-/// error: the same errors as [`patch_json`] (a refused fetch is
-/// [`ApiError::Network`], a non-2xx [`ApiError::Status`]).
-pub async fn finish_json<T: DeserializeOwned>(
-    started: Result<js_sys::Promise, ApiError>,
-) -> Result<T, ApiError> {
-    let value = wasm_bindgen_futures::JsFuture::from(started?)
-        .await
-        .map_err(js_error)?;
-    let response = Response::from(value.dyn_into::<web_sys::Response>().map_err(js_error)?);
-    if !response.ok() {
-        return Err(ApiError::Status(response.status(), response.status_text()));
-    }
-    response.json().await.map_err(ApiError::Deserialize)
-}
-
 /// A JavaScript failure of a fetch we started ourselves (a refused fetch is
 /// a `TypeError: Failed to fetch`) as a network error.
 fn js_error(value: JsValue) -> ApiError {
@@ -185,19 +134,6 @@ pub async fn put_no_content<B: serde::Serialize>(path: &str, body: &B) -> Result
     Ok(())
 }
 
-pub async fn patch_no_content<B: serde::Serialize>(path: &str, body: &B) -> Result<(), ApiError> {
-    let response = Request::patch(&api_url(path))
-        .json(body)
-        .map_err(ApiError::Serialize)?
-        .send()
-        .await
-        .map_err(ApiError::Network)?;
-    if !response.ok() {
-        return Err(ApiError::Status(response.status(), response.status_text()));
-    }
-    Ok(())
-}
-
 pub async fn delete(path: &str) -> Result<(), ApiError> {
     let response = Request::delete(&api_url(path))
         .send()
@@ -207,17 +143,6 @@ pub async fn delete(path: &str) -> Result<(), ApiError> {
         return Err(ApiError::Status(response.status(), response.status_text()));
     }
     Ok(())
-}
-
-pub async fn delete_json<T: DeserializeOwned>(path: &str) -> Result<T, ApiError> {
-    let response = Request::delete(&api_url(path))
-        .send()
-        .await
-        .map_err(ApiError::Network)?;
-    if !response.ok() {
-        return Err(ApiError::Status(response.status(), response.status_text()));
-    }
-    response.json().await.map_err(ApiError::Deserialize)
 }
 
 pub async fn post_no_content<B: serde::Serialize>(path: &str, body: &B) -> Result<(), ApiError> {
@@ -233,36 +158,9 @@ pub async fn post_no_content<B: serde::Serialize>(path: &str, body: &B) -> Resul
     Ok(())
 }
 
-pub async fn post_form_data<T: DeserializeOwned>(
-    path: &str,
-    form_data: &web_sys::FormData,
-) -> Result<T, ApiError> {
-    let response = Request::post(&api_url(path))
-        .body(form_data.clone())
-        .map_err(ApiError::Serialize)?
-        .send()
-        .await
-        .map_err(ApiError::Network)?;
-    if !response.ok() {
-        return Err(ApiError::Status(response.status(), response.status_text()));
-    }
-    response.json().await.map_err(ApiError::Deserialize)
-}
-
-/// Build an [`ApiError::Status`] carrying the server's error-body `message`
-/// (falling back to the raw body, then the status text) for a non-2xx
-/// response. Used by the `*_detail` helpers so an inline error can show the
-/// real refusal reason (e.g. a props-validation 422 or a referenced-asset 409)
-/// rather than "Unprocessable Entity".
-async fn status_with_detail(response: Response) -> ApiError {
-    let parts = error_parts(response).await;
-    ApiError::Status(parts.code, parts.message.unwrap_or(parts.fallback))
-}
-
-/// Like [`status_with_detail`], but a body that IS the server's JSON error
-/// body becomes [`ApiError::Refused`]: the text is then the server's own
-/// (Slovak) message and may be shown as it is. Any other body (a proxy or
-/// gateway page, an empty one) stays an [`ApiError::Status`] whose text is
+/// A body that is the server's own JSON error becomes [`ApiError::Refused`]: its
+/// text is the server's (Slovak) message and may be shown as it is. Any other body
+/// (a page of a proxy, an empty one) stays an [`ApiError::Status`] whose text is
 /// not fit for the user.
 async fn status_with_refusal(response: Response) -> ApiError {
     let parts = error_parts(response).await;
@@ -346,54 +244,6 @@ pub async fn put_json_refusal<B: serde::Serialize, T: DeserializeOwned>(
         return Err(status_with_refusal(response).await);
     }
     response.json().await.map_err(ApiError::Deserialize)
-}
-
-/// `post_json`, but a non-2xx carries the server error-body message (see
-/// [`status_with_detail`]).
-pub async fn post_json_detail<B: serde::Serialize, T: DeserializeOwned>(
-    path: &str,
-    body: &B,
-) -> Result<T, ApiError> {
-    let response = Request::post(&api_url(path))
-        .json(body)
-        .map_err(ApiError::Serialize)?
-        .send()
-        .await
-        .map_err(ApiError::Network)?;
-    if !response.ok() {
-        return Err(status_with_detail(response).await);
-    }
-    response.json().await.map_err(ApiError::Deserialize)
-}
-
-/// `patch_json`, but a non-2xx carries the server error-body message.
-pub async fn patch_json_detail<B: serde::Serialize, T: DeserializeOwned>(
-    path: &str,
-    body: &B,
-) -> Result<T, ApiError> {
-    let response = Request::patch(&api_url(path))
-        .json(body)
-        .map_err(ApiError::Serialize)?
-        .send()
-        .await
-        .map_err(ApiError::Network)?;
-    if !response.ok() {
-        return Err(status_with_detail(response).await);
-    }
-    response.json().await.map_err(ApiError::Deserialize)
-}
-
-/// `delete`, but a non-2xx carries the server error-body message (the guarded
-/// asset-delete 409 names the referencing scenes).
-pub async fn delete_detail(path: &str) -> Result<(), ApiError> {
-    let response = Request::delete(&api_url(path))
-        .send()
-        .await
-        .map_err(ApiError::Network)?;
-    if !response.ok() {
-        return Err(status_with_detail(response).await);
-    }
-    Ok(())
 }
 
 /// Response from the /healthz endpoint.

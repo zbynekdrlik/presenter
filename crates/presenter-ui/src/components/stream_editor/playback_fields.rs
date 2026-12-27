@@ -2,32 +2,26 @@
 //! inline hint when it is not a folder link), seconds per photo, sound, fit,
 //! opacity — plus the mirror's status line and „Obnoviť".
 //!
-//! The status comes from `GET /stream/api/playback?url=<link>` for the link in
-//! the draft (a `Memo`, so typing in another field never refetches it). It is
+//! The status is that of the link in the draft (a `Memo`, so typing in another field never refetches it). It is
 //! polled while it can still change on its own (a sync queued or running, or a
 //! saved link the worker has not reached yet), backing off from every 2 s to
 //! every 15 s without ever giving up, and reloaded on every config revision
 //! (a Save starts the worker's sync). „Obnoviť" posts
-//! `/stream/api/playback/refresh` with the link — the server syncs it even
-//! before the element is saved. The content transition is the shared
+//! the link — the server syncs it even before the element is saved. The content transition is the shared
 //! `TransitionFields` (element_form.rs).
 
 use chrono::{DateTime, Local, Utc};
 use gloo_timers::callback::Timeout;
 use leptos::prelude::*;
+use presenter_api::stream::files::{AnyFolder, Folder, ReadPlayback, RefreshPlayback};
 use presenter_core::{
     parse_drive_folder_url, ImageFit, PlaybackPlaylist, StreamElementProps,
     STREAM_PLAYBACK_IMAGE_SECONDS_MAX, STREAM_PLAYBACK_IMAGE_SECONDS_MIN,
 };
-use serde::Serialize;
 
 use super::playback_status::{link_problem, poll_delay_ms, should_poll, status_line};
 use super::StreamEditorCtx;
-
-#[derive(Serialize)]
-struct RefreshReq {
-    url: String,
-}
+use crate::api::call::call;
 
 /// The form's status state, `Copy` for the async callbacks.
 #[derive(Clone, Copy)]
@@ -107,8 +101,10 @@ pub fn PlaybackFields(draft: RwSignal<StreamElementProps>, ctx: StreamEditorCtx)
         }
         refreshing.set(true);
         leptos::task::spawn_local(async move {
-            let body = RefreshReq { url: url.clone() };
-            let result = crate::api::post_no_content("/stream/api/playback/refresh", &body).await;
+            let folder = AnyFolder {
+                url: Some(url.clone()),
+            };
+            let result = call(RefreshPlayback, (), folder).await;
             let _ = refreshing.try_set(false);
             match result {
                 Ok(()) => load_status(status, url, 0),
@@ -242,7 +238,7 @@ fn load_status(status: StatusState, url: String, polls: u32) {
         return;
     };
     leptos::task::spawn_local(async move {
-        let result = crate::api::stream::get_playback_playlist(&url).await;
+        let result = call(ReadPlayback, (), Folder { url: url.clone() }).await;
         if status.request.try_get_value() != Some(request) {
             return;
         }

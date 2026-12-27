@@ -23,7 +23,7 @@ use crate::components::stream_editor::editor_tabs::{
     initial_tab, mirror_tab_to_url, EditorTab, EditorTabs, TabPanel,
 };
 use crate::components::stream_editor::output_manage::OutputManage;
-use crate::components::stream_editor::output_paths::{initial_output_slug, OutputSelect};
+use crate::components::stream_editor::output_select::{initial_output_slug, OutputSelect};
 use crate::components::stream_editor::{show_editor_toast, StreamEditorCtx, TOAST_HIDE_MS};
 use crate::components::toast::hide_after_last_message;
 use crate::components::version_label::VersionLabel;

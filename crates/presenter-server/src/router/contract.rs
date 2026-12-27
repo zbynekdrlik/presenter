@@ -37,6 +37,8 @@ pub(super) struct Call<E: Endpoint> {
 /// The file a page sent to `E`.
 pub(super) struct Upload<E: Endpoint<Ask = OneFile>> {
     pub(super) at: E::At,
+    /// As it was called where it came from.
+    pub(super) name: Option<String>,
     pub(super) bytes: Bytes,
 }
 
@@ -95,7 +97,7 @@ impl<A: Wire> From<A> for Reply<A> {
 
 impl<A: Wire> IntoResponse for Reply<A> {
     fn into_response(self) -> Response {
-        if self.status == StatusCode::NO_CONTENT {
+        if self.status == StatusCode::NO_CONTENT || is_nothing::<A>() {
             return self.status.into_response();
         }
         let mut response = (self.status, Json(self.answer)).into_response();
@@ -151,8 +153,13 @@ impl<E: Endpoint<Ask = OneFile>> Upload<E> {
         let mut form = Multipart::from_request(request, state).await?;
         while let Some(field) = form.next_field().await? {
             if field.name() == Some(OneFile::FIELD) {
+                let name = field
+                    .file_name()
+                    .map(str::trim)
+                    .filter(|name| !name.is_empty());
+                let name = name.map(str::to_string);
                 let bytes = field.bytes().await?;
-                return Ok(Self { at, bytes });
+                return Ok(Self { at, name, bytes });
             }
         }
         Err(AppError::bad_request_message("missing file field"))

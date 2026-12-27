@@ -1,24 +1,12 @@
-//! Stream-graphics font HTTP surface (#778, epic #718) — multipart upload
-//! deduped by sha256, `read-fonts` metadata extraction, content-addressed
-//! serving with immutable cache headers, guarded delete (409 while the last
-//! face of a family is referenced), and a generated `@font-face` stylesheet.
+//! Fonts for the texts (#778): kept once per content under their sha256, served
+//! under their id for ever, deleted only when no text is written in their family.
+//! `/stream/fonts.css` names them all for the pages.
 //!
-//! The on-disk byte layer is [`crate::state::stream_fonts::FontStore`]; the
-//! `stream_fonts` metadata row is the repository. Mirrors `router/stream_assets.rs`
-//! conventions (body limit, 413, nosniff, immutable cache).
-//!
-//! Routes (mounted via one `.merge(routes())` in `router.rs::build_router`):
-//! - `POST   /stream/fonts`      multipart upload (field `file`) → `StreamFont`
-//! - `GET    /stream/api/fonts`  list metadata (browser-loadable faces only)
-//! - `GET    /stream/fonts/{id}` serve font bytes (immutable cache)
-//! - `DELETE /stream/fonts/{id}` delete row + file (409 while referenced)
-//! - `GET    /stream/fonts.css`  generated `@font-face` rules (no-cache + ETag)
-//!
-//! #778 reopen: a font a browser's OpenType sanitiser would refuse is rejected
-//! at upload (422), and an already-stored one is left out of the list and the
-//! stylesheet ([`AppState::loadable_stream_fonts`]) — never deleted.
+//! A font no browser would load is refused; one stored earlier is left out of the
+//! list and the stylesheet ([`AppState::loadable_stream_fonts`]), never deleted.
 
-use super::AppError;
+use super::super::contract::{Call, Serve, Upload};
+use super::super::AppError;
 use crate::state::stream_assets::sha256_hex;
 use crate::state::stream_fonts::{
     check_browser_loadable, detect_font, parse_font_metadata, DetectedFont, FontMeta,
@@ -27,12 +15,13 @@ use crate::state::stream_fonts::{
 use crate::state::AppState;
 use axum::{
     body::Body,
-    extract::{DefaultBodyLimit, Multipart, Path, State},
+    extract::{DefaultBodyLimit, Path, State},
     http::{header, HeaderMap, HeaderValue, StatusCode},
     response::{IntoResponse, Response},
-    routing::{get, post},
-    Json, Router,
+    routing::get,
+    Router,
 };
+use presenter_api::stream::files::{AddFont, DeleteFont, ListFonts};
 use presenter_core::stream::StreamFont;
 use presenter_persistence::NewStreamFont;
 use tracing::instrument;
@@ -42,16 +31,14 @@ use tracing::instrument;
 /// reaches the handler and gets the precise `413` there.
 const UPLOAD_BODY_LIMIT_BYTES: usize = MAX_FONT_BYTES + 2 * 1024 * 1024;
 
-/// The reserved `/stream/fonts*` routes, merged into `build_router`.
-pub(crate) fn routes() -> Router<AppState> {
+pub(super) fn routes() -> Router<AppState> {
     Router::new()
-        .route(
-            "/stream/fonts",
-            post(upload_font).layer(DefaultBodyLimit::max(UPLOAD_BODY_LIMIT_BYTES)),
-        )
+        .serve(AddFont, add)
+        .layer(DefaultBodyLimit::max(UPLOAD_BODY_LIMIT_BYTES))
+        .serve(ListFonts, list)
+        .serve(DeleteFont, delete)
+        .route("/stream/fonts/{id}", get(serve_font))
         .route("/stream/fonts.css", get(fonts_css))
-        .route("/stream/fonts/{id}", get(serve_font).delete(delete_font))
-        .route("/stream/api/fonts", get(list_fonts))
 }
 
 /// Characters that would break out of the double-quoted CSS `font-family` value
@@ -65,34 +52,14 @@ fn family_name_is_safe(family: &str) -> bool {
             .any(|c| matches!(c, '"' | '\\' | ';' | '{' | '}' | '<' | '>') || c.is_control())
 }
 
-/// `POST /stream/fonts` — multipart web-font upload (field `file`). Validates by
-/// MAGIC BYTES (ttf/otf only; `.ttc`/`woff`/`woff2`/garbage → 422), caps at
-/// [`MAX_FONT_BYTES`] (413), refuses a font browsers would not load (422,
-/// [`check_browser_loadable`]), parses family/weight/italic, writes the bytes
-/// content-addressed (dedup), records/reuses the metadata row, returns the
-/// `StreamFont`.
+/// Checked by [`validate_font_bytes`]; the type the browser declared is not read.
 #[instrument(skip_all)]
-async fn upload_font(
+async fn add(
     State(state): State<AppState>,
-    mut multipart: Multipart,
-) -> Result<Json<StreamFont>, AppError> {
-    let mut uploaded: Option<(Option<String>, bytes::Bytes)> = None;
-    while let Some(field) = multipart
-        .next_field()
-        .await
-        .map_err(|e| AppError::bad_request(e))?
-    {
-        if field.name() == Some("file") {
-            let filename = field.file_name().map(str::to_string);
-            let data = field.bytes().await.map_err(|e| AppError::bad_request(e))?;
-            uploaded = Some((filename, data));
-            break;
-        }
-    }
-
-    let (filename, data) =
-        uploaded.ok_or_else(|| AppError::bad_request_message("missing file field"))?;
-
+    Upload {
+        name, bytes: data, ..
+    }: Upload<AddFont>,
+) -> Result<StreamFont, AppError> {
     if data.len() > MAX_FONT_BYTES {
         return Err(AppError::new(
             StatusCode::PAYLOAD_TOO_LARGE,
@@ -104,7 +71,7 @@ async fn upload_font(
         ));
     }
 
-    let (detected, meta) = validate_font_bytes(&data, filename.as_deref().unwrap_or_default())?;
+    let (detected, meta) = validate_font_bytes(&data, name.as_deref().unwrap_or_default())?;
     let sha256 = sha256_hex(&data);
 
     // Write the bytes FIRST (idempotent on identical content), then the row.
@@ -114,9 +81,7 @@ async fn upload_font(
         .await
         .map_err(|e| AppError::internal(format!("failed to store font bytes: {e}")))?;
 
-    let original_filename = filename
-        .filter(|f| !f.trim().is_empty())
-        .unwrap_or_else(|| format!("upload.{}", detected.ext));
+    let original_filename = name.unwrap_or_else(|| format!("upload.{}", detected.ext));
 
     let font = state
         .repository()
@@ -131,9 +96,7 @@ async fn upload_font(
         })
         .await?;
 
-    Ok(Json(
-        rederive_uploaded_family(&state, font, meta.style_name).await,
-    ))
+    Ok(rederive_uploaded_family(&state, font, meta.style_name).await)
 }
 
 /// #830: re-derive the uploaded face's family, since a new Black face moves a
@@ -208,11 +171,13 @@ fn validate_font_bytes(data: &[u8], filename: &str) -> Result<(DetectedFont, Fon
     Ok((detected, meta))
 }
 
-/// `GET /stream/api/fonts` — metadata of every browser-loadable face, newest
-/// first (a refused or file-less face is left out — #778).
+/// Newest first; one that no browser would load, or that lost its file, is left out.
 #[instrument(skip_all)]
-async fn list_fonts(State(state): State<AppState>) -> Result<Json<Vec<StreamFont>>, AppError> {
-    Ok(Json(state.loadable_stream_fonts().await?))
+async fn list(
+    State(state): State<AppState>,
+    _: Call<ListFonts>,
+) -> Result<Vec<StreamFont>, AppError> {
+    Ok(state.loadable_stream_fonts().await?)
 }
 
 /// `GET /stream/fonts/{id}` — serve the stored font bytes with a
@@ -248,15 +213,14 @@ async fn serve_font(
     Ok(response)
 }
 
-/// `DELETE /stream/fonts/{id}` — delete the row (repository guard ⇒ 409 with the
-/// referencing scene names while it is the last face of an in-use family) then
-/// the file, then re-derive the family (#830: deleting its Black face moves a
-/// style-derived Heavy back to 900). 404 for a missing row.
+/// The row first (refused with the names of the scenes while it is the last face
+/// of a family in use), then its file; then the family's weights are derived
+/// again (#830: without its Black face a Heavy moves back to 900).
 #[instrument(skip_all)]
-async fn delete_font(
+async fn delete(
     State(state): State<AppState>,
-    Path(id): Path<i64>,
-) -> Result<StatusCode, AppError> {
+    Call { at: id, .. }: Call<DeleteFont>,
+) -> Result<(), AppError> {
     let font = state.repository().get_stream_font(id).await?;
     state.repository().delete_stream_font(id).await?;
 
@@ -269,7 +233,7 @@ async fn delete_font(
         );
     }
     rederive_family_logged(&state, &font.family, "delete").await;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(())
 }
 
 /// `GET /stream/fonts.css` — the generated `@font-face` rules for every

@@ -1,53 +1,12 @@
-//! Output SWITCHER + slug-aware output-scoped REST path builders (#785).
-//!
-//! Before #785 the editor was hard-wired to the single `stream` output
-//! (`DEFAULT_OUTPUT_SLUG`); the timer overlay becoming its own stream output
-//! (`timer`) means the editor must be able to DESIGN any output. So the
-//! output-scoped path builders now take the CURRENTLY-SELECTED slug
-//! (`StreamEditorCtx.output_slug`) instead of the constant, and a `<select>` in
-//! the editor header lets the operator switch between outputs (list from
-//! `GET /stream/api/outputs`). The selected slug is persisted in `localStorage`
-//! and mirrored to the `?output=` URL param so a reload / bookmark reopens the
-//! same output. The raw-`localStorage` helpers here are shared with the editor
-//! tab memory (`editor_tabs.rs`, #829).
-//!
-//! These live in a sibling module (not `mod.rs`) purely to keep `mod.rs` under
-//! the file-size gate. The id-scoped path builders (`/stream/api/scenes/{id}`,
-//! `/stream/api/elements/{id}`, …) stay in `mod.rs`: they are not output-scoped.
-//! The plate paths live with the shared plate store (`components/nameplates`,
-//! #871).
+//! Which output the editor edits (#785): the choice in the header, and how it is
+//! remembered. It is in `localStorage` and in the address (`?output=`), so a
+//! reload or a bookmark opens the same output. The raw `localStorage` helpers
+//! also serve the editor's tabs (`editor_tabs.rs`, #829).
 
 use leptos::prelude::*;
 use presenter_core::StreamOutputSummary;
 
 use super::{StreamEditorCtx, DEFAULT_OUTPUT_SLUG};
-
-// ---- Output-scoped REST paths (slug from the ctx) --------------------------
-
-pub(super) fn def_path(slug: &str) -> String {
-    format!("/stream/api/outputs/{slug}/def")
-}
-
-/// The output resource itself (PATCH target for rename / transitions, #752).
-pub(super) fn output_path(slug: &str) -> String {
-    format!("/stream/api/outputs/{slug}")
-}
-
-pub(super) fn scenes_path(slug: &str) -> String {
-    format!("/stream/api/outputs/{slug}/scenes")
-}
-
-pub(super) fn scenes_order_path(slug: &str) -> String {
-    format!("/stream/api/outputs/{slug}/scenes/order")
-}
-
-pub(super) fn active_scene_path(slug: &str) -> String {
-    format!("/stream/api/outputs/{slug}/active-scene")
-}
-
-pub(super) fn overlay_path(slug: &str, id: i64) -> String {
-    format!("/stream/api/outputs/{slug}/overlays/{id}")
-}
 
 // ---- Selected-output persistence (localStorage + ?output=) -----------------
 

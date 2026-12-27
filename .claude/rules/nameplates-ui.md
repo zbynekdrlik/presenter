@@ -14,9 +14,9 @@ paths:
 
 ## Where things live
 - `components/nameplates/mod.rs` — `NameplateStore` (`Copy`): one output's plate list, the
-  plate on air, the live song, and EVERY plate REST call (list / add / PATCH / DELETE /
-  reorder / show / hide) plus the request DTOs and paths. Never a second copy elsewhere:
-  the editor's `output_paths.rs` no longer has plate paths.
+  plate on air, the live song, and EVERY plate request (list / add / PATCH / DELETE /
+  reorder / show / hide), those of `presenter_api::stream::nameplates`. Never a second
+  copy elsewhere.
 - `components/nameplates/plate_list.rs` — the shared views: `NameplateSongRow`,
   `NameplateRows` (keyed `<For>` by plate id, owns the drag state), `NameplateAddForm`.
   `RowOptions` carries the per-page extras as `fn` pointers (`preview`, `after_hide`) +
@@ -36,11 +36,10 @@ paths:
   `PlateSave` each row reads (`unsaved`, `settled`). `row_save.rs` — the row's side:
   `PlateText` (one field's draft, its base from the pure `base_text`), `Why`, `RowSave`
   (commit, `nothing_to_commit`, Zobraziť, blur, leave).
-- `api/mod.rs::start_patch_keepalive` + `finish_json` — the plate PATCH as a `keepalive`
-  fetch started before the call returns (the `ndi_video::dispatch_delete` pattern), aborted
-  after `timeout_ms` (an `AbortController` + a timer: `AbortSignal.timeout()` is missing on
-  Safari < 16, an iPad Air 2, and its call would throw into the WASM); only the plate saves
-  use it.
+- `api/call.rs::send` — the plate PATCH as a `keepalive` fetch started before the call
+  returns (the `ndi_video::dispatch_delete` pattern), aborted after 15 s (an
+  `AbortController` + a timer: `AbortSignal.timeout()` is missing on Safari < 16, an iPad
+  Air 2, and its call would throw into the WASM).
 - `components/nameplates/numbering.rs` — pure Stream Deck numbering (#870: button 1 = song,
   person at list index i = button i + 2, grid 4 × 3 = 12 buttons). Host-tested.
 - `components/nameplates/operator_view.rs` — the operator's Menovky view
@@ -221,7 +220,7 @@ paths:
   `DELETED_UNSAVED` and `store.drop_saves` forgets the plate (a later 404 stays silent).
   Per row two window listeners: `visibilitychange` → hidden and `pagehide` commit urgently.
 - **Every plate PATCH is a `keepalive` fetch STARTED before the call returns, with a 15 s
-  abort** (`saving.rs::send_patch` → `api::start_patch_keepalive`, `SAVE_TIMEOUT_MS`). Chrome
+  abort** (`saving.rs::send_patch` → `api::call::send`). Chrome
   cancels a plain fetch when the page unloads (probe: a plain fetch queued from `pagehide`
   never reached the server, every keepalive one did). The abort guarantees a save that never
   answers turns into a failure (the plate is never held forever); an aborted fetch logs
@@ -406,7 +405,7 @@ paths:
   (`savedWhileAnotherIsOut(page, id)` in both specs = `waitForEvent` on the page's
   `saved; a save of the plate is still on its way`, set up before the release). `held[n]
   .answered` / `waitForResponse` only mean the network delivered it; the page handles it two
-  awaits later (`api::finish_json`), so on a CPU-starved runner the next released answer
+  awaits later (`call::send`), so on a CPU-starved runner the next released answer
   could be handled first, down the documented not-repaired path (a timeout). Used by every
   test that releases two held saves of one plate in a row (newer first or in order).
 - **A test that acts on a FAILED row acts from a MutationObserver** (`onUnsavedMark(page,

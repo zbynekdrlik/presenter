@@ -11,15 +11,17 @@
 //! overlay scene when the output has none.
 
 use leptos::prelude::*;
+use presenter_api::stream::outputs::{Overlay, ShowOverlay};
+use presenter_api::stream::scenes::{AddElement, AddScene, NewScene};
 use presenter_core::{
-    ActiveNameplate, NameplateSource, SceneKind, StreamElementDef, StreamElementProps,
-    StreamOutputDef, StreamSceneDef, StreamShowState,
+    ActiveNameplate, NameplateSource, SceneKind, StreamElementProps, StreamOutputDef,
+    StreamSceneDef,
 };
 
 use super::editor_tabs::EditorTab;
-use super::output_paths::{overlay_path, scenes_path};
 use super::props_access::default_element_props;
 use super::StreamEditorCtx;
+use crate::api::call::call;
 use crate::components::nameplates::plate_list::{
     NameplateAddForm, NameplateRows, NameplateSongRow, RowOptions,
 };
@@ -30,38 +32,33 @@ impl StreamEditorCtx {
     pub fn create_nameplate_layer(self) {
         leptos::task::spawn_local(async move {
             let slug = self.output_slug.get_untracked();
-            let scene_req = super::CreateSceneReq {
+            let scene = NewScene {
                 name: "Menovky".to_string(),
                 kind: SceneKind::Overlay,
                 // #1022: it goes on air at once, so into the preset on air.
                 preset_id: None,
             };
-            let scene =
-                match crate::api::post_json::<_, StreamSceneDef>(&scenes_path(&slug), &scene_req)
-                    .await
-                {
-                    Ok(scene) => scene,
-                    Err(e) => {
-                        self.show_toast(&format!("Vytvorenie vrstvy zlyhalo: {e}"), "error");
-                        return;
-                    }
-                };
+            let scene = match call(AddScene, slug.clone(), scene).await {
+                Ok(scene) => scene,
+                Err(e) => {
+                    self.show_toast(&format!("Vytvorenie vrstvy zlyhalo: {e}"), "error");
+                    return;
+                }
+            };
             let props = default_element_props("lower_third");
-            if let Err(e) = crate::api::post_json::<StreamElementProps, StreamElementDef>(
-                &super::elements_path(scene.id),
-                &props,
-            )
-            .await
-            {
+            if let Err(e) = call(AddElement, scene.id, props).await {
                 self.show_toast(&format!("Pridanie prvku zlyhalo: {e}"), "error");
                 return;
             }
-            let overlay_req = super::SetOverlayReq { active: true };
-            let _ = crate::api::put_json::<_, StreamShowState>(
-                &overlay_path(&slug, scene.id),
-                &overlay_req,
-            )
-            .await;
+            let shown = call(ShowOverlay, (slug, scene.id), Overlay { active: true }).await;
+            if let Err(e) = shown {
+                self.refresh();
+                self.show_toast(
+                    &format!("Vrstva je vytvorená, ale nie je zapnutá: {e}"),
+                    "error",
+                );
+                return;
+            }
             self.refresh();
             self.show_toast("Menovková vrstva vytvorená.", "success");
         });
@@ -234,6 +231,7 @@ pub fn NameplatePanel(ctx: StreamEditorCtx) -> impl IntoView {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use presenter_core::StreamElementDef;
 
     fn scene(id: i64, kind: SceneKind, kinds: &[&str]) -> StreamSceneDef {
         StreamSceneDef {

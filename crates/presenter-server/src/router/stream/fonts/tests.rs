@@ -1,5 +1,5 @@
 //! Router + filesystem integration tests for the stream-font pipeline (#778),
-//! mirroring `router/stream_assets/tests.rs`. Each test builds an
+//! like those of the pictures (`assets/tests.rs`). Each test builds an
 //! `AppState::in_memory()` pointed at its own `TempDir` (the font store is a
 //! `fonts/` subdir of that), so the on-disk store is isolated even though the
 //! shared-cache in-memory DB is not — assertions target the specific ids/bytes a
@@ -21,7 +21,7 @@ const BOUNDARY: &str = "TESTBOUNDARY778";
 /// The committed OFL fixture font (family "Gruppo"), shared with the Rust
 /// metadata test and the Playwright E2E — one licence-clean font for all layers.
 const FIXTURE_TTF: &[u8] =
-    include_bytes!("../../../../../tests/e2e/fixtures/fonts/Gruppo-Regular.ttf");
+    include_bytes!("../../../../../../tests/e2e/fixtures/fonts/Gruppo-Regular.ttf");
 
 async fn test_state() -> (AppState, tempfile::TempDir) {
     let dir = tempfile::tempdir().expect("tempdir");

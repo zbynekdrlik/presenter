@@ -17,17 +17,12 @@ mod listen;
 mod listen_guest;
 mod listen_ws;
 pub mod network_mode;
+mod ranges;
 mod request_log;
 mod rig_status;
 mod stage;
 mod stage_shell;
 mod stream;
-mod stream_assets;
-mod stream_fonts;
-mod stream_nameplates;
-mod stream_page;
-mod stream_playback;
-mod stream_presets;
 mod study_pwa;
 pub mod study_site;
 mod sync;
@@ -88,10 +83,6 @@ pub fn build_router(state: AppState) -> Router {
         )
         .route("/overlays/timer", get(ui_routes::timer_overlay_redirect))
         .route("/stage", get(stage_shell::stage_shell))
-        // Stream-graphics OBS output page (#709). `/stream/api/*` (#707) and
-        // `/stream/assets/*` (#708) are deeper static prefixes and take
-        // precedence over this `{slug}` param; `api`/`assets` are reserved slugs.
-        .route("/stream/{slug}", get(stream_page::stream_page))
         .route("/api/status", get(rig_status::rig_status))
         .route(
             "/integrations/resolume/hosts",
@@ -255,28 +246,7 @@ pub fn build_router(state: AppState) -> Router {
         .merge(interpreter_tips::router())
         // #852 C1a: listening microphones + the VBAN receiver status.
         .merge(listen::router())
-        // Stream-graphics REST API (/stream/api/*) — epic #718 PR-3 (#707).
-        .merge(stream::router())
-        // #1022: composition presets (/stream/api/presets*).
-        .merge(stream_presets::router())
-        // #779: lower-third nameplate list + show-state (/stream/api/*). Static
-        // prefixes, collision-free with `/stream/{slug}` (reserved `api` slug).
-        .merge(stream_nameplates::router())
-        // #708: stream-graphics asset upload/serve/delete/list. Static
-        // `/stream/assets` + `/stream/api/assets` prefixes; matchit gives them
-        // priority over #706+'s `/stream/{slug}` catch, and both are reserved
-        // slugs — collision-free regardless of merge order.
-        .merge(stream_assets::routes())
-        // #778: stream-graphics web-font upload/serve/delete/list + generated
-        // /stream/fonts.css. Static `/stream/fonts*` prefixes; matchit gives
-        // them priority over `/stream/{slug}`, and "fonts" is a reserved slug —
-        // collision-free regardless of merge order.
-        .merge(stream_fonts::routes())
-        // #843: playback element — Drive mirror playlist / refresh / cached
-        // files. Static `/stream/api/playback*` + `/stream/playback/*`
-        // prefixes; "playback" is a reserved slug, so `/stream/{slug}` never
-        // collides.
-        .merge(stream_playback::routes());
+        .merge(stream::routes());
     served(router, state)
 }
 
@@ -606,10 +576,6 @@ mod ai_status_tests;
 mod ai_tests;
 #[cfg(test)]
 mod app_error_from_anyhow_tests;
-#[cfg(test)]
-mod stream_presets_tests;
-#[cfg(test)]
-mod stream_tests;
 #[cfg(test)]
 mod sync_tests;
 #[cfg(test)]

@@ -10,6 +10,7 @@ pub mod bible;
 mod endpoint;
 pub mod library;
 pub mod stage;
+pub mod stream;
 pub mod study;
 pub mod timers;
 

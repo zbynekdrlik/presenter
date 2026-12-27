@@ -2,7 +2,7 @@
 //! accepts `{ndiName}` with no `label`, tolerates (and ignores) a legacy body that
 //! still carries one, and never returns a `label`. Full-router tests through
 //! `build_router(AppState::in_memory())` + `tower::oneshot`, same harness as
-//! `stream_tests.rs`.
+//! `stream/tests.rs`.
 
 use crate::router::build_router;
 use crate::state::AppState;

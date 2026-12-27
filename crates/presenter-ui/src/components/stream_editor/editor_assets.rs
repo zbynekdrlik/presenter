@@ -1,17 +1,14 @@
-//! In-editor image-asset upload + picker for image elements (#715). Opened from
-//! the image property form; uploads a PNG/JPEG/WebP via multipart to
-//! `POST /stream/assets` (#708 contract, field `file`), lists
-//! `GET /stream/api/assets` with served-image thumbnails, sets the draft's
-//! `asset_id` on pick, and deletes via `DELETE /stream/assets/{id}` — surfacing
-//! the guarded 409 (`ConflictDetail`, which names the referencing scenes)
-//! inline. The asset REST surface is a PARALLEL lane (#708, not on this tree);
-//! this builds against its documented shapes and reconciles at integration.
+//! The pictures for an image element (#715): upload one, choose one for the
+//! draft, delete one. A picture that scenes still draw is not deleted; the
+//! refusal names those scenes and stands in the panel.
 
 use leptos::prelude::*;
+use presenter_api::stream::files::{AddAsset, DeleteAsset, ListAssets};
 use presenter_core::{StreamAsset, StreamElementProps};
 use wasm_bindgen::JsCast;
 
 use super::StreamEditorCtx;
+use crate::api::call::{call, upload};
 
 /// The "Vybrať obrázok" button next to the image asset_id field + the picker
 /// overlay it opens.
@@ -27,7 +24,7 @@ pub fn AssetPickerButton(
     // Re-fetch the asset list (Copy signals → this closure is Copy, reusable).
     let load = move || {
         leptos::task::spawn_local(async move {
-            match crate::api::get_json::<Vec<StreamAsset>>("/stream/api/assets").await {
+            match call(ListAssets, (), ()).await {
                 Ok(list) => assets.set(list),
                 Err(e) => asset_error.set(format!("Načítanie assetov zlyhalo: {e}")),
             }
@@ -53,20 +50,11 @@ pub fn AssetPickerButton(
         let Some(files) = file_input.files() else {
             return;
         };
-        if files.length() == 0 {
-            return;
-        }
         let Some(file) = files.get(0) else {
             return;
         };
-        let Ok(form_data) = web_sys::FormData::new() else {
-            return;
-        };
-        if form_data.append_with_blob("file", &file).is_err() {
-            return;
-        }
         leptos::task::spawn_local(async move {
-            match crate::api::post_form_data::<StreamAsset>("/stream/assets", &form_data).await {
+            match upload(AddAsset, (), &file).await {
                 Ok(_) => {
                     asset_error.set(String::new());
                     load();
@@ -135,7 +123,7 @@ pub fn AssetPickerButton(
                             let name_download = name.clone();
                             let del = move |_| {
                                 leptos::task::spawn_local(async move {
-                                    match crate::api::delete_detail(&format!("/stream/assets/{id}")).await {
+                                    match call(DeleteAsset, id, ()).await {
                                         Ok(()) => {
                                             asset_error.set(String::new());
                                             load();

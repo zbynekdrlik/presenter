@@ -7,7 +7,8 @@ paths:
   - "tests/e2e/stream-playback.spec.ts"
   - "crates/presenter-persistence/src/repository/stream*.rs"
   - "crates/presenter-server/src/**/stream*.rs"
-  - "crates/presenter-server/src/**/stream_*/**"
+  - "crates/presenter-server/src/router/stream/**"
+  - "crates/presenter-api/src/stream/**"
   - "crates/presenter-ui/src/**/stream*.rs"
   - "crates/presenter-ui/src/components/stream/**"
   - "crates/presenter-migration/src/*stream*.rs"
@@ -121,7 +122,7 @@ The full text of this rule is in `.claude/rules-reference/stream-graphics.md`, w
   - 538: Worker (`state/stream_playback.rs`)
   - 554: **`syncing`** = the folder is in `PlaybackSync.pending`: a refresh marks its folders at once (so the API shows it before the worker wakes)…
   - 562: **Clippy trap seen here**: a `loop { match x.try_recv() { … => {}, … => break } }` fails `clippy::while_let_loop` under `-D warnings`…
-  - 564: Routes (`router/stream_playback.rs`)
+  - 564: Routes (`router/stream/playback.rs`)
   - 574: Output (`components/stream/element_playback.rs` + pure `playback_model.rs`)
   - 597: Hidden page = the loop holds; a removed video drops its media (#868).
   - 615: E2E (`stream-playback.spec.ts`)
@@ -138,11 +139,11 @@ The full text of this rule is in `.claude/rules-reference/stream-graphics.md`, w
 
 - **Clippy trap seen here**: a `loop { match x.try_recv() { … => {}, … => break } }` fails
   `clippy::while_let_loop` under `-D warnings` — write `while let … = x.try_recv() {}`.
-- **Routes (`router/stream_playback.rs`)**: `GET /stream/api/playback?url=` (422 for a non-folder
+- **Routes (`router/stream/playback.rs`)**: `GET /stream/api/playback?url=` (422 for a non-folder
   link), `POST /stream/api/playback/refresh {url?}` → 202 (the url's folder joins the next pass
-  even unsaved; `Option<Json<_>>`, so a bare POST without Content-Type works too), `GET /stream/playback/{folder_id}/{file_id}` — both segments must be Drive ids
+  even unsaved; a bare POST without Content-Type works too), `GET /stream/playback/{folder_id}/{file_id}` — both segments must be Drive ids
   AND the file must be in the manifest's items or retirees (which supply ext + `Content-Type`). A small
-  single-range handler (`parse_range`: `a-b`, `a-`, `-n`; multi-range / other unit / reversed →
+  single-range handler (`router/ranges.rs`, `parse_range`: `a-b`, `a-`, `-n`; multi-range / other unit / reversed →
   200 whole; past the end → 416 `bytes */len`), body streamed by `async_stream::try_stream!` in a
   fn whose return type `impl Stream<Item = io::Result<Bytes>>` pins the macro's `e.into()` error
   type. The playlist URL carries `?v=<12-hex of size|date>`, so `max-age=3600` never serves a

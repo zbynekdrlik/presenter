@@ -1,32 +1,22 @@
-//! Stream-graphics asset HTTP surface (#708, epic #718 §5) — multipart upload
-//! deduped by sha256, content-addressed serving with immutable cache headers,
-//! and guarded delete (409 while an `image` element references the asset).
-//!
-//! The on-disk byte layer is [`crate::state::stream_assets::AssetStore`]; the
-//! `stream_assets` metadata row is the #705 repository. This module wires the
-//! two together behind the reserved `/stream/assets*` routes.
-//!
-//! Routes (mounted via one `.merge(routes())` in `router.rs::build_router`):
-//! - `POST   /stream/assets`      multipart upload → `StreamAsset` JSON
-//! - `GET    /stream/assets/{id}` serve bytes (immutable cache)
-//! - `DELETE /stream/assets/{id}` delete row + file (409 while referenced)
-//! - `GET    /stream/assets/{id}/download` the same bytes as an attachment
-//!   under the original filename (#1071)
-//! - `GET    /stream/api/assets`  list metadata
+//! Pictures an element can draw (#708): kept once per content under their
+//! sha256, served under their id for ever, deleted only when nothing draws them.
+//! The files are `state::stream_assets::AssetStore`, their list is the database.
 
-use super::AppError;
+use super::super::contract::{Call, Serve, Upload};
+use super::super::AppError;
 use crate::state::stream_assets::{
     detect_image, ext_for_mime, image_dims, sha256_hex, MAX_UPLOAD_BYTES,
 };
 use crate::state::AppState;
 use axum::{
     body::Body,
-    extract::{DefaultBodyLimit, Multipart, Path, State},
+    extract::{DefaultBodyLimit, Path, State},
     http::{header, HeaderValue, StatusCode},
     response::{IntoResponse, Response},
-    routing::{get, post},
-    Json, Router,
+    routing::get,
+    Router,
 };
+use presenter_api::stream::files::{AddAsset, DeleteAsset, ListAssets};
 use presenter_core::stream::StreamAsset;
 use presenter_persistence::NewStreamAsset;
 use tracing::instrument;
@@ -37,44 +27,24 @@ use tracing::instrument;
 /// while a wildly oversized body is still cut off by axum first.
 const UPLOAD_BODY_LIMIT_BYTES: usize = MAX_UPLOAD_BYTES + 4 * 1024 * 1024;
 
-/// The reserved `/stream/assets*` routes, merged into `build_router`.
-pub(crate) fn routes() -> Router<AppState> {
+pub(super) fn routes() -> Router<AppState> {
     Router::new()
-        .route(
-            "/stream/assets",
-            post(upload_asset).layer(DefaultBodyLimit::max(UPLOAD_BODY_LIMIT_BYTES)),
-        )
-        .route("/stream/assets/{id}", get(serve_asset).delete(delete_asset))
+        .serve(AddAsset, add)
+        .layer(DefaultBodyLimit::max(UPLOAD_BODY_LIMIT_BYTES))
+        .serve(ListAssets, list)
+        .serve(DeleteAsset, delete)
+        .route("/stream/assets/{id}", get(serve_asset))
         .route("/stream/assets/{id}/download", get(download_asset))
-        .route("/stream/api/assets", get(list_assets))
 }
 
-/// `POST /stream/assets` — multipart image upload. Validates by MAGIC BYTES
-/// (never the declared content-type), caps at 20 MiB (`413`), hashes, writes the
-/// bytes content-addressed to disk (dedup), records/reuses the metadata row, and
-/// returns the `StreamAsset`.
+/// What the file is, its first bytes say; the type the browser declared is not read.
 #[instrument(skip_all)]
-async fn upload_asset(
+async fn add(
     State(state): State<AppState>,
-    mut multipart: Multipart,
-) -> Result<Json<StreamAsset>, AppError> {
-    let mut uploaded: Option<(Option<String>, bytes::Bytes)> = None;
-    while let Some(field) = multipart
-        .next_field()
-        .await
-        .map_err(|e| AppError::bad_request(e))?
-    {
-        if field.name() == Some("file") {
-            let filename = field.file_name().map(str::to_string);
-            let data = field.bytes().await.map_err(|e| AppError::bad_request(e))?;
-            uploaded = Some((filename, data));
-            break;
-        }
-    }
-
-    let (filename, data) =
-        uploaded.ok_or_else(|| AppError::bad_request_message("missing file field"))?;
-
+    Upload {
+        name, bytes: data, ..
+    }: Upload<AddAsset>,
+) -> Result<StreamAsset, AppError> {
     if data.len() > MAX_UPLOAD_BYTES {
         return Err(AppError::new(
             StatusCode::PAYLOAD_TOO_LARGE,
@@ -105,9 +75,7 @@ async fn upload_asset(
         .await
         .map_err(|e| AppError::internal(format!("failed to store asset bytes: {e}")))?;
 
-    let original_filename = filename
-        .filter(|f| !f.trim().is_empty())
-        .unwrap_or_else(|| format!("upload.{}", detected.ext));
+    let original_filename = name.unwrap_or_else(|| format!("upload.{}", detected.ext));
 
     let asset = state
         .repository()
@@ -121,7 +89,7 @@ async fn upload_asset(
         })
         .await?;
 
-    Ok(Json(asset))
+    Ok(asset)
 }
 
 /// `GET /stream/assets/{id}` — serve the stored image bytes with a
@@ -251,19 +219,14 @@ fn has_image_extension(name: &str, ext: &str) -> bool {
     have == ext || (ext == "jpg" && have == "jpeg")
 }
 
-/// `DELETE /stream/assets/{id}` — delete the row (repository guard ⇒ `409` with
-/// referencing scene names while any `image` element points at it) then the
-/// file. `404` for a missing row.
+/// The row first (refused with the names of the scenes while a picture is drawn
+/// in them), then its file.
 #[instrument(skip_all)]
-async fn delete_asset(
+async fn delete(
     State(state): State<AppState>,
-    Path(id): Path<i64>,
-) -> Result<StatusCode, AppError> {
-    // Look up first so we can remove the file after the row is gone (404 here
-    // if the row is already missing).
+    Call { at: id, .. }: Call<DeleteAsset>,
+) -> Result<(), AppError> {
     let asset = state.repository().get_stream_asset(id).await?;
-    // Guarded delete — ConflictDetail → 409 (central mapping) while referenced;
-    // deletes the row when unreferenced.
     state.repository().delete_stream_asset(id).await?;
 
     // Row is gone; remove the file best-effort. A surviving orphan file is
@@ -278,13 +241,16 @@ async fn delete_asset(
             );
         }
     }
-    Ok(StatusCode::NO_CONTENT)
+    Ok(())
 }
 
-/// `GET /stream/api/assets` — all asset metadata, newest first.
+/// Newest first.
 #[instrument(skip_all)]
-async fn list_assets(State(state): State<AppState>) -> Result<Json<Vec<StreamAsset>>, AppError> {
-    Ok(Json(state.repository().list_stream_assets().await?))
+async fn list(
+    State(state): State<AppState>,
+    _: Call<ListAssets>,
+) -> Result<Vec<StreamAsset>, AppError> {
+    Ok(state.repository().list_stream_assets().await?)
 }
 
 #[cfg(test)]

@@ -2,7 +2,6 @@
 //! Drive folder (a wiremock Drive), a sync pass mirrors it into an isolated
 //! temp dir, and the playlist / file routes serve it — with Range support.
 
-use super::{parse_range, ByteRange};
 use crate::drive::DriveClient;
 use crate::playback::SyncTrigger;
 use crate::router::build_router;
@@ -23,52 +22,6 @@ const LAST_MODIFIED: &str = "Mon, 14 Sep 2026 10:09:42 GMT";
 
 fn folder_link() -> String {
     format!("https://drive.google.com/drive/folders/{FOLDER_ID}?usp=sharing")
-}
-
-#[test]
-fn ranges_are_parsed_like_rfc_9110() {
-    let len = 100;
-    assert_eq!(parse_range(None, len), ByteRange::Full);
-    assert_eq!(
-        parse_range(Some("bytes=0-9"), len),
-        ByteRange::Partial { start: 0, end: 9 }
-    );
-    assert_eq!(
-        parse_range(Some("bytes=90-"), len),
-        ByteRange::Partial { start: 90, end: 99 }
-    );
-    assert_eq!(
-        parse_range(Some("bytes=95-500"), len),
-        ByteRange::Partial { start: 95, end: 99 }
-    );
-    assert_eq!(
-        parse_range(Some("bytes=-10"), len),
-        ByteRange::Partial { start: 90, end: 99 }
-    );
-    assert_eq!(
-        parse_range(Some("bytes=-500"), len),
-        ByteRange::Partial { start: 0, end: 99 }
-    );
-    assert_eq!(
-        parse_range(Some("bytes=100-"), len),
-        ByteRange::Unsatisfiable
-    );
-    assert_eq!(parse_range(Some("bytes=-0"), len), ByteRange::Unsatisfiable);
-    assert_eq!(parse_range(Some("bytes=0-"), 0), ByteRange::Unsatisfiable);
-    // Ignored (served whole): multi-range, another unit, junk, reversed.
-    for ignored in [
-        "bytes=0-1,5-6",
-        "items=0-1",
-        "bytes=abc",
-        "bytes=9-3",
-        "bytes",
-    ] {
-        assert_eq!(
-            parse_range(Some(ignored), len),
-            ByteRange::Full,
-            "{ignored}"
-        );
-    }
 }
 
 /// An isolated state: own temp asset dir, Drive = the mock.

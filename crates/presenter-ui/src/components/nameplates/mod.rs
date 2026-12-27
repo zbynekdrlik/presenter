@@ -8,7 +8,7 @@
 //! Prehrať preview and "Vytvoriť menovkovú vrstvu"
 //! (`stream_editor/editor_nameplates.rs`), the operator the Stream Deck button
 //! numbers and the no-layer hint ([`operator_view`]). There is no second copy of
-//! the plate logic, the REST paths or the request bodies anywhere else.
+//! the plate logic anywhere else.
 
 mod drag;
 mod focus;
@@ -24,60 +24,19 @@ use std::collections::HashMap;
 
 use leptos::prelude::*;
 use presenter_api::stage::{InLayout, ReadSnapshot};
+use presenter_api::stream::nameplates::{
+    AddNameplate, DeleteNameplate, ListNameplates, OrderNameplates, PlateText, ReadShown, Show,
+    Shown,
+};
+use presenter_api::stream::Order;
 use presenter_core::{
     ActiveNameplate, LiveEvent, Nameplate, StageDisplaySnapshot, StreamElementProps,
     StreamOutputDef,
 };
 use save_control::SaveControl;
 pub use saving::PlateSave;
-use serde::Serialize;
 
 use crate::api::call::call;
-
-// ---- Client write DTOs (camelCase, mirroring router/stream_nameplates.rs) --
-
-#[derive(Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct NameplateTextReq {
-    primary_text: String,
-    secondary_text: String,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct SetActiveReq {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    source: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    id: Option<i64>,
-}
-
-/// Reorder body: the FULL id set of the output's plates in the new order.
-#[derive(Serialize)]
-struct ReorderReq {
-    ids: Vec<i64>,
-}
-
-// ---- REST paths ------------------------------------------------------------
-
-/// The output's plate list (GET list, POST add).
-pub fn nameplates_path(slug: &str) -> String {
-    format!("/stream/api/outputs/{slug}/nameplates")
-}
-
-fn nameplates_order_path(slug: &str) -> String {
-    format!("/stream/api/outputs/{slug}/nameplates/order")
-}
-
-/// The plate on air (GET cold load, PUT show / hide).
-pub fn nameplates_active_path(slug: &str) -> String {
-    format!("/stream/api/outputs/{slug}/nameplates/active")
-}
-
-/// One plate (id-scoped, not output-scoped): PATCH texts, DELETE.
-fn nameplate_path(id: i64) -> String {
-    format!("/stream/api/nameplates/{id}")
-}
 
 // ---- Pure helpers (host-tested) ---------------------------------------------
 
@@ -244,7 +203,7 @@ impl NameplateStore {
         let slug = self.output_slug.get_untracked();
         let generation = self.next_gen();
         leptos::task::spawn_local(async move {
-            let result = crate::api::get_json::<Vec<Nameplate>>(&nameplates_path(&slug)).await;
+            let result = call(ListNameplates, slug.clone(), ()).await;
             if !self.is_current(&slug) {
                 return;
             }
@@ -273,9 +232,7 @@ impl NameplateStore {
     pub fn reload_active(self) {
         let slug = self.output_slug.get_untracked();
         leptos::task::spawn_local(async move {
-            let path = nameplates_active_path(&slug);
-            let result = crate::api::get_json::<Option<ActiveNameplate>>(&path).await;
-            if let Ok(active) = result {
+            if let Ok(active) = call(ReadShown, slug.clone(), ()).await {
                 if self.is_current(&slug) {
                     self.active.set(active);
                 }
@@ -316,12 +273,12 @@ impl NameplateStore {
 
     /// Add a person plate, then refetch the list.
     pub fn add(self, primary: String, secondary: String) {
-        let Some(req) = self.text_req(primary, secondary) else {
+        let Some(text) = self.text_of(primary, secondary) else {
             return;
         };
         let slug = self.output_slug.get_untracked();
         leptos::task::spawn_local(async move {
-            match crate::api::post_json::<_, Nameplate>(&nameplates_path(&slug), &req).await {
+            match call(AddNameplate, slug, text).await {
                 Ok(_) => {
                     self.reload_list();
                     self.notify("Menovka pridaná.".to_string(), "success");
@@ -333,13 +290,13 @@ impl NameplateStore {
 
     /// The trimmed texts of an add, or `None` (with a toast) when the name is
     /// empty.
-    fn text_req(self, primary: String, secondary: String) -> Option<NameplateTextReq> {
+    fn text_of(self, primary: String, secondary: String) -> Option<PlateText> {
         let primary_text = primary.trim().to_string();
         if primary_text.is_empty() {
             self.notify("Meno nesmie byť prázdne.".to_string(), "error");
             return None;
         }
-        Some(NameplateTextReq {
+        Some(PlateText {
             primary_text,
             secondary_text: secondary.trim().to_string(),
         })
@@ -354,7 +311,7 @@ impl NameplateStore {
             return;
         }
         leptos::task::spawn_local(async move {
-            match crate::api::delete(&nameplate_path(id)).await {
+            match call(DeleteNameplate, id, ()).await {
                 Ok(()) => {
                     self.reload_list();
                     self.notify("Menovka zmazaná.".to_string(), "success");
@@ -418,10 +375,7 @@ impl NameplateStore {
         leptos::task::spawn_local(async move {
             let mut job = Some((slug, ids));
             while let Some((slug, ids)) = job {
-                let req = ReorderReq { ids };
-                if let Err(e) =
-                    crate::api::put_no_content(&nameplates_order_path(&slug), &req).await
-                {
+                if let Err(e) = call(OrderNameplates, slug, Order { ids }).await {
                     self.notify(format!("Zmena poradia zlyhala: {e}"), "error");
                 }
                 job = self
@@ -439,35 +393,25 @@ impl NameplateStore {
 
     /// Show a person plate on the REAL output.
     pub fn show_person(self, id: i64) {
-        self.set_active(SetActiveReq {
-            source: Some("person".to_string()),
-            id: Some(id),
-        });
+        self.set_active(Shown::person(id));
     }
 
     /// Show the virtual song plate on the REAL output.
     pub fn show_song(self) {
-        self.set_active(SetActiveReq {
-            source: Some("song".to_string()),
-            id: None,
-        });
+        self.set_active(Shown::SONG);
     }
 
     /// Hide whatever plate is on air.
     pub fn hide(self) {
-        self.set_active(SetActiveReq {
-            source: None,
-            id: None,
-        });
+        self.set_active(Shown::NOTHING);
     }
 
-    /// PUT the show-state and apply the returned plate on air.
-    fn set_active(self, req: SetActiveReq) {
+    /// What the server answers is on air from now.
+    fn set_active(self, shown: Shown) {
         self.drop_waiting_shows();
         let slug = self.output_slug.get_untracked();
         leptos::task::spawn_local(async move {
-            let path = nameplates_active_path(&slug);
-            match crate::api::put_json::<_, Option<ActiveNameplate>>(&path, &req).await {
+            match call(Show, slug.clone(), shown).await {
                 Ok(active) => {
                     if self.is_current(&slug) {
                         self.active.set(active);
@@ -558,23 +502,6 @@ mod tests {
         assert!(!is_song_plate_snapshot(&snapshot));
         snapshot.layout.code = "worship".to_string();
         assert!(!is_song_plate_snapshot(&snapshot));
-    }
-
-    #[test]
-    fn the_nameplate_paths_are_output_scoped_and_id_scoped() {
-        assert_eq!(
-            nameplates_path("stream"),
-            "/stream/api/outputs/stream/nameplates"
-        );
-        assert_eq!(
-            nameplates_order_path("timer"),
-            "/stream/api/outputs/timer/nameplates/order"
-        );
-        assert_eq!(
-            nameplates_active_path("stream"),
-            "/stream/api/outputs/stream/nameplates/active"
-        );
-        assert_eq!(nameplate_path(7), "/stream/api/nameplates/7");
     }
 
     /// Element props from their wire JSON (the shape the REST API takes).

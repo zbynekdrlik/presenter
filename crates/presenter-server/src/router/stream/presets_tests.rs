@@ -1,7 +1,7 @@
 //! #1022 presets over HTTP: create-from links, fork + edit leaves the owner
 //! alone, def `?preset=`, switch, refusals (409 / 404 / 422).
 
-use super::stream_tests::req;
+use super::tests::req;
 use crate::router::build_router;
 use crate::state::AppState;
 use axum::http::{Method, StatusCode};
