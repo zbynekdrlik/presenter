@@ -63,7 +63,7 @@ outage). Change one, change both — they are in different crates with no shared
 
 `create_bible_presentation` makes a NEW presentation; `update_bible_presentation(presentation_id,
 items, name?)` composes + validates through the SAME `compose_validated_slides` and replaces every
-slide (`AppState::replace_bible_presentation_slides`: `refuse_if_sermon` first, one repository
+slide (`Presentations::replace_slides` in `presenter-sermons`: a sermon refuses, one repository
 transaction, `BibleSlidesChanged`). It is not a `delete_*` tool, so the delete-intent gate does not
 block it — before it existed the AI's only way to "fix" was another create (#939: five junk
 presentations incl. `test-grouping`). The system prompt (`PROMPT_RULES`, rule 10) sends every

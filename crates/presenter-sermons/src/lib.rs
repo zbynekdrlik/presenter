@@ -17,9 +17,10 @@ mod slide;
 use std::sync::Arc;
 
 use presenter_core::{BiblePreferencesDraft, BiblePresentationId, LiveEvent};
-use presenter_kit::local_today;
-use presenter_persistence::Repository;
+use presenter_kit::{local_today, Refusal};
+use presenter_persistence::{Repository, RepositoryError};
 use presenter_scripture::Scripture;
+use tracing::Instrument;
 
 pub use compose::{compose_bible_items_into_slides, BibleItem, ComposedBibleSlide};
 pub use passages::Passages;
@@ -34,6 +35,12 @@ fn slides_changed(id: BiblePresentationId) -> LiveEvent {
     LiveEvent::BibleSlidesChanged {
         presentation_id: id.to_string(),
     }
+}
+
+const NO_PRESENTATION: RepositoryError = RepositoryError::NotFound("bible presentation not found");
+
+fn no_slide() -> Refusal {
+    Refusal::not_there("slide not found in presentation")
 }
 
 /// Who writes, for the journal and a new sermon's author; never a permission
@@ -105,13 +112,19 @@ impl Preparation {
     }
 
     /// A new character limit divides the slides of the sermons from today on
-    /// anew (#851 spec §7.4), also when the page leaves meanwhile and its
-    /// request ends: the limit is stored by then. A sermon that fails is only
-    /// logged.
+    /// anew (#851 spec §7.4). It is a task of its own: when the page leaves, its
+    /// request ends, and the limit may be stored by then. A sermon that fails is
+    /// only logged.
     ///
     /// # Errors
     /// The preferences could not be read or stored.
     pub async fn change_preferences(&self, draft: BiblePreferencesDraft) -> anyhow::Result<()> {
+        let preparation = self.clone();
+        let work = async move { preparation.store_preferences(draft).await };
+        tokio::spawn(work.in_current_span()).await?
+    }
+
+    async fn store_preferences(&self, draft: BiblePreferencesDraft) -> anyhow::Result<()> {
         let told = |stored: &presenter_core::BiblePreferences| {
             (self.tell)(LiveEvent::BiblePreferencesChanged {
                 character_limit: stored.character_limit,
@@ -119,9 +132,7 @@ impl Preparation {
         };
         let (before, after) = self.scripture.change_preferences(draft, told).await?;
         if before.character_limit != after.character_limit {
-            let sermons = self.sermons.clone();
-            let work = async move { sermons.divide_again_from(local_today()).await };
-            tokio::spawn(work).await?;
+            self.sermons.divide_again_from(local_today()).await;
         }
         Ok(())
     }

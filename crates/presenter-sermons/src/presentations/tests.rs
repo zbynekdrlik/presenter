@@ -353,7 +353,8 @@ async fn a_sermons_slides_are_not_replaced_all_at_once() {
         .await;
     let err = err.expect_err("refused");
 
-    assert_eq!(refusal(&err).why, Why::Unfit);
+    let words = "Toto je kázeň: mení sa jej text alebo jednotlivé slajdy, nie všetky naraz";
+    assert_eq!(refusal(&err), &Refusal::unfit(words));
     let renamed = presentations.rename(id, "Nový názov", preacher()).await;
     renamed.expect("rename stays allowed");
     assert_eq!(site.sermon(id).await.title, "Nový názov");
@@ -363,15 +364,12 @@ async fn a_sermons_slides_are_not_replaced_all_at_once() {
 /// A plain presentation with a slide for each of `texts`.
 async fn plain(site: &Site, texts: &[&str]) -> Prepared {
     let presentations = &site.preparation.presentations;
-    let added = presentations.add("Ad hoc", preacher()).await;
     let slides = texts.iter().map(|main| NewSlide {
         text: text(main, "Hebrejom 11 (SEB)"),
         ..console_slide("slk-seb", &[(1, 1)])
     });
-    let slides = at_the_end(slides.collect());
-    let id = added.expect("add").id;
-    let filled = presentations.add_slides(id, slides, preacher()).await;
-    filled.expect("slides")
+    let added = presentations.add("Ad hoc", slides.collect(), preacher());
+    added.await.expect("add")
 }
 
 fn mains(slides: &[BibleSlide]) -> Vec<(u32, &str)> {

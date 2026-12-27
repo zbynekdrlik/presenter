@@ -56,7 +56,7 @@ paths:
 - Of a sermon's slide only the main text is written; reference and second language are computed. A verse number deleted on
   the slide comes back: it is the place's, not a word. A slide `16b. …` after the verse's last word is only a translation
   longer than its verse; before it, the ellipsis is a word.
-- The whole set of slides cannot be replaced (409): the AI's `update_bible_presentation` would throw the text away.
+- The whole set of slides cannot be replaced (422): the AI's `update_bible_presentation` would throw the text away.
 - **Slide ids survive**: `commit.rs::keep_ids` gives every slide the id of the stored one it is, moved or reworded too, so
   what the console or the tablet selected survives an edit elsewhere.
 - Slides are changed one change at a time (`Presentations::change_slides`, a sermon's `Sermons::change_slides`, a lock each):
@@ -66,7 +66,8 @@ paths:
 
 - `presenter-sermons` holds all of it behind `Preparation`: `passages`, `sermons`, `presentations`, reached through
   `AppState::preparation()`. **`Presentations` alone decides whether an id is a sermon** and passes the change on; a caller never
-  asks first. Every change takes a `Writer` (who, for the journal) and is one `prepared write` line in the log.
+  asks first. Every change takes a `Writer` (who, for the journal) and is one line in the log, `prepared write` or `sermon write`; one that
+  changes nothing is none.
 - Its tests need no server: `cargo test -p presenter-sermons` fits on dev2 (3 s). The server's tests hold the statuses.
 
 ## Writes
@@ -80,8 +81,8 @@ paths:
 - **Secondary language: none unless the preacher picks one** (#937), never the console's preference. It carries the FULL
   verses of the kept numbers. An outage never takes a stored line; the server's own pass (`Writer::server`) stores
   nothing it cannot complete, and `secondaryMissing` offers "Skús znova" after a reload too.
-- A new character limit makes the slides of sermons dated today or later again (`Preparation::change_preferences`), in a task of
-  its own: the limit is stored by then, and the page that set it may leave.
+- A new character limit makes the slides of sermons dated today or later again (`Preparation::change_preferences`). Storing and
+  dividing are one task of their own: the page that set it may leave at any moment.
 - A sermon is archived once, 30 days after its date (#940, `archive.rs`); a restored one stays restored.
 - Sermons do not sync between SNV and PP.
 - Dev's journal shows no `presenter::bible::sermon` lines (its log filter); look on SNV.

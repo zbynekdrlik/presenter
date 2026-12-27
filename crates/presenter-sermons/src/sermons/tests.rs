@@ -649,7 +649,7 @@ async fn deleting_only_deletes_sermons_and_logs_with_the_author() {
     let site = Site::hebrews().await;
     let id = site.new_sermon().await.id;
     let presentations = &site.preparation.presentations;
-    let plain = presentations.add("Ad hoc", preacher()).await;
+    let plain = presentations.add("Ad hoc", Vec::new(), preacher()).await;
     let plain = plain.expect("plain presentation");
     let capture = Capture::install();
 

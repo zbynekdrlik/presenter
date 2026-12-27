@@ -58,14 +58,14 @@ async fn repack_changes_active_plain_presentations_only() {
     let plain = state
         .preparation()
         .presentations
-        .add("Plain", &Writer::server())
+        .add("Plain", Vec::new(), &Writer::server())
         .await
         .unwrap()
         .id;
     let archived = state
         .preparation()
         .presentations
-        .add("Archived", &Writer::server())
+        .add("Archived", Vec::new(), &Writer::server())
         .await
         .unwrap()
         .id;
@@ -127,7 +127,7 @@ async fn repack_without_a_body_uses_the_saved_limit_and_refuses_a_bad_one() {
     let plain = state
         .preparation()
         .presentations
-        .add("Plain", &Writer::server())
+        .add("Plain", Vec::new(), &Writer::server())
         .await
         .unwrap()
         .id;

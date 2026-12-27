@@ -19,14 +19,9 @@ use tokio::sync::Mutex;
 use crate::compose::repack_bible_slides;
 use crate::sermons::Sermons;
 use crate::slide::{answered, stored, words};
-use crate::{slides_changed, Tell, Writer};
+use crate::{no_slide, slides_changed, Tell, Writer, NO_PRESENTATION};
 
-const NO_PRESENTATION: RepositoryError = RepositoryError::NotFound("bible presentation not found");
 const LOG_TARGET: &str = "presenter::bible::prepared";
-
-pub(crate) fn no_slide() -> Refusal {
-    Refusal::not_there("slide not found in presentation")
-}
 
 #[derive(Clone)]
 pub struct Presentations {
@@ -50,6 +45,10 @@ fn prepared(held: BiblePresentation) -> Prepared {
 fn place_of(slides: &[BiblePresentationSlide], id: BibleSlideId) -> Result<usize, Refusal> {
     let at = slides.iter().position(|slide| slide.id == id);
     at.ok_or_else(no_slide)
+}
+
+fn all_stored(new: Vec<NewSlide>) -> Result<Vec<BiblePresentationSlide>, Refusal> {
+    new.into_iter().map(stored).collect()
 }
 
 fn is_gone(err: &anyhow::Error) -> bool {
@@ -109,12 +108,25 @@ impl Presentations {
             .map(prepared))
     }
 
+    /// A plain one with `slides`, or none of it.
+    ///
     /// # Errors
-    /// It could not be stored.
-    pub async fn add(&self, name: &str, by: &Writer) -> anyhow::Result<Prepared> {
+    /// A text is too long, or it could not be stored.
+    pub async fn add(
+        &self,
+        name: &str,
+        slides: Vec<NewSlide>,
+        by: &Writer,
+    ) -> anyhow::Result<Prepared> {
+        let slides = all_stored(slides)?;
         let added = self.repository.create_bible_presentation(name).await?;
         self.written("create", added.id, by);
-        Ok(prepared(added))
+        let change = |held: &mut Vec<_>| {
+            *held = slides;
+            Ok(())
+        };
+        let (filled, ()) = self.change_slides(added.id, ("add", by), change).await?;
+        Ok(prepared(filled))
     }
 
     /// # Errors
@@ -185,11 +197,7 @@ impl Presentations {
         by: &Writer,
     ) -> anyhow::Result<Prepared> {
         let after = new.after;
-        let added: Vec<_> = new
-            .slides
-            .into_iter()
-            .map(stored)
-            .collect::<Result<_, _>>()?;
+        let added = all_stored(new.slides)?;
         if self.repository.is_sermon(id).await? {
             let longer = self.sermons.add_slides(id, after, &added, by).await?;
             return Ok(prepared(longer));
@@ -293,7 +301,7 @@ impl Presentations {
             let words = "Toto je kázeň: mení sa jej text alebo jednotlivé slajdy, nie všetky naraz";
             return Err(Refusal::unfit(words).into());
         }
-        let new: Vec<_> = new.into_iter().map(stored).collect::<Result<_, _>>()?;
+        let new = all_stored(new)?;
         let change = |slides: &mut Vec<_>| {
             *slides = new;
             Ok(())

@@ -3,7 +3,7 @@
 use super::{str_field, uuid_field, validation_error_response};
 use crate::ai::bible_validator::validate_bible_slide;
 use crate::state::AppState;
-use presenter_api::bible::prepared::{NewSlide, NewSlides, SlideText};
+use presenter_api::bible::prepared::{NewSlide, SlideText};
 use presenter_core::{BiblePresentationId, BibleSlideId};
 use presenter_sermons::{
     compose_bible_items_into_slides, BibleItem, ComposedBibleSlide, Presentations, Writer,
@@ -240,32 +240,13 @@ pub(super) async fn create_bible_presentation(
     // there is no explicit rejection because the prompt guides it
     // and an empty presentation is harmless.
     let by = Writer::chat();
-    let presentation = presentations(state).add(&name, &by).await?;
-    let final_presentation = if slides.is_empty() {
-        presentation
-    } else {
-        let slides = NewSlides {
-            after: None,
-            slides,
-        };
-        presentations(state)
-            .add_slides(presentation.id, slides, &by)
-            .await?
-    };
-
+    let made = presentations(state).add(&name, slides, &by).await?;
+    let count = made.slides.len();
     let preview = format!(
-        "Created bible presentation '{}' with {} slides",
-        final_presentation.name,
-        final_presentation.slides.len()
+        "Created bible presentation '{}' with {count} slides",
+        made.name
     );
-    Ok((
-        presentation_answer(
-            final_presentation.id,
-            &final_presentation.name,
-            final_presentation.slides.len(),
-        ),
-        preview,
-    ))
+    Ok((presentation_answer(made.id, &made.name, count), preview))
 }
 
 /// Correct an existing Bible presentation (#939): the items are composed and

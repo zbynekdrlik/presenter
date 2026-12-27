@@ -22,6 +22,16 @@ fn named_verses(book: &str, chapter: u16, (first, last): (u16, u16)) -> BibleRef
     }
 }
 
+/// The verses a tool is asked for: the book by its name, the chapter, the first
+/// and the last verse. No end, or one before the start, is the first verse.
+fn asked_verses(args: &Value) -> anyhow::Result<(String, u16, (u16, u16))> {
+    let book = str_field(args, "book")?;
+    let chapter = u64_field(args, "chapter")? as u16;
+    let first = u64_field(args, "verse_start")? as u16;
+    let last = args["verse_end"].as_u64().map_or(first, |end| end as u16);
+    Ok((book, chapter, (first, last.max(first))))
+}
+
 pub(super) async fn search_bible(
     args: &Value,
     state: &AppState,
@@ -63,13 +73,7 @@ pub(super) async fn get_bible_passage(
         .translation(&str_field(args, "translation")?)
         .await?
         .code;
-    let book = str_field(args, "book")?;
-    let chapter = u64_field(args, "chapter")? as u16;
-    let verse_start = u64_field(args, "verse_start")? as u16;
-    let verse_end = args["verse_end"]
-        .as_u64()
-        .map(|v| v as u16)
-        .unwrap_or(verse_start);
+    let (book, chapter, (verse_start, verse_end)) = asked_verses(args)?;
 
     let reference = named_verses(&book, chapter, (verse_start, verse_end));
 
@@ -115,10 +119,7 @@ pub(super) async fn load_bible_verses(
     state: &AppState,
 ) -> anyhow::Result<(String, String)> {
     let translation = str_field(args, "translation")?;
-    let book = str_field(args, "book")?;
-    let chapter = u64_field(args, "chapter")? as u16;
-    let verse_start = u64_field(args, "verse_start")? as u16;
-    let verse_end = args["verse_end"].as_u64().unwrap_or(verse_start as u64) as u16;
+    let (book, chapter, (verse_start, verse_end)) = asked_verses(args)?;
 
     // Resolve the translation to get its short code for reference labels.
     let main_trans = match state.scripture().find_translation(&translation).await? {
@@ -199,10 +200,7 @@ pub(super) async fn resolve_bible_slides(
     default_char_limit: u32,
 ) -> anyhow::Result<(String, String)> {
     let translation = str_field(args, "translation")?;
-    let book = str_field(args, "book")?;
-    let chapter = u64_field(args, "chapter")? as u16;
-    let verse_start = u64_field(args, "verse_start")? as u16;
-    let verse_end = args["verse_end"].as_u64().unwrap_or(verse_start as u64) as u16;
+    let (book, chapter, (verse_start, verse_end)) = asked_verses(args)?;
     let char_limit = args["character_limit"]
         .as_u64()
         .map(|v| v as u32)
@@ -250,13 +248,7 @@ pub(super) async fn trigger_bible_verse(
     state: &AppState,
 ) -> anyhow::Result<(String, String)> {
     let translation = str_field(args, "translation")?;
-    let book = str_field(args, "book")?;
-    let chapter = u64_field(args, "chapter")? as u16;
-    let verse_start = u64_field(args, "verse_start")? as u16;
-    let verse_end = args["verse_end"]
-        .as_u64()
-        .map(|v| v as u16)
-        .unwrap_or(verse_start);
+    let (book, chapter, (verse_start, verse_end)) = asked_verses(args)?;
 
     let reference = named_verses(&book, chapter, (verse_start, verse_end));
 

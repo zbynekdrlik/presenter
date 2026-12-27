@@ -59,7 +59,7 @@ async fn changes_made_at_once_are_all_kept() {
     let id = state
         .preparation()
         .presentations
-        .add("Kázeň", &Writer::server())
+        .add("Kázeň", Vec::new(), &Writer::server())
         .await
         .unwrap()
         .id;

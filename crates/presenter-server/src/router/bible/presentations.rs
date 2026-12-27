@@ -53,14 +53,15 @@ async fn list(
     Ok(presentations.list(call.ask.archived).await?)
 }
 
-#[instrument(skip(state))]
+#[instrument(skip(state, by))]
 async fn add(
     State(state): State<AppState>,
     WhoWrites(by): WhoWrites,
     call: Call<AddPrepared>,
 ) -> Result<Prepared, AppError> {
     let presentations = &state.preparation().presentations;
-    Ok(presentations.add(name(&call.ask.name)?, &by).await?)
+    let name = name(&call.ask.name)?;
+    Ok(presentations.add(name, Vec::new(), &by).await?)
 }
 
 #[instrument(skip(state))]
@@ -72,7 +73,7 @@ async fn read(
     found.ok_or_else(|| AppError::not_found("presentation not found"))
 }
 
-#[instrument(skip(state))]
+#[instrument(skip(state, by))]
 async fn rename(
     State(state): State<AppState>,
     WhoWrites(by): WhoWrites,
@@ -83,7 +84,7 @@ async fn rename(
     Ok(presentations.rename(call.at, name, &by).await?)
 }
 
-#[instrument(skip(state))]
+#[instrument(skip(state, by))]
 async fn delete(
     State(state): State<AppState>,
     WhoWrites(by): WhoWrites,
@@ -93,7 +94,7 @@ async fn delete(
     Ok(presentations.delete(call.at, &by).await?)
 }
 
-#[instrument(skip(state))]
+#[instrument(skip(state, by))]
 async fn order(
     State(state): State<AppState>,
     WhoWrites(by): WhoWrites,
@@ -103,7 +104,7 @@ async fn order(
     Ok(presentations.order(&call.ask.ids, &by).await?)
 }
 
-#[instrument(skip(state))]
+#[instrument(skip(state, by))]
 async fn archive(
     State(state): State<AppState>,
     WhoWrites(by): WhoWrites,
@@ -113,7 +114,7 @@ async fn archive(
     Ok(presentations.archive(call.at, &by).await?)
 }
 
-#[instrument(skip(state))]
+#[instrument(skip(state, by))]
 async fn restore(
     State(state): State<AppState>,
     WhoWrites(by): WhoWrites,
@@ -124,7 +125,7 @@ async fn restore(
 }
 
 /// A limit outside the range, also a saved one, is refused.
-#[instrument(skip(state))]
+#[instrument(skip(state, by))]
 async fn repack(
     State(state): State<AppState>,
     WhoWrites(by): WhoWrites,
@@ -161,7 +162,7 @@ async fn append(
     longer.map_err(sermon_error)
 }
 
-#[instrument(skip(state))]
+#[instrument(skip(state, by))]
 async fn order_slides(
     State(state): State<AppState>,
     WhoWrites(by): WhoWrites,
@@ -183,7 +184,7 @@ async fn edit_slide(
     edited.map_err(sermon_error)
 }
 
-#[instrument(skip(state))]
+#[instrument(skip(state, by))]
 async fn delete_slide(
     State(state): State<AppState>,
     WhoWrites(by): WhoWrites,

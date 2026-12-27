@@ -10,7 +10,7 @@
 
 use crate::corpus::{Case, SeedBiblePresentation, SeedLibrary, SeedSlide, Setup};
 use anyhow::Context;
-use presenter_api::bible::prepared::{self, NewSlide, NewSlides};
+use presenter_api::bible::prepared::{self, NewSlide};
 use presenter_core::slide::{SlideContent, SlideGroup, SlideText};
 use presenter_core::Slide;
 use presenter_importer::bible::BibleIngestionService;
@@ -130,13 +130,6 @@ async fn seed_bible_presentations(
     let presentation_door = &state.preparation().presentations;
     let by = Writer::server();
     for bp in presentations {
-        let presentation = presentation_door
-            .add(&bp.name, &by)
-            .await
-            .with_context(|| format!("creating seed bible presentation '{}'", bp.name))?;
-        if bp.slides.is_empty() {
-            continue;
-        }
         let slides = bp.slides.iter().map(|slide| NewSlide {
             text: prepared::SlideText {
                 bible_main: slide.main.clone(),
@@ -145,14 +138,10 @@ async fn seed_bible_presentations(
             },
             metadata: None,
         });
-        let slides = NewSlides {
-            after: None,
-            slides: slides.collect(),
-        };
         presentation_door
-            .add_slides(presentation.id, slides, &by)
+            .add(&bp.name, slides.collect(), &by)
             .await
-            .with_context(|| format!("appending seed bible slides to '{}'", bp.name))?;
+            .with_context(|| format!("creating seed bible presentation '{}'", bp.name))?;
     }
     Ok(())
 }

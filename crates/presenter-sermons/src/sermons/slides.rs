@@ -8,11 +8,9 @@ use presenter_core::{
     BiblePresentation, BiblePresentationId, BiblePresentationSlide, BibleSlideId,
 };
 use presenter_kit::{Refusal, Why};
-use presenter_persistence::RepositoryError;
 
 use super::Sermons;
-use crate::presentations::no_slide;
-use crate::Writer;
+use crate::{no_slide, Writer, NO_PRESENTATION};
 
 /// The sermon's slides by the places its text gives them.
 struct Held {
@@ -31,7 +29,7 @@ impl Sermons {
     /// The presentation the sermon is stored as.
     pub(super) async fn held(&self, id: BiblePresentationId) -> anyhow::Result<BiblePresentation> {
         let held = self.repository.fetch_bible_presentation(id).await?;
-        Ok(held.ok_or(RepositoryError::NotFound("bible presentation not found"))?)
+        Ok(held.ok_or(NO_PRESENTATION)?)
     }
 
     /// Write `main` on one slide and answer it: the slide, or the one that is

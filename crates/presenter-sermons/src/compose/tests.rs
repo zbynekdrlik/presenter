@@ -223,8 +223,7 @@ fn compose_bible_slides_without_secondary_passages_emits_no_translation_label() 
 
 // --- #828: the character limit counts the LONGER text, in characters ---
 
-/// Secondary (English) passages keyed by verse number, as `generate_bible_slides`
-/// builds them.
+/// Secondary (English) passages by their verse number.
 fn english(lines: &[(u16, &str)]) -> HashMap<u16, BiblePassage> {
     let translation = test_translation("eng-kjv");
     lines

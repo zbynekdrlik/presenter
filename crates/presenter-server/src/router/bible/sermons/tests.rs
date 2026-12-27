@@ -1,6 +1,6 @@
 //! #851 P4a–P4d: the sermon API over HTTP (spec §11, §12): status codes, the
 //! JSON shape (camelCase) and the author / client-IP wiring. The write
-//! semantics are pinned at the state level (`state/sermons/tests.rs`).
+//! semantics are pinned at the state level (`presenter-sermons`).
 
 use crate::router::asked::{raw, request, sent, with};
 use crate::state::AppState;
