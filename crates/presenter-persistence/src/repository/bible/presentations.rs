@@ -2,8 +2,8 @@ use anyhow::anyhow;
 use chrono::Utc;
 use sea_orm::sea_query::{Expr, Expr as SeaExpr};
 use sea_orm::{
-    ColumnTrait, EntityTrait, FromQueryResult, PaginatorTrait, QueryFilter, QueryOrder,
-    QuerySelect, Set, TransactionTrait,
+    ColumnTrait, EntityTrait, FromQueryResult, QueryFilter, QueryOrder, QuerySelect, Set,
+    TransactionTrait,
 };
 use tracing::instrument;
 use uuid::Uuid;
@@ -217,42 +217,6 @@ impl Repository {
 
         txn.commit().await?;
         Ok(())
-    }
-
-    #[instrument(skip_all)]
-    pub async fn append_bible_presentation_slides(
-        &self,
-        id: BiblePresentationId,
-        slides: &[BiblePresentationSlide],
-    ) -> anyhow::Result<BiblePresentation> {
-        let id_str = id.to_string();
-        let txn = self.db.begin().await?;
-
-        if bible_presentation::Entity::find_by_id(id_str.clone())
-            .one(&txn)
-            .await?
-            .is_none()
-        {
-            return Err(RepositoryError::NotFound("bible presentation not found").into());
-        }
-
-        let existing_count = bible_slide::Entity::find()
-            .filter(bible_slide::Column::PresentationId.eq(id_str.clone()))
-            .count(&txn)
-            .await? as u32;
-
-        for (index, slide) in slides.iter().enumerate() {
-            let mut normalized = slide.clone();
-            normalized.order = existing_count + index as u32;
-            let active = bible_slide_to_active_model(&normalized, &id_str)?;
-            bible_slide::Entity::insert(active).exec(&txn).await?;
-        }
-
-        txn.commit().await?;
-
-        self.fetch_bible_presentation(id)
-            .await?
-            .ok_or_else(|| anyhow!("bible presentation disappeared after append"))
     }
 }
 

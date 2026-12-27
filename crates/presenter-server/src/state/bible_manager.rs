@@ -54,6 +54,9 @@ pub(crate) struct BibleManager {
     /// quick saves (the settings' preferred lists, the console's auto-save)
     /// never overwrite each other's fields.
     pub(crate) preferences_write: Arc<Mutex<()>>,
+    /// #1150: one change of a plain presentation's slides at a time
+    /// (`state/bible_slides.rs`), so two made at once are both kept.
+    pub(crate) slides_write: Arc<Mutex<()>>,
     /// #1051: the Bible read aloud in the study page (Soniox TTS + its durable cache).
     pub(crate) study_audio: Arc<crate::study_audio::StudyAudio>,
     /// #1080: the summaries of recorded talks (settings + one job at a time).
@@ -78,6 +81,7 @@ impl BibleManager {
             suggestions: Arc::new(std::sync::Mutex::new(SuggestionList::new())),
             nlt: Arc::new(NltClient::from_env()),
             preferences_write: Arc::new(Mutex::new(())),
+            slides_write: Arc::new(Mutex::new(())),
             study_audio: Arc::new(crate::study_audio::StudyAudio::from_env()),
             talk: Arc::new(crate::talk_summary::TalkSummaries::from_env()),
             stories: Arc::new(crate::place_story::PlaceStories::from_env()),
