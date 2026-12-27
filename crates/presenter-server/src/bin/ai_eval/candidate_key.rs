@@ -14,10 +14,11 @@
 //!
 //! Precedence: `OPENROUTER_API_KEY` (the key the #662 sweep uses, matching
 //! the ticket + the odoo-erp AI helper convention) first, then the generic
-//! `PRESENTER_AI_API_KEY` the production server reads — so an operator who already exported the production var
-//! does not need a second one. An empty or whitespace-only value is treated
-//! as unset (a keyless local endpoint must keep working with the var absent
-//! OR blank), never sent as `Bearer ` with an empty token.
+//! `PRESENTER_AI_API_KEY` the production server reads — so an operator who
+//! already exported the production var does not need a second one. An empty
+//! or whitespace-only value is treated as unset (a keyless local endpoint must
+//! keep working with the var absent OR blank), never sent as `Bearer ` with an
+//! empty token.
 
 use presenter_server::config::Env;
 

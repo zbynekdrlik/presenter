@@ -59,15 +59,14 @@ pub struct GeminiEnv {
 
 impl GeminiEnv {
     pub(crate) fn read(env: &Env, shared: &Shared) -> Self {
-        let text = |name, default: &str| env.text(name).unwrap_or_else(|| default.to_string());
         let read = Self {
-            url: text(URL_VAR, DEFAULT_URL),
+            url: env.text_or(URL_VAR, DEFAULT_URL),
             key: env.text(KEY_VAR),
-            model: text(MODEL_VAR, DEFAULT_MODEL),
-            source_mic: text(SOURCE_MIC_VAR, DEFAULT_SOURCE_MIC),
+            model: env.text_or(MODEL_VAR, DEFAULT_MODEL),
+            source_mic: env.text_or(SOURCE_MIC_VAR, DEFAULT_SOURCE_MIC),
             guest_host: shared.guest_host.clone(),
             guest_port: env.parsed(GUEST_PORT_VAR).map(NonZeroU16::get),
-            context: text(CONTEXT_VAR, DEFAULT_CONTEXT),
+            context: env.text_or(CONTEXT_VAR, DEFAULT_CONTEXT),
         };
         tracing::info!(target: super::TARGET, env = ?read, "guest translation settings read");
         read

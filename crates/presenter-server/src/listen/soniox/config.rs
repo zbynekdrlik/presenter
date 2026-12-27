@@ -35,11 +35,9 @@ pub struct SonioxEnv {
 impl SonioxEnv {
     pub(crate) fn read(env: &Env, shared: &Shared) -> Self {
         Self {
-            url: env.text(URL_VAR).unwrap_or_else(|| DEFAULT_URL.to_string()),
+            url: env.text_or(URL_VAR, DEFAULT_URL),
             key: shared.soniox_key.as_ref().map(|key| key.0.clone()),
-            model: env
-                .text(MODEL_VAR)
-                .unwrap_or_else(|| DEFAULT_MODEL.to_string()),
+            model: env.text_or(MODEL_VAR, DEFAULT_MODEL),
             endpoint_delay_ms: env.parsed(ENDPOINT_DELAY_VAR),
             translate: env.flag(TRANSLATION_VAR).unwrap_or(true),
         }

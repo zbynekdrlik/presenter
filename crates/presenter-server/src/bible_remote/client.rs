@@ -55,10 +55,9 @@ impl NltConfig {
     /// `PRESENTER_NLT_API_URL` (default `https://api.nlt.to`; tests point it
     /// at a mock) and `PRESENTER_NLT_API_KEY` (default `TEST`, anonymous).
     pub(crate) fn read(env: &Env) -> Self {
-        let text = |name, default: &str| env.text(name).unwrap_or_else(|| default.to_string());
         Self {
-            base_url: text("PRESENTER_NLT_API_URL", DEFAULT_API_URL),
-            api_key: text("PRESENTER_NLT_API_KEY", DEFAULT_API_KEY),
+            base_url: env.text_or("PRESENTER_NLT_API_URL", DEFAULT_API_URL),
+            api_key: env.text_or("PRESENTER_NLT_API_KEY", DEFAULT_API_KEY),
             timeout: REQUEST_TIMEOUT,
             unreachable_backoff: UNREACHABLE_BACKOFF,
         }

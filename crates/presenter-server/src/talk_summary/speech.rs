@@ -46,12 +46,9 @@ impl SpeechConfig {
     pub(crate) fn read(env: &Env, shared: &Shared) -> Self {
         Self {
             key: shared.soniox_key.clone(),
-            model: env
-                .text("PRESENTER_TALK_STT_MODEL")
-                .unwrap_or_else(|| DEFAULT_MODEL.to_string()),
+            model: env.text_or("PRESENTER_TALK_STT_MODEL", DEFAULT_MODEL),
             api_url: env
-                .text("PRESENTER_TALK_STT_URL")
-                .unwrap_or_else(|| DEFAULT_API_URL.to_string())
+                .text_or("PRESENTER_TALK_STT_URL", DEFAULT_API_URL)
                 .trim_end_matches('/')
                 .to_string(),
             poll: Duration::from_secs(5),

@@ -88,8 +88,8 @@ pub(crate) struct StudyAudioConfig {
 
 impl StudyAudioConfig {
     pub(crate) fn read(env: &Env, shared: &Shared) -> Self {
-        let text = |name, default: &str| env.text(name).unwrap_or_else(|| default.to_string());
-        let (voices, skipped) = parse_voices(&text("PRESENTER_STUDY_TTS_VOICES", DEFAULT_VOICES));
+        let (voices, skipped) =
+            parse_voices(&env.text_or("PRESENTER_STUDY_TTS_VOICES", DEFAULT_VOICES));
         if !skipped.is_empty() {
             tracing::warn!(
                 target: "presenter::study::audio",
@@ -99,7 +99,7 @@ impl StudyAudioConfig {
         }
         Self {
             key: shared.soniox_key.clone(),
-            model: text("PRESENTER_STUDY_TTS_MODEL", DEFAULT_MODEL),
+            model: env.text_or("PRESENTER_STUDY_TTS_MODEL", DEFAULT_MODEL),
             voices,
             monthly_chars: env
                 .parsed("PRESENTER_STUDY_TTS_MONTHLY_CHARS")
@@ -111,7 +111,8 @@ impl StudyAudioConfig {
             dir: env
                 .path("PRESENTER_STUDY_TTS_DIR")
                 .unwrap_or_else(|| dir_next_to_db(&shared.database_url, "study-audio")),
-            api_url: text("PRESENTER_STUDY_TTS_URL", DEFAULT_API_URL)
+            api_url: env
+                .text_or("PRESENTER_STUDY_TTS_URL", DEFAULT_API_URL)
                 .trim_end_matches('/')
                 .to_string(),
             peer_url: shared.sync_peer_url.clone(),

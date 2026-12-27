@@ -84,9 +84,7 @@ impl DanteEnv {
     pub(crate) fn read(env: &Env, shared: &Shared) -> Self {
         Self {
             interface: env.text(IFACE_ENV),
-            device: env
-                .text(NAME_ENV)
-                .unwrap_or_else(|| DEFAULT_DEVICE_NAME.to_string()),
+            device: env.text_or(NAME_ENV, DEFAULT_DEVICE_NAME),
             network_rate: env.parsed(RATE_ENV).unwrap_or(DEFAULT_NETWORK_RATE),
             state_file: dir_next_to_db(&shared.database_url, "dante-listen.toml"),
         }

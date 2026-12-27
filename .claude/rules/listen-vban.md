@@ -141,8 +141,8 @@ paths:
   mic-list / toggle change), and the reconcile runs at once after the start — a same-day restart records
   on without waiting for the retention delay. Never put the retention gate in front of the reconcile.
   Retention once per local date: the FIRST
-  pass waits `FIRST_PASS_DELAY` = 10 min after the start (`RecorderEnv::first_pass_delay`, zero under
-  `cfg(test)`, `retention_tick`) — a box that boots with a wrong clock (RTC lost, NTP not yet synced)
+  pass waits `FIRST_PASS_DELAY` = 10 min after the start (`RecorderEnv::first_pass_delay`, zero in
+  `ServerConfig::for_tests`, `retention_tick`) — a box that boots with a wrong clock (RTC lost, NTP not yet synced)
   could read a date more than 30 days ahead and delete every recording; then the first tick after each
   midnight. A canonical `YYYY-MM-DD` folder is deleted once its day is more than 30 days ago
   (`recording_expired`: 30 days old is kept, the 31st day goes), only `is_recording_file_name` regular

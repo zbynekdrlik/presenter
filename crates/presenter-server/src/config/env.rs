@@ -35,6 +35,10 @@ impl Env {
         (!value.is_empty()).then(|| value.to_string())
     }
 
+    pub fn text_or(&self, name: &str, default: &str) -> String {
+        self.text(name).unwrap_or_else(|| default.to_string())
+    }
+
     /// Like [`Self::text`], also for a path that is no UTF-8.
     pub fn path(&self, name: &str) -> Option<PathBuf> {
         let value = self.0.get(OsStr::new(name))?;
@@ -94,9 +98,11 @@ mod tests {
     fn a_text_is_trimmed_and_an_empty_one_is_not_set() {
         let env = Env::of(&[("A", "  x y "), ("EMPTY", ""), ("BLANK", "  ")]);
         assert_eq!(env.text("A").as_deref(), Some("x y"));
+        assert_eq!(env.text_or("A", "default"), "x y");
         assert_eq!(env.path("A"), Some(PathBuf::from("x y")));
         for name in ["EMPTY", "BLANK", "MISSING"] {
             assert_eq!(env.text(name), None, "{name}");
+            assert_eq!(env.text_or(name, "default"), "default", "{name}");
             assert_eq!(env.path(name), None, "{name}");
         }
         assert_eq!((env.raw("A"), env.raw("EMPTY")), (Some("  x y "), Some("")));

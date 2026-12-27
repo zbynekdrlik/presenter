@@ -63,10 +63,9 @@ impl DriveConfig {
     /// `PRESENTER_DRIVE_URL` (default `https://drive.google.com`) and
     /// `PRESENTER_DRIVE_DOWNLOAD_URL` (default `https://drive.usercontent.google.com`).
     pub(crate) fn read(env: &Env) -> Self {
-        let text = |name, default: &str| env.text(name).unwrap_or_else(|| default.to_string());
         Self {
-            list_base_url: text("PRESENTER_DRIVE_URL", DEFAULT_LIST_URL),
-            download_base_url: text("PRESENTER_DRIVE_DOWNLOAD_URL", DEFAULT_DOWNLOAD_URL),
+            list_base_url: env.text_or("PRESENTER_DRIVE_URL", DEFAULT_LIST_URL),
+            download_base_url: env.text_or("PRESENTER_DRIVE_DOWNLOAD_URL", DEFAULT_DOWNLOAD_URL),
             request_timeout: REQUEST_TIMEOUT,
             chunk_idle_timeout: CHUNK_IDLE_TIMEOUT,
             max_file_bytes: MAX_FILE_BYTES,

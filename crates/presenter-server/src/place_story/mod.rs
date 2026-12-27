@@ -66,7 +66,6 @@ pub(crate) struct PlaceStoryConfig {
 
 impl PlaceStoryConfig {
     pub(crate) fn read(env: &Env, shared: &Shared) -> Self {
-        let text = |name, default: &str| env.text(name).unwrap_or_else(|| default.to_string());
         let config = Self {
             enabled: env.text("PRESENTER_STUDY_PLACES_AI").as_deref() == Some("on"),
             daily_max: env
@@ -76,15 +75,15 @@ impl PlaceStoryConfig {
             max_tokens: 12_000,
             search_results: 6,
             search_uses: 3,
-            oembed_url: text(
+            oembed_url: env.text_or(
                 "PRESENTER_STUDY_PLACES_OEMBED_URL",
                 "https://www.youtube.com/oembed",
             ),
-            wikidata_url: text(
+            wikidata_url: env.text_or(
                 "PRESENTER_STUDY_PLACES_WIKIDATA_URL",
                 "https://www.wikidata.org/w/api.php",
             ),
-            commons_url: text(
+            commons_url: env.text_or(
                 "PRESENTER_STUDY_PLACES_COMMONS_URL",
                 "https://commons.wikimedia.org/w/api.php",
             ),
