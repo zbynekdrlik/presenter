@@ -345,6 +345,7 @@ body.operator .operator__slides .operator__slide-card--bible[data-empty="true"] 
   align-items: center;
   min-height: 44px;
   padding: 3px 12px;
+  gap: 8px;
   border-style: dashed;
   background: #0b1020;
 }
@@ -352,6 +353,19 @@ body.operator .operator__slides .operator__slide-card--bible[data-empty="true"] 
 .operator__slide-card--bible[data-empty="true"] .operator__slide-trigger-zone,
 .operator__slide-card--bible[data-empty="true"] .bible__slide-handle {
   border-bottom: 0;
+}
+
+/* In the band's middle, not in the corner a card has for them. */
+body.operator:not([data-shell="phone"]) .operator__slides .operator__slide-card--bible[data-empty="true"] .bible__slide-handle {
+  position: static;
+}
+
+body.operator[data-mode="live"]:not([data-shell="phone"]) .operator__slides .operator__slide-card--bible[data-empty="true"] .bible__slide-handle {
+  order: 3;
+}
+
+body.operator:not([data-shell="phone"]) .operator__slides .operator__slide-card--bible[data-empty="true"] .operator__slide-trigger-zone {
+  padding: 0;
 }
 
 .operator__slides .operator__slide-card--bible[data-empty="true"] .operator__slide-editor--bible {
