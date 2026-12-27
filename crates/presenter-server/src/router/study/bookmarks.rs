@@ -16,10 +16,9 @@ use tracing::instrument;
 use super::super::access_identity::AccessEmail;
 use super::super::contract::{Call, Serve};
 use super::super::AppError;
-use crate::state::study_bookmarks::BookmarkRefusal;
 use crate::state::AppState;
 
-pub(crate) fn routes() -> Router<AppState> {
+pub(super) fn routes() -> Router<AppState> {
     Router::new()
         .serve(ListBookmarks, list)
         .serve(AddBookmark, add)
@@ -34,18 +33,14 @@ pub(crate) fn routes() -> Router<AppState> {
         .serve(RenameFolder, rename_folder)
 }
 
-/// `BookmarkRefusal` → 422 with its Slovak message; everything else through the
-/// central mapping (an unknown id is the repository's `NotFound` → 404).
-fn refusal(err: anyhow::Error) -> AppError {
+/// Said in the log too: a bookmark that was not kept is a reader's work lost.
+fn refused(err: anyhow::Error) -> AppError {
     tracing::warn!(
         target: "presenter::bible::bookmark",
         error = %err,
         "bookmark request refused"
     );
-    match err.downcast_ref::<BookmarkRefusal>() {
-        Some(refusal) => AppError::unprocessable(refusal.0.clone()),
-        None => AppError::from(err),
-    }
+    AppError::from(err)
 }
 
 #[instrument(skip_all)]
@@ -54,8 +49,8 @@ async fn list(
     AccessEmail(owner): AccessEmail,
     Call { ask, .. }: Call<ListBookmarks>,
 ) -> Result<Vec<Bookmark>, AppError> {
-    let answer = state.list_study_bookmarks(owner.as_deref(), ask.folder);
-    answer.await.map_err(refusal)
+    let answer = state.study().bookmarks.list(owner.as_deref(), ask.folder);
+    answer.await.map_err(refused)
 }
 
 #[instrument(skip_all)]
@@ -64,14 +59,8 @@ async fn add(
     AccessEmail(owner): AccessEmail,
     Call { ask, .. }: Call<AddBookmark>,
 ) -> Result<Bookmark, AppError> {
-    let answer = state.create_study_bookmark(
-        owner.as_deref(),
-        ask.folder,
-        &ask.name,
-        &ask.place,
-        ask.index,
-    );
-    answer.await.map_err(refusal)
+    let answer = state.study().bookmarks.add(owner.as_deref(), &ask);
+    answer.await.map_err(refused)
 }
 
 #[instrument(skip_all)]
@@ -80,9 +69,8 @@ async fn rewrite(
     AccessEmail(owner): AccessEmail,
     Call { ask, .. }: Call<RewriteBookmark>,
 ) -> Result<(), AppError> {
-    let answer =
-        state.set_study_bookmark_text(owner.as_deref(), ask.folder, ask.id, ask.text.as_deref());
-    answer.await.map_err(refusal)
+    let answer = state.study().bookmarks.rewrite(owner.as_deref(), &ask);
+    answer.await.map_err(refused)
 }
 
 #[instrument(skip_all)]
@@ -91,8 +79,8 @@ async fn extend(
     AccessEmail(owner): AccessEmail,
     Call { ask, .. }: Call<ExtendBookmark>,
 ) -> Result<Bookmark, AppError> {
-    let answer = state.extend_study_bookmark(owner.as_deref(), ask.folder, ask.id, ask.side);
-    answer.await.map_err(refusal)
+    let answer = state.study().bookmarks.extend(owner.as_deref(), &ask);
+    answer.await.map_err(refused)
 }
 
 #[instrument(skip_all)]
@@ -101,8 +89,8 @@ async fn delete(
     AccessEmail(owner): AccessEmail,
     Call { ask, .. }: Call<DeleteBookmarks>,
 ) -> Result<Vec<DeletedBookmark>, AppError> {
-    let answer = state.delete_study_bookmarks(owner.as_deref(), ask.folder, &ask.ids);
-    answer.await.map_err(refusal)
+    let answer = state.study().bookmarks.delete(owner.as_deref(), &ask);
+    answer.await.map_err(refused)
 }
 
 #[instrument(skip_all)]
@@ -111,8 +99,8 @@ async fn folders(
     AccessEmail(owner): AccessEmail,
     _: Call<ListFolders>,
 ) -> Result<Folders, AppError> {
-    let answer = state.study_bookmark_folders(owner.as_deref());
-    answer.await.map_err(refusal)
+    let answer = state.study().bookmarks.folders(owner.as_deref());
+    answer.await.map_err(refused)
 }
 
 #[instrument(skip_all)]
@@ -121,8 +109,9 @@ async fn add_folder(
     AccessEmail(owner): AccessEmail,
     Call { ask, .. }: Call<AddFolder>,
 ) -> Result<Folder, AppError> {
-    let answer = state.create_study_bookmark_folder(owner.as_deref(), &ask.name);
-    answer.await.map_err(refusal)
+    let bookmarks = &state.study().bookmarks;
+    let answer = bookmarks.add_folder(owner.as_deref(), &ask.name);
+    answer.await.map_err(refused)
 }
 
 #[instrument(skip_all)]
@@ -131,8 +120,9 @@ async fn rename_folder(
     AccessEmail(owner): AccessEmail,
     Call { at: id, ask }: Call<RenameFolder>,
 ) -> Result<Folder, AppError> {
-    let answer = state.rename_study_bookmark_folder(owner.as_deref(), id, &ask.name);
-    answer.await.map_err(refusal)
+    let bookmarks = &state.study().bookmarks;
+    let answer = bookmarks.rename_folder(owner.as_deref(), id, &ask.name);
+    answer.await.map_err(refused)
 }
 
 #[instrument(skip_all)]
@@ -141,8 +131,9 @@ async fn delete_folder(
     AccessEmail(owner): AccessEmail,
     Call { ask, .. }: Call<DeleteFolder>,
 ) -> Result<Folder, AppError> {
-    let answer = state.delete_study_bookmark_folder(owner.as_deref(), ask.id);
-    answer.await.map_err(refusal)
+    let bookmarks = &state.study().bookmarks;
+    let answer = bookmarks.delete_folder(owner.as_deref(), ask.id);
+    answer.await.map_err(refused)
 }
 
 #[instrument(skip_all)]
@@ -151,9 +142,7 @@ async fn order_folders(
     AccessEmail(owner): AccessEmail,
     Call { ask, .. }: Call<OrderFolders>,
 ) -> Result<(), AppError> {
-    let answer = state.reorder_study_bookmark_folders(owner.as_deref(), &ask.ids);
-    answer.await.map_err(refusal)
+    let bookmarks = &state.study().bookmarks;
+    let answer = bookmarks.order_folders(owner.as_deref(), &ask.ids);
+    answer.await.map_err(refused)
 }
-
-#[cfg(test)]
-mod tests;

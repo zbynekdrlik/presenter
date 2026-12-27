@@ -10,7 +10,7 @@ use serde_json::{json, Value};
 use wiremock::matchers::{body_string_contains, method, path};
 use wiremock::{Mock, MockServer, Request, Respond, ResponseTemplate};
 
-use super::story_tests::{fake_ai, state, Setup, CAPERNAUM};
+use super::stories::{fake_ai, state, Setup, CAPERNAUM};
 use crate::router::asked::raw;
 use crate::state::study_places;
 use crate::state::AppState;

@@ -1,6 +1,6 @@
 //! #915: the bookmark API over HTTP — status codes, the camelCase shape and
 //! whose list a request reaches. The rules are pinned in
-//! `state/study_bookmarks/tests.rs`.
+//! `presenter-study`.
 
 use crate::access::test_support;
 use crate::router::asked::{request, sent, with};

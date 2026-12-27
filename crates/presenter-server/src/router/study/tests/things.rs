@@ -7,8 +7,8 @@ use serde_json::{json, Value};
 use wiremock::matchers::{body_string_contains, method, path, path_regex, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-use super::super::places::numbering_tests::{kjv, seb, seed};
-use super::super::places::story_tests::{fake_ai, state, Setup};
+use super::numbering::{kjv, seb, seed};
+use super::stories::{fake_ai, state, Setup};
 use crate::ai::test_support::MODEL;
 use crate::router::asked::raw;
 use crate::state::AppState;

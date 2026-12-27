@@ -9,13 +9,13 @@ use presenter_api::bible::console::{
     Book, BookChapter, ConsoleStart, ListTranslations, ReadBooks, ReadPreferences, ResolvePassage,
     SavePreferences, SearchBible, StartConsole,
 };
+use presenter_core::bible::BookScope;
 use presenter_core::{BiblePassage, BiblePreferences, BibleTranslation};
 use tracing::instrument;
 
 use super::super::contract::{Call, Serve};
 use super::super::AppError;
 use super::resolve::resolve_passage;
-use super::study::parse_scope;
 use crate::state::AppState;
 
 const MIN_QUERY_BYTES: usize = 2;
@@ -35,6 +35,13 @@ pub(crate) fn study_routes() -> Router<AppState> {
         .serve(ReadBooks, books)
         .serve(SearchBible, search)
         .serve(ResolvePassage, resolve_passage)
+}
+
+/// The part of the Bible to search in, as the search and the study's word list
+/// ask for it.
+pub(in crate::router) fn parse_scope(scope: Option<&str>) -> Result<BookScope, AppError> {
+    BookScope::parse(scope.unwrap_or_default())
+        .ok_or_else(|| AppError::bad_request_message("Neznámy rozsah hľadania"))
 }
 
 #[instrument(skip(state))]

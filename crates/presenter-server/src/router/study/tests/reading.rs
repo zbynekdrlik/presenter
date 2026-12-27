@@ -1,5 +1,5 @@
 //! #851 D4: the study API over HTTP (spec §11): status codes and the JSON
-//! shape. What the reads answer is pinned in `state/study_reading/tests.rs`.
+//! shape. What the reads answer is pinned in `presenter-study`.
 
 use crate::router::asked::raw;
 use crate::state::AppState;

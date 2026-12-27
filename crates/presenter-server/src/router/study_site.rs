@@ -26,7 +26,7 @@ use presenter_api::Endpoint;
 use std::net::SocketAddr;
 use tower::ServiceExt;
 
-use super::{bible, integrations, study_pwa, tablet_pwa, talk_summary, ui_usage, wasm_ui};
+use super::{bible, integrations, study, study_pwa, tablet_pwa, ui_usage, wasm_ui};
 use crate::config::bare_host;
 use crate::state::AppState;
 use presenter_kit::Env;
@@ -42,19 +42,8 @@ pub(super) fn study_routes() -> Router<AppState> {
         .merge(bible::study_routes())
         // #851: the page, its manifest and service worker.
         .merge(study_pwa::routes())
-        // #1080: the talk summaries.
-        .merge(talk_summary::routes())
         .merge(ui_usage::router())
-        .merge(bible::study::routes())
-        // #1051: the Bible read aloud (`/bible/study/audio*`).
-        .merge(bible::study_audio::routes())
-        // #1067: the reading plans.
-        .merge(bible::study_plan::routes())
-        .merge(bible::places::routes())
-        // #1102: the people named in the text, their family trees.
-        .merge(bible::people::routes())
-        .merge(bible::things::routes())
-        .merge(bible::bookmarks::routes())
+        .merge(study::routes())
 }
 
 /// The whole of the study's own address.

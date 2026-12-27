@@ -10,13 +10,12 @@ use serde_json::{json, Value};
 use wiremock::matchers::method;
 use wiremock::{Mock, MockServer, Request as MockRequest, ResponseTemplate};
 
+use crate::config::ServerConfig;
 use crate::router::asked::{bytes_of, raw, request, respond, with};
 use crate::router::build_router;
 use crate::state::AppState;
-use crate::study_audio::config::{StudyAudioConfig, ANSWER_WITHIN};
-use crate::study_audio::mp3::silent_frames;
-use crate::study_audio::StudyAudio;
 use presenter_kit::{ApiKey, Peer};
+use presenter_study::testing::{audio_frames, silent_frames};
 
 fn answer(request: &MockRequest) -> ResponseTemplate {
     let body: Value = serde_json::from_slice(&request.body).unwrap_or_default();
@@ -26,7 +25,7 @@ fn answer(request: &MockRequest) -> ResponseTemplate {
 
 /// KJV Matthew 1:1-2; the read-aloud on (a fake Soniox) or off.
 async fn site(soniox: Option<&MockServer>, dir: &std::path::Path, cap: u64) -> AppState {
-    site_with(soniox, dir, cap, None).await
+    site_with(soniox, dir, cap, None, None).await
 }
 
 /// `site`, whose chapter asks wait only `within` for a synthesis (#1067).
@@ -36,7 +35,7 @@ async fn site_answering_within(
     cap: u64,
     within: std::time::Duration,
 ) -> AppState {
-    site_with(soniox, dir, cap, Some(within)).await
+    site_with(soniox, dir, cap, Some(within), None).await
 }
 
 async fn site_with(
@@ -44,6 +43,7 @@ async fn site_with(
     dir: &std::path::Path,
     cap: u64,
     within: Option<std::time::Duration>,
+    peer: Option<Peer>,
 ) -> AppState {
     let mut state = AppState::in_memory().await.expect("state");
     let translation = BibleTranslation::new("eng-kjv", "KJV", "en");
@@ -62,21 +62,17 @@ async fn site_with(
         .replace_bible_translation_passages(&batch)
         .await
         .expect("seed");
-    let mut voices = BTreeMap::new();
-    voices.insert("en".to_string(), vec!["Adrian".to_string()]);
-    let key = soniox.map(|_| ApiKey("test-key-not-real".to_string()));
-    let audio = StudyAudio::new(StudyAudioConfig {
-        key,
-        model: "tts-rt-v2".to_string(),
-        voices,
-        monthly_chars: cap,
-        cache_bytes: 1 << 30,
-        dir: dir.to_path_buf(),
-        api_url: soniox.map_or_else(|| "http://127.0.0.1:9".to_string(), |g| g.uri()),
-        peer: None,
-        answer_within: within.unwrap_or(ANSWER_WITHIN),
-    });
-    state.set_test_study_audio(audio);
+    let mut study = ServerConfig::for_tests("").study;
+    study.aloud.key = soniox.map(|_| ApiKey("test-key-not-real".to_string()));
+    study.aloud.voices = BTreeMap::from([("en".to_string(), vec!["Adrian".to_string()])]);
+    study.aloud.monthly_chars = cap;
+    study.aloud.dir = dir.to_path_buf();
+    study.aloud.api_url = soniox.map_or_else(|| "http://127.0.0.1:9".to_string(), |g| g.uri());
+    study.aloud.peer = peer;
+    if let Some(within) = within {
+        study.aloud.answer_within = within;
+    }
+    state.set_test_study(study);
     state
 }
 
@@ -136,10 +132,7 @@ async fn a_chapter_answers_its_verse_starts_and_a_ranged_file() {
     );
     let (status, bytes, _) = file(&state, &url, None).await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(
-        crate::study_audio::mp3::audio_frames(&bytes).unwrap().bytes,
-        silent_frames(12)
-    );
+    assert_eq!(audio_frames(&bytes).unwrap().bytes, silent_frames(12));
     let (status, ..) = file(&state, &url, Some("bytes=99999-")).await;
     assert_eq!(status, StatusCode::RANGE_NOT_SATISFIABLE);
 }
@@ -210,37 +203,9 @@ async fn the_other_site_copies_a_chapter_from_this_router_for_nothing() {
         let _ = axum::serve(listener, build_router(there)).await;
     });
 
-    let mut state = AppState::in_memory().await.expect("state");
-    let translation = BibleTranslation::new("eng-kjv", "KJV", "en");
-    let verse = |verse: u16, text: &str| {
-        let reference = BibleReference::new_with_code("Matthew", "MAT", 40, 1, verse, verse)
-            .expect("reference");
-        BiblePassage::new(reference, translation.clone(), text.to_string())
-    };
-    let batch = BibleIngestionBatch::new(
-        translation.clone(),
-        vec![verse(1, "abcd"), verse(2, "efghijkl")],
-    )
-    .expect("batch");
-    state
-        .repository()
-        .replace_bible_translation_passages(&batch)
-        .await
-        .expect("seed");
-    let mut voices = BTreeMap::new();
-    voices.insert("en".to_string(), vec!["Adrian".to_string()]);
     let here_dir = tempfile::tempdir().unwrap();
-    state.set_test_study_audio(StudyAudio::new(StudyAudioConfig {
-        key: Some(ApiKey("test-key-not-real".to_string())),
-        model: "tts-rt-v2".to_string(),
-        voices,
-        monthly_chars: 1_000,
-        cache_bytes: 0,
-        dir: here_dir.path().to_path_buf(),
-        api_url: soniox.uri(),
-        peer: Peer::at(&peer_url),
-        answer_within: ANSWER_WITHIN,
-    }));
+    let peer = Peer::at(&peer_url);
+    let state = site_with(Some(&soniox), here_dir.path(), 1_000, None, peer).await;
     let (status, audio) = raw(&state, Method::POST, CHAPTER, Some(matthew_1())).await;
     assert_eq!(status, StatusCode::OK, "{audio}");
     assert_eq!(
@@ -272,17 +237,14 @@ async fn a_verse_range_is_served_as_its_own_file_of_exactly_its_frames() {
     let (status, first, headers) = file(&state, &format!("{url}?from=1&to=1"), None).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(headers[header::CONTENT_TYPE], "audio/mpeg");
-    let read = crate::study_audio::mp3::audio_frames(&first).unwrap();
+    let read = audio_frames(&first).unwrap();
     assert_eq!(read.bytes, silent_frames(4));
     assert_eq!(read.samples, 4 * 576);
 
     // The chapter's last verse runs to the file's end.
     let (status, last, _) = file(&state, &format!("{url}?from=2&to=2"), None).await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(
-        crate::study_audio::mp3::audio_frames(&last).unwrap().bytes,
-        silent_frames(8)
-    );
+    assert_eq!(audio_frames(&last).unwrap().bytes, silent_frames(8));
 
     // Range-aware like the whole file (Safari asks in ranges).
     let (status, part, headers) =

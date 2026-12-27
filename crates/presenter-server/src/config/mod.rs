@@ -6,18 +6,16 @@ use crate::ai::config::AiConfig;
 use crate::android_stage::AndroidStageConfig;
 use crate::https::HttpsConfig;
 use crate::osc::OscConfig;
-use crate::place_story::PlaceStoryConfig;
 use crate::playback::PlaybackConfig;
 use crate::router::study_site;
 use crate::stage_connections::StageHeartbeatConfig;
 use crate::state::{stream_assets, CompanionConfig, StartupMode};
-use crate::study_audio::config::StudyAudioConfig;
-use crate::talk_summary::TalkConfig;
 use crate::turn::TurnKey;
 use anyhow::Context;
 use presenter_kit::{ApiKey, Env, Peer};
-use presenter_listen::{Given, ListenConfig};
+use presenter_listen::ListenConfig;
 use presenter_scripture::NltConfig;
+use presenter_study::StudyConfig;
 use std::path::PathBuf;
 
 pub const DEFAULT_SERVER_PORT: u16 = 80;
@@ -43,9 +41,7 @@ pub struct ServerConfig {
     /// `None` = off, `Err` = on, but a value cannot be used.
     pub(crate) https: Option<Result<HttpsConfig, String>>,
     pub(crate) nlt: NltConfig,
-    pub(crate) study_audio: StudyAudioConfig,
-    pub(crate) talk: TalkConfig,
-    pub(crate) place_stories: PlaceStoryConfig,
+    pub(crate) study: StudyConfig,
     pub(crate) listen: ListenConfig,
     pub(crate) android_stage: AndroidStageConfig,
     pub(crate) playback: PlaybackConfig,
@@ -87,9 +83,7 @@ impl ServerConfig {
             access: AccessConfig::read(env, &shared),
             https: HttpsConfig::read(env, &shared),
             nlt: NltConfig::read(env),
-            study_audio: StudyAudioConfig::read(env, &shared),
-            talk: TalkConfig::read(env, &shared),
-            place_stories: PlaceStoryConfig::read(env, &shared),
+            study: StudyConfig::read(env, &shared.for_study()),
             listen: ListenConfig::read(env, &shared.for_listening()),
             android_stage: AndroidStageConfig::read(env),
             playback: PlaybackConfig::read(env),
@@ -136,10 +130,18 @@ impl Shared {
         self.sync_peer_url.as_deref().and_then(Peer::at)
     }
 
-    fn for_listening(&self) -> Given {
-        Given {
+    fn for_listening(&self) -> presenter_listen::Given {
+        presenter_listen::Given {
             folder: stream_assets::dir_of_db(&self.database_url),
             guest_host: self.guest_host.clone(),
+            soniox_key: self.soniox_key.clone(),
+        }
+    }
+
+    fn for_study(&self) -> presenter_study::Given {
+        presenter_study::Given {
+            folder: stream_assets::dir_of_db(&self.database_url),
+            peer: self.peer(),
             soniox_key: self.soniox_key.clone(),
         }
     }

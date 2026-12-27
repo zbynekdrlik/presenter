@@ -11,12 +11,10 @@ use serde_json::{json, Value};
 use wiremock::matchers::{body_string_contains, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-use super::numbering_tests::{kjv, seb, seed};
+use super::numbering::{kjv, seb, seed};
 use crate::ai::test_support::use_ai_at;
 use crate::config::ServerConfig;
-use crate::place_story::{PlaceStories, CUT_OFF};
 use crate::router::asked::raw;
-use crate::state::startup_mode::StartupMode;
 use crate::state::AppState;
 
 pub(super) const CAPERNAUM: &str = "af2161c";
@@ -132,6 +130,8 @@ async fn mount_answers(ai: &MockServer, delay: Duration) {
         .await;
 }
 
+const CUT_OFF: &str = "Prerušil ho reštart servera.";
+
 /// Calls the fake AI received for one kind (`scene` / `article`).
 async fn ai_calls(ai: &MockServer, kind: &str) -> usize {
     let marker = if kind == "scene" {
@@ -169,7 +169,8 @@ impl Default for Setup {
 pub(in crate::router) async fn state(ai: &MockServer, setup: Setup) -> AppState {
     let mut state = AppState::in_memory().await.expect("state");
     use_ai_at(&state, format!("{}/v1", ai.uri())).await;
-    let mut config = ServerConfig::for_tests("").place_stories;
+    let mut study = ServerConfig::for_tests("").study;
+    let config = &mut study.stories;
     config.enabled = setup.enabled;
     config.daily_max = setup.daily_max;
     config.model_timeout = Duration::from_secs(10);
@@ -178,7 +179,7 @@ pub(in crate::router) async fn state(ai: &MockServer, setup: Setup) -> AppState 
     config.commons_url = format!("{}/commons", ai.uri());
     config.peer = setup.peer.as_deref().and_then(Peer::at);
     config.peer_timeout = setup.peer_timeout;
-    state.set_test_place_stories(PlaceStories::new(config));
+    state.set_test_study(study);
     state
 }
 
@@ -418,7 +419,7 @@ async fn a_restart_turns_running_into_failed_with_the_body_kept() {
         .expect("finish");
     repo.begin_place_story(&stored).await.expect("update");
 
-    state.close_cut_off_place_stories(StartupMode::Normal).await;
+    state.study().close_cut_off().await;
     let (_, cut) = raw(&state, Method::GET, &article_uri(TYRE), None).await;
     let (_, kept) = raw(&state, Method::GET, &article_uri(CAPERNAUM), None).await;
 

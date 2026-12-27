@@ -3,7 +3,7 @@
 use super::*;
 use crate::config::Shared;
 use crate::router::asked::raw;
-use crate::router::bible::places::story_tests::{fake_ai, state, Setup};
+use crate::router::study::tests::stories::{fake_ai, state, Setup};
 use axum::http::{Method, StatusCode};
 use presenter_kit::Env;
 use serde_json::{json, Value};

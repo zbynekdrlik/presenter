@@ -3096,6 +3096,7 @@ dependencies = [
  "presenter-ndi",
  "presenter-persistence",
  "presenter-scripture",
+ "presenter-study",
  "qrcode",
  "rcgen",
  "read-fonts",

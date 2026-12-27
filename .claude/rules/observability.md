@@ -34,8 +34,7 @@ paths:
   presenter::bible::show: …`. Consequences: a `grep` for the target or message still matches, but a
   `^`-anchored pattern does not; every such line carries the user agent (long); work moved onto a
   `tokio::spawn`ed task does NOT inherit the span (no prefix there); a quiet path has no prefix
-  (`Span::none()`); and where `tower_http` is below debug (dev2's `gst-debug.conf`) the span is
-  disabled, so no prefix either.
+  (`Span::none()`); and where `tower_http` is below debug the span is disabled, so no prefix either.
 - **Quiet requests (`is_quiet_request`) get `Span::none()` and no response line.** Two lists, both
   pure fns with unit tests: `is_quiet_path` (any method) — `/healthz`, `/ai/status`,
   `/integrations/resolume/status`, `/ndi/time`, `/ndi/client-stats`,
@@ -83,15 +82,14 @@ paths:
   a SECOND live dispatcher: tracing-core caches callsite interest, and with one dispatcher a callsite
   first hit by a sibling test's thread is cached "never" and silently drops this test's records. Bind the value for the whole test; never count ALL events.
 - **Drop-ins override the unit's `RUST_LOG`.** SNV carried `ableset-debug.conf` (`tower_http=info`)
-  until #850 O1; deploy.yml / release.yml now `rm -f` it and `noresolume.conf`. Dev2 still carries
-  `/etc/systemd/system/presenter-dev.service.d/gst-debug.conf` with
-  `RUST_LOG=presenter_server=info,…,tower_http=warn`, so dev shows NO request lines and NO
-  `presenter::bible::show` lines (that target is not under `presenter_server`). A drop-in can no
+  until #850 O1; deploy.yml / release.yml now `rm -f` it and `noresolume.conf`. Dev2's
+  `gst-debug.conf` named the server's crates one by one until 27.12.2026, which hid every
+  `presenter::…` target; now dev logs by its unit, like the sites. A drop-in can no
   longer sneak back onto prod silently: deploy.yml / release.yml run the step `Verify effective
   RUST_LOG (#850 O1)` after `Verify deployment` — the running service's `systemctl show -p Environment`
   must carry `RUST_LOG=<the committed unit's value>` entry for entry (the expected value is read from
   `scripts/deploy/presenter.service`, no second copy), else the deploy fails and prints the
-  Environment line. pipeline.yml (dev) has no such step: dev2 keeps `gst-debug.conf` on purpose.
+  Environment line. pipeline.yml (dev) has no such step: `gst-debug.conf` there keeps the video settings.
   Check S10 on SNV:
   `ssh newlevel@presenter.lan "journalctl -u presenter --since '-10 min' --no-pager | grep -m3 on_response"`.
 

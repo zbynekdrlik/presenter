@@ -12,12 +12,11 @@ use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use crate::ai::test_support::use_ai_at;
-use crate::config::Shared;
+use crate::config::ServerConfig;
 use crate::router::asked::raw;
 use crate::state::AppState;
-use crate::talk_summary::test_support::{fake_ytdlp_lasting, AUDIO};
-use crate::talk_summary::{TalkConfig, TalkSummaries};
-use presenter_kit::Env;
+use presenter_kit::ApiKey;
+use presenter_study::testing::{fake_ytdlp_lasting, AUDIO};
 
 const VIDEO: &str = "5Ct8xlTMhiY";
 
@@ -67,7 +66,7 @@ impl Default for Fake {
     fn default() -> Self {
         Self {
             sleep_s: 0,
-            daily_max: crate::talk_summary::DEFAULT_DAILY_MAX,
+            daily_max: 20,
             stt_url: None,
             duration_s: 8258.4,
         }
@@ -103,23 +102,20 @@ async fn state_with(
         use_ai_at(&state, format!("{}/v1", ai.uri())).await;
     }
     let ytdlp = fake_ytdlp_lasting(bin, files, 0, "", fake.sleep_s, fake.duration_s);
-    let stt_url = fake.stt_url.as_deref();
-    let env = Env::of(&[
-        ("PRESENTER_TALK_SUMMARY", if enabled { "on" } else { "" }),
-        ("PRESENTER_TALK_YTDLP", ytdlp.to_str().expect("UTF-8")),
-        ("PRESENTER_TALK_STT_URL", stt_url.unwrap_or("")),
-        (
-            "PRESENTER_LISTEN_SONIOX_API_KEY",
-            stt_url.map_or("", |_| "fake-soniox"),
-        ),
-    ]);
-    let mut config = TalkConfig::read(&env, &Shared::read(&env));
-    config.fetch_timeout = Duration::from_secs(10);
-    config.model_timeout = Duration::from_secs(10);
-    config.daily_max = fake.daily_max;
-    config.speech.poll = Duration::from_millis(20);
-    config.speech.max_wait = Duration::from_secs(5);
-    state.set_test_talk_summaries(TalkSummaries::new(config));
+    let mut study = ServerConfig::for_tests("").study;
+    let talks = &mut study.talks;
+    talks.enabled = enabled;
+    talks.ytdlp = ytdlp;
+    talks.fetch_timeout = Duration::from_secs(10);
+    talks.model_timeout = Duration::from_secs(10);
+    talks.daily_max = fake.daily_max;
+    if let Some(url) = fake.stt_url {
+        talks.speech.api_url = url;
+        talks.speech.key = Some(ApiKey("fake-soniox".to_string()));
+    }
+    talks.speech.poll = Duration::from_millis(20);
+    talks.speech.max_wait = Duration::from_secs(5);
+    state.set_test_study(study);
     state
 }
 
@@ -329,13 +325,16 @@ async fn a_restart_fails_the_running_ones() {
         .create_talk_summary("u", VIDEO, None)
         .await
         .unwrap();
-    state.fail_cut_off_talk_summaries().await.unwrap();
-    let read = state.talk_summary(made.id).await.unwrap().unwrap();
+    state.study().close_cut_off().await;
+    let read = state.study().talks.read(made.id).await.unwrap();
     assert_eq!(
         read.status,
         presenter_core::talk_summary::SummaryStatus::Failed
     );
-    assert_eq!(read.error.as_deref(), Some(crate::talk_summary::CUT_OFF));
+    assert_eq!(
+        read.error.as_deref(),
+        Some("Zhrnutie prerušil reštart servera — skús znova.")
+    );
 }
 
 #[tokio::test]
@@ -398,7 +397,7 @@ async fn a_running_row_no_job_holds_reads_as_failed_and_can_be_made_again() {
         .unwrap();
     let (_, read) = get(&state, &format!("/study/talk-summaries/{}", orphan.id)).await;
     assert_eq!(read["status"], "failed");
-    assert_eq!(read["error"], crate::talk_summary::ORPHANED);
+    assert_eq!(read["error"], "Zhrnutie sa nedokončilo — skús znova.");
     let (_, list) = get(&state, "/study/talk-summaries").await;
     assert_eq!(list["summaries"][0]["status"], "failed");
     let (_, made) = post(&state, json!({"url": VIDEO})).await;

@@ -7,10 +7,9 @@ use serde_json::{json, Value};
 use wiremock::matchers::{body_string_contains, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-use super::super::places::numbering_tests::{kjv, seb, seed};
+use super::numbering::{kjv, seb, seed};
 use crate::ai::test_support::use_ai_at;
 use crate::config::ServerConfig;
-use crate::place_story::PlaceStories;
 use crate::router::asked::raw;
 use crate::state::AppState;
 
@@ -88,9 +87,9 @@ async fn story_site(ai: &MockServer, enabled: bool) -> AppState {
         .await;
     let mut state = AppState::in_memory().await.expect("state");
     use_ai_at(&state, format!("{}/v1", ai.uri())).await;
-    let mut config = ServerConfig::for_tests("").place_stories;
-    config.enabled = enabled;
-    state.set_test_place_stories(PlaceStories::new(config));
+    let mut study = ServerConfig::for_tests("").study;
+    study.stories.enabled = enabled;
+    state.set_test_study(study);
     state
 }
 
