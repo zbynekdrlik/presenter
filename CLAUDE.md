@@ -51,8 +51,8 @@ repo's scripts refuse to compile locally unless `PRESENTER_ALLOW_LOCAL_CARGO=1` 
 - After a merge to `main`, merge `main` back into `dev` first. CI stops at once when `dev` is behind.
 - Push to `dev`: `pipeline.yml` runs all checks, the browser tests and the NDI tests, then deploys dev. It
   takes about 30 minutes. Push to `main`: `deploy.yml` builds and deploys SNV (and PRBA when it is on) in about 25.
-- **PP is not upgraded with every release** (owner, 5.11.2026). Create a GitHub Release only when the owner
-  asks or PP needs a specific fix, and only with a version that has already run on SNV.
+- **PP follows SNV without a question** (owner, 27.12.2026; replaces the rule of 5.11.2026). A version that is
+  verified at SNV goes to PP with a GitHub Release, outside PP's events. A release is done when it runs at both.
 - `deploy-watch.yml` compares SNV (and PRBA when it is on) with `main` every 15 minutes and redeploys or reports.
 - Proof of a deploy: `/healthz` returns the new `version` and `channel` (`dev` or `release`), the page footer
   shows the same version, and the changed feature works in a browser on that instance.
