@@ -27,7 +27,6 @@ pub mod study_sources;
 pub use bible_digest::{compute_source_digest, PARSER_VERSION};
 
 use std::collections::HashMap;
-use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -43,67 +42,6 @@ pub use rtf::decode_rtf;
 #[allow(clippy::large_enum_variant)]
 pub mod proto {
     include!(concat!(env!("OUT_DIR"), "/rv.data.rs"));
-}
-
-/// Default location for the shared ProPresenter bundle.
-pub fn default_library_root() -> PathBuf {
-    if let Ok(root) = env::var("PRESENTER_LIBRARY_ROOT") {
-        return PathBuf::from(root);
-    }
-
-    let mut candidates: Vec<PathBuf> = Vec::new();
-    let mut push_candidate = |path: PathBuf| {
-        if !candidates.iter().any(|existing| existing == &path) {
-            candidates.push(path);
-        }
-    };
-
-    if let Ok(current_dir) = env::current_dir() {
-        push_candidate(current_dir.join("../presenter-libraries"));
-        push_candidate(current_dir.join("presenter-libraries"));
-        push_candidate(current_dir.join("../propresenter-libraries"));
-    }
-
-    if let Ok(exe) = env::current_exe() {
-        if let Some(dir) = exe.parent() {
-            push_candidate(dir.join("../presenter-libraries"));
-            push_candidate(dir.join("../../presenter-libraries"));
-            push_candidate(dir.join("../propresenter-libraries"));
-        }
-        if let Some(repo_root) = exe
-            .parent()
-            .and_then(|p| p.parent())
-            .and_then(|p| p.parent())
-        {
-            push_candidate(repo_root.join("../presenter-libraries"));
-            push_candidate(repo_root.join("presenter-libraries"));
-        }
-    }
-
-    if let Ok(home) = env::var("HOME") {
-        let home = PathBuf::from(home);
-        push_candidate(home.join("presenter-libraries"));
-        push_candidate(home.join("propresenter-libraries"));
-    }
-
-    if let Ok(profile) = env::var("USERPROFILE") {
-        let profile = PathBuf::from(profile);
-        push_candidate(profile.join("presenter-libraries"));
-        push_candidate(profile.join("propresenter-libraries"));
-    }
-
-    push_candidate(PathBuf::from("../presenter-libraries"));
-    push_candidate(PathBuf::from("presenter-libraries"));
-    push_candidate(PathBuf::from("../propresenter-libraries"));
-    push_candidate(PathBuf::from("propresenter-libraries"));
-
-    for candidate in candidates {
-        if candidate.exists() {
-            return candidate;
-        }
-    }
-
-    PathBuf::from("../presenter-libraries")
 }
 
 /// Summary describing the outcome of importing a single ProPresenter library directory.
@@ -539,17 +477,13 @@ mod tests {
     use crate::proto::Group;
     use std::path::PathBuf;
 
-    fn library_path(relative: &str) -> Option<PathBuf> {
-        let path = default_library_root().join(relative);
-        if path.exists() {
-            Some(path)
-        } else {
-            eprintln!(
-                "Skipping test: missing library data at {} (set PRESENTER_LIBRARY_ROOT)",
-                path.display()
-            );
-            None
-        }
+    /// The invented songs of the tests (`examples/make_test_songs.rs`).
+    fn test_songs() -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/libraries")
+    }
+
+    fn test_song(relative: &str) -> Presentation {
+        load_presentation_from_path(&test_songs().join(relative)).expect("the song loads")
     }
 
     #[test]
@@ -673,96 +607,69 @@ mod tests {
         );
     }
 
-    #[tokio::test]
-    async fn parses_sample_presentation() {
-        let Some(path) = library_path("IFY NSOHA/Gospel.pro") else {
-            return;
-        };
-        let presentation = load_presentation_from_path(&path).expect("presentation to parse");
-        assert!(presentation.name.starts_with("Gospel"));
-        assert!(!presentation.slides.is_empty());
-        let first_non_empty = presentation
-            .slides
-            .iter()
-            .find(|slide| !slide.content.main.is_empty())
-            .expect("expected at least one slide with content");
-        assert!(first_non_empty
-            .content
-            .main
-            .value()
-            .contains("Talking that gospel"));
+    #[test]
+    fn a_song_file_becomes_slides_with_its_texts_and_groups() {
+        let song = test_song("NEW LEVEL/001 Tichý breh na vrchu.pro");
+        assert_eq!(song.name, "001 Tichý breh na vrchu");
+        assert_eq!(song.slides.len(), 11);
+        let group = |at: usize| song.slides[at].content.group.as_ref().map(SlideGroup::name);
+        assert_eq!(group(0), Some("Verse 1"));
+        assert_eq!(song.slides[0].content.main.value(), "");
+
+        // The Slovak text is in the Slovak code page, the English one is not.
+        let first = &song.slides[1].content;
+        assert_eq!(
+            first.main.value(),
+            "Spievaj, spievaj, celý dom\nnech to počuť až za humná"
+        );
+        assert_eq!(
+            first.translation.value(),
+            "Sing along now, all the house\nand let them hear it past the barns"
+        );
+        assert_eq!(first.stage.value(), "");
+        // Only the first slide of a group names it.
+        assert_eq!(group(1), None);
+        assert_eq!(group(3), Some("Chorus"));
+        assert_eq!(group(4), None);
     }
 
     #[test]
-    fn importer_sets_group_only_on_first_slide_per_section() {
-        let Some(path) = library_path("IFY NSOHA/Gospel.pro") else {
-            return;
-        };
-        let presentation = load_presentation_from_path(&path).expect("presentation to parse");
-        assert!(presentation.slides.len() > 1, "expected multiple slides");
-
-        let mut previous_group: Option<String> = None;
-        let mut found_inherited = false;
-
-        for slide in &presentation.slides {
-            if let Some(group) = slide.content.group.as_ref() {
-                let name = group.name().to_string();
-                if previous_group.as_deref() == Some(name.as_str()) {
-                    panic!(
-                        "group '{}' should not repeat explicitly on consecutive slides",
-                        name
-                    );
-                }
-                previous_group = Some(name);
-            } else if previous_group.is_some() {
-                found_inherited = true;
-            }
-        }
-
-        assert!(
-            found_inherited,
-            "expected at least one slide inheriting a group"
-        );
+    fn a_text_of_an_english_mac_keeps_its_diacritics_and_a_dot_is_no_text() {
+        let song = test_song("NEW LEVEL/015 Jasný deň za dverami.pro");
+        let first = &song.slides[1].content;
+        assert_eq!(first.translation.value(), "");
+        assert_eq!(first.stage.value(), first.main.value().replace('\n', " / "));
+        assert!(first.stage.value().contains(['ľ', 'ť', 'ž', 'ý']));
     }
 
     #[test]
-    fn presence_song_preserves_diacritics() {
-        let Some(path) = library_path("NEW LEVEL/006 Presence.pro") else {
-            return;
-        };
-        let presentation = load_presentation_from_path(&path).expect("presentation to parse");
-        let all_text: String = presentation
+    fn an_arrangement_repeats_its_groups() {
+        let song = test_song("NEW LEVEL/004 Hlboká studňa na vrchu.pro");
+        let mains: Vec<&str> = song
             .slides
             .iter()
-            .map(|s| s.content.main.value().to_string())
-            .collect::<Vec<_>>()
-            .join("\n");
-        assert!(
-            all_text.contains('Ž') || all_text.contains('ž'),
-            "expected ž/Ž diacritics in 006 Presence but none found in decoded text"
-        );
+            .map(|slide| slide.content.main.value())
+            .collect();
+        // Verse 1 (3 slides), Chorus, Verse 2, Chorus again, then what it leaves out.
+        assert_eq!(mains[3..5], mains[7..9]);
     }
 
     #[tokio::test]
     async fn imports_library_into_repository() {
         let repo = Repository::connect_in_memory().await.unwrap();
         let importer = ProPresenterImporter::new(&repo);
-        let Some(library_dir) = library_path("RACHEM") else {
-            return;
-        };
         let summary = importer
-            .import_library_dir(&library_dir)
+            .import_library_dir(&test_songs().join("MLÁDEŽ"))
             .await
-            .expect("import succeeds");
-        assert!(summary.is_some());
-        let summary = summary.unwrap();
-        assert_eq!(summary.library_name, "RACHEM");
-        assert_eq!(summary.presentation_count, 15);
-        assert!(summary.slide_count > 0);
+            .expect("import succeeds")
+            .expect("the folder has songs");
+        assert_eq!(summary.library_name, "MLÁDEŽ");
+        assert_eq!(summary.presentation_count, 20);
+        assert_eq!(summary.slide_count, 20 * 9 + 5 * 2);
 
         let libraries = repo.fetch_libraries().await.unwrap();
         assert_eq!(libraries.len(), 1);
-        assert_eq!(libraries[0].name, "RACHEM");
+        assert_eq!(libraries[0].name, "MLÁDEŽ");
     }
 
     #[test]

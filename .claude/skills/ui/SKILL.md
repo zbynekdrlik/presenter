@@ -330,19 +330,12 @@ purely-numeric prefix followed by whitespace (`"6 Foo"` → `"006 Foo"`), so a n
 no leading digit+space passes through unchanged. `is_metadata_line` strips the `Title:`
 line itself out of the resulting slides.
 
-## The `.pro` import E2E fixture's name is FIXED and collides with real seeded dev data (#641)
+## The `.pro` import E2E fixture's name is FIXED (#641)
 
-`tests/e2e/fixtures/test-import.pro` (checked in since the import modal was built,
-`ea0b3dcd`, but never actually used by any test before `#641`) decodes to a presentation
-named **"088 Alive with you"** — baked into the file's protobuf bytes, not something a
-test can override via the upload form (only the file itself is posted, no name field).
-The seeded dev library **"NEW LEVEL"** already contains a real presentation with that
-exact name (`data/libraries/NEW LEVEL/088 Alive with you.pro`). Any test that imports
-this fixture into `selectLibrary()`'s "first sidebar favorite" risks a same-name
-collision that makes an "exactly 1" count assertion meaningless depending on which
-library happens to be first. Create a **fresh, never-favorited library via the API**
-(`request.post` `/libraries`) and select it through the `#570` "Show all libraries"
-modal instead — guaranteed empty, no dependency on seed-data contents.
+`tests/e2e/fixtures/test-import.pro` decodes to a presentation named **"088 Alive with you"**: the name is in
+the file's bytes, and the upload form posts only the file. A test that imports it needs a **fresh,
+never-favorited library made through the API** (`request.post` `/libraries`), selected through the `#570`
+"Show all libraries" modal, so that an "exactly 1" count means something.
 
 ## A self-consuming `dispose(self)` + `impl Drop` pairing ALWAYS double-fires — guard with a flag (#637)
 

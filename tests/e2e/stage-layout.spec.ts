@@ -19,7 +19,7 @@ const TEST_SLIDES = [
   { main: "Hosana, Hosana\nHosana v výšinách", group: "Chorus" },
   { main: "Požehnaný kto prichádza\nv mene Pánovom", group: "Žalm Ť" },
   {
-    main: "Sláva Ti Lev z Júdy\nnech teraz reve Lev",
+    main: "Ráno svieti nad ňou\a každá rieka hučí",
     group: "Muži // Ženy",
   },
   { main: "Veľký je náš Boh\na hoden chvály", group: "Všetci" },

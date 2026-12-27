@@ -1,13 +1,12 @@
-#![allow(clippy::println_empty_string)]
-
 use std::path::PathBuf;
 use std::{env, process};
 
 use anyhow::{Context, Result};
-use presenter_importer::{default_library_root, ProPresenterImporter};
+use presenter_importer::ProPresenterImporter;
 use presenter_persistence::{DatabaseSettings, Repository};
 
 const DEFAULT_DB_URL: &str = "sqlite://presenter_dev.db";
+
 #[derive(Debug)]
 struct CliConfig {
     root: PathBuf,
@@ -17,7 +16,7 @@ struct CliConfig {
 impl CliConfig {
     fn parse() -> Result<Self> {
         let mut args = env::args().skip(1);
-        let mut root = default_library_root();
+        let mut root = None;
         let mut purge = true;
 
         while let Some(arg) = args.next() {
@@ -26,7 +25,7 @@ impl CliConfig {
                     let value = args
                         .next()
                         .ok_or_else(|| anyhow::anyhow!("--root requires a value"))?;
-                    root = PathBuf::from(value);
+                    root = Some(PathBuf::from(value));
                 }
                 "--purge" => purge = true,
                 "--keep" | "--keep-existing" => purge = false,
@@ -34,28 +33,22 @@ impl CliConfig {
                     print_usage();
                     process::exit(0);
                 }
-                other => {
-                    // Positional path override
-                    root = PathBuf::from(other);
-                }
+                other => anyhow::bail!("unknown argument: {other}"),
             }
         }
 
+        let root = root.context("the folder of the libraries is missing (--root PATH)")?;
         Ok(Self { root, purge })
     }
 }
 
 fn print_usage() {
-    eprintln!("Usage: import_propresenter [--purge|--keep] [--root PATH] [ROOT_PATH]\n");
+    eprintln!("Usage: import_propresenter [--purge|--keep] --root PATH\n");
     eprintln!("Options:");
-    eprintln!("  --purge            Remove libraries before importing (default)");
-    eprintln!("  --keep             Retain existing libraries and append new ones");
-    eprintln!("  --root PATH        Explicit path to the ProPresenter library root");
+    eprintln!("  --purge            Remove all libraries and playlists before importing (default)");
+    eprintln!("  --keep             Replace only the libraries that have the name of a folder");
+    eprintln!("  --root PATH        The folder with one folder for each library");
     eprintln!("  -h, --help         Show this help message");
-    eprintln!();
-    eprintln!(
-        "When ROOT_PATH is supplied as a positional argument it overrides --root, e.g.\n  import_propresenter /home/youruser/propresenter-libraries",
-    );
 }
 
 #[tokio::main]

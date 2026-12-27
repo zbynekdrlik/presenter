@@ -16,7 +16,7 @@ Make the operator's "create presentation from paste" feature split a pasted song
 
 The user's example input begins:
 ```
-Title: 326 Všetko, čo v sebe držím
+Title: 326 Všetko, čo v batohu nosím
 Misc 1
 ^B
 Verse 1

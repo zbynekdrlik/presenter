@@ -121,24 +121,11 @@ test.describe("WASM Operator Keyboard Shortcuts", () => {
     // Focus search and type
     const searchInput = page.locator('[data-role="global-search-query"]');
     await searchInput.focus();
-    await searchInput.fill("test");
+    await searchInput.fill("studňa");
 
-    // Wait for results
-    await page
-      .waitForFunction(
-        () => {
-          const results = document.querySelector(
-            '[data-role="global-search-results"]',
-          );
-          return (
-            results &&
-            results.querySelectorAll('[data-role="search-result-item"]')
-              .length > 0
-          );
-        },
-        { timeout: 5_000 },
-      )
-      .catch(() => {});
+    await expect(
+      page.locator('[data-role="search-result-item"]').first(),
+    ).toBeVisible();
 
     // Press Escape
     await page.keyboard.press("Escape");
