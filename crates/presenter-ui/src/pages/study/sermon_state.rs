@@ -51,8 +51,6 @@ pub(super) struct Editor {
     pub(super) save: RwSignal<SaveState>,
     /// Why the text is not stored.
     pub(super) problem: RwSignal<Option<String>>,
-    /// The server refused the text (too long): only the preacher sends it again.
-    refused: StoredValue<bool>,
     /// A write is on its way: the next one waits.
     busy: StoredValue<bool>,
     timer: StoredValue<Option<Timeout>, LocalStorage>,
@@ -86,7 +84,6 @@ pub(super) fn editor_for(s: Study, id: BiblePresentationId) -> Editor {
                 editing: RwSignal::new(false),
                 save: RwSignal::new(SaveState::Saved),
                 problem: RwSignal::new(None),
-                refused: StoredValue::new(false),
                 busy: StoredValue::new(false),
                 timer: StoredValue::new_local(None),
                 behind: StoredValue::new(false),
@@ -148,6 +145,16 @@ impl Editor {
 
     fn is_unsaved(self) -> bool {
         self.draft.with_untracked(SermonDraft::is_unsaved)
+    }
+
+    fn is_refused(self) -> bool {
+        self.draft
+            .with_untracked(|draft| draft.is_unsaved() && draft.is_refused())
+    }
+
+    /// The preacher wrote after `sent` went out, and no timer waits for it.
+    fn is_written_since(self, sent: &str) -> bool {
+        self.timer.with_value(Option::is_none) && self.text.with_untracked(|text| text != sent)
     }
 
     fn revision(self) -> i64 {
@@ -224,7 +231,7 @@ pub(super) fn save_now(e: Editor) {
 /// The server answers again: what it did not refuse goes out, and a text it
 /// holds by now is stored.
 fn try_again(e: Editor) {
-    if !(e.refused.get_value() && e.is_unsaved()) {
+    if !e.is_refused() {
         flush(e);
     }
 }
@@ -235,7 +242,6 @@ fn flush(e: Editor) {
         return;
     }
     e.timer.set_value(None);
-    e.refused.set_value(false);
     if !e.is_unsaved() {
         e.save.set(SaveState::Saved);
         e.problem.set(None);
@@ -245,15 +251,18 @@ fn flush(e: Editor) {
     e.busy.set_value(true);
     e.save.set(SaveState::Saving);
     leptos::task::spawn_local(async move {
-        let stored = store_text(e).await;
+        let sent = e.draft.try_update_untracked(SermonDraft::send);
+        let sent = sent.unwrap_or_default();
+        let stored = store_text(e, sent.clone()).await;
         e.busy.set_value(false);
         match stored {
             Ok(()) => flush(e),
             // The sermon is gone: `reload` says so.
             Err(err) if err.is_not_found() => reload(e),
+            // Another text by now, and its timer found this one on its way.
+            Err(_) if e.is_written_since(&sent) => flush(e),
             Err(err) => {
                 let message = sermon_error(&err);
-                e.refused.set_value(err.is_refused_write());
                 e.save.set(SaveState::Error);
                 e.problem.set(Some(message.clone()));
                 e.s.tell(message);
@@ -273,20 +282,25 @@ fn catch_up(e: Editor) {
 
 /// The text out. Where another device was first, the two are one text now and
 /// it goes out next.
-async fn store_text(e: Editor) -> Result<(), ApiError> {
+async fn store_text(e: Editor, text: String) -> Result<(), ApiError> {
     let expected_revision = e.revision();
-    let text = e.draft.try_update_untracked(SermonDraft::send);
     let written = SermonText {
         expected_revision,
-        text: text.unwrap_or_default(),
+        text: text.clone(),
     };
     let answer = match send(WriteSermon, e.id, written).await {
         Err(err) if err.is_conflict() => {
             let fresh = call(ReadSermon, e.id, ()).await?;
-            if fresh.revision == expected_revision {
+            // Not newer (a restored backup): asked again it would conflict
+            // without end.
+            if fresh.revision <= expected_revision {
                 return Err(err);
             }
             fresh
+        }
+        Err(err) if err.is_refused_write() => {
+            e.draft.update_untracked(|draft| draft.refuse(text));
+            return Err(err);
         }
         answer => answer?,
     };

@@ -95,7 +95,8 @@ paths:
   every text SENT since the stored one, or an own change would come in twice. Späť takes back its change and keeps what
   was typed since, also words typed under the passage whose adding it takes back.
 - A text the server refused (422) goes out again only by the preacher's key or button; any other failure also when the
-  server answers again.
+  server answers again. The DRAFT holds which text was refused (`is_refused`), not a flag of the page: a text shortened
+  while the refusal is on its way is another text and goes out by itself.
 - **The page owns the editors** (`editor_for`, created under `Study::owner`). A view's cleanup must not reach them: it cancelled the
   save's timer (typing lost) and disposed what an answer on its way reads (`get_value` on a disposed value PANICS in
   release).

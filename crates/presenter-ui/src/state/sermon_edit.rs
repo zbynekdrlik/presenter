@@ -34,6 +34,8 @@ pub struct SermonDraft {
     stored: String,
     /// Sent on `stored` without an answer: the server may have any of them.
     sent: Vec<String>,
+    /// The server does not take this text (a slide is too long).
+    refused: Option<String>,
 }
 
 impl SermonDraft {
@@ -51,6 +53,7 @@ impl SermonDraft {
 
     /// The text goes out now.
     pub fn send(&mut self) -> String {
+        self.refused = None;
         self.sent.retain(|sent| *sent != self.text);
         self.sent.push(self.text.clone());
         if self.sent.len() > MOST_SENT {
@@ -62,6 +65,17 @@ impl SermonDraft {
     /// The server answered: what was sent is `stored` now.
     pub fn answered(&mut self) {
         self.sent.clear();
+    }
+
+    /// The server refused `text`: it does not have it.
+    pub fn refuse(&mut self, text: String) {
+        self.sent.retain(|sent| *sent != text);
+        self.refused = Some(text);
+    }
+
+    /// This very text was refused: only the preacher sends it again.
+    pub fn is_refused(&self) -> bool {
+        self.refused.as_ref() == Some(&self.text)
     }
 
     /// The server's text: ours, or one another device wrote. Then what both
@@ -81,7 +95,9 @@ impl SermonDraft {
         // They were stored before this text, or the server refuses them now.
         self.sent.clear();
         let both = self.text != base && theirs != base;
+        let is_refused = self.is_refused();
         self.text = merged(&base, &self.text, theirs);
+        self.refused = is_refused.then(|| self.text.clone());
         self.stored = theirs.to_string();
         both
     }
@@ -148,8 +164,27 @@ pub fn caret_in(old: &str, new: &str, caret: usize) -> usize {
         .take_while(|(old, new)| old == new)
         .map(|(c, _)| c.len_utf8())
         .sum();
-    let after = (old.len() - at).min(tail);
-    units(&new[..new.len() - after])
+    let after = old.len() - at;
+    let now = if after <= tail {
+        new.len() - after
+    } else {
+        in_its_line(old, new, at).unwrap_or(new.len() - tail)
+    };
+    units(&new[..now])
+}
+
+/// The byte of `new` where the byte `at` of `old` is, when its line stayed:
+/// something changed both above and under it.
+fn in_its_line(old: &str, new: &str, at: usize) -> Option<usize> {
+    let above = &old[..at];
+    let line = above.matches('\n').count();
+    let column = at - above.rfind('\n').map_or(0, |end| end + 1);
+    let lines = |text: &'_ str| -> Vec<String> { text.split('\n').map(str::to_string).collect() };
+    let now = lines(new);
+    let stayed = matches(&now, &lines(old));
+    let to = stayed.iter().position(|was| *was == Some(line))?;
+    let over: usize = now[..to].iter().map(|line| line.len() + 1).sum();
+    Some(over + column)
 }
 
 /// "+ Prázdny slajd" with the caret (UTF-16 units) in `text`: where to insert
@@ -339,6 +374,24 @@ mod tests {
         held.follow("a");
         held.answered();
         assert!(!held.is_unsaved());
+    }
+
+    #[test]
+    fn a_refused_text_is_refused_until_it_is_another_one() {
+        let mut held = draft("a");
+        held.write("a\nlong".to_string());
+        let sent = held.send();
+        held.write("a\nl".to_string());
+        held.refuse(sent.clone());
+        assert!(!held.is_refused(), "shortened meanwhile");
+        held.write(sent);
+        assert!(held.is_refused());
+        // Another device's words do not make it shorter.
+        assert!(held.follow("b\na"));
+        assert_eq!(held.text(), "b\na\nlong");
+        assert!(held.is_refused() && held.is_unsaved());
+        held.send();
+        assert!(!held.is_refused(), "the preacher's button");
     }
 
     #[test]
