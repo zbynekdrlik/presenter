@@ -7,7 +7,7 @@ use crate::state::interpreter_tips::TipOrigin;
 use axum::http::{HeaderValue, Method, StatusCode};
 use presenter_core::interpreter_tips::NewTipRequest;
 use presenter_core::listen::mics::MicConfig;
-use presenter_persistence::{NewSermon, SermonItemRecord, SermonWrite, SettingsAuditEntry};
+use presenter_persistence::{NewSermon, SermonWrite, SettingsAuditEntry};
 use serde_json::{json, Value};
 
 async fn send(state: &AppState, method: Method, uri: &str, body: Value) -> (StatusCode, Value) {
@@ -217,27 +217,12 @@ async fn the_context_reads_todays_sermon_references_and_active_tip_terms() {
         })
         .await
         .unwrap();
-    let item = SermonItemRecord {
-        id: uuid::Uuid::new_v4(),
-        translation_code: "slk-seb".to_string(),
-        book_code: "HEB".to_string(),
-        book_number: 58,
-        book_name: "Hebrejom".to_string(),
-        chapter: 11,
-        verse_start: 1,
-        verse_end: 3,
-        source: Vec::new(),
-        edited: None,
-        slide_count: 0,
-        created_at: chrono::Utc::now(),
-        updated_at: chrono::Utc::now(),
-    };
     let write = SermonWrite {
         expected_revision: 0,
         title: "Kázeň".to_string(),
         service_date: today,
         secondary_translation_code: None,
-        items: vec![item],
+        text: "Hebrejom 11:1-3 (SEB)\n1 Viera".to_string(),
         slides: Vec::new(),
     };
     state

@@ -27,6 +27,7 @@ async fn a_change_of_a_vanished_presentation_is_a_404() {
         metadata: None,
     };
     let slides = NewSlides {
+        after: None,
         slides: vec![slide],
     };
     let order = SlideOrder { slide_ids: vec![] };

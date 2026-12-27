@@ -293,8 +293,8 @@ impl AppState {
 
     /// Replace every slide of a plain Bible presentation in one transaction
     /// (#939: the AI corrects the presentation it made instead of creating
-    /// another). A sermon refuses first — its slides are generated from its
-    /// items; an unknown id is `NotFound`.
+    /// another). A sermon refuses first — its slides are made from its text; an
+    /// unknown id is `NotFound`.
     pub async fn replace_bible_presentation_slides(
         &self,
         id: BiblePresentationId,
@@ -315,34 +315,64 @@ impl AppState {
         id: BiblePresentationId,
         new_slides: Vec<BiblePresentationSlide>,
     ) -> anyhow::Result<BiblePresentation> {
-        self.append_bible_presentation_slides_as(id, new_slides, &SermonOrigin::unattributed())
+        self.add_bible_slides(id, None, new_slides, &SermonOrigin::unattributed())
             .await
     }
 
-    /// Append slides; `origin` labels the write when the presentation is a
-    /// sermon. #917: one kind of presentation for the operator — a sermon takes
-    /// the verses too, as new items (its slides are generated from its items,
-    /// #851 §8.2), never as stored slides.
-    pub(crate) async fn append_bible_presentation_slides_as(
+    /// Add slides after `after` (None = at the end); `origin` labels the write
+    /// when the presentation is a sermon. #917: one kind of presentation for the
+    /// operator — a sermon takes them too, into its text.
+    pub(crate) async fn add_bible_slides(
         &self,
         id: BiblePresentationId,
+        after: Option<BibleSlideId>,
         new_slides: Vec<BiblePresentationSlide>,
         origin: &SermonOrigin,
     ) -> anyhow::Result<BiblePresentation> {
         if self.repository.is_sermon(id).await? {
-            return self.append_to_sermon(id, &new_slides, origin).await;
+            return self.add_to_sermon(id, after, &new_slides, origin).await;
         }
         // Note: empty slides are permitted — the operator UI's "add empty
         // slide" button intentionally creates placeholder slides that the
         // operator fills in by editing text in place.
-        let presentation = self
-            .repository
-            .append_bible_presentation_slides(id, &new_slides)
-            .await?;
+        let presentation = match after {
+            Some(after) => self.insert_bible_slides(id, after, new_slides).await?,
+            None => {
+                self.repository
+                    .append_bible_presentation_slides(id, &new_slides)
+                    .await?
+            }
+        };
         self.live_hub.publish(LiveEvent::BibleSlidesChanged {
             presentation_id: presentation.id.to_string(),
         });
         Ok(presentation)
+    }
+
+    async fn insert_bible_slides(
+        &self,
+        id: BiblePresentationId,
+        after: BibleSlideId,
+        new_slides: Vec<BiblePresentationSlide>,
+    ) -> anyhow::Result<BiblePresentation> {
+        const GONE: RepositoryError = RepositoryError::NotFound("bible presentation not found");
+        let mut held = self
+            .repository
+            .fetch_bible_presentation(id)
+            .await?
+            .ok_or(GONE)?;
+        let at = held.slides.iter().position(|slide| slide.id == after);
+        let at = at.ok_or(RepositoryError::NotFound("slide not found in presentation"))? + 1;
+        held.slides.splice(at..at, new_slides);
+        self.repository
+            .replace_bible_presentation_slides(id, &held.slides)
+            .await?;
+        // Read again: the repository numbers the slides.
+        Ok(self
+            .repository
+            .fetch_bible_presentation(id)
+            .await?
+            .ok_or(GONE)?)
     }
 
     /// Delete a single slide from a bible presentation. Implemented via
@@ -353,7 +383,7 @@ impl AppState {
         presentation_id: BiblePresentationId,
         slide_id: BibleSlideId,
     ) -> anyhow::Result<BiblePresentation> {
-        // #917: a sermon's slide is its item's — the item goes.
+        // #1150: a sermon's slide goes from its text.
         if self.repository.is_sermon(presentation_id).await? {
             return self
                 .delete_sermon_slide(presentation_id, slide_id, &SermonOrigin::unattributed())
@@ -395,7 +425,7 @@ impl AppState {
         presentation_id: BiblePresentationId,
         slide_ids: Vec<BibleSlideId>,
     ) -> anyhow::Result<BiblePresentation> {
-        // #917: a sermon's slide order is its item order.
+        // #1150: a sermon's slides are ordered in its text.
         if self.repository.is_sermon(presentation_id).await? {
             return self
                 .reorder_sermon_slides(presentation_id, &slide_ids, &SermonOrigin::unattributed())
@@ -457,7 +487,12 @@ impl AppState {
         secondary_reference: String,
         metadata: Option<BibleSlideMetadata>,
     ) -> anyhow::Result<BiblePresentationSlide> {
-        self.refuse_if_sermon(presentation_id).await?;
+        if self.repository.is_sermon(presentation_id).await? {
+            let origin = SermonOrigin::unattributed();
+            return self
+                .write_sermon_slide(presentation_id, slide_id, &main_text, &origin)
+                .await;
+        }
         let mut presentation = self
             .repository
             .fetch_bible_presentation(presentation_id)
@@ -729,8 +764,9 @@ impl AppState {
         reference_metadata: BibleSlideReferenceMetadata,
         origin: BibleShowOrigin,
     ) {
-        let broadcast = slide_broadcast(&output, reference_metadata);
-        self.show_bible_on_wall(output, broadcast, &origin).await;
+        let change = slide_change(output, reference_metadata, origin);
+        let mut order = self.bible.wall_order.lock().await;
+        self.change_wall(&mut order, change, None).await;
     }
 
     /// The one wall path of every Bible show (#850 A2b) that is not a tap:
@@ -828,6 +864,22 @@ impl AppState {
     }
 }
 
+/// What a slide does to the wall: an empty one takes the verse off it (#1150).
+fn slide_change(
+    output: BibleSlideOutput,
+    reference_metadata: BibleSlideReferenceMetadata,
+    origin: BibleShowOrigin,
+) -> WallChange {
+    if output.is_empty_slide() {
+        return WallChange::Clear;
+    }
+    WallChange::Show {
+        broadcast: Box::new(slide_broadcast(&output, reference_metadata)),
+        output,
+        origin,
+    }
+}
+
 /// The `/bible/active` broadcast of a slide show, for backwards
 /// compatibility: the reference from the metadata (a placeholder without
 /// one), the translation code only, and the slide's main reference as label.
@@ -891,7 +943,7 @@ fn numbered_verse_text(range: &[presenter_core::BiblePassage]) -> String {
         .iter()
         .map(|entry| format!("{}. {}", entry.reference.verse_start, entry.text))
         .collect::<Vec<_>>()
-        .join(super::slides::VERSE_SEPARATOR)
+        .join(presenter_core::bible::verse_text::VERSE_SEPARATOR)
 }
 
 #[cfg(test)]

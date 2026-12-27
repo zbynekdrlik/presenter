@@ -1,26 +1,26 @@
-//! Sermon preparation on the server (#851 spec §7). A write loads the sermon,
-//! computes the new item list in memory, generates the slides from the items
-//! (`generate.rs`) and commits items + slides in ONE repository transaction
-//! guarded by the expected revision (`commit.rs`): a stale write is
-//! `RepositoryError::Conflict` → 409 and is never half-applied. Then
-//! `LiveEvent::BibleSlidesChanged` is published and one INFO
-//! `presenter::bible::sermon` line is logged. Item text is a snapshot, so a
-//! Bible re-import never changes a sermon (spec §5.7).
+//! Sermon preparation on the server (#851 spec §7, #1150). A sermon is ONE
+//! text (`presenter_core::bible::sermon::Document`); a write loads it, computes
+//! the new text in memory, reads it with the Bible beside it (`reading.rs`),
+//! generates the slides (`generate.rs`) and commits text + slides in ONE
+//! repository transaction guarded by the expected revision (`commit.rs`): a
+//! stale write is `RepositoryError::Conflict` → 409 and is never half-applied.
+//! Then `LiveEvent::BibleSlidesChanged` is published and one INFO
+//! `presenter::bible::sermon` line is logged. The words are the preacher's, so
+//! a Bible re-import never changes a sermon (spec §5.7).
 
-mod append;
 mod archive;
 mod commit;
 mod generate;
 mod guard;
-mod maintain;
+mod passage;
+mod reading;
 mod slides;
-mod snapshot;
 mod view;
 mod write;
 
-pub(crate) use maintain::SermonPatch;
-pub(crate) use snapshot::ItemRange;
-pub(crate) use view::{SermonDetail, SermonItemView, SermonSlideView};
+pub(crate) use passage::VerseRange;
+pub(crate) use view::{SermonDetail, SermonPlaceView, SermonSlideView};
+pub(crate) use write::SermonPatch;
 // Persistence has a `NewSermon` too: the one with every field decided.
 pub(crate) use presenter_api::bible::sermons::NewSermon as SermonDraft;
 
@@ -67,11 +67,10 @@ impl SermonOrigin {
 pub(crate) enum SermonOp {
     Create,
     Add,
-    Edit,
-    Extend,
-    Translation,
-    Refresh,
-    DeleteItem,
+    Write,
+    Place,
+    WriteSlide,
+    DeleteSlide,
     Reorder,
     Update,
     Delete,
@@ -83,11 +82,10 @@ impl SermonOp {
         match self {
             Self::Create => "create",
             Self::Add => "add",
-            Self::Edit => "edit",
-            Self::Extend => "extend",
-            Self::Translation => "translation",
-            Self::Refresh => "refresh",
-            Self::DeleteItem => "delete_item",
+            Self::Write => "write",
+            Self::Place => "place",
+            Self::WriteSlide => "write_slide",
+            Self::DeleteSlide => "delete_slide",
             Self::Reorder => "reorder",
             Self::Update => "update",
             Self::Delete => "delete",
@@ -97,7 +95,7 @@ impl SermonOp {
 }
 
 /// A sermon request the server refuses with 422 and this Slovak message (an
-/// invalid range, the NLT as an item translation, a text too long …). Decided
+/// invalid range, the NLT as a place's translation, a text too long …). Decided
 /// in the state layer, so it is its own type (repository-error-pattern rule:
 /// never forced through `RepositoryError`); `router/bible/sermons.rs` maps it.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]

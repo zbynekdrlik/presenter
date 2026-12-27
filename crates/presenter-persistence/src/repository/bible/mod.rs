@@ -28,8 +28,7 @@ mod study_sources;
 
 pub use occurrences::StrongsVerse;
 pub use sermons::{
-    NewSermon, SermonItemRecord, SermonRecord, SermonSnapshot, SermonSummary, SermonWrite,
-    SERMON_CONFLICT, SERMON_NOT_FOUND,
+    NewSermon, SermonRecord, SermonSummary, SermonWrite, SERMON_CONFLICT, SERMON_NOT_FOUND,
 };
 pub use study_bookmark_folders::{
     StudyBookmarkFolderRecord, FOLDER_NAME_TAKEN, FOLDER_NOT_FOUND, FOLDER_ORDER_STALE,

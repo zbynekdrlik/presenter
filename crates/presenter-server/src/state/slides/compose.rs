@@ -8,7 +8,7 @@ use presenter_core::{BiblePassage, BibleTranslation, Slide, SlideContent, SlideG
 use std::collections::{BTreeSet, HashMap};
 
 use super::verse_split::{part_letter, split_verse};
-use super::verse_text::VERSE_SEPARATOR;
+use presenter_core::bible::verse_text::VERSE_SEPARATOR;
 
 /// Typed input for the AI-facing bible composer. A stream of these is
 /// produced by the LLM after it edits DB verses against the sermon text,

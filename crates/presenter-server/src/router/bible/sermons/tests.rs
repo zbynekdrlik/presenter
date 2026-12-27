@@ -7,11 +7,8 @@ use crate::state::sermons::local_today;
 use crate::state::AppState;
 use axum::extract::ConnectInfo;
 use axum::http::{Method, StatusCode};
-use chrono::Utc;
-use presenter_core::bible::sermon::SourceVerse;
 use presenter_core::bible::BibleIngestionBatch;
 use presenter_core::{BiblePassage, BibleReference, BibleTranslation};
-use presenter_persistence::{NewSermon, SermonItemRecord, SermonWrite};
 use serde_json::{json, Value};
 use std::net::SocketAddr;
 use uuid::Uuid;
@@ -35,57 +32,31 @@ async fn seeded_state() -> AppState {
     state
 }
 
-const CUT: &str = "#Viera# je zárukou toho, v čo dúfame";
+/// Heb 11:1 cut to `1a` with "Viera" emphasized.
+const CUT: &str = "Hebrejom 11:1 (SEB)\n#Viera# je zárukou toho, v čo dúfame";
 
-/// A state with one sermon dated today holding Heb 11:1 cut to `1a` with
-/// "Viera" emphasized, its slides generated; returns the sermon id.
+async fn new_sermon(state: &AppState) -> String {
+    let body = json!({ "serviceDate": local_today(), "defaultTranslation": "slk-seb" });
+    let (status, sermon) = raw(state, Method::POST, "/bible/sermons", Some(body)).await;
+    assert_eq!(status, StatusCode::OK, "{sermon}");
+    sermon["id"].as_str().expect("id").to_string()
+}
+
+async fn write(state: &AppState, id: &str, revision: i64, text: &str) -> Value {
+    let uri = format!("/bible/sermons/{id}/text");
+    let body = json!({ "expectedRevision": revision, "text": text });
+    let (status, sermon) = raw(state, Method::PUT, &uri, Some(body)).await;
+    assert_eq!(status, StatusCode::OK, "{sermon}");
+    sermon
+}
+
+/// A state with one sermon dated today holding `CUT` (revision 1); returns the
+/// sermon id.
 async fn with_a_sermon() -> (AppState, String) {
     let state = seeded_state().await;
-    let new = NewSermon {
-        title: "Kázeň".to_string(),
-        service_date: local_today(),
-        default_translation_code: "slk-seb".to_string(),
-        secondary_translation_code: None,
-        author_email: None,
-    };
-    let created = state
-        .repository()
-        .create_sermon(&new)
-        .await
-        .expect("create");
-    let item = SermonItemRecord {
-        id: Uuid::new_v4(),
-        translation_code: "slk-seb".to_string(),
-        book_code: "HEB".to_string(),
-        book_number: 58,
-        book_name: "Hebrejom".to_string(),
-        chapter: 11,
-        verse_start: 1,
-        verse_end: 1,
-        source: vec![SourceVerse {
-            verse: 1,
-            text: HEB_11_1.to_string(),
-        }],
-        edited: Some(CUT.to_string()),
-        slide_count: 0,
-        created_at: Utc::now(),
-        updated_at: Utc::now(),
-    };
-    let write = SermonWrite {
-        expected_revision: 0,
-        title: "Kázeň".to_string(),
-        service_date: local_today(),
-        secondary_translation_code: None,
-        items: vec![item],
-        slides: Vec::new(),
-    };
-    state
-        .repository()
-        .save_sermon_change(created.id, &write)
-        .await
-        .expect("seed write");
-    state.regenerate_future_sermons(local_today()).await;
-    (state, created.id.to_string())
+    let id = new_sermon(&state).await;
+    write(&state, &id, 0, CUT).await;
+    (state, id)
 }
 
 #[tokio::test]
@@ -97,29 +68,26 @@ async fn the_reads_answer_camel_case_json() {
     assert_eq!(list["today"], json!(local_today()));
     assert!(list["defaultServiceDate"].is_string());
     assert_eq!(list["sermons"][0]["id"], id.as_str());
-    assert_eq!(list["sermons"][0]["itemCount"], 1);
+    assert_eq!(list["sermons"][0]["placeCount"], 1);
     assert_eq!(list["sermons"][0]["slideCount"], 1);
     let (status, sermon) = raw(&state, Method::GET, &format!("/bible/sermons/{id}"), None).await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(sermon["revision"], 2);
+    assert_eq!(sermon["revision"], 1);
+    assert_eq!(sermon["text"], CUT);
     assert_eq!(sermon["defaultTranslation"], "slk-seb");
     assert_eq!(sermon["secondaryTranslation"], Value::Null);
-    let item = &sermon["items"][0];
-    assert_eq!(item["label"], "Hebrejom 11:1a (SEB)");
-    assert_eq!(item["book"], "Hebrejom");
-    assert_eq!(item["source"][0]["text"], HEB_11_1);
-    assert_eq!(item["edited"], CUT);
-    assert_eq!(item["verseBefore"], Value::Null);
     assert_eq!(
-        item["renderedText"],
-        "1. VIERA je zárukou toho, v čo dúfame"
+        sermon["places"][0],
+        json!({
+            "label": "Hebrejom 11:1a (SEB)", "translation": "slk-seb", "bookCode": "HEB",
+            "chapter": 11, "verseStart": 1, "verseEnd": 1, "verseBefore": null,
+            "verseAfter": null, "bibleText": false,
+        })
     );
-    assert_eq!(item["sourceChanged"], false);
     let slide = &sermon["slides"][0];
     assert_eq!(slide["mainText"], "1. VIERA je zárukou toho, v čo dúfame");
     assert_eq!(slide["mainReference"], "Hebrejom 11:1a (SEB)");
-    assert_eq!(slide["itemId"], item["id"]);
-    assert_eq!(item["slideIds"][0], slide["id"]);
+    assert_eq!(slide["place"], 0);
     let (status, today) = raw(&state, Method::GET, "/bible/sermons/today", None).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(today[0]["id"], id.as_str());
@@ -193,7 +161,10 @@ async fn create_records_the_author_and_delete_is_204_then_404() {
     assert_eq!(status, StatusCode::OK, "{created}");
     assert_eq!(created["authorEmail"], "preacher@example.org");
     assert_eq!(created["revision"], 0);
-    assert_eq!(created["items"], json!([]));
+    assert_eq!(
+        (&created["text"], &created["places"]),
+        (&json!(""), &json!([]))
+    );
     let uri = format!("/bible/sermons/{}", created["id"].as_str().expect("id"));
     let (status, _) = raw(&state, Method::DELETE, &uri, None).await;
     assert_eq!(status, StatusCode::NO_CONTENT);
@@ -267,149 +238,94 @@ async fn the_slide_editor_changes_a_sermon() {
     assert_eq!(list[0]["sermonDate"], json!(local_today()));
 }
 
-// ---- #851 P4c: add and edit items ----------------------------------------------
-
-async fn new_sermon(state: &AppState) -> Value {
-    let body = json!({ "serviceDate": local_today(), "defaultTranslation": "slk-seb" });
-    let (status, sermon) = raw(state, Method::POST, "/bible/sermons", Some(body)).await;
-    assert_eq!(status, StatusCode::OK, "{sermon}");
-    sermon
+/// An empty slide is the pause between two topics: shown, it takes the verse
+/// off the wall.
+#[tokio::test]
+async fn an_empty_slide_clears_the_wall() {
+    let (state, id) = with_a_sermon().await;
+    let sermon = write(&state, &id, 1, &format!("{CUT}\n\n\nTéma")).await;
+    let show = |index: usize| {
+        let slide = sermon["slides"][index]["id"].as_str().expect("slide id");
+        let uri = format!("/bible/presentations/{id}/slides/{slide}/trigger");
+        let state = state.clone();
+        async move {
+            let (status, _) = raw(&state, Method::POST, &uri, None).await;
+            assert_eq!(status, StatusCode::OK);
+            raw(&state, Method::GET, "/bible/active-slide", None)
+                .await
+                .1
+        }
+    };
+    assert_eq!(show(0).await["mainReference"], "Hebrejom 11:1a (SEB)");
+    assert_eq!(show(1).await, Value::Null);
+    assert_eq!(show(2).await["mainText"], "Téma");
 }
 
-#[tokio::test]
-async fn add_and_edit_an_item_over_http() {
-    let state = seeded_state().await;
-    let id = new_sermon(&state).await["id"]
-        .as_str()
-        .expect("id")
-        .to_string();
-    let items = format!("/bible/sermons/{id}/items");
-    let item = json!({ "expectedRevision": 0, "translation": "slk-seb", "bookCode": "HEB",
-        "chapter": 11, "verseStart": 1, "verseEnd": 1 });
-
-    let (status, added) = raw(&state, Method::POST, &items, Some(item)).await;
-    assert_eq!(status, StatusCode::OK, "{added}");
-    assert_eq!(added["items"][0]["label"], "Hebrejom 11:1 (SEB)");
-    let item_id = added["items"][0]["id"]
-        .as_str()
-        .expect("item id")
-        .to_string();
-    let text = json!({ "expectedRevision": 1, "text": CUT });
-    let uri = format!("/bible/sermons/{id}/items/{item_id}/text");
-    let (status, edited) = raw(&state, Method::PUT, &uri, Some(text)).await;
-
-    assert_eq!(status, StatusCode::OK, "{edited}");
-    assert_eq!(edited["revision"], 2);
-    assert_eq!(edited["items"][0]["label"], "Hebrejom 11:1a (SEB)");
-    assert_eq!(
-        edited["slides"][0]["mainText"],
-        "1. VIERA je zárukou toho, v čo dúfame"
-    );
-}
+// ---- the writes of the preacher's page -------------------------------------------
 
 #[tokio::test]
-async fn a_saved_places_text_and_one_more_verse_over_http() {
+async fn a_passage_and_the_bibles_words_over_http() {
     let state = seeded_state().await;
-    let id = new_sermon(&state).await["id"]
-        .as_str()
-        .expect("id")
-        .to_string();
-    let items = format!("/bible/sermons/{id}/items");
-    let item = json!({ "expectedRevision": 0, "translation": "slk-seb", "bookCode": "HEB",
-        "chapter": 11, "verseStart": 1, "verseEnd": 1, "text": CUT });
-    let (status, added) = raw(&state, Method::POST, &items, Some(item)).await;
+    let id = new_sermon(&state).await;
+    let passage = json!({ "expectedRevision": 0, "translation": "slk-seb", "bookCode": "HEB",
+        "chapter": 11, "verseStart": 1, "verseEnd": 1, "text": "moje znenie" });
+    let uri = format!("/bible/sermons/{id}/passages");
+    let (status, added) = raw(&state, Method::POST, &uri, Some(passage)).await;
     assert_eq!(status, StatusCode::OK, "{added}");
-    assert_eq!(added["items"][0]["edited"], CUT);
+    assert_eq!(added["text"], "Hebrejom 11:1 (SEB)\nmoje znenie");
 
-    let item_id = added["items"][0]["id"].as_str().expect("item id");
-    let extend = json!({ "expectedRevision": 1, "side": "before" });
-    let uri = format!("{items}/{item_id}/extend");
-    let (status, body) = raw(&state, Method::POST, &uri, Some(extend)).await;
+    let place = format!("/bible/sermons/{id}/places/0");
+    let more = json!({ "expectedRevision": 1, "change": { "oneMoreVerse": "before" } });
+    let (status, body) = raw(&state, Method::POST, &place, Some(more)).await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(body["message"], "Ďalší verš sa pridať nedá");
+    let bible = json!({ "expectedRevision": 1,
+        "change": { "bibleText": { "translation": "slk-seb" } } });
+    let (status, whole) = raw(&state, Method::POST, &place, Some(bible)).await;
+    assert_eq!(status, StatusCode::OK, "{whole}");
+    assert_eq!(whole["text"], format!("Hebrejom 11:1 (SEB)\n{HEB_11_1}"));
+    assert_eq!(whole["places"][0]["bibleText"], true);
 }
 
 #[tokio::test]
-async fn item_refusals_are_422_409_and_404() {
+async fn refusals_are_422_409_and_404() {
     let state = seeded_state().await;
-    let id = new_sermon(&state).await["id"]
-        .as_str()
-        .expect("id")
-        .to_string();
-    let items = format!("/bible/sermons/{id}/items");
+    let id = new_sermon(&state).await;
+    let uri = format!("/bible/sermons/{id}/passages");
     let nlt = json!({ "expectedRevision": 0, "translation": "eng-nlt", "bookCode": "HEB",
         "chapter": 11, "verseStart": 1, "verseEnd": 1 });
-    let stale = json!({ "expectedRevision": 7, "translation": "slk-seb", "bookCode": "HEB",
-        "chapter": 11, "verseStart": 1, "verseEnd": 1 });
-
-    let (status, body) = raw(&state, Method::POST, &items, Some(nlt)).await;
+    let (status, body) = raw(&state, Method::POST, &uri, Some(nlt)).await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(
         body["message"],
         "NLT sa do kázne neukladá — vyber iný preklad"
     );
-    let (status, body) = raw(&state, Method::POST, &items, Some(stale)).await;
+    let stale = json!({ "expectedRevision": 7, "text": "iné" });
+    let uri = format!("/bible/sermons/{id}/text");
+    let (status, body) = raw(&state, Method::PUT, &uri, Some(stale)).await;
     assert_eq!(status, StatusCode::CONFLICT);
     assert_eq!(body["message"], "sermon changed on another device");
-    let text = json!({ "expectedRevision": 0, "text": null });
-    let missing = format!("/bible/sermons/{id}/items/{}/text", Uuid::new_v4());
-    let (status, _) = raw(&state, Method::PUT, &missing, Some(text)).await;
+    let bible = json!({ "expectedRevision": 0,
+        "change": { "bibleText": { "translation": null } } });
+    let uri = format!("/bible/sermons/{id}/places/0");
+    let (status, _) = raw(&state, Method::POST, &uri, Some(bible)).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
 
-// ---- #851 P4d: item upkeep, reorder, update, regenerate ---------------------------
-
 #[tokio::test]
-async fn upkeep_routes_answer_the_whole_sermon() {
+async fn title_and_slides_made_again_answer_the_whole_sermon() {
     let (state, id) = with_a_sermon().await;
-    let (_, sermon) = raw(&state, Method::GET, &format!("/bible/sermons/{id}"), None).await;
-    let item_id = sermon["items"][0]["id"]
-        .as_str()
-        .expect("item id")
-        .to_string();
-    let item_uri = format!("/bible/sermons/{id}/items/{item_id}");
-
-    let refresh = json!({ "expectedRevision": 2, "refreshSource": true });
-    let (status, refreshed) = raw(&state, Method::PATCH, &item_uri, Some(refresh)).await;
-    assert_eq!(
-        (status, refreshed["revision"].clone()),
-        (StatusCode::OK, json!(3))
-    );
-    assert_eq!(refreshed["items"][0]["edited"], CUT);
-    let neither = json!({ "expectedRevision": 3 });
-    let (status, _) = raw(&state, Method::PATCH, &item_uri, Some(neither)).await;
-    assert_eq!(status, StatusCode::BAD_REQUEST);
-    let reorder = json!({ "expectedRevision": 3, "itemIds": [item_id] });
-    let uri = format!("/bible/sermons/{id}/items/reorder");
-    let (status, reordered) = raw(&state, Method::POST, &uri, Some(reorder)).await;
-    assert_eq!(
-        (status, reordered["revision"].clone()),
-        (StatusCode::OK, json!(4))
-    );
-    let rename = json!({ "expectedRevision": 4, "title": "Viera", "secondaryTranslation": null });
-    let (status, renamed) = raw(
-        &state,
-        Method::PATCH,
-        &format!("/bible/sermons/{id}"),
-        Some(rename),
-    )
-    .await;
+    let uri = format!("/bible/sermons/{id}");
+    let rename = json!({ "expectedRevision": 1, "title": "Viera", "secondaryTranslation": null });
+    let (status, renamed) = raw(&state, Method::PATCH, &uri, Some(rename)).await;
     assert_eq!(status, StatusCode::OK, "{renamed}");
     assert_eq!(renamed["title"], "Viera");
-    let regenerate = json!({ "expectedRevision": 5 });
-    let uri = format!("/bible/sermons/{id}/regenerate");
-    let (status, regenerated) = raw(&state, Method::POST, &uri, Some(regenerate)).await;
-    assert_eq!(
-        (status, regenerated["revision"].clone()),
-        (StatusCode::OK, json!(6))
-    );
-    let delete = format!("{item_uri}?expectedRevision=6");
-    let (status, emptied) = raw(&state, Method::DELETE, &delete, None).await;
-    assert_eq!(status, StatusCode::OK, "{emptied}");
-    assert_eq!(
-        (emptied["items"].clone(), emptied["slides"].clone()),
-        (json!([]), json!([]))
-    );
+    let again = json!({ "expectedRevision": 2 });
+    let uri = format!("{uri}/regenerate");
+    let (status, regenerated) = raw(&state, Method::POST, &uri, Some(again)).await;
+    assert_eq!(status, StatusCode::OK, "{regenerated}");
+    assert_eq!(regenerated["revision"], 3);
+    assert_eq!(regenerated["slides"], renamed["slides"]);
 }
 
 /// #850 B2d: "Táto bohoslužba" leaves a sermon's slide out (its text is the
@@ -459,96 +375,57 @@ async fn shown_today_keeps_a_plain_presentation_slide_but_never_a_sermons() {
     assert_eq!(shown[0]["bookCode"], "HEB");
 }
 
-/// #917: the operator console adds verses to a sermon (they become items); a
-/// slide that is no verse is a 422 with the reason, never a bare 409.
+/// #917, #1150: the operator console adds, orders and deletes a sermon's
+/// slides like any other presentation's.
 #[tokio::test]
-async fn the_console_adds_verses_to_a_sermon_and_an_empty_slide_gets_a_reason() {
+async fn the_console_adds_orders_and_deletes_a_sermons_slides() {
     let (state, id) = with_a_sermon().await;
-    let sermon_uri = format!("/bible/sermons/{id}");
-    let (_, before) = raw(&state, Method::GET, &sermon_uri, None).await;
-    let items_before = before["items"].as_array().expect("items").len();
+    let uri = format!("/bible/presentations/{id}");
+    let slides = |answer: &Value| -> Vec<(String, String)> {
+        let all = answer["slides"].as_array().expect("slides").iter();
+        all.map(|slide| {
+            let text = |name: &str| slide[name].as_str().expect("text").to_string();
+            (text("id"), text("bibleMainReference"))
+        })
+        .collect()
+    };
+    let (_, before) = raw(&state, Method::GET, &uri, None).await;
+    let first = slides(&before).remove(0).0;
     let bible = json!({
         "translationCode": "slk-seb", "book": "Hebrejom", "bookCode": "HEB", "bookNumber": 58,
         "chapter": 11, "verses": [{ "start": 1, "end": 1 }],
     });
-    let append = format!("/bible/presentations/{id}/append");
-    let (status, appended) = raw(
-        &state,
-        Method::POST,
-        &append,
-        Some(json!({ "slides": [{
-            "bibleMain": HEB_11_1, "bibleTranslation": "",
-            "bibleMainReference": "Hebrejom 11:1 (SEB)",
-            "metadata": { "bible": bible },
-        }] })),
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK, "{appended}");
-    let (_, after) = raw(&state, Method::GET, &sermon_uri, None).await;
-    assert_eq!(
-        after["items"].as_array().expect("items").len(),
-        items_before + 1
-    );
-    assert_eq!(
-        appended["slides"].as_array().expect("slides").len(),
-        after["slides"].as_array().expect("slides").len()
-    );
+    let sent = json!({ "after": first, "slides": [
+        { "bibleMain": "", "bibleTranslation": "" },
+        { "bibleMain": HEB_11_1, "bibleTranslation": "", "metadata": { "bible": bible } },
+    ] });
+    let append = format!("{uri}/append");
+    let (status, longer) = raw(&state, Method::POST, &append, Some(sent)).await;
+    assert_eq!(status, StatusCode::OK, "{longer}");
+    let all = slides(&longer);
+    let named: Vec<&str> = all
+        .iter()
+        .map(|(_, reference)| reference.as_str())
+        .collect();
+    assert_eq!(named, ["Hebrejom 11:1a (SEB)", "", "Hebrejom 11:1 (SEB)"]);
 
-    let (status, refused) = raw(
-        &state,
-        Method::POST,
-        &append,
-        Some(json!({ "slides": [{ "bibleMain": "", "bibleTranslation": "" }] })),
-    )
-    .await;
-    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
-    assert_eq!(
-        refused["message"],
-        "Do kázne sa pridávajú len verše z Biblie"
-    );
-}
+    let order = json!({ "slideIds": [all[2].0, all[1].0, all[0].0] });
+    let reorder = format!("{uri}/slides/reorder");
+    let (status, ordered) = raw(&state, Method::POST, &reorder, Some(order)).await;
+    assert_eq!(status, StatusCode::OK, "{ordered}");
+    let turned: Vec<_> = all.iter().rev().cloned().collect();
+    assert_eq!(slides(&ordered), turned);
 
-#[tokio::test]
-async fn the_console_reorders_and_deletes_a_sermons_slides_through_its_items() {
-    let (state, id) = with_a_sermon().await;
-    // A second item (Heb 11:1 again — the fixture holds one verse).
-    let (_, current) = raw(&state, Method::GET, &format!("/bible/sermons/{id}"), None).await;
-    let add = json!({ "expectedRevision": current["revision"], "translation": "slk-seb",
-        "bookCode": "HEB", "chapter": 11, "verseStart": 1, "verseEnd": 1 });
-    let uri = format!("/bible/sermons/{id}/items");
-    let (status, sermon) = raw(&state, Method::POST, &uri, Some(add)).await;
-    assert_eq!(status, StatusCode::OK, "{sermon}");
-    let first = sermon["items"][0]["slideIds"][0]
-        .as_str()
-        .expect("slide")
-        .to_string();
-    let second = sermon["items"][1]["slideIds"][0]
-        .as_str()
-        .expect("slide")
-        .to_string();
-    let first_item = sermon["items"][0]["id"].clone();
-    let second_item = sermon["items"][1]["id"].clone();
+    let delete = format!("{uri}/slides/{}", all[2].0);
+    let (status, left) = raw(&state, Method::DELETE, &delete, None).await;
+    assert_eq!(status, StatusCode::OK, "{left}");
+    assert_eq!(slides(&left), turned[1..]);
+    let (_, sermon) = raw(&state, Method::GET, &format!("/bible/sermons/{id}"), None).await;
+    assert_eq!(sermon["text"], format!("\n\n{CUT}"));
 
-    let reorder = json!({ "slideIds": [second, first] });
-    let uri = format!("/bible/presentations/{id}/slides/reorder");
-    let (status, answer) = raw(&state, Method::POST, &uri, Some(reorder)).await;
-    assert_eq!(status, StatusCode::OK, "{answer}");
-    let (_, after) = raw(&state, Method::GET, &format!("/bible/sermons/{id}"), None).await;
-    assert_eq!(after["items"][0]["id"], second_item);
-
-    // The fixture's first item carries the pastor's cuts: refused with the reason.
-    let uri = format!("/bible/presentations/{id}/slides/{first}");
-    let (status, answer) = raw(&state, Method::DELETE, &uri, None).await;
-    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{answer}");
-    assert_eq!(
-        answer["message"],
-        "Táto snímka patrí k položke kázne s úpravami alebo s viacerými snímkami — zmaž ju v Štúdiu"
-    );
-
-    let uri = format!("/bible/presentations/{id}/slides/{second}");
-    let (status, answer) = raw(&state, Method::DELETE, &uri, None).await;
-    assert_eq!(status, StatusCode::OK, "{answer}");
-    let (_, after) = raw(&state, Method::GET, &format!("/bible/sermons/{id}"), None).await;
-    assert_eq!(after["items"].as_array().expect("items").len(), 1);
-    assert_eq!(after["items"][0]["id"], first_item);
+    let unknown = json!({ "after": all[2].0, "slides": [
+        { "bibleMain": "", "bibleTranslation": "" },
+    ] });
+    let (status, _) = raw(&state, Method::POST, &append, Some(unknown)).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
 }

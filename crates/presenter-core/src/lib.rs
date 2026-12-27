@@ -21,6 +21,7 @@ pub mod interpreter_tips;
 pub mod library;
 pub mod listen;
 pub mod live;
+pub mod matching;
 pub mod osc;
 pub mod phone_shell;
 pub mod playlist;

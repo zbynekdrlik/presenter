@@ -263,9 +263,16 @@ impl BibleSlideOutput {
         }
     }
 
-    /// Returns true if there's any content to display
-    pub fn has_content(&self) -> bool {
-        !self.main_text.is_empty() || !self.secondary_text.is_empty()
+    /// An empty slide: shown, it takes the verse off the wall (#1150).
+    pub fn is_empty_slide(&self) -> bool {
+        [
+            &self.main_text,
+            &self.main_reference,
+            &self.secondary_text,
+            &self.secondary_reference,
+        ]
+        .iter()
+        .all(|text| text.trim().is_empty())
     }
 }
 

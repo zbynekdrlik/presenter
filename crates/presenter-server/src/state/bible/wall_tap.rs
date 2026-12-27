@@ -35,12 +35,7 @@ impl AppState {
         origin: BibleShowOrigin,
         request: TappedRequest,
     ) -> anyhow::Result<TapAnswer> {
-        let broadcast = Box::new(super::slide_broadcast(&output, reference_metadata));
-        let change = WallChange::Show {
-            output,
-            broadcast,
-            origin,
-        };
+        let change = super::slide_change(output, reference_metadata, origin);
         self.change_wall_if_newest(change, request).await
     }
 
