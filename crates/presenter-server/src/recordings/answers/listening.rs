@@ -41,7 +41,9 @@ async fn listening() {
     for mode in ["off", "auto", "wrong"] {
         on.put("/listen/session", json!({ "mode": mode })).await;
     }
+    on.get("/listen/status").await;
     on.get("/listen/guest/languages").await;
+    on.get("/listen/guest/qr").await;
     on.finish();
 }
 
@@ -52,7 +54,7 @@ async fn interpreter() {
     on.get(tips).await;
     let said = json!({ "senderName": "Eva", "sourceTerm": "milosť", "targetTerm": "grace" });
     let made = on.post(tips, said.clone()).await;
-    let id = made["tip"]["id"].as_i64().unwrap();
+    let id = made["id"].as_i64().unwrap();
     on.post(tips, said).await;
     for tip in [
         json!({ "senderName": "Eva", "note": "Slower, please" }),

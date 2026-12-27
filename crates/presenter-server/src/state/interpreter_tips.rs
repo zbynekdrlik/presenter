@@ -20,6 +20,7 @@ mod rate_limit;
 use super::AppState;
 use crate::live::LiveEvent;
 use chrono::{DateTime, Local, NaiveDate, Utc};
+use presenter_api::interpreter::TipScope;
 use presenter_core::interpreter_tips::{
     find_recent_duplicate, is_active, service_date_string, validate_tip, NewTipRequest, TipDto,
     TipValidationError, TipsList, ValidTip, TIP_LIVE_LIST_CAP, TIP_RETENTION_DAYS,
@@ -48,17 +49,6 @@ impl TipClock for SystemTipClock {
     fn service_date(&self, at: DateTime<Utc>) -> NaiveDate {
         at.with_timezone(&Local).date_naive()
     }
-}
-
-/// Which tips `GET /interpreter/tips` answers with.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub(crate) enum TipScope {
-    /// The interpreter's screen: the active tips.
-    #[default]
-    Active,
-    /// The šepkár page: every tip of today, hidden ones included.
-    Today,
 }
 
 /// Who sent a request: audit + rate-limit key, never shown to anyone.

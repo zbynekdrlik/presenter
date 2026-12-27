@@ -240,12 +240,9 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/network-mode", get(network_mode::get_network_mode))
         // Everything the study page asks for (#1114: also served alone, at its own address).
         .merge(study_site::study_routes())
-        // #999: the guest endpoints `/listen/guest/*` + the operator's QR page.
         .merge(listen_guest::routes())
-        // #852: šepkár tips for the interpreter (/interpreter/tips*).
-        .merge(interpreter_tips::router())
-        // #852 C1a: listening microphones + the VBAN receiver status.
-        .merge(listen::router())
+        .merge(interpreter_tips::routes())
+        .merge(listen::routes())
         .merge(stream::routes());
     served(router, state)
 }
@@ -458,6 +455,18 @@ impl AppError {
         )
     }
 
+    /// A broken rule `R` of the core is said in its own words (422); anything
+    /// else by the conversion below.
+    fn by_rule<R>(err: anyhow::Error) -> Self
+    where
+        R: std::fmt::Display + std::fmt::Debug + Send + Sync + 'static,
+    {
+        match err.downcast_ref::<R>() {
+            Some(rule) => Self::unprocessable(rule.to_string()),
+            None => Self::from(err),
+        }
+    }
+
     /// 409: the request targeted state that changed underneath it (#558 V8 —
     /// a paste's `anchorSlideId` no longer exists because a concurrent
     /// structural edit removed it). The client should refresh and retry,
@@ -490,6 +499,17 @@ impl AppError {
             StatusCode::BAD_GATEWAY
         };
         Self::new(status, anyhow::anyhow!(err.to_string()))
+    }
+
+    /// 429 with `Retry-After`: who asks so often waits.
+    fn too_many_requests(message: impl Into<String>, retry_after_secs: u64) -> Self {
+        Self {
+            retry_after: Some(retry_after_secs),
+            ..Self::new(
+                StatusCode::TOO_MANY_REQUESTS,
+                anyhow::anyhow!(message.into()),
+            )
+        }
     }
 
     /// 503 with `Retry-After: <retry_after_secs>` header.

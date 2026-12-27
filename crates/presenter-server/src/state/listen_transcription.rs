@@ -12,6 +12,7 @@
 
 use async_trait::async_trait;
 use chrono::NaiveDate;
+use presenter_api::interpreter::TipScope;
 use presenter_core::listen::ai_tips::{AiTipsRow, AI_TIPS_KEY};
 use presenter_core::listen::context::{context_terms, reference_term, ContextInputs};
 use presenter_core::listen::transcription::{
@@ -21,7 +22,6 @@ use presenter_core::listen::transcription::{
 use presenter_persistence::SettingsAuditSource;
 use serde::de::DeserializeOwned;
 
-use super::interpreter_tips::TipScope;
 use super::AppState;
 use crate::listen::providers::ProvidersReport;
 use crate::listen::transcription::{read_context, TranscriptionStore, ASR_TARGET};

@@ -16,9 +16,11 @@
 use axum::{extract::Path, response::Response};
 use tracing::instrument;
 
+use super::super::wasm_ui;
+
 /// `GET /stream/{slug}` — the OBS browser-source output page. Always serves the
 /// standard WASM app shell; the slug is resolved client-side by the WASM app.
 #[instrument(skip_all)]
 pub(super) async fn stream_page(Path(_slug): Path<String>) -> Response {
-    super::wasm_ui::wasm_ui_shell().await
+    wasm_ui::wasm_ui_shell().await
 }

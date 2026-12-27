@@ -140,7 +140,7 @@ fn every_request_of_the_contract_is_recorded() {
     use presenter_api::library::{libraries, playlists, slides, songs};
     use presenter_api::stream::{files as stream_files, nameplates, outputs, presets, scenes};
     use presenter_api::study::{audio, bookmarks, reading, sheets, stories, talks, words};
-    use presenter_api::{stage, timers};
+    use presenter_api::{interpreter, listening, stage, timers};
 
     let files = [
         "study_reading",
@@ -160,6 +160,8 @@ fn every_request_of_the_contract_is_recorded() {
         "stream_presets",
         "stream_nameplates",
         "stream_files",
+        "listening",
+        "interpreter",
     ];
     let recorded = files.map(|file| text::recorded(&format!("answers/{file}")).unwrap_or_default());
     let asked: Vec<(&str, &str)> = recorded
@@ -198,6 +200,8 @@ fn every_request_of_the_contract_is_recorded() {
         presets::ALL,
         nameplates::ALL,
         stream_files::ALL,
+        listening::ALL,
+        interpreter::ALL,
     ];
     let missing: Vec<_> = contract
         .into_iter()

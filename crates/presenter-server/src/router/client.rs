@@ -5,10 +5,13 @@ use std::convert::Infallible;
 use std::net::SocketAddr;
 
 use axum::extract::{ConnectInfo, FromRequestParts};
+use axum::http::header::USER_AGENT;
 use axum::http::request::Parts;
+use presenter_core::interpreter_tips::clean_user_agent;
 
 use super::access_identity::AccessEmail;
 use super::integrations::extract_client_ip;
+use crate::state::interpreter_tips::TipOrigin;
 use crate::state::sermons::SermonOrigin;
 
 /// The device's address by the live socket's rule: `X-Forwarded-For` only from
@@ -32,5 +35,19 @@ impl<S: Send + Sync> FromRequestParts<S> for SermonOrigin {
         let AccessEmail(author) = AccessEmail::from_request_parts(parts, state).await?;
         let ClientIp(client_ip) = ClientIp::from_request_parts(parts, state).await?;
         Ok(Self { author, client_ip })
+    }
+}
+
+impl<S: Send + Sync> FromRequestParts<S> for TipOrigin {
+    type Rejection = Infallible;
+
+    async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Infallible> {
+        let ClientIp(client_ip) = ClientIp::from_request_parts(parts, state).await?;
+        let user_agent = parts.headers.get(USER_AGENT);
+        let user_agent = user_agent.and_then(|value| value.to_str().ok());
+        Ok(Self {
+            client_ip,
+            user_agent: user_agent.and_then(clean_user_agent),
+        })
     }
 }

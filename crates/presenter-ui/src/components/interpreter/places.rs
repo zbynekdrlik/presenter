@@ -10,13 +10,14 @@
 //! (re)connect (`FetchGuard`: only the newest read lands, a live list
 //! overtakes it). Never the wall: what the operator shows is not here.
 
-use crate::api;
+use crate::api::call::call;
 use crate::state::interpreter::FetchGuard;
 use crate::state::interpreter_places::{
     heard_ago, named_translation, newest_key, Reading, PLACES_IN_VIEW,
 };
 use gloo_timers::callback::Interval;
 use leptos::prelude::*;
+use presenter_api::interpreter::ListPlaces;
 use presenter_core::listen::places::PlaceDto;
 
 const TICK_MS: u32 = 10_000;
@@ -70,14 +71,14 @@ impl PlacesModel {
         self.items.set(items);
     }
 
-    /// `GET /interpreter/places` on load and after every (re)connect.
+    /// On load and after every (re)connect.
     pub fn resync(self) {
         let ticket = self
             .guard
             .try_update_value(FetchGuard::begin)
             .unwrap_or_default();
         leptos::task::spawn_local(async move {
-            match api::interpreter_places::list().await {
+            match call(ListPlaces, (), ()).await {
                 Ok(items) => {
                     if self.guard.with_value(|guard| guard.accepts(ticket)) {
                         let _ = self.items.try_set(items);

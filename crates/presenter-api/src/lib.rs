@@ -8,7 +8,9 @@
 
 pub mod bible;
 mod endpoint;
+pub mod interpreter;
 pub mod library;
+pub mod listening;
 pub mod stage;
 pub mod stream;
 pub mod study;

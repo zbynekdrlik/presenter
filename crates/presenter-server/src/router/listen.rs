@@ -1,131 +1,98 @@
-//! #852 C1a: `GET|PUT /listen/mics` (the whole list; 422 with the Slovak rule)
-//! and `GET /listen/status` (polled → a quiet GET in `request_log.rs`). C1b:
-//! `PUT /listen/recorder`, the recorder's per-day toggle (a person's write, logged).
-//! C3-6: `GET /listen/ws`, the guest's live transcript (`listen_ws.rs`).
-//! C3-7: `PUT /listen/transcription` (the paid switch, guest mic, daily cap;
-//! 422 with the Slovak rule) and `PUT /listen/session` (today's choice
-//! `on` / `off` / `auto`); both answer with `ListenStatus.transcription`.
-//! C7a: `POST /listen/providers/check`, the live check of the two cloud providers
-//! after a deploy (never on the guest listener; 503 in validate mode).
+//! The microphones that are listened to (#852): their list, what is heard, the
+//! recorder and the transcription. A broken rule is refused with its Slovak text.
+//!
+//! `POST /listen/providers/check` asks both cloud providers after a deploy; the
+//! guests' port does not have it. `GET /listen/ws` is the live transcript.
 
-use super::integrations::extract_actor;
+use axum::extract::State;
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use presenter_api::listening::{
+    ChooseSession, ReadListening, ReadMics, SetTranscription, SwitchRecorder, WriteMics,
+};
+use presenter_core::listen::mics::{MicConfig, MicsValidationError};
+use presenter_core::listen::recorder::RecorderSetting;
+use presenter_core::listen::status::ListenStatus;
+use presenter_core::listen::transcription::{TranscriptionStatus, TranscriptionValidationError};
+use tracing::instrument;
+
+use super::client::ClientIp;
+use super::contract::{Call, Serve};
 use super::AppError;
 use crate::listen::providers::ProvidersReport;
 use crate::state::AppState;
-use axum::extract::State;
-use axum::http::{HeaderMap, StatusCode};
-use axum::routing::{get, post, put};
-use axum::{Json, Router};
-use presenter_core::listen::mics::{MicConfig, MicsValidationError};
-use presenter_core::listen::recorder::{RecorderSetting, RecorderToggle};
-use presenter_core::listen::status::ListenStatus;
-use presenter_core::listen::transcription::{
-    SessionMode, TranscriptionSetting, TranscriptionStatus, TranscriptionValidationError,
-};
-use serde::Deserialize;
-use tracing::instrument;
 
-/// The listen sub-router.
-pub fn router() -> Router<AppState> {
+pub(super) fn routes() -> Router<AppState> {
     Router::new()
-        .route("/listen/mics", get(get_mics).put(put_mics))
-        .route("/listen/status", get(get_status))
-        .route("/listen/recorder", put(put_recorder))
+        .serve(ReadMics, mics)
+        .serve(WriteMics, write_mics)
+        .serve(ReadListening, listening)
+        .serve(SwitchRecorder, switch_recorder)
+        .serve(SetTranscription, set_transcription)
+        .serve(ChooseSession, choose_session)
         .route("/listen/ws", get(super::listen_ws::listen_websocket))
-        .route("/listen/transcription", put(put_transcription))
-        .route("/listen/session", put(put_session))
         .route("/listen/providers/check", post(check_providers))
 }
 
-/// `PUT /listen/session` body.
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct SessionChoice {
-    mode: SessionMode,
+#[instrument(skip_all)]
+async fn mics(
+    State(state): State<AppState>,
+    _: Call<ReadMics>,
+) -> Result<Vec<MicConfig>, AppError> {
+    Ok(state.listen_mics().await?)
+}
+
+#[instrument(skip_all)]
+async fn write_mics(
+    State(state): State<AppState>,
+    ClientIp(actor): ClientIp,
+    Call { ask: mics, .. }: Call<WriteMics>,
+) -> Result<Vec<MicConfig>, AppError> {
+    let stored = state.set_listen_mics(mics, &actor).await;
+    stored.map_err(AppError::by_rule::<MicsValidationError>)
+}
+
+async fn listening(
+    State(state): State<AppState>,
+    _: Call<ReadListening>,
+) -> Result<ListenStatus, AppError> {
+    Ok(state.listen_status())
+}
+
+#[instrument(skip_all)]
+async fn switch_recorder(
+    State(state): State<AppState>,
+    ClientIp(actor): ClientIp,
+    Call { ask, .. }: Call<SwitchRecorder>,
+) -> Result<RecorderSetting, AppError> {
+    Ok(state.set_listen_recorder(ask.enabled, &actor).await?)
+}
+
+#[instrument(skip_all)]
+async fn set_transcription(
+    State(state): State<AppState>,
+    ClientIp(actor): ClientIp,
+    Call { ask, .. }: Call<SetTranscription>,
+) -> Result<TranscriptionStatus, AppError> {
+    let status = state.set_listen_transcription(ask, &actor).await;
+    status.map_err(AppError::by_rule::<TranscriptionValidationError>)
+}
+
+#[instrument(skip_all)]
+async fn choose_session(
+    State(state): State<AppState>,
+    ClientIp(actor): ClientIp,
+    Call { ask, .. }: Call<ChooseSession>,
+) -> Result<TranscriptionStatus, AppError> {
+    Ok(state.set_listen_session(ask.mode, &actor).await?)
 }
 
 #[instrument(skip_all)]
 async fn check_providers(State(state): State<AppState>) -> Result<Json<ProvidersReport>, AppError> {
     let report = state.check_listen_providers().await?;
     report.map(Json).ok_or_else(|| {
-        AppError::new(
-            StatusCode::SERVICE_UNAVAILABLE,
-            anyhow::anyhow!("v režime validate sa poskytovatelia nekontrolujú"),
-        )
+        AppError::service_unavailable("v režime validate sa poskytovatelia nekontrolujú")
     })
-}
-
-#[instrument(skip_all)]
-async fn put_transcription(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-    Json(setting): Json<TranscriptionSetting>,
-) -> Result<Json<TranscriptionStatus>, AppError> {
-    let actor = extract_actor(&headers);
-    state
-        .set_listen_transcription(setting, &actor)
-        .await
-        .map(Json)
-        .map_err(
-            |err| match err.downcast_ref::<TranscriptionValidationError>() {
-                Some(refusal) => AppError::unprocessable(refusal.to_string()),
-                None => AppError::from(err),
-            },
-        )
-}
-
-#[instrument(skip_all)]
-async fn put_session(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-    Json(choice): Json<SessionChoice>,
-) -> Result<Json<TranscriptionStatus>, AppError> {
-    let actor = extract_actor(&headers);
-    Ok(Json(state.set_listen_session(choice.mode, &actor).await?))
-}
-
-#[instrument(skip_all)]
-async fn get_mics(State(state): State<AppState>) -> Result<Json<Vec<MicConfig>>, AppError> {
-    Ok(Json(state.listen_mics().await?))
-}
-
-#[instrument(skip_all)]
-async fn put_mics(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-    Json(mics): Json<Vec<MicConfig>>,
-) -> Result<Json<Vec<MicConfig>>, AppError> {
-    let actor = extract_actor(&headers);
-    state
-        .set_listen_mics(mics, &actor)
-        .await
-        .map(Json)
-        .map_err(map_mics_error)
-}
-
-async fn get_status(State(state): State<AppState>) -> Json<ListenStatus> {
-    Json(state.listen_status())
-}
-
-#[instrument(skip_all)]
-async fn put_recorder(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-    Json(toggle): Json<RecorderToggle>,
-) -> Result<Json<RecorderSetting>, AppError> {
-    let actor = extract_actor(&headers);
-    Ok(Json(
-        state.set_listen_recorder(toggle.enabled, &actor).await?,
-    ))
-}
-
-/// `MicsValidationError` → 422 with its Slovak text; everything else → the
-/// central mapping (a corrupt stored list → 500).
-fn map_mics_error(err: anyhow::Error) -> AppError {
-    match err.downcast_ref::<MicsValidationError>() {
-        Some(refusal) => AppError::unprocessable(refusal.to_string()),
-        None => AppError::from(err),
-    }
 }
 
 #[cfg(test)]
@@ -133,7 +100,7 @@ mod tests {
     use super::*;
     use crate::router::build_router;
     use axum::body::Body;
-    use axum::http::{Method, Request};
+    use axum::http::{Method, Request, StatusCode};
     use presenter_core::audio::vban::VbanSampleType;
     use presenter_core::audio::vban_encode::{tone, VbanEncoder};
     use presenter_core::listen::mics::LISTEN_MICS_KEY;

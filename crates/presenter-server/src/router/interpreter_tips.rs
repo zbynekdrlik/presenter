@@ -1,158 +1,100 @@
-//! Šepkár tips REST API (#852 spec §9.4), merged with one
-//! `.merge(interpreter_tips::router())` in `router.rs`:
-//! `GET|POST /interpreter/tips`, `POST /interpreter/tips/dismiss-all`,
-//! `POST /interpreter/tips/{id}/dismiss`, `POST /interpreter/tips/{id}/restore`;
-//! and `GET /interpreter/places` (#1042, the guest's Bible places).
-//!
-//! Repository refusals (unknown id 404, another day's restore 409) map
-//! through the central `From<anyhow::Error> for AppError`; the state-layer
-//! `TipRefusal` maps here: 422 with the Slovak rule, 429 with `Retry-After`.
-//! The client IP follows the #793 rule (`integrations::extract_client_ip`).
+//! The interpreter's tips and the places in the Bible the guest named (#852,
+//! #1042). A tip is refused by a rule of its text (422), or because its sender
+//! sends too many (429 with `Retry-After`).
 
-use super::AppError;
-use crate::state::interpreter_tips::{TipOrigin, TipRefusal, TipScope};
-use crate::state::AppState;
-use axum::{
-    extract::{ConnectInfo, Path, Query, State},
-    http::{header::USER_AGENT, HeaderMap, StatusCode},
-    routing::{get, post},
-    Extension, Json, Router,
+use axum::extract::State;
+use axum::Router;
+use presenter_api::interpreter::{
+    AddTip, DismissAllTips, DismissTip, ListPlaces, ListTips, RestoreTip,
 };
-use presenter_core::interpreter_tips::{
-    clean_user_agent, CreateTipResponse, DismissAllResponse, NewTipRequest, TipDto, TipsList,
-};
-use serde::Deserialize;
-use std::net::SocketAddr;
+use presenter_core::interpreter_tips::{CreateTipResponse, DismissAllResponse, TipDto, TipsList};
+use presenter_core::listen::places::PlaceDto;
 use tracing::instrument;
 
-/// The tips sub-router.
-pub fn router() -> Router<AppState> {
+use super::client::ClientIp;
+use super::contract::{Call, Reply, Serve};
+use super::AppError;
+use crate::state::interpreter_tips::{TipOrigin, TipRefusal};
+use crate::state::AppState;
+
+pub(super) fn routes() -> Router<AppState> {
     Router::new()
-        .route("/interpreter/tips", get(list_tips).post(create_tip))
-        .route("/interpreter/tips/dismiss-all", post(dismiss_all))
-        .route("/interpreter/tips/{id}/dismiss", post(dismiss_tip))
-        .route("/interpreter/tips/{id}/restore", post(restore_tip))
-        // #1042: the Bible places the guest named (the interpreter page reads
-        // it on load and on every reconnect; live: `InterpreterPlaces`).
-        .route("/interpreter/places", get(list_places))
+        .serve(ListTips, list)
+        .serve(AddTip, add)
+        .serve(DismissTip, dismiss)
+        .serve(RestoreTip, restore)
+        .serve(DismissAllTips, dismiss_all)
+        .serve(ListPlaces, places)
 }
 
-/// `GET /interpreter/places`: the guest's places, newest first.
-#[instrument(skip(state))]
-async fn list_places(
-    State(state): State<AppState>,
-) -> Json<Vec<presenter_core::listen::places::PlaceDto>> {
-    Json(state.interpreter_places())
-}
-
-#[derive(Debug, Default, Deserialize)]
-pub(super) struct TipsQuery {
-    #[serde(default)]
-    scope: TipScope,
-}
-
-/// The socket peer; optional so a router served without connect-info
-/// (tests) still answers.
-type Peer = Option<Extension<ConnectInfo<SocketAddr>>>;
-
-fn client_ip(headers: &HeaderMap, peer: Peer) -> String {
-    super::integrations::extract_client_ip(headers, peer.map(|Extension(ConnectInfo(addr))| addr))
-}
-
-fn origin(headers: &HeaderMap, peer: Peer) -> TipOrigin {
-    let user_agent = headers
-        .get(USER_AGENT)
-        .and_then(|value| value.to_str().ok())
-        .and_then(clean_user_agent);
-    TipOrigin {
-        client_ip: client_ip(headers, peer),
-        user_agent,
-    }
-}
-
-/// `TipRefusal` → 422 / 429 + `Retry-After`; everything else → the central
-/// mapping (404 / 409 / 500).
-fn map_tip_error(err: anyhow::Error) -> AppError {
-    let Some((message, retry_after)) = err
-        .downcast_ref::<TipRefusal>()
-        .map(|refusal| (refusal.to_string(), refusal.retry_after_secs()))
-    else {
-        return AppError::from(err);
-    };
-    match retry_after {
-        None => AppError::unprocessable(message),
-        Some(secs) => AppError {
-            status: StatusCode::TOO_MANY_REQUESTS,
-            error: anyhow::anyhow!(message),
-            retry_after: Some(secs),
-        },
+fn refused(err: anyhow::Error) -> AppError {
+    let rule = err.downcast_ref::<TipRefusal>();
+    match rule.and_then(TipRefusal::retry_after_secs) {
+        Some(wait) => AppError::too_many_requests(err.to_string(), wait),
+        None => AppError::by_rule::<TipRefusal>(err),
     }
 }
 
 #[instrument(skip_all)]
-pub(super) async fn list_tips(
+async fn list(
     State(state): State<AppState>,
-    Query(query): Query<TipsQuery>,
-) -> Result<Json<TipsList>, AppError> {
-    Ok(Json(state.interpreter_tips_list(query.scope).await?))
+    Call { ask, .. }: Call<ListTips>,
+) -> Result<TipsList, AppError> {
+    Ok(state.interpreter_tips_list(ask.scope).await?)
 }
 
 #[instrument(skip_all)]
-pub(super) async fn create_tip(
+async fn add(
     State(state): State<AppState>,
-    headers: HeaderMap,
-    peer: Peer,
-    Json(request): Json<NewTipRequest>,
-) -> Result<(StatusCode, Json<CreateTipResponse>), AppError> {
-    let created = state
-        .create_interpreter_tip(&request, origin(&headers, peer))
-        .await
-        .map_err(map_tip_error)?;
-    let status = if created.duplicate {
-        StatusCode::OK
-    } else {
-        StatusCode::CREATED
+    from: TipOrigin,
+    Call { ask, .. }: Call<AddTip>,
+) -> Result<Reply<CreateTipResponse>, AppError> {
+    let made = state.create_interpreter_tip(&ask, from).await;
+    let made = made.map_err(refused)?;
+    let answer = CreateTipResponse {
+        tip: made.tip,
+        duplicate: made.duplicate,
     };
-    Ok((
-        status,
-        Json(CreateTipResponse {
-            tip: created.tip,
-            duplicate: created.duplicate,
-        }),
-    ))
+    if made.duplicate {
+        return Ok(answer.into());
+    }
+    Ok(Reply::created(answer))
 }
 
 #[instrument(skip_all)]
-pub(super) async fn dismiss_tip(
+async fn dismiss(
     State(state): State<AppState>,
-    headers: HeaderMap,
-    peer: Peer,
-    Path(id): Path<i64>,
-) -> Result<Json<TipDto>, AppError> {
-    let ip = client_ip(&headers, peer);
-    Ok(Json(state.dismiss_interpreter_tip(id, &ip).await?))
+    ClientIp(from): ClientIp,
+    Call { at: id, .. }: Call<DismissTip>,
+) -> Result<TipDto, AppError> {
+    Ok(state.dismiss_interpreter_tip(id, &from).await?)
 }
 
 #[instrument(skip_all)]
-pub(super) async fn restore_tip(
+async fn restore(
     State(state): State<AppState>,
-    headers: HeaderMap,
-    peer: Peer,
-    Path(id): Path<i64>,
-) -> Result<Json<TipDto>, AppError> {
-    let ip = client_ip(&headers, peer);
-    Ok(Json(state.restore_interpreter_tip(id, &ip).await?))
+    ClientIp(from): ClientIp,
+    Call { at: id, .. }: Call<RestoreTip>,
+) -> Result<TipDto, AppError> {
+    Ok(state.restore_interpreter_tip(id, &from).await?)
 }
 
 #[instrument(skip_all)]
-pub(super) async fn dismiss_all(
+async fn dismiss_all(
     State(state): State<AppState>,
-    headers: HeaderMap,
-    peer: Peer,
-) -> Result<Json<DismissAllResponse>, AppError> {
-    let ip = client_ip(&headers, peer);
-    let dismissed = state.dismiss_all_interpreter_tips(&ip).await?;
-    Ok(Json(DismissAllResponse { dismissed }))
+    ClientIp(from): ClientIp,
+    _: Call<DismissAllTips>,
+) -> Result<DismissAllResponse, AppError> {
+    let dismissed = state.dismiss_all_interpreter_tips(&from).await?;
+    Ok(DismissAllResponse { dismissed })
+}
+
+#[instrument(skip_all)]
+async fn places(
+    State(state): State<AppState>,
+    _: Call<ListPlaces>,
+) -> Result<Vec<PlaceDto>, AppError> {
+    Ok(state.interpreter_places())
 }
 
 #[cfg(test)]
@@ -162,8 +104,8 @@ mod tests {
     use crate::state::interpreter_tips::test_support::{last_tips_event, ManualTipClock};
     use crate::tracing_capture::{quoted, Capture};
     use axum::body::Body;
-    use axum::http::header::{CONTENT_TYPE, RETRY_AFTER};
-    use axum::http::{Method, Request};
+    use axum::http::header::{CONTENT_TYPE, RETRY_AFTER, USER_AGENT};
+    use axum::http::{Method, Request, StatusCode};
     use presenter_core::interpreter_tips::TipValidationError;
     use serde_json::{json, Value};
     use std::sync::Arc;

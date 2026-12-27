@@ -14,11 +14,12 @@
 //! and its editor are the saved VBAN mics only. All copy is Slovak.
 
 use leptos::prelude::*;
+use presenter_api::listening::{ReadListening, ReadMics, SwitchRecorder, WriteMics};
 use presenter_core::listen::mics::{
     mic_id_for_role, MicChannel, MicConfig, MicLanguage, MicRole, MicTransport,
 };
 use presenter_core::listen::recorder::{
-    MicRecording, RecorderStatus, RecordingState, RECORDING_RETENTION_DAYS,
+    MicRecording, RecorderStatus, RecorderToggle, RecordingState, RECORDING_RETENTION_DAYS,
 };
 use presenter_core::listen::status::{
     ListenStatus, MicState, MicStatus, SocketState, SocketStatus,
@@ -32,7 +33,8 @@ use super::listen_form::{mic_aside, MicDraft, MicForm, TakenIds};
 use super::listen_transcription::GuestTranscription;
 use super::video_sources::is_stale;
 use super::ToastHandle;
-use crate::api::{listen, ApiError};
+use crate::api::call::call;
+use crate::api::ApiError;
 
 /// The health poll: fast enough to watch a level move; a quiet GET (#850 O1).
 const LISTEN_STATUS_REFRESH_MS: u32 = 2_000;
@@ -133,20 +135,20 @@ impl CardItem for MicConfig {
     }
 
     async fn list() -> Result<Vec<Self>, ApiError> {
-        listen::get_mics().await
+        call(ReadMics, (), ()).await
     }
 
     async fn save(id: Option<String>, draft: MicDraft) -> Result<(), ApiError> {
-        let mics = listen::get_mics().await?;
+        let mics = call(ReadMics, (), ()).await?;
         let mics = apply_draft(mics, id.as_deref(), draft)
             .ok_or_else(|| ApiError::NotFound(TEXT.removed_elsewhere.to_string()))?;
-        listen::put_mics(&mics).await.map(drop)
+        call(WriteMics, (), mics).await.map(drop)
     }
 
     async fn delete(id: String) -> Result<(), ApiError> {
-        let mut mics = listen::get_mics().await?;
+        let mut mics = call(ReadMics, (), ()).await?;
         mics.retain(|mic| mic.id != id);
-        listen::put_mics(&mics).await.map(drop)
+        call(WriteMics, (), mics).await.map(drop)
     }
 }
 
@@ -358,7 +360,7 @@ fn tick(visible: bool, holds_status: bool) -> Tick {
     }
 }
 
-/// Fetch `/listen/status` now and every 2 s while `section` is on screen (see
+/// Ask what is heard now and every 2 s while `section` is on screen (see
 /// [`tick`]); returns the fetch for an immediate refresh. Numbered: an older
 /// answer never replaces a newer one, nor, once the card was hidden, one that
 /// was still in flight.
@@ -371,7 +373,7 @@ fn start_status_poll(
     let fetch = move || {
         leptos::task::spawn_local(async move {
             let seq = order.begin();
-            let answer = listen::status().await;
+            let answer = call(ReadListening, (), ()).await;
             if !order.accept(seq) {
                 return;
             }
@@ -416,8 +418,7 @@ fn set_switch(switch_ref: NodeRef<leptos::html::Input>, checked: bool) {
     }
 }
 
-/// The recorder switch: `PUT /listen/recorder`, a toast, a fresh status. Once the
-/// PUT is answered the box shows what the server stored; when it fails, the state
+/// The recorder switch: a toast and a fresh status. Once it is answered the box shows what the server stored; when it fails, the state
 /// from before the click.
 fn recorder_switch<R>(
     toast: ToastHandle,
@@ -432,7 +433,7 @@ where
         let enabled = event_target_checked(&ev);
         switching.set(true);
         leptos::task::spawn_local(async move {
-            match listen::set_recorder(enabled).await {
+            match call(SwitchRecorder, (), RecorderToggle { enabled }).await {
                 Ok(setting) => {
                     set_switch(switch_ref, setting.enabled_for.is_some());
                     toast.show(

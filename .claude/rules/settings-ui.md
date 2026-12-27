@@ -137,7 +137,7 @@ rule; split out so `listen.rs` can grow the health / switch lines under 800).
   meanwhile is refused with `ApiError::NotFound("Tento mikrofón medzitým niekto
   odstránil.")`, never re-added.
 - The server validates the whole list; its 422 text shows in the editor line
-  (`put_json_refusal` → `ApiError::Refused` → `failure_text`). The card checks only
+  (`ApiError::Refused` → `failure_text`). The card checks only
   name and stream itself.
 - A new mic's id is `mic_id_for_role` (`guest` / `interp` / `preacher`, then `-2` …),
   never derived from the name; it never changes on edit (it names the recordings)

@@ -28,14 +28,13 @@ WAITING = {
         ai ai_spend features integrations/ableset integrations/android_stage
         integrations/audit integrations/ndi integrations/ndi_whep integrations/osc
         integrations/resolume integrations/resolume_push_audit integrations/video_source
-        interpreter_tips listen listen_guest network_mode rig_status rig_status/links
-        rig_status/walls ui_usage
+        listen_guest network_mode rig_status rig_status/links rig_status/walls ui_usage
         """.split()
     ),
     *(
         f"{PAGES}/{name}.rs"
         for name in """
-        ai guest listen mod ndi network settings
+        ai mod ndi network settings
         """.split()
     ),
 }

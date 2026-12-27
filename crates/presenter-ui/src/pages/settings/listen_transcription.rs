@@ -13,6 +13,7 @@
 //! toasts and puts the controls back to what is stored. All copy is Slovak.
 
 use leptos::prelude::*;
+use presenter_api::listening::{ChooseSession, SessionChoice, SetTranscription};
 use presenter_core::listen::status::ListenStatus;
 use presenter_core::listen::transcription::{
     MicTranscription, OffReason, SessionMode, TranscriptionSetting, TranscriptionState,
@@ -22,7 +23,8 @@ use presenter_core::listen::transcription::{
 use super::list_card::failure_text;
 use super::row_status::state_label;
 use super::ToastHandle;
-use crate::api::{listen, ApiError};
+use crate::api::call::call;
+use crate::api::ApiError;
 
 const MS_PER_MINUTE: u64 = 60_000;
 
@@ -207,7 +209,7 @@ impl Section {
         self.refresh.run(());
     }
 
-    /// `PUT /listen/transcription` of the stored setting with `change` applied.
+    /// Store the setting with `change` applied.
     fn save(self, change: impl FnOnce(&mut TranscriptionSetting) + 'static) {
         let Some(mut setting) = self.setting() else {
             return;
@@ -215,7 +217,7 @@ impl Section {
         change(&mut setting);
         self.busy.set(true);
         leptos::task::spawn_local(async move {
-            let answer = listen::put_transcription(&setting).await;
+            let answer = call(SetTranscription, (), setting).await;
             if answer.is_ok() {
                 self.toast.show("Prepis mikrofónov je uložený.", "success");
             }
@@ -223,11 +225,11 @@ impl Section {
         });
     }
 
-    /// `PUT /listen/session`: today's choice.
+    /// Today's choice.
     fn choose(self, mode: SessionMode) {
         self.busy.set(true);
         leptos::task::spawn_local(async move {
-            let answer = listen::put_session(mode).await;
+            let answer = call(ChooseSession, (), SessionChoice { mode }).await;
             if answer.is_ok() {
                 let text = match mode {
                     SessionMode::On => "Prepis mikrofónov sa spúšťa.",

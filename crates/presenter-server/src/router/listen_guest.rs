@@ -26,11 +26,14 @@ use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Extension, Json, Router};
+use presenter_api::listening::{GuestCode, ReadGuestCode, ReadGuestLanguages};
 use serde::Deserialize;
 use tokio::sync::broadcast::error::RecvError;
 use tokio::time::{Instant, MissedTickBehavior};
 
+use super::contract::{Call, Reply, Serve};
 use super::integrations::extract_client_ip;
+use super::AppError;
 use crate::listen::translate::wire::OUTPUT_RATE;
 use crate::listen::translate::{GuestPacket, Listener, TARGET};
 use crate::live::{close_frame_reason, WsEndReason};
@@ -60,8 +63,8 @@ const NO_CACHE: &str = "no-cache";
 pub(super) fn routes() -> Router<AppState> {
     Router::new()
         .route("/ui/guest-qr", get(super::wasm_ui::wasm_ui_shell))
-        .route("/listen/guest/qr", get(qr))
-        .route("/listen/guest/languages", get(languages))
+        .serve(ReadGuestCode, code)
+        .serve(ReadGuestLanguages, languages)
         .route("/listen/guest/ws", get(guest_websocket))
 }
 
@@ -77,7 +80,7 @@ pub(super) fn guest_routes() -> Router<AppState> {
         .route("/icon-512.png", get(|| async { png(ICON_512) }))
         .route("/ui-pkg/{*path}", get(super::wasm_ui::wasm_ui_asset))
         .route("/healthz", get(guest_health))
-        .route("/listen/guest/languages", get(languages))
+        .serve(ReadGuestLanguages, languages)
         .route("/listen/guest/ws", get(guest_websocket))
         .fallback(guest_not_found)
 }
@@ -153,52 +156,39 @@ async fn manifest() -> impl IntoResponse {
     )
 }
 
-/// `GET /listen/guest/languages`: what the page offers and whether it works.
-async fn languages(State(state): State<AppState>) -> impl IntoResponse {
+/// What the page offers and whether it works.
+async fn languages(
+    State(state): State<AppState>,
+    _: Call<ReadGuestLanguages>,
+) -> Result<Reply<GuestLanguages>, AppError> {
     let status = state.guest_status();
     let active = status
         .active
         .iter()
         .map(|code| (*code).to_string())
         .collect();
-    (
-        no_cache(),
-        Json(GuestLanguages::offered(
-            status.refusal,
-            active,
-            status.max_languages,
-        )),
-    )
+    let offered = GuestLanguages::offered(status.refusal, active, status.max_languages);
+    Ok(Reply::of_now(offered))
 }
 
-/// `GET /listen/guest/qr` (operator): the guest page's address
-/// `https://<guest host>/` and its QR code (an SVG the `/ui/guest-qr` page
-/// shows big, for the operator to put on a screen); `url: null` when this
-/// box has no guest hostname.
-async fn qr(State(state): State<AppState>) -> Response {
+/// The address of the guests' page and its QR code, which `/ui/guest-qr` shows
+/// big for the operator to put on a screen.
+async fn code(
+    State(state): State<AppState>,
+    _: Call<ReadGuestCode>,
+) -> Result<Reply<GuestCode>, AppError> {
     let Some(host) = state.guest_host() else {
-        return (
-            no_cache(),
-            Json(serde_json::json!({ "url": null, "svg": null })),
-        )
-            .into_response();
+        return Ok(Reply::of_now(GuestCode::default()));
     };
     let url = format!("https://{host}/");
-    match qr_svg(&url) {
-        Ok(svg) => (
-            no_cache(),
-            Json(serde_json::json!({ "url": url, "svg": svg })),
-        )
-            .into_response(),
-        Err(error) => {
-            tracing::warn!(target: TARGET, url = url.as_str(), error = %error, "QR code not made");
-            (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "QR kód sa nepodarilo vytvoriť",
-            )
-                .into_response()
-        }
-    }
+    let svg = qr_svg(&url).map_err(|error| {
+        tracing::warn!(target: TARGET, url = url.as_str(), error = %error, "QR code not made");
+        AppError::internal("QR kód sa nepodarilo vytvoriť")
+    })?;
+    Ok(Reply::of_now(GuestCode {
+        url: Some(url),
+        svg: Some(svg),
+    }))
 }
 
 pub(super) fn qr_svg(url: &str) -> Result<String, qrcode::types::QrError> {

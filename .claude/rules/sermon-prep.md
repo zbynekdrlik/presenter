@@ -157,8 +157,8 @@ paths:
   "Do kázne sa pridávajú len verše z Biblie" (422). The handler labels the write with
   `sermons::origin` and maps errors with `sermons::sermon_error`; HTTP-less callers (AI, eval) go
   through `append_bible_presentation_slides` = `SermonOrigin::unattributed()` (client `-`, NOT
-  `system()`: the server's own pass refuses to store a missing secondary line). The UI's
-  `append_presentation_slides` uses `post_json_refusal`, toasts show `ApiError::user_text`.
+  `system()`: the server's own pass refuses to store a missing secondary line). The page's
+  toasts show `ApiError::user_text`.
 - **Delete / reorder a sermon's slides (#917, `slides.rs`):** `delete_bible_slide` on a sermon deletes
   the ITEM that generated the slide (owner via `stable_slide_id`, unknown slide → 404) — but only an
   item with ONE slide and no text of the preacher's; otherwise `SermonRefusal` 422 "… zmaž ju v Štúdiu" (the console
