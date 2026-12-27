@@ -70,6 +70,12 @@ impl Heard {
     }
 }
 
+async fn records(recorder: &Peer) -> Result<bool, String> {
+    let state = recorder.read::<State>(STATE, ANSWER_WITHIN).await?;
+    let state = state.ok_or_else(|| format!("it has no {STATE}"))?;
+    Ok(state.recording.active)
+}
+
 /// Ask `recorder` for the life of the process and tell the supervisor.
 pub(crate) async fn follow(recorder: Peer, listen: ListenService) {
     tracing::info!(target: ASR_TARGET, recorder = recorder.base(), "a recorded service is transcribed");
@@ -77,12 +83,7 @@ pub(crate) async fn follow(recorder: Peer, listen: ListenService) {
     let mut tick = ticker(ASK_EVERY);
     loop {
         tick.tick().await;
-        let state = recorder.read::<State>(STATE, ANSWER_WITHIN).await;
-        let answer = match state {
-            Ok(Some(state)) => Ok(state.recording.active),
-            Ok(None) => Err(format!("it has no {STATE}")),
-            Err(error) => Err(error),
-        };
+        let answer = records(&recorder).await;
         let recorded = heard.after(answer, Instant::now());
         listen.transcription().set_recorded(recorded);
     }
@@ -122,19 +123,38 @@ mod tests {
         assert_eq!(warned.len(), 2, "the 1st and 2nd question: {warned:?}");
     }
 
-    #[tokio::test]
-    async fn vswitchers_answer_is_understood() {
+    /// vswitcher's answer (its docs/API.md), shortened.
+    async fn vswitcher(program: bool, camera: bool) -> MockServer {
         let server = MockServer::start().await;
-        // Its shape (docs/API.md of vswitcher), shortened.
+        let file = |active: bool| json!({"active": active, "since": "2026-12-22T10:00:00+01:00", "file": "2026-12-22 10-00-00.mkv"});
         let state = json!({
             "rev": 15, "atMs": 1_798_398_000_123_u64,
-            "recording": {"active": true, "since": "2026-12-22T10:00:00+01:00", "file": "2026-12-22 10-00-00.mkv"},
-            "isos": [],
+            "recording": file(program),
+            "cameraRecordings": {"cam2": file(camera)},
         });
         Mock::given(path(STATE))
             .respond_with(ResponseTemplate::new(200).set_body_json(state))
             .mount(&server)
             .await;
+        server
+    }
+
+    #[tokio::test]
+    async fn only_a_recording_of_the_program_counts() {
+        for (program, camera) in [(true, false), (true, true), (false, true), (false, false)] {
+            let server = vswitcher(program, camera).await;
+            let recorder = Peer::at(&server.uri()).unwrap();
+            assert_eq!(records(&recorder).await, Ok(program), "camera: {camera}");
+        }
+        // Another program at that address: no answer, and not "nothing records".
+        let other = MockServer::start().await;
+        let answer = records(&Peer::at(&other.uri()).unwrap()).await;
+        assert_eq!(answer, Err(format!("it has no {STATE}")));
+    }
+
+    #[tokio::test]
+    async fn the_supervisor_is_told_of_a_recording() {
+        let server = vswitcher(true, false).await;
         let listen = ListenService::for_tests();
         let mut recorded = listen.transcription().demand.recorded.subscribe();
         let recorder = Peer::at(&server.uri()).unwrap();

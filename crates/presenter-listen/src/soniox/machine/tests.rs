@@ -1045,6 +1045,29 @@ fn a_word_has_the_time_it_was_spoken_after_a_pause_and_a_reconnect() {
     let _ = connected(&mut core, t0, 2, 41_300);
     let word = answered(&mut core, clock, 2, (100, 300), 41_400);
     assert_eq!(word, [(heard + 350, heard + 550)], "its first time");
+    assert_eq!(core.clock.stretches(), 1, "the pause before is forgotten");
+}
+
+/// #1163: a long service goes on over a second connection.
+#[test]
+fn a_word_has_the_time_it_was_spoken_after_a_rollover() {
+    let t0 = Instant::now();
+    let clock = (t0, Utc::now());
+    let mut core = streaming(t0);
+    let _ = stream_answered(&mut core, t0, 1, 1, ROLL);
+    for i in ROLL..ROLL + 10 {
+        let _ = feed(&mut core, t0, i, true);
+    }
+    let start = u64::from(ROLL) * 100;
+    let again = connects(&core.on_tick(at(t0, start + 3_000)));
+    assert_eq!(again, [(2, start - 200, ConnectKind::Rollover)]);
+    let _ = connected(&mut core, t0, 2, start + 3_050);
+    let from = i64::from(ROLL) * 100;
+    // Sent for the second time, then sound that waited for the connection.
+    let word = answered(&mut core, clock, 2, (0, 150), start + 3_100);
+    assert_eq!(word, [(from - 300, from - 150)]);
+    let word = answered(&mut core, clock, 2, (500, 700), start + 3_200);
+    assert_eq!(word, [(from + 200, from + 400)]);
 }
 
 #[test]
