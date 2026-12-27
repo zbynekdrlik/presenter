@@ -4,6 +4,7 @@
 //! against the search's own citations, then its videos checked and its photos
 //! gathered (`media.rs`).
 
+use presenter_ai::{Ai, Answer, Cited};
 use presenter_core::bible::canonical_book_by_code;
 use presenter_core::bible::place_story::{
     article_messages, article_schema, article_sources, parse_article, ArticleSource, PlaceArticle,
@@ -11,28 +12,15 @@ use presenter_core::bible::place_story::{
 use presenter_core::bible::places::{parse_place_verse, PlaceRecord, PlaceVerse};
 
 use super::{media, PlaceStories};
-use crate::ai::client::{call_structured_with_tools, CallLimits, ChatCompletionResponse};
-use crate::ai::AiSettings;
+use crate::ai::told::Words;
 
 /// At most this many references go into the prompt.
 pub(super) const MAX_REFERENCES: usize = 24;
 
-/// Why there is no article, in the words the sheet shows.
-#[derive(Debug, thiserror::Error)]
-pub(crate) enum ArticleFailure {
-    #[error("AI článok zlyhal — skús znova.")]
-    Model(#[source] anyhow::Error),
-    #[error("AI nevrátila použiteľný článok — skús znova.")]
-    Answer(String),
-}
-
-/// The web search tool of the call.
-pub(crate) fn web_search_tool(results: u32, uses: u32) -> serde_json::Value {
-    serde_json::json!({
-        "type": "openrouter:web_search",
-        "parameters": { "engine": "exa", "max_results": results, "max_uses": uses }
-    })
-}
+pub(super) const WORDS: Words = Words {
+    failed: "AI článok zlyhal — skús znova.",
+    unusable: "AI nevrátila použiteľný článok — skús znova.",
+};
 
 /// Where the place is mentioned, as `Matthew 4:13` (references only).
 pub(crate) fn references(place: &PlaceRecord) -> Vec<String> {
@@ -51,70 +39,21 @@ pub(crate) fn english_references(verses: impl Iterator<Item = PlaceVerse>) -> Ve
         .collect()
 }
 
-/// The search's citations as sources.
-pub(crate) fn cited_sources(response: &ChatCompletionResponse) -> Vec<ArticleSource> {
-    let cited = response
-        .choices
-        .first()
-        .and_then(|choice| choice.message.annotations.as_deref())
-        .unwrap_or_default()
-        .iter()
-        .filter(|annotation| annotation.kind == "url_citation")
-        .filter_map(|annotation| annotation.url_citation.as_ref())
-        .map(|citation| ArticleSource {
-            title: citation.title.trim().to_string(),
-            url: citation.url.trim().to_string(),
-            site: String::new(),
-        });
-    article_sources(cited)
-}
-
-/// One structured call with the web search: its answer and what it cites.
-/// `subject` = whose article, for the log.
-pub(crate) async fn web_answer(
-    stories: &PlaceStories,
-    settings: &AiSettings,
-    subject: &str,
-    messages: &[serde_json::Value],
-    schema: serde_json::Value,
-) -> Result<(String, Vec<ArticleSource>), ArticleFailure> {
-    let config = &stories.config;
-    let tools = [web_search_tool(config.search_results, config.search_uses)];
-    let limits = CallLimits {
-        max_tokens: config.max_tokens,
-        timeout: config.model_timeout,
-    };
-    let started = std::time::Instant::now();
-    let response = call_structured_with_tools(messages, settings, schema, &tools, limits)
-        .await
-        .map_err(ArticleFailure::Model)?;
-    let usage = response.usage.as_ref();
-    let choice = response.choices.first();
-    let sources = cited_sources(&response);
-    tracing::info!(
-        target: "presenter::study::places",
-        subject,
-        model = %settings.model,
-        ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
-        prompt_tokens = usage.and_then(|u| u.prompt_tokens),
-        completion_tokens = usage.and_then(|u| u.completion_tokens),
-        cost_usd = usage.and_then(|u| u.cost),
-        sources = sources.len(),
-        finish = choice.and_then(|c| c.finish_reason.as_deref()).unwrap_or("none"),
-        "study article answered"
-    );
-    let text = choice
-        .and_then(|c| c.message.content.clone())
-        .ok_or_else(|| ArticleFailure::Answer("no content".into()))?;
-    Ok((text, sources))
+/// What the search cites, as sources.
+pub(crate) fn cited_sources(cited: Vec<Cited>) -> Vec<ArticleSource> {
+    article_sources(cited.into_iter().map(|page| ArticleSource {
+        title: page.title,
+        url: page.url,
+        site: String::new(),
+    }))
 }
 
 /// Make the place's article: the call, then its media.
 pub(crate) async fn make_article(
     stories: &PlaceStories,
-    settings: &AiSettings,
+    ai: &Ai,
     place: &PlaceRecord,
-) -> Result<PlaceArticle, ArticleFailure> {
+) -> Result<PlaceArticle, &'static str> {
     let config = &stories.config;
     let messages = article_messages(
         &place.name,
@@ -122,15 +61,21 @@ pub(crate) async fn make_article(
         place.today.as_deref(),
         &references(place),
     );
-    let (text, sources) =
-        web_answer(stories, settings, &place.id, &messages, article_schema()).await?;
-    let draft =
-        parse_article(&text, &sources).map_err(|err| ArticleFailure::Answer(err.to_string()))?;
+    let question = config.web_question(&messages, article_schema());
+    let read = |answer: Answer| {
+        let sources = cited_sources(answer.cited);
+        parse_article(&answer.text, &sources).map(|draft| (draft, sources))
+    };
+    let (draft, sources) = ai
+        .ask(question, read)
+        .await
+        .map_err(|err| WORDS.told(&err))?;
     let videos = media::check_videos(&stories.http, &config.oembed_url, &draft.video_urls).await;
     let photos = media::photos(stories, place).await;
     tracing::info!(
         target: "presenter::study::places",
         place = %place.id,
+        sources = sources.len(),
         sections = draft.sections.len(),
         news = draft.news.len(),
         videos_kept = videos.len(),

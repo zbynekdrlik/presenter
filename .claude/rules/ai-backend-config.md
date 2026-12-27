@@ -3,8 +3,8 @@ paths:
   - "crates/presenter-server/src/router/ai.rs"
   - "crates/presenter-server/src/ai/config.rs"
   - "crates/presenter-server/src/ai/mod.rs"
-  - "crates/presenter-server/src/ai/client.rs"
-  - "crates/presenter-server/src/ai/spend.rs"
+  - "crates/presenter-server/src/ai/service.rs"
+  - "crates/presenter-ai/**"
   - "crates/presenter-server/src/router/ai_spend.rs"
   - "crates/presenter-ui/src/pages/settings/ai_spend.rs"
   - ".github/workflows/deploy.yml"
@@ -25,29 +25,20 @@ classification and no `requiresClaudeAuth`.
 
 ## Rules
 
-- **Every paid call leaves one `presenter::ai::spend` line** (purpose, model, tokens, `cost_usd`), written in
-  `call_with_limits`: `journalctl -u presenter.service | grep presenter::ai::spend` answers "what went the
-  credit on". The same call is a row of `ai_calls` (#1137, `GET /ai/spend`, Settings → „Náklady AI"): the settings
-  from `resolve_effective_settings` carry the `SpendLog`, so build `AiSettings` no other way for a paid call. A new
+- **Every call goes through `presenter_ai::Ai`, and `AppState::ai()` is the one place that makes it.** `complete` is
+  for the chat with its tools, `ask` for one question with a shaped answer. Both log the real cause of a failure once, at
+  `presenter::ai`; the sentence for the reader is made in `ai/told.rs` (empty account: `OUT_OF_CREDIT`, #1133).
+- **Every paid call leaves one `presenter::ai::spend` line** (purpose, model, tokens, `cost_usd`, time, finish):
+  `journalctl -u presenter.service | grep presenter::ai::spend` answers "what went the credit on". The same call is a
+  row of `ai_calls` (#1137, `GET /ai/spend`, Settings → „Náklady AI"). A new
   structured schema name needs its Slovak word in `presenter-ui` `pages/settings/ai_spend.rs`. The OpenRouter account is shared with other projects; one key shows only its own part (#1136).
 - **When the credit runs out, look at newer and cheaper models before asking for a top-up** (owner,
   26.12.2026): `GET https://openrouter.ai/api/v1/models` (public, prices and `structured_outputs`), compare
   Slovak and facts on our own prompts, and let the owner choose the model.
-- **`PRESENTER_AI_{API_URL,API_KEY,MODEL}` WIN over the persisted DB `ai-settings`
-  row — but ONLY on the EFFECTIVE call/status path.** The override is applied in
-  `resolve_effective_settings` (`router/ai.rs`) via
-  `AiConfig::put_over` (`ai/config.rs`), NEVER in `get_settings_internal`. The
-  persist/display path (`get_settings`/`update_settings`) stays RAW so env never
-  leaks into a saved or displayed DB row — leaking it would let the next ordinary
-  "open Settings → Save" rewrite the stored `apiUrl` to the env value (the
-  #679/#683 data-loss class). The root cause the precedence fixes:
-  `get_settings_internal` reads the DB row first and only falls back to the
-  env-aware `AiConfig::settings()` when NO row exists, and every prod DB
-  (SNV/PP/dev) still holds a pre-migration row pinning `apiUrl` to the old
-  bundled proxy (`http://127.0.0.1:18787/v1`), so env was ignored.
-
-- An empty env value (`…=`) is no override, so a deploy that clears the key does
-  not send an empty key.
+- **`PRESENTER_AI_{API_URL,API_KEY,MODEL}` win over the stored `ai-settings` row, and only in `AppState::ai()`.** Show
+  and store `stored_ai_settings()`, never what `ai()` holds: "open Settings → Save" would write the environment's
+  address and key into the database (#679, #683). The rows at SNV and PP still hold the address of the old bundled
+  proxy, so without the environment the AI there is off. An empty value is no override.
 
 - **Deploy writes `/etc/presenter/ai.env` (0600 root-only), never the committed
   unit.** All three deploy workflows (`deploy.yml` SNV, `pipeline.yml` dev,
@@ -61,36 +52,21 @@ classification and no `requiresClaudeAuth`.
   started service reads the fresh file. Model changes in prod = edit the `AI_MODEL`
   GH Actions variable + redeploy, no code change.
 
-- **Model slug must exist in the backend's `/models` catalog** or the post-deploy
-  `modelValid` gate (#661) hard-fails. Verify a new slug against the public
-  `https://openrouter.ai/api/v1/models` before committing. `DEFAULT_AI_MODEL`
-  (`ai/mod.rs`) is the fallback when `PRESENTER_AI_MODEL` is unset — since #761 an
-  OpenRouter slug (`google/gemini-3.8-flash`), pinned by a regression test.
+- **The model's name must be in the backend's `/models` list**, or the check after the deploy (`modelValid`, #661)
+  fails hard. Look a new one up at `https://openrouter.ai/api/v1/models` first. `Provider::DEFAULT_MODEL` is used when
+  neither the environment nor the row names one.
 
-- **OpenRouter attribution headers** (`HTTP-Referer`, `X-Title: Presenter`) are
-  sent unconditionally on every outbound AI request builder in `ai/client.rs`
-  (chat + `list_models`) — harmless on any other OpenAI-compatible backend.
-
-- **Keyless request to a REMOTE backend fails fast — never egresses (#762 CI
-  follow-up, `ai/preflight.rs`).** `ai/client.rs::{call_chat_completions_with_options,
-  list_models}` call `preflight::missing_key_for_remote_backend(settings)` BEFORE
-  any HTTP: no API key AND a **non-loopback** `api_url` host → return the
-  operator-facing `AI nie je nakonfigurované: chýba API kľúč (…)` with ZERO
-  network call. Loopback (`127.0.0.1`/`::1`/`localhost`, brackets tolerated) is
-  the legitimate keyless LOCAL backend (llama.cpp/CLIProxyAPI) and is exempt.
-  The policy is host-classification, NOT a string match against
-  `DEFAULT_AI_API_URL`, so a hand-edited remote URL or any future default is
-  covered. This protects prod from silently billing a keyless call and makes
-  `/ai/status` report the real reason.
+- **Without a key only a loopback address is asked** (`Provider::check_key`, #762): a remote server would refuse, after
+  our question has left. The reader sees "AI nie je nakonfigurované: chýba API kľúč (…)".
 
 - **The E2E test server must NEVER point at a real metered backend.** Since #762
   the default `apiUrl` is OpenRouter, so an UNSET `PRESENTER_AI_API_URL` made the
   keyless CI test server egress to openrouter.ai and 401 (reddened Playwright E2E
   2/3, run 34720592378). `tests/e2e/support.ts::startTestServer` now defaults
   `PRESENTER_AI_API_URL=http://127.0.0.1:1/v1` (dead loopback) + NO key so no
-  test depends on a third party; a loopback host bypasses the preflight guard, so
+  test depends on a third party; a loopback host is asked without a key, so
   a chat/`/ai/status` call attempts a real connection and cleanly fails
-  ("failed to reach AI API"). **When you change `DEFAULT_AI_API_URL` (or any AI
+  ("failed to reach AI API"). **When you change `Provider::DEFAULT_ADDRESS` (or any AI
   backend default), re-check EVERY e2e spec that assumed the old dead proxy** —
   `wasm-ai-chat.spec.ts` (the "not configured" send asserts `failed to reach AI
   API`), `ai-status-chip.spec.ts` (mocks `/ai/status` via `page.route`, so it is

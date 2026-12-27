@@ -11,7 +11,7 @@ use tracing::instrument;
 
 use super::super::super::contract::{Call, Serve};
 use super::super::super::AppError;
-use super::story::{ai_settings, place};
+use super::story::place;
 use crate::state::place_captions::CaptionSubject;
 use crate::state::AppState;
 
@@ -36,6 +36,5 @@ async fn start_captions(
     call: Call<StartPlaceCaptions>,
 ) -> Result<CaptionTexts, AppError> {
     let subject = CaptionSubject::Place(place(&call.at)?);
-    let settings = ai_settings(&state).await?;
-    Ok(state.start_place_captions(subject, settings).await?)
+    Ok(state.start_place_captions(subject).await?)
 }

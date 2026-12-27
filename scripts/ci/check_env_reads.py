@@ -18,7 +18,7 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 CRATES = ROOT / "crates"
-PARTS = ("presenter-kit", "presenter-listen", "presenter-server")
+PARTS = ("presenter-ai", "presenter-kit", "presenter-listen", "presenter-server")
 PAGE = "docs/configuration.md"
 READER = "presenter-kit/src/env.rs"
 

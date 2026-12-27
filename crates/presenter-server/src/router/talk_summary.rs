@@ -6,7 +6,7 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use axum::Router;
 use presenter_api::study::talks::{ListTalks, ReadTalk, StartTalk};
-use presenter_core::talk_summary::{video_id, TalkSummary, TalkSummaryList};
+use presenter_core::talk_summary::{TalkSummary, TalkSummaryList};
 use tracing::instrument;
 
 use super::access_identity::AccessEmail;
@@ -42,17 +42,8 @@ async fn start(
     AccessEmail(email): AccessEmail,
     Call { ask, .. }: Call<StartTalk>,
 ) -> Result<TalkSummary, AppError> {
-    // The refusals that need no database come first: the AI settings are
-    // read only for a request that may start a job.
-    if !state.talk_summaries_enabled() {
-        return Err(refusal(&TalkRefusal::Off));
-    }
-    if video_id(&ask.url).is_none() {
-        return Err(refusal(&TalkRefusal::NotYoutube));
-    }
-    let settings = super::ai::resolve_effective_settings(&state).await?;
     match state
-        .start_talk_summary(&ask.url, ask.again, email.as_deref(), settings)
+        .start_talk_summary(&ask.url, ask.again, email.as_deref())
         .await
     {
         Ok(summary) => Ok(summary),

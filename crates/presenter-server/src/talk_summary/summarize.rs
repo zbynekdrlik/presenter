@@ -1,23 +1,19 @@
 //! The ONE model call of a summary (#1080): the talk's stamped paragraphs in,
 //! the points + meaning out, constrained by the answer's JSON schema. Through
-//! the site's AI backend (`ai::client`, OpenRouter), never a second client.
+//! the server's one AI, never a second client.
 
+use presenter_ai::{Ai, Answer, Limits, Question};
 use presenter_core::talk_summary::{
     answer_schema, paragraphs, parse_answer, transcript_text, CaptionLine, ModelAnswer,
     PARAGRAPH_SECONDS, SYSTEM_PROMPT,
 };
 
-use crate::ai::client::{call_structured, CallLimits};
-use crate::ai::AiSettings;
+use crate::ai::told::Words;
 
-/// Why the model gave no summary, in the words the page shows.
-#[derive(Debug, thiserror::Error)]
-pub(crate) enum SummaryFailure {
-    #[error("AI zhrnutie zlyhalo — skús znova.")]
-    Model(#[source] anyhow::Error),
-    #[error("AI nevrátila použiteľné zhrnutie — skús znova.")]
-    Answer(String),
-}
+const WORDS: Words = Words {
+    failed: "AI zhrnutie zlyhalo — skús znova.",
+    unusable: "AI nevrátila použiteľné zhrnutie — skús znova.",
+};
 
 /// The messages of the call (pure, so a test reads them).
 pub(crate) fn messages(title: &str, transcript: &str) -> Vec<serde_json::Value> {
@@ -33,39 +29,26 @@ pub(crate) fn messages(title: &str, transcript: &str) -> Vec<serde_json::Value> 
 /// The talk's timed lines (captions or the audio's transcript) read by the
 /// model into a checked answer.
 pub(crate) async fn summarize(
-    settings: &AiSettings,
+    ai: &Ai,
     title: &str,
     lines: &[CaptionLine],
     duration_s: Option<u32>,
-    limits: CallLimits,
-) -> Result<ModelAnswer, SummaryFailure> {
+    limits: Limits,
+) -> Result<ModelAnswer, &'static str> {
     let transcript = transcript_text(&paragraphs(lines, PARAGRAPH_SECONDS));
     tracing::info!(
         target: "presenter::study::talk",
         lines = lines.len(),
         chars = transcript.len(),
-        model = %settings.model,
+        model = ai.model(),
         "asking the model for a talk summary"
     );
-    let response = call_structured(
-        &messages(title, &transcript),
-        settings,
-        answer_schema(),
+    let question = Question {
+        messages: &messages(title, &transcript),
+        shape: answer_schema(),
+        web: None,
         limits,
-    )
-    .await
-    .map_err(SummaryFailure::Model)?;
-    let usage = response.usage.as_ref();
-    let choice = response.choices.first();
-    tracing::info!(
-        target: "presenter::study::talk",
-        prompt_tokens = usage.and_then(|u| u.prompt_tokens),
-        completion_tokens = usage.and_then(|u| u.completion_tokens),
-        finish = choice.and_then(|c| c.finish_reason.as_deref()).unwrap_or("none"),
-        "talk summary answered"
-    );
-    let text = choice
-        .and_then(|c| c.message.content.as_deref())
-        .ok_or_else(|| SummaryFailure::Answer("no content".into()))?;
-    parse_answer(text, duration_s).map_err(|err| SummaryFailure::Answer(err.to_string()))
+    };
+    let read = |answer: Answer| parse_answer(&answer.text, duration_s);
+    ai.ask(question, read).await.map_err(|err| WORDS.told(&err))
 }

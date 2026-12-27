@@ -1,14 +1,18 @@
 use super::agent_guard::{AgentGuard, AgentOutcome, MAX_CONSECUTIVE_REJECTIONS};
-use super::client::call_chat_completions;
 use super::context_budget::{enforce_context_budget, estimate_conversation_bytes};
-use super::{AiAgentError, AiSettings, ChatMessage, ToolCallFunction, ToolCallMessage};
+use super::{ChatMessage, ToolCallFunction, ToolCallMessage};
 use crate::state::AppState;
+use presenter_ai::{Ai, AiError, Completion, Limits, ToolCall, Usage};
 use presenter_api::assistant::{Step, ToolAction};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use std::time::Duration;
 use tracing::{error, info, warn};
 
 const MAX_ITERATIONS: usize = 100;
+
+/// How long one reply of the provider is waited for.
+const CALL_TIMEOUT: Duration = Duration::from_secs(120);
 
 /// Per-LLM-call diagnostic metadata, captured once per `run_agent` loop
 /// iteration regardless of whether that iteration produced a tool call or
@@ -30,24 +34,24 @@ pub struct TurnMetadata {
     #[serde(default)]
     pub finish_reason: Option<String>,
     /// Length of the provider's `reasoning_content`, when present (a
-    /// "thinking"-mode candidate) — never the full text, see
-    /// `client::ResponseMessage::reasoning_content`'s own doc comment.
+    /// "thinking"-mode candidate) — never the full text, which would bloat
+    /// the evaluation's traces.
     #[serde(default)]
     pub reasoning_content_len: Option<usize>,
 }
 
 /// Aggregate candidate token usage across every LLM call this `run_agent`
 /// turn made (#687) — the natural "how much did this turn cost" figure.
-/// `run_agent` can call `call_chat_completions` more than once per turn
+/// `run_agent` can ask the provider more than once per turn
 /// (one call per loop iteration whenever the model makes tool calls before
 /// its final text response), so each of the three OpenAI-compatible
 /// `usage` counts is SUMMED across every call. `None` only when NOT ONE
 /// call in the whole turn returned a `usage` object at all; a call that
 /// reports some counts and omits others just doesn't contribute to the
 /// omitted field's sum for that call (never a fabricated `0` standing in
-/// for "the provider didn't say" — same discipline as `client::Usage`,
+/// for "the provider didn't say" — same discipline as `presenter_ai::Usage`,
 /// the per-call type this is folded from). Same three-field shape as
-/// `client::Usage` deliberately, but `Serialize`/`Deserialize` (camelCase)
+/// `presenter_ai::Usage` deliberately, but `Serialize`/`Deserialize` (camelCase)
 /// so `ai_eval` can carry this directly as `Trace::usage` — same "never a
 /// parallel schema" discipline `TurnMetadata` already follows there
 /// (`bin/ai_eval/trace.rs` imports this type directly).
@@ -82,8 +86,8 @@ impl TokenUsage {
     }
 }
 
-impl From<&super::client::Usage> for TokenUsage {
-    fn from(u: &super::client::Usage) -> Self {
+impl From<&Usage> for TokenUsage {
+    fn from(u: &Usage) -> Self {
         TokenUsage {
             prompt_tokens: u.prompt_tokens,
             completion_tokens: u.completion_tokens,
@@ -92,15 +96,12 @@ impl From<&super::client::Usage> for TokenUsage {
     }
 }
 
-/// Fold ONE `call_chat_completions` response's usage into `run_agent`'s
+/// Fold ONE reply's usage into `run_agent`'s
 /// running turn total (#687) — extracted out of the loop body to keep
 /// `run_agent` under the function-length cap. Called BEFORE
 /// `response.choices` is moved out; a call that omitted `usage` leaves
 /// `usage_total` untouched rather than resetting it.
-fn accumulate_call_usage(
-    usage_total: &mut Option<TokenUsage>,
-    call_usage: Option<&super::client::Usage>,
-) {
+fn accumulate_call_usage(usage_total: &mut Option<TokenUsage>, call_usage: Option<&Usage>) {
     let Some(call_usage) = call_usage else {
         return;
     };
@@ -477,7 +478,7 @@ fn build_api_messages(
 /// conversation, and record each `ToolAction`. Extracted from `run_agent` to
 /// keep it under the 120-line cap; the loop body is unchanged.
 async fn execute_tool_calls(
-    tool_calls: &[super::client::ResponseToolCall],
+    tool_calls: &[ToolCall],
     conversation: &mut Vec<ChatMessage>,
     actions: &mut Vec<ToolAction>,
     state: &AppState,
@@ -591,7 +592,7 @@ async fn execute_tool_calls(
 }
 
 /// Enforce the per-iteration context budget BEFORE building the outgoing
-/// request. Returns `Err(AiAgentError::ContextBudgetExceeded)` when eviction
+/// request. Returns `Err(AiError::TooLong)` when eviction
 /// could not bring the conversation under budget — the current turn's own
 /// content, with nothing left to trim, is already too large. The caller
 /// (`run_agent`) must refuse to call the provider in that case rather than
@@ -617,7 +618,7 @@ fn enforce_budget_or_refuse(
             estimated_bytes = estimated,
             "AI conversation still exceeds the context budget after eviction — refusing to call the provider"
         );
-        return Err(AiAgentError::ContextBudgetExceeded.into());
+        return Err(AiError::TooLong.into());
     }
     Ok(())
 }
@@ -628,7 +629,7 @@ fn enforce_budget_or_refuse(
 fn push_assistant_tool_call_message(
     conversation: &mut Vec<ChatMessage>,
     content: Option<String>,
-    tool_calls: &[super::client::ResponseToolCall],
+    tool_calls: &[ToolCall],
 ) {
     let tc_messages: Vec<ToolCallMessage> = tool_calls
         .iter()
@@ -666,26 +667,6 @@ pub type RunAgentResult = anyhow::Result<(
     Vec<TurnMetadata>,
     Option<TokenUsage>,
 )>;
-
-/// Record this REAL completion's outcome into `state.ai_call_health()` and
-/// pass the `Result` straight through, so `run_agent`'s call site stays a
-/// single `?` expression (keeps it under the function-length cap, #764/#687).
-///
-/// A metered backend (OpenRouter, #761) serves `list_models` (`/models`) 200
-/// even when the workspace budget is exhausted / the key revoked, while
-/// completions 403 — so `evaluate_ai_status` cannot rely on the probe alone.
-/// A failure stores the redacted error; a success clears it. Extracted (not
-/// inlined) so its lines land on their OWN budget, not `run_agent`'s.
-fn record_completion_health(
-    state: &AppState,
-    result: anyhow::Result<super::client::ChatCompletionResponse>,
-) -> anyhow::Result<super::client::ChatCompletionResponse> {
-    match &result {
-        Ok(_) => state.ai_call_health().record_success(),
-        Err(e) => state.ai_call_health().record_failure(&format!("{e:#}")),
-    }
-    result
-}
 
 /// Append the turn's user message to the conversation. Extracted to keep
 /// `run_agent_with_guard` under the function-length cap.
@@ -745,12 +726,14 @@ fn last_slide_validation_rule(conversation: &[ChatMessage], from_len: usize) -> 
 /// Run the agentic loop: send to LLM, execute tools, repeat until text response.
 ///
 /// If `progress_tx` is provided, sends real-time progress events for each tool execution.
+/// `extra` is what the settings page adds to the prompt.
 /// See [`RunAgentResult`] for what the success value carries.
 pub async fn run_agent(
     user_message: &str,
     conversation: &mut Vec<ChatMessage>,
     state: &AppState,
-    settings: &AiSettings,
+    ai: &Ai,
+    extra: Option<&str>,
     progress_tx: Option<tokio::sync::mpsc::UnboundedSender<Step>>,
 ) -> RunAgentResult {
     // Tests inject a small budget / threshold via `run_agent_with_guard`.
@@ -758,7 +741,8 @@ pub async fn run_agent(
         user_message,
         conversation,
         state,
-        settings,
+        ai,
+        extra,
         progress_tx,
         AgentGuard::new(state.ai_config().turn_budget, MAX_CONSECUTIVE_REJECTIONS),
     )
@@ -769,18 +753,22 @@ pub async fn run_agent(
 /// the loop by wall-clock budget and by consecutive identical validation
 /// rejections, ending the turn with a Slovak operator message instead of
 /// spinning to the 120 s client timeout. A give-up is a normal text response,
-/// NOT an error, and records no `AiCallHealth` failure — the backend is healthy.
+/// NOT an error, and is not remembered as a failed call — the backend is healthy.
 pub(crate) async fn run_agent_with_guard(
     user_message: &str,
     conversation: &mut Vec<ChatMessage>,
     state: &AppState,
-    settings: &AiSettings,
+    ai: &Ai,
+    extra: Option<&str>,
     progress_tx: Option<tokio::sync::mpsc::UnboundedSender<Step>>,
     mut guard: AgentGuard,
 ) -> RunAgentResult {
-    let (system_prompt, char_limit) =
-        build_system_prompt(state, settings.system_prompt_extra.as_deref()).await;
+    let (system_prompt, char_limit) = build_system_prompt(state, extra).await;
     let config = state.ai_config();
+    let limits = Limits {
+        max_tokens: config.max_tokens,
+        timeout: CALL_TIMEOUT,
+    };
     let tools = super::tools::tool_definitions();
     let mut actions = Vec::new();
     let mut turn_metadata = Vec::new();
@@ -804,10 +792,9 @@ pub(crate) async fn run_agent_with_guard(
         let messages = build_api_messages(&system_prompt, conversation)?;
 
         info!(iteration, "AI agent loop iteration");
-        let response = record_completion_health(
-            state,
-            call_chat_completions(&messages, Some(&tools), settings, config.max_tokens).await,
-        )?;
+        let mut turn = Completion::of(&messages, limits);
+        turn.tools = Some(&tools);
+        let response = ai.complete(turn).await?;
 
         // #687: see `accumulate_call_usage`'s own doc comment.
         accumulate_call_usage(&mut usage_total, response.usage.as_ref());
@@ -1298,15 +1285,11 @@ mod tests {
 
     // --- coverage for the run_agent helpers extracted in #434 ---
 
-    fn response_tool_call(
-        id: &str,
-        name: &str,
-        args: &str,
-    ) -> super::super::client::ResponseToolCall {
-        super::super::client::ResponseToolCall {
+    fn response_tool_call(id: &str, name: &str, args: &str) -> ToolCall {
+        ToolCall {
             id: id.to_string(),
             call_type: "function".to_string(),
-            function: super::super::client::ResponseFunction {
+            function: presenter_ai::ToolFunction {
                 name: name.to_string(),
                 arguments: args.to_string(),
             },
@@ -1449,23 +1432,17 @@ mod tests {
     #[tokio::test]
     async fn run_agent_propagates_error_when_llm_unreachable() {
         // run_agent's first action each iteration is to call the LLM. With an
-        // unreachable endpoint, call_chat_completions fails and run_agent
+        // unreachable endpoint, the call fails and run_agent
         // propagates the error via `?` — it returns Err, NOT Ok. This exercises
         // the real run_agent body (kills the `replace run_agent body with
         // Ok((..., vec![]))` mutants) without needing a live LLM: the mutant
         // would return Ok and this assertion would fail.
         let state = AppState::in_memory().await.unwrap();
-        let settings = AiSettings {
-            // Port 1 is reserved/unbound — the connection is refused immediately.
-            api_url: "http://127.0.0.1:1/v1".to_string(),
-            api_key: None,
-            model: "test-model".to_string(),
-            system_prompt_extra: None,
-            spend: None,
-        };
+        // Port 1 is reserved/unbound — the connection is refused immediately.
+        let ai = crate::ai::test_support::ai_at("http://127.0.0.1:1/v1".to_string());
         let mut conversation: Vec<ChatMessage> = Vec::new();
 
-        let result = run_agent("hello", &mut conversation, &state, &settings, None).await;
+        let result = run_agent("hello", &mut conversation, &state, &ai, None, None).await;
         assert!(
             result.is_err(),
             "run_agent must propagate the LLM error (Err), not return a canned Ok value"

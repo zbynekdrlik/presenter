@@ -6,6 +6,7 @@
 
 use std::collections::BTreeMap;
 
+use presenter_ai::Ai;
 use presenter_core::bible::place_story::{
     translatable, usable_slovak, CaptionTexts, PlaceArticle, StoryKey,
 };
@@ -13,7 +14,6 @@ use presenter_core::bible::places::{PlacePhoto, PlaceRecord};
 use presenter_core::bible::things::ThingRecord;
 
 use super::AppState;
-use crate::ai::AiSettings;
 use crate::place_story::captions::translate_texts;
 use crate::place_story::peer::fetch_json;
 use crate::place_story::StoryRefusal;
@@ -167,7 +167,6 @@ impl AppState {
     pub(crate) async fn start_place_captions(
         &self,
         subject: CaptionSubject,
-        settings: Option<AiSettings>,
     ) -> anyhow::Result<CaptionTexts> {
         let stories = self.bible.stories.clone();
         let deciding = stories.jobs.decide().await;
@@ -178,16 +177,15 @@ impl AppState {
         if self.copy_captions(subject, &known.unknown).await {
             known = self.known_captions(subject).await?;
         }
-        let settings = settings.filter(|_| self.place_stories_enabled());
-        let paid = match settings {
-            Some(settings) if !known.unknown.is_empty() => match self.within_daily_cap().await {
-                Ok(()) => Some(settings),
+        let paid = match self.stories_ai().await? {
+            Some(ai) if !known.unknown.is_empty() => match self.within_daily_cap().await {
+                Ok(()) => Some(ai),
                 Err(err) if err.is::<StoryRefusal>() => None,
                 Err(err) => return Err(err),
             },
             _ => None,
         };
-        let Some(settings) = paid else {
+        let Some(ai) = paid else {
             return Ok(CaptionTexts {
                 missing: false,
                 ..self.present_captions(known)
@@ -201,7 +199,7 @@ impl AppState {
         let texts = known.unknown.clone();
         tracing::info!(target: "presenter::study::places", subject = %subject.id(), texts = texts.len(), "place captions started");
         let state = self.clone();
-        job.run(async move { state.run_place_captions(subject, texts, settings).await });
+        job.run(async move { state.run_place_captions(subject, texts, ai).await });
         Ok(self.present_captions(known))
     }
 
@@ -236,28 +234,14 @@ impl AppState {
         true
     }
 
-    async fn run_place_captions(
-        &self,
-        subject: CaptionSubject,
-        texts: Vec<String>,
-        settings: AiSettings,
-    ) {
-        let found = translate_texts(&self.bible.stories, &settings, subject, &texts)
-            .await
-            .inspect_err(|err| {
-                tracing::warn!(target: "presenter::study::places", subject = %subject.id(), ?err, "place captions failed");
-            });
-        // The sheet shows no error for these texts (#1117); an empty account
-        // still reaches the AI status.
-        let found = self.ai_told(found).unwrap_or_default();
+    async fn run_place_captions(&self, subject: CaptionSubject, texts: Vec<String>, ai: Ai) {
+        let found = translate_texts(&self.bible.stories, &ai, subject, &texts).await;
         let unanswered: Vec<String> = texts
             .into_iter()
             .filter(|text| !found.contains_key(text))
             .collect();
         let repo = self.repository();
-        let stored = repo
-            .store_text_translations(&found, Some(&settings.model))
-            .await;
+        let stored = repo.store_text_translations(&found, Some(ai.model())).await;
         let marked = repo.mark_texts_unanswered(&unanswered).await;
         if let Err(err) = stored.and(marked) {
             tracing::error!(target: "presenter::study::places", subject = %subject.id(), ?err, "place captions not stored");

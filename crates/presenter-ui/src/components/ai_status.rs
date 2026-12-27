@@ -34,7 +34,7 @@ pub(crate) fn is_stale(consecutive_failures: u32) -> bool {
     consecutive_failures >= STALE_AFTER_FAILURES
 }
 
-/// The server (`router::ai_health::apply_last_completion_failure`) prefixes a
+/// The server (`presenter-ai`, `status.rs`) prefixes a
 /// FOLD-WINDOW last-completion transport failure with this exact text (#764).
 /// The UI distinguishes it from a probe/connectivity outage on this prefix so
 /// an operator is told "posledné volanie zlyhalo" — not "AI nedostupná" — after

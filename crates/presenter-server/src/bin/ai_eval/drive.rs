@@ -7,12 +7,23 @@ use crate::constrained;
 use crate::corpus::Case;
 use crate::seed::{build_state_for_case, prior_turns_to_messages};
 use crate::trace::{now_rfc3339, Trace};
+use presenter_ai::{Ai, Completion, Limits, Provider};
 use presenter_kit::Env;
 use presenter_server::ai::agent::{build_system_prompt, run_agent};
-use presenter_server::ai::{
-    call_chat_completions_with_options, AiSettings, ChatMessage, ToolCallFunction, ToolCallMessage,
-};
-use std::time::Instant;
+use presenter_server::ai::{ChatMessage, ToolCallFunction, ToolCallMessage};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+/// How long one constrained answer is waited for.
+const ANSWER_TIMEOUT: Duration = Duration::from_secs(120);
+
+/// The model under test. Its key comes from the environment
+/// (`candidate_key`), never from the command line; a local server needs none.
+fn candidate(url: &str, model: &str, env: &Env) -> Ai {
+    let key = candidate_api_key(env);
+    let provider = Provider::new(url.to_string(), key, model.to_string());
+    Ai::new(provider, Arc::default())
+}
 
 /// Drive one case through the real agent loop and capture its trace. Never
 /// panics and never propagates an error up to the caller — a seeding
@@ -59,22 +70,14 @@ pub async fn drive_case(
         }
     };
 
-    let settings = AiSettings {
-        api_url: candidate_url.to_string(),
-        // Resolved from the environment (OPENROUTER_API_KEY / PRESENTER_AI_API_KEY),
-        // never the command line — see `candidate_key`. `None` for a keyless
-        // local endpoint; `ai::client` only sends the Bearer header when Some+nonempty.
-        api_key: candidate_api_key(env),
-        model: candidate_model.to_string(),
-        system_prompt_extra: None,
-        spend: None,
-    };
+    let ai = candidate(candidate_url, candidate_model, env);
 
     let (final_response, error, turns, usage) = match run_agent(
         &case.user_message,
         &mut conversation,
         &state,
-        &settings,
+        &ai,
+        None,
         None,
     )
     .await
@@ -224,27 +227,18 @@ pub async fn drive_case_constrained(
         char_limit,
         started,
     };
-    let settings = AiSettings {
-        api_url: candidate_url.to_string(),
-        // Resolved from the environment (OPENROUTER_API_KEY / PRESENTER_AI_API_KEY),
-        // never the command line — see `candidate_key`. `None` for a keyless
-        // local endpoint; `ai::client` only sends the Bearer header when Some+nonempty.
-        api_key: candidate_api_key(env),
-        model: candidate_model.to_string(),
-        system_prompt_extra: None,
-        spend: None,
-    };
+    let ai = candidate(candidate_url, candidate_model, env);
 
-    let resp = match call_chat_completions_with_options(
-        &messages,
-        None,
-        &settings,
-        state.ai_config().max_tokens,
-        Some(constrained::bible_presentation_schema()),
-        Some(serde_json::json!({ "enable_thinking": false })),
-    )
-    .await
-    {
+    let limits = Limits {
+        max_tokens: state.ai_config().max_tokens,
+        timeout: ANSWER_TIMEOUT,
+    };
+    let completion = Completion {
+        response_format: Some(constrained::bible_presentation_schema()),
+        chat_template_kwargs: Some(serde_json::json!({ "enable_thinking": false })),
+        ..Completion::of(&messages, limits)
+    };
+    let resp = match ai.complete(completion).await {
         Ok(r) => r,
         Err(e) => return constrained_trace(&ctx, conversation, None, Some(format!("{e:#}"))),
     };

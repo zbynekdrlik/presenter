@@ -192,7 +192,7 @@ against (report §6.3/§6.5's "no worse than 10 points below the reference"). Th
    iterations each is **~1,000-3,000 Opus calls through that exact OAuth path** (report §6.3), and
    a token that expires mid-capture leaves a partial, inconsistent golden set.
 2. Once `ai_eval.rs` exists (report §8 step 8): run the drive stage against the bundled
-   CLIProxyAPI endpoint with `model=claude-opus-4-6` (`DEFAULT_AI_MODEL`, `ai/mod.rs:15` — NOT
+   CLIProxyAPI endpoint with `model=claude-opus-4-6` (the default of that time — NOT
    Opus 5, not Sonnet; this must match what production actually runs) for **every** corpus case.
 3. Commit the resulting trace JSON files under `golden/<caseId>.json`, one per case, reviewable in
    PR diffs. Do not commit `traces/` (candidate output — gitignored); only `golden/` is versioned.

@@ -1,6 +1,6 @@
 //! Integration tests for the AI agent loop's context-budget wiring (#665).
 //!
-//! `context_budget.rs` and `client.rs` unit-test the pure eviction and
+//! `context_budget.rs` unit-tests the pure eviction and
 //! serialization functions in isolation. These tests drive the REAL
 //! `run_agent` loop end to end (real `AppState`, real tool dispatch, a
 //! mocked provider) to prove the wiring in `agent.rs` actually fires where
@@ -23,23 +23,15 @@
 use crate::ai::agent::{run_agent, run_agent_with_guard};
 use crate::ai::agent_guard::AgentGuard;
 use crate::ai::context_budget::{DEFAULT_CONTEXT_BUDGET_BYTES, TRUNCATED_STUB};
-use crate::ai::{AiAgentError, AiSettings, ChatMessage};
+use crate::ai::test_support::ai_at;
+use crate::ai::ChatMessage;
 use crate::state::AppState;
+use presenter_ai::AiError;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, Respond, ResponseTemplate};
-
-fn settings_for(mock_server: &MockServer) -> AiSettings {
-    AiSettings {
-        api_url: mock_server.uri(),
-        api_key: None,
-        model: "test-model".to_string(),
-        system_prompt_extra: None,
-        spend: None,
-    }
-}
 
 fn empty_message() -> ChatMessage {
     ChatMessage {
@@ -105,14 +97,15 @@ async fn run_agent_does_not_resend_an_ever_growing_conversation_within_one_turn(
         .await;
 
     let state = AppState::in_memory().await.unwrap();
-    let settings = settings_for(&mock_server);
+    let ai = ai_at(mock_server.uri());
     let mut conversation: Vec<ChatMessage> = Vec::new();
 
     let result = run_agent(
         "create two libraries for me",
         &mut conversation,
         &state,
-        &settings,
+        &ai,
+        None,
         None,
     )
     .await;
@@ -148,22 +141,19 @@ async fn run_agent_refuses_before_calling_the_provider_when_the_first_message_al
     // being empty, asserted below alongside the typed error.
     let mock_server = MockServer::start().await;
     let state = AppState::in_memory().await.unwrap();
-    let settings = settings_for(&mock_server);
+    let ai = ai_at(mock_server.uri());
     let mut conversation: Vec<ChatMessage> = Vec::new();
 
     // A single user turn (nothing to stub, and only one turn so nothing to
     // drop) whose own content already exceeds the default budget.
     let huge_message = "Z".repeat(DEFAULT_CONTEXT_BUDGET_BYTES + 50_000);
 
-    let result = run_agent(&huge_message, &mut conversation, &state, &settings, None).await;
+    let result = run_agent(&huge_message, &mut conversation, &state, &ai, None, None).await;
 
     let err = result.expect_err("an unevictable oversized turn must be refused, not sent");
     assert!(
-        matches!(
-            err.downcast_ref::<AiAgentError>(),
-            Some(AiAgentError::ContextBudgetExceeded)
-        ),
-        "refusal must be the typed AiAgentError::ContextBudgetExceeded, got: {err:?}"
+        matches!(err.downcast_ref::<AiError>(), Some(AiError::TooLong)),
+        "refusal must be the typed AiError::TooLong, got: {err:?}"
     );
 
     let requests = mock_server.received_requests().await.unwrap();
@@ -225,14 +215,15 @@ async fn run_agent_evicts_oversized_tool_results_mid_turn_not_only_at_the_end() 
         .await;
 
     let state = AppState::in_memory().await.unwrap();
-    let settings = settings_for(&mock_server);
+    let ai = ai_at(mock_server.uri());
     let mut conversation: Vec<ChatMessage> = Vec::new();
 
     let result = run_agent(
         "create two libraries for me",
         &mut conversation,
         &state,
-        &settings,
+        &ai,
+        None,
         None,
     )
     .await;
@@ -293,14 +284,15 @@ async fn run_agent_keeps_every_request_bounded_across_many_tool_call_iterations(
         .await;
 
     let state = AppState::in_memory().await.unwrap();
-    let settings = settings_for(&mock_server);
+    let ai = ai_at(mock_server.uri());
     let mut conversation: Vec<ChatMessage> = Vec::new();
 
     let result = run_agent(
         "build a large set list for me",
         &mut conversation,
         &state,
-        &settings,
+        &ai,
+        None,
         None,
     )
     .await;
@@ -399,14 +391,14 @@ async fn run_agent_trims_stale_prior_turns_when_max_iterations_is_exhausted() {
         .await;
 
     let state = AppState::in_memory().await.unwrap();
-    let settings = settings_for(&mock_server);
+    let ai = ai_at(mock_server.uri());
     let mut conversation: Vec<ChatMessage> = Vec::new();
     for n in 0..15 {
         conversation.extend(seeded_turn(n));
     }
 
     let new_message = "keep looking, never stop";
-    let result = run_agent(new_message, &mut conversation, &state, &settings, None).await;
+    let result = run_agent(new_message, &mut conversation, &state, &ai, None, None).await;
     assert!(
         result.is_ok(),
         "hitting MAX_ITERATIONS must still return Ok with the canned message"
@@ -501,7 +493,7 @@ async fn run_agent_gives_up_after_three_consecutive_identical_rejections() {
         .await;
 
     let state = AppState::in_memory().await.unwrap();
-    let settings = settings_for(&mock_server);
+    let ai = ai_at(mock_server.uri());
     let mut conversation: Vec<ChatMessage> = Vec::new();
 
     // A generous budget so the WALL-CLOCK path never fires — this test isolates
@@ -510,7 +502,8 @@ async fn run_agent_gives_up_after_three_consecutive_identical_rejections() {
         "make Daniel 10:2-3, 12-14",
         &mut conversation,
         &state,
-        &settings,
+        &ai,
+        None,
         None,
         AgentGuard::new(Duration::from_secs(3600), 3),
     )
@@ -532,16 +525,6 @@ async fn run_agent_gives_up_after_three_consecutive_identical_rejections() {
         !response.to_lowercase().contains("failed to reach"),
         "a give-up must never surface a transport-error string, got: {response}"
     );
-
-    // A give-up is NOT an outage: the last-completion health must NOT be marked
-    // failed (every provider call itself succeeded), so the badge never flips.
-    assert!(
-        state
-            .ai_call_health()
-            .active_failure(crate::ai::last_error::AI_LAST_FAILURE_WINDOW)
-            .is_none(),
-        "a GaveUp turn must not record an AiCallHealth failure"
-    );
 }
 
 #[tokio::test]
@@ -561,14 +544,15 @@ async fn run_agent_gives_up_when_the_wall_clock_budget_is_spent() {
         .await;
 
     let state = AppState::in_memory().await.unwrap();
-    let settings = settings_for(&mock_server);
+    let ai = ai_at(mock_server.uri());
     let mut conversation: Vec<ChatMessage> = Vec::new();
 
     let (response, _actions, _meta, _usage) = run_agent_with_guard(
         "make Daniel 10:2-3, 12-14",
         &mut conversation,
         &state,
-        &settings,
+        &ai,
+        None,
         None,
         AgentGuard::new(Duration::from_millis(50), 3),
     )

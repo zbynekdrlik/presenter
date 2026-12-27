@@ -28,7 +28,9 @@ use std::time::Duration;
 
 use crate::config::Shared;
 use crate::jobs::JobBoard;
+use presenter_ai::{Limits, Question, WebSearch};
 use presenter_kit::Env;
+use serde_json::Value;
 
 /// Paid AI calls per local day unless `PRESENTER_STUDY_PLACES_DAILY_MAX` says
 /// otherwise (owner-approved design: 40).
@@ -95,6 +97,30 @@ impl PlaceStoryConfig {
             "place stories configured"
         );
         config
+    }
+}
+
+impl PlaceStoryConfig {
+    pub(crate) fn question<'a>(&self, messages: &'a [Value], shape: Value) -> Question<'a> {
+        Question {
+            messages,
+            shape,
+            web: None,
+            limits: Limits {
+                max_tokens: self.max_tokens,
+                timeout: self.model_timeout,
+            },
+        }
+    }
+
+    pub(crate) fn web_question<'a>(&self, messages: &'a [Value], shape: Value) -> Question<'a> {
+        Question {
+            web: Some(WebSearch {
+                results: self.search_results,
+                uses: self.search_uses,
+            }),
+            ..self.question(messages, shape)
+        }
     }
 }
 

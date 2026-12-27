@@ -5,6 +5,7 @@
 
 use std::time::Instant;
 
+use presenter_ai::Ai;
 use presenter_api::study::stories::{Story, StoryState};
 use presenter_core::bible::people::PersonRecord;
 use presenter_core::bible::place_story::{
@@ -16,7 +17,6 @@ use presenter_persistence::PlaceStoryRow;
 use serde::de::DeserializeOwned;
 
 use super::AppState;
-use crate::ai::AiSettings;
 use crate::place_story::article::make_article;
 use crate::place_story::peer::{fetch_ready, PeerStory};
 use crate::place_story::person::make_person;
@@ -199,13 +199,11 @@ impl AppState {
     /// Start `request`'s story, or hand back the one a job makes now, the
     /// stored one (unless `update`) or the sync peer's copy (unless
     /// `update`). Decided under one lock, so two taps never pay twice for one
-    /// key. `settings` = the AI backend the job uses (`None` = not needed:
-    /// this site makes no stories).
+    /// key.
     pub(crate) async fn start_place_story<T: DeserializeOwned>(
         &self,
         request: StoryRequest,
         update: bool,
-        settings: Option<AiSettings>,
     ) -> anyhow::Result<Story<T>> {
         let stories = self.bible.stories.clone();
         let key = request.key();
@@ -224,18 +222,23 @@ impl AppState {
                 return Ok(copied);
             }
         }
-        let settings = match settings {
-            Some(settings) if self.place_stories_enabled() => settings,
-            _ => return Err(StoryRefusal::Off.into()),
-        };
+        let ai = self.stories_ai().await?.ok_or(StoryRefusal::Off)?;
         self.within_daily_cap().await?;
         let job = deciding.hold(&text);
         let row = self.repository().begin_place_story(&key).await?;
         self.repository().record_place_ai_call(&key).await?;
         tracing::info!(target: "presenter::study::places", key = %text, update, "place story started");
         let state = self.clone();
-        job.run(async move { state.run_place_story(request, settings).await });
+        job.run(async move { state.run_place_story(request, ai).await });
         Ok(self.present_story(Some(row)))
+    }
+
+    /// The AI, where this site makes stories.
+    pub(super) async fn stories_ai(&self) -> anyhow::Result<Option<Ai>> {
+        if !self.place_stories_enabled() {
+            return Ok(None);
+        }
+        self.ai().await.map(Some)
     }
 
     /// One more paid call fits into the day (stories and questions together).
@@ -295,14 +298,14 @@ impl AppState {
     }
 
     /// The job. Its end is always stored (ready, or failed with the body kept).
-    async fn run_place_story(&self, request: StoryRequest, settings: AiSettings) {
+    async fn run_place_story(&self, request: StoryRequest, ai: Ai) {
         let key = request.key();
         let started = Instant::now();
-        let outcome = self.make_place_story(&request, &settings).await;
+        let outcome = self.make_place_story(&request, &ai).await;
         let stored = match &outcome {
             Ok(body) => {
                 self.repository()
-                    .finish_place_story(&key, body, &settings.model, PROMPT_VERSION)
+                    .finish_place_story(&key, body, ai.model(), PROMPT_VERSION)
                     .await
             }
             Err(reason) => self.repository().fail_place_story(&key, reason).await,
@@ -323,16 +326,11 @@ impl AppState {
     }
 
     /// The story's JSON, or the Slovak reason to store.
-    async fn make_place_story(
-        &self,
-        request: &StoryRequest,
-        settings: &AiSettings,
-    ) -> Result<String, String> {
+    async fn make_place_story(&self, request: &StoryRequest, ai: &Ai) -> Result<String, String> {
         let stories = &self.bible.stories;
         let body = match request {
             StoryRequest::Article { place } => {
-                let article = self.ai_told(make_article(stories, settings, place).await)?;
-                serde_json::to_string(&article)
+                serde_json::to_string(&make_article(stories, ai, place).await?)
             }
             StoryRequest::Scene {
                 book,
@@ -340,18 +338,15 @@ impl AppState {
                 places,
                 tapped,
             } => {
-                let (scene, _drops) = self.ai_told(
-                    make_scene(stories, settings, (book, *chapter), places, &tapped.name).await,
-                )?;
+                let chapter = (book.as_str(), *chapter);
+                let scene = make_scene(stories, ai, chapter, places, &tapped.name).await?;
                 serde_json::to_string(&scene)
             }
             StoryRequest::Person { person } => {
-                let story = self.ai_told(make_person(stories, settings, person).await)?;
-                serde_json::to_string(&story)
+                serde_json::to_string(&make_person(stories, ai, person).await?)
             }
             StoryRequest::Thing { thing } => {
-                let article = self.ai_told(make_thing(stories, settings, thing).await)?;
-                serde_json::to_string(&article)
+                serde_json::to_string(&make_thing(stories, ai, thing).await?)
             }
         };
         body.map_err(|err| format!("Príbeh miesta sa nedal uložiť: {err}"))

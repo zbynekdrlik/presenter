@@ -5,8 +5,7 @@
 //! dispatcher is registered a callsite first hit by a sibling test's thread
 //! (which has no subscriber) can be cached as "never" for everyone — it would
 //! silently drop this test's records. With two live dispatchers every callsite
-//! is also asked about this capture (the same trap as `GlobalCapture` in
-//! `ai/client.rs` of the server).
+//! is also asked about this capture.
 //!
 //! Field values are stored as the fmt layer prints them: a `&str` value is
 //! quoted (`"api"`), a `%display` value is not (`GET`), so a test can pin which
