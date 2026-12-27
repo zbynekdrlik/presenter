@@ -1,6 +1,6 @@
 //! The prepared presentations with verses: the list, their slides and their
-//! order. A sermon's slides belong to its items (#917), so its refusals answer
-//! here too.
+//! order. A sermon's slides are changed in its text (#1150), so its refusals
+//! answer here too.
 
 use axum::extract::State;
 use axum::Router;
@@ -160,8 +160,8 @@ async fn repack(
     Ok(state.repack_bible_presentations(limit).await?)
 }
 
-/// A slide without verses, the NLT and more than 60 verses are refused by a
-/// sermon in its own words.
+/// The NLT and verses a translation lacks are refused by a sermon in its own
+/// words.
 #[instrument(skip_all)]
 async fn append(
     State(state): State<AppState>,
@@ -171,10 +171,11 @@ async fn append(
     if call.ask.slides.is_empty() {
         return Err(AppError::bad_request_message("slides cannot be empty"));
     }
+    let after = call.ask.after;
     let slides = call.ask.slides.into_iter().map(new_slide);
     let slides = slides.collect::<Result<Vec<_>, _>>()?;
     let longer = state
-        .append_bible_presentation_slides_as(call.at, slides, &origin)
+        .add_bible_slides(call.at, after, slides, &origin)
         .await
         .map_err(sermon_error)?;
     Ok(prepared(&longer))
@@ -187,11 +188,13 @@ async fn order_slides(
 ) -> Result<Prepared, AppError> {
     let ordered = state
         .reorder_bible_slides(call.at, call.ask.slide_ids)
-        .await?;
+        .await
+        .map_err(sermon_error)?;
     Ok(prepared(&ordered))
 }
 
-/// The page edits the texts; which verses the slide holds stays as it was.
+/// The page edits the texts; which verses the slide holds stays as it was. A
+/// sermon's slide takes the main text and computes the rest.
 #[instrument(skip_all)]
 async fn edit_slide(
     State(state): State<AppState>,
@@ -214,7 +217,8 @@ async fn edit_slide(
             ask.bible_translation_reference,
             stored.metadata,
         )
-        .await?;
+        .await
+        .map_err(sermon_error)?;
     Ok(stored_slide(&edited))
 }
 

@@ -336,6 +336,99 @@ body.operator.operator--bible .operator__panel--bible {
   cursor: grabbing;
 }
 
+/* ---------- An empty slide between two topics (#1150) ---------- */
+/* A band over the whole row, so the groups of verses are seen at a glance; the
+   same one in Live and in Edit, where it holds a field of one row. */
+body.operator .operator__slides .operator__slide-card--bible[data-empty="true"] {
+  grid-column: 1 / -1;
+  flex-direction: row;
+  align-items: center;
+  min-height: 44px;
+  padding: 3px 12px;
+  gap: 8px;
+  border-style: dashed;
+  background: #0b1020;
+}
+
+.operator__slide-card--bible[data-empty="true"] .operator__slide-trigger-zone,
+.operator__slide-card--bible[data-empty="true"] .bible__slide-handle {
+  border-bottom: 0;
+}
+
+/* In the band's middle, not in the corner a card has for them. */
+body.operator:not([data-shell="phone"]) .operator__slides .operator__slide-card--bible[data-empty="true"] .bible__slide-handle {
+  position: static;
+}
+
+body.operator[data-mode="live"]:not([data-shell="phone"]) .operator__slides .operator__slide-card--bible[data-empty="true"] .bible__slide-handle {
+  order: 3;
+}
+
+body.operator:not([data-shell="phone"]) .operator__slides .operator__slide-card--bible[data-empty="true"] .operator__slide-trigger-zone {
+  padding: 0;
+}
+
+.operator__slides .operator__slide-card--bible[data-empty="true"] .operator__slide-editor--bible {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0;
+}
+
+.operator__slides .operator__slide-card--bible[data-empty="true"] .operator__slide-actions {
+  flex: none;
+  padding: 0;
+}
+
+.operator__slide-card--bible[data-empty="true"] .bible__computed {
+  display: none;
+}
+
+/* The label's words only for a screen reader: the band has room for a field. */
+.operator__slide-card--bible[data-empty="true"] .operator__slide-editor--bible label > span {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.bible__empty-slide {
+  flex: 1 1 auto;
+  margin: 0;
+  color: #94a3b8;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: center;
+}
+
+/* What the server makes of a sermon's text: read, never written here. */
+.bible__computed {
+  color: #94a3b8;
+  font-size: 0.8rem;
+}
+
+.bible__computed p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.bible__add-empty {
+  min-height: 32px;
+  margin-right: auto;
+  padding: 0 10px;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  border-radius: 6px;
+  background: transparent;
+  color: #93c5fd;
+  font: inherit;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+.bible__add-empty:hover {
+  background: rgba(147, 197, 253, 0.12);
+}
+
 /* ---------- Drop indicator ---------- */
 .operator__slide-card--bible.operator__slide-card--drag-over {
   border-top: 2px solid #6366f1;
@@ -496,7 +589,7 @@ body.operator.operator--bible .operator__panel--bible {
   }
 }
 
-/* A sermon in the Prepared tab (#851 H1): read-only cards. */
+/* A sermon in the Prepared tab: whose slides they are, and its whole text. */
 .bible__sermon-bar {
   grid-column: 1 / -1;
   display: flex;

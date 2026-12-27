@@ -454,7 +454,9 @@ fn show(c: Console, ctx: AppContext) {
                     .as_ref()
                     .is_none_or(|now| now.triggered_at <= output.triggered_at)
                 {
-                    ctx.active_bible_slide.set(Some(output));
+                    // An empty slide took the verse off the wall (#1150).
+                    let shown = Some(output).filter(|output| !output.is_empty_slide());
+                    ctx.active_bible_slide.set(shown);
                 }
                 if on_air.is_none() {
                     refresh_on_air(ctx.active_bible_slide);

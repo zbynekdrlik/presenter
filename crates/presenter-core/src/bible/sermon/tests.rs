@@ -106,12 +106,30 @@ fn json_shapes_match_the_stored_columns() {
     assert_eq!(verse, r#"[{"verse":1,"text":"Viera"}]"#);
 }
 
+/// The passage `source` as the text `edited` shows it (None = the Bible's own).
+fn render_item(source: &[SourceVerse], edited: Option<&str>) -> RenderedPlace {
+    let verse = |verse: Option<&SourceVerse>| verse.expect("a verse").verse;
+    let verses = (verse(source.first()), verse(source.last()));
+    let own = source_text(verses, source);
+    let text = edited.unwrap_or(&own);
+    let read = Document::read(&format!("Žalm 1:{}-{}\n{text}", verses.0, verses.1));
+    let blocks: Vec<(u16, &str)> = read
+        .blocks
+        .iter()
+        .filter_map(|block| match block {
+            Block::Verses { verse, text, .. } => Some((*verse, text.as_str())),
+            _ => None,
+        })
+        .collect();
+    render_place(source, verses, &blocks)
+}
+
 /// An item stored with word marks (before #1111) as it is shown now.
-fn marked(source: &[SourceVerse], marks: &WordMarks) -> RenderedItem {
+fn marked(source: &[SourceVerse], marks: &WordMarks) -> RenderedPlace {
     render_item(source, text_of_marks(source, marks).as_deref())
 }
 
-fn texts(item: &RenderedItem) -> Vec<(u16, &str)> {
+fn texts(item: &RenderedPlace) -> Vec<(u16, &str)> {
     item.blocks
         .iter()
         .flat_map(|block| &block.verses)
@@ -130,10 +148,6 @@ fn the_mockup_example_cuts_to_1a_with_emphasis() {
     assert_eq!(
         item_label("Hebrejom", 11, &item.suffix, "slk-seb"),
         "Hebrejom 11:1a (SEB)"
-    );
-    assert_eq!(
-        item.numbered_text(),
-        "1. VIERA je zárukou toho, v čo dúfame"
     );
 }
 
@@ -256,7 +270,7 @@ fn an_item_with_every_token_struck_renders_nothing() {
         &source(&[(1, "a b"), (2, "c d")]),
         &edits(&[(1, &[0, 1], &[]), (2, &[0, 1], &[])]),
     );
-    assert!(item.is_empty());
+    assert!(texts(&item).is_empty());
     assert_eq!(item.suffix, "1-2");
 }
 
@@ -315,8 +329,8 @@ fn an_end_cut_drops_a_spaced_hyphen_but_never_a_hyphen_inside_a_word() {
 
 #[test]
 fn an_end_cut_that_keeps_only_a_dash_keeps_the_dash() {
-    let item = marked(&source(&[(1, "— a b")]), &edits(&[(1, &[1, 2], &[])]));
-    assert_eq!(texts(&item), [(1, "—")]);
+    let kept = text_of_marks(&source(&[(1, "— a b")]), &edits(&[(1, &[1, 2], &[])]));
+    assert_eq!(kept.as_deref(), Some("—"));
 }
 
 #[test]
@@ -369,18 +383,6 @@ fn a_sentence_end_before_a_closing_quote_or_bracket_gets_no_ellipsis() {
         ]
     );
     assert_eq!(more.suffix, "1-4");
-}
-
-/// #1039 ROZHODNUTÉ (owner 6.12.2026): the verses of a slide continue in one
-/// text separated by ONE space, never a newline.
-#[test]
-fn numbered_text_joins_verses_with_one_space() {
-    let item = marked(
-        &source(&[(1, "Prvý verš."), (2, "Druhý verš.")]),
-        &WordMarks::default(),
-    );
-    assert_eq!(item.numbered_text(), "1. Prvý verš. 2. Druhý verš.");
-    assert!(!item.numbered_text().contains('\n'));
 }
 
 #[test]
@@ -483,20 +485,20 @@ fn a_line_without_a_number_continues_the_verse_before_it() {
 #[test]
 fn an_empty_text_shows_nothing_and_names_the_range() {
     let item = render_item(&source(&[(1, "a"), (2, "b")]), Some(" \n"));
-    assert!(item.is_empty());
+    assert!(texts(&item).is_empty());
     assert_eq!(item.suffix, "1-2");
 }
 
 #[test]
 fn the_own_text_is_what_the_editing_starts_from() {
     let verses = source(&[(1, "prvý"), (2, "druhý")]);
-    let text = source_text(&verses);
+    let text = source_text((1, 2), &verses);
     assert_eq!(text, "1 prvý\n2 druhý");
     assert_eq!(
         render_item(&verses, Some(&text)),
         render_item(&verses, None)
     );
-    assert_eq!(source_text(&verses[..1]), "prvý");
+    assert_eq!(source_text((1, 1), &verses[..1]), "prvý");
 }
 
 #[test]

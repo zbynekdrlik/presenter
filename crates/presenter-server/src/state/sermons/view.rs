@@ -1,26 +1,24 @@
-//! What the sermon API answers (#851 spec §11 `SermonDetail`): the sermon,
-//! its items with the computed label, the rendered text, `sourceChanged` (the
-//! snapshot no longer matches the database, e.g. after a re-import) and the ids
-//! of their slides, and the stored slides with their item. Reads go through the
-//! `AppState` dispatch in `bible_source.rs` (bible-remote rule).
-
-use std::collections::HashMap;
+//! What the sermon API answers (#851 spec §11 `SermonDetail`, #1150): the
+//! sermon with its text, the places of the text with their computed label and
+//! what may be done with them, and the stored slides with their place.
 
 use chrono::NaiveDate;
 use presenter_core::bible::running_text::Side;
-use presenter_core::bible::sermon::{default_service_date, item_label, render_item};
-use presenter_core::{BiblePresentationId, BiblePresentationSlide, BibleSlideId};
-use presenter_persistence::{SermonItemRecord, SermonRecord, SermonSummary};
-use uuid::Uuid;
+use presenter_core::bible::sermon::{
+    default_service_date, item_label, source_text, Place, SermonSlides, MAX_ITEM_VERSES,
+};
+use presenter_core::{BiblePresentationId, BiblePresentationSlide};
+use presenter_persistence::{NeighbourVerse, SermonRecord, SermonSummary};
 
 use super::super::AppState;
-use super::generate::stable_slide_id;
+use super::reading::{PlaceBible, Reading};
 
 /// One sermon as the editor, the console and the tablet read it.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct SermonDetail {
     pub(crate) sermon: SermonRecord,
-    pub(crate) items: Vec<SermonItemView>,
+    /// The places of the text, in the order of their lines.
+    pub(crate) places: Vec<SermonPlaceView>,
     pub(crate) slides: Vec<SermonSlideView>,
     /// Warnings of the write that produced this answer (an unavailable NLT);
     /// empty on a read.
@@ -31,22 +29,23 @@ pub(crate) struct SermonDetail {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct SermonItemView {
-    pub(crate) record: SermonItemRecord,
+pub(crate) struct SermonPlaceView {
+    pub(crate) place: Place,
     /// "Hebrejom 11:1a (SEB)".
     pub(crate) label: String,
-    /// "1. VIERA je zárukou …" lines, as the slides carry them.
-    pub(crate) rendered_text: String,
-    pub(crate) source_changed: bool,
-    /// The verses beside the item it may grow by.
+    /// `slk-seb`; None = it cannot be read here (not installed, the NLT).
+    pub(crate) translation: Option<String>,
+    /// The verses beside the place it may grow by.
     pub(crate) verse_before: Option<u16>,
     pub(crate) verse_after: Option<u16>,
-    pub(crate) slide_ids: Vec<BibleSlideId>,
+    /// The words are the Bible's own, uncut.
+    pub(crate) bible_text: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct SermonSlideView {
-    pub(crate) item_id: Uuid,
+    /// None = the preacher's own words, or an empty slide.
+    pub(crate) place: Option<usize>,
     pub(crate) slide: BiblePresentationSlide,
 }
 
@@ -64,79 +63,93 @@ impl AppState {
         &self,
         id: BiblePresentationId,
     ) -> anyhow::Result<Option<SermonDetail>> {
-        let Some(snapshot) = self.repository.fetch_sermon(id).await? else {
+        let Some(sermon) = self.repository.fetch_sermon(id).await? else {
             return Ok(None);
         };
-        let stored = self
-            .repository
-            .fetch_bible_presentation(id)
-            .await?
-            .map(|presentation| presentation.slides)
-            .unwrap_or_default();
-        let mut owners: HashMap<BibleSlideId, Uuid> = HashMap::new();
-        let mut items = Vec::with_capacity(snapshot.items.len());
-        for record in snapshot.items {
-            let slide_count = usize::try_from(record.slide_count).unwrap_or(0);
-            let slide_ids: Vec<BibleSlideId> = (0..slide_count)
-                .map(|n| stable_slide_id(record.id, n))
-                .collect();
-            owners.extend(slide_ids.iter().map(|slide_id| (*slide_id, record.id)));
-            let rendered = render_item(&record.source, record.edited.as_deref());
-            items.push(SermonItemView {
-                label: item_label(
-                    &record.book_name,
-                    record.chapter,
-                    &rendered.suffix,
-                    &record.translation_code,
-                ),
-                rendered_text: rendered.numbered_text(),
-                source_changed: self.source_changed(&record).await?,
-                verse_before: self
-                    .item_neighbour(&record, Side::Before)
-                    .await?
-                    .map(|verse| verse.verse_start),
-                verse_after: self
-                    .item_neighbour(&record, Side::After)
-                    .await?
-                    .map(|verse| verse.verse_start),
-                slide_ids,
-                record,
-            });
+        let stored = self.sermon_presentation(id).await?.slides;
+        let reading = self.read_sermon_text(&sermon).await?;
+        let mut places = Vec::with_capacity(reading.places.len());
+        for index in 0..reading.places.len() {
+            places.extend(self.place_view(&reading, index).await?);
         }
-        let slides = stored
+        let texts: Vec<&str> = stored.iter().map(|slide| slide.main.value()).collect();
+        let of_place = SermonSlides::new(reading.document, &reading.shown, &texts).map_or_else(
+            || {
+                tracing::warn!(
+                    target: "presenter::bible::sermon",
+                    sermon_id = %id,
+                    "the stored slides were not made from the sermon's text"
+                );
+                vec![None; stored.len()]
+            },
+            |slides| slides.places(),
+        );
+        let slides: Vec<SermonSlideView> = stored
             .into_iter()
-            .filter_map(|slide| {
-                let item_id = *owners.get(&slide.id)?;
-                Some(SermonSlideView { item_id, slide })
-            })
-            .collect::<Vec<_>>();
-        let secondary_missing = secondary_missing(&snapshot.sermon, &slides);
+            .zip(of_place)
+            .map(|(slide, place)| SermonSlideView { place, slide })
+            .collect();
         Ok(Some(SermonDetail {
-            sermon: snapshot.sermon,
-            items,
+            secondary_missing: secondary_missing(&sermon, &slides),
+            sermon,
+            places,
             slides,
             warnings: Vec::new(),
-            secondary_missing,
         }))
     }
 
-    /// Whether some snapshot verse differs from the database text now, or is
-    /// gone (spec §7.5 `sourceChanged`).
-    pub(crate) async fn source_changed(&self, item: &SermonItemRecord) -> anyhow::Result<bool> {
-        let current = self
-            .bible_passage_range(
-                &item.translation_code,
-                &item.book_name,
-                Some(item.book_code.as_str()),
-                item.chapter,
-                item.verse_start,
-                item.verse_end,
-            )
+    async fn place_view(
+        &self,
+        reading: &Reading,
+        index: usize,
+    ) -> anyhow::Result<Option<SermonPlaceView>> {
+        let (Some(place), Some(bible), Some(suffix)) = (
+            reading.document.places.get(index),
+            reading.places.get(index),
+            reading.shown.places.get(index),
+        ) else {
+            return Ok(None);
+        };
+        let number = |verse: NeighbourVerse| verse.verse_start;
+        let (before, after) = (
+            self.neighbour_of(place, bible, Side::Before).await?,
+            self.neighbour_of(place, bible, Side::After).await?,
+        );
+        let code = &bible.translation.code;
+        let text = reading.document.place_text(index);
+        Ok(Some(SermonPlaceView {
+            label: item_label(&bible.book, place.chapter, suffix, code),
+            translation: bible.readable.then(|| code.clone()),
+            verse_before: before.map(number),
+            verse_after: after.map(number),
+            bible_text: text == source_text(place.verses, &bible.verses),
+            place: place.clone(),
+        }))
+    }
+
+    /// The verse right beside a place, when its chapter has one and the place
+    /// may still grow.
+    pub(super) async fn neighbour_of(
+        &self,
+        place: &Place,
+        bible: &PlaceBible,
+        side: Side,
+    ) -> anyhow::Result<Option<NeighbourVerse>> {
+        if !bible.readable {
+            return Ok(None);
+        }
+        let (start, end) = place.verses;
+        let chapter = (place.book_code, place.chapter);
+        let found = self
+            .repository
+            .neighbour_verse(&bible.translation.code, chapter, place.verses, side)
             .await?;
-        Ok(item.source.iter().any(|verse| {
-            !current
-                .iter()
-                .any(|row| row.reference.verse_start == verse.verse && row.text == verse.text)
+        Ok(found.filter(|verse| {
+            let adjacent = match side {
+                Side::Before => verse.verse_end.checked_add(1) == Some(start),
+                Side::After => end.checked_add(1) == Some(verse.verse_start),
+            };
+            adjacent && end.max(verse.verse_end) - start.min(verse.verse_start) < MAX_ITEM_VERSES
         }))
     }
 
@@ -168,11 +181,8 @@ fn secondary_missing(sermon: &SermonRecord, slides: &[SermonSlideView]) -> bool 
         return false;
     };
     slides.iter().any(|view| {
-        let own = view
-            .slide
-            .metadata
-            .as_ref()
-            .is_some_and(|meta| meta.translation_code.eq_ignore_ascii_case(code));
-        !own && view.slide.secondary.value().is_empty()
+        view.slide.metadata.as_ref().is_some_and(|meta| {
+            !meta.translation_code.eq_ignore_ascii_case(code) && view.slide.secondary.is_empty()
+        })
     })
 }

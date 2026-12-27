@@ -8,42 +8,15 @@ import {
   assertNoHorizontalOverflow,
   useTestServer,
 } from "./support";
-import { expectChapter, field, finish, openStudy, openVerseSheet, verseNumber } from "./study-support";
+import { expectChapter, field, finish, openStudy, openVerseSheet } from "./study-support";
+import { CUT_OFF, dropDeliberate, role, saved, sermonsOf, startEditing, stopEditing, text } from "./sermon-support";
 
 test.describe.configure({ timeout: 180_000 });
 
 const WIDE = { viewport: { width: 1280, height: 800 } };
 
 const app = useTestServer();
-
-const role = (page: Page, name: string) => page.locator(`[data-role="${name}"]`);
-
-async function newSermon(title: string): Promise<string> {
-  const response = await fetch(`${app.baseURL}/bible/sermons`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ title, serviceDate: "2030-06-02", defaultTranslation: "slk-seb" }),
-  });
-  expect(response.status).toBe(200);
-  return ((await response.json()) as { id: string }).id;
-}
-
-async function addVerse(id: string, verse: number) {
-  const { revision } = (await (await fetch(`${app.baseURL}/bible/sermons/${id}`)).json()) as { revision: number };
-  const response = await fetch(`${app.baseURL}/bible/sermons/${id}/items`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({
-      expectedRevision: revision,
-      translation: "slk-seb",
-      bookCode: "HEB",
-      chapter: 11,
-      verseStart: verse,
-      verseEnd: verse,
-    }),
-  });
-  expect(response.status).toBe(200);
-}
+const sermons = sermonsOf(app);
 
 async function openBeside(page: Page, id: string) {
   await page.goto(`/ui/study?view=sermon&id=${id}`);
@@ -55,7 +28,7 @@ async function openBeside(page: Page, id: string) {
 }
 
 test("the sermon sits beside the last place, and a verse goes across", async ({ browser }) => {
-  const id = await newSermon("Vedľa čítačky");
+  const id = await sermons.create("Vedľa čítačky");
   const opened = await openStudy(browser, app.baseURL, WIDE);
   const { page } = opened;
   await openBeside(page, id);
@@ -84,7 +57,7 @@ test("the sermon sits beside the last place, and a verse goes across", async ({ 
 });
 
 test("a move in the text keeps the sermon, Back restores the place and a reload the pane", async ({ browser }) => {
-  const id = await newSermon("Pri listovaní");
+  const id = await sermons.create("Pri listovaní");
   const opened = await openStudy(browser, app.baseURL, WIDE);
   const { page } = opened;
   await openBeside(page, id);
@@ -108,7 +81,7 @@ test("a move in the text keeps the sermon, Back restores the place and a reload 
 });
 
 test("a narrow screen shows the sermon alone and turning back restores both", async ({ browser }) => {
-  const id = await newSermon("Otočenie");
+  const id = await sermons.create("Otočenie");
   const opened = await openStudy(browser, app.baseURL, WIDE);
   const { page } = opened;
   await openBeside(page, id);
@@ -126,7 +99,7 @@ test("a narrow screen shows the sermon alone and turning back restores both", as
 });
 
 test("✕ leaves the pane for the list", async ({ browser }) => {
-  const id = await newSermon("Dokončenie");
+  const id = await sermons.create("Dokončenie");
   const opened = await openStudy(browser, app.baseURL, WIDE);
   const { page } = opened;
   await openBeside(page, id);
@@ -136,42 +109,83 @@ test("✕ leaves the pane for the list", async ({ browser }) => {
   await finish(opened);
 });
 
-test("a refused order survives a rotation until ✕ has named it", async ({ browser }) => {
-  const id = await newSermon("Odmietnuté");
-  for (const verse of [1, 2]) await addVerse(id, verse);
+test("written, the sermon has the whole window and its slides follow the text", async ({ browser }) => {
+  const id = await sermons.create("Celé okno", [1]);
   const opened = await openStudy(browser, app.baseURL, WIDE);
   const { page } = opened;
   await openBeside(page, id);
-  await role(page, "sermon-reorder-open").click();
-  await role(page, "sermon-order-row").nth(1).locator('[data-role="sermon-order-up"]').click();
-  await page.route(/\/items\/reorder$/, async (route) => {
-    await addVerse(id, 3);
-    await route.continue();
-  });
-  await role(page, "sermon-reorder").locator('[data-role="study-sheet-close"]').click();
-  await expect(role(page, "study-notice")).toContainText("Poradie sa medzitým zmenilo");
+  const pane = role(page, "study-sermon-pane");
+  const beside = (await pane.boundingBox())!;
+  expect(beside.width).toBeLessThan(640);
+
+  await startEditing(page);
+  const whole = (await pane.boundingBox())!;
+  expect([whole.x, whole.width]).toEqual([0, 1280]);
+  // The reader's header is under it: nothing lies over the sermon's own row.
+  for (const name of ["sermon-title", "sermon-date", "sermon-save", "sermon-edit", "sermon-done"]) {
+    const box = (await role(page, name).boundingBox())!;
+    const hit = await page.evaluate(
+      ([x, y]) => document.elementFromPoint(x, y)?.closest("[data-role]")?.getAttribute("data-role"),
+      [box.x + box.width / 2, box.y + box.height / 2],
+    );
+    expect(hit).toBe(name);
+  }
+  const slides = role(page, "sermon-slides");
+  await expect(slides.locator('[data-role="sermon-slide"]')).toHaveCount(1);
+  await text(page).press("Control+End");
+  await page.keyboard.type("\n\n\nDruhá téma");
+  await expect(slides.locator('[data-role="sermon-slide"]')).toHaveCount(3);
+  await expect(slides.locator('[data-role="sermon-slide"]').nth(1)).toHaveAttribute("data-empty", "true");
+  await expect(slides).toContainText("Druhá téma");
+  const field = (await text(page).boundingBox())!;
+  const list = (await slides.boundingBox())!;
+  expect(field.x + field.width).toBeLessThanOrEqual(list.x);
+  await assertNoHorizontalOverflow(page);
+
+  await stopEditing(page);
+  await expect(slides).toHaveCount(0);
+  expect((await pane.boundingBox())!.width).toBe(beside.width);
+  await expectChapter(page, "slk-seb:HEB.11");
+  await finish(opened);
+});
+
+test("an unsaved text survives a rotation, and ✕ names it", async ({ browser }) => {
+  const id = await sermons.create("Neuložená", [1]);
+  const opened = await openStudy(browser, app.baseURL, WIDE);
+  const { page } = opened;
+  await openBeside(page, id);
+  const writes = /\/bible\/sermons\/[^/]+\/text$/;
+  await page.route(writes, (route) => route.abort());
+  await startEditing(page);
+  await text(page).fill("moje slová");
+  await expect(role(page, "sermon-save")).toHaveAttribute("data-save-state", "error");
 
   await page.setViewportSize({ width: 800, height: 1100 });
   await expect(role(page, "study-sermon-pane")).toHaveCount(0);
-  await expect(role(page, "sermon-item")).toHaveCount(3);
+  await expect(text(page)).toHaveValue("moje slová");
   await role(page, "sermon-done").click();
-  await expect(role(page, "study-notice")).toContainText("Poradie sa medzitým zmenilo");
+  await expect(role(page, "study-notice")).toContainText("Najprv sa musí uložiť úprava");
   await expect(role(page, "sermon-list")).toHaveCount(0);
-  opened.errors.splice(0, opened.errors.length, ...opened.errors.filter((line) => !line.includes("409")));
+
+  await page.unroute(writes);
+  await role(page, "sermon-save-retry").click();
+  await saved(page);
+  expect((await sermons.read(id)).text).toBe("moje slová");
+  dropDeliberate(opened, ...CUT_OFF);
   await finish(opened);
 });
 
 test("a sermon deleted elsewhere leaves the pane, and the reader stays", async ({ browser }) => {
-  const id = await newSermon("Zmazaná");
+  const id = await sermons.create("Zmazaná");
   const opened = await openStudy(browser, app.baseURL, WIDE);
   const { page } = opened;
   await openBeside(page, id);
   await expect(role(page, "sermon-editor")).toHaveAttribute("data-live", "true");
-  expect((await fetch(`${app.baseURL}/bible/sermons/${id}`, { method: "DELETE" })).status).toBe(204);
+  await sermons.remove(id);
   await expect(role(page, "study-sermon-pane")).toHaveCount(0);
   expect(new URL(page.url()).searchParams.get("pane")).toBeNull();
   await expectChapter(page, "slk-seb:HEB.11");
   await expect(role(page, "study-notice")).toContainText("Kázeň už neexistuje");
-  opened.errors.splice(0, opened.errors.length, ...opened.errors.filter((line) => !line.includes("404")));
+  dropDeliberate(opened, "404");
   await finish(opened);
 });

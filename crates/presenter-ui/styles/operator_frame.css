@@ -644,7 +644,7 @@ body.operator:not([data-shell="phone"]) .operator__slide-card--bible {
 /* Live: 16:9 at least (a long slide grows instead of being cut), the text top
    left, the caption at the bottom. */
 body.operator[data-mode="live"]:not([data-shell="phone"]) .operator__slide-card--worship,
-body.operator[data-mode="live"]:not([data-shell="phone"]) .operator__slide-card--bible {
+body.operator[data-mode="live"]:not([data-shell="phone"]) .operator__slide-card--bible:not([data-empty="true"]) {
   aspect-ratio: 16 / 9;
   justify-content: space-between;
 }

@@ -17,12 +17,13 @@
   "authorEmail": null,
   "defaultTranslation": "slk-seb",
   "id": "<id 2>",
-  "items": [],
+  "places": [],
   "revision": 0,
   "secondaryMissing": false,
   "secondaryTranslation": null,
   "serviceDate": "2099-01-04",
   "slides": [],
+  "text": "",
   "title": "Múdrosť",
   "warnings": []
 }
@@ -32,27 +33,19 @@
 < 422
 {"message":"Preklad nobody nie je nainštalovaný"}
 
-== POST /bible/sermons/<id 2>/items
+== POST /bible/sermons/<id 2>/passages
 {"bookCode":"1KI","chapter":7,"expectedRevision":0,"translation":"slk-seb","verseEnd":13,"verseStart":13}
 < 200
 {
   "authorEmail": null,
   "defaultTranslation": "slk-seb",
   "id": "<id 2>",
-  "items": [
+  "places": [
     {
-      "book": "1. Kráľov",
+      "bibleText": true,
       "bookCode": "1KI",
-      "bookNumber": 11,
       "chapter": 7,
-      "edited": null,
-      "id": "<id 3>",
       "label": "1. Kráľov 7:13 (SEB)",
-      "order": 0,
-      "renderedText": "13. Šalamún poslal po Chírama do Týru.",
-      "slideIds": ["<id 4>"],
-      "source": [{"text":"Šalamún poslal po Chírama do Týru.","verse":13}],
-      "sourceChanged": false,
       "translation": "slk-seb",
       "verseAfter": 14,
       "verseBefore": 12,
@@ -66,19 +59,20 @@
   "serviceDate": "2099-01-04",
   "slides": [
     {
-      "id": "<id 4>",
-      "itemId": "<id 3>",
+      "id": "<id 3>",
       "mainReference": "1. Kráľov 7:13 (SEB)",
       "mainText": "13. Šalamún poslal po Chírama do Týru.",
+      "place": 0,
       "secondaryReference": "",
       "secondaryText": ""
     }
   ],
+  "text": "1. Kráľov 7:13 (SEB)\nŠalamún poslal po Chírama do Týru.",
   "title": "Múdrosť",
   "warnings": []
 }
 
-== POST /bible/sermons/<id 2>/items
+== POST /bible/sermons/<id 2>/passages
 {"bookCode":"1KI","chapter":7,"expectedRevision":0,"translation":"slk-seb","verseEnd":14,"verseStart":14}
 < 409
 {"message":"sermon changed on another device"}
@@ -89,20 +83,12 @@
   "authorEmail": null,
   "defaultTranslation": "slk-seb",
   "id": "<id 2>",
-  "items": [
+  "places": [
     {
-      "book": "1. Kráľov",
+      "bibleText": true,
       "bookCode": "1KI",
-      "bookNumber": 11,
       "chapter": 7,
-      "edited": null,
-      "id": "<id 3>",
       "label": "1. Kráľov 7:13 (SEB)",
-      "order": 0,
-      "renderedText": "13. Šalamún poslal po Chírama do Týru.",
-      "slideIds": ["<id 4>"],
-      "source": [{"text":"Šalamún poslal po Chírama do Týru.","verse":13}],
-      "sourceChanged": false,
       "translation": "slk-seb",
       "verseAfter": 14,
       "verseBefore": 12,
@@ -116,63 +102,48 @@
   "serviceDate": "2099-01-04",
   "slides": [
     {
-      "id": "<id 4>",
-      "itemId": "<id 3>",
+      "id": "<id 3>",
       "mainReference": "1. Kráľov 7:13 (SEB)",
       "mainText": "13. Šalamún poslal po Chírama do Týru.",
+      "place": 0,
       "secondaryReference": "",
       "secondaryText": ""
     }
   ],
+  "text": "1. Kráľov 7:13 (SEB)\nŠalamún poslal po Chírama do Týru.",
   "title": "Múdrosť",
   "warnings": []
 }
 
-== POST /bible/sermons/<id 2>/items
-{"bookCode":"1KI","chapter":7,"expectedRevision":1,"position":0,"text":"Robil s #bronzom#.","translation":"slk-seb","verseEnd":14,"verseStart":14}
+== POST /bible/sermons/<id 2>/passages
+{"bookCode":"1KI","chapter":7,"expectedRevision":1,"text":"Robil s #bronzom#.","translation":"slk-seb","verseEnd":14,"verseStart":14}
 < 200
 {
   "authorEmail": null,
   "defaultTranslation": "slk-seb",
   "id": "<id 2>",
-  "items": [
+  "places": [
     {
-      "book": "1. Kráľov",
+      "bibleText": true,
       "bookCode": "1KI",
-      "bookNumber": 11,
       "chapter": 7,
-      "edited": "Robil s #bronzom#.",
-      "id": "<id 5>",
-      "label": "1. Kráľov 7:14a (SEB)",
-      "order": 0,
-      "renderedText": "14. Robil s BRONZOM.",
-      "slideIds": ["<id 6>"],
-      "source": [{"text":"Robil s bronzom a s cédrom, sto lakťov.","verse":14}],
-      "sourceChanged": false,
-      "translation": "slk-seb",
-      "verseAfter": null,
-      "verseBefore": 13,
-      "verseEnd": 14,
-      "verseStart": 14
-    },
-    {
-      "book": "1. Kráľov",
-      "bookCode": "1KI",
-      "bookNumber": 11,
-      "chapter": 7,
-      "edited": null,
-      "id": "<id 3>",
       "label": "1. Kráľov 7:13 (SEB)",
-      "order": 1,
-      "renderedText": "13. Šalamún poslal po Chírama do Týru.",
-      "slideIds": ["<id 4>"],
-      "source": [{"text":"Šalamún poslal po Chírama do Týru.","verse":13}],
-      "sourceChanged": false,
       "translation": "slk-seb",
       "verseAfter": 14,
       "verseBefore": 12,
       "verseEnd": 13,
       "verseStart": 13
+    },
+    {
+      "bibleText": false,
+      "bookCode": "1KI",
+      "chapter": 7,
+      "label": "1. Kráľov 7:14a (SEB)",
+      "translation": "slk-seb",
+      "verseAfter": null,
+      "verseBefore": 13,
+      "verseEnd": 14,
+      "verseStart": 14
     }
   ],
   "revision": 2,
@@ -181,76 +152,61 @@
   "serviceDate": "2099-01-04",
   "slides": [
     {
-      "id": "<id 6>",
-      "itemId": "<id 5>",
-      "mainReference": "1. Kráľov 7:14a (SEB)",
-      "mainText": "14. Robil s BRONZOM.",
+      "id": "<id 3>",
+      "mainReference": "1. Kráľov 7:13 (SEB)",
+      "mainText": "13. Šalamún poslal po Chírama do Týru.",
+      "place": 0,
       "secondaryReference": "",
       "secondaryText": ""
     },
     {
       "id": "<id 4>",
-      "itemId": "<id 3>",
-      "mainReference": "1. Kráľov 7:13 (SEB)",
-      "mainText": "13. Šalamún poslal po Chírama do Týru.",
+      "mainReference": "1. Kráľov 7:14a (SEB)",
+      "mainText": "14. Robil s BRONZOM.",
+      "place": 1,
       "secondaryReference": "",
       "secondaryText": ""
     }
   ],
+  "text": "1. Kráľov 7:13 (SEB)\nŠalamún poslal po Chírama do Týru.\n\n1. Kráľov 7:14 (SEB)\nRobil s #bronzom#.",
   "title": "Múdrosť",
   "warnings": []
 }
 
-== POST /bible/sermons/<id 2>/items
+== POST /bible/sermons/<id 2>/passages
 {"bookCode":"1KI","chapter":7,"expectedRevision":2,"translation":"slk-seb","verseEnd":99,"verseStart":99}
 < 422
 {"message":"1KI 7:99-99 nie je celé v preklade SEB"}
 
-== POST /bible/sermons/<id 2>/items/reorder
-{"expectedRevision":2,"itemIds":["<id 3>","<id 5>"]}
+== PUT /bible/sermons/<id 2>/text
+{"expectedRevision":2,"text":"Majster z Týru\n\n\n1. Kráľov 7:14 (SEB)\nRobil s #bronzom#.\n\n1. Kráľov 7:13 (SEB)\nŠalamún poslal po Chírama do Týru."}
 < 200
 {
   "authorEmail": null,
   "defaultTranslation": "slk-seb",
   "id": "<id 2>",
-  "items": [
+  "places": [
     {
-      "book": "1. Kráľov",
+      "bibleText": false,
       "bookCode": "1KI",
-      "bookNumber": 11,
       "chapter": 7,
-      "edited": null,
-      "id": "<id 3>",
-      "label": "1. Kráľov 7:13 (SEB)",
-      "order": 0,
-      "renderedText": "13. Šalamún poslal po Chírama do Týru.",
-      "slideIds": ["<id 4>"],
-      "source": [{"text":"Šalamún poslal po Chírama do Týru.","verse":13}],
-      "sourceChanged": false,
-      "translation": "slk-seb",
-      "verseAfter": 14,
-      "verseBefore": 12,
-      "verseEnd": 13,
-      "verseStart": 13
-    },
-    {
-      "book": "1. Kráľov",
-      "bookCode": "1KI",
-      "bookNumber": 11,
-      "chapter": 7,
-      "edited": "Robil s #bronzom#.",
-      "id": "<id 5>",
       "label": "1. Kráľov 7:14a (SEB)",
-      "order": 1,
-      "renderedText": "14. Robil s BRONZOM.",
-      "slideIds": ["<id 6>"],
-      "source": [{"text":"Robil s bronzom a s cédrom, sto lakťov.","verse":14}],
-      "sourceChanged": false,
       "translation": "slk-seb",
       "verseAfter": null,
       "verseBefore": 13,
       "verseEnd": 14,
       "verseStart": 14
+    },
+    {
+      "bibleText": true,
+      "bookCode": "1KI",
+      "chapter": 7,
+      "label": "1. Kráľov 7:13 (SEB)",
+      "translation": "slk-seb",
+      "verseAfter": 14,
+      "verseBefore": 12,
+      "verseEnd": 13,
+      "verseStart": 13
     }
   ],
   "revision": 3,
@@ -259,71 +215,72 @@
   "serviceDate": "2099-01-04",
   "slides": [
     {
-      "id": "<id 4>",
-      "itemId": "<id 3>",
-      "mainReference": "1. Kráľov 7:13 (SEB)",
-      "mainText": "13. Šalamún poslal po Chírama do Týru.",
+      "id": "<id 5>",
+      "mainReference": "",
+      "mainText": "Majster z Týru",
+      "place": null,
       "secondaryReference": "",
       "secondaryText": ""
     },
     {
       "id": "<id 6>",
-      "itemId": "<id 5>",
+      "mainReference": "",
+      "mainText": "",
+      "place": null,
+      "secondaryReference": "",
+      "secondaryText": ""
+    },
+    {
+      "id": "<id 4>",
       "mainReference": "1. Kráľov 7:14a (SEB)",
       "mainText": "14. Robil s BRONZOM.",
+      "place": 0,
+      "secondaryReference": "",
+      "secondaryText": ""
+    },
+    {
+      "id": "<id 3>",
+      "mainReference": "1. Kráľov 7:13 (SEB)",
+      "mainText": "13. Šalamún poslal po Chírama do Týru.",
+      "place": 1,
       "secondaryReference": "",
       "secondaryText": ""
     }
   ],
+  "text": "Majster z Týru\n\n\n1. Kráľov 7:14 (SEB)\nRobil s #bronzom#.\n\n1. Kráľov 7:13 (SEB)\nŠalamún poslal po Chírama do Týru.",
   "title": "Múdrosť",
   "warnings": []
 }
 
-== PUT /bible/sermons/<id 2>/items/<id 3>/text
-{"expectedRevision":3,"text":"Poslal po #Chírama#."}
+== POST /bible/sermons/<id 2>/places/1
+{"change":{"oneMoreVerse":"before"},"expectedRevision":3}
 < 200
 {
   "authorEmail": null,
   "defaultTranslation": "slk-seb",
   "id": "<id 2>",
-  "items": [
+  "places": [
     {
-      "book": "1. Kráľov",
+      "bibleText": false,
       "bookCode": "1KI",
-      "bookNumber": 11,
       "chapter": 7,
-      "edited": "Poslal po #Chírama#.",
-      "id": "<id 3>",
-      "label": "1. Kráľov 7:13 (SEB)",
-      "order": 0,
-      "renderedText": "13. Poslal po CHÍRAMA.",
-      "slideIds": ["<id 4>"],
-      "source": [{"text":"Šalamún poslal po Chírama do Týru.","verse":13}],
-      "sourceChanged": false,
-      "translation": "slk-seb",
-      "verseAfter": 14,
-      "verseBefore": 12,
-      "verseEnd": 13,
-      "verseStart": 13
-    },
-    {
-      "book": "1. Kráľov",
-      "bookCode": "1KI",
-      "bookNumber": 11,
-      "chapter": 7,
-      "edited": "Robil s #bronzom#.",
-      "id": "<id 5>",
       "label": "1. Kráľov 7:14a (SEB)",
-      "order": 1,
-      "renderedText": "14. Robil s BRONZOM.",
-      "slideIds": ["<id 6>"],
-      "source": [{"text":"Robil s bronzom a s cédrom, sto lakťov.","verse":14}],
-      "sourceChanged": false,
       "translation": "slk-seb",
       "verseAfter": null,
       "verseBefore": 13,
       "verseEnd": 14,
       "verseStart": 14
+    },
+    {
+      "bibleText": true,
+      "bookCode": "1KI",
+      "chapter": 7,
+      "label": "1. Kráľov 7:12-13 (SEB)",
+      "translation": "slk-seb",
+      "verseAfter": 14,
+      "verseBefore": null,
+      "verseEnd": 13,
+      "verseStart": 12
     }
   ],
   "revision": 4,
@@ -332,71 +289,77 @@
   "serviceDate": "2099-01-04",
   "slides": [
     {
-      "id": "<id 4>",
-      "itemId": "<id 3>",
-      "mainReference": "1. Kráľov 7:13 (SEB)",
-      "mainText": "13. Poslal po CHÍRAMA.",
+      "id": "<id 5>",
+      "mainReference": "",
+      "mainText": "Majster z Týru",
+      "place": null,
       "secondaryReference": "",
       "secondaryText": ""
     },
     {
       "id": "<id 6>",
-      "itemId": "<id 5>",
+      "mainReference": "",
+      "mainText": "",
+      "place": null,
+      "secondaryReference": "",
+      "secondaryText": ""
+    },
+    {
+      "id": "<id 4>",
       "mainReference": "1. Kráľov 7:14a (SEB)",
       "mainText": "14. Robil s BRONZOM.",
+      "place": 0,
+      "secondaryReference": "",
+      "secondaryText": ""
+    },
+    {
+      "id": "<id 3>",
+      "mainReference": "1. Kráľov 7:12-13 (SEB)",
+      "mainText": "12. Okolo dvora boli tri rady. 13. Šalamún poslal po Chírama do Týru.",
+      "place": 1,
       "secondaryReference": "",
       "secondaryText": ""
     }
   ],
+  "text": "Majster z Týru\n\n\n1. Kráľov 7:14 (SEB)\nRobil s #bronzom#.\n\n1. Kráľov 7:12-13 (SEB)\n12 Okolo dvora boli tri rady.\n13 Šalamún poslal po Chírama do Týru.",
   "title": "Múdrosť",
   "warnings": []
 }
 
-== PUT /bible/sermons/<id 2>/items/<id 3>/text
-{"expectedRevision":4,"text":null}
+== POST /bible/sermons/<id 2>/places/0
+{"change":{"oneMoreVerse":"after"},"expectedRevision":4}
+< 422
+{"message":"Ďalší verš sa pridať nedá"}
+
+== POST /bible/sermons/<id 2>/places/0
+{"change":{"bibleText":{"translation":"eng-kjv"}},"expectedRevision":4}
 < 200
 {
   "authorEmail": null,
   "defaultTranslation": "slk-seb",
   "id": "<id 2>",
-  "items": [
+  "places": [
     {
-      "book": "1. Kráľov",
+      "bibleText": true,
       "bookCode": "1KI",
-      "bookNumber": 11,
       "chapter": 7,
-      "edited": null,
-      "id": "<id 3>",
-      "label": "1. Kráľov 7:13 (SEB)",
-      "order": 0,
-      "renderedText": "13. Šalamún poslal po Chírama do Týru.",
-      "slideIds": ["<id 4>"],
-      "source": [{"text":"Šalamún poslal po Chírama do Týru.","verse":13}],
-      "sourceChanged": false,
-      "translation": "slk-seb",
-      "verseAfter": 14,
-      "verseBefore": 12,
-      "verseEnd": 13,
-      "verseStart": 13
-    },
-    {
-      "book": "1. Kráľov",
-      "bookCode": "1KI",
-      "bookNumber": 11,
-      "chapter": 7,
-      "edited": "Robil s #bronzom#.",
-      "id": "<id 5>",
-      "label": "1. Kráľov 7:14a (SEB)",
-      "order": 1,
-      "renderedText": "14. Robil s BRONZOM.",
-      "slideIds": ["<id 6>"],
-      "source": [{"text":"Robil s bronzom a s cédrom, sto lakťov.","verse":14}],
-      "sourceChanged": false,
-      "translation": "slk-seb",
+      "label": "1 Kings 7:14 (KJV)",
+      "translation": "eng-kjv",
       "verseAfter": null,
       "verseBefore": 13,
       "verseEnd": 14,
       "verseStart": 14
+    },
+    {
+      "bibleText": true,
+      "bookCode": "1KI",
+      "chapter": 7,
+      "label": "1. Kráľov 7:12-13 (SEB)",
+      "translation": "slk-seb",
+      "verseAfter": 14,
+      "verseBefore": null,
+      "verseEnd": 13,
+      "verseStart": 12
     }
   ],
   "revision": 5,
@@ -405,74 +368,72 @@
   "serviceDate": "2099-01-04",
   "slides": [
     {
-      "id": "<id 4>",
-      "itemId": "<id 3>",
-      "mainReference": "1. Kráľov 7:13 (SEB)",
-      "mainText": "13. Šalamún poslal po Chírama do Týru.",
+      "id": "<id 5>",
+      "mainReference": "",
+      "mainText": "Majster z Týru",
+      "place": null,
       "secondaryReference": "",
       "secondaryText": ""
     },
     {
       "id": "<id 6>",
-      "itemId": "<id 5>",
-      "mainReference": "1. Kráľov 7:14a (SEB)",
-      "mainText": "14. Robil s BRONZOM.",
+      "mainReference": "",
+      "mainText": "",
+      "place": null,
+      "secondaryReference": "",
+      "secondaryText": ""
+    },
+    {
+      "id": "<id 4>",
+      "mainReference": "1 Kings 7:14 (KJV)",
+      "mainText": "14. He worked in brass and cedar, an hundred cubits long.",
+      "place": 0,
+      "secondaryReference": "",
+      "secondaryText": ""
+    },
+    {
+      "id": "<id 3>",
+      "mainReference": "1. Kráľov 7:12-13 (SEB)",
+      "mainText": "12. Okolo dvora boli tri rady. 13. Šalamún poslal po Chírama do Týru.",
+      "place": 1,
       "secondaryReference": "",
       "secondaryText": ""
     }
   ],
+  "text": "Majster z Týru\n\n\n1 Kings 7:14 (KJV)\nHe worked in brass and cedar, an hundred cubits long.\n\n1. Kráľov 7:12-13 (SEB)\n12 Okolo dvora boli tri rady.\n13 Šalamún poslal po Chírama do Týru.",
   "title": "Múdrosť",
   "warnings": []
 }
 
-== POST /bible/sermons/<id 2>/items/<id 3>/extend
-{"expectedRevision":5,"side":"before"}
+== POST /bible/sermons/<id 2>/places/1
+{"change":{"bibleText":{"translation":null}},"expectedRevision":5}
 < 200
 {
   "authorEmail": null,
   "defaultTranslation": "slk-seb",
   "id": "<id 2>",
-  "items": [
+  "places": [
     {
-      "book": "1. Kráľov",
+      "bibleText": true,
       "bookCode": "1KI",
-      "bookNumber": 11,
       "chapter": 7,
-      "edited": null,
-      "id": "<id 3>",
+      "label": "1 Kings 7:14 (KJV)",
+      "translation": "eng-kjv",
+      "verseAfter": null,
+      "verseBefore": 13,
+      "verseEnd": 14,
+      "verseStart": 14
+    },
+    {
+      "bibleText": true,
+      "bookCode": "1KI",
+      "chapter": 7,
       "label": "1. Kráľov 7:12-13 (SEB)",
-      "order": 0,
-      "renderedText": "12. Okolo dvora boli tri rady. 13. Šalamún poslal po Chírama do Týru.",
-      "slideIds": ["<id 4>"],
-      "source": [
-        {"text":"Okolo dvora boli tri rady.","verse":12},
-        {"text":"Šalamún poslal po Chírama do Týru.","verse":13}
-      ],
-      "sourceChanged": false,
       "translation": "slk-seb",
       "verseAfter": 14,
       "verseBefore": null,
       "verseEnd": 13,
       "verseStart": 12
-    },
-    {
-      "book": "1. Kráľov",
-      "bookCode": "1KI",
-      "bookNumber": 11,
-      "chapter": 7,
-      "edited": "Robil s #bronzom#.",
-      "id": "<id 5>",
-      "label": "1. Kráľov 7:14a (SEB)",
-      "order": 1,
-      "renderedText": "14. Robil s BRONZOM.",
-      "slideIds": ["<id 6>"],
-      "source": [{"text":"Robil s bronzom a s cédrom, sto lakťov.","verse":14}],
-      "sourceChanged": false,
-      "translation": "slk-seb",
-      "verseAfter": null,
-      "verseBefore": 13,
-      "verseEnd": 14,
-      "verseStart": 14
     }
   ],
   "revision": 6,
@@ -481,155 +442,151 @@
   "serviceDate": "2099-01-04",
   "slides": [
     {
-      "id": "<id 4>",
-      "itemId": "<id 3>",
-      "mainReference": "1. Kráľov 7:12-13 (SEB)",
-      "mainText": "12. Okolo dvora boli tri rady. 13. Šalamún poslal po Chírama do Týru.",
+      "id": "<id 5>",
+      "mainReference": "",
+      "mainText": "Majster z Týru",
+      "place": null,
       "secondaryReference": "",
       "secondaryText": ""
     },
     {
       "id": "<id 6>",
-      "itemId": "<id 5>",
-      "mainReference": "1. Kráľov 7:14a (SEB)",
-      "mainText": "14. Robil s BRONZOM.",
+      "mainReference": "",
+      "mainText": "",
+      "place": null,
+      "secondaryReference": "",
+      "secondaryText": ""
+    },
+    {
+      "id": "<id 4>",
+      "mainReference": "1 Kings 7:14 (KJV)",
+      "mainText": "14. He worked in brass and cedar, an hundred cubits long.",
+      "place": 0,
+      "secondaryReference": "",
+      "secondaryText": ""
+    },
+    {
+      "id": "<id 3>",
+      "mainReference": "1. Kráľov 7:12-13 (SEB)",
+      "mainText": "12. Okolo dvora boli tri rady. 13. Šalamún poslal po Chírama do Týru.",
+      "place": 1,
       "secondaryReference": "",
       "secondaryText": ""
     }
   ],
+  "text": "Majster z Týru\n\n\n1 Kings 7:14 (KJV)\nHe worked in brass and cedar, an hundred cubits long.\n\n1. Kráľov 7:12-13 (SEB)\n12 Okolo dvora boli tri rady.\n13 Šalamún poslal po Chírama do Týru.",
   "title": "Múdrosť",
   "warnings": []
 }
 
-== POST /bible/sermons/<id 2>/items/<id 5>/extend
-{"expectedRevision":6,"side":"after"}
-< 422
-{"message":"Ďalší verš sa pridať nedá"}
+== POST /bible/sermons/<id 2>/places/9
+{"change":{"bibleText":{"translation":null}},"expectedRevision":6}
+< 404
+{"message":"place not found in sermon"}
 
-== PATCH /bible/sermons/<id 2>/items/<id 5>
-{"expectedRevision":6,"translation":"eng-kjv"}
+== PATCH /bible/sermons/<id 2>
+{"expectedRevision":6,"secondaryTranslation":"eng-kjv","title":"O múdrosti"}
 < 200
 {
   "authorEmail": null,
   "defaultTranslation": "slk-seb",
   "id": "<id 2>",
-  "items": [
+  "places": [
     {
-      "book": "1. Kráľov",
+      "bibleText": true,
       "bookCode": "1KI",
-      "bookNumber": 11,
       "chapter": 7,
-      "edited": null,
-      "id": "<id 3>",
-      "label": "1. Kráľov 7:12-13 (SEB)",
-      "order": 0,
-      "renderedText": "12. Okolo dvora boli tri rady. 13. Šalamún poslal po Chírama do Týru.",
-      "slideIds": ["<id 4>"],
-      "source": [
-        {"text":"Okolo dvora boli tri rady.","verse":12},
-        {"text":"Šalamún poslal po Chírama do Týru.","verse":13}
-      ],
-      "sourceChanged": false,
-      "translation": "slk-seb",
-      "verseAfter": 14,
-      "verseBefore": null,
-      "verseEnd": 13,
-      "verseStart": 12
-    },
-    {
-      "book": "1 Kings",
-      "bookCode": "1KI",
-      "bookNumber": 11,
-      "chapter": 7,
-      "edited": null,
-      "id": "<id 5>",
       "label": "1 Kings 7:14 (KJV)",
-      "order": 1,
-      "renderedText": "14. He worked in brass and cedar, an hundred cubits long.",
-      "slideIds": ["<id 6>"],
-      "source": [{"text":"He worked in brass and cedar, an hundred cubits long.","verse":14}],
-      "sourceChanged": false,
       "translation": "eng-kjv",
       "verseAfter": null,
       "verseBefore": 13,
       "verseEnd": 14,
       "verseStart": 14
+    },
+    {
+      "bibleText": true,
+      "bookCode": "1KI",
+      "chapter": 7,
+      "label": "1. Kráľov 7:12-13 (SEB)",
+      "translation": "slk-seb",
+      "verseAfter": 14,
+      "verseBefore": null,
+      "verseEnd": 13,
+      "verseStart": 12
     }
   ],
   "revision": 7,
   "secondaryMissing": false,
-  "secondaryTranslation": null,
+  "secondaryTranslation": "eng-kjv",
   "serviceDate": "2099-01-04",
   "slides": [
     {
-      "id": "<id 4>",
-      "itemId": "<id 3>",
-      "mainReference": "1. Kráľov 7:12-13 (SEB)",
-      "mainText": "12. Okolo dvora boli tri rady. 13. Šalamún poslal po Chírama do Týru.",
+      "id": "<id 5>",
+      "mainReference": "",
+      "mainText": "Majster z Týru",
+      "place": null,
       "secondaryReference": "",
       "secondaryText": ""
     },
     {
       "id": "<id 6>",
-      "itemId": "<id 5>",
-      "mainReference": "1 Kings 7:14 (KJV)",
-      "mainText": "14. He worked in brass and cedar, an hundred cubits long.",
+      "mainReference": "",
+      "mainText": "",
+      "place": null,
       "secondaryReference": "",
       "secondaryText": ""
+    },
+    {
+      "id": "<id 4>",
+      "mainReference": "1 Kings 7:14 (KJV)",
+      "mainText": "14. He worked in brass and cedar, an hundred cubits long.",
+      "place": 0,
+      "secondaryReference": "",
+      "secondaryText": ""
+    },
+    {
+      "id": "<id 3>",
+      "mainReference": "1. Kráľov 7:12-13 (SEB)",
+      "mainText": "12. Okolo dvora boli tri rady. 13. Šalamún poslal po Chírama do Týru.",
+      "place": 1,
+      "secondaryReference": "1 Kings 7:12-13 (KJV)",
+      "secondaryText": "12. And the great court round about was with three rows. 13. And king Solomon sent and fetched Hiram out of Tyre."
     }
   ],
-  "title": "Múdrosť",
+  "text": "Majster z Týru\n\n\n1 Kings 7:14 (KJV)\nHe worked in brass and cedar, an hundred cubits long.\n\n1. Kráľov 7:12-13 (SEB)\n12 Okolo dvora boli tri rady.\n13 Šalamún poslal po Chírama do Týru.",
+  "title": "O múdrosti",
   "warnings": []
 }
 
-== PATCH /bible/sermons/<id 2>/items/<id 3>
-{"expectedRevision":7,"refreshSource":true}
+== PATCH /bible/sermons/<id 2>
+{"expectedRevision":7,"secondaryTranslation":null}
 < 200
 {
   "authorEmail": null,
   "defaultTranslation": "slk-seb",
   "id": "<id 2>",
-  "items": [
+  "places": [
     {
-      "book": "1. Kráľov",
+      "bibleText": true,
       "bookCode": "1KI",
-      "bookNumber": 11,
       "chapter": 7,
-      "edited": null,
-      "id": "<id 3>",
-      "label": "1. Kráľov 7:12-13 (SEB)",
-      "order": 0,
-      "renderedText": "12. Okolo dvora boli tri rady. 13. Šalamún poslal po Chírama do Týru.",
-      "slideIds": ["<id 4>"],
-      "source": [
-        {"text":"Okolo dvora boli tri rady.","verse":12},
-        {"text":"Šalamún poslal po Chírama do Týru.","verse":13}
-      ],
-      "sourceChanged": false,
-      "translation": "slk-seb",
-      "verseAfter": 14,
-      "verseBefore": null,
-      "verseEnd": 13,
-      "verseStart": 12
-    },
-    {
-      "book": "1 Kings",
-      "bookCode": "1KI",
-      "bookNumber": 11,
-      "chapter": 7,
-      "edited": null,
-      "id": "<id 5>",
       "label": "1 Kings 7:14 (KJV)",
-      "order": 1,
-      "renderedText": "14. He worked in brass and cedar, an hundred cubits long.",
-      "slideIds": ["<id 6>"],
-      "source": [{"text":"He worked in brass and cedar, an hundred cubits long.","verse":14}],
-      "sourceChanged": false,
       "translation": "eng-kjv",
       "verseAfter": null,
       "verseBefore": 13,
       "verseEnd": 14,
       "verseStart": 14
+    },
+    {
+      "bibleText": true,
+      "bookCode": "1KI",
+      "chapter": 7,
+      "label": "1. Kráľov 7:12-13 (SEB)",
+      "translation": "slk-seb",
+      "verseAfter": 14,
+      "verseBefore": null,
+      "verseEnd": 13,
+      "verseStart": 12
     }
   ],
   "revision": 8,
@@ -638,282 +595,293 @@
   "serviceDate": "2099-01-04",
   "slides": [
     {
-      "id": "<id 4>",
-      "itemId": "<id 3>",
-      "mainReference": "1. Kráľov 7:12-13 (SEB)",
-      "mainText": "12. Okolo dvora boli tri rady. 13. Šalamún poslal po Chírama do Týru.",
-      "secondaryReference": "",
-      "secondaryText": ""
-    },
-    {
-      "id": "<id 6>",
-      "itemId": "<id 5>",
-      "mainReference": "1 Kings 7:14 (KJV)",
-      "mainText": "14. He worked in brass and cedar, an hundred cubits long.",
-      "secondaryReference": "",
-      "secondaryText": ""
-    }
-  ],
-  "title": "Múdrosť",
-  "warnings": []
-}
-
-== PATCH /bible/sermons/<id 2>/items/<id 3>
-{"expectedRevision":8}
-< 400
-{"message":"translation or refreshSource is required"}
-
-== PATCH /bible/sermons/<id 2>
-{"expectedRevision":8,"secondaryTranslation":"eng-kjv","title":"O múdrosti"}
-< 200
-{
-  "authorEmail": null,
-  "defaultTranslation": "slk-seb",
-  "id": "<id 2>",
-  "items": [
-    {
-      "book": "1. Kráľov",
-      "bookCode": "1KI",
-      "bookNumber": 11,
-      "chapter": 7,
-      "edited": null,
-      "id": "<id 3>",
-      "label": "1. Kráľov 7:12-13 (SEB)",
-      "order": 0,
-      "renderedText": "12. Okolo dvora boli tri rady. 13. Šalamún poslal po Chírama do Týru.",
-      "slideIds": ["<id 4>"],
-      "source": [
-        {"text":"Okolo dvora boli tri rady.","verse":12},
-        {"text":"Šalamún poslal po Chírama do Týru.","verse":13}
-      ],
-      "sourceChanged": false,
-      "translation": "slk-seb",
-      "verseAfter": 14,
-      "verseBefore": null,
-      "verseEnd": 13,
-      "verseStart": 12
-    },
-    {
-      "book": "1 Kings",
-      "bookCode": "1KI",
-      "bookNumber": 11,
-      "chapter": 7,
-      "edited": null,
       "id": "<id 5>",
-      "label": "1 Kings 7:14 (KJV)",
-      "order": 1,
-      "renderedText": "14. He worked in brass and cedar, an hundred cubits long.",
-      "slideIds": ["<id 6>"],
-      "source": [{"text":"He worked in brass and cedar, an hundred cubits long.","verse":14}],
-      "sourceChanged": false,
-      "translation": "eng-kjv",
-      "verseAfter": null,
-      "verseBefore": 13,
-      "verseEnd": 14,
-      "verseStart": 14
-    }
-  ],
-  "revision": 9,
-  "secondaryMissing": false,
-  "secondaryTranslation": "eng-kjv",
-  "serviceDate": "2099-01-04",
-  "slides": [
-    {
-      "id": "<id 4>",
-      "itemId": "<id 3>",
-      "mainReference": "1. Kráľov 7:12-13 (SEB)",
-      "mainText": "12. Okolo dvora boli tri rady. 13. Šalamún poslal po Chírama do Týru.",
-      "secondaryReference": "1 Kings 7:12-13 (KJV)",
-      "secondaryText": "12. And the great court round about was with three rows. 13. And king Solomon sent and fetched Hiram out of Tyre."
+      "mainReference": "",
+      "mainText": "Majster z Týru",
+      "place": null,
+      "secondaryReference": "",
+      "secondaryText": ""
     },
     {
       "id": "<id 6>",
-      "itemId": "<id 5>",
-      "mainReference": "1 Kings 7:14 (KJV)",
-      "mainText": "14. He worked in brass and cedar, an hundred cubits long.",
+      "mainReference": "",
+      "mainText": "",
+      "place": null,
       "secondaryReference": "",
       "secondaryText": ""
-    }
-  ],
-  "title": "O múdrosti",
-  "warnings": []
-}
-
-== PATCH /bible/sermons/<id 2>
-{"expectedRevision":9,"secondaryTranslation":null}
-< 200
-{
-  "authorEmail": null,
-  "defaultTranslation": "slk-seb",
-  "id": "<id 2>",
-  "items": [
+    },
     {
-      "book": "1. Kráľov",
-      "bookCode": "1KI",
-      "bookNumber": 11,
-      "chapter": 7,
-      "edited": null,
+      "id": "<id 4>",
+      "mainReference": "1 Kings 7:14 (KJV)",
+      "mainText": "14. He worked in brass and cedar, an hundred cubits long.",
+      "place": 0,
+      "secondaryReference": "",
+      "secondaryText": ""
+    },
+    {
       "id": "<id 3>",
-      "label": "1. Kráľov 7:12-13 (SEB)",
-      "order": 0,
-      "renderedText": "12. Okolo dvora boli tri rady. 13. Šalamún poslal po Chírama do Týru.",
-      "slideIds": ["<id 4>"],
-      "source": [
-        {"text":"Okolo dvora boli tri rady.","verse":12},
-        {"text":"Šalamún poslal po Chírama do Týru.","verse":13}
-      ],
-      "sourceChanged": false,
-      "translation": "slk-seb",
-      "verseAfter": 14,
-      "verseBefore": null,
-      "verseEnd": 13,
-      "verseStart": 12
-    },
-    {
-      "book": "1 Kings",
-      "bookCode": "1KI",
-      "bookNumber": 11,
-      "chapter": 7,
-      "edited": null,
-      "id": "<id 5>",
-      "label": "1 Kings 7:14 (KJV)",
-      "order": 1,
-      "renderedText": "14. He worked in brass and cedar, an hundred cubits long.",
-      "slideIds": ["<id 6>"],
-      "source": [{"text":"He worked in brass and cedar, an hundred cubits long.","verse":14}],
-      "sourceChanged": false,
-      "translation": "eng-kjv",
-      "verseAfter": null,
-      "verseBefore": 13,
-      "verseEnd": 14,
-      "verseStart": 14
-    }
-  ],
-  "revision": 10,
-  "secondaryMissing": false,
-  "secondaryTranslation": null,
-  "serviceDate": "2099-01-04",
-  "slides": [
-    {
-      "id": "<id 4>",
-      "itemId": "<id 3>",
       "mainReference": "1. Kráľov 7:12-13 (SEB)",
       "mainText": "12. Okolo dvora boli tri rady. 13. Šalamún poslal po Chírama do Týru.",
-      "secondaryReference": "",
-      "secondaryText": ""
-    },
-    {
-      "id": "<id 6>",
-      "itemId": "<id 5>",
-      "mainReference": "1 Kings 7:14 (KJV)",
-      "mainText": "14. He worked in brass and cedar, an hundred cubits long.",
+      "place": 1,
       "secondaryReference": "",
       "secondaryText": ""
     }
   ],
+  "text": "Majster z Týru\n\n\n1 Kings 7:14 (KJV)\nHe worked in brass and cedar, an hundred cubits long.\n\n1. Kráľov 7:12-13 (SEB)\n12 Okolo dvora boli tri rady.\n13 Šalamún poslal po Chírama do Týru.",
   "title": "O múdrosti",
   "warnings": []
 }
 
 == POST /bible/sermons/<id 2>/regenerate
-{"expectedRevision":10}
+{"expectedRevision":8}
 < 200
 {
   "authorEmail": null,
   "defaultTranslation": "slk-seb",
   "id": "<id 2>",
-  "items": [
+  "places": [
     {
-      "book": "1. Kráľov",
+      "bibleText": true,
       "bookCode": "1KI",
-      "bookNumber": 11,
       "chapter": 7,
-      "edited": null,
-      "id": "<id 3>",
-      "label": "1. Kráľov 7:12-13 (SEB)",
-      "order": 0,
-      "renderedText": "12. Okolo dvora boli tri rady. 13. Šalamún poslal po Chírama do Týru.",
-      "slideIds": ["<id 4>"],
-      "source": [
-        {"text":"Okolo dvora boli tri rady.","verse":12},
-        {"text":"Šalamún poslal po Chírama do Týru.","verse":13}
-      ],
-      "sourceChanged": false,
-      "translation": "slk-seb",
-      "verseAfter": 14,
-      "verseBefore": null,
-      "verseEnd": 13,
-      "verseStart": 12
-    },
-    {
-      "book": "1 Kings",
-      "bookCode": "1KI",
-      "bookNumber": 11,
-      "chapter": 7,
-      "edited": null,
-      "id": "<id 5>",
       "label": "1 Kings 7:14 (KJV)",
-      "order": 1,
-      "renderedText": "14. He worked in brass and cedar, an hundred cubits long.",
-      "slideIds": ["<id 6>"],
-      "source": [{"text":"He worked in brass and cedar, an hundred cubits long.","verse":14}],
-      "sourceChanged": false,
       "translation": "eng-kjv",
       "verseAfter": null,
       "verseBefore": 13,
       "verseEnd": 14,
       "verseStart": 14
+    },
+    {
+      "bibleText": true,
+      "bookCode": "1KI",
+      "chapter": 7,
+      "label": "1. Kráľov 7:12-13 (SEB)",
+      "translation": "slk-seb",
+      "verseAfter": 14,
+      "verseBefore": null,
+      "verseEnd": 13,
+      "verseStart": 12
     }
   ],
-  "revision": 11,
+  "revision": 9,
   "secondaryMissing": false,
   "secondaryTranslation": null,
   "serviceDate": "2099-01-04",
   "slides": [
     {
-      "id": "<id 4>",
-      "itemId": "<id 3>",
-      "mainReference": "1. Kráľov 7:12-13 (SEB)",
-      "mainText": "12. Okolo dvora boli tri rady. 13. Šalamún poslal po Chírama do Týru.",
+      "id": "<id 5>",
+      "mainReference": "",
+      "mainText": "Majster z Týru",
+      "place": null,
       "secondaryReference": "",
       "secondaryText": ""
     },
     {
       "id": "<id 6>",
-      "itemId": "<id 5>",
+      "mainReference": "",
+      "mainText": "",
+      "place": null,
+      "secondaryReference": "",
+      "secondaryText": ""
+    },
+    {
+      "id": "<id 4>",
       "mainReference": "1 Kings 7:14 (KJV)",
       "mainText": "14. He worked in brass and cedar, an hundred cubits long.",
+      "place": 0,
+      "secondaryReference": "",
+      "secondaryText": ""
+    },
+    {
+      "id": "<id 3>",
+      "mainReference": "1. Kráľov 7:12-13 (SEB)",
+      "mainText": "12. Okolo dvora boli tri rady. 13. Šalamún poslal po Chírama do Týru.",
+      "place": 1,
       "secondaryReference": "",
       "secondaryText": ""
     }
   ],
+  "text": "Majster z Týru\n\n\n1 Kings 7:14 (KJV)\nHe worked in brass and cedar, an hundred cubits long.\n\n1. Kráľov 7:12-13 (SEB)\n12 Okolo dvora boli tri rady.\n13 Šalamún poslal po Chírama do Týru.",
   "title": "O múdrosti",
   "warnings": []
 }
 
-== DELETE /bible/sermons/<id 2>/items/<id 5>?expectedRevision=11
+== PATCH /bible/presentations/<id 2>/slides/<id 5>
+{"bibleMain":"Majster","bibleMainReference":"","bibleTranslation":"","bibleTranslationReference":""}
+< 200
+{
+  "bibleMain": "Majster",
+  "bibleMainReference": "",
+  "bibleTranslation": "",
+  "bibleTranslationReference": "",
+  "id": "<id 5>",
+  "order": 0
+}
+
+== POST /bible/presentations/<id 2>/append
+{"after":"<id 4>","slides":[{"bibleMain":"","bibleTranslation":""}]}
+< 200
+{
+  "id": "<id 2>",
+  "name": "O múdrosti",
+  "sermonDate": "2099-01-04",
+  "slides": [
+    {
+      "bibleMain": "Majster",
+      "bibleMainReference": "",
+      "bibleTranslation": "",
+      "bibleTranslationReference": "",
+      "id": "<id 5>",
+      "order": 0
+    },
+    {
+      "bibleMain": "",
+      "bibleMainReference": "",
+      "bibleTranslation": "",
+      "bibleTranslationReference": "",
+      "id": "<id 6>",
+      "order": 1
+    },
+    {
+      "bibleMain": "14. He worked in brass and cedar, an hundred cubits long.",
+      "bibleMainReference": "1 Kings 7:14 (KJV)",
+      "bibleTranslation": "",
+      "bibleTranslationReference": "",
+      "id": "<id 4>",
+      "metadata": {
+        "bible": {
+          "book": "1 Kings",
+          "bookCode": "1KI",
+          "bookNumber": 11,
+          "chapter": 7,
+          "mainReferenceLabel": "1 Kings 7:14 (KJV)",
+          "translationCode": "eng-kjv",
+          "verses": [{"end":14,"start":14}]
+        }
+      },
+      "order": 2
+    },
+    {
+      "bibleMain": "",
+      "bibleMainReference": "",
+      "bibleTranslation": "",
+      "bibleTranslationReference": "",
+      "id": "<id 7>",
+      "order": 3
+    },
+    {
+      "bibleMain": "12. Okolo dvora boli tri rady. 13. Šalamún poslal po Chírama do Týru.",
+      "bibleMainReference": "1. Kráľov 7:12-13 (SEB)",
+      "bibleTranslation": "",
+      "bibleTranslationReference": "",
+      "id": "<id 3>",
+      "metadata": {
+        "bible": {
+          "book": "1. Kráľov",
+          "bookCode": "1KI",
+          "bookNumber": 11,
+          "chapter": 7,
+          "mainReferenceLabel": "1. Kráľov 7:12-13 (SEB)",
+          "translationCode": "slk-seb",
+          "verses": [{"end":12,"start":12},{"end":13,"start":13}]
+        }
+      },
+      "order": 4
+    }
+  ]
+}
+
+== DELETE /bible/presentations/<id 2>/slides/<id 5>
+< 200
+{
+  "id": "<id 2>",
+  "name": "O múdrosti",
+  "sermonDate": "2099-01-04",
+  "slides": [
+    {
+      "bibleMain": "",
+      "bibleMainReference": "",
+      "bibleTranslation": "",
+      "bibleTranslationReference": "",
+      "id": "<id 6>",
+      "order": 0
+    },
+    {
+      "bibleMain": "14. He worked in brass and cedar, an hundred cubits long.",
+      "bibleMainReference": "1 Kings 7:14 (KJV)",
+      "bibleTranslation": "",
+      "bibleTranslationReference": "",
+      "id": "<id 4>",
+      "metadata": {
+        "bible": {
+          "book": "1 Kings",
+          "bookCode": "1KI",
+          "bookNumber": 11,
+          "chapter": 7,
+          "mainReferenceLabel": "1 Kings 7:14 (KJV)",
+          "translationCode": "eng-kjv",
+          "verses": [{"end":14,"start":14}]
+        }
+      },
+      "order": 1
+    },
+    {
+      "bibleMain": "",
+      "bibleMainReference": "",
+      "bibleTranslation": "",
+      "bibleTranslationReference": "",
+      "id": "<id 7>",
+      "order": 2
+    },
+    {
+      "bibleMain": "12. Okolo dvora boli tri rady. 13. Šalamún poslal po Chírama do Týru.",
+      "bibleMainReference": "1. Kráľov 7:12-13 (SEB)",
+      "bibleTranslation": "",
+      "bibleTranslationReference": "",
+      "id": "<id 3>",
+      "metadata": {
+        "bible": {
+          "book": "1. Kráľov",
+          "bookCode": "1KI",
+          "bookNumber": 11,
+          "chapter": 7,
+          "mainReferenceLabel": "1. Kráľov 7:12-13 (SEB)",
+          "translationCode": "slk-seb",
+          "verses": [{"end":12,"start":12},{"end":13,"start":13}]
+        }
+      },
+      "order": 3
+    }
+  ]
+}
+
+== DELETE /bible/presentations/<id 2>/slides/<id 5>
+< 404
+{"message":"slide not found in presentation"}
+
+== GET /bible/sermons/<id 2>
 < 200
 {
   "authorEmail": null,
   "defaultTranslation": "slk-seb",
   "id": "<id 2>",
-  "items": [
+  "places": [
     {
-      "book": "1. Kráľov",
+      "bibleText": true,
       "bookCode": "1KI",
-      "bookNumber": 11,
       "chapter": 7,
-      "edited": null,
-      "id": "<id 3>",
+      "label": "1 Kings 7:14 (KJV)",
+      "translation": "eng-kjv",
+      "verseAfter": null,
+      "verseBefore": 13,
+      "verseEnd": 14,
+      "verseStart": 14
+    },
+    {
+      "bibleText": true,
+      "bookCode": "1KI",
+      "chapter": 7,
       "label": "1. Kráľov 7:12-13 (SEB)",
-      "order": 0,
-      "renderedText": "12. Okolo dvora boli tri rady. 13. Šalamún poslal po Chírama do Týru.",
-      "slideIds": ["<id 4>"],
-      "source": [
-        {"text":"Okolo dvora boli tri rady.","verse":12},
-        {"text":"Šalamún poslal po Chírama do Týru.","verse":13}
-      ],
-      "sourceChanged": false,
       "translation": "slk-seb",
       "verseAfter": 14,
       "verseBefore": null,
@@ -927,21 +895,42 @@
   "serviceDate": "2099-01-04",
   "slides": [
     {
+      "id": "<id 6>",
+      "mainReference": "",
+      "mainText": "",
+      "place": null,
+      "secondaryReference": "",
+      "secondaryText": ""
+    },
+    {
       "id": "<id 4>",
-      "itemId": "<id 3>",
+      "mainReference": "1 Kings 7:14 (KJV)",
+      "mainText": "14. He worked in brass and cedar, an hundred cubits long.",
+      "place": 0,
+      "secondaryReference": "",
+      "secondaryText": ""
+    },
+    {
+      "id": "<id 7>",
+      "mainReference": "",
+      "mainText": "",
+      "place": null,
+      "secondaryReference": "",
+      "secondaryText": ""
+    },
+    {
+      "id": "<id 3>",
       "mainReference": "1. Kráľov 7:12-13 (SEB)",
       "mainText": "12. Okolo dvora boli tri rady. 13. Šalamún poslal po Chírama do Týru.",
+      "place": 1,
       "secondaryReference": "",
       "secondaryText": ""
     }
   ],
+  "text": "\n\n1 Kings 7:14 (KJV)\nHe worked in brass and cedar, an hundred cubits long.\n\n\n1. Kráľov 7:12-13 (SEB)\n12 Okolo dvora boli tri rady.\n13 Šalamún poslal po Chírama do Týru.",
   "title": "O múdrosti",
   "warnings": []
 }
-
-== DELETE /bible/sermons/<id 2>/items/<id 5>?expectedRevision=11
-< 409
-{"message":"sermon changed on another device"}
 
 == GET /bible/sermons
 < 200
@@ -951,10 +940,10 @@
     {
       "authorEmail": null,
       "id": "<id 2>",
-      "itemCount": 1,
+      "placeCount": 2,
       "revision": 12,
       "serviceDate": "2099-01-04",
-      "slideCount": 1,
+      "slideCount": 4,
       "title": "O múdrosti",
       "updatedAt": "<time>"
     }

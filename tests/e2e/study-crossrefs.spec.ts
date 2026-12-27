@@ -167,7 +167,7 @@ test("adding a reference leaves the list open for the next one", async ({ browse
   await expect(page.locator('[data-role="add-to-sermon"]')).toHaveCount(0);
   await expect(items(page)).toHaveCount(10);
   await expect(page).toHaveURL(/s=odkazy/);
-  const sermon = (await (await fetch(`${app.baseURL}/bible/sermons/${id}`)).json()) as { items: unknown[] };
-  expect(sermon.items).toHaveLength(1);
+  const sermon = (await (await fetch(`${app.baseURL}/bible/sermons/${id}`)).json()) as { places: unknown[] };
+  expect(sermon.places).toHaveLength(1);
   await finish(opened);
 });

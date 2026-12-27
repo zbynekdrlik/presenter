@@ -69,6 +69,29 @@ async fn bible() {
     .await;
     on.delete("the sermon slide that is on is deleted", &slide_path(0))
         .await;
+
+    // The pause between two topics.
+    let empty = on
+        .post(
+            "an empty slide is added after the last one",
+            &format!("{sermon}/append"),
+            json!({ "after": church.sermon.slides[1],
+                    "slides": [{ "bibleMain": "", "bibleTranslation": "" }] }),
+        )
+        .await;
+    on.post(
+        "the slide before the empty one",
+        &format!("{}/trigger", slide_path(1)),
+        Value::Null,
+    )
+    .await;
+    let empty = empty["slides"][1]["id"].as_str().unwrap().to_string();
+    on.post(
+        "the empty slide",
+        &format!("{sermon}/slides/{empty}/trigger"),
+        Value::Null,
+    )
+    .await;
     on.post("the verse is cleared", "/bible/clear", Value::Null)
         .await;
     on.post(

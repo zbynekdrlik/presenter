@@ -32,19 +32,16 @@ async fn a_new_sermon_is_a_presentation_with_a_date() {
         .await
         .expect("create");
 
-    let snapshot = repo
+    let stored = repo
         .fetch_sermon(created.id)
         .await
         .expect("fetch")
         .expect("sermon exists");
-    assert_eq!(snapshot.sermon.title, "Kázeň 18. 10. 2026");
-    assert_eq!(snapshot.sermon.service_date, date("2026-10-18"));
-    assert_eq!(snapshot.sermon.revision, 0);
-    assert_eq!(
-        snapshot.sermon.author_email.as_deref(),
-        Some("preacher@example.org")
-    );
-    assert!(snapshot.items.is_empty());
+    assert_eq!(stored.title, "Kázeň 18. 10. 2026");
+    assert_eq!(stored.service_date, date("2026-10-18"));
+    assert_eq!(stored.revision, 0);
+    assert_eq!(stored.author_email.as_deref(), Some("preacher@example.org"));
+    assert_eq!(stored.text, "");
     assert!(repo.is_sermon(created.id).await.expect("is_sermon"));
 
     let plain = repo
@@ -93,27 +90,6 @@ async fn deleting_the_presentation_deletes_its_sermon() {
 
 // ---- #851 P2b: sermon writes ------------------------------------------------
 
-fn item(verse: u16, text: &str, slide_count: u32) -> SermonItemRecord {
-    SermonItemRecord {
-        id: Uuid::new_v4(),
-        translation_code: "slk-seb".to_string(),
-        book_code: "HEB".to_string(),
-        book_number: 58,
-        book_name: "Hebrejom".to_string(),
-        chapter: 11,
-        verse_start: verse,
-        verse_end: verse,
-        source: vec![SourceVerse {
-            verse,
-            text: text.to_string(),
-        }],
-        edited: Some("#Viera# zárukou".to_string()),
-        slide_count,
-        created_at: Utc::now(),
-        updated_at: Utc::now(),
-    }
-}
-
 fn slide(text: &str) -> BiblePresentationSlide {
     BiblePresentationSlide {
         id: BibleSlideId::new(),
@@ -129,7 +105,7 @@ fn slide(text: &str) -> BiblePresentationSlide {
 fn write(
     expected_revision: i64,
     title: &str,
-    items: Vec<SermonItemRecord>,
+    text: &str,
     slides: Vec<BiblePresentationSlide>,
 ) -> SermonWrite {
     SermonWrite {
@@ -137,7 +113,7 @@ fn write(
         title: title.to_string(),
         service_date: date("2026-10-18"),
         secondary_translation_code: None,
-        items,
+        text: text.to_string(),
         slides,
     }
 }
@@ -147,13 +123,13 @@ fn refusal(err: &anyhow::Error) -> Option<&RepositoryError> {
 }
 
 #[tokio::test]
-async fn a_write_replaces_items_and_slides_and_bumps_the_revision() {
+async fn a_write_replaces_text_and_slides_and_bumps_the_revision() {
     let repo = repo().await;
     let sermon = repo
         .create_sermon(&new_sermon("Kázeň", "2026-10-18"))
         .await
         .expect("create");
-    let items = vec![item(1, "Viera je zárukou", 2), item(3, "Vierou chápeme", 1)];
+    let text = "Hebrejom 11:1 (SEB)\n#Viera# zárukou\n\n\nTri veci";
     let slides = vec![
         slide("1. VIERA zárukou"),
         slide("1. pokračovanie"),
@@ -161,29 +137,20 @@ async fn a_write_replaces_items_and_slides_and_bumps_the_revision() {
     ];
 
     let revision = repo
-        .save_sermon_change(sermon.id, &write(0, "Viera", items.clone(), slides.clone()))
+        .save_sermon_change(sermon.id, &write(0, "Viera", text, slides.clone()))
         .await
         .expect("save");
 
     assert_eq!(revision, 1);
-    let snapshot = repo
+    let stored = repo
         .fetch_sermon(sermon.id)
         .await
         .expect("fetch")
         .expect("exists");
-    assert_eq!(snapshot.sermon.revision, 1);
-    assert_eq!(snapshot.sermon.title, "Viera");
-    assert_eq!(snapshot.sermon.secondary_translation_code, None);
-    let stored: Vec<(Uuid, Vec<SourceVerse>, Option<String>, u32)> = snapshot
-        .items
-        .into_iter()
-        .map(|item| (item.id, item.source, item.edited, item.slide_count))
-        .collect();
-    let expected: Vec<(Uuid, Vec<SourceVerse>, Option<String>, u32)> = items
-        .into_iter()
-        .map(|item| (item.id, item.source, item.edited, item.slide_count))
-        .collect();
-    assert_eq!(stored, expected);
+    assert_eq!(stored.revision, 1);
+    assert_eq!(stored.title, "Viera");
+    assert_eq!(stored.secondary_translation_code, None);
+    assert_eq!(stored.text, text);
     let presentation = repo
         .fetch_bible_presentation(sermon.id)
         .await
@@ -210,19 +177,15 @@ async fn a_stale_revision_is_a_conflict_and_changes_nothing() {
         .create_sermon(&new_sermon("Kázeň", "2026-10-18"))
         .await
         .expect("create");
-    let first = item(1, "Prvý zápis", 1);
     repo.save_sermon_change(
         sermon.id,
-        &write(0, "Kázeň", vec![first.clone()], vec![slide("1. Prvý")]),
+        &write(0, "Kázeň", "Prvý zápis", vec![slide("1. Prvý")]),
     )
     .await
     .expect("first write");
 
     let err = repo
-        .save_sermon_change(
-            sermon.id,
-            &write(0, "Iný", vec![item(2, "Druhý", 1)], Vec::new()),
-        )
+        .save_sermon_change(sermon.id, &write(0, "Iný", "Druhý", Vec::new()))
         .await
         .expect_err("stale revision");
 
@@ -230,21 +193,14 @@ async fn a_stale_revision_is_a_conflict_and_changes_nothing() {
         refusal(&err),
         Some(RepositoryError::Conflict(SERMON_CONFLICT))
     ));
-    let snapshot = repo
+    let stored = repo
         .fetch_sermon(sermon.id)
         .await
         .expect("fetch")
         .expect("exists");
-    assert_eq!(snapshot.sermon.revision, 1);
-    assert_eq!(snapshot.sermon.title, "Kázeň");
-    assert_eq!(
-        snapshot
-            .items
-            .iter()
-            .map(|item| item.id)
-            .collect::<Vec<_>>(),
-        [first.id]
-    );
+    assert_eq!(stored.revision, 1);
+    assert_eq!(stored.title, "Kázeň");
+    assert_eq!(stored.text, "Prvý zápis");
     let presentation = repo
         .fetch_bible_presentation(sermon.id)
         .await
@@ -257,42 +213,13 @@ async fn a_stale_revision_is_a_conflict_and_changes_nothing() {
 async fn writing_a_missing_sermon_is_not_found() {
     let repo = repo().await;
     let err = repo
-        .save_sermon_change(
-            BiblePresentationId::new(),
-            &write(0, "Nič", Vec::new(), Vec::new()),
-        )
+        .save_sermon_change(BiblePresentationId::new(), &write(0, "Nič", "", Vec::new()))
         .await
         .expect_err("missing sermon");
     assert!(matches!(
         refusal(&err),
         Some(RepositoryError::NotFound(SERMON_NOT_FOUND))
     ));
-}
-
-#[tokio::test]
-async fn deleting_the_presentation_cascades_to_the_sermon_and_its_items() {
-    let repo = repo().await;
-    let sermon = repo
-        .create_sermon(&new_sermon("Kázeň", "2026-10-18"))
-        .await
-        .expect("create");
-    repo.save_sermon_change(
-        sermon.id,
-        &write(0, "Kázeň", vec![item(1, "Text", 0)], Vec::new()),
-    )
-    .await
-    .expect("write");
-
-    repo.delete_bible_presentation(sermon.id)
-        .await
-        .expect("delete");
-
-    assert!(repo.fetch_sermon(sermon.id).await.expect("fetch").is_none());
-    let items = bible_sermon_item::Entity::find()
-        .all(repo.connection())
-        .await
-        .expect("items");
-    assert!(items.is_empty(), "{items:?}");
 }
 
 #[tokio::test]
@@ -310,19 +237,20 @@ async fn summaries_and_date_lookups() {
         .create_sermon(&new_sermon("Minule", "2026-10-11"))
         .await
         .expect("create");
-    let items = vec![item(1, "a", 2), item(2, "b", 3)];
-    repo.save_sermon_change(today.id, &write(0, "Dnes", items, Vec::new()))
+    let text = "Ján 3:16\na\n\nJán 3:17\nb";
+    let slides = vec![slide("16. a"), slide("17. b"), slide("")];
+    repo.save_sermon_change(today.id, &write(0, "Dnes", text, slides))
         .await
         .expect("write");
 
     let summaries = repo.list_sermon_summaries().await.expect("summaries");
     let rows: Vec<(&str, usize, usize, i64)> = summaries
         .iter()
-        .map(|s| (s.title.as_str(), s.item_count, s.slide_count, s.revision))
+        .map(|s| (s.title.as_str(), s.place_count, s.slide_count, s.revision))
         .collect();
     assert_eq!(
         rows,
-        [("Minule", 0, 0, 0), ("Dnes", 2, 5, 1), ("Neskôr", 0, 0, 0)]
+        [("Minule", 0, 0, 0), ("Dnes", 2, 3, 1), ("Neskôr", 0, 0, 0)]
     );
     assert_eq!(
         repo.sermon_ids_on(date("2026-10-18")).await.expect("on"),
@@ -344,7 +272,7 @@ async fn summaries_and_date_lookups() {
 /// T6 / spec §5.7: a re-import (PARSER_VERSION bump) deletes and re-inserts
 /// the translation; saved presentations and sermons must come out identical.
 #[tokio::test]
-async fn a_reimport_leaves_slides_sermons_and_items_byte_identical() {
+async fn a_reimport_leaves_slides_and_sermons_byte_identical() {
     let repo = repo().await;
     let seb = BibleTranslation::new("slk-seb", "Slovenský ekumenický preklad", "sk");
     let passage = |text: &str| {
@@ -373,7 +301,7 @@ async fn a_reimport_leaves_slides_sermons_and_items_byte_identical() {
         &write(
             0,
             "Kázeň",
-            vec![item(1, "Viera je zárukou", 1)],
+            "Hebrejom 11:1\n#Viera#",
             vec![slide("1. VIERA")],
         ),
     )
@@ -382,10 +310,6 @@ async fn a_reimport_leaves_slides_sermons_and_items_byte_identical() {
     let db = repo.connection();
     let slides_before = bible_slide::Entity::find().all(db).await.expect("slides");
     let sermons_before = bible_sermon::Entity::find().all(db).await.expect("sermons");
-    let items_before = bible_sermon_item::Entity::find()
-        .all(db)
-        .await
-        .expect("items");
 
     let second =
         BibleIngestionBatch::new(seb.clone(), vec![passage("Viera je istota")]).expect("batch");
@@ -401,15 +325,7 @@ async fn a_reimport_leaves_slides_sermons_and_items_byte_identical() {
         bible_sermon::Entity::find().all(db).await.expect("sermons"),
         sermons_before
     );
-    assert_eq!(
-        bible_sermon_item::Entity::find()
-            .all(db)
-            .await
-            .expect("items"),
-        items_before
-    );
     assert_eq!(slides_before.len(), 2);
-    assert_eq!(items_before.len(), 1);
 }
 
 #[tokio::test]
@@ -425,20 +341,20 @@ async fn a_rename_makes_a_write_loaded_before_it_stale() {
         .expect("rename");
 
     let err = repo
-        .save_sermon_change(sermon.id, &write(0, "Kázeň", Vec::new(), Vec::new()))
+        .save_sermon_change(sermon.id, &write(0, "Kázeň", "", Vec::new()))
         .await
         .expect_err("loaded before the rename");
     assert!(matches!(
         refusal(&err),
         Some(RepositoryError::Conflict(SERMON_CONFLICT))
     ));
-    let snapshot = repo
+    let stored = repo
         .fetch_sermon(sermon.id)
         .await
         .expect("fetch")
         .expect("exists");
-    assert_eq!(snapshot.sermon.title, "Viera");
-    assert_eq!(snapshot.sermon.revision, 1);
+    assert_eq!(stored.title, "Viera");
+    assert_eq!(stored.revision, 1);
 }
 
 #[tokio::test]
@@ -507,46 +423,4 @@ async fn an_archived_sermon_leaves_the_summaries() {
         .collect();
     assert_eq!(restored, ["Ostáva", "Archív"]);
     assert!(repo.fetch_sermon(kept.id).await.expect("fetch").is_some());
-}
-
-/// #1111: the marks of an item stored before the running text are read as the
-/// text that says the same, and the next write stores that text alone.
-#[tokio::test]
-async fn an_item_with_word_marks_is_read_as_text_and_leaves_them_at_the_next_write() {
-    let repo = repo().await;
-    let sermon = repo
-        .create_sermon(&new_sermon("Kázeň", "2026-10-18"))
-        .await
-        .expect("create");
-    let mut plain = item(1, "Viera je zárukou toho, v čo dúfame", 1);
-    plain.edited = None;
-    let id = plain.id.to_string();
-    repo.save_sermon_change(sermon.id, &write(0, "Viera", vec![plain], Vec::new()))
-        .await
-        .expect("save");
-    bible_sermon_item::Entity::update_many()
-        .col_expr(
-            bible_sermon_item::Column::EditsJson,
-            Expr::value(r#"{"1":{"deleted":[4,5,6],"emphasized":[0]}}"#),
-        )
-        .filter(bible_sermon_item::Column::Id.eq(id.clone()))
-        .exec(&repo.db)
-        .await
-        .expect("an old row");
-    let read = |snapshot: Option<SermonSnapshot>| snapshot.expect("exists").items;
-    let items = read(repo.fetch_sermon(sermon.id).await.expect("fetch"));
-    assert_eq!(items[0].edited.as_deref(), Some("#Viera# je zárukou toho"));
-
-    repo.save_sermon_change(sermon.id, &write(1, "Viera", items.clone(), Vec::new()))
-        .await
-        .expect("save again");
-    let row = bible_sermon_item::Entity::find_by_id(id)
-        .one(&repo.db)
-        .await
-        .expect("query")
-        .expect("row");
-    assert_eq!(row.edits_json, "{}");
-    assert_eq!(row.edited_text.as_deref(), Some("#Viera# je zárukou toho"));
-    let again = read(repo.fetch_sermon(sermon.id).await.expect("fetch"));
-    assert_eq!(again[0].edited, items[0].edited);
 }

@@ -21,7 +21,12 @@ pub fn short_date(date: NaiveDate) -> String {
     format!("{day} {}. {}.", date.day(), date.month())
 }
 
-fn counted(count: usize, one: &str, few: &str, many: &str) -> String {
+/// `Kázeň · ne 19. 10.`: what tells a sermon among the prepared presentations.
+pub fn sermon_badge(service: NaiveDate) -> String {
+    format!("Kázeň · {}", short_date(service))
+}
+
+pub fn counted(count: usize, one: &str, few: &str, many: &str) -> String {
     let word = match count {
         1 => one,
         2..=4 => few,
@@ -30,11 +35,11 @@ fn counted(count: usize, one: &str, few: &str, many: &str) -> String {
     format!("{count} {word}")
 }
 
-/// `3 položky · 4 slajdy`
-pub fn count_text(items: usize, slides: usize) -> String {
+/// `3 miesta · 4 slajdy`
+pub fn count_text(places: usize, slides: usize) -> String {
     format!(
         "{} · {}",
-        counted(items, "položka", "položky", "položiek"),
+        counted(places, "miesto", "miesta", "miest"),
         counted(slides, "slajd", "slajdy", "slajdov")
     )
 }
@@ -92,7 +97,7 @@ mod tests {
             title: title.to_string(),
             service_date,
             author_email: author.map(str::to_string),
-            item_count: 0,
+            place_count: 0,
             slide_count: 0,
             updated_at: chrono::DateTime::default(),
             revision: 0,
@@ -108,10 +113,10 @@ mod tests {
 
     #[test]
     fn counts_follow_slovak_plurals() {
-        assert_eq!(count_text(1, 1), "1 položka · 1 slajd");
-        assert_eq!(count_text(3, 4), "3 položky · 4 slajdy");
-        assert_eq!(count_text(5, 12), "5 položiek · 12 slajdov");
-        assert_eq!(count_text(0, 0), "0 položiek · 0 slajdov");
+        assert_eq!(count_text(1, 1), "1 miesto · 1 slajd");
+        assert_eq!(count_text(3, 4), "3 miesta · 4 slajdy");
+        assert_eq!(count_text(5, 12), "5 miest · 12 slajdov");
+        assert_eq!(count_text(0, 0), "0 miest · 0 slajdov");
     }
 
     #[test]

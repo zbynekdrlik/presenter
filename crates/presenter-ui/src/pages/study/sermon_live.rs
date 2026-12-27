@@ -7,7 +7,7 @@ use std::rc::Rc;
 use leptos::prelude::*;
 use presenter_core::LiveEvent;
 
-use super::sermon_editor::open_editor;
+use super::sermon_state::open_editor;
 use super::Study;
 use crate::ws::passive::{use_passive_websocket, LiveEventHandler};
 

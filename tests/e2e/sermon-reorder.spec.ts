@@ -3,7 +3,7 @@
  * write reaching an open editor, and the last words going out with a closing tab.
  * Nothing reaches a wall (T11).
  */
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, type Browser, type Page } from "@playwright/test";
 import {
   assertNoHorizontalOverflow,
   PHONE_390,
@@ -11,54 +11,30 @@ import {
   useTestServer,
 } from "./support";
 import { finish, openStudy } from "./study-support";
-import { startEditing, texts, typeAtOnce } from "./sermon-support";
+import {
+  dropDeliberate,
+  HEB_11_1_LINE,
+  role,
+  saved,
+  sermonsOf,
+  startEditing,
+  text,
+  typeAtOnce,
+} from "./sermon-support";
 
 test.describe.configure({ timeout: 180_000 });
 
 const app = useTestServer();
+const sermons = sermonsOf(app);
 
-const role = (page: Page, name: string) => page.locator(`[data-role="${name}"]`);
+const SHORT = `${HEB_11_1_LINE}\nje zárukou`;
+const WRITES = /\/bible\/sermons\/[^/]+\/text$/;
 
-type Detail = {
-  revision: number;
-  items: { id: string; label: string; verseStart: number; edited: string | null }[];
-  slides: { mainReference: string; mainText: string }[];
-};
+const openSermon = (browser: Browser, id: string, sheet = "") =>
+  openStudy(browser, app.baseURL, PHONE_390, `/ui/study?view=sermon&id=${id}${sheet}`, null);
 
-async function newSermon(title: string): Promise<string> {
-  const response = await fetch(`${app.baseURL}/bible/sermons`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ title, serviceDate: "2030-07-07", defaultTranslation: "slk-seb" }),
-  });
-  expect(response.status).toBe(200);
-  return ((await response.json()) as { id: string }).id;
-}
-
-const sermonOf = async (id: string) =>
-  (await (await fetch(`${app.baseURL}/bible/sermons/${id}`)).json()) as Detail;
-
-async function addVerse(id: string, verse: number) {
-  const { revision } = await sermonOf(id);
-  const response = await fetch(`${app.baseURL}/bible/sermons/${id}/items`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({
-      expectedRevision: revision,
-      translation: "slk-seb",
-      bookCode: "HEB",
-      chapter: 11,
-      verseStart: verse,
-      verseEnd: verse,
-    }),
-  });
-  expect(response.status).toBe(200);
-}
-
-const versesOf = async (id: string) => (await sermonOf(id)).items.map((item) => item.verseStart);
-
-async function openReorder(id: string, viewport = PHONE_390) {
-  const opened = await openStudy(browser0, app.baseURL, viewport, `/ui/study?view=sermon&id=${id}`, null);
+async function openReorder(browser: Browser, id: string) {
+  const opened = await openSermon(browser, id);
   const { page } = opened;
   await expect(role(page, "sermon-editor")).toHaveAttribute("data-state", "ready");
   await role(page, "sermon-reorder-open").click();
@@ -66,11 +42,8 @@ async function openReorder(id: string, viewport = PHONE_390) {
   return opened;
 }
 
-// `openStudy` takes the browser; each test sets it before calling `openReorder`.
-let browser0: Parameters<typeof openStudy>[0];
-test.beforeEach(({ browser }) => {
-  browser0 = browser;
-});
+const step = (page: Page, row: number, where: "up" | "down") =>
+  role(page, "sermon-order-row").nth(row).locator(`[data-role="sermon-order-${where}"]`);
 
 async function drag(page: Page, from: number, y: (rows: { top: number; bottom: number }[]) => number) {
   const rows = role(page, "sermon-order-row");
@@ -86,73 +59,58 @@ async function drag(page: Page, from: number, y: (rows: { top: number; bottom: n
   await page.mouse.up();
 }
 
-/// The POSTs from here on: a reorder is the only one these tests can cause.
-const postsOf = (page: Page) => {
-  const posts: string[] = [];
+/** The writes from here on: an order is the only one these tests can cause. */
+const writesOf = (page: Page) => {
+  const writes: string[] = [];
   page.on("request", (request) => {
-    if (request.method() === "POST") posts.push(new URL(request.url()).pathname);
+    if (request.method() !== "GET") writes.push(new URL(request.url()).pathname);
   });
-  return posts;
+  return writes.filter.bind(writes, (path) => path.startsWith("/bible/sermons"));
 };
 
-/// A write that must NOT happen has no settle marker: only the wait can show it.
-const nothingFollows = (page: Page) => page.waitForTimeout(800);
-
-async function reorderElsewhere(id: string, itemIds: string[]) {
-  const { revision } = await sermonOf(id);
-  const response = await fetch(`${app.baseURL}/bible/sermons/${id}/items/reorder`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ expectedRevision: revision, itemIds }),
-  });
-  expect(response.status).toBe(200);
-}
+/** A write that must NOT happen has no settle marker: only the wait can show it. */
+const nothingFollows = (page: Page) => page.waitForTimeout(1_200);
 
 const closeSheet = (page: Page) =>
   role(page, "sermon-reorder").locator('[data-role="study-sheet-close"]').click();
 
-const seeded = async (title: string) => {
-  const id = await newSermon(title);
-  for (const verse of [1, 2, 3, 4]) await addVerse(id, verse);
-  return id;
-};
+const seeded = (title: string) => sermons.create(title, [1, 2, 3, 4]);
 
-test("an empty sermon has no handles and leaving sends nothing", async () => {
-  const id = await newSermon("Prázdna");
-  const opened = await openReorder(id);
+test("an empty sermon has no handles and leaving sends nothing", async ({ browser }) => {
+  const opened = await openReorder(browser, await sermons.create("Prázdna"));
   const { page } = opened;
-  await expect(role(page, "sermon-order-empty")).toHaveText("Zatiaľ žiadne položky");
+  await expect(role(page, "sermon-order-empty")).toHaveText("Kázeň je zatiaľ prázdna");
   await expect(role(page, "sermon-drag-handle")).toHaveCount(0);
-  const posts = postsOf(page);
+  const writes = writesOf(page);
   await closeSheet(page);
   await expect(role(page, "sermon-reorder")).toHaveCount(0);
   await nothingFollows(page);
-  expect(posts).toEqual([]);
+  expect(writes()).toEqual([]);
   await finish(opened);
 });
 
-test("a drag above the first row goes first", async () => {
+test("a drag above the first row goes first", async ({ browser }) => {
   const id = await seeded("Nad prvú");
-  const opened = await openReorder(id);
+  const opened = await openReorder(browser, id);
   await drag(opened.page, 2, (rows) => rows[0].top + 2);
   await closeSheet(opened.page);
-  await expect.poll(() => versesOf(id)).toEqual([3, 1, 2, 4]);
+  await expect.poll(() => sermons.order(id)).toEqual([3, 1, 2, 4]);
   await expect(role(opened.page, "sermon-item").first()).toHaveAttribute("data-label", "Hebrejom 11:3 (SEB)");
   await finish(opened);
 });
 
-test("a drag below the last row goes last", async () => {
+test("a drag below the last row goes last", async ({ browser }) => {
   const id = await seeded("Pod poslednú");
-  const opened = await openReorder(id);
+  const opened = await openReorder(browser, id);
   await drag(opened.page, 0, (rows) => rows[3].bottom - 2);
   await closeSheet(opened.page);
-  await expect.poll(() => versesOf(id)).toEqual([2, 3, 4, 1]);
+  await expect.poll(() => sermons.order(id)).toEqual([2, 3, 4, 1]);
   await finish(opened);
 });
 
-test("a drag into the middle lands there, and a finger does the same", async () => {
+test("a drag into the middle lands there, and a finger does the same", async ({ browser }) => {
   const id = await seeded("Do stredu");
-  const opened = await openReorder(id);
+  const opened = await openReorder(browser, id);
   const { page } = opened;
   await drag(page, 3, (rows) => rows[1].top + 2);
   await expect(role(page, "sermon-order-row").nth(1).locator(".sermon-order__label")).toContainText("11:4");
@@ -162,214 +120,144 @@ test("a drag into the middle lands there, and a finger does the same", async () 
   const x = handle.x + handle.width / 2;
   await touchDrag(page, { x, y: handle.y + handle.height / 2 }, { x, y: target.y + target.height - 2 });
   await closeSheet(page);
-  await expect.poll(() => versesOf(id)).toEqual([4, 2, 1, 3]);
+  await expect.poll(() => sermons.order(id)).toEqual([4, 2, 1, 3]);
   await assertNoHorizontalOverflow(page);
   await finish(opened);
 });
 
-test("a drop on its own place sends nothing", async () => {
-  const id = await seeded("Na mieste");
-  const opened = await openReorder(id);
+test("a drop on its own place sends nothing", async ({ browser }) => {
+  const opened = await openReorder(browser, await seeded("Na mieste"));
   const { page } = opened;
-  const posts = postsOf(page);
+  const writes = writesOf(page);
   await drag(page, 1, (rows) => rows[1].top + 4);
   await closeSheet(page);
   await nothingFollows(page);
-  expect(posts).toEqual([]);
+  expect(writes()).toEqual([]);
   await finish(opened);
 });
 
-test("an order changed elsewhere is not undone by an open sheet", async () => {
+test("▲ ▼ move a step, and own words and an empty slide move like a place", async ({ browser }) => {
+  const id = await sermons.create("Šípky", [1, 2]);
+  const [one, two] = (await sermons.read(id)).text.split("\n\n");
+  await sermons.write(id, `Úvod\n\n${one}\n\n\n${two}`);
+  const opened = await openReorder(browser, id);
+  const { page } = opened;
+  await expect(page.locator(".sermon-order__label")).toHaveText([
+    "Úvod",
+    "Hebrejom 11:1 (SEB)",
+    "prázdny slajd",
+    "Hebrejom 11:2 (SEB)",
+  ]);
+  await expect(step(page, 0, "up")).toBeDisabled();
+  await expect(step(page, 3, "down")).toBeDisabled();
+
+  await step(page, 2, "up").click();
+  await step(page, 0, "down").click();
+  await page.goBack();
+  await expect(role(page, "sermon-reorder")).toHaveCount(0);
+  // The own words stand behind the gap now, so they are marked as own.
+  const wanted = `\n\n\nÚvod\n\n${one}\n\n${two}`;
+  await expect.poll(async () => (await sermons.read(id)).slides.map((slide) => slide.mainText)).toEqual([
+    "",
+    "Úvod",
+    expect.stringContaining("Viera"),
+    expect.any(String),
+  ]);
+  expect((await sermons.read(id)).text.replace(/\n—\n/, "\n").trim()).toBe(wanted.trim());
+  await finish(opened);
+});
+
+test("an order changed elsewhere reaches the open sheet, and a verse added there stays", async ({ browser }) => {
   const id = await seeded("Dve poradia");
-  const opened = await openReorder(id);
+  const opened = await openReorder(browser, id);
   const { page } = opened;
   await expect(role(page, "sermon-editor")).toHaveAttribute("data-live", "true");
-  const posts = postsOf(page);
-  const items = (await sermonOf(id)).items.map((item) => item.id);
-  const moved = [items[1], items[0], items[2], items[3]];
-  await reorderElsewhere(id, moved);
-  await expect(role(page, "sermon-item").first()).toHaveAttribute("data-label", "Hebrejom 11:2 (SEB)");
+  const labels = page.locator(".sermon-order__label");
+  const [one, two, three, four] = (await sermons.read(id)).text.split("\n\n");
+  await sermons.write(id, [two, one, three, four].join("\n\n"));
+  await expect(labels.first()).toHaveText("Hebrejom 11:2 (SEB)");
 
-  // Nothing touched here: the sheet just closes.
-  await closeSheet(page);
-  await nothingFollows(page);
-  expect(posts).toEqual([]);
-  await expect.poll(() => versesOf(id)).toEqual([2, 1, 3, 4]);
-
-  // Moved here on the old order: named, never sent.
-  await role(page, "sermon-reorder-open").click();
-  const third = role(page, "sermon-order-row").nth(2);
-  await third.locator('[data-role="sermon-order-up"]').click();
-  await reorderElsewhere(id, items);
-  await expect(role(page, "sermon-item").first()).toHaveAttribute("data-label", "Hebrejom 11:1 (SEB)");
-  await closeSheet(page);
-  await expect(role(page, "study-notice")).toContainText("Poradie sa medzitým zmenilo");
-  await nothingFollows(page);
-  expect(posts).toEqual([]);
-  expect(await versesOf(id)).toEqual([1, 2, 3, 4]);
-  await finish(opened);
-});
-
-test("an order that failed to go out waits for its retry, and ✕ says so", async () => {
-  const id = await seeded("Výpadok poradia");
-  const opened = await openReorder(id);
-  const { page } = opened;
-  await role(page, "sermon-order-row").nth(1).locator('[data-role="sermon-order-up"]').click();
-  const reorder = /\/items\/reorder$/;
-  await page.route(reorder, (route) => route.abort());
-  await closeSheet(page);
-  await expect(role(page, "sermon-order-retry")).toBeVisible();
-
-  await role(page, "sermon-done").click();
-  await expect(role(page, "study-notice")).toContainText("Poradie sa neuložilo");
-  await expect(role(page, "sermon-editor")).toBeVisible();
-
-  await page.unroute(reorder);
-  await role(page, "sermon-order-retry").click();
-  await expect.poll(() => versesOf(id)).toEqual([2, 1, 3, 4]);
-  await expect(role(page, "sermon-order-retry")).toHaveCount(0);
-  opened.errors.splice(0, opened.errors.length, ...opened.errors.filter((line) => !line.includes("ERR_FAILED")));
-  await finish(opened);
-});
-
-test("the phone locked with Poradie open keeps the rows, and every move goes out", async () => {
-  const id = await seeded("Zamknutý telefón");
-  const opened = await openReorder(id);
-  const { page } = opened;
-  const hide = () =>
-    page.evaluate(() => {
-      Object.defineProperty(document, "hidden", { configurable: true, get: () => true });
-      document.dispatchEvent(new Event("visibilitychange", { bubbles: true }));
-      delete (document as unknown as { hidden?: boolean }).hidden;
-    });
-  // Nothing moved yet: the sheet must not go blank.
-  await hide();
-  await expect(role(page, "sermon-order-row")).toHaveCount(4);
-
-  // Moved, hidden, and moved again while that order is on its way.
-  await role(page, "sermon-order-row").nth(1).locator('[data-role="sermon-order-up"]').click();
-  let release = () => {};
-  const held = new Promise<void>((resolve) => (release = resolve));
-  const reorder = /\/items\/reorder$/;
-  await page.route(reorder, async (route) => {
-    await held;
+  // Moved here while the other device adds: both are kept.
+  let raced = false;
+  await page.route(WRITES, async (route) => {
+    if (!raced) {
+      raced = true;
+      await sermons.addVerses(id, 5);
+    }
     await route.continue();
   });
-  await hide();
-  await role(page, "sermon-order-row").nth(3).locator('[data-role="sermon-order-up"]').click();
-  release();
-  await expect.poll(() => versesOf(id)).toEqual([2, 1, 3, 4]);
-  await expect(role(page, "sermon-order-row")).toHaveCount(4);
+  await step(page, 3, "up").click();
+  await expect.poll(() => sermons.order(id)).toEqual([2, 1, 4, 3, 5]);
+  await expect(labels).toHaveCount(5);
   await closeSheet(page);
-  await expect.poll(() => versesOf(id)).toEqual([2, 1, 4, 3]);
+  await saved(page);
+  dropDeliberate(opened, "409");
+  await finish(opened);
+});
+
+test("an order that failed to go out waits for its retry, and ✕ says so", async ({ browser }) => {
+  const id = await seeded("Výpadok poradia");
+  const opened = await openReorder(browser, id);
+  const { page } = opened;
+  await page.route(WRITES, (route) => route.abort());
+  await step(page, 1, "up").click();
+  await closeSheet(page);
+  await expect(role(page, "sermon-problem")).toBeVisible();
+
+  await role(page, "sermon-done").click();
+  await expect(role(page, "study-notice")).toContainText("Najprv sa musí uložiť úprava");
+  await expect(role(page, "sermon-editor")).toBeVisible();
+
+  await page.unroute(WRITES);
+  await role(page, "sermon-save-retry").click();
+  await expect.poll(() => sermons.order(id)).toEqual([2, 1, 3, 4]);
+  await expect(role(page, "sermon-problem")).toHaveCount(0);
+  dropDeliberate(opened, "ERR_FAILED");
   await finish(opened);
 });
 
 test("Poradie opened from its URL lists the sermon", async ({ browser }) => {
-  const id = await seeded("Z odkazu");
-  const opened = await openStudy(browser, app.baseURL, PHONE_390, `/ui/study?view=sermon&id=${id}&s=poradie`, null);
+  const opened = await openSermon(browser, await seeded("Z odkazu"), "&s=poradie");
   const { page } = opened;
   await expect(role(page, "sermon-order-row")).toHaveCount(4);
-  const posts = postsOf(page);
+  const writes = writesOf(page);
   await closeSheet(page);
   await nothingFollows(page);
-  expect(posts).toEqual([]);
+  expect(writes()).toEqual([]);
   await finish(opened);
 });
 
 test("a sermon deleted elsewhere offers no ✕", async ({ browser }) => {
-  const id = await newSermon("Zmazaná");
-  await addVerse(id, 1);
-  const opened = await openStudy(browser, app.baseURL, PHONE_390, `/ui/study?view=sermon&id=${id}`, null);
+  const id = await sermons.create("Zmazaná", [1]);
+  const opened = await openSermon(browser, id);
   const { page } = opened;
   await expect(role(page, "sermon-done")).toBeVisible();
   await expect(role(page, "sermon-editor")).toHaveAttribute("data-live", "true");
-  expect((await fetch(`${app.baseURL}/bible/sermons/${id}`, { method: "DELETE" })).status).toBe(204);
+  await sermons.remove(id);
   await expect(role(page, "sermon-missing")).toBeVisible();
   await expect(role(page, "sermon-done")).toHaveCount(0);
-  opened.errors.splice(0, opened.errors.length, ...opened.errors.filter((line) => !line.includes("404")));
-  await finish(opened);
-});
-
-test("▲ ▼ move a step and Back sends the order", async () => {
-  const id = await seeded("Šípky");
-  const opened = await openReorder(id);
-  const { page } = opened;
-  await expect(role(page, "sermon-order-row").first().locator('[data-role="sermon-order-up"]')).toBeDisabled();
-  await expect(role(page, "sermon-order-row").last().locator('[data-role="sermon-order-down"]')).toBeDisabled();
-
-  const posts = postsOf(page);
-  await role(page, "sermon-order-row").nth(1).locator('[data-role="sermon-order-up"]').click();
-  await role(page, "sermon-order-row").nth(1).locator('[data-role="sermon-order-down"]').click();
-  await page.goBack();
-  await expect(role(page, "sermon-reorder")).toHaveCount(0);
-  await expect.poll(() => versesOf(id)).toEqual([2, 3, 1, 4]);
-  expect(posts).toHaveLength(1);
-  await finish(opened);
-});
-
-test("a reorder that lost to another device says so and keeps the server's order", async () => {
-  const id = await seeded("Súbeh");
-  const opened = await openReorder(id);
-  const { page } = opened;
-  await role(page, "sermon-order-row").nth(1).locator('[data-role="sermon-order-up"]').click();
-  await page.route(/\/items\/reorder$/, async (route) => {
-    await addVerse(id, 5);
-    await route.continue();
-  });
-  await closeSheet(page);
-  await expect(role(page, "study-notice")).toContainText("Poradie sa medzitým zmenilo");
-  expect(await versesOf(id)).toEqual([1, 2, 3, 4, 5]);
-  await expect(role(page, "sermon-item")).toHaveCount(5);
-  // The refused write's own console line.
-  opened.errors.splice(0, opened.errors.length, ...opened.errors.filter((line) => !line.includes("409")));
-  await finish(opened);
-});
-
-test("a later write does not hide a refused order from ✕", async () => {
-  const id = await seeded("Odmietnuté");
-  const opened = await openReorder(id);
-  const { page } = opened;
-  await role(page, "sermon-order-row").nth(1).locator('[data-role="sermon-order-up"]').click();
-  await page.route(/\/items\/reorder$/, async (route) => {
-    await addVerse(id, 5);
-    await route.continue();
-  });
-  await closeSheet(page);
-  await expect(role(page, "study-notice")).toContainText("Poradie sa medzitým zmenilo");
-  await expect(role(page, "sermon-item")).toHaveCount(5);
-
-  await startEditing(page);
-  await role(page, "sermon-item-delete").first().click();
-  await expect(role(page, "sermon-item")).toHaveCount(4);
-
-  await role(page, "sermon-done").click();
-  await expect(role(page, "study-notice")).toContainText("Poradie sa medzitým zmenilo");
-  await expect(role(page, "sermon-editor")).toBeVisible();
-  await expect(role(page, "sermon-list")).toHaveCount(0);
-  opened.errors.splice(0, opened.errors.length, ...opened.errors.filter((line) => !line.includes("409")));
+  dropDeliberate(opened, "404");
   await finish(opened);
 });
 
 test("Slajdy shows the stored slide with its count; a missing secondary line can be asked for again", async ({ browser }) => {
-  const id = await newSermon("Náhľad");
-  await addVerse(id, 1);
-  const opened = await openStudy(browser, app.baseURL, PHONE_390, `/ui/study?view=sermon&id=${id}`, null);
+  const id = await sermons.create("Náhľad", [1]);
+  const opened = await openSermon(browser, id);
   const { page } = opened;
-  const answers = new RegExp(`/bible/sermons/${id}(/items/[^/]+/text)?$`);
+  const answers = new RegExp(`/bible/sermons/${id}(/text)?$`);
   await page.route(answers, async (route) => {
     const answer = await route.fetch();
     await route.fulfill({ response: answer, json: { ...(await answer.json()), secondaryMissing: true } });
   });
   await page.reload();
   await startEditing(page);
-  await texts(page).fill("je zárukou toho, v čo dúfame, a zdôvodnením toho, čo nevidíme,");
-  await expect.poll(async () => (await sermonOf(id)).items[0].edited).not.toBeNull();
-  await expect(role(page, "sermon-save")).toHaveAttribute("data-save-state", "saved");
+  await text(page).fill(`${HEB_11_1_LINE}\nje zárukou toho, v čo dúfame, a zdôvodnením toho, čo nevidíme,`);
+  await expect.poll(async () => (await sermons.read(id)).revision).toBe(2);
+  await saved(page);
   await role(page, "sermon-preview-open").tap();
   await expect(role(page, "sermon-preview-unsaved")).toHaveCount(0);
 
-  const stored = await sermonOf(id);
+  const stored = await sermons.read(id);
   const slide = role(page, "sermon-slide");
   await expect(slide).toHaveCount(stored.slides.length);
   await expect(role(page, "sermon-slide-label")).toHaveText("Hebrejom 11:1b (SEB)");
@@ -383,75 +271,82 @@ test("Slajdy shows the stored slide with its count; a missing secondary line can
   await page.unroute(answers);
   await role(page, "sermon-regenerate").tap();
   await expect(role(page, "sermon-preview-warning")).toHaveCount(0);
-  expect((await sermonOf(id)).revision).toBe(stored.revision + 1);
+  expect((await sermons.read(id)).revision).toBe(stored.revision + 1);
 
   await page.goBack();
   await expect(role(page, "sermon-preview")).toHaveCount(0);
 
   // A text whose save fails: the sheet says these slides lack it.
-  const writes = /\/text$/;
-  await page.route(writes, (route) => route.abort());
-  await texts(page).fill("zárukou");
+  await page.route(WRITES, (route) => route.abort());
+  await text(page).fill(`${HEB_11_1_LINE}\nzárukou`);
   await expect(role(page, "sermon-save")).toHaveAttribute("data-save-state", "error");
   await role(page, "sermon-preview-open").tap();
   await expect(role(page, "sermon-preview-unsaved")).toContainText("neuložila");
-  await page.unroute(writes);
-  opened.errors.splice(0, opened.errors.length, ...opened.errors.filter((line) => !line.includes("ERR_FAILED")));
+  await page.unroute(WRITES);
+  dropDeliberate(opened, "ERR_FAILED");
   await finish(opened);
 });
 
 test("✕ returns to the list and says where the sermon went", async ({ browser }) => {
-  const id = await newSermon("Hotovo");
-  await addVerse(id, 1);
-  const opened = await openStudy(browser, app.baseURL, PHONE_390, `/ui/study?view=sermon&id=${id}`, null);
+  const id = await sermons.create("Hotovo", [1]);
+  const opened = await openSermon(browser, id);
   const { page } = opened;
   await startEditing(page);
-  await texts(page).fill("je zárukou");
+  await text(page).fill(SHORT);
   await role(page, "sermon-done").tap();
   await expect(role(page, "sermon-list")).toHaveAttribute("data-state", "ready");
   await expect(role(page, "study-notice")).toContainText("Pripravené kazateľom");
-  expect((await sermonOf(id)).items[0].edited, "saved before it said so").toBe("je zárukou");
+  expect((await sermons.read(id)).text, "saved before it said so").toBe(SHORT);
   await finish(opened);
 });
 
 test("another device's write appears in an open editor by itself", async ({ browser }) => {
-  const id = await newSermon("Dve obrazovky");
-  await addVerse(id, 1);
-  const opened = await openStudy(browser, app.baseURL, PHONE_390, `/ui/study?view=sermon&id=${id}`, null);
+  const id = await sermons.create("Dve obrazovky", [1]);
+  const opened = await openSermon(browser, id);
   const { page } = opened;
   await expect(role(page, "sermon-item")).toHaveCount(1);
-  await expect(role(page, "sermon-counts")).toContainText("1 položka");
+  await expect(role(page, "sermon-counts")).toHaveText("1 miesto · 1 slajd");
   // The hub never replays: the write comes once the socket has delivered a frame.
   await expect(role(page, "sermon-editor")).toHaveAttribute("data-live", "true");
-  await addVerse(id, 2);
+  await sermons.addVerses(id, 2);
   await expect(role(page, "sermon-item")).toHaveCount(2);
   await finish(opened);
 });
 
-test("the last words go out with a closing tab", async ({ browser }) => {
-  const id = await newSermon("Zatvorená karta");
-  await addVerse(id, 1);
-  const opened = await openStudy(browser, app.baseURL, PHONE_390, `/ui/study?view=sermon&id=${id}`, null);
+test("the last words go out with a closing tab; a long sermon goes as a plain request", async ({ browser }) => {
+  const id = await sermons.create("Zatvorená karta", [1]);
+  const opened = await openSermon(browser, id);
   const { page } = opened;
   await expect(role(page, "sermon-item")).toBeVisible();
   // A plain fetch dies with the tab: this one must ask to outlive it.
   await page.evaluate(() => {
+    const seen = window as unknown as { keepalive: boolean[] };
+    seen.keepalive = [];
     const original = window.fetch.bind(window);
     window.fetch = (input, init) => {
-      if ((input as Request).method === "PUT") {
-        (window as unknown as { keepalive?: boolean }).keepalive = (input as Request).keepalive;
-      }
+      if ((input as Request).method === "PUT") seen.keepalive.push((input as Request).keepalive);
       return original(input, init);
     };
   });
+  const keepalive = () => page.evaluate(() => (window as unknown as { keepalive: boolean[] }).keepalive);
   await startEditing(page);
-  await texts(page).fill("je");
-  await expect.poll(async () => (await sermonOf(id)).items[0].edited).toBe("je");
-  await expect(role(page, "sermon-save")).toHaveAttribute("data-save-state", "saved");
-  expect(await page.evaluate(() => (window as unknown as { keepalive?: boolean }).keepalive)).toBe(true);
-  await typeAtOnce(page, "je zárukou");
+  await text(page).fill(`${HEB_11_1_LINE}\nje`);
+  await expect.poll(async () => (await sermons.read(id)).revision).toBe(2);
+  await saved(page);
+  expect(await keepalive()).toEqual([true]);
+
+  // Browsers refuse a keepalive over 64 KiB: the save would fail for ever.
+  const line = "Vlastné slová kazateľa na jeden slajd, dlhé ako veta. ".repeat(4).trim();
+  const long = Array.from({ length: 350 }, () => line).join("\n\n");
+  expect(new Blob([long]).size).toBeGreaterThan(64 * 1024);
+  await text(page).fill(long);
+  await expect.poll(async () => (await sermons.read(id)).text).toBe(long);
+  await saved(page);
+  expect(await keepalive()).toEqual([true, false]);
+
+  await typeAtOnce(page, SHORT);
   await page.close();
-  await expect.poll(async () => (await sermonOf(id)).items[0].edited).toBe("je zárukou");
+  await expect.poll(async () => (await sermons.read(id)).text).toBe(SHORT);
   expect(opened.errors).toEqual([]);
   await opened.context.close();
 });

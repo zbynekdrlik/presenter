@@ -128,3 +128,17 @@ pub struct BibleSlide {
     pub bible_main_reference: String,
     pub bible_translation_reference: String,
 }
+
+impl BibleSlide {
+    /// A pause between two topics: shown, it takes the verse off the wall (#1150).
+    pub fn is_empty(&self) -> bool {
+        [
+            &self.bible_main,
+            &self.bible_translation,
+            &self.bible_main_reference,
+            &self.bible_translation_reference,
+        ]
+        .iter()
+        .all(|text| text.trim().is_empty())
+    }
+}

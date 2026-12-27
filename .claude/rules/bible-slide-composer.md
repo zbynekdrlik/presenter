@@ -34,9 +34,9 @@ sat at 115/120 lines before #828).
 Owner ROZHODNUTÉ 6.12.2026 ("defaultne to tak ma byt", reverses the old `\n`-joined lines):
 consecutive verses of one slide continue in the same text separated by ONE space —
 `38. text 39. text` — in the main AND the translation text, everywhere: both composers
-(`push_line`, `VerseAccumulator`), the re-pack, the sermon `render_item` text
-(`RenderedItem::numbered_text`) and the legacy `/bible/trigger` text (`numbered_verse_text`,
-was a blank line). One constant `state/slides/verse_text.rs::VERSE_SEPARATOR`. The space counts
+(`push_line`, `VerseAccumulator`), the re-pack, the sermon's text (`render_place`)
+and the legacy `/bible/trigger` text (`numbered_verse_text`,
+was a blank line). One constant `presenter_core::bible::verse_text::VERSE_SEPARATOR`. The space counts
 one character exactly like the newline did, so no slide split changed
 (`separator_tests.rs::the_space_counts_like_the_newline_did_so_the_splits_stay`).
 
@@ -81,8 +81,8 @@ composers; never a second splitter.
   slide, packing continues after the last part. A translation with fewer words
   than parts gets empty lines; a main part with no word shows `…` (an empty main
   would drop the slide with its translation).
-- The console's "add to sermon" (`state/sermons/append.rs::item_ranges`) counts
-  the parts of a split verse once: a range starting inside the last item merges
+- The console's "add to sermon" (`state/sermons/slides.rs::parts`) counts
+  the parts of a split verse once: a range starting inside the last passage merges
   into it. A card caption names its part (`Ján 3:4a`,
   `state::bible_grid::slide_verse_label`, from the `4a. ` line prefix).
 - The sermon outage fallback (`state/sermons/generate.rs::stored_verse_lines`)
@@ -162,7 +162,7 @@ Pinned by `router/bible/resolve_reference_tests.rs` and the last two tests of
 
 `compose_bible_slides` is a thin wrapper: it builds today's integer-range labels and calls
 `compose_bible_slides_labelled(main, secondary, passages, lookup, limit, SlideLabels { main,
-translation })`, which holds the whole #828 loop. A sermon item passes its computed label
+translation })`, which holds the whole #828 loop. A sermon's block passes its computed label
 ("Hebrejom 11:1a (SEB)") and the secondary book's plain-number label; the line format stays
 `"{verse}. {text}"` (the integer verse prefixes the verse, the label carries the letter). A new
 caller with its own labels calls the labelled form; never fork the loop. "(SEB)" comes from

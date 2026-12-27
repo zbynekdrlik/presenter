@@ -14,36 +14,34 @@ use super::AppState;
 
 impl AppState {
     /// Re-pack the active plain presentations to `limit` (the caller checks
-    /// it). A presentation deleted meanwhile is left out; an operator edit
-    /// landing between the read and the write of one presentation is
-    /// overwritten (accepted: a deliberate one-click action, seconds long).
+    /// it). A presentation deleted meanwhile is left out.
     pub(crate) async fn repack_bible_presentations(&self, limit: u32) -> anyhow::Result<Repacked> {
         let summaries = self.repository.list_bible_presentation_summaries().await?;
         let mut presentations = Vec::new();
         for summary in summaries.into_iter().filter(|s| s.sermon_date.is_none()) {
-            let Some(presentation) = self.repository.fetch_bible_presentation(summary.id).await?
-            else {
-                continue; // deleted meanwhile
-            };
-            let slides_before = presentation.slides.len();
-            let repacked = repack_bible_slides(&presentation.slides, limit);
-            let slides_after = repacked.slides.len();
-            if repacked.changed {
-                let stored = self
-                    .replace_bible_presentation_slides(presentation.id, repacked.slides)
-                    .await;
-                if let Err(err) = stored {
-                    if is_not_found(&err) {
-                        info!(
-                            target: "presenter::bible::prepared",
-                            presentation_id = %presentation.id,
-                            "bible presentation deleted during the re-pack, skipped"
-                        );
-                        continue;
+            let stored = self
+                .change_bible_slides(summary.id, |slides| {
+                    let before = slides.len();
+                    let repacked = repack_bible_slides(slides, limit);
+                    if repacked.changed {
+                        *slides = repacked.slides;
                     }
-                    return Err(err);
+                    Ok((before, repacked.changed))
+                })
+                .await;
+            let (presentation, (slides_before, changed)) = match stored {
+                Ok(stored) => stored,
+                Err(err) if is_not_found(&err) => {
+                    info!(
+                        target: "presenter::bible::prepared",
+                        presentation_id = %summary.id,
+                        "bible presentation deleted during the re-pack, skipped"
+                    );
+                    continue;
                 }
-            }
+                Err(err) => return Err(err),
+            };
+            let slides_after = presentation.slides.len();
             info!(
                 target: "presenter::bible::prepared",
                 presentation_id = %presentation.id,
@@ -51,7 +49,7 @@ impl AppState {
                 character_limit = limit,
                 slides_before,
                 slides_after,
-                changed = repacked.changed,
+                changed,
                 "bible presentation re-packed"
             );
             presentations.push(RepackedPresentation {
@@ -59,7 +57,7 @@ impl AppState {
                 name: presentation.name,
                 slides_before,
                 slides_after,
-                changed: repacked.changed,
+                changed,
             });
         }
         Ok(Repacked {

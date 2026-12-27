@@ -29,7 +29,8 @@ shipped server):
   4. Files compiled only under test: a parent's `#[cfg(test)] mod <name>;`
      declaration (e.g. `state/stream_fonts/test_fonts.rs`,
      `repository/sync_test_support.rs`, every `*_tests.rs`), plus every file
-     below such a module's directory. Resolved from the module tree, so a
+     below such a module's directory; also one that names its file with
+     `#[path = "x_tests.rs"]`. Resolved from the module tree, so a
      changed test file is recognised even when its (unchanged) parent is not in
      QC_TARGETS.
   5. Feature-gated test helpers: `#![cfg(feature = "mock-integrations")]` /
@@ -84,6 +85,7 @@ _ITEM_KW = re.compile(
     r"(mod|fn|use|impl|struct|enum|trait|union|const|static|type|let|macro_rules|extern)\b"
 )
 _MOD_DECL = re.compile(r"\bmod\s+([A-Za-z_][A-Za-z0-9_]*)\s*([;{])")
+_PATH_ATTR = re.compile(r'#\s*\[\s*path\s*=\s*"([^"]+)"\s*\]')
 _ALLOW = re.compile(r"//\s*allow-panic:\s*\S")
 _PATTERNS = (
     ("unwrap()", re.compile(r"\.\s*unwrap\s*\(\s*\)")),
@@ -319,7 +321,8 @@ def scan_source(src, rel="<src>"):
             if kind == "mod":
                 decl = _MOD_DECL.match(masked, kw.start(1))
                 if decl and decl.group(2) == ";":
-                    declared.add(decl.group(1))
+                    named = _PATH_ATTR.search(src, attr_start, item_start)
+                    declared.add(named.group(1) if named else decl.group(1))
                 elif decl and depth == 0 and is_test_cfg:
                     cut = attr_start  # top-level inline test module: rest of file
                     break
@@ -407,7 +410,12 @@ def scan_tree(root, targets=()):
             mark(rel)
         base = _module_dir(rel)
         for mod in scan.declared_test_mods:
-            for cand in (f"{base}/{mod}.rs", f"{base}/{mod}/mod.rs"):
+            if mod.endswith(".rs"):  # `#[path]`: beside the declaring file
+                own = os.path.normpath(os.path.join(os.path.dirname(rel), mod))
+                candidates = (own.replace(os.sep, "/"),)
+            else:
+                candidates = (f"{base}/{mod}.rs", f"{base}/{mod}/mod.rs")
+            for cand in candidates:
                 if cand in known:
                     mark(cand)
 

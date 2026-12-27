@@ -178,26 +178,6 @@ mod presentation_tests {
         assert_eq!(fetched_slide.main_reference, "John 3:16-17");
         assert_eq!(fetched_slide.secondary_reference, "Ján 3:16-17");
     }
-
-    #[tokio::test]
-    async fn append_bible_slides_preserves_order() {
-        let repo = fresh_repo().await;
-        let p = repo.create_bible_presentation("Test").await.unwrap();
-        let slide_a = sample_slide("First", "Gen 1:1");
-        let slide_b = sample_slide("Second", "Gen 1:2");
-        repo.append_bible_presentation_slides(p.id, &[slide_a])
-            .await
-            .unwrap();
-        let result = repo
-            .append_bible_presentation_slides(p.id, &[slide_b])
-            .await
-            .unwrap();
-        assert_eq!(result.slides.len(), 2);
-        assert_eq!(result.slides[0].order, 0);
-        assert_eq!(result.slides[1].order, 1);
-        assert_eq!(result.slides[0].main_reference, "Gen 1:1");
-        assert_eq!(result.slides[1].main_reference, "Gen 1:2");
-    }
 }
 
 #[cfg(test)]

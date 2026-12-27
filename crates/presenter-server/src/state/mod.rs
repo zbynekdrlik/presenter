@@ -39,6 +39,7 @@ mod bible_manager;
 mod bible_repack;
 pub(crate) mod bible_show_log;
 pub(crate) mod bible_shown;
+mod bible_slides;
 pub(crate) mod bible_source;
 pub(crate) mod bible_suggestions;
 mod broadcasting;

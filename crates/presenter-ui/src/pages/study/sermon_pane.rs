@@ -1,14 +1,17 @@
 //! The sermon beside the text on a wide screen (spec §7.6): the preacher reads
 //! on the left and builds on the right. The route stays the reader's or the
 //! search's and `pane` names the sermon, so everything about the text works as
-//! it does alone, and a move in the text leaves the editor where it is.
+//! it does alone, and a move in the text leaves the editor where it is. While
+//! the sermon is written it has the whole window (#1150): its text and the
+//! slides beside it.
 
 use leptos::prelude::*;
 use presenter_core::BiblePresentationId;
 
 use super::add_to_sermon::set_active;
 use super::scroll::{saved_verse, settle, ScrollPlan};
-use super::sermon_editor::{is_gone, SermonEditor};
+use super::sermon_editor::SermonEditor;
+use super::sermon_state::{editor_for, is_gone};
 use super::{nav, start_route, Study};
 use crate::state::phone_shell::watch_media;
 use crate::state::session;
@@ -79,8 +82,13 @@ pub(super) fn SermonPane(s: Study) -> impl IntoView {
     move || {
         open.get().map(|id| {
             close_when_gone(s, id);
+            let e = editor_for(s, id);
             view! {
-                <aside class="study-sermon-pane" data-role="study-sermon-pane">
+                <aside
+                    class="study-sermon-pane"
+                    data-role="study-sermon-pane"
+                    data-writing=move || e.editing.get().then_some("true")
+                >
                     <SermonEditor s=s id=id />
                 </aside>
             }

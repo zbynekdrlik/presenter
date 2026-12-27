@@ -14,9 +14,19 @@ pub async fn get_text(path: &str) -> Result<String, ApiError> {
     response.text().await.map_err(ApiError::Network)
 }
 
+/// Half of the browsers' limit: the save before this one may be on its way.
+const KEEPALIVE_BYTES: usize = 32 * 1024;
+
+fn fits_keepalive(json: &str) -> bool {
+    json.len() <= KEEPALIVE_BYTES
+}
+
 /// A request that outlives the page (`call::send`, #871). Chrome cancels a plain
 /// fetch when the page unloads, so a save made as the page is closed never
 /// reached the server; one with `keepalive` finishes. (Safari before 13 ignores it.)
+///
+/// A long text goes as a plain fetch: a browser refuses `keepalive` over 64 KiB
+/// (all such requests on their way together), and refused is worse than late.
 ///
 /// With no answer after `timeout_ms` it is aborted, so its result comes always.
 /// An `AbortController` and a timer, not `AbortSignal.timeout()`: Safari before 16
@@ -39,7 +49,9 @@ fn start_keepalive(
         init.set_body(&JsValue::from_str(json));
     }
     init.set_signal(Some(&abort.signal()));
-    let _ = js_sys::Reflect::set(&init, &"keepalive".into(), &JsValue::TRUE);
+    if json.is_none_or(fits_keepalive) {
+        let _ = js_sys::Reflect::set(&init, &"keepalive".into(), &JsValue::TRUE);
+    }
     let request = web_sys::Request::new_with_str_and_init(address, &init).map_err(js_error)?;
     let window = web_sys::window().ok_or_else(|| js_error(JsValue::from_str("no window")))?;
     let fetch = window.fetch_with_request(&request);
@@ -191,6 +203,13 @@ impl std::fmt::Display for ApiError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Two on their way together are still under the browsers' 64 KiB.
+    #[test]
+    fn only_a_short_text_is_sent_past_the_end_of_the_page() {
+        assert!(fits_keepalive(&"a".repeat(32 * 1024)));
+        assert!(!fits_keepalive(&"á".repeat(20 * 1024)));
+    }
 
     #[test]
     fn a_refusal_shows_the_servers_reason_and_anything_else_the_action() {

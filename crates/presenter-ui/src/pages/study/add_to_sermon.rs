@@ -8,15 +8,16 @@
 
 use leptos::prelude::*;
 use presenter_api::bible::sermons::{
-    AddItem, AddSermon, ListSermons, NewItem, NewSermon, ReadSermon, Sermon, SermonPassage,
+    AddPassage, AddSermon, ListSermons, NewPassage, NewSermon, ReadSermon, Sermon, SermonPassage,
 };
 use presenter_core::BiblePresentationId;
-use uuid::Uuid;
 
+use super::sermon_state::editor_for;
 use super::sheet::Sheet;
-use super::{nav, sermon_error, snapshot_translation, Study, Undo};
+use super::{nav, sermon_error, snapshot_translation, Study};
 use crate::api::call::call;
 use crate::api::ApiError;
+use crate::state::sermon_edit::TextChange;
 use crate::state::sermon_list::{add_choices, short_date};
 use crate::state::session;
 use crate::state::study::{verse_reference, StudySheet, KEY_ACTIVE_SERMON};
@@ -81,33 +82,24 @@ fn passage_label(s: Study, passage: &SermonPassage) -> String {
     )
 }
 
-/// The sermon's answer and the new item's id. `position` is kept inside the
-/// list: another device may have shortened it.
-pub(super) async fn add_with_retry(
+/// The sermon with the passage at its end, and the text it had before.
+async fn add_with_retry(
     id: BiblePresentationId,
-    position: Option<usize>,
     passage: &SermonPassage,
-) -> Result<(Sermon, Option<Uuid>), ApiError> {
-    let asked = |held: &Sermon| NewItem {
+) -> Result<(String, Sermon), ApiError> {
+    let asked = |held: &Sermon| NewPassage {
         expected_revision: held.revision,
-        position: position.map(|wanted| wanted.min(held.items.len())),
         passage: passage.clone(),
     };
     let before = call(ReadSermon, id, ()).await?;
-    let (before, answer) = match call(AddItem, id, asked(&before)).await {
+    match call(AddPassage, id, asked(&before)).await {
         Err(err) if err.is_conflict() => {
             let fresh = call(ReadSermon, id, ()).await?;
-            let answer = call(AddItem, id, asked(&fresh)).await?;
-            (fresh, answer)
+            let answer = call(AddPassage, id, asked(&fresh)).await?;
+            Ok((fresh.text, answer))
         }
-        other => (before, other?),
-    };
-    let added = answer
-        .items
-        .iter()
-        .find(|item| !before.items.iter().any(|held| held.id == item.id))
-        .map(|item| item.id);
-    Ok((answer, added))
+        answer => Ok((before.text, answer?)),
+    }
 }
 
 /// False while this passage is on its way: a double tap adds it once.
@@ -120,13 +112,14 @@ pub(super) fn begin_add(s: Study, passage: &SermonPassage) -> bool {
 }
 
 async fn add_now(s: Study, id: BiblePresentationId, passage: SermonPassage) {
-    match add_with_retry(id, None, &passage).await {
-        Ok((sermon, item)) => {
+    match add_with_retry(id, &passage).await {
+        Ok((before, sermon)) => {
             let message = format!("Pridané do kázne „{}“", sermon.title);
-            match item {
-                Some(item) => s.tell_undo(message, Undo::Added { sermon: id, item }),
-                None => s.tell(message),
-            }
+            let after = sermon.text.clone();
+            // The sermon may be open beside the text, or with words not yet stored.
+            let e = editor_for(s, id);
+            e.apply(sermon);
+            e.offer_undo(message, TextChange { before, after });
             let sheet = s.route.with_untracked(|route| route.sheet);
             if sheet == Some(StudySheet::AddToSermon) {
                 match s.add_return.try_update_value(Option::take).flatten() {

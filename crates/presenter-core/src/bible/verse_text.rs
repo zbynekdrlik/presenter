@@ -16,23 +16,23 @@
 //! (`v 12. mesiaci`), else the earliest. The words are the same either way;
 //! only where one verse ends can move.
 
-use presenter_core::slide::BibleSlideMetadata;
+use crate::slide::BibleSlideMetadata;
 
 /// The separator between two verses on one slide (#1039).
-pub(crate) const VERSE_SEPARATOR: &str = " ";
+pub const VERSE_SEPARATOR: &str = " ";
 
 /// One verse of a slide text: `16. text` → (16, "", "text"), `16a. text` →
 /// (16, "a", "text") for a part of a split verse (#1026).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct VerseSegment {
-    pub(crate) number: u32,
-    pub(crate) letter: String,
-    pub(crate) text: String,
+pub struct VerseSegment {
+    pub number: u32,
+    pub letter: String,
+    pub text: String,
 }
 
 /// The verse numbers a caller knows a slide text holds, in order.
 #[derive(Debug, Clone, Copy)]
-pub(crate) enum KnownVerses<'a> {
+pub enum KnownVerses<'a> {
     /// Nothing known: after verse N comes N + 1.
     Unknown,
     /// Exactly these, in this order: a slide's main text and its metadata
@@ -58,7 +58,8 @@ impl<'a> KnownVerses<'a> {
 
 /// The verses of `text`, or `None` when it does not start with a verse
 /// marker (or, in the line format, a line does not).
-pub(crate) fn read_verse_text(text: &str, known: KnownVerses) -> Option<Vec<VerseSegment>> {
+#[must_use]
+pub fn read_verse_text(text: &str, known: KnownVerses) -> Option<Vec<VerseSegment>> {
     if text.contains('\n') {
         // Stored before #1039: one verse per line (a blank line, the empty
         // translation of a split verse's part, carries none).
@@ -141,7 +142,8 @@ fn marker_position(text: &str, marker: &str) -> Option<usize> {
 
 /// The verse numbers a slide's metadata names, in order (`14-16` → 14, 15,
 /// 16): the `expected` list of `read_verse_text`.
-pub(crate) fn metadata_verse_numbers(metadata: &BibleSlideMetadata) -> Vec<u32> {
+#[must_use]
+pub fn metadata_verse_numbers(metadata: &BibleSlideMetadata) -> Vec<u32> {
     metadata
         .verses
         .iter()

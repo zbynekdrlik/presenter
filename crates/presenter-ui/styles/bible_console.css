@@ -551,6 +551,27 @@ body.operator.operator--bible[data-shell="phone"] .bible__tab-panel {
   text-align: left;
 }
 
+/* An empty slide between two topics (#1150): a gap, not one more place. */
+.console-prepared .console-row--gap {
+  justify-content: center;
+  border: 1px dashed rgba(148, 163, 184, 0.35);
+  background: transparent;
+}
+
+.console-prepared .console-row--gap[aria-pressed="true"] {
+  border-style: solid;
+  background: #1e3a8a;
+}
+
+.console-row--gap .console-row__detail {
+  display: none;
+}
+
+.console-row--gap .console-row__label {
+  color: #94a3b8;
+  font-size: 13px;
+}
+
 .console-prepared__heading,
 .console-shown__heading {
   margin: 0;

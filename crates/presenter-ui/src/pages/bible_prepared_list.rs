@@ -10,8 +10,7 @@
 
 use leptos::prelude::*;
 use presenter_api::bible::prepared::{
-    DeletePrepared, ListAsk, ListPrepared, Order, OrderPrepared, PreparedRow, ReadPrepared,
-    RestorePrepared,
+    DeletePrepared, ListAsk, ListPrepared, Order, OrderPrepared, PreparedRow, RestorePrepared,
 };
 use presenter_core::BiblePresentationId;
 use wasm_bindgen::JsCast;
@@ -21,8 +20,8 @@ use crate::api::call::call;
 use crate::components::nameplates::order::{
     drop_marker, drop_slot, reorder_one_step, reorder_to_slot,
 };
-use crate::pages::bible_prepared_sermon::sermon_badge;
 use crate::state::bible::{BibleState, PresentationDrag};
+use crate::state::sermon_list::sermon_badge;
 use crate::state::AppContext;
 
 /// `MouseEvent.button` of the primary button (left mouse, a finger, a pen).
@@ -31,6 +30,8 @@ const PRIMARY_BUTTON: i16 = 0;
 /// Re-read both lists: the active one in its order and the archive. An
 /// answer applies only while it is the newest request and no reorder is on
 /// its way (an older answer must not undo an order the page just showed).
+/// An open presentation that is in neither any more closes; the slides of one
+/// that is follow the lists.
 pub(crate) async fn reload_presentation_lists(bs: BibleState) {
     let gen = bs.presentation_list_gen.get_untracked() + 1;
     bs.presentation_list_gen.set(gen);
@@ -43,12 +44,22 @@ pub(crate) async fn reload_presentation_lists(bs: BibleState) {
     {
         return;
     }
+    if let (Ok(active), Ok(archived), Some(open)) = (
+        &active,
+        &archived,
+        bs.active_presentation_id.get_untracked(),
+    ) {
+        if !active.iter().chain(archived).any(|row| row.id == open) {
+            bs.active_presentation_id.set(None);
+        }
+    }
     if let Ok(list) = active {
         bs.presentations.set(list);
     }
     if let Ok(list) = archived {
         bs.archived_presentations.set(list);
     }
+    bs.presentation_lists_read.update(|read| *read += 1);
 }
 
 fn toast(ctx: &AppContext, variant: &str, message: String) {
@@ -224,7 +235,7 @@ pub(crate) fn PresentationList() -> impl IntoView {
 /// Only while this presentation is still the open one on the Pripravené tab
 /// of a phone: a tap on Naživo during the load hides the column (`display:
 /// none`, a zero rect) and must not move the console.
-fn show_slides_on_phone(bs: BibleState, phone: RwSignal<bool>, id: BiblePresentationId) {
+pub(super) fn show_slides_on_phone(bs: BibleState, phone: RwSignal<bool>, id: BiblePresentationId) {
     request_animation_frame(move || {
         let still_here = phone.try_get_untracked() == Some(true)
             && bs.bible_tab.try_get_untracked().as_deref() == Some("prepared")
@@ -243,29 +254,6 @@ fn show_slides_on_phone(bs: BibleState, phone: RwSignal<bool>, id: BiblePresenta
     });
 }
 
-/// Open a presentation: its slides go to the slide column (and, on a phone,
-/// on screen).
-fn open_presentation(bs: BibleState, id: BiblePresentationId, phone: RwSignal<bool>) {
-    let active_id = bs.active_presentation_id;
-    let active_slides = bs.active_presentation_slides;
-    // Cards of the previous presentation must not stay clickable under the
-    // new id: the server would refuse their slide ids.
-    if active_id.get_untracked() != Some(id) {
-        active_slides.set(Vec::new());
-    }
-    active_id.set(Some(id));
-    leptos::task::spawn_local(async move {
-        let answer = call(ReadPrepared, id, ()).await;
-        if active_id.get_untracked() != Some(id) {
-            return;
-        }
-        if let Ok(detail) = answer {
-            active_slides.set(detail.slides);
-            show_slides_on_phone(bs, phone, id);
-        }
-    });
-}
-
 #[component]
 fn PresentationCard(presentation: PreparedRow) -> impl IntoView {
     let bs = use_ctx!(BibleState);
@@ -274,7 +262,7 @@ fn PresentationCard(presentation: PreparedRow) -> impl IntoView {
     let id = presentation.id;
     let name = presentation.name.clone();
     let count = presentation.slide_count;
-    let badge = sermon_badge(&presentation);
+    let badge = presentation.sermon_date.map(sermon_badge);
 
     // The card's place, read from the list as it is NOW (never captured).
     let position = Memo::new(move |_| {
@@ -293,7 +281,13 @@ fn PresentationCard(presentation: PreparedRow) -> impl IntoView {
     };
 
     let phone = ctx.phone_shell;
-    let on_click = move |_| open_presentation(bs, id, phone);
+    let on_click = move |_| {
+        let is_open = bs.active_presentation_id.get_untracked() == Some(id);
+        bs.active_presentation_id.set(Some(id));
+        if is_open {
+            show_slides_on_phone(bs, phone, id);
+        }
+    };
     let on_edit = {
         let name = name.clone();
         move |ev: MouseEvent| {
@@ -443,7 +437,7 @@ fn ArchivedCard(presentation: PreparedRow) -> impl IntoView {
     let ctx = use_ctx!(AppContext);
     let id = presentation.id;
     let name = presentation.name.clone();
-    let badge = sermon_badge(&presentation);
+    let badge = presentation.sermon_date.map(sermon_badge);
 
     let on_restore = {
         let name = name.clone();

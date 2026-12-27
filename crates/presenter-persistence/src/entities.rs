@@ -487,7 +487,7 @@ pub mod bible_slide {
 }
 
 mod sermon;
-pub use sermon::{bible_sermon, bible_sermon_item};
+pub use sermon::bible_sermon;
 
 pub use app_settings::Entity as AppSettingsEntity;
 pub use bible_passage::Entity as BiblePassageEntity;
