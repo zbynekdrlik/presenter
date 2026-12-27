@@ -105,6 +105,8 @@ pub(super) async fn service_worker() -> impl IntoResponse {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::router::asked::{bytes_of, request, respond};
+    use axum::http::Method;
 
     /// The vendored MapLibre stays the npm package's bytes (#1089): a changed
     /// file must change these on purpose.
@@ -154,11 +156,7 @@ mod tests {
 
     #[tokio::test]
     async fn maplibre_and_the_era_style_are_served_for_the_place_sheet() {
-        use axum::body::{to_bytes, Body};
-        use axum::http::Request;
-        use tower::ServiceExt;
         let state = crate::state::AppState::in_memory().await.expect("state");
-        let app = routes().with_state(state);
         for (path, kind, needle) in [
             (
                 "/ui/study/map/maplibre-gl.js",
@@ -176,14 +174,10 @@ mod tests {
                 "presenter-era",
             ),
         ] {
-            let response = app
-                .clone()
-                .oneshot(Request::get(path).body(Body::empty()).expect("request"))
-                .await
-                .expect("response");
+            let response = respond(&state, request(Method::GET, path, None)).await;
             assert_eq!(response.status(), axum::http::StatusCode::OK, "{path}");
             assert_eq!(response.headers()[header::CONTENT_TYPE], kind, "{path}");
-            let body = to_bytes(response.into_body(), 4 << 20).await.expect("body");
+            let body = bytes_of(response).await;
             assert!(String::from_utf8_lossy(&body).contains(needle), "{path}");
         }
     }
@@ -216,23 +210,13 @@ mod tests {
 
     #[tokio::test]
     async fn the_study_icons_are_served_as_its_own_pngs() {
-        use tower::ServiceExt;
         let state = crate::state::AppState::in_memory().await.expect("state");
-        let app = routes().with_state(state);
         for (path, size) in [
             ("/ui/study/icon-192.png", 192),
             ("/ui/study/icon-512.png", 512),
             ("/ui/study/apple-touch-icon.png", 180),
         ] {
-            let response = app
-                .clone()
-                .oneshot(
-                    axum::http::Request::get(path)
-                        .body(axum::body::Body::empty())
-                        .expect("request"),
-                )
-                .await
-                .expect("response");
+            let response = respond(&state, request(Method::GET, path, None)).await;
             assert_eq!(response.status(), 200, "{path}");
             assert_eq!(
                 response
@@ -242,9 +226,7 @@ mod tests {
                 Some(b"image/png".as_slice()),
                 "{path}"
             );
-            let body = axum::body::to_bytes(response.into_body(), usize::MAX)
-                .await
-                .expect("body");
+            let body = bytes_of(response).await;
             assert_eq!(&body[..8], b"\x89PNG\r\n\x1a\n", "{path}");
             // IHDR width, big-endian, at bytes 16..20.
             let width = u32::from_be_bytes([body[16], body[17], body[18], body[19]]);

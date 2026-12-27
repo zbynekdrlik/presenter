@@ -5,7 +5,7 @@
 use std::cell::Cell;
 
 use leptos::prelude::*;
-use presenter_core::Presentation;
+use presenter_core::{Presentation, PresentationId};
 use wasm_bindgen::prelude::Closure;
 use wasm_bindgen::JsCast;
 
@@ -34,8 +34,12 @@ pub fn show_slides(phone: RwSignal<bool>) {
 
 /// `song` was picked. Another song brings its slides on the screen when they
 /// arrive (`setup_scroll_on_song_shown`); the one that is open is there now.
-pub fn song_picked(phone: RwSignal<bool>, open: RwSignal<Option<Presentation>>, song: &str) {
-    if open.with_untracked(|open| open.as_ref().is_some_and(|p| p.id.to_string() == song)) {
+pub fn song_picked(
+    phone: RwSignal<bool>,
+    open: RwSignal<Option<Presentation>>,
+    song: PresentationId,
+) {
+    if open.with_untracked(|open| open.as_ref().is_some_and(|p| p.id == song)) {
         show_slides(phone);
     }
 }

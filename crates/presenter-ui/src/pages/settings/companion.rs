@@ -2,7 +2,9 @@
 
 use leptos::prelude::*;
 
-use crate::api::settings::{self, FeatureFlagsDraft};
+use presenter_api::devices::buttons::{Buttons, ReadButtons, SetButtons};
+
+use crate::api::call::call;
 
 #[component]
 pub fn CompanionCard() -> impl IntoView {
@@ -13,7 +15,7 @@ pub fn CompanionCard() -> impl IntoView {
     let busy = RwSignal::new(false);
 
     leptos::task::spawn_local(async move {
-        if let Ok(flags) = settings::get_features().await {
+        if let Ok(flags) = call(ReadButtons, (), ()).await {
             enabled.set(flags.companion_enabled);
             port.set(flags.companion_port.to_string());
         }
@@ -35,11 +37,11 @@ pub fn CompanionCard() -> impl IntoView {
         status_state.set("info".to_string());
         status_msg.set("Ukladám…".to_string());
         leptos::task::spawn_local(async move {
-            let draft = FeatureFlagsDraft {
+            let ask = Buttons {
                 companion_enabled: want_enabled,
-                companion_port: port_val,
+                companion_port: Some(port_val),
             };
-            match settings::update_features(&draft).await {
+            match call(SetButtons, (), ask).await {
                 Ok(flags) => {
                     enabled.set(flags.companion_enabled);
                     port.set(flags.companion_port.to_string());

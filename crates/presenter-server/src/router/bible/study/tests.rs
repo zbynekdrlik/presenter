@@ -1,17 +1,14 @@
 //! #851 D4: the study API over HTTP (spec §11): status codes and the JSON
 //! shape. What the reads answer is pinned in `state/bible_source/study/tests.rs`.
 
-use crate::router::build_router;
+use crate::router::asked::raw;
 use crate::state::AppState;
-use axum::body::Body;
-use axum::http::{Request, StatusCode};
-use axum::Router;
+use axum::http::{Method, StatusCode};
 use presenter_core::bible::{
     BibleIngestionBatch, CrossReference, LexiconEntry, MarkupSegment, StudySource, VerseMarkup,
 };
 use presenter_core::{BiblePassage, BibleReference, BibleTranslation};
 use serde_json::Value;
-use tower::ServiceExt;
 
 fn source(code: &str) -> StudySource {
     StudySource {
@@ -24,7 +21,7 @@ fn source(code: &str) -> StudySource {
 
 /// KJV: Genesis 1:1 "love God" and Matthew 1:1 "love men", both tagged G26;
 /// Matthew 1:2 "in the beginning was love" with G27.
-async fn app() -> Router {
+async fn state() -> AppState {
     let state = AppState::in_memory().await.expect("state");
     let translation = BibleTranslation::new("eng-kjv", "KJV", "en");
     let verse = |book: &str, code: &str, number: u16, verse: u16, text: &str| {
@@ -89,30 +86,18 @@ async fn app() -> Router {
         .replace_bible_cross_references(&source("openbible-xref"), &[row])
         .await
         .expect("references");
-    build_router(state)
+    state
 }
 
-async fn get(app: &Router, uri: &str) -> (StatusCode, Value) {
-    let request = Request::builder()
-        .uri(uri)
-        .body(Body::empty())
-        .expect("request");
-    let response = app.clone().oneshot(request).await.expect("response");
-    let status = response.status();
-    let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
-        .await
-        .expect("body");
-    (
-        status,
-        serde_json::from_slice(&bytes).unwrap_or(Value::Null),
-    )
+async fn get(state: &AppState, uri: &str) -> (StatusCode, Value) {
+    raw(state, Method::GET, uri, None).await
 }
 
 #[tokio::test]
 async fn chapter_answers_camel_case_and_404_for_the_unknown() {
-    let app = app().await;
+    let state = state().await;
     let uri = "/bible/study/chapter?translation=eng-kjv&book_code=MAT&chapter=1";
-    let (status, body) = get(&app, uri).await;
+    let (status, body) = get(&state, uri).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["translation"], "eng-kjv");
     assert_eq!(body["bookCode"], "MAT");
@@ -130,14 +115,14 @@ async fn chapter_answers_camel_case_and_404_for_the_unknown() {
         "/bible/study/chapter?translation=xxx&book_code=MAT&chapter=1",
         "/bible/study/chapter?translation=eng-kjv&book_code=XXX&chapter=1",
     ] {
-        assert_eq!(get(&app, uri).await.0, StatusCode::NOT_FOUND, "{uri}");
+        assert_eq!(get(&state, uri).await.0, StatusCode::NOT_FOUND, "{uri}");
     }
 }
 
 #[tokio::test]
 async fn lexicon_counts_the_verses_and_refuses_a_bad_id() {
-    let app = app().await;
-    let (status, body) = get(&app, "/bible/study/lexicon/g026").await;
+    let state = state().await;
+    let (status, body) = get(&state, "/bible/study/lexicon/g026").await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["strongs"], "G26");
     assert_eq!(body["lemma"], "ἀγάπη");
@@ -145,16 +130,16 @@ async fn lexicon_counts_the_verses_and_refuses_a_bad_id() {
     assert_eq!(body["related"][0], "G25");
     assert_eq!(body["occurrenceCount"], 2);
 
-    let (status, _) = get(&app, "/bible/study/lexicon/G26a").await;
+    let (status, _) = get(&state, "/bible/study/lexicon/G26a").await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
-    let (status, _) = get(&app, "/bible/study/lexicon/G27").await;
+    let (status, _) = get(&state, "/bible/study/lexicon/G27").await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
 
 #[tokio::test]
 async fn strongs_pages_a_scope_and_counts_every_book() {
-    let app = app().await;
-    let (status, body) = get(&app, "/bible/study/strongs/G26?scope=nt&limit=1").await;
+    let state = state().await;
+    let (status, body) = get(&state, "/bible/study/strongs/G26?scope=nt&limit=1").await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["strongs"], "G26");
     assert_eq!(body["total"], 1);
@@ -166,21 +151,21 @@ async fn strongs_pages_a_scope_and_counts_every_book() {
     assert_eq!(body["items"][0]["text"], "love men");
     assert_eq!(body["items"][0]["markup"][0]["s"][0], "G26");
 
-    let (_, all) = get(&app, "/bible/study/strongs/G26?offset=1").await;
+    let (_, all) = get(&state, "/bible/study/strongs/G26?offset=1").await;
     assert_eq!(all["total"], 2);
     assert_eq!(all["items"].as_array().map(Vec::len), Some(1));
 
-    let (status, _) = get(&app, "/bible/study/strongs/G26?scope=nowhere").await;
+    let (status, _) = get(&state, "/bible/study/strongs/G26?scope=nowhere").await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
-    let (status, _) = get(&app, "/bible/study/strongs/26").await;
+    let (status, _) = get(&state, "/bible/study/strongs/26").await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
 }
 
 #[tokio::test]
 async fn crossrefs_answer_the_list_and_404_for_the_unknown() {
-    let app = app().await;
+    let state = state().await;
     let uri = "/bible/study/crossrefs?book_code=GEN&chapter=1&verse=1&translation=eng-kjv";
-    let (status, body) = get(&app, uri).await;
+    let (status, body) = get(&state, uri).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["total"], 1);
     let item = &body["items"][0];
@@ -193,14 +178,14 @@ async fn crossrefs_answer_the_list_and_404_for_the_unknown() {
     assert!(item.get("fallbackTranslation").is_none());
 
     let uri = "/bible/study/crossrefs?book_code=XXX&chapter=1&verse=1&translation=eng-kjv";
-    assert_eq!(get(&app, uri).await.0, StatusCode::NOT_FOUND);
+    assert_eq!(get(&state, uri).await.0, StatusCode::NOT_FOUND);
 }
 
 #[tokio::test]
 async fn search_takes_a_scope_and_a_quoted_phrase() {
-    let app = app().await;
+    let state = state().await;
     let (status, ot) = get(
-        &app,
+        &state,
         "/bible/search?translation=eng-kjv&query=love&scope=ot",
     )
     .await;
@@ -209,45 +194,45 @@ async fn search_takes_a_scope_and_a_quoted_phrase() {
     assert_eq!(ot[0]["reference"]["book"], "Genesis");
 
     let (_, book) = get(
-        &app,
+        &state,
         "/bible/search?translation=eng-kjv&query=love&scope=MAT",
     )
     .await;
     assert_eq!(book.as_array().map(Vec::len), Some(2));
 
-    let (_, all) = get(&app, "/bible/search?translation=eng-kjv&query=love").await;
+    let (_, all) = get(&state, "/bible/search?translation=eng-kjv&query=love").await;
     assert_eq!(all.as_array().map(Vec::len), Some(3));
 
     let (_, phrase) = get(
-        &app,
+        &state,
         "/bible/search?translation=eng-kjv&query=%22beginning%20was%20love%22",
     )
     .await;
     assert_eq!(phrase.as_array().map(Vec::len), Some(1));
     let (_, title) = get(
-        &app,
+        &state,
         "/bible/search?translation=eng-kjv&query=%22matthew%22",
     )
     .await;
     assert_eq!(title.as_array().map(Vec::len), Some(0));
-    let (_, empty) = get(&app, "/bible/search?translation=eng-kjv&query=%22%22").await;
+    let (_, empty) = get(&state, "/bible/search?translation=eng-kjv&query=%22%22").await;
     assert_eq!(empty.as_array().map(Vec::len), Some(0));
-    let (_, marks) = get(&app, "/bible/search?translation=eng-kjv&query=%22-%22").await;
+    let (_, marks) = get(&state, "/bible/search?translation=eng-kjv&query=%22-%22").await;
     assert_eq!(marks.as_array().map(Vec::len), Some(0));
     let (_, broken) = get(
-        &app,
+        &state,
         "/bible/search?translation=eng-kjv&query=%22love%20beginning%22",
     )
     .await;
     assert_eq!(broken.as_array().map(Vec::len), Some(0));
 
-    let (status, _) = get(&app, "/bible/search?query=love&scope=nowhere").await;
+    let (status, _) = get(&state, "/bible/search?query=love&scope=nowhere").await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
 }
 
 /// #983: `count` verses that all hold "light", seeded so that relevance runs
 /// against the Bible's order: the longest (weakest) match is Genesis.
-async fn light_app(count: u16) -> Router {
+async fn lights(count: u16) -> AppState {
     let state = AppState::in_memory().await.expect("state");
     let translation = BibleTranslation::new("eng-kjv", "KJV", "en");
     let verse = |book: &str, code: &str, number: u16, verse: u16, text: &str| {
@@ -272,7 +257,7 @@ async fn light_app(count: u16) -> Router {
         .replace_bible_translation_passages(&batch)
         .await
         .expect("seed");
-    build_router(state)
+    state
 }
 
 fn places(hits: &Value) -> Vec<(String, u64)> {
@@ -295,9 +280,9 @@ fn places(hits: &Value) -> Vec<(String, u64)> {
 
 #[tokio::test]
 async fn study_search_lists_hits_in_bible_order() {
-    let app = light_app(5).await;
+    let state = lights(5).await;
     let (status, hits) = get(
-        &app,
+        &state,
         "/bible/search?translation=eng-kjv&query=light&order=bible&limit=1000",
     )
     .await;
@@ -315,7 +300,7 @@ async fn study_search_lists_hits_in_bible_order() {
     );
 
     // The console's word search keeps relevance: Genesis's long verse is last.
-    let (_, ranked) = get(&app, "/bible/search?translation=eng-kjv&query=light").await;
+    let (_, ranked) = get(&state, "/bible/search?translation=eng-kjv&query=light").await;
     assert_eq!(
         places(&ranked).last(),
         Some(&("GEN".to_string(), 1)),
@@ -323,7 +308,7 @@ async fn study_search_lists_hits_in_bible_order() {
     );
 
     let (status, _) = get(
-        &app,
+        &state,
         "/bible/search?translation=eng-kjv&query=light&order=random",
     )
     .await;
@@ -332,15 +317,15 @@ async fn study_search_lists_hits_in_bible_order() {
 
 #[tokio::test]
 async fn bible_order_answers_up_to_1000_hits_and_relevance_100() {
-    let app = light_app(1005).await;
+    let state = lights(1005).await;
     let (_, all) = get(
-        &app,
+        &state,
         "/bible/search?translation=eng-kjv&query=light&order=bible&limit=5000",
     )
     .await;
     assert_eq!(all.as_array().map(Vec::len), Some(1000));
     let (_, ranked) = get(
-        &app,
+        &state,
         "/bible/search?translation=eng-kjv&query=light&limit=5000",
     )
     .await;
@@ -368,9 +353,8 @@ async fn chapter_verses_carry_the_places_they_name() {
         .replace_bible_translation_passages(&batch)
         .await
         .expect("seed");
-    let app = build_router(state);
     let uri = "/bible/study/chapter?translation=slk-test&book_code=2SA&chapter=8";
-    let (status, body) = get(&app, uri).await;
+    let (status, body) = get(&state, uri).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["verses"][0]["places"][0]["id"], "a0a52ec");
     assert_eq!(body["verses"][0]["places"][0]["word"], "Meteg-Ammu");

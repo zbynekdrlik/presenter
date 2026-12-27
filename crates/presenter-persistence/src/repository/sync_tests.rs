@@ -255,7 +255,7 @@ async fn apply_sync_presentation_remaps_stage_layout_markers_by_position() {
         1,
         "the marker survives the sync apply (not silently wiped)"
     );
-    let new_slide_id_at_position_1 = peer_slides[1].id.to_string();
+    let new_slide_id_at_position_1 = peer_slides[1].id;
     assert_eq!(
         markers.get(&new_slide_id_at_position_1),
         Some(&"fulltext".to_string()),
@@ -314,8 +314,8 @@ async fn apply_sync_presentation_remaps_stage_layout_markers_by_content_on_a_pur
 
     let markers = repo.list_slide_stage_layouts(local.id).await.unwrap();
     assert_eq!(markers.len(), 1, "the marker survives a pure reorder");
-    let verse2_new_id = peer_slides[0].id.to_string();
-    let verse1_new_id = peer_slides[1].id.to_string();
+    let verse2_new_id = peer_slides[0].id;
+    let verse1_new_id = peer_slides[1].id;
     assert_eq!(
         markers.get(&verse2_new_id),
         Some(&"fulltext".to_string()),
@@ -405,7 +405,7 @@ async fn apply_sync_presentation_remaps_an_oversize_marker_by_content_across_a_r
 
     let markers = repo.list_slide_stage_layouts(local.id).await.unwrap();
     assert_eq!(markers.len(), 1, "the marker must survive the reorder");
-    let oversize_new_id = peer_slides[2].id.to_string();
+    let oversize_new_id = peer_slides[2].id;
     assert_eq!(
         markers.get(&oversize_new_id),
         Some(&"fulltext".to_string()),
@@ -462,7 +462,7 @@ async fn apply_sync_presentation_remaps_markers_without_a_position_fallback_coll
         .expect("sync apply must not fail with a primary-key violation");
 
     let markers = repo.list_slide_stage_layouts(local.id).await.unwrap();
-    let verse_new_id = peer_slides[1].id.to_string();
+    let verse_new_id = peer_slides[1].id;
     assert_eq!(
         markers.get(&verse_new_id),
         Some(&"verse-layout".to_string()),

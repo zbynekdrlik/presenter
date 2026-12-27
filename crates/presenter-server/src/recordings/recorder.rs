@@ -3,7 +3,6 @@
 
 use std::collections::BTreeMap;
 use std::net::SocketAddr;
-use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use futures_util::stream::{SplitSink, SplitStream};
@@ -20,6 +19,7 @@ use super::church::{self, Church};
 use super::fake_resolume;
 use super::render::{a_clock, values_of, Names, Step, Values};
 use super::service::{free_port, Service};
+use super::text;
 
 type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
@@ -51,16 +51,12 @@ const EVENTS: [&str; 6] = [
     "ndi_source_deactivated",
 ];
 
-/// Set to write the recordings anew instead of comparing with them.
-const RECORD: &str = "PRESENTER_RECORD";
 /// Recording: nothing more came for this long, so the command is done.
 const QUIET: Duration = Duration::from_millis(1500);
 /// Comparing: the expected lines came; is there anything more?
 const EXTRA: Duration = Duration::from_millis(60);
 /// How long a slow machine may take for one command.
 const SLOWEST: Duration = Duration::from_secs(10);
-/// How long a slow machine may take for the answer to one request.
-const ANSWER: Duration = Duration::from_secs(30);
 /// What the stream page loads when it is told that its scenes changed.
 const RELOAD: &str = "the stream page loads again";
 /// The part of a step that compares with a screen switched on now.
@@ -104,8 +100,7 @@ impl Recorder {
         church::import_bibles(&database).await;
         let service = Service::start(&database).await;
         let base = format!("http://{}", service.pages);
-        // An answer that never comes must fail with the name of the command.
-        let http = reqwest::Client::builder().timeout(ANSWER).build().unwrap();
+        let http = text::client();
         let mut names = Names::default();
         let church = church::seed(&http, &base, &mut names).await;
         let (heard, seen) = unbounded_channel();
@@ -481,16 +476,7 @@ impl Recorder {
 
     /// Compare with the recording, or write it when asked to.
     pub(super) fn finish(self) {
-        let text = to_text(&self.written);
-        let path = path_of(self.file);
-        if std::env::var_os(RECORD).is_some() {
-            std::fs::write(&path, text).unwrap();
-            return;
-        }
-        let expected = std::fs::read_to_string(&path).unwrap_or_default();
-        if expected != text {
-            panic!("{}", difference(self.file, &expected, &text));
-        }
+        text::finish(self.file, &to_text(&self.written));
     }
 }
 
@@ -539,12 +525,6 @@ fn tv(snapshot: &Value, names: &mut Names) -> (String, Values) {
     (format!("TV {code}"), values)
 }
 
-fn path_of(file: &str) -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("src/recordings")
-        .join(format!("{file}.txt"))
-}
-
 fn to_text(steps: &[Written]) -> String {
     let steps: Vec<String> = steps
         .iter()
@@ -554,10 +534,7 @@ fn to_text(steps: &[Written]) -> String {
 }
 
 fn read_recording(file: &str) -> Option<Vec<Written>> {
-    if std::env::var_os(RECORD).is_some() {
-        return None;
-    }
-    let text = std::fs::read_to_string(path_of(file)).ok()?;
+    let text = text::recorded(file)?;
     let steps = text.split("\n\n").map(|step| {
         let mut lines = step.trim_end().lines().map(ToString::to_string);
         Written {
@@ -566,21 +543,4 @@ fn read_recording(file: &str) -> Option<Vec<Written>> {
         }
     });
     Some(steps.collect())
-}
-
-/// The first command that did something else than recorded.
-fn difference(file: &str, expected: &str, actual: &str) -> String {
-    let steps =
-        |text: &str| -> Vec<String> { text.split("\n\n").map(ToString::to_string).collect() };
-    let (expected, actual) = (steps(expected), steps(actual));
-    let at = (0..expected.len().max(actual.len()))
-        .find(|&at| expected.get(at) != actual.get(at))
-        .unwrap_or_default();
-    let nothing = "(nothing)".to_string();
-    format!(
-        "recordings/{file}.txt: this command does something else now.\n\n--- recorded\n{}\n\n--- now\n{}\n\n\
-         If the change is wanted, record it with {RECORD}=1 and read the diff of the file.",
-        expected.get(at).unwrap_or(&nothing),
-        actual.get(at).unwrap_or(&nothing),
-    )
 }

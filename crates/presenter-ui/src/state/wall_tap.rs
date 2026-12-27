@@ -13,6 +13,7 @@ use presenter_core::bible::wall_tap::{
     TapAnswer, TapOutcome, TapRefusal, TapReport, WallState, WallTap, MAX_REPORTED_ATTEMPTS,
     MAX_REPORTED_MS, TAP_LIFETIME_MS,
 };
+use presenter_core::{BiblePresentationId, BibleSlideId};
 use std::collections::VecDeque;
 
 /// One absolute deadline for a tap and all its attempts. The server holds
@@ -46,20 +47,20 @@ const MAX_SWITCHES: u32 = 2;
 const REMEMBERED_TAPS: usize = 8;
 
 /// What a tap asks for.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TapAction {
     Show {
-        presentation_id: String,
-        slide_id: String,
+        presentation_id: BiblePresentationId,
+        slide_id: BibleSlideId,
     },
     Clear,
 }
 
 impl TapAction {
     /// The slide of a show.
-    pub fn slide_id(&self) -> Option<&str> {
+    pub fn slide_id(&self) -> Option<BibleSlideId> {
         match self {
-            Self::Show { slide_id, .. } => Some(slide_id),
+            Self::Show { slide_id, .. } => Some(*slide_id),
             Self::Clear => None,
         }
     }
@@ -261,7 +262,7 @@ impl WallTaps {
         if self.sent.len() == REMEMBERED_TAPS {
             self.sent.pop_front();
         }
-        self.sent.push_back((self.last_seq, action.clone()));
+        self.sent.push_back((self.last_seq, action));
         let after = self.clock.at_least(now).unwrap_or(0.0).floor() as i64;
         self.pending = Some(Pending {
             seq: self.last_seq,
@@ -295,7 +296,7 @@ impl WallTaps {
         pending.sent.push((now, asked));
         Some(Attempt {
             number: pending.attempts(),
-            action: pending.action.clone(),
+            action: pending.action,
             tap: WallTap {
                 page_id,
                 seq,
@@ -434,7 +435,7 @@ impl WallTaps {
         };
         let sent = self.sent.iter().find(|(sent, _)| *sent == seq);
         WallNews::Own {
-            action: sent.map(|(_, action)| action.clone()),
+            action: sent.map(|(_, action)| *action),
             confirms,
         }
     }

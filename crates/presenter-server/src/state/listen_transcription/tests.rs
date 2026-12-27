@@ -2,33 +2,19 @@
 //! store's context read from a real sermon and tip.
 
 use super::*;
-use crate::router::build_router;
+use crate::router::asked::{raw, request, sent};
 use crate::state::interpreter_tips::TipOrigin;
-use axum::body::Body;
-use axum::http::{Method, Request, StatusCode};
+use axum::http::{HeaderValue, Method, StatusCode};
 use presenter_core::interpreter_tips::NewTipRequest;
 use presenter_core::listen::mics::MicConfig;
 use presenter_persistence::{NewSermon, SermonItemRecord, SermonWrite, SettingsAuditEntry};
 use serde_json::{json, Value};
-use tower::ServiceExt;
 
-async fn send(app: &axum::Router, method: Method, uri: &str, body: Value) -> (StatusCode, Value) {
-    let request = Request::builder()
-        .method(method)
-        .uri(uri)
-        .header("x-forwarded-for", "203.0.113.9")
-        .header("content-type", "application/json")
-        .body(Body::from(body.to_string()))
-        .unwrap();
-    let response = app.clone().oneshot(request).await.unwrap();
-    let status = response.status();
-    let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
-        .await
-        .unwrap();
-    (
-        status,
-        serde_json::from_slice(&bytes).unwrap_or(Value::Null),
-    )
+async fn send(state: &AppState, method: Method, uri: &str, body: Value) -> (StatusCode, Value) {
+    let mut request = request(method, uri, Some(body.to_string()));
+    let sender = HeaderValue::from_static("203.0.113.9");
+    request.headers_mut().insert("x-forwarded-for", sender);
+    sent(state, request).await
 }
 
 fn guest_mic() -> Vec<MicConfig> {
@@ -51,10 +37,9 @@ async fn audit(state: &AppState, key: &str) -> Vec<SettingsAuditEntry> {
 async fn put_transcription_validates_and_audits() {
     let state = AppState::in_memory().await.unwrap();
     state.listen.apply(guest_mic());
-    let app = build_router(state.clone());
     let uri = "/listen/transcription";
     let (status, body) = send(
-        &app,
+        &state,
         Method::PUT,
         uri,
         json!({"enabled": true, "guestMic": "guest", "dailyCapMinutes": 5}),
@@ -63,7 +48,7 @@ async fn put_transcription_validates_and_audits() {
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
     assert!(body.to_string().contains("10 až 600 minút"), "{body}");
     let (status, body) = send(
-        &app,
+        &state,
         Method::PUT,
         uri,
         json!({"enabled": true, "guestMic": "nobody"}),
@@ -76,7 +61,7 @@ async fn put_transcription_validates_and_audits() {
         "a refusal stores nothing"
     );
     let row = json!({"enabled": true, "guestMic": "guest", "dailyCapMinutes": 120});
-    let (status, body) = send(&app, Method::PUT, uri, row.clone()).await;
+    let (status, body) = send(&state, Method::PUT, uri, row.clone()).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["setting"], row);
     assert_eq!(body["mode"], "auto");
@@ -95,7 +80,7 @@ async fn put_transcription_validates_and_audits() {
     // The chosen mic goes missing: the switch can still go off (spec gap 7).
     state.listen.apply(Vec::new());
     let off = json!({"enabled": false, "guestMic": "guest", "dailyCapMinutes": 120});
-    let (status, _) = send(&app, Method::PUT, uri, off).await;
+    let (status, _) = send(&state, Method::PUT, uri, off).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(audit(&state, TRANSCRIPTION_KEY).await.len(), 2);
 }
@@ -103,8 +88,13 @@ async fn put_transcription_validates_and_audits() {
 #[tokio::test]
 async fn put_session_sets_todays_mode() {
     let state = AppState::in_memory().await.unwrap();
-    let app = build_router(state.clone());
-    let (status, body) = send(&app, Method::PUT, "/listen/session", json!({"mode": "on"})).await;
+    let (status, body) = send(
+        &state,
+        Method::PUT,
+        "/listen/session",
+        json!({"mode": "on"}),
+    )
+    .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["mode"], "on");
     let stored = state
@@ -122,7 +112,7 @@ async fn put_session_sets_todays_mode() {
         }
     );
     let (status, body) = send(
-        &app,
+        &state,
         Method::PUT,
         "/listen/session",
         json!({"mode": "auto"}),
@@ -132,7 +122,7 @@ async fn put_session_sets_todays_mode() {
     assert_eq!(body["mode"], "auto");
     assert_eq!(audit(&state, SESSION_KEY).await.len(), 2);
     let (status, _) = send(
-        &app,
+        &state,
         Method::PUT,
         "/listen/session",
         json!({"mode": "later"}),
@@ -145,17 +135,8 @@ async fn put_session_sets_todays_mode() {
 #[tokio::test]
 async fn status_reports_key_state_without_the_key() {
     let state = AppState::in_memory().await.unwrap();
-    let app = build_router(state.clone());
-    let request = Request::builder()
-        .uri("/listen/status")
-        .body(Body::empty())
-        .unwrap();
-    let response = app.oneshot(request).await.unwrap();
-    assert_eq!(response.status(), StatusCode::OK);
-    let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
-        .await
-        .unwrap();
-    let body: Value = serde_json::from_slice(&bytes).unwrap();
+    let (status, body) = raw(&state, Method::GET, "/listen/status", None).await;
+    assert_eq!(status, StatusCode::OK);
     let transcription = &body["transcription"];
     assert_eq!(transcription["keyConfigured"], json!(false));
     assert_eq!(transcription["model"], "stt-rt-v6");
@@ -173,11 +154,10 @@ async fn the_provider_check_answers_on_the_main_port_by_post_only() {
     let state = AppState::in_memory().await.unwrap();
     let (checks, connects) = crate::listen::providers::tests::refused_checks();
     state.listen.set_providers(checks);
-    let app = build_router(state);
     let uri = "/listen/providers/check";
     let refused = |model: &str| json!({"result": "rejected", "model": model, "error": "the provider refused the upgrade with HTTP 401"});
     for _ in 0..2 {
-        let (status, body) = send(&app, Method::POST, uri, Value::Null).await;
+        let (status, body) = send(&state, Method::POST, uri, Value::Null).await;
         assert_eq!(status, StatusCode::OK, "{body}");
         assert_eq!(
             body,
@@ -189,7 +169,7 @@ async fn the_provider_check_answers_on_the_main_port_by_post_only() {
             "one per provider, then reused"
         );
     }
-    let (status, _) = send(&app, Method::GET, uri, Value::Null).await;
+    let (status, _) = send(&state, Method::GET, uri, Value::Null).await;
     assert_eq!(status, StatusCode::METHOD_NOT_ALLOWED);
 }
 
@@ -209,9 +189,8 @@ async fn the_provider_check_sends_the_context_a_session_would_get() {
     let _created = state.create_interpreter_tip(&tip, origin).await.unwrap();
     let (checks, start_message) = crate::listen::providers::tests::accepted_checks();
     state.listen.set_providers(checks);
-    let app = build_router(state);
     let uri = "/listen/providers/check";
-    let (status, body) = send(&app, Method::POST, uri, Value::Null).await;
+    let (status, body) = send(&state, Method::POST, uri, Value::Null).await;
     assert_eq!(
         (status, &body["soniox"]["result"]),
         (StatusCode::OK, &json!("ok"))

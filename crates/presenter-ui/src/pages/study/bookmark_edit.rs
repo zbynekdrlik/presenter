@@ -2,13 +2,13 @@
 //! [`EditPlace`], its writes go through `bookmark_writes.rs`.
 
 use leptos::prelude::*;
+use presenter_api::study::bookmarks::Bookmark;
 
 use super::add_to_sermon;
 use super::bookmark_writes::{delete, extend, flush, write_text};
 use super::bookmarks::ListUi;
 use super::place_text::{EditPlace, EditRoles, EditedPlace, PlaceEdit};
 use super::Undo;
-use crate::api::bookmarks::Bookmark;
 use crate::state::study_bookmarks::{label, own_text, row_tag, sermon_passage};
 
 const ROLES: EditRoles = EditRoles {

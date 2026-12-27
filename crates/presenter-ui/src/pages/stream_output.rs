@@ -22,12 +22,17 @@
 
 use gloo_timers::callback::Timeout;
 use leptos::prelude::*;
+use presenter_api::bible::wall::ReadShownSlide;
+use presenter_api::stage::{InLayout, ReadSnapshot};
+use presenter_api::stream::nameplates::{ReadSample, ReadShown};
+use presenter_api::stream::outputs::{InPreset, ReadOutput};
+use presenter_api::timers::ReadTimers;
 use presenter_core::{
     ActiveNameplate, BibleSlideOutput, SceneKind, StageDisplaySnapshot, StreamElementProps,
     StreamOutputDef, StreamSceneDef, StreamShowState,
 };
 
-use crate::api;
+use crate::api::call::call;
 use crate::components::stream::draft_preview::{install_preview_listener, StreamDraftOverride};
 use crate::components::stream::fonts::OutputFonts;
 use crate::components::stream::nameplate_preview::install_nameplate_preview_listener;
@@ -151,7 +156,7 @@ pub fn StreamOutputPage(slug: String) -> impl IntoView {
     // #778/#1112: the faces this output's text uses. The text stays hidden until
     // they are loaded (no fallback-font flash on a scene take); each read of the
     // definition loads what it names. The logic is in `components/stream/fonts.rs`.
-    let fonts = OutputFonts::new();
+    let fonts = OutputFonts::default();
 
     // Shared reactive context for the text elements: countdown (timers + a
     // ticking now), lyrics (worship `stage` snapshot) and verse (`bible` slide).
@@ -533,7 +538,8 @@ fn spawn_refetch_def(
         if !first {
             fonts.refresh_rules().await;
         }
-        let Ok(mut latest) = api::stream::get_output_def(&slug).await else {
+        let on_air = InPreset::default();
+        let Ok(mut latest) = call(ReadOutput, slug.clone(), on_air).await else {
             return;
         };
         if first {
@@ -543,7 +549,7 @@ fn spawn_refetch_def(
             return;
         }
         if fonts.load_for(&latest).await {
-            if let Ok(newer) = api::stream::get_output_def(&slug).await {
+            if let Ok(newer) = call(ReadOutput, slug, on_air).await {
                 latest = newer;
             }
         }
@@ -574,7 +580,7 @@ fn show_def(
 /// Fetch the current timers overview and stamp it with the receipt time.
 fn spawn_refetch_timers(timers: RwSignal<Option<TimersReceipt>>) {
     leptos::task::spawn_local(async move {
-        if let Ok(overview) = api::timers::get_timers().await {
+        if let Ok(overview) = call(ReadTimers, (), ()).await {
             timers.set(Some(TimersReceipt {
                 overview,
                 received_at_ms: js_sys::Date::now(),
@@ -589,7 +595,7 @@ fn spawn_refetch_timers(timers: RwSignal<Option<TimersReceipt>>) {
 /// scene is used with.
 fn spawn_refetch_stage(stage: RwSignal<Option<StageDisplaySnapshot>>) {
     leptos::task::spawn_local(async move {
-        if let Ok(snapshot) = api::stage::get_snapshot().await {
+        if let Ok(snapshot) = call(ReadSnapshot, (), InLayout::default()).await {
             stage.set(Some(snapshot));
         }
     });
@@ -599,7 +605,7 @@ fn spawn_refetch_stage(stage: RwSignal<Option<StageDisplaySnapshot>>) {
 /// (no active slide) is the cleared/transparent state.
 fn spawn_refetch_bible(bible: RwSignal<Option<BibleSlideOutput>>) {
     leptos::task::spawn_local(async move {
-        if let Ok(output) = api::bible::get_active_slide_output().await {
+        if let Ok(output) = call(ReadShownSlide, (), ()).await {
             bible.set(output);
         }
     });
@@ -610,7 +616,7 @@ fn spawn_refetch_bible(bible: RwSignal<Option<BibleSlideOutput>>) {
 /// none — a plate the editor's Prehrať already put there is never replaced.
 fn spawn_load_sample_nameplate(slug: String, nameplate: RwSignal<Option<ActiveNameplate>>) {
     leptos::task::spawn_local(async move {
-        if let Ok(Some(sample)) = api::stream::get_sample_nameplate(&slug).await {
+        if let Ok(Some(sample)) = call(ReadSample, slug, ()).await {
             if nameplate.get_untracked().is_none() {
                 nameplate.set(Some(sample));
             }
@@ -622,7 +628,7 @@ fn spawn_load_sample_nameplate(slug: String, nameplate: RwSignal<Option<ActiveNa
 /// source recovers the live plate at once. `None` = nothing on air.
 fn spawn_refetch_nameplate(slug: String, nameplate: RwSignal<Option<ActiveNameplate>>) {
     leptos::task::spawn_local(async move {
-        if let Ok(active) = api::stream::get_active_nameplate(&slug).await {
+        if let Ok(active) = call(ReadShown, slug, ()).await {
             nameplate.set(active);
         }
     });

@@ -6,7 +6,9 @@
 use super::*;
 use crate::listen::translate::stats::{cost_nano_usd, DayMeter};
 use crate::listen::translate::test_fake::{guest, FakeGemini, SECOND};
+use crate::router::asked::{bytes_of, request, respond, with};
 use crate::router::build_router;
+use axum::http::Method;
 use futures_util::StreamExt;
 use presenter_core::listen::guest::{GuestRefusal, GuestSessionState};
 use tokio::net::TcpStream;
@@ -274,18 +276,22 @@ async fn the_operator_gets_the_qr_code_of_the_guest_host() {
 
 // --- the guest listener's boundary (#999 arch review: fail closed) ---
 
+/// `path` at the guests' address, whichever port answers.
+fn guest_request(path: &str) -> axum::http::Request<axum::body::Body> {
+    let request = request(Method::GET, path, None);
+    with(request, &[("host", "listen.example.org")])
+}
+
+async fn text_of(response: axum::response::Response) -> (StatusCode, String) {
+    let status = response.status();
+    let text = String::from_utf8_lossy(&bytes_of(response).await).into_owned();
+    (status, text)
+}
+
 async fn guest_get(app: &Router, path: &str) -> (StatusCode, String) {
     use tower::ServiceExt;
-    let request = axum::http::Request::get(path)
-        .header("host", "listen.example.org")
-        .body(axum::body::Body::empty())
-        .unwrap();
-    let response = app.clone().oneshot(request).await.unwrap();
-    let status = response.status();
-    let body = axum::body::to_bytes(response.into_body(), usize::MAX)
-        .await
-        .unwrap();
-    (status, String::from_utf8_lossy(&body).into_owned())
+    let response = app.clone().oneshot(guest_request(path)).await.unwrap();
+    text_of(response).await
 }
 
 async fn guest_state() -> AppState {
@@ -373,7 +379,8 @@ async fn the_guest_listener_serves_only_the_guest_surface() {
     let health: serde_json::Value =
         serde_json::from_str(&guest_get(&app, "/healthz").await.1).unwrap();
     assert_eq!(health["status"], "ok");
-    assert!(health["version"].is_string());
+    let read: presenter_api::pages::Health = serde_json::from_value(health.clone()).unwrap();
+    assert_eq!(read.version, crate::router::VERSION);
     assert!(
         health.get("ndi_pipelines").is_none() && health.get("ai").is_none(),
         "{health}"
@@ -382,8 +389,9 @@ async fn the_guest_listener_serves_only_the_guest_surface() {
 
 #[tokio::test]
 async fn the_main_port_never_serves_the_guest_page() {
-    let app = crate::router::build_router(guest_state().await);
-    let (status, home) = guest_get(&app, "/").await;
+    let state = guest_state().await;
+    let main_port = |path| respond(&state, guest_request(path));
+    let (status, home) = text_of(main_port("/").await).await;
     assert_eq!(status, StatusCode::OK);
     let shell = super::super::wasm_ui::wasm_ui_shell().await;
     let shell_body = String::from_utf8_lossy(
@@ -397,11 +405,11 @@ async fn the_main_port_never_serves_the_guest_page() {
         "even with the guest Host the main port's root is the home page"
     );
     assert_eq!(
-        guest_get(&app, "/manifest.json").await.0,
+        main_port("/manifest.json").await.status(),
         StatusCode::NOT_FOUND
     );
     assert_eq!(
-        guest_get(&app, "/listen/status").await.0,
+        main_port("/listen/status").await.status(),
         StatusCode::OK,
         "the main port is the whole app"
     );

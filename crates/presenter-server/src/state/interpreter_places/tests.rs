@@ -5,8 +5,7 @@
 
 use std::time::{Duration, Instant};
 
-use axum::body::Body;
-use axum::http::{Request, StatusCode};
+use axum::http::{Method, StatusCode};
 use chrono::Utc;
 use presenter_core::bible::BibleIngestionBatch;
 use presenter_core::listen::language::SpokenLanguage;
@@ -14,9 +13,9 @@ use presenter_core::listen::transcript::{ClosedSentence, TailText};
 use presenter_core::listen::transcription::TranscriptionState;
 use presenter_core::{BiblePassage, BiblePreferences, BibleReference, BibleTranslation};
 use tokio::sync::broadcast;
-use tower::ServiceExt;
 
 use super::*;
+use crate::router::asked::raw;
 
 /// The server's work from a tail on the hub to the places event: detection
 /// on a probe + the list + the publish. The page's share (the socket and a
@@ -274,20 +273,8 @@ async fn get_interpreter_places_serves_the_list() {
             &sentence("guest", "John 3:16 in the NIV.", "en"),
         )
         .await;
-    let app = crate::router::build_router(state.clone());
-    let response = app
-        .oneshot(
-            Request::get("/interpreter/places")
-                .body(Body::empty())
-                .expect("request"),
-        )
-        .await
-        .expect("response");
-    assert_eq!(response.status(), StatusCode::OK);
-    let bytes = axum::body::to_bytes(response.into_body(), 1 << 20)
-        .await
-        .expect("body");
-    let value: serde_json::Value = serde_json::from_slice(&bytes).expect("json");
+    let (status, value) = raw(&state, Method::GET, "/interpreter/places", None).await;
+    assert_eq!(status, StatusCode::OK);
     assert_eq!(value[0]["label"], "Ján 3:16");
     assert_eq!(value[0]["translation"], "NIV");
     assert_eq!(value[0]["bookCode"], "JHN");

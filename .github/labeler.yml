@@ -8,6 +8,10 @@ core:
   - changed-files:
       - any-glob-to-any-file: 'crates/presenter-core/**'
 
+api:
+  - changed-files:
+      - any-glob-to-any-file: 'crates/presenter-api/**'
+
 server:
   - changed-files:
       - any-glob-to-any-file: 'crates/presenter-server/**'

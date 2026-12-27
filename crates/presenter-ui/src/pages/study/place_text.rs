@@ -12,11 +12,10 @@
 //! its grid cell, so nothing is measured and the page never jumps.
 
 use leptos::prelude::*;
+use presenter_core::bible::running_text::Side;
 use presenter_core::bible::running_text::{blocks, TextLine};
 use wasm_bindgen::JsCast;
 use web_sys::HtmlTextAreaElement;
-
-use crate::api::bookmarks::Side;
 
 /// The text as it reads: capitals made, the verse numbers small, a gap where
 /// the reader left an empty line. All inline, so the folding counts its lines.

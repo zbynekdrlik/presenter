@@ -1,6 +1,12 @@
-use leptos::prelude::*;
+use std::collections::HashSet;
 
-use crate::api::bible;
+use leptos::prelude::*;
+use presenter_api::bible::prepared::{
+    AddPrepared, AppendSlides, ListAsk, ListPrepared, Name, NewSlide, NewSlides, SlideText,
+};
+use presenter_api::bible::wall::{ClearWall, TapAsk};
+
+use crate::api::call::call;
 use crate::state::bible::BibleState;
 use crate::state::AppContext;
 
@@ -17,8 +23,8 @@ pub fn ClearBroadcastButton() -> impl IntoView {
         let toast_variant = ctx.toast_variant;
         let active_broadcast = ctx.active_bible_broadcast;
         leptos::task::spawn_local(async move {
-            match bible::clear_broadcast().await {
-                Ok(()) => {
+            match call(ClearWall, (), TapAsk::default()).await {
+                Ok(_) => {
                     active_broadcast.set(None);
                     toast_variant.set("success".to_string());
                     toast_message.set(Some("Verš zo steny zmazaný".to_string()));
@@ -53,9 +59,8 @@ pub fn SelectionControls() -> impl IntoView {
     let selected_count = move || bs.selected_slide_ids.get().len();
 
     let on_select_all = move |_| {
-        let all_ids: std::collections::HashSet<String> =
-            bs.slides.get().iter().map(|s| s.id.clone()).collect();
-        bs.selected_slide_ids.set(all_ids);
+        let all: HashSet<_> = bs.slides.get().iter().map(|slide| slide.id).collect();
+        bs.selected_slide_ids.set(all);
     };
 
     view! {
@@ -72,20 +77,22 @@ pub fn SelectionControls() -> impl IntoView {
     }
 }
 
-fn collect_selected_inputs(bs: &BibleState) -> Option<Vec<bible::AppendSlideInput>> {
+fn collect_selected_inputs(bs: &BibleState) -> Option<Vec<NewSlide>> {
     let selected_ids = bs.selected_slide_ids.get_untracked();
     if selected_ids.is_empty() {
         return None;
     }
     let slides = bs.slides.get_untracked();
-    let inputs: Vec<bible::AppendSlideInput> = slides
+    let inputs: Vec<NewSlide> = slides
         .iter()
         .filter(|s| selected_ids.contains(&s.id))
-        .map(|s| bible::AppendSlideInput {
-            bible_main: s.bible_main.clone(),
-            bible_translation: s.bible_translation.clone(),
-            bible_main_reference: s.bible_main_reference.clone(),
-            bible_translation_reference: s.bible_translation_reference.clone(),
+        .map(|s| NewSlide {
+            text: SlideText {
+                bible_main: s.bible_main.clone(),
+                bible_translation: s.bible_translation.clone(),
+                bible_main_reference: s.bible_main_reference.clone(),
+                bible_translation_reference: s.bible_translation_reference.clone(),
+            },
             metadata: s.metadata.clone(),
         })
         .collect();
@@ -103,8 +110,6 @@ fn AddToPresentationButtons() -> impl IntoView {
     let presentations = bs.presentations;
 
     let on_add_new = {
-        let bs = bs.clone();
-        let ctx = ctx.clone();
         move |_| {
             let Some(inputs) = collect_selected_inputs(&bs) else {
                 ctx.show_toast("Nie je vybraná žiadna snímka", "error");
@@ -122,7 +127,7 @@ fn AddToPresentationButtons() -> impl IntoView {
             let toast_message = ctx.toast_message;
             let toast_variant = ctx.toast_variant;
             leptos::task::spawn_local(async move {
-                let detail = match bible::create_presentation(&name).await {
+                let detail = match call(AddPrepared, (), Name { name }).await {
                     Ok(d) => d,
                     Err(e) => {
                         toast_variant.set("error".to_string());
@@ -131,15 +136,15 @@ fn AddToPresentationButtons() -> impl IntoView {
                     }
                 };
                 let pres_id = detail.id;
-                match bible::append_presentation_slides(&pres_id, &inputs).await {
+                let count = inputs.len();
+                match call(AppendSlides, pres_id, NewSlides { slides: inputs }).await {
                     Ok(_) => {
                         toast_variant.set("success".to_string());
                         toast_message.set(Some(format!(
-                            "Pridané snímky do novej prezentácie: {}",
-                            inputs.len()
+                            "Pridané snímky do novej prezentácie: {count}"
                         )));
-                        selected_ids.set(std::collections::HashSet::new());
-                        if let Ok(pres) = bible::list_presentations().await {
+                        selected_ids.set(HashSet::new());
+                        if let Ok(pres) = call(ListPrepared, (), ListAsk::default()).await {
                             bs_pres.set(pres);
                         }
                         active_pres.set(Some(pres_id));
@@ -167,30 +172,25 @@ fn AddToPresentationButtons() -> impl IntoView {
                     None
                 } else {
                     Some(pres_list.into_iter().map(|p| {
-                        let pres_id = p.id.clone();
+                        let pres_id = p.id;
                         let label = format!("{} ({})", p.name, p.slide_count);
-                        let bs = bs.clone();
-                        let ctx = ctx.clone();
                         let on_click = move |_| {
                             let Some(inputs) = collect_selected_inputs(&bs) else {
                                 ctx.show_toast("Nie je vybraná žiadna snímka", "error");
                                 return;
                             };
-                            let pres_id = pres_id.clone();
                             let bs_pres = bs.presentations;
                             let selected_ids = bs.selected_slide_ids;
                             let toast_message = ctx.toast_message;
                             let toast_variant = ctx.toast_variant;
                             leptos::task::spawn_local(async move {
-                                match bible::append_presentation_slides(&pres_id, &inputs).await {
+                                let count = inputs.len();
+                                match call(AppendSlides, pres_id, NewSlides { slides: inputs }).await {
                                     Ok(_) => {
                                         toast_variant.set("success".to_string());
-                                        toast_message.set(Some(format!(
-                                            "Pridané snímky: {}",
-                                            inputs.len()
-                                        )));
-                                        selected_ids.set(std::collections::HashSet::new());
-                                        if let Ok(pres) = bible::list_presentations().await {
+                                        toast_message.set(Some(format!("Pridané snímky: {count}")));
+                                        selected_ids.set(HashSet::new());
+                                        if let Ok(pres) = call(ListPrepared, (), ListAsk::default()).await {
                                             bs_pres.set(pres);
                                         }
                                     }

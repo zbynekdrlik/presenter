@@ -16,7 +16,7 @@ paths:
   - "crates/presenter-ui/src/state/sermon_*.rs"
   - "crates/presenter-ui/src/state/study_range.rs"
   - "crates/presenter-ui/src/pages/study/verse_actions.rs"
-  - "crates/presenter-ui/src/api/sermons.rs"
+  - "crates/presenter-api/src/bible/sermons.rs"
   - "tests/e2e/sermon-*.spec.ts"
   - "crates/presenter-ui/src/pages/bible_console/prepared.rs"
   - "crates/presenter-ui/src/state/bible_console_prepared.rs"
@@ -102,7 +102,7 @@ paths:
   their ids across every regeneration, so a tablet/console selection survives an edit elsewhere;
   `SermonItemView::slide_ids` / the slide → item map are derived from `slide_count`, not stored.
 - **Secondary line** = the sermon's `secondary_translation_code` — NONE at creation unless the
-  request names one (#937, owner 2026-11-12: unwanted bilingual slides; `SermonDraft.secondary_translation:
+  request names one (#937, owner 2026-11-12: unwanted bilingual slides; `NewSermon.secondary_translation:
   Option<String>`, the Bible preference's secondary is the live console's and never a sermon's
   default); the editor's `sermon-secondary` select ("žiadny" first, `sermon_secondary.rs`) is the
   one place it is chosen, a PATCH through `run_write`. Old rows keep what they hold (no migration).
@@ -128,9 +128,8 @@ paths:
 
 ## The API (P4a–P4d, `router/bible/sermons.rs`, `state/sermons/{view,write,snapshot,maintain,guard}.rs`)
 
-- JSON camelCase, query parameters snake_case (the one exception, `DELETE …/items/{id}?expectedRevision=`,
-  accepts `expected_revision` too). Every write carries `expectedRevision` and answers the full
-  `SermonDetail`; `warnings` is filled only on a write answer.
+- The requests are `presenter_api::bible::sermons`. Every write carries `expectedRevision` and answers
+  the whole `Sermon`; `warnings` is filled only on a write answer.
 - **`sermon_error` is the ONE place a sermon handler turns an error into a response** — every
   state call ends `.map_err(sermon_error)?`: WARN log with the cause (spec §12), then
   `SermonRefusal` → 422 (from P4b) and everything else through the central
@@ -158,8 +157,8 @@ paths:
   "Do kázne sa pridávajú len verše z Biblie" (422). The handler labels the write with
   `sermons::origin` and maps errors with `sermons::sermon_error`; HTTP-less callers (AI, eval) go
   through `append_bible_presentation_slides` = `SermonOrigin::unattributed()` (client `-`, NOT
-  `system()`: the server's own pass refuses to store a missing secondary line). The UI's
-  `append_presentation_slides` uses `post_json_refusal`, toasts show `ApiError::user_text`.
+  `system()`: the server's own pass refuses to store a missing secondary line). The page's
+  toasts show `ApiError::user_text`.
 - **Delete / reorder a sermon's slides (#917, `slides.rs`):** `delete_bible_slide` on a sermon deletes
   the ITEM that generated the slide (owner via `stable_slide_id`, unknown slide → 404) — but only an
   item with ONE slide and no text of the preacher's; otherwise `SermonRefusal` 422 "… zmaž ju v Štúdiu" (the console
@@ -199,7 +198,7 @@ paths:
   (`"{verse}. {text}"` verses via `slides::read_verse_text`, space-joined since #1039, one per line before; book from the stored label) and fills what the lookup lost; the
   warning stays only when a kept verse is still missing. The server's own pass
   (`origin.is_system()`) then refuses to store: a person's write stores what it has, and
-  `SermonDetail.secondaryMissing` carries the state across a reload and to other devices.
+  `Sermon.secondaryMissing` carries the state across a reload and to other devices.
 - A secondary equal to the item's translation adds no line (the full verse would bring struck words back).
 - `rename_bible_presentation` bumps a sermon's revision in the same transaction: a write loaded
   before a rename gets its 409 and never restores the old title.

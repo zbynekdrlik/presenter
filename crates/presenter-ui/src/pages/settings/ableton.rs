@@ -4,7 +4,10 @@ use leptos::prelude::*;
 
 use super::row_status::state_label;
 use super::{format_timestamp, parse_port_in_range, ToastHandle, STATUS_REFRESH_MS};
-use crate::api::settings::{self, OscStatusDto};
+use crate::api::call::call;
+use presenter_api::devices::ableton::{
+    OscStatusSnapshot, ReadAbleSet, ReadLastNote, ReadSongPlayed, SetAbleSet, SetNotes,
+};
 use presenter_core::{AbleSetSettingsDraft, AbleSetStatusSnapshot, OscSettingsDraft, VelocityMode};
 
 #[component]
@@ -20,11 +23,11 @@ pub fn AbletonCard(toast: ToastHandle) -> impl IntoView {
     let busy = RwSignal::new(false);
 
     let ableset_status = RwSignal::new(Option::<AbleSetStatusSnapshot>::None);
-    let osc_status = RwSignal::new(Option::<OscStatusDto>::None);
+    let osc_status = RwSignal::new(Option::<OscStatusSnapshot>::None);
 
     // Initial config + status, then 5s status poll.
     leptos::task::spawn_local(async move {
-        if let Ok(cfg) = settings::get_ableset_settings().await {
+        if let Ok(cfg) = call(ReadAbleSet, (), ()).await {
             enabled.set(cfg.enabled);
             host.set(cfg.host);
             http_port.set(cfg.http_port.to_string());
@@ -32,20 +35,20 @@ pub fn AbletonCard(toast: ToastHandle) -> impl IntoView {
             osc_port.set(cfg.osc_port.to_string());
             song_prefix_length.set(cfg.song_prefix_length);
         }
-        if let Ok(status) = settings::get_ableset_status().await {
+        if let Ok(status) = call(ReadSongPlayed, (), ()).await {
             ableset_status.set(Some(status));
         }
-        if let Ok(status) = settings::get_osc_status().await {
+        if let Ok(status) = call(ReadLastNote, (), ()).await {
             osc_status.set(Some(status));
         }
     });
     {
         let interval = gloo_timers::callback::Interval::new(STATUS_REFRESH_MS, move || {
             leptos::task::spawn_local(async move {
-                if let Ok(status) = settings::get_ableset_status().await {
+                if let Ok(status) = call(ReadSongPlayed, (), ()).await {
                     ableset_status.set(Some(status));
                 }
-                if let Ok(status) = settings::get_osc_status().await {
+                if let Ok(status) = call(ReadLastNote, (), ()).await {
                     osc_status.set(Some(status));
                 }
             });
@@ -86,8 +89,8 @@ pub fn AbletonCard(toast: ToastHandle) -> impl IntoView {
                 velocity_mode: VelocityMode::OneBased,
             };
             let result = async {
-                let cfg = settings::update_ableset_settings(&ableset_draft).await?;
-                settings::update_osc_settings(&osc_draft).await?;
+                let cfg = call(SetAbleSet, (), ableset_draft).await?;
+                call(SetNotes, (), osc_draft).await?;
                 Ok::<_, crate::api::ApiError>(cfg)
             }
             .await;
@@ -102,10 +105,10 @@ pub fn AbletonCard(toast: ToastHandle) -> impl IntoView {
                     form_state.set("success".to_string());
                     form_status.set("Nastavenia Abletonu sú uložené.".to_string());
                     toast.show("Nastavenia Abletonu sú uložené.", "success");
-                    if let Ok(status) = settings::get_ableset_status().await {
+                    if let Ok(status) = call(ReadSongPlayed, (), ()).await {
                         ableset_status.set(Some(status));
                     }
-                    if let Ok(status) = settings::get_osc_status().await {
+                    if let Ok(status) = call(ReadLastNote, (), ()).await {
                         osc_status.set(Some(status));
                     }
                 }
@@ -233,7 +236,7 @@ pub fn AbletonCard(toast: ToastHandle) -> impl IntoView {
                         <dd data-role="ableset-status-updated">
                             {move || ableset_status.get()
                                 .and_then(|s| s.last_song.and_then(|song| song.last_seen_at))
-                                .map(|t| format_timestamp(&t.to_rfc3339()))
+                                .map(format_timestamp)
                                 .unwrap_or_else(|| "—".to_string())}
                         </dd>
                     </div>
@@ -255,7 +258,7 @@ pub fn AbletonCard(toast: ToastHandle) -> impl IntoView {
                         <dd data-role="osc-status-last-message">
                             {move || osc_status.get()
                                 .and_then(|s| s.last_message_at)
-                                .map(|t| format_timestamp(&t))
+                                .map(format_timestamp)
                                 .unwrap_or_else(|| "—".to_string())}
                         </dd>
                     </div>

@@ -24,11 +24,12 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use presenter_api::devices::displays::AndroidStageDisplayStatusSnapshot;
 use presenter_core::AndroidStageDisplay;
 use tokio::sync::RwLock;
 use tracing::{debug, info};
 
-use super::{AdbLinkState, AdbRunner, AndroidStageDisplayStatusSnapshot};
+use super::{AdbLinkState, AdbRunner};
 use crate::stage_connections::StageConnections;
 
 /// How long a display may show no live stage connection before its page is

@@ -12,11 +12,12 @@
 mod day;
 
 use leptos::prelude::*;
+use presenter_api::study::reading::ReadPlan;
 use presenter_core::bible::reading_plan::{BoundPlan, PlanWeek};
 
 use super::scroll::ScrollPlan;
 use super::{nav, study_error, Study};
-use crate::api::study::load_reading_plan;
+use crate::api::call::call;
 use crate::state::reading_plan::{
     date_label, day_summary, find_day, next_listen_day, parse_plan_continue, play_items, today_day,
     KEY_PLAN_CONTINUE, PLAN_ID,
@@ -155,7 +156,7 @@ fn land_on_today(s: Study) {
 fn load(s: Study) {
     s.plan.load.set(PlanLoad::Loading);
     leptos::task::spawn_local(async move {
-        let answer = load_reading_plan(PLAN_ID).await;
+        let answer = call(ReadPlan, PLAN_ID.to_string(), ()).await;
         s.plan.load.set(match answer {
             Ok(bound) => PlanLoad::Ready(bound),
             Err(err) => PlanLoad::Failed(study_error(&err)),

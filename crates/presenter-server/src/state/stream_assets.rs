@@ -7,7 +7,7 @@
 //! written to `<workdir>/stream-assets/<sha256>.<ext>` so identical bytes dedup
 //! to one file and can be cached forever (the name for a given content can
 //! never change). The HTTP surface that drives it lives in
-//! `router/stream_assets.rs`.
+//! `router/stream/assets.rs`.
 //!
 //! Path-traversal safety (arch / issue acceptance): the served/deleted file
 //! name is derived ONLY from a stored sha256 (hex we computed) plus a

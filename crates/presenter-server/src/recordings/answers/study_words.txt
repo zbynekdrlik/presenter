@@ -1,0 +1,402 @@
+== GET /bible/study/places/a160272?translation=slk-seb
+< 200
+{
+  "english": "Tyre",
+  "facts": [{"sure":true,"text":"Poloha: Týre"}],
+  "id": "a160272",
+  "kind": "mesto",
+  "lonlat": [35.19611,33.27083],
+  "name": "Týre",
+  "photos": [
+    {
+      "caption": "ruins at Tyre",
+      "credit": "Vyacheslav Argenberg",
+      "full": "https://upload.wikimedia.org/wikipedia/commons/thumb/d/d0/Remains_of_ancient_columns_at_Al_Mina_excavation_site%2C_Tyre%2C_Lebanon.jpg/1280px-Remains_of_ancient_columns_at_Al_Mina_excavation_site%2C_Tyre%2C_Lebanon.jpg",
+      "licence": "CC BY 4.0",
+      "page": "https://commons.wikimedia.org/wiki/File:Remains_of_ancient_columns_at_Al_Mina_excavation_site,_Tyre,_Lebanon.jpg",
+      "url": "https://upload.wikimedia.org/wikipedia/commons/thumb/d/d0/Remains_of_ancient_columns_at_Al_Mina_excavation_site%2C_Tyre%2C_Lebanon.jpg/500px-Remains_of_ancient_columns_at_Al_Mina_excavation_site%2C_Tyre%2C_Lebanon.jpg"
+    },
+    {
+      "caption": "panorama of ruins at Tyre",
+      "credit": "RomanDeckert",
+      "full": "https://upload.wikimedia.org/wikipedia/commons/thumb/1/10/TyreCitySiteUNESCOworldculturalheritage_RomanDeckert07082019.jpg/1280px-TyreCitySiteUNESCOworldculturalheritage_RomanDeckert07082019.jpg",
+      "licence": "CC BY-SA 4.0",
+      "page": "https://commons.wikimedia.org/wiki/File:TyreCitySiteUNESCOworldculturalheritage_RomanDeckert07082019.jpg",
+      "url": "https://upload.wikimedia.org/wikipedia/commons/thumb/1/10/TyreCitySiteUNESCOworldculturalheritage_RomanDeckert07082019.jpg/500px-TyreCitySiteUNESCOworldculturalheritage_RomanDeckert07082019.jpg"
+    }
+  ],
+  "source": "OpenBible.info (CC BY 4.0)",
+  "sure": true,
+  "today": "Tyre",
+  "verses": [
+    {"bookCode":"JOS","chapter":19,"verse":29},
+    {"bookCode":"2SA","chapter":5,"verse":11},
+    {"bookCode":"2SA","chapter":24,"verse":7},
+    … 61 more
+  ],
+  "wikidata": "Q815233"
+}
+
+== GET /bible/study/places/nowhere
+< 404
+{"message":"Miesto neexistuje"}
+
+== GET /bible/study/places/a160272/article?translation=slk-seb
+< 200
+{
+  "body": {
+    "news": [{"date":"2026-05-01","source":1,"text":"Nový výskum prístavu."}],
+    "photos": [
+      {
+        "caption": "The old harbour",
+        "credit": "A. Author",
+        "full": "https://example.org/p.jpg",
+        "licence": "CC0",
+        "page": "https://example.org/p",
+        "thumb": "https://example.org/p-500.jpg"
+      }
+    ],
+    "sections": [{"heading":"V Biblii","text":"Odtiaľ bol Chíram (1 Kr 7:13–14)."}],
+    "sources": [{"site":"example.org","title":"A study","url":"https://example.org/a"}],
+    "videos": [{"channel":"A channel","id":"abc","thumbnail":"https://example.org/v.jpg","title":"The harbour"}]
+  },
+  "links": {
+    "news": [[]],
+    "sections": [[{"bookCode":"1KI","chapter":7,"end":35,"start":21,"verse":13,"verseEnd":14}]]
+  },
+  "model": "test/model",
+  "promptVersion": 1,
+  "readyAt": "<time>",
+  "state": "ready",
+  "updating": false
+}
+
+== GET /bible/study/places/a160272/captions
+< 200
+{
+  "missing": false,
+  "running": false,
+  "texts": {"The old harbour":"Starý prístav","ruins at Tyre":"zrúcaniny Týru"}
+}
+
+== GET /bible/study/places/a0a52ec/article
+< 200
+{"links":{"news":[],"sections":[]},"state":"off","updating":false}
+
+== GET /bible/study/places/a160272/scene?book=1KI&chapter=7&translation=slk-seb
+< 200
+{
+  "body": {
+    "areas": [
+      {
+        "colour": "teal",
+        "kind": "kingdom",
+        "label": [35.2,31.7],
+        "name": "Izrael",
+        "ring": [[34.5,31.0],[35.5,31.0],[35.5,33.0]],
+        "ruler": "Šalamún"
+      }
+    ],
+    "era": {"summary":"Mier.","title":"Šalamún stavia","years":"okolo 950 pred Kr."},
+    "focus": [34.0,31.0,36.0,34.0],
+    "points": [{"lonlat":[35.6,32.2],"name":"Dielňa","note":"pri Jordáne"}],
+    "routes": [
+      {
+        "name": "Cesta majstra",
+        "stops": [
+          {"lonlat":[35.196,33.271],"name":"Týre","placeId":"a160272"},
+          {"lonlat":[35.234,31.777],"name":"Jeruzalem","placeId":null}
+        ],
+        "who": "Chíram"
+      }
+    ]
+  },
+  "model": "test/model",
+  "promptVersion": 1,
+  "readyAt": "<time>",
+  "state": "ready",
+  "updating": false
+}
+
+== GET /bible/study/places/a160272/questions?translation=slk-seb
+< 200
+{
+  "allowed": false,
+  "questions": [
+    {
+      "answer": {
+        "heading": "Purpur",
+        "sources": [{"site":"example.org","title":"Purple","url":"https://example.org/b"}],
+        "text": "Farbivo z ulít (Ez 27:16)."
+      },
+      "id": 1,
+      "kept": false,
+      "links": [{"bookCode":"EZK","chapter":27,"end":25,"start":17,"verse":16}],
+      "question": "Čím bolo mesto známe?",
+      "state": "ready"
+    },
+    {
+      "error": "Odpoveď sa nenašla",
+      "id": 2,
+      "kept": false,
+      "links": [],
+      "question": "Kto tam žije dnes?",
+      "state": "failed"
+    }
+  ]
+}
+
+== GET /bible/study/people/hiram-1ki-7-13?translation=slk-seb
+< 200
+{
+  "english": "Hiram",
+  "family": {
+    "ancestors": [],
+    "descendant": null,
+    "fatherIs": "father",
+    "heirs": [],
+    "mother": null,
+    "siblings": [],
+    "unions": []
+  },
+  "id": "hiram-1ki-7-13",
+  "name": "Chíram",
+  "otherNames": ["Chúram","Chúram-Abí"],
+  "role": "remeselník z Týru",
+  "sex": "m",
+  "source": "STEPBible.org (CC BY 4.0)",
+  "verses": [
+    {"bookCode":"1KI","chapter":7,"verse":13},
+    {"bookCode":"1KI","chapter":7,"verse":40},
+    {"bookCode":"1KI","chapter":7,"verse":45},
+    {"bookCode":"2CH","chapter":2,"verse":13},
+    {"bookCode":"2CH","chapter":4,"verse":11},
+    {"bookCode":"2CH","chapter":4,"verse":16}
+  ],
+  "years": {"from":-970,"kind":"appears","label":"okolo 970 – 931 pred Kr."}
+}
+
+== GET /bible/study/people/david-rut-4-17
+< 200
+{
+  "english": "David",
+  "family": {
+    "ancestors": [
+      {"id":"adam-gen-2-19","name":"Adam","sex":"m"},
+      {"id":"seth-gen-4-25","name":"Šét","sex":"m"},
+      {"id":"enosh-gen-4-26","name":"Enóš","sex":"m"},
+      … 30 more
+    ],
+    "descendant": {"id":"jesus-isa-7-14","name":"Ježiš Kristus","sex":"m","year":"5 pred Kr."},
+    "fatherIs": "father",
+    "heirs": ["nathan-2sa-5-14","solomon-2sa-5-14"],
+    "mother": null,
+    "siblings": [
+      {"id":"eliab-1sa-16-6","name":"Elíab","sex":"m","year":"1025 pred Kr."},
+      {"id":"abinadab-1sa-16-8","name":"Abínadab","sex":"m","year":"1025 pred Kr."},
+      {"id":"shimeah-1sa-16-9","name":"Šimea","sex":"m","year":"1025 pred Kr."},
+      … 6 more
+    ],
+    "unions": [
+      {"children":[],"partner":{"id":"michal-1sa-14-49","name":"Míkal","sex":"f","year":"1048 pred Kr."}},
+      {
+        "children": [{"id":"chileab-2sa-3-3","name":"Daniel","sex":"m","year":"1010 pred Kr."}],
+        "partner": {"id":"abigail-1sa-25-3","name":"Abígajil","sex":"f","year":"1015 pred Kr."}
+      },
+      {
+        "children": [{"id":"amnon-2sa-3-2","name":"Amnón","sex":"m","year":"1010 pred Kr."}],
+        "partner": {"id":"ahinoam-1sa-25-43","name":"Achínoam","sex":"f","year":"1015 pred Kr."}
+      },
+      … 6 more
+    ]
+  },
+  "id": "david-rut-4-17",
+  "name": "Dávid",
+  "otherNames": [],
+  "role": "kráľ",
+  "sex": "m",
+  "source": "STEPBible.org (CC BY 4.0)",
+  "tribe": "z kmeňa Júda",
+  "verses": [
+    {"bookCode":"RUT","chapter":4,"verse":17},
+    {"bookCode":"RUT","chapter":4,"verse":22},
+    {"bookCode":"1SA","chapter":16,"verse":13},
+    … 961 more
+  ],
+  "years": {"from":-1040,"kind":"lived","label":"okolo 1040 – 970 pred Kr."}
+}
+
+== GET /bible/study/people/nobody
+< 404
+{"message":"Osoba neexistuje"}
+
+== GET /bible/study/people/hiram-1ki-7-13/story?translation=slk-seb
+< 200
+{
+  "body": {"text":"Majster z Týru (1 Kr 7:14)."},
+  "links": {"news":[],"sections":[[{"bookCode":"1KI","chapter":7,"end":26,"start":17,"verse":14}]]},
+  "model": "test/model",
+  "promptVersion": 1,
+  "readyAt": "<time>",
+  "state": "ready",
+  "updating": false
+}
+
+== GET /bible/study/things/cedar?translation=slk-seb
+< 200
+{
+  "english": "cedar of Lebanon (Cedrus libani)",
+  "id": "cedar",
+  "kind": "plant",
+  "kindLabel": "rastlina",
+  "name": "Céder",
+  "verses": [
+    {"bookCode":"LEV","chapter":14,"verse":4},
+    {"bookCode":"LEV","chapter":14,"verse":6},
+    {"bookCode":"LEV","chapter":14,"verse":49},
+    … 67 more
+  ]
+}
+
+== GET /bible/study/things/nothing
+< 404
+{"message":"Heslo neexistuje"}
+
+== GET /bible/study/things/cedar/article
+< 200
+{
+  "body": {
+    "news": [{"date":"2026-05-01","source":1,"text":"Nový výskum prístavu."}],
+    "photos": [
+      {
+        "caption": "The old harbour",
+        "credit": "A. Author",
+        "full": "https://example.org/p.jpg",
+        "licence": "CC0",
+        "page": "https://example.org/p",
+        "thumb": "https://example.org/p-500.jpg"
+      }
+    ],
+    "sections": [{"heading":"V Biblii","text":"Odtiaľ bol Chíram (1 Kr 7:13–14)."}],
+    "sources": [{"site":"example.org","title":"A study","url":"https://example.org/a"}],
+    "videos": [{"channel":"A channel","id":"abc","thumbnail":"https://example.org/v.jpg","title":"The harbour"}]
+  },
+  "links": {
+    "news": [[]],
+    "sections": [[{"bookCode":"1KI","chapter":7,"end":35,"start":21,"verse":13,"verseEnd":14}]]
+  },
+  "model": "test/model",
+  "promptVersion": 1,
+  "readyAt": "<time>",
+  "state": "ready",
+  "updating": false
+}
+
+== GET /bible/study/things/cedar/captions
+< 200
+{"missing":false,"running":false,"texts":{"The old harbour":"Starý prístav"}}
+
+== POST /bible/study/places/a160272/article
+{"update":true}
+< 409
+{"message":"AI tu nie je zapnutá — zobrazujem len mapu, fotky a verše."}
+
+== POST /bible/study/places/a0a52ec/article
+{}
+< 409
+{"message":"AI tu nie je zapnutá — zobrazujem len mapu, fotky a verše."}
+
+== POST /bible/study/places/a160272/scene
+{"book":"1KI","chapter":8}
+< 409
+{"message":"AI tu nie je zapnutá — zobrazujem len mapu, fotky a verše."}
+
+== POST /bible/study/places/a160272/captions
+< 200
+{
+  "missing": false,
+  "running": false,
+  "texts": {"The old harbour":"Starý prístav","ruins at Tyre":"zrúcaniny Týru"}
+}
+
+== POST /bible/study/people/hiram-1ki-7-13/story
+{"update":true}
+< 409
+{"message":"AI tu nie je zapnutá — zobrazujem len mapu, fotky a verše."}
+
+== POST /bible/study/things/cedar/article
+{"update":true}
+< 409
+{"message":"AI tu nie je zapnutá — zobrazujem len mapu, fotky a verše."}
+
+== POST /bible/study/things/cedar/captions
+< 200
+{"missing":false,"running":false,"texts":{"The old harbour":"Starý prístav"}}
+
+== POST /bible/study/places/a160272/questions
+{"question":"Čo sa tam dnes nachádza?"}
+< 409
+{"message":"AI tu nie je zapnutá — zobrazujem len mapu, fotky a verše."}
+
+== POST /bible/study/places/a160272/questions
+{"question":"?"}
+< 422
+{"message":"Otázka má mať 3 až 300 znakov."}
+
+== PUT /bible/study/places/a160272/questions/1
+{"kept":true}
+< 200
+{
+  "allowed": false,
+  "questions": [
+    {
+      "answer": {
+        "heading": "Purpur",
+        "sources": [{"site":"example.org","title":"Purple","url":"https://example.org/b"}],
+        "text": "Farbivo z ulít (Ez 27:16)."
+      },
+      "id": 1,
+      "kept": true,
+      "links": [{"bookCode":"EZK","chapter":27,"end":25,"start":17,"verse":16}],
+      "question": "Čím bolo mesto známe?",
+      "state": "ready"
+    },
+    {
+      "error": "Odpoveď sa nenašla",
+      "id": 2,
+      "kept": false,
+      "links": [],
+      "question": "Kto tam žije dnes?",
+      "state": "failed"
+    }
+  ]
+}
+
+== PUT /bible/study/places/a160272/questions/9
+{"kept":true}
+< 404
+{"message":"Otázka neexistuje"}
+
+== DELETE /bible/study/places/a160272/questions/1
+< 404
+{"message":"Otázka neexistuje"}
+
+== DELETE /bible/study/places/a160272/questions/2
+< 200
+{
+  "allowed": false,
+  "questions": [
+    {
+      "answer": {
+        "heading": "Purpur",
+        "sources": [{"site":"example.org","title":"Purple","url":"https://example.org/b"}],
+        "text": "Farbivo z ulít (Ez 27:16)."
+      },
+      "id": 1,
+      "kept": true,
+      "links": [{"bookCode":"EZK","chapter":27,"end":25,"start":17,"verse":16}],
+      "question": "Čím bolo mesto známe?",
+      "state": "ready"
+    }
+  ]
+}

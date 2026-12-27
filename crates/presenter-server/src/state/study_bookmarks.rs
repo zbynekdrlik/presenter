@@ -8,14 +8,14 @@
 //! rows (`access_identity.rs`). Every rule lives here; the repository only stores and orders.
 //! Lookups and `study.last` never touch a bookmark: only these writes do.
 
+use presenter_api::study::bookmarks::{Bookmark, BookmarkPlace, DeletedBookmark};
 use presenter_core::bible::canonical_book_by_code;
 use presenter_core::bible::running_text::{with_verse, Side};
-
-use crate::bible_remote::structure_source;
 use presenter_core::bible::sermon::{translation_short_code, MAX_ITEM_VERSES};
-use presenter_persistence::{BookmarkPlace, DeletedStudyBookmark, StudyBookmarkRecord};
+use presenter_persistence::{DeletedStudyBookmark, StudyBookmarkRecord};
 
 use super::AppState;
+use crate::bible_remote::structure_source;
 
 /// The longest name, in characters.
 pub(crate) const MAX_NAME_CHARS: usize = 80;
@@ -36,74 +36,30 @@ pub(crate) const LOG_TARGET: &str = "presenter::bible::bookmark";
 #[error("{0}")]
 pub(crate) struct BookmarkRefusal(pub(crate) String);
 
-/// A place as a request names it: one verse, or a passage up to `verse_end`,
-/// with the reader's own text of it (Späť brings a rewritten one back).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct PlaceRequest {
-    pub(crate) translation: String,
-    pub(crate) book_code: String,
-    pub(crate) chapter: u16,
-    pub(crate) verse: u16,
-    pub(crate) verse_end: Option<u16>,
-    pub(crate) edited: Option<String>,
-}
-
-/// A stored bookmark as the API shows it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct StudyBookmark {
-    pub(crate) id: i64,
-    pub(crate) name: String,
-    pub(crate) translation: String,
-    pub(crate) book_code: String,
-    pub(crate) book: String,
-    pub(crate) chapter: u16,
-    pub(crate) verse: u16,
-    /// The last verse; `verse` itself for one.
-    pub(crate) verse_end: u16,
-    pub(crate) updated_at: String,
-    /// The Bible's text of the whole place (#1110), only in a read.
-    pub(crate) text: Option<String>,
-    /// The translation that text is from (an NLT place borrows another's).
-    pub(crate) text_translation: Option<String>,
-    /// The nearest verses there before and after the place: it grows by them.
-    pub(crate) verse_before: Option<u16>,
-    pub(crate) verse_after: Option<u16>,
-    /// The text as the reader rewrote it; `None` = the Bible's.
-    pub(crate) edited: Option<String>,
-}
-
-impl TryFrom<StudyBookmarkRecord> for StudyBookmark {
-    type Error = anyhow::Error;
-
-    /// A stored place that is no `u16` is a damaged row: an error, never verse 0.
-    fn try_from(row: StudyBookmarkRecord) -> anyhow::Result<Self> {
-        let place = |value: i64, what: &str| {
-            u16::try_from(value)
-                .map_err(|_| anyhow::anyhow!("bookmark {}: stored {what} {value}", row.id))
-        };
-        Ok(Self {
-            id: row.id,
-            chapter: place(row.chapter, "chapter")?,
-            verse: place(row.verse, "verse")?,
-            verse_end: place(row.verse_end.unwrap_or(row.verse), "last verse")?,
-            verse_before: row
-                .verse_before
-                .map(|verse| place(verse, "verse before"))
-                .transpose()?,
-            verse_after: row
-                .verse_after
-                .map(|verse| place(verse, "verse after"))
-                .transpose()?,
-            name: row.name,
-            translation: row.translation_code,
-            book_code: row.book_code,
-            book: row.book_name,
-            updated_at: row.updated_at,
-            text: row.text,
-            text_translation: row.text_translation,
-            edited: row.edited_text,
-        })
-    }
+/// A stored bookmark as the page reads it. A stored place that is no `u16` is a
+/// damaged row: an error, never verse 0.
+fn read_row(row: StudyBookmarkRecord) -> anyhow::Result<Bookmark> {
+    let place = |value: i64, what: &str| {
+        u16::try_from(value)
+            .map_err(|_| anyhow::anyhow!("bookmark {}: stored {what} {value}", row.id))
+    };
+    let near = |value: Option<i64>, what: &str| value.map(|verse| place(verse, what)).transpose();
+    Ok(Bookmark {
+        id: row.id,
+        chapter: place(row.chapter, "chapter")?,
+        verse: place(row.verse, "verse")?,
+        verse_end: place(row.verse_end.unwrap_or(row.verse), "last verse")?,
+        verse_before: near(row.verse_before, "verse before")?,
+        verse_after: near(row.verse_after, "verse after")?,
+        name: row.name,
+        translation: row.translation_code,
+        book_code: row.book_code,
+        book: row.book_name,
+        updated_at: row.updated_at,
+        text: row.text,
+        text_translation: row.text_translation,
+        edited: row.edited_text,
+    })
 }
 
 /// The reader's text as it is stored: Unix line ends; a blank one is `None`
@@ -150,13 +106,13 @@ impl AppState {
         &self,
         owner: Option<&str>,
         folder: Option<i64>,
-    ) -> anyhow::Result<Vec<StudyBookmark>> {
+    ) -> anyhow::Result<Vec<Bookmark>> {
         let fallback = self.bookmark_fallback().await?;
         let rows = self
             .repository
             .list_study_bookmarks(owner, folder, fallback.as_deref())
             .await?;
-        rows.into_iter().map(StudyBookmark::try_from).collect()
+        rows.into_iter().map(read_row).collect()
     }
 
     /// Where a place takes its text when its own translation has none: the main
@@ -201,9 +157,9 @@ impl AppState {
         folder: Option<i64>,
         id: i64,
         side: Side,
-    ) -> anyhow::Result<StudyBookmark> {
+    ) -> anyhow::Result<Bookmark> {
         let fallback = self.bookmark_fallback().await?;
-        let held = StudyBookmark::try_from(
+        let held = read_row(
             self.repository
                 .study_bookmark(owner, folder, id, fallback.as_deref())
                 .await?,
@@ -225,7 +181,7 @@ impl AppState {
         );
         // The bookmark's own translation must have the place too, or a deleted
         // one could not come back (a borrowed text may have a longer chapter).
-        self.bookmark_place(&PlaceRequest {
+        self.bookmark_place(&BookmarkPlace {
             translation: held.translation.clone(),
             book_code: held.book_code.clone(),
             chapter: held.chapter,
@@ -253,7 +209,7 @@ impl AppState {
             .study_bookmark(owner, folder, id, fallback.as_deref())
             .await?;
         log_write("extend", owner, &row);
-        row.try_into()
+        read_row(row)
     }
 
     /// A new bookmark on TOP of the list, or at `index` (top-first; Späť after
@@ -263,9 +219,9 @@ impl AppState {
         owner: Option<&str>,
         folder: Option<i64>,
         name: &str,
-        place: &PlaceRequest,
+        place: &BookmarkPlace,
         index: Option<usize>,
-    ) -> anyhow::Result<StudyBookmark> {
+    ) -> anyhow::Result<Bookmark> {
         let name = check_name(name)?;
         let place = self.bookmark_place(place).await?;
         if self.repository.count_study_bookmarks(owner, folder).await? >= MAX_BOOKMARKS {
@@ -279,7 +235,7 @@ impl AppState {
             .insert_study_bookmark(owner, folder, &name, &place, index)
             .await?;
         log_write("create", owner, &row);
-        row.try_into()
+        read_row(row)
     }
 
     /// Deletes bookmarks at once (the page's bin sends one); answers
@@ -289,7 +245,7 @@ impl AppState {
         owner: Option<&str>,
         folder: Option<i64>,
         ids: &[i64],
-    ) -> anyhow::Result<Vec<(StudyBookmark, usize)>> {
+    ) -> anyhow::Result<Vec<DeletedBookmark>> {
         if ids.is_empty() {
             return Err(BookmarkRefusal("Nie je čo zmazať".to_string()).into());
         }
@@ -301,14 +257,20 @@ impl AppState {
             .into_iter()
             .map(|DeletedStudyBookmark { row, index }| {
                 log_write("delete", owner, &row);
-                Ok((row.try_into()?, index))
+                Ok(DeletedBookmark {
+                    bookmark: read_row(row)?,
+                    index,
+                })
             })
             .collect()
     }
 
     /// A place this translation really has, with its own name of the book. The
     /// NLT is checked against its structure (the KJV's), so no request is made.
-    async fn bookmark_place(&self, place: &PlaceRequest) -> anyhow::Result<BookmarkPlace> {
+    async fn bookmark_place(
+        &self,
+        place: &BookmarkPlace,
+    ) -> anyhow::Result<presenter_persistence::BookmarkPlace> {
         // An end before the start is the one verse.
         let verse_end = place.verse_end.unwrap_or(place.verse).max(place.verse);
         check_length((place.verse, verse_end))?;
@@ -344,7 +306,7 @@ impl AppState {
             .find(|summary| summary.chapter == place.chapter);
         match chapter {
             Some(summary) if place.verse >= 1 && verse_end <= summary.verse_count => {
-                Ok(BookmarkPlace {
+                Ok(presenter_persistence::BookmarkPlace {
                     translation_code: translation.code,
                     book_code: canon.code.to_string(),
                     book_name: summary.book,

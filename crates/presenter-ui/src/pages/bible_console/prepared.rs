@@ -8,11 +8,12 @@
 use std::time::Duration;
 
 use leptos::prelude::*;
+use presenter_api::bible::sermons::ReadTodaysSermons;
 
 use super::{Console, Preview};
-use crate::api::sermons;
+use crate::api::call::call;
 use crate::state::bible_console_prepared::{
-    prepared_sermons, PreparedPick, PreparedRow, PreparedSermon,
+    prepared_sermons, PreparedItem, PreparedPick, PreparedSermon,
 };
 use crate::state::AppContext;
 
@@ -55,7 +56,7 @@ pub(super) fn setup_prepared(c: Console) {
         let mine = asked.get_value().wrapping_add(1);
         asked.set_value(mine);
         leptos::task::spawn_local(async move {
-            let answer = sermons::todays_sermons().await;
+            let answer = call(ReadTodaysSermons, (), ()).await;
             if asked.try_get_value() != Some(mine) {
                 return;
             }
@@ -133,7 +134,7 @@ pub(super) fn PreparedSection(console: Console) -> impl IntoView {
 fn PreparedGroup(console: Console, sermon: PreparedSermon) -> impl IntoView {
     let c = console;
     let title = sermon.title.clone();
-    let rows: Vec<PreparedRow> = sermon.rows.clone();
+    let rows: Vec<PreparedItem> = sermon.rows.clone();
     view! {
         <p class="console-prepared__title" data-role="console-prepared-title">{title}</p>
         {rows
@@ -144,7 +145,7 @@ fn PreparedGroup(console: Console, sermon: PreparedSermon) -> impl IntoView {
 }
 
 #[component]
-fn PreparedButton(console: Console, sermon: PreparedSermon, row: PreparedRow) -> impl IntoView {
+fn PreparedButton(console: Console, sermon: PreparedSermon, row: PreparedItem) -> impl IntoView {
     let c = console;
     let first = row.first_slide;
     let last = sermon
@@ -168,7 +169,7 @@ fn PreparedButton(console: Console, sermon: PreparedSermon, row: PreparedRow) ->
             type="button"
             class="console-row"
             data-role="console-prepared-row"
-            data-key=row.key.clone()
+            data-key=row.key.to_string()
             aria-pressed=move || if selected.get() { "true" } else { "false" }
             on:click=on_tap
         >

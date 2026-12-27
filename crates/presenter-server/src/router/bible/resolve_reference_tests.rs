@@ -4,14 +4,11 @@
 //! ("Nehemiáš 4:1-23"), main and secondary alike; an explicit passage
 //! (start AND end) keeps its start-end label on every slide.
 
-use axum::body::{to_bytes, Body};
-use axum::http::{Request, StatusCode};
+use presenter_api::bible::console::{PassageAsk, ResolvePassage};
 use presenter_core::bible::BibleIngestionBatch;
 use presenter_core::{BiblePassage, BibleReference, BibleTranslation};
-use serde_json::{json, Value};
-use tower::ServiceExt;
 
-use crate::router::build_router;
+use crate::router::asked::asked;
 use crate::state::AppState;
 
 /// Synthetic verses (the repo is public: no licensed text).
@@ -53,41 +50,26 @@ async fn nehemiah() -> AppState {
     state
 }
 
-/// POST /bible/resolve and return every slide's (main, secondary) reference.
+/// Every slide's (main, secondary) reference.
 async fn references(state: AppState, verse_end: Option<u16>, limit: u32) -> Vec<(String, String)> {
-    let mut body = json!({
-        "mainTranslation": "slk-seb",
-        "secondaryTranslation": "eng-kjv",
-        "book": "Nehemiáš",
-        "bookCode": "NEH",
-        "chapter": 4,
-        "verseStart": 1,
-        "characterLimit": limit,
-    });
-    if let Some(end) = verse_end {
-        body["verseEnd"] = json!(end);
-    }
-    let request = Request::builder()
-        .method("POST")
-        .uri("/bible/resolve")
-        .header("content-type", "application/json")
-        .body(Body::from(body.to_string()))
-        .unwrap();
-    let response = build_router(state).oneshot(request).await.unwrap();
-    assert_eq!(response.status(), StatusCode::OK);
-    let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
-    let json: Value = serde_json::from_slice(&bytes).unwrap();
-    json["slides"]
-        .as_array()
-        .unwrap()
-        .iter()
+    let passage = PassageAsk {
+        main_translation: "slk-seb".to_string(),
+        secondary_translation: Some("eng-kjv".to_string()),
+        book: "Nehemiáš".to_string(),
+        book_code: Some("NEH".to_string()),
+        chapter: 4,
+        verse_start: 1,
+        verse_end,
+        character_limit: Some(limit),
+        ..PassageAsk::default()
+    };
+    let resolved = asked(&state, ResolvePassage, (), passage).await.unwrap();
+    let slides = resolved.slides.into_iter();
+    slides
         .map(|slide| {
             (
-                slide["bibleMainReference"].as_str().unwrap().to_string(),
-                slide["bibleTranslationReference"]
-                    .as_str()
-                    .unwrap()
-                    .to_string(),
+                slide.bible_main_reference,
+                slide.bible_translation_reference,
             )
         })
         .collect()

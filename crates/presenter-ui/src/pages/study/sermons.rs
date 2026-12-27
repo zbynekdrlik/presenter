@@ -2,38 +2,42 @@
 
 use chrono::NaiveDate;
 use leptos::prelude::*;
+use presenter_api::bible::sermons::{
+    self as contract, AddSermon, DeleteSermon, ListSermons, ReadIdentity, Sermons,
+};
+use presenter_core::BiblePresentationId;
 
 use super::add_to_sermon::set_active;
 use super::scroll::ScrollPlan;
 use super::sermon_editor::open_anew;
 use super::{nav, sermon_error, snapshot_translation, Study};
-use crate::api::sermons::{self, SermonList, SermonSummary};
+use crate::api::call::call;
 use crate::state::sermon_list::{count_text, only_mine, short_date, split_sermons};
 use crate::state::study::StudyRoute;
 
 #[derive(Clone)]
 enum Loaded {
     Waiting,
-    Ready(SermonList),
+    Ready(Sermons),
     Failed(String),
 }
 
 fn fetch(list: RwSignal<Loaded>) {
     leptos::task::spawn_local(async move {
-        list.set(match sermons::list_sermons().await {
+        list.set(match call(ListSermons, (), ()).await {
             Ok(answer) => Loaded::Ready(answer),
             Err(err) => Loaded::Failed(sermon_error(&err)),
         });
     });
 }
 
-fn open_sermon(s: Study, id: &str) {
+fn open_sermon(s: Study, id: BiblePresentationId) {
     open_anew(s, id);
     let translation = s.route.with_untracked(|route| route.translation.clone());
     nav::go(s, StudyRoute::sermon(translation, id), ScrollPlan::Top);
 }
 
-fn delete_sermon(s: Study, list: RwSignal<Loaded>, sermon: &SermonSummary) {
+fn delete_sermon(s: Study, list: RwSignal<Loaded>, sermon: &contract::SermonRow) {
     let question = format!("Zmazať kázeň „{}“?", sermon.title);
     let confirmed = crate::utils::window::window()
         .confirm_with_message(&question)
@@ -41,11 +45,11 @@ fn delete_sermon(s: Study, list: RwSignal<Loaded>, sermon: &SermonSummary) {
     if !confirmed {
         return;
     }
-    let id = sermon.id.clone();
+    let id = sermon.id;
     leptos::task::spawn_local(async move {
-        match sermons::delete_sermon(&id).await {
+        match call(DeleteSermon, id, ()).await {
             Ok(()) => {
-                if s.active_sermon.get_untracked().as_deref() == Some(&id) {
+                if s.active_sermon.get_untracked() == Some(id) {
                     set_active(s, None);
                 }
                 s.tell("Kázeň je zmazaná".to_string());
@@ -57,16 +61,10 @@ fn delete_sermon(s: Study, list: RwSignal<Loaded>, sermon: &SermonSummary) {
 }
 
 #[component]
-fn SermonRow(s: Study, sermon: SermonSummary, list: RwSignal<Loaded>) -> impl IntoView {
-    let id = sermon.id.clone();
+fn SermonRow(s: Study, sermon: contract::SermonRow, list: RwSignal<Loaded>) -> impl IntoView {
+    let id = sermon.id;
     let for_delete = sermon.clone();
-    let active = {
-        let id = sermon.id.clone();
-        move || {
-            s.active_sermon
-                .with(|active| active.as_deref() == Some(id.as_str()))
-        }
-    };
+    let active = move || s.active_sermon.get() == Some(id);
     let detail = match &sermon.author_email {
         Some(author) => format!(
             "{} · {author}",
@@ -78,7 +76,7 @@ fn SermonRow(s: Study, sermon: SermonSummary, list: RwSignal<Loaded>) -> impl In
         <div
             class="sermon-row"
             data-role="sermon-row"
-            data-sermon-id=sermon.id.clone()
+            data-sermon-id=id.to_string()
             data-date=sermon.service_date.to_string()
             data-active=move || if active() { "true" } else { "false" }
         >
@@ -86,7 +84,7 @@ fn SermonRow(s: Study, sermon: SermonSummary, list: RwSignal<Loaded>) -> impl In
                 type="button"
                 class="sermon-row__open"
                 data-role="sermon-open"
-                on:click=move |_| open_sermon(s, &id)
+                on:click=move |_| open_sermon(s, id)
             >
                 <span class="sermon-row__date">{short_date(sermon.service_date)}</span>
                 <span class="sermon-row__title">{sermon.title.clone()}</span>
@@ -106,7 +104,7 @@ fn SermonRow(s: Study, sermon: SermonSummary, list: RwSignal<Loaded>) -> impl In
 }
 
 #[component]
-fn NewSermon(s: Study, answer: SermonList) -> impl IntoView {
+fn NewSermon(s: Study, answer: Sermons) -> impl IntoView {
     let date_text = RwSignal::new(answer.default_service_date.to_string());
     let title = RwSignal::new(String::new());
     let default_title =
@@ -127,10 +125,16 @@ fn NewSermon(s: Study, answer: SermonList) -> impl IntoView {
                 typed.or_else(|| date.map(presenter_core::bible::sermon::default_sermon_title));
             let reading = s.route.with_untracked(|route| route.translation.clone());
             let default_translation = reading.as_deref().and_then(snapshot_translation);
-            match sermons::create_sermon(name.as_deref(), date, default_translation).await {
+            let sermon = contract::NewSermon {
+                title: name,
+                service_date: date,
+                default_translation: default_translation.map(str::to_string),
+                secondary_translation: None,
+            };
+            match call(AddSermon, (), sermon).await {
                 Ok(sermon) => {
-                    set_active(s, Some(sermon.id.clone()));
-                    open_sermon(s, &sermon.id);
+                    set_active(s, Some(sermon.id));
+                    open_sermon(s, sermon.id);
                 }
                 Err(err) => {
                     sending.set(false);
@@ -185,7 +189,7 @@ fn Section(
     s: Study,
     title: &'static str,
     role: &'static str,
-    rows: Vec<SermonSummary>,
+    rows: Vec<contract::SermonRow>,
     list: RwSignal<Loaded>,
 ) -> impl IntoView {
     (!rows.is_empty()).then(|| {
@@ -209,7 +213,8 @@ pub(super) fn SermonListView(s: Study) -> impl IntoView {
     let email = RwSignal::new(None);
     leptos::task::spawn_local(async move {
         // Without the identity, "Moje" just is not offered.
-        email.set(sermons::identity().await.ok().flatten());
+        let identity = call(ReadIdentity, (), ()).await;
+        email.set(identity.ok().and_then(|identity| identity.email));
     });
     let known_email = move || email.get();
     Effect::new(move |_| {

@@ -3,12 +3,13 @@
 //! own code goes back), "Porovnať" and "+".
 
 use leptos::prelude::*;
+use presenter_api::bible::sermons::SermonPassage;
+use presenter_api::study::reading::Verse;
 use presenter_core::bible::sermon::translation_short_code;
+use presenter_core::BiblePassage;
 
 use super::scroll::ScrollPlan;
 use super::{add_to_sermon, compare, nav, study_error, Study};
-use crate::api::bible::BibleSearchHit;
-use crate::api::sermons::{is_not_found, SermonPassage};
 use crate::api::study::load_chapter;
 use crate::state::study::{chapter_key, mark_matches, StudyRoute};
 use crate::state::study_search::{hit_translations, passage_text};
@@ -55,11 +56,7 @@ impl Shown {
     }
 }
 
-fn passage_shown(
-    code: String,
-    verses: &[crate::state::study::StudyVerse],
-    (first, last): (u16, u16),
-) -> Shown {
+fn passage_shown(code: String, verses: &[Verse], (first, last): (u16, u16)) -> Shown {
     match passage_text(verses, first, last) {
         Some(passage) => Shown::Other(code, passage),
         None => Shown::Missing(code),
@@ -97,7 +94,7 @@ fn show_in(
         let next = match answer {
             Ok(text) => passage_shown(code, &text.verses, (first, last)),
             // An unknown book is a place this translation lacks.
-            Err(err) if is_not_found(&err) => Shown::Missing(code),
+            Err(err) if err.is_not_found() => Shown::Missing(code),
             Err(err) => {
                 leptos::logging::log!("study hit: {code} {book} {chapter} not read");
                 Shown::Failed(code, study_error(&err))
@@ -107,7 +104,7 @@ fn show_in(
     });
 }
 
-fn hit_text(hit: &BibleSearchHit, query: &str) -> AnyView {
+fn hit_text(hit: &BiblePassage, query: &str) -> AnyView {
     mark_matches(&hit.text, query)
         .into_iter()
         .map(|(piece, marked)| {
@@ -121,7 +118,7 @@ fn hit_text(hit: &BibleSearchHit, query: &str) -> AnyView {
         .into_any()
 }
 
-fn shown_text(shown: &Shown, hit: &BibleSearchHit, query: &str) -> AnyView {
+fn shown_text(shown: &Shown, hit: &BiblePassage, query: &str) -> AnyView {
     match shown {
         Shown::Hit => hit_text(hit, query),
         Shown::Loading(_) => "Načítavam…".into_any(),
@@ -185,7 +182,7 @@ fn translation_chips(
 #[component]
 pub(super) fn Hit(
     s: Study,
-    hit: BibleSearchHit,
+    hit: BiblePassage,
     query: String,
     favourites: Memo<Vec<(usize, String)>>,
 ) -> impl IntoView {

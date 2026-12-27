@@ -32,10 +32,9 @@ export async function enableCompanionSocket(baseURL: string, desiredPort: number
   }
   const payload = (await features.json()) as {
     companionPort?: number;
-    companion_port?: number;
   };
   const base = new URL(baseURL);
-  const rawPortValue = payload.companionPort ?? payload.companion_port ?? desiredPort;
+  const rawPortValue = payload.companionPort ?? desiredPort;
   const parsedPort = Number.parseInt(String(rawPortValue), 10);
   const companionPort = Number.isFinite(parsedPort) && parsedPort >= 1 ? parsedPort : desiredPort;
   return `${base.protocol.replace("http", "ws")}//${base.hostname}:${companionPort}/companion/ws`;

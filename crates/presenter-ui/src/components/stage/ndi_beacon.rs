@@ -13,7 +13,10 @@ use std::cell::Cell;
 
 use leptos::wasm_bindgen::{JsCast, JsValue};
 use leptos::web_sys::RtcPeerConnection;
+use presenter_api::picture::{Picture, ReportPicture};
 use wasm_bindgen_futures::{spawn_local, JsFuture};
+
+use crate::api::call::call;
 
 use super::ndi_frame_stats::{
     notify_stage_health, snapshot_present_gaps, DroppedFramesSetter, FrameStats, HealthSetter,
@@ -252,82 +255,53 @@ async fn post_client_stats(
             _ => None,
         });
 
-    let body = serde_json::json!({
-        "sourceId": source_id,
-        "displayId": display_id(),
-        "codec": inbound.codec,
-        // Which stream profile this display requested ("default"/"compat").
-        // The server serves ONE 720p H264 stream regardless of this value
-        // (see `StreamProfile::from_query`); it is reported only to record
-        // which watchdog mode the display was in when it sent this beacon —
-        // there is no 640×480 / VP8 branch.
-        "profile": profile_mode_name(profile_mode_is_compat()),
-        "screen": screen,
-        "framesDecoded": inbound.frames_decoded,
-        "fps": inbound.fps,
-        "jitterBufferMs": inbound.jitter_buffer_ms,
-        "freezeCount": inbound.freeze_count,
-        "framesDropped": inbound.frames_dropped,
-        // Render-side presentation-cadence metrics for this beacon interval
-        // (the decode-side fields above can't see a frame presented late).
-        "maxPresentGapMs": max_present_gap_ms,
-        "presentGapsOver100": present_gaps_over100,
-        "presentedFps": presented_fps,
-        // #509 (T0) device-capability probe fields.
-        "estimatedPlayoutTimestamp": inbound.estimated_playout,
-        "reportTimestamp": inbound.report_ts,
-        // #525 (step 1) device-decode probe — is this display's H264 decode
-        // HARDWARE or SOFTWARE? Diagnostic only; read live to find where SD1's
-        // decode+present residual actually lives before any playback change.
-        "decoderImplementation": inbound.decoder_implementation,
-        "powerEfficientDecoder": inbound.power_efficient_decoder,
-        "userAgent": user_agent,
-        // #514 observability: the smoothed TRUE server→display latency this
-        // display currently SHOWS (#512; null = n/a) plus the /ndi/time clock
-        // offset + RTT it was built from (#510) — for server-side cross-device
-        // correlation in one clock domain.
-        "videoLatencyMs": video_latency_ms,
-        "clockOffsetMs": clock_offset.map(|(o, _)| o),
-        "clockRttMs": clock_offset.map(|(_, r)| r),
-    })
-    .to_string();
-    post_beacon_body(body).await;
+    let picture = Picture {
+        codec: inbound.codec.clone(),
+        screen,
+        user_agent,
+        fps: inbound.fps,
+        jitter_buffer_ms: inbound.jitter_buffer_ms,
+        freeze_count: inbound.freeze_count,
+        max_present_gap_ms: Some(max_present_gap_ms),
+        present_gaps_over100: Some(f64::from(present_gaps_over100)),
+        presented_fps,
+        estimated_playout_timestamp: inbound.estimated_playout,
+        report_timestamp: inbound.report_ts,
+        decoder_implementation: inbound.decoder_implementation.clone(),
+        power_efficient_decoder: inbound.power_efficient_decoder,
+        video_latency_ms,
+        clock_offset_ms: clock_offset.map(|(offset, _)| offset),
+        clock_rtt_ms: clock_offset.map(|(_, rtt)| rtt),
+        ..seen(source_id, &inbound)
+    };
+    // Its failure is nobody's concern: the next one comes in 15 s.
+    let _ = call(ReportPicture, (), picture).await;
 }
 
-/// POST one JSON body to `/ndi/client-stats`. Fire-and-forget; errors ignored.
-async fn post_beacon_body(body: String) {
-    let init = leptos::web_sys::RequestInit::new();
-    init.set_method("POST");
-    init.set_body(&JsValue::from_str(&body));
-    let Ok(headers) = leptos::web_sys::Headers::new() else {
-        return;
-    };
-    let _ = headers.set("Content-Type", "application/json");
-    init.set_headers(&headers);
-    let Ok(request) = leptos::web_sys::Request::new_with_str_and_init("/ndi/client-stats", &init)
-    else {
-        return;
-    };
-    if let Some(window) = leptos::web_sys::window() {
-        let _ = JsFuture::from(window.fetch_with_request(&request)).await;
+/// Which television it is, and what became of the frames.
+fn seen(source_id: &str, inbound: &InboundVideoStats) -> Picture {
+    Picture {
+        source_id: source_id.to_string(),
+        display_id: display_id(),
+        profile: Some(profile_mode_name(profile_mode_is_compat()).to_string()),
+        frames_received: inbound.frames_received,
+        frames_decoded: inbound.frames_decoded,
+        frames_dropped: inbound.frames_dropped,
+        ..Picture::default()
     }
 }
 
 /// #1021: tell the server this display restarts a half-rate WHEP session, so
 /// the journal shows each such reconnect (one WARN line server-side, keyed by
-/// `reconnectReason`). Fire-and-forget, like every beacon.
+/// `reconnect_reason`). Fire-and-forget, like every beacon.
 pub(super) fn post_reconnect_report(source_id: &str, inbound: &InboundVideoStats, reason: &str) {
-    let body = serde_json::json!({
-        "sourceId": source_id,
-        "displayId": display_id(),
-        "profile": profile_mode_name(profile_mode_is_compat()),
-        "framesDecoded": inbound.frames_decoded,
-        "framesDropped": inbound.frames_dropped,
-        "framesReceived": inbound.frames_received,
-        "reconnectReason": reason,
-    })
-    .to_string();
-    spawn_local(post_beacon_body(body));
+    let picture = Picture {
+        reconnect_reason: Some(reason.to_string()),
+        ..seen(source_id, inbound)
+    };
+    spawn_local(async move {
+        let _ = call(ReportPicture, (), picture).await;
+    });
 }
 
 #[cfg(test)]

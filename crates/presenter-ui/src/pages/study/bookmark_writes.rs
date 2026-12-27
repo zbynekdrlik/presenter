@@ -4,14 +4,19 @@
 //! after the texts typed before it. A text that failed to go out stays here
 //! and is tried again; every list read lays the unsent texts over the answer.
 
+use presenter_api::study::bookmarks::{
+    AddBookmark, Bookmark, BookmarkPlace, Bookmarks, DeleteBookmarks, Extend, ExtendBookmark,
+    NewBookmark, OwnText, RewriteBookmark, Side,
+};
 use std::collections::{BTreeMap, VecDeque};
+use std::future::Future;
 
 use gloo_timers::callback::Timeout;
 use leptos::prelude::*;
 
 use super::bookmarks::{keep_folder, load, scroll_to_top, update_row};
 use super::{end_undo_toast, sermon_error, Study, Undo};
-use crate::api::bookmarks::{self as api, Bookmark, BookmarkPlace, Side};
+use crate::api::call::send;
 use crate::api::ApiError;
 use crate::state::study_bookmarks::{added_notice, label};
 
@@ -133,9 +138,15 @@ fn leave(s: Study) {
     flush(s);
     s.bookmark_writes.with_value(|writes| {
         for (id, write) in &writes.texts {
-            let _ = api::start_text(write.folder, *id, write.text.as_deref());
+            drop(send_text(*id, write));
         }
     });
+}
+
+/// On its way before this returns.
+fn send_text(id: i64, write: &TextWrite) -> impl Future<Output = Result<(), ApiError>> {
+    let TextWrite { folder, text } = write.clone();
+    send(RewriteBookmark, (), OwnText { id, folder, text })
 }
 
 fn queue(s: Study, write: Write) {
@@ -215,16 +226,14 @@ fn pump(s: Study) {
     let Some(next) = next.flatten() else {
         return;
     };
-    // Started before the task: a page being closed never polls it.
-    let started = match &next {
-        Next::Text(id, write) => Some(api::start_text(write.folder, *id, write.text.as_deref())),
+    // Sent before the task: a page being closed never polls it.
+    let sent = match &next {
+        Next::Text(id, write) => Some(send_text(*id, write)),
         Next::Other(_) => None,
     };
     leptos::task::spawn_local(async move {
-        let go_on = match (next, started) {
-            (Next::Text(id, write), Some(started)) => {
-                text_sent(s, id, write, api::text_stored(started).await)
-            }
+        let go_on = match (next, sent) {
+            (Next::Text(id, write), Some(sent)) => text_sent(s, id, write, sent.await),
             (Next::Text(..), None) => true,
             (Next::Other(write), _) => {
                 other_sent(s, write).await;
@@ -288,7 +297,17 @@ async fn other_sent(s: Study, write: Write) {
             folder_name,
             busy,
         } => {
-            let answer = api::create(folder, &name, &place, None).await;
+            let answer = send(
+                AddBookmark,
+                (),
+                NewBookmark {
+                    name,
+                    place,
+                    index: None,
+                    folder,
+                },
+            )
+            .await;
             edited(s);
             match answer {
                 Ok(made) => {
@@ -305,12 +324,20 @@ async fn other_sent(s: Study, write: Write) {
             busy.try_set(false);
         }
         Write::Delete { folder, id, busy } => {
-            let answer = api::delete(folder, id).await;
+            let answer = send(
+                DeleteBookmarks,
+                (),
+                Bookmarks {
+                    ids: vec![id],
+                    folder,
+                },
+            )
+            .await;
             edited(s);
             match answer {
                 Ok(gone) => {
                     super::bookmarks::remove_row(s, id);
-                    if let Some(gone) = gone {
+                    if let Some(gone) = gone.into_iter().next() {
                         s.tell_undo(
                             format!("Zmazané: {}", label(&gone.bookmark)),
                             Undo::Bookmark {
@@ -336,7 +363,7 @@ async fn other_sent(s: Study, write: Write) {
             side,
             busy,
         } => {
-            let answer = api::extend(folder, id, side).await;
+            let answer = send(ExtendBookmark, (), Extend { id, side, folder }).await;
             edited(s);
             match answer {
                 Ok(grown) => update_row(s, id, |row| *row = grown),
@@ -359,10 +386,20 @@ pub(super) fn undo_delete(s: Study, folder: Option<i64>, bookmark: Bookmark, ind
             book_code: bookmark.book_code.clone(),
             chapter: bookmark.chapter,
             verse: bookmark.verse,
-            verse_end: bookmark.verse_end,
+            verse_end: Some(bookmark.verse_end),
             edited: bookmark.edited.clone(),
         };
-        let back = api::create(folder, &bookmark.name, &place, Some(index)).await;
+        let back = send(
+            AddBookmark,
+            (),
+            NewBookmark {
+                name: bookmark.name.clone(),
+                place,
+                index: Some(index),
+                folder,
+            },
+        )
+        .await;
         edited(s);
         match back {
             Ok(_) => s.tell("Záložka je späť".to_string()),

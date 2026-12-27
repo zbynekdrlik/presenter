@@ -3,13 +3,15 @@
 //! (`place_text.rs`) with the item's translation under it.
 
 use leptos::prelude::*;
+use presenter_api::bible::sermons::{EditItem as SaveItem, ItemEdit, SermonItem};
 use presenter_core::bible::sermon::translation_short_code;
+use uuid::Uuid;
 
 use super::place_text::{shown_text, EditPlace, EditRoles, EditedPlace, PlaceEdit};
 use super::scroll::ScrollPlan;
 use super::sermon_editor::{delete_item, end_text_undo, extend_item, save_now, write, Editor};
 use super::{nav, Undo};
-use crate::api::sermons::{self, SermonItem};
+use crate::api::call::call;
 use crate::state::sermon_edit::ItemDraft;
 use crate::state::study::StudyRoute;
 
@@ -26,39 +28,49 @@ const ROLES: EditRoles = EditRoles {
 };
 
 /// The preacher's text goes only with his yes.
-fn text_may_go(e: Editor, id: &str) -> bool {
+fn text_may_go(e: Editor, id: Uuid) -> bool {
     let edited = e
         .drafts
-        .with_untracked(|drafts| drafts.get(id).is_some_and(|draft| draft.edited.is_some()));
+        .with_untracked(|drafts| drafts.get(&id).is_some_and(|draft| draft.edited.is_some()));
     !edited
         || crate::utils::window::window()
             .confirm_with_message(TEXT_GOES)
             .unwrap_or(false)
 }
 
-fn change_translation(e: Editor, id: String, select: web_sys::HtmlSelectElement) {
+fn change_translation(e: Editor, id: Uuid, select: web_sys::HtmlSelectElement) {
     let code = select.value();
-    let Some(item) = e.item(&id) else {
+    let Some(item) = e.item(id) else {
         return;
     };
     if item.translation == code {
         return;
     }
-    if text_may_go(e, &id) {
-        end_text_undo(e, &id);
-        write(e, CHANGED, move |sermon, revision| async move {
-            sermons::change_translation(&sermon, &id, revision, &code).await
+    if text_may_go(e, id) {
+        end_text_undo(e, id);
+        write(e, CHANGED, move |sermon, expected_revision| {
+            let edit = ItemEdit {
+                expected_revision,
+                translation: Some(code),
+                refresh_source: false,
+            };
+            call(SaveItem, (sermon, id), edit)
         });
     } else {
         select.set_value(&item.translation);
     }
 }
 
-fn refresh(e: Editor, id: String) {
-    if text_may_go(e, &id) {
-        end_text_undo(e, &id);
-        write(e, CHANGED, move |sermon, revision| async move {
-            sermons::refresh_source(&sermon, &id, revision).await
+fn refresh(e: Editor, id: Uuid) {
+    if text_may_go(e, id) {
+        end_text_undo(e, id);
+        write(e, CHANGED, move |sermon, expected_revision| {
+            let edit = ItemEdit {
+                expected_revision,
+                translation: None,
+                refresh_source: true,
+            };
+            call(SaveItem, (sermon, id), edit)
         });
     }
 }
@@ -73,20 +85,18 @@ struct Shown {
 }
 
 impl Shown {
-    fn new(e: Editor, id: &str) -> Self {
-        let of_item = id.to_string();
+    fn new(e: Editor, id: Uuid) -> Self {
         let item = Memo::new(move |_| {
             e.detail.with(|detail| {
                 detail
                     .as_ref()?
                     .items
                     .iter()
-                    .find(|item| item.id == of_item)
+                    .find(|item| item.id == id)
                     .cloned()
             })
         });
-        let of_draft = id.to_string();
-        let draft = Memo::new(move |_| e.drafts.with(|drafts| drafts.get(&of_draft).cloned()));
+        let draft = Memo::new(move |_| e.drafts.with(|drafts| drafts.get(&id).cloned()));
         let label = Memo::new(move |_| {
             item.with(|item| {
                 let item = item.as_ref()?;
@@ -175,7 +185,7 @@ fn ReadItem(e: Editor, shown: Shown) -> impl IntoView {
 
 /// The item's translation, and "Obnoviť text" when the Bible's text changed.
 #[component]
-fn ItemSource(e: Editor, id: StoredValue<String>, shown: Shown) -> impl IntoView {
+fn ItemSource(e: Editor, id: Uuid, shown: Shown) -> impl IntoView {
     let translation = shown.translation();
     let changed = Memo::new(move |_| {
         shown
@@ -206,7 +216,7 @@ fn ItemSource(e: Editor, id: StoredValue<String>, shown: Shown) -> impl IntoView
             aria-label="Preklad pasáže"
             node_ref=select
             on:change=move |ev| {
-                change_translation(e, id.get_value(), event_target::<web_sys::HtmlSelectElement>(&ev));
+                change_translation(e, id, event_target::<web_sys::HtmlSelectElement>(&ev));
             }
         >
             {move || {
@@ -234,7 +244,7 @@ fn ItemSource(e: Editor, id: StoredValue<String>, shown: Shown) -> impl IntoView
                             type="button"
                             class="saved-place__link"
                             data-role="sermon-item-refresh"
-                            on:click=move |_| refresh(e, id.get_value())
+                            on:click=move |_| refresh(e, id)
                         >
                             "Obnoviť text"
                         </button>
@@ -245,7 +255,7 @@ fn ItemSource(e: Editor, id: StoredValue<String>, shown: Shown) -> impl IntoView
 }
 
 #[component]
-fn EditItem(e: Editor, id: StoredValue<String>, shown: Shown) -> impl IntoView {
+fn EditItem(e: Editor, id: Uuid, shown: Shown) -> impl IntoView {
     let place = EditedPlace {
         label: shown.place(),
         tag: shown.tag(),
@@ -271,33 +281,30 @@ fn EditItem(e: Editor, id: StoredValue<String>, shown: Shown) -> impl IntoView {
         }),
         busy: RwSignal::new(false),
     };
-    let act = move |edit| {
-        let id = id.get_value();
-        match edit {
-            PlaceEdit::Typed(typed) => e.edit(&id, |draft| draft.type_text(&typed)),
-            PlaceEdit::Original => {
-                let mine = shown
-                    .draft
-                    .with_untracked(|draft| draft.as_ref().and_then(|draft| draft.edited.clone()));
-                if let Some(text) = mine {
-                    e.edit(&id, |draft| draft.set(None));
-                    e.s.tell_undo(
-                        "Vrátený pôvodný text".to_string(),
-                        Undo::SermonText {
-                            sermon: e.id(),
-                            item: id,
-                            text,
-                        },
-                    );
-                }
+    let act = move |edit| match edit {
+        PlaceEdit::Typed(typed) => e.edit(id, |draft| draft.type_text(&typed)),
+        PlaceEdit::Original => {
+            let mine = shown
+                .draft
+                .with_untracked(|draft| draft.as_ref().and_then(|draft| draft.edited.clone()));
+            if let Some(text) = mine {
+                e.edit(id, |draft| draft.set(None));
+                e.s.tell_undo(
+                    "Vrátený pôvodný text".to_string(),
+                    Undo::SermonText {
+                        sermon: e.id(),
+                        item: id,
+                        text,
+                    },
+                );
             }
-            PlaceEdit::Delete => {
-                if let Some(item) = e.item(&id) {
-                    delete_item(e, item);
-                }
-            }
-            PlaceEdit::Grow(side) => extend_item(e, id, side, place.busy),
         }
+        PlaceEdit::Delete => {
+            if let Some(item) = e.item(id) {
+                delete_item(e, item);
+            }
+        }
+        PlaceEdit::Grow(side) => extend_item(e, id, side, place.busy),
     };
     view! {
         <EditPlace
@@ -311,21 +318,20 @@ fn EditItem(e: Editor, id: StoredValue<String>, shown: Shown) -> impl IntoView {
 }
 
 #[component]
-pub(super) fn SermonItemCard(e: Editor, id: String) -> impl IntoView {
-    let shown = Shown::new(e, &id);
+pub(super) fn SermonItemCard(e: Editor, id: Uuid) -> impl IntoView {
+    let shown = Shown::new(e, id);
     let translation = shown.translation();
-    let held = StoredValue::new(id.clone());
     view! {
         <article
             class="sermon-item"
             data-role="sermon-item"
-            data-item-id=id
+            data-item-id=id.to_string()
             data-label=move || shown.label.try_get()
             data-translation=move || translation.try_get()
         >
             {move || {
                 if e.editing.get() {
-                    view! { <EditItem e=e id=held shown=shown /> }.into_any()
+                    view! { <EditItem e=e id=id shown=shown /> }.into_any()
                 } else {
                     view! { <ReadItem e=e shown=shown /> }.into_any()
                 }

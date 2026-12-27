@@ -4,6 +4,7 @@
 //! the one that shows that chapter.
 
 use leptos::prelude::*;
+use presenter_api::study::reading::Verse;
 use presenter_core::bible::resolver::Step;
 
 use super::long_press::LongPress;
@@ -13,8 +14,7 @@ use super::swipe::SwipeTracker;
 use super::{audio, compare, nav, Chapter, ChapterPlace, Study};
 use crate::components::version_label::VersionLabel;
 use crate::state::study::{
-    extend_selection, missing_text, step_chapter, step_label, StudyRoute, StudySheet, StudyVerse,
-    StudyView,
+    extend_selection, missing_text, step_chapter, step_label, StudyRoute, StudySheet, StudyView,
 };
 use crate::state::study_word::has_numbers;
 
@@ -265,7 +265,7 @@ pub(super) fn Reader(s: Study) -> impl IntoView {
                 <For
                     each=verses
                     key=|(key, verse)| (key.clone(), verse.verse)
-                    children=move |(key, verse): (String, StudyVerse)| {
+                    children=move |(key, verse): (String, Verse)| {
                         let number = verse.verse;
                         let selected = Memo::new(move |_| {
                             s.route

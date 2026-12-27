@@ -28,6 +28,7 @@ repository = "https://github.com/zbynekdrlik/presenter"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
+presenter-api = { path = "../presenter-api" }
 presenter-core = { path = "../presenter-core" }
 leptos = { version = "0.7", default-features = false, features = ["csr"] }
 serde = { version = "1.0", features = ["derive"] }
@@ -120,7 +121,6 @@ web-sys = { version = "0.3", features = [
     "ScrollIntoViewOptions",
     "ScrollLogicalPosition",
     "Storage",
-    "TextDecoder",
     "Url",
     "UrlSearchParams",
     "VisibilityState",

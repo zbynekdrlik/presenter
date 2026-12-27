@@ -2,46 +2,23 @@
 
 use std::time::{Duration, Instant};
 
-use axum::body::Body;
-use axum::http::{Request, StatusCode};
-use axum::Router;
+use axum::http::{Method, StatusCode};
 use serde_json::{json, Value};
-use tower::ServiceExt;
 use wiremock::matchers::{body_string_contains, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use super::super::places::numbering_tests::{kjv, seb, seed};
 use crate::ai::{AiSettings, AI_SETTINGS_KEY};
 use crate::place_story::{PlaceStories, PlaceStoryConfig};
-use crate::router::build_router;
+use crate::router::asked::raw;
 use crate::state::AppState;
 
 const DAVID: &str = "/bible/study/people/david-rut-4-17";
 
-async fn call(app: &Router, method: &str, uri: &str) -> (StatusCode, Value) {
-    let request = Request::builder()
-        .method(method)
-        .uri(uri)
-        .body(Body::empty())
-        .expect("request");
-    let response = app.clone().oneshot(request).await.expect("response");
-    let status = response.status();
-    let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
-        .await
-        .expect("body");
-    (
-        status,
-        serde_json::from_slice(&bytes).unwrap_or(Value::Null),
-    )
-}
-
-async fn plain_app() -> Router {
-    build_router(AppState::in_memory().await.expect("state"))
-}
-
 #[tokio::test]
 async fn a_person_answers_with_the_years_the_tree_and_the_verses() {
-    let (status, david) = call(&plain_app().await, "GET", DAVID).await;
+    let state = AppState::in_memory().await.expect("state");
+    let (status, david) = raw(&state, Method::GET, DAVID, None).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(david["name"], "Dávid");
     assert_eq!(david["role"], "kráľ");
@@ -60,9 +37,12 @@ async fn a_person_answers_with_the_years_the_tree_and_the_verses() {
 
 #[tokio::test]
 async fn an_unknown_person_is_404() {
-    let app = plain_app().await;
+    let state = AppState::in_memory().await.expect("state");
     for uri in ["", "/story"].map(|tail| format!("/bible/study/people/nobody-gen-1-1{tail}")) {
-        assert_eq!(call(&app, "GET", &uri).await.0, StatusCode::NOT_FOUND);
+        assert_eq!(
+            raw(&state, Method::GET, &uri, None).await.0,
+            StatusCode::NOT_FOUND
+        );
     }
 }
 
@@ -73,8 +53,13 @@ async fn the_verses_come_numbered_as_the_translation_read() {
     let state = AppState::in_memory().await.expect("state");
     seed(&state, "eng-kjv", "en", kjv()).await;
     seed(&state, "slk-seb", "sk", seb()).await;
-    let app = build_router(state);
-    let (_, david) = call(&app, "GET", &format!("{DAVID}?translation=slk-seb")).await;
+    let (_, david) = raw(
+        &state,
+        Method::GET,
+        &format!("{DAVID}?translation=slk-seb"),
+        None,
+    )
+    .await;
     let psalm: Vec<&Value> = david["verses"]
         .as_array()
         .expect("verses")
@@ -89,7 +74,7 @@ async fn the_verses_come_numbered_as_the_translation_read() {
 }
 
 /// A site making stories, its AI answering with one text about a person.
-async fn story_app(ai: &MockServer, enabled: bool) -> Router {
+async fn story_site(ai: &MockServer, enabled: bool) -> AppState {
     let content = json!({ "text": "Pastier, ktorého Samuel pomazal (1Sam 16:13)." });
     Mock::given(method("POST"))
         .and(path("/v1/chat/completions"))
@@ -117,13 +102,13 @@ async fn story_app(ai: &MockServer, enabled: bool) -> Router {
     let mut config = PlaceStoryConfig::from_lookup(|_| None);
     config.enabled = enabled;
     state.set_test_place_stories(PlaceStories::new(config));
-    build_router(state)
+    state
 }
 
-async fn ready(app: &Router, uri: &str) -> Value {
+async fn ready(state: &AppState, uri: &str) -> Value {
     let deadline = Instant::now() + Duration::from_secs(10);
     loop {
-        let (_, view) = call(app, "GET", uri).await;
+        let (_, view) = raw(state, Method::GET, uri, None).await;
         if view["state"] != "running" {
             return view;
         }
@@ -135,13 +120,16 @@ async fn ready(app: &Router, uri: &str) -> Value {
 #[tokio::test]
 async fn the_text_is_made_once_stored_and_its_references_open() {
     let ai = MockServer::start().await;
-    let app = story_app(&ai, true).await;
+    let state = story_site(&ai, true).await;
     let uri = format!("{DAVID}/story");
-    assert_eq!(call(&app, "GET", &uri).await.1["state"], "missing");
+    assert_eq!(
+        raw(&state, Method::GET, &uri, None).await.1["state"],
+        "missing"
+    );
 
-    let (status, _) = call(&app, "POST", &uri).await;
-    let view = ready(&app, &uri).await;
-    call(&app, "POST", &uri).await;
+    let (status, _) = raw(&state, Method::POST, &uri, None).await;
+    let view = ready(&state, &uri).await;
+    raw(&state, Method::POST, &uri, None).await;
 
     assert_eq!(status, StatusCode::OK);
     assert_eq!(view["state"], "ready", "{view}");
@@ -158,29 +146,37 @@ async fn the_text_is_made_once_stored_and_its_references_open() {
 #[tokio::test]
 async fn somebody_without_a_verse_has_no_text() {
     let ai = MockServer::start().await;
-    let app = story_app(&ai, true).await;
+    let state = story_site(&ai, true).await;
     let uri = "/bible/study/people/jerusalem-wives-2sa-5-13/story";
-    assert_eq!(call(&app, "POST", uri).await.0, StatusCode::NOT_FOUND);
+    assert_eq!(
+        raw(&state, Method::POST, uri, None).await.0,
+        StatusCode::NOT_FOUND
+    );
     assert_eq!(ai.received_requests().await.map(|r| r.len()), Some(0));
 }
 
 #[tokio::test]
 async fn a_site_without_ai_refuses_and_still_shows_the_tree() {
     let ai = MockServer::start().await;
-    let app = story_app(&ai, false).await;
+    let state = story_site(&ai, false).await;
     let uri = format!("{DAVID}/story");
-    assert_eq!(call(&app, "GET", &uri).await.1["state"], "off");
-    assert_eq!(call(&app, "POST", &uri).await.0, StatusCode::CONFLICT);
-    assert_eq!(call(&app, "GET", DAVID).await.0, StatusCode::OK);
+    assert_eq!(raw(&state, Method::GET, &uri, None).await.1["state"], "off");
+    assert_eq!(
+        raw(&state, Method::POST, &uri, None).await.0,
+        StatusCode::CONFLICT
+    );
+    assert_eq!(
+        raw(&state, Method::GET, DAVID, None).await.0,
+        StatusCode::OK
+    );
 }
 
 #[tokio::test]
 async fn the_chapter_marks_the_people_of_its_verses() {
     let state = AppState::in_memory().await.expect("state");
     seed(&state, "eng-kjv", "en", kjv()).await;
-    let app = build_router(state);
     let uri = "/bible/study/chapter?translation=eng-kjv&book_code=PSA&chapter=60";
-    let (status, chapter) = call(&app, "GET", uri).await;
+    let (status, chapter) = raw(&state, Method::GET, uri, None).await;
     assert_eq!(status, StatusCode::OK);
     let verses = chapter["verses"].as_array().expect("verses");
     assert_eq!(verses[0]["people"][0]["id"], "david-rut-4-17");

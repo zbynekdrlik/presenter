@@ -2,7 +2,7 @@
 paths:
   - "crates/presenter-server/src/state/api_stage.rs"
   - "crates/presenter-server/src/state/stage_text_mode.rs"
-  - "crates/presenter-server/src/router/api_stage.rs"
+  - "crates/presenter-server/src/router/stage.rs"
   - "crates/presenter-core/src/stage_display.rs"
   - "crates/presenter-core/src/stage_text_mode.rs"
   - "crates/presenter-ui/src/components/stage/api_stage.rs"
@@ -16,7 +16,7 @@ paths:
 
 # API stage layouts: `api` + `api-ambient`, translation, text mode (#799)
 
-`PUT /api/stage` (songplayer) feeds ONE stored `ApiStageState` that two layouts render:
+`PUT /api/stage` (songplayer) feeds ONE stored `presenter_api::stage::Texts` that two layouts render:
 `api` (WorshipSnv boxes over optional NDI) and `api-ambient` (fullscreen NDI/CG video, lyric
 overlay only while text is present, the bottom StatusBar kept, no header chrome). The payload carries optional
 `currentTranslation`/`nextTranslation` (serde default "" — old clients unchanged), mapped into

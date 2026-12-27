@@ -352,7 +352,7 @@ timers
 
 == a command nobody knows
 > POST /timers/command {"command":"explode"}
-< 500 {"message":"unknown variant `explode`, expected one of `set_countdown_target`, `set_countdown_target_local`, `adjust_countdown_target`, `start_countdown`, `pause_countdown`, `reset_countdown`, `start_preach`, `pause_preach`, `reset_preach`, `set_preach_limit`, `clear_preach_limit`"}
+< 422 {"message":"Failed to deserialize the JSON body into the target type: command: unknown variant `explode`, expected one of `set_countdown_target`, `set_countdown_target_local`, `adjust_countdown_target`, `start_countdown`, `pause_countdown`, `reset_countdown`, `start_preach`, `pause_preach`, `reset_preach`, `set_preach_limit`, `clear_preach_limit` at line 1 column 20"}
 
 == a button gives the countdown a target
 > button timer.set_countdown_target {"target":"2099-12-30T10:00:00Z"}

@@ -22,13 +22,16 @@ use super::save_control::Texts;
 use super::{song_line, NameplateStore};
 use crate::utils::dom_attr::bool_attr;
 
+/// Plays a plate in a preview frame: its source, its id and its two lines.
+type PlayPreview = fn(NameplateSource, Option<i64>, String, String);
+
 /// What one page adds to the shared rows. `fn` pointers keep it `Copy` and
 /// free of reactive state.
 #[derive(Clone, Copy, Default)]
 pub struct RowOptions {
     /// The editor's „Prehrať": plays the plate in its own preview frame,
     /// never on air. `None` (the operator view) = no Prehrať button.
-    pub preview: Option<fn(NameplateSource, Option<i64>, String, String)>,
+    pub preview: Option<PlayPreview>,
     /// Runs after „Skryť" (the editor clears its preview frame too).
     pub after_hide: Option<fn()>,
     /// Show each row's Stream Deck button number (#870 grid order).

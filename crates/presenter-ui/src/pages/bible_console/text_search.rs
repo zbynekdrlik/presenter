@@ -8,11 +8,12 @@ use std::rc::Rc;
 
 use gloo_timers::callback::Timeout;
 use leptos::prelude::*;
+use presenter_api::bible::console::{SearchAsk, SearchBible};
 use presenter_core::bible::sermon::translation_short_code;
-use presenter_core::bible::SearchOrder;
+use presenter_core::BiblePassage;
 
 use super::{Console, Picked};
-use crate::api::bible::{self as api, BibleSearchHit};
+use crate::api::call::call;
 use crate::state::bible_console_search::{hit_target, wants_text_search};
 
 const SEARCH_DELAY_MS: u32 = 300;
@@ -24,7 +25,7 @@ const SNIPPET_CHARS: usize = 90;
 struct Found {
     input: String,
     main: String,
-    hits: Option<Vec<BibleSearchHit>>,
+    hits: Option<Vec<BiblePassage>>,
 }
 
 #[component]
@@ -43,13 +44,14 @@ pub(super) fn TextSearch(console: Console) -> impl IntoView {
         }
         *pending.borrow_mut() = Some(Timeout::new(SEARCH_DELAY_MS, move || {
             leptos::task::spawn_local(async move {
-                let answer = api::search(
-                    &input,
-                    &main,
-                    (Some(SEARCH_LIMIT), None),
-                    SearchOrder::Relevance,
-                )
-                .await;
+                let asked = SearchAsk {
+                    query: input.clone(),
+                    translation: Some(main.clone()),
+                    limit: Some(SEARCH_LIMIT),
+                    scope: None,
+                    order: None,
+                };
+                let answer = call(SearchBible, (), asked).await;
                 if answer.is_err() {
                     leptos::logging::log!("console text search failed for {input:?}");
                 }
@@ -94,7 +96,7 @@ pub(super) fn TextSearch(console: Console) -> impl IntoView {
     }
 }
 
-fn search_row(c: Console, hit: BibleSearchHit) -> impl IntoView {
+fn search_row(c: Console, hit: BiblePassage) -> impl IntoView {
     let target = hit_target(&hit);
     let label = format!(
         "{} \u{00B7} {}",

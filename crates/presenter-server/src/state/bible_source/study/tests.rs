@@ -109,8 +109,8 @@ async fn state() -> AppState {
     state
 }
 
-fn reference(to: (i32, i32, i32), end: (i32, i32, i32), votes: i32) -> CrossReference {
-    CrossReference {
+fn reference(to: (i32, i32, i32), end: (i32, i32, i32), votes: i32) -> bible::CrossReference {
+    bible::CrossReference {
         from_book: 1,
         from_chapter: 1,
         from_verse: 1,
@@ -124,7 +124,7 @@ fn reference(to: (i32, i32, i32), end: (i32, i32, i32), votes: i32) -> CrossRefe
     }
 }
 
-async fn seed_references(state: &AppState, rows: &[CrossReference]) {
+async fn seed_references(state: &AppState, rows: &[bible::CrossReference]) {
     let source = StudySource {
         code: "openbible-xref".to_string(),
         name: "OpenBible.info".to_string(),
@@ -138,6 +138,29 @@ async fn seed_references(state: &AppState, rows: &[CrossReference]) {
         .expect("seed references");
 }
 
+fn chapter_ask(translation: &str, book_code: &str, chapter: u16) -> ChapterAsk {
+    ChapterAsk {
+        translation: translation.to_string(),
+        book_code: book_code.to_string(),
+        chapter,
+    }
+}
+
+fn references_ask(
+    translation: &str,
+    book_code: &str,
+    (chapter, verse): (u16, u16),
+    limit: usize,
+) -> CrossReferencesAsk {
+    CrossReferencesAsk {
+        translation: translation.to_string(),
+        book_code: book_code.to_string(),
+        chapter,
+        verse,
+        limit: Some(limit),
+    }
+}
+
 fn place(book_code: &str, chapter: u16) -> Option<ChapterPlace> {
     Some(ChapterPlace {
         book_code: book_code.to_string(),
@@ -149,7 +172,7 @@ fn place(book_code: &str, chapter: u16) -> Option<ChapterPlace> {
 async fn a_chapter_has_its_verses_markup_and_neighbours_across_books() {
     let state = state().await;
     let chapter = state
-        .study_chapter(KJV, "MAT", 1)
+        .study_chapter(&chapter_ask(KJV, "MAT", 1))
         .await
         .unwrap()
         .expect("chapter");
@@ -167,17 +190,29 @@ async fn a_chapter_has_its_verses_markup_and_neighbours_across_books() {
 #[tokio::test]
 async fn the_reader_stops_at_genesis_1_and_revelation_22() {
     let state = state().await;
-    let first = state.study_chapter(KJV, "GEN", 1).await.unwrap().unwrap();
+    let first = state
+        .study_chapter(&chapter_ask(KJV, "GEN", 1))
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(first.prev, None);
     assert_eq!(first.next, place("GEN", 2));
-    let last = state.study_chapter(KJV, "REV", 22).await.unwrap().unwrap();
+    let last = state
+        .study_chapter(&chapter_ask(KJV, "REV", 22))
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(last.next, None);
 }
 
 #[tokio::test]
 async fn a_translation_without_markup_answers_plain_verses() {
     let state = state().await;
-    let chapter = state.study_chapter(SEB, "GEN", 1).await.unwrap().unwrap();
+    let chapter = state
+        .study_chapter(&chapter_ask(SEB, "GEN", 1))
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(chapter.book, "Genezis");
     assert!(chapter.verses.iter().all(|verse| verse.markup.is_none()));
 }
@@ -185,7 +220,11 @@ async fn a_translation_without_markup_answers_plain_verses() {
 #[tokio::test]
 async fn a_chapter_the_translation_lacks_is_empty_and_still_moves_on() {
     let state = state().await;
-    let chapter = state.study_chapter(SEB, "MAL", 4).await.unwrap().unwrap();
+    let chapter = state
+        .study_chapter(&chapter_ask(SEB, "MAL", 4))
+        .await
+        .unwrap()
+        .unwrap();
     assert!(chapter.verses.is_empty());
     assert_eq!(chapter.verse_count, 0);
     assert_eq!(chapter.book, "Malachiáš");
@@ -197,15 +236,21 @@ async fn a_chapter_the_translation_lacks_is_empty_and_still_moves_on() {
 async fn unknown_places_are_none() {
     let state = state().await;
     assert!(state
-        .study_chapter("xxx", "GEN", 1)
+        .study_chapter(&chapter_ask("xxx", "GEN", 1))
         .await
         .unwrap()
         .is_none());
-    assert!(state.study_chapter(KJV, "XXX", 1).await.unwrap().is_none());
-    let references = state.study_crossrefs("xxx", "GEN", 1, 1, 10);
-    assert!(references.await.unwrap().is_none());
-    let references = state.study_crossrefs(KJV, "XXX", 1, 1, 10);
-    assert!(references.await.unwrap().is_none());
+    assert!(state
+        .study_chapter(&chapter_ask(KJV, "XXX", 1))
+        .await
+        .unwrap()
+        .is_none());
+    for ask in [
+        references_ask("xxx", "GEN", (1, 1), 10),
+        references_ask(KJV, "XXX", (1, 1), 10),
+    ] {
+        assert!(state.study_cross_references(&ask).await.unwrap().is_none());
+    }
 }
 
 #[tokio::test]
@@ -218,7 +263,7 @@ async fn an_nlt_chapter_has_no_markup_and_a_failure_is_the_typed_error() {
         .await;
     state.set_test_nlt_client(NltClient::for_test(&server.uri(), Duration::from_secs(2)));
     let err = state
-        .study_chapter(NLT_CODE, "GEN", 1)
+        .study_chapter(&chapter_ask(NLT_CODE, "GEN", 1))
         .await
         .expect_err("the API failed");
     assert!(
@@ -240,8 +285,8 @@ async fn references_keep_the_vote_order_and_the_total_passes_the_limit() {
         ],
     )
     .await;
-    let (total, items) = state
-        .study_crossrefs(SEB, "GEN", 1, 1, 2)
+    let CrossReferences { total, items } = state
+        .study_cross_references(&references_ask(SEB, "GEN", (1, 1), 2))
         .await
         .unwrap()
         .unwrap();
@@ -253,8 +298,8 @@ async fn references_keep_the_vote_order_and_the_total_passes_the_limit() {
     assert_eq!((items[0].votes, items[1].votes), (40, 10));
     assert_eq!(items[1].label, "Hebrejom 11:1");
 
-    let (total, none) = state
-        .study_crossrefs(SEB, "GEN", 2, 2, 10)
+    let CrossReferences { total, items: none } = state
+        .study_cross_references(&references_ask(SEB, "GEN", (2, 2), 10))
         .await
         .unwrap()
         .unwrap();
@@ -265,8 +310,8 @@ async fn references_keep_the_vote_order_and_the_total_passes_the_limit() {
 async fn a_range_reads_across_its_chapters() {
     let state = state().await;
     seed_references(&state, &[reference((1, 1, 3), (1, 2, 1), 9)]).await;
-    let (_, items) = state
-        .study_crossrefs(KJV, "GEN", 1, 1, 10)
+    let CrossReferences { items, .. } = state
+        .study_cross_references(&references_ask(KJV, "GEN", (1, 1), 10))
         .await
         .unwrap()
         .unwrap();
@@ -279,8 +324,8 @@ async fn a_range_reads_across_its_chapters() {
 async fn a_range_leaving_the_book_stays_in_it_and_the_label_shows_both() {
     let state = state().await;
     seed_references(&state, &[reference((63, 1, 12), (64, 1, 2), 9)]).await;
-    let (_, items) = state
-        .study_crossrefs(KJV, "GEN", 1, 1, 10)
+    let CrossReferences { items, .. } = state
+        .study_cross_references(&references_ask(KJV, "GEN", (1, 1), 10))
         .await
         .unwrap()
         .unwrap();
@@ -294,8 +339,8 @@ async fn a_range_leaving_the_book_stays_in_it_and_the_label_shows_both() {
 async fn third_john_15_stays_inside_the_kjv_chapter() {
     let state = state().await;
     seed_references(&state, &[reference((64, 1, 15), (64, 1, 15), 9)]).await;
-    let (_, items) = state
-        .study_crossrefs(KJV, "GEN", 1, 1, 10)
+    let CrossReferences { items, .. } = state
+        .study_cross_references(&references_ask(KJV, "GEN", (1, 1), 10))
         .await
         .unwrap()
         .unwrap();
@@ -308,8 +353,8 @@ async fn third_john_15_stays_inside_the_kjv_chapter() {
 async fn a_place_the_translation_lacks_comes_from_the_kjv_and_says_so() {
     let state = state().await;
     seed_references(&state, &[reference((39, 4, 5), (39, 4, 5), 9)]).await;
-    let (_, items) = state
-        .study_crossrefs(SEB, "GEN", 1, 1, 10)
+    let CrossReferences { items, .. } = state
+        .study_cross_references(&references_ask(SEB, "GEN", (1, 1), 10))
         .await
         .unwrap()
         .unwrap();
@@ -322,8 +367,8 @@ async fn a_place_the_translation_lacks_comes_from_the_kjv_and_says_so() {
 async fn a_verse_past_the_translations_chapter_is_never_another_verse() {
     let state = state().await;
     seed_references(&state, &[reference((1, 2, 4), (1, 2, 5), 9)]).await;
-    let (_, items) = state
-        .study_crossrefs(SEB, "GEN", 1, 1, 10)
+    let CrossReferences { items, .. } = state
+        .study_cross_references(&references_ask(SEB, "GEN", (1, 1), 10))
         .await
         .unwrap()
         .unwrap();
@@ -336,8 +381,8 @@ async fn a_verse_past_the_translations_chapter_is_never_another_verse() {
 async fn a_range_past_the_translations_last_chapter_ends_with_its_last_verse() {
     let state = state().await;
     seed_references(&state, &[reference((39, 3, 1), (39, 4, 1), 9)]).await;
-    let (_, items) = state
-        .study_crossrefs(SEB, "GEN", 1, 1, 10)
+    let CrossReferences { items, .. } = state
+        .study_cross_references(&references_ask(SEB, "GEN", (1, 1), 10))
         .await
         .unwrap()
         .unwrap();
@@ -357,8 +402,8 @@ async fn nlt_references_read_the_kjv_without_a_single_request() {
         .await;
     state.set_test_nlt_client(NltClient::for_test(&server.uri(), Duration::from_secs(2)));
     seed_references(&state, &[reference((58, 11, 1), (58, 11, 1), 9)]).await;
-    let (_, items) = state
-        .study_crossrefs(NLT_CODE, "GEN", 1, 1, 10)
+    let CrossReferences { items, .. } = state
+        .study_cross_references(&references_ask(NLT_CODE, "GEN", (1, 1), 10))
         .await
         .unwrap()
         .unwrap();

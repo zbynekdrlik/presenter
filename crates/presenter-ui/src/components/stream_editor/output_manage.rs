@@ -24,15 +24,14 @@
 //!   HTTP.
 
 use leptos::prelude::*;
+use presenter_api::stream::outputs::{AddOutput, DeleteOutput, EditOutput, NewOutput, OutputEdit};
 use presenter_core::{slug_from_name, validate_slug, StreamOutputSummary, STREAM_SCENE_NAME_MAX};
-use serde::Serialize;
 use wasm_bindgen::JsCast;
 
-use super::output_paths::output_path;
 use super::{StreamEditorCtx, DEFAULT_OUTPUT_SLUG};
+use crate::api::call::call;
 use crate::api::ApiError;
 
-const OUTPUTS_PATH: &str = "/stream/api/outputs";
 /// The server caps output names like scene names (`repository/stream.rs`).
 const OUTPUT_NAME_MAX: usize = STREAM_SCENE_NAME_MAX;
 /// What the delete confirmation says goes with the output (#855).
@@ -56,17 +55,6 @@ impl ManageMode {
             ManageMode::Delete => "Zmazanie",
         }
     }
-}
-
-#[derive(Serialize)]
-struct CreateOutputBody<'a> {
-    slug: &'a str,
-    name: &'a str,
-}
-
-#[derive(Serialize)]
-struct RenameOutputBody<'a> {
-    name: &'a str,
 }
 
 /// The inline form's state; `Copy`, so handlers capture it freely.
@@ -205,17 +193,16 @@ fn obs_url(origin: &str, slug: &str) -> String {
 /// gets the generic status line instead.
 fn refusal_message(mode: ManageMode, err: &ApiError) -> String {
     let action = mode.action();
-    match err {
-        ApiError::Status(409, _) if mode != ManageMode::Delete => {
-            "Výstup s touto adresou už existuje.".to_string()
-        }
-        ApiError::Status(404, _) => "Výstup už neexistuje.".to_string(),
-        ApiError::Status(422, detail) if mode != ManageMode::Delete => {
-            format!("Server názov odmietol ({detail}).")
-        }
-        ApiError::Status(code, _) => format!("{action} zlyhalo (HTTP {code})."),
-        ApiError::Network(_) => "Server nie je dostupný, skús to znova.".to_string(),
-        other => format!("{action} zlyhalo: {other}"),
+    let (code, detail) = match err {
+        ApiError::Status(code, detail) | ApiError::Refused(code, detail) => (*code, detail),
+        ApiError::Network(_) => return "Server nie je dostupný, skús to znova.".to_string(),
+        other => return format!("{action} zlyhalo: {other}"),
+    };
+    match code {
+        404 => "Výstup už neexistuje.".to_string(),
+        409 if mode != ManageMode::Delete => "Výstup s touto adresou už existuje.".to_string(),
+        422 if mode != ManageMode::Delete => format!("Server názov odmietol ({detail})."),
+        _ => format!("{action} zlyhalo (HTTP {code})."),
     }
 }
 
@@ -248,12 +235,7 @@ fn submit_create(ctx: StreamEditorCtx, form: OutputForm) {
     };
     form.busy.set(true);
     leptos::task::spawn_local(async move {
-        let body = CreateOutputBody {
-            slug: &slug,
-            name: &name,
-        };
-        let result =
-            crate::api::post_json_detail::<_, StreamOutputSummary>(OUTPUTS_PATH, &body).await;
+        let result = call(AddOutput, (), NewOutput { slug, name }).await;
         form.busy.set(false);
         match result {
             Ok(created) => {
@@ -294,10 +276,11 @@ fn submit_rename(ctx: StreamEditorCtx, form: OutputForm) {
     };
     form.busy.set(true);
     leptos::task::spawn_local(async move {
-        let body = RenameOutputBody { name: &name };
-        let result =
-            crate::api::patch_json_detail::<_, StreamOutputSummary>(&output_path(&slug), &body)
-                .await;
+        let edit = OutputEdit {
+            name: Some(name),
+            ..OutputEdit::default()
+        };
+        let result = call(EditOutput, slug, edit).await;
         form.busy.set(false);
         match result {
             Ok(renamed) => {
@@ -354,7 +337,7 @@ fn submit_delete(ctx: StreamEditorCtx, form: OutputForm) {
     ctx.close_panel();
     form.busy.set(true);
     leptos::task::spawn_local(async move {
-        let result = crate::api::delete_detail(&output_path(&slug)).await;
+        let result = call(DeleteOutput, slug.clone(), ()).await;
         form.busy.set(false);
         form.close();
         match result {
@@ -366,7 +349,7 @@ fn submit_delete(ctx: StreamEditorCtx, form: OutputForm) {
                 let message = refusal_message(ManageMode::Delete, &err);
                 leptos::logging::log!("stream editor: deleting output {slug:?} refused: {message}");
                 ctx.show_toast(&message, "error");
-                if matches!(err, ApiError::Status(404, _)) {
+                if err.is_not_found() {
                     drop_output(ctx, &slug);
                 }
             }
@@ -750,7 +733,7 @@ mod tests {
 
     #[test]
     fn refusals_read_in_slovak_for_each_action() {
-        let status = |code: u16, detail: &str| ApiError::Status(code, detail.to_string());
+        let status = |code: u16, detail: &str| ApiError::Refused(code, detail.to_string());
         assert_eq!(
             refusal_message(ManageMode::Create, &status(409, "exists")),
             "Výstup s touto adresou už existuje."
@@ -778,7 +761,7 @@ mod tests {
 
     #[test]
     fn a_refused_delete_never_reads_like_a_refused_create_or_rename() {
-        let status = |code: u16, detail: &str| ApiError::Status(code, detail.to_string());
+        let status = |code: u16, detail: &str| ApiError::Refused(code, detail.to_string());
         let refused = |code: u16| refusal_message(ManageMode::Delete, &status(code, "detail"));
         assert_eq!(
             refused(404),

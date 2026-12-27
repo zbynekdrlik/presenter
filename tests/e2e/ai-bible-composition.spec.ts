@@ -36,7 +36,7 @@ test.describe("AI bible slide composition", () => {
     // is covered by a Rust integration test because /ai/chat itself requires
     // a live authenticated AI backend that the test environment lacks.
     const response = await page.request.post(`${app.baseURL}/ai/chat`, {
-      data: { message: "" },
+      data: { message: "", conversationId: "e2e-empty-0001" },
     });
     expect(response.status()).toBe(400);
   });

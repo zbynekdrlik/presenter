@@ -2,8 +2,9 @@ use super::agent_guard::{AgentGuard, AgentOutcome};
 use super::context_budget::{
     context_budget_bytes, enforce_context_budget, estimate_conversation_bytes,
 };
-use super::{AiAgentError, AiSettings, ChatMessage, ToolAction, ToolCallFunction, ToolCallMessage};
+use super::{AiAgentError, AiSettings, ChatMessage, ToolCallFunction, ToolCallMessage};
 use crate::state::AppState;
+use presenter_api::assistant::{Step, ToolAction};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tracing::{error, info, warn};
@@ -230,27 +231,6 @@ fn delete_intent_allowed(user_message: &str) -> bool {
     ];
     let lower = user_message.to_lowercase();
     DELETE_KEYWORDS.iter().any(|kw| lower.contains(kw))
-}
-
-/// Progress events sent during agent execution for real-time UI updates.
-#[derive(Debug, Clone, serde::Serialize)]
-#[serde(tag = "type", rename_all = "camelCase")]
-#[allow(dead_code)] // Variants constructed via serialization patterns
-pub enum ProgressEvent {
-    ToolStart {
-        tool: String,
-    },
-    ToolDone {
-        tool: String,
-        preview: String,
-    },
-    Response {
-        response: String,
-        actions: Vec<ToolAction>,
-    },
-    Error {
-        message: String,
-    },
 }
 
 /// Build the system prompt with dynamic content from the database.
@@ -504,7 +484,7 @@ async fn execute_tool_calls(
     state: &AppState,
     char_limit: u32,
     original_user_message: &str,
-    progress_tx: Option<&tokio::sync::mpsc::UnboundedSender<ProgressEvent>>,
+    progress_tx: Option<&tokio::sync::mpsc::UnboundedSender<Step>>,
 ) {
     for tc in tool_calls {
         // Delete-intent gate: block any delete_* tool unless either the
@@ -530,7 +510,7 @@ async fn execute_tool_calls(
             let preview = "BLOCKED: delete requires explicit user intent".to_string();
 
             if let Some(tx) = progress_tx {
-                let _ = tx.send(ProgressEvent::ToolDone {
+                let _ = tx.send(Step::ToolDone {
                     tool: tc.function.name.clone(),
                     preview: preview.clone(),
                 });
@@ -554,7 +534,7 @@ async fn execute_tool_calls(
 
         // Send progress: tool starting
         if let Some(tx) = progress_tx {
-            let _ = tx.send(ProgressEvent::ToolStart {
+            let _ = tx.send(Step::ToolStart {
                 tool: tc.function.name.clone(),
             });
         }
@@ -570,7 +550,7 @@ async fn execute_tool_calls(
             Ok((result, preview)) => {
                 // Send progress: tool done
                 if let Some(tx) = progress_tx {
-                    let _ = tx.send(ProgressEvent::ToolDone {
+                    let _ = tx.send(Step::ToolDone {
                         tool: tc.function.name.clone(),
                         preview: preview.clone(),
                     });
@@ -585,7 +565,7 @@ async fn execute_tool_calls(
                 warn!(tool = %tc.function.name, ?err, "AI tool call failed");
                 let preview = format!("Error: {err}");
                 if let Some(tx) = progress_tx {
-                    let _ = tx.send(ProgressEvent::ToolDone {
+                    let _ = tx.send(Step::ToolDone {
                         tool: tc.function.name.clone(),
                         preview: preview.clone(),
                     });
@@ -772,7 +752,7 @@ pub async fn run_agent(
     conversation: &mut Vec<ChatMessage>,
     state: &AppState,
     settings: &AiSettings,
-    progress_tx: Option<tokio::sync::mpsc::UnboundedSender<ProgressEvent>>,
+    progress_tx: Option<tokio::sync::mpsc::UnboundedSender<Step>>,
 ) -> RunAgentResult {
     // Production uses the env-driven per-turn guard (#784). Tests inject a small
     // budget / threshold via `run_agent_with_guard` for deterministic coverage.
@@ -797,7 +777,7 @@ pub(crate) async fn run_agent_with_guard(
     conversation: &mut Vec<ChatMessage>,
     state: &AppState,
     settings: &AiSettings,
-    progress_tx: Option<tokio::sync::mpsc::UnboundedSender<ProgressEvent>>,
+    progress_tx: Option<tokio::sync::mpsc::UnboundedSender<Step>>,
     mut guard: AgentGuard,
 ) -> RunAgentResult {
     let (system_prompt, char_limit) =

@@ -9,6 +9,11 @@
 //! place and never rebuilds a row or touches an open editor.
 
 use leptos::prelude::*;
+use presenter_api::devices::walls::{
+    AddWall, DeleteWall, EditWall, ListWalls, ReloadClips, ResolumeConnectionSnapshot, TestWall,
+    Wall,
+};
+use presenter_core::{ResolumeHostDraft, ResolumeHostId};
 
 use super::connection_form::{
     ConnectionForm, ConnectionSpec, DraftValues, Submission, SAVING_TITLE, UNSAVED_TITLE,
@@ -19,7 +24,7 @@ use super::row_status::{
     latency_text, resolume_state, resolume_warning, state_label, updated_created, HostWarning,
 };
 use super::ToastHandle;
-use crate::api::settings::{self, ResolumeHostDraft, ResolumeHostDto, ResolumeStatusDto};
+use crate::api::call::call;
 use crate::api::ApiError;
 
 static TEXT: CardText<ConnectionForm> = CardText {
@@ -58,26 +63,23 @@ static TEXT: CardText<ConnectionForm> = CardText {
     removed_elsewhere: "Toto pripojenie medzitým niekto odstránil.",
 };
 
+type RowKey = (ResolumeHostId, String, String, u16, bool);
+
 /// A row's `<For>` key: its id plus every field the row shows or edits. Never the
 /// live status (a poll must not rebuild a row) and never `updated_at` (#564 port-drift
 /// discovery bumps it in the background, mid-edit).
-fn row_key(h: &ResolumeHostDto) -> (String, String, String, u16, bool) {
-    (
-        h.id.clone(),
-        h.label.clone(),
-        h.host.clone(),
-        h.port,
-        h.is_enabled,
-    )
+fn row_key(h: &Wall) -> RowKey {
+    (h.id, h.label.clone(), h.host.clone(), h.port, h.is_enabled)
 }
 
-impl CardItem for ResolumeHostDto {
+impl CardItem for Wall {
+    type Id = ResolumeHostId;
     type Form = ConnectionForm;
-    type Status = ResolumeStatusDto;
-    type Key = (String, String, String, u16, bool);
+    type Status = ResolumeConnectionSnapshot;
+    type Key = RowKey;
 
-    fn id(&self) -> &str {
-        &self.id
+    fn id(&self) -> ResolumeHostId {
+        self.id
     }
 
     fn key(&self) -> Self::Key {
@@ -105,19 +107,19 @@ impl CardItem for ResolumeHostDto {
         self.is_enabled
     }
 
-    fn status(&self) -> Option<ResolumeStatusDto> {
-        self.status.clone()
+    fn status(&self) -> Option<ResolumeConnectionSnapshot> {
+        Some(self.status.clone())
     }
 
     fn timestamps(&self) -> Option<String> {
-        Some(updated_created(&self.updated_at, &self.created_at))
+        Some(updated_created(self.updated_at, self.created_at))
     }
 
     async fn list() -> Result<Vec<Self>, ApiError> {
-        settings::list_resolume_hosts().await
+        call(ListWalls, (), ()).await
     }
 
-    async fn save(id: Option<String>, submission: Submission) -> Result<(), ApiError> {
+    async fn save(id: Option<ResolumeHostId>, submission: Submission) -> Result<(), ApiError> {
         let draft = ResolumeHostDraft {
             label: submission.fields.label,
             host: submission.fields.host,
@@ -125,23 +127,23 @@ impl CardItem for ResolumeHostDto {
             is_enabled: submission.enabled,
         };
         match id {
-            Some(id) => settings::update_resolume_host(&id, &draft).await.map(drop),
-            None => settings::create_resolume_host(&draft).await.map(drop),
+            Some(id) => call(EditWall, id, draft).await.map(drop),
+            None => call(AddWall, (), draft).await.map(drop),
         }
     }
 
-    async fn delete(id: String) -> Result<(), ApiError> {
-        settings::delete_resolume_host(&id).await
+    async fn delete(id: ResolumeHostId) -> Result<(), ApiError> {
+        call(DeleteWall, id, ()).await
     }
 }
 
 #[component]
 pub fn ResolumeCard(toast: ToastHandle) -> impl IntoView {
-    let card = ListCard::<ResolumeHostDto>::new(toast, &TEXT);
+    let card = ListCard::<Wall>::new(toast, &TEXT);
 
-    let test_host = move |id: String| {
+    let test_host = move |id: ResolumeHostId| {
         leptos::task::spawn_local(async move {
-            match settings::test_resolume_host(&id).await {
+            match call(TestWall, id, ()).await {
                 Ok(result) => {
                     if result.success {
                         let latency = latency_text(result.latency_ms);
@@ -161,13 +163,13 @@ pub fn ResolumeCard(toast: ToastHandle) -> impl IntoView {
     // clip edit in Arena is picked up through this button. One refresh at a
     // time: each one is a full composition fetch on Arena.
     let mapping_refreshing = RwSignal::new(false);
-    let refresh_mapping = move |id: String| {
+    let refresh_mapping = move |id: ResolumeHostId| {
         if mapping_refreshing.get_untracked() {
             return;
         }
         mapping_refreshing.set(true);
         leptos::task::spawn_local(async move {
-            match settings::refresh_resolume_mapping(&id).await {
+            match call(ReloadClips, id, ()).await {
                 Ok(result) if result.success => {
                     toast.show(&mapping_refreshed_message(&result.missing_clips), "success");
                 }
@@ -184,16 +186,16 @@ pub fn ResolumeCard(toast: ToastHandle) -> impl IntoView {
 
     // The Resolume parts of a row: status badge + latency, the retry warning, and
     // Test / Refresh mapping before the shared Edit / Delete.
-    let row = move |h: &ResolumeHostDto, status: Memo<Option<ResolumeStatusDto>>| {
-        let is_enabled = h.is_enabled;
-        let state = move || status.with(|s| resolume_state(s.as_ref(), is_enabled));
+    let row = move |h: &Wall, status: Memo<Option<ResolumeConnectionSnapshot>>| {
+        let (id, is_enabled) = (h.id, h.is_enabled);
+        let state = move || status.with(|s| resolume_state(s.as_ref(), is_enabled).as_str());
         let status_class = move || format!("settings__status settings__status--{}", state());
-        let status_label = move || state_label(&state());
+        let status_label = move || state_label(state());
         let latency =
             move || status.with(|s| latency_text(s.as_ref().and_then(|s| s.last_latency_ms)));
         let warning = move || {
             status
-                .with(|s| resolume_warning(s.as_ref(), is_enabled))
+                .with(|s| resolume_warning(s.as_ref()))
                 .map(|w| match w {
                     HostWarning::Retrying(text) => view! {
                         <p class="settings__list-meta settings__list-meta--warning"
@@ -206,7 +208,6 @@ pub fn ResolumeCard(toast: ToastHandle) -> impl IntoView {
                     .into_any(),
                 })
         };
-        let (id_test, id_refresh) = (h.id.clone(), h.id.clone());
         RowParts {
             line: view! {
                 <>
@@ -223,13 +224,13 @@ pub fn ResolumeCard(toast: ToastHandle) -> impl IntoView {
             actions: view! {
                 <>
                     <button type="button" class="ui-button"
-                        data-role="host-test" data-id=id_test.clone()
-                        on:click=move |_| test_host(id_test.clone())>"Otestovať"</button>
+                        data-role="host-test" data-id=id.to_string()
+                        on:click=move |_| test_host(id)>"Otestovať"</button>
                     <button type="button" class="ui-button"
-                        data-role="host-refresh-mapping" data-id=id_refresh.clone()
+                        data-role="host-refresh-mapping" data-id=id.to_string()
                         title="Znova načítať kompozíciu z Areny po úprave klipov v Arene"
                         prop:disabled=move || mapping_refreshing.get()
-                        on:click=move |_| refresh_mapping(id_refresh.clone())>"Načítať klipy"</button>
+                        on:click=move |_| refresh_mapping(id)>"Načítať klipy"</button>
                 </>
             }
             .into_any(),
@@ -308,7 +309,10 @@ fn mapping_refreshed_message(missing_clips: &[String]) -> String {
 #[cfg(test)]
 mod tests {
     use super::{mapping_refreshed_message, row_key};
-    use crate::api::settings::{ResolumeHostDto, ResolumeStatusDto};
+    use presenter_api::devices::walls::{
+        ResolumeConnectionSnapshot, ResolumeConnectionState, Wall,
+    };
+    use presenter_core::ResolumeHostId;
 
     #[test]
     fn a_complete_mapping_says_every_clip_was_found() {
@@ -335,22 +339,19 @@ mod tests {
         );
     }
 
-    fn host(state: &str, updated_at: &str) -> ResolumeHostDto {
-        ResolumeHostDto {
-            id: "h1".into(),
+    fn host(state: ResolumeConnectionState, updated_at: &str) -> Wall {
+        Wall {
+            id: ResolumeHostId::from_uuid(uuid::Uuid::nil()),
             label: "Main Arena".into(),
             host: "resolume.lan".into(),
             port: 8090,
             is_enabled: true,
-            created_at: "c".into(),
-            updated_at: updated_at.into(),
-            status: Some(ResolumeStatusDto {
-                state: state.into(),
-                last_latency_ms: None,
-                last_error: None,
-                consecutive_failures: 0,
-                error_since: None,
-            }),
+            created_at: "2026-12-24T18:00:00Z".parse().unwrap(),
+            updated_at: updated_at.parse().unwrap(),
+            status: ResolumeConnectionSnapshot {
+                state,
+                ..ResolumeConnectionSnapshot::disabled()
+            },
         }
     }
 
@@ -359,28 +360,34 @@ mod tests {
         // #819: the poll's status flip and #564's port-drift `updated_at` write must
         // not rebuild the row (and re-focus an open editor).
         assert_eq!(
-            row_key(&host("connected", "t1")),
-            row_key(&host("error", "t2"))
+            row_key(&host(
+                ResolumeConnectionState::Connected,
+                "2026-12-27T07:00:00Z"
+            )),
+            row_key(&host(
+                ResolumeConnectionState::Error,
+                "2026-12-27T08:00:00Z"
+            ))
         );
     }
 
     #[test]
     fn every_shown_or_edited_field_re_keys_the_row() {
-        let base = host("connected", "t1");
+        let base = host(ResolumeConnectionState::Connected, "2026-12-27T07:00:00Z");
         let changed = [
-            ResolumeHostDto {
+            Wall {
                 label: "Other".into(),
                 ..base.clone()
             },
-            ResolumeHostDto {
+            Wall {
                 host: "other.lan".into(),
                 ..base.clone()
             },
-            ResolumeHostDto {
+            Wall {
                 port: 8091,
                 ..base.clone()
             },
-            ResolumeHostDto {
+            Wall {
                 is_enabled: false,
                 ..base.clone()
             },

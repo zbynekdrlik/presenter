@@ -6,11 +6,8 @@
 //! add / remove / rename / reorder. Element CRUD + property panel is #714;
 //! preview iframe + assets are #715 — NOT here.
 //!
-//! Talks to the `/stream/api/*` REST surface (#707) via the generic
-//! `crate::api::*_json` helpers and reflects live state through the generic
-//! `/live/ws` client (`crate::ws::passive`, wired in the page). The
-//! request DTOs below are the write-side payloads (camelCase, matching the
-//! server's `router/stream.rs`); the response types come from `presenter-core`.
+//! Its requests are those of `presenter_api::stream`; what is live comes over
+//! `/live/ws` (`crate::ws::passive`, wired in the page).
 
 pub mod canvas_overlay;
 pub mod def_sync;
@@ -27,7 +24,7 @@ pub mod frame_math;
 pub mod gesture;
 pub mod number_field;
 pub mod output_manage;
-pub mod output_paths;
+pub mod output_select;
 mod output_switch;
 pub mod percent_input;
 pub mod playback_fields;
@@ -40,84 +37,35 @@ pub mod text_style_form;
 pub mod transition_choice;
 
 use leptos::prelude::*;
-use presenter_core::{
-    Frame, SceneKind, StreamElementDef, StreamElementProps, StreamFont, StreamOutputDef,
-    StreamOutputSummary, StreamPresetSummary, StreamSceneDef, StreamShowState,
+use presenter_api::stream::files::{DeleteFont, ListFonts};
+use presenter_api::stream::outputs::{
+    BaseScene, EditOutput, InPreset, OutputEdit, Overlay, ReadOutput, ShowOverlay, ShowScene,
 };
-use serde::Serialize;
+use presenter_api::stream::scenes::{
+    AddElement, AddScene, DeleteElement, DeleteScene, EditElement, EditScene, NewScene,
+    OrderElements, OrderScenes, SceneEdit, SceneOrder,
+};
+use presenter_api::stream::Order;
+use presenter_core::{
+    Frame, SceneKind, StreamElementProps, StreamFont, StreamOutputDef, StreamOutputSummary,
+    StreamPresetSummary, StreamShowState,
+};
 
 use self::editor_tabs::EditorTab;
-use self::output_paths::{
-    active_scene_path, output_path, overlay_path, scenes_order_path, scenes_path,
-};
 use self::prop_error::PropError;
 use self::props_access::with_frame_mut;
 use self::selection_intent::SelectionIntent;
+use crate::api::call::call;
 use crate::components::nameplates::NameplateStore;
 
 /// The default output slug — the editor opens this one unless a `?output=` param
 /// / `localStorage` value selects another (#785). Before #785 the editor was
-/// hard-wired to it; now it is only the DEFAULT, and every output-scoped path
-/// builder takes `StreamEditorCtx.output_slug` instead.
+/// hard-wired to it; now it is only the DEFAULT, and every request of an output
+/// takes `StreamEditorCtx.output_slug` instead.
 pub const DEFAULT_OUTPUT_SLUG: &str = "stream";
 
 /// Toast auto-hide delay, matching the settings page's 4200 ms.
 pub const TOAST_HIDE_MS: u32 = 4_200;
-
-// ---- Client write DTOs (camelCase, mirroring router/stream.rs) -------------
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct SetActiveSceneReq {
-    scene_id: Option<i64>,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct SetOverlayReq {
-    active: bool,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct CreateSceneReq {
-    name: String,
-    kind: SceneKind,
-    /// #1022: the preset being edited owns the new scene.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    preset_id: Option<i64>,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct RenameSceneReq {
-    name: String,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct ReorderReq {
-    ids: Vec<i64>,
-    /// #1022: the order is the edited preset's own.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    preset_id: Option<i64>,
-}
-
-#[derive(Serialize)]
-struct ElementOrderReq {
-    ids: Vec<i64>,
-}
-
-/// LAYER-level (kind-level) transition PATCH body (#752). Exactly one field is
-/// `Some` per call — the other is skipped so the server leaves it unchanged.
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct KindTransitionReq {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    base_transition_ms: Option<u32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    overlay_transition_ms: Option<u32>,
-}
 
 /// Derive the show-state (active base + active overlays + revision) implied by
 /// a freshly-fetched def — used to seed the local `active` signal on load /
@@ -231,8 +179,7 @@ impl StreamEditorCtx {
     async fn reload_def(self) -> bool {
         let slug = self.output_slug.get_untracked();
         let preset = self.preset.get_untracked();
-        let result =
-            crate::api::get_json::<StreamOutputDef>(&preset_bar::def_path_for(&slug, preset)).await;
+        let result = call(ReadOutput, slug.clone(), InPreset { preset }).await;
         // #787: the operator may have switched output while this fetch was in
         // flight — never install (or complain about) another output's def.
         // #1022: the same for a switch of the edited preset.
@@ -285,9 +232,7 @@ impl StreamEditorCtx {
     pub fn activate_base(self, scene_id: Option<i64>) {
         let slug = self.slug();
         leptos::task::spawn_local(async move {
-            let req = SetActiveSceneReq { scene_id };
-            let path = active_scene_path(&slug);
-            match crate::api::put_json::<_, StreamShowState>(&path, &req).await {
+            match call(ShowScene, slug.clone(), BaseScene { scene_id }).await {
                 Ok(state) => self.apply_active_for(&slug, state),
                 Err(e) => self.show_toast(&format!("Aktivácia zlyhala: {e}"), "error"),
             }
@@ -298,9 +243,8 @@ impl StreamEditorCtx {
     pub fn toggle_overlay(self, scene_id: i64, active: bool) {
         let slug = self.slug();
         leptos::task::spawn_local(async move {
-            let req = SetOverlayReq { active };
-            let path = overlay_path(&slug, scene_id);
-            match crate::api::put_json::<_, StreamShowState>(&path, &req).await {
+            let at = (slug.clone(), scene_id);
+            match call(ShowOverlay, at, Overlay { active }).await {
                 Ok(state) => self.apply_active_for(&slug, state),
                 Err(e) => self.show_toast(&format!("Overlay zlyhal: {e}"), "error"),
             }
@@ -328,13 +272,13 @@ impl StreamEditorCtx {
             return;
         }
         leptos::task::spawn_local(async move {
-            let req = CreateSceneReq {
+            // Into the preset that is edited (#1022).
+            let scene = NewScene {
                 name: trimmed,
                 kind,
                 preset_id: self.preset.get_untracked(),
             };
-            let path = scenes_path(&self.output_slug.get_untracked());
-            match crate::api::post_json::<_, StreamSceneDef>(&path, &req).await {
+            match call(AddScene, self.slug(), scene).await {
                 Ok(_) => {
                     self.refresh();
                     self.show_toast("Scéna pridaná.", "success");
@@ -365,7 +309,7 @@ impl StreamEditorCtx {
             return;
         }
         leptos::task::spawn_local(async move {
-            match crate::api::delete(&scene_path(id)).await {
+            match call(DeleteScene, id, ()).await {
                 Ok(()) => {
                     if self.selected_scene.get_untracked() == Some(id) {
                         self.close_panel();
@@ -386,8 +330,11 @@ impl StreamEditorCtx {
             return;
         }
         leptos::task::spawn_local(async move {
-            let req = RenameSceneReq { name: trimmed };
-            match crate::api::patch_json::<_, StreamSceneDef>(&scene_path(id), &req).await {
+            let edit = SceneEdit {
+                name: Some(trimmed),
+                ..SceneEdit::default()
+            };
+            match call(EditScene, id, edit).await {
                 Ok(_) => {
                     self.refresh();
                     self.show_toast("Premenované.", "success");
@@ -429,12 +376,11 @@ impl StreamEditorCtx {
         let mut ids = base;
         ids.extend(overlay);
         leptos::task::spawn_local(async move {
-            let req = ReorderReq {
+            let order = SceneOrder {
                 ids,
                 preset_id: self.preset.get_untracked(),
             };
-            let path = scenes_order_path(&self.output_slug.get_untracked());
-            match crate::api::put_no_content(&path, &req).await {
+            match call(OrderScenes, self.slug(), order).await {
                 Ok(()) => self.refresh(),
                 Err(e) => self.show_toast(&format!("Zmena poradia zlyhala: {e}"), "error"),
             }
@@ -446,19 +392,13 @@ impl StreamEditorCtx {
     /// base scene switches (`SceneKind::Base`) or ALL overlay on/off toggles
     /// (`SceneKind::Overlay`). A config write, so it refetches the def.
     pub fn set_kind_transition(self, kind: SceneKind, ms: u32) {
-        let req = match kind {
-            SceneKind::Base => KindTransitionReq {
-                base_transition_ms: Some(ms),
-                overlay_transition_ms: None,
-            },
-            SceneKind::Overlay => KindTransitionReq {
-                base_transition_ms: None,
-                overlay_transition_ms: Some(ms),
-            },
-        };
+        let mut edit = OutputEdit::default();
+        match kind {
+            SceneKind::Base => edit.base_transition_ms = Some(Some(ms)),
+            SceneKind::Overlay => edit.overlay_transition_ms = Some(Some(ms)),
+        }
         leptos::task::spawn_local(async move {
-            let path = output_path(&self.output_slug.get_untracked());
-            match crate::api::patch_json::<_, StreamOutputSummary>(&path, &req).await {
+            match call(EditOutput, self.slug(), edit).await {
                 Ok(_) => {
                     self.refresh();
                     self.show_toast("Prechod uložený.", "success");
@@ -546,12 +486,7 @@ impl StreamEditorCtx {
         self.draft_element_id.set(None);
         self.prop_error.set(None);
         leptos::task::spawn_local(async move {
-            match crate::api::post_json_detail::<StreamElementProps, StreamElementDef>(
-                &elements_path(scene_id),
-                &props,
-            )
-            .await
-            {
+            match call(AddElement, scene_id, props).await {
                 Ok(created) => {
                     // Select it only if its def was installed (not after an
                     // output switch mid-flight, #787) and no newer local
@@ -582,7 +517,7 @@ impl StreamEditorCtx {
             return;
         }
         leptos::task::spawn_local(async move {
-            match crate::api::delete(&element_path(element_id)).await {
+            match call(DeleteElement, element_id, ()).await {
                 Ok(()) => {
                     if self.selected_element.get_untracked() == Some(element_id) {
                         self.bump_selection();
@@ -628,8 +563,7 @@ impl StreamEditorCtx {
         };
         ids.swap(pos, target);
         leptos::task::spawn_local(async move {
-            let req = ElementOrderReq { ids };
-            match crate::api::put_no_content(&elements_order_path(scene_id), &req).await {
+            match call(OrderElements, scene_id, Order { ids }).await {
                 Ok(()) => self.refresh(),
                 Err(e) => self.show_toast(&format!("Zmena poradia prvku zlyhala: {e}"), "error"),
             }
@@ -641,12 +575,7 @@ impl StreamEditorCtx {
     /// on success the def is refetched.
     pub fn save_props(self, element_id: i64, props: StreamElementProps) {
         leptos::task::spawn_local(async move {
-            match crate::api::patch_json_detail::<StreamElementProps, StreamElementDef>(
-                &element_path(element_id),
-                &props,
-            )
-            .await
-            {
+            match call(EditElement, element_id, props).await {
                 Ok(saved) => {
                     // #787 reopen: apply the saved element locally at once, so
                     // the draft is clean the moment the save succeeded (not only
@@ -670,7 +599,7 @@ impl StreamEditorCtx {
     /// Re-fetch the uploaded font faces into `fonts` (mount + after upload/delete).
     pub fn reload_fonts(self) {
         leptos::task::spawn_local(async move {
-            match crate::api::get_json::<Vec<StreamFont>>("/stream/api/fonts").await {
+            match call(ListFonts, (), ()).await {
                 Ok(list) => self.fonts.set(list),
                 Err(e) => self.show_toast(&format!("Načítanie fontov zlyhalo: {e}"), "error"),
             }
@@ -687,7 +616,7 @@ impl StreamEditorCtx {
             return;
         }
         leptos::task::spawn_local(async move {
-            match crate::api::delete_detail(&format!("/stream/fonts/{id}")).await {
+            match call(DeleteFont, id, ()).await {
                 Ok(()) => {
                     self.reload_fonts();
                     self.show_toast("Font zmazaný.", "success");
@@ -751,20 +680,4 @@ fn kind_ids(def: &StreamOutputDef, kind: SceneKind) -> Vec<i64> {
         .filter(|s| s.kind == kind)
         .map(|s| s.id)
         .collect()
-}
-
-fn scene_path(id: i64) -> String {
-    format!("/stream/api/scenes/{id}")
-}
-
-fn elements_path(scene_id: i64) -> String {
-    format!("/stream/api/scenes/{scene_id}/elements")
-}
-
-fn elements_order_path(scene_id: i64) -> String {
-    format!("/stream/api/scenes/{scene_id}/elements/order")
-}
-
-fn element_path(id: i64) -> String {
-    format!("/stream/api/elements/{id}")
 }

@@ -9,10 +9,15 @@
 //! repo's touch-capable pattern — HTML5 drag and drop never fires on a phone.
 
 use leptos::prelude::*;
+use presenter_api::bible::prepared::{
+    DeletePrepared, ListAsk, ListPrepared, Order, OrderPrepared, PreparedRow, ReadPrepared,
+    RestorePrepared,
+};
+use presenter_core::BiblePresentationId;
 use wasm_bindgen::JsCast;
 use web_sys::{KeyboardEvent, MouseEvent, PointerEvent};
 
-use crate::api::bible::{self, BiblePresentationSummary};
+use crate::api::call::call;
 use crate::components::nameplates::order::{
     drop_marker, drop_slot, reorder_one_step, reorder_to_slot,
 };
@@ -30,8 +35,8 @@ pub(crate) async fn reload_presentation_lists(bs: BibleState) {
     let gen = bs.presentation_list_gen.get_untracked() + 1;
     bs.presentation_list_gen.set(gen);
     let (active, archived) = (
-        bible::list_presentations().await,
-        bible::list_archived_presentations().await,
+        call(ListPrepared, (), ListAsk { archived: false }).await,
+        call(ListPrepared, (), ListAsk { archived: true }).await,
     );
     if bs.presentation_list_gen.get_untracked() != gen
         || bs.presentation_order_sending.get_untracked()
@@ -54,7 +59,12 @@ fn toast(ctx: &AppContext, variant: &str, message: String) {
 /// Show `ids` as the new order at once, keep the moved card's handle focused,
 /// and store the order. PUTs go one at a time; an order chosen while one is
 /// on its way waits, and only the newest waiting one goes next.
-fn save_order(bs: BibleState, ctx: AppContext, moved: String, ids: Vec<String>) {
+fn save_order(
+    bs: BibleState,
+    ctx: AppContext,
+    moved: BiblePresentationId,
+    ids: Vec<BiblePresentationId>,
+) {
     bs.presentation_list_gen.update(|gen| *gen += 1);
     bs.presentations.update(|list| {
         list.sort_by_key(|p| ids.iter().position(|id| *id == p.id).unwrap_or(usize::MAX));
@@ -71,11 +81,11 @@ fn save_order(bs: BibleState, ctx: AppContext, moved: String, ids: Vec<String>) 
             .try_update(Option::take)
             .flatten()
         {
-            match bible::reorder_presentations(&ids).await {
+            match call(OrderPrepared, (), Order { ids }).await {
                 Ok(()) => {}
                 // 409: the list changed meanwhile (archived, added or moved
                 // elsewhere, even on this page): the reload below shows it.
-                Err(crate::api::ApiError::Status(409, _)) => {
+                Err(e) if e.is_conflict() => {
                     bs.presentation_order_waiting.set(None);
                     break;
                 }
@@ -95,7 +105,7 @@ fn save_order(bs: BibleState, ctx: AppContext, moved: String, ids: Vec<String>) 
 /// The keyed list moves a card with `insertBefore`, which drops the focus to
 /// `<body>`: give it back to the moved card's handle, so ↑ / ↓ keep working.
 /// Queued behind the list's render; only while nothing else took the focus.
-fn refocus_handle(id: String) {
+fn refocus_handle(id: BiblePresentationId) {
     leptos::task::spawn_local(async move {
         if !crate::utils::window::focus_is_free() {
             return;
@@ -114,9 +124,9 @@ fn refocus_handle(id: String) {
     });
 }
 
-fn current_ids(bs: BibleState) -> Vec<String> {
+fn current_ids(bs: BibleState) -> Vec<BiblePresentationId> {
     bs.presentations
-        .with_untracked(|list| list.iter().map(|p| p.id.clone()).collect())
+        .with_untracked(|list| list.iter().map(|p| p.id).collect())
 }
 
 /// The drag handle a pointer event concerns.
@@ -150,8 +160,15 @@ fn slot_under_pointer(ev: &PointerEvent) -> Option<usize> {
 
 /// A card's `<For>` key: the id plus every field the card shows, so a rename
 /// or a new slide count redraws it while a move only moves it.
-fn card_key(p: &BiblePresentationSummary) -> (String, String, usize, Option<chrono::NaiveDate>) {
-    (p.id.clone(), p.name.clone(), p.slide_count, p.sermon_date)
+fn card_key(
+    p: &PreparedRow,
+) -> (
+    BiblePresentationId,
+    String,
+    usize,
+    Option<chrono::NaiveDate>,
+) {
+    (p.id, p.name.clone(), p.slide_count, p.sermon_date)
 }
 
 /// The active list: one draggable card per presentation (keyed, so a move
@@ -207,16 +224,11 @@ pub(crate) fn PresentationList() -> impl IntoView {
 /// Only while this presentation is still the open one on the Pripravené tab
 /// of a phone: a tap on Naživo during the load hides the column (`display:
 /// none`, a zero rect) and must not move the console.
-fn show_slides_on_phone(bs: BibleState, phone: RwSignal<bool>, id: String) {
+fn show_slides_on_phone(bs: BibleState, phone: RwSignal<bool>, id: BiblePresentationId) {
     request_animation_frame(move || {
         let still_here = phone.try_get_untracked() == Some(true)
             && bs.bible_tab.try_get_untracked().as_deref() == Some("prepared")
-            && bs
-                .active_presentation_id
-                .try_get_untracked()
-                .flatten()
-                .as_ref()
-                == Some(&id);
+            && bs.active_presentation_id.try_get_untracked().flatten() == Some(id);
         if !still_here {
             return;
         }
@@ -233,18 +245,18 @@ fn show_slides_on_phone(bs: BibleState, phone: RwSignal<bool>, id: String) {
 
 /// Open a presentation: its slides go to the slide column (and, on a phone,
 /// on screen).
-fn open_presentation(bs: BibleState, id: String, phone: RwSignal<bool>) {
+fn open_presentation(bs: BibleState, id: BiblePresentationId, phone: RwSignal<bool>) {
     let active_id = bs.active_presentation_id;
     let active_slides = bs.active_presentation_slides;
     // Cards of the previous presentation must not stay clickable under the
     // new id: the server would refuse their slide ids.
-    if active_id.get_untracked().as_ref() != Some(&id) {
+    if active_id.get_untracked() != Some(id) {
         active_slides.set(Vec::new());
     }
-    active_id.set(Some(id.clone()));
+    active_id.set(Some(id));
     leptos::task::spawn_local(async move {
-        let answer = bible::get_presentation(&id).await;
-        if active_id.get_untracked().as_ref() != Some(&id) {
+        let answer = call(ReadPrepared, id, ()).await;
+        if active_id.get_untracked() != Some(id) {
             return;
         }
         if let Ok(detail) = answer {
@@ -255,97 +267,70 @@ fn open_presentation(bs: BibleState, id: String, phone: RwSignal<bool>) {
 }
 
 #[component]
-fn PresentationCard(presentation: BiblePresentationSummary) -> impl IntoView {
+fn PresentationCard(presentation: PreparedRow) -> impl IntoView {
     let bs = use_ctx!(BibleState);
     let ctx = use_ctx!(AppContext);
     let drag = bs.presentation_drag;
-    let id = presentation.id.clone();
+    let id = presentation.id;
     let name = presentation.name.clone();
     let count = presentation.slide_count;
     let badge = sermon_badge(&presentation);
 
     // The card's place, read from the list as it is NOW (never captured).
-    let position = {
-        let id = id.clone();
-        Memo::new(move |_| {
-            bs.presentations
-                .with(|list| list.iter().position(|p| p.id == id))
+    let position = Memo::new(move |_| {
+        bs.presentations
+            .with(|list| list.iter().position(|p| p.id == id))
+    });
+    let is_active = move || bs.active_presentation_id.get() == Some(id);
+    let dragging = move || drag.get().is_some_and(|d| d.id == id);
+    let marker = move || {
+        let d = drag.get().filter(|d| d.id != id)?;
+        let pos = position.get()?;
+        bs.presentations.with(|list| {
+            let from = list.iter().position(|p| p.id == d.id)?;
+            drop_marker(from, d.slot, pos, list.len())
         })
     };
-    let is_active = {
-        let id = id.clone();
-        move || bs.active_presentation_id.get().as_ref() == Some(&id)
-    };
-    let dragging = {
-        let id = id.clone();
-        move || drag.with(|d| d.as_ref().is_some_and(|d| d.id == id))
-    };
-    let marker = {
-        let id = id.clone();
-        move || {
-            let d = drag.get().filter(|d| d.id != id)?;
-            let pos = position.get()?;
-            bs.presentations.with(|list| {
-                let from = list.iter().position(|p| p.id == d.id)?;
-                drop_marker(from, d.slot, pos, list.len())
-            })
-        }
-    };
 
-    let on_click = {
-        let id = id.clone();
-        let phone = ctx.phone_shell;
-        move |_| open_presentation(bs, id.clone(), phone)
-    };
+    let phone = ctx.phone_shell;
+    let on_click = move |_| open_presentation(bs, id, phone);
     let on_edit = {
-        let id = id.clone();
         let name = name.clone();
         move |ev: MouseEvent| {
             ev.stop_propagation();
-            bs.modal_presentation_id.set(Some(id.clone()));
+            bs.modal_presentation_id.set(Some(id));
             bs.modal_presentation_name.set(name.clone());
         }
     };
-    let on_down = {
-        let id = id.clone();
-        move |ev: PointerEvent| {
-            if ev.button() != PRIMARY_BUTTON {
-                return;
-            }
-            let Some(handle) = handle_of(&ev) else {
-                return;
-            };
-            let _ = handle.set_pointer_capture(ev.pointer_id());
-            ev.prevent_default();
-            if let Some(slot) = position.get_untracked() {
-                drag.set(Some(PresentationDrag {
-                    id: id.clone(),
-                    slot,
-                }));
-            }
+    let on_down = move |ev: PointerEvent| {
+        if ev.button() != PRIMARY_BUTTON {
+            return;
+        }
+        let Some(handle) = handle_of(&ev) else {
+            return;
+        };
+        let _ = handle.set_pointer_capture(ev.pointer_id());
+        ev.prevent_default();
+        if let Some(slot) = position.get_untracked() {
+            drag.set(Some(PresentationDrag { id, slot }));
         }
     };
-    let on_move = {
-        let id = id.clone();
-        move |ev: PointerEvent| {
-            let Some(current) = drag.get_untracked().filter(|d| d.id == id) else {
-                return;
-            };
-            // No button held any more (a lost release): the drag ends.
-            if ev.buttons() == 0 {
-                drag.set(None);
-                return;
-            }
-            if let Some(slot) = slot_under_pointer(&ev) {
-                if slot != current.slot {
-                    drag.set(Some(PresentationDrag { slot, ..current }));
-                }
+    let on_move = move |ev: PointerEvent| {
+        let Some(current) = drag.get_untracked().filter(|d| d.id == id) else {
+            return;
+        };
+        // No button held any more (a lost release): the drag ends.
+        if ev.buttons() == 0 {
+            drag.set(None);
+            return;
+        }
+        if let Some(slot) = slot_under_pointer(&ev) {
+            if slot != current.slot {
+                drag.set(Some(PresentationDrag { slot, ..current }));
             }
         }
     };
     let on_up = {
-        let id = id.clone();
-        let ctx = ctx.clone();
         move |ev: PointerEvent| {
             let Some(current) = drag.get_untracked().filter(|d| d.id == id) else {
                 return;
@@ -353,30 +338,24 @@ fn PresentationCard(presentation: BiblePresentationSummary) -> impl IntoView {
             drag.set(None);
             let slot = slot_under_pointer(&ev).unwrap_or(current.slot);
             if let Some(ids) = reorder_to_slot(&current_ids(bs), &id, slot) {
-                save_order(bs, ctx.clone(), id.clone(), ids);
+                save_order(bs, ctx, id, ids);
             }
         }
     };
-    let on_cancel = {
-        let id = id.clone();
-        move |_: PointerEvent| {
-            if drag.with_untracked(|d| d.as_ref().is_some_and(|d| d.id == id)) {
-                drag.set(None);
-            }
+    let on_cancel = move |_: PointerEvent| {
+        if drag.get_untracked().is_some_and(|d| d.id == id) {
+            drag.set(None);
         }
     };
-    let on_key = {
-        let id = id.clone();
-        move |ev: KeyboardEvent| {
-            let up = match ev.key().as_str() {
-                "ArrowUp" => true,
-                "ArrowDown" => false,
-                _ => return,
-            };
-            ev.prevent_default();
-            if let Some(ids) = reorder_one_step(&current_ids(bs), &id, up) {
-                save_order(bs, ctx.clone(), id.clone(), ids);
-            }
+    let on_key = move |ev: KeyboardEvent| {
+        let up = match ev.key().as_str() {
+            "ArrowUp" => true,
+            "ArrowDown" => false,
+            _ => return,
+        };
+        ev.prevent_default();
+        if let Some(ids) = reorder_one_step(&current_ids(bs), &id, up) {
+            save_order(bs, ctx, id, ids);
         }
     };
 
@@ -384,7 +363,7 @@ fn PresentationCard(presentation: BiblePresentationSummary) -> impl IntoView {
         <div
             class="operator__presentation-card"
             class:is-active=is_active
-            data-presentation-id=id.clone()
+            data-presentation-id=id.to_string()
             data-role="presentation-card"
             data-dragging=move || if dragging() { "true" } else { "false" }
             data-drop=marker
@@ -401,7 +380,7 @@ fn PresentationCard(presentation: BiblePresentationSummary) -> impl IntoView {
                     on:pointerdown=on_down
                     on:pointermove=on_move
                     on:pointerup=on_up
-                    on:pointercancel=on_cancel.clone()
+                    on:pointercancel=on_cancel
                     on:lostpointercapture=on_cancel
                     on:keydown=on_key
                 >"⠿"</button>
@@ -459,21 +438,19 @@ pub(crate) fn PresentationArchive() -> impl IntoView {
 }
 
 #[component]
-fn ArchivedCard(presentation: BiblePresentationSummary) -> impl IntoView {
+fn ArchivedCard(presentation: PreparedRow) -> impl IntoView {
     let bs = use_ctx!(BibleState);
     let ctx = use_ctx!(AppContext);
-    let id = presentation.id.clone();
+    let id = presentation.id;
     let name = presentation.name.clone();
     let badge = sermon_badge(&presentation);
 
     let on_restore = {
-        let id = id.clone();
         let name = name.clone();
-        let ctx = ctx.clone();
         move |_: MouseEvent| {
-            let (id, name, ctx) = (id.clone(), name.clone(), ctx.clone());
+            let (name, ctx) = (name.clone(), ctx);
             leptos::task::spawn_local(async move {
-                match bible::restore_presentation(&id).await {
+                match call(RestorePrepared, id, ()).await {
                     Ok(()) => toast(&ctx, "success", format!("Obnovené: {name}")),
                     Err(e) => toast(&ctx, "error", format!("Obnovenie zlyhalo: {e}")),
                 }
@@ -482,7 +459,6 @@ fn ArchivedCard(presentation: BiblePresentationSummary) -> impl IntoView {
         }
     };
     let on_delete = {
-        let id = id.clone();
         let name = name.clone();
         move |_: MouseEvent| {
             let question = format!("Natrvalo zmazať „{name}“? Toto sa nedá vrátiť.");
@@ -492,11 +468,11 @@ fn ArchivedCard(presentation: BiblePresentationSummary) -> impl IntoView {
             if !confirmed {
                 return;
             }
-            let (id, name, ctx) = (id.clone(), name.clone(), ctx.clone());
+            let (name, ctx) = (name.clone(), ctx);
             leptos::task::spawn_local(async move {
-                match bible::delete_presentation(&id).await {
+                match call(DeletePrepared, id, ()).await {
                     Ok(()) => {
-                        if bs.active_presentation_id.get_untracked().as_ref() == Some(&id) {
+                        if bs.active_presentation_id.get_untracked() == Some(id) {
                             bs.active_presentation_id.set(None);
                             bs.active_presentation_slides.set(Vec::new());
                         }
@@ -510,7 +486,7 @@ fn ArchivedCard(presentation: BiblePresentationSummary) -> impl IntoView {
     };
 
     view! {
-        <div class="bible__archived-card" data-role="archived-presentation" data-presentation-id=id>
+        <div class="bible__archived-card" data-role="archived-presentation" data-presentation-id=id.to_string()>
             <div class="bible__presentation-head">
                 <strong class="bible__presentation-name">{name}</strong>
             </div>

@@ -3,11 +3,12 @@
 //! state. Nothing here reaches a wall (T11).
 
 use leptos::prelude::*;
+use presenter_api::bible::console::ReadPreferences;
+use presenter_api::bible::sermons::{RemakeSlides, Seen, SermonSlide};
 
 use super::sermon_editor::{write, Editor};
 use super::sheet::Sheet;
-use crate::api::bible as bible_api;
-use crate::api::sermons::{self, SermonSlide};
+use crate::api::call::call;
 use crate::state::bible::slide_char_count;
 use crate::state::sermon_edit::SaveState;
 
@@ -30,7 +31,7 @@ fn char_badge(field: &'static str, text: &str, limit: Option<u32>) -> impl IntoV
 fn slide_view(slide: SermonSlide, limit: Option<u32>) -> impl IntoView {
     let has_secondary = !slide.secondary_text.is_empty();
     view! {
-        <article class="sermon-slide" data-role="sermon-slide" data-slide-id=slide.id.clone()>
+        <article class="sermon-slide" data-role="sermon-slide" data-slide-id=slide.id.to_string()>
             <div class="sermon-slide__head">
                 <h3 class="sermon-slide__label" data-role="sermon-slide-label">
                     {slide.main_reference.clone()}
@@ -57,7 +58,7 @@ pub(super) fn PreviewSheet(e: Editor) -> impl IntoView {
     let limit = RwSignal::new(None);
     leptos::task::spawn_local(async move {
         // Without the preference the badges still count, none reads as over.
-        if let Ok(preferences) = bible_api::get_preferences().await {
+        if let Ok(preferences) = call(ReadPreferences, (), ()).await {
             limit.set(Some(preferences.character_limit));
         }
     });
@@ -82,7 +83,7 @@ pub(super) fn PreviewSheet(e: Editor) -> impl IntoView {
         write(
             e,
             "Kázeň sa medzitým zmenila — skús znova",
-            move |id, revision| async move { sermons::regenerate(&id, revision).await },
+            move |id, expected_revision| call(RemakeSlides, id, Seen { expected_revision }),
         );
     };
     view! {

@@ -5,7 +5,7 @@ paths:
   - "crates/presenter-server/src/router/bible/study_audio*.rs"
   - "crates/presenter-ui/src/pages/study/audio.rs"
   - "crates/presenter-ui/src/state/study_audio.rs"
-  - "crates/presenter-ui/src/api/study_audio.rs"
+  - "crates/presenter-api/src/study/audio.rs"
   - "tests/e2e/study-audio*.ts"
 ---
 

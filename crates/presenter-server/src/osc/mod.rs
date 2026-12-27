@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use crate::{config::OscConfig, state::AppState};
 use chrono::{DateTime, Utc};
+use presenter_api::devices::ableton::OscStatusSnapshot;
 use presenter_core::{OscSettings, VelocityMode};
 use tokio::sync::oneshot;
 use tokio::{
@@ -70,26 +71,6 @@ impl OscStatusInner {
         status.host_port = host_port;
         status
     }
-}
-
-#[derive(Debug, Clone, serde::Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct OscStatusSnapshot {
-    pub enabled: bool,
-    pub listening: bool,
-    pub listen_port: u16,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub host_port: Option<u16>,
-    pub address_pattern: String,
-    pub velocity_mode: VelocityMode,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub last_message_at: Option<DateTime<Utc>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub last_note: Option<u8>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub last_velocity: Option<u8>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub last_error: Option<String>,
 }
 
 impl From<&OscStatusInner> for OscStatusSnapshot {

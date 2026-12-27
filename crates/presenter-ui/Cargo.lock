@@ -1090,8 +1090,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "presenter-api"
+version = "1.3.3"
+dependencies = [
+ "chrono",
+ "percent-encoding",
+ "presenter-core",
+ "serde",
+ "serde_json",
+ "uuid",
+]
+
+[[package]]
 name = "presenter-core"
-version = "1.3.2"
+version = "1.3.3"
 dependencies = [
  "chrono",
  "serde",
@@ -1113,6 +1125,7 @@ dependencies = [
  "js-sys",
  "leptos",
  "log",
+ "presenter-api",
  "presenter-core",
  "serde",
  "serde-wasm-bindgen",

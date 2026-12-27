@@ -5,32 +5,32 @@
 //! DOM/Leptos wiring. Reused from `slide_list.rs`.
 
 use leptos::prelude::*;
+use presenter_api::library::slides::{OrderSlides, Paste, PasteSlides, SlideOrder};
+use presenter_core::{PresentationId, SlideId};
 use wasm_bindgen::closure::Closure;
 use wasm_bindgen::JsCast;
 
-use crate::api;
-use crate::api::ApiError;
+use crate::api::call::call;
 use crate::state::operator::{ClipboardMode, OperatorState, SlideClipboard};
 use crate::state::AppContext;
 
-use super::slide_save::apply_structural_slides;
+use super::slide_save::{change_slides, is_shown, read_again};
 use super::slide_selection_logic::{
     cut_splice_order, range_select_by_anchor_id, shortcut_action, ShortcutAction,
 };
 
 /// Ordered slide ids of the currently open presentation (untracked snapshot).
-fn current_slide_ids(ctx: &AppContext) -> Vec<String> {
-    ctx.selected_presentation
-        .get_untracked()
-        .map(|p| p.slides.iter().map(|s| s.id.to_string()).collect())
-        .unwrap_or_default()
+fn current_slide_ids(ctx: AppContext) -> Vec<SlideId> {
+    ctx.selected_presentation.with_untracked(|song| {
+        let slides = song.iter().flat_map(|song| &song.slides);
+        slides.map(|slide| slide.id).collect()
+    })
 }
 
 /// The open presentation's id, or `None` when nothing is loaded.
-fn current_pres_id(ctx: &AppContext) -> Option<String> {
-    ctx.selected_presentation
-        .get_untracked()
-        .map(|p| p.id.to_string())
+fn current_pres_id(ctx: AppContext) -> Option<PresentationId> {
+    let song = ctx.selected_presentation;
+    song.with_untracked(|song| song.as_ref().map(|song| song.id))
 }
 
 /// True while a TEXT-ENTRY field — a textarea, a `<select>`, a
@@ -66,13 +66,13 @@ fn text_entry_focused() -> bool {
 /// Per-card `Memo`: is this slide currently selected? Copy + `PartialEq`, so
 /// the checkbox `checked` and the `--selected` class update WITHOUT a list
 /// rebuild.
-pub(super) fn selected_memo(op: &OperatorState, slide_id: String) -> Memo<bool> {
+pub(super) fn selected_memo(op: OperatorState, slide_id: SlideId) -> Memo<bool> {
     let selected = op.selected_slide_ids;
     Memo::new(move |_| selected.with(|s| s.contains(&slide_id)))
 }
 
 /// Per-card `Memo`: is this slide part of a `Cut` clipboard (→ dim + badge)?
-pub(super) fn cut_memo(op: &OperatorState, slide_id: String) -> Memo<bool> {
+pub(super) fn cut_memo(op: OperatorState, slide_id: SlideId) -> Memo<bool> {
     let clipboard = op.clipboard;
     Memo::new(move |_| {
         clipboard.with(|c| {
@@ -90,10 +90,10 @@ pub(super) fn cut_memo(op: &OperatorState, slide_id: String) -> Memo<bool> {
 pub(super) fn render_select_checkbox(
     ctx: AppContext,
     op: OperatorState,
-    slide_id: String,
+    slide_id: SlideId,
     index: usize,
 ) -> impl IntoView {
-    let checked = selected_memo(&op, slide_id.clone());
+    let checked = selected_memo(op, slide_id);
     view! {
         <input
             type="checkbox"
@@ -112,7 +112,7 @@ pub(super) fn render_select_checkbox(
                 // reactive UI (selection count, `--selected` card class)
                 // stays correct. `on:click` itself is kept — Shift+click
                 // needs `shift_key()`, which `on:change` cannot see.
-                let ids = current_slide_ids(&ctx);
+                let ids = current_slide_ids(ctx);
                 let mut handled_as_range = false;
                 if ev.shift_key() {
                     if let Some(anchor_id) = op.selection_anchor_id.get_untracked() {
@@ -121,7 +121,7 @@ pub(super) fn render_select_checkbox(
                         // to a plain click below, never a guessed range.
                         if let Some(next) = range_select_by_anchor_id(
                             &ids,
-                            &anchor_id,
+                            anchor_id,
                             index,
                             &op.selected_slide_ids.get_untracked(),
                         ) {
@@ -133,13 +133,12 @@ pub(super) fn render_select_checkbox(
                 if !handled_as_range {
                     // Plain click (or Shift with no anchor yet, or a
                     // vanished anchor): toggle this id.
-                    let sid = slide_id.clone();
                     op.selected_slide_ids.update(|set| {
-                        if !set.remove(&sid) {
-                            set.insert(sid);
+                        if !set.remove(&slide_id) {
+                            set.insert(slide_id);
                         }
                     });
-                    op.selection_anchor_id.set(Some(slide_id.clone()));
+                    op.selection_anchor_id.set(Some(slide_id));
                 }
                 // Without `prevent_default`, the browser's own native toggle
                 // already applied its OWN idea of `checked` before this
@@ -168,9 +167,6 @@ pub(super) fn render_insertion_bar(
     op: OperatorState,
     gap: usize,
 ) -> impl IntoView {
-    let ctx_drop = ctx.clone();
-    let op_drop = op.clone();
-    let op_click = op.clone();
     let paste_target_gap = op.paste_target_gap;
     let dragging_clipboard = op.dragging_clipboard;
     view! {
@@ -185,12 +181,12 @@ pub(super) fn render_insertion_bar(
                 }
             }
             on:drop=move |ev: web_sys::DragEvent| {
-                if op_drop.dragging_clipboard.get_untracked() {
+                if op.dragging_clipboard.get_untracked() {
                     ev.prevent_default();
-                    paste_at_gap(&ctx_drop, &op_drop, gap);
+                    paste_at_gap(ctx, op, gap);
                 }
             }
-            on:click=move |_| paste_at_gap(&ctx, &op_click, gap)
+            on:click=move |_| paste_at_gap(ctx, op, gap)
         >
             <span class="operator__slide-insert-hint">"Vložiť sem"</span>
         </div>
@@ -198,17 +194,17 @@ pub(super) fn render_insertion_bar(
 }
 
 /// Copy the current selection into the clipboard (`Copy` mode). No-op if empty.
-pub(super) fn copy_selection(ctx: &AppContext, op: &OperatorState) {
+pub(super) fn copy_selection(ctx: AppContext, op: OperatorState) {
     set_clipboard(ctx, op, ClipboardMode::Copy);
 }
 
 /// Cut the current selection into the clipboard (`Cut` mode). Non-destructive:
 /// the originals stay until a paste succeeds. No-op if empty.
-pub(super) fn cut_selection(ctx: &AppContext, op: &OperatorState) {
+pub(super) fn cut_selection(ctx: AppContext, op: OperatorState) {
     set_clipboard(ctx, op, ClipboardMode::Cut);
 }
 
-fn set_clipboard(ctx: &AppContext, op: &OperatorState, mode: ClipboardMode) {
+fn set_clipboard(ctx: AppContext, op: OperatorState, mode: ClipboardMode) {
     let Some(pres_id) = current_pres_id(ctx) else {
         return;
     };
@@ -217,7 +213,7 @@ fn set_clipboard(ctx: &AppContext, op: &OperatorState, mode: ClipboardMode) {
         return;
     }
     // Capture in list order.
-    let slide_ids: Vec<String> = current_slide_ids(ctx)
+    let slide_ids: Vec<SlideId> = current_slide_ids(ctx)
         .into_iter()
         .filter(|id| selected.contains(id))
         .collect();
@@ -236,7 +232,7 @@ fn set_clipboard(ctx: &AppContext, op: &OperatorState, mode: ClipboardMode) {
 
 /// Clear the clipboard, selection, anchor, and paste target (Escape / Clear /
 /// presentation switch). Nothing is deleted — a cut is simply abandoned.
-pub(super) fn clear_selection_and_clipboard(op: &OperatorState) {
+pub(super) fn clear_selection_and_clipboard(op: OperatorState) {
     op.clipboard.set(None);
     op.selected_slide_ids.set(std::collections::HashSet::new());
     op.selection_anchor_id.set(None);
@@ -248,8 +244,8 @@ pub(super) fn clear_selection_and_clipboard(op: &OperatorState) {
 /// `gap` must land BEFORE; `None` when `gap` is at (or past) the end
 /// (#558 V8). Resolved fresh from the live DOM-backed list, never a value
 /// captured earlier.
-fn anchor_slide_id_for_gap(ctx: &AppContext, gap: usize) -> Option<String> {
-    current_slide_ids(ctx).get(gap).cloned()
+fn anchor_slide_id_for_gap(ctx: AppContext, gap: usize) -> Option<SlideId> {
+    current_slide_ids(ctx).get(gap).copied()
 }
 
 /// Paste the clipboard at `gap` (0..=len). Copy → the paste endpoint (by
@@ -259,7 +255,7 @@ fn anchor_slide_id_for_gap(ctx: &AppContext, gap: usize) -> Option<String> {
 /// (insertion-bar click/drop, the toolbar Paste button, Ctrl+V) funnels
 /// through, so it is also the single place that guards against queuing a
 /// second paste while one is already resolving (F3).
-pub(super) fn paste_at_gap(ctx: &AppContext, op: &OperatorState, gap: usize) {
+pub(super) fn paste_at_gap(ctx: AppContext, op: OperatorState, gap: usize) {
     // F3: never queue a second paste while one is still in flight — without
     // this, a rapid double-click on the Paste button, held Ctrl+V
     // key-repeat, or a stray extra bar click could each fire their own
@@ -290,144 +286,48 @@ pub(super) fn paste_at_gap(ctx: &AppContext, op: &OperatorState, gap: usize) {
     }
 }
 
-/// Apply a server slide list to `selected_presentation` under the
-/// `slide_edit_seq` staleness guard (#552/#556) — the same guard the
-/// reorder/insert/duplicate paths use. `my_seq` is captured by the caller
-/// BEFORE the async request.
-///
-/// #558 V4: the seq guard alone does not cover a PRESENTATION SWITCH — if
-/// the operator switches to a DIFFERENT presentation while this request is
-/// still in flight, `slide_edit_seq` may be unchanged (nothing else bumped
-/// it in the meantime), so the stale seq check alone would apply THIS
-/// response onto the NOW-selected (unrelated) presentation. `pres_id` is
-/// captured by the caller at request time; apply only if the currently
-/// selected presentation is still that same one.
-async fn apply_slides_guarded(
-    ctx: &AppContext,
-    op: &OperatorState,
-    pres_id: String,
-    slides: Vec<presenter_core::Slide>,
-    my_seq: u64,
-) {
-    apply_structural_slides(
-        pres_id,
-        slides,
-        ctx.selected_presentation,
-        op.slide_edit_seq,
-        op.save_status,
-        my_seq,
-    )
-    .await;
-}
-
-/// Is `pres_id` still the presentation currently open? An async paste
-/// response can resolve well after the operator has switched away — or
-/// switched to a different presentation and started a FRESH copy there
-/// (F2). A late response for an abandoned presentation must never
-/// disarm/wipe the state belonging to whatever is open now.
-fn still_on_presentation(ctx: &AppContext, pres_id: &str) -> bool {
-    ctx.selected_presentation
-        .get_untracked()
-        .map(|pres| pres.id.to_string() == pres_id)
-        .unwrap_or(false)
+/// The choice of a place is over; the next one starts from nothing (#602).
+fn stop_choosing(op: OperatorState) {
+    op.choosing_paste_target.set(false);
+    op.paste_target_gap.set(None);
 }
 
 fn paste_copy(
-    ctx: &AppContext,
-    op: &OperatorState,
-    pres_id: String,
-    ids: Vec<String>,
-    anchor_slide_id: Option<String>,
+    ctx: AppContext,
+    op: OperatorState,
+    song: PresentationId,
+    slide_ids: Vec<SlideId>,
+    anchor_slide_id: Option<SlideId>,
 ) {
-    op.slide_edit_seq.update(|s| *s += 1);
-    let my_seq = op.slide_edit_seq.get_untracked();
-    let ctx = ctx.clone();
-    let op = op.clone();
+    let ask = Paste {
+        slide_ids,
+        anchor_slide_id,
+    };
     leptos::task::spawn_local(async move {
-        match api::presentations::paste_slides(&pres_id, ids, anchor_slide_id).await {
-            Ok(slides) => {
-                let pres_id_for_guard = pres_id.clone();
-                apply_slides_guarded(&ctx, &op, pres_id, slides, my_seq).await;
-                // F2: guard with the SAME still-here check the 409 arm
-                // below uses. Without it, a success response landing after
-                // the operator switched presentations and started a FRESH
-                // copy/cut there would disarm the FRESH chooser out from
-                // under them.
-                if still_on_presentation(&ctx, &pres_id_for_guard) {
-                    // Copy clipboard is KEPT so the user can paste again —
-                    // but the "choosing a paste target" interaction (#602
-                    // defect 3) is OVER: this completed paste, so the grid
-                    // returns to its normal multi-column layout. A later
-                    // re-paste (toolbar Paste button / Ctrl+V) re-arms the
-                    // chooser instead of silently reusing this now-stale
-                    // gap (#602 re-paste regression) — `paste_target_gap`
-                    // must not survive a completed interaction either.
-                    op.choosing_paste_target.set(false);
-                    op.paste_target_gap.set(None);
-                }
-            }
-            Err(ApiError::Status(422, _)) => {
-                // F2: same still-here guard — a stale 422 for an abandoned
-                // presentation must not wipe a FRESH clipboard the operator
-                // may have already set up on whatever they switched to.
-                if still_on_presentation(&ctx, &pres_id) {
-                    op.clipboard.set(None);
-                    op.choosing_paste_target.set(false);
-                    op.paste_target_gap.set(None);
-                    ctx.show_toast("Tieto snímky už neexistujú", "error");
-                }
-            }
-            Err(ApiError::Status(409, _)) => {
-                // #558 V8: the anchor slide vanished (a concurrent structural
-                // edit removed it) — refresh from the server instead of
-                // guessing a new position. Clipboard is KEPT so the user can
-                // retry the paste against the fresh list.
-                //
-                // #558 W1: this used to apply the refetched detail
-                // UNCONDITIONALLY — bypassing the V4 presentation-switch
-                // guard `apply_slides_guarded` enforces on the success path.
-                // If the operator switched away from `pres_id` while this
-                // request was still in flight, painting a refetch of the
-                // OLD (now unrelated) presentation onto whatever is now
-                // selected would be exactly the V4 bug this guards against.
-                // Recover ONLY if `pres_id` is STILL the selected
-                // presentation; otherwise there is nothing to recover onto.
-                if still_on_presentation(&ctx, &pres_id) {
-                    // #558 X1: the W1 guard above only covers the window
-                    // BEFORE this recovery GET — its OWN `.await` opens a
-                    // SECOND window the operator can switch presentations
-                    // (or make another edit) in. Re-check BOTH still-here
-                    // and the `slide_edit_seq` guard (the identical idiom
-                    // `apply_slides_guarded` uses on the success path) once
-                    // the GET resolves; apply only if both still hold, else
-                    // drop the response silently — nothing to recover onto.
-                    if let Ok(detail) = api::presentations::get_presentation(&pres_id).await {
-                        if still_on_presentation(&ctx, &pres_id)
-                            && op.slide_edit_seq.get_untracked() == my_seq
-                        {
-                            ctx.selected_presentation.set(Some(detail.presentation));
-                            ctx.show_toast(
-                                "Miesto vloženia sa zmenilo — obnovené, skús znova",
-                                "error",
-                            );
-                        }
-                    }
-                }
-                // #558 X3: NOT still-here means there is nothing to recover
-                // onto — the presentation-switch effect already cleared the
-                // (now stale) clipboard. Writing `clipboard.set(None)` here
-                // would instead wipe a FRESH clipboard the operator may have
-                // just set on whatever they switched to, so this branch does
-                // nothing at all.
-            }
-            Err(_) => {
-                // Clipboard KEPT so the user can retry.
+        let pasted = change_slides(ctx, op, song, call(PasteSlides, song, ask)).await;
+        match pasted {
+            Err(err) if !err.is_refused_write() && !err.is_conflict() => {
                 ctx.show_toast("Vloženie zlyhalo — skús znova", "error");
             }
+            // The rest is only for the song the paste was made in: another one
+            // open by now may have its own slides in the clipboard.
+            _ if !is_shown(ctx, song) => {}
+            // The clipboard is kept: the same slides can go elsewhere too.
+            Ok(()) => stop_choosing(op),
+            Err(err) if err.is_refused_write() => {
+                op.clipboard.set(None);
+                stop_choosing(op);
+                ctx.show_toast("Tieto snímky už neexistujú", "error");
+            }
+            // The slide they should have gone before is gone: the operator
+            // chooses the place again in the song as it is now (#558).
+            Err(_) => {
+                if read_again(ctx, op, song).await {
+                    let told = "Miesto vloženia sa zmenilo — obnovené, skús znova";
+                    ctx.show_toast(told, "error");
+                }
+            }
         }
-        // F3: the request has now fully resolved (every arm above,
-        // including the 409 arm's own nested `.await`, has run) — clear
-        // the in-flight guard so the NEXT paste activation is allowed.
         op.paste_in_flight.set(false);
     });
 }
@@ -447,7 +347,7 @@ fn paste_copy(
 /// `unwrap_or(len)`, silently pasting at the END of the list with no undo.
 /// Falling through is gone: with no gap armed, EVERY activation just
 /// (re-)arms the chooser and returns, no matter how many times it fires.
-fn paste_at_target_or_rearm(ctx: &AppContext, op: &OperatorState) {
+fn paste_at_target_or_rearm(ctx: AppContext, op: OperatorState) {
     if op.clipboard.get_untracked().is_none() {
         return;
     }
@@ -459,36 +359,27 @@ fn paste_at_target_or_rearm(ctx: &AppContext, op: &OperatorState) {
     paste_at_gap(ctx, op, gap.min(len));
 }
 
-fn paste_cut(ctx: &AppContext, op: &OperatorState, pres_id: String, ids: Vec<String>, gap: usize) {
-    let current = current_slide_ids(ctx);
-    let Some(final_order) = cut_splice_order(&current, &ids, gap) else {
-        // A stale cut (an id vanished): drop the clipboard + marks.
-        // `paste_at_gap` already set `paste_in_flight` before calling in —
-        // this early return never reaches the spawned task below, so it
-        // must clear the flag itself or every later paste would be
-        // permanently blocked (F3).
+fn paste_cut(
+    ctx: AppContext,
+    op: OperatorState,
+    song: PresentationId,
+    cut: Vec<SlideId>,
+    gap: usize,
+) {
+    let Some(slide_ids) = cut_splice_order(&current_slide_ids(ctx), &cut, gap) else {
         clear_selection_and_clipboard(op);
         op.paste_in_flight.set(false);
         ctx.show_toast("Tieto snímky už neexistujú", "error");
         return;
     };
-    op.slide_edit_seq.update(|s| *s += 1);
-    let my_seq = op.slide_edit_seq.get_untracked();
-    let ctx = ctx.clone();
-    let op = op.clone();
+    let change = call(OrderSlides, song, SlideOrder { slide_ids });
     leptos::task::spawn_local(async move {
-        match api::presentations::reorder_slides(&pres_id, final_order).await {
-            Ok(slides) => {
-                apply_slides_guarded(&ctx, &op, pres_id, slides, my_seq).await;
-                // The cut is consumed — clear clipboard + selection.
-                clear_selection_and_clipboard(&op);
-            }
-            Err(_) => {
-                // Originals stay in place, still marked; retry or Escape.
-                ctx.show_toast("Presun zlyhal — skús znova", "error");
-            }
+        match change_slides(ctx, op, song, change).await {
+            Ok(()) if is_shown(ctx, song) => clear_selection_and_clipboard(op),
+            Ok(()) => {}
+            // The slides stay where they were, still marked.
+            Err(_) => ctx.show_toast("Presun zlyhal — skús znova", "error"),
         }
-        // F3: request fully resolved — allow the next paste activation.
         op.paste_in_flight.set(false);
     });
 }
@@ -497,11 +388,11 @@ fn paste_cut(ctx: &AppContext, op: &OperatorState, pres_id: String, ids: Vec<Str
 /// scope: one presentation). Called once from `SlideList`.
 pub(super) fn setup_selection_clear_on_switch(ctx: AppContext, op: OperatorState) {
     let selected_presentation_id = ctx.selected_presentation_id;
-    Effect::new(move |prev: Option<Option<String>>| {
+    Effect::new(move |prev: Option<Option<PresentationId>>| {
         let current = selected_presentation_id.get();
         if let Some(prev) = prev {
             if prev != current {
-                clear_selection_and_clipboard(&op);
+                clear_selection_and_clipboard(op);
             }
         }
         current
@@ -566,26 +457,26 @@ pub(super) fn setup_clipboard_keyboard(ctx: AppContext, op: OperatorState) {
                 ShortcutAction::Copy => {
                     if !op.selected_slide_ids.get_untracked().is_empty() {
                         ev.prevent_default();
-                        copy_selection(&ctx, &op);
+                        copy_selection(ctx, op);
                     }
                 }
                 ShortcutAction::Cut => {
                     if !op.selected_slide_ids.get_untracked().is_empty() {
                         ev.prevent_default();
-                        cut_selection(&ctx, &op);
+                        cut_selection(ctx, op);
                     }
                 }
                 ShortcutAction::Paste => {
                     if op.clipboard.get_untracked().is_some() {
                         ev.prevent_default();
-                        paste_at_target_or_rearm(&ctx, &op);
+                        paste_at_target_or_rearm(ctx, op);
                     }
                 }
                 ShortcutAction::Clear => {
                     if op.clipboard.get_untracked().is_some()
                         || !op.selected_slide_ids.get_untracked().is_empty()
                     {
-                        clear_selection_and_clipboard(&op);
+                        clear_selection_and_clipboard(op);
                     }
                 }
             }
@@ -622,120 +513,104 @@ pub fn SlideSelectionPanel() -> impl IntoView {
 
     view! {
         <Show when=visible fallback=|| ()>
-            {
-                let ctx = ctx.clone();
-                let op = op.clone();
-                move || {
-                    let ctx_copy = ctx.clone();
-                    let ctx_cut = ctx.clone();
-                    let ctx_paste = ctx.clone();
-                    let op_copy = op.clone();
-                    let op_cut = op.clone();
-                    let op_paste = op.clone();
-                    let op_clear = op.clone();
-                    let op_drag = op.clone();
-                    view! {
-                        <div class="operator__slide-selection" data-role="slide-selection-panel">
-                            <span
-                                class="operator__slide-selection-count"
-                                data-role="slide-selection-count"
-                            >
-                                {move || format!("Vybrané: {}", selected_slide_ids.with(|s| s.len()))}
-                            </span>
-                            <button
-                                type="button"
-                                class="operator__list-action"
-                                data-action="copy"
-                                data-role="slide-copy"
-                                title="Kopírovať vybrané snímky (Ctrl+C)"
-                                on:click=move |_| copy_selection(&ctx_copy, &op_copy)
-                            >
-                                "Kopírovať "
-                                <span
-                                    class="operator__slide-selection-shortcut"
-                                    data-role="slide-selection-shortcut"
-                                >"Ctrl+C"</span>
-                            </button>
-                            <button
-                                type="button"
-                                class="operator__list-action"
-                                data-action="cut"
-                                data-role="slide-cut"
-                                title="Vystrihnúť vybrané snímky (Ctrl+X)"
-                                on:click=move |_| cut_selection(&ctx_cut, &op_cut)
-                            >
-                                "Vystrihnúť "
-                                <span
-                                    class="operator__slide-selection-shortcut"
-                                    data-role="slide-selection-shortcut"
-                                >"Ctrl+X"</span>
-                            </button>
-                            <button
-                                type="button"
-                                class="operator__list-action"
-                                data-action="paste"
-                                data-role="slide-paste"
-                                // F3: this activation may just be ARMING the
-                                // chooser (no gap highlighted yet) rather
-                                // than pasting — the static "at the
-                                // highlighted gap" wording was wrong for
-                                // that first click. Reflect which state
-                                // this button is actually in.
-                                title=move || {
-                                    if paste_target_gap.get().is_some() {
-                                        "Vložiť na zvýraznené miesto (Ctrl+V)"
-                                    } else {
-                                        "Klikni na medzeru, kam vložiť, potom znova Vložiť (Ctrl+V)"
-                                    }
-                                }
-                                prop:disabled=move || clipboard.get().is_none()
-                                on:click=move |_| paste_at_target_or_rearm(&ctx_paste, &op_paste)
-                            >
-                                "Vložiť "
-                                <span
-                                    class="operator__slide-selection-shortcut"
-                                    data-role="slide-selection-shortcut"
-                                >"Ctrl+V"</span>
-                            </button>
-                            <button
-                                type="button"
-                                class="operator__list-action"
-                                data-action="clear"
-                                data-role="slide-clear"
-                                title="Zrušiť výber a schránku (Esc)"
-                                on:click=move |_| clear_selection_and_clipboard(&op_clear)
-                            >
-                                "Zrušiť "
-                                <span
-                                    class="operator__slide-selection-shortcut"
-                                    data-role="slide-selection-shortcut"
-                                >"Esc"</span>
-                            </button>
-                            <Show when=move || clipboard.get().is_some() fallback=|| ()>
-                                {
-                                    let dragging_clipboard = op_drag.dragging_clipboard;
-                                    view! {
-                                        <span
-                                            class="operator__slide-selection-drag"
-                                            data-role="clipboard-drag"
-                                            draggable="true"
-                                            title="Pretiahni blok na medzeru"
-                                            on:dragstart=move |ev: web_sys::DragEvent| {
-                                                if let Some(dt) = ev.data_transfer() {
-                                                    let _ = dt.set_data("application/x-slide-clipboard", "1");
-                                                    dt.set_effect_allowed("move");
-                                                }
-                                                dragging_clipboard.set(true);
-                                            }
-                                            on:dragend=move |_| dragging_clipboard.set(false)
-                                        >"\u{2195} Presunúť blok"</span>
-                                    }
-                                }
-                            </Show>
-                        </div>
+            <div class="operator__slide-selection" data-role="slide-selection-panel">
+                <span
+                    class="operator__slide-selection-count"
+                    data-role="slide-selection-count"
+                >
+                    {move || format!("Vybrané: {}", selected_slide_ids.with(|s| s.len()))}
+                </span>
+                <button
+                    type="button"
+                    class="operator__list-action"
+                    data-action="copy"
+                    data-role="slide-copy"
+                    title="Kopírovať vybrané snímky (Ctrl+C)"
+                    on:click=move |_| copy_selection(ctx, op)
+                >
+                    "Kopírovať "
+                    <span
+                        class="operator__slide-selection-shortcut"
+                        data-role="slide-selection-shortcut"
+                    >"Ctrl+C"</span>
+                </button>
+                <button
+                    type="button"
+                    class="operator__list-action"
+                    data-action="cut"
+                    data-role="slide-cut"
+                    title="Vystrihnúť vybrané snímky (Ctrl+X)"
+                    on:click=move |_| cut_selection(ctx, op)
+                >
+                    "Vystrihnúť "
+                    <span
+                        class="operator__slide-selection-shortcut"
+                        data-role="slide-selection-shortcut"
+                    >"Ctrl+X"</span>
+                </button>
+                <button
+                    type="button"
+                    class="operator__list-action"
+                    data-action="paste"
+                    data-role="slide-paste"
+                    // F3: this activation may just be ARMING the
+                    // chooser (no gap highlighted yet) rather
+                    // than pasting — the static "at the
+                    // highlighted gap" wording was wrong for
+                    // that first click. Reflect which state
+                    // this button is actually in.
+                    title=move || {
+                        if paste_target_gap.get().is_some() {
+                            "Vložiť na zvýraznené miesto (Ctrl+V)"
+                        } else {
+                            "Klikni na medzeru, kam vložiť, potom znova Vložiť (Ctrl+V)"
+                        }
                     }
-                }
-            }
+                    prop:disabled=move || clipboard.get().is_none()
+                    on:click=move |_| paste_at_target_or_rearm(ctx, op)
+                >
+                    "Vložiť "
+                    <span
+                        class="operator__slide-selection-shortcut"
+                        data-role="slide-selection-shortcut"
+                    >"Ctrl+V"</span>
+                </button>
+                <button
+                    type="button"
+                    class="operator__list-action"
+                    data-action="clear"
+                    data-role="slide-clear"
+                    title="Zrušiť výber a schránku (Esc)"
+                    on:click=move |_| clear_selection_and_clipboard(op)
+                >
+                    "Zrušiť "
+                    <span
+                        class="operator__slide-selection-shortcut"
+                        data-role="slide-selection-shortcut"
+                    >"Esc"</span>
+                </button>
+                <Show when=move || clipboard.get().is_some() fallback=|| ()>
+                    {
+                        let dragging_clipboard = op.dragging_clipboard;
+                        view! {
+                            <span
+                                class="operator__slide-selection-drag"
+                                data-role="clipboard-drag"
+                                draggable="true"
+                                title="Pretiahni blok na medzeru"
+                                on:dragstart=move |ev: web_sys::DragEvent| {
+                                    if let Some(dt) = ev.data_transfer() {
+                                        let _ = dt.set_data("application/x-slide-clipboard", "1");
+                                        dt.set_effect_allowed("move");
+                                    }
+                                    dragging_clipboard.set(true);
+                                }
+                                on:dragend=move |_| dragging_clipboard.set(false)
+                            >"\u{2195} Presunúť blok"</span>
+                        }
+                    }
+                </Show>
+            </div>
         </Show>
     }
 }

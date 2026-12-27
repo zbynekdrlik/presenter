@@ -72,11 +72,22 @@ impl ResolumeHost {
 pub struct ResolumeHostDraft {
     pub label: String,
     pub host: String,
+    #[serde(default = "ResolumeHostDraft::arena_port")]
     pub port: u16,
+    #[serde(default = "ResolumeHostDraft::enabled")]
     pub is_enabled: bool,
 }
 
 impl ResolumeHostDraft {
+    /// The port of Arena's own web server as it is installed.
+    const fn arena_port() -> u16 {
+        8090
+    }
+
+    const fn enabled() -> bool {
+        true
+    }
+
     pub fn new(label: impl Into<String>, host: impl Into<String>, port: u16) -> Self {
         Self {
             label: label.into(),

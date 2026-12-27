@@ -2,12 +2,13 @@
 //! of the reader's.
 
 use leptos::prelude::*;
+use presenter_api::bible::sermons::{AddItem, NewItem, SermonPassage};
 
 use super::add_to_sermon::{begin_add, set_active};
 use super::nav;
 use super::scroll::ScrollPlan;
 use super::sermon_editor::{run_write, Editor, WriteEnd};
-use crate::api::sermons::{self, SermonPassage};
+use crate::api::call::call;
 use crate::state::study::{suggest, StudyRoute};
 
 /// `+ Pridať verš`: a reference is added here, words go to the text search,
@@ -57,8 +58,13 @@ fn add_from_field(e: Editor, text: RwSignal<String>) {
             let end = run_write(
                 e,
                 "Kázeň sa medzitým zmenila — skús znova",
-                move |id, revision| async move {
-                    sermons::add_item(&id, revision, None, &passage).await
+                move |id, expected_revision| async move {
+                    let item = NewItem {
+                        expected_revision,
+                        position: None,
+                        passage,
+                    };
+                    call(AddItem, id, item).await
                 },
             )
             .await;

@@ -3,6 +3,9 @@ use super::stage::{
 };
 use super::*;
 use crate::live::LiveEvent;
+use crate::router::asked::raw;
+use axum::http::{Method, StatusCode};
+use presenter_api::stage::Texts;
 use presenter_core::{
     bible::BibleIngestionBatch, AbleSetSettingsDraft, BiblePassage, BibleReference,
     BibleSlideOutput, BibleTranslation, Library, LibraryId, Presentation, PresentationId, Slide,
@@ -731,10 +734,6 @@ async fn from_config_against_empty_db_leaves_libraries_empty() {
 /// placeholder (no outbound AI probe).
 #[tokio::test]
 async fn validate_startup_mode_starts_no_integrations_but_serves_healthz() {
-    use axum::body::Body;
-    use axum::http::{Request, StatusCode};
-    use tower::ServiceExt;
-
     // Reserve a free port, then release it, so `companion.port_override` names a
     // port that is genuinely free at boot — a NORMAL boot with Companion enabled
     // WOULD bind it; the point of the test is that a VALIDATE boot does not.
@@ -777,21 +776,8 @@ async fn validate_startup_mode_starts_no_integrations_but_serves_healthz() {
     // `/healthz` must still serve — migrations ran, the DB is open, readiness is
     // green — with an empty NDI pipeline list and the cold AI placeholder (no
     // outbound AI probe from a validate run).
-    let app = crate::router::build_router(state);
-    let response = app
-        .oneshot(
-            Request::builder()
-                .uri("/healthz")
-                .body(Body::empty())
-                .unwrap(),
-        )
-        .await
-        .expect("oneshot /healthz");
-    assert_eq!(response.status(), StatusCode::OK, "/healthz must serve");
-    let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
-        .await
-        .expect("body bytes");
-    let body: serde_json::Value = serde_json::from_slice(&bytes).expect("/healthz returns JSON");
+    let (status, body) = raw(&state, Method::GET, "/healthz", None).await;
+    assert_eq!(status, StatusCode::OK, "/healthz must serve");
     assert_eq!(
         body["ndi_pipelines"],
         serde_json::json!([]),
@@ -888,8 +874,6 @@ async fn validate_startup_mode_never_starts_the_vban_receiver() {
 /// #852 C7a: the schema probe boot never contacts a listening provider.
 #[tokio::test]
 async fn validate_startup_mode_never_checks_the_listening_providers() {
-    use tower::ServiceExt;
-
     let tmp = tempfile::NamedTempFile::new().expect("temp file");
     let url = format!("sqlite://{}?mode=rwc", tmp.path().display());
     let mut config = crate::config::ServerConfig::for_tests(url);
@@ -899,17 +883,8 @@ async fn validate_startup_mode_never_checks_the_listening_providers() {
         .expect("from_config (validate)");
     let (checks, connects) = crate::listen::providers::tests::refused_checks();
     state.listen.set_providers(checks);
-    let request = axum::http::Request::post("/listen/providers/check")
-        .body(axum::body::Body::empty())
-        .expect("request");
-    let response = crate::router::build_router(state)
-        .oneshot(request)
-        .await
-        .expect("response");
-    assert_eq!(
-        response.status(),
-        axum::http::StatusCode::SERVICE_UNAVAILABLE
-    );
+    let (status, _) = raw(&state, Method::POST, "/listen/providers/check", None).await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
     assert_eq!(connects.load(std::sync::atomic::Ordering::SeqCst), 0);
 }
 
@@ -919,10 +894,10 @@ async fn validate_startup_mode_never_checks_the_listening_providers() {
 /// `DEFAULT_STAGE_LAYOUT_CODE` — blanking NDI stage displays after every deploy
 /// (found during 2026-06-12 prod testing of PR #382).
 ///
-/// The existing router test `stage_layout_endpoint_reports_and_sets_layout`
-/// uses ONE in-memory AppState and never simulates a restart, so it could not
-/// catch this. This test constructs a SECOND AppState from the SAME on-disk DB
-/// and asserts the persisted layout is restored, not the default.
+/// The recorded answers (`stage.txt`) come from ONE in-memory AppState without a
+/// restart, so they cannot catch this. This test constructs a SECOND AppState
+/// from the SAME on-disk DB and asserts the persisted layout is restored, not
+/// the default.
 #[tokio::test]
 async fn stage_layout_persists_across_restart() {
     let tmp = tempfile::NamedTempFile::new().expect("temp file");
@@ -1018,16 +993,13 @@ async fn api_input_does_not_leak_when_layout_is_worship() {
 
     let mut rx = state.live_hub().subscribe();
 
-    let api_state = ApiStageState {
+    let api_state = Texts {
         current_text: "test main".to_string(),
         current_group: "test group".to_string(),
         current_song: "test song".to_string(),
         ..Default::default()
     };
-    state
-        .update_api_stage(api_state)
-        .await
-        .expect("update_api_stage");
+    state.show_texts(api_state).await;
 
     // Drain any non-Stage events for a short window. Assert no
     // LiveEvent::Stage arrives within the timeout — that's the no-leak invariant.
@@ -1066,14 +1038,11 @@ async fn api_input_publishes_when_layout_is_api() {
     // from set_stage_layout_code.
     let mut rx = state.live_hub().subscribe();
 
-    let api_state = ApiStageState {
+    let api_state = Texts {
         current_text: "live api content".to_string(),
         ..Default::default()
     };
-    state
-        .update_api_stage(api_state)
-        .await
-        .expect("update_api_stage");
+    state.show_texts(api_state).await;
 
     let stage_event = async {
         loop {
@@ -1109,12 +1078,11 @@ async fn switching_to_api_publishes_stored_api_state() {
     // Pre-store API content while not in api layout (the gate prevents
     // an event from publishing here).
     state
-        .update_api_stage(ApiStageState {
+        .show_texts(Texts {
             current_text: "stored content".to_string(),
             ..Default::default()
         })
-        .await
-        .expect("update_api_stage");
+        .await;
 
     // Subscribe AFTER the pre-store, BEFORE the switch.
     let mut rx = state.live_hub().subscribe();
@@ -1666,34 +1634,14 @@ async fn ableset_cache_invalidates_after_library_rename() {
 /// This asserts the status handler actually answers.
 #[tokio::test]
 async fn video_source_status_route_is_not_shadowed_by_the_id_route() {
-    use axum::body::Body;
-    use axum::http::{Method, Request, StatusCode};
-    use tower::ServiceExt;
-
     let state = AppState::in_memory().await.unwrap();
-    let app = crate::router::build_router(state);
-
-    let response = app
-        .oneshot(
-            Request::builder()
-                .method(Method::GET)
-                .uri("/integrations/video-sources/status")
-                .body(Body::empty())
-                .unwrap(),
-        )
-        .await
-        .expect("oneshot");
-
+    let address = "/integrations/video-sources/status";
+    let (status, json) = raw(&state, Method::GET, address, None).await;
     assert_eq!(
-        response.status(),
+        status,
         StatusCode::OK,
         "the status route must answer — a 404/405 means `{{id}}` swallowed it"
     );
-
-    let body = axum::body::to_bytes(response.into_body(), 64 * 1024)
-        .await
-        .expect("body bytes");
-    let json: serde_json::Value = serde_json::from_slice(&body).expect("status json");
     assert!(
         json.get("sources").is_some() && json.get("ndiAvailable").is_some(),
         "the status payload, not the by-id payload: {json}"
@@ -1878,35 +1826,18 @@ async fn ableset_cache_records_library_not_found_error_on_rebuild() {
 #[tokio::test]
 async fn health_endpoint_flags_an_unreadable_ndi_manager() {
     use super::ndi_control::{FakeNdiControl, NdiManagerHandle, StartOutcome};
-    use axum::body::Body;
-    use axum::http::{Request, StatusCode};
     use serde_json::json;
-    use tower::ServiceExt;
-    async fn healthz(state: &AppState) -> serde_json::Value {
-        let response = crate::router::build_router(state.clone())
-            .oneshot(
-                Request::builder()
-                    .uri("/healthz")
-                    .body(Body::empty())
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
-        assert_eq!(response.status(), StatusCode::OK);
-        let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
-            .await
-            .unwrap();
-        serde_json::from_slice(&bytes).expect("/healthz returns JSON")
-    }
     let mut state = AppState::in_memory().await.unwrap();
     let fake = FakeNdiControl::with_outcome(StartOutcome::Ok);
     state.set_ndi_handle(NdiManagerHandle::Fake(fake.clone()));
 
-    let read = healthz(&state).await;
+    let (status, read) = raw(&state, Method::GET, "/healthz", None).await;
+    assert_eq!(status, StatusCode::OK);
     assert_eq!(read["ndi_pipelines_busy"], json!(false), "{read}");
 
     fake.set_snapshots_unreadable();
-    let busy = healthz(&state).await;
+    let (status, busy) = raw(&state, Method::GET, "/healthz", None).await;
+    assert_eq!(status, StatusCode::OK);
     assert_eq!(busy["ndi_pipelines_busy"], json!(true), "{busy}");
     assert_eq!(busy["ndi_pipelines"], json!([]), "{busy}");
 }

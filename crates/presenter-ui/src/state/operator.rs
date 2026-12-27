@@ -1,5 +1,8 @@
 use leptos::prelude::*;
+use presenter_core::{PresentationId, SlideId};
 use std::collections::{HashMap, HashSet};
+
+use crate::components::modal::Dialog;
 
 /// Per-slide save status for the worship slide editor's "Saved" indicator (#313).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -25,7 +28,7 @@ pub enum SaveStatus {
 /// `max_wait_ms` (callers then keep the old drop-the-response behavior,
 /// which is always safe).
 pub async fn await_saves_quiescent(
-    save_status: RwSignal<HashMap<String, (SaveStatus, u64)>>,
+    save_status: RwSignal<HashMap<SlideId, (SaveStatus, u64)>>,
     max_wait_ms: u32,
 ) -> bool {
     let mut waited: u32 = 0;
@@ -59,19 +62,19 @@ pub enum ClipboardMode {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SlideClipboard {
     /// Ids of the captured slides, in list order at capture time.
-    pub slide_ids: Vec<String>,
+    pub slide_ids: Vec<SlideId>,
     pub mode: ClipboardMode,
-    pub presentation_id: String,
+    pub presentation_id: PresentationId,
 }
 
-#[derive(Clone)]
+/// What Piesne remembers while it is open. Signals only, so `Copy`.
+#[derive(Clone, Copy)]
 pub struct OperatorState {
-    pub focused_slide_id: RwSignal<Option<String>>,
-    pub focused_field: RwSignal<Option<String>>,
+    pub focused_slide_id: RwSignal<Option<SlideId>>,
     pub search_query: RwSignal<String>,
     pub search_open: RwSignal<bool>,
-    pub open_modal: RwSignal<Option<String>>,
-    pub modal_target_id: RwSignal<Option<String>>,
+    /// The dialog that is open.
+    pub dialog: RwSignal<Option<Dialog>>,
     pub line_limit: RwSignal<u32>,
     /// #832: this browser's slides-per-row choice (1–8); `None` = the CSS
     /// default (3, or 2 on a phone).
@@ -84,23 +87,13 @@ pub struct OperatorState {
     pub more_sheet_open: RwSignal<bool>,
     /// A closed sheet still catches taps for a moment (`more_sheet.rs`).
     pub more_sheet_shield: RwSignal<bool>,
+    /// What the open dialog asks for is on its way.
     pub submitting: RwSignal<bool>,
-    pub paste_text: RwSignal<String>,
-    pub import_mode: RwSignal<String>,
-    pub dragging_presentation_id: RwSignal<Option<String>>,
-    pub dragging_slide_id: RwSignal<Option<String>>,
+    pub dragging_slide_id: RwSignal<Option<SlideId>>,
     /// Skip click trigger to prevent double-fire: (slide_id, expires_at_ms)
-    pub skip_click_trigger: RwSignal<Option<(String, f64)>>,
-
-    // === Missing state properties for JS feature parity ===
-    /// Whether search results are being dragged
-    pub search_dragging: RwSignal<bool>,
+    pub skip_click_trigger: RwSignal<Option<(SlideId, f64)>>,
     /// Whether a drag originated from search results
     pub dragging_from_search: RwSignal<bool>,
-    /// Whether catalog resize is in progress
-    pub catalog_resize_active: RwSignal<bool>,
-    /// Whether a slide clear operation is in progress (prevents double-clear)
-    pub clearing_slide: RwSignal<bool>,
     /// Whether countdown input is focused
     pub countdown_input_active: RwSignal<bool>,
     /// Whether countdown input has unsaved changes
@@ -109,17 +102,11 @@ pub struct OperatorState {
     pub preach_limit_input_active: RwSignal<bool>,
     /// Whether preach limit input has unsaved changes
     pub preach_limit_input_dirty: RwSignal<bool>,
-    /// Snapshot of reorder state before drag (for undo)
-    pub reorder_snapshot: RwSignal<Option<Vec<String>>>,
-    /// Initial playlist state when editing (for change detection)
-    pub playlist_edit_initial: RwSignal<Option<String>>,
-    /// Whether stage layout is loading
-    pub stage_layout_loading: RwSignal<bool>,
     /// Slide ID currently being triggered (for is-loading class)
-    pub triggering_slide_id: RwSignal<Option<String>>,
+    pub triggering_slide_id: RwSignal<Option<SlideId>>,
     /// Per-slide save status keyed by slide_id, with a monotonic token to
     /// prevent stale fade timers from clearing a newer save's entry (#313).
-    pub save_status: RwSignal<HashMap<String, (SaveStatus, u64)>>,
+    pub save_status: RwSignal<HashMap<SlideId, (SaveStatus, u64)>>,
     /// Monotonic counter bumped every time a slide-content save (main /
     /// translation / stage / group) completes successfully (#515). A
     /// `get_presentation` refetch captures this value before it is issued;
@@ -144,7 +131,7 @@ pub struct OperatorState {
     pub groups_version: RwSignal<u64>,
     /// Multi-selected slide ids in the operator editor (#554). Same shape as
     /// the Bible page's `selected_slide_ids`.
-    pub selected_slide_ids: RwSignal<HashSet<String>>,
+    pub selected_slide_ids: RwSignal<HashSet<SlideId>>,
     /// The copy/cut clipboard; `None` when empty. Cleared on presentation switch.
     pub clipboard: RwSignal<Option<SlideClipboard>>,
     /// Id of the last checkbox-clicked slide — the anchor for Shift+click
@@ -153,7 +140,7 @@ pub struct OperatorState {
     /// (paste/delete/reorder), so a later Shift+click could range-select
     /// the wrong slides. Resolved back to an index at Shift+click time via
     /// `range_select_by_anchor_id`.
-    pub selection_anchor_id: RwSignal<Option<String>>,
+    pub selection_anchor_id: RwSignal<Option<SlideId>>,
     /// Gap index (0..=len) the user last hovered/selected as the Ctrl/Cmd+V
     /// paste target; `None` → paste at the end (#554).
     pub paste_target_gap: RwSignal<Option<usize>>,
@@ -231,12 +218,12 @@ impl OperatorState {
             stored_list_height(PLAYLISTS_HEIGHT_KEY, PLAYLISTS_DEFAULT_HEIGHT);
 
         Self {
-            focused_slide_id: RwSignal::new(crate::state::session::get("focusedSlideId")),
-            focused_field: RwSignal::new(crate::state::session::get("focusedField")),
+            focused_slide_id: RwSignal::new(
+                crate::state::session::get("focusedSlideId").and_then(|id| id.parse().ok()),
+            ),
             search_query: RwSignal::new(String::new()),
             search_open: RwSignal::new(false),
-            open_modal: RwSignal::new(None),
-            modal_target_id: RwSignal::new(None),
+            dialog: RwSignal::new(None),
             line_limit: RwSignal::new(line_limit),
             slide_columns: RwSignal::new(crate::state::slide_columns::parse_slide_columns(
                 crate::state::session::get_persistent(
@@ -249,23 +236,13 @@ impl OperatorState {
             more_sheet_open: RwSignal::new(false),
             more_sheet_shield: RwSignal::new(false),
             submitting: RwSignal::new(false),
-            paste_text: RwSignal::new(String::new()),
-            import_mode: RwSignal::new(String::new()),
-            dragging_presentation_id: RwSignal::new(None),
             dragging_slide_id: RwSignal::new(None),
             skip_click_trigger: RwSignal::new(None),
-            // New state properties for JS feature parity
-            search_dragging: RwSignal::new(false),
             dragging_from_search: RwSignal::new(false),
-            catalog_resize_active: RwSignal::new(false),
-            clearing_slide: RwSignal::new(false),
             countdown_input_active: RwSignal::new(false),
             countdown_input_dirty: RwSignal::new(false),
             preach_limit_input_active: RwSignal::new(false),
             preach_limit_input_dirty: RwSignal::new(false),
-            reorder_snapshot: RwSignal::new(None),
-            playlist_edit_initial: RwSignal::new(None),
-            stage_layout_loading: RwSignal::new(false),
             triggering_slide_id: RwSignal::new(None),
             save_status: RwSignal::new(HashMap::new()),
             slide_edit_seq: RwSignal::new(0),

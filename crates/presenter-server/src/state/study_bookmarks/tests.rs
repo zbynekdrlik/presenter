@@ -34,8 +34,8 @@ async fn hebrews() -> AppState {
     state
 }
 
-fn place(translation: &str, book: &str, chapter: u16, verse: u16) -> PlaceRequest {
-    PlaceRequest {
+fn place(translation: &str, book: &str, chapter: u16, verse: u16) -> BookmarkPlace {
+    BookmarkPlace {
         translation: translation.to_string(),
         book_code: book.to_string(),
         chapter,
@@ -73,7 +73,7 @@ async fn a_bookmark_keeps_its_trimmed_name_and_the_translations_book_name() {
     let list = state.list_study_bookmarks(owner, None).await.expect("list");
     // The list adds the verse's text (#951); a write answers none.
     assert_eq!((made.text.as_deref(), made.verse_end), (None, 3));
-    let listed = StudyBookmark {
+    let listed = Bookmark {
         text: Some("verš 3".to_string()),
         text_translation: Some("slk-seb".to_string()),
         verse_before: Some(2),
@@ -234,7 +234,7 @@ async fn the_list_is_newest_first_with_each_verses_text() {
 #[tokio::test]
 async fn a_passage_is_saved_whole_and_a_wrong_one_is_refused() {
     let state = hebrews().await;
-    let passage = |verse, end| PlaceRequest {
+    let passage = |verse, end| BookmarkPlace {
         verse_end: Some(end),
         ..place("slk-seb", "HEB", 11, verse)
     };
@@ -392,7 +392,7 @@ async fn a_bulk_delete_with_spat_keeps_every_place_and_the_readers_text() {
             .expect("create");
         ids.push(made.id);
     }
-    let names = |list: Vec<StudyBookmark>| -> Vec<String> {
+    let names = |list: Vec<Bookmark>| -> Vec<String> {
         list.into_iter().map(|bookmark| bookmark.name).collect()
     };
     assert_eq!(
@@ -409,11 +409,11 @@ async fn a_bulk_delete_with_spat_keeps_every_place_and_the_readers_text() {
         .expect("delete");
     let answered: Vec<(&str, usize)> = deleted
         .iter()
-        .map(|(bookmark, index)| (bookmark.name.as_str(), *index))
+        .map(|gone| (gone.bookmark.name.as_str(), gone.index))
         .collect();
     assert_eq!(answered, [("B", 1), ("C", 2)]);
-    for (bookmark, index) in &deleted {
-        let back = PlaceRequest {
+    for DeletedBookmark { bookmark, index } in &deleted {
+        let back = BookmarkPlace {
             edited: bookmark.edited.clone(),
             ..heb.clone()
         };

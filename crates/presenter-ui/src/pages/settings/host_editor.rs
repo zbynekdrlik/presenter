@@ -31,27 +31,27 @@ use crate::utils::window::focus_is_free;
 
 /// Which item a card's single inline editor is open on.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(super) enum EditTarget {
+pub(super) enum EditTarget<Id> {
     /// No editor open.
     #[default]
     Closed,
     /// The "+ Add …" editor at the top of the list.
     New,
     /// The row with this id is being edited in place.
-    Item(String),
+    Item(Id),
 }
 
-impl EditTarget {
+impl<Id: PartialEq> EditTarget<Id> {
     pub(super) fn is_new(&self) -> bool {
         matches!(self, Self::New)
     }
 
-    pub(super) fn is_item(&self, id: &str) -> bool {
+    pub(super) fn is_item(&self, id: &Id) -> bool {
         matches!(self, Self::Item(open) if open == id)
     }
 
     /// The id a save UPDATES; `None` for the new item (a save creates) or no editor.
-    pub(super) fn item_id(&self) -> Option<&str> {
+    pub(super) fn item_id(&self) -> Option<&Id> {
         match self {
             Self::Item(id) => Some(id),
             Self::Closed | Self::New => None,
@@ -59,9 +59,9 @@ impl EditTarget {
     }
 
     /// `true` when this is an item that is not among the listed `ids` any more.
-    pub(super) fn is_item_missing<'a>(&self, mut ids: impl Iterator<Item = &'a str>) -> bool {
+    pub(super) fn is_item_missing(&self, mut ids: impl Iterator<Item = Id>) -> bool {
         match self {
-            Self::Item(id) => !ids.any(|listed| listed == id),
+            Self::Item(id) => !ids.any(|listed| listed == *id),
             Self::Closed | Self::New => false,
         }
     }
@@ -174,11 +174,11 @@ impl TriggerLock {
 /// May `trigger` (a row's Edit, or "+ Add" for [`EditTarget::New`]) open its editor
 /// while `open` is the open one? A save in flight locks everything; unsaved changes
 /// lock every other trigger.
-fn trigger_lock(
-    open: &EditTarget,
+fn trigger_lock<Id: PartialEq>(
+    open: &EditTarget<Id>,
     busy: bool,
     dirty: bool,
-    trigger: &EditTarget,
+    trigger: &EditTarget<Id>,
 ) -> Option<TriggerLock> {
     if busy {
         Some(TriggerLock::Saving)
@@ -192,7 +192,7 @@ fn trigger_lock(
 }
 
 /// The open editor shows values other than the ones it was opened with.
-fn is_dirty<V: PartialEq>(open: &EditTarget, current: &V, loaded: &V) -> bool {
+fn is_dirty<Id: PartialEq, V: PartialEq>(open: &EditTarget<Id>, current: &V, loaded: &V) -> bool {
     *open != EditTarget::Closed && current != loaded
 }
 
@@ -203,9 +203,17 @@ fn takes_focus(focused_generation: u64, generation: u64) -> bool {
     focused_generation != generation
 }
 
+/// What names a row: the id of a wall, of a television, of a microphone.
+pub(super) trait RowId:
+    Clone + PartialEq + std::fmt::Display + Send + Sync + 'static
+{
+}
+
+impl<T: Clone + PartialEq + std::fmt::Display + Send + Sync + 'static> RowId for T {}
+
 /// One card's inline-editor state machine over its form `F`. `Copy` (signals only).
-pub(super) struct ListEditor<F: EditorForm> {
-    editing: RwSignal<EditTarget>,
+pub(super) struct ListEditor<F: EditorForm, Id: RowId> {
+    editing: RwSignal<EditTarget<Id>>,
     form: F,
     status: EditorStatus,
     /// The fields' `aria-invalid` (the message line shows an error). Made here, under
@@ -225,31 +233,31 @@ pub(super) struct ListEditor<F: EditorForm> {
     focused: StoredValue<u64>,
     /// The item whose Edit button (or the "+ Add" button, for `New`) takes focus back
     /// when its editor closes.
-    focus_return: RwSignal<Option<EditTarget>>,
+    focus_return: RwSignal<Option<EditTarget<Id>>>,
 }
 
-impl<F: EditorForm> Clone for ListEditor<F> {
+impl<F: EditorForm, Id: RowId> Clone for ListEditor<F, Id> {
     fn clone(&self) -> Self {
         *self
     }
 }
 
-impl<F: EditorForm> Copy for ListEditor<F> {}
+impl<F: EditorForm, Id: RowId> Copy for ListEditor<F, Id> {}
 
 /// What a save in flight was started from.
-pub(super) struct SaveTicket {
-    target: EditTarget,
+pub(super) struct SaveTicket<Id> {
+    target: EditTarget<Id>,
     generation: u64,
 }
 
-impl SaveTicket {
+impl<Id: RowId> SaveTicket<Id> {
     /// The id the save updates; `None` creates a new item.
-    pub(super) fn updating(&self) -> Option<String> {
-        self.target.item_id().map(str::to_string)
+    pub(super) fn updating(&self) -> Option<Id> {
+        self.target.item_id().cloned()
     }
 }
 
-impl<F: EditorForm> ListEditor<F> {
+impl<F: EditorForm, Id: RowId> ListEditor<F, Id> {
     /// A card's editor over a form built from the card's `config`.
     pub(super) fn new(config: F::Config) -> Self {
         let editing = RwSignal::new(EditTarget::Closed);
@@ -281,12 +289,12 @@ impl<F: EditorForm> ListEditor<F> {
     }
 
     /// Open the editor on an existing row, filled with its `values`.
-    pub(super) fn open_item(self, id: String, values: F::Values) {
+    pub(super) fn open_item(self, id: Id, values: F::Values) {
         self.open(EditTarget::Item(id), values);
     }
 
     /// The same guard the disabled buttons show: a locked trigger never opens.
-    fn open(self, target: EditTarget, values: F::Values) {
+    fn open(self, target: EditTarget<Id>, values: F::Values) {
         if self.trigger_lock_untracked(&target).is_some() {
             return;
         }
@@ -321,7 +329,7 @@ impl<F: EditorForm> ListEditor<F> {
     }
 
     /// The row being edited was deleted from this card.
-    pub(super) fn discard_if_open_on(self, id: &str) {
+    pub(super) fn discard_if_open_on(self, id: &Id) {
         if self.editing.with_untracked(|t| t.is_item(id)) {
             self.discard();
         }
@@ -330,7 +338,7 @@ impl<F: EditorForm> ListEditor<F> {
     /// Every list refresh: an editor open on an item that is no longer listed (deleted
     /// in another tab) closes, and focus goes to "+ Add". Returns whether it did, so
     /// the card can tell the operator why their editor vanished.
-    pub(super) fn forget_missing<'a>(self, ids: impl Iterator<Item = &'a str>) -> bool {
+    pub(super) fn forget_missing(self, ids: impl Iterator<Item = Id>) -> bool {
         let missing = self.editing.with_untracked(|t| t.is_item_missing(ids));
         if missing {
             self.discard();
@@ -345,19 +353,19 @@ impl<F: EditorForm> ListEditor<F> {
     }
 
     /// Tracked: the editor is open on row `id`.
-    pub(super) fn is_open_on(self, id: &str) -> bool {
+    pub(super) fn is_open_on(self, id: &Id) -> bool {
         self.editing.with(|t| t.is_item(id))
     }
 
     /// Tracked: why `trigger` (a row's Edit, or "+ Add" for `New`) is locked now.
-    pub(super) fn trigger_lock(self, trigger: &EditTarget) -> Option<TriggerLock> {
+    pub(super) fn trigger_lock(self, trigger: &EditTarget<Id>) -> Option<TriggerLock> {
         let busy = self.status.busy.get();
         let dirty = self.dirty.get();
         self.editing
             .with(|open| trigger_lock(open, busy, dirty, trigger))
     }
 
-    fn trigger_lock_untracked(self, trigger: &EditTarget) -> Option<TriggerLock> {
+    fn trigger_lock_untracked(self, trigger: &EditTarget<Id>) -> Option<TriggerLock> {
         let busy = self.status.busy.get_untracked();
         let dirty = self.dirty.get_untracked();
         self.editing
@@ -367,7 +375,7 @@ impl<F: EditorForm> ListEditor<F> {
     /// Validate and start a save. `None` when no editor is open, a save is already in
     /// flight (held Enter, a double click), or a field is invalid (its message is
     /// shown).
-    pub(super) fn begin_save(self) -> Option<(SaveTicket, F::Submission)> {
+    pub(super) fn begin_save(self) -> Option<(SaveTicket<Id>, F::Submission)> {
         let target = self.editing.get_untracked();
         if target == EditTarget::Closed || self.status.busy.get_untracked() {
             return None;
@@ -397,7 +405,7 @@ impl<F: EditorForm> ListEditor<F> {
     /// same open generation AND same target). Returns whether it was, so the card
     /// can toast an error nobody saw. Save is re-enabled last, so a repeat submit
     /// cannot slip in before the editor closes.
-    pub(super) fn finish_save(self, ticket: &SaveTicket, error: Option<&str>) -> bool {
+    pub(super) fn finish_save(self, ticket: &SaveTicket<Id>, error: Option<&str>) -> bool {
         let generation = self.generation.get_untracked();
         let current = self
             .editing
@@ -414,7 +422,7 @@ impl<F: EditorForm> ListEditor<F> {
 
     /// `true` (once) when the editor for `target` just closed. Tracked, so an Effect
     /// calling it re-runs on every close.
-    fn take_focus_return(self, target: &EditTarget) -> bool {
+    fn take_focus_return(self, target: &EditTarget<Id>) -> bool {
         let wanted = self.focus_return.with(|r| r.as_ref() == Some(target));
         if wanted {
             self.focus_return.set(None);
@@ -436,7 +444,11 @@ impl<F: EditorForm> ListEditor<F> {
 /// Is the editor a finished save started from still the one on screen? Not when it
 /// was closed, moved to another item, or re-opened since (even on the same row: the
 /// open generation moved on), so a late save never closes or overwrites a newer editor.
-fn save_is_current(ticket: &SaveTicket, generation: u64, editing: &EditTarget) -> bool {
+fn save_is_current<Id: PartialEq>(
+    ticket: &SaveTicket<Id>,
+    generation: u64,
+    editing: &EditTarget<Id>,
+) -> bool {
     ticket.generation == generation && ticket.target == *editing
 }
 
@@ -449,10 +461,10 @@ fn save_is_current(ticket: &SaveTicket, generation: u64, editing: &EditTarget) -
 /// the save settles. The focus itself runs one task later, after the render effects
 /// already queued by the same change (the button's own `disabled`, the editor's
 /// removal) — a newly woken Effect is not ordered against them otherwise.
-pub(super) fn focus_on_close<F: EditorForm>(
-    editor: ListEditor<F>,
+pub(super) fn focus_on_close<F: EditorForm, Id: RowId>(
+    editor: ListEditor<F, Id>,
     button: NodeRef<leptos::html::Button>,
-    target: EditTarget,
+    target: EditTarget<Id>,
 ) {
     Effect::new(move || {
         let Some(el) = button.get() else {
@@ -504,14 +516,15 @@ pub(super) struct EditorSpec {
 /// message line (Slovak, `aria-invalid`, #459). A field's `required` stays for
 /// assistive tech, but the browser's own bubble would block the submit, so the
 /// editor's check (e.g. "Zadaj názov kanála Dante.") would never show.
-pub(super) fn render_editor<F, S>(
+pub(super) fn render_editor<F, Id, S>(
     spec: EditorSpec,
-    editor: ListEditor<F>,
+    editor: ListEditor<F, Id>,
     creating: bool,
     on_save: S,
 ) -> AnyView
 where
     F: EditorForm,
+    Id: RowId,
     S: Fn() + Copy + Send + 'static,
 {
     let status = editor.status;
@@ -589,32 +602,20 @@ mod tests {
     #[test]
     fn a_late_save_only_settles_the_editor_it_started_from() {
         let ticket = SaveTicket {
-            target: EditTarget::Item("host-1".into()),
+            target: EditTarget::Item("host-1"),
             generation: 4,
         };
         // Still the same editor: close it / show the error in it.
-        assert!(save_is_current(
-            &ticket,
-            4,
-            &EditTarget::Item("host-1".into())
-        ));
+        assert!(save_is_current(&ticket, 4, &EditTarget::Item("host-1")));
         // The operator re-opened the SAME row meanwhile (generation moved on).
-        assert!(!save_is_current(
-            &ticket,
-            5,
-            &EditTarget::Item("host-1".into())
-        ));
+        assert!(!save_is_current(&ticket, 5, &EditTarget::Item("host-1")));
         // …closed it, or opened another row / the new item.
         assert!(!save_is_current(&ticket, 4, &EditTarget::Closed));
-        assert!(!save_is_current(
-            &ticket,
-            5,
-            &EditTarget::Item("host-2".into())
-        ));
+        assert!(!save_is_current(&ticket, 5, &EditTarget::Item("host-2")));
         assert!(!save_is_current(&ticket, 5, &EditTarget::New));
 
         let new_item = SaveTicket {
-            target: EditTarget::New,
+            target: EditTarget::<&str>::New,
             generation: 7,
         };
         assert!(save_is_current(&new_item, 7, &EditTarget::New));
@@ -623,42 +624,42 @@ mod tests {
 
     #[test]
     fn edit_target_tells_the_new_item_from_an_existing_row() {
-        assert!(EditTarget::New.is_new());
-        assert!(!EditTarget::Closed.is_new());
-        assert!(!EditTarget::Item("a".into()).is_new());
+        assert!(EditTarget::<&str>::New.is_new());
+        assert!(!EditTarget::<&str>::Closed.is_new());
+        assert!(!EditTarget::Item("a").is_new());
 
-        let row = EditTarget::Item("host-1".into());
-        assert!(row.is_item("host-1"));
-        assert!(!row.is_item("host-2"));
-        assert!(!EditTarget::New.is_item("host-1"));
-        assert!(!EditTarget::Closed.is_item("host-1"));
+        let row = EditTarget::Item("host-1");
+        assert!(row.is_item(&"host-1"));
+        assert!(!row.is_item(&"host-2"));
+        assert!(!EditTarget::New.is_item(&"host-1"));
+        assert!(!EditTarget::Closed.is_item(&"host-1"));
     }
 
     #[test]
     fn only_an_existing_row_is_updated_on_save() {
-        assert_eq!(EditTarget::Item("host-1".into()).item_id(), Some("host-1"));
-        assert_eq!(EditTarget::New.item_id(), None);
-        assert_eq!(EditTarget::Closed.item_id(), None);
-        assert_eq!(EditTarget::default(), EditTarget::Closed);
+        assert_eq!(EditTarget::Item("host-1").item_id(), Some(&"host-1"));
+        assert_eq!(EditTarget::<&str>::New.item_id(), None);
+        assert_eq!(EditTarget::<&str>::Closed.item_id(), None);
+        assert_eq!(EditTarget::<&str>::default(), EditTarget::Closed);
     }
 
     #[test]
     fn an_editor_on_a_row_that_vanished_from_the_list_is_missing() {
-        let row = EditTarget::Item("host-2".into());
+        let row = EditTarget::Item("host-2");
         assert!(!row.is_item_missing(["host-1", "host-2"].into_iter()));
         assert!(row.is_item_missing(["host-1", "host-3"].into_iter()));
         assert!(row.is_item_missing(std::iter::empty()));
         // The new item and a closed editor never belong to a listed row.
-        assert!(!EditTarget::New.is_item_missing(std::iter::empty()));
-        assert!(!EditTarget::Closed.is_item_missing(std::iter::empty()));
+        assert!(!EditTarget::<&str>::New.is_item_missing(std::iter::empty()));
+        assert!(!EditTarget::<&str>::Closed.is_item_missing(std::iter::empty()));
     }
 
     #[test]
     fn a_save_in_flight_locks_every_trigger() {
         // Round 2, item 4: no editor opens or switches until the save settles.
-        let open = EditTarget::Item("a".into());
+        let open = EditTarget::Item("a");
         for dirty in [false, true] {
-            for trigger in [EditTarget::Item("b".into()), EditTarget::New] {
+            for trigger in [EditTarget::Item("b"), EditTarget::New] {
                 assert_eq!(
                     trigger_lock(&open, true, dirty, &trigger),
                     Some(TriggerLock::Saving)
@@ -667,7 +668,7 @@ mod tests {
         }
         // Even once the editor is gone (its row was deleted elsewhere mid-save).
         assert_eq!(
-            trigger_lock(&EditTarget::Closed, true, false, &EditTarget::New),
+            trigger_lock(&EditTarget::<&str>::Closed, true, false, &EditTarget::New),
             Some(TriggerLock::Saving)
         );
     }
@@ -675,8 +676,8 @@ mod tests {
     #[test]
     fn unsaved_changes_lock_every_other_trigger() {
         // Round 2, item 5: one click must not throw typed changes away.
-        let open = EditTarget::Item("a".into());
-        for trigger in [EditTarget::Item("b".into()), EditTarget::New] {
+        let open = EditTarget::Item("a");
+        for trigger in [EditTarget::Item("b"), EditTarget::New] {
             assert_eq!(
                 trigger_lock(&open, false, true, &trigger),
                 Some(TriggerLock::Unsaved)
@@ -684,12 +685,12 @@ mod tests {
         }
         // A clean editor locks nothing: Edit on another row switches in one click.
         assert_eq!(
-            trigger_lock(&open, false, false, &EditTarget::Item("b".into())),
+            trigger_lock(&open, false, false, &EditTarget::Item("b")),
             None
         );
         assert_eq!(trigger_lock(&open, false, false, &EditTarget::New), None);
         assert_eq!(
-            trigger_lock(&EditTarget::Closed, false, false, &EditTarget::New),
+            trigger_lock(&EditTarget::<&str>::Closed, false, false, &EditTarget::New),
             None
         );
     }
@@ -699,7 +700,7 @@ mod tests {
         // "+ Add" while the new item is open, clean or not.
         for dirty in [false, true] {
             assert_eq!(
-                trigger_lock(&EditTarget::New, false, dirty, &EditTarget::New),
+                trigger_lock(&EditTarget::<&str>::New, false, dirty, &EditTarget::New),
                 Some(TriggerLock::Open)
             );
         }
@@ -741,10 +742,14 @@ mod tests {
     #[test]
     fn the_draft_is_dirty_only_when_it_differs_from_what_was_loaded() {
         let loaded = values("Stage", "5555");
-        let open = EditTarget::Item("d1".into());
+        let open = EditTarget::Item("d1");
         assert!(!is_dirty(&open, &loaded, &loaded));
         // A closed editor is never dirty, whatever its stale signals hold.
-        assert!(!is_dirty(&EditTarget::Closed, &values("x", "1"), &loaded));
+        assert!(!is_dirty(
+            &EditTarget::<&str>::Closed,
+            &values("x", "1"),
+            &loaded
+        ));
         // Every field counts.
         let changed = [
             DraftValues {
@@ -766,7 +771,10 @@ mod tests {
         ];
         for current in &changed {
             assert!(is_dirty(&open, current, &loaded), "{current:?}");
-            assert!(is_dirty(&EditTarget::New, current, &loaded), "{current:?}");
+            assert!(
+                is_dirty(&EditTarget::<&str>::New, current, &loaded),
+                "{current:?}"
+            );
         }
     }
 

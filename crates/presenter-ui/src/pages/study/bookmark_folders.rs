@@ -15,10 +15,13 @@
 //! judges its URL folder only on an answer asked after it opened ([`fresh`]).
 
 use leptos::prelude::*;
+use presenter_api::study::bookmarks::{
+    AddFolder, DeleteFolder, Folder, FolderId, FolderName, ListFolders, RenameFolder,
+};
 
 use super::bookmarks::{BookmarkList, ListUi};
-use super::{nav, sermon_error, Study};
-use crate::api::bookmarks::{self as api, Folder};
+use super::{nav, sermon_error, study_error, Study};
+use crate::api::call::call;
 use crate::state::study::StudySheet;
 use crate::state::study_bookmarks::{folder_delete_question, DEFAULT_FOLDER_NAME};
 
@@ -40,7 +43,7 @@ pub(super) fn load_folders(s: Study) -> u64 {
         })
         .unwrap_or(0);
     leptos::task::spawn_local(async move {
-        let answer = api::folders().await;
+        let answer = call(ListFolders, (), ()).await;
         let newest = s.folder_reads.try_with_untracked(|reads| reads.asked) == Some(read);
         if !newest {
             return;
@@ -49,7 +52,7 @@ pub(super) fn load_folders(s: Study) -> u64 {
             Ok(list) => {
                 s.bookmark_folders.try_set(Some(list));
             }
-            Err(err) => s.tell(sermon_error(&err)),
+            Err(err) => s.tell(study_error(&err)),
         }
         s.folder_reads.try_update(|reads| reads.answered = read);
     });
@@ -115,7 +118,7 @@ fn create(s: Study) {
         return;
     };
     leptos::task::spawn_local(async move {
-        match api::create_folder(&name).await {
+        match call(AddFolder, (), FolderName { name }).await {
             Ok(made) => {
                 s.tell(format!("Priečinok „{}“ je vytvorený", made.name));
                 show(s, Some(made.id));
@@ -134,7 +137,7 @@ fn rename(s: Study, folder: Folder) {
         return;
     }
     leptos::task::spawn_local(async move {
-        match api::rename_folder(folder.id, &name).await {
+        match call(RenameFolder, folder.id, FolderName { name }).await {
             Ok(renamed) => {
                 s.tell(format!("Priečinok sa volá „{}“", renamed.name));
                 load_folders(s);
@@ -164,7 +167,7 @@ fn delete(s: Study, folder: Folder) {
         return;
     }
     leptos::task::spawn_local(async move {
-        match api::delete_folder(folder.id).await {
+        match call(DeleteFolder, (), FolderId { id: folder.id }).await {
             Ok(gone) => {
                 s.tell(format!("Priečinok „{}“ je zmazaný", gone.name));
                 show(s, None);

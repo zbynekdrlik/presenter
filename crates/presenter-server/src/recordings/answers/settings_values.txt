@@ -1,0 +1,291 @@
+== GET /integrations/osc/settings
+< 200
+{
+  "addressPattern": "/note",
+  "createdAt": "<time>",
+  "enabled": false,
+  "listenPort": 39051,
+  "updatedAt": "<time>",
+  "velocityMode": "one_based"
+}
+
+== PUT /integrations/osc/settings
+{"addressPattern":"/note","enabled":false,"listenPort":39052,"velocityMode":"one_based"}
+< 200
+{
+  "addressPattern": "/note",
+  "createdAt": "<time>",
+  "enabled": false,
+  "listenPort": 39052,
+  "updatedAt": "<time>",
+  "velocityMode": "one_based"
+}
+
+== PUT /integrations/osc/settings
+{"addressPattern":"/note","enabled":false,"listenPort":0,"velocityMode":"one_based"}
+< 422
+{"message":"osc port must be between 1 and 65535"}
+
+== PUT /integrations/osc/settings
+{"addressPattern":" ","enabled":false,"listenPort":39052,"velocityMode":"one_based"}
+< 422
+{"message":"osc address cannot be empty"}
+
+== PUT /integrations/osc/settings
+{"addressPattern":"/note","enabled":false,"listenPort":39052,"velocityMode":"wrong"}
+< 422
+{
+  "message": "Failed to deserialize the JSON body into the target type: velocityMode: unknown variant `wrong`, expected `zero_based` or `one_based` at line 1 column 83"
+}
+
+== PUT /integrations/osc/settings
+{}
+< 422
+{
+  "message": "Failed to deserialize the JSON body into the target type: missing field `enabled` at line 1 column 2"
+}
+
+== GET /integrations/osc/status
+< 200
+{
+  "addressPattern": "/note",
+  "enabled": false,
+  "listenPort": 39052,
+  "listening": false,
+  "velocityMode": "one_based"
+}
+
+== GET /integrations/ableset/settings
+< 200
+{
+  "createdAt": "<time>",
+  "enabled": false,
+  "host": "fohabl.lan",
+  "httpPort": 80,
+  "libraryName": "NEW LEVEL",
+  "oscPort": 39051,
+  "songPrefixLength": 3,
+  "updatedAt": "<time>"
+}
+
+== PUT /integrations/ableset/settings
+{"enabled":false,"host":"127.0.0.1","httpPort":39053,"libraryName":"Hymns","oscPort":39051,"songPrefixLength":3}
+< 200
+{
+  "createdAt": "<time>",
+  "enabled": false,
+  "host": "127.0.0.1",
+  "httpPort": 39053,
+  "libraryName": "Hymns",
+  "oscPort": 39051,
+  "songPrefixLength": 3,
+  "updatedAt": "<time>"
+}
+
+== PUT /integrations/ableset/settings
+{"enabled":false,"host":" ","httpPort":39053,"libraryName":"Hymns","oscPort":39051,"songPrefixLength":3}
+< 422
+{"message":"ableset host cannot be empty"}
+
+== PUT /integrations/ableset/settings
+{"enabled":false,"host":"127.0.0.1","httpPort":0,"libraryName":"Hymns","oscPort":39051,"songPrefixLength":3}
+< 422
+{"message":"ableset osc/http ports must be between 1 and 65535"}
+
+== PUT /integrations/ableset/settings
+{"enabled":false,"host":"127.0.0.1","httpPort":39053,"libraryName":"Nothing","oscPort":39051,"songPrefixLength":3}
+< 200
+{
+  "createdAt": "<time>",
+  "enabled": false,
+  "host": "127.0.0.1",
+  "httpPort": 39053,
+  "libraryName": "Nothing",
+  "oscPort": 39051,
+  "songPrefixLength": 3,
+  "updatedAt": "<time>"
+}
+
+== PUT /integrations/ableset/settings
+{}
+< 422
+{
+  "message": "Failed to deserialize the JSON body into the target type: missing field `enabled` at line 1 column 2"
+}
+
+== GET /integrations/ableset/status
+< 200
+{
+  "cacheSize": 0,
+  "enabled": false,
+  "followEnabled": false,
+  "host": "127.0.0.1",
+  "httpPort": 39053,
+  "libraryName": "Nothing",
+  "mismatchCount": 0,
+  "oscPort": 39051,
+  "songPrefixLength": 3,
+  "songUnconfirmed": false,
+  "tracking": false
+}
+
+== POST /integrations/ableset/follow
+{"enabled":false}
+< 200
+{
+  "enabled": false,
+  "followEnabled": false,
+  "host": "127.0.0.1",
+  "httpPort": 39053,
+  "libraryName": "Nothing",
+  "mismatchCount": 0,
+  "oscPort": 39051,
+  "songPrefixLength": 3,
+  "songUnconfirmed": false,
+  "tracking": false
+}
+
+== POST /integrations/ableset/follow
+{"enabled":true}
+< 200
+{
+  "enabled": false,
+  "followEnabled": true,
+  "host": "127.0.0.1",
+  "httpPort": 39053,
+  "libraryName": "Nothing",
+  "mismatchCount": 0,
+  "oscPort": 39051,
+  "songPrefixLength": 3,
+  "songUnconfirmed": false,
+  "tracking": false
+}
+
+== POST /integrations/ableset/follow
+{"enabled":"wrong"}
+< 422
+{
+  "message": "Failed to deserialize the JSON body into the target type: enabled: invalid type: string \"wrong\", expected a boolean at line 1 column 18"
+}
+
+== POST /settings/features
+{"companionEnabled":false,"companionPort":39054}
+< 200
+{"companionEnabled":false,"companionPort":39054}
+
+== POST /settings/features
+{"companionEnabled":false,"companionPort":0}
+< 422
+{"message":"companionPort must be between 1 and 65535"}
+
+== POST /settings/features
+{"companionEnabled":false}
+< 200
+{"companionEnabled":false,"companionPort":39054}
+
+== POST /settings/features
+{}
+< 422
+{
+  "message": "Failed to deserialize the JSON body into the target type: missing field `companionEnabled` at line 1 column 2"
+}
+
+== GET /settings/features
+< 200
+{"companionEnabled":false,"companionPort":39054}
+
+== GET /api/network-mode
+< 200
+{"mode":"local"}
+
+== GET /healthz
+< 200
+{
+  "ai": {
+    "connected": false,
+    "error": "AI backend unreachable: AI nie je nakonfigurované: chýba API kľúč (PRESENTER_AI_API_KEY alebo Nastavenia → AI)",
+    "model": "google/gemini-3.8-flash"
+  },
+  "channel": "dev",
+  "ndi_parked": [],
+  "ndi_pipelines": [],
+  "ndi_pipelines_busy": false,
+  "status": "ok",
+  "version": "<version>"
+}
+
+== POST /ui/usage
+[{"count":3,"page":"/ui/operator","role":"clear-slide","shell":"phone"},{"count":1,"page":"a page?","role":"clear-slide","shell":"phone"},{"count":0,"page":"/ui/operator","role":"clear-slide","shell":"phone"}]
+< 204
+
+== POST /ui/usage
+[{"page":"/ui/operator"}]
+< 204
+
+== POST /ui/usage
+{}
+< 400
+
+== GET /ui/usage
+< 200
+{
+  "days": 30,
+  "rows": [
+    {
+      "count": 3,
+      "days": 1,
+      "firstAt": "<time>",
+      "firstDay": "<today>",
+      "kinds": {"click":3},
+      "lastAt": "<time>",
+      "lastDay": "<today>",
+      "page": "/ui/operator",
+      "role": "clear-slide",
+      "shell": "phone"
+    }
+  ]
+}
+
+== GET /ui/usage?days=1
+< 200
+{
+  "days": 1,
+  "rows": [
+    {
+      "count": 3,
+      "days": 1,
+      "firstAt": "<time>",
+      "firstDay": "<today>",
+      "kinds": {"click":3},
+      "lastAt": "<time>",
+      "lastDay": "<today>",
+      "page": "/ui/operator",
+      "role": "clear-slide",
+      "shell": "phone"
+    }
+  ]
+}
+
+== GET /ui/usage?days=-5
+< 200
+{
+  "days": 1,
+  "rows": [
+    {
+      "count": 3,
+      "days": 1,
+      "firstAt": "<time>",
+      "firstDay": "<today>",
+      "kinds": {"click":3},
+      "lastAt": "<time>",
+      "lastDay": "<today>",
+      "page": "/ui/operator",
+      "role": "clear-slide",
+      "shell": "phone"
+    }
+  ]
+}
+
+== GET /ui/usage?days=wrong
+< 400
+"Failed to deserialize query string: days: invalid digit found in string"

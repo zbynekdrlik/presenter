@@ -11,25 +11,7 @@
 //! failure means the host itself is unreachable, and probing a range of
 //! ports there would just be six more ways to time out.
 
-use serde::Serialize;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ResolumeErrorKind {
-    /// The request timed out (`COMPOSITION_TIMEOUT` / `ACTION_TIMEOUT`).
-    Timeout,
-    /// TCP connect failed with ECONNREFUSED — the host answers, but nothing
-    /// is listening on the dialed port (Resolume's own restart raced ours,
-    /// or the wrong port is configured).
-    ConnectRefused,
-    /// Any other connect-phase failure (DNS, network unreachable, TCP
-    /// connect timeout not surfaced as [`Self::Timeout`]).
-    ConnectOther,
-    /// The peer reset the connection mid-request (ECONNRESET).
-    Reset,
-    /// Anything else (a non-2xx status, a JSON parse failure, ...).
-    Other,
-}
+use super::ResolumeErrorKind;
 
 /// Walk the full error chain (context layers + the underlying reqwest/io
 /// error) looking for the most specific classification. Pure + deterministic

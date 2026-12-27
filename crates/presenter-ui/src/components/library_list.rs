@@ -1,7 +1,8 @@
 use leptos::prelude::*;
 
-use crate::components::catalog_open::CatalogOpen;
-use crate::components::modal;
+use crate::components::catalog_open::open_library;
+use crate::components::modal::Dialog;
+use crate::state::catalog::Opened;
 use crate::state::operator::OperatorState;
 use crate::state::AppContext;
 
@@ -10,22 +11,7 @@ pub fn LibraryList() -> impl IntoView {
     let ctx = use_ctx!(AppContext);
     let op = use_ctx!(OperatorState);
 
-    let open = CatalogOpen::of(&ctx);
-
-    let on_create = {
-        let op = op.clone();
-        move |_| {
-            op.modal_target_id.set(None);
-            modal::open_modal(&op, "library-create");
-        }
-    };
-
-    let on_more = {
-        let op = op.clone();
-        move |_| {
-            modal::open_modal(&op, "library-list");
-        }
-    };
+    let catalog = ctx.catalog;
 
     view! {
         <section class="operator__group operator__group--libraries">
@@ -37,12 +23,12 @@ pub fn LibraryList() -> impl IntoView {
                         class="operator__group-count"
                         data-role="library-more"
                         aria-label="Zobraziť všetky knižnice"
-                        title=move || format!("Všetky knižnice ({})", ctx.libraries.get().len())
-                        on:click=on_more
+                        title=move || format!("Všetky knižnice ({})", catalog.libraries.with(Vec::len))
+                        on:click=move |_| op.dialog.set(Some(Dialog::Libraries))
                     >
                         // #875: a phone shows the count, a desktop the ⋯ (mockup v3).
                         <span class="operator__group-count-value">
-                            {move || ctx.libraries.get().len().to_string()}
+                            {move || catalog.libraries.with(Vec::len).to_string()}
                         </span>
                         <span class="operator__group-more-icon" aria-hidden="true">"\u{22ef}"</span>
                     </button>
@@ -51,18 +37,18 @@ pub fn LibraryList() -> impl IntoView {
                         data-role="library-create"
                         aria-label="Nová knižnica"
                         title="Nová knižnica"
-                        on:click=on_create
+                        on:click=move |_| op.dialog.set(Some(Dialog::NewLibrary))
                     >"+"</button>
                 </div>
             </header>
             <ul class="operator__list" data-role="library-list">
                 {move || {
-                    let libs = ctx.libraries.get();
-                    let favs = ctx.favorite_library_ids.get();
-                    let active_id = ctx.selected_library_id.get();
+                    let libs = catalog.libraries.get();
+                    let favs = catalog.favorites.get();
+                    let opened = catalog.opened.get().and_then(Opened::library);
 
                     // Not read yet: never claim there are none.
-                    if libs.is_empty() && !ctx.libraries_loaded.get() {
+                    if libs.is_empty() && !catalog.libraries_read.get() {
                         return view! {
                             <li class="operator__favorites-empty">
                                 "Načítavam knižnice…"
@@ -87,10 +73,9 @@ pub fn LibraryList() -> impl IntoView {
                         all
                     } else {
                         // Show favorites + active library (JS behavior)
-                        libs.into_iter().filter(|lib| {
-                            let id = lib.id.to_string();
-                            favs.contains(&id) || active_id.as_deref() == Some(&id)
-                        }).collect()
+                        libs.into_iter()
+                            .filter(|lib| favs.contains(&lib.id) || opened == Some(lib.id))
+                            .collect()
                     };
 
                     if visible.is_empty() {
@@ -104,37 +89,21 @@ pub fn LibraryList() -> impl IntoView {
                     view! {
                         <div class="operator__favorites">
                             {visible.into_iter().map(|lib| {
-                                let id = lib.id.to_string();
-                                let name = lib.name.clone();
-                                let count = lib.presentation_count;
-                                let id_for_click = id.clone();
-                                let name_for_click = name.clone();
-                                let id_for_edit = id.clone();
-                                let id_for_row = id.clone();
-                                let id_for_btn = id.clone();
-                                let id_for_modal = id.clone();
-                                let id_for_active = id.clone();
-                                let selected_library_id = ctx.selected_library_id;
-                                let op_for_edit = op.clone();
-
-                                let is_active = Signal::derive(move || {
-                                    selected_library_id.get().as_deref() == Some(id_for_active.as_str())
-                                });
+                                let id = lib.id;
+                                let is_active = move || catalog.is_open(Opened::Library(id));
 
                                 view! {
-                                    <li class="operator__list-item operator__list-row" data-library-id=id_for_row>
+                                    <li class="operator__list-item operator__list-row" data-library-id=id.to_string()>
                                         <button
                                             type="button"
                                             class="operator__list-button"
                                             data-role="library-item"
-                                            data-library-id=id_for_btn
-                                            data-active=move || if is_active.get() { "true" } else { "false" }
-                                            on:click=move |_| {
-                                                open.library(id_for_click.clone(), name_for_click.clone());
-                                            }
+                                            data-library-id=id.to_string()
+                                            data-active=move || if is_active() { "true" } else { "false" }
+                                            on:click=move |_| open_library(ctx, id)
                                         >
-                                            <span class="operator__list-label">{name}</span>
-                                            <span class="operator__list-meta" data-role="library-count">{count}</span>
+                                            <span class="operator__list-label">{lib.name}</span>
+                                            <span class="operator__list-meta" data-role="library-count">{lib.presentation_count}</span>
                                         </button>
                                         <div class="operator__list-actions">
                                             <button
@@ -142,12 +111,11 @@ pub fn LibraryList() -> impl IntoView {
                                                 class="operator__list-action operator__list-action--icon operator__list-action--menu"
                                                 data-action="library-edit"
                                                 data-role="library-edit"
-                                                data-library-id=id_for_edit
+                                                data-library-id=id.to_string()
                                                 aria-label="Upraviť knižnicu"
                                                 on:click=move |ev: leptos::ev::MouseEvent| {
                                                     ev.stop_propagation();
-                                                    op_for_edit.modal_target_id.set(Some(id_for_modal.clone()));
-                                                    modal::open_modal(&op_for_edit, "library-edit");
+                                                    op.dialog.set(Some(Dialog::Library(id)));
                                                 }
                                             >
                                                 "\u{22ee}"

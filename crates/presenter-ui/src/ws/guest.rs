@@ -12,6 +12,7 @@ use futures_util::future::{select, Either};
 use futures_util::StreamExt;
 use gloo_net::websocket::{futures::WebSocket, Message};
 use gloo_timers::callback::Timeout;
+use presenter_api::live::{GuestLanguage, HearTranslation};
 use presenter_core::listen::guest::GuestWsMessage;
 use std::cell::Cell;
 use std::rc::Rc;
@@ -45,12 +46,9 @@ struct Shared {
 
 impl GuestStream {
     pub fn open(language: &str, on_frame: GuestFrameHandler) -> Self {
+        let lang = language.to_string();
         let shared = Rc::new(Shared {
-            url: format!(
-                "{}/listen/guest/ws?lang={}",
-                super::ws_origin(),
-                urlencoding::encode(language)
-            ),
+            url: super::socket(HearTranslation, &GuestLanguage { lang }),
             on_frame,
             generation: Generation::default(),
             failures: Cell::new(0),

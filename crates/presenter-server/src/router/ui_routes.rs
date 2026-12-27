@@ -18,3 +18,6 @@ pub(super) async fn home() -> axum::response::Html<String> {
 pub(super) async fn timer_overlay_redirect() -> impl IntoResponse {
     (StatusCode::FOUND, [(header::LOCATION, "/stream/timer")])
 }
+
+#[cfg(test)]
+mod tests;

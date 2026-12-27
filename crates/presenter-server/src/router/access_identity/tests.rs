@@ -4,40 +4,34 @@
 
 use std::net::SocketAddr;
 
-use axum::body::Body;
 use axum::extract::ConnectInfo;
 use axum::http::header::SET_COOKIE;
-use axum::http::{Request, StatusCode};
-use axum::Router;
+use axum::http::{Method, StatusCode};
 use serde_json::{json, Value};
-use tower::ServiceExt;
 
 use crate::access::test_support;
-use crate::router::build_router;
+use crate::router::asked::{bytes_of, request, respond, with};
 use crate::state::AppState;
 
-async fn app() -> Router {
+async fn site() -> AppState {
     let mut state = AppState::in_memory().await.expect("state");
     state.set_access_identity(test_support::identity());
-    build_router(state)
+    state
 }
 
 /// `GET /bible/study/identity` → (status, body, Set-Cookie values).
 async fn identity(
-    app: &Router,
-    headers: &[(&str, &str)],
+    state: &AppState,
+    headers: &[(&'static str, &str)],
     lan: bool,
 ) -> (StatusCode, Value, Vec<String>) {
-    let mut builder = Request::builder().uri("/bible/study/identity");
-    for (name, value) in headers {
-        builder = builder.header(*name, *value);
-    }
-    let mut request = builder.body(Body::empty()).expect("request");
+    let request = request(Method::GET, "/bible/study/identity", None);
+    let mut request = with(request, headers);
     if lan {
         let peer: SocketAddr = "192.0.2.7:40000".parse().expect("peer");
         request.extensions_mut().insert(ConnectInfo(peer));
     }
-    let response = app.clone().oneshot(request).await.expect("response");
+    let response = respond(state, request).await;
     let status = response.status();
     let cookies = response
         .headers()
@@ -45,22 +39,16 @@ async fn identity(
         .iter()
         .map(|value| value.to_str().expect("ascii").to_string())
         .collect();
-    let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
-        .await
-        .expect("body");
-    (
-        status,
-        serde_json::from_slice(&bytes).expect("json"),
-        cookies,
-    )
+    let body = serde_json::from_slice(&bytes_of(response).await).expect("json");
+    (status, body, cookies)
 }
 
 #[tokio::test]
 async fn a_login_at_home_is_remembered_for_the_church_bypass() {
-    let app = app().await;
+    let state = site().await;
     let token = test_support::token("Preacher@Example.org");
     let (status, body, cookies) = identity(
-        &app,
+        &state,
         &[
             ("cf-access-jwt-assertion", &token),
             ("x-forwarded-proto", "https"),
@@ -78,20 +66,20 @@ async fn a_login_at_home_is_remembered_for_the_church_bypass() {
 
     // At church: no token, the browser sends the cookie back.
     let pair = cookies[0].split(';').next().expect("pair").to_string();
-    let (_, body, cookies) = identity(&app, &[("cookie", &pair)], false).await;
+    let (_, body, cookies) = identity(&state, &[("cookie", &pair)], false).await;
     assert_eq!(body, json!({ "email": "preacher@example.org" }));
     assert!(cookies.is_empty(), "no new cookie for a remembered device");
 
     // Plain http through the tunnel: the cookie is not marked Secure.
-    let (_, _, cookies) = identity(&app, &[("cf-access-jwt-assertion", &token)], false).await;
+    let (_, _, cookies) = identity(&state, &[("cf-access-jwt-assertion", &token)], false).await;
     assert!(!cookies[0].contains("Secure"), "{cookies:?}");
 }
 
 #[tokio::test]
 async fn the_lan_a_spoofed_header_or_a_forged_token_is_nobody() {
-    let app = app().await;
+    let state = site().await;
     let (_, body, cookies) = identity(
-        &app,
+        &state,
         &[("cf-access-authenticated-user-email", "boss@example.org")],
         false,
     )
@@ -99,22 +87,22 @@ async fn the_lan_a_spoofed_header_or_a_forged_token_is_nobody() {
     assert_eq!((body, cookies.len()), (json!({ "email": null }), 0));
 
     let forged = test_support::forge(&test_support::claims("boss@example.org"));
-    let (_, body, cookies) = identity(&app, &[("cf-access-jwt-assertion", &forged)], false).await;
+    let (_, body, cookies) = identity(&state, &[("cf-access-jwt-assertion", &forged)], false).await;
     assert_eq!((body, cookies.len()), (json!({ "email": null }), 0));
 
     let token = test_support::token("boss@example.org");
-    let (_, body, cookies) = identity(&app, &[("cf-access-jwt-assertion", &token)], true).await;
+    let (_, body, cookies) = identity(&state, &[("cf-access-jwt-assertion", &token)], true).await;
     assert_eq!((body, cookies.len()), (json!({ "email": null }), 0));
 
-    let (_, body, _) = identity(&app, &[], false).await;
+    let (_, body, _) = identity(&state, &[], false).await;
     assert_eq!(body, json!({ "email": null }));
 }
 
 #[tokio::test]
 async fn a_site_without_access_config_identifies_nobody() {
-    let app = build_router(AppState::in_memory().await.expect("state"));
+    let state = AppState::in_memory().await.expect("state");
     let token = test_support::token("preacher@example.org");
-    let (_, body, cookies) = identity(&app, &[("cf-access-jwt-assertion", &token)], false).await;
+    let (_, body, cookies) = identity(&state, &[("cf-access-jwt-assertion", &token)], false).await;
     assert_eq!((body, cookies.len()), (json!({ "email": null }), 0));
 }
 
@@ -147,20 +135,11 @@ fn the_cookie_goes_only_on_responses_no_shared_cache_keeps() {
 
 #[tokio::test]
 async fn the_cookie_response_is_private_and_a_cached_asset_carries_none() {
-    let app = app().await;
+    let state = site().await;
     let token = test_support::token("preacher@example.org");
-    let request = |uri: &str| {
-        Request::builder()
-            .uri(uri)
-            .header("cf-access-jwt-assertion", token.as_str())
-            .body(Body::empty())
-            .expect("request")
-    };
-    let identity = app
-        .clone()
-        .oneshot(request("/bible/study/identity"))
-        .await
-        .expect("response");
+    let token = [("cf-access-jwt-assertion", token.as_str())];
+    let identity = request(Method::GET, "/bible/study/identity", None);
+    let identity = respond(&state, with(identity, &token)).await;
     assert!(identity.headers().contains_key(SET_COOKIE));
     assert_eq!(
         identity
@@ -170,11 +149,8 @@ async fn the_cookie_response_is_private_and_a_cached_asset_carries_none() {
         Some("private, no-store")
     );
     // `/favicon.ico` is `public, max-age=86400`: a shared cache may keep it.
-    let asset = app
-        .clone()
-        .oneshot(request("/favicon.ico"))
-        .await
-        .expect("response");
+    let asset = request(Method::GET, "/favicon.ico", None);
+    let asset = respond(&state, with(asset, &token)).await;
     assert_eq!(asset.status(), StatusCode::OK);
     assert!(!asset.headers().contains_key(SET_COOKIE));
 }

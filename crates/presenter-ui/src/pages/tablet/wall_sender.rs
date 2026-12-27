@@ -5,10 +5,11 @@
 
 use gloo_timers::future::TimeoutFuture;
 use leptos::prelude::*;
+use presenter_api::bible::wall::{ClearWall, ReadWall, ShowPreparedSlide, TapAsk};
 use presenter_core::bible::wall_tap::WallState;
 use web_sys::AbortController;
 
-use crate::api::bible;
+use crate::api::call::{call_within, outgoing};
 use crate::api::limited::send_limited;
 use crate::components::stage::ndi_watchdog::now_ms;
 use crate::state::server_clock::PageTime;
@@ -104,7 +105,7 @@ impl WallSender {
             return;
         };
         // A failed read costs the next tap one more round trip.
-        if let Ok(wall) = bible::get_wall(super::READ_LIMIT_MS).await {
+        if let Ok(wall) = call_within(ReadWall, (), (), super::READ_LIMIT_MS).await {
             let news = self
                 .taps
                 .try_update_value(|taps| taps.wall_read(&wall, &asked, page_time()));
@@ -189,14 +190,23 @@ impl WallSender {
     }
 
     async fn request(self, attempt: &Attempt) -> AttemptEnd {
-        let body = bible::tap_body(&attempt.tap, attempt.previous.as_ref());
-        let (Ok(body), Ok(abort)) = (body, AbortController::new()) else {
+        let ask = TapAsk {
+            tap: Some(attempt.tap.clone()),
+            previous_tap: attempt.previous.clone(),
+        };
+        let request = match attempt.action {
+            TapAction::Show {
+                presentation_id,
+                slide_id,
+            } => outgoing(ShowPreparedSlide, &(presentation_id, slide_id), &ask),
+            TapAction::Clear => outgoing(ClearWall, &(), &ask),
+        };
+        let (Ok(request), Ok(abort)) = (request, AbortController::new()) else {
             return AttemptEnd::Rejected("cannot build the request".to_string());
         };
         self.requests
             .update_value(|requests| requests.push(abort.clone()));
-        let path = bible::tap_path(&attempt.action);
-        let answer = send_limited("POST", &path, Some(&body), attempt.limit_ms, &abort).await;
+        let answer = send_limited(&request, attempt.limit_ms, &abort).await;
         answer.map_or(AttemptEnd::Lost, |(status, body)| {
             AttemptEnd::of_response(status, &body)
         })
@@ -256,8 +266,7 @@ fn mark_on_wall(ctx: &TabletContext, action: &TapAction) {
     if *action == TapAction::Clear {
         ctx.active_broadcast.set(None);
     }
-    let slide_id = action.slide_id().map(str::to_string);
-    ctx.active_slide_id.set(slide_id);
+    ctx.active_slide_id.set(action.slide_id());
 }
 
 fn show_confirmation(ctx: &TabletContext, action: &TapAction) {

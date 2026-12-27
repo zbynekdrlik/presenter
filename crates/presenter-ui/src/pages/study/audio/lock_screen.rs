@@ -9,6 +9,9 @@ use wasm_bindgen::{JsCast, JsValue};
 use super::super::{Chapter, Study};
 use super::{element, is_loaded, play_now, step_verse};
 
+/// A button of the lock screen, by its name in the Media Session API.
+type Action = (&'static str, Box<dyn Fn()>);
+
 /// The lock screen's title and buttons (Media Session, where it exists: not
 /// on iOS 12).
 pub(super) fn media_session() -> Option<JsValue> {
@@ -29,7 +32,7 @@ pub(super) fn install_media_session(s: Study) {
     };
     // Only a loaded recording answers the lock screen: after ✕ its ▶ must not
     // bring back a chapter with no player on screen.
-    let actions: [(&str, Box<dyn Fn()>); 4] = [
+    let actions: [Action; 4] = [
         (
             "play",
             Box::new(move || {

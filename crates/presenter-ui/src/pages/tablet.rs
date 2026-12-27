@@ -1,9 +1,15 @@
 use leptos::prelude::*;
-use presenter_core::{LiveEvent, TimerState, TimersOverview};
+use presenter_api::bible::console::BibleSlide;
+use presenter_api::bible::prepared::{ListAsk, ListPrepared, ReadPrepared};
+use presenter_api::bible::sermons::ReadTodaysSermons;
+use presenter_api::bible::wall::ReadBroadcast;
+use presenter_api::pages::{NetworkMode, ReadNetwork};
+use presenter_core::{
+    BibleBroadcast, BiblePresentationId, BibleSlideId, LiveEvent, TimerState, TimersOverview,
+};
 use wasm_bindgen::JsCast;
 
-use crate::api::bible::{self, BibleSlideDto, BibleSlideMetaBible};
-use crate::api::sermons;
+use crate::api::call::{call, call_within};
 use crate::components::info_popover::InfoPopover;
 use crate::components::version_label::VersionLabel;
 use crate::state::tablet::TabletContext;
@@ -61,14 +67,17 @@ pub fn TabletPage() -> impl IntoView {
             }
             LiveEvent::BibleWall { wall: changed } => wall.wall_changed(&ctx, &changed),
             LiveEvent::BibleSlidesChanged { presentation_id } => {
+                // The event also tells of songs; those are not in the cache.
+                let Ok(id) = presentation_id.parse::<BiblePresentationId>() else {
+                    return;
+                };
                 ctx.slides_cache.update(|cache| {
-                    cache.remove(&presentation_id);
+                    cache.remove(&id);
                 });
-                if ctx.current_presentation_id.get_untracked().as_deref() == Some(&presentation_id)
-                {
+                if ctx.current_presentation_id.get_untracked() == Some(id) {
                     let ctx = ctx.clone();
                     leptos::task::spawn_local(async move {
-                        sermon_select::reload_open_slides(&ctx, &presentation_id).await;
+                        sermon_select::reload_open_slides(&ctx, id).await;
                     });
                 }
             }
@@ -107,18 +116,18 @@ pub fn TabletPage() -> impl IntoView {
         let ctx = ctx.clone();
         leptos::task::spawn_local(async move {
             // Fetch active broadcast
-            if let Ok(broadcast) = bible::get_broadcast().await {
+            if let Ok(broadcast) = call(ReadBroadcast, (), ()).await {
                 ctx.active_broadcast.set(broadcast);
             }
 
             // Fetch presentations
-            if let Ok(presentations) = bible::list_presentations().await {
+            if let Ok(presentations) = call(ListPrepared, (), ListAsk::default()).await {
                 // The list comes first: a hung sermon read must not hide it.
                 ctx.presentations.set(presentations.clone());
                 // A failed read only loses the preselection.
-                let today: Vec<String> = sermons::todays_sermons()
+                let today: Vec<BiblePresentationId> = call(ReadTodaysSermons, (), ())
                     .await
-                    .map(|details| details.into_iter().map(|sermon| sermon.id).collect())
+                    .map(|sermons| sermons.iter().map(|sermon| sermon.id).collect())
                     .unwrap_or_default();
                 let first = sermon_select::initial_presentation(&presentations, &today).cloned();
 
@@ -126,9 +135,9 @@ pub fn TabletPage() -> impl IntoView {
                 // unless a tap chose while the read was on its way.
                 let untouched = ctx.current_presentation_id.get_untracked().is_none();
                 if let Some(pres) = first.filter(|_| untouched) {
-                    ctx.current_presentation_id.set(Some(pres.id.clone()));
-                    ctx.current_presentation_name.set(pres.name.clone());
-                    load_presentation_slides(&ctx, &pres.id).await;
+                    ctx.current_presentation_id.set(Some(pres.id));
+                    ctx.current_presentation_name.set(pres.name);
+                    load_presentation_slides(&ctx, pres.id).await;
                 }
             }
         });
@@ -262,10 +271,10 @@ fn TabletTimerBar() -> impl IntoView {
 
     let zone = move || ctx.timers.get().as_ref().map_or("neutral", compute_zone);
 
-    let (network_mode, set_network_mode) = leptos::prelude::signal(String::new());
+    let (network_mode, set_network_mode) = leptos::prelude::signal(None::<NetworkMode>);
     leptos::task::spawn_local(async move {
-        if let Ok(mode) = crate::api::network::fetch_network_mode().await {
-            let _ = set_network_mode.try_set(mode);
+        if let Ok(network) = call(ReadNetwork, (), ()).await {
+            let _ = set_network_mode.try_set(Some(network.mode));
         }
     });
 
@@ -273,19 +282,15 @@ fn TabletTimerBar() -> impl IntoView {
         <div class="tablet-timer-bar" data-zone=zone data-role="timer-bar">
             <span class="tablet-timer-bar__clock" data-role="timer-clock">{move || clock.get()}</span>
             <span class="tablet-timer-bar__elapsed" data-role="timer-elapsed">{elapsed_text}</span>
-            <Show when=move || !network_mode.get().is_empty() fallback=|| ()>
-                {move || {
-                    let mode = network_mode.get();
-                    let (class, label) = if mode == "local" {
-                        ("network-indicator network-indicator--local", "LAN")
-                    } else {
-                        ("network-indicator network-indicator--remote", "WAN")
-                    };
-                    view! {
-                        <span class=class data-role="network-indicator">{label}</span>
-                    }
-                }}
-            </Show>
+            {move || network_mode.get().map(|mode| {
+                let (class, label) = match mode {
+                    NetworkMode::Local => ("network-indicator network-indicator--local", "LAN"),
+                    NetworkMode::Remote => ("network-indicator network-indicator--remote", "WAN"),
+                };
+                view! {
+                    <span class=class data-role="network-indicator">{label}</span>
+                }
+            })}
             <span class="tablet-timer-bar__state" data-role="timer-state">{state_label}</span>
             <InfoPopover network_mode=network_mode />
         </div>
@@ -387,33 +392,28 @@ fn PresentationList() -> impl IntoView {
                 }.into_any()
             } else {
                 presentations.into_iter().map(|pres| {
-                    let pres_id = pres.id.clone();
+                    let pres_id = pres.id;
                     let pres_name = pres.name.clone();
                     let slide_count = pres.slide_count;
                     let sermon_label = crate::pages::bible_prepared_sermon::sermon_badge(&pres);
-                    let is_active = {
-                        let pid = pres_id.clone();
-                        move || ctx.current_presentation_id.get().as_deref() == Some(&pid)
-                    };
+                    let is_active = move || ctx.current_presentation_id.get() == Some(pres_id);
                     let on_click = {
-                        let pid = pres_id.clone();
                         let pname = pres_name.clone();
                         let ctx = ctx.clone();
                         move |_| {
                             let current = ctx.current_presentation_id.get_untracked();
-                            if current.as_deref() == Some(&pid) {
+                            if current == Some(pres_id) {
                                 // Clicking same presentation closes sidebar
                                 ctx.sidebar_open.set(false);
                                 return;
                             }
-                            ctx.current_presentation_id.set(Some(pid.clone()));
+                            ctx.current_presentation_id.set(Some(pres_id));
                             ctx.current_presentation_name.set(pname.clone());
                             ctx.sidebar_open.set(false);
 
                             let ctx = ctx.clone();
-                            let pid = pid.clone();
                             leptos::task::spawn_local(async move {
-                                load_presentation_slides(&ctx, &pid).await;
+                                load_presentation_slides(&ctx, pres_id).await;
                             });
                         }
                     };
@@ -421,7 +421,7 @@ fn PresentationList() -> impl IntoView {
                         <div class="tablet-list-item">
                             <button type="button" class="tablet-button"
                                 data-role="presentation-button"
-                                data-presentation-id=pres_id
+                                data-presentation-id=pres_id.to_string()
                                 data-active=move || if is_active() { "true" } else { "false" }
                                 on:click=on_click
                             >
@@ -506,54 +506,26 @@ fn apply_scale(percent: u32) {
     }
 }
 
-pub(super) fn is_slide_active(
-    slide: &BibleSlideDto,
-    broadcast: &Option<presenter_core::BibleBroadcast>,
-) -> bool {
-    let Some(broadcast) = broadcast else {
+/// The verses of the slide are the ones on the wall.
+pub(super) fn is_slide_active(slide: &BibleSlide, on_wall: Option<&BibleBroadcast>) -> bool {
+    let place = slide.metadata.as_ref().and_then(|m| m.bible.as_ref());
+    let (Some(place), Some(BibleBroadcast { passage, .. })) = (place, on_wall) else {
         return false;
     };
-    let Some(meta) = slide.metadata.as_ref().and_then(|m| m.bible.as_ref()) else {
-        return false;
-    };
-    let ref_data = &broadcast.passage.reference;
-    let trans = &broadcast.passage.translation;
-
-    matches_bible_metadata(
-        meta,
-        trans.code.as_str(),
-        &ref_data.book,
-        ref_data.chapter,
-        ref_data.verse_start,
-        ref_data.verse_end,
-    )
+    let shown = &passage.reference;
+    place.translation_code == passage.translation.code.as_str()
+        && place.book == shown.book
+        && place.chapter == shown.chapter
+        && place.verse_span() == Some((shown.verse_start, shown.verse_end))
 }
 
-fn matches_bible_metadata(
-    meta: &BibleSlideMetaBible,
-    broadcast_translation: &str,
-    broadcast_book: &str,
-    broadcast_chapter: u16,
-    broadcast_verse_start: u16,
-    broadcast_verse_end: u16,
-) -> bool {
-    let translation_match = meta.translation_code.as_deref() == Some(broadcast_translation);
-    let book_match = meta.book.as_deref() == Some(broadcast_book);
-    let chapter_match = meta.chapter == Some(broadcast_chapter);
-    // Use effective_verse_start/end which prefers `verses` array over flat fields
-    let verse_start_match = meta.effective_verse_start() == Some(broadcast_verse_start);
-    let verse_end_match = meta.effective_verse_end() == Some(broadcast_verse_end);
-
-    translation_match && book_match && chapter_match && verse_start_match && verse_end_match
-}
-
-async fn load_presentation_slides(ctx: &TabletContext, presentation_id: &str) {
+async fn load_presentation_slides(ctx: &TabletContext, presentation_id: BiblePresentationId) {
     let mine = sermon_select::next_slide_read();
     // Check cache first
     let cached = ctx
         .slides_cache
         .get_untracked()
-        .get(presentation_id)
+        .get(&presentation_id)
         .cloned();
     if let Some(slides) = cached {
         ctx.slides.set(slides);
@@ -563,14 +535,14 @@ async fn load_presentation_slides(ctx: &TabletContext, presentation_id: &str) {
     // Clear stale slides so the UI shows the correct state while fetching
     ctx.slides.set(Vec::new());
 
-    let answer = bible::get_presentation_within(presentation_id, READ_LIMIT_MS).await;
+    let answer = call_within(ReadPrepared, presentation_id, (), READ_LIMIT_MS).await;
     if !sermon_select::is_newest_slide_read(mine) {
         return;
     }
     match answer {
         Ok(detail) => {
             ctx.slides_cache.update(|cache| {
-                cache.insert(presentation_id.to_string(), detail.slides.clone());
+                cache.insert(presentation_id, detail.slides.clone());
             });
             ctx.slides.set(detail.slides);
         }
@@ -580,12 +552,11 @@ async fn load_presentation_slides(ctx: &TabletContext, presentation_id: &str) {
     }
 }
 
-fn trigger_slide(ctx: &TabletContext, wall: WallSender, slide_id: &str) {
+fn trigger_slide(ctx: &TabletContext, wall: WallSender, slide_id: BibleSlideId) {
     let Some(presentation_id) = ctx.current_presentation_id.get_untracked() else {
         ctx.show_toast("No presentation selected", "error");
         return;
     };
-    let slide_id = slide_id.to_string();
     wall.tap(
         ctx,
         TapAction::Show {
@@ -602,7 +573,7 @@ async fn resync_tablet(ctx: &TabletContext, wall: WallSender, bible_events: &std
     // The revision first: what is read after it is at least that new.
     wall.read_wall(ctx).await;
     let events_at = bible_events.get();
-    if let Ok(broadcast) = bible::get_broadcast_within(READ_LIMIT_MS).await {
+    if let Ok(broadcast) = call_within(ReadBroadcast, (), (), READ_LIMIT_MS).await {
         if bible_events.get() == events_at {
             if broadcast.is_none() {
                 ctx.active_slide_id.set(None);
@@ -612,7 +583,7 @@ async fn resync_tablet(ctx: &TabletContext, wall: WallSender, bible_events: &std
     }
     ctx.slides_cache.update(std::collections::HashMap::clear);
     if let Some(id) = ctx.current_presentation_id.get_untracked() {
-        sermon_select::reload_open_slides(ctx, &id).await;
+        sermon_select::reload_open_slides(ctx, id).await;
     }
     refresh_presentations(ctx).await;
 }
@@ -630,7 +601,7 @@ async fn refresh_presentations(ctx: &TabletContext) {
 }
 
 async fn read_presentations(ctx: &TabletContext) {
-    let Ok(fresh) = bible::list_presentations_within(READ_LIMIT_MS).await else {
+    let Ok(fresh) = call_within(ListPrepared, (), ListAsk::default(), READ_LIMIT_MS).await else {
         return;
     };
     read_missing_slides(ctx);
@@ -665,8 +636,8 @@ async fn read_presentations(ctx: &TabletContext) {
 
     // If current presentation was removed, clear selection
     let current_id = ctx.current_presentation_id.get_untracked();
-    if let Some(ref cid) = current_id {
-        if !fresh.iter().any(|p| &p.id == cid) {
+    if let Some(cid) = current_id {
+        if !fresh.iter().any(|p| p.id == cid) {
             ctx.current_presentation_id.set(None);
             ctx.current_presentation_name
                 .set("Select a presentation".to_string());
@@ -676,8 +647,8 @@ async fn read_presentations(ctx: &TabletContext) {
     }
 
     // If current presentation slides were invalidated, reload
-    if let Some(ref cid) = current_id {
-        if !ctx.slides_cache.get_untracked().contains_key(cid) {
+    if let Some(cid) = current_id {
+        if !ctx.slides_cache.get_untracked().contains_key(&cid) {
             load_presentation_slides(ctx, cid).await;
         }
     }
@@ -696,7 +667,7 @@ fn read_missing_slides(ctx: &TabletContext) {
     if missing {
         let ctx = ctx.clone();
         leptos::task::spawn_local(async move {
-            load_presentation_slides(&ctx, &id).await;
+            load_presentation_slides(&ctx, id).await;
         });
     }
 }
@@ -832,7 +803,7 @@ fn expose_tablet_test_state(ctx: &TabletContext) {
             &obj,
             &"currentPresentationId".into(),
             &match current_id.get_untracked() {
-                Some(id) => JsValue::from_str(&id),
+                Some(id) => JsValue::from_str(&id.to_string()),
                 None => JsValue::NULL,
             },
         );

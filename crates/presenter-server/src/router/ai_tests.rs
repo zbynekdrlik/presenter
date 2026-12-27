@@ -17,6 +17,8 @@ use crate::router::ai::{
     friendly_ai_error_message, parse_idle_clear_minutes, render_connectivity_error,
     should_idle_clear, DEFAULT_IDLE_CLEAR_MINUTES,
 };
+use crate::router::asked::{bytes_of, raw, request, respond, sent, with};
+use axum::http::{Method, StatusCode};
 use std::time::{Duration, SystemTime};
 
 // #661 item 3: `PUT /ai/settings` used to write through the bare
@@ -28,31 +30,14 @@ use std::time::{Duration, SystemTime};
 
 #[tokio::test]
 async fn put_ai_settings_records_a_settings_audit_row_with_the_actor() {
-    use crate::router::build_router;
     use crate::state::AppState;
-    use axum::body::Body;
-    use axum::http::{Method, Request, StatusCode};
     use presenter_persistence::SettingsAuditSource;
-    use tower::ServiceExt;
 
     let state = AppState::in_memory().await.unwrap();
-    let app = build_router(state.clone());
-
-    let response = app
-        .oneshot(
-            Request::builder()
-                .method(Method::PUT)
-                .uri("/ai/settings")
-                .header(axum::http::header::CONTENT_TYPE, "application/json")
-                .header("x-forwarded-for", "10.1.2.3, 10.0.0.1")
-                .body(Body::from(
-                    serde_json::json!({"model": "claude-sonnet-4-6"}).to_string(),
-                ))
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-    assert_eq!(response.status(), StatusCode::NO_CONTENT);
+    let model = r#"{"model":"claude-sonnet-4-6"}"#.to_string();
+    let save = request(Method::PUT, "/ai/settings", Some(model));
+    let save = with(save, &[("x-forwarded-for", "10.1.2.3, 10.0.0.1")]);
+    assert_eq!(sent(&state, save).await.0, StatusCode::NO_CONTENT);
 
     let rows = state
         .repository()
@@ -84,29 +69,12 @@ async fn put_ai_settings_records_a_settings_audit_row_with_the_actor() {
 
 #[tokio::test]
 async fn put_ai_settings_falls_back_to_anonymous_actor_with_no_forwarding_headers() {
-    use crate::router::build_router;
     use crate::state::AppState;
-    use axum::body::Body;
-    use axum::http::{Method, Request, StatusCode};
-    use tower::ServiceExt;
 
     let state = AppState::in_memory().await.unwrap();
-    let app = build_router(state.clone());
-
-    let response = app
-        .oneshot(
-            Request::builder()
-                .method(Method::PUT)
-                .uri("/ai/settings")
-                .header(axum::http::header::CONTENT_TYPE, "application/json")
-                .body(Body::from(
-                    serde_json::json!({"model": "claude-sonnet-4-6"}).to_string(),
-                ))
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-    assert_eq!(response.status(), StatusCode::NO_CONTENT);
+    let change = serde_json::json!({"model": "claude-sonnet-4-6"});
+    let (status, _) = raw(&state, Method::PUT, "/ai/settings", Some(change)).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
 
     let rows = state
         .repository()
@@ -132,46 +100,15 @@ async fn put_ai_settings_falls_back_to_anonymous_actor_with_no_forwarding_header
 
 #[tokio::test]
 async fn put_ai_settings_with_no_api_url_never_mutates_the_stored_default() {
-    use crate::router::build_router;
     use crate::state::AppState;
-    use axum::body::Body;
-    use axum::http::{Method, Request, StatusCode};
-    use tower::ServiceExt;
 
     let state = AppState::in_memory().await.unwrap();
-    let app = build_router(state.clone());
+    let change = serde_json::json!({"model": "claude-sonnet-4-6"});
+    let (status, _) = raw(&state, Method::PUT, "/ai/settings", Some(change)).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
 
-    let put_response = app
-        .clone()
-        .oneshot(
-            Request::builder()
-                .method(Method::PUT)
-                .uri("/ai/settings")
-                .header(axum::http::header::CONTENT_TYPE, "application/json")
-                .body(Body::from(
-                    serde_json::json!({"model": "claude-sonnet-4-6"}).to_string(),
-                ))
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-    assert_eq!(put_response.status(), StatusCode::NO_CONTENT);
-
-    let get_response = app
-        .oneshot(
-            Request::builder()
-                .method(Method::GET)
-                .uri("/ai/settings")
-                .body(Body::empty())
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-    assert_eq!(get_response.status(), StatusCode::OK);
-    let bytes = axum::body::to_bytes(get_response.into_body(), usize::MAX)
-        .await
-        .unwrap();
-    let body: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    let (status, body) = raw(&state, Method::GET, "/ai/settings", None).await;
+    assert_eq!(status, StatusCode::OK);
     assert_eq!(
         body.get("apiUrl").and_then(|v| v.as_str()),
         Some(crate::ai::AiSettings::default().api_url.as_str()),
@@ -187,11 +124,7 @@ async fn put_ai_settings_with_no_api_url_never_mutates_the_stored_default() {
 #[tokio::test]
 async fn put_ai_settings_never_touches_a_stored_custom_api_url() {
     use crate::ai::AI_SETTINGS_KEY;
-    use crate::router::build_router;
     use crate::state::AppState;
-    use axum::body::Body;
-    use axum::http::{Method, Request, StatusCode};
-    use tower::ServiceExt;
 
     const FOREIGN_URL: &str = "http://192.168.1.50:11434/v1";
 
@@ -212,38 +145,11 @@ async fn put_ai_settings_never_touches_a_stored_custom_api_url() {
         .await
         .unwrap();
 
-    let app = build_router(state);
+    let change = serde_json::json!({"model": "llama3.1"});
+    let (status, _) = raw(&state, Method::PUT, "/ai/settings", Some(change)).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
 
-    let put_response = app
-        .clone()
-        .oneshot(
-            Request::builder()
-                .method(Method::PUT)
-                .uri("/ai/settings")
-                .header(axum::http::header::CONTENT_TYPE, "application/json")
-                .body(Body::from(
-                    serde_json::json!({"model": "llama3.1"}).to_string(),
-                ))
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-    assert_eq!(put_response.status(), StatusCode::NO_CONTENT);
-
-    let get_response = app
-        .oneshot(
-            Request::builder()
-                .method(Method::GET)
-                .uri("/ai/settings")
-                .body(Body::empty())
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-    let bytes = axum::body::to_bytes(get_response.into_body(), usize::MAX)
-        .await
-        .unwrap();
-    let body: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    let (_, body) = raw(&state, Method::GET, "/ai/settings", None).await;
     assert_eq!(
         body.get("apiUrl").and_then(|v| v.as_str()),
         Some(FOREIGN_URL),
@@ -261,31 +167,14 @@ async fn put_ai_settings_never_touches_a_stored_custom_api_url() {
 // real key and asserts the audit row never carries it.
 #[tokio::test]
 async fn put_ai_settings_with_a_real_api_key_never_writes_it_into_the_audit_row() {
-    use crate::router::build_router;
     use crate::state::AppState;
-    use axum::body::Body;
-    use axum::http::{Method, Request, StatusCode};
-    use tower::ServiceExt;
 
     const SECRET_KEY: &str = "sk-ant-super-secret-do-not-leak-4f8e2b91";
 
     let state = AppState::in_memory().await.unwrap();
-    let app = build_router(state.clone());
-
-    let response = app
-        .oneshot(
-            Request::builder()
-                .method(Method::PUT)
-                .uri("/ai/settings")
-                .header(axum::http::header::CONTENT_TYPE, "application/json")
-                .body(Body::from(
-                    serde_json::json!({"apiKey": SECRET_KEY}).to_string(),
-                ))
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-    assert_eq!(response.status(), StatusCode::NO_CONTENT);
+    let change = serde_json::json!({"apiKey": SECRET_KEY});
+    let (status, _) = raw(&state, Method::PUT, "/ai/settings", Some(change)).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
 
     let rows = state
         .repository()
@@ -460,11 +349,7 @@ fn friendly_ai_error_message_forwards_other_errors_via_display() {
 #[tokio::test]
 async fn post_ai_chat_never_leaks_prompt_is_too_long_when_the_budget_is_exceeded() {
     use crate::ai::AI_SETTINGS_KEY;
-    use crate::router::build_router;
     use crate::state::AppState;
-    use axum::body::Body;
-    use axum::http::{Method, Request};
-    use tower::ServiceExt;
     use wiremock::matchers::{method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -494,26 +379,10 @@ async fn post_ai_chat_never_leaks_prompt_is_too_long_when_the_budget_is_exceeded
         .await
         .unwrap();
 
-    let app = build_router(state);
     let huge_message = "Z".repeat(400_000);
-    let response = app
-        .oneshot(
-            Request::builder()
-                .method(Method::POST)
-                .uri("/ai/chat")
-                .header(axum::http::header::CONTENT_TYPE, "application/json")
-                .body(Body::from(
-                    serde_json::json!({"message": huge_message, "conversationId": "budget-test-1"})
-                        .to_string(),
-                ))
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-
-    let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
-        .await
-        .unwrap();
+    let chat = serde_json::json!({"message": huge_message, "conversationId": "budget-test-1"});
+    let chat = request(Method::POST, "/ai/chat", Some(chat.to_string()));
+    let bytes = bytes_of(respond(&state, chat).await).await;
     let body_text = String::from_utf8_lossy(&bytes);
 
     assert!(
@@ -551,7 +420,7 @@ fn text_response_body(text: &str) -> serde_json::Value {
 /// The conversation the idle-clear scenarios use (#1076: per browser).
 const IDLE_TEST_CONVERSATION: &str = "idle-test-0001";
 
-/// Build a router whose `/ai/chat` provider always replies with `reply`,
+/// Make a site whose `/ai/chat` provider always replies with `reply`,
 /// seed conversation [`IDLE_TEST_CONVERSATION`] with one message carrying
 /// `stale_content` and its last activity `age_ago` in the past, then POST a
 /// fresh message to it and drain the SSE response fully (so the spawned
@@ -563,11 +432,7 @@ async fn drive_idle_clear_scenario(
     reply: &str,
 ) -> Vec<crate::ai::ChatMessage> {
     use crate::ai::{ChatMessage, AI_SETTINGS_KEY};
-    use crate::router::build_router;
     use crate::state::AppState;
-    use axum::body::Body;
-    use axum::http::{Method, Request};
-    use tower::ServiceExt;
     use wiremock::matchers::{method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -592,7 +457,7 @@ async fn drive_idle_clear_scenario(
         .await
         .unwrap();
 
-    let id = crate::ai::conversations::ConversationId::parse(IDLE_TEST_CONVERSATION).unwrap();
+    let id = presenter_api::assistant::ConversationId::parse(IDLE_TEST_CONVERSATION).unwrap();
     let conversation = state.ai_conversations().get_or_create(&id).await;
     let stale = ChatMessage {
         role: "user".to_string(),
@@ -606,27 +471,11 @@ async fn drive_idle_clear_scenario(
         .seed(vec![stale], SystemTime::now() - age_ago)
         .await;
 
-    let app = build_router(state.clone());
-    let response = app
-        .oneshot(
-            Request::builder()
-                .method(Method::POST)
-                .uri("/ai/chat")
-                .header(axum::http::header::CONTENT_TYPE, "application/json")
-                .body(Body::from(
-                    serde_json::json!({
-                        "message": "new question",
-                        "conversationId": IDLE_TEST_CONVERSATION,
-                    })
-                    .to_string(),
-                ))
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-    let _ = axum::body::to_bytes(response.into_body(), usize::MAX)
-        .await
-        .unwrap();
+    let chat = serde_json::json!({
+        "message": "new question",
+        "conversationId": IDLE_TEST_CONVERSATION,
+    });
+    raw(&state, Method::POST, "/ai/chat", Some(chat)).await;
 
     conversation.messages().await
 }

@@ -32,7 +32,7 @@ A verse tapped on the tablet must reach the wall in about 300 ms.
 cargo fmt --all --check && (cd crates/presenter-ui && cargo fmt --check)
 cargo clippy --workspace --all-targets --all-features -- -D warnings -W clippy::all
 cargo test --workspace --all-features
-(cd crates/presenter-ui && cargo test --lib)
+(cd crates/presenter-ui && cargo test --lib && cargo clippy --target wasm32-unknown-unknown --all-targets -- -D warnings)
 bash scripts/build-ui.sh                                          # WASM interface
 scripts/dev/quality-check.sh --strict --against origin/main       # the CI quality gate; run before a push
 npm run typecheck && npm run test:companion && npm run test:guest-player
@@ -152,6 +152,7 @@ Resolume and Companion
 - Companion upgrade scripts → `.claude/rules/companion-upgrade-scripts.md`
 
 Server
+- requests between the server and the pages → `.claude/rules/api-contract.md`
 - errors and HTTP status → `.claude/rules/repository-error-pattern.md`
 - live events → `.claude/rules/live-events.md`
 - recordings of what each command does on the screens → `.claude/rules/recordings.md`

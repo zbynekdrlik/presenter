@@ -1,213 +1,124 @@
 use leptos::prelude::*;
-use wasm_bindgen::JsCast;
+use presenter_api::library::playlists::{
+    AddPlaylist, DeletePlaylist, EditPlaylist, NewPlaylist, PlaylistEdit,
+};
+use presenter_core::PlaylistId;
 
-use crate::components::catalog_open::CatalogOpen;
+use super::catalog_open::open_playlist;
+use super::modal::{confirm, is_beside, submit, ticked, Dialog};
+use crate::api::call::call;
 use crate::state::operator::OperatorState;
 use crate::state::AppContext;
 
-/// Playlist list modal + playlist edit/create modal.
+/// The dialog with all playlists, and the one that makes or changes a playlist.
 #[component]
 pub fn PlaylistModals() -> impl IntoView {
     let ctx = use_ctx!(AppContext);
     let op = use_ctx!(OperatorState);
+    let catalog = ctx.catalog;
+    let dialog = op.dialog;
 
-    let playlists = ctx.playlists;
-    let open_modal_sig = op.open_modal;
+    let name = RwSignal::new(String::new());
+    let shown = RwSignal::new(false);
 
-    // Edit modal form signals
-    let name_value = RwSignal::new(String::new());
-    let dashboard_value = RwSignal::new(false);
-
-    let is_pl_list_open = move || open_modal_sig.get().as_deref() == Some("playlist-list");
-    let is_pl_edit_open = move || {
+    let lists = move || dialog.get() == Some(Dialog::Playlists);
+    let edits = move || {
         matches!(
-            open_modal_sig.get().as_deref(),
-            Some("playlist-edit") | Some("playlist-create")
+            dialog.get(),
+            Some(Dialog::Playlist(_) | Dialog::NewPlaylist)
         )
     };
-    let edit_mode = move || {
-        if open_modal_sig.get().as_deref() == Some("playlist-create") {
-            "create"
-        } else {
-            "edit"
-        }
+    let is_new = move || dialog.get() == Some(Dialog::NewPlaylist);
+    // Its name and whether it is in the list on the left.
+    let now = move |id: PlaylistId| {
+        catalog.playlists.with_untracked(|playlists| {
+            let playlist = playlists.iter().find(|playlist| playlist.id == id)?;
+            Some((playlist.name.clone(), playlist.show_in_dashboard))
+        })
     };
 
-    // Populate form when modal opens
-    {
-        let op = op.clone();
-        Effect::new(move || {
-            let modal = op.open_modal.get();
-            match modal.as_deref() {
-                Some("playlist-edit") => {
-                    if let Some(target_id) = op.modal_target_id.get_untracked() {
-                        let pls = playlists.get_untracked();
-                        if let Some(pl) = pls.iter().find(|p| p.id.to_string() == target_id) {
-                            name_value.set(pl.name.clone());
-                            dashboard_value.set(pl.show_in_dashboard);
-                        }
-                    }
-                }
-                Some("playlist-create") => {
-                    name_value.set(String::new());
-                    dashboard_value.set(false);
-                }
-                _ => {}
+    Effect::new(move || match dialog.get() {
+        Some(Dialog::Playlist(id)) => {
+            if let Some((name_now, shown_now)) = now(id) {
+                name.set(name_now);
+                shown.set(shown_now);
+            }
+        }
+        Some(Dialog::NewPlaylist) => {
+            name.set(String::new());
+            shown.set(false);
+        }
+        _ => {}
+    });
+
+    let on_save = move |ev: web_sys::SubmitEvent| {
+        ev.prevent_default();
+        let name = name.get_untracked().trim().to_string();
+        if name.is_empty() {
+            return;
+        }
+        let show_in_dashboard = shown.get_untracked();
+        let edited = match dialog.get_untracked() {
+            Some(Dialog::Playlist(id)) => Some(id),
+            _ => None,
+        };
+        submit(ctx, op, "Chyba", async move {
+            if let Some(id) = edited {
+                let edit = PlaylistEdit {
+                    name: Some(name),
+                    show_in_dashboard: Some(show_in_dashboard),
+                };
+                call(EditPlaylist, id, edit).await?;
+            } else {
+                let new = NewPlaylist {
+                    name,
+                    show_in_dashboard,
+                };
+                call(AddPlaylist, (), new).await?;
+            }
+            catalog.read_again().await;
+            Ok("Playlist uložený".to_string())
+        });
+    };
+
+    let on_delete = move |_| {
+        let Some(Dialog::Playlist(id)) = dialog.get_untracked() else {
+            return;
+        };
+        let name = now(id).map(|(name, _)| name).unwrap_or_default();
+        if !confirm(&format!("Zmazať playlist „{name}“?")) {
+            return;
+        }
+        submit(ctx, op, "Playlist sa nezmazal", async move {
+            call(DeletePlaylist, id, ()).await?;
+            catalog.read_again().await;
+            Ok("Playlist zmazaný".to_string())
+        });
+    };
+
+    let show_on_the_left = move |id: PlaylistId, show: bool| {
+        let edit = PlaylistEdit {
+            name: None,
+            show_in_dashboard: Some(show),
+        };
+        leptos::task::spawn_local(async move {
+            match call(EditPlaylist, id, edit).await {
+                Ok(_) => catalog.read_again().await,
+                Err(err) => ctx.show_toast(&format!("Chyba: {err}"), "error"),
             }
         });
-    }
-
-    // Save handler
-    let on_save = {
-        let op = op.clone();
-        move |ev: web_sys::SubmitEvent| {
-            ev.prevent_default();
-            // #571: re-entry guard — this handler also runs in "create"
-            // mode, which is NOT idempotent, so a double-submit during the
-            // round-trip must not fire twice (the button is also disabled
-            // off this signal; belt and braces).
-            if op.submitting.get_untracked() {
-                return;
-            }
-            let name = name_value.get_untracked().trim().to_string();
-            if name.is_empty() {
-                return;
-            }
-            let mode = edit_mode();
-            let dashboard = dashboard_value.get_untracked();
-            let target_id = op.modal_target_id.get_untracked().unwrap_or_default();
-            op.submitting.set(true);
-
-            let playlists = ctx.playlists;
-            let toast_message = ctx.toast_message;
-            let toast_variant = ctx.toast_variant;
-            let submitting = op.submitting;
-            let open_modal = op.open_modal;
-            let modal_target = op.modal_target_id;
-
-            leptos::task::spawn_local(async move {
-                let result = if mode == "create" {
-                    crate::api::playlists::create_playlist(&name, dashboard)
-                        .await
-                        .map(|_| ())
-                } else {
-                    crate::api::playlists::update_playlist(&target_id, Some(name), Some(dashboard))
-                        .await
-                        .map(|_| ())
-                };
-
-                // Reload playlists
-                if let Ok(pls) = crate::api::playlists::list_playlists().await {
-                    playlists.set(pls);
-                }
-
-                submitting.set(false);
-                open_modal.set(None);
-                modal_target.set(None);
-                if let Some(body) = crate::utils::window::document_body() {
-                    body.dataset().delete("modalOpen");
-                }
-
-                match result {
-                    Ok(()) => {
-                        toast_variant.set("success".to_string());
-                        toast_message.set(Some("Playlist uložený".to_string()));
-                    }
-                    Err(e) => {
-                        toast_variant.set("error".to_string());
-                        toast_message.set(Some(format!("Chyba: {e}")));
-                    }
-                }
-            });
-        }
     };
-
-    // Delete handler
-    let on_delete = {
-        let op = op.clone();
-        move |_| {
-            let target_id = op.modal_target_id.get_untracked().unwrap_or_default();
-            let pls = playlists.get_untracked();
-            let pl_name = pls
-                .iter()
-                .find(|p| p.id.to_string() == target_id)
-                .map(|p| p.name.clone())
-                .unwrap_or_default();
-
-            if !crate::components::modal::confirm(&format!("Zmazať playlist „{pl_name}“?")) {
-                return;
-            }
-
-            let playlists = ctx.playlists;
-            let open_modal = op.open_modal;
-            let modal_target = op.modal_target_id;
-            let toast_message = ctx.toast_message;
-            let toast_variant = ctx.toast_variant;
-
-            leptos::task::spawn_local(async move {
-                let _ = crate::api::playlists::delete_playlist(&target_id).await;
-                if let Ok(pls) = crate::api::playlists::list_playlists().await {
-                    playlists.set(pls);
-                }
-                open_modal.set(None);
-                modal_target.set(None);
-                if let Some(body) = crate::utils::window::document_body() {
-                    body.dataset().delete("modalOpen");
-                }
-                toast_variant.set("success".to_string());
-                toast_message.set(Some("Playlist zmazaný".to_string()));
-            });
-        }
-    };
-
-    // Cancel handler
-    let on_cancel = {
-        let op = op.clone();
-        move |_| {
-            crate::components::modal::close_modal(&op);
-        }
-    };
-
-    // Playlist list: select a playlist
-    let on_list_select = {
-        let op = op.clone();
-        let open = CatalogOpen::of(&ctx);
-        move |id: String, name: String| {
-            crate::components::modal::close_modal(&op);
-            open.playlist(id, name);
-        }
-    };
-
-    // Backdrop close
-    let close_list = {
-        let op = op.clone();
-        move |ev: web_sys::MouseEvent| {
-            let target = ev
-                .target()
-                .and_then(|t| t.dyn_into::<web_sys::HtmlElement>().ok());
-            if let Some(el) = target {
-                if el.class_list().contains("operator__playlist-modal") {
-                    crate::components::modal::close_modal(&op);
-                }
-            }
-        }
-    };
-
-    let close_list_btn = {
-        let op = op.clone();
-        move |_| crate::components::modal::close_modal(&op)
-    };
-
-    // #571: disable the mutating buttons while a request is in flight.
-    let submitting_sig = op.submitting;
-    let is_submitting = move || submitting_sig.get();
 
     view! {
         // Playlist list modal
         <div class="operator__playlist-modal" data-role="playlist-modal"
-            data-open=move || if is_pl_list_open() { "true" } else { "false" }
-            style:display=move || if is_pl_list_open() { "flex" } else { "none" }
-            on:click=close_list
+            data-open=move || if lists() { "true" } else { "false" }
+            style:display=move || if lists() { "flex" } else { "none" }
+            on:click=move |ev| {
+                if is_beside(&ev, "operator__playlist-modal") {
+                    dialog.set(None);
+                }
+            }
         >
             <div class="operator__playlist-modal-panel">
                 <header class="operator__playlist-modal-header">
@@ -217,53 +128,38 @@ pub fn PlaylistModals() -> impl IntoView {
                         class="operator__playlist-modal-close"
                         data-role="playlist-modal-close"
                         aria-label="Zavrieť"
-                        on:click=close_list_btn
+                        on:click=move |_| dialog.set(None)
                     >{"\u{00D7}"}</button>
                 </header>
                 <div class="operator__playlist-modal-body" data-role="playlist-modal-list">
                     {move || {
-                        playlists.get().into_iter().map(|pl| {
-                            let id = pl.id.to_string();
-                            let name = pl.name.clone();
-                            let count = pl.entries.len();
-                            let is_dashboard = pl.show_in_dashboard;
-                            let id_click = id.clone();
-                            let name_click = name.clone();
-                            let id_toggle = id.clone();
-                            let on_select = on_list_select.clone();
+                        catalog.playlists.get().into_iter().map(|playlist| {
+                            let id = playlist.id;
+                            let is_shown = playlist.show_in_dashboard;
                             view! {
                                 <div class="operator__playlist-modal-item operator__list-row"
                                     data-role="playlist-row"
-                                    data-playlist-id=id
+                                    data-playlist-id=id.to_string()
                                 >
                                     <button
                                         type="button"
                                         class="operator__list-action operator__list-action--icon operator__list-action--star"
                                         data-action="playlist-toggle-dashboard"
                                         data-role="playlist-row-dashboard"
-                                        attr:aria-pressed=if is_dashboard { "true" } else { "false" }
+                                        attr:aria-pressed=if is_shown { "true" } else { "false" }
                                         on:click=move |ev: leptos::ev::MouseEvent| {
                                             ev.stop_propagation();
-                                            let id = id_toggle.clone();
-                                            let new_dashboard = !is_dashboard;
-                                            let pls = playlists;
-                                            leptos::task::spawn_local(async move {
-                                                let _ = crate::api::playlists::update_playlist(
-                                                    &id, None, Some(new_dashboard)
-                                                ).await;
-                                                if let Ok(updated_pls) = crate::api::playlists::list_playlists().await {
-                                                    pls.set(updated_pls);
-                                                }
-                                            });
+                                            show_on_the_left(id, !is_shown);
                                         }
                                     >
-                                        {if is_dashboard { "\u{2605}" } else { "\u{2606}" }}
+                                        {if is_shown { "\u{2605}" } else { "\u{2606}" }}
                                     </button>
                                     <button type="button" class="operator__list-button" data-role="playlist-row-open" on:click=move |_| {
-                                        on_select(id_click.clone(), name_click.clone());
+                                        dialog.set(None);
+                                        open_playlist(ctx, id);
                                     }>
-                                        <span class="operator__list-label">{name}</span>
-                                        <span class="operator__list-meta">{count}</span>
+                                        <span class="operator__list-label">{playlist.name}</span>
+                                        <span class="operator__list-meta">{playlist.entries.len()}</span>
                                     </button>
                                 </div>
                             }
@@ -275,9 +171,9 @@ pub fn PlaylistModals() -> impl IntoView {
 
         // Playlist edit/create modal
         <div class="operator__library-edit operator__playlist-edit" data-role="playlist-edit-modal"
-            data-mode=edit_mode
-            data-open=move || if is_pl_edit_open() { "true" } else { "false" }
-            style:display=move || if is_pl_edit_open() { "flex" } else { "none" }
+            data-mode=move || if is_new() { "create" } else { "edit" }
+            data-open=move || if edits() { "true" } else { "false" }
+            style:display=move || if edits() { "flex" } else { "none" }
         >
             <div class="operator__library-edit-panel">
                 <form class="operator__library-edit-form" data-role="playlist-edit-form"
@@ -285,7 +181,7 @@ pub fn PlaylistModals() -> impl IntoView {
                 >
                     <header class="operator__library-edit-header">
                         <h3 data-role="playlist-edit-title">
-                            {move || if edit_mode() == "create" { "Nový playlist" } else { "Upraviť playlist" }}
+                            {move || if is_new() { "Nový playlist" } else { "Upraviť playlist" }}
                         </h3>
                     </header>
                     <div class="operator__library-edit-body">
@@ -298,18 +194,16 @@ pub fn PlaylistModals() -> impl IntoView {
                                 required
                                 minlength="1"
                                 maxlength="160"
-                                prop:value=move || name_value.get()
-                                on:input=move |ev| name_value.set(event_target_value(&ev))
+                                prop:value=move || name.get()
+                                on:input=move |ev| name.set(event_target_value(&ev))
                             />
                         </label>
                         <label class="operator__library-edit-favorite">
                             <input
                                 type="checkbox"
                                 data-role="playlist-edit-dashboard"
-                                prop:checked=move || dashboard_value.get()
-                                on:change=move |ev| {
-                                    dashboard_value.set(checkbox_checked(&ev));
-                                }
+                                prop:checked=move || shown.get()
+                                on:change=move |ev| shown.set(ticked(&ev))
                             />
                             <span>"Zobraziť v zozname vľavo"</span>
                         </label>
@@ -319,16 +213,16 @@ pub fn PlaylistModals() -> impl IntoView {
                             type="button"
                             class="operator__library-edit-delete"
                             data-role="playlist-edit-delete"
-                            style:display=move || if edit_mode() == "edit" { "inline-block" } else { "none" }
-                            prop:disabled=is_submitting
+                            style:display=move || if is_new() { "none" } else { "inline-block" }
+                            prop:disabled=move || op.submitting.get()
                             on:click=on_delete
                         >"Zmazať playlist"</button>
                         <div class="operator__library-edit-actions">
                             <button type="button" data-role="playlist-edit-cancel"
-                                on:click=on_cancel
+                                on:click=move |_| dialog.set(None)
                             >"Zrušiť"</button>
                             <button type="submit" data-role="playlist-edit-save"
-                                prop:disabled=is_submitting
+                                prop:disabled=move || op.submitting.get()
                             >"Uložiť"</button>
                         </div>
                     </footer>
@@ -336,12 +230,4 @@ pub fn PlaylistModals() -> impl IntoView {
             </div>
         </div>
     }
-}
-
-fn checkbox_checked(ev: &leptos::ev::Event) -> bool {
-    use wasm_bindgen::JsCast;
-    ev.target()
-        .and_then(|t| t.dyn_into::<web_sys::HtmlInputElement>().ok())
-        .map(|el| el.checked())
-        .unwrap_or(false)
 }

@@ -1,11 +1,12 @@
 use leptos::prelude::*;
+use presenter_api::pages::NetworkMode;
 
 use super::version_label::VersionLabel;
 
 #[component]
 pub fn InfoPopover(
-    /// "local" / "remote" / empty if not yet fetched.
-    network_mode: ReadSignal<String>,
+    /// None = the server has not said it yet.
+    network_mode: ReadSignal<Option<NetworkMode>>,
 ) -> impl IntoView {
     let (open, set_open) = signal(false);
 
@@ -37,11 +38,10 @@ pub fn InfoPopover(
                         <dt>"Host"</dt>
                         <dd>{hostname.clone()}</dd>
                         <dt>"Network"</dt>
-                        <dd>{move || {
-                            let m = network_mode.get();
-                            if m == "local" { "LAN".to_string() }
-                            else if m == "remote" { "WAN".to_string() }
-                            else { "unknown".to_string() }
+                        <dd>{move || match network_mode.get() {
+                            Some(NetworkMode::Local) => "LAN",
+                            Some(NetworkMode::Remote) => "WAN",
+                            None => "unknown",
                         }}</dd>
                     </dl>
                     <button type="button" class="info-popover__reload" on:click=reload>"Reload"</button>

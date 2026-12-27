@@ -116,6 +116,9 @@ pub(crate) fn should_attempt_replay(state: &mut RetryWindow, now_ms: f64) -> boo
     true
 }
 
+/// An event of the `<video>` and what runs on it.
+type Listener = (&'static str, Closure<dyn FnMut()>);
+
 /// Install the bounded pause/ended/suspend/visibility-restore replay guard on
 /// `video`. Attaches listeners for the element's lifetime — one `<video>` per
 /// `NdiVideo` mount; reconnects reuse the same element (see `ndi_video.rs`),
@@ -136,7 +139,7 @@ pub(crate) fn should_attempt_replay(state: &mut RetryWindow, now_ms: f64) -> boo
 pub(crate) fn install(video: &HtmlVideoElement) -> PlaybackGuardHandle {
     init_guard_replays_global();
     let state = Rc::new(RefCell::new(RetryWindow::new(now_ms())));
-    let mut video_listeners: Vec<(&'static str, Closure<dyn FnMut()>)> = Vec::with_capacity(3);
+    let mut video_listeners: Vec<Listener> = Vec::with_capacity(3);
 
     for event_name in ["pause", "ended", "suspend"] {
         let video_clone = video.clone();
@@ -194,7 +197,7 @@ pub(crate) fn install(video: &HtmlVideoElement) -> PlaybackGuardHandle {
 /// exactly what `Drop` here prevents by removing the listeners first.
 pub(crate) struct PlaybackGuardHandle {
     video: HtmlVideoElement,
-    video_listeners: Vec<(&'static str, Closure<dyn FnMut()>)>,
+    video_listeners: Vec<Listener>,
     document: Option<leptos::web_sys::Document>,
     document_listener: Option<Closure<dyn FnMut()>>,
     /// Guards against `remove_listeners` actually touching the DOM twice.

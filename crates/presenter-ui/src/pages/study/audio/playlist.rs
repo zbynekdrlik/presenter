@@ -8,10 +8,10 @@
 //! the usual `start` first (cached on the server, never paid twice).
 
 use leptos::prelude::*;
+use presenter_api::study::audio::ChapterAudio;
 
 use super::super::{ChapterPlace, Study};
 use super::{element, fade, on_time, play_now, start, unlock, untouch, Track, UNLOCK_CLIP};
-use crate::api::study_audio::ChapterAudio;
 use crate::state::reading_plan::PlayItem;
 use crate::state::study_audio::{end_of, slice_url, start_of, FADE_ARM_SECONDS};
 

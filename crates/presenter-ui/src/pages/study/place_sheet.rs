@@ -9,9 +9,13 @@
 //! URL `s=miesto-a0a52ec`, so Back closes it and a link opens it again.
 
 use leptos::prelude::*;
+use presenter_api::study::sheets::{Place, ReadPlace, Reader};
+use presenter_api::study::stories::{
+    ReadScene, SceneAsk, SceneStart, StartScene, Story, StoryState,
+};
 use presenter_core::bible::chronology::{chapter_years, span, years_label};
 use presenter_core::bible::place_story::{ArticlePhoto, PlaceArticle, PlaceScene};
-use presenter_core::bible::text_refs::{ArticleLinks, TextLink};
+use presenter_core::bible::text_refs::TextLink;
 use wasm_bindgen::JsCast;
 
 use super::era_map::{EraMap, EraPlace};
@@ -23,11 +27,8 @@ use super::sheet::Sheet;
 use super::sheet_left::{self, chapter_label, open_verse, verse_label, SheetLeft};
 use super::sheet_story::{follow, stored_line, Ask, Held};
 use super::{nav, reader, study_error, Study};
-use crate::api::sermons::is_not_found;
-use crate::api::study::{
-    load_article, load_place, load_scene, start_article, start_scene, PlaceDetail, StoryView,
-    Subject,
-};
+use crate::api::call::call;
+use crate::api::study::Subject;
 use crate::state::study::{place_id, place_number, StudySheet};
 use crate::state::study_place_story::area_colour;
 use crate::state::study_places::{
@@ -45,7 +46,7 @@ const WORDS: ArticleWords = ArticleWords {
 #[derive(Debug, Clone, PartialEq)]
 enum Loaded {
     Loading,
-    Ready(Box<PlaceDetail>),
+    Ready(Box<Place>),
     Missing,
     Failed(String),
 }
@@ -129,7 +130,7 @@ impl SheetParts {
 
 /// The first lines: about which year the chapter being read happens, and from
 /// when to when the Bible names the place (#1100). Our own table, so at once.
-fn when_view(s: Study, detail: &PlaceDetail) -> impl IntoView {
+fn when_view(s: Study, detail: &Place) -> impl IntoView {
     // Its own closure: the books' names may come after the place, and must not
     // rebuild the whole sheet (its map and stories).
     let chapter = move || {
@@ -161,7 +162,7 @@ fn when_view(s: Study, detail: &PlaceDetail) -> impl IntoView {
     view! { {chapter} {mentioned} }
 }
 
-fn verses_view(s: Study, detail: &PlaceDetail, parts: SheetParts) -> impl IntoView {
+fn verses_view(s: Study, detail: &Place, parts: SheetParts) -> impl IntoView {
     let everything = parts.everything;
     let translation = s
         .route
@@ -218,39 +219,39 @@ fn reading(s: Study) -> Option<(String, u16, String)> {
 
 /// Ask for both stories of the sheet.
 fn gather(s: Study, id: &str, article: Held<PlaceArticle>, scene: Held<PlaceScene>, ask: Ask) {
-    let place = Subject::place(id);
+    let place = Subject::Place(id.to_string());
     let reader = s
         .route
         .with_untracked(|route| route.translation.clone())
         .unwrap_or_default();
     leptos::task::spawn_local(async move {
-        let read = || load_article(&place, &reader);
-        let start = |update| start_article(&place, &reader, update);
+        let read = || place.read_article(&reader);
+        let start = |update| place.start_article(&reader, update);
         follow(article, read, start, ask).await;
     });
     let Some((book, chapter, translation)) = untrack(|| reading(s)) else {
         // Opened away from the reader (compare, a link): no chapter, so no
         // era scene; the map shows the place alone.
-        let _ = scene.try_set(Some(Ok(StoryView {
-            state: "none".to_string(),
-            updating: false,
-            body: None,
-            model: None,
-            ready_at: None,
-            error: None,
-            links: ArticleLinks::default(),
-        })));
+        let _ = scene.try_set(Some(Ok(Story::unwritten(StoryState::Off))));
         return;
     };
     let place = id.to_string();
     leptos::task::spawn_local(async move {
-        let read = || load_scene(&place, &book, chapter, &translation);
-        let start = |update| start_scene(&place, &book, chapter, &translation, update);
+        let ask_for = SceneAsk {
+            book,
+            chapter,
+            translation: Some(translation),
+        };
+        let read = || call(ReadScene, place.clone(), ask_for.clone());
+        let start = |update| {
+            let scene = ask_for.clone();
+            call(StartScene, place.clone(), SceneStart { scene, update })
+        };
         follow(scene, read, start, ask).await;
     });
 }
 
-fn table_photos(detail: &PlaceDetail) -> Vec<ArticlePhoto> {
+fn table_photos(detail: &Place) -> Vec<ArticlePhoto> {
     detail
         .photos
         .iter()
@@ -272,7 +273,7 @@ fn table_photos(detail: &PlaceDetail) -> Vec<ArticlePhoto> {
 type SceneSignal = Held<PlaceScene>;
 
 /// The map block: the era map, its era chip, full screen, the legend.
-fn map_block(s: Study, detail: &PlaceDetail, scene: SceneSignal) -> impl IntoView {
+fn map_block(s: Study, detail: &Place, scene: SceneSignal) -> impl IntoView {
     let full = RwSignal::new(false);
     let legend = RwSignal::new(false);
     // A Memo: a poll bringing the same scene redraws nothing and never flies
@@ -286,10 +287,10 @@ fn map_block(s: Study, detail: &PlaceDetail, scene: SceneSignal) -> impl IntoVie
     });
     let scene_state = move || {
         scene.with(|held| match held {
-            None => "loading".to_string(),
-            Some(Err(_)) => "failed".to_string(),
-            Some(Ok(view)) if view.body.is_some() => "ready".to_string(),
-            Some(Ok(view)) => view.state.clone(),
+            None => "loading",
+            Some(Err(_)) => "failed",
+            Some(Ok(view)) if view.body.is_some() => "ready",
+            Some(Ok(view)) => view.state.as_str(),
         })
     };
     let making = move || {
@@ -416,7 +417,7 @@ fn foot_view(
     }
 }
 
-fn detail_view(s: Study, id: String, detail: &PlaceDetail) -> impl IntoView {
+fn detail_view(s: Study, id: String, detail: &Place) -> impl IntoView {
     let everything = RwSignal::new(false);
     let article: Held<PlaceArticle> = RwSignal::new(None);
     let scene: SceneSignal = RwSignal::new(None);
@@ -454,7 +455,7 @@ fn detail_view(s: Study, id: String, detail: &PlaceDetail) -> impl IntoView {
     let videos = Memo::new(move |_| {
         state.with(|held| held.article().map(|a| a.videos.clone()).unwrap_or_default())
     });
-    let texts = slovak_texts(Subject::place(&id), article);
+    let texts = slovak_texts(Subject::Place(id.clone()), article);
     let retry = {
         let id = id.clone();
         Callback::new(move |()| gather(s, &id, article, scene, Ask::Retry))
@@ -465,7 +466,8 @@ fn detail_view(s: Study, id: String, detail: &PlaceDetail) -> impl IntoView {
         let scene_busy = scene.with(|held| matches!(held, Some(Ok(v)) if v.running()));
         article_busy || scene_busy
     };
-    let off = move || article.with(|held| matches!(held, Some(Ok(v)) if v.state == "off"));
+    let off =
+        move || article.with(|held| matches!(held, Some(Ok(v)) if v.state == StoryState::Off));
     let update = {
         let id = id.clone();
         move |_| gather(s, &id, article, scene, Ask::Update)
@@ -533,9 +535,9 @@ pub(super) fn PlaceSheet(s: Study, number: u32) -> impl IntoView {
             loaded.set(Loaded::Loading);
             let id = id.clone();
             leptos::task::spawn_local(async move {
-                let answer = match load_place(&id, &asked).await {
+                let answer = match call(ReadPlace, id, Reader::of(&asked)).await {
                     Ok(detail) => Loaded::Ready(Box::new(detail)),
-                    Err(err) if is_not_found(&err) => Loaded::Missing,
+                    Err(err) if err.is_not_found() => Loaded::Missing,
                     Err(err) => Loaded::Failed(study_error(&err)),
                 };
                 // The sheet may be gone (Back during the read), and only the

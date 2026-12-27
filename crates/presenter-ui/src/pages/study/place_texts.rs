@@ -9,7 +9,7 @@ use leptos::prelude::*;
 use presenter_core::bible::place_story::{photo_caption, PlaceArticle};
 
 use super::sheet_story::Held;
-use crate::api::study::{load_captions, start_captions, Subject};
+use crate::api::study::Subject;
 use crate::state::study_place_story::{poll_delay_ms, MAX_POLLS};
 
 /// The source text → Slovak, as far as it is known.
@@ -75,10 +75,10 @@ pub(super) fn slovak_texts(subject: Subject, article: Held<PlaceArticle>) -> Slo
 async fn bring(subject: &Subject, texts: SlovakTexts, may_start: bool) {
     let mut starts = if may_start { 2 } else { 0 };
     for attempt in 0..MAX_POLLS {
-        let mut answer = load_captions(subject).await;
+        let mut answer = subject.read_captions().await;
         if starts > 0 && matches!(&answer, Ok(view) if view.missing) {
             starts -= 1;
-            answer = start_captions(subject).await;
+            answer = subject.start_captions().await;
         }
         let view = match answer {
             Ok(view) => view,

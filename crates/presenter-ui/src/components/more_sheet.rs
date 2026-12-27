@@ -77,14 +77,10 @@ pub fn MoreSheet() -> impl IntoView {
     let shield = op.more_sheet_shield;
     drop_reloaded_entry();
     let phone = ctx.phone_shell;
-    let close = {
-        let op = op.clone();
-        move |_| close_more_sheet(&op)
-    };
+    let close = move |_| close_more_sheet(&op);
 
     // A window or tablet leaving the phone width takes the sheet with it.
     {
-        let op = op.clone();
         Effect::new(move |_| {
             if !phone.get() {
                 close_more_sheet(&op);
@@ -101,7 +97,7 @@ pub fn MoreSheet() -> impl IntoView {
                 data-open=move || if open.get() { "true" } else { "false" }
                 aria-hidden=move || if open.get() { "false" } else { "true" }
             >
-                <div class="more-sheet__backdrop" data-role="more-sheet-backdrop" on:click=close.clone()></div>
+                <div class="more-sheet__backdrop" data-role="more-sheet-backdrop" on:click=close></div>
                 <section class="more-sheet__panel" role="dialog" aria-label="Viac">
                     <header class="more-sheet__head">
                         <h2>"Viac"</h2>
@@ -110,7 +106,7 @@ pub fn MoreSheet() -> impl IntoView {
                             class="more-sheet__close"
                             data-role="more-sheet-close"
                             aria-label="Zavrieť"
-                            on:click=close.clone()
+                            on:click=close
                         >
                             "\u{2715}"
                         </button>

@@ -9,13 +9,15 @@
 //! after the POST resolved (`restore_after`), because a restore that overtook
 //! it would be a no-op and the dismiss would then win.
 
-use crate::api::{self, interpreter_tips::TipsScope, ApiError};
+use crate::api::call::call;
+use crate::api::ApiError;
 use crate::state::interpreter::{
     failure_status, fresh_ids, swipe_decision, swipe_offset, tip_error_text, tip_meta, tip_pair,
     visible_tips, FetchGuard, SwipeDecision,
 };
 use gloo_timers::callback::Timeout;
 use leptos::prelude::*;
+use presenter_api::interpreter::{DismissAllTips, DismissTip, ListTips, OfTips, RestoreTip};
 use presenter_core::interpreter_tips::TipDto;
 use std::collections::HashSet;
 use wasm_bindgen::JsCast;
@@ -99,15 +101,14 @@ impl TipsModel {
         self.install(list);
     }
 
-    /// `GET /interpreter/tips` on load and after every (re)connect; dropped
-    /// when a live list or an own write overtook it.
+    /// On load and after every (re)connect; dropped when a live list or an own write overtook it.
     pub fn resync(self) {
         let ticket = self
             .guard
             .try_update_value(FetchGuard::begin)
             .unwrap_or_default();
         leptos::task::spawn_local(async move {
-            match api::interpreter_tips::list(TipsScope::Active).await {
+            match call(ListTips, (), OfTips::default()).await {
                 Ok(list) => {
                     if self.guard.with_value(|guard| guard.accepts(ticket)) {
                         self.install(list.tips);
@@ -141,7 +142,7 @@ impl TipsModel {
         })
         .forget();
         leptos::task::spawn_local(async move {
-            let answer = api::interpreter_tips::dismiss(id).await;
+            let answer = call(DismissTip, id, ()).await;
             self.dismiss_answered(id, answer.map(|_| ()));
         });
     }
@@ -194,7 +195,7 @@ impl TipsModel {
 
     fn send_restore(self, id: i64) {
         leptos::task::spawn_local(async move {
-            match api::interpreter_tips::restore(id).await {
+            match call(RestoreTip, id, ()).await {
                 Ok(_) => self.resync(),
                 Err(err) => self.fail("Tip sa nepodarilo vrátiť", &err),
             }
@@ -210,7 +211,7 @@ impl TipsModel {
         }
         self.clear_error();
         leptos::task::spawn_local(async move {
-            if let Err(err) = api::interpreter_tips::dismiss_all().await {
+            if let Err(err) = call(DismissAllTips, (), ()).await {
                 self.fail("Tipy sa nepodarilo skryť", &err);
             }
         });

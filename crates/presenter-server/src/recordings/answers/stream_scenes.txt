@@ -1,0 +1,246 @@
+== POST /stream/api/outputs/stream/scenes
+{"kind":"base","name":"Offering"}
+< 200
+{"elements":[],"id":5,"isActive":false,"kind":"base","name":"Offering","position":2}
+
+== POST /stream/api/outputs/stream/scenes
+{"kind":"wrong","name":"Offering"}
+< 422
+{
+  "message": "Failed to deserialize the JSON body into the target type: kind: unknown variant `wrong`, expected `base` or `overlay` at line 1 column 15"
+}
+
+== POST /stream/api/outputs/stream/scenes
+{"kind":"base","name":" "}
+< 422
+{"message":"scene name must be non-empty and at most 100 characters"}
+
+== POST /stream/api/outputs/stream/scenes
+{"kind":"base","name":"Offering","presetId":99999}
+< 404
+{"message":"stream preset not found"}
+
+== POST /stream/api/outputs/stream/scenes
+{"kind":"base"}
+< 422
+{
+  "message": "Failed to deserialize the JSON body into the target type: missing field `name` at line 1 column 15"
+}
+
+== PATCH /stream/api/scenes/5
+{"name":"The offering"}
+< 200
+{"elements":[],"id":5,"isActive":false,"kind":"base","name":"The offering","position":2}
+
+== PATCH /stream/api/scenes/5
+{"transitionMs":250}
+< 200
+{
+  "elements": [],
+  "id": 5,
+  "isActive": false,
+  "kind": "base",
+  "name": "The offering",
+  "position": 2,
+  "transitionMs": 250
+}
+
+== PATCH /stream/api/scenes/5
+{"transitionMs":null}
+< 200
+{"elements":[],"id":5,"isActive":false,"kind":"base","name":"The offering","position":2}
+
+== PATCH /stream/api/scenes/5
+{}
+< 400
+{"message":"patch requires name or transitionMs"}
+
+== PATCH /stream/api/scenes/99999
+{"name":"x"}
+< 404
+{"message":"stream scene not found"}
+
+== PUT /stream/api/outputs/stream/scenes/order
+{"ids":[5,2,3]}
+< 422
+{"message":"scene order id set does not match"}
+
+== PUT /stream/api/outputs/stream/scenes/order
+{"ids":[5]}
+< 422
+{"message":"scene order id set does not match"}
+
+== PUT /stream/api/outputs/stream/scenes/order
+{"ids":"wrong"}
+< 422
+{
+  "message": "Failed to deserialize the JSON body into the target type: ids: invalid type: string \"wrong\", expected a sequence at line 1 column 14"
+}
+
+== POST /stream/api/scenes/5/elements
+{"color":"#102030","frame":{"hPct":20.0,"wPct":100.0,"xPct":0.0,"yPct":80.0},"kind":"color","opacity":0.5}
+< 200
+{
+  "id": 2,
+  "props": {
+    "color": "#102030",
+    "frame": {"hPct":20.0,"wPct":100.0,"xPct":0.0,"yPct":80.0},
+    "kind": "color",
+    "opacity": 0.5
+  },
+  "zOrder": 0
+}
+
+== POST /stream/api/scenes/5/elements
+{"color":"#405060","frame":{"hPct":20.0,"wPct":100.0,"xPct":0.0,"yPct":80.0},"kind":"color","opacity":0.5}
+< 200
+{
+  "id": 3,
+  "props": {
+    "color": "#405060",
+    "frame": {"hPct":20.0,"wPct":100.0,"xPct":0.0,"yPct":80.0},
+    "kind": "color",
+    "opacity": 0.5
+  },
+  "zOrder": 1
+}
+
+== POST /stream/api/scenes/5/elements
+{"color":"not a colour","frame":{"hPct":20.0,"wPct":100.0,"xPct":0.0,"yPct":80.0},"kind":"color","opacity":0.5}
+< 422
+{"message":"invalid color \"not a colour\": expected #rrggbb or #rrggbbaa"}
+
+== POST /stream/api/scenes/5/elements
+{"kind":"wrong"}
+< 422
+{
+  "message": "Failed to deserialize the JSON body into the target type: kind: unknown variant `wrong`, expected one of `image`, `countdown`, `lyrics`, `verse`, `color`, `lower_third`, `playback` at line 1 column 15"
+}
+
+== POST /stream/api/scenes/99999/elements
+{"color":"#102030","frame":{"hPct":20.0,"wPct":100.0,"xPct":0.0,"yPct":80.0},"kind":"color","opacity":0.5}
+< 404
+{"message":"stream scene not found"}
+
+== PATCH /stream/api/elements/2
+{"color":"#ffffff","frame":{"hPct":20.0,"wPct":100.0,"xPct":0.0,"yPct":80.0},"kind":"color","opacity":0.5}
+< 200
+{
+  "id": 2,
+  "props": {
+    "color": "#ffffff",
+    "frame": {"hPct":20.0,"wPct":100.0,"xPct":0.0,"yPct":80.0},
+    "kind": "color",
+    "opacity": 0.5
+  },
+  "zOrder": 0
+}
+
+== PATCH /stream/api/elements/99999
+{"color":"#ffffff","frame":{"hPct":20.0,"wPct":100.0,"xPct":0.0,"yPct":80.0},"kind":"color","opacity":0.5}
+< 404
+{"message":"stream element not found"}
+
+== PUT /stream/api/scenes/5/elements/order
+{"ids":[3,2]}
+< 204
+
+== PUT /stream/api/scenes/5/elements/order
+{"ids":[3]}
+< 422
+{"message":"element order id set does not match"}
+
+== DELETE /stream/api/elements/3
+< 204
+
+== DELETE /stream/api/elements/3
+< 404
+{"message":"stream element not found"}
+
+== PUT /stream/api/outputs/stream/active-scene
+{"sceneId":5}
+< 200
+{"activeOverlayIds":[],"activeSceneId":5,"configRevision":12}
+
+== PUT /stream/api/outputs/stream/active-scene
+{"sceneId":4}
+< 422
+{"message":"scene is not a base scene"}
+
+== PUT /stream/api/outputs/stream/active-scene
+{"sceneId":99999}
+< 422
+{"message":"scene not found"}
+
+== PUT /stream/api/outputs/stream/active-scene
+{"sceneId":null}
+< 200
+{"activeOverlayIds":[],"activeSceneId":null,"configRevision":12}
+
+== PUT /stream/api/outputs/stream/overlays/4
+{"active":true}
+< 200
+{"activeOverlayIds":[4],"activeSceneId":null,"configRevision":12}
+
+== PUT /stream/api/outputs/stream/overlays/2
+{"active":true}
+< 422
+{"message":"scene is not an overlay scene"}
+
+== PUT /stream/api/outputs/stream/overlays/4
+{"active":"wrong"}
+< 422
+{
+  "message": "Failed to deserialize the JSON body into the target type: active: invalid type: string \"wrong\", expected a boolean at line 1 column 17"
+}
+
+== GET /stream/api/outputs/stream/def
+< 200
+{
+  "activeSceneId": null,
+  "configRevision": 12,
+  "defaultTransitionMs": 400,
+  "id": 1,
+  "name": "Stream",
+  "presetId": 1,
+  "scenes": [
+    {"elements":[],"id":2,"isActive":false,"kind":"base","name":"Lyrics","position":0},
+    {"elements":[],"id":3,"isActive":false,"kind":"base","name":"Welcome","position":1},
+    {
+      "elements": [
+        {
+          "id": 2,
+          "props": {
+            "color": "#ffffff",
+            "frame": {"hPct":20.0,"wPct":100.0,"xPct":0.0,"yPct":80.0},
+            "kind": "color",
+            "opacity": 0.5
+          },
+          "zOrder": 1
+        }
+      ],
+      "id": 5,
+      "isActive": false,
+      "kind": "base",
+      "name": "The offering",
+      "position": 2
+    },
+    {"elements":[],"id":4,"isActive":true,"kind":"overlay","name":"Verse","position":0}
+  ],
+  "slug": "stream"
+}
+
+== POST /stream/api/outputs/stream/clear
+< 200
+{"activeOverlayIds":[],"activeSceneId":null,"configRevision":12}
+
+== POST /stream/api/outputs/nothing/clear
+< 404
+{"message":"stream output not found"}
+
+== DELETE /stream/api/scenes/5
+< 204
+
+== DELETE /stream/api/scenes/5
+< 404
+{"message":"stream scene not found"}

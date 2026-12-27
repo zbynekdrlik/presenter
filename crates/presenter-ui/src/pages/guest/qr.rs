@@ -4,14 +4,17 @@
 //! for the guests, so it is in their languages.
 
 use leptos::prelude::*;
+use presenter_api::listening::{GuestCode, ReadGuestCode};
+
+use crate::api::call::call;
 
 #[component]
 pub fn GuestQrPage() -> impl IntoView {
     crate::utils::window::document().set_title("Preklad kázne — QR");
-    let qr = RwSignal::new(None::<crate::api::guest::GuestQr>);
+    let qr = RwSignal::new(None::<GuestCode>);
     let failed = RwSignal::new(false);
     leptos::task::spawn_local(async move {
-        match crate::api::guest::qr().await {
+        match call(ReadGuestCode, (), ()).await {
             Ok(code) => qr.set(Some(code)),
             Err(err) => {
                 leptos::logging::log!("guest qr: not loaded: {err:?}");

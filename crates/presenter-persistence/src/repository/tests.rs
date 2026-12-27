@@ -1948,3 +1948,20 @@ async fn prune_resolume_push_audit_caps_row_count_keeping_newest() {
     assert_eq!(remaining[0].correlation_id.as_deref(), Some("c0"));
     assert_eq!(remaining[1].correlation_id.as_deref(), Some("c1"));
 }
+
+#[tokio::test]
+async fn a_favourite_that_is_chosen_again_stays_one() {
+    let repo = Repository::connect_in_memory().await.unwrap();
+    let library = repo.create_library("Hymns").await.unwrap();
+    let playlist = repo.create_playlist("Sunday", true).await.unwrap();
+
+    repo.set_playlist_favorite(playlist.id, true).await.unwrap();
+    for _ in 0..2 {
+        repo.set_library_favorite(library.id, true).await.unwrap();
+    }
+
+    let playlists = repo.list_playlist_favorites().await.unwrap();
+    assert_eq!(playlists, [playlist.id]);
+    let libraries = repo.list_library_favorites().await.unwrap();
+    assert_eq!(libraries, [library.id]);
+}

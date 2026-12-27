@@ -3,10 +3,10 @@
 //! caption and which card is on the wall. Pure, host-tested; the views live in
 //! `pages/bible_slides.rs`.
 
+use presenter_api::bible::console::BibleSlide;
 use presenter_core::bible::sermon::translation_short_code;
+use presenter_core::slide::BibleSlideMetadata;
 use presenter_core::BibleSlideOutput;
-
-use crate::api::bible::{BibleSlideDto, BibleSlideMetaBible};
 
 /// "Ján 3:16-18 (SEB)" → "Ján 3:16-18": the reference without its trailing
 /// translation code in brackets (the title row names the translations once).
@@ -25,7 +25,7 @@ pub fn without_translation_code(reference: &str) -> &str {
 /// only when the slides carry its text (an unavailable NLT loads main-only,
 /// #826). `None` for an empty grid.
 pub fn passage_title(
-    slides: &[BibleSlideDto],
+    slides: &[BibleSlide],
     main: Option<&str>,
     secondary: Option<&str>,
 ) -> Option<String> {
@@ -38,7 +38,7 @@ pub fn passage_title(
         .metadata
         .as_ref()
         .and_then(|m| m.bible.as_ref())
-        .and_then(|b| b.translation_code.as_deref())
+        .map(|b| b.translation_code.as_str())
         .or(main)
         .filter(|code| !code.is_empty());
     let has_secondary_text = slides
@@ -62,7 +62,7 @@ pub fn passage_title(
 
 /// The verses of all the slides together, when they do not share one reference
 /// (#1028: a whole chapter's slides each name their own verses).
-fn spanning_label(slides: &[BibleSlideDto]) -> Option<String> {
+fn spanning_label(slides: &[BibleSlide]) -> Option<String> {
     let first = slides.first()?;
     if slides
         .iter()
@@ -70,27 +70,19 @@ fn spanning_label(slides: &[BibleSlideDto]) -> Option<String> {
     {
         return None;
     }
-    let metas: Vec<&BibleSlideMetaBible> = slides
+    let mut metas = slides
         .iter()
-        .filter_map(|slide| slide.metadata.as_ref().and_then(|m| m.bible.as_ref()))
-        .collect();
-    let first_meta = *metas.first()?;
-    let ranges: Vec<(u16, u16)> = metas
-        .iter()
-        .flat_map(|meta| meta.verses.iter().map(|v| (v.start, v.end)))
-        .collect();
-    let mut all = first_meta.clone();
-    all.verses = merge_runs(&ranges)
-        .into_iter()
-        .map(|(start, end)| crate::api::bible::BibleSlideVerseRefDto { start, end })
-        .collect();
+        .filter_map(|slide| slide.metadata.as_ref()?.bible.as_ref());
+    let mut all = metas.next()?.clone();
+    all.verses
+        .extend(metas.flat_map(|meta| meta.verses.iter().cloned()));
     verse_label_from_meta(&all)
 }
 
 /// The verses one card holds: "Ján 3:16", "Ján 3:16-17", "Ján 3:16, 18",
 /// "Ján 3:4a" for one part of a split verse (#1026).
 /// From the slide's metadata; without it, its reference minus the code.
-pub fn slide_verse_label(slide: &BibleSlideDto) -> String {
+pub fn slide_verse_label(slide: &BibleSlide) -> String {
     let meta = slide.metadata.as_ref().and_then(|m| m.bible.as_ref());
     let label = meta.and_then(verse_label_from_meta);
     match (
@@ -106,7 +98,7 @@ pub fn slide_verse_label(slide: &BibleSlideDto) -> String {
 /// The part letters ("a", "b", "aa") of a slide holding one part of a split
 /// verse: the slide holds exactly one verse and its text is the composer's
 /// part line `"{verse}{letters}. …"` (#1026). `None` for anything else.
-fn split_part_letters<'a>(meta: &BibleSlideMetaBible, main: &'a str) -> Option<&'a str> {
+fn split_part_letters<'a>(meta: &BibleSlideMetadata, main: &'a str) -> Option<&'a str> {
     let [verse] = meta.verses.as_slice() else {
         return None;
     };
@@ -118,18 +110,12 @@ fn split_part_letters<'a>(meta: &BibleSlideMetaBible, main: &'a str) -> Option<&
     (!letters.is_empty() && letters.chars().all(|c| c.is_ascii_lowercase())).then_some(letters)
 }
 
-fn verse_label_from_meta(meta: &BibleSlideMetaBible) -> Option<String> {
-    let book = meta
-        .book
-        .as_deref()
-        .filter(|book| !book.trim().is_empty())?;
-    let chapter = meta.chapter?;
-    let ranges: Vec<(u16, u16)> = if meta.verses.is_empty() {
-        let start = meta.verse_start?;
-        vec![(start, meta.verse_end.unwrap_or(start))]
-    } else {
-        meta.verses.iter().map(|v| (v.start, v.end)).collect()
-    };
+fn verse_label_from_meta(meta: &BibleSlideMetadata) -> Option<String> {
+    let (book, chapter) = (&meta.book, meta.chapter);
+    if book.trim().is_empty() || meta.verses.is_empty() {
+        return None;
+    }
+    let ranges: Vec<(u16, u16)> = meta.verses.iter().map(|v| (v.start, v.end)).collect();
     let verses = merge_runs(&ranges)
         .iter()
         .map(|&(start, end)| {
@@ -161,7 +147,7 @@ fn merge_runs(ranges: &[(u16, u16)]) -> Vec<(u16, u16)> {
 
 /// The card's caption: "1 · Ján 3:16" (the slide's number, from 1).
 /// A slide with no reference at all (an empty prepared one) shows its number.
-pub fn slide_caption(index: usize, slide: &BibleSlideDto) -> String {
+pub fn slide_caption(index: usize, slide: &BibleSlide) -> String {
     let label = slide_verse_label(slide);
     if label.is_empty() {
         (index + 1).to_string()
@@ -183,36 +169,32 @@ pub fn is_on_wall(output: Option<&BibleSlideOutput>, main_text: &str, main_ref: 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::api::bible::{BibleSlideMetadataDto, BibleSlideVerseRefDto};
+    use crate::state::test_ids;
+    use presenter_core::slide::{BibleSlideVerseRef, SlideMetadata};
 
-    fn slide(
-        main_ref: &str,
-        translation: &str,
-        meta: Option<BibleSlideMetaBible>,
-    ) -> BibleSlideDto {
-        BibleSlideDto {
-            id: "s".into(),
+    fn slide(main_ref: &str, translation: &str, meta: Option<BibleSlideMetadata>) -> BibleSlide {
+        BibleSlide {
+            id: test_ids::slide("s"),
             order: 0,
             bible_main: "16. Veď Boh tak miloval svet".into(),
             bible_translation: translation.into(),
-            metadata: meta.map(|bible| BibleSlideMetadataDto { bible: Some(bible) }),
+            metadata: meta.map(|bible| SlideMetadata::new().with_bible(bible)),
             bible_main_reference: main_ref.into(),
             bible_translation_reference: String::new(),
         }
     }
 
-    fn meta(code: &str, verses: &[(u16, u16)]) -> BibleSlideMetaBible {
-        BibleSlideMetaBible {
-            translation_code: Some(code.into()),
-            book: Some("Ján".into()),
+    fn meta(code: &str, verses: &[(u16, u16)]) -> BibleSlideMetadata {
+        BibleSlideMetadata {
+            translation_code: code.into(),
+            secondary_translation_code: None,
+            book: "Ján".into(),
             book_code: Some("JHN".into()),
             book_number: Some(43),
-            chapter: Some(3),
-            verse_start: None,
-            verse_end: None,
+            chapter: 3,
             verses: verses
                 .iter()
-                .map(|&(start, end)| BibleSlideVerseRefDto { start, end })
+                .map(|&(start, end)| BibleSlideVerseRef { start, end })
                 .collect(),
             main_reference_label: None,
             translation_reference_label: None,
@@ -355,17 +337,13 @@ mod tests {
     }
 
     #[test]
-    fn caption_falls_back_to_flat_verses_then_the_reference() {
-        let mut flat = meta("slk-seb", &[]);
-        flat.verse_start = Some(5);
-        flat.verse_end = Some(7);
-        assert_eq!(slide_verse_label(&slide("x", "", Some(flat))), "Ján 3:5-7");
+    fn caption_falls_back_to_the_reference() {
         assert_eq!(
             slide_verse_label(&slide("Rim 8:28 (SEB)", "", None)),
             "Rim 8:28"
         );
         let mut bookless = meta("slk-seb", &[(1, 1)]);
-        bookless.book = None;
+        bookless.book = String::new();
         assert_eq!(
             slide_verse_label(&slide("Rim 8:28 (SEB)", "", Some(bookless))),
             "Rim 8:28"

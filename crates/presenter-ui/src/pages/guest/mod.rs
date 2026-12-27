@@ -19,6 +19,8 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use leptos::prelude::*;
+use presenter_api::listening::ReadGuestLanguages;
+use presenter_api::pages::ReadHealth;
 use presenter_core::listen::guest::{
     guest_language, GuestLanguages, GuestRefusal, GuestSessionState, GuestWsMessage,
 };
@@ -26,6 +28,7 @@ use wasm_bindgen::prelude::*;
 use wasm_bindgen::JsCast;
 
 use self::audio::{AudioOut, PlayerReport};
+use crate::api::call::call;
 use crate::state::guest::{cost_text, refusal_text, state_text, DayCost, Transcript};
 use crate::state::session::{get_persistent, set_persistent};
 use crate::ws::guest::{GuestFrame, GuestStream};
@@ -105,7 +108,7 @@ fn stored_cost() -> Option<DayCost> {
 /// The offered languages and whether the box can translate now.
 fn load_languages(languages: RwSignal<Option<GuestLanguages>>, load_failed: RwSignal<bool>) {
     leptos::task::spawn_local(async move {
-        match crate::api::guest::languages().await {
+        match call(ReadGuestLanguages, (), ()).await {
             Ok(list) => {
                 load_failed.set(false);
                 languages.set(Some(list));
@@ -126,7 +129,7 @@ pub fn GuestPage() -> impl IntoView {
     let version = RwSignal::new(String::new());
     load_languages(languages, load_failed);
     leptos::task::spawn_local(async move {
-        if let Ok(health) = crate::api::get_json::<crate::api::HealthzResponse>("/healthz").await {
+        if let Ok(health) = call(ReadHealth, (), ()).await {
             version.set(format!("v{}", health.version));
         }
     });

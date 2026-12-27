@@ -16,13 +16,15 @@
 
 use super::places::PlacesModel;
 use crate::api;
-use crate::api::study::{ChapterPlace, ChapterText};
+use crate::api::call::call;
 use crate::state::interpreter_places::{
     main_first, new_place_banner, newest_key, reader_subtitle, translation_chip, verse_at_top,
     Reading,
 };
 use leptos::html::Div;
 use leptos::prelude::*;
+use presenter_api::bible::console::ListTranslations;
+use presenter_api::study::reading::{Chapter as ChapterText, ChapterPlace};
 use presenter_core::BibleTranslation;
 use wasm_bindgen::JsCast;
 
@@ -155,7 +157,7 @@ pub fn PlaceReader(model: PlacesModel) -> impl IntoView {
         body: NodeRef::new(),
     };
     leptos::task::spawn_local(async move {
-        match api::bible::list_translations().await {
+        match call(ListTranslations, (), ()).await {
             Ok(list) => {
                 let _ = view_state.translations.try_set(list);
             }

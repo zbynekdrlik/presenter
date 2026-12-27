@@ -10,6 +10,9 @@
 //! after the server's answer is allowed on iOS. The pure half (verse at a
 //! time, steps, labels) is `state::study_audio`.
 
+use presenter_api::study::audio::{
+    Audio, ChapterAudio, ReadAloud, ReadAloudAsk, ReadAudio, Recording,
+};
 use std::collections::BTreeMap;
 
 use leptos::prelude::*;
@@ -19,9 +22,7 @@ use wasm_bindgen::{JsCast, JsValue};
 use web_sys::HtmlMediaElement;
 
 use super::{nav, reader, scroll::ScrollPlan, ChapterPlace, Study};
-use crate::api::study_audio::{
-    load_audio_config, load_chapter_audio, AudioConfig, ChapterAnswer, ChapterAudio,
-};
+use crate::api::call::call;
 use crate::state::global_keys::KeyFocus;
 use crate::state::session;
 use crate::state::study::{StudyRoute, StudySheet};
@@ -71,7 +72,7 @@ impl Track {
 #[derive(Clone, Copy)]
 pub(super) struct Player {
     /// `None` until `GET /bible/study/audio` answered.
-    config: RwSignal<Option<Result<AudioConfig, String>>>,
+    config: RwSignal<Option<Result<Audio, String>>>,
     track: RwSignal<Track>,
     playing: RwSignal<bool>,
     time: RwSignal<f64>,
@@ -190,7 +191,7 @@ pub(super) fn translation_unavailable(s: Study, code: &str) -> Option<String> {
 
 fn load_config(s: Study) {
     leptos::task::spawn_local(async move {
-        let answer = load_audio_config()
+        let answer = call(ReadAudio, (), ())
             .await
             .map_err(|err| err.user_text("Čítanie nahlas"));
         s.audio.config.set(Some(answer));
@@ -320,7 +321,7 @@ fn play_now(s: Study, media: &HtmlMediaElement) {
 fn unlock(media: &HtmlMediaElement) {
     if media.src().is_empty() {
         media.set_src(UNLOCK_CLIP);
-        start_playing(&media);
+        start_playing(media);
     }
 }
 
@@ -355,23 +356,22 @@ fn start(s: Study, place: ChapterPlace, verse: u16) {
     s.audio.track.set(Track::Preparing(place.clone()));
     s.audio.verse.set(None);
     s.audio.time.set(0.0);
-    let voice = voice_for(s, &place.translation);
+    let ask = ReadAloudAsk {
+        translation: place.translation.clone(),
+        book_code: place.book.clone(),
+        chapter: place.chapter,
+        voice: voice_for(s, &place.translation),
+    };
     leptos::task::spawn_local(async move {
         for _ in 0..PREPARING_POLLS {
-            let answer = load_chapter_audio(
-                &place.translation,
-                &place.book,
-                place.chapter,
-                voice.as_deref(),
-            )
-            .await;
+            let answer = call(ReadAloud, (), ask.clone()).await;
             if s.audio.ticket.try_get_value() != ticket {
                 return;
             }
             match answer {
-                Ok(ChapterAnswer::Ready(audio)) => return play(s, place, audio, verse),
+                Ok(Recording::Ready(audio)) => return play(s, place, audio, verse),
                 // #1067: still synthesising on the server — ask again soon.
-                Ok(ChapterAnswer::Preparing(_)) => {
+                Ok(Recording::Preparing(_)) => {
                     gloo_timers::future::TimeoutFuture::new(PREPARING_POLL_MS).await;
                     if s.audio.ticket.try_get_value() != ticket {
                         return;

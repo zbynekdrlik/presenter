@@ -17,7 +17,8 @@
 
 use leptos::prelude::*;
 
-use crate::api::ai::{check_status, AiStatusResponse};
+use crate::api::call::call;
+use presenter_api::assistant::{AiStatus, ReadAiStatus};
 
 const AI_STATUS_REFRESH_MS: u32 = 5_000;
 
@@ -50,7 +51,7 @@ fn is_last_call_failed(error: &str) -> bool {
 /// both genuinely unknown, never a guessed failure. A `connected:false` splits
 /// two ways (#784): a fold-window LAST-CALL failure (backend reachable, one call
 /// failed) vs a genuine probe/connectivity/budget outage.
-pub(crate) fn ai_chip_state(status: Option<&AiStatusResponse>) -> &'static str {
+pub(crate) fn ai_chip_state(status: Option<&AiStatus>) -> &'static str {
     match status {
         None => "checking",
         Some(s) if !s.connected => {
@@ -115,7 +116,7 @@ pub(crate) fn ai_chip_tooltip(state: &str) -> &'static str {
 /// the header's Pripojenia button needs no poll of its own.
 #[component]
 pub fn AiStatusChip(#[prop(optional)] report: Option<RwSignal<&'static str>>) -> impl IntoView {
-    let status = RwSignal::new(None::<AiStatusResponse>);
+    let status = RwSignal::new(None::<AiStatus>);
     let poll_failures = RwSignal::new(0u32);
     // #622 post-merge review finding 3(c): an in-flight guard (never start a
     // new poll while one is still awaiting a response — no pile-up) plus a
@@ -133,7 +134,7 @@ pub fn AiStatusChip(#[prop(optional)] report: Option<RwSignal<&'static str>>) ->
         poll_seq.set(seq);
         in_flight.set(true);
         leptos::task::spawn_local(async move {
-            let result = check_status().await;
+            let result = call(ReadAiStatus, (), ()).await;
             // `try_`: the chip may have unmounted while this answer was on its way.
             if poll_seq.try_get_untracked() == Some(seq) {
                 match result {
@@ -234,8 +235,8 @@ mod tests {
 
     /// A `/ai/status` response with the given flat `connected`/`error` — the
     /// backend-agnostic shape since #762 (no `proxy`, no `requiresClaudeAuth`).
-    fn status(connected: bool, error: Option<&str>) -> AiStatusResponse {
-        AiStatusResponse {
+    fn status(connected: bool, error: Option<&str>) -> AiStatus {
+        AiStatus {
             connected,
             error: error.map(str::to_string),
             model_valid: true,

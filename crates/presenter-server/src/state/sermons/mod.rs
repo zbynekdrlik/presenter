@@ -20,8 +20,9 @@ mod write;
 
 pub(crate) use maintain::SermonPatch;
 pub(crate) use snapshot::ItemRange;
-pub(crate) use view::{SermonDetail, SermonItemView, SermonList, SermonSlideView};
-pub(crate) use write::SermonDraft;
+pub(crate) use view::{SermonDetail, SermonItemView, SermonSlideView};
+// Persistence has a `NewSermon` too: the one with every field decided.
+pub(crate) use presenter_api::bible::sermons::NewSermon as SermonDraft;
 
 use chrono::NaiveDate;
 

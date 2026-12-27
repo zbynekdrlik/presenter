@@ -1,19 +1,13 @@
 use leptos::prelude::*;
-use wasm_bindgen::prelude::*;
 use wasm_bindgen::JsCast;
-use wasm_bindgen_futures::JsFuture;
-use web_sys::js_sys;
 
-use crate::api::ai as ai_api;
+use crate::api::call::{call, stream};
+use crate::api::ApiError;
 use crate::state::AppContext;
-
-/// A single displayed chat message.
-#[derive(Clone)]
-struct DisplayMessage {
-    role: String,
-    content: String,
-    actions: Vec<ai_api::ToolAction>,
-}
+use presenter_api::assistant::{
+    AiSettingsChange, ChangeAiSettings, ClearConversation, ConversationId, Message, ReadAiSettings,
+    ReadAiStatus, ReadConversation, Said, Say, Speaker, Step, WhichConversation,
+};
 
 /// A tool progress entry shown during AI processing.
 #[derive(Clone)]
@@ -32,7 +26,7 @@ enum ToolProgressStatus {
 pub fn AiPage() -> impl IntoView {
     let ctx = use_ctx!(AppContext);
 
-    let messages: RwSignal<Vec<DisplayMessage>> = RwSignal::new(Vec::new());
+    let messages: RwSignal<Vec<Message>> = RwSignal::new(Vec::new());
     let input_text: RwSignal<String> = RwSignal::new(String::new());
     let loading: RwSignal<bool> = RwSignal::new(false);
     let error: RwSignal<Option<String>> = RwSignal::new(None);
@@ -49,27 +43,16 @@ pub fn AiPage() -> impl IntoView {
     // Load settings, status, and conversation on mount
     {
         leptos::task::spawn_local(async move {
-            if let Ok(s) = ai_api::get_settings().await {
+            if let Ok(s) = call(ReadAiSettings, (), ()).await {
                 api_url.set(s.api_url);
                 model.set(s.model);
                 api_key_set.set(s.api_key_set);
             }
-            if let Ok(status) = ai_api::check_status().await {
-                connected.set(status.connected);
-            }
+            connected.set(ai_answers().await);
             // Restore conversation from server
-            if let Ok(conv) = ai_api::get_conversation().await {
-                let restored: Vec<DisplayMessage> = conv
-                    .messages
-                    .into_iter()
-                    .map(|m| DisplayMessage {
-                        role: m.role,
-                        content: m.content,
-                        actions: m.actions,
-                    })
-                    .collect();
-                if !restored.is_empty() {
-                    messages.set(restored);
+            if let Ok(conversation) = call(ReadConversation, (), this_conversation()).await {
+                if !conversation.messages.is_empty() {
+                    messages.set(conversation.messages);
                     scroll_chat_to_bottom();
                 }
             }
@@ -90,19 +73,17 @@ pub fn AiPage() -> impl IntoView {
 
         // Add user message to display
         messages.update(|msgs| {
-            msgs.push(DisplayMessage {
-                role: "user".to_string(),
+            msgs.push(Message {
+                role: Speaker::User,
                 content: text.clone(),
                 actions: Vec::new(),
             });
         });
 
         leptos::task::spawn_local(async move {
-            match send_message_sse(&text, messages, tool_progress, error, connected).await {
-                Ok(()) => {}
-                Err(e) => {
-                    error.set(Some(format!("AI neodpovedala: {e}")));
-                }
+            let answered = say(text, messages, tool_progress, error, connected).await;
+            if let Err(err) = answered {
+                error.set(Some(format!("AI neodpovedala: {err}")));
             }
             loading.set(false);
             tool_progress.set(Vec::new());
@@ -166,17 +147,12 @@ pub fn AiPage() -> impl IntoView {
         messages.set(Vec::new());
         error.set(None);
         leptos::task::spawn_local(async move {
-            let _ = ai_api::clear_conversation().await;
+            let _ = call(ClearConversation, (), this_conversation()).await;
         });
     };
 
     let on_check_status = move |_| {
-        leptos::task::spawn_local(async move {
-            match ai_api::check_status().await {
-                Ok(status) => connected.set(status.connected),
-                Err(_) => connected.set(false),
-            }
-        });
+        leptos::task::spawn_local(async move { connected.set(ai_answers().await) });
     };
 
     let on_save_settings = move |_| {
@@ -187,21 +163,19 @@ pub fn AiPage() -> impl IntoView {
         let toast_variant = ctx.toast_variant;
 
         leptos::task::spawn_local(async move {
-            let update = ai_api::UpdateAiSettings {
+            let change = AiSettingsChange {
                 api_url: Some(url),
                 api_key: if key.is_empty() { None } else { Some(key) },
                 model: Some(mdl),
                 system_prompt_extra: None,
             };
-            match ai_api::update_settings(&update).await {
+            match call(ChangeAiSettings, (), change).await {
                 Ok(()) => {
                     toast_variant.set("success".to_string());
                     toast.set(Some("Nastavenie AI uložené".to_string()));
                     // Reflect a saved apiUrl/model change in the connection
                     // dot immediately, without waiting for the next poll.
-                    if let Ok(status) = ai_api::check_status().await {
-                        connected.set(status.connected);
-                    }
+                    connected.set(ai_answers().await);
                 }
                 Err(e) => {
                     toast_variant.set("error".to_string());
@@ -331,11 +305,11 @@ pub fn AiPage() -> impl IntoView {
                         view! {
                             <div class="ai-chat__message-list">
                                 {msgs.iter().map(|msg| {
-                                    let role = msg.role.clone();
+                                    let role = msg.role.word();
                                     let content = msg.content.clone();
                                     let actions = msg.actions.clone();
                                     view! {
-                                        <div class={format!("ai-chat__message ai-chat__message--{role}")} data-role="ai-message" data-message-role=role.clone()>
+                                        <div class={format!("ai-chat__message ai-chat__message--{role}")} data-role="ai-message" data-message-role=role>
                                             <div class="ai-chat__message-content">
                                                 {content}
                                             </div>
@@ -437,175 +411,118 @@ pub fn AiPage() -> impl IntoView {
     }
 }
 
-/// Send a chat message via POST and read the SSE stream for progress events.
-async fn send_message_sse(
-    message: &str,
-    messages: RwSignal<Vec<DisplayMessage>>,
+/// Does the AI answer? One that cannot be asked does not.
+async fn ai_answers() -> bool {
+    let status = call(ReadAiStatus, (), ()).await;
+    status.is_ok_and(|status| status.connected)
+}
+
+/// `localStorage` key of this browser's conversation (#1076).
+const CONVERSATION_KEY: &str = "aiConversationId";
+
+thread_local! {
+    /// The id used when the browser cannot store one (private mode, blocked
+    /// site data): one conversation per page load.
+    static PAGE_CONVERSATION: ConversationId = uuid::Uuid::new_v4().into();
+}
+
+/// This browser's own conversation (#1076). Kept in `localStorage`, so a reload
+/// keeps the history; storage access never throws (`state::session`).
+fn conversation_id() -> ConversationId {
+    use crate::state::session::{get_persistent, set_persistent};
+    let stored = get_persistent(CONVERSATION_KEY);
+    stored
+        .as_deref()
+        .and_then(ConversationId::parse)
+        .unwrap_or_else(|| {
+            let id = PAGE_CONVERSATION.with(Clone::clone);
+            set_persistent(CONVERSATION_KEY, id.as_str());
+            id
+        })
+}
+
+fn this_conversation() -> WhichConversation {
+    WhichConversation {
+        conversation_id: conversation_id(),
+    }
+}
+
+/// Sends `message` and shows what the assistant does and answers, as it comes.
+async fn say(
+    message: String,
+    messages: RwSignal<Vec<Message>>,
     tool_progress: RwSignal<Vec<ToolProgress>>,
     error: RwSignal<Option<String>>,
     connected: RwSignal<bool>,
-) -> Result<(), String> {
-    let window = web_sys::window().ok_or("no window")?;
-
-    // Build the POST request with JSON body
-    let init = web_sys::RequestInit::new();
-    init.set_method("POST");
-    // #1076: this browser's own conversation, never a shared one.
-    let body = serde_json::json!({
-        "message": message,
-        "conversationId": ai_api::conversation_id(),
-    })
-    .to_string();
-    init.set_body(&JsValue::from_str(&body));
-
-    let headers = web_sys::Headers::new().map_err(|e| format!("{e:?}"))?;
-    headers
-        .set("Content-Type", "application/json")
-        .map_err(|e| format!("{e:?}"))?;
-    init.set_headers(&headers);
-
-    let request =
-        web_sys::Request::new_with_str_and_init("/ai/chat", &init).map_err(|e| format!("{e:?}"))?;
-
-    let resp_val = JsFuture::from(window.fetch_with_request(&request))
-        .await
-        .map_err(|e| format!("{e:?}"))?;
-    let resp: web_sys::Response = resp_val.dyn_into().map_err(|e| format!("{e:?}"))?;
-
-    if !resp.ok() {
-        return Err(format!("HTTP {}", resp.status()));
-    }
-
-    let body_stream = resp.body().ok_or("no response body")?;
-    let reader = body_stream
-        .get_reader()
-        .dyn_into::<web_sys::ReadableStreamDefaultReader>()
-        .map_err(|e| format!("{e:?}"))?;
-
-    let decoder = web_sys::TextDecoder::new().map_err(|e| format!("{e:?}"))?;
-    let mut buffer = String::new();
-
-    loop {
-        let chunk = JsFuture::from(reader.read())
-            .await
-            .map_err(|e| format!("{e:?}"))?;
-        let done = js_sys::Reflect::get(&chunk, &JsValue::from_str("done"))
-            .unwrap_or(JsValue::TRUE)
-            .as_bool()
-            .unwrap_or(true);
-
-        if let Ok(value) = js_sys::Reflect::get(&chunk, &JsValue::from_str("value")) {
-            if !value.is_undefined() {
-                let array: js_sys::Uint8Array = value.dyn_into().map_err(|e| format!("{e:?}"))?;
-                let text = decoder
-                    .decode_with_buffer_source(&array)
-                    .map_err(|e| format!("{e:?}"))?;
-                buffer.push_str(&text);
-
-                // Parse SSE events from the buffer
-                while let Some(event_end) = buffer.find("\n\n") {
-                    let event_text = buffer[..event_end].to_string();
-                    buffer = buffer[event_end + 2..].to_string();
-                    process_sse_event(&event_text, &messages, &tool_progress, &error, connected);
-                }
-            }
-        }
-
-        if done {
-            // Process any remaining data in buffer
-            if !buffer.trim().is_empty() {
-                process_sse_event(&buffer, &messages, &tool_progress, &error, connected);
-            }
-            break;
-        }
-    }
-
-    Ok(())
-}
-
-/// Parse and handle a single SSE event block.
-fn process_sse_event(
-    event_text: &str,
-    messages: &RwSignal<Vec<DisplayMessage>>,
-    tool_progress: &RwSignal<Vec<ToolProgress>>,
-    error: &RwSignal<Option<String>>,
-    connected: RwSignal<bool>,
-) {
-    let mut event_type = "";
-    let mut data = String::new();
-
-    for line in event_text.lines() {
-        if let Some(rest) = line.strip_prefix("event: ") {
-            event_type = rest.trim();
-        } else if let Some(rest) = line.strip_prefix("data: ") {
-            data.push_str(rest);
-        }
-    }
-
-    if data.is_empty() {
-        return;
-    }
-
-    match event_type {
-        "progress" => {
-            if let Ok(event) = serde_json::from_str::<ai_api::ProgressEvent>(&data) {
-                match event {
-                    ai_api::ProgressEvent::ToolStart { tool } => {
-                        tool_progress.update(|items| {
-                            items.push(ToolProgress {
-                                tool,
-                                status: ToolProgressStatus::Running,
-                            });
-                        });
-                        scroll_chat_to_bottom();
-                    }
-                    ai_api::ProgressEvent::ToolDone { tool, preview } => {
-                        tool_progress.update(|items| {
-                            if let Some(item) = items.iter_mut().rev().find(|i| i.tool == tool) {
-                                item.status = ToolProgressStatus::Done(preview);
-                            }
-                        });
-                    }
-                    _ => {}
-                }
-            }
-        }
-        "done" => {
-            if let Ok(val) = serde_json::from_str::<serde_json::Value>(&data) {
-                let response = val["response"].as_str().unwrap_or_default().to_string();
-                let actions: Vec<ai_api::ToolAction> = val
-                    .get("actions")
-                    .and_then(|a| serde_json::from_value(a.clone()).ok())
-                    .unwrap_or_default();
-                messages.update(|msgs| {
-                    msgs.push(DisplayMessage {
-                        role: "assistant".to_string(),
-                        content: response,
-                        actions,
-                    });
+) -> Result<(), ApiError> {
+    let said = Said {
+        message,
+        conversation_id: conversation_id(),
+    };
+    let mut incoming = Steps::default();
+    let show = |step| match step {
+        Step::ToolStart { tool } => {
+            tool_progress.update(|items| {
+                items.push(ToolProgress {
+                    tool,
+                    status: ToolProgressStatus::Running,
                 });
-                scroll_chat_to_bottom();
-            }
-        }
-        "error" => {
-            if let Ok(val) = serde_json::from_str::<serde_json::Value>(&data) {
-                let msg = val["message"].as_str().unwrap_or("neznáma chyba");
-                error.set(Some(format!("Chyba AI: {msg}")));
-            }
-            // A chat error might mean the AI backend went down mid-session —
-            // re-check status so the connection dot reacts immediately instead
-            // of staying stale until the operator reloads or manually checks it.
-            leptos::task::spawn_local(async move {
-                match ai_api::check_status().await {
-                    Ok(status) => connected.set(status.connected),
-                    Err(_) => connected.set(false),
-                }
             });
+            scroll_chat_to_bottom();
         }
-        _ => {}
+        Step::ToolDone { tool, preview } => tool_progress.update(|items| {
+            if let Some(item) = items.iter_mut().rev().find(|i| i.tool == tool) {
+                item.status = ToolProgressStatus::Done(preview);
+            }
+        }),
+        Step::Response { response, actions } => {
+            messages.update(|messages| {
+                messages.push(Message {
+                    role: Speaker::Assistant,
+                    content: response,
+                    actions,
+                });
+            });
+            scroll_chat_to_bottom();
+        }
+        Step::Error { message } => {
+            error.set(Some(format!("Chyba AI: {message}")));
+            // The AI may have gone away in the middle: the dot says so at once.
+            leptos::task::spawn_local(async move { connected.set(ai_answers().await) });
+        }
+    };
+    stream(Say, (), said, |piece| {
+        incoming.take(piece).into_iter().for_each(&show);
+    })
+    .await
+}
+
+/// Cuts what comes from the server into its [`Step`]s.
+#[derive(Default)]
+struct Steps {
+    /// Bytes, not text: a piece may end in the middle of a letter.
+    waiting: Vec<u8>,
+}
+
+impl Steps {
+    fn take(&mut self, piece: &[u8]) -> Vec<Step> {
+        const END: &[u8] = b"\n\n";
+        self.waiting.extend_from_slice(piece);
+        let mut steps = Vec::new();
+        while let Some(end) = self.waiting.windows(END.len()).position(|two| two == END) {
+            let event: Vec<u8> = self.waiting.drain(..end + END.len()).collect();
+            steps.extend(step_of(&String::from_utf8_lossy(&event)));
+        }
+        steps
     }
 }
 
+/// The names of the events say the same as the steps and are not read; an event
+/// without data (a keep-alive) is no step.
+fn step_of(event: &str) -> Option<Step> {
+    let data = event.lines().filter_map(|line| line.strip_prefix("data: "));
+    serde_json::from_str(&data.collect::<String>()).ok()
+}
 fn scroll_chat_to_bottom() {
     // Defer to next frame so DOM is updated
     gloo_timers::callback::Timeout::new(10, || {
@@ -716,5 +633,24 @@ fn walk_node(node: &web_sys::Node, output: &mut String, in_bold: bool) {
     }
     if is_block && !output.ends_with('\n') {
         output.push('\n');
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_answer_cut_in_the_middle_of_a_letter_is_read_whole() {
+        let sent = "event: progress\ndata: {\"type\":\"toolStart\",\"tool\":\"find_song\"}\n\n\
+                    :\n\nevent: done\ndata: {\"type\":\"response\",\"response\":\"Žalm je hotový.\",\"actions\":[]}\n\n";
+        let (before, after) = sent.as_bytes().split_at(sent.find('Ž').unwrap() + 1);
+        let mut steps = Steps::default();
+        let tool = "find_song".to_string();
+        assert_eq!(steps.take(before), [Step::ToolStart { tool }]);
+        let response = "Žalm je hotový.".to_string();
+        let actions = Vec::new();
+        assert_eq!(steps.take(after), [Step::Response { response, actions }]);
+        assert!(steps.waiting.is_empty());
     }
 }
