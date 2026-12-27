@@ -101,7 +101,6 @@ jobs:
           # presenter-dev service already running on this self-hosted runner.
           # The latency test doesn't use those mocks.
           PRESENTER_SKIP_MOCK_INTEGRATIONS: "1"
-          PRESENTER_LIBRARY_ROOT: ${{ github.workspace }}/data/libraries
           PRESENTER_BIBLE_KJV: ${{ github.workspace }}/data/bibles/kjv.usfm.zip
           PRESENTER_BIBLE_SEB: ${{ github.workspace }}/data/bibles-private/seb.bbl.mybible.zip
           PRESENTER_BIBLE_ROHACEK: ${{ github.workspace }}/data/bibles-private/rohacek.bbl.mybible.zip

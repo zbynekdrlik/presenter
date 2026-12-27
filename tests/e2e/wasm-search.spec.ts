@@ -51,7 +51,7 @@ test.describe("WASM Operator Search", () => {
 
     // Type in search
     const searchInput = page.locator('[data-role="global-search-query"]');
-    await searchInput.fill("test");
+    await searchInput.fill("studňa");
 
     // Wait for results
     await page.waitForFunction(
@@ -76,24 +76,11 @@ test.describe("WASM Operator Search", () => {
     // Focus and type
     const searchInput = page.locator('[data-role="global-search-query"]');
     await searchInput.focus();
-    await searchInput.fill("test");
+    await searchInput.fill("studňa");
 
-    // Wait for results to appear
-    await page
-      .waitForFunction(
-        () => {
-          const results = document.querySelector(
-            '[data-role="global-search-results"]',
-          );
-          return (
-            results &&
-            results.querySelectorAll('[data-role="search-result-item"]')
-              .length > 0
-          );
-        },
-        { timeout: 5_000 },
-      )
-      .catch(() => {});
+    await expect(
+      page.locator('[data-role="search-result-item"]').first(),
+    ).toBeVisible();
 
     // Press escape
     await page.keyboard.press("Escape");
@@ -202,24 +189,11 @@ test.describe("WASM Operator Search", () => {
 
     // Type search
     const searchInput = page.locator('[data-role="global-search-query"]');
-    await searchInput.fill("test");
+    await searchInput.fill("studňa");
 
-    // Wait for results
-    await page
-      .waitForFunction(
-        () => {
-          const results = document.querySelector(
-            '[data-role="global-search-results"]',
-          );
-          return (
-            results &&
-            results.querySelectorAll('[data-role="search-result-item"]')
-              .length > 0
-          );
-        },
-        { timeout: 5_000 },
-      )
-      .catch(() => {});
+    await expect(
+      page.locator('[data-role="search-result-item"]').first(),
+    ).toBeVisible();
 
     // Clear by using test helper
     await page.evaluate(() => {

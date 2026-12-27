@@ -338,26 +338,26 @@ mod tests {
     #[test]
     fn user_pasted_song_splits_into_one_slide_per_section() {
         // Regression guard for issue #275.
-        let input = "Title: 326 Všetko, čo v sebe držím \n\
+        let input = "Title: 326 Všetko, čo v batohu nosím \n\
             Misc 1\n\
             ^B\n\
             Verse 1\n\
-            Všetko, čo v sebe držím: s túžbami, nádejami aj\n\
-            s vysnívaným!\n\
-            Ty ma chceš Pane... aj s tým všetkým, čo mám ja.\n\
+            Všetko, čo v batohu nosím: s mapou, s chlebom aj\n\
+            s lampášom!\n\
+            Ty ma vedieš, cesta... aj s tým všetkým, čo mám ja.\n\
             \n\
             Chorus\n\
-            Mám Spasiteľa, žije vo mne, ó, ó,\n\
-            chcem viac, chcem Teba spoznávať viac.\n\
+            Mám dobré topánky, idem ďalej, ó, ó,\n\
+            chcem viac, chcem hory spoznávať viac.\n\
             \n\
             Verse 2\n\
-            Všetko, čo v sebe držím: s túžbami, nádejami aj\n\
-            s vysnívaným!\n\
+            Všetko, čo v batohu nosím: s mapou, s chlebom aj\n\
+            s lampášom!\n\
             \n\
             Interlude\n\
             \n\
             Outro\n\
-            Nikto mi Ťa už nemôže vziať!\n\
+            Nikto mi výhľad nemôže vziať!\n\
             Misc 1\n\
             ^B\n";
         let slides = parse_song_text(input);
@@ -384,13 +384,13 @@ mod tests {
                 s
             );
         }
-        // Outro slide should contain only the Nikto... lyric (Misc/^B trailing
+        // Outro slide should contain only the Nikto... line (Misc/^B trailing
         // metadata filtered).
         let outro = slides
             .iter()
             .find(|s| s.group.as_deref() == Some("Outro"))
             .expect("outro slide present");
-        assert_eq!(outro.main, "Nikto mi Ťa už nemôže vziať!");
+        assert_eq!(outro.main, "Nikto mi výhľad nemôže vziať!");
     }
 
     #[test]
@@ -566,7 +566,7 @@ mod tests {
     #[test]
     fn wrap_long_lines_word_wraps_at_limit() {
         let slide = NewSlide {
-            main: "Ak Boh je za mňa,  kto je proti mne".to_string(),
+            main: "Ak les je za nami,  čo je pred nami".to_string(),
             translation: None,
             stage: None,
             group: Some("Bridge".to_string()),
@@ -751,38 +751,38 @@ mod tests {
                      Misc 1\n\
                      \n\
                      Verse 1\n\
-                     Môj Boh je nekonečný\n\
-                     Má všetku moc a je večný\n\
-                     Jeho Duch vo mne je živý\n\
-                     A všetko pre mňa učiní\n\
+                     Náš les je nekonečný\n\
+                     Má svoju vôňu a je tichý\n\
+                     Jeho mach pri mne je živý\n\
+                     A cestu pre mňa otvorí\n\
                      \n\
                      Pre-Chorus\n\
-                     Žehná ma žehná\n\
-                     Priazeñ nad priazeň\n\
-                     A padá to na mňa, padá na mňa\n\
-                     Žehná ma žehná\n\
-                     Priazeň nad priazeň\n\
-                     A tá ku mne prúdi, ku mne prúdi\n\
+                     Šumia mi šumia\n\
+                     Zeleñ nad zeleňou\n\
+                     A sadá tá hmla, sadá tá hmla\n\
+                     Šumia mi šumia\n\
+                     Zeleň nad zeleňou\n\
+                     A tá ku nám kráča, ku nám kráča\n\
                      \n\
                      Chorus\n\
-                     Jeden dva tri\n\
-                     Zakrič On je najlepší\n\
-                     Jeden dva tri\n\
-                     Ja som v ňom požehnaný\n\
-                     Jeden dva tri\n\
-                     Všetka sláva Jemu, v Ňom\n\
-                     Ja som tým, kým hovorí že som\n\
-                     Jeden dva tri\n\
+                     Raz dva a tri\n\
+                     Zavolaj až na vrchole\n\
+                     Raz dva a tri\n\
+                     Ja som sa v ňom nestratil\n\
+                     Raz dva a tri\n\
+                     Všetka radosť lesu, v ňom\n\
+                     Ja pôjdem kam vedie ma chodník\n\
+                     Raz dva a tri\n\
                      \n\
                      Verse 2\n\
-                     Ja vidím veci na nebi\n\
-                     Tie zmeny sú aj na zemi\n\
-                     Jeho Duch vo mne je živý\n\
-                     Nie je nič čo neučiní\n\
+                     Ja vidím vtáky na nebi\n\
+                     Tie stopy sú aj na zemi\n\
+                     Jeho mach pri mne je živý\n\
+                     Nie je breh čo nezarastie\n\
                      \n\
                      Bridge\n\
-                     Ak Boh je za mňa,  kto je proti mne\n\
-                     Ja chválim Ho, ja chválim Ho\n\
+                     Ak les je za nami,  čo je pred nami\n\
+                     Ja poznám ho, ja poznám ho\n\
                      Misc 1\n";
 
         // Title extraction with 2-digit padding.

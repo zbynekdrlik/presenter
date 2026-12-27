@@ -151,8 +151,8 @@ shape both the fixture author and the driver author agree to.
 1. Pick the slice directory and the next `NN`.
 2. Write the fixture against REAL data: a real verse from `data/bibles/` (KJV) or the private
    clone `data/bibles-private/` (SEB / Roháček / SEVP / Milosť, #859) (see the README for how
-   to read the mybible/USFM sources), or a real library/song name from `data/libraries/` for
-   worship-crud. Never invent verse text — the whole point of `verbatimVerses` is catching
+   to read the mybible/USFM sources), or a real library/song name with invented lines for
+   worship-crud (#1146). Never invent verse text — the whole point of `verbatimVerses` is catching
    corruption against a REAL canonical string.
 3. Fill in `expected.notes` with the hard-case category or rule this targets.
 4. Once the `ai_eval.rs` driver exists (report §8 step 8) and a fresh CLIProxyAPI login is

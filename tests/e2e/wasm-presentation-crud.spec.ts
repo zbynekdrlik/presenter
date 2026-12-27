@@ -690,38 +690,38 @@ Multiple lines here`;
 Misc 1
 
 Verse 1
-Môj Boh je nekonečný
-Má všetku moc a je večný
-Jeho Duch vo mne je živý
-A všetko pre mňa učiní
+Náš les je nekonečný
+Má svoju vôňu a je tichý
+Jeho mach pri mne je živý
+A cestu pre mňa otvorí
 
 Pre-Chorus
-Žehná ma žehná
-Priazeñ nad priazeň
-A padá to na mňa, padá na mňa
-Žehná ma žehná
-Priazeň nad priazeň
-A tá ku mne prúdi, ku mne prúdi
+Šumia mi šumia
+Zeleñ nad zeleňou
+A sadá tá hmla, sadá tá hmla
+Šumia mi šumia
+Zeleň nad zeleňou
+A tá ku nám kráča, ku nám kráča
 
 Chorus
-Jeden dva tri
-Zakrič On je najlepší
-Jeden dva tri
-Ja som v ňom požehnaný
-Jeden dva tri
-Všetka sláva Jemu, v Ňom
-Ja som tým, kým hovorí že som
-Jeden dva tri
+Raz dva a tri
+Zavolaj až na vrchole
+Raz dva a tri
+Ja som sa v ňom nestratil
+Raz dva a tri
+Všetka radosť lesu, v ňom
+Ja pôjdem kam vedie ma chodník
+Raz dva a tri
 
 Verse 2
-Ja vidím veci na nebi
-Tie zmeny sú aj na zemi
-Jeho Duch vo mne je živý
-Nie je nič čo neučiní
+Ja vidím vtáky na nebi
+Tie stopy sú aj na zemi
+Jeho mach pri mne je živý
+Nie je breh čo nezarastie
 
 Bridge
-Ak Boh je za mňa,  kto je proti mne
-Ja chválim Ho, ja chválim Ho
+Ak les je za nami,  čo je pred nami
+Ja poznám ho, ja poznám ho
 Misc 1`;
 
     await page
