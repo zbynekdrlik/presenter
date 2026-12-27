@@ -202,7 +202,6 @@ async fn forced_tombstone_cleans_playlist_entries_and_clears_stage_layout_marker
         entry_type: sea_orm::Set("presentation".to_string()),
         presentation_id: sea_orm::Set(Some(pres_id.to_string())),
         position: sea_orm::Set(0),
-        midi_note: sea_orm::Set(None),
         label: sea_orm::Set(None),
     })
     .exec(&repo.db)
@@ -295,7 +294,6 @@ async fn genuine_incoming_tombstone_cleans_playlist_entries() {
         entry_type: sea_orm::Set("presentation".to_string()),
         presentation_id: sea_orm::Set(Some(pres_id.to_string())),
         position: sea_orm::Set(0),
-        midi_note: sea_orm::Set(None),
         label: sea_orm::Set(None),
     })
     .exec(&repo.db)

@@ -266,7 +266,6 @@ async fn a_song_change_never_clears_the_operators_slide_or_playlist_place() {
         id: presenter_core::PlaylistEntryId::new(),
         kind: PlaylistEntryKind::Presentation {
             presentation_id: rig.songs[song].id,
-            midi_binding: None,
             presentation_name: None,
         },
     };

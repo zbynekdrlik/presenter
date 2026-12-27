@@ -7,7 +7,7 @@ use axum::Router;
 use presenter_api::library::playlists::{
     AddPlaylist, DeletePlaylist, EditPlaylist, Entry, ListPlaylists, ReadPlaylist, WriteEntries,
 };
-use presenter_core::playlist::{MidiBinding, PlaylistEntryKind};
+use presenter_core::playlist::PlaylistEntryKind;
 use presenter_core::{Playlist, PlaylistEntry, PlaylistEntryId};
 use tracing::instrument;
 
@@ -36,12 +36,9 @@ fn entry(sent: Entry) -> Result<PlaylistEntry, AppError> {
         Entry::Presentation {
             entry_id,
             presentation_id,
-            midi_note,
         } => {
-            let midi_binding = midi_note.map(MidiBinding::new).transpose();
             let kind = PlaylistEntryKind::Presentation {
                 presentation_id,
-                midi_binding: midi_binding.map_err(AppError::bad_request)?,
                 presentation_name: None,
             };
             (entry_id, kind)

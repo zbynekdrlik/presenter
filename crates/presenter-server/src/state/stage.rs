@@ -513,12 +513,20 @@ mod tests {
         );
     }
 
+    fn playlist(entries: Vec<presenter_core::PlaylistEntry>) -> Playlist {
+        Playlist {
+            id: presenter_core::PlaylistId::new(),
+            name: "Sunday set".to_string(),
+            show_in_dashboard: false,
+            entries,
+        }
+    }
+
     fn presentation_entry(presentation_id: PresentationId) -> presenter_core::PlaylistEntry {
         presenter_core::PlaylistEntry {
             id: presenter_core::PlaylistEntryId::new(),
             kind: PlaylistEntryKind::Presentation {
                 presentation_id,
-                midi_binding: None,
                 presentation_name: None,
             },
         }
@@ -532,15 +540,11 @@ mod tests {
     fn build_stage_playlist_entries_marks_only_triggered_occurrence_of_repeated_song() {
         let song_a = PresentationId::new();
         let song_b = PresentationId::new();
-        let playlist = Playlist::new(
-            "Sunday set",
-            vec![
-                presentation_entry(song_a), // index 0 — first occurrence
-                presentation_entry(song_b), // index 1
-                presentation_entry(song_a), // index 2 — reprise (the one triggered)
-            ],
-        )
-        .expect("valid playlist");
+        let playlist = playlist(vec![
+            presentation_entry(song_a), // index 0 — first occurrence
+            presentation_entry(song_b), // index 1
+            presentation_entry(song_a), // index 2 — reprise (the one triggered)
+        ]);
         let mut name_lookup = std::collections::HashMap::new();
         name_lookup.insert(song_a, "010 Reprise Song".to_string());
         name_lookup.insert(song_b, "020 Other Song".to_string());
@@ -567,15 +571,11 @@ mod tests {
     fn build_stage_playlist_entries_without_index_falls_back_to_presentation_id() {
         let song_a = PresentationId::new();
         let song_b = PresentationId::new();
-        let playlist = Playlist::new(
-            "set",
-            vec![
-                presentation_entry(song_a),
-                presentation_entry(song_b),
-                presentation_entry(song_a),
-            ],
-        )
-        .expect("valid playlist");
+        let playlist = playlist(vec![
+            presentation_entry(song_a),
+            presentation_entry(song_b),
+            presentation_entry(song_a),
+        ]);
         let name_lookup = std::collections::HashMap::new();
 
         let entries = build_stage_playlist_entries(&playlist, Some(song_a), None, &name_lookup);
@@ -591,11 +591,7 @@ mod tests {
     fn build_stage_playlist_entries_index_must_match_presentation() {
         let song_a = PresentationId::new();
         let song_b = PresentationId::new();
-        let playlist = Playlist::new(
-            "set",
-            vec![presentation_entry(song_a), presentation_entry(song_b)],
-        )
-        .expect("valid playlist");
+        let playlist = playlist(vec![presentation_entry(song_a), presentation_entry(song_b)]);
         let name_lookup = std::collections::HashMap::new();
 
         // index 1 is song_b, but active presentation is song_a → no row active.

@@ -501,7 +501,6 @@ async fn soft_delete_hides_the_song_but_keeps_the_row() {
         entry_type: sea_orm::Set("presentation".to_string()),
         presentation_id: sea_orm::Set(Some(pres.id.to_string())),
         position: sea_orm::Set(0),
-        midi_note: sea_orm::Set(None),
         label: sea_orm::Set(None),
     })
     .exec(&repo.db)

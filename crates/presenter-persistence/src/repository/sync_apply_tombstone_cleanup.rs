@@ -108,7 +108,6 @@ mod tests {
             entry_type: Set("presentation".to_string()),
             presentation_id: Set(Some(live.id.to_string())),
             position: Set(0),
-            midi_note: Set(None),
             label: Set(None),
         })
         .exec(&repo.db)
@@ -122,7 +121,6 @@ mod tests {
             entry_type: Set("presentation".to_string()),
             presentation_id: Set(Some(orphaned.id.to_string())),
             position: Set(1),
-            midi_note: Set(None),
             label: Set(None),
         })
         .exec(&repo.db)

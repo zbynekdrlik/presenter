@@ -200,7 +200,7 @@ async fn playlists() {
     let (grace, night) = (on.church.grace.id.clone(), on.church.night.id.clone());
     let filled = json!([
         { "type": "separator", "name": " Praise " },
-        { "type": "presentation", "presentationId": grace, "midiNote": 12 },
+        { "type": "presentation", "presentationId": grace },
         { "type": "presentation", "presentationId": night },
     ]);
     let filled = on.put(&entries, json!({ "entries": filled })).await;
@@ -213,7 +213,6 @@ async fn playlists() {
     for wrong in [
         json!([{ "type": "separator", "name": " " }]),
         json!([{ "type": "presentation", "presentationId": NOBODY }]),
-        json!([{ "type": "presentation", "presentationId": grace, "midiNote": 200 }]),
         json!([{ "type": "presentation" }]),
         json!([{ "type": "nothing" }]),
         json!([twice, twice]),
