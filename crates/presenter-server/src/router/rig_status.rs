@@ -11,15 +11,15 @@
 //! `health` stays its own: a TV off between events must not paint it red.
 //! No new probe: the tracker, the selected layout and the launcher's last
 //! adb read are what the server already holds. `links` names the NDI source
-//! the TVs play (#1143) and the LED walls; `walls` holds the verdict for each
-//! wall (#1148).
+//! the TVs play (#1143), the LED walls and the TVs (#1154); `walls` holds the
+//! verdict for each wall (#1148).
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::LazyLock;
 
 use axum::{extract::State, Json};
-use chrono::{DateTime, Utc};
+use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use tokio::sync::OnceCell;
 use tracing::{info, instrument, warn};
@@ -28,14 +28,9 @@ use uuid::Uuid;
 use super::{AppError, VERSION};
 use crate::failure_streak::FailureStreak;
 use crate::state::{AppState, VideoSourceStatusEntry};
-use presenter_api::devices::displays::{
-    AndroidStageDisplayState, AndroidStageDisplayStatusSnapshot,
-};
-use presenter_core::{
-    judge_display, wants_video, AndroidStageDisplay, AndroidStageDisplayId, DisplayReading,
-    DisplayVerdict, LauncherReading, ResolumeHost, StageClientSnapshot,
-};
+use presenter_core::{wants_video, AndroidStageDisplay, ResolumeHost};
 
+mod displays;
 mod links;
 mod walls;
 
@@ -68,7 +63,7 @@ pub(crate) struct RigStatus {
     switchable: bool,
     health: &'static str,
     problems: Vec<String>,
-    stage_displays: BTreeMap<String, StageDisplayStatus>,
+    stage_displays: BTreeMap<String, displays::StageDisplayStatus>,
     walls: BTreeMap<String, walls::WallStatus>,
     links: Vec<links::RigLink>,
 }
@@ -78,38 +73,6 @@ pub(crate) struct Machine {
     name: String,
     #[serde(default)]
     addresses: Vec<String>,
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub(crate) struct StageDisplayStatus {
-    label: String,
-    enabled: bool,
-    health: &'static str,
-    problems: Vec<String>,
-    connected: bool,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    layout: Option<String>,
-    selected_layout: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    video: Option<VideoStatus>,
-    launcher: LauncherStatus,
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub(crate) struct VideoStatus {
-    flowing: bool,
-    last_frame_age_ms: Option<f64>,
-    frames_decoded: Option<f64>,
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub(crate) struct LauncherStatus {
-    state: AndroidStageDisplayState,
-    last_success: Option<DateTime<Utc>>,
-    last_error: Option<String>,
 }
 
 #[instrument(skip_all)]
@@ -127,6 +90,9 @@ pub(super) async fn rig_status(State(state): State<AppState>) -> Result<Json<Rig
     let snapshots = state.resolume_status_snapshot().await;
     let mut links = links::ndi_links(&sources, watched);
     links.extend(walls::wall_links(&hosts, &snapshots, now));
+    let (stage_displays, lines) =
+        displays::stage_displays(displays, &statuses, &connections, &selected, now);
+    links.extend(lines);
     Ok(Json(RigStatus {
         app: "presenter",
         version: VERSION,
@@ -137,7 +103,7 @@ pub(super) async fn rig_status(State(state): State<AppState>) -> Result<Json<Rig
         switchable: false,
         health: "ok",
         problems: Vec::new(),
-        stage_displays: stage_displays(displays, &statuses, &connections, &selected, now),
+        stage_displays,
         walls: walls::walls(&hosts, &snapshots, now),
         links,
     }))
@@ -190,77 +156,6 @@ async fn machine() -> Option<Machine> {
             warn!(%err, "machine identity file read did not finish (#1092)");
             None
         }
-    }
-}
-
-/// One entry per Android stage display row, keyed by its bound page id; a
-/// row no page has bound (or a second row naming the same page) by
-/// `row-<row id>`. The rows that are on take their page key first: an old
-/// row switched off must not hide the live TV from dcontroller's pointer.
-fn stage_displays(
-    mut displays: Vec<AndroidStageDisplay>,
-    statuses: &HashMap<AndroidStageDisplayId, AndroidStageDisplayStatusSnapshot>,
-    connections: &[StageClientSnapshot],
-    selected: &str,
-    now: DateTime<Utc>,
-) -> BTreeMap<String, StageDisplayStatus> {
-    displays.sort_by_key(|display| !display.is_enabled);
-    let mut entries = BTreeMap::new();
-    for display in displays {
-        let launcher = statuses
-            .get(&display.id)
-            .cloned()
-            .unwrap_or_else(AndroidStageDisplayStatusSnapshot::disabled);
-        let connection = display.device_id.as_deref().and_then(|page| {
-            connections
-                .iter()
-                .find(|connection| connection.id.to_string().eq_ignore_ascii_case(page))
-        });
-        let verdict = judge_display(&DisplayReading {
-            enabled: display.is_enabled,
-            bound: display.device_id.is_some(),
-            connection,
-            selected_layout: selected,
-            launcher: LauncherReading {
-                running: launcher.state == AndroidStageDisplayState::Running,
-                last_success: launcher.last_success,
-                last_error: launcher.last_error.as_deref(),
-            },
-            now,
-        });
-        let key = match &display.device_id {
-            Some(page) if !entries.contains_key(page) => page.clone(),
-            _ => format!("row-{}", display.id),
-        };
-        entries.insert(key, entry(display, launcher, verdict, selected));
-    }
-    entries
-}
-
-fn entry(
-    display: AndroidStageDisplay,
-    launcher: AndroidStageDisplayStatusSnapshot,
-    verdict: DisplayVerdict,
-    selected: &str,
-) -> StageDisplayStatus {
-    StageDisplayStatus {
-        label: display.label,
-        enabled: display.is_enabled,
-        health: if verdict.ok { "ok" } else { "bad" },
-        problems: verdict.problems,
-        connected: verdict.connected,
-        layout: verdict.layout,
-        selected_layout: selected.to_string(),
-        video: verdict.video.map(|video| VideoStatus {
-            flowing: video.flowing,
-            last_frame_age_ms: video.last_frame_age_ms,
-            frames_decoded: video.frames_decoded,
-        }),
-        launcher: LauncherStatus {
-            state: launcher.state,
-            last_success: launcher.last_success,
-            last_error: launcher.last_error,
-        },
     }
 }
 

@@ -18,7 +18,7 @@ use crate::state::VideoSourceStatusEntry;
 pub(super) struct RigLink {
     pub(super) id: String,
     /// An NDI stream's name without its machine, as its sender names it; a
-    /// wall's `host:port`.
+    /// wall's `host:port`; a TV's address as it is set.
     pub(super) to: String,
     pub(super) kind: &'static str,
     pub(super) direction: &'static str,
