@@ -431,6 +431,48 @@ mod tests {
         );
     }
 
+    /// #1154: dcontroller draws a line only from `links`.
+    #[tokio::test]
+    async fn every_tv_that_is_on_has_a_line_with_its_verdict() {
+        let state = AppState::in_memory().await.unwrap();
+        let page = Uuid::new_v4();
+        let stage = add_display(&state, "stage", Some(page)).await;
+        let lobby = add_display(&state, "lobby", None).await;
+        let off = add_row(&state, "attic", false, None).await;
+        let connections = state.stage_connections_handle();
+        let selected = state.stage_layout_code().await;
+        connections.register(page, &selected, Utc::now()).await;
+        connections
+            .record_heartbeat_ack(page, None, Some(&selected), Utc::now())
+            .await;
+
+        let status = read_status(&state).await;
+        let line = |tv: &AndroidStageDisplay| {
+            let links = status["links"].as_array().unwrap();
+            let id = format!("stage-{}", tv.id);
+            links.iter().find(|link| link["id"] == id.as_str()).cloned()
+        };
+        assert_eq!(
+            line(&stage),
+            Some(serde_json::json!({
+                "id": format!("stage-{}", stage.id),
+                "to": "stage.invalid",
+                "kind": "stage",
+                "direction": "down",
+                "state": "on",
+                "health": "ok",
+                "problems": [],
+                "detail": "stage",
+            }))
+        );
+        let dark = line(&lobby).unwrap();
+        assert_eq!(dark["state"], "on");
+        assert_eq!(dark["health"], "bad");
+        let entry = &status["stage_displays"][format!("row-{}", lobby.id)];
+        assert_eq!(dark["problems"], entry["problems"]);
+        assert_eq!(line(&off), None, "a TV that is switched off has no line");
+    }
+
     #[tokio::test]
     async fn a_video_tv_reports_its_frames_and_its_launcher() {
         let state = AppState::in_memory().await.unwrap();
