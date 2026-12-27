@@ -2893,7 +2893,7 @@ dependencies = [
 
 [[package]]
 name = "presenter-api"
-version = "1.4.0"
+version = "1.4.1"
 dependencies = [
  "chrono",
  "percent-encoding",
@@ -2905,7 +2905,7 @@ dependencies = [
 
 [[package]]
 name = "presenter-bible"
-version = "1.4.0"
+version = "1.4.1"
 dependencies = [
  "anyhow",
  "presenter-core",
@@ -2923,7 +2923,7 @@ dependencies = [
 
 [[package]]
 name = "presenter-core"
-version = "1.4.0"
+version = "1.4.1"
 dependencies = [
  "chrono",
  "serde",
@@ -2935,7 +2935,7 @@ dependencies = [
 
 [[package]]
 name = "presenter-importer"
-version = "1.4.0"
+version = "1.4.1"
 dependencies = [
  "anyhow",
  "encoding_rs",
@@ -2956,7 +2956,7 @@ dependencies = [
 
 [[package]]
 name = "presenter-migration"
-version = "1.4.0"
+version = "1.4.1"
 dependencies = [
  "async-trait",
  "chrono",
@@ -2972,7 +2972,7 @@ dependencies = [
 
 [[package]]
 name = "presenter-ndi"
-version = "1.4.0"
+version = "1.4.1"
 dependencies = [
  "anyhow",
  "futures-util",
@@ -2994,7 +2994,7 @@ dependencies = [
 
 [[package]]
 name = "presenter-persistence"
-version = "1.4.0"
+version = "1.4.1"
 dependencies = [
  "anyhow",
  "chrono",
@@ -3012,7 +3012,7 @@ dependencies = [
 
 [[package]]
 name = "presenter-server"
-version = "1.4.0"
+version = "1.4.1"
 dependencies = [
  "anyhow",
  "async-stream",
