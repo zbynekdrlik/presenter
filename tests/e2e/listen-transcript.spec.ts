@@ -1,4 +1,5 @@
 import { test, expect, type Browser, type BrowserContextOptions, type Page } from "@playwright/test";
+import { createHash } from "node:crypto";
 import path from "node:path";
 import {
   REPO_ROOT,
@@ -13,6 +14,7 @@ import {
   stopServer,
   type ServerHandle,
 } from "./support";
+import { startFakeRecorder, type FakeRecorder } from "./fake-recorder";
 import { startFakeSoniox, type FakeSoniox } from "./fake-soniox";
 import { MIC, MICS, TEST_IFACE, fallSilent, speak } from "./test-mics";
 
@@ -31,6 +33,8 @@ import { MIC, MICS, TEST_IFACE, fallSilent, speak } from "./test-mics";
 // settings-listen.spec.ts (its server has no key).
 
 const KEY = "e2e-test-key-not-real";
+/** The key of the program that reads the transcripts (#1163). */
+const READER_KEY = "e2e-reader-key-not-real";
 const FIXTURE = path.join(REPO_ROOT, "tests", "e2e", "fixtures", "listen", "soniox-basic.jsonl");
 const FIRST_SENTENCE = "Turn with me to the book of James.";
 const OUTAGE_BANNER = "Služba prepisu nedostupná — skúšam znova";
@@ -40,6 +44,7 @@ const OUTAGE_BANNER = "Služba prepisu nedostupná — skúšam znova";
 let serverHandle: ServerHandle | undefined;
 let baseURL: string;
 let fake: FakeSoniox;
+let recorder: FakeRecorder;
 
 test.describe.configure({ timeout: 180_000 });
 
@@ -54,12 +59,18 @@ test.beforeEach(async ({ request }, testInfo) => {
   process.env.PRESENTER_LISTEN_SONIOX_URL = fake.url;
   process.env.PRESENTER_LISTEN_SONIOX_API_KEY = KEY;
   process.env.PRESENTER_LISTEN_DANTE_IFACE = TEST_IFACE;
+  recorder = await startFakeRecorder();
+  process.env.PRESENTER_RECORDER_URL = recorder.url;
+  const hash = createHash("sha256").update(READER_KEY).digest("hex");
+  process.env.PRESENTER_TRANSCRIPT_READERS = `clips:${hash}`;
   try {
     serverHandle = await startTestServer(config.port, config.dbUrl, config.oscPort);
   } finally {
     delete process.env.PRESENTER_LISTEN_SONIOX_URL;
     delete process.env.PRESENTER_LISTEN_SONIOX_API_KEY;
     delete process.env.PRESENTER_LISTEN_DANTE_IFACE;
+    delete process.env.PRESENTER_RECORDER_URL;
+    delete process.env.PRESENTER_TRANSCRIPT_READERS;
   }
   // the database is the file's: what the test before stored goes back
   expect((await request.put(url("/listen/session"), { data: { mode: "auto" } })).ok()).toBe(true);
@@ -71,6 +82,7 @@ test.afterEach(async () => {
   await stopServer(serverHandle);
   serverHandle = undefined;
   await fake?.stop();
+  await recorder?.stop();
 });
 
 function url(p: string): string {
@@ -643,5 +655,82 @@ test("without a chosen guest no Slovak word reaches the column or its tail", asy
   expect((await owner.request.put(url("/listen/session"), { data: { mode: "off" } })).ok()).toBe(true);
   await owner.context().close();
   await tablet.context().close();
+  expect(errors).toEqual([]);
+});
+
+type SpokenDay = {
+  date: string;
+  sentences: {
+    micId: string;
+    language: string | null;
+    text: string;
+    words: { text: string; startMs: number; endMs: number }[];
+  }[];
+};
+
+// #1163 (owner 27.12.2026: "aby ked sa nahrava tak aby robil vzdy prepis"): no
+// interpreter screen and no AI tips, only the recording. The operator reads why
+// it runs, and the program that cuts clips gets each word with its clock time.
+test("a recorded service is transcribed with nobody watching, and a program reads it with its key", async ({
+  browser,
+}) => {
+  const errors: string[] = [];
+  const operator = await openPage(browser, { viewport: { width: 1400, height: 900 } }, "/ui/operator/bible", errors);
+  const setting = { enabled: true, dailyCapMinutes: 30 };
+  expect((await operator.request.put(url("/listen/transcription"), { data: setting })).ok()).toBe(true);
+  const states = async () => (await transcription(operator)).mics.map((m) => m.state);
+  const line = operator.locator('[data-role="console-ai-tips-line"]');
+  await expect(line).toContainText("Prepis teraz nebeží");
+  await expect.poll(states).toEqual(MICS.map(() => "off"));
+
+  recorder.recording = true;
+  await expect(line).toContainText("Prepis teraz beží, lebo sa nahráva.");
+  await expect.poll(states).toEqual(MICS.map(() => "armed"));
+  const tips = await operator.request.get(url("/bible/suggestions/tips"));
+  const { day, recording } = (await tips.json()) as { day: string; recording: boolean };
+  expect(recording).toBe(true);
+
+  const read = (key?: string) =>
+    operator.request.get(url(`/listen/transcripts/${day}`), {
+      headers: key ? { authorization: `Bearer ${key}` } : {},
+    });
+  const began = Date.now();
+  await speak(operator.request, baseURL);
+  let heard: SpokenDay["sentences"] = [];
+  try {
+    await expect
+      .poll(
+        async () => {
+          const reply = await read(READER_KEY);
+          expect(reply.status()).toBe(200);
+          const said = ((await reply.json()) as SpokenDay).sentences;
+          // the database is the file's: the tests before this one spoke too
+          heard = said.filter((sentence) => (sentence.words[0]?.startMs ?? 0) > began - 2_000);
+          return heard.map((sentence) => sentence.text);
+        },
+        { timeout: 40_000 },
+      )
+      .toContain(FIRST_SENTENCE);
+  } finally {
+    await fallSilent(operator.request, baseURL);
+  }
+  const ended = Date.now();
+  const first = heard.find((sentence) => sentence.text === FIRST_SENTENCE);
+  expect(first).toMatchObject({ micId: MIC, language: "en" });
+  const words = first?.words ?? [];
+  expect(words.map((word) => word.text).join(" ")).toBe(FIRST_SENTENCE);
+  for (const [n, word] of words.entries()) {
+    expect(word.endMs).toBeGreaterThanOrEqual(word.startMs);
+    expect(word.startMs).toBeGreaterThanOrEqual(words[n - 1]?.startMs ?? began - 2_000);
+    expect(word.endMs).toBeLessThanOrEqual(ended + 500);
+  }
+  expect((await read()).status()).toBe(401);
+  expect((await read("another key")).status()).toBe(401);
+
+  // the recording ends, and so does the transcription
+  recorder.recording = false;
+  await expect(line).toContainText("Prepis teraz nebeží");
+  await expect.poll(states).toEqual(MICS.map(() => "off"));
+  await operator.context().close();
   expect(errors).toEqual([]);
 });

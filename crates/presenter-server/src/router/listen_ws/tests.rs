@@ -30,6 +30,7 @@ fn closed(text: &str) -> ClosedSentence {
         closed_at: at(),
         language: Some("en".into()),
         translation: None,
+        words: Vec::new(),
     }
 }
 

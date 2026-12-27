@@ -31,6 +31,7 @@ STAYS = {
         "rig_status/displays",
         "rig_status/links",
         "rig_status/walls",
+        "transcripts",  # read by the program that cuts clips (content-creator)
         "ui_usage",  # the summary; what the pages send is in the contract
     )
 }

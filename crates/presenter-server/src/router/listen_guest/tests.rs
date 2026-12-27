@@ -342,6 +342,7 @@ async fn the_guest_listener_serves_only_the_guest_surface() {
         "/settings",
         "/listen/status",
         "/listen/recorder",
+        "/listen/transcripts/2026-12-31",
         "/listen/guest/qr",
         "/ui/guest-qr",
         "/bible/presentations",

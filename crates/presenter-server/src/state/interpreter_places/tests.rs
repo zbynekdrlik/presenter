@@ -176,6 +176,7 @@ async fn the_guests_open_sentence_is_a_place_within_the_budget_and_settles() {
             closed_at: Utc::now(),
             language: Some("en".to_string()),
             translation: None,
+            words: Vec::new(),
         },
     );
     let items = next_places(&mut live).await;

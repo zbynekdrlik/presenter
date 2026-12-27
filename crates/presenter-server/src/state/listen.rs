@@ -12,6 +12,7 @@ use chrono::NaiveDate;
 use presenter_core::listen::guest::GuestRefusal;
 use presenter_core::listen::recorder::{RecorderSetting, LISTEN_RECORDER_KEY};
 use presenter_core::listen::status::ListenStatus;
+use presenter_core::listen::transcript::KeptSentence;
 use presenter_core::listen::ws::TranscriptSentence;
 use presenter_listen::{GuestStatus, Listener, TranscriptHub, TranscriptRows, RECORDER_TARGET};
 use presenter_persistence::{NewTranscriptSentence, SettingsAuditSource, StoredSetting};
@@ -216,6 +217,11 @@ impl AppState {
         started
     }
 
+    /// What the microphones heard on `day`, with the time of each word (#1163).
+    pub(crate) async fn transcript_of(&self, day: NaiveDate) -> anyhow::Result<Vec<KeptSentence>> {
+        self.repository.listen_transcript_of(day).await
+    }
+
     /// From `spawn_background_tasks` (never in validate mode).
     pub(super) fn spawn_listen_task(&self) {
         let state = self.clone();
@@ -227,10 +233,10 @@ impl AppState {
 
 #[async_trait]
 impl TranscriptRows for AppState {
-    async fn insert(&self, day: NaiveDate, sentences: &[TranscriptSentence]) -> anyhow::Result<()> {
-        let row = |sentence: &TranscriptSentence| NewTranscriptSentence {
+    async fn insert(&self, day: NaiveDate, sentences: &[KeptSentence]) -> anyhow::Result<()> {
+        let row = |kept: &KeptSentence| NewTranscriptSentence {
             service_date: day,
-            sentence: sentence.clone(),
+            kept: kept.clone(),
         };
         let rows: Vec<_> = sentences.iter().map(row).collect();
         self.repository.insert_listen_transcript(&rows).await?;
@@ -367,7 +373,12 @@ mod tests {
         };
         let (yesterday, today) = (sentence(50), [sentence(7), sentence(8)]);
         for (on, sentences) in [("2026-11-21", &[yesterday][..]), ("2026-11-22", &today)] {
-            state.insert(day(on), sentences).await.unwrap();
+            let kept = |sentence: &TranscriptSentence| KeptSentence {
+                sentence: sentence.clone(),
+                words: Vec::new(),
+            };
+            let sentences: Vec<_> = sentences.iter().map(kept).collect();
+            state.insert(day(on), &sentences).await.unwrap();
         }
         assert!(state.start_listen().await);
         let hub = state.listen_transcripts();
@@ -379,6 +390,7 @@ mod tests {
             closed_at: chrono::Utc::now(),
             language: None,
             translation: None,
+            words: Vec::new(),
         };
         assert_eq!(
             hub.push_sentence("guest", closed),

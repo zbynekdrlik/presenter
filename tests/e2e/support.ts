@@ -423,6 +423,10 @@ export async function startTestServer(
       process.env.PRESENTER_LISTEN_SONIOX_URL ?? "ws://127.0.0.1:9",
     PRESENTER_LISTEN_SONIOX_API_KEY:
       process.env.PRESENTER_LISTEN_SONIOX_API_KEY ?? "",
+    // #1163: nothing records and nobody reads the transcripts, unless a spec
+    // brings its own recorder and reader.
+    PRESENTER_RECORDER_URL: process.env.PRESENTER_RECORDER_URL ?? "",
+    PRESENTER_TRANSCRIPT_READERS: process.env.PRESENTER_TRANSCRIPT_READERS ?? "",
     // #999: the guests' live translation (Gemini Live) the same way: a dead
     // loopback and NO key unless a spec sets its own fake + key; no guest
     // listener / hostname unless a spec names them.

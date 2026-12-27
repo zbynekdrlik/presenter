@@ -1,7 +1,7 @@
 //! The settings the server starts with. Each part keeps its own beside its
 //! code; [`ServerConfig`] reads them all from one [`Env`].
 
-use crate::access::AccessConfig;
+use crate::access::{AccessConfig, ProgramKeys};
 use crate::ai::config::AiConfig;
 use crate::android_stage::AndroidStageConfig;
 use crate::https::HttpsConfig;
@@ -38,6 +38,8 @@ pub struct ServerConfig {
     pub(crate) local_public_ip: Option<String>,
     pub(crate) turn: Option<TurnKey>,
     pub(crate) access: AccessConfig,
+    /// The programs that may read what the microphones heard.
+    pub(crate) transcript_readers: ProgramKeys,
     /// `None` = off, `Err` = on, but a value cannot be used.
     pub(crate) https: Option<Result<HttpsConfig, String>>,
     pub(crate) nlt: NltConfig,
@@ -81,6 +83,7 @@ impl ServerConfig {
             study_host: study_site::host(env),
             turn: TurnKey::read(env),
             access: AccessConfig::read(env, &shared),
+            transcript_readers: ProgramKeys::read(env),
             https: HttpsConfig::read(env, &shared),
             nlt: NltConfig::read(env),
             study: StudyConfig::read(env, &shared.for_study()),
