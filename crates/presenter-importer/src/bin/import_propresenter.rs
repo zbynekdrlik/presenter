@@ -45,8 +45,8 @@ impl CliConfig {
 fn print_usage() {
     eprintln!("Usage: import_propresenter [--purge|--keep] --root PATH\n");
     eprintln!("Options:");
-    eprintln!("  --purge            Remove libraries before importing (default)");
-    eprintln!("  --keep             Retain existing libraries and append new ones");
+    eprintln!("  --purge            Remove all libraries and playlists before importing (default)");
+    eprintln!("  --keep             Replace only the libraries that have the name of a folder");
     eprintln!("  --root PATH        The folder with one folder for each library");
     eprintln!("  -h, --help         Show this help message");
 }
