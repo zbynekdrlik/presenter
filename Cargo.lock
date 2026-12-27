@@ -900,8 +900,8 @@ dependencies = [
 
 [[package]]
 name = "dlink"
-version = "1.0.7"
-source = "git+https://github.com/zbynekdrlik/dstack?tag=v1.0.7#58308775f99e5718e3fd04c44fe434831de6fd33"
+version = "1.4.0"
+source = "git+https://github.com/zbynekdrlik/dstack?tag=v1.4.0#c5fe9576b9b29119a7369f0ba223c2372caa401e"
 dependencies = [
  "dstack",
  "dstack-audio-io",
@@ -918,8 +918,8 @@ checksum = "1aaf95b3e5c8f23aa320147307562d361db0ae0d51242340f558153b4eb2439b"
 
 [[package]]
 name = "dstack"
-version = "1.0.7"
-source = "git+https://github.com/zbynekdrlik/dstack?tag=v1.0.7#58308775f99e5718e3fd04c44fe434831de6fd33"
+version = "1.4.0"
+source = "git+https://github.com/zbynekdrlik/dstack?tag=v1.4.0#c5fe9576b9b29119a7369f0ba223c2372caa401e"
 dependencies = [
  "dstack-audio-io",
  "dsync-ptp",
@@ -942,21 +942,21 @@ dependencies = [
 
 [[package]]
 name = "dstack-audio-io"
-version = "1.0.7"
-source = "git+https://github.com/zbynekdrlik/dstack?tag=v1.0.7#58308775f99e5718e3fd04c44fe434831de6fd33"
+version = "1.4.0"
+source = "git+https://github.com/zbynekdrlik/dstack?tag=v1.4.0#c5fe9576b9b29119a7369f0ba223c2372caa401e"
 
 [[package]]
 name = "dstack-resample"
-version = "1.0.7"
-source = "git+https://github.com/zbynekdrlik/dstack?tag=v1.0.7#58308775f99e5718e3fd04c44fe434831de6fd33"
+version = "1.4.0"
+source = "git+https://github.com/zbynekdrlik/dstack?tag=v1.4.0#c5fe9576b9b29119a7369f0ba223c2372caa401e"
 dependencies = [
  "rubato",
 ]
 
 [[package]]
 name = "dsync-ptp"
-version = "1.35.31"
-source = "git+https://github.com/zbynekdrlik/dsync?tag=v1.35.31#54f2a19e6f7cff339cd780878a70fbe5339b08c1"
+version = "2.0.1"
+source = "git+https://github.com/zbynekdrlik/dsync?tag=v2.0.1#f10040a6127f0571ff7bd31c2b5032bf0902063c"
 dependencies = [
  "anyhow",
  "byteorder",
@@ -2370,7 +2370,7 @@ dependencies = [
 [[package]]
 name = "mdns-sd"
 version = "0.21.6"
-source = "git+https://github.com/zbynekdrlik/dstack?tag=v1.0.7#58308775f99e5718e3fd04c44fe434831de6fd33"
+source = "git+https://github.com/zbynekdrlik/dstack?tag=v1.4.0#c5fe9576b9b29119a7369f0ba223c2372caa401e"
 dependencies = [
  "fastrand",
  "flume 0.12.0",
