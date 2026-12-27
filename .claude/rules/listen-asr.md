@@ -17,6 +17,9 @@ paths:
   - "crates/presenter-persistence/src/repository/listen_transcript.rs"
   - "crates/presenter-server/src/state/listen_transcription.rs"
   - "crates/presenter-server/src/state/listen_transcription/**"
+  - "crates/presenter-server/src/router/transcripts.rs"
+  - "crates/presenter-server/src/router/transcripts/**"
+  - "crates/presenter-server/src/access/program_keys.rs"
   - "crates/presenter-server/src/router/listen_ws.rs"
   - "crates/presenter-server/src/router/listen_ws/**"
   - "crates/presenter-core/src/listen/transcript.rs"
@@ -84,11 +87,18 @@ Provider facts, measured figures and the
   today's choice; `on` also needs it, it only means "past the cap"). Needed = an interpreter screen
   (every `/listen/ws` reader holds a `transcription::demand::ScreenGuard` for its life; the last one
   closing lingers `INTERPRETER_LINGER` = 60 s so a reload never restarts sessions) OR an operator's
-  AI tips on today (`Rows.ai_tips`, the `listen.aiTips` row; verse-suggestions.md). The supervisor
+  AI tips on today (`Rows.ai_tips`, the `listen.aiTips` row; verse-suggestions.md) OR the service is
+  recorded (#1163, owner 27.12.2026: "aby ked sa nahrava tak aby robil vzdy prepis";
+  `transcription/service_recording.rs` asks vswitcher). The supervisor
   wakes on a screens change, publishes the demand view on every change (INFO `transcription demand
   changed`), the midnight reset included. Supervisor tests hold a `ScreenGuard` in the `Rig`
   (`demand_rig` = `rig_built(.., false)` opens none: DROPPING a rig's guard starts the 60 s linger, so the
   rig still "needs" the transcript for a minute); `NoDemand` is no interpreter banner.
+- **When a word was spoken (#1163):** Soniox's ms count only the sound that was SENT; silence is not
+  sent, so they say nothing of the clock. `soniox/machine/clock.rs` keeps when each unbroken stretch
+  arrived and gives every token its time (`AsrToken.spoken`); the assembler joins tokens to words. The
+  words go to the store only (column `words`, JSON), never to `/listen/ws`; `GET
+  /listen/transcripts/{date}` gives them to a program with a key (`docs/configuration.md`).
 - **The mock seam:** tests never reach Soniox — the scripted server `presenter-listen`, `soniox/test_mock.rs`
   (`Connector` over `tokio::io::duplex`), a fake `StreamingAsr` for the supervisor, and in E2E
   `tests/e2e/support.ts` points `PRESENTER_LISTEN_SONIOX_URL` at the dead loopback `ws://127.0.0.1:9`

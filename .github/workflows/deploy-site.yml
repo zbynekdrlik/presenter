@@ -98,6 +98,11 @@ on:
         type: string
         required: false
         default: ""
+      recorder_url:
+        description: "#1163: the program that records the service (vswitcher); while it records, the transcription runs (PRESENTER_RECORDER_URL); empty = none"
+        type: string
+        required: false
+        default: ""
       vaapi_required:
         description: "#469: the host must have the VA-API H.264 encoder (vah264enc); false on the GPU-less PP (a warning instead)"
         type: boolean
@@ -449,6 +454,10 @@ jobs:
           # #999: the guests' own hostname (a public tunnel, no Access app); empty = none.
           GUEST_HOST: ${{ inputs.guest_host }}
           GUEST_PORT: ${{ inputs.guest_port }}
+          # #1163: who may read what was said: `name:sha256 of its key`, split by commas. The
+          # hash of a random key is not a secret, so a repository variable holds it.
+          RECORDER_URL: ${{ inputs.recorder_url }}
+          TRANSCRIPT_READERS: ${{ vars.TRANSCRIPT_READERS }}
         run: |
           scp -i ~/.ssh/id_deploy ${{ env.UNIT_FILE }} deploy-target:/tmp/${{ env.SERVICE_NAME }}.service
           # #544: the service's GStreamer registry must not survive this deploy — a driver
@@ -527,6 +536,12 @@ jobs:
           # sites have overlapping 10.77.8.0/23 LANs; tailscale is the only inter-site path).
           printf '[Service]\nEnvironment=PRESENTER_SYNC_PEER_URL=%s\n' "$SYNC_PEER_URL" |
             ssh deploy-target "sudo tee /etc/systemd/system/${{ env.SERVICE_NAME }}.service.d/sync-peer.conf >/dev/null && sudo systemctl daemon-reload"
+          # #1163: a recorded service is transcribed, and named programs may read the transcript.
+          # An empty value is no value for the server. Only these characters reach the drop-in.
+          case "$RECORDER_URL" in *[!a-z0-9:/.-]*) echo "::error::recorder_url must be a plain http address"; exit 1 ;; esac
+          case "$TRANSCRIPT_READERS" in *[!a-z0-9:,-]*) echo "::error::TRANSCRIPT_READERS must be name:sha256, split by commas"; exit 1 ;; esac
+          printf '[Service]\nEnvironment=PRESENTER_RECORDER_URL=%s\nEnvironment=PRESENTER_TRANSCRIPT_READERS=%s\n' "$RECORDER_URL" "$TRANSCRIPT_READERS" |
+            ssh deploy-target "sudo tee /etc/systemd/system/${{ env.SERVICE_NAME }}.service.d/transcript.conf >/dev/null && sudo systemctl daemon-reload"
 
       # #502: write the Cloudflare Realtime TURN credentials to a 0600 root-only
       # EnvironmentFile (the committed unit references it as `EnvironmentFile=-`).
