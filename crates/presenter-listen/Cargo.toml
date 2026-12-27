@@ -41,3 +41,4 @@ tracing.workspace = true
 presenter-kit = { path = "../presenter-kit", features = ["test-helpers"] }
 tempfile = "3.10"
 tokio = { workspace = true, features = ["test-util"] }
+wiremock = "0.6"

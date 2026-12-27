@@ -19,6 +19,7 @@ mod guest_choice;
 mod languages;
 mod meter;
 mod mic;
+pub(crate) mod service_recording;
 #[cfg(test)]
 mod tests;
 
@@ -431,6 +432,7 @@ pub(crate) async fn supervise(listen: ListenService, deps: TranscriptionDeps) {
     });
     let mut rows = listen.transcription().rows.subscribe();
     let mut screens = listen.transcription().demand.screens.subscribe();
+    let mut recorded = listen.transcription().demand.recorded.subscribe();
     let mut tick = ticker(TICK);
     let mut sup = Supervisor {
         listen,
@@ -452,6 +454,7 @@ pub(crate) async fn supervise(listen: ListenService, deps: TranscriptionDeps) {
             // The senders live in the service the supervisor holds: never closed.
             _ = rows.changed() => Wake::Check,
             _ = screens.changed() => Wake::Check,
+            _ = recorded.changed() => Wake::Check,
             _ = tick.tick() => Wake::Check,
         };
         if let Wake::Finished(mic, joined) = wake {
@@ -496,7 +499,8 @@ impl Supervisor {
         let today = self.listen.today();
         let rows = transcription.rows();
         let screens = *transcription.demand.screens.borrow();
-        let demand = demand::needed(&rows, screens, today, Instant::now());
+        let recorded = *transcription.demand.recorded.borrow();
+        let demand = demand::needed(&rows, screens, recorded, today, Instant::now());
         let decision = transcription.with_view(|view| {
             view.meter.roll(today);
             start_decision(&StartInputs {

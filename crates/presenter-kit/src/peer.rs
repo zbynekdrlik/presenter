@@ -48,15 +48,21 @@ impl Peer {
         }
     }
 
+    /// The JSON at `path`. `Ok(None)`: it has nothing there.
+    pub async fn read<T: DeserializeOwned>(
+        &self,
+        path: &str,
+        within: Duration,
+    ) -> Result<Option<T>, String> {
+        match self.get(path, within).await? {
+            Some(response) => response.json().await.map(Some).map_err(said),
+            None => Ok(None),
+        }
+    }
+
     /// The JSON at `path`. `None` for any reason: which one is in the log.
     pub async fn ask<T: DeserializeOwned>(&self, path: &str, within: Duration) -> Option<T> {
-        let read = async {
-            match self.get(path, within).await? {
-                Some(response) => response.json().await.map(Some).map_err(said),
-                None => Ok(None),
-            }
-        };
-        let answer = read.await;
+        let answer = self.read(path, within).await;
         match &answer {
             Ok(Some(_)) => {}
             Ok(None) => {
