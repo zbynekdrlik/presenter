@@ -50,7 +50,7 @@ pub fn demand_line(demand: &TranscriptionDemand, me: &str) -> String {
         (true, true, false) => "Prepis teraz beží len pre tlmočníka.",
         (true, false, _) => "Prepis teraz beží pre iného operátora.",
         (false, false, false) if !demand.needed => {
-            "Prepis teraz nebeží (žiadny operátor nemá tipy zapnuté, tlmočník nie je otvorený)."
+            "Prepis teraz nebeží (nevidno nahrávanie, žiadny operátor nemá tipy zapnuté, tlmočník nie je otvorený)."
         }
         (false, _, _) => "Prepis teraz nebeží.",
     };

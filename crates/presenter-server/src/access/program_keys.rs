@@ -23,7 +23,19 @@ impl ProgramKeys {
     pub(crate) fn read(env: &Env) -> Self {
         let text = env.text(READERS_ENV).unwrap_or_default();
         let entries = text.split(',').map(str::trim).filter(|one| !one.is_empty());
-        Self(entries.filter_map(program).collect())
+        let mut programs = Vec::new();
+        for (n, entry) in entries.enumerate() {
+            match program(entry) {
+                Some(program) => programs.push(program),
+                // Not what stands there: it may be the key itself.
+                None => tracing::warn!(
+                    entry = n + 1,
+                    length = entry.len(),
+                    "{READERS_ENV}: an entry is not `name:sha256` and lets nobody in"
+                ),
+            }
+        }
+        Self(programs)
     }
 
     pub(crate) fn is_empty(&self) -> bool {
@@ -44,19 +56,11 @@ impl ProgramKeys {
     }
 }
 
-/// An entry that cannot be read lets nobody in.
 fn program(entry: &str) -> Option<Program> {
-    let (name, hash) = entry.split_once(':').unwrap_or((entry, ""));
+    let (name, hash) = entry.split_once(':')?;
     let (name, hash) = (name.trim(), hash.trim().to_ascii_lowercase());
     let is_hash = hash.len() == 64 && hash.bytes().all(|byte| byte.is_ascii_hexdigit());
-    if name.is_empty() || !is_hash {
-        tracing::warn!(
-            name,
-            "{READERS_ENV}: an entry is not `name:sha256` and lets nobody in"
-        );
-        return None;
-    }
-    Some(Program {
+    (!name.is_empty() && is_hash).then(|| Program {
         name: name.to_string(),
         key_sha256: hash,
     })

@@ -56,19 +56,24 @@ pub(super) async fn read_day(
     State(state): State<AppState>,
     ClientIp(client): ClientIp,
     headers: HeaderMap,
-    Path(date): Path<NaiveDate>,
+    Path(asked): Path<String>,
 ) -> Result<Response, AppError> {
     let readers = state.transcript_readers();
     if readers.is_empty() {
         return Err(AppError::not_found("nobody reads the transcripts here"));
     }
     let Some(reader) = readers.who(&headers) else {
-        tracing::warn!(client, %date, "a transcript was asked for without a valid key");
+        tracing::warn!(client, day = ?asked, "a transcript was asked for without a valid key");
         let refused = AppError::new(
             StatusCode::UNAUTHORIZED,
             anyhow::anyhow!("a transcript needs `Authorization: Bearer <key>`"),
         );
         return Ok(([(WWW_AUTHENTICATE, "Bearer")], refused).into_response());
+    };
+    let Ok(date) = asked.parse::<NaiveDate>() else {
+        return Err(AppError::bad_request_message(
+            "the day is written like 2026-12-31",
+        ));
     };
     let kept = state.transcript_of(date).await?;
     tracing::info!(reader, client, %date, sentences = kept.len(), "a transcript was read");
