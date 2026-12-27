@@ -39,6 +39,8 @@ const NOW = new Date("2027-01-10T09:30:00Z");
 const HIDDEN = `
   [class*="version"], [data-role*="version"] { visibility: hidden !important; }
   [class*="latency"], [class*="stage__connection"] { visibility: hidden !important; }
+  /* the address with the test server's port */
+  [data-role="stream-output-url"] { visibility: hidden !important; }
 `;
 
 const STREAM_TEXT = {
